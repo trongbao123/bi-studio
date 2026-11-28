@@ -11,6 +11,7 @@ import { chapters, series, videos, type Chapter, type Series, type VideoMeta } f
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { drawImage, imagesReady } from "./images";
+import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
 import { blastFilter, type BlastLayout } from "./thumb-blast";
@@ -244,6 +245,50 @@ async function speakPrefixed(text: string, file: string, voice: string): Promise
   else return false;
   return true;
 }
+/**
+ * Kế hoạch cảnh của đạo diễn chuyện đời (cache theo nội dung truyện — chạy lại không gọi AI lại). Lỗi (trừ hết quota) → null để
+ * người gọi quay về cách chia đều cũ, không hỏng video.
+ */
+async function planLifeScenes(o: { dir: string; tag: string; story: string; characterLook: string; narration: Narration; targetScenes: number; track: Tracker }) {
+  try {
+    const direction = await cached(path.join(o.dir, `life-director${o.tag}.json`), () => directLifeStory(textProvider(), o.story, o.characterLook, o.targetScenes));
+    const plan = lifeScenesFromDirection({ direction, story: o.story, cues: o.narration.cues, seconds: o.narration.seconds, maxImages: LIFE_MAX_IMAGES });
+    o.track.log("agent", `Đạo diễn AI: ${plan.scenes.length} cảnh theo diễn biến, ${direction.cast.length} nhân vật, ${direction.places.length} bối cảnh cố định`);
+    return plan;
+  } catch (e) {
+    if (e instanceof QuotaExhaustedError) throw e;
+    o.track.warn("agent", `Đạo diễn AI lỗi — chia cảnh đều như cũ: ${e instanceof Error ? e.message.slice(0, 200) : e}`);
+    return null;
+  }
+}
+
+/**
+ * Ảnh video dài đặt tên theo SỐ THỨ TỰ cảnh (`long-img-<i>.jpg`): đổi cách chia cảnh (chia đều ↔ đạo diễn) thì ảnh cũ số i
+ * không còn là cảnh i → xoá để vẽ lại cho khớp. Cùng cách chia thì giữ (truyện sửa nhẹ vẫn dùng lại ảnh như chủ kênh chốt).
+ */
+async function matchImagesToPlan(dir: string, plan: string, log: (msg: string) => void) {
+  const markFile = path.join(dir, "long-plan.tag");
+  const previous = await readFile(markFile, "utf8").catch(() => null);
+  // Chưa có nhãn = ảnh từ trước khi có nhãn này (luôn là chia đều) → sang đạo diễn cũng phải vẽ lại.
+  if (previous !== plan && (previous !== null || plan !== "split")) {
+    const stale = (await readdir(dir).catch(() => [] as string[])).filter((f) => /^long-(img-\d+\.jpg|seg|shot|group|silent|clip|i2v)/.test(f) || f === "long.mp4");
+    await Promise.all(stale.map((f) => rm(path.join(dir, f), { force: true })));
+    log(`Đổi cách chia cảnh (${previous ?? "split"} → ${plan}) — xoá ${stale.length} file ảnh/đoạn cũ để vẽ lại cho khớp cảnh`);
+  }
+  await writeFile(markFile, plan);
+}
+
+/** CLI `rerender:<id>`: chỉ video chưa lên YouTube / không đang upload (giống `rerenderAction` của Studio). */
+async function rerenderNow(videoId: number) {
+  await loadSecrets(true);
+  const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, ytId: videos.youtubeVideoId }).from(videos).where(eq(videos.id, videoId));
+  if (!v) throw new Error(`Không có video #${videoId}`);
+  if (v.status === "published" || v.ytId) throw new Error(`Video #${videoId} đã lên YouTube — không render lại (dùng replace:).`);
+  if (v.uploadStatus === "uploading") throw new Error(`Video #${videoId} đang upload YouTube — chờ xong.`);
+  await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+  return renderVideo(videoId);
+}
+
 /** Pollinations không key có logo ở đáy ảnh → cắt 7%. Ảnh Cloudflare sạch, không cần. */
 export const LOGO_CROP = process.env.CLOUDFLARE_API_TOKEN ? "" : "crop=iw:ih*0.93:0:0,";
 const SHOT_SECONDS = 10;
@@ -1253,10 +1298,13 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // 1 ảnh ~25s (tách ~2–3 cảnh), tối đa 30 ảnh để vừa quota Cloudflare free 1 ngày (imageCount).
     // Chuyện đời ít hành động: 1 ảnh ~40s, tối đa 18 ảnh (10 phút ≈ 15 ảnh).
     const n = life ? Math.min(LIFE_MAX_IMAGES, Math.max(6, Math.round(long.seconds / LIFE_IMAGE_SECONDS))) : imageCount(long.seconds, false);
-    const longScenes = splitScenes(long.cues, n, long.seconds);
+    // Chuyện đời: đạo diễn AI chia cảnh theo diễn biến truyện; lỗi → cách cũ (chia đều theo thời gian + prompt từng lô).
+    const directedPlan = life ? await planLifeScenes({ dir, tag, story: stripTags(longText), characterLook: m.characterLook, narration: long, targetScenes: n, track }) : null;
+    const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
     track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
-    const longPrompts = await cached(path.join(dir, `long-scenes-${n}${tag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life));
-    track.tick("agent", "long", `${n} prompt cảnh video dài`);
+    const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${tag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
+    await matchImagesToPlan(dir, directedPlan ? "director-v1" : "split", (msg) => track.log("images", msg));
+    track.tick("agent", "long", `${longScenes.length} prompt cảnh video dài${directedPlan ? " (đạo diễn AI)" : ""}`);
     const coldScenes = cold ? splitScenes(cold.cues, shortSceneCount(cold.seconds), cold.seconds) : [];
     const coldPrompts = cold ? await cached(path.join(coldDir, `scenes${tag}.json`), () => scenePrompts(m.characterLook, coldScenes.map((x) => x.text), life)) : [];
     let shortScenes = short ? splitScenes(short.cues, shortSceneCount(short.seconds), short.seconds) : [];
@@ -1284,7 +1332,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     });
 
     // ── Vẽ ảnh + dựng video chạy đan xen: shot nào có ảnh là dựng luôn.
-    track.start("images", { long: n, ...(short ? { short: shortScenes.length } : {}) });
+    track.start("images", { long: longScenes.length, ...(short ? { short: shortScenes.length } : {}) });
     track.start("video");
     // AI vẽ thực sự đã dùng (Cloudflare, rồi DeepInfra khi hết quota…) — hiện trên node Vẽ ảnh và trang Hạn mức AI.
     const imageModels = new Set<string>();
@@ -1446,6 +1494,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // i2v-model <ten> [dir] = tham do 1 model khac tren T4 (VRAM, giay/clip, YDIF/SSIM) truoc khi tich hop.
     if (arg === "i2v-model") return import("./i2v").then((x) => x.i2vModelProbe(process.argv[3] ?? "cogvideox5b", process.argv[4] ?? "/tmp/i2v-in"));
     if (arg === "shorts") return import("./short-backfill").then((x) => x.backfillEpisodeShorts());
+    // rerender:<id> = như nút "Render lại" trên Studio: video chưa đăng → xếp hàng lại rồi dựng ngay trong job này.
+    if (arg.startsWith("rerender:")) return rerenderNow(Number(arg.slice(9)));
     if (arg.startsWith("redo:")) {
       // redo:<id>[:<ISO lịch>][:full]
       const [, id, rest = ""] = arg.match(/^redo:(\d+)(?::(.+))?$/) ?? [];
