@@ -1,5 +1,6 @@
 import type { BrandId } from "@/components/brand-icons";
 import { describeRoute, firstUsableRoute, imageBrand, musicTitle } from "./derive";
+import { ttsUsed } from "./tts-used";
 import { formatTime, type CardId, type CardView, type FlowData } from "./model";
 
 /** Khóa icon nét (STEP_ICONS) cho node con không có logo hãng. */
@@ -106,9 +107,10 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
   );
 
   if (!reuse) {
-    const voice = d.series.ttsVoice;
+    const used = ttsUsed(d);
+    const voice = used.voice;
     subs.push(
-      { id: "tts-model", parent: "tts", label: "TTS model", value: d.video.progress?.steps.tts?.model || "Gemini TTS", icon: "tts", brand: "gemini", ok: Boolean(d.video.durationSec) },
+      { id: "tts-model", parent: "tts", label: "TTS model", value: used.engine, icon: "tts", brand: used.engine === "Gemini TTS" ? "gemini" : null, ok: Boolean(d.video.durationSec) },
       { id: "tts-voice", parent: "tts", label: "Giọng", value: orDash(voice), icon: "voice", ok: Boolean(voice) },
       drawSub("images-model", "images", "AI vẽ ảnh", d),
       modelSub("images-prompt", "images", "Prompt cảnh", textModel(d, "scenes")),

@@ -187,7 +187,12 @@ const FADE = 0.8;
 type NarratorPick = { life: boolean; history: boolean; voice: string };
 
 /** Một bộ máy đọc ngoài Gemini: tiền tố tên giọng, giọng người kể, bảng giọng phân vai, cỡ đoạn mỗi lượt gọi. */
-export type TtsEngine = { name: string; prefix: string; narrator: string; voices: VoiceTable; maxChars: number };
+/**
+ * `natural`: bộ máy tự ngắt nghỉ theo dấu câu (VieNeu) → cả truyện MỘT giọng người kể (nam/nữ theo người kể), đoạn dài liền mạch,
+ * không phân vai, không kéo nhịp, không chèn lặng. 28/11/2026 video #21: phân vai + 375 mẩu + nhịp ×0,9 → chủ kênh nghe "ngắt ngắt,
+ * giật giật"; chủ kênh chốt "nhân vật chính kể lại thì dùng giọng theo giới tính người kể, không đổi giọng".
+ */
+export type TtsEngine = { name: string; prefix: string; narrator: string; voices: VoiceTable; maxChars: number; natural?: boolean };
 
 /** Tên file an toàn cho giọng có dấu/khoảng trắng ("vieneu-Đức Trí" → "vieneu-Duc_Tri"); tên ivoi/Gemini giữ nguyên. */
 export const fileSafe = (voice: string) =>
@@ -218,7 +223,7 @@ export function narratorEngines({ life, history, voice }: NarratorPick): TtsEngi
   const engines: TtsEngine[] = [];
   if (vieneuEnabled()) {
     const narrator = pickNarrator(history, female, { history: VIENEU_VOICE_HISTORY, female: VIENEU_VOICE_FEMALE, male: VIENEU_VOICE_MALE });
-    engines.push({ name: "VieNeu", prefix: VIENEU_PREFIX, narrator, voices: VIENEU_VOICES, maxChars: MAX_TTS_CHARS });
+    engines.push({ name: "VieNeu", prefix: VIENEU_PREFIX, narrator, voices: VIENEU_VOICES, maxChars: MAX_TTS_CHARS, natural: true });
   }
   if (ivoiReady() && process.env.TTS_ENGINE !== "gemini") {
     const narrator = pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
@@ -1155,7 +1160,10 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         : null;
       if (cast) cast[NARRATOR] = candidate.narrator;
       try {
-        if (directed && cast) {
+        if (candidate.natural) {
+          track.log("tts", `${candidate.name}: cả truyện một giọng người kể ${candidate.narrator}, đọc liền mạch`);
+          long = await narrate(stripTags(longText), dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
+        } else if (directed && cast) {
           const segments = ivoiSegments(directed.turns, cast, candidate.maxChars);
           track.log("tts", `${candidate.name} phân vai: ${Object.entries(cast).map(([k, v]) => `${k === NARRATOR ? "người kể" : k}=${v}`).join(", ")} · ${segments.length} lượt gọi`);
           track.total("tts", "long", segments.length);
@@ -1168,6 +1176,8 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
           long = await narrate(stripTags(longText), dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
         }
         engine = candidate;
+        // Màn Studio hiện đúng bộ máy + giọng đã đọc (trước đây luôn ghi "Gemini TTS · <giọng của bộ>").
+        track.model("tts", `${candidate.name} · ${candidate.narrator}`);
         break;
       } catch (e) {
         if (!isEngineUnavailable(e)) throw e;

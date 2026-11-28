@@ -1,5 +1,6 @@
 import { backfillStatusText } from "@/lib/short-backfill";
 import type { Video, VideoMeta } from "@/db/schema";
+import { ttsUsed } from "./tts-used";
 import { brandOfModel, type BrandId } from "@/components/brand-icons";
 import type { ProviderId, Route } from "@/lib/ai/routing";
 import {
@@ -317,7 +318,8 @@ function ttsCard(d: FlowData, base: Base): CardView {
   const sec = d.video.durationSec;
   const common = { id: "tts" as const, title: CARD_TITLES.tts, ...base, chips: [], links: [] };
   if (reuse) return { ...common, ai: null, metrics: [reuseText(reuse)] };
-  return { ...common, ai: { label: "Gemini TTS", brand: "gemini" }, metrics: [`Giọng ${d.series.ttsVoice}`, sec ? `Thời lượng ${clock(sec)}` : "Chưa có thời lượng"] };
+  const used = ttsUsed(d);
+  return { ...common, ai: { label: used.engine, brand: used.engine === "Gemini TTS" ? "gemini" : null }, metrics: [`Giọng ${used.voice}`, sec ? `Thời lượng ${clock(sec)}` : "Chưa có thời lượng"] };
 }
 
 function imagesCard(d: FlowData, base: Base): CardView {

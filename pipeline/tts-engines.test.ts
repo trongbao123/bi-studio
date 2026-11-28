@@ -39,3 +39,14 @@ describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
     expect(fileSafe("Algenib")).toBe("Algenib");
   });
 });
+
+describe("VieNeu đọc một giọng liền mạch", { timeout: 30_000 }, () => {
+  it("VieNeu là bộ máy tự nhiên (một giọng người kể, không phân vai/kéo nhịp); ivoi giữ phân vai như cũ", async () => {
+    vi.stubEnv("IVOI_API_KEY", "x");
+    const { narratorEngines } = await load();
+    const [vieneu, ivoi] = narratorEngines({ life: true, history: false, voice: "Algenib" });
+    expect(vieneu.natural).toBe(true);
+    expect(ivoi.natural).toBeFalsy();
+    vi.unstubAllEnvs();
+  });
+});
