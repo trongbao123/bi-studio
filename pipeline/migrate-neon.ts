@@ -37,9 +37,33 @@ async function jsonColumns(tx: Sql, table: string) {
   return new Set(rows.map((r) => r.column_name as string));
 }
 
+/** Cài đặt (đổi khoá theo id bộ mới, cài đặt mới thắng) + ai_usage + địa danh (chỉ thêm phần còn thiếu); trả số cài đặt đã ghi. */
+async function mergeSettings(tx: Sql, o: { oldSettings: Row[]; oldUsage: Row[]; oldPlaces: Row[]; seriesMap: Map<number, number> }): Promise<number> {
+  const { oldSettings, oldUsage, oldPlaces } = o;
+  const maps = { series: o.seriesMap };
+  let settings = 0;
+  for (const s of oldSettings) {
+    const [cur] = await tx`select value from app_settings where key = ${s.key as string}`;
+    const plan = remapSetting(s.key as string, s.value, maps.series, cur?.value ?? null);
+    if (!plan) continue;
+    const settingJson = jsonText(plan.value);
+    const done = plan.overwrite
+      ? await tx`insert into app_settings (key, value) values (${plan.key}, ${settingJson}::text::jsonb) on conflict (key) do update set value = excluded.value returning key`
+      : await tx`insert into app_settings (key, value) values (${plan.key}, ${settingJson}::text::jsonb) on conflict (key) do nothing returning key`;
+    settings += done.length;
+  }
+  for (const u of oldUsage) await tx`insert into ai_usage ${tx(u)} on conflict (day, model) do nothing`;
+  for (const p of oldPlaces) await tx`insert into places ${tx(p)} on conflict (query) do nothing`;
+  return settings;
+}
+
+/** Dấu "đã gộp Neon" trong app_settings — có rồi thì không gộp lại. */
+export const MERGED_KEY = "neon_merged";
+
 /** Gộp Neon (`srcUrl`) vào Supabase (`dstUrl`) trong một transaction; `dry` = in kế hoạch rồi huỷ. */
-export async function mergeNeon(srcUrl: string, dstUrl: string, dry: boolean) {
+export async function mergeNeon(srcUrl: string, dstUrl: string, dry: boolean): Promise<"merged" | "skipped" | "dry"> {
   if (srcUrl === dstUrl) throw new Error("Nguồn và đích trùng nhau");
+  let alreadyMerged = false;
   const src = postgres(srcUrl, { max: 1, ssl: sslFor(srcUrl), prepare: false });
   const dst = postgres(dstUrl, { max: 1, ssl: sslFor(dstUrl), prepare: false });
   try {
@@ -50,6 +74,13 @@ export async function mergeNeon(srcUrl: string, dstUrl: string, dry: boolean) {
     console.log(`Neon: ${oldSeries.length} bộ, ${oldChapters.length} chương, ${oldVideos.length} video, ${oldSettings.length} cài đặt, ${oldUsage.length} ai_usage, ${oldPlaces.length} địa danh`);
 
     await dst.begin(async (tx) => {
+      // Chống gộp hai lần (nhân đôi dữ liệu cũ): dấu ghi trong CÙNG transaction, khoá dòng để hai job chạy song song không cùng gộp.
+      const [done] = await tx`select value from app_settings where key = ${MERGED_KEY} for update`;
+      if (done) {
+        console.log(`• Đã gộp Neon lúc ${JSON.stringify(done.value)} — bỏ qua (xoá dòng app_settings "${MERGED_KEY}" nếu thật sự muốn gộp lại).`);
+        alreadyMerged = true;
+        return;
+      }
       const curSeries = (await tx`select id, genre, channel, title from series`) as unknown as SeriesRow[];
       const curChapters = (await tx`select id, series_id as "seriesId", number, title from chapters`) as unknown as ChapterRow[];
       const seriesPlan = planSeries(oldSeries as unknown as SeriesRow[], curSeries);
@@ -94,27 +125,18 @@ export async function mergeNeon(srcUrl: string, dstUrl: string, dry: boolean) {
       }
       console.log(`  video: ${oldVideos.length} thêm mới (dở dang → failed, không tự render)`);
 
-      let settings = 0;
-      for (const s of oldSettings) {
-        const [cur] = await tx`select value from app_settings where key = ${s.key as string}`;
-        const plan = remapSetting(s.key as string, s.value, maps.series, cur?.value ?? null);
-        if (!plan) continue;
-        const settingJson = jsonText(plan.value);
-        const done = plan.overwrite
-          ? await tx`insert into app_settings (key, value) values (${plan.key}, ${settingJson}::text::jsonb) on conflict (key) do update set value = excluded.value returning key`
-          : await tx`insert into app_settings (key, value) values (${plan.key}, ${settingJson}::text::jsonb) on conflict (key) do nothing returning key`;
-        settings += done.length;
-      }
-      for (const u of oldUsage) await tx`insert into ai_usage ${tx(u)} on conflict (day, model) do nothing`;
-      for (const p of oldPlaces) await tx`insert into places ${tx(p)} on conflict (query) do nothing`;
+      const settings = await mergeSettings(tx, { oldSettings, oldUsage, oldPlaces, seriesMap: maps.series });
       console.log(`  cài đặt: ${settings} ghi (cài đặt mới luôn được giữ) · ai_usage/địa danh: thêm phần còn thiếu`);
 
       if (dry) throw new DryRun();
+      await tx`insert into app_settings (key, value) values (${MERGED_KEY}, ${JSON.stringify({ at: new Date().toISOString(), videos: oldVideos.length })}::text::jsonb)`;
     });
-    console.log("✔ Đã gộp xong dữ liệu Neon vào Supabase.");
+    if (!alreadyMerged) console.log("✔ Đã gộp xong dữ liệu Neon vào Supabase.");
+    return alreadyMerged ? "skipped" : "merged";
   } catch (e) {
     if (!(e instanceof DryRun)) throw e;
     console.log("(--dry) Chạy thử xong — đã HUỶ transaction, Supabase không đổi.");
+    return "dry";
   } finally {
     await src.end({ timeout: 2 });
     await dst.end({ timeout: 2 });
