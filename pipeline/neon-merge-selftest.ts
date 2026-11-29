@@ -74,6 +74,10 @@ async function main() {
   expectThat(Object.keys(settings).some((k) => /^hero_ref_1\d{4}$/.test(k)), "hero_ref đổi theo id bộ mới");
   expectThat(settings.yt_playlists?.["1"] === "PL_NEW1" && Object.values(settings.yt_playlists).includes("PL_OLD2"), "yt_playlists gộp, giá trị mới thắng");
 
+  const again = await mergeNeon(SRC, DST, false);
+  const [{ n: afterAgain }] = await dst`select count(*)::int as n from videos`;
+  expectThat(again === "skipped" && afterAgain === videos.length, "gộp lần hai bị bỏ qua (không nhân đôi dữ liệu cũ)");
+
   await src.end();
   await dst.end();
   if (failures.length) {
