@@ -8,14 +8,24 @@ const REDIRECT_CACHE = "private, max-age=240";
 const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
 
 /**
- * Tải file từ GitHub Release (repo private).
+ * Id asset GitHub của file. URL ảnh trên Studio đã mang sẵn `?v=<id asset>` → dùng luôn, KHÔNG hỏi DB: trang flow tải ~80 ảnh cùng
+ * lúc, mỗi ảnh một kết nối Supabase làm cạn pool → chính trang chờ tới hết 300 giây ("This page couldn't load", 29/11/2026).
+ * Repo public nên id asset không phải bí mật. Không có `v` (link tải video/thumbnail cũ) thì tra DB như trước.
+ */
+async function resolveAssetId(videoId: number, file: string, version: string | null): Promise<number | null> {
+  if (version && /^\d+$/.test(version)) return Number(version);
+  const [v] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
+  return v?.assets[file] ?? null;
+}
+
+/**
+ * Tải file từ GitHub Release (repo public từ 11/2026).
  * - Ảnh (thumbnail, ảnh cảnh): nhỏ nên stream qua đây để trình duyệt cache lâu dài (immutable) — an toàn vì URL mang `?v=<id asset>`, render lại thì URL đổi.
  * - Video / audio: lớn nên lấy link ký sẵn của GitHub rồi chuyển hướng, không stream qua Vercel.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/videos/[id]/[file]">) {
   const { id, file } = await ctx.params;
-  const [v] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, Number(id)));
-  const assetId = v?.assets[file];
+  const assetId = await resolveAssetId(Number(id), file, new URL(request.url).searchParams.get("v"));
   if (!assetId) return new Response("Không có file", { status: 404 });
 
   const assetUrl = `https://api.github.com/repos/${process.env.GH_REPO}/releases/assets/${assetId}`;
