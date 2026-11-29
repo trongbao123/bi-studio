@@ -1264,7 +1264,9 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Chuyện đời: mở đầu kiểu Short (~40 giây hook) trước thân truyện — giọng người kể, thư mục riêng `cold/`.
     const coldDir = path.join(dir, "cold");
     let cold: Narration | null = null;
-    if (life && m.shortScript) {
+    // 29/11/2026: TẮT mặc định — thân truyện giờ mở bằng cú sốc (LIFE_OPENING_RULES), đoạn mở kiểu Short kể trước đúng khoảnh khắc
+    // ấy thành ra kể hai lần (chủ kênh nghe video #20: "bị đọc lặp"). LIFE_COLD_OPEN=1 để bật lại.
+    if (life && m.shortScript && process.env.LIFE_COLD_OPEN === "1") {
       try {
         await mkdir(coldDir, { recursive: true });
         const hook = coldOpenText(m.shortScript);

@@ -102,7 +102,7 @@ export function speakVieneu(text: string, outFile: string, voice: string): Promi
     const w = await worker;
     const raw = `${outFile}.48k.wav`;
     holdOpen(w.proc, true);
-    let res: { ok: boolean; error?: string };
+    let res: { ok: boolean; error?: string; retries?: number };
     try {
       w.proc.stdin.write(`${JSON.stringify({ text, out: raw, voice })}\n`);
       res = JSON.parse(await withTimeout(w.next(), JOB_TIMEOUT_MS, "đọc 1 đoạn VieNeu"));
@@ -114,6 +114,7 @@ export function speakVieneu(text: string, outFile: string, voice: string): Promi
     }
     // Một đoạn đọc hỏng cũng coi như VieNeu không dùng được → cả video quay về ivoi/Gemini, không chết giữa chừng.
     if (!res.ok) throw new VieneuUnavailableError(`đọc lỗi: ${res.error}`);
+    if (res.retries) console.log(`  VieNeu: ${res.retries} khúc đọc lại (lặp chữ / kéo lê / nuốt chữ) — ${path.basename(outFile)}`);
     try {
       const partial = `${outFile}.tmp.wav`;
       await ffmpeg(["-y", "-i", raw, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", partial]);
