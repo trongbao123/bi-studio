@@ -90,6 +90,12 @@ describe("nhãn địa danh không đè nhau", () => {
   });
 });
 
+describe("mapEncodeGraph — mặc định (chưa có EDL) PHẢI ra ĐÚNG chuỗi overlay cũ, không tự thêm filter (review round 2 minor)", () => {
+  it("không camera/grade → đúng chuỗi overlay+format trước Task 6, không zoompan/tông màu nào chen vào", () => {
+    expect(mapEncodeGraph(undefined, undefined, 100)).toBe("[0:v][1:v]overlay=format=auto:shortest=1,format=yuv420p[v]");
+  });
+});
+
 /** Dựng ĐÚNG cơ chế `renderMapScene` (nền lặp + ống RGBA thô + `mapEncodeGraph`) với nền/khung tối giản, không
  * cần geo data thật (`loadShapes` tải mạng) — chỉ để kiểm camera/grade không làm ống thô tồn đọng (EPIPE/đứng hình). */
 async function encodeSyntheticPipe(camera: Parameters<typeof mapEncodeGraph>[0], grade: Parameters<typeof mapEncodeGraph>[1]): Promise<string> {

@@ -94,10 +94,16 @@ async function renderTransitionBlend({ prev, next, entry, out }: JoinPairInput):
 /**
  * Mask mực/khói ĐỘNG: ngưỡng xám quét từ 255 (gần như không lộ gì của `next`) xuống 0 (lộ hết `next`) trong
  * `seconds` giây — chỗ texture sáng (đốm mực/khói đậm) lộ ra TRƯỚC, đúng cảm giác mực lan/khói toả, không phải
- * một mảng mờ tĩnh (lỗi review round 1: mask không đổi theo thời gian).
+ * một mảng mờ tĩnh (lỗi review round 1 I2: mask không đổi theo thời gian).
+ *
+ * CẢ BA kênh (Y/Cb/Cr) PHẢI cùng một giá trị ngưỡng: round 2 bắt được bản trước `cb=128:cr=128` (hằng số,
+ * "50% màu" bất kể ngưỡng luma) — `maskedmerge` trộn TỪNG kênh theo giá trị mask CỦA ĐÚNG kênh đó, nên kênh
+ * màu bị trộn cố định 50% suốt chuyển cảnh (đỏ→xanh lam ra tím) dù kênh sáng đã lộ đúng tiến độ. Dùng
+ * `lum(X,Y)` (đọc chéo kênh, ffmpeg tự co toạ độ theo kích cỡ từng plane) cho cả `cb`/`cr` để agree cùng Y.
  */
 function maskFor(seconds: number): string {
-  return `format=gray,geq=lum='if(gt(p(X,Y),255-255*(T/${seconds.toFixed(3)})),255,0)':cb=128:cr=128`;
+  const threshold = `if(gt(lum(X,Y),255-255*(T/${seconds.toFixed(3)})),255,0)`;
+  return `format=yuv420p,geq=lum='${threshold}':cb='${threshold}':cr='${threshold}'`;
 }
 
 async function concatCopy(files: string[], out: string): Promise<void> {

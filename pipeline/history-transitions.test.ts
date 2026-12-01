@@ -260,3 +260,47 @@ describe("runHistoryFilmEditor — KHÔNG BAO GIỜ làm hỏng video (review ro
     warn.mockRestore();
   });
 });
+
+describe("ink/smoke KHÔNG lệch màu (review round 2 I2: mask chroma cố định 50% làm đỏ→xanh lam ra tím)", () => {
+  it("chuyển cảnh đỏ → xanh lam: khung đầu đoạn hoà gần đỏ, khung cuối gần xanh lam, không có khung tím giữa dải", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "transitions-chroma-"));
+    const seconds = 1.0;
+    const red = path.join(dir, "red.mp4");
+    const blue = path.join(dir, "blue.mp4");
+    await ffmpeg(["-f", "lavfi", "-i", "color=c=red:s=320x180:d=2:r=25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", red]);
+    await ffmpeg(["-f", "lavfi", "-i", "color=c=blue:s=320x180:d=2:r=25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", blue]);
+    const out = path.join(dir, "joined.mp4");
+    await joinWithTransitions([red, blue], [{ index: 1, type: "ink", seconds }], out);
+
+    const rgbAt = async (t: number) => {
+      const buf = await ffmpegBytes(["-i", out, "-ss", t.toFixed(3), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+      let r = 0, g = 0, b = 0;
+      const pixels = buf.length / 3;
+      for (let i = 0; i < buf.length; i += 3) {
+        r += buf[i];
+        g += buf[i + 1];
+        b += buf[i + 2];
+      }
+      return { r: r / pixels, g: g / pixels, b: b / pixels };
+    };
+
+    const transitionStart = 2.0;
+    const samples = [0.05, 0.3, 0.5, 0.7, 0.95].map((frac) => transitionStart + seconds * frac);
+    const rgbs = await Promise.all(samples.map(rgbAt));
+
+    // Đầu đoạn hoà gần đỏ (R cao, B thấp), cuối gần xanh lam (R thấp, B cao) — không còn hằng số cb/cr=128.
+    expect(rgbs[0].r).toBeGreaterThan(200);
+    expect(rgbs[0].b).toBeLessThan(60);
+    expect(rgbs.at(-1)!.b).toBeGreaterThan(200);
+    expect(rgbs.at(-1)!.r).toBeLessThan(60);
+
+    // Không có khung nào "tím" (R và B cùng cao giữa dải, dấu hiệu chroma trộn cố định 50% bất kể tiến độ sáng).
+    for (const { r, b } of rgbs) expect(Math.min(r, b)).toBeLessThan(90);
+
+    // Đơn điệu: R giảm dần, B tăng dần theo thời gian (không có bước nhảy/đảo chiều do mask màu lệch khỏi mask sáng).
+    for (let i = 1; i < rgbs.length; i++) {
+      expect(rgbs[i].r).toBeLessThanOrEqual(rgbs[i - 1].r + 5);
+      expect(rgbs[i].b).toBeGreaterThanOrEqual(rgbs[i - 1].b - 5);
+    }
+  }, 30_000);
+});
