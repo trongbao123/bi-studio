@@ -1,5 +1,10 @@
 // Dòng thời gian dựng video dài — THUẦN, dùng chung cho đường ffmpeg CPU (buildVideo) và kernel Kaggle (kaggle/render/run.py).
 // Kernel chỉ nhận kết quả của file này (manifest) nên hai đường cắt cảnh giống hệt nhau.
+// Có EDL (Film Editor, kênh chuyện đời — spec §7.1) thì máy quay/chuyển cảnh của SHOT ĐẦU mỗi ảnh lấy từ EDL
+// thay cho `MOTIONS` xoay vòng/`FADE` cứng; các shot sau trong cùng ảnh vẫn giữ nguyên hành vi xoay vòng/QUICK_CUT
+// hôm nay (ranh giới chuyển cảnh của Editor là RANH ẢNH, không phải ranh shot phụ trong ảnh).
+import type { Edl, EdlShot } from "@/lib/crew/edl";
+import { shotIdOf } from "@/lib/crew/edl";
 
 export const FPS = 30;
 /** Mỗi nhóm crossfade tối đa bấy nhiêu cảnh (nhóm lớn quá ffmpeg tốn RAM); giữa các nhóm là cắt thẳng. */
@@ -19,7 +24,14 @@ export type Motion = (typeof MOTIONS)[number];
 /** Khung máy ảo trên cùng 1 ảnh (phần trăm cạnh ảnh): toàn → trung → cận (mặt thường ở nửa trên, giữa) → trung lệch. */
 export type ShotFrame = { x: number; y: number; w: number };
 
-export type PlannedShot = { image: number; k: number; seconds: number; action: boolean; motion: Motion; frame: ShotFrame | undefined; fade: number; fx: "fade" };
+/** Kiểu hoà cảnh ffmpeg (`xfade`) cho shot: `fade` = crossfade hiện tại; `dip_black` = qua đen (Film Editor, chuyện đời). */
+export type ShotFx = "fade" | "dip_black";
+
+export type PlannedShot = {
+  image: number; k: number; seconds: number; action: boolean; motion: Motion; frame: ShotFrame | undefined; fade: number; fx: ShotFx;
+  /** Lượng zoom tối đa của cảnh (so với z=1); mặc định hằng `ZOOM`. EDL `hold` = 0 (máy quay đứng yên, không zoom). */
+  zoom: number;
+};
 
 export type ShotPlanInput = {
   scenes: { start: number; end: number }[];
@@ -27,7 +39,44 @@ export type ShotPlanInput = {
   actions: boolean[];
   shotSeconds?: number;
   frames?: ShotFrame[];
+  /** Bản dựng Film Editor (spec §7.1, chuyện đời) — có thì shot ĐẦU của mỗi ảnh lấy máy quay/chuyển cảnh từ đây. */
+  edl?: Edl;
 };
+
+/** Máy quay EDL (`push_in|pull_out|pan_left|pan_right|tilt_up|hold`) → `Motion` renderer hiện có + lượng zoom. */
+const CAMERA_MOVE_TO_MOTION: Record<EdlShot["camera"]["move"], Motion> = {
+  hold: "in",
+  push_in: "in",
+  pull_out: "out",
+  pan_left: "left",
+  pan_right: "right",
+  tilt_up: "up",
+};
+
+/** `hold` = máy quay đứng yên (zoom 0, theo quyết định Task 7); các đường khác lấy đúng biên EDL đã kẹp theo kênh. */
+function zoomOfCamera(camera: EdlShot["camera"]): number {
+  return camera.move === "hold" ? 0 : Math.abs(camera.zoomTo - camera.zoomFrom);
+}
+
+/** `fade` (giây hoà vào shot này) theo `transitionIn` của EDL: `cut` = cắt thẳng (0), `crossfade`/`dip_black` = đúng số giây Editor chọn. */
+function fadeOfTransition(transitionIn: EdlShot["transitionIn"]): number {
+  return transitionIn.type === "cut" ? 0 : transitionIn.seconds;
+}
+
+/** `fx` ffmpeg của shot theo `transitionIn.type`: chỉ `dip_black` đổi kiểu hoà; còn lại (`cut`/`crossfade`) vẫn dùng `fade` (cắt thẳng không hoà, đã xử lý ở `fadesToNext`). */
+function fxOfTransition(transitionIn: EdlShot["transitionIn"]): ShotFx {
+  return transitionIn.type === "dip_black" ? "dip_black" : "fade";
+}
+
+/** EDL của ảnh `imageIndex` (shot Film Editor gán cho đúng ảnh đó) — không có hoặc EDL không phủ ảnh này thì `undefined` (giữ hành vi mặc định). */
+function edlShotOfImage(edl: Edl | undefined, imageIndex: number): EdlShot | undefined {
+  return edl?.shots.find((shot) => shot.shotId === shotIdOf(imageIndex));
+}
+
+/** `fade` mặc định hôm nay (không EDL): có khung máy ảo (`frames`) thì shot phụ (k>0) chuyển rất nhanh (`QUICK_CUT`), còn lại `FADE`. */
+function defaultFade(hasFrames: boolean, k: number): number {
+  return hasFrames && k > 0 ? QUICK_CUT : FADE;
+}
 
 /** Mỗi ảnh (1 scene) tách thành nhiều cảnh ~`shotSeconds` với kiểu máy quay khác nhau. */
 export function planLongShots(o: ShotPlanInput): PlannedShot[] {
@@ -35,14 +84,20 @@ export function planLongShots(o: ShotPlanInput): PlannedShot[] {
     const action = o.actions[i] ?? false;
     const n = Math.max(1, Math.round((sc.end - sc.start) / (action ? ACTION_SHOT_SECONDS : o.shotSeconds ?? SHOT_SECONDS)));
     const len = (sc.end - sc.start) / n;
-    return Array.from({ length: n }, (_, k): PlannedShot => ({
-      image: i, k, seconds: len, action,
-      motion: MOTIONS[(i * 2 + k) % MOTIONS.length],
-      // Shot đầu của ảnh = toàn cảnh; các shot sau đổi khung, chuyển nhanh như máy quay đổi góc.
-      frame: o.frames ? o.frames[k === 0 ? 0 : 1 + ((k - 1 + i) % (o.frames.length - 1))] : undefined,
-      fade: o.frames && k > 0 ? QUICK_CUT : FADE,
-      fx: "fade",
-    }));
+    const edlShot = edlShotOfImage(o.edl, i);
+    return Array.from({ length: n }, (_, k): PlannedShot => {
+      // Ranh giới chuyển cảnh của Editor là RANH ẢNH (k===0): chỉ shot đầu của ảnh đổi theo EDL, shot phụ sau giữ nguyên xoay vòng/QUICK_CUT.
+      const fromEdl = edlShot && k === 0;
+      return {
+        image: i, k, seconds: len, action,
+        motion: fromEdl ? CAMERA_MOVE_TO_MOTION[edlShot.camera.move] : MOTIONS[(i * 2 + k) % MOTIONS.length],
+        // Shot đầu của ảnh = toàn cảnh; các shot sau đổi khung, chuyển nhanh như máy quay đổi góc.
+        frame: o.frames ? o.frames[k === 0 ? 0 : 1 + ((k - 1 + i) % (o.frames.length - 1))] : undefined,
+        fade: fromEdl ? fadeOfTransition(edlShot.transitionIn) : defaultFade(Boolean(o.frames), k),
+        fx: fromEdl ? fxOfTransition(edlShot.transitionIn) : "fade",
+        zoom: fromEdl ? zoomOfCamera(edlShot.camera) : ZOOM,
+      };
+    });
   });
 }
 
@@ -60,6 +115,10 @@ export type TimelineShot = {
   frames: number;
   /** Số khung đầu hoà với đuôi cảnh trước (xfade tuyến tính); 0 ở đầu nhóm → cắt thẳng. */
   fadeInFrames: number;
+  /** Lượng zoom tối đa của cảnh (`PlannedShot.zoom`) — kernel Kaggle đọc field này thay hằng `ZOOM` khi có EDL. */
+  zoom: number;
+  /** Kiểu hoà cảnh của phần `fadeInFrames` nói trên (`PlannedShot.fx`) — `dip_black` kernel/ffmpeg CPU qua đen thay crossfade thẳng. */
+  transition: ShotFx;
 };
 
 export type Timeline = { shots: TimelineShot[]; totalFrames: number };
@@ -82,6 +141,8 @@ export function buildTimeline(shots: PlannedShot[], fps = FPS): Timeline {
       startFrame: starts[j],
       frames: nominal(j) + (j + 1 < shots.length ? fadeIn(j + 1) : 0),
       fadeInFrames: fadeIn(j),
+      zoom: sh.zoom,
+      transition: sh.fx,
     })),
   };
 }

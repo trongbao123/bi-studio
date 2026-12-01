@@ -111,6 +111,8 @@ export function buildRenderManifest(o: RenderManifestInput) {
     h: o.height,
     fps: FPS,
     upscale: UPSCALE,
+    // Hằng số zoom mặc định (không EDL) — `o.timeline.shots[].zoom` mới là giá trị kernel dùng cho TỪNG cảnh
+    // (Film Editor, kênh chuyện đời); giữ field này để manifest cũ (chưa có EDL) không đổi hình dạng.
     zoom: ZOOM,
     logoCrop: o.logoCrop,
     sharpen: o.sharpen,

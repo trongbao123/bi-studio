@@ -49,7 +49,9 @@ type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
 /** Ghi vai của kênh chuyện đời/truyện vào crew_jobs (spec §6) — song song với Tracker cũ, không đổi hành vi render. */
 const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
-import { buildTimeline, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame } from "./render-timeline";
+import { buildTimeline, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
+import { runFilmEditor } from "./crew/film-editor";
+import { shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
@@ -353,22 +355,22 @@ async function drawSceneSafe(o: { i: number; total: number; prompt: string; imgO
   }
 }
 
-/** Biểu thức zoompan cho một kiểu máy quay; `e` là tiến độ có easing (chậm–nhanh–chậm). */
-function motionExpr(m: Motion, frames: number) {
+/** Biểu thức zoompan cho một kiểu máy quay; `e` là tiến độ có easing (chậm–nhanh–chậm). `zoom`: lượng zoom tối đa của CHÍNH cảnh này (`PlannedShot.zoom`) — mặc định hằng `ZOOM`, EDL `hold` = 0 (đứng yên, không zoom/lia). */
+function motionExpr(m: Motion, frames: number, zoom: number = ZOOM) {
   const e = `(0.5-0.5*cos(PI*on/${frames}))`;
   const cx = "iw/2-(iw/zoom/2)";
   const cy = "ih/2-(ih/zoom/2)";
   switch (m) {
     case "in":
-      return { z: `1+${ZOOM}*${e}`, x: cx, y: cy };
+      return { z: `1+${zoom}*${e}`, x: cx, y: cy };
     case "out":
-      return { z: `${1 + ZOOM}-${ZOOM}*${e}`, x: cx, y: cy };
+      return { z: `${1 + zoom}-${zoom}*${e}`, x: cx, y: cy };
     case "left":
-      return { z: String(1 + ZOOM), x: `(iw-iw/zoom)*${e}`, y: cy };
+      return { z: String(1 + zoom), x: `(iw-iw/zoom)*${e}`, y: cy };
     case "right":
-      return { z: String(1 + ZOOM), x: `(iw-iw/zoom)*(1-${e})`, y: cy };
+      return { z: String(1 + zoom), x: `(iw-iw/zoom)*(1-${e})`, y: cy };
     case "up":
-      return { z: String(1 + ZOOM), x: cx, y: `(ih-ih/zoom)*(1-${e})` };
+      return { z: String(1 + zoom), x: cx, y: `(ih-ih/zoom)*(1-${e})` };
   }
 }
 
@@ -386,7 +388,7 @@ export const LIFE_SHOT_SECONDS = 8;
  * zoompan làm tròn toạ độ theo pixel nguồn, nguồn 4K thì mỗi bước chỉ còn ½ pixel ở 1080p → hết rung.
  * Cắt 7% đáy để bỏ logo Pollinations.
  */
-export async function shot(img: string, out: string, seconds: number, w: number, h: number, motion: Motion, q: Quality = NORMAL, parallax?: { files: ParallaxFiles; index: number }, frame?: ShotFrame) {
+export async function shot(img: string, out: string, seconds: number, w: number, h: number, motion: Motion, q: Quality = NORMAL, parallax?: { files: ParallaxFiles; index: number }, frame?: ShotFrame, zoom?: number) { // clean-scan-allow: hàm dựng ffmpeg có từ trước Task 7 (đã 9 tham số); Task 7 chỉ thêm `zoom` (EDL) cuối danh sách — gộp typed parameter object là refactor ngoài phạm vi.
   const frames = Math.max(1, Math.round(seconds * q.fps));
   const up = q.scale;
   // Parallax 2.5D (3 lớp theo độ sâu) thay cho zoompan; lỗi dựng đồ thị → rơi về zoompan bên dưới.
@@ -406,7 +408,7 @@ export async function shot(img: string, out: string, seconds: number, w: number,
       console.warn("⚠ Parallax lỗi, dùng zoompan:", e instanceof Error ? e.message.slice(0, 200) : e);
     }
   }
-  const { z, x, y } = motionExpr(motion, frames);
+  const { z, x, y } = motionExpr(motion, frames, zoom);
   await ffmpeg([
     "-loop", "1", "-i", img, "-t", seconds.toFixed(3),
     "-vf",
@@ -453,6 +455,11 @@ export async function clipShot(clip: string, out: string, seconds: number, w: nu
     "-vf", `fps=${q.fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},${q.sharpen ? "unsharp=5:5:0.8," : ""}tpad=stop_mode=clone:stop_duration=30,format=yuv420p`,
     "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-r", String(q.fps), out,
   ]);
+}
+
+/** `ShotFx` (khái niệm EDL) → tên kiểu `xfade` thật của ffmpeg: `dip_black` (qua đen, Film Editor) = `fadeblack`. */
+function xfadeNameOf(fx: ShotFx): string {
+  return fx === "dip_black" ? "fadeblack" : "fade";
 }
 
 /** Nối các cảnh bằng crossfade theo nhóm (nhóm lớn quá ffmpeg tốn RAM); giữa các nhóm là cắt thẳng. */
@@ -506,6 +513,39 @@ async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ input
 async function mixSoundtrack(o: SoundtrackOptions & { voiceFile: string; out: string }) {
   const { inputs, filter, label } = await soundtrackGraph(o, 0);
   await once(o.out, (tmp) => ffmpeg(["-i", o.voiceFile, ...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", label, "-vn", "-c:a", "aac", "-b:a", "160k", "-f", "ipod", tmp]));
+}
+
+/** Shot Film Editor (spec §7.1) ứng với từng ảnh/scene của video dài chuyện đời — `shotIdOf(i)` theo đúng thứ tự `scenes`, khớp chỉ số ảnh mà `planLongShots` đọc lại. */
+function lifeDirectorShots(scenes: { start: number; end: number }[]): DirectorShot[] {
+  return scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
+}
+
+/** "EDL N shot: M chuyển cảnh qua đen" — vai film-editor ghi vào crew_jobs (chuyện đời chưa dùng nhạc/sfx của EDL, chỉ máy quay/chuyển cảnh). */
+function lifeFilmEditorSummary(edl: Edl): string {
+  const transitionCount = edl.shots.filter((shot, i) => i > 0 && shot.transitionIn.type !== "cut").length;
+  return `EDL ${edl.shots.length} shot: ${transitionCount} chuyển cảnh qua đen/mờ`;
+}
+
+export type RunLifeFilmEditorInput = { scenes: { start: number; end: number }[]; cues: Cue[]; seconds: number; dir: string; recorder: CrewRecorder; ctx: CrewJobCtx };
+
+/**
+ * Chạy Film Editor (spec §7.1) cho video dài chuyện đời: chia `scenes` (mỗi ảnh một shot) thành `DirectorShot[]`,
+ * xin EDL rồi lưu `<dir>/edl.json` + `crew_jobs.output` (vai `film-editor`). AI lỗi toàn bộ → `runFilmEditor` tự lùi
+ * `defaultEdl` (giữ đúng hành vi dựng cũ — xoay vòng máy quay, crossfade `FADE`), KHÔNG ném; chỉ lỗi ghi file/crew_jobs
+ * mới ném (lỗi hạ tầng thật, không phải AI quota).
+ */
+export async function runLifeFilmEditor({ scenes, cues, seconds, dir, recorder, ctx }: RunLifeFilmEditorInput): Promise<Edl> {
+  const shots = lifeDirectorShots(scenes);
+  const filmEditorJob = await recorder.start("film-editor", ctx);
+  try {
+    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
+    await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
+    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
+    return edited.edl;
+  } catch (e) {
+    await filmEditorJob.fail(e);
+    throw e;
+  }
 }
 
 type BuildOptions = Parameters<typeof buildVideo>[0];
@@ -574,6 +614,8 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   /** Độ dài 1 shot (mặc định SHOT_SECONDS) và khung máy ảo xoay vòng trên cùng 1 ảnh (chuyện đời). */
   shotSeconds?: number;
   frames?: ShotFrame[];
+  /** Bản dựng Film Editor (spec §7.1, chuyện đời) — có thì máy quay/chuyển cảnh của shot đầu mỗi ảnh theo EDL thay `MOTIONS`/`FADE`. */
+  edl?: Edl;
   /** Âm lượng nhạc (mặc định 0,28). `duck`: nhạc tự hạ khi có giọng đọc, lên lại ở khoảng lặng (kể chuyện cảm xúc). */
   musicGain?: number;
   duck?: boolean;
@@ -583,7 +625,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
   // Mỗi ảnh (1 scene) tách thành nhiều cảnh ~10s với kiểu máy quay khác nhau.
-  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames });
+  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames, edl: opts.edl });
   on?.shots?.(shots.length);
   // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
   const vtag = opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : "";
@@ -638,10 +680,11 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     // "shot2": đổi tên khi đổi cách mã hoá để không trộn file cũ; once() → job bị huỷ chạy lại thì bỏ qua cảnh đã dựng.
     const file = path.join(dir, `${name}-shot${q.tag}${vtag}-${String(j).padStart(3, "0")}.mp4`);
     const clip = opts.clips?.get(sh.image);
-    await once(file, (tmp) => (clip ? clipShot(clip, tmp, seconds, w, h, q) : shot(img, tmp, seconds, w, h, sh.motion, q, px ? { files: px, index: sh.image + sh.k } : undefined, sh.frame)));
+    const parallaxArg = px ? { files: px, index: sh.image + sh.k } : undefined;
+    await once(file, (shotTmp) => (clip ? clipShot(clip, shotTmp, seconds, w, h, q) : shot(img, shotTmp, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom)));
     if (j % 10 === 0) console.log(`  ${name} cảnh ${j + 1}/${shots.length}`);
     on?.shot?.();
-    return { file, seconds, fade: sh.fade, fx: sh.fx };
+    return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
   });
   console.log(`⏱ vẽ ảnh (cộng dồn chờ, ${drawn.size} ảnh) ${(drawWaitMs / MS_PER_SECOND).toFixed(1)}s`);
   console.log(`⏱ dựng cảnh (pool ${shots.length} shot, gồm chờ vẽ) ${secondsSince(shotsStart)}s`);
@@ -1540,13 +1583,16 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       };
     };
     if (life) music = await lifeMusicBed(dir, long.seconds, videoId);
+    // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
+    // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
+    const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, recorder, ctx: crewCtx }) : undefined;
     const longVideo = await buildVideo({
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes,
       w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
-      music, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES } : {}),
+      music, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
       on: hooks("long"),
     });
 

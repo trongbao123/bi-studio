@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { defaultEdl, shotIdOf, type DirectorShot } from "@/lib/crew/edl";
 import { buildRenderManifest, estimateRenderMinutes, maxWaitMinutes, renderEngine, renderFallbackLocal, renderTimeoutMinutes, shouldRenderOnKaggle, videoBitrate } from "./render-kaggle";
 import { buildTimeline, planLongShots } from "./render-timeline";
 
@@ -69,5 +70,15 @@ describe("buildRenderManifest", () => {
     const m = buildRenderManifest({ ...base, burnText: false, titleCard: { text: "T", start: 0, fontSize: 40 } });
     expect(m.cues).toEqual([]);
     expect(m.titleCard).toBeNull();
+  });
+
+  it("có EDL (Film Editor): timeline mang theo shots[].transition/zoom cho kernel đọc", () => {
+    const directorShots: DirectorShot[] = [{ id: shotIdOf(0), start: 0, end: 16 }];
+    const edl = defaultEdl(directorShots, "chuyen-doi");
+    edl.shots[0] = { ...edl.shots[0], camera: { move: "push_in", zoomFrom: 1.0, zoomTo: 1.08 }, transitionIn: { type: "dip_black", seconds: 0.5 } };
+    const editedPlan = planLongShots({ scenes: [{ start: 0, end: 16 }], actions: [false], shotSeconds: 8, edl });
+    const m = buildRenderManifest({ ...base, timeline: buildTimeline(editedPlan) });
+    expect(m.timeline.shots[0].transition).toBe("dip_black");
+    expect(m.timeline.shots[0].zoom).toBeCloseTo(0.08);
   });
 });

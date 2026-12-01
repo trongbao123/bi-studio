@@ -1,0 +1,96 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại toàn bộ kế hoạch) 1`] = `
+[
+  {
+    "action": false,
+    "fade": 0.8,
+    "frame": {
+      "w": 1,
+      "x": 0,
+      "y": 0,
+    },
+    "fx": "fade",
+    "image": 0,
+    "k": 0,
+    "motion": "in",
+    "seconds": 10,
+    "zoom": 0.06,
+  },
+  {
+    "action": false,
+    "fade": 0.2,
+    "frame": {
+      "w": 0.76,
+      "x": 0.12,
+      "y": 0.04,
+    },
+    "fx": "fade",
+    "image": 0,
+    "k": 1,
+    "motion": "left",
+    "seconds": 10,
+    "zoom": 0.06,
+  },
+  {
+    "action": false,
+    "fade": 0.8,
+    "frame": {
+      "w": 1,
+      "x": 0,
+      "y": 0,
+    },
+    "fx": "fade",
+    "image": 1,
+    "k": 0,
+    "motion": "out",
+    "seconds": 10,
+    "zoom": 0.06,
+  },
+  {
+    "action": false,
+    "fade": 0.2,
+    "frame": {
+      "w": 0.56,
+      "x": 0.22,
+      "y": 0.05,
+    },
+    "fx": "fade",
+    "image": 1,
+    "k": 1,
+    "motion": "right",
+    "seconds": 10,
+    "zoom": 0.06,
+  },
+  {
+    "action": false,
+    "fade": 0.8,
+    "frame": {
+      "w": 1,
+      "x": 0,
+      "y": 0,
+    },
+    "fx": "fade",
+    "image": 2,
+    "k": 0,
+    "motion": "up",
+    "seconds": 10,
+    "zoom": 0.06,
+  },
+  {
+    "action": false,
+    "fade": 0.2,
+    "frame": {
+      "w": 0.76,
+      "x": 0.24,
+      "y": 0.06,
+    },
+    "fx": "fade",
+    "image": 2,
+    "k": 1,
+    "motion": "in",
+    "seconds": 10,
+    "zoom": 0.06,
+  },
+]
+`;
