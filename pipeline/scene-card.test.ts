@@ -1,6 +1,10 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Shot } from "@/lib/story/storyboard";
-import { cardFilterGraph, cardTitleSize } from "./scene-card";
+import { duration, ffmpegBytes } from "./ffmpeg";
+import { cardFilterGraph, cardTitleSize, renderCardScene } from "./scene-card";
 
 const shot = (o: Partial<Shot> = {}): Shot => ({ kind: "card", from: 0, to: 1, start: 0, end: 4, camera: "hold", sfx: [], title: "1789", subtitle: "Tháng Giêng", ...o });
 
@@ -47,4 +51,33 @@ describe("thẻ chữ trên nền giấy cũ", () => {
     expect(cardTitleSize("Quân Thanh bị đánh tan ở Ngọc Hồi và Đống Đa")).toBeLessThan(110);
     expect(cardTitleSize("x".repeat(80)) * 0.62 * 80).toBeLessThanOrEqual(1920 * 0.86);
   });
+});
+
+/** Khung xám đơn kênh ở giây `t` của video — để so sánh nội dung khung, không chỉ chuỗi filter. */
+async function grayFrameAt(file: string, t: number): Promise<Buffer> {
+  return ffmpegBytes(["-i", file, "-ss", String(t), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+}
+
+describe("renderCardScene (ffmpeg thật, review round 1 C1: zoompan d=frames trên nguồn ĐỔI KHUNG làm đứng hình)", () => {
+  it("không có camera/grade (defaultEdl) — khung giữa khác khung đầu (chữ đã hiện dần), đúng số khung", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "card-default-"));
+    const out = path.join(dir, "card.mp4");
+    await renderCardScene({ shot: shot({ start: 0, end: 4 }), out });
+    expect(await duration(out)).toBeCloseTo(4, 0);
+    const first = await grayFrameAt(out, 0);
+    const middle = await grayFrameAt(out, 2);
+    expect(Buffer.compare(first, middle)).not.toBe(0);
+  }, 20_000);
+
+  it("CÓ camera push_in (EDL thật đổi khác mặc định) — vẫn không đứng hình: khung giữa khác khung đầu, đúng số khung", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "card-camera-"));
+    const out = path.join(dir, "card.mp4");
+    await renderCardScene({ shot: shot({ start: 0, end: 4 }), out, camera: { move: "push_in", zoomFrom: 1.0, zoomTo: 1.1 }, grade: "sepia_warm" });
+    expect(await duration(out)).toBeCloseTo(4, 0);
+    const first = await grayFrameAt(out, 0);
+    const middle = await grayFrameAt(out, 2);
+    const late = await grayFrameAt(out, 3.5);
+    expect(Buffer.compare(first, middle)).not.toBe(0);
+    expect(Buffer.compare(middle, late)).not.toBe(0);
+  }, 20_000);
 });

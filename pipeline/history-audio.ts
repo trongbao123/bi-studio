@@ -16,8 +16,12 @@ export type EdlMusicPlanSegment = MusicSegment & { gain: number };
 /** Mood mặc định khi Film Editor gửi chuỗi lạ (ngoài biên kênh) — `clampMusic` đã kẹp cho kênh lịch sử nên chỉ là lưới an toàn cuối. */
 const FALLBACK_MOOD: MusicMood = "calm";
 
-/** `mood` hợp lệ của kho nhạc lịch sử (`HISTORY_MUSIC_MOODS`) — dùng để kẹp `mood` tự do của `EdlMusicSegment.mood`. */
-function asHistoryMood(mood: string): MusicMood {
+/**
+ * `mood` hợp lệ của kho nhạc lịch sử (`HISTORY_MUSIC_MOODS`) — dùng để kẹp `mood` tự do của `EdlMusicSegment.mood`.
+ * Export để `history-transitions.ts:musicPlanFromEdl` gắn ĐÚNG nhãn mood khớp bài hát `pickHistoryTrack` chọn
+ * (mood lạ → cả nhãn và bài hát cùng rơi về `FALLBACK_MOOD`, không lệch nhau).
+ */
+export function asHistoryMood(mood: string): MusicMood {
   return mood in HISTORY_MUSIC_MOODS ? (mood as MusicMood) : FALLBACK_MOOD;
 }
 

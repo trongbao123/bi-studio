@@ -1,10 +1,19 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Edl } from "@/lib/crew/edl";
-import { duration, ffmpeg } from "./ffmpeg";
-import { cameraFilter, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions, sfxEventsFromEdl } from "./history-transitions";
+import type { CrewRecorder } from "./crew";
+import { duration, ffmpeg, ffmpegBytes } from "./ffmpeg";
+import { cameraFilter, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions, runHistoryFilmEditor, sfxEventsFromEdl } from "./history-transitions";
+import { HISTORY_MUSIC_MOODS } from "./history-audio";
+
+// Film Editor hết quota/AI lỗi hoàn toàn — `runHistoryFilmEditor` PHẢI không ném (review round 1 I1).
+vi.mock("./crew/film-editor", () => ({
+  runFilmEditor: vi.fn(async () => {
+    throw new Error("Hết lượt mọi AI cho việc này");
+  }),
+}));
 
 const EDL_VERSION = 1;
 
@@ -89,6 +98,14 @@ describe("musicPlanFromEdl", () => {
     expect(plan[1]).toMatchObject({ mood: "battle", start: 10, end: 20, gain: 0.5 });
     expect(plan[0].file).toMatch(/\.mp3$/);
   });
+
+  it("mood lạ (ngoài kho nhạc) → nhãn mood TRẢ VỀ khớp đúng mood của bài đã chọn, không lệch nhãn (review round 1 minor)", () => {
+    const edl = baseEdl({ music: [{ from: 0, to: 10, mood: "mood-khong-ton-tai", gain: 0.3, swellAt: [], dropAt: [] }] });
+    const [segment] = musicPlanFromEdl(edl, 10);
+    // Bài hát rơi về nhóm "calm" (fallback) — nhãn mood trả về PHẢI cùng là "calm", không giữ nguyên chuỗi lạ ban đầu.
+    expect(segment.mood).toBe("calm");
+    expect(HISTORY_MUSIC_MOODS[segment.mood]).toContain(path.basename(segment.file));
+  });
 });
 
 describe("sfxEventsFromEdl", () => {
@@ -152,4 +169,94 @@ describe("joinWithTransitions (ffmpeg thật)", () => {
     await joinWithTransitions(files, [], out);
     expect(await duration(out)).toBeCloseTo(2.0, 1);
   }, 30_000);
+
+  it("không có cảnh nào → báo lỗi rõ ràng, không để ffmpeg tự crash khó hiểu (minor review round 1)", async () => {
+    await expect(joinWithTransitions([], [], "/tmp/out.mp4")).rejects.toThrow(/không có cảnh/);
+  });
+
+  it(
+    "4 cảnh, 2 chuyển cảnh KHÔNG LIỀN NHAU → tổng độ dài đúng (8s) và KHÔNG re-encode 'video đã ghép tới đây' " +
+      "(mỗi cảnh chỉ bị re-encode nhiều nhất 1 lần — danh sách concat cuối liệt kê trực tiếp cảnh gốc + đoạn hoà/đoạn " +
+      "cắt đầu, không có file 'tích luỹ' nào bị đưa vào làm nguồn cho chuyển cảnh kế — review round 1 C2)",
+    async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "transitions-2x-"));
+      const colors = ["red", "green", "blue", "yellow"];
+      const files = await Promise.all(
+        colors.map(async (color, i) => {
+          const file = path.join(dir, `clip-${i}.mp4`);
+          await ffmpeg(["-f", "lavfi", "-i", `color=c=${color}:s=320x180:d=2:r=25`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", file]);
+          return file;
+        }),
+      );
+      const out = path.join(dir, "joined.mp4");
+      await joinWithTransitions(files, [{ index: 1, type: "ink", seconds: 0.4 }, { index: 3, type: "dip_black", seconds: 0.3 }], out);
+      expect(await duration(out)).toBeCloseTo(8.0, 1);
+
+      const concatList = await readFile(`${out}.txt`, "utf8");
+      const listedFiles = concatList.split("\n").filter(Boolean).map((line) => line.replace(/^file '(.+)'$/, "$1"));
+      // scene0 (prev của chuyển cảnh 1) và scene2 (prev của chuyển cảnh 3) đi THẲNG vào danh sách cuối, không
+      // qua bước re-encode nào — đúng là cảnh GỐC, không phải một file "đã ghép" nào khác.
+      expect(listedFiles).toContain(files[0].replace(/\\/g, "/"));
+      expect(listedFiles).toContain(files[2].replace(/\\/g, "/"));
+      // Không có file nào trong danh sách cuối là một chuyển cảnh/đoạn cắt LẤY NGUỒN từ một chuyển cảnh/đoạn cắt khác —
+      // mọi file tạm chỉ mang tên `.blend<k>.mp4`/`.body<k>.mp4` của ĐÚNG MỘT scene gốc, không có `.acc`/`.run` (kiểu tích luỹ cũ).
+      for (const file of listedFiles) expect(file).not.toMatch(/\.(acc|run)\d*\.mp4$/);
+      expect(listedFiles).toHaveLength(6); // scene0, blend1, body1(scene1 cắt đầu), scene2, blend3, body3(scene3 cắt đầu)
+    },
+    30_000,
+  );
+
+  it("ink/smoke LAN RA THEO THỜI GIAN (mask động) — khung ở 25% và 75% chuyển cảnh khác nhau rõ (review round 1 I2)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "transitions-animate-"));
+    const seconds = 1.2;
+    const black = path.join(dir, "black.mp4");
+    const white = path.join(dir, "white.mp4");
+    await ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=320x180:d=2:r=25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", black]);
+    await ffmpeg(["-f", "lavfi", "-i", "color=c=white:s=320x180:d=2:r=25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", white]);
+    const out = path.join(dir, "joined.mp4");
+    await joinWithTransitions([black, white], [{ index: 1, type: "ink", seconds }], out);
+
+    const grayAt = (t: number) => ffmpegBytes(["-i", out, "-ss", t.toFixed(3), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+    const meanOf = (buf: Buffer) => buf.reduce((sum, v) => sum + v, 0) / buf.length;
+    const transitionStart = 2.0; // độ dài clip đen, chưa trừ gì — chuyển cảnh bắt đầu ngay khi clip đen "hết" trên timeline ghép.
+    const early = meanOf(await grayAt(transitionStart + seconds * 0.25));
+    const late = meanOf(await grayAt(transitionStart + seconds * 0.75));
+    // Đen (0) → trắng (255): mask lan dần nên khung 75% phải SÁNG HƠN RÕ khung 25% — nếu mask tĩnh (không đổi
+    // theo thời gian, lỗi review round 1), 2 khung sẽ gần giống nhau.
+    expect(late - early).toBeGreaterThan(40);
+  }, 30_000);
+});
+
+/** Tay cầm `CrewRecorder` giả: ghi lại role đã `start`, `fail()` là spy, không cần DB thật. */
+function fakeRecorder() {
+  const failed: { role: string; err: unknown }[] = [];
+  const recorder = {
+    start: vi.fn(async (role: string) => ({
+      done: vi.fn(async () => {}),
+      returned: vi.fn(async () => {}),
+      fail: vi.fn(async (err: unknown) => {
+        failed.push({ role, err });
+      }),
+      skip: vi.fn(async () => {}),
+    })),
+  } as unknown as CrewRecorder;
+  return { recorder, failed };
+}
+
+describe("runHistoryFilmEditor — KHÔNG BAO GIỜ làm hỏng video (review round 1 I1)", () => {
+  it("Film Editor lỗi toàn bộ (AI hết quota) → trả về defaultEdl, cảnh báo job.fail, KHÔNG ném", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "film-editor-fail-"));
+    const { recorder, failed } = fakeRecorder();
+    const shots = [{ kind: "card" as const, from: 0, to: 1, start: 0, end: 5, camera: "hold" as const, sfx: [] }];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await runHistoryFilmEditor({ shots, cues: [], seconds: 5, dir, recorder, ctx: {} });
+
+    expect(result.edl.shots).toHaveLength(1);
+    expect(result.edl).toEqual(result.baseline); // lỗi toàn bộ → edl thật = baseline (defaultEdl)
+    expect(failed).toHaveLength(1);
+    expect(failed[0].role).toBe("film-editor");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });

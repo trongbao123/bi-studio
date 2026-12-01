@@ -9,7 +9,7 @@ import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import { boxFor, loadShapes, pathData, projector, type MapShapes } from "./geo-base";
 import { ffmpegStdin } from "./ffmpeg";
-import { cameraFilter, gradeFilter } from "./history-transitions";
+import { cameraFilterContinuous, gradeFilter } from "./scene-grade";
 import type { SpriteKind } from "./sprites";
 
 export const MAP_W = 1920;
@@ -239,6 +239,16 @@ const FRAMES_IN_FLIGHT = 4;
 const MAP_FONTS = ["pipeline/fonts/BeVietnamPro-Bold.ttf", "pipeline/fonts/PlayfairDisplay-Black.ttf"];
 
 /**
+ * Chuỗi `filter_complex` ghép nền + lớp chuyển động rồi áp máy quay/tông màu EDL (tách riêng để test không cần
+ * ffmpeg thật). Nguồn `[1:v]` là ống RGBA thô ĐỔI KHUNG MỖI GIÂY HÌNH — PHẢI `cameraFilterContinuous` (d=1);
+ * `cameraFilter` (d=frames) chỉ đọc khung-vào đầu rồi lặp, làm ống thô tồn đọng phía ghi → EPIPE (review round 1 C1).
+ */
+export function mapEncodeGraph(camera: EdlShot["camera"] | undefined, grade: Grade | undefined, count: number): string {
+  const postStages = [gradeFilter(grade ?? "neutral"), camera ? cameraFilterContinuous(camera, count, MAP_W, MAP_H) : ""].filter(Boolean);
+  return ["[0:v][1:v]overlay=format=auto:shortest=1", ...postStages, "format=yuv420p[v]"].join(",");
+}
+
+/**
  * Dựng cảnh bản đồ ra mp4. Nền (đất, sông, biên giới — ~1,5 MB SVG) đứng yên suốt cảnh nên chỉ vẽ MỘT lần ra `base.png`;
  * mỗi khung chỉ vẽ lớp chuyển động (mũi tên, lính, nhãn, điểm nổ, thẻ) lên nền trong suốt rồi đẩy pixel RGBA thô thẳng vào
  * ffmpeg (`overlay` lên nền). Đo máy nhà, cảnh 5 giây: 10,5 → 3,2 giây, SSIM 0,9985 so với cách cũ (vẽ lại nền + nén PNG từng khung).
@@ -258,8 +268,7 @@ export async function renderMapScene({ shot, places, sprites, dir, out, camera, 
   await writeFile(baseFile, new Resvg(baseSvg, opts).render().asPng());
   const count = Math.max(1, Math.round((shot.end - shot.start) * MAP_FPS));
   const size = `${MAP_W}x${MAP_H}`;
-  const postStages = [gradeFilter(grade ?? "neutral"), camera ? cameraFilter(camera, count, MAP_W, MAP_H) : ""].filter(Boolean);
-  const overlayGraph = ["[0:v][1:v]overlay=format=auto:shortest=1", ...postStages, "format=yuv420p[v]"].join(",");
+  const overlayGraph = mapEncodeGraph(camera, grade, count);
   const encoder = ffmpegStdin([
     "-loop", "1", "-framerate", String(MAP_FPS), "-i", baseFile,
     "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-framerate", String(MAP_FPS), "-i", "-",

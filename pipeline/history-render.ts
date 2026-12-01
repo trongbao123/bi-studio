@@ -7,8 +7,7 @@ import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { loadSecrets } from "@/lib/secrets";
-import type { Grade } from "@/lib/crew/channel-style";
-import type { Edl, EdlShot } from "@/lib/crew/edl";
+import type { Edl } from "@/lib/crew/edl";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
@@ -24,14 +23,12 @@ import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
 import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
+import { styleOverridesFor, type EdlStyle } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
 import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
 import { Tracker } from "./progress";
 import { toAss } from "./text";
-
-/** Máy quay/tông màu EDL truyền xuống một cách dựng cảnh — thiếu (chưa có EDL) thì renderer tự giữ hành vi mặc định hôm nay. */
-type EdlStyle = { camera?: EdlShot["camera"]; grade?: Grade };
 
 /** Các cách dựng cảnh (tiêm vào để test không chạy ffmpeg). */
 export type SceneRenderers = {
@@ -44,7 +41,7 @@ export type SceneRenderers = {
   drawArt: (o: { shot: Shot; dir: string }) => Promise<ArtImage>;
 };
 
-export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string; renderers: SceneRenderers; edlShot?: EdlShot };
+export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string; renderers: SceneRenderers; style?: EdlStyle };
 /** Cảnh đã dựng: loại thật sự dùng (có thể khác loại đạo diễn chọn nếu phải lùi) + ảnh đã dùng (để ghi công). */
 export type RenderedScene = { kind: Shot["kind"]; images: ArtImage[] };
 
@@ -97,10 +94,10 @@ async function narrateHistory(content: string, dir: string, narrators: NarratorC
 
 /**
  * Dựng một cảnh, tự lùi cấp khi thiếu dữ liệu (3D → bản đồ 2D → thẻ chữ; tranh tư liệu → AI vẽ → thẻ chữ).
- * Máy quay/tông màu lấy từ `edlShot` (EDL của Film Editor) — thiếu thì renderer tự giữ hành vi mặc định hôm nay.
+ * `style` (camera/grade) do bên gọi tính sẵn bằng `styleOverrideFor` (so EDL với `defaultEdl`) — thiếu thì
+ * renderer tự giữ hành vi mặc định hôm nay (không zoompan/tông màu mới trên thẻ/bản đồ khi chưa có EDL thật).
  */
-export async function pickSceneRenderer({ shot, places, dir, out, renderers, edlShot }: SceneJob): Promise<RenderedScene> {
-  const style: EdlStyle = { camera: edlShot?.camera, grade: edlShot?.grade };
+export async function pickSceneRenderer({ shot, places, dir, out, renderers, style = {} }: SceneJob): Promise<RenderedScene> {
   if (shot.kind === "card") {
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [] };
@@ -356,16 +353,18 @@ function artBreakdown(images: ArtImage[]) {
 }
 
 /** Đầu vào của `renderAllScenes`: kế hoạch cảnh + nơi dựng + ghi crew_jobs (archivist/image-artist) + báo Tracker. */
-type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl };
+type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl; baseline: Edl };
 
 /**
  * Dựng từng cảnh song song (pool), ghi vai archivist (ảnh Commons tìm được) và image-artist (ảnh AI vẽ, đếm
  * theo model) vào crew_jobs — tách khỏi `buildHistoryVideo` cho hàm chính khỏi vượt ngưỡng độ dài. Máy quay/
- * tông màu mỗi cảnh lấy từ `edl.shots[i]` (cùng thứ tự `shots` — Film Editor nhận đúng `shots` này ở `buildHistoryVideo`).
+ * tông màu mỗi cảnh lấy từ `styleOverridesFor(edl, baseline, shots)` — thẻ/bản đồ chỉ nhận camera/grade khi
+ * Film Editor THỰC SỰ đổi khác `baseline` (`defaultEdl`); tranh luôn nhận (hành vi tranh không đổi từ trước Task 6).
  */
-async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[] }> {
+async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[] }> {
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
+  const styles = styleOverridesFor(edl, baseline, shots);
   let done = 0;
   // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
   const spent = new Map<string, { seconds: number; count: number }>();
@@ -379,7 +378,7 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
       const sceneDir = path.join(dir, `scene-${String(i).padStart(3, "0")}`);
       await mkdir(sceneDir, { recursive: true });
       const out = path.join(sceneDir, "scene.mp4");
-      const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers, edlShot: edl.shots[i] });
+      const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers, style: styles[i] });
       const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
       spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
       // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
@@ -521,14 +520,14 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.log("agent", `Đạo diễn ${shots.length} cảnh`);
   track.finish("agent");
 
-  const edl = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
+  const { edl, baseline } = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
   track.start("images", { long: shots.length });
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
   const renderers =
     renderersOverride ??
     realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log }, recorder, ctx);
-  const { sceneFiles, images } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl });
+  const { sceneFiles, images } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
   track.finish("images");
   track.start("video");
 

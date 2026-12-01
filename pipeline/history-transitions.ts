@@ -5,64 +5,20 @@
 import path from "node:path";
 import { writeFile } from "node:fs/promises";
 import { textProvider } from "@/lib/ai";
-import type { Grade, TransitionType } from "@/lib/crew/channel-style";
-import { shotIdOf, type DirectorShot, type Edl, type EdlShot } from "@/lib/crew/edl";
+import type { TransitionType } from "@/lib/crew/channel-style";
+import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { COLD_OPEN_SHOT_MAX } from "@/lib/crew/history-defaults";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { runFilmEditor } from "./crew/film-editor";
 import { duration, ffmpeg } from "./ffmpeg";
-import { pickHistoryTrack, type EdlMusicPlanSegment, type MusicMood } from "./history-audio";
+import { asHistoryMood, pickHistoryTrack, type EdlMusicPlanSegment } from "./history-audio";
 import type { Cue } from "./text";
 
-const SEPIA_WARM = "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131,eq=contrast=1.08:brightness=-0.03";
-const SEPIA_COLD = "colorchannelmixer=.393:.669:.289:0:.349:.586:.268:0:.372:.434:.231,eq=contrast=1.05:brightness=-0.02:saturation=0.9";
-const GRADE_NIGHT = "eq=contrast=1.1:brightness=-0.12:saturation=0.75,colorbalance=rs=-0.05:gs=0.02:bs=0.08";
-const GRADE_FIRE = "eq=contrast=1.1:brightness=0.0:saturation=1.15,colorbalance=rs=0.12:gs=0.02:bs=-0.08";
-
-/** Tông màu mỗi `Grade` — `sepia_warm` giữ ĐÚNG chuỗi SEPIA hiện tại (chủ kênh: lịch sử phải trầm). `neutral` = không áp màu (chuỗi rỗng, bên gọi tự bỏ qua). */
-const GRADE_FILTERS: Record<Grade, string> = {
-  sepia_warm: SEPIA_WARM,
-  sepia_cold: SEPIA_COLD,
-  night: GRADE_NIGHT,
-  fire: GRADE_FIRE,
-  neutral: "",
-};
-
-/** Chuỗi filter ffmpeg của một tông màu; `neutral` trả chuỗi rỗng — bên gọi lọc bỏ trước khi `join(",")`. */
-export function gradeFilter(grade: Grade): string {
-  return GRADE_FILTERS[grade];
-}
-
-const CAMERA_HOLD_ZOOM = "1.02";
-
-/** `x`/`y` giữ ảnh ở giữa khung khi máy quay chỉ đứng yên hoặc chỉ đẩy (không lia ngang/dọc). */
-const CENTER_X = "x='(iw-iw/zoom)/2'";
-const CENTER_Y = "y='(ih-ih/zoom)/2'";
-
-/** `z` đổi dần từ `from` → `to` trong `frames` khung; hai giá trị bằng nhau thì giữ hằng số (tránh biểu thức vô ích). */
-function zoomExpr(from: number, to: number, frames: number): string {
-  return from === to ? String(to) : `'${from}+${(to - from).toFixed(4)}*on/${frames}'`;
-}
-
-/** Khung/giây hình dựng cảnh lịch sử — khớp `ART_FPS`/`MAP_FPS`/`CARD_FPS` (đều 25) để một cảnh ghép camera không lệch khung so với renderer. */
-const RENDER_FPS = 25;
-
-/**
- * Chuỗi `zoompan` máy quay của một cảnh, theo đường máy quay Film Editor chọn (`EdlShot.camera`).
- * `hold` giữ ĐÚNG hằng số `z=1.02` của renderer hiện tại (không đọc `zoomFrom`/`zoomTo` — máy quay đứng yên
- * không có khái niệm đẩy/lia); các đường khác đổi `z`/`x`/`y` theo `zoomFrom`→`zoomTo` Film Editor đã kẹp biên kênh.
- */
-export function cameraFilter(camera: EdlShot["camera"], frames: number, w: number, h: number): string {
-  const common = `d=${frames}:s=${w}x${h}:fps=${RENDER_FPS}`;
-  if (camera.move === "hold") return `zoompan=z=${CAMERA_HOLD_ZOOM}:${CENTER_X}:${CENTER_Y}:${common}`;
-  const zoom = zoomExpr(camera.zoomFrom, camera.zoomTo, frames);
-  if (camera.move === "push_in" || camera.move === "pull_out") return `zoompan=z=${zoom}:${CENTER_X}:${CENTER_Y}:${common}`;
-  if (camera.move === "pan_left") return `zoompan=z=${zoom}:x='(iw-iw/zoom)*(1-on/${frames})':${CENTER_Y}:${common}`;
-  if (camera.move === "pan_right") return `zoompan=z=${zoom}:x='(iw-iw/zoom)*on/${frames}':${CENTER_Y}:${common}`;
-  // tilt_up: lia dọc từ đáy lên đỉnh khung.
-  return `zoompan=z=${zoom}:${CENTER_X}:y='(ih-ih/zoom)*(1-on/${frames})':${common}`;
-}
+// `cameraFilter`/`gradeFilter` sống ở `scene-grade.ts` (file THUẦN, không AI/DB) để scene-art/card/map import
+// được mà không kéo theo Film Editor/crew_jobs ở file này — re-export lại để khớp hợp đồng test Task 6 brief
+// (`import { cameraFilter } from "./history-transitions"`).
+export { cameraFilter, gradeFilter } from "./scene-grade";
 
 export type TransitionPlanEntry = { index: number; type: TransitionType; seconds: number };
 
@@ -92,48 +48,56 @@ function xfadeTypeFor(type: TransitionType): string {
 }
 
 const ENCODE_ARGS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"];
+/** Cửa sổ tính từ CUỐI cảnh trước để lấy khung hình đóng băng (`-sseof`) — chỉ cần đủ để chắc chắn tóm được
+ * khung cuối dù seek không trúng keyframe; KHÔNG phải đọc lại cả cảnh trước (đó là lỗi hiệu năng Task 6 ban đầu). */
+const FREEZE_SEEK_WINDOW = 0.5;
 
 /** Đầu vào ghép một cặp cảnh (xfade hoặc texture) tại một điểm chuyển cảnh của `plan`. */
 type JoinPairInput = { prev: string; next: string; entry: TransitionPlanEntry; out: string };
 
 /**
- * Ghép một cặp cảnh bằng `xfade` (đen/mờ/crossfade): PHẢI giữ nguyên tổng thời lượng vì giọng đọc đã cố định
- * theo mốc giây tuyệt đối — kéo đuôi cảnh trước dài thêm `seconds` bằng khung hình cuối lặp lại (`tpad
- * stop_mode=clone`) rồi mới chồng chéo, nên `xfade` "nuốt" đúng phần vừa kéo thêm, tổng độ dài không đổi.
+ * Đoạn hoà `seconds` giây giữa 2 cảnh: ĐÓNG BĂNG khung cuối của `prev` (seek nhanh bằng `-sseof`, KHÔNG giải mã
+ * lại toàn cảnh trước) rồi chồng dần vào đầu `next` — `xfade` (đen/mờ/crossfade) hoặc `maskedmerge` + texture
+ * (mực/khói, mask ĐỘNG — xem `maskFor`). Cảnh trước giữ NGUYÊN VẸN trong `joinWithTransitions` (không re-encode);
+ * cảnh sau bị cắt mất đúng `seconds` ở đầu (phần đã chuyển vào đoạn hoà) — tổng độ dài = cảnh trước + cảnh sau.
  */
-async function joinXfadePair({ prev, next, entry, out }: JoinPairInput): Promise<void> {
-  const prevSeconds = await duration(prev);
+async function renderTransitionBlend({ prev, next, entry, out }: JoinPairInput): Promise<void> {
+  const seconds = entry.seconds;
+  const texture = TEXTURE_FOR[entry.type];
+  // Cảnh trước ngắn hơn cửa sổ seek (hiếm, cảnh rất ngắn) → co cửa sổ lại đúng bằng độ dài thật, tránh `trim`
+  // phía dưới xin nhiều hơn những gì `tpad` có, làm đoạn hoà hụt giây.
+  const window = Math.min(FREEZE_SEEK_WINDOW, await duration(prev));
+  const prevArgs = ["-sseof", `-${window.toFixed(3)}`, "-i", prev];
+  const nextArgs = ["-i", next];
+  // `frozen`: ĐÚNG `seconds` giây khung cuối của `prev` lặp lại (PTS reset về 0) — bỏ phần ~`window` giây
+  // chuyển động thật trước đó (nếu không cắt, đoạn hoà sẽ dài dư ra `window` giây).
+  const frozen = `[0:v]tpad=stop_mode=clone:stop_duration=${seconds.toFixed(3)},trim=start=${window.toFixed(3)}:end=${(window + seconds).toFixed(3)},setpts=PTS-STARTPTS`;
+  const bhead = `[1:v]trim=start=0:end=${seconds.toFixed(3)},setpts=PTS-STARTPTS[bhead]`;
+  if (!texture) {
+    const graph = [`${frozen}[frozen]`, bhead, `[frozen][bhead]xfade=transition=${xfadeTypeFor(entry.type)}:duration=${seconds.toFixed(3)}:offset=0[v]`].join(";");
+    await ffmpeg([...prevArgs, ...nextArgs, "-filter_complex", graph, "-map", "[v]", ...ENCODE_ARGS, out]);
+    return;
+  }
   const graph = [
-    `[0:v]tpad=stop_mode=clone:stop_duration=${entry.seconds}[a]`,
-    `[a][1:v]xfade=transition=${xfadeTypeFor(entry.type)}:duration=${entry.seconds}:offset=${prevSeconds.toFixed(3)}[v]`,
+    `${frozen}[frozen_full]`,
+    "[frozen_full]split=2[frozen][frozen_ref]",
+    bhead,
+    `[2:v]${maskFor(seconds)}[mtex]`,
+    // Texture mask vẽ cố định 1920×1080; `scale2ref` co mask theo đúng kích thước khung của cảnh (`frozen_ref` làm chuẩn).
+    "[mtex][frozen_ref]scale2ref=w=iw:h=ih[mask][discard_ref]",
+    "[discard_ref]nullsink",
+    "[frozen][bhead][mask]maskedmerge[v]",
   ].join(";");
-  await ffmpeg(["-i", prev, "-i", next, "-filter_complex", graph, "-map", "[v]", ...ENCODE_ARGS, out]);
+  await ffmpeg([...prevArgs, ...nextArgs, "-loop", "1", "-t", seconds.toFixed(3), "-i", texture, "-filter_complex", graph, "-map", "[v]", ...ENCODE_ARGS, out]);
 }
 
 /**
- * Ghép một cặp cảnh bằng texture mực/khói: cảnh trước chạy hết, rồi khung cuối của nó (lặp lại `seconds` giây
- * bằng `tpad`) hoà dần vào đầu cảnh sau theo đúng hình texture (`maskedmerge`), cảnh sau tiếp tục từ `seconds`.
- * Nối 3 đoạn (nguyên cảnh trước + đoạn hoà + phần còn lại cảnh sau) nên tổng độ dài = cảnh trước + cảnh sau
- * (đoạn hoà không cộng thêm, chỉ thay chỗ đã kéo dài bằng `tpad`) — khớp yêu cầu không đổi tổng giọng đọc.
+ * Mask mực/khói ĐỘNG: ngưỡng xám quét từ 255 (gần như không lộ gì của `next`) xuống 0 (lộ hết `next`) trong
+ * `seconds` giây — chỗ texture sáng (đốm mực/khói đậm) lộ ra TRƯỚC, đúng cảm giác mực lan/khói toả, không phải
+ * một mảng mờ tĩnh (lỗi review round 1: mask không đổi theo thời gian).
  */
-async function joinTexturePair({ prev, next, entry, out, texture }: JoinPairInput & { texture: string }): Promise<void> {
-  const prevSeconds = await duration(prev);
-  const seconds = entry.seconds;
-  const graph = [
-    "[0:v]split=2[full][topad]",
-    `[topad]tpad=stop_mode=clone:stop_duration=${seconds},trim=start=${prevSeconds.toFixed(3)}:end=${(prevSeconds + seconds).toFixed(3)},setpts=PTS-STARTPTS[frozen_full]`,
-    "[frozen_full]split=2[frozen][frozen_ref]",
-    "[1:v]split=2[bhead_src][btail_src]",
-    `[bhead_src]trim=start=0:end=${seconds.toFixed(3)},setpts=PTS-STARTPTS[bhead]`,
-    `[btail_src]trim=start=${seconds.toFixed(3)},setpts=PTS-STARTPTS[btail]`,
-    // Texture mask vẽ cố định ở TRANSITION_W/H nên clip đích có độ phân giải khác vẫn khớp — `scale2ref` co mask theo đúng kích thước khung của cảnh (`frozen_ref` làm chuẩn), không ép khung về 1920x1080.
-    "[2:v]format=gray[mtex]",
-    "[mtex][frozen_ref]scale2ref=w=iw:h=ih[mask][discard_ref]",
-    "[discard_ref]nullsink",
-    "[frozen][bhead][mask]maskedmerge[blend]",
-    "[full][blend][btail]concat=n=3:v=1:a=0[v]",
-  ].join(";");
-  await ffmpeg(["-i", prev, "-i", next, "-loop", "1", "-t", seconds.toFixed(3), "-i", texture, "-filter_complex", graph, "-map", "[v]", ...ENCODE_ARGS, out]);
+function maskFor(seconds: number): string {
+  return `format=gray,geq=lum='if(gt(p(X,Y),255-255*(T/${seconds.toFixed(3)})),255,0)':cb=128:cr=128`;
 }
 
 async function concatCopy(files: string[], out: string): Promise<void> {
@@ -146,58 +110,44 @@ async function concatCopy(files: string[], out: string): Promise<void> {
   await ffmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", out]);
 }
 
-/** Cắt `sceneFiles` thành các đoạn cắt-thẳng liên tiếp — mỗi đoạn nối `-c copy`, ranh giới đoạn là chỗ có chuyển cảnh. */
-function splitIntoRuns(sceneFiles: string[], plan: TransitionPlanEntry[]): string[][] {
-  const breakpoints = new Set(plan.map((entry) => entry.index));
-  const runs: string[][] = [];
-  let current: string[] = [];
-  sceneFiles.forEach((file, i) => {
-    if (breakpoints.has(i)) {
-      runs.push(current);
-      current = [];
-    }
-    current.push(file);
-  });
-  if (current.length) runs.push(current);
-  return runs;
-}
-
 /**
- * Nối toàn bộ cảnh theo đúng chuyển cảnh Film Editor chọn: đoạn `cut` nối `concat -c copy` (nhanh, không
- * tốn công), còn lại render lại đúng cặp đuôi/đầu theo kiểu chuyển cảnh (`xfade` cho đen/mờ, `maskedmerge`
- * + texture cho mực/khói) — tổng thời lượng SAU khi ghép giữ nguyên tổng thời lượng các cảnh gốc.
+ * Nối toàn bộ cảnh theo đúng chuyển cảnh Film Editor chọn. Mỗi cảnh chỉ bị ĐỌC/RE-ENCODE nhiều nhất 1 lần
+ * (đoạn hoà của chuyển cảnh kế tiếp nếu có, cộng 1 lần cắt đầu nếu bản thân nó là cảnh ĐẾN của một chuyển cảnh)
+ * — KHÔNG có "video đã ghép tới đây" nào bị re-encode lại từ đầu mỗi lần thêm chuyển cảnh (lỗi review round 1:
+ * O(N·số chuyển cảnh), mất chất lượng tích luỹ). `cut` (không trong `plan`) không re-encode gì cả, dùng thẳng.
  */
 // clean-scan-allow: tên `joinWithTransitions(files, plan, out)` do task-6-brief.md chốt verbatim (interface Task 6) — đổi tên phá hợp đồng.
 export async function joinWithTransitions(sceneFiles: string[], plan: TransitionPlanEntry[], out: string): Promise<void> {
-  const runs = splitIntoRuns(sceneFiles, plan);
-  // `runs.length - 1` ranh giới cần ghép bằng chuyển cảnh, đúng bằng số phần tử của `plan` (mỗi ranh giới một entry).
-  const transitions = [...plan].sort((a, b) => a.index - b.index);
-  const firstRun = runs[0];
-  let accumulatedFile = firstRun.length > 1 ? `${out}.run0.mp4` : firstRun[0];
-  if (firstRun.length > 1) await concatCopy(firstRun, accumulatedFile);
-
-  for (let i = 1; i < runs.length; i++) {
-    const run = runs[i];
-    const runFile = run.length > 1 ? `${out}.run${i}.mp4` : run[0];
-    if (run.length > 1) await concatCopy(run, runFile);
-    const entry = transitions[i - 1];
-    const nextAccumulated = i === runs.length - 1 ? out : `${out}.acc${i}.mp4`;
-    const texture = TEXTURE_FOR[entry.type];
-    const pairInput: JoinPairInput = { prev: accumulatedFile, next: runFile, entry, out: nextAccumulated };
-    if (texture) await joinTexturePair({ ...pairInput, texture });
-    else await joinXfadePair(pairInput);
-    accumulatedFile = nextAccumulated;
+  if (!sceneFiles.length) throw new Error("joinWithTransitions: không có cảnh nào để ghép");
+  const boundaryEntry = new Map(plan.map((entry) => [entry.index, entry]));
+  const segments: string[] = [];
+  for (let k = 0; k < sceneFiles.length; k++) {
+    const entry = boundaryEntry.get(k);
+    if (!entry) {
+      segments.push(sceneFiles[k]);
+      continue;
+    }
+    const blend = `${out}.blend${k}.mp4`;
+    await renderTransitionBlend({ prev: sceneFiles[k - 1], next: sceneFiles[k], entry, out: blend });
+    segments.push(blend);
+    const body = `${out}.body${k}.mp4`;
+    await ffmpeg(["-i", sceneFiles[k], "-ss", entry.seconds.toFixed(3), ...ENCODE_ARGS, body]);
+    segments.push(body);
   }
-  if (runs.length === 1 && accumulatedFile !== out) await ffmpeg(["-i", accumulatedFile, "-c", "copy", out]);
+  await concatCopy(segments, out);
 }
 
-/** Đoạn nhạc theo EDL, đã gắn file bài hát theo mood (thay `musicPlan(shots)` khi đã có EDL). */
+/**
+ * Đoạn nhạc theo EDL, đã gắn file bài hát theo mood (thay `musicPlan(shots)` khi đã có EDL). Nhãn `mood` dùng
+ * CHÍNH `asHistoryMood` mà `pickHistoryTrack` dùng để chọn file — mood lạ (ngoài kho nhạc) rơi về cùng
+ * `FALLBACK_MOOD` ở CẢ HAI chỗ, không bao giờ lệch nhãn với bài hát thật sự phát (lỗi review round 1).
+ */
 export function musicPlanFromEdl(edl: Edl, seconds: number): EdlMusicPlanSegment[] {
   return edl.music
     .filter((segment) => segment.to > segment.from && segment.from < seconds)
     .map((segment, i) => ({
       file: pickHistoryTrack(segment.mood, i),
-      mood: segment.mood as MusicMood,
+      mood: asHistoryMood(segment.mood),
       start: segment.from,
       end: Math.min(segment.to, seconds),
       gain: segment.gain,
@@ -243,13 +193,19 @@ function filmEditorSummary(edl: Edl): string {
 /** Đầu vào của `runHistoryFilmEditor`: cảnh đạo diễn + mốc phụ đề để Film Editor đọc cửa sổ ~10 phút (spec §7.1). */
 export type RunHistoryFilmEditorInput = { shots: Shot[]; cues: Cue[]; seconds: number; dir: string; recorder: CrewRecorder; ctx: CrewJobCtx };
 
+/** EDL thật dùng để dựng + `baseline` (`defaultEdl` của CÙNG shots) — bên gọi so `edl` với `baseline` để biết
+ * chỗ nào Film Editor THỰC SỰ đổi khác mặc định (`styleOverrideFor`), không áp camera/grade "mới" lên thẻ/bản
+ * đồ khi chưa có đổi gì thật (xem `scene-grade.ts`). */
+export type HistoryFilmEditorResult = { edl: Edl; baseline: Edl };
+
 /**
  * Chạy Film Editor (Task 5) cho video lịch sử: chia `shots` thành `DirectorShot[]` (id ổn định theo thứ tự
  * đạo diễn — `shotIdOf`), xin EDL rồi lưu `.render/history-<id>/edl.json` + `crew_jobs.output` (vai `film-editor`).
- * AI lỗi toàn bộ → `runFilmEditor` tự lùi `defaultEdl` (tái tạo đúng hành vi dựng cũ), KHÔNG ném — chỉ lỗi ghi
- * file/crew_jobs mới ném (lỗi đó là lỗi hạ tầng thật, không phải AI quota).
+ * KHÔNG BAO GIỜ làm hỏng video: mọi lỗi (quota AI, `loadCrewOverrides`, ghi file, ghi `crew_jobs`…) chỉ
+ * `console.warn` + `job.fail` (cảnh báo) rồi lùi về `defaultEdl` — review round 1 bắt được bản cũ `throw e`
+ * lại, làm cả video sập vì một lỗi hạ tầng không liên quan tới AI quota.
  */
-export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder, ctx }: RunHistoryFilmEditorInput): Promise<Edl> {
+export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder, ctx }: RunHistoryFilmEditorInput): Promise<HistoryFilmEditorResult> {
   const directorShots: DirectorShot[] = shots.map((shot, i) => ({
     id: shotIdOf(i),
     start: shot.start,
@@ -261,14 +217,16 @@ export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder
     route: shot.route,
     places: shot.places,
   }));
+  const baseline = defaultEdl(directorShots, "lich-su");
   const filmEditorJob = await recorder.start("film-editor", ctx);
   try {
     const edited = await runFilmEditor({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: "", provider: textProvider() });
     await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
     await filmEditorJob.done({ summary: filmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
-    return edited.edl;
+    return { edl: edited.edl, baseline };
   } catch (e) {
+    console.warn(`⚠ Film Editor lỗi, dùng dựng mặc định: ${e instanceof Error ? e.message : e}`);
     await filmEditorJob.fail(e);
-    throw e;
+    return { edl: baseline, baseline };
   }
 }

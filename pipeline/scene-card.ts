@@ -5,7 +5,7 @@ import type { Grade } from "@/lib/crew/channel-style";
 import type { EdlShot } from "@/lib/crew/edl";
 import type { Shot } from "@/lib/story/storyboard";
 import { ffmpeg } from "./ffmpeg";
-import { cameraFilter, gradeFilter } from "./history-transitions";
+import { cameraFilterContinuous, gradeFilter } from "./scene-grade";
 
 export const CARD_W = 1920;
 export const CARD_H = 1080;
@@ -63,7 +63,10 @@ export function cardFilterGraph(shot: Shot, style: CardStyle = {}): string {
     );
   }
   if (style.grade) parts.push(gradeFilter(style.grade));
-  if (style.camera) parts.push(cameraFilter(style.camera, Math.round(seconds * CARD_FPS), CARD_W, CARD_H));
+  // Nguồn thẻ là `color=...` + `drawtext` tiến hoá theo `t` (khung nào cũng khác) — PHẢI dùng chế độ liên tục
+  // (`cameraFilterContinuous`, d=1), không phải `cameraFilter` (d=frames) vốn chỉ dành cho ảnh tĩnh lặp lại
+  // (zoompan d=frames đọc 1 khung vào rồi lặp — đứng hình ở khung đầu, chữ không bao giờ hiện).
+  if (style.camera) parts.push(cameraFilterContinuous(style.camera, Math.round(seconds * CARD_FPS), CARD_W, CARD_H));
   parts.push("vignette=PI/4.5", "format=yuv420p");
   return parts.filter(Boolean).join(",");
 }

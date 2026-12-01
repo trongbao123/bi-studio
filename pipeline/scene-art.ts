@@ -7,7 +7,7 @@ import type { EdlShot } from "@/lib/crew/edl";
 import type { Shot } from "@/lib/story/storyboard";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { ffmpeg } from "./ffmpeg";
-import { cameraFilter, gradeFilter } from "./history-transitions";
+import { cameraFilter, gradeFilter } from "./scene-grade";
 
 export const ART_W = 1920;
 export const ART_H = 1080;
