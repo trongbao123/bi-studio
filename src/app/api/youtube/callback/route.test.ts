@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", async () => {
   const actual = await vi.importActual<typeof import("next/server")>("next/server");
@@ -26,6 +26,10 @@ const { NextRequest } = await import("next/server");
 const { GET } = await import("./route");
 
 describe("callback YouTube", () => {
+  // Các mock (exchangeCode/saveYoutubeAuth/clearNeedsReconnect) chia sẻ giữa các "it" — không xoá lịch gọi thì
+  // test sau thấy lịch gọi của test trước (vd "không gọi X" bị dương giả vì X đã gọi ở test trước, không phải test này).
+  beforeEach(() => vi.clearAllMocks());
+
   it("kết nối xong (token mới xin đủ scope) thì xoá cờ needsReconnect của đúng kênh", async () => {
     const request = new NextRequest("https://app.example.com/api/youtube/callback?code=abc&state=s1.lich-su", {
       headers: { cookie: "yt_oauth_state=s1.lich-su" },

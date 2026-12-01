@@ -9,7 +9,7 @@ const HTTP_FORBIDDEN = 403;
 
 /** Một điểm trên đường cong giữ chân: tỉ lệ thời gian video đã trôi qua và tỉ lệ người xem còn ở lại. */
 export type RetentionPoint = { ratio: number; watch: number; relative: number };
-export type VideoStats = { views: number; avgViewPercentage: number; avgViewDuration: number; impressionsCtr: number | null };
+export type VideoStats = { views: number; avgViewPercentage: number; avgViewDuration: number; impressions: number | null; impressionsCtr: number | null };
 
 type AnalyticsReport = { columnHeaders?: { name: string }[]; rows?: (string | number)[][] };
 
@@ -77,11 +77,22 @@ export async function retentionCurve(channel: string, videoId: string): Promise<
 // `channel_reach_basic_a1` của YouTube Reporting API (cùng scope yt-analytics.readonly), tải theo job + CSV ngày.
 
 const REPORTING_API = "https://youtubereporting.googleapis.com/v1";
-/** Report "reach" theo video/ngày — cột `video_thumbnail_impressions(_ctr)` (developers.google.com/youtube/reporting/v1/reports/channel_reports). */
+/**
+ * Report "reach" theo video/ngày — dimensions `date, channel_id, video_id`, metrics `video_thumbnail_impressions`,
+ * `video_thumbnail_impressions_ctr` (developers.google.com/youtube/reporting/v1/reports/channel_reports, kiểm 2026-12-02:
+ * đúng 3 dimension trên, không có country/device/live_or_on_demand). Vẫn gộp theo TẤT CẢ dòng khớp `video_id` trong
+ * mỗi CSV (không giả định đúng 1 dòng/video/ngày) — phòng Google đổi report thêm dimension sau này.
+ */
 const REACH_REPORT_TYPE = "channel_reach_basic_a1";
+/**
+ * `video_thumbnail_impressions_ctr` docs tả là "percentage" nhưng công thức cho là "clicks divided by impressions"
+ * (developers.google.com/youtube/reporting/v1/reports/metrics, kiểm 2026-12-02) → giá trị CSV thực tế là PHÂN SỐ
+ * 0–1 (đúng công thức), không phải 0–100. Nhân hệ số này để chuẩn hoá về PERCENT khi trả ra `videoStats`.
+ */
+const CTR_PERCENT_SCALE = 100;
 
 type ReportingJob = { id: string; reportTypeId: string };
-type ReportingReportFile = { startTime: string; downloadUrl: string };
+type ReportingReportFile = { id: string; startTime: string; createTime: string; downloadUrl: string };
 
 /** GET tới Reporting API; cùng quy tắc 403 insufficientPermissions như `fetchReport`. */
 async function reportingGet<T>(channel: string, token: string, path: string): Promise<T | null> {
@@ -113,26 +124,56 @@ async function ensureReportingJob(channel: string, token: string): Promise<strin
   return jobId;
 }
 
-/** Tải nội dung CSV của 1 report (lỗi/thiếu scope → `null`, không chặn các report khác). */
-async function downloadReportCsv(channel: string, token: string, url: string): Promise<string | null> {
-  const csvResponse = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (csvResponse.ok) {
-    await clearNeedsReconnect(channel);
-    return csvResponse.text();
-  }
-  const body = (await csvResponse.json().catch(() => ({}))) as { error?: unknown };
-  if (csvResponse.status === HTTP_FORBIDDEN && isInsufficientScopeError(body)) {
-    await markNeedsReconnect(channel);
-    return null;
-  }
-  return null;
+/** Mọi report của 1 job, theo hết các trang (`nextPageToken`). Mất quyền giữa chừng → dừng, trả phần đã có. */
+async function listAllReports(channel: string, token: string, jobId: string): Promise<ReportingReportFile[]> {
+  const all: ReportingReportFile[] = [];
+  let pageToken: string | undefined;
+  do {
+    const query = pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : "";
+    const page = await reportingGet<{ reports?: ReportingReportFile[]; nextPageToken?: string }>(channel, token, `/jobs/${jobId}/reports${query}`);
+    if (page === null) break;
+    all.push(...(page.reports ?? []));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return all;
 }
 
-/** 1 dòng CSV reach report đã parse cho đúng video (cột khác bỏ qua). */
-type ReachRow = { impressions: number; ctr: number };
+/** Report bù dữ liệu cũ (backfill) có cùng `startTime` nhưng `id`/`createTime` mới hơn — giữ bản mới nhất mỗi ngày. */
+function newestPerDay(reports: ReportingReportFile[]): ReportingReportFile[] {
+  const byStartTime = new Map<string, ReportingReportFile>();
+  for (const report of reports) {
+    const existing = byStartTime.get(report.startTime);
+    if (!existing || report.createTime > existing.createTime) byStartTime.set(report.startTime, report);
+  }
+  return [...byStartTime.values()];
+}
 
-/** Đọc CSV reach report theo TÊN cột ở dòng header (Reporting API không cam kết thứ tự cột), lọc theo videoId. */
-function reachRowFor(csv: string, videoId: string): ReachRow | null {
+/** Nhớ trong tiến trình theo `report.id` (nội dung 1 report không đổi) — nhiều video/lượt gọi cùng tiến trình không tải lại CSV. */
+const csvByReportId = new Map<string, string | null>();
+
+/** Tải nội dung CSV của 1 report (lỗi/thiếu scope → `null`, không chặn các report khác); nhớ theo id để khỏi tải lại. */
+async function downloadReportCsv(channel: string, token: string, report: ReportingReportFile): Promise<string | null> {
+  const cached = csvByReportId.get(report.id);
+  if (cached !== undefined) return cached;
+  const csvResponse = await fetch(report.downloadUrl, { headers: { Authorization: `Bearer ${token}` } });
+  let csv: string | null;
+  if (csvResponse.ok) {
+    await clearNeedsReconnect(channel);
+    csv = await csvResponse.text();
+  } else {
+    const body = (await csvResponse.json().catch(() => ({}))) as { error?: unknown };
+    if (csvResponse.status === HTTP_FORBIDDEN && isInsufficientScopeError(body)) await markNeedsReconnect(channel);
+    csv = null;
+  }
+  csvByReportId.set(report.id, csv);
+  return csv;
+}
+
+/** Tổng impressions + CTR đã nhân trọng số (chưa chia) của TẤT CẢ dòng khớp `videoId` trong 1 CSV reach. */
+type ReachAggregate = { impressions: number; weightedCtr: number };
+
+/** Đọc CSV reach report theo TÊN cột ở dòng header (Reporting API không cam kết thứ tự cột), gộp mọi dòng khớp videoId. */
+function reachRowsFor(csv: string, videoId: string): ReachAggregate | null {
   const [header, ...lines] = csv.trim().split("\n");
   if (!header) return null;
   const columns = header.split(",");
@@ -140,33 +181,44 @@ function reachRowFor(csv: string, videoId: string): ReachRow | null {
   const impressionsIdx = columns.indexOf("video_thumbnail_impressions");
   const ctrIdx = columns.indexOf("video_thumbnail_impressions_ctr");
   if (videoIdx === -1 || impressionsIdx === -1 || ctrIdx === -1) return null;
-  const line = lines.find((l) => l.split(",")[videoIdx] === videoId);
-  if (!line) return null;
-  const cols = line.split(",");
-  return { impressions: Number(cols[impressionsIdx]) || 0, ctr: Number(cols[ctrIdx]) || 0 };
+  let impressions = 0;
+  let weightedCtr = 0;
+  for (const line of lines) {
+    const cols = line.split(",");
+    if (!line || cols[videoIdx] !== videoId) continue;
+    const rowImpressions = Number(cols[impressionsIdx]) || 0;
+    impressions += rowImpressions;
+    weightedCtr += rowImpressions * (Number(cols[ctrIdx]) || 0);
+  }
+  return impressions > 0 ? { impressions, weightedCtr } : null;
 }
 
+/** CTR phân số (0–1, xem `CTR_PERCENT_SCALE`) + impressions, gộp trọng số qua các report ngày gần nhất trong `days` ngày. */
+type ReachCtr = { impressions: number; ctrFraction: number };
+
 /**
- * CTR hiển thị (thumbnail impressions → click) trung bình có trọng số theo impressions, gộp các report ngày gần nhất
- * trong `days` ngày của job reach. Job vừa tạo chưa có report nào (Google sinh report đầu tiên sau tối đa 48 giờ)
- * hoặc kênh/video chưa có đủ số liệu → `null`.
+ * CTR hiển thị (thumbnail impressions → click) của 1 video, trung bình có trọng số theo impressions, gộp các report
+ * ngày gần nhất trong `days` ngày của job reach. Job vừa tạo chưa có report nào (Google sinh report đầu tiên sau tối
+ * đa 48 giờ) hoặc kênh/video chưa có đủ số liệu → `null`.
  */
-async function reachCtr(channel: string, videoId: string, days: number): Promise<number | null> {
+async function reachCtr(channel: string, videoId: string, days: number): Promise<ReachCtr | null> {
   const token = await channelToken(channel);
   const jobId = await ensureReportingJob(channel, token);
   if (!jobId) return null;
-  const reportsPage = await reportingGet<{ reports?: ReportingReportFile[] }>(channel, token, `/jobs/${jobId}/reports`);
-  const recent = [...(reportsPage?.reports ?? [])].sort((a, b) => b.startTime.localeCompare(a.startTime)).slice(0, days);
+  const reports = await listAllReports(channel, token, jobId);
+  const recent = newestPerDay(reports)
+    .sort((a, b) => b.startTime.localeCompare(a.startTime))
+    .slice(0, days);
   let impressions = 0;
   let weightedCtr = 0;
   for (const report of recent) {
-    const csv = await downloadReportCsv(channel, token, report.downloadUrl);
-    const row = csv ? reachRowFor(csv, videoId) : null;
-    if (!row) continue;
-    impressions += row.impressions;
-    weightedCtr += row.impressions * row.ctr;
+    const csv = await downloadReportCsv(channel, token, report);
+    const aggregate = csv ? reachRowsFor(csv, videoId) : null;
+    if (!aggregate) continue;
+    impressions += aggregate.impressions;
+    weightedCtr += aggregate.weightedCtr;
   }
-  return impressions > 0 ? weightedCtr / impressions : null;
+  return impressions > 0 ? { impressions, ctrFraction: weightedCtr / impressions } : null;
 }
 
 /**
@@ -185,10 +237,12 @@ export async function videoStats(channel: string, videoId: string, days: number)
   });
   if (!report) return null;
   const row = report.rows?.[0] ?? [];
+  const reach = await reachCtr(channel, videoId, days).catch(() => null);
   return {
     views: columnValue(report, row, "views"),
     avgViewPercentage: columnValue(report, row, "averageViewPercentage"),
     avgViewDuration: columnValue(report, row, "averageViewDuration"),
-    impressionsCtr: await reachCtr(channel, videoId, days).catch(() => null),
+    impressions: reach?.impressions ?? null,
+    impressionsCtr: reach ? reach.ctrFraction * CTR_PERCENT_SCALE : null,
   };
 }
