@@ -176,7 +176,7 @@ Quy tắc thực thi:
 Gộp `historyQc` + `pipeline/qc.ts` + thêm: mất tiếng (silencedetect dài bất thường), clipping (đỉnh > −1 dBTP), đứng hình (freezedetect), khung đen, sai thời lượng, phụ đề lệch (mốc phụ đề so với WhisperX nếu có). Trượt QC máy = lỗi kỹ thuật, không cần Gemini để biết.
 
 ### 8.2 QC AI (Gemini xem video)
-- Mở rộng `src/lib/ai/gemini.ts`: upload file qua Files API (API key hiện có), hỏi với `media_resolution` thấp, trả JSON theo schema.
+- Đường gọi Gemini xem video, theo thứ tự: (1) **Gemini CLI đăng nhập gói Google AI Pro** (chủ kênh định mua 1/12/2026; provider `gemini-cli` đã có trong routing, secret `GEMINI_OAUTH_CREDS`) — builder phải thử CLI nhận file video (tham chiếu `@file`) ở chế độ không tương tác và trả JSON; (2) dự phòng: `src/lib/ai/gemini.ts` mở rộng upload qua Files API bằng `GEMINI_API_KEY`, `media_resolution` thấp. Chưa có gói Pro thì chạy (2).
 - Gửi **bản proxy** (480p, giữ tiếng) chia đoạn ~10 phút (mốc thời gian chính xác hơn, vừa giới hạn). Mỗi đoạn trả:
 ```jsonc
 { "scores": { "visualMatch": 0-100, "pacing": 0-100, "characterConsistency": 0-100, "voice": 0-100,
