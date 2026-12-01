@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
-import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt } from "./life";
+import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
@@ -92,7 +92,9 @@ export type WriteMode = "start" | "continue" | "finish";
 export async function writeChapterStep(chapterId: number, mode: WriteMode) {
   let chapter = await getChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
-  const s = await getSeries(chapter.seriesId);
+  const series0 = await getSeries(chapter.seriesId);
+  // Chuyện đời: độ dài theo thử nghiệm A/B 60'/90' theo số truyện (lifeTargetWords), không theo cấu hình chung của bộ.
+  const s = isLifeStory(series0) ? { ...series0, targetWords: lifeTargetWords(chapter.number) } : series0;
   const history = isHistoryStory(s);
   if (history && !chapter.dossier) chapter = { ...chapter, dossier: await ensureDossier(chapter) };
   // Lượt chốt trước lỗi (soát hỏng giữa chừng) mà kịch bản đã viết tới kết: chỉ chốt lại, không viết tiếp đè sau đoạn kết.

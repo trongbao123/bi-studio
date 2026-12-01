@@ -32,7 +32,7 @@ import { chapterNarration } from "./narration";
 import { dropStaleTts, markTts } from "./tts-cache";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots, shortSceneCount } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
-import { isLifeStory, LIFE_IMAGE_SECONDS, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
+import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, saveTts, uploadAsset } from "./release";
 import { keepOrNextSlot } from "./schedule";
@@ -1342,7 +1342,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     }
     track.finish("tts");
     // Ghi bộ máy đã đọc (VieNeu / ivoi / Gemini) để đo chất lượng giọng theo từng video sau này.
-    meta = { ...meta, ttsEngine: ttsEngineId(engine) };
+    meta = { ...meta, ttsEngine: ttsEngineId(engine), ...(life ? { lengthVariant: lifeLengthVariant(c.number) } : {}) };
 
     // ── AI Agent: prompt ảnh từng cảnh.
     // 1 ảnh ~25s (tách ~2–3 cảnh), tối đa 30 ảnh để vừa quota Cloudflare free 1 ngày (imageCount).

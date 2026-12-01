@@ -17,6 +17,15 @@ export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.g
  * Đo #68/#69 (ivoi, tốc độ gốc): ~177 từ/phút. 19/11/2026 chủ kênh muốn 1 tiếng 30: 17.000 từ ≈ 96 phút (lượt KẾT luôn ≥ 3.000 từ nên tối thiểu ~15.800 từ ≈ 89 phút).
  */
 export const LIFE_TARGET_WORDS = 17000;
+/**
+ * Thử độ dài A/B (chủ kênh chọn 1/12/2026): truyện số LẺ ~90 phút (17.000 từ), số CHẴN ~60 phút (11.000 từ).
+ * So thời gian xem trung bình (phút) + view/ngày D7 sau 6–8 video; bên nào hơn >20% thì chốt. Ghi nhánh vào meta.lengthVariant.
+ */
+export const LIFE_AB_WORDS = { 90: 17000, 60: 11000 } as const;
+export const lifeLengthVariant = (chapterNumber: number): 60 | 90 => (Math.abs(chapterNumber) % 2 === 0 ? 60 : 90);
+export const lifeTargetWords = (chapterNumber: number) => LIFE_AB_WORDS[lifeLengthVariant(chapterNumber)];
+/** Số phút nghe ước tính để ghi vào prompt (~177 từ/phút). */
+export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
 /** Mỗi lượt gọi AI viết ~1 hồi: lượt dài hơn AI hay tóm tắt, lặp, kết sớm. */
 export const LIFE_PART_WORDS = 3000;
 
@@ -157,7 +166,7 @@ KIỂU KẾT của truyện này: ${lifeEnding(chapter.number)}
 ${LIFE_NARRATOR_ROLE_RULE}
 ${LIFE_ANTI_TEMPLATE_RULE}${avoidBlock ? `\n${avoidBlock}` : ""}
 
-Cả truyện khoảng ${s.targetWords} từ (≈ 1 tiếng 30 nghe), MỘT mạch liền, không chia chương, không tiêu đề phụ. Truyện viết theo nhiều lượt, mỗi lượt một hồi (hồi là khung nhịp — nội dung đi theo cốt truyện riêng ở trên):
+Cả truyện khoảng ${s.targetWords} từ (≈ ${lifeMinutes(s.targetWords)} phút nghe), MỘT mạch liền, không chia chương, không tiêu đề phụ. Truyện viết theo nhiều lượt, mỗi lượt một hồi (hồi là khung nhịp — nội dung đi theo cốt truyện riêng ở trên):
 ${LIFE_ACTS.map((a) => `- ${a}`).join("\n")}
 
 Lượt ĐẦU (lượt này nếu chưa có phần đã viết) CHỈ viết HỒI 1 (khoảng ${LIFE_PART_WORDS} từ, 3–4 cảnh có thoại; ~450 từ đầu theo đúng nhịp: câu sốc → thế đặt cược + thoại hiện tại → ở lại cảnh hiện tại và leo thang, không tiểu sử, không hồi tưởng, rồi sự việc thứ hai), dừng ở câu móc cuối hồi — CHƯA kết truyện, không tóm tắt. Chỉ trả về nội dung truyện, không lặp tiêu đề, không ghi "Hồi 1", không lời bình.

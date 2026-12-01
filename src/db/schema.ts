@@ -84,6 +84,8 @@ export type VideoMeta = {
   thumbScores?: { a?: number | null; b?: number | null; c?: number | null; chosen: "a" | "b" | "c" };
   characterLook?: string;
   /** Bộ máy đọc đã đọc video này (chọn lúc đọc giọng; không đổi khi render lại bằng bộ máy khác thì ghi đè). */
+  /** Nhánh thử độ dài chuyện đời (phút): 60 | 90. */
+  lengthVariant?: 60 | 90;
   ttsEngine?: "vieneu" | "ivoi" | "gemini";
   /** Short cắt cảnh từ một chương (row riêng, chapterId = chương nguồn): điểm vidIQ của tiêu đề, tập chứa chương. */
   shortClip?: { sourceChapterId: number; scoreTitle: number | null; episodeVideoId?: number };
