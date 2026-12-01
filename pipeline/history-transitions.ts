@@ -96,14 +96,17 @@ async function renderTransitionBlend({ prev, next, entry, out }: JoinPairInput):
  * `seconds` giây — chỗ texture sáng (đốm mực/khói đậm) lộ ra TRƯỚC, đúng cảm giác mực lan/khói toả, không phải
  * một mảng mờ tĩnh (lỗi review round 1 I2: mask không đổi theo thời gian).
  *
- * CẢ BA kênh (Y/Cb/Cr) PHẢI cùng một giá trị ngưỡng: round 2 bắt được bản trước `cb=128:cr=128` (hằng số,
- * "50% màu" bất kể ngưỡng luma) — `maskedmerge` trộn TỪNG kênh theo giá trị mask CỦA ĐÚNG kênh đó, nên kênh
- * màu bị trộn cố định 50% suốt chuyển cảnh (đỏ→xanh lam ra tím) dù kênh sáng đã lộ đúng tiến độ. Dùng
- * `lum(X,Y)` (đọc chéo kênh, ffmpeg tự co toạ độ theo kích cỡ từng plane) cho cả `cb`/`cr` để agree cùng Y.
+ * CẢ BA kênh (Y/Cb/Cr) PHẢI cùng một giá trị ngưỡng TẠI ĐÚNG VỊ TRÍ ĐIỂM ẢNH: round 2 bắt được bản trước
+ * `cb=128:cr=128` (hằng số, "50% màu" bất kể ngưỡng luma); sửa bằng `lum(X,Y)` cho cả `cb`/`cr` nhưng round 3
+ * bắt tiếp — `geq` KHÔNG tự co toạ độ giữa các plane khác kích cỡ (`lum(x,y)` đọc đúng toạ độ `(x,y)` TRÊN PLANE
+ * LUMA, không quy đổi theo plane hiện tại): khi đang tính `cb`/`cr` (plane màu, half-res ở `yuv420p` 4:2:0),
+ * `X`/`Y` chạy trên lưới NỬA kích thước khung — `lum(X,Y)` do đó chỉ đọc đúng góc trên-trái 1/4 ảnh texture rồi
+ * kéo giãn ra cả khung, lệch hẳn khỏi hoạ tiết mực/khói thật ở kênh sáng. Phải nhân toạ độ lên `2*X,2*Y` khi đọc
+ * từ `cb`/`cr` (yuv420p luôn subsample 2:1 cả chiều ngang lẫn dọc) để trỏ đúng điểm ảnh tương ứng trên plane luma.
  */
 function maskFor(seconds: number): string {
-  const threshold = `if(gt(lum(X,Y),255-255*(T/${seconds.toFixed(3)})),255,0)`;
-  return `format=yuv420p,geq=lum='${threshold}':cb='${threshold}':cr='${threshold}'`;
+  const thresholdAt = (x: string, y: string) => `if(gt(lum(${x},${y}),255-255*(T/${seconds.toFixed(3)})),255,0)`;
+  return `format=yuv420p,geq=lum='${thresholdAt("X", "Y")}':cb='${thresholdAt("2*X", "2*Y")}':cr='${thresholdAt("2*X", "2*Y")}'`;
 }
 
 async function concatCopy(files: string[], out: string): Promise<void> {

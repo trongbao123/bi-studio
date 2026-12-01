@@ -303,4 +303,63 @@ describe("ink/smoke KHÔNG lệch màu (review round 2 I2: mask chroma cố đ�
       expect(rgbs[i].b).toBeGreaterThanOrEqual(rgbs[i - 1].b - 5);
     }
   }, 30_000);
+
+  const CHROMA_W = 320;
+  const CHROMA_H = 180;
+
+  /** Khung YUV420p thô ở giây `t` — tách riêng 3 plane để so khớp vị trí điểm ảnh giữa kênh sáng và kênh màu. */
+  async function yuv420pAt(file: string, t: number): Promise<{ y: Buffer; cb: Buffer; cr: Buffer }> {
+    const buf = await ffmpegBytes(["-i", file, "-ss", t.toFixed(3), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]);
+    const ySize = CHROMA_W * CHROMA_H;
+    const cSize = (CHROMA_W / 2) * (CHROMA_H / 2);
+    return { y: buf.subarray(0, ySize), cb: buf.subarray(ySize, ySize + cSize), cr: buf.subarray(ySize + cSize, ySize + 2 * cSize) };
+  }
+
+  it(
+    "mask màu KHỚP ĐÚNG VỊ TRÍ mask sáng — không lệch toạ độ Cb/Cr sang 1/4 góc trên-trái texture (review round 3)",
+    async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "transitions-chroma-align-"));
+      const seconds = 1.0;
+      const red = path.join(dir, "red.mp4");
+      const blue = path.join(dir, "blue.mp4");
+      await ffmpeg(["-f", "lavfi", "-i", `color=c=red:s=${CHROMA_W}x${CHROMA_H}:d=2:r=25`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", red]);
+      await ffmpeg(["-f", "lavfi", "-i", `color=c=blue:s=${CHROMA_W}x${CHROMA_H}:d=2:r=25`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", blue]);
+      const out = path.join(dir, "joined.mp4");
+      await joinWithTransitions([red, blue], [{ index: 1, type: "ink", seconds }], out);
+
+      // Tham chiếu đỏ thuần (t=0.5, còn trong đoạn đỏ nguyên) và xanh lam thuần (t=3.5, đã qua hết đoạn hoà) —
+      // đo NGAY TRÊN `out` (cùng một pipeline giải mã) nên không phụ thuộc hằng số BT.601/BT.709 nào.
+      const pureRed = await yuv420pAt(out, 0.5);
+      const pureBlue = await yuv420pAt(out, 3.5);
+      // Giữa đoạn hoà [2,3)s — texture mực còn đang lan, tỉ lệ trộn khác nhau rõ theo từng điểm ảnh (không phải 0/1 đồng loạt).
+      const mid = await yuv420pAt(out, 2.5);
+
+      const chromaW = CHROMA_W / 2;
+      const chromaH = CHROMA_H / 2;
+      const tolerance = 0.3; // dung sai tỉ lệ trộn 0..1 (nén lossy + nội suy bilinear của geq)
+      let checked = 0;
+      let sumAbsDiff = 0;
+      for (let cy = 8; cy < chromaH - 8; cy += 12) {
+        for (let cx = 8; cx < chromaW - 8; cx += 12) {
+          const lx = 2 * cx;
+          const ly = 2 * cy;
+          const yIdx = ly * CHROMA_W + lx;
+          const cIdx = cy * chromaW + cx;
+          // Tỉ lệ trộn suy từ MỖI kênh riêng (0 = hệt đỏ, 1 = hệt xanh lam) — kênh sáng và 2 kênh màu PHẢI đồng ý
+          // nhau TẠI ĐÚNG ĐIỂM ẢNH NÀY, vì cả ba đọc cùng một giá trị ngưỡng mask (`maskFor`) ở cùng toạ độ thật.
+          const wy = (mid.y[yIdx] - pureRed.y[yIdx]) / (pureBlue.y[yIdx] - pureRed.y[yIdx]);
+          const wcb = (mid.cb[cIdx] - pureRed.cb[cIdx]) / (pureBlue.cb[cIdx] - pureRed.cb[cIdx]);
+          const wcr = (mid.cr[cIdx] - pureRed.cr[cIdx]) / (pureBlue.cr[cIdx] - pureRed.cr[cIdx]);
+          expect(Math.abs(wy - wcb)).toBeLessThan(tolerance);
+          expect(Math.abs(wy - wcr)).toBeLessThan(tolerance);
+          sumAbsDiff += Math.abs(wy - wcb) + Math.abs(wy - wcr);
+          checked++;
+        }
+      }
+      expect(checked).toBeGreaterThan(20); // lưới mẫu đủ dày để không "may mắn" qua được vài điểm lẻ
+      // Trung bình lệch phải nhỏ hẳn so với `tolerance` — mask lệch toạ độ (round 3) kéo trung bình lên gần/vượt dung sai.
+      expect(sumAbsDiff / (checked * 2)).toBeLessThan(0.15);
+    },
+    30_000,
+  );
 });
