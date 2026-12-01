@@ -1,6 +1,6 @@
 // QC máy gộp (§8.1 spec đoàn phim AI) — lớp chặn cứng chạy TRƯỚC QC AI (Gemini), không cần Gemini để biết lỗi kỹ
-// thuật. Gộp `historyQc` cũ (thời lượng, khung đen, giấy phép ảnh) + `pipeline/qc.ts` (nhịp cắt, LUFS) + thêm mất
-// tiếng, đứng hình, rè (true peak), lệch phụ đề. `historyQc` dùng lại các hàm thuần ở đây để giữ đúng lỗi cũ.
+// thuật. Gộp `historyQc` cũ (thời lượng, khung đen, giấy phép ảnh) + `pipeline/qc.ts` (LUFS) + thêm mất tiếng,
+// đứng hình, rè (true peak), lệch phụ đề. `historyQc` dùng lại các hàm thuần ở đây để giữ đúng lỗi cũ.
 import { duration, ffmpegLog } from "./ffmpeg";
 import { QC } from "./qc";
 import type { ArtImage } from "./scene-art";
@@ -13,10 +13,15 @@ export const DURATION_DRIFT_TOLERANCE_SECONDS = 2;
 const BLACK_MIN_SECONDS = 0.6;
 const BLACK_PIX_THRESHOLD = 0.1;
 const FREEZE_NOISE_DB = -60;
-const FREEZE_MIN_SECONDS = 2;
+/** Giống `QC.maxFreezeSeconds` (qc.ts) — ảnh bản đồ/tư liệu đứng yên hợp lệ vài giây, chỉ coi là lỗi khi đứng hình ≥ 8s. */
+const FREEZE_MIN_SECONDS = 8;
 const SILENCE_NOISE_DB = -45;
 const SILENCE_MIN_SECONDS_DEFAULT = 3;
 const SUBTITLE_DRIFT_TOLERANCE_SECONDS = 0.5;
+/** Mốc giọng đọc và mốc canh (WhisperX) lệch quá xa thì không coi là cùng một dòng — khớp sai còn hại hơn không khớp. */
+const SUBTITLE_MATCH_WINDOW_SECONDS = 3;
+/** Khớp được ít hơn nửa số dòng (chia đoạn khác nhau, canh thiếu…) thì dữ liệu chưa đủ tin — bỏ qua, không báo lệch oan. */
+const SUBTITLE_MIN_MATCH_RATIO = 0.5;
 const MAJOR_PROBLEM_SCORE_PENALTY = 25;
 const MINOR_PROBLEM_SCORE_PENALTY = 5;
 const TECHNICAL_SCORE_FLOOR = 0;
@@ -26,13 +31,22 @@ export type MachineQcProblemKind = "duration" | "black" | "freeze" | "silence" |
 export type MachineQcProblem = { at?: number; kind: MachineQcProblemKind; note: string };
 export type MachineQc = { pass: boolean; technicalScore: number; problems: MachineQcProblem[] };
 export type MachineQcInput = { file: string; expectedSeconds: number; cues?: Cue[]; alignedCues?: Cue[]; images?: ArtImage[] };
+/** Chỗ tiêm bộ chạy ffmpeg cho test (đọc log/độ dài giả, khỏi cần ffmpeg thật) — mặc định dùng `pipeline/ffmpeg.ts`. */
+export type MachineQcDeps = { measureDuration?: (file: string) => Promise<number>; runFfmpegLog?: (args: string[]) => Promise<string> };
 
 /** Lỗi nhẹ (trừ ít điểm hơn) — âm lượng/phụ đề lệch vẫn xem được, khác với lỗi nặng (đứng hình, mất tiếng, rè, hết hạn giấy phép…). */
 const MINOR_PROBLEM_KINDS = new Set<MachineQcProblemKind>(["loudness", "subtitle_drift"]);
+/** `ebur128` không trả được true peak/LUFS (ví dụ file quá ngắn) không chắc là lỗi thật — luôn tính nhẹ dù `kind` gốc là gì. */
+const UNMEASURED_NOTE_PREFIX = "Không đo được";
+
+/** Lỗi nhẹ: thuộc `MINOR_PROBLEM_KINDS`, hoặc chỉ là "không đo được" (chưa chắc có lỗi) chứ không đo được giá trị thật. */
+function isMinorProblem(problem: MachineQcProblem): boolean {
+  return MINOR_PROBLEM_KINDS.has(problem.kind) || problem.note.startsWith(UNMEASURED_NOTE_PREFIX);
+}
 
 /** `technicalScore` = 100 − 25/lỗi nặng − 5/lỗi nhẹ, sàn 0. */
-function technicalScoreOf(problems: MachineQcProblem[]): number {
-  const minorCount = problems.filter((problem) => MINOR_PROBLEM_KINDS.has(problem.kind)).length;
+export function technicalScoreOf(problems: MachineQcProblem[]): number {
+  const minorCount = problems.filter(isMinorProblem).length;
   const majorCount = problems.length - minorCount;
   const score = TECHNICAL_SCORE_CEILING - MAJOR_PROBLEM_SCORE_PENALTY * majorCount - MINOR_PROBLEM_SCORE_PENALTY * minorCount;
   return Math.max(TECHNICAL_SCORE_FLOOR, score);
@@ -59,8 +73,11 @@ export function imageLicenseProblems(images: ArtImage[]): MachineQcProblem[] {
     .map((image) => ({ kind: "license" as const, note: `Ảnh "${image.title}" thiếu giấy phép hoặc đường dẫn để ghi công` }));
 }
 
-/** Đọc log `freezedetect` thành các đoạn đứng hình đã đóng (có cả `freeze_start` và `freeze_duration`); đoạn còn mở khi hết log bị bỏ qua vì không có mốc kết thúc để tính. */
-export function parseFreeze(log: string): { at: number; duration: number }[] {
+/**
+ * Đọc log `freezedetect` thành các đoạn đứng hình. Đoạn còn mở khi hết log (chưa có `freeze_duration` đóng lại,
+ * vì video kết thúc giữa lúc đứng hình) được đóng lại bằng `totalSeconds` (độ dài đo được) — báo, không bỏ.
+ */
+export function parseFreeze(log: string, totalSeconds?: number): { at: number; duration: number }[] {
   const freezes: { at: number; duration: number }[] = [];
   let openAt: number | null = null;
   for (const m of log.matchAll(/freeze_(start|duration):\s*([\d.]+)/g)) {
@@ -70,67 +87,97 @@ export function parseFreeze(log: string): { at: number; duration: number }[] {
       openAt = null;
     }
   }
+  if (openAt != null && totalSeconds != null) freezes.push({ at: openAt, duration: Math.max(0, totalSeconds - openAt) });
   return freezes;
 }
 
-/** Đọc log `silencedetect` thành các đoạn mất tiếng dài hơn hoặc bằng `minSeconds`. */
-export function parseSilence(log: string, minSeconds = SILENCE_MIN_SECONDS_DEFAULT): { at: number; duration: number }[] {
-  const starts = [...log.matchAll(/silence_start:\s*([\d.]+)/g)].map((m) => Number(m[1]));
-  const durations = [...log.matchAll(/silence_duration:\s*([\d.]+)/g)].map((m) => Number(m[1]));
-  return starts.map((at, i) => ({ at, duration: durations[i] ?? 0 })).filter((segment) => segment.duration >= minSeconds);
+/**
+ * Đọc log `silencedetect` thành các đoạn mất tiếng dài hơn hoặc bằng `minSeconds`. Ghép tuần tự `silence_start` với
+ * `silence_end`/`silence_duration` đi ngay sau (không zip theo chỉ số — tránh lệch khi 1 đoạn đang mở lúc hết log).
+ * Đoạn còn mở khi hết log được đóng lại bằng `totalSeconds` — báo, không bỏ.
+ */
+export function parseSilence(log: string, minSeconds = SILENCE_MIN_SECONDS_DEFAULT, totalSeconds?: number): { at: number; duration: number }[] {
+  const silences: { at: number; duration: number }[] = [];
+  let openAt: number | null = null;
+  for (const m of log.matchAll(/silence_(start|end):\s*([\d.]+)(?:\s*\|\s*silence_duration:\s*([\d.]+))?/g)) {
+    if (m[1] === "start") openAt = Number(m[2]);
+    else if (openAt != null) {
+      silences.push({ at: openAt, duration: m[3] != null ? Number(m[3]) : Math.max(0, Number(m[2]) - openAt) });
+      openAt = null;
+    }
+  }
+  if (openAt != null && totalSeconds != null) silences.push({ at: openAt, duration: Math.max(0, totalSeconds - openAt) });
+  return silences.filter((segment) => segment.duration >= minSeconds);
 }
 
-/** Đỉnh âm thực (dBTP) từ bản tóm tắt `ebur128=peak=true`; không đo được thì null. */
+/** Đỉnh âm thực (dBTP) từ bản tóm tắt `ebur128=peak=true`; không đo được thì null. Nhãn đơn vị đổi theo bản ffmpeg (`dBTP` hoặc `dBFS`), chấp cả hai. */
 export function parseTruePeak(log: string): number | null {
-  const peaks = [...log.matchAll(/Peak:\s*(-?[\d.]+)\s*dBTP/g)];
+  const peaks = [...log.matchAll(/Peak:\s*(-?[\d.]+)\s*dB(?:TP|FS)/g)];
   const last = peaks.at(-1);
   return last ? Number(last[1]) : null;
 }
 
-/** Phụ đề lệch so với mốc canh giọng đọc (WhisperX): trung bình lệch vượt `SUBTITLE_DRIFT_TOLERANCE_SECONDS` mới báo, tránh ồn vì sai số nhỏ. */
+/** Mốc aligned gần nhất với `cue` trong cửa sổ `SUBTITLE_MATCH_WINDOW_SECONDS`; ngoài cửa sổ coi như chưa khớp được dòng nào. */
+function nearestAlignedDrift(cue: Cue, alignedCues: Cue[]): number | null {
+  const nearest = alignedCues.reduce<number | null>((best, aligned) => {
+    const drift = Math.abs(cue.start - aligned.start);
+    return best == null || drift < best ? drift : best;
+  }, null);
+  return nearest != null && nearest <= SUBTITLE_MATCH_WINDOW_SECONDS ? nearest : null;
+}
+
+/**
+ * Phụ đề lệch so với mốc canh giọng đọc (WhisperX): khớp mỗi dòng gốc với mốc canh gần nhất về thời gian (không
+ * theo chỉ số — tránh lệch 1 dòng khi 2 bên tách câu khác nhau). Khớp được dưới nửa số dòng thì dữ liệu chưa đủ
+ * tin, bỏ qua; trung bình lệch của các dòng khớp được vượt `SUBTITLE_DRIFT_TOLERANCE_SECONDS` mới báo.
+ */
 export function subtitleDriftProblem(cues?: Cue[], alignedCues?: Cue[]): MachineQcProblem | null {
   if (!cues?.length || !alignedCues?.length) return null;
-  const pairCount = Math.min(cues.length, alignedCues.length);
-  let totalDrift = 0;
-  for (let i = 0; i < pairCount; i++) totalDrift += Math.abs(cues[i].start - alignedCues[i].start);
-  const averageDrift = totalDrift / pairCount;
+  const drifts = cues.map((cue) => nearestAlignedDrift(cue, alignedCues)).filter((drift): drift is number => drift != null);
+  if (drifts.length < cues.length * SUBTITLE_MIN_MATCH_RATIO) return null;
+  const averageDrift = drifts.reduce((sum, drift) => sum + drift, 0) / drifts.length;
   if (averageDrift <= SUBTITLE_DRIFT_TOLERANCE_SECONDS) return null;
-  return { kind: "subtitle_drift", note: `Phụ đề lệch trung bình ${averageDrift.toFixed(2)} giây so với mốc giọng đọc` };
+  return { kind: "subtitle_drift", note: `Phụ đề lệch trung bình ${averageDrift.toFixed(2)} giây so với mốc giọng đọc (khớp ${drifts.length}/${cues.length} dòng)` };
 }
 
 /** QC máy gộp (§8.1): đo file thật bằng ffmpeg rồi chấm theo mọi tiêu chí kỹ thuật, trả danh sách lỗi + điểm kỹ thuật. */
-export async function machineQc({ file, expectedSeconds, cues, alignedCues, images }: MachineQcInput): Promise<MachineQc> {
-  const measured = await duration(file);
+export async function machineQc({ file, expectedSeconds, cues, alignedCues, images }: MachineQcInput, deps: MachineQcDeps = {}): Promise<MachineQc> {
+  const measureDuration = deps.measureDuration ?? duration;
+  const runFfmpegLog = deps.runFfmpegLog ?? ffmpegLog;
+
+  const measured = await measureDuration(file);
   const problems: MachineQcProblem[] = [];
 
   const lengthProblem = durationDriftProblem(measured, expectedSeconds);
   if (lengthProblem) problems.push(lengthProblem);
 
-  const videoLog = await ffmpegLog([
+  const videoLog = await runFfmpegLog([
     "-i", file, "-an",
     "-vf", `blackdetect=d=${BLACK_MIN_SECONDS}:pix_th=${BLACK_PIX_THRESHOLD},freezedetect=n=${FREEZE_NOISE_DB}dB:d=${FREEZE_MIN_SECONDS}`,
     "-f", "null", "-",
   ]);
   const blackProblem = blackoutProblem(videoLog);
   if (blackProblem) problems.push(blackProblem);
-  for (const freeze of parseFreeze(videoLog))
+  for (const freeze of parseFreeze(videoLog, measured))
     problems.push({ at: freeze.at, kind: "freeze", note: `Hình đứng im ${freeze.duration.toFixed(1)} giây ở giây ${Math.round(freeze.at)}` });
 
-  const audioLog = await ffmpegLog([
+  const audioLog = await runFfmpegLog([
     "-i", file, "-vn",
-    "-af", `silencedetect=n=${SILENCE_NOISE_DB}dB:d=${SILENCE_MIN_SECONDS_DEFAULT},ebur128=peak=true`,
+    "-af", `silencedetect=n=${SILENCE_NOISE_DB}dB:d=${SILENCE_MIN_SECONDS_DEFAULT},ebur128=peak=true:framelog=quiet`,
     "-f", "null", "-",
   ]);
-  for (const silence of parseSilence(audioLog))
+  for (const silence of parseSilence(audioLog, SILENCE_MIN_SECONDS_DEFAULT, measured))
     problems.push({ at: silence.at, kind: "silence", note: `Mất tiếng ${silence.duration.toFixed(1)} giây ở giây ${Math.round(silence.at)}` });
 
   const truePeak = parseTruePeak(audioLog);
   if (truePeak != null && truePeak > QC.truePeakDbtp)
     problems.push({ kind: "clipping", note: `Đỉnh âm ${truePeak.toFixed(1)} dBTP vượt ngưỡng ${QC.truePeakDbtp} dBTP — rè` });
+  if (truePeak == null) problems.push({ kind: "clipping", note: `${UNMEASURED_NOTE_PREFIX} đỉnh âm thực (ebur128 không trả true peak)` });
 
   const lufs = parseIntegratedLufs(audioLog);
   if (lufs != null && (lufs < QC.lufs[0] || lufs > QC.lufs[1]))
     problems.push({ kind: "loudness", note: `Âm lượng ${lufs.toFixed(1)} LUFS ngoài [${QC.lufs[0]}, ${QC.lufs[1]}]` });
+  if (lufs == null) problems.push({ kind: "loudness", note: `${UNMEASURED_NOTE_PREFIX} LUFS (ebur128 không trả độ to tích hợp)` });
 
   const driftProblem = subtitleDriftProblem(cues, alignedCues);
   if (driftProblem) problems.push(driftProblem);
