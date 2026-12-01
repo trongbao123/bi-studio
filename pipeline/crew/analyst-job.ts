@@ -3,31 +3,32 @@
 // (`crew_lessons`, trạng thái `trial`), rồi đánh giá các quy tắc đang `trial` đã đủ (hoặc quá hạn) mẫu.
 // File gọi I/O (DB, YouTube Analytics, AI) qua `deps` tiêm được — không phải policy/util thuần.
 //
-// Ghi chú phạm vi: `DirectorShot[]` (giây bắt đầu/kết thúc) chỉ sống trong bộ nhớ lúc render. Để Analyst đọc
-// lại được SAU KHI render xong (render dir ephemeral trên GitHub runner), Film Editor ghi kèm `directorShots`
-// (+ vài chữ đầu lời kể mỗi shot, `storedDirectorShots`) vào `crew_jobs.output` khi `done()` — xem
-// `pipeline/history-transitions.ts`/`pipeline/render.ts`. Lượt film-editor CŨ (trước khi trường này tồn tại,
-// hoặc bị `capOutput` cắt vì EDL quá lớn) không có `directorShots` → `defaultFilmEditorEdl` trả `null`,
-// `shotAt` không định vị được shot ("shot unknown"), Analyst tả điểm rơi bằng mốc giây — đúng nhánh dự phòng.
+// Ghi chú phạm vi (review round 2): `DirectorShot[]` (giây bắt đầu/kết thúc) chỉ sống trong bộ nhớ lúc render.
+// Round 1 từng gắn `directorShots` vào `crew_jobs.output` của lượt `film-editor` — SAI: video dài (lịch sử
+// 1000+ shot) làm `output` vượt `capOutput` (200 KB), cắt mất LUÔN CẢ EDL (chưa nói tới shot). Nay tách sang
+// lượt `director` riêng (vai mở từ Task 3), ghi dạng NÉN CỘT (`compactDirectorShots`, `./director-shots.ts`)
+// nhỏ hơn hẳn mảng object cũ. Lượt `director` không có/không parse được (lượt cũ, lỗi…) → `defaultDirectorShots`
+// trả `null`, `shotAt` không định vị được shot ("shot unknown"), Analyst tả điểm rơi bằng mốc giây — nhánh dự phòng.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, crewLessons, series, videos, type CrewLesson, type CrewLessonMetric } from "@/db/schema";
 import type { TextProvider } from "@/lib/ai/types";
 import { evaluateLesson, findDrops, shotAt, trialSize, type RetentionDrop } from "@/lib/crew/analyst";
 import type { ChannelId } from "@/lib/crew/channel-style";
-import { edlSchema, type DirectorShot, type Edl, type EdlShot } from "@/lib/crew/edl";
+import { edlSchema, type Edl, type EdlShot } from "@/lib/crew/edl";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { CREW_ROLE_IDS, type CrewRoleId } from "@/lib/crew/roster";
 import { retentionCurve as defaultRetentionCurve, type RetentionPoint } from "@/lib/youtube-analytics";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
+import { expandDirectorShots, type ExpandedDirectorShots } from "./director-shots";
 import { vnDay } from "../episode-plan";
 import { z } from "zod";
 
 /** Video đủ dữ liệu để Analyst đọc: đã có mã YouTube + thời lượng + mốc đăng. */
 export type AnalystVideoRow = { id: number; youtubeVideoId: string; durationSec: number; publishAt: Date };
 
-/** EDL đã dựng cho video + shot đạo diễn tương ứng, kèm vài chữ đầu lời kể mỗi shot (theo id) nếu có. */
-export type AnalystEdl = { edl: Edl; shots: DirectorShot[]; narrationByShotId: Record<string, string> };
+/** Shot đạo diễn + lời kể của video, giãn từ `crew_jobs.output` của lượt `director` gần nhất (`expandDirectorShots`). */
+export type AnalystDirectorData = ExpandedDirectorShots;
 
 /** Quy tắc mới đề xuất, chưa có id (DB tự sinh khi `insertLesson`). */
 export type NewLessonInput = { role: CrewRoleId; channel: ChannelId; rule: string; evidence: unknown };
@@ -39,8 +40,10 @@ export type AnalystDeps = {
   channelVideos: (channel: ChannelId) => Promise<AnalystVideoRow[]>;
   /** Id các video kênh đã có lượt `crew_jobs(role="analyst", status="done")` (phân tích THÀNH CÔNG — `skipped`/`failed` phải thử lại lượt sau, không tính đã xong). */
   analyzedVideoIds: (channel: ChannelId) => Promise<Set<number>>;
-  /** EDL dựng video này, đọc từ `crew_jobs.output` của lượt `film-editor` đã `done` gần nhất; `null` = không có/không đọc được (xem ghi chú đầu file). */
-  filmEditorEdl: (videoId: number) => Promise<AnalystEdl | null>;
+  /** EDL dựng video này, đọc từ `crew_jobs.output` của lượt `film-editor` đã `done` gần nhất; `null` = không có/không đọc được. */
+  filmEditorEdl: (videoId: number) => Promise<Edl | null>;
+  /** Shot đạo diễn + lời kể, đọc từ `crew_jobs.output` của lượt `director` đã `done` gần nhất; `null` = không có/không đọc được (xem ghi chú đầu file). */
+  directorShots: (videoId: number) => Promise<AnalystDirectorData | null>;
   /** Đường giữ chân video — xem `retentionCurve` (`src/lib/youtube-analytics.ts`); `null` = thiếu quyền (needsReconnect), mảng rỗng = báo cáo chưa sẵn. */
   retentionCurve: (channel: ChannelId, youtubeVideoId: string) => Promise<RetentionPoint[] | null>;
   /** Quy tắc đang `trial` của kênh (mọi vai). */
@@ -170,13 +173,14 @@ async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: An
     }
 
     const drops = findDrops(curve, video.durationSec, DROPS_PER_VIDEO);
-    const edlData = await deps.filmEditorEdl(video.id);
-    const dropShotPairs = drops.map((drop) => ({ drop, shot: edlData ? shotAt(edlData.edl, edlData.shots, drop.at) : null }));
+    const edl = await deps.filmEditorEdl(video.id);
+    const directorData = await deps.directorShots(video.id);
+    const dropShotPairs = drops.map((drop) => ({ drop, shot: edl ? shotAt(edl, directorData?.shots ?? [], drop.at) : null }));
     const outputDrops = dropShotPairs.map(({ drop, shot }) => ({ ...drop, shotId: shot?.shotId ?? null }));
     const biggest = dropShotPairs[0];
 
     if (biggest && biggest.drop.drop >= SINGLE_VIDEO_DROP_EVIDENCE) {
-      const narration = biggest.shot ? edlData?.narrationByShotId[biggest.shot.shotId] : undefined;
+      const narration = biggest.shot ? directorData?.narrationByShotId[biggest.shot.shotId] : undefined;
       try {
         const lesson = await proposeLesson({ channel, video, drop: biggest.drop, shot: biggest.shot, narration, deps });
         if (lesson) await deps.insertLesson(lesson);
@@ -261,25 +265,39 @@ async function defaultAnalyzedVideoIds(channel: ChannelId): Promise<Set<number>>
   return new Set(rows.map((row) => row.videoId).filter((id): id is number => id != null));
 }
 
-const storedDirectorShotSchema = z.object({ id: z.string(), start: z.number(), end: z.number(), kind: z.string().optional(), narration: z.string().optional() });
-/** Hình dạng thật sự lưu trong `crew_jobs.output` của lượt `film-editor` (EDL + `directorShots`, xem `storedDirectorShots` ở `src/lib/crew/analyst.ts`). */
-const storedFilmEditorOutputSchema = edlSchema.extend({ directorShots: z.array(storedDirectorShotSchema).optional().default([]) });
-
-async function defaultFilmEditorEdl(videoId: number): Promise<AnalystEdl | null> {
+async function defaultFilmEditorEdl(videoId: number): Promise<Edl | null> {
   const [row] = await db()
     .select({ output: crewJobs.output })
     .from(crewJobs)
     .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor"), eq(crewJobs.status, "done")))
     .orderBy(desc(crewJobs.finishedAt))
     .limit(1);
-  const parsed = storedFilmEditorOutputSchema.safeParse(row?.output);
-  // Thất bại khi: không có lượt film-editor nào, HOẶC `output` bị `capOutput` cắt (EDL quá lớn → không còn khớp
-  // schema), HOẶC lượt cũ ghi trước khi `directorShots` tồn tại — mọi trường hợp đều hợp lệ ("shot unknown").
-  if (!parsed.success) return null;
-  const { directorShots, ...edl } = parsed.data;
-  const shots: DirectorShot[] = directorShots.map((shot) => ({ id: shot.id, start: shot.start, end: shot.end, kind: shot.kind as DirectorShot["kind"] }));
-  const narrationByShotId = Object.fromEntries(directorShots.filter((shot) => shot.narration).map((shot) => [shot.id, shot.narration as string]));
-  return { edl, shots, narrationByShotId };
+  const parsed = edlSchema.safeParse(row?.output);
+  // Thất bại khi: không có lượt film-editor nào, HOẶC `output` bị `capOutput` cắt (EDL quá lớn) — "shot unknown".
+  return parsed.success ? parsed.data : null;
+}
+
+/** Hình dạng NÉN lưu trong `crew_jobs.output` của lượt `director` — xem `compactDirectorShots`/`CompactDirectorShots` ở `./director-shots.ts`. */
+const compactDirectorShotsSchema = z.object({
+  v: z.literal(1),
+  start: z.array(z.number()),
+  end: z.array(z.number()),
+  kind: z.array(z.string()),
+  text: z.array(z.string()),
+  coldOpenSeconds: z.number().optional(),
+});
+
+async function defaultDirectorShots(videoId: number): Promise<AnalystDirectorData | null> {
+  const [row] = await db()
+    .select({ output: crewJobs.output })
+    .from(crewJobs)
+    .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "director"), eq(crewJobs.status, "done")))
+    .orderBy(desc(crewJobs.finishedAt))
+    .limit(1);
+  const parsed = compactDirectorShotsSchema.safeParse(row?.output);
+  // Thất bại khi: không có lượt director nào, HOẶC lượt cũ ghi trước khi `compactDirectorShots` tồn tại,
+  // HOẶC `output` không đúng hình dạng — mọi trường hợp đều hợp lệ ("shot unknown", `shotAt` nhận `shots: []`).
+  return parsed.success ? expandDirectorShots(parsed.data) : null;
 }
 
 async function defaultTrialLessons(channel: ChannelId): Promise<CrewLesson[]> {
@@ -340,6 +358,7 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
     channelVideos: defaultChannelVideos,
     analyzedVideoIds: defaultAnalyzedVideoIds,
     filmEditorEdl: defaultFilmEditorEdl,
+    directorShots: defaultDirectorShots,
     retentionCurve: defaultRetentionCurve,
     trialLessons: defaultTrialLessons,
     activeLessonCount: defaultActiveLessonCount,

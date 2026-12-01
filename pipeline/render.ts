@@ -42,7 +42,7 @@ import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
-import { storedDirectorShots } from "@/lib/crew/analyst";
+import { compactDirectorShots } from "./crew/director-shots";
 import type { CrewRoleId } from "@/lib/crew/roster";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
@@ -583,10 +583,8 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
   try {
     filmEditorJob = await recorder.start("film-editor", ctx);
     const reused = await cachedLifeEdl(file, shots, seconds);
-    // `directorShots` (giây bắt đầu/kết thúc) gắn kèm `output` để Analyst (spec §9) đọc lại được SAU KHI render
-    // xong — `DirectorShot[]` chỉ sống trong bộ nhớ lúc render, không lưu ở đâu khác.
     if (reused) {
-      await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: { ...reused, directorShots: storedDirectorShots(shots, cues) }, model: "cache" });
+      await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: reused, model: "cache" });
       return reused;
     }
     const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
@@ -594,7 +592,7 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
       const cachePayload: CachedLifeEdl = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
       await writeFile(file, JSON.stringify(cachePayload, null, 2));
     }
-    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: { ...edited.edl, directorShots: storedDirectorShots(shots, cues) }, model: edited.model });
+    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
     return edited.edl;
   } catch (e) {
     console.warn("⚠ Film Editor lỗi — dựng theo mặc định (xoay vòng máy quay, crossfade FADE):", e instanceof Error ? e.message : e);
@@ -1334,10 +1332,10 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     openCrewJobs.set(role, job);
     return job;
   };
-  const finishCrewJob = async (role: CrewRoleId, summary: string, model?: string) => {
+  const finishCrewJob = async (role: CrewRoleId, summary: string, model?: string, output?: unknown) => {
     const job = openCrewJobs.get(role);
     openCrewJobs.delete(role);
-    await job?.done({ summary, model });
+    await job?.done({ summary, model, output });
   };
   try {
     console.log(`▶ Video #${videoId}: ${s.title} — chương ${c.number}`);
@@ -1609,7 +1607,11 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (!short) shortScenes = [];
     track.model("agent", textProvider().lastModel);
     track.finish("agent");
-    await finishCrewJob("director", `Tiêu đề: ${title}; ${longScenes.length} cảnh${directedPlan ? " (đạo diễn AI)" : ""}`, textProvider().lastModel);
+    // Ghi kèm giây bắt đầu/kết thúc mỗi cảnh (nén dạng cột, xem `pipeline/crew/director-shots.ts`) — Analyst (spec
+    // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
+    // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
+    // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
+    await finishCrewJob("director", `Tiêu đề: ${title}; ${longScenes.length} cảnh${directedPlan ? " (đạo diễn AI)" : ""}`, textProvider().lastModel, compactDirectorShots(longScenes, long.cues));
 
     const scene = (sc: { start: number; end: number; text: string }, p: ScenePrompt, i: number) => ({
       i, start: sc.start, end: sc.end, text: sc.text.slice(0, 400), prompt: p.prompt, action: p.action,

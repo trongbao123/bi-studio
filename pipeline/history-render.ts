@@ -9,6 +9,7 @@ import { textProvider } from "@/lib/ai";
 import { loadSecrets } from "@/lib/secrets";
 import type { Edl } from "@/lib/crew/edl";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
+import { compactDirectorShots } from "./crew/director-shots";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
@@ -327,7 +328,11 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
     throw e;
   }
   const shots = scenesToShots(scenes, narration.cues, narration.seconds);
-  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: textProvider().lastModel });
+  // Ghi kèm giây bắt đầu/kết thúc mỗi cảnh (nén dạng cột, xem `pipeline/crew/director-shots.ts`) — Analyst (spec
+  // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
+  // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
+  // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
+  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: textProvider().lastModel, output: compactDirectorShots(shots, narration.cues) });
   log(`Đạo diễn ${shots.length} cảnh`);
   track.log("agent", `Đạo diễn ${shots.length} cảnh`);
   track.finish("agent");

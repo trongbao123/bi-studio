@@ -4,7 +4,6 @@
 // hàm này để quyết định, phần đọc/ghi DB và gọi AI sống ở đó.
 import type { DirectorShot, Edl, EdlShot } from "./edl";
 import type { RetentionPoint } from "@/lib/youtube-analytics";
-import type { Cue } from "@/../pipeline/text";
 
 /** Một điểm rơi trên đường giữ chân: `at` là giây tuyệt đối của video, `drop` là tỉ lệ người xem mất trong cửa sổ đó. */
 export type RetentionDrop = { at: number; drop: number };
@@ -113,29 +112,4 @@ export function evaluateLesson(o: EvaluateLessonInput): LessonEvaluation {
     return { status: "active", reason: `Giữ chân 30s trung bình tăng ${delta.toFixed(1)} điểm %${sampleNote}.`, fewSamples };
   }
   return { status: "retired", reason: `Giữ chân 30s trung bình không tăng rõ (${delta.toFixed(1)} điểm %)${sampleNote}.`, fewSamples };
-}
-
-/**
- * `DirectorShot` + vài chữ đầu lời kể che phủ shot đó — hình dạng LƯU VÀO `crew_jobs.output` của lượt
- * `film-editor` (`pipeline/history-transitions.ts`, `pipeline/render.ts`) để Analyst đọc lại SAU KHI render
- * xong: `DirectorShot[]` (có giây bắt đầu/kết thúc) chỉ sống trong bộ nhớ lúc render, không được lưu ở đâu
- * khác (xem ghi chú đầu `pipeline/crew/analyst-job.ts`).
- */
-export type StoredDirectorShot = { id: string; start: number; end: number; kind?: string; narration?: string };
-
-/** Vài chữ đầu lời kể che phủ khoảng `[start, end)` — ghép các cue chạm khoảng đó, cắt ngắn cho prompt AI đọc. */
-const NARRATION_PREVIEW_CHARS = 120;
-
-function narrationPreview(cues: Cue[], start: number, end: number): string | undefined {
-  const text = cues
-    .filter((cue) => cue.end > start && cue.start < end)
-    .map((cue) => cue.text)
-    .join(" ")
-    .trim();
-  return text ? text.slice(0, NARRATION_PREVIEW_CHARS) : undefined;
-}
-
-/** Gắn vài chữ đầu lời kể vào mỗi shot — Film Editor gọi khi ghi `crew_jobs.output`, Analyst đọc lại qua `shotAt`. */
-export function storedDirectorShots(shots: DirectorShot[], cues: Cue[]): StoredDirectorShot[] {
-  return shots.map((shot) => ({ id: shot.id, start: shot.start, end: shot.end, kind: shot.kind, narration: narrationPreview(cues, shot.start, shot.end) }));
 }

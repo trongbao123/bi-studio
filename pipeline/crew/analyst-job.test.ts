@@ -39,6 +39,7 @@ function baseDeps(overrides: Partial<AnalystDeps> = {}): AnalystDeps {
     channelVideos: vi.fn(async () => []),
     analyzedVideoIds: vi.fn(async () => new Set<number>()),
     filmEditorEdl: vi.fn(async () => null),
+    directorShots: vi.fn(async () => null),
     retentionCurve: vi.fn(async () => retentionCurveDroppingAt(0.4, 0.2)),
     trialLessons: vi.fn(async () => []),
     activeLessonCount: vi.fn(async () => 0),
@@ -151,7 +152,8 @@ describe("runAnalyst", () => {
     const provider = { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider;
     const deps = baseDeps({
       channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]),
-      filmEditorEdl: vi.fn(async () => ({ edl: defaultEdl([SHOT], "chuyen-doi"), shots: [SHOT], narrationByShotId: {} })),
+      filmEditorEdl: vi.fn(async () => defaultEdl([SHOT], "chuyen-doi")),
+      directorShots: vi.fn(async () => ({ shots: [SHOT], narrationByShotId: {} })),
       provider,
       recorder,
     });
