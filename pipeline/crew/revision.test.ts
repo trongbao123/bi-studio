@@ -104,7 +104,7 @@ describe("runQcAndRevise", () => {
 
     const result = await runQcAndRevise(baseInput({ deps, rerender, recorder }));
 
-    expect(result).toEqual({ file: "v1.mp4", decision: "publish", score: 92, byCriterion: expect.any(Object), aiCoverage: 1, rounds: 1, issues: [] });
+    expect(result).toEqual({ file: "v1.mp4", decision: "publish", score: 92, byCriterion: expect.any(Object), aiCoverage: 1, rounds: 1, issues: [], machineProblems: [] });
     expect(rerender).toHaveBeenCalledTimes(1);
     expect(started.filter((s) => s.role === "qc").map((s) => s.attempt)).toEqual([1, 2]);
     expect(started.filter((s) => s.role === "film-editor").map((s) => s.attempt)).toEqual([1]);
@@ -157,6 +157,61 @@ describe("runQcAndRevise", () => {
     expect(result.decision).toBe("approval");
   });
 
+  it("critical #2 — cold open: lỗi SAU cold open trừ openSeconds để về đúng shot narration; cửa sổ soát lại cộng openSeconds + luôn gồm [0,openSeconds]", async () => {
+    const shotX: DirectorShot = { id: "sX", start: 0, end: 10 }; // giây NARRATION (0 = sau cold open)
+    const coldOpen = { seconds: 20, shotIds: ["sX"] }; // cold open 20s đứng trước narration trong file
+    // Lỗi ở giây 25 CỦA FILE (sau cold open 20s) → phải trừ 20 để thành giây 5 NARRATION, khớp shotX [0,10).
+    const afterColdOpenIssue = issue(25, 28);
+    const scoreOf = (window: { from: number }, file: string) => (window.from === 0 ? (file === "v1.mp4" ? 92 : 70) : 70);
+    const reviewWindow = vi.fn(async (window: { from: number; to: number }, file: string) =>
+      verdict(scoreOf(window, file), window.from === 0 && file === "v0.mp4" ? [afterColdOpenIssue] : []),
+    );
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
+      reviewWindow,
+      patchEdl: vi.fn(async (o) => {
+        expect(o.shots).toEqual([shotX]); // patchEdl chỉ nhận shots đạo diễn (narration), không có khái niệm cold open
+        return { edl: { ...o.edl, notes: "vá" }, failed: false };
+      }),
+    };
+    const rerender = vi.fn(async (shotIds: string[]) => {
+      expect(shotIds).toEqual(["sX"]); // suy đúng shotX dù mốc lỗi là giây file (25), không phải giây narration (5)
+      return "v1.mp4";
+    });
+
+    const result = await runQcAndRevise(baseInput({ shots: [shotX], edl: defaultEdl([shotX], "lich-su"), seconds: 620, coldOpen, deps, rerender }));
+
+    // Biên soát lại vòng 1 (giây FILE): narration [0-15, 10+15]=[−15,25] cộng openSeconds(20) → [5,45]; shotX
+    // CŨNG nằm trong coldOpen.shotIds nên cộng thêm [0,20] → hợp nhất [0,45]. Cửa sổ [0,600] giao [0,45] →
+    // soát lại; [600,620] không giao → giữ verdict vòng 0 (không gọi lại) → tổng 3 lần gọi (2 vòng 0 + 1 vòng 1).
+    expect(reviewWindow).toHaveBeenCalledTimes(3);
+    expect(reviewWindow.mock.calls.map(([w, file]) => `${w.from}@${file}`)).toEqual(["0@v0.mp4", "600@v0.mp4", "0@v1.mp4"]);
+    expect(result.decision).toBe("approval");
+  });
+
+  it("critical #2 — cold open: lỗi NẰM TRONG cold open (mốc file < openSeconds) → gắn thẳng vào coldOpen.shotIds, không suy theo giây narration", async () => {
+    const shotX: DirectorShot = { id: "sX", start: 0, end: 10 };
+    const shotY: DirectorShot = { id: "sY", start: 10, end: 20 };
+    const coldOpen = { seconds: 20, shotIds: ["sY"] }; // cold open chỉ dùng lại shotY, không dùng shotX
+    // Lỗi ở giây 5 CỦA FILE (bên trong cold open) — nếu trừ thẳng openSeconds sẽ ra giây -15 (vô nghĩa) hoặc
+    // nếu không xử lý gì sẽ khớp nhầm sang shotX (narration giây 5 nằm trong shotX [0,10)) — PHẢI gắn vào shotY.
+    const insideColdOpenIssue = issue(5, 8);
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async () => machine(70)),
+      reviewWindow: vi.fn(async () => verdict(70, [insideColdOpenIssue])),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const rerender = vi.fn(async (shotIds: string[]) => {
+      expect(shotIds).toEqual(["sY"]);
+      return "v1.mp4";
+    });
+
+    await runQcAndRevise(baseInput({ shots: [shotX, shotY], edl: defaultEdl([shotX, shotY], "lich-su"), seconds: 40, coldOpen, deps, rerender }));
+
+    expect(rerender.mock.calls.length).toBeGreaterThan(0);
+    for (const call of rerender.mock.calls) expect(call[0]).toEqual(["sY"]); // mọi lần vá đều ra đúng shotY, không lệch sang shotX
+  });
+
   it("lỗi visualMatch trên shot → gọi redraw đúng shot kèm ghi chú lỗi, trước khi patchEdl/rerender", async () => {
     const brokenIssue = issue(52, 58, { note: "tranh sai trang phục" });
     const deps: RunQcAndReviseDeps = {
@@ -173,7 +228,7 @@ describe("runQcAndRevise", () => {
     expect(redraw).toHaveBeenCalledTimes(1);
   });
 
-  it("vòng revise mà không định vị được shot nào (issue không khớp shot nào) → dừng vòng sửa, không gọi rerender", async () => {
+  it("vòng revise mà không định vị được shot nào (issue không khớp shot nào) → dừng vòng sửa NGAY, decision held (KHÔNG leak revise), không gọi rerender", async () => {
     const unlocatableIssue = issue(9999, 10000); // ngoài mọi shot của video
     const deps: RunQcAndReviseDeps = {
       machineQc: vi.fn(async () => machine(70)),
@@ -184,21 +239,22 @@ describe("runQcAndRevise", () => {
 
     const result = await runQcAndRevise(baseInput({ deps, rerender }));
 
-    expect(result.decision).toBe("revise");
+    expect(result.decision).toBe("held");
     expect(result.rounds).toBe(0);
     expect(rerender).not.toHaveBeenCalled();
     expect(deps.patchEdl).not.toHaveBeenCalled();
   });
 
-  it("QC máy trượt (silence) ở mọi vòng, không có lỗi AI định vị được shot → giữ nguyên bản đầu, decision revise", async () => {
+  it("QC máy trượt (silence) ở mọi vòng, không có lỗi AI định vị được shot → giữ nguyên bản đầu, decision held (không leak revise), giữ lỗi QC máy trong machineProblems", async () => {
     const deps: RunQcAndReviseDeps = {
       machineQc: vi.fn(async () => machine(70, false)),
       reviewWindow: vi.fn(async () => verdict(95)),
       patchEdl: vi.fn(),
     };
     const result = await runQcAndRevise(baseInput({ deps, rerender: vi.fn() }));
-    expect(result.decision).toBe("revise");
+    expect(result.decision).toBe("held");
     expect(result.file).toBe("v0.mp4");
+    expect(result.machineProblems).toEqual([{ kind: "duration", note: "lệch thời lượng" }]);
   });
 
   it("dùng ngưỡng tuỳ biến (thresholds) truyền vào decide", async () => {
@@ -209,5 +265,57 @@ describe("runQcAndRevise", () => {
     };
     const result = await runQcAndRevise(baseInput({ deps, rerender: vi.fn(), thresholds: { ...DEFAULT_QC_THRESHOLDS, pass: 80 } }));
     expect(result.decision).toBe("publish");
+  });
+
+  it("ưu tiên bản QC MÁY ĐẠT dù điểm AI thấp hơn bản QC máy trượt điểm cao — critical #4", async () => {
+    // Vòng 0: QC máy ĐẠT, điểm AI 65 (revise) → vá, dựng lại. Vòng 1: QC máy TRƯỢT nhưng điểm AI cao hơn (95)
+    // — không được chọn vòng 1 làm bản tốt nhất chỉ vì điểm AI cao hơn; QC máy là lớp chặn cứng (spec §8.1).
+    const brokenIssue = issue(52, 58);
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 100 : 65, file !== "v1.mp4")),
+      reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(65, [brokenIssue]))),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const rerender = vi.fn(async () => "v1.mp4");
+
+    const result = await runQcAndRevise(baseInput({ deps, rerender }));
+
+    expect(result.file).toBe("v0.mp4");
+    expect(result.score).toBe(65);
+  });
+
+  it("lỗi ném giữa vòng sửa (rerender hỏng) → KHÔNG mất video, giữ bản tốt nhất đã có, decision held, ghi film-editor/qc job tương ứng", async () => {
+    const brokenIssue = issue(52, 58);
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async () => machine(70)),
+      reviewWindow: vi.fn(async () => verdict(70, [brokenIssue])),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const boom = new Error("ffmpeg dựng lại cảnh hỏng (đĩa đầy)");
+    const rerender = vi.fn(async () => {
+      throw boom;
+    });
+    const { recorder } = fakeRecorder();
+
+    const result = await runQcAndRevise(baseInput({ deps, rerender, recorder }));
+
+    expect(result.file).toBe("v0.mp4");
+    expect(result.score).toBe(70);
+    expect(result.decision).toBe("held");
+    expect(result.rounds).toBe(0);
+  });
+
+  it("lỗi ném ngay vòng 0 (machineQc hỏng) → vẫn trả về bản vòng 0 (chưa qua QC), decision held, ghi qc job fail", async () => {
+    const boom = new Error("ffmpeg đo thời lượng hỏng");
+    const deps: RunQcAndReviseDeps = { machineQc: vi.fn(async () => { throw boom; }), reviewWindow: vi.fn(), patchEdl: vi.fn() };
+    const qcHandle = { done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
+    const recorder = { start: vi.fn(async () => qcHandle) } as unknown as CrewRecorder;
+
+    const result = await runQcAndRevise(baseInput({ deps, rerender: vi.fn(), recorder }));
+
+    expect(result.file).toBe("v0.mp4");
+    expect(result.decision).toBe("held");
+    expect(result.score).toBeNull();
+    expect(qcHandle.fail).toHaveBeenCalledWith(boom);
   });
 });

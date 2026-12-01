@@ -15,6 +15,7 @@ import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { runQcAndRevise, type RedrawFn, type RerenderFn } from "./crew/revision";
+import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { historyAudioArgs } from "./history-audio";
 import { renderColdOpen } from "./history-coldopen";
@@ -22,7 +23,7 @@ import { beatsOfEdl, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, pla
 import type { NarrationWithEngine } from "./history-render";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
 import { Tracker } from "./progress";
-import { machineQc } from "./qc-machine";
+import { machineQc, type MachineQcProblem } from "./qc-machine";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
 import type { ArtImage } from "./scene-art";
 import { styleOverridesFor } from "./scene-grade";
@@ -61,24 +62,26 @@ async function keepVideo(videoId: number, file: string, seconds: number, problem
     .where(eq(videos.id, videoId));
 }
 
-/** Đầu vào `assembleHistoryFile`: cảnh đã dựng (có thể chỉ MỘT phần đổi, vòng sửa Task 11) + giọng đọc + EDL hiện hành. */
-type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string[]; narration: NarrationWithEngine; edl: Edl };
+/** Đầu vào `assembleHistoryFile`: cảnh đã dựng (có thể chỉ MỘT phần đổi, vòng sửa Task 11) + giọng đọc + EDL hiện hành. `tag` phân biệt file mỗi vòng sửa (xem TSDoc dưới). */
+export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string[]; narration: NarrationWithEngine; edl: Edl; tag: string };
 
 /**
  * Ghép cảnh, đốt phụ đề, trộn tiếng, mở đầu trailer theo đúng `edl` (Film Editor) — KHÔNG soát QC/cất release,
  * chỉ dựng ra file. Tách khỏi `assembleHistoryVideo` để vòng sửa (Task 11, §8.3) gọi lại ĐÚNG bước này sau khi
  * dựng lại các shot đổi, không phải viết lại toàn bộ hậu kỳ. EDL mặc định (chưa chạy AI hoặc AI hỏng) tái tạo
- * ĐÚNG hành vi dựng cũ (`defaultEdl`), nên không có EDL thật không đổi video ra.
+ * ĐÚNG hành vi dựng cũ (`defaultEdl`), nên không có EDL thật không đổi video ra. `tag` (rỗng ở vòng 0, `.r<N>`
+ * từ vòng sửa thứ N) đi vào MỌI file trung gian + file cuối (`long<tag>.mp4`) — vòng sửa không được ghi đè
+ * file vòng trước (review round 1: "giữ bản điểm cao nhất" vô nghĩa nếu mọi vòng cùng đè một file).
  */
-async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl }: AssembleFileInput): Promise<{ file: string; measured: number; blackLog: string; openSeconds: number }> {
-  const body = path.join(dir, "body.mp4");
+export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag }: AssembleFileInput): Promise<{ file: string; measured: number; blackLog: string; openSeconds: number }> {
+  const body = path.join(dir, `body${tag}.mp4`);
   await joinWithTransitions(sceneFiles, planTransitions(edl, sceneFiles), body);
 
-  const subs = path.join(dir, "subs.ass");
+  const subs = path.join(dir, `subs${tag}.ass`);
   await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
-  const withSubs = path.join(dir, "body-subs.mp4");
+  const withSubs = path.join(dir, `body-subs${tag}.mp4`);
   await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
-  const mixed = path.join(dir, "mixed.mp4");
+  const mixed = path.join(dir, `mixed${tag}.mp4`);
   await ffmpeg(
     historyAudioArgs({
       voice: narration.audio,
@@ -96,10 +99,10 @@ async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl }: A
     const index = shots.findIndex((s) => s.from === shot.from && s.to === shot.to);
     return { shot, file: sceneFiles[index >= 0 ? index : 0] };
   });
-  const coldOpen = path.join(dir, "coldopen.mp4");
+  const coldOpen = path.join(dir, `coldopen${tag}.mp4`);
   await renderColdOpen({ parts: openParts, dir, out: coldOpen });
 
-  const file = path.join(dir, "long.mp4");
+  const file = path.join(dir, `long${tag}.mp4`);
   await joinWithTransitions([coldOpen, mixed], [], file);
 
   const measured = await duration(file);
@@ -114,10 +117,11 @@ const TOP_ISSUES_SHOWN = 3;
 const UNSCORED_LABEL = "chưa chấm được";
 const PERCENT_SCALE = 100;
 
-/** "QC: <decision> — điểm X — tiêu chí: ghi chú (tối đa 3 lỗi)" — dùng cho `videos.error` và Telegram. */
-function qcSummaryText(decision: QcDecision, score: number | null, issues: QcIssue[]): string {
+/** "QC: <decision> — điểm X — tiêu chí: ghi chú (tối đa 3 lỗi) — lỗi QC máy: …" (phần QC máy giữ đúng khuôn `historyQc` cũ) — dùng cho `videos.error` và Telegram. */
+function qcSummaryText(decision: QcDecision, score: number | null, issues: QcIssue[], machineProblems: MachineQcProblem[]): string {
   const top = issues.slice(0, TOP_ISSUES_SHOWN).map((issue) => `${issue.criterion}: ${issue.note}`).join("; ");
-  return `QC: ${decision} — điểm ${score ?? UNSCORED_LABEL}${top ? ` — ${top}` : ""}`;
+  const machine = machineProblems.map((problem) => problem.note).join("; ");
+  return `QC: ${decision} — điểm ${score ?? UNSCORED_LABEL}${top ? ` — ${top}` : ""}${machine ? ` — QC máy: ${machine}` : ""}`;
 }
 
 /** Đầu vào của `assembleHistoryVideo`: cảnh đã dựng + giọng đọc + nơi cất, ghi vai post-supervisor vào crew_jobs. */
@@ -133,7 +137,7 @@ function redrawnSceneStyle(edl: Edl, baseline: Edl, shots: Shot[], index: number
 }
 
 /** Đầu vào `makeHistoryRerender`/`makeHistoryRedraw`: nơi dựng lại shot đổi (dùng chung với vòng dựng ban đầu). */
-type HistoryRerenderInput = {
+export type HistoryRerenderInput = {
   dir: string; shots: Shot[]; directorShots: DirectorShot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers;
   sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>;
 };
@@ -141,17 +145,25 @@ type HistoryRerenderInput = {
 /**
  * Dựng lại CHỈ các shot Film Editor vừa vá (vòng sửa §8.3): shot có ảnh vẽ lại (`redrawnArt`) dùng thẳng ảnh đó,
  * còn lại dựng theo `pickSceneRenderer` bình thường (camera/grade đổi theo EDL mới) — rồi ghép lại toàn bộ hậu
- * kỳ (`assembleHistoryFile`) với EDL mới. `sceneFiles`/`images` là MẢNG DÙNG CHUNG với bên gọi (đổi tại chỗ),
- * để vòng sửa kế tiếp (nếu còn) thấy đúng ảnh/camera của vòng vừa xong, không phải dựng lại từ đầu.
+ * kỳ (`assembleHistoryFile`) với EDL mới, tag riêng cho vòng gọi đó (`.r1`, `.r2`, …). File cảnh của shot đổi
+ * ghi ra đường dẫn RIÊNG mỗi vòng (`scene.r<N>.mp4`) — KHÔNG đè `scene.mp4`/file vòng trước, để `runQcAndRevise`
+ * "giữ bản điểm cao nhất" còn trỏ đúng nội dung của đúng vòng đó (review round 1: trước đây mọi vòng cùng đè
+ * một file nên `best.file` của vòng trước luôn bị vòng sau ghi đè nội dung, dù tên biến không đổi). `sceneFiles`
+ * theo dõi RIÊNG trong closure (khởi tạo từ bản vòng 0, không mutate mảng bên gọi) — vòng sau kế thừa đúng
+ * cảnh vòng trước đã đổi; `images` (ghi công) vẫn dùng chung/append với bên gọi, dedupe ở bước cất release.
  */
-function makeHistoryRerender(o: HistoryRerenderInput): RerenderFn {
+export function makeHistoryRerender(o: HistoryRerenderInput): RerenderFn {
   const idToIndex = new Map(o.directorShots.map((shot, i) => [shot.id, i]));
+  const sceneFiles = [...o.sceneFiles];
+  let round = 0;
   return async (shotIds, edl) => {
+    round++;
+    const tag = `.r${round}`;
     for (const shotId of shotIds) {
       const index = idToIndex.get(shotId);
       if (index === undefined) continue;
       const sceneDir = path.join(o.dir, `scene-${String(index).padStart(3, "0")}`);
-      const out = path.join(sceneDir, "scene.mp4");
+      const out = path.join(sceneDir, `scene${tag}.mp4`);
       const style = redrawnSceneStyle(edl, o.baseline, o.shots, index);
       const redrawn = o.redrawnArt.get(shotId);
       if (redrawn && o.shots[index].kind === "art") {
@@ -161,18 +173,18 @@ function makeHistoryRerender(o: HistoryRerenderInput): RerenderFn {
         const used = await pickSceneRenderer({ shot: o.shots[index], places: o.places, dir: sceneDir, out, renderers: o.renderers, style });
         o.images.push(...used.images);
       }
-      o.sceneFiles[index] = out;
+      sceneFiles[index] = out;
     }
-    const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles: o.sceneFiles, narration: o.narration, edl });
+    const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles, narration: o.narration, edl, tag });
     return rebuilt.file;
   };
 }
 
 /** Đầu vào `makeHistoryRedraw` — chỉ cần phần nhỏ của `HistoryRerenderInput` liên quan vẽ ảnh. */
-type HistoryRedrawInput = Pick<HistoryRerenderInput, "dir" | "shots" | "directorShots" | "renderers" | "redrawnArt">;
+export type HistoryRedrawInput = Pick<HistoryRerenderInput, "dir" | "shots" | "directorShots" | "renderers" | "redrawnArt">;
 
 /** Vẽ lại ảnh một shot `art` theo ghi chú lỗi QC (`visualMatch`) — shot không phải tranh (bản đồ/thẻ) thì bỏ qua, vòng sửa chỉ sửa camera/chuyển cảnh cho loại đó. */
-function makeHistoryRedraw(o: HistoryRedrawInput): RedrawFn {
+export function makeHistoryRedraw(o: HistoryRedrawInput): RedrawFn {
   const idToIndex = new Map(o.directorShots.map((shot, i) => [shot.id, i]));
   return async (shotId, note) => {
     const index = idToIndex.get(shotId);
@@ -193,7 +205,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
   const postSupervisorJob = await recorder.start("post-supervisor", ctx);
   const postStarted = performance.now();
   try {
-    const assembled = await assembleHistoryFile({ dir, shots, sceneFiles, narration, edl });
+    const assembled = await assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag: "" });
     track.log("video", "Đã đốt phụ đề, trộn tiếng, mở đầu trailer xong, nối video");
     log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
 
@@ -209,23 +221,32 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       lessons: "",
       provider: textProvider(),
       context: `${HISTORY_QC_CONTEXT} Đề tài: ${title}.`,
+      // Cold open (nếu có) đứng TRƯỚC narration trong `assembled.file` — mốc QC trên file lệch `openSeconds`
+      // so với giây của `directorShots`; `edl.coldOpen` không đổi qua vòng sửa (`patchEdl` luôn giữ nguyên
+      // trường này, chỉ vá `shots`) nên dùng được nguyên suốt vòng sửa, không cần tính lại mỗi vòng.
+      coldOpen: assembled.openSeconds > 0 ? { seconds: assembled.openSeconds, shotIds: edl.coldOpen.shotIds } : undefined,
       rerender: makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt }),
       redraw: makeHistoryRedraw({ dir, shots, directorShots, renderers, redrawnArt }),
       recorder,
       deps: { machineQc: (input) => machineQc({ ...input, images }) },
     });
 
-    const measured = revision.file === assembled.file ? assembled.measured : await duration(revision.file);
-    const problems = revision.decision === "publish" ? [] : [qcSummaryText(revision.decision, revision.score, revision.issues)];
+    const measured = await duration(revision.file);
+    const problems = revision.decision === "publish" ? [] : [qcSummaryText(revision.decision, revision.score, revision.issues, revision.machineProblems)];
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
     await keepVideo(videoId, revision.file, measured, problems);
     if (revision.aiCoverage < 1) await notify(`⚠️ Video #${videoId} chưa được Gemini xem (QC AI) — ${(revision.aiCoverage * PERCENT_SCALE).toFixed(0)}% cửa sổ đã soát.`);
-    if (revision.decision === "held" || revision.decision === "reject") await notify(`⚠️ ${qcSummaryText(revision.decision, revision.score, revision.issues)} — video #${videoId}`);
+    if (revision.decision === "held" || revision.decision === "reject") await notify(`⚠️ ${qcSummaryText(revision.decision, revision.score, revision.issues, revision.machineProblems)} — video #${videoId}`);
     await postSupervisorJob.done({ summary: `Ghép ${shots.length} cảnh, QC ${revision.decision} (điểm ${revision.score ?? UNSCORED_LABEL}, ${revision.rounds} vòng sửa)` });
     return { file: revision.file, measured, problems };
   } catch (e) {
     await postSupervisorJob.fail(e);
     throw e;
+  } finally {
+    // Ảnh vẽ lại (vòng sửa) nối thêm vào `images` qua các vòng có thể trùng ảnh Commons đã dùng ở shot khác
+    // (minor review round 1) — dedupe tại chỗ (mảng DÙNG CHUNG với bên gọi) để `artCredits(images)` ở
+    // `buildHistoryVideo` không ghi công lặp, dù vòng sửa dừng giữa chừng vì lỗi (throw) vẫn dedupe được.
+    images.splice(0, images.length, ...dedupeArtImages(images));
   }
 }
 
