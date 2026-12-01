@@ -38,8 +38,14 @@ vi.mock("./ffmpeg", async (importOriginal) => ({
 vi.mock("./tts-narrators", () => ({ loadNarrators: vi.fn(async () => ({})) }));
 vi.mock("@/lib/story/geocode", () => ({ geocodeAll: vi.fn(async () => new Map()) }));
 vi.mock("./history-coldopen", () => ({
-  coldOpenShots: vi.fn(() => []),
   renderColdOpen: vi.fn(async ({ out }: { out: string }) => writeFile(out, "x")),
+}));
+// Giữ `joinWithTransitions`/`musicPlanFromEdl`/`planTransitions`/`sfxEventsFromEdl` THẬT (chạy trên EDL mặc định,
+// an toàn vì `ffmpeg`/`duration` đã giả ở trên) — chỉ `coldOpenFromEdl` giả về rỗng để `measured` (giả cố định 100)
+// khớp đúng độ dài giọng đọc như hành vi test trước khi có EDL (không phải assert lại toán cold open ở đây).
+vi.mock("./history-transitions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./history-transitions")>()),
+  coldOpenFromEdl: vi.fn(() => []),
 }));
 vi.mock("@/lib/ai", () => ({ textProvider: () => ({ lastModel: "claude-opus-4" }) }));
 vi.mock("@/lib/story/storyboard", async (importOriginal) => ({

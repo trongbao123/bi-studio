@@ -3,10 +3,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Resvg, renderAsync } from "@resvg/resvg-js";
+import type { Grade } from "@/lib/crew/channel-style";
+import type { EdlShot } from "@/lib/crew/edl";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import { boxFor, loadShapes, pathData, projector, type MapShapes } from "./geo-base";
 import { ffmpegStdin } from "./ffmpeg";
+import { cameraFilter, gradeFilter } from "./history-transitions";
 import type { SpriteKind } from "./sprites";
 
 export const MAP_W = 1920;
@@ -227,7 +230,7 @@ ${shot.subtitle ? `<g opacity="${captionIn.toFixed(2)}"><rect x="${MAP_W / 2 - 5
 </svg>`;
 }
 
-export type MapScene = { shot: Shot; places: Map<string, GeoPoint>; sprites: Partial<Record<SpriteKind, string>>; dir: string; out: string };
+export type MapScene = { shot: Shot; places: Map<string, GeoPoint>; sprites: Partial<Record<SpriteKind, string>>; dir: string; out: string; camera?: EdlShot["camera"]; grade?: Grade };
 
 /** Số khung vẽ trước của một cảnh bản đồ (mỗi khung RGBA 1080p ~8 MB). */
 const FRAMES_IN_FLIGHT = 4;
@@ -239,8 +242,10 @@ const MAP_FONTS = ["pipeline/fonts/BeVietnamPro-Bold.ttf", "pipeline/fonts/Playf
  * Dựng cảnh bản đồ ra mp4. Nền (đất, sông, biên giới — ~1,5 MB SVG) đứng yên suốt cảnh nên chỉ vẽ MỘT lần ra `base.png`;
  * mỗi khung chỉ vẽ lớp chuyển động (mũi tên, lính, nhãn, điểm nổ, thẻ) lên nền trong suốt rồi đẩy pixel RGBA thô thẳng vào
  * ffmpeg (`overlay` lên nền). Đo máy nhà, cảnh 5 giây: 10,5 → 3,2 giây, SSIM 0,9985 so với cách cũ (vẽ lại nền + nén PNG từng khung).
+ * Máy quay/tông màu của EDL (`camera`/`grade`) áp Ở PHÍA FFMPEG sau `overlay` — KHÔNG vẽ lại SVG mỗi khung, giữ nguyên
+ * tốc độ `renderAsync` + ống RGBA thô ở trên.
  */
-export async function renderMapScene({ shot, places, sprites, dir, out }: MapScene) {
+export async function renderMapScene({ shot, places, sprites, dir, out, camera, grade }: MapScene) {
   const known = knownPlaces(shot, places);
   if (!known.length) {
     throw new Error(`Cảnh bản đồ không có địa danh nào tra được toạ độ: ${(shot.route ?? shot.places ?? []).join(", ")}`);
@@ -253,10 +258,12 @@ export async function renderMapScene({ shot, places, sprites, dir, out }: MapSce
   await writeFile(baseFile, new Resvg(baseSvg, opts).render().asPng());
   const count = Math.max(1, Math.round((shot.end - shot.start) * MAP_FPS));
   const size = `${MAP_W}x${MAP_H}`;
+  const postStages = [gradeFilter(grade ?? "neutral"), camera ? cameraFilter(camera, count, MAP_W, MAP_H) : ""].filter(Boolean);
+  const overlayGraph = ["[0:v][1:v]overlay=format=auto:shortest=1", ...postStages, "format=yuv420p[v]"].join(",");
   const encoder = ffmpegStdin([
     "-loop", "1", "-framerate", String(MAP_FPS), "-i", baseFile,
     "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-framerate", String(MAP_FPS), "-i", "-",
-    "-filter_complex", "[0:v][1:v]overlay=format=auto:shortest=1,format=yuv420p[v]",
+    "-filter_complex", overlayGraph,
     "-map", "[v]", "-frames:v", String(count), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out,
   ]);
   // renderAsync vẽ trên nhóm luồng libuv, không chặn luồng JS: các cảnh chạy song song (pool ở history-render) mới thật sự

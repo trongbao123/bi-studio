@@ -1,8 +1,11 @@
 // Cảnh thẻ chữ: nền giấy cũ sẫm + hạt, vệt cọ đỏ quét ngang, chữ hiện dần — dùng cho mốc thời gian,
 // con số gây sốc, câu trích sử liệu (học thẻ năm "1904年2月" của video mẫu).
 import path from "node:path";
+import type { Grade } from "@/lib/crew/channel-style";
+import type { EdlShot } from "@/lib/crew/edl";
 import type { Shot } from "@/lib/story/storyboard";
 import { ffmpeg } from "./ffmpeg";
+import { cameraFilter, gradeFilter } from "./history-transitions";
 
 export const CARD_W = 1920;
 export const CARD_H = 1080;
@@ -36,11 +39,14 @@ const TITLE_MAX_WIDTH = CARD_W * TITLE_MAX_WIDTH_RATIO;
 /** Cỡ chữ tiêu đề: tiêu đề dài thì co lại cho vừa khung thay vì tràn mép. */
 export const cardTitleSize = (title: string) => Math.min(TITLE_SIZE, Math.floor(TITLE_MAX_WIDTH / (Math.max(1, [...title].length) * GLYPH_WIDTH_RATIO)));
 
+/** Máy quay/tông màu EDL cho một thẻ chữ — không truyền thì giữ nguyên hành vi cũ (đứng yên, không áp màu). */
+export type CardStyle = { camera?: EdlShot["camera"]; grade?: Grade };
+
 /**
  * Chuỗi filter dựng một thẻ chữ (tách riêng để test không cần chạy ffmpeg).
  * Không có tiêu đề thì KHÔNG vẽ vệt cọ — vệt đỏ trơn không chữ là lỗi thấy ở video #10094 (thẻ lùi cấp từ cảnh tranh/bản đồ).
  */
-export function cardFilterGraph(shot: Shot): string {
+export function cardFilterGraph(shot: Shot, style: CardStyle = {}): string {
   const seconds = Math.max(0.5, shot.end - shot.start);
   const title = shot.title?.trim() ?? "";
   const parts = [`color=c=${PAPER}:s=${CARD_W}x${CARD_H}:d=${seconds}:r=${CARD_FPS}`, "noise=alls=6:allf=t"];
@@ -56,14 +62,16 @@ export function cardFilterGraph(shot: Shot): string {
       `drawtext=fontfile='${filterPath(FONT_SANS)}':text='${escapeText(shot.subtitle)}':fontsize=${SUBTITLE_SIZE}:fontcolor=${SUBTITLE_COLOR}:x=(w-tw)/2:y=${y}:alpha='min(1,max(0,(t-${SUBTITLE_IN})/${FADE_SECONDS}))'`,
     );
   }
+  if (style.grade) parts.push(gradeFilter(style.grade));
+  if (style.camera) parts.push(cameraFilter(style.camera, Math.round(seconds * CARD_FPS), CARD_W, CARD_H));
   parts.push("vignette=PI/4.5", "format=yuv420p");
-  return parts.join(",");
+  return parts.filter(Boolean).join(",");
 }
 
-export type CardScene = { shot: Shot; out: string };
+export type CardScene = { shot: Shot; out: string } & CardStyle;
 
 /** Dựng cảnh thẻ chữ ra mp4. */
-export async function renderCardScene({ shot, out }: CardScene) {
+export async function renderCardScene({ shot, out, camera, grade }: CardScene) {
   const seconds = Math.max(0.5, shot.end - shot.start);
-  await ffmpeg(["-f", "lavfi", "-i", cardFilterGraph(shot), "-t", String(seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
+  await ffmpeg(["-f", "lavfi", "-i", cardFilterGraph(shot, { camera, grade }), "-t", String(seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
 }

@@ -10,16 +10,26 @@ export { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, shoutBeats, type MusicMood 
 const MUSIC_DIR = path.resolve("pipeline/music");
 
 export type MusicSegment = { file: string; mood: MusicMood; start: number; end: number };
+/** Đoạn nhạc theo EDL (`pipeline/history-transitions.ts` dựng từ `Edl.music`) — thêm `gain` Film Editor chọn cho đoạn đó. */
+export type EdlMusicPlanSegment = MusicSegment & { gain: number };
 
-/** Chọn bài trong nhóm theo thứ tự đoạn, để một video không lặp đi lặp lại một bài. */
-const pickTrack = (mood: MusicMood, index: number) => {
-  const files = HISTORY_MUSIC_MOODS[mood];
+/** Mood mặc định khi Film Editor gửi chuỗi lạ (ngoài biên kênh) — `clampMusic` đã kẹp cho kênh lịch sử nên chỉ là lưới an toàn cuối. */
+const FALLBACK_MOOD: MusicMood = "calm";
+
+/** `mood` hợp lệ của kho nhạc lịch sử (`HISTORY_MUSIC_MOODS`) — dùng để kẹp `mood` tự do của `EdlMusicSegment.mood`. */
+function asHistoryMood(mood: string): MusicMood {
+  return mood in HISTORY_MUSIC_MOODS ? (mood as MusicMood) : FALLBACK_MOOD;
+}
+
+/** Chọn bài trong nhóm theo thứ tự đoạn, để một video không lặp đi lặp lại một bài — dùng cho cả dựng mặc định và EDL. */
+export function pickHistoryTrack(mood: string, index: number): string {
+  const files = HISTORY_MUSIC_MOODS[asHistoryMood(mood)];
   return path.join(MUSIC_DIR, files[index % files.length]);
-};
+}
 
 /** Gộp các cảnh liền nhau cùng không khí thành một đoạn nhạc, rồi gắn file bài hát theo thứ tự đoạn. */
 export function musicPlan(shots: Shot[]): MusicSegment[] {
-  return musicMoodSegments(shots).map((segment, i) => ({ ...segment, file: pickTrack(segment.mood, i) }));
+  return musicMoodSegments(shots).map((segment, i) => ({ ...segment, file: pickHistoryTrack(segment.mood, i) }));
 }
 
 /** Một nhịp trống: sine trầm tắt nhanh + ầm nâu (tổng hợp, không bản quyền). */
@@ -34,19 +44,30 @@ const shoutSource = (seed: number) =>
   `volume='min(1,t/0.25)*exp(-1.1*max(0,t-0.5))':eval=frame,tremolo=f=5.5:d=0.35`;
 
 const MUSIC_FADE = 2;
+const DEFAULT_MUSIC_GAIN = 0.3;
 const DRUM_GAIN = 1.3;
 const SHOUT_GAIN = 0.75;
 /** Nhạc hạ xuống khi có giọng (ducking). */
 const DUCK_RATIO = 6;
 const DUCK_THRESHOLD = 0.04;
 
-export type HistoryAudioMix = { voice: string; video: string; shots: Shot[]; seconds: number; out: string };
+export type HistoryAudioMix = {
+  voice: string;
+  video: string;
+  shots: Shot[];
+  seconds: number;
+  out: string;
+  /** Nhạc/trống/hô đã chọn sẵn (từ EDL, `pipeline/history-transitions.ts`) — bỏ trống thì suy từ `shots` như hành vi cũ. */
+  music?: MusicSegment[];
+  drums?: number[];
+  shouts?: number[];
+};
 
 /** Lệnh ffmpeg trộn giọng + nhạc theo đoạn + trống + tiếng hô vào video đã dựng hình. */
-export function historyAudioArgs({ voice, video, shots, seconds, out }: HistoryAudioMix): string[] {
-  const music = musicPlan(shots);
-  const drums = drumBeats(shots, seconds);
-  const shouts = shoutBeats(shots, seconds);
+export function historyAudioArgs({ voice, video, shots, seconds, out, music: musicOverride, drums: drumsOverride, shouts: shoutsOverride }: HistoryAudioMix): string[] {
+  const music = musicOverride ?? musicPlan(shots);
+  const drums = drumsOverride ?? drumBeats(shots, seconds);
+  const shouts = shoutsOverride ?? shoutBeats(shots, seconds);
   const inputs = ["-i", video, "-i", voice];
   music.forEach((segment) => inputs.push("-stream_loop", "-1", "-i", segment.file));
   drums.forEach(() => inputs.push("-f", "lavfi", "-i", drumSource()));
@@ -60,13 +81,14 @@ export function historyAudioArgs({ voice, video, shots, seconds, out }: HistoryA
   graph.push(`[1:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo][duckkey]`);
   music.forEach((segment, i) => {
     const length = Math.max(0.5, segment.end - segment.start);
+    const gain = (segment as EdlMusicPlanSegment).gain ?? DEFAULT_MUSIC_GAIN;
     graph.push(
       `[${musicFrom + i}:a]atrim=0:${length.toFixed(2)},asetpts=PTS-STARTPTS,` +
         `afade=t=in:d=${MUSIC_FADE},afade=t=out:st=${Math.max(0, length - MUSIC_FADE).toFixed(2)}:d=${MUSIC_FADE},` +
-        `adelay=${delayMs(segment.start)}|${delayMs(segment.start)}[mu${i}]`,
+        `adelay=${delayMs(segment.start)}|${delayMs(segment.start)},volume=${gain}[mu${i}]`,
     );
   });
-  graph.push(`${music.map((_, i) => `[mu${i}]`).join("")}amix=inputs=${music.length}:normalize=0,volume=0.3[music]`);
+  graph.push(`${music.map((_, i) => `[mu${i}]`).join("")}amix=inputs=${music.length}:normalize=0[music]`);
   drums.forEach((at, i) => graph.push(`[${drumFrom + i}:a]adelay=${delayMs(at)}|${delayMs(at)},volume=${DRUM_GAIN}[dr${i}]`));
   shouts.forEach((at, i) => graph.push(`[${shoutFrom + i}:a]adelay=${delayMs(at)}|${delayMs(at)},volume=${SHOUT_GAIN}[sh${i}]`));
   const beats = [...drums.map((_, i) => `[dr${i}]`), ...shouts.map((_, i) => `[sh${i}]`)];

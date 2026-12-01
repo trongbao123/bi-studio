@@ -7,6 +7,8 @@ import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { loadSecrets } from "@/lib/secrets";
+import type { Grade } from "@/lib/crew/channel-style";
+import type { Edl, EdlShot } from "@/lib/crew/edl";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
@@ -14,8 +16,9 @@ import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { duration, ffmpeg, ffmpegLog, memoizeAsync, pool } from "./ffmpeg";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
-import { historyAudioArgs, musicPlan } from "./history-audio";
-import { coldOpenShots, renderColdOpen } from "./history-coldopen";
+import { historyAudioArgs } from "./history-audio";
+import { renderColdOpen } from "./history-coldopen";
+import { beatsOfEdl, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions, runHistoryFilmEditor } from "./history-transitions";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
@@ -27,18 +30,21 @@ import { ensureSprite, spriteDataUri } from "./sprites";
 import { Tracker } from "./progress";
 import { toAss } from "./text";
 
+/** Máy quay/tông màu EDL truyền xuống một cách dựng cảnh — thiếu (chưa có EDL) thì renderer tự giữ hành vi mặc định hôm nay. */
+type EdlStyle = { camera?: EdlShot["camera"]; grade?: Grade };
+
 /** Các cách dựng cảnh (tiêm vào để test không chạy ffmpeg). */
 export type SceneRenderers = {
   /** Trả false khi không dựng được cảnh 3D (hết giờ Kaggle, thiếu toạ độ) → lùi về bản đồ 2D. */
   terrain: (o: { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string }) => Promise<boolean>;
-  map: (o: { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string }) => Promise<void>;
-  card: (o: { shot: Shot; out: string }) => Promise<void>;
-  art: (o: { shot: Shot; art: ArtImage; out: string }) => Promise<void>;
+  map: (o: { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string } & EdlStyle) => Promise<void>;
+  card: (o: { shot: Shot; out: string } & EdlStyle) => Promise<void>;
+  art: (o: { shot: Shot; art: ArtImage; out: string } & EdlStyle) => Promise<void>;
   findArt: (o: { shot: Shot; dir: string }) => Promise<ArtImage[]>;
   drawArt: (o: { shot: Shot; dir: string }) => Promise<ArtImage>;
 };
 
-export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string; renderers: SceneRenderers };
+export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string; renderers: SceneRenderers; edlShot?: EdlShot };
 /** Cảnh đã dựng: loại thật sự dùng (có thể khác loại đạo diễn chọn nếu phải lùi) + ảnh đã dùng (để ghi công). */
 export type RenderedScene = { kind: Shot["kind"]; images: ArtImage[] };
 
@@ -89,27 +95,32 @@ async function narrateHistory(content: string, dir: string, narrators: NarratorC
   return { ...narration, engine: `Gemini ${HISTORY_GEMINI_VOICE}` };
 }
 
-export async function pickSceneRenderer({ shot, places, dir, out, renderers }: SceneJob): Promise<RenderedScene> {
+/**
+ * Dựng một cảnh, tự lùi cấp khi thiếu dữ liệu (3D → bản đồ 2D → thẻ chữ; tranh tư liệu → AI vẽ → thẻ chữ).
+ * Máy quay/tông màu lấy từ `edlShot` (EDL của Film Editor) — thiếu thì renderer tự giữ hành vi mặc định hôm nay.
+ */
+export async function pickSceneRenderer({ shot, places, dir, out, renderers, edlShot }: SceneJob): Promise<RenderedScene> {
+  const style: EdlStyle = { camera: edlShot?.camera, grade: edlShot?.grade };
   if (shot.kind === "card") {
-    await renderers.card({ shot: cardShotFor(shot), out });
+    await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [] };
   }
   if (shot.kind === "art") {
     const art = await artFor({ shot, dir, renderers });
     if (art) {
-      await renderers.art({ shot, art, out });
+      await renderers.art({ shot, art, out, ...style });
       return { kind: "art", images: [art] };
     }
-    await renderers.card({ shot: cardShotFor(shot), out });
+    await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [] };
   }
   // map / terrain: cần ít nhất 2 địa danh có toạ độ, không thì chuyển sang thẻ chữ.
   if (knownPlaces(shot, places).length < 2) {
-    await renderers.card({ shot: cardShotFor(shot), out });
+    await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [] };
   }
   if (shot.kind === "terrain" && (await renderers.terrain({ shot, places, dir, out }))) return { kind: "terrain", images: [] };
-  await renderers.map({ shot, places, dir, out });
+  await renderers.map({ shot, places, dir, out, ...style });
   return { kind: "map", images: [] };
 }
 
@@ -236,12 +247,12 @@ function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJo
   });
   return {
     terrain,
-    map: async ({ shot, places, dir, out }) => {
+    map: async ({ shot, places, dir, out, camera, grade }) => {
       const infantry = await infantrySprite();
-      await renderMapScene({ shot, places, sprites: infantry ? { infantry } : {}, dir, out });
+      await renderMapScene({ shot, places, sprites: infantry ? { infantry } : {}, dir, out, camera, grade });
     },
-    card: ({ shot, out }) => renderCardScene({ shot, out }),
-    art: ({ shot, art, out }) => renderArtScene({ shot, art, out }),
+    card: ({ shot, out, camera, grade }) => renderCardScene({ shot, out, camera, grade }),
+    art: ({ shot, art, out, camera, grade }) => renderArtScene({ shot, art, out, camera, grade }),
     findArt: ({ shot, dir }) => pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 }),
     drawArt: async ({ shot, dir }) => {
       const { drawImage } = await import("./images");
@@ -252,12 +263,6 @@ function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJo
       return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
     },
   };
-}
-
-/** Nối các cảnh bằng cắt thẳng (danh sách concat của ffmpeg). */
-async function concatScenes(files: string[], listFile: string, out: string) {
-  await writeFile(listFile, files.map((f) => `file '${f.replace(/\\/g, "/")}'`).join("\n"));
-  await ffmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", out]);
 }
 
 /** Video không qua soát QC — giữ lại, không đăng. */
@@ -351,13 +356,14 @@ function artBreakdown(images: ArtImage[]) {
 }
 
 /** Đầu vào của `renderAllScenes`: kế hoạch cảnh + nơi dựng + ghi crew_jobs (archivist/image-artist) + báo Tracker. */
-type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx };
+type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl };
 
 /**
  * Dựng từng cảnh song song (pool), ghi vai archivist (ảnh Commons tìm được) và image-artist (ảnh AI vẽ, đếm
- * theo model) vào crew_jobs — tách khỏi `buildHistoryVideo` cho hàm chính khỏi vượt ngưỡng độ dài.
+ * theo model) vào crew_jobs — tách khỏi `buildHistoryVideo` cho hàm chính khỏi vượt ngưỡng độ dài. Máy quay/
+ * tông màu mỗi cảnh lấy từ `edl.shots[i]` (cùng thứ tự `shots` — Film Editor nhận đúng `shots` này ở `buildHistoryVideo`).
  */
-async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[] }> {
+async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[] }> {
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   let done = 0;
@@ -373,7 +379,7 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
       const sceneDir = path.join(dir, `scene-${String(i).padStart(3, "0")}`);
       await mkdir(sceneDir, { recursive: true });
       const out = path.join(sceneDir, "scene.mp4");
-      const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers });
+      const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers, edlShot: edl.shots[i] });
       const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
       spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
       // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
@@ -404,19 +410,21 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
 
 /** Đầu vào của `assembleHistoryVideo`: cảnh đã dựng + giọng đọc + nơi cất, ghi vai post-supervisor vào crew_jobs. */
 type AssembleVideoInput = {
-  videoId: number; dir: string; shots: Shot[]; sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx;
+  videoId: number; dir: string; shots: Shot[]; sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl;
 };
 
 /**
  * Ghép cảnh, đốt phụ đề, trộn tiếng, mở đầu trailer, soát QC rồi cất vào release — ghi vai post-supervisor
  * (khung hậu kỳ hiện tại) vào crew_jobs. Trả `problems` rỗng = QC đạt; bên gọi tự quyết định ném `HistoryQcError`.
+ * Nối cảnh/nhạc/sfx/mở đầu đi theo đúng `edl` (Film Editor, Task 5) — EDL mặc định (chưa chạy AI hoặc AI hỏng)
+ * tái tạo ĐÚNG hành vi dựng cũ (`defaultEdl`), nên không có EDL thật không đổi video ra.
  */
-async function assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, narration, track, log, recorder, ctx }: AssembleVideoInput): Promise<{ file: string; measured: number; problems: string[] }> {
+async function assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, narration, track, log, recorder, ctx, edl }: AssembleVideoInput): Promise<{ file: string; measured: number; problems: string[] }> {
   const postSupervisorJob = await recorder.start("post-supervisor", ctx);
   const postStarted = performance.now();
   try {
     const body = path.join(dir, "body.mp4");
-    await concatScenes(sceneFiles, path.join(dir, "scenes.txt"), body);
+    await joinWithTransitions(sceneFiles, planTransitions(edl, sceneFiles), body);
 
     const subs = path.join(dir, "subs.ass");
     await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
@@ -424,9 +432,20 @@ async function assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, n
     await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
     track.log("video", "Đã đốt phụ đề, trộn tiếng");
     const mixed = path.join(dir, "mixed.mp4");
-    await ffmpeg(historyAudioArgs({ voice: narration.audio, video: withSubs, shots, seconds: narration.seconds, out: mixed }));
+    await ffmpeg(
+      historyAudioArgs({
+        voice: narration.audio,
+        video: withSubs,
+        shots,
+        seconds: narration.seconds,
+        out: mixed,
+        music: musicPlanFromEdl(edl, narration.seconds),
+        drums: beatsOfEdl(edl, "drum"),
+        shouts: beatsOfEdl(edl, "shout"),
+      }),
+    );
 
-    const openParts = coldOpenShots(shots).map((shot) => {
+    const openParts = coldOpenFromEdl(edl, shots).map((shot) => {
       const index = shots.findIndex((s) => s.from === shot.from && s.to === shot.to);
       return { shot, file: sceneFiles[index >= 0 ? index : 0] };
     });
@@ -435,7 +454,7 @@ async function assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, n
 
     track.log("video", "Mở đầu trailer xong, nối video");
     const file = path.join(dir, "long.mp4");
-    await concatScenes([coldOpen, mixed], path.join(dir, "final.txt"), file);
+    await joinWithTransitions([coldOpen, mixed], [], file);
 
     log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
     const measured = await duration(file);
@@ -501,22 +520,24 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   log(`Đạo diễn ${shots.length} cảnh`);
   track.log("agent", `Đạo diễn ${shots.length} cảnh`);
   track.finish("agent");
+
+  const edl = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
   track.start("images", { long: shots.length });
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
   const renderers =
     renderersOverride ??
     realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log }, recorder, ctx);
-  const { sceneFiles, images } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx });
+  const { sceneFiles, images } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl });
   track.finish("images");
   track.start("video");
 
-  const { file, measured, problems } = await assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, narration, track, log, recorder, ctx });
+  const { file, measured, problems } = await assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, narration, track, log, recorder, ctx, edl });
   if (problems.length) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);
   track.finish("video");
   await track.flush();
-  const musicFiles = [...new Set(musicPlan(shots).map((segment) => segment.file))];
+  const musicFiles = [...new Set(musicPlanFromEdl(edl, narration.seconds).map((segment) => segment.file))];
   return { file, credits: artCredits(images), seconds: measured, images, musicFiles };
 }
