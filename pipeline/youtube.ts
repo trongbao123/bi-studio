@@ -8,7 +8,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { accessToken, channelOfVideo, cleanTags, getYoutubeAuth, noAngle, YoutubeAuthError } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
-import { CrewRecorder } from "./crew";
+import { CrewRecorder, runUrl } from "./crew";
 import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { keepOrNextSlot } from "./schedule";
@@ -20,10 +20,6 @@ export type Upload = { file: string; title: string; description: string; tags: s
 
 /** Ghi vai channel-manager vào crew_jobs (spec §6) — một bản dùng chung cho mọi bộ truyện gọi `publishToYoutube`. */
 const recorder = new CrewRecorder();
-
-/** Đường dẫn job Actions đang chạy, để màn Studio bấm vào xem log. */
-const runUrl = () =>
-  process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
 
 /** Upload resumable: xin URL phiên rồi PUT cả file (stream, không nạp vào RAM). Trả id video YouTube. */
 export async function uploadVideo(token: string, u: Upload) {

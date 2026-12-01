@@ -18,7 +18,7 @@ import { isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
 import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
-import { CrewRecorder, type CrewJobCtx } from "./crew";
+import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { artCreditLine, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
 import { ensureRelease, uploadAsset } from "./release";
 import { thumbnail } from "./render";
@@ -29,9 +29,6 @@ import { autoPublishEligible, publishToYoutube } from "./youtube";
 const run = promisify(execFile);
 /** Ghi "ai làm gì, tới đâu" cho các vai của kênh lịch sử vào crew_jobs (spec §6) — song song với Tracker/log cũ. */
 const recorder = new CrewRecorder();
-/** Đường dẫn job Actions đang chạy, để màn Studio bấm vào xem log. */
-const runUrl = () =>
-  process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
 
 /** Ảnh dùng để ghi công/thumbnail + nhạc đã dùng khi dựng một video lịch sử. */
 type HistoryCredits = { images: ArtImage[]; musicFiles: string[] };

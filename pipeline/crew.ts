@@ -12,6 +12,10 @@ export type CrewDbClient = Pick<ReturnType<typeof db>, "insert" | "update">;
 /** Sản phẩm vai đang làm gắn vào — nullable từng trường vì không phải vai nào cũng có đủ cả 3 (spec §6). */
 export type CrewJobCtx = { videoId?: number; chapterId?: number; seriesId?: number; runUrl?: string };
 
+/** Đường dẫn job GitHub Actions đang chạy, để màn Studio bấm vào xem log — dùng chung cho mọi `CrewJobCtx.runUrl`. */
+export const runUrl = (): string | undefined =>
+  process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
+
 /** Kết quả một lượt việc hoàn thành — `done()` ghi vào `crew_jobs`. */
 export type CrewJobResult = { summary: string; output?: unknown; score?: number; model?: string };
 

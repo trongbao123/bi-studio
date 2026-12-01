@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { loadSecrets } from "@/lib/secrets";
-import { CrewRecorder, type CrewJobCtx } from "./crew";
+import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
@@ -267,10 +267,6 @@ export class HistoryQcError extends Error {
   }
 }
 
-/** Đường dẫn job Actions đang chạy, để màn Studio bấm vào xem log. */
-const runUrl = () =>
-  process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
-
 /**
  * Cất video vừa dựng: đẩy file lên release của video rồi ghi lại vào DB. KHÔNG cất thì file nằm trong
  * thư mục tạm của máy chạy job và mất sạch lúc job kết thúc — đúng chuyện đã xảy ra với video #91.
@@ -305,7 +301,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   const dir = path.resolve(".render", `history-${videoId}`);
   await mkdir(dir, { recursive: true });
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
-  await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl(), updatedAt: new Date() }).where(eq(videos.id, videoId));
+  await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, updatedAt: new Date() }).where(eq(videos.id, videoId));
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
   const track = new Tracker(videoId);
   try {
@@ -466,7 +462,7 @@ async function assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, n
 // — đây là bước dựng nội bộ của renderHistoryVideo (hàm này), có từ trước lúc chưa export; chỉ export để test tiêm renderers/recorder giả.
 export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder = new CrewRecorder(), renderers: renderersOverride }: HistoryBuild) {
   const log = (text: string) => console.log(`  ${text}`);
-  const ctx: CrewJobCtx = { videoId, chapterId: chapter.id, seriesId: chapter.seriesId, runUrl: runUrl() ?? undefined };
+  const ctx: CrewJobCtx = { videoId, chapterId: chapter.id, seriesId: chapter.seriesId, runUrl: runUrl() };
   track.start("tts");
 
   const narrators = await loadNarrators(chapter.seriesId);
@@ -483,6 +479,9 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
     narration = await narrateHistory(chapter.content, dir, narrators);
   } catch (e) {
     await voiceJob.fail(e);
+    // directorJob mở trước (chạy song song) và chỉ đóng ở nhánh `scenes = await directing` phía dưới — giọng đọc
+    // hỏng thì nhánh đó không bao giờ tới, director sẽ kẹt "running" mãi nếu không đóng lại ở đây.
+    await directorJob.fail(e);
     throw e;
   }
   await voiceJob.done({ summary: `Đọc ${narration.seconds.toFixed(0)} giây`, model: narration.engine });

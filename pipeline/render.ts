@@ -41,8 +41,13 @@ import { loadSecrets } from "@/lib/secrets";
 import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
+import type { CrewRoleId } from "@/lib/crew/roster";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
+
+/** Ghi vai của kênh chuyện đời/truyện vào crew_jobs (spec §6) — song song với Tracker cũ, không đổi hành vi render. */
+const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
 import { buildTimeline, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame } from "./render-timeline";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
@@ -1195,9 +1200,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     await buildHistoryVideo(videoId);
     return;
   }
-  const runUrl = process.env.GITHUB_RUN_ID
-    ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
-    : null;
+  const runUrl = crewRunUrl() ?? null;
   // Giữ chỗ nguyên tử: job render.yml và job daily có thể cùng nhặt 1 video → chỉ một job được render (tránh đăng trùng YouTube).
   const claimed = await db()
     .update(videos)
@@ -1221,6 +1224,20 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
   await mkdir(shortDir, { recursive: true });
   /** Release của lần chạy này — lỗi giữa chừng (hết lượt/credit…) vẫn lưu phần giọng đã đọc. */
   let ttsRelease: number | null = null;
+  // Ghi "ai làm gì, tới đâu" vào crew_jobs (spec §6) song song với Tracker cũ — khai báo TRƯỚC try để catch
+  // chung ở cuối hàm đóng được (fail) mọi job còn "running" nếu lỗi rơi giữa hai bước start/done.
+  const crewCtx: CrewJobCtx = { videoId, chapterId: v.chapterId, seriesId: c.seriesId, runUrl: runUrl ?? undefined };
+  const openCrewJobs = new Map<CrewRoleId, CrewJobHandle>();
+  const startCrewJob = async (role: CrewRoleId) => {
+    const job = await recorder.start(role, crewCtx);
+    openCrewJobs.set(role, job);
+    return job;
+  };
+  const finishCrewJob = async (role: CrewRoleId, summary: string, model?: string) => {
+    const job = openCrewJobs.get(role);
+    openCrewJobs.delete(role);
+    await job?.done({ summary, model });
+  };
   try {
     console.log(`▶ Video #${videoId}: ${s.title} — chương ${c.number}`);
     // Hết quota ảnh đẹp thì chờ 7h sáng (lần chạy 00:17 UTC) thay vì ra video ảnh mờ Pollinations.
@@ -1280,6 +1297,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2, ...(wantShort ? { short: 1 } : {}) });
+    await startCrewJob("director");
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
     const seo = process.env.VIDIQ_API_KEY
       ? await cached(path.join(dir, "vidiq-keywords-vn.json"), async () => {
@@ -1342,6 +1360,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // ── Giọng đọc
     await kaggleTts?.join();
     track.start("tts", { long: ttsChunks(longText).length, ...(wantShort ? { short: ttsChunks(m.shortScript).length } : {}) });
+    await startCrewJob("voice");
     track.log("tts", `Giọng ${voice}`);
     console.log("● Video dài: đọc giọng");
     const onLong = (i: number, total: number) => track.tick("tts", "long", `Đoạn ${i + 1}/${total}`);
@@ -1458,6 +1477,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     track.finish("tts");
     // Ghi bộ máy đã đọc (VieNeu / ivoi / Gemini) để đo chất lượng giọng theo từng video sau này.
     meta = { ...meta, ttsEngine: ttsEngineId(engine), ...(life ? { lengthVariant: lifeLengthVariant(c.number) } : {}) };
+    await finishCrewJob("voice", `Đọc ${Math.round(long.seconds)} giây${short ? " + Short" : ""}`, ttsEngineId(engine));
 
     // ── AI Agent: prompt ảnh từng cảnh.
     // 1 ảnh ~25s (tách ~2–3 cảnh), tối đa 30 ảnh để vừa quota Cloudflare free 1 ngày (imageCount).
@@ -1488,6 +1508,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (!short) shortScenes = [];
     track.model("agent", textProvider().lastModel);
     track.finish("agent");
+    await finishCrewJob("director", `Tiêu đề: ${title}; ${longScenes.length} cảnh${directedPlan ? " (đạo diễn AI)" : ""}`, textProvider().lastModel);
 
     const scene = (sc: { start: number; end: number; text: string }, p: ScenePrompt, i: number) => ({
       i, start: sc.start, end: sc.end, text: sc.text.slice(0, 400), prompt: p.prompt, action: p.action,
@@ -1498,6 +1519,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     // ── Vẽ ảnh + dựng video chạy đan xen: shot nào có ảnh là dựng luôn.
     track.start("images", { long: longScenes.length, ...(short ? { short: shortScenes.length } : {}) });
+    await startCrewJob("image-artist");
     track.start("video");
     // AI vẽ thực sự đã dùng (Cloudflare, rồi DeepInfra khi hết quota…) — hiện trên node Vẽ ảnh và trang Hạn mức AI.
     const imageModels = new Set<string>();
@@ -1574,6 +1596,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     console.log("● Thumbnail");
     track.log("images", "Vẽ thumbnail");
+    await startCrewJob("graphic");
     // Chuyện đời: 3 phương án (đối đầu / cận mặt cầm đồ vật / khoảnh khắc đảo chiều), chữ ≤ 16 ký tự, màu chữ xoay theo số truyện.
     // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
     const lifeThumbs = life ? await lifeThumbnails({ dir, m, number: c.number, title: meta.title, log: (t) => track.warn("images", t) }) : [];
@@ -1587,7 +1610,9 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
           track.warn("images", "Thumbnail AI lỗi — dùng ảnh đầu video");
           return thumbnail(dir, "", thumbText, { src: path.join(dir, "long-img-0.jpg") });
         });
+    await finishCrewJob("graphic", primary ? "Thumbnail chọn từ ảnh truyện" : "Thumbnail AI vẽ");
     track.finish("images");
+    await finishCrewJob("image-artist", `Vẽ ${longScenes.length + shortScenes.length} ảnh (${[...imageModels].join(", ") || "cache"})`, [...imageModels][0]);
     // Mô tả đủ checklist vidIQ: mục lục theo mốc giọng đọc thật, link danh sách phát / chương trước, hashtag.
     const pl = await seriesPlaylist(s.id);
     meta = await enrichDescription(meta, {
@@ -1635,6 +1660,10 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
   } catch (e) {
+    // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
+    // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.
+    for (const job of openCrewJobs.values()) await job.fail(e);
+    openCrewJobs.clear();
     const msg = e instanceof Error ? e.message : String(e);
     // Hết quota thì trả về hàng đợi — job 3 tiếng/lần sẽ làm tiếp từ phần đã cache.
     // Lỗi giữa chừng (hết credit/lượt, mạng…) → giữ phần giọng đã trả tiền trên release.

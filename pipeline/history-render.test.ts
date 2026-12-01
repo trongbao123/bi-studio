@@ -7,6 +7,7 @@ import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
 import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import { narrate as mockedNarrate } from "./render";
 
 // Cảnh "đạo diễn" trả về cho mọi test buildHistoryVideo — tránh phải mô phỏng đúng schema DirectedScene/Cue
 // của scenesToShots thật; chỉ cần Shot hợp lệ để pickSceneRenderer + vai director/image-artist chạy được.
@@ -238,5 +239,21 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     expect(handleOf("archivist")!.fail).toHaveBeenCalledWith(boom);
     expect(handleOf("image-artist")!.fail).toHaveBeenCalledWith(boom);
     expect(handleOf("post-supervisor")).toBeUndefined();
+  }, 20_000);
+
+  it("giọng đọc hỏng → job director (đang chạy song song) cũng ghi fail, không kẹt 'running' mãi", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-voice-fail-"));
+    const track = new Tracker(3);
+    const { recorder, handleOf } = fakeRecorder();
+    const boom = new Error("VieNeu hết giờ Kaggle");
+    vi.mocked(mockedNarrate).mockRejectedValueOnce(boom);
+
+    await expect(buildHistoryVideo({ videoId: 3, chapter: historyChapter, dir, track, recorder, renderers: renderers() })).rejects.toThrow(boom);
+
+    expect(handleOf("voice")!.fail).toHaveBeenCalledWith(boom);
+    expect(handleOf("director")!.fail).toHaveBeenCalledWith(boom);
+    expect(handleOf("director")!.done).not.toHaveBeenCalled();
+    // Không có job nào khác được mở (archivist/image-artist/post-supervisor chạy SAU bước giọng đọc).
+    expect(handleOf("archivist")).toBeUndefined();
   }, 20_000);
 });
