@@ -9,11 +9,10 @@ import { videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { notify } from "@/lib/notify";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
-import type { QcDecision } from "@/lib/crew/qc-score";
-import type { QcIssue } from "@/lib/crew/qc-types";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
+import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, type RedrawFn, type RerenderFn } from "./crew/revision";
 import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
@@ -23,7 +22,7 @@ import { beatsOfEdl, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, pla
 import type { NarrationWithEngine } from "./history-render";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
 import { Tracker } from "./progress";
-import { machineQc, type MachineQcProblem } from "./qc-machine";
+import { machineQc } from "./qc-machine";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
 import type { ArtImage } from "./scene-art";
 import { styleOverridesFor } from "./scene-grade";
@@ -119,19 +118,7 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
 
 /** Ngữ cảnh phong cách kênh lịch sử cho QC AI (§Decisions task-11-brief.md) — trầm, không châm biếm, tranh đúng thời đại/văn hoá. */
 const HISTORY_QC_CONTEXT = "Kênh lịch sử Việt Nam: giọng trầm, phong cách giấy cũ sepia, hiệu ứng mực/khói, không châm biếm/hài hước, tranh minh họa phải đúng thời đại và văn hoá trong kịch bản.";
-const TOP_ISSUES_SHOWN = 3;
 const UNSCORED_LABEL = "chưa chấm được";
-const PERCENT_SCALE = 100;
-
-/** Đầu vào `qcSummaryText` — kết quả vòng sửa cần tóm tắt cho `videos.error`/Telegram (bớt tham số rời cho hàm). */
-type QcSummaryInput = { decision: QcDecision; score: number | null; issues: QcIssue[]; machineProblems: MachineQcProblem[]; errorReason?: string };
-
-/** "QC: <decision> — điểm X — tiêu chí: ghi chú (tối đa 3 lỗi) — QC máy: … — lỗi vòng sửa: …" (phần QC máy giữ đúng khuôn `historyQc` cũ) — dùng cho `videos.error` và Telegram. `errorReason` có khi vòng sửa dừng đột ngột vì lỗi (critical #5) — không có thì bỏ qua đoạn này. */
-function qcSummaryText({ decision, score, issues, machineProblems, errorReason }: QcSummaryInput): string {
-  const top = issues.slice(0, TOP_ISSUES_SHOWN).map((issue) => `${issue.criterion}: ${issue.note}`).join("; ");
-  const machine = machineProblems.map((problem) => problem.note).join("; ");
-  return `QC: ${decision} — điểm ${score ?? UNSCORED_LABEL}${top ? ` — ${top}` : ""}${machine ? ` — QC máy: ${machine}` : ""}${errorReason ? ` — lỗi vòng sửa: ${errorReason}` : ""}`;
-}
 
 /** Đầu vào của `assembleHistoryVideo`: cảnh đã dựng + giọng đọc + nơi cất, ghi vai post-supervisor vào crew_jobs. */
 export type AssembleHistoryVideoInput = {
@@ -258,12 +245,14 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     });
 
     const measured = await duration(revision.file);
-    const summary = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
-    const problems = revision.decision === "publish" ? [] : [qcSummaryText(summary)];
+    const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
+    const problems = qcKeptProblems(summary);
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
     await keepVideo(videoId, revision.file, measured, problems);
-    if (revision.aiCoverage < 1) await notify(`⚠️ Video #${videoId} chưa được Gemini xem (QC AI) — ${(revision.aiCoverage * PERCENT_SCALE).toFixed(0)}% cửa sổ đã soát.`);
-    if (revision.decision === "held" || revision.decision === "reject") await notify(`⚠️ ${qcSummaryText(summary)} — video #${videoId}`);
+    const coverageWarning = qcCoverageWarning(videoId, revision.aiCoverage);
+    if (coverageWarning) await notify(coverageWarning);
+    const heldOrRejectWarning = qcHeldOrRejectWarning(videoId, summary);
+    if (heldOrRejectWarning) await notify(heldOrRejectWarning);
     await postSupervisorJob.done({ summary: `Ghép ${shots.length} cảnh, QC ${revision.decision} (điểm ${revision.score ?? UNSCORED_LABEL}, ${revision.rounds} vòng sửa)` });
     return { file: revision.file, measured, problems };
   } catch (e) {

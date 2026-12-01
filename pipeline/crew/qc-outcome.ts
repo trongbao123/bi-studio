@@ -1,0 +1,40 @@
+// Ánh xạ kết quả vòng sửa QC (`runQcAndRevise`, spec §8.3) → chuỗi tóm tắt cho `videos.error`/Telegram + trạng thái
+// giữ lại ("ready"/"failed" tạm, Task 12 thêm "chờ duyệt"/"held" thật) — tách khỏi `pipeline/history-revision.ts`
+// (Task 11) để kênh chuyện đời (`pipeline/life-revision.ts`, Task 11b) dùng LẠI đúng khuôn, không viết lại.
+import type { QcDecision } from "@/lib/crew/qc-score";
+import type { QcIssue } from "@/lib/crew/qc-types";
+import type { MachineQcProblem } from "../qc-machine";
+
+const TOP_ISSUES_SHOWN = 3;
+const UNSCORED_LABEL = "chưa chấm được";
+const PERCENT_SCALE = 100;
+
+/** Đầu vào `qcSummaryText` — kết quả vòng sửa cần tóm tắt cho `videos.error`/Telegram (bớt tham số rời cho hàm). */
+export type QcSummaryInput = { decision: QcDecision; score: number | null; issues: QcIssue[]; machineProblems: MachineQcProblem[]; errorReason?: string };
+
+/**
+ * "QC: <decision> — điểm X — tiêu chí: ghi chú (tối đa 3 lỗi) — QC máy: … — lỗi vòng sửa: …" — dùng cho
+ * `videos.error` và Telegram ở cả 2 kênh (lịch sử `history-revision.ts`, chuyện đời `life-revision.ts`).
+ * `errorReason` có khi vòng sửa dừng đột ngột vì lỗi (xem `RunQcAndReviseInput.discardRound` TSDoc ở `revision.ts`
+ * — không có thì bỏ qua đoạn này.
+ */
+export function qcSummaryText({ decision, score, issues, machineProblems, errorReason }: QcSummaryInput): string {
+  const top = issues.slice(0, TOP_ISSUES_SHOWN).map((issue) => `${issue.criterion}: ${issue.note}`).join("; ");
+  const machine = machineProblems.map((problem) => problem.note).join("; ");
+  return `QC: ${decision} — điểm ${score ?? UNSCORED_LABEL}${top ? ` — ${top}` : ""}${machine ? ` — QC máy: ${machine}` : ""}${errorReason ? ` — lỗi vòng sửa: ${errorReason}` : ""}`;
+}
+
+/** `videos.error`/`problems` khi cất video: rỗng = QC cho phép tự đăng (`publish`), còn lại một dòng tóm tắt (`qcSummaryText`). */
+export function qcKeptProblems(input: QcSummaryInput): string[] {
+  return input.decision === "publish" ? [] : [qcSummaryText(input)];
+}
+
+/** Cảnh báo Telegram khi QC AI chưa xem hết video (hết quota giữa chừng) — `null` nếu đã xem đủ (coverage = 1). */
+export function qcCoverageWarning(videoId: number, aiCoverage: number): string | null {
+  return aiCoverage < 1 ? `⚠️ Video #${videoId} chưa được Gemini xem (QC AI) — ${(aiCoverage * PERCENT_SCALE).toFixed(0)}% cửa sổ đã soát.` : null;
+}
+
+/** Cảnh báo Telegram khi quyết định cuối là `held`/`reject` (chủ kênh cần xem tay) — `null` ở các quyết định khác. */
+export function qcHeldOrRejectWarning(videoId: number, input: QcSummaryInput): string | null {
+  return input.decision === "held" || input.decision === "reject" ? `⚠️ ${qcSummaryText(input)} — video #${videoId}` : null;
+}
