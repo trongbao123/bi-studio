@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Shot } from "@/lib/story/storyboard";
-import { cardFilterGraph } from "./scene-card";
+import { cardFilterGraph, cardTitleSize } from "./scene-card";
 
 const shot = (o: Partial<Shot> = {}): Shot => ({ kind: "card", from: 0, to: 1, start: 0, end: 4, camera: "hold", sfx: [], title: "1789", subtitle: "Tháng Giêng", ...o });
 
@@ -22,5 +22,29 @@ describe("thẻ chữ trên nền giấy cũ", () => {
 
   it("không có dòng phụ thì không vẽ dòng phụ", () => {
     expect((cardFilterGraph(shot({ subtitle: undefined })).match(/drawtext/g) ?? []).length).toBe(1);
+  });
+
+  it("không có tiêu đề thì KHÔNG vẽ vệt cọ đỏ trơn (lỗi thẻ đỏ trống ở video #10094)", () => {
+    for (const title of [undefined, "", "   "]) {
+      const graph = cardFilterGraph(shot({ title, subtitle: undefined }));
+      expect(graph).not.toContain("drawbox");
+      expect(graph).not.toContain("drawtext");
+    }
+  });
+
+  it("có vệt cọ thì luôn có chữ tiêu đề đi kèm", () => {
+    const graph = cardFilterGraph(shot());
+    expect(graph.includes("drawbox")).toBe(graph.includes("text='1789'"));
+    expect(graph).toContain("text='1789'");
+  });
+
+  it("chỉ có dòng phụ thì dòng phụ nằm giữa khung", () => {
+    expect(cardFilterGraph(shot({ title: undefined }))).toContain("y=(h-text_h)/2");
+  });
+
+  it("tiêu đề dài co cỡ chữ để không tràn khung, ngắn thì giữ nguyên", () => {
+    expect(cardTitleSize("1789")).toBe(110);
+    expect(cardTitleSize("Quân Thanh bị đánh tan ở Ngọc Hồi và Đống Đa")).toBeLessThan(110);
+    expect(cardTitleSize("x".repeat(80)) * 0.62 * 80).toBeLessThanOrEqual(1920 * 0.86);
   });
 });

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { boxFor, BOX_PADDING, GEO_FILES, loadShapes, projector } from "./geo-base";
+import { boxFor, BOX_PADDING, GEO_FILES, loadShapes, MIN_SPAN_DEG, projector } from "./geo-base";
 
 const ASPECT = 16 / 9;
 
@@ -65,5 +65,22 @@ describe("dùng lại hình nền đã đọc", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("khung zoom tối thiểu (video #10094: hai địa danh cách nhau vài km)", () => {
+  const near = [{ lat: 20.2523, lon: 105.9759 }, { lat: 20.261, lon: 105.98 }];
+
+  it("hai địa danh sát nhau vẫn cho khung rộng tối thiểu MIN_SPAN_DEG độ vĩ", () => {
+    const box = boxFor(near, ASPECT);
+    expect(box.n - box.s).toBeGreaterThanOrEqual(MIN_SPAN_DEG - 1e-9);
+    expect(MIN_SPAN_DEG).toBeGreaterThanOrEqual(2);
+  });
+
+  it("khung tối thiểu vẫn đúng 16:9 và còn ôm cả hai điểm", () => {
+    const box = boxFor(near, ASPECT);
+    const mid = ((box.s + box.n) / 2) * (Math.PI / 180);
+    expect(((box.e - box.w) * Math.cos(mid)) / (box.n - box.s)).toBeCloseTo(ASPECT, 3);
+    for (const p of near) expect(p.lat > box.s && p.lat < box.n && p.lon > box.w && p.lon < box.e).toBe(true);
   });
 });

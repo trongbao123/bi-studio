@@ -9,8 +9,11 @@ export type GeoBox = { w: number; e: number; s: number; n: number };
 
 /** Đệm quanh mép khung để địa danh ngoài cùng không dính biên. */
 export const BOX_PADDING = 0.25;
-/** Khung nhỏ nhất (độ vĩ) khi mọi địa danh trùng nhau. */
-const MIN_SPAN_DEG = 0.3;
+/**
+ * Khung nhỏ nhất (độ vĩ) — cũng áp khi các địa danh sát nhau hoặc trùng nhau. Dưới ~2° (≈220 km) khung chỉ còn
+ * một mảng đất trơn, không thấy sông/bờ biển (cảnh "Sông Hoàng Long – Giản Khẩu" cách nhau vài km, video #10094).
+ */
+export const MIN_SPAN_DEG = 2;
 const DEG_TO_RAD = Math.PI / 180;
 
 /** Khung 16:9 ôm hết các điểm (có đệm); kinh độ nhân cos(vĩ độ) để không bị dẹt. */

@@ -44,6 +44,9 @@ const LABEL_BASELINE = 15;
 const LABEL_STROKE = 9;
 /** Nhãn lệch khỏi chấm quá ngần này thì vẽ đường chỉ về chấm. */
 const LEADER_MIN_SHIFT = 10;
+/** Lính giấy đi phía sau đầu tuyến; vẽ TRƯỚC nhãn nên nhãn luôn nằm trên, không bị sprite che. */
+const ARMY_SIZE = 110;
+const ARMY_SPACING = 44;
 const CURVE_SLACK = 1.08;
 const BEZIER_TENSION = 6;
 const EASE_HALF = 0.5;
@@ -138,6 +141,10 @@ function labelSvg(label: PlacedLabel) {
 <text x="${(x + LABEL_OFFSET_X).toFixed(1)}" y="${(labelY + LABEL_BASELINE).toFixed(1)}" font-family="Be Vietnam Pro" font-weight="700" font-size="${size}" fill="${MAP_PALETTE.label}" stroke="${MAP_PALETTE.labelInk}" stroke-width="${LABEL_STROKE}" paint-order="stroke">${escapeXml(name)}</text></g>`;
 }
 
+/** Điểm nằm trong vùng an toàn [-W, 2W] × [-H, 2H] — ngoài vùng này resvg có thể panic với group có opacity. */
+const insideFrameMargin = (x: number, y: number) =>
+  Number.isFinite(x) && Number.isFinite(y) && x >= -MAP_W && x <= 2 * MAP_W && y >= -MAP_H && y <= 2 * MAP_H;
+
 function burstSvg(x: number, y: number, k: number) {
   const r = 26 + 46 * k;
   const points = Array.from({ length: 16 }, (_, j) => {
@@ -181,12 +188,15 @@ export function mapFrameSvg({ shot, places, shapes, t, sprites, base }: MapFrame
   });
   const labels = layoutLabels(visible).map(labelSvg).join("");
 
+  // Chỉ trận NẰM TRÊN tuyến: khung chỉ ôm `known`, trận ngoài tuyến (geocode lệch) bị chiếu ra xa ngoài khung —
+  // resvg-js 2.6.2 panic (abort cả process) khi group có opacity nằm trọn ngoài vùng 2× khung (run 46604338259).
   const bursts = (shot.battles ?? [])
-    .filter((name) => places.has(name))
+    .filter((name) => known.includes(name))
     .map((name) => {
       const at = curve ? curve.marks[known.indexOf(name)] ?? 0 : 0;
       if (drawn < at) return "";
       const [x, y] = project(places.get(name)!.lon, places.get(name)!.lat);
+      if (!insideFrameMargin(x, y)) return "";
       return burstSvg(x, y, clamp01((drawn - at) / 0.18));
     })
     .join("");
@@ -198,7 +208,7 @@ export function mapFrameSvg({ shot, places, shapes, t, sprites, base }: MapFrame
           const [hx, hy] = pointOnRoute(points, curve.marks, drawn);
           return Array.from({ length: 3 }, (_, i) => {
             const bob = Math.abs(Math.sin(t * 7 + i * 1.6)) * 7;
-            return `<image href="${sprite}" x="${(hx - 44 * i - 60).toFixed(1)}" y="${(hy - 110 - bob).toFixed(1)}" width="110" height="110"/>`;
+            return `<image href="${sprite}" x="${(hx - ARMY_SIZE - ARMY_SPACING * i).toFixed(1)}" y="${(hy - ARMY_SIZE - bob).toFixed(1)}" width="${ARMY_SIZE}" height="${ARMY_SIZE}"/>`;
           }).join("");
         })()
       : "";
@@ -209,7 +219,7 @@ export function mapFrameSvg({ shot, places, shapes, t, sprites, base }: MapFrame
 ${base ?? baseLayersSvg(shapes, project)}
 ${curve ? `<path d="${curve.d}" fill="none" stroke="${MAP_PALETTE.routeShadow}" stroke-width="30" stroke-linecap="round" stroke-dasharray="${curve.length.toFixed(1)}" stroke-dashoffset="${(curve.length * (1 - drawn)).toFixed(1)}" opacity="0.55"/>
 <path d="${curve.d}" fill="none" stroke="${MAP_PALETTE.route}" stroke-width="18" stroke-linecap="round" stroke-dasharray="${curve.length.toFixed(1)}" stroke-dashoffset="${(curve.length * (1 - drawn)).toFixed(1)}"/>` : ""}
-${labels}${bursts}${army}
+${army}${labels}${bursts}
 ${shot.title ? `<g transform="translate(${(-400 * (1 - tagIn)).toFixed(1)},0)"><rect x="50" y="46" width="700" height="112" fill="${MAP_PALETTE.tag}" stroke="${MAP_PALETTE.labelInk}" stroke-width="5"/>
 <text x="80" y="126" font-family="Be Vietnam Pro" font-weight="700" font-size="56" fill="${MAP_PALETTE.labelInk}">${escapeXml(shot.title)}</text></g>` : ""}
 ${shot.subtitle ? `<g opacity="${captionIn.toFixed(2)}"><rect x="${MAP_W / 2 - 560}" y="${MAP_H - 150}" width="1120" height="96" fill="${MAP_PALETTE.caption}" opacity="0.9" stroke="${MAP_PALETTE.labelInk}" stroke-width="3"/>

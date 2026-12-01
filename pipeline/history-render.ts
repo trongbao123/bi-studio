@@ -9,7 +9,7 @@ import { textProvider } from "@/lib/ai";
 import { loadSecrets } from "@/lib/secrets";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
-import { HISTORY_TEMPO } from "@/lib/story/history";
+import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { duration, ffmpeg, ffmpegLog, memoizeAsync, pool } from "./ffmpeg";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
@@ -18,7 +18,7 @@ import { coldOpenShots, renderColdOpen } from "./history-coldopen";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
-import { artCredits, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
+import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { renderMapScene } from "./scene-map";
 import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, type TerrainEngine } from "./scene-terrain";
@@ -85,7 +85,7 @@ async function narrateHistory(content: string, dir: string, narrators: NarratorC
 
 export async function pickSceneRenderer({ shot, places, dir, out, renderers }: SceneJob): Promise<RenderedScene> {
   if (shot.kind === "card") {
-    await renderers.card({ shot, out });
+    await renderers.card({ shot: cardShotFor(shot), out });
     return { kind: "card", images: [] };
   }
   if (shot.kind === "art") {
@@ -94,17 +94,39 @@ export async function pickSceneRenderer({ shot, places, dir, out, renderers }: S
       await renderers.art({ shot, art, out });
       return { kind: "art", images: [art] };
     }
-    await renderers.card({ shot, out });
+    await renderers.card({ shot: cardShotFor(shot), out });
     return { kind: "card", images: [] };
   }
   // map / terrain: cần ít nhất 2 địa danh có toạ độ, không thì chuyển sang thẻ chữ.
   if (knownPlaces(shot, places).length < 2) {
-    await renderers.card({ shot, out });
+    await renderers.card({ shot: cardShotFor(shot), out });
     return { kind: "card", images: [] };
   }
   if (shot.kind === "terrain" && (await renderers.terrain({ shot, places, dir, out }))) return { kind: "terrain", images: [] };
   await renderers.map({ shot, places, dir, out });
   return { kind: "map", images: [] };
+}
+
+/** Chữ tiêu đề thẻ lùi cấp tối đa — dài hơn thì cắt ở ranh giới từ. */
+const FALLBACK_CARD_CHARS = 42;
+
+/** Cắt ở ranh giới từ, không vượt `max` ký tự. */
+function clipAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, "");
+  return (cut || text.slice(0, max)).replace(/[\s,;:–—]+$/, "");
+}
+
+/**
+ * Thẻ chữ cho cảnh phải lùi cấp (tranh/bản đồ thiếu dữ liệu): đạo diễn không viết `title` cho các cảnh đó nên thẻ ra vệt đỏ trống
+ * (video #10094). Lấy chữ theo thứ tự: tiêu đề → dòng phụ → địa danh đầu → lời đọc của cảnh. Không có gì thì giữ nguyên (thẻ chỉ có nền giấy).
+ */
+export function cardShotFor(shot: Shot): Shot {
+  if (shot.title?.trim()) return shot;
+  const place = (shot.route ?? shot.places ?? [])[0]?.split(",")[0].trim();
+  const text = shot.subtitle?.trim() || place || shot.narration?.trim() || "";
+  if (!text) return shot;
+  return { ...shot, title: clipAtWord(text, FALLBACK_CARD_CHARS), subtitle: undefined };
 }
 
 /** Lệch quá ngần này giây so với giọng đọc là hỏng (hình hết trước tiếng hoặc ngược lại). */
@@ -136,10 +158,16 @@ export async function historyQc({ seconds, measured, blackLog, shots, images }: 
 
 const VIDEO_W = 1920;
 const VIDEO_H = 1080;
-const SUBTITLE_SIZE = 68;
+const SUBTITLE_SIZE = 64;
 const SUBTITLE_MARGIN = 100;
-/** Chữ mỗi mốc phụ đề — dài hơn thì một dòng tràn màn hình. */
-const CUE_CHARS = 70;
+/** Lề ngang phụ đề: 8% mỗi bên — chữ không bao giờ chạm mép khung. */
+const SUBTITLE_SIDE_MARGIN_RATIO = 0.08;
+const SUBTITLE_SIDE_MARGIN = Math.round(VIDEO_W * SUBTITLE_SIDE_MARGIN_RATIO);
+/**
+ * Chữ mỗi mốc phụ đề. Đo trên video #10094: 66–70 chữ ở cỡ 68 chiếm ~85% bề ngang và bị ngắt giữa ý ("…Tôn Sĩ Nghị đang").
+ * 48 chữ ≈ 60% bề ngang, câu dài được chia cân ở dấu phẩy (xem `splitLong` ở text.ts).
+ */
+const CUE_CHARS = 48;
 /** Giọng Gemini khi cả VieNeu lẫn ivoi đều không dùng được (trầm, hợp thuyết minh). */
 const HISTORY_GEMINI_VOICE = "Algenib";
 const PROGRESS_EVERY = 10;
@@ -153,7 +181,16 @@ const ART_SEED = 11;
 const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 
 /** `dir` là thư mục GỐC của video (không phải của một cảnh) — chỗ để thứ dùng chung như sprite lính giấy. */
-export type RendererSetup = { videoId: number; era: string; side: string; topicTerms: string[]; dir: string; log: (text: string) => void };
+export type RendererSetup = {
+  videoId: number;
+  era: string;
+  side: string;
+  /** Bối cảnh đề tài (metadata: tiêu đề, dàn ý, mở đầu hồ sơ) — ép AI vẽ đúng thời đại/văn hoá. */
+  setting: string;
+  topicTerms: string[];
+  dir: string;
+  log: (text: string) => void;
+};
 
 /** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). */
 function realRenderers(setup: RendererSetup): SceneRenderers {
@@ -197,7 +234,7 @@ function realRenderers(setup: RendererSetup): SceneRenderers {
     drawArt: async ({ shot, dir }) => {
       const { drawImage } = await import("./images");
       const file = path.join(dir, "art-ai.jpg");
-      const prompt = `${shot.artPrompt ?? shot.artQuery ?? ""}. Style: old woodblock print / engraving, aged paper, muted sepia, period-correct clothing and weapons, no text, no modern objects.`;
+      const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
       await drawImage(prompt, file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED });
       return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true };
     },
@@ -266,7 +303,8 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   const narrators = await loadNarrators(chapter.seriesId);
   // TTS_HOST=kaggle: giọng đọc trên Kaggle chạy song song với đạo diễn cảnh (LLM, chỉ cần kịch bản — không cần giọng).
   const kaggleTts = prefetchNarration({ engines: narratorEngines({ life: false, history: true, voice: "", narrators }), text: chapter.content, dir });
-  const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier));
+  const setting = historySetting({ title: chapter.title, outline: chapter.outline, dossierLead: chapter.dossier.sources[0]?.text });
+  const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier), setting);
   directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
   await kaggleTts?.join();
   const narration = await narrateHistory(chapter.content, dir, narrators);
@@ -276,7 +314,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   log(`Đạo diễn ${shots.length} cảnh`);
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
-  const renderers = realRenderers({ videoId, era: chapter.title, side: "quân đội thời kỳ đó", topicTerms: [chapter.title.split(":")[0].trim()], dir, log });
+  const renderers = realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log });
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   let done = 0;
@@ -299,7 +337,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   await concatScenes(sceneFiles, path.join(dir, "scenes.txt"), body);
 
   const subs = path.join(dir, "subs.ass");
-  await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN }));
+  await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
   const withSubs = path.join(dir, "body-subs.mp4");
   await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
   const mixed = path.join(dir, "mixed.mp4");

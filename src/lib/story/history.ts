@@ -47,6 +47,16 @@ export const HISTORY_PILOT: HistoryTopic[] = [
   { title: "Thành Cát Tư Hãn: Từ Đứa Trẻ Bị Bỏ Rơi Đến Đế Chế Lớn Nhất", wiki: "Genghis Khan", angle: "Mở ở tuổi thơ khốn khó của Temüjin. Câu hỏi: làm sao một người như thế dựng nên đế chế liền một dải lớn nhất lịch sử?" },
 ];
 
+/** Phần mở đầu hồ sơ đưa vào bối cảnh ảnh — đủ để nói rõ ai đánh ai, thời nào, ở đâu. */
+const SETTING_LEAD_CHARS = 500;
+export type HistorySettingInput = { title: string; outline: string; dossierLead?: string };
+/** Bối cảnh của đề tài cho AI vẽ: tiêu đề chương + góc kể trong dàn ý + đoạn mở đầu hồ sơ (siêu dữ liệu, không phải chữ AI tự nghĩ). */
+export function historySetting({ title, outline, dossierLead }: HistorySettingInput): string {
+  const angle = outline.split("\n").find((l) => l.trim() && !l.trim().startsWith(WIKI_LINE))?.trim();
+  const lead = dossierLead?.replace(/\s+/g, " ").trim().slice(0, SETTING_LEAD_CHARS);
+  return [title, angle, lead && `Background: ${lead}`].filter(Boolean).join(". ");
+}
+
 const WIKI_LINE = "Wikipedia: ";
 /** Dàn ý lưu vào `chapters.outline`: góc kể + dòng `Wikipedia: <tiêu đề tiếng Anh>` để bước gom hồ sơ biết bài nào. */
 export const topicOutline = (t: HistoryTopic) => `${t.angle}\n${WIKI_LINE}${t.wiki}`;

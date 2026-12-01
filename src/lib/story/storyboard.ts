@@ -26,7 +26,12 @@ export type DirectedScene = {
 };
 
 /** Cảnh đã gắn mốc giây trên dòng thời gian video. */
-export type Shot = DirectedScene & { start: number; end: number };
+export type Shot = DirectedScene & {
+  start: number;
+  end: number;
+  /** Lời đọc của các câu cảnh này phủ (do bên dựng gắn vào) — để vẽ đúng chủ thể câu và có chữ cho thẻ lùi cấp. */
+  narration?: string;
+};
 
 /** Cảnh dài hơn ngần này bị chia đôi (người xem mỏi mắt); ngắn hơn SCENE_MIN_SECONDS thì gộp (cắt giật). */
 export const SCENE_MAX_SECONDS = 6;
@@ -59,12 +64,12 @@ export function numberSentences(script: string): string {
 }
 
 /** Prompt đạo diễn: kịch bản + hồ sơ → danh sách cảnh phủ kín kịch bản. */
-export function storyboardPrompt(script: string, dossierText: string): PromptPair {
+export function storyboardPrompt(script: string, dossierText: string, topic?: string): PromptPair {
   return {
     system: `Bạn là đạo diễn dựng phim tài liệu lịch sử. Bạn KHÔNG viết lại lời kể — bạn quyết mỗi câu lên hình bằng cảnh gì.
 Phong cách kênh: bản đồ phẳng màu TRẦM + lính giấy 2D cho hành quân/giao chiến; giấy cũ sepia + tranh khắc cho bối cảnh, mở và kết.
 TUYỆT ĐỐI: không châm biếm nhân vật lịch sử, không ảnh chụp hiện vật bảo tàng / tượng đài / ảnh hiện đại, không avatar người dẫn.`,
-    prompt: `KỊCH BẢN (mỗi câu có sẵn số thứ tự trong ngoặc vuông — dùng đúng số đó cho "from"/"to"):
+    prompt: `${topic ? `ĐỀ TÀI VIDEO (bối cảnh cho mọi cảnh tranh): ${topic}\n\n` : ""}KỊCH BẢN (mỗi câu có sẵn số thứ tự trong ngoặc vuông — dùng đúng số đó cho "from"/"to"):
 <kich_ban>
 ${numberSentences(script)}
 </kich_ban>
@@ -79,7 +84,8 @@ Bốn loại cảnh:
 - "map": bản đồ phẳng + lính giấy — dùng cho hành quân, vây hãm, đổi chủ lãnh thổ. Ghi "places" (địa danh xuất hiện), "route" (thứ tự đường đi nếu có), "battles" (địa danh nổ ra giao chiến).
 - "terrain": bản đồ địa hình 3D — chỉ 2–4 cảnh ĐẮT GIÁ nhất cả video (mở màn chiến dịch, trận quyết định). Cũng ghi "places"/"route"/"battles".
 - "card": thẻ chữ trên nền giấy cũ — mốc thời gian, con số gây sốc, câu trích sử liệu. Ghi "title" (ngắn, in hoa được) và "subtitle".
-- "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tả tranh để vẽ nếu không tìm được, nét tranh khắc cổ, đúng trang phục thời đó).
+- "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
+  "artPrompt" BẮT BUỘC: (1) nêu đúng CHỦ THỂ của câu (câu nói voi giẫm → phải có voi chiến; câu nói qua sông → phải có sông/thuyền; câu nói đồn luỹ → phải có đồn); (2) nêu rõ dân tộc/phe và thời đại của người trong tranh theo ĐỀ TÀI (vd "Tây Sơn soldiers in brown tunics and conical hats", "Qing dynasty soldiers in red-trimmed jackets and queue hair") — TUYỆT ĐỐI không để mặc định trang phục châu Âu (mũ morion, mũ lông vũ, giáp ngực châu Âu) trừ khi đề tài là châu Âu.
 Địa danh trong "places"/"route"/"battles" ghi TÊN TIẾNG VIỆT KÈM TỈNH/NƯỚC để tra toạ độ ("Tam Điệp, Ninh Bình", "Waterloo, Bỉ").
 "camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh tĩnh và cảnh thẻ chữ dùng "hold" hoặc "push".
 "sfx": chỉ đặt ở cảnh CÓ đánh nhau hoặc hành quân — "drum" (trống trận), "shout" (tiếng hô), "horn" (tù và), "fire", "water". Cảnh bối cảnh để mảng rỗng.`,
@@ -87,9 +93,9 @@ Bốn loại cảnh:
 }
 
 /** Gọi AI đạo diễn, trả danh sách cảnh theo thứ tự câu. */
-export async function directScript(ai: TextProvider, script: string, dossierText: string): Promise<DirectedScene[]> {
+export async function directScript(ai: TextProvider, script: string, dossierText: string, topic?: string): Promise<DirectedScene[]> {
   const { scenes } = await ai.generateJson({
-    ...storyboardPrompt(script, dossierText),
+    ...storyboardPrompt(script, dossierText, topic),
     schema: storyboardSchema,
     temperature: 0.4,
     task: "scenes",
@@ -150,7 +156,9 @@ export function scenesToShots(scenes: DirectedScene[], cues: Cue[], seconds: num
     const last = times[Math.min(Math.max(0, to), times.length - 1)];
     return { start: first?.start ?? 0, end: Math.max(last?.end ?? seconds, (first?.start ?? 0) + 0.1) };
   };
-  const raw = scenes.flatMap((scene) => splitLong({ ...scene, ...spanOf(scene.from, scene.to) }));
+  const lines = sentences(cues.map((c) => c.text).join(" "));
+  const narrationOf = (from: number, to: number) => lines.slice(Math.max(0, from), Math.max(0, to) + 1).join(" ");
+  const raw = scenes.flatMap((scene) => splitLong({ ...scene, ...spanOf(scene.from, scene.to), narration: narrationOf(scene.from, scene.to) }));
   const shots = mergeShort(raw);
   if (!shots.length) return [];
   shots[0].start = 0;

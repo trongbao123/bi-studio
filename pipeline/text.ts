@@ -117,21 +117,28 @@ export function parseSilenceMids(log: string): number[] {
   return starts.flatMap((s, i) => (ends[i] != null ? [(s + ends[i]) / 2] : []));
 }
 
-/** Câu dài quá thì cắt theo dấu phẩy/khoảng trắng để phụ đề không tràn 2 dòng. */
+/** Điểm cộng (ký tự) cho chỗ ngắt ngay sau dấu phẩy/chấm phẩy/hai chấm/gạch — ngắt theo cụm ý thay vì giữa cụm. */
+const PHRASE_BREAK_BONUS = 10;
+const PHRASE_END = /[,;:–—]$/;
+
+/**
+ * Câu dài quá thì cắt cho phụ đề: chia đôi cho CÂN (không dồn đầy dòng đầu rồi bỏ một chữ lẻ ở dòng sau),
+ * ưu tiên chỗ ngay sau dấu phẩy; phần nào vẫn dài hơn `max` thì chia tiếp. Không cắt giữa một từ.
+ */
 function splitLong(s: string, max: number): string[] {
   if (s.length <= max) return [s];
   const words = s.split(" ");
-  const out: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    if ((cur + " " + w).trim().length > max && cur) {
-      out.push(cur.trim());
-      cur = "";
-    }
-    cur += " " + w;
+  if (words.length < 2) return [s];
+  const half = s.length / 2;
+  let best = 1;
+  let bestCost = Infinity;
+  let left = 0;
+  for (let i = 1; i < words.length; i++) {
+    left += words[i - 1].length + (i > 1 ? 1 : 0);
+    const cost = Math.abs(left - half) - (PHRASE_END.test(words[i - 1]) ? PHRASE_BREAK_BONUS : 0);
+    if (cost < bestCost) [best, bestCost] = [i, cost];
   }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
+  return [...splitLong(words.slice(0, best).join(" "), max), ...splitLong(words.slice(best).join(" "), max)];
 }
 
 function assTime(sec: number) {
@@ -175,7 +182,15 @@ export function cuesForSegment(cues: Cue[], start: number, end: number): Cue[] {
     .map((c) => ({ start: Math.max(0, c.start - start), end: Math.min(end, c.end) - start, text: c.text }));
 }
 
-export function toAss(cues: Cue[], opts: { width: number; height: number; fontSize: number; marginV: number; karaoke?: boolean }) {
+/** Lề trái/phải mặc định của phụ đề (px, trên khung PlayRes). */
+const DEFAULT_MARGIN_H = 70;
+
+/** Cỡ khung và lề chữ phụ đề ASS; `marginH` là lề trái = phải (px), mặc định DEFAULT_MARGIN_H. */
+export type AssOptions = { width: number; height: number; fontSize: number; marginV: number; marginH?: number; karaoke?: boolean };
+
+/** Phụ đề ASS (chữ trắng viền đen, Be Vietnam Pro); có `karaoke` thì chữ đang đọc sáng vàng. */
+export function toAss(cues: Cue[], opts: AssOptions) {
+  const marginH = opts.marginH ?? DEFAULT_MARGIN_H;
   const header = `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${opts.width}
@@ -184,7 +199,7 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Be Vietnam Pro,${opts.fontSize},${opts.karaoke ? "&H003FD2FF" : "&H00FFFFFF"},&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,2,2,70,70,${opts.marginV},1
+Style: Default,Be Vietnam Pro,${opts.fontSize},${opts.karaoke ? "&H003FD2FF" : "&H00FFFFFF"},&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,2,2,${marginH},${marginH},${opts.marginV},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
