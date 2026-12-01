@@ -204,8 +204,10 @@ export type RunHistoryFilmEditorInput = { shots: Shot[]; cues: Cue[]; seconds: n
 
 /** EDL thật dùng để dựng + `baseline` (`defaultEdl` của CÙNG shots) — bên gọi so `edl` với `baseline` để biết
  * chỗ nào Film Editor THỰC SỰ đổi khác mặc định (`styleOverrideFor`), không áp camera/grade "mới" lên thẻ/bản
- * đồ khi chưa có đổi gì thật (xem `scene-grade.ts`). */
-export type HistoryFilmEditorResult = { edl: Edl; baseline: Edl };
+ * đồ khi chưa có đổi gì thật (xem `scene-grade.ts`). `directorShots`: cùng `id`/`start`/`end` Film Editor đã
+ * dùng để sinh EDL — vòng sửa (Task 11) cần lại để vá EDL/định vị shot theo lỗi QC, tránh tính `shotIdOf` lần
+ * thứ hai và lệch với bản Film Editor thực sự đã thấy. */
+export type HistoryFilmEditorResult = { edl: Edl; baseline: Edl; directorShots: DirectorShot[] };
 
 /**
  * Chạy Film Editor (Task 5) cho video lịch sử: chia `shots` thành `DirectorShot[]` (id ổn định theo thứ tự
@@ -232,10 +234,10 @@ export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder
     const edited = await runFilmEditor({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: "", provider: textProvider() });
     await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
     await filmEditorJob.done({ summary: filmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
-    return { edl: edited.edl, baseline };
+    return { edl: edited.edl, baseline, directorShots };
   } catch (e) {
     console.warn(`⚠ Film Editor lỗi, dùng dựng mặc định: ${e instanceof Error ? e.message : e}`);
     await filmEditorJob.fail(e);
-    return { edl: baseline, baseline };
+    return { edl: baseline, baseline, directorShots };
   }
 }

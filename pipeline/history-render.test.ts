@@ -8,6 +8,8 @@ import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
 import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
 import { narrate as mockedNarrate } from "./render";
+import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
+import { notify as mockedNotify } from "@/lib/notify";
 
 // Cảnh "đạo diễn" trả về cho mọi test buildHistoryVideo — tránh phải mô phỏng đúng schema DirectedScene/Cue
 // của scenesToShots thật; chỉ cần Shot hợp lệ để pickSceneRenderer + vai director/image-artist chạy được.
@@ -36,6 +38,13 @@ vi.mock("./ffmpeg", async (importOriginal) => ({
   ffmpegLog: vi.fn(async () => ""),
 }));
 vi.mock("./tts-narrators", () => ({ loadNarrators: vi.fn(async () => ({})) }));
+// Vòng sửa QC (Task 11, `pipeline/crew/revision.ts`) đã có test riêng (`pipeline/crew/revision.test.ts`) —
+// ở đây chỉ cần giả định luôn `publish` để các test crew_jobs (archivist/image-artist/post-supervisor...)
+// không phụ thuộc hành vi QC máy/AI thật (không có ffmpeg/Gemini thật trong môi trường test).
+vi.mock("./crew/revision", () => ({
+  runQcAndRevise: vi.fn(async ({ file }: { file: string }) => ({ file, decision: "publish", score: 95, byCriterion: {}, aiCoverage: 1, rounds: 0, issues: [] })),
+}));
+vi.mock("@/lib/notify", () => ({ notify: vi.fn(async () => undefined) }));
 vi.mock("@/lib/story/geocode", () => ({ geocodeAll: vi.fn(async () => new Map()) }));
 vi.mock("./history-coldopen", () => ({
   renderColdOpen: vi.fn(async ({ out }: { out: string }) => writeFile(out, "x")),
@@ -47,7 +56,10 @@ vi.mock("./history-transitions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./history-transitions")>()),
   coldOpenFromEdl: vi.fn(() => []),
 }));
-vi.mock("@/lib/ai", () => ({ textProvider: () => ({ lastModel: "claude-opus-4" }) }));
+vi.mock("@/lib/ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai")>()),
+  textProvider: () => ({ lastModel: "claude-opus-4" }),
+}));
 vi.mock("@/lib/story/storyboard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/story/storyboard")>()),
   directScript: vi.fn(async () => []),
@@ -261,5 +273,21 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     expect(handleOf("director")!.done).not.toHaveBeenCalled();
     // Không có job nào khác được mở (archivist/image-artist/post-supervisor chạy SAU bước giọng đọc).
     expect(handleOf("archivist")).toBeUndefined();
+  }, 20_000);
+
+  it("vòng sửa QC quyết định 'held' → không cất bản ready, ném HistoryQcError kèm điểm/lỗi, báo Telegram", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-held-"));
+    const track = new Tracker(4);
+    const { recorder } = fakeRecorder();
+    const heldIssue = { at: 1, until: 2, criterion: "visualMatch" as const, severity: "major" as const, note: "tranh sai trang phục", suggestion: "vẽ lại" };
+    vi.mocked(mockedRunQcAndRevise).mockResolvedValueOnce({
+      file: path.join(dir, "long.mp4"), decision: "held", score: 55, byCriterion: {} as never, aiCoverage: 1, rounds: 2, issues: [heldIssue],
+    });
+    vi.mocked(mockedNotify).mockClear();
+
+    await expect(buildHistoryVideo({ videoId: 4, chapter: historyChapter, dir, track, recorder, renderers: renderers() })).rejects.toThrow(/held[\s\S]*55[\s\S]*visualMatch/);
+
+    expect(mockedNotify).toHaveBeenCalledWith(expect.stringContaining("held"));
+    expect(mockedNotify).toHaveBeenCalledWith(expect.stringContaining("55"));
   }, 20_000);
 });

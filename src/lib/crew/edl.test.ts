@@ -181,6 +181,19 @@ describe("clampEdl", () => {
     expect(fixes.some((f) => f.includes("chuyển cảnh/phút"))).toBe(true);
   });
 
+  it("quá maxNonCutPerMinute ở vòng sửa → ưu tiên ép shot VỪA VÁ (patchedIds) thành cut, giữ shot cũ nguyên", () => {
+    const manyShots: DirectorShot[] = Array.from({ length: 8 }, (_, i) => shot(shotIdOf(i), i * 5, i * 5 + 5));
+    const raw = { shots: manyShots.map((s) => ({ shotId: s.id, transitionIn: { type: "ink", seconds: 0.3 } })) };
+    // Shot 0 và 1 (cũ, chưa sửa) đã chiếm chỗ; shot 2 và 3 vừa được Film Editor vá ở vòng sửa — dù xuất
+    // hiện trước shot 4-7 trong phút đầu, phải là shot bị ép cut trước (không phải shot cũ 0/1).
+    const patchedIds = new Set([shotIdOf(2), shotIdOf(3)]);
+    const { edl } = clampEdl(raw, manyShots, "lich-su", 40, patchedIds);
+    const nonCutIds = edl.shots.filter((s) => s.transitionIn.type !== "cut").map((s) => s.shotId);
+    expect(nonCutIds).toEqual([shotIdOf(0), shotIdOf(1), shotIdOf(4)]);
+    expect(edl.shots[2].transitionIn.type).toBe("cut");
+    expect(edl.shots[3].transitionIn.type).toBe("cut");
+  });
+
   it("chuyện đời: crossfade KHÔNG tính vào trần/phút, dip_black mới tính", () => {
     const manyShots: DirectorShot[] = Array.from({ length: 8 }, (_, i) => shot(shotIdOf(i), i * 5, i * 5 + 5));
     const rawCrossfade = { shots: manyShots.map((s) => ({ shotId: s.id, transitionIn: { type: "crossfade", seconds: 0.5 } })) };

@@ -113,29 +113,42 @@ function clampShot({ raw, base, style, shotDuration, fixes }: ClampShotInput): E
 
 const SECONDS_PER_MINUTE = 60;
 
-/** Quá `maxNonCutPerMinute` của kênh trong một phút → các chuyển cảnh THUỘC `cappedTransitions` xuất hiện SAU thành cắt cứng. */
-function limitNonCutPerMinute(edlShots: EdlShot[], shots: DirectorShot[], style: ChannelStyle, fixes: string[]): EdlShot[] {
-  const countByMinute = new Map<number, number>();
-  return edlShots.map((shot, i) => {
-    if (!style.cappedTransitions.includes(shot.transitionIn.type)) return shot;
+/**
+ * Quá `maxNonCutPerMinute` của kênh trong một phút → chuyển cảnh THUỘC `cappedTransitions` dư ra bị ép thành
+ * cắt cứng. Trong số dư của một phút, ưu tiên GIỮ nguyên chuyển cảnh của shot CHƯA sửa (`patchedIds` rỗng khi
+ * dựng lần đầu) và ép CUT những shot vừa được Film Editor vá trước (vòng sửa, §8.3) — tránh vòng sửa vô tình
+ * đổi phong cách của các shot cũ đã qua nghiệm thu chỉ vì vài shot mới chạm trần phút đó.
+ */
+function limitNonCutPerMinute(edlShots: EdlShot[], shots: DirectorShot[], style: ChannelStyle, fixes: string[], patchedIds: ReadonlySet<string> = new Set()): EdlShot[] {
+  const indicesByMinute = new Map<number, number[]>();
+  edlShots.forEach((shot, i) => {
+    if (!style.cappedTransitions.includes(shot.transitionIn.type)) return;
     const minute = Math.floor(shots[i].start / SECONDS_PER_MINUTE);
-    const count = (countByMinute.get(minute) ?? 0) + 1;
-    countByMinute.set(minute, count);
-    if (count <= style.maxNonCutPerMinute) return shot;
-    fixes.push(`quá ${style.maxNonCutPerMinute} chuyển cảnh/phút ở phút ${minute} → cut`);
-    return { ...shot, transitionIn: { type: "cut" as TransitionType, seconds: shot.transitionIn.seconds } };
+    const indices = indicesByMinute.get(minute) ?? [];
+    indices.push(i);
+    indicesByMinute.set(minute, indices);
   });
+
+  const cutIndices = new Set<number>();
+  for (const [minute, indices] of indicesByMinute) {
+    if (indices.length <= style.maxNonCutPerMinute) continue;
+    fixes.push(`quá ${style.maxNonCutPerMinute} chuyển cảnh/phút ở phút ${minute} → cut`);
+    const byPatchedLast = [...indices].sort((a, b) => Number(patchedIds.has(shots[a].id)) - Number(patchedIds.has(shots[b].id)) || a - b);
+    for (const index of byPatchedLast.slice(style.maxNonCutPerMinute)) cutIndices.add(index);
+  }
+
+  return edlShots.map((shot, i) => (cutIndices.has(i) ? { ...shot, transitionIn: { type: "cut" as TransitionType, seconds: shot.transitionIn.seconds } } : shot));
 }
 
-type ClampEdlShotsInput = { rawShots: unknown; shots: DirectorShot[]; base: EdlShot[]; style: ChannelStyle; fixes: string[] };
+type ClampEdlShotsInput = { rawShots: unknown; shots: DirectorShot[]; base: EdlShot[]; style: ChannelStyle; fixes: string[]; patchedIds?: ReadonlySet<string> };
 
-/** Kẹp toàn bộ danh sách shot: khớp theo `shotId` (Map, giữ phần tử trùng đầu tiên), điền mặc định khi thiếu, rồi giới hạn chuyển cảnh/phút. */
-export function clampEdlShots({ rawShots, shots, base, style, fixes }: ClampEdlShotsInput): EdlShot[] {
+/** Kẹp toàn bộ danh sách shot: khớp theo `shotId` (Map, giữ phần tử trùng đầu tiên), điền mặc định khi thiếu, rồi giới hạn chuyển cảnh/phút (`patchedIds` ưu tiên ép cut khi vượt trần, xem `limitNonCutPerMinute`). */
+export function clampEdlShots({ rawShots, shots, base, style, fixes, patchedIds }: ClampEdlShotsInput): EdlShot[] {
   const rawShotMap = rawShotsById(rawShots);
   const clampedShots = shots.map((shot, i) =>
     clampShot({ raw: rawShotMap.get(shot.id), base: base[i], style, shotDuration: shot.end - shot.start, fixes }),
   );
-  return limitNonCutPerMinute(clampedShots, shots, style, fixes);
+  return limitNonCutPerMinute(clampedShots, shots, style, fixes, patchedIds);
 }
 
 /** Mood nhạc kênh cho phép — dùng để kẹp `music[].mood` AI trả về; chuyện đời tĩnh/cảm xúc nên chỉ 2 mood dịu. */

@@ -243,8 +243,10 @@ export function defaultEdl(shots: DirectorShot[], channel: ChannelId): Edl {
 /**
  * Xác thực + kẹp EDL AI (Film Editor) trả về vào biên phong cách kênh. `raw` hỏng toàn bộ (không phải object)
  * → trả `defaultEdl` nguyên vẹn. Mỗi lần kẹp/bỏ giá trị ghi 1 dòng vào `fixes` (hiện trên Studio để biết AI sai gì).
+ * `patchedIds` (vòng sửa §8.3): shot Film Editor vừa vá — khi trần chuyển cảnh/phút bị vượt, ưu tiên ép các
+ * shot này thành cắt cứng trước, giữ nguyên phong cách shot cũ chưa sửa (xem `limitNonCutPerMinute`).
  */
-export function clampEdl(raw: unknown, shots: DirectorShot[], channel: ChannelId, seconds: number): { edl: Edl; fixes: string[] } {
+export function clampEdl(raw: unknown, shots: DirectorShot[], channel: ChannelId, seconds: number, patchedIds?: ReadonlySet<string>): { edl: Edl; fixes: string[] } { // clean-scan-allow: 5 tham số positional đã có từ Task 5 (nhiều call site cũ dùng vị trí); `patchedIds` chỉ thêm optional cho vòng sửa Task 11, gộp object sẽ phá mọi call site hiện có ngoài phạm vi task này
   const base = defaultEdl(shots, channel);
   if (!isPlainObject(raw)) {
     return { edl: base, fixes: ["EDL hỏng — AI trả về không phải object, dùng dựng mặc định"] };
@@ -252,7 +254,7 @@ export function clampEdl(raw: unknown, shots: DirectorShot[], channel: ChannelId
 
   const style = CHANNEL_STYLE[channel];
   const fixes: string[] = [];
-  const edlShots = clampEdlShots({ rawShots: raw.shots, shots, base: base.shots, style, fixes });
+  const edlShots = clampEdlShots({ rawShots: raw.shots, shots, base: base.shots, style, fixes, patchedIds });
   const music = clampMusic({ raw: raw.music, seconds, channel, base: base.music, fixes });
   const sfx = clampSfx({ raw: raw.sfx, seconds, style, base: base.sfx, fixes });
   const coldOpen = clampColdOpen({ raw: raw.coldOpen, shots, channel, style, base: base.coldOpen, fixes });

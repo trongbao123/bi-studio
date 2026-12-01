@@ -295,6 +295,6 @@ export async function patchEdl(o: PatchEdlInput): Promise<PatchEdlResult> {
 
   const rawShots = shots.map((shot) => patchedById.get(shot.id) ?? oldShotById.get(shot.id));
   const raw = { version: EDL_VERSION, shots: rawShots, music: edl.music, sfx: edl.sfx, coldOpen: edl.coldOpen, notes: edl.notes };
-  const { edl: clamped } = clampEdl(raw, shots, channel, seconds);
+  const { edl: clamped } = clampEdl(raw, shots, channel, seconds, affectedIds);
   return { edl: clamped, failed };
 }
