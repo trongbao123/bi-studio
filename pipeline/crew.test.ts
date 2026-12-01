@@ -39,10 +39,9 @@ describe("CrewRecorder.start", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const recorder = new CrewRecorder(() => throwingDb());
 
-    const handle = await expect(recorder.start("qc", {})).resolves.toBeDefined();
+    await expect(recorder.start("qc", {})).resolves.toBeDefined();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
-    void handle;
   });
 });
 
@@ -76,6 +75,19 @@ describe("CrewJobHandle.done", () => {
     await expect(handle.done({ summary: "xong" })).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it("output không serialize được (circular) thì không ném, ghi dấu unserializable", async () => {
+    const db = fakeDb(11);
+    const recorder = new CrewRecorder(() => db);
+    const handle = await recorder.start("qc", {});
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+
+    await expect(handle.done({ summary: "xong", output: circular })).resolves.toBeUndefined();
+    const set = (db.update as ReturnType<typeof vi.fn>).mock.results[0].value.set as ReturnType<typeof vi.fn>;
+    const patch = set.mock.calls[0][0];
+    expect(patch.output).toEqual({ truncated: true, unserializable: true });
   });
 
   it("handle no-op (DB chết lúc start) không ném khi gọi done/returned/fail/skip", async () => {

@@ -174,7 +174,11 @@ export const crewJobs = pgTable(
   "crew_jobs",
   {
     id: serial("id").primaryKey(),
-    /** Gắn vào sản phẩm — nullable vì không phải vai nào cũng có đủ cả 3 (vd Research chưa có video). */
+    /**
+     * Gắn vào sản phẩm — nullable vì không phải vai nào cũng có đủ cả 3 (vd Research chưa có video).
+     * Cố ý KHÔNG đặt FK tới videos/chapters/series: đây là sổ ghi việc (audit log), cần giữ lại dù sản phẩm
+     * đã bị xoá — `clips.ts` xoá hẳn dòng `videos` (Short hết hạn/trùng), FK cascade sẽ xoá luôn lịch sử ghi việc.
+     */
     videoId: integer("video_id"),
     chapterId: integer("chapter_id"),
     seriesId: integer("series_id"),

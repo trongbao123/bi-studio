@@ -23,9 +23,16 @@ function clampSummary(summary: string): string {
 /**
  * Giữ `output` (EDL, verdict QC…) trong giới hạn `maxBytes` của cột jsonb — quá giới hạn thì thay bằng
  * dấu vết `{ truncated, bytes }` để biết đã có dữ liệu nhưng không lưu hết, tránh phình bảng/chậm truy vấn.
+ * Không ném dù `output` không serialize được (circular, BigInt…) — lỗi ghi `crew_jobs` chỉ cảnh báo, không làm hỏng lượt việc.
  */
-export function capOutput(output: unknown, maxBytes: number = DEFAULT_OUTPUT_CAP_BYTES): unknown {
-  const bytes = Buffer.byteLength(JSON.stringify(output) ?? "", "utf8");
+export function capOutput(output: unknown, maxBytes: number = DEFAULT_OUTPUT_CAP_BYTES): unknown { // clean-scan-allow: chữ ký do brief chốt verbatim, đổi tên phá hợp đồng
+  let json: string;
+  try {
+    json = JSON.stringify(output) ?? "";
+  } catch {
+    return { truncated: true, unserializable: true };
+  }
+  const bytes = Buffer.byteLength(json, "utf8");
   if (bytes <= maxBytes) return output;
   return { truncated: true, bytes };
 }
@@ -113,5 +120,5 @@ export class CrewRecorder {
 
 /** Toàn bộ lượt việc của một video, theo thứ tự bắt đầu — Studio dùng để hiện dòng công việc theo người (spec §10). */
 export async function crewJobsFor(videoId: number): Promise<CrewJob[]> {
-  return db().select().from(crewJobs).where(eq(crewJobs.videoId, videoId)).orderBy(crewJobs.startedAt);
+  return db().select().from(crewJobs).where(eq(crewJobs.videoId, videoId)).orderBy(crewJobs.startedAt, crewJobs.id);
 }
