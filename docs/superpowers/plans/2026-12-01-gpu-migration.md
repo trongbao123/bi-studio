@@ -85,3 +85,15 @@ Chạy thật `scripts/kaggle-tts-e2e.mts` (GPU T4, 3 đoạn, 7.266 ký tự, g
 - Từ lúc đẩy tới lúc có file: 3,5 phút (kernel 186 s gồm hàng đợi + cài gói + nạp model). Quota GPU Kaggle tăng +2,8 phút (44 → 46/1800).
 - Chạy lại: "mọi đoạn đã có file giọng" → không đẩy kernel mới.
 Còn nợ: chưa chạy cả video thật (cần kiểm "TTS Kaggle: N/N", lệch narration ≤1% so với local, nghe 3 điểm); API Kaggle không có huỷ kernel nên khi finish quá hạn kernel vẫn chạy tới hết hạn 60'; `recordGpuUsage` chỉ ghi khi có DATABASE_URL (e2e cố ý không đặt).
+
+## Kết quả P2 (RENDER_ENGINE=kaggle, 1/12/2026)
+Điều chỉnh so với plan theo số spike (pass cuối CPU chỉ 55 fps): KHÔNG có bộ lọc ffmpeg nào chạy CPU. `kaggle/render/run.py` tự sinh khung bằng torch: máy quay (affine_grid + grid_sample bicubic từ nguồn 2× đã unsharp) → crossfade → eq + vignette (công thức ffmpeg, làm trong YUV) → phụ đề karaoke + thẻ tên vẽ bằng PIL (cỡ chữ theo libass: winAscent+winDescent, viền 5, bóng 2, chữ chuyển vàng từng từ) alpha-composite trên khung → yuv420p thô → ffmpeg `h264_nvenc` (bitrate = min(5 Mbps, shrinkBitrate) nên bỏ fitForRelease) → ghép m4a `-c:a copy`. 2 T4: chia khung ở đầu nhóm crossfade, mỗi GPU 1 encoder, ghép concat `-c copy`. ffmpeg BtbN ghim tag `autobuild-2026-10-31-12-59` (n8.1.3; tag cuối tháng được giữ lâu).
+Đã làm: `render-timeline.ts` (planLongShots dùng chung với buildVideo, khung cộng dồn, fadeIn=0 ở ranh nhóm 12) + test khớp `crossfadeGroup` thật; `render-kaggle.ts` (dataset, chờ `RENDER_KAGGLE_MAX_WAIT_MINUTES` mặc định 60, tải stream, kiểm lệch ≤1,5 s, session `kaggle-render.json`, tối đa 2 kernel/video); nhánh trong buildVideo (`RENDER_ENGINE=kaggle` && !PARALLAX && !clips && !hook/progressBar && ≥300 s): vẽ hết ảnh → trộn m4a (tách `soundtrackGraph` dùng chung với pass cuối) → Kaggle; lỗi: `RENDER_FALLBACK=local` / self-hosted / chạy tay ngoài Actions → đường cũ, runner GitHub → QuotaExhaustedError (queued). `joinVideos` thêm cầu mpegts khi mở đầu x264 và thân NVENC khác SPS (concat copy sẽ hỏng hình). Env trong daily.yml/render.yml. Rollback: bỏ biến repo RENDER_ENGINE.
+Số đo:
+| Mục | Kết quả |
+|---|---|
+| SSIM `--local` 8 shot (64 s, 1920 khung) so buildVideo (libass thật qua Docker) | trung bình 0,958 (Y 0,941), thấp nhất 0,921; ảnh so sánh `/tmp/p2-compare/compare-t{3,20,40}.png` (trên = cũ, dưới = mới) |
+| Kaggle 160 s (4.800 khung), 1 GPU | 88 fps, kernel 123 s, 93,9 MB, lệch thời lượng 0,00 s |
+| Kaggle 160 s, 2 GPU | 159 fps (95 + 82 mỗi GPU), kernel 103 s (quota +1,2 phút), 93,4 MB, lệch 0,00 s |
+| Ngoại suy 90 phút (162.000 khung) | 2 GPU: 17 phút dựng + ~2 phút cố định ≈ 19–20 phút GPU; 1 GPU ≈ 33 phút. File ≈ 1,78 GB (2,47 Mbps + m4a 110 MB) |
+Còn nợ / rủi ro: chưa chạy video 90 phút thật (tải 1,8 GB, 700 shot, cache ảnh nguồn 4 ô); NVENC ra profile Main (x264 cũ High); độ sáng nhẹ lệch ~1,5 mã so với eq+vignette ffmpeg (công thức vignette ở góc lệch vài %); thẻ tên (drawtext) chỉ xấp xỉ; cầu mpegts mới thử với clip 20 s + 40 s; API Kaggle không huỷ kernel (kernel chạy tiếp tới hạn nếu quá hạn chờ, session giữ lại để lần sau tải).
