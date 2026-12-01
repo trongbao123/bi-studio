@@ -52,8 +52,9 @@ describe("prompt viết kịch bản lịch sử", () => {
   });
 
   it("lượt cuối khi phần còn thiếu vừa một lượt", () => {
-    expect(historyIsFinalPart(5000)).toBe(true);
-    expect(historyIsFinalPart(2500)).toBe(false);
+    // Mốc 15.500 từ (~90 phút): còn thiếu ≤ 1,4 lượt (3.500 từ) mới là lượt cuối.
+    expect(historyIsFinalPart(13000)).toBe(true);
+    expect(historyIsFinalPart(5000)).toBe(false);
   });
 });
 
@@ -83,8 +84,8 @@ describe("sửa sau review đợt 2", () => {
     expect(isSensitiveTopic("Eo biển Đài Loan")).toBe(true);
   });
   it("kịch bản đã đủ dài (đã viết lượt kết) → coi là xong, không viết tiếp đè sau đoạn kết", () => {
-    expect(historyScriptComplete(7000)).toBe(true);
-    expect(historyScriptComplete(5000)).toBe(false);
+    expect(historyScriptComplete(14000)).toBe(true);
+    expect(historyScriptComplete(7000)).toBe(false);
   });
 });
 

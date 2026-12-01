@@ -1,4 +1,4 @@
-// Thể loại "Lịch sử" (kênh Sử Ký Kể Chuyện, khoá lich-su): mỗi chương là MỘT video tài liệu ~45 phút về một sự kiện/nhân vật,
+// Thể loại "Lịch sử" (kênh Sử Ký Kể Chuyện, khoá lich-su): mỗi chương là MỘT video tài liệu ~1 tiếng 30 về một sự kiện/nhân vật,
 // viết CHỈ từ hồ sơ tư liệu (Wikipedia vi + en) — không hư cấu. Mọi nhánh "nếu là lịch sử" trong luồng viết đọc từ file này.
 import type { OpeningCheck } from "./editor";
 import type { Chapter, Series } from "@/db/schema";
@@ -7,8 +7,12 @@ export const HISTORY_GENRE = "Lịch sử";
 /** Bộ truyện thuộc thể loại lịch sử (so theo `series.genre`). */
 export const isHistoryStory = (s: Pick<Series, "genre"> | null | undefined) => s?.genre === HISTORY_GENRE;
 
-/** ~45 phút ở nhịp tài liệu (~165 từ/phút, không tăng tốc). Hiệu chỉnh lại khi đo giọng thật (Kế hoạch 3). */
-export const HISTORY_TARGET_WORDS = 7500;
+/**
+ * ~1 tiếng 30 ở nhịp tài liệu (~170 từ/phút). Chủ kênh 1/12/2026: "phim lịch sử bánh cuốn phải 1h30" — bản 7.500 từ ra 25 phút.
+ */
+export const HISTORY_TARGET_WORDS = 15500;
+/** Phút nghe ước tính (~170 từ/phút) — để ghi vào prompt. */
+export const historyMinutes = (words: number) => Math.round(words / 170 / 5) * 5;
 /** Mỗi lượt AI viết ~1 hồi — lượt dài hơn AI hay tóm tắt, bỏ mốc. */
 export const HISTORY_PART_WORDS = 2500;
 
@@ -102,7 +106,7 @@ const NO_FICTION_RULES = [
 
 export const HISTORY_STYLE = "Người dẫn chuyện phim tài liệu, ngôi thứ ba, giọng trầm và chắc; câu ngắn, rõ cho tai nghe; kịch tính đến từ diễn biến thật";
 export const HISTORY_PREMISE = "Lịch sử Việt Nam và thế giới, kể như một bộ phim — đúng sử liệu, không hư cấu. Mỗi video trọn một sự kiện hoặc một nhân vật.";
-export const HISTORY_BIBLE = `Kênh "Sử Ký Kể Chuyện": phim tài liệu kể chuyện lịch sử ~45 phút, mỗi video trọn một sự kiện/nhân vật, Việt Nam và thế giới.
+export const HISTORY_BIBLE = `Kênh "Sử Ký Kể Chuyện": phim tài liệu kể chuyện lịch sử ~1 tiếng 30, mỗi video trọn một sự kiện/nhân vật, Việt Nam và thế giới.
 Người xem: người Việt yêu lịch sử, muốn hiểu đúng và được kể cuốn như xem phim.
 Uy tín là tất cả: mọi chi tiết có nguồn; sai sử là mất kênh. Né đề tài chính trị nhạy cảm hiện đại.`;
 
@@ -128,10 +132,10 @@ export const HISTORY_OPENING_CHECK: OpeningCheck = {
   editor: "Bạn là biên tập viên khó tính của kênh phim tài liệu lịch sử Việt Nam trên YouTube. Người xem bấm vào rồi thoát ngay nếu 20 giây đầu đọc như sách giáo khoa. Bạn chấm xem đoạn mở đầu có kéo họ vào như phim không, và có giữ đúng sự thật không.",
 };
 
-/** Ba hồi của kịch bản ~45 phút (mỗi hồi ≈ một lượt viết). */
+/** Ba hồi của kịch bản ~1 tiếng 30 (hồi 2 dài nhất, viết qua nhiều lượt). */
 export const HISTORY_ACTS = [
   "HỒI 1 — mở in medias res: thả người nghe vào khoảnh khắc căng nhất của sự kiện (chi tiết có trong hồ sơ), 4–6 câu, dừng ở một câu hỏi lớn; rồi lùi lại: bối cảnh thời đại, các phe, con người chính, vì sao mọi thứ dẫn tới đây.",
-  "HỒI 2 — diễn biến theo trình tự thời gian: khoảng 1.200 từ lại có một mốc mới làm tình thế đổi; khi nhảy thời gian nói rõ năm/tháng ('Tháng Ba năm 1288…'); giải thích chiến thuật, địa hình, lựa chọn của từng bên bằng lời dễ hiểu.",
+  "HỒI 2 — phần dài nhất (viết qua nhiều lượt): diễn biến theo trình tự thời gian, đào sâu con người, mưu lược, hậu cần, đời sống binh lính/dân thường và giai thoại CÓ NGUỒN trong hồ sơ; khoảng 1.200 từ lại có một mốc mới làm tình thế đổi; cuối mỗi lượt một câu móc sang diễn biến kế; khi nhảy thời gian nói rõ năm/tháng ('Tháng Ba năm 1288…'); giải thích chiến thuật, địa hình, lựa chọn của từng bên bằng lời dễ hiểu.",
   "HỒI 3 — cao trào và kết cục: quay lại khoảnh khắc đã mở đầu, kể trọn; số phận các nhân vật chính theo hồ sơ; hệ quả lịch sử dài hạn; câu kết gợi suy ngẫm nhưng KHÔNG giảng đạo lý.",
 ];
 
@@ -170,7 +174,7 @@ HỒ SƠ TƯ LIỆU (nguồn DUY NHẤT được dùng — không hư cấu, kh�
 ${dossierText}
 </ho_so>
 
-Cả kịch bản khoảng ${s.targetWords} từ (≈ 45 phút đọc), một mạch liền, viết theo nhiều lượt, mỗi lượt một hồi:
+Cả kịch bản khoảng ${s.targetWords} từ (≈ ${historyMinutes(s.targetWords)} phút đọc), một mạch liền, viết theo nhiều lượt, mỗi lượt một hồi:
 ${HISTORY_ACTS.map((a) => `- ${a}`).join("\n")}
 
 Lượt NÀY chỉ viết HỒI 1, khoảng ${HISTORY_PART_WORDS} từ, dừng ở một câu treo dẫn sang diễn biến chính — CHƯA kết. Chỉ trả về lời dẫn, không lời bình, không tiêu đề.
