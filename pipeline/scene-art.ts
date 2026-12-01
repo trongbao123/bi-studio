@@ -131,7 +131,8 @@ export async function renderArtScene({ shot, art, out }: ArtScene) {
     "[0:v]split[bg][fg]",
     `[bg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=increase,crop=${ART_W}:${ART_H},boxblur=30:3,eq=brightness=-0.12[blur]`,
     `[fg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=decrease[sharp]`,
-    `[blur][sharp]overlay=(W-w)/2:(H-h)/2,scale=${ART_W * 2}:${ART_H * 2},${cameraMove(shot.camera, frames)},${SEPIA},${GRAIN}${label},format=yuv420p[v]`,
+    // Tông sepia là phép màu tuyến tính trên ảnh TĨNH → làm một lần trước zoompan thay vì cho từng khung; hạt + vignette vẫn theo khung.
+    `[blur][sharp]overlay=(W-w)/2:(H-h)/2,${SEPIA},scale=${ART_W * 2}:${ART_H * 2},${cameraMove(shot.camera, frames)},${GRAIN}${label},format=yuv420p[v]`,
   ].join(";");
   await ffmpeg(["-loop", "1", "-i", art.file, "-filter_complex", graph, "-map", "[v]", "-t", String(seconds), "-r", String(ART_FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
 }

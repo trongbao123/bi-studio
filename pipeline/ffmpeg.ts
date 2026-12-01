@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { rename, rm, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { parseIntegratedLufs } from "./still";
@@ -8,6 +8,33 @@ const run = promisify(execFile);
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
 const FFPROBE = process.env.FFPROBE ?? "ffprobe";
+
+/** Đuôi stderr giữ lại để báo lỗi của ffmpeg chạy kiểu stream. */
+const STDERR_TAIL = 1500;
+
+/** Đầu ghi vào stdin của một tiến trình ffmpeg đang chạy. */
+export type FfmpegStdin = { write: (chunk: Uint8Array) => Promise<void>; finish: () => Promise<void>; abort: () => void };
+
+/**
+ * Chạy ffmpeg nhận dữ liệu qua stdin (`args` phải có `-i -`). `write` chờ khi ống đầy nên không phình RAM;
+ * `finish` đóng stdin rồi chờ ffmpeg thoát (ném lỗi kèm đuôi stderr nếu mã thoát khác 0); `abort` giết tiến trình.
+ */
+export function ffmpegStdin(args: string[]): FfmpegStdin {
+  const child = spawn(FFMPEG, ["-hide_banner", "-v", "error", "-y", ...args], { stdio: ["pipe", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d).slice(-STDERR_TAIL)));
+  const closed = new Promise<void>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg lỗi (${code}): ${stderr}`))));
+  });
+  closed.catch(() => {});
+  child.stdin.on("error", () => {});
+  return {
+    write: (chunk) => new Promise<void>((resolve, reject) => child.stdin.write(chunk, (e) => (e ? reject(e) : resolve()))),
+    finish: () => (child.stdin.end(), closed),
+    abort: () => child.kill("SIGKILL"),
+  };
+}
 
 export async function ffmpeg(args: string[]) {
   try {
