@@ -23,6 +23,7 @@ import { renderCardScene } from "./scene-card";
 import { renderMapScene } from "./scene-map";
 import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
+import { Tracker } from "./progress";
 import { toAss } from "./text";
 
 /** Các cách dựng cảnh (tiêm vào để test không chạy ffmpeg). */
@@ -286,19 +287,42 @@ async function keepVideo(videoId: number, file: string, seconds: number, problem
  */
 export async function renderHistoryVideo(videoId: number): Promise<{ file: string; credits: string; seconds: number; images: ArtImage[]; musicFiles: string[] }> {
   await loadSecrets(true);
-  const [row] = await db()
-    .select({ chapter: chapters })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .where(eq(videos.id, videoId));
-  const chapter = row?.chapter;
+  const chapter = await loadHistoryChapter(videoId);
   if (!chapter?.content) throw new Error(`Video #${videoId} chưa có kịch bản`);
   if (!chapter.dossier) throw new Error(`Chương #${chapter.id} chưa gom hồ sơ tư liệu`);
   const dir = path.resolve(".render", `history-${videoId}`);
   await mkdir(dir, { recursive: true });
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
   await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl(), updatedAt: new Date() }).where(eq(videos.id, videoId));
+  // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
+  const track = new Tracker(videoId);
+  try {
+    return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track });
+  } catch (e) {
+    await track.fail(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+}
+
+type ChapterRow = NonNullable<Awaited<ReturnType<typeof loadHistoryChapter>>>;
+/** Chương đã qua kiểm tra đầu vào: có kịch bản và hồ sơ tư liệu. */
+type HistoryChapter = ChapterRow & { content: string; dossier: NonNullable<ChapterRow["dossier"]> };
+
+async function loadHistoryChapter(videoId: number) {
+  const [row] = await db()
+    .select({ chapter: chapters })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .where(eq(videos.id, videoId));
+  return row?.chapter;
+}
+
+/** Các bước dựng thật của renderHistoryVideo; mỗi bước báo vào `track` để Studio hiện đúng đang ở đâu. */
+type HistoryBuild = { videoId: number; chapter: HistoryChapter; dir: string; track: Tracker };
+
+async function buildHistoryVideo({ videoId, chapter, dir, track }: HistoryBuild) {
   const log = (text: string) => console.log(`  ${text}`);
+  track.start("tts");
 
   const narrators = await loadNarrators(chapter.seriesId);
   // TTS_HOST=kaggle: giọng đọc trên Kaggle chạy song song với đạo diễn cảnh (LLM, chỉ cần kịch bản — không cần giọng).
@@ -309,9 +333,15 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   await kaggleTts?.join();
   const narration = await narrateHistory(chapter.content, dir, narrators);
   log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
+  track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);
+  track.finish("tts");
+  track.start("agent");
   const scenes = await directing;
   const shots = scenesToShots(scenes, narration.cues, narration.seconds);
   log(`Đạo diễn ${shots.length} cảnh`);
+  track.log("agent", `Đạo diễn ${shots.length} cảnh`);
+  track.finish("agent");
+  track.start("images", { long: shots.length });
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
   const renderers = realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log });
@@ -327,11 +357,14 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
     // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
     await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
     done++;
+    track.tick("images", "long");
     if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
     return { out, images: used.images };
   });
   const sceneFiles = built.map((b) => b.out);
   const images = built.flatMap((b) => b.images);
+  track.finish("images");
+  track.start("video");
 
   const body = path.join(dir, "body.mp4");
   await concatScenes(sceneFiles, path.join(dir, "scenes.txt"), body);
@@ -340,6 +373,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
   const withSubs = path.join(dir, "body-subs.mp4");
   await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
+  track.log("video", "Đã đốt phụ đề, trộn tiếng");
   const mixed = path.join(dir, "mixed.mp4");
   await ffmpeg(historyAudioArgs({ voice: narration.audio, video: withSubs, shots, seconds: narration.seconds, out: mixed }));
 
@@ -350,6 +384,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   const coldOpen = path.join(dir, "coldopen.mp4");
   await renderColdOpen({ parts: openParts, dir, out: coldOpen });
 
+  track.log("video", "Mở đầu trailer xong, nối video");
   const file = path.join(dir, "long.mp4");
   await concatScenes([coldOpen, mixed], path.join(dir, "final.txt"), file);
 
@@ -361,6 +396,9 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   await keepVideo(videoId, file, measured, problems);
   if (problems.length) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
+  track.log("video", `Video xong: ${measured.toFixed(0)} giây`);
+  track.finish("video");
+  await track.flush();
   const musicFiles = [...new Set(musicPlan(shots).map((segment) => segment.file))];
   return { file, credits: artCredits(images), seconds: measured, images, musicFiles };
 }
