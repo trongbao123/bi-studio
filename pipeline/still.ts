@@ -41,9 +41,16 @@ export const AMBIENT_GAIN = 0.45;
  * tức 5–10 dB dưới giọng đọc -16 LUFS) nên ở đây không hạ thêm.
  * KHÔNG sidechain theo giọng — hiệu ứng chỉ kêu 2–4 giây ở đúng mốc, hạ theo giọng thì mất hẳn tác dụng.
  * ĐỪNG nâng quá 1: đo bằng `pnpm exec tsx scripts/sfx-measure.mjs --mix`, từ 1,5 trở lên đỉnh thật của cả tập
- * vượt 0 dBFS (+1,6 dB ở 1,5; +2,4 dB ở 3) dù đã có alimiter=0.9 — hard limit sinh đỉnh giữa hai mẫu.
+ * vượt 0 dBFS (+1,6 dB ở 1,5; +2,4 dB ở 3) dù đã có `TRUE_PEAK_SAFE_LIMIT` — hard limit sinh đỉnh giữa hai mẫu
+ * (true peak), trần mẫu không chặn hết được.
  */
 export const SFX_GAIN = 1;
+/**
+ * Trần đỉnh mẫu ở bước trộn cuối (`episodeAudioGraph`), để đỉnh âm THỰC (true peak) không vượt -1 dBTP (ngưỡng
+ * rè của `pipeline/qc-machine.ts`) — cùng lý do và cùng mức với `pipeline/history-audio.ts:TRUE_PEAK_SAFE_LIMIT`
+ * (đo thật: trần mẫu 0,95 vẫn ra đỉnh thật +0,2 dBTP; 0,84 đo lại ra -1,5 dBTP).
+ */
+export const TRUE_PEAK_SAFE_LIMIT = 0.84;
 const MUSIC_FADE_IN = 3;
 const MUSIC_FADE_OUT = 5;
 export const AUDIO_BITRATE = "192k";
@@ -174,7 +181,7 @@ export function episodeAudioGraph(o: { seconds: number; musicGain: number; voice
     `[2:a]aresample=${AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${o.musicGain},afade=t=in:st=0:d=${MUSIC_FADE_IN},afade=t=out:st=${fadeOutAt}:d=${MUSIC_FADE_OUT}[mu]`,
     "[mu][sc]sidechaincompress=threshold=0.04:ratio=3:attack=30:release=600:makeup=1[md]",
     ...(o.sfx ? [`[3:a]aresample=${AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${SFX_GAIN}[sx]`] : []),
-    `[vo][md]${o.sfx ? "[sx]" : ""}amix=inputs=${o.sfx ? 3 : 2}:duration=first:normalize=0,alimiter=limit=0.9[a]`,
+    `[vo][md]${o.sfx ? "[sx]" : ""}amix=inputs=${o.sfx ? 3 : 2}:duration=first:normalize=0,alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false[a]`,
   ].join(";");
 }
 

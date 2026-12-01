@@ -67,15 +67,19 @@ describe("parseTruePeak — rè", () => {
   it("bản ffmpeg ghi nhãn dBFS thay vì dBTP (gặp trên máy thật) → vẫn đọc được", () => {
     expect(parseTruePeak("  True peak:\n    Peak:        0.2 dBFS")).toBeCloseTo(0.2);
   });
+
+  it("bám đúng mục 'True peak:' — 'Peak:' ở chỗ khác (không thuộc mục này) không bị bắt nhầm", () => {
+    expect(parseTruePeak("  Loudness range:\n    Peak:        -9.9 dBTP\n\n  Integrated loudness:\n    I: -14 LUFS")).toBeNull();
+  });
 });
 
-describe("subtitleDriftProblem — lệch phụ đề, khớp theo mốc gần nhất (không theo chỉ số)", () => {
-  it("lệch trung bình > 0.5 giây → báo subtitle_drift", () => {
+describe("subtitleDriftProblem — khớp 1-1 theo thời gian (không theo chỉ số, không dùng lại 1 mốc canh cho nhiều dòng)", () => {
+  it("lệch trung vị > 0.5 giây (trong cửa sổ khớp 1s) → báo subtitle_drift", () => {
     const problem = subtitleDriftProblem([cue(1), cue(10)], [cue(1.8), cue(10.7)]);
     expect(problem?.kind).toBe("subtitle_drift");
   });
 
-  it("lệch trung bình nhỏ → không báo", () => {
+  it("lệch trung vị nhỏ → không báo", () => {
     expect(subtitleDriftProblem([cue(1), cue(10)], [cue(1.1), cue(10.2)])).toBeNull();
   });
 
@@ -83,15 +87,23 @@ describe("subtitleDriftProblem — lệch phụ đề, khớp theo mốc gần n
     expect(subtitleDriftProblem([cue(1)], undefined)).toBeNull();
   });
 
-  it("2 bên tách câu khác số dòng nhưng mốc gần nhau → không báo lệch oan (khớp theo thời gian, không theo chỉ số)", () => {
-    // Gốc 3 dòng ngắn; bản canh ghép lại 2 dòng — số dòng khác nhau nhưng mốc đầu mỗi dòng vẫn gần nhau.
+  it("2 dòng gốc ghép thành 1 mốc canh (3 gốc vs 2 canh) → không khớp 1 mốc cho nhiều dòng, không báo lệch oan", () => {
+    // cue(4.0) không có mốc canh nào trong cửa sổ 1s của riêng nó (1.1 và 7.2 đều quá xa) → bị bỏ, không
+    // "mượn" mốc đã dùng cho cue(1.0). Nếu khớp kiểu nhiều-chọn-một (bug cũ) sẽ ra trung bình lệch ≈ 1.07s.
     const cues = [cue(1.0), cue(4.0), cue(7.0)];
-    const alignedCues = [cue(1.1), cue(4.1), cue(7.2)];
+    const alignedCues = [cue(1.1), cue(7.2)];
     expect(subtitleDriftProblem(cues, alignedCues)).toBeNull();
   });
 
-  it("khớp được dưới nửa số dòng (lệch quá xa, ngoài cửa sổ 3s) → bỏ qua, không báo", () => {
-    // Chỉ 1/3 dòng có mốc canh trong cửa sổ 3s — dưới ngưỡng khớp 50%, dữ liệu chưa đủ tin.
+  it("lệch hằng số thật 0.8 giây trên mọi dòng (vẫn trong cửa sổ 1s) → báo đúng", () => {
+    const cues = [cue(1.0), cue(4.0), cue(7.0)];
+    const alignedCues = [cue(1.8), cue(4.8), cue(7.8)];
+    const problem = subtitleDriftProblem(cues, alignedCues);
+    expect(problem?.kind).toBe("subtitle_drift");
+    expect(problem?.note).toMatch(/0\.80 giây/);
+  });
+
+  it("khớp được dưới nửa số dòng (ngoài cửa sổ 1s) → bỏ qua, không báo", () => {
     const cues = [cue(1.0), cue(20.0), cue(40.0)];
     const alignedCues = [cue(1.2)];
     expect(subtitleDriftProblem(cues, alignedCues)).toBeNull();

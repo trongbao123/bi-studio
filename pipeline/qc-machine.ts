@@ -19,7 +19,7 @@ const SILENCE_NOISE_DB = -45;
 const SILENCE_MIN_SECONDS_DEFAULT = 3;
 const SUBTITLE_DRIFT_TOLERANCE_SECONDS = 0.5;
 /** Mốc giọng đọc và mốc canh (WhisperX) lệch quá xa thì không coi là cùng một dòng — khớp sai còn hại hơn không khớp. */
-const SUBTITLE_MATCH_WINDOW_SECONDS = 3;
+const SUBTITLE_MATCH_WINDOW_SECONDS = 1;
 /** Khớp được ít hơn nửa số dòng (chia đoạn khác nhau, canh thiếu…) thì dữ liệu chưa đủ tin — bỏ qua, không báo lệch oan. */
 const SUBTITLE_MIN_MATCH_RATIO = 0.5;
 const MAJOR_PROBLEM_SCORE_PENALTY = 25;
@@ -110,34 +110,62 @@ export function parseSilence(log: string, minSeconds = SILENCE_MIN_SECONDS_DEFAU
   return silences.filter((segment) => segment.duration >= minSeconds);
 }
 
-/** Đỉnh âm thực (dBTP) từ bản tóm tắt `ebur128=peak=true`; không đo được thì null. Nhãn đơn vị đổi theo bản ffmpeg (`dBTP` hoặc `dBFS`), chấp cả hai. */
+/** Đỉnh âm thực (dBTP) từ mục "True peak:" của bản tóm tắt `ebur128=peak=true` (bám đúng heading, không bắt nhầm `Peak:` ở mục khác); không đo được thì null. Nhãn đơn vị đổi theo bản ffmpeg (`dBTP` hoặc `dBFS`), chấp cả hai. */
 export function parseTruePeak(log: string): number | null {
-  const peaks = [...log.matchAll(/Peak:\s*(-?[\d.]+)\s*dB(?:TP|FS)/g)];
-  const last = peaks.at(-1);
-  return last ? Number(last[1]) : null;
-}
-
-/** Mốc aligned gần nhất với `cue` trong cửa sổ `SUBTITLE_MATCH_WINDOW_SECONDS`; ngoài cửa sổ coi như chưa khớp được dòng nào. */
-function nearestAlignedDrift(cue: Cue, alignedCues: Cue[]): number | null {
-  const nearest = alignedCues.reduce<number | null>((best, aligned) => {
-    const drift = Math.abs(cue.start - aligned.start);
-    return best == null || drift < best ? drift : best;
-  }, null);
-  return nearest != null && nearest <= SUBTITLE_MATCH_WINDOW_SECONDS ? nearest : null;
+  const sections = log.split(/True peak:/);
+  if (sections.length < 2) return null;
+  const match = sections.at(-1)?.match(/Peak:\s*(-?[\d.]+)\s*dB(?:TP|FS)/);
+  return match ? Number(match[1]) : null;
 }
 
 /**
- * Phụ đề lệch so với mốc canh giọng đọc (WhisperX): khớp mỗi dòng gốc với mốc canh gần nhất về thời gian (không
- * theo chỉ số — tránh lệch 1 dòng khi 2 bên tách câu khác nhau). Khớp được dưới nửa số dòng thì dữ liệu chưa đủ
- * tin, bỏ qua; trung bình lệch của các dòng khớp được vượt `SUBTITLE_DRIFT_TOLERANCE_SECONDS` mới báo.
+ * Khớp từng dòng gốc (`cues`, theo thứ tự thời gian) với 1 mốc canh (`alignedCues`) gần nhất trong cửa sổ
+ * `SUBTITLE_MATCH_WINDOW_SECONDS` — khớp 1-1 kiểu "tham lam, không lùi" (greedy monotonic): mốc canh đã dùng
+ * cho dòng trước không dùng lại cho dòng sau. Tránh 1 mốc canh (dòng ghép từ 2 dòng gốc) bị gán cho nhiều dòng,
+ * gây lệch giả khi tính trung bình/trung vị.
+ */
+function matchedSubtitleDrifts(cues: Cue[], alignedCues: Cue[]): number[] {
+  const drifts: number[] = [];
+  let alignedIndex = 0;
+  for (const cue of cues) {
+    while (alignedIndex < alignedCues.length && alignedCues[alignedIndex].start < cue.start - SUBTITLE_MATCH_WINDOW_SECONDS) alignedIndex++;
+    let bestIndex = -1;
+    let bestDrift = Infinity;
+    for (let i = alignedIndex; i < alignedCues.length && alignedCues[i].start <= cue.start + SUBTITLE_MATCH_WINDOW_SECONDS; i++) {
+      const drift = Math.abs(cue.start - alignedCues[i].start);
+      if (drift < bestDrift) {
+        bestDrift = drift;
+        bestIndex = i;
+      }
+    }
+    if (bestIndex >= 0) {
+      drifts.push(bestDrift);
+      alignedIndex = bestIndex + 1;
+    }
+  }
+  return drifts;
+}
+
+/** Trung vị — ít nhạy với vài dòng lệch mạnh hơn trung bình, hợp khi số dòng khớp được có thể ít. */
+function medianOf(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Phụ đề lệch so với mốc canh giọng đọc (WhisperX): khớp 1-1 theo thời gian (`matchedSubtitleDrifts`, không
+ * theo chỉ số và không 1 mốc canh dùng cho nhiều dòng — tránh lệch giả khi 2 bên tách câu khác nhau). Khớp
+ * được dưới nửa số dòng thì dữ liệu chưa đủ tin, bỏ qua; trung vị lệch của các dòng khớp được vượt
+ * `SUBTITLE_DRIFT_TOLERANCE_SECONDS` mới báo.
  */
 export function subtitleDriftProblem(cues?: Cue[], alignedCues?: Cue[]): MachineQcProblem | null {
   if (!cues?.length || !alignedCues?.length) return null;
-  const drifts = cues.map((cue) => nearestAlignedDrift(cue, alignedCues)).filter((drift): drift is number => drift != null);
+  const drifts = matchedSubtitleDrifts(cues, alignedCues);
   if (drifts.length < cues.length * SUBTITLE_MIN_MATCH_RATIO) return null;
-  const averageDrift = drifts.reduce((sum, drift) => sum + drift, 0) / drifts.length;
-  if (averageDrift <= SUBTITLE_DRIFT_TOLERANCE_SECONDS) return null;
-  return { kind: "subtitle_drift", note: `Phụ đề lệch trung bình ${averageDrift.toFixed(2)} giây so với mốc giọng đọc (khớp ${drifts.length}/${cues.length} dòng)` };
+  const medianDrift = medianOf(drifts);
+  if (medianDrift <= SUBTITLE_DRIFT_TOLERANCE_SECONDS) return null;
+  return { kind: "subtitle_drift", note: `Phụ đề lệch trung vị ${medianDrift.toFixed(2)} giây so với mốc giọng đọc (khớp ${drifts.length}/${cues.length} dòng)` };
 }
 
 /** QC máy gộp (§8.1): đo file thật bằng ffmpeg rồi chấm theo mọi tiêu chí kỹ thuật, trả danh sách lỗi + điểm kỹ thuật. */

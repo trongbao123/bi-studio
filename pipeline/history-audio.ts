@@ -54,6 +54,14 @@ const SHOUT_GAIN = 0.75;
 /** Nhạc hạ xuống khi có giọng (ducking). */
 const DUCK_RATIO = 6;
 const DUCK_THRESHOLD = 0.04;
+/**
+ * Trần đỉnh mẫu ở bước trộn cuối, để đỉnh âm THỰC (true peak, đo bằng ebur128 `peak=true`) không vượt -1 dBTP
+ * (ngưỡng rè của `pipeline/qc-machine.ts`). `alimiter` chặn đỉnh theo MẪU, không phải đỉnh thật giữa 2 mẫu
+ * (inter-sample) — đo thật trên video đã đăng: trần mẫu 0,95 (~-0,45 dBFS) vẫn ra đỉnh thật +0,2 dBTP (QC máy
+ * chặn). 0,84 (~-1,5 dBFS) chừa đủ dư để đỉnh thật không vượt -1 dBTP (đo lại cũng bằng video đó: -1,5 dBTP).
+ * `level=false`: không tự bù tăng lại mức ra (mặc định bật sẽ kéo gần sát trần) — giữ đúng mức giọng đã cân.
+ */
+const TRUE_PEAK_SAFE_LIMIT = 0.84;
 
 export type HistoryAudioMix = {
   voice: string;
@@ -100,7 +108,7 @@ export function historyAudioArgs({ voice, video, shots, seconds, out, music: mus
   if (beats.length) graph.push(`${beats.join("")}amix=inputs=${beats.length}:normalize=0${beatsLabel}`);
   // Nhạc hạ xuống khi người dẫn nói, rồi lên lại.
   graph.push(`[music][duckkey]sidechaincompress=threshold=${DUCK_THRESHOLD}:ratio=${DUCK_RATIO}:attack=20:release=400[ducked]`);
-  graph.push(`[vo][ducked]${beatsLabel}amix=inputs=${beats.length ? 3 : 2}:normalize=0,alimiter=limit=0.95,aformat=sample_rates=48000[a]`);
+  graph.push(`[vo][ducked]${beatsLabel}amix=inputs=${beats.length ? 3 : 2}:normalize=0,alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false,aformat=sample_rates=48000[a]`);
 
   return [
     ...inputs,

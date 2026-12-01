@@ -65,4 +65,10 @@ describe("lệnh trộn tiếng", () => {
     expect(graph).toContain("aac");
     expect(args).toContain("voice.wav");
   });
+
+  it("chặn đỉnh ở mức an toàn true peak (≤ -1 dBTP sau khi bù nén inter-sample), không tự bù mức ra", () => {
+    const shots = [shot({ start: 0, end: 6 })];
+    const graph = historyAudioArgs({ voice: "voice.wav", video: "v.mp4", shots, seconds: 6, out: "out.mp4" }).join(" ");
+    expect(graph).toContain("alimiter=limit=0.84:level=false");
+  });
 });

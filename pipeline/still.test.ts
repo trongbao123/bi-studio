@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMBIENT_GAIN, MUSIC_GAIN, SFX_GAIN, STILL_TIMESCALE, conformArgs, episodeAudioGraph, episodeMuxArgs, parseIntegratedLufs, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
+import { AMBIENT_GAIN, MUSIC_GAIN, SFX_GAIN, STILL_TIMESCALE, TRUE_PEAK_SAFE_LIMIT, conformArgs, episodeAudioGraph, episodeMuxArgs, parseIntegratedLufs, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
 
 describe("stillFrames", () => {
   it("làm tròn theo mốc cộng dồn: tổng các đoạn bằng đúng số khung của cả timeline", () => {
@@ -69,11 +69,11 @@ describe("episodeMuxArgs", () => {
 
 describe("episodeAudioGraph", () => {
   const g = episodeAudioGraph({ seconds: 2400, musicGain: 0.18, voiceGain: 13.5 });
-  it("giọng nhân gain đã đo, nhạc tự hạ theo giọng, chặn đỉnh", () => {
+  it("giọng nhân gain đã đo, nhạc tự hạ theo giọng, chặn đỉnh ở mức an toàn true peak, không tự bù mức ra", () => {
     expect(g).toContain("[1:a]volume=13.50dB");
     expect(g).not.toContain("loudnorm");
     expect(g).toContain("sidechaincompress");
-    expect(g).toContain("alimiter");
+    expect(g).toContain(`alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false`);
   });
   it("không đo được thì rơi về loudnorm -16 LUFS", () => {
     expect(episodeAudioGraph({ seconds: 2400, musicGain: 0.18, voiceGain: null })).toContain("loudnorm=I=-16");
