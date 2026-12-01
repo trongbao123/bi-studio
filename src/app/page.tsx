@@ -125,7 +125,7 @@ async function Hero() {
 /** Việc cần người dùng: mỗi việc là một thẻ với MỘT nút chính. Không có việc thì báo "ổn" + gợi ý bước tiếp. */
 async function Todo() {
   await connection();
-  const { drafts, broken } = await todo();
+  const { drafts, broken } = await todo(await viewChannel());
   const total = drafts.length + broken.length;
   if (!total)
     return (

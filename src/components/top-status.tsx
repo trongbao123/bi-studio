@@ -4,7 +4,6 @@ import { TopStatusLive } from "@/components/top-status-live";
 import { isAuthorized } from "@/lib/auth";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { topStatus } from "@/lib/usage-data";
-import { readStatsSnapshot } from "@/lib/youtube-stats";
 
 /** Trang kênh trên YouTube (đổi kênh thì đặt YOUTUBE_CHANNEL_URL). */
 import { CHANNEL_URL } from "@/lib/channel";
@@ -25,7 +24,7 @@ export async function TopStatus() {
     isAuthorized((await headers()).get("authorization"), password, user);
   if (!authed) return null;
 
-  const [s, stats] = await Promise.all([topStatus().catch(() => null), readStatsSnapshot()]);
+  const s = await topStatus().catch(() => null);
   if (!s) return null;
   const { channel, ...status } = s;
   // Đang lọc theo kênh phụ: nút YouTube mở đúng kênh đó.
@@ -42,5 +41,6 @@ export async function TopStatus() {
       />
     );
   }
-  return <TopStatusLive initial={status} initialChannelStat={stats.channel} channel={channel} channelUrl={CHANNEL_URL} />;
+  // "Tất cả kênh": kênh gốc (tu tiên) đang ẩn → không hiện nút/lượt xem của nó.
+  return <TopStatusLive initial={status} initialChannelStat={null} showViews={false} showChannel={false} channel={channel} channelUrl={CHANNEL_URL} />;
 }

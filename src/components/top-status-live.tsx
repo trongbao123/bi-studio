@@ -21,10 +21,12 @@ type Props = {
   channelUrl: string;
   /** Tổng view chỉ đo cho kênh gốc — đang xem kênh phụ thì ẩn để khỏi hiểu nhầm. */
   showViews?: boolean;
+  /** Xem "Tất cả kênh": không có một kênh YouTube nào để mở → ẩn nút kênh (trước hiện nhầm kênh tu tiên đã ẩn). */
+  showChannel?: boolean;
 };
 
 /** Phần tương tác của thanh trên cùng: video đang render, đèn AI, tổng view kênh — cập nhật realtime qua SSE. */
-export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl, showViews = true }: Props) {
+export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl, showViews = true, showChannel = true }: Props) {
   const live = useLive();
   const s = live.status ?? initial;
   const channelStat = live.stats?.channel ?? initialChannelStat;
@@ -101,6 +103,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
           <AnimatedCount value={channelStat.views} className="text-foreground" />
         </span>
       )}
+      {showChannel && (
       <a
         href={channelUrl}
         target="_blank"
@@ -113,6 +116,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
         <span className={`hidden max-w-32 truncate xl:inline ${channel ? "" : "text-muted"}`}>{channel ?? "Chưa kết nối"}</span>
         <ExternalLink size={11} className="hidden text-muted xl:block" />
       </a>
+      )}
     </div>
   );
 }
