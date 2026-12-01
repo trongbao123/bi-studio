@@ -4,11 +4,8 @@ import { chapters, series as seriesT, videos } from "@/db/schema";
 import { channelProfile } from "@/lib/channel-profile";
 import { occupiesDailySlot, pickPublishSlot, pickSpacedSlot } from "./episode-plan";
 
-/** Giờ đăng video chương: 15h giờ Việt Nam = 08h UTC (đổi giờ thì sửa ở đây). */
-export const PUBLISH_HOUR_UTC = 8;
-
 /**
- * Khung giờ đăng tiếp theo của MỘT kênh: 15h giờ Việt Nam, mỗi kênh mỗi ngày 1 video (chương hoặc tập),
+ * Khung giờ đăng tiếp theo của MỘT kênh: giờ đăng của kênh (publishHourUtc ở hồ sơ kênh), mỗi kênh mỗi ngày 1 video (chương hoặc tập),
  * bắt đầu từ hôm nay (hoặc mai nếu còn < 2 tiếng). Các kênh không chiếm ngày của nhau.
  */
 export async function nextPublishSlot(channel = "main", now = new Date()) {
@@ -20,7 +17,7 @@ export async function nextPublishSlot(channel = "main", now = new Date()) {
     .where(and(isNotNull(videos.publishAt), gte(videos.publishAt, now), eqOp(seriesT.channel, channel)));
   // Bản gộp 5 chương cũ có khung riêng (12h VN) — không chiếm ngày; tập ngày thì chiếm.
   // Kênh đăng thưa (chuyện đời: 3 ngày/truyện) thì giãn cách theo hồ sơ kênh.
-  return pickSpacedSlot(taken.filter((t) => occupiesDailySlot(t.meta)).map((t) => t.at!), PUBLISH_HOUR_UTC, channelProfile(channel).publishEveryDays, now);
+  return pickSpacedSlot(taken.filter((t) => occupiesDailySlot(t.meta)).map((t) => t.at!), channelProfile(channel).publishHourUtc, channelProfile(channel).publishEveryDays, now);
 }
 
 /** Giữ lịch cũ nếu còn ở tương lai (≥ 15 phút), không thì lấy khung giờ mới — render lại muộn không đăng vào giờ đã qua. */
@@ -28,7 +25,7 @@ export async function keepOrNextSlot(current: Date | null, channel = "main") {
   return current && current.getTime() > Date.now() + 15 * 60_000 ? current : nextPublishSlot(channel);
 }
 
-/** Dời lịch các video chương đã lên lịch ở tương lai về đúng giờ PUBLISH_HOUR_UTC cùng ngày (DB + YouTube nếu đã upload). */
+/** Dời lịch các video chương của kênh gốc đã lên lịch ở tương lai về đúng giờ đăng của kênh gốc cùng ngày (DB + YouTube nếu đã upload). */
 export async function rescheduleToPublishHour() {
   const { loadSecrets } = await import("@/lib/secrets");
   const { updateYoutubePublishAt } = await import("@/lib/youtube");
@@ -46,7 +43,7 @@ export async function rescheduleToPublishHour() {
   const used = new Set<string>();
   for (const r of list) {
     const at = new Date(r.at!);
-    at.setUTCHours(PUBLISH_HOUR_UTC, 0, 0, 0);
+    at.setUTCHours(channelProfile("main").publishHourUtc, 0, 0, 0);
     const day = at.toISOString().slice(0, 10);
     if (at.getTime() < Date.now() + 15 * 60_000 || used.has(day)) {
       used.add(r.at!.toISOString().slice(0, 10));
@@ -116,7 +113,7 @@ async function rotateChannel(channel: string, now: Date) {
   const { updateYoutubePublishAt } = await import("@/lib/youtube");
   const { asc, eq, gt, lt, desc } = await import("drizzle-orm");
   const { planRotation } = await import("./episode-plan");
-  const firstDay = pickPublishSlot([], PUBLISH_HOUR_UTC, now);
+  const firstDay = pickPublishSlot([], channelProfile(channel).publishHourUtc, now);
   const rows = await db()
     .select({ id: videos.id, at: videos.publishAt, yt: videos.youtubeVideoId, short: videos.youtubeShortId, meta: videos.meta })
     .from(videos)

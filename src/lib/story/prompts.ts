@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Chapter, Series } from "@/db/schema";
 import { isLifeStory, lifeChapterPrompt, lifeContinueTask, lifeOutlinePrompt } from "./life";
+import type { LifeAvoid } from "./life-anti-template";
 import { historyChapterPrompt, historyContinueTask, historyOutlinePrompt, isHistoryStory } from "./history";
 import { dossierText } from "./dossier";
 
@@ -160,10 +161,16 @@ export const isLongChapter = (targetWords: number) => targetWords >= LONG_CHAPTE
 // Chuyện đời 17.000 từ: lượt đầu + 4–5 lượt tiếp (~3.000 từ/lượt); 7 lượt chừa chỗ cho lượt AI viết hụt.
 export const maxContinues = (targetWords: number) => (targetWords >= 15000 ? 7 : isLongChapter(targetWords) ? 5 : 2);
 
-/** `partial`: chương dài viết nhiều lượt — lượt đầu chỉ viết phần mở đầu, chưa kết chương. */
-export function chapterPrompt(s: Series, previous: RecalledChapter[], chapter: Chapter, opts: { partial?: boolean } = {}) {
-  // Chuyện đời: mỗi chương một truyện độc lập — không cần trí nhớ các chương trước.
-  if (isLifeStory(s)) return lifeChapterPrompt(s, chapter);
+/** Tuỳ chọn dựng prompt viết chương. */
+export type ChapterPromptOptions = { partial?: boolean; lifeAvoid?: LifeAvoid };
+
+/**
+ * `partial`: chương dài viết nhiều lượt — lượt đầu chỉ viết phần mở đầu, chưa kết chương.
+ * `lifeAvoid`: chuyện đời — đồ vật + câu mở đầu các truyện gần đây (service đọc DB) để không lặp.
+ */
+export function chapterPrompt(s: Series, previous: RecalledChapter[], chapter: Chapter, opts: ChapterPromptOptions = {}) {
+  // Chuyện đời: mỗi chương một truyện độc lập — không cần trí nhớ các chương trước (chỉ cần biết cái gì đã dùng để không lặp).
+  if (isLifeStory(s)) return lifeChapterPrompt(s, chapter, opts.lifeAvoid);
   // Lịch sử: hồ sơ do service gom trước lượt đầu (chưa có thì prompt nói rõ — bản thủ công vẫn xem được).
   if (isHistoryStory(s)) return historyChapterPrompt(s, chapter, chapter.dossier ? dossierText(chapter.dossier) : "(chưa gom hồ sơ tư liệu)");
   const long = isLongChapter(s.targetWords);

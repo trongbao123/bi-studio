@@ -9,11 +9,10 @@ import { and, eq, isNotNull, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify } from "@/lib/notify";
-import { channelProfile } from "@/lib/channel-profile";
+import { channelProfile, publishHourLabel } from "@/lib/channel-profile";
 import { accessToken, channelUrlOf, getYoutubeAuth, noAngle } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
 import { playlistUrl, seriesPlaylist } from "./playlist";
-import { PUBLISH_HOUR_UTC } from "./schedule";
 
 /** Giới hạn ký tự một bình luận YouTube. */
 export const COMMENT_MAX = 10_000;
@@ -142,7 +141,7 @@ export async function commentOnPublished(now = new Date()): Promise<void> {
         episodeNo: r.meta!.compilation?.episodeNo,
         playlistUrl: pl ? playlistUrl(pl) : null,
         channelUrl: acc.url,
-        publishHour: `${PUBLISH_HOUR_UTC + 7}h`,
+        publishHour: publishHourLabel(r.channel),
         ...(r.channel !== "main" ? { cadence: channelProfile(r.channel).cadence, history: r.channel === "lich-su" } : {}),
         short: t.kind === "short",
       });

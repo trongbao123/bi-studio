@@ -22,7 +22,7 @@ import { pool } from "./ffmpeg";
 import { outroArgs } from "./outro";
 import { sfxCutEvents, sfxTrackArgs, type SfxEvent } from "./sfx";
 import { BURN_TEXT, buildVideo, FONT, LOGO_CROP, musicCredit, narrate, pickMusic, splitScenes, thumbnail } from "./render";
-import { PUBLISH_HOUR_UTC } from "./schedule";
+import { publishHourLabel } from "@/lib/channel-profile";
 import { conformArgs } from "./still";
 import { DEFAULT_THUMB, THUMB_IDS, THUMB_LAYOUT, THUMB_STYLE, thumbFile, type ThumbId } from "./thumb-plan";
 import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
@@ -183,8 +183,8 @@ export async function makeOutro(o: { dir: string; video: string; videoId: number
       outroArgs({
         img: bg, out: file, font: FONT, w: 1920, h: 1080, burnText: BURN_TEXT,
         music: await pickMusic(o.videoId),
-        // PUBLISH_HOUR_UTC = 8 → 15h giờ Việt Nam; lấy từ hằng số để đổi lịch là chữ đổi theo.
-        publishHour: `${PUBLISH_HOUR_UTC + 7}h`,
+        // Tập ngày chỉ có ở kênh gốc: giờ đăng lấy từ hồ sơ kênh để đổi lịch là chữ đổi theo.
+        publishHour: publishHourLabel("main"),
       }),
     );
     const seconds = await duration(file);

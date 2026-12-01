@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  bannedPhraseHits, centralObjects, firstSentences, LIFE_BANNED_PHRASES, lifeAvoidBlock, lifeAvoidFromStories, lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams,
+  splitSentences,
+} from "./life-anti-template";
+import { lifeChapterPrompt, lifeOutlinePrompt, LIFE_OPENINGS, LIFE_PACING, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
+import type { Chapter, Series } from "@/db/schema";
+
+const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
+const chapter = { number: 3, title: "Tiêu đề", outline: "- dàn ý" } as unknown as Chapter;
+
+describe("cụm bị cấm (chép từ ví dụ prompt)", () => {
+  it("bắt từng cụm, không phân biệt hoa thường và dấu câu", () => {
+    expect(bannedPhraseHits("Ba giờ sáng, tôi ngồi dưới bếp.")).toEqual(["Ba giờ sáng, tôi ngồi dưới bếp"]);
+    expect(bannedPhraseHits("ba giờ sáng tôi ngồi dưới bếp")).toHaveLength(1);
+    expect(bannedPhraseHits("Có một việc tôi chưa từng dám kể với ai…")).toHaveLength(1);
+    expect(bannedPhraseHits("Ba mươi năm, chưa một lần được ngồi mâm trên.")).toEqual(["ngồi mâm trên"]);
+    expect(bannedPhraseHits("Chuyện dài lắm, bắt đầu từ…")).toEqual(["Chuyện dài"]);
+  });
+
+  it("câu bình thường không dính", () => {
+    expect(bannedPhraseHits("Chồng tôi đặt tờ giấy xuống bàn và không nhìn tôi.")).toEqual([]);
+    expect(bannedPhraseHits("Ba năm dài đằng đẵng, chuyện nhà tôi ai cũng biết")).toEqual([]);
+  });
+
+  it("danh sách cấm đủ 5 cụm theo audit", () => {
+    expect(LIFE_BANNED_PHRASES).toHaveLength(5);
+  });
+});
+
+describe("trùng n-gram với mở đầu truyện trước", () => {
+  const prev = "Ngày chôn chồng xong, tôi mới biết ông ấy còn một đứa con trai ba mươi tuổi. Nó đứng trước cổng nhà.";
+  it("chép nguyên cụm ≥ 5 từ thì bị bắt", () => {
+    const shared = sharedOpeningNgrams("Ngày chôn chồng xong, tôi mới biết bà ấy giấu một chuyện.", prev);
+    expect(shared).toContain("ngày chôn chồng xong tôi");
+  });
+
+  it("hai mở đầu khác hẳn thì không trùng", () => {
+    expect(sharedOpeningNgrams("Tờ giấy xét nghiệm nằm dưới đáy túi áo con dâu.", prev)).toEqual([]);
+  });
+
+  it("chỉ xét 3 câu đầu: trùng ở câu thứ 4 không tính", () => {
+    const late = `Một. Hai. Ba. ${prev}`;
+    expect(sharedOpeningNgrams(late, prev)).toEqual([]);
+  });
+
+  it("lifeOpeningIssues gộp cụm cấm, tự giới thiệu và trùng truyện trước", () => {
+    const issues = lifeOpeningIssues("Tôi năm nay năm mươi tuổi. Ngày chôn chồng xong, tôi mới biết gì đó. Có một việc tôi chưa từng dám kể.", [prev]);
+    expect(issues.some((x) => x.includes("Có một việc tôi chưa từng dám kể"))).toBe(true);
+    expect(issues.some((x) => x.includes("Tôi năm nay"))).toBe(true);
+    expect(issues.some((x) => x.includes("trùng cụm"))).toBe(true);
+  });
+
+  it("mở đầu sạch → không lỗi; lint theo bộ truyện dùng câu mở của truyện trước", () => {
+    const avoid = lifeAvoidFromStories([{ title: "T1", content: prev }]);
+    expect(lifeOpeningLint(avoid)("Chiếc điện thoại rung lên giữa bữa cơm, và mặt chồng tôi tái đi.")).toEqual([]);
+    expect(lifeOpeningLint(avoid)("Ngày chôn chồng xong, tôi mới biết điều khác.")).toHaveLength(1);
+  });
+});
+
+describe("danh sách 'không dùng lại' từ truyện cũ", () => {
+  it("câu đầu: tách đúng cả khi dấu câu nằm trước ngoặc kép", () => {
+    expect(splitSentences('Anh nói: "Thôi đi." Tôi im lặng. Rồi tôi đi.')).toHaveLength(3);
+    expect(firstSentences("Một. Hai. Ba.", 2)).toBe("Một. Hai.");
+  });
+
+  it("đồ vật trung tâm: chỉ tính đồ vật được nhắc ≥ 3 lần, nhiều nhất trước", () => {
+    const text = "Chiếc hộp thiếc cũ. Hộp thiếc ấy nặng. Tôi mở hộp thiếc. Lá thư nằm trong. Lá thư cũ.";
+    expect(centralObjects(text)).toEqual(["hộp thiếc"]);
+    expect(centralObjects("Không có gì nổi bật ở đây.")).toEqual([]);
+  });
+
+  it("lấy tối đa 10 truyện gần nhất, bỏ truyện rỗng", () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({ title: `T${i}`, content: i === 5 ? "" : `Câu mở ${i}. Câu hai.` }));
+    const avoid = lifeAvoidFromStories(rows);
+    expect(avoid.stories).toHaveLength(10);
+    expect(avoid.stories.at(-1)?.title).toBe("T13");
+    expect(avoid.stories.some((s) => s.title === "T5")).toBe(false);
+  });
+
+  it("khối prompt: liệt kê đồ vật + câu mở đầu; rỗng khi chưa có truyện", () => {
+    expect(lifeAvoidBlock(undefined)).toBe("");
+    expect(lifeAvoidBlock({ stories: [] })).toBe("");
+    const block = lifeAvoidBlock({ stories: [{ title: "T", objects: ["hộp thiếc"], opening: "Mở đầu cũ." }] });
+    expect(block).toContain("hộp thiếc");
+    expect(block).toContain("Mở đầu cũ.");
+  });
+});
+
+describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có luật chống rập khuôn", () => {
+  // LIFE_PACING bị loại khỏi so khớp vì mục chống rập khuôn LIỆT KÊ các cụm cấm để dặn AI tránh.
+  const corpus = [...LIFE_OPENINGS, ...LIFE_PACING.slice(0, -1), LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE].join("\n");
+
+  it("không câu ví dụ nào trong danh sách cấm xuất hiện trong khuôn mở đầu / nhịp / tiêu đề / thumbnail (trừ chỗ liệt kê để CẤM)", () => {
+    for (const o of LIFE_OPENINGS) expect(bannedPhraseHits(o)).toEqual([]);
+    expect(corpus).not.toMatch(/Ba giờ sáng, tôi ngồi dưới bếp/);
+    expect(corpus).not.toMatch(/chưa một lần được ngồi mâm trên/);
+    expect(corpus).not.toMatch(/Hộp Sắt Có Ảnh Người Đàn Bà Lạ/);
+  });
+
+  it("prompt viết truyện nêu cụm cấm, luật vai người kể và các câu mở / đồ vật của truyện gần đây", () => {
+    const avoid = { stories: [{ title: "T", objects: ["lá thư"], opening: "Cánh cổng sập lại sau lưng tôi." }] };
+    const p = lifeChapterPrompt(series, chapter, avoid).prompt;
+    expect(p).toContain("Có một việc tôi chưa từng dám kể");
+    expect(p).toContain("NGƯỜI KỂ");
+    expect(p).toContain("Cánh cổng sập lại sau lưng tôi.");
+    expect(p).toContain("lá thư");
+  });
+
+  it("prompt dàn ý có danh sách tránh lặp, đuôi cảm xúc xoay vòng và yêu cầu ghi người kể / đồ vật", () => {
+    const avoid = { stories: [{ title: "T", objects: ["lá thư"], opening: "Cánh cổng sập lại sau lưng tôi." }] };
+    const p = lifeOutlinePrompt(series, [{ number: 1, title: "Truyện 1" }], 2, avoid).prompt;
+    expect(p).toContain("Cánh cổng sập lại sau lưng tôi.");
+    expect(p).toContain("Người kể:");
+    expect(p).toContain("truyện 2:");
+    expect(p).toContain("truyện 3:");
+  });
+
+  it("không có avoid thì prompt vẫn dựng được (bản thủ công ở trang chương)", () => {
+    expect(lifeChapterPrompt(series, chapter).prompt).not.toContain("KHÔNG DÙNG LẠI (đã xuất hiện");
+  });
+});

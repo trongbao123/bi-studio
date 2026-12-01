@@ -12,6 +12,13 @@ export const LIFE_SCENE_MAX_SECONDS = 120;
 /** Cảnh ngắn hơn thế nhập vào cảnh trước (ảnh chớp nhoáng gây giật, tốn lượt vẽ). */
 export const LIFE_SCENE_MIN_SECONDS = 15;
 
+/**
+ * 1/12/2026: người xem rơi ~60% trong 1–2 phút đầu mà 2 phút đầu chỉ có 1–2 ảnh tĩnh → trong khoảng này mỗi ảnh chỉ ~15 giây,
+ * luân phiên khung `shot` / `closeUp`; sau đó giữ như cũ.
+ */
+export const LIFE_OPENING_DENSE_SECONDS = 120;
+export const LIFE_OPENING_IMAGE_SECONDS = 15;
+
 export const lifeDirectorSchema = z.object({
   cast: z.array(z.object({ name: z.string(), look: z.string() })),
   places: z.array(z.object({ name: z.string(), look: z.string() })),
@@ -75,17 +82,21 @@ export function composeLifePrompt(d: LifeDirection, scene: LifeDirection["scenes
   return [frame, people.length ? `People: ${people.join("; ")}` : "", place ? `Setting: ${place}` : "", LIFE_ART_STYLE].filter(Boolean).join(". ");
 }
 
+/** Đầu vào chia cảnh; `denseOpening` (mặc định bật) = nhịp ảnh dày ở LIFE_OPENING_DENSE_SECONDS đầu. */
+export type LifeScenesInput = { direction: LifeDirection; story: string; cues: Cue[]; seconds: number; maxImages: number; denseOpening?: boolean };
+
 /**
  * Cảnh của đạo diễn → khúc có mốc giây theo giọng đọc + prompt từng ảnh. Cảnh nối liền từ 0 tới hết giọng; cảnh quá ngắn nhập
- * vào cảnh trước; cảnh quá dài tách đôi (nửa sau dùng `closeUp` — đổi khung chứ không lặp ảnh); trần `maxImages` (lượt vẽ có hạn).
+ * vào cảnh trước; cảnh quá dài tách đôi (nửa sau dùng `closeUp` — đổi khung chứ không lặp ảnh); trong LIFE_OPENING_DENSE_SECONDS đầu
+ * mỗi ảnh ≤ ~LIFE_OPENING_IMAGE_SECONDS giây (luân phiên khung); trần `maxImages` (lượt vẽ có hạn, gộp phần sau trước).
  */
-export function lifeScenesFromDirection(o: { direction: LifeDirection; story: string; cues: Cue[]; seconds: number; maxImages: number }): { scenes: LifeScene[]; prompts: LifeScenePrompt[] } {
-  const { direction: d, story, cues, seconds, maxImages } = o;
+export function lifeScenesFromDirection(o: LifeScenesInput): { scenes: LifeScene[]; prompts: LifeScenePrompt[] } {
+  const { direction: d, story, cues, seconds, maxImages, denseOpening = true } = o;
   const times = sentenceTimes(cues, seconds);
   const lines = sentences(story);
   const at = (i: number) => times[Math.min(Math.max(0, i), times.length - 1)]?.start ?? 0;
   const ordered = d.scenes.filter((sc, i, all) => i === 0 || sc.from > all[i - 1].from);
-  type Slot = { start: number; end: number; scene: LifeDirection["scenes"][number]; closeUp: boolean };
+  type Slot = { start: number; end: number; scene: LifeDirection["scenes"][number]; closeUp: boolean; dense?: boolean };
   let slots: Slot[] = ordered.map((scene, i) => ({ start: i === 0 ? 0 : at(scene.from), end: i === ordered.length - 1 ? seconds : at(ordered[i + 1].from), scene, closeUp: false }));
   slots = slots.reduce<Slot[]>((acc, slot) => {
     const previous = acc.at(-1);
@@ -98,10 +109,13 @@ export function lifeScenesFromDirection(o: { direction: LifeDirection; story: st
     const middle = (slot.start + slot.end) / 2;
     return [{ ...slot, end: middle }, { ...slot, start: middle, closeUp: true }];
   });
+  if (denseOpening) slots = slots.flatMap(densifyOpening);
   while (slots.length > maxImages) {
-    // Gộp cặp liền nhau ngắn nhất (ưu tiên nửa cận cảnh vào nửa chính của cùng cảnh).
-    let best = 1;
-    for (let i = 1; i < slots.length; i++) if (slots[i].end - slots[i - 1].start < slots[best].end - slots[best - 1].start) best = i;
+    // Gộp cặp liền nhau ngắn nhất (ưu tiên nửa cận cảnh vào nửa chính của cùng cảnh); nhịp dày ở mở đầu chỉ bị gộp khi hết cách khác.
+    const loose = (i: number) => !slots[i].dense && !slots[i - 1].dense;
+    const candidates = slots.map((_, i) => i).filter((i) => i > 0);
+    const pool = candidates.some(loose) ? candidates.filter(loose) : candidates;
+    const best = pool.reduce((b, i) => (slots[i].end - slots[i - 1].start < slots[b].end - slots[b - 1].start ? i : b));
     slots[best - 1].end = slots[best].end;
     slots.splice(best, 1);
   }
@@ -109,4 +123,27 @@ export function lifeScenesFromDirection(o: { direction: LifeDirection; story: st
     scenes: slots.map((slot) => ({ start: slot.start, end: slot.end, text: lines.slice(slot.scene.from, slot.scene.to + 1).join(" ") })),
     prompts: slots.map((slot) => ({ prompt: composeLifePrompt(d, slot.scene, slot.closeUp ? slot.scene.closeUp : slot.scene.shot), action: false, hero: slot.scene.hero })),
   };
+}
+
+/**
+ * Phần của khoảng nằm trong LIFE_OPENING_DENSE_SECONDS đầu được cắt đều thành các ảnh ≤ ~15 giây (luân phiên shot / closeUp);
+ * phần sau mốc giữ nguyên một ảnh như cũ. Khoảng đã ngắn sẵn hoặc nằm ngoài mốc thì không đổi.
+ */
+export function densifyOpening<T extends { start: number; end: number; closeUp: boolean; dense?: boolean }>(slot: T): T[] {
+  // Phần dư sau mốc ngắn hơn một cảnh tối thiểu thì kéo nhịp dày tới hết khoảng (không để lại ảnh chớp nhoáng).
+  const rest = slot.end - LIFE_OPENING_DENSE_SECONDS;
+  const denseEnd = rest > 0 && rest < LIFE_SCENE_MIN_SECONDS ? slot.end : Math.min(slot.end, LIFE_OPENING_DENSE_SECONDS);
+  const span = denseEnd - slot.start;
+  if (slot.start >= LIFE_OPENING_DENSE_SECONDS || span <= LIFE_OPENING_IMAGE_SECONDS) return [slot];
+  const pieces = Math.ceil(span / LIFE_OPENING_IMAGE_SECONDS);
+  const step = span / pieces;
+  const out: T[] = Array.from({ length: pieces }, (_, k) => ({
+    ...slot,
+    start: slot.start + k * step,
+    end: k === pieces - 1 ? denseEnd : slot.start + (k + 1) * step,
+    // Khung đầu giữ như đạo diễn chọn; các ảnh kế tiếp đổi khung luân phiên.
+    closeUp: (k % 2 === 1) !== slot.closeUp,
+    dense: true,
+  }));
+  return slot.end - denseEnd > 0 ? [...out, { ...slot, start: denseEnd }] : out;
 }

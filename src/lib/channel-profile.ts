@@ -11,6 +11,8 @@ export type ChannelProfile = {
   shortHashtags: string[];
   /** Mỗi video dài cách nhau ít nhất ngần này ngày (1 = mỗi ngày). */
   publishEveryDays: number;
+  /** Giờ đăng video (UTC): 8 = 15h giờ Việt Nam. Đổi giờ của kênh nào thì sửa ở hồ sơ kênh đó; video đã xếp lịch không bị dời. */
+  publishHourUtc: number;
   /** Nhịp đăng nói trong bình luận kêu gọi đăng ký. */
   cadence: string;
   /** Tên kênh trên YouTube — có thì lúc kết nối phải khớp (cùng account Google dễ chọn nhầm kênh cá nhân). */
@@ -22,6 +24,7 @@ const MAIN: ChannelProfile = {
   hashtags: ["#TruyenAudio", "#TruyenTuTien", "#TienHiep"],
   shortHashtags: ["#shorts", "#truyentutien", "#truyenaudio"],
   publishEveryDays: 1,
+  publishHourUtc: 8,
   cadence: "tập mới mỗi ngày",
 };
 
@@ -33,6 +36,8 @@ const PROFILES: Record<string, ChannelProfile> = {
     shortHashtags: ["#shorts", "#chuyendoi", "#cauchuyencuocsong"],
     // Chủ kênh 20/11/2026: 3 ngày một video là được (truyện ~1 tiếng 30, ~75 nghìn token ivoi mỗi video).
     publishEveryDays: 3,
+    // 1/12/2026: video tốt nhất đăng 21h30, các kênh cùng ngách đăng 18–19h30 → 19h giờ Việt Nam (12h UTC) thay vì 15h.
+    publishHourUtc: 12,
     cadence: "chuyện mới 3 ngày một lần",
     youtubeTitle: "Chuyện Đời Lắng Đọng",
   },
@@ -42,6 +47,7 @@ const PROFILES: Record<string, ChannelProfile> = {
     hashtags: ["#LichSu", "#SuKyKeChuyen", "#LichSuTheGioi"],
     shortHashtags: ["#shorts", "#lichsu", "#sukykechuyen"],
     publishEveryDays: 3,
+    publishHourUtc: 12,
     cadence: "video mới mỗi 3 ngày",
     youtubeTitle: "Sử Ký Kể Chuyện",
   },
@@ -56,3 +62,9 @@ export function titleMatches(ch: string, title: string | null) {
 }
 
 export const channelProfile = (ch: string | null | undefined): ChannelProfile => PROFILES[ch ?? "main"] ?? MAIN;
+
+/** Chênh lệch giờ Việt Nam so với UTC. */
+const VN_OFFSET_HOURS = 7;
+
+/** Giờ đăng của kênh theo giờ Việt Nam, dạng "19h" — dùng trong lời kêu gọi / video kết. */
+export const publishHourLabel = (ch: string | null | undefined) => `${channelProfile(ch).publishHourUtc + VN_OFFSET_HOURS}h`;

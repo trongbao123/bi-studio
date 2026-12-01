@@ -12,9 +12,12 @@ import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
+import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
+import { clampLifeThumbText, LIFE_THUMB_STYLE, lifeThumbPrompts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
-import { blastFilter, type BlastLayout } from "./thumb-blast";
+import { blastFilter, blastPaletteFor, type BlastLayout, type BlastPalette } from "./thumb-blast";
+import { DEFAULT_THUMB, THUMB_IDS, THUMB_LAYOUT, thumbFile, type ThumbId } from "./thumb-plan";
 import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
@@ -231,6 +234,12 @@ export function narratorEngines({ life, history, voice }: NarratorPick): TtsEngi
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
   return engines;
+}
+
+/** Mã bộ máy ghi vào VideoMeta.ttsEngine; không có bộ máy ngoài (null) = Gemini. */
+export function ttsEngineId(engine: Pick<TtsEngine, "name"> | null): NonNullable<VideoMeta["ttsEngine"]> {
+  if (!engine) return "gemini";
+  return engine.name === "VieNeu" ? "vieneu" : "ivoi";
 }
 
 /** Bộ máy đọc hết lượt / không chạy được → thử bộ kế tiếp thay vì hỏng video. */
@@ -903,17 +912,50 @@ async function ambientBed(dir: string) {
 }
 
 /**
- * Thumbnail kiểu "chữ nổ" (thumb-blast.ts): mặt nhân vật nửa trái, 2–3 từ cực to nửa phải; không nhãn/số tập
- * (bản chủ kênh làm tay không nhãn được vidIQ chấm 98).
+ * Tuỳ chọn một phương án thumbnail: tên file, seed, ảnh tham chiếu, bố cục chữ, bảng màu chữ, và `src` = ảnh nền có sẵn
+ * (vd ảnh cảnh đầu) — dựng thẳng bằng ffmpeg, KHÔNG gọi AI vẽ (dự phòng khi hết lượt vẽ).
  */
-/** `src`: ảnh nền có sẵn (vd ảnh cảnh đầu) — dựng thẳng bằng ffmpeg, KHÔNG gọi AI vẽ (dự phòng khi hết lượt vẽ). */
-export async function thumbnail(dir: string, prompt: string, text: string, variant: { name?: string; seed?: number; refs?: string[]; layout?: BlastLayout; src?: string } = {}) {
+export type ThumbnailVariant = { name?: string; seed?: number; refs?: string[]; layout?: BlastLayout; src?: string; palette?: BlastPalette };
+
+/**
+ * Thumbnail kiểu "chữ nổ" (thumb-blast.ts): mặt nhân vật nửa trái, 2–3 từ cực to nửa phải; không nhãn/số tập
+ * (bản chủ kênh làm tay không nhãn được vidIQ chấm 98). Trả đường dẫn file jpg 1280×720.
+ */
+export async function thumbnail(dir: string, prompt: string, text: string, variant: ThumbnailVariant = {}) {
   const name = variant.name ?? "thumbnail";
   const img = variant.src ?? path.join(dir, `${name}-src.jpg`);
   if (!variant.src) await drawImage(`${prompt}, YouTube thumbnail, 16:9`, img, { width: 1280, height: 720, seed: variant.seed ?? 42, refs: variant.refs });
   const out = path.join(dir, `${name}.jpg`);
-  const draw = BURN_TEXT ? blastFilter(text, variant.layout) : "";
+  const draw = BURN_TEXT ? blastFilter(text, variant.layout, undefined, variant.palette) : "";
   await ffmpeg(["-i", img, "-vf", `${LOGO_CROP}scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720:(iw-ow)/2:(ih-oh)*0.3,eq=contrast=1.12:saturation=1.25,unsharp=5:5:0.8${draw}`, "-q:v", "2", out]);
+  return out;
+}
+
+/**
+ * Chuyện đời: vẽ 3 thumbnail (a đối đầu, b cận mặt cầm đồ vật, c đảo chiều) — lưu thumb-a/b/c.jpg như quy ước kênh tiên hiệp.
+ * Chữ thumbnail ép về ≤ 4 từ / 16 ký tự; chữ lặp ý tiêu đề chỉ cảnh báo. Phương án vẽ lỗi thì bỏ qua phương án đó.
+ */
+/** Seed gốc và bước giữa các phương án thumbnail chuyện đời (mỗi phương án một seed để ảnh khác nhau). */
+const LIFE_THUMB_SEED = 55;
+const THUMB_SEED_STEP = 101;
+
+type LifeThumbnailsInput = { dir: string; m: Awaited<ReturnType<typeof videoMeta>>; number: number; title: string; log: (t: string) => void };
+
+async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string }[]> {
+  const text = clampLifeThumbText(o.m.thumbnailText);
+  if (thumbRepeatsTitle(text, o.title)) o.log(`Chữ thumbnail "${text}" lặp ý tiêu đề — nên đổi sang mặt khác của chuyện`);
+  const prompts = lifeThumbPrompts(o.m as Parameters<typeof lifeThumbPrompts>[0]);
+  const palette = blastPaletteFor(o.number);
+  const out: { id: ThumbId; file: string }[] = [];
+  for (const [i, id] of THUMB_IDS.entries()) {
+    try {
+      const file = await thumbnail(o.dir, `${prompts[id]}, ${LIFE_THUMB_STYLE[id]}, ${o.m.characterLook}`, text, { name: thumbFile(id).replace(/\.jpg$/, ""), seed: LIFE_THUMB_SEED + i * THUMB_SEED_STEP, layout: THUMB_LAYOUT[id], palette });
+      out.push({ id, file });
+    } catch (e) {
+      if (e instanceof QuotaExhaustedError) throw e;
+      console.warn(`⚠ Thumbnail ${id.toUpperCase()} lỗi:`, e instanceof Error ? e.message : e);
+    }
+  }
   return out;
 }
 
@@ -1136,15 +1178,19 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     const m = await cached(path.join(dir, `meta-v2${tag}.json`), () => videoMeta(s, c, seo?.text, trendHints));
     track.model("agent", textProvider().lastModel);
     // vidIQ chấm điểm tiêu đề gốc + 2 phương án (đều theo khuôn giật tít) → lấy tiêu đề điểm cao nhất.
-    // Chuyện đời: tiêu đề truyện do chủ kênh đặt sẵn theo khuôn kênh — dùng nguyên (AI hay bịa chi tiết không có trong truyện).
+    // Chuyện đời: tiêu đề truyện (do dàn ý đặt theo khuôn kênh) là phương án 1, cộng 2 phương án AI trung thành với dàn ý;
+    // có vidIQ thì chấm điểm chọn cao nhất, không thì lấy tiêu đề truyện (lifeTitleOptions/pickLifeTitle — life-title.ts).
+    // Không có phương án nào khác → giữ nguyên tiêu đề truyện như trước.
     let title = life ? c.title : m.title;
     let seoInfo: VideoMeta["seo"];
-    const options = (life ? [c.title] : [m.title, ...(m.titleAlternatives ?? [])]).filter(Boolean);
+    const options = life ? lifeTitleOptions(c.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
+    if (life && options.length > 1) title = pickLifeTitle(options.map((t) => ({ title: t, score: null })));
     if (process.env.VIDIQ_API_KEY && options.length > 1) {
       const scores = await cached(path.join(dir, "vidiq-titles-v2.json"), () => scoreTitles(options));
       const all = options.map((t, i) => ({ title: t, score: scores?.[i] ?? null }));
       if (all.some((x) => x.score != null)) {
-        const best = chooseTitle(all);
+        const lifePick = life ? pickLifeTitle(all) : null;
+        const best = lifePick ? { title: lifePick, score: all.find((x) => x.title === lifePick)?.score ?? null } : chooseTitle(all);
         title = best.title;
         seoInfo = { titleScore: best.score, titleOptions: all, keywords: searchKeywords };
         track.log("agent", `vidIQ chấm tiêu đề: ${all.map((x) => `${x.score ?? "?"} — ${x.title}`).join(" | ")}`.slice(0, 600));
@@ -1168,7 +1214,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     const lifeTracks = life ? await lifeMusicTracks() : [];
     // Ghi công nhạc nền (bắt buộc với CC BY) — gắn sau bước tối ưu SEO để AI không xoá mất.
     const credit = life ? lifeMusicCredit(lifeTracks) : music ? musicCredit(music) : "";
-    // Chuyện đời: tiêu đề luôn là tiêu đề truyện (khuôn kênh), kể cả khi bước SEO đề xuất khác.
+    // Chuyện đời: tiêu đề luôn là tiêu đề đã chọn ở trên (khuôn kênh), kể cả khi bước tối ưu SEO đề xuất khác.
     if (life) fixed.meta.title = draft.title;
     let meta: VideoMeta = credit
       ? { ...fixed.meta, description: `${fixed.meta.description}\n\n${credit}`, shortDescription: `${fixed.meta.shortDescription}\n\n${credit}` }
@@ -1295,6 +1341,8 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       }
     }
     track.finish("tts");
+    // Ghi bộ máy đã đọc (VieNeu / ivoi / Gemini) để đo chất lượng giọng theo từng video sau này.
+    meta = { ...meta, ttsEngine: ttsEngineId(engine) };
 
     // ── AI Agent: prompt ảnh từng cảnh.
     // 1 ảnh ~25s (tách ~2–3 cảnh), tối đa 30 ảnh để vừa quota Cloudflare free 1 ngày (imageCount).
@@ -1411,11 +1459,19 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     console.log("● Thumbnail");
     track.log("images", "Vẽ thumbnail");
-    const thumb = await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, m.thumbnailText).catch(async (e) => {
-      console.warn("⚠ Thumbnail AI lỗi, dùng ảnh đầu video:", e instanceof Error ? e.message : e);
-      track.warn("images", "Thumbnail AI lỗi — dùng ảnh đầu video");
-      return thumbnail(dir, "", m.thumbnailText, { src: path.join(dir, "long-img-0.jpg") });
-    });
+    // Chuyện đời: 3 phương án (đối đầu / cận mặt cầm đồ vật / khoảnh khắc đảo chiều), chữ ≤ 16 ký tự, màu chữ xoay theo số truyện.
+    // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
+    const lifeThumbs = life ? await lifeThumbnails({ dir, m, number: c.number, title: meta.title, log: (t) => track.warn("images", t) }) : [];
+    const thumbText = life ? clampLifeThumbText(m.thumbnailText) : m.thumbnailText;
+    const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs[0];
+    if (primary) await copyFile(primary.file, path.join(dir, "thumbnail.jpg"));
+    const thumb = primary
+      ? path.join(dir, "thumbnail.jpg")
+      : await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, thumbText).catch(async (e) => {
+          console.warn("⚠ Thumbnail AI lỗi, dùng ảnh đầu video:", e instanceof Error ? e.message : e);
+          track.warn("images", "Thumbnail AI lỗi — dùng ảnh đầu video");
+          return thumbnail(dir, "", thumbText, { src: path.join(dir, "long-img-0.jpg") });
+        });
     track.finish("images");
     // Mô tả đủ checklist vidIQ: mục lục theo mốc giọng đọc thật, link danh sách phát / chương trước, hashtag.
     const pl = await seriesPlaylist(s.id);
@@ -1429,7 +1485,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     track.log("video", "Upload file lên kho");
     // Bản có mở đầu vẫn lên kho tên long.mp4 (publish/replace đọc tên này).
     await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
-    for (const f of [...extras, thumb, metaFile]) await uploadAsset(videoId, releaseId, f);
+    for (const f of [...extras, thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
     await track.flush();
 
@@ -1454,7 +1510,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         `👉 ${WEB_URL}/videos/${videoId}`,
     );
     // Lỗi đăng không làm hỏng video đã render (publishToYoutube tự bắt lỗi → failed).
-    if (publish) await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb });
+    if (publish) await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
   } catch (e) {

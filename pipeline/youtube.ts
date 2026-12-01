@@ -73,7 +73,8 @@ export async function chooseThumbnail(_videoId: number, ytId: string, title: str
   const scores: ThumbScores = {};
   const auth = await getYoutubeAuth(await channelOfVideo(_videoId)).catch(() => null);
   const token = auth ? await accessToken(auth.refreshToken).catch(() => null) : null;
-  if (token && thumbs.length > 1) {
+  // Không có khoá vidIQ thì không chấm được: khỏi đặt từng ảnh lên video (50 unit + 25 giây mỗi ảnh) — kết quả vẫn là phương án (a).
+  if (token && thumbs.length > 1 && process.env.VIDIQ_API_KEY) {
     for (const t of thumbs) {
       try {
         await setThumbnail(token, ytId, t.file);
