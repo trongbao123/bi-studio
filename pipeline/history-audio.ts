@@ -1,30 +1,13 @@
 // Âm thanh kênh lịch sử: nhạc sử thi đổi theo đoạn (bối cảnh → hành quân → giao chiến → kết), trống trận và
 // tiếng hô ở cảnh đánh nhau, nhạc tự hạ khi có giọng. Trống/tiếng hô tổng hợp bằng ffmpeg — không vướng bản quyền.
+// Mood/nhịp (phần thuần) sống ở `src/lib/crew/history-defaults.ts`; file này chỉ thêm phần chọn file nhạc + lệnh ffmpeg.
 import path from "node:path";
 import type { Shot } from "@/lib/story/storyboard";
+import { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, musicMoodSegments, shoutBeats, type MusicMood } from "@/lib/crew/history-defaults";
 
-/**
- * Nhạc theo không khí từng đoạn — dùng lại kho nhạc Kevin MacLeod (CC BY 4.0) đã có trong repo,
- * xem `pipeline/music/README.txt`; mô tả video BẮT BUỘC ghi công.
- */
-export const HISTORY_MUSIC_MOODS = {
-  calm: ["Eastern Thought.mp3", "Ishikari Lore.mp3", "Long Note Two.mp3"],
-  march: ["Asian Drums.mp3", "Rites.mp3", "Shamanistic.mp3"],
-  battle: ["Lord of the Land.mp3", "Mystic Force.mp3", "Darkest Child.mp3"],
-  elegy: ["Heartbreaking.mp3", "Long Note Two.mp3"],
-} as const;
+export { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, shoutBeats, type MusicMood };
 
-export type MusicMood = keyof typeof HISTORY_MUSIC_MOODS;
 const MUSIC_DIR = path.resolve("pipeline/music");
-
-/** Không khí của một cảnh; cảnh cuối video luôn là nhạc kết. */
-export function moodOfShot(shot: Shot, isLast: boolean): MusicMood {
-  if (isLast) return "elegy";
-  if (shot.battles?.length) return "battle";
-  if (shot.route?.length) return "march";
-  if (shot.kind === "card" || shot.kind === "art") return "calm";
-  return "march";
-}
 
 export type MusicSegment = { file: string; mood: MusicMood; start: number; end: number };
 
@@ -34,30 +17,9 @@ const pickTrack = (mood: MusicMood, index: number) => {
   return path.join(MUSIC_DIR, files[index % files.length]);
 };
 
-/** Gộp các cảnh liền nhau cùng không khí thành một đoạn nhạc. */
+/** Gộp các cảnh liền nhau cùng không khí thành một đoạn nhạc, rồi gắn file bài hát theo thứ tự đoạn. */
 export function musicPlan(shots: Shot[]): MusicSegment[] {
-  const segments: MusicSegment[] = [];
-  shots.forEach((shot, i) => {
-    const mood = moodOfShot(shot, i === shots.length - 1);
-    const previous = segments.at(-1);
-    if (previous && previous.mood === mood) previous.end = shot.end;
-    else segments.push({ file: pickTrack(mood, segments.length), mood, start: shot.start, end: shot.end });
-  });
-  return segments;
-}
-
-/** Trống dồn mở đầu video (nhanh dần). */
-const OPENING_DRUMS = [0, 0.5, 0.9, 1.2, 1.42, 1.6];
-
-/** Mốc giây đánh trống: dồn ở đầu video + một nhịp khi vào mỗi cảnh giao chiến. */
-export function drumBeats(shots: Shot[], seconds: number): number[] {
-  const battles = shots.filter((s) => s.battles?.length).map((s) => s.start);
-  return [...OPENING_DRUMS, ...battles].filter((at) => at < seconds).sort((a, b) => a - b);
-}
-
-/** Mốc giây tiếng hô xung trận — chỉ cảnh đạo diễn đánh dấu `shout`. */
-export function shoutBeats(shots: Shot[], seconds: number): number[] {
-  return shots.filter((s) => s.sfx.includes("shout")).map((s) => s.start + 0.3).filter((at) => at < seconds);
+  return musicMoodSegments(shots).map((segment, i) => ({ ...segment, file: pickTrack(segment.mood, i) }));
 }
 
 /** Một nhịp trống: sine trầm tắt nhanh + ầm nâu (tổng hợp, không bản quyền). */
