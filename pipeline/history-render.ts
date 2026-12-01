@@ -174,6 +174,8 @@ const HISTORY_GEMINI_VOICE = "Algenib";
 const PROGRESS_EVERY = 10;
 /** Runner GitHub có 4 nhân — dựng 3 cảnh cùng lúc, chừa một nhân cho ffmpeg ghép và hệ thống. */
 const SCENE_PARALLEL_DEFAULT = 3;
+const MS_PER_SECOND = 1000;
+const MS_PER_MINUTE = 60_000;
 /** Đổi byte sang MB cho dòng log kích thước file. */
 const BYTES_PER_MB = 1_000_000;
 const SCENE_PARALLEL = Math.max(1, Number(process.env.SCENE_PARALLEL ?? SCENE_PARALLEL_DEFAULT));
@@ -348,11 +350,17 @@ async function buildHistoryVideo({ videoId, chapter, dir, track }: HistoryBuild)
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   let done = 0;
+  // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
+  const spent = new Map<string, { seconds: number; count: number }>();
+  const scenesStarted = performance.now();
   const built = await pool(shots, SCENE_PARALLEL, async (shot, i) => {
+    const sceneStarted = performance.now();
     const sceneDir = path.join(dir, `scene-${String(i).padStart(3, "0")}`);
     await mkdir(sceneDir, { recursive: true });
     const out = path.join(sceneDir, "scene.mp4");
     const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers });
+    const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
+    spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
     // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
     // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
     await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
@@ -361,11 +369,14 @@ async function buildHistoryVideo({ videoId, chapter, dir, track }: HistoryBuild)
     if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
     return { out, images: used.images };
   });
+  const byKind = [...spent].map(([kind, k]) => `${kind} ${k.count} cảnh ${(k.seconds / k.count).toFixed(1)}s/cảnh`).join(" · ");
+  log(`⏱ Dựng ${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút — ${byKind}`);
   const sceneFiles = built.map((b) => b.out);
   const images = built.flatMap((b) => b.images);
   track.finish("images");
   track.start("video");
 
+  const postStarted = performance.now();
   const body = path.join(dir, "body.mp4");
   await concatScenes(sceneFiles, path.join(dir, "scenes.txt"), body);
 
@@ -388,6 +399,7 @@ async function buildHistoryVideo({ videoId, chapter, dir, track }: HistoryBuild)
   const file = path.join(dir, "long.mp4");
   await concatScenes([coldOpen, mixed], path.join(dir, "final.txt"), file);
 
+  log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
   const measured = await duration(file);
   const blackLog = await ffmpegLog(["-i", file, "-vf", "blackdetect=d=0.6:pix_th=0.1", "-an", "-f", "null", "-"]);
   const openSeconds = openParts.reduce((n, p) => n + (p.shot.end - p.shot.start), 0);
