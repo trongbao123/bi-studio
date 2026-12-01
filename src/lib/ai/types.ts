@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { AiTask } from "./routing";
+import type { AiTask, Route } from "./routing";
 
 export interface TextRequest {
   system: string;
@@ -10,6 +10,8 @@ export interface TextRequest {
   tier?: "quality" | "cheap";
   /** Việc gì — chọn chuỗi AI theo cài đặt. Bỏ trống: suy từ `tier` (quality → viết truyện, cheap → tóm tắt). */
   task?: AiTask;
+  /** Chuỗi AI theo vai (sổ nhân sự đoàn phim) — có thì `RouterProvider` dùng chuỗi này thay `task`. */
+  routes?: Route[];
 }
 
 export interface JsonRequest<T> extends TextRequest {

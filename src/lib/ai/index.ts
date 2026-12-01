@@ -82,10 +82,15 @@ class RouterProvider implements TextProvider {
   readonly name = "router";
   lastModel?: string;
 
+  private async chainFor(req: TextRequest): Promise<Route[]> {
+    if (req.routes?.length) return req.routes.filter((r) => canRun(r.provider));
+    const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
+    return (await loadRouting())[task].filter((r) => canRun(r.provider));
+  }
+
   private async run<T>(req: TextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
     await loadSecrets();
-    const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
-    const chain = (await loadRouting())[task].filter((r) => canRun(r.provider));
+    const chain = await this.chainFor(req);
     if (!chain.length) throw new Error("Chưa có AI nào dùng được — thêm ít nhất một API key (Gemini, Claude hoặc ChatGPT).");
     let quota = 0;
     let last: unknown;
