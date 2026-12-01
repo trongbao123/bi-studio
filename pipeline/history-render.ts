@@ -13,6 +13,7 @@ import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
+import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
 import { duration, ffmpeg, ffmpegLog, memoizeAsync, pool } from "./ffmpeg";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
 import { historyAudioArgs } from "./history-audio";
@@ -143,9 +144,6 @@ export function cardShotFor(shot: Shot): Shot {
   return { ...shot, title: clipAtWord(text, FALLBACK_CARD_CHARS), subtitle: undefined };
 }
 
-/** Lệch quá ngần này giây so với giọng đọc là hỏng (hình hết trước tiếng hoặc ngược lại). */
-const MAX_LENGTH_DRIFT = 2;
-
 export type QcInput = {
   /** Độ dài giọng đọc (giây) và độ dài video đo được. */
   seconds: number;
@@ -156,16 +154,14 @@ export type QcInput = {
   images: ArtImage[];
 };
 
-/** Soát video trước khi đăng; trả danh sách lỗi (rỗng = đạt). Còn lỗi thì giữ video lại, không đăng. */
+/** Soát video trước khi đăng; trả danh sách lỗi (rỗng = đạt). Còn lỗi thì giữ video lại, không đăng. Dùng lại các hàm thuần của `machineQc` (§8.1) để lỗi thời lượng/khung đen/giấy phép ảnh ra đúng như trước khi gộp QC máy. */
 export async function historyQc({ seconds, measured, blackLog, shots, images }: QcInput): Promise<string[]> {
   const problems: string[] = [];
-  if (Math.abs(measured - seconds) > MAX_LENGTH_DRIFT)
-    problems.push(`Độ dài video ${measured.toFixed(1)} giây lệch ${Math.abs(measured - seconds).toFixed(1)} giây so với giọng đọc ${seconds.toFixed(1)} giây`);
-  if (/black_start/.test(blackLog)) problems.push(`Video có khoảng đen: ${blackLog.match(/black_start:[\d.]+/g)?.join(", ")}`);
-  for (const image of images) {
-    if (image.synthetic) continue;
-    if (!image.license || !image.url) problems.push(`Ảnh "${image.title}" thiếu giấy phép hoặc đường dẫn để ghi công`);
-  }
+  const lengthProblem = durationDriftProblem(measured, seconds);
+  if (lengthProblem) problems.push(lengthProblem.note);
+  const blackProblem = blackoutProblem(blackLog);
+  if (blackProblem) problems.push(blackProblem.note);
+  problems.push(...imageLicenseProblems(images).map((problem) => problem.note));
   if (!shots.length) problems.push("Không có cảnh nào");
   return problems;
 }

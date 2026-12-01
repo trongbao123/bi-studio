@@ -1,0 +1,4 @@
+[silencedetect @ 0x7f12a0] silence_start: 30.0
+[silencedetect @ 0x7f12a0] silence_end: 34.2 | silence_duration: 4.2
+[silencedetect @ 0x7f12a0] silence_start: 80.0
+[silencedetect @ 0x7f12a0] silence_end: 82.0 | silence_duration: 2.0
