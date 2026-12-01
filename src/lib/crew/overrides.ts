@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
-import type { ProviderId, Route } from "@/lib/ai/routing";
+import { normalizeRouteList, type Route } from "@/lib/ai/routing";
 import { CREW_ROLE_IDS, roleById, type CrewRoleId } from "./roster";
 
 /** Ghi đè theo vai: `models` thắng chuỗi AI mặc định khi không rỗng, `enabled` thắng mặc định bật/tắt của vai. */
@@ -20,10 +20,15 @@ export function crewRoutes(id: CrewRoleId, overrides: CrewOverrides): Route[] {
   return override && override.length > 0 ? override : roleById(id).models;
 }
 
-/** Vai có đang bật không: ghi đè thắng mặc định; vai không đánh dấu `optional` luôn bật trừ khi bị ghi đè tắt. */
+/**
+ * Vai có đang bật không: chỉ vai đánh dấu `optional` (§5.1) mới bật/tắt được trên trang Quy trình —
+ * vai bắt buộc (không `optional`) luôn bật, bỏ qua ghi đè `enabled` nếu có (dữ liệu cũ/sai).
+ */
 export function roleEnabled(id: CrewRoleId, overrides: CrewOverrides): boolean {
+  const role = roleById(id);
+  if (!role.optional) return true;
   const override = overrides[id]?.enabled;
-  return typeof override === "boolean" ? override : !roleById(id).optional;
+  return typeof override === "boolean" ? override : false;
 }
 
 let cache: { at: number; value: CrewOverrides } | null = null;
@@ -41,7 +46,7 @@ export async function loadCrewOverrides(fresh = false): Promise<CrewOverrides> {
 }
 
 /** Lọc dữ liệu đã lưu: bỏ vai không có trong sổ nhân sự và route sai hình dạng, giữ lại phần hợp lệ. */
-function normalizeCrewOverrides(raw: unknown): CrewOverrides {
+export function normalizeCrewOverrides(raw: unknown): CrewOverrides {
   const src = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const overrides: CrewOverrides = {};
   for (const [key, entry] of Object.entries(src)) {
@@ -49,19 +54,9 @@ function normalizeCrewOverrides(raw: unknown): CrewOverrides {
     const id = key as CrewRoleId;
     const { models, enabled } = entry as { models?: unknown; enabled?: unknown };
     const override: { models?: Route[]; enabled?: boolean } = {};
-    if (Array.isArray(models)) override.models = normalizeRoutes(models);
+    if (Array.isArray(models)) override.models = normalizeRouteList(models);
     if (typeof enabled === "boolean") override.enabled = enabled;
     if (override.models || typeof override.enabled === "boolean") overrides[id] = override;
   }
   return overrides;
-}
-
-const ALL_PROVIDER_IDS: ProviderId[] = ["anthropic", "openai", "gemini", "claude-cli", "codex-cli", "gemini-cli", "openrouter"];
-
-function normalizeRoutes(list: unknown[]): Route[] {
-  return list.flatMap((item) => {
-    const route = item as Partial<Route>;
-    if (!route || !ALL_PROVIDER_IDS.includes(route.provider as ProviderId)) return [];
-    return [{ provider: route.provider as ProviderId, model: typeof route.model === "string" ? route.model : "" }];
-  });
 }
