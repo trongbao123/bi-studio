@@ -11,7 +11,7 @@ export default function AiSettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Cài đặt AI</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight">Cài đặt AI</h1>
         <p className="mt-1 text-sm text-muted">
           Mỗi việc dùng một danh sách AI theo thứ tự ưu tiên — AI đầu lỗi, hết lượt hoặc từ chối thì tự chuyển sang AI kế tiếp.
         </p>

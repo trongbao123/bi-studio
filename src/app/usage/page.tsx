@@ -16,7 +16,7 @@ export default function UsagePage() {
   return (
     <div className="space-y-12">
       <header className="max-w-2xl space-y-2">
-        <h1 className="font-serif text-3xl font-extrabold sm:text-4xl">Hạn mức AI</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Hạn mức AI</h1>
         <p className="text-sm text-muted">Hôm nay mỗi AI đã làm bao nhiêu, còn lượt không, khi nào được làm mới — và AI nào đã làm video nào.</p>
       </header>
       <Suspense fallback={<p className="text-sm text-muted">Đang hỏi hạn mức các nguồn…</p>}>
@@ -40,7 +40,7 @@ const usd = (n: number) => `$${n < 0.1 ? n.toFixed(3) : n.toFixed(2)}`;
 function SourceMark({ s }: { s: Source }) {
   return (
     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/[.04]">
-      {s.brand ? <BrandIcon id={s.brand} size={18} /> : <ImageIcon size={17} className="text-sky-300" />}
+      {s.brand ? <BrandIcon id={s.brand} size={18} /> : <ImageIcon size={17} className="text-accent-2" />}
     </span>
   );
 }
@@ -61,7 +61,7 @@ async function Ledger() {
         <h2 id="today" className="text-lg font-semibold">
           Hôm nay
         </h2>
-        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+        <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
           {shown.map((s) => (
             <SourceRow key={s.id} s={s} day={today[s.id]} configured={Boolean(configured[s.id])} now={now} />
           ))}
@@ -72,7 +72,7 @@ async function Ledger() {
         <h2 id="week" className="text-lg font-semibold">
           7 ngày qua
         </h2>
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+        <div className="glass reveal overflow-x-auto rounded-2xl">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted">
@@ -94,10 +94,10 @@ async function Ledger() {
                       <td
                         key={d}
                         title={c?.limited ? "Hết lượt hẳn ngày này" : c?.partial ? "Có model hết lượt, chạy bằng dự phòng" : undefined}
-                        className={`px-3 py-2.5 text-right tabular-nums ${c?.limited ? "font-semibold text-seal" : c?.partial ? "text-gold" : c?.calls ? "" : "text-muted/40"}`}
+                        className={`px-3 py-2.5 text-right tabular-nums ${c?.limited ? "font-semibold text-danger" : c?.partial ? "text-gold" : c?.calls ? "" : "text-muted/40"}`}
                       >
                         {c?.calls ?? "·"}
-                        {(c?.limited || c?.partial) && <span className={`ml-1 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full ${c.limited ? "bg-seal" : "bg-gold"}`} />}
+                        {(c?.limited || c?.partial) && <span className={`ml-1 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full ${c.limited ? "bg-danger" : "bg-gold"}`} />}
                       </td>
                     );
                   })}
@@ -127,7 +127,7 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
           </span>
           <span className="col-span-3 col-start-2 row-start-2 flex items-center gap-2 text-xs sm:col-span-1 sm:col-start-auto sm:row-start-auto">
             <Lamp lamp={lamp} />
-            <span className={lamp === "limited" ? "text-seal" : lamp === "partial" ? "text-gold" : lamp === "active" ? "text-jade" : "text-muted"}>{LAMP_TEXT[lamp]}</span>
+            <span className={lamp === "limited" ? "text-danger" : lamp === "partial" ? "text-gold" : lamp === "active" ? "text-jade" : "text-muted"}>{LAMP_TEXT[lamp]}</span>
           </span>
           <span className="text-right">
             <span className="block text-xl font-semibold tabular-nums leading-none">{calls}</span>
@@ -150,8 +150,8 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
             <ul className="space-y-1.5">
               {day.models.map((m) => (
                 <li key={m.model} className="flex items-baseline justify-between gap-4">
-                  <span className="truncate font-mono text-xs text-zinc-300">{m.model}</span>
-                  <span className={`shrink-0 tabular-nums ${m.limited ? "text-seal" : ""}`}>
+                  <span className="truncate font-mono text-xs text-foreground/80">{m.model}</span>
+                  <span className={`shrink-0 tabular-nums ${m.limited ? "text-danger" : ""}`}>
                     {m.calls} {m.limited && "· hết lượt"}
                   </span>
                 </li>
@@ -178,7 +178,7 @@ async function Work() {
       <h2 id="work" className="text-lg font-semibold">
         AI nào làm video nào
       </h2>
-      <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+      <div className="glass reveal overflow-x-auto rounded-2xl">
         <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs text-muted">
@@ -197,8 +197,8 @@ async function Work() {
                   </Link>
                   <span className="block truncate text-xs text-muted">{v.seriesTitle}</span>
                 </td>
-                <td className="px-4 py-2.5 font-mono text-xs text-zinc-300">{short(v.agent)}</td>
-                <td className="px-4 py-2.5 font-mono text-xs text-zinc-300">{short(v.images)}</td>
+                <td className="px-4 py-2.5 font-mono text-xs text-foreground/80">{short(v.agent)}</td>
+                <td className="px-4 py-2.5 font-mono text-xs text-foreground/80">{short(v.images)}</td>
                 <td className="px-4 py-2.5 text-right text-xs text-muted">{STATUS[v.status] ?? v.status}</td>
               </tr>
             ))}
@@ -210,14 +210,14 @@ async function Work() {
   );
 }
 
-const BAR: Record<LimitLevel, string> = { ok: "bg-emerald-500", warn: "bg-amber-400", danger: "bg-red-500" };
+const BAR: Record<LimitLevel, string> = { ok: "bg-jade", warn: "bg-gold", danger: "bg-danger" };
 const fmt = (n: number) => n.toLocaleString("vi-VN");
 const vnDateTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 function LimitMark({ brand }: { brand: LimitBrand }) {
   const box = "grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/[.04]";
-  if (brand === "vidiq") return <span className={box}><TrendingUp size={17} className="text-sky-300" /></span>;
-  if (brand === "github") return <span className={box}><Workflow size={17} className="text-sky-300" /></span>;
+  if (brand === "vidiq") return <span className={box}><TrendingUp size={17} className="text-accent-2" /></span>;
+  if (brand === "github") return <span className={box}><Workflow size={17} className="text-accent-2" /></span>;
   return (
     <span className={box}>
       <BrandIcon id={brand} size={18} />
@@ -233,13 +233,13 @@ function WindowBar({ w, now }: { w: LimitWindow; now: Date }) {
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-xs">
-        <span className="truncate font-mono text-zinc-300">{w.label}</span>
+        <span className="truncate font-mono text-foreground/80">{w.label}</span>
         <span className="tabular-nums">
           {amount}
           {w.percent != null && w.used != null && w.total != null && <span className="text-muted"> · {w.percent}%</span>}
         </span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-valuenow={w.percent ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label={w.label}>
+      <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={w.percent ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label={w.label}>
         {w.percent != null && <div className={`h-full rounded-full ${BAR[level]}`} style={{ width: `${w.percent}%` }} />}
       </div>
       {reset && <p className="text-[11px] text-muted">Làm mới {vnDateTime(w.resetsAt!)} · {untilText(reset, now)}</p>}
@@ -283,7 +283,7 @@ async function Limits() {
       <h2 id="limits" className="text-lg font-semibold">
         Hạn mức
       </h2>
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+      <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
         {rows.map((r) => (
           <LimitCard key={r.id} row={r} now={now} />
         ))}

@@ -1,6 +1,6 @@
 /** Khối xám nhấp nháy dùng cho loading.tsx — hiện ngay khi bấm chuyển trang, trước khi dữ liệu về. */
 export function Bone({ className = "" }: { className?: string }) {
-  return <div aria-hidden className={`animate-pulse rounded-lg bg-white/[.06] ${className}`} />;
+  return <div aria-hidden className={`animate-pulse rounded-lg bg-gradient-to-r from-white/[.04] via-white/[.09] to-white/[.04] ${className}`} />;
 }
 
 /** Tiêu đề trang + dòng mô tả. */
@@ -31,7 +31,7 @@ export function TileGridBones({ count = 8, ratio = "aspect-video", cols = "sm:gr
 /** Các hàng danh sách (hạn mức, chương…). */
 export function RowBones({ count = 6 }: { count?: number }) {
   return (
-    <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card" aria-busy>
+    <div className="divide-y divide-border glass overflow-hidden rounded-2xl" aria-busy>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="flex items-center gap-4 p-4">
           <Bone className="h-9 w-9 shrink-0" />
@@ -51,7 +51,7 @@ export function FlowSkeleton() {
   const card = <Bone className="h-[68px] w-[200px] rounded-2xl" />;
   return (
     <div className="flex h-full flex-col" aria-busy>
-      <div className="flex items-center gap-3 border-b border-border bg-[#111115] px-5 py-3">
+      <div className="flex items-center gap-3 border-b border-border bg-surface-1 px-5 py-3">
         <Bone className="h-9 w-9 rounded-xl" />
         <div className="space-y-2">
           <Bone className="h-3 w-52" />
@@ -59,7 +59,7 @@ export function FlowSkeleton() {
         </div>
       </div>
       <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_450px]">
-        <div className="relative flex flex-col items-center justify-center gap-5 overflow-hidden bg-[#0f0f13] py-6">
+        <div className="relative flex flex-col items-center justify-center gap-5 overflow-hidden py-6">
           {card}
           {card}
           {card}
@@ -70,7 +70,7 @@ export function FlowSkeleton() {
           </div>
           {card}
         </div>
-        <div className="hidden space-y-4 border-l border-border bg-[#141418] p-6 lg:block">
+        <div className="hidden space-y-4 border-l border-border bg-surface-1 p-6 lg:block">
           <div className="flex items-center gap-3">
             <Bone className="h-11 w-11 rounded-xl" />
             <div className="flex-1 space-y-2">

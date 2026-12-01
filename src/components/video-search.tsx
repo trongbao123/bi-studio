@@ -26,7 +26,7 @@ export function VideoSearch() {
 
   return (
     <div className="relative w-full sm:w-72" role="search">
-      <Search size={16} className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${pending ? "animate-pulse text-sky-400" : "text-muted"}`} />
+      <Search size={16} className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${pending ? "animate-pulse text-accent-2" : "text-muted"}`} />
       <input
         value={value}
         onChange={(e) => {
@@ -35,7 +35,7 @@ export function VideoSearch() {
           timer.current = setTimeout(() => push(e.target.value), 300);
         }}
         placeholder="Tìm chương, tên truyện, số chương…"
-        className="w-full rounded-full border border-border bg-card py-2 pl-9 pr-4 text-sm outline-none placeholder:text-muted focus:border-zinc-500"
+        className="w-full rounded-full glass py-2 pl-9 pr-4 text-sm outline-none placeholder:text-muted focus:border-accent-2"
       />
     </div>
   );

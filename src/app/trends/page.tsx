@@ -11,7 +11,7 @@ export default function TrendsPage() {
   return (
     <div className="space-y-10">
       <header className="max-w-2xl space-y-2">
-        <h1 className="font-serif text-3xl font-extrabold sm:text-4xl">Xu hướng</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Xu hướng</h1>
         <p className="text-sm text-muted">
           AI quét YouTube ngách truyện audio tu tiên / tiên hiệp / huyền huyễn ở Việt Nam (vidIQ, 30 ngày gần nhất). Kết quả tự đưa vào dàn ý chương và tiêu đề / thumbnail trong 7 ngày.
         </p>
@@ -31,7 +31,7 @@ async function Report() {
   const i = data?.insights;
   return (
     <>
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">
+      <section className="flex flex-wrap items-center justify-between gap-4 glass reveal rounded-2xl p-5">
         <p className="text-sm text-muted">
           {data ? `Quét lần cuối: ${vnTime(data.scannedAt)}` : "Chưa quét lần nào."} Tự quét tối đa 1 lần/ngày, mỗi lần ~45 credit vidIQ.
         </p>
@@ -49,7 +49,7 @@ async function Report() {
           <Block title="Chủ đề nóng">
             <ul className="grid gap-3 sm:grid-cols-2">
               {i.hotTopics.map((t) => (
-                <li key={t.topic} className="space-y-1 rounded-xl border border-border bg-card p-4 text-sm">
+                <li key={t.topic} className="glass reveal space-y-1 rounded-2xl p-4 text-sm">
                   <b>{t.topic}</b>
                   <p className="text-muted">{t.why}</p>
                   <p className="text-xs text-muted/80">{t.evidence}</p>
@@ -74,7 +74,7 @@ async function Report() {
           <Block title="Từ khóa đang lên">
             <ul className="flex flex-wrap gap-2">
               {i.risingKeywords.map((k) => (
-                <li key={k.keyword} title={k.note} className="rounded-full border border-border bg-card px-3 py-1 text-sm">
+                <li key={k.keyword} title={k.note} className="glass rounded-full px-3 py-1 text-sm">
                   {k.keyword}
                   {k.note && <span className="ml-2 text-xs text-muted">{k.note}</span>}
                 </li>
@@ -121,7 +121,7 @@ function List({ items, ordered }: { items: string[]; ordered?: boolean }) {
 function Videos({ list }: { list: TrendVideo[] }) {
   if (!list.length) return <p className="text-sm text-muted">Chưa có dữ liệu.</p>;
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+    <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
       {list.map((v) => (
         <li key={v.url ?? v.title} className="flex items-center gap-4 p-3">
           {v.thumbnail ? (

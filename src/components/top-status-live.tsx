@@ -35,8 +35,8 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
     <div className="flex w-full items-center gap-4">
       <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
         {r ? (
-          <Link href={`/videos/${r.id}`} className="inline-flex max-w-full items-center gap-2 rounded-full bg-sky-500/10 px-3 py-1 text-sky-200 hover:bg-sky-500/15">
-            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400" />
+          <Link href={`/videos/${r.id}`} className="inline-flex max-w-full items-center gap-2 rounded-full bg-accent-2/10 px-3 py-1 text-accent-2 hover:bg-accent-2/15">
+            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent-2" />
             <span className="truncate">
               Đang render chương {r.number}
               {r.live ? ` · ${r.live}` : ""}
@@ -65,7 +65,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
           </Link>
         )}
       </div>
-      <Link href="/usage" aria-label="Xem hạn mức AI" className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-card/70 px-1.5 py-1 hover:border-zinc-600">
+      <Link href="/usage" aria-label="Xem hạn mức AI" className="flex shrink-0 items-center gap-1 rounded-full glass px-1.5 py-1 hover:border-accent/40">
         {lamps.map((l) => (
           <span
             key={l.key}
@@ -84,7 +84,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
         ))}
       </Link>
       {showViews && channelStat && (
-        <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 text-xs text-muted sm:flex" title="Tổng lượt xem kênh · cập nhật mỗi phút (YouTube trễ vài phút)">
+        <span className="hidden shrink-0 items-center gap-1.5 rounded-full glass px-3 py-1 text-xs text-muted sm:flex" title="Tổng lượt xem kênh · cập nhật mỗi phút (YouTube trễ vài phút)">
           <Eye size={13} />
           <AnimatedCount value={channelStat.views} className="text-foreground" />
         </span>
@@ -94,7 +94,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
         target="_blank"
         rel="noopener noreferrer"
         title={channel ? `Mở kênh ${channel} trên YouTube` : "Mở kênh YouTube (chưa kết nối để tự đăng)"}
-        className="hidden shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 text-xs hover:border-red-500/50 hover:text-white md:flex"
+        className="hidden shrink-0 items-center gap-1.5 rounded-full glass px-3 py-1 text-xs hover:border-danger/50 hover:text-white md:flex"
       >
         <BrandIcon id="youtube" size={14} />
         <span className={channel ? "" : "text-muted"}>{channel ?? "Chưa kết nối"}</span>

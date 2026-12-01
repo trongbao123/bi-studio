@@ -8,7 +8,7 @@ export type FacebookPageStatus = { channel: string; pageName: string; pageId: st
 /** Kết nối Page Facebook cho kênh: dán user token từ Graph API Explorer, server đổi ra token Page không hết hạn. */
 export function FacebookConnect({ connected }: { connected: FacebookPageStatus[] }) {
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <section className="glass reveal space-y-3 rounded-2xl p-5">
       <div>
         <h2 className="font-semibold">Facebook Page</h2>
         <p className="text-xs text-muted">

@@ -2,8 +2,8 @@
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <div className="card space-y-3">
-      <h1 className="text-lg font-bold text-accent">Có lỗi</h1>
+    <div className="card glow-ring space-y-3">
+      <h1 className="text-xl font-extrabold tracking-tight text-danger">Có lỗi</h1>
       <p className="text-sm">{error.message || "Lỗi không rõ."}</p>
       <button type="button" onClick={reset} className="btn-secondary">
         Thử lại

@@ -19,7 +19,7 @@ export default function HomePage() {
     <div className="space-y-14">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-3xl font-extrabold sm:text-4xl">Xưởng truyện</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Xưởng truyện</h1>
           <Suspense fallback={<p className="mt-2 h-5" />}>
             <Counters />
           </Suspense>
@@ -32,7 +32,7 @@ export default function HomePage() {
 
       <section className="space-y-5">
         <div className="flex items-baseline justify-between">
-          <h2 className="text-lg font-semibold">Truyện của kênh</h2>
+          <h2 className="text-lg font-bold tracking-tight">Truyện của kênh</h2>
           <Link href="/series/new" className="text-sm text-muted hover:text-foreground">
             Tạo truyện mới
           </Link>
@@ -44,7 +44,7 @@ export default function HomePage() {
 
       <section className="space-y-5">
         <div className="flex items-baseline justify-between">
-          <h2 className="text-lg font-semibold">Video gần đây</h2>
+          <h2 className="text-lg font-bold tracking-tight">Video gần đây</h2>
           <Link href="/videos" className="text-sm text-muted hover:text-foreground">
             Xem tất cả
           </Link>
@@ -66,16 +66,16 @@ async function Counters() {
   const c = await counters(await viewChannel());
   const items = [
     [c.drafts, "chương chờ duyệt", "text-gold"],
-    [c.rendering, "video đang làm", "text-sky-300"],
+    [c.rendering, "video đang làm", "text-accent-2"],
     [c.ready, "video chờ đăng", "text-foreground"],
     [c.scheduled, "đã lên lịch YouTube", "text-jade"],
     [c.published, "đã đăng", "text-muted"],
   ] as const;
   return (
     <p className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
-      {items.map(([n, label, tone]) => (
-        <span key={label}>
-          <b className={`text-base font-semibold ${tone}`}>{n}</b> {label}
+      {items.map(([n, label, tone], idx) => (
+        <span key={label} className="reveal" style={{ "--i": idx } as React.CSSProperties}>
+          <b className={`tabular text-lg font-extrabold ${tone}`}>{n}</b> {label}
         </span>
       ))}
     </p>
@@ -90,7 +90,7 @@ async function Todo() {
   return (
     <section className="grid gap-4 lg:grid-cols-2">
       {drafts.length > 0 && (
-        <div className="rounded-xl border border-gold/30 bg-gold/[.04] p-5">
+        <div className="glass reveal rounded-2xl !border-gold/30 p-5">
           <h2 className="mb-3 flex items-center gap-2 font-semibold text-gold">
             <FileClock size={18} /> Chương chờ bạn duyệt
           </h2>
@@ -109,8 +109,8 @@ async function Todo() {
         </div>
       )}
       {broken.length > 0 && (
-        <div className="rounded-xl border border-red-500/30 bg-red-500/[.04] p-5">
-          <h2 className="mb-3 flex items-center gap-2 font-semibold text-red-400">
+        <div className="glass reveal rounded-2xl !border-danger/40 p-5" style={{ "--i": 1 } as React.CSSProperties}>
+          <h2 className="mb-3 flex items-center gap-2 font-semibold text-danger">
             <CircleAlert size={18} /> Video cần xem lại
           </h2>
           <ul className="divide-y divide-border/70">
@@ -121,7 +121,7 @@ async function Todo() {
                     <span>
                       {b.seriesTitle} · chương {b.chapterNo}
                     </span>
-                    <span className="shrink-0 text-xs text-red-400">{b.status === "failed" ? "Render lỗi" : "Upload lỗi"}</span>
+                    <span className="shrink-0 text-xs text-danger">{b.status === "failed" ? "Render lỗi" : "Upload lỗi"}</span>
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-muted">{(b.status === "failed" ? b.error : b.uploadError) ?? ""}</span>
                 </Link>
@@ -138,7 +138,7 @@ async function Covers() {
   const list = await cachedSeriesCards(await viewChannel());
   if (!list.length)
     return (
-      <div className="rounded-xl border border-dashed border-border p-10 text-center">
+      <div className="glass rounded-2xl !border-dashed p-10 text-center">
         <p className="mb-4 text-muted">Chưa có truyện nào. Viết một ý tưởng, AI dựng story bible cho bạn.</p>
         <Link href="/series/new" className="btn-primary">
           Tạo truyện đầu tiên
@@ -147,9 +147,9 @@ async function Covers() {
     );
   return (
     <ul className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-      {list.map((s) => (
+      {list.map((s, i) => (
         <li key={s.id}>
-          <SeriesCover s={s} />
+          <SeriesCover s={s} index={i} />
         </li>
       ))}
     </ul>
@@ -164,9 +164,9 @@ async function RecentVideos() {
     <>
       <LiveRefresh initial={stats.metaAt} />
       <ul className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-4">
-        {list.map((v) => (
+        {list.map((v, i) => (
           <li key={v.id}>
-            <VideoTile v={v} snapshot={stats.videos} />
+            <VideoTile v={v} snapshot={stats.videos} index={i} />
           </li>
         ))}
       </ul>
@@ -179,9 +179,9 @@ async function UsageToday() {
   await connection();
   const rows = (await db().select().from(aiUsage).where(eq(aiUsage.day, quotaDay())).orderBy(desc(aiUsage.calls))).filter((r) => !r.model.startsWith("_"));
   return (
-    <section className="space-y-4 border-t border-border pt-8">
+    <section className="glass reveal space-y-4 rounded-2xl p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">AI đã dùng hôm nay</h2>
+        <h2 className="text-lg font-bold tracking-tight">AI đã dùng hôm nay</h2>
         <Link href="/usage" className="text-sm text-muted hover:text-foreground">
           Xem hạn mức
         </Link>
@@ -198,7 +198,7 @@ async function UsageToday() {
                   {brand ? <BrandIcon id={brand} size={16} /> : <span className="h-4 w-4" />}
                   <span className="truncate">{r.model}</span>
                 </span>
-                <span className={r.limited ? "text-red-400" : "text-muted"}>
+                <span className={`tabular ${r.limited ? "text-danger" : "text-muted"}`}>
                   {r.calls} lượt{r.limited ? ", hết quota" : ""}
                 </span>
               </li>

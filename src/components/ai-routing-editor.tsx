@@ -100,10 +100,10 @@ function RouteList({
           return (
             <li
               key={i}
-              className={`flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-[#12131a] p-2.5 md:flex-nowrap ${missing?.(r.provider) ? "opacity-60" : ""}`}
+              className={`flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface-1 p-2.5 md:flex-nowrap ${missing?.(r.provider) ? "opacity-60" : ""}`}
             >
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
-                {BRAND[r.provider] ? <BrandIcon id={BRAND[r.provider]} size={18} /> : <ImageIcon size={17} className="text-sky-300" />}
+                {BRAND[r.provider] ? <BrandIcon id={BRAND[r.provider]} size={18} /> : <ImageIcon size={17} className="text-accent-2" />}
               </span>
               <select
                 value={r.provider}
@@ -260,7 +260,7 @@ export function AiRoutingEditor({
         </ul>
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
           Kết nối hoặc đăng nhập lại Claude + ChatGPT: chạy trên máy bạn{" "}
-          <code className="rounded bg-white/[.06] px-1.5 py-0.5 text-zinc-200">
+          <code className="rounded bg-white/[.06] px-1.5 py-0.5 text-foreground">
             {LOGIN_CMD}
           </code>
           <CopyButton text={LOGIN_CMD} label="Copy lệnh" /> — chỉ cần bấm Cho
@@ -348,7 +348,7 @@ export function AiRoutingEditor({
         />
       </section>
 
-      <div className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-w-3xl items-center gap-3 rounded-xl border border-border bg-card/95 p-3 shadow-[0_12px_40px_rgba(0,0,0,.5)] backdrop-blur lg:left-[calc(248px+2.5rem)]">
+      <div className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-w-3xl items-center gap-3 glass rounded-xl p-3 shadow-[0_12px_40px_rgba(0,0,0,.5)] backdrop-blur lg:left-[calc(248px+2.5rem)]">
         <button
           type="button"
           disabled={!dirty || saving}
@@ -364,7 +364,7 @@ export function AiRoutingEditor({
           {saving ? "Đang lưu…" : "Lưu cài đặt"}
         </button>
         {result.error && (
-          <span className="text-sm text-red-400">{result.error}</span>
+          <span className="text-sm text-danger">{result.error}</span>
         )}
         {result.ok && <span className="text-sm text-jade">{result.ok}</span>}
         {!result.ok && !result.error && (
@@ -403,7 +403,7 @@ function PlanCard({
   note?: string;
 }) {
   return (
-    <li className="space-y-2 rounded-xl border border-border bg-card p-4">
+    <li className="space-y-2 glass rounded-2xl p-4">
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.04]">
           <BrandIcon id={brand} size={22} />
@@ -415,7 +415,7 @@ function PlanCard({
           </span>
         ) : check ? (
           <span
-            className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${check.ok ? "bg-jade/15 text-jade" : "bg-red-500/15 text-red-300"}`}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${check.ok ? "bg-jade/15 text-jade" : "bg-danger/15 text-danger"}`}
           >
             {check.ok ? "Đã kết nối" : "Lỗi"}
           </span>
@@ -440,7 +440,7 @@ function PlanCard({
 
 const SOURCE: Record<string, [string, string]> = {
   web: ["Đã lưu", "bg-jade/15 text-jade"],
-  env: ["Từ biến môi trường", "bg-sky-400/10 text-sky-300"],
+  env: ["Từ biến môi trường", "bg-accent-2/10 text-accent-2"],
 };
 
 /** Một ô key: trạng thái (không lộ key), dán key mới, xoá key đã lưu, gọi thử với AI. */
@@ -458,13 +458,13 @@ function SecretCard({
   const provider = providerOf(k.env);
   const tag = status.source ? SOURCE[status.source] : null;
   return (
-    <li className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <li className="space-y-3 glass rounded-2xl p-4">
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.04]">
           {k.brand ? (
             <BrandIcon id={k.brand} size={22} />
           ) : k.env.startsWith("VIDIQ") ? (
-            <TrendingUp size={20} className="text-emerald-300" />
+            <TrendingUp size={20} className="text-jade" />
           ) : (
             <KeyRound size={20} />
           )}
@@ -533,7 +533,7 @@ function SecretCard({
           </ActionForm>
         )}
       </div>
-      {res.error && <p className="text-xs text-red-400">{res.error}</p>}
+      {res.error && <p className="text-xs text-danger">{res.error}</p>}
       {res.ok && <p className="text-xs text-jade">{res.ok}</p>}
     </li>
   );
