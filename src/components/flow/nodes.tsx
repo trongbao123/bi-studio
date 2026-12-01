@@ -32,7 +32,7 @@ export function NodeIcon({ id, brand, size = 30 }: { id: string; brand?: BrandId
 
 const BORDER: Record<CardState, string> = {
   done: "border-emerald-600/80",
-  run: "node-glow border-sky-400",
+  run: "node-glow border-accent-2",
   error: "border-red-500 shadow-[0_0_0_5px_rgba(239,68,68,.12)]",
   quota: "border-amber-400/80 shadow-[0_0_0_5px_rgba(251,191,36,.10)]",
   wait: "border-[#34343e] opacity-70",
@@ -77,7 +77,7 @@ export function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
   return (
     <div className="node-enter group relative cursor-pointer" style={{ width: CARD_WIDTH, animationDelay: `${(data.row ?? 0) * STAGGER_MS}ms` }}>
       <div
-        className={`relative flex flex-col gap-2 rounded-2xl border-2 bg-gradient-to-br from-[#24242b] to-[#18181e] p-3 shadow-[0_8px_22px_rgba(0,0,0,.5)] transition-transform group-hover:-translate-y-0.5 ${BORDER[view.state]} ${ring(data.selected)}`}
+        className={`relative flex flex-col gap-2 rounded-2xl border-2 glass p-3 shadow-[0_8px_22px_rgba(0,0,0,.5)] transition-transform group-hover:-translate-y-0.5 ${BORDER[view.state]} ${ring(data.selected)}`}
       >
         <div className="flex items-center gap-2">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[.06]">

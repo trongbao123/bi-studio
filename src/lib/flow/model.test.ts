@@ -263,3 +263,10 @@ describe("thẻ Clip động (Kaggle)", () => {
     expect(buildFlow(d).cards.i2v).toMatchObject({ state: "done", subtitle: "xong (5/6 clip)", metrics: ["5/6 clip", "GPU 14 phút"] });
   });
 });
+
+describe("status lạ", () => {
+  it("buildFlow không nổ khi status ngoài enum", () => {
+    const d = data({ status: "weird" as unknown as FlowData["video"]["status"] });
+    expect(() => buildFlow(d)).not.toThrow();
+  });
+});

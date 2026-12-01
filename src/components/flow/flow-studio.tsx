@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { rerenderAction } from "@/app/actions";
+import { BrandMark } from "@/components/brand-mark";
 import { ActionForm } from "@/components/action-form";
 import { MAIN_ORDER, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
 import { buildFlow, formatSlot, formatTime, isStale, STATUS_LABEL, TITLES, type CardId, type CardView, type FlowData, type Issue, type NodeId } from "@/lib/flow/model";
@@ -196,7 +197,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
   const [selected, setSelected] = useState<CardId>(() => firstOpen(cards));
   const v = data.video;
-  const [label, tone] = STATUS_LABEL[v.status];
+  const [label, tone] = STATUS_LABEL[v.status] ?? ["?", "bg-zinc-700/60 text-zinc-200"];
   const logLines: LogLine[] = [
     ...recentLog(data).map((l) => ({ at: formatTime(l.at).slice(0, 5), text: l.text })),
     ...(v.status === "failed" && v.error ? [{ at: "", text: v.error.slice(0, 500), tone: "error" as const }] : []),
@@ -253,12 +254,8 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-[#111115] px-5 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          <Link
-            href="/videos"
-            aria-label="Về danh sách video"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-red-500 to-fuchsia-700 text-sm font-black text-white shadow-[0_4px_14px_rgba(239,68,68,.35)]"
-          >
-            魔
+          <Link href="/videos" aria-label="Về danh sách video" className="shrink-0">
+            <BrandMark size={36} />
           </Link>
           <div className="min-w-0">
             <p className="truncate text-sm text-muted">
