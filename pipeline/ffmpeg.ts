@@ -4,6 +4,8 @@ import { promisify } from "node:util";
 import { parseIntegratedLufs } from "./still";
 
 const run = promisify(execFile);
+/** Trần dữ liệu ffmpeg trả về qua stdout/stderr. */
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
 const FFPROBE = process.env.FFPROBE ?? "ffprobe";
 
@@ -13,6 +15,17 @@ export async function ffmpeg(args: string[]) {
   } catch (e) {
     const err = e as { stderr?: string; message: string };
     throw new Error(`ffmpeg lỗi: ${(err.stderr || err.message).slice(-1500)}`);
+  }
+}
+
+/** Chạy ffmpeg và trả về dữ liệu nhị phân ở stdout (`-f rawvideo -`) — để đọc điểm ảnh, không ghi file. */
+export async function ffmpegBytes(args: string[]): Promise<Buffer> {
+  try {
+    const { stdout } = await run(FFMPEG, ["-hide_banner", "-v", "error", ...args], { maxBuffer: MAX_OUTPUT_BYTES, encoding: "buffer" });
+    return stdout;
+  } catch (e) {
+    const err = e as { stderr?: Buffer | string; message: string };
+    throw new Error(`ffmpeg lỗi: ${String(err.stderr || err.message).slice(-1500)}`);
   }
 }
 

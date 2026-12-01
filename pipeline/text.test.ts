@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toWav } from "./tts";
-import { alignSentenceEnds, cuesForChunk, cuesForSegment, packChunks, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize } from "./text";
+import { alignSentenceEnds, cuesForChunk, cuesForSegment, packChunks, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss } from "./text";
 
 describe("pipeline text", () => {
   it("tách câu và gom khối theo độ dài", () => {
@@ -90,5 +90,36 @@ describe("cuesForSegment", () => {
   });
   it("câu chỉ chạm mép 0,05s thì bỏ", () => {
     expect(cuesForSegment([{ start: 0, end: 5.03, text: "a" }], 5, 10)).toEqual([]);
+  });
+});
+
+describe("chia cue phụ đề cho video lịch sử (cue ≤ 48 chữ, ngắt ở cụm ý)", () => {
+  const long = "Nhưng trong thành Thăng Long, chủ soái quân Thanh Tôn Sĩ Nghị đang ngủ say sau những ngày ăn mừng chiến thắng.";
+  const cues = cuesForChunk([long], 0, 8, 48);
+
+  it("không cue nào dài hơn giới hạn và ghép lại đủ chữ", () => {
+    expect(cues.length).toBeGreaterThan(1);
+    for (const cue of cues) expect(cue.text.length).toBeLessThanOrEqual(48);
+    expect(cues.map((c) => c.text).join(" ")).toBe(long);
+  });
+
+  it("ưu tiên ngắt sau dấu phẩy, không bỏ lửng \"…Tôn Sĩ Nghị đang\"", () => {
+    expect(cues[0].text.endsWith(",")).toBe(true);
+    expect(cues[0].text).not.toMatch(/\bđang$/);
+  });
+
+  it("chia cân: không để dòng sau chỉ còn một chữ lẻ", () => {
+    const parts = cuesForChunk(["Cánh Vân Nam, Quý Châu do Ô Đại Kinh chỉ huy, đi qua ải Bạch Mã, xuống tới Tuyên Quang."], 0, 6, 48);
+    for (const p of parts) expect(p.text.split(" ").length).toBeGreaterThan(2);
+  });
+
+  it("cue ngắn hơn giới hạn thì giữ nguyên", () => {
+    expect(cuesForChunk(["Câu ngắn."], 0, 2, 48).map((c) => c.text)).toEqual(["Câu ngắn."]);
+  });
+
+  it("toAss: lề ngang chỉnh được (8% mỗi bên), mặc định 70", () => {
+    const o = { width: 1920, height: 1080, fontSize: 64, marginV: 100 };
+    expect(toAss(cues, { ...o, marginH: 154 })).toContain(",154,154,100,1");
+    expect(toAss(cues, o)).toContain(",70,70,100,1");
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
 import type { Shot } from "@/lib/story/storyboard";
-import { historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import { cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
 
 const shot = (o: Partial<Shot> & { kind: Shot["kind"] }): Shot => ({ from: 0, to: 1, start: 0, end: 5, camera: "hold", sfx: [], ...o });
 const art = (o: Partial<ArtImage> = {}): ArtImage => ({ file: "a.jpg", title: "File:A.jpg", url: "u", license: "Public domain", artist: "X", synthetic: false, ...o });
@@ -92,5 +92,30 @@ describe("kiểm tra video trước khi đăng", () => {
 
   it("ảnh tư liệu thiếu ghi công → báo lỗi", async () => {
     expect((await historyQc({ ...ok, images: [art({ license: "" })] })).join(" ")).toMatch(/ghi công|giấy phép/i);
+  });
+});
+
+describe("thẻ chữ lùi cấp luôn có chữ (video #10094: thẻ đỏ trống)", () => {
+  it("tranh hỏng, đạo diễn không viết title → thẻ lấy lời đọc làm tiêu đề, cắt ở ranh giới từ", async () => {
+    const r = renderers({ findArt: vi.fn(async () => []), drawArt: vi.fn(async () => { throw new Error("hết lượt"); }) });
+    await pickSceneRenderer({
+      shot: shot({ kind: "art", artQuery: "Tây Sơn", narration: "Họ bị đói khát đến bảy ngày đêm mới tới được ải Nam Quan." }),
+      places: new Map(), dir: "d", out: "o.mp4", renderers: r,
+    });
+    const card = (r.card as ReturnType<typeof vi.fn>).mock.calls[0][0].shot as Shot;
+    expect(card.title && card.title.length).toBeGreaterThan(0);
+    expect(card.title!.length).toBeLessThanOrEqual(42);
+    expect("Họ bị đói khát đến bảy ngày đêm mới tới được ải Nam Quan.").toContain(card.title!);
+  });
+
+  it("bản đồ thiếu toạ độ → thẻ lấy tên địa danh đầu tuyến", () => {
+    expect(cardShotFor(shot({ kind: "map", places: ["Cao Bằng, Việt Nam", "Long Châu, Trung Quốc"] })).title).toBe("Cao Bằng");
+  });
+
+  it("đã có title thì giữ nguyên; không có chữ nào thì không bịa", () => {
+    const own = shot({ kind: "card", title: "1789" });
+    expect(cardShotFor(own)).toBe(own);
+    const none = shot({ kind: "art" });
+    expect(cardShotFor(none)).toBe(none);
   });
 });

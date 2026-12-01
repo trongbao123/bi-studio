@@ -28,19 +28,32 @@ const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 /** Chữ trong drawtext: ffmpeg hiểu `:` là ngăn tham số, `\` là thoát, `'` là ngoặc. */
 const escapeText = (s: string) => s.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\u2019").replace(/%/g, "\\%");
 
-/** Chuỗi filter dựng một thẻ chữ (tách riêng để test không cần chạy ffmpeg). */
+/** Ước bề rộng một chữ so với cỡ chữ (serif đậm, có dấu) và phần bề ngang khung tiêu đề được phép chiếm. */
+const GLYPH_WIDTH_RATIO = 0.62;
+const TITLE_MAX_WIDTH_RATIO = 0.86;
+const TITLE_MAX_WIDTH = CARD_W * TITLE_MAX_WIDTH_RATIO;
+
+/** Cỡ chữ tiêu đề: tiêu đề dài thì co lại cho vừa khung thay vì tràn mép. */
+export const cardTitleSize = (title: string) => Math.min(TITLE_SIZE, Math.floor(TITLE_MAX_WIDTH / (Math.max(1, [...title].length) * GLYPH_WIDTH_RATIO)));
+
+/**
+ * Chuỗi filter dựng một thẻ chữ (tách riêng để test không cần chạy ffmpeg).
+ * Không có tiêu đề thì KHÔNG vẽ vệt cọ — vệt đỏ trơn không chữ là lỗi thấy ở video #10094 (thẻ lùi cấp từ cảnh tranh/bản đồ).
+ */
 export function cardFilterGraph(shot: Shot): string {
   const seconds = Math.max(0.5, shot.end - shot.start);
-  const title = shot.title ?? "";
-  const parts = [
-    `color=c=${PAPER}:s=${CARD_W}x${CARD_H}:d=${seconds}:r=${CARD_FPS}`,
-    "noise=alls=6:allf=t",
-    `drawbox=x=(iw-${BRUSH_W})/2:y=ih/2-70:w='${BRUSH_W}*min(1,t/${BRUSH_SWEEP_SECONDS})':h=${BRUSH_H}:color=${BRUSH}@0.92:t=fill`,
-    `drawtext=fontfile='${filterPath(FONT_SERIF)}':text='${escapeText(title)}':fontsize=${TITLE_SIZE}:fontcolor=${TITLE_COLOR}:x=(w-tw)/2:y=h/2-text_h/2-10:alpha='min(1,max(0,(t-${TITLE_IN})/${FADE_SECONDS}))'`,
-  ];
-  if (shot.subtitle) {
+  const title = shot.title?.trim() ?? "";
+  const parts = [`color=c=${PAPER}:s=${CARD_W}x${CARD_H}:d=${seconds}:r=${CARD_FPS}`, "noise=alls=6:allf=t"];
+  if (title) {
     parts.push(
-      `drawtext=fontfile='${filterPath(FONT_SANS)}':text='${escapeText(shot.subtitle)}':fontsize=${SUBTITLE_SIZE}:fontcolor=${SUBTITLE_COLOR}:x=(w-tw)/2:y=h/2+90:alpha='min(1,max(0,(t-${SUBTITLE_IN})/${FADE_SECONDS}))'`,
+      `drawbox=x=(iw-${BRUSH_W})/2:y=ih/2-70:w='${BRUSH_W}*min(1,t/${BRUSH_SWEEP_SECONDS})':h=${BRUSH_H}:color=${BRUSH}@0.92:t=fill`,
+      `drawtext=fontfile='${filterPath(FONT_SERIF)}':text='${escapeText(title)}':fontsize=${cardTitleSize(title)}:fontcolor=${TITLE_COLOR}:x=(w-tw)/2:y=h/2-text_h/2-10:alpha='min(1,max(0,(t-${TITLE_IN})/${FADE_SECONDS}))'`,
+    );
+  }
+  if (shot.subtitle) {
+    const y = title ? "h/2+90" : "(h-text_h)/2";
+    parts.push(
+      `drawtext=fontfile='${filterPath(FONT_SANS)}':text='${escapeText(shot.subtitle)}':fontsize=${SUBTITLE_SIZE}:fontcolor=${SUBTITLE_COLOR}:x=(w-tw)/2:y=${y}:alpha='min(1,max(0,(t-${SUBTITLE_IN})/${FADE_SECONDS}))'`,
     );
   }
   parts.push("vignette=PI/4.5", "format=yuv420p");
