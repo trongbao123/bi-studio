@@ -138,6 +138,10 @@ function labelSvg(label: PlacedLabel) {
 <text x="${(x + LABEL_OFFSET_X).toFixed(1)}" y="${(labelY + LABEL_BASELINE).toFixed(1)}" font-family="Be Vietnam Pro" font-weight="700" font-size="${size}" fill="${MAP_PALETTE.label}" stroke="${MAP_PALETTE.labelInk}" stroke-width="${LABEL_STROKE}" paint-order="stroke">${escapeXml(name)}</text></g>`;
 }
 
+/** Điểm nằm trong vùng an toàn [-W, 2W] × [-H, 2H] — ngoài vùng này resvg có thể panic với group có opacity. */
+const insideFrameMargin = (x: number, y: number) =>
+  Number.isFinite(x) && Number.isFinite(y) && x >= -MAP_W && x <= 2 * MAP_W && y >= -MAP_H && y <= 2 * MAP_H;
+
 function burstSvg(x: number, y: number, k: number) {
   const r = 26 + 46 * k;
   const points = Array.from({ length: 16 }, (_, j) => {
@@ -181,12 +185,15 @@ export function mapFrameSvg({ shot, places, shapes, t, sprites, base }: MapFrame
   });
   const labels = layoutLabels(visible).map(labelSvg).join("");
 
+  // Chỉ trận NẰM TRÊN tuyến: khung chỉ ôm `known`, trận ngoài tuyến (geocode lệch) bị chiếu ra xa ngoài khung —
+  // resvg-js 2.6.2 panic (abort cả process) khi group có opacity nằm trọn ngoài vùng 2× khung (run 46604338259).
   const bursts = (shot.battles ?? [])
-    .filter((name) => places.has(name))
+    .filter((name) => known.includes(name))
     .map((name) => {
       const at = curve ? curve.marks[known.indexOf(name)] ?? 0 : 0;
       if (drawn < at) return "";
       const [x, y] = project(places.get(name)!.lon, places.get(name)!.lat);
+      if (!insideFrameMargin(x, y)) return "";
       return burstSvg(x, y, clamp01((drawn - at) / 0.18));
     })
     .join("");

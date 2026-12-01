@@ -50,6 +50,12 @@ describe("khung hình cảnh bản đồ", () => {
     expect(mapFrameSvg({ ...frame(shot.end), shot: { ...shot, battles: [] } })).not.toContain("data-burst");
   });
 
+  it("trận ngoài tuyến (geocode lệch xa) không vẽ — tránh resvg panic abort cả run (run 46604338259)", () => {
+    const far = new Map([...places, ["Đống Đa, Hà Nội", { lat: 16, lon: 108 }]]);
+    const svg = mapFrameSvg({ ...frame(shot.end), places: far, shot: { ...shot, battles: ["Đống Đa, Hà Nội"] } });
+    expect(svg).not.toContain("data-burst");
+  });
+
   it("lính giấy chỉ hiện khi có sprite, và nhúng bằng ảnh", () => {
     expect(mapFrameSvg(frame(3))).not.toContain("<image");
     const withSprite = mapFrameSvg({ ...frame(3), sprites: { infantry: "data:image/png;base64,AAA" } });
