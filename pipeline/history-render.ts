@@ -19,7 +19,7 @@ import { isEngineUnavailable, narrate, narratorEngines, type Narration } from ".
 import { artCredits, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { renderMapScene } from "./scene-map";
-import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget } from "./scene-terrain";
+import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
 import { toAss } from "./text";
 
@@ -155,10 +155,24 @@ export type RendererSetup = { videoId: number; era: string; side: string; topicT
 
 /** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). */
 function realRenderers(setup: RendererSetup): SceneRenderers {
-  const budget = terrainBudget();
-  const runOnKaggle = stopAfterFailure(kaggleTerrainJob({ videoId: setup.videoId, log: setup.log }), (reason) =>
-    setup.log(`Tắt cảnh 3D cho cả video sau lần Kaggle hỏng đầu tiên (${reason}) — các cảnh sau dùng bản đồ 2D`),
-  );
+  // Chuỗi cảnh 3D: three.js → (TERRAIN_KAGGLE_FALLBACK=1) Kaggle → false (bản đồ 2D) → thẻ chữ. Mỗi engine một ngân sách + một cầu dao.
+  const threeRun = {
+    engine: "three" as const,
+    budget: threeTerrainBudget(),
+    renderThree: stopAfterFailure(threeTerrainJob({ log: setup.log }), (reason) => setup.log(`Tắt cảnh 3D three.js cho cả video sau lần hỏng đầu tiên (${reason}) — các cảnh sau lùi engine kế/bản đồ 2D`), "three.js"),
+  };
+  const kaggleRun = {
+    engine: "kaggle" as const,
+    budget: terrainBudget(),
+    runOnKaggle: stopAfterFailure(kaggleTerrainJob({ videoId: setup.videoId, log: setup.log }), (reason) =>
+      setup.log(`Tắt cảnh 3D cho cả video sau lần Kaggle hỏng đầu tiên (${reason}) — các cảnh sau dùng bản đồ 2D`),
+    ),
+  };
+  const terrainRuns: Record<TerrainEngine, typeof threeRun | typeof kaggleRun> = { three: threeRun, kaggle: kaggleRun };
+  const terrain: SceneRenderers["terrain"] = async (o) => {
+    for (const engine of terrainEngines()) if (await renderTerrainScene({ ...o, ...terrainRuns[engine] })) return true;
+    return false;
+  };
   // Lính giấy vẽ MỘT lần cho cả video, để ở thư mục gốc: trước đây mỗi cảnh một thư mục riêng nên cảnh nào
   // cũng trượt cache và gọi AI vẽ lại (Codex vài phút/ảnh) — hàng trăm cảnh bản đồ là hàng giờ đốt không công.
   const infantrySprite = memoizeAsync(() =>
@@ -170,7 +184,7 @@ function realRenderers(setup: RendererSetup): SceneRenderers {
       }),
   );
   return {
-    terrain: ({ shot, places, dir, out }) => renderTerrainScene({ shot, places, dir, out, budget, runOnKaggle }),
+    terrain,
     map: async ({ shot, places, dir, out }) => {
       const infantry = await infantrySprite();
       await renderMapScene({ shot, places, sprites: infantry ? { infantry } : {}, dir, out });
