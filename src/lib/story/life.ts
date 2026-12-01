@@ -82,6 +82,9 @@ export const lifeIsFinalPart = (written: number, target = LIFE_TARGET_WORDS) => 
  */
 export const LIFE_OPENING_WORDS = 450;
 export const LIFE_OPENING_RULES = [
+  // Số liệu YouTube Studio video #10090 (18–30/11/2026): mất 42% người xem trong 40 giây đầu, 66% sau 2 phút — người ta bấm vì
+  // cảnh trong tiêu đề nhưng 40 giây đầu lại kể lý lịch. Đoạn kết giữ người TỐT hơn video khác (+13%), nên lỗi nằm ở mở đầu.
+  "~120 từ đầu (40 giây đầu) phải DIỄN NGAY cảnh mà tiêu đề video hứa (vd tiêu đề 'mẹ bị con dâu đuổi khỏi nhà' → mở bằng chính lúc bị đuổi: ai nói gì, làm gì), ở thì hiện tại, có thoại — không vòng vo, không giới thiệu nhân vật trước.",
   "Câu đầu tiên dưới 25 từ, tự hiểu được khi nghe riêng, và là một cú sốc: phản bội, mất mát, bí mật, câu nói tàn nhẫn hoặc kết cục bất ngờ. KHÔNG mở bằng tuổi, tên, quê, nghề, hoàn cảnh gia đình, thời tiết hay tả cảnh.",
   "Trong ~80 từ đầu (10–30 giây) có một câu nói rõ điều tôi đang bị đe doạ mất / điều đang bị đặt cược, và 1–2 câu THOẠI Ở THÌ HIỆN TẠI (đang diễn ra, rõ ai nói với ai).",
   "Từ ~80 tới ~350 từ: Ở LẠI trong cảnh hiện tại và đẩy xung đột leo thang bằng hành động + thoại. CẤM khối tiểu sử (tên + tuổi + nghề + lương / hoàn cảnh gia đình kể một mạch) và CẤM hồi tưởng / kể lùi quá khứ trước từ ~350. Tuổi, nghề, hoàn cảnh chỉ lồng qua thoại hoặc hành động, mỗi lần tối đa 1 câu.",

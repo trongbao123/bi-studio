@@ -120,3 +120,11 @@ describe("chỗ chạy biên tập viên", () => {
     expect(shouldPolishOpening({})).toBe(true);
   });
 });
+
+describe("chấm mở đầu theo lời hứa của tiêu đề", () => {
+  it("có title thì prompt chấm kèm tiêu đề; không có thì như cũ", async () => {
+    const { reviewPrompt, XIANXIA_OPENING_CHECK } = await import("./editor");
+    expect(reviewPrompt("mở đầu", { ...XIANXIA_OPENING_CHECK, title: "Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà" }).prompt).toContain("Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà");
+    expect(reviewPrompt("mở đầu", XIANXIA_OPENING_CHECK).prompt).not.toContain("Tiêu đề video");
+  });
+});

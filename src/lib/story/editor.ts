@@ -17,7 +17,8 @@ export type OpeningLint = (opening: string) => string[];
  * Bộ luật chấm mở đầu theo thể loại: luật đánh số + vai biên tập viên.
  * `openingWords` = số từ đầu bị chấm (mặc định OPENING_WORDS); `lint` = kiểm tra máy chạy cùng lượt chấm của AI (không đạt = viết lại).
  */
-export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; lint?: OpeningLint };
+/** `title`: tiêu đề video — có thì biên tập viên chấm cả luật "mở đầu diễn đúng cảnh tiêu đề hứa". */
+export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; lint?: OpeningLint; title?: string };
 
 /** Lỗi cần sửa của đoạn mở đầu: số thứ tự luật AI chấm trượt + lỗi kiểm tra máy. */
 export type OpeningFailures = { rules: number[]; lint: readonly string[] };
@@ -56,7 +57,7 @@ export const reviewSchema = z.object({
 export function reviewPrompt(opening: string, check: OpeningCheck = XIANXIA_OPENING_CHECK): Prompt {
   return {
     system: check.editor,
-    prompt: `Chấm đoạn mở đầu chương dưới đây theo từng luật (đánh số từ 0). Chỉ đạt khi đúng TẤT CẢ.\n\n${check.rules.map((r, i) => `${i}. ${r}`).join("\n")}\n\n# Đoạn mở đầu\n${opening}`,
+    prompt: `Chấm đoạn mở đầu chương dưới đây theo từng luật (đánh số từ 0). Chỉ đạt khi đúng TẤT CẢ.\n\n${check.rules.map((r, i) => `${i}. ${r}`).join("\n")}${check.title ? `\n\n# Tiêu đề video (người xem bấm vào vì câu này)\n${check.title}` : ""}\n\n# Đoạn mở đầu\n${opening}`,
   };
 }
 
