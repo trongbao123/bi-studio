@@ -2,7 +2,7 @@
 // lính giấy (sprite do Codex vẽ) chạy ở đầu mũi tên. Tông TRẦM — không rực như kênh tham chiếu.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Resvg } from "@resvg/resvg-js";
+import { Resvg, renderAsync } from "@resvg/resvg-js";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import { boxFor, loadShapes, pathData, projector, type MapShapes } from "./geo-base";
@@ -229,6 +229,9 @@ ${shot.subtitle ? `<g opacity="${captionIn.toFixed(2)}"><rect x="${MAP_W / 2 - 5
 
 export type MapScene = { shot: Shot; places: Map<string, GeoPoint>; sprites: Partial<Record<SpriteKind, string>>; dir: string; out: string };
 
+/** Số khung vẽ trước của một cảnh bản đồ (mỗi khung RGBA 1080p ~8 MB). */
+const FRAMES_IN_FLIGHT = 4;
+
 /** Font cho resvg — không dùng font hệ thống để khung giống nhau trên mọi máy. */
 const MAP_FONTS = ["pipeline/fonts/BeVietnamPro-Bold.ttf", "pipeline/fonts/PlayfairDisplay-Black.ttf"];
 
@@ -256,13 +259,20 @@ export async function renderMapScene({ shot, places, sprites, dir, out }: MapSce
     "-filter_complex", "[0:v][1:v]overlay=format=auto:shortest=1,format=yuv420p[v]",
     "-map", "[v]", "-frames:v", String(count), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out,
   ]);
+  // renderAsync vẽ trên nhóm luồng libuv, không chặn luồng JS: các cảnh chạy song song (pool ở history-render) mới thật sự
+  // song song, và mỗi cảnh vẽ trước FRAMES_IN_FLIGHT khung trong lúc ffmpeg nén. Ghi vẫn đúng thứ tự khung.
+  // base "" = chỉ lớp chuyển động; nền đã nằm trong base.png.
+  const draw = (i: number) => renderAsync(mapFrameSvg({ shot, places, shapes, sprites, base: "", t: shot.start + i / MAP_FPS }), opts);
+  const inFlight: Promise<{ pixels: Buffer }>[] = [];
   try {
+    for (let i = 0; i < Math.min(FRAMES_IN_FLIGHT, count); i++) inFlight.push(draw(i));
     for (let i = 0; i < count; i++) {
-      // base "" = chỉ lớp chuyển động; nền đã nằm trong base.png.
-      const svg = mapFrameSvg({ shot, places, shapes, sprites, base: "", t: shot.start + i / MAP_FPS });
-      await encoder.write(new Resvg(svg, opts).render().pixels);
+      const frame = await inFlight.shift()!;
+      if (i + FRAMES_IN_FLIGHT < count) inFlight.push(draw(i + FRAMES_IN_FLIGHT));
+      await encoder.write(frame.pixels);
     }
   } catch (e) {
+    await Promise.allSettled(inFlight);
     encoder.abort();
     throw e;
   }
