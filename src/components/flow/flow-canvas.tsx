@@ -1,16 +1,15 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Background, BackgroundVariant, Controls, MiniMap, PanOnScrollMode, ReactFlow, ReactFlowProvider, useNodesState, useStore, useReactFlow, type Edge, type Node } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, PanOnScrollMode, ReactFlow, ReactFlowProvider, useNodesState, useStore, useReactFlow, type Edge, type Node } from "@xyflow/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useTransition } from "react";
 import { resetFlowLayoutAction, saveFlowLayoutAction } from "@/app/actions";
 import { edgeTone, TREE_EDGES } from "@/lib/flow/edges";
-import { CARD_HEIGHT, CARD_WIDTH, defaultPositions, MAIN_ORDER, ROW_OF, subKey, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
+import { CARD_HEIGHT, CARD_WIDTH, defaultPositions, MAIN_ORDER, ROW_OF, STAGES, subKey, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
 import type { CardId, CardView } from "@/lib/flow/model";
-import { stageRects, type StageRect } from "@/lib/flow/stages";
 import { subOffset, type SubView } from "@/lib/flow/subnodes";
 import { edgeTypes } from "./flow-edge";
-import { nodeTypes, STATE_COLOR } from "./nodes";
+import { nodeTypes } from "./nodes";
 
 /** Khung nhìn ôm cả cây: chừa lề 6%, không phóng quá 100%. */
 const FIT = { padding: 0.06, minZoom: 0.3, maxZoom: 1 } as const;
@@ -32,12 +31,19 @@ function defaultSubPosition(subs: SubView[], id: string, horizontal: boolean): P
   return subOffset(siblings.findIndex((x) => x.id === id), CARD_WIDTH, horizontal, siblings.length);
 }
 
+/** Thẻ bỏ qua không vẽ trên sơ đồ (vẫn mở được từ dòng "Bỏ qua" ở màn các bước). */
+const isMainHidden = (cards: Record<CardId, CardView>, id: CardId) => cards[id].state === "skip";
+
+/** Chip chỉ hiện cho thẻ đang chọn — mặc định sơ đồ chỉ có các thẻ chính. */
+const isSubHidden = (cards: Record<CardId, CardView>, sub: SubView, selected: CardId) => sub.parent !== selected || isMainHidden(cards, sub.parent);
+
 function buildNodes(cards: Record<CardId, CardView>, subs: SubView[], layout: Record<CanvasNodeId, Pos>, subLayout: Record<string, Pos>, selected: CardId, orientation: Orientation): Node[] {
   const horizontal = orientation === "h";
   const main: Node[] = MAIN_ORDER.map((id) => ({
     id,
     type: "card",
     position: layout[id],
+    hidden: isMainHidden(cards, id),
     data: { view: cards[id], selected: id === selected, row: ROW_OF[id], horizontal },
   }));
   // Node con gắn parentId nên đi theo thẻ cha khi kéo; vị trí tương đối với thẻ cha, kéo riêng được và lưu dưới khoá `sub:<id>`.
@@ -45,14 +51,15 @@ function buildNodes(cards: Record<CardId, CardView>, subs: SubView[], layout: Re
     id: view.id,
     type: "sub",
     parentId: view.parent,
+    hidden: isSubHidden(cards, view, selected),
     position: subLayout[subKey(view.id)] ?? defaultSubPosition(subs, view.id, horizontal),
     data: { view, row: ROW_OF[view.parent], horizontal },
   }));
   return [...main, ...children];
 }
 
-function buildEdges(cards: Record<CardId, CardView>, subs: SubView[]): Edge[] {
-  const chain: Edge[] = TREE_EDGES.map(([from, to]) => ({
+function buildEdges(cards: Record<CardId, CardView>, subs: SubView[], selected: CardId): Edge[] {
+  const chain: Edge[] = TREE_EDGES.filter(([from, to]) => !isMainHidden(cards, from) && !isMainHidden(cards, to)).map(([from, to]) => ({
     id: `e-${from}-${to}`,
     source: from,
     sourceHandle: "out",
@@ -60,7 +67,7 @@ function buildEdges(cards: Record<CardId, CardView>, subs: SubView[]): Edge[] {
     type: "flow",
     data: { tone: edgeTone(from, to, cards) },
   }));
-  const dotted: Edge[] = subs.map((x) => ({
+  const dotted: Edge[] = subs.filter((x) => !isSubHidden(cards, x, selected)).map((x) => ({
     id: `s-${x.id}`,
     source: x.parent,
     sourceHandle: "tools",
@@ -71,47 +78,18 @@ function buildEdges(cards: Record<CardId, CardView>, subs: SubView[]): Edge[] {
   return [...chain, ...dotted];
 }
 
-/** Màu từng giai đoạn (r,g,b) — tím nội dung, cyan giọng & ảnh, vàng dựng, jade đăng. */
-const STAGE_TINT: Record<StageRect["id"], string> = { content: "124,92,255", assets: "34,211,238", build: "212,168,75", publish: "79,209,165" };
-
-/**
- * Dải giai đoạn nằm SAU canvas (React Flow trong suốt): theo cùng phép biến đổi pan/zoom của khung nhìn, chỉ là vài thẻ div nên pan/zoom vẫn mượt.
- * Nhãn giữ cỡ chữ đọc được khi thu nhỏ (bù ngược theo zoom, tối đa 2×).
- */
-const Lanes = memo(function Lanes({ rects, horizontal }: { rects: StageRect[]; horizontal: boolean }) {
+/** Nhãn nhỏ của từng giai đoạn đặt phía trên thẻ đầu của giai đoạn — không có hộp nền. Giữ cỡ chữ đọc được khi thu nhỏ (bù ngược theo zoom, tối đa 2×). */
+const StageLabels = memo(function StageLabels({ labels }: { labels: { id: string; text: string; x: number; y: number }[] }) {
   const [tx, ty, zoom] = useStore((s) => s.transform);
-  const label = Math.min(13 / zoom, horizontal ? 26 : 17);
+  const size = Math.min(11 / zoom, 22);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       <div style={{ transform: `translate(${tx}px, ${ty}px) scale(${zoom})`, transformOrigin: "0 0" }}>
-        {rects.map((r) => {
-          const tint = STAGE_TINT[r.id];
-          // Dọc: nhãn xoay đứng sát mép trái dải (không bị dây từ trên xuống cắt ngang); ngang: nhãn nằm trên đầu dải.
-          const place = horizontal ? { left: 22, top: 14 } : { left: 14, top: "50%", writingMode: "vertical-rl" as const, transform: "translateY(-50%) rotate(180deg)" };
-          return (
-            <div
-              key={r.id}
-              className="absolute rounded-[28px]"
-              style={{
-                left: r.x,
-                top: r.y,
-                width: r.w,
-                height: r.h,
-                border: `1px solid rgba(${tint},.16)`,
-                background: `linear-gradient(${horizontal ? 180 : 90}deg, rgba(${tint},.09), rgba(${tint},.012) ${horizontal ? 70 : 55}%)`,
-              }}
-            >
-              {/* Vệt sáng trôi chậm qua đầu dải (CSS, tắt khi giảm chuyển động). */}
-              <span className="absolute inset-x-0 top-0 h-11 overflow-hidden rounded-t-[28px]" aria-hidden>
-                <i className="lane-sheen block h-full w-1/4" style={{ background: `linear-gradient(90deg, transparent, rgba(${tint},.16), transparent)`, animationDelay: `${r.index * -2.2}s` }} />
-              </span>
-              <span className="absolute flex items-center gap-2 whitespace-nowrap font-semibold uppercase tracking-[.16em]" style={{ ...place, fontSize: label, color: `rgba(${tint},.9)` }}>
-                <i className="block rounded-full" style={{ width: label * 0.5, height: label * 0.5, background: `rgb(${tint})`, boxShadow: `0 0 10px rgba(${tint},.7)` }} />
-                {String(r.index + 1).padStart(2, "0")} · {r.label}
-              </span>
-            </div>
-          );
-        })}
+        {labels.map((l) => (
+          <span key={l.id} className="absolute whitespace-nowrap font-medium uppercase tracking-[.14em] text-zinc-500" style={{ left: l.x, top: l.y, fontSize: size }}>
+            {l.text}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -146,11 +124,18 @@ export default function FlowCanvas(props: CanvasProps) {
 
 function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCount, orientation, onPick }: CanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(buildNodes(cards, subs, layout, subLayout, selected, orientation));
-  const edges = useMemo(() => buildEdges(cards, subs), [cards, subs]);
-  // Dải giai đoạn theo vị trí thật của các thẻ chính (chỉ đổi khi có thẻ dời chỗ).
-  const mainPositions = nodes.filter((n) => !n.parentId).map((n) => `${n.id}:${n.position.x},${n.position.y}`).join("|");
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- khoá chuỗi mainPositions đã đại diện cho vị trí các thẻ chính
-  const lanes = useMemo(() => stageRects(Object.fromEntries(nodes.filter((n) => !n.parentId).map((n) => [n.id, n.position])) as Record<CanvasNodeId, Pos>, orientation), [mainPositions, orientation]);
+  const edges = useMemo(() => buildEdges(cards, subs, selected), [cards, subs, selected]);
+  // Nhãn giai đoạn theo vị trí thật của các thẻ chính còn hiện (chỉ đổi khi có thẻ dời chỗ).
+  const mainPositions = nodes.filter((n) => !n.parentId && !n.hidden).map((n) => `${n.id}:${n.position.x},${n.position.y}`).join("|");
+  const labels = useMemo(() => {
+    const at = new Map(nodes.filter((n) => !n.parentId && !n.hidden).map((n) => [n.id, n.position]));
+    return STAGES.flatMap((st, i) => {
+      const ps = st.cards.flatMap((id) => at.get(id) ?? []);
+      if (!ps.length) return [];
+      return [{ id: st.id, text: `${String(i + 1).padStart(2, "0")} · ${st.label}`, x: Math.min(...ps.map((p) => p.x)), y: Math.min(...ps.map((p) => p.y)) - 30 }];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- khoá chuỗi mainPositions đã đại diện cho vị trí các thẻ chính
+  }, [mainPositions]);
   const { setCenter, getNode, getNodes, getZoom, fitView } = useReactFlow();
   const [, startTransition] = useTransition();
   // useNodesState chỉ lấy giá trị đầu — dữ liệu mới từ server (render lại, đã đăng, polling) phải đẩy vào node, giữ nguyên vị trí.
@@ -162,6 +147,15 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
       }),
     );
   }, [cards, subs, setNodes]);
+
+  // Thẻ bỏ qua và chip của thẻ không được chọn thì ẩn (kể cả khi dữ liệu mới đổi trạng thái).
+  useEffect(() => {
+    setNodes((ns) => ns.map((n) => {
+      const sub = subs.find((x) => x.id === n.id);
+      const hidden = sub ? isSubHidden(cards, sub, selected) : isMainHidden(cards, n.id as CardId);
+      return n.hidden === hidden ? n : { ...n, hidden };
+    }));
+  }, [cards, subs, selected, setNodes]);
 
   // Chọn thẻ: camera trượt mượt tới thẻ, giữ zoom hiện tại nhưng không nhỏ hơn FOCUS_MIN_ZOOM.
   const lastFocusAt = useRef(0);
@@ -228,9 +222,8 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
 
   return (
     <div className="relative h-full w-full">
-      {/* Nền: quầng accent + vignette, rồi dải giai đoạn — cả hai nằm SAU thẻ và không bắt chuột. */}
-      <div className="flow-vignette pointer-events-none absolute inset-0" aria-hidden />
-      <Lanes rects={lanes} horizontal={orientation === "h"} />
+      {/* Nhãn giai đoạn nằm SAU thẻ và không bắt chuột. */}
+      <StageLabels labels={labels} />
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -264,18 +257,8 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
       proOptions={{ hideAttribution: true }}
       style={{ background: "transparent" }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={24} size={1.4} color="rgba(148,163,255,.2)" bgColor="transparent" />
+      <Background variant={BackgroundVariant.Dots} gap={28} size={1.2} color="rgba(148,163,255,.07)" bgColor="transparent" />
       <Controls showInteractive={false} position="bottom-left" />
-      <MiniMap
-        pannable
-        zoomable
-        position="bottom-right"
-        className="flow-minimap"
-        maskColor="rgba(6,7,11,.72)"
-        nodeBorderRadius={6}
-        nodeStrokeWidth={0}
-        nodeColor={(n) => (n.type === "sub" ? "transparent" : STATE_COLOR[(n.data as { view: CardView }).view.state])}
-      />
     </ReactFlow>
     </div>
   );
