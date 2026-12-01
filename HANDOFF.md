@@ -11,8 +11,10 @@ Resume: `git pull` trên `main`. Mọi nhánh đã merge (trừ `spike/framepack
 | **GPU migration** (`2ecb520`) | Plan + số đo: `docs/superpowers/plans/2026-12-01-gpu-migration.md`. TTS VieNeu trên Kaggle (RTF 6,97×), dựng video dài torch+NVENC 2×T4 (~165 fps, 90' ≈ 20' GPU, SSIM 0,958), log `⏱` từng bước |
 | OpenRouter dự phòng viết truyện | Gemma 4 31B free (50 lượt/ngày), đã chèn vào `ai_routing.story` sau 2 route Claude |
 
-## Biến repo đang bật (rollback = xoá biến)
-`TTS_HOST=kaggle`, `RENDER_ENGINE=kaggle`, `RENDER_FALLBACK=local` (repo còn public → Kaggle lỗi thì dựng CPU như cũ). Khi chuyển private: xoá `RENDER_FALLBACK` (lỗi → video về queued).
+## Biến repo — ĐÃ TẮT LẠI 02/12 01:30 VN
+Đã xoá `TTS_HOST`, `RENDER_ENGINE` (chỉ còn `RENDER_FALLBACK=local`, vô hại khi không bật Kaggle). Lý do: lần chạy thật đầu (#20, run 46645694685) kernel dựng `mts-render-run-mx4scvuk` đứng **queued 60 phút không được cấp GPU** → lùi CPU → video 102' quá timeout 355'. Kernel thử tí hon `mts-spike-run-mx4z86wh` (chỉ in phần cứng) đẩy 17:34 UTC cũng **queued >55 phút**. Quota GPU còn dư (50'/30h, refresh 05/12), không có kernel nào đang chiếm slot. → Kaggle không cấp GPU cho tài khoản lúc đó (hàng đợi/hạn chế phía Kaggle), chưa rõ nguyên nhân.
+Trước khi bật lại: (1) kiểm kernel thử chạy được (`pnpm exec tsx --env-file=.env.local scripts/kaggle-spike.mts --only hardware`), (2) sửa render-kaggle/tts-kaggle: còn `queued` quá ~10 phút thì bỏ (lùi CPU sớm hoặc video về queued), đừng chờ 60 phút, (3) bật lại `TTS_HOST=kaggle`, `RENDER_ENGINE=kaggle`.
+Số đo #20: vẽ 80 ảnh Codex 97 phút (12:43→14:20 UTC) — phần tốn phút Actions lớn nhất sau khi dời dựng.
 
 ## Đang chạy lúc rời máy
 - Run 46645694685: video #20 (102') — LẦN CHẠY THẬT ĐẦU của TTS+dựng trên Kaggle. Đọc log `⏱` / "TTS Kaggle" để lấy số phút thật. Lần trước #20 chết timeout 355' ở bước ghép CPU.
