@@ -1,3 +1,35 @@
+# HANDOFF — 2026-12-01 tối (đổi máy)
+
+Resume: `git pull` trên `main`. Mọi nhánh đã merge (trừ `spike/framepack` cũ).
+
+## Hôm nay đã lên `main`
+| Việc | Ghi chú |
+|---|---|
+| UI Select tự thiết kế + bớt viền (`4a647a2`) | Đã deploy Vercel |
+| Fix resvg panic bản đồ (`c513bf2`) | Trận geocode lệch ngoài tuyến → abort cả run (46604338259) |
+| Fix hình video lịch sử (`b8db4c7`) | Bản đồ zoom ≥2°, sprite giữ alpha, thẻ chữ không còn thanh đỏ trống, phụ đề 48 ký tự chia đều, prompt ảnh bắt đúng bối cảnh (cấm đồ châu Âu) |
+| **GPU migration** (`2ecb520`) | Plan + số đo: `docs/superpowers/plans/2026-12-01-gpu-migration.md`. TTS VieNeu trên Kaggle (RTF 6,97×), dựng video dài torch+NVENC 2×T4 (~165 fps, 90' ≈ 20' GPU, SSIM 0,958), log `⏱` từng bước |
+| OpenRouter dự phòng viết truyện | Gemma 4 31B free (50 lượt/ngày), đã chèn vào `ai_routing.story` sau 2 route Claude |
+
+## Biến repo đang bật (rollback = xoá biến)
+`TTS_HOST=kaggle`, `RENDER_ENGINE=kaggle`, `RENDER_FALLBACK=local` (repo còn public → Kaggle lỗi thì dựng CPU như cũ). Khi chuyển private: xoá `RENDER_FALLBACK` (lỗi → video về queued).
+
+## Đang chạy lúc rời máy
+- Run 46645694685: video #20 (102') — LẦN CHẠY THẬT ĐẦU của TTS+dựng trên Kaggle. Đọc log `⏱` / "TTS Kaggle" để lấy số phút thật. Lần trước #20 chết timeout 355' ở bước ghép CPU.
+- Run 46651906165: video lịch sử #10000 (54') dựng lại bằng code đã fix hình. #10094 (24,7') là bản dựng từ kịch bản cũ — bỏ.
+
+## Việc tiếp
+1. Kiểm 2 run trên (thời lượng, phụ đề, bản đồ, thẻ chữ, sprite) — xem vài khung.
+2. P3: đo phút Actions 7 ngày (`gh api .../actions/runs` cộng `run_duration_ms`), mục tiêu ≤1.600/tháng. Vượt → P4 (song song Short/thumbnail khi chờ kernel; async callback Kaggle→Vercel). Mac KHÔNG bật → không dựa runner Mac.
+3. P6: chuyển repo private theo checklist trong plan.
+4. Mở đầu chuyện đời: repolish 13 video #7–#19 xong nhưng biên tập viên AI đánh "chưa đạt" 12/13 — chưa quyết soi luật chấm hay để vậy.
+
+## Lưu ý
+- Kaggle: CHỈ 1 tài khoản (ToS). API không huỷ được kernel.
+- Script đọc DB từ máy: đặt file trong repo (cần package `postgres`), `set -a; source .env.local`.
+
+---
+
 # HANDOFF — 2026-11-28 (đổi IDE)
 
 Resume: `git pull` trên `main`. Mọi nhánh dưới đây đã merge (trừ khi ghi "chưa").
