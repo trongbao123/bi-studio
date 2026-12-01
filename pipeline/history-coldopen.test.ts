@@ -1,6 +1,12 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Shot } from "@/lib/story/storyboard";
-import { coldOpenShots, COLD_OPEN_SECONDS, COLD_OPEN_SHOT_MAX } from "./history-coldopen";
+import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
+import { ffmpeg, ffmpegLog } from "./ffmpeg";
+import { coldOpenAudioGraph, coldOpenShots, renderColdOpen, COLD_OPEN_SECONDS, COLD_OPEN_SHOT_MAX } from "./history-coldopen";
+import { parseTruePeak } from "./qc-machine";
 
 const shot = (o: Partial<Shot> & { start: number; end: number }): Shot => ({ kind: "map", from: 0, to: 1, camera: "hold", sfx: [], ...o });
 /** Kịch bản 45 phút: 20 cảnh, vài cảnh có giao chiến. */
@@ -39,4 +45,33 @@ describe("mở đầu kiểu trailer", () => {
     const total = coldOpenShots(calm).reduce((n, s) => n + (s.end - s.start), 0);
     expect(total).toBeGreaterThanOrEqual(COLD_OPEN_SECONDS.min);
   });
+});
+
+describe("coldOpenAudioGraph — chặn đỉnh ở mức an toàn true peak (dùng chung với history-audio.ts/still.ts)", () => {
+  it("chặn đỉnh bằng TRUE_PEAK_SAFE_LIMIT, không tự bù mức ra", () => {
+    const graph = coldOpenAudioGraph([0, 0.5, 1.2]);
+    expect(graph).toContain(`alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false`);
+    expect(graph).toContain("amix=inputs=3");
+  });
+});
+
+describe("renderColdOpen (ffmpeg thật) — trống dồn không làm đỉnh âm THỰC của mở đầu vượt ngưỡng rè", () => {
+  it("dựng mở đầu từ 2 cảnh màu tổng hợp, 6 nhịp trống dồn mở đầu → true peak ≤ -1 dBTP", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "coldopen-truepeak-"));
+    const colors = ["red", "green"];
+    const parts = await Promise.all(
+      colors.map(async (color, i) => {
+        const file = path.join(dir, `scene-${i}.mp4`);
+        await ffmpeg(["-f", "lavfi", "-i", `color=c=${color}:s=320x180:d=2:r=25`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", file]);
+        return { shot: shot({ start: i, end: i + 1 }), file };
+      }),
+    );
+    const out = path.join(dir, "coldopen.mp4");
+    await renderColdOpen({ parts, dir, out });
+
+    const audioLog = await ffmpegLog(["-i", out, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"]);
+    const truePeak = parseTruePeak(audioLog);
+    expect(truePeak).not.toBeNull();
+    expect(truePeak!).toBeLessThanOrEqual(-1);
+  }, 30_000);
 });

@@ -3,6 +3,7 @@
 // Lý do: hết zoompan/xfade/ass/re-encode toàn video → vừa ngân sách ~25 phút CPU cho 2 giờ video trên runner 2 vCPU.
 
 import { parallaxFilterGraph, parallaxInputArgs, type ParallaxFiles, type ParallaxMotion } from "./parallax-plan";
+import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
 import { filterPath } from "./ffmpeg";
 
 export const STILL_FPS = 24;
@@ -45,12 +46,6 @@ export const AMBIENT_GAIN = 0.45;
  * (true peak), trần mẫu không chặn hết được.
  */
 export const SFX_GAIN = 1;
-/**
- * Trần đỉnh mẫu ở bước trộn cuối (`episodeAudioGraph`), để đỉnh âm THỰC (true peak) không vượt -1 dBTP (ngưỡng
- * rè của `pipeline/qc-machine.ts`) — cùng lý do và cùng mức với `pipeline/history-audio.ts:TRUE_PEAK_SAFE_LIMIT`
- * (đo thật: trần mẫu 0,95 vẫn ra đỉnh thật +0,2 dBTP; 0,84 đo lại ra -1,5 dBTP).
- */
-export const TRUE_PEAK_SAFE_LIMIT = 0.84;
 const MUSIC_FADE_IN = 3;
 const MUSIC_FADE_OUT = 5;
 export const AUDIO_BITRATE = "192k";

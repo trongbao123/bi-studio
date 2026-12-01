@@ -4,6 +4,7 @@
 import path from "node:path";
 import type { Shot } from "@/lib/story/storyboard";
 import { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, musicMoodSegments, shoutBeats, type MusicMood } from "@/lib/crew/history-defaults";
+import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
 
 export { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, shoutBeats, type MusicMood };
 
@@ -54,14 +55,6 @@ const SHOUT_GAIN = 0.75;
 /** Nhạc hạ xuống khi có giọng (ducking). */
 const DUCK_RATIO = 6;
 const DUCK_THRESHOLD = 0.04;
-/**
- * Trần đỉnh mẫu ở bước trộn cuối, để đỉnh âm THỰC (true peak, đo bằng ebur128 `peak=true`) không vượt -1 dBTP
- * (ngưỡng rè của `pipeline/qc-machine.ts`). `alimiter` chặn đỉnh theo MẪU, không phải đỉnh thật giữa 2 mẫu
- * (inter-sample) — đo thật trên video đã đăng: trần mẫu 0,95 (~-0,45 dBFS) vẫn ra đỉnh thật +0,2 dBTP (QC máy
- * chặn). 0,84 (~-1,5 dBFS) chừa đủ dư để đỉnh thật không vượt -1 dBTP (đo lại cũng bằng video đó: -1,5 dBTP).
- * `level=false`: không tự bù tăng lại mức ra (mặc định bật sẽ kéo gần sát trần) — giữ đúng mức giọng đã cân.
- */
-const TRUE_PEAK_SAFE_LIMIT = 0.84;
 
 export type HistoryAudioMix = {
   voice: string;

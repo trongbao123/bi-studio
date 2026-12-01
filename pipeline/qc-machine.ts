@@ -20,6 +20,8 @@ const SILENCE_MIN_SECONDS_DEFAULT = 3;
 const SUBTITLE_DRIFT_TOLERANCE_SECONDS = 0.5;
 /** Mốc giọng đọc và mốc canh (WhisperX) lệch quá xa thì không coi là cùng một dòng — khớp sai còn hại hơn không khớp. */
 const SUBTITLE_MATCH_WINDOW_SECONDS = 1;
+/** Cửa sổ nới rộng — thử lại khi cửa sổ hẹp khớp dưới nửa số dòng, để bắt được lệch HẰNG SỐ thật (vd khớp giọng đọc trôi nguyên khối) mà không vội kết luận "chưa đủ tin". */
+const SUBTITLE_MATCH_WINDOW_WIDE_SECONDS = 5;
 /** Khớp được ít hơn nửa số dòng (chia đoạn khác nhau, canh thiếu…) thì dữ liệu chưa đủ tin — bỏ qua, không báo lệch oan. */
 const SUBTITLE_MIN_MATCH_RATIO = 0.5;
 const MAJOR_PROBLEM_SCORE_PENALTY = 25;
@@ -120,18 +122,18 @@ export function parseTruePeak(log: string): number | null {
 
 /**
  * Khớp từng dòng gốc (`cues`, theo thứ tự thời gian) với 1 mốc canh (`alignedCues`) gần nhất trong cửa sổ
- * `SUBTITLE_MATCH_WINDOW_SECONDS` — khớp 1-1 kiểu "tham lam, không lùi" (greedy monotonic): mốc canh đã dùng
- * cho dòng trước không dùng lại cho dòng sau. Tránh 1 mốc canh (dòng ghép từ 2 dòng gốc) bị gán cho nhiều dòng,
- * gây lệch giả khi tính trung bình/trung vị.
+ * `windowSeconds` — khớp 1-1 kiểu "tham lam, không lùi" (greedy monotonic): mốc canh đã dùng cho dòng trước
+ * không dùng lại cho dòng sau. Tránh 1 mốc canh (dòng ghép từ 2 dòng gốc) bị gán cho nhiều dòng, gây lệch
+ * giả khi tính trung bình/trung vị.
  */
-function matchedSubtitleDrifts(cues: Cue[], alignedCues: Cue[]): number[] {
+function matchedSubtitleDrifts(cues: Cue[], alignedCues: Cue[], windowSeconds: number): number[] {
   const drifts: number[] = [];
   let alignedIndex = 0;
   for (const cue of cues) {
-    while (alignedIndex < alignedCues.length && alignedCues[alignedIndex].start < cue.start - SUBTITLE_MATCH_WINDOW_SECONDS) alignedIndex++;
+    while (alignedIndex < alignedCues.length && alignedCues[alignedIndex].start < cue.start - windowSeconds) alignedIndex++;
     let bestIndex = -1;
     let bestDrift = Infinity;
-    for (let i = alignedIndex; i < alignedCues.length && alignedCues[i].start <= cue.start + SUBTITLE_MATCH_WINDOW_SECONDS; i++) {
+    for (let i = alignedIndex; i < alignedCues.length && alignedCues[i].start <= cue.start + windowSeconds; i++) {
       const drift = Math.abs(cue.start - alignedCues[i].start);
       if (drift < bestDrift) {
         bestDrift = drift;
@@ -155,14 +157,18 @@ function medianOf(values: number[]): number {
 
 /**
  * Phụ đề lệch so với mốc canh giọng đọc (WhisperX): khớp 1-1 theo thời gian (`matchedSubtitleDrifts`, không
- * theo chỉ số và không 1 mốc canh dùng cho nhiều dòng — tránh lệch giả khi 2 bên tách câu khác nhau). Khớp
- * được dưới nửa số dòng thì dữ liệu chưa đủ tin, bỏ qua; trung vị lệch của các dòng khớp được vượt
+ * theo chỉ số và không 1 mốc canh dùng cho nhiều dòng — tránh lệch giả khi 2 bên tách câu khác nhau), cửa sổ
+ * hẹp `SUBTITLE_MATCH_WINDOW_SECONDS` trước. Khớp dưới nửa số dòng ở cửa sổ hẹp (lệch HẰNG SỐ thật trên cả
+ * video — mọi dòng cùng trôi quá xa cửa sổ hẹp) → thử lại với cửa sổ rộng `SUBTITLE_MATCH_WINDOW_WIDE_SECONDS`;
+ * vẫn dưới nửa thì dữ liệu chưa đủ tin, bỏ qua. Trung vị lệch của các dòng khớp được vượt
  * `SUBTITLE_DRIFT_TOLERANCE_SECONDS` mới báo.
  */
 export function subtitleDriftProblem(cues?: Cue[], alignedCues?: Cue[]): MachineQcProblem | null {
   if (!cues?.length || !alignedCues?.length) return null;
-  const drifts = matchedSubtitleDrifts(cues, alignedCues);
-  if (drifts.length < cues.length * SUBTITLE_MIN_MATCH_RATIO) return null;
+  const minMatched = cues.length * SUBTITLE_MIN_MATCH_RATIO;
+  const narrow = matchedSubtitleDrifts(cues, alignedCues, SUBTITLE_MATCH_WINDOW_SECONDS);
+  const drifts = narrow.length >= minMatched ? narrow : matchedSubtitleDrifts(cues, alignedCues, SUBTITLE_MATCH_WINDOW_WIDE_SECONDS);
+  if (drifts.length < minMatched) return null;
   const medianDrift = medianOf(drifts);
   if (medianDrift <= SUBTITLE_DRIFT_TOLERANCE_SECONDS) return null;
   return { kind: "subtitle_drift", note: `Phụ đề lệch trung vị ${medianDrift.toFixed(2)} giây so với mốc giọng đọc (khớp ${drifts.length}/${cues.length} dòng)` };

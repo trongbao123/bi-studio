@@ -103,10 +103,19 @@ describe("subtitleDriftProblem — khớp 1-1 theo thời gian (không theo ch�
     expect(problem?.note).toMatch(/0\.80 giây/);
   });
 
-  it("khớp được dưới nửa số dòng (ngoài cửa sổ 1s) → bỏ qua, không báo", () => {
+  it("khớp được dưới nửa số dòng (ngoài cửa sổ 1s, không phải lệch hằng số — dữ liệu quá thưa) → bỏ qua, không báo", () => {
     const cues = [cue(1.0), cue(20.0), cue(40.0)];
     const alignedCues = [cue(1.2)];
     expect(subtitleDriftProblem(cues, alignedCues)).toBeNull();
+  });
+
+  it("lệch hằng số thật 2 giây (ngoài cửa sổ hẹp 1s, mọi dòng cùng trôi, cách xa nhau nên cửa sổ hẹp không khớp nhầm dòng khác) → thử lại cửa sổ rộng 5s rồi báo đúng", () => {
+    const cues = [cue(1.0), cue(21.0), cue(41.0)];
+    const alignedCues = [cue(3.0), cue(23.0), cue(43.0)];
+    const problem = subtitleDriftProblem(cues, alignedCues);
+    expect(problem?.kind).toBe("subtitle_drift");
+    expect(problem?.note).toMatch(/2\.00 giây/);
+    expect(problem?.note).toMatch(/khớp 3\/3 dòng/);
   });
 });
 

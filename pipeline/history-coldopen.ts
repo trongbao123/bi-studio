@@ -3,6 +3,7 @@
 // Phần chọn cảnh (thuần) sống ở `src/lib/crew/history-defaults.ts`; file này chỉ còn phần ffmpeg.
 import path from "node:path";
 import type { Shot } from "@/lib/story/storyboard";
+import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
 import { ffmpeg } from "./ffmpeg";
 import { drumBeats } from "./history-audio";
 import { coldOpenShots, COLD_OPEN_SECONDS, COLD_OPEN_SHOT_MAX } from "@/lib/crew/history-defaults";
@@ -10,6 +11,9 @@ import { coldOpenShots, COLD_OPEN_SECONDS, COLD_OPEN_SHOT_MAX } from "@/lib/crew
 export { coldOpenShots, COLD_OPEN_SECONDS, COLD_OPEN_SHOT_MAX };
 
 const MS_PER_SECOND = 1000;
+/** 1 nhịp trống (sine trầm tắt nhanh) để chồng vào mốc `beats`. */
+const DRUM_HIT_SECONDS = 1.6;
+const DRUM_GAIN = 1.4;
 
 export type ColdOpenRender = {
   /** Cảnh mở đầu (đã cắt ngắn) kèm file video gốc của từng cảnh. */
@@ -17,6 +21,20 @@ export type ColdOpenRender = {
   dir: string;
   out: string;
 };
+
+/** Nguồn 1 nhịp trống dồn — tổng hợp bằng ffmpeg (lavfi), không vướng bản quyền. */
+const drumSource = () => `aevalsrc=exprs='0.9*sin(2*PI*58*t)*exp(-7*t)':d=${DRUM_HIT_SECONDS}:sample_rate=48000`;
+
+/**
+ * Bộ lọc trộn trống dồn vào track im lặng (input 0): mỗi nhịp `beats` (giây) chồng 1 input trống theo
+ * `drumSource`, rồi chặn đỉnh ở `TRUE_PEAK_SAFE_LIMIT` — CÙNG mức với `history-audio.ts`/`still.ts` (mở đầu
+ * trailer được copy-concat thẳng vào video chính nên đỉnh âm của nó cũng tính vào true peak cả file).
+ * `level=false`: không tự bù tăng mức ra.
+ */
+export function coldOpenAudioGraph(beats: number[]): string {
+  const labels = beats.map((at, i) => `[${i + 1}:a]adelay=${Math.round(at * MS_PER_SECOND)}|${Math.round(at * MS_PER_SECOND)},volume=${DRUM_GAIN}[d${i}]`);
+  return `${labels.join(";")};${beats.map((_, i) => `[d${i}]`).join("")}amix=inputs=${beats.length}:normalize=0,alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false[a]`;
+}
 
 /** Ghép phần mở đầu: cắt mỗi cảnh lấy đoạn giữa, nối cắt thẳng, chồng trống dồn. */
 export async function renderColdOpen({ parts, dir, out }: ColdOpenRender) {
@@ -35,8 +53,6 @@ export async function renderColdOpen({ parts, dir, out }: ColdOpenRender) {
   await ffmpeg(["-f", "concat", "-safe", "0", "-i", concatFile, "-c", "copy", silent]);
   const seconds = parts.reduce((n, p) => n + (p.shot.end - p.shot.start), 0);
   const beats = drumBeats(parts.map((p) => p.shot), seconds);
-  const drumInputs = beats.flatMap(() => ["-f", "lavfi", "-i", "aevalsrc=exprs='0.9*sin(2*PI*58*t)*exp(-7*t)':d=1.6:sample_rate=48000"]);
-  const labels = beats.map((at, i) => `[${i + 1}:a]adelay=${Math.round(at * MS_PER_SECOND)}|${Math.round(at * MS_PER_SECOND)},volume=1.4[d${i}]`);
-  const graph = `${labels.join(";")};${beats.map((_, i) => `[d${i}]`).join("")}amix=inputs=${beats.length}:normalize=0,alimiter=limit=0.95[a]`;
-  await ffmpeg(["-i", silent, ...drumInputs, "-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-t", String(seconds), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", out]);
+  const drumInputs = beats.flatMap(() => ["-f", "lavfi", "-i", drumSource()]);
+  await ffmpeg(["-i", silent, ...drumInputs, "-filter_complex", coldOpenAudioGraph(beats), "-map", "0:v", "-map", "[a]", "-t", String(seconds), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", out]);
 }
