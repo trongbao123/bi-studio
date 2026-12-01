@@ -14,7 +14,6 @@ import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, DEFAULT_QC_THRESHOLDS, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
 import type { QcCriterion, QcIssue, QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
-import { storedDirectorShots } from "@/lib/crew/analyst";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
 import { makeProxy } from "../qc-proxy";
@@ -374,11 +373,11 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
         await filmEditorJob.fail(e);
         throw e;
       }
-      // Lưu kèm `directorShots` (cùng khuôn vai film-editor ở history-transitions.ts/render.ts) để Analyst đọc
-      // lại sau khi render xong, biết EDL vừa vá ứng với shot nào/lời kể gì — không viết lại logic cắt lời kể,
-      // dùng thẳng `storedDirectorShots` đã có (src/lib/crew/analyst.ts).
+      // Shot/lời kể Analyst cần đọc lại giờ sống ở vai `director` (Task 14, output gọn hơn) — film-editor ở
+      // đây chỉ ghi EDL đã vá, KHÔNG gộp `directorShots` vào (video dài sẽ vượt `capOutput` 200 KB, cắt mất
+      // cả EDL).
       if (patched.failed) await filmEditorJob.returned(`Vá ${affectedIds.length} shot lỗi — AI không trả được bản sửa, giữ EDL cũ`);
-      else await filmEditorJob.done({ summary: `Vá ${affectedIds.length} shot`, output: { ...patched.edl, directorShots: storedDirectorShots(o.shots, o.cues) } });
+      else await filmEditorJob.done({ summary: `Vá ${affectedIds.length} shot`, output: patched.edl });
       edl = patched.edl;
       file = await o.rerender(affectedIds, edl);
     } catch (e) {

@@ -350,12 +350,13 @@ describe("runQcAndRevise", () => {
     expect(discardRound).toHaveBeenCalledWith("v1.mp4");
   });
 
-  it("vòng sửa ghi crew_jobs film-editor kèm directorShots (cùng khuôn Analyst đọc ở history-transitions.ts/render.ts)", async () => {
+  it("vòng sửa ghi crew_jobs film-editor CHỈ với EDL đã vá (shot/lời kể Analyst đọc ở vai director, Task 14 — không gộp vào đây, video dài dễ vượt capOutput 200 KB cắt mất EDL)", async () => {
     const brokenIssue = issue(52, 58);
+    const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá" };
     const deps: RunQcAndReviseDeps = {
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 95 : 70)),
       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(70, [brokenIssue]))),
-      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+      patchEdl: vi.fn(async () => ({ edl: patchedEdl, failed: false })),
     };
     const rerender = vi.fn(async () => "v1.mp4");
     const started: { role: string; output?: unknown }[] = [];
@@ -368,10 +369,10 @@ describe("runQcAndRevise", () => {
       })),
     } as unknown as CrewRecorder;
 
-    await runQcAndRevise(baseInput({ deps, rerender, recorder, cues: [{ text: "Quân Thanh tiến vào thành.", start: 0, end: 2 }] }));
+    await runQcAndRevise(baseInput({ deps, rerender, recorder }));
 
     const filmEditorCall = started.find((s) => s.role === "film-editor");
-    expect(filmEditorCall?.output).toMatchObject({ directorShots: [{ id: SHOT_A.id, start: SHOT_A.start, end: SHOT_A.end }] });
+    expect(filmEditorCall?.output).toEqual(patchedEdl);
   });
 
   it("lỗi ném giữa vòng sửa (rerender hỏng) → KHÔNG mất video, giữ bản tốt nhất đã có, decision held, ghi film-editor/qc job tương ứng", async () => {
