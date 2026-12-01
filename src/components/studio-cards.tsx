@@ -39,7 +39,7 @@ export function SeriesCover({ s, index = 0 }: { s: SeriesCard; index?: number })
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#06070b] from-30% via-[#06070b]/75 via-55% to-transparent" />
         {s.autopilot && (
-          <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full border border-jade/30 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-jade backdrop-blur">
+          <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full border border-jade/30 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-jade">
             <Radio size={12} /> Tự viết
           </span>
         )}
