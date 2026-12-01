@@ -9,7 +9,7 @@ import { parseId } from "@/lib/params";
 export default function VideoFlowPage({ params }: PageProps<"/videos/[id]">) {
   return (
     // Phủ toàn màn hình (che cả menu site) — màn flow có thanh trên riêng, giống app n8n.
-    <div className="flow-dark fixed inset-0 z-30 bg-[#0d0d10] text-foreground">
+    <div className="flow-dark fixed inset-0 z-30 bg-[#07080d] [background-image:radial-gradient(ellipse_70%_50%_at_15%_0%,rgba(124,92,255,.16),transparent_70%),radial-gradient(ellipse_60%_45%_at_90%_100%,rgba(34,211,238,.1),transparent_70%)] text-foreground">
       <Suspense fallback={<FlowSkeleton />}>
         <VideoFlow params={params} />
       </Suspense>

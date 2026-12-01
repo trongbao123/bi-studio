@@ -348,7 +348,7 @@ export function AiRoutingEditor({
         />
       </section>
 
-      <div className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-w-3xl items-center gap-3 glass rounded-xl p-3 shadow-[0_12px_40px_rgba(0,0,0,.5)] backdrop-blur lg:left-[calc(248px+2.5rem)]">
+      <div className="glass-strong fixed inset-x-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-3xl items-center gap-3 rounded-xl p-3 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]">
         <button
           type="button"
           disabled={!dirty || saving}

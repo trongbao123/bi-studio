@@ -5,10 +5,10 @@ import type { EdgeTone } from "@/lib/flow/edges";
 
 export type FlowEdgeData = { tone: EdgeTone };
 
-const STROKE: Record<EdgeTone, string> = { run: "var(--accent-2)", done: "#2f7d4f", error: "#7f1d1d", quota: "#b45309", idle: "#34343e" };
+const STROKE: Record<EdgeTone, string> = { run: "rgba(34,211,238,.45)", done: "rgba(52,211,153,.55)", error: "rgba(251,113,133,.6)", quota: "rgba(251,191,36,.55)", idle: "rgba(148,163,255,.2)" };
 
 /**
- * Dây chính của cây (đi dọc, smoothstep). Đang chạy: nền sáng + chấm sáng chảy dọc dây (CSS, tự tắt khi prefers-reduced-motion);
+ * Dây chính của cây (đi dọc, smoothstep). Đang chạy: nền sáng cyan + nét đứt cyan chảy dọc dây (CSS, tự tắt khi prefers-reduced-motion);
  * xong: xanh tĩnh; chưa tới: xám mờ. Đổi màu có chuyển sắc để không giật.
  */
 export function FlowEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<FlowEdgeData>>) {
@@ -20,7 +20,7 @@ export function FlowEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, t
       {tone === "run" && (
         <>
           <path d={path} fill="none" className="edge-glow" style={{ stroke: "var(--accent-2)" }} />
-          <path d={path} fill="none" className="edge-flow" />
+          <path d={path} fill="none" className="edge-dash" />
         </>
       )}
     </g>

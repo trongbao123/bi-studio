@@ -8,8 +8,8 @@ import type { ReactNode } from "react";
  */
 export function PublicPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-transparent">
-      <div className="glass mx-auto my-10 max-w-2xl rounded-[20px] px-6 py-10 sm:px-10">
+    <div data-bare className="fixed inset-0 z-50 overflow-y-auto bg-transparent">
+      <div className="glass-strong mx-auto my-10 max-w-2xl rounded-3xl px-6 py-10 sm:px-10">
         <div className="mb-10 flex items-center gap-3">
           <BrandMark size={40} />
           <span className="text-lg font-extrabold">Bi-Studio</span>

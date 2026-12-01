@@ -1,0 +1,21 @@
+import type { ReactNode } from "react";
+
+/** Đầu trang thống nhất: nhãn nhỏ + tiêu đề lớn gradient + mô tả bằng lời thường + nút hành động chính (nếu có). */
+export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="max-w-2xl">
+        {eyebrow && <p className="eyebrow reveal">{eyebrow}</p>}
+        <h1 className="display reveal mt-2 text-4xl sm:text-5xl lg:text-6xl" style={{ "--i": 1 } as React.CSSProperties}>
+          {title}
+        </h1>
+        {description && (
+          <p className="reveal mt-3 text-sm leading-relaxed text-muted sm:text-base" style={{ "--i": 2 } as React.CSSProperties}>
+            {description}
+          </p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap gap-3">{actions}</div>}
+    </header>
+  );
+}

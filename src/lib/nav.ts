@@ -1,0 +1,40 @@
+import { BookOpen, Clapperboard, Gauge, Landmark, LayoutDashboard, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+
+export type NavItem = { href: string; label: string; short: string; icon: LucideIcon; match: (path: string) => boolean };
+
+/** Mục điều hướng chính — dùng chung cho thanh rail (máy tính), thanh tab dưới (điện thoại) và ⌘K. */
+export const NAV: NavItem[] = [
+  { href: "/", label: "Xưởng truyện", short: "Xưởng", icon: LayoutDashboard, match: (p) => p === "/" },
+  { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") },
+  { href: "/videos", label: "Video", short: "Video", icon: Clapperboard, match: (p) => p.startsWith("/videos") },
+  { href: "/lich-su", label: "Kênh lịch sử", short: "Lịch sử", icon: Landmark, match: (p) => p.startsWith("/lich-su") },
+  { href: "/trends", label: "Xu hướng", short: "Xu hướng", icon: TrendingUp, match: (p) => p.startsWith("/trends") },
+  { href: "/usage", label: "Hạn mức AI", short: "Hạn mức", icon: Gauge, match: (p) => p.startsWith("/usage") },
+  { href: "/settings/ai", label: "Cài đặt AI", short: "Cài đặt", icon: Sparkles, match: (p) => p.startsWith("/settings") },
+];
+
+/** Bốn mục luôn hiện ở thanh tab dưới; phần còn lại nằm trong "Thêm". */
+export const TAB_HREFS = ["/", "/series", "/videos", "/lich-su"];
+
+const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
+  [/^\/$/, () => ["Xưởng truyện"]],
+  [/^\/series$/, () => ["Truyện"]],
+  [/^\/series\/new$/, () => ["Truyện", "Truyện mới"]],
+  [/^\/series\/(\d+)/, (m) => ["Truyện", `#${m[1]}`]],
+  [/^\/chapters\/(\d+)/, (m) => ["Truyện", `Chương #${m[1]}`]],
+  [/^\/videos$/, () => ["Video"]],
+  [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
+  [/^\/lich-su/, () => ["Kênh lịch sử"]],
+  [/^\/trends/, () => ["Xu hướng"]],
+  [/^\/usage/, () => ["Hạn mức AI"]],
+  [/^\/settings\/ai/, () => ["Cài đặt", "AI"]],
+];
+
+/** Đường dẫn → các đoạn breadcrumb (không gọi dữ liệu: layout phải rẻ). */
+export function crumbsOf(path: string): string[] {
+  for (const [re, f] of CRUMBS) {
+    const m = path.match(re);
+    if (m) return f(m);
+  }
+  return ["Bi-Studio"];
+}

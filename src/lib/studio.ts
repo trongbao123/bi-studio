@@ -214,13 +214,15 @@ export function toVideoCard({ episodeChapters, meta, progress, assets, ...v }: V
 }
 
 /** Việc đang chờ người dùng: chương chờ duyệt, video lỗi/upload lỗi. */
-export async function todo() {
+export async function todo(channel: string | null = null) {
+  // Lọc theo kênh đang xem; "Tất cả" bỏ kênh ẩn (tu tiên) — trước đây hiện cả lỗi truyện tu tiên đã ẩn.
+  const own = visibleChannelFilter(channel);
   const [drafts, broken] = await Promise.all([
     db()
       .select({ id: chapters.id, number: chapters.number, title: chapters.title, seriesTitle: series.title })
       .from(chapters)
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(eq(chapters.status, "draft"))
+      .where(and(eq(chapters.status, "draft"), own))
       .orderBy(desc(chapters.updatedAt))
       .limit(8),
     db()
@@ -228,7 +230,7 @@ export async function todo() {
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(sql`${videos.status} = 'failed' or ${videos.uploadStatus} = 'failed'`)
+      .where(and(sql`(${videos.status} = 'failed' or ${videos.uploadStatus} = 'failed')`, own))
       .orderBy(desc(videos.id))
       .limit(8),
   ]);

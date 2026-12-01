@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -15,10 +16,11 @@ export const metadata: Metadata = { title: "Hạn mức AI" };
 export default function UsagePage() {
   return (
     <div className="space-y-12">
-      <header className="max-w-2xl space-y-2">
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Hạn mức AI</h1>
-        <p className="text-sm text-muted">Hôm nay mỗi AI đã làm bao nhiêu, còn lượt không, khi nào được làm mới — và AI nào đã làm video nào.</p>
-      </header>
+      <PageHeader
+        eyebrow="Theo dõi"
+        title="Hạn mức AI"
+        description="Hôm nay mỗi AI đã làm bao nhiêu, còn lượt không, khi nào được làm mới — và AI nào đã làm video nào."
+      />
       <Suspense fallback={<p className="text-sm text-muted">Đang hỏi hạn mức các nguồn…</p>}>
         <Limits />
       </Suspense>

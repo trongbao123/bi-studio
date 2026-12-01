@@ -23,16 +23,15 @@ export function ChannelSelect({ options, current }: { options: Option[]; current
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 glass rounded-[10px] px-3 py-2 text-left text-sm transition-colors hover:border-accent/40"
+        className="flex h-10 w-full min-w-40 items-center justify-between gap-2 rounded-xl border border-border bg-white/[.04] px-3 text-left text-sm transition-colors hover:border-accent/40"
       >
         <span className="min-w-0">
-          <span className="block text-[11px] uppercase tracking-wide text-muted">Kênh</span>
-          <span className={`block truncate font-medium ${pending ? "opacity-60" : ""}`}>{label}</span>
+          <span className={`block max-w-40 truncate font-medium ${pending ? "opacity-60" : ""}`}><span className="mr-1.5 text-xs font-normal text-muted">Kênh</span>{label}</span>
         </span>
         <ChevronsUpDown size={15} className="shrink-0 text-muted" />
       </button>
       {open && (
-        <ul role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-[10px] border border-border bg-surface-3 py-1 shadow-xl">
+        <ul role="listbox" className="pop-in absolute right-0 top-full z-30 mt-2 min-w-56 overflow-hidden rounded-xl border border-border bg-surface-3 py-1 shadow-2xl max-md:static max-md:mt-1 max-md:min-w-0">
           {all.map((o) => (
             <li key={o.key}>
               <button

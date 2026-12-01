@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AiRoutingEditor } from "@/components/ai-routing-editor";
@@ -10,12 +11,11 @@ import { listFacebookPages } from "@/lib/facebook";
 export default function AiSettingsPage() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-extrabold tracking-tight">Cài đặt AI</h1>
-        <p className="mt-1 text-sm text-muted">
-          Mỗi việc dùng một danh sách AI theo thứ tự ưu tiên — AI đầu lỗi, hết lượt hoặc từ chối thì tự chuyển sang AI kế tiếp.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Cài đặt"
+        title="Cài đặt AI"
+        description="Mỗi việc dùng một danh sách AI theo thứ tự ưu tiên — AI đầu lỗi, hết lượt hoặc từ chối thì tự chuyển sang AI kế tiếp."
+      />
       <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
         <Editor />
       </Suspense>
