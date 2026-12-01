@@ -14,7 +14,7 @@ import { DEFAULT_MODEL, PROVIDERS, type ProviderId, type Route } from "@/lib/ai/
 import { ActionForm } from "@/components/action-form";
 import { CopyButton } from "@/components/copy-button";
 import { formatSlot, formatTime, type CardId, type FlowData, type NodeId } from "@/lib/flow/model";
-import type { I2vClip, Scene } from "@/lib/flow/progress";
+import { hasSeoMeta, type I2vClip, type Scene } from "@/lib/flow/progress";
 import { musicTitle, thousands } from "@/lib/flow/derive";
 import { scoreMeta, SEO_TARGET, totalScore, type SeoScore } from "@/lib/flow/seo";
 import { VOICES } from "@/lib/flow/voices";
@@ -344,7 +344,7 @@ function Seo({ data, tab }: PanelProps) {
     );
   if (tab === "log") return <StepLog data={data} id="agent" />;
   const model = data.video.progress?.steps.agent?.model;
-  const score = m ? scoreMeta(m, data.series.title) : null;
+  const score = hasSeoMeta(m) ? scoreMeta(m!, data.series.title) : null;
   return (
     <>
       <Sec

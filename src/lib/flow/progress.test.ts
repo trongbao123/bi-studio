@@ -57,6 +57,21 @@ describe("normalizeMeta", () => {
   });
   it("null giữ null; mảng hợp lệ giữ nguyên", () => {
     expect(normalizeMeta(null)).toBeNull();
-    expect(normalizeMeta({ tags: ["a"], seo: { titleOptions: [{ title: "x", score: 1 }, 5] } })).toEqual({ tags: ["a"], seo: { titleOptions: [{ title: "x", score: 1 }] } });
+    expect(normalizeMeta({ tags: ["a"], seo: { titleOptions: [{ title: "x", score: 1 }, 5] } })).toEqual({
+      tags: ["a"], seo: { titleOptions: [{ title: "x", score: 1 }] }, title: "", description: "", shortTitle: "", shortDescription: "",
+    });
+  });
+});
+
+describe("meta dở (video lịch sử chỉ có historyCredits)", () => {
+  it("normalizeMeta điền chuỗi rỗng, hasSeoMeta = false, chấm SEO không ném lỗi", async () => {
+    const { normalizeMeta, hasSeoMeta } = await import("./progress");
+    const { scoreMeta } = await import("./seo");
+    const m = normalizeMeta({ historyCredits: { images: [] } } as Record<string, unknown>) as Record<string, unknown>;
+    expect(m.title).toBe("");
+    expect(m.tags).toEqual([]);
+    expect(hasSeoMeta(m as { title: string })).toBe(false);
+    expect(() => scoreMeta(m as never, "Sử Ký")).not.toThrow();
+    expect(hasSeoMeta({ title: "Quang Trung" })).toBe(true);
   });
 });

@@ -92,7 +92,10 @@ export function normalizeProgress(raw: unknown): VideoProgress {
 export function normalizeMeta<M extends object | null>(raw: M): M {
   if (!isRecord(raw)) return raw;
   const meta: Record<string, unknown> = { ...raw };
-  meta.tags = arrayOf(meta.tags);
+  // Meta dở (vd video lịch sử ghi historyCredits trước khi có tiêu đề — #10000, 1/12/2026): trường chữ thiếu → "".
+  // Không có bước này thì chấm SEO làm `[...title]` với undefined → "e is not iterable", vỡ cả màn flow.
+  for (const k of ["title", "description", "shortTitle", "shortDescription"]) if (typeof meta[k] !== "string") meta[k] = "";
+  meta.tags = arrayOf(meta.tags).filter((t) => typeof t === "string");
   if (isRecord(meta.seo)) {
     const seo: Record<string, unknown> = { ...meta.seo };
     if ("titleOptions" in seo) seo.titleOptions = arrayOf(seo.titleOptions).filter((o) => isRecord(o) && typeof o.title === "string");
@@ -102,3 +105,6 @@ export function normalizeMeta<M extends object | null>(raw: M): M {
   if (isRecord(meta.compilation)) meta.compilation = { ...meta.compilation, videoIds: arrayOf(meta.compilation.videoIds) };
   return meta as M;
 }
+
+/** Meta đã đủ để chấm SEO (có tiêu đề). Meta dở (chỉ có ghi công…) → chưa chấm. */
+export const hasSeoMeta = (m: { title?: unknown } | null | undefined): boolean => typeof m?.title === "string" && m.title.trim().length > 0;

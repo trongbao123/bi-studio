@@ -15,7 +15,7 @@ import {
   type ImagePick,
 } from "./derive";
 import { scoreMeta, SEO_TARGET, totalScore } from "./seo";
-import { i2vSubtitle, type StepProgress, type VideoProgress } from "./progress";
+import { hasSeoMeta, i2vSubtitle, type StepProgress, type VideoProgress } from "./progress";
 
 export type FileName = "long.mp4" | "short.mp4" | "thumbnail.jpg" | "youtube.txt";
 /** Id bước PIPELINE ghi tiến độ (videos.progress) — khác với thẻ trên màn flow (CardId). */
@@ -300,7 +300,7 @@ function chapterCard(d: FlowData): CardView {
 function seoCard(d: FlowData, base: Base): CardView {
   const m = d.video.meta;
   const model = d.video.progress?.steps.agent?.model;
-  const total = m ? totalScore(scoreMeta(m, d.series.title)) : null;
+  const total = hasSeoMeta(m) ? totalScore(scoreMeta(m!, d.series.title)) : null;
   const title = m?.seo?.titleScore;
   return {
     id: "seo",
@@ -449,7 +449,7 @@ function buildIssues(d: FlowData): Issue[] {
   if (finished && m && !isClip && !musicTitle(m.description)) out.push({ tone: "warn", text: "Chưa có nhạc nền", card: "video" });
   const pendingShort = backfillStatusText(v);
   if (finished && d.series.makeShort && !v.files["short.mp4"]) out.push({ tone: "warn", text: pendingShort ? `Short: ${pendingShort.text}` : "Không có Short", card: "short" });
-  if (m && !isClip) {
+  if (m && hasSeoMeta(m) && !isClip) {
     const total = totalScore(scoreMeta(m, d.series.title));
     if (total < SEO_TARGET) out.push({ tone: "warn", text: `Điểm SEO ${total} chưa đạt ${SEO_TARGET} — dùng Magic fill`, card: "seo" });
   }
