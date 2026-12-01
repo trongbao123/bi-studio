@@ -1,6 +1,7 @@
 import type { BrandId } from "@/components/brand-icons";
 import { DEFAULT_IMAGE_MODEL, PROVIDERS, type ImageRoute, type ProviderId, type Route } from "@/lib/ai/routing";
 import { classifyModel, type UsageRow } from "@/lib/ai/sources";
+import { DEFAULT_VOICE_STYLE, MAIN_CHANNEL_KEY } from "@/lib/story/voice-style";
 import type { VideoProgress } from "./progress";
 
 /** Các hàm thuần suy dữ liệu hiển thị cho màn flow — tách riêng để test, không đụng DB. */
@@ -97,4 +98,14 @@ export function imageCounts(p: VideoProgress | null | undefined): { done: number
 /** 1234567 → "1.234.567" — tự định dạng vì toLocaleString của Node và trình duyệt khác nhau → lỗi hydration. */
 export function thousands(n: number) {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+/**
+ * Chỉ dẫn giọng đọc của bộ để hiển thị. Cột `voice_style` mặc định là câu tiên hiệp nên bộ Lịch sử / Chuyện đời
+ * tạo không đặt riêng sẽ mang nhầm câu đó → coi như chưa đặt (null). Bộ tiên hiệp (kênh gốc) giữ nguyên.
+ */
+export function seriesVoiceStyle(voiceStyle: string | null | undefined, channel: string): string | null {
+  const text = voiceStyle?.trim();
+  if (!text) return null;
+  return text === DEFAULT_VOICE_STYLE && channel !== MAIN_CHANNEL_KEY ? null : text;
 }

@@ -133,9 +133,9 @@ describe("bố cục mặc định không đè nhau", () => {
 
 describe("subOffset", () => {
   it("xếp cột bên phải thẻ cha, mỗi node con một dòng", () => {
-    expect(subOffset(0, 248).x).toBe(248 + SUB_INSET);
-    expect(subOffset(2, 248).x).toBe(subOffset(0, 248).x);
-    expect(subOffset(1, 248).y - subOffset(0, 248).y).toBe(SUB_HEIGHT + SUB_GAP);
+    expect(subOffset(0, CARD_WIDTH).x).toBe(CARD_WIDTH + SUB_INSET);
+    expect(subOffset(2, CARD_WIDTH).x).toBe(subOffset(0, CARD_WIDTH).x);
+    expect(subOffset(1, CARD_WIDTH).y - subOffset(0, CARD_WIDTH).y).toBe(SUB_HEIGHT + SUB_GAP);
   });
 });
 

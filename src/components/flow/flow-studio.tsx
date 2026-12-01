@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronDown, ChevronUp, Maximize2, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, ChevronDown, ChevronUp, Columns3, ExternalLink, Info, LayoutDashboard, Maximize2, OctagonExclamationPoint, PanelRightClose, PanelRightOpen, Rows3, TriangleExclamationPoint, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -12,6 +12,7 @@ import { buildFlow, formatSlot, formatTime, isStale, STATUS_LABEL, TITLES, type 
 import { useLive, useLiveVideo } from "@/lib/live/store";
 import { buildSubs } from "@/lib/flow/subnodes";
 import { Inspector } from "./inspector";
+import { STATE_COLOR } from "./nodes";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
 const FlowCanvas = dynamic(() => import("./flow-canvas"), {
@@ -41,31 +42,41 @@ function firstOpen(cards: Record<CardId, CardView>): CardId {
   return MAIN_ORDER.find((id) => id !== "trends" && cards[id].state !== "done") ?? "youtube";
 }
 
-const STATUS_CHIP: Partial<Record<FlowData["video"]["status"], string>> = {
-  queued: "chip-idle",
-  rendering: "chip-run",
-  ready: "chip-warn",
-  published: "chip-ok",
-  failed: "chip-bad",
+/** Màu pill trạng thái video (cùng bảng màu với trạng thái thẻ trên canvas). */
+const STATUS_COLOR: Record<FlowData["video"]["status"], string> = {
+  queued: STATE_COLOR.wait,
+  rendering: STATE_COLOR.run,
+  ready: STATE_COLOR.quota,
+  published: STATE_COLOR.done,
+  failed: STATE_COLOR.error,
 };
 
-const ISSUE_TONE: Record<Issue["tone"], string> = {
-  error: "border-red-500/40 bg-red-950/60 text-red-200",
-  warn: "border-amber-500/40 bg-amber-950/50 text-amber-200",
-  info: "border-sky-500/40 bg-sky-950/50 text-sky-200",
+const ISSUE_STYLE: Record<Issue["tone"], { box: string; Icon: typeof Info }> = {
+  error: { box: "border-rose-400/40 bg-rose-500/10 text-rose-100 hover:bg-rose-500/20 [&>svg]:text-rose-400", Icon: OctagonExclamationPoint },
+  warn: { box: "border-amber-400/35 bg-amber-400/10 text-amber-100 hover:bg-amber-400/20 [&>svg]:text-amber-300", Icon: TriangleExclamationPoint },
+  info: { box: "border-sky-400/35 bg-sky-400/10 text-sky-100 hover:bg-sky-400/20 [&>svg]:text-sky-300", Icon: Info },
 };
 
-/** Dải "Đang kẹt / cần làm" phía trên canvas — ẩn khi không có gì. Bấm một việc để mở thẻ liên quan. */
+/** Dải "Cần xử lý" phía trên canvas — ẩn khi không có gì. Mỗi việc là một chip có icon theo mức độ; bấm để mở thẻ liên quan. */
 function IssueStrip({ issues, onPick }: { issues: Issue[]; onPick: (id: CardId) => void }) {
   if (!issues.length) return null;
   return (
-    <div role="status" className="flex flex-wrap items-center gap-2 border-b border-border bg-black/30 px-5 py-2.5 text-sm backdrop-blur-md">
-      <b className="shrink-0 text-zinc-300">Đang kẹt / cần làm</b>
-      {issues.map((i) => (
-        <button key={i.text} type="button" onClick={() => onPick(i.card)} title={i.text} className={`max-w-full truncate rounded-full border px-3 py-1 text-left ${ISSUE_TONE[i.tone]}`}>
-          {i.text.slice(0, 160)}
-        </button>
-      ))}
+    <div role="status" className="flex items-center gap-3 border-b border-border bg-black/25 px-4 py-2 backdrop-blur-md sm:px-5">
+      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+        Cần xử lý
+        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-white/10 px-1.5 text-[11px] text-zinc-200">{issues.length}</span>
+      </span>
+      <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-0.5 [scrollbar-width:none]">
+        {issues.map((i) => {
+          const { box, Icon } = ISSUE_STYLE[i.tone];
+          return (
+            <button key={i.text} type="button" onClick={() => onPick(i.card)} title={i.text} className={`flex max-w-[min(70vw,520px)] shrink-0 items-center gap-2 rounded-full border py-1 pl-2.5 pr-3.5 text-left text-[13px] transition-colors ${box}`}>
+              <Icon size={15} className="shrink-0" />
+              <span className="truncate">{i.text.slice(0, 160)}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -261,31 +272,32 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
 
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
-      <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-3 !rounded-none !border-x-0 !border-t-0 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5">
+      <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          <Link href="/videos" aria-label="Về danh sách video" title="Về danh sách video" className="icon-btn shrink-0 !h-10 !w-10 border border-border">
+          <Link href="/videos" aria-label="Về danh sách video" data-tip="Danh sách video" className="flow-hdr-btn tip !h-10 !w-10 border border-border">
             <ArrowLeft size={18} />
           </Link>
           {thumb ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
-            <img src={thumb} alt="" width={96} height={54} decoding="async" className="hidden h-[54px] w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/15 sm:block" />
+            <img src={thumb} alt="" width={96} height={54} decoding="async" className="hidden h-[42px] w-[74px] shrink-0 rounded-lg object-cover ring-1 ring-white/15 shadow-[0_6px_18px_rgba(0,0,0,.45)] sm:block" />
           ) : (
             <Link href="/" aria-label="Về Xưởng truyện" className="hidden shrink-0 sm:block">
               <BrandMark size={40} />
             </Link>
           )}
           <div className="min-w-0">
-            <p className="truncate text-sm text-muted">
+            <p className="flex items-center gap-1.5 truncate text-xs text-muted">
               <Link href="/videos" className="hover:text-foreground">
                 Video
               </Link>
-              <span className="mx-1.5 opacity-50">/</span>
-              <Link href={`/series/${data.series.id}`} className="hover:text-foreground">
+              <span className="opacity-40">/</span>
+              <Link href={`/series/${data.series.id}`} className="truncate hover:text-foreground">
                 {data.series.title}
               </Link>
-              <span className="mx-1.5 opacity-50">/</span>#{v.id}
+              <span className="opacity-40">/</span>
+              <span className="tabular-nums">#{v.id}</span>
             </p>
-            <h1 className="truncate text-lg font-bold">
+            <h1 className="truncate text-[17px] font-bold leading-6 tracking-tight">
               {/* Bấm tiêu đề → về trang truyện. */}
               <Link
                 href={`/series/${data.series.id}`}
@@ -297,32 +309,38 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
             </h1>
           </div>
         </div>
-        <span className={`chip !px-3.5 !py-1.5 !text-sm ${STATUS_CHIP[v.status] ?? "chip-idle"}`}>
+
+        <span className="fpill !px-3 !py-1 !text-[13px]" style={{ "--c": STATUS_COLOR[v.status] ?? STATE_COLOR.wait } as React.CSSProperties}>
           <span className={live ? "animate-pulse" : ""}>●</span> {label}
-          {live && <span className="ml-1 font-normal opacity-70">· trực tiếp</span>}
+          {live && <span className="font-normal opacity-70">· trực tiếp</span>}
         </span>
         {v.publishAt && v.status !== "failed" && (
-          <span className="chip chip-idle hidden !px-3.5 !py-1.5 !text-sm sm:inline-flex">📅 {formatSlot(v.publishAt)}</span>
+          <span className="hidden items-center gap-1.5 rounded-full border border-border bg-white/[.03] px-3 py-1 text-[13px] text-zinc-300 sm:inline-flex">
+            <CalendarClock size={14} className="text-muted" />
+            {formatSlot(v.publishAt)}
+          </span>
         )}
-        {v.runUrl && (
-          <a href={v.runUrl} target="_blank" className="text-sm text-muted underline hover:text-foreground">
-            Log render
-          </a>
-        )}
-        <button
-          type="button"
-          onClick={() => setHorizontal(!horizontal)}
-          title={horizontal ? "Chuyển sơ đồ sang dọc (trên → dưới)" : "Chuyển sơ đồ sang ngang (trái → phải)"}
-          className="btn-secondary !px-3.5 !py-1.5"
-        >
-          {horizontal ? "↕" : "↔"}
-          <span className="hidden sm:inline"> {horizontal ? "Dọc" : "Ngang"}</span>
-        </button>
-        <button type="button" onClick={() => setResetCount((n) => n + 1)} className="btn-secondary !px-3.5 !py-1.5">
-          ⤢<span className="hidden sm:inline"> Sắp xếp lại</span>
-        </button>
+
+        {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
+        <div className="flex items-center gap-0.5 rounded-xl border border-border bg-black/30 p-1">
+          <button type="button" aria-pressed={!horizontal} aria-label="Sơ đồ dọc" data-tip="Sơ đồ dọc (trên → dưới)" onClick={() => setHorizontal(false)} className="flow-hdr-btn tip">
+            <Rows3 size={17} />
+          </button>
+          <button type="button" aria-pressed={horizontal} aria-label="Sơ đồ ngang" data-tip="Sơ đồ ngang (trái → phải)" onClick={() => setHorizontal(true)} className="flow-hdr-btn tip">
+            <Columns3 size={17} />
+          </button>
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          <button type="button" aria-label="Sắp xếp lại" data-tip="Sắp xếp lại bố cục" onClick={() => setResetCount((n) => n + 1)} className="flow-hdr-btn tip">
+            <LayoutDashboard size={17} />
+          </button>
+          {v.runUrl && (
+            <a href={v.runUrl} target="_blank" rel="noreferrer" aria-label="Log render" data-tip="Log render (GitHub)" className="flow-hdr-btn tip">
+              <ExternalLink size={17} />
+            </a>
+          )}
+        </div>
         {(v.status === "failed" || v.status === "ready" || v.status === "queued" || stale) && (
-          <ActionForm action={rerenderAction.bind(null, v.id)} submitLabel="↻ Render lại" variant="secondary" />
+          <ActionForm action={rerenderAction.bind(null, v.id)} submitLabel="↻ Render lại" variant="primary" />
         )}
       </header>
 
@@ -349,7 +367,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
             resetCount={resetCount}
             onPick={select}
           />
-          <p className="pointer-events-none absolute bottom-3 left-4 text-xs text-zinc-500">Kéo để dời · ⌘/Ctrl + cuộn để zoom</p>
+          <p className="pointer-events-none absolute bottom-3.5 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[11px] text-zinc-500 backdrop-blur-md md:block">Kéo để dời · ⌘/Ctrl + cuộn để zoom</p>
         </div>
         <div className="area-insp relative flex min-h-0 flex-col [&>aside]:flex-1">
           {panelOpen ? (

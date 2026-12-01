@@ -1,15 +1,16 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Background, BackgroundVariant, Controls, PanOnScrollMode, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Edge, type Node } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useRef, useTransition } from "react";
+import { Background, BackgroundVariant, Controls, MiniMap, PanOnScrollMode, ReactFlow, ReactFlowProvider, useNodesState, useStore, useReactFlow, type Edge, type Node } from "@xyflow/react";
+import { memo, useCallback, useEffect, useMemo, useRef, useTransition } from "react";
 import { resetFlowLayoutAction, saveFlowLayoutAction } from "@/app/actions";
 import { edgeTone, TREE_EDGES } from "@/lib/flow/edges";
-import { CARD_WIDTH, defaultPositions, MAIN_ORDER, ROW_OF, subKey, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
+import { CARD_HEIGHT, CARD_WIDTH, defaultPositions, MAIN_ORDER, ROW_OF, subKey, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
 import type { CardId, CardView } from "@/lib/flow/model";
+import { stageRects, type StageRect } from "@/lib/flow/stages";
 import { subOffset, type SubView } from "@/lib/flow/subnodes";
 import { edgeTypes } from "./flow-edge";
-import { nodeTypes } from "./nodes";
+import { nodeTypes, STATE_COLOR } from "./nodes";
 
 /** Khung nhìn ôm cả cây: chừa lề 6%, không phóng quá 100%. */
 const FIT = { padding: 0.06, minZoom: 0.3, maxZoom: 1 } as const;
@@ -17,7 +18,7 @@ const FIT = { padding: 0.06, minZoom: 0.3, maxZoom: 1 } as const;
 const CAMERA_MS = 400;
 /** Chọn thẻ thì zoom lên ít nhất mức này để chữ đọc được. */
 const FOCUS_MIN_ZOOM = 0.8;
-const DEFAULT_CARD_HEIGHT = 150;
+
 /** Vừa chọn thẻ trong khoảng này thì coi việc đổi bề rộng canvas là hệ quả của lần chọn. */
 const FOCUS_RECENT_MS = 600;
 
@@ -61,12 +62,53 @@ function buildEdges(cards: Record<CardId, CardView>, subs: SubView[]): Edge[] {
     source: x.parent,
     sourceHandle: "tools",
     target: x.id,
-    // Bezier toả ra từ 1 cổng: smoothstep với khoảng hở ngắn bị bẻ góc vòng vèo, nhìn rối.
-    type: "default",
-    style: { stroke: x.ok ? "#4b8f6a" : "#4a4a55", strokeWidth: 1.6, strokeDasharray: "3 6", strokeLinecap: "round" },
+    type: "flow",
+    data: { tone: x.ok ? "done" : "idle", dock: true },
   }));
   return [...chain, ...dotted];
 }
+
+/** Màu từng giai đoạn (r,g,b) — tím nội dung, cyan giọng & ảnh, vàng dựng, jade đăng. */
+const STAGE_TINT: Record<StageRect["id"], string> = { content: "124,92,255", assets: "34,211,238", build: "212,168,75", publish: "79,209,165" };
+
+/**
+ * Dải giai đoạn nằm SAU canvas (React Flow trong suốt): theo cùng phép biến đổi pan/zoom của khung nhìn, chỉ là vài thẻ div nên pan/zoom vẫn mượt.
+ * Nhãn giữ cỡ chữ đọc được khi thu nhỏ (bù ngược theo zoom, tối đa 2×).
+ */
+const Lanes = memo(function Lanes({ rects, horizontal }: { rects: StageRect[]; horizontal: boolean }) {
+  const [tx, ty, zoom] = useStore((s) => s.transform);
+  const label = Math.min(13 / zoom, horizontal ? 26 : 17);
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      <div style={{ transform: `translate(${tx}px, ${ty}px) scale(${zoom})`, transformOrigin: "0 0" }}>
+        {rects.map((r) => {
+          const tint = STAGE_TINT[r.id];
+          // Dọc: nhãn xoay đứng sát mép trái dải (không bị dây từ trên xuống cắt ngang); ngang: nhãn nằm trên đầu dải.
+          const place = horizontal ? { left: 22, top: 14 } : { left: 14, top: "50%", writingMode: "vertical-rl" as const, transform: "translateY(-50%) rotate(180deg)" };
+          return (
+            <div
+              key={r.id}
+              className="absolute rounded-[28px]"
+              style={{
+                left: r.x,
+                top: r.y,
+                width: r.w,
+                height: r.h,
+                border: `1px solid rgba(${tint},.16)`,
+                background: `linear-gradient(${horizontal ? 180 : 90}deg, rgba(${tint},.09), rgba(${tint},.012) ${horizontal ? 70 : 55}%)`,
+              }}
+            >
+              <span className="absolute flex items-center gap-2 whitespace-nowrap font-semibold uppercase tracking-[.16em]" style={{ ...place, fontSize: label, color: `rgba(${tint},.9)` }}>
+                <i className="block rounded-full" style={{ width: label * 0.5, height: label * 0.5, background: `rgb(${tint})`, boxShadow: `0 0 10px rgba(${tint},.7)` }} />
+                {String(r.index + 1).padStart(2, "0")} · {r.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
 
 type CanvasProps = {
   cards: Record<CardId, CardView>;
@@ -98,6 +140,10 @@ export default function FlowCanvas(props: CanvasProps) {
 function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCount, orientation, onPick }: CanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(buildNodes(cards, subs, layout, subLayout, selected, orientation));
   const edges = useMemo(() => buildEdges(cards, subs), [cards, subs]);
+  // Dải giai đoạn theo vị trí thật của các thẻ chính (chỉ đổi khi có thẻ dời chỗ).
+  const mainPositions = nodes.filter((n) => !n.parentId).map((n) => `${n.id}:${n.position.x},${n.position.y}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- khoá chuỗi mainPositions đã đại diện cho vị trí các thẻ chính
+  const lanes = useMemo(() => stageRects(Object.fromEntries(nodes.filter((n) => !n.parentId).map((n) => [n.id, n.position])) as Record<CanvasNodeId, Pos>, orientation), [mainPositions, orientation]);
   const { setCenter, getNode, getNodes, getZoom, fitView } = useReactFlow();
   const [, startTransition] = useTransition();
   // useNodesState chỉ lấy giá trị đầu — dữ liệu mới từ server (render lại, đã đăng, polling) phải đẩy vào node, giữ nguyên vị trí.
@@ -117,7 +163,7 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
       const n = getNode(id);
       if (!n) return;
       lastFocusAt.current = Date.now();
-      const h = n.measured?.height ?? DEFAULT_CARD_HEIGHT;
+      const h = n.measured?.height ?? CARD_HEIGHT;
       void setCenter(n.position.x + CARD_WIDTH / 2, n.position.y + h / 2, { zoom: Math.max(getZoom(), FOCUS_MIN_ZOOM), duration: CAMERA_MS });
     },
     [getNode, setCenter, getZoom],
@@ -174,6 +220,10 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
   };
 
   return (
+    <div className="relative h-full w-full">
+      {/* Nền: quầng accent + vignette, rồi dải giai đoạn — cả hai nằm SAU thẻ và không bắt chuột. */}
+      <div className="flow-vignette pointer-events-none absolute inset-0" aria-hidden />
+      <Lanes rects={lanes} horizontal={orientation === "h"} />
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -200,10 +250,21 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
       preventScrolling={false}
       colorMode="dark"
       proOptions={{ hideAttribution: true }}
-      style={{ background: "#0f0f13" }}
+      style={{ background: "transparent" }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color="rgba(148,163,255,.16)" />
-      <Controls showInteractive={false} position="bottom-right" />
+      <Background variant={BackgroundVariant.Dots} gap={24} size={1.4} color="rgba(148,163,255,.2)" bgColor="transparent" />
+      <Controls showInteractive={false} position="bottom-left" />
+      <MiniMap
+        pannable
+        zoomable
+        position="bottom-right"
+        className="flow-minimap"
+        maskColor="rgba(6,7,11,.72)"
+        nodeBorderRadius={6}
+        nodeStrokeWidth={0}
+        nodeColor={(n) => (n.type === "sub" ? "transparent" : STATE_COLOR[(n.data as { view: CardView }).view.state])}
+      />
     </ReactFlow>
+    </div>
   );
 }
