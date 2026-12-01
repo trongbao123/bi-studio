@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos, type Video, type VideoMeta } from "@/db/schema";
+import { visibleChannelFilter } from "@/lib/channel-filter";
 import { TITLES, type NodeId } from "@/lib/flow/model";
 import type { VideoProgress } from "@/lib/flow/progress";
 
@@ -18,7 +19,7 @@ export type SeriesCard = {
   coverVersion: number | null;
 };
 
-/** `channel`: chỉ bộ của kênh đó (null = mọi kênh). */
+/** `channel`: chỉ bộ của kênh đó (null = mọi kênh trừ kênh ẩn). */
 export async function seriesCards(channel: string | null = null): Promise<SeriesCard[]> {
   const rows = await db()
     .select({
@@ -32,7 +33,7 @@ export async function seriesCards(channel: string | null = null): Promise<Series
     })
     .from(series)
     .leftJoin(chapters, eq(chapters.seriesId, series.id))
-    .where(channel ? eq(series.channel, channel) : undefined)
+    .where(visibleChannelFilter(channel))
     .groupBy(series.id)
     .orderBy(desc(series.createdAt));
   const covers = await db()
@@ -110,7 +111,7 @@ export function coverOf(assets: Record<string, number>): { file: string; version
   return scene ? { file: scene.f, version: assets[scene.f] } : null;
 }
 
-/** `channel`: chỉ video của kênh đó (null/undefined = mọi kênh). */
+/** `channel`: chỉ video của kênh đó (null/undefined = mọi kênh trừ kênh ẩn). */
 type VideoFilter = { statuses?: Video["status"][]; kind?: VideoKind; q?: string; channel?: string | null };
 
 /** Điều kiện lọc dùng chung cho danh sách và đếm tổng (phân trang). */
@@ -128,7 +129,7 @@ function videoWhere(opts: VideoFilter) {
     : undefined;
   const where = and(
     search,
-    opts.channel ? eq(series.channel, opts.channel) : undefined,
+    visibleChannelFilter(opts.channel ?? null),
     opts.statuses ? inArray(videos.status, opts.statuses) : undefined,
     opts.kind === "episode" ? isEpisode : opts.kind === "internal" ? isInternal : opts.kind === "short" ? isShortClip : undefined,
   );
@@ -236,7 +237,7 @@ export async function todo() {
 
 /** Đếm nhanh cho dòng số liệu đầu trang. */
 export async function counters(channel: string | null = null) {
-  const own = channel ? sql`${series.channel} = ${channel}` : sql`true`;
+  const own = visibleChannelFilter(channel);
   const [[row], [{ drafts }]] = await Promise.all([
     db()
       .select({

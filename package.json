@@ -9,14 +9,12 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate-neon": "tsx pipeline/migrate-neon.ts"
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.6.0",
     "@google/genai": "^2.32.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@neondatabase/serverless": "^1.2.0",
     "@resvg/resvg-js": "2.6.2",
     "@xyflow/react": "^12.12.1",
     "drizzle-orm": "^0.45.4",

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
+import { BrandMark } from "@/components/brand-mark";
 
 const NAV: { href: string; label: string; icon: LucideIcon; match: (p: string) => boolean }[] = [
   { href: "/", label: "Xưởng truyện", icon: LayoutDashboard, match: (p) => p === "/" },
@@ -16,17 +17,8 @@ const NAV: { href: string; label: string; icon: LucideIcon; match: (p: string) =
   { href: "/settings/ai", label: "Cài đặt AI", icon: Sparkles, match: (p) => p.startsWith("/settings") },
 ];
 
-/** Con dấu chu sa — nhận diện kênh Thôn Phệ Audio. */
-export function Seal({ size = 36 }: { size?: number }) {
-  return (
-    <span
-      style={{ width: size, height: size, fontSize: size * 0.5 }}
-      className="grid shrink-0 place-items-center rounded-[10px] bg-seal font-serif font-black text-[#fbe9e4] shadow-[inset_0_0_0_2px_rgba(255,255,255,.12),0_6px_18px_rgba(210,70,59,.35)]"
-    >
-      魔
-    </span>
-  );
-}
+/** Tên cũ của logo — giữ export để import cũ không gãy. */
+export { BrandMark as Seal };
 
 /** Đường dẫn hiện tại là dữ liệu URL → phải nằm trong Suspense (cacheComponents); lúc chờ hiện menu không tô mục nào. */
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
@@ -53,10 +45,10 @@ function Nav({ path, onNavigate }: { path: string; onNavigate?: () => void }) {
             onClick={onNavigate}
             aria-current={on ? "page" : undefined}
             className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-              on ? "bg-white/[.06] font-semibold text-foreground" : "text-muted hover:bg-white/[.03] hover:text-foreground"
+              on ? "glow-ring bg-accent/15 font-semibold text-foreground" : "text-muted hover:bg-white/[.04] hover:text-foreground"
             }`}
           >
-            <Icon size={18} strokeWidth={1.8} className={on ? "text-seal" : ""} />
+            <Icon size={18} strokeWidth={1.8} className={on ? "text-accent-2" : ""} />
             {label}
           </Link>
         );
@@ -71,10 +63,10 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
   const [open, setOpen] = useState(false);
   const brand = (
     <Link href="/" className="flex items-center gap-3" onClick={() => setOpen(false)}>
-      <Seal />
+      <BrandMark />
       <span className="leading-tight">
-        <b className="block font-serif text-[15px]">Ma Tôn Studio</b>
-        <span className="text-xs text-muted">xưởng truyện audio</span>
+        <b className="block text-[15px] font-extrabold">Bi-Studio</b>
+        <span className="text-xs text-muted">studio video tự động</span>
       </span>
     </Link>
   );
@@ -93,7 +85,7 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-8 border-r border-border bg-sidebar px-4 py-6 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-8 glass border-0 border-r border-border px-4 py-6 lg:flex">
         <div className="space-y-4">
           {brand}
           {channelSwitch}
@@ -102,7 +94,7 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
         <div className="mt-auto">{newSeries}</div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-sidebar/95 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-20 flex items-center justify-between glass border-0 border-b border-border px-4 py-3 lg:hidden">
         {brand}
         <button type="button" onClick={() => setOpen(true)} aria-label="Mở menu" className="rounded-lg p-2 text-muted hover:text-foreground">
           <Menu size={22} />
@@ -111,7 +103,7 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true">
           <button type="button" aria-label="Đóng menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-black/60" />
-          <div className="absolute inset-y-0 left-0 flex w-72 flex-col gap-8 border-r border-border bg-sidebar px-4 py-6">
+          <div className="absolute inset-y-0 left-0 flex w-72 flex-col gap-8 border-r border-border bg-surface-3 px-4 py-6">
             <div className="flex items-center justify-between">
               {brand}
               <button type="button" onClick={() => setOpen(false)} aria-label="Đóng menu" className="p-1 text-muted">
