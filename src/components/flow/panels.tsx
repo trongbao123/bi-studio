@@ -185,7 +185,7 @@ function StepLog({ data, id, extra }: { data: FlowData; id: NodeId; extra?: Reac
             </div>
           )}
           <ul className="mt-3 space-y-1 font-mono text-[11px]">
-            {[...p.log].reverse().map((l, i) => (
+            {[...(p.log ?? [])].reverse().map((l, i) => (
               <li key={i} className="flex gap-2">
                 <span className="shrink-0 text-muted">{formatTime(l.at).slice(0, 5)}</span>
                 <span className={l.text.startsWith("⚠") || l.text.startsWith("Lỗi") ? "text-amber-300" : "text-zinc-300"}>{l.text}</span>
@@ -372,7 +372,7 @@ function Seo({ data, tab }: PanelProps) {
           <ScoredSec title="Tiêu đề YouTube" seo={score.title}>
             <Code>{m.title}</Code>
           </ScoredSec>
-          {m.seo?.titleOptions && m.seo.titleOptions.length > 1 && (
+          {Array.isArray(m.seo?.titleOptions) && m.seo.titleOptions.length > 1 && (
             <Sec title="Các phương án tiêu đề (vidIQ chấm)">
               <ul className="space-y-1.5">
                 {[...m.seo.titleOptions]

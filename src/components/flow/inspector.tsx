@@ -30,7 +30,7 @@ export function Inspector({ data, cards, selected }: Props) {
   const Panel = PANELS[selected];
 
   return (
-    <aside className="panel-text flex min-h-0 flex-col border-t border-border bg-[#141418] lg:border-l lg:border-t-0">
+    <aside className="panel-text flex min-h-0 flex-col border-t border-border glass lg:border-l lg:border-t-0">
       <div className="px-6 pt-5">
         <div className="flex items-center gap-3">
           <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-lg">
