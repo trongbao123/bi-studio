@@ -46,6 +46,7 @@ Resume: `git pull` trên `main`. Mọi nhánh dưới đây đã merge (trừ kh
 ## Cần chủ kênh làm
 - Kết nối YouTube cho kênh **Sử Ký Kể Chuyện** trong Studio (chưa kết nối thì video lịch sử dựng xong nằm chờ, không tự đăng).
 - (Tuỳ) thêm `DB_URL` Supabase vào `.env.local` để chạy script/đọc DB từ máy nhà.
+- Kết nối lại YouTube cho Sử Ký Kể Chuyện + Chuyện Đời Lắng Đọng để cấp quyền YouTube Analytics (đọc giữ chân).
 
 ## Còn dở / theo dõi
 - Neon vẫn khoá (vượt hạn mức). `neon-watch` (mỗi ngày 8h07 VN) thấy Neon mở là **TỰ GỘP** vào Supabase rồi báo Telegram — không xoá, id cũ đổi sang ≥ 10000, dấu `neon_merged` chống gộp hai lần (selftest 13/13). Gộp xong thì xoá `neon-watch.yml`.

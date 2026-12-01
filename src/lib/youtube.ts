@@ -17,8 +17,13 @@ export type YoutubeAuth = { refreshToken: string; channel: string | null; channe
 /** Token bị thu hồi/hết hạn — người dùng phải bấm "Kết nối YouTube" lại. */
 export class YoutubeAuthError extends Error {}
 
-// youtube.upload để đăng; youtube.force-ssl để đặt thumbnail và đọc tên kênh.
-const SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.force-ssl"];
+// youtube.upload để đăng; youtube.force-ssl để đặt thumbnail và đọc tên kênh; yt-analytics.readonly để đọc giữ chân/CTR (Task 13).
+// Token nối trước khi thêm scope này vẫn thiếu quyền đọc Analytics — không ép đăng nhập lại ở luồng đăng, chỉ Studio mới hiện nút "Kết nối lại YouTube".
+const SCOPES = [
+  "https://www.googleapis.com/auth/youtube.upload",
+  "https://www.googleapis.com/auth/youtube.force-ssl",
+  "https://www.googleapis.com/auth/yt-analytics.readonly",
+];
 
 function client() {
   const id = process.env.YOUTUBE_CLIENT_ID;
@@ -139,6 +144,51 @@ export async function channelToken(ch: string): Promise<string> {
   const auth = await getYoutubeAuth(ch);
   if (!auth) throw new YoutubeAuthError(`Chưa kết nối YouTube cho kênh "${ch}".`);
   return accessToken(auth.refreshToken);
+}
+
+/** Khoá app_settings giữ cờ "kênh này cần kết nối lại YouTube" (token cũ thiếu scope mới, vd yt-analytics.readonly). */
+const reconnectKey = (ch: string) => `youtube_needs_reconnect:${ch}`;
+/** Nhớ trong tiến trình để các lượt gọi liên tiếp (cùng request/instance) không phải đọc lại DB. */
+const reconnectCache = new Map<string, boolean>();
+
+/** Google trả 403 vì token thiếu scope (chưa qua đúng dòng người dùng bấm "Kết nối lại YouTube", chưa phải lỗi khác). */
+export function isInsufficientScopeError(body: unknown): boolean {
+  const e = (body as { error?: { errors?: { reason?: string }[]; message?: string } } | null)?.error;
+  const reason = e?.errors?.[0]?.reason ?? "";
+  return reason === "insufficientPermissions" || /insufficient/i.test(e?.message ?? "");
+}
+
+/** Đánh dấu kênh cần kết nối lại (gọi khi API trả 403 insufficientPermissions) — Studio hiện nút "Kết nối lại YouTube". */
+export async function markNeedsReconnect(ch: string) {
+  reconnectCache.set(ch, true);
+  await db()
+    .insert(appSettings)
+    .values({ key: reconnectKey(ch), value: { flag: true } })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: { flag: true }, updatedAt: new Date() } })
+    .catch(() => {});
+}
+
+/** Xoá cờ sau một lượt gọi Analytics/API thành công — token đã đủ quyền. */
+export async function clearNeedsReconnect(ch: string) {
+  reconnectCache.set(ch, false);
+  await db()
+    .delete(appSettings)
+    .where(eq(appSettings.key, reconnectKey(ch)))
+    .catch(() => {});
+}
+
+/** Kênh có đang cần kết nối lại YouTube không (đọc nhớ tạm trước, DB sau — lỗi DB thì coi như không cần). */
+export async function needsReconnect(ch: string): Promise<boolean> {
+  const cached = reconnectCache.get(ch);
+  if (cached != null) return cached;
+  const flag = await db()
+    .select({ value: appSettings.value })
+    .from(appSettings)
+    .where(eq(appSettings.key, reconnectKey(ch)))
+    .then(([row]) => Boolean((row?.value as { flag?: boolean } | undefined)?.flag))
+    .catch(() => false);
+  reconnectCache.set(ch, flag);
+  return flag;
 }
 
 /** Origin đã đăng ký làm redirect URI trên Google OAuth — ghim cố định để tên miền phụ (bi-studio.vercel.app) không gây redirect_uri_mismatch. */
