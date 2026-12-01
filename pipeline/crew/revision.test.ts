@@ -284,6 +284,96 @@ describe("runQcAndRevise", () => {
     expect(result.score).toBe(65);
   });
 
+  it("important #4 — vòng CUỐI tệ hơn (reject) nhưng bản giữ lại là vòng trước (light_fix) → decision held, KHÔNG trả 'reject' của vòng cuối bị loại", async () => {
+    // Vòng 0: điểm 85 (light_fix, round<1) → vá, dựng lại. Vòng 1: điểm rơi về 20 (reject, dưới ngưỡng revise)
+    // — vòng 1 THUA so sánh (điểm thấp hơn) nên bị loại, bản giữ lại vẫn là vòng 0. Quyết định trả ra phải
+    // khớp bản ĐANG GIỮ (vòng 0, "light_fix" — chưa phải trạng thái dừng → `held`), không phải "reject" của
+    // vòng 1 (file đã bị loại, không phải bản đang cất).
+    const brokenIssue = issue(52, 58);
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 20 : 85)),
+      reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(20) : verdict(85, [brokenIssue]))),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const rerender = vi.fn(async () => "v1.mp4");
+
+    const result = await runQcAndRevise(baseInput({ deps, rerender }));
+
+    expect(result.file).toBe("v0.mp4");
+    expect(result.score).toBe(85);
+    expect(result.decision).toBe("held");
+    expect(result.rounds).toBe(1);
+  });
+
+  it("disk — vòng giữa (không phải vòng 0) bị vòng sau vượt qua → xoá bản cũ đó; KHÔNG BAO GIỜ xoá file gốc vòng 0", async () => {
+    const brokenIssue = issue(52, 58);
+    // v0 (gốc) → v1 (thắng v0, còn vòng sau) → v2 (thắng v1, publish) — "v1.mp4" bị v2 vượt qua PHẢI bị xoá;
+    // "v0.mp4" (gốc) dù cũng bị vượt qua (60 < 75) KHÔNG được đưa cho `discardRound` (không do `rerender` tạo).
+    const scoreByFile: Record<string, number> = { "v0.mp4": 60, "v1.mp4": 75, "v2.mp4": 95 };
+    const nextFile: Record<string, string> = { "v0.mp4": "v1.mp4", "v1.mp4": "v2.mp4" };
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async () => machine(100)),
+      reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], file !== "v2.mp4" ? [brokenIssue] : [])),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    let file = "v0.mp4";
+    const rerender = vi.fn(async () => {
+      file = nextFile[file];
+      return file;
+    });
+    const discardRound = vi.fn(async () => {});
+
+    const result = await runQcAndRevise(baseInput({ deps, rerender, discardRound }));
+
+    expect(result.file).toBe("v2.mp4");
+    expect(result.decision).toBe("publish");
+    expect(discardRound).toHaveBeenCalledTimes(1);
+    expect(discardRound).toHaveBeenCalledWith("v1.mp4");
+  });
+
+  it("disk — vòng CUỐI điểm thấp hơn bị loại ngay, vòng trước (đang giữ) không bị xoá", async () => {
+    const brokenIssue = issue(52, 58);
+    const scoreByFile: Record<string, number> = { "v0.mp4": 70, "v1.mp4": 30 };
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async ({ file }) => machine(scoreByFile[file])),
+      reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], [brokenIssue])),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const rerender = vi.fn(async () => "v1.mp4");
+    const discardRound = vi.fn(async () => {});
+
+    const result = await runQcAndRevise(baseInput({ deps, rerender, discardRound }));
+
+    expect(result.file).toBe("v0.mp4");
+    // "v1.mp4" (vòng 1, điểm 30, thua ngay) phải bị xoá; "v0.mp4" (gốc, đang giữ) không bao giờ được xoá.
+    expect(discardRound).toHaveBeenCalledTimes(1);
+    expect(discardRound).toHaveBeenCalledWith("v1.mp4");
+  });
+
+  it("vòng sửa ghi crew_jobs film-editor kèm directorShots (cùng khuôn Analyst đọc ở history-transitions.ts/render.ts)", async () => {
+    const brokenIssue = issue(52, 58);
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 95 : 70)),
+      reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(70, [brokenIssue]))),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const rerender = vi.fn(async () => "v1.mp4");
+    const started: { role: string; output?: unknown }[] = [];
+    const recorder = {
+      start: vi.fn(async (role: string) => ({
+        done: vi.fn(async (outcome: { output?: unknown }) => { started.push({ role, output: outcome.output }); }),
+        returned: vi.fn(async () => {}),
+        fail: vi.fn(async () => {}),
+        skip: vi.fn(async () => {}),
+      })),
+    } as unknown as CrewRecorder;
+
+    await runQcAndRevise(baseInput({ deps, rerender, recorder, cues: [{ text: "Quân Thanh tiến vào thành.", start: 0, end: 2 }] }));
+
+    const filmEditorCall = started.find((s) => s.role === "film-editor");
+    expect(filmEditorCall?.output).toMatchObject({ directorShots: [{ id: SHOT_A.id, start: SHOT_A.start, end: SHOT_A.end }] });
+  });
+
   it("lỗi ném giữa vòng sửa (rerender hỏng) → KHÔNG mất video, giữ bản tốt nhất đã có, decision held, ghi film-editor/qc job tương ứng", async () => {
     const brokenIssue = issue(52, 58);
     const deps: RunQcAndReviseDeps = {
@@ -303,9 +393,10 @@ describe("runQcAndRevise", () => {
     expect(result.score).toBe(70);
     expect(result.decision).toBe("held");
     expect(result.rounds).toBe(0);
+    expect(result.errorReason).toBe(boom.message);
   });
 
-  it("lỗi ném ngay vòng 0 (machineQc hỏng) → vẫn trả về bản vòng 0 (chưa qua QC), decision held, ghi qc job fail", async () => {
+  it("lỗi ném ngay vòng 0 (machineQc hỏng) → vẫn trả về bản vòng 0 (chưa qua QC), decision held, ghi qc job fail, giữ lại lý do lỗi", async () => {
     const boom = new Error("ffmpeg đo thời lượng hỏng");
     const deps: RunQcAndReviseDeps = { machineQc: vi.fn(async () => { throw boom; }), reviewWindow: vi.fn(), patchEdl: vi.fn() };
     const qcHandle = { done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
@@ -317,5 +408,6 @@ describe("runQcAndRevise", () => {
     expect(result.decision).toBe("held");
     expect(result.score).toBeNull();
     expect(qcHandle.fail).toHaveBeenCalledWith(boom);
+    expect(result.errorReason).toBe(boom.message);
   });
 });

@@ -102,7 +102,7 @@ describe("critical review round 1 #1 — mỗi vòng sửa dựng ra file RIÊNG
     const renderers = tracingRenderers();
     const redrawnArt = new Map<string, ArtImage>();
     const redraw = makeHistoryRedraw({ dir, shots, directorShots, renderers, redrawnArt });
-    const rerender = makeHistoryRerender({ dir, shots, directorShots, places: new Map(), renderers, sceneFiles, images, narration, baseline, redrawnArt });
+    const { rerender } = makeHistoryRerender({ dir, shots, directorShots, places: new Map(), renderers, sceneFiles, images, narration, baseline, redrawnArt });
 
     // Vòng 1: QC bắt lỗi visualMatch ở shot 0 → Image Artist vẽ lại → dựng lại CHỈ shot 0.
     await redraw(directorShots[0].id, "sai trang phục");
@@ -148,5 +148,80 @@ describe("critical review round 1 #1 — mỗi vòng sửa dựng ra file RIÊNG
     await assembleHistoryFile({ dir, shots, sceneFiles: [sceneFile], narration, edl, tag: ".r1" });
     expect(await readIfExists(round0.file)).toBe(round0ContentBefore);
     expect(await readIfExists(round0.file)).not.toContain("changed");
+  });
+});
+
+/** File còn tồn tại trên đĩa (không rỗng do bị xoá rồi ghi lại nhầm) — dùng `readFile` trực tiếp để phân biệt "không tồn tại" với "tồn tại nhưng nội dung rỗng". */
+async function exists(file: string): Promise<boolean> {
+  try {
+    await readFile(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("review round 2 (disk) — dọn file trung gian/vòng bị loại, runner GitHub ~14 GB", () => {
+  let dir: string;
+  const narration: NarrationWithEngine = { audio: "voice.wav", cues: [], seconds: 10, engine: "test" };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "history-revision-disk-"));
+  });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  it("assembleHistoryFile xoá body/body-subs/mixed của ĐÚNG tag đó ngay sau khi dựng xong long<tag>.mp4, giữ long<tag>.mp4", async () => {
+    const shots: Shot[] = [shot({ kind: "card", start: 0, end: 5 })];
+    const directorShots: DirectorShot[] = shots.map((s, i) => ({ id: shotIdOf(i), start: s.start, end: s.end, kind: s.kind }));
+    const edl = defaultEdl(directorShots, "lich-su");
+    const sceneFile = path.join(dir, "scene.mp4");
+    await writeFile(sceneFile, "card:s0000");
+
+    const result = await assembleHistoryFile({ dir, shots, sceneFiles: [sceneFile], narration, edl, tag: ".r1" });
+
+    expect(await exists(result.file)).toBe(true);
+    expect(await exists(path.join(dir, "body.r1.mp4"))).toBe(false);
+    expect(await exists(path.join(dir, "body-subs.r1.mp4"))).toBe(false);
+    expect(await exists(path.join(dir, "mixed.r1.mp4"))).toBe(false);
+  });
+
+  it("makeHistoryRerender xoá file cảnh CŨ của shot ngay khi shot đó được vá LẦN NỮA (không chờ discardRound)", async () => {
+    const shots: Shot[] = [shot({ kind: "art", artQuery: "Tây Sơn", start: 0, end: 5 })];
+    const directorShots: DirectorShot[] = shots.map((s, i) => ({ id: shotIdOf(i), start: s.start, end: s.end, kind: s.kind }));
+    const edl = defaultEdl(directorShots, "lich-su");
+    const sceneFile = path.join(dir, "scene-000", "scene.mp4");
+    await mkdir(path.dirname(sceneFile), { recursive: true });
+    await writeFile(sceneFile, "art:commons-round0");
+    const images: ArtImage[] = [];
+    const renderers = tracingRenderers();
+    const redrawnArt = new Map<string, ArtImage>();
+    const { rerender } = makeHistoryRerender({ dir, shots, directorShots, places: new Map(), renderers, sceneFiles: [sceneFile], images, narration, baseline: edl, redrawnArt });
+
+    await rerender([directorShots[0].id], edl);
+    const sceneRound1 = path.join(dir, "scene-000", "scene.r1.mp4");
+    expect(await exists(sceneRound1)).toBe(true);
+    expect(await exists(sceneFile)).toBe(false); // file cảnh gốc (vòng 0) đã bị xoá — vòng 1 không cần nó nữa
+
+    await rerender([directorShots[0].id], edl);
+    expect(await exists(sceneRound1)).toBe(false); // vòng 2 vá lại CÙNG shot → file cảnh vòng 1 giờ bị xoá
+    expect(await exists(path.join(dir, "scene-000", "scene.r2.mp4"))).toBe(true);
+  });
+
+  it("discardRound xoá đúng long<tag>.mp4 của vòng bị loại", async () => {
+    const shots: Shot[] = [shot({ kind: "card", start: 0, end: 5 })];
+    const directorShots: DirectorShot[] = shots.map((s, i) => ({ id: shotIdOf(i), start: s.start, end: s.end, kind: s.kind }));
+    const edl = defaultEdl(directorShots, "lich-su");
+    const sceneFile = path.join(dir, "scene.mp4");
+    await writeFile(sceneFile, "card:s0000");
+    const images: ArtImage[] = [];
+    const renderers = tracingRenderers();
+    const { rerender, discardRound } = makeHistoryRerender({ dir, shots, directorShots, places: new Map(), renderers, sceneFiles: [sceneFile], images, narration, baseline: edl, redrawnArt: new Map() });
+
+    const fileRound1 = await rerender([], edl);
+    expect(await exists(fileRound1)).toBe(true);
+
+    await discardRound(fileRound1);
+
+    expect(await exists(fileRound1)).toBe(false);
   });
 });

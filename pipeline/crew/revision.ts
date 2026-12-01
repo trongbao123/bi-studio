@@ -14,6 +14,7 @@ import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, DEFAULT_QC_THRESHOLDS, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
 import type { QcCriterion, QcIssue, QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
+import { storedDirectorShots } from "@/lib/crew/analyst";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
 import { makeProxy } from "../qc-proxy";
@@ -82,6 +83,12 @@ export type RunQcAndReviseInput = {
    * để "giữ bản điểm cao nhất" (xem TSDoc đầu file) còn trỏ đúng NỘI DUNG của vòng đó, không bị vòng sau đè mất. */
   rerender: RerenderFn;
   redraw?: RedrawFn;
+  /** Xoá file của MỘT vòng (do `rerender` tạo ra) vừa bị loại — gọi NGAY khi vòng đó thua so sánh "tốt nhất",
+   * để không chất file mỗi vòng trên đĩa máy runner (review round 2: runner ~14 GB). KHÔNG BAO GIỜ gọi cho
+   * `file` gốc (vòng 0, bên gọi tạo ra trước khi vào vòng sửa) — chỉ cho file do `rerender` trả về. Lỗi xoá
+   * chỉ cảnh báo, không làm hỏng vòng sửa.
+   */
+  discardRound?: (file: string) => Promise<void>;
   recorder?: CrewRecorder;
   deps?: Partial<RunQcAndReviseDeps>;
 };
@@ -97,6 +104,10 @@ export type QcRevisionResult = {
   issues: QcIssue[];
   /** Lỗi QC MÁY của bản đang trả về (`file`) — rỗng khi QC máy đạt; dùng để ghép vào thông báo/Telegram như `historyQc` cũ. */
   machineProblems: MachineQcProblem[];
+  /** Vòng sửa phải DỪNG ĐỘT NGỘT vì lỗi (QC máy/AI, patch, dựng lại — critical #5) thì ghi lại message lỗi ở
+   * đây; `decision` khi đó thường là `held` nhưng không tự giải thích được LÝ DO — lớp tích hợp (Telegram/
+   * `videos.error`) cần câu này để chủ kênh biết chỗ nào hỏng, không chỉ biết "held" mà không rõ vì sao. */
+  errorReason?: string;
 };
 
 const DEFAULT_POLICY: PublishPolicy = "hybrid";
@@ -274,6 +285,16 @@ function terminalDecisionOf(candidate: QcDecision | undefined): QcDecision {
   return candidate;
 }
 
+/** Xoá (best-effort) file một vòng vừa bị loại — không bao giờ ném, lỗi xoá chỉ cảnh báo (xem TSDoc `RunQcAndReviseInput.discardRound`). */
+async function discardLosingRound(discardRound: RunQcAndReviseInput["discardRound"], file: string): Promise<void> {
+  if (!discardRound) return;
+  try {
+    await discardRound(file);
+  } catch (e) {
+    console.warn(`⚠ Không xoá được file vòng sửa bị loại (${file}): ${e instanceof Error ? e.message : e}`);
+  }
+}
+
 /**
  * Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, xem TSDoc đầu file). Trả bản dựng tốt nhất đã
  * thấy (`file`/`score`/`byCriterion`/`aiCoverage`/`issues`/`machineProblems` đi cùng bản đó) và quyết định CUỐI
@@ -296,15 +317,18 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   let round = 0;
   let best: BestRound | null = null;
   let decision: QcDecision = "held";
+  let errorReason: string | undefined;
 
   while (true) {
-    const qcJob = await recorder.start("qc", ctx, round + 1);
+    let qcJob: Awaited<ReturnType<CrewRecorder["start"]>> | undefined;
     let outcome: Awaited<ReturnType<typeof qcRound>>;
     try {
+      qcJob = await recorder.start("qc", ctx, round + 1);
       outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds: o.thresholds, coldOpen: o.coldOpen, windows, previousVerdicts: verdicts, range, deps });
     } catch (e) {
-      await qcJob.fail(e);
-      console.warn(`⚠ Vòng sửa QC lỗi khi chấm vòng ${round} (QC máy/AI) — dừng vòng sửa, giữ bản tốt nhất đã có: ${e instanceof Error ? e.message : e}`);
+      await qcJob?.fail(e);
+      errorReason = e instanceof Error ? e.message : String(e);
+      console.warn(`⚠ Vòng sửa QC lỗi khi chấm vòng ${round} (QC máy/AI) — dừng vòng sửa, giữ bản tốt nhất đã có: ${errorReason}`);
       decision = terminalDecisionOf(best?.decision);
       break;
     }
@@ -312,9 +336,23 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     decision = outcome.decision;
     await qcJob.done({ summary: `điểm ${outcome.score ?? "chưa chấm"} — ${decision}`, score: outcome.score ?? undefined });
 
-    if (isBetter(outcome, best))
+    const previousBestFile = best?.file;
+    if (isBetter(outcome, best)) {
       best = { file, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
-    if (decision !== "revise" && decision !== "light_fix") break;
+      // Vòng cũ vừa bị bản này vượt qua → không còn cần giữ trên đĩa nữa (bản vòng 0 do bên gọi tạo, không xoá).
+      if (previousBestFile !== undefined && previousBestFile !== o.file) await discardLosingRound(o.discardRound, previousBestFile);
+    } else if (file !== o.file) {
+      // Vòng này thua ngay khi vừa chấm xong → xoá ngay, không chờ vòng sau.
+      await discardLosingRound(o.discardRound, file);
+    }
+    if (decision !== "revise" && decision !== "light_fix") {
+      // I4: bản giữ lại (`best`) có thể KHÁC bản vừa chấm ở vòng CUỐI này (vd vòng cuối tệ hơn, bị loại ngay
+      // trên) — quyết định trả ra phải khớp với bản ĐANG GIỮ, không phải "nhãn" của vòng cuối (lỗi review
+      // round 2: trả "reject" của vòng cuối dù file giữ lại là vòng trước, vẫn còn tốt — phải `held` thay vì
+      // "reject" một bản chưa từng bị QC chấm "reject").
+      if (best!.file !== file) decision = terminalDecisionOf(best!.decision);
+      break;
+    }
 
     const lightThreshold = o.thresholds?.light ?? DEFAULT_QC_THRESHOLDS.light;
     const minorToo = (outcome.score ?? 0) < lightThreshold;
@@ -336,12 +374,16 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
         await filmEditorJob.fail(e);
         throw e;
       }
+      // Lưu kèm `directorShots` (cùng khuôn vai film-editor ở history-transitions.ts/render.ts) để Analyst đọc
+      // lại sau khi render xong, biết EDL vừa vá ứng với shot nào/lời kể gì — không viết lại logic cắt lời kể,
+      // dùng thẳng `storedDirectorShots` đã có (src/lib/crew/analyst.ts).
       if (patched.failed) await filmEditorJob.returned(`Vá ${affectedIds.length} shot lỗi — AI không trả được bản sửa, giữ EDL cũ`);
-      else await filmEditorJob.done({ summary: `Vá ${affectedIds.length} shot`, output: patched.edl });
+      else await filmEditorJob.done({ summary: `Vá ${affectedIds.length} shot`, output: { ...patched.edl, directorShots: storedDirectorShots(o.shots, o.cues) } });
       edl = patched.edl;
       file = await o.rerender(affectedIds, edl);
     } catch (e) {
-      console.warn(`⚠ Vòng sửa QC lỗi khi vá/dựng lại ở vòng ${round} (redraw/patch/rerender) — dừng vòng sửa, giữ bản tốt nhất đã có: ${e instanceof Error ? e.message : e}`);
+      errorReason = e instanceof Error ? e.message : String(e);
+      console.warn(`⚠ Vòng sửa QC lỗi khi vá/dựng lại ở vòng ${round} (redraw/patch/rerender) — dừng vòng sửa, giữ bản tốt nhất đã có: ${errorReason}`);
       decision = terminalDecisionOf(best?.decision);
       break;
     }
@@ -350,5 +392,5 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   }
 
   const kept = best ?? fallbackBestRound(o.file);
-  return { file: kept.file, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems };
+  return { file: kept.file, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems, errorReason };
 }
