@@ -76,3 +76,19 @@ describe("đổi chỉ số CÂU sang giây (mốc giọng chia nhỏ hơn câu)
     expect(storyboardPrompt("Câu một. Câu hai. Câu ba.", "hồ sơ").prompt).toContain("[1] Câu hai.");
   });
 });
+
+describe("đạo diễn ép bối cảnh cho tranh minh hoạ", () => {
+  it("prompt có đề tài và luật artPrompt: đúng chủ thể câu, đúng phe/thời đại, cấm trang phục châu Âu", () => {
+    const { prompt } = storyboardPrompt("Voi giẫm lên quân Thanh.", "hồ sơ", "Quang Trung Đại Phá Quân Thanh: 1789");
+    expect(prompt).toContain("ĐỀ TÀI VIDEO");
+    expect(prompt).toContain("Quang Trung Đại Phá Quân Thanh");
+    expect(prompt).toMatch(/voi chiến/);
+    expect(prompt).toMatch(/morion/);
+  });
+
+  it("shot mang lời đọc của các câu nó phủ", () => {
+    const cues: Cue[] = [{ start: 0, end: 3, text: "Câu một." }, { start: 3, end: 6, text: "Voi giẫm lên quân Thanh." }];
+    const [first] = scenesToShots([{ kind: "art", from: 1, to: 1, camera: "hold", sfx: [] }], cues, 6);
+    expect(first.narration).toBe("Voi giẫm lên quân Thanh.");
+  });
+});

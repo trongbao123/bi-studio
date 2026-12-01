@@ -95,3 +95,35 @@ describe("dựng cảnh bản đồ không để rác", () => {
     expect(second).toContain(base);
   });
 });
+
+describe("cảnh có hai địa danh sát nhau (video #10094: Sông Hoàng Long – Giản Khẩu)", () => {
+  const close = new Map([
+    ["Sông Hoàng Long", { lat: 20.2523, lon: 105.9759 }],
+    ["Giản Khẩu", { lat: 20.261, lon: 105.98 }],
+  ]);
+  const closeShot: Shot = { ...shot, route: [...close.keys()], places: [...close.keys()], battles: [], title: undefined, subtitle: undefined };
+  // Sông chạy ngang qua khung và ôm bờ biển cách hai địa danh ~1° — chỉ thấy được nếu khung đủ rộng.
+  const wide = {
+    land: [[[104.5, 19], [107.5, 19], [107.5, 21.5], [104.5, 21.5]]],
+    rivers: [[[105, 19.5], [106, 20.3], [107, 21]]],
+    coast: [[[107.2, 19], [107.2, 21.5]]],
+  };
+  const sprite = "data:image/png;base64,AAAA";
+  const render = (t: number) => mapFrameSvg({ shot: closeShot, places: close, shapes: wide, t, sprites: { infantry: sprite } });
+
+  /** Điểm (x,y) đầu tiên của các path đất/sông/bờ biển trong nền. */
+  const shapePoints = (svg: string) =>
+    [...svg.matchAll(/<path d="M([\d.-]+),([\d.-]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+
+  it("khung đủ rộng để đường sông và bờ biển nằm TRONG khung, không chỉ một mảng đất trơn", () => {
+    const inside = shapePoints(render(3)).filter(([x, y]) => x >= 0 && x <= 1920 && y >= 0 && y <= 1080);
+    // sông + bờ biển (2 path) có điểm đầu trong khung; với khung cũ 0,3° thì chúng nằm ngoài hàng nghìn px
+    expect(inside.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lính giấy vẽ TRƯỚC nhãn địa danh nên không bao giờ che chữ (t296.5: sprite che \"CAO BẰNG\")", () => {
+    const svg = render(3.6);
+    expect(svg.match(/<image /g)?.length).toBe(3);
+    expect(svg.lastIndexOf("<image ")).toBeLessThan(svg.indexOf("<text"));
+  });
+});

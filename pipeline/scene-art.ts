@@ -13,6 +13,26 @@ export const ART_FPS = 25;
 /** Ảnh dùng cho một cảnh; `synthetic` = AI vẽ, phải đóng nhãn "Minh họa". */
 export type ArtImage = { file: string; title: string; url: string; license: string; artist: string; synthetic: boolean };
 
+export type ArtPromptInput = {
+  /** Tả tranh do đạo diễn viết (`artPrompt`) hoặc từ khoá tìm tranh khi thiếu. */
+  subject: string;
+  /** Bối cảnh của đề tài lấy từ metadata (tiêu đề chương + chủ đề hồ sơ), vd "Quang Trung Đại Phá Quân Thanh: Mùa Xuân Năm 1789". */
+  setting: string;
+  /** Lời đọc của cảnh — ảnh phải thể hiện đúng chủ thể của câu này. */
+  narration?: string;
+};
+
+/**
+ * Prompt vẽ ảnh minh hoạ cho video lịch sử. Có ràng buộc BẮT BUỘC về bối cảnh: không có nó AI vẽ mặc định lính châu Âu
+ * thế kỷ 16–17 (mũ morion) cho cả truyện Tây Sơn – nhà Thanh 1789 (video #10094), và vẽ cảnh "voi giẫm" mà không có voi.
+ */
+export function historyArtPrompt({ subject, setting, narration }: ArtPromptInput): string {
+  const scene = narration?.trim()
+    ? ` The picture MUST clearly show the main subject of this narration line (every animal, place, structure or action it names): "${narration.trim()}".`
+    : "";
+  return `${subject}.${scene} MANDATORY HISTORICAL SETTING: ${setting}. Draw only the people, clothing, armour, weapons, flags, boats, buildings and landscape of exactly that time, place and culture. Do NOT use European costume, armour or weapons (no morion or conquistador helmets, plumed or wide-brimmed hats, ruffs, breastplates, muskets) unless the setting itself is European; for Vietnam and China use period East-Asian dress and arms. Style: old woodblock print / engraving, aged paper, muted sepia, no text, no modern objects.`;
+}
+
 /** Ảnh hẹp hơn ngần này vỡ hình khi phóng lên 1080p. */
 const MIN_ART_WIDTH = 900;
 /** Chủ kênh: "video tao gửi đâu cần ảnh hiện vật" — loại ảnh chụp hiện đại, tượng đài, trong bảo tàng. */

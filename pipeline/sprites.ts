@@ -1,17 +1,20 @@
 // Lính giấy 2D và nhân vật trên bản đồ: ảnh do Codex vẽ (nền trong suốt), cache theo prompt để không vẽ lại.
 // Vẽ bằng AI thay vì dựng hình bằng SVG — chủ kênh chốt 22/11/2026.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { ffmpeg } from "./ffmpeg";
+import { ffmpeg, ffmpegBytes } from "./ffmpeg";
 import { drawImage } from "./images";
 
 /** Loại quân cho sprite nhân vật. */
 export type SpriteKind = "infantry" | "cavalry" | "elephant" | "general" | "ship" | "cannon";
 
-/** Kiểu vẽ chung: cắt giấy phẳng, nhìn ngang, nền trong suốt — để đặt lên bản đồ. */
+/**
+ * Kiểu vẽ chung: cắt giấy phẳng, nhìn ngang. AI vẽ ảnh không xuất được nền trong suốt thật (đòi "transparent" thì
+ * ra nền đen/ô caro — chính là nền đen vuông quanh lính ở video #10094), nên đòi nền trắng phẳng rồi tự tách bằng colorkey.
+ */
 export const SPRITE_STYLE =
-  "flat 2D paper-cutout game sprite, side view, full body, thick dark outline, muted earthy colors, simple shapes, no text, no background, transparent background, centered, single figure";
+  "flat 2D paper-cutout game sprite, side view, full body, thick dark outline, muted earthy colors, simple shapes, no text, no shadow, on a plain flat pure white background (#FFFFFF), centered, single figure";
 
 const KIND_SUBJECT: Record<SpriteKind, string> = {
   infantry: "a foot soldier marching, holding a spear and a small shield",
@@ -47,16 +50,43 @@ export type SpriteDeps = {
 };
 export type SpriteSpec = SpriteLook & { dir: string } & SpriteDeps;
 
-/** Tách nền bằng ffmpeg: lấy màu ở góc trên trái làm màu nền rồi khoá màu đó thành trong suốt. */
+/** Ô góc lấy mẫu màu nền (px) — đủ lớn để lấy trung bình, đủ nhỏ để không chạm nhân vật. */
+const CORNER_SAMPLE_PX = 6;
+const BYTES_PER_RGB = 3;
+const PNG_COLOR_TYPE_OFFSET = 25;
+const PNG_GRAY_ALPHA = 4;
+const PNG_RGBA = 6;
+
+/** Màu nền: điểm ảnh trung bình ở góc trên trái, dạng `0xRRGGBB` cho filter colorkey. */
+export function keyColorOf(rgb: Buffer): string {
+  return `0x${[...rgb.subarray(0, BYTES_PER_RGB)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Ảnh có kênh alpha (PNG color type 4 = xám+alpha, 6 = RGBA) hay không — đọc thẳng header IHDR. */
+export function pngHasAlpha(png: Buffer): boolean {
+  const isPng = png.length > PNG_COLOR_TYPE_OFFSET && png.subarray(1, 4).toString("ascii") === "PNG";
+  return isPng && (png[PNG_COLOR_TYPE_OFFSET] === PNG_GRAY_ALPHA || png[PNG_COLOR_TYPE_OFFSET] === PNG_RGBA);
+}
+
+/** Điểm ảnh trung bình ở góc trên trái, đúng định dạng điểm ảnh `pixFmt`. */
+const cornerPixel = (file: string, pixFmt: "rgb24" | "rgba") =>
+  ffmpegBytes(["-i", file, "-vf", `crop=${CORNER_SAMPLE_PX}:${CORNER_SAMPLE_PX}:0:0,scale=1:1`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pixFmt, "-"]);
+
+/**
+ * Tách nền bằng ffmpeg: lấy màu ở góc trên trái làm màu nền (trắng, đen hay xám đều được) rồi khoá màu đó thành trong suốt.
+ * Tách xong mà góc vẫn đục (nền không phẳng) thì ném lỗi — thà không có lính còn hơn nền vuông che bản đồ.
+ */
 async function colorkeyCutout(file: string) {
+  const key = keyColorOf(await cornerPixel(file, "rgb24"));
   const keyed = `${file}.keyed.png`;
-  await ffmpeg(["-i", file, "-vf", `colorkey=white:${COLORKEY_SIMILARITY}:${COLORKEY_BLEND},format=rgba`, keyed]);
-  await rm(file, { force: true });
-  await ffmpeg(["-i", keyed, "-c", "copy", file]).catch(async () => {
-    const { rename } = await import("node:fs/promises");
-    await rename(keyed, file);
-  });
-  await rm(keyed, { force: true });
+  await ffmpeg(["-i", file, "-vf", `colorkey=${key}:${COLORKEY_SIMILARITY}:${COLORKEY_BLEND},format=rgba`, "-frames:v", "1", keyed]);
+  const ALPHA_BYTE = 3;
+  const [corner, head] = [await cornerPixel(keyed, "rgba"), await readFile(keyed)];
+  if (!pngHasAlpha(head) || corner[ALPHA_BYTE] !== 0) {
+    await rm(keyed, { force: true });
+    throw new Error(`Tách nền sprite không thành (màu nền ${key} không phẳng) — bỏ ảnh, không dùng nền vuông`);
+  }
+  await rename(keyed, file);
 }
 
 /** Ảnh sprite cho (loại quân, phe, thời kỳ); đã vẽ rồi thì dùng lại file cũ. */
@@ -73,7 +103,13 @@ export async function ensureSprite({ kind, side, era, dir, draw = (p, f) => draw
     await rm(file, { force: true });
     throw new Error(`Vẽ sprite ${kind} hỏng (ảnh quá nhỏ hoặc không có)`);
   }
-  await cutout(file);
+  try {
+    await cutout(file);
+  } catch (e) {
+    // Ảnh chưa tách nền KHÔNG được ở lại làm cache: lần sau sẽ dùng nó như sprite hợp lệ.
+    await rm(file, { force: true });
+    throw e;
+  }
   return file;
 }
 

@@ -16,6 +16,7 @@ import {
   historyScriptComplete,
   topicOutline,
   wikiTitleOf,
+  historySetting,
 } from "./history";
 
 const series = { id: 1, title: "Sử Ký Kể Chuyện", genre: "Lịch sử", bible: "Kênh lịch sử", style: "" } as Series;
@@ -139,5 +140,24 @@ describe("giọng đọc kênh lịch sử", () => {
   it("dùng giọng History US của ivoi, nhịp tài liệu (không tăng tốc)", () => {
     expect(HISTORY_IVOI_VOICE).toBe("en_male_history_1");
     expect(HISTORY_TEMPO).toBe(1);
+  });
+});
+
+describe("bối cảnh đề tài cho AI vẽ ảnh", () => {
+  it("ghép tiêu đề, góc kể (bỏ dòng Wikipedia) và mở đầu hồ sơ", () => {
+    const setting = historySetting({
+      title: "Quang Trung Đại Phá Quân Thanh: Mùa Xuân Năm 1789",
+      outline: "Mở ở những ngày Tết.\nWikipedia: Battle of Ngọc Hồi-Đống Đa",
+      dossierLead: "The Battle of Ngọc Hồi-Đống Đa   was fought in 1789 between the Tây Sơn and the Qing dynasty.",
+    });
+    expect(setting).toContain("Mùa Xuân Năm 1789");
+    expect(setting).toContain("Mở ở những ngày Tết");
+    expect(setting).not.toContain("Wikipedia:");
+    expect(setting).toContain("Qing dynasty");
+  });
+
+  it("cắt phần mở đầu hồ sơ, thiếu hồ sơ vẫn ra tiêu đề", () => {
+    expect(historySetting({ title: "T", outline: "", dossierLead: "x".repeat(5000) }).length).toBeLessThan(600);
+    expect(historySetting({ title: "Chỉ tiêu đề", outline: "" })).toBe("Chỉ tiêu đề");
   });
 });
