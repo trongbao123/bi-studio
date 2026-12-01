@@ -137,8 +137,12 @@ function cameraFromDirector(camera: DirectorShot["camera"]): EdlShot["camera"] {
   return CAMERA_ZOOM_HOLD;
 }
 
-/** Khớp hằng `ZOOM` ở `pipeline/render-timeline.ts` — không import ngược được từ `src/lib` vào `pipeline/`, nên lặp lại giá trị (có ghi chú). Đổi một bên phải đổi bên kia. */
-const CHUYEN_DOI_DEFAULT_ZOOM = 0.06;
+/**
+ * Lượng zoom tối đa của máy quay xoay vòng mặc định (không AI) — NGUỒN DUY NHẤT: `pipeline/render-timeline.ts`
+ * export `ZOOM` TỪ hằng này (`export const ZOOM = DEFAULT_SHOT_ZOOM`) thay vì khai một số `0.06` riêng, để
+ * đổi một chỗ là đổi cả hai nơi dùng (renderer không-EDL và EDL mặc định `chuyen-doi` dưới đây).
+ */
+export const DEFAULT_SHOT_ZOOM = 0.06;
 
 /**
  * Máy quay mặc định (không AI) theo chu kỳ xoay vòng `MOTIONS` hiện có ở `pipeline/render-timeline.ts`
@@ -147,9 +151,9 @@ const CHUYEN_DOI_DEFAULT_ZOOM = 0.06;
  * → chu kỳ 3 đường máy quay, lặp lại theo `imageIndex % 3`.
  */
 const CHUYEN_DOI_DEFAULT_CAMERA_CYCLE: EdlShot["camera"][] = [
-  { move: "push_in", zoomFrom: 1.0, zoomTo: 1 + CHUYEN_DOI_DEFAULT_ZOOM }, // "in"
-  { move: "pull_out", zoomFrom: 1 + CHUYEN_DOI_DEFAULT_ZOOM, zoomTo: 1.0 }, // "out"
-  { move: "tilt_up", zoomFrom: 1.0, zoomTo: 1 + CHUYEN_DOI_DEFAULT_ZOOM }, // "up"
+  { move: "push_in", zoomFrom: 1.0, zoomTo: 1 + DEFAULT_SHOT_ZOOM }, // "in"
+  { move: "pull_out", zoomFrom: 1 + DEFAULT_SHOT_ZOOM, zoomTo: 1.0 }, // "out"
+  { move: "tilt_up", zoomFrom: 1.0, zoomTo: 1 + DEFAULT_SHOT_ZOOM }, // "up"
 ];
 
 /** Máy quay mặc định của ảnh `imageIndex` cho kênh chuyện đời — xem `CHUYEN_DOI_DEFAULT_CAMERA_CYCLE`. */

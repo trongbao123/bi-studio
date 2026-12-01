@@ -121,7 +121,10 @@ export type RunFilmEditorInput = {
   recorder?: CrewJobHandle;
 };
 
-export type RunFilmEditorResult = { edl: Edl; fixes: string[]; model?: string };
+/** `aiWindows`: số cửa sổ AI THỰC SỰ trả được (không lỗi, không bị bỏ qua vì hết quota) — 0 = toàn bộ EDL
+ * là dựng mặc định (không AI); bên gọi (`pipeline/render.ts`) dựa vào đây để KHÔNG lưu cache EDL fallback
+ * làm "kết quả cuối" (nếu không, lần chạy lại sẽ không gọi AI lại dù lần trước chỉ lỗi tạm thời). */
+export type RunFilmEditorResult = { edl: Edl; fixes: string[]; model?: string; aiWindows: number };
 
 type WindowResult = { shots: unknown[]; music: unknown[]; sfx: unknown[]; fixNote?: string; quotaExhausted?: boolean };
 
@@ -189,6 +192,9 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
   const rawMusic: unknown[] = [];
   const rawSfx: unknown[] = [];
   let quotaExhausted = false;
+  // Cửa sổ KHÔNG có `fixNote` = AI trả được bình thường (fixNote chỉ gắn khi lỗi/bỏ qua quota) — đếm để
+  // bên gọi biết EDL này có phải "toàn bộ dựng mặc định" không (xem TSDoc `RunFilmEditorResult.aiWindows`).
+  let aiWindows = 0;
   for (const window of windows) {
     const windowOutcome: WindowResult = quotaExhausted
       ? {
@@ -200,6 +206,7 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
     rawMusic.push(...windowOutcome.music);
     rawSfx.push(...windowOutcome.sfx);
     if (windowOutcome.fixNote) fixes.push(windowOutcome.fixNote);
+    else aiWindows++;
     if (windowOutcome.quotaExhausted) quotaExhausted = true;
   }
 
@@ -223,7 +230,7 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
 
   const raw = { version: EDL_VERSION, shots: rawShots, music: rawMusic, sfx: rawSfx, coldOpen, notes };
   const { edl, fixes: clampFixes } = clampEdl(raw, shots, channel, seconds);
-  return { edl, fixes: [...fixes, ...clampFixes], model: provider.lastModel };
+  return { edl, fixes: [...fixes, ...clampFixes], model: provider.lastModel, aiWindows };
 }
 
 /** Shot bị sửa: theo `issue.shotIds` nếu AI QC định vị được; không có thì suy từ shot đạo diễn chạm khoảng [at, until). */

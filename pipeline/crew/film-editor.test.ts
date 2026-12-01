@@ -83,6 +83,8 @@ describe("runFilmEditor", () => {
     expect(result.model).toBe("fake-model");
     // Kênh chuyện đời không có mở đầu trailer → không có lượt gọi AI thứ 4 (coldOpen/notes).
     expect(provider.generateJson).toHaveBeenCalledTimes(3);
+    // aiWindows (fix round 2): bên gọi (render.ts) dựa vào số này để biết có nên lưu cache EDL không.
+    expect(result.aiWindows).toBe(3);
   });
 
   it("AI lỗi ở cửa sổ 3 → cửa sổ đó dùng defaultEdl, fixes ghi rõ, 2 cửa sổ trước vẫn theo AI", async () => {
@@ -101,6 +103,8 @@ describe("runFilmEditor", () => {
     }
     // 2 cửa sổ trước vẫn lấy từ AI (camera/grade mặc định dựng không giống EDL AI trả).
     expect(result.edl.shots.find((s) => s.shotId === "s0000")).toEqual(windowShot("s0000"));
+    // aiWindows = 2 (cửa sổ 1, 2 qua AI; cửa sổ 3 lỗi → dựng mặc định, không tính).
+    expect(result.aiWindows).toBe(2);
   });
 
   it("AI hết quota ở cửa sổ 1 → không gọi AI nữa cho cửa sổ còn lại, trả defaultEdl toàn bộ, không ném lỗi", async () => {
@@ -113,6 +117,8 @@ describe("runFilmEditor", () => {
     // Chỉ 1 lượt gọi AI (cửa sổ 1) — cửa sổ 2 và 3 bị bỏ qua, không gọi AI vô ích.
     expect(provider.generateJson).toHaveBeenCalledTimes(1);
     expect(result.fixes.some((f) => f.includes("bỏ qua AI"))).toBe(true);
+    // aiWindows = 0: toàn bộ EDL là dựng mặc định — render.ts (fix round 2) KHÔNG lưu cache EDL này.
+    expect(result.aiWindows).toBe(0);
   });
 
   it("loadCrewOverrides lỗi (mất kết nối DB) → vẫn gọi AI bằng route mặc định của sổ nhân sự, không ném", async () => {

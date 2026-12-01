@@ -51,7 +51,7 @@ const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
 import { buildTimeline, edlCacheTag, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
 import { runFilmEditor } from "./crew/film-editor";
-import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
+import { clampEdl, defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
@@ -527,14 +527,38 @@ function lifeFilmEditorSummary(edl: Edl): string {
   return `EDL ${edl.shots.length} shot: ${dipBlackCount} qua đen, ${crossfadeCount} crossfade`;
 }
 
-export type RunLifeFilmEditorInput = { scenes: { start: number; end: number }[]; cues: Cue[]; seconds: number; dir: string; recorder: CrewRecorder; ctx: CrewJobCtx };
+/** `tag` = hậu tố nội dung truyện (như các cache `voice-script<tag>.json`…) — truyện sửa lại đổi `tag`, không đọc nhầm EDL của bản cũ. */
+export type RunLifeFilmEditorInput = { scenes: { start: number; end: number }[]; cues: Cue[]; seconds: number; dir: string; tag: string; recorder: CrewRecorder; ctx: CrewJobCtx };
 
 const MS_PER_MINUTE = 60_000;
+/** EDL cache chỉ dùng lại khi mốc giây của MỖI shot lệch ≤ ngần này so với `shots` hiện tại (đạo diễn chia lại cảnh thường lệch nhiều hơn mức này). */
+const EDL_CACHE_TOLERANCE_SECONDS = 0.05;
 
-/** EDL đã lưu từ lần chạy trước (`<dir>/edl.json`) — đọc lại đúng nguyên bản thay vì gọi AI lại, để một lần render bị huỷ/chạy lại không đổi EDL giữa chừng (khác bản dựng CPU cache theo `vtag`/`edlCacheTag`). File hỏng/không đọc được → `null` (gọi AI như bình thường). */
-async function cachedLifeEdl(file: string): Promise<Edl | null> {
+/** Gói lưu cùng EDL: dấu vết `shots` (id + mốc giây) lúc Film Editor chạy — để lần sau so khớp với `shots` hiện tại trước khi dùng lại, không chỉ tin mù vào tên file. */
+type CachedLifeEdl = { shots: Pick<DirectorShot, "id" | "start" | "end">[]; edl: Edl };
+
+/** `shots` lưu trong cache có khớp 1-1 (đúng id, mốc giây lệch ≤ `EDL_CACHE_TOLERANCE_SECONDS`) với `shots` hiện tại không — đạo diễn chia lại cảnh (truyện sửa nhẹ nhưng vẫn cùng `tag`, hoặc đổi cách chia) thì KHÔNG khớp. */
+function shotsMatchCache(cached: Pick<DirectorShot, "id" | "start" | "end">[], current: DirectorShot[]): boolean {
+  if (cached.length !== current.length) return false;
+  return cached.every((shot, i) => {
+    const matching = current[i];
+    return shot.id === matching.id && Math.abs(shot.start - matching.start) <= EDL_CACHE_TOLERANCE_SECONDS && Math.abs(shot.end - matching.end) <= EDL_CACHE_TOLERANCE_SECONDS;
+  });
+}
+
+/**
+ * EDL đã lưu từ lần chạy trước (`<dir>/edl<tag>.json`) — đọc lại thay vì gọi AI lại, để một lần render bị huỷ/
+ * chạy lại không đổi EDL giữa chừng (khác bản dựng CPU cache theo `vtag`/`edlCacheTag`). CHỈ dùng khi `shots`
+ * lưu trong cache khớp `shots` hiện tại (`shotsMatchCache`) — tên file theo `tag` (nội dung truyện) đã lọc hầu
+ * hết trường hợp sai, nhưng đạo diễn AI có thể chia lại số cảnh/mốc giây khác dù truyện không đổi (vd chạy lại
+ * sau khi đổi mô hình đạo diễn) nên vẫn so khớp thêm. EDL đọc được còn validate qua `clampEdl`/`edlSchema` —
+ * file hỏng/sai hình dạng (can thiệp tay, version cũ) → bỏ cache, gọi AI lại, không dùng y nguyên dữ liệu rác.
+ */
+async function cachedLifeEdl(file: string, shots: DirectorShot[], seconds: number): Promise<Edl | null> {
   try {
-    return JSON.parse(await readFile(file, "utf8")) as Edl;
+    const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<CachedLifeEdl>;
+    if (!parsed.shots || !parsed.edl || !shotsMatchCache(parsed.shots, shots)) return null;
+    return clampEdl(parsed.edl, shots, "chuyen-doi", seconds).edl;
   } catch {
     return null;
   }
@@ -542,24 +566,33 @@ async function cachedLifeEdl(file: string): Promise<Edl | null> {
 
 /**
  * Chạy Film Editor (spec §7.1) cho video dài chuyện đời: chia `scenes` (mỗi ảnh một shot) thành `DirectorShot[]`,
- * xin EDL (hoặc đọc lại `<dir>/edl.json` nếu đã có từ lần chạy trước — không gọi AI lại) rồi lưu file + ghi
- * `crew_jobs` (vai `film-editor`). Vai này KHÔNG ĐƯỢC PHÉP làm hỏng video dài: bất kỳ lỗi nào — cấu hình routing
- * AI (`loadCrewOverrides`), gọi AI, ghi file, hay chính việc ghi `crew_jobs` — chỉ `console.warn` + ghi job
- * `fail` (cũng warn-only, không để lỗi ghi `crew_jobs` đè lỗi gốc) rồi LÙI VỀ `defaultEdl` (xoay vòng máy quay,
- * crossfade `FADE` — đúng hành vi dựng cũ), không ném lên `renderVideo`.
+ * xin EDL (hoặc đọc lại `<dir>/edl<tag>.json` nếu đã có và còn khớp `shots` hiện tại — không gọi AI lại) rồi lưu
+ * file + ghi `crew_jobs` (vai `film-editor`). CHỈ lưu cache khi AI thực sự trả được ≥1 cửa sổ
+ * (`RunFilmEditorResult.aiWindows`) — EDL toàn-mặc-định (AI lỗi/hết quota) lưu lại sẽ biến một lỗi TẠM THỜI
+ * thành VĨNH VIỄN (lần sau đọc cache, không gọi AI lại dù lỗi đã qua). Vai này KHÔNG ĐƯỢC PHÉP làm hỏng video
+ * dài: bất kỳ lỗi nào — cấu hình routing AI (`loadCrewOverrides`), gọi AI, đọc/ghi file, hay chính việc ghi
+ * `crew_jobs` — chỉ `console.warn` + ghi job `fail` (cũng warn-only, không để lỗi ghi `crew_jobs` đè lỗi gốc)
+ * rồi LÙI VỀ `defaultEdl` (xoay vòng máy quay, crossfade `FADE` — đúng hành vi dựng cũ), không ném lên `renderVideo`.
  */
-export async function runLifeFilmEditor({ scenes, cues, seconds, dir, recorder, ctx }: RunLifeFilmEditorInput): Promise<Edl> {
+export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recorder, ctx }: RunLifeFilmEditorInput): Promise<Edl> {
   const shots = lifeDirectorShots(scenes);
   const started = performance.now();
-  const file = path.join(dir, "edl.json");
+  const file = path.join(dir, `edl${tag}.json`);
   let filmEditorJob: CrewJobHandle | undefined;
   try {
     filmEditorJob = await recorder.start("film-editor", ctx);
-    const reused = await cachedLifeEdl(file);
-    const edl = reused ?? (await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() })).edl;
-    if (!reused) await writeFile(file, JSON.stringify(edl, null, 2));
-    await filmEditorJob.done({ summary: reused ? "Dùng lại EDL đã lưu từ lần chạy trước" : lifeFilmEditorSummary(edl), output: edl });
-    return edl;
+    const reused = await cachedLifeEdl(file, shots, seconds);
+    if (reused) {
+      await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: reused, model: "cache" });
+      return reused;
+    }
+    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
+    if (edited.aiWindows > 0) {
+      const cachePayload: CachedLifeEdl = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
+      await writeFile(file, JSON.stringify(cachePayload, null, 2));
+    }
+    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
+    return edited.edl;
   } catch (e) {
     console.warn("⚠ Film Editor lỗi — dựng theo mặc định (xoay vòng máy quay, crossfade FADE):", e instanceof Error ? e.message : e);
     await filmEditorJob?.fail(e).catch(() => {});
@@ -1607,7 +1640,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (life) music = await lifeMusicBed(dir, long.seconds, videoId);
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
-    const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, recorder, ctx: crewCtx }) : undefined;
+    const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag, recorder, ctx: crewCtx }) : undefined;
     const longVideo = await buildVideo({
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes,
       w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,

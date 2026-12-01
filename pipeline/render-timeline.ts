@@ -5,7 +5,7 @@
 // hôm nay (ranh giới chuyển cảnh của Editor là RANH ẢNH, không phải ranh shot phụ trong ảnh).
 import { createHash } from "node:crypto";
 import type { Edl, EdlShot } from "@/lib/crew/edl";
-import { shotIdOf } from "@/lib/crew/edl";
+import { DEFAULT_SHOT_ZOOM, shotIdOf } from "@/lib/crew/edl";
 
 export const FPS = 30;
 /** Mỗi nhóm crossfade tối đa bấy nhiêu cảnh (nhóm lớn quá ffmpeg tốn RAM); giữa các nhóm là cắt thẳng. */
@@ -17,8 +17,10 @@ export const QUICK_CUT = 0.2;
 export const SHOT_SECONDS = 10;
 /** Cảnh hành động chỉ cắt nhanh hơn (không rung, không chớp — người xem thấy khó chịu). */
 export const ACTION_SHOT_SECONDS = 5;
-/** Zoom tối đa của chuyển động máy quay — thấp để không phóng ảnh nguồn (chỉ ~1MP) quá tay gây mờ. */
-export const ZOOM = 0.06;
+/** Zoom tối đa của chuyển động máy quay — thấp để không phóng ảnh nguồn (chỉ ~1MP) quá tay gây mờ. Nguồn
+ * duy nhất là `DEFAULT_SHOT_ZOOM` (`@/lib/crew/edl`) — `defaultEdl("chuyen-doi")` dùng CHUNG hằng này cho
+ * máy quay mặc định, không khai một số `0.06` riêng (tránh lệch khi sửa một bên quên sửa bên kia). */
+export const ZOOM = DEFAULT_SHOT_ZOOM;
 export const MOTIONS = ["in", "left", "out", "right", "up", "in"] as const;
 export type Motion = (typeof MOTIONS)[number];
 
