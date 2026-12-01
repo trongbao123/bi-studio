@@ -3,16 +3,16 @@
 // (khoá theo ngày VN — `vnDay`); AI lỗi (hết quota…) thì dùng bản tin số liệu thô dựng bằng code (roster
 // `fallback` của vai `producer`), không chặn job daily. File gọi I/O (DB, Telegram, AI) qua `deps` tiêm được —
 // không phải policy/util thuần.
-import { and, eq, gte, isNotNull, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, crewLessons, series, videos, type CrewJob } from "@/db/schema";
 import type { Route } from "@/lib/ai/routing";
 import type { TextProvider } from "@/lib/ai/types";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { crewStats, type CrewStats } from "@/lib/crew/stats";
-import { notify as defaultNotify } from "@/lib/notify";
+import { escapeHtml, notify as defaultNotify } from "@/lib/notify";
 import { CrewRecorder } from "../crew";
-import { vnDay } from "../episode-plan";
+import { vnDay, VN_OFFSET_MS } from "../episode-plan";
 
 const MS_PER_DAY = 86_400_000;
 /** Khoảng ngày đo tốc độ đoàn cho bản tin (spec §9: "điểm QC trung bình theo tuần"). */
@@ -44,7 +44,8 @@ export type DailyBriefDeps = {
   lessonsOverview: () => Promise<LessonsOverview>;
   lastBriefDay: () => Promise<string | null>;
   saveBrief: (day: string, text: string) => Promise<void>;
-  notify: (text: string) => Promise<void>;
+  /** Trả `true` khi Telegram đã nhận tin — `dailyBrief` chỉ `saveBrief` (đánh dấu "đã gửi hôm nay") khi `true`, xem TSDoc `notify` (`src/lib/notify.ts`). */
+  notify: (text: string) => Promise<boolean>;
 };
 
 export type DailyBriefInput = { provider: TextProvider; recorder?: CrewRecorder; deps?: Partial<DailyBriefDeps> };
@@ -121,20 +122,38 @@ async function writeBriefText(o: WriteBriefTextInput): Promise<string> {
   }
 }
 
+/** Mốc đầu/cuối (UTC) của một ngày VN (`YYYY-MM-DD`) — dùng để lọc theo giờ ngay trong câu SQL, không kéo hết bảng về rồi lọc trong JS. */
+function vnDayRange(day: string): { start: Date; end: Date } {
+  const start = new Date(Date.parse(`${day}T00:00:00.000Z`) - VN_OFFSET_MS);
+  return { start, end: new Date(start.getTime() + MS_PER_DAY) };
+}
+
+/**
+ * Lượt `crew_jobs` trong `days` ngày gần nhất (theo `startedAt`) + TOÀN BỘ lịch sử (không cắt theo `days`)
+ * của những video có lượt `channel-manager` đăng xong TRONG khoảng đó — `crewStats.leadTimeHours` cần mốc
+ * "lượt việc đầu tiên" của đúng những video này, có thể cũ hơn `days` ngày (review round 1: video sản xuất
+ * lâu rồi mới đăng trong tuần không được cắt cụt lead time).
+ */
 async function defaultRecentJobs(days: number): Promise<CrewJob[]> {
   const cutoff = new Date(Date.now() - days * MS_PER_DAY);
-  return db().select().from(crewJobs).where(gte(crewJobs.startedAt, cutoff));
+  const windowed = await db().select().from(crewJobs).where(gte(crewJobs.startedAt, cutoff));
+  const publishedVideoIds = [...new Set(windowed.filter((job) => job.role === "channel-manager" && job.status === "done" && job.videoId != null).map((job) => job.videoId as number))];
+  if (publishedVideoIds.length === 0) return windowed;
+  const fullHistory = await db().select().from(crewJobs).where(inArray(crewJobs.videoId, publishedVideoIds));
+  const byId = new Map<number, CrewJob>();
+  for (const job of [...windowed, ...fullHistory]) byId.set(job.id, job);
+  return [...byId.values()];
 }
 
 async function defaultPublishedYesterday(): Promise<PublishedVideoRow[]> {
-  const yesterday = vnDay(new Date(Date.now() - MS_PER_DAY));
+  const { start, end } = vnDayRange(vnDay(new Date(Date.now() - MS_PER_DAY)));
   const rows = await db()
-    .select({ id: videos.id, title: chapters.title, channel: series.channel, publishAt: videos.publishAt })
+    .select({ id: videos.id, title: chapters.title, channel: series.channel })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(videos.status, "published"), isNotNull(videos.publishAt)));
-  return rows.filter((row) => row.publishAt && vnDay(row.publishAt) === yesterday).map((row) => ({ id: row.id, title: row.title, channel: row.channel }));
+    .where(and(eq(videos.status, "published"), gte(videos.publishAt, start), lt(videos.publishAt, end)));
+  return rows;
 }
 
 /**
@@ -181,24 +200,30 @@ function defaultDeps(): DailyBriefDeps {
 }
 
 /**
- * Bản tin ngày của Producer (spec §9): tối đa 1 lần/ngày (khoá theo ngày VN). Lỗi ở BẤT KỲ bước nào (đọc DB,
- * AI, Telegram) chỉ cảnh báo — không bao giờ làm hỏng job daily (ruling task-16).
+ * Bản tin ngày của Producer (spec §9): tối đa 1 lần/ngày (khoá theo ngày VN) — kiểm tra NGAY ĐẦU, trước khi
+ * mở lượt `crew_jobs(role="producer")`, để ngày đã có bản tin không để lại một lượt "skip" vô nghĩa mỗi lần
+ * job daily chạy lại (review round 1). Lỗi ở BẤT KỲ bước nào (đọc DB, AI, Telegram) chỉ cảnh báo — không bao
+ * giờ làm hỏng job daily (ruling task-16). Chỉ `saveBrief` (đánh dấu "đã gửi hôm nay") SAU KHI Telegram xác
+ * nhận đã nhận tin (`deps.notify` trả `true`) — gửi thất bại thì để lượt sau thử lại, không đánh dấu "xong"
+ * trong khi chủ kênh chưa nhận được gì (review round 1).
  */
 export async function dailyBrief(o: DailyBriefInput): Promise<void> {
   const deps: DailyBriefDeps = { ...defaultDeps(), ...o.deps };
+  const today = vnDay();
+  if ((await deps.lastBriefDay().catch(() => null)) === today) return;
+
   const recorder = o.recorder ?? new CrewRecorder();
   const job = await recorder.start("producer", {});
   try {
-    const today = vnDay();
-    if ((await deps.lastBriefDay()) === today) {
-      await job.skip(`Đã có bản tin ngày ${today} — tối đa 1 bản tin/ngày.`);
-      return;
-    }
     const [jobs, published, lessons] = await Promise.all([deps.recentJobs(STATS_WINDOW_DAYS), deps.publishedYesterday(), deps.lessonsOverview()]);
     const stats = crewStats(jobs, STATS_WINDOW_DAYS);
     const text = await writeBriefText({ stats, published, jobs, lessons, provider: o.provider });
+    const sent = await deps.notify(escapeHtml(text));
+    if (!sent) {
+      await job.fail(new Error("Gửi Telegram thất bại (thiếu cấu hình hoặc lỗi gửi) — chưa lưu bản tin, thử lại lượt sau."));
+      return;
+    }
     await deps.saveBrief(today, text);
-    await deps.notify(text);
     await job.done({ summary: `Bản tin ngày ${today} — ${published.length} video đăng hôm qua`, output: { stats } });
   } catch (e) {
     await job.fail(e);

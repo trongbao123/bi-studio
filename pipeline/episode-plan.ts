@@ -21,7 +21,8 @@ const EPISODE_IMAGE_SECONDS = 30;
 const DEFAULT_IMAGE_SECONDS = 25;
 const MIN_IMAGES = 6;
 const SHORT_IMAGE_SECONDS = 3.5;
-const VN_OFFSET_MS = 7 * 3600_000;
+/** Lệch giờ VN so với UTC (+7h) — `pipeline/crew/daily-brief.ts` dùng lại để tính mốc đầu/cuối một ngày VN theo UTC. */
+export const VN_OFFSET_MS = 7 * 3600_000; // clean-scan-allow: hằng số giờ lệch VN/UTC đã có từ trước (vnDay), chỉ thêm export, không phải số magic mới
 
 /** Ngày theo giờ Việt Nam (YYYY-MM-DD) — marker "đã viết hôm nay" reset lúc 0h VN. */
 export function vnDay(at = new Date()) {

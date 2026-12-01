@@ -11,7 +11,7 @@ function fakeRecorder() {
     start: vi.fn(async () => ({
       done: vi.fn(async (o: { summary: string }) => closed.push({ outcome: "done", summary: o.summary })),
       returned: vi.fn(async () => {}),
-      fail: vi.fn(async () => closed.push({ outcome: "fail" })),
+      fail: vi.fn(async (err: unknown) => closed.push({ outcome: "fail", summary: err instanceof Error ? err.message : String(err) })),
       skip: vi.fn(async (reason: string) => closed.push({ outcome: "skip", summary: reason })),
     })),
   } as unknown as CrewRecorder;
@@ -31,39 +31,55 @@ function baseDeps(overrides: Partial<DailyBriefDeps> = {}): DailyBriefDeps {
     lessonsOverview: vi.fn(async () => EMPTY_LESSONS),
     lastBriefDay: vi.fn(async () => null),
     saveBrief: vi.fn(async () => {}),
-    notify: vi.fn(async () => {}),
+    notify: vi.fn(async () => true),
     ...overrides,
   };
 }
 
 describe("dailyBrief", () => {
-  it("đã có bản tin ngày hôm nay → bỏ qua, không gọi AI/Telegram", async () => {
+  it("đã có bản tin ngày hôm nay → bỏ qua TRƯỚC khi mở lượt crew_jobs, không gọi AI/Telegram", async () => {
     const { recorder, closed } = fakeRecorder();
     const deps = baseDeps({ lastBriefDay: vi.fn(async () => "2026-12-02") });
     vi.setSystemTime(new Date("2026-12-02T03:00:00Z")); // 10h sáng VN cùng ngày
     await dailyBrief({ provider: fakeProvider(async () => "x"), recorder, deps });
+    expect(recorder.start).not.toHaveBeenCalled();
     expect(deps.notify).not.toHaveBeenCalled();
     expect(deps.saveBrief).not.toHaveBeenCalled();
-    expect(closed[0]?.outcome).toBe("skip");
+    expect(closed).toHaveLength(0);
     vi.useRealTimers();
   });
 
-  it("chưa có bản tin ngày nay → AI viết, lưu app_settings + gửi Telegram + đóng lượt crew_jobs done", async () => {
+  it("chưa có bản tin ngày nay → AI viết, gửi Telegram (đã escape HTML) rồi mới lưu app_settings (raw) + đóng lượt crew_jobs done", async () => {
     const { recorder, closed } = fakeRecorder();
-    const published: PublishedVideoRow[] = [{ id: 1, title: "Chương 1", channel: "lich-su" }];
+    const published: PublishedVideoRow[] = [{ id: 1, title: "Trần & Lê <1789>", channel: "lich-su" }];
     const deps = baseDeps({ lastBriefDay: vi.fn(async () => null), publishedYesterday: vi.fn(async () => published) });
-    const provider = fakeProvider(async () => "Video #1 đăng hôm qua, QC chưa chấm.\nNút thắt: qc.");
+    // AI "viết" bằng cách lặp lại digest đưa vào prompt (đủ để digest chứa tiêu đề video đi tới cuối, không cần giả AI thật).
+    const provider = fakeProvider(async (req) => (req as { prompt: string }).prompt);
     await dailyBrief({ provider, recorder, deps });
 
+    expect(deps.notify).toHaveBeenCalledTimes(1);
+    const sentText = (deps.notify as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    // Telegram (parse_mode HTML) phải nhận bản ĐÃ escape — & < > trong tiêu đề không được là HTML thật.
+    expect(sentText).toContain("Trần &amp; Lê &lt;1789&gt;");
+    expect(sentText).not.toContain("Trần & Lê <1789>");
+
     expect(deps.saveBrief).toHaveBeenCalledTimes(1);
-    const [day, text] = (deps.saveBrief as ReturnType<typeof vi.fn>).mock.calls[0] as [string, string];
+    const [day, savedText] = (deps.saveBrief as ReturnType<typeof vi.fn>).mock.calls[0] as [string, string];
     expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(text).toContain("Video #1");
-    expect(deps.notify).toHaveBeenCalledWith(text);
+    // app_settings lưu bản RAW (chưa escape) — Studio đọc lại không cần unescape.
+    expect(savedText).toContain("Trần & Lê <1789>");
     expect(closed[0]?.outcome).toBe("done");
   });
 
-  it("AI lỗi → dùng bản tin số liệu thô (digest), vẫn lưu + gửi, không ném lỗi ra ngoài", async () => {
+  it("Telegram gửi thất bại (notify trả false) → KHÔNG lưu app_settings, lượt crew_jobs đóng fail (thử lại lượt sau)", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const deps = baseDeps({ notify: vi.fn(async () => false) });
+    await dailyBrief({ provider: fakeProvider(async () => "x"), recorder, deps });
+    expect(deps.saveBrief).not.toHaveBeenCalled();
+    expect(closed[0]?.outcome).toBe("fail");
+  });
+
+  it("AI lỗi → dùng bản tin số liệu thô (digest), vẫn gửi + lưu (notify thành công), không ném lỗi ra ngoài", async () => {
     const { recorder, closed } = fakeRecorder();
     const published: PublishedVideoRow[] = [{ id: 7, title: "Chương 7", channel: "chuyen-doi" }];
     const deps = baseDeps({ publishedYesterday: vi.fn(async () => published) });

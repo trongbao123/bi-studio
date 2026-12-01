@@ -6,9 +6,12 @@
  * `aiQcSkipRate` — vai `qc` (`pipeline/crew/revision.ts`) chỉ ghi `score`/`summary` vào mỗi lượt, KHÔNG ghi
  * `output.aiCoverage`: khi `scoreVideo` (`src/lib/crew/qc-score.ts`) không có cửa sổ nào được QC AI xem
  * (`aiCoverage === 0`) thì `score` luôn `null` (xem TSDoc `scoreVideo`) — đây là dấu hiệu DUY NHẤT hiện có
- * trong `crew_jobs` cho "QC AI bị skip hoàn toàn một lượt". Hàm dùng dấu hiệu này (+ trạng thái `skipped`/
- * `failed`, coi là lượt AI không soát được) làm tử số; không phân biệt được "skip MỘT PHẦN" (vài cửa sổ trong
- * lượt vẫn được QC AI xem, `aiCoverage` 0 < x < 1) vì giá trị đó không được lưu lại ở tầng `crew_jobs`.
+ * trong `crew_jobs` cho "QC AI bị skip hoàn toàn một lượt". Hàm chỉ xét lượt `done` (`score === null` → skip)
+ * và `skipped` (luôn skip) làm mẫu số/tử số; lượt `failed` là QC MÁY/hạ tầng sập giữa chừng (lỗi `patch`/
+ * `rerender`/mạng — xem `pipeline/crew/revision.ts`), KHÔNG nói lên gì về việc QC AI có soát hay không nên bị
+ * LOẠI HẲN khỏi cả tử số và mẫu số (review round 1: tính `failed` là skip làm lẫn "AI không soát" với "hạ tầng
+ * sập"). Không phân biệt được "skip MỘT PHẦN" (vài cửa sổ trong lượt vẫn được QC AI xem, `aiCoverage` 0 < x < 1)
+ * vì giá trị đó không được lưu lại ở tầng `crew_jobs`.
  */
 import type { CrewJob } from "@/db/schema";
 import { CREW_ROLE_IDS, type CrewRoleId } from "./roster";
@@ -79,39 +82,41 @@ function bottleneckOf(aggregates: Record<CrewRoleId, RoleAggregate>): CrewRoleId
 
 const QC_ROLE: CrewRoleId = "qc";
 
-/** Lượt `qc` ĐÃ XONG mà QC AI không soát được gì (xem ghi chú đầu file). */
+/** Trạng thái `qc` nói lên được việc QC AI có soát hay không — `failed` (hạ tầng sập) bị loại, xem ghi chú đầu file. */
+const QC_SKIP_ELIGIBLE_STATUSES: ReadonlySet<CrewJob["status"]> = new Set(["done", "skipped"]);
+
+/** Lượt `qc` ĐÃ XONG (loại `failed`) mà QC AI không soát được gì (xem ghi chú đầu file). */
 function qcAiSkipped(job: CrewJob): boolean {
-  if (job.status === "skipped" || job.status === "failed") return true;
+  if (job.status === "skipped") return true;
   return job.status === "done" && job.score == null;
 }
 
 function aiQcSkipRateOf(jobs: CrewJob[]): number {
-  const concluded = jobs.filter((job) => job.role === QC_ROLE && CONCLUDED_STATUSES.has(job.status));
-  if (concluded.length === 0) return 0;
-  return concluded.filter(qcAiSkipped).length / concluded.length;
+  const eligible = jobs.filter((job) => job.role === QC_ROLE && QC_SKIP_ELIGIBLE_STATUSES.has(job.status));
+  if (eligible.length === 0) return 0;
+  return eligible.filter(qcAiSkipped).length / eligible.length;
 }
 
 const CHANNEL_MANAGER_ROLE: CrewRoleId = "channel-manager";
 
 /**
  * Giờ từ lượt việc đầu tiên của một video (mốc gần nhất với "duyệt chương" có trong `crew_jobs` — bắt đầu
- * sản xuất) tới lượt `channel-manager` đăng xong, trung bình qua các video có đủ cả hai mốc trong `jobs`.
+ * sản xuất) tới lượt `channel-manager` đăng xong, trung bình qua các video có lượt `channel-manager` đăng
+ * xong TRONG `windowed` (khoảng `days` ngày). Mốc "lượt đầu tiên" tìm trong `allJobs` (KHÔNG cắt theo `days`)
+ * — video sản xuất lâu hơn `days` ngày rồi mới đăng trong tuần này vẫn phải tính đủ lead time, không bị cắt
+ * cụt vì lượt `writer` đầu tiên của nó rơi ra ngoài cửa sổ (review round 1). `allJobs` phải có đủ lịch sử các
+ * video này — `pipeline/crew/daily-brief.ts` truy vấn bù theo `videoId` cho đúng những video vừa đăng.
  */
-function leadTimeHoursOf(jobs: CrewJob[]): number | null {
-  const byVideo = new Map<number, CrewJob[]>();
-  for (const job of jobs) {
-    if (job.videoId == null) continue;
-    const list = byVideo.get(job.videoId);
-    if (list) list.push(job);
-    else byVideo.set(job.videoId, [job]);
+function leadTimeHoursOf(windowed: CrewJob[], allJobs: CrewJob[]): number | null {
+  const publishedAt = new Map<number, Date>();
+  for (const job of windowed) {
+    if (job.role === CHANNEL_MANAGER_ROLE && job.status === "done" && job.finishedAt && job.videoId != null) publishedAt.set(job.videoId, job.finishedAt);
   }
   const hours: number[] = [];
-  for (const videoJobs of byVideo.values()) {
-    const published = videoJobs.find((job) => job.role === CHANNEL_MANAGER_ROLE && job.status === "done" && job.finishedAt);
-    const starts = videoJobs.map((job) => job.startedAt).filter((at): at is Date => at !== null);
-    if (!published?.finishedAt || starts.length === 0) continue;
-    const earliestStart = Math.min(...starts.map((at) => at.getTime()));
-    hours.push((published.finishedAt.getTime() - earliestStart) / MS_PER_HOUR);
+  for (const [videoId, finishedAt] of publishedAt) {
+    const starts = allJobs.filter((job) => job.videoId === videoId).map((job) => job.startedAt).filter((at): at is Date => at !== null);
+    if (starts.length === 0) continue;
+    hours.push((finishedAt.getTime() - Math.min(...starts.map((at) => at.getTime()))) / MS_PER_HOUR);
   }
   return hours.length === 0 ? null : average(hours);
 }
@@ -131,5 +136,5 @@ export function crewStats(jobs: CrewJob[], days = 7): CrewStats {
   const byRole = {} as Record<CrewRoleId, CrewRoleStats>;
   for (const role of CREW_ROLE_IDS) byRole[role] = aggregates[role].stats;
 
-  return { byRole, bottleneck: bottleneckOf(aggregates), aiQcSkipRate: aiQcSkipRateOf(windowed), leadTimeHours: leadTimeHoursOf(windowed) };
+  return { byRole, bottleneck: bottleneckOf(aggregates), aiQcSkipRate: aiQcSkipRateOf(windowed), leadTimeHours: leadTimeHoursOf(windowed, jobs) };
 }

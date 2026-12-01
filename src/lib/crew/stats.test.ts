@@ -101,7 +101,7 @@ describe("crewStats", () => {
     expect(crewStats([]).bottleneck).toBeNull();
   });
 
-  it("aiQcSkipRate: lượt qc done score null (toàn bộ cửa sổ bị skip) tính là skip, done có điểm thì không", () => {
+  it("aiQcSkipRate: lượt qc done score null (toàn bộ cửa sổ bị skip) tính là skip, done có điểm thì không, failed (hạ tầng sập) bị loại hẳn", () => {
     vi.setSystemTime(NOW);
     const jobs = [
       job({ role: "qc", status: "done", startedHoursAgo: 1, durationMinutes: 5, score: 92 }),
@@ -109,8 +109,15 @@ describe("crewStats", () => {
       job({ role: "qc", status: "failed", startedHoursAgo: 3, durationMinutes: 1 }),
       job({ role: "qc", status: "running", startedHoursAgo: 0.5 }),
     ];
-    // 2 trong 3 lượt ĐÃ XONG (done score null + failed) là skip; lượt running chưa xong không tính.
-    expect(crewStats(jobs).aiQcSkipRate).toBeCloseTo(2 / 3, 6);
+    // Mẫu số chỉ 2 (done score92 + done scoreNull) — failed (hạ tầng sập, không nói lên AI có soát hay không)
+    // và running (chưa xong) đều bị loại khỏi cả tử số và mẫu số. 1/2 lượt hợp lệ là skip.
+    expect(crewStats(jobs).aiQcSkipRate).toBeCloseTo(1 / 2, 6);
+  });
+
+  it("aiQcSkipRate: status skipped luôn tính là skip", () => {
+    vi.setSystemTime(NOW);
+    const jobs = [job({ role: "qc", status: "skipped", startedHoursAgo: 1 }), job({ role: "qc", status: "done", startedHoursAgo: 2, durationMinutes: 5, score: 92 })];
+    expect(crewStats(jobs).aiQcSkipRate).toBeCloseTo(1 / 2, 6);
   });
 
   it("không có lượt qc nào → aiQcSkipRate 0", () => {
@@ -133,6 +140,19 @@ describe("crewStats", () => {
   it("không video nào đủ 2 mốc → leadTimeHours null", () => {
     vi.setSystemTime(NOW);
     expect(crewStats([job({ role: "writer", status: "done", startedHoursAgo: 1, durationMinutes: 5, videoId: 1 })]).leadTimeHours).toBeNull();
+  });
+
+  it("leadTimeHours: lượt việc đầu tiên của video NGOÀI cửa sổ `days` vẫn tính đủ (chỉ `channel-manager` đăng xong mới cần nằm trong cửa sổ)", () => {
+    vi.setSystemTime(NOW);
+    const jobs = [
+      // Video sản xuất 10 ngày trước (ngoài cửa sổ days=7) nhưng vừa đăng hôm nay.
+      job({ role: "writer", status: "done", startedHoursAgo: 10 * 24, durationMinutes: 30, videoId: 1 }),
+      job({ role: "channel-manager", status: "done", startedHoursAgo: 1, durationMinutes: 60, videoId: 1 }),
+    ];
+    const result = crewStats(jobs, 7);
+    // byRole không thấy lượt writer (ngoài cửa sổ) nhưng leadTimeHours vẫn tính đủ 10*24h, không bị cắt cụt về 7 ngày.
+    expect(result.byRole.writer.jobs).toBe(0);
+    expect(result.leadTimeHours).toBeCloseTo(10 * 24, 6);
   });
 
   it("days giới hạn khoảng ngày: lượt ngoài khoảng (vd 10 ngày trước, days=7) không tính", () => {
