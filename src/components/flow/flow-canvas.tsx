@@ -18,6 +18,9 @@ const FIT = { padding: 0.06, minZoom: 0.3, maxZoom: 1 } as const;
 const CAMERA_MS = 400;
 /** Chọn thẻ thì zoom lên ít nhất mức này để chữ đọc được. */
 const FOCUS_MIN_ZOOM = 0.8;
+/** Mở trang: ôm cả cây chỉ khi vẫn đọc được (≥ 0,7); cây quá rộng thì tập trung vào thẻ đang chọn ở 0,85 (trước thu tới 0,3 → chữ li ti). */
+const READABLE_ZOOM = 0.7;
+const OPEN_ZOOM = 0.85;
 
 /** Vừa chọn thẻ trong khoảng này thì coi việc đổi bề rộng canvas là hệ quả của lần chọn. */
 const FOCUS_RECENT_MS = 600;
@@ -236,8 +239,13 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
         onPick(id);
         focusOn(id);
       }}
-      fitView
-      fitViewOptions={FIT}
+      onInit={(inst) => {
+        void Promise.resolve(inst.fitView(FIT)).then(() => {
+          if (inst.getZoom() >= READABLE_ZOOM) return;
+          const n = inst.getNode(selected);
+          if (n) void inst.setCenter(n.position.x + CARD_WIDTH / 2, n.position.y + (n.measured?.height ?? CARD_HEIGHT) / 2, { zoom: OPEN_ZOOM });
+        });
+      }}
       nodesConnectable={false}
       minZoom={0.3}
       maxZoom={1.5}

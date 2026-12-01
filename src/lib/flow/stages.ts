@@ -16,14 +16,15 @@ export function stageRects(pos: Record<CanvasNodeId, Pos>, orientation: Orientat
   const all = Object.values(pos);
   const minX = Math.min(...all.map((p) => p.x));
   const maxX = Math.max(...all.map((p) => p.x)) + CARD_WIDTH;
-  const minY = Math.min(...all.map((p) => p.y));
-  const maxY = Math.max(...all.map((p) => p.y)) + CARD_HEIGHT;
   return STAGES.map((s, index) => {
     const ps = s.cards.map((id) => pos[id]);
     if (orientation === "h") {
+      // Dải ôm VỪA thẻ của chính giai đoạn (kể cả hàng chip bên dưới) — trước cao bằng cả cây nên trống nhiều.
       const x0 = Math.min(...ps.map((p) => p.x)) - PAD - 14;
       const x1 = Math.max(...ps.map((p) => p.x)) + CARD_WIDTH + PAD + 14;
-      return { id: s.id, label: s.label, index, x: x0, y: minY - HEADER, w: x1 - x0, h: maxY - minY + SUB_DROP + SUB_HEIGHT_H + HEADER + FOOT };
+      const y0 = Math.min(...ps.map((p) => p.y)) - HEADER;
+      const y1 = Math.max(...ps.map((p) => p.y)) + CARD_HEIGHT + SUB_DROP + SUB_HEIGHT_H + FOOT;
+      return { id: s.id, label: s.label, index, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
     const y0 = Math.min(...ps.map((p) => p.y)) - HEADER;
     const y1 = Math.max(...ps.map((p) => p.y)) + CARD_HEIGHT + FOOT;
