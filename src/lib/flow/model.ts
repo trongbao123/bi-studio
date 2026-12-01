@@ -85,7 +85,7 @@ export type FlowData = {
   };
   /** `content`: toàn bộ chương để đọc ngay trên màn flow; `outline`: dàn ý (đầu vào của AI viết). */
   chapter: { id: number; number: number; title: string; words: number; content: string; outline: string; approvedAt: string };
-  series: { id: number; title: string; bibleExcerpt: string; voiceStyle: string; ttsVoice: string; makeShort: boolean; autoPublish: boolean };
+  series: { id: number; title: string; bibleExcerpt: string; /** Chỉ dẫn giọng riêng của bộ; null = chưa đặt (hoặc chỉ là mặc định của bộ tiên hiệp). */ voiceStyle: string | null; ttsVoice: string; makeShort: boolean; autoPublish: boolean };
   prevSummary: string | null;
   /** Số liệu thật của video lấy từ vidIQ (cron Vercel, app_settings vidiq_stats); chưa lấy = null. */
   vidiq?: import("@/lib/vidiq-stats").VidiqVideoStat | null;
@@ -297,6 +297,12 @@ function chapterCard(d: FlowData): CardView {
   };
 }
 
+/** Chỉ số thẻ SEO: chưa có điểm thì nói thẳng "Chưa có SEO", không in "null/100"; điểm vidIQ chỉ hiện khi có. */
+export function seoMetrics(total: number | null, titleScore: number | null | undefined): string[] {
+  if (total == null) return ["Chưa có SEO"];
+  return titleScore == null ? [`SEO ${total}/100`] : [`SEO ${total}/100`, `Tiêu đề vidIQ ${titleScore}`];
+}
+
 function seoCard(d: FlowData, base: Base): CardView {
   const m = d.video.meta;
   const model = d.video.progress?.steps.agent?.model;
@@ -307,7 +313,7 @@ function seoCard(d: FlowData, base: Base): CardView {
     title: CARD_TITLES.seo,
     ...base,
     ai: model ? { label: model, brand: brandOfModel(model) } : null,
-    metrics: m ? [`SEO ${total}/100`, `Tiêu đề vidIQ ${title ?? "—"}`] : [],
+    metrics: seoMetrics(total, title),
     chips: (m?.seo?.keywords ?? []).slice(0, 3),
     links: [],
   };
@@ -329,10 +335,12 @@ function imagesCard(d: FlowData, base: Base): CardView {
   const { model, source } = d.ai.image;
   const note = source === "tracked" ? undefined : source === "usage" ? "suy từ lượt dùng" : "dự kiến";
   const n = imageCounts(d.video.progress);
+  const firstSceneImage = d.video.progress?.scenes?.long.map((sc) => (sc.file ? d.video.files[sc.file] : undefined)).find(Boolean);
   return {
     ...common,
     ai: { label: model, brand: imageBrand(model), ...(note ? { note } : {}) },
     metrics: n ? [`${n.done}/${n.total} ảnh`] : [],
+    ...(firstSceneImage ? { thumb: firstSceneImage } : {}),
   };
 }
 

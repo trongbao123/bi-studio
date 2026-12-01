@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { aiUsage, appSettings, chapters, series, videos } from "@/db/schema";
 import { LAYOUT_KEY, LAYOUT_KEY_H, mergeLayout, pickSubPositions, type Pos } from "./layout";
-import { configuredImageModel, containingCompilation, pickImageModel, type CompilationRef } from "./derive";
+import { configuredImageModel, containingCompilation, pickImageModel, seriesVoiceStyle, type CompilationRef } from "./derive";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, ROUTING_KEY } from "@/lib/ai/routing";
 import { assetUrl } from "@/lib/asset-url";
 import { quotaDay } from "@/lib/ai/usage";
@@ -136,7 +136,7 @@ export async function loadFlowPage(
       id: s.id,
       title: s.title,
       bibleExcerpt: s.bible.slice(0, 600),
-      voiceStyle: s.voiceStyle,
+      voiceStyle: seriesVoiceStyle(s.voiceStyle, s.channel),
       ttsVoice: s.ttsVoice,
       makeShort: s.makeShort,
       autoPublish: s.autoPublish,

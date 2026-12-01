@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFlow, CARD_ORDER, formatSlot, formatTime, quotaCard, type CardId, type FlowData } from "./model";
+import { buildFlow, CARD_ORDER, formatSlot, formatTime, quotaCard, seoMetrics, type CardId, type FlowData } from "./model";
 
 type VideoOverrides = Partial<FlowData["video"]>;
 
@@ -73,7 +73,7 @@ describe("buildFlow", () => {
     const r = buildFlow(data({ status: "failed", meta: null, error: "ffmpeg chết", files: {} }));
     expect(RENDER.map((k) => r.cards[k].state)).toEqual(["error", "error", "error", "error"]);
     expect(r.cards.youtube).toMatchObject({ state: "skip", subtitle: "không đăng vì render lỗi" });
-    expect(r.cards.seo.metrics).toEqual([]);
+    expect(r.cards.seo.metrics).toEqual(["Chưa có SEO"]);
     expect(r.issues[0]).toEqual({ tone: "error", text: "Render lỗi: ffmpeg chết", card: "video" });
   });
 
@@ -268,5 +268,25 @@ describe("status lạ", () => {
   it("buildFlow không nổ khi status ngoài enum", () => {
     const d = data({ status: "weird" as unknown as FlowData["video"]["status"] });
     expect(() => buildFlow(d)).not.toThrow();
+  });
+});
+
+describe("thẻ SEO không rò null", () => {
+  it("chưa có điểm SEO → 'Chưa có SEO', không có chuỗi null/undefined/NaN", () => {
+    expect(seoMetrics(null, null)).toEqual(["Chưa có SEO"]);
+    expect(seoMetrics(null, 72)).toEqual(["Chưa có SEO"]);
+  });
+  it("có điểm: SEO x/100; điểm vidIQ chỉ hiện khi có", () => {
+    expect(seoMetrics(88, undefined)).toEqual(["SEO 88/100"]);
+    expect(seoMetrics(88, 72)).toEqual(["SEO 88/100", "Tiêu đề vidIQ 72"]);
+  });
+  it("meta có nhưng thiếu tiêu đề/mô tả (chưa chấm được) → Chưa có SEO", () => {
+    const meta = { title: "", description: "", tags: [], shortTitle: "", shortDescription: "" };
+    const c = buildFlow(data({ meta })).cards.seo;
+    expect(c.metrics.join(" ")).not.toMatch(/null|undefined|NaN/);
+  });
+  it("mọi thẻ: không có metric chứa null/undefined/NaN dù thiếu dữ liệu", () => {
+    const bare = buildFlow(data({ meta: null, progress: { steps: {} }, files: {}, durationSec: null, status: "queued" })).cards;
+    for (const id of CARD_ORDER) expect(bare[id].metrics.join(" | ")).not.toMatch(/null|undefined|NaN/);
   });
 });

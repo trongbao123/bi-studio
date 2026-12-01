@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_VOICE_STYLE } from "@/lib/story/voice-style";
 import {
   configuredImageModel,
   containingCompilation,
@@ -8,6 +9,7 @@ import {
   imageCounts,
   musicTitle,
   pickImageModel,
+  seriesVoiceStyle,
   thousands,
   type CompilationRef,
 } from "./derive";
@@ -102,5 +104,25 @@ describe("route / brand / count", () => {
     expect(thousands(5840)).toBe("5.840");
     expect(thousands(12)).toBe("12");
     expect(thousands(1234567)).toBe("1.234.567");
+  });
+});
+
+describe("seriesVoiceStyle", () => {
+  const DEFAULT = DEFAULT_VOICE_STYLE;
+  it("hằng mặc định khớp mặc định của cột series.voice_style", async () => {
+    const { series } = await import("@/db/schema");
+    expect(series.voiceStyle.default).toBe(DEFAULT_VOICE_STYLE);
+  });
+  it("câu mặc định tiên hiệp bị ẩn ở bộ Lịch sử / Chuyện đời", () => {
+    expect(seriesVoiceStyle(DEFAULT, "lich-su")).toBeNull();
+    expect(seriesVoiceStyle(DEFAULT, "chuyen-doi")).toBeNull();
+  });
+  it("bộ tiên hiệp (kênh gốc) giữ câu mặc định", () => {
+    expect(seriesVoiceStyle(DEFAULT, "main")).toBe(DEFAULT);
+  });
+  it("câu riêng của bộ luôn hiện; rỗng/null → null", () => {
+    expect(seriesVoiceStyle(" giọng nam trung niên ấm ", "chuyen-doi")).toBe("giọng nam trung niên ấm");
+    expect(seriesVoiceStyle("  ", "main")).toBeNull();
+    expect(seriesVoiceStyle(null, "main")).toBeNull();
   });
 });

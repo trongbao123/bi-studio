@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, Check, ChevronDown, Wand2 } from "lucide-react";
+import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, setTaskAiAction, updateFlowSettingsAction } from "@/app/actions";
 import { BrandIcon } from "@/components/brand-icons";
@@ -28,7 +28,14 @@ const connectHref = (ch?: string) => (ch && ch !== "main" ? `/api/youtube/connec
 const PENDING = "Chưa có dữ liệu — video này render trước khi có ghi tiến độ, render lại để xem.";
 
 export function Empty({ text = PENDING }: { text?: string }) {
-  return <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-muted">{text}</p>;
+  return (
+    <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-dashed border-border bg-white/[.015] px-5 py-7 text-center">
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[.05] text-zinc-400 ring-1 ring-white/10">
+        <Inbox size={18} />
+      </span>
+      <p className="max-w-[34ch] text-[13px] leading-relaxed text-muted">{text}</p>
+    </div>
+  );
 }
 
 /** Bản gộp dùng lại chương/giọng/ảnh của các video chương — chỉ rõ dùng lại từ đâu thay vì để trống. */
@@ -54,9 +61,12 @@ function ReuseNote({ data }: { data: FlowData }) {
 
 function Sec({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="mb-7 last:mb-0">
+    <section className="mb-4 rounded-2xl border border-border bg-white/[.025] p-4 last:mb-0">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h4 className="text-[11px] font-medium uppercase tracking-wider text-muted">{title}</h4>
+        <h4 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.14em] text-zinc-400">
+          <i className="block h-3 w-[3px] rounded-full bg-gradient-to-b from-accent to-accent-2" />
+          {title}
+        </h4>
         {right}
       </div>
       {children}
@@ -107,9 +117,9 @@ function ScoredSec({ title, seo, children }: { title: string; seo: SeoScore; chi
 
 function Row({ k, v }: { k: string; v: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-6 border-b border-border/60 py-2.5 text-[13px]">
+    <div className="flex items-baseline justify-between gap-6 border-b border-dashed border-border/70 py-2.5 text-[13px] last:border-b-0 last:pb-0 first:pt-0">
       <span className="shrink-0 text-muted">{k}</span>
-      <span className="min-w-0 break-words text-right">{v}</span>
+      <span className="min-w-0 break-words text-right font-medium text-zinc-100">{v}</span>
     </div>
   );
 }
@@ -534,7 +544,7 @@ function Tts({ data, tab }: PanelProps) {
       </Sec>
       <Sec title="Thông tin">
         <Row k="Thời lượng" v={d ? `${Math.floor(d / 60)} phút ${d % 60} giây` : "—"} />
-        <Row k="Chất giọng mong muốn" v={<span className="line-clamp-2">{data.series.voiceStyle}</span>} />
+        {data.series.voiceStyle && <Row k="Chất giọng mong muốn" v={<span className="line-clamp-2">{data.series.voiceStyle}</span>} />}
       </Sec>
     </>
   );

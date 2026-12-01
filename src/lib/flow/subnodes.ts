@@ -1,12 +1,13 @@
 import type { BrandId } from "@/components/brand-icons";
 import { describeRoute, firstUsableRoute, imageBrand, musicTitle } from "./derive";
+import { CARD_HEIGHT } from "./layout";
 import { ttsUsed } from "./tts-used";
 import { formatTime, type CardId, type CardView, type FlowData } from "./model";
 
 /** Khóa icon nét (STEP_ICONS) cho node con không có logo hãng. */
 export type SubIcon = "model" | "bible" | "summary" | "vidiq" | "music" | "label" | "calendar" | "tts" | "images" | "video" | "voice" | "list";
 
-/** Node con xếp cột bên phải thẻ cha như cổng chat model / memory / tool của n8n: `value` là model hoặc giá trị thật. */
+/** Chip gắn vào thẻ cha (cột bên phải / hàng bên dưới) như cổng chat model / memory / tool của n8n: `value` là model hoặc giá trị thật. */
 export type SubView = {
   id: string;
   parent: CardId;
@@ -18,19 +19,17 @@ export type SubView = {
   ok: boolean;
 };
 
-export const SUB_WIDTH = 176;
+export const SUB_WIDTH = 158;
 export const SUB_HEIGHT = 46;
-export const SUB_GAP = 14;
-/** Khoảng hở giữa mép phải thẻ cha và cột node con (px trên canvas). */
-export const SUB_INSET = 48;
+export const SUB_GAP = 10;
+/** Khoảng hở giữa mép phải thẻ cha và cột chip (px trên canvas). */
+export const SUB_INSET = 36;
 const SUB_TOP = 8;
 
-/** Chiều cao ước của thẻ cha (thẻ tự co theo nội dung) — chỉ để đặt node con dưới thẻ ở chế độ ngang. */
-const CARD_EST_HEIGHT = 150;
-/** Khoảng hở giữa mép dưới thẻ cha và cột node con (chế độ ngang). */
-const SUB_DROP = 44;
+/** Khoảng hở giữa mép dưới thẻ cha và hàng chip (chế độ ngang). */
+export const SUB_DROP = 36;
 
-/** Node con chế độ ngang: vòng tròn + nhãn bên dưới (kiểu n8n), xếp thành hàng ngang dưới thẻ cha. */
+/** Chip chế độ ngang: ô icon + nhãn + giá trị xếp dọc, xếp thành hàng ngang dưới thẻ cha. */
 export const SUB_WIDTH_H = 92;
 export const SUB_HEIGHT_H = 84;
 const SUB_GAP_H = 10;
@@ -42,7 +41,7 @@ const SUB_GAP_H = 10;
 export function subOffset(index: number, parentWidth: number, horizontal = false, count = 1): { x: number; y: number } {
   if (horizontal) {
     const row = count * SUB_WIDTH_H + (count - 1) * SUB_GAP_H;
-    return { x: (parentWidth - row) / 2 + index * (SUB_WIDTH_H + SUB_GAP_H), y: CARD_EST_HEIGHT + SUB_DROP };
+    return { x: (parentWidth - row) / 2 + index * (SUB_WIDTH_H + SUB_GAP_H), y: CARD_HEIGHT + SUB_DROP };
   }
   return { x: parentWidth + SUB_INSET, y: SUB_TOP + index * (SUB_HEIGHT + SUB_GAP) };
 }
