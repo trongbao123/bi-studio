@@ -1,16 +1,32 @@
+import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { channelOptions, viewChannel } from "@/lib/channel-filter";
+
+/** Ô chọn kênh: mặc định kênh đang xem; đọc cookie nên phải nằm trong Suspense (cacheComponents). */
+async function ChannelField() {
+  const [options, current] = await Promise.all([channelOptions(["chuyen-doi", "lich-su"]), viewChannel()]);
+  return (
+    <select id="channel" name="channel" className="field" defaultValue={current ?? options[0]?.key}>
+      {options.map((o) => (
+        <option key={o.key} value={o.key}>
+          {o.name}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 export const maxDuration = 300;
 
 export default function NewSeriesPage() {
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold">Truyện mới</h1>
+      <h1 className="text-3xl font-extrabold tracking-tight">Truyện mới</h1>
       <p className="text-muted">
-        Viết ý tưởng thô, AI sẽ dựng story bible (nhân vật, cảnh giới, thế lực, tuyến truyện). Bạn sửa lại sau.
+        Gõ vài câu ý tưởng — AI dựng sẵn bộ khung (nhân vật, bối cảnh, tuyến truyện). Mọi thứ sửa lại được sau.
       </p>
-      <ActionForm action={createSeriesAction} submitLabel="Tạo story bible" pendingLabel="AI đang thiết kế truyện…" className="card space-y-4">
+      <ActionForm action={createSeriesAction} submitLabel="Tạo story bible" pendingLabel="AI đang thiết kế truyện…" className="card glow-ring space-y-4">
         <div>
           <label className="label" htmlFor="idea">
             Ý tưởng
@@ -21,15 +37,23 @@ export default function NewSeriesPage() {
             rows={5}
             required
             className="field"
-            placeholder="Thiếu niên phế vật bị tông môn ruồng bỏ, nhặt được tàn hồn ma tôn vạn năm trước…"
+            placeholder="Ví dụ: Người mẹ bán rau nuôi ba con ăn học, về già bị các con đùn đẩy…"
           />
+        </div>
+        <div>
+          <label className="label" htmlFor="channel">
+            Kênh
+          </label>
+          <Suspense fallback={<div className="field h-[38px] animate-pulse" />}>
+            <ChannelField />
+          </Suspense>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="genre">
               Thể loại
             </label>
-            <input id="genre" name="genre" className="field" defaultValue="tiên hiệp ma đạo" />
+            <input id="genre" name="genre" className="field" defaultValue="chuyện đời" />
           </div>
           <div>
             <label className="label" htmlFor="targetWords">

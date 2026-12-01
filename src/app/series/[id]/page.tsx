@@ -31,13 +31,13 @@ async function SeriesDetail({ params }: { params: Promise<{ id: string }> }) {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-bold">{s.title}</h1>
+        <h1 className="font-serif text-3xl font-extrabold tracking-tight">{s.title}</h1>
         <p className="text-muted">{s.genre}</p>
       </div>
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="text-lg font-bold">Chương ({list.length})</h2>
+          <h2 className="text-lg font-extrabold tracking-tight">Chương ({list.length})</h2>
           <ActionForm
             action={planChaptersAction.bind(null, id)}
             submitLabel="Lên dàn ý tiếp"
@@ -51,11 +51,11 @@ async function SeriesDetail({ params }: { params: Promise<{ id: string }> }) {
         {list.length === 0 ? (
           <p className="card text-muted">Chưa có chương. Bấm “Lên dàn ý tiếp” để AI lên dàn ý 10 chương đầu.</p>
         ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+          <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
             {list.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="w-10 text-sm text-muted">#{c.number}</span>
-                <Link href={`/chapters/${c.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">
+                <span className="tabular w-10 text-sm text-muted">#{c.number}</span>
+                <Link href={`/chapters/${c.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent-2">
                   {c.title}
                 </Link>
                 <StatusBadge status={c.status} />
@@ -69,7 +69,7 @@ async function SeriesDetail({ params }: { params: Promise<{ id: string }> }) {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">Story bible</h2>
+        <h2 className="text-lg font-extrabold tracking-tight">Story bible</h2>
         <ActionForm action={updateSeriesAction.bind(null, id)} submitLabel="Lưu" className="card space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
             <div>

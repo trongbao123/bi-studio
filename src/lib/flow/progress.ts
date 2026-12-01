@@ -59,3 +59,46 @@ export type VideoProgress = {
 };
 
 export const LOG_KEEP = 30;
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const arrayOf = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+
+function normalizeLog(raw: unknown): StepProgress["log"] {
+  return arrayOf(raw).filter(
+    (l): l is { at: string; text: string } => isRecord(l) && typeof l.at === "string" && typeof l.text === "string",
+  );
+}
+
+/**
+ * Chuẩn hoá `videos.progress` đọc từ DB về đúng `VideoProgress`: jsonb ghi tay/ghi bởi pipeline cũ có thể thiếu
+ * hoặc sai kiểu (steps null, log {} …) và làm UI nổ "e is not iterable". Gọi ở ranh giới dữ liệu, không rải `?? []`.
+ */
+export function normalizeProgress(raw: unknown): VideoProgress {
+  const src = isRecord(raw) ? raw : {};
+  const steps: VideoProgress["steps"] = {};
+  if (isRecord(src.steps)) {
+    for (const [id, step] of Object.entries(src.steps)) {
+      if (isRecord(step)) steps[id as NodeId] = { ...(step as StepProgress), log: normalizeLog(step.log) };
+    }
+  }
+  const out: VideoProgress = { steps };
+  if (isRecord(src.scenes)) out.scenes = { long: arrayOf(src.scenes.long) as Scene[], short: arrayOf(src.scenes.short) as Scene[] };
+  if (isRecord(src.prompts)) out.prompts = src.prompts as VideoProgress["prompts"];
+  if (isRecord(src.i2v)) out.i2v = { ...(src.i2v as I2vProgress), clips: arrayOf(src.i2v.clips) as I2vClip[] };
+  return out;
+}
+
+/** Chuẩn hoá các mảng trong `videos.meta` mà UI lặp qua (tags, seo.*, compilation.videoIds); meta null giữ null. */
+export function normalizeMeta<M extends object | null>(raw: M): M {
+  if (!isRecord(raw)) return raw;
+  const meta: Record<string, unknown> = { ...raw };
+  meta.tags = arrayOf(meta.tags);
+  if (isRecord(meta.seo)) {
+    const seo: Record<string, unknown> = { ...meta.seo };
+    if ("titleOptions" in seo) seo.titleOptions = arrayOf(seo.titleOptions).filter((o) => isRecord(o) && typeof o.title === "string");
+    if ("keywords" in seo) seo.keywords = arrayOf(seo.keywords);
+    meta.seo = seo;
+  }
+  if (isRecord(meta.compilation)) meta.compilation = { ...meta.compilation, videoIds: arrayOf(meta.compilation.videoIds) };
+  return meta as M;
+}

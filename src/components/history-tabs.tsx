@@ -24,7 +24,7 @@ export function HistoryTabs({ current }: { current: HistoryTab }) {
             href={`/lich-su?tab=${t.id}`}
             aria-current={on ? "page" : undefined}
             className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm transition-colors ${
-              on ? "border-seal font-semibold text-foreground" : "border-transparent text-muted hover:text-foreground"
+              on ? "border-accent-2 font-semibold text-foreground" : "border-transparent text-muted hover:text-foreground"
             }`}
           >
             {t.label}

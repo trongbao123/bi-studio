@@ -25,7 +25,7 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
     <div className="space-y-8">
       <header className="space-y-5">
-        <h1 className="font-serif text-3xl font-extrabold sm:text-4xl">Video</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Video</h1>
         <Suspense fallback={null}>
           <YoutubeNotice searchParams={searchParams} />
         </Suspense>
@@ -44,10 +44,10 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
 }
 
 const YT_NOTICE: Record<string, { tone: string; text: string }> = {
-  connected: { tone: "text-emerald-400", text: "Đã kết nối kênh YouTube." },
-  error: { tone: "text-rose-400", text: "Kết nối YouTube lỗi — thử lại." },
+  connected: { tone: "text-jade", text: "Đã kết nối kênh YouTube." },
+  error: { tone: "text-danger", text: "Kết nối YouTube lỗi — thử lại." },
   "wrong-channel": {
-    tone: "text-rose-400",
+    tone: "text-danger",
     text: "Chọn nhầm kênh ở màn Google (vd kênh cá nhân mang tên mình thay vì kênh Chuyện Đời Lắng Đọng) — bấm kết nối lại và chọn đúng kênh trong danh sách tài khoản.",
   },
 };
@@ -95,7 +95,7 @@ async function Tabs({ searchParams }: { searchParams: PageProps<"/videos">["sear
           href={href(f.id, "")}
           aria-current={f.id === on.id ? "page" : undefined}
           className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
-            f.id === on.id ? "border-foreground/30 bg-white/[.08] font-medium text-foreground" : "border-border text-muted hover:text-foreground"
+            f.id === on.id ? "border-accent/60 bg-accent/20 font-semibold text-foreground glow-ring" : "glass text-muted hover:text-foreground"
           }`}
         >
           {f.label}
@@ -117,7 +117,7 @@ async function Grid({ searchParams }: { searchParams: PageProps<"/videos">["sear
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   if (!list.length)
     return (
-      <p className="rounded-xl border border-dashed border-border p-10 text-center text-muted">
+      <p className="glass rounded-2xl !border-dashed p-10 text-center text-muted">
         {q ? `Không tìm thấy video nào cho “${q}”.` : f.id === "all" ? "Chưa có video. Duyệt một chương là video tự render (10–20 phút)." : "Không có video nào ở mục này."}
       </p>
     );
@@ -125,9 +125,9 @@ async function Grid({ searchParams }: { searchParams: PageProps<"/videos">["sear
     <>
       <LiveRefresh initial={stats.metaAt} />
       <ul className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {list.map((v) => (
+        {list.map((v, i) => (
           <li key={v.id}>
-            <VideoTile v={v} snapshot={stats.videos} />
+            <VideoTile v={v} snapshot={stats.videos} index={i} />
           </li>
         ))}
       </ul>
@@ -161,7 +161,7 @@ function PageLink({ to, on, off, children }: { to: string; on?: boolean; off?: b
   const cls = "grid h-9 min-w-9 place-items-center rounded-full border px-3 tabular-nums";
   if (off) return <span className={`${cls} border-border opacity-30`}>{children}</span>;
   return (
-    <Link href={to} aria-current={on ? "page" : undefined} className={`${cls} ${on ? "border-foreground/40 bg-white/[.08] font-semibold" : "border-border text-muted hover:border-zinc-500 hover:text-foreground"}`}>
+    <Link href={to} aria-current={on ? "page" : undefined} className={`${cls} ${on ? "border-accent/60 bg-accent/20 font-semibold glow-ring" : "glass text-muted hover:border-accent/40 hover:text-foreground"}`}>
       {children}
     </Link>
   );

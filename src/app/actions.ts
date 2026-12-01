@@ -10,6 +10,7 @@ import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } 
 import { draftBible, planChapters, writeChapterStep, type WriteMode } from "@/lib/story/service";
 import { dispatchPublish, dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
+import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
 import { syncFromYoutube } from "@/lib/youtube-stats";
 import { isLifeStory } from "@/lib/story/life";
 import { optimizeMeta, SEO_TARGET } from "@/lib/seo-optimize";
@@ -34,6 +35,9 @@ export async function createSeriesAction(_: ActionState, form: FormData): Promis
   const idea = String(form.get("idea") ?? "").trim();
   const genre = String(form.get("genre") ?? "").trim() || "tiên hiệp";
   const targetWords = Number(form.get("targetWords")) || 4000;
+  // Kênh của bộ mới (kênh ẩn/sai khoá → kênh chuyện đời, không để rơi vào kênh tu tiên đang ẩn).
+  const rawChannel = String(form.get("channel") ?? "");
+  const channel = isChannelKey(rawChannel) && !HIDDEN_CHANNELS.has(rawChannel) ? rawChannel : "chuyen-doi";
   if (idea.length < 10) return { error: "Ý tưởng quá ngắn — viết ít nhất một câu." };
 
   let id = 0;
@@ -41,7 +45,7 @@ export async function createSeriesAction(_: ActionState, form: FormData): Promis
     const draft = await draftBible(idea, genre);
     const [row] = await db()
       .insert(series)
-      .values({ ...draft, genre, targetWords })
+      .values({ ...draft, genre, targetWords, channel })
       .returning({ id: series.id });
     id = row.id;
     updateTag(SERIES_TAG);

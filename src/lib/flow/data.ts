@@ -14,6 +14,7 @@ import { applySecrets, secretsFresh } from "@/lib/secrets";
 import { SECRETS_KEY } from "@/lib/secret-keys";
 import { parseYoutubeAuth, YT_KEY, ytKey } from "@/lib/youtube";
 import type { FlowData, TrendsView } from "./model";
+import { normalizeMeta, normalizeProgress } from "./progress";
 import { VIDIQ_STATS_KEY, type VidiqStats } from "@/lib/vidiq-stats";
 
 /** Rút gọn kết quả quét xu hướng cho màn flow (không gửi dữ liệu thô). */
@@ -82,7 +83,8 @@ export async function loadFlowPage(
     .where(eq(videos.id, videoId));
   if (!row) return null;
   const { v, c, s } = row;
-  const tracked = v.progress?.steps.images?.model;
+  const progress = normalizeProgress(v.progress);
+  const tracked = progress.steps.images?.model;
   const [settingRows, compRows, usage] = await Promise.all([
     db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings).where(inArray(appSettings.key, [...SETTING_KEYS, ytKey(s.channel)])),
     compilationRows(v.id),
@@ -111,11 +113,11 @@ export async function loadFlowPage(
       publishAt: v.publishAt?.toISOString() ?? null,
       durationSec: v.durationSec,
       youtubeUrl: v.youtubeUrl,
-      meta: v.meta,
+      meta: normalizeMeta(v.meta),
       files: Object.fromEntries(Object.entries(v.assets).map(([f, assetId]) => [f, assetUrl(v.id, f, assetId)])),
       createdAt: v.createdAt.toISOString(),
       updatedAt: v.updatedAt.toISOString(),
-      progress: v.progress,
+      progress,
       uploadStatus: v.uploadStatus,
       uploadError: v.uploadError,
       youtubeVideoId: v.youtubeVideoId,

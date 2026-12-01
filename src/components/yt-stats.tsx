@@ -18,15 +18,15 @@ function Row({ label, s, large }: { label: string | null; s: YtStat; large: bool
   const icon = large ? 14 : 12;
   return (
     <span className="inline-flex items-center gap-x-2.5 whitespace-nowrap">
-      {label && <span className={`${large ? "text-xs" : "text-[10px]"} uppercase tracking-wide text-zinc-500`}>{label}</span>}
+      {label && <span className={`${large ? "text-xs" : "text-[10px]"} uppercase tracking-wide text-muted`}>{label}</span>}
       <span className="inline-flex items-center gap-1" title="Lượt xem">
-        <Eye size={icon} className="text-zinc-500" /> <AnimatedCount value={s.views} />
+        <Eye size={icon} className="text-muted" /> <AnimatedCount value={s.views} />
       </span>
       <span className="inline-flex items-center gap-1" title="Lượt thích">
-        <ThumbsUp size={icon} className="text-zinc-500" /> <AnimatedCount value={s.likes} />
+        <ThumbsUp size={icon} className="text-muted" /> <AnimatedCount value={s.likes} />
       </span>
       <span className="inline-flex items-center gap-1" title="Bình luận">
-        <MessageCircle size={icon} className="text-zinc-500" /> <AnimatedCount value={s.comments} />
+        <MessageCircle size={icon} className="text-muted" /> <AnimatedCount value={s.comments} />
       </span>
     </span>
   );
