@@ -18,6 +18,9 @@ const FIT = { padding: 0.06, minZoom: 0.3, maxZoom: 1 } as const;
 const CAMERA_MS = 400;
 /** Chọn thẻ thì zoom lên ít nhất mức này để chữ đọc được. */
 const FOCUS_MIN_ZOOM = 0.8;
+/** Mở trang: ôm cả cây chỉ khi vẫn đọc được (≥ 0,7); cây quá rộng thì tập trung vào thẻ đang chọn ở 0,85 (trước thu tới 0,3 → chữ li ti). */
+const READABLE_ZOOM = 0.7;
+const OPEN_ZOOM = 0.85;
 
 /** Vừa chọn thẻ trong khoảng này thì coi việc đổi bề rộng canvas là hệ quả của lần chọn. */
 const FOCUS_RECENT_MS = 600;
@@ -98,6 +101,10 @@ const Lanes = memo(function Lanes({ rects, horizontal }: { rects: StageRect[]; h
                 background: `linear-gradient(${horizontal ? 180 : 90}deg, rgba(${tint},.09), rgba(${tint},.012) ${horizontal ? 70 : 55}%)`,
               }}
             >
+              {/* Vệt sáng trôi chậm qua đầu dải (CSS, tắt khi giảm chuyển động). */}
+              <span className="absolute inset-x-0 top-0 h-11 overflow-hidden rounded-t-[28px]" aria-hidden>
+                <i className="lane-sheen block h-full w-1/4" style={{ background: `linear-gradient(90deg, transparent, rgba(${tint},.16), transparent)`, animationDelay: `${r.index * -2.2}s` }} />
+              </span>
               <span className="absolute flex items-center gap-2 whitespace-nowrap font-semibold uppercase tracking-[.16em]" style={{ ...place, fontSize: label, color: `rgba(${tint},.9)` }}>
                 <i className="block rounded-full" style={{ width: label * 0.5, height: label * 0.5, background: `rgb(${tint})`, boxShadow: `0 0 10px rgba(${tint},.7)` }} />
                 {String(r.index + 1).padStart(2, "0")} · {r.label}
@@ -236,8 +243,13 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
         onPick(id);
         focusOn(id);
       }}
-      fitView
-      fitViewOptions={FIT}
+      onInit={(inst) => {
+        void Promise.resolve(inst.fitView(FIT)).then(() => {
+          if (inst.getZoom() >= READABLE_ZOOM) return;
+          const n = inst.getNode(selected);
+          if (n) void inst.setCenter(n.position.x + CARD_WIDTH / 2, n.position.y + (n.measured?.height ?? CARD_HEIGHT) / 2, { zoom: OPEN_ZOOM });
+        });
+      }}
       nodesConnectable={false}
       minZoom={0.3}
       maxZoom={1.5}
