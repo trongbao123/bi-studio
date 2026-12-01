@@ -19,7 +19,9 @@ const CLIENT_RETRY_MS = 3_000;
 
 const encoder = new TextEncoder();
 
-const warn = (part: string, e: unknown) => console.warn(`SSE /api/live lỗi (${part}):`, e instanceof Error ? e.message : e);
+// Kèm e.cause: drizzle chỉ ghi "Failed query: …" ở message, mã lỗi thật của postgres/Supavisor nằm trong cause.
+const warn = (part: string, e: unknown) =>
+  console.warn(`SSE /api/live lỗi (${part}):`, e instanceof Error ? `${e.message.slice(0, 200)} | cause: ${e.cause instanceof Error ? e.cause.message : String(e.cause ?? "")}` : e);
 
 /** Ngủ `ms` nhưng thoát ngay khi client ngắt. */
 function sleep(ms: number, signal: AbortSignal) {
