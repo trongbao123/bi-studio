@@ -76,6 +76,8 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          # Nơi đọc giọng VieNeu: kaggle (GPU) | kaggle-cpu | trống = đọc tại runner (biến repo, đổi để rollback).
+          TTS_HOST: ${{ vars.TTS_HOST }}
       # Lưu cả khi lỗi/hết quota để lần sau không tốn lại lượt TTS và ảnh đã làm.
       - if: always()
         uses: actions/cache/save@v4

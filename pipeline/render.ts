@@ -29,7 +29,8 @@ import { freshInsights, loadTrends, seoHints } from "@/lib/trends";
 import { metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
-import { dropStaleTts, markTts } from "./tts-cache";
+import { dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
+import { kaggleTtsEngine, prefetchKaggleTts, ttsHost } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots, shortSceneCount } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
@@ -42,7 +43,7 @@ import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
-import { cuesForChunk, cuesForSegment, packChunks, parseSilenceMids, sentences, snapToSentences, titleCardFilter, toAss, type Cue } from "./text";
+import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
 import { narratorFor, type NarratorChoice } from "@/lib/tts/vieneu-voices";
@@ -76,8 +77,6 @@ async function cached<T>(file: string, make: () => Promise<T>): Promise<T> {
   return value;
 }
 
-const MAX_TTS_CHARS = 4000;
-const ttsChunks = (text: string) => packChunks(sentences(text), MAX_TTS_CHARS);
 
 /** Đọc toàn bộ văn bản thành 1 file WAV + cue phụ đề. File cache có tên giọng: đổi giọng thì đọc lại. */
 /** Hệ số tốc độ đọc (1 = giữ nguyên giọng TTS). Đo chương 19: 195 âm tiết/phút → ×1,2 ≈ 234. */
@@ -87,7 +86,7 @@ export const NARRATION_TEMPO = Number(process.env.NARRATION_TEMPO ?? 1.2);
 export async function narrate(text: string, dir: string, voice: string, onChunk?: (i: number, total: number) => void, cueChars = 70, tempo = NARRATION_TEMPO): Promise<Narration> {
   const chunks = ttsChunks(text);
   const files = await pool(chunks, 3, async (chunk, i) => {
-    const f = path.join(dir, `tts-${fileSafe(voice)}-${String(i).padStart(3, "0")}.wav`);
+    const f = ttsChunkFile(dir, voice, i);
     const fast = f.replace(/\.wav$/, `-x${tempo}.wav`);
     const said = chunk.join(" ");
     // Văn bản đoạn đổi so với lần đọc trước (cache) thì đọc lại — tránh audio cũ + phụ đề chữ mới (tts-cache.ts).
@@ -203,9 +202,7 @@ type NarratorPick = { life: boolean; history: boolean; voice: string; /** Ngư�
  */
 export type TtsEngine = { name: string; prefix: string; narrator: string; voices: VoiceTable; maxChars: number; natural?: boolean };
 
-/** Tên file an toàn cho giọng có dấu/khoảng trắng ("vieneu-Đức Trí" → "vieneu-Duc_Tri"); tên ivoi/Gemini giữ nguyên. */
-export const fileSafe = (voice: string) =>
-  voice.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^\w-]/g, "_");
+export { fileSafe, ttsChunks };
 
 /** Giọng người kể của một bộ máy đọc cho từng trường hợp. */
 type NarratorVoices = { history: string; female: string; male: string };
@@ -243,6 +240,19 @@ export function narratorEngines({ life, history, voice, narrators }: NarratorPic
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
   return engines;
+}
+
+export type NarrationPrefetch = { engines: TtsEngine[]; text: string; dir: string };
+
+/**
+ * TTS_HOST=kaggle|kaggle-cpu và bộ máy đầu là VieNeu đọc liền mạch → đẩy các đoạn chưa cache lên Kaggle NGAY (gọi trước bước LLM);
+ * `join()` chờ + tải về cache ngay trước narrate(). Không thoả điều kiện → null (đọc local như cũ).
+ */
+export function prefetchNarration(o: NarrationPrefetch) {
+  const host = ttsHost();
+  const engine = kaggleTtsEngine(o.engines, host);
+  if (!engine || host === "local") return null;
+  return prefetchKaggleTts({ text: o.text, dir: o.dir, voice: `${engine.prefix}${engine.narrator}`, narrator: engine.narrator }, host);
 }
 
 /** Mã bộ máy ghi vào VideoMeta.ttsEngine; không có bộ máy ngoài (null) = Gemini. */
@@ -1190,6 +1200,12 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       await writeFile(markFile, tag);
     }
 
+    // Chuyện đời đọc bằng VieNeu (miễn phí) → ivoi (dự phòng) → Gemini: người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
+    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
+    const longText = chapterNarration(c.content);
+    // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
+    const kaggleTts = life ? prefetchNarration({ engines, text: stripTags(longText), dir }) : null;
+
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2, ...(wantShort ? { short: 1 } : {}) });
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
@@ -1252,7 +1268,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
 
     // ── Giọng đọc
-    const longText = chapterNarration(c.content);
+    await kaggleTts?.join();
     track.start("tts", { long: ttsChunks(longText).length, ...(wantShort ? { short: ttsChunks(m.shortScript).length } : {}) });
     track.log("tts", `Giọng ${voice}`);
     console.log("● Video dài: đọc giọng");
@@ -1262,8 +1278,6 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // do AI đạo diễn gắn (nghẹn, uất, run…). KHÔNG thẻ <sigh>… trong chữ (bản #66 đọc lẫn thẻ hơi thở). Tăng nhẹ tốc độ.
     const lifeGroups = (text: string) =>
       ttsChunks(stripTags(text)).map((ch) => [{ speaker: NARRATOR, voice, style: LIFE_NARRATOR_STYLE, text: ch.join(" ") }]);
-    // Chuyện đời đọc bằng VieNeu (miễn phí) → ivoi (dự phòng) → Gemini: người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
-    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     let engine: TtsEngine | null = null;
     const directed = life
       ? await cached(path.join(dir, `voice-script${tag}.json`), () => directScript(longText).catch((e) => {

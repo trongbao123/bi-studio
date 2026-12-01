@@ -1,7 +1,10 @@
 // Điều phối Kaggle (REST API v1, token KGAT_… kiểu Bearer): upload dataset ảnh → push kernel GPU → poll → tải clip về.
 // Lỗi / timeout / không có GPU thì KHÔNG ném: trả `clips` rỗng + lý do để render dùng ảnh tĩnh như thường.
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
@@ -15,9 +18,22 @@ import { progressLine, type I2vProgressState } from "./i2v-progress";
 const API = "https://www.kaggle.com/api/v1";
 /** Tối đa chờ kernel (đẩy → xong), theo yêu cầu ≈ 60 phút. */
 export const KERNEL_TIMEOUT_MINUTES = 60;
+const MS_PER_MINUTE = 60_000;
+const SECONDS_PER_MINUTE = 60;
 const POLL_MS = 20_000;
 const DATASET_READY_TIMEOUT_MS = 5 * 60_000;
 const SCRIPT_PATH = path.join(process.cwd(), "kaggle/i2v/run.py");
+const BYTES_PER_MB = 1_048_576;
+/** PUT blob: tối thiểu 2 phút, cộng thêm 1 phút cho mỗi 20 MB (đường lên chậm nhất đã gặp ~0,35 MB/giây). */
+const PUT_BASE_TIMEOUT_MS = 120_000;
+const PUT_MS_PER_MB = 3_000;
+/** Tải stream: tối thiểu 3 phút, cộng 1 phút cho mỗi 40 MB (file output tới ~1,9 GB). */
+const DOWNLOAD_BASE_TIMEOUT_MS = 180_000;
+const DOWNLOAD_MS_PER_MB = 1_500;
+/** Chưa biết cỡ file (danh sách output của Kaggle không kèm cỡ) → cho 30 phút. */
+const DOWNLOAD_UNKNOWN_SIZE_TIMEOUT_MS = 30 * MS_PER_MINUTE;
+/** Vướng giới hạn kernel đồng thời: thử lại 3 lần, cách nhau 2 phút, rồi mới báo lỗi. */
+const LIMIT_RETRY = { tries: 3, waitMs: 2 * MS_PER_MINUTE } as const;
 
 export type KaggleAuth = { username: string; token: string };
 
@@ -39,7 +55,13 @@ async function api<T>(auth: KaggleAuth, route: string, init: RequestInit = {}): 
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Hạn chờ PUT blob theo cỡ file (ms). */
+export const putTimeoutMs = (bytes: number) => PUT_BASE_TIMEOUT_MS + Math.ceil(bytes / BYTES_PER_MB) * PUT_MS_PER_MB;
+
+/** Hạn chờ tải stream theo cỡ file (ms); chưa biết cỡ thì dùng mức tối thiểu. */
+export const downloadTimeoutMs = (bytes: number) => DOWNLOAD_BASE_TIMEOUT_MS + Math.ceil(bytes / BYTES_PER_MB) * DOWNLOAD_MS_PER_MB;
 
 /** Upload 1 file thành blob, trả token để gắn vào dataset. */
 async function uploadBlob(auth: KaggleAuth, file: string, name: string): Promise<string> {
@@ -48,7 +70,7 @@ async function uploadBlob(auth: KaggleAuth, file: string, name: string): Promise
     method: "POST",
     body: JSON.stringify({ type: "dataset", name, contentLength: bytes.length, lastModifiedEpochSeconds: Math.floor((await stat(file)).mtimeMs / 1000) }),
   });
-  const put = await fetch(start.createUrl, { method: "PUT", body: bytes, signal: AbortSignal.timeout(120_000) });
+  const put = await fetch(start.createUrl, { method: "PUT", body: bytes, signal: AbortSignal.timeout(putTimeoutMs(bytes.length)) });
   if (!put.ok) throw new Error(`Upload blob ${name} lỗi ${put.status}`);
   return start.token;
 }
@@ -77,11 +99,35 @@ export async function deleteDataset(auth: KaggleAuth, slug: string): Promise<voi
   await api(auth, `dataset/${auth.username}/${slug}/delete`, { method: "POST", body: "{}" }).catch(() => {});
 }
 
-export async function pushKernel(auth: KaggleAuth, o: { slug: string; title: string; datasetSlug: string; scriptPath?: string }): Promise<string> {
+/** Lỗi push do vướng giới hạn số kernel chạy đồng thời của tài khoản (HTTP 429 hoặc lời báo "concurrent/too many/maximum"). */
+export const isKernelLimitError = (message: string) => /\b429\b|concurrent|too many|maximum.*(session|kernel)|(session|kernel).*limit/i.test(message);
+
+type LimitRetry = { tries?: number; waitMs?: number; sleep?: (ms: number) => Promise<void> };
+
+/** Chạy `attempt`; vướng giới hạn đồng thời thì chờ rồi thử lại tối đa `tries` lần, lỗi khác ném ngay. */
+export async function retryOnKernelLimit<T>(attempt: () => Promise<T>, { tries = LIMIT_RETRY.tries, waitMs = LIMIT_RETRY.waitMs, sleep: wait = sleep }: LimitRetry = {}): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await attempt();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (n >= tries || !isKernelLimitError(message)) throw e;
+      console.log(`  Kaggle đang chạy đủ số kernel cho phép — chờ ${waitMs / MS_PER_MINUTE} phút rồi thử lại (${n}/${tries - 1})`);
+      await wait(waitMs);
+    }
+  }
+}
+
+export type PushKernelOptions = { slug: string; title: string; datasetSlug: string; scriptPath?: string; gpu?: boolean; timeoutMinutes?: number; retry?: LimitRetry };
+
+/** Push script lên Kaggle làm kernel riêng tư (GPU theo `gpu`, mặc định bật); vướng giới hạn đồng thời thì thử lại. Trả URL kernel. */
+export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promise<string> {
   const script = await readFile(o.scriptPath ?? SCRIPT_PATH, "utf8");
-  const body = kernelPushBody({ username: auth.username, slug: o.slug, title: o.title, script, datasetSlug: o.datasetSlug, timeoutSeconds: KERNEL_TIMEOUT_MINUTES * 60 });
-  const res = await api<{ error?: string; ref?: string; invalidDatasetSources?: string[] }>(auth, "kernels/push", { method: "POST", body: JSON.stringify(body) });
-  if (res.error || res.invalidDatasetSources?.length) throw new Error(`Push kernel lỗi: ${res.error ?? `dataset không hợp lệ ${res.invalidDatasetSources}`}`);
+  const body = kernelPushBody({ username: auth.username, slug: o.slug, title: o.title, script, datasetSlug: o.datasetSlug, timeoutSeconds: (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * SECONDS_PER_MINUTE, gpu: o.gpu });
+  await retryOnKernelLimit(async () => {
+    const res = await api<{ error?: string; ref?: string; invalidDatasetSources?: string[] }>(auth, "kernels/push", { method: "POST", body: JSON.stringify(body) });
+    if (res.error || res.invalidDatasetSources?.length) throw new Error(`Push kernel lỗi: ${res.error ?? `dataset không hợp lệ ${res.invalidDatasetSources}`}`);
+  }, o.retry);
   return `https://www.kaggle.com/code/${auth.username}/${o.slug}`;
 }
 
@@ -105,10 +151,35 @@ export async function kernelOutput(auth: KaggleAuth, slug: string): Promise<Kern
   return { files: o.files ?? [], log };
 }
 
-export async function downloadTo(url: string, file: string): Promise<void> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(180_000) });
-  if (!res.ok) throw new Error(`Tải output lỗi ${res.status}`);
-  await writeFile(file, Buffer.from(await res.arrayBuffer()));
+/** Tải `url` về `file` bằng stream (file output tới ~1,9 GB không được nạp vào RAM); ghi tạm rồi đổi tên nên không để lại file dở. */
+export async function downloadTo(url: string, file: string, o: { bytes?: number } = {}): Promise<void> {
+  const reply = await fetch(url, { signal: AbortSignal.timeout(o.bytes ? downloadTimeoutMs(o.bytes) : DOWNLOAD_UNKNOWN_SIZE_TIMEOUT_MS) });
+  if (!reply.ok || !reply.body) throw new Error(`Tải output lỗi ${reply.status}`);
+  const partial = `${file}.part`;
+  try {
+    await pipeline(Readable.fromWeb(reply.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(partial));
+    await rename(partial, file);
+  } catch (e) {
+    await rm(partial, { force: true });
+    throw e;
+  }
+}
+
+export type WaitKernelResult = { phase: KernelPhase | "timeout"; message: string };
+
+export type WaitKernelOptions = { deadline: number; pollMs?: number; onPhase?: (phase: KernelPhase) => void };
+
+/** Chờ kernel xong/lỗi tới `deadline` (ms epoch); lỗi mạng thoáng qua coi như vẫn xếp hàng. `onPhase` gọi khi đổi trạng thái. */
+export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOptions): Promise<WaitKernelResult> {
+  let last: KernelPhase | null = null;
+  while (Date.now() < o.deadline) {
+    const { phase, message } = await kernelState(auth, slug).catch(() => ({ phase: "queued" as KernelPhase, message: "" }));
+    if (phase !== last) o.onPhase?.(phase);
+    last = phase;
+    if (phase === "done" || phase === "failed") return { phase, message };
+    await sleep(o.pollMs ?? POLL_MS);
+  }
+  return { phase: "timeout", message: "" };
 }
 
 /** Cộng `seconds` giây GPU vào ai_usage (model "_kaggle_gpu", `calls` = số PHÚT) theo ngày UTC. */

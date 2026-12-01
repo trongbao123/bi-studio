@@ -1,6 +1,21 @@
 // File giọng đọc cache theo SỐ THỨ TỰ đoạn (tts-<giọng>-<i>.wav) — văn bản đổi (vd bỏ câu đọc tên chương) thì ranh giới đoạn xê dịch
 // mà file cũ vẫn được dùng → audio cũ, phụ đề/cảnh tính theo chữ mới, lệch cả video. Ghi kèm văn bản đã đọc để phát hiện.
 import { readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { packChunks, sentences } from "./text";
+
+/** Trần ký tự một lượt đọc (khớp giới hạn của VieNeu/ivoi; đoạn dài hơn được chia ở ranh giới câu). */
+export const MAX_TTS_CHARS = 4000;
+
+/** Các đoạn đọc của một văn bản; mỗi đoạn là danh sách câu, đọc thành 1 file `tts-<giọng>-NNN.wav`. */
+export const ttsChunks = (text: string) => packChunks(sentences(text), MAX_TTS_CHARS);
+
+/** Tên file an toàn cho giọng có dấu/khoảng trắng ("vieneu-Đức Trí" → "vieneu-Duc_Tri"); tên ivoi/Gemini giữ nguyên. */
+export const fileSafe = (voice: string) =>
+  voice.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^\w-]/g, "_");
+
+/** File giọng của đoạn thứ `index` — một nguồn tên duy nhất cho narrate() và bước prefetch Kaggle. */
+export const ttsChunkFile = (dir: string, voice: string, index: number) => path.join(dir, `tts-${fileSafe(voice)}-${String(index).padStart(3, "0")}.wav`);
 
 const mark = (wav: string) => `${wav}.txt`;
 
