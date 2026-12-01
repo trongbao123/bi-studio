@@ -39,3 +39,29 @@ describe("thumbnail đối đầu: chữ dải dưới", () => {
     expect(THUMB_STYLE.a).toContain("villain");
   });
 });
+
+describe("bảng màu chữ xoay theo số truyện", () => {
+  it("mặc định giữ đúng biểu thức vàng chanh → cam của tiên hiệp", async () => {
+    const f = blastFilter("Thách đấu");
+    expect(f).toContain("geq=r=255:g='238-110*");
+    expect(f).toContain("b='70-70*");
+  });
+
+  it("palette khác đổi màu ruột chữ; kênh màu hai đầu bằng nhau là hằng số", async () => {
+    const { BLAST_PALETTES } = await import("./thumb-blast");
+    const f = blastFilter("Mẹ bán nhà", "right", undefined, BLAST_PALETTES[2]);
+    expect(f).toContain("geq=r='255-165*");
+    expect(f).toContain("g='255-40*");
+    expect(f).not.toContain("g='238-110*");
+    expect(blastFilter("Mẹ bán nhà", "right", undefined, { top: [255, 255, 255], bottom: [255, 255, 255] })).toContain("geq=r=255:g=255:b=255");
+  });
+
+  it("xoay vòng theo số truyện: 0 là mặc định, 3 vòng lại, số âm không lỗi", async () => {
+    const { blastPaletteFor, BLAST_PALETTES, DEFAULT_BLAST_PALETTE } = await import("./thumb-blast");
+    expect(blastPaletteFor(0)).toBe(DEFAULT_BLAST_PALETTE);
+    expect(blastPaletteFor(1)).toBe(BLAST_PALETTES[1]);
+    expect(blastPaletteFor(BLAST_PALETTES.length)).toBe(DEFAULT_BLAST_PALETTE);
+    expect(blastPaletteFor(-1)).toBe(BLAST_PALETTES.at(-1));
+    expect(new Set(BLAST_PALETTES).size).toBeGreaterThanOrEqual(3);
+  });
+});

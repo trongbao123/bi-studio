@@ -50,3 +50,12 @@ describe("VieNeu đọc một giọng liền mạch", { timeout: 30_000 }, () =>
     vi.unstubAllEnvs();
   });
 });
+
+describe("ghi bộ máy đọc vào VideoMeta.ttsEngine", { timeout: 30_000 }, () => {
+  it("VieNeu / ivoi / không bộ máy ngoài = Gemini", async () => {
+    const { ttsEngineId } = await load();
+    expect(ttsEngineId({ name: "VieNeu" })).toBe("vieneu");
+    expect(ttsEngineId({ name: "ivoi" })).toBe("ivoi");
+    expect(ttsEngineId(null)).toBe("gemini");
+  });
+});

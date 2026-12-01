@@ -1,9 +1,10 @@
-import { and, asc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
-import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart } from "./life";
+import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt } from "./life";
+import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
 import { factCheckScript, FactCheckFailedError } from "./fact-check";
@@ -26,6 +27,23 @@ import {
 } from "./prompts";
 
 
+/**
+ * Chuyện đời: đồ vật trung tâm + câu mở đầu của ~10 truyện đã viết gần nhất (trước truyện số `beforeNumber` nếu có) để prompt/biên tập tránh lặp.
+ * Prompt builder giữ thuần: đọc DB ở đây, truyền kết quả vào.
+ */
+export async function loadLifeAvoid(seriesId: number, beforeNumber?: number): Promise<LifeAvoid> {
+  // Chỉ nạp ~10 truyện gần nhất và 30.000 ký tự đầu mỗi truyện (nội dung đầy đủ ~100KB/truyện không cần cho việc này).
+  const recent = and(eq(chapters.seriesId, seriesId), ne(chapters.content, ""), ...(beforeNumber === undefined ? [] : [lt(chapters.number, beforeNumber)]));
+  const rows = await db()
+    .select({ title: chapters.title, content: sql<string>`left(${chapters.content}, 30000)` })
+    .from(chapters)
+    .where(recent)
+    .orderBy(desc(chapters.number))
+    .limit(LIFE_AVOID_STORIES);
+  rows.reverse();
+  return lifeAvoidFromStories(rows);
+}
+
 /** Bộ luật chấm mở đầu theo thể loại của bộ truyện. */
 export function openingCheckFor(s: Pick<Series, "genre">, history: boolean): OpeningCheck {
   if (history) return HISTORY_OPENING_CHECK;
@@ -40,7 +58,7 @@ export async function planChapters(seriesId: number, count: number): Promise<num
   const s = await getSeries(seriesId);
   const previous = await listChapters(seriesId);
   const { chapters: drafts } = await textProvider().generateJson({
-    ...outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends()))),
+    ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, await loadLifeAvoid(seriesId)) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends())))),
     schema: outlineSchema,
     temperature: 0.9,
     task: "story",
@@ -91,7 +109,8 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode) {
     const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
     await db().update(chapters).set({ summary, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   } else {
-    const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords) });
+    const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
+    const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
     const part = await ai.generateText({
       ...partPrompt({ mode, base, content, s }),
       maxOutputTokens: 16000,
@@ -106,7 +125,9 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode) {
     // Mỗi thể loại một bộ luật (28/11/2026: chuyện đời mở bằng tuổi mất ~60% người xem). Lịch sử: viết lại dùng prompt có hồ sơ,
     // soát sự thật lượt cuối vẫn chạy sau → không lọt chi tiết bịa.
     if (mode === "start" && shouldPolishOpening()) {
-      const polished = await polishOpening(content, base, ai, openingCheckFor(s, history));
+      // Chuyện đời: thêm kiểm tra máy — cụm cấm + trùng câu mở đầu các truyện gần đây (life-anti-template.ts).
+      const openingRules = openingCheckFor(s, history);
+      const polished = await polishOpening(content, base, ai, lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid) } : openingRules);
       warning = polished.warning;
       if (polished.content !== content) await save((content = polished.content));
     }

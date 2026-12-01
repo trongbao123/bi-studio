@@ -62,11 +62,37 @@ export function bottomLines(text: string): string[] {
   return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
 }
 
+/** Bảng màu ruột chữ: màu ở đỉnh mỗi dòng → màu ở chân dòng (RGB 0–255). */
+export type BlastPalette = { top: readonly [number, number, number]; bottom: readonly [number, number, number] };
+
+/** Mặc định (kênh tiên hiệp, bản chủ kênh làm tay): vàng chanh → cam. */
+export const DEFAULT_BLAST_PALETTE: BlastPalette = { top: [255, 238, 70], bottom: [255, 128, 0] };
+
+/**
+ * Bảng màu xoay vòng cho chuyện đời (1/12/2026: 6 thumbnail cùng một khuôn chữ vàng-cam → kênh nhìn đơn điệu).
+ * Số 0 giữ màu mặc định; 1 trắng → đỏ cam; 2 trắng → xanh ngọc.
+ */
+export const BLAST_PALETTES: readonly BlastPalette[] = [
+  DEFAULT_BLAST_PALETTE,
+  { top: [255, 250, 235], bottom: [255, 85, 60] },
+  { top: [255, 255, 255], bottom: [90, 215, 255] },
+];
+
+/** Bảng màu của truyện số `n` (xoay vòng, an toàn với số âm). */
+export const blastPaletteFor = (n: number): BlastPalette => BLAST_PALETTES[((n % BLAST_PALETTES.length) + BLAST_PALETTES.length) % BLAST_PALETTES.length];
+
+/** Biểu thức geq cho một kênh màu: hằng số nếu hai đầu bằng nhau, không thì `đỉnh ± chênh*f`. */
+function channelExpr(top: number, bottom: number, f: string) {
+  const delta = bottom - top;
+  if (delta === 0) return String(top);
+  return `'${top}${delta < 0 ? "-" : "+"}${Math.abs(delta)}*${f}'`;
+}
+
 /**
  * Đoạn filter nối sau chuỗi -vf của ảnh nền 1280×720 (bắt đầu bằng dấu phẩy).
  * Mặt nạ chữ (trắng trên đen) → nghiêng (perspective) + xoay nhẹ → làm alpha cho 3 lớp: bóng đổ, viền đen, ruột chuyển màu.
  */
-export function blastFilter(hook: string, layout: BlastLayout = "right", font = BLAST_FONT) {
+export function blastFilter(hook: string, layout: BlastLayout = "right", font = BLAST_FONT, palette: BlastPalette = DEFAULT_BLAST_PALETTE) {
   const bottom = layout === "bottom";
   const lines = bottom ? bottomLines(hook) : splitHookLines(hook);
   const longest = Math.max(1, ...lines.map((l) => [...l].length));
@@ -94,7 +120,7 @@ export function blastFilter(hook: string, layout: BlastLayout = "right", font = 
   // Dòng của điểm ảnh = floor((Y - đỉnh - 0,3 cỡ chữ)/lineH) kẹp trong [0, n-1] — không dùng mod để chân chữ không bị quấn sang màu đỉnh.
   const row = `clip(floor((Y-${top}-${Math.round(size * 0.3)})/${lineH})\\,0\\,${lines.length - 1})`;
   const f = `clip((Y-${top}-${row}*${lineH}-${Math.round(size * 0.2)})/${Math.round(size * 0.9)}\\,0\\,1)`;
-  const grad = `format=rgb24,geq=r=255:g='238-110*${f}':b='70-70*${f}',${tilt}`;
+  const grad = `format=rgb24,geq=r=${channelExpr(palette.top[0], palette.bottom[0], f)}:g=${channelExpr(palette.top[1], palette.bottom[1], f)}:b=${channelExpr(palette.top[2], palette.bottom[2], f)},${tilt}`;
   // Nửa phải tối dần để chữ nổi trên nền rối.
   const shade = bottom
     ? `format=rgba,geq=r=8:g=4:b=16:a='190*clip((Y/H-0.5)/0.3\\,0\\,1)'`

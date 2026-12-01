@@ -3,6 +3,11 @@
 // Mọi nhánh "nếu là chuyện đời" trong prompt viết/meta/ảnh đọc từ file này.
 import type { Chapter, Series } from "@/db/schema";
 import type { OpeningCheck } from "./editor";
+import { LIFE_ANTI_TEMPLATE_RULE, LIFE_NARRATOR_ROLE_RULE, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
+import { lifeTitleCueLines, LIFE_TITLE_RULE } from "./life-title";
+import { LIFE_THUMB_PROMPT_B, LIFE_THUMB_TEXT_RULE } from "./life-thumb";
+
+export { LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE };
 
 export const LIFE_GENRE = "Chuyện đời";
 export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.genre === LIFE_GENRE;
@@ -35,12 +40,14 @@ export const LIFE_ACTS = [
  */
 export const LIFE_OPENINGS = [
   // 28/11/2026: bỏ kiểu "TỰ GIỚI THIỆU: 'Tôi năm nay … tuổi'" — video mở như vậy rơi ~60% người xem trong 1–2 phút đầu (giữ chân 12,8%).
-  "KẾT CỤC TRƯỚC: câu đầu nói thẳng kết cục đau nhất hoặc lạ nhất của truyện mà chưa nói vì sao ('Ngày chôn chồng xong, tôi mới biết ông ấy còn một đứa con trai ba mươi tuổi') → câu sau là chi tiết khiến người nghe phải hỏi 'tại sao' → rồi mới lùi về đầu chuyện.",
-  "CÂU NÓI TÀN NHẪN: mở bằng nguyên văn một câu nói đau nhất tôi từng nghe trong truyện (trong ngoặc kép, rõ ai nói), rồi ngay câu sau: ai nói, nói với tôi lúc nào, và tôi đã làm gì cho người đó.",
-  "GIỮA KHOẢNH KHẮC: thả người nghe vào ngay giây phút căng nhất (giờ giấc, nơi chốn, đồ vật trong tay — 'Ba giờ sáng, tôi ngồi dưới bếp, tay cầm điện thoại của chồng…'), rồi lùi lại: 'Để kể vì sao tôi ở đó, phải quay về …'.",
-  "ĐỒ VẬT / BÍ MẬT: mở bằng một đồ vật cụ thể chứa bí mật (chiếc hộp thiếc, cuốn sổ tiết kiệm, lá thư chưa bóc, tấm ảnh bị cắt đôi) và một con số lạ gắn với nó; tôi kể mình tìm thấy nó thế nào.",
-  "LỜI THÚ NHẬN: tôi tự nhận một điều mình hối hận hoặc xấu hổ nhất ('Có một việc tôi chưa từng dám kể với ai…'), người nghe chưa biết vì sao — chuyện đi dần tới lời giải.",
-  "SỰ ĐỐI LẬP CON SỐ: một câu so sánh 'ngày ấy – bây giờ' có con số gây sốc ('Ba mươi năm tôi nấu cơm cho nhà ấy, chưa một lần được ngồi mâm trên'), rồi biến cố khiến mọi thứ vỡ ra.",
+  // 1/12/2026: bỏ câu ví dụ nguyên văn — AI chép sang nhiều truyện; chỉ mô tả kiểu, câu chữ tự nghĩ theo cốt truyện. Mọi kiểu đều RỒI Ở LẠI trong cảnh
+  // hiện tại (thoại hiện tại), không lùi về tiểu sử/quá khứ trước ~350 từ (xem LIFE_OPENING_RULES).
+  "KẾT CỤC TRƯỚC: câu đầu nói thẳng một kết cục đau nhất hoặc lạ nhất của truyện (một cái chết, một người con bất ngờ xuất hiện, một mất mát có con số) mà chưa nói vì sao → câu sau là chi tiết khiến người nghe phải hỏi 'tại sao' → rồi vào ngay cảnh hiện tại có thoại, KHÔNG lùi về đầu chuyện.",
+  "CÂU NÓI TÀN NHẪN: mở bằng nguyên văn một câu nói đau nhất tôi từng nghe trong truyện (trong ngoặc kép, rõ ai nói), rồi ngay câu sau: ai nói, nói với tôi ở đâu, và đối đáp của tôi bằng thoại hiện tại.",
+  "GIỮA KHOẢNH KHẮC: thả người nghe vào ngay giây phút căng nhất (một giờ giấc, một nơi chốn, một đồ vật cụ thể trong tay — tự chọn theo truyện), và Ở LẠI trong khoảnh khắc đó với thoại đang diễn ra; lý do dẫn tới nó hé dần qua thoại, không kể lùi.",
+  "ĐỒ VẬT / BÍ MẬT: mở bằng một đồ vật cụ thể chứa bí mật (chọn đồ vật khác với các truyện gần đây) và một con số lạ gắn với nó; cảnh đang diễn ra là lúc tôi đối diện đồ vật đó cùng một người khác, có thoại.",
+  "LỜI THÚ NHẬN: tôi tự nhận một điều mình hối hận hoặc xấu hổ nhất bằng câu riêng của truyện, người nghe chưa biết vì sao; ngay sau đó là cảnh có người đối diện chất vấn tôi bằng thoại hiện tại.",
+  "SỰ ĐỐI LẬP CON SỐ: một câu so sánh 'ngày ấy – bây giờ' có con số gây sốc (số năm hy sinh đối lập với một đối xử phũ phàng), rồi vào ngay cảnh biến cố khiến mọi thứ vỡ ra, có thoại.",
 ];
 
 /** Kiểu kết — xoay vòng (lệch nhịp với kiểu mở) để truyện không cùng một khuôn "một năm sau + câu hỏi". */
@@ -59,33 +66,39 @@ export const lifeEnding = (n: number) => LIFE_ENDINGS[(((n + 1) % LIFE_ENDINGS.l
 export const lifeIsFinalPart = (written: number, target = LIFE_TARGET_WORDS) => target - written <= LIFE_PART_WORDS * 1.4;
 
 /**
- * Luật 300 từ đầu của chuyện đời — biên tập viên AI (editor.ts) chấm sau lượt viết đầu, không đạt thì viết lại phần mở.
+ * Luật phần mở đầu chuyện đời — biên tập viên AI (editor.ts) chấm ~450 từ đầu sau lượt viết đầu, không đạt thì viết lại phần mở.
  * 28/11/2026: video mở "Tôi năm nay năm mươi tám tuổi" mất ~60% người xem trong 1–2 phút đầu.
+ * 1/12/2026 (audit): câu đầu đã sốc nhưng ở giây 20–40 truyện lùi về khối tiểu sử (tên/tuổi/nghề/lương) → rơi người xem. Giờ: 0–10s câu sốc,
+ * 10–30s thế đặt cược + thoại hiện tại, 30s–2 phút Ở LẠI trong cảnh hiện tại và leo thang, không hồi tưởng trước ~từ 350.
  */
+export const LIFE_OPENING_WORDS = 450;
 export const LIFE_OPENING_RULES = [
   "Câu đầu tiên dưới 25 từ, tự hiểu được khi nghe riêng, và là một cú sốc: phản bội, mất mát, bí mật, câu nói tàn nhẫn hoặc kết cục bất ngờ. KHÔNG mở bằng tuổi, tên, quê, nghề, hoàn cảnh gia đình, thời tiết hay tả cảnh.",
-  "Tuổi, nghề, hoàn cảnh của người kể (nếu có) chỉ được nói SAU câu sốc, và không quá 2 câu liền nhau.",
-  "Trong 150 từ đầu người nghe biết: ai làm tôi đau (hoặc chuyện gì xảy ra với tôi) và tôi sắp mất / đã mất điều gì.",
-  "Trong 300 từ đầu có một câu úp mở chưa giải đáp khiến người nghe muốn biết tiếp (bí mật là gì, vì sao, rồi sẽ ra sao).",
-  "Trong 300 từ đầu có ít nhất 2 câu thoại ngắn, rõ ai nói với ai.",
-  "Không quá 2 câu tả cảnh / kể nền liền nhau; không chào hỏi, không nhắc tên kênh, không 'hôm nay tôi kể các bạn nghe'.",
+  "Trong ~80 từ đầu (10–30 giây) có một câu nói rõ điều tôi đang bị đe doạ mất / điều đang bị đặt cược, và 1–2 câu THOẠI Ở THÌ HIỆN TẠI (đang diễn ra, rõ ai nói với ai).",
+  "Từ ~80 tới ~350 từ: Ở LẠI trong cảnh hiện tại và đẩy xung đột leo thang bằng hành động + thoại. CẤM khối tiểu sử (tên + tuổi + nghề + lương / hoàn cảnh gia đình kể một mạch) và CẤM hồi tưởng / kể lùi quá khứ trước từ ~350. Tuổi, nghề, hoàn cảnh chỉ lồng qua thoại hoặc hành động, mỗi lần tối đa 1 câu.",
+  "Hồi tưởng đầu tiên (nếu có, sau từ ~350) dài tối đa 2 câu rồi quay lại cảnh hiện tại; không dùng 'để kể vì sao…, phải quay về…', 'chuyện dài…', 'chuyện bắt đầu từ…'.",
+  "Trong ~450 từ đầu (khoảng phút thứ 2) có một sự việc / bước ngoặt THỨ HAI hoặc một câu úp mở mới làm tình thế đổi — không chỉ lặp lại cú sốc đầu.",
+  "Trong 450 từ đầu có ít nhất 3 câu thoại ngắn, rõ ai nói với ai; không quá 2 câu tả cảnh / kể nền liền nhau; không chào hỏi, không nhắc tên kênh, không 'hôm nay tôi kể các bạn nghe'.",
 ];
 
-/** Biên tập viên AI cho chuyện đời: chấm 300 từ đầu theo LIFE_OPENING_RULES. */
+/** Biên tập viên AI cho chuyện đời: chấm 450 từ đầu theo LIFE_OPENING_RULES. */
 export const LIFE_OPENING_CHECK: OpeningCheck = {
   rules: LIFE_OPENING_RULES,
-  editor: "Bạn là biên tập viên khó tính của kênh truyện audio chuyện đời cho khán giả 35–60 tuổi trên YouTube. Người nghe bấm vào rồi thoát ngay nếu 20 giây đầu không có cú sốc. Bạn chấm xem đoạn mở đầu có giữ được họ không.",
+  openingWords: LIFE_OPENING_WORDS,
+  editor: "Bạn là biên tập viên khó tính của kênh truyện audio chuyện đời cho khán giả 35–60 tuổi trên YouTube. Người nghe bấm vào rồi thoát ngay nếu 20 giây đầu không có cú sốc, và thoát tiếp ở giây 30–120 nếu truyện lùi về tiểu sử hay hồi tưởng thay vì ở lại cảnh đang xảy ra. Bạn chấm xem đoạn mở đầu có giữ được họ không.",
 };
 
 /** Nhịp dựng của kênh (kế hoạch thử 4 tuần, 11/2026) — dùng cho cả người viết lẫn biên tập. */
 export const LIFE_PACING = [
   // Chủ kênh 17/11/2026: mở bằng câu thoại trơ trọi nghe cụt; kể ngôi thứ ba kiểu tóm tắt thì "đéo có cảm xúc" → kể ngôi "tôi".
-  "0–20 giây đầu (≈ 70–90 từ): mở theo đúng KIỂU MỞ ĐẦU được giao cho truyện này (mỗi truyện một kiểu khác nhau). CẤM câu đầu là tuổi/tên/quê/nghề ('Tôi năm nay … tuổi', 'Tôi tên là…') — tự giới thiệu chỉ đến SAU cú sốc. Câu đầu tự hiểu được khi nghe riêng; trong 20 giây người nghe biết tôi là ai, đang đau chuyện gì, và có một câu úp mở (KHÔNG nói lời giải). Không chào hỏi, không giới thiệu kênh, không tả thời tiết.",
-  "Ngay sau đó vào cảnh biến cố đầu tiên (tự tìm câu chuyển của riêng truyện này, đừng dùng mãi 'Chuyện bắt đầu từ…'); câu thoại nào cũng rõ ai nói với ai. Trong ~200 từ tiếp người nghe biết tôi quý/đã đánh đổi gì và tôi CÓ NGUY CƠ MẤT gì.",
-  "ĐỘNG CƠ CẢM XÚC chính: mỗi lần bị đối xử tệ, đặt NGAY cạnh một KÝ ỨC HY SINH cụ thể gắn với một đồ vật/khoảnh khắc (bán nhẫn cưới mua xe cho con, cõng con sốt đi trạm xá giữa đêm, nhịn bữa để con có quả trứng, lời hứa của con ngày xưa) — người nghe đau vì sự tương phản 'ngày ấy – bây giờ'.",
-  "Bậc thang tổn thương: ít nhất 5 lần bị làm đau trải suốt truyện, lần sau đau hơn lần trước; mỗi lần có một CÂU NÓI tàn nhẫn cụ thể nhân vật chính nghe tận tai ('Bà ở đâu chẳng được, miễn đừng ở đây', 'đến lượt thằng Dũng'), và một khoảnh khắc chờ đợi bị dập tắt (chờ con bênh một câu mà nó im lặng). Xen một chút tử tế nhỏ của người dưng/đứa trẻ để làm nổi nỗi đau.",
-  "Cho người nghe ở TRONG đầu nhân vật: suy nghĩ thật, tự hỏi, tự trách ('Tôi lấy tư cách gì mà gõ cổng nhà người ta?'), cảm giác cơ thể (tay bám vào tường, cổ họng nghẹn, ổ bánh mì nóng trong tay mà nước mắt cứ chảy). Thỉnh thoảng nói với người nghe ('Các bạn biết không, lúc ấy tôi không thấy giận…'). KHÔNG kể tóm tắt kiểu 'bà hiểu, chỉ gật đầu' — dựng thành cảnh có thoại.",
-  "TRUYỆN DÀI ~1 TIẾNG 30 GIỮ NGƯỜI NGHE: cứ khoảng 1.500 từ phải có một sự việc mới làm tình thế đổi hẳn (không kể lan man, không lặp lại nỗi đau cũ bằng lời khác); cuối mỗi hồi một câu móc úp mở của người kể ('Tôi đâu biết, cái tin nhắn đêm ấy mới là thứ làm tôi mất tất cả'). Có 1–2 tuyến phụ (người dưng tử tế, một người con khác, chuyện cũ của vợ chồng) đan vào tuyến chính.",
+  "0–10 giây đầu (câu 1–2): mở theo đúng KIỂU MỞ ĐẦU được giao cho truyện này (mỗi truyện một kiểu khác nhau): một câu SỐC dưới 25 từ, tự hiểu khi nghe riêng. CẤM câu đầu là tuổi/tên/quê/nghề ('Tôi năm nay … tuổi', 'Tôi tên là…'). Không chào hỏi, không giới thiệu kênh, không tả thời tiết.",
+  "10–30 giây (~80 từ đầu): một câu nói rõ điều tôi đang bị đe doạ mất / điều bị đặt cược, rồi 1–2 câu THOẠI Ở THÌ HIỆN TẠI (đang diễn ra, rõ ai nói với ai). Chưa nói lời giải.",
+  "30 giây → ~2 phút (~từ 80 tới 350): Ở LẠI trong cảnh hiện tại, đẩy xung đột leo thang bằng hành động và thoại. CẤM khối tiểu sử (tên + tuổi + nghề + lương + hoàn cảnh kể một mạch) và CẤM hồi tưởng trước ~từ 350; thông tin nền chỉ lồng qua thoại / hành động, mỗi lần tối đa 1 câu. Hồi tưởng đầu tiên chỉ ≤ 2 câu rồi quay lại cảnh. Đến ~phút thứ 2 (từ ~450) phải có sự việc / bước ngoặt THỨ HAI hoặc một câu úp mở mới.",
+  "Sau đó nối vào cảnh biến cố tiếp theo (tự tìm câu chuyển của riêng truyện này); câu thoại nào cũng rõ ai nói với ai. Người nghe biết tôi quý / đã đánh đổi gì và tôi CÓ NGUY CƠ MẤT gì — qua cảnh đang diễn ra, không kể tóm tắt.",
+  "ĐỘNG CƠ CẢM XÚC chính: mỗi lần bị đối xử tệ, đặt NGAY cạnh một KÝ ỨC HY SINH cụ thể gắn với một đồ vật/khoảnh khắc (một món đồ đã bán đi vì con, một đêm cõng con đi trạm xá, một bữa nhịn ăn, một lời hứa của con ngày xưa — tự nghĩ chi tiết riêng của truyện) — người nghe đau vì sự tương phản 'ngày ấy – bây giờ'.",
+  "Bậc thang tổn thương: ít nhất 5 lần bị làm đau trải suốt truyện, lần sau đau hơn lần trước; mỗi lần có một CÂU NÓI tàn nhẫn cụ thể nhân vật chính nghe tận tai (tự nghĩ lời thoại riêng, đúng giọng người nói), và một khoảnh khắc chờ đợi bị dập tắt (chờ con bênh một câu mà nó im lặng). Xen một chút tử tế nhỏ của người dưng/đứa trẻ để làm nổi nỗi đau.",
+  "Cho người nghe ở TRONG đầu nhân vật: suy nghĩ thật, tự hỏi, tự trách bằng lời riêng của nhân vật, cảm giác cơ thể (tay bám vào tường, cổ họng nghẹn, ổ bánh mì nóng trong tay mà nước mắt cứ chảy). Thỉnh thoảng (không quá 2 lần) nói thẳng với người nghe. KHÔNG kể tóm tắt kiểu 'bà hiểu, chỉ gật đầu' — dựng thành cảnh có thoại.",
+  "TRUYỆN DÀI ~1 TIẾNG 30 GIỮ NGƯỜI NGHE: trong 10 phút đầu (~1.800 từ đầu) cứ khoảng 700–900 từ phải có một sự việc mới làm tình thế đổi hẳn; sau đó cứ khoảng 1.500 từ một sự việc mới (không kể lan man, không lặp lại nỗi đau cũ bằng lời khác); cuối mỗi hồi một câu móc úp mở của người kể (tự nghĩ câu riêng, gợi điều sắp xảy ra mà chưa nói rõ). Có 1–2 tuyến phụ (người dưng tử tế, một người con khác, chuyện cũ của vợ chồng) đan vào tuyến chính.",
   "Khoảng 2/3 truyện có BƯỚC NGOẶT bất ngờ nhưng hợp lý (sự thật bị giấu, người tưởng xấu hoá ra tốt, người dưng đã âm thầm giúp) — gieo chi tiết báo trước từ nửa đầu (cây khế, lời nói tưởng đùa).",
   "KẾT (KHÔNG được vội): (1) màn đối mặt — người có lỗi nhận ra lỗi qua một chi tiết cụ thể khiến họ chết lặng; (2) nhân vật chính nói 2–3 câu bình thản mà thấm, người nghe phải nghẹn; (3) khép theo đúng KIỂU KẾT được giao cho truyện này; KHÔNG giảng đạo lý kiểu 'câu chuyện cho ta thấy'.",
   // Chủ kênh 20/11/2026: "cảm động vô như các tình huống xảy ra ngoài đời, cảm động tới nỗi vừa nghe đã khóc".
@@ -93,7 +106,8 @@ export const LIFE_PACING = [
   "KHOẢNH KHẮC VỠ ÒA (ít nhất 3 lần trong truyện, lần lớn nhất ở HỒI 5): dồn nén thật lâu rồi mới vỡ — điều không kịp nói khi người kia còn sống, lá thư/tin nhắn thoại/di vật nhỏ tìm thấy muộn, câu gọi 'Mẹ ơi' sau nhiều năm, người tưởng vô tâm hoá ra đã âm thầm hy sinh. Dựng bằng CHI TIẾT NHỎ cụ thể (đôi dép mòn, hộp cơm còn ấm, tờ giấy gấp tư trong túi áo) và hành động, KHÔNG tả 'tôi khóc nức nở'. Ngay sau khoảnh khắc ấy là một câu rất ngắn rồi ngừng — để người nghe tự khóc.",
   // 28/11/2026: kéo đăng ký — một lời mời ngắn, đúng lúc người nghe đang tò mò nhất (không phải đầu video, không phải cuối khi họ đã thoát).
   "Đúng MỘT lần, ở cuối HỒI 2 ngay sau câu móc úp mở, người kể nói 1–2 câu tự nhiên với người nghe mời ở lại và đăng ký kênh, gắn với chuyện đang kể (vd 'Nếu bạn cũng từng chờ một cuộc điện thoại không bao giờ đến, hãy ở lại với tôi, và đăng ký kênh để nghe tiếp những chuyện như thế này.'). Không lặp lời mời ở chỗ khác, không nói 'bấm chuông', không xin like.",
-  "KHÔNG ĐƯỢC RẬP KHUÔN giữa các truyện: không dùng lại các câu chuyển quen ('Chuyện bắt đầu từ…', 'Các bạn biết không', 'Tôi đâu biết…') quá 1 lần mỗi truyện; mỗi truyện tự tìm hình ảnh, đồ vật, câu nói riêng của nó; nhân vật chính không phải lúc nào cũng là người mẹ hy sinh — đúng vai trong tiêu đề/cốt truyện.",
+  "KHÔNG ĐƯỢC RẬP KHUÔN giữa các truyện: không dùng lại các câu chuyển quen (kiểu 'Chuyện bắt đầu từ…', 'Các bạn biết không', 'Tôi đâu biết…') quá 1 lần mỗi truyện; tuyệt đối không dùng các cụm trong danh sách CẤM; mỗi truyện tự tìm hình ảnh, đồ vật, câu nói riêng của nó; nhân vật chính không phải lúc nào cũng là người mẹ hy sinh — đúng vai trong tiêu đề/cốt truyện. " + LIFE_NARRATOR_ROLE_RULE,
+  LIFE_ANTI_TEMPLATE_RULE,
 ];
 
 /** Trích bản mẫu chủ kênh đã duyệt (truyện 1, viết lại 17/11/2026) — cho AI thấy giọng, không chép nội dung. */
@@ -122,7 +136,12 @@ export function lifeWriterSystem(s: Pick<Series, "style">) {
   return `${LIFE_WRITER_SYSTEM}\nGiọng văn của kênh: ${s.style || LIFE_STYLE}.`;
 }
 
-export function lifeChapterPrompt(s: Series, chapter: Chapter) {
+/**
+ * Prompt viết truyện đời (lượt đầu = HỒI 1). `avoid`: đồ vật + câu mở đầu các truyện gần đây (service đọc DB) — có thì thêm khối "KHÔNG DÙNG LẠI".
+ * Thuần: cùng đầu vào cho cùng prompt.
+ */
+export function lifeChapterPrompt(s: Series, chapter: Chapter, avoid?: LifeAvoid) {
+  const avoidBlock = lifeAvoidBlock(avoid);
   return {
     system: lifeWriterSystem(s),
     prompt: `Kênh: ${s.title}
@@ -135,11 +154,13 @@ ${chapter.outline}
 
 KIỂU MỞ ĐẦU của truyện này: ${lifeOpening(chapter.number)}
 KIỂU KẾT của truyện này: ${lifeEnding(chapter.number)}
+${LIFE_NARRATOR_ROLE_RULE}
+${LIFE_ANTI_TEMPLATE_RULE}${avoidBlock ? `\n${avoidBlock}` : ""}
 
 Cả truyện khoảng ${s.targetWords} từ (≈ 1 tiếng 30 nghe), MỘT mạch liền, không chia chương, không tiêu đề phụ. Truyện viết theo nhiều lượt, mỗi lượt một hồi (hồi là khung nhịp — nội dung đi theo cốt truyện riêng ở trên):
 ${LIFE_ACTS.map((a) => `- ${a}`).join("\n")}
 
-Lượt ĐẦU (lượt này nếu chưa có phần đã viết) CHỈ viết HỒI 1 (khoảng ${LIFE_PART_WORDS} từ, 3–4 cảnh có thoại), dừng ở câu móc cuối hồi — CHƯA kết truyện, không tóm tắt. Chỉ trả về nội dung truyện, không lặp tiêu đề, không ghi "Hồi 1", không lời bình.
+Lượt ĐẦU (lượt này nếu chưa có phần đã viết) CHỈ viết HỒI 1 (khoảng ${LIFE_PART_WORDS} từ, 3–4 cảnh có thoại; ~450 từ đầu theo đúng nhịp: câu sốc → thế đặt cược + thoại hiện tại → ở lại cảnh hiện tại và leo thang, không tiểu sử, không hồi tưởng, rồi sự việc thứ hai), dừng ở câu móc cuối hồi — CHƯA kết truyện, không tóm tắt. Chỉ trả về nội dung truyện, không lặp tiêu đề, không ghi "Hồi 1", không lời bình.
 Trước khi viết, tự lên (trong đầu, KHÔNG in ra) cả 5 hồi chi tiết: bí mật/bước ngoặt là gì, gieo manh mối ở đâu, mỗi hồi những sự việc mới nào — để các lượt sau đi tiếp không lệch.`,
   };
 }
@@ -155,8 +176,9 @@ export function lifeContinueTask(written: number, target = LIFE_TARGET_WORDS) {
 }
 
 /** Hết cốt truyện đã lên sẵn: nghĩ thêm truyện mới cùng tinh thần, không trùng các truyện đã có. */
-export function lifeOutlinePrompt(s: Series, previous: Pick<Chapter, "number" | "title">[], count: number) {
+export function lifeOutlinePrompt(s: Series, previous: Pick<Chapter, "number" | "title">[], count: number, avoid?: LifeAvoid) {
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
+  const avoidBlock = lifeAvoidBlock(avoid);
   return {
     system: lifeWriterSystem(s),
     prompt: `Kênh: ${s.title}
@@ -165,29 +187,16 @@ ${s.bible.slice(0, 2000)}
 
 Các truyện đã có (KHÔNG lặp lại cốt truyện hay tình huống chính):
 ${previous.map((c) => `- ${c.title}`).join("\n") || "(chưa có)"}
+${avoidBlock ? `\n${avoidBlock}\n` : ""}
+${LIFE_ANTI_TEMPLATE_RULE}
 
 Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện một xung đột gia đình/đời thường rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem 35–60 tuổi; xen kẽ cảm xúc (xót xa, ấm lòng, hối hận, hy vọng).
 - Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp (viện phí, Tết không về, cha mẹ già một mình, chia đất, nợ nần, đi xuất khẩu lao động, bệnh giấu con…) và có một khoảnh khắc khiến người nghe bật khóc (điều không kịp nói, di vật/lá thư tìm thấy muộn, hy sinh âm thầm được hé lộ).
-- title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE}
-- outline: 7–9 gạch đầu dòng cho truyện dài ~1 tiếng 30: biến cố mở đầu, nhân vật chính và điều có nguy cơ mất, 4–5 diễn biến leo thang (mỗi cái một sự việc mới), bí mật/bước ngoặt, kết; dòng cuối "Cảm xúc chính: …".`,
+- title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE} Đuôi cảm xúc gợi ý — ${lifeTitleCueLines(startAt, count)}.
+- ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở dòng đầu outline: "Người kể: <vai>" và "Đồ vật / bí mật trung tâm: <…>" (khác các truyện đã có).
+- outline: 7–9 gạch đầu dòng cho truyện dài ~1 tiếng 30: biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại để mở truyện, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 diễn biến leo thang (mỗi cái một sự việc mới; trong ~1.800 từ đầu có ít nhất 2 sự việc), bí mật/bước ngoặt, kết; dòng cuối "Cảm xúc chính: …".`,
   };
 }
-
-/** Khuôn tiêu đề kênh chuyện đời (theo 10 tiêu đề chủ kênh lên kế hoạch 11/2026). */
-export const LIFE_TITLE_RULE =
-  // Chủ kênh 20/11/2026: "tiêu đề phải tạo sự tò mò" — tiêu đề cũ nói ra gần hết ("…Đưa Ra Một Quyết Định", "…Âm Thầm Rời Đi").
-  "PHẢI GÂY TÒ MÒ: một chi tiết cụ thể gây sốc (đồ vật: hộp sắt, tin nhắn, chiếc ví; con số: 7 năm, 200 triệu, 4 chữ; câu nói) + GIẤU đúng sự thật/bước ngoặt ở cuối truyện " +
-  "bằng vế bỏ ngỏ ('…Không Ngờ Chủ Ví Là Ai', '…Mới Biết Lý Do Thật Sự', '…Biết Đứa Bé Là Ai Người Vợ Bật Khóc'); đúng với nội dung truyện, KHÔNG bịa chi tiết; " +
-  "vd 'Chồng Mất, Vợ Tìm Thấy Hộp Sắt Có Ảnh Người Đàn Bà Lạ Và 30 Năm Phiếu Gửi Tiền', 'Con Gái Nhắn Đúng 4 Chữ Ngày Cưới, Người Cha Nghèo Bỏ Đi Suốt 2 Năm'; " +
-  "khuôn '[hoàn cảnh hy sinh/biến cố có con số cụ thể: tuổi, số năm, số tiền], [vai vế đời thường: Bà Mẹ / Người Cha / Người Vợ / Con Dâu…] [điều bất ngờ bỏ ngỏ]' " +
-  "(vd 'Nuôi 3 Con Khôn Lớn, Đến Tuổi 55 Bà Mẹ Không Còn Nơi Để Về', 'Bà Lão Ngày Nào Cũng Đặt Hai Suất Cơm, Sự Thật Khiến Chủ Quán Lặng Người'); " +
-  "VIẾT HOA chữ cái đầu mỗi từ như ví dụ; 50–85 ký tự; GIẤU kết quả/sự thật để người xem phải bấm; KHÔNG tên nhân vật, KHÔNG 'có thật', KHÔNG số tập";
-
-/** Chữ thumbnail: 3–6 từ lớn như "MẸ KHÔNG CÒN NHÀ", "LÁ THƯ CUỐI CÙNG". */
-export const LIFE_THUMB_TEXT_RULE =
-  "3–6 từ IN HOA (tối đa ~22 ký tự) nói THẲNG xung đột gây sốc giữa NGƯỜI THÂN — có vai vế (MẸ/CON/CHỒNG/VỢ/DÂU) + hành động phũ hoặc con số " +
-  "(vd 'BA CON KHÔNG NHẬN MẸ', 'CON DÂU ĐUỔI MẸ ĐI', 'CHỒNG GIẤU 30 NĂM', 'MẸ BÁN NHÀ NUÔI CON'); người lướt đọc 1 giây là hiểu ai làm gì ai và tò mò kết; " +
-  "CẤM hình ảnh ẩn dụ/văn vẻ không rõ ai làm gì (vd 'CÁNH CỔNG KHÉP LẠI', 'MÙA THU ẤY'), KHÔNG lặp nguyên văn tiêu đề, KHÔNG tên nhân vật";
 
 export const LIFE_STYLE =
   "Kể ngôi thứ nhất (nhân vật chính xưng 'tôi', như tâm sự với người nghe), chậm rãi, ấm; thoại ngắn, chi tiết đời thường; cảm xúc qua ký ức và hành động, không sến";
@@ -260,8 +269,7 @@ export const LIFE_ART_STYLE =
 
 export const LIFE_META_SYSTEM = "Bạn là chuyên gia YouTube kênh truyện audio chuyện đời / gia đình Việt Nam cho khán giả trung niên, tối ưu CTR và retention.";
 
-export const LIFE_THUMB_PROMPT =
-  "English image prompt for a YouTube thumbnail: one or two expressive MIDDLE-AGED Vietnamese faces (close-up, strong clear emotion: grief, shock, quiet tears, regret) at the story's most painful moment, realistic cinematic photo, faces on the LEFT half, darker simpler RIGHT 40% for big text, high contrast, warm dramatic light";
+export const LIFE_THUMB_PROMPT = LIFE_THUMB_PROMPT_B;
 
 export const LIFE_LOOK_RULE =
   "Contemporary Vietnam: everyday modern clothes (áo bà ba, plain shirt, cardigan, work clothes…) — nothing ancient, no hanfu, no fantasy.";

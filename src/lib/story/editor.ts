@@ -10,8 +10,17 @@ const MAX_REWRITES = 2;
 
 type Prompt = { system: string; prompt: string };
 
-/** Bộ luật chấm mở đầu theo thể loại: luật đánh số + vai biên tập viên. */
-export type OpeningCheck = { rules: readonly string[]; editor: string };
+/** Kiểm tra máy (không gọi AI) trên đoạn mở đầu: trả danh sách lỗi, rỗng = đạt. Ví dụ: câu cấm, trùng mở đầu truyện trước. */
+export type OpeningLint = (opening: string) => string[];
+
+/**
+ * Bộ luật chấm mở đầu theo thể loại: luật đánh số + vai biên tập viên.
+ * `openingWords` = số từ đầu bị chấm (mặc định OPENING_WORDS); `lint` = kiểm tra máy chạy cùng lượt chấm của AI (không đạt = viết lại).
+ */
+export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; lint?: OpeningLint };
+
+/** Lỗi cần sửa của đoạn mở đầu: số thứ tự luật AI chấm trượt + lỗi kiểm tra máy. */
+export type OpeningFailures = { rules: number[]; lint: readonly string[] };
 
 /** Mặc định: kênh tu tiên (OPENING_RULES). Chuyện đời dùng LIFE_OPENING_CHECK, lịch sử HISTORY_OPENING_CHECK. */
 export const XIANXIA_OPENING_CHECK: OpeningCheck = {
@@ -36,7 +45,7 @@ export function splitOpening(content: string, words = OPENING_WORDS) {
 }
 
 /** "Mở đầu" dài quá mức này = không cắt được đoạn (cả chương một khối) → không viết lại, tránh thay cả chương bằng bản ngắn. */
-const MAX_REWRITE_WORDS = OPENING_WORDS * 2;
+const maxRewriteWords = (check: OpeningCheck) => (check.openingWords ?? OPENING_WORDS) * 2;
 
 export const reviewSchema = z.object({
   pass: z.boolean().describe("true nếu đạt TẤT CẢ luật"),
@@ -51,8 +60,12 @@ export function reviewPrompt(opening: string, check: OpeningCheck = XIANXIA_OPEN
   };
 }
 
-export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: number[], check: OpeningCheck = XIANXIA_OPENING_CHECK): Prompt {
-  const rules = failed.filter((i) => check.rules[i]).map((i) => `- ${check.rules[i]}`);
+/**
+ * Prompt viết lại CHỈ đoạn mở đầu, nêu đúng các luật trượt. `failed` là mảng số thứ tự luật (như trước) hoặc OpeningFailures khi có cả lỗi kiểm tra máy.
+ */
+export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: number[] | OpeningFailures, check: OpeningCheck = XIANXIA_OPENING_CHECK): Prompt {
+  const { rules: failedRules, lint } = Array.isArray(failed) ? { rules: failed, lint: [] } : failed;
+  const rules = [...failedRules.filter((i) => check.rules[i]).map((i) => `- ${check.rules[i]}`), ...lint.map((x) => `- ${x}`)];
   return {
     system: base.system,
     prompt: `${base.prompt}\n\n# Đoạn mở đầu đã viết\n${opening}\n\nĐoạn mở đầu trên CHƯA đạt các luật sau:\n${rules.join("\n")}\n\nViết lại CHỈ đoạn mở đầu này: giữ nguyên diễn biến, nhân vật và chỗ dừng để nối tiếp được phần sau, độ dài tương đương (~${wordCount(opening)} từ), sửa đúng các lỗi trên. Chỉ trả về đoạn mở đầu mới, không viết tiếp, không lời bình.`,
@@ -60,8 +73,8 @@ export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: numb
 }
 
 /** Ghép mở đầu mới với thân chương; AI lỡ chép luôn thân thì cắt phần chép đó đi. */
-export function replaceOpening(content: string, newOpening: string) {
-  const { rest } = splitOpening(content);
+export function replaceOpening(content: string, newOpening: string, words = OPENING_WORDS) {
+  const { rest } = splitOpening(content, words);
   let head = newOpening.trim();
   const firstRest = rest.split(/\n{2,}/)[0]?.trim();
   if (firstRest) {
@@ -75,25 +88,33 @@ async function review(ai: Ai, opening: string, check: OpeningCheck) {
   return ai.generateJson({ ...reviewPrompt(opening, check), schema: reviewSchema, temperature: 0.2, tier: "cheap", task: "summary" });
 }
 
+/**
+ * Chấm đoạn mở đầu (AI theo `check.rules` + kiểm tra máy `check.lint`) và viết lại tối đa MAX_REWRITES lần tới khi đạt.
+ * Không bao giờ ném lỗi trừ hết quota: lỗi chấm → giữ bản hiện có; vẫn trượt → trả bản ít lỗi nhất kèm `warning`.
+ */
 export async function polishOpening(content: string, base: Prompt, ai: Ai, check: OpeningCheck = XIANXIA_OPENING_CHECK): Promise<{ content: string; warning: string | null }> {
   if (!content.trim()) return { content, warning: null };
-  let best = { content, failed: Number.POSITIVE_INFINITY, rules: [] as number[] };
+  const words = check.openingWords ?? OPENING_WORDS;
+  let best = { content, failed: Number.POSITIVE_INFINITY, rules: [] as number[], lint: [] as string[] };
   let current = content;
   try {
     for (let round = 0; ; round++) {
-      const r = await review(ai, splitOpening(current).opening, check);
-      if (r.pass) return { content: current, warning: null };
-      if (r.failed.length < best.failed) best = { content: current, failed: r.failed.length, rules: r.failed };
-      if (round === MAX_REWRITES || wordCount(splitOpening(current).opening) > MAX_REWRITE_WORDS) break;
-      const fresh = await ai.generateText({ ...rewriteOpeningPrompt(base, splitOpening(current).opening, r.failed, check), maxOutputTokens: 4000, temperature: 0.8, task: "story" });
-      current = replaceOpening(current, fresh);
+      const opening = splitOpening(current, words).opening;
+      const issues = check.lint?.(opening) ?? [];
+      const r = await review(ai, opening, check);
+      if (r.pass && !issues.length) return { content: current, warning: null };
+      const failed = r.failed.length + issues.length;
+      if (failed < best.failed) best = { content: current, failed, rules: r.failed, lint: issues };
+      if (round === MAX_REWRITES || wordCount(opening) > maxRewriteWords(check)) break;
+      const fresh = await ai.generateText({ ...rewriteOpeningPrompt(base, opening, { rules: r.failed, lint: issues }, check), maxOutputTokens: 4000, temperature: 0.8, task: "story" });
+      current = replaceOpening(current, fresh, words);
     }
   } catch (e) {
     if (e instanceof QuotaExhaustedError) throw e;
     console.warn("⚠ Biên tập viên AI lỗi — giữ bản hiện có:", e instanceof Error ? e.message.slice(0, 200) : e);
     return { content: Number.isFinite(best.failed) ? best.content : current, warning: null };
   }
-  const broken = best.rules.map((i) => check.rules[i]?.split(/[—;(]/)[0].trim()).filter(Boolean);
+  const broken = [...best.rules.map((i) => check.rules[i]?.split(/[—;(]/)[0].trim()), ...best.lint].filter(Boolean);
   return { content: best.content, warning: `Mở đầu chưa đạt (biên tập viên AI): ${broken.join(" | ")}` };
 }
 

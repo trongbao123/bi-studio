@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pickBatch } from "./compile-plan";
-import { buildEpisodeToc, chaptersToWrite, coldOpenSceneCount, fullBadge, HOOK_ZONE_SECONDS, isEpisodeOpener, planChapterScenes, planShots, SHOT_FRAMINGS, shortSceneCount, episodeBacklog, fullLabel, imageCount, occupiesDailySlot, pickPublishSlot, planRotation, tocText, vnDay } from "./episode-plan";
+import { buildEpisodeToc, chaptersToWrite, coldOpenSceneCount, fullBadge, HOOK_ZONE_SECONDS, isEpisodeOpener, planChapterScenes, planShots, SHOT_FRAMINGS, shortSceneCount, episodeBacklog, fullLabel, imageCount, occupiesDailySlot, pickPublishSlot, pickSpacedSlot, planRotation, tocText, vnDay } from "./episode-plan";
 
 const row = (id: number, number: number, o: Partial<Parameters<typeof episodeBacklog>[0][number]> = {}) => ({
   id, number, status: "ready" as const, youtubeVideoId: null, publishAt: null, hasLong: true, meta: null, ...o,
@@ -241,5 +241,27 @@ describe("planRotation — xoay vòng mỗi ngày một bộ", () => {
     const m = planRotation({ episodes: [ep(9, 4, 13), ep(2, 4, 12)], order: [4], lastSeries: null, firstDay: d0, blockedDays: new Set(["2026-11-15"]) });
     expect(iso(m, 2)).toBe("2026-11-16");
     expect(iso(m, 9)).toBe("2026-11-17");
+  });
+});
+
+describe("giờ đăng theo kênh", () => {
+  it("kênh chuyện đời 12h UTC (19h VN): cùng ngày nếu còn ≥ 2 giờ, không thì sang mai", async () => {
+    const { channelProfile } = await import("@/lib/channel-profile");
+    const hour = channelProfile("chuyen-doi").publishHourUtc;
+    expect(pickPublishSlot([], hour, new Date("2026-12-05T03:00:00Z")).toISOString()).toBe("2026-12-05T12:00:00.000Z");
+    expect(pickPublishSlot([], hour, new Date("2026-12-05T11:00:00Z")).toISOString()).toBe("2026-12-06T12:00:00.000Z");
+  });
+
+  it("cách 3 ngày vẫn tính theo giờ của kênh; video đã xếp ở giờ cũ (8h) không bị dời", async () => {
+    const { channelProfile } = await import("@/lib/channel-profile");
+    const p = channelProfile("chuyen-doi");
+    const taken = [new Date("2026-12-07T08:00:00Z")];
+    expect(pickSpacedSlot(taken, p.publishHourUtc, p.publishEveryDays, new Date("2026-12-01T00:00:00Z")).toISOString()).toBe("2026-12-10T12:00:00.000Z");
+    expect(taken[0].toISOString()).toBe("2026-12-07T08:00:00.000Z");
+  });
+
+  it("kênh gốc giữ 8h UTC", async () => {
+    const { channelProfile } = await import("@/lib/channel-profile");
+    expect(pickPublishSlot([], channelProfile("main").publishHourUtc, new Date("2026-12-05T03:00:00Z")).toISOString()).toBe("2026-12-05T08:00:00.000Z");
   });
 });
