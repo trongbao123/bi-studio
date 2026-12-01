@@ -3,29 +3,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const channelToken = vi.fn(async (ch: string) => `token-abc-${ch}`);
 const markNeedsReconnect = vi.fn(async (ch: string) => void ch);
 const clearNeedsReconnect = vi.fn(async (ch: string) => void ch);
-const reconnectFlags = new Map<string, boolean>();
+const reportingJobs = new Map<string, string>();
 
-vi.mock("./youtube", () => ({
-  channelToken: (ch: string) => channelToken(ch),
-  markNeedsReconnect: async (ch: string) => {
-    reconnectFlags.set(ch, true);
-    return markNeedsReconnect(ch);
-  },
-  clearNeedsReconnect: async (ch: string) => {
-    reconnectFlags.set(ch, false);
-    return clearNeedsReconnect(ch);
-  },
-  needsReconnect: async (ch: string) => reconnectFlags.get(ch) ?? false,
-  isInsufficientScopeError: (body: unknown) => {
-    const e = (body as { error?: { errors?: { reason?: string }[] } } | null)?.error;
-    return e?.errors?.[0]?.reason === "insufficientPermissions";
-  },
-}));
+vi.mock("./youtube", async () => {
+  const actual = await vi.importActual<typeof import("./youtube")>("./youtube");
+  return {
+    ...actual,
+    channelToken: (ch: string) => channelToken(ch),
+    markNeedsReconnect: (ch: string) => markNeedsReconnect(ch),
+    clearNeedsReconnect: (ch: string) => clearNeedsReconnect(ch),
+    getReportingJobId: async (ch: string, reportTypeId: string) => reportingJobs.get(`${ch}:${reportTypeId}`) ?? null,
+    saveReportingJobId: async (ch: string, reportTypeId: string, jobId: string) => {
+      reportingJobs.set(`${ch}:${reportTypeId}`, jobId);
+    },
+  };
+});
 
 const { retentionCurve, videoStats } = await import("./youtube-analytics");
-const { needsReconnect } = await import("./youtube");
+// Dùng chính isInsufficientScopeError thật (không viết lại trong mock) — item review "test real isInsufficientScopeError".
+const { isInsufficientScopeError } = await import("./youtube");
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const csv = (body: unknown, status = 200) => new Response(String(body), { status, headers: { "Content-Type": "text/csv" } });
 
 const retentionReport = (points: number) => ({
   columnHeaders: [{ name: "elapsedVideoTimeRatio" }, { name: "audienceWatchRatio" }, { name: "relativeRetentionPerformance" }],
@@ -34,15 +33,23 @@ const retentionReport = (points: number) => ({
 
 const insufficientScope403 = () => json({ error: { code: 403, errors: [{ reason: "insufficientPermissions" }], message: "Insufficient Permission" } }, 403);
 
-describe("retentionCurve", () => {
-  beforeEach(() => {
-    reconnectFlags.clear();
-    channelToken.mockClear();
-    markNeedsReconnect.mockClear();
-    clearNeedsReconnect.mockClear();
-  });
-  afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  reportingJobs.clear();
+  channelToken.mockClear();
+  markNeedsReconnect.mockClear();
+  clearNeedsReconnect.mockClear();
+});
+afterEach(() => vi.unstubAllGlobals());
 
+describe("isInsufficientScopeError (thật, không mock lại)", () => {
+  it("khớp reason insufficientPermissions nhưng không khớp theo câu chữ message chung", () => {
+    expect(isInsufficientScopeError({ error: { errors: [{ reason: "insufficientPermissions" }] } })).toBe(true);
+    expect(isInsufficientScopeError({ error: { status: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" } })).toBe(true);
+    expect(isInsufficientScopeError({ error: { errors: [{ reason: "forbidden" }], message: "insufficient scope for this request" } })).toBe(false);
+  });
+});
+
+describe("retentionCurve", () => {
   it("đọc đủ 100 điểm đường cong, map theo tên cột", async () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(json(retentionReport(100)));
     vi.stubGlobal("fetch", fetchSpy);
@@ -61,7 +68,6 @@ describe("retentionCurve", () => {
     const points = await retentionCurve("lich-su", "v1");
     expect(points).toBeNull();
     expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
-    await expect(needsReconnect("lich-su")).resolves.toBe(true);
   });
 
   it("lỗi khác 403 insufficientPermissions → ném, không đánh dấu cần kết nối lại", async () => {
@@ -72,50 +78,81 @@ describe("retentionCurve", () => {
 });
 
 describe("videoStats", () => {
-  beforeEach(() => {
-    reconnectFlags.clear();
-    channelToken.mockClear();
-    markNeedsReconnect.mockClear();
-    clearNeedsReconnect.mockClear();
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
   const statsReport = {
     columnHeaders: [{ name: "views" }, { name: "averageViewPercentage" }, { name: "averageViewDuration" }],
     rows: [[1234, 42.5, 95]],
   };
-  const ctrReport = {
-    columnHeaders: [{ name: "impressions" }, { name: "impressionsClickThroughRate" }],
-    rows: [[5000, 3.2]],
-  };
+  const jobsList = { jobs: [{ id: "job1", reportTypeId: "channel_reach_basic_a1" }] };
+  const reachCsv = (impressions: number, ctr: number) =>
+    ["date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr", `20261201,UC1,v2,${impressions},${ctr}`].join("\n");
 
-  it("views/avgViewPercentage/avgViewDuration + CTR khi có đủ số liệu", async () => {
-    const fetchSpy = vi.fn().mockResolvedValueOnce(json(statsReport)).mockResolvedValueOnce(json(ctrReport));
+  it("views/avgViewPercentage/avgViewDuration + CTR trọng số theo impressions của report reach gần nhất", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport)) // report views/%/thời gian xem
+      .mockResolvedValueOnce(json(jobsList)) // jobs.list → đã có job reach
+      .mockResolvedValueOnce(json({ reports: [{ startTime: "2026-12-01", downloadUrl: "https://dl/1" }, { startTime: "2026-11-30", downloadUrl: "https://dl/2" }] })) // jobs.reports.list
+      .mockResolvedValueOnce(csv(reachCsv(1000, 3))) // report mới nhất
+      .mockResolvedValueOnce(csv(reachCsv(500, 1))); // report trước đó (trong cửa sổ 2 ngày)
     vi.stubGlobal("fetch", fetchSpy);
-    const stats = await videoStats("chuyen-doi", "v2", 28);
-    expect(stats).toEqual({ views: 1234, avgViewPercentage: 42.5, avgViewDuration: 95, impressionsCtr: 3.2 });
+    const stats = await videoStats("chuyen-doi", "v2", 2);
+    expect(stats).toMatchObject({ views: 1234, avgViewPercentage: 42.5, avgViewDuration: 95 });
+    // trọng số: (1000*3 + 500*1) / 1500 = 2.333...
+    expect(stats!.impressionsCtr).toBeCloseTo((1000 * 3 + 500 * 1) / 1500);
   });
 
-  it("kênh chưa có số liệu CTR (report rỗng) → impressionsCtr null, vẫn giữ views/pct/duration", async () => {
-    const fetchSpy = vi.fn().mockResolvedValueOnce(json(statsReport)).mockResolvedValueOnce(json({ columnHeaders: ctrReport.columnHeaders, rows: [] }));
+  it("job reach chưa có report nào (vừa tạo, Google sinh sau tối đa 48 giờ) → impressionsCtr null, vẫn giữ views/pct/duration", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ jobs: [] })) // chưa có job nào
+      .mockResolvedValueOnce(json({ id: "job-new", reportTypeId: "channel_reach_basic_a1" })) // tạo job mới
+      .mockResolvedValueOnce(json({ reports: [] })); // chưa có report
     vi.stubGlobal("fetch", fetchSpy);
-    const stats = await videoStats("chuyen-doi", "v2", 28);
+    const stats = await videoStats("chuyen-doi", "v2", 7);
+    expect(stats).toMatchObject({ views: 1234, impressionsCtr: null });
+    expect(fetchSpy.mock.calls[2][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("đã lưu job id cho kênh → không gọi jobs.list/jobs.create nữa, vào thẳng jobs.reports.list", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-saved");
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ reports: [{ startTime: "2026-12-01", downloadUrl: "https://dl/1" }] }))
+      .mockResolvedValueOnce(csv(reachCsv(10, 2)));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 1);
+    expect(stats!.impressionsCtr).toBe(2);
+    expect(String(fetchSpy.mock.calls[1][0])).toContain("/jobs/job-saved/reports");
+  });
+
+  it("tải report lỗi mạng → impressionsCtr null, không làm hỏng các số còn lại", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-saved");
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ reports: [{ startTime: "2026-12-01", downloadUrl: "https://dl/1" }] }))
+      .mockRejectedValueOnce(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 1);
     expect(stats).toMatchObject({ views: 1234, impressionsCtr: null });
   });
 
-  it("gọi CTR lỗi mạng → impressionsCtr null, không làm hỏng các số còn lại", async () => {
-    const fetchSpy = vi.fn().mockResolvedValueOnce(json(statsReport)).mockRejectedValueOnce(new TypeError("fetch failed"));
-    vi.stubGlobal("fetch", fetchSpy);
-    const stats = await videoStats("chuyen-doi", "v2", 28);
-    expect(stats).toMatchObject({ views: 1234, impressionsCtr: null });
-  });
-
-  it("thiếu scope ở report chính → null ngay, không gọi tiếp report CTR", async () => {
+  it("thiếu scope ở report chính (views) → null ngay, không gọi tiếp Reporting API", async () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(insufficientScope403());
     vi.stubGlobal("fetch", fetchSpy);
     const stats = await videoStats("lich-su", "v1", 28);
     expect(stats).toBeNull();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
+  });
+
+  it("thiếu scope ở chính Reporting API (jobs.list) → impressionsCtr null, vẫn đánh dấu cần kết nối lại", async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(json(statsReport)).mockResolvedValueOnce(insufficientScope403());
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("lich-su", "v1", 7);
+    expect(stats).toMatchObject({ views: 1234, impressionsCtr: null });
     expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
   });
 });

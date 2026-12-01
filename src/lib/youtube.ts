@@ -148,19 +148,26 @@ export async function channelToken(ch: string): Promise<string> {
 
 /** Khoá app_settings giữ cờ "kênh này cần kết nối lại YouTube" (token cũ thiếu scope mới, vd yt-analytics.readonly). */
 const reconnectKey = (ch: string) => `youtube_needs_reconnect:${ch}`;
-/** Nhớ trong tiến trình để các lượt gọi liên tiếp (cùng request/instance) không phải đọc lại DB. */
-const reconnectCache = new Map<string, boolean>();
+/**
+ * Giá trị `reason`/`status` Google trả khi access token thiếu scope cần — không dùng regex trên message vì message
+ * đổi câu chữ giữa các phiên bản API, dễ khớp nhầm lỗi quyền kiểu khác.
+ */
+const INSUFFICIENT_SCOPE_CODES = new Set(["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"]);
 
 /** Google trả 403 vì token thiếu scope (chưa qua đúng dòng người dùng bấm "Kết nối lại YouTube", chưa phải lỗi khác). */
 export function isInsufficientScopeError(body: unknown): boolean {
-  const e = (body as { error?: { errors?: { reason?: string }[]; message?: string } } | null)?.error;
-  const reason = e?.errors?.[0]?.reason ?? "";
-  return reason === "insufficientPermissions" || /insufficient/i.test(e?.message ?? "");
+  const e = (body as { error?: { errors?: { reason?: string }[]; status?: string } } | null)?.error;
+  const reason = e?.errors?.[0]?.reason;
+  const status = e?.status;
+  return (reason != null && INSUFFICIENT_SCOPE_CODES.has(reason)) || (status != null && INSUFFICIENT_SCOPE_CODES.has(status));
 }
 
-/** Đánh dấu kênh cần kết nối lại (gọi khi API trả 403 insufficientPermissions) — Studio hiện nút "Kết nối lại YouTube". */
+/**
+ * Đánh dấu kênh cần kết nối lại (gọi khi API trả 403 insufficientPermissions) — Studio hiện nút "Kết nối lại YouTube".
+ * Không giữ cache trong tiến trình: mỗi instance serverless có thể là tiến trình khác nhau giữa 2 lượt gọi, cache
+ * trong bộ nhớ sẽ phục vụ cờ cũ — đọc/ghi thẳng DB (chi phí 1 truy vấn, tần suất thấp).
+ */
 export async function markNeedsReconnect(ch: string) {
-  reconnectCache.set(ch, true);
   await db()
     .insert(appSettings)
     .values({ key: reconnectKey(ch), value: { flag: true } })
@@ -168,27 +175,50 @@ export async function markNeedsReconnect(ch: string) {
     .catch(() => {});
 }
 
-/** Xoá cờ sau một lượt gọi Analytics/API thành công — token đã đủ quyền. */
+/** Xoá cờ sau một lượt gọi Analytics/API thành công hoặc khi chủ kênh kết nối lại. Chỉ ghi DELETE khi cờ đang set. */
 export async function clearNeedsReconnect(ch: string) {
-  reconnectCache.set(ch, false);
+  const isSet = await needsReconnect(ch);
+  if (!isSet) return;
   await db()
     .delete(appSettings)
     .where(eq(appSettings.key, reconnectKey(ch)))
     .catch(() => {});
 }
 
-/** Kênh có đang cần kết nối lại YouTube không (đọc nhớ tạm trước, DB sau — lỗi DB thì coi như không cần). */
+/** Kênh có đang cần kết nối lại YouTube không. Lỗi đọc DB → coi như không cần (không chặn UI vì lỗi phụ). */
 export async function needsReconnect(ch: string): Promise<boolean> {
-  const cached = reconnectCache.get(ch);
-  if (cached != null) return cached;
-  const flag = await db()
+  return db()
     .select({ value: appSettings.value })
     .from(appSettings)
     .where(eq(appSettings.key, reconnectKey(ch)))
     .then(([row]) => Boolean((row?.value as { flag?: boolean } | undefined)?.flag))
     .catch(() => false);
-  reconnectCache.set(ch, flag);
-  return flag;
+}
+
+/** Khoá app_settings giữ id job YouTube Reporting API (vd report reach) đã tạo cho kênh — mỗi kênh tạo job 1 lần. */
+const reportingJobKey = (ch: string) => `yt_reporting_job:${ch}`;
+
+/** Id job Reporting API đã lưu cho kênh + loại report (null = chưa tạo bao giờ, hoặc lỗi đọc DB). */
+export async function getReportingJobId(ch: string, reportTypeId: string): Promise<string | null> {
+  return db()
+    .select({ value: appSettings.value })
+    .from(appSettings)
+    .where(eq(appSettings.key, reportingJobKey(ch)))
+    .then(([row]) => {
+      const saved = row?.value as { reportTypeId?: string; jobId?: string } | undefined;
+      return saved?.reportTypeId === reportTypeId ? (saved.jobId ?? null) : null;
+    })
+    .catch(() => null);
+}
+
+/** Lưu id job Reporting API vừa tạo/tìm được cho kênh — lượt gọi sau không tạo job lặp. */
+export async function saveReportingJobId(ch: string, reportTypeId: string, jobId: string): Promise<void> {
+  const value = { reportTypeId, jobId };
+  await db()
+    .insert(appSettings)
+    .values({ key: reportingJobKey(ch), value })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } })
+    .catch(() => {});
 }
 
 /** Origin đã đăng ký làm redirect URI trên Google OAuth — ghim cố định để tên miền phụ (bi-studio.vercel.app) không gây redirect_uri_mismatch. */
