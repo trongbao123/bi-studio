@@ -31,13 +31,20 @@ describe("scoreVideo", () => {
     expect(result.score).toBe(90);
   });
 
-  it("mọi cửa sổ bị skip → điểm tổng null (chỉ còn technical từ QC máy không bù được các tiêu chí AI)", () => {
+  it("mọi cửa sổ bị skip → điểm tổng null (technical một mình từ QC máy không được coi là đã chấm xong)", () => {
     const result = scoreVideo(["skipped", "skipped"], { pass: true, technicalScore: 100 });
     expect(result.aiCoverage).toBe(0);
+    expect(result.score).toBeNull();
     for (const criterion of QC_CRITERIA) {
       if (criterion === "technical") continue;
       expect(result.byCriterion[criterion]).toBeNull();
     }
+  });
+
+  it("video không có cửa sổ nào (rỗng) → điểm tổng null, aiCoverage 0", () => {
+    const result = scoreVideo([], { pass: true, technicalScore: 100 });
+    expect(result.score).toBeNull();
+    expect(result.aiCoverage).toBe(0);
   });
 
   it("technical lấy từ QC máy, không lấy từ điểm technical trong verdict AI", () => {
@@ -85,12 +92,28 @@ describe("decide", () => {
     expect(decide({ ...base, score: 55, round: 2 })).toBe("reject");
   });
 
-  it("coverage < 1 (có cửa sổ bị skip) dù điểm 95 → approval (chưa ai xem đủ)", () => {
-    expect(decide({ ...base, score: 95, aiCoverage: 0.5 })).toBe("approval");
+  it("hybrid, coverage < 1 (có cửa sổ bị skip) dù điểm 95 → approval (chưa ai xem đủ)", () => {
+    expect(decide({ ...base, policy: "hybrid", score: 95, aiCoverage: 0.5 })).toBe("approval");
   });
 
-  it("score null (Gemini skip hết, chỉ còn QC máy) → approval", () => {
-    expect(decide({ ...base, score: null, aiCoverage: 0 })).toBe("approval");
+  it("hybrid, score null (Gemini skip hết, chỉ còn QC máy) → approval", () => {
+    expect(decide({ ...base, policy: "hybrid", score: null, aiCoverage: 0 })).toBe("approval");
+  });
+
+  it("approve, coverage < 1 dù điểm cao → approval", () => {
+    expect(decide({ ...base, policy: "approve", score: 95, aiCoverage: 0.5 })).toBe("approval");
+  });
+
+  it("approve, score null → approval", () => {
+    expect(decide({ ...base, policy: "approve", score: null, aiCoverage: 0 })).toBe("approval");
+  });
+
+  it("policy auto, coverage < 1 → publish (auto không có hàng chờ duyệt, hành vi hiện tại)", () => {
+    expect(decide({ ...base, policy: "auto", score: 95, aiCoverage: 0.5 })).toBe("publish");
+  });
+
+  it("policy auto, score null (Gemini skip hết) → publish (auto không có hàng chờ duyệt)", () => {
+    expect(decide({ ...base, policy: "auto", score: null, aiCoverage: 0 })).toBe("publish");
   });
 
   it("policy auto, 85 điểm, round ≥ 1 → publish (auto không có hàng chờ duyệt)", () => {
@@ -119,5 +142,10 @@ describe("normalizeQcThresholds", () => {
   it("thiếu/sai hình dạng → rơi về mặc định 90/80/60", () => {
     expect(normalizeQcThresholds(undefined)).toEqual({ pass: 90, light: 80, revise: 60 });
     expect(normalizeQcThresholds({ pass: "90" })).toEqual({ pass: 90, light: 80, revise: 60 });
+  });
+
+  it("thứ tự sai (pass ≤ light hoặc light ≤ revise) → rơi về nguyên bộ mặc định, không vá từng trường", () => {
+    expect(normalizeQcThresholds({ pass: 70, light: 80, revise: 60 })).toEqual({ pass: 90, light: 80, revise: 60 });
+    expect(normalizeQcThresholds({ pass: 90, light: 60, revise: 60 })).toEqual({ pass: 90, light: 80, revise: 60 });
   });
 });
