@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
-import { buildTimeline, fadesToNext, FADE, FPS, GROUP_SIZE, MOTIONS, planLongShots, QUICK_CUT, ZOOM, type ShotFrame } from "./render-timeline";
+import { buildTimeline, edlCacheTag, fadesToNext, FADE, FPS, GROUP_SIZE, MOTIONS, planLongShots, QUICK_CUT, ZOOM, type ShotFrame } from "./render-timeline";
 
 const ffmpegCalls: string[][] = [];
 vi.mock("./ffmpeg", async (importOriginal) => ({ ...(await importOriginal<typeof import("./ffmpeg")>()), ffmpeg: async (args: string[]) => void ffmpegCalls.push(args) }));
@@ -75,14 +75,17 @@ describe("planLongShots", () => {
     });
 
     it("fade theo transitionIn: cut=0, crossfade/dip_black=đúng số giây Editor chọn; fx dip_black đổi kiểu hoà", () => {
-      const edl = edlWith(3, 10, {
-        0: { transitionIn: { type: "cut", seconds: 0.4 } },
-        1: { transitionIn: { type: "crossfade", seconds: 0.6 } },
-        2: { transitionIn: { type: "dip_black", seconds: 0.5 } },
+      const edl = edlWith(4, 10, {
+        1: { transitionIn: { type: "cut", seconds: 0.4 } },
+        2: { transitionIn: { type: "crossfade", seconds: 0.6 } },
+        3: { transitionIn: { type: "dip_black", seconds: 0.5 } },
       });
-      const shots = planLongShots({ scenes: scenesOf(3, 10), actions: Array(3).fill(false), shotSeconds: 10, edl });
-      expect(shots.map((s) => s.fade)).toEqual([0, 0.6, 0.5]);
-      expect(shots.map((s) => s.fx)).toEqual(["fade", "fade", "dip_black"]);
+      const shots = planLongShots({ scenes: scenesOf(4, 10), actions: Array(4).fill(false), shotSeconds: 10, edl });
+      // Shot ĐẦU TIÊN của toàn bộ kế hoạch (ảnh 0) không có cảnh trước để hoà vào — `fade` của nó luôn giữ hằng
+      // `FADE` mặc định hôm nay dù EDL ghi gì (xem test "defaultEdl tái tạo ĐÚNG kế hoạch hôm nay" bên dưới).
+      expect(shots[0].fade).toBe(FADE);
+      expect(shots.map((s) => s.fade).slice(1)).toEqual([0, 0.6, 0.5]);
+      expect(shots.map((s) => s.fx)).toEqual(["fade", "fade", "fade", "dip_black"]);
     });
 
     it("shot phụ (k>0) trong cùng ảnh KHÔNG đổi theo EDL — vẫn xoay vòng/QUICK_CUT như hôm nay", () => {
@@ -103,6 +106,40 @@ describe("planLongShots", () => {
       expect(shots[0].motion).toBe(MOTIONS[0]);
       expect(shots[0].zoom).toBe(ZOOM);
     });
+
+    // Fix round 1 (review 9d90709): production LUÔN truyền `edl` (render.ts gọi runLifeFilmEditor trước buildVideo),
+    // và AI lỗi/toàn bộ thì runFilmEditor lùi về `defaultEdl("chuyen-doi")` — nếu `defaultEdl` không tái tạo ĐÚNG
+    // máy quay xoay vòng hôm nay thì MỌI video chuyện đời bị đứng hình ngay khi Film Editor không chạy được.
+    it("defaultEdl('chuyen-doi') tái tạo ĐÚNG kế hoạch hôm nay — planLongShots với EDL mặc định = planLongShots không EDL", () => {
+      for (const [n, length, opts] of [
+        [5, 20, { shotSeconds: 10, frames: FRAMES }],
+        [7, 40, { shotSeconds: 8 }],
+        [3, 16, {}],
+      ] as const) {
+        const shots = directorShots(n, length);
+        const edl = defaultEdl(shots, "chuyen-doi");
+        const withEdl = planLongShots({ scenes: scenesOf(n, length), actions: Array(n).fill(false), ...opts, edl });
+        const withoutEdl = planLongShots({ scenes: scenesOf(n, length), actions: Array(n).fill(false), ...opts });
+        expect(withEdl).toEqual(withoutEdl);
+      }
+    });
+  });
+});
+
+describe("edlCacheTag", () => {
+  const shots: DirectorShot[] = [{ id: shotIdOf(0), start: 0, end: 10 }, { id: shotIdOf(1), start: 10, end: 20 }];
+
+  it("không có EDL → rỗng (không đổi tên file cache của video chưa có Film Editor)", () => {
+    expect(edlCacheTag(undefined)).toBe("");
+  });
+
+  it("EDL khác nội dung → tag khác; EDL giống nội dung (object khác nhưng cùng giá trị) → tag giống", () => {
+    const a = defaultEdl(shots, "chuyen-doi");
+    const b = defaultEdl(shots, "chuyen-doi");
+    const changed: Edl = { ...a, shots: a.shots.map((s, i) => (i === 1 ? { ...s, transitionIn: { type: "dip_black", seconds: 0.5 } } : s)) };
+    expect(edlCacheTag(a)).toBe(edlCacheTag(b));
+    expect(edlCacheTag(a)).not.toBe(edlCacheTag(changed));
+    expect(edlCacheTag(a)).toMatch(/^-e[0-9a-f]{8}$/);
   });
 });
 

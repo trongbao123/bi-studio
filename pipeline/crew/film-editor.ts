@@ -178,7 +178,9 @@ async function runWindow(
  */
 export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEditorResult> {
   const { shots, cues, channel, seconds, lessons, provider } = o;
-  const routes = crewRoutes("film-editor", await loadCrewOverrides());
+  // Cấu hình routing (ghi đè AI theo vai) đọc từ DB — lỗi hạ tầng (mất kết nối…) không được làm `runFilmEditor`
+  // ném vì lý do không liên quan AI/quota; rơi về {} thì `crewRoutes` tự lấy mặc định của sổ nhân sự.
+  const routes = crewRoutes("film-editor", await loadCrewOverrides().catch(() => ({})));
   const windows = editWindows(shots);
   const fallback = defaultEdl(shots, channel);
 

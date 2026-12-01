@@ -49,9 +49,9 @@ type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
 /** Ghi vai của kênh chuyện đời/truyện vào crew_jobs (spec §6) — song song với Tracker cũ, không đổi hành vi render. */
 const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
-import { buildTimeline, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
+import { buildTimeline, edlCacheTag, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
 import { runFilmEditor } from "./crew/film-editor";
-import { shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
+import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
@@ -520,31 +520,52 @@ function lifeDirectorShots(scenes: { start: number; end: number }[]): DirectorSh
   return scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
 }
 
-/** "EDL N shot: M chuyển cảnh qua đen" — vai film-editor ghi vào crew_jobs (chuyện đời chưa dùng nhạc/sfx của EDL, chỉ máy quay/chuyển cảnh). */
+/** "EDL N shot: M qua đen, K crossfade" — vai film-editor ghi vào crew_jobs; đếm riêng `dip_black` (Editor mới chọn) và `crossfade` (mặc định kênh) như 2 hiệu ứng khác nhau, không gộp "qua đen/mờ". */
 function lifeFilmEditorSummary(edl: Edl): string {
-  const transitionCount = edl.shots.filter((shot, i) => i > 0 && shot.transitionIn.type !== "cut").length;
-  return `EDL ${edl.shots.length} shot: ${transitionCount} chuyển cảnh qua đen/mờ`;
+  const dipBlackCount = edl.shots.filter((shot, i) => i > 0 && shot.transitionIn.type === "dip_black").length;
+  const crossfadeCount = edl.shots.filter((shot, i) => i > 0 && shot.transitionIn.type === "crossfade").length;
+  return `EDL ${edl.shots.length} shot: ${dipBlackCount} qua đen, ${crossfadeCount} crossfade`;
 }
 
 export type RunLifeFilmEditorInput = { scenes: { start: number; end: number }[]; cues: Cue[]; seconds: number; dir: string; recorder: CrewRecorder; ctx: CrewJobCtx };
 
+const MS_PER_MINUTE = 60_000;
+
+/** EDL đã lưu từ lần chạy trước (`<dir>/edl.json`) — đọc lại đúng nguyên bản thay vì gọi AI lại, để một lần render bị huỷ/chạy lại không đổi EDL giữa chừng (khác bản dựng CPU cache theo `vtag`/`edlCacheTag`). File hỏng/không đọc được → `null` (gọi AI như bình thường). */
+async function cachedLifeEdl(file: string): Promise<Edl | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as Edl;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Chạy Film Editor (spec §7.1) cho video dài chuyện đời: chia `scenes` (mỗi ảnh một shot) thành `DirectorShot[]`,
- * xin EDL rồi lưu `<dir>/edl.json` + `crew_jobs.output` (vai `film-editor`). AI lỗi toàn bộ → `runFilmEditor` tự lùi
- * `defaultEdl` (giữ đúng hành vi dựng cũ — xoay vòng máy quay, crossfade `FADE`), KHÔNG ném; chỉ lỗi ghi file/crew_jobs
- * mới ném (lỗi hạ tầng thật, không phải AI quota).
+ * xin EDL (hoặc đọc lại `<dir>/edl.json` nếu đã có từ lần chạy trước — không gọi AI lại) rồi lưu file + ghi
+ * `crew_jobs` (vai `film-editor`). Vai này KHÔNG ĐƯỢC PHÉP làm hỏng video dài: bất kỳ lỗi nào — cấu hình routing
+ * AI (`loadCrewOverrides`), gọi AI, ghi file, hay chính việc ghi `crew_jobs` — chỉ `console.warn` + ghi job
+ * `fail` (cũng warn-only, không để lỗi ghi `crew_jobs` đè lỗi gốc) rồi LÙI VỀ `defaultEdl` (xoay vòng máy quay,
+ * crossfade `FADE` — đúng hành vi dựng cũ), không ném lên `renderVideo`.
  */
 export async function runLifeFilmEditor({ scenes, cues, seconds, dir, recorder, ctx }: RunLifeFilmEditorInput): Promise<Edl> {
   const shots = lifeDirectorShots(scenes);
-  const filmEditorJob = await recorder.start("film-editor", ctx);
+  const started = performance.now();
+  const file = path.join(dir, "edl.json");
+  let filmEditorJob: CrewJobHandle | undefined;
   try {
-    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
-    await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
-    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
-    return edited.edl;
+    filmEditorJob = await recorder.start("film-editor", ctx);
+    const reused = await cachedLifeEdl(file);
+    const edl = reused ?? (await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() })).edl;
+    if (!reused) await writeFile(file, JSON.stringify(edl, null, 2));
+    await filmEditorJob.done({ summary: reused ? "Dùng lại EDL đã lưu từ lần chạy trước" : lifeFilmEditorSummary(edl), output: edl });
+    return edl;
   } catch (e) {
-    await filmEditorJob.fail(e);
-    throw e;
+    console.warn("⚠ Film Editor lỗi — dựng theo mặc định (xoay vòng máy quay, crossfade FADE):", e instanceof Error ? e.message : e);
+    await filmEditorJob?.fail(e).catch(() => {});
+    return defaultEdl(shots, "chuyen-doi");
+  } finally {
+    console.log(`⏱ film-editor: ${((performance.now() - started) / MS_PER_MINUTE).toFixed(1)} phút`);
   }
 }
 
@@ -628,7 +649,8 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames, edl: opts.edl });
   on?.shots?.(shots.length);
   // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
-  const vtag = opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : "";
+  // EDL đổi (vòng sửa, Film Editor chạy lại) phải đổi tên file dựng, không `once()` sẽ dùng lại clip CPU cũ (máy quay/chuyển cảnh của EDL trước) — xem `edlCacheTag`.
+  const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}`;
   const GROUP = GROUP_SIZE;
   // Mỗi ảnh chỉ vẽ một lần dù nhiều shot dùng chung (các shot chạy song song).
   const drawn = new Map<number, Promise<void>>();

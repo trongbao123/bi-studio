@@ -130,11 +130,31 @@ const CAMERA_ZOOM_HOLD: EdlShot["camera"] = { move: "hold", zoomFrom: 1.0, zoomT
 const CAMERA_ZOOM_PUSH: EdlShot["camera"] = { move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 };
 const CAMERA_ZOOM_PAN: EdlShot["camera"] = { move: "pan_right", zoomFrom: 1.12, zoomTo: 1.12 };
 
-/** Máy quay mặc định theo cảnh đạo diễn — khớp `cameraMove` trong `pipeline/scene-art.ts`. */
+/** Máy quay mặc định theo cảnh đạo diễn (kênh lịch sử) — khớp `cameraMove` trong `pipeline/scene-art.ts`. */
 function cameraFromDirector(camera: DirectorShot["camera"]): EdlShot["camera"] {
   if (camera === "push") return CAMERA_ZOOM_PUSH;
   if (camera === "pan") return CAMERA_ZOOM_PAN;
   return CAMERA_ZOOM_HOLD;
+}
+
+/** Khớp hằng `ZOOM` ở `pipeline/render-timeline.ts` — không import ngược được từ `src/lib` vào `pipeline/`, nên lặp lại giá trị (có ghi chú). Đổi một bên phải đổi bên kia. */
+const CHUYEN_DOI_DEFAULT_ZOOM = 0.06;
+
+/**
+ * Máy quay mặc định (không AI) theo chu kỳ xoay vòng `MOTIONS` hiện có ở `pipeline/render-timeline.ts`
+ * (`["in","left","out","right","up","in"]`, lấy theo `(imageIndex*2) % 6` — đúng công thức máy quay của
+ * SHOT ĐẦU mỗi ảnh). Vì `gcd(2,6)=2`, công thức đó chỉ bao giờ rơi vào chỉ số chẵn 0/2/4 = "in"/"out"/"up"
+ * → chu kỳ 3 đường máy quay, lặp lại theo `imageIndex % 3`.
+ */
+const CHUYEN_DOI_DEFAULT_CAMERA_CYCLE: EdlShot["camera"][] = [
+  { move: "push_in", zoomFrom: 1.0, zoomTo: 1 + CHUYEN_DOI_DEFAULT_ZOOM }, // "in"
+  { move: "pull_out", zoomFrom: 1 + CHUYEN_DOI_DEFAULT_ZOOM, zoomTo: 1.0 }, // "out"
+  { move: "tilt_up", zoomFrom: 1.0, zoomTo: 1 + CHUYEN_DOI_DEFAULT_ZOOM }, // "up"
+];
+
+/** Máy quay mặc định của ảnh `imageIndex` cho kênh chuyện đời — xem `CHUYEN_DOI_DEFAULT_CAMERA_CYCLE`. */
+function chuyenDoiDefaultCamera(imageIndex: number): EdlShot["camera"] {
+  return CHUYEN_DOI_DEFAULT_CAMERA_CYCLE[imageIndex % CHUYEN_DOI_DEFAULT_CAMERA_CYCLE.length];
 }
 
 const DEFAULT_TRANSITION_SECONDS = 0.4;
@@ -201,7 +221,9 @@ export function defaultEdl(shots: DirectorShot[], channel: ChannelId): Edl {
     shotId: shot.id,
     emotion: channel === "lich-su" ? MOOD_TO_EMOTION[moods[i]] : "calm",
     pace: "normal",
-    camera: cameraFromDirector(shot.camera),
+    // Chuyện đời: `shot.camera` của Shot đạo diễn không mang nghĩa máy quay video dài (khác lịch sử) —
+    // máy quay mặc định theo CHU KỲ XOAY VÒNG của ảnh (`chuyenDoiDefaultCamera`), không theo đạo diễn.
+    camera: channel === "chuyen-doi" ? chuyenDoiDefaultCamera(i) : cameraFromDirector(shot.camera),
     transitionIn: defaultTransitionFor(channel, i),
     grade,
     emphasis: [],

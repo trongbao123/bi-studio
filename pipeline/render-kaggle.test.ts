@@ -81,4 +81,17 @@ describe("buildRenderManifest", () => {
     expect(m.timeline.shots[0].transition).toBe("dip_black");
     expect(m.timeline.shots[0].zoom).toBeCloseTo(0.08);
   });
+
+  // Fix round 1 (review 9d90709): EDL mặc định ("Film Editor lỗi/không chạy") phải ra manifest GIỐNG HỆT
+  // manifest không-EDL — nếu không, mọi video chuyện đời bị đứng hình khi runFilmEditor lùi về defaultEdl.
+  it("EDL mặc định ('chuyen-doi') → manifest y hệt manifest không EDL", () => {
+    const scenes = [{ start: 0, end: 16 }, { start: 16, end: 40 }, { start: 40, end: 55 }];
+    const directorShots: DirectorShot[] = scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
+    const edl = defaultEdl(directorShots, "chuyen-doi");
+    const defaultEdlPlan = planLongShots({ scenes, actions: [false, false, false], shotSeconds: 8, edl });
+    const noEdlPlan = planLongShots({ scenes, actions: [false, false, false], shotSeconds: 8 });
+    const defaultEdlManifest = buildRenderManifest({ ...base, timeline: buildTimeline(defaultEdlPlan), seconds: 55 });
+    const noEdlManifest = buildRenderManifest({ ...base, timeline: buildTimeline(noEdlPlan), seconds: 55 });
+    expect(defaultEdlManifest).toEqual(noEdlManifest);
+  });
 });

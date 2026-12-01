@@ -5,6 +5,13 @@ import { defaultEdl, shotIdOf, type DirectorShot, type EdlShot } from "@/lib/cre
 import type { QcIssue } from "@/lib/crew/qc-types";
 import { editWindows, patchEdl, runFilmEditor } from "./film-editor";
 
+// `loadCrewOverrides` thật (gọi qua `vi.fn(actual…)`) — mock để 1 test ép nó ném (mất kết nối DB) mà các
+// test khác (patchEdl…) vẫn chạy bình thường qua implementation thật (chỉ "Once" bị ép ném, không toàn file).
+vi.mock("@/lib/crew/overrides", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/crew/overrides")>();
+  return { ...actual, loadCrewOverrides: vi.fn(actual.loadCrewOverrides) };
+});
+
 function shot(id: string, start: number, end: number): DirectorShot {
   return { id, start, end };
 }
@@ -106,6 +113,21 @@ describe("runFilmEditor", () => {
     // Chỉ 1 lượt gọi AI (cửa sổ 1) — cửa sổ 2 và 3 bị bỏ qua, không gọi AI vô ích.
     expect(provider.generateJson).toHaveBeenCalledTimes(1);
     expect(result.fixes.some((f) => f.includes("bỏ qua AI"))).toBe(true);
+  });
+
+  it("loadCrewOverrides lỗi (mất kết nối DB) → vẫn gọi AI bằng route mặc định của sổ nhân sự, không ném", async () => {
+    const { loadCrewOverrides } = await import("@/lib/crew/overrides");
+    vi.mocked(loadCrewOverrides).mockRejectedValueOnce(new Error("mất kết nối DB"));
+    const provider = fakeProvider([
+      fragmentFor(["s0000", "s0001", "s0002"], 0, 600),
+      fragmentFor(["s0003", "s0004", "s0005"], 600, 1200),
+      fragmentFor(["s0006", "s0007", "s0008"], 1200, 1800),
+    ]);
+
+    const result = await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
+
+    expect(result.edl.shots.map((s) => s.shotId)).toEqual(shots.map((s) => s.id));
+    expect(provider.generateJson).toHaveBeenCalledTimes(3);
   });
 
   it("nhạc cửa sổ 1 lố hết video → bị cắt về đúng biên cửa sổ 1, nhạc các cửa sổ sau vẫn còn", async () => {

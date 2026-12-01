@@ -3,6 +3,7 @@
 // Có EDL (Film Editor, kênh chuyện đời — spec §7.1) thì máy quay/chuyển cảnh của SHOT ĐẦU mỗi ảnh lấy từ EDL
 // thay cho `MOTIONS` xoay vòng/`FADE` cứng; các shot sau trong cùng ảnh vẫn giữ nguyên hành vi xoay vòng/QUICK_CUT
 // hôm nay (ranh giới chuyển cảnh của Editor là RANH ẢNH, không phải ranh shot phụ trong ảnh).
+import { createHash } from "node:crypto";
 import type { Edl, EdlShot } from "@/lib/crew/edl";
 import { shotIdOf } from "@/lib/crew/edl";
 
@@ -53,9 +54,13 @@ const CAMERA_MOVE_TO_MOTION: Record<EdlShot["camera"]["move"], Motion> = {
   tilt_up: "up",
 };
 
+/** Làm tròn sai số dấu phẩy động của phép trừ (vd `1.06-1.0 = 0.06000000000000005`) — giữ nguyên độ chính xác EDL cần (4 chữ số thập phân đủ cho biên zoom kênh ≤ 0.001). */
+const ZOOM_ROUNDING = 1e4;
+
 /** `hold` = máy quay đứng yên (zoom 0, theo quyết định Task 7); các đường khác lấy đúng biên EDL đã kẹp theo kênh. */
 function zoomOfCamera(camera: EdlShot["camera"]): number {
-  return camera.move === "hold" ? 0 : Math.abs(camera.zoomTo - camera.zoomFrom);
+  if (camera.move === "hold") return 0;
+  return Math.round(Math.abs(camera.zoomTo - camera.zoomFrom) * ZOOM_ROUNDING) / ZOOM_ROUNDING;
 }
 
 /** `fade` (giây hoà vào shot này) theo `transitionIn` của EDL: `cut` = cắt thẳng (0), `crossfade`/`dip_black` = đúng số giây Editor chọn. */
@@ -88,12 +93,17 @@ export function planLongShots(o: ShotPlanInput): PlannedShot[] {
     return Array.from({ length: n }, (_, k): PlannedShot => {
       // Ranh giới chuyển cảnh của Editor là RANH ẢNH (k===0): chỉ shot đầu của ảnh đổi theo EDL, shot phụ sau giữ nguyên xoay vòng/QUICK_CUT.
       const fromEdl = edlShot && k === 0;
+      // Shot ĐẦU TIÊN của toàn bộ kế hoạch (i===0, k===0) không có cảnh trước để hoà vào — `buildTimeline`
+      // luôn bỏ `fadeInFrames` của nó (j>0 mới xét) nên giá trị `fade` không được dùng tới; vẫn phải giữ hằng
+      // `FADE` như hành vi hôm nay (không đọc `transitionIn` EDL ở đây) để `defaultEdl(…, "chuyen-doi")` tái
+      // tạo được CHÍNH XÁC cùng mảng `PlannedShot[]` như không có EDL (bắt buộc cho test deep-equal Task 7).
+      const isVeryFirstShot = i === 0 && k === 0;
       return {
         image: i, k, seconds: len, action,
         motion: fromEdl ? CAMERA_MOVE_TO_MOTION[edlShot.camera.move] : MOTIONS[(i * 2 + k) % MOTIONS.length],
         // Shot đầu của ảnh = toàn cảnh; các shot sau đổi khung, chuyển nhanh như máy quay đổi góc.
         frame: o.frames ? o.frames[k === 0 ? 0 : 1 + ((k - 1 + i) % (o.frames.length - 1))] : undefined,
-        fade: fromEdl ? fadeOfTransition(edlShot.transitionIn) : defaultFade(Boolean(o.frames), k),
+        fade: fromEdl && !isVeryFirstShot ? fadeOfTransition(edlShot.transitionIn) : defaultFade(Boolean(o.frames), k),
         fx: fromEdl ? fxOfTransition(edlShot.transitionIn) : "fade",
         zoom: fromEdl ? zoomOfCamera(edlShot.camera) : ZOOM,
       };
@@ -103,6 +113,20 @@ export function planLongShots(o: ShotPlanInput): PlannedShot[] {
 
 /** Cảnh j có crossfade sang cảnh j+1 không: không ở cuối nhóm và không phải cảnh cuối. */
 export const fadesToNext = (j: number, count: number) => j % GROUP_SIZE !== GROUP_SIZE - 1 && j !== count - 1;
+
+const EDL_CACHE_TAG_HASH_CHARS = 8;
+
+/**
+ * Hậu tố ổn định theo NỘI DUNG của `edl` (8 ký tự sha1) để ghép vào tên file dựng CPU (`vtag`, render.ts
+ * `buildVideo`) — EDL đổi (vòng sửa, Film Editor chạy lại…) phải đổi tên file, nếu không `once()` thấy
+ * clip cũ CÙNG TÊN đã tồn tại và dùng lại, giữ nguyên máy quay/chuyển cảnh SAI của EDL trước (stale cache).
+ * Không có EDL → "" (giữ đúng tên file hôm nay, không đổi cache của video chưa có Film Editor).
+ */
+export function edlCacheTag(edl: Edl | undefined): string {
+  if (!edl) return "";
+  const hash = createHash("sha1").update(JSON.stringify(edl)).digest("hex").slice(0, EDL_CACHE_TAG_HASH_CHARS);
+  return `-e${hash}`;
+}
 
 export type TimelineShot = {
   index: number;

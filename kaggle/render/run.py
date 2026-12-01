@@ -137,8 +137,9 @@ class Renderer:
 
     def _mix_transition(self, kind: str, old, rgb, p):
         """Hoà khung cũ/mới qua tiến độ `p` (0..1) theo kiểu chuyển cảnh (`PlannedShot.fx`, task-7-brief.md):
-        `fade` = crossfade tuyến tính (hành vi hôm nay); `dip_black` = nửa đầu mờ cảnh cũ về đen, nửa sau mờ đen vào cảnh mới
-        (khớp `xfade=transition=fadeblack` của đường ffmpeg CPU — xem `xfadeNameOf` ở render.ts)."""
+        `fade` = crossfade tuyến tính (hành vi hôm nay); `dip_black` khớp CHÍNH XÁC công thức `fadeblack` của
+        ffmpeg `vf_xfade.c` (z = 2p; p<0.5 → A·(1−z); p≥0.5 → B·(z−1)) — đường ffmpeg CPU dùng
+        `xfade=transition=fadeblack` (xem `xfadeNameOf` ở render.ts) nên 2 đường phải RA CÙNG HÌNH."""
         if kind != "dip_black":
             return old * (1 - p) + rgb * p
         to_black = (old * (1 - 2 * p)).clamp(0, 1)
