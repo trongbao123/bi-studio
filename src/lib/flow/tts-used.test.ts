@@ -1,16 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { ttsUsed } from "./tts-used";
+import { ttsPlanned, ttsUsed } from "./tts-used";
 
-const d = (model?: string) => ({ series: { ttsVoice: "Algenib" }, video: { progress: { steps: { tts: model ? { model } : {} } } } }) as unknown as Parameters<typeof ttsUsed>[0];
+const d = (model?: string, series = {}) => ({ series: { ttsVoice: "Algenib", narratorKind: null, narrators: {}, ...series }, video: { progress: { steps: { tts: model ? { model } : {} } } } }) as unknown as Parameters<typeof ttsUsed>[0];
 
 describe("ttsUsed — ô Giọng đọc hiện bộ máy + giọng đã đọc thật", () => {
   it("pipeline đã ghi → hiện đúng (VieNeu · Thục Đoan)", () => {
-    expect(ttsUsed(d("VieNeu · Thục Đoan"))).toEqual({ engine: "VieNeu", voice: "Thục Đoan" });
+    expect(ttsUsed(d("VieNeu · Thục Đoan"))).toEqual({ engine: "VieNeu", voice: "Thục Đoan", rendered: true });
   });
   it("chỉ có tên model → hiện nguyên văn", () => {
-    expect(ttsUsed(d("gemini-3.8-flash-tts"))).toEqual({ engine: "gemini-3.8-flash-tts", voice: "Algenib" });
+    expect(ttsUsed(d("gemini-3.8-flash-tts"))).toEqual({ engine: "gemini-3.8-flash-tts", voice: "Algenib", rendered: true });
   });
   it("chưa ghi (video cũ) → Gemini + giọng của bộ như trước", () => {
-    expect(ttsUsed(d())).toEqual({ engine: "Gemini TTS", voice: "Algenib" });
+    expect(ttsUsed(d())).toEqual({ engine: "Gemini TTS", voice: "Algenib", rendered: false });
+  });
+  it("chưa render + chuyện đời: hiện người kể VieNeu đã chọn thay vì giọng Gemini cũ", () => {
+    const series = { narratorKind: "life", narrators: { female: "Mỹ Duyên" } };
+    expect(ttsUsed(d(undefined, series))).toEqual({ engine: "VieNeu", voice: "Đức Trí (nam) · Mỹ Duyên (nữ)", rendered: false });
+  });
+});
+
+describe("ttsPlanned — giọng cho lần render sau", () => {
+  it("lịch sử: người dẫn đã chọn, thiếu thì Thanh Bình", () => {
+    expect(ttsPlanned(d(undefined, { narratorKind: "history" }))).toEqual({ engine: "VieNeu", voice: "Thanh Bình" });
+    expect(ttsPlanned(d(undefined, { narratorKind: "history", narrators: { history: "Đức Trí" } })).voice).toBe("Đức Trí");
+  });
+  it("thể loại khác: Gemini + giọng của bộ", () => {
+    expect(ttsPlanned(d())).toEqual({ engine: "Gemini TTS", voice: "Algenib" });
   });
 });

@@ -1,10 +1,34 @@
+import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
 import type { FlowData } from "./model";
 
-/** Bộ máy + giọng đã đọc thật: pipeline ghi `steps.tts.model` = "VieNeu · Thục Đoan" / "ivoi · …"; chưa ghi → Gemini + giọng của bộ. */
-export function ttsUsed(d: Pick<FlowData, "series" | "video">): { engine: string; voice: string } {
+type TtsSource = Pick<FlowData, "series" | "video">;
+
+/** Bộ truyện đọc bằng VieNeu (chuyện đời / lịch sử) hay Gemini (các thể loại khác). */
+export const narratorKindOf = (flags: { life: boolean; history: boolean }): "life" | "history" | null => {
+  if (flags.life) return "life";
+  return flags.history ? "history" : null;
+};
+
+/**
+ * Bộ máy + giọng đã đọc thật ở lần render gần nhất: pipeline ghi `steps.tts.model` = "VieNeu · Thục Đoan" / "ivoi · …".
+ * `rendered` = false khi chưa có dấu vết nào (chưa render hoặc video cũ) — giọng trả về khi đó chỉ là cài đặt của bộ, KHÔNG phải giọng đã đọc.
+ */
+export function ttsUsed(d: TtsSource): { engine: string; voice: string; rendered: boolean } {
   const model = d.video.progress?.steps.tts?.model ?? "";
   const [engine, voice] = model.split(" · ");
-  if (engine && voice) return { engine, voice };
+  if (engine && voice) return { engine, voice, rendered: true };
   // Chỉ có tên model (vd "gemini-3.8-flash-tts") → hiện nguyên văn, giọng của bộ.
-  return { engine: model || "Gemini TTS", voice: d.series.ttsVoice };
+  const planned = ttsPlanned(d);
+  if (model) return { engine: model, voice: d.series.ttsVoice, rendered: true };
+  return { engine: planned.engine, voice: planned.voice, rendered: false };
+}
+
+/** Giọng sẽ đọc ở lần render sau theo cài đặt hiện tại của bộ. Chuyện đời chọn nam/nữ theo từng chương nên liệt kê cả hai. */
+export function ttsPlanned(d: Pick<FlowData, "series">): { engine: string; voice: string } {
+  const { narratorKind, narrators, ttsVoice } = d.series;
+  if (narratorKind === "history") return { engine: "VieNeu", voice: narrators.history ?? DEFAULT_NARRATORS.history };
+  if (narratorKind === "life") {
+    return { engine: "VieNeu", voice: `${narrators.male ?? DEFAULT_NARRATORS.male} (nam) · ${narrators.female ?? DEFAULT_NARRATORS.female} (nữ)` };
+  }
+  return { engine: "Gemini TTS", voice: ttsVoice };
 }

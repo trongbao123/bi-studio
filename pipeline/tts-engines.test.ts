@@ -16,6 +16,14 @@ describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
     expect(narratorEngines({ life: true, history: false, voice: LIFE_TTS_VOICE_FEMALE })[0].narrator).toBe("Thục Đoan");
   });
 
+  it("người kể bộ đã chọn thắng hằng mặc định; ô không chọn giữ mặc định", async () => {
+    const { narratorEngines } = await load();
+    const narrators = { male: "Thái Sơn", history: "Đức Trí" };
+    expect(narratorEngines({ life: true, history: false, voice: "Algenib", narrators })[0].narrator).toBe("Thái Sơn");
+    expect(narratorEngines({ life: true, history: false, voice: "Gacrux", narrators })[0].narrator).toBe("Thục Đoan");
+    expect(narratorEngines({ life: false, history: true, voice: "", narrators })[0].narrator).toBe("Đức Trí");
+  });
+
   it("lịch sử: Thanh Bình", async () => {
     const { narratorEngines } = await load();
     expect(narratorEngines({ life: false, history: true, voice: "" })[0]).toMatchObject({ name: "VieNeu", narrator: "Thanh Bình" });

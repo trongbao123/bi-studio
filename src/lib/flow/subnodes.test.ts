@@ -24,7 +24,7 @@ function data(extra: Partial<FlowData> = {}, meta: Partial<NonNullable<FlowData[
       youtubeShortId: null,
     },
     chapter: { id: 1, number: 1, title: "c", words: 100, content: "x", outline: "o", approvedAt: "2026-11-09T07:00:00.000Z" },
-    series: { id: 1, title: "S", bibleExcerpt: "bible", voiceStyle: "v", ttsVoice: "Rites", makeShort: true, autoPublish: true },
+    series: { id: 1, title: "S", bibleExcerpt: "bible", voiceStyle: "v", ttsVoice: "Rites", narratorKind: null, narrators: {}, makeShort: true, autoPublish: true },
     prevSummary: null,
     youtube: { connected: false, channel: null },
     trends: null,

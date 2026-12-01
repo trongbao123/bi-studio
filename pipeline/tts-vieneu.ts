@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { access, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { ffmpeg } from "./ffmpeg";
 
 /**
@@ -9,9 +10,9 @@ import { ffmpeg } from "./ffmpeg";
  * 28/11/2026 sau khi nghe thử: chuyện đời nam = Đức Trí, nữ = Thục Đoan; lịch sử = Thanh Bình.
  */
 export const VIENEU_PREFIX = "vieneu-";
-export const VIENEU_VOICE_MALE = process.env.VIENEU_VOICE_MALE ?? "Đức Trí";
-export const VIENEU_VOICE_FEMALE = process.env.VIENEU_VOICE_FEMALE ?? "Thục Đoan";
-export const VIENEU_VOICE_HISTORY = process.env.VIENEU_VOICE_HISTORY ?? "Thanh Bình";
+export const VIENEU_VOICE_MALE = process.env.VIENEU_VOICE_MALE ?? DEFAULT_NARRATORS.male;
+export const VIENEU_VOICE_FEMALE = process.env.VIENEU_VOICE_FEMALE ?? DEFAULT_NARRATORS.female;
+export const VIENEU_VOICE_HISTORY = process.env.VIENEU_VOICE_HISTORY ?? DEFAULT_NARRATORS.history;
 
 /** Giọng có sẵn theo giới/tuổi cho phân vai chuyện đời (voice-cast.ts). Ngọc Linh, Mỹ Duyên: thoại nhân vật nữ (chủ kênh khen). */
 export const VIENEU_VOICES = {

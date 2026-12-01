@@ -108,9 +108,11 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
   if (!reuse) {
     const used = ttsUsed(d);
     const voice = used.voice;
+    // Chưa render: đây là giọng cài cho lần sau, không phải giọng đã đọc — ghi rõ để khỏi hiểu nhầm.
+    const voiceLabel = used.rendered ? "Giọng" : "Giọng (sẽ dùng)";
     subs.push(
       { id: "tts-model", parent: "tts", label: "TTS model", value: used.engine, icon: "tts", brand: used.engine === "Gemini TTS" ? "gemini" : null, ok: Boolean(d.video.durationSec) },
-      { id: "tts-voice", parent: "tts", label: "Giọng", value: orDash(voice), icon: "voice", ok: Boolean(voice) },
+      { id: "tts-voice", parent: "tts", label: voiceLabel, value: orDash(voice), icon: "voice", ok: Boolean(voice) },
       drawSub("images-model", "images", "AI vẽ ảnh", d),
       modelSub("images-prompt", "images", "Prompt cảnh", textModel(d, "scenes")),
     );
@@ -131,7 +133,7 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
   );
 
   if (d.series.makeShort) {
-    const voice = d.series.ttsVoice;
+    const voice = ttsUsed(d).voice;
     subs.push({ id: "short-voice", parent: "short", label: "Giọng", value: orDash(voice), icon: "voice", ok: Boolean(voice) }, drawSub("short-model", "short", "AI vẽ", d));
   }
 

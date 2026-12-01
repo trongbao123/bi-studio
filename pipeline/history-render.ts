@@ -15,6 +15,8 @@ import { duration, ffmpeg, ffmpegLog, memoizeAsync, pool } from "./ffmpeg";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
 import { historyAudioArgs, musicPlan } from "./history-audio";
 import { coldOpenShots, renderColdOpen } from "./history-coldopen";
+import { loadNarrators } from "./tts-narrators";
+import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, type Narration } from "./render";
 import { artCredits, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
@@ -67,8 +69,8 @@ async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | 
  * → thẻ chữ. Luôn ra được một file, không bao giờ để khung trống.
  */
 /** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
-async function narrateHistory(content: string, dir: string): Promise<Narration> {
-  for (const engine of narratorEngines({ life: false, history: true, voice: "" })) {
+async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<Narration> {
+  for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
     try {
       const narration = await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO);
       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
@@ -261,7 +263,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl(), updatedAt: new Date() }).where(eq(videos.id, videoId));
   const log = (text: string) => console.log(`  ${text}`);
 
-  const narration = await narrateHistory(chapter.content, dir);
+  const narration = await narrateHistory(chapter.content, dir, await loadNarrators(chapter.seriesId));
   log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
   const sources = dossierText(chapter.dossier);
   const scenes = await directScript(textProvider(), chapter.content, sources);
