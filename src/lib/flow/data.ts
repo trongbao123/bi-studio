@@ -15,6 +15,10 @@ import { SECRETS_KEY } from "@/lib/secret-keys";
 import { parseYoutubeAuth, YT_KEY, ytKey } from "@/lib/youtube";
 import type { FlowData, TrendsView } from "./model";
 import { normalizeMeta, normalizeProgress } from "./progress";
+import { narratorKindOf } from "./tts-used";
+import { isLifeStory } from "@/lib/story/life";
+import { isHistoryStory } from "@/lib/story/history";
+import { NARRATORS_KEY, narratorsOf } from "@/lib/tts/vieneu-voices";
 import { VIDIQ_STATS_KEY, type VidiqStats } from "@/lib/vidiq-stats";
 
 /** Rút gọn kết quả quét xu hướng cho màn flow (không gửi dữ liệu thô). */
@@ -58,7 +62,7 @@ function compilationOf(videoId: number, rows: Awaited<ReturnType<typeof compilat
 const PLAYLISTS_KEY = "yt_playlists";
 
 /** Mọi khoá app_settings màn flow cần — đọc MỘT lần thay vì 7 truy vấn riêng. */
-const SETTING_KEYS = [VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY, ROUTING_KEY, IMAGE_ROUTING_KEY, CLI_STATUS_KEY, TRENDS_KEY, LAYOUT_KEY, LAYOUT_KEY_H, PLAYLISTS_KEY];
+const SETTING_KEYS = [NARRATORS_KEY, VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY, ROUTING_KEY, IMAGE_ROUTING_KEY, CLI_STATUS_KEY, TRENDS_KEY, LAYOUT_KEY, LAYOUT_KEY_H, PLAYLISTS_KEY];
 
 /**
  * Dữ liệu màn flow + bố cục đã lưu. Đúng 2 vòng tới DB: (1) video + chương + truyện + tóm tắt chương trước;
@@ -138,6 +142,8 @@ export async function loadFlowPage(
       bibleExcerpt: s.bible.slice(0, 600),
       voiceStyle: seriesVoiceStyle(s.voiceStyle, s.channel),
       ttsVoice: s.ttsVoice,
+      narratorKind: narratorKindOf({ life: isLifeStory(s), history: isHistoryStory(s) }),
+      narrators: narratorsOf(setting[NARRATORS_KEY], s.id),
       makeShort: s.makeShort,
       autoPublish: s.autoPublish,
     },

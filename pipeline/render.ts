@@ -45,6 +45,8 @@ type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
 import { cuesForChunk, cuesForSegment, packChunks, parseSilenceMids, sentences, snapToSentences, titleCardFilter, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
+import { narratorFor, type NarratorChoice } from "@/lib/tts/vieneu-voices";
+import { loadNarrators } from "./tts-narrators";
 import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, VieneuUnavailableError, speakVieneu, vieneuEnabled } from "./tts-vieneu";
 import { castVoices, directScript, groupTurns, ivoiSegments, NARRATOR, stripTags, type VoiceTable } from "./voice-cast";
 
@@ -188,7 +190,7 @@ export function cueTextBetween(cues: Cue[], start: number, end: number) {
 const FADE = 0.8;
 
 /** Thể loại bộ truyện + giọng đã chọn, để suy ra giọng người dẫn. */
-type NarratorPick = { life: boolean; history: boolean; voice: string };
+type NarratorPick = { life: boolean; history: boolean; voice: string; /** Người kể VieNeu chủ kênh chọn cho bộ; thiếu ô nào dùng hằng mặc định. */ narrators?: NarratorChoice };
 
 /** Một bộ máy đọc ngoài Gemini: tiền tố tên giọng, giọng người kể, bảng giọng phân vai, cỡ đoạn mỗi lượt gọi. */
 /**
@@ -221,12 +223,16 @@ const pickNarrator = (history: boolean, female: boolean, v: NarratorVoices) => {
  * Bộ máy đọc theo thứ tự ưu tiên cho chuyện đời / lịch sử: VieNeu (miễn phí, chủ kênh chọn 28/11/2026) → ivoi (trả tiền,
  * dự phòng) → rỗng = Gemini. `TTS_ENGINE=ivoi` bỏ VieNeu, `TTS_ENGINE=gemini` bỏ cả hai.
  */
-export function narratorEngines({ life, history, voice }: NarratorPick): TtsEngine[] {
+export function narratorEngines({ life, history, voice, narrators }: NarratorPick): TtsEngine[] {
   if (!life && !history) return [];
   const female = voice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
   if (vieneuEnabled()) {
-    const narrator = pickNarrator(history, female, { history: VIENEU_VOICE_HISTORY, female: VIENEU_VOICE_FEMALE, male: VIENEU_VOICE_MALE });
+    const narrator = pickNarrator(history, female, {
+      history: narratorFor("history", narrators, VIENEU_VOICE_HISTORY),
+      female: narratorFor("female", narrators, VIENEU_VOICE_FEMALE),
+      male: narratorFor("male", narrators, VIENEU_VOICE_MALE),
+    });
     engines.push({ name: "VieNeu", prefix: VIENEU_PREFIX, narrator, voices: VIENEU_VOICES, maxChars: MAX_TTS_CHARS, natural: true });
   }
   if (ivoiReady() && process.env.TTS_ENGINE !== "gemini") {
@@ -1241,7 +1247,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     const lifeGroups = (text: string) =>
       ttsChunks(stripTags(text)).map((ch) => [{ speaker: NARRATOR, voice, style: LIFE_NARRATOR_STYLE, text: ch.join(" ") }]);
     // Chuyện đời đọc bằng VieNeu (miễn phí) → ivoi (dự phòng) → Gemini: người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
-    const engines = narratorEngines({ life, history: isHistoryStory(s), voice });
+    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     let engine: TtsEngine | null = null;
     const directed = life
       ? await cached(path.join(dir, `voice-script${tag}.json`), () => directScript(longText).catch((e) => {

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransitio
 import { createPortal } from "react-dom";
 import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, setTaskAiAction, updateFlowSettingsAction } from "@/app/actions";
+import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, setTaskAiAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
 import { BrandIcon } from "@/components/brand-icons";
 import { SmartLink } from "./smart-link";
 import { YtStats } from "@/components/yt-stats";
@@ -18,6 +18,8 @@ import { hasSeoMeta, type I2vClip, type Scene } from "@/lib/flow/progress";
 import { musicTitle, thousands } from "@/lib/flow/derive";
 import { scoreMeta, SEO_TARGET, totalScore, type SeoScore } from "@/lib/flow/seo";
 import { VOICES } from "@/lib/flow/voices";
+import { ttsPlanned, ttsUsed } from "@/lib/flow/tts-used";
+import { DEFAULT_NARRATORS, isValidNarrator, VIENEU_CATALOG, type NarratorSlot } from "@/lib/tts/vieneu-voices";
 
 export type Tab = "out" | "in" | "log";
 type PanelProps = { data: FlowData; tab: Tab };
@@ -514,7 +516,6 @@ function SeoSummary({ score, videoId }: { score: ReturnType<typeof scoreMeta>; v
 }
 
 function Tts({ data, tab }: PanelProps) {
-  const voice = useSetting(data.series.id, "ttsVoice", data.series.ttsVoice);
   if (tab === "in") return <Empty text="Đầu vào là nội dung chương (Viết chương) và kịch bản Short (SEO & Thumbnail)." />;
   if (tab === "log") return <StepLog data={data} id="tts" />;
   const d = data.video.durationSec;
@@ -538,15 +539,90 @@ function Tts({ data, tab }: PanelProps) {
           <Empty text="Chưa có file nghe thử — nghe trong video ở thẻ Dựng video." />
         )}
       </Sec>
-      <Sec title="Giọng đọc" right={voice.note && <span className="text-[11px] text-emerald-400">{voice.note}</span>}>
-        <VoicePicker value={voice.value} onChange={voice.save} />
-        <p className="mt-2 text-[11px] text-muted">Áp dụng cho cả bộ truyện từ lần render sau.</p>
-      </Sec>
+      <VoiceSection data={data} />
       <Sec title="Thông tin">
         <Row k="Thời lượng" v={d ? `${Math.floor(d / 60)} phút ${d % 60} giây` : "—"} />
-        {data.series.voiceStyle && <Row k="Chất giọng mong muốn" v={<span className="line-clamp-2">{data.series.voiceStyle}</span>} />}
+        {!data.series.narratorKind && data.series.voiceStyle && <Row k="Chỉ dẫn chất giọng (Gemini)" v={<span className="line-clamp-2">{data.series.voiceStyle}</span>} />}
       </Sec>
     </>
+  );
+}
+
+/** Ô người kể VieNeu của bộ: chuyện đời nam/nữ riêng (giới do hệ thống tự nhận theo truyện), lịch sử một người dẫn. */
+const NARRATOR_SLOTS: Record<"life" | "history", { slot: NarratorSlot; label: string }[]> = {
+  life: [
+    { slot: "male", label: "Người kể nam" },
+    { slot: "female", label: "Người kể nữ" },
+  ],
+  history: [{ slot: "history", label: "Người dẫn" }],
+};
+
+/** Giọng đang cài cho lần sau vs giọng đã đọc ở lần render này — tách bạch để không hiểu nhầm. */
+function VoiceSection({ data }: { data: FlowData }) {
+  const { narratorKind } = data.series;
+  const used = ttsUsed(data);
+  const planned = ttsPlanned(data);
+  const gemini = useSetting(data.series.id, "ttsVoice", data.series.ttsVoice);
+  return (
+    <Sec title="Giọng đọc">
+      <Row k="Lần render này" v={used.rendered ? `${used.voice} (${used.engine})` : "Chưa render"} />
+      <Row k="Lần sau" v={`${planned.voice} (${planned.engine})`} />
+      {narratorKind ? (
+        <div className="mt-3 space-y-2">
+          {NARRATOR_SLOTS[narratorKind].map((x) => (
+            <NarratorSelect key={x.slot} seriesId={data.series.id} slot={x.slot} label={x.label} value={data.series.narrators[x.slot] ?? null} />
+          ))}
+          <p className="text-[11px] text-muted">Chọn giọng VieNeu cho cả bộ truyện, áp dụng từ lần render sau.</p>
+        </div>
+      ) : (
+        <div className="mt-3">
+          <VoicePicker value={gemini.value} onChange={gemini.save} />
+          <p className="mt-2 text-[11px] text-muted">
+            Giọng Gemini cho cả bộ truyện từ lần render sau. {gemini.note && <span className="text-emerald-400">{gemini.note}</span>}
+          </p>
+        </div>
+      )}
+      {narratorKind && (
+        <details className="mt-3 rounded-xl border border-border bg-[#101118] px-3.5 py-2.5">
+          <summary className="cursor-pointer text-xs text-muted">Giọng dự phòng (Gemini — chỉ dùng khi VieNeu và ivoi lỗi)</summary>
+          <div className="mt-3">
+            <VoicePicker value={gemini.value} onChange={gemini.save} />
+            {gemini.note && <p className="mt-2 text-[11px] text-emerald-400">{gemini.note}</p>}
+          </div>
+        </details>
+      )}
+    </Sec>
+  );
+}
+
+/** Danh sách giọng VieNeu đúng giới của một ô; "" = mặc định của hệ thống. */
+function NarratorSelect({ seriesId, slot, label, value }: { seriesId: number; slot: NarratorSlot; label: string; value: string | null }) {
+  const [current, setCurrent] = useState(value ?? "");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const options = VIENEU_CATALOG.filter((v) => isValidNarrator(slot, v.name));
+  const change = (next: string) => {
+    setCurrent(next);
+    start(async () => {
+      const r = await updateNarratorAction(seriesId, slot, next || null);
+      setMsg(r.error ?? r.ok ?? null);
+    });
+  };
+  return (
+    <label className="block text-xs">
+      <span className="mb-1 flex justify-between text-muted">
+        {label}
+        <span className="text-emerald-400">{pending ? "Đang lưu…" : msg}</span>
+      </span>
+      <select value={current} onChange={(e) => change(e.target.value)} className="w-full rounded-lg border border-border bg-[#101118] px-2.5 py-2 text-sm">
+        <option value="">Mặc định ({DEFAULT_NARRATORS[slot]})</option>
+        {options.map((v) => (
+          <option key={v.name} value={v.name}>
+            {v.name} — {v.note}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

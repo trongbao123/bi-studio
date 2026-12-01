@@ -15,6 +15,7 @@ import { syncFromYoutube } from "@/lib/youtube-stats";
 import { isLifeStory } from "@/lib/story/life";
 import { optimizeMeta, SEO_TARGET } from "@/lib/seo-optimize";
 import { VOICES } from "@/lib/flow/voices";
+import { isValidNarrator, NARRATORS_KEY, type NarratorSlot } from "@/lib/tts/vieneu-voices";
 import { availableProviders, canRun, loadRouting, providerFor } from "@/lib/ai";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, ROUTING_KEY, type AiTask, type ImageRoute, type ProviderId, type Route, type Routing } from "@/lib/ai/routing";
@@ -201,6 +202,29 @@ export async function updateFlowSettingsAction(
     const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     if (!Object.keys(set).length) return "Không có gì thay đổi.";
     await db().update(series).set(set).where(eq(series.id, seriesId));
+    revalidatePath("/videos", "layout");
+    return "Đã lưu — áp dụng từ lần render sau.";
+  });
+}
+
+/**
+ * Chọn người kể VieNeu cho bộ (chuyện đời: nam/nữ; lịch sử: người dẫn). Lưu ở app_settings "tts_narrators" — không migration.
+ * `null` = quay về giọng mặc định.
+ */
+export async function updateNarratorAction(seriesId: number, slot: NarratorSlot, name: string | null): Promise<ActionState> {
+  return attempt(async () => {
+    if (!["male", "female", "history"].includes(slot)) throw new Error("Ô người kể không hợp lệ.");
+    if (name !== null && !isValidNarrator(slot, name)) throw new Error("Giọng không hợp lệ cho ô này.");
+    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, NARRATORS_KEY));
+    const all = (typeof row?.value === "object" && row.value !== null ? row.value : {}) as Record<string, Record<string, string>>;
+    const mine = { ...(all[String(seriesId)] ?? {}) };
+    if (name === null) delete mine[slot];
+    else mine[slot] = name;
+    const value = { ...all, [String(seriesId)]: mine };
+    await db()
+      .insert(appSettings)
+      .values({ key: NARRATORS_KEY, value })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
     revalidatePath("/videos", "layout");
     return "Đã lưu — áp dụng từ lần render sau.";
   });
