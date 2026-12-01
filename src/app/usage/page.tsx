@@ -10,7 +10,7 @@ import { LIMIT_SOURCE_TEXT, levelOf, type LimitBrand, type LimitLevel, type Limi
 import { cachedLimits, usageHistory } from "@/lib/cached";
 import { configuredSources, lastQuotaDays, recentAiWork } from "@/lib/usage-data";
 
-export const metadata: Metadata = { title: "Hạn mức AI · Ma Tôn Studio" };
+export const metadata: Metadata = { title: "Hạn mức AI" };
 
 export default function UsagePage() {
   return (

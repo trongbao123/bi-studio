@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { cachedTrends } from "@/lib/cached";
 import type { TrendVideo } from "@/lib/trends";
 
-export const metadata: Metadata = { title: "Xu hướng · Ma Tôn Studio" };
+export const metadata: Metadata = { title: "Xu hướng" };
 
 export default function TrendsPage() {
   return (
