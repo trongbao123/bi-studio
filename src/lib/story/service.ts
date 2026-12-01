@@ -86,6 +86,25 @@ export async function planChapters(seriesId: number, count: number): Promise<num
 export type WriteMode = "start" | "continue" | "finish";
 
 /**
+ * Viết lại RIÊNG đoạn mở đầu của một truyện chuyện đời đã viết xong (luật mở đầu mới), giữ nguyên thân truyện, trạng thái, tóm tắt.
+ * Dùng cho truyện viết trước khi có luật 40 giây đầu (#10090: mất 42% người xem trong 40s). CLI: render.ts "repolish:<videoIds>".
+ */
+export async function repolishLifeOpening(chapterId: number): Promise<{ changed: boolean; warning: string | null }> {
+  const chapter = await getChapter(chapterId);
+  const s = await getSeries(chapter.seriesId);
+  if (!isLifeStory(s)) throw new Error(`Chương #${chapterId} không phải chuyện đời.`);
+  if (!chapter.content.trim()) return { changed: false, warning: "Chưa có nội dung" };
+  const life = { ...s, targetWords: lifeTargetWords(chapter.number) };
+  const lifeAvoid = await loadLifeAvoid(s.id, chapter.number);
+  const base = chapterPrompt(life, await previousChapters(chapter), chapter, { partial: isLongChapter(life.targetWords), lifeAvoid });
+  const check = { ...openingCheckFor(life, false), title: chapter.title, lint: lifeOpeningLint(lifeAvoid) };
+  const polished = await polishOpening(chapter.content, base, textProvider(), check);
+  if (polished.content === chapter.content) return { changed: false, warning: polished.warning };
+  await db().update(chapters).set({ content: polished.content, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+  return { changed: true, warning: polished.warning };
+}
+
+/**
  * Viết chương theo từng lượt để mỗi request nằm dưới maxDuration (300s) của Vercel.
  * Trình duyệt điều phối: start → continue (tới khi `enough`, tối đa `maxContinues`: 2 lần, chương dài 5 lần) → finish (tóm tắt, chuyển chờ duyệt).
  */

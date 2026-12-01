@@ -1575,6 +1575,21 @@ if (process.argv[1]?.endsWith("render.ts")) {
       return import("./redo-episode").then((x) => x.redoEpisode(Number(id), iso ? new Date(iso) : undefined, full));
     }
     // hold:30,39,40 = tập chưa đạt chuẩn → riêng tư, bỏ lịch, chờ dựng lại (không xoá trên YouTube).
+    // repolish:7,8,… = viết lại riêng đoạn mở đầu (luật 40 giây đầu) cho truyện chuyện đời đã viết của các video này.
+    if (arg.startsWith("repolish:")) return (async () => {
+      const { repolishLifeOpening } = await import("@/lib/story/service");
+      await loadSecrets(true);
+      for (const id of arg.slice(9).split(",").map(Number)) {
+        const [v] = await db().select({ chapterId: videos.chapterId, status: videos.status }).from(videos).where(eq(videos.id, id));
+        if (!v) { console.log(`#${id}: không có video`); continue; }
+        try {
+          const r = await repolishLifeOpening(v.chapterId);
+          console.log(`#${id}: ${r.changed ? "đã viết lại mở đầu" : "giữ nguyên"}${r.warning ? ` — ⚠ ${r.warning}` : ""}`);
+        } catch (e) {
+          console.log(`#${id}: lỗi ${e instanceof Error ? e.message.slice(0, 200) : e}`);
+        }
+      }
+    })();
     // stats:<kênh> = in view/like/bình luận video dài + Short của kênh (chỉ đọc).
     // retitle:66,86,… = chuyện đời: trả tiêu đề về đúng tiêu đề truyện (DB + YouTube).
     if (arg.startsWith("retitle:")) return import("./seo-redo").then(async (x) => { for (const id of arg.slice(8).split(",").map(Number)) await x.retitleLife(id); });
