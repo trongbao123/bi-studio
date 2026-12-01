@@ -1,0 +1,40 @@
+name: terrain-spike
+# Đo tốc độ dựng cảnh địa hình three.js (Chromium + SwiftShader) trên máy GitHub 4 nhân: 125 khung 1920×1080, log ms/khung từng pha.
+# Ngưỡng: ≤ 90 s/clip 5 s đạt; > 120 s → thử grid192/lowres; vẫn không đạt → Kaggle làm engine chính (TERRAIN_ENGINE=kaggle).
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "baseline | antialias | supersample2 | grid192 | lowres | all"
+        default: all
+permissions:
+  contents: read
+jobs:
+  spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - run: which google-chrome || pnpm exec playwright-core install chromium --with-deps
+      - name: Đo
+        env:
+          VARIANT: ${{ inputs.variant }}
+        run: pnpm exec tsx scripts/terrain-spike.mts "$VARIANT" --out .render/terrain-spike | tee spike.log
+      - name: Tóm tắt
+        if: always()
+        run: |
+          nproc
+          { echo '### terrain-spike'; echo '```'; grep -E '^\[|^pha|^render|^encode|^transfer|^ffmpeg|kết luận|chậm nhất' spike.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terrain-spike
+          path: |
+            .render/terrain-spike/*.mp4
+            spike.log
+          if-no-files-found: warn

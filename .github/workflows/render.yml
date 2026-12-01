@@ -28,6 +28,9 @@ jobs:
           path: .cache/depth
           key: depth-anything-v2-small-int8
       - run: pnpm install --frozen-lockfile
+      # Chrome cho cảnh địa hình 3D (three.js + SwiftShader). Có sẵn thì thôi; lỗi cài thì cảnh 3D tự lùi về bản đồ 2D.
+      - run: which google-chrome || pnpm exec playwright-core install chromium --with-deps
+        continue-on-error: true
       # AI dùng gói Pro/Plus (Claude Code, Codex, Gemini CLI) — không tốn credit API; đăng nhập dán ở Cài đặt AI.
       # Cài lỗi thì vẫn chạy tiếp bằng API như cũ.
       # Cache CLI AI theo phiên bản (đỡ ~1 phút/lượt cài lại → tiết kiệm phút Actions của repo private).

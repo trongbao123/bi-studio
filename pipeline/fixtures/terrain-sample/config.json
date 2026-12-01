@@ -1,0 +1,40 @@
+{
+ "bbox": {
+  "w": 104.6216006832653,
+  "e": 107.1283993167347,
+  "s": 19.93,
+  "n": 21.25
+ },
+ "textureW": 4096,
+ "textureH": 2304,
+ "route": [
+  {
+   "name": "Tam Điệp",
+   "lat": 20.15,
+   "lon": 105.9,
+   "battle": false
+  },
+  {
+   "name": "Phủ Lý",
+   "lat": 20.54,
+   "lon": 105.91,
+   "battle": false
+  },
+  {
+   "name": "Ngọc Hồi",
+   "lat": 20.88,
+   "lon": 105.85,
+   "battle": true
+  },
+  {
+   "name": "Thăng Long",
+   "lat": 21.03,
+   "lon": 105.84,
+   "battle": true
+  }
+ ],
+ "seconds": 5,
+ "fps": 25,
+ "camera": "pan",
+ "title": "Mẫu đo tốc độ"
+}
