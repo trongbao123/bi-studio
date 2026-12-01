@@ -10,16 +10,14 @@ function shot(id: string, start: number, end: number): DirectorShot {
 }
 
 /** AI giả: trả lần lượt các kết quả/`Error` đã định sẵn, theo đúng thứ tự `generateJson` được gọi. */
-function fakeProvider(results: Array<unknown | Error>): TextProvider {
+function fakeProvider(results: Array<unknown | Error>): TextProvider & { generateJson: ReturnType<typeof vi.fn> } {
   const generateJson = vi.fn();
   for (const r of results) {
     if (r instanceof Error) generateJson.mockRejectedValueOnce(r);
     else generateJson.mockResolvedValueOnce(r);
   }
-  return { name: "fake", lastModel: "fake-model", generateText: vi.fn(), generateJson } as unknown as TextProvider;
+  return { name: "fake", lastModel: "fake-model", generateText: vi.fn(), generateJson } as unknown as TextProvider & { generateJson: ReturnType<typeof vi.fn> };
 }
-
-const FINAL_OK = { coldOpen: { shotIds: [], seconds: 0 }, notes: "ok" };
 
 function windowShot(shotId: string): EdlShot {
   return {
@@ -65,7 +63,6 @@ describe("runFilmEditor", () => {
       fragmentFor(["s0000", "s0001", "s0002"], 0, 600),
       fragmentFor(["s0003", "s0004", "s0005"], 600, 1200),
       fragmentFor(["s0006", "s0007", "s0008"], 1200, 1800),
-      FINAL_OK,
     ]);
     const result = await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
 
@@ -77,6 +74,8 @@ describe("runFilmEditor", () => {
       { from: 1200, to: 1800, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] },
     ]);
     expect(result.model).toBe("fake-model");
+    // Kênh chuyện đời không có mở đầu trailer → không có lượt gọi AI thứ 4 (coldOpen/notes).
+    expect(provider.generateJson).toHaveBeenCalledTimes(3);
   });
 
   it("AI lỗi ở cửa sổ 3 → cửa sổ đó dùng defaultEdl, fixes ghi rõ, 2 cửa sổ trước vẫn theo AI", async () => {
@@ -84,7 +83,6 @@ describe("runFilmEditor", () => {
       fragmentFor(["s0000", "s0001", "s0002"], 0, 600),
       fragmentFor(["s0003", "s0004", "s0005"], 600, 1200),
       new Error("hết quota tạm thời"),
-      FINAL_OK,
     ]);
     const result = await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
 
@@ -98,14 +96,29 @@ describe("runFilmEditor", () => {
     expect(result.edl.shots.find((s) => s.shotId === "s0000")).toEqual(windowShot("s0000"));
   });
 
-  it("AI hết quota mọi cửa sổ (và lượt cuối) → trả defaultEdl toàn bộ, không ném lỗi", async () => {
-    const quotaErr = () => new QuotaExhaustedError("hết lượt hôm nay");
-    const provider = fakeProvider([quotaErr(), quotaErr(), quotaErr(), quotaErr()]);
+  it("AI hết quota ở cửa sổ 1 → không gọi AI nữa cho cửa sổ còn lại, trả defaultEdl toàn bộ, không ném lỗi", async () => {
+    const provider = fakeProvider([new QuotaExhaustedError("hết lượt hôm nay")]);
 
     const result = await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
 
     expect(result.edl).toEqual(defaultEdl(shots, channel));
     expect(result.fixes.length).toBeGreaterThan(0);
+    // Chỉ 1 lượt gọi AI (cửa sổ 1) — cửa sổ 2 và 3 bị bỏ qua, không gọi AI vô ích.
+    expect(provider.generateJson).toHaveBeenCalledTimes(1);
+    expect(result.fixes.some((f) => f.includes("bỏ qua AI"))).toBe(true);
+  });
+
+  it("nhạc cửa sổ 1 lố hết video → bị cắt về đúng biên cửa sổ 1, nhạc các cửa sổ sau vẫn còn", async () => {
+    const leakyFragment = { shots: ["s0000", "s0001", "s0002"].map(windowShot), music: [{ from: 0, to: 1800, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] }], sfx: [] };
+    const provider = fakeProvider([leakyFragment, fragmentFor(["s0003", "s0004", "s0005"], 600, 1200), fragmentFor(["s0006", "s0007", "s0008"], 1200, 1800)]);
+
+    const result = await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
+
+    expect(result.edl.music).toEqual([
+      { from: 0, to: 600, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] },
+      { from: 600, to: 1200, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] },
+      { from: 1200, to: 1800, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] },
+    ]);
   });
 });
 
@@ -113,7 +126,7 @@ describe("patchEdl", () => {
   const shots: DirectorShot[] = [shot(shotIdOf(0), 0, 10), shot(shotIdOf(1), 10, 20), shot(shotIdOf(2), 20, 30)];
   const channel = "chuyen-doi" as const;
 
-  it("chỉ đổi shot trong issues, shot khác giữ nguyên tham chiếu giá trị", async () => {
+  it("chỉ đổi shot trong issues, shot khác giữ nguyên giá trị, failed=false khi AI thành công", async () => {
     const oldEdl = defaultEdl(shots, channel);
     const issues: QcIssue[] = [
       { at: 10, until: 20, criterion: "pacing", severity: "minor", note: "chậm", suggestion: "tăng nhịp", shotIds: ["s0001"] },
@@ -129,10 +142,62 @@ describe("patchEdl", () => {
     };
     const provider = fakeProvider([{ shots: [fixedShot] }]);
 
-    const patched = await patchEdl({ edl: oldEdl, issues, shots, cues: [], channel, lessons: "", provider });
+    const patched = await patchEdl({ edl: oldEdl, issues, shots, cues: [], channel, seconds: 30, lessons: "", provider });
 
-    expect(patched.shots.find((s) => s.shotId === "s0001")).toEqual(fixedShot);
-    expect(patched.shots.find((s) => s.shotId === "s0000")).toBe(oldEdl.shots[0]);
-    expect(patched.shots.find((s) => s.shotId === "s0002")).toBe(oldEdl.shots[2]);
+    expect(patched.failed).toBe(false);
+    expect(patched.edl.shots.find((s) => s.shotId === "s0001")).toEqual(fixedShot);
+    expect(patched.edl.shots.find((s) => s.shotId === "s0000")).toEqual(oldEdl.shots[0]);
+    expect(patched.edl.shots.find((s) => s.shotId === "s0002")).toEqual(oldEdl.shots[2]);
+  });
+
+  it("AI lỗi → giữ EDL CŨ cho shot bị nêu (không phải defaultEdl), báo failed=true", async () => {
+    const oldEdl = defaultEdl(shots, channel);
+    // Khác hẳn mặc định để phân biệt được "giữ EDL cũ" với "rơi về defaultEdl".
+    const customOldShot: EdlShot = { ...oldEdl.shots[1], grade: "fire", emotion: "awe" };
+    const editedOldEdl = { ...oldEdl, shots: oldEdl.shots.map((s, i) => (i === 1 ? customOldShot : s)) };
+    const issues: QcIssue[] = [{ at: 10, until: 20, criterion: "pacing", severity: "minor", note: "n", suggestion: "s", shotIds: ["s0001"] }];
+    const provider = fakeProvider([new Error("AI lỗi")]);
+
+    const patched = await patchEdl({ edl: editedOldEdl, issues, shots, cues: [], channel, seconds: 30, lessons: "", provider });
+
+    expect(patched.failed).toBe(true);
+    expect(patched.edl.shots.find((s) => s.shotId === "s0001")).toEqual(customOldShot);
+  });
+
+  it("issues không khớp shot nào → không gọi AI, trả lại đúng EDL cũ, failed=false", async () => {
+    const oldEdl = defaultEdl(shots, channel);
+    const provider = fakeProvider([]);
+
+    const patched = await patchEdl({ edl: oldEdl, issues: [], shots, cues: [], channel, seconds: 30, lessons: "", provider });
+
+    expect(patched).toEqual({ edl: oldEdl, failed: false });
+    expect(provider.generateJson).not.toHaveBeenCalled();
+  });
+
+  it("vòng sửa đẩy một phút đã đủ 3 ink vượt trần → kẹp lại toàn EDL, merge có ≤3 chuyển cảnh không-cut/phút", async () => {
+    const lichSuShots: DirectorShot[] = [shot(shotIdOf(0), 0, 15), shot(shotIdOf(1), 15, 30), shot(shotIdOf(2), 30, 45), shot(shotIdOf(3), 45, 60)];
+    const channelLichSu = "lich-su" as const;
+    const inkShot = (shotId: string): EdlShot => ({
+      shotId,
+      emotion: "calm",
+      pace: "normal",
+      camera: { move: "hold", zoomFrom: 1.0, zoomTo: 1.02 },
+      transitionIn: { type: "ink", seconds: 1.0 },
+      grade: "sepia_warm",
+      emphasis: [],
+    });
+    const baseEdl = defaultEdl(lichSuShots, channelLichSu);
+    // Cả phút đầu (0-60s) đã có đúng 3 chuyển cảnh "ink" (biên maxNonCutPerMinute của lịch sử) ở s0000-s0002.
+    const oldEdl = { ...baseEdl, shots: baseEdl.shots.map((s, i) => (i < 3 ? inkShot(s.shotId) : s)) };
+    const issues: QcIssue[] = [{ at: 45, until: 60, criterion: "pacing", severity: "minor", note: "n", suggestion: "s", shotIds: ["s0003"] }];
+    const patchedShot: EdlShot = { ...inkShot("s0003"), transitionIn: { type: "smoke", seconds: 1.0 } };
+    const provider = fakeProvider([{ shots: [patchedShot] }]);
+
+    const patched = await patchEdl({ edl: oldEdl, issues, shots: lichSuShots, cues: [], channel: channelLichSu, seconds: 60, lessons: "", provider });
+
+    const nonCutInMinute = patched.edl.shots.filter((s) => s.transitionIn.type !== "cut").length;
+    expect(nonCutInMinute).toBeLessThanOrEqual(3);
+    // Shot sửa đẩy tổng lên 4 → bị kẹp về cut (3 "ink" trước đã chiếm hết trần).
+    expect(patched.edl.shots.find((s) => s.shotId === "s0003")?.transitionIn.type).toBe("cut");
   });
 });

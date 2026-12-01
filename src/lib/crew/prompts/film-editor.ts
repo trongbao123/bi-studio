@@ -7,11 +7,48 @@ import { CHANNEL_STYLE, type ChannelId } from "../channel-style";
 import { edlSchema, type DirectorShot } from "../edl";
 import type { QcIssue } from "../qc-types";
 
+/**
+ * Schema LỎNG cho một shot AI trả về (field nào cũng tuỳ chọn, cho phép field lạ qua `passthrough`) — khác
+ * `edlSchema.shape.shots` (chặt, dùng cho EDL đã kẹp xong). Một field sai/thiếu không được làm rớt (zod ném,
+ * mất nguyên cửa sổ/lượt sửa) — để `clampEdl`/`clampEdlShots` tự sửa field đó về mặc định như mọi field khác.
+ */
+const looseShotSchema = z
+  .object({
+    shotId: z.string(),
+    emotion: z.string().optional(),
+    pace: z.string().optional(),
+    camera: z.object({ move: z.string().optional(), zoomFrom: z.number().optional(), zoomTo: z.number().optional() }).passthrough().optional(),
+    transitionIn: z.object({ type: z.string().optional(), seconds: z.number().optional() }).passthrough().optional(),
+    grade: z.string().optional(),
+    emphasis: z.array(z.string()).optional(),
+  })
+  .passthrough();
+
+const looseMusicSegmentSchema = z
+  .object({
+    from: z.number().optional(),
+    to: z.number().optional(),
+    mood: z.string().optional(),
+    gain: z.number().optional(),
+    swellAt: z.array(z.number()).optional(),
+    dropAt: z.array(z.number()).optional(),
+  })
+  .passthrough();
+
+const looseSfxEventSchema = z
+  .object({
+    type: z.string().optional(),
+    at: z.number().optional(),
+    duration: z.number().optional(),
+    gain: z.number().optional(),
+  })
+  .passthrough();
+
 /** Một lượt cửa sổ chỉ được trả shot/nhạc/sfx — mở đầu (`coldOpen`) và ghi chú (`notes`) xin ở lượt riêng (toàn video). */
 export const filmEditorFragmentSchema = z.object({
-  shots: edlSchema.shape.shots,
-  music: edlSchema.shape.music,
-  sfx: edlSchema.shape.sfx,
+  shots: z.array(looseShotSchema).optional().default([]),
+  music: z.array(looseMusicSegmentSchema).optional().default([]),
+  sfx: z.array(looseSfxEventSchema).optional().default([]),
 });
 export type FilmEditorFragment = z.infer<typeof filmEditorFragmentSchema>;
 
@@ -23,7 +60,7 @@ export const filmEditorFinalSchema = z.object({
 export type FilmEditorFinal = z.infer<typeof filmEditorFinalSchema>;
 
 /** Vòng sửa theo lỗi QC: AI chỉ trả lại các shot bị nêu lỗi, không đụng shot/nhạc/sfx khác. */
-export const filmEditorPatchSchema = z.object({ shots: edlSchema.shape.shots });
+export const filmEditorPatchSchema = z.object({ shots: z.array(looseShotSchema).optional().default([]) });
 export type FilmEditorPatch = z.infer<typeof filmEditorPatchSchema>;
 
 const CHANNEL_MOOD_NOTE: Record<ChannelId, string> = {
@@ -77,24 +114,28 @@ function lessonsBlock(lessons: string): string {
   return lessons.trim() ? lessons : LESSONS_EMPTY_NOTE;
 }
 
-/** Đầu vào một lượt cửa sổ ~10 phút: shot của cửa sổ (AI chỉ được trả đúng các shot này) + shot/lời kể lân cận làm ngữ cảnh (chỉ để đọc, không trả lại). */
+/** Đầu vào một lượt cửa sổ ~10 phút: `[from,to)` là biên giây CHÍNH của cửa sổ (nhạc/sfx phải nằm trong biên này); shot của cửa sổ (AI chỉ được trả đúng các shot này) + shot/lời kể lân cận làm ngữ cảnh (chỉ để đọc, không trả lại). */
 export type FilmEditorWindowInput = {
   channel: ChannelId;
   lessons: string;
   cues: Cue[];
+  from: number;
+  to: number;
   windowShots: DirectorShot[];
   contextShots: DirectorShot[];
 };
 
-/** Prompt một cửa sổ — trả fragment EDL (shots/music/sfx) chỉ cho `windowShots`. */
-export function filmEditorWindowPrompt({ channel, lessons, cues, windowShots, contextShots }: FilmEditorWindowInput) {
+/** Prompt một cửa sổ — trả fragment EDL (shots/music/sfx) chỉ cho `windowShots`, nhạc/sfx trong biên `[from,to)`. */
+export function filmEditorWindowPrompt({ channel, lessons, cues, from, to, windowShots, contextShots }: FilmEditorWindowInput) {
   const windowIds = windowShots.map((shot) => shot.id);
   return {
-    system: `Bạn là Film Editor (dựng phim) cho kênh YouTube tiếng Việt. Bạn KHÔNG viết hay sửa lời kể, KHÔNG đổi mốc giây của shot — chỉ chọn camera, chuyển cảnh, tông màu, nhạc, SFX. Trả đúng JSON theo schema, "shots" CHỈ gồm các shotId: ${windowIds.join(", ")}.`,
+    system: `Bạn là Film Editor (dựng phim) cho kênh YouTube tiếng Việt. Bạn KHÔNG viết hay sửa lời kể, KHÔNG đổi mốc giây của shot — chỉ chọn camera, chuyển cảnh, tông màu, nhạc, SFX. Trả đúng JSON theo schema, "shots" CHỈ gồm các shotId: ${windowIds.join(", ")}. "music"/"sfx" CHỈ đặt trong khoảng [${from}, ${to}) giây — ngoài khoảng này do cửa sổ khác dựng.`,
     prompt: `${styleRules(channel)}
 
 Bài học từ Sổ kinh nghiệm cho vai Film Editor:
 ${lessonsBlock(lessons)}
+
+Cửa sổ dựng này: từ ${from}s đến ${to}s (giây tuyệt đối của cả video). "music"/"sfx" CHỈ được đặt trong khoảng [${from}, ${to}) — không lấn qua cửa sổ khác.
 
 Lời kể theo câu trong cửa sổ này (có thể lố 30s hai đầu để lấy ngữ cảnh):
 ${cuesBlock(cues)}
@@ -105,7 +146,7 @@ ${windowShots.map(describeShot).join("\n")}
 Shot lân cận chỉ để biết mạch phim (KHÔNG trả lại trong "shots"):
 ${contextShots.map(describeShot).join("\n") || "(không có)"}
 
-Với mỗi shot: chọn emotion/pace/camera/transitionIn/grade/emphasis phù hợp cảm xúc đoạn lời kể đó. "music"/"sfx" chỉ đặt trong khoảng giây của cửa sổ này.`,
+Với mỗi shot: chọn emotion/pace/camera/transitionIn/grade/emphasis phù hợp cảm xúc đoạn lời kể đó.`,
   };
 }
 
