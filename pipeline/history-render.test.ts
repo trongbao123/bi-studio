@@ -1,7 +1,57 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
 import type { Shot } from "@/lib/story/storyboard";
-import { cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import type { CrewJobCtx, CrewRecorder } from "./crew";
+import { Tracker } from "./progress";
+import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+
+// Cảnh "đạo diễn" trả về cho mọi test buildHistoryVideo — tránh phải mô phỏng đúng schema DirectedScene/Cue
+// của scenesToShots thật; chỉ cần Shot hợp lệ để pickSceneRenderer + vai director/image-artist chạy được.
+const { FAKE_SHOTS } = vi.hoisted(() => ({
+  FAKE_SHOTS: [
+    { kind: "art", from: 0, to: 0, start: 0, end: 5, camera: "hold", sfx: [], artQuery: "Tây Sơn" },
+    { kind: "map", from: 1, to: 1, start: 5, end: 10, camera: "hold", sfx: [], places: [] },
+  ] as Shot[],
+}));
+
+// Dàn dựng buildHistoryVideo cần nhiều module I/O thật (DB, ffmpeg, Commons, Kaggle) — giả hết để test chỉ còn lại
+// đúng phần crew_jobs (vai nào start/done khi nào), không chạy ffmpeg/DB thật.
+vi.mock("@/db", () => ({ db: () => ({ update: () => ({ set: () => ({ where: async () => undefined }) }) }) }));
+vi.mock("./release", () => ({
+  ensureRelease: vi.fn(async () => 1),
+  uploadAsset: vi.fn(async () => undefined),
+  fitForRelease: vi.fn(async (file: string) => file),
+}));
+vi.mock("./ffmpeg", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ffmpeg")>()),
+  ffmpeg: vi.fn(async (args: string[]) => {
+    const out = args.at(-1);
+    if (typeof out === "string") await writeFile(out, "x");
+  }),
+  duration: vi.fn(async () => 100),
+  ffmpegLog: vi.fn(async () => ""),
+}));
+vi.mock("./tts-narrators", () => ({ loadNarrators: vi.fn(async () => ({})) }));
+vi.mock("@/lib/story/geocode", () => ({ geocodeAll: vi.fn(async () => new Map()) }));
+vi.mock("./history-coldopen", () => ({
+  coldOpenShots: vi.fn(() => []),
+  renderColdOpen: vi.fn(async ({ out }: { out: string }) => writeFile(out, "x")),
+}));
+vi.mock("@/lib/ai", () => ({ textProvider: () => ({ lastModel: "claude-opus-4" }) }));
+vi.mock("@/lib/story/storyboard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/story/storyboard")>()),
+  directScript: vi.fn(async () => []),
+  scenesToShots: vi.fn(() => FAKE_SHOTS),
+}));
+vi.mock("./render", () => ({
+  isEngineUnavailable: () => false,
+  narrate: vi.fn(async () => ({ audio: "voice.wav", cues: [{ text: "Câu kịch bản.", start: 0, end: 1 }], seconds: 100 })),
+  narratorEngines: () => [{ name: "VieNeu", prefix: "vieneu-", narrator: "duc-tri", voices: {}, maxChars: 1000, natural: true }],
+  prefetchNarration: () => null,
+}));
 
 const shot = (o: Partial<Shot> & { kind: Shot["kind"] }): Shot => ({ from: 0, to: 1, start: 0, end: 5, camera: "hold", sfx: [], ...o });
 const art = (o: Partial<ArtImage> = {}): ArtImage => ({ file: "a.jpg", title: "File:A.jpg", url: "u", license: "Public domain", artist: "X", synthetic: false, ...o });
@@ -118,4 +168,75 @@ describe("thẻ chữ lùi cấp luôn có chữ (video #10094: thẻ đỏ tr�
     const none = shot({ kind: "art" });
     expect(cardShotFor(none)).toBe(none);
   });
+});
+
+/** Tay cầm `CrewRecorder` giả: ghi lại role/ctx đã `start` và trả tay cầm có done/returned/fail/skip là spy, để test không cần DB. */
+function fakeRecorder() {
+  const started: { role: string; ctx: CrewJobCtx }[] = [];
+  const handles = new Map<string, { done: ReturnType<typeof vi.fn>; returned: ReturnType<typeof vi.fn>; fail: ReturnType<typeof vi.fn>; skip: ReturnType<typeof vi.fn> }>();
+  const recorder = {
+    start: vi.fn(async (role: string, ctx: CrewJobCtx) => {
+      started.push({ role, ctx });
+      const handle = { done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
+      handles.set(role, handle);
+      return handle;
+    }),
+  } as unknown as CrewRecorder;
+  return { recorder, started, handleOf: (role: string) => handles.get(role) };
+}
+
+/** Chương lịch sử đã soát đạt + có hồ sơ tư liệu — đủ trường `buildHistoryVideo` đọc tới (title/outline/content/dossier). */
+const historyChapter = { id: 1, seriesId: 2, number: 1, title: "Quang Trung Đại Phá Quân Thanh", outline: "Góc kể giật gân\nWikipedia: Quang Trung", content: "Nội dung kịch bản lịch sử.", summary: "", status: "approved", dossier: { topic: "Quang Trung", sources: [{ kind: "wikipedia" as const, lang: "vi" as const, title: "Quang Trung", url: "https://vi.wikipedia.org/wiki/Quang_Trung", text: "Quang Trung là..." }], fetchedAt: new Date().toISOString() }, factIssues: null, createdAt: new Date(), updatedAt: new Date() } as unknown as Parameters<typeof buildHistoryVideo>[0]["chapter"];
+
+const fakeArt = (over: Partial<ArtImage> = {}): ArtImage => ({ file: "a.jpg", title: "File:A.jpg", url: "u", license: "CC BY-SA", artist: "X", synthetic: false, ...over });
+
+describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, không đổi hành vi dựng", () => {
+  it("vai voice/director/archivist/image-artist/post-supervisor start rồi done đúng tóm tắt", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-"));
+    const track = new Tracker(1);
+    const { recorder, started, handleOf } = fakeRecorder();
+    const r: SceneRenderers = {
+      terrain: vi.fn(async () => true),
+      map: vi.fn(async () => {}),
+      card: vi.fn(async () => {}),
+      art: vi.fn(async () => {}),
+      // Commons không có tranh hợp → AI vẽ (image-artist); cảnh bản đồ không có địa danh → lùi thẻ chữ (không chạm archivist/image-artist).
+      findArt: vi.fn(async () => []),
+      drawArt: vi.fn(async () => fakeArt({ synthetic: true, model: "grok-2-image" })),
+    };
+
+    await buildHistoryVideo({ videoId: 1, chapter: historyChapter, dir, track, recorder, renderers: r });
+
+    expect(started.map((s) => s.role)).toEqual(expect.arrayContaining(["director", "voice", "archivist", "image-artist", "post-supervisor"]));
+    expect(started.every((s) => s.ctx.videoId === 1 && s.ctx.chapterId === historyChapter.id)).toBe(true);
+
+    expect(handleOf("voice")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("100 giây") }));
+    expect(handleOf("director")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("2 cảnh"), model: "claude-opus-4" }));
+    expect(handleOf("image-artist")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("Vẽ 1 tranh (grok-2-image 1)") }));
+    expect(handleOf("archivist")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("0 tranh Commons") }));
+    expect(handleOf("post-supervisor")!.done).toHaveBeenCalled();
+  }, 20_000);
+
+  it("lỗi khi dựng cảnh (renderer hỏng) → job vai đang chạy (archivist, image-artist) ghi fail, lỗi vẫn ném lên trên", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-fail-"));
+    const track = new Tracker(2);
+    const { recorder, handleOf } = fakeRecorder();
+    const boom = new Error("ffmpeg dựng thẻ chữ hỏng");
+    const r: SceneRenderers = {
+      terrain: vi.fn(async () => true),
+      map: vi.fn(async () => {}),
+      card: vi.fn(async () => {
+        throw boom;
+      }),
+      art: vi.fn(async () => {}),
+      findArt: vi.fn(async () => []),
+      drawArt: vi.fn(async () => fakeArt({ synthetic: true, model: "grok-2-image" })),
+    };
+
+    await expect(buildHistoryVideo({ videoId: 2, chapter: historyChapter, dir, track, recorder, renderers: r })).rejects.toThrow(boom);
+
+    expect(handleOf("archivist")!.fail).toHaveBeenCalledWith(boom);
+    expect(handleOf("image-artist")!.fail).toHaveBeenCalledWith(boom);
+    expect(handleOf("post-supervisor")).toBeUndefined();
+  }, 20_000);
 });

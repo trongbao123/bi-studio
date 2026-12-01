@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { loadSecrets } from "@/lib/secrets";
+import { CrewRecorder, type CrewJobCtx } from "./crew";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
@@ -69,19 +70,23 @@ async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | 
  * Dựng một cảnh, tự lùi cấp khi thiếu dữ liệu: 3D → bản đồ 2D → thẻ chữ; tranh tư liệu → AI vẽ (đóng nhãn "Minh họa")
  * → thẻ chữ. Luôn ra được một file, không bao giờ để khung trống.
  */
+/** Giọng đọc + tên bộ máy đã đọc (vai voice ghi `model` vào crew_jobs). */
+export type NarrationWithEngine = Narration & { engine: string };
+
 /** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
-async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<Narration> {
+async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
   for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
     try {
       const narration = await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO);
       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
-      return narration;
+      return { ...narration, engine: `${engine.name} ${engine.narrator}` };
     } catch (e) {
       if (!isEngineUnavailable(e)) throw e;
       console.warn(`  ⚠ ${engine.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
     }
   }
-  return narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO);
+  const narration = await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO);
+  return { ...narration, engine: `Gemini ${HISTORY_GEMINI_VOICE}` };
 }
 
 export async function pickSceneRenderer({ shot, places, dir, out, renderers }: SceneJob): Promise<RenderedScene> {
@@ -195,8 +200,8 @@ export type RendererSetup = {
   log: (text: string) => void;
 };
 
-/** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). */
-function realRenderers(setup: RendererSetup): SceneRenderers {
+/** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). `recorder`/`ctx`: ghi vai character (lính giấy) vào crew_jobs — vẽ một lần cho cả video. */
+function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJobCtx): SceneRenderers {
   // Chuỗi cảnh 3D: three.js → (TERRAIN_KAGGLE_FALLBACK=1) Kaggle → false (bản đồ 2D) → thẻ chữ. Mỗi engine một ngân sách + một cầu dao.
   const threeRun = {
     engine: "three" as const,
@@ -217,14 +222,18 @@ function realRenderers(setup: RendererSetup): SceneRenderers {
   };
   // Lính giấy vẽ MỘT lần cho cả video, để ở thư mục gốc: trước đây mỗi cảnh một thư mục riêng nên cảnh nào
   // cũng trượt cache và gọi AI vẽ lại (Codex vài phút/ảnh) — hàng trăm cảnh bản đồ là hàng giờ đốt không công.
-  const infantrySprite = memoizeAsync(() =>
-    ensureSprite({ kind: "infantry", side: setup.side, era: setup.era, dir: setup.dir })
-      .then(spriteDataUri)
-      .catch((e: unknown) => {
-        setup.log(`Không vẽ được lính giấy: ${e instanceof Error ? e.message : e}`);
-        return undefined;
-      }),
-  );
+  const infantrySprite = memoizeAsync(async () => {
+    const job = await recorder.start("character", ctx);
+    try {
+      const uri = await ensureSprite({ kind: "infantry", side: setup.side, era: setup.era, dir: setup.dir }).then(spriteDataUri);
+      await job.done({ summary: `Vẽ lính giấy: ${setup.side}` });
+      return uri;
+    } catch (e) {
+      setup.log(`Không vẽ được lính giấy: ${e instanceof Error ? e.message : e}`);
+      await job.fail(e);
+      return undefined;
+    }
+  });
   return {
     terrain,
     map: async ({ shot, places, dir, out }) => {
@@ -239,8 +248,8 @@ function realRenderers(setup: RendererSetup): SceneRenderers {
       const file = path.join(dir, "art-ai.jpg");
       const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
       // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
-      await drawImage(prompt, file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
-      return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true };
+      const model = await drawImage(prompt, file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
+      return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
     },
   };
 }
@@ -320,93 +329,190 @@ async function loadHistoryChapter(videoId: number) {
   return row?.chapter;
 }
 
-/** Các bước dựng thật của renderHistoryVideo; mỗi bước báo vào `track` để Studio hiện đúng đang ở đâu. */
-type HistoryBuild = { videoId: number; chapter: HistoryChapter; dir: string; track: Tracker };
+/**
+ * Các bước dựng thật của renderHistoryVideo; mỗi bước báo vào `track` để Studio hiện đúng đang ở đâu — SONG SONG
+ * ghi "ai làm gì, tới đâu" vào `crew_jobs` (spec §6), không đổi hành vi dựng cũ. `recorder`/`renderers` tiêm được
+ * để test chạy không cần DB/ffmpeg/Commons/Codex thật (giữ nguyên hành vi mặc định khi không truyền).
+ */
+export type HistoryBuild = { videoId: number; chapter: HistoryChapter; dir: string; track: Tracker; recorder?: CrewRecorder; renderers?: SceneRenderers };
 
-async function buildHistoryVideo({ videoId, chapter, dir, track }: HistoryBuild) {
-  const log = (text: string) => console.log(`  ${text}`);
-  track.start("tts");
+/** Tên tiếng Việt của mỗi loại cảnh đạo diễn chọn — dùng cho tóm tắt vai director. */
+const SHOT_KIND_LABEL: Record<Shot["kind"], string> = { map: "bản đồ", art: "tranh", card: "thẻ", terrain: "3D" };
 
-  const narrators = await loadNarrators(chapter.seriesId);
-  // TTS_HOST=kaggle: giọng đọc trên Kaggle chạy song song với đạo diễn cảnh (LLM, chỉ cần kịch bản — không cần giọng).
-  const kaggleTts = prefetchNarration({ engines: narratorEngines({ life: false, history: true, voice: "", narrators }), text: chapter.content, dir });
-  const setting = historySetting({ title: chapter.title, outline: chapter.outline, dossierLead: chapter.dossier.sources[0]?.text });
-  const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier), setting);
-  directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
-  await kaggleTts?.join();
-  const narration = await narrateHistory(chapter.content, dir, narrators);
-  log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
-  track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);
-  track.finish("tts");
-  track.start("agent");
-  const scenes = await directing;
-  const shots = scenesToShots(scenes, narration.cues, narration.seconds);
-  log(`Đạo diễn ${shots.length} cảnh`);
-  track.log("agent", `Đạo diễn ${shots.length} cảnh`);
-  track.finish("agent");
-  track.start("images", { long: shots.length });
+/** "N cảnh: X bản đồ, Y tranh…" theo kế hoạch của đạo diễn (trước khi cảnh nào phải lùi cấp vì thiếu dữ liệu). */
+function shotKindBreakdown(shots: Shot[]): string {
+  const counts = new Map<Shot["kind"], number>();
+  for (const shot of shots) counts.set(shot.kind, (counts.get(shot.kind) ?? 0) + 1);
+  return [...counts].map(([kind, n]) => `${n} ${SHOT_KIND_LABEL[kind]}`).join(", ");
+}
 
-  const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
-  const renderers = realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log });
+/** Ảnh đã vẽ AI (đếm theo model) và ảnh tư liệu Commons của cả video — vai archivist/image-artist ghi vào crew_jobs. */
+function artBreakdown(images: ArtImage[]) {
+  const ai = images.filter((i) => i.synthetic);
+  const byModel = new Map<string, number>();
+  for (const img of ai) byModel.set(img.model ?? "?", (byModel.get(img.model ?? "?") ?? 0) + 1);
+  return { aiCount: ai.length, aiByModel: [...byModel], commonsCount: images.length - ai.length };
+}
+
+/** Đầu vào của `renderAllScenes`: kế hoạch cảnh + nơi dựng + ghi crew_jobs (archivist/image-artist) + báo Tracker. */
+type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx };
+
+/**
+ * Dựng từng cảnh song song (pool), ghi vai archivist (ảnh Commons tìm được) và image-artist (ảnh AI vẽ, đếm
+ * theo model) vào crew_jobs — tách khỏi `buildHistoryVideo` cho hàm chính khỏi vượt ngưỡng độ dài.
+ */
+async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[] }> {
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   let done = 0;
   // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
   const spent = new Map<string, { seconds: number; count: number }>();
   const scenesStarted = performance.now();
-  const built = await pool(shots, SCENE_PARALLEL, async (shot, i) => {
-    const sceneStarted = performance.now();
-    const sceneDir = path.join(dir, `scene-${String(i).padStart(3, "0")}`);
-    await mkdir(sceneDir, { recursive: true });
-    const out = path.join(sceneDir, "scene.mp4");
-    const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers });
-    const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
-    spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
-    // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
-    // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
-    await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
-    done++;
-    track.tick("images", "long");
-    if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
-    return { out, images: used.images };
-  });
+  const archivistJob = await recorder.start("archivist", ctx);
+  const imageArtistJob = await recorder.start("image-artist", ctx);
+  let built: { out: string; images: ArtImage[] }[];
+  try {
+    built = await pool(shots, SCENE_PARALLEL, async (shot, i) => {
+      const sceneStarted = performance.now();
+      const sceneDir = path.join(dir, `scene-${String(i).padStart(3, "0")}`);
+      await mkdir(sceneDir, { recursive: true });
+      const out = path.join(sceneDir, "scene.mp4");
+      const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers });
+      const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
+      spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
+      // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
+      // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
+      await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
+      done++;
+      track.tick("images", "long");
+      if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
+      return { out, images: used.images };
+    });
+  } catch (e) {
+    await archivistJob.fail(e);
+    await imageArtistJob.fail(e);
+    throw e;
+  }
   const byKind = [...spent].map(([kind, k]) => `${kind} ${k.count} cảnh ${(k.seconds / k.count).toFixed(1)}s/cảnh`).join(" · ");
   log(`⏱ Dựng ${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút — ${byKind}`);
   const sceneFiles = built.map((b) => b.out);
   const images = built.flatMap((b) => b.images);
+  const artStats = artBreakdown(images);
+  await archivistJob.done({ summary: `${artStats.commonsCount} tranh Commons` });
+  await imageArtistJob.done({
+    summary: `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`,
+    model: artStats.aiByModel[0]?.[0],
+  });
+  return { sceneFiles, images };
+}
+
+/** Đầu vào của `assembleHistoryVideo`: cảnh đã dựng + giọng đọc + nơi cất, ghi vai post-supervisor vào crew_jobs. */
+type AssembleVideoInput = {
+  videoId: number; dir: string; shots: Shot[]; sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx;
+};
+
+/**
+ * Ghép cảnh, đốt phụ đề, trộn tiếng, mở đầu trailer, soát QC rồi cất vào release — ghi vai post-supervisor
+ * (khung hậu kỳ hiện tại) vào crew_jobs. Trả `problems` rỗng = QC đạt; bên gọi tự quyết định ném `HistoryQcError`.
+ */
+async function assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, narration, track, log, recorder, ctx }: AssembleVideoInput): Promise<{ file: string; measured: number; problems: string[] }> {
+  const postSupervisorJob = await recorder.start("post-supervisor", ctx);
+  const postStarted = performance.now();
+  try {
+    const body = path.join(dir, "body.mp4");
+    await concatScenes(sceneFiles, path.join(dir, "scenes.txt"), body);
+
+    const subs = path.join(dir, "subs.ass");
+    await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
+    const withSubs = path.join(dir, "body-subs.mp4");
+    await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
+    track.log("video", "Đã đốt phụ đề, trộn tiếng");
+    const mixed = path.join(dir, "mixed.mp4");
+    await ffmpeg(historyAudioArgs({ voice: narration.audio, video: withSubs, shots, seconds: narration.seconds, out: mixed }));
+
+    const openParts = coldOpenShots(shots).map((shot) => {
+      const index = shots.findIndex((s) => s.from === shot.from && s.to === shot.to);
+      return { shot, file: sceneFiles[index >= 0 ? index : 0] };
+    });
+    const coldOpen = path.join(dir, "coldopen.mp4");
+    await renderColdOpen({ parts: openParts, dir, out: coldOpen });
+
+    track.log("video", "Mở đầu trailer xong, nối video");
+    const file = path.join(dir, "long.mp4");
+    await concatScenes([coldOpen, mixed], path.join(dir, "final.txt"), file);
+
+    log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
+    const measured = await duration(file);
+    const blackLog = await ffmpegLog(["-i", file, "-vf", "blackdetect=d=0.6:pix_th=0.1", "-an", "-f", "null", "-"]);
+    const openSeconds = openParts.reduce((n, p) => n + (p.shot.end - p.shot.start), 0);
+    const problems = await historyQc({ seconds: narration.seconds + openSeconds, measured, blackLog, shots, images });
+    log(`Cất video vào kho (${((await stat(file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
+    await keepVideo(videoId, file, measured, problems);
+    await postSupervisorJob.done({ summary: `Ghép ${shots.length} cảnh, video ${measured.toFixed(0)} giây${problems.length ? ` — ${problems.length} lỗi QC` : ""}` });
+    return { file, measured, problems };
+  } catch (e) {
+    await postSupervisorJob.fail(e);
+    throw e;
+  }
+}
+
+/**
+ * Dựng trọn video lịch sử theo đúng các bước cũ của `renderHistoryVideo` (giọng đọc → đạo diễn chia cảnh → dựng
+ * cảnh → ghép hậu kỳ → QC → cất release), SONG SONG ghi "ai làm gì, tới đâu" vào `crew_jobs` (spec §6) cho từng
+ * vai đang có (voice/director/archivist/image-artist/post-supervisor) — không đổi hành vi dựng. `recorder`/
+ * `renderers` tiêm được để test chạy không cần DB/ffmpeg/Commons/Codex thật.
+ */
+// clean-scan-allow: tên `buildHistoryVideo` đã có ở pipeline/history-script.ts (hàm CLI gọi renderVideo) nhưng là lớp khác
+// — đây là bước dựng nội bộ của renderHistoryVideo (hàm này), có từ trước lúc chưa export; chỉ export để test tiêm renderers/recorder giả.
+export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder = new CrewRecorder(), renderers: renderersOverride }: HistoryBuild) {
+  const log = (text: string) => console.log(`  ${text}`);
+  const ctx: CrewJobCtx = { videoId, chapterId: chapter.id, seriesId: chapter.seriesId, runUrl: runUrl() ?? undefined };
+  track.start("tts");
+
+  const narrators = await loadNarrators(chapter.seriesId);
+  // TTS_HOST=kaggle: giọng đọc trên Kaggle chạy song song với đạo diễn cảnh (LLM, chỉ cần kịch bản — không cần giọng).
+  const kaggleTts = prefetchNarration({ engines: narratorEngines({ life: false, history: true, voice: "", narrators }), text: chapter.content, dir });
+  const setting = historySetting({ title: chapter.title, outline: chapter.outline, dossierLead: chapter.dossier.sources[0]?.text });
+  const directorJob = await recorder.start("director", ctx);
+  const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier), setting);
+  directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
+  await kaggleTts?.join();
+  const voiceJob = await recorder.start("voice", ctx);
+  let narration: NarrationWithEngine;
+  try {
+    narration = await narrateHistory(chapter.content, dir, narrators);
+  } catch (e) {
+    await voiceJob.fail(e);
+    throw e;
+  }
+  await voiceJob.done({ summary: `Đọc ${narration.seconds.toFixed(0)} giây`, model: narration.engine });
+  log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
+  track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);
+  track.finish("tts");
+  track.start("agent");
+  let scenes: Awaited<ReturnType<typeof directScript>>;
+  try {
+    scenes = await directing;
+  } catch (e) {
+    await directorJob.fail(e);
+    throw e;
+  }
+  const shots = scenesToShots(scenes, narration.cues, narration.seconds);
+  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: textProvider().lastModel });
+  log(`Đạo diễn ${shots.length} cảnh`);
+  track.log("agent", `Đạo diễn ${shots.length} cảnh`);
+  track.finish("agent");
+  track.start("images", { long: shots.length });
+
+  const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
+  const renderers =
+    renderersOverride ??
+    realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log }, recorder, ctx);
+  const { sceneFiles, images } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx });
   track.finish("images");
   track.start("video");
 
-  const postStarted = performance.now();
-  const body = path.join(dir, "body.mp4");
-  await concatScenes(sceneFiles, path.join(dir, "scenes.txt"), body);
-
-  const subs = path.join(dir, "subs.ass");
-  await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
-  const withSubs = path.join(dir, "body-subs.mp4");
-  await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
-  track.log("video", "Đã đốt phụ đề, trộn tiếng");
-  const mixed = path.join(dir, "mixed.mp4");
-  await ffmpeg(historyAudioArgs({ voice: narration.audio, video: withSubs, shots, seconds: narration.seconds, out: mixed }));
-
-  const openParts = coldOpenShots(shots).map((shot) => {
-    const index = shots.findIndex((s) => s.from === shot.from && s.to === shot.to);
-    return { shot, file: sceneFiles[index >= 0 ? index : 0] };
-  });
-  const coldOpen = path.join(dir, "coldopen.mp4");
-  await renderColdOpen({ parts: openParts, dir, out: coldOpen });
-
-  track.log("video", "Mở đầu trailer xong, nối video");
-  const file = path.join(dir, "long.mp4");
-  await concatScenes([coldOpen, mixed], path.join(dir, "final.txt"), file);
-
-  log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
-  const measured = await duration(file);
-  const blackLog = await ffmpegLog(["-i", file, "-vf", "blackdetect=d=0.6:pix_th=0.1", "-an", "-f", "null", "-"]);
-  const openSeconds = openParts.reduce((n, p) => n + (p.shot.end - p.shot.start), 0);
-  const problems = await historyQc({ seconds: narration.seconds + openSeconds, measured, blackLog, shots, images });
-  log(`Cất video vào kho (${((await stat(file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
-  await keepVideo(videoId, file, measured, problems);
+  const { file, measured, problems } = await assembleHistoryVideo({ videoId, dir, shots, sceneFiles, images, narration, track, log, recorder, ctx });
   if (problems.length) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);

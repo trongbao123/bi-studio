@@ -10,8 +10,8 @@ export const ART_W = 1920;
 export const ART_H = 1080;
 export const ART_FPS = 25;
 
-/** Ảnh dùng cho một cảnh; `synthetic` = AI vẽ, phải đóng nhãn "Minh họa". */
-export type ArtImage = { file: string; title: string; url: string; license: string; artist: string; synthetic: boolean };
+/** Ảnh dùng cho một cảnh; `synthetic` = AI vẽ, phải đóng nhãn "Minh họa". `model`: AI đã vẽ (chỉ có khi `synthetic`) — vai image-artist ghi vào crew_jobs. */
+export type ArtImage = { file: string; title: string; url: string; license: string; artist: string; synthetic: boolean; model?: string };
 
 export type ArtPromptInput = {
   /** Tả tranh do đạo diễn viết (`artPrompt`) hoặc từ khoá tìm tranh khi thiếu. */
