@@ -238,7 +238,8 @@ function realRenderers(setup: RendererSetup): SceneRenderers {
       const { drawImage } = await import("./images");
       const file = path.join(dir, "art-ai.jpg");
       const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
-      await drawImage(prompt, file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED });
+      // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
+      await drawImage(prompt, file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
       return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true };
     },
   };
