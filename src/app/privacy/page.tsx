@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
 
-export const metadata: Metadata = { title: "Chính sách bảo mật · Ma Tôn Studio" };
+export const metadata: Metadata = { title: "Chính sách bảo mật" };
 
 export default function PrivacyPage() {
   return (
     <PublicPage title="Chính sách bảo mật">
-      <p>Cập nhật: tháng 11/2026. Áp dụng cho công cụ Ma Tôn Studio của kênh YouTube Thôn Phệ Audio.</p>
+      <p>Cập nhật: tháng 11/2026. Áp dụng cho Bi-Studio — công cụ nội bộ quản lý các kênh YouTube của chủ sở hữu.</p>
       <h2>Dữ liệu Google / YouTube mà công cụ dùng</h2>
       <ul>
         <li>Quyền tải video lên YouTube (youtube.upload) và quản lý video của chính kênh (youtube.force-ssl) để đăng video, đặt lịch công khai và ảnh thumbnail.</li>
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <h2>Cách lưu trữ và bảo vệ</h2>
       <ul>
         <li>Mã truy cập (refresh token) được mã hoá AES-256-GCM trước khi lưu; khoá giải mã lưu tách riêng khỏi cơ sở dữ liệu.</li>
-        <li>Dữ liệu chỉ dùng để đăng video lên kênh của chính chủ kênh. Không bán, không chia sẻ cho bên thứ ba, không dùng cho quảng cáo.</li>
+        <li>Dữ liệu chỉ dùng để đăng video lên các kênh của chính chủ sở hữu. Không bán, không chia sẻ cho bên thứ ba, không dùng cho quảng cáo.</li>
         <li>Công cụ không đọc, không lưu dữ liệu của khán giả hay người dùng YouTube khác.</li>
       </ul>
       <h2>Thu hồi quyền và xoá dữ liệu</h2>

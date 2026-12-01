@@ -14,7 +14,7 @@ export function LoginForm({ needUser, next }: { needUser: boolean; next?: string
   const [state, action, pending] = useActionState<LoginState, FormData>(loginAction, {});
   const [show, setShow] = useState(false);
   return (
-    <form action={action} className="space-y-4 rounded-2xl border border-border bg-card/80 p-6 shadow-[0_20px_60px_rgba(0,0,0,.45)] backdrop-blur">
+    <form action={action} className="space-y-4 glass rounded-[20px] p-6 shadow-[0_20px_60px_rgba(0,0,0,.45)]">
       {next != null ? <input type="hidden" name="next" value={next} /> : <NextField />}
       {needUser && (
         <div>

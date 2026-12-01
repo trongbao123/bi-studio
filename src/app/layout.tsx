@@ -9,7 +9,7 @@ import "./globals.css";
 const font = Be_Vietnam_Pro({
   variable: "--font-be-vietnam",
   subsets: ["vietnamese", "latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700", "800"],
   display: "swap",
 });
 
@@ -23,8 +23,8 @@ const serif = Noto_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Ma Tôn Studio",
-  description: "Xưởng viết truyện tự động cho kênh Thôn Phệ Audio",
+  title: { default: "Bi-Studio", template: "%s · Bi-Studio" },
+  description: "Bi-Studio — studio video tự động: viết truyện, dựng video và đăng lên các kênh YouTube của chủ sở hữu.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

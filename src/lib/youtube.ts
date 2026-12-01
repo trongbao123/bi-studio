@@ -141,7 +141,23 @@ export async function channelToken(ch: string): Promise<string> {
   return accessToken(auth.refreshToken);
 }
 
-export const redirectUri = (origin: string) => `${origin}/api/youtube/callback`;
+/** Origin đã đăng ký làm redirect URI trên Google OAuth — ghim cố định để tên miền phụ (bi-studio.vercel.app) không gây redirect_uri_mismatch. */
+export const OAUTH_ORIGIN = new URL(process.env.OAUTH_ORIGIN || "https://ma-ton-studio.vercel.app").origin;
+
+const isLocalHost = (hostname: string) => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+
+/**
+ * Nếu request đến từ origin khác `OAUTH_ORIGIN` (và không phải localhost) → URL tuyệt đối để 302 sang origin đã ghim, giữ path + query; ngược lại null.
+ * Đích luôn dựng từ `oauthOrigin` (cấu hình), không lấy từ query/header → không thành open redirect.
+ */
+export function oauthRedirectTarget(requestUrl: URL, oauthOrigin: string = OAUTH_ORIGIN): string | null {
+  if (isLocalHost(requestUrl.hostname) || requestUrl.origin === oauthOrigin) return null;
+  return `${oauthOrigin}${requestUrl.pathname}${requestUrl.search}`;
+}
+
+/** Redirect URI gửi Google: localhost giữ nguyên origin (dev), còn lại dùng origin đã ghim. */
+export const redirectUri = (origin: string, oauthOrigin: string = OAUTH_ORIGIN) =>
+  `${isLocalHost(new URL(origin).hostname) ? origin : oauthOrigin}/api/youtube/callback`;
 
 /** YouTube từ chối tag tổng > 500 ký tự (tag có dấu cách tính thêm 2 dấu ngoặc) và ký tự < > trong tiêu đề/mô tả. */
 export { cleanTags } from "./youtube-tags";

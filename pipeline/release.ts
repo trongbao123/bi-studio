@@ -42,7 +42,7 @@ export async function ensureRelease(videoId: number, fresh: boolean): Promise<nu
     const found = await run("gh", ["api", `repos/${g.repo}/releases/tags/${tag}`, "--jq", ".id"]).catch(() => null);
     if (found) return Number(found.stdout.trim());
   }
-  await run("gh", ["release", "create", tag, "--repo", g.repo, "--title", tag, "--notes", "Ma Tôn Studio render"]);
+  await run("gh", ["release", "create", tag, "--repo", g.repo, "--title", tag, "--notes", "Bi-Studio render"]);
   const { stdout } = await run("gh", ["api", `repos/${g.repo}/releases/tags/${tag}`, "--jq", ".id"]);
   return Number(stdout.trim());
 }
