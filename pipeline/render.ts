@@ -1084,6 +1084,13 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
   if (!v) throw new Error(`Không có video #${videoId}`);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  // Video lịch sử có đường dựng riêng (bản đồ, địa hình 3D three.js, tranh tư liệu, giọng VieNeu Thanh Bình). Nút "Render lại"
+  // và daily gọi renderVideo chung → trước đây #10000 bị dựng như truyện (ảnh AI tĩnh). Chuyển hẳn sang đường lịch sử.
+  if (isHistoryStory(s)) {
+    const { buildHistoryVideo } = await import("./history-script");
+    await buildHistoryVideo(videoId);
+    return;
+  }
   const runUrl = process.env.GITHUB_RUN_ID
     ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
     : null;

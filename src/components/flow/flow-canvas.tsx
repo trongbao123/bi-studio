@@ -1,11 +1,11 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Background, BackgroundVariant, Controls, PanOnScrollMode, ReactFlow, ReactFlowProvider, useNodesState, useStore, useReactFlow, type Edge, type Node } from "@xyflow/react";
-import { memo, useCallback, useEffect, useMemo, useRef, useTransition } from "react";
+import { Background, BackgroundVariant, Controls, PanOnScrollMode, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, type Edge, type Node } from "@xyflow/react";
+import { useCallback, useEffect, useMemo, useRef, useTransition } from "react";
 import { resetFlowLayoutAction, saveFlowLayoutAction } from "@/app/actions";
 import { edgeTone, TREE_EDGES } from "@/lib/flow/edges";
-import { CARD_HEIGHT, CARD_WIDTH, defaultPositions, MAIN_ORDER, ROW_OF, STAGES, subKey, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
+import { CARD_HEIGHT, CARD_WIDTH, defaultPositions, MAIN_ORDER, ROW_OF, subKey, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
 import type { CardId, CardView } from "@/lib/flow/model";
 import { subOffset, type SubView } from "@/lib/flow/subnodes";
 import { edgeTypes } from "./flow-edge";
@@ -78,22 +78,6 @@ function buildEdges(cards: Record<CardId, CardView>, subs: SubView[], selected: 
   return [...chain, ...dotted];
 }
 
-/** Nhãn nhỏ của từng giai đoạn đặt phía trên thẻ đầu của giai đoạn — không có hộp nền. Giữ cỡ chữ đọc được khi thu nhỏ (bù ngược theo zoom, tối đa 2×). */
-const StageLabels = memo(function StageLabels({ labels }: { labels: { id: string; text: string; x: number; y: number }[] }) {
-  const [tx, ty, zoom] = useStore((s) => s.transform);
-  const size = Math.min(11 / zoom, 22);
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      <div style={{ transform: `translate(${tx}px, ${ty}px) scale(${zoom})`, transformOrigin: "0 0" }}>
-        {labels.map((l) => (
-          <span key={l.id} className="absolute whitespace-nowrap font-medium uppercase tracking-[.14em] text-zinc-500" style={{ left: l.x, top: l.y, fontSize: size }}>
-            {l.text}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-});
 
 type CanvasProps = {
   cards: Record<CardId, CardView>;
@@ -125,17 +109,6 @@ export default function FlowCanvas(props: CanvasProps) {
 function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCount, orientation, onPick }: CanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(buildNodes(cards, subs, layout, subLayout, selected, orientation));
   const edges = useMemo(() => buildEdges(cards, subs, selected), [cards, subs, selected]);
-  // Nhãn giai đoạn theo vị trí thật của các thẻ chính còn hiện (chỉ đổi khi có thẻ dời chỗ).
-  const mainPositions = nodes.filter((n) => !n.parentId && !n.hidden).map((n) => `${n.id}:${n.position.x},${n.position.y}`).join("|");
-  const labels = useMemo(() => {
-    const at = new Map(nodes.filter((n) => !n.parentId && !n.hidden).map((n) => [n.id, n.position]));
-    return STAGES.flatMap((st, i) => {
-      const ps = st.cards.flatMap((id) => at.get(id) ?? []);
-      if (!ps.length) return [];
-      return [{ id: st.id, text: `${String(i + 1).padStart(2, "0")} · ${st.label}`, x: Math.min(...ps.map((p) => p.x)), y: Math.min(...ps.map((p) => p.y)) - 30 }];
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- khoá chuỗi mainPositions đã đại diện cho vị trí các thẻ chính
-  }, [mainPositions]);
   const { setCenter, getNode, getNodes, getZoom, fitView } = useReactFlow();
   const [, startTransition] = useTransition();
   // useNodesState chỉ lấy giá trị đầu — dữ liệu mới từ server (render lại, đã đăng, polling) phải đẩy vào node, giữ nguyên vị trí.
@@ -223,7 +196,6 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
   return (
     <div className="relative h-full w-full">
       {/* Nhãn giai đoạn nằm SAU thẻ và không bắt chuột. */}
-      <StageLabels labels={labels} />
     <ReactFlow
       nodes={nodes}
       edges={edges}
