@@ -23,8 +23,16 @@ export function ActionForm({ action, submitLabel, pendingLabel, variant = "prima
         <button type="submit" disabled={pending} className={variant === "primary" ? "btn-primary" : "btn-secondary"}>
           {pending ? (pendingLabel ?? "Đang xử lý…") : submitLabel}
         </button>
-        {!pending && state.error && <span className="text-sm text-danger">{state.error}</span>}
-        {!pending && state.ok && <span className="text-sm text-jade">{state.ok}</span>}
+        {!pending && state.error && (
+          <span role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-sm text-rose-200">
+            {state.error}
+          </span>
+        )}
+        {!pending && state.ok && (
+          <span role="status" className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-sm text-emerald-200">
+            {state.ok}
+          </span>
+        )}
       </div>
     </form>
   );

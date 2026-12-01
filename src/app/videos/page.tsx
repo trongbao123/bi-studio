@@ -1,7 +1,9 @@
+import { Clapperboard, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { LiveRefresh } from "@/components/live-refresh";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Bone } from "@/components/skeletons";
 import { VideoTile } from "@/components/studio-cards";
 import { VideoSearch } from "@/components/video-search";
 import type { Video } from "@/db/schema";
@@ -23,23 +25,48 @@ const FILTERS: { id: string; label: string; statuses?: Video["status"][]; kind?:
 
 export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
-    <div className="space-y-8">
-      <header className="space-y-5">
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Video</h1>
-        <Suspense fallback={null}>
-          <YoutubeNotice searchParams={searchParams} />
-        </Suspense>
-        <Suspense fallback={<div className="h-9" />}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Thư viện</p>
+          <h1 className="display mt-2 text-5xl sm:text-6xl">Video</h1>
+        </div>
+        <Link href="/series" className="btn-secondary flex items-center gap-2">
+          <Plus size={16} /> Tạo từ truyện
+        </Link>
+      </header>
+      <Suspense fallback={null}>
+        <YoutubeNotice searchParams={searchParams} />
+      </Suspense>
+      {/* Thanh lọc dính: cuộn xuống vẫn đổi được bộ lọc / tìm kiếm. */}
+      <div className="sticky top-[calc(var(--bar-h)+1.5rem)] z-10">
+        <Suspense fallback={<div className="glass-strong h-14 rounded-2xl" />}>
+          <div className="glass-strong flex flex-wrap items-center justify-between gap-3 rounded-2xl p-2">
             <Tabs searchParams={searchParams} />
             <VideoSearch />
           </div>
         </Suspense>
-      </header>
-      <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
+      </div>
+      <Suspense fallback={<GridSkeleton />}>
         <Grid searchParams={searchParams} />
       </Suspense>
     </div>
+  );
+}
+
+function GridSkeleton() {
+  return (
+    <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-busy>
+      {Array.from({ length: 6 }, (_, i) => (
+        <li key={i} className="glass overflow-hidden rounded-2xl">
+          <Bone className="aspect-video w-full !rounded-none" />
+          <div className="space-y-2 p-4">
+            <Bone className="h-3 w-1/3" />
+            <Bone className="h-4 w-4/5" />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -56,7 +83,7 @@ const YT_NOTICE: Record<string, { tone: string; text: string }> = {
 async function YoutubeNotice({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
   const v = (await searchParams).youtube;
   const n = YT_NOTICE[Array.isArray(v) ? v[0] : (v ?? "")];
-  return n ? <p className={`text-sm ${n.tone}`}>{n.text}</p> : null;
+  return n ? <p role="status" className={`glass rounded-xl px-4 py-3 text-sm ${n.tone}`}>{n.text}</p> : null;
 }
 
 const PAGE_SIZE = 8;
@@ -88,15 +115,13 @@ function href(loc: string, q: string, page = 1) {
 async function Tabs({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
   const on = await current(searchParams);
   return (
-    <nav className="flex flex-wrap gap-2" aria-label="Lọc video">
+    <nav className="seg" aria-label="Lọc video">
       {FILTERS.map((f) => (
         <Link
           key={f.id}
           href={href(f.id, "")}
           aria-current={f.id === on.id ? "page" : undefined}
-          className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
-            f.id === on.id ? "border-accent/60 bg-accent/20 font-semibold text-foreground glow-ring" : "glass text-muted hover:text-foreground"
-          }`}
+          className="seg-item"
         >
           {f.label}
         </Link>
@@ -117,14 +142,21 @@ async function Grid({ searchParams }: { searchParams: PageProps<"/videos">["sear
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   if (!list.length)
     return (
-      <p className="glass rounded-2xl !border-dashed p-10 text-center text-muted">
-        {q ? `Không tìm thấy video nào cho “${q}”.` : f.id === "all" ? "Chưa có video. Duyệt một chương là video tự render (10–20 phút)." : "Không có video nào ở mục này."}
-      </p>
+      <div className="glass flex flex-col items-center gap-3 rounded-3xl !border-dashed px-6 py-16 text-center">
+        <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/[.06] text-accent-2">{q ? <SearchX size={26} /> : <Clapperboard size={26} />}</span>
+        <h2 className="text-lg font-bold">{q ? `Không thấy video nào cho “${q}”` : f.id === "all" ? "Chưa có video nào" : "Mục này đang trống"}</h2>
+        <p className="max-w-md text-sm text-muted">
+          {q ? "Thử gõ ngắn hơn, hoặc tìm theo số chương." : f.id === "all" ? "Duyệt một chương là video tự dựng (khoảng 10–20 phút)." : "Khi có video thuộc nhóm này, chúng sẽ hiện ở đây."}
+        </p>
+        <Link href={q || f.id !== "all" ? "/videos" : "/series"} className="btn-primary">
+          {q || f.id !== "all" ? "Xem tất cả video" : "Mở danh sách truyện"}
+        </Link>
+      </div>
     );
   return (
     <>
       <LiveRefresh initial={stats.metaAt} />
-      <ul className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+      <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((v, i) => (
           <li key={v.id}>
             <VideoTile v={v} snapshot={stats.videos} index={i} />
@@ -150,7 +182,7 @@ async function Grid({ searchParams }: { searchParams: PageProps<"/videos">["sear
           <PageLink to={href(f.id, q, page + 1)} off={page >= pages}>
             →
           </PageLink>
-          <span className="ml-2 text-xs text-muted">{total} video</span>
+          <span className="ml-2 text-xs text-muted">{total} video · trang {page}/{pages}</span>
         </nav>
       )}
     </>
@@ -158,7 +190,7 @@ async function Grid({ searchParams }: { searchParams: PageProps<"/videos">["sear
 }
 
 function PageLink({ to, on, off, children }: { to: string; on?: boolean; off?: boolean; children: React.ReactNode }) {
-  const cls = "grid h-9 min-w-9 place-items-center rounded-full border px-3 tabular-nums";
+  const cls = "grid h-10 min-w-10 place-items-center rounded-xl border px-3 tabular-nums";
   if (off) return <span className={`${cls} border-border opacity-30`}>{children}</span>;
   return (
     <Link href={to} aria-current={on ? "page" : undefined} className={`${cls} ${on ? "border-accent/60 bg-accent/20 font-semibold glow-ring" : "glass text-muted hover:border-accent/40 hover:text-foreground"}`}>

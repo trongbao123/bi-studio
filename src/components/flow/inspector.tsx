@@ -11,6 +11,16 @@ const TABS: [Tab, string][] = [
   ["log", "Nhật ký"],
 ];
 
+const STATE_CHIP: Record<CardView["state"], string> = {
+  done: "bg-emerald-400/15 text-emerald-200",
+  run: "bg-accent-2/15 text-cyan-200",
+  error: "bg-rose-500/20 text-rose-200",
+  quota: "bg-amber-400/15 text-amber-200",
+  wait: "bg-white/10 text-zinc-300",
+  idle: "bg-white/10 text-zinc-400",
+  skip: "bg-white/5 text-zinc-500",
+};
+
 type Props = {
   data: FlowData;
   cards: Record<CardId, CardView>;
@@ -30,27 +40,30 @@ export function Inspector({ data, cards, selected }: Props) {
   const Panel = PANELS[selected];
 
   return (
-    <aside className="panel-text flex min-h-0 flex-col border-t border-border glass lg:border-l lg:border-t-0">
+    <aside className="panel-text glass-strong flex min-h-0 flex-col !rounded-none !border-x-0 !border-b-0 lg:!border-l lg:!border-t-0">
       <div className="px-6 pt-5">
         <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-lg">
+          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-border bg-white/[.05] text-lg">
             <NodeIcon id={selected} brand={selected === "trends" ? null : view.ai?.brand} size={24} />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-lg font-bold">{view.title}</h3>
+            <h3 className="truncate text-xl font-extrabold tracking-tight">{view.title}</h3>
             <p className="text-sm text-muted">
-              {CARD_STATE_TEXT[view.state]} · {view.subtitle}
+              <span className={`mr-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${STATE_CHIP[view.state]}`}>{CARD_STATE_TEXT[view.state]}</span>
+              {view.subtitle}
               {view.warning && <span className="text-amber-400"> · {view.warning}</span>}
             </p>
           </div>
         </div>
-        <div className="mt-4 flex gap-1 border-b border-border text-sm">
+        <div role="tablist" className="seg mt-4 w-full">
           {TABS.map(([k, label]) => (
             <button
               key={k}
               type="button"
+              role="tab"
+              aria-selected={tab === k}
               onClick={() => setTab(k)}
-              className={`-mb-px border-b-2 px-3.5 py-2.5 ${tab === k ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"}`}
+              className="seg-item flex-1"
             >
               {label}
             </button>

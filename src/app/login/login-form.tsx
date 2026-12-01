@@ -14,7 +14,7 @@ export function LoginForm({ needUser, next }: { needUser: boolean; next?: string
   const [state, action, pending] = useActionState<LoginState, FormData>(loginAction, {});
   const [show, setShow] = useState(false);
   return (
-    <form action={action} className="space-y-4 glass rounded-[20px] p-6 shadow-[0_20px_60px_rgba(0,0,0,.45)]">
+    <form action={action} className="glass-strong space-y-5 rounded-3xl p-7">
       {next != null ? <input type="hidden" name="next" value={next} /> : <NextField />}
       {needUser && (
         <div>
@@ -53,7 +53,7 @@ export function LoginForm({ needUser, next }: { needUser: boolean; next?: string
           {state.error}
         </p>
       )}
-      <button type="submit" disabled={pending} className="btn-primary flex w-full items-center justify-center gap-2 !py-2.5">
+      <button type="submit" disabled={pending} className="btn-primary flex w-full items-center justify-center gap-2 !py-3 !text-base">
         <LogIn size={16} />
         {pending ? "Đang vào…" : "Vào xưởng"}
       </button>

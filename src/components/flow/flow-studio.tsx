@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Maximize2, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Maximize2, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -17,7 +17,7 @@ import { Inspector } from "./inspector";
 const FlowCanvas = dynamic(() => import("./flow-canvas"), {
   ssr: false,
   loading: () => (
-    <div className="grid h-full place-items-center bg-[#0f0f13]" aria-busy>
+    <div className="grid h-full place-items-center bg-transparent" aria-busy>
       <p className="animate-pulse text-sm text-zinc-500">Đang dựng sơ đồ…</p>
     </div>
   ),
@@ -41,6 +41,14 @@ function firstOpen(cards: Record<CardId, CardView>): CardId {
   return MAIN_ORDER.find((id) => id !== "trends" && cards[id].state !== "done") ?? "youtube";
 }
 
+const STATUS_CHIP: Partial<Record<FlowData["video"]["status"], string>> = {
+  queued: "chip-idle",
+  rendering: "chip-run",
+  ready: "chip-warn",
+  published: "chip-ok",
+  failed: "chip-bad",
+};
+
 const ISSUE_TONE: Record<Issue["tone"], string> = {
   error: "border-red-500/40 bg-red-950/60 text-red-200",
   warn: "border-amber-500/40 bg-amber-950/50 text-amber-200",
@@ -51,7 +59,7 @@ const ISSUE_TONE: Record<Issue["tone"], string> = {
 function IssueStrip({ issues, onPick }: { issues: Issue[]; onPick: (id: CardId) => void }) {
   if (!issues.length) return null;
   return (
-    <div role="status" className="flex flex-wrap items-center gap-2 border-b border-border bg-[#111115] px-5 py-2.5 text-sm">
+    <div role="status" className="flex flex-wrap items-center gap-2 border-b border-border bg-black/30 px-5 py-2.5 text-sm backdrop-blur-md">
       <b className="shrink-0 text-zinc-300">Đang kẹt / cần làm</b>
       {issues.map((i) => (
         <button key={i.text} type="button" onClick={() => onPick(i.card)} title={i.text} className={`max-w-full truncate rounded-full border px-3 py-1 text-left ${ISSUE_TONE[i.tone]}`}>
@@ -197,7 +205,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
   const [selected, setSelected] = useState<CardId>(() => firstOpen(cards));
   const v = data.video;
-  const [label, tone] = STATUS_LABEL[v.status] ?? ["?", "bg-zinc-700/60 text-zinc-200"];
+  const [label] = STATUS_LABEL[v.status] ?? ["?", "bg-zinc-700/60 text-zinc-200"];
   const logLines: LogLine[] = [
     ...recentLog(data).map((l) => ({ at: formatTime(l.at).slice(0, 5), text: l.text })),
     ...(v.status === "failed" && v.error ? [{ at: "", text: v.error.slice(0, 500), tone: "error" as const }] : []),
@@ -207,6 +215,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
   // Chỉ tính trên client (cần giờ hiện tại) để HTML server và lần hydrate đầu giống nhau.
   const onClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const stale = onClient && isStale(v);
+  const thumb = v.meta?.yt?.thumb ?? v.files["thumbnail.jpg"] ?? null;
   const issues: Issue[] = stale
     ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
     : baseIssues;
@@ -252,11 +261,19 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
 
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-[#111115] px-5 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-3 !rounded-none !border-x-0 !border-t-0 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          <Link href="/videos" aria-label="Về danh sách video" className="shrink-0">
-            <BrandMark />
+          <Link href="/videos" aria-label="Về danh sách video" title="Về danh sách video" className="icon-btn shrink-0 !h-10 !w-10 border border-border">
+            <ArrowLeft size={18} />
           </Link>
+          {thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
+            <img src={thumb} alt="" width={96} height={54} decoding="async" className="hidden h-[54px] w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/15 sm:block" />
+          ) : (
+            <Link href="/" aria-label="Về Xưởng truyện" className="hidden shrink-0 sm:block">
+              <BrandMark size={40} />
+            </Link>
+          )}
           <div className="min-w-0">
             <p className="truncate text-sm text-muted">
               <Link href="/videos" className="hover:text-foreground">
@@ -280,12 +297,12 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
             </h1>
           </div>
         </div>
-        <span className={`rounded-full px-3.5 py-1.5 text-sm font-semibold ${tone}`}>
+        <span className={`chip !px-3.5 !py-1.5 !text-sm ${STATUS_CHIP[v.status] ?? "chip-idle"}`}>
           <span className={live ? "animate-pulse" : ""}>●</span> {label}
           {live && <span className="ml-1 font-normal opacity-70">· trực tiếp</span>}
         </span>
         {v.publishAt && v.status !== "failed" && (
-          <span className="hidden rounded-full border border-border bg-card px-3.5 py-1.5 text-sm sm:inline">📅 {formatSlot(v.publishAt)}</span>
+          <span className="chip chip-idle hidden !px-3.5 !py-1.5 !text-sm sm:inline-flex">📅 {formatSlot(v.publishAt)}</span>
         )}
         {v.runUrl && (
           <a href={v.runUrl} target="_blank" className="text-sm text-muted underline hover:text-foreground">

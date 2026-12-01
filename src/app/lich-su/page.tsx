@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { asc, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -40,13 +41,12 @@ async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">{s.title}</h1>
-          <p className="text-sm text-muted">Lịch sử Việt Nam và thế giới — tài liệu không hư cấu, kịch bản chỉ từ hồ sơ tư liệu.</p>
-        </div>
-        <ActionForm action={writeHistoryScriptAction.bind(null, s.id)} submitLabel="Viết kịch bản đề tài kế" pendingLabel="Đang gửi lệnh…" />
-      </header>
+      <PageHeader
+        eyebrow="Kênh lịch sử"
+        title={s.title}
+        description="Lịch sử Việt Nam và thế giới — tài liệu không hư cấu, kịch bản chỉ từ hồ sơ tư liệu."
+        actions={<ActionForm action={writeHistoryScriptAction.bind(null, s.id)} submitLabel="Viết kịch bản đề tài kế" pendingLabel="Đang gửi lệnh…" />}
+      />
       <StatusCounts rows={rows} />
       <HistoryTabs current={tab} />
       <TabBody tab={tab} seriesId={s.id} rows={rows} />
@@ -61,8 +61,8 @@ function StatusCounts({ rows }: { rows: TopicRow[] }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       {statuses.map((st) => (
-        <div key={st} className="card reveal" style={{ "--i": statuses.indexOf(st) } as React.CSSProperties}>
-          <p className="tabular text-3xl font-extrabold">{rows.filter((r) => r.status === st).length}</p>
+        <div key={st} className="card lift reveal" style={{ "--i": statuses.indexOf(st) } as React.CSSProperties}>
+          <p className="display tabular text-4xl">{rows.filter((r) => r.status === st).length}</p>
           <p className="text-xs text-muted">{HISTORY_STATUS_LABEL[st]}</p>
         </div>
       ))}

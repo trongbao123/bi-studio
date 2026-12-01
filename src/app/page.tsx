@@ -1,10 +1,13 @@
 import { desc, eq } from "drizzle-orm";
 import { LiveRefresh } from "@/components/live-refresh";
-import { CircleAlert, FileClock } from "lucide-react";
+import { ArrowRight, CheckCircle2, CircleAlert, Clapperboard, FileClock, Plus } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { BrandIcon, brandOfModel } from "@/components/brand-icons";
+import { CountUp } from "@/components/count-up";
+import { PipelineLane } from "@/components/pipeline-lane";
+import { Bone } from "@/components/skeletons";
 import { SeriesCover, VideoTile } from "@/components/studio-cards";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
@@ -16,39 +19,24 @@ import { counters, todo, videoCards } from "@/lib/studio";
 
 export default function HomePage() {
   return (
-    <div className="space-y-14">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Xưởng truyện</h1>
-          <Suspense fallback={<p className="mt-2 h-5" />}>
-            <Counters />
-          </Suspense>
-        </div>
-      </header>
+    <div className="space-y-12">
+      <Suspense fallback={<HeroSkeleton />}>
+        <Hero />
+      </Suspense>
 
       <Suspense fallback={null}>
         <Todo />
       </Suspense>
 
       <section className="space-y-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-lg font-bold tracking-tight">Truyện của kênh</h2>
-          <Link href="/series/new" className="text-sm text-muted hover:text-foreground">
-            Tạo truyện mới
-          </Link>
-        </div>
+        <SectionTitle title="Truyện của kênh" href="/series" action="Xem tất cả" />
         <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
           <Covers />
         </Suspense>
       </section>
 
       <section className="space-y-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-lg font-bold tracking-tight">Video gần đây</h2>
-          <Link href="/videos" className="text-sm text-muted hover:text-foreground">
-            Xem tất cả
-          </Link>
-        </div>
+        <SectionTitle title="Video gần đây" href="/videos" action="Xem tất cả video" />
         <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
           <RecentVideos />
         </Suspense>
@@ -61,76 +49,156 @@ export default function HomePage() {
   );
 }
 
-async function Counters() {
-  await connection();
-  const c = await counters(await viewChannel());
-  const items = [
-    [c.drafts, "chương chờ duyệt", "text-gold"],
-    [c.rendering, "video đang làm", "text-accent-2"],
-    [c.ready, "video chờ đăng", "text-foreground"],
-    [c.scheduled, "đã lên lịch YouTube", "text-jade"],
-    [c.published, "đã đăng", "text-muted"],
-  ] as const;
+function SectionTitle({ title, href, action }: { title: string; href: string; action: string }) {
   return (
-    <p className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
-      {items.map(([n, label, tone], idx) => (
-        <span key={label} className="reveal" style={{ "--i": idx } as React.CSSProperties}>
-          <b className={`tabular text-lg font-extrabold ${tone}`}>{n}</b> {label}
-        </span>
-      ))}
-    </p>
+    <div className="flex items-end justify-between gap-4">
+      <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
+      <Link href={href} className="flex items-center gap-1 text-sm text-muted transition-colors hover:text-foreground">
+        {action} <ArrowRight size={14} />
+      </Link>
+    </div>
   );
 }
 
-/** Việc cần người dùng: chỉ hiện khi có — không có thì im lặng, không chiếm chỗ. */
+function HeroSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy>
+      <Bone className="h-16 w-80 max-w-full" />
+      <Bone className="h-36 w-full rounded-3xl" />
+    </div>
+  );
+}
+
+/** Đầu trang: chữ lớn + số liệu chính (đếm lên) + đường ống 5 trạm. Một truy vấn đếm duy nhất. */
+async function Hero() {
+  await connection();
+  const c = await counters(await viewChannel());
+  const items = [
+    { n: c.drafts, label: "chương chờ duyệt", tone: "text-gold", href: "/series" },
+    { n: c.rendering, label: "video đang làm", tone: "text-accent-2", href: "/videos?loc=running" },
+    { n: c.ready, label: "chờ đăng", tone: "text-foreground", href: "/videos?loc=ready" },
+    { n: c.scheduled, label: "đã lên lịch", tone: "text-jade", href: "/videos?loc=published" },
+    { n: c.published, label: "đã đăng", tone: "text-foreground", href: "/videos?loc=published" },
+  ];
+  return (
+    <div className="space-y-7">
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
+        <div className="max-w-3xl">
+          <p className="eyebrow reveal">Bi-Studio · Xưởng truyện</p>
+          <h1 className="display reveal mt-3 text-5xl sm:text-6xl lg:text-7xl" style={{ "--i": 1 } as React.CSSProperties}>
+            Hôm nay xưởng
+            <br />
+            làm gì?
+          </h1>
+          <p className="reveal mt-4 max-w-xl text-base text-muted" style={{ "--i": 2 } as React.CSSProperties}>
+            {c.rendering > 0
+              ? `${c.rendering} video đang được dựng. Bạn chỉ cần xử lý những việc cần làm bên dưới.`
+              : "Viết một ý tưởng, duyệt chương, video tự dựng và đăng lên kênh."}
+          </p>
+        </div>
+        <div className="reveal flex flex-wrap gap-3" style={{ "--i": 3 } as React.CSSProperties}>
+          <Link href="/series/new" className="btn-primary flex items-center gap-2 !px-5 !py-3 !text-base">
+            <Plus size={18} strokeWidth={2.4} /> Truyện mới
+          </Link>
+          <Link href="/videos" className="btn-secondary flex items-center gap-2 !px-5 !py-3 !text-base">
+            <Clapperboard size={18} /> Xem video
+          </Link>
+        </div>
+      </header>
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {items.map((it, idx) => (
+          <li key={it.label} className="reveal" style={{ "--i": idx + 1 } as React.CSSProperties}>
+            <Link href={it.href} className="lift glass block rounded-2xl p-4">
+              <b className={`display block text-4xl sm:text-5xl ${it.tone === "text-foreground" ? "" : ""}`}>
+                <CountUp value={it.n} className={it.tone === "text-foreground" ? "" : it.tone} />
+              </b>
+              <span className="mt-1 block text-sm text-muted">{it.label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <PipelineLane counts={c} />
+    </div>
+  );
+}
+
+/** Việc cần người dùng: mỗi việc là một thẻ với MỘT nút chính. Không có việc thì báo "ổn" + gợi ý bước tiếp. */
 async function Todo() {
   await connection();
   const { drafts, broken } = await todo();
-  if (!drafts.length && !broken.length) return null;
+  const total = drafts.length + broken.length;
+  if (!total)
+    return (
+      <section className="glass reveal flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6" aria-label="Việc cần làm">
+        <div className="flex items-center gap-4">
+          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-400/15 text-emerald-300">
+            <CheckCircle2 size={24} />
+          </span>
+          <div>
+            <h2 className="text-lg font-bold">Không có việc nào cần bạn xử lý</h2>
+            <p className="text-sm text-muted">Mọi chương đã duyệt, không video nào lỗi.</p>
+          </div>
+        </div>
+        <Link href="/series" className="btn-secondary">
+          Viết chương tiếp theo
+        </Link>
+      </section>
+    );
   return (
-    <section className="grid gap-4 lg:grid-cols-2">
-      {drafts.length > 0 && (
-        <div className="glass reveal rounded-2xl !border-gold/30 p-5">
-          <h2 className="mb-3 flex items-center gap-2 font-semibold text-gold">
-            <FileClock size={18} /> Chương chờ bạn duyệt
-          </h2>
-          <ul className="divide-y divide-border/70">
-            {drafts.map((d) => (
-              <li key={d.id}>
-                <Link href={`/chapters/${d.id}`} className="flex items-baseline justify-between gap-4 py-2.5 text-sm hover:text-white">
-                  <span className="min-w-0 truncate">
-                    Chương {d.number}: {d.title}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted">{d.seriesTitle}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {broken.length > 0 && (
-        <div className="glass reveal rounded-2xl !border-danger/40 p-5" style={{ "--i": 1 } as React.CSSProperties}>
-          <h2 className="mb-3 flex items-center gap-2 font-semibold text-danger">
-            <CircleAlert size={18} /> Video cần xem lại
-          </h2>
-          <ul className="divide-y divide-border/70">
-            {broken.map((b) => (
-              <li key={b.id}>
-                <Link href={`/videos/${b.id}`} className="block py-2.5 text-sm hover:text-white">
-                  <span className="flex justify-between gap-4">
-                    <span>
-                      {b.seriesTitle} · chương {b.chapterNo}
-                    </span>
-                    <span className="shrink-0 text-xs text-danger">{b.status === "failed" ? "Render lỗi" : "Upload lỗi"}</span>
-                  </span>
-                  <span className="mt-0.5 block truncate text-xs text-muted">{(b.status === "failed" ? b.error : b.uploadError) ?? ""}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <section className="space-y-4" aria-label="Việc cần làm">
+      <div className="flex items-baseline gap-3">
+        <h2 className="text-xl font-extrabold tracking-tight">Việc cần làm</h2>
+        <span className="chip chip-warn">{total}</span>
+      </div>
+      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {drafts.map((d, i) => (
+          <li key={`d${d.id}`} className="reveal" style={{ "--i": i } as React.CSSProperties}>
+            <ActionCard
+              tone="warn"
+              icon={<FileClock size={20} />}
+              kicker={`${d.seriesTitle} · chương ${d.number}`}
+              title={d.title}
+              hint="Chương mới viết xong, đang chờ bạn đọc và duyệt."
+              href={`/chapters/${d.id}`}
+              cta="Duyệt chương"
+            />
+          </li>
+        ))}
+        {broken.map((b, i) => (
+          <li key={`b${b.id}`} className="reveal" style={{ "--i": drafts.length + i } as React.CSSProperties}>
+            <ActionCard
+              tone="bad"
+              icon={<CircleAlert size={20} />}
+              kicker={`${b.seriesTitle} · chương ${b.chapterNo}`}
+              title={b.status === "failed" ? "Render bị lỗi" : "Upload YouTube bị lỗi"}
+              hint={(b.status === "failed" ? b.error : b.uploadError) ?? "Mở video để xem chi tiết."}
+              href={`/videos/${b.id}`}
+              cta="Xem và sửa"
+            />
+          </li>
+        ))}
+      </ul>
     </section>
+  );
+}
+
+function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "warn" | "bad"; icon: React.ReactNode; kicker: string; title: string; hint: string; href: string; cta: string }) {
+  const edge = tone === "warn" ? "border-amber-400/25 hover:border-amber-400/50" : "border-rose-400/30 hover:border-rose-400/60";
+  const badge = tone === "warn" ? "bg-amber-400/15 text-amber-300" : "bg-rose-500/20 text-rose-300";
+  return (
+    <div className={`lift glass flex h-full flex-col gap-3 rounded-2xl p-5 ${edge}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 190px" }}>
+      <div className="flex items-start gap-3">
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${badge}`}>{icon}</span>
+        <div className="min-w-0">
+          <p className="truncate text-xs text-muted">{kicker}</p>
+          <h3 className="line-clamp-2 font-semibold leading-snug">{title}</h3>
+        </div>
+      </div>
+      <p className="line-clamp-2 flex-1 text-sm text-muted">{hint}</p>
+      <Link href={href} className="btn-primary flex items-center justify-center gap-2 text-center">
+        {cta} <ArrowRight size={15} />
+      </Link>
+    </div>
   );
 }
 
@@ -146,7 +214,7 @@ async function Covers() {
       </div>
     );
   return (
-    <ul className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+    <ul className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
       {list.map((s, i) => (
         <li key={s.id}>
           <SeriesCover s={s} index={i} />
@@ -163,7 +231,7 @@ async function RecentVideos() {
   return (
     <>
       <LiveRefresh initial={stats.metaAt} />
-      <ul className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {list.map((v, i) => (
           <li key={v.id}>
             <VideoTile v={v} snapshot={stats.videos} index={i} />
@@ -179,7 +247,7 @@ async function UsageToday() {
   await connection();
   const rows = (await db().select().from(aiUsage).where(eq(aiUsage.day, quotaDay())).orderBy(desc(aiUsage.calls))).filter((r) => !r.model.startsWith("_"));
   return (
-    <section className="glass reveal space-y-4 rounded-2xl p-6">
+    <section className="glass reveal space-y-4 rounded-3xl p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-bold tracking-tight">AI đã dùng hôm nay</h2>
         <Link href="/usage" className="text-sm text-muted hover:text-foreground">

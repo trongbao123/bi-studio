@@ -3,6 +3,7 @@ import { Be_Vietnam_Pro, Noto_Serif } from "next/font/google";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { ChannelSwitch } from "@/components/channel-switch";
+import { AmbientBackground } from "@/components/three/ambient-root";
 import { TopStatus } from "@/components/top-status";
 import "./globals.css";
 
@@ -31,6 +32,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="vi" className={`${font.variable} ${serif.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">
+        {/* Nền 3D dùng chung (fixed, z-0). Shell nằm trên (z-10) và chỉ dùng mặt kính trong suốt để nền lộ ra. */}
+        <AmbientBackground />
         <AppShell
           channelSwitch={
             <Suspense fallback={null}>

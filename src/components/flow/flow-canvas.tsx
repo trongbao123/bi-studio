@@ -202,7 +202,7 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
       proOptions={{ hideAttribution: true }}
       style={{ background: "#0f0f13" }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color="#2a2a33" />
+      <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color="rgba(148,163,255,.16)" />
       <Controls showInteractive={false} position="bottom-right" />
     </ReactFlow>
   );

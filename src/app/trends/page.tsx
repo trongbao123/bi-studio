@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { scanTrendsAction } from "@/app/actions";
@@ -10,12 +11,11 @@ export const metadata: Metadata = { title: "Xu hướng" };
 export default function TrendsPage() {
   return (
     <div className="space-y-10">
-      <header className="max-w-2xl space-y-2">
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Xu hướng</h1>
-        <p className="text-sm text-muted">
-          AI quét YouTube ngách truyện audio tu tiên / tiên hiệp / huyền huyễn ở Việt Nam (vidIQ, 30 ngày gần nhất). Kết quả tự đưa vào dàn ý chương và tiêu đề / thumbnail trong 7 ngày.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Thị trường"
+        title="Xu hướng"
+        description="AI quét YouTube ngách truyện audio tu tiên / tiên hiệp / huyền huyễn ở Việt Nam (vidIQ, 30 ngày gần nhất). Kết quả tự đưa vào dàn ý chương và tiêu đề / thumbnail trong 7 ngày."
+      />
       <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
         <Report />
       </Suspense>

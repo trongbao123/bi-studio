@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
@@ -22,10 +23,7 @@ export const maxDuration = 300;
 export default function NewSeriesPage() {
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-3xl font-extrabold tracking-tight">Truyện mới</h1>
-      <p className="text-muted">
-        Gõ vài câu ý tưởng — AI dựng sẵn bộ khung (nhân vật, bối cảnh, tuyến truyện). Mọi thứ sửa lại được sau.
-      </p>
+      <PageHeader eyebrow="Bước 1 · Ý tưởng" title="Truyện mới" description="Gõ vài câu ý tưởng — AI dựng sẵn bộ khung (nhân vật, bối cảnh, tuyến truyện). Mọi thứ sửa lại được sau." />
       <ActionForm action={createSeriesAction} submitLabel="Tạo story bible" pendingLabel="AI đang thiết kế truyện…" className="card glow-ring space-y-4">
         <div>
           <label className="label" htmlFor="idea">
