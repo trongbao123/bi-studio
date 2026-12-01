@@ -129,7 +129,9 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode) {
     if (mode === "start" && shouldPolishOpening()) {
       // Chuyện đời: thêm kiểm tra máy — cụm cấm + trùng câu mở đầu các truyện gần đây (life-anti-template.ts).
       const openingRules = openingCheckFor(s, history);
-      const polished = await polishOpening(content, base, ai, lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid) } : openingRules);
+      // Chuyện đời: kèm tiêu đề để biên tập viên chấm "40 giây đầu diễn đúng cảnh tiêu đề hứa".
+      const checkBase = isLifeStory(s) ? { ...openingRules, title: chapter.title } : openingRules;
+      const polished = await polishOpening(content, base, ai, lifeAvoid ? { ...checkBase, lint: lifeOpeningLint(lifeAvoid) } : checkBase);
       warning = polished.warning;
       if (polished.content !== content) await save((content = polished.content));
     }
