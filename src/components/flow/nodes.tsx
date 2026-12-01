@@ -69,6 +69,11 @@ function ProgressRing({ state, progress, children }: { state: CardState; progres
           />
         )}
       </svg>
+      {state === "run" && (
+        <svg viewBox="0 0 48 48" className="ring-sweep absolute inset-0" aria-hidden>
+          <circle cx="24" cy="24" r={RING_R} fill="none" stroke="#ecfeff" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${RING_C * 0.12} ${RING_C}`} opacity="0.9" />
+        </svg>
+      )}
       <span className="fnode-tile relative grid h-9 w-9 place-items-center rounded-[11px]">{children}</span>
     </span>
   );
@@ -89,13 +94,20 @@ const METRIC_NUMBER = /^(\D*?)(\d[\d.,]*(?:\/\d+)?)(\s+\D*)?$/;
 
 /** Chỉ số "hero": tách số đầu tiên ra để in lớn ("6.068 từ" → 6.068 + từ); chuỗi không dạng số thì in nguyên. */
 function HeroMetric({ text }: { text: string }) {
+  // Số đổi giá trị (không tính lần vẽ đầu) thì nảy + sáng một nhịp: đổi key để chạy lại hoạt ảnh.
+  const [prev, setPrev] = useState(text);
+  const [bump, setBump] = useState(0);
+  if (prev !== text) {
+    setPrev(text);
+    setBump((k) => k + 1);
+  }
   const m = METRIC_NUMBER.exec(text);
   if (!m) return <p className="truncate text-[17px] font-semibold leading-7 text-zinc-50" title={text}>{text}</p>;
   const [, pre, num, post] = m;
   return (
     <p className="flex items-baseline gap-1.5 truncate leading-7" title={text}>
       {pre.trim() && <span className="text-xs font-medium uppercase tracking-wide text-zinc-400">{pre.trim()}</span>}
-      <b className="text-[26px] font-bold leading-7 tracking-tight text-zinc-50 tabular-nums">{num}</b>
+      <b key={bump} className={`${bump ? "num-bump " : ""}text-[26px] font-bold leading-7 tracking-tight text-zinc-50 tabular-nums`}>{num}</b>
       {post?.trim() && <span className="text-[13px] text-zinc-400">{post.trim()}</span>}
     </p>
   );
@@ -108,7 +120,7 @@ function Waveform({ running }: { running: boolean }) {
   return (
     <div className="flex h-7 items-center gap-[3px]" aria-hidden>
       {WAVE_BARS.map((h, i) => (
-        <i key={i} className={`fwave block w-[3px] shrink-0 rounded-full ${running ? "fwave-run" : ""}`} style={{ height: `${h}%`, animationDelay: `${(i % 8) * 90}ms` }} />
+        <i key={i} className={`fwave block w-[3px] shrink-0 rounded-full ${running ? "fwave-run" : "fwave-idle"}`} style={{ height: `${h}%`, animationDelay: `${(i % 8) * 90}ms` }} />
       ))}
     </div>
   );
@@ -171,7 +183,7 @@ function CardNodeImpl({ data }: NodeProps<Node<CardNodeData>>) {
               <span key={tickKey} className={view.state === "run" ? "animate-pulse" : tickKey ? "tick-pop" : ""}>
                 {DOT[view.state]}
               </span>
-              {view.state === "run" && pct != null ? `${pct}%` : CARD_STATE_TEXT[view.state]}
+              {view.state === "run" && pct != null ? <span key={pct} className="num-bump">{pct}%</span> : CARD_STATE_TEXT[view.state]}
             </span>
           </div>
 
@@ -220,7 +232,7 @@ function CardNodeImpl({ data }: NodeProps<Node<CardNodeData>>) {
 
           {pct != null && (
             <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/[.06]">
-              <div className="h-full bg-gradient-to-r from-accent to-accent-2 transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+              <div className={`relative h-full overflow-hidden bg-gradient-to-r from-accent to-accent-2 transition-[width] duration-700 ease-out ${view.state === "run" ? "pbar-shine" : ""}`} style={{ width: `${pct}%` }} />
             </div>
           )}
         </div>

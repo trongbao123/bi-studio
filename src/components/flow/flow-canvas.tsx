@@ -101,6 +101,10 @@ const Lanes = memo(function Lanes({ rects, horizontal }: { rects: StageRect[]; h
                 background: `linear-gradient(${horizontal ? 180 : 90}deg, rgba(${tint},.09), rgba(${tint},.012) ${horizontal ? 70 : 55}%)`,
               }}
             >
+              {/* Vệt sáng trôi chậm qua đầu dải (CSS, tắt khi giảm chuyển động). */}
+              <span className="absolute inset-x-0 top-0 h-11 overflow-hidden rounded-t-[28px]" aria-hidden>
+                <i className="lane-sheen block h-full w-1/4" style={{ background: `linear-gradient(90deg, transparent, rgba(${tint},.16), transparent)`, animationDelay: `${r.index * -2.2}s` }} />
+              </span>
               <span className="absolute flex items-center gap-2 whitespace-nowrap font-semibold uppercase tracking-[.16em]" style={{ ...place, fontSize: label, color: `rgba(${tint},.9)` }}>
                 <i className="block rounded-full" style={{ width: label * 0.5, height: label * 0.5, background: `rgb(${tint})`, boxShadow: `0 0 10px rgba(${tint},.7)` }} />
                 {String(r.index + 1).padStart(2, "0")} · {r.label}

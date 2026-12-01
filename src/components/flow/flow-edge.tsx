@@ -17,8 +17,8 @@ const GRADIENT: Record<EdgeTone, [string, string]> = {
 };
 
 /**
- * Dây của cây: bezier mượt, dải màu theo trạng thái. Đang chạy: nền sáng + hạt sáng chảy dọc dây (CSS thuần, tắt khi giảm chuyển động);
- * xong: jade tĩnh; chưa tới: nét đứt mờ. Gradient dùng toạ độ thật (userSpaceOnUse) nên dây thẳng đứng cũng có màu.
+ * Dây của cây: bezier mượt, dải màu theo trạng thái. Đang chạy: nền sáng + hạt sáng nhanh chảy dọc dây; xong: jade có hạt chậm (CSS thuần, tắt khi giảm chuyển động);
+ * chưa tới: nét đứt mờ. Gradient dùng toạ độ thật (userSpaceOnUse) nên dây thẳng đứng cũng có màu.
  */
 function FlowEdgeImpl({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<FlowEdgeData>>) {
   const tone = data?.tone ?? "idle";
@@ -46,12 +46,14 @@ function FlowEdgeImpl({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
         opacity={idle ? (dock ? 0.4 : 0.5) : dock ? 0.7 : 0.95}
         style={{ transition: "opacity .5s ease" }}
       />
+      {/* Hạt sáng chạy dọc dây (CSS thuần): đang chạy nhanh + sáng cyan (2 hạt), xong chậm màu jade (1 hạt), chưa tới thì tĩnh. */}
       {tone === "run" && !dock && (
         <>
-          <path d={path} pathLength={100} fill="none" className="edge-comet" />
-          <path d={path} pathLength={100} fill="none" className="edge-comet" style={{ animationDelay: "-1.1s" }} />
+          <path d={path} className="edge-flow edge-flow-run" />
+          <path d={path} className="edge-flow edge-flow-run" style={{ animationDelay: "-0.65s" }} />
         </>
       )}
+      {tone === "done" && !dock && <path d={path} className="edge-flow edge-flow-done" />}
     </g>
   );
 }
