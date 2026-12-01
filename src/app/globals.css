@@ -1,25 +1,34 @@
 @import "tailwindcss";
 
-/* Bảng màu "mực tàu + chu sa": app luôn tối, đồng bộ với màn flow. */
+/* Bi-Studio v2 (1/12/2026): tối điện ảnh, kính mờ trên nền 3D, violet + cyan. Giữ TÊN token cũ để mọi trang tự đổi màu. */
 :root {
-  --background: #0e0f14;
-  --foreground: #e9e6dd;
-  --muted: #8e8b84;
-  --border: #262833;
-  --card: #16171f;
-  --sidebar: #12131a;
-  --accent: #d2463b;
-  --seal: #d2463b;
+  --background: #06070b;
+  --surface-1: rgba(18, 20, 30, 0.72);
+  --surface-2: rgba(26, 28, 42, 0.78);
+  --surface-3: #1c1f2e;
+  --foreground: #eceaf6;
+  --muted: #8d8ca3;
+  --border: rgba(148, 163, 255, 0.12);
+  --card: var(--surface-2);
+  --sidebar: var(--surface-1);
+  --accent: #7c5cff;
+  --accent-2: #22d3ee;
+  --seal: var(--accent);
   --jade: #4fb39a;
   --gold: #d4a84b;
+  --danger: #f05252;
+  --glow: 0 0 0 1px rgba(124, 92, 255, 0.35), 0 8px 32px rgba(124, 92, 255, 0.18);
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
   color-scheme: dark;
 }
 
-/* Màn flow: nền canvas sâu hơn một chút. */
+/* Màn flow: nền đặc (canvas 3D tắt ở màn này), sâu hơn một chút. */
 .flow-dark {
-  --background: #0c0d11;
-  --card: #1a1a20;
-  --border: #2c2c35;
+  --background: #07080d;
+  --card: #151724;
+  --border: rgba(148, 163, 255, 0.14);
 }
 
 /* Bảng chi tiết màn flow: nâng cỡ chữ nhỏ của panel lên mức dễ đọc (tối thiểu 12px, nội dung 14px). */
@@ -70,6 +79,11 @@
   --color-seal: var(--seal);
   --color-jade: var(--jade);
   --color-gold: var(--gold);
+  --color-accent-2: var(--accent-2);
+  --color-danger: var(--danger);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --font-sans: var(--font-be-vietnam);
   --font-serif: var(--font-noto-serif);
 }
@@ -77,6 +91,11 @@
 body {
   background: var(--background);
   color: var(--foreground);
+}
+
+/* Số liệu thẳng hàng. */
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 :focus-visible {
@@ -95,19 +114,26 @@ body {
 
 @layer components {
   .btn-primary {
-    @apply rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(210,70,59,.25)] hover:brightness-110 disabled:opacity-50;
+    @apply rounded-[10px] bg-linear-to-r from-accent to-[#9b7bff] px-4 py-2 text-sm font-semibold text-white shadow-[var(--glow)] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[.98] disabled:opacity-50;
   }
   .btn-secondary {
-    @apply rounded-lg border border-border bg-white/[.02] px-4 py-2 text-sm font-medium hover:bg-white/[.05] disabled:opacity-50;
+    @apply rounded-[10px] border border-border bg-white/[.03] px-4 py-2 text-sm font-medium backdrop-blur-md transition-colors duration-150 hover:border-accent/40 hover:bg-white/[.06] disabled:opacity-50;
   }
   .field {
-    @apply w-full rounded-lg border border-border bg-[#101118] px-3 py-2 text-sm outline-none focus:border-gold;
+    @apply w-full rounded-[10px] border border-border bg-surface-1 px-3 py-2 text-sm outline-none backdrop-blur-md transition-colors focus:border-accent-2;
   }
   .label {
     @apply mb-1.5 block text-sm font-medium text-muted;
   }
   .card {
-    @apply rounded-xl border border-border bg-card p-6;
+    @apply rounded-[14px] border border-border bg-card p-6 backdrop-blur-md;
+  }
+  /* Kính mờ trên nền 3D. */
+  .glass {
+    @apply border border-border bg-surface-2 backdrop-blur-md;
+  }
+  .glow-ring {
+    box-shadow: var(--glow);
   }
 }
 
@@ -170,4 +196,34 @@ button:disabled,
 }
 .react-flow__controls-button {
   cursor: pointer;
+}
+
+/* ── Bi-Studio v2: xuất hiện + nghiêng 3D bằng CSS (chỉ transform/opacity) ── */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal {
+    animation: reveal-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(min(var(--i, 0), 6) * 40ms);
+  }
+}
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tilt {
+    transform: perspective(800px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+    transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+    will-change: transform;
+  }
+  .tilt:hover {
+    --tilt-x: 2deg;
+    --tilt-y: -3deg;
+    box-shadow: var(--glow);
+  }
 }

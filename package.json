@@ -28,6 +28,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "simple-icons": "^16.37.0",
+    "three": "0.187.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -35,9 +36,12 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "0.187.0",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
+    "playwright-core": "1.65.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
