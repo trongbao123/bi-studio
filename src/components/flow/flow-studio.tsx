@@ -255,7 +255,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
       <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-[#111115] px-5 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
           <Link href="/videos" aria-label="Về danh sách video" className="shrink-0">
-            <BrandMark size={36} />
+            <BrandMark />
           </Link>
           <div className="min-w-0">
             <p className="truncate text-sm text-muted">
