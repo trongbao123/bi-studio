@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fluxSize } from "./images";
+import { fluxSize, preferRoute } from "./images";
 
 describe("fluxSize", () => {
   it("giữ đúng khung video dài / Short (bội số 64)", () => {
@@ -27,5 +27,19 @@ describe("ảnh bị chặn kiểm duyệt", () => {
     expect(p).toContain("giant toad");
     expect(p).toContain("glowing green poison mist");
     expect(p).toContain("no blood");
+  });
+});
+
+describe("preferRoute", () => {
+  const list = [
+    { provider: "codex" as const, model: "" },
+    { provider: "grok" as const, model: "" },
+    { provider: "gemini" as const, model: "" },
+  ];
+  it("đưa AI ưu tiên lên đầu, giữ thứ tự còn lại", () =>
+    expect(preferRoute(list, "grok").map((r) => r.provider)).toEqual(["grok", "codex", "gemini"]));
+  it("không có trong danh sách hoặc không ưu tiên → giữ nguyên", () => {
+    expect(preferRoute(list, "openai")).toBe(list);
+    expect(preferRoute(list, undefined)).toBe(list);
   });
 });

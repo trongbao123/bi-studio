@@ -6,6 +6,7 @@ export const SECRET_KEYS: SecretKey[] = [
   // Gói Pro/Plus qua CLI — không tốn credit API, chạy trong job GitHub Actions. Lấy bằng `node scripts/ai-login.mjs`.
   { env: "CLAUDE_CODE_OAUTH_TOKEN", label: "Claude — gói Pro (không tốn credit)", group: "ai", brand: "claude", help: "Máy bạn: node scripts/ai-login.mjs claude → dán token sk-ant-oat…" },
   { env: "CODEX_AUTH_JSON", label: "ChatGPT — gói Plus (không tốn credit)", group: "ai", brand: "openai", help: "Máy bạn: node scripts/ai-login.mjs codex → dán (đã copy sẵn)" },
+  { env: "GROK_AUTH_JSON", label: "Grok — gói SuperGrok (vẽ ảnh, không tốn credit)", group: "ai", help: "Máy bạn: python -m grokcli login → dán nội dung ~/.config/grokcli/auth.json" },
   { env: "GEMINI_OAUTH_CREDS", label: "Gemini — gói Google (không tốn credit)", group: "ai", brand: "gemini", help: "Máy bạn: node scripts/ai-login.mjs gemini → dán (đã copy sẵn)" },
   { env: "ANTHROPIC_API_KEY", label: "Claude API (trả theo lượng dùng)", group: "ai", brand: "claude", help: "console.anthropic.com → API Keys" },
   { env: "OPENAI_API_KEY", label: "ChatGPT API (trả theo lượng dùng)", group: "ai", brand: "openai", help: "platform.openai.com → API keys" },

@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { cliReady, codexImage } from "@/lib/ai/cli";
+import { GrokContentFilteredError, grokImage, grokNeedsRefresh, parseGrokAuth } from "@/lib/ai/grok";
 import { saveSecret } from "@/lib/secrets";
 import { ART_STYLE } from "./prompts";
 import { recordUsage } from "@/lib/ai/usage";
@@ -52,8 +53,17 @@ async function saveImage(file: string, buf: Buffer) {
   }
 }
 
-/** `refs`: ảnh tham chiếu nhân vật — chỉ Codex dùng (AI vẽ khác bỏ qua). */
-type DrawOpts = { width: number; height: number; seed: number; refs?: string[] };
+/**
+ * `refs`: ảnh tham chiếu nhân vật — chỉ Codex dùng (AI vẽ khác bỏ qua).
+ * `prefer`: AI vẽ thử TRƯỚC cho ảnh này nếu đang có (vd kênh lịch sử: Grok), các AI còn lại giữ thứ tự cài đặt làm dự phòng.
+ */
+type DrawOpts = { width: number; height: number; seed: number; refs?: string[]; prefer?: ImageProviderId };
+
+/** Đưa AI vẽ `prefer` lên đầu danh sách (nếu có trong danh sách); không có thì giữ nguyên. */
+export function preferRoute(list: ImageRoute[], prefer: ImageProviderId | undefined): ImageRoute[] {
+  const first = list.find((r) => r.provider === prefer);
+  return first ? [first, ...list.filter((r) => r !== first)] : list;
+}
 
 /** Có key cho AI vẽ này không (Cloudflare không token thì vẫn chạy bằng Pollinations). */
 const hasKey = (p: ImageProviderId) =>
@@ -75,6 +85,8 @@ export async function imageRouting(): Promise<ImageRoute[]> {
   const list = normalizeImageRouting(raw).filter((r) => hasKey(r.provider) && (allowFlux || !isFlux(r.provider)));
   // Có gói ChatGPT Plus (Codex) mà chưa xếp → đưa lên đầu: ảnh đẹp nhất, không tốn tiền; hết lượt gói thì sang AI sau.
   if (hasKey("codex") && !list.some((r) => r.provider === "codex")) list.unshift({ provider: "codex", model: "" });
+  // Có gói SuperGrok mà chưa xếp → đứng ngay sau Codex: GPT hết lượt thì Grok vẽ thay, không phải lùi về thẻ chữ.
+  if (hasKey("grok") && !list.some((r) => r.provider === "grok")) list.splice(list.findIndex((r) => r.provider === "codex") + 1, 0, { provider: "grok", model: "" });
   // Có key DeepInfra mà chưa xếp vào danh sách → tự thêm cuối làm dự phòng (Cloudflare free hết quota thì vẽ tiếp, khỏi chờ 7h sáng).
   if (allowFlux && hasKey("deepinfra") && !list.some((r) => r.provider === "deepinfra")) list.push({ provider: "deepinfra", model: "" });
   routes = list.length ? list : [{ provider: allowFlux ? "cloudflare" : "codex", model: "" }];
@@ -172,18 +184,71 @@ async function codexDraw(prompt: string, outFile: string, model: string, opts: D
   }
 }
 
+/**
+ * Làm mới token Grok chỉ MỘT lượt một lúc (giống Codex): nhiều cảnh vẽ song song cùng refresh bằng một refresh token
+ * thì xAI có thể thu hồi token cũ. Lượt sau đọc lại GROK_AUTH_JSON (đã được saveSecret cập nhật) nên dùng token mới.
+ */
+let grokGate: Promise<unknown> = Promise.resolve();
+async function withGrokAuth<T>(fn: (auth: string) => Promise<T>): Promise<T> {
+  await grokGate.catch(() => {});
+  const fresh = (() => {
+    try {
+      return !grokNeedsRefresh(parseGrokAuth(process.env.GROK_AUTH_JSON ?? ""));
+    } catch {
+      return false;
+    }
+  })();
+  // Token còn hạn: vẽ song song như thường. Sắp hết hạn: chỉ lượt này chạy (và làm mới), các lượt sau chờ.
+  if (fresh) return fn(process.env.GROK_AUTH_JSON!);
+  const run = grokGate.catch(() => {}).then(() => fn(process.env.GROK_AUTH_JSON!));
+  grokGate = run;
+  return run;
+}
+
+async function grokDraw(prompt: string, outFile: string, model: string, opts: DrawOpts) {
+  const draw = (p: string) =>
+    withGrokAuth((authJson) =>
+      grokImage({
+        authJson,
+        prompt: p,
+        aspect: aspect(opts),
+        model,
+        onRefresh: async (fresh) => {
+          process.env.GROK_AUTH_JSON = fresh;
+          await saveSecret("GROK_AUTH_JSON", fresh).catch((e: unknown) => console.warn("⚠ Không lưu được token Grok mới:", e instanceof Error ? e.message : e));
+        },
+      }),
+    );
+  try {
+    let buf: Buffer;
+    try {
+      buf = await draw(prompt);
+    } catch (e) {
+      if (!(e instanceof GrokContentFilteredError)) throw e;
+      console.warn("⚠ Ảnh bị Grok chặn kiểm duyệt — vẽ lại bằng prompt dịu hơn");
+      buf = await draw(softenPrompt(prompt));
+    }
+    await saveImage(outFile, buf);
+    void recordUsage(model, false);
+  } catch (e) {
+    if (e instanceof QuotaExhaustedError) void recordUsage(model, true);
+    throw e;
+  }
+}
+
 const inflight = new Map<string, Promise<string | undefined>>();
 
 async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promise<string | undefined> {
   if (await validImage(outFile)) return undefined;
   await rm(outFile, { force: true });
-  const list = await imageRouting();
+  const drawRoutes = preferRoute(await imageRouting(), opts.prefer);
   let quota = 0;
   let last: unknown;
-  for (const r of list) {
+  for (const r of drawRoutes) {
     try {
       const model = r.model || DEFAULT_IMAGE_MODEL[r.provider];
       if (r.provider === "codex") await codexDraw(prompt, outFile, model, opts);
+      else if (r.provider === "grok") await grokDraw(prompt, outFile, model, opts);
       else if (r.provider === "gemini") await geminiImage(prompt, outFile, model, opts);
       else if (r.provider === "openai") await openaiImage(prompt, outFile, model, opts);
       else if (r.provider === "deepinfra") await deepinfraFlux(prompt, outFile, model, opts);
@@ -196,10 +261,10 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
     } catch (e) {
       last = e;
       if (e instanceof QuotaExhaustedError) quota++;
-      if (list.length > 1) console.warn(`⚠ Vẽ ảnh bằng ${r.provider} lỗi, thử AI vẽ kế tiếp:`, e instanceof Error ? e.message.slice(0, 200) : e);
+      if (drawRoutes.length > 1) console.warn(`⚠ Vẽ ảnh bằng ${r.provider} lỗi, thử AI vẽ kế tiếp:`, e instanceof Error ? e.message.slice(0, 200) : e);
     }
   }
-  if (quota === list.length) throw last;
+  if (quota === drawRoutes.length) throw last;
   throw last instanceof Error ? last : new Error(String(last));
 }
 
