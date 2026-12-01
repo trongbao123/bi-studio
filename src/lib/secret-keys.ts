@@ -10,6 +10,7 @@ export const SECRET_KEYS: SecretKey[] = [
   { env: "ANTHROPIC_API_KEY", label: "Claude API (trả theo lượng dùng)", group: "ai", brand: "claude", help: "console.anthropic.com → API Keys" },
   { env: "OPENAI_API_KEY", label: "ChatGPT API (trả theo lượng dùng)", group: "ai", brand: "openai", help: "platform.openai.com → API keys" },
   { env: "GEMINI_API_KEY", label: "Gemini API (free có giới hạn)", group: "ai", brand: "gemini", help: "aistudio.google.com → Get API key" },
+  { env: "OPENROUTER_API_KEY", label: "OpenRouter (Gemma free, dự phòng viết truyện)", group: "ai", brand: "gemini", help: "openrouter.ai → Keys · model free 50 lượt/ngày (nạp ≥10 USD: 1000)" },
   { env: "VIDIQ_API_KEY", label: "vidIQ", group: "service", help: "app.vidiq.com → Account Settings → MCP" },
   { env: "DEEPINFRA_API_KEY", label: "DeepInfra (vẽ ảnh dự phòng)", group: "service", help: "deepinfra.com → Dashboard → API Keys · ~0,002 USD/ảnh FLUX" },
   { env: "CLOUDFLARE_API_TOKEN", label: "Cloudflare token", group: "service", brand: "cloudflare", help: "dash.cloudflare.com → API Tokens (quyền Workers AI)" },

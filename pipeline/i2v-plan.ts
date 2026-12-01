@@ -161,8 +161,8 @@ export const motionPrompt = (motion: string) => `${motion.trim().replace(/[.\s]+
 /** Slug (a-z0-9-) hợp lệ cho dataset/kernel Kaggle. */
 export const kaggleSlug = (kind: "data" | "run", videoId: number, stamp: number) => `mts-i2v-${kind}-${videoId}-${stamp.toString(36)}`;
 
-/** Thân yêu cầu `POST /api/v1/kernels/push` (GPU + internet bật, script 1 file, dataset ảnh gắn vào). */
-export function kernelPushBody(o: { username: string; slug: string; title: string; script: string; datasetSlug: string; timeoutSeconds: number }) {
+/** Thân yêu cầu `POST /api/v1/kernels/push` (GPU bật trừ khi `gpu: false`, internet bật, script 1 file, dataset ảnh gắn vào). */
+export function kernelPushBody(o: { username: string; slug: string; title: string; script: string; datasetSlug: string; timeoutSeconds: number; gpu?: boolean }) {
   return {
     slug: `${o.username}/${o.slug}`,
     newTitle: o.title,
@@ -170,7 +170,7 @@ export function kernelPushBody(o: { username: string; slug: string; title: strin
     language: "python",
     kernelType: "script",
     isPrivate: true,
-    enableGpu: true,
+    enableGpu: o.gpu ?? true,
     enableTpu: false,
     enableInternet: true,
     datasetDataSources: [`${o.username}/${o.datasetSlug}`],

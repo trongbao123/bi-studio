@@ -17,7 +17,7 @@ import { historyAudioArgs, musicPlan } from "./history-audio";
 import { coldOpenShots, renderColdOpen } from "./history-coldopen";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
-import { isEngineUnavailable, narrate, narratorEngines, type Narration } from "./render";
+import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
 import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { renderMapScene } from "./scene-map";
@@ -300,11 +300,16 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl(), updatedAt: new Date() }).where(eq(videos.id, videoId));
   const log = (text: string) => console.log(`  ${text}`);
 
-  const narration = await narrateHistory(chapter.content, dir, await loadNarrators(chapter.seriesId));
-  log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
-  const sources = dossierText(chapter.dossier);
+  const narrators = await loadNarrators(chapter.seriesId);
+  // TTS_HOST=kaggle: giọng đọc trên Kaggle chạy song song với đạo diễn cảnh (LLM, chỉ cần kịch bản — không cần giọng).
+  const kaggleTts = prefetchNarration({ engines: narratorEngines({ life: false, history: true, voice: "", narrators }), text: chapter.content, dir });
   const setting = historySetting({ title: chapter.title, outline: chapter.outline, dossierLead: chapter.dossier.sources[0]?.text });
-  const scenes = await directScript(textProvider(), chapter.content, sources, setting);
+  const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier), setting);
+  directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
+  await kaggleTts?.join();
+  const narration = await narrateHistory(chapter.content, dir, narrators);
+  log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
+  const scenes = await directing;
   const shots = scenesToShots(scenes, narration.cues, narration.seconds);
   log(`Đạo diễn ${shots.length} cảnh`);
 

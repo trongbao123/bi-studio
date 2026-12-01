@@ -4,6 +4,7 @@ import { appSettings } from "@/db/schema";
 import { AnthropicProvider } from "./anthropic";
 import { GeminiProvider, QuotaExhaustedError } from "./gemini";
 import { OpenAIProvider } from "./openai";
+import { OpenRouterProvider } from "./openrouter";
 import { CliProvider, cliReady, type CliKind } from "./cli";
 import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
@@ -45,6 +46,7 @@ export function providerFor(route: Route): TextProvider {
     if (cli) p = new CliProvider(cli, key, model, (fresh) => saveSecret(env, fresh));
     else if (route.provider === "anthropic") p = new AnthropicProvider(key, model);
     else if (route.provider === "openai") p = new OpenAIProvider(key, model);
+    else if (route.provider === "openrouter") p = new OpenRouterProvider(key, model);
     else p = new GeminiProvider(key, model ? { quality: [model], cheap: [model] } : { quality: GEMINI_QUALITY, cheap: GEMINI_CHEAP });
     cache.set(id, p);
   }

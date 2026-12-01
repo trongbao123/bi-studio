@@ -1,0 +1,218 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const kaggle = vi.hoisted(() => ({
+  createDataset: vi.fn(),
+  deleteDataset: vi.fn(),
+  downloadTo: vi.fn(),
+  gpuQuota: vi.fn(),
+  kernelOutput: vi.fn(),
+  pushKernel: vi.fn(),
+  recordGpuUsage: vi.fn(),
+  waitKernel: vi.fn(),
+}));
+vi.mock("./kaggle", () => ({ ...kaggle, kaggleAuth: () => ({ username: "u", token: "t" }), KERNEL_TIMEOUT_MINUTES: 60 }));
+const probe = vi.hoisted(() => ({ duration: vi.fn() }));
+vi.mock("./ffmpeg", () => probe);
+
+import { chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
+import { markTts } from "./tts-cache";
+
+const VOICE = "vieneu-Đức Trí";
+const NARRATOR = "Đức Trí";
+/** ~12.000 ký tự → 3+ đoạn (trần 4.000 ký tự/đoạn). */
+const TEXT = Array.from({ length: 220 }, (_, n) => `Đây là câu số ${n} của truyện, đủ dài để gom vào một đoạn đọc.`).join(" ");
+
+let dir: string;
+const request = (gpu = true) => ({ text: TEXT, dir, voice: VOICE, narrator: NARRATOR, gpu });
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "tts-kaggle-"));
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  kaggle.createDataset.mockResolvedValue(undefined);
+  kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-tts-run-x");
+  kaggle.gpuQuota.mockResolvedValue({ usedSeconds: 0, totalSeconds: 108_000 });
+  kaggle.waitKernel.mockResolvedValue({ phase: "done", message: "" });
+  kaggle.downloadTo.mockImplementation(async (_url: string, file: string) => writeFile(file, "RIFF"));
+  probe.duration.mockImplementation(async () => 250);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  Object.values(kaggle).forEach((m) => m.mockReset());
+});
+
+describe("TTS_HOST", () => {
+  it("chỉ nhận kaggle / kaggle-cpu; còn lại là local", () => {
+    expect(ttsHost({ TTS_HOST: "kaggle" })).toBe("kaggle");
+    expect(ttsHost({ TTS_HOST: " Kaggle-CPU " })).toBe("kaggle-cpu");
+    expect(ttsHost({ TTS_HOST: "" })).toBe("local");
+    expect(ttsHost({ TTS_HOST: "oracle" })).toBe("local");
+    expect(ttsHost({})).toBe("local");
+  });
+
+  it("chỉ prefetch khi bộ máy đầu là VieNeu đọc liền mạch", () => {
+    const vieneu = { name: "VieNeu", natural: true };
+    expect(kaggleTtsEngine([vieneu, { name: "ivoi" }], "kaggle")).toBe(vieneu);
+    expect(kaggleTtsEngine([vieneu], "local")).toBeNull();
+    expect(kaggleTtsEngine([{ name: "ivoi" }], "kaggle")).toBeNull();
+    expect(kaggleTtsEngine([], "kaggle-cpu")).toBeNull();
+  });
+});
+
+describe("ước tính + quota", () => {
+  it("69.000 ký tự (~90 phút) ≈ 18 phút GPU; CPU cần hạn kernel dài hơn GPU", () => {
+    expect(estimateGpuMinutes(69_000)).toBe(18);
+    expect(kernelTimeoutMinutes(69_000, true)).toBe(60);
+    expect(kernelTimeoutMinutes(69_000, false)).toBeGreaterThan(120);
+    expect(kernelTimeoutMinutes(69_000, false)).toBeLessThanOrEqual(540);
+  });
+
+  it("quota còn < 1,5× ước tính thì không đẩy; không biết quota thì vẫn đẩy", () => {
+    const quota = (remainingMinutes: number) => ({ usedSeconds: 108_000 - remainingMinutes * 60, totalSeconds: 108_000 });
+    expect(quotaAllows(quota(25), 17)).toBe(false);
+    expect(quotaAllows(quota(26), 17)).toBe(true);
+    expect(quotaAllows(null, 17)).toBe(true);
+  });
+
+  it("file tải về quá ngắn/quá dài so với số ký tự là hỏng", () => {
+    expect(plausibleSeconds(312, 4000)).toBe(true);
+    expect(plausibleSeconds(2, 4000)).toBe(false);
+    expect(plausibleSeconds(4000, 4000)).toBe(false);
+  });
+});
+
+describe("startKaggleTts", () => {
+  it("đặt tên file cache đúng như narrate() (tts-<giọng không dấu>-NNN.wav)", () => {
+    const chunks = chunksOf({ text: TEXT, dir, voice: VOICE });
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    expect(path.basename(chunks[1].file)).toBe("tts-vieneu-Duc_Tri-001.wav");
+  });
+
+  it("chỉ đẩy đoạn CHƯA cache, giọng/chỉ số nằm trong JSON, kernel GPU; ghi session", async () => {
+    const [first, second] = chunksOf({ text: TEXT, dir, voice: VOICE });
+    await writeFile(first.file, "RIFF");
+    await markTts(first.file, first.text);
+    await writeFile(second.file, "RIFF"); // chưa có dấu văn bản → coi là cache cũ, giữ nguyên (cùng luật dropStaleTts)
+    let jobs: { voice: string; device: string; items: { i: number }[] } | null = null;
+    kaggle.createDataset.mockImplementation(async (_a, o: { files: { name: string; path: string }[] }) => {
+      jobs = JSON.parse(await readFile(o.files.find((f) => f.name === "jobs.json")!.path, "utf8"));
+    });
+
+    const session = await startKaggleTts(request());
+
+    expect(session).not.toBeNull();
+    expect(jobs).toMatchObject({ voice: NARRATOR, device: "cuda" });
+    expect(jobs!.items.map((x) => x.i)).not.toContain(0);
+    expect(jobs!.items.map((x) => x.i)).not.toContain(1);
+    expect(kaggle.pushKernel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gpu: true }));
+    expect(session!.indices).toEqual(jobs!.items.map((x) => x.i));
+    expect(existsSync(path.join(dir, "kaggle-tts.json"))).toBe(true);
+  });
+
+  it("đoạn cache có văn bản cũ khác thì xoá (cả bản -x1.2) và nhờ Kaggle đọc lại", async () => {
+    const [first] = chunksOf({ text: TEXT, dir, voice: VOICE });
+    const fast = first.file.replace(/\.wav$/, "-x1.2.wav");
+    await writeFile(first.file, "old");
+    await writeFile(fast, "old");
+    await markTts(first.file, "văn bản cũ");
+
+    const session = await startKaggleTts(request());
+
+    expect(session!.indices).toContain(0);
+    expect(existsSync(first.file)).toBe(false);
+    expect(existsSync(fast)).toBe(false);
+  });
+
+  it("chạy lại khi phiên đang chờ thì dùng lại kernel, KHÔNG đẩy mới", async () => {
+    const first = await startKaggleTts(request());
+    const again = await startKaggleTts(request());
+    expect(again?.kernelSlug).toBe(first?.kernelSlug);
+    expect(kaggle.createDataset).toHaveBeenCalledTimes(1);
+    expect(kaggle.pushKernel).toHaveBeenCalledTimes(1);
+  });
+
+  it("quota GPU không đủ thì không đẩy, trả null", async () => {
+    kaggle.gpuQuota.mockResolvedValue({ usedSeconds: 107_900, totalSeconds: 108_000 });
+    expect(await startKaggleTts(request())).toBeNull();
+    expect(kaggle.createDataset).not.toHaveBeenCalled();
+  });
+
+  it("kaggle-cpu không kiểm quota GPU và đẩy kernel không GPU", async () => {
+    kaggle.gpuQuota.mockResolvedValue({ usedSeconds: 108_000, totalSeconds: 108_000 });
+    await startKaggleTts(request(false));
+    expect(kaggle.gpuQuota).not.toHaveBeenCalled();
+    expect(kaggle.pushKernel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gpu: false }));
+  });
+
+  it("lỗi Kaggle không ném: trả null và dọn dataset", async () => {
+    kaggle.pushKernel.mockRejectedValue(new Error("Kaggle kernels/push 500"));
+    await expect(startKaggleTts(request())).resolves.toBeNull();
+    expect(kaggle.deleteDataset).toHaveBeenCalled();
+  });
+});
+
+describe("finishKaggleTts", () => {
+  const outputFor = (indices: number[]) => ({ files: indices.map((i) => ({ fileName: `tts-${String(i).padStart(3, "0")}.wav`, url: `https://k/${i}` })), log: "" });
+
+  it("tải về đúng tên cache + markTts + ghi giờ GPU; dọn dataset", async () => {
+    const session = (await startKaggleTts(request()))!;
+    kaggle.kernelOutput.mockResolvedValue(outputFor(session.indices));
+
+    const outcome = await finishKaggleTts({ ...request(), session });
+
+    expect(outcome).toMatchObject({ downloaded: session.indices.length, requested: session.indices.length, reason: null });
+    for (const chunk of chunksOf({ text: TEXT, dir, voice: VOICE })) {
+      expect(existsSync(chunk.file)).toBe(true);
+      expect(await readFile(`${chunk.file}.txt`, "utf8")).toBe(chunk.text);
+    }
+    expect(kaggle.recordGpuUsage).toHaveBeenCalledTimes(1);
+    expect(kaggle.deleteDataset).toHaveBeenCalled();
+    expect(JSON.parse(await readFile(path.join(dir, "kaggle-tts.json"), "utf8")).state).toBe("done");
+  });
+
+  it("kernel chết dở: lấy đoạn đã xong, báo thiếu đoạn còn lại, không ném", async () => {
+    const session = (await startKaggleTts(request()))!;
+    kaggle.waitKernel.mockResolvedValue({ phase: "failed", message: "OOM" });
+    kaggle.kernelOutput.mockResolvedValue(outputFor(session.indices.slice(0, 1)));
+
+    const outcome = await finishKaggleTts({ ...request(), session });
+
+    expect(outcome.downloaded).toBe(1);
+    expect(outcome.reason).toContain("thiếu");
+    expect(existsSync(chunksOf({ text: TEXT, dir, voice: VOICE })[session.indices[1]].file)).toBe(false);
+  });
+
+  it("file có độ dài bất thường bị bỏ (narrate() sẽ đọc local) và không để lại file dở", async () => {
+    const session = (await startKaggleTts(request()))!;
+    kaggle.kernelOutput.mockResolvedValue(outputFor(session.indices));
+    probe.duration.mockResolvedValue(1);
+
+    const outcome = await finishKaggleTts({ ...request(), session });
+
+    expect(outcome.downloaded).toBe(0);
+    const [first] = chunksOf({ text: TEXT, dir, voice: VOICE });
+    expect(existsSync(first.file)).toBe(false);
+    expect(existsSync(`${first.file}.kaggle.wav`)).toBe(false);
+  });
+
+  it("quá hạn chờ hoặc Kaggle ném lỗi thì trả lý do, không ném", async () => {
+    const session = (await startKaggleTts(request()))!;
+    kaggle.waitKernel.mockResolvedValue({ phase: "timeout", message: "" });
+    expect((await finishKaggleTts({ ...request(), session })).reason).toContain("quá hạn");
+    kaggle.waitKernel.mockRejectedValue(new Error("mạng"));
+    expect((await finishKaggleTts({ ...request(), session })).reason).toContain("mạng");
+  });
+
+  it("prefetch: join nhiều lần chỉ chờ/tải một lần", async () => {
+    kaggle.kernelOutput.mockImplementation(async () => outputFor([0, 1, 2, 3, 4, 5]));
+    const { text, dir: d, voice, narrator } = request();
+    const prefetch = prefetchKaggleTts({ text, dir: d, voice, narrator }, "kaggle");
+    const [a, b] = await Promise.all([prefetch.join(), prefetch.join()]);
+    expect(a).toBe(b);
+    expect(kaggle.waitKernel).toHaveBeenCalledTimes(1);
+  });
+});

@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { enrichDescription, segmentsFromCues } from "./description";
 import { playlistUrl, seriesPlaylist } from "./playlist";
-import { access, copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { and, eq, lt, or, sql } from "drizzle-orm";
@@ -29,7 +29,8 @@ import { freshInsights, loadTrends, seoHints } from "@/lib/trends";
 import { metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
-import { dropStaleTts, markTts } from "./tts-cache";
+import { dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
+import { kaggleTtsEngine, prefetchKaggleTts, ttsHost } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots, shortSceneCount } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
@@ -42,7 +43,9 @@ import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
-import { cuesForChunk, cuesForSegment, packChunks, parseSilenceMids, sentences, snapToSentences, titleCardFilter, toAss, type Cue } from "./text";
+import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
+import { buildTimeline, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame } from "./render-timeline";
+import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
 import { narratorFor, type NarratorChoice } from "@/lib/tts/vieneu-voices";
@@ -55,7 +58,9 @@ const FONT_DIR = "pipeline/fonts";
 export const FONT = `${FONT_DIR}/BeVietnamPro-Bold.ttf`;
 /** Máy local thiếu libass/drawtext thì đặt BURN_TEXT=0 để test phần còn lại. */
 export const BURN_TEXT = process.env.BURN_TEXT !== "0";
-const FPS = 30;
+const MS_PER_SECOND = 1000;
+/** Số giây (1 số lẻ) kể từ mốc `startMs` — dùng cho log `⏱ <bước> <giây>`. */
+const secondsSince = (startMs: number) => ((Date.now() - startMs) / MS_PER_SECOND).toFixed(1);
 /** Parallax 2.5D mặc định TẮT (bản zoompan 2× bị giật); bật bằng PARALLAX=1 khi đã có đường dựng sub-pixel mượt. */
 const PARALLAX_ENABLED = process.env.PARALLAX === "1";
 
@@ -73,8 +78,6 @@ async function cached<T>(file: string, make: () => Promise<T>): Promise<T> {
   return value;
 }
 
-const MAX_TTS_CHARS = 4000;
-const ttsChunks = (text: string) => packChunks(sentences(text), MAX_TTS_CHARS);
 
 /** Đọc toàn bộ văn bản thành 1 file WAV + cue phụ đề. File cache có tên giọng: đổi giọng thì đọc lại. */
 /** Hệ số tốc độ đọc (1 = giữ nguyên giọng TTS). Đo chương 19: 195 âm tiết/phút → ×1,2 ≈ 234. */
@@ -84,7 +87,7 @@ export const NARRATION_TEMPO = Number(process.env.NARRATION_TEMPO ?? 1.2);
 export async function narrate(text: string, dir: string, voice: string, onChunk?: (i: number, total: number) => void, cueChars = 70, tempo = NARRATION_TEMPO): Promise<Narration> {
   const chunks = ttsChunks(text);
   const files = await pool(chunks, 3, async (chunk, i) => {
-    const f = path.join(dir, `tts-${fileSafe(voice)}-${String(i).padStart(3, "0")}.wav`);
+    const f = ttsChunkFile(dir, voice, i);
     const fast = f.replace(/\.wav$/, `-x${tempo}.wav`);
     const said = chunk.join(" ");
     // Văn bản đoạn đổi so với lần đọc trước (cache) thì đọc lại — tránh audio cũ + phụ đề chữ mới (tts-cache.ts).
@@ -187,8 +190,6 @@ export function cueTextBetween(cues: Cue[], start: number, end: number) {
   return cues.filter((c) => c.start < end && c.end > start).map((c) => c.text).join(" ");
 }
 
-const FADE = 0.8;
-
 /** Thể loại bộ truyện + giọng đã chọn, để suy ra giọng người dẫn. */
 type NarratorPick = { life: boolean; history: boolean; voice: string; /** Người kể VieNeu chủ kênh chọn cho bộ; thiếu ô nào dùng hằng mặc định. */ narrators?: NarratorChoice };
 
@@ -200,9 +201,7 @@ type NarratorPick = { life: boolean; history: boolean; voice: string; /** Ngư�
  */
 export type TtsEngine = { name: string; prefix: string; narrator: string; voices: VoiceTable; maxChars: number; natural?: boolean };
 
-/** Tên file an toàn cho giọng có dấu/khoảng trắng ("vieneu-Đức Trí" → "vieneu-Duc_Tri"); tên ivoi/Gemini giữ nguyên. */
-export const fileSafe = (voice: string) =>
-  voice.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^\w-]/g, "_");
+export { fileSafe, ttsChunks };
 
 /** Giọng người kể của một bộ máy đọc cho từng trường hợp. */
 type NarratorVoices = { history: string; female: string; male: string };
@@ -240,6 +239,19 @@ export function narratorEngines({ life, history, voice, narrators }: NarratorPic
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
   return engines;
+}
+
+export type NarrationPrefetch = { engines: TtsEngine[]; text: string; dir: string };
+
+/**
+ * TTS_HOST=kaggle|kaggle-cpu và bộ máy đầu là VieNeu đọc liền mạch → đẩy các đoạn chưa cache lên Kaggle NGAY (gọi trước bước LLM);
+ * `join()` chờ + tải về cache ngay trước narrate(). Không thoả điều kiện → null (đọc local như cũ).
+ */
+export function prefetchNarration(o: NarrationPrefetch) {
+  const host = ttsHost();
+  const engine = kaggleTtsEngine(o.engines, host);
+  if (!engine || host === "local") return null;
+  return prefetchKaggleTts({ text: o.text, dir: o.dir, voice: `${engine.prefix}${engine.narrator}`, narrator: engine.narrator }, host);
 }
 
 /** Mã bộ máy ghi vào VideoMeta.ttsEngine; không có bộ máy ngoài (null) = Gemini. */
@@ -306,11 +318,6 @@ async function rerenderNow(videoId: number) {
 
 /** Pollinations không key có logo ở đáy ảnh → cắt 7%. Ảnh Cloudflare sạch, không cần. */
 export const LOGO_CROP = process.env.CLOUDFLARE_API_TOKEN ? "" : "crop=iw:ih*0.93:0:0,";
-const SHOT_SECONDS = 10;
-/** Cảnh hành động chỉ cắt nhanh hơn (không rung, không chớp — người xem thấy khó chịu). */
-const ACTION_SHOT_SECONDS = 5;
-const MOTIONS = ["in", "left", "out", "right", "up", "in"] as const;
-type Motion = (typeof MOTIONS)[number];
 
 /**
  * Vẽ ảnh cảnh `i`. Một cảnh vẽ hỏng (Codex "I can't generate the image in this turn", lỗi mạng…) không được làm hỏng
@@ -360,8 +367,7 @@ function motionExpr(m: Motion, frames: number) {
   }
 }
 
-/** Khung máy ảo trên cùng 1 ảnh (phần trăm cạnh ảnh): toàn → trung → cận (mặt thường ở nửa trên, giữa) → trung lệch. */
-export type ShotFrame = { x: number; y: number; w: number };
+export type { ShotFrame };
 export const LIFE_FRAMES: ShotFrame[] = [
   { x: 0, y: 0, w: 1 },
   { x: 0.12, y: 0.04, w: 0.76 },
@@ -370,12 +376,6 @@ export const LIFE_FRAMES: ShotFrame[] = [
 ];
 /** Chuyện đời: ~8 giây cắt 1 lần (kênh mẫu chủ kênh gửi 20/11/2026 cắt 8–9 giây; trước đây 1 ảnh đứng 75 giây → "như cứt"). */
 export const LIFE_SHOT_SECONDS = 8;
-/** Cắt giữa các khung của CÙNG 1 ảnh: chuyển rất nhanh (gần như cắt thẳng); đổi ảnh vẫn crossfade FADE. */
-const QUICK_CUT = 0.2;
-
-/** Zoom tối đa của chuyển động máy quay — thấp để không phóng ảnh nguồn (chỉ ~1MP) quá tay gây mờ. */
-const ZOOM = 0.06;
-
 /**
  * Ảnh → 1 cảnh có chuyển động máy quay. Phóng ảnh lên 2× khung ra (lanczos + làm nét) rồi mới zoompan:
  * zoompan làm tròn toạ độ theo pixel nguồn, nguồn 4K thì mỗi bước chỉ còn ½ pixel ở 1080p → hết rung.
@@ -467,7 +467,89 @@ export async function crossfadeGroup(clips: { file: string; seconds: number; fad
   await ffmpeg([...inputs, "-filter_complex", graph.slice(0, -1), "-map", "[v]", "-c:v", "libx264", "-preset", "superfast", "-crf", "18", out]);
 }
 
-export async function buildVideo(opts: {
+/** Âm lượng nhạc nền mặc định: bài nhạc / nền ambient tự tạo. */
+const MUSIC_GAIN = 0.28;
+const AMBIENT_MUSIC_GAIN = 0.4;
+/** Số ảnh vẽ song song khi dựng trên Kaggle (cùng mức pool shot của đường ffmpeg). */
+const IMAGE_PARALLEL = 4;
+
+type SoundtrackOptions = { dir: string; noMusic?: boolean; music?: string | null; musicGain?: number; duck?: boolean; sfx?: string | null };
+
+/**
+ * Đồ thị trộn tiếng: giọng (input `voice`) + nhạc nền (có ducking) + tiếng hiệu ứng. Trả các input phụ (đặt SAU input giọng),
+ * đồ thị lọc (không có khi chỉ giọng) và nhãn luồng tiếng ra. Dùng chung pass cuối ffmpeg và bước trộn m4a cho Kaggle.
+ */
+async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ inputs: string[]; filter: string | null; label: string }> {
+  if (o.noMusic) {
+    // Tiếng hiệu ứng (intro): trộn thẳng ở SFX_GAIN như bên chương tĩnh.
+    if (!o.sfx) return { inputs: [], filter: null, label: `${voice}:a` };
+    return { inputs: ["-i", o.sfx], filter: `[${voice + 1}:a]volume=${SFX_GAIN}[sx];[${voice}:a][sx]amix=inputs=2:duration=first:normalize=0[a]`, label: "[a]" };
+  }
+  const music = o.music ?? (await ambientBed(o.dir));
+  const gain = o.musicGain ?? (music.endsWith("ambient.wav") ? AMBIENT_MUSIC_GAIN : MUSIC_GAIN);
+  // Ducking: giọng làm tín hiệu điều khiển nén nhạc (sidechain) — nhạc lùi xuống khi kể, dâng lên ở chỗ ngừng.
+  const split = o.duck ? `[${voice}:a]asplit=2[v][vs];` : "";
+  const bed = o.duck
+    ? `[${voice + 1}:a]volume=${gain}[m0];[m0][vs]sidechaincompress=threshold=0.02:ratio=4:attack=80:release=900[m];`
+    : `[${voice + 1}:a]volume=${gain}[m];`;
+  const v = o.duck ? "[v]" : `[${voice}:a]`;
+  const mix = o.sfx ? `[${voice + 2}:a]volume=${SFX_GAIN}[sx];${v}[m][sx]amix=inputs=3:duration=first:normalize=0[a]` : `${v}[m]amix=inputs=2:duration=first:normalize=0[a]`;
+  return { inputs: ["-stream_loop", "-1", "-i", music, ...(o.sfx ? ["-i", o.sfx] : [])], filter: split + bed + mix, label: "[a]" };
+}
+
+/** Trộn giọng + nhạc + hiệu ứng thành 1 file m4a (aac 160k, đúng như pass cuối) để đẩy lên Kaggle (~110 MB/90 phút thay vì WAV ~1 GB). */
+async function mixSoundtrack(o: SoundtrackOptions & { voiceFile: string; out: string }) {
+  const { inputs, filter, label } = await soundtrackGraph(o, 0);
+  await once(o.out, (tmp) => ffmpeg(["-i", o.voiceFile, ...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", label, "-vn", "-c:a", "aac", "-b:a", "160k", "-f", "ipod", tmp]));
+}
+
+type BuildOptions = Parameters<typeof buildVideo>[0];
+
+/**
+ * RENDER_ENGINE=kaggle: vẽ HẾT ảnh trước → trộn tiếng m4a → Kaggle tự sinh khung bằng torch (máy quay, crossfade, eq/vignette, phụ đề) và
+ * mã hoá NVENC. Không dựng từng cảnh bằng zoompan ở runner. Lỗi thì ném (buildVideo quyết định rơi về ffmpeg hay xếp hàng).
+ */
+type KaggleBuildRequest = { opts: BuildOptions; q: Quality; shots: ReturnType<typeof planLongShots>; draw: (i: number, img: string) => Promise<void> };
+
+async function buildOnKaggle(o: KaggleBuildRequest): Promise<{ out: string }> {
+  const { opts, q, shots, draw } = o;
+  const { dir, name, narration, on } = opts;
+  const out = path.join(dir, `${name}.mp4`);
+  if (await duration(out).then((d) => d >= narration.seconds - MAX_DURATION_DRIFT_SECONDS, () => false)) {
+    on?.log?.("Dùng lại video đã xuất ở lần chạy trước");
+    return { out };
+  }
+  const imageFile = (i: number) => path.join(dir, `${name}-img-${i}.jpg`);
+  const images = [...new Set(shots.map((sh) => sh.image))];
+  const drawStart = Date.now();
+  await pool(images, IMAGE_PARALLEL, (i) => draw(i, imageFile(i)));
+  console.log(`⏱ vẽ ảnh (${images.length} ảnh, dựng trên Kaggle) ${secondsSince(drawStart)}s`);
+
+  on?.log?.("Trộn giọng đọc, nhạc nền (m4a) để đẩy Kaggle");
+  const mixStart = Date.now();
+  const audioFile = path.join(dir, `${name}-mix.m4a`);
+  await rm(audioFile, { force: true });
+  await mixSoundtrack({ dir, voiceFile: narration.audio, out: audioFile, noMusic: opts.noMusic, music: opts.music, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx });
+  console.log(`⏱ trộn âm m4a ${secondsSince(mixStart)}s`);
+
+  const text = opts.titleCard ? { text: opts.titleCard, start: opts.titleCardStart ?? 0, fontSize: titleCardFontSize(opts.titleCard, opts.w) } : undefined;
+  const manifest = buildRenderManifest({
+    width: opts.w, height: opts.h, timeline: buildTimeline(shots, q.fps), cues: narration.cues, burnText: BURN_TEXT,
+    fontSize: opts.fontSize, marginV: opts.marginV, titleCard: text, logoCrop: LOGO_CROP ? 0.93 : 1, sharpen: q.sharpen, vignette: q.vignette, seconds: narration.seconds,
+  });
+  on?.log?.("Dựng video trên Kaggle GPU");
+  const kaggleStart = Date.now();
+  await rm(out, { force: true });
+  const outcome = await renderOnKaggle({
+    dir, out, manifest, seconds: narration.seconds, audioFile, fontFile: FONT, log: on?.log,
+    imageFiles: new Map(images.map((i) => [i, imageFile(i)])),
+  });
+  console.log(`⏱ Kaggle dựng ${secondsSince(kaggleStart)}s · ${(outcome.gpuSeconds / 60).toFixed(1)} phút kernel · ${outcome.megabytes.toFixed(0)} MB · lệch ${outcome.drift.toFixed(2)}s`);
+  for (let k = 0; k < shots.length; k++) on?.shot?.();
+  return { out };
+}
+
+export async function buildVideo(opts: { // clean-scan-allow: hàm điều phối dựng video có từ trước (~125 dòng); P0 chỉ thêm log ⏱, tách là việc riêng
   dir: string; name: string; narration: Narration; music?: string | null; prompts: ScenePrompt[]; scenes: { start: number; end: number }[];
   w: number; h: number; imgW: number; imgH: number; fontSize: number; marginV: number; titleCard?: string;
   /** Giây bắt đầu hiện thẻ tên truyện (mặc định 0 = đầu video; intro đặt ở cuối để mở vào chương 1). */
@@ -496,36 +578,40 @@ export async function buildVideo(opts: {
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
   // Mỗi ảnh (1 scene) tách thành nhiều cảnh ~10s với kiểu máy quay khác nhau.
-  const shots = scenes.flatMap((sc, i) => {
-    const action = prompts[i].action;
-    const n = Math.max(1, Math.round((sc.end - sc.start) / (action ? ACTION_SHOT_SECONDS : opts.shotSeconds ?? SHOT_SECONDS)));
-    const len = (sc.end - sc.start) / n;
-    return Array.from({ length: n }, (_, k) => ({
-      image: i, k, seconds: len, action,
-      motion: MOTIONS[(i * 2 + k) % MOTIONS.length],
-      // Shot đầu của ảnh = toàn cảnh; các shot sau đổi khung, chuyển nhanh như máy quay đổi góc.
-      frame: opts.frames ? opts.frames[k === 0 ? 0 : 1 + ((k - 1 + i) % (opts.frames.length - 1))] : undefined,
-      fade: opts.frames && k > 0 ? QUICK_CUT : FADE,
-      fx: "fade",
-    }));
-  });
+  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames });
   on?.shots?.(shots.length);
   // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
   const vtag = opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : "";
-  const GROUP = 12;
+  const GROUP = GROUP_SIZE;
   // Mỗi ảnh chỉ vẽ một lần dù nhiều shot dùng chung (các shot chạy song song).
   const drawn = new Map<number, Promise<void>>();
+  // Cộng dồn thời gian chờ vẽ ảnh (ảnh vẽ song song nên tổng có thể vượt thời gian thực) — số liệu P0 cho kế hoạch GPU.
+  let drawWaitMs = 0;
   const draw = (i: number, img: string) => {
     if (!drawn.has(i)) {
       drawn.set(i, (async () => {
         const refs = opts.heroRef && prompts[i].hero ? [opts.heroRef] : undefined;
         const imgOf = (j: number) => path.join(dir, `${name}-img-${j}.jpg`);
+        const drawStart = Date.now();
         const model = await drawSceneSafe({ i, total: prompts.length, prompt: prompts[i].prompt, imgOf, width: opts.imgW, height: opts.imgH, refs, log: on?.log });
+        drawWaitMs += Date.now() - drawStart;
         await on?.image?.(i, img, model);
       })());
     }
     return drawn.get(i)!;
   };
+  const kaggleGate = { engine: renderEngine(), parallax: PARALLAX_ENABLED, hasClips: Boolean(opts.clips?.size), seconds: narration.seconds, hook: Boolean(opts.hook), progressBar: Boolean(opts.progressBar) };
+  if (shouldRenderOnKaggle(kaggleGate)) {
+    try {
+      return await buildOnKaggle({ opts, q, shots, draw });
+    } catch (e) {
+      if (e instanceof QuotaExhaustedError) throw e;
+      const reason = e instanceof Error ? e.message : String(e);
+      if (!renderFallbackLocal()) throw new QuotaExhaustedError(`Dựng video trên Kaggle chưa được (${reason}) — chờ lượt sau, ảnh + giọng đã giữ trong cache.`);
+      console.warn(`⚠ Dựng trên Kaggle lỗi (${reason}) — dựng bằng ffmpeg tại chỗ`);
+      on?.log?.(`Kaggle lỗi (${reason.slice(0, 120)}) — dựng tại chỗ`);
+    }
+  }
   // Dọn file dựng kiểu cũ (trước khi có shot2/group2/silent2) để cache .render không phình.
   const old = new RegExp(`^${name}-(shot-\\d+|group-\\d+|silent)\\.mp4$`);
   for (const f of await readdir(dir).catch(() => [] as string[])) if (old.test(f)) await rm(path.join(dir, f), { force: true });
@@ -536,12 +622,13 @@ export async function buildVideo(opts: {
     if (!prepared.has(i)) prepared.set(i, prepareParallax({ img, workDir: parallaxWorkDir(img), w, h, logoCrop: LOGO_CROP }));
     return prepared.get(i)!;
   };
+  const shotsStart = Date.now();
   const files = await pool(shots, 4, async (sh, j) => {
     const img = path.join(dir, `${name}-img-${sh.image}.jpg`);
     await draw(sh.image, img);
     const px = await parallaxFor(sh.image, img);
     // Cảnh nào sẽ crossfade với cảnh sau thì kéo dài thêm FADE để tổng thời lượng vẫn khớp giọng đọc.
-    const fadesNext = j % GROUP !== GROUP - 1 && j !== shots.length - 1;
+    const fadesNext = fadesToNext(j, shots.length);
     const seconds = sh.seconds + (fadesNext ? shots[j + 1].fade : 0);
     // "shot2": đổi tên khi đổi cách mã hoá để không trộn file cũ; once() → job bị huỷ chạy lại thì bỏ qua cảnh đã dựng.
     const file = path.join(dir, `${name}-shot${q.tag}${vtag}-${String(j).padStart(3, "0")}.mp4`);
@@ -551,19 +638,25 @@ export async function buildVideo(opts: {
     on?.shot?.();
     return { file, seconds, fade: sh.fade, fx: sh.fx };
   });
+  console.log(`⏱ vẽ ảnh (cộng dồn chờ, ${drawn.size} ảnh) ${(drawWaitMs / MS_PER_SECOND).toFixed(1)}s`);
+  console.log(`⏱ dựng cảnh (pool ${shots.length} shot, gồm chờ vẽ) ${secondsSince(shotsStart)}s`);
   await Promise.all([...new Set(shots.map((sh) => sh.image))].map((i) => cleanupParallax(parallaxWorkDir(path.join(dir, `${name}-img-${i}.jpg`)))));
   on?.log?.("Ghép các cảnh (crossfade)");
 
+  const crossfadeStart = Date.now();
   const groups: string[] = [];
   for (let g = 0; g * GROUP < files.length; g++) {
     const out = path.join(dir, `${name}-group${q.tag}${vtag}-${g}.mp4`);
     await once(out, (tmp) => crossfadeGroup(files.slice(g * GROUP, (g + 1) * GROUP), tmp));
     groups.push(out);
   }
+  console.log(`⏱ crossfade (${groups.length} nhóm) ${secondsSince(crossfadeStart)}s`);
   const list = path.join(dir, `${name}-groups.txt`);
   await writeFile(list, groups.map((c) => `file '${c}'`).join("\n"));
   const silent = path.join(dir, `${name}-silent${q.tag}${vtag}.mp4`);
+  const concatStart = Date.now();
   await once(silent, (tmp) => ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", tmp]));
+  console.log(`⏱ concat ${secondsSince(concatStart)}s`);
 
   const out = path.join(dir, `${name}.mp4`);
   // Bản cuối đã xuất đủ dài (job trước bị huỷ ở bước sau, vd lúc làm Short) thì dùng lại, khỏi trộn ~30 phút nữa.
@@ -584,31 +677,9 @@ export async function buildVideo(opts: {
   // Thanh tiến độ vàng mảnh trên đỉnh Short: người xem thấy còn bao lâu nên ít lướt qua.
   const bar = opts.progressBar ? `,drawbox=x=0:y=0:w='iw*t/${narration.seconds.toFixed(2)}':h=12:color=0xFFD23F@0.95:t=fill` : "";
   on?.log?.(`Trộn giọng đọc${opts.noMusic ? "" : ", nhạc nền"}${opts.sfx ? ", tiếng hiệu ứng" : ""}, phụ đề`);
-  // Tiếng hiệu ứng (intro): input thứ 4, trộn thẳng ở SFX_GAIN như bên chương tĩnh.
-  const audio = opts.noMusic ? [
-    ...(opts.sfx ? ["-i", opts.sfx, "-filter_complex", `[2:a]volume=${SFX_GAIN}[sx];[1:a][sx]amix=inputs=2:duration=first:normalize=0[a]`] : []),
-    "-map", "0:v", "-map", opts.sfx ? "[a]" : "1:a",
-  ] : await musicArgs();
-  async function musicArgs() {
-    const music = opts.music ?? (await ambientBed(dir));
-    const gain = opts.musicGain ?? (music.endsWith("ambient.wav") ? 0.4 : 0.28);
-    // Ducking: giọng làm tín hiệu điều khiển nén nhạc (sidechain) — nhạc lùi xuống khi kể, dâng lên ở chỗ ngừng.
-    const voice = opts.duck ? "[1:a]asplit=2[v][vs];" : "";
-    const bed = opts.duck
-      ? `[2:a]volume=${gain}[m0];[m0][vs]sidechaincompress=threshold=0.02:ratio=4:attack=80:release=900[m];`
-      : `[2:a]volume=${gain}[m];`;
-    const v = opts.duck ? "[v]" : "[1:a]";
-    return [
-    "-stream_loop", "-1", "-i", music,
-    ...(opts.sfx ? ["-i", opts.sfx] : []),
-    "-filter_complex",
-    voice + bed +
-      (opts.sfx
-        ? `[3:a]volume=${SFX_GAIN}[sx];${v}[m][sx]amix=inputs=3:duration=first:normalize=0[a]`
-        : `${v}[m]amix=inputs=2:duration=first:normalize=0[a]`),
-    "-map", "0:v", "-map", "[a]",
-    ];
-  }
+  const { inputs, filter, label } = await soundtrackGraph({ dir, noMusic: opts.noMusic, music: opts.music, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx });
+  const audio = [...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", "0:v", "-map", label];
+  const finalPassStart = Date.now();
   await once(out, (tmp) =>
     ffmpeg([
       "-i", silent, "-i", narration.audio, ...audio,
@@ -618,6 +689,7 @@ export async function buildVideo(opts: {
       "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", tmp,
     ]),
   );
+  console.log(`⏱ pass cuối (grade+phụ đề+trộn âm) ${secondsSince(finalPassStart)}s`);
   return { out };
 }
 
@@ -876,6 +948,29 @@ export function coldOpenText(shortScript: string) {
   return parts.join(" ");
 }
 
+/** Nối các mp4 h264+aac không mã hoá lại qua mpegts; true khi file ra đủ thời lượng và giải mã sạch lỗi. */
+async function joinViaTransportStream(files: string[], out: string): Promise<boolean> {
+  const parts = files.map((_, i) => `${out}.${i}.ts`);
+  try {
+    await Promise.all(files.map((f, i) => ffmpeg(["-i", f, "-c", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "mpegts", parts[i]])));
+    const bridged = `${out}.bridge.mp4`;
+    await rm(bridged, { force: true });
+    await ffmpeg(["-i", `concat:${parts.join("|")}`, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", "-f", "mp4", bridged]);
+    const expected = (await Promise.all(files.map((f) => duration(f)))).reduce((n, d) => n + d, 0);
+    // Cảnh báo dts của bộ mux khi nối x264 (B-frame) với NVENC là vô hại; lỗi giải mã thật mới loại.
+    const decodeErrors = (await ffmpegLog(["-v", "error", "-i", bridged, "-f", "null", "-"])).split("\n").filter((l) => l.trim() && !/non monotonically increasing dts/.test(l));
+    const clean = decodeErrors.length === 0;
+    if (!clean || Math.abs((await duration(bridged)) - expected) > 1) {
+      await rm(bridged, { force: true });
+      return false;
+    }
+    await rename(bridged, out);
+    return true;
+  } finally {
+    await Promise.all(parts.map((p) => rm(p, { force: true })));
+  }
+}
+
 /** Nối mở đầu + thân video. Cùng thông số mã hoá (cùng buildVideo) thì nối thẳng không mã hoá lại; khác thì mã hoá lại. */
 export async function joinVideos(files: string[], out: string) {
   const probe = async (f: string) => (await ffmpegLog(["-i", f, "-f", "null", "-t", "0", "-"]).catch(() => "")).match(/Stream #0:\d.*?(Video|Audio): [^\n]*/g)?.map((l) => l.replace(/\(default\)|\[.*?\]|\d+ kb\/s|0x[0-9a-f]+/g, "").trim()).join("|") ?? "";
@@ -883,8 +978,11 @@ export async function joinVideos(files: string[], out: string) {
   const list = `${out}.txt`;
   await writeFile(list, files.map((f) => `file '${f}'`).join("\n"));
   if (a && a === b) return once(out, (tmp) => ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", tmp]));
+  // Khác bộ mã hoá (vd thân dựng bằng NVENC trên Kaggle, mở đầu bằng libx264): nối thẳng bằng concat sẽ dùng SPS/PPS của file đầu cho cả hai → hỏng hình.
+  // Cầu mpegts (tham số nằm trong luồng, mỗi file kèm bộ riêng) nối không mã hoá lại; kiểm giải mã được thì dùng, không thì mã hoá lại.
+  if (await joinViaTransportStream(files, out).catch(() => false)) return;
   console.warn("  ⚠ Mở đầu và thân khác thông số — nối có mã hoá lại");
-  return once(out, (tmp) => ffmpeg([...files.flatMap((f) => ["-i", f]), "-filter_complex", `${files.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${files.length}:v=1:a=1[v][a]`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", tmp]));
+  return once(out, (tmp) => ffmpeg([...files.flatMap((f) => ["-i", f]), "-filter_complex", `${files.map((_, i) => `[${i}:v]setsar=1[s${i}];[s${i}][${i}:a]`).join("")}concat=n=${files.length}:v=1:a=1[v][a]`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", tmp]));
 }
 
 /**
@@ -1174,6 +1272,12 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       await writeFile(markFile, tag);
     }
 
+    // Chuyện đời đọc bằng VieNeu (miễn phí) → ivoi (dự phòng) → Gemini: người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
+    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
+    const longText = chapterNarration(c.content);
+    // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
+    const kaggleTts = life ? prefetchNarration({ engines, text: stripTags(longText), dir }) : null;
+
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2, ...(wantShort ? { short: 1 } : {}) });
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
@@ -1236,7 +1340,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
 
     // ── Giọng đọc
-    const longText = chapterNarration(c.content);
+    await kaggleTts?.join();
     track.start("tts", { long: ttsChunks(longText).length, ...(wantShort ? { short: ttsChunks(m.shortScript).length } : {}) });
     track.log("tts", `Giọng ${voice}`);
     console.log("● Video dài: đọc giọng");
@@ -1246,8 +1350,6 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // do AI đạo diễn gắn (nghẹn, uất, run…). KHÔNG thẻ <sigh>… trong chữ (bản #66 đọc lẫn thẻ hơi thở). Tăng nhẹ tốc độ.
     const lifeGroups = (text: string) =>
       ttsChunks(stripTags(text)).map((ch) => [{ speaker: NARRATOR, voice, style: LIFE_NARRATOR_STYLE, text: ch.join(" ") }]);
-    // Chuyện đời đọc bằng VieNeu (miễn phí) → ivoi (dự phòng) → Gemini: người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
-    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     let engine: TtsEngine | null = null;
     const directed = life
       ? await cached(path.join(dir, `voice-script${tag}.json`), () => directScript(longText).catch((e) => {
@@ -1497,7 +1599,9 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     track.log("video", "Upload file lên kho");
     // Bản có mở đầu vẫn lên kho tên long.mp4 (publish/replace đọc tên này).
+    const uploadStart = Date.now();
     await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [...extras, thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
     await track.flush();
@@ -1523,7 +1627,11 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         `👉 ${WEB_URL}/videos/${videoId}`,
     );
     // Lỗi đăng không làm hỏng video đã render (publishToYoutube tự bắt lỗi → failed).
-    if (publish) await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
+    if (publish) {
+      const publishStart = Date.now();
+      await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
+      console.log(`⏱ publish YouTube ${secondsSince(publishStart)}s`);
+    }
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
   } catch (e) {

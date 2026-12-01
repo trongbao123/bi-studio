@@ -148,21 +148,24 @@ function assTime(sec: number) {
   return `${h}:${String(m).padStart(2, "0")}:${s}`;
 }
 
+/** Thời lượng (1/100 giây) của từng chữ trong câu `seconds` giây: chia theo độ dài chữ, chữ cuối nhận phần dư. */
+export function karaokeWords(text: string, seconds: number): { word: string; cs: number }[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const weight = words.reduce((n, w) => n + w.length + 1, 0) || 1;
+  let used = 0;
+  return words.map((word, i) => {
+    const cs = i === words.length - 1 ? Math.max(1, Math.round(seconds * 100) - used) : Math.max(1, Math.round(((word.length + 1) / weight) * seconds * 100));
+    used += cs;
+    return { word, cs };
+  });
+}
+
 /**
  * Karaoke: chữ đang đọc chuyển vàng theo giọng (thẻ \k của ASS, đơn vị 1/100 giây).
  * Thời lượng mỗi chữ chia theo độ dài chữ — giữ người xem dõi theo lời kể.
  */
 export function karaoke(text: string, seconds: number) {
-  const words = text.split(/\s+/).filter(Boolean);
-  const weight = words.reduce((n, w) => n + w.length + 1, 0) || 1;
-  let used = 0;
-  return words
-    .map((w, i) => {
-      const cs = i === words.length - 1 ? Math.max(1, Math.round(seconds * 100) - used) : Math.max(1, Math.round(((w.length + 1) / weight) * seconds * 100));
-      used += cs;
-      return `{\\k${cs}}${w}`;
-    })
-    .join(" ");
+  return karaokeWords(text, seconds).map(({ word, cs }) => `{\\k${cs}}${word}`).join(" ");
 }
 
 /**
