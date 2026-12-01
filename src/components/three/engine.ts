@@ -24,6 +24,8 @@ const AMBIENT_DPR_CAP = 1;
 const GOVERNOR_WINDOW_MS = 2000;
 const GOVERNOR_MAX_AVG_MS = 20;
 const STALL_MS = 250;
+/** Ngừng vẽ nền khi đang cuộn, chạy lại sau chừng này ms không cuộn: dành trọn khung hình cho compositor. */
+const SCROLL_IDLE_MS = 180;
 
 const SCENE_FACTORIES: Record<"hero" | "hero-lite" | "ambient", () => BackdropScene> = {
   hero: createHeroScene,
@@ -55,6 +57,8 @@ class BackdropEngine implements Engine {
   private govAcc = 0;
   private govFrames = 0;
   private disposed = false;
+  private scrolling = false;
+  private scrollIdleTimer = 0;
   private readonly pointer: Pointer = { x: 0, y: 0 };
   private readonly resizeObserver: ResizeObserver;
 
@@ -67,6 +71,7 @@ class BackdropEngine implements Engine {
     this.resizeObserver = new ResizeObserver(this.scheduleResize);
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("pointermove", this.onPointer, { passive: true });
+    window.addEventListener("scroll", this.onScroll, { passive: true, capture: true });
     options.canvas.addEventListener("webglcontextlost", this.onContextLost);
     this.resizeObserver.observe(options.canvas);
   }
@@ -85,6 +90,8 @@ class BackdropEngine implements Engine {
     this.resizeObserver.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("pointermove", this.onPointer);
+    window.removeEventListener("scroll", this.onScroll, { capture: true });
+    window.clearTimeout(this.scrollIdleTimer);
     this.options.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.disposeScene();
     this.renderer.dispose();
@@ -128,7 +135,7 @@ class BackdropEngine implements Engine {
   }
 
   private startLoop(): void {
-    if (this.rafId || this.disposed || !this.scene || document.hidden) return;
+    if (this.rafId || this.disposed || !this.scene || document.hidden || this.scrolling) return;
     this.resetGovernor();
     this.rafId = requestAnimationFrame(this.tick);
   }
@@ -186,6 +193,21 @@ class BackdropEngine implements Engine {
   private readonly onVisibility = (): void => {
     if (document.hidden) this.stopLoop();
     else this.startLoop();
+  };
+
+  /** Cuộn: dừng vòng vẽ (khung cuối giữ nguyên trên canvas) rồi chạy lại khi hết cuộn. */
+  private readonly onScroll = (): void => {
+    if (!this.scrolling) {
+      this.scrolling = true;
+      this.stopLoop();
+    }
+    window.clearTimeout(this.scrollIdleTimer);
+    this.scrollIdleTimer = window.setTimeout(this.onScrollIdle, SCROLL_IDLE_MS);
+  };
+
+  private readonly onScrollIdle = (): void => {
+    this.scrolling = false;
+    this.startLoop();
   };
 
   private readonly onPointer = (e: PointerEvent): void => {

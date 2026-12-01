@@ -1,8 +1,10 @@
+import { RouteLoading } from "@/components/route-loading";
 import { Bone, HeaderBones, TileGridBones } from "@/components/skeletons";
 
 export default function Loading() {
   return (
     <div className="space-y-14">
+      <RouteLoading />
       <div className="space-y-3">
         <HeaderBones withLine={false} />
         <Bone className="h-4 w-96 max-w-full" />
