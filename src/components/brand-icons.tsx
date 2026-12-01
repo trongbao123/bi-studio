@@ -53,7 +53,7 @@ export function brandOfModel(model: string | null | undefined): BrandId | null {
   if (!model) return null;
   if (/^claude/i.test(model)) return "claude";
   if (/^(gpt|o\d|chatgpt)/i.test(model)) return "openai";
-  if (/^(gemini|gemma|imagen)/i.test(model)) return "gemini";
+  if (/^(google\/)?(gemini|gemma|imagen)/i.test(model)) return "gemini";
   if (/^@cf\//.test(model)) return "cloudflare";
   return null;
 }

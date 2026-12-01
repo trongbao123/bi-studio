@@ -2,7 +2,7 @@
 
 export type AiTask = "story" | "summary" | "meta" | "scenes";
 /** API (trả theo lượng dùng) và CLI đăng nhập bằng gói Pro/Plus (không tốn credit API, chỉ chạy trên GitHub Actions). */
-export type ProviderId = "anthropic" | "openai" | "gemini" | "claude-cli" | "codex-cli" | "gemini-cli";
+export type ProviderId = "anthropic" | "openai" | "gemini" | "claude-cli" | "codex-cli" | "gemini-cli" | "openrouter";
 /** `model` rỗng = model mặc định của nhà cung cấp (Gemini: danh sách dự phòng trong env; CLI: model mặc định của gói). */
 export type Route = { provider: ProviderId; model: string };
 export type Routing = Record<AiTask, Route[]>;
@@ -31,6 +31,14 @@ export const PROVIDERS: ProviderInfo[] = [
   { id: "anthropic", label: "Claude API", env: "ANTHROPIC_API_KEY", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"], brand: "claude" },
   { id: "openai", label: "ChatGPT API", env: "OPENAI_API_KEY", models: ["gpt-5", "gpt-5-mini", "gpt-5-nano"], brand: "openai" },
   { id: "gemini", label: "Gemini API", env: "GEMINI_API_KEY", models: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"], brand: "gemini" },
+  {
+    id: "openrouter",
+    label: "OpenRouter (Gemma free)",
+    env: "OPENROUTER_API_KEY",
+    models: ["google/gemma-4-31b-it:free"],
+    brand: "gemini",
+    note: "Model free: 20 lượt/phút, 50 lượt/ngày (nạp ≥10 USD thì 1000 lượt/ngày), reset 00:00 UTC.",
+  },
 ];
 
 export const DEFAULT_MODEL: Record<ProviderId, string> = {
@@ -40,6 +48,7 @@ export const DEFAULT_MODEL: Record<ProviderId, string> = {
   "claude-cli": "",
   "codex-cli": "",
   "gemini-cli": "",
+  openrouter: "google/gemma-4-31b-it:free",
 };
 
 export const isCli = (p: ProviderId) => Boolean(PROVIDERS.find((x) => x.id === p)?.cli);
@@ -61,7 +70,8 @@ export function defaultRouting(): Routing {
   const codex = r("codex-cli", PLAN_MODEL.codex);
   return {
     // Viết chương bằng Haiku của gói (rẻ hạn mức nhất); Sonnet chỉ dự phòng khi Haiku lỗi.
-    story: [claude, r("claude-cli", "sonnet"), codex, r("anthropic", "claude-opus-5-5"), r("openai", "gpt-5"), r("gemini")],
+    // OpenRouter (Gemma free) ngay sau 2 route Claude: dự phòng khi hết lượt gói Pro, trước khi đụng ChatGPT/API trả phí.
+    story: [claude, r("claude-cli", "sonnet"), r("openrouter"), codex, r("anthropic", "claude-opus-5-5"), r("openai", "gpt-5"), r("gemini")],
     meta: [codex, claude, r("anthropic", "claude-sonnet-5-5"), r("openai", "gpt-5"), r("gemini")],
     summary: [r("gemini"), codex, claude, r("openai", "gpt-5-nano"), r("anthropic", "claude-haiku-5-5")],
     scenes: [r("gemini"), codex, claude, r("openai", "gpt-5-mini"), r("anthropic", "claude-haiku-5-5")],

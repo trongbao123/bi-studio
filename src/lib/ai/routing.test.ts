@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultRouting, normalizeRouting, promote } from "./routing";
+import { DEFAULT_MODEL, defaultRouting, normalizeRouting, PROVIDERS, promote } from "./routing";
 
 describe("defaultRouting", () => {
   it("gói Pro/Plus (CLI) đứng trước API: truyện Claude, meta ChatGPT, việc nhẹ Gemini API free", () => {
@@ -13,6 +13,16 @@ describe("defaultRouting", () => {
     for (const t of Object.values(d)) expect(t.some((x) => x.provider === "gemini-cli")).toBe(false);
     // Gemini API free luôn còn trong chuỗi để không bao giờ kẹt khi hết lượt gói.
     for (const t of Object.values(d)) expect(t.some((x) => x.provider === "gemini")).toBe(true);
+  });
+  it("truyện: OpenRouter (Gemma free) chèn ngay sau 2 route claude-cli, model rỗng = mặc định", () => {
+    const { story } = defaultRouting();
+    expect(story.slice(0, 3).map((x) => x.provider)).toEqual(["claude-cli", "claude-cli", "openrouter"]);
+    expect(DEFAULT_MODEL.openrouter).toBe("google/gemma-4-31b-it:free");
+    expect(PROVIDERS.find((p) => p.id === "openrouter")?.env).toBe("OPENROUTER_API_KEY");
+  });
+  it("normalizeRouting giữ route openrouter đã lưu", () => {
+    const saved = { story: [{ provider: "openrouter", model: "" }] };
+    expect(normalizeRouting(saved).story).toEqual([{ provider: "openrouter", model: "" }]);
   });
   it("chưa lưu gì thì dùng mặc định", () => expect(normalizeRouting(null)).toEqual(defaultRouting()));
 });
