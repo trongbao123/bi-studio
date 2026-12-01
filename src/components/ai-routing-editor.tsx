@@ -18,6 +18,7 @@ import {
   type ActionState,
 } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { Select } from "@/components/ui/select";
 import { BrandIcon, type BrandId } from "@/components/brand-icons";
 import {
   DEFAULT_MODEL,
@@ -105,24 +106,13 @@ function RouteList({
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
                 {BRAND[r.provider] ? <BrandIcon id={BRAND[r.provider]} size={18} /> : <ImageIcon size={17} className="text-accent-2" />}
               </span>
-              <select
+              <Select
                 value={r.provider}
                 aria-label="Hãng AI"
-                onChange={(e) =>
-                  onChange(
-                    rows.map((x, k) =>
-                      k === i ? { provider: e.target.value, model: "" } : x,
-                    ),
-                  )
-                }
-                className="field !w-40 shrink-0"
-              >
-                {options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(provider) => onChange(rows.map((x, k) => (k === i ? { provider, model: "" } : x)))}
+                options={options.map((o) => ({ value: o.id, label: o.label }))}
+                className="!w-44 shrink-0"
+              />
               <input
                 list={`${listId}-${opt.id}`}
                 value={r.model}

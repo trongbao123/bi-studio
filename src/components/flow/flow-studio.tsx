@@ -277,7 +277,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
       <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          <Link href="/videos" aria-label="Về danh sách video" data-tip="Danh sách video" className="flow-hdr-btn tip !h-10 !w-10 border border-border">
+          <Link href="/videos" aria-label="Về danh sách video" data-tip="Danh sách video" className="flow-hdr-btn tip !h-10 !w-10 bg-white/[.05]">
             <ArrowLeft size={18} />
           </Link>
           {thumb ? (
@@ -318,20 +318,20 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
           {live && <span className="font-normal opacity-70">· trực tiếp</span>}
         </span>
         {v.publishAt && v.status !== "failed" && (
-          <span className="hidden items-center gap-1.5 rounded-full border border-border bg-white/[.03] px-3 py-1 text-[13px] text-zinc-300 sm:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-full bg-white/[.05] px-3 py-1 text-[13px] text-zinc-300 sm:inline-flex">
             <CalendarClock size={14} className="text-muted" />
             {formatSlot(v.publishAt)}
           </span>
         )}
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
-        <div className="flex items-center gap-0.5 rounded-xl border border-border bg-black/30 p-1">
+        <div className="flex items-center gap-0.5 rounded-full bg-white/[.05] p-1">
           <button type="button" aria-pressed={graph} aria-label="Sơ đồ chi tiết" data-tip="Sơ đồ chi tiết" onClick={() => setGraph(!graph)} className="flow-hdr-btn tip">
             <Network size={17} />
           </button>
           {graph && (
             <>
-              <span className="mx-0.5 h-5 w-px bg-border" />
+              <span className="mx-1 h-4 w-px bg-white/[.08]" />
               <button type="button" aria-pressed={!horizontal} aria-label="Sơ đồ dọc" data-tip="Sơ đồ dọc (trên → dưới)" onClick={() => setHorizontal(false)} className="flow-hdr-btn tip">
                 <Rows3 size={17} />
               </button>
@@ -392,7 +392,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
                 type="button"
                 onClick={() => setPanelOpen(false)}
                 title="Thu gọn bảng chi tiết"
-                className="absolute right-3 top-3 z-10 hidden rounded-lg border border-border bg-card p-1.5 text-muted hover:text-foreground lg:block"
+                className="absolute right-3 top-3 z-10 hidden rounded-lg bg-white/[.06] p-1.5 text-muted hover:bg-white/[.1] hover:text-foreground lg:block"
               >
                 <PanelRightClose size={18} />
               </button>

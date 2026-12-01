@@ -210,11 +210,11 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
               type="button"
               onClick={openPalette}
               aria-label="Tìm nhanh và lệnh (Ctrl/⌘ K)"
-              className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-white/[.04] px-3 text-sm text-muted transition-colors hover:border-accent/50 hover:text-foreground"
+              className="flex h-10 shrink-0 items-center gap-2 rounded-xl bg-white/[.05] px-3 text-sm text-muted transition-colors hover:bg-white/[.09] hover:text-foreground"
             >
               <Search size={16} />
               <span className="hidden lg:inline">Tìm nhanh</span>
-              <kbd className="hidden items-center gap-0.5 rounded-md border border-border bg-black/30 px-1.5 py-0.5 text-[11px] lg:inline-flex">
+              <kbd className="hidden items-center gap-0.5 rounded-md bg-white/[.07] px-1.5 py-0.5 text-[11px] lg:inline-flex">
                 <Command size={10} /> K
               </kbd>
             </button>

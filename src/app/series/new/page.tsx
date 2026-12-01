@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
+import { Select } from "@/components/ui/select";
 import { ActionForm } from "@/components/action-form";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
 
@@ -8,13 +9,7 @@ import { channelOptions, viewChannel } from "@/lib/channel-filter";
 async function ChannelField() {
   const [options, current] = await Promise.all([channelOptions(["chuyen-doi", "lich-su"]), viewChannel()]);
   return (
-    <select id="channel" name="channel" className="field" defaultValue={current ?? options[0]?.key}>
-      {options.map((o) => (
-        <option key={o.key} value={o.key}>
-          {o.name}
-        </option>
-      ))}
-    </select>
+    <Select id="channel" name="channel" defaultValue={current ?? options[0]?.key} options={options.map((o) => ({ value: o.key, label: o.name }))} />
   );
 }
 

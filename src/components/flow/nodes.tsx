@@ -174,7 +174,7 @@ function CardNodeImpl({ data }: NodeProps<Node<CardNodeData>>) {
           {view.id === "youtube" && view.chips.length > 0 ? (
             <div className="flex gap-1.5 overflow-hidden">
               {view.chips.slice(0, 2).map((c) => (
-                <span key={c} className="max-w-[48%] truncate rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[11px] text-zinc-300">
+                <span key={c} className="max-w-[48%] truncate rounded-md bg-white/[.06] px-2 py-0.5 text-[11px] text-zinc-300">
                   {c}
                 </span>
               ))}
@@ -182,7 +182,7 @@ function CardNodeImpl({ data }: NodeProps<Node<CardNodeData>>) {
           ) : view.id === "seo" && view.chips.length > 0 ? (
             <div className="flex gap-1.5 overflow-hidden">
               {view.chips.slice(0, 3).map((c) => (
-                <span key={c} className="truncate rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[11px] text-zinc-300">
+                <span key={c} className="truncate rounded-md bg-white/[.06] px-2 py-0.5 text-[11px] text-zinc-300">
                   {c}
                 </span>
               ))}

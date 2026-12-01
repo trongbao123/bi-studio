@@ -18,6 +18,7 @@ import { hasSeoMeta, type I2vClip, type Scene } from "@/lib/flow/progress";
 import { musicTitle, thousands } from "@/lib/flow/derive";
 import { scoreMeta, SEO_TARGET, totalScore, type SeoScore } from "@/lib/flow/seo";
 import { VOICES } from "@/lib/flow/voices";
+import { Select } from "@/components/ui/select";
 import { ttsPlanned, ttsUsed } from "@/lib/flow/tts-used";
 import { DEFAULT_NARRATORS, isValidNarrator, VIENEU_CATALOG, type NarratorSlot } from "@/lib/tts/vieneu-voices";
 
@@ -265,7 +266,7 @@ function Trends({ data, tab }: PanelProps) {
         <Sec title="Từ khóa đang lên">
           <div className="flex flex-wrap gap-1.5">
             {t.risingKeywords.map((k) => (
-              <span key={k.keyword} title={k.note} className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px]">
+              <span key={k.keyword} title={k.note} className="rounded-full bg-white/[.06] px-2.5 py-0.5 text-[11px]">
                 {k.keyword}
               </span>
             ))}
@@ -341,7 +342,7 @@ function Seo({ data, tab }: PanelProps) {
           {m?.seo?.keywords?.length ? (
             <div className="flex flex-wrap gap-1.5">
               {m.seo.keywords.map((k) => (
-                <span key={k} className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px]">
+                <span key={k} className="rounded-full bg-white/[.06] px-2.5 py-0.5 text-[11px]">
                   {k}
                 </span>
               ))}
@@ -404,7 +405,7 @@ function Seo({ data, tab }: PanelProps) {
           <ScoredSec title="Tag" seo={score.tags}>
             <div className="flex flex-wrap gap-1.5">
               {m.tags.map((t) => (
-                <span key={t} className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px]">
+                <span key={t} className="rounded-full bg-white/[.06] px-2.5 py-0.5 text-[11px]">
                   {FIXED_TAG_SCORES[t] != null && <b className={`mr-1 tabular-nums ${tone(FIXED_TAG_SCORES[t])}`}>{FIXED_TAG_SCORES[t]}</b>}
                   {t}
                 </span>
@@ -449,19 +450,24 @@ function AiPicker({ data, task, label }: { data: FlowData; task: "story" | "meta
           {picked && <BrandIcon id={info(picked[0]).brand} size={17} />}
         </span>
         <span className="w-24 shrink-0 text-xs text-muted">{label}</span>
-        <select value={value} onChange={(e) => save(e.target.value)} disabled={pending} aria-label={`AI cho ${label}`} className="field min-w-0 flex-1 !py-1.5 text-xs">
-          {PROVIDERS.map((p) => (
-            <optgroup key={p.id} label={have.includes(p.id) ? p.label : `${p.label} — chưa có key`}>
-              {options
-                .filter((o) => o.provider === p.id)
-                .map((o) => (
-                  <option key={routeId(o)} value={routeId(o)} disabled={!have.includes(o.provider)}>
-                    {routeLabel(o)}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </select>
+        <Select
+          value={value}
+          onChange={save}
+          disabled={pending}
+          aria-label={`AI cho ${label}`}
+          size="sm"
+          className="flex-1"
+          options={PROVIDERS.flatMap((p) =>
+            options
+              .filter((o) => o.provider === p.id)
+              .map((o) => ({
+                value: routeId(o),
+                label: routeLabel(o),
+                group: have.includes(p.id) ? p.label : `${p.label} — chưa có key`,
+                disabled: !have.includes(o.provider),
+              })),
+          )}
+        />
       </div>
       {(pending || msg) && (
         <p className={`mt-1 pl-[2.6rem] text-[11px] ${msg?.error ? "text-rose-400" : "text-emerald-400"}`}>{pending ? "Đang lưu…" : (msg?.error ?? msg?.ok)}</p>
@@ -609,20 +615,22 @@ function NarratorSelect({ seriesId, slot, label, value }: { seriesId: number; sl
     });
   };
   return (
-    <label className="block text-xs">
+    <div className="block text-xs">
       <span className="mb-1 flex justify-between text-muted">
         {label}
         <span className="text-emerald-400">{pending ? "Đang lưu…" : msg}</span>
       </span>
-      <select value={current} onChange={(e) => change(e.target.value)} className="w-full rounded-lg border border-border bg-[#101118] px-2.5 py-2 text-sm">
-        <option value="">Mặc định ({DEFAULT_NARRATORS[slot]})</option>
-        {options.map((v) => (
-          <option key={v.name} value={v.name}>
-            {v.name} — {v.note}
-          </option>
-        ))}
-      </select>
-    </label>
+      <Select
+        value={current}
+        onChange={change}
+        aria-label={label}
+        className="w-full"
+        options={[
+          { value: "", label: `Mặc định (${DEFAULT_NARRATORS[slot]})` },
+          ...options.map((v) => ({ value: v.name, label: v.name, description: v.note, group: v.gender === "male" ? "Giọng nam" : "Giọng nữ" })),
+        ]}
+      />
+    </div>
   );
 }
 
@@ -703,9 +711,9 @@ function Images({ data, tab }: PanelProps) {
       .sort((a, b) => a.i - b.i);
   const list = scenes?.[which]?.length ? scenes[which] : fromFiles(which);
   const switcher = scenes?.short.length ? (
-    <div className="flex rounded-lg border border-border p-0.5 text-[11px]">
+    <div className="flex rounded-lg bg-white/[.05] p-0.5 text-[11px]">
       {(["long", "short"] as const).map((w) => (
-        <button key={w} type="button" onClick={() => setWhich(w)} className={`rounded-md px-2 py-0.5 ${which === w ? "bg-card text-foreground" : "text-muted"}`}>
+        <button key={w} type="button" onClick={() => setWhich(w)} className={`rounded-md px-2 py-0.5 ${which === w ? "bg-white/[.1] text-foreground" : "text-muted"}`}>
           {w === "long" ? "Dài" : "Short"}
         </button>
       ))}
