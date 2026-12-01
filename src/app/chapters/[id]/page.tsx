@@ -50,14 +50,14 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <Link href={`/series/${s.id}`} className="text-sm text-muted hover:text-accent">
+          <Link href={`/series/${s.id}`} className="text-sm text-muted hover:text-accent-2">
             ← {s.title}
           </Link>
-          <h1 className="text-2xl font-bold">
+          <h1 className="text-3xl font-extrabold tracking-tight">
             Chương {c.number}: {c.title}
           </h1>
           <p className="mt-1 flex items-center gap-3 text-sm text-muted">
-            <StatusBadge status={c.status} /> {words.toLocaleString("vi-VN")} từ
+            <StatusBadge status={c.status} /> <span className="tabular">{words.toLocaleString("vi-VN")}</span> từ
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -81,7 +81,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
       {isHistoryStory(s) && <HistoryDossier chapterId={c.id} dossier={c.dossier} issues={c.factIssues} approved={approved} />}
 
       {approved ? (
-        <article className="card whitespace-pre-wrap font-serif text-base leading-relaxed">{c.content}</article>
+        <article className="card reveal whitespace-pre-wrap font-serif text-base leading-relaxed">{c.content}</article>
       ) : (
         <>
         {/* key theo updatedAt để form nạp lại nội dung mới sau khi AI viết xong */}

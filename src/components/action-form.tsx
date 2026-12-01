@@ -23,8 +23,8 @@ export function ActionForm({ action, submitLabel, pendingLabel, variant = "prima
         <button type="submit" disabled={pending} className={variant === "primary" ? "btn-primary" : "btn-secondary"}>
           {pending ? (pendingLabel ?? "Đang xử lý…") : submitLabel}
         </button>
-        {!pending && state.error && <span className="text-sm text-red-500">{state.error}</span>}
-        {!pending && state.ok && <span className="text-sm text-emerald-500">{state.ok}</span>}
+        {!pending && state.error && <span className="text-sm text-danger">{state.error}</span>}
+        {!pending && state.ok && <span className="text-sm text-jade">{state.ok}</span>}
       </div>
     </form>
   );

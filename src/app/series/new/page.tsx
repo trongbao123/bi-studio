@@ -6,11 +6,11 @@ export const maxDuration = 300;
 export default function NewSeriesPage() {
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold">Truyện mới</h1>
+      <h1 className="text-3xl font-extrabold tracking-tight">Truyện mới</h1>
       <p className="text-muted">
         Viết ý tưởng thô, AI sẽ dựng story bible (nhân vật, cảnh giới, thế lực, tuyến truyện). Bạn sửa lại sau.
       </p>
-      <ActionForm action={createSeriesAction} submitLabel="Tạo story bible" pendingLabel="AI đang thiết kế truyện…" className="card space-y-4">
+      <ActionForm action={createSeriesAction} submitLabel="Tạo story bible" pendingLabel="AI đang thiết kế truyện…" className="card glow-ring space-y-4">
         <div>
           <label className="label" htmlFor="idea">
             Ý tưởng

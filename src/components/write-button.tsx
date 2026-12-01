@@ -32,7 +32,7 @@ export function WriteButton({ chapterId, label, variant = "secondary" }: { chapt
       <button type="button" onClick={run} disabled={!!status} className={variant === "primary" ? "btn-primary" : "btn-secondary"}>
         {status ?? label}
       </button>
-      {error && <span className="text-sm text-red-500">{error}</span>}
+      {error && <span className="text-sm text-danger">{error}</span>}
     </span>
   );
 }

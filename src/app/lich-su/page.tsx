@@ -12,11 +12,11 @@ import { HISTORY_GENRE, HISTORY_STATUS_LABEL, historyTopicStatus, wikiTitleOf, t
 export const maxDuration = 60;
 
 const STATUS_TONE: Record<HistoryTopicStatus, string> = {
-  "chua-viet": "bg-zinc-500/15 text-zinc-400",
-  "dang-viet": "bg-sky-500/15 text-sky-300",
-  "cho-sua": "bg-red-500/15 text-red-400",
-  "co-kich-ban": "bg-amber-500/15 text-amber-400",
-  "co-video": "bg-emerald-500/15 text-emerald-400",
+  "chua-viet": "bg-white/10 text-muted",
+  "dang-viet": "bg-accent-2/15 text-accent-2",
+  "cho-sua": "bg-danger/15 text-danger",
+  "co-kich-ban": "bg-gold/15 text-gold",
+  "co-video": "bg-jade/15 text-jade",
 };
 
 export default function HistoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -42,7 +42,7 @@ async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl font-bold">{s.title}</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">{s.title}</h1>
           <p className="text-sm text-muted">Lịch sử Việt Nam và thế giới — tài liệu không hư cấu, kịch bản chỉ từ hồ sơ tư liệu.</p>
         </div>
         <ActionForm action={writeHistoryScriptAction.bind(null, s.id)} submitLabel="Viết kịch bản đề tài kế" pendingLabel="Đang gửi lệnh…" />
@@ -61,8 +61,8 @@ function StatusCounts({ rows }: { rows: TopicRow[] }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       {statuses.map((st) => (
-        <div key={st} className="card">
-          <p className="text-2xl font-bold tabular-nums">{rows.filter((r) => r.status === st).length}</p>
+        <div key={st} className="card reveal" style={{ "--i": statuses.indexOf(st) } as React.CSSProperties}>
+          <p className="tabular text-3xl font-extrabold">{rows.filter((r) => r.status === st).length}</p>
           <p className="text-xs text-muted">{HISTORY_STATUS_LABEL[st]}</p>
         </div>
       ))}
@@ -84,14 +84,14 @@ function EmptyTab({ text }: { text: string }) {
 function TopicsTab({ seriesId, rows }: { seriesId: number; rows: TopicRow[] }) {
   return (
     <section className="space-y-4">
-      <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+      <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
         {rows.map(({ topic, status }) => {
           const words = topic.content.trim() ? topic.content.trim().split(/\s+/).length : 0;
           return (
             <li key={topic.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <span className="w-8 text-sm tabular-nums text-muted">#{topic.number}</span>
               <div className="min-w-0 flex-1">
-                <Link href={`/chapters/${topic.id}`} className="block truncate font-medium hover:text-accent">
+                <Link href={`/chapters/${topic.id}`} className="block truncate font-medium hover:text-accent-2">
                   {topic.title}
                 </Link>
                 <p className="truncate text-xs text-muted">Wikipedia: {wikiTitleOf(topic.outline) ?? "—"}</p>
@@ -118,7 +118,7 @@ function TopicsTab({ seriesId, rows }: { seriesId: number; rows: TopicRow[] }) {
 function NoHistorySeries() {
   return (
     <div className="card space-y-2">
-      <h1 className="text-xl font-bold">Chưa có kênh lịch sử</h1>
+      <h1 className="text-2xl font-extrabold tracking-tight">Chưa có kênh lịch sử</h1>
       <p className="text-sm text-muted">
         Tạo bộ Sử Ký Kể Chuyện: GitHub → Actions → <b>render</b> → Run workflow với <code>newhistory:lich-su</code>.
       </p>

@@ -23,7 +23,7 @@ export function ChannelSelect({ options, current }: { options: Option[]; current
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-card/60 px-3 py-2 text-left text-sm hover:border-zinc-600"
+        className="flex w-full items-center justify-between gap-2 glass rounded-[10px] px-3 py-2 text-left text-sm transition-colors hover:border-accent/40"
       >
         <span className="min-w-0">
           <span className="block text-[11px] uppercase tracking-wide text-muted">Kênh</span>
@@ -32,7 +32,7 @@ export function ChannelSelect({ options, current }: { options: Option[]; current
         <ChevronsUpDown size={15} className="shrink-0 text-muted" />
       </button>
       {open && (
-        <ul role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-border bg-sidebar py-1 shadow-xl">
+        <ul role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-[10px] border border-border bg-surface-3 py-1 shadow-xl">
           {all.map((o) => (
             <li key={o.key}>
               <button
@@ -43,7 +43,7 @@ export function ChannelSelect({ options, current }: { options: Option[]; current
                 className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-white/[.05]"
               >
                 <span className="truncate">{o.name}</span>
-                {o.key === current && <Check size={14} className="shrink-0 text-seal" />}
+                {o.key === current && <Check size={14} className="shrink-0 text-accent-2" />}
               </button>
             </li>
           ))}
