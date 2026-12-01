@@ -273,6 +273,18 @@ function sourceDurationOf(shots: DirectorShot[], shotIds: string[]): number {
   return shotIds.reduce((total, id) => total + (durationById.get(id) ?? 0), 0);
 }
 
+/** Bỏ `id` lặp, giữ lần xuất hiện ĐẦU TIÊN — thứ tự còn lại giữ đúng thứ tự AI gửi (thứ tự trailer là chủ ý). */
+function dedupeIds(ids: string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  return unique;
+}
+
 const EMPTY_COLD_OPEN: EdlColdOpen = { shotIds: [], seconds: 0 };
 
 type ClampColdOpenInput = { raw: unknown; shots: DirectorShot[]; channel: ChannelId; style: ChannelStyle; base: EdlColdOpen; fixes: string[] };
@@ -287,8 +299,10 @@ export function clampColdOpen({ raw, shots, channel, style, base, fixes }: Clamp
 
   const validIds = new Set(shots.map((shot) => shot.id));
   const requestedIds = Array.isArray(raw.shotIds) ? raw.shotIds : [];
-  const shotIds = requestedIds.filter((id): id is string => typeof id === "string" && validIds.has(id));
-  if (shotIds.length !== requestedIds.length) fixes.push("coldOpen.shotIds lạ bị bỏ");
+  const knownIds = requestedIds.filter((id): id is string => typeof id === "string" && validIds.has(id));
+  if (knownIds.length !== requestedIds.length) fixes.push("coldOpen.shotIds lạ bị bỏ");
+  const shotIds = dedupeIds(knownIds);
+  if (shotIds.length !== knownIds.length) fixes.push("coldOpen.shotIds trùng bị bỏ (giữ lần xuất hiện đầu)");
 
   const [min, max] = style.coldOpenSeconds;
   const available = sourceDurationOf(shots, shotIds);

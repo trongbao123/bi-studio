@@ -258,6 +258,15 @@ describe("clampEdl", () => {
     expect(fixes.some((f) => f.includes("không đủ"))).toBe(true);
   });
 
+  it("coldOpen.shotIds lặp không được tính nhiều lần tư liệu — thiếu tư liệu thật thì dùng mặc định", () => {
+    const shots: DirectorShot[] = [shot(shotIdOf(0), 0, 2)]; // chỉ 2s tư liệu thật, không phải 40s nếu đếm cả 20 lần lặp
+    const raw = { coldOpen: { shotIds: Array(20).fill(shotIdOf(0)), seconds: 30 } };
+    const { edl, fixes } = clampEdl(raw, shots, "lich-su", 2);
+    expect(edl.coldOpen).toEqual(defaultEdl(shots, "lich-su").coldOpen);
+    expect(fixes.some((f) => f.includes("trùng"))).toBe(true);
+    expect(fixes.some((f) => f.includes("không đủ"))).toBe(true);
+  });
+
   it("chuyện đời: coldOpen luôn rỗng dù AI gửi gì", () => {
     const raw = { coldOpen: { shotIds: [shotIdOf(0)], seconds: 40 } };
     const { edl } = clampEdl(raw, LIFE_SHOTS, "chuyen-doi", 15);
