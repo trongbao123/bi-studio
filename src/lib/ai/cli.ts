@@ -37,6 +37,15 @@ export function baseEnv(home: string): Record<string, string> {
 
 export type Command = { bin: CliKind; args: string[]; env: Record<string, string>; stdin: string; outFile?: string };
 
+/**
+ * Gắn tham chiếu file (`@<path>`) vào đầu prompt để CLI đọc được file đó — chỉ `gemini` (Gemini CLI) hỗ trợ cú
+ * pháp `@file`; `claude`/`codex` bỏ qua `file`, trả lại prompt như cũ. Dùng cho QC AI xem video (Task 9 §8.2),
+ * đi qua stdin như prompt thường — thuần, để test.
+ */
+export function attachFileReference(kind: CliKind, prompt: string, file?: string): string {
+  return file && kind === "gemini" ? `@${file}\n\n${prompt}` : prompt;
+}
+
 /** Dựng lệnh cho từng CLI — thuần, để test. `home` là thư mục tạm đã chứa file đăng nhập. */
 export function buildCommand(kind: CliKind, o: { home: string; model: string; system: string; prompt: string; cheap: boolean }): Command {
   const env = baseEnv(o.home);
@@ -210,10 +219,14 @@ export class CliProvider implements TextProvider {
     this.name = `${kind}-cli`;
   }
 
-  async generateText(req: TextRequest): Promise<string> {
+  /**
+   * `file`: đường dẫn video (chỉ `gemini-cli` đọc được — QC AI xem bản proxy, Task 9 §8.2). CLI nhận file qua
+   * tham chiếu `@<path>` ngay trong prompt (đi qua stdin như prompt thường); hai CLI khác không hỗ trợ nên bỏ qua.
+   */
+  async generateText(req: TextRequest, file?: string): Promise<string> {
     const home = await prepareHome(this.kind, this.cred, req.system);
     try {
-      const cmd = buildCommand(this.kind, { home, model: this.model, system: req.system, prompt: req.prompt, cheap: req.tier === "cheap" });
+      const cmd = buildCommand(this.kind, { home, model: this.model, system: req.system, prompt: attachFileReference(this.kind, req.prompt, file), cheap: req.tier === "cheap" });
       if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = this.cred;
       const work = path.join(home, "work");
       await mkdir(work, { recursive: true });
@@ -242,12 +255,12 @@ export class CliProvider implements TextProvider {
     }
   }
 
-  async generateJson<T>(req: JsonRequest<T>): Promise<T> {
+  async generateJson<T>(req: JsonRequest<T>, file?: string): Promise<T> {
     const schema = JSON.stringify(z.toJSONSchema(req.schema));
     const ask = `${req.prompt}\n\n---\nTRẢ LỜI: chỉ MỘT object JSON hợp lệ, không markdown, không giải thích, đúng JSON Schema sau:\n${schema}`;
     let error = "";
     for (let attempt = 0; attempt < 2; attempt++) {
-      const text = await this.generateText({ ...req, prompt: attempt ? `${ask}\n\nLần trước JSON sai (${error}). Trả lại đúng khuôn.` : ask });
+      const text = await this.generateText({ ...req, prompt: attempt ? `${ask}\n\nLần trước JSON sai (${error}). Trả lại đúng khuôn.` : ask }, file);
       try {
         return req.schema.parse(extractJson(text));
       } catch (e) {
