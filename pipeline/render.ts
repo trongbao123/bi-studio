@@ -56,6 +56,9 @@ export const FONT = `${FONT_DIR}/BeVietnamPro-Bold.ttf`;
 /** Máy local thiếu libass/drawtext thì đặt BURN_TEXT=0 để test phần còn lại. */
 export const BURN_TEXT = process.env.BURN_TEXT !== "0";
 const FPS = 30;
+const MS_PER_SECOND = 1000;
+/** Số giây (1 số lẻ) kể từ mốc `startMs` — dùng cho log `⏱ <bước> <giây>`. */
+const secondsSince = (startMs: number) => ((Date.now() - startMs) / MS_PER_SECOND).toFixed(1);
 /** Parallax 2.5D mặc định TẮT (bản zoompan 2× bị giật); bật bằng PARALLAX=1 khi đã có đường dựng sub-pixel mượt. */
 const PARALLAX_ENABLED = process.env.PARALLAX === "1";
 
@@ -467,7 +470,7 @@ export async function crossfadeGroup(clips: { file: string; seconds: number; fad
   await ffmpeg([...inputs, "-filter_complex", graph.slice(0, -1), "-map", "[v]", "-c:v", "libx264", "-preset", "superfast", "-crf", "18", out]);
 }
 
-export async function buildVideo(opts: {
+export async function buildVideo(opts: { // clean-scan-allow: hàm điều phối dựng video có từ trước (~125 dòng); P0 chỉ thêm log ⏱, tách là việc riêng
   dir: string; name: string; narration: Narration; music?: string | null; prompts: ScenePrompt[]; scenes: { start: number; end: number }[];
   w: number; h: number; imgW: number; imgH: number; fontSize: number; marginV: number; titleCard?: string;
   /** Giây bắt đầu hiện thẻ tên truyện (mặc định 0 = đầu video; intro đặt ở cuối để mở vào chương 1). */
@@ -515,12 +518,16 @@ export async function buildVideo(opts: {
   const GROUP = 12;
   // Mỗi ảnh chỉ vẽ một lần dù nhiều shot dùng chung (các shot chạy song song).
   const drawn = new Map<number, Promise<void>>();
+  // Cộng dồn thời gian chờ vẽ ảnh (ảnh vẽ song song nên tổng có thể vượt thời gian thực) — số liệu P0 cho kế hoạch GPU.
+  let drawWaitMs = 0;
   const draw = (i: number, img: string) => {
     if (!drawn.has(i)) {
       drawn.set(i, (async () => {
         const refs = opts.heroRef && prompts[i].hero ? [opts.heroRef] : undefined;
         const imgOf = (j: number) => path.join(dir, `${name}-img-${j}.jpg`);
+        const drawStart = Date.now();
         const model = await drawSceneSafe({ i, total: prompts.length, prompt: prompts[i].prompt, imgOf, width: opts.imgW, height: opts.imgH, refs, log: on?.log });
+        drawWaitMs += Date.now() - drawStart;
         await on?.image?.(i, img, model);
       })());
     }
@@ -536,6 +543,7 @@ export async function buildVideo(opts: {
     if (!prepared.has(i)) prepared.set(i, prepareParallax({ img, workDir: parallaxWorkDir(img), w, h, logoCrop: LOGO_CROP }));
     return prepared.get(i)!;
   };
+  const shotsStart = Date.now();
   const files = await pool(shots, 4, async (sh, j) => {
     const img = path.join(dir, `${name}-img-${sh.image}.jpg`);
     await draw(sh.image, img);
@@ -551,19 +559,25 @@ export async function buildVideo(opts: {
     on?.shot?.();
     return { file, seconds, fade: sh.fade, fx: sh.fx };
   });
+  console.log(`⏱ vẽ ảnh (cộng dồn chờ, ${drawn.size} ảnh) ${(drawWaitMs / MS_PER_SECOND).toFixed(1)}s`);
+  console.log(`⏱ dựng cảnh (pool ${shots.length} shot, gồm chờ vẽ) ${secondsSince(shotsStart)}s`);
   await Promise.all([...new Set(shots.map((sh) => sh.image))].map((i) => cleanupParallax(parallaxWorkDir(path.join(dir, `${name}-img-${i}.jpg`)))));
   on?.log?.("Ghép các cảnh (crossfade)");
 
+  const crossfadeStart = Date.now();
   const groups: string[] = [];
   for (let g = 0; g * GROUP < files.length; g++) {
     const out = path.join(dir, `${name}-group${q.tag}${vtag}-${g}.mp4`);
     await once(out, (tmp) => crossfadeGroup(files.slice(g * GROUP, (g + 1) * GROUP), tmp));
     groups.push(out);
   }
+  console.log(`⏱ crossfade (${groups.length} nhóm) ${secondsSince(crossfadeStart)}s`);
   const list = path.join(dir, `${name}-groups.txt`);
   await writeFile(list, groups.map((c) => `file '${c}'`).join("\n"));
   const silent = path.join(dir, `${name}-silent${q.tag}${vtag}.mp4`);
+  const concatStart = Date.now();
   await once(silent, (tmp) => ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", tmp]));
+  console.log(`⏱ concat ${secondsSince(concatStart)}s`);
 
   const out = path.join(dir, `${name}.mp4`);
   // Bản cuối đã xuất đủ dài (job trước bị huỷ ở bước sau, vd lúc làm Short) thì dùng lại, khỏi trộn ~30 phút nữa.
@@ -609,6 +623,7 @@ export async function buildVideo(opts: {
     "-map", "0:v", "-map", "[a]",
     ];
   }
+  const finalPassStart = Date.now();
   await once(out, (tmp) =>
     ffmpeg([
       "-i", silent, "-i", narration.audio, ...audio,
@@ -618,6 +633,7 @@ export async function buildVideo(opts: {
       "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", tmp,
     ]),
   );
+  console.log(`⏱ pass cuối (grade+phụ đề+trộn âm) ${secondsSince(finalPassStart)}s`);
   return { out };
 }
 
@@ -1497,7 +1513,9 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     track.log("video", "Upload file lên kho");
     // Bản có mở đầu vẫn lên kho tên long.mp4 (publish/replace đọc tên này).
+    const uploadStart = Date.now();
     await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [...extras, thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
     await track.flush();
@@ -1523,7 +1541,11 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         `👉 ${WEB_URL}/videos/${videoId}`,
     );
     // Lỗi đăng không làm hỏng video đã render (publishToYoutube tự bắt lỗi → failed).
-    if (publish) await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
+    if (publish) {
+      const publishStart = Date.now();
+      await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
+      console.log(`⏱ publish YouTube ${secondsSince(publishStart)}s`);
+    }
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
   } catch (e) {
