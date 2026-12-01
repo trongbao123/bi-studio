@@ -6,6 +6,7 @@ import path from "node:path";
 import { writeFile } from "node:fs/promises";
 import { textProvider } from "@/lib/ai";
 import type { TransitionType } from "@/lib/crew/channel-style";
+import { storedDirectorShots } from "@/lib/crew/analyst";
 import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { COLD_OPEN_SHOT_MAX } from "@/lib/crew/history-defaults";
 import type { Shot } from "@/lib/story/storyboard";
@@ -233,7 +234,9 @@ export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder
   try {
     const edited = await runFilmEditor({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: "", provider: textProvider() });
     await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
-    await filmEditorJob.done({ summary: filmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
+    // `directorShots` (giây bắt đầu/kết thúc của Director) gắn kèm `output` để Analyst (spec §9) đọc lại được
+    // SAU KHI render xong — `DirectorShot[]` chỉ sống trong bộ nhớ lúc render, không lưu ở đâu khác.
+    await filmEditorJob.done({ summary: filmEditorSummary(edited.edl), output: { ...edited.edl, directorShots: storedDirectorShots(directorShots, cues) }, model: edited.model });
     return { edl: edited.edl, baseline, directorShots };
   } catch (e) {
     console.warn(`⚠ Film Editor lỗi, dùng dựng mặc định: ${e instanceof Error ? e.message : e}`);

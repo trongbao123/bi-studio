@@ -58,6 +58,28 @@ describe("shotAt", () => {
   });
 });
 
+describe("shotAt — mở đầu trailer (cold open, lịch sử)", () => {
+  const shots: DirectorShot[] = [
+    { id: "s0000", start: 0, end: 10 },
+    { id: "s0001", start: 10, end: 20 },
+  ];
+  // `coldOpen` ghép 5s TRƯỚC shot đầu — giây tuyệt đối của video xuất bản lệch 5s so với mốc giây gốc của shots.
+  const edlWithColdOpen: Edl = { ...defaultEdl(shots, "chuyen-doi"), coldOpen: { shotIds: ["s0001"], seconds: 5 } };
+
+  it("mốc giây trong mở đầu (< coldOpen.seconds) → shot đầu của coldOpen.shotIds", () => {
+    expect(shotAt(edlWithColdOpen, shots, 3)?.shotId).toBe("s0001");
+  });
+
+  it("mốc giây sau mở đầu → trừ coldOpen.seconds rồi tra như bình thường", () => {
+    expect(shotAt(edlWithColdOpen, shots, 5 + 12)?.shotId).toBe("s0001"); // giây 12 gốc = s0001
+  });
+
+  it("chuyện đời không có mở đầu (coldOpen.seconds=0) → không lệch mốc giây", () => {
+    const noColdOpen = defaultEdl(shots, "chuyen-doi");
+    expect(shotAt(noColdOpen, shots, 12)?.shotId).toBe("s0001");
+  });
+});
+
 describe("trialSize", () => {
   it("kênh ra ít (< 4 video/2 tuần) → N = 3", () => {
     expect(trialSize(2)).toBe(3);
@@ -81,9 +103,10 @@ describe("evaluateLesson", () => {
     expect(result.fewSamples).toBe(false);
   });
 
-  it("quá 21 ngày, 1 mẫu → đánh giá luôn, fewSamples: true", () => {
+  it("quá 21 ngày, 1 mẫu (sau không tăng rõ) → đánh giá luôn: retired, fewSamples: true", () => {
+    // before trung bình 41, after chỉ có 1 mẫu = 40 → giảm 1 điểm % (< ngưỡng +2) nên chắc chắn retired.
     const result = evaluateLesson({ before: [40, 42], after: [40], startedAt: new Date("2026-01-01"), now: new Date("2026-01-26"), n: 2 });
-    expect(result.status === "active" || result.status === "retired").toBe(true);
+    expect(result.status).toBe("retired");
     expect(result.fewSamples).toBe(true);
   });
 

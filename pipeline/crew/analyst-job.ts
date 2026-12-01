@@ -3,13 +3,15 @@
 // (`crew_lessons`, trạng thái `trial`), rồi đánh giá các quy tắc đang `trial` đã đủ (hoặc quá hạn) mẫu.
 // File gọi I/O (DB, YouTube Analytics, AI) qua `deps` tiêm được — không phải policy/util thuần.
 //
-// Ghi chú phạm vi: shot đạo diễn (`DirectorShot`, có giây bắt đầu/kết thúc) chỉ sống trong bộ nhớ lúc render,
-// KHÔNG được lưu lại sau khi render xong (render dir là ephemeral trên GitHub runner, `crew_jobs.director`
-// cũng chỉ ghi `summary`, không ghi `output`). Vì vậy sau render, `shotAt` luôn nhận `shots: []` và trả `null`
-// ("shot unknown") — đúng theo nhánh dự phòng mà task đã chốt: không định vị được shot thì tả bằng mốc giây.
+// Ghi chú phạm vi: `DirectorShot[]` (giây bắt đầu/kết thúc) chỉ sống trong bộ nhớ lúc render. Để Analyst đọc
+// lại được SAU KHI render xong (render dir ephemeral trên GitHub runner), Film Editor ghi kèm `directorShots`
+// (+ vài chữ đầu lời kể mỗi shot, `storedDirectorShots`) vào `crew_jobs.output` khi `done()` — xem
+// `pipeline/history-transitions.ts`/`pipeline/render.ts`. Lượt film-editor CŨ (trước khi trường này tồn tại,
+// hoặc bị `capOutput` cắt vì EDL quá lớn) không có `directorShots` → `defaultFilmEditorEdl` trả `null`,
+// `shotAt` không định vị được shot ("shot unknown"), Analyst tả điểm rơi bằng mốc giây — đúng nhánh dự phòng.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, crewJobs, crewLessons, series, videos, type CrewLesson, type CrewLessonMetric } from "@/db/schema";
+import { appSettings, chapters, crewJobs, crewLessons, series, videos, type CrewLesson, type CrewLessonMetric } from "@/db/schema";
 import type { TextProvider } from "@/lib/ai/types";
 import { evaluateLesson, findDrops, shotAt, trialSize, type RetentionDrop } from "@/lib/crew/analyst";
 import type { ChannelId } from "@/lib/crew/channel-style";
@@ -18,13 +20,14 @@ import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { CREW_ROLE_IDS, type CrewRoleId } from "@/lib/crew/roster";
 import { retentionCurve as defaultRetentionCurve, type RetentionPoint } from "@/lib/youtube-analytics";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
+import { vnDay } from "../episode-plan";
 import { z } from "zod";
 
 /** Video đủ dữ liệu để Analyst đọc: đã có mã YouTube + thời lượng + mốc đăng. */
 export type AnalystVideoRow = { id: number; youtubeVideoId: string; durationSec: number; publishAt: Date };
 
-/** EDL đã dựng cho video + shot đạo diễn tương ứng (xem ghi chú phạm vi đầu file — `shots` luôn rỗng trong triển khai mặc định). */
-export type AnalystEdl = { edl: Edl; shots: DirectorShot[] };
+/** EDL đã dựng cho video + shot đạo diễn tương ứng, kèm vài chữ đầu lời kể mỗi shot (theo id) nếu có. */
+export type AnalystEdl = { edl: Edl; shots: DirectorShot[]; narrationByShotId: Record<string, string> };
 
 /** Quy tắc mới đề xuất, chưa có id (DB tự sinh khi `insertLesson`). */
 export type NewLessonInput = { role: CrewRoleId; channel: ChannelId; rule: string; evidence: unknown };
@@ -34,11 +37,11 @@ export type LessonStatusPatch = { status: "active" | "retired"; reason: string; 
 export type AnalystDeps = {
   /** Mọi video của kênh đã có mã YouTube + ngày đăng, theo thứ tự đăng tăng dần. */
   channelVideos: (channel: ChannelId) => Promise<AnalystVideoRow[]>;
-  /** Id các video kênh đã có lượt `crew_jobs(role="analyst")` (đã phân tích, kể cả lỗi/bỏ qua). */
+  /** Id các video kênh đã có lượt `crew_jobs(role="analyst", status="done")` (phân tích THÀNH CÔNG — `skipped`/`failed` phải thử lại lượt sau, không tính đã xong). */
   analyzedVideoIds: (channel: ChannelId) => Promise<Set<number>>;
-  /** EDL dựng video này, đọc từ `crew_jobs.output` của lượt `film-editor` đã `done` gần nhất; `null` = không có/không đọc được. */
+  /** EDL dựng video này, đọc từ `crew_jobs.output` của lượt `film-editor` đã `done` gần nhất; `null` = không có/không đọc được (xem ghi chú đầu file). */
   filmEditorEdl: (videoId: number) => Promise<AnalystEdl | null>;
-  /** Đường giữ chân video — xem `retentionCurve` (`src/lib/youtube-analytics.ts`); `null` = thiếu quyền, bỏ qua video đó. */
+  /** Đường giữ chân video — xem `retentionCurve` (`src/lib/youtube-analytics.ts`); `null` = thiếu quyền (needsReconnect), mảng rỗng = báo cáo chưa sẵn. */
   retentionCurve: (channel: ChannelId, youtubeVideoId: string) => Promise<RetentionPoint[] | null>;
   /** Quy tắc đang `trial` của kênh (mọi vai). */
   trialLessons: (channel: ChannelId) => Promise<CrewLesson[]>;
@@ -50,6 +53,10 @@ export type AnalystDeps = {
   updateLessonStatus: (id: number, patch: LessonStatusPatch) => Promise<void>;
   /** Gắn thêm 1 video vào danh sách video dùng đánh giá quy tắc trial (`crew_lessons.trial_video_ids`). */
   appendTrialVideo: (lessonId: number, videoId: number) => Promise<void>;
+  /** Ngày VN (`vnDay`) lần cuối đã đánh giá quy tắc trial của kênh này — `null` = chưa từng. */
+  lastEvaluatedDay: (channel: ChannelId) => Promise<string | null>;
+  /** Ghi lại ngày VN vừa đánh giá quy tắc trial của kênh — giới hạn đánh giá tối đa 1 lần/ngày/kênh. */
+  markEvaluatedDay: (channel: ChannelId, day: string) => Promise<void>;
   provider: TextProvider;
   recorder: CrewRecorder;
 };
@@ -61,6 +68,11 @@ const ANALYSIS_DELAY_HOURS = 48;
 const ANALYSIS_DELAY_MS = ANALYSIS_DELAY_HOURS * HOURS_TO_MS;
 const TRIAL_SIZE_LOOKBACK_DAYS = 14;
 const DAYS_14_MS = TRIAL_SIZE_LOOKBACK_DAYS * HOURS_PER_DAY * HOURS_TO_MS;
+const BACKLOG_WINDOW_DAYS = 30;
+/** Chỉ xét video đăng trong 30 ngày gần nhất — video cũ hơn chắc đã "nguội" (ít view mới), không còn đáng phân tích. */
+const BACKLOG_WINDOW_MS = BACKLOG_WINDOW_DAYS * HOURS_PER_DAY * HOURS_TO_MS;
+/** Tối đa 5 video/kênh/lượt daily — job daily chạy nhiều lần/ngày, dồn backlog thì xử lý dần, không gọi AI/Analytics dồn một lượt. */
+const MAX_VIDEOS_PER_RUN = 5;
 /** Số điểm rơi gửi AI đọc mỗi video — đủ để thấy mẫu, không làm prompt dài. */
 const DROPS_PER_VIDEO = 3;
 /** 1 video đạt điểm rơi ≥ ngưỡng này (15 điểm % giữ chân trong 5% thời lượng) coi là bằng chứng đủ để đề xuất quy tắc một mình (spec §9: "1 video có điểm rơi > ngưỡng"). */
@@ -68,32 +80,42 @@ const SINGLE_VIDEO_DROP_EVIDENCE = 0.15;
 /** Tối đa M=5 quy tắc `active` mỗi vai (ràng buộc chung) — giữ prompt các vai gọn. */
 const MAX_ACTIVE_LESSONS_PER_ROLE = 5;
 const RETENTION_PERCENT_SCALE = 100;
-const RETENTION_30S_MARK = 30;
+const RETENTION_30S_MARK_SECONDS = 30;
+/** Mốc 2 phút — ghi kèm giữ chân 30s vào `metricBefore`/`metricAfter` cho dễ đọc ở Studio; metric QUYẾT ĐỊNH active/retired vẫn là 30s (spec §9). */
+const RETENTION_2MIN_MARK_SECONDS = 120;
 
 const average = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
 
-/** Giữ chân tại giây 30 (điểm `ratio` gần `30/durationSec` nhất trên đường cong), theo % — metric chuẩn để so trial/baseline (spec §9). */
-function retention30sPercent(curve: RetentionPoint[], durationSec: number): number | null {
+/** Giữ chân tại giây `markSeconds` (điểm `ratio` gần `markSeconds/durationSec` nhất trên đường cong), theo %. */
+function retentionAtMarkPercent(curve: RetentionPoint[], durationSec: number, markSeconds: number): number | null {
   if (durationSec <= 0 || curve.length === 0) return null;
-  const targetRatio = Math.min(1, RETENTION_30S_MARK / durationSec);
+  const targetRatio = Math.min(1, markSeconds / durationSec);
   const closest = curve.reduce((best, point) => (Math.abs(point.ratio - targetRatio) < Math.abs(best.ratio - targetRatio) ? point : best));
   return closest.watch * RETENTION_PERCENT_SCALE;
 }
 
-async function retentionAt30sFor(channel: ChannelId, video: AnalystVideoRow, deps: AnalystDeps): Promise<number | null> {
+/** Giữ chân 30s + 2 phút của 1 video, đọc từ CÙNG một lần gọi `retentionCurve` (không gọi 2 lần cho 2 mốc). `null` = thiếu quyền/báo cáo chưa sẵn. */
+type RetentionSample = { at30s: number; at2min: number };
+
+async function retentionSampleFor(channel: ChannelId, video: AnalystVideoRow, deps: AnalystDeps): Promise<RetentionSample | null> {
   const curve = await deps.retentionCurve(channel, video.youtubeVideoId);
-  return curve ? retention30sPercent(curve, video.durationSec) : null;
+  if (!curve || curve.length === 0) return null;
+  const at30s = retentionAtMarkPercent(curve, video.durationSec, RETENTION_30S_MARK_SECONDS);
+  const at2min = retentionAtMarkPercent(curve, video.durationSec, RETENTION_2MIN_MARK_SECONDS);
+  return at30s === null || at2min === null ? null : { at30s, at2min };
 }
 
-/** Giữ chân 30s của các video trong `rows`, bỏ video không đọc được (thiếu quyền/chưa có report). */
-async function retention30sMetrics(channel: ChannelId, rows: AnalystVideoRow[], deps: AnalystDeps): Promise<number[]> {
-  const values = await Promise.all(rows.map((row) => retentionAt30sFor(channel, row, deps)));
-  return values.filter((value): value is number => value !== null);
+/** Mẫu giữ chân (30s + 2 phút) của các video trong `rows`, bỏ video không đọc được (thiếu quyền/chưa có report). */
+async function retentionSamples(channel: ChannelId, rows: AnalystVideoRow[], deps: AnalystDeps): Promise<RetentionSample[]> {
+  const values = await Promise.all(rows.map((row) => retentionSampleFor(channel, row, deps)));
+  return values.filter((value): value is RetentionSample => value !== null);
 }
 
-function evidenceLine(drop: RetentionDrop, shot: EdlShot | null): string {
+function evidenceLine(drop: RetentionDrop, shot: EdlShot | null, narration: string | undefined): string {
   const base = `giây ${Math.round(drop.at)}, giữ chân giảm ${(drop.drop * RETENTION_PERCENT_SCALE).toFixed(0)} điểm %`;
-  return shot ? `${base} — shot cảm xúc=${shot.emotion}, nhịp=${shot.pace}, tông màu=${shot.grade}` : `${base} (không xác định được shot, chỉ theo mốc giây)`;
+  const shotPart = shot ? `shot cảm xúc=${shot.emotion}, nhịp=${shot.pace}, tông màu=${shot.grade}` : "không xác định được shot, chỉ theo mốc giây";
+  const narrationPart = narration ? ` — lời kể: "${narration}"` : "";
+  return `${base} — ${shotPart}${narrationPart}`;
 }
 
 const analystResultSchema = z.object({
@@ -105,59 +127,76 @@ const analystResultSchema = z.object({
     .default(null),
 });
 
-type ProposeLessonInput = { channel: ChannelId; video: AnalystVideoRow; drop: RetentionDrop; shot: EdlShot | null; deps: AnalystDeps };
+type ProposeLessonInput = { channel: ChannelId; video: AnalystVideoRow; drop: RetentionDrop; shot: EdlShot | null; narration?: string; deps: AnalystDeps };
 
-/** Xin AI viết nhận định + đề xuất ≤ 1 quy tắc cho điểm rơi lớn nhất; `null` nếu AI không đề xuất, vai không hợp lệ, hoặc vai đó đã đạt M=5 active. */
+/**
+ * Xin AI viết nhận định + đề xuất ≤ 1 quy tắc cho điểm rơi lớn nhất. Trả `null` khi AI không đề xuất (hoặc vai
+ * không hợp lệ, hoặc vai đó đã đạt M=5 active) — đây là kết quả HỢP LỆ, không phải lỗi. Lỗi gọi AI (hết quota,
+ * mạng…) được NÉM ra cho `analyzeVideo` tự quyết `job.skip` (thử lại lượt sau) — không nuốt lỗi ở đây.
+ */
 async function proposeLesson(o: ProposeLessonInput): Promise<NewLessonInput | null> {
-  const { channel, video, drop, shot, deps } = o;
+  const { channel, video, drop, shot, narration, deps } = o;
   const routes = crewRoutes("analyst", await loadCrewOverrides().catch(() => ({})));
-  let aiResult: z.infer<typeof analystResultSchema>;
-  try {
-    aiResult = await deps.provider.generateJson({
-      system:
-        "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
-      prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot)}.`,
-      schema: analystResultSchema,
-      routes,
-      tier: "cheap",
-    });
-  } catch {
-    return null;
-  }
+  const aiResult = await deps.provider.generateJson({
+    system:
+      "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
+    prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.`,
+    schema: analystResultSchema,
+    routes,
+    tier: "cheap",
+  });
   const proposedRole = aiResult.rule?.role as CrewRoleId | undefined;
   if (!aiResult.rule || !proposedRole || !CREW_ROLE_IDS.includes(proposedRole)) return null;
   if ((await deps.activeLessonCount(proposedRole, channel)) >= MAX_ACTIVE_LESSONS_PER_ROLE) return null;
   return { role: proposedRole, channel, rule: aiResult.rule.rule, evidence: { videoId: video.id, at: drop.at, drop: drop.drop, shotId: shot?.shotId ?? null } };
 }
 
-/** Một video due: ghi lượt `crew_jobs(role="analyst")`, tìm điểm rơi, map về shot, và (nếu đủ bằng chứng) đề xuất quy tắc mới. */
-async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: AnalystDeps): Promise<void> {
+/** Kết quả phân tích 1 video — `"no-access"` báo cho `runAnalyst` biết kênh mất quyền Analytics, dừng cả lượt (không lặp mỗi video). */
+type AnalyzeVideoOutcome = "ok" | "no-access";
+
+/** Một video due: ghi lượt `crew_jobs(role="analyst")`, tìm điểm rơi, map về shot (gọi `shotAt` đúng 1 lần/điểm rơi), và (nếu đủ bằng chứng) đề xuất quy tắc mới. */
+async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: AnalystDeps): Promise<AnalyzeVideoOutcome> {
   const ctx: CrewJobCtx = { videoId: video.id };
   const job = await deps.recorder.start("analyst", ctx);
   try {
     const curve = await deps.retentionCurve(channel, video.youtubeVideoId);
-    if (!curve) {
-      await job.skip("Thiếu quyền YouTube Analytics (needsReconnect) — bỏ qua, phân tích lại lượt sau.");
-      return;
+    if (curve === null) {
+      await job.skip(`Thiếu quyền YouTube Analytics (needsReconnect) cho kênh ${channel} — dừng cả lượt này, thử lại lượt sau.`);
+      return "no-access";
+    }
+    if (curve.length === 0) {
+      await job.skip("Báo cáo giữ chân chưa sẵn (0 dòng) cho video này — thử lại lượt sau.");
+      return "ok";
     }
 
     const drops = findDrops(curve, video.durationSec, DROPS_PER_VIDEO);
     const edlData = await deps.filmEditorEdl(video.id);
-    const evidence = drops.map((drop) => ({ ...drop, shotId: edlData ? shotAt(edlData.edl, edlData.shots, drop.at)?.shotId ?? null : null }));
+    const dropShotPairs = drops.map((drop) => ({ drop, shot: edlData ? shotAt(edlData.edl, edlData.shots, drop.at) : null }));
+    const outputDrops = dropShotPairs.map(({ drop, shot }) => ({ ...drop, shotId: shot?.shotId ?? null }));
+    const biggest = dropShotPairs[0];
 
-    const biggestDrop = drops[0];
-    const lesson =
-      biggestDrop && biggestDrop.drop >= SINGLE_VIDEO_DROP_EVIDENCE
-        ? await proposeLesson({ channel, video, drop: biggestDrop, shot: edlData ? shotAt(edlData.edl, edlData.shots, biggestDrop.at) : null, deps })
-        : null;
-    if (lesson) await deps.insertLesson(lesson);
+    if (biggest && biggest.drop.drop >= SINGLE_VIDEO_DROP_EVIDENCE) {
+      const narration = biggest.shot ? edlData?.narrationByShotId[biggest.shot.shotId] : undefined;
+      try {
+        const lesson = await proposeLesson({ channel, video, drop: biggest.drop, shot: biggest.shot, narration, deps });
+        if (lesson) await deps.insertLesson(lesson);
+        await job.done({
+          summary: lesson ? `${drops.length} điểm rơi — đề xuất quy tắc mới cho ${lesson.role}` : `${drops.length} điểm rơi, chưa đủ bằng chứng đề xuất quy tắc`,
+          output: { drops: outputDrops },
+        });
+      } catch (e) {
+        // AI lỗi (hết quota, mạng…) khi đề xuất quy tắc → thử lại lượt sau. KHÔNG `job.done` (video sẽ bị
+        // `defaultAnalyzedVideoIds` coi là đã phân tích xong vì chỉ đếm status="done" — xem ghi chú ở đó).
+        await job.skip(`AI đề xuất quy tắc lỗi, thử lại lượt sau: ${e instanceof Error ? e.message : e}`);
+      }
+      return "ok";
+    }
 
-    await job.done({
-      summary: lesson ? `${drops.length} điểm rơi — đề xuất quy tắc mới cho ${lesson.role}` : `${drops.length} điểm rơi, chưa đủ bằng chứng đề xuất quy tắc`,
-      output: { drops: evidence },
-    });
+    await job.done({ summary: `${drops.length} điểm rơi, chưa đủ bằng chứng đề xuất quy tắc`, output: { drops: outputDrops } });
+    return "ok";
   } catch (e) {
     await job.fail(e);
+    return "ok";
   }
 }
 
@@ -174,7 +213,7 @@ async function growTrialLessons(channel: ChannelId, video: AnalystVideoRow, n: n
 
 type EvaluateTrialLessonInput = { lesson: CrewLesson; allVideos: AnalystVideoRow[]; n: number; now: Date; deps: AnalystDeps };
 
-/** Đánh giá một quy tắc trial: so giữ chân 30s trung bình của `n` video TRƯỚC khi quy tắc ra đời với các video trial đã gán — chuyển `active`/`retired` nếu đã quyết được, giữ `trial` nếu chưa (hoặc chưa đọc được số liệu). */
+/** Đánh giá một quy tắc trial: so giữ chân 30s trung bình của `n` video TRƯỚC khi quy tắc ra đời với các video trial đã gán — chuyển `active`/`retired` nếu đã quyết được, giữ `trial` nếu chưa (hoặc chưa đọc được số liệu). Ghi kèm giữ chân 2 phút vào số đo (tham khảo, không quyết định trạng thái). */
 async function evaluateTrialLesson(o: EvaluateTrialLessonInput): Promise<void> {
   const { lesson, allVideos, n, now, deps } = o;
   const channel = lesson.channel as ChannelId;
@@ -182,17 +221,19 @@ async function evaluateTrialLesson(o: EvaluateTrialLessonInput): Promise<void> {
   const trialRows = lesson.trialVideoIds.map((id) => byId.get(id)).filter((row): row is AnalystVideoRow => row !== undefined);
   const baselineRows = allVideos.filter((video) => video.publishAt < lesson.createdAt).slice(-n);
 
-  const after = await retention30sMetrics(channel, trialRows, deps);
-  const before = await retention30sMetrics(channel, baselineRows, deps);
-  if (before.length === 0 || after.length === 0) return; // chưa đọc được số liệu (thiếu quyền/report) — thử đánh giá lại lượt sau
+  const afterSamples = await retentionSamples(channel, trialRows, deps);
+  const beforeSamples = await retentionSamples(channel, baselineRows, deps);
+  if (beforeSamples.length === 0 || afterSamples.length === 0) return; // chưa đọc được số liệu (thiếu quyền/report) — thử đánh giá lại lượt sau
 
+  const before = beforeSamples.map((sample) => sample.at30s);
+  const after = afterSamples.map((sample) => sample.at30s);
   const evaluation = evaluateLesson({ before, after, startedAt: lesson.createdAt, now, n });
   if (evaluation.status === "trial") return;
   await deps.updateLessonStatus(lesson.id, {
     status: evaluation.status,
     reason: evaluation.reason,
-    metricBefore: { avgRetention30s: average(before) },
-    metricAfter: { avgRetention30s: average(after) },
+    metricBefore: { avgRetention30s: average(before), avgRetention2min: average(beforeSamples.map((sample) => sample.at2min)) },
+    metricAfter: { avgRetention30s: average(after), avgRetention2min: average(afterSamples.map((sample) => sample.at2min)) },
   });
 }
 
@@ -208,6 +249,7 @@ async function defaultChannelVideos(channel: ChannelId): Promise<AnalystVideoRow
     .sort((a, b) => a.publishAt.getTime() - b.publishAt.getTime());
 }
 
+/** Chỉ đếm lượt `done` (phân tích THÀNH CÔNG) — `skipped`/`failed` phải thử lại lượt sau (xem `analyzeVideo`: AI lỗi/hết quota/thiếu quyền ghi `skip`, không `done`). */
 async function defaultAnalyzedVideoIds(channel: ChannelId): Promise<Set<number>> {
   const rows = await db()
     .select({ videoId: crewJobs.videoId })
@@ -215,9 +257,13 @@ async function defaultAnalyzedVideoIds(channel: ChannelId): Promise<Set<number>>
     .innerJoin(videos, eq(videos.id, crewJobs.videoId))
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(crewJobs.role, "analyst"), eq(series.channel, channel)));
+    .where(and(eq(crewJobs.role, "analyst"), eq(crewJobs.status, "done"), eq(series.channel, channel)));
   return new Set(rows.map((row) => row.videoId).filter((id): id is number => id != null));
 }
+
+const storedDirectorShotSchema = z.object({ id: z.string(), start: z.number(), end: z.number(), kind: z.string().optional(), narration: z.string().optional() });
+/** Hình dạng thật sự lưu trong `crew_jobs.output` của lượt `film-editor` (EDL + `directorShots`, xem `storedDirectorShots` ở `src/lib/crew/analyst.ts`). */
+const storedFilmEditorOutputSchema = edlSchema.extend({ directorShots: z.array(storedDirectorShotSchema).optional().default([]) });
 
 async function defaultFilmEditorEdl(videoId: number): Promise<AnalystEdl | null> {
   const [row] = await db()
@@ -226,9 +272,14 @@ async function defaultFilmEditorEdl(videoId: number): Promise<AnalystEdl | null>
     .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor"), eq(crewJobs.status, "done")))
     .orderBy(desc(crewJobs.finishedAt))
     .limit(1);
-  const parsed = edlSchema.safeParse(row?.output);
-  // `shots` (giây bắt đầu/kết thúc của Director) không được lưu lại sau render — xem ghi chú phạm vi đầu file.
-  return parsed.success ? { edl: parsed.data, shots: [] } : null;
+  const parsed = storedFilmEditorOutputSchema.safeParse(row?.output);
+  // Thất bại khi: không có lượt film-editor nào, HOẶC `output` bị `capOutput` cắt (EDL quá lớn → không còn khớp
+  // schema), HOẶC lượt cũ ghi trước khi `directorShots` tồn tại — mọi trường hợp đều hợp lệ ("shot unknown").
+  if (!parsed.success) return null;
+  const { directorShots, ...edl } = parsed.data;
+  const shots: DirectorShot[] = directorShots.map((shot) => ({ id: shot.id, start: shot.start, end: shot.end, kind: shot.kind as DirectorShot["kind"] }));
+  const narrationByShotId = Object.fromEntries(directorShots.filter((shot) => shot.narration).map((shot) => [shot.id, shot.narration as string]));
+  return { edl, shots, narrationByShotId };
 }
 
 async function defaultTrialLessons(channel: ChannelId): Promise<CrewLesson[]> {
@@ -261,6 +312,28 @@ async function defaultAppendTrialVideo(id: number, videoId: number): Promise<voi
     .where(eq(crewLessons.id, id));
 }
 
+/** Khoá `app_settings` giữ ngày VN lần cuối đã đánh giá quy tắc trial của kênh — 1 khoá/kênh, không đụng các khoá `app_settings` khác. */
+const analystEvalKey = (channel: ChannelId): string => `analyst_eval:${channel}`;
+type AnalystEvalMark = { day: string };
+
+async function defaultLastEvaluatedDay(channel: ChannelId): Promise<string | null> {
+  const [row] = await db()
+    .select({ value: appSettings.value })
+    .from(appSettings)
+    .where(eq(appSettings.key, analystEvalKey(channel)))
+    .catch(() => []);
+  const mark = row?.value as AnalystEvalMark | undefined;
+  return typeof mark?.day === "string" ? mark.day : null;
+}
+
+async function defaultMarkEvaluatedDay(channel: ChannelId, day: string): Promise<void> {
+  const value: AnalystEvalMark = { day };
+  await db()
+    .insert(appSettings)
+    .values({ key: analystEvalKey(channel), value })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+}
+
 /** Phụ thuộc thật mặc định — `runAnalyst` dùng khi chạy trong job daily; test truyền `overrides` để thay bản giả. */
 function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
   return {
@@ -273,16 +346,31 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
     insertLesson: defaultInsertLesson,
     updateLessonStatus: defaultUpdateLessonStatus,
     appendTrialVideo: defaultAppendTrialVideo,
+    lastEvaluatedDay: defaultLastEvaluatedDay,
+    markEvaluatedDay: defaultMarkEvaluatedDay,
   };
 }
 
 export type RunAnalystInput = { channel: ChannelId; provider: TextProvider; recorder?: CrewRecorder; deps?: Partial<Omit<AnalystDeps, "provider" | "recorder">> };
 
+/** Video due để phân tích: chưa phân tích xong, đăng ≥ 48h, còn trong 30 ngày backlog — tối đa `MAX_VIDEOS_PER_RUN` video/lượt (video cũ nhất trước, `allVideos` đã sắp theo `publishAt` tăng dần). */
+function dueVideos(allVideos: AnalystVideoRow[], analyzedIds: Set<number>, now: Date): AnalystVideoRow[] {
+  return allVideos
+    .filter((video) => {
+      if (analyzedIds.has(video.id)) return false;
+      const age = now.getTime() - video.publishAt.getTime();
+      return age >= ANALYSIS_DELAY_MS && age <= BACKLOG_WINDOW_MS;
+    })
+    .slice(0, MAX_VIDEOS_PER_RUN);
+}
+
 /**
- * Vòng cải tiến Analyst (spec §9): video kênh `channel` đăng ≥ 48h chưa phân tích → tìm điểm rơi giữ chân,
- * đề xuất quy tắc mới (`trial`) khi có bằng chứng, gắn video vào các quy tắc trial đang chờ mẫu, rồi đánh giá
- * các quy tắc trial đã đủ (hoặc quá 21 ngày) mẫu. Lỗi một video không chặn các video khác (đã ghi `crew_jobs`
- * qua `recorder`); lỗi đọc/ghi quy tắc trial chỉ bỏ qua quy tắc đó, không ném — vòng cải tiến không được làm hỏng job daily.
+ * Vòng cải tiến Analyst (spec §9): video kênh `channel` đăng ≥ 48h (trong 30 ngày gần nhất, tối đa 5 video/lượt)
+ * chưa phân tích → tìm điểm rơi giữ chân, đề xuất quy tắc mới (`trial`) khi có bằng chứng, gắn video vào các
+ * quy tắc trial đang chờ mẫu, rồi đánh giá quy tắc trial (tối đa 1 lần/ngày VN/kênh — `lastEvaluatedDay`).
+ * Mất quyền YouTube Analytics (`needsReconnect`) → dừng cả lượt phân tích video ngay sau video đầu phát hiện
+ * (1 lượt `crew_jobs` skip, không lặp mỗi video). Lỗi một video khác (AI lỗi/hết quota) chỉ `skip` (thử lại
+ * lượt sau); lỗi đọc/ghi quy tắc trial chỉ bỏ qua quy tắc đó — vòng cải tiến không được làm hỏng job daily.
  */
 export async function runAnalyst(o: RunAnalystInput): Promise<void> {
   const deps: AnalystDeps = { ...defaultAnalystDeps(), provider: o.provider, recorder: o.recorder ?? new CrewRecorder(), ...o.deps };
@@ -293,13 +381,17 @@ export async function runAnalyst(o: RunAnalystInput): Promise<void> {
   const n = trialSize(videosLast14Days);
 
   const analyzedIds = await deps.analyzedVideoIds(o.channel);
-  const due = allVideos.filter((video) => !analyzedIds.has(video.id) && now.getTime() - video.publishAt.getTime() >= ANALYSIS_DELAY_MS);
+  const due = dueVideos(allVideos, analyzedIds, now);
 
   for (const video of due) {
     await growTrialLessons(o.channel, video, n, deps).catch(() => {});
-    await analyzeVideo(o.channel, video, deps);
+    const outcome = await analyzeVideo(o.channel, video, deps);
+    if (outcome === "no-access") break; // kênh mất quyền Analytics — các video còn lại trong `due` chắc cũng vậy.
   }
 
+  const today = vnDay(now);
+  if ((await deps.lastEvaluatedDay(o.channel).catch(() => null)) === today) return; // đã đánh giá hôm nay rồi.
   const trials = await deps.trialLessons(o.channel);
   for (const lesson of trials) await evaluateTrialLesson({ lesson, allVideos, n, now, deps }).catch(() => {});
+  await deps.markEvaluatedDay(o.channel, today).catch(() => {});
 }

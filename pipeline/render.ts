@@ -42,6 +42,7 @@ import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
+import { storedDirectorShots } from "@/lib/crew/analyst";
 import type { CrewRoleId } from "@/lib/crew/roster";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
@@ -582,8 +583,10 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
   try {
     filmEditorJob = await recorder.start("film-editor", ctx);
     const reused = await cachedLifeEdl(file, shots, seconds);
+    // `directorShots` (giây bắt đầu/kết thúc) gắn kèm `output` để Analyst (spec §9) đọc lại được SAU KHI render
+    // xong — `DirectorShot[]` chỉ sống trong bộ nhớ lúc render, không lưu ở đâu khác.
     if (reused) {
-      await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: reused, model: "cache" });
+      await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: { ...reused, directorShots: storedDirectorShots(shots, cues) }, model: "cache" });
       return reused;
     }
     const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
@@ -591,7 +594,7 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
       const cachePayload: CachedLifeEdl = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
       await writeFile(file, JSON.stringify(cachePayload, null, 2));
     }
-    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
+    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: { ...edited.edl, directorShots: storedDirectorShots(shots, cues) }, model: edited.model });
     return edited.edl;
   } catch (e) {
     console.warn("⚠ Film Editor lỗi — dựng theo mặc định (xoay vòng máy quay, crossfade FADE):", e instanceof Error ? e.message : e);

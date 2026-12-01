@@ -45,6 +45,8 @@ function baseDeps(overrides: Partial<AnalystDeps> = {}): AnalystDeps {
     insertLesson: vi.fn(async () => {}),
     updateLessonStatus: vi.fn(async () => {}),
     appendTrialVideo: vi.fn(async () => {}),
+    lastEvaluatedDay: vi.fn(async () => null),
+    markEvaluatedDay: vi.fn(async () => {}),
     provider: {} as TextProvider,
     recorder: fakeRecorder().recorder,
     ...overrides,
@@ -96,13 +98,60 @@ describe("runAnalyst", () => {
     expect(deps.insertLesson).not.toHaveBeenCalled();
   });
 
+  it("báo cáo giữ chân chưa sẵn (rows rỗng, KHÔNG phải thiếu quyền) → skip video này, không done", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), retentionCurve: vi.fn(async () => []), recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed).toEqual([{ role: "analyst", outcome: "skip", summary: expect.stringContaining("chưa sẵn") }]);
+  });
+
+  it("mất quyền Analytics giữa lượt (nhiều video due) → dừng ngay, chỉ 1 lượt crew_jobs cho cả kênh (không lặp mỗi video)", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const deps = baseDeps({
+      channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO), video(2, PUBLISHED_3_DAYS_AGO)]),
+      retentionCurve: vi.fn(async () => null),
+      recorder,
+    });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed.filter((c) => c.role === "analyst")).toHaveLength(1);
+  });
+
+  it("AI lỗi (hết quota/mạng) khi đề xuất quy tắc → skip (thử lại lượt sau), KHÔNG done/insertLesson", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const generateJson = vi.fn(async () => {
+      throw new Error("hết quota");
+    });
+    const provider = { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider;
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), provider, recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed).toEqual([{ role: "analyst", outcome: "skip", summary: expect.stringContaining("AI đề xuất quy tắc lỗi") }]);
+    expect(deps.insertLesson).not.toHaveBeenCalled();
+  });
+
+  it("backlog: bỏ video quá 30 ngày; tối đa 5 video/lượt (video cũ nhất xử lý trước)", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const tooOld = video(0, new Date(NOW.getTime() - 40 * 24 * 3_600_000));
+    const candidates = Array.from({ length: 6 }, (_, i) => video(i + 1, new Date(NOW.getTime() - (10 - i) * 24 * 3_600_000)));
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [tooOld, ...candidates]), recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed.filter((c) => c.role === "analyst")).toHaveLength(5);
+  });
+
   it("video có điểm rơi lớn (≥ ngưỡng 1 video) → AI đề xuất quy tắc, lưu crew_lessons trạng thái trial", async () => {
     const { recorder, closed } = fakeRecorder();
     const generateJson = vi.fn(async () => ({ insight: "khán giả rời ở đoạn cao trào", rule: { role: "film-editor", rule: "Giữ cảnh cao trào ngắn hơn 8 giây." } }));
     const provider = { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider;
     const deps = baseDeps({
       channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]),
-      filmEditorEdl: vi.fn(async () => ({ edl: defaultEdl([SHOT], "chuyen-doi"), shots: [SHOT] })),
+      filmEditorEdl: vi.fn(async () => ({ edl: defaultEdl([SHOT], "chuyen-doi"), shots: [SHOT], narrationByShotId: {} })),
       provider,
       recorder,
     });
@@ -180,5 +229,42 @@ describe("runAnalyst", () => {
     vi.useRealTimers();
 
     expect(deps.updateLessonStatus).toHaveBeenCalledWith(9, expect.objectContaining({ status: "active" }));
+    // Số đo ghi kèm giữ chân 2 phút (tham khảo) bên cạnh 30s (quyết định) — xem brief fix round 1, mục "minor".
+    expect(deps.updateLessonStatus).toHaveBeenCalledWith(
+      9,
+      expect.objectContaining({ metricBefore: expect.objectContaining({ avgRetention2min: expect.any(Number) }), metricAfter: expect.objectContaining({ avgRetention2min: expect.any(Number) }) }),
+    );
+  });
+
+  it("đánh giá quy tắc trial tối đa 1 lần/ngày VN/kênh — lần 2 cùng ngày thì bỏ qua", async () => {
+    const createdAt = new Date(NOW.getTime() - 20 * 24 * 3_600_000);
+    const before1 = video(1, new Date(createdAt.getTime() - 5 * 24 * 3_600_000));
+    const before2 = video(2, new Date(createdAt.getTime() - 3 * 24 * 3_600_000));
+    const trial3 = video(3, new Date(NOW.getTime() - 5 * 24 * 3_600_000));
+    const trial4 = video(4, new Date(NOW.getTime() - 4 * 24 * 3_600_000));
+    const trial5 = video(5, new Date(NOW.getTime() - 3 * 24 * 3_600_000));
+    const lesson = {
+      id: 9, role: "film-editor", channel: "chuyen-doi", rule: "r", evidence: {}, status: "trial", createdAt, trialVideoIds: [3, 4, 5], metricBefore: null, metricAfter: null, reason: null,
+    } as unknown as CrewLesson;
+    const retentionByVideo = new Map<string, number>([
+      [before1.youtubeVideoId, 0.4], [before2.youtubeVideoId, 0.42],
+      [trial3.youtubeVideoId, 0.45], [trial4.youtubeVideoId, 0.46], [trial5.youtubeVideoId, 0.47],
+    ]);
+    let lastDay: string | null = null;
+    const deps = baseDeps({
+      channelVideos: vi.fn(async () => [before1, before2, trial3, trial4, trial5]),
+      trialLessons: vi.fn(async () => [lesson]),
+      retentionCurve: vi.fn(async (_channel, videoId: string) => retentionCurveDroppingAt(0.5, 0).map((p) => ({ ...p, watch: retentionByVideo.get(videoId) ?? p.watch }))),
+      lastEvaluatedDay: vi.fn(async () => lastDay),
+      markEvaluatedDay: vi.fn(async (_channel: string, day: string) => {
+        lastDay = day;
+      }),
+    });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, deps });
+    await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, deps });
+    vi.useRealTimers();
+
+    expect(deps.updateLessonStatus).toHaveBeenCalledTimes(1);
   });
 });
