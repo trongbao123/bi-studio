@@ -120,9 +120,14 @@ export async function speakIvoi(text: string, outFile: string, voiceId: string) 
   // Đoạn này đã từng đọc (trả tiền) ở job trước nhưng file mất (cache Actions bị đẩy ra / job bị huỷ) → tải lại audio cũ.
   const old = await findOldJob(text);
   if (old) {
-    await saveAudio(old, outFile);
-    reused++;
-    return;
+    // Audio của job cũ có thể đã bị ivoi xoá (404) → đọc mới thay vì làm hỏng cả video (#7–#19, 24–26/11/2026).
+    try {
+      await saveAudio(old, outFile);
+      reused++;
+      return;
+    } catch (e) {
+      console.warn(`  ⚠ ivoi: audio job cũ không tải được (${e instanceof Error ? e.message : e}) — đọc mới`);
+    }
   }
   let job: { job_id?: string; status?: string; audio_url?: string | null; error_message?: string | null } = {};
   for (let attempt = 0; ; attempt++) {

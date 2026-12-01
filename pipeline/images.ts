@@ -121,8 +121,32 @@ export function softenPrompt(prompt: string) {
   return `${clean}, dramatic but non-graphic, no blood, no gore, no injuries, no dead bodies, epic fantasy energy and tension instead of violence, cinematic, PG-13`;
 }
 
+/**
+ * Token Codex sắp hết hạn → chỉ MỘT lượt gọi được chạy (lượt đó làm mới token), các lượt khác chờ rồi dùng token mới.
+ * Trước đây nhiều cảnh vẽ song song cùng làm mới bằng một refresh token → OpenAI báo "refresh token was already used"
+ * và khoá đăng nhập (#20, #21, 29/11/2026). Token còn hạn thì vẫn vẽ song song như cũ.
+ */
+const CODEX_REFRESH_AFTER_MS = 40 * 60_000;
+let codexGate: Promise<unknown> = Promise.resolve();
+export function codexNeedsRefresh(authJson: string | undefined, now = Date.now()) {
+  try {
+    const at = Date.parse(JSON.parse(authJson ?? "{}").last_refresh ?? "");
+    return !Number.isFinite(at) || now - at > CODEX_REFRESH_AFTER_MS;
+  } catch {
+    return true;
+  }
+}
+async function withCodexAuth<T>(fn: (auth: string) => Promise<T>): Promise<T> {
+  await codexGate.catch(() => {});
+  if (!codexNeedsRefresh(process.env.CODEX_AUTH_JSON)) return fn(process.env.CODEX_AUTH_JSON!);
+  const run = codexGate.catch(() => {}).then(() => fn(process.env.CODEX_AUTH_JSON!));
+  codexGate = run;
+  return run;
+}
+
 async function codexDraw(prompt: string, outFile: string, model: string, opts: DrawOpts) {
-  const draw = (p: string) => codexImage(process.env.CODEX_AUTH_JSON!, p, aspect(opts), (fresh) => saveSecret("CODEX_AUTH_JSON", fresh), opts.refs ?? []);
+  const draw = (p: string) =>
+    withCodexAuth((auth) => codexImage(auth, p, aspect(opts), (fresh) => saveSecret("CODEX_AUTH_JSON", fresh), opts.refs ?? []));
   try {
     let buf: Buffer;
     try {
