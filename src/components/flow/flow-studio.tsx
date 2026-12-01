@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CalendarClock, ChevronDown, ChevronUp, Columns3, ExternalLink, Info, LayoutDashboard, Maximize2, OctagonExclamationPoint, PanelRightClose, PanelRightOpen, Rows3, TriangleExclamationPoint, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, ChevronDown, ChevronUp, Columns3, ExternalLink, Info, LayoutDashboard, Maximize2, Network, OctagonExclamationPoint, PanelRightClose, PanelRightOpen, Rows3, TriangleExclamationPoint, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -12,6 +12,7 @@ import { buildFlow, formatSlot, formatTime, isStale, STATUS_LABEL, TITLES, type 
 import { useLive, useLiveVideo } from "@/lib/live/store";
 import { buildSubs } from "@/lib/flow/subnodes";
 import { Inspector } from "./inspector";
+import { PipelineView } from "./pipeline-view";
 import { STATE_COLOR } from "./nodes";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
@@ -235,6 +236,8 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
   const [panelOpen, setPanelOpen] = usePref("flow:panel", true);
   // Sơ đồ ngang (trái → phải) hay dọc; nhớ theo trình duyệt, mỗi hướng có bố cục kéo thả riêng.
   const [horizontal, setHorizontal] = usePref("flow:horizontal-v2", false);
+  // Mặc định là màn các bước (gọn); "Sơ đồ chi tiết" bật React Flow, nhớ theo trình duyệt.
+  const [graph, setGraph] = usePref("flow:graph", false);
   const orientation: Orientation = horizontal ? "h" : "v";
   const [logOpen, setLogOpen] = usePref("flow:log", true);
   const [logH, setLogH] = useLogHeight();
@@ -323,16 +326,23 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
         <div className="flex items-center gap-0.5 rounded-xl border border-border bg-black/30 p-1">
-          <button type="button" aria-pressed={!horizontal} aria-label="Sơ đồ dọc" data-tip="Sơ đồ dọc (trên → dưới)" onClick={() => setHorizontal(false)} className="flow-hdr-btn tip">
-            <Rows3 size={17} />
+          <button type="button" aria-pressed={graph} aria-label="Sơ đồ chi tiết" data-tip="Sơ đồ chi tiết" onClick={() => setGraph(!graph)} className="flow-hdr-btn tip">
+            <Network size={17} />
           </button>
-          <button type="button" aria-pressed={horizontal} aria-label="Sơ đồ ngang" data-tip="Sơ đồ ngang (trái → phải)" onClick={() => setHorizontal(true)} className="flow-hdr-btn tip">
-            <Columns3 size={17} />
-          </button>
-          <span className="mx-0.5 h-5 w-px bg-border" />
-          <button type="button" aria-label="Sắp xếp lại" data-tip="Sắp xếp lại bố cục" onClick={() => setResetCount((n) => n + 1)} className="flow-hdr-btn tip">
-            <LayoutDashboard size={17} />
-          </button>
+          {graph && (
+            <>
+              <span className="mx-0.5 h-5 w-px bg-border" />
+              <button type="button" aria-pressed={!horizontal} aria-label="Sơ đồ dọc" data-tip="Sơ đồ dọc (trên → dưới)" onClick={() => setHorizontal(false)} className="flow-hdr-btn tip">
+                <Rows3 size={17} />
+              </button>
+              <button type="button" aria-pressed={horizontal} aria-label="Sơ đồ ngang" data-tip="Sơ đồ ngang (trái → phải)" onClick={() => setHorizontal(true)} className="flow-hdr-btn tip">
+                <Columns3 size={17} />
+              </button>
+              <button type="button" aria-label="Sắp xếp lại" data-tip="Sắp xếp lại bố cục" onClick={() => setResetCount((n) => n + 1)} className="flow-hdr-btn tip">
+                <LayoutDashboard size={17} />
+              </button>
+            </>
+          )}
           {v.runUrl && (
             <a href={v.runUrl} target="_blank" rel="noreferrer" aria-label="Log render" data-tip="Log render (GitHub)" className="flow-hdr-btn tip">
               <ExternalLink size={17} />
@@ -353,21 +363,27 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
       >
         <div
           style={{ "--log-h": `${logH}px` } as React.CSSProperties}
-          className={`area-canvas relative min-w-0 border-b border-border ${logOpen ? "h-[640px] lg:h-[calc(100dvh-120px-var(--log-h))] lg:min-h-[240px]" : "h-[640px] lg:h-full"}`}
+          className={`area-canvas relative min-w-0 border-b border-border ${graph ? "h-[640px]" : "lg:overflow-y-auto"} ${logOpen ? "lg:h-[calc(100dvh-120px-var(--log-h))] lg:min-h-[240px]" : "lg:h-full"}`}
         >
-          <FlowCanvas
-            key={orientation}
-            cards={cards}
-            subs={subs}
-            layout={horizontal ? layoutH : layout}
-            subLayout={horizontal ? subLayoutH : subLayout}
-            orientation={orientation}
-            selected={selected}
-            panelOpen={panelOpen}
-            resetCount={resetCount}
-            onPick={select}
-          />
-          <p className="pointer-events-none absolute bottom-3.5 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[11px] text-zinc-500 backdrop-blur-md md:block">Kéo để dời · ⌘/Ctrl + cuộn để zoom</p>
+          {graph ? (
+            <>
+              <FlowCanvas
+                key={orientation}
+                cards={cards}
+                subs={subs}
+                layout={horizontal ? layoutH : layout}
+                subLayout={horizontal ? subLayoutH : subLayout}
+                orientation={orientation}
+                selected={selected}
+                panelOpen={panelOpen}
+                resetCount={resetCount}
+                onPick={select}
+              />
+              <p className="pointer-events-none absolute bottom-3.5 left-1/2 hidden -translate-x-1/2 whitespace-nowrap text-[11px] text-zinc-600 md:block">Kéo để dời · ⌘/Ctrl + cuộn để zoom</p>
+            </>
+          ) : (
+            <PipelineView cards={cards} selected={selected} onPick={select} />
+          )}
         </div>
         <div className="area-insp relative flex min-h-0 flex-col [&>aside]:flex-1">
           {panelOpen ? (
@@ -380,7 +396,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
               >
                 <PanelRightClose size={18} />
               </button>
-              <Inspector data={data} cards={cards} selected={selected} />
+              <Inspector data={data} cards={cards} selected={selected} subs={subs} />
             </>
           ) : (
             <button

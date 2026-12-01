@@ -145,10 +145,6 @@ body {
 
 /* ── Hoạt ảnh màn flow: chỉ CSS, tắt hết khi người dùng chọn giảm chuyển động ── */
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes node-in {
-    from { opacity: 0; transform: translateY(-14px) scale(0.97); }
-    to { opacity: 1; transform: none; }
-  }
   @keyframes sub-in {
     /* Chỉ mờ → rõ: transform làm React Flow đo sai vị trí cổng nối lúc node vừa mount → dây cắm lệch. */
     from { opacity: 0; }
@@ -159,7 +155,6 @@ body {
     55% { transform: scale(1.5); }
     100% { transform: scale(1); }
   }
-  .node-enter { animation: node-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
   .sub-enter { animation: sub-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
   .tick-pop { display: inline-block; animation: tick-pop 0.5s ease-out; }
   .panel-swap { animation: fadein 0.25s ease-out; }
@@ -340,16 +335,14 @@ button:disabled,
   position: relative;
   border-radius: 20px;
   --edge-a: color-mix(in srgb, var(--c) 75%, transparent);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 26px color-mix(in srgb, var(--c) 9%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   transition: box-shadow 0.35s ease, opacity 0.35s ease, filter 0.35s ease;
 }
 .fnode-body {
   position: relative;
   overflow: hidden;
   border-radius: inherit;
-  background:
-    radial-gradient(130% 90% at 0% 0%, color-mix(in srgb, var(--c) 16%, transparent), transparent 62%),
-    linear-gradient(160deg, rgba(25, 27, 44, 0.96), rgba(11, 12, 21, 0.97));
+  background: #14151f;
 }
 /* Viền gradient 1px: chỉ phần viền của lớp phủ hiện ra nhờ mặt nạ. */
 .fnode-edge {
@@ -360,34 +353,27 @@ button:disabled,
   border-radius: inherit;
   padding: 1px;
   pointer-events: none;
-  background: linear-gradient(145deg, var(--edge-a), color-mix(in srgb, var(--c) 6%, transparent) 55%, rgba(255, 255, 255, 0.07));
+  background: var(--edge-a);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.fnode-spin {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 190%;
-  aspect-ratio: 1;
-  margin: -95% 0 0 -95%;
-  background: conic-gradient(from 0deg, transparent 0 62%, var(--accent) 80%, var(--accent-2) 100%);
-}
-.fnode[data-state="run"] { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 38px rgba(34, 211, 238, 0.22); }
-.fnode[data-state="error"] { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 40px rgba(240, 82, 82, 0.28); --edge-a: rgba(240, 82, 82, 0.95); }
-.fnode[data-state="quota"] { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 34px rgba(212, 168, 75, 0.2); }
-.fnode[data-state="done"] { --edge-a: color-mix(in srgb, var(--c) 52%, transparent); }
-.fnode[data-state="wait"], .fnode[data-state="idle"] { opacity: 0.74; --edge-a: rgba(255, 255, 255, 0.16); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); }
+/* Sáng (quầng) chỉ ở thẻ đang chạy / đang chọn; thẻ khác phẳng, viền mảnh. */
+.fnode { --edge-a: rgba(255, 255, 255, 0.1); }
+.fnode[data-state="run"] { --edge-a: rgba(34, 211, 238, 0.7); box-shadow: 0 0 28px rgba(34, 211, 238, 0.16); }
+.fnode[data-state="error"] { --edge-a: rgba(240, 82, 82, 0.8); }
+.fnode[data-state="quota"] { --edge-a: rgba(212, 168, 75, 0.5); }
+.fnode[data-state="done"] { --edge-a: rgba(79, 209, 165, 0.35); }
+.fnode[data-state="wait"], .fnode[data-state="idle"] { opacity: 0.8; }
 .fnode[data-state="idle"] .fnode-edge { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.2) 0 6px, transparent 6px 11px); }
-.fnode[data-state="skip"] { opacity: 0.46; filter: saturate(0.5); box-shadow: none; --edge-a: rgba(255, 255, 255, 0.1); }
+.fnode[data-state="skip"] { opacity: 0.46; box-shadow: none; }
 .fnode[data-selected] {
   opacity: 1;
-  box-shadow: 0 0 0 2px rgba(124, 92, 255, 0.95), 0 0 0 7px rgba(124, 92, 255, 0.16), 0 18px 44px rgba(0, 0, 0, 0.55), 0 0 44px rgba(124, 92, 255, 0.32);
+  --edge-a: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 36px rgba(255, 255, 255, 0.09);
 }
 .fnode-tile {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--c) 42%, #0b0c14), color-mix(in srgb, var(--c) 10%, #0b0c14));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px color-mix(in srgb, var(--c) 28%, transparent);
+  background: rgba(255, 255, 255, 0.06);
 }
 .fpill {
   display: inline-flex;
@@ -402,19 +388,16 @@ button:disabled,
   background: color-mix(in srgb, var(--c) 15%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 32%, transparent);
 }
-.fwave { background: color-mix(in srgb, var(--c) 72%, transparent); transform-origin: center; }
 .ring-spin { transform-origin: center; }
 
 /* Chip gắn vào thẻ cha: nhỏ, đọc được, không đổ bóng nặng (nhiều chip trên canvas). */
 .fchip {
   position: relative;
   border-radius: 14px;
-  border: 1px solid rgba(79, 209, 165, 0.3);
-  background: linear-gradient(135deg, rgba(25, 29, 42, 0.94), rgba(13, 15, 25, 0.94));
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #14151f;
 }
 .fchip-tile { background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07); }
-.fchip:not(.fchip-off) .fchip-tile { box-shadow: inset 0 0 0 1px rgba(79, 209, 165, 0.45), 0 0 12px rgba(79, 209, 165, 0.14); }
 .fchip-off { border: 1px dashed rgba(255, 255, 255, 0.14); background: rgba(14, 16, 26, 0.55); box-shadow: none; }
 .fchip-off > * { opacity: 0.55; }
 
@@ -449,14 +432,6 @@ button:disabled,
   .flow-dark .react-flow__minimap.flow-minimap { display: none; }
 }
 
-/* Nền canvas: quầng accent rất nhẹ + tối dần ở mép (đặt sau thẻ, không bắt chuột). */
-.flow-vignette {
-  overflow: hidden;
-  background:
-    radial-gradient(60% 55% at 12% 8%, rgba(124, 92, 255, 0.12), transparent 70%),
-    radial-gradient(55% 50% at 92% 96%, rgba(34, 211, 238, 0.09), transparent 70%),
-    radial-gradient(ellipse 90% 80% at 50% 48%, transparent 50%, rgba(2, 3, 7, 0.62) 100%);
-}
 
 /* Tooltip nhẹ cho nút icon (title mặc định trễ và xấu). Không hiện trên màn cảm ứng. */
 .tip { position: relative; }
@@ -491,61 +466,16 @@ button:disabled,
 /* Trình phát âm thanh trong bảng chi tiết: nền tối, bo góc, vừa khung. */
 .panel-text audio { width: 100%; height: 42px; border-radius: 12px; color-scheme: dark; }
 
-/* ══ Chuyển động liên tục của màn flow: chỉ transform / opacity / stroke-dashoffset, luôn chạy (không chỉ khi đang chạy), tắt hết khi giảm chuyển động ══ */
+/* ══ Chuyển động của màn flow: tối thiểu và có mục đích (bước đang chạy, thẻ đang chọn); tắt hết khi giảm chuyển động ══ */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes ring-spin { to { transform: rotate(270deg); } }
-  @keyframes ring-sweep { to { transform: rotate(360deg); } }
-  @keyframes fnode-spin { to { transform: rotate(360deg); } }
-  @keyframes fwave { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.05); } }
-  @keyframes fwave-idle { 0%, 100% { transform: scaleY(0.7); } 50% { transform: scaleY(1); } }
   /* Hạt sáng chạy dọc dây: nét dài theo px thật nên dây dài hay ngắn hạt vẫn cùng tốc độ. */
   @keyframes edge-flow { to { stroke-dashoffset: -190; } }
-  @keyframes run-halo { 0%, 100% { opacity: 0.5; transform: scale(0.97); } 50% { opacity: 1; transform: scale(1.05); } }
-  @keyframes sel-breathe { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.85; } }
-  @keyframes lane-sheen { from { transform: translateX(-120%); } to { transform: translateX(320%); } }
-  @keyframes bg-drift-a { 0%, 100% { transform: translate3d(-4%, -3%, 0); } 50% { transform: translate3d(5%, 4%, 0); } }
-  @keyframes bg-drift-b { 0%, 100% { transform: translate3d(4%, 3%, 0); } 50% { transform: translate3d(-5%, -4%, 0); } }
   @keyframes num-bump { 0% { transform: scale(1.22); color: var(--accent-2); } 100% { transform: scale(1); } }
   @keyframes bar-shine { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
   .ring-spin { animation: ring-spin 1.5s linear infinite; }
-  .ring-sweep { animation: ring-sweep 1.4s linear infinite; }
-  .fnode-spin { animation: fnode-spin 2.6s linear infinite; }
-  .fwave-run { animation: fwave 1.1s ease-in-out infinite; }
-  .fwave-idle { animation: fwave-idle 3.2s ease-in-out infinite; }
-  .edge-flow { display: block; stroke-width: 3.6; stroke-dasharray: 16 174; animation: edge-flow 3.2s linear infinite; }
+  .edge-flow { display: block; stroke-width: 3; stroke-dasharray: 16 174; animation: edge-flow 3.2s linear infinite; }
   .edge-flow-run { stroke: #cffafe; stroke-width: 4.2; animation-duration: 1.3s; }
-  .edge-flow-done { stroke: #c9f7e6; opacity: 0.8; animation-duration: 5.5s; }
-  .fnode[data-state="run"]::before {
-    content: "";
-    position: absolute;
-    inset: -14px;
-    z-index: -1;
-    border-radius: 32px;
-    background: radial-gradient(closest-side, rgba(34, 211, 238, 0.3), transparent);
-    animation: run-halo 2.4s ease-in-out infinite;
-    pointer-events: none;
-  }
-  .fnode[data-selected]::after {
-    content: "";
-    position: absolute;
-    inset: -2px;
-    z-index: -1;
-    border-radius: 22px;
-    box-shadow: 0 0 46px 6px rgba(124, 92, 255, 0.5);
-    animation: sel-breathe 3.4s ease-in-out infinite;
-    pointer-events: none;
-  }
-  .flow-vignette::before, .flow-vignette::after {
-    content: "";
-    position: absolute;
-    width: 70%;
-    height: 70%;
-    border-radius: 50%;
-    pointer-events: none;
-  }
-  .flow-vignette::before { left: -10%; top: -10%; background: radial-gradient(closest-side, rgba(124, 92, 255, 0.13), transparent); animation: bg-drift-a 38s ease-in-out infinite; }
-  .flow-vignette::after { right: -10%; bottom: -10%; background: radial-gradient(closest-side, rgba(34, 211, 238, 0.1), transparent); animation: bg-drift-b 46s ease-in-out infinite; }
-  .lane-sheen { animation: lane-sheen 9s ease-in-out infinite; }
   .num-bump { display: inline-block; animation: num-bump 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
   .pbar-shine::after {
     content: "";
@@ -622,3 +552,24 @@ nav.app-chrome.glass-strong { background: rgba(10, 11, 18, 0.92); }
 .brand-loading { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 0 4px; }
 .brand-loading-streaks { position: relative; display: grid; gap: 5px; width: 200px; overflow: hidden; }
 .brand-loading-streaks i { display: block; height: 2px; width: 40%; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--accent-2), transparent); }
+
+/* ══ Màn flow dạng các bước (pipeline-view): phẳng, tĩnh, chỉ bước đang chạy mới chuyển động ══ */
+.pipe-card {
+  background: rgba(255, 255, 255, 0.03);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.pipe-card:hover { background: rgba(255, 255, 255, 0.055); }
+.pipe-card[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 36px rgba(255, 255, 255, 0.07);
+}
+.pipe-card[data-state="wait"], .pipe-card[data-state="idle"] { color: var(--muted); }
+.pipe-card[data-state="wait"] .fpill, .pipe-card[data-state="idle"] .fpill { background: transparent; box-shadow: none; padding-inline: 0; }
+.pipe-active { background: rgba(34, 211, 238, 0.35); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pipe-shimmer { from { background-position: 200% 0; } to { background-position: -100% 0; } }
+  .pipe-active {
+    background: linear-gradient(90deg, rgba(34, 211, 238, 0.2) 0%, rgba(34, 211, 238, 0.95) 50%, rgba(34, 211, 238, 0.2) 100%) 0 0 / 60% 100% no-repeat, rgba(34, 211, 238, 0.2);
+    animation: pipe-shimmer 2.2s linear infinite;
+  }
+}

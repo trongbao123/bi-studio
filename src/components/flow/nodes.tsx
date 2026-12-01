@@ -9,26 +9,15 @@ import { CARD_STATE_TEXT, type CardState, type CardView } from "@/lib/flow/model
 import { CARD_HEIGHT, CARD_WIDTH } from "@/lib/flow/layout";
 import { SUB_HEIGHT, SUB_HEIGHT_H, SUB_WIDTH, SUB_WIDTH_H, type SubView } from "@/lib/flow/subnodes";
 
-/** Màu nét icon từng bước — dễ phân biệt khi nhìn lướt canvas. */
-const TINT: Record<string, string> = {
-  trends: "text-emerald-300",
-  thumbnail: "text-rose-300",
-  long: "text-amber-300",
-  short: "text-fuchsia-300",
-  chapter: "text-amber-200",
-  seo: "text-violet-300",
-  tts: "text-sky-300",
-  images: "text-pink-300",
-  video: "text-amber-300",
-  i2v: "text-cyan-300",
-};
+/** Icon nét một màu trung tính — màu chỉ dành cho trạng thái, không dành cho loại bước. */
+const ICON_TONE = "text-zinc-300";
 
 /** Icon thẻ: logo hãng thật (YouTube, Claude, OpenAI, Gemini, Cloudflare) khi biết, không thì icon nét. */
 export function NodeIcon({ id, brand, size = 30 }: { id: string; brand?: BrandId | null; size?: number }) {
   if (brand) return <BrandIcon id={brand} size={size} />;
   if (id === "youtube") return <BrandIcon id="youtube" size={size} />;
   const Icon = STEP_ICONS[id];
-  return Icon ? <Icon size={size} strokeWidth={1.6} className={TINT[id]} /> : null;
+  return Icon ? <Icon size={size} strokeWidth={1.6} className={ICON_TONE} /> : null;
 }
 
 /** Màu chủ đạo theo trạng thái — đặt vào biến CSS `--c`, mọi viền / quầng sáng / ô icon trong globals.css lấy từ đó. */
@@ -69,11 +58,6 @@ function ProgressRing({ state, progress, children }: { state: CardState; progres
           />
         )}
       </svg>
-      {state === "run" && (
-        <svg viewBox="0 0 48 48" className="ring-sweep absolute inset-0" aria-hidden>
-          <circle cx="24" cy="24" r={RING_R} fill="none" stroke="#ecfeff" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${RING_C * 0.12} ${RING_C}`} opacity="0.9" />
-        </svg>
-      )}
       <span className="fnode-tile relative grid h-9 w-9 place-items-center rounded-[11px]">{children}</span>
     </span>
   );
@@ -113,19 +97,6 @@ function HeroMetric({ text }: { text: string }) {
   );
 }
 
-/** Thanh sóng giọng đọc: trang trí (không phải sóng âm thật), chiều cao suy từ chỉ số để ổn định giữa các lần vẽ. */
-const WAVE_BARS = Array.from({ length: 32 }, (_, i) => 22 + Math.round(Math.abs(Math.sin(i * 1.7) * 0.6 + Math.sin(i * 0.53 + 1) * 0.4) * 78));
-
-function Waveform({ running }: { running: boolean }) {
-  return (
-    <div className="flex h-7 items-center gap-[3px]" aria-hidden>
-      {WAVE_BARS.map((h, i) => (
-        <i key={i} className={`fwave block w-[3px] shrink-0 rounded-full ${running ? "fwave-run" : "fwave-idle"}`} style={{ height: `${h}%`, animationDelay: `${(i % 8) * 90}ms` }} />
-      ))}
-    </div>
-  );
-}
-
 /** Ảnh xem trước trong thẻ; tải lỗi (file chưa tới / hết hạn) thì ẩn hẳn thay vì để khung ảnh vỡ. */
 function CardThumb({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
@@ -150,16 +121,14 @@ function CardNodeImpl({ data }: NodeProps<Node<CardNodeData>>) {
   const pct = view.progress != null ? Math.round(view.progress * 100) : null;
   const isThumbCard = view.id === "thumbnail";
   return (
-    <div className="node-enter group relative cursor-pointer" style={{ width: CARD_WIDTH, height: CARD_HEIGHT, animationDelay: `${(data.row ?? 0) * STAGGER_MS}ms` }}>
+    <div className="group relative cursor-pointer" style={{ width: CARD_WIDTH, height: CARD_HEIGHT }}>
       <div
         data-state={view.state}
         data-selected={data.selected ? "" : undefined}
         style={{ "--c": STATE_COLOR[view.state] } as React.CSSProperties}
-        className="fnode h-full w-full transition-transform duration-200 group-hover:-translate-y-0.5"
+        className="fnode h-full w-full"
       >
-        <span className="fnode-edge" aria-hidden>
-          {view.state === "run" && <i className="fnode-spin" />}
-        </span>
+        <span className="fnode-edge" aria-hidden />
         <div className="fnode-body flex h-full flex-col gap-2 p-3.5">
           <div className="flex items-center gap-2.5">
             <ProgressRing state={view.state} progress={view.progress}>
@@ -202,9 +171,7 @@ function CardNodeImpl({ data }: NodeProps<Node<CardNodeData>>) {
             {view.thumb && <CardThumb src={view.thumb} />}
           </div>
 
-          {view.id === "tts" && (view.state === "done" || view.state === "run") ? (
-            <Waveform running={view.state === "run"} />
-          ) : view.id === "youtube" && view.chips.length > 0 ? (
+          {view.id === "youtube" && view.chips.length > 0 ? (
             <div className="flex gap-1.5 overflow-hidden">
               {view.chips.slice(0, 2).map((c) => (
                 <span key={c} className="max-w-[48%] truncate rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[11px] text-zinc-300">
@@ -256,7 +223,7 @@ export const CardNode = memo(CardNodeImpl);
 export type SubNodeData = { view: SubView; row?: number; horizontal?: boolean };
 
 /** Ô icon của chip: logo hãng (nếu có) hoặc icon nét. */
-function ChipIcon({ view, size }: { view: SubView; size: number }) {
+export function ChipIcon({ view, size }: { view: SubView; size: number }) {
   const Icon = STEP_ICONS[view.icon];
   if (view.brand) return <BrandIcon id={view.brand} size={size} />;
   return Icon ? <Icon size={size} strokeWidth={1.7} className="text-zinc-300" /> : null;
