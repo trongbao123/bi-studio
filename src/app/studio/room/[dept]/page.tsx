@@ -14,6 +14,8 @@ import { assetUrl } from "@/lib/asset-url";
 import { edlSchema } from "@/lib/crew/edl";
 import { DEPARTMENT_LABEL, ROSTER, roleById, type Department } from "@/lib/crew/roster";
 
+import { scriptCritiqueSchema } from "@/lib/story/editor";
+
 const ROOM_JOB_LIMIT = 30;
 const ROLE_PREVIEW_LIMIT = 30;
 const MEDIA_PREVIEW_LIMIT = 8;
@@ -87,25 +89,36 @@ function AnalystOutput({ output }: StoredJobOutput) {
   ))}</ul>;
 }
 
+function CriticOutput({ output }: StoredJobOutput) {
+  const critique = scriptCritiqueSchema.safeParse(output);
+  if (!critique.success || !critique.data.issues.length) return null;
+  return (
+    <ul className="space-y-1 text-sm">
+      {critique.data.issues.map(({ para, kind, note }, index) => (
+        <li key={index}>Đoạn {para + 1} · {kind} · {note}</li>
+      ))}
+    </ul>
+  );
+}
+
 const OUTPUT_BY_ROLE = {
   "film-editor": FilmEditorOutput,
   researcher: ResearchOutput,
   director: DirectorOutput,
   analyst: AnalystOutput,
+  critic: CriticOutput,
 } satisfies Partial<Record<CrewJob["role"], (props: StoredJobOutput) => React.ReactNode>>;
 
 const SCRIPT_ROLES = new Set<CrewJob["role"]>(["writer", "script-editor", "critic"]);
 
 function RoomJobOutput({ job, chapterId }: { job: CrewJob; chapterId: number | null }) {
   if (job.status !== "done") return null;
-  if (Object.hasOwn(OUTPUT_BY_ROLE, job.role)) {
-    const OutputView = OUTPUT_BY_ROLE[job.role as keyof typeof OUTPUT_BY_ROLE];
-    return <OutputView output={job.output} />;
-  }
-  if (chapterId && SCRIPT_ROLES.has(job.role)) {
-    return <Link className="text-sm text-gold underline" href={`/chapters/${chapterId}`}>Mở kịch bản hiện tại</Link>;
-  }
-  return null;
+  const scriptLink = chapterId && SCRIPT_ROLES.has(job.role)
+    ? <Link className="text-sm text-gold underline" href={`/chapters/${chapterId}`}>Mở kịch bản hiện tại</Link>
+    : null;
+  if (!Object.hasOwn(OUTPUT_BY_ROLE, job.role)) return scriptLink;
+  const OutputView = OUTPUT_BY_ROLE[job.role as keyof typeof OUTPUT_BY_ROLE];
+  return <><OutputView output={job.output} />{scriptLink}</>;
 }
 
 export default async function RoomPage({ params }: PageProps<"/studio/room/[dept]">) {
