@@ -55,20 +55,14 @@ worktree):** DeepFilterNet và Real-ESRGAN — cả hai lỗi thật ở bước
 ## 2. AudioLDM2 (kho SFX sinh một lần, cache mãi)
 
 - **Trạng thái: chưa đo** (chưa chạy kernel AudioLDM2 thật, chưa nghe thử kết quả).
-- Đã làm: `kaggle/audioldm/run.py` (kernel gom nhiều mô tả — đọc `jobs.json {items:[{key,type,description}]}`,
-  sinh `sfx-<key>.wav` bằng `AudioLDM2Pipeline`, log `MTS_SFX key=... ok=... sec=...`); `pipeline/sfx-library.ts`
-  — `sfxFor(type, description, dir)` (cache theo khoá mô tả, miss thì xếp hàng `queueSfxGeneration` + trả tạm
-  tiếng có sẵn gần nhất cùng loại/`SFX_NEAREST_TYPE`, kho trống hoàn toàn thì trả 1 tiếng câm hợp lệ — không bao
-  giờ chặn/ném lỗi) và `runSfxQueue(dir)` (gom cả hàng đợi vào 1 kernel, theo đúng mẫu `tts-kaggle.ts`).
-- Vì "sinh một lần + cache vĩnh viễn" (§7.2, §13), đây là việc AN TOÀN để chạy thật bất cứ lúc nào có 1 kernel
-  rảnh — không lặp lại mỗi video — nên có thể dùng 1 trong 2 slot kernel được phép cho việc này ở phiên sau mà
-  không cần gấp trong phiên build.
-- **Đồng bộ kho `sfx-library` giữa các video (release/Kaggle dataset) CHƯA làm trong Task 19** — phạm vi brief
-  chỉ nói "release `sfx-library` hoặc Kaggle dataset" như một lựa chọn cơ chế, không bắt buộc chọn ngay; builder
-  để `sfxFor`/`runSfxQueue` làm việc với một `dir` cục bộ (đã đồng bộ từ đâu là việc của caller, giống đúng mẫu
-  `restoreTts`/`saveTts` trong `pipeline/release.ts` — tách khỏi logic cache). Việc nối `dir` đó với release
-  thật (`ensureRelease`/`uploadAsset`/`gh release download` tag `sfx-library`) để lại cho task gọi `sfxFor` từ
-  EDL thật.
+- `kaggle/audioldm/run.py` sinh một lô trong cùng kernel. Producer `warmSfxRelease` so danh mục âm thanh
+  với release `sfx-library`, chỉ sinh mẫu chưa có và chỉ khi đọc được quota GPU còn dưới hoặc bằng 70% đã dùng.
+  Asset dùng tên theo loại và băm mô tả, không ghi đè mẫu đã công bố.
+- `AUDIOLDM_SFX=1` mở tính năng cho GitHub Actions. Lịch sử và chuyện đời chỉ tải mẫu khớp loại trong EDL,
+  dùng đúng mốc, thời lượng và âm lượng. Khi kho chưa có mẫu, lịch sử vẫn dùng trống/hô tổng hợp, chuyện đời
+  giữ nhạc và tiếng nền cũ. Không đẩy kernel khi đang dựng một video.
+- Chưa chạy thử kernel AudioLDM2 hoặc kiểm tra chất lượng bằng tai. Cờ giữ mặc định tắt.
+
 
 ## 3. MMAudio (âm thanh theo hình)
 

@@ -22,6 +22,7 @@ import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
 import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
+import { generatedSfxTrack } from "./sfx-release";
 import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
 import { cleanupParallax, prepareParallax } from "./parallax";
 import { PARALLAX_BUDGET, parallaxFilterGraph, parallaxInputArgs, parallaxMotionFor, parallaxWorkDir, planParallax, type ParallaxFiles } from "./parallax-plan";
@@ -615,7 +616,10 @@ async function buildOnKaggle(o: KaggleBuildRequest): Promise<{ out: string }> {
   const { opts, q, shots, draw } = o;
   const { dir, name, narration, on } = opts;
   const out = path.join(dir, `${name}.mp4`);
-  if (await duration(out).then((d) => d >= narration.seconds - MAX_DURATION_DRIFT_SECONDS, () => false)) {
+  const soundtrackKeyFile = `${out}.soundtrack`;
+  const soundtrackKey = opts.sfx ?? "";
+  const previousSoundtrack = await readFile(soundtrackKeyFile, "utf8").catch(() => "");
+  if (soundtrackKey === previousSoundtrack && await duration(out).then((d) => d >= narration.seconds - MAX_DURATION_DRIFT_SECONDS, () => false)) {
     on?.log?.("Dùng lại video đã xuất ở lần chạy trước");
     return { out };
   }
@@ -644,6 +648,7 @@ async function buildOnKaggle(o: KaggleBuildRequest): Promise<{ out: string }> {
     dir, out, manifest, seconds: narration.seconds, audioFile, fontFile: FONT, log: on?.log,
     imageFiles: new Map(images.map((i) => [i, imageFile(i)])),
   });
+  await writeFile(soundtrackKeyFile, soundtrackKey);
   console.log(`⏱ Kaggle dựng ${secondsSince(kaggleStart)}s · ${(outcome.gpuSeconds / 60).toFixed(1)} phút kernel · ${outcome.megabytes.toFixed(0)} MB · lệch ${outcome.drift.toFixed(2)}s`);
   for (let k = 0; k < shots.length; k++) on?.shot?.();
   return { out };
@@ -766,7 +771,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   // `cacheKey` = đúng hậu tố đổi theo nội dung dựng (`q.tag`+`vtag`, cũng dùng đặt tên các file trung gian ở
   // trên) — `${name}.mp4` không mang hậu tố này, nên chỉ so độ dài (hành vi cũ) không phân biệt được bản dựng
   // lại với EDL/khung máy khác nhưng TRÙNG số giây (review Task 11b round 1 minor).
-  return { out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${vtag}`, log: on?.log }) };
+  return { out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${vtag}${opts.sfx ? path.basename(opts.sfx) : ""}`, log: on?.log }) };
 }
 
 /** Đầu vào `muxFinalVideo` — đủ để lặp lại ĐÚNG bước cuối (grade màu điện ảnh + đốt phụ đề + trộn giọng/nhạc/hiệu ứng) của `buildVideo` trên một bản `silent` khác (vòng sửa chuyện đời, `pipeline/life-revision.ts`). */
@@ -1742,13 +1747,14 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
     const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag, recorder, ctx: crewCtx }) : undefined;
+    const generatedSfx = longEdl ? await generatedSfxTrack({ dir, events: longEdl.sfx, seconds: long.seconds }) : null;
     const longVideo = await buildVideo({
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes,
       w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
-      music, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
+      music, sfx: generatedSfx?.file, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
       on: hooks("long"),
     });
 

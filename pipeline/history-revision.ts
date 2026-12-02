@@ -18,13 +18,14 @@ import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { historyAudioArgs } from "./history-audio";
 import { renderColdOpen } from "./history-coldopen";
-import { beatsOfEdl, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions } from "./history-transitions";
+import { coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions } from "./history-transitions";
 import type { NarrationWithEngine } from "./history-render";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
 import { Tracker } from "./progress";
 import { machineQc } from "./qc-machine";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
 import type { ArtImage } from "./scene-art";
+import { generatedSfxTrack } from "./sfx-release";
 import { styleOverridesFor } from "./scene-grade";
 import { toAss } from "./text";
 
@@ -81,6 +82,8 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
   const withSubs = path.join(dir, `body-subs${tag}.mp4`);
   await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", withSubs]);
   const mixed = path.join(dir, `mixed${tag}.mp4`);
+  const generatedSfx = await generatedSfxTrack({ dir, events: edl.sfx, seconds: narration.seconds });
+  const syntheticEvents = edl.sfx.filter((event) => !generatedSfx?.covered.has(event));
   await ffmpeg(
     historyAudioArgs({
       voice: narration.audio,
@@ -89,8 +92,9 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
       seconds: narration.seconds,
       out: mixed,
       music: musicPlanFromEdl(edl, narration.seconds),
-      drums: beatsOfEdl(edl, "drum"),
-      shouts: beatsOfEdl(edl, "shout"),
+      drums: syntheticEvents.filter((event) => event.type === "drum").map((event) => event.at),
+      shouts: syntheticEvents.filter((event) => event.type === "shout").map((event) => event.at),
+      generatedSfx: generatedSfx?.file,
     }),
   );
 
