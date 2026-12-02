@@ -28,7 +28,7 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
     <div className="mx-auto w-full max-w-5xl space-y-4">
       <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
         <h1 className="text-xl font-semibold tracking-tight">Video</h1>
-        <Link href="/series" className="btn-secondary !px-3 !py-2 text-sm">
+        <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-2 text-sm">
           <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
         </Link>
       </header>

@@ -10,7 +10,7 @@ export default function SeriesListPage() {
     <div className="mx-auto w-full max-w-5xl space-y-4">
       <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
         <h1 className="text-xl font-semibold tracking-tight">Truyện</h1>
-        <Link href="/series/new" className="btn-primary !px-3 !py-2 text-sm">
+        <Link href="/series/new" className="btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-2 text-sm">
           <Plus className="size-4" aria-hidden="true" /> Truyện mới
         </Link>
       </header>
