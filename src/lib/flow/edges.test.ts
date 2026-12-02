@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeTone, TREE_EDGES } from "./edges";
+import { connectionsOf, edgeTone, TREE_EDGES } from "./edges";
 import { CARD_ORDER, type CardId, type CardState, type CardView } from "./model";
 
 const cardsWith = (states: Partial<Record<CardId, CardState>>) =>
@@ -31,5 +31,13 @@ describe("edgeTone", () => {
     expect(edgeTone("tts", "video", cards)).toBe("done");
     expect(edgeTone("images", "video", cards)).toBe("run");
     expect(edgeTone("thumbnail", "video", cards)).toBe("idle");
+  });
+});
+
+describe("connectionsOf", () => {
+  it("keeps incoming branches separate from downstream products", () => {
+    expect(connectionsOf("video")).toEqual({ inputs: ["tts", "images", "i2v", "thumbnail"], outputs: ["long", "short"] });
+    expect(connectionsOf("youtube").outputs).toEqual([]);
+    expect(connectionsOf("trends").inputs).toEqual([]);
   });
 });
