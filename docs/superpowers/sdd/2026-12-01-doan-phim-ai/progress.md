@@ -152,3 +152,10 @@ Task 17 review: BLOCKED — Critical: đoạn lịch sử sửa không qua fact-
 Task 12: implemented 8f99b92 (feat-CREW) — CHƯA review
 Task 18: fix round 1 e21c23b (crew-t18) — CHƯA re-review
 CHECKPOINT 2/12 08:10: chủ kênh đổi máy. Ledger/brief/report chép vào docs/superpowers/sdd/2026-12-01-doan-phim-ai/ (tracked); patch dở crew-t19, crew-t21 ở wip/.
+
+## Tích hợp handoff ngày 02/12
+
+- Đã nhập các phần 12, 15, 17, 19, 20, 22, 22b vào `feat/CREW-resume`. Các mục cũ trong ledger ghi lịch sử trước tích hợp.
+- Task 12 sửa trường hợp worker hết lease ghi đè ảnh bìa và trường hợp chuyển trạng thái dù thiếu file trong release. Task 20 đưa seed thực vào manifest và khóa cache của Video Artist.
+- Task 22b đã kiểm nháp, undo/redo, rollback và dispatch không thành công trên fixture PostgreSQL. Hai worker dùng bundle gắn với asset hiện hành, khi nguồn cũ không còn thì Studio giữ chế độ xem.
+- Kết quả prod, số khung hình nhận được, tình trạng runner và điều kiện SHIP được theo dõi ở checkpoint đầu HANDOFF.md.

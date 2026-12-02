@@ -1,5 +1,22 @@
 # HANDOFF — 2026-12-02 08:10 (đổi máy) — ĐOÀN PHIM AI đang làm dở
 
+## Checkpoint 02/12 sau khi khôi phục handoff
+
+Nhánh tích hợp `feat/CREW-resume` xuất phát từ các nhánh và patch bàn giao, đã nhận `origin/main` tại `6ef6d5c`. Main production vẫn ở commit này.
+
+| Task | Kết quả trên nhánh tích hợp |
+| --- | --- |
+| 12 | Hàng chờ duyệt và giữ lại, chính sách đăng theo kênh, kiểm quyền trước khi duyệt và trả lại. Hoàn tất ghi công và ảnh bìa lịch sử được gắn với worker giữ lease. |
+| 15, 17 | Vai đọc bài học theo kênh. Critic lưu đúng model và output. Script Editor giữ nguyên đoạn ngoài phạm vi sửa và xác minh lại nội dung lịch sử. |
+| 19, 20 | Hai kênh nhận cue WhisperX có đối chiếu nguồn. AudioLDM2, Colorist, Retention và Video Artist đã được nối vào pipeline. WhisperX và AudioLDM2 mặc định tắt. Hai lượt spike WhisperX đã dùng hết hạn mức thử theo brief và đều lỗi khi nạp phụ thuộc. |
+| 21, 22 | Studio có phòng ban, GPU, quy trình, sổ kinh nghiệm, timeline vai và hàng chờ duyệt. Đã kiểm bằng Chrome mobile với PostgreSQL thử nghiệm, bao gồm trả lại video và lưu trạng thái vai qua tải lại. |
+| 22b | Timeline chỉnh tay cho cả hai kênh, lưu nháp và dựng từ nguồn đã mã hóa theo asset. Bản cũ thiếu nguồn vẫn xem được. Đã kiểm undo/redo và lưu nháp qua tải lại trên PostgreSQL thật với dữ liệu tổng hợp. |
+| 23 | Chờ VERIFY toàn nhánh, review độc lập và cấu hình runner có phiên CLI. Hai video production và tám khung hình bàn giao chưa được chạy. |
+
+Tài khoản Google đã chạy được Antigravity CLI trên máy Mac, trả lời đúng câu kiểm tra và màu của video tổng hợp. Runner Actions hiện là `ubuntu-latest`. Năm runner tự quản đều offline tại lần kiểm tra. Các lượt render production cần chạy trên runner có `MATON_AGY_BIN` và phiên đăng nhập tương ứng.
+
+VERIFY phát hiện code production được kế thừa từ các nhánh trước khi ghi lần test đỏ đầu tiên của nhánh tích hợp. Các log test riêng và checkpoint cũ vẫn được giữ để reviewer đối chiếu. Chỉ thực hiện bước SHIP khi có kết quả VERIFY và review phù hợp.
+
 ## Checkpoint 2026-12-02 08:36 (UTC+7)
 
 Claude dừng vì API 429 khi đang sửa Task 12 và 19 sau review.
