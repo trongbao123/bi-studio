@@ -36,9 +36,9 @@ type ProductionStageInput = Pick<Video, "status" | "uploadStatus"> & { steps: un
 
 /** Describe the latest recorded running step without synthesizing whole-film completion. */
 export function productionStage({ status, uploadStatus, steps, historyFinishPending, waiting }: ProductionStageInput): { label: string; progress: Part | null } {
-  if (uploadStatus === "failed") return { label: "Lỗi đăng video", progress: null };
+  if (uploadStatus === "failed" && status !== "rendering") return { label: "Lỗi đăng video", progress: null };
   if (uploadStatus === "uploading") return { label: "Đang đăng video", progress: null };
-  if (waiting) return { label: VIDEO_LABELS.awaiting_approval, progress: null };
+  if (waiting && status !== "rendering") return { label: VIDEO_LABELS.awaiting_approval, progress: null };
   if (status !== "rendering") return { label: VIDEO_LABELS[status], progress: null };
   if (historyFinishPending) return { label: "Hoàn tất ảnh bìa & ghi công", progress: null };
   const recordedSteps = normalizeProgress({ steps }).steps;
@@ -74,17 +74,23 @@ function waitingForApproval() {
   return or(eq(videos.status, "awaiting_approval"), and(eq(videos.status, "failed"), like(videos.error, "QC: approval%")))!;
 }
 
+function activeProduction() {
+  return or(eq(videos.status, "rendering"), eq(videos.uploadStatus, "uploading"))!;
+}
+
 function needsIntervention() {
-  return or(eq(videos.uploadStatus, "failed"), eq(videos.status, "held"), and(eq(videos.status, "failed"), sql`${waitingForApproval()} is not true`))!;
+  const failedWork = or(eq(videos.uploadStatus, "failed"), eq(videos.status, "held"),
+    and(eq(videos.status, "failed"), sql`${waitingForApproval()} is not true`));
+  return and(sql`${activeProduction()} is not true`, failedWork)!;
 }
 
 function needsAttention() {
-  return sql<boolean>`coalesce(${or(waitingForApproval(), needsIntervention())}, false)`;
+  return sql<boolean>`coalesce(${or(waitingForApproval(), needsIntervention())}, false) and ${activeProduction()} is not true`;
 }
 
 function inProduction() {
   return and(or(inArray(videos.status, ["queued", "rendering", "ready"]), eq(videos.uploadStatus, "uploading")),
-    sql`${needsAttention()} = false`)!;
+    sql`(${needsAttention()}) = false`)!;
 }
 
 const filmFields = {
@@ -98,7 +104,7 @@ async function productionSummary(channel: string | null) {
     films: sql<number>`count(*) filter (where ${inProduction()})`.mapWith(Number),
     projects: sql<number>`count(distinct ${series.id}) filter (where ${inProduction()})`.mapWith(Number),
     rendering: sql<number>`count(*) filter (where ${inProduction()} and ${videos.status} = 'rendering')`.mapWith(Number),
-    approving: sql<number>`count(*) filter (where ${waitingForApproval()})`.mapWith(Number),
+    approving: sql<number>`count(*) filter (where ${waitingForApproval()} and ${activeProduction()} is not true)`.mapWith(Number),
     attention: sql<number>`count(*) filter (where ${needsIntervention()})`.mapWith(Number),
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
     .innerJoin(series, eq(chapters.seriesId, series.id)).where(visibleChannelFilter(channel));
@@ -110,11 +116,11 @@ type PreviewBucket = "production" | "attention";
 async function productionFilms(channel: string | null, bucket: PreviewBucket) {
   const isAttention = bucket === "attention";
   const belongsInPreview = isAttention
-    ? sql`${needsAttention()} = true`
+    ? sql`(${needsAttention()}) = true`
     : inProduction();
   const priority = isAttention
     ? sql`case when ${needsIntervention()} then 0 else 1 end`
-    : sql`case when ${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading' then 0
+    : sql`case when ${activeProduction()} then 0
         when ${videos.status} = 'queued' then 1 else 2 end`;
   return db().select({
     ...filmFields,
