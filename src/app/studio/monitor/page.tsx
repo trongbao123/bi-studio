@@ -130,7 +130,7 @@ async function MonitorContent() {
   const monitor = await loadStudioMonitor();
   return (
     <div className="space-y-5">
-      <PageHeader title="Live Monitor" actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
+      <PageHeader title="Live Monitor" description="Tất cả kênh" actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
       <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
         <div className="space-y-4">
           <ObservedRuns monitor={monitor} />

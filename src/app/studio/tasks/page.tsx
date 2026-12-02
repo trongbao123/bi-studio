@@ -126,7 +126,7 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
   const board = await loadTaskBoard({ taskId, beforeJobId });
   return (
     <div className="space-y-5">
-      <PageHeader title="Task Manager"
+      <PageHeader title="Task Manager" description="Tất cả kênh"
         actions={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
       {board.detail && <TaskDetails detail={board.detail} />}
       {taskId !== undefined && !board.detail && <p className="rounded-xl border border-border p-4 text-sm text-muted">Không tìm thấy task #{taskId}.</p>}

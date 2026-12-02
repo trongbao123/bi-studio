@@ -81,8 +81,10 @@ type TaskBoardQuery = { taskId?: number; beforeJobId?: number };
 /** Read a cursor page of individual jobs and a separate overview of recent video statuses. */
 export async function loadTaskBoard({ taskId, beforeJobId }: TaskBoardQuery = {}) {
   const [rows, detail, jobPage] = await Promise.all([
-    tasksQuery().orderBy(sql`case when ${videos.status} in ('ready', 'published') and ${videos.uploadStatus} <> 'failed' then 1 else 0 end`,
-      desc(videos.updatedAt), desc(videos.id)).limit(BOARD_LIMIT),
+    tasksQuery().orderBy(sql`case
+      when ${videos.status} = 'published'
+        or (${videos.status} = 'ready' and ${videos.uploadStatus} not in ('failed', 'uploading'))
+      then 1 else 0 end`, desc(videos.updatedAt), desc(videos.id)).limit(BOARD_LIMIT),
     taskId === undefined ? null : readTaskDetails(taskId),
     readCrewJobPage(beforeJobId),
   ]);
