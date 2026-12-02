@@ -1,9 +1,10 @@
 "use client";
 
 import { ChevronDown, Menu } from "lucide-react";
+import { NAV } from "@/lib/nav";
 import { STUDIO_GROUPS, studioHref, type StudioDestination, type StudioGroup } from "@/lib/studio/navigation";
 import Link, { useLinkStatus } from "next/link";
-import { useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
 type CurrentStudioRoute = { pathname: string; assetKind: string; crewView: string | null };
@@ -20,26 +21,26 @@ function CurrentStudioLinks() {
 }
 
 function StudioLinks(route: CurrentStudioRoute) {
-  const mobileMenu = useRef<HTMLDetailsElement>(null);
-  function closeMobileMenu() {
-    if (mobileMenu.current) mobileMenu.current.open = false;
-  }
-  const items = (
-    <nav aria-label="Studio" className="flex flex-col gap-2">
-      {STUDIO_GROUPS.map((group) => <StudioGroupMenu key={group.label} group={group} route={route} onNavigate={closeMobileMenu} />)}
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  function closeMenu() { setOpen(false); }
+  return <div className="workspace-destinations" onKeyDown={event => {
+    if (event.key === "Escape" && open) { closeMenu(); trigger.current?.focus(); }
+  }}>
+    <button ref={trigger} type="button" className="workspace-menu-trigger" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
+      <Menu size={18} />Menu
+    </button>
+    <nav aria-label="Điều hướng chính" id={menuId} className="workspace-menu" data-open={open}>
+      <div className="workspace-primary">
+        {NAV.map(item => <StudioLink key={item.href} destination={{ path: item.href, label: item.label, icon: item.icon }}
+          active={item.href === "/studio" ? route.pathname === "/studio" : item.match(route.pathname)} route={route} onNavigate={closeMenu} />)}
+      </div>
+      {STUDIO_GROUPS.map(group => <StudioGroupMenu key={group.label}
+        group={{ ...group, links: group.links.filter(link => !NAV.some(item => item.href === studioHref(link))) }}
+        route={route} onNavigate={closeMenu} />)}
     </nav>
-  );
-  return (
-    <>
-      <div className="hidden lg:block">{items}</div>
-      <details ref={mobileMenu} className="relative lg:hidden">
-        <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md border border-white/10 px-3 text-sm">
-          <Menu className="size-4" aria-hidden="true" /> Menu Studio <ChevronDown className="size-3.5" aria-hidden="true" />
-        </summary>
-        <div className="absolute right-0 top-full z-30 mt-1 max-h-[65dvh] w-60 overflow-auto rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl">{items}</div>
-      </details>
-    </>
-  );
+  </div>;
 }
 
 function StudioGroupMenu({ group, route, onNavigate }: { group: StudioGroup; route: CurrentStudioRoute; onNavigate: () => void }) {
@@ -66,9 +67,8 @@ function studioDestinationActive(destination: StudioDestination, route: CurrentS
   return !kind || kind === route.assetKind;
 }
 
-function StudioLink({ destination, route, onNavigate }: { destination: StudioDestination; route: CurrentStudioRoute; onNavigate: () => void }) {
+function StudioLink({ destination, route, onNavigate, active = studioDestinationActive(destination, route) }: { active?: boolean; destination: StudioDestination; route: CurrentStudioRoute; onNavigate: () => void }) {
   const { label, icon: Icon } = destination;
-  const active = studioDestinationActive(destination, route);
   return (
     <Link href={studioHref(destination)} onNavigate={onNavigate} aria-label={label} title={label} aria-current={active ? "page" : undefined}
       className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 pl-7 text-[13px] font-medium transition-colors lg:min-h-8

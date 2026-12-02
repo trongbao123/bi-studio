@@ -15,9 +15,6 @@ export const NAV: NavItem[] = [
   { href: "/settings/ai", label: "Cài đặt AI", short: "Cài đặt", icon: Sparkles, match: (p) => p.startsWith("/settings") },
 ];
 
-/** Bốn mục luôn hiện ở thanh tab dưới; phần còn lại nằm trong "Thêm". */
-export const TAB_HREFS = ["/", "/series", "/videos", "/lich-su"];
-
 const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/$/, () => ["Xưởng truyện"]],
   [/^\/series$/, () => ["Truyện"]],

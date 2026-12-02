@@ -6,7 +6,12 @@ import { AppShell } from "@/components/app-shell";
 import { ChannelSwitch } from "@/components/channel-switch";
 import { AmbientBackground } from "@/components/three/ambient-root";
 import { TopStatus } from "@/components/top-status";
+import { connection } from "next/server";
+import { StudioPauseControl } from "@/components/crew/studio-pause-control";
+import { studioAiPaused } from "@/lib/ai/studio-pause";
+import { isStudioAuthorized } from "@/lib/studio-auth";
 import "./globals.css";
+import "./studio/shell.css";
 
 const font = Be_Vietnam_Pro({
   variable: "--font-be-vietnam",
@@ -37,6 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <WorkspaceNavigationHistory />
         <AmbientBackground />
         <AppShell
+          pause={<Suspense fallback={null}><StudioPauseHeader /></Suspense>}
           channelSwitch={
             <Suspense fallback={null}>
               <ChannelSwitch />
@@ -53,4 +59,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </body>
     </html>
   );
+}
+
+async function StudioPauseHeader() {
+  await connection();
+  if (!(await isStudioAuthorized())) return null;
+
+  const paused = await studioAiPaused().catch(() => null);
+  if (paused === null) {
+    return <p role="status" className="text-xs text-muted">Không đọc được trạng thái điều phối AI. Hãy tải lại trang.</p>;
+  }
+
+  return <StudioPauseControl paused={paused} />;
 }
