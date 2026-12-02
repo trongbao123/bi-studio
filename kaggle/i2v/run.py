@@ -256,7 +256,7 @@ def main():
         peak_gib = 0.0
         try:
             img = Image.open(os.path.join(root, job["image"])).convert("RGB").resize((w, h), Image.LANCZOS)
-            gen = torch.Generator("cuda").manual_seed(seed + job["id"])
+            gen = torch.Generator("cuda").manual_seed(int(job.get("seed", seed + job["id"])))
             from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
 
             # Khung đầu khóa cứng ảnh gốc (nối liền ảnh tĩnh); khung cuối khóa nhẹ `endStrength` → giữ mặt mà vẫn động (1.0 = đứng yên).
@@ -296,7 +296,7 @@ def main():
                         decode_timestep=0.05,
                         decode_noise_scale=0.025,
                         image_cond_noise_scale=0.0,
-                        generator=torch.Generator("cuda").manual_seed(seed + job["id"] * 7 + s),
+                        generator=torch.Generator("cuda").manual_seed(int(job.get("seed", seed + job["id"] * 7)) + s),
                         callback_on_step_end=step_reporter(job["id"], len(spec_used["timesteps"]) if spec_used.get("timesteps") else spec_used["steps"]),
                         **steps,
                     ).frames[0]

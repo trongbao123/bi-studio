@@ -17,6 +17,7 @@ const ESTIMATED_SECONDS_PER_CLIP = 90;
 const ESTIMATED_STARTUP_SECONDS = 300;
 const MAX_BATCH_CLIPS = Math.floor((ARTIST_TIMEOUT_MINUTES * SECONDS_PER_MINUTE - ESTIMATED_STARTUP_SECONDS) / ESTIMATED_SECONDS_PER_CLIP);
 const REQUIRED_CLIP_SECONDS = 2;
+const ARTIST_CLIP_SEED = 42;
 const AMBIENT_MOTION = motionPrompt("Subtle movement of existing fabric, foliage or light where visible, stable framing, preserve faces and composition");
 
 async function validClip(file: string): Promise<boolean> {
@@ -25,7 +26,7 @@ async function validClip(file: string): Promise<boolean> {
 }
 
 async function prepareArtistClips(frames: CrewFrame[], stage: string, cacheDir: string): Promise<ArtistClip[]> {
-  const manifest = buildManifest([{ id: 0, image: "still.jpg", prompt: AMBIENT_MOTION }]);
+  const manifest = buildManifest([{ id: 0, image: "still.jpg", prompt: AMBIENT_MOTION, seed: ARTIST_CLIP_SEED }]);
   const kernel = await readFile(path.join(process.cwd(), "kaggle/i2v/run.py"));
   const config = createHash("sha256").update(JSON.stringify(manifest)).update(kernel);
   const prepared: ArtistClip[] = [];
@@ -51,7 +52,7 @@ async function renderArtistBatch({ videoId, stage, missing, clips }: RenderArtis
   const selectedByCache = new Map<string, ArtistClip>();
   for (const clip of missing) if (!selectedByCache.has(clip.cached)) selectedByCache.set(clip.cached, clip);
   const selected = [...selectedByCache.values()].slice(0, count);
-  const jobs = selected.map(({ source }, id) => ({ id, image: path.basename(source), prompt: AMBIENT_MOTION, file: source }));
+  const jobs = selected.map(({ source }, id) => ({ id, image: path.basename(source), prompt: AMBIENT_MOTION, seed: ARTIST_CLIP_SEED, file: source }));
   const kaggleRun = await render({ videoId, dir: stage, jobs, timeoutMinutes: ARTIST_TIMEOUT_MINUTES });
   const cached = new Set<string>();
   for (const [id, file] of kaggleRun.clips) {
