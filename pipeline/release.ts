@@ -78,6 +78,12 @@ export function canonicalLongAssetName(assets: Readonly<Record<string, number>>)
   return Object.keys(assets).find((name) => /^edit-export-\d+\.mp4$/.test(name) && assets[name] === id) ?? "long.mp4";
 }
 
+/** Resolve the release filename for the asset ID selected by the history finisher. */
+export function canonicalThumbnailAssetName(assets: Readonly<Record<string, number>>): string {
+  const id = assets["thumbnail.jpg"];
+  return Object.keys(assets).find((name) => /^history-thumbnail-[0-9a-f-]+\.jpg$/.test(name) && assets[name] === id) ?? "thumbnail.jpg";
+}
+
 /**
  * Link tải công khai có chữ ký (hết hạn ~5 phút) của 1 asset trong repo private — để dịch vụ ngoài (vidIQ) đọc ảnh mà không cần token.
  * GitHub trả 302 tới objects.githubusercontent.com kèm chữ ký; ta lấy chính link đó. Không có asset / không chạy trên Actions → null.

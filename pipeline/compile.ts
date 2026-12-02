@@ -18,7 +18,7 @@ import { thumbnail } from "./render";
 import { buildEpisodeContent, makeOutro, type ThumbVariant } from "./episode";
 import { episodeBacklog } from "./episode-plan";
 import { nextPublishSlot } from "./schedule";
-import { ensureRelease, uploadAsset } from "./release";
+import { canonicalThumbnailAssetName, ensureRelease, uploadAsset } from "./release";
 import { judgeQc, measureQc, QcFailedError } from "./qc";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
@@ -333,7 +333,9 @@ async function makeThumbnail(dir: string, m: z.infer<typeof metaSchema>, label: 
     return await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, m.thumbnailText);
   } catch (e) {
     console.warn(`⚠ Thumbnail AI lỗi${e instanceof QuotaExhaustedError ? " (hết quota)" : ""}, dùng thumbnail chương cuối:`, e instanceof Error ? e.message : e);
-    return downloadAsset(lastVideoId, "thumbnail.jpg", path.join(dir, "fallback")).catch(() => null);
+    const [lastVideo] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, lastVideoId)).catch(() => []);
+    const fallbackThumbnail = canonicalThumbnailAssetName(lastVideo?.assets ?? {});
+    return downloadAsset(lastVideoId, fallbackThumbnail, path.join(dir, "fallback")).catch(() => null);
   }
 }
 

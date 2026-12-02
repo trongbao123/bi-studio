@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildHistoryVideo } from "./history-script";
+import { canonicalThumbnailAssetName } from "./release";
 
 const fixtures = vi.hoisted(() => ({
   set: vi.fn(),
@@ -76,5 +77,14 @@ describe("history thumbnail fencing", () => {
 
     await expect(buildHistoryVideo(1)).rejects.toThrow(/thumbnail/);
     expect(fixtures.set.mock.calls.some(([patch]) => patch.status === "awaiting_approval")).toBe(false);
+  });
+
+  it("resolves an alias to the winning upload and keeps older video filenames working", () => {
+    expect(canonicalThumbnailAssetName({
+      "thumbnail.jpg": 41,
+      "history-thumbnail-aaaa.jpg": 40,
+      "history-thumbnail-bbbb.jpg": 41,
+    })).toBe("history-thumbnail-bbbb.jpg");
+    expect(canonicalThumbnailAssetName({ "thumbnail.jpg": 7, "history-thumbnail-aaaa.jpg": 40 })).toBe("thumbnail.jpg");
   });
 });
