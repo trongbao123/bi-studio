@@ -8,6 +8,7 @@ import { normalizeProgress, type Part } from "@/lib/flow/progress";
 
 const PRODUCTION_PREVIEW_LIMIT = 12;
 export const STUDIO_PAGE_SIZE = 24;
+const MAX_STUDIO_PAGE = 10_000;
 
 const STAGE_LABELS: Record<NodeId, string> = {
   trigger: "Khởi động",
@@ -29,12 +30,13 @@ const VIDEO_LABELS: Record<Video["status"], string> = {
   held: "Giữ lại để xử lý",
 };
 
-type ProductionStageInput = Pick<Video, "status" | "uploadStatus"> & { steps: unknown; historyFinishPending?: boolean };
+type ProductionStageInput = Pick<Video, "status" | "uploadStatus"> & { steps: unknown; historyFinishPending?: boolean; waiting?: boolean };
 
 /** Describe the latest recorded running step without synthesizing whole-film completion. */
-export function productionStage({ status, uploadStatus, steps, historyFinishPending }: ProductionStageInput): { label: string; progress: Part | null } {
+export function productionStage({ status, uploadStatus, steps, historyFinishPending, waiting }: ProductionStageInput): { label: string; progress: Part | null } {
   if (uploadStatus === "failed") return { label: "Lỗi đăng video", progress: null };
   if (uploadStatus === "uploading") return { label: "Đang đăng video", progress: null };
+  if (waiting) return { label: VIDEO_LABELS.awaiting_approval, progress: null };
   if (status !== "rendering") return { label: VIDEO_LABELS[status], progress: null };
   if (historyFinishPending) return { label: "Hoàn tất ảnh bìa & ghi công", progress: null };
   const recordedSteps = normalizeProgress({ steps }).steps;
@@ -54,9 +56,12 @@ const ASSET_LABELS = {
   "youtube.txt": "Nội dung đăng",
 } as const;
 
+const AUDIO_ASSETS: ReadonlySet<string> = new Set(["narration.m4a"]);
+
 /** Link existing release aliases with the observed asset ID as the request version. */
-export function assetLinks(videoId: number, assets: Video["assets"]) {
+export function assetLinks(videoId: number, assets: Video["assets"], kind?: "video" | "audio") {
   return Object.entries(ASSET_LABELS).flatMap(([name, label]) => {
+    if (kind && AUDIO_ASSETS.has(name) !== (kind === "audio")) return [];
     const assetId = assets[name];
     if (!Number.isSafeInteger(assetId) || assetId < 1) return [];
     return [{ label, href: `/api/videos/${videoId}/${name}?v=${assetId}` }];
@@ -96,6 +101,7 @@ async function productionSummary(channel: string | null) {
 async function productionFilms(channel: string | null) {
   return db().select({
     ...filmFields,
+    waiting: sql<boolean>`coalesce(${waitingForApproval()}, false)`,
     steps: sql<unknown>`${videos.progress}->'steps'`,
     historyFinishPending: sql<boolean>`coalesce(${videos.meta}->>'historyFinishPending' = 'true', false)`,
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
@@ -128,7 +134,7 @@ export async function studioProduction(channel: string | null) {
 /** Clamp pagination input before using it as an offset. */
 export function studioPage(value: string | string[] | undefined): number {
   const page = typeof value === "string" ? Number(value) : 1;
-  return Number.isSafeInteger(page) && page > 0 && page <= Math.floor(Number.MAX_SAFE_INTEGER / STUDIO_PAGE_SIZE) ? page : 1;
+  return Number.isSafeInteger(page) && page > 0 && page <= MAX_STUDIO_PAGE ? page : 1;
 }
 
 /** List only unpublished reviewable rows with their exact reviewed asset identities. */
@@ -147,15 +153,16 @@ export async function studioApprovalQueue(channel: string | null, page: number) 
 }
 
 /** Select recent canonical video and audio artifacts with database-side existence filtering. */
-export async function studioMediaAssets(channel: string | null, page: number) {
-  const available = sql.join(Object.keys(ASSET_LABELS).map((name) => sql`coalesce(${videos.assets}->>${name}, '') ~ '^[1-9][0-9]*$'`), sql` or `);
+export async function studioMediaAssets(channel: string | null, page: number, kind: "video" | "audio") {
+  const names = Object.keys(ASSET_LABELS).filter((name) => AUDIO_ASSETS.has(name) === (kind === "audio"));
+  const available = sql.join(names.map((name) => sql`coalesce(${videos.assets}->>${name}, '') ~ '^[1-9][0-9]*$'`), sql` or `);
   const rows = await db().select({
     id: videos.id, title: chapters.title, projectTitle: series.title, projectId: series.id, channel: series.channel,
     assets: videos.assets,
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).innerJoin(series, eq(chapters.seriesId, series.id))
     .where(and(visibleChannelFilter(channel), sql`(${available})`))
     .orderBy(desc(videos.updatedAt), desc(videos.id)).limit(STUDIO_PAGE_SIZE + 1).offset((page - 1) * STUDIO_PAGE_SIZE);
-  return rows.map(({ assets, ...film }) => ({ ...film, links: assetLinks(film.id, assets) }));
+  return rows.map(({ assets, ...film }) => ({ ...film, links: assetLinks(film.id, assets, kind) }));
 }
 
 /** Select existing script records without loading their full text into the library. */

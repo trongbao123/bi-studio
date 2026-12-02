@@ -8,6 +8,7 @@ import { STUDIO_PAGE_SIZE, studioApprovalQueue, studioPage } from "@/lib/studio-
 
 export const metadata: Metadata = { title: "Duyệt xuất bản" };
 
+/** Present unpublished video exports awaiting an owner decision. */
 export default function StudioApprovalsPage({ searchParams }: PageProps<"/studio/approvals">) {
   return (
     <div className="space-y-6">

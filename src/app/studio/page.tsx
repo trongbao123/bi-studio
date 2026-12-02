@@ -13,6 +13,10 @@ import { needsReconnect } from "@/lib/youtube";
 
 export const metadata: Metadata = { title: "Điều phối sản xuất" };
 
+const ICON_SIZE = 15;
+const SMALL_ICON_SIZE = 12;
+const PERCENT_SCALE = 100;
+
 const PANEL = "rounded-xl border border-white/10 bg-[#121319]";
 
 export default function StudioCommandCenterPage() {
@@ -23,7 +27,7 @@ export default function StudioCommandCenterPage() {
           <h1 className="text-balance text-3xl font-bold tracking-tight">Điều phối sản xuất</h1>
           <p className="mt-2 text-sm text-muted">Theo dõi bản dựng, công việc AI và các quyết định cần xử lý.</p>
         </div>
-        <Link href="/studio/pipeline" className="btn-secondary">Mở dây chuyền <ArrowUpRight size={15} aria-hidden="true" /></Link>
+        <Link href="/studio/pipeline" className="btn-secondary">Mở dây chuyền <ArrowUpRight size={ICON_SIZE} aria-hidden="true" /></Link>
       </header>
       <Suspense fallback={null}><Reconnect /></Suspense>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
@@ -51,7 +55,7 @@ async function Reconnect() {
   if (!disconnected.length) return null;
   return (
     <div className="flex flex-wrap gap-3 rounded-xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm text-gold">
-      <AlertCircle size={16} aria-hidden="true" />
+      <AlertCircle size={ICON_SIZE} aria-hidden="true" />
       {disconnected.map((channel) => (
         <a key={channel} href={`/api/youtube/connect?channel=${channel}`} className="underline">Kết nối lại YouTube · {channelName(channel)}</a>
       ))}
@@ -73,7 +77,7 @@ async function Production() {
       <div className="grid grid-cols-2 gap-2.5 2xl:grid-cols-4">
         {metrics.map(({ label, count, detail, icon: Icon, href }) => (
           <Link key={label} href={href} className={`${PANEL} min-w-0 p-3 hover:border-white/25 sm:p-4`}>
-            <span className="flex items-center gap-2 text-xs font-medium text-muted"><Icon size={15} className="shrink-0" aria-hidden="true" />{label}</span>
+            <span className="flex items-center gap-2 text-xs font-medium text-muted"><Icon size={ICON_SIZE} className="shrink-0" aria-hidden="true" />{label}</span>
             <span className="mt-2 block text-2xl font-semibold tabular-nums">{count}</span>
             <span className="mt-1 block text-xs text-muted">{detail}</span>
           </Link>
@@ -99,6 +103,8 @@ type StudioFilm = Awaited<ReturnType<typeof studioProduction>>["films"][number];
 function FilmRow({ film }: { film: StudioFilm }) {
   const { progress, label } = film.stage;
   const problem = film.uploadError ?? film.error;
+  const actionHref = film.waiting || film.status === "held" ? "/studio/approvals" : `/videos/${film.id}`;
+  const actionLabel = film.waiting || film.status === "held" ? "Mở hàng duyệt" : "Mở tiến trình";
   return (
     <li className="grid min-w-0 gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <div className="min-w-0">
@@ -127,8 +133,8 @@ function FilmRow({ film }: { film: StudioFilm }) {
             </div>
           )}
         </div>
-        <Link href={`/videos/${film.id}`} className="flex items-center gap-1 text-xs font-medium text-accent-2 hover:underline">
-          Mở tiến trình <ArrowUpRight size={12} aria-hidden="true" />
+        <Link href={actionHref} className="flex items-center gap-1 text-xs font-medium text-accent-2 hover:underline">
+          {actionLabel} <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
         </Link>
       </div>
     </li>
@@ -142,7 +148,7 @@ async function Bottleneck() {
   const measured = role ? stats.byRole[role] : null;
   return (
     <section aria-labelledby="bottleneck" className={`${PANEL} p-4`}>
-      <h2 id="bottleneck" className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={15} aria-hidden="true" /> Nút thắt 7 ngày</h2>
+      <h2 id="bottleneck" className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={ICON_SIZE} aria-hidden="true" /> Nút thắt 7 ngày</h2>
       {role && measured ? (
         <>
           <Link href={`/studio/crew/${role}`} className="mt-3 block text-sm font-medium hover:underline">{roleById(role).title}</Link>
@@ -164,7 +170,7 @@ function remainingLabel(window: LimitWindow) {
     return `${Math.max(0, window.total - window.used).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} ${window.unit}`;
   }
   const used = window.percent ?? percentUsed(window.used, window.total);
-  return used == null ? null : `${Math.max(0, 100 - Math.round(used))}%`;
+  return used == null ? null : `${Math.max(0, PERCENT_SCALE - Math.round(used))}%`;
 }
 
 async function Resources() {
@@ -187,7 +193,7 @@ async function Resources() {
         })}
         <div className="flex justify-between gap-2 py-2.5"><dt>Gemini CLI</dt><dd className="text-right text-muted">Chưa có số liệu</dd></div>
       </dl>
-      <Link href="/studio/resources" className="mt-3 flex items-center gap-1 text-xs text-accent-2 hover:underline">Chi phí & hạn mức <ArrowUpRight size={12} aria-hidden="true" /></Link>
+      <Link href="/studio/resources" className="mt-3 flex items-center gap-1 text-xs text-accent-2 hover:underline">Chi phí & hạn mức <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { STUDIO_PAGE_SIZE, studioMediaAssets, studioPage, studioScriptAssets } f
 
 export const metadata: Metadata = { title: "Thư viện sản xuất" };
 
+/** Browse the stored media and scripts of the selected channel. */
 export default function StudioAssetsPage({ searchParams }: PageProps<"/studio/assets">) {
   return (
     <div className="space-y-6">
@@ -21,13 +22,16 @@ export default function StudioAssetsPage({ searchParams }: PageProps<"/studio/as
 async function AssetLibrary({ searchParams }: Pick<PageProps<"/studio/assets">, "searchParams">) {
   const [params, channel] = await Promise.all([searchParams, viewChannel()]);
   const scripts = params.kind === "scripts";
+  const audio = params.kind === "audio";
   const page = studioPage(params.page);
-  const pagePath = `/studio/assets?kind=${scripts ? "scripts" : "media"}`;
-  const rows = scripts ? await studioScriptAssets(channel, page) : await studioMediaAssets(channel, page);
+  const kind = params.kind === "scripts" || params.kind === "audio" ? params.kind : "media";
+  const pagePath = `/studio/assets?kind=${kind}`;
+  const rows = scripts ? await studioScriptAssets(channel, page) : await studioMediaAssets(channel, page, audio ? "audio" : "video");
   return (
     <>
       <nav aria-label="Loại tài nguyên" className="flex flex-wrap gap-2 text-sm">
-        <Link className={scripts ? "btn-secondary" : "btn-primary"} aria-current={scripts ? undefined : "page"} href="/studio/assets">Video, ảnh & âm thanh</Link>
+        <Link className={kind === "media" ? "btn-primary" : "btn-secondary"} aria-current={kind === "media" ? "page" : undefined} href="/studio/assets">Video & ảnh</Link>
+        <Link className={audio ? "btn-primary" : "btn-secondary"} aria-current={audio ? "page" : undefined} href="/studio/assets?kind=audio">Âm thanh</Link>
         <Link className={scripts ? "btn-primary" : "btn-secondary"} aria-current={scripts ? "page" : undefined} href="/studio/assets?kind=scripts">Kịch bản</Link>
       </nav>
       {rows.length ? (
