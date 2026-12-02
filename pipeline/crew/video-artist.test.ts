@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +51,36 @@ describe("Video Artist", () => {
     expect(first).toEqual(retry);
     expect(retry.size).toBe(1);
     expect(mocks.render).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the same effective seed for a shot after reorder and a partial batch", async () => {
+    type SubmittedJob = { id: number; file: string; seed?: number };
+    const submitted: { bytes: string; seed: number; id: number }[] = [];
+    const second = path.join(dir, "second.jpg");
+    const uncached = path.join(dir, "uncached");
+    await writeFile(second, "source B");
+    mocks.render.mockImplementation(async ({ dir: staged, jobs }: { dir: string; jobs: SubmittedJob[] }) => {
+      const clips = new Map<number, string>();
+      for (const job of jobs) {
+        const bytes = await readFile(job.file, "utf8");
+        submitted.push({ bytes, seed: job.seed ?? 42 + job.id * 7, id: job.id });
+        // While the first batch runs, only A completes. B is then retried as a sole miss.
+        if (mocks.render.mock.calls.length === 1 && bytes === "source B") continue;
+        const file = path.join(staged, `clip-${job.id}.mp4`);
+        await writeFile(file, "clip bytes");
+        clips.set(job.id, file);
+      }
+      return { clips };
+    });
+    const frames = [{ shotId: "s0001", jpg: frame }, { shotId: "s0002", jpg: second }];
+    const shots = [...edl.shots, { ...edl.shots[0], shotId: "s0002" }];
+    const request = { ...input(), edl: { ...edl, shots }, limit: 2, frames };
+    await runVideoArtist(request);
+    await runVideoArtist(request);
+    await runVideoArtist({ ...request, dir: uncached, edl: { ...edl, shots: [...shots].reverse() } });
+    const results = submitted.filter(({ bytes }) => bytes === "source B");
+    expect(results.map(({ id }) => id)).toEqual([1, 0, 0]);
+    expect(new Set(results.map(({ seed }) => seed)).size).toBe(1);
   });
 
   it("does not remap a clip to newer bytes at the same still path", async () => {
