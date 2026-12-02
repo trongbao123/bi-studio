@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyTimeOf, peakWaveform, previewTimeOf } from "./editor-media";
+import { bodyTimeOf, editorSceneMedia, peakWaveform, previewTimeOf } from "./editor-media";
 
 describe("editor media timeline", () => {
   it("keeps the body playhead at zero when the exported cold open is playing", () => {
@@ -18,4 +18,14 @@ describe("editor media timeline", () => {
     expect(peakWaveform({ channels, startSample: 0, endSample: 2, bins: 2 })).toEqual([0, 0]);
     expect(peakWaveform({ channels, startSample: 2, endSample: 3, bins: 2 })).toEqual([]);
   });
+});
+
+it("keeps only genuine scene image registrations, ordered by their stored sequence", () => {
+  expect(editorSceneMedia({ videoId: 19, assets: {
+    "long-img-12.webp": 90, "long-img-2.jpg": 81, "long-img-1.jpg": 0,
+    "thumbnail.jpg": 79, "edit-source-79-0.enc": 70,
+  } })).toEqual([
+    { name: "long-img-2.jpg", ordinal: 2, src: "/api/videos/19/long-img-2.jpg?v=81" },
+    { name: "long-img-12.webp", ordinal: 12, src: "/api/videos/19/long-img-12.webp?v=90" },
+  ]);
 });

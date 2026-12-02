@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useRef, useState, useSyncExternalStore, useTransition, type TransitionStartFunction } from "react";
+import Image from "next/image";
+import { ArrowRightLeft, Captions, FolderOpen, Music2, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode, type TransitionStartFunction } from "react";
 import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
 import { publishReviewedVideoAction } from "@/app/actions";
 import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
 import { applyEdlOperations, MAX_IMAGE_NOTE_LENGTH, type EdlEditOp } from "@/lib/crew/edl-edit";
 import type { ManualSource } from "@/lib/crew/edl-draft";
-import { bodyTimeOf, previewTimeOf } from "@/lib/crew/editor-media";
+import { bodyTimeOf, previewTimeOf, type EditorSceneMedia } from "@/lib/crew/editor-media";
 import { EditorWaveform } from "./editor-waveform";
 
 const PERCENT_SCALE = 100;
@@ -14,6 +16,13 @@ const TIME_STEP_SECONDS = 0.1;
 const MUSIC_GAIN_STEP = 0.05;
 const SECONDS_PER_MINUTE = 60;
 const COLD_OPEN_ROWS = 3;
+const RULER_MARKS = [0, 0.25, 0.5, 0.75, 1] as const;
+const TRACK_COLORS = {
+  video: "border-blue-400/70 bg-blue-800/60",
+  audio: "border-emerald-400/70 bg-emerald-800/55",
+  effects: "border-violet-400/70 bg-violet-800/60",
+  captions: "border-fuchsia-400/70 bg-fuchsia-800/60",
+} as const;
 const MIN_TIMELINE_WIDTH = 620;
 const TIMELINE_ZOOM_KEY = "studio-editor-zoom";
 const TIMELINE_ZOOM_EVENT = "studio-editor-zoom-change";
@@ -48,6 +57,9 @@ type TimelineEditorProps = {
   url: string;
   source: ManualSource;
   savedOps: EdlEditOp[];
+  media: EditorSceneMedia[];
+  initialShotId?: string;
+  assistant?: ReactNode;
   canRender: boolean;
   canPublish: boolean;
 };
@@ -60,20 +72,22 @@ type TrackProps = {
   seconds: number;
   onSelect: (segment: Segment) => void;
   playhead: number;
+  color: keyof typeof TRACK_COLORS;
   selected?: string;
 };
 
-function TimelineTrack({ label, segments, seconds, onSelect, playhead, selected }: TrackProps) {
+function TimelineTrack({ label, segments, seconds, onSelect, playhead, color, selected }: TrackProps) {
   return (
     <div className="grid grid-cols-[5rem_1fr] items-center gap-2 border-b border-white/10 py-1.5">
       <span className="text-xs text-muted">{label}</span>
-      <div className="relative h-9 overflow-hidden rounded bg-white/5">
+      <div className="relative h-11 overflow-hidden rounded bg-surface-2">
+        {RULER_MARKS.slice(1, -1).map((fraction) => <span key={fraction} aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-border/60" style={{ left: `${fraction * PERCENT_SCALE}%` }} />)}
         {segments.map((segment) => (
           <button key={segment.key} type="button" title={segment.label}
             aria-label={`${segment.label}, ${segment.start.toFixed(1)} giây`}
             onClick={() => onSelect(segment)}
             aria-pressed={selected === undefined ? undefined : segment.key === selected}
-            className={`absolute inset-y-0 truncate rounded border px-1.5 text-left text-xs hover:z-10 focus-visible:z-10 ${segment.key === selected ? "border-gold bg-gold/20" : "border-white/15 bg-white/10 hover:bg-white/25"}`}
+            className={`absolute inset-y-0 truncate rounded border px-1.5 text-left text-xs hover:z-10 focus-visible:z-10 ${TRACK_COLORS[color]} ${segment.key === selected ? "ring-2 ring-inset ring-gold" : ""}`}
             style={{ left: `${segment.start / seconds * PERCENT_SCALE}%`, width: `${(segment.end - segment.start) / seconds * PERCENT_SCALE}%`, minWidth: 4 }}
           >{segment.label}</button>
         ))}
@@ -200,7 +214,8 @@ type EditorInspectorProps = {
 
 function EditorInspector({ source, draft, selectedShot, selectedStyle, inspector, setInspector, apply, upload }: EditorInspectorProps) {
   return (
-        <aside aria-label="Công cụ dựng" className="glass min-w-0 space-y-3 rounded-xl p-3">
+        <aside aria-label="Thuộc tính" className="min-w-0 space-y-3 rounded-xl border border-border bg-surface-2 p-3">
+          <h2 className="text-sm font-semibold">Thuộc tính</h2>
           <div className="flex gap-2" role="group" aria-label="Chọn công cụ dựng">
             <button type="button" aria-pressed={inspector === "shot"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("shot")}>Cảnh</button>
             <button type="button" aria-pressed={inspector === "audio"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("audio")}>Âm thanh</button>
@@ -236,13 +251,13 @@ function TimelineBoard({ source, draft, url, playhead, selectedShotId, onSeek, o
   const zoom = useSyncExternalStore(subscribeZoom, readZoom, () => DEFAULT_ZOOM);
   const [zoomError, setZoomError] = useState(false);
   const seek = (segment: Segment) => onSeek(segment.start);
-  const imageSegments = source.shots.map(({ id, start, end, kind }) => ({ key: id, start, end, label: kind ?? "Hình minh họa" }));
+  const imageSegments = source.shots.map(({ id, start, end, kind }) => ({ key: id, start, end, label: `Cảnh ${id}${kind ? ` · ${kind}` : ""}` }));
   const musicSegments = draft.edl.music.map((music, index) => ({ key: String(index), start: music.from, end: music.to, label: music.mood }));
   const sfxSegments = draft.edl.sfx.map((event, index) => ({ key: String(index), start: event.at, end: event.at + event.duration, label: event.type }));
   const narration = source.cues.map((cue, index) => ({ key: String(index), start: cue.start, end: cue.end, label: cue.text }));
 
   return (
-      <section aria-label="Timeline" className="glass min-w-0 space-y-2 rounded-xl p-3">
+      <section id="editor-timeline" aria-label="Timeline" className="glass min-w-0 space-y-2 rounded-xl p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Timeline</h2>
           <label className="flex items-center gap-2 text-xs text-muted">Thu phóng
@@ -266,13 +281,19 @@ function TimelineBoard({ source, draft, url, playhead, selectedShotId, onSeek, o
               <input type="range" aria-label="Vị trí phát trên timeline" className="w-full accent-gold" min={0} max={source.seconds}
                 step={TIME_STEP_SECONDS} value={playhead} onChange={(event) => onSeek(Number(event.currentTarget.value))} />
             </label>
-            <TimelineTrack label="Hình" segments={imageSegments} seconds={source.seconds} playhead={playhead} selected={selectedShotId}
+            <div className="grid grid-cols-[5rem_1fr] items-center gap-2 pb-1">
+              <span className="text-xs text-muted">Mốc</span>
+              <div className="flex justify-between font-mono text-xs tabular-nums text-muted">
+                {RULER_MARKS.map((fraction) => <time key={fraction}>{formatPlayhead(fraction * source.seconds)}</time>)}
+              </div>
+            </div>
+            <TimelineTrack color="captions" label="Phụ đề" segments={narration} seconds={source.seconds} playhead={playhead} onSelect={seek} />
+            <TimelineTrack color="effects" label="Hiệu ứng" segments={sfxSegments} seconds={source.seconds} playhead={playhead}
+              onSelect={(segment) => { onAudio(); seek(segment); }} />
+            <TimelineTrack color="video" label="Video" segments={imageSegments} seconds={source.seconds} playhead={playhead} selected={selectedShotId}
               onSelect={(segment) => { onShot(segment.key); seek(segment); }} />
-            <TimelineTrack label="Nhạc" segments={musicSegments} seconds={source.seconds} playhead={playhead}
+            <TimelineTrack color="audio" label="Nhạc" segments={musicSegments} seconds={source.seconds} playhead={playhead}
               onSelect={(segment) => { onAudio(); seek(segment); }} />
-            <TimelineTrack label="SFX" segments={sfxSegments} seconds={source.seconds} playhead={playhead}
-              onSelect={(segment) => { onAudio(); seek(segment); }} />
-            <TimelineTrack label="Lời kể" segments={narration} seconds={source.seconds} playhead={playhead} onSelect={seek} />
             <div className="grid grid-cols-[5rem_1fr] items-center gap-2 py-1.5">
               <span className="text-xs text-muted">Dạng sóng</span>
               <EditorWaveform url={url} seconds={source.seconds} bodyOffset={source.bodyOffset} />
@@ -320,11 +341,45 @@ function EditorActions({ videoId, assetId, history, setHistory, canRender, canPu
   );
 }
 
+function EditorMediaBin({ media }: { media: EditorSceneMedia[] }) {
+  return (
+    <aside id="editor-media" className="min-w-0 space-y-2 rounded-xl border border-border bg-surface-2 p-3">
+      <h2 className="text-sm font-semibold">Media</h2>
+      {!media.length && <p className="text-xs text-muted">Chưa có ảnh cảnh lưu riêng cho video.</p>}
+      <ul className="grid max-h-[24rem] grid-cols-2 gap-2 overflow-y-auto md:grid-cols-1">
+        {media.map(({ name, ordinal, src }) => (
+          <li key={name}>
+            <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg bg-surface hover:ring-1 hover:ring-accent-2">
+              <Image unoptimized src={src} width={320} height={180} loading="lazy" alt={`Ảnh nguồn cảnh ${ordinal + 1}`} className="aspect-video w-full object-cover" />
+              <span className="block truncate px-2 py-1 text-xs">Cảnh {ordinal + 1}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+type InspectorMode = "shot" | "audio";
+
+function EditorToolRail({ onInspector }: { onInspector: (mode: InspectorMode) => void }) {
+  return (
+    <nav aria-label="Công cụ chỉnh sửa" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
+      <a href="#editor-media" className="btn-secondary inline-flex items-center gap-2"><FolderOpen size={16} aria-hidden /> Media</a>
+      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Music2 size={16} aria-hidden /> Âm thanh</a>
+      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={16} aria-hidden /> Hiệu ứng</a>
+      <a href="#editor-properties" onClick={() => onInspector("shot")} className="btn-secondary inline-flex items-center gap-2"><ArrowRightLeft size={16} aria-hidden /> Chuyển cảnh</a>
+      <a href="#editor-timeline" className="btn-secondary inline-flex items-center gap-2"><Captions size={16} aria-hidden /> Phụ đề</a>
+    </nav>
+  );
+}
+
 /** Bám mốc của bản xuất gốc khi xem trước và chỉ ghi thao tác khi người dùng lưu. */
-export function TimelineEditor({ videoId, url, source, savedOps, canRender, canPublish }: TimelineEditorProps) {
+export function TimelineEditor({ videoId, url, source, savedOps, media, initialShotId, assistant, canRender, canPublish }: TimelineEditorProps) {
   const preview = useRef<HTMLVideoElement>(null);
   const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
-  const [selected, setSelected] = useState<string>();
+  const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
+  const navigationStart = source.shots.find(({ id }) => id === initialShotId)?.start;
   const [inspector, setInspector] = useState<"shot" | "audio">("shot");
   const [previewTime, setPreviewTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -333,9 +388,15 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
-  const selectedShotId = selected ?? source.shots[0]?.id;
+  const selectedShotId = (selection?.navigationShot === initialShotId ? selection?.shotId : undefined) ?? initialShotId ?? source.shots[0]?.id;
   const selectedShot = source.shots.find(({ id }) => id === selectedShotId);
   const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selectedShotId);
+
+  useEffect(() => {
+    const video = preview.current;
+    if (!video || navigationStart === undefined || !video.readyState) return;
+    video.currentTime = previewTimeOf({ bodyTime: navigationStart, bodyOffset: source.bodyOffset, seconds: source.seconds });
+  }, [navigationStart, initialShotId, source.bodyOffset, source.seconds]);
 
   function apply(op: EdlEditOp) {
     setHistory((previous) => {
@@ -382,13 +443,16 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
 
   return (
     <div className="space-y-4">
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-        <section aria-label="Xem bản xuất" className="glass min-w-0 space-y-3 rounded-xl p-3">
+      <EditorToolRail onInspector={setInspector} />
+      <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(9rem,1fr)_minmax(0,2.4fr)] xl:grid-cols-[minmax(9rem,1fr)_minmax(0,2.4fr)_minmax(15rem,1.15fr)]">
+        <EditorMediaBin media={media} />
+        <section aria-label="Xem bản xuất" className="order-first min-w-0 space-y-3 rounded-xl border border-border bg-surface p-3 md:order-none">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">Bản xuất đã dựng</h2>
             <span className="font-mono text-xs text-muted">{formatPlayhead(previewTime)} / {formatPlayhead(source.seconds + source.bodyOffset)}</span>
           </div>
           <video ref={preview} controls preload="metadata" src={url}
+            onLoadedMetadata={() => { if (navigationStart !== undefined) seekTo(navigationStart); }}
             onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
             className="aspect-video max-h-[55vh] w-full rounded-lg bg-black" />
@@ -398,11 +462,14 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
           </div>
           <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
         </section>
+        <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 xl:col-span-1">
         <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
           inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
+        {assistant}
+        </div>
       </div>
       <TimelineBoard source={source} draft={draft} url={url} playhead={playhead} selectedShotId={selectedShotId}
-        onSeek={seekTo} onShot={(id) => { setSelected(id); setInspector("shot"); }}
+        onSeek={seekTo} onShot={(id) => { setSelection({ shotId: id, navigationShot: initialShotId }); setInspector("shot"); }}
         onAudio={() => setInspector("audio")} />
       <EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
         canRender={canRender} canPublish={canPublish} pending={pending} startTransition={startTransition} setMessage={setMessage} />

@@ -95,3 +95,20 @@ export async function readExportWaveform({ url, signal, bodyOffset, seconds }: E
   if (!peaks.length) throw new Error("Bản xuất không có mẫu âm thanh cho đoạn này.");
   return peaks;
 }
+
+const MAX_EDITOR_SCENES = 36;
+const SCENE_IMAGE_NAME = /^long-img-(\d+)\.(?:jpg|jpeg|png|webp)$/i;
+
+type SceneMediaInput = { videoId: number; assets: Readonly<Record<string, number>> };
+export type EditorSceneMedia = { name: string; ordinal: number; src: string };
+
+/** List only real registered scene images, each bound to its stored asset ID. */
+export function editorSceneMedia({ videoId, assets }: SceneMediaInput): EditorSceneMedia[] {
+  return Object.entries(assets).flatMap(([name, assetId]) => {
+    const match = SCENE_IMAGE_NAME.exec(name);
+    if (!match || !Number.isSafeInteger(assetId) || assetId < 1) return [];
+    const ordinal = Number(match[1]);
+    if (!Number.isSafeInteger(ordinal)) return [];
+    return [{ name, ordinal, src: `/api/videos/${videoId}/${name}?v=${assetId}` }];
+  }).sort((left, right) => left.ordinal - right.ordinal).slice(0, MAX_EDITOR_SCENES);
+}
