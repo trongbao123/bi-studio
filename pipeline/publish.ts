@@ -7,7 +7,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
-import { canonicalLongAssetName } from "./release";
+import { canonicalLongAssetName, canonicalThumbnailAssetName } from "./release";
 import { THUMB_IDS, thumbFile } from "./thumb-plan";
 import { publishToYoutube } from "./youtube";
 
@@ -21,14 +21,16 @@ async function main(videoId: number) {
   if (!video || (video.qc && video.qc.decision !== "publish")) return;
   const dir = await mkdtemp(path.join(tmpdir(), `publish-${videoId}-`));
   const [row] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
-  const long = canonicalLongAssetName(row?.assets ?? {});
-  await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", long, "--pattern", "short.mp4", "--pattern", "thumbnail.jpg", "--pattern", "thumb-?.jpg"]);
+  const assets = row?.assets ?? {};
+  const long = canonicalLongAssetName(assets);
+  const thumbnail = canonicalThumbnailAssetName(assets);
+  await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", long, "--pattern", "short.mp4", "--pattern", thumbnail, "--pattern", "thumb-?.jpg"]);
   const files = await readdir(dir);
   if (!files.includes(long)) throw new Error("Release không có long.mp4 — render lại video.");
   await publishToYoutube(videoId, {
     long: path.join(dir, long),
     short: files.includes("short.mp4") ? path.join(dir, "short.mp4") : undefined,
-    thumb: files.includes("thumbnail.jpg") ? path.join(dir, "thumbnail.jpg") : undefined,
+    thumb: files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined,
     thumbs: THUMB_IDS.filter((id) => files.includes(thumbFile(id))).map((id) => ({ id, file: path.join(dir, thumbFile(id)) })),
   });
 }

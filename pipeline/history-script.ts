@@ -5,7 +5,8 @@
 // hoàn tất nếu đạt); (c) kho chờ đăng đã đủ → thôi; (d) hết thì viết đề tài mới rồi xếp hàng, để lượt daily kế tiếp dựng.
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -395,6 +396,7 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
     inArray(videos.status, ["ready", "rendering"]),
     sql`${videos.meta}->>'historyFinishClaimedAt' = ${claim}`,
   );
+  let stage: string | undefined;
   try {
     const stored = video.meta?.historyCredits;
     const credits = stored ? creditsFromStoredMeta(stored) : null;
@@ -411,14 +413,19 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
     const chapter = await getChapter(video.chapterId);
     const dir = path.resolve(".render", `history-${videoId}`);
     await mkdir(dir, { recursive: true });
+    stage = await mkdtemp(path.join(dir, "finish-"));
     const ctx: CrewJobCtx = { videoId, chapterId: video.chapterId, seriesId: s.id, runUrl: runUrl() };
     const { meta, overflowCredits } = await resolveHistoryMeta({ series: s, chapter, credits, existing: video.meta }, ctx);
-    const src = await resolveThumbnailSource(credits.images, dir);
+    const src = await resolveThumbnailSource(credits.images, stage);
     const graphicJob = await recorder.start("graphic", ctx);
     let thumb: string;
+    let thumbnailAssetId: number | undefined;
     try {
-      thumb = await thumbnail(dir, thumbnailFallbackPrompt(chapter.title), meta.thumbnailText ?? "", src ? { src } : {});
-      await uploadAsset(videoId, await ensureRelease(videoId, false), thumb);
+      thumb = await thumbnail(stage, thumbnailFallbackPrompt(chapter.title), meta.thumbnailText ?? "", src ? { src } : {});
+      // Each lease uploads under a unique name. Only the lease holder can set the canonical alias.
+      const thumbnailAssetName = `history-thumbnail-${randomUUID()}.jpg`;
+      thumbnailAssetId = await uploadAsset(videoId, await ensureRelease(videoId, false), thumb, thumbnailAssetName);
+      if (!thumbnailAssetId) throw new Error("Chưa lưu được thumbnail lên release.");
     } catch (error) {
       await graphicJob.fail(error);
       throw error;
@@ -427,19 +434,22 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
 
     const publishAt = await keepOrNextSlot(video.publishAt, s.channel);
     const publish = o.allowAutoPublish && await autoPublishEligible(videoId);
-    const file = publish ? o.finishedFile ?? await downloadKeptHistoryVideo(videoId, dir) : null;
+    const file = publish ? o.finishedFile ?? await downloadKeptHistoryVideo(videoId, stage) : null;
     const approvalStatus = video.qc?.decision === "approval" ? "awaiting_approval" : "ready";
     const finalMeta = { ...video.meta, ...meta, overflowCredits };
     delete finalMeta.historyFinishClaimedAt;
     delete finalMeta.historyFinishPending;
     const [finished] = await db().update(videos)
       .set({ status: approvalStatus, meta: finalMeta, publishAt, updatedAt: new Date(),
+        assets: sql`${videos.assets} || jsonb_build_object('thumbnail.jpg', ${thumbnailAssetId}::bigint)`,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}) })
       .where(owned).returning({ id: videos.id });
     if (finished && file) await publishToYoutube(videoId, { long: file, thumb });
   } catch (error) {
     await db().update(videos).set({ meta: sql`${videos.meta} - 'historyFinishClaimedAt'` }).where(owned);
     throw error;
+  } finally {
+    if (stage) await rm(stage, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

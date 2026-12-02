@@ -12,6 +12,7 @@ import { alignTextsHash, chunksOf, withAlignedCues } from "./tts-kaggle";
 import { narrate as mockedNarrate, prefetchNarration } from "./render";
 import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
 import { notify as mockedNotify } from "@/lib/notify";
+import { uploadAsset } from "./release";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 
 vi.mock("./crew/pre-render", async (load) => ({
@@ -34,7 +35,7 @@ const { FAKE_SHOTS } = vi.hoisted(() => ({
 vi.mock("@/db", () => ({ db: () => ({ update: () => ({ set: () => ({ where: async () => undefined }) }) }) }));
 vi.mock("./release", () => ({
   ensureRelease: vi.fn(async () => 1),
-  uploadAsset: vi.fn(async () => undefined),
+  uploadAsset: vi.fn(async () => 33),
   fitForRelease: vi.fn(async (file: string) => file),
 }));
 vi.mock("./ffmpeg", async (importOriginal) => ({
@@ -373,4 +374,13 @@ it("Colorist dùng lại ảnh tư liệu và ghi công của chính cảnh đã
   expect(findArt).toHaveBeenCalledTimes(1);
   expect(render.art).toHaveBeenLastCalledWith(expect.objectContaining({ art: original, grade: "night" }));
   expect(result.images).toEqual([original]);
+});
+
+it("fails history finalization when the long upload returns no asset ID", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "history-missing-artifact-"));
+  vi.mocked(uploadAsset).mockResolvedValueOnce(undefined);
+  const { recorder } = fakeRecorder();
+  await expect(buildHistoryVideo({
+    videoId: 7, chapter: historyChapter, dir, track: new Tracker(7), recorder, renderers: renderers(),
+  })).rejects.toThrow(/long\.mp4/);
 });

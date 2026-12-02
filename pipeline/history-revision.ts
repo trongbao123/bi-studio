@@ -59,6 +59,7 @@ async function keepVideo({ videoId, file, seconds, problems, decision, qc, credi
   const releaseId = await ensureRelease(videoId, true);
   // Quá 2 GiB thì GitHub từ chối → nén lại trước; vẫn đẩy lên với tên long.mp4 (publish đọc tên này).
   const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(file, seconds), "long.mp4");
+  if (!assetId) throw new Error("Chưa lưu được long.mp4 lên release.");
   const status = qcDecisionStatus(decision);
   const pending = status !== "held";
   const finishMeta = { historyCredits: credits, historyFinishPending: pending };
