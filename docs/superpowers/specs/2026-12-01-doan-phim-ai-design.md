@@ -258,3 +258,13 @@ Mỗi bước: test đơn vị cho phần thuần (schema/kẹp EDL, chấm đi�
 - WhisperX đi chung kernel TTS; AudioLDM2 sinh một lần + cache; cảnh báo GPU tuần > 70% (§7.2).
 - N của Sổ kinh nghiệm co giãn theo sản lượng (§9).
 - Gemini skip → Telegram + cảnh báo tỉ lệ; ưu tiên quota Gemini cho QC (§8.2).
+
+## 14. Bổ sung 2/12/2026 — Màn dựng chỉnh tay (Xưởng xuất video)
+
+Chủ kênh yêu cầu thêm trong cùng đợt: màn dựng kiểu timeline (như CapCut) trên Studio để xem và CHỈNH bản dựng rồi xuất lại.
+- Trang `/studio/edit/[videoId]`: khung xem trước (video đã dựng + nhảy theo mốc), các track: Hình (shot theo EDL — ảnh/bản đồ/thẻ, chuyển cảnh), Nhạc (đoạn mood), SFX, Phụ đề (chỉ xem), Lời kể (chỉ xem).
+- Sửa được (ghi vào EDL, qua `clampEdl` theo phong cách kênh): chuyển cảnh, máy quay, màu, nhạc (mood/gain/swell), SFX (thêm/xoá/dời), cold open (chọn shot), đổi ảnh một shot (vẽ lại bằng AI với ghi chú, hoặc tải ảnh lên). KHÔNG sửa lời kể, không đổi tổng thời lượng.
+- Nút "Dựng lại": lưu EDL sửa tay (crew job `film-editor` model "người", attempt+1) → dispatch `render.yml` với `rerender:<videoId>` → pipeline chỉ dựng lại các shot đổi bằng đúng cơ chế vòng sửa (Task 11/11b) → QC máy + QC AI các đoạn đổi → quyết định theo chính sách đăng.
+- Nút "Xuất video": tải bản đã dựng (release asset) / đăng ngay nếu đã đạt.
+- Undo/redo trong phiên sửa; lưu nháp EDL vào `app_settings` khoá `edl_draft:<videoId>` trước khi bấm dựng lại.
+- Nhân vật biết nói từ ảnh sheet (ảnh chủ kênh gửi): NGOÀI đợt này — làm thiết kế riêng sau.
