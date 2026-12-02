@@ -9,6 +9,7 @@ import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import { CommandPalette } from "@/components/command-palette";
 import { StudioSidebar } from "@/components/crew/studio-sidebar";
 import { StudioNavigation } from "@/components/crew/studio-nav";
+import { BrandMark } from "@/components/brand-mark";
 import { crumbsOf } from "@/lib/nav";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
@@ -86,6 +87,9 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
       <div className="shell-pad">
         <header className="app-chrome sticky top-0 z-20 border-b border-[#30333a] bg-[#111318]">
           <div className="flex h-[calc(var(--bar-h)-1px)] items-center gap-2 px-3 sm:gap-3 sm:px-4">
+            <Link href="/" aria-label="BI-STUDIO · Về Xưởng" title="Về Xưởng" className="grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-cyan-400">
+              <BrandMark size={32} />
+            </Link>
             <div className="flex min-w-0 shrink-0 items-center gap-2 sm:max-w-[34%]">
               {shellMode === "studio" && <PathAware render={path => {
                 if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
