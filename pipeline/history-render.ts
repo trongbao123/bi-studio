@@ -306,6 +306,7 @@ type HistoryCrewMediaInput = Pick<RenderScenesInput, "shots" | "renderers" | "ed
 };
 
 async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput): Promise<Edl> {
+  const originalStyles = styleOverridesFor(edl, baseline, shots);
   const styles = styleOverridesFor(graded, baseline, shots);
   const oldGrades = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
   const gradeById = new Map(graded.shots.map((shot) => [shot.shotId, shot.grade]));
@@ -331,10 +332,13 @@ async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene,
         await renderers.art({ shot, art, out, ...styles[index] });
       } else {
         const grade = gradeById.get(shotId);
-        if (!grade || grade === "neutral") {
+        const appliedGrade = originalStyles[index].grade;
+        // The encoded scene cannot replace an existing grade without its original render inputs.
+        if (appliedGrade && appliedGrade !== "neutral") {
           rejectedGrades.add(shotId);
           return sceneFiles[index];
         }
+        if (!grade || grade === "neutral") return sceneFiles[index];
         await ffmpeg(["-i", sceneFiles[index], "-vf", gradeFilter(grade), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
       }
       return out;
