@@ -1,14 +1,12 @@
 "use server";
 
+import { isStudioAuthorized } from "@/lib/studio-auth";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
 import { retryPublishAction } from "@/app/actions";
 import { db } from "@/db";
 import { appSettings, crewJobs, videos } from "@/db/schema";
-import { isAuthorized } from "@/lib/auth";
-import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { draftSchema, edlDraftKey, loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { MAX_MANUAL_IMAGE_BYTES, manualImageExtension, saveManualImage } from "@/lib/crew/edl-images";
 import { applyEdlOperations } from "@/lib/crew/edl-edit";
@@ -17,20 +15,13 @@ import { dispatchCommand } from "@/lib/story/videos";
 const MAX_DRAFT_OPERATIONS = 200;
 const SIGN_IN_REQUIRED = { error: "Cần đăng nhập để chỉnh bản dựng." };
 
-async function isManualEditorAuthorized() {
-  const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
-  const { ADMIN_PASSWORD: password, ADMIN_USER: user } = process.env;
-  return (await verifySession(cookieStore.get(SESSION_COOKIE)?.value, password, user)) ||
-    isAuthorized(requestHeaders.get("authorization"), password, user);
-}
-
 function draftFailure(error: unknown): { error: string } {
   return { error: error instanceof Error ? error.message : "Không lưu được nháp." };
 }
 
 /** Ghi nháp khi ID bản xuất vẫn khớp và không bị job khác giữ. */
 export async function saveEdlDraft(videoId: number, draftRequest: unknown): Promise<{ ok: true } | { error: string }> {
-  if (!(await isManualEditorAuthorized())) return SIGN_IN_REQUIRED;
+  if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
   return persistEdlDraft(videoId, draftRequest);
 }
 
@@ -65,7 +56,7 @@ async function persistEdlDraft(videoId: number, draftRequest: unknown): Promise<
 
 /** Giữ nguyên danh sách thao tác trong crew job cho workflow, kể cả khi người dùng sửa nháp tiếp. */
 export async function queueManualEdlRender(videoId: number, draftRequest: unknown): Promise<{ ok: true } | { error: string }> {
-  if (!(await isManualEditorAuthorized())) return SIGN_IN_REQUIRED;
+  if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
   const saved = await persistEdlDraft(videoId, draftRequest);
   if ("error" in saved) return saved;
   const parsed = draftSchema.parse(draftRequest);
@@ -107,7 +98,7 @@ export async function queueManualEdlRender(videoId: number, draftRequest: unknow
 
 /** Ảnh chỉ dùng trong đúng bản video lúc tải, tên file do máy chủ cấp. */
 export async function uploadManualEdlImage(videoId: number, sourceAssetId: number, form: FormData) {
-  if (!(await isManualEditorAuthorized())) return SIGN_IN_REQUIRED;
+  if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
   if (!Number.isSafeInteger(videoId) || videoId <= 0 || !(form instanceof FormData)) return { error: "Video hoặc ảnh không hợp lệ." };
   const image = form.get("image");
   if (!(image instanceof File) || image.size <= 0 || image.size > MAX_MANUAL_IMAGE_BYTES) return { error: "Chọn ảnh nhỏ hơn 300 KB." };
@@ -130,6 +121,6 @@ export async function uploadManualEdlImage(videoId: number, sourceAssetId: numbe
 
 /** Chỉ gọi đường đăng đã kiểm QC và giữ chỗ sau khi xác thực người chỉnh bản dựng. */
 export async function publishManualEdl(videoId: number) {
-  if (!(await isManualEditorAuthorized())) return SIGN_IN_REQUIRED;
+  if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
   return retryPublishAction(videoId);
 }

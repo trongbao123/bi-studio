@@ -1,5 +1,6 @@
 "use server";
 
+import { isStudioAuthorized } from "@/lib/studio-auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
@@ -25,6 +26,7 @@ const workflowSettingsSchema = z.object({
 
 /** Persist the QC thresholds and both channel publishing policies in one write. */
 export async function saveWorkflowSettings(_: ActionState, form: FormData): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   const parsed = workflowSettingsSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Kiểm tra lại chính sách đăng và thứ tự ngưỡng QC (0–100)." };
 

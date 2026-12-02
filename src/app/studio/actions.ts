@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { isStudioAuthorized } from "@/lib/studio-auth";
 import { revalidatePath } from "next/cache";
 import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
@@ -25,6 +26,7 @@ export type SaveCrewOverrideInput = { role: string; limit?: number } & Partial<D
  * input (không phải lỗi hạ tầng) nên trả trước khi vào `attempt`.
  */
 export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   if (!isCrewRoleId(override.role)) return { error: `Không có vai "${override.role}" trong sổ nhân sự.` };
   const role = roleById(override.role);
   if (override.enabled !== undefined && !role.optional) return { error: `Vai "${role.title}" không tuỳ chọn — không bật/tắt được.` };
@@ -83,6 +85,7 @@ function emptyQc(): VideoQc {
  * (`dispatchPublish` → workflow `publish.yml` → `pipeline/publish.ts` tải release lên YouTube).
  */
 export async function approveVideo(videoId: number): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
     const [v] = await db().select({ qc: videos.qc, meta: videos.meta, assets: videos.assets, genre: series.genre })
@@ -130,6 +133,7 @@ export async function approveVideo(videoId: number): Promise<ActionState> {
  * đọc lại và nhắc QC AI chú ý đúng chỗ bị trả.
  */
 export async function returnVideo(videoId: number, note: string): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
     const trimmed = typeof note === "string" ? note.trim() : "";
