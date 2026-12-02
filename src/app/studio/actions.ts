@@ -6,7 +6,7 @@ import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type VideoQc } from "@/db/schema";
 import { accountGeminiRoutes, normalizeRouteList } from "@/lib/ai/routing";
-import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrides, type DesiredCrewOverride } from "@/lib/crew/overrides";
+import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrideEntry, type DesiredCrewOverride } from "@/lib/crew/overrides";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
@@ -34,25 +34,24 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
   }
 
   return attempt(async () => {
-    const normalizedOverrides = await db().transaction(async (tx) => {
-      await tx.insert(appSettings).values({ key: CREW_OVERRIDES_KEY, value: {} }).onConflictDoNothing();
-      const [setting] = await tx.select({ value: appSettings.value }).from(appSettings)
-        .where(eq(appSettings.key, CREW_OVERRIDES_KEY)).for("update");
-      const merged: CrewOverrides = normalizeCrewOverrides(setting?.value);
-      const previous = merged[role.id];
-      const models = override.models ?? previous?.models ?? [];
-      const pruned = pruneOverrideToChanges(role.id, {
-        models: accountGeminiRoutes(normalizeRouteList(models)),
-        enabled: override.enabled ?? previous?.enabled,
-      });
+    const models = accountGeminiRoutes(normalizeRouteList(override.models));
+    const pruned = pruneOverrideToChanges(role.id, { models, enabled: override.enabled });
+    const patch: CrewOverrideEntry = { ...pruned, limit: override.limit || undefined };
+    const removedFields: (keyof CrewOverrideEntry)[] = [];
+    if (override.models !== undefined && patch.models === undefined) removedFields.push("models");
+    if (override.enabled !== undefined && patch.enabled === undefined) removedFields.push("enabled");
+    if (override.limit === 0) removedFields.push("limit");
 
-      const limit = (override.limit ?? previous?.limit) || undefined;
-      if (pruned.models !== undefined || pruned.enabled !== undefined || limit !== undefined) merged[role.id] = { ...pruned, limit };
-      else delete merged[role.id];
-
-      await tx.update(appSettings).set({ value: merged, updatedAt: new Date() }).where(eq(appSettings.key, CREW_OVERRIDES_KEY));
-      return merged;
-    });
+    const settings = sql`case when jsonb_typeof(${appSettings.value}) = 'object' then ${appSettings.value} else '{}'::jsonb end`;
+    const priorRole = sql`coalesce((${settings})->${role.id}, '{}'::jsonb)`;
+    const nextRole = sql`((${priorRole} - array[${sql.join(removedFields.map((field) => sql`${field}`), sql`, `)}]::text[]) || ${JSON.stringify(patch)}::jsonb)`;
+    const nextSettings = sql`case when ${nextRole} = '{}'::jsonb then (${settings}) - ${role.id}
+      else jsonb_set((${settings}), array[${role.id}]::text[], ${nextRole}, true) end`;
+    const [saved] = await db().insert(appSettings)
+      .values({ key: CREW_OVERRIDES_KEY, value: normalizeCrewOverrides({ [role.id]: patch }) })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value: nextSettings, updatedAt: new Date() } })
+      .returning({ value: appSettings.value });
+    const normalizedOverrides = normalizeCrewOverrides(saved?.value);
     setCrewOverridesCache(normalizedOverrides);
 
     revalidatePath(`/studio/crew/${role.id}`);
