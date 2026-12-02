@@ -2,6 +2,7 @@ import { and, eq, gte, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { crewJobs } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { cliReady } from "@/lib/ai/cli";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import { lessonsFor } from "@/lib/crew/lessons";
@@ -51,7 +52,10 @@ export async function refineEdlForRetention({ edl, script, shots, cues, seconds,
       return edl;
     }
     const [overrides, canUseGemini] = await Promise.all([loadCrewOverrides(), qcUsedGeminiToday()]);
-    const routes = crewRoutes("retention", overrides).filter((route) => canUseGemini || route.provider !== "gemini");
+    const routes = crewRoutes("retention", overrides).filter(({ provider }) => {
+      if (provider === "gemini") return false;
+      return provider !== "gemini-cli" || canUseGemini;
+    });
     if (!routes.length) {
       await job.skip("Chưa có route giữ chân dùng được trước QC");
       return edl;
@@ -70,7 +74,7 @@ export async function refineEdlForRetention({ edl, script, shots, cues, seconds,
 
 /** Decide if a media role can run before drawing the stills in advance. */
 export async function shouldPrepareCrewMedia(edl: Edl): Promise<boolean> {
-  if (process.env.GEMINI_API_KEY && await qcUsedGeminiToday()) return true;
+  if (process.env.GEMINI_OAUTH_CREDS && cliReady("gemini") && await qcUsedGeminiToday()) return true;
   if (!edl.shots.some(({ emphasis }) => emphasis.includes("hero_clip"))) return false;
   const overrides = await loadCrewOverrides();
   return (overrides["video-artist"]?.limit ?? 0) > 0 && roleEnabled("video-artist", overrides);
@@ -80,7 +84,7 @@ export async function shouldPrepareCrewMedia(edl: Edl): Promise<boolean> {
 export async function prepareCrewMedia({ edl, frames, artistFrames, dir, videoId, channel, recorder, ctx }: CrewMediaInput): Promise<CrewMediaResult> {
   const overrides = await loadCrewOverrides();
   let graded = edl;
-  if (process.env.GEMINI_API_KEY && await qcUsedGeminiToday()) {
+  if (process.env.GEMINI_OAUTH_CREDS && cliReady("gemini") && await qcUsedGeminiToday()) {
     const colorist = await recorder.start("colorist", ctx);
     try {
       graded = await runColorist({ edl, frames, channel, routes: crewRoutes("colorist", overrides) });

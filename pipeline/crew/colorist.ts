@@ -1,12 +1,13 @@
-import { GoogleGenAI } from "@google/genai";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { z } from "zod";
-import { GEMINI_QUALITY } from "@/lib/ai";
-import { extractJson } from "@/lib/ai/cli";
+import { cliReady, CliProvider } from "@/lib/ai/cli";
 import type { Route } from "@/lib/ai/routing";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { CHANNEL_STYLE, type ChannelId } from "@/lib/crew/channel-style";
 import type { Edl } from "@/lib/crew/edl";
-import { ffmpegBytes, pool } from "../ffmpeg";
+import { ffmpeg, pool } from "../ffmpeg";
 
 export type CrewFrame = { shotId: string; jpg: string };
 type ColorSuggestion = { shotId: string; grade: string };
@@ -20,7 +21,6 @@ type ColoristGradesInput = {
 const FRAME_WIDTH = 320;
 const FRAME_BATCH_SIZE = 40;
 const FRAME_PREP_CONCURRENCY = 4;
-const COLORIST_TIMEOUT_MS = 60_000;
 const suggestionsSchema = z.object({ suggestions: z.array(z.object({ shotId: z.string(), grade: z.string() })) });
 
 /** Apply only channel-approved presets to shots visible in the current request. */
@@ -44,45 +44,44 @@ export function applyColoristGrades({ edl, channel, sampledShotIds, suggestions 
 
 type ColoristInput = { frames: CrewFrame[]; edl: Edl; channel: ChannelId; routes: Route[] };
 
-/** Review small frames in bounded batches, preserving existing grades when a route cannot respond. */
+/** Review frames in bounded batches with Gemini CLI OAuth, preserving existing grades on failure. */
 export async function runColorist({ frames, edl, channel, routes }: ColoristInput): Promise<Edl> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const imageRoutes = routes.filter((route) => route.provider === "gemini");
-  if (!apiKey || !imageRoutes.length || !frames.length) return edl;
-  const { classifyGeminiApiError } = await import("@/lib/ai/gemini-video");
-  const client = new GoogleGenAI({ apiKey });
+  const credentials = process.env.GEMINI_OAUTH_CREDS;
+  const imageRoutes = routes.filter((route) => route.provider === "gemini-cli");
+  if (!credentials || !cliReady("gemini") || !imageRoutes.length || !frames.length) return edl;
+
+  const work = await mkdtemp(path.join(os.tmpdir(), "crew-colorist-"));
   const gradeByShot = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
   let graded = edl;
-  for (let offset = 0; offset < frames.length; offset += FRAME_BATCH_SIZE) {
-    const batch = frames.slice(offset, offset + FRAME_BATCH_SIZE);
-    const previews = await pool(batch, FRAME_PREP_CONCURRENCY, async ({ shotId, jpg }) => {
-      const data = await ffmpegBytes(["-i", jpg, "-vf", `scale=${FRAME_WIDTH}:-2`, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]).catch(() => null);
-      return data ? { shotId, data: data.toString("base64") } : null;
-    });
-    const available = previews.filter((preview) => preview !== null);
-    if (!available.length) continue;
-    for (const route of imageRoutes) {
-      try {
-        const gradingResponse = await client.models.generateContent({
-          model: route.model || GEMINI_QUALITY[0],
-          contents: [{ role: "user", parts: [
-            { text: `Colorist kênh ${channel}. Chỉ đề xuất đổi tông cho cảnh lệch tông. Preset: ${CHANNEL_STYLE[channel].grades.join(", ")}. Trả JSON {"suggestions":[{"shotId":"…","grade":"…"}]}.` },
-            ...available.flatMap(({ shotId, data }) => [
-              { text: `${shotId}, tông hiện tại: ${gradeByShot.get(shotId)}` },
-              { inlineData: { data, mimeType: "image/jpeg" } },
-            ]),
-          ] }],
-          config: { responseMimeType: "application/json", abortSignal: AbortSignal.timeout(COLORIST_TIMEOUT_MS) },
-        });
-        const { suggestions } = suggestionsSchema.parse(extractJson(gradingResponse.text ?? ""));
-        graded = applyColoristGrades({ edl: graded, channel, sampledShotIds: new Set(available.map(({ shotId }) => shotId)), suggestions });
-        break;
-      } catch (error) {
-        const cause = classifyGeminiApiError(error);
-        console.warn(`⚠ Colorist: ${cause.message}`);
-        if (cause instanceof QuotaExhaustedError) return graded;
+  try {
+    for (let offset = 0; offset < frames.length; offset += FRAME_BATCH_SIZE) {
+      const batch = frames.slice(offset, offset + FRAME_BATCH_SIZE);
+      const previews = await pool(batch, FRAME_PREP_CONCURRENCY, async ({ shotId, jpg }, index) => {
+        const file = path.join(work, `frame-${index}.jpg`);
+        const prepared = await ffmpeg(["-i", jpg, "-vf", `scale=${FRAME_WIDTH}:-2`, "-frames:v", "1", file]).then(() => true, () => false);
+        return prepared ? { shotId, file } : null;
+      });
+      const available = previews.filter((preview) => preview !== null);
+      if (!available.length) continue;
+      const shotIndex = available.map(({ shotId }, index) => `media-${index}.jpg: ${shotId} (${gradeByShot.get(shotId)})`);
+      for (const route of imageRoutes) {
+        try {
+          const { suggestions } = await new CliProvider("gemini", credentials, route.model).generateJson({
+            system: `Bạn là Colorist kênh ${channel}. Chỉ đề xuất đổi tông cho ảnh lệch phong cách. Preset: ${CHANNEL_STYLE[channel].grades.join(", ")}.`,
+            prompt: `Đối chiếu mỗi ảnh với đúng shotId trong danh sách sau. Phải đọc ảnh trước khi đề xuất, trả danh sách rỗng nếu không có ảnh đọc được.\n${shotIndex.join("\n")}`,
+            schema: suggestionsSchema,
+            tier: "quality",
+          }, available.map(({ file }) => file));
+          graded = applyColoristGrades({ edl: graded, channel, sampledShotIds: new Set(available.map(({ shotId }) => shotId)), suggestions });
+          break;
+        } catch (error) {
+          console.warn("⚠ Colorist:", error instanceof Error ? error.message : error);
+          if (error instanceof QuotaExhaustedError) return graded;
+        }
       }
     }
+    return graded;
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
-  return graded;
 }

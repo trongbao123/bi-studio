@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -37,13 +37,13 @@ export function baseEnv(home: string): Record<string, string> {
 
 export type Command = { bin: CliKind; args: string[]; env: Record<string, string>; stdin: string; outFile?: string };
 
-/**
- * Gắn tham chiếu file (`@<path>`) vào đầu prompt để CLI đọc được file đó — chỉ `gemini` (Gemini CLI) hỗ trợ cú
- * pháp `@file`; `claude`/`codex` bỏ qua `file`, trả lại prompt như cũ. Dùng cho QC AI xem video (Task 9 §8.2),
- * đi qua stdin như prompt thường — thuần, để test.
- */
-export function attachFileReference(kind: CliKind, prompt: string, file?: string): string {
-  return file && kind === "gemini" ? `@${file}\n\n${prompt}` : prompt;
+type CliMediaFiles = string | readonly string[];
+
+/** Gắn tham chiếu file vào prompt cho Gemini CLI. Claude và Codex giữ prompt gốc. */
+export function attachFileReference(kind: CliKind, prompt: string, files?: CliMediaFiles): string {
+  if (kind !== "gemini" || !files?.length) return prompt;
+  const references = typeof files === "string" ? [files] : files;
+  return `${references.map((file) => `@${file}`).join("\n")}\n\n${prompt}`;
 }
 
 /** Dựng lệnh cho từng CLI — thuần, để test. `home` là thư mục tạm đã chứa file đăng nhập. */
@@ -220,16 +220,26 @@ export class CliProvider implements TextProvider {
   }
 
   /**
-   * `file`: đường dẫn video (chỉ `gemini-cli` đọc được — QC AI xem bản proxy, Task 9 §8.2). CLI nhận file qua
-   * tham chiếu `@<path>` ngay trong prompt (đi qua stdin như prompt thường); hai CLI khác không hỗ trợ nên bỏ qua.
+   * Gemini CLI nhận đường dẫn video hoặc danh sách ảnh theo thứ tự. Danh sách ảnh được sao chép vào thư mục
+   * tạm của phiên để CLI đọc trong workspace riêng. Hai CLI còn lại giữ prompt văn bản.
    */
-  async generateText(req: TextRequest, file?: string): Promise<string> {
+  async generateText(req: TextRequest, files?: CliMediaFiles): Promise<string> {
     const home = await prepareHome(this.kind, this.cred, req.system);
     try {
-      const cmd = buildCommand(this.kind, { home, model: this.model, system: req.system, prompt: attachFileReference(this.kind, req.prompt, file), cheap: req.tier === "cheap" });
-      if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = this.cred;
       const work = path.join(home, "work");
       await mkdir(work, { recursive: true });
+      let references = files;
+      if (this.kind === "gemini" && files && typeof files !== "string") {
+        const localFiles: string[] = [];
+        for (const [index, source] of files.entries()) {
+          const name = `media-${index}${path.extname(source)}`;
+          await copyFile(source, path.join(work, name));
+          localFiles.push(name);
+        }
+        references = localFiles;
+      }
+      const cmd = buildCommand(this.kind, { home, model: this.model, system: req.system, prompt: attachFileReference(this.kind, req.prompt, references), cheap: req.tier === "cheap" });
+      if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = this.cred;
       const res = await run(cmd, work);
       const last = cmd.outFile ? await readFile(cmd.outFile, "utf8").catch(() => "") : undefined;
       let out: ReturnType<typeof parseOutput>;
@@ -255,12 +265,12 @@ export class CliProvider implements TextProvider {
     }
   }
 
-  async generateJson<T>(req: JsonRequest<T>, file?: string): Promise<T> {
+  async generateJson<T>(req: JsonRequest<T>, files?: CliMediaFiles): Promise<T> {
     const schema = JSON.stringify(z.toJSONSchema(req.schema));
     const ask = `${req.prompt}\n\n---\nTRẢ LỜI: chỉ MỘT object JSON hợp lệ, không markdown, không giải thích, đúng JSON Schema sau:\n${schema}`;
     let error = "";
     for (let attempt = 0; attempt < 2; attempt++) {
-      const text = await this.generateText({ ...req, prompt: attempt ? `${ask}\n\nLần trước JSON sai (${error}). Trả lại đúng khuôn.` : ask }, file);
+      const text = await this.generateText({ ...req, prompt: attempt ? `${ask}\n\nLần trước JSON sai (${error}). Trả lại đúng khuôn.` : ask }, files);
       try {
         return req.schema.parse(extractJson(text));
       } catch (e) {

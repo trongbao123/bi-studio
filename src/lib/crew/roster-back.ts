@@ -63,7 +63,7 @@ export const ROSTER_BACK: CrewRole[] = [
     department: "post",
     responsibilities: ["Xem một khung/cảnh, gợi ý grade cho cảnh lệch tông so với kênh"],
     skills: ["Đánh giá tông màu ảnh qua mô hình xem ảnh"],
-    models: [{ provider: "gemini", model: "" }],
+    models: [{ provider: "gemini-cli", model: "" }],
     tools: ["ffmpeg eq/curves"],
     memory: [],
     permissions: ["gợi ý grade cho từng cảnh (code áp preset)"],
@@ -180,7 +180,7 @@ export const ROSTER_BACK: CrewRole[] = [
     skills: ["Đọc đường retention để dự báo điểm rơi"],
     models: [
       { provider: "claude-cli", model: "" },
-      { provider: "gemini", model: "" },
+      { provider: "gemini-cli", model: "" },
     ],
     tools: ["crew_lessons", "retentionCurve"],
     memory: ["retention"],
