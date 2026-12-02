@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, count, desc, eq, inArray, lt, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { aiUsage, chapters, crewJobs, series, videos } from "@/db/schema";
+import { aiUsage, appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
+import { CREW_OVERRIDES_KEY } from "@/lib/crew/overrides";
 import { loadCliStatus } from "@/lib/ai/cli-status";
 import { quotaDay } from "@/lib/ai/usage";
 import { CARD_TITLES, PROGRESS_OF, TITLES, type NodeId } from "@/lib/flow/model";
@@ -133,8 +134,11 @@ export async function loadWorkforceEvents() {
     .from(crewJobs).groupBy(crewJobs.role, crewJobs.status).orderBy(crewJobs.role, crewJobs.status);
   const recent = db().select(attemptFields).from(crewJobs)
     .orderBy(sql`greatest(${crewJobs.finishedAt}, ${crewJobs.startedAt}) desc nulls last`, desc(crewJobs.id)).limit(JOB_PAGE_SIZE);
-  const [events, states] = await Promise.all([recent, counts]);
-  return { events, states };
+  const videoChanges = db().select({ count: count(), lastWrite: sql<string>`max(${videos.updatedAt})` }).from(videos);
+  const configuration = db().select({ updatedAt: appSettings.updatedAt }).from(appSettings)
+    .where(eq(appSettings.key, CREW_OVERRIDES_KEY));
+  const [events, states, videoRevision, routingRevision] = await Promise.all([recent, counts, videoChanges, configuration]);
+  return { events, states, videoRevision, routingRevision };
 }
 
 export type StudioScope = { view: "tasks" | "monitor" | "workforce" } & TaskBoardQuery;
