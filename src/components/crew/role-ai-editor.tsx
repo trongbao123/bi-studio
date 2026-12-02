@@ -61,7 +61,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
   if (!hasTextChain && !optional) return <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>;
 
   return (
-    <div className="space-y-4">
+    <fieldset disabled={saving} className="min-w-0 space-y-4">
       {optional && (
         <label className="flex items-center gap-2.5 text-sm">
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-4 w-4 accent-accent-2" />
@@ -132,7 +132,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
           </span>
         )}
       </div>
-    </div>
+    </fieldset>
   );
 }
 
