@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -15,23 +15,26 @@ const run = promisify(execFile);
 
 /** Đăng lại YouTube cho video đã render (vd lần trước token hỏng): tải file từ release về rồi upload, không render lại. */
 async function uploadReservedVideo(videoId: number) {
-  const [video] = await db().select({ qc: videos.qc }).from(videos)
+  const [video] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos)
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
   if (!video || (video.qc && video.qc.decision !== "publish")) return;
   const dir = await mkdtemp(path.join(tmpdir(), `publish-${videoId}-`));
-  const [row] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
-  const assets = row?.assets ?? {};
-  const long = canonicalLongAssetName(assets);
-  const thumbnail = canonicalThumbnailAssetName(assets);
-  await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", long, "--pattern", "short.mp4", "--pattern", thumbnail, "--pattern", "thumb-?.jpg"]);
-  const files = await readdir(dir);
-  if (!files.includes(long)) throw new Error("Release không có long.mp4 — render lại video.");
-  await publishToYoutube(videoId, {
-    long: path.join(dir, long),
-    short: files.includes("short.mp4") ? path.join(dir, "short.mp4") : undefined,
-    thumb: files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined,
-    thumbs: THUMB_IDS.filter((id) => files.includes(thumbFile(id))).map((id) => ({ id, file: path.join(dir, thumbFile(id)) })),
-  });
+  try {
+    const long = canonicalLongAssetName(video.assets);
+    const thumbnail = canonicalThumbnailAssetName(video.assets);
+    const shortPatterns = long.startsWith("owner-revision-") ? [] : ["--pattern", "short.mp4"];
+    await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", long, ...shortPatterns, "--pattern", thumbnail, "--pattern", "thumb-?.jpg"]);
+    const files = await readdir(dir);
+    if (!files.includes(long)) throw new Error("Release không có long.mp4 — render lại video.");
+    await publishToYoutube(videoId, {
+      long: path.join(dir, long),
+      short: files.includes("short.mp4") ? path.join(dir, "short.mp4") : undefined,
+      thumb: files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined,
+      thumbs: THUMB_IDS.filter((id) => files.includes(thumbFile(id))).map((id) => ({ id, file: path.join(dir, thumbFile(id)) })),
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 /** Upload a previously reserved video and release a failed reservation for retry. */

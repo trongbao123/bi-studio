@@ -1,9 +1,12 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import { type SQL } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildHistoryVideo } from "./history-script";
 import { canonicalThumbnailAssetName } from "./release";
 
 const fixtures = vi.hoisted(() => ({
   set: vi.fn(),
+  where: vi.fn(),
   returning: vi.fn(),
   uploadAsset: vi.fn(),
   metadata: {
@@ -18,7 +21,10 @@ vi.mock("@/db", () => ({
     update: () => ({
       set: (patch: unknown) => {
         fixtures.set(patch);
-        return { where: () => ({ returning: fixtures.returning }) };
+        return { where: (predicate: SQL) => {
+          fixtures.where(predicate);
+          return { returning: fixtures.returning };
+        } };
       },
     }),
   }),
@@ -51,7 +57,7 @@ afterEach(() => vi.resetAllMocks());
 
 describe("history thumbnail fencing", () => {
   it("does not use the same file when a second finisher takes over and commits its own thumbnail", async () => {
-    const claimedVideo = { chapterId: 3, meta: fixtures.metadata, qc: { decision: "approval" }, publishAt: null };
+    const claimedVideo = { chapterId: 3, assets: { "long.mp4": 60 }, runUrl: "https://runner/old", meta: fixtures.metadata, qc: { decision: "approval" }, publishAt: null };
     fixtures.returning.mockResolvedValueOnce([claimedVideo]).mockResolvedValueOnce([])
       .mockResolvedValueOnce([claimedVideo]).mockResolvedValueOnce([{ id: 1 }]);
     fixtures.uploadAsset.mockResolvedValueOnce(40).mockResolvedValueOnce(41);
@@ -68,10 +74,16 @@ describe("history thumbnail fencing", () => {
     const finalizations = fixtures.set.mock.calls.map(([patch]) => patch).filter((patch) => patch.status === "awaiting_approval");
     expect(finalizations).toHaveLength(2);
     expect(finalizations[1].assets).toBeDefined();
+    expect(fixtures.set.mock.calls[0][0]).toMatchObject({ status: "rendering" });
+    const { sql, params } = new PgDialect().sqlToQuery(fixtures.where.mock.calls[1][0]);
+    expect(sql).toContain("'historyFinishPending'");
+    expect(sql).toContain("'historyFinishClaimedAt'");
+    expect(sql).toContain("'long.mp4'");
+    expect(params).toEqual(expect.arrayContaining(["60", "https://runner/old", "rendering"]));
   });
 
   it("keeps the video invisible to approval when the thumbnail upload returns no asset ID", async () => {
-    const claimedVideo = { chapterId: 3, meta: fixtures.metadata, qc: { decision: "approval" }, publishAt: null };
+    const claimedVideo = { chapterId: 3, assets: { "long.mp4": 60 }, runUrl: "https://runner/old", meta: fixtures.metadata, qc: { decision: "approval" }, publishAt: null };
     fixtures.returning.mockResolvedValueOnce([claimedVideo]).mockResolvedValueOnce([{ id: 1 }]);
     fixtures.uploadAsset.mockResolvedValue(undefined);
 

@@ -128,8 +128,6 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
   }
 
   const { draft, changedIds: manualChanges, musicChanged, effectsChanged } = lifeManualChanges({ ...source, ops });
-  const ownerPatch = ownerNote ? await prepareOwnerReturnEdl({ source, note: ownerNote }) : null;
-  const { edl, changedIds } = ownerPatch ?? { edl: draft.edl, changedIds: manualChanges };
   const voice = path.join(dir, LIFE_INPUT_VOICE);
   const intro = manifest.hasIntro ? path.join(dir, LIFE_INPUT_INTRO) : undefined;
   const music = manifest.hasBaseMusic ? path.join(dir, LIFE_INPUT_MUSIC) : undefined;
@@ -140,8 +138,12 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
   let body = path.join(dir, LIFE_INPUT_BODY);
   const [sourceBodySeconds, sourceIntroSeconds] = await Promise.all([duration(body), intro ? duration(intro) : 0]);
   if (Math.abs(sourceIntroSeconds - source.bodyOffset) > MAX_TIMELINE_DRIFT_SECONDS) {
+    if (ownerNote) throw new OwnerReturnSourceUnavailableError("Độ dài mở đầu không khớp với bản nguồn đã lưu.");
     throw new Error("Độ dài mở đầu không khớp với bản nguồn đã lưu.");
   }
+
+  const ownerPatch = ownerNote ? await prepareOwnerReturnEdl({ source, note: ownerNote }) : null;
+  const { edl, changedIds } = ownerPatch ?? { edl: draft.edl, changedIds: manualChanges };
 
   if (changedIds.length) {
     const lifeRerender = makeLifeRerender({
