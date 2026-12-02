@@ -1,0 +1,39 @@
+import Link from "next/link";
+import { connection } from "next/server";
+import { videoCards } from "@/lib/studio";
+import { STATUS_LABEL } from "@/lib/flow/video-status";
+
+const PAGE_SIZE = 30;
+
+/** Chọn bản dựng trước khi mở sơ đồ phụ thuộc và nhật ký từng bước. */
+export default async function ProductionPipelinePage({ searchParams }: PageProps<"/studio/pipeline">) {
+  await connection();
+  const { q, page } = await searchParams;
+  const query = typeof q === "string" ? q.trim().slice(0, 80) : "";
+  const parsedPage = Number(page);
+  const currentPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 && parsedPage < 100000 ? parsedPage : 1;
+  const rows = await videoCards({ q: query, offset: (currentPage - 1) * PAGE_SIZE, limit: PAGE_SIZE + 1 });
+  const pageHref = (number: number) => `/studio/pipeline?${new URLSearchParams({ q: query, page: String(number) })}`;
+  return (
+    <section className="space-y-5">
+      <h1 className="text-2xl font-semibold">Dây chuyền sản xuất</h1>
+      <form className="flex gap-2" action="/studio/pipeline">
+        <input aria-label="Tìm theo dự án hoặc tên tập" className="field max-w-md" name="q" defaultValue={query} placeholder="Tìm dự án hoặc tên tập" />
+        <button className="btn-secondary">Tìm</button>
+      </form>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {rows.slice(0, PAGE_SIZE).map((episode) => (
+          <li key={episode.id}><Link href={`/videos/${episode.id}`} className="flex flex-wrap items-center justify-between gap-2 p-3 hover:bg-white/5">
+            <span><small className="block text-muted">{episode.seriesTitle} · #{episode.id}</small>{episode.chapterTitle}</span>
+            <span className="text-sm">{episode.live ?? STATUS_LABEL[episode.status][0]} →</span>
+          </Link></li>
+        ))}
+      </ul>
+      {rows.length === 0 && <p>Không tìm thấy video trên trang này.</p>}
+      <nav aria-label="Trang kết quả" className="flex gap-3 text-sm">
+        {currentPage > 1 && <Link href={pageHref(currentPage - 1)}>← Trang trước</Link>}
+        {rows.length > PAGE_SIZE && <Link href={pageHref(currentPage + 1)}>Trang sau →</Link>}
+      </nav>
+    </section>
+  );
+}
