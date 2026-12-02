@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { executionElapsedMs, inspectorHref, inspectorWidth, parseInspectorSelection, timelineHref, workflowRunLink, workforceEntryHref } from "./workforce-inspector-model";
+import { executionElapsedMs, linkedVideoPreview, recordedRunEvents, inspectorHref, inspectorWidth, parseInspectorSelection, timelineHref, workflowRunLink, workforceEntryHref } from "./workforce-inspector-model";
 
 describe("Workforce inspector", () => {
   it("opens current runs first while leaving the exact issue separately addressable", () => {
@@ -21,7 +21,8 @@ describe("Workforce inspector", () => {
 
   it("preserves the matrix refinements when closing inspector and clearing its attempt selection", () => {
     const query = new URLSearchParams("role=writer&tab=logs&run=83&search=Claude&sort=state&view=org");
-    expect(inspectorHref(query, { close: true })).toBe("/studio/crew?search=Claude&sort=state&view=org");
+    expect(inspectorHref(query, { close: true })).toBe("/studio/crew?search=Claude&sort=state&view=org&panel=closed");
+    expect(inspectorHref(new URLSearchParams("panel=closed&view=table"), { role: "writer", tab: "execution", runId: 12 })).not.toContain("panel=");
     expect(inspectorHref(query, { tab: "configuration" })).toBe("/studio/crew?role=writer&tab=configuration&run=83&search=Claude&sort=state&view=org");
   });
 
@@ -52,4 +53,17 @@ describe("Workforce inspector", () => {
     expect(inspectorWidth("9000")).toBe(480);
     expect(inspectorWidth("garbage")).toBe(416);
   });
+});
+
+it("pins the linked video preview to a real export and never borrows a missing asset", () => {
+  expect(linkedVideoPreview({ id: 12, assets: { "long.mp4": 81, "thumbnail.jpg": 0 } })).toEqual({
+    src: "/api/videos/12/long.mp4?v=81", assetId: 81, poster: undefined,
+  });
+  expect(linkedVideoPreview({ id: 12, assets: { "thumbnail.jpg": 80 } })).toBeNull();
+});
+
+it("renders only timestamps actually recorded for the execution", () => {
+  const startedAt = new Date("2026-04-03T09:00:00Z");
+  expect(recordedRunEvents({ startedAt, finishedAt: null, status: "running" })).toEqual([{ at: startedAt, state: "started" }]);
+  expect(recordedRunEvents({ startedAt: null, finishedAt: null, status: "queued" })).toEqual([]);
 });
