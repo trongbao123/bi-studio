@@ -185,7 +185,7 @@ export async function renderManualLife({ videoId, title, dir, source, ops, curre
   });
 
   return {
-    kind: CHANNEL, revision, edl, changedCount: changedIds.length,
+    kind: "chuyen-doi" as const, revision, edl, changedCount: changedIds.length,
     snapshot: { manifest: { ...manifest, manualMusic, manualEffects }, body, voice, image, intro, music, generatedSfx },
   };
 }
