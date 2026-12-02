@@ -9,6 +9,7 @@ import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
 import { applyEdlOperations, MAX_IMAGE_NOTE_LENGTH, type EdlEditOp } from "@/lib/crew/edl-edit";
 import type { ManualSource } from "@/lib/crew/edl-draft";
 import { bodyTimeOf, previewTimeOf, type EditorSceneMedia } from "@/lib/crew/editor-media";
+import { AiEditingContext } from "./ai-editing-context";
 import { EditorWaveform } from "./editor-waveform";
 
 const PERCENT_SCALE = 100;
@@ -16,6 +17,8 @@ const TIME_STEP_SECONDS = 0.1;
 const MUSIC_GAIN_STEP = 0.05;
 const SECONDS_PER_MINUTE = 60;
 const COLD_OPEN_ROWS = 3;
+const TOOL_ICON_SIZE = 16;
+const CAMERA_ZOOM_STEP = 0.01;
 const RULER_MARKS = [0, 0.25, 0.5, 0.75, 1] as const;
 const TRACK_COLORS = {
   video: "border-blue-400/70 bg-blue-800/60",
@@ -133,6 +136,19 @@ function ShotTools({ shot, style, source, apply, upload }: ShotToolsProps) {
           </select>
         </label>
       </div>
+      <form className="grid grid-cols-2 gap-2 text-xs" action={(form) => apply({
+        type: "setCamera", shotId: shot.id, camera: {
+          ...style.camera, zoomFrom: Number(form.get("zoomFrom")), zoomTo: Number(form.get("zoomTo")),
+        },
+      })}>
+        <label className="grid min-w-0 gap-1">Zoom đầu
+          <input className="input w-full" type="number" name="zoomFrom" min={1} max={channel.maxZoom} step={CAMERA_ZOOM_STEP} defaultValue={style.camera.zoomFrom} required />
+        </label>
+        <label className="grid min-w-0 gap-1">Zoom cuối
+          <input className="input w-full" type="number" name="zoomTo" min={1} max={channel.maxZoom} step={CAMERA_ZOOM_STEP} defaultValue={style.camera.zoomTo} required />
+        </label>
+        <button type="submit" className="btn-secondary col-span-2">Lưu zoom vào nháp</button>
+      </form>
       {(source.channel !== "lich-su" || shot.kind === "art") && (
         <form className="flex flex-wrap items-end gap-2" action={(form) => {
           const note = form.get("note");
@@ -220,7 +236,7 @@ function EditorInspector({ source, draft, selectedShot, selectedStyle, inspector
             <button type="button" aria-pressed={inspector === "shot"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("shot")}>Cảnh</button>
             <button type="button" aria-pressed={inspector === "audio"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("audio")}>Âm thanh</button>
           </div>
-          {inspector === "shot" && selectedShot && selectedStyle && <ShotTools shot={selectedShot} style={selectedStyle} source={source} apply={apply} upload={upload} />}
+          {inspector === "shot" && selectedShot && selectedStyle && <ShotTools key={`${selectedShot.id}:${selectedStyle.camera.zoomFrom}:${selectedStyle.camera.zoomTo}`} shot={selectedShot} style={selectedStyle} source={source} apply={apply} upload={upload} />}
           {inspector === "shot" && draft.edl.coldOpen.seconds > 0 && (
             <form className="flex flex-wrap items-end gap-2" action={(form) => apply({ type: "setColdOpen", shotIds: form.getAll("shot").map(String) })}>
               <label className="grid gap-1 text-xs">Cảnh mở đầu ({draft.edl.coldOpen.seconds.toFixed(1)}s)
@@ -314,20 +330,26 @@ type EditorActionsProps = {
   pending: boolean;
   startTransition: TransitionStartFunction;
   setMessage: (message: string) => void;
+  onPersisted: (ops: EdlEditOp[]) => void;
+  persistedOps: readonly EdlEditOp[];
 };
 
-function EditorActions({ videoId, assetId, history, setHistory, canRender, canPublish, pending, startTransition, setMessage }: EditorActionsProps) {
+function EditorActions({ videoId, assetId, history, setHistory, canRender, canPublish, pending, startTransition, setMessage, onPersisted, persistedOps }: EditorActionsProps) {
   return (
     <>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1, error: undefined }))}>Hoàn tác</button>
         <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1, error: undefined }))}>Làm lại</button>
         <button type="button" className="btn-primary" disabled={pending} onClick={() => startTransition(async () => {
-          const result = await saveEdlDraft(videoId, { sourceAssetId: assetId, ops: history.ops.slice(0, history.cursor) });
+          const ops = history.ops.slice(0, history.cursor);
+          const result = await saveEdlDraft(videoId, { sourceAssetId: assetId, ops }, persistedOps);
+          if ("ok" in result) onPersisted(ops);
           setMessage("error" in result ? result.error : "Đã lưu nháp.");
         })}>Lưu nháp</button>
         {canRender && <button type="button" className="btn-secondary" disabled={pending || history.cursor === 0} onClick={() => startTransition(async () => {
-          const result = await queueManualEdlRender(videoId, { sourceAssetId: assetId, ops: history.ops.slice(0, history.cursor) });
+          const ops = history.ops.slice(0, history.cursor);
+          const result = await queueManualEdlRender(videoId, { sourceAssetId: assetId, ops }, persistedOps);
+          if ("ok" in result) onPersisted(ops);
           setMessage("error" in result ? result.error : "Đã xếp lượt dựng lại.");
         })}>Dựng lại</button>}
         {canPublish && <button type="button" className="btn-secondary" disabled={pending || history.cursor > 0} onClick={() => startTransition(async () => {
@@ -365,38 +387,82 @@ type InspectorMode = "shot" | "audio";
 function EditorToolRail({ onInspector }: { onInspector: (mode: InspectorMode) => void }) {
   return (
     <nav aria-label="Công cụ chỉnh sửa" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
-      <a href="#editor-media" className="btn-secondary inline-flex items-center gap-2"><FolderOpen size={16} aria-hidden /> Media</a>
-      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Music2 size={16} aria-hidden /> Âm thanh</a>
-      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={16} aria-hidden /> Hiệu ứng</a>
-      <a href="#editor-properties" onClick={() => onInspector("shot")} className="btn-secondary inline-flex items-center gap-2"><ArrowRightLeft size={16} aria-hidden /> Chuyển cảnh</a>
-      <a href="#editor-timeline" className="btn-secondary inline-flex items-center gap-2"><Captions size={16} aria-hidden /> Phụ đề</a>
+      <a href="#editor-media" className="btn-secondary inline-flex items-center gap-2"><FolderOpen size={TOOL_ICON_SIZE} aria-hidden /> Media</a>
+      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Music2 size={TOOL_ICON_SIZE} aria-hidden /> Âm thanh</a>
+      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={TOOL_ICON_SIZE} aria-hidden /> Hiệu ứng</a>
+      <a href="#editor-properties" onClick={() => onInspector("shot")} className="btn-secondary inline-flex items-center gap-2"><ArrowRightLeft size={TOOL_ICON_SIZE} aria-hidden /> Chuyển cảnh</a>
+      <a href="#editor-timeline" className="btn-secondary inline-flex items-center gap-2"><Captions size={TOOL_ICON_SIZE} aria-hidden /> Phụ đề</a>
     </nav>
   );
 }
 
-/** Bám mốc của bản xuất gốc khi xem trước và chỉ ghi thao tác khi người dùng lưu. */
-export function TimelineEditor({ videoId, url, source, savedOps, media, initialShotId, assistant, canRender, canPublish }: TimelineEditorProps) {
+function matchesPersistedDraft({ ops, cursor }: EditHistory, persistedOps: readonly EdlEditOp[]): boolean {
+  return JSON.stringify(ops.slice(0, cursor)) === JSON.stringify(persistedOps);
+}
+
+type EditorPlaybackInput = {
+  source: ManualSource;
+  initialShotId?: string;
+  onError: (message: string) => void;
+};
+
+function useEditorPlayback({ source, initialShotId, onError }: EditorPlaybackInput) {
   const preview = useRef<HTMLVideoElement>(null);
-  const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
-  const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
-  const navigationStart = source.shots.find(({ id }) => id === initialShotId)?.start;
-  const [inspector, setInspector] = useState<"shot" | "audio">("shot");
   const [previewTime, setPreviewTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const navigationStart = source.shots.find(({ id }) => id === initialShotId)?.start;
   const videoBounds = { bodyOffset: source.bodyOffset, seconds: source.seconds };
   const playhead = bodyTimeOf({ ...videoBounds, previewTime });
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
-  const selectedShotId = (selection?.navigationShot === initialShotId ? selection?.shotId : undefined) ?? initialShotId ?? source.shots[0]?.id;
-  const selectedShot = source.shots.find(({ id }) => id === selectedShotId);
-  const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selectedShotId);
 
   useEffect(() => {
     const video = preview.current;
     if (!video || navigationStart === undefined || !video.readyState) return;
     video.currentTime = previewTimeOf({ bodyTime: navigationStart, bodyOffset: source.bodyOffset, seconds: source.seconds });
   }, [navigationStart, initialShotId, source.bodyOffset, source.seconds]);
+
+  function seekToAbsolute(time: number) {
+    if (!preview.current || !Number.isFinite(time)) return;
+    const nextTime = Math.min(source.seconds + source.bodyOffset, Math.max(0, time));
+    preview.current.currentTime = nextTime;
+    setPreviewTime(nextTime);
+  }
+
+  function seekTo(bodyTime: number) {
+    seekToAbsolute(previewTimeOf({ ...videoBounds, bodyTime }));
+  }
+
+  async function togglePlayback() {
+    const video = preview.current;
+    if (!video) return;
+    if (!video.paused) {
+      video.pause();
+      return;
+    }
+    try {
+      await video.play();
+    } catch {
+      onError("Không phát được bản xuất.");
+    }
+  }
+
+  return { preview, previewTime, setPreviewTime, playing, setPlaying, navigationStart, playhead, seekTo, seekToAbsolute, togglePlayback };
+}
+
+/** Bám mốc của bản xuất gốc khi xem trước và chỉ ghi thao tác khi người dùng lưu. */
+export function TimelineEditor({ videoId, url, source, savedOps, media, initialShotId, assistant, canRender, canPublish }: TimelineEditorProps) {
+  const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
+  const [persistedOps, setPersistedOps] = useState(savedOps);
+  const draftDirty = !matchesPersistedDraft(history, persistedOps);
+  const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
+  const [inspector, setInspector] = useState<"shot" | "audio">("shot");
+  const [message, setMessage] = useState<string | null>(null);
+  const { preview, previewTime, setPreviewTime, playing, setPlaying, navigationStart, playhead, seekTo, seekToAbsolute, togglePlayback } =
+    useEditorPlayback({ source, initialShotId, onError: setMessage });
+  const [pending, startTransition] = useTransition();
+  const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
+  const selectedShotId = (selection?.navigationShot === initialShotId ? selection?.shotId : undefined) ?? initialShotId ?? source.shots[0]?.id;
+  const selectedShot = source.shots.find(({ id }) => id === selectedShotId);
+  const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selectedShotId);
 
   function apply(op: EdlEditOp) {
     setHistory((previous) => {
@@ -419,25 +485,11 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
     });
   }
 
-  function seekTo(bodyTime: number) {
-    if (!preview.current) return;
-    const nextTime = previewTimeOf({ ...videoBounds, bodyTime });
-    preview.current.currentTime = nextTime;
-    setPreviewTime(nextTime);
-  }
-
-  async function togglePlayback() {
-    const video = preview.current;
-    if (!video) return;
-    if (!video.paused) {
-      video.pause();
-      return;
-    }
-    try {
-      await video.play();
-    } catch {
-      setMessage("Không phát được bản xuất.");
-    }
+  function adoptAssistantDraft(ops: EdlEditOp[]) {
+    setHistory((previous) => matchesPersistedDraft(previous, persistedOps)
+      ? { ops, cursor: ops.length }
+      : { ...previous, error: "Đã lưu đề xuất. Thao tác mới trên timeline vẫn được giữ ở máy này." });
+    setPersistedOps(ops);
   }
 
 
@@ -465,14 +517,16 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
         <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 xl:col-span-1">
         <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
           inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
-        {assistant}
+        {assistant && <AiEditingContext.Provider value={{ seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending }}>
+          {assistant}
+        </AiEditingContext.Provider>}
         </div>
       </div>
       <TimelineBoard source={source} draft={draft} url={url} playhead={playhead} selectedShotId={selectedShotId}
         onSeek={seekTo} onShot={(id) => { setSelection({ shotId: id, navigationShot: initialShotId }); setInspector("shot"); }}
         onAudio={() => setInspector("audio")} />
       <EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
-        canRender={canRender} canPublish={canPublish} pending={pending} startTransition={startTransition} setMessage={setMessage} />
+        canRender={canRender} canPublish={canPublish} pending={pending} startTransition={startTransition} setMessage={setMessage} onPersisted={setPersistedOps} persistedOps={persistedOps} />
       {(history.error || message) && <p role="status" className="text-sm">{history.error || message}</p>}
     </div>
   );
