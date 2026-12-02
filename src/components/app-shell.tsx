@@ -60,7 +60,7 @@ function RouteShell(props: AppShellProps) {
   if (segment === "about" || segment === "privacy" || segment === "login") {
     return <main id="main" data-shell-mode="public" className="relative z-10 min-h-dvh">{props.children}</main>;
   }
-  return <WorkspaceShell {...props} shellMode={shellMode === "studio" ? "studio" : "app"} />;
+  return <WorkspaceShell {...props} shellMode={segment === "studio" ? "studio" : "app"} />;
 }
 
 function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: AppShellProps & { shellMode: "app" | "studio" }) {
