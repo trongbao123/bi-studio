@@ -118,7 +118,7 @@ function TabBar({ onMore }: { onMore: () => void }) {
 function MoreSheet({ onClose, channelSwitch }: { onClose: () => void; channelSwitch?: ReactNode }) {
   const rest = NAV.filter((n) => !TAB_HREFS.includes(n.href));
   return (
-    <div className="fixed inset-0 z-[55] lg:hidden" role="dialog" aria-modal="true" aria-label="Thêm">
+    <div className="global-more-sheet fixed inset-0 z-[55] lg:hidden" role="dialog" aria-modal="true" aria-label="Thêm">
       <button type="button" aria-label="Đóng" onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
       <div className="pop-in glass-strong absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] space-y-4 rounded-3xl p-4">
         <div className="flex items-center justify-between">
@@ -206,7 +206,7 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
             </div>
             <div className="min-w-0 flex-1">{status}</div>
             <div className="hidden shrink-0 md:block">{channelSwitch}</div>
-            <button type="button" className="studio-app-options" onClick={() => setMore(true)} aria-label="Kênh và tài khoản">
+            <button type="button" className="studio-app-options hidden" onClick={() => setMore(true)} aria-label="Kênh và tài khoản">
               <Ellipsis size={19} />
             </button>
             <button

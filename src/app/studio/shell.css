@@ -81,3 +81,9 @@ body:has(.studio-shell-workspace) :is([data-global-rail], [data-global-tabs]) { 
 .workforce-center-shell input[type="checkbox"] {accent-color:#85d3da;}
 .workforce-center-shell .workforce-console button:focus-visible,.studio-sidebar-toggle:focus-visible {outline:2px solid #88cedb;outline-offset:2px;}
 @media(max-width:767px){body:has(.studio-shell-workspace) .studio-app-options {display:grid; place-items:center; width:36px; height:36px;}}
+
+body:has(.studio-shell-workspace) .route-wipe { display:none; }
+body:has(.studio-shell-workspace) .studio-app-options { display:grid; place-items:center; width:36px; height:36px; border-radius:5px; }
+body:has(.studio-shell-workspace) .studio-app-options:hover { background:#242933; }
+body:has(.studio-shell-workspace) .global-more-sheet { display:block; }
+@media(min-width:1024px){body:has(.studio-shell-workspace) .global-more-sheet>div { inset:54px 12px auto auto; width:340px; }}
