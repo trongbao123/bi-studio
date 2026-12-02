@@ -3,7 +3,7 @@
 import { Activity, ChevronDown, LayoutGrid, List, Network, Search } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import { filterWorkforce, readWorkforceControls, sortWorkforce, workforceRoleUrl, workforceSelection, type WorkforceRow } from "./workforce-model";
 
@@ -22,6 +22,7 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
   const params = useSearchParams();
   const controls = readWorkforceControls(params);
   const [selected, setSelected] = useState<ReadonlySet<CrewRoleId>>(() => new Set());
+  const [collapsedDepartments, setCollapsedDepartments] = useState<ReadonlySet<string>>(() => new Set());
   const matching = filterWorkforce(rows, controls);
   const visible = sortWorkforce(controls.view === "live" ? matching.filter(({ active }) => active) : matching, controls.sort);
   const visibleSelection = workforceSelection(selected, visible);
@@ -55,12 +56,19 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
   }
 
   const groups = new Map<string, WorkforceRow[]>();
-  if (controls.view === "org") {
-    for (const row of visible) {
-      const department = groups.get(row.departmentLabel) ?? [];
-      department.push(row);
-      groups.set(row.departmentLabel, department);
-    }
+  for (const row of visible) {
+    const department = groups.get(row.departmentLabel) ?? [];
+    department.push(row);
+    groups.set(row.departmentLabel, department);
+  }
+
+  function toggleDepartment(department: string) {
+    setCollapsedDepartments((previous) => {
+      const next = new Set(previous);
+      if (next.has(department)) next.delete(department);
+      else next.add(department);
+      return next;
+    });
   }
   return (
     <section aria-label="Ma trận nhân sự" className="space-y-3">
@@ -109,17 +117,29 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
         {controls.view === "live" ? "Không có vai đang chạy phù hợp bộ lọc." : "Không tìm thấy vai phù hợp."}
       </p>}
       {visible.length > 0 && controls.view === "table" && (
-        <div className="overflow-x-auto rounded-md border border-border bg-surface-1" role="region" aria-label="Bảng nhân sự có thể cuộn ngang" tabIndex={0}>
-          <table className="w-full min-w-[50rem] text-left text-sm">
+        <div className="overflow-auto rounded-md border border-border bg-surface-1 lg:max-h-[min(55dvh,40rem)]" role="region" aria-label="Bảng nhân sự có thể cuộn ngang" tabIndex={0}>
+          <table className="w-full min-w-[44rem] text-left text-sm">
             <caption className="sr-only">Danh sách vai trong đoàn phim</caption>
-            <thead className="border-b border-border bg-surface-2 text-xs text-muted">
+            <thead className="sticky top-0 z-10 border-b border-border bg-surface-2 text-xs text-muted">
               <tr>
                 <th scope="col" className="w-8"><span className="sr-only">Chọn</span></th>
                 {["Vai", "AI chính / dự phòng", "Đang làm", "Chờ", "Lỗi · 7 ngày", "Lượt · 7 ngày", "Thành công", "TB / lượt"].map((label) => <th scope="col" key={label} className="px-3 py-2 font-medium last:whitespace-nowrap">{label}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {visible.map((row) => (
+              {[...groups].map(([department, roles]) => {
+                const expanded = !collapsedDepartments.has(department);
+                return <Fragment key={department}>
+                  <tr className="bg-surface-2/60">
+                    <td colSpan={9} className="p-0">
+                      <button type="button" aria-expanded={expanded} onClick={() => toggleDepartment(department)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-muted hover:text-foreground">
+                        <ChevronDown className={`size-3.5 shrink-0 ${expanded ? "" : "-rotate-90"}`} aria-hidden="true" />
+                        {department}
+                        <span className="text-[11px] font-normal tabular-nums">{roles.length} vai</span>
+                      </button>
+                    </td>
+                  </tr>
+                  {expanded && roles.map((row) => (
                 <tr key={row.id} className="hover:bg-surface-2 has-[[aria-current=true]]:bg-surface-2">
                   <td className="pl-3">{selectionBox(row)}</td>
                   <th scope="row" className="px-3 py-2.5 font-normal"><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} /></th>
@@ -131,7 +151,9 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
                   <td className="px-3 py-2.5 tabular-nums">{successLabel(row)}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{durationLabel(row)}</td>
                 </tr>
-              ))}
+                  ))}
+                </Fragment>;
+              })}
             </tbody>
           </table>
         </div>
@@ -147,7 +169,7 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
           </li>)}
         </ul>
       )}
-      {groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+      {controls.view === "org" && groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
         {[...groups].map(([department, roles]) => <li key={department} className="rounded-md border border-border bg-surface-1 p-3">
           <details open className="group">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm border-b border-border pb-2 text-sm font-medium focus-visible:outline-accent-2">
