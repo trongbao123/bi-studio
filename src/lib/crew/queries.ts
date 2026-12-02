@@ -3,7 +3,7 @@
  * hiện: ai đang làm vai gì, hàng Chờ duyệt, nút thắt tuần, bản tin ngày. Phần gom dữ liệu thuần (không DB) tách
  * riêng để test được (`queries.test.ts`); phần còn lại gọi DB qua Drizzle, theo đúng khuôn `pipeline/crew.ts`.
  */
-import { and, count, desc, eq, gte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, like, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, videos, series, type CrewJob } from "@/db/schema";
 import { DAILY_BRIEF_KEY, recentJobsWithLeadTimeHistory } from "@/../pipeline/crew/daily-brief";
@@ -124,12 +124,12 @@ async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(eq(videos.status, "awaiting_approval"));
+    .where(or(eq(videos.status, "awaiting_approval"), and(eq(videos.status, "failed"), like(videos.error, "QC: approval%"))));
 
   return sortAwaitingApproval(rows.map(({ qc, error, ...video }) => ({
     ...video,
     error: error ?? "",
-    score: qc?.score ?? null,
+    score: qc ? qc.score : parseQcScoreFromError(error ?? ""),
   }))).slice(0, AWAITING_APPROVAL_LIMIT);
 }
 

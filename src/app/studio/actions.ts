@@ -1,14 +1,15 @@
 "use server";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
-import { appSettings, videos, type VideoMeta, type VideoQc } from "@/db/schema";
+import { appSettings, chapters, series, videos, type VideoQc } from "@/db/schema";
 import { normalizeRouteList } from "@/lib/ai/routing";
 import { CREW_OVERRIDES_KEY, loadCrewOverrides, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrides, type DesiredCrewOverride } from "@/lib/crew/overrides";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
+import { isHistoryStory } from "@/lib/story/history";
 import { dispatchPublish } from "@/lib/story/videos";
 
 /**
@@ -51,8 +52,15 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
   });
 }
 
+const MAX_RETURN_NOTE_CHARS = 2000;
+
 /** Status Studio cho người xem tay (§8.4) — `approveVideo`/`returnVideo` chỉ nhận video đang ở đây. */
-const PENDING_REVIEW_STATUSES = ["awaiting_approval", "held"] as const;
+function reviewableVideo() {
+  return or(
+    inArray(videos.status, ["awaiting_approval", "held"]),
+    and(eq(videos.status, "failed"), like(videos.error, "QC: approval%")),
+  );
+}
 
 /** `videos.qc` rỗng (video tạo trước Task 9–12, chưa từng chấm) — dùng làm nền khi `approveVideo`/`returnVideo` cần ghi `qc` mà chưa có bản cũ. */
 function emptyQc(): VideoQc {
@@ -69,19 +77,32 @@ function emptyQc(): VideoQc {
 export async function approveVideo(videoId: number): Promise<ActionState> {
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
-    const [v] = await db().select({ qc: videos.qc }).from(videos).where(eq(videos.id, videoId));
+    const [v] = await db().select({ qc: videos.qc, meta: videos.meta, assets: videos.assets, genre: series.genre })
+      .from(videos)
+      .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+      .innerJoin(series, eq(series.id, chapters.seriesId))
+      .where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
+    if (!v.meta?.title || !v.meta.description || !v.assets["long.mp4"]) {
+      throw new Error("Video chưa có đủ tệp dựng hoặc tiêu đề/mô tả để đăng.");
+    }
+    const credits = v.meta.historyCredits;
+    const hasHistoryCredits = credits && (credits.images.length > 0 || credits.musicFiles.length > 0);
+    if (isHistoryStory(v) && (!hasHistoryCredits || !v.assets["thumbnail.jpg"] || v.meta.historyFinishPending)) {
+      throw new Error("Video lịch sử chưa hoàn tất ghi công hoặc ảnh bìa. Trả lại để dựng và hoàn tất.");
+    }
     const qc: VideoQc = { ...(v.qc ?? emptyQc()), decision: "publish" };
     const claimed = await db()
       .update(videos)
       .set({ status: "ready", qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), inArray(videos.status, PENDING_REVIEW_STATUSES), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
+      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không duyệt được: video không ở hàng chờ duyệt/giữ lại, đang đăng, hoặc đã có trên YouTube.");
-    const fail = (msg: string) => db().update(videos).set({ uploadStatus: "failed", uploadError: msg }).where(eq(videos.id, videoId));
+    const fail = (message: string) => db().update(videos)
+      .set({ uploadStatus: "failed", uploadError: message.slice(0, 1000) })
+      .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
     try {
       if (!(await dispatchPublish(videoId))) {
-        await fail("Chưa cấu hình GH_TOKEN/GH_REPO trên Vercel — không gọi được GitHub Actions.");
         throw new Error("Chưa cấu hình GH_TOKEN/GH_REPO trên Vercel.");
       }
     } catch (e) {
@@ -105,19 +126,17 @@ export async function returnVideo(videoId: number, note: string): Promise<Action
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
     const trimmed = typeof note === "string" ? note.trim() : "";
     if (!trimmed) throw new Error("Cần ghi chú lý do trả lại.");
-    const [v] = await db().select({ qc: videos.qc, meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
+    if (trimmed.length > MAX_RETURN_NOTE_CHARS) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
+    const [v] = await db().select({ qc: videos.qc }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
-    // Video đang awaiting_approval/held ĐÃ render xong một lần (meta do vai SEO ghi) — thiếu `meta` là dữ liệu
-    // hỏng (chưa từng dựng xong mà sao có status chờ duyệt), báo rõ thay vì ghi `qcReturn` đè lên object rỗng.
-    if (!v.meta) throw new Error(`Video #${videoId} chưa có meta — dữ liệu không hợp lệ cho trạng thái hiện tại.`);
     const issue: QcIssue = { at: 0, until: 0, criterion: "pacing", severity: "major", note: trimmed, suggestion: trimmed };
     const base = v.qc ?? emptyQc();
     const qc: VideoQc = { ...base, issues: [...base.issues, issue] };
-    const meta: VideoMeta = { ...v.meta, qcReturn: { note: trimmed } };
+    const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: trimmed } })}::jsonb`;
     const claimed = await db()
       .update(videos)
-      .set({ status: "queued", qc, meta, error: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), inArray(videos.status, PENDING_REVIEW_STATUSES)))
+      .set({ status: "queued", qc, meta, error: null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
+      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không trả lại được: video không ở hàng chờ duyệt/giữ lại.");
     revalidatePath("/videos", "layout");

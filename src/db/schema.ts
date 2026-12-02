@@ -125,6 +125,10 @@ export type VideoMeta = {
   commentedAt?: string;
   /** Như trên nhưng cho Short của row này (Short phát sau video dài 2 tiếng nên bình luận cũng muộn hơn). */
   shortCommentedAt?: string;
+  /** Đã lưu video lịch sử qua QC. Cần hoàn tất tiêu đề, ghi công và thumbnail trước khi duyệt đăng. */
+  historyFinishPending?: boolean;
+  /** Thời điểm UTC của lượt đang hoàn tất metadata, dùng để lấy lại việc sau crash. */
+  historyFinishClaimedAt?: string;
   /**
    * Lịch sử: ghi công ảnh/nhạc đã dùng lúc dựng (không kèm đường file — chỉ nằm trên máy chạy job dựng, mất khi
    * job đó xong). historyAuto đọc lại trường này để hoàn tất (meta + thumbnail + đăng) một video đã dựng xong

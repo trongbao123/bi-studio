@@ -50,6 +50,15 @@ describe("chọn video lịch sử để hoàn tất (meta/thumbnail/đăng) —
     expect(pickHistoryVideoToFinish([row({ status: "ready", uploadStatus: "scheduled" })])).toBeUndefined();
   });
 
+  it("không hoàn tất lại video đang upload", () => {
+    expect(pickHistoryVideoToFinish([row({ status: "ready", uploadStatus: "uploading" })])).toBeUndefined();
+  });
+
+  it("ưu tiên tiếp tục bước hoàn tất đã lưu trước cả video ready cũ", () => {
+    const interrupted = row({ id: 8, status: "rendering", meta: { historyFinishPending: true } as never });
+    expect(pickHistoryVideoToFinish([row({ id: 2, status: "ready" }), interrupted])).toBe(8);
+  });
+
   it("không có video ready nào → undefined", () => {
     expect(pickHistoryVideoToFinish([row({ status: "queued" }), row({ status: "rendering" })])).toBeUndefined();
   });
@@ -95,6 +104,10 @@ describe("đếm kho video lịch sử (mọi trạng thái chưa phát xong, KH
 describe("nhắc Telegram khi dồn video chờ duyệt (§8.4 Task 12 review round 1 #3)", () => {
   it("countAwaitingApproval: chỉ đếm status awaiting_approval, bỏ qua trạng thái khác", () => {
     expect(countAwaitingApproval([row({ status: "awaiting_approval" }), row({ status: "held" }), row({ status: "awaiting_approval" }), row({ status: "ready" })])).toBe(2);
+  });
+
+  it("nhắc khi hàng chờ duyệt đủ kho và daily ngừng dựng thêm", () => {
+    expect(awaitingApprovalReminder("Bộ X", HISTORY_BUFFER)).toContain(String(HISTORY_BUFFER));
   });
 
   it("dưới ngưỡng → null (không nhắc)", () => {

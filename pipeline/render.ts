@@ -1924,7 +1924,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Chuyện đời đi qua vòng sửa QC (spec §8.3): quyết định khác `publish` (chờ duyệt/giữ lại) thì KHÔNG tự
     // đăng — chủ kênh duyệt tay trên Studio (`approveVideo`/`returnVideo`, Task 12). Không phải chuyện đời
     // (hoặc chuyện đời không đi đường mới) thì `qcDecision` luôn `publish`, hành vi giữ nguyên như trước.
-    const publish = shouldAutoPublish({ onYoutube, decision: qcDecision, eligible: await autoPublishEligible(videoId) });
+    const publish = shouldAutoPublish({ onYoutube, decision: qcDecision, eligible: await autoPublishEligible(videoId, qc) });
     // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
     await db()
       .update(videos)

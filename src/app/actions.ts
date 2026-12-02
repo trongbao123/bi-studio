@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -142,7 +142,12 @@ export async function rerenderAction(videoId: number): Promise<ActionState> {
     if (!v) throw new Error("Không có video.");
     if (v.status === "published") throw new Error("Video đã đăng — không render lại.");
     if (v.uploadStatus === "uploading") throw new Error("Đang upload YouTube — chờ xong rồi hãy render lại.");
-    await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+    const [queued] = await db().update(videos)
+      .set({ status: "queued", error: null, updatedAt: new Date() })
+      .where(and(eq(videos.id, videoId), ne(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId),
+        inArray(videos.status, ["queued", "ready", "failed", "held", "awaiting_approval"])))
+      .returning({ id: videos.id });
+    if (!queued) throw new Error("Video đang được xử lý. Chờ lượt hiện tại hoàn tất.");
     await dispatchRender(videoId);
     revalidatePath("/videos", "layout");
     return "Đã xếp hàng render lại.";

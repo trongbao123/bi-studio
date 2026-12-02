@@ -7,7 +7,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, videos, type Chapter, type Series, type VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
@@ -19,7 +19,7 @@ import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
-import { artCreditLine, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
+import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
 import { ensureRelease, uploadAsset } from "./release";
 import { thumbnail } from "./render";
 import { keepOrNextSlot } from "./schedule";
@@ -43,26 +43,23 @@ function recheckSkipReason(history: boolean, chapter: { content: string; status:
 
 const SECONDS_PER_MINUTE = 60;
 
-/** Lưu lại metadata ảnh/nhạc đã dùng (không kèm file — chỉ còn trên máy chạy job dựng) để job hoàn tất sau đọc lại. */
-async function persistHistoryCredits(videoId: number, made: HistoryCredits) {
-  const stored = {
-    images: made.images.map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
-    musicFiles: made.musicFiles,
-  };
-  await db()
-    .update(videos)
-    .set({ meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || jsonb_build_object('historyCredits', ${JSON.stringify(stored)}::jsonb)` })
-    .where(eq(videos.id, videoId));
-}
-
 /** Dựng video cho một chương lịch sử đã duyệt (CLI: render.ts "historyvideo:<videoId>"). */
-export async function buildHistoryVideo(videoId: number) {
+export async function buildHistoryVideo(videoId: number, allowAutoPublish = false) {
+  await loadSecrets(true);
   const { renderHistoryVideo, HistoryQcError } = await import("./history-render");
+  const [current] = await db().select({ meta: videos.meta, chapterId: videos.chapterId }).from(videos).where(eq(videos.id, videoId));
+  if (!current) throw new Error(`Không có video #${videoId}`);
+  const getVideoSeries = async () => getSeries((await getChapter(current.chapterId)).seriesId);
+  if (current.meta?.historyFinishPending) {
+    await finishHistoryVideo({ videoId, series: await getVideoSeries(), allowAutoPublish });
+    return null;
+  }
+  if (!(await claimHistoryVideo(videoId))) return null;
   try {
     const made = await renderHistoryVideo(videoId);
     console.log(`✔ Video #${videoId}: ${made.file} (${made.seconds.toFixed(0)} giây)`);
     if (made.credits) console.log(made.credits);
-    await persistHistoryCredits(videoId, made);
+    await finishHistoryVideo({ videoId, series: await getVideoSeries(), finishedFile: made.file, allowAutoPublish });
     await notify(`🎞 <b>Video lịch sử #${videoId} đã dựng xong</b> — ${Math.round(made.seconds / SECONDS_PER_MINUTE)} phút
 👉 ${WEB_URL}/videos/${videoId}`);
     return made;
@@ -165,10 +162,14 @@ export type HistoryQueueRow = {
  * video `uploadStatus` `failed` (lượt trước đăng lỗi hoặc thiếu ghi công, đã báo Telegram — chờ chủ kênh xử lý
  * tay) hoặc `scheduled` (đã đăng xong, chỉ chưa kịp đồng bộ `youtubeVideoId`).
  */
-export function pickHistoryVideoToFinish(rows: Pick<HistoryQueueRow, "id" | "status" | "youtubeVideoId" | "uploadStatus">[]): HistoryQueueRow["id"] | undefined {
-  return rows
-    .filter((v) => v.status === "ready" && !v.youtubeVideoId && v.uploadStatus !== "failed" && v.uploadStatus !== "scheduled")
-    .sort((a, b) => a.id - b.id)[0]?.id;
+type HistoryFinishQueueRow = Pick<HistoryQueueRow, "id" | "status" | "youtubeVideoId" | "uploadStatus" | "meta">;
+
+/** Ưu tiên video đã lưu kết quả QC nhưng thiếu metadata hoặc thumbnail. */
+export function pickHistoryVideoToFinish(rows: HistoryFinishQueueRow[]): HistoryQueueRow["id"] | undefined {
+  const candidates = rows.filter((video) => !video.youtubeVideoId && video.uploadStatus === "none");
+  const pending = candidates.filter((video) => video.status === "rendering" && video.meta?.historyFinishPending);
+  const ready = candidates.filter((video) => video.status === "ready");
+  return (pending.length ? pending : ready).sort((a, b) => a.id - b.id)[0]?.id;
 }
 
 /**
@@ -199,7 +200,7 @@ export const HISTORY_BUFFER = 2;
 
 /** Từ ngần này video `awaiting_approval` dồn lại cho MỘT bộ, daily nhắc Telegram chủ kênh thay vì để kho đầy
  * mà job tự động im lặng không dựng/đăng thêm được (§8.4 Task 12 review round 1 #3). */
-export const AWAITING_APPROVAL_REMINDER_THRESHOLD = 3;
+export const AWAITING_APPROVAL_REMINDER_THRESHOLD = HISTORY_BUFFER;
 
 /** Số video đang `awaiting_approval` của một bộ — dùng để quyết định có cần nhắc Telegram không (`awaitingApprovalReminder`). */
 export function countAwaitingApproval(rows: Pick<HistoryQueueRow, "status">[]): number {
@@ -209,15 +210,15 @@ export function countAwaitingApproval(rows: Pick<HistoryQueueRow, "status">[]): 
 /** Nhắc Telegram khi một bộ dồn ≥ `AWAITING_APPROVAL_REMINDER_THRESHOLD` video chờ duyệt — `null` nếu chưa tới ngưỡng. */
 export function awaitingApprovalReminder(seriesTitle: string, awaitingApprovalCount: number): string | null {
   if (awaitingApprovalCount < AWAITING_APPROVAL_REMINDER_THRESHOLD) return null;
-  return `⏳ ${seriesTitle}: ${awaitingApprovalCount} video đang chờ duyệt — vào Studio duyệt/trả lại để kho không đầy.`;
+  return `⏳ ${escapeHtml(seriesTitle)}: ${awaitingApprovalCount} video đang chờ duyệt — vào Studio duyệt/trả lại để kho không đầy.`;
 }
 
 /** Giữ chỗ nguyên tử cho `historyauto` — hai job cùng gọi lệnh này (vd daily dispatch trễ) không bao giờ dựng trùng một video. */
 async function claimHistoryVideo(videoId: number): Promise<boolean> {
   const claimed = await db()
     .update(videos)
-    .set({ status: "rendering", error: null, updatedAt: new Date() })
-    .where(and(eq(videos.id, videoId), eq(videos.status, "queued")))
+    .set({ status: "rendering", error: null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
+    .where(and(eq(videos.id, videoId), inArray(videos.status, ["queued", "failed"]), isNull(videos.youtubeVideoId)))
     .returning({ id: videos.id });
   return claimed.length > 0;
 }
@@ -316,9 +317,8 @@ async function resolveThumbnailSource(images: ArtImage[], dir: string): Promise<
  * File `long.mp4` của video đã dựng — có sẵn cục bộ (vừa dựng trong lượt này) thì dùng luôn; không thì tải lại từ
  * release (job hoàn tất chạy trên runner khác runner đã dựng — đĩa không giữ qua lượt dispatch).
  */
-async function ensureLocalLongVideo(videoId: number, dir: string): Promise<string> {
+async function downloadKeptHistoryVideo(videoId: number, dir: string): Promise<string> {
   const file = path.join(dir, "long.mp4");
-  if (await stat(file).then(() => true, () => false)) return file;
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) throw new Error(`Video #${videoId}: không còn file dựng cục bộ và thiếu GITHUB_REPOSITORY để tải lại từ release.`);
   await mkdir(dir, { recursive: true });
@@ -350,6 +350,11 @@ export function recoverOverflowCredits(existingDescription: string, images: ArtI
  */
 async function resolveHistoryMeta(video: ResolveHistoryMetaInput, ctx: CrewJobCtx): Promise<HistoryFinishMeta> {
   if (video.existing?.title) {
+    if (video.existing.historyFinishPending) {
+      const body = video.existing.description.split(/\n\n(?=Nguồn tư liệu: Wikipedia|Nhạc nền:|Tranh\/ảnh tư liệu|Các khung có chữ “Minh họa”)/u, 1)[0];
+      const { description, overflowCredits } = buildHistoryDescription(body, { chapter: video.chapter, ...video.credits });
+      return { meta: { ...video.existing, description }, overflowCredits };
+    }
     const overflowCredits = video.existing.overflowCredits ?? recoverOverflowCredits(video.existing.description, video.credits.images);
     return { meta: video.existing, overflowCredits };
   }
@@ -364,60 +369,76 @@ async function resolveHistoryMeta(video: ResolveHistoryMetaInput, ctx: CrewJobCt
   }
 }
 
-/** Đầu vào của `finishHistoryVideo`: video đã dựng xong (QC đạt) + bộ truyện của nó (để biết kênh, lấy lịch đăng). */
-type FinishHistoryVideoInput = { videoId: number; series: Series; credits: HistoryCredits | null };
+type FinishHistoryVideoInput = { videoId: number; series: Series; allowAutoPublish: boolean; finishedFile?: string };
+const HISTORY_FINISH_LEASE_MS = 1_800_000;
 
-/**
- * Tạo tiêu đề/mô tả/thumbnail rồi đăng YouTube cho một video lịch sử đã dựng xong, QC đạt (status `ready`).
- * Gọi ngay sau khi `buildHistoryVideo` vừa dựng xong (còn `images`/`musicFiles` trong tay), hoặc để hoàn tất
- * một video đã dựng từ lượt trước mà chưa đăng được (đọc lại `videos.meta.historyCredits`). Thiếu ghi công
- * (nhạc/ảnh) thì KHÔNG đăng — đánh dấu `uploadStatus: failed` để lượt sau không chọn lại, báo Telegram. Ảnh
- * ghi công không vừa mô tả lưu vào `meta.overflowCredits` — video vừa đăng còn RIÊNG TƯ tới đúng giờ phát nên
- * KHÔNG đăng bình luận ngay ở đây (YouTube không nhận bình luận vào video riêng tư); daily.ts đăng bù khi
- * video đã công khai (`postPendingCreditComments`, pipeline/comment.ts).
- */
+/** Giữ chỗ hoàn tất metadata. Sau crash, lịch chạy sau lấy lại lease mà không dựng lại video. */
+async function claimHistoryFinish(videoId: number, claim: string) {
+  return db().update(videos)
+    .set({ meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || jsonb_build_object('historyFinishClaimedAt', ${claim}::text)` })
+    .where(and(
+      eq(videos.id, videoId), isNull(videos.youtubeVideoId), eq(videos.uploadStatus, "none"),
+      or(eq(videos.status, "ready"), and(eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' = 'true'`)),
+      sql`coalesce(${videos.meta}->>'historyFinishClaimedAt', '') < ${new Date(Date.now() - HISTORY_FINISH_LEASE_MS).toISOString()}`,
+    ))
+    .returning();
+}
+
 async function finishHistoryVideo(o: FinishHistoryVideoInput) {
-  const { videoId, series: s, credits } = o;
-  if (!hasRequiredCredits(credits)) {
-    const reason = "Thiếu dữ liệu ghi công nhạc/ảnh (historyCredits) — không đăng để tránh vi phạm giấy phép CC BY/CC BY-SA.";
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: reason, updatedAt: new Date() }).where(eq(videos.id, videoId));
-    await notify(`⚠️ Video lịch sử #${videoId} dựng xong nhưng thiếu dữ liệu ghi công nhạc/ảnh — KHÔNG đăng, cần xem/ghi công tay.\n👉 ${WEB_URL}/videos/${videoId}`);
-    return;
-  }
-  const [v] = await db().select({ chapterId: videos.chapterId, publishAt: videos.publishAt, meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
-  const chapter = await getChapter(v.chapterId);
-  const dir = path.resolve(".render", `history-${videoId}`);
-  await mkdir(dir, { recursive: true });
-  const ctx: CrewJobCtx = { videoId, chapterId: v.chapterId, seriesId: s.id, runUrl: runUrl() };
-  const { meta, overflowCredits } = await resolveHistoryMeta({ series: s, chapter, credits, existing: v.meta }, ctx);
-  // Gộp vào meta hiện có (không ghi đè cả cột) — chủ kênh sửa tay, hoặc chính `historyCredits` vừa lưu, không được mất.
-  const finalMeta: VideoMeta = { ...(v.meta ?? {}), ...meta, overflowCredits };
-  const src = await resolveThumbnailSource(credits.images, dir);
-  const graphicJob = await recorder.start("graphic", ctx);
-  let thumb: string;
+  const { videoId, series: s } = o;
+  const claim = new Date().toISOString();
+  const [video] = await claimHistoryFinish(videoId, claim);
+  if (!video) return;
+  const owned = and(
+    eq(videos.id, videoId), isNull(videos.youtubeVideoId), eq(videos.uploadStatus, "none"),
+    inArray(videos.status, ["ready", "rendering"]),
+    sql`${videos.meta}->>'historyFinishClaimedAt' = ${claim}`,
+  );
   try {
-    thumb = await thumbnail(dir, thumbnailFallbackPrompt(chapter.title), finalMeta.thumbnailText ?? "", src ? { src } : {});
-  } catch (e) {
-    await graphicJob.fail(e);
-    throw e;
-  }
-  await graphicJob.done({ summary: src ? "Thumbnail từ ảnh tư liệu" : "Thumbnail AI vẽ (không có ảnh tư liệu)" });
-  const releaseId = await ensureRelease(videoId, false);
-  await uploadAsset(videoId, releaseId, thumb);
-  const file = await ensureLocalLongVideo(videoId, dir);
+    const stored = video.meta?.historyCredits;
+    const credits = stored ? creditsFromStoredMeta(stored) : null;
+    if (!hasRequiredCredits(credits)) {
+      const reason = "Thiếu dữ liệu ghi công nhạc/ảnh (historyCredits).";
+      await db().update(videos)
+        .set({ status: "held", uploadStatus: "failed", uploadError: reason, updatedAt: new Date(),
+          meta: sql`${videos.meta} - 'historyFinishClaimedAt' - 'historyFinishPending'` })
+        .where(owned);
+      await notify(`⚠️ Video lịch sử #${videoId}: ${reason} 👉 ${WEB_URL}/videos/${videoId}`);
+      return;
+    }
 
-  const publishAt = await keepOrNextSlot(v.publishAt, s.channel);
-  const publish = await autoPublishEligible(videoId);
-  await db()
-    .update(videos)
-    .set({ meta: finalMeta, publishAt, updatedAt: new Date(), ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}) })
-    .where(eq(videos.id, videoId));
-  if (!publish) return;
-  await publishToYoutube(videoId, { long: file, thumb });
-  const [after] = await db().select({ youtubeVideoId: videos.youtubeVideoId }).from(videos).where(eq(videos.id, videoId));
-  if (!after?.youtubeVideoId) {
-    // publishToYoutube tự báo Telegram khi đăng lỗi và đặt uploadStatus "failed" — lượt sau không chọn lại video này.
-    console.warn(`⚠ Video #${videoId}: đăng YouTube không thành công, xem thông báo lỗi riêng.`);
+    const chapter = await getChapter(video.chapterId);
+    const dir = path.resolve(".render", `history-${videoId}`);
+    await mkdir(dir, { recursive: true });
+    const ctx: CrewJobCtx = { videoId, chapterId: video.chapterId, seriesId: s.id, runUrl: runUrl() };
+    const { meta, overflowCredits } = await resolveHistoryMeta({ series: s, chapter, credits, existing: video.meta }, ctx);
+    const src = await resolveThumbnailSource(credits.images, dir);
+    const graphicJob = await recorder.start("graphic", ctx);
+    let thumb: string;
+    try {
+      thumb = await thumbnail(dir, thumbnailFallbackPrompt(chapter.title), meta.thumbnailText ?? "", src ? { src } : {});
+      await uploadAsset(videoId, await ensureRelease(videoId, false), thumb);
+    } catch (error) {
+      await graphicJob.fail(error);
+      throw error;
+    }
+    await graphicJob.done({ summary: src ? "Thumbnail từ ảnh tư liệu" : "Thumbnail AI vẽ" });
+
+    const publishAt = await keepOrNextSlot(video.publishAt, s.channel);
+    const publish = o.allowAutoPublish && await autoPublishEligible(videoId);
+    const file = publish ? o.finishedFile ?? await downloadKeptHistoryVideo(videoId, dir) : null;
+    const approvalStatus = video.qc?.decision === "approval" ? "awaiting_approval" : "ready";
+    const finalMeta = { ...video.meta, ...meta, overflowCredits };
+    delete finalMeta.historyFinishClaimedAt;
+    delete finalMeta.historyFinishPending;
+    const [finished] = await db().update(videos)
+      .set({ status: approvalStatus, meta: finalMeta, publishAt, updatedAt: new Date(),
+        ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}) })
+      .where(owned).returning({ id: videos.id });
+    if (finished && file) await publishToYoutube(videoId, { long: file, thumb });
+  } catch (error) {
+    await db().update(videos).set({ meta: sql`${videos.meta} - 'historyFinishClaimedAt'` }).where(owned);
+    throw error;
   }
 }
 
@@ -433,24 +454,16 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
     .where(eq(chapters.seriesId, seriesId))
     .orderBy(asc(videos.id));
 
-  // Kiểm đăng được không TRƯỚC khi làm bất cứ việc gì (tải long.mp4, gọi AI viết meta, vẽ thumbnail) — chưa
-  // kết nối YouTube / autoPublish tắt thì làm trước cũng vô nghĩa, để chủ kênh xử lý tay từ Studio.
   const toFinish = pickHistoryVideoToFinish(rows);
-  if (toFinish && (await autoPublishEligible(toFinish))) {
-    const stored = rows.find((v) => v.id === toFinish)!.meta?.historyCredits;
-    console.log(`▶ ${s.title}: video #${toFinish} đã dựng xong, chưa đăng — hoàn tất (meta/thumbnail/đăng)`);
-    await finishHistoryVideo({ videoId: toFinish, series: s, credits: stored ? creditsFromStoredMeta(stored) : null });
+  const pending = rows.find((video) => video.id === toFinish && video.meta?.historyFinishPending);
+  if (toFinish && (pending || await autoPublishEligible(toFinish))) {
+    await finishHistoryVideo({ videoId: toFinish, series: s, allowAutoPublish: true });
     return;
   }
 
   const toRebuild = pickHistoryVideoToRebuild(rows);
   if (toRebuild) {
-    if (!(await claimHistoryVideo(toRebuild))) {
-      console.log(`⏭ Video #${toRebuild} đang được job khác xử lý — bỏ qua.`);
-      return;
-    }
-    const made = await buildHistoryVideo(toRebuild);
-    if (made) await finishHistoryVideo({ videoId: toRebuild, series: s, credits: { images: made.images, musicFiles: made.musicFiles } });
+    await buildHistoryVideo(toRebuild, true);
     return;
   }
 

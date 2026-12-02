@@ -3,7 +3,7 @@ import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
@@ -15,6 +15,9 @@ const run = promisify(execFile);
 /** Đăng lại YouTube cho video đã render (vd lần trước token hỏng): tải file từ release về rồi upload, không render lại. */
 async function main(videoId: number) {
   await loadSecrets(true);
+  const [video] = await db().select({ qc: videos.qc }).from(videos)
+    .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
+  if (!video || (video.qc && video.qc.decision !== "publish")) return;
   const dir = await mkdtemp(path.join(tmpdir(), `publish-${videoId}-`));
   await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", "*.mp4", "--pattern", "thumbnail.jpg", "--pattern", "thumb-?.jpg"]);
   const files = await readdir(dir);
@@ -35,7 +38,7 @@ main(videoId).then(
     console.error(e);
     // Lỗi trước khi kịp upload (tải release hỏng…) → báo failed để nút "Đăng lại" hiện lại, không kẹt ở "đang upload".
     const msg = e instanceof Error ? e.message : String(e);
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: msg.slice(0, 1000) }).where(eq(videos.id, videoId)).catch(() => {});
+    await db().update(videos).set({ uploadStatus: "failed", uploadError: msg.slice(0, 1000) }).where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId))).catch(() => {});
     process.exit(1);
   },
 );
