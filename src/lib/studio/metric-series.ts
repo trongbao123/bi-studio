@@ -56,6 +56,6 @@ export async function readRolePressure() {
       max(${crewJobs.id}) filter (where ${crewJobs.status} = 'running'), max(${crewJobs.id}))`.mapWith(Number);
   return db().select({ role: crewJobs.role, queued, running, issues, attemptId }).from(crewJobs)
     .where(sql`${crewJobs.status} in ('queued', 'running') or
-      (${incident} and ${crewJobs.finishedAt} between now() at time zone 'UTC' - interval '24 hours' and now() at time zone 'UTC')`)
+      (${incident} and ${crewJobs.finishedAt} between (timezone('UTC', now()) - interval '24 hours') and timezone('UTC', now()))`)
     .groupBy(crewJobs.role).orderBy(sql`${issues} desc, ${queued} desc, ${running} desc, ${crewJobs.role}`).limit(PRESSURE_ROLE_LIMIT);
 }
