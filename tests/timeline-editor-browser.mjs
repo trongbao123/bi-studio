@@ -73,7 +73,9 @@ try {
     assert.equal(geometry.scroll, 0);
     assert(geometry.ordered && !geometry.overflow && geometry.playheadBottom <= 940, JSON.stringify({ width, ...geometry }));
     await page.getByRole("link", { name: "Đến timeline phụ đề" }).focus();
+    const workspaceUrl = page.url();
     await page.keyboard.press("Enter");
+    assert.equal(page.url(), workspaceUrl, "Switching tools should preserve the workspace navigation entry");
     assert.equal(await page.evaluate(() => document.activeElement.id), "editor-timeline");
     await page.keyboard.press("Tab");
     assert(await page.getByRole("combobox", { name: "Thu phóng" }).evaluate((el) => document.activeElement === el));
