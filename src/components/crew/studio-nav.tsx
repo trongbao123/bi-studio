@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, Archive, AudioLines, ChevronDown, ClipboardCheck, Clapperboard, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Menu, Network, NotebookPen, Server, Settings2, Sparkles, TrendingUp, TvMinimal, Users, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
@@ -11,11 +11,12 @@ type StudioGroup = { label: string; icon: LucideIcon; links: StudioDestination[]
 const STUDIO_GROUPS: StudioGroup[] = [
   { label: "Điều hành", icon: LayoutDashboard, links: [
     { path: "/studio", label: "Tổng quan studio", icon: LayoutDashboard },
-    { path: "/studio", hash: "queue-title", label: "Hộp thư điều hành", icon: Inbox },
+    { path: "/studio/inbox", label: "Hộp thư điều hành", icon: Inbox },
     { path: "/series", label: "Dự án phim", icon: FolderOpen },
   ] },
   { label: "Sản xuất", icon: Clapperboard, links: [
     { path: "/studio/pipeline", label: "Dây chuyền", icon: GitFork },
+    { path: "/studio/edit", label: "Xưởng dựng phim", icon: Clapperboard },
     { path: "/studio/tasks", label: "Công việc", icon: ListTodo },
     { path: "/studio/approvals", label: "Kiểm duyệt", icon: ClipboardCheck },
   ] },
@@ -117,7 +118,12 @@ function StudioLink({ destination, route, onNavigate }: { destination: StudioDes
       className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 pl-7 text-[13px] font-medium transition-colors lg:min-h-8
         ${active ? "border-indigo-300/20 bg-indigo-400/15 text-white" : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
       <Icon aria-hidden="true" className="hidden size-4 shrink-0 text-indigo-300 lg:[[data-collapsed=true]_&]:block" />
-      <span>{label}</span>
+      <span>{label}</span><LinkPending />
     </Link>
   );
+}
+
+function LinkPending() {
+  const { pending } = useLinkStatus();
+  return pending && <span role="status" aria-label="Đang mở" className="ml-auto size-3 shrink-0 rounded-full border border-current border-r-transparent text-cyan-300 motion-safe:animate-spin" />;
 }

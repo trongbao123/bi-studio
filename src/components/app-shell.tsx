@@ -1,10 +1,11 @@
 "use client";
 
-import { Command, Ellipsis, LogOut, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Command, Ellipsis, LogOut, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
+import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import { BrandMark } from "@/components/brand-mark";
 import { CommandPalette } from "@/components/command-palette";
 import { crumbsOf, NAV, TAB_HREFS } from "@/lib/nav";
@@ -213,7 +214,11 @@ function RouteShell({ children, status, channelSwitch }: AppShellProps) {
             <Link href="/" aria-label="Về Xưởng truyện" className="shrink-0 lg:hidden">
               <BrandMark size={30} />
             </Link>
-            <div className="min-w-0 shrink-0 sm:max-w-[34%]">
+            <div className="flex min-w-0 shrink-0 items-center gap-2 sm:max-w-[34%]">
+              {segment === "studio" && <PathAware render={path => {
+                if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
+                return <WorkspaceBackLink fallbackHref={path === "/studio" ? "/" : "/studio"} className="icon-btn" aria-label="Quay lại"><ArrowLeft size={16} /></WorkspaceBackLink>;
+              }} />}
               <Breadcrumb />
             </div>
             <div className="min-w-0 flex-1">{status}</div>

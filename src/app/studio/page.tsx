@@ -154,11 +154,11 @@ function FilmRow({ film }: { film: StudioFilm }) {
 function ActionQueue({ films, truncated }: FilmPreview) {
   return (
     <section aria-labelledby="queue-title" className="studio-dashboard-panel">
-      <PanelHeading id="queue-title" title="Hàng cần xử lý" href="/studio/approvals" link="Hàng duyệt" />
+      <PanelHeading id="queue-title" title="Hàng cần xử lý" href="/studio/inbox" link="Mở hộp thư" />
       {films.length ? (
         <ul className="studio-dashboard-list">{films.map((film) => <QueueRow key={film.id} film={film} />)}</ul>
       ) : <p className="studio-dashboard-empty">Chưa có bản dựng cần quyết định.</p>}
-      {truncated && <Link href="/studio/tasks" className="studio-dashboard-aside-footer">Còn mục cần xử lý · Xem bảng công việc <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>}
+      {truncated && <Link href="/studio/inbox" className="studio-dashboard-aside-footer">Còn mục cần xử lý · Mở hộp thư <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>}
     </section>
   );
 }

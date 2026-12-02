@@ -3,6 +3,7 @@
 import { ArrowLeft, CalendarClock, ChevronDown, ChevronUp, Columns3, ExternalLink, Info, LayoutDashboard, Maximize2, Network, OctagonExclamationPoint, PanelRightClose, PanelRightOpen, Rows3, TriangleExclamationPoint, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { rerenderAction } from "@/app/actions";
 import { BrandMark } from "@/components/brand-mark";
@@ -281,9 +282,9 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
       <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          <Link href="/videos" aria-label="Về danh sách video" data-tip="Danh sách video" className="flow-hdr-btn tip !h-10 !w-10 bg-white/[.05]">
+          <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại" data-tip="Quay lại" className="flow-hdr-btn tip !h-10 !w-10 bg-white/[.05]">
             <ArrowLeft size={18} />
-          </Link>
+          </WorkspaceBackLink>
           {thumb ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
             <img src={thumb} alt="" width={96} height={54} decoding="async" className="hidden h-[42px] w-[74px] shrink-0 rounded-lg object-cover ring-1 ring-white/15 shadow-[0_6px_18px_rgba(0,0,0,.45)] sm:block" />

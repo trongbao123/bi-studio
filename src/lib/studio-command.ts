@@ -224,3 +224,12 @@ export async function studioScriptAssets(channel: string | null, page: number) {
     .where(and(visibleChannelFilter(channel), sql`btrim(${chapters.content}) <> ''`))
     .orderBy(desc(chapters.updatedAt), desc(chapters.id)).limit(STUDIO_PAGE_SIZE + 1).offset((page - 1) * STUDIO_PAGE_SIZE);
 }
+
+/** Return the selected channel's failed video work for the operator inbox. */
+export function studioInboxFailures(channel: string | null, page: number) {
+  return db().select(filmFields).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
+    .innerJoin(series, eq(chapters.seriesId, series.id))
+    .where(and(visibleChannelFilter(channel), needsIntervention(), or(eq(videos.status, "failed"), eq(videos.uploadStatus, "failed"))))
+    .orderBy(desc(videos.updatedAt), desc(videos.id))
+    .limit(STUDIO_PAGE_SIZE + 1).offset((page - 1) * STUDIO_PAGE_SIZE);
+}
