@@ -5,7 +5,8 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { cliReady, codexImage } from "@/lib/ai/cli";
-import { GrokContentFilteredError, grokImage, grokNeedsRefresh, parseGrokAuth } from "@/lib/ai/grok";
+import { GrokContentFilteredError, grokImage } from "@/lib/ai/grok";
+import { saveGrokAuthRefresh, withGrokAuth } from "@/lib/ai/grok-auth";
 import { saveSecret } from "@/lib/secrets";
 import { ART_STYLE } from "./prompts";
 import { recordUsage } from "@/lib/ai/usage";
@@ -184,27 +185,6 @@ async function codexDraw(prompt: string, outFile: string, model: string, opts: D
   }
 }
 
-/**
- * Làm mới token Grok chỉ MỘT lượt một lúc (giống Codex): nhiều cảnh vẽ song song cùng refresh bằng một refresh token
- * thì xAI có thể thu hồi token cũ. Lượt sau đọc lại GROK_AUTH_JSON (đã được saveSecret cập nhật) nên dùng token mới.
- */
-let grokGate: Promise<unknown> = Promise.resolve();
-async function withGrokAuth<T>(fn: (auth: string) => Promise<T>): Promise<T> {
-  await grokGate.catch(() => {});
-  const fresh = (() => {
-    try {
-      return !grokNeedsRefresh(parseGrokAuth(process.env.GROK_AUTH_JSON ?? ""));
-    } catch {
-      return false;
-    }
-  })();
-  // Token còn hạn: vẽ song song như thường. Sắp hết hạn: chỉ lượt này chạy (và làm mới), các lượt sau chờ.
-  if (fresh) return fn(process.env.GROK_AUTH_JSON!);
-  const run = grokGate.catch(() => {}).then(() => fn(process.env.GROK_AUTH_JSON!));
-  grokGate = run;
-  return run;
-}
-
 async function grokDraw(prompt: string, outFile: string, model: string, opts: DrawOpts) {
   const draw = (p: string) =>
     withGrokAuth((authJson) =>
@@ -213,10 +193,7 @@ async function grokDraw(prompt: string, outFile: string, model: string, opts: Dr
         prompt: p,
         aspect: aspect(opts),
         model,
-        onRefresh: async (fresh) => {
-          process.env.GROK_AUTH_JSON = fresh;
-          await saveSecret("GROK_AUTH_JSON", fresh).catch((e: unknown) => console.warn("⚠ Không lưu được token Grok mới:", e instanceof Error ? e.message : e));
-        },
+        onRefresh: saveGrokAuthRefresh,
       }),
     );
   try {

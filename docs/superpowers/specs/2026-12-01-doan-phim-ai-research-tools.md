@@ -13,6 +13,23 @@ khớp nhất với tên gợi ý + có hoạt động gần đây.
 | YouTube Marketing Skills | `adityaarsharma/youtube-marketing-skills` (npm `youtube-channel-mcp`) | MIT | 2026-10-10 (còn bảo trì) | MCP server — thiết kế cho agent tương tác (Claude Code/Cursor), không phải job cron |
 | open-vidiq Agent | `mrabr381/open-vidiq` | MIT | 2026-12-01 (hoạt động nhất) | Có — Python CLI, chỉ cần `YOUTUBE_API_KEY` (+ `GEMINI_API_KEY` tuỳ chọn) |
 
+## Mỗi repo làm gì NGOÀI việc gọi thẳng Data API (review round 1 — chỉ đọc, không chạy)
+
+Việc Task 18 cần (outlier theo trung vị kênh, 7 ngày gần nhất) chỉ là MỘT phần nhỏ trong cả 5 repo. Phần "ngoài
+Data API" là lý do các repo này tồn tại — nhưng cũng chính là phần không cần cho Task 18:
+
+| Repo | Ngoài Data API làm thêm gì | Có cần cho Task 18 không |
+|---|---|---|
+| `SamurAIGPT/Open-VidIQ` | SERP rank tracking (từ khoá → thứ hạng video thật trên YouTube, không lấy được qua Data API), tải + tìm trong TOÀN BỘ transcript (SRT/TXT), đọc bình luận tìm câu hỏi khán giả hay hỏi — cả 3 đều gọi qua MuAPI trả phí | Không — Task 18 chỉ cần view + ngày đăng |
+| `pandich93/youtube-niche-finder` | Worker nền tự poll định kỳ + lưu lịch sử vào Postgres riêng, dashboard 27 mục, MCP server 100 tool, cảnh báo kênh đang tăng tốc ("accelerating") | Không — `crew_jobs` + `app_settings` + job daily hiện có làm đúng phần cần (poll theo lịch, lưu trạng thái), không cần DB/worker riêng |
+| `springmusk026/Open-Monitor-YT` | Diff engine so sánh TỪNG LẦN quét (tiêu đề/thumbnail/mô tả/tag đổi gì), lưu lịch sử đổi, LLM sinh "insight" từ diff | Không — Task 18 chỉ cần video MỚI + view, không cần theo dõi sửa đổi video cũ |
+| `adityaarsharma/youtube-marketing-skills` | Viết NGƯỢC lại YouTube (đổi title/description/tag qua API), xuất bài WordPress kèm schema VideoObject, 21 "lệnh" nội dung (kịch bản Short, lịch đăng, A/B thumbnail…) | Không — Task 18 chỉ ĐỀ XUẤT đề tài, không tự sửa video/đăng bài ngoài |
+| `mrabr381/open-vidiq` | Velocity (view ÷ ngày từ lúc đăng, so công bằng video cũ/mới), keyword-gap (từ khoá xuất hiện nhiều hơn ở video outlier — "lift"), nhận diện mẫu tiêu đề + giờ đăng tốt nhất, sinh sẵn tiêu đề/mô tả/tag | Không trực tiếp, nhưng Grok chat (đã thay cho phần "sinh tiêu đề" của repo này) được giao đúng việc này ở `proposeTopics` — không cần thêm code riêng |
+
+Không repo nào có outlier theo trung vị + hệ số khác công thức `outliers()`/`medianViews()` đã viết — 2 repo còn
+tốt nhất (`pandich93`, `mrabr381`) dùng đúng công thức này, chỉ khác là họ còn xây thêm hạ tầng (worker/DB/MCP)
+hoặc phân tích sâu hơn (velocity, keyword-gap, SERP) mà Task 18 chưa cần tới.
+
 ## Kết luận từng repo
 
 **SamurAIGPT/Open-VidIQ** — MIT, còn bảo trì, nhưng lõi phụ thuộc MuAPI (dịch vụ trả phí ngoài danh sách đã
