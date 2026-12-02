@@ -4,16 +4,15 @@ import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 
-// `writeChapterStep` gọi `db()` nhiều kiểu truy vấn khác nhau (getChapter, getSeries, previousChapters,
-// loadLifeAvoid, update) — giả `@/db` bằng 1 object chain tối giản, phân biệt theo bảng (`.from(table)`) và
-// có/không `cols` ở `select(cols)` (có cols = truy vấn gọn previousChapters/loadLifeAvoid, không có = lấy cả dòng).
+// `writeChapterStep` gọi `db()` nhiều kiểu truy vấn khác nhau (getChapter, getSeries, update) — giả `@/db`
+// bằng 1 object chain tối giản, phân biệt theo bảng (`.from(table)`).
 vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 
 type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[] };
 
-function rowsFor(state: DbState, table: unknown, cols: unknown): unknown[] {
-  if (table === chapters) return cols ? [] : [state.chapter];
+function rowsFor(state: DbState, table: unknown): unknown[] {
+  if (table === chapters) return [state.chapter];
   if (table === series) return [state.series];
   return [];
 }
@@ -21,9 +20,9 @@ function rowsFor(state: DbState, table: unknown, cols: unknown): unknown[] {
 /** Chain truy vấn giả — `await db().select(...).from(...).where(...).orderBy(...).limit(...)` resolve đúng rows theo bảng. */
 function fakeDb(state: DbState) {
   return {
-    select: (cols?: unknown) => ({
+    select: () => ({
       from: (table: unknown) => {
-        const rows = rowsFor(state, table, cols);
+        const rows = rowsFor(state, table);
         const chain: PromiseLike<unknown[]> & Record<string, unknown> = {
           where: () => chain,
           orderBy: () => chain,
@@ -78,14 +77,16 @@ function lifeSeries(): Series {
   };
 }
 
-function lifeChapter(): Chapter {
+/** Chương ĐÃ qua nhiều lượt viết tiếp trước đó (start + continue) — content ở đây là bản đầy đủ, mô phỏng
+ * đúng tình huống "chương nhiều lượt" trước khi gọi `writeChapterStep(id, "finish")`. */
+function multiPassLifeChapter(content: string): Chapter {
   return {
     id: 10,
     seriesId: 1,
     number: 1,
     title: "Chương test",
     outline: "dàn ý",
-    content: "",
+    content,
     summary: "",
     status: "outline",
     dossier: null,
@@ -95,60 +96,62 @@ function lifeChapter(): Chapter {
   };
 }
 
-const draft = "Đoạn 0 kể chuyện đời.\n\nĐoạn 1 kể chuyện đời.";
+const fullText = "Đoạn 0 kể chuyện đời.\n\nĐoạn 1 kể chuyện đời.\n\nĐoạn 2 kể chuyện đời.";
 
-describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản (Task 17, mode start)", () => {
+describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản chạy ở lượt finish (Task 17)", () => {
   let state: DbState;
   const generateText = vi.fn();
   const generateJson = vi.fn();
 
   beforeEach(() => {
-    state = { chapter: lifeChapter(), series: lifeSeries(), updates: [] };
+    state = { chapter: multiPassLifeChapter(fullText), series: lifeSeries(), updates: [] };
     vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
-    generateText.mockReset().mockResolvedValue(draft);
+    generateText.mockReset().mockResolvedValue("tóm tắt giả");
     generateJson.mockReset();
     vi.mocked(textProvider).mockReset().mockReturnValue({ name: "fake", lastModel: "fake-model", generateText, generateJson } as never);
   });
 
-  it("Critic góp ý → Script Editor chỉ sửa đoạn bị chê, bản sửa được lưu + ghi crew_jobs critic/script-editor", async () => {
+  it("chương nhiều lượt viết tiếp: Critic chấm đúng 1 lần ở finish, trên CẢ kịch bản (không chấm từng lượt continue)", async () => {
     generateJson
-      .mockResolvedValueOnce({ pass: true, failed: [], note: "" }) // chấm mở đầu (polishOpening) — đạt ngay
-      .mockResolvedValueOnce({ score: 55, issues: [{ para: 0, kind: "hook", note: "mở đầu yếu" }] }) // critiqueScript
-      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "Đoạn 0 đã sửa theo Critic." }] }); // reviseScript
+      .mockResolvedValueOnce({ score: 55, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] }) // critiqueScript
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa theo Critic." }] }); // reviseScript
 
     const { recorder, jobs } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "start", recorder);
+    const r = await writeChapterStep(10, "finish", recorder);
 
-    const expected = "Đoạn 0 đã sửa theo Critic.\n\nĐoạn 1 kể chuyện đời.";
+    const expected = "Đoạn 0 kể chuyện đời.\n\nĐoạn 1 đã sửa theo Critic.\n\nĐoạn 2 kể chuyện đời.";
     expect(state.chapter.content).toBe(expected);
-    expect(state.updates.some((u) => u.content === expected)).toBe(true);
+    expect(state.chapter.status).toBe("draft");
     expect(r.warning).toBeNull();
 
+    // Critic chỉ 1 lượt critiqueScript + 1 lượt reviseScript (không lặp theo số lượt continue đã viết trước đó).
+    expect(generateJson).toHaveBeenCalledTimes(2);
+    const critiquePrompt = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
+    expect(critiquePrompt).toContain("[0] Đoạn 0 kể chuyện đời.");
+    expect(critiquePrompt).toContain("[2] Đoạn 2 kể chuyện đời.");
+
     const roles = jobs.map((j) => j.role);
-    expect(roles).toEqual(["script-editor", "critic", "script-editor"]);
-    const criticJob = jobs[1];
-    expect(criticJob.done).toHaveBeenCalledWith(expect.objectContaining({ score: 55, model: "fake-model" }));
-    const revisionJob = jobs[2];
-    expect(revisionJob.done).toHaveBeenCalledWith(expect.objectContaining({ model: "fake-model" }));
-    expect(revisionJob.returned).not.toHaveBeenCalled();
+    expect(roles).toEqual(["critic", "script-editor"]);
+    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 55, model: "fake-model" }));
+    expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ model: "fake-model" }));
+    expect(jobs[1].returned).not.toHaveBeenCalled();
   });
 
-  it("Critic lỗi (AI hỏng) → giữ nguyên kịch bản vừa viết, không chặn chương, critic job ghi failed", async () => {
-    generateJson
-      .mockResolvedValueOnce({ pass: true, failed: [], note: "" }) // chấm mở đầu — đạt ngay
-      .mockRejectedValueOnce(new Error("Codex CLI lỗi hạ tầng")); // critiqueScript ném lỗi
+  it("Critic lỗi (AI hỏng) ở finish → giữ nguyên kịch bản đầy đủ, vẫn chốt sang draft, critic job ghi failed", async () => {
+    generateJson.mockRejectedValueOnce(new Error("Codex CLI lỗi hạ tầng")); // critiqueScript ném lỗi
 
     const { recorder, jobs } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "start", recorder);
+    const r = await writeChapterStep(10, "finish", recorder);
 
-    expect(state.chapter.content).toBe(draft);
+    expect(state.chapter.content).toBe(fullText);
+    expect(state.chapter.status).toBe("draft");
     expect(r.warning).toBeNull();
 
     const roles = jobs.map((j) => j.role);
-    expect(roles).toEqual(["script-editor", "critic", "script-editor"]);
-    expect(jobs[1].fail).toHaveBeenCalledTimes(1);
-    expect(jobs[2].done).toHaveBeenCalledWith(expect.objectContaining({ summary: "Không góp ý, giữ nguyên kịch bản" }));
+    expect(roles).toEqual(["critic", "script-editor"]);
+    expect(jobs[0].fail).toHaveBeenCalledTimes(1);
+    expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ summary: "Không góp ý, giữ nguyên kịch bản" }));
   });
 });

@@ -124,6 +124,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   if (history && mode === "continue" && historyScriptComplete(wordCount(chapter.content), s.targetWords))
     return { words: wordCount(chapter.content), enough: true, warning: null };
   const ai = textProvider();
+  const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
   let content = chapter.content;
   let warning: string | null = null;
 
@@ -131,8 +132,26 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     content = await factCheckChapter(chapter, s.title, content);
   }
   if (mode === "finish") {
+    // Critic + Script Editor cho CẢ kịch bản (spec §5.2) chạy Ở ĐÚNG LÚC kịch bản đã CHỐT: lượt kết (chương
+    // nhiều lượt viết tiếp cũng chỉ chấm ở đây, không chấm bản nháp giữa đường) — tiên hiệp (không `history`,
+    // không `isLifeStory`) chưa có 2 vai này trong sổ nhân sự nên bỏ qua. Lịch sử: đoạn Script Editor sửa vẫn
+    // được soát sự thật lại (trong `editScript`) trước khi lưu — không lọt chi tiết bịa qua vòng Critic. Bỏ
+    // qua trên Vercel như lượt chấm mở đầu (`shouldPolishOpening`) — cùng giới hạn 300 giây/lượt.
+    if ((history || isLifeStory(s)) && shouldPolishOpening()) {
+      const revised = await runScriptCriticRound({
+        ai,
+        recorder,
+        ctx,
+        channel: history ? "lich-su" : "chuyen-doi",
+        rules: openingCheckFor(s, history).rules,
+        content,
+        dossierText: history ? dossierText(chapter.dossier!) : undefined,
+      });
+      if (revised.warning) warning = revised.warning;
+      content = revised.text;
+    }
     const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
-    await db().update(chapters).set({ summary, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    await db().update(chapters).set({ content, summary, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
     const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
@@ -156,7 +175,6 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
       const checkBase = isLifeStory(s) ? { ...openingRules, title: chapter.title } : openingRules;
       // Ghi vai script-editor vào crew_jobs (spec §6) — hàm này chạy cả trên Vercel (server action) nên lỗi ghi
       // DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
-      const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
       const scriptEditorJob = await recorder.start("script-editor", ctx);
       let polished: Awaited<ReturnType<typeof polishOpening>>;
       try {
@@ -169,21 +187,6 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
       if (polished.warning) await scriptEditorJob.returned(polished.warning);
       else await scriptEditorJob.done({ summary: polished.content === content ? "Mở đầu đạt ngay, không cần viết lại" : "Mở đầu: đạt sau viết lại" });
       if (polished.content !== content) await save((content = polished.content));
-      // Critic + Script Editor cho CẢ kịch bản vừa viết (spec §5.2, khác lượt chấm 300 từ đầu phía trên) — tiên hiệp
-      // (XIANXIA) chưa có 2 vai này trong sổ nhân sự nên bỏ qua.
-      if (history || isLifeStory(s)) {
-        const revised = await runScriptCriticRound({
-          ai,
-          recorder,
-          ctx,
-          channel: history ? "lich-su" : "chuyen-doi",
-          rules: openingRules.rules,
-          content,
-          dossierText: history ? dossierText(chapter.dossier!) : undefined,
-        });
-        if (revised.warning) warning = warning ? `${warning} | ${revised.warning}` : revised.warning;
-        if (revised.text !== content) await save((content = revised.text));
-      }
     }
   }
   const words = wordCount(content);
