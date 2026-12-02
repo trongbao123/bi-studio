@@ -6,7 +6,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { crewJobs, videos } from "@/db/schema";
 import { shotIdOf } from "@/lib/crew/edl";
-import { failedImageSceneLink, historyMatrixRows, sceneMatrixScope, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
+import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { normalizeProgress } from "@/lib/flow/progress";
 
@@ -38,8 +38,9 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
   const jobs = await sceneMatrixAttempts(scope);
   const rows = runtimeRows({ channel: video.channel, rawProgress: record.progress, scope, jobs });
   const source = video.source;
+  const issuesByShot = qcIssuesByShot(source?.assetId, video.qc);
   const exportedRows = source?.shots.map(shot => {
-    const issue = video.qc?.sourceAssetId === source.assetId && video.qc.issues.find(issue => issue.shotIds?.includes(shot.id));
+    const issue = issuesByShot.get(shot.id);
     const editor = `/studio/edit/${id}?asset=${source.assetId}&shot=${encodeURIComponent(shot.id)}`;
     return { id: shot.id, cells: [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN,
       <Link key="edit" className="text-cyan-300 hover:underline" href={editor} aria-label={`Mở timeline cảnh ${shot.id}`}>Timeline ↗</Link>,

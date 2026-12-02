@@ -1,6 +1,8 @@
 import type { CrewJob } from "@/db/schema";
 import { compactDirectorShotsSchema } from "@/../pipeline/crew/director-shots";
 import { shotIdOf } from "./edl";
+import type { QcIssueEvidence } from "./qc-provenance";
+import type { QcIssue } from "./qc-types";
 
 export type SceneMatrixSnapshot = {
   runUrl: string;
@@ -52,4 +54,19 @@ export function historyMatrixRows({ scope, job }: AttemptEvidence): { shotId: st
   if (start.length !== end.length || start.length !== kind.length || start.length !== text.length) return [];
   if (start.some((time, index) => time < 0 || end[index] < time)) return [];
   return text.map((line, index) => ({ shotId: shotIdOf(index), script: Boolean(line.trim()) }));
+}
+
+
+/** Index the first saved QC issue for each explicitly named shot on the current export. */
+export function qcIssuesByShot(assetId: number | undefined, qc: QcIssueEvidence | null): ReadonlyMap<string, QcIssue> {
+  const issuesByShot = new Map<string, QcIssue>();
+  if (assetId === undefined || qc?.sourceAssetId !== assetId || !Array.isArray(qc.issues)) return issuesByShot;
+
+  for (const issue of qc.issues) {
+    if (!Array.isArray(issue?.shotIds)) continue;
+    for (const shotId of issue.shotIds) {
+      if (typeof shotId === "string" && !issuesByShot.has(shotId)) issuesByShot.set(shotId, issue);
+    }
+  }
+  return issuesByShot;
 }
