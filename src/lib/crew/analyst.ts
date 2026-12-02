@@ -13,14 +13,16 @@ const DROP_WINDOW_RATIO = 0.05;
 /** Bỏ 3% đầu video — khán giả rơi rụng ở đây là tự nhiên (lướt thử), không phải lỗi dựng. */
 const EARLY_DROP_IGNORE_RATIO = 0.03;
 
-/** Điểm trên `curve` mà `ratio` đã vượt `fromRatio + DROP_WINDOW_RATIO` — không có thì lấy điểm cuối đường cong. */
-function windowEnd(curve: RetentionPoint[], fromIndex: number): RetentionPoint {
-  const start = curve[fromIndex];
-  const targetRatio = start.ratio + DROP_WINDOW_RATIO;
+/** Chỉ so sánh hai mốc đo cách nhau 5% thời lượng. EPSILON bù sai số cộng các tỉ lệ thập phân. */
+function measuredWindowEnd(curve: RetentionPoint[], fromIndex: number): RetentionPoint | undefined {
+  const targetRatio = curve[fromIndex].ratio + DROP_WINDOW_RATIO;
   for (let i = fromIndex + 1; i < curve.length; i++) {
-    if (curve[i].ratio >= targetRatio) return curve[i];
+    const point = curve[i];
+    if (point.ratio < targetRatio - Number.EPSILON) continue;
+    if (Math.abs(point.ratio - targetRatio) <= Number.EPSILON) return point;
+    break;
   }
-  return curve[curve.length - 1];
+  return undefined;
 }
 
 /**
@@ -34,7 +36,8 @@ export function findDrops(curve: RetentionPoint[], seconds: number, topN = 3): R
   for (let i = 0; i < sorted.length; i++) {
     const start = sorted[i];
     if (start.ratio < EARLY_DROP_IGNORE_RATIO) continue;
-    const end = windowEnd(sorted, i);
+    const end = measuredWindowEnd(sorted, i);
+    if (!end) continue;
     const drop = start.watch - end.watch;
     if (drop > 0) drops.push({ at: start.ratio * seconds, drop });
   }
