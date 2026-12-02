@@ -6,7 +6,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ApprovalRow } from "@/components/crew/approval-row";
 import { crewNow } from "@/lib/crew/queries";
-import { roleById } from "@/lib/crew/roster";
+import { DEPARTMENT_LABEL, roleById } from "@/lib/crew/roster";
 import { needsReconnect } from "@/lib/youtube";
 
 export const metadata: Metadata = { title: "Command Center" };
@@ -21,6 +21,15 @@ export default function StudioCommandCenterPage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Đoàn phim" title="Command Center" description="Ai đang làm gì, video nào cần chủ kênh xem tay, đoàn đang nghẽn ở đâu." />
+      <nav aria-label="Đoàn phim" className="flex flex-wrap gap-2 text-sm">
+        <Link href="/studio/crew" className="btn-secondary">Nhân sự AI</Link>
+        <Link href="/studio/gpu" className="btn-secondary">GPU Center</Link>
+        <Link href="/studio/workflow" className="btn-secondary">Quy trình</Link>
+        <Link href="/studio/lessons" className="btn-secondary">Sổ kinh nghiệm</Link>
+        {Object.entries(DEPARTMENT_LABEL).map(([id, label]) => (
+          <Link key={id} href={`/studio/room/${id}`} className="btn-secondary">{label}</Link>
+        ))}
+      </nav>
       <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
         <Reconnect />
       </Suspense>
