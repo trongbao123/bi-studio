@@ -37,14 +37,26 @@ type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChai
  * `saveCrewOverrideAction`, gửi nguyên trạng thái chuỗi AI hiện có trên form (action tự bỏ phần trùng mặc định).
  */
 export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, initialEnabled, initialClipLimit = 0, inDrawer = false }: RoleAiEditorProps) {
-  const [routes, setRoutes] = useState<Route[]>(initialRoutes);
-  const [enabled, setEnabled] = useState(initialEnabled);
-  const [limit, setLimit] = useState(initialClipLimit);
+  const persisted = { routes: initialRoutes, enabled: initialEnabled, limit: initialClipLimit };
+  const revision = JSON.stringify(persisted);
+  const [draft, setDraft] = useState<{ revision: string; routes: Route[]; enabled: boolean; limit: number } | null>(null);
+  const { routes, enabled, limit } = draft ?? persisted;
+  const stale = draft !== null && draft.revision !== revision;
+  const change = (patch: Partial<typeof persisted>) => setDraft(previous => ({
+    revision, ...persisted, ...previous, ...patch,
+  }));
+  const setRoutes = (next: Route[]) => change({ routes: next });
+  const setEnabled = (next: boolean) => change({ enabled: next });
+  const setLimit = (next: number) => change({ limit: next });
   const [result, setResult] = useState<ActionState>({});
   const [saving, start] = useTransition();
 
   const updateRoute = (index: number, patch: Partial<Route>) => setRoutes(routes.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  const save = () => start(async () => setResult(await saveCrewOverrideAction({ role, models: routes, enabled: optional ? enabled : undefined, limit: role === "video-artist" ? limit : undefined })));
+  const save = () => start(async () => {
+    const saved = await saveCrewOverrideAction({ role, models: routes, enabled: optional ? enabled : undefined, limit: role === "video-artist" ? limit : undefined });
+    setResult(saved);
+    if (saved.ok) setDraft(null);
+  });
 
   if (!hasTextChain && !optional) return <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>;
 
@@ -105,7 +117,8 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
         </>
       )}
       <div className="flex flex-wrap items-center gap-3 pt-2">
-        <button type="button" onClick={save} disabled={saving} className="btn-primary">
+        {stale && <div role="status">Cấu hình đã đổi trong khi bạn chỉnh sửa. <button type="button" onClick={() => setDraft(null)} className="underline">Dùng cấu hình mới</button></div>}
+        <button type="button" onClick={save} disabled={saving || stale} className="btn-primary">
           {saving ? "Đang lưu…" : "Lưu"}
         </button>
         {!saving && result.error && (
