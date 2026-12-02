@@ -10,6 +10,33 @@ const COLUMN_WIDTH = 0.65;
 const MAX_PIXEL_RATIO = 1.5;
 type UsageBarsProps = { series: DailyMetric[] };
 
+function addUsageColumns(scene: Scene, series: DailyMetric[]) {
+  const geometry = new BoxGeometry(1, 1, 1);
+  const material = new MeshStandardMaterial({ color: 0x24bfd0 });
+  const emptyDayMaterial = new MeshStandardMaterial({ color: 0x788297, wireframe: true });
+  const baseMaterial = new MeshStandardMaterial({ color: 0x424c60 });
+  const peak = Math.max(1, ...series.map(({ value }) => value ?? 0));
+  series.forEach(({ value }, index) => {
+    const x = index - (series.length - 1) / 2;
+    const base = new Mesh(geometry, value === null ? emptyDayMaterial : baseMaterial);
+    base.scale.set(COLUMN_WIDTH, 0.025, COLUMN_WIDTH);
+    base.position.set(x, 0, 0);
+    scene.add(base);
+    if (!value) return;
+    const height = value / peak * COLUMN_HEIGHT;
+    const column = new Mesh(geometry, material);
+    column.scale.set(COLUMN_WIDTH, height, COLUMN_WIDTH);
+    column.position.set(x, height / 2, 0);
+    scene.add(column);
+  });
+  return () => {
+    geometry.dispose();
+    material.dispose();
+    baseMaterial.dispose();
+    emptyDayMaterial.dispose();
+  };
+}
+
 /** Draw only on mount or resize; release the context when the chart closes. */
 export default function SpatialUsage({ series }: UsageBarsProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -37,23 +64,7 @@ export default function SpatialUsage({ series }: UsageBarsProps) {
     const light = new DirectionalLight(0xffffff, 3);
     light.position.set(-3, 6, 5);
     scene.add(light);
-    const geometry = new BoxGeometry(1, 1, 1);
-    const material = new MeshStandardMaterial({ color: 0x24bfd0 });
-    const baseMaterial = new MeshStandardMaterial({ color: 0x424c60 });
-    const peak = Math.max(1, ...series.map(({ value }) => value ?? 0));
-    series.forEach(({ value }, index) => {
-      const x = index - (series.length - 1) / 2;
-      const base = new Mesh(geometry, baseMaterial);
-      base.scale.set(COLUMN_WIDTH, 0.025, COLUMN_WIDTH);
-      base.position.set(x, 0, 0);
-      scene.add(base);
-      if (!value) return;
-      const height = value / peak * COLUMN_HEIGHT;
-      const column = new Mesh(geometry, material);
-      column.scale.set(COLUMN_WIDTH, height, COLUMN_WIDTH);
-      column.position.set(x, height / 2, 0);
-      scene.add(column);
-    });
+    const disposeColumns = addUsageColumns(scene, series);
     const camera = new OrthographicCamera(-4, 4, 2, -2, 0.1, 40);
     camera.position.set(1.7, 3.7, 10);
     camera.lookAt(0, 1, 0);
@@ -80,9 +91,7 @@ export default function SpatialUsage({ series }: UsageBarsProps) {
     return () => {
       observer.disconnect();
       renderer.domElement.removeEventListener("webglcontextlost", lost);
-      geometry.dispose();
-      material.dispose();
-      baseMaterial.dispose();
+      disposeColumns();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

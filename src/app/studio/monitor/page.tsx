@@ -13,6 +13,7 @@ import { pressureAttemptHref } from "@/lib/studio/metric-series";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 
+const pipelineStatusLabels = { ...STATUS_LABEL, uploading: ["Đang đăng"], upload_failed: ["Đăng lỗi"] };
 const SECONDS_PER_HOUR = 3600;
 const GPU_STAGES = { upload: "Tải dữ liệu lên", queued: "Chờ GPU", running: "Đang xử lý", download: "Tải clip về", done: "Hoàn tất" };
 
@@ -163,8 +164,8 @@ async function MonitorContent() {
           {monitor.renderCounts.length === 0 && <p className="text-sm text-muted">Không có video trong hàng đợi, đang chạy hoặc cần xử lý.</p>}
           {monitor.renderCounts.map(({ status, total }) => (
             <div key={status} className="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-2 text-xs">
-              <span>{STATUS_LABEL[status][0]}</span>
-              <meter aria-label={STATUS_LABEL[status][0]} min={0} max={Math.max(1, ...monitor.renderCounts.map(row => row.total))} value={total} className="w-full" />
+              <span>{pipelineStatusLabels[status][0]}</span>
+              <meter aria-label={pipelineStatusLabels[status][0]} min={0} max={Math.max(1, ...monitor.renderCounts.map(row => row.total))} value={total} className="w-full" />
               <span className="text-right tabular-nums">{total}</span>
             </div>
           ))}

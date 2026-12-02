@@ -13,8 +13,8 @@ export function GpuUsageView({ series }: UsageViewProps) {
   const observed = series.some(({ value }) => value !== null);
   return <section className="space-y-3 rounded-lg border border-border bg-surface-2 p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <div><h2 className="font-semibold">Thời gian GPU theo ngày</h2>
-        <p className="text-xs text-muted">Phút Kaggle mà pipeline ghi lại · 7 ngày UTC · — chưa ghi nhận</p></div>
+      <div><h2 className="font-semibold">Thời gian GPU ước tính theo ngày</h2>
+        <p className="text-xs text-muted">Phút GPU do pipeline ước tính, gồm thời gian khởi động · 7 ngày UTC · — chưa ghi nhận</p></div>
       {observed && <button type="button" aria-pressed={spatial} onClick={() => setSpatial(!spatial)} className="btn-secondary text-xs">Biểu đồ 3D</button>}
     </header>
     {spatial && <Suspense fallback={<p role="status" className="text-xs text-muted">Đang mở biểu đồ 3D…</p>}><SpatialUsage series={series} /></Suspense>}

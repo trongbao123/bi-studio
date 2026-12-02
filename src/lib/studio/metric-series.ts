@@ -1,6 +1,6 @@
 import { and, between, eq, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { aiUsage, crewJobs } from "@/db/schema";
+import { aiUsage, crewJobs, type Video } from "@/db/schema";
 import { isCrewRoleId } from "@/lib/crew/roster";
 import { quotaDay } from "@/lib/ai/usage";
 import { KAGGLE_GPU_USAGE_MODEL } from "@/lib/limits";
@@ -58,4 +58,19 @@ export async function readRolePressure() {
     .where(sql`${crewJobs.status} in ('queued', 'running') or
       (${incident} and ${crewJobs.finishedAt} between (timezone('UTC', now()) - interval '24 hours') and timezone('UTC', now()))`)
     .groupBy(crewJobs.role).orderBy(sql`${issues} desc, ${queued} desc, ${running} desc, ${crewJobs.role}`).limit(PRESSURE_ROLE_LIMIT);
+}
+
+type VideoStatusCount = Pick<Video, "status" | "uploadStatus"> & { total: number };
+type PipelineStatus = Video["status"] | "uploading" | "upload_failed";
+
+/** Each selected video contributes to exactly one bucket, with publication incidents and activity first. */
+export function pipelineStatusCounts(rows: VideoStatusCount[]) {
+  const totals = new Map<PipelineStatus, number>();
+  for (const row of rows) {
+    let status: PipelineStatus = row.status;
+    if (row.uploadStatus === "uploading") status = "uploading";
+    if (row.uploadStatus === "failed") status = "upload_failed";
+    totals.set(status, (totals.get(status) ?? 0) + row.total);
+  }
+  return Array.from(totals, ([status, total]) => ({ status, total }));
 }

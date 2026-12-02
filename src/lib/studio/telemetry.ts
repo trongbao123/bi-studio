@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, desc, eq, inArray, lt, notLike, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, notLike, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage, appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
 import { CREW_OVERRIDES_KEY } from "@/lib/crew/overrides";
@@ -9,7 +9,7 @@ import { CARD_TITLES, PROGRESS_OF, TITLES, type NodeId } from "@/lib/flow/model"
 import { TREE_EDGES } from "@/lib/flow/edges";
 import { kaggleNow, normalizeProgress } from "@/lib/flow/progress";
 import { stableJson } from "@/lib/live/events";
-import { readMetricSeries, readRolePressure } from "./metric-series";
+import { readMetricSeries, readRolePressure, pipelineStatusCounts } from "./metric-series";
 import { taskStateOf } from "./task-state";
 
 const BOARD_LIMIT = 80;
@@ -109,8 +109,9 @@ export async function loadStudioMonitor() {
       .where(sql`${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading'`)
       .orderBy(desc(videos.updatedAt), desc(videos.id)).limit(MONITOR_LIMIT),
     readMonitorAttempts(),
-    db().select({ status: videos.status, total: count() }).from(videos)
-      .where(inArray(videos.status, ["queued", "rendering", "awaiting_approval", "held", "failed"])).groupBy(videos.status).orderBy(videos.status),
+    db().select({ status: videos.status, uploadStatus: videos.uploadStatus, total: count() }).from(videos)
+      .where(or(inArray(videos.status, ["queued", "rendering", "awaiting_approval", "held", "failed"]), inArray(videos.uploadStatus, ["uploading", "failed"])))
+      .groupBy(videos.status, videos.uploadStatus).orderBy(videos.status, videos.uploadStatus),
     db().select({ model: aiUsage.model, calls: aiUsage.calls, limited: aiUsage.limited }).from(aiUsage)
       .where(and(eq(aiUsage.day, quotaDay()), notLike(aiUsage.model, "\\_%"))).orderBy(aiUsage.model),
     loadCliStatus(),
@@ -128,7 +129,7 @@ export async function loadStudioMonitor() {
       step.state === "error" && step.error ? [{ step: TITLES[node as NodeId] ?? node, error: step.error }] : []);
     return { ...worker, errors, kaggle: kaggleNow(snapshot) };
   });
-  return { active, attempts, renderCounts, usage, cli, failures, dailyCalls, pressure, limit: MONITOR_LIMIT };
+  return { active, attempts, renderCounts: pipelineStatusCounts(renderCounts), usage, cli, failures, dailyCalls, pressure, limit: MONITOR_LIMIT };
 }
 
 export async function loadWorkforceEvents() {
