@@ -6,6 +6,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { retryPublishAction } from "@/app/actions";
 import { db } from "@/db";
+import { withReservedTransaction } from "@/db/transaction";
 import { appSettings, crewJobs, videos } from "@/db/schema";
 import { draftSchema, edlDraftKey, loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { MAX_MANUAL_IMAGE_BYTES, manualImageExtension, saveManualImage } from "@/lib/crew/edl-images";
@@ -35,7 +36,7 @@ async function persistEdlDraft(videoId: number, draftRequest: unknown): Promise<
     const source = editor?.source;
     if (!source || source.assetId !== draft.sourceAssetId) return { error: "Bản xuất đã đổi. Tải lại Xưởng xuất video để bắt đầu từ bản mới." };
     applyEdlOperations({ ...source, ops: draft.ops });
-    await db().transaction(async (tx) => {
+    await withReservedTransaction(async (tx) => {
       const [current] = await tx.select({
         assets: videos.assets, status: videos.status, uploadStatus: videos.uploadStatus,
       }).from(videos).where(eq(videos.id, videoId)).for("update");
@@ -66,7 +67,7 @@ export async function queueManualEdlRender(videoId: number, draftRequest: unknow
       return { error: "Bản xuất này chưa có đủ nguồn dựng lại hoặc đã được đăng." };
     }
     if (!parsed.ops.length) return { error: "Chưa có thao tác chỉnh sửa để dựng lại." };
-    const jobId = await db().transaction(async (tx) => {
+    const jobId = await withReservedTransaction(async (tx) => {
       const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
       if (!video || video.assets["long.mp4"] !== parsed.sourceAssetId || video.youtubeVideoId ||
         video.status === "rendering" || video.uploadStatus === "uploading") {
