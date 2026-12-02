@@ -14,3 +14,12 @@ it("xếp vai theo quy trình, giữ các vòng sửa thành khối riêng", () 
   expect(lanes[1].jobs.map((job) => job.id)).toEqual([3, 1]);
   expect(lanes[1].jobs[1].finishedAt).toBeNull();
 });
+
+it("uses one time axis and a job's own original dates", async () => {
+  const { timelineBounds, timelineSpan } = await import("./swimlane");
+  const first: CrewTimelineJob = { id: 1, role: "writer", attempt: 1, status: "done", startedAt, finishedAt, summary: null };
+  const next: CrewTimelineJob = { ...first, id: 2, role: "critic", startedAt: new Date("2026-12-02T00:01:00Z"), finishedAt: new Date("2026-12-02T00:04:00Z") };
+  const bounds = timelineBounds([first, next], finishedAt);
+  expect(timelineSpan(first, bounds)).toEqual({ left: 0, width: 50 });
+  expect(timelineSpan(next, bounds)).toEqual({ left: 25, width: 75 });
+});
