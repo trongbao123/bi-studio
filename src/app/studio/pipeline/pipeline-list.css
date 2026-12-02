@@ -1,0 +1,28 @@
+.pipeline-search { display:flex; align-items:stretch; gap:8px; }
+.pipeline-search label { display:flex; align-items:center; gap:8px; width:min(100%, 26rem); min-width:0; padding:0 12px; border:1px solid var(--color-border, #343842); border-radius:6px; color:#a6aebb; }
+.pipeline-search label:focus-within { outline:2px solid #65d4dc; }
+.pipeline-search input { flex:1; min-width:0; min-height:38px; color:var(--color-foreground, #e7e9ee); outline:none; }
+.pipeline-register { container-type:inline-size; border:1px solid #333741; border-radius:8px; overflow:hidden; background:#13161c; }
+.pipeline-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(8rem, 16%) 19rem; column-gap:20px; align-items:center; padding:12px 18px; }
+.pipeline-labels { background:#1b1e25; color:#adb4c0; font-size:12px; font-weight:600; padding-block:9px; }
+.pipeline-episode { border-top:1px solid #2b3039; }
+.pipeline-episode:focus-within, .pipeline-episode:hover { background:#191c23; }
+.pipeline-title { display:grid; gap:4px; overflow-wrap:anywhere; }
+.pipeline-title strong { font-size:14px; line-height:1.45; font-weight:600; }
+.pipeline-title small { font-size:12px; color:#a3acba; }
+.pipeline-title:hover strong { text-decoration:underline; }
+.pipeline-status { justify-self:start; border-radius:5px; padding:3px 8px; font-size:12px; line-height:1.45; overflow-wrap:anywhere; max-width:100%; }
+.pipeline-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.pipeline-actions a { display:inline-flex; gap:6px; align-items:center; min-height:32px; padding:4px 8px; border-radius:5px; border:1px solid #3a404b; color:#d0d7e1; font-size:12px; }
+.pipeline-actions a:hover { border-color:#61cbd1; color:#91e7ec; }
+.pipeline-register a:focus-visible { outline:2px solid #65d4dc; outline-offset:2px; }
+@container (max-width: 54rem) {
+  .pipeline-labels { display:none; }
+  .pipeline-episode { grid-template-columns:minmax(0,1fr) auto; gap:10px; padding:14px; }
+  .pipeline-episode:first-child { border-top:0; }
+  .pipeline-actions { grid-column:1 / -1; }
+}
+@container (max-width: 30rem) {
+  .pipeline-episode { grid-template-columns:minmax(0,1fr); }
+  .pipeline-actions a { min-height:40px; }
+}

@@ -1,3 +1,5 @@
+import { Clapperboard, Grid2X2, Search } from "lucide-react";
+import "./pipeline-list.css";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -29,19 +31,32 @@ async function ProductionEpisodes({ searchParams }: Pick<PageProps<"/studio/pipe
   const pageHref = (number: number) => `/studio/pipeline?${new URLSearchParams({ q: query, page: String(number) })}`;
   return (
     <>
-      <form className="flex gap-2" action="/studio/pipeline">
-        <input aria-label="Tìm theo dự án hoặc tên tập" className="field max-w-md" name="q" defaultValue={query} placeholder="Tìm dự án hoặc tên tập" />
-        <button className="btn-secondary">Tìm</button>
+      <form className="pipeline-search" action="/studio/pipeline" role="search">
+        <label><Search size={16} aria-hidden="true" /><input aria-label="Tìm theo dự án hoặc tên tập" name="q" defaultValue={query} placeholder="Tìm dự án hoặc tên tập" /></label>
+        <button type="submit" className="btn-secondary">Tìm</button>
       </form>
-      <ul className="divide-y divide-border rounded-lg border border-border">
-        {rows.slice(0, PAGE_SIZE).map((episode) => (
-          <li key={episode.id} className="flex flex-wrap items-center justify-between gap-2 pr-3"><Link href={`/videos/${episode.id}`} className="flex flex-wrap items-center justify-between gap-2 p-3 hover:bg-white/5">
-            <span><small className="block text-muted">{episode.seriesTitle} · #{episode.id}</small>{episode.chapterTitle}</span>
-            <span className="text-sm">{episode.live ?? STATUS_LABEL[episode.status][0]} →</span>
-          </Link><div className="flex gap-3 px-3 pb-2 text-sm text-cyan-300"><Link href={`/studio/pipeline/${episode.id}`}>Ma trận phân cảnh</Link><Link href={`/studio/edit/${episode.id}`}>Xưởng dựng phim</Link></div></li>
-        ))}
-      </ul>
-      {rows.length === 0 && <p>Không tìm thấy video trên trang này.</p>}
+      {rows.length > 0 ? (
+        <div className="pipeline-register">
+          <div className="pipeline-columns pipeline-labels" aria-hidden="true">
+            <span>Bản dựng</span><span>Trạng thái</span><span>Không gian làm việc</span>
+          </div>
+          <ul>
+            {rows.slice(0, PAGE_SIZE).map((episode) => (
+              <li key={episode.id} className="pipeline-columns pipeline-episode">
+                <Link className="pipeline-title" href={`/videos/${episode.id}`}>
+                  <strong>{episode.chapterTitle}</strong>
+                  <small>{episode.seriesTitle} · #{episode.id}</small>
+                </Link>
+                <span className={`pipeline-status ${STATUS_LABEL[episode.status][1]}`}>{episode.live ?? STATUS_LABEL[episode.status][0]}</span>
+                <div className="pipeline-actions">
+                  <Link href={`/studio/pipeline/${episode.id}`} aria-label={`Ma trận phân cảnh · ${episode.chapterTitle}`}><Grid2X2 size={14} aria-hidden="true" />Ma trận phân cảnh</Link>
+                  <Link href={`/studio/edit/${episode.id}`} aria-label={`Xưởng dựng phim · ${episode.chapterTitle}`}><Clapperboard size={14} aria-hidden="true" />Xưởng dựng phim</Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : <p role="status">Không tìm thấy video trên trang này.</p>}
       <nav aria-label="Trang kết quả" className="flex gap-3 text-sm">
         {currentPage > 1 && <Link href={pageHref(currentPage - 1)}>← Trang trước</Link>}
         {rows.length > PAGE_SIZE && <Link href={pageHref(currentPage + 1)}>Trang sau →</Link>}
