@@ -1,3 +1,50 @@
+# HANDOFF — 2026-12-02 08:10 (đổi máy) — ĐOÀN PHIM AI đang làm dở
+
+**KHÔNG merge vào main.** Mọi việc ở nhánh `feat-CREW` (+ 4 nhánh phụ `crew-t17/18/19/21`), đã push lên origin.
+Spec: `docs/superpowers/specs/2026-12-01-doan-phim-ai-design.md` · Plan: `docs/superpowers/plans/2026-12-01-doan-phim-ai.md` (25 task, có Task 11b, 22b) ·
+Sổ theo dõi (ledger, mọi quyết định, lỗi review đã sửa, nợ minor): `docs/superpowers/sdd/2026-12-01-doan-phim-ai/progress.md` — ĐỌC TRƯỚC. Brief + report từng task cùng thư mục. Design brief devkit: `.devkit/design/CREW.md`.
+
+## Resume trên máy mới
+```
+git fetch origin && git checkout feat-CREW
+pnpm install            # node_modules máy cũ đã thiếu three/esbuild → build/test UI lỗi
+# nhánh phụ: git worktree add ../crew-t17 crew-t17 (tương tự t18, t19, t21) hoặc merge thẳng vào feat-CREW sau khi review
+```
+Quy trình đang dùng: superpowers:subagent-driven-development + devkit (dk-builder model sonnet, dk-reviewer model opus — gate devkit bắt buộc model này). Mỗi task: brief → dk-builder → review (spec + quality) → vòng sửa ≤5 → ghi ledger. Chạy song song thì MỖI agent một worktree riêng (2 agent chung 1 worktree đã làm lệch message 2 commit: e5881a0 chứa code Task 11b, 705fb94 chứa code Task 16 fix — nội dung đúng, message sai).
+
+## Trạng thái task (08:10)
+| Task | Trạng thái | Ở đâu |
+|---|---|---|
+| 1–11, 11b, 13, 14, 16 | ✅ xong, review sạch | feat-CREW |
+| 12 đăng lai + Chờ duyệt | code xong `8f99b92`, **CHƯA review** | feat-CREW |
+| 17 Critic + Script Editor | đang vòng sửa 1 (Critical: đoạn lịch sử sửa không qua fact-check vẫn lưu; alignment đoạn; warning) — commit cuối `162c0e1` | crew-t17 |
+| 18 Research | sửa vòng 1 xong `e21c23b`, **CHƯA re-review** | crew-t18 |
+| 19 WhisperX/SFX/spike | `c3f3df4` + phần dở chưa commit (đo WhisperX trên Kaggle đang chạy, nối alignedCues lịch sử) → patch `docs/superpowers/sdd/2026-12-01-doan-phim-ai/wip/crew-t19-uncommitted.patch` | crew-t19 |
+| 21 Command Center + Nhân sự | `c3537d9` + vòng sửa 1 dở → patch `wip/crew-t21-uncommitted.patch` | crew-t21 |
+| 15 các vai đọc Sổ kinh nghiệm | chưa làm (render.ts/history-transitions truyền `lessons: ""` — nối `lessonsFor`) | — |
+| 20 Colorist/Retention/Video Artist | chưa làm | — |
+| 22 các phòng/GPU Center/Quy trình/Sổ kinh nghiệm/swimlane | chưa làm | — |
+| 22b màn dựng chỉnh tay (spec §14) | chưa làm | — |
+| 23 review toàn nhánh + finish-task + merge + chạy thật 1 video/kênh | chưa làm | — |
+
+Áp patch dở: `git checkout crew-t21 && git apply docs/.../wip/crew-t21-uncommitted.patch` (patch lấy từ worktree lúc 08:06, có thể chưa hoàn chỉnh — chạy test lại).
+
+## Việc nối tiếp đã ghi (TODO)
+- Task 21 phải đổi truy vấn "Chờ duyệt" sang `eq(videos.status, "awaiting_approval")` (Task 12 đã thêm status).
+- Nối alignedCues (WhisperX) cho chuyện đời trong `pipeline/render.ts` (Task 19 chỉ làm nhánh lịch sử).
+- Task 12 `revise:<id>` hiện chạy lại cả vòng QC (chưa resume từ EDL đã lưu) — xem task-12-report §Giới hạn.
+- Sửa thẻ chữ: `drawbox` theo thời gian không chạy trên ffmpeg này → vệt đỏ thẻ chữ đứng yên/lệch (lỗi thấy ở video #10000).
+- Minor nợ: xem các dòng "minor (deferred)" trong progress.md.
+
+## Cần chủ kênh
+- Kết nối lại YouTube cho 2 kênh (thêm quyền yt-analytics.readonly).
+- Mua gói Google AI Pro → đăng nhập Gemini CLI → secret `GEMINI_OAUTH_CREDS` (QC xem video đi đường CLI trước; chưa có thì dùng GEMINI_API_KEY).
+- Kênh Nhật về Lữ Thuận: xác nhận channelId cho Research.
+- Video #10000 đã CHẶN đăng (status failed) — dựng lại sau khi đoàn phim merge.
+- Grok: `GROK_AUTH_JSON` đã set (main), kênh lịch sử vẽ Grok trước.
+
+---
+
 # HANDOFF — 2026-12-01 tối (đổi máy)
 
 Resume: `git pull` trên `main`. Mọi nhánh đã merge (trừ `spike/framepack` cũ).

@@ -1,0 +1,215 @@
+diff --git a/docs/superpowers/specs/2026-12-01-doan-phim-ai-spikes.md b/docs/superpowers/specs/2026-12-01-doan-phim-ai-spikes.md
+index b359963..c781314 100644
+--- a/docs/superpowers/specs/2026-12-01-doan-phim-ai-spikes.md
++++ b/docs/superpowers/specs/2026-12-01-doan-phim-ai-spikes.md
+@@ -1,21 +1,43 @@
+-# Spike Task 19 — WhisperX, AudioLDM2, MMAudio, Real-ESRGAN, RIFE, DeepFilterNet (2/12/2026)
++# Spike Task 19 — WhisperX, AudioLDM2, MMAudio, Real-ESRGAN, RIFE, DeepFilterNet (2/12/2026, cập nhật sau khi đo thật)
+ 
+-Ghi theo yêu cầu devkit: số đo thật hoặc "chưa đo" + lý do, không suy diễn. Không có mục nào dưới đây được đo
+-thật trong phiên build Task 19 — lý do chung: tài khoản Kaggle chỉ cho ≤ 2 kernel GPU thật cho CẢ các spike
+-này (global constraint), và mọi mô hình liệt kê (WhisperX, AudioLDM2, MMAudio, Real-ESRGAN, RIFE, DeepFilterNet)
+-đều CHƯA được cài/thử trong kernel hoặc máy local của builder trước đây — chạy thật ngay lần đầu có rủi ro cao
+-tốn hết 1–2 slot kernel còn lại của cả tài khoản vào việc gỡ lỗi cài đặt (thiếu gói, model tải không về, version
+-Torch/CUDA không khớp…) thay vì vào việc đo. Quyết định: KHÔNG đốt kernel thật trong phiên này; code đã viết đủ
+-để chạy đo thật ở phiên sau (có người theo dõi kernel trực tiếp, sẵn sàng gỡ lỗi lần đầu).
++Ghi theo yêu cầu devkit: số đo thật hoặc "chưa đo" + lý do, không suy diễn.
++
++**Đã đo thật (dùng cả 2/2 kernel GPU được phép cho spike này):** WhisperX — 2 lần chạy kernel thật trên Kaggle
++(T4), cả hai lỗi ở bước nạp mô hình do xung đột phiên bản `torch`/`torchvision`/`transformers` trên image Kaggle
++hiện tại, KHÔNG lấy được số |Δ| (chi tiết §1). **Đã thử cài thật (CPU, venv `C:/Users/admin/spike-venv` ngoài
++worktree):** DeepFilterNet và Real-ESRGAN — cả hai lỗi thật ở bước `pip install` (chi tiết §4, §6), không chạy
++được nên không có số SNR/Laplacian. MMAudio, RIFE: chưa thử (lý do riêng ở §3, §5).
+ 
+ **Kết luận chung: mọi mục đều giữ nguyên trạng — KHÔNG mục nào được nối vào pipeline chạy thật (không mục nào
+-"giữ"). Không có env flag nào được bật vì không có mục nào đủ căn cứ để bật.**
++"giữ"). Không có env flag nào được bật vì không có mục nào đo được lợi ích thật.**
+ 
+ ## 1. WhisperX (căn phụ đề theo giọng thật, chạy chung kernel TTS)
+ 
+-- **Trạng thái: chưa đo.** Lý do: chưa chạy kernel TTS thật với `align: true` để lấy `align.json` và so lệch
+-  trung bình |Δ| so với mốc `silencedetect` hiện tại.
+-- Đã làm trong Task 19 (sẵn sàng đo lần sau, không cần sửa thêm):
++- **Trạng thái: đã thử đo thật 2/2 lượt kernel được phép — cả hai lỗi, chưa có số |Δ|.**
++- **Thiết lập đo:** tải 5 phút tiếng Việt thật từ `https://github.com/trongbao123/ma-ton-studio/releases/download/video-10000/long.mp4`
++  (ffmpeg cắt giây 60→360, `-ar 24000 -ac 1`), đẩy 1 kernel GPU (T4) chạy `whisperx.load_model("medium", "cuda", language="vi")`
++  rồi transcribe + `whisperx.align(...)` trên audio đó.
++- **Kiểm trước khi chạy (đúng yêu cầu an toàn Kaggle):** `GET /api/v1/kernels/quota` lúc đo: GPU đã dùng
++  3723 s / 108000 s (3,4 % tuần, dưới xa ngưỡng cảnh báo 70 %); `kernels/list` + `kernels/status` kernel gần
++  nhất nhất (`mts-spike-run-mx4z86wh`) trả `"status":"complete"` → không có kernel nào đang chạy. Đủ điều kiện
++  chạy an toàn.
++- **Lượt 1** (`mts-spike-align-run-mx5ets6z`, 311 s GPU): `pip install -q whisperx` xong, nhưng `import whisperx`
++  ném `ModuleNotFoundError: Could not import module 'Pipeline' ... from transformers` — `transformers` cài sẵn
++  trên image Kaggle không khớp whisperx mới nhất (whisperx 3.x cần `transformers` bản cụ thể, pip không tự nâng
++  vì ràng buộc version lỏng "coi như thoả").
++- **Lượt 2** (`mts-spike-align-run-mx5f2038`, 355 s GPU): sửa bằng `pip install -q -U --upgrade-strategy eager
++  whisperx` để ép pip nâng `transformers` theo đúng ràng buộc whisperx khai — nâng `transformers` xong lại kéo
++  theo `torchvision` lệch bản với `torch` đã cài sẵn trên image: `RuntimeError: operator torchvision::nms does
++  not exist` ngay khi `transformers` import `torchvision.transforms`, cùng chuỗi lỗi `Pipeline` như lượt 1.
++- **Tổng GPU đã dùng cho spike này: 666 s (~11 phút)** — ghi nhận qua `kernels/quota` (không ảnh hưởng ngưỡng
++  cảnh báo tuần). Dataset/kernel tạm đã xoá sau mỗi lượt (`deleteDataset`).
++- **Kết luận: KHÔNG có số mean |Δ|** — cả 2 lượt được phép đều dừng ở lỗi môi trường trước khi tới bước align,
++  không phải lỗi logic `run_align()`/`alignedCues()` đã viết trong Task 19 (code đó chưa được thực thi tới nơi
++  trong lượt đo nào). Hướng sửa cho phiên sau (không cần thêm kernel để xác nhận hướng, chỉ cần thử lại):
++  pin cứng một bộ `torch`/`torchvision`/`transformers`/`whisperx` tương thích đã biết hoạt động (vd cài theo
++  `requirements.txt` chính thức của whisperx bằng `pip install --no-deps` cho từng gói theo đúng thứ tự, hoặc
++  dùng image Docker riêng không phải base image Kaggle mới nhất), thay vì để pip tự giải quyết ràng buộc.
++- Đã làm trong Task 19 (code sẵn sàng, chỉ chưa đo được số thật vì kẹt ở bước cài môi trường trên):
+   - `kaggle/vieneu/run.py`: thêm `run_align()` — chạy sau khi đọc xong mọi đoạn, chỉ khi `jobs.get("align")`
+     đúng (gói qua `pipeline/tts-kaggle.ts`, không phải biến môi trường `ALIGN=1` thật như brief gốc viết, vì
+     `pushKernel`/`kernelPushBody` hiện không có đường truyền env var cho kernel — xem "Giả định" dưới cuối file).
+@@ -61,11 +83,19 @@ Torch/CUDA không khớp…) thay vì vào việc đo. Quyết định: KHÔNG 
+ 
+ ## 4. Real-ESRGAN (nâng cấp ảnh tư liệu Commons độ phân giải thấp)
+ 
+-- **Trạng thái: chưa đo.** Brief yêu cầu đo trên 3 tranh Commons < 1000px bằng SSIM/độ nét Laplacian; chưa chọn
+-  3 ảnh, chưa cài Real-ESRGAN (cục bộ hay Kaggle), nên chưa có số đo.
+-- Kết luận tạm: KHÔNG đưa vào pipeline. Ghi chú hướng đo cho phiên sau: đo độ nét Laplacian (`cv2.Laplacian(...).var()`)
+-  của ảnh gốc vs ảnh đã nâng cấp — biên nên dùng: nâng > ~20% mới coi "có lợi đo được" (ảnh tư liệu lịch sử, zoom
+-  ≤ 1.12 nên lợi ích thực tế có thể nhỏ).
++- **Trạng thái: đã thử cài thật trên CPU — lỗi thật ở `pip install`, chưa chạy được nên chưa có số Laplacian.**
++- **Thiết lập:** venv CPU riêng `C:/Users/admin/spike-venv` (NGOÀI worktree, không đụng `node_modules`/python
++  của repo) — `python3 -m venv`, cài `torch==2.15.0+cpu` (bản CPU chính thức từ `download.pytorch.org/whl/cpu`,
++  thành công), `numpy`/`opencv-python-headless`/`pillow` (thành công).
++- **Lỗi thật khi cài `basicsr`** (phụ thuộc bắt buộc của gói `realesrgan` trên PyPI): `pip install basicsr` (cả
++  có và không `--no-build-isolation`) ném `KeyError: '__version__'` khi build metadata (`setup.py` dòng
++  `get_version()`), vì `basicsr` (không còn maintain) đọc version qua cơ chế dựa vào module `distutils` —
++  **`distutils` đã bị gỡ khỏi Python chuẩn từ 3.12** (máy build đang chạy Python 3.13.1). Thử gói thay thế không
++  phụ thuộc `basicsr` (`realesrgan-ncnn-py`, chạy bằng ncnn/Vulkan) — PyPI không có bản cho Windows
++  (`ERROR: Could not find a version that satisfies the requirement`).
++- **Kết luận: KHÔNG đưa vào pipeline, chưa có số đo.** Hướng sửa cho phiên sau: dựng venv Python ≤ 3.11 riêng
++  (basicsr cần `distutils`), hoặc chạy Real-ESRGAN trên Kaggle (image có Python cũ hơn + GPU, không cần sửa gì
++  cục bộ) — đáng dùng 1 slot kernel cho việc này vì ảnh hưởng tới pipeline ảnh thật nếu đo có lợi.
+ 
+ ## 5. RIFE (nội suy khung hình)
+ 
+@@ -77,15 +107,21 @@ Torch/CUDA không khớp…) thay vì vào việc đo. Quyết định: KHÔNG 
+ 
+ ## 6. DeepFilterNet (khử nhiễu giọng VieNeu)
+ 
+-- **Trạng thái: chưa đo.** Brief/spec: "chỉ bật nếu đo VieNeu có nhiễu (spike, mặc định tắt)" — 3 đoạn VieNeu
+-  cần đo SNR trước/sau chưa được chọn, DeepFilterNet chưa cài.
+-- Kết luận tạm: KHÔNG bật. Theo kinh nghiệm đã ghi trong `tts-kaggle.ts` (giọng VieNeu-TTS qua kernel GPU/CPU,
+-  không có ghi nhận user than nhiễu/rè — khác với trường hợp sfx "xèo xèo" đã sửa ở `sfx.ts`), nên ưu tiên thấp
+-  hơn AudioLDM2/WhisperX khi có slot kernel rảnh ở phiên sau.
++- **Trạng thái: đã thử cài thật trên CPU — lỗi thật ở `pip install`, chưa chạy được nên chưa có số SNR.**
++- **Thiết lập:** đã cắt sẵn 3 đoạn 10 giây từ audio thật (`clip-0/1/2.wav`, cùng nguồn 5 phút tải ở §1) để làm
++  mẫu đo SNR trước/sau — nhưng không tới được bước đo vì cài thất bại.
++- **Lỗi thật khi cài** (cùng venv CPU `C:/Users/admin/spike-venv` ở §4): `pip install deepfilternet` (và gói lõi
++  `deepfilterlib` nó phụ thuộc) ném `Cargo, the Rust package manager, is not installed or is not on PATH` —
++  `deepfilterlib` không có wheel dựng sẵn cho Windows/Python 3.13 trên PyPI, phải tự biên dịch bằng
++  Rust/`maturin`, máy build không có toolchain Rust (không cài thêm compiler hệ thống chỉ để chạy 1 spike).
++- **Kết luận: KHÔNG bật, chưa có số đo.** Theo kinh nghiệm đã ghi trong `tts-kaggle.ts` (giọng VieNeu-TTS qua
++  kernel GPU/CPU, không có ghi nhận user than nhiễu/rè — khác với trường hợp sfx "xèo xèo" đã sửa ở `sfx.ts`),
++  vẫn ưu tiên thấp hơn WhisperX/AudioLDM2/Real-ESRGAN. Hướng sửa cho phiên sau: cài Rust (`rustup`) trước khi
++  cài `deepfilternet`, hoặc chạy trên Kaggle (image Linux có thể có `cargo` sẵn/cài nhanh hơn qua `apt`).
+ 
+ ## Giả định đã đặt (builder tự quyết theo mục 12 của spec)
+ 
+-- `ALIGN=1` trong brief brief được đọc là "có cờ bật WhisperX", hiện thực bằng field `align: boolean` trong
++- `ALIGN=1` trong brief được đọc là "có cờ bật WhisperX", hiện thực bằng field `align: boolean` trong
+   `jobs.json` của kernel TTS (không phải biến môi trường thật) — `pushKernel`/Kaggle API trong repo này không
+   có đường truyền biến môi trường cho kernel, chỉ có nội dung script + dataset đính kèm.
+ - `alignedCues(dir)` khai kiểu `Promise<Cue[] | null>` (brief viết `Cue[] | null` không có `Promise` — nhưng đọc
+diff --git a/pipeline/history-render.test.ts b/pipeline/history-render.test.ts
+index 4892dee..93a359e 100644
+--- a/pipeline/history-render.test.ts
++++ b/pipeline/history-render.test.ts
+@@ -6,7 +6,7 @@ import type { ArtImage } from "./scene-art";
+ import type { Shot } from "@/lib/story/storyboard";
+ import type { CrewJobCtx, CrewRecorder } from "./crew";
+ import { Tracker } from "./progress";
+-import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
++import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, withAlignedCues, type SceneRenderers } from "./history-render";
+ import { narrate as mockedNarrate } from "./render";
+ import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
+ import { notify as mockedNotify } from "@/lib/notify";
+@@ -291,3 +291,43 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ,
+     expect(mockedNotify).toHaveBeenCalledWith(expect.stringContaining("55"));
+   }, 20_000);
+ });
++
++describe("withAlignedCues — mốc WhisperX (align.json) thay cho mốc silencedetect khi có", () => {
++  const narration = { audio: "voice.wav", cues: [{ text: "Câu kịch bản.", start: 0, end: 1 }], seconds: 100 };
++
++  it("chưa có align.json (chưa chạy WhisperX / Kaggle không bật) → giữ cues cũ", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
++    expect(await withAlignedCues(narration, dir)).toEqual(narration);
++  });
++
++  it("có align.json hợp lệ → thay cues bằng mốc WhisperX", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
++    const aligned = [{ start: 0.2, end: 1.1, text: "câu kịch bản" }];
++    await writeFile(path.join(dir, "align.json"), JSON.stringify(aligned));
++
++    expect((await withAlignedCues(narration, dir)).cues).toEqual(aligned);
++  });
++
++  it("align.json hỏng (không phải JSON mảng Cue) → giữ cues cũ, không ném", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
++    await writeFile(path.join(dir, "align.json"), "{not json array}");
++
++    expect((await withAlignedCues(narration, dir)).cues).toEqual(narration.cues);
++  });
++});
++
++describe("buildHistoryVideo nối alignedCues vào narration — phụ đề VÀ QC máy dùng cùng mốc đã thay", () => {
++  it("dir có align.json → runQcAndRevise (và phụ đề qua narration.cues) nhận đúng mốc WhisperX, không phải mốc narrate() gốc", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-aligned-"));
++    const aligned = [{ start: 0.5, end: 1.6, text: "câu kịch bản căn lại" }];
++    await writeFile(path.join(dir, "align.json"), JSON.stringify(aligned));
++    const track = new Tracker(5);
++    const { recorder } = fakeRecorder();
++    vi.mocked(mockedRunQcAndRevise).mockClear();
++
++    await buildHistoryVideo({ videoId: 5, chapter: historyChapter, dir, track, recorder, renderers: renderers() });
++
++    const call = vi.mocked(mockedRunQcAndRevise).mock.calls.at(0)?.[0] as { cues: unknown };
++    expect(call.cues).toEqual(aligned);
++  });
++});
+diff --git a/pipeline/history-render.ts b/pipeline/history-render.ts
+index 15a8462..d4ea8fc 100644
+--- a/pipeline/history-render.ts
++++ b/pipeline/history-render.ts
+@@ -20,7 +20,9 @@ import { assembleHistoryVideo } from "./history-revision";
+ import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
+ import { loadNarrators } from "./tts-narrators";
+ import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
++import { effectiveCues } from "./narration";
+ import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
++import { alignedCues } from "./tts-kaggle";
+ import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
+ import { renderCardScene } from "./scene-card";
+ import { styleOverridesFor } from "./scene-grade";
+@@ -37,11 +39,20 @@ export { cardShotFor, pickSceneRenderer, type RenderedScene, type SceneJob, type
+ /** Giọng đọc + tên bộ máy đã đọc (vai voice ghi `model` vào crew_jobs). */
+ export type NarrationWithEngine = Narration & { engine: string };
+ 
++/**
++ * Mốc WhisperX (`dir/align.json`, §7.2) thay cho mốc silencedetect khi có — áp dụng NGAY tại nguồn (lúc đọc
++ * xong), nên phụ đề (`toAss`) VÀ QC máy (`runQcAndRevise` nhận `narration.cues`) tự động dùng đúng mốc, không
++ * phải sửa thêm ở `history-revision.ts`/`crew/revision.ts` (chỉ đọc lại `narration.cues` đã có sẵn).
++ */
++export async function withAlignedCues<T extends { cues: Narration["cues"] }>(narration: T, dir: string): Promise<T> {
++  return { ...narration, cues: effectiveCues(narration.cues, await alignedCues(dir)) };
++}
++
+ /** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
+ async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
+   for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
+     try {
+-      const narration = await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO);
++      const narration = await withAlignedCues(await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO), dir);
+       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
+       return { ...narration, engine: `${engine.name} ${engine.narrator}` };
+     } catch (e) {
+@@ -49,7 +60,7 @@ async function narrateHistory(content: string, dir: string, narrators: NarratorC
+       console.warn(`  ⚠ ${engine.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
+     }
+   }
+-  const narration = await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO);
++  const narration = await withAlignedCues(await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO), dir);
+   return { ...narration, engine: `Gemini ${HISTORY_GEMINI_VOICE}` };
+ }
+ 
