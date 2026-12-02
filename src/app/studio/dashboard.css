@@ -145,6 +145,7 @@
   .studio-dashboard-stage-cell { grid-row: 2; }
   .studio-dashboard-progress-cell { grid-row: 2; grid-column: 2 / 4; min-width: 42px; }
   .studio-dashboard-progress { justify-content: flex-end; }
+  .studio-dashboard-progress progress { flex: 0 0 52px; width: 52px; }
   .studio-dashboard-open-cell { grid-row: 1; grid-column: 3; }
   .studio-dashboard-activity-row { grid-template-columns: auto minmax(0, 1fr); }
   .studio-dashboard-activity-film { grid-column: 2; justify-content: flex-start; text-align: left; }
