@@ -11,8 +11,15 @@ const mocks = vi.hoisted(() => ({
   ffmpeg: vi.fn(async () => undefined),
   restoreManualInput: vi.fn(),
   review: vi.fn(async ({ file }: { file: string }) => ({ file })),
+  generateJson: vi.fn(),
+  patchEdl: vi.fn(),
 }));
 
+vi.mock("@/lib/ai", async (load) => ({
+  ...await load<typeof import("@/lib/ai")>(),
+  textProvider: () => ({ generateJson: mocks.generateJson }),
+}));
+vi.mock("./crew/film-editor", async (load) => ({ ...await load<typeof import("./crew/film-editor")>(), patchEdl: mocks.patchEdl }));
 vi.mock("./life-revision", () => ({ makeLifeRerender: mocks.makeLifeRerender }));
 vi.mock("./manual-source", () => ({ restoreManualInput: mocks.restoreManualInput }));
 vi.mock("./crew/revision", () => ({ runQcAndRevise: mocks.review }));
@@ -92,5 +99,25 @@ it("remuxes audio while copying the saved body picture", async () => {
     expect(mocks.ffmpeg).toHaveBeenCalledWith(expect.arrayContaining(["-c:v", "copy"]));
     expect(result.snapshot.manifest.manualEffects).toBe(true);
     expect(mocks.review).toHaveBeenCalledWith(expect.objectContaining({ manualReview: "whole" }));
+  });
+});
+
+it("uses the owner's note to patch just its valid shot from the saved EDL before QC", async () => {
+  await withSavedBody(async (dir) => {
+    const note = "Cảnh hai chuyển nhanh quá";
+    mocks.generateJson.mockResolvedValueOnce({ shotIds: [shots[1].id, "s9999"] });
+    const patched = structuredClone(savedBody.edl);
+    patched.shots[0].grade = "fire"; // Model output for a shot the note did not target.
+    patched.shots[1].grade = "night";
+    mocks.patchEdl.mockResolvedValueOnce({ edl: patched, failed: false });
+    const result = await renderManualLife({
+      videoId: 12, title: "Test", dir, source: savedBody, currentAssets: {}, ops: [], ownerNote: note,
+    });
+    expect(result.edl.shots[0]).toEqual(savedBody.edl.shots[0]);
+    expect(mocks.rerender).toHaveBeenCalledWith([shots[1].id], result.edl);
+    expect(mocks.patchEdl).toHaveBeenCalledWith(expect.objectContaining({
+      edl: savedBody.edl, issues: [expect.objectContaining({ shotIds: [shots[1].id], note })],
+    }));
+    expect(mocks.review).toHaveBeenCalledWith(expect.objectContaining({ context: expect.stringContaining(note) }));
   });
 });
