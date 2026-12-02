@@ -1,4 +1,4 @@
-import styles from "./shell.module.css";
+import "./shell.css";
 import { Clapperboard } from "lucide-react";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
@@ -10,17 +10,17 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 /** Provide local navigation for Studio pages inside the main app shell. */
 export default function StudioLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={styles.workspace}>
-      <aside className={styles.sidebar}>
-        <div className={styles.identity}><Clapperboard size={19} aria-hidden="true" /> Ma Tôn Studio</div>
+    <div className="studio-shell-workspace">
+      <aside className="studio-shell-sidebar">
+        <div className="studio-shell-identity"><Clapperboard size={19} aria-hidden="true" /> Ma Tôn Studio</div>
         <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
       </aside>
-      <div className={styles.content}>
-        <div className={styles.toolbar}>
-          <span className={styles.workspaceName}>Studio Command Center</span>
+      <div className="studio-shell-content">
+        <div className="studio-shell-toolbar">
+          <span className="studio-shell-workspacename">Studio Command Center</span>
           <Suspense fallback={null}><StudioPauseHeader /></Suspense>
         </div>
-        <div className={styles.page}>{children}</div>
+        <div className="studio-shell-page">{children}</div>
       </div>
     </div>
   );
