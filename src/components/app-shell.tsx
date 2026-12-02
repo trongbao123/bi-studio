@@ -168,12 +168,20 @@ function Breadcrumb() {
   );
 }
 
+type AppShellProps = { children: ReactNode; status?: ReactNode; channelSwitch?: ReactNode };
+
 /**
  * Khung app v3: rail icon bên trái + thanh kính nổi phía trên (breadcrumb · kênh · trạng thái pipeline · ⌘K) + tab dưới trên điện thoại.
  * Lớp z-10 nằm trên nền 3D; chỉ dùng mặt kính trong suốt. Màn flow video tự phủ toàn màn hình (z-30).
  * `channelSwitch`: bộ chọn kênh (server component trong Suspense). `status`: pill trạng thái realtime.
  */
-export function AppShell({ children, status, channelSwitch }: { children: ReactNode; status?: ReactNode; channelSwitch?: ReactNode }) {
+export function AppShell(props: AppShellProps) {
+  return <Suspense fallback={<main role="status" className="p-4 text-sm text-muted">Đang mở không gian làm việc…</main>}>
+    <RouteShell {...props} />
+  </Suspense>;
+}
+
+function RouteShell({ children, status, channelSwitch }: AppShellProps) {
   const segment = useSelectedLayoutSegment();
   let shellMode = "app";
   if (segment === "studio") shellMode = "studio";
