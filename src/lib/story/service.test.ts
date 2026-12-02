@@ -102,19 +102,27 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
   let state: DbState;
   const generateText = vi.fn();
   const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
 
   beforeEach(() => {
     state = { chapter: multiPassLifeChapter(fullText), series: lifeSeries(), updates: [] };
     vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
     generateText.mockReset().mockResolvedValue("tóm tắt giả");
     generateJson.mockReset();
-    vi.mocked(textProvider).mockReset().mockReturnValue({ name: "fake", lastModel: "fake-model", generateText, generateJson } as never);
+    provider.lastModel = "";
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
   });
 
   it("chương nhiều lượt viết tiếp: Critic chấm đúng 1 lần ở finish, trên CẢ kịch bản (không chấm từng lượt continue)", async () => {
     generateJson
-      .mockResolvedValueOnce({ score: 55, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] }) // critiqueScript
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa theo Critic." }] }); // reviseScript
+      .mockImplementationOnce(async () => {
+        provider.lastModel = "critic-model";
+        return { score: 55, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] };
+      })
+      .mockImplementationOnce(async () => {
+        provider.lastModel = "editor-model";
+        return { paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa theo Critic." }] };
+      });
 
     const { recorder, jobs } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
@@ -133,8 +141,8 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
 
     const roles = jobs.map((j) => j.role);
     expect(roles).toEqual(["critic", "script-editor"]);
-    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 55, model: "fake-model" }));
-    expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ model: "fake-model" }));
+    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 55, model: "critic-model" }));
+    expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ model: "editor-model" }));
     expect(jobs[1].returned).not.toHaveBeenCalled();
   });
 

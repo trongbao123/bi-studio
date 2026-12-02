@@ -303,6 +303,17 @@ describe("editScript", () => {
     expect(paras[1]).toBe("Dòng 1 giữ nguyên.\nDòng 2.");
     expect(r.warning).toBeNull();
   });
+  it("giữ ranh giới đoạn khi fact-check chèn xuống dòng vào câu sửa", async () => {
+    const text = "Đoạn đầu.\nĐoạn giữa.\nĐoạn cuối.";
+    const ai = queueAi([
+      { score: 50, issues: [{ para: 1, kind: "logic", note: "thiếu bối cảnh" }] },
+      { paragraphs: [{ para: 1, text: "Câu cần soát." }] },
+      { issues: [{ quote: "Câu cần soát.", verdict: "khong-co", note: "sai dữ kiện", fix: "Câu đúng.\nCâu bổ sung." }] },
+      { issues: [] },
+    ]);
+    const result = await editScript(ai, { text, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ" });
+    expect(result.text).toBe("Đoạn đầu.\nCâu đúng. Câu bổ sung.\nĐoạn cuối.");
+  });
   it("[Fix round 2] lịch sử: fact-check xoá SẠCH nội dung đoạn (fix rỗng xoá hết câu) → giữ đoạn gốc, không để mục rỗng", async () => {
     const ai = queueAi([
       { score: 50, issues: [{ para: 1, kind: "logic", note: "bịa chi tiết" }] }, // critique
