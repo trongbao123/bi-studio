@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { withReservedTransaction } from "@/db/transaction";
 import { crewJobs, videos, type VideoMeta, type VideoQc } from "@/db/schema";
 import { draftSchema, loadManualEditorVideo, saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { loadSecrets } from "@/lib/secrets";
@@ -24,7 +25,7 @@ const RENDER_HEARTBEAT_MS = 360_000;
 type ManualQueuedRender = { videoId: number; jobId: number };
 
 async function claimManualRender({ videoId, jobId }: ManualQueuedRender) {
-  return db().transaction(async (tx) => {
+  return withReservedTransaction(async (tx) => {
     const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
     const [job] = await tx.select().from(crewJobs)
       .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.id, jobId))).for("update");
