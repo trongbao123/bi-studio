@@ -1,0 +1,168 @@
+import { and, asc, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { chapters, crewJobs, series, videos, type Video } from "@/db/schema";
+import { visibleChannelFilter } from "@/lib/channel-filter";
+import { parseQcScoreFromError } from "@/lib/crew/queries";
+import type { NodeId } from "@/lib/flow/model";
+import { normalizeProgress, type Part } from "@/lib/flow/progress";
+
+const PRODUCTION_PREVIEW_LIMIT = 12;
+export const STUDIO_PAGE_SIZE = 24;
+
+const STAGE_LABELS: Record<NodeId, string> = {
+  trigger: "Khởi động",
+  agent: "Kịch bản & kế hoạch",
+  tts: "Giọng đọc",
+  images: "Ảnh cảnh",
+  i2v: "Tạo clip chuyển động",
+  video: "Hậu kỳ & QC",
+  youtube: "Đăng video",
+};
+const PIPELINE_STEPS: NodeId[] = ["youtube", "video", "i2v", "images", "tts", "agent", "trigger"];
+const VIDEO_LABELS: Record<Video["status"], string> = {
+  queued: "Chờ sản xuất",
+  rendering: "Đang sản xuất",
+  ready: "Sẵn sàng đăng",
+  failed: "Lỗi sản xuất",
+  published: "Đã đăng",
+  awaiting_approval: "Chờ duyệt",
+  held: "Giữ lại để xử lý",
+};
+
+type ProductionStageInput = Pick<Video, "status" | "uploadStatus"> & { steps: unknown; historyFinishPending?: boolean };
+
+/** Describe the latest recorded running step without synthesizing whole-film completion. */
+export function productionStage({ status, uploadStatus, steps, historyFinishPending }: ProductionStageInput): { label: string; progress: Part | null } {
+  if (uploadStatus === "failed") return { label: "Lỗi đăng video", progress: null };
+  if (uploadStatus === "uploading") return { label: "Đang đăng video", progress: null };
+  if (status !== "rendering") return { label: VIDEO_LABELS[status], progress: null };
+  if (historyFinishPending) return { label: "Hoàn tất ảnh bìa & ghi công", progress: null };
+  const recordedSteps = normalizeProgress({ steps }).steps;
+  const running = PIPELINE_STEPS.find((step) => recordedSteps[step]?.state === "run");
+  if (!running) return { label: VIDEO_LABELS.rendering, progress: null };
+  const measured = recordedSteps[running]?.long;
+  const progress = measured && Number.isFinite(measured.total) && measured.total > 0 &&
+    Number.isFinite(measured.done) && measured.done >= 0 && measured.done <= measured.total ? measured : null;
+  return { label: STAGE_LABELS[running], progress };
+}
+
+const ASSET_LABELS = {
+  "long.mp4": "Video dài",
+  "short.mp4": "Video ngắn",
+  "thumbnail.jpg": "Ảnh bìa",
+  "narration.m4a": "Giọng đọc",
+  "youtube.txt": "Nội dung đăng",
+} as const;
+
+/** Link existing release aliases with the observed asset ID as the request version. */
+export function assetLinks(videoId: number, assets: Video["assets"]) {
+  return Object.entries(ASSET_LABELS).flatMap(([name, label]) => {
+    const assetId = assets[name];
+    if (!Number.isSafeInteger(assetId) || assetId < 1) return [];
+    return [{ label, href: `/api/videos/${videoId}/${name}?v=${assetId}` }];
+  });
+}
+
+function waitingForApproval() {
+  return or(eq(videos.status, "awaiting_approval"), and(eq(videos.status, "failed"), like(videos.error, "QC: approval%")))!;
+}
+
+function needsIntervention() {
+  return or(eq(videos.uploadStatus, "failed"), eq(videos.status, "held"), and(eq(videos.status, "failed"), sql`${waitingForApproval()} is not true`))!;
+}
+
+function inProduction() {
+  return or(inArray(videos.status, ["queued", "rendering", "ready", "awaiting_approval", "held", "failed"]), eq(videos.uploadStatus, "uploading"))!;
+}
+
+const filmFields = {
+  id: videos.id, title: chapters.title, projectTitle: series.title, projectId: series.id, channel: series.channel,
+  status: videos.status, uploadStatus: videos.uploadStatus, updatedAt: videos.updatedAt,
+  error: videos.error, uploadError: videos.uploadError,
+};
+
+async function productionSummary(channel: string | null) {
+  const [totals] = await db().select({
+    films: sql<number>`count(*) filter (where ${videos.status} in ('queued','rendering','ready') or ${videos.uploadStatus} = 'uploading')`.mapWith(Number),
+    projects: sql<number>`count(distinct ${series.id}) filter (where ${videos.status} in ('queued','rendering','ready') or ${videos.uploadStatus} = 'uploading')`.mapWith(Number),
+    rendering: sql<number>`count(*) filter (where ${videos.status} = 'rendering')`.mapWith(Number),
+    approving: sql<number>`count(*) filter (where ${waitingForApproval()})`.mapWith(Number),
+    attention: sql<number>`count(*) filter (where ${needsIntervention()})`.mapWith(Number),
+  }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
+    .innerJoin(series, eq(chapters.seriesId, series.id)).where(visibleChannelFilter(channel));
+  return totals;
+}
+
+async function productionFilms(channel: string | null) {
+  return db().select({
+    ...filmFields,
+    steps: sql<unknown>`${videos.progress}->'steps'`,
+    historyFinishPending: sql<boolean>`coalesce(${videos.meta}->>'historyFinishPending' = 'true', false)`,
+  }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
+    .innerJoin(series, eq(chapters.seriesId, series.id)).where(and(visibleChannelFilter(channel), inProduction()))
+    .orderBy(
+      sql`case when ${needsIntervention()} then 0 when ${waitingForApproval()} then 1
+        when ${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading' then 2
+        when ${videos.status} = 'queued' then 3 else 4 end`,
+      desc(videos.updatedAt), desc(videos.id),
+    ).limit(PRODUCTION_PREVIEW_LIMIT);
+}
+
+/** Return full-scope counts and a bounded preview joined to the observed live crew attempts. */
+export async function studioProduction(channel: string | null) {
+  const [totals, films] = await Promise.all([productionSummary(channel), productionFilms(channel)]);
+  const running = films.length ? await db().select({
+    id: crewJobs.id, filmId: crewJobs.videoId, role: crewJobs.role, model: crewJobs.model, summary: crewJobs.summary,
+  }).from(crewJobs).where(and(eq(crewJobs.status, "running"), inArray(crewJobs.videoId, films.map(({ id }) => id))))
+    .orderBy(desc(crewJobs.id)) : [];
+  const jobsByFilm = new Map<number, typeof running>();
+  for (const job of running) {
+    if (job.filmId === null) continue;
+    const jobs = jobsByFilm.get(job.filmId) ?? [];
+    jobs.push(job);
+    jobsByFilm.set(job.filmId, jobs);
+  }
+  return { totals, films: films.map((film) => ({ ...film, stage: productionStage(film), jobs: jobsByFilm.get(film.id) ?? [] })) };
+}
+
+/** Clamp pagination input before using it as an offset. */
+export function studioPage(value: string | string[] | undefined): number {
+  const page = typeof value === "string" ? Number(value) : 1;
+  return Number.isSafeInteger(page) && page > 0 && page <= Math.floor(Number.MAX_SAFE_INTEGER / STUDIO_PAGE_SIZE) ? page : 1;
+}
+
+/** List only unpublished reviewable rows with their exact reviewed asset identities. */
+export async function studioApprovalQueue(channel: string | null, page: number) {
+  const approvalScore = sql`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`;
+  const rows = await db().select({
+    ...filmFields, qc: videos.qc, assets: videos.assets, waiting: sql<boolean>`coalesce(${waitingForApproval()}, false)`,
+  }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).innerJoin(series, eq(chapters.seriesId, series.id))
+    .where(and(visibleChannelFilter(channel), or(waitingForApproval(), eq(videos.status, "held")),
+      isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
+    .orderBy(desc(sql`coalesce(${waitingForApproval()}, false)`), sql`${approvalScore} asc nulls first`, asc(videos.updatedAt), asc(videos.id))
+    .limit(STUDIO_PAGE_SIZE + 1).offset((page - 1) * STUDIO_PAGE_SIZE);
+  return rows.map(({ qc, error, assets, ...film }) => ({
+    ...film, assetId: assets["long.mp4"] ?? null, error: error ?? "", score: qc ? qc.score : parseQcScoreFromError(error ?? ""),
+  }));
+}
+
+/** Select recent canonical video and audio artifacts with database-side existence filtering. */
+export async function studioMediaAssets(channel: string | null, page: number) {
+  const available = sql.join(Object.keys(ASSET_LABELS).map((name) => sql`coalesce(${videos.assets}->>${name}, '') ~ '^[1-9][0-9]*$'`), sql` or `);
+  const rows = await db().select({
+    id: videos.id, title: chapters.title, projectTitle: series.title, projectId: series.id, channel: series.channel,
+    assets: videos.assets,
+  }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).innerJoin(series, eq(chapters.seriesId, series.id))
+    .where(and(visibleChannelFilter(channel), sql`(${available})`))
+    .orderBy(desc(videos.updatedAt), desc(videos.id)).limit(STUDIO_PAGE_SIZE + 1).offset((page - 1) * STUDIO_PAGE_SIZE);
+  return rows.map(({ assets, ...film }) => ({ ...film, links: assetLinks(film.id, assets) }));
+}
+
+/** Select existing script records without loading their full text into the library. */
+export async function studioScriptAssets(channel: string | null, page: number) {
+  return db().select({
+    id: chapters.id, title: chapters.title, status: chapters.status, projectTitle: series.title, projectId: series.id, channel: series.channel,
+  }).from(chapters).innerJoin(series, eq(chapters.seriesId, series.id))
+    .where(and(visibleChannelFilter(channel), sql`btrim(${chapters.content}) <> ''`))
+    .orderBy(desc(chapters.updatedAt), desc(chapters.id)).limit(STUDIO_PAGE_SIZE + 1).offset((page - 1) * STUDIO_PAGE_SIZE);
+}

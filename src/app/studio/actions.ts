@@ -125,6 +125,7 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
     }
     revalidatePath("/videos", "layout");
     revalidatePath("/studio");
+    revalidatePath("/studio/approvals");
     return "Đã duyệt — đang đăng lên YouTube…";
   });
 }
@@ -159,6 +160,7 @@ export async function returnVideo(videoId: number, note: string, reviewedAssetId
     if (!claimed.length) throw new Error("Không trả lại được: video không ở hàng chờ duyệt/giữ lại.");
     revalidatePath("/videos", "layout");
     revalidatePath("/studio");
+    revalidatePath("/studio/approvals");
     return "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
   });
 }
