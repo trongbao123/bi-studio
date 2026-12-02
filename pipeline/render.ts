@@ -1,5 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
-import { studioAiPaused } from "@/lib/ai/studio-pause";
+import { studioAiPaused, waitForStudioAi } from "@/lib/ai/studio-pause";
 import { createHash } from "node:crypto";
 import { enrichDescription, segmentsFromCues } from "./description";
 import { playlistUrl, seriesPlaylist } from "./playlist";
@@ -329,7 +329,7 @@ const NORMAL_RENDER_STALE_MS = 1_800_000;
 
 /** CLI `rerender:<id>`: chỉ video chưa lên YouTube / không đang upload (giống `rerenderAction` của Studio). */
 async function rerenderNow(videoId: number) {
-  if (await studioAiPaused()) return;
+  await waitForStudioAi();
   await loadSecrets(true);
   const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, ytId: videos.youtubeVideoId }).from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
@@ -338,7 +338,7 @@ async function rerenderNow(videoId: number) {
   const [queued] = await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() })
     .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit())).returning({ id: videos.id });
   if (!queued) throw new Error(`Video #${videoId} đang dành cho lượt dựng tay.`);
-  return renderVideo(videoId);
+  return renderVideo(videoId, { waitIfPaused: true });
 }
 
 /** Pollinations không key có logo ở đáy ảnh → cắt 7%. Ảnh Cloudflare sạch, không cần. */
@@ -1437,10 +1437,13 @@ export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
   return o.eligible;
 }
 
-export async function renderVideo(videoId: number) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
+export type RenderAdmission = { waitIfPaused?: boolean };
+
+export async function renderVideo(videoId: number, admission: RenderAdmission = {}) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
-  if (await studioAiPaused()) return;
+  if (admission.waitIfPaused) await waitForStudioAi();
+  else if (await studioAiPaused()) return;
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
@@ -1449,7 +1452,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
   // và daily gọi renderVideo chung → trước đây #10000 bị dựng như truyện (ảnh AI tĩnh). Chuyển hẳn sang đường lịch sử.
   if (isHistoryStory(s)) {
     const { buildHistoryVideo } = await import("./history-script");
-    await buildHistoryVideo(videoId);
+    await buildHistoryVideo(videoId, false, admission);
     return;
   }
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;

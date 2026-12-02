@@ -3,7 +3,7 @@
 // tiên (daily.ts dispatch job riêng ~3 giờ/lần vì dựng tới 4,5 giờ): (a) có video đã dựng xong (ready), chưa đăng,
 // VÀ đăng được ngay → chỉ hoàn tất (meta/thumbnail/đăng); (b) có video đang xếp hàng (queued) → claim + dựng (+
 // hoàn tất nếu đạt); (c) kho chờ đăng đã đủ → thôi; (d) hết thì viết đề tài mới rồi xếp hàng, để lượt daily kế tiếp dựng.
-import { studioAiPaused } from "@/lib/ai/studio-pause";
+import { studioAiPaused, waitForStudioAi } from "@/lib/ai/studio-pause";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
@@ -22,7 +22,7 @@ import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
 import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
-import { thumbnail } from "./render";
+import { thumbnail, type RenderAdmission } from "./render";
 import { keepOrNextSlot } from "./schedule";
 import type { ArtImage } from "./scene-art";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
@@ -44,9 +44,10 @@ function recheckSkipReason(history: boolean, chapter: { content: string; status:
 const SECONDS_PER_MINUTE = 60;
 
 /** Dựng video cho một chương lịch sử đã duyệt (CLI: render.ts "historyvideo:<videoId>"). */
-export async function buildHistoryVideo(videoId: number, allowAutoPublish = false) {
+export async function buildHistoryVideo(videoId: number, allowAutoPublish = false, admission: RenderAdmission = {}) {
   await loadSecrets(true);
-  if (await studioAiPaused()) return null;
+  if (admission.waitIfPaused) await waitForStudioAi();
+  else if (await studioAiPaused()) return null;
   const { renderHistoryVideo, HistoryQcError } = await import("./history-render");
   const [current] = await db().select({ meta: videos.meta, chapterId: videos.chapterId }).from(videos).where(eq(videos.id, videoId));
   if (!current) throw new Error(`Không có video #${videoId}`);
