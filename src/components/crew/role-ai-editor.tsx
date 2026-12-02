@@ -58,7 +58,11 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
       )}
       {role === "video-artist" && <label className="grid max-w-48 gap-1 text-sm">
         Số clip tối đa mỗi video
-        <input aria-label="Số clip tối đa mỗi video" type="number" min="0" step="1" value={limit} onChange={(event) => setLimit(Number(event.target.value))} />
+        <input aria-label="Số clip tối đa mỗi video" type="number" min="0" step="1" value={limit} onChange={(event) => {
+          const clipLimit = event.target.valueAsNumber;
+          if (Number.isSafeInteger(clipLimit) && clipLimit >= 0) setLimit(clipLimit);
+          else if (!event.target.value) setLimit(0);
+        }} />
       </label>}
       {!hasTextChain && <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>}
       {hasTextChain && (
