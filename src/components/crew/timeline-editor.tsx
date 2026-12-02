@@ -18,6 +18,8 @@ const MUSIC_GAIN_STEP = 0.05;
 const SECONDS_PER_MINUTE = 60;
 const COLD_OPEN_ROWS = 3;
 const TOOL_ICON_SIZE = 16;
+const SCENE_THUMBNAIL_WIDTH = 320;
+const SCENE_THUMBNAIL_HEIGHT = 180;
 const CAMERA_ZOOM_STEP = 0.01;
 const RULER_MARKS = [0, 0.25, 0.5, 0.75, 1] as const;
 const TRACK_COLORS = {
@@ -67,7 +69,7 @@ type TimelineEditorProps = {
   canPublish: boolean;
 };
 
-type EditHistory = { ops: EdlEditOp[]; cursor: number; error?: string };
+type EditHistory = { ops: EdlEditOp[]; cursor: number; error?: string; assistantConflict?: boolean };
 type Segment = { key: string; start: number; end: number; label: string };
 type TrackProps = {
   label: string;
@@ -273,7 +275,7 @@ function TimelineBoard({ source, draft, url, playhead, selectedShotId, onSeek, o
   const narration = source.cues.map((cue, index) => ({ key: String(index), start: cue.start, end: cue.end, label: cue.text }));
 
   return (
-      <section id="editor-timeline" aria-label="Timeline" className="glass min-w-0 space-y-2 rounded-xl p-3">
+      <section id="editor-timeline" tabIndex={-1} aria-label="Timeline" className="glass min-w-0 space-y-2 rounded-xl p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Timeline</h2>
           <label className="flex items-center gap-2 text-xs text-muted">Thu phóng
@@ -340,19 +342,19 @@ function EditorActions({ videoId, assetId, history, setHistory, canRender, canPu
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1, error: undefined }))}>Hoàn tác</button>
         <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1, error: undefined }))}>Làm lại</button>
-        <button type="button" className="btn-primary" disabled={pending} onClick={() => startTransition(async () => {
+        <button type="button" className="btn-primary" disabled={pending || history.assistantConflict} onClick={() => startTransition(async () => {
           const ops = history.ops.slice(0, history.cursor);
           const result = await saveEdlDraft(videoId, { sourceAssetId: assetId, ops }, persistedOps);
           if ("ok" in result) onPersisted(ops);
           setMessage("error" in result ? result.error : "Đã lưu nháp.");
         })}>Lưu nháp</button>
-        {canRender && <button type="button" className="btn-secondary" disabled={pending || history.cursor === 0} onClick={() => startTransition(async () => {
+        {canRender && <button type="button" className="btn-secondary" disabled={pending || history.assistantConflict || history.cursor === 0} onClick={() => startTransition(async () => {
           const ops = history.ops.slice(0, history.cursor);
           const result = await queueManualEdlRender(videoId, { sourceAssetId: assetId, ops }, persistedOps);
           if ("ok" in result) onPersisted(ops);
           setMessage("error" in result ? result.error : "Đã xếp lượt dựng lại.");
         })}>Dựng lại</button>}
-        {canPublish && <button type="button" className="btn-secondary" disabled={pending || history.cursor > 0} onClick={() => startTransition(async () => {
+        {canPublish && <button type="button" className="btn-secondary" disabled={pending || history.assistantConflict || history.cursor > 0} onClick={() => startTransition(async () => {
           const result = await publishReviewedVideoAction({ videoId, reviewedAssetId: assetId });
           setMessage(result.error ?? ("ok" in result ? result.ok : undefined) ?? "Đã xếp lượt đăng.");
         })}>Đăng bản đã dựng</button>}
@@ -372,7 +374,7 @@ function EditorMediaBin({ media }: { media: EditorSceneMedia[] }) {
         {media.map(({ name, ordinal, src }) => (
           <li key={name}>
             <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg bg-surface hover:ring-1 hover:ring-accent-2">
-              <Image unoptimized src={src} width={320} height={180} loading="lazy" alt={`Ảnh nguồn cảnh ${ordinal + 1}`} className="aspect-video w-full object-cover" />
+              <Image unoptimized src={src} width={SCENE_THUMBNAIL_WIDTH} height={SCENE_THUMBNAIL_HEIGHT} loading="lazy" alt={`Ảnh nguồn cảnh ${ordinal + 1}`} className="aspect-video w-full object-cover" />
               <span className="block truncate px-2 py-1 text-xs">Cảnh {ordinal + 1}</span>
             </a>
           </li>
@@ -391,7 +393,7 @@ function EditorToolRail({ onInspector }: { onInspector: (mode: InspectorMode) =>
       <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Music2 size={TOOL_ICON_SIZE} aria-hidden /> Âm thanh</a>
       <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={TOOL_ICON_SIZE} aria-hidden /> Hiệu ứng</a>
       <a href="#editor-properties" onClick={() => onInspector("shot")} className="btn-secondary inline-flex items-center gap-2"><ArrowRightLeft size={TOOL_ICON_SIZE} aria-hidden /> Chuyển cảnh</a>
-      <a href="#editor-timeline" className="btn-secondary inline-flex items-center gap-2"><Captions size={TOOL_ICON_SIZE} aria-hidden /> Phụ đề</a>
+      <a href="#editor-timeline" aria-label="Đến timeline phụ đề" className="btn-secondary inline-flex items-center gap-2"><Captions size={TOOL_ICON_SIZE} aria-hidden /> Phụ đề</a>
     </nav>
   );
 }
@@ -453,7 +455,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
   const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
   const [persistedOverride, setPersistedOps] = useState<EdlEditOp[]>();
   const persistedOps = persistedOverride ?? savedOps;
-  const draftDirty = !matchesPersistedDraft(history, persistedOps);
+  const draftDirty = history.assistantConflict === true || !matchesPersistedDraft(history, persistedOps);
   const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
   const [inspector, setInspector] = useState<"shot" | "audio">("shot");
   const [message, setMessage] = useState<string | null>(null);
@@ -470,7 +472,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
       const ops = [...previous.ops.slice(0, previous.cursor), op];
       try {
         applyEdlOperations({ ...source, ops });
-        return { ops, cursor: ops.length };
+        return { ...previous, ops, cursor: ops.length, error: undefined };
       } catch (error) {
         return { ...previous, error: error instanceof Error ? error.message : "Thao tác không hợp lệ." };
       }
@@ -487,11 +489,24 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
   }
 
   const adoptAssistantDraft = useCallback((ops: EdlEditOp[]) => {
-    setHistory((previous) => matchesPersistedDraft(previous, persistedOps)
-      ? { ops, cursor: ops.length }
-      : { ...previous, error: "Đã lưu đề xuất. Thao tác mới trên timeline vẫn được giữ ở máy này." });
+    setHistory((previous) => {
+      // Reapply only local operations after the draft the assistant used.
+      const baselineLength = persistedOps.length;
+      if (previous.cursor < baselineLength ||
+        !matchesPersistedDraft({ ...previous, cursor: baselineLength }, persistedOps)) {
+        return { ...previous, assistantConflict: true };
+      }
+      const rebased = [...ops, ...previous.ops.slice(baselineLength)];
+      const cursor = ops.length + previous.cursor - baselineLength;
+      try {
+        applyEdlOperations({ ...source, ops: rebased.slice(0, cursor) });
+        return { ops: rebased, cursor };
+      } catch {
+        return { ...previous, assistantConflict: true };
+      }
+    });
     setPersistedOps(ops);
-  }, [persistedOps]);
+  }, [persistedOps, source]);
   const assistantEditor = useMemo(() => ({
     seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending,
   }), [seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, pending]);
@@ -499,7 +514,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
   return (
     <div className="space-y-4">
       <EditorToolRail onInspector={setInspector} />
-      <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(9rem,1fr)_minmax(0,2.4fr)] xl:grid-cols-[minmax(9rem,1fr)_minmax(0,2.4fr)_minmax(15rem,1.15fr)]">
+      <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(9rem,1fr)_minmax(0,2.4fr)] lg:grid-cols-[minmax(8rem,1fr)_minmax(0,2.4fr)_minmax(14rem,1.15fr)]">
         <EditorMediaBin media={media} />
         <section aria-label="Xem bản xuất" className="order-first min-w-0 space-y-3 rounded-xl border border-border bg-surface p-3 md:order-none">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -517,7 +532,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
           </div>
           <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
         </section>
-        <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 xl:col-span-1 xl:max-h-[28rem] xl:overflow-y-auto xl:overscroll-contain">
+        <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 lg:col-span-1 lg:max-h-[24rem] lg:overflow-y-auto lg:overscroll-contain xl:max-h-[28rem]">
         <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
           inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
         {assistant && <AiEditingContext.Provider value={assistantEditor}>
@@ -530,6 +545,15 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
         onAudio={() => setInspector("audio")} />
       <EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
         canRender={canRender} canPublish={canPublish} pending={pending} startTransition={startTransition} setMessage={setMessage} onPersisted={setPersistedOps} persistedOps={persistedOps} />
+      {history.assistantConflict && (
+        <div className="space-y-2">
+          <p role="alert" className="text-sm">Chỉnh sửa trên timeline xung đột với đề xuất đã lưu.</p>
+          <button type="button" className="btn-secondary" onClick={() => {
+            setHistory({ ops: [...persistedOps], cursor: persistedOps.length });
+            setMessage(null);
+          }}>Bỏ chỉnh sửa trên máy và mở nháp đã lưu</button>
+        </div>
+      )}
       {(history.error || message) && <p role="status" className="text-sm">{history.error || message}</p>}
     </div>
   );
