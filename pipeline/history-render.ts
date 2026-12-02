@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { loadSecrets } from "@/lib/secrets";
 import type { Edl } from "@/lib/crew/edl";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
@@ -106,6 +107,7 @@ export type RendererSetup = {
 
 /** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). `recorder`/`ctx`: ghi vai character (lính giấy) vào crew_jobs — vẽ một lần cho cả video. */
 function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJobCtx): SceneRenderers {
+  const imageLessons = memoizeAsync(() => lessonsFor({ role: "image-artist", channel: "lich-su" }));
   // Chuỗi cảnh 3D: three.js → (TERRAIN_KAGGLE_FALLBACK=1) Kaggle → false (bản đồ 2D) → thẻ chữ. Mỗi engine một ngân sách + một cầu dao.
   const threeRun = {
     engine: "three" as const,
@@ -152,7 +154,7 @@ function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJo
       const file = path.join(dir, "art-ai.jpg");
       const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
       // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
-      const model = await drawImage(prompt, file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
+      const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
       return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
     },
   };

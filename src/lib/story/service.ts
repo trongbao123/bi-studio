@@ -2,6 +2,7 @@ import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { CrewRecorder, type CrewJobCtx } from "../../../pipeline/crew";
 import { polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
@@ -133,8 +134,11 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
     const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
+    const request = partPrompt({ mode, base, content, s });
+    const lessons = await lessonsFor({ role: "writer", channel: s.channel });
     const part = await ai.generateText({
-      ...partPrompt({ mode, base, content, s }),
+      ...request,
+      system: withCrewLessons({ text: request.system, lessons }),
       maxOutputTokens: 16000,
       temperature: 0.9,
       task: "story",

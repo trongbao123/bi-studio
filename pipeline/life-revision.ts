@@ -18,6 +18,7 @@
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { TextProvider } from "@/lib/ai/types";
+import { lessonsFor } from "@/lib/crew/lessons";
 import type { Edl } from "@/lib/crew/edl";
 import { notify } from "@/lib/notify";
 import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
@@ -325,7 +326,7 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
   try {
     const revision = await runQcAndRevise({
       videoId: o.videoId, channel: "chuyen-doi", file: o.file, shots, edl: o.edl, cues: o.narration.cues, seconds: o.narration.seconds,
-      lessons: "", provider: o.provider, context: `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.`,
+      lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }), provider: o.provider, context: `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.`,
       rerender, discardRound, recorder: o.recorder,
     });
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };

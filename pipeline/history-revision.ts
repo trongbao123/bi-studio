@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor } from "@/lib/crew/lessons";
 import { notify } from "@/lib/notify";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import type { GeoPoint } from "@/lib/story/geocode";
@@ -230,7 +231,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       edl,
       cues: narration.cues,
       seconds: narration.seconds + assembled.openSeconds,
-      lessons: "",
+      lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }),
       provider: textProvider(),
       context: `${HISTORY_QC_CONTEXT} Đề tài: ${title}.`,
       // Cold open (nếu có) đứng TRƯỚC narration trong `assembled.file` — mốc QC trên file lệch `openSeconds`

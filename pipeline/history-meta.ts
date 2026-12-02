@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { Chapter, Series, VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { wikiTitleOf } from "@/lib/story/history";
 import { lifeMusicCredit } from "./render";
 import { artCredits, type ArtImage } from "./scene-art";
@@ -112,8 +113,9 @@ export type HistoryMetaResult = { meta: VideoMeta; overflowCredits: string[] };
 /** Tiêu đề/mô tả/tag/chữ thumbnail cho video lịch sử vừa dựng đạt QC; `shortTitle`/`shortDescription` rỗng (kênh không làm Short). */
 export async function historyVideoMeta(video: HistoryMetaInput): Promise<HistoryMetaResult> {
   const { series: s, chapter: c } = video;
+  const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   const draft = await textProvider().generateJson({
-    system: HISTORY_META_SYSTEM,
+    system: withCrewLessons({ text: HISTORY_META_SYSTEM, lessons }),
     prompt: `Kênh: ${s.title}\nĐề tài: ${c.title}\n\nKịch bản:\n${c.content}`,
     schema: historyMetaSchema,
     temperature: 0.7,
