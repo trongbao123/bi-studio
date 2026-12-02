@@ -65,3 +65,17 @@ it("does not emit duplicate snapshots and marks a recovered read live again", as
     vi.useRealTimers();
   }
 });
+
+it("subscribes to the requested page of crew jobs", async () => {
+  checks.allowed.mockResolvedValue(true);
+  checks.fingerprint.mockResolvedValue("job page");
+  const reply = await GET(new Request("http://localhost/api/studio/updates?view=tasks&before=40"));
+  const reader = reply.body!.getReader();
+  try {
+    await reader.read();
+    await reader.read();
+    expect(checks.fingerprint).toHaveBeenCalledWith({ view: "tasks", taskId: undefined, beforeJobId: 40 });
+  } finally {
+    await reader.cancel();
+  }
+});
