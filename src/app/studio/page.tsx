@@ -184,7 +184,9 @@ function QueueRow({ film }: { film: StudioFilm }) {
 }
 
 function CrewActivity({ films }: { films: StudioFilm[] }) {
-  const jobs = films.flatMap((film) => film.jobs.map((job) => ({ ...job, filmId: film.id, filmTitle: film.title })))
+  // Separate preview queries can observe the same film across a status transition.
+  const distinctFilms = new Map(films.map((film) => [film.id, film]));
+  const jobs = [...distinctFilms.values()].flatMap((film) => film.jobs.map((job) => ({ ...job, filmId: film.id, filmTitle: film.title })))
     .sort((first, second) => second.id - first.id);
   return (
     <section aria-labelledby="activity-title" className="studio-dashboard-panel">
