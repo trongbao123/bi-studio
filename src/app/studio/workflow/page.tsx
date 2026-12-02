@@ -31,7 +31,7 @@ export default function WorkflowPage({ searchParams }: PageProps<"/studio/workfl
   </div>;
 }
 
-async function WorkflowConfiguration({ searchParams }: PageProps<"/studio/workflow">) {
+async function WorkflowConfiguration({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
   await connection();
   const [overrides, thresholds, settings, params] = await Promise.all([
     readWorkforceOverrides(),
