@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import postgres from "postgres";
 
-const { TIMELINE_TEST_URL, TIMELINE_TEST_DATABASE_URL, TIMELINE_TEST_MEDIA, TIMELINE_TEST_CHROME, TIMELINE_TEST_AUTH } = process.env;
+const { TIMELINE_TEST_URL, TIMELINE_TEST_DATABASE_URL, TIMELINE_TEST_MEDIA, TIMELINE_TEST_SCENE, TIMELINE_TEST_CHROME, TIMELINE_TEST_AUTH } = process.env;
 const url = new URL(TIMELINE_TEST_URL);
 const database = new URL(TIMELINE_TEST_DATABASE_URL);
 const loopback = new Set(["127.0.0.1", "localhost"]);
@@ -22,6 +22,7 @@ try {
     extraHTTPHeaders: { Authorization: `Basic ${Buffer.from(TIMELINE_TEST_AUTH).toString("base64")}` },
   });
   await page.route("**/api/live", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/long-img-*.jpg?*", (route) => route.fulfill({ path: TIMELINE_TEST_SCENE, contentType: "image/jpeg" }));
   await page.route("**/long.mp4?*", (route) => route.fulfill({ body: media, contentType: "video/mp4" }));
   await page.goto(url.href);
   const assistant = page.getByRole("region", { name: "AI Editing Assistant" });
@@ -54,8 +55,10 @@ try {
 
   for (const width of [1024, 1152, 1279, 1440]) {
     await page.setViewportSize({ width, height: 940 });
-    await page.reload();
+    await page.goto("about:blank");
+    await page.goto(url.href);
     await page.getByRole("heading", { name: "Timeline", exact: true }).waitFor();
+    await page.getByRole("img", { name: "Ảnh nguồn cảnh 1" }).waitFor();
     const geometry = await page.evaluate(() => {
       const rect = (id) => document.getElementById(id).getBoundingClientRect();
       const preview = document.querySelector('section[aria-label="Xem bản xuất"]').getBoundingClientRect();
