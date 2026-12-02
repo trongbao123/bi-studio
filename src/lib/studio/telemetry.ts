@@ -127,9 +127,14 @@ export async function loadStudioMonitor() {
   return { active, attempts, renderCounts, usage, cli, failures, limit: MONITOR_LIMIT };
 }
 
-export function loadWorkforceEvents() {
-  return db().select(attemptFields).from(crewJobs)
+export async function loadWorkforceEvents() {
+  // A queued or long-running attempt may change outside the visible console window.
+  const counts = db().select({ role: crewJobs.role, status: crewJobs.status, total: count(), latest: sql<number>`max(${crewJobs.id})` })
+    .from(crewJobs).groupBy(crewJobs.role, crewJobs.status).orderBy(crewJobs.role, crewJobs.status);
+  const recent = db().select(attemptFields).from(crewJobs)
     .orderBy(sql`greatest(${crewJobs.finishedAt}, ${crewJobs.startedAt}) desc nulls last`, desc(crewJobs.id)).limit(JOB_PAGE_SIZE);
+  const [events, states] = await Promise.all([recent, counts]);
+  return { events, states };
 }
 
 export type StudioScope = { view: "tasks" | "monitor" | "workforce" } & TaskBoardQuery;

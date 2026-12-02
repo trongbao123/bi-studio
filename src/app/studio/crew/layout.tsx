@@ -9,8 +9,10 @@ import { loadWorkforceEvents, snapshotFingerprint } from "@/lib/studio/telemetry
 
 async function ActivityConsole() {
   await connection();
-  const events = await loadWorkforceEvents();
-  return <WorkforceConsole connection={<StudioTelemetry view="workforce" fingerprint={snapshotFingerprint(events)} />}>
+  const snapshot = await loadWorkforceEvents().catch(() => null);
+  if (!snapshot) return <WorkforceConsole connection={<StudioTelemetry view="workforce" fingerprint="" />}><p role="alert">Không đọc được nhật ký. Kết nối sẽ tự thử lại.</p></WorkforceConsole>;
+  const { events } = snapshot;
+  return <WorkforceConsole connection={<StudioTelemetry view="workforce" fingerprint={snapshotFingerprint(snapshot)} />}>
     {events.length ? <ul>{events.map(event => {
       const at = event.finishedAt ?? event.startedAt;
       return <li key={event.id}>
