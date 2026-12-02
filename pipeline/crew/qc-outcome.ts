@@ -51,6 +51,17 @@ export function qcDecisionStatus(decision: QcDecision): QcKeptStatus {
   return QC_DECISION_STATUS[decision];
 }
 
+/**
+ * Quyết định QC có CHẶN hoàn tất video không (§8.4 review round 1 #2): `held`/`reject` là video thật sự
+ * có vấn đề (QC máy trượt hết vòng sửa, hoặc điểm quá thấp) — giữ lại, KHÔNG chạy tiếp bước hoàn tất
+ * (meta/thumbnail/ghi công). `publish`/`approval` đều là video ĐÃ ĐẠT QC (approval chỉ chờ chủ kênh bấm
+ * duyệt vì chính sách `hybrid`/`approve`, không phải vì video có lỗi) — PHẢI hoàn tất đầy đủ như `publish`,
+ * chỉ khác ở việc có tự đăng hay không (`qcDecisionStatus`/`autoPublishEligible` lo phần đó).
+ */
+export function qcBlocksFinish(decision: QcDecision): boolean {
+  return decision === "held" || decision === "reject";
+}
+
 /** Cảnh báo Telegram khi QC AI chưa xem hết video (hết quota giữa chừng) — `null` nếu đã xem đủ (coverage = 1). */
 export function qcCoverageWarning(videoId: number, aiCoverage: number): string | null {
   return aiCoverage < 1 ? `⚠️ Video #${videoId} chưa được Gemini xem (QC AI) — ${(aiCoverage * PERCENT_SCALE).toFixed(0)}% cửa sổ đã soát.` : null;

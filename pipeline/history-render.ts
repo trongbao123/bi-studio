@@ -16,6 +16,7 @@ import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
 import { memoizeAsync, pool } from "./ffmpeg";
+import { qcBlocksFinish } from "./crew/qc-outcome";
 import { assembleHistoryVideo } from "./history-revision";
 import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
 import { loadNarrators } from "./tts-narrators";
@@ -158,7 +159,7 @@ function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJo
   };
 }
 
-/** Video không qua soát QC — giữ lại, không đăng. */
+/** Video QC `held`/`reject` (§8.4 — xem `qcBlocksFinish`) — giữ lại, KHÔNG hoàn tất meta/thumbnail/đăng. */
 export class HistoryQcError extends Error {
   constructor(readonly problems: string[]) {
     super(`Video chưa đạt kiểm tra:\n- ${problems.join("\n- ")}`);
@@ -167,9 +168,12 @@ export class HistoryQcError extends Error {
 
 /**
  * Dựng trọn video lịch sử cho `videoId`: giọng đọc → Claude đạo diễn → dựng từng cảnh (tự lùi cấp) →
- * mở đầu trailer → nối, đốt phụ đề, trộn tiếng → soát QC → cất vào release. Không đạt QC thì vẫn cất
- * file lại nhưng ném HistoryQcError (không đăng). `images`/`musicFiles`: để bên gọi (historyauto) ghi công
- * và chọn ảnh thumbnail — không phải vẽ lại hay tính lại gì ở đây.
+ * mở đầu trailer → nối, đốt phụ đề, trộn tiếng → soát QC → cất vào release. QC `held`/`reject` (chưa đạt
+ * thật) vẫn cất file lại nhưng ném `HistoryQcError` (không hoàn tất meta/thumbnail/đăng). QC `approval`
+ * (ĐÃ đạt, chỉ chờ chủ kênh bấm duyệt vì chính sách hybrid/approve — review round 1 #2: KHÔNG phải lỗi)
+ * trả về bình thường như `publish`, để bên gọi (`historyAutoStep`) chạy `finishHistoryVideo` đầy đủ —
+ * `autoPublishEligible` (đọc `videos.qc.decision`) tự chặn KHÔNG tự đăng, không cần chặn ở đây.
+ * `images`/`musicFiles`: để bên gọi ghi công và chọn ảnh thumbnail — không phải vẽ lại hay tính lại gì ở đây.
  */
 export async function renderHistoryVideo(videoId: number): Promise<{ file: string; credits: string; seconds: number; images: ArtImage[]; musicFiles: string[] }> {
   await loadSecrets(true);
@@ -178,25 +182,34 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   if (!chapter.dossier) throw new Error(`Chương #${chapter.id} chưa gom hồ sơ tư liệu`);
   const dir = path.resolve(".render", `history-${videoId}`);
   await mkdir(dir, { recursive: true });
-  // Chủ kênh "Trả lại" (returnVideo, Task 12): ghi chú đi kèm chỉ dùng MỘT lần cho lượt dựng này — xoá khỏi
-  // meta ngay (không chờ tới lúc ghi meta cuối, vì `finishHistoryVideo` spread nguyên `v.meta` vào meta mới).
+  // Chủ kênh "Trả lại" (returnVideo, Task 12): ghi chú đi kèm chỉ dùng MỘT lần. CHỈ đọc ở đây — xoá SAU khi
+  // vòng sửa đã chạy xong (review round 1 minor: xoá trước khi dựng thì job chết giữa chừng (mạng, hết quota,
+  // crash máy chạy nhiều giờ) mất luôn ghi chú, video về lại `queued` mà không còn lý do bị trả).
   const [before] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
   const returnNote = before?.meta?.qcReturn?.note;
-  if (returnNote) {
-    const rest = { ...before!.meta! };
-    delete rest.qcReturn;
-    await db().update(videos).set({ meta: rest }).where(eq(videos.id, videoId));
-  }
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
   await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, updatedAt: new Date() }).where(eq(videos.id, videoId));
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
   const track = new Tracker(videoId);
   try {
-    return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
+    const made = await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
+    if (returnNote) await clearQcReturnNote(videoId);
+    return made;
   } catch (e) {
     await track.fail(e instanceof Error ? e.message : String(e));
     throw e;
   }
+}
+
+/** Xoá `meta.qcReturn` SAU khi vòng sửa đã đọc xong ghi chú (xem TSDoc `renderHistoryVideo`) — đọc lại `meta`
+ * tại chỗ (không dùng bản đọc trước khi render) vì `assembleHistoryVideo`/`resolveHistoryMeta` có thể đã ghi
+ * `meta` mới trong lúc dựng (vd `historyCredits`), xoá đè lên bản cũ sẽ mất dữ liệu đó. */
+async function clearQcReturnNote(videoId: number): Promise<void> {
+  const [row] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
+  if (!row?.meta?.qcReturn) return;
+  const rest = { ...row.meta };
+  delete rest.qcReturn;
+  await db().update(videos).set({ meta: rest }).where(eq(videos.id, videoId));
 }
 
 type ChapterRow = NonNullable<Awaited<ReturnType<typeof loadHistoryChapter>>>;
@@ -357,8 +370,8 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.finish("images");
   track.start("video");
 
-  const { file, measured, problems } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote });
-  if (problems.length) throw new HistoryQcError(problems);
+  const { file, measured, problems, decision } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote });
+  if (qcBlocksFinish(decision)) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);
   track.finish("video");

@@ -49,10 +49,14 @@ export type CardStyle = { camera?: EdlShot["camera"]; grade?: Grade };
 export function cardFilterGraph(shot: Shot, style: CardStyle = {}): string {
   const seconds = Math.max(0.5, shot.end - shot.start);
   const title = shot.title?.trim() ?? "";
-  const parts = [`color=c=${PAPER}:s=${CARD_W}x${CARD_H}:d=${seconds}:r=${CARD_FPS}`, "noise=alls=6:allf=t"];
+  const paper = `color=c=${PAPER}:s=${CARD_W}x${CARD_H}:d=${seconds}:r=${CARD_FPS},noise=alls=6:allf=t`;
+  const parts = [paper];
   if (title) {
+    const brush = `color=c=${BRUSH}:s=${BRUSH_W}x${BRUSH_H}:d=${seconds}:r=${CARD_FPS},format=yuva444p`;
+    // GEQ cung cấp thời gian theo khung để quét alpha trong phạm vi vệt cọ.
+    const reveal = `geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='235*lt(X,W*min(1,T/${BRUSH_SWEEP_SECONDS}))'`;
+    parts[0] = `${paper}[paper];${brush},${reveal}[brush];[paper][brush]overlay=x=(W-w)/2:y=H/2-70`;
     parts.push(
-      `drawbox=x=(iw-${BRUSH_W})/2:y=ih/2-70:w='${BRUSH_W}*min(1,t/${BRUSH_SWEEP_SECONDS})':h=${BRUSH_H}:color=${BRUSH}@0.92:t=fill`,
       `drawtext=fontfile='${filterPath(FONT_SERIF)}':text='${escapeText(title)}':fontsize=${cardTitleSize(title)}:fontcolor=${TITLE_COLOR}:x=(w-tw)/2:y=h/2-text_h/2-10:alpha='min(1,max(0,(t-${TITLE_IN})/${FADE_SECONDS}))'`,
     );
   }

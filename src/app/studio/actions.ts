@@ -67,6 +67,7 @@ function emptyQc(): VideoQc {
  */
 export async function approveVideo(videoId: number): Promise<ActionState> {
   return attempt(async () => {
+    if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
     const [v] = await db().select({ qc: videos.qc }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
     const qc: VideoQc = { ...(v.qc ?? emptyQc()), decision: "publish" };
@@ -87,6 +88,7 @@ export async function approveVideo(videoId: number): Promise<ActionState> {
       throw e;
     }
     revalidatePath("/videos", "layout");
+    revalidatePath("/studio");
     return "Đã duyệt — đang đăng lên YouTube…";
   });
 }
@@ -99,7 +101,8 @@ export async function approveVideo(videoId: number): Promise<ActionState> {
  */
 export async function returnVideo(videoId: number, note: string): Promise<ActionState> {
   return attempt(async () => {
-    const trimmed = note.trim();
+    if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
+    const trimmed = typeof note === "string" ? note.trim() : "";
     if (!trimmed) throw new Error("Cần ghi chú lý do trả lại.");
     const [v] = await db().select({ qc: videos.qc, meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
@@ -117,6 +120,7 @@ export async function returnVideo(videoId: number, note: string): Promise<Action
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không trả lại được: video không ở hàng chờ duyệt/giữ lại.");
     revalidatePath("/videos", "layout");
+    revalidatePath("/studio");
     return "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
   });
 }

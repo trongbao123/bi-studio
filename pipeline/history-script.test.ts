@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ArtImage } from "./scene-art";
 import {
-  countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER, parseChapterRef, pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, type HistoryQueueRow,
+  AWAITING_APPROVAL_REMINDER_THRESHOLD, awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER, parseChapterRef,
+  pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, type HistoryQueueRow,
 } from "./history-script";
 
 const art = (o: Partial<ArtImage> = {}): ArtImage => ({ file: "a.jpg", title: "File:A.jpg", url: "u", license: "Public domain", artist: "X", synthetic: false, ...o });
@@ -65,6 +66,14 @@ describe("đếm kho video lịch sử (mọi trạng thái chưa phát xong, KH
     expect(countHistoryBacklog([row({ status: "failed" })], now)).toBe(0);
   });
 
+  it("video held (QC giữ lại, §8.4 Task 12) tính NHƯ failed — không tính vào kho (chết, chờ chủ kênh xem tay)", () => {
+    expect(countHistoryBacklog([row({ status: "held" })], now)).toBe(0);
+  });
+
+  it("video awaiting_approval (chờ duyệt) VẪN tính vào kho — đã dựng xong thật, chỉ chưa đăng", () => {
+    expect(countHistoryBacklog([row({ status: "awaiting_approval" })], now)).toBe(1);
+  });
+
   it("video đã publishAt qua rồi (đã phát xong) không tính vào kho", () => {
     expect(countHistoryBacklog([row({ status: "published", publishAt: new Date("2026-11-20T00:00:00Z") })], now)).toBe(0);
   });
@@ -80,6 +89,22 @@ describe("đếm kho video lịch sử (mọi trạng thái chưa phát xong, KH
   it("HISTORY_BUFFER là ngưỡng dương nhỏ (không tích kho lớn — mỗi lượt dựng tới 4,5 giờ)", () => {
     expect(HISTORY_BUFFER).toBeGreaterThan(0);
     expect(HISTORY_BUFFER).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("nhắc Telegram khi dồn video chờ duyệt (§8.4 Task 12 review round 1 #3)", () => {
+  it("countAwaitingApproval: chỉ đếm status awaiting_approval, bỏ qua trạng thái khác", () => {
+    expect(countAwaitingApproval([row({ status: "awaiting_approval" }), row({ status: "held" }), row({ status: "awaiting_approval" }), row({ status: "ready" })])).toBe(2);
+  });
+
+  it("dưới ngưỡng → null (không nhắc)", () => {
+    expect(awaitingApprovalReminder("Bộ X", AWAITING_APPROVAL_REMINDER_THRESHOLD - 1)).toBeNull();
+  });
+
+  it("đúng/vượt ngưỡng → câu nhắc có tên bộ + số lượng", () => {
+    const msg = awaitingApprovalReminder("Bộ X", AWAITING_APPROVAL_REMINDER_THRESHOLD);
+    expect(msg).toContain("Bộ X");
+    expect(msg).toContain(String(AWAITING_APPROVAL_REMINDER_THRESHOLD));
   });
 });
 

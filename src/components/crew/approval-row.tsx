@@ -1,11 +1,16 @@
+"use client";
+
 import Link from "next/link";
+import { useState, useTransition } from "react";
+import type { ActionState } from "@/app/actions";
+import { approveVideo, returnVideo } from "@/app/studio/actions";
 import type { VideoWithQc } from "@/lib/crew/queries";
 
-/** Lý do 2 nút Duyệt/Trả về bị khoá — `approveVideo`/`returnVideo` (spec §8.4) do Task 12 viết, chưa có ở task này. */
-const APPROVAL_ACTIONS_TOOLTIP = "Sắp có — nút Duyệt/Trả về cần server action của Task 12.";
-
-/** Một dòng video trong hàng Chờ duyệt (Command Center `/studio`, spec §10) — nút Duyệt/Trả về tạm khoá chờ Task 12. */
 export function ApprovalRow({ video }: { video: VideoWithQc }) {
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<ActionState>({});
+  const [showReturnForm, setShowReturnForm] = useState(false);
+
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
       <span className="min-w-0">
@@ -17,13 +22,26 @@ export function ApprovalRow({ video }: { video: VideoWithQc }) {
         </span>
       </span>
       <span className="flex shrink-0 gap-2">
-        <button type="button" disabled title={APPROVAL_ACTIONS_TOOLTIP} className="btn-primary !px-3 !py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50">
-          Duyệt
+        <button type="button" disabled={pending} onClick={() => startTransition(async () => {
+          setResult(await approveVideo(video.id));
+        })} className="btn-primary !px-3 !py-1.5 text-xs">
+          Duyệt đăng
         </button>
-        <button type="button" disabled title={APPROVAL_ACTIONS_TOOLTIP} className="btn-secondary !px-3 !py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={pending} aria-expanded={showReturnForm}
+          onClick={() => setShowReturnForm(!showReturnForm)} className="btn-secondary !px-3 !py-1.5 text-xs">
           Trả về
         </button>
       </span>
+      {showReturnForm && (
+        <form className="flex w-full flex-wrap gap-2" action={(form) => {
+          const note = String(form.get("note") ?? "");
+          startTransition(async () => setResult(await returnVideo(video.id, note)));
+        }}>
+          <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại" required disabled={pending} />
+          <button type="submit" className="btn-secondary" disabled={pending}>Gửi ghi chú</button>
+        </form>
+      )}
+      {result.error && <p role="alert" className="w-full text-sm">{result.error}</p>}
     </li>
   );
 }

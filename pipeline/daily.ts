@@ -19,7 +19,7 @@ import { runResearch } from "./crew/research-job";
 import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
 import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
-import { countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
+import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 
@@ -259,6 +259,10 @@ async function dispatchHistoryJobs() {
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .where(eq(chapters.seriesId, s.id));
     const backlog = countHistoryBacklog(rows);
+    // Kho đầy TOÀN "chờ duyệt" (không phải đang dựng) thì im lặng không dispatch thêm cũng vô nghĩa với chủ
+    // kênh — nhắc Telegram để họ vào Studio duyệt/trả lại, kho mới trống ra cho job tự động làm tiếp.
+    const reminder = awaitingApprovalReminder(s.title, countAwaitingApproval(rows));
+    if (reminder) await notify(reminder);
     if (!shouldDispatchHistoryAuto(backlog)) {
       console.log(`  ${s.title}: đủ kho (${backlog}/${HISTORY_BUFFER}) — chưa dispatch thêm`);
       continue;

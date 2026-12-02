@@ -184,16 +184,33 @@ export function pickHistoryVideoToRebuild(rows: Pick<HistoryQueueRow, "id" | "st
 
 /**
  * Kho video của bộ đang "có trong hệ thống, chưa phát xong" (đếm như `writeSeries` đếm kho chuyện đời/tiên hiệp):
- * mọi trạng thái trừ `failed`, chưa tới giờ phát (hoặc chưa có lịch), không phải bản gộp. KHÔNG dùng status
+ * mọi trạng thái trừ `failed`/`held`, chưa tới giờ phát (hoặc chưa có lịch), không phải bản gộp. KHÔNG dùng status
  * `ready` đơn thuần — `ready` chỉ tồn tại vài giây tới lúc đăng xong rồi chuyển `published`, đếm theo `ready`
- * luôn ra 0 và daily dispatch dư job lịch sử mỗi ngày.
+ * luôn ra 0 và daily dispatch dư job lịch sử mỗi ngày. `held` (QC giữ lại, §8.4 Task 12) tính NHƯ `failed`
+ * (video chết, chờ chủ kênh xem tay) — không được, để nó chặn job tự động viết/dựng đề tài mới mãi.
+ * `awaiting_approval` (chờ chủ kênh duyệt) VẪN tính vào kho — video đó đã dựng xong thật, chỉ chưa đăng.
  */
 export function countHistoryBacklog(rows: Pick<HistoryQueueRow, "status" | "publishAt" | "meta">[], now = new Date()): number {
-  return rows.filter((v) => v.status !== "failed" && !v.meta?.compilation && (!v.publishAt || v.publishAt > now)).length;
+  return rows.filter((v) => v.status !== "failed" && v.status !== "held" && !v.meta?.compilation && (!v.publishAt || v.publishAt > now)).length;
 }
 
 /** Kho video lịch sử (mọi trạng thái chưa phát xong) trước khi ngưng viết/dựng thêm — mỗi lượt dựng tới 4,5 giờ, không cần tích nhiều. */
 export const HISTORY_BUFFER = 2;
+
+/** Từ ngần này video `awaiting_approval` dồn lại cho MỘT bộ, daily nhắc Telegram chủ kênh thay vì để kho đầy
+ * mà job tự động im lặng không dựng/đăng thêm được (§8.4 Task 12 review round 1 #3). */
+export const AWAITING_APPROVAL_REMINDER_THRESHOLD = 3;
+
+/** Số video đang `awaiting_approval` của một bộ — dùng để quyết định có cần nhắc Telegram không (`awaitingApprovalReminder`). */
+export function countAwaitingApproval(rows: Pick<HistoryQueueRow, "status">[]): number {
+  return rows.filter((v) => v.status === "awaiting_approval").length;
+}
+
+/** Nhắc Telegram khi một bộ dồn ≥ `AWAITING_APPROVAL_REMINDER_THRESHOLD` video chờ duyệt — `null` nếu chưa tới ngưỡng. */
+export function awaitingApprovalReminder(seriesTitle: string, awaitingApprovalCount: number): string | null {
+  if (awaitingApprovalCount < AWAITING_APPROVAL_REMINDER_THRESHOLD) return null;
+  return `⏳ ${seriesTitle}: ${awaitingApprovalCount} video đang chờ duyệt — vào Studio duyệt/trả lại để kho không đầy.`;
+}
 
 /** Giữ chỗ nguyên tử cho `historyauto` — hai job cùng gọi lệnh này (vd daily dispatch trễ) không bao giờ dựng trùng một video. */
 async function claimHistoryVideo(videoId: number): Promise<boolean> {

@@ -106,9 +106,9 @@ describe("quotaWarningsOf", () => {
     expect(warnings[0]).toContain("QC AI bị skip");
   });
 
-  it("Kaggle GPU dùng trên 90% → 1 dòng cảnh báo GPU", () => {
+  it("Kaggle GPU dùng trên 70% → 1 dòng cảnh báo GPU", () => {
     const stats = crewStats([]);
-    const warnings = quotaWarningsOf(stats, 0.95);
+    const warnings = quotaWarningsOf(stats, 0.71);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("Kaggle GPU");
   });
@@ -116,6 +116,6 @@ describe("quotaWarningsOf", () => {
   it("cả 2 vượt ngưỡng → 2 dòng cảnh báo", () => {
     const jobs = [job({ role: "qc", status: "done", startedAt: new Date() }), job({ role: "qc", status: "skipped", startedAt: new Date() })];
     const stats = crewStats(jobs);
-    expect(quotaWarningsOf(stats, 0.95)).toHaveLength(2);
+    expect(quotaWarningsOf(stats, 0.71)).toHaveLength(2);
   });
 });

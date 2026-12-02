@@ -2,12 +2,8 @@
  * Dữ liệu cho Command Center (`/studio`) — gộp `crew_jobs`/`videos`/`app_settings` thành những gì trang cần
  * hiện: ai đang làm vai gì, hàng Chờ duyệt, nút thắt tuần, bản tin ngày. Phần gom dữ liệu thuần (không DB) tách
  * riêng để test được (`queries.test.ts`); phần còn lại gọi DB qua Drizzle, theo đúng khuôn `pipeline/crew.ts`.
- *
- * "Chờ duyệt" tạm lấy từ `videos.status = "failed"` có `error` bắt đầu bằng `"QC: approval"` (định dạng
- * `qcSummaryText`, `pipeline/crew/qc-outcome.ts`) — Task 12 sẽ thêm trạng thái "chờ duyệt" thật vào enum
- * `video_status`; khi đó chỉ cần đổi lại truy vấn trong `awaitingApprovalVideos`, không đổi chữ ký `crewNow`.
  */
-import { and, count, desc, eq, gte, like, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, videos, series, type CrewJob } from "@/db/schema";
 import { DAILY_BRIEF_KEY, recentJobsWithLeadTimeHistory } from "@/../pipeline/crew/daily-brief";
@@ -22,7 +18,7 @@ const STATS_WINDOW_DAYS = 7;
 /** QC AI bị skip quá ngưỡng này trong `STATS_WINDOW_DAYS` ngày → cảnh báo đỏ (spec §8.2). */
 const AI_QC_SKIP_WARNING_RATIO = 0.3;
 /** Kaggle GPU tuần đã dùng quá tỉ lệ này → cảnh báo (spec §8.2: thứ tự ưu tiên quota, tránh hết GPU giữa job render). */
-const KAGGLE_GPU_WARNING_RATIO = 0.9;
+const KAGGLE_GPU_WARNING_RATIO = 0.7;
 const PERCENT_SCALE = 100;
 /** Hàng "Chờ duyệt" hiện tối đa bấy nhiêu video — tránh Command Center dài vô hạn khi tồn đọng nhiều. */
 const AWAITING_APPROVAL_LIMIT = 20;
@@ -31,8 +27,7 @@ const ROLE_RECENT_JOBS_LIMIT = 20;
 
 const QC_PREFIX = "QC: ";
 /** Tiền tố `videos.error` ứng với quyết định QC (`qcSummaryText`) — dùng để lọc theo bucket mà không cần parse toàn chuỗi. */
-const QC_DECISION_PREFIX: Record<"approval" | "held" | "reject", string> = {
-  approval: `${QC_PREFIX}approval`,
+const QC_DECISION_PREFIX: Record<"held" | "reject", string> = {
   held: `${QC_PREFIX}held`,
   reject: `${QC_PREFIX}reject`,
 };
@@ -117,32 +112,41 @@ async function queuedVideoCount(): Promise<number> {
   return row?.n ?? 0;
 }
 
-type VideoErrorRow = { id: number; title: string; channel: string; error: string | null };
-
-async function videosByErrorPrefix(prefix: string): Promise<VideoErrorRow[]> {
-  return db()
-    .select({ id: videos.id, title: chapters.title, channel: series.channel, error: videos.error })
+async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
+  const rows = await db()
+    .select({
+      id: videos.id,
+      title: chapters.title,
+      channel: series.channel,
+      error: videos.error,
+      qc: videos.qc,
+    })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(videos.status, "failed"), like(videos.error, `${prefix}%`)));
-}
+    .where(eq(videos.status, "awaiting_approval"));
 
-async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
-  const rows = await videosByErrorPrefix(QC_DECISION_PREFIX.approval);
-  const list = rows.map((row) => ({ id: row.id, title: row.title, channel: row.channel, error: row.error ?? "", score: parseQcScoreFromError(row.error ?? "") }));
-  return sortAwaitingApproval(list).slice(0, AWAITING_APPROVAL_LIMIT);
+  return sortAwaitingApproval(rows.map(({ qc, error, ...video }) => ({
+    ...video,
+    error: error ?? "",
+    score: qc?.score ?? null,
+  }))).slice(0, AWAITING_APPROVAL_LIMIT);
 }
 
 /** Đếm `held` (giữ lại, có thể còn xem xét) và `reject` (QC từ chối hẳn) riêng — 1 câu SQL, không kéo hàng về rồi đếm trong JS. */
 async function heldVideoCounts(): Promise<HeldCounts> {
   const [row] = await db()
     .select({
-      held: sql<number>`count(*) filter (where ${videos.error} like ${`${QC_DECISION_PREFIX.held}%`})`.mapWith(Number),
-      reject: sql<number>`count(*) filter (where ${videos.error} like ${`${QC_DECISION_PREFIX.reject}%`})`.mapWith(Number),
+      held: sql<number>`count(*) filter (where
+        (${videos.status} = 'held' and ${videos.qc}->>'decision' is distinct from 'reject')
+        or (${videos.status} = 'failed' and ${videos.error} like ${`${QC_DECISION_PREFIX.held}%`})
+      )`.mapWith(Number),
+      reject: sql<number>`count(*) filter (where
+        (${videos.status} = 'held' and ${videos.qc}->>'decision' = 'reject')
+        or (${videos.status} = 'failed' and ${videos.error} like ${`${QC_DECISION_PREFIX.reject}%`})
+      )`.mapWith(Number),
     })
-    .from(videos)
-    .where(eq(videos.status, "failed"));
+    .from(videos);
   return row ?? { held: 0, reject: 0 };
 }
 
