@@ -258,7 +258,7 @@ export async function fetchProgress(slug: string): Promise<I2vProgressState | nu
   }
 }
 
-export async function startI2v(o: { videoId: number; dir: string; jobs: (ClipJob & { file: string })[]; model?: ModelSpec; events?: I2vEvents }): Promise<{ session: I2vSession } | { error: string }> {
+export async function startI2v(o: { videoId: number; dir: string; jobs: (ClipJob & { file: string })[]; model?: ModelSpec; events?: I2vEvents; timeoutMinutes?: number }): Promise<{ session: I2vSession } | { error: string }> {
   const auth = kaggleAuth();
   if (!auth) return { error: "Thiếu KAGGLE_API_TOKEN / KAGGLE_USERNAME" };
   const stamp = Date.now();
@@ -273,7 +273,11 @@ export async function startI2v(o: { videoId: number; dir: string; jobs: (ClipJob
       title: datasetSlug,
       files: datasetFiles({ name: "manifest.json", path: manifestFile }, o.jobs),
     });
-    const kernelUrl = await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug });
+    const kernelUrl = await pushKernel(auth, {
+      slug: kernelSlug, title: kernelSlug, datasetSlug,
+      timeoutMinutes: o.timeoutMinutes,
+      retry: o.timeoutMinutes ? { tries: 1 } : undefined,
+    });
     o.events?.stage?.("queued", kernelUrl);
     return { session: { kernelSlug, datasetSlug, kernelUrl, startedAt: Date.now(), ids: o.jobs.map((j) => j.id) } };
   } catch (e) {
@@ -314,7 +318,7 @@ export async function finishI2v(o: { session: I2vSession; dir: string; deadline:
       await sleep(POLL_MS);
     }
     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
-    if (phase !== "done" && phase !== "failed") return empty(`Kaggle quá hạn chờ (${KERNEL_TIMEOUT_MINUTES} phút) — dùng ảnh tĩnh`, session.kernelUrl, gpuSeconds);
+    if (phase !== "done" && phase !== "failed") return empty(`Kaggle quá hạn chờ (${Math.round((o.deadline - session.startedAt) / MS_PER_MINUTE)} phút) — dùng ảnh tĩnh`, session.kernelUrl, gpuSeconds);
 
     const out = await kernelOutput(auth, session.kernelSlug);
     const results = parseClipLog(out.log);
@@ -357,8 +361,8 @@ async function modelOf(out: KernelOutput): Promise<string | null> {
 }
 
 /** Đẩy + chờ + tải trong một lần (CLI kaggle-test). */
-export async function runI2v(o: { videoId: number; dir: string; jobs: (ClipJob & { file: string })[]; model?: ModelSpec; events?: I2vEvents }): Promise<I2vOutcome> {
+export async function runI2v(o: { videoId: number; dir: string; jobs: (ClipJob & { file: string })[]; model?: ModelSpec; events?: I2vEvents; timeoutMinutes?: number }): Promise<I2vOutcome> {
   const started = await startI2v(o);
   if ("error" in started) return empty(started.error);
-  return finishI2v({ session: started.session, dir: o.dir, deadline: started.session.startedAt + KERNEL_TIMEOUT_MINUTES * 60_000, events: o.events });
+  return finishI2v({ session: started.session, dir: o.dir, deadline: started.session.startedAt + (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * MS_PER_MINUTE, events: o.events });
 }

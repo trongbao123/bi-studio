@@ -12,9 +12,14 @@ import type { Narration, Quality } from "./render";
  * này, chỉ cộng thêm bộ đếm) để test "chỉ nhóm chứa shot đổi được dựng lại" đếm được số lượt mã hoá thật, không
  * phải đoán qua thời gian tường (review Task 11b round 2 I3 — benchmark round 1 dùng wall-clock bị nhiễu). */
 let ffmpegCallCount = 0;
+const actorClipInputs: string[] = [];
 vi.mock("./ffmpeg", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ffmpeg")>();
-  return { ...actual, ffmpeg: async (args: string[]) => { ffmpegCallCount++; return actual.ffmpeg(args); } };
+  return { ...actual, ffmpeg: async (args: string[]) => {
+    ffmpegCallCount++;
+    actorClipInputs.push(...args.filter((arg) => arg.endsWith("artist-motion.mp4")));
+    return actual.ffmpeg(args);
+  } };
 });
 
 // Máy Windows cục bộ: libass + đường dẫn tuyệt đối có ổ đĩa (`C:\...`) đôi khi làm filter `ass` của ffmpeg đọc
@@ -168,6 +173,25 @@ describe("makeLifeRerender — dựng lại CHỈ nhóm chứa ảnh vá (lấy 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
   });
+
+  it("giữ clip Video Artist khi QC vá một cảnh khác cùng nhóm", async () => {
+    const motionClip = path.join(dir, "artist-motion.mp4");
+    await ffmpeg(["-f", "lavfi", "-i", "color=yellow:s=32x32:r=5:d=1", "-c:v", "libx264", motionClip]);
+    actorClipInputs.length = 0;
+    const { rerender, dispose } = makeLifeRerender({
+      dir, name: "long", file: round0, narration, scenes, actions, w: 32, h: 32, fontSize: 10, marginV: 2,
+      shotSeconds: 6, quality: TINY_QUALITY, imgOf: (i) => path.join(dir, `long-img-${i}.jpg`),
+      motionClips: new Map([[0, motionClip]]),
+    });
+    try {
+      const edl = defaultEdl(lifeDirectorShots(scenes), "chuyen-doi");
+      edl.shots[0].emphasis = ["hero_clip"];
+      await rerender(["s0001"], edl);
+      expect(actorClipInputs).toEqual([motionClip]);
+    } finally {
+      await dispose();
+    }
+  }, REAL_FFMPEG_TEST_TIMEOUT_MS);
 
   it(
     "vá ảnh 1 → chỉ nhóm 1 dựng lại bằng CPU, nhóm 0/2 trích từ vòng 0 (seek, không giải mã cả video), tổng thời lượng giữ nguyên, file vòng khác nhau",

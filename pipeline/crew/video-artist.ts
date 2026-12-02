@@ -1,46 +1,94 @@
-import { mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Edl } from "@/lib/crew/edl";
+import { duration } from "../ffmpeg";
 import { prepareClipImage } from "../i2v";
-import { motionPrompt } from "../i2v-plan";
+import { buildManifest, motionPrompt } from "../i2v-plan";
 import { gpuQuota, kaggleAuth, runI2v } from "../kaggle";
 import type { CrewFrame } from "./colorist";
 
-type VideoArtistInput = {
-  edl: Edl;
-  limit: number;
-  frames: CrewFrame[];
-  videoId: number;
-  dir: string;
-};
+type VideoArtistInput = { edl: Edl; limit: number; frames: CrewFrame[]; videoId: number; dir: string };
+type ArtistClip = { shotId: string; source: string; cached: string };
 
+const SECONDS_PER_MINUTE = 60;
+const ARTIST_TIMEOUT_MINUTES = 20;
 const ESTIMATED_SECONDS_PER_CLIP = 90;
-const AMBIENT_MOTION = "Subtle movement of existing fabric, foliage or light where visible, stable framing, preserve faces and composition";
+const ESTIMATED_STARTUP_SECONDS = 300;
+const MAX_BATCH_CLIPS = Math.floor((ARTIST_TIMEOUT_MINUTES * SECONDS_PER_MINUTE - ESTIMATED_STARTUP_SECONDS) / ESTIMATED_SECONDS_PER_CLIP);
+const REQUIRED_CLIP_SECONDS = 2;
+const AMBIENT_MOTION = motionPrompt("Subtle movement of existing fabric, foliage or light where visible, stable framing, preserve faces and composition");
 
-/** Generate motion only for marked shots with existing stills and available GPU capacity. */
+async function validClip(file: string): Promise<boolean> {
+  if (!(await stat(file).then((entry) => entry.isFile() && entry.size > 0, () => false))) return false;
+  return duration(file).then((seconds) => Number.isFinite(seconds) && seconds >= REQUIRED_CLIP_SECONDS, () => false);
+}
+
+async function prepareArtistClips(frames: CrewFrame[], stage: string, cacheDir: string): Promise<ArtistClip[]> {
+  const manifest = buildManifest([{ id: 0, image: "still.jpg", prompt: AMBIENT_MOTION }]);
+  const kernel = await readFile(path.join(process.cwd(), "kaggle/i2v/run.py"));
+  const config = createHash("sha256").update(JSON.stringify(manifest)).update(kernel);
+  const prepared: ArtistClip[] = [];
+  for (const [index, { shotId, jpg }] of frames.entries()) {
+    const source = path.join(stage, `still-${index}.jpg`);
+    const ready = await prepareClipImage(jpg, source).then(() => true, () => false);
+    if (!ready) continue;
+    const digest = config.copy().update(await readFile(source)).digest("hex");
+    prepared.push({ shotId, source, cached: path.join(cacheDir, `${digest}.mp4`) });
+  }
+  return prepared;
+}
+
+type RenderArtistBatch = { videoId: number; stage: string; missing: ArtistClip[]; clips: Map<string, string> };
+
+async function renderArtistBatch({ videoId, stage, missing, clips }: RenderArtistBatch, render: typeof runI2v): Promise<void> {
+  const quota = await gpuQuota().catch(() => null);
+  if (!quota || !Number.isFinite(quota.totalSeconds) || !Number.isFinite(quota.usedSeconds) || quota.usedSeconds < 0) return;
+  const maxAffordableClips = Math.floor((quota.totalSeconds - quota.usedSeconds - ESTIMATED_STARTUP_SECONDS) / ESTIMATED_SECONDS_PER_CLIP);
+  const count = Math.min(maxAffordableClips, MAX_BATCH_CLIPS);
+  if (count < 1) return;
+
+  const selectedByCache = new Map<string, ArtistClip>();
+  for (const clip of missing) if (!selectedByCache.has(clip.cached)) selectedByCache.set(clip.cached, clip);
+  const selected = [...selectedByCache.values()].slice(0, count);
+  const jobs = selected.map(({ source }, id) => ({ id, image: path.basename(source), prompt: AMBIENT_MOTION, file: source }));
+  const kaggleRun = await render({ videoId, dir: stage, jobs, timeoutMinutes: ARTIST_TIMEOUT_MINUTES });
+  const cached = new Set<string>();
+  for (const [id, file] of kaggleRun.clips) {
+    const clip = selected[id];
+    if (!clip || !(await validClip(file))) continue;
+    const staged = path.join(stage, `cached-${id}.mp4`);
+    await copyFile(file, staged);
+    await rename(staged, clip.cached);
+    cached.add(clip.cached);
+  }
+  for (const clip of missing) if (cached.has(clip.cached)) clips.set(clip.shotId, clip.cached);
+}
+
+/** Reuse only clips keyed to the prepared still and model settings. Unknown quota disables new GPU work. */
 export async function runVideoArtist({ edl, limit, frames, videoId, dir }: VideoArtistInput, render = runI2v): Promise<Map<string, string>> {
   const clips = new Map<string, string>();
-  if (!Number.isSafeInteger(limit) || limit <= 0 || !kaggleAuth()) return clips;
-  const frameByShotId = new Map(frames.map((frame) => [frame.shotId, frame.jpg]));
-  const selected = edl.shots.filter((shot) => shot.emphasis.includes("hero_clip") && frameByShotId.has(shot.shotId)).slice(0, limit);
+  if (!Number.isSafeInteger(limit) || limit <= 0) return clips;
+  const frameByShotId = new Map(frames.map((frame) => [frame.shotId, frame]));
+  const selected = edl.shots
+    .filter((shot) => shot.emphasis.includes("hero_clip") && frameByShotId.has(shot.shotId))
+    .slice(0, limit)
+    .map((shot) => frameByShotId.get(shot.shotId)!);
   if (!selected.length) return clips;
-  const quota = await gpuQuota().catch(() => null);
-  const estimatedSeconds = selected.length * ESTIMATED_SECONDS_PER_CLIP;
-  if (quota && quota.totalSeconds - quota.usedSeconds < estimatedSeconds) return clips;
 
-  const workDir = path.join(dir, "video-artist");
-  await mkdir(workDir, { recursive: true });
-  const jobs: Parameters<typeof runI2v>[0]["jobs"] = [];
-  for (const [id, { shotId }] of selected.entries()) {
-    const file = path.join(workDir, `still-${id}.jpg`);
-    const prepared = await prepareClipImage(frameByShotId.get(shotId)!, file).then(() => true, () => false);
-    if (prepared) jobs.push({ id, image: path.basename(file), prompt: motionPrompt(AMBIENT_MOTION), file });
+  const cacheDir = path.join(dir, "video-artist");
+  await mkdir(cacheDir, { recursive: true });
+  const stage = await mkdtemp(path.join(cacheDir, "batch-"));
+  try {
+    const prepared = await prepareArtistClips(selected, stage, cacheDir);
+    const missing: ArtistClip[] = [];
+    for (const clip of prepared) {
+      if (await validClip(clip.cached)) clips.set(clip.shotId, clip.cached);
+      else missing.push(clip);
+    }
+    if (missing.length && kaggleAuth()) await renderArtistBatch({ videoId, stage, missing, clips }, render);
+    return clips;
+  } finally {
+    await rm(stage, { recursive: true, force: true }).catch(() => undefined);
   }
-  if (!jobs.length) return clips;
-  const kaggleRun = await render({ videoId, dir: workDir, jobs });
-  for (const [id, file] of kaggleRun.clips) {
-    const shot = selected[id];
-    if (shot) clips.set(shot.shotId, file);
-  }
-  return clips;
 }
