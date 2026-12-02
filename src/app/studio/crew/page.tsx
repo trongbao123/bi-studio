@@ -26,7 +26,7 @@ export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew
           </>
         }
       />
-      <div className="flex min-w-0 flex-col items-stretch gap-4 xl:flex-row xl:items-start">
+      <div className="flex min-w-0 flex-col items-stretch gap-4 lg:flex-row lg:items-start">
         <div className="min-w-0 flex-1">
           <Suspense fallback={<p className="text-sm text-muted">Đang tải danh sách…</p>}>
             <Roster />
