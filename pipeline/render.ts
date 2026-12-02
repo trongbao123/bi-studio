@@ -11,7 +11,9 @@ import { chapters, series, videos, type Chapter, type Series, type VideoMeta, ty
 import type { QcDecision } from "@/lib/crew/qc-score";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
+import { saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
 import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
@@ -1851,6 +1853,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Mở đầu kiểu Short: ảnh riêng, cắt 3,5 giây như Short, rồi nối trước thân video (đã qua vòng sửa QC nếu
     // có). Lỗi thì xuất thân video như cũ.
     let finalLong = keptLong;
+    let renderedIntro: string | undefined;
     if (cold) {
       try {
         console.log("● Mở đầu kiểu Short");
@@ -1863,6 +1866,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         });
         finalLong = path.join(dir, "long-full.mp4");
         await joinVideos([coldVideo.out, keptLong], finalLong);
+        renderedIntro = coldVideo.out;
       } catch (e) {
         if (e instanceof QuotaExhaustedError) throw e;
         console.warn("⚠ Bỏ mở đầu kiểu Short:", e instanceof Error ? e.message : e);
@@ -1924,7 +1928,29 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     track.log("video", "Upload file lên kho");
     // Bản có mở đầu vẫn lên kho tên long.mp4 (publish/replace đọc tên này).
     const uploadStart = Date.now();
-    await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    if (assetId && longEdl && keptLong === longVideo.out) {
+      const source: ManualSource = {
+        version: 1, assetId, channel: "chuyen-doi", seconds: long.seconds,
+        bodyOffset: cold && renderedIntro ? cold.seconds : 0,
+        shots: lifeDirectorShots(longScenes), cues: long.cues, edl: longEdl,
+      };
+      if (releaseId && !longVideo.appliedCrewClips?.size) {
+        source.bundle = await snapshotLifeInput({
+          videoId, releaseId, source, body: keptLong, voice: long.audio, intro: renderedIntro, music,
+          image: (index) => path.join(dir, `long-img-${index}.jpg`),
+          generatedSfx: generatedSfx?.file,
+          manifest: {
+            version: 1, kind: "chuyen-doi", prompts: longPrompts, hasIntro: Boolean(renderedIntro),
+            hasBaseMusic: Boolean(music), hasGeneratedSfx: Boolean(generatedSfx?.file), manualMusic: false, manualEffects: false,
+          },
+        }).catch((error: unknown) => {
+          console.warn("Không lưu được dữ liệu nguồn chuyện đời:", error);
+          return undefined;
+        });
+      }
+      await saveManualSource(videoId, source).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất chuyện đời:", error));
+    }
     console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [...extras, thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
@@ -2011,6 +2037,12 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "i2v-model") return import("./i2v").then((x) => x.i2vModelProbe(process.argv[3] ?? "cogvideox5b", process.argv[4] ?? "/tmp/i2v-in"));
     if (arg === "shorts") return import("./short-backfill").then((x) => x.backfillEpisodeShorts());
     // rerender:<id> = như nút "Render lại" trên Studio: video chưa đăng → xếp hàng lại rồi dựng ngay trong job này.
+    const manualEdit = /^rerender:(\d+):(\d+)$/.exec(arg);
+    if (manualEdit) {
+      return import("./manual-render").then(({ runManualEdlRender }) => runManualEdlRender({
+        videoId: Number(manualEdit[1]), jobId: Number(manualEdit[2]),
+      }));
+    }
     if (arg.startsWith("rerender:")) return rerenderNow(Number(arg.slice(9)));
     // revise:<id> = sau "Trả lại" (returnVideo, Studio §8.4): video đã ở "queued" kèm meta.qcReturn — chạy
     // ĐÚNG đường render thường (renderVideo/buildHistoryVideo đều đọc lại meta.qcReturn.note và đưa vào

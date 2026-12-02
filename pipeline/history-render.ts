@@ -113,7 +113,7 @@ export type RendererSetup = {
 };
 
 /** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). `recorder`/`ctx`: ghi vai character (lính giấy) vào crew_jobs — vẽ một lần cho cả video. */
-function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJobCtx): SceneRenderers {
+export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJobCtx): SceneRenderers {
   const imageLessons = memoizeAsync(() => lessonsFor({ role: "image-artist", channel: "lich-su" }));
   // Chuỗi cảnh 3D: three.js → (TERRAIN_KAGGLE_FALLBACK=1) Kaggle → false (bản đồ 2D) → thẻ chữ. Mỗi engine một ngân sách + một cầu dao.
   const threeRun = {
@@ -412,14 +412,15 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.start("images", { long: shots.length });
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
-  const renderers =
-    renderersOverride ??
-    realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log }, recorder, ctx);
+  const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };
+  const renderers = renderersOverride ?? realRenderers({ videoId, ...rendererContext, dir, log }, recorder, ctx);
   const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
+  let hasGeneratedVisualClips = false;
   if (await shouldPrepareCrewMedia(edl)) {
     const frames = sceneFiles.map((jpg, index) => ({ shotId: shotIdOf(index), jpg }));
     const artistFrames = artByScene.flatMap((art, index) => art ? [{ shotId: shotIdOf(index), jpg: art.file }] : []);
     const media = await prepareCrewMedia({ ...crew, edl, frames, artistFrames, dir, videoId });
+    hasGeneratedVisualClips = media.clips.size > 0;
     const applied = await applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline });
     edl = applied;
   }
@@ -427,7 +428,11 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.finish("images");
   track.start("video");
 
-  const { file, measured, problems, decision } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote });
+  const art = new Map(artByScene.flatMap((image, index) => image ? [[shotIdOf(index), image] as const] : []));
+  const { file, measured, problems, decision } = await assembleHistoryVideo({
+    videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote,
+    manualSourceContext: hasGeneratedVisualClips ? undefined : { renderer: rendererContext, art },
+  });
   if (qcBlocksFinish(decision)) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);

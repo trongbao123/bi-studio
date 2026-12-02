@@ -11,6 +11,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
 import { loadSecrets } from "@/lib/secrets";
 import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
+import { canonicalLongAssetName } from "./release";
 import { publishToYoutube } from "./youtube";
 
 const run = promisify(execFile);
@@ -31,9 +32,10 @@ export async function replaceOnYoutube(videoId: number) {
   }
   // Tải file mới TRƯỚC khi xoá bản cũ: thiếu file thì dừng, bản cũ vẫn còn.
   const dir = await mkdtemp(path.join(tmpdir(), `replace-${videoId}-`));
-  await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", "long.mp4", "--pattern", "thumbnail.jpg"]);
+  const long = canonicalLongAssetName(v.assets);
+  await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", long, "--pattern", "thumbnail.jpg"]);
   const files = await readdir(dir);
-  if (!files.includes("long.mp4")) throw new Error("Release không có long.mp4.");
+  if (!files.includes(long)) throw new Error("Release không có long.mp4.");
   const auth = await getYoutubeAuth(await channelOfVideo(videoId));
   if (!auth) throw new Error("Chưa kết nối YouTube.");
   const token = await accessToken(auth.refreshToken);
@@ -46,7 +48,7 @@ export async function replaceOnYoutube(videoId: number) {
   // Giữ publishAt → publishToYoutube (keepOrNextSlot) đăng lại đúng giờ hẹn cũ.
   await db().update(videos).set({ youtubeVideoId: null, youtubeUrl: null, youtubeShortId: null, uploadStatus: "uploading", uploadError: null }).where(eq(videos.id, videoId));
   await publishToYoutube(videoId, {
-    long: path.join(dir, "long.mp4"),
+    long: path.join(dir, long),
     thumb: files.includes("thumbnail.jpg") ? path.join(dir, "thumbnail.jpg") : undefined,
   });
   const [after] = await db().select({ yt: videos.youtubeVideoId, at: videos.publishAt }).from(videos).where(eq(videos.id, videoId));

@@ -69,6 +69,13 @@ export async function uploadAsset(videoId: number, releaseId: number | null, fil
     .update(videos)
     .set({ assets: sql`${videos.assets} || ${JSON.stringify({ [name]: id })}::jsonb` })
     .where(eq(videos.id, videoId));
+  return id;
+}
+
+/** Tên trên release tương ứng với bản dài hiện tại, kể cả khi bản chỉnh tay được cất dưới tên riêng. */
+export function canonicalLongAssetName(assets: Readonly<Record<string, number>>): string {
+  const id = assets["long.mp4"];
+  return Object.keys(assets).find((name) => /^edit-export-\d+\.mp4$/.test(name) && assets[name] === id) ?? "long.mp4";
 }
 
 /**

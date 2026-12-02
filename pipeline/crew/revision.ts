@@ -78,6 +78,7 @@ export type RunQcAndReviseInput = {
   coldOpen?: ColdOpenInfo;
   policy?: PublishPolicy;
   thresholds?: QcThresholds;
+  manualReview?: { from: number; to: number } | "whole";
   /** PHẢI trả về đường dẫn file MỚI, riêng cho vòng gọi đó (vd `long.r1.mp4`) — không ghi đè `file` vòng trước,
    * để "giữ bản điểm cao nhất" (xem TSDoc đầu file) còn trỏ đúng NỘI DUNG của vòng đó, không bị vòng sau đè mất. */
   rerender: RerenderFn;
@@ -312,7 +313,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   let file = o.file;
   let edl = o.edl;
   let verdicts: (QcWindowVerdict | "skipped")[] = windows.map(() => "skipped");
-  let range: { from: number; to: number } | null = null;
+  let range = o.manualReview && o.manualReview !== "whole" ? o.manualReview : null;
   let round = 0;
   let best: BestRound | null = null;
   let decision: QcDecision = "held";
@@ -343,6 +344,10 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     } else if (file !== o.file) {
       // Vòng này thua ngay khi vừa chấm xong → xoá ngay, không chờ vòng sau.
       await discardLosingRound(o.discardRound, file);
+    }
+    if (o.manualReview) {
+      decision = terminalDecisionOf(best?.decision);
+      break;
     }
     if (decision !== "revise" && decision !== "light_fix") {
       // I4: bản giữ lại (`best`) có thể KHÁC bản vừa chấm ở vòng CUỐI này (vd vòng cuối tệ hơn, bị loại ngay
