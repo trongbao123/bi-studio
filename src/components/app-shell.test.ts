@@ -42,3 +42,10 @@ it.each(["series", "studio", "videos"])("shows one shared destination menu on %s
   expect(html).toContain('href="/studio/pipeline"');
   expect(html).toContain('href="/trends"');
 });
+
+it.each(["login", "about", "privacy"])("omits search and workspace controls on /%s", segment => {
+  route.segment = segment;
+  const html = renderToStaticMarkup(React.createElement(AppShell, null, "Trang công khai"));
+  expect(html).not.toContain("Tìm nhanh và lệnh");
+  expect(html).not.toContain("studio-shell-workspace");
+});

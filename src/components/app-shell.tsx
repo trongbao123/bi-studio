@@ -55,11 +55,15 @@ export function AppShell(props: AppShellProps) {
   </Suspense>;
 }
 
-function RouteShell({ children, status, channelSwitch, pause }: AppShellProps) {
+function RouteShell(props: AppShellProps) {
   const segment = useSelectedLayoutSegment();
-  let shellMode = "app";
-  if (segment === "studio") shellMode = "studio";
-  if (segment === "about" || segment === "privacy" || segment === "login") shellMode = "public";
+  if (segment === "about" || segment === "privacy" || segment === "login") {
+    return <main id="main" data-shell-mode="public" className="relative z-10 min-h-dvh">{props.children}</main>;
+  }
+  return <WorkspaceShell {...props} shellMode={shellMode === "studio" ? "studio" : "app"} />;
+}
+
+function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: AppShellProps & { shellMode: "app" | "studio" }) {
   const [palette, setPalette] = useState(false);
   const openPalette = useCallback(() => setPalette(true), []);
 
@@ -83,7 +87,7 @@ function RouteShell({ children, status, channelSwitch, pause }: AppShellProps) {
         <header className="app-chrome sticky top-0 z-20 px-3 pt-3 sm:px-5 lg:px-8">
           <div className="glass-strong mx-auto flex h-[var(--bar-h)] max-w-[1480px] items-center gap-2 rounded-2xl px-3 sm:gap-3 sm:px-4">
             <div className="flex min-w-0 shrink-0 items-center gap-2 sm:max-w-[34%]">
-              {segment === "studio" && <PathAware render={path => {
+              {shellMode === "studio" && <PathAware render={path => {
                 if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
                 return <WorkspaceBackLink fallbackHref={path === "/studio" ? "/" : "/studio"} className="icon-btn" aria-label="Quay lại"><ArrowLeft size={16} /></WorkspaceBackLink>;
               }} />}
@@ -105,9 +109,8 @@ function RouteShell({ children, status, channelSwitch, pause }: AppShellProps) {
             </button>
           </div>
         </header>
-        {shellMode === "public" ? <main id="main">{children}</main> :
           <div className="studio-shell-workspace">
-            <StudioSidebar pause={segment === "studio" ? pause : null}>
+            <StudioSidebar pause={shellMode === "studio" ? pause : null}>
               <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
               <div className="workspace-account">
                 <div className="md:hidden">{channelSwitch}</div>
@@ -115,8 +118,8 @@ function RouteShell({ children, status, channelSwitch, pause }: AppShellProps) {
                 <form action={logoutAction}><button type="submit" aria-label="Đăng xuất"><LogOut size={16} /><span>Đăng xuất</span></button></form>
               </div>
             </StudioSidebar>
-            <main id="main" className={segment === "studio" ? "studio-shell-content" : "workspace-page"}>{children}</main>
-          </div>}
+            <main id="main" className={shellMode === "studio" ? "studio-shell-content" : "workspace-page"}>{children}</main>
+          </div>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </div>
