@@ -29,3 +29,9 @@ describe("film editor entry", () => {
     expect(await openEditorLibrary("biển")).toContain("Chưa có bản xuất phù hợp");
   });
 });
+
+it("renders a submit control in the editor search form", async () => {
+  exportsForChannel.mockResolvedValue([]);
+  const html = await openEditorLibrary("");
+  expect(html).toMatch(/<button[^>]*type="submit"/);
+});
