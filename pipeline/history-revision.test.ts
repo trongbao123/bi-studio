@@ -130,6 +130,51 @@ describe("critical review round 1 #1 — mỗi vòng sửa dựng ra file RIÊNG
     expect(contentRound2).not.toBe(contentRound1);
   });
 
+  it("keeps the applied motion clip when QC changes grade and leaves hero_clip in the EDL", async () => {
+    const artShot = shot({ kind: "art", artQuery: "Tây Sơn" });
+    const shotId = shotIdOf(0);
+    const directorShots = [{ id: shotId, start: 0, end: 5, kind: "art" as const }];
+    const baseline = defaultEdl(directorShots, "lich-su");
+    const edl = { ...baseline, shots: baseline.shots.map((style) => ({ ...style, emphasis: ["hero_clip" as const], grade: "night" as const })) };
+    const sceneDir = path.join(dir, "scene-000");
+    await mkdir(sceneDir);
+    const sceneFile = path.join(sceneDir, "crew-scene.mp4");
+    const motion = path.join(dir, "used-motion.mp4");
+    await writeFile(sceneFile, "initial clip");
+    await writeFile(motion, "original generated motion");
+    const { rerender } = makeHistoryRerender({
+      dir, shots: [artShot], directorShots, places: new Map(), renderers: tracingRenderers(), sceneFiles: [sceneFile],
+      images: [], narration, baseline, redrawnArt: new Map(),
+      sourceMedia: { art: new Map([[shotId, art("frozen-original")]]), motion: new Map([[shotId, motion]]) },
+    });
+    expect(await readIfExists(await rerender([shotId], edl))).toContain("original generated motion");
+  });
+
+  it("uses the frozen still when hero_clip is removed and honors a later explicit redraw", async () => {
+    const artShot = shot({ kind: "art", artQuery: "Tây Sơn" });
+    const shotId = shotIdOf(0);
+    const directorShots = [{ id: shotId, start: 0, end: 5, kind: "art" as const }];
+    const baseline = defaultEdl(directorShots, "lich-su");
+    const animatedEdl = { ...baseline, shots: baseline.shots.map((style) => ({ ...style, emphasis: ["hero_clip" as const] })) };
+    const sceneDir = path.join(dir, "scene-000");
+    await mkdir(sceneDir);
+    const sceneFile = path.join(sceneDir, "crew-scene.mp4");
+    const motion = path.join(dir, "used-motion.mp4");
+    await writeFile(sceneFile, "initial clip");
+    await writeFile(motion, "original generated motion");
+    const redrawnArt = new Map<string, ArtImage>();
+    const { rerender } = makeHistoryRerender({
+      dir, shots: [artShot], directorShots, places: new Map(), renderers: tracingRenderers(), sceneFiles: [sceneFile],
+      images: [], narration, baseline, redrawnArt,
+      sourceMedia: { art: new Map([[shotId, art("frozen-original")]]), motion: new Map([[shotId, motion]]) },
+    });
+    expect(await readIfExists(await rerender([shotId], baseline))).toContain("art:frozen-original");
+    redrawnArt.set(shotId, art("explicit-replacement"));
+    const rebuilt = await readIfExists(await rerender([shotId], animatedEdl));
+    expect(rebuilt).toContain("art:explicit-replacement");
+    expect(rebuilt).not.toContain("original generated motion");
+  });
+
   it("assembleHistoryFile với tag khác nhau → file long<tag>.mp4 riêng, không đụng tag khác", async () => {
     const shots: Shot[] = [shot({ kind: "card", start: 0, end: 5 })];
     const directorShots: DirectorShot[] = shots.map((s, i) => ({ id: shotIdOf(i), start: s.start, end: s.end, kind: s.kind }));
