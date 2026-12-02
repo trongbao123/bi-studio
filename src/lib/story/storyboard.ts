@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { sentences, type Cue } from "@/../pipeline/text";
 import type { TextProvider } from "@/lib/ai/types";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import type { PromptPair } from "./prompts";
 
 /** map = bản đồ phẳng + lính chibi · terrain = địa hình 3D · card = thẻ chữ · art = tranh tư liệu/minh hoạ. */
@@ -94,8 +95,11 @@ Bốn loại cảnh:
 
 /** Gọi AI đạo diễn, trả danh sách cảnh theo thứ tự câu. */
 export async function directScript(ai: TextProvider, script: string, dossierText: string, topic?: string): Promise<DirectedScene[]> {
+  const request = storyboardPrompt(script, dossierText, topic);
+  const lessons = await lessonsFor({ role: "director", channel: "lich-su" });
   const { scenes } = await ai.generateJson({
-    ...storyboardPrompt(script, dossierText, topic),
+    ...request,
+    system: withCrewLessons({ text: request.system, lessons }),
     schema: storyboardSchema,
     temperature: 0.4,
     task: "scenes",

@@ -1,5 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TextProvider } from "@/lib/ai/types";
+import { directScript, storyboardPrompt } from "@/lib/story/storyboard";
 import { lessonsFor, withCrewLessons } from "./lessons";
 
 const { where, limit } = vi.hoisted(() => ({ where: vi.fn(), limit: vi.fn() }));
@@ -46,6 +48,17 @@ describe("lessonsFor", () => {
     expect(await lessonsFor({ role: "seo", channel: "chuyen-doi" })).toBe("");
   });
 
+  it("preserves the base prompt if the lesson query fails", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    limit.mockRejectedValue(new Error("database unavailable"));
+    try {
+      expect(await lessonsFor({ role: "seo", channel: "chuyen-doi" })).toBe("");
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining("seo/chuyen-doi"), "database unavailable");
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
   it("returns an empty block if no database is configured", async () => {
     vi.stubEnv("DB_URL", undefined);
     vi.stubEnv("DATABASE_URL", undefined);
@@ -62,5 +75,24 @@ describe("withCrewLessons", () => {
   it("appends lessons without turning them into source evidence", () => {
     expect(withCrewLessons({ text: "luật gốc", lessons: "khuyên dùng cảnh cận" }))
       .toMatch(/^luật gốc\n\n[\s\S]*khuyên dùng cảnh cận$/);
+  });
+});
+
+describe("history director request", () => {
+  it("sends the applicable lesson alongside the base system prompt", async () => {
+    limit.mockResolvedValueOnce([{ rule: "Mở đoạn hành quân bằng cảnh toàn." }]).mockResolvedValueOnce([]);
+    const generateJson = vi.fn().mockResolvedValue({ scenes: [] });
+    const provider = { generateJson } as unknown as TextProvider;
+    const source = "Đội quân vượt sông.";
+    const dossier = "Hồ sơ trận đánh.";
+    const base = storyboardPrompt(source, dossier);
+
+    await directScript(provider, source, dossier);
+
+    expect(generateJson).toHaveBeenCalledWith(expect.objectContaining({
+      system: expect.stringContaining("Mở đoạn hành quân bằng cảnh toàn."),
+      prompt: base.prompt,
+    }));
+    expect(generateJson.mock.calls[0][0].system).toContain(base.system);
   });
 });
