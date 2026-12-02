@@ -19,8 +19,6 @@
 }
 [data-shell-mode="studio"] { background: transparent; }
 [data-shell-mode="studio"] .shell-main { max-width: none; padding: 0; }
-[data-shell-mode="studio"] .shell-pad > header { background: #111318; border-bottom: 1px solid #30333a; padding: 0; }
-[data-shell-mode="studio"] .shell-pad > header > div { border: 0; border-radius: 0; box-shadow: none; max-width: none; background: transparent; }
 .studio-shell-sidebar { position: sticky; top: var(--bar-h); height: calc(100dvh - var(--bar-h)); overflow: auto; padding: 18px 10px 24px; background: #16181d; border-right: 1px solid #2b2e36; scrollbar-width: thin; }
 .studio-shell-identity { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 650; padding: 2px 10px 20px; color: #f0f1f4; }
 .studio-shell-identity svg { color: #8eddd1; }

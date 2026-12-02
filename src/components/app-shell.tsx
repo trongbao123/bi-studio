@@ -84,8 +84,8 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
         Bỏ qua điều hướng
       </a>
       <div className="shell-pad">
-        <header className="app-chrome sticky top-0 z-20 px-3 pt-3 sm:px-5 lg:px-8">
-          <div className="glass-strong mx-auto flex h-[var(--bar-h)] max-w-[1480px] items-center gap-2 rounded-2xl px-3 sm:gap-3 sm:px-4">
+        <header className="app-chrome sticky top-0 z-20 border-b border-[#30333a] bg-[#111318]">
+          <div className="flex h-[calc(var(--bar-h)-1px)] items-center gap-2 px-3 sm:gap-3 sm:px-4">
             <div className="flex min-w-0 shrink-0 items-center gap-2 sm:max-w-[34%]">
               {shellMode === "studio" && <PathAware render={path => {
                 if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
