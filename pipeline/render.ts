@@ -6,6 +6,7 @@ import { access, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } fro
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { and, eq, lt, or, sql } from "drizzle-orm";
+import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
 import type { QcDecision } from "@/lib/crew/qc-score";
@@ -323,6 +324,8 @@ async function matchImagesToPlan(dir: string, plan: string, log: (msg: string) =
   await writeFile(markFile, plan);
 }
 
+const NORMAL_RENDER_STALE_MS = 1_800_000;
+
 /** CLI `rerender:<id>`: chỉ video chưa lên YouTube / không đang upload (giống `rerenderAction` của Studio). */
 async function rerenderNow(videoId: number) {
   await loadSecrets(true);
@@ -331,7 +334,7 @@ async function rerenderNow(videoId: number) {
   if (v.status === "published" || v.ytId) throw new Error(`Video #${videoId} đã lên YouTube — không render lại (dùng replace:).`);
   if (v.uploadStatus === "uploading") throw new Error(`Video #${videoId} đang upload YouTube — chờ xong.`);
   const [queued] = await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() })
-    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`)).returning({ id: videos.id });
+    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit())).returning({ id: videos.id });
   if (!queued) throw new Error(`Video #${videoId} đang dành cho lượt dựng tay.`);
   return renderVideo(videoId);
 }
@@ -1456,7 +1459,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       ...(v.youtubeVideoId ? {} : { uploadStatus: "none" as const, uploadError: null }),
     })
     // Nhận: hàng đợi; "failed" (lỗi mạng… — chạy render là chủ ý render lại); kẹt "rendering" quá 30 phút (job trước bị huỷ).
-    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, new Date(Date.now() - 30 * 60_000))))))
+    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(), or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, new Date(Date.now() - NORMAL_RENDER_STALE_MS))))))
     .returning({ id: videos.id });
   if (!claimed.length) {
     console.log(`⏭ Video #${videoId} không ở hàng đợi (đang được job khác render hoặc đã xong) — bỏ qua.`);

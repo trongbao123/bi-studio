@@ -28,6 +28,8 @@ describe("legacy job ownership", () => {
     expect(legacyManualRunUrl({ ...state, updatedAt: new Date(now) })).toBeNull();
     expect(legacyManualRunUrl({ ...state, videoRunUrl: "new-run" })).toBeNull();
     expect(legacyManualRunUrl({ ...state, jobRunUrl: null, videoRunUrl: null })).toBeNull();
+    expect(legacyManualRunUrl({ ...state, videoStatus: "ready" })).toBeNull();
+    expect(legacyManualRunUrl({ ...state, videoStatus: "ready", retiring: true })).toBe(runUrl);
   });
 
   it("only accepts completion of the exact configured repository and run", async () => {

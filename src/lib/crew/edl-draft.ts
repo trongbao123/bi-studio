@@ -1,8 +1,9 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { appSettings, chapters, series, videos } from "@/db/schema";
+import { appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
 import { edlSchema } from "./edl";
+import { legacyManualRunUrl } from "./manual-edit-lease";
 import { edlEditOpSchema } from "./edl-edit";
 
 const shotSchema = z.object({
@@ -71,6 +72,8 @@ export async function loadManualEditorVideo(videoId: number) {
     title: chapters.title,
     assets: videos.assets,
     status: videos.status,
+    runUrl: videos.runUrl,
+    updatedAt: videos.updatedAt,
     meta: videos.meta,
     uploadStatus: videos.uploadStatus,
     youtubeVideoId: videos.youtubeVideoId,
@@ -90,8 +93,33 @@ export async function loadManualEditorVideo(videoId: number) {
   const source = manualSourceOf({ stored: settings.find(({ key }) => key === sourceSetting)?.value, assetId, channel: video.channel });
   const storedDraft = draftSchema.safeParse(settings.find(({ key }) => key === draftSetting)?.value);
   const draft = storedDraft.success && storedDraft.data.sourceAssetId === source?.assetId ? storedDraft.data : null;
+  const legacy = source?.bundle ? await legacyEditorJob({ videoId, assetId: source.assetId, video }) : null;
   const { meta, ...summary } = video;
   const lease = meta?.manualEditLease;
   const leaseExpired = Boolean(lease && lease.expiresAt <= Date.now());
-  return { ...summary, assetId, source, draft, leaseExpired };
+  return { ...summary, assetId, source, draft: legacy && !legacy.obsolete ? legacy.draft : draft, leaseExpired, legacy };
+}
+
+
+type LegacyEditorJobInput = {
+  videoId: number;
+  assetId: number;
+  video: Pick<typeof videos.$inferSelect, "meta" | "status" | "runUrl" | "updatedAt">;
+};
+
+async function legacyEditorJob({ videoId, assetId, video }: LegacyEditorJobInput) {
+  if (video.meta?.manualEditLease || video.status === "published") return null;
+  const [job] = await db().select().from(crewJobs).where(and(
+    eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor"),
+    eq(crewJobs.model, "người"), eq(crewJobs.status, "running"),
+  )).orderBy(desc(crewJobs.id)).limit(1);
+  if (!job) return null;
+  const draft = draftSchema.safeParse(job.output);
+  if (!draft.success) return null;
+  const obsolete = draft.data.sourceAssetId !== assetId;
+  const runUrl = legacyManualRunUrl({
+    now: Date.now(), videoStatus: video.status, videoRunUrl: video.runUrl, jobRunUrl: job.runUrl,
+    startedAt: job.startedAt, updatedAt: video.updatedAt, retiring: obsolete,
+  });
+  return runUrl ? { jobId: job.id, runUrl, draft: draft.data, obsolete } : null;
 }

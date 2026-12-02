@@ -23,7 +23,7 @@ async function StudioVideoEdit({ params }: Pick<PageProps<"/studio/edit/[videoId
   if (!video) notFound();
   const url = `/api/videos/${videoId}/long.mp4${video.assetId ? `?v=${video.assetId}` : ""}`;
   const canRender = Boolean(video.source?.bundle && !video.youtubeVideoId &&
-    (video.status !== "rendering" || video.leaseExpired) && video.uploadStatus !== "uploading");
+    (video.status !== "rendering" || video.leaseExpired || video.legacy) && video.uploadStatus !== "uploading");
   const canPublish = video.status === "ready" && !video.youtubeVideoId && video.uploadStatus !== "uploading";
   const source = video.source && { ...video.source, bundle: undefined };
 

@@ -7,6 +7,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, videos, type Chapter, type Series, type VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
@@ -217,7 +218,7 @@ async function claimHistoryVideo(videoId: number): Promise<boolean> {
   const claimed = await db()
     .update(videos)
     .set({ status: "rendering", error: null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
-    .where(and(eq(videos.id, videoId), inArray(videos.status, ["queued", "failed"]), isNull(videos.youtubeVideoId)))
+    .where(and(eq(videos.id, videoId), inArray(videos.status, ["queued", "failed"]), isNull(videos.youtubeVideoId), withoutRunningLegacyEdit()))
     .returning({ id: videos.id });
   return claimed.length > 0;
 }
