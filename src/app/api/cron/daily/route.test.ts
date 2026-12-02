@@ -1,0 +1,29 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET } from "./route";
+
+const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn() }));
+vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
+vi.mock("@/lib/vidiq-stats", () => ({ syncVidiqStats: mocks.sync }));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+describe("daily cron pause", () => {
+  it.each([true, false])("dispatches only maintenance while paused=%s and retains stats sync", async (paused) => {
+    vi.stubEnv("CRON_SECRET", "cron-fixture");
+    vi.stubEnv("GITHUB_REPOSITORY", "test/repo");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    mocks.paused.mockResolvedValue(paused);
+    mocks.sync.mockResolvedValue({ count: 2 });
+    const dispatch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", dispatch);
+    const response = await GET(new Request("http://127.0.0.1/api/cron/daily", { headers: { authorization: "Bearer cron-fixture" } }));
+    expect(response.status).toBe(200);
+    const body = { ref: "main", ...(paused ? { inputs: { maintenance_only: true } } : {}) };
+    expect(dispatch).toHaveBeenCalledWith(expect.stringContaining("daily.yml/dispatches"), expect.objectContaining({ body: JSON.stringify(body) }));
+    expect(mocks.sync).toHaveBeenCalledOnce();
+  });
+});
