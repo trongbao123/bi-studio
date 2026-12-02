@@ -4,10 +4,14 @@ import { chromium } from "playwright-core";
 
 const url = new URL(process.env.PALETTE_TEST_URL);
 assert(["localhost", "127.0.0.1"].includes(url.hostname), "Use a local workspace.");
+assert(!/^\/series\/?$/.test(url.pathname), "Start outside the destination so Enter must navigate.");
+const credentials = process.env.PALETTE_TEST_AUTH ?? "";
+const separator = credentials.indexOf(":");
+assert(separator > 0, "Provide the local fixture username and password.");
 const browser = await chromium.launch({ executablePath: process.env.PALETTE_TEST_CHROME });
 try {
   const page = await browser.newPage({
-    extraHTTPHeaders: { Authorization: `Basic ${Buffer.from(process.env.PALETTE_TEST_AUTH).toString("base64")}` },
+    httpCredentials: { username: credentials.slice(0, separator), password: credentials.slice(separator + 1), origin: url.origin },
   });
   await page.goto(url.href);
   await page.getByRole("button", { name: /Tìm nhanh/ }).first().click();
