@@ -70,7 +70,7 @@ async function keepVideo({ videoId, file, seconds, problems, decision, qc, credi
       meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
       durationSec: Math.round(seconds),
       error: problems.length ? problems.join("\n").slice(0, 2000) : null,
-      qc,
+      qc: { ...qc, sourceAssetId: assetId },
       updatedAt: new Date(),
     })
     .where(eq(videos.id, videoId));

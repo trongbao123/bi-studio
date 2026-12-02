@@ -42,7 +42,8 @@ export const draftSchema = z.object({
 export type ManualSource = z.infer<typeof sourceSchema>;
 export type StoredEdlDraft = z.infer<typeof draftSchema>;
 
-const sourceKey = (videoId: number) => `edl_source:${videoId}`;
+/** Shared setting key for locating the versioned timeline source under a video lock. */
+export const edlSourceKey = (videoId: number) => `edl_source:${videoId}`;
 export const edlDraftKey = (videoId: number) => `edl_draft:${videoId}`;
 
 type SourceSelection = { stored: unknown; assetId: number | undefined; channel: string };
@@ -58,7 +59,7 @@ export function manualSourceOf({ stored, assetId, channel }: SourceSelection): M
 
 export async function saveManualSource(videoId: number, source: ManualSource): Promise<void> {
   if (!manualSourceOf({ stored: source, assetId: source.assetId, channel: source.channel })) return;
-  const key = sourceKey(videoId);
+  const key = edlSourceKey(videoId);
   await db().insert(appSettings).values({ key, value: source }).onConflictDoUpdate({
     target: appSettings.key,
     set: { value: source, updatedAt: new Date() },
@@ -71,6 +72,7 @@ export async function loadManualEditorVideo(videoId: number) {
     id: videos.id,
     title: chapters.title,
     assets: videos.assets,
+    qc: videos.qc,
     status: videos.status,
     runUrl: videos.runUrl,
     updatedAt: videos.updatedAt,
@@ -86,7 +88,7 @@ export async function loadManualEditorVideo(videoId: number) {
   if (!video) return null;
 
   const assetId = video.assets["long.mp4"];
-  const sourceSetting = sourceKey(videoId);
+  const sourceSetting = edlSourceKey(videoId);
   const draftSetting = edlDraftKey(videoId);
   const settings = await db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings)
     .where(inArray(appSettings.key, [sourceSetting, draftSetting]));

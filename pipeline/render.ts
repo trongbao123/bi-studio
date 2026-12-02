@@ -1982,7 +1982,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       .update(videos)
       .set({
         status: finalVideoStatus(qcDecision, onYoutube),
-        meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(), qc,
+        meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
+        qc: qc && assetId ? { ...qc, sourceAssetId: assetId } : qc,
         error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })

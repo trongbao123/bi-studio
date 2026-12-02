@@ -4,11 +4,12 @@ import { defaultEdl } from "./edl";
 import type { ManualSource } from "./edl-draft";
 import type { QcIssue } from "./qc-types";
 
+const shots = [{ id: "shot-1", start: 0, end: 5 }, { id: "shot-2", start: 5, end: 10 }];
 const source: ManualSource = {
-  assetId: 42, bodyOffset: 3, seconds: 10, version: 1, channel: "lich-su", shots: [], cues: [],
-  edl: { ...defaultEdl([], "lich-su"), sfx: [{ type: "drum", at: 2, duration: 1, gain: 1 }] },
+  assetId: 42, bodyOffset: 3, seconds: 10, version: 1, channel: "lich-su", shots, cues: [],
+  edl: defaultEdl(shots, "lich-su"),
 };
-const issue: QcIssue = { at: 5, until: 6, criterion: "musicSfx", severity: "minor", note: "Trống lấn giọng", suggestion: "Bỏ SFX." };
+const issue: QcIssue = { at: 5, until: 6, criterion: "visualMatch", severity: "minor", note: "Tông màu không khớp cảnh ban đêm", suggestion: "grade: night" };
 
 describe("assistant proposals", () => {
   it("requires evidence explicitly tied to the open export", () => {
@@ -16,25 +17,24 @@ describe("assistant proposals", () => {
     expect(assistantProposals({ source, qc: { issues: [issue] }, ops: [] })).toEqual([]);
   });
 
-  it("maps only the unique effect in the exact body interval", () => {
+  it("maps only valid grades on a unique shot in the exact body interval", () => {
     const proposals = assistantProposals({ source, qc: { sourceAssetId: 42, issues: [
-      issue, { ...issue, suggestion: "Giảm tiếng trống" }, { ...issue, at: 2, until: 3 },
+      issue, { ...issue, suggestion: "đổi màu" }, { ...issue, at: 2, until: 3 },
+      { ...issue, until: 9 }, { ...issue, shotIds: ["shot-2"] },
     ] }, ops: [] });
-    expect(proposals.map((proposal) => proposal.operation)).toEqual([{ type: "removeSfx", index: 0 }, null, null]);
-    const ambiguous = { ...source, edl: { ...source.edl, sfx: [...source.edl.sfx, ...source.edl.sfx] } };
-    expect(assistantProposals({ source: ambiguous, qc: { sourceAssetId: 42, issues: [issue] }, ops: [] })[0]?.operation).toBeNull();
+    expect(proposals.map((proposal) => proposal.operation)).toEqual([{ type: "setGrade", shotId: "shot-1", grade: "night" }, null, null, null, null]);
   });
 
-  it("does not retarget a persisted proposal to an effect moved into the old timestamp", () => {
+  it("does not apply a persisted QC color fix over a newer shot edit", () => {
     const qc = { sourceAssetId: 42, issues: [issue] };
-    const ops = [{ type: "removeSfx", index: 0 } as const, { type: "addSfx", event: { type: "horn", at: 2, duration: 1, gain: 1 } } as const];
+    const ops = [{ type: "setGrade", shotId: "shot-1", grade: "fire" } as const];
     expect(assistantProposals({ source, qc, ops })[0]?.operation).toBeNull();
   });
 
   it("applies once and undoes only the exact draft it created", () => {
     const [proposal] = assistantProposals({ source, qc: { sourceAssetId: 42, issues: [issue] }, ops: [] });
     const applied = planAssistantDecision({ command: "apply", proposal, ops: [], decision: undefined });
-    expect(applied).toMatchObject({ ops: [{ type: "removeSfx", index: 0 }], decision: { outcome: "applied" } });
+    expect(applied).toMatchObject({ ops: [{ type: "setGrade", shotId: "shot-1", grade: "night" }], decision: { outcome: "applied" } });
     if ("error" in applied) throw Error(applied.error);
     expect(planAssistantDecision({ command: "apply", proposal, ops: applied.ops, decision: applied.decision })).toHaveProperty("error");
     expect(planAssistantDecision({ command: "undo", proposal, ops: applied.ops, decision: applied.decision })).toEqual({ ops: [], decision: undefined });

@@ -2,7 +2,9 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { AiEditingAssistant } from "@/components/crew/ai-editing-assistant";
 import { TimelineEditor } from "@/components/crew/timeline-editor";
+import { loadAssistantView } from "@/lib/crew/ai-editing-store";
 import { editorSceneMedia } from "@/lib/crew/editor-media";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 
@@ -37,6 +39,10 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
     (video.status !== "rendering" || video.leaseExpired || video.legacy) && video.uploadStatus !== "uploading");
   const canPublish = video.status === "ready" && !video.youtubeVideoId && video.uploadStatus !== "uploading";
   const source = video.source && { ...video.source, bundle: undefined };
+  const savedOps = video.draft?.ops ?? [];
+  const assistant = video.source ? await loadAssistantView({ videoId, source: video.source, qc: video.qc, ops: savedOps }) : null;
+  const assistantReadOnly = video.status === "rendering" || video.status === "published" ||
+    video.uploadStatus === "uploading" || Boolean(video.youtubeVideoId);
   const media = editorSceneMedia({ videoId, assets: video.assets });
   const initialShotId = requestedExport === String(video.assetId) && typeof shot === "string" &&
     source?.shots.some(({ id }) => id === shot) ? shot : undefined;
@@ -53,7 +59,11 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
         {video.assetId && <a href={url} download="long.mp4" className="btn-secondary">Tải bản đã dựng</a>}
       </div>
       {source ? (
-        <TimelineEditor key={source.assetId} videoId={videoId} url={url} source={source} savedOps={video.draft?.ops ?? []} media={media} initialShotId={initialShotId} canRender={canRender} canPublish={canPublish} />
+        <TimelineEditor
+          key={source.assetId} videoId={videoId} url={url} source={source} savedOps={savedOps}
+          media={media} initialShotId={initialShotId} canRender={canRender} canPublish={canPublish}
+          assistant={assistant && <AiEditingAssistant videoId={videoId} assetId={source.assetId} readOnly={assistantReadOnly} view={assistant} />}
+        />
       ) : (
         <section className="space-y-3">
           {video.assetId && <video controls preload="metadata" src={url} className="aspect-video w-full rounded-lg bg-black" />}

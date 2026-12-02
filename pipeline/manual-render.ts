@@ -138,7 +138,7 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
   const leaseKey = manualLease ? "manualEditLease" : "qcReturn";
   await withReservedTransaction(async (tx) => {
     const [kept] = await tx.update(videos).set({
-      status: finishHistory ? "rendering" : status, qc, durationSec: Math.round(seconds),
+      status: finishHistory ? "rendering" : status, qc: { ...qc, sourceAssetId: assetId }, durationSec: Math.round(seconds),
       uploadStatus: "none", uploadError: null,
       meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - ${leaseKey}::text) || ${JSON.stringify(creditMeta ?? {})}::jsonb`,
       assets: sql`${videos.assets} || jsonb_build_object('long.mp4', ${assetId}::bigint)`,

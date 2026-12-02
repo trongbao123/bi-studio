@@ -8,13 +8,13 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { appSettings, crewJobs, videos } from "@/db/schema";
+import { MAX_DRAFT_OPERATIONS } from "@/lib/crew/ai-editing";
 import { draftSchema, edlDraftKey, loadManualEditorVideo, type StoredEdlDraft } from "@/lib/crew/edl-draft";
 import { MAX_MANUAL_IMAGE_BYTES, manualImageExtension, saveManualImage } from "@/lib/crew/edl-images";
 import { canReclaimManualEdit, confirmedTerminalManualRun, legacyManualRunUrl } from "@/lib/crew/manual-edit-lease";
 import { applyEdlOperations } from "@/lib/crew/edl-edit";
 import { dispatchCommand } from "@/lib/story/videos";
 
-const MAX_DRAFT_OPERATIONS = 200;
 const SIGN_IN_REQUIRED = { error: "Cần đăng nhập để chỉnh bản dựng." };
 
 function draftFailure(error: unknown): { error: string } {
@@ -22,12 +22,12 @@ function draftFailure(error: unknown): { error: string } {
 }
 
 /** Ghi nháp khi ID bản xuất vẫn khớp và không bị job khác giữ. */
-export async function saveEdlDraft(videoId: number, draftRequest: unknown): Promise<{ ok: true } | { error: string }> {
+export async function saveEdlDraft(videoId: number, draftRequest: unknown, expectedOps?: unknown): Promise<{ ok: true } | { error: string }> {
   if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
-  return persistEdlDraft(videoId, draftRequest);
+  return persistEdlDraft(videoId, draftRequest, expectedOps);
 }
 
-async function persistEdlDraft(videoId: number, draftRequest: unknown): Promise<{ ok: true } | { error: string }> {
+async function persistEdlDraft(videoId: number, draftRequest: unknown, expectedOps?: unknown): Promise<{ ok: true } | { error: string }> {
   if (!Number.isSafeInteger(videoId) || videoId <= 0) return { error: "Mã video không hợp lệ." };
   const parsed = draftSchema.safeParse(draftRequest);
   if (!parsed.success || parsed.data.ops.length > MAX_DRAFT_OPERATIONS) return { error: "Nháp dựng không hợp lệ hoặc có quá nhiều thao tác." };
@@ -44,12 +44,25 @@ async function persistEdlDraft(videoId: number, draftRequest: unknown): Promise<
       if (current?.assets["long.mp4"] !== draft.sourceAssetId || current.status === "rendering" || current.uploadStatus === "uploading") {
         throw new Error("Bản xuất đang thay đổi. Hãy mở lại Xưởng xuất video.");
       }
+      await assertDraftRevision(tx, videoId, draft.sourceAssetId, expectedOps);
       await writeDraft(tx, videoId, draft);
     });
     revalidatePath(`/studio/edit/${videoId}`);
     return { ok: true };
   } catch (error) {
     return draftFailure(error);
+  }
+}
+
+async function assertDraftRevision(tx: ReturnType<typeof db>, videoId: number, sourceAssetId: number, expectedOps: unknown) {
+  if (expectedOps === undefined) return;
+  const expected = draftSchema.safeParse({ sourceAssetId, ops: expectedOps });
+  const [stored] = await tx.select({ value: appSettings.value }).from(appSettings)
+    .where(eq(appSettings.key, edlDraftKey(videoId)));
+  const parsed = draftSchema.safeParse(stored?.value);
+  const currentOps = parsed.success && parsed.data.sourceAssetId === sourceAssetId ? parsed.data.ops : [];
+  if (!expected.success || JSON.stringify(currentOps) !== JSON.stringify(expected.data.ops)) {
+    throw new Error("Nháp đã thay đổi. Hãy mở lại Xưởng xuất video trước khi lưu.");
   }
 }
 
@@ -60,7 +73,7 @@ async function writeDraft(tx: ReturnType<typeof db>, videoId: number, draft: Sto
 }
 
 /** Giữ nguyên danh sách thao tác trong crew job cho workflow, kể cả khi người dùng sửa nháp tiếp. */
-export async function queueManualEdlRender(videoId: number, draftRequest: unknown): Promise<{ ok: true } | { error: string }> {
+export async function queueManualEdlRender(videoId: number, draftRequest: unknown, expectedOps?: unknown): Promise<{ ok: true } | { error: string }> {
   if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
   if (!Number.isSafeInteger(videoId) || videoId <= 0) return { error: "Mã video không hợp lệ." };
   const request = draftSchema.safeParse(draftRequest);
@@ -115,6 +128,7 @@ export async function queueManualEdlRender(videoId: number, draftRequest: unknow
       const [lastAttempt] = await tx.select({ attempt: crewJobs.attempt }).from(crewJobs)
         .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor")))
         .orderBy(desc(crewJobs.attempt), desc(crewJobs.id)).limit(1);
+      await assertDraftRevision(tx, videoId, draft.sourceAssetId, expectedOps);
       await writeDraft(tx, videoId, draft);
       const [job] = await tx.insert(crewJobs).values({
         videoId, role: "film-editor", status: "queued", model: "người", attempt: (lastAttempt?.attempt ?? 0) + 1,

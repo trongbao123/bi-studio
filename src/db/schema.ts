@@ -24,6 +24,7 @@ export const videoStatus = pgEnum("video_status", ["queued", "rendering", "ready
 /** Kết quả QC đã lưu lại của một video (`videos.qc`, §8.4) — ảnh chụp `QcRevisionResult` (`pipeline/crew/revision.ts`)
  * tại vòng sửa CUỐI, đủ để Studio hiện điểm/tiêu chí/lỗi mà không cần đọc lại `crew_jobs`. */
 export type VideoQc = {
+  sourceAssetId?: number;
   score: number | null;
   decision: QcDecision;
   byCriterion: Record<QcCriterion, number | null>;
