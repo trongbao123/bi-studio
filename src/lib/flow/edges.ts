@@ -18,6 +18,13 @@ export const TREE_EDGES: [CardId, CardId][] = [
   ["short", "youtube"],
 ];
 
+export function connectionsOf(node: CardId) {
+  return {
+    inputs: TREE_EDGES.filter(([, to]) => to === node).map(([from]) => from),
+    outputs: TREE_EDGES.filter(([from]) => from === node).map(([, to]) => to),
+  };
+}
+
 export type EdgeTone = "run" | "done" | "error" | "quota" | "idle";
 
 /** Thẻ nhận nhiều dây vào (hợp nhánh): dây theo trạng thái của thẻ nguồn; các thẻ còn lại theo thẻ đích. */

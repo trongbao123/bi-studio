@@ -240,8 +240,8 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
   const [panelOpen, setPanelOpen] = usePref("flow:panel", true);
   // Sơ đồ ngang (trái → phải) hay dọc; nhớ theo trình duyệt, mỗi hướng có bố cục kéo thả riêng.
   const [horizontal, setHorizontal] = usePref("flow:horizontal-v2", false);
-  // Mặc định là màn các bước (gọn); "Sơ đồ chi tiết" bật React Flow, nhớ theo trình duyệt.
-  const [graph, setGraph] = usePref("flow:graph", false);
+  // Giữ lựa chọn giữa sơ đồ phụ thuộc và danh sách bước theo trình duyệt.
+  const [graph, setGraph] = usePref("flow:graph", true);
   const orientation: Orientation = horizontal ? "h" : "v";
   const [logOpen, setLogOpen] = usePref("flow:log", true);
   const [logH, setLogH] = useLogHeight();
@@ -401,7 +401,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
               >
                 <PanelRightClose size={18} />
               </button>
-              <Inspector data={data} cards={cards} selected={selected} subs={subs} />
+              <Inspector data={data} cards={cards} selected={selected} subs={subs} onSelect={setSelected} />
             </>
           ) : (
             <button

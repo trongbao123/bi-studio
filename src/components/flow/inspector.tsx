@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { CARD_STATE_TEXT, type CardId, type CardView, type FlowData } from "@/lib/flow/model";
+import { connectionsOf } from "@/lib/flow/edges";
+import { PROGRESS_OF, CARD_STATE_TEXT, type CardId, type CardView, type FlowData } from "@/lib/flow/model";
 import type { SubView } from "@/lib/flow/subnodes";
 import { ChipIcon, NodeIcon, STATE_COLOR } from "./nodes";
 import { PANELS, type Tab } from "./panels";
@@ -18,10 +19,11 @@ type Props = {
   selected: CardId;
   /** Node con (model, giọng, memory…) của mọi thẻ — chỉ phần của thẻ đang chọn được hiện ở mục Cài đặt. */
   subs: SubView[];
+  onSelect: (id: CardId) => void;
 };
 
 /** Bảng chi tiết của thẻ đang chọn: bên phải canvas (≥1024px) hoặc ngay dưới canvas trên màn hẹp. */
-export function Inspector({ data, cards, selected, subs }: Props) {
+export function Inspector({ data, cards, selected, subs, onSelect }: Props) {
   const [tab, setTab] = useState<Tab>("out");
   const [shown, setShown] = useState(selected);
   // Đổi node thì về tab đầu.
@@ -31,6 +33,9 @@ export function Inspector({ data, cards, selected, subs }: Props) {
   }
   const view = cards[selected];
   const Panel = PANELS[selected];
+  const connections = connectionsOf(selected);
+  const stepId = PROGRESS_OF[selected];
+  const execution = stepId ? data.video.progress?.steps[stepId] : undefined;
 
   return (
     <aside className="panel-text glass-strong relative flex min-h-0 flex-col overflow-hidden !rounded-none !border-x-0 !border-b-0 lg:!border-l lg:!border-t-0">
@@ -68,6 +73,23 @@ export function Inspector({ data, cards, selected, subs }: Props) {
       <div className="relative min-h-0 flex-1 overflow-x-hidden px-6 py-5 lg:overflow-y-auto">
         {/* key đổi theo thẻ + tab → nội dung mờ vào nhẹ mỗi lần chuyển. */}
         <div key={`${selected}:${tab}`} className="panel-swap">
+          {tab === "log" && execution && (
+            <dl className="mb-4 grid gap-1 border-b border-border pb-3 text-sm">
+              {execution.model && <div><dt className="inline text-muted">Model thực thi · </dt><dd className="inline">{execution.model}</dd></div>}
+              {execution.startedAt && <div><dt className="inline text-muted">Bắt đầu · </dt><dd className="inline">{new Date(execution.startedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</dd></div>}
+              {execution.finishedAt && <div><dt className="inline text-muted">Kết thúc · </dt><dd className="inline">{new Date(execution.finishedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</dd></div>}
+              {execution.error && <div className="text-danger">{execution.error}</div>}
+            </dl>
+          )}
+          {tab !== "log" && (
+            <nav aria-label="Các bước liên quan" className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3 text-sm">
+              <span className="text-muted">{tab === "in" ? "Nhận đầu vào từ" : "Chuyển kết quả đến"}</span>
+              {(tab === "in" ? connections.inputs : connections.outputs).map((id) => (
+                <button key={id} type="button" className="rounded-md border border-border px-2 py-1 hover:text-gold" onClick={() => onSelect(id)}>{cards[id].title}</button>
+              ))}
+              {(tab === "in" ? connections.inputs : connections.outputs).length === 0 && <span>{tab === "in" ? "Đầu dây chuyền" : "Cuối dây chuyền"}</span>}
+            </nav>
+          )}
           <Panel data={data} tab={tab} />
           {tab === "out" && <Settings subs={subs.filter((x) => x.parent === selected)} />}
         </div>
