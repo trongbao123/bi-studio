@@ -2,8 +2,11 @@ import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import type { TextProvider } from "@/lib/ai/types";
 import { CrewRecorder, type CrewJobCtx } from "../../../pipeline/crew";
-import { polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
+import type { ChannelId } from "@/lib/crew/channel-style";
+import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
+import { editScript, polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
@@ -166,6 +169,21 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
       if (polished.warning) await scriptEditorJob.returned(polished.warning);
       else await scriptEditorJob.done({ summary: polished.content === content ? "Mở đầu đạt ngay, không cần viết lại" : "Mở đầu: đạt sau viết lại" });
       if (polished.content !== content) await save((content = polished.content));
+      // Critic + Script Editor cho CẢ kịch bản vừa viết (spec §5.2, khác lượt chấm 300 từ đầu phía trên) — tiên hiệp
+      // (XIANXIA) chưa có 2 vai này trong sổ nhân sự nên bỏ qua.
+      if (history || isLifeStory(s)) {
+        const revised = await runScriptCriticRound({
+          ai,
+          recorder,
+          ctx,
+          channel: history ? "lich-su" : "chuyen-doi",
+          rules: openingRules.rules,
+          content,
+          dossierText: history ? dossierText(chapter.dossier!) : undefined,
+        });
+        if (revised.warning) warning = warning ? `${warning} | ${revised.warning}` : revised.warning;
+        if (revised.text !== content) await save((content = revised.text));
+      }
     }
   }
   const words = wordCount(content);
@@ -180,6 +198,42 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     return { words, enough: ended, warning };
   }
   return { words, enough: words >= s.targetWords * 0.8, warning };
+}
+
+/** Đầu vào vòng Critic → Script Editor cho CẢ kịch bản, gọi ngay sau lượt chấm mở đầu trong `writeChapterStep`. */
+type ScriptCriticRoundInput = {
+  ai: TextProvider;
+  recorder: CrewRecorder;
+  ctx: CrewJobCtx;
+  channel: ChannelId;
+  rules: readonly string[];
+  content: string;
+  /** Chỉ lịch sử: hồ sơ tư liệu để soát lại sự thật đoạn Script Editor vừa sửa. */
+  dossierText?: string;
+};
+
+/**
+ * Chạy `editScript` (Critic chấm cả kịch bản → Script Editor sửa đúng đoạn bị chê) và ghi 2 dòng `crew_jobs`
+ * (`critic`: điểm + model; `script-editor`: tóm tắt sửa/giữ nguyên). `editScript` không bao giờ ném (hết
+ * quota/lỗi AI → giữ bản gốc kèm cảnh báo) nên không cần try/catch quanh lượt gọi này.
+ */
+async function runScriptCriticRound(o: ScriptCriticRoundInput): Promise<{ text: string; warning: string | null }> {
+  const overrides = await loadCrewOverrides().catch(() => ({}));
+  const criticJob = await o.recorder.start("critic", o.ctx);
+  const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
+  const edited = await editScript(o.ai, {
+    text: o.content,
+    channel: o.channel,
+    rules: o.rules,
+    critic: crewRoutes("critic", overrides),
+    scriptEditor: crewRoutes("script-editor", overrides),
+    dossierText: o.dossierText,
+  });
+  if (edited.critique) await criticJob.done({ summary: `Điểm ${edited.critique.score}, ${edited.critique.issues.length} góp ý`, score: edited.critique.score, model: o.ai.lastModel });
+  else await criticJob.fail(new Error(edited.warning ?? "Critic lỗi, không chấm được"));
+  if (edited.warning) await scriptEditorJob.returned(edited.warning);
+  else await scriptEditorJob.done({ summary: edited.text === o.content ? "Không góp ý, giữ nguyên kịch bản" : "Đã sửa đoạn theo góp ý Critic", model: o.ai.lastModel });
+  return { text: edited.text, warning: edited.warning };
 }
 
 type PartRequest = { mode: WriteMode; base: { system: string; prompt: string }; content: string; s: Series };

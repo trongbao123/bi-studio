@@ -190,7 +190,7 @@ describe("editScript", () => {
   it("Critic không góp ý gì thì giữ nguyên, không gọi Script Editor", async () => {
     const ai = queueAi([{ score: 95, issues: [] }]);
     const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
-    expect(r).toEqual({ text: script3, warning: null });
+    expect(r).toEqual({ text: script3, warning: null, critique: { score: 95, issues: [] } });
     expect(ai.generateJson).toHaveBeenCalledTimes(1);
   });
   it("có góp ý: Script Editor chỉ sửa đoạn bị chê, không chạy fact-check khi không phải lịch sử", async () => {
@@ -199,7 +199,11 @@ describe("editScript", () => {
       { paragraphs: [{ para: 1, text: "Đoạn 1 mới, sâu sắc hơn." }] },
     ]);
     const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
-    expect(r).toEqual({ text: "Đoạn 0 kể chuyện.\n\nĐoạn 1 mới, sâu sắc hơn.\n\nĐoạn 2 kể chuyện.", warning: null });
+    expect(r).toEqual({
+      text: "Đoạn 0 kể chuyện.\n\nĐoạn 1 mới, sâu sắc hơn.\n\nĐoạn 2 kể chuyện.",
+      warning: null,
+      critique: { score: 60, issues: [{ para: 1, kind: "emotion", note: "nhạt" }] },
+    });
     expect(ai.generateJson).toHaveBeenCalledTimes(2);
   });
   it("lịch sử có hồ sơ tư liệu: đoạn vừa sửa được gọi fact-check lại", async () => {
@@ -218,6 +222,7 @@ describe("editScript", () => {
     const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
     expect(r.text).toBe(script3);
     expect(r.warning).toMatch(/hết quota/);
+    expect(r.critique).toBeNull();
   });
 });
 

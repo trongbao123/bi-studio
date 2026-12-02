@@ -242,23 +242,27 @@ export type EditScriptInput = {
   dossierText?: string;
 };
 
+/** Kết quả một vòng `editScript` — `critique` null khi Critic chưa kịp chấm (lỗi/hết quota ngay lượt đầu), nơi gọi dùng để ghi `crew_jobs` (score, số issue). */
+export type EditScriptResult = { text: string; warning: string | null; critique: ScriptCritique | null };
+
 /**
  * Vòng Critic → Script Editor cho cả kịch bản (tối đa 1 lần, khác `polishOpening` chỉ chấm 300 từ đầu và có
  * thể lặp lại). Không góp ý → giữ nguyên. Lịch sử có hồ sơ tư liệu → soát sự thật đoạn vừa sửa. AI lỗi/hết
  * quota giữa chừng → giữ kịch bản gốc kèm cảnh báo, không chặn pipeline.
  */
-export async function editScript(ai: Ai, o: EditScriptInput): Promise<{ text: string; warning: string | null }> {
+export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScriptResult> {
+  let critique: ScriptCritique | null = null;
   try {
-    const critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
-    if (!critique.issues.length) return { text: o.text, warning: null };
+    critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
+    if (!critique.issues.length) return { text: o.text, warning: null, critique };
     let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });
     if (o.channel === "lich-su" && o.dossierText && revised !== o.text) {
       revised = await factCheckRevisedParagraphs(ai, o.text, revised, o.dossierText);
     }
-    return { text: revised, warning: null };
+    return { text: revised, warning: null, critique };
   } catch (e) {
-    if (e instanceof QuotaExhaustedError) return { text: o.text, warning: "Critic/Script Editor hết quota giữa chừng — giữ kịch bản gốc" };
+    if (e instanceof QuotaExhaustedError) return { text: o.text, warning: "Critic/Script Editor hết quota giữa chừng — giữ kịch bản gốc", critique };
     console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
-    return { text: o.text, warning: null };
+    return { text: o.text, warning: null, critique };
   }
 }
