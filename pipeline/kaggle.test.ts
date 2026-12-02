@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kernelPushBody } from "./i2v-plan";
-import { downloadTimeoutMs, downloadTo, isKernelLimitError, putTimeoutMs, retryOnKernelLimit } from "./kaggle";
+import { downloadTimeoutMs, downloadTo, finishI2v, isKernelLimitError, putTimeoutMs, retryOnKernelLimit, startI2v } from "./kaggle";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("kernelPushBody", () => {
   const base = { username: "u", slug: "s", title: "t", script: "x", datasetSlug: "d", timeoutSeconds: 60 };
@@ -63,5 +66,33 @@ describe("downloadTo", () => {
     const dir = await mkdtemp(path.join(tmpdir(), "dl-"));
     vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 404 })));
     await expect(downloadTo("https://x", path.join(dir, "o"))).rejects.toThrow("404");
+  });
+});
+
+it("deletes only the disposable kernel pushed for the timed-out Artist run", async () => {
+  vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
+  vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
+  const dir = await mkdtemp(path.join(tmpdir(), "artist-timeout-"));
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (url.endsWith("/blobs/upload")) return Response.json({ token: "blob", createUrl: "https://example.test/blob" });
+    if (url.includes("/datasets/status/")) return Response.json("ready");
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  const request = { videoId: 42, dir, jobs: [], disposableKernel: true };
+  const started = await startI2v(request);
+  const another = await startI2v(request);
+  if ("error" in started || "error" in another) throw new Error("Kaggle mocks must permit starting");
+  expect(started.session.kernelSlug).not.toBe(another.session.kernelSlug);
+  expect(await finishI2v({ session: { ...another.session, datasetSlug: "legacy-data" }, dir, deadline: 0 })).toMatchObject({ clips: new Map() });
+  expect(await finishI2v({ session: started.session, dir, deadline: 0 })).toMatchObject({ clips: new Map() });
+
+  const deletes = fetch.mock.calls.filter(([url]) => url.endsWith("/DeleteKernel"));
+  expect(deletes).toHaveLength(1);
+  expect(deletes[0][1]).toMatchObject({
+    method: "POST",
+    body: JSON.stringify({ userName: "artist-owner", kernelSlug: started.session.kernelSlug }),
+    signal: expect.any(AbortSignal),
   });
 });
