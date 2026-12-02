@@ -1571,7 +1571,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     };
     // Magic fill: điểm SEO tổng < 90 thì AI sửa đúng tiêu chí đang mất điểm (tối đa 3 lượt). Cache để chạy lại không tốn lượt.
     const fixed = await cached(path.join(dir, `meta-seo-v2${tag}.json`), () =>
-      optimizeMeta(draft, { seriesTitle: life ? c.title : s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life }, { log: (t) => track.log("agent", t) }),
+      optimizeMeta(draft, { channel: s.channel, seriesTitle: life ? c.title : s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life }, { log: (t) => track.log("agent", t) }),
     );
     // Chuyện đời: nền nhạc cảm xúc ghép nhiều bài (chủ kênh 20/11/2026 muốn có nhạc; trước đó 18/11 chốt không nhạc).
     let music = life ? null : await pickMusic(videoId);

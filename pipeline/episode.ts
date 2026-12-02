@@ -280,7 +280,7 @@ export async function buildEpisodeContent(o: EpisodeInput) {
   };
   const fixed = await optimizeMeta(
     draft,
-    { seriesTitle: o.s.title, chapterNumber: o.to, chapterTitle: `tập ${o.episodeNo}, chương ${o.from}–${o.to}, nghe liền mạch`, summary: o.chapters.map((c) => c.chapter.summary).filter(Boolean).join("\n") },
+    { channel: o.s.channel, seriesTitle: o.s.title, chapterNumber: o.to, chapterTitle: `tập ${o.episodeNo}, chương ${o.from}–${o.to}, nghe liền mạch`, summary: o.chapters.map((c) => c.chapter.summary).filter(Boolean).join("\n") },
     { log: console.log },
   );
 

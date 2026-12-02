@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { parseGrokAuth } from "@/lib/ai/grok";
+import { loadSecrets } from "@/lib/secrets";
 import { kaggleAuth, kernelState } from "@/../pipeline/kaggle";
 
 const KERNEL_LIMIT = 10;
@@ -79,4 +81,63 @@ export async function recentActionMinutes(): Promise<number | null> {
     return null;
   }
   return null;
+}
+
+const GROK_BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
+const PERCENT_SCALE = 100;
+const grokCreditCents = z.object({ val: z.number().nonnegative().default(0) }).nullish();
+const grokBillingSchema = z.object({
+  config: z.object({
+    creditUsagePercent: z.number().min(0).max(PERCENT_SCALE).nullish(),
+    monthlyLimit: grokCreditCents,
+    used: grokCreditCents,
+    currentPeriod: z.object({ end: z.string().nullish() }).nullish(),
+    billingPeriodEnd: z.string().nullish(),
+  }).nullish(),
+});
+
+type GrokCreditUsage = { usedPercent: number; resetsAt: string | null };
+
+/** Read the current Grok Build credit allowance, including the legacy monthly response. */
+export function grokCreditUsageOf(raw: unknown): GrokCreditUsage | null {
+  const billing = grokBillingSchema.safeParse(raw);
+  if (!billing.success || !billing.data.config) return null;
+  const { creditUsagePercent, monthlyLimit, used, currentPeriod, billingPeriodEnd } = billing.data.config;
+  let usedPercent = creditUsagePercent;
+  if (usedPercent == null && monthlyLimit?.val && used) usedPercent = (used.val / monthlyLimit.val) * PERCENT_SCALE;
+  if (usedPercent == null) return null;
+  return { usedPercent, resetsAt: currentPeriod?.end ?? billingPeriodEnd ?? null };
+}
+
+/** Read-only OAuth billing lookup. Missing or expired credentials leave the metric unavailable. */
+export async function grokCreditUsage(): Promise<GrokCreditUsage | null> {
+  try {
+    await loadSecrets();
+    const credentials = process.env.GROK_AUTH_JSON;
+    if (!credentials) return null;
+    const auth = parseGrokAuth(credentials);
+    const headers = new Headers({
+      Authorization: `Bearer ${auth.tokens.access_token}`,
+      "X-XAI-Token-Auth": "xai-grok-cli",
+      "x-grok-client-mode": "headless",
+    });
+    if (process.env.GROK_CLIENT_VERSION) headers.set("x-grok-client-version", process.env.GROK_CLIENT_VERSION);
+    const jwtClaims = auth.tokens.access_token.split(".")[1];
+    const userId = auth.tokens.user_id ?? auth.user_id;
+    if (typeof userId === "string" && userId) headers.set("x-userid", userId);
+    else if (jwtClaims) {
+      const parsed = z.object({ sub: z.string().optional() }).safeParse(JSON.parse(Buffer.from(jwtClaims, "base64url").toString("utf8")));
+      if (parsed.success && parsed.data.sub) headers.set("x-userid", parsed.data.sub);
+    }
+    const reply = await fetch(GROK_BILLING_URL, {
+      headers,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (!reply.ok) return null;
+    return grokCreditUsageOf(await reply.json());
+  } catch {
+    return null;
+  }
 }

@@ -10,7 +10,7 @@ vi.mock("@/lib/ai", () => ({
 const { AI_NOTE, optimizeMeta } = await import("./seo-optimize");
 const { scoreMeta, seoFeedback, totalScore } = await import("@/lib/flow/seo");
 
-const ctx = { seriesTitle: "Thần Ma Táng Cổ: Thôn Thiên Lục", chapterNumber: 2, chapterTitle: "Rèn đúc" };
+const ctx = { channel: "main", seriesTitle: "Thần Ma Táng Cổ: Thôn Thiên Lục", chapterNumber: 2, chapterTitle: "Rèn đúc" };
 const weak: VideoMeta = {
   title: "SÁT Ý BÙNG NỔ",
   description: `Hay lắm.\n\n${AI_NOTE}`,

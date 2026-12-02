@@ -20,7 +20,7 @@ import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { CREW_ROLE_IDS, type CrewRoleId } from "@/lib/crew/roster";
 import { retentionCurve as defaultRetentionCurve, type RetentionPoint } from "@/lib/youtube-analytics";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
-import { expandDirectorShots, type ExpandedDirectorShots } from "./director-shots";
+import { compactDirectorShotsSchema, expandDirectorShots, type ExpandedDirectorShots } from "./director-shots";
 import { vnDay } from "../episode-plan";
 import { z } from "zod";
 
@@ -276,16 +276,6 @@ async function defaultFilmEditorEdl(videoId: number): Promise<Edl | null> {
   // Thất bại khi: không có lượt film-editor nào, HOẶC `output` bị `capOutput` cắt (EDL quá lớn) — "shot unknown".
   return parsed.success ? parsed.data : null;
 }
-
-/** Hình dạng NÉN lưu trong `crew_jobs.output` của lượt `director` — xem `compactDirectorShots`/`CompactDirectorShots` ở `./director-shots.ts`. */
-const compactDirectorShotsSchema = z.object({
-  v: z.literal(1),
-  start: z.array(z.number()),
-  end: z.array(z.number()),
-  kind: z.array(z.string()),
-  text: z.array(z.string()),
-  coldOpenSeconds: z.number().optional(),
-});
 
 async function defaultDirectorShots(videoId: number): Promise<AnalystDirectorData | null> {
   const [row] = await db()

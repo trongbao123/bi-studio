@@ -18,7 +18,7 @@ export const fixSchema = z.object({
 });
 
 /** `life`: truyện chuyện đời độc lập — khoá tiêu đề (đã theo khuôn kênh), seriesTitle = tên truyện. */
-type Ctx = { seriesTitle: string; chapterNumber: number; chapterTitle: string; summary?: string; life?: boolean };
+type Ctx = { channel: string; seriesTitle: string; chapterNumber: number; chapterTitle: string; summary?: string; life?: boolean };
 
 const strip = (d: string) => d.replace(AI_NOTE, "").trim();
 const withNote = (d: string) => `${strip(d)}\n\n${AI_NOTE}`;
@@ -44,7 +44,7 @@ export async function optimizeMeta(meta: VideoMeta, ctx: Ctx, opts: { target?: n
     try {
       system ??= withCrewLessons({
         text: `Bạn là chuyên gia SEO YouTube cho kênh truyện audio ${ctx.life ? "chuyện đời / gia đình" : "tiên hiệp"} Việt Nam. Sửa metadata để đạt điểm SEO cao mà vẫn tự nhiên, hấp dẫn, không nhồi nhét, không spoil kết chương.`,
-        lessons: await lessonsFor({ role: "seo", channel: ctx.life ? "chuyen-doi" : "main" }),
+        lessons: await lessonsFor({ role: "seo", channel: ctx.channel }),
       });
       out = await textProvider().generateJson({
         system,

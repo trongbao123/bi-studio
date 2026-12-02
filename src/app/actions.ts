@@ -302,7 +302,7 @@ export async function optimizeSeoAction(videoId: number): Promise<ActionState> {
     }
     const { v, c, s } = row;
     const life = isLifeStory(s);
-    const r = await optimizeMeta(v.meta!, { seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life });
+    const r = await optimizeMeta(v.meta!, { channel: s.channel, seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life });
     if (r.score <= r.from) return `Đã thử ${r.rounds} lượt nhưng chưa tăng được điểm (đang ${r.from}). Thử lại hoặc đổi AI viết tiêu đề/mô tả.`;
     await db().update(videos).set({ meta: r.meta, updatedAt: new Date() }).where(eq(videos.id, videoId));
     const notes: string[] = [];
