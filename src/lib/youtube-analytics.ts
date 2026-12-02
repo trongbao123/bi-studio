@@ -64,11 +64,36 @@ export async function retentionCurve(channel: string, videoId: string): Promise<
     filters: `video==${videoId}`,
   });
   if (!report) return null;
-  return (report.rows ?? []).map((row) => ({
-    ratio: columnValue(report, row, "elapsedVideoTimeRatio"),
-    watch: columnValue(report, row, "audienceWatchRatio"),
-    relative: columnValue(report, row, "relativeRetentionPerformance"),
-  }));
+  const columns = report.columnHeaders?.map(column => column.name) ?? [];
+  return (report.rows ?? []).flatMap(row => {
+    const ratio = row[columns.indexOf("elapsedVideoTimeRatio")];
+    const watch = row[columns.indexOf("audienceWatchRatio")];
+    const relative = row[columns.indexOf("relativeRetentionPerformance")];
+    if (!isMeasurement(ratio) || ratio > 1 || !isMeasurement(watch) || !isMeasurement(relative)) return [];
+    return [{ ratio, watch, relative }];
+  });
+}
+
+function isMeasurement(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+export async function viewerDemographics(channel: string, videoId: string) {
+  const today = new Date();
+  const report = await fetchReport(channel, {
+    startDate: isoDate(new Date(today.getTime() - 27 * MS_PER_DAY)), endDate: isoDate(today),
+    dimensions: "ageGroup,gender", metrics: "viewerPercentage", filters: `video==${videoId}`,
+  });
+  if (!report) return null;
+  const columns = report.columnHeaders?.map(column => column.name) ?? [];
+  return (report.rows ?? []).flatMap(row => {
+    const age = row[columns.indexOf("ageGroup")];
+    const gender = row[columns.indexOf("gender")];
+    const percent = row[columns.indexOf("viewerPercentage")];
+    if (typeof age !== "string" || typeof gender !== "string" || !isMeasurement(percent) || percent > 100) return [];
+    return [{ age, gender, percent }];
+  });
+
 }
 
 // --- CTR hiển thị (thumbnail impressions → click) qua YouTube Reporting API ---------------------------------------
@@ -114,12 +139,12 @@ async function createReportingJob(channel: string, token: string): Promise<strin
 }
 
 /** Job reach đã có cho kênh (DB → danh sách job thật → tạo mới); lưu lại để không tạo job lặp mỗi lần gọi. */
-async function ensureReportingJob(channel: string, token: string): Promise<string | null> {
+async function ensureReportingJob(channel: string, token: string, createIfMissing: boolean): Promise<string | null> {
   const saved = await getReportingJobId(channel, REACH_REPORT_TYPE);
   if (saved) return saved;
   const existingJobs = await reportingGet<{ jobs?: ReportingJob[] }>(channel, token, "/jobs");
   if (existingJobs === null) return null;
-  const jobId = existingJobs.jobs?.find((j) => j.reportTypeId === REACH_REPORT_TYPE)?.id ?? (await createReportingJob(channel, token));
+  const jobId = existingJobs.jobs?.find((j) => j.reportTypeId === REACH_REPORT_TYPE)?.id ?? (createIfMissing ? await createReportingJob(channel, token) : null);
   if (jobId) await saveReportingJobId(channel, REACH_REPORT_TYPE, jobId);
   return jobId;
 }
@@ -165,7 +190,7 @@ async function downloadReportCsv(channel: string, token: string, report: Reporti
     if (csvResponse.status === HTTP_FORBIDDEN && isInsufficientScopeError(body)) await markNeedsReconnect(channel);
     csv = null;
   }
-  csvByReportId.set(report.id, csv);
+  if (csv !== null) csvByReportId.set(report.id, csv);
   return csv;
 }
 
@@ -176,7 +201,7 @@ type ReachAggregate = { impressions: number; weightedCtr: number };
 function reachRowsFor(csv: string, videoId: string): ReachAggregate | null {
   const [header, ...lines] = csv.trim().split("\n");
   if (!header) return null;
-  const columns = header.split(",");
+  const columns = header.trim().split(",");
   const videoIdx = columns.indexOf("video_id");
   const impressionsIdx = columns.indexOf("video_thumbnail_impressions");
   const ctrIdx = columns.indexOf("video_thumbnail_impressions_ctr");
@@ -186,9 +211,13 @@ function reachRowsFor(csv: string, videoId: string): ReachAggregate | null {
   for (const line of lines) {
     const cols = line.split(",");
     if (!line || cols[videoIdx] !== videoId) continue;
-    const rowImpressions = Number(cols[impressionsIdx]) || 0;
+    const ctrText = cols[ctrIdx]?.trim();
+    if (!ctrText) continue;
+    const rowCtr = Number(ctrText);
+    const rowImpressions = Number(cols[impressionsIdx]);
+    if (!isMeasurement(rowCtr) || rowCtr > 1 || !isMeasurement(rowImpressions)) continue;
     impressions += rowImpressions;
-    weightedCtr += rowImpressions * (Number(cols[ctrIdx]) || 0);
+    weightedCtr += rowImpressions * rowCtr;
   }
   return impressions > 0 ? { impressions, weightedCtr } : null;
 }
@@ -201,9 +230,9 @@ type ReachCtr = { impressions: number; ctrFraction: number };
  * ngày gần nhất trong `days` ngày của job reach. Job vừa tạo chưa có report nào (Google sinh report đầu tiên sau tối
  * đa 48 giờ) hoặc kênh/video chưa có đủ số liệu → `null`.
  */
-async function reachCtr(channel: string, videoId: string, days: number): Promise<ReachCtr | null> {
+async function reachCtr(channel: string, videoId: string, days: number, createIfMissing = true): Promise<ReachCtr | null> {
   const token = await channelToken(channel);
-  const jobId = await ensureReportingJob(channel, token);
+  const jobId = await ensureReportingJob(channel, token, createIfMissing);
   if (!jobId) return null;
   const reports = await listAllReports(channel, token, jobId);
   const recent = newestPerDay(reports)
@@ -245,4 +274,14 @@ export async function videoStats(channel: string, videoId: string, days: number)
     impressions: reach?.impressions ?? null,
     impressionsCtr: reach ? reach.ctrFraction * CTR_PERCENT_SCALE : null,
   };
+}
+
+
+/** Read at most seven available daily reach reports without starting a reporting job on a page view. */
+export async function publishedThumbnailReach(channel: string, videoId: string) {
+  return reachCtr(channel, videoId, 7, false);
+}
+
+export async function enableThumbnailReports(channel: string) {
+  return ensureReportingJob(channel, await channelToken(channel), true);
 }

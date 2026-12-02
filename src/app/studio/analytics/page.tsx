@@ -1,3 +1,4 @@
+import { PublicationInsights } from "./publication-insights";
 import { PublicationAnalytics } from "./publication-analytics";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { connection } from "next/server";
@@ -9,10 +10,9 @@ import { readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
+type Query = Promise<{ video?: string | string[] }>;
 
-
-/** Đối chiếu từng bản đăng với số liệu đã đồng bộ theo YouTube ID. */
-export default function StudioAnalyticsPage() {
+export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-semibold">YouTube Analytics</h1>
@@ -24,7 +24,7 @@ export default function StudioAnalyticsPage() {
       </section>
       <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
       <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải số liệu YouTube…</p>}>
-        <PublishedEpisodeAnalytics />
+        <PublishedEpisodeAnalytics searchParams={searchParams} />
       </Suspense>
     </section>
   );
@@ -49,14 +49,14 @@ async function YoutubeChannels() {
   </ul>;
 }
 
-async function PublishedEpisodeAnalytics() {
+async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Query }) {
   await connection();
   const channel = await viewChannel();
   const [stats, episodes] = await Promise.all([
     readStatsSnapshot(),
     db().select({
       id: videos.id, title: chapters.title, project: series.title, long: videos.youtubeVideoId,
-      short: videos.youtubeShortId, url: videos.youtubeUrl,
+      short: videos.youtubeShortId, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec,
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))
@@ -67,8 +67,15 @@ async function PublishedEpisodeAnalytics() {
   const publications = episodes.flatMap(episode => {
     const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ["Short", episode.short]] as const;
     return formats.flatMap(([format, id]) => id ? [{
-      id, episodeId: episode.id, project: episode.project, title: episode.title, format, initial: stats.videos[id] ?? null,
+      id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null, format, initial: stats.videos[id] ?? null,
     }] : []);
   });
-  return <PublicationAnalytics publications={publications} />;
+  const selectedId = (await searchParams)?.video;
+  const selected = publications.find(publication => publication.id === selectedId);
+  return <div className="space-y-4">
+    {selected && <Suspense key={selected.id} fallback={<p role="status">Đang tải báo cáo của bản đăng…</p>}>
+      <PublicationInsights publication={selected} />
+    </Suspense>}
+    <PublicationAnalytics publications={publications} />
+  </div>;
 }
