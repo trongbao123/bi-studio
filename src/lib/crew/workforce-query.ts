@@ -43,7 +43,7 @@ export async function workforceExecutionOverview() {
         sql`${crewJobs.status} in ('done','returned','failed')`))
       .orderBy(crewJobs.role, desc(crewJobs.finishedAt), desc(crewJobs.id)),
     database.select({ role: crewJobs.role, status: crewJobs.status, total: count() }).from(crewJobs)
-      .where(inArray(crewJobs.status, ["queued", "running"])).groupBy(crewJobs.role, crewJobs.status),
+      .where(and(inArray(crewJobs.status, ["queued", "running"]), inArray(crewJobs.role, CREW_ROLE_IDS))).groupBy(crewJobs.role, crewJobs.status),
     database.select({ total: count() }).from(videos).where(sql`
       ${videos.status} = 'awaiting_approval'
       or (${videos.status} = 'held' and ${videos.qc}->>'decision' is distinct from 'reject')

@@ -25,7 +25,9 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
   const [collapsedDepartments, setCollapsedDepartments] = useState<ReadonlySet<string>>(() => new Set());
   const matching = filterWorkforce(rows, controls);
   const visible = sortWorkforce(controls.view === "live" ? matching.filter(({ active }) => active) : matching, controls.sort);
-  const selectable = controls.view === "table" ? visible.filter(({ departmentLabel }) => !collapsedDepartments.has(departmentLabel)) : visible;
+  const selectable = controls.view === "table" || controls.view === "org"
+    ? visible.filter(({ departmentLabel }) => !collapsedDepartments.has(departmentLabel))
+    : visible;
   const visibleSelection = workforceSelection(selected, selectable);
   const allVisibleSelected = selectable.length > 0 && visibleSelection.length === selectable.length;
 
@@ -73,7 +75,7 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
   }
   return (
     <section aria-label="Ma trận nhân sự" className="space-y-3">
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border text-sm sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border text-sm [&>:last-child]:col-span-2 sm:grid-cols-5 sm:[&>:last-child]:col-span-1">
         <Metric label="Vai trong đoàn" value={rows.length} />
         <Metric label="Lượt đang chạy" value={runningTotal} tone="text-accent-2" />
         <Metric label="Lượt chờ chạy" value={rows.reduce((sum, { queued }) => sum + (queued ?? 0), 0)} />
@@ -172,16 +174,14 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
       )}
       {controls.view === "org" && groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
         {[...groups].map(([department, roles]) => <li key={department} className="rounded-md border border-border bg-surface-1 p-3">
-          <details open className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm border-b border-border pb-2 text-sm font-medium focus-visible:outline-accent-2">
-              <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted group-open:rotate-0" aria-hidden="true" />
-              <span className="flex-1">{department}</span>
-              <span className="text-xs font-normal tabular-nums text-muted">{roles.length}</span>
-            </summary>
-            <ul className="ml-2 mt-2 space-y-2 border-l border-border pl-3">
+          <button type="button" aria-expanded={!collapsedDepartments.has(department)} onClick={() => toggleDepartment(department)} className="group flex w-full items-center gap-2 rounded-sm text-left text-sm font-medium focus-visible:outline-accent-2">
+            <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted group-aria-expanded:rotate-0" aria-hidden="true" />
+            <span className="flex-1">{department}</span>
+            <span className="text-xs font-normal tabular-nums text-muted">{roles.length}</span>
+          </button>
+          {!collapsedDepartments.has(department) && <ul className="ml-2 mt-2 space-y-2 border-l border-border pl-3">
             {roles.map((row) => <li className="flex items-start justify-between gap-2" key={row.id}><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} />{selectionBox(row)}</li>)}
-            </ul>
-          </details>
+          </ul>}
         </li>)}
       </ul>}
     </section>
