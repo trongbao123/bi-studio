@@ -28,7 +28,7 @@ function PathAware({ render }: { render: (path: string) => ReactNode }) {
 /** Thanh rail dọc bên trái (máy tính): chỉ icon, nhãn hiện khi rê / focus. */
 function Rail() {
   return (
-    <aside className="app-chrome fixed inset-y-0 left-0 z-20 hidden w-[var(--rail-w)] flex-col items-center gap-2 border-r border-border bg-[rgba(8,9,15,0.55)] py-4 backdrop-blur-xl lg:flex">
+    <aside data-global-rail className="app-chrome fixed inset-y-0 left-0 z-20 hidden w-[var(--rail-w)] flex-col items-center gap-2 border-r border-border bg-[rgba(8,9,15,0.55)] py-4 backdrop-blur-xl lg:flex">
       <Link href="/" aria-label="Bi-Studio — về Xưởng truyện" className="mb-3 rounded-xl transition-transform duration-200 hover:scale-105">
         <BrandMark size={40} />
       </Link>
@@ -95,7 +95,7 @@ function TabBar({ onMore }: { onMore: () => void }) {
         };
         return (
           <nav
-            aria-label="Điều hướng"
+            data-global-tabs aria-label="Điều hướng"
             className="app-chrome glass-strong fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 flex items-center rounded-2xl px-2 py-1.5 lg:hidden"
           >
             {left.map(item)}

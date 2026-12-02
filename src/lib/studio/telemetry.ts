@@ -127,17 +127,23 @@ export async function loadStudioMonitor() {
   return { active, attempts, renderCounts, usage, cli, failures, limit: MONITOR_LIMIT };
 }
 
-export type StudioScope = { view: "tasks" | "monitor" } & TaskBoardQuery;
+export function loadWorkforceEvents() {
+  return db().select(attemptFields).from(crewJobs)
+    .orderBy(sql`greatest(${crewJobs.finishedAt}, ${crewJobs.startedAt}) desc nulls last`, desc(crewJobs.id)).limit(JOB_PAGE_SIZE);
+}
+
+export type StudioScope = { view: "tasks" | "monitor" | "workforce" } & TaskBoardQuery;
 export type TaskBoard = Awaited<ReturnType<typeof loadTaskBoard>>;
 export type MonitorSnapshot = Awaited<ReturnType<typeof loadStudioMonitor>>;
 
 /** Return an opaque stable hash, without sending task or provider details over SSE. */
-export function snapshotFingerprint(snapshot: TaskBoard | MonitorSnapshot): string {
+export function snapshotFingerprint(snapshot: TaskBoard | MonitorSnapshot | Awaited<ReturnType<typeof loadWorkforceEvents>>): string {
   return createHash("sha256").update(stableJson(snapshot)).digest("base64url");
 }
 
 /** Read the same scoped projection used by the initial page and the refreshed server view. */
 export async function studioFingerprint({ view, taskId, beforeJobId }: StudioScope) {
+  if (view === "workforce") return snapshotFingerprint(await loadWorkforceEvents());
   const snapshot = view === "tasks" ? await loadTaskBoard({ taskId, beforeJobId }) : await loadStudioMonitor();
   return snapshotFingerprint(snapshot);
 }

@@ -14,7 +14,7 @@ function scopeOf(request: Request): StudioScope | null {
   const view = params.get("view");
   const task = params.get("task");
   const before = params.get("before");
-  if (view === "monitor" && task === null && before === null) return { view };
+  if ((view === "monitor" || view === "workforce") && task === null && before === null) return { view };
   if (view !== "tasks") return null;
 
   const taskId = parseStudioTaskId(task);

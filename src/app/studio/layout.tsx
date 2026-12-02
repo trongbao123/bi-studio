@@ -1,5 +1,5 @@
 import "./shell.css";
-import { Clapperboard } from "lucide-react";
+import { StudioSidebar } from "@/components/crew/studio-sidebar";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { StudioNavigation } from "@/components/crew/studio-nav";
@@ -11,15 +11,10 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 export default function StudioLayout({ children }: { children: ReactNode }) {
   return (
     <div className="studio-shell-workspace">
-      <aside className="studio-shell-sidebar">
-        <div className="studio-shell-identity"><Clapperboard size={19} aria-hidden="true" /> Ma Tôn Studio</div>
+      <StudioSidebar pause={<Suspense fallback={null}><StudioPauseHeader /></Suspense>}>
         <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
-      </aside>
+      </StudioSidebar>
       <div className="studio-shell-content">
-        <div className="studio-shell-toolbar">
-          <span className="studio-shell-workspacename">Studio Command Center</span>
-          <Suspense fallback={null}><StudioPauseHeader /></Suspense>
-        </div>
         <div className="studio-shell-page">{children}</div>
       </div>
     </div>

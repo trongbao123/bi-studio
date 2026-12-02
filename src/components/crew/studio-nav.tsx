@@ -62,12 +62,12 @@ function StudioLinks({ pathname, assetKind }: StudioLinksProps) {
               const active = routeMatches && (!kind || kind === assetKind);
               const link = kind && kind !== "media" ? `${href}?kind=${kind}` : href;
               return (
-                <Link key={link} href={link} aria-current={active ? "page" : undefined}
+                <Link key={link} href={link} aria-label={label} title={label} aria-current={active ? "page" : undefined}
                   className={`flex min-h-10 shrink-0 lg:min-h-8 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-[13px] font-medium transition-colors ${active
                     ? "border-white/10 bg-white/10 text-white"
                     : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
                   <Icon size={NAV_ICON_SIZE} aria-hidden="true" className={active ? "text-accent-2" : undefined} />
-                  {label}
+                  <span>{label}</span>
                 </Link>
               );
             })}
