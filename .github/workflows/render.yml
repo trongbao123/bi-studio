@@ -6,6 +6,7 @@ on:
         description: "ID video cần render"
         required: true
 permissions:
+  actions: read
   contents: write
 concurrency:
   group: render-${{ inputs.video_id }}
