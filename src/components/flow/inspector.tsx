@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { scanTrendsAction } from "@/app/actions";
+import { ActionForm } from "@/components/action-form";
+import { nodeOperation } from "@/lib/flow/node-replay";
 import { connectionsOf } from "@/lib/flow/edges";
 import { PROGRESS_OF, CARD_STATE_TEXT, type CardId, type CardView, type FlowData } from "@/lib/flow/model";
 import type { SubView } from "@/lib/flow/subnodes";
@@ -90,11 +93,32 @@ export function Inspector({ data, cards, selected, subs, onSelect }: Props) {
               {(tab === "in" ? connections.inputs : connections.outputs).length === 0 && <span>{tab === "in" ? "Đầu dây chuyền" : "Cuối dây chuyền"}</span>}
             </nav>
           )}
+          {tab === "out" && <NodeAction cardId={selected} />}
           <Panel data={data} tab={tab} />
           {tab === "out" && <Settings subs={subs.filter((x) => x.parent === selected)} />}
         </div>
       </div>
     </aside>
+  );
+}
+
+function NodeAction({ cardId }: { cardId: CardId }) {
+  const reasonId = useId();
+  const operation = nodeOperation(cardId);
+  if (operation.kind === "existing") return <p className="mb-4 text-xs text-muted">{operation.description}</p>;
+  if (operation.kind === "scan-trends") {
+    return (
+      <section className="mb-4 space-y-2 rounded-xl border border-border px-3 py-2.5">
+        <ActionForm action={scanTrendsAction} submitLabel="Quét lại xu hướng dùng chung" variant="secondary" />
+        <p className="text-xs text-muted">Cập nhật dữ liệu Xu hướng dùng cho các video sau.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="mb-4 space-y-2 rounded-xl border border-border px-3 py-2.5">
+      <button type="button" disabled aria-describedby={reasonId} className="btn-secondary opacity-55">Chạy lại bước này</button>
+      <p id={reasonId} className="text-xs text-muted">{operation.reason}</p>
+    </section>
   );
 }
 

@@ -17,6 +17,7 @@ import { optimizeMeta, SEO_TARGET } from "@/lib/seo-optimize";
 import { VOICES } from "@/lib/flow/voices";
 import { isValidNarrator, NARRATORS_KEY, type NarratorSlot } from "@/lib/tts/vieneu-voices";
 import { availableProviders, canRun, loadRouting, providerFor } from "@/lib/ai";
+import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, ROUTING_KEY, type AiTask, type ImageRoute, type ProviderId, type Route, type Routing } from "@/lib/ai/routing";
 
@@ -156,6 +157,7 @@ export async function rerenderAction(videoId: number): Promise<ActionState> {
 
 /** Quét lại xu hướng YouTube: báo GitHub Actions chạy (mất vài phút, trang tự có dữ liệu mới khi xong). */
 export async function scanTrendsAction(): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
     if (!(await dispatchTrends())) throw new Error("Chưa cấu hình GH_TOKEN / GH_REPO nên không gọi được GitHub Actions.");
     revalidateTag(TRENDS_TAG, "max");
