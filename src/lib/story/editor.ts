@@ -3,6 +3,9 @@
 import { z } from "zod";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { JsonRequest, TextRequest } from "@/lib/ai/types";
+import type { Route } from "@/lib/ai/routing";
+import type { ChannelId } from "@/lib/crew/channel-style";
+import { factCheckScript } from "./fact-check";
 import { OPENING_RULES, wordCount } from "./prompts";
 
 export const OPENING_WORDS = 300;
@@ -125,4 +128,137 @@ export async function polishOpening(content: string, base: Prompt, ai: Ai, check
  */
 export function shouldPolishOpening(env: Record<string, string | undefined> = process.env) {
   return !env.VERCEL;
+}
+
+// --- Critic + Script Editor (spec §5.2): chấm & sửa CẢ kịch bản, khác lượt chấm mở đầu phía trên.
+// Critic (Codex → Gemini, AI khác người viết) chấm theo đoạn; Script Editor chỉ viết lại ĐÚNG các đoạn Critic
+// chỉ ra, giữ nguyên dữ kiện; vòng này chạy tối đa 1 lần (không lặp lại như polishOpening).
+
+/** Loại góp ý Critic gắn vào một đoạn kịch bản. */
+export const SCRIPT_ISSUE_KINDS = ["logic", "pacing", "emotion", "hook", "clarity"] as const;
+export type ScriptIssueKind = (typeof SCRIPT_ISSUE_KINDS)[number];
+
+/** Điểm tổng Critic chấm cả kịch bản, cùng thang 0–100 như QC AI (spec §8.2). */
+const SCRIPT_SCORE_MAX = 100;
+
+export const scriptIssueSchema = z.object({
+  para: z.number().int().describe("Số thứ tự đoạn (0-based, theo cách chia đoạn bằng dòng trống) chứa lỗi"),
+  kind: z.enum(SCRIPT_ISSUE_KINDS),
+  note: z.string().describe("1 câu: lỗi gì"),
+});
+export type ScriptIssue = z.infer<typeof scriptIssueSchema>;
+
+export const scriptCritiqueSchema = z.object({
+  score: z.number().min(0).max(SCRIPT_SCORE_MAX).describe(`Điểm tổng kịch bản, 0-${SCRIPT_SCORE_MAX}`),
+  issues: z.array(scriptIssueSchema),
+});
+export type ScriptCritique = z.infer<typeof scriptCritiqueSchema>;
+
+/** Đầu vào Critic chấm cả kịch bản. `rules` do nơi gọi chọn theo thể loại (vd HISTORY_OPENING_RULES mở rộng). */
+export type CritiqueScriptInput = { text: string; channel: ChannelId; rules: readonly string[]; routes: Route[] };
+
+/** Prompt Critic: liệt kê luật + toàn bộ đoạn đã đánh số 0-based để AI trỏ đúng `para`. */
+export function critiqueScriptPrompt(o: Pick<CritiqueScriptInput, "channel" | "rules">, paras: readonly string[]): Prompt {
+  return {
+    system: `Bạn là Critic khó tính của kênh "${o.channel}", đọc phê bình kịch bản khách quan, khác người viết. Chấm điểm 0-100 và chỉ góp ý theo đoạn, luôn nêu rõ số đoạn (para) và loại lỗi.`,
+    prompt: `Chấm toàn bộ kịch bản theo các luật sau (đánh số từ 0):\n${o.rules.map((r, i) => `${i}. ${r}`).join("\n")}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả score (điểm tổng) và issues: mỗi góp ý ghi đúng para đã đánh số, kind (logic|pacing|emotion|hook|clarity), note 1 câu lỗi nặng nhất của đoạn đó. Không góp ý chung chung, không góp ý đoạn ổn.`,
+  };
+}
+
+/** Critic chấm cả kịch bản: điểm tổng + góp ý theo đoạn (rỗng = đạt, Script Editor không cần sửa gì). */
+export async function critiqueScript(ai: Ai, o: CritiqueScriptInput): Promise<ScriptCritique> {
+  const paras = paragraphs(o.text);
+  return ai.generateJson({ ...critiqueScriptPrompt(o, paras), schema: scriptCritiqueSchema, temperature: 0.2, tier: "quality", task: "story", routes: o.routes });
+}
+
+/** Đầu vào Script Editor sửa cả kịch bản theo góp ý Critic. */
+export type ReviseScriptInput = { text: string; issues: readonly ScriptIssue[]; channel: ChannelId; routes: Route[] };
+
+const revisedParagraphSchema = z.object({ para: z.number().int(), text: z.string() });
+export const reviseScriptSchema = z.object({ paragraphs: z.array(revisedParagraphSchema) });
+
+/** Góp ý quy về đúng 1 đoạn trong kịch bản (bỏ góp ý Critic trỏ ra ngoài biên — AI bịa số đoạn). */
+function issuesByParagraph(issues: readonly ScriptIssue[], paraCount: number): Map<number, ScriptIssue[]> {
+  const byPara = new Map<number, ScriptIssue[]>();
+  for (const issue of issues) {
+    if (issue.para < 0 || issue.para >= paraCount) continue;
+    byPara.set(issue.para, [...(byPara.get(issue.para) ?? []), issue]);
+  }
+  return byPara;
+}
+
+/** Prompt Script Editor: CHỈ đưa các đoạn bị Critic chỉ ra (không đoạn khác), kèm đúng góp ý của đoạn đó. */
+export function reviseScriptPrompt(channel: ChannelId, flagged: readonly { para: number; text: string; issues: ScriptIssue[] }[]): Prompt {
+  return {
+    system: `Bạn là Script Editor của kênh "${channel}": chỉ viết lại ĐÚNG các đoạn Critic chỉ ra, giữ nguyên dữ kiện/diễn biến/độ dài tương đương, KHÔNG viết thêm/bớt đoạn, không đổi đoạn khác.`,
+    prompt: `Sửa các đoạn sau theo đúng góp ý, trả lại đúng số para của từng đoạn:\n\n${flagged
+      .map((f) => `[${f.para}] ${f.text}\nGóp ý: ${f.issues.map((i) => `(${i.kind}) ${i.note}`).join("; ")}`)
+      .join("\n\n")}\n\nChỉ trả về đúng ${flagged.length} đoạn đã sửa (giữ nguyên para), không viết lại đoạn nào khác.`,
+  };
+}
+
+/** Script Editor chỉ sửa đoạn Critic chỉ ra, giữ nguyên số đoạn và nội dung các đoạn không bị góp ý. */
+export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string> {
+  const paras = paragraphs(o.text);
+  const byPara = issuesByParagraph(o.issues, paras.length);
+  if (!byPara.size) return o.text;
+  const flaggedParas = [...byPara.keys()].sort((a, b) => a - b);
+  const flagged = flaggedParas.map((para) => ({ para, text: paras[para], issues: byPara.get(para)! }));
+  const revision = await ai.generateJson({
+    ...reviseScriptPrompt(o.channel, flagged),
+    schema: reviseScriptSchema,
+    temperature: 0.6,
+    task: "story",
+    routes: o.routes,
+  });
+  const revisedByPara = new Map(revision.paragraphs.map((p) => [p.para, p.text]));
+  return paras.map((p, i) => revisedByPara.get(i) ?? p).join("\n\n");
+}
+
+/** Lịch sử: đoạn Script Editor vừa sửa phải soát lại sự thật — CHỈ các đoạn đổi (không soát lại cả kịch bản, đỡ tốn lượt gọi). */
+async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: string, dossierText: string): Promise<string> {
+  const originalParas = paragraphs(original);
+  const revisedParas = paragraphs(revised);
+  const changed = revisedParas.map((p, i) => i).filter((i) => revisedParas[i] !== originalParas[i]);
+  if (!changed.length) return revised;
+  const excerpt = changed.map((i) => revisedParas[i]).join("\n\n");
+  // `factCheckScript` nhận TextProvider đủ (có `name`/`lastModel`); `Ai` ở đây chỉ cần generateText/generateJson
+  // cho mọi hàm khác của file — ép kiểu tại chỗ gọi thay vì làm chặt `Ai` và vỡ test giả hiện có.
+  const { script: checkedExcerpt } = await factCheckScript(ai as unknown as Parameters<typeof factCheckScript>[0], excerpt, dossierText);
+  const checkedParas = paragraphs(checkedExcerpt);
+  const next = [...revisedParas];
+  changed.forEach((i, k) => (next[i] = checkedParas[k] ?? next[i]));
+  return next.join("\n\n");
+}
+
+/** Chuỗi AI riêng cho Critic và Script Editor (sổ nhân sự: Critic khác người viết) + hồ sơ tư liệu lịch sử. */
+export type EditScriptInput = {
+  text: string;
+  channel: ChannelId;
+  rules: readonly string[];
+  critic: Route[];
+  scriptEditor: Route[];
+  /** Chỉ lịch sử: có thì đoạn Script Editor vừa sửa được soát lại sự thật trước khi trả về. */
+  dossierText?: string;
+};
+
+/**
+ * Vòng Critic → Script Editor cho cả kịch bản (tối đa 1 lần, khác `polishOpening` chỉ chấm 300 từ đầu và có
+ * thể lặp lại). Không góp ý → giữ nguyên. Lịch sử có hồ sơ tư liệu → soát sự thật đoạn vừa sửa. AI lỗi/hết
+ * quota giữa chừng → giữ kịch bản gốc kèm cảnh báo, không chặn pipeline.
+ */
+export async function editScript(ai: Ai, o: EditScriptInput): Promise<{ text: string; warning: string | null }> {
+  try {
+    const critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
+    if (!critique.issues.length) return { text: o.text, warning: null };
+    let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });
+    if (o.channel === "lich-su" && o.dossierText && revised !== o.text) {
+      revised = await factCheckRevisedParagraphs(ai, o.text, revised, o.dossierText);
+    }
+    return { text: revised, warning: null };
+  } catch (e) {
+    if (e instanceof QuotaExhaustedError) return { text: o.text, warning: "Critic/Script Editor hết quota giữa chừng — giữ kịch bản gốc" };
+    console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
+    return { text: o.text, warning: null };
+  }
 }

@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import { polishOpening, type Ai, replaceOpening, reviewPrompt, rewriteOpeningPrompt, splitOpening } from "./editor";
+import type { Route } from "@/lib/ai/routing";
+import {
+  critiqueScript,
+  editScript,
+  polishOpening,
+  type Ai,
+  replaceOpening,
+  reviewPrompt,
+  reviseScript,
+  rewriteOpeningPrompt,
+  type ScriptIssue,
+  splitOpening,
+} from "./editor";
 import { OPENING_RULES, wordCount } from "./prompts";
 
 const para = (n: number) => Array(n).fill("từ").join(" ");
@@ -21,6 +33,22 @@ function fakeAi(reviews: Array<{ pass: boolean; failed: number[] } | Error>) {
   };
   return fake as typeof fake & Ai;
 }
+
+/** AI giả: trả lần lượt đúng y nguyên mỗi phần tử của `responses` cho mỗi lượt gọi `generateJson` (critique/revise/fact-check khác schema nhau nên không gói lại như `fakeAi`). */
+function queueAi(responses: ReadonlyArray<unknown | Error>) {
+  let i = 0;
+  const fake = {
+    generateJson: vi.fn(async <T,>(): Promise<T> => {
+      const r = responses[Math.min(i++, responses.length - 1)];
+      if (r instanceof Error) throw r;
+      return r as T;
+    }),
+    generateText: vi.fn(async () => ""),
+  };
+  return fake as typeof fake & Ai;
+}
+
+const script3 = "Đoạn 0 kể chuyện.\n\nĐoạn 1 kể chuyện.\n\nĐoạn 2 kể chuyện.";
 
 describe("splitOpening", () => {
   it("gom đoạn tới ≥300 từ", () => {
@@ -118,6 +146,78 @@ describe("chỗ chạy biên tập viên", () => {
     expect(shouldPolishOpening({ VERCEL: "1" })).toBe(false);
     expect(shouldPolishOpening({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(shouldPolishOpening({})).toBe(true);
+  });
+});
+
+describe("critiqueScript", () => {
+  it("chấm điểm + góp ý theo đoạn, prompt đánh số đủ đoạn", async () => {
+    const ai = queueAi([{ score: 70, issues: [{ para: 0, kind: "hook", note: "mở đầu yếu" }] }]);
+    const routes: Route[] = [{ provider: "codex-cli", model: "" }];
+    const r = await critiqueScript(ai, { text: script3, channel: "chuyen-doi", rules: ["luật 1"], routes });
+    expect(r).toEqual({ score: 70, issues: [{ para: 0, kind: "hook", note: "mở đầu yếu" }] });
+    const call = (ai.generateJson as unknown as { mock: { calls: [{ prompt: string; routes: unknown }][] } }).mock.calls[0][0];
+    expect(call.prompt).toContain("[0] Đoạn 0 kể chuyện.");
+    expect(call.prompt).toContain("[2] Đoạn 2 kể chuyện.");
+    expect(call.routes).toBe(routes);
+  });
+});
+
+describe("reviseScript", () => {
+  it("không góp ý thì giữ nguyên, không gọi AI", async () => {
+    const ai = queueAi([]);
+    expect(await reviseScript(ai, { text: script3, issues: [], channel: "chuyen-doi", routes: [] })).toBe(script3);
+    expect(ai.generateJson).not.toHaveBeenCalled();
+  });
+  it("chỉ đoạn có issue bị thay; số đoạn giữ nguyên", async () => {
+    const ai = queueAi([{ paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa." }] }]);
+    const issues: ScriptIssue[] = [{ para: 1, kind: "pacing", note: "nhịp chậm" }];
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const paras = out.split("\n\n");
+    expect(paras).toHaveLength(3);
+    expect(paras[0]).toBe("Đoạn 0 kể chuyện.");
+    expect(paras[1]).toBe("Đoạn 1 đã sửa.");
+    expect(paras[2]).toBe("Đoạn 2 kể chuyện.");
+  });
+  it("góp ý trỏ ra ngoài biên đoạn (AI bịa para) thì bỏ qua, giữ nguyên", async () => {
+    const ai = queueAi([]);
+    const issues: ScriptIssue[] = [{ para: 99, kind: "logic", note: "lạc đề" }];
+    expect(await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] })).toBe(script3);
+    expect(ai.generateJson).not.toHaveBeenCalled();
+  });
+});
+
+describe("editScript", () => {
+  it("Critic không góp ý gì thì giữ nguyên, không gọi Script Editor", async () => {
+    const ai = queueAi([{ score: 95, issues: [] }]);
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
+    expect(r).toEqual({ text: script3, warning: null });
+    expect(ai.generateJson).toHaveBeenCalledTimes(1);
+  });
+  it("có góp ý: Script Editor chỉ sửa đoạn bị chê, không chạy fact-check khi không phải lịch sử", async () => {
+    const ai = queueAi([
+      { score: 60, issues: [{ para: 1, kind: "emotion", note: "nhạt" }] },
+      { paragraphs: [{ para: 1, text: "Đoạn 1 mới, sâu sắc hơn." }] },
+    ]);
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
+    expect(r).toEqual({ text: "Đoạn 0 kể chuyện.\n\nĐoạn 1 mới, sâu sắc hơn.\n\nĐoạn 2 kể chuyện.", warning: null });
+    expect(ai.generateJson).toHaveBeenCalledTimes(2);
+  });
+  it("lịch sử có hồ sơ tư liệu: đoạn vừa sửa được gọi fact-check lại", async () => {
+    const ai = queueAi([
+      { score: 60, issues: [{ para: 1, kind: "logic", note: "thiếu mạch" }] },
+      { paragraphs: [{ para: 1, text: "Đoạn 1 mới theo hồ sơ." }] },
+      { issues: [] },
+    ]);
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    expect(ai.generateJson).toHaveBeenCalledTimes(3);
+    expect(r.text).toContain("Đoạn 1 mới theo hồ sơ.");
+    expect(r.warning).toBeNull();
+  });
+  it("hết quota giữa chừng (Critic/Script Editor) thì trả nguyên văn + cảnh báo, không ném", async () => {
+    const ai = queueAi([new QuotaExhaustedError("hết lượt")]);
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    expect(r.text).toBe(script3);
+    expect(r.warning).toMatch(/hết quota/);
   });
 });
 
