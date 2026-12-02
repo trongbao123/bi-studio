@@ -25,9 +25,11 @@ export function VideoSearch() {
   };
 
   return (
-    <div className="relative w-full sm:w-80" role="search">
-      <Search size={16} className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${pending ? "animate-pulse text-accent-2" : "text-muted"}`} />
+    <div className="relative w-full sm:max-w-sm" role="search">
+      <Search size={16} aria-hidden="true" className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${pending ? "animate-pulse text-accent-2" : "text-muted"}`} />
       <input
+        type="search"
+        maxLength={80}
         value={value}
         onChange={(e) => {
           setValue(e.target.value);
@@ -36,7 +38,7 @@ export function VideoSearch() {
         }}
         placeholder="Tìm theo tên chương, truyện…"
         aria-label="Tìm video"
-        className="h-10 w-full rounded-xl border border-border bg-black/30 pl-9 pr-4 text-sm outline-none placeholder:text-muted focus:border-accent-2"
+        className="h-9 w-full rounded-md border border-border bg-surface-2 pl-9 pr-3 text-sm outline-none placeholder:text-muted focus:border-accent-2"
       />
     </div>
   );

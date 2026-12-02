@@ -1,5 +1,5 @@
 import { assetUrl } from "@/lib/asset-url";
-import { CircleAlert, Clock3, Loader2, Radio, Upload } from "lucide-react";
+import { BookOpen, ChevronRight, CircleAlert, Clapperboard, Clock3, Film, Loader2, Radio, Smartphone, Upload } from "lucide-react";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { BrandIcon } from "@/components/brand-icons";
@@ -124,13 +124,7 @@ function StatusChip({ v }: { v: VideoCard }) {
 
 /** `snapshot`: số liệu YouTube đã lưu, để thẻ có số ngay trước khi luồng realtime nối xong. */
 export function VideoTile({ v, snapshot, index = 0 }: { v: VideoCard; snapshot?: YtStatsMap; index?: number }) {
-  const title = v.shortClip
-    ? v.shortClip.title
-    : v.compilation
-      ? v.compilation.episodeNo
-        ? `Tập ${v.compilation.episodeNo} (Chương ${v.compilation.from}–${v.compilation.to})`
-        : `Bản gộp chương ${v.compilation.from}–${v.compilation.to}`
-      : `Chương ${v.chapterNo}: ${v.chapterTitle}`;
+  const title = videoTitle(v);
   return (
     <Link href={`/videos/${v.id}`} style={{ "--i": index, contentVisibility: index < 6 ? "visible" : "auto", containIntrinsicSize: "auto 340px" } as React.CSSProperties} className="reveal group block h-full rounded-2xl focus-visible:outline-offset-4">
       <article className="lift glass flex h-full flex-col overflow-hidden rounded-2xl">
@@ -184,6 +178,101 @@ export function VideoTile({ v, snapshot, index = 0 }: { v: VideoCard; snapshot?:
           )}
         </div>
       </article>
+    </Link>
+  );
+}
+
+function videoTitle(video: VideoCard): string {
+  if (video.shortClip) return video.shortClip.title;
+  if (!video.compilation) return `Chương ${video.chapterNo}: ${video.chapterTitle}`;
+  const { from, to, episodeNo } = video.compilation;
+  if (episodeNo) return `Tập ${episodeNo} (Chương ${from}–${to})`;
+  return `Bản gộp chương ${from}–${to}`;
+}
+
+const LIBRARY_ROW = "group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-3 hover:bg-surface-2 focus-visible:outline-offset-[-2px] sm:gap-4 sm:px-4";
+const LIBRARY_PREVIEW = "grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded border border-border bg-surface-2 text-muted sm:h-12 sm:w-20";
+const LIBRARY_THUMBNAIL = { width: 160, height: 90 };
+const LIBRARY_TAG = "rounded border border-border px-1.5 py-0.5 text-xs leading-tight";
+
+/** Link to a story with the persisted chapter review counts and latest recorded cover. */
+export function SeriesLibraryRow({ story }: { story: SeriesCard }) {
+  return (
+    <Link href={`/series/${story.id}`} className={LIBRARY_ROW}>
+      <div className={LIBRARY_PREVIEW}>
+        {story.coverVideoId ? (
+          // eslint-disable-next-line @next/next/no-img-element -- GitHub Release thumbnails are served through an asset redirect.
+          <img src={assetUrl(story.coverVideoId, "thumbnail.jpg", story.coverVersion)} alt="" {...LIBRARY_THUMBNAIL} loading="lazy" decoding="async" className="size-full object-cover" />
+        ) : <BookOpen className="size-4" aria-hidden="true" />}
+      </div>
+      <div className="grid min-w-0 gap-x-6 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="min-w-0">
+          <h2 className="break-words text-sm font-semibold leading-snug">{story.title}</h2>
+          <p className="mt-1 text-xs text-muted">{story.genre}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted">
+          <span className="tabular-nums">{story.approved}/{story.total} chương đã duyệt</span>
+          {story.pending > 0 && <span className={`${LIBRARY_TAG} text-gold`}>{story.pending} chờ duyệt</span>}
+          {story.autopilot && <span className={`${LIBRARY_TAG} inline-flex items-center gap-1 text-jade`}><Radio className="size-3" aria-hidden="true" /> Tự viết</span>}
+        </div>
+      </div>
+      <ChevronRight aria-hidden="true" className="size-4 text-muted group-hover:text-foreground" />
+    </Link>
+  );
+}
+
+const LIBRARY_VIDEO_TYPES = {
+  short: { label: "Short", icon: Smartphone },
+  episode: { label: "Tập", icon: Clapperboard },
+  compilation: { label: "Bản gộp", icon: Clapperboard },
+  internal: { label: "Chương nội bộ", icon: Film },
+  chapter: { label: "Chương", icon: Film },
+};
+
+function videoType(video: VideoCard): keyof typeof LIBRARY_VIDEO_TYPES {
+  if (video.shortClip) return "short";
+  if (video.compilation?.episodeNo) return "episode";
+  if (video.compilation) return "compilation";
+  return video.internal ? "internal" : "chapter";
+}
+
+/** Link to an episode, chapter, or Short with recorded status and available YouTube statistics. */
+export function VideoLibraryRow({ video, snapshot }: { video: VideoCard; snapshot: YtStatsMap }) {
+  const preview = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : null);
+  const { label: typeLabel, icon: PreviewIcon } = LIBRARY_VIDEO_TYPES[videoType(video)];
+  const percent = video.status === "rendering" && video.pct !== null ? Math.round(video.pct * 100) : null;
+  return (
+    <Link href={`/videos/${video.id}`} className={LIBRARY_ROW}>
+      <div className={LIBRARY_PREVIEW}>
+        {preview ? (
+          // eslint-disable-next-line @next/next/no-img-element -- YouTube and GitHub Release thumbnails keep their existing source.
+          <img src={preview} alt="" {...LIBRARY_THUMBNAIL} loading="lazy" decoding="async" className="size-full object-cover" />
+        ) : <PreviewIcon className="size-4" aria-hidden="true" />}
+      </div>
+      <div className="grid min-w-0 gap-x-5 gap-y-2 md:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)] md:items-start">
+        <div className="min-w-0">
+          <h2 className="break-words text-sm font-semibold leading-snug">{videoTitle(video)}</h2>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
+            <span>{video.seriesTitle}</span>
+            <span className={LIBRARY_TAG}>{typeLabel}</span>
+            {video.durationSec !== null && video.durationSec > 0 && <span className="tabular-nums">{clock(video.durationSec)}</span>}
+            {video.shortClip?.score != null && <span className="tabular-nums">SEO {video.shortClip.score}</span>}
+          </div>
+        </div>
+        <div className="space-y-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <VideoState v={video} />
+            {percent !== null && <span className="tabular-nums text-muted">{percent}%</span>}
+          </div>
+          {(video.youtubeVideoId || video.youtubeShortId) && (
+            <YtStats longId={video.youtubeVideoId} shortId={video.youtubeShortId} initial={{
+              long: video.youtubeVideoId ? snapshot[video.youtubeVideoId] : undefined,
+              short: video.youtubeShortId ? snapshot[video.youtubeShortId] : undefined,
+            }} />
+          )}
+        </div>
+      </div>
+      <ChevronRight aria-hidden="true" className="size-4 text-muted group-hover:text-foreground" />
     </Link>
   );
 }

@@ -1,50 +1,45 @@
-import { PageHeader } from "@/components/page-header";
-import { Plus } from "lucide-react";
+import { BookOpen, Plus } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { SeriesCover } from "@/components/studio-cards";
+import { SeriesLibraryRow } from "@/components/studio-cards";
 import { cachedSeriesCards } from "@/lib/cached";
 import { viewChannel } from "@/lib/channel-filter";
 
 export default function SeriesListPage() {
   return (
-    <div className="space-y-8">
-      <PageHeader
-        eyebrow="Thư viện truyện"
-        title="Truyện"
-        description="Mỗi bộ truyện có chương, giọng đọc và kênh riêng. Mở một bộ để viết chương tiếp theo."
-        actions={
-          <Link href="/series/new" className="btn-primary flex items-center gap-2 !px-5 !py-3">
-            <Plus size={18} strokeWidth={2.4} /> Truyện mới
-          </Link>
-        }
-      />
-      <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
-        <List />
+    <div className="mx-auto w-full max-w-5xl space-y-4">
+      <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
+        <h1 className="text-xl font-semibold tracking-tight">Truyện</h1>
+        <Link href="/series/new" className="btn-primary !px-3 !py-2 text-sm">
+          <Plus className="size-4" aria-hidden="true" /> Truyện mới
+        </Link>
+      </header>
+      <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải truyện…</p>}>
+        <SeriesList />
       </Suspense>
     </div>
   );
 }
 
-async function List() {
-  const list = await cachedSeriesCards(await viewChannel());
-  if (!list.length)
+async function SeriesList() {
+  const series = await cachedSeriesCards(await viewChannel());
+  if (!series.length) {
     return (
-      <div className="glass flex flex-col items-center gap-3 rounded-3xl !border-dashed px-6 py-16 text-center">
-        <h2 className="text-lg font-bold">Chưa có bộ truyện nào</h2>
-        <p className="max-w-md text-sm text-muted">Viết một ý tưởng, AI dựng story bible cho bạn.</p>
-        <Link href="/series/new" className="btn-primary">
+      <div className="rounded-lg border border-border bg-surface-1 px-5 py-10 text-center">
+        <BookOpen className="mx-auto mb-3 size-5 text-muted" aria-hidden="true" />
+        <h2 className="text-base font-semibold">Chưa có bộ truyện nào</h2>
+        <Link href="/series/new" className="mt-3 inline-block text-sm text-accent-2 hover:underline">
           Tạo truyện đầu tiên
         </Link>
       </div>
     );
+  }
   return (
-    <ul className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-      {list.map((s, i) => (
-        <li key={s.id}>
-          <SeriesCover s={s} index={i} />
-        </li>
-      ))}
-    </ul>
+    <section aria-label="Danh sách truyện" className="rounded-lg border border-border bg-surface-1">
+      <p className="border-b border-border px-3 py-2.5 text-xs tabular-nums text-muted sm:px-4">{series.length} bộ truyện</p>
+      <ul className="divide-y divide-border">
+        {series.map((story) => <li key={story.id}><SeriesLibraryRow story={story} /></li>)}
+      </ul>
+    </section>
   );
 }
