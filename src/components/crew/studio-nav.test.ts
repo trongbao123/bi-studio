@@ -16,7 +16,8 @@ describe("Studio sidebar navigation", () => {
     expect(markup).toContain("<details open");
     expect(markup).toMatch(/<summary[^>]*>.*Điều hành<\/span>.*?<\/summary>/);
     expect(markup).toMatch(/<summary[^>]*>.*Sản xuất<\/span>.*?<\/summary>/);
-    expect(markup).toContain('href="/studio#queue-title"');
+    expect(markup).toContain('href="/studio/inbox"');
+    expect(markup).toContain('href="/studio/edit"');
     expect(markup).toMatch(/<a aria-label="Dự án phim"[^>]+href="\/series">/);
   });
 
