@@ -1,0 +1,708 @@
+diff --git a/pipeline/crew/daily-brief.ts b/pipeline/crew/daily-brief.ts
+index 0129bb4..61d93a7 100644
+--- a/pipeline/crew/daily-brief.ts
++++ b/pipeline/crew/daily-brief.ts
+@@ -132,9 +132,10 @@ function vnDayRange(day: string): { start: Date; end: Date } {
+  * Lượt `crew_jobs` trong `days` ngày gần nhất (theo `startedAt`) + TOÀN BỘ lịch sử (không cắt theo `days`)
+  * của những video có lượt `channel-manager` đăng xong TRONG khoảng đó — `crewStats.leadTimeHours` cần mốc
+  * "lượt việc đầu tiên" của đúng những video này, có thể cũ hơn `days` ngày (review round 1: video sản xuất
+- * lâu rồi mới đăng trong tuần không được cắt cụt lead time).
++ * lâu rồi mới đăng trong tuần không được cắt cụt lead time). Dùng chung cho bản tin ngày và Command Center
++ * (`src/lib/crew/queries.ts:crewNow`) — truy vấn có giới hạn (`WHERE startedAt >= cutoff`), không kéo cả bảng.
+  */
+-async function defaultRecentJobs(days: number): Promise<CrewJob[]> {
++export async function recentJobsWithLeadTimeHistory(days: number): Promise<CrewJob[]> {
+   const cutoff = new Date(Date.now() - days * MS_PER_DAY);
+   const windowed = await db().select().from(crewJobs).where(gte(crewJobs.startedAt, cutoff));
+   const publishedVideoIds = [...new Set(windowed.filter((job) => job.role === "channel-manager" && job.status === "done" && job.videoId != null).map((job) => job.videoId as number))];
+@@ -190,7 +191,7 @@ async function defaultSaveBrief(day: string, text: string): Promise<void> {
+ 
+ function defaultDeps(): DailyBriefDeps {
+   return {
+-    recentJobs: defaultRecentJobs,
++    recentJobs: recentJobsWithLeadTimeHistory,
+     publishedYesterday: defaultPublishedYesterday,
+     lessonsOverview: defaultLessonsOverview,
+     lastBriefDay: defaultLastBriefDay,
+diff --git a/src/app/actions.ts b/src/app/actions.ts
+index ff5f645..6486306 100644
+--- a/src/app/actions.ts
++++ b/src/app/actions.ts
+@@ -22,8 +22,8 @@ import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, RO
+ 
+ export type ActionState = { error?: string; ok?: string };
+ 
+-/** Bọc lỗi thành state để form hiện thông báo thay vì trang lỗi trắng. */
+-async function attempt(run: () => Promise<string | void>): Promise<ActionState> {
++/** Bọc lỗi thành state để form hiện thông báo thay vì trang lỗi trắng — dùng chung cho mọi server action của site (vd `src/app/studio/actions.ts`). */
++export async function attempt(run: () => Promise<string | void>): Promise<ActionState> {
+   try {
+     const ok = await run();
+     return { ok: ok ?? "Xong." };
+diff --git a/src/app/studio/actions.ts b/src/app/studio/actions.ts
+index 76dc16f..25be607 100644
+--- a/src/app/studio/actions.ts
++++ b/src/app/studio/actions.ts
+@@ -1,33 +1,48 @@
+ "use server";
+ 
+ import { revalidatePath } from "next/cache";
+-import type { ActionState } from "@/app/actions";
++import { attempt, type ActionState } from "@/app/actions";
+ import { db } from "@/db";
+ import { appSettings } from "@/db/schema";
+-import { normalizeRouteList, type Route } from "@/lib/ai/routing";
+-import { CREW_OVERRIDES_KEY, loadCrewOverrides, normalizeCrewOverrides, type CrewOverrides } from "@/lib/crew/overrides";
+-import type { CrewRoleId } from "@/lib/crew/roster";
++import { normalizeRouteList } from "@/lib/ai/routing";
++import { CREW_OVERRIDES_KEY, loadCrewOverrides, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrides, type DesiredCrewOverride } from "@/lib/crew/overrides";
++import { isCrewRoleId, roleById } from "@/lib/crew/roster";
+ 
+-/** Đầu vào `saveCrewOverrideAction` — hồ sơ vai gửi NGUYÊN trạng thái chuỗi AI + bật/tắt hiện có trên form (không chỉ phần đổi), tránh nhập nhằng ghi đè một phần. */
+-export type SaveCrewOverrideInput = { role: CrewRoleId; models: Route[]; enabled?: boolean };
++/**
++ * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
++ * giá trị qua JSON từ client, kiểu TypeScript phía gọi không chặn được giá trị sai lúc chạy thật, phải tự kiểm.
++ */
++export type SaveCrewOverrideInput = { role: string } & DesiredCrewOverride;
+ 
+ /**
+  * Lưu ghi đè chuỗi AI / bật-tắt một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
+- * `app_settings["crew_overrides"]` — đọc ghi đè hiện có rồi chỉ thay phần của `role`, giữ nguyên các vai khác.
++ * `app_settings["crew_overrides"]`. Chỉ ghi phần THỰC SỰ khác mặc định sổ nhân sự (`pruneOverrideToChanges`) —
++ * gửi đúng mặc định không tạo ghi đè. `enabled` chỉ nhận cho vai `optional`; vai khác gửi `enabled` là lỗi
++ * input (không phải lỗi hạ tầng) nên trả trước khi vào `attempt`.
+  */
+ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): Promise<ActionState> {
+-  try {
++  if (!isCrewRoleId(override.role)) return { error: `Không có vai "${override.role}" trong sổ nhân sự.` };
++  const role = roleById(override.role);
++  if (override.enabled !== undefined && !role.optional) return { error: `Vai "${role.title}" không tuỳ chọn — không bật/tắt được.` };
++
++  return attempt(async () => {
+     const current = await loadCrewOverrides(true);
+-    const merged: CrewOverrides = { ...current, [override.role]: { models: normalizeRouteList(override.models), enabled: override.enabled } };
++    const normalizedModels = normalizeRouteList(override.models);
++    const pruned = pruneOverrideToChanges(role.id, { models: normalizedModels, enabled: override.enabled });
++
++    const merged: CrewOverrides = { ...current };
++    if (pruned.models !== undefined || pruned.enabled !== undefined) merged[role.id] = pruned;
++    else delete merged[role.id];
++
+     const normalizedOverrides = normalizeCrewOverrides(merged);
+     await db()
+       .insert(appSettings)
+       .values({ key: CREW_OVERRIDES_KEY, value: normalizedOverrides })
+       .onConflictDoUpdate({ target: appSettings.key, set: { value: normalizedOverrides, updatedAt: new Date() } });
+-    revalidatePath(`/studio/crew/${override.role}`);
++    setCrewOverridesCache(normalizedOverrides);
++
++    revalidatePath(`/studio/crew/${role.id}`);
+     revalidatePath("/studio/crew");
+-    return { ok: "Đã lưu." };
+-  } catch (e) {
+-    return { error: e instanceof Error ? e.message : String(e) };
+-  }
++    return "Đã lưu.";
++  });
+ }
+diff --git a/src/app/studio/crew/[role]/page.tsx b/src/app/studio/crew/[role]/page.tsx
+index 42cb3fd..0701d6d 100644
+--- a/src/app/studio/crew/[role]/page.tsx
++++ b/src/app/studio/crew/[role]/page.tsx
+@@ -7,9 +7,7 @@ import { RoleAiEditor } from "@/components/crew/role-ai-editor";
+ import type { CrewJob } from "@/db/schema";
+ import { crewRoutes, loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
+ import { recentJobsForRole, roleWeekStats } from "@/lib/crew/queries";
+-import { CREW_ROLE_IDS, DEPARTMENT_LABEL, roleById, type CrewRoleId } from "@/lib/crew/roster";
+-
+-const isCrewRoleId = (value: string): value is CrewRoleId => (CREW_ROLE_IDS as string[]).includes(value);
++import { DEPARTMENT_LABEL, isCrewRoleId, roleById } from "@/lib/crew/roster";
+ 
+ export default function CrewRolePage({ params }: PageProps<"/studio/crew/[role]">) {
+   return (
+@@ -48,14 +46,17 @@ async function RoleProfile({ params }: { params: Promise<{ role: string }> }) {
+ 
+       <section className="glass reveal space-y-4 rounded-2xl p-5">
+         <h2 className="text-lg font-semibold">Chuỗi AI</h2>
+-        <RoleAiEditor role={role.id} initialRoutes={routes} optional={Boolean(role.optional)} initialEnabled={enabled} />
++        <RoleAiEditor role={role.id} initialRoutes={routes} hasTextChain={role.models.length > 0} optional={Boolean(role.optional)} initialEnabled={enabled} />
+       </section>
+ 
++      {/* 10 trường hồ sơ (spec §10): trách nhiệm, kỹ năng, công cụ, trí nhớ, quyền, đầu vào, đầu ra, chuẩn nghiệm thu, dự phòng, kênh. */}
+       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+         <Field label="Trách nhiệm" items={role.responsibilities} />
+         <Field label="Kỹ năng" items={role.skills} />
+         <Field label="Công cụ" items={role.tools} />
++        <Field label="Trí nhớ (Sổ kinh nghiệm)" items={role.memory.map((scope) => roleById(scope).title)} />
+         <Field label="Quyền" items={role.permissions} />
++        <Field label="Kênh" items={role.channels} />
+         <TextField label="Đầu vào" value={role.input} />
+         <TextField label="Đầu ra" value={role.output} />
+         <TextField label="Chuẩn nghiệm thu" value={role.qualityGate} />
+diff --git a/src/app/studio/crew/page.tsx b/src/app/studio/crew/page.tsx
+index 3b44568..8d3b42f 100644
+--- a/src/app/studio/crew/page.tsx
++++ b/src/app/studio/crew/page.tsx
+@@ -4,7 +4,8 @@ import { connection } from "next/server";
+ import { Suspense } from "react";
+ import { Loader2 } from "lucide-react";
+ import { PageHeader } from "@/components/page-header";
+-import { crewNow } from "@/lib/crew/queries";
++import { loadCrewOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
++import { crewRosterOverview } from "@/lib/crew/queries";
+ import { DEPARTMENT_LABEL, ROSTER, type CrewRoleId } from "@/lib/crew/roster";
+ 
+ export const metadata: Metadata = { title: "Nhân sự AI" };
+@@ -22,7 +23,7 @@ export default function CrewRosterPage() {
+ 
+ async function Roster() {
+   await connection();
+-  const { running, stats } = await crewNow();
++  const [{ running, stats }, overrides] = await Promise.all([crewRosterOverview(), loadCrewOverrides()]);
+   const runningRoles = new Set(running.map((job) => job.role));
+   const departments = [...new Set(ROSTER.map((role) => role.department))];
+ 
+@@ -35,7 +36,15 @@ async function Roster() {
+           </h2>
+           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+             {ROSTER.filter((role) => role.department === dept).map((role) => (
+-              <RoleCard key={role.id} roleId={role.id} title={role.title} working={runningRoles.has(role.id)} jobs7d={stats.byRole[role.id].jobs} bottleneck={stats.bottleneck === role.id} />
++              <RoleCard
++                key={role.id}
++                roleId={role.id}
++                title={role.title}
++                aiLabel={primaryRouteLabel(role.id, overrides)}
++                working={runningRoles.has(role.id)}
++                jobs7d={stats.byRole[role.id].jobs}
++                bottleneck={stats.bottleneck === role.id}
++              />
+             ))}
+           </div>
+         </section>
+@@ -44,13 +53,15 @@ async function Roster() {
+   );
+ }
+ 
+-function RoleCard({ roleId, title, working, jobs7d, bottleneck }: { roleId: CrewRoleId; title: string; working: boolean; jobs7d: number; bottleneck: boolean }) {
++type RoleCardProps = { roleId: CrewRoleId; title: string; aiLabel: string; working: boolean; jobs7d: number; bottleneck: boolean };
++
++function RoleCard({ roleId, title, aiLabel, working, jobs7d, bottleneck }: RoleCardProps) {
+   return (
+     <Link href={`/studio/crew/${roleId}`} className="glass reveal lift block rounded-2xl p-4">
+       <div className="flex items-start justify-between gap-2">
+         <div className="min-w-0">
+           <p className="truncate font-semibold">{title}</p>
+-          <p className="text-xs text-muted">{roleId}</p>
++          <p className="truncate text-xs text-muted">{aiLabel}</p>
+         </div>
+         {bottleneck && <span className="chip chip-warn shrink-0">Nút thắt</span>}
+       </div>
+diff --git a/src/app/studio/page.tsx b/src/app/studio/page.tsx
+index 56ff69b..5da68a6 100644
+--- a/src/app/studio/page.tsx
++++ b/src/app/studio/page.tsx
+@@ -68,8 +68,10 @@ async function Blocks() {
+         <h2 id="running" className="text-lg font-semibold">
+           Đang làm theo vai
+         </h2>
++        {/* Hàng chờ luôn hiện, không phụ thuộc có vai nào đang chạy hay không (review round 1: trước đó chỉ hiện khi running rỗng). */}
++        <p className="text-sm text-muted">Hàng chờ: {now.queuedVideos} video.</p>
+         {now.running.length === 0 ? (
+-          <p className="text-sm text-muted">Không có vai nào đang chạy. Hàng chờ: {now.queuedVideos} video.</p>
++          <p className="text-sm text-muted">Không có vai nào đang chạy.</p>
+         ) : (
+           <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
+             {now.running.map((job) => (
+@@ -89,7 +91,9 @@ async function Blocks() {
+ 
+       <section aria-labelledby="approval" className="space-y-4">
+         <h2 id="approval" className="text-lg font-semibold">
+-          Chờ duyệt {now.held > 0 && <span className="text-sm font-normal text-muted">· {now.held} đang giữ lại (held)</span>}
++          Chờ duyệt
++          {now.held.held > 0 && <span className="text-sm font-normal text-muted"> · {now.held.held} giữ lại</span>}
++          {now.held.reject > 0 && <span className="text-sm font-normal text-muted"> · {now.held.reject} không nghiệm thu</span>}
+         </h2>
+         {now.awaitingApproval.length === 0 ? (
+           <p className="text-sm text-muted">Không có video nào chờ duyệt.</p>
+diff --git a/src/components/crew/role-ai-editor.tsx b/src/components/crew/role-ai-editor.tsx
+index 94d4764..10b1d80 100644
+--- a/src/components/crew/role-ai-editor.tsx
++++ b/src/components/crew/role-ai-editor.tsx
+@@ -28,21 +28,24 @@ function moveRoute(routes: Route[], index: number, direction: -1 | 1): Route[] {
+   return next;
+ }
+ 
+-type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; optional: boolean; initialEnabled: boolean };
++type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChain: boolean; optional: boolean; initialEnabled: boolean };
+ 
+ /**
+  * Chỉnh chuỗi AI (chính + dự phòng, kéo thứ tự) và bật/tắt (vai `optional`) của một nhân sự AI — hồ sơ
+- * `/studio/crew/[role]` (spec §10). Lưu qua `saveCrewOverrideAction`, gửi nguyên trạng thái cả 2 trường để
+- * tránh ghi đè một phần.
++ * `/studio/crew/[role]` (spec §10). `hasTextChain = false` (vai vẽ ảnh/giọng đọc/code, xem TSDoc
++ * `CrewRole.models`) thì không có gì để chỉnh chuỗi AI — chỉ còn nút bật/tắt (nếu vai `optional`). Lưu qua
++ * `saveCrewOverrideAction`, gửi nguyên trạng thái chuỗi AI hiện có trên form (action tự bỏ phần trùng mặc định).
+  */
+-export function RoleAiEditor({ role, initialRoutes, optional, initialEnabled }: RoleAiEditorProps) {
+-  const [routes, setRoutes] = useState<Route[]>(initialRoutes.length > 0 ? initialRoutes : [{ provider: "claude-cli", model: "" }]);
++export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, initialEnabled }: RoleAiEditorProps) {
++  const [routes, setRoutes] = useState<Route[]>(initialRoutes);
+   const [enabled, setEnabled] = useState(initialEnabled);
+   const [result, setResult] = useState<ActionState>({});
+   const [saving, start] = useTransition();
+ 
+   const updateRoute = (index: number, patch: Partial<Route>) => setRoutes(routes.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+-  const save = () => start(async () => setResult(await saveCrewOverrideAction({ role, models: routes, enabled })));
++  const save = () => start(async () => setResult(await saveCrewOverrideAction({ role, models: routes, enabled: optional ? enabled : undefined })));
++
++  if (!hasTextChain && !optional) return <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>;
+ 
+   return (
+     <div className="space-y-4">
+@@ -52,38 +55,43 @@ export function RoleAiEditor({ role, initialRoutes, optional, initialEnabled }:
+           Bật vai này trên trang Quy trình
+         </label>
+       )}
+-      <ol className="space-y-2.5">
+-        {routes.map((route, index) => (
+-          <li key={index} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface-1 p-2.5">
+-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
+-              <BrandIcon id={BRAND_BY_PROVIDER[route.provider]} size={18} />
+-            </span>
+-            <Select
+-              value={route.provider}
+-              aria-label="Hãng AI"
+-              onChange={(provider) => updateRoute(index, { provider: provider as ProviderId, model: "" })}
+-              options={PROVIDER_OPTIONS}
+-              className="!w-44 shrink-0"
+-            />
+-            <Select value={route.model} aria-label="Model" onChange={(model) => updateRoute(index, { model })} options={modelOptions(route.provider)} className="min-w-0 flex-1 basis-40" />
+-            <div className="ml-auto flex shrink-0 gap-1">
+-              <button type="button" onClick={() => setRoutes(moveRoute(routes, index, -1))} disabled={index === 0} className="btn-secondary !p-1.5" aria-label="Đưa lên">
+-                <ArrowUp size={15} />
+-              </button>
+-              <button type="button" onClick={() => setRoutes(moveRoute(routes, index, 1))} disabled={index === routes.length - 1} className="btn-secondary !p-1.5" aria-label="Đưa xuống">
+-                <ArrowDown size={15} />
+-              </button>
+-              <button type="button" disabled={routes.length <= 1} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} className="btn-secondary !p-1.5" aria-label="Xoá">
+-                <X size={15} />
+-              </button>
+-            </div>
+-          </li>
+-        ))}
+-      </ol>
+-      {routes.length < MAX_ROUTES && (
+-        <button type="button" onClick={() => setRoutes([...routes, { provider: "gemini", model: "" }])} className="flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
+-          <Plus size={15} /> Thêm AI dự phòng
+-        </button>
++      {!hasTextChain && <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>}
++      {hasTextChain && (
++        <>
++          <ol className="space-y-2.5">
++            {routes.map((route, index) => (
++              <li key={index} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface-1 p-2.5">
++                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
++                  <BrandIcon id={BRAND_BY_PROVIDER[route.provider]} size={18} />
++                </span>
++                <Select
++                  value={route.provider}
++                  aria-label="Hãng AI"
++                  onChange={(provider) => updateRoute(index, { provider: provider as ProviderId, model: "" })}
++                  options={PROVIDER_OPTIONS}
++                  className="!w-44 shrink-0"
++                />
++                <Select value={route.model} aria-label="Model" onChange={(model) => updateRoute(index, { model })} options={modelOptions(route.provider)} className="min-w-0 flex-1 basis-40" />
++                <div className="ml-auto flex shrink-0 gap-1">
++                  <button type="button" onClick={() => setRoutes(moveRoute(routes, index, -1))} disabled={index === 0} className="btn-secondary !p-1.5" aria-label="Đưa lên">
++                    <ArrowUp size={15} />
++                  </button>
++                  <button type="button" onClick={() => setRoutes(moveRoute(routes, index, 1))} disabled={index === routes.length - 1} className="btn-secondary !p-1.5" aria-label="Đưa xuống">
++                    <ArrowDown size={15} />
++                  </button>
++                  <button type="button" disabled={routes.length <= 1} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} className="btn-secondary !p-1.5" aria-label="Xoá">
++                    <X size={15} />
++                  </button>
++                </div>
++              </li>
++            ))}
++          </ol>
++          {routes.length < MAX_ROUTES && (
++            <button type="button" onClick={() => setRoutes([...routes, { provider: "gemini", model: "" }])} className="flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
++              <Plus size={15} /> Thêm AI dự phòng
++            </button>
++          )}
++        </>
+       )}
+       <div className="flex flex-wrap items-center gap-3 pt-2">
+         <button type="button" onClick={save} disabled={saving} className="btn-primary">
+diff --git a/src/lib/crew/overrides.test.ts b/src/lib/crew/overrides.test.ts
+index 0a98eca..467dcf5 100644
+--- a/src/lib/crew/overrides.test.ts
++++ b/src/lib/crew/overrides.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from "vitest";
+-import { crewRoutes, normalizeCrewOverrides, roleEnabled, type CrewOverrides } from "./overrides";
++import { crewRoutes, loadCrewOverrides, normalizeCrewOverrides, primaryRouteLabel, pruneOverrideToChanges, roleEnabled, setCrewOverridesCache, type CrewOverrides } from "./overrides";
+ import { roleById } from "./roster";
+ 
+ describe("crewRoutes", () => {
+@@ -49,3 +49,52 @@ describe("normalizeCrewOverrides", () => {
+     expect(normalized["film-editor"]?.models).toEqual([{ provider: "openrouter", model: "" }]);
+   });
+ });
++
++describe("primaryRouteLabel", () => {
++  it("vai không có chuỗi AI văn bản (models rỗng) → nhãn code/kho", () => {
++    expect(primaryRouteLabel("character", {})).toBe("code/kho");
++  });
++
++  it("vai có chuỗi AI mặc định → nhãn tên hãng + model mặc định của sổ nhân sự", () => {
++    const [first] = roleById("writer").models;
++    expect(primaryRouteLabel("writer", {})).toBe(first.model ? `Claude (gói Pro) · ${first.model}` : "Claude (gói Pro)");
++  });
++
++  it("có ghi đè models và model cụ thể → nhãn kèm tên model", () => {
++    const overrides: CrewOverrides = { writer: { models: [{ provider: "gemini", model: "gemini-3.8-flash" }] } };
++    expect(primaryRouteLabel("writer", overrides)).toBe("Gemini API · gemini-3.8-flash");
++  });
++});
++
++describe("pruneOverrideToChanges", () => {
++  it("models giống mặc định sổ nhân sự → bỏ (không ghi đè dù gửi lên)", () => {
++    const defaults = roleById("writer").models;
++    expect(pruneOverrideToChanges("writer", { models: defaults }).models).toBeUndefined();
++  });
++
++  it("models khác mặc định → giữ", () => {
++    const changed = [{ provider: "gemini" as const, model: "" }];
++    expect(pruneOverrideToChanges("writer", { models: changed }).models).toEqual(changed);
++  });
++
++  it("vai tuỳ chọn, enabled true → giữ (cần ghi đè để bật)", () => {
++    expect(pruneOverrideToChanges("video-artist", { models: [], enabled: true }).enabled).toBe(true);
++  });
++
++  it("vai tuỳ chọn, enabled false (đúng mặc định tắt) → bỏ", () => {
++    expect(pruneOverrideToChanges("video-artist", { models: [], enabled: false }).enabled).toBeUndefined();
++  });
++
++  it("vai bắt buộc (không optional), có gửi enabled → vẫn bỏ (không áp dụng cho vai bắt buộc)", () => {
++    expect(pruneOverrideToChanges("qc", { models: roleById("qc").models, enabled: true }).enabled).toBeUndefined();
++  });
++});
++
++describe("setCrewOverridesCache", () => {
++  it("cập nhật cache ngay — loadCrewOverrides(false) kế tiếp thấy giá trị mới, không đợi DB", async () => {
++    await loadCrewOverrides(true);
++    const next: CrewOverrides = { qc: { models: [{ provider: "gemini", model: "" }] } };
++    setCrewOverridesCache(next);
++    expect(await loadCrewOverrides(false)).toEqual(next);
++  });
++});
+diff --git a/src/lib/crew/overrides.ts b/src/lib/crew/overrides.ts
+index 194eb82..ad03081 100644
+--- a/src/lib/crew/overrides.ts
++++ b/src/lib/crew/overrides.ts
+@@ -3,9 +3,12 @@
+ import { eq } from "drizzle-orm";
+ import { db } from "@/db";
+ import { appSettings } from "@/db/schema";
+-import { normalizeRouteList, type Route } from "@/lib/ai/routing";
++import { normalizeRouteList, PROVIDERS, type Route } from "@/lib/ai/routing";
+ import { CREW_ROLE_IDS, roleById, type CrewRoleId } from "./roster";
+ 
++/** Nhãn hiện ở thẻ Nhân sự AI cho vai không có chuỗi AI văn bản (vẽ ảnh/giọng đọc/code — xem TSDoc `CrewRole.models`). */
++const NO_TEXT_CHAIN_LABEL = "code/kho";
++
+ /** Ghi đè theo vai: `models` thắng chuỗi AI mặc định khi không rỗng, `enabled` thắng mặc định bật/tắt của vai. */
+ export type CrewOverrides = Partial<Record<CrewRoleId, { models?: Route[]; enabled?: boolean }>>;
+ 
+@@ -31,8 +34,49 @@ export function roleEnabled(id: CrewRoleId, overrides: CrewOverrides): boolean {
+   return typeof override === "boolean" ? override : false;
+ }
+ 
++/** Nhãn ngắn cho chuỗi AI đang dùng của một vai — hiện ở thẻ lưới `/studio/crew`: AI chính (+ model nếu chọn riêng), hoặc `NO_TEXT_CHAIN_LABEL` cho vai không có chuỗi AI văn bản. */
++export function primaryRouteLabel(id: CrewRoleId, overrides: CrewOverrides): string {
++  const [first] = crewRoutes(id, overrides);
++  if (!first) return NO_TEXT_CHAIN_LABEL;
++  const providerLabel = PROVIDERS.find((p) => p.id === first.provider)?.label ?? first.provider;
++  return first.model ? `${providerLabel} · ${first.model}` : providerLabel;
++}
++
++/** Hai chuỗi AI có giống nhau không (cùng thứ tự, cùng provider + model) — dùng để biết người dùng có thực sự đổi chuỗi hay chỉ lưu lại đúng mặc định. */
++function routesEqual(a: Route[], b: Route[]): boolean {
++  return a.length === b.length && a.every((route, i) => route.provider === b[i].provider && route.model === b[i].model);
++}
++
++/** Phần ghi đè sẽ ghi vào DB cho một vai — `undefined` ở từng trường nghĩa là "không ghi đè, dùng mặc định". */
++export type CrewOverrideEntry = { models?: Route[]; enabled?: boolean };
++
++/** Trạng thái chuỗi AI + bật/tắt người dùng vừa chọn trên form hồ sơ vai — đầu vào `pruneOverrideToChanges`. */
++export type DesiredCrewOverride = { models: Route[]; enabled?: boolean };
++
++/**
++ * Chỉ giữ phần ghi đè THỰC SỰ khác mặc định của sổ nhân sự trước khi lưu — `models` trùng `role.models` hoặc
++ * `enabled` trùng mặc định (vai bắt buộc luôn bật; vai tuỳ chọn không ghi đè thì tắt, xem `roleEnabled`) thì bỏ.
++ * Không làm vậy thì lưu lại đúng mặc định hiện tại cũng tạo một dòng "ghi đè" — mặc định đổi sau (sửa
++ * `roster-front.ts`/`roster-back.ts`) sẽ không áp dụng được cho vai đã lưu ghi đè trùng mặc định cũ.
++ */
++export function pruneOverrideToChanges(id: CrewRoleId, desired: DesiredCrewOverride): CrewOverrideEntry {
++  const role = roleById(id);
++  const models = routesEqual(desired.models, role.models) ? undefined : desired.models;
++  const enabled = role.optional && desired.enabled ? true : undefined;
++  return { models, enabled };
++}
++
+ let cache: { at: number; value: CrewOverrides } | null = null;
+ 
++/**
++ * Cập nhật cache ngay sau khi lưu ghi đè (server action) — không gọi thì `loadCrewOverrides(false)` trong
++ * `CACHE_MS` kế tiếp vẫn trả bản cũ dù DB đã ghi xong (bug review round 1: trang hồ sơ không thấy ngay giá trị
++ * vừa lưu).
++ */
++export function setCrewOverridesCache(value: CrewOverrides): void {
++  cache = { at: Date.now(), value };
++}
++
+ /** Đọc ghi đè đã lưu trên web, nhớ 60 giây để không truy vấn DB mỗi lần chọn AI theo vai. */
+ export async function loadCrewOverrides(fresh = false): Promise<CrewOverrides> {
+   if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
+diff --git a/src/lib/crew/queries.test.ts b/src/lib/crew/queries.test.ts
+index 7454a79..839eeba 100644
+--- a/src/lib/crew/queries.test.ts
++++ b/src/lib/crew/queries.test.ts
+@@ -50,10 +50,14 @@ describe("parseQcScoreFromError", () => {
+     expect(parseQcScoreFromError("QC: approval — điểm 85 — pacing: chậm")).toBe(85);
+   });
+ 
+-  it("điểm có phần thập phân", () => {
++  it("điểm có phần thập phân (dấu chấm)", () => {
+     expect(parseQcScoreFromError("QC: approval — điểm 82.5 — pacing: chậm")).toBe(82.5);
+   });
+ 
++  it("điểm có phần thập phân (dấu phẩy, kiểu số Việt Nam)", () => {
++    expect(parseQcScoreFromError("QC: approval — điểm 82,5 — pacing: chậm")).toBe(82.5);
++  });
++
+   it("chưa chấm được → null", () => {
+     expect(parseQcScoreFromError("QC: held — điểm chưa chấm được — QC máy: mất tiếng")).toBeNull();
+   });
+@@ -84,18 +88,34 @@ describe("sortAwaitingApproval", () => {
+ });
+ 
+ describe("quotaWarningsOf", () => {
+-  it("aiQcSkipRate dưới ngưỡng → không cảnh báo", () => {
++  it("cả 2 số dưới ngưỡng → không cảnh báo", () => {
++    const stats = crewStats([]);
++    expect(quotaWarningsOf(stats, 0.5)).toEqual([]);
++  });
++
++  it("không đọc được số thật Kaggle (null) → không cảnh báo GPU dù rate cao giả định", () => {
++    const stats = crewStats([]);
++    expect(quotaWarningsOf(stats, null)).toEqual([]);
++  });
++
++  it("aiQcSkipRate trên ngưỡng 30% → 1 dòng cảnh báo QC AI", () => {
++    const jobs = [job({ role: "qc", status: "done", startedAt: new Date() }), job({ role: "qc", status: "skipped", startedAt: new Date() })];
++    const stats = crewStats(jobs);
++    const warnings = quotaWarningsOf(stats, null);
++    expect(warnings).toHaveLength(1);
++    expect(warnings[0]).toContain("QC AI bị skip");
++  });
++
++  it("Kaggle GPU dùng trên 90% → 1 dòng cảnh báo GPU", () => {
+     const stats = crewStats([]);
+-    expect(quotaWarningsOf(stats)).toEqual([]);
++    const warnings = quotaWarningsOf(stats, 0.95);
++    expect(warnings).toHaveLength(1);
++    expect(warnings[0]).toContain("Kaggle GPU");
+   });
+ 
+-  it("aiQcSkipRate trên ngưỡng 30% → 1 dòng cảnh báo", () => {
+-    const jobs = [
+-      job({ role: "qc", status: "done", startedAt: new Date() }),
+-      job({ role: "qc", status: "skipped", startedAt: new Date() }),
+-    ];
++  it("cả 2 vượt ngưỡng → 2 dòng cảnh báo", () => {
++    const jobs = [job({ role: "qc", status: "done", startedAt: new Date() }), job({ role: "qc", status: "skipped", startedAt: new Date() })];
+     const stats = crewStats(jobs);
+-    expect(quotaWarningsOf(stats)).toHaveLength(1);
+-    expect(quotaWarningsOf(stats)[0]).toContain("QC AI bị skip");
++    expect(quotaWarningsOf(stats, 0.95)).toHaveLength(2);
+   });
+ });
+diff --git a/src/lib/crew/queries.ts b/src/lib/crew/queries.ts
+index ca3f731..752337a 100644
+--- a/src/lib/crew/queries.ts
++++ b/src/lib/crew/queries.ts
+@@ -7,10 +7,11 @@
+  * `qcSummaryText`, `pipeline/crew/qc-outcome.ts`) — Task 12 sẽ thêm trạng thái "chờ duyệt" thật vào enum
+  * `video_status`; khi đó chỉ cần đổi lại truy vấn trong `awaitingApprovalVideos`, không đổi chữ ký `crewNow`.
+  */
+-import { and, desc, eq, gte, like } from "drizzle-orm";
++import { and, count, desc, eq, gte, like, sql } from "drizzle-orm";
+ import { db } from "@/db";
+-import { appSettings, chapters, crewJobs, series, videos, type CrewJob } from "@/db/schema";
+-import { DAILY_BRIEF_KEY } from "@/../pipeline/crew/daily-brief";
++import { appSettings, chapters, crewJobs, videos, series, type CrewJob } from "@/db/schema";
++import { DAILY_BRIEF_KEY, recentJobsWithLeadTimeHistory } from "@/../pipeline/crew/daily-brief";
++import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
+ import { CREW_ROLE_IDS, type CrewRoleId } from "./roster";
+ import { crewStats, type CrewRoleStats, type CrewStats } from "./stats";
+ 
+@@ -20,6 +21,8 @@ const MS_PER_DAY = 86_400_000;
+ const STATS_WINDOW_DAYS = 7;
+ /** QC AI bị skip quá ngưỡng này trong `STATS_WINDOW_DAYS` ngày → cảnh báo đỏ (spec §8.2). */
+ const AI_QC_SKIP_WARNING_RATIO = 0.3;
++/** Kaggle GPU tuần đã dùng quá tỉ lệ này → cảnh báo (spec §8.2: thứ tự ưu tiên quota, tránh hết GPU giữa job render). */
++const KAGGLE_GPU_WARNING_RATIO = 0.9;
+ const PERCENT_SCALE = 100;
+ /** Hàng "Chờ duyệt" hiện tối đa bấy nhiêu video — tránh Command Center dài vô hạn khi tồn đọng nhiều. */
+ const AWAITING_APPROVAL_LIMIT = 20;
+@@ -37,11 +40,14 @@ const QC_DECISION_PREFIX: Record<"approval" | "held" | "reject", string> = {
+ /** Video đang ở hàng Chờ duyệt — đủ để hiện 1 dòng + nút Duyệt/Trả về. */
+ export type VideoWithQc = { id: number; title: string; channel: string; error: string; score: number | null };
+ 
++/** Video giữ lại không tự đăng, tách riêng `held` (chưa quyết, có thể còn vòng sửa) và `reject` (QC từ chối hẳn) — spec §8.3/§8.4. */
++export type HeldCounts = { held: number; reject: number };
++
+ export type CrewNow = {
+   running: CrewJob[];
+   queuedVideos: number;
+   awaitingApproval: VideoWithQc[];
+-  held: number;
++  held: HeldCounts;
+   brief: string | null;
+   stats: CrewStats;
+   quotaWarnings: string[];
+@@ -78,10 +84,28 @@ export function latestRunningByRole(jobs: CrewJob[]): CrewJob[] {
+   return CREW_ROLE_IDS.filter((role) => latest.has(role)).map((role) => latest.get(role) as CrewJob);
+ }
+ 
+-/** Cảnh báo quota hiện ở đầu Command Center — hiện tại chỉ có tỉ lệ QC AI bị skip quá ngưỡng (spec §8.2); chỗ gắn thêm cảnh báo quota khác sau này. */
+-export function quotaWarningsOf(stats: CrewStats): string[] {
+-  if (stats.aiQcSkipRate <= AI_QC_SKIP_WARNING_RATIO) return [];
+-  return [`QC AI bị skip ${(stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0)}% trong ${STATS_WINDOW_DAYS} ngày qua — kiểm tra quota Gemini.`];
++/**
++ * Cảnh báo quota hiện ở đầu Command Center (spec §8.2/§9: thứ tự ưu tiên QC > Analyst > Colorist > Critic,
++ * Kaggle ≤ 2 kernel GPU đồng thời/30h tuần). `kaggleUsedRatio` là `null` khi không đọc được số thật từ Kaggle
++ * (thiếu `KAGGLE_API_TOKEN` — xem `src/lib/kaggle-quota.ts`) nên KHÔNG tạo cảnh báo (tránh báo sai vì thiếu dữ
++ * liệu). Grok không có endpoint đọc quota còn lại (`src/lib/ai/grok.ts` chỉ có auth + vẽ ảnh) nên chưa thêm
++ * được cảnh báo quota Grok — bỏ qua, không phải thiếu sót của hàm này.
++ */
++export function quotaWarningsOf(stats: CrewStats, kaggleUsedRatio: number | null): string[] {
++  const warnings: string[] = [];
++  if (stats.aiQcSkipRate > AI_QC_SKIP_WARNING_RATIO) {
++    warnings.push(`QC AI bị skip ${(stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0)}% trong ${STATS_WINDOW_DAYS} ngày qua — kiểm tra quota Gemini.`);
++  }
++  if (kaggleUsedRatio !== null && kaggleUsedRatio > KAGGLE_GPU_WARNING_RATIO) {
++    warnings.push(`Kaggle GPU tuần này đã dùng ${(kaggleUsedRatio * PERCENT_SCALE).toFixed(0)}% — sắp hết, kiểm tra kernel đang chạy.`);
++  }
++  return warnings;
++}
++
++/** Tỉ lệ giờ GPU Kaggle đã dùng trong tuần — `null` khi không đọc được số thật (thiếu token), không suy ra từ ước tính để tránh cảnh báo sai. */
++async function kaggleGpuUsedRatio(): Promise<number | null> {
++  const quota = await fetchKaggleGpuQuota().catch(() => null);
++  return quota && quota.totalSeconds > 0 ? quota.usedSeconds / quota.totalSeconds : null;
+ }
+ 
+ async function runningCrewJobs(): Promise<CrewJob[]> {
+@@ -89,8 +113,8 @@ async function runningCrewJobs(): Promise<CrewJob[]> {
+ }
+ 
+ async function queuedVideoCount(): Promise<number> {
+-  const rows = await db().select({ id: videos.id }).from(videos).where(eq(videos.status, "queued"));
+-  return rows.length;
++  const [row] = await db().select({ n: count() }).from(videos).where(eq(videos.status, "queued"));
++  return row?.n ?? 0;
+ }
+ 
+ type VideoErrorRow = { id: number; title: string; channel: string; error: string | null };
+@@ -110,9 +134,16 @@ async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
+   return sortAwaitingApproval(list).slice(0, AWAITING_APPROVAL_LIMIT);
+ }
+ 
+-async function heldVideoCount(): Promise<number> {
+-  const [held, rejected] = await Promise.all([videosByErrorPrefix(QC_DECISION_PREFIX.held), videosByErrorPrefix(QC_DECISION_PREFIX.reject)]);
+-  return held.length + rejected.length;
++/** Đếm `held` (giữ lại, có thể còn xem xét) và `reject` (QC từ chối hẳn) riêng — 1 câu SQL, không kéo hàng về rồi đếm trong JS. */
++async function heldVideoCounts(): Promise<HeldCounts> {
++  const [row] = await db()
++    .select({
++      held: sql<number>`count(*) filter (where ${videos.error} like ${`${QC_DECISION_PREFIX.held}%`})`.mapWith(Number),
++      reject: sql<number>`count(*) filter (where ${videos.error} like ${`${QC_DECISION_PREFIX.reject}%`})`.mapWith(Number),
++    })
++    .from(videos)
++    .where(eq(videos.status, "failed"));
++  return row ?? { held: 0, reject: 0 };
+ }
+ 
+ type DailyBriefMark = { date: string; text: string };
+@@ -123,18 +154,23 @@ async function latestDailyBrief(): Promise<string | null> {
+   return typeof mark?.text === "string" ? mark.text : null;
+ }
+ 
+-/** Dữ liệu Command Center (spec §10) — 4 khối: ai đang làm gì, hàng Chờ duyệt, nút thắt tuần, bản tin ngày. */
++/**
++ * Dữ liệu Command Center (spec §10) — 4 khối: ai đang làm gì, hàng Chờ duyệt, nút thắt tuần, bản tin ngày.
++ * `jobs` dùng `recentJobsWithLeadTimeHistory` (cùng hàm bản tin ngày dùng) — có giới hạn `WHERE startedAt >=
++ * cutoff` cộng lịch sử đầy đủ của riêng các video vừa đăng trong tuần, không kéo cả bảng `crew_jobs`.
++ */
+ export async function crewNow(): Promise<CrewNow> {
+-  const [running, queuedVideos, awaitingApproval, held, brief, jobs] = await Promise.all([
++  const [running, queuedVideos, awaitingApproval, held, brief, jobs, kaggleRatio] = await Promise.all([
+     runningCrewJobs(),
+     queuedVideoCount(),
+     awaitingApprovalVideos(),
+-    heldVideoCount(),
++    heldVideoCounts(),
+     latestDailyBrief(),
+-    db().select().from(crewJobs),
++    recentJobsWithLeadTimeHistory(STATS_WINDOW_DAYS),
++    kaggleGpuUsedRatio(),
+   ]);
+   const stats = crewStats(jobs, STATS_WINDOW_DAYS);
+-  return { running: latestRunningByRole(running), queuedVideos, awaitingApproval, held, brief, stats, quotaWarnings: quotaWarningsOf(stats) };
++  return { running: latestRunningByRole(running), queuedVideos, awaitingApproval, held, brief, stats, quotaWarnings: quotaWarningsOf(stats, kaggleRatio) };
+ }
+ 
+ /** 20 lượt `crew_jobs` gần nhất của một vai (hồ sơ `/studio/crew/[role]`) — mới nhất trước. */
+@@ -151,3 +187,15 @@ export async function roleWeekStats(role: CrewRoleId): Promise<CrewRoleStats> {
+     .where(and(eq(crewJobs.role, role), gte(crewJobs.startedAt, cutoff)));
+   return crewStats(jobs, STATS_WINDOW_DAYS).byRole[role];
+ }
++
++/**
++ * Dữ liệu nhẹ cho lưới Nhân sự AI (`/studio/crew`) — chỉ vai đang chạy + số liệu tốc độ 7 ngày, không kéo
++ * theo hàng Chờ duyệt/bản tin ngày như `crewNow` (trang này không hiện 2 khối đó). `jobs` giới hạn
++ * `startedAt >= cutoff` (7 ngày) — không mang lịch sử đầy đủ của video đăng trong tuần như `crewNow` vì trang
++ * này không hiện `leadTimeHours`.
++ */
++export async function crewRosterOverview(): Promise<{ running: CrewJob[]; stats: CrewStats }> {
++  const cutoff = new Date(Date.now() - STATS_WINDOW_DAYS * MS_PER_DAY);
++  const [running, windowed] = await Promise.all([runningCrewJobs(), db().select().from(crewJobs).where(gte(crewJobs.startedAt, cutoff))]);
++  return { running: latestRunningByRole(running), stats: crewStats(windowed, STATS_WINDOW_DAYS) };
++}
+diff --git a/src/lib/crew/roster.ts b/src/lib/crew/roster.ts
+index 920c83b..0036ccd 100644
+--- a/src/lib/crew/roster.ts
++++ b/src/lib/crew/roster.ts
+@@ -79,6 +79,7 @@ export const ROSTER: CrewRole[] = [...ROSTER_FRONT, ...ROSTER_BACK];
+ export const CREW_ROLE_IDS: CrewRoleId[] = ROSTER.map((role) => role.id);
+ 
+ const ROSTER_BY_ID = new Map(ROSTER.map((role) => [role.id, role]));
++const CREW_ROLE_ID_SET = new Set<string>(CREW_ROLE_IDS);
+ 
+ /** Hồ sơ đầy đủ của một vai — ném lỗi nếu id không có trong sổ nhân sự (lỗi lập trình, không phải input người dùng). */
+ export function roleById(id: CrewRoleId): CrewRole {
+@@ -86,3 +87,8 @@ export function roleById(id: CrewRoleId): CrewRole {
+   if (!role) throw new Error(`Không có vai "${id}" trong sổ nhân sự.`);
+   return role;
+ }
++
++/** `value` có là id vai hợp lệ trong sổ nhân sự không — kiểm ở BIÊN nhận input ngoài (route params, server action) trước khi ép kiểu `CrewRoleId`, vì TypeScript không chặn được giá trị sai tới từ client lúc chạy thật. */
++export function isCrewRoleId(value: string): value is CrewRoleId {
++  return CREW_ROLE_ID_SET.has(value);
++}
