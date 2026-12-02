@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, series, videos, type Series } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
@@ -104,14 +105,14 @@ async function requeueStuck() {
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`));
+    .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()));
   const ids = rendering.filter((v) => isRenderStuck(isHistoryStory(v), v.updatedAt)).map((v) => v.id);
   if (!ids.length) return;
   // Chốt lại điều kiện "còn đang render" trong chính câu UPDATE — giữa lúc SELECT và UPDATE, job kia có thể vừa xong.
   const stuck = await db()
     .update(videos)
     .set({ status: "queued", updatedAt: new Date() })
-    .where(and(inArray(videos.id, ids), eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`))
+    .where(and(inArray(videos.id, ids), eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()))
     .returning({ id: videos.id });
   for (const v of stuck) console.log(`↻ Video #${v.id} kẹt "đang render" — xếp hàng render lại`);
 }

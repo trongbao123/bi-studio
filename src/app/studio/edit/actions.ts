@@ -10,7 +10,7 @@ import { withReservedTransaction } from "@/db/transaction";
 import { appSettings, crewJobs, videos } from "@/db/schema";
 import { draftSchema, edlDraftKey, loadManualEditorVideo, type StoredEdlDraft } from "@/lib/crew/edl-draft";
 import { MAX_MANUAL_IMAGE_BYTES, manualImageExtension, saveManualImage } from "@/lib/crew/edl-images";
-import { canReclaimManualEdit } from "@/lib/crew/manual-edit-lease";
+import { canReclaimManualEdit, confirmedTerminalManualRun, legacyManualRunUrl } from "@/lib/crew/manual-edit-lease";
 import { applyEdlOperations } from "@/lib/crew/edl-edit";
 import { dispatchCommand } from "@/lib/story/videos";
 
@@ -73,15 +73,17 @@ export async function queueManualEdlRender(videoId: number, draftRequest: unknow
     }
     if (!draft.ops.length) return { error: "Chưa có thao tác chỉnh sửa để dựng lại." };
     applyEdlOperations({ ...editor.source, ops: draft.ops });
+    const oldRun = await confirmedTerminalManualRun(editor.legacy?.runUrl);
     const jobId = await withReservedTransaction(async (tx) => {
       const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
       if (!video || video.assets["long.mp4"] !== draft.sourceAssetId || video.youtubeVideoId ||
-        video.uploadStatus === "uploading") {
+        video.uploadStatus === "uploading" || video.meta?.historyFinishPending) {
         throw new Error("Bản xuất đã đổi hoặc đang được xử lý.");
       }
       const [latest] = await tx.select().from(crewJobs)
         .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor"), eq(crewJobs.model, "người")))
         .orderBy(desc(crewJobs.attempt), desc(crewJobs.id)).limit(1);
+      let retiredLegacyJob = false;
       if (latest?.status === "queued" || latest?.status === "running") {
         const original = draftSchema.safeParse(latest.output);
         const sameDraft = original.success && JSON.stringify(original.data) === JSON.stringify(draft);
@@ -89,10 +91,26 @@ export async function queueManualEdlRender(videoId: number, draftRequest: unknow
           lease: video.meta?.manualEditLease, jobId: latest.id, now: Date.now(), videoStatus: video.status,
           videoRunUrl: video.runUrl, jobRunUrl: latest.runUrl,
         });
-        if (sameDraft && (latest.status === "queued" || reclaim)) return latest.id;
-        throw new Error("Video đang chờ dựng lại. Mở nháp của lượt đó để thử lại.");
+        const obsolete = original.success && original.data.sourceAssetId !== draft.sourceAssetId;
+        const legacy = latest.status === "running" && !video.meta?.manualEditLease &&
+          editor.legacy?.jobId === latest.id && oldRun && oldRun === legacyManualRunUrl({
+          now: Date.now(), videoStatus: video.status, videoRunUrl: video.runUrl, jobRunUrl: latest.runUrl,
+          startedAt: latest.startedAt, updatedAt: video.updatedAt, retiring: obsolete,
+        });
+        if (sameDraft && (latest.status === "queued" || reclaim || legacy)) return latest.id;
+        if (!legacy || !obsolete) throw new Error("Video đang chờ dựng lại. Mở nháp của lượt đó để thử lại.");
+
+        const [retired] = await tx.update(crewJobs).set({
+          status: "failed", finishedAt: new Date(), summary: "Bản nguồn đã đổi sau khi workflow cũ kết thúc.",
+        }).where(and(eq(crewJobs.id, latest.id), eq(crewJobs.status, "running"), eq(crewJobs.runUrl, oldRun)))
+          .returning({ id: crewJobs.id });
+        if (!retired) throw new Error("Lượt dựng cũ vừa thay đổi. Vui lòng thử lại.");
+        retiredLegacyJob = true;
+        if (video.status === "rendering") {
+          await tx.update(videos).set({ status: "held", updatedAt: new Date() }).where(eq(videos.id, videoId));
+        }
       }
-      if (video.status === "rendering" || video.meta?.manualEditLease) throw new Error("Video đang được dựng.");
+      if ((video.status === "rendering" && !retiredLegacyJob) || video.meta?.manualEditLease) throw new Error("Video đang được dựng.");
       const [lastAttempt] = await tx.select({ attempt: crewJobs.attempt }).from(crewJobs)
         .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor")))
         .orderBy(desc(crewJobs.attempt), desc(crewJobs.id)).limit(1);

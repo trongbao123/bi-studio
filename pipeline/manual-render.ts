@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { crewJobs, videos, type VideoMeta, type VideoQc } from "@/db/schema";
 import { draftSchema, loadManualEditorVideo, saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
-import { canReclaimManualEdit, MANUAL_EDIT_LEASE_MS, type ManualEditLease } from "@/lib/crew/manual-edit-lease";
+import { canReclaimManualEdit, confirmedTerminalManualRun, legacyManualRunUrl, MANUAL_EDIT_LEASE_MS, type ManualEditLease } from "@/lib/crew/manual-edit-lease";
 import { loadSecrets } from "@/lib/secrets";
 import { capOutput, runUrl } from "./crew";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
@@ -30,6 +30,8 @@ const RENDER_HEARTBEAT_MS = 360_000;
 type ManualQueuedRender = { videoId: number; jobId: number };
 
 async function claimManualRender({ videoId, jobId }: ManualQueuedRender) {
+  const candidate = (await loadManualEditorVideo(videoId))?.legacy;
+  const oldRun = candidate?.jobId === jobId && !candidate.obsolete ? await confirmedTerminalManualRun(candidate.runUrl) : null;
   return withReservedTransaction(async (tx) => {
     const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
     const [job] = await tx.select().from(crewJobs)
@@ -38,9 +40,13 @@ async function claimManualRender({ videoId, jobId }: ManualQueuedRender) {
     const { status, assets, meta } = video;
     const now = Date.now();
     const previousLease = meta?.manualEditLease;
-    const reclaim = job.status === "running" && canReclaimManualEdit({
-      lease: previousLease, jobId, now, videoStatus: status, videoRunUrl: video.runUrl, jobRunUrl: job.runUrl,
+    const legacyOwner = !previousLease && oldRun && oldRun === legacyManualRunUrl({
+      now, videoStatus: status, videoRunUrl: video.runUrl, jobRunUrl: job.runUrl,
+      startedAt: job.startedAt, updatedAt: video.updatedAt,
     });
+    const reclaim = job.status === "running" && (legacyOwner || canReclaimManualEdit({
+      lease: previousLease, jobId, now, videoStatus: status, videoRunUrl: video.runUrl, jobRunUrl: job.runUrl,
+    }));
     if (job.status !== "queued" && !reclaim) return null;
     if (!reclaim && (status === "rendering" || previousLease)) return null;
     const draft = draftSchema.parse(job.output);
@@ -49,7 +55,7 @@ async function claimManualRender({ videoId, jobId }: ManualQueuedRender) {
     }
     const lease: ManualEditLease = {
       jobId, token: randomUUID().replaceAll("-", ""), expiresAt: now + MANUAL_EDIT_LEASE_MS,
-      previousStatus: reclaim ? (previousLease?.previousStatus ?? status) : status,
+      previousStatus: reclaim ? (previousLease?.previousStatus ?? qcDecisionStatus(video.qc?.decision ?? "held")) : status,
     };
     const run = runUrl() ?? null;
     await tx.update(videos).set({
