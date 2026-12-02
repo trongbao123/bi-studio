@@ -18,7 +18,7 @@ describe("thẻ chữ trên nền giấy cũ", () => {
     const graph = cardFilterGraph(shot());
     expect(graph).toContain("1789");
     expect(graph).toContain("Tháng Giêng");
-    expect(graph).toContain("drawbox");
+    expect(graph).toContain("[brush]overlay");
   });
 
   it("thoát ký tự đặc biệt để ffmpeg không hiểu nhầm", () => {
@@ -36,14 +36,14 @@ describe("thẻ chữ trên nền giấy cũ", () => {
   it("không có tiêu đề thì KHÔNG vẽ vệt cọ đỏ trơn (lỗi thẻ đỏ trống ở video #10094)", () => {
     for (const title of [undefined, "", "   "]) {
       const graph = cardFilterGraph(shot({ title, subtitle: undefined }));
-      expect(graph).not.toContain("drawbox");
+      expect(graph).not.toContain("[brush]overlay");
       expect(graph).not.toContain("drawtext");
     }
   });
 
   it("có vệt cọ thì luôn có chữ tiêu đề đi kèm", () => {
     const graph = cardFilterGraph(shot());
-    expect(graph.includes("drawbox")).toBe(graph.includes("text='1789'"));
+    expect(graph.includes("[brush]overlay")).toBe(graph.includes("text='1789'"));
     expect(graph).toContain("text='1789'");
   });
 

@@ -37,7 +37,9 @@ export const DEFAULT_QC_THRESHOLDS: QcThresholds = { pass: 90, light: 80, revise
 export const QC_THRESHOLDS_KEY = "qc_thresholds";
 
 /** Chính sách đăng theo kênh (`app_settings["publish_policy"]`, loader thêm ở Task 12) — Task 10 chỉ cần khai kiểu để `decide` dùng. */
-export type PublishPolicy = "auto" | "approve" | "hybrid";
+export const PUBLISH_POLICIES = ["auto", "approve", "hybrid"] as const;
+
+export type PublishPolicy = (typeof PUBLISH_POLICIES)[number];
 
 /** Kết quả chấm điểm một video: điểm tổng (`null` khi không có cửa sổ AI nào chấm được), điểm từng tiêu chí, tỉ lệ cửa sổ đã được QC AI xem. */
 export type QcScoreResult = { score: number | null; byCriterion: Record<QcCriterion, number | null>; aiCoverage: number };

@@ -104,19 +104,22 @@ const slot = (d: Date) =>
   d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /**
- * Video này có nên tự đăng không: bật tự đăng, đã kết nối YouTube, chưa có trên YouTube, đang chạy trên GitHub Actions.
+ * Video này có nên tự đăng không: bật tự đăng, đã kết nối YouTube, chưa có trên YouTube, đang chạy trên GitHub
+ * Actions, và (§8.4) QC cho phép đăng ngay (`qc.decision === "publish"`) — video tạo TRƯỚC tính năng QC/đăng
+ * lai (Task 9–12, `qc` còn `null`) giữ nguyên hành vi tự đăng cũ, không bị chặn bởi điều kiện mới này.
  * Render hỏi trước để ghi `ready` + `uploading` cùng lúc (màn flow không ngắt cập nhật trực tiếp giữa chừng).
  */
 export async function autoPublishEligible(videoId: number) {
   if (!process.env.GITHUB_ACTIONS) return false;
   const [row] = await db()
-    .select({ ytId: videos.youtubeVideoId, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel })
+    .select({ ytId: videos.youtubeVideoId, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   // Chế độ tập: video chương chỉ là nguyên liệu, chỉ tập (meta.compilation.episode) mới đăng.
   if (row && row.episodeChapters > 0 && !row.meta?.compilation?.episode) return false;
+  if (row?.qc && row.qc.decision !== "publish") return false;
   return Boolean(row?.autoPublish && !row.ytId && (await getYoutubeAuth(row.channel)));
 }
 

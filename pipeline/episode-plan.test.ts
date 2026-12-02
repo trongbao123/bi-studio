@@ -77,6 +77,14 @@ describe("episodeBacklog + chọn lô 3 chương", () => {
     expect(episodeBacklog([...base, ep(20, [13, 14, 15])]).ready).toHaveLength(0);
     expect(episodeBacklog([...base, ep(20, [13, 14, 15], { status: "failed" })]).ready).toHaveLength(3);
   });
+  it("tập held (QC giữ lại, §8.4 Task 12) tính NHƯ failed — được ghép lại, không kẹt mãi trong 'used'", () => {
+    const base = [row(13, 4), row(14, 5), row(15, 6)];
+    expect(episodeBacklog([...base, ep(20, [13, 14, 15], { status: "held" })]).ready).toHaveLength(3);
+  });
+  it("video chương status held không phải upcoming (tính như failed, không chặn job tự động)", () => {
+    const rows = [ep(20, [1, 2, 3], { status: "held" })];
+    expect(episodeBacklog(rows).upcoming).toHaveLength(0);
+  });
   it("chương chưa render xong là loose nhưng chưa ready", () => {
     const b = episodeBacklog([row(13, 4, { status: "rendering", hasLong: false }), row(14, 5)]);
     expect(b.loose).toHaveLength(2);

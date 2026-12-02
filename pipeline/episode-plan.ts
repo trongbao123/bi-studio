@@ -1,6 +1,6 @@
 // Phần thuần của chế độ "tập dài mỗi ngày" (không đụng DB/ffmpeg) — dễ test.
 // Mỗi ngày đăng 1 tập ghép từ `episodeChapters` chương; video chương chỉ render nội bộ.
-import type { VideoMeta } from "@/db/schema";
+import type { Video, VideoMeta } from "@/db/schema";
 import { formatTimestamp } from "./compile-plan";
 
 /**
@@ -126,7 +126,7 @@ export const occupiesDailySlot = (meta: VideoMeta | null) => !meta?.shortClip &&
 
 type BacklogRow = {
   id: number;
-  status: "queued" | "rendering" | "ready" | "failed" | "published";
+  status: Video["status"];
   number: number;
   youtubeVideoId: string | null;
   publishAt: Date | null;
@@ -134,17 +134,23 @@ type BacklogRow = {
   meta: VideoMeta | null;
 };
 
+/** `held` (QC giữ lại, §8.4 Task 12) không tự sửa được — tính CÙNG `failed` trong mọi phép loại backlog dưới
+ * đây (video chết, chờ chủ kênh xem tay), không chặn job tự động làm tiếp đề tài mới. */
+function isBacklogDead(status: Video["status"]): boolean {
+  return status === "failed" || status === "held";
+}
+
 /**
- * Hàng tồn của chế độ tập: `upcoming` = tập chưa lên sóng (đang dựng / chờ đăng, không tính tập lỗi);
+ * Hàng tồn của chế độ tập: `upcoming` = tập chưa lên sóng (đang dựng / chờ đăng, không tính tập lỗi/giữ lại);
  * `loose` = video chương chưa thuộc tập nào, chưa đăng lẻ, và số chương lớn hơn mọi chương đã đăng lẻ
  * (chương cũ đã đăng lẻ giữ nguyên, tập đầu bắt đầu sau chúng). `ready` = loose đã render xong, sẵn ghép.
  */
 export function episodeBacklog<T extends BacklogRow>(rows: T[], now = new Date()) {
   const episodes = rows.filter((r) => r.meta?.compilation?.episode);
-  const upcoming = episodes.filter((r) => r.status !== "failed" && (!r.publishAt || r.publishAt > now));
-  const used = new Set(episodes.filter((r) => r.status !== "failed").flatMap((r) => r.meta!.compilation!.videoIds));
+  const upcoming = episodes.filter((r) => !isBacklogDead(r.status) && (!r.publishAt || r.publishAt > now));
+  const used = new Set(episodes.filter((r) => !isBacklogDead(r.status)).flatMap((r) => r.meta!.compilation!.videoIds));
   const publishedMax = Math.max(0, ...rows.filter((r) => !r.meta?.compilation && r.youtubeVideoId).map((r) => r.number));
-  const loose = rows.filter((r) => !r.meta?.compilation && !r.youtubeVideoId && r.status !== "failed" && r.status !== "published" && r.number > publishedMax && !used.has(r.id));
+  const loose = rows.filter((r) => !r.meta?.compilation && !r.youtubeVideoId && !isBacklogDead(r.status) && r.status !== "published" && r.number > publishedMax && !used.has(r.id));
   const ready = loose.filter((r) => r.status === "ready" && r.hasLong);
   return { upcoming, loose, ready };
 }

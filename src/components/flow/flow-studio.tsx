@@ -8,7 +8,8 @@ import { rerenderAction } from "@/app/actions";
 import { BrandMark } from "@/components/brand-mark";
 import { ActionForm } from "@/components/action-form";
 import { MAIN_ORDER, type CanvasNodeId, type Orientation, type Pos } from "@/lib/flow/layout";
-import { buildFlow, formatSlot, formatTime, isStale, STATUS_LABEL, TITLES, type CardId, type CardView, type FlowData, type Issue, type NodeId } from "@/lib/flow/model";
+import { buildFlow, formatSlot, formatTime, isStale, TITLES, type CardId, type CardView, type FlowData, type Issue, type NodeId } from "@/lib/flow/model";
+import { STATUS_LABEL } from "@/lib/flow/video-status";
 import { useLive, useLiveVideo } from "@/lib/live/store";
 import { buildSubs } from "@/lib/flow/subnodes";
 import { Inspector } from "./inspector";
@@ -50,6 +51,9 @@ const STATUS_COLOR: Record<FlowData["video"]["status"], string> = {
   ready: STATE_COLOR.quota,
   published: STATE_COLOR.done,
   failed: STATE_COLOR.error,
+  // Task 12 (§8.4): chờ chủ kênh bấm duyệt (cùng tông "chờ" với quota) / QC giữ lại (cùng tông cần chú ý với lỗi).
+  awaiting_approval: STATE_COLOR.quota,
+  held: STATE_COLOR.error,
 };
 
 const ISSUE_STYLE: Record<Issue["tone"], { box: string; Icon: typeof Info }> = {

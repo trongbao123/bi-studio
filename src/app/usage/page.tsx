@@ -168,7 +168,10 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
   );
 }
 
-const STATUS: Record<string, string> = { queued: "Chờ render", rendering: "Đang render", ready: "Chờ đăng", published: "Đã đăng", failed: "Lỗi" };
+const STATUS: Record<string, string> = {
+  queued: "Chờ render", rendering: "Đang render", ready: "Chờ đăng", published: "Đã đăng", failed: "Lỗi",
+  awaiting_approval: "Chờ duyệt", held: "Giữ lại",
+};
 const short = (m: string | null) => (m ? m.replace(/ \(gói\)$/, " · gói") : "—");
 
 async function Work() {

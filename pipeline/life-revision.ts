@@ -17,8 +17,11 @@
 // không đổi qua vòng sửa).
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { VideoQc } from "@/db/schema";
 import type { TextProvider } from "@/lib/ai/types";
 import type { Edl } from "@/lib/crew/edl";
+import { publishPolicy } from "@/lib/crew/publish-policy";
+import type { QcDecision } from "@/lib/crew/qc-score";
 import { notify } from "@/lib/notify";
 import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, type RerenderFn } from "./crew/revision";
@@ -305,17 +308,19 @@ export type RunLifeRevisionInput = {
   imgOf: (imageIndex: number) => string;
   recorder: CrewRecorder;
   provider: TextProvider;
+  /** Ghi chú chủ kênh "Trả lại" video này (Studio, Task 12) — thêm vào `context` cho QC AI chú ý đúng chỗ bị trả. */
+  returnNote?: string;
 };
 
 /**
  * Vòng sửa QC → Film Editor → dựng lại đoạn lỗi cho MỘT video chuyện đời — gọi `runQcAndRevise` với
  * `rerender`/`discardRound` của `makeLifeRerender` (không `redraw` — chuyện đời không vẽ lại ảnh), rồi báo
  * Telegram theo đúng khuôn lịch sử (`pipeline/crew/qc-outcome.ts`). Trả bản TỐT NHẤT đã thấy + `problems`
- * (rỗng = QC cho phép tự đăng) cho người gọi (`renderVideo`) cất vào release. Lỗi khi ĐO/BÁO bản đã giữ (đo
- * thời lượng, gửi Telegram) KHÔNG được làm hỏng `renderVideo` — hàm này PHẢI luôn trả về được một bản, dù
- * `runQcAndRevise` tự nó không bao giờ throw.
+ * (rỗng = QC cho phép tự đăng), `decision`/`qc` (§8.4, cho người gọi lưu `videos.qc`) cho người gọi
+ * (`renderVideo`) cất vào release. Lỗi khi ĐO/BÁO bản đã giữ (đo thời lượng, gửi Telegram) KHÔNG được làm hỏng
+ * `renderVideo` — hàm này PHẢI luôn trả về được một bản, dù `runQcAndRevise` tự nó không bao giờ throw.
  */
-export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: string; measured: number; problems: string[] }> {
+export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: string; measured: number; problems: string[]; decision: QcDecision; qc: VideoQc }> {
   const shots = lifeDirectorShots(o.scenes);
   const { rerender, discardRound, dispose } = makeLifeRerender({
     dir: o.dir, name: o.name, file: o.file, narration: o.narration, scenes: o.scenes, actions: o.actions,
@@ -323,13 +328,15 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
     imgOf: o.imgOf,
   });
   try {
+    const context = `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.${o.returnNote ? ` Chủ kênh yêu cầu xem lại: ${o.returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId: o.videoId, channel: "chuyen-doi", file: o.file, shots, edl: o.edl, cues: o.narration.cues, seconds: o.narration.seconds,
-      lessons: "", provider: o.provider, context: `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.`,
+      lessons: "", provider: o.provider, context, policy: await publishPolicy("chuyen-doi"),
       rerender, discardRound, recorder: o.recorder,
     });
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
     const problems = qcKeptProblems(summary);
+    const qc: VideoQc = { score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion, aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues };
     let measured: number;
     try {
       measured = await duration(revision.file);
@@ -345,7 +352,7 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
     } catch (e) {
       console.warn(`⚠ Gửi Telegram báo QC lỗi (không ảnh hưởng video đã giữ): ${e instanceof Error ? e.message : e}`);
     }
-    return { file: revision.file, measured, problems };
+    return { file: revision.file, measured, problems, decision: revision.decision, qc };
   } finally {
     await dispose();
   }
