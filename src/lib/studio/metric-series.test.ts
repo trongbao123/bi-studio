@@ -29,3 +29,24 @@ it("opens the selected incident attempt for a known role and leaves unknown role
   expect(pressureAttemptHref({ role: "director", attemptId: 517 })).toBe("/studio/crew?role=director&tab=execution&run=517");
   expect(pressureAttemptHref({ role: "legacy", attemptId: 517 })).toBeNull();
 });
+
+it("groups active uploads and publication errors separately from rendering", async () => {
+  const { pipelineStatusCounts } = await import("./metric-series");
+  expect(pipelineStatusCounts([
+    { status: "ready", uploadStatus: "uploading", total: 1 },
+    { status: "ready", uploadStatus: "failed", total: 2 },
+    { status: "queued", uploadStatus: "none", total: 3 },
+    { status: "queued", uploadStatus: "failed", total: 1 },
+  ])).toEqual([
+    { status: "uploading", total: 1 }, { status: "upload_failed", total: 3 }, { status: "queued", total: 3 },
+  ]);
+});
+
+it("identifies reported GPU minutes as a pipeline estimate and keeps missing days separate from zero", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { GpuUsageView } = await import("@/components/crew/gpu-usage-view");
+  const html = renderToStaticMarkup(createElement(GpuUsageView, { series: [{ day: "2026-12-02", value: 0 }] }));
+  expect(html).toContain("ước tính");
+  expect(html).toContain("khởi động");
+});
