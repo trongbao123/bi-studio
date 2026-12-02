@@ -49,19 +49,19 @@ const pipelineProps = {
 
 describe("Studio route streaming", () => {
   it.each([
-    { route: "Analytics", open: () => AnalyticsPage() },
-    { route: "Resources", open: () => ResourcesPage() },
-    { route: "Pipeline", open: () => PipelinePage(pipelineProps) },
-  ])("defers $route request data until rendering the page", async ({ open }) => {
+    { boundaries: 2, route: "Analytics", open: () => AnalyticsPage() },
+    { boundaries: 1, route: "Resources", open: () => ResourcesPage() },
+    { boundaries: 1, route: "Pipeline", open: () => PipelinePage(pipelineProps) },
+  ])("defers $route request data until rendering the page", async ({ open, boundaries }) => {
     const page = await open();
     expect(connection).not.toHaveBeenCalled();
     const request = Promise.withResolvers<void>();
-    connection.mockImplementationOnce(() => request.promise);
+    connection.mockImplementation(() => request.promise);
     const html = await renderToReadableStream(page);
     try {
       const shell = await html.getReader().read();
       expect(new TextDecoder().decode(shell.value)).toContain("Đang tải");
-      expect(connection).toHaveBeenCalledOnce();
+      expect(connection).toHaveBeenCalledTimes(boundaries);
     } finally {
       request.resolve();
       await html.allReady;
