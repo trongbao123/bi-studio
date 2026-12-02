@@ -10,7 +10,7 @@ describe("Workforce controls", () => {
 
   it("normalizes unknown values and ignores selections outside the visible filtered set", () => {
     expect(readWorkforceControls(new URLSearchParams("status=unknown&view=unknown&sort=unknown")))
-      .toEqual({ search: "", status: "all", view: "table", sort: "activity" });
+      .toEqual({ search: "", status: "all", view: "roles", sort: "activity" });
     expect(workforceSelection(new Set(["writer", "qc"]), [{ id: "qc" }])).toEqual(["qc"]);
   });
 });

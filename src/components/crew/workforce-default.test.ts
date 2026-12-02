@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultWorkforceRun, readWorkforceControls, type WorkforceRow } from "./workforce-model";
+import { defaultWorkforceRun, observedImageRunPercent, readWorkforceControls, type WorkforceRow } from "./workforce-model";
 
 const writer: WorkforceRow = {
   id: "writer", title: "Writer", department: "development", departmentLabel: "Nội dung",
@@ -18,5 +18,16 @@ describe("Workforce first view", () => {
     const qc: WorkforceRow = { ...writer, id: "qc", currentJob: { ...writer.currentJob!, id: 11, startedAt: "2026-12-02T07:22:00.000Z" } };
     expect(defaultWorkforceRun([writer, qc])).toEqual({ roleId: "qc", runId: "11" });
     expect(defaultWorkforceRun([{ ...writer, bottleneck: true }, qc])).toEqual({ roleId: "writer", runId: "9" });
+  });
+});
+
+describe("Workforce image evidence", () => {
+  it("requires an exact workflow and valid counters from the current image step", () => {
+    const step = { state: "run", startedAt: "2026-12-02T08:30:00.000Z", long: { done: 2, total: 4 }, short: { done: 1, total: 1 } };
+    const run = { runUrl: "workflow/1", videoRunUrl: "workflow/1", step };
+    expect(observedImageRunPercent(run)).toBe(60);
+    expect(observedImageRunPercent({ ...run, videoRunUrl: "workflow/2" })).toBeNull();
+    expect(observedImageRunPercent({ ...run, step: { ...step, state: "done" } })).toBeNull();
+    expect(observedImageRunPercent({ ...run, step: { ...step, long: { done: 5, total: 4 } } })).toBeNull();
   });
 });

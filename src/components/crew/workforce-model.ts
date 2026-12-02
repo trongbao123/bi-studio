@@ -19,7 +19,7 @@ export type WorkforceRow = {
   averageSeconds?: number | null;
   successes?: number;
   attempts?: number;
-  currentJob?: { id: number; videoId: number | null; title: string | null; summary: string | null };
+  currentJob?: { id: number; videoId: number | null; title: string | null; summary: string | null; startedAt?: string | null };
 };
 
 const DEPARTMENT_ORDER: readonly Department[] = [
@@ -59,7 +59,7 @@ export function recentSuccessRatio(statuses: readonly CrewJob["status"][]): { su
   return attempts ? { successful, attempts } : null;
 }
 
-export const WORKFORCE_VIEWS = ["live", "table", "cards", "org"] as const;
+export const WORKFORCE_VIEWS = ["roles", "live", "table", "cards", "org"] as const;
 export const WORKFORCE_STATUSES = ["all", "active", "problem", "idle"] as const;
 export const WORKFORCE_SORTS = ["activity", "role", "jobs", "duration"] as const;
 
@@ -72,7 +72,7 @@ export function readWorkforceControls(params: Pick<URLSearchParams, "get">): Wor
   return {
     search: params.get("q") ?? "",
     status: WORKFORCE_STATUSES.find((value) => value === params.get("status")) ?? "all",
-    view: WORKFORCE_VIEWS.find((value) => value === params.get("view")) ?? "table",
+    view: WORKFORCE_VIEWS.find((value) => value === params.get("view")) ?? "roles",
     sort: WORKFORCE_SORTS.find((value) => value === params.get("sort")) ?? "activity",
   };
 }
@@ -105,4 +105,52 @@ export function sortWorkforce(rows: WorkforceRow[], sort: WorkforceControls["sor
     }
     return a.title.localeCompare(b.title, "vi");
   });
+}
+
+export type WorkforceLiveRun = {
+  id: number;
+  role: CrewRoleId;
+  status: "running" | "queued";
+  percent: number | null;
+  model: string | null;
+  title: string | null;
+  summary: string | null;
+};
+
+/** Prefer the measured bottleneck if active, then the earliest observed start among active role attempts. */
+export function defaultWorkforceRun(rows: readonly WorkforceRow[]): { roleId: CrewRoleId; runId: string } | undefined {
+  const active = rows.flatMap((row) => row.active && row.currentJob ? [{ row, job: row.currentJob }] : []);
+  active.sort((a, b) => {
+    if (a.row.bottleneck !== b.row.bottleneck) return Number(b.row.bottleneck) - Number(a.row.bottleneck);
+    if (a.job.startedAt && b.job.startedAt) return a.job.startedAt.localeCompare(b.job.startedAt) || a.job.id - b.job.id;
+    if (Boolean(a.job.startedAt) !== Boolean(b.job.startedAt)) return a.job.startedAt ? -1 : 1;
+    return a.job.id - b.job.id;
+  });
+  const first = active[0];
+  if (first) return { roleId: first.row.id, runId: String(first.job.id) };
+}
+
+type ImageRunProgress = {
+  runUrl: string | null;
+  videoRunUrl: string | null;
+  step: unknown;
+};
+
+/** A running image attempt can show the image step only when the caller establishes exclusive ownership of the recorded workflow. */
+export function observedImageRunPercent({ runUrl, videoRunUrl, step }: ImageRunProgress): number | null {
+  if (!runUrl || runUrl !== videoRunUrl || !step || typeof step !== "object") return null;
+  const { state, long, short } = step as { state?: unknown; long?: unknown; short?: unknown };
+  if (state !== "run") return null;
+
+  let done = 0;
+  let total = 0;
+  for (const part of [long, short]) {
+    if (!part || typeof part !== "object") continue;
+    const progress = part as { total?: unknown; done?: unknown };
+    if (typeof progress.total !== "number" || typeof progress.done !== "number") return null;
+    if (!Number.isSafeInteger(progress.total) || !Number.isSafeInteger(progress.done) || progress.done < 0 || progress.total < progress.done) return null;
+    done += progress.done;
+    total += progress.total;
+  }
+  return total > 0 ? Math.round((done / total) * 100) : null;
 }

@@ -1,8 +1,10 @@
 import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { observedImageRunPercent, type WorkforceLiveRun } from "@/components/crew/workforce-model";
 import { db } from "@/db";
-import { chapters, crewJobs, videos } from "@/db/schema";
+import { chapters, crewJobs, series, videos } from "@/db/schema";
 import { CREW_ROLE_IDS } from "./roster";
 
+const LIVE_RUN_LIMIT = 60;
 const WEEK_MS = 7 * 86_400_000;
 
 export async function workforceExecutionOverview() {
@@ -10,7 +12,7 @@ export async function workforceExecutionOverview() {
   const elapsed = sql`extract(epoch from (${crewJobs.finishedAt} - ${crewJobs.startedAt}))`;
   const measured = sql`${crewJobs.status} in ('done','returned','failed','skipped') and ${crewJobs.finishedAt} > ${crewJobs.startedAt}`;
   const cutoff = new Date(Date.now() - WEEK_MS);
-  const [running, weekly, outcomes, openJobs, blockedVideos] = await Promise.all([
+  const [running, weekly, outcomes, openJobs, blockedVideos, live] = await Promise.all([
     database.selectDistinctOn([crewJobs.role], {
       role: crewJobs.role,
       id: crewJobs.id,
@@ -18,6 +20,7 @@ export async function workforceExecutionOverview() {
       model: crewJobs.model,
       title: chapters.title,
       summary: crewJobs.summary,
+      startedAt: crewJobs.startedAt,
     }).from(crewJobs)
       .leftJoin(videos, eq(videos.id, crewJobs.videoId))
       .leftJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -50,6 +53,23 @@ export async function workforceExecutionOverview() {
       or (${videos.status} = 'held' and ${videos.qc}->>'decision' is distinct from 'reject')
       or (${videos.status} = 'failed' and (${videos.error} like 'QC: approval%' or ${videos.error} like 'QC: held%'))
     `),
+    database.select({
+      id: crewJobs.id, role: crewJobs.role, status: crewJobs.status, model: crewJobs.model,
+      title: chapters.title, summary: crewJobs.summary,
+      runUrl: crewJobs.runUrl, videoRunUrl: videos.runUrl,
+      imageStep: sql<unknown>`case when ${crewJobs.role} = 'image-artist' and ${series.channel} = 'chuyen-doi'
+        and not exists (
+          select 1 from ${crewJobs} as other_attempt
+          where other_attempt.video_id = ${crewJobs.videoId} and other_attempt.role = ${crewJobs.role}
+          and other_attempt.run_url = ${crewJobs.runUrl} and other_attempt.id <> ${crewJobs.id}
+        ) then ${videos.progress}->'steps'->'images' end`,
+    }).from(crewJobs)
+      .leftJoin(videos, eq(videos.id, crewJobs.videoId))
+      .leftJoin(chapters, eq(chapters.id, sql`coalesce(${crewJobs.chapterId}, ${videos.chapterId})`))
+      .leftJoin(series, eq(series.id, chapters.seriesId))
+      .where(and(inArray(crewJobs.status, ["running", "queued"]), inArray(crewJobs.role, CREW_ROLE_IDS)))
+      .orderBy(sql`case when ${crewJobs.status} = 'running' then 0 else 1 end`, desc(crewJobs.id))
+      .limit(LIVE_RUN_LIMIT + 1),
   ]);
   const weeklyByRole = new Map(weekly.map((row) => [row.role, row]));
   const runningByRole = new Map(running.map((row) => [row.role, row]));
@@ -64,5 +84,13 @@ export async function workforceExecutionOverview() {
   const outcomeByRole = new Map(outcomes.map((row) => [row.role, row]));
   const queuedByRole = new Map(openJobs.filter(({ status }) => status === "queued").map(({ role, total }) => [role, total]));
   const runningTotal = openJobs.reduce((sum, { status, total }) => status === "running" ? sum + total : sum, 0);
-  return { weeklyByRole, runningByRole, longestRole, outcomeByRole, queuedByRole, runningTotal, blockedVideoCount: blockedVideos[0]?.total ?? 0 };
+  const liveRuns = live.slice(0, LIVE_RUN_LIMIT).flatMap((run): WorkforceLiveRun[] => {
+    if (run.status !== "queued" && run.status !== "running") return [];
+    const hasExclusiveImageRun = run.status === "running" && run.role === "image-artist";
+    const percent = hasExclusiveImageRun ? observedImageRunPercent({
+      runUrl: run.runUrl, videoRunUrl: run.videoRunUrl, step: run.imageStep,
+    }) : null;
+    return [{ id: run.id, role: run.role, status: run.status, model: run.model, title: run.title, summary: run.summary, percent }];
+  });
+  return { liveRuns, liveTruncated: live.length > LIVE_RUN_LIMIT, weeklyByRole, runningByRole, longestRole, outcomeByRole, queuedByRole, runningTotal, blockedVideoCount: blockedVideos[0]?.total ?? 0 };
 }
