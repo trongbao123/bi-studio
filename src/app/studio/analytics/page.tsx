@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { desc, eq, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
+import { viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
@@ -11,6 +12,7 @@ const RECENT_EPISODE_LIMIT = 50;
 /** Đối chiếu từng bản đăng với số liệu đã đồng bộ theo YouTube ID. */
 export default async function StudioAnalyticsPage() {
   await connection();
+  const channel = await viewChannel();
   const [stats, episodes] = await Promise.all([
     readStatsSnapshot(),
     db().select({
@@ -18,7 +20,7 @@ export default async function StudioAnalyticsPage() {
       short: videos.youtubeShortId, url: videos.youtubeUrl,
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl)))
+      .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))
       .orderBy(desc(videos.id)).limit(RECENT_EPISODE_LIMIT),
   ]);
   return (

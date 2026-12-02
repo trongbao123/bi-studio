@@ -27,6 +27,7 @@ export default async function StudioResourcesPage() {
             <div>{provider.source === "api" || provider.source === "measured" ? provider.windows.map((window) => (
               <p key={window.label}>{window.label} · {remainingQuotaLabel(window)}</p>
             )) : <p className="text-muted">Chưa có hạn mức còn lại đã xác minh</p>}
+            {provider.note && <p className="text-xs text-muted">{provider.note}</p>}
             {provider.asOf && <time className="text-xs text-muted" dateTime={provider.asOf}>{new Date(provider.asOf).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time>}</div>
           </li>
         ))}

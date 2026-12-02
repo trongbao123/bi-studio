@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { viewChannel } from "@/lib/channel-filter";
+import { studioPage } from "@/lib/studio-command";
 import { videoCards } from "@/lib/studio";
 import { STATUS_LABEL } from "@/lib/flow/video-status";
 
@@ -10,9 +12,8 @@ export default async function ProductionPipelinePage({ searchParams }: PageProps
   await connection();
   const { q, page } = await searchParams;
   const query = typeof q === "string" ? q.trim().slice(0, 80) : "";
-  const parsedPage = Number(page);
-  const currentPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 && parsedPage < 100000 ? parsedPage : 1;
-  const rows = await videoCards({ q: query, offset: (currentPage - 1) * PAGE_SIZE, limit: PAGE_SIZE + 1 });
+  const currentPage = studioPage(page);
+  const rows = await videoCards({ channel: await viewChannel(), q: query, offset: (currentPage - 1) * PAGE_SIZE, limit: PAGE_SIZE + 1 });
   const pageHref = (number: number) => `/studio/pipeline?${new URLSearchParams({ q: query, page: String(number) })}`;
   return (
     <section className="space-y-5">
