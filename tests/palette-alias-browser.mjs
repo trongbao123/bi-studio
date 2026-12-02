@@ -14,6 +14,14 @@ try {
     httpCredentials: { username: credentials.slice(0, separator), password: credentials.slice(separator + 1), origin: url.origin },
   });
   await page.goto(url.href);
+  if (page.url().startsWith(new URL("/login?", url).href)) {
+    const form = page.locator("form");
+    const username = form.locator('[name="user"]');
+    if (await username.count()) await username.fill(credentials.slice(0, separator));
+    await form.locator('[name="password"]').fill(credentials.slice(separator + 1));
+    await form.getByRole("button", { name: "Vào xưởng" }).click();
+    await page.waitForURL(url.href);
+  }
   await page.getByRole("button", { name: /Tìm nhanh/ }).first().click();
   const input = page.getByRole("combobox");
   await input.fill("Dự án phim");
