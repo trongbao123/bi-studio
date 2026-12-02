@@ -11,9 +11,18 @@ export type WorkforceRow = {
   active: boolean;
   jobs7d: number;
   bottleneck: boolean;
+  issue?: "failed" | "returned";
+  averageSeconds?: number | null;
+  successes?: number;
+  attempts?: number;
+  currentJob?: { id: number; videoId: number | null; title: string | null; summary: string | null };
 };
 
-export type WorkforceStatus = "all" | "active" | "idle";
+const DEPARTMENT_ORDER: readonly Department[] = [
+  "management", "development", "production", "post", "growth", "engineering",
+];
+
+export type WorkforceStatus = (typeof WORKFORCE_STATUSES)[number];
 
 type WorkforceFilters = { search: string; status: WorkforceStatus };
 
@@ -25,7 +34,8 @@ function searchKey(text: string): string {
 export function filterWorkforce(rows: readonly WorkforceRow[], { search, status }: WorkforceFilters): WorkforceRow[] {
   const query = searchKey(search);
   return rows.filter((row) => {
-    if (status !== "all" && row.active !== (status === "active")) return false;
+    if (status === "problem" && !row.issue) return false;
+    if ((status === "active" || status === "idle") && row.active !== (status === "active")) return false;
     return [row.title, row.id, row.departmentLabel, row.primaryAi, row.currentWorker ?? ""]
       .some((value) => searchKey(value).includes(query));
   });
@@ -43,4 +53,52 @@ export function recentSuccessRatio(statuses: readonly CrewJob["status"][]): { su
   const unsuccessful = statuses.filter((status) => status === "returned" || status === "failed").length;
   const attempts = successful + unsuccessful;
   return attempts ? { successful, attempts } : null;
+}
+
+export const WORKFORCE_VIEWS = ["live", "table", "cards", "org"] as const;
+export const WORKFORCE_STATUSES = ["all", "active", "problem", "idle"] as const;
+export const WORKFORCE_SORTS = ["activity", "role", "jobs", "duration"] as const;
+
+export type WorkforceControls = WorkforceFilters & {
+  view: (typeof WORKFORCE_VIEWS)[number];
+  sort: (typeof WORKFORCE_SORTS)[number];
+};
+
+export function readWorkforceControls(params: Pick<URLSearchParams, "get">): WorkforceControls {
+  return {
+    search: params.get("q") ?? "",
+    status: WORKFORCE_STATUSES.find((value) => value === params.get("status")) ?? "all",
+    view: WORKFORCE_VIEWS.find((value) => value === params.get("view")) ?? "table",
+    sort: WORKFORCE_SORTS.find((value) => value === params.get("sort")) ?? "activity",
+  };
+}
+
+export function workforceRoleUrl(params: Pick<URLSearchParams, "toString">, role: CrewRoleId): string {
+  const next = new URLSearchParams(params.toString());
+  if (next.get("role") !== role) {
+    next.delete("tab");
+    next.delete("run");
+  }
+  next.set("role", role);
+  return `/studio/crew?${next}`;
+}
+
+export function workforceSelection(selected: ReadonlySet<CrewRoleId>, rows: readonly Pick<WorkforceRow, "id">[]): CrewRoleId[] {
+  return rows.filter(({ id }) => selected.has(id)).map(({ id }) => id);
+}
+
+export function sortWorkforce(rows: WorkforceRow[], sort: WorkforceControls["sort"]): WorkforceRow[] {
+  return rows.toSorted((a, b) => {
+    if (sort === "jobs" && a.jobs7d !== b.jobs7d) return b.jobs7d - a.jobs7d;
+    if (sort === "duration" && a.averageSeconds !== b.averageSeconds) {
+      return (b.averageSeconds ?? -1) - (a.averageSeconds ?? -1);
+    }
+    if (sort === "activity" && a.active !== b.active) return Number(b.active) - Number(a.active);
+    if (sort === "activity") {
+      if (Boolean(a.issue) !== Boolean(b.issue)) return Number(Boolean(b.issue)) - Number(Boolean(a.issue));
+      if (a.bottleneck !== b.bottleneck) return Number(b.bottleneck) - Number(a.bottleneck);
+      if (a.department !== b.department) return DEPARTMENT_ORDER.indexOf(a.department) - DEPARTMENT_ORDER.indexOf(b.department);
+    }
+    return a.title.localeCompare(b.title, "vi");
+  });
 }

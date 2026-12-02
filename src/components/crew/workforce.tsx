@@ -1,141 +1,212 @@
 "use client";
 
-import { LayoutGrid, List, Network, Search } from "lucide-react";
+import { Activity, LayoutGrid, List, Network, Search } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import type { Department } from "@/lib/crew/roster";
-import { filterWorkforce, type WorkforceRow, type WorkforceStatus } from "./workforce-model";
+import type { CrewRoleId } from "@/lib/crew/roster";
+import { filterWorkforce, readWorkforceControls, sortWorkforce, workforceRoleUrl, workforceSelection, type WorkforceRow } from "./workforce-model";
 
 const VIEWS = [
+  { id: "live", label: "Trực tiếp", icon: Activity },
   { id: "table", label: "Bảng", icon: List },
   { id: "cards", label: "Thẻ", icon: LayoutGrid },
   { id: "org", label: "Sơ đồ", icon: Network },
 ] as const;
 
-const STATUSES: { id: WorkforceStatus; label: string }[] = [
-  { id: "all", label: "Tất cả" },
-  { id: "active", label: "Đang làm" },
-  { id: "idle", label: "Rảnh" },
-];
+const CONTROL_STYLE = "rounded-md border border-border bg-surface-1 px-2.5 py-2 text-sm focus-visible:outline-accent-2";
 
-/** Giữ chung tìm kiếm và bộ lọc khi chuyển cách hiển thị hoặc mở hồ sơ. */
 export function Workforce({ rows }: { rows: WorkforceRow[] }) {
-  const [view, setView] = useState<(typeof VIEWS)[number]["id"]>("table");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<WorkforceStatus>("all");
-  const matched = filterWorkforce(rows, { search, status });
+  const params = useSearchParams();
+  const controls = readWorkforceControls(params);
+  const [selected, setSelected] = useState<ReadonlySet<CrewRoleId>>(() => new Set());
+  const matching = filterWorkforce(rows, controls);
+  const visible = sortWorkforce(controls.view === "live" ? matching.filter(({ active }) => active) : matching, controls.sort);
+  const visibleSelection = workforceSelection(selected, visible);
+  const allVisibleSelected = visible.length > 0 && visibleSelection.length === visible.length;
 
+  function updateControl(key: string, value: string, defaultValue: string) {
+    const next = new URLSearchParams(window.location.search);
+    if (value === defaultValue) next.delete(key);
+    else next.set(key, value);
+    const query = next.toString();
+    window.history.replaceState(null, "", `/studio/crew${query ? `?${query}` : ""}`);
+  }
+
+  function selectRoles(ids: CrewRoleId[], checked: boolean) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function roleLink(row: WorkforceRow) {
+    return workforceRoleUrl(params, row.id);
+  }
+
+  function selectionBox(row: WorkforceRow) {
+    return <input type="checkbox" aria-label={`Chọn ${row.title}`} checked={selected.has(row.id)} onChange={(event) => selectRoles([row.id], event.target.checked)} />;
+  }
+
+  const groups = new Map<string, WorkforceRow[]>();
+  if (controls.view === "org") {
+    for (const row of visible) {
+      const department = groups.get(row.departmentLabel) ?? [];
+      department.push(row);
+      groups.set(row.departmentLabel, department);
+    }
+  }
   return (
-    <section aria-label="Danh sách nhân sự" className="space-y-4">
+    <section aria-label="Ma trận nhân sự" className="space-y-3">
+      <div className="grid grid-cols-3 divide-x divide-border rounded-md border border-border bg-surface-1 text-sm">
+        <Metric label="Vai trong đoàn" value={rows.length} />
+        <Metric label="Đang làm" value={rows.filter(({ active }) => active).length} />
+        <Metric label="Lượt bắt đầu · 7 ngày" value={rows.reduce((sum, { jobs7d }) => sum + jobs7d, 0)} />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-surface-1 px-3 focus-within:border-accent-2">
-          <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />
-          <span className="sr-only">Tìm nhân sự</span>
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm vai hoặc AI…" className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none" />
-        </label>
-        <div className="shrink-0">
-          <select aria-label="Trạng thái" value={status} onChange={(event) => {
-            const selected = STATUSES.find(({ id }) => id === event.target.value);
-            if (selected) setStatus(selected.id);
-          }} className="rounded-lg border border-border bg-surface-1 px-3 py-2.5 text-sm">
-            {STATUSES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </select>
-        </div>
-        <div role="group" aria-label="Cách hiển thị" className="flex rounded-lg border border-border bg-surface-1 p-1">
+        <div role="group" aria-label="Cách hiển thị" className="flex rounded-md border border-border bg-surface-1 p-0.5">
           {VIEWS.map(({ id, icon: Icon, label }) => (
-            <button key={id} type="button" onClick={() => setView(id)} aria-pressed={view === id} className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted hover:text-foreground aria-pressed:bg-surface-3 aria-pressed:text-foreground">
-              <Icon className="size-[15px]" aria-hidden="true" /> {label}
+            <button key={id} type="button" onClick={() => updateControl("view", id, "table")} aria-pressed={controls.view === id} className="flex items-center gap-1.5 rounded px-2 py-1.5 text-xs text-muted hover:text-foreground aria-pressed:bg-surface-3 aria-pressed:text-foreground">
+              <Icon className="size-3.5" aria-hidden="true" /> {label}
             </button>
           ))}
         </div>
+        <label className="flex min-w-40 flex-1 items-center gap-2 rounded-md border border-border bg-surface-1 px-3 focus-within:border-accent-2">
+          <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />
+          <span className="sr-only">Tìm nhân sự</span>
+          <input type="search" value={controls.search} onChange={(event) => updateControl("q", event.target.value, "")} placeholder="Tìm vai, phòng ban hoặc AI…" className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
+        </label>
+        <select aria-label="Trạng thái" value={controls.status} onChange={(event) => updateControl("status", event.target.value, "all")} className={CONTROL_STYLE}>
+          <option value="all">Mọi trạng thái</option>
+          <option value="active">Đang làm</option>
+          <option value="problem">Có sự cố</option>
+          <option value="idle">Rảnh</option>
+        </select>
+        <select aria-label="Sắp xếp" value={controls.sort} onChange={(event) => updateControl("sort", event.target.value, "activity")} className={CONTROL_STYLE}>
+          <option value="activity">Ưu tiên hoạt động</option>
+          <option value="role">Tên vai</option>
+          <option value="jobs">Số lượt</option>
+          <option value="duration">Thời lượng</option>
+        </select>
       </div>
-      <p role="status" className="text-xs text-muted">{matched.length} / {rows.length} vai</p>
-      {matched.length === 0 && <div className="rounded-xl border border-border p-8 text-center text-sm text-muted">Không tìm thấy vai phù hợp.</div>}
-      {matched.length > 0 && view === "table" && <WorkforceTable rows={matched} />}
-      {matched.length > 0 && view === "cards" && <WorkforceGroups rows={matched} />}
-      {matched.length > 0 && view === "org" && <WorkforceGroups rows={matched} diagram />}
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+        <p role="status">{visible.length} / {rows.length} vai</p>
+        {visible.length > 0 && <label className="inline-flex items-center gap-1.5">
+          <input type="checkbox" checked={allVisibleSelected} onChange={(event) => selectRoles(visible.map(({ id }) => id), event.target.checked)} />
+          Chọn {visible.length} vai hiện tại
+        </label>}
+        {visibleSelection.length > 0 && <BulkSelection rows={visible.filter(({ id }) => visibleSelection.includes(id))} clear={() => setSelected(new Set())} />}
+      </div>
+      {visible.length === 0 && <p className="rounded-md border border-border bg-surface-1 p-8 text-center text-sm text-muted">
+        {controls.view === "live" ? "Không có vai đang chạy phù hợp bộ lọc." : "Không tìm thấy vai phù hợp."}
+      </p>}
+      {visible.length > 0 && controls.view === "table" && (
+        <div className="overflow-x-auto rounded-md border border-border bg-surface-1" role="region" aria-label="Bảng nhân sự có thể cuộn ngang" tabIndex={0}>
+          <table className="w-full min-w-[42rem] text-left text-sm">
+            <caption className="sr-only">Danh sách vai trong đoàn phim</caption>
+            <thead className="border-b border-border bg-surface-2 text-xs text-muted">
+              <tr>
+                <th scope="col" className="w-8"><span className="sr-only">Chọn</span></th>
+                {["Vai", "AI", "Đang làm", "Lượt · 7 ngày", "Thành công", "TB / lượt"].map((label) => <th scope="col" key={label} className="px-3 py-2 font-medium last:whitespace-nowrap">{label}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {visible.map((row) => (
+                <tr key={row.id} className="hover:bg-surface-2 has-[[aria-current=true]]:bg-surface-2">
+                  <td className="pl-3">{selectionBox(row)}</td>
+                  <th scope="row" className="px-3 py-2.5 font-normal"><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} /></th>
+                  <td className="max-w-40 break-words px-3 py-2.5"><Worker row={row} /></td>
+                  <td className="px-3 py-2.5"><CurrentWork row={row} /></td>
+                  <td className="px-3 py-2.5 tabular-nums">{row.jobs7d}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{successLabel(row)}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{durationLabel(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {visible.length > 0 && (controls.view === "cards" || controls.view === "live") && (
+        <ul className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+          {visible.map((row) => <li key={row.id} className="space-y-2 rounded-md border border-border bg-surface-1 p-3">
+            <div className="flex items-start justify-between gap-2"><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} />{selectionBox(row)}</div>
+            <Worker row={row} />
+            <CurrentWork row={row} />
+            <p className="border-t border-border pt-2 text-xs text-muted">{row.jobs7d} lượt · {successLabel(row)} thành công · {durationLabel(row)} TB</p>
+          </li>)}
+        </ul>
+      )}
+      {groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+        {[...groups].map(([department, roles]) => <li key={department} className="rounded-md border border-border bg-surface-1 p-3">
+          <h2 className="border-b border-border pb-2 text-sm font-medium">{department}</h2>
+          <ul className="ml-2 mt-2 space-y-2 border-l border-border pl-3">
+            {roles.map((row) => <li className="flex items-start justify-between gap-2" key={row.id}><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} />{selectionBox(row)}</li>)}
+          </ul>
+        </li>)}
+      </ul>}
     </section>
   );
 }
 
-function Activity({ row }: { row: WorkforceRow }) {
-  return <span className={row.active ? "inline-flex items-center gap-1.5 text-accent-2" : "inline-flex items-center gap-1.5 text-muted"}>
-    <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" /> {row.active ? "Đang làm" : "Rảnh"}
-  </span>;
-}
-
-function Worker({ row }: { row: WorkforceRow }) {
-  return <div className="min-w-0 break-words">
-    <span>{row.primaryAi}</span>
-    {row.active && <span className="mt-0.5 block text-xs text-muted">Đang chạy: {row.currentWorker ?? "Chưa ghi model"}</span>}
+function BulkSelection({ rows, clear }: { rows: WorkforceRow[]; clear: () => void }) {
+  const [error, setError] = useState(false);
+  async function copySelection() {
+    try {
+      await navigator.clipboard.writeText(rows.map(({ title, departmentLabel, jobs7d }) => `${title}\t${departmentLabel}\t${jobs7d}`).join("\n"));
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <span>Đã chọn {rows.length}</span>
+    <button type="button" onClick={copySelection} className="text-accent-2 hover:underline">Sao chép danh sách</button>
+    <button type="button" onClick={clear} className="hover:underline">Bỏ chọn</button>
+    {error && <span role="alert">Không thể sao chép.</span>}
   </div>;
 }
 
-function WorkforceTable({ rows }: { rows: WorkforceRow[] }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-surface-1" role="region" aria-label="Bảng nhân sự có thể cuộn ngang" tabIndex={0}>
-      <table className="w-full min-w-[35rem] text-left text-sm">
-        <caption className="sr-only">Danh sách vai trong đoàn phim</caption>
-        <thead className="border-b border-border bg-surface-2 text-xs text-muted">
-          <tr>
-            <th scope="col" className="px-4 py-3 font-medium">Vai</th>
-            <th scope="col" className="px-4 py-3 font-medium">AI chính</th>
-            <th scope="col" className="px-4 py-3 font-medium">Trạng thái</th>
-            <th scope="col" className="px-4 py-3 text-right font-medium">Việc / 7 ngày</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {rows.map((row) => (
-            <tr key={row.id} className="hover:bg-surface-2">
-              <th scope="row" className="relative px-4 py-3 font-normal">
-                <Link href={`/studio/crew?role=${row.id}`} prefetch={false} scroll={false} className="block font-medium hover:underline">{row.title}</Link>
-                <span className="text-xs text-muted">{row.departmentLabel}</span>
-                {row.bottleneck && <span className="chip chip-warn ml-2">Nút thắt</span>}
-              </th>
-              <td className="px-4 py-3"><Worker row={row} /></td>
-              <td className="whitespace-nowrap px-4 py-3 text-xs"><Activity row={row} /></td>
-              <td className="px-4 py-3 text-right tabular-nums">{row.jobs7d}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+function Metric({ label, value }: { label: string; value: number }) {
+  return <div className="min-w-0 px-3 py-2.5"><p className="text-xs text-muted">{label}</p><p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p></div>;
 }
 
-function WorkforceGroups({ rows, diagram = false }: { rows: WorkforceRow[]; diagram?: boolean }) {
-  const departments = new Map(rows.map((row) => [row.department, row.departmentLabel]));
-  return (
-    <div className="space-y-4">
-      {diagram && <div className="mx-auto w-fit rounded-lg border border-border bg-surface-2 px-4 py-2.5 text-sm font-semibold">Đoàn phim</div>}
-      <ul aria-label={diagram ? "Cơ cấu theo phòng ban" : "Nhân sự theo phòng ban"} className={diagram ? "relative grid auto-rows-min items-start gap-3 before:absolute before:-top-4 before:left-1/2 before:h-4 before:border-l before:border-border md:grid-cols-2 xl:grid-cols-3" : "space-y-6"}>
-        {[...departments].map(([department, label]) => <DepartmentGroup key={department} label={label} department={department} rows={rows} diagram={diagram} />)}
-      </ul>
+function RoleName({ row, href, current }: { row: WorkforceRow; href: string; current: boolean }) {
+  return <div className="min-w-0 text-sm">
+    <Link href={href} aria-current={current ? "true" : undefined} prefetch={false} scroll={false} className="font-medium hover:underline aria-current:text-accent-2">{row.title}</Link>
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+      {row.departmentLabel}
+      {row.issue && <span className="chip chip-warn">{row.issue === "failed" ? "Lượt cuối lỗi" : "Lượt cuối bị trả"}</span>}
+      {row.bottleneck && <span className="chip chip-warn">Nút thắt</span>}
     </div>
-  );
+  </div>;
 }
 
-function DepartmentGroup({ department, label, rows, diagram }: { department: Department; label: string; rows: WorkforceRow[]; diagram: boolean }) {
-  return (
-    <li className={diagram ? "space-y-3 rounded-xl border border-border bg-surface-1 p-3" : "space-y-3"}>
-      <h2 className="text-sm font-semibold">{label}</h2>
-      <ul className={diagram ? "space-y-2 border-l border-border pl-3" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>
-        {rows.filter((row) => row.department === department).map((row) => (
-          <li key={row.id}>
-            <Link href={`/studio/crew?role=${row.id}`} prefetch={false} scroll={false} className="block space-y-2 rounded-lg border border-border bg-surface-1 p-3 text-sm hover:bg-surface-2">
-              <div className="flex flex-wrap items-center gap-x-2">
-                <span className="font-medium">{row.title}</span>
-                {row.bottleneck && <span className="chip chip-warn">Nút thắt</span>}
-              </div>
-              <div className="text-xs text-muted"><Worker row={row} /></div>
-              <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
-                <Activity row={row} />
-                <span className="text-muted">{row.jobs7d} việc / 7 ngày</span>
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </li>
-  );
+function Worker({ row }: { row: WorkforceRow }) {
+  return <div className="text-xs">
+    <span>{row.primaryAi}</span>
+    {row.active && <span className="mt-0.5 block text-muted">{row.currentWorker ?? "Chưa ghi model"}</span>}
+  </div>;
+}
+
+function CurrentWork({ row }: { row: WorkforceRow }) {
+  if (!row.active) return <span className="text-xs text-muted">Rảnh</span>;
+  const job = row.currentJob;
+  return <div className="min-w-0 text-xs">
+    <span className="text-accent-2">● Đang chạy</span>
+    {job?.videoId && job.title && <Link href={`/videos/${job.videoId}`} prefetch={false} className="mt-0.5 block hover:underline">{job.title}</Link>}
+    {job?.summary && <p className="mt-0.5 line-clamp-2 text-muted">{job.summary}</p>}
+  </div>;
+}
+
+function successLabel({ successes, attempts }: WorkforceRow) {
+  return attempts ? `${Math.round((successes ?? 0) / attempts * 100)}%` : "—";
+}
+
+function durationLabel({ averageSeconds }: WorkforceRow) {
+  if (averageSeconds == null) return "—";
+  return averageSeconds < 60 ? `${Math.round(averageSeconds)} giây` : `${(averageSeconds / 60).toFixed(1)} phút`;
 }

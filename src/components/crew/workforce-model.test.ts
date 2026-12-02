@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterWorkforce, observedRoleActivity, recentSuccessRatio, type WorkforceRow } from "./workforce-model";
+import { filterWorkforce, observedRoleActivity, recentSuccessRatio, sortWorkforce, type WorkforceRow } from "./workforce-model";
 
 const writer: WorkforceRow = {
   id: "writer",
@@ -27,6 +27,16 @@ describe("Workforce", () => {
   it("does not treat queued work as executing or substitute configured AI for an unknown worker", () => {
     expect(observedRoleActivity({ status: "queued", model: "queued-model" })).toEqual({ active: false, currentWorker: null });
     expect(observedRoleActivity({ status: "running", model: null })).toEqual({ active: true, currentWorker: null });
+  });
+
+  it("prioritizes live and failed roles, then follows production department order", () => {
+    const qc: WorkforceRow = { ...writer, id: "qc", department: "post", issue: "failed", averageSeconds: 30 };
+    const director: WorkforceRow = { ...writer, id: "director", department: "production", active: true };
+    const producer: WorkforceRow = { ...writer, id: "producer", department: "management" };
+    const rows = [writer, producer, qc, director];
+    expect(sortWorkforce(rows, "activity").map(({ id }) => id)).toEqual(["director", "qc", "producer", "writer"]);
+    expect(sortWorkforce(rows, "duration")[0]?.id).toBe("qc");
+    expect(filterWorkforce(rows, { search: "", status: "problem" })).toEqual([qc]);
   });
 
   it("uses only terminal attempts with a determinate outcome for recent success", () => {
