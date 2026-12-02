@@ -1,6 +1,7 @@
 "use client";
 
 import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import type { CrewRoleId } from "@/lib/crew/roster";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { INSPECTOR_TABS, INSPECTOR_WIDTH, inspectorHref, inspectorWidth, type InspectorTab } from "./workforce-inspector-model";
@@ -9,10 +10,10 @@ const DESKTOP_DOCK = "(min-width: 1024px)";
 const WIDTH_KEY = "maton.workforce.inspectorWidth";
 const TAB_ORDER = Object.keys(INSPECTOR_TABS) as InspectorTab[];
 
-type DrawerProps = { title: string; tab?: InspectorTab; children: ReactNode };
+type DrawerProps = { roleId: CrewRoleId; title: string; tab?: InspectorTab; runId?: number; implicit?: boolean; children: ReactNode };
 
 /** Dock on desktop and present a keyboard-trapped sheet on smaller screens. */
-export function WorkforceDrawer({ title, tab = "overview", children }: DrawerProps) {
+export function WorkforceDrawer({ roleId, title, tab = "overview", runId, implicit = false, children }: DrawerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const tabs = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -29,7 +30,7 @@ export function WorkforceDrawer({ title, tab = "overview", children }: DrawerPro
     const open = () => {
       if (drawer.open) drawer.close();
       if (media.matches) drawer.show();
-      else drawer.showModal();
+      else if (!implicit) drawer.showModal();
     };
     open();
     media.addEventListener("change", open);
@@ -41,7 +42,7 @@ export function WorkforceDrawer({ title, tab = "overview", children }: DrawerPro
       window.cancelAnimationFrame(restoreWidth);
       drawer.close();
     };
-  }, []);
+  }, [implicit]);
 
   function dismiss() {
     dialog.current?.close();
@@ -54,7 +55,7 @@ export function WorkforceDrawer({ title, tab = "overview", children }: DrawerPro
   }
 
   function activate(next: InspectorTab) {
-    router.replace(inspectorHref(query, { tab: next }), { scroll: false });
+    router.replace(inspectorHref(query, { role: query.has("role") ? undefined : roleId, tab: next, runId }), { scroll: false });
   }
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {

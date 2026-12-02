@@ -15,6 +15,7 @@ describe("Workforce inspector", () => {
     for (const role of ["film-editor", "motion", "sound", "colorist", "subtitles"] as const) {
       expect(timelineHref(role, 1300)).toBe("/studio/edit/1300");
     }
+    expect(timelineHref("film-editor", 1300, 81)).toBe("/studio/edit/1300?v=81");
     expect(timelineHref("writer", 1300)).toBeNull();
     expect(timelineHref("motion", null)).toBeNull();
   });

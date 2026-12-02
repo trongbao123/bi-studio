@@ -4,16 +4,18 @@ import { crewRoutes, readWorkforceOverrides, roleEnabled } from "@/lib/crew/over
 import { roleWeekStats } from "@/lib/crew/queries";
 import { DEPARTMENT_LABEL, roleById, type CrewRole, type CrewRoleId } from "@/lib/crew/roster";
 import { readWorkforceRun, readWorkforceRuns, WORKFORCE_RUN_LIMIT, type WorkforceRun } from "@/lib/crew/workforce-inspector";
+import { TITLES, type NodeId } from "@/lib/flow/model";
+import { normalizeProgress } from "@/lib/flow/progress";
 import { assetLinks } from "@/lib/studio-command";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { RoleAiEditor } from "./role-ai-editor";
 import { WorkforceEventLink } from "./workforce-console";
 import { WorkforceDrawer } from "./workforce-drawer";
-import { executionElapsedMs, parseInspectorSelection, timelineHref, workflowRunLink } from "./workforce-inspector-model";
+import { executionElapsedMs, linkedVideoPreview, parseInspectorSelection, recordedRunEvents, timelineHref, workflowRunLink } from "./workforce-inspector-model";
 import { recentSuccessRatio } from "./workforce-model";
 
-type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown };
+type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown; implicit?: boolean };
 
 const DATE = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
 const PERCENT = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 0 });
@@ -22,14 +24,14 @@ const MILLISECONDS_PER_SECOND = 1_000;
 const PRIVATE_OUTPUT_KEYS = new Set(["authorization", "password", "credentials", "token", "accesstoken", "refreshtoken", "secret", "apikey", "cookie", "privatekey"]);
 
 /** Render only the selected role and tab on the authenticated server. */
-export async function WorkforceInspector({ roleId, tab, runId }: InspectorProps) {
+export async function WorkforceInspector({ roleId, tab, runId, implicit }: InspectorProps) {
   await connection();
   if (!(await isStudioAuthorized())) return null;
 
   const role = roleById(roleId);
   const selection = parseInspectorSelection(tab, runId);
   return (
-    <WorkforceDrawer key={roleId} title={role.title} tab={selection.tab}>
+    <WorkforceDrawer key={roleId} roleId={roleId} title={role.title} tab={selection.tab} runId={selection.runId} implicit={implicit}>
       {selection.tab === "overview" && <Overview role={role} />}
       {selection.tab === "queue" && <Queue roleId={roleId} />}
       {selection.tab === "performance" && <Performance roleId={roleId} />}
@@ -106,31 +108,104 @@ type RecordedRun = NonNullable<WorkforceRun>;
 
 function Execution({ run }: { run: RecordedRun }) {
   const elapsed = executionElapsedMs(run.startedAt, run.finishedAt);
-  const timeline = timelineHref(run.role, run.video?.id ?? null);
+  const preview = linkedVideoPreview(run.video);
+  const timeline = preview ? timelineHref(run.role, run.video?.id ?? null, preview.assetId) : null;
   const workflow = workflowRunLink(run.runUrl);
   const issue = run.status === "failed" || run.status === "returned";
   return (
     <>
+      <ExecutionStatus run={run} elapsed={elapsed} />
+      <ExecutionPreview run={run} />
       <dl className="grid grid-cols-2 gap-2 break-words rounded-lg border border-border p-3">
         <dt className="text-muted">Việc / lượt</dt><dd>#{run.id} / {run.attempt}</dd>
         <dt className="text-muted">Trạng thái ghi nhận</dt><dd>{ATTEMPT_STATE_LABELS[run.status]}</dd>
-        <dt className="text-muted">Model đã thực thi</dt><dd>{run.model ?? "Chưa ghi nhận"}</dd>
         {run.project && <><dt className="text-muted">Dự án</dt><dd><Link href={`/series/${run.project.id}`} className="underline">{run.project.title}</Link></dd></>}
         {run.episode && <><dt className="text-muted">Tập</dt><dd><Link href={`/chapters/${run.episode.id}`} className="underline">{run.episode.title}</Link></dd></>}
         {workflow && <><dt className="text-muted">Workflow</dt><dd><a href={workflow} className="underline">#{workflow.split("/").pop()}</a></dd></>}
         <dt className="text-muted">Bắt đầu</dt><dd>{run.startedAt ? DATE.format(run.startedAt) : "—"}</dd>
         <dt className="text-muted">Kết thúc</dt><dd>{run.finishedAt ? DATE.format(run.finishedAt) : "—"}</dd>
-        <dt className="text-muted">Thời gian đã đo</dt><dd>{elapsed === null ? "—" : `${(elapsed / MILLISECONDS_PER_SECOND).toFixed(1)} giây`}</dd>
       </dl>
       {run.video && <nav aria-label="Điều phối lượt việc" className="flex flex-wrap gap-3 text-gold">
         <Link href={`/videos/${run.video.id}`} className="underline">Tiến trình video</Link>
         <Link href={`/studio/tasks?task=${run.video.id}#task-detail`} className="underline">Chi tiết task</Link>
-        {timeline && <Link href={timeline} className="underline">Mở timeline</Link>}
+        {timeline && <Link href={timeline} className="btn-secondary">Mở timeline bản xuất #{preview?.assetId}</Link>}
       </nav>}
       {issue && <div className="rounded-md border border-red-400/25 p-2"><p>{run.summary || "Chưa có nội dung lỗi."}</p><p className="mt-1 text-xs text-muted">Studio chưa hỗ trợ chạy lại trực tiếp lượt này.</p></div>}
-      <p className="text-xs text-muted">Sổ thực thi chưa ghi ID worker, tiến độ, phân cảnh và phụ thuộc riêng cho lượt này.</p>
+      <ExecutionEvents run={run} />
+      <LinkedVideoProgress run={run} />
       {!run.video && run.videoId !== null && <p className="text-muted">Video #{run.videoId} không còn trong Studio.</p>}
     </>
+  );
+}
+
+function ExecutionStatus({ run, elapsed }: { run: RecordedRun; elapsed: number | null }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-medium">{run.model ?? "Chưa ghi model"}{run.episode && ` · ${run.episode.title}`}</p>
+        <span className="rounded bg-surface-3 px-2 py-1 text-xs text-accent-2">{ATTEMPT_STATE_LABELS[run.status]}</span>
+      </div>
+      <dl className="grid grid-cols-3 gap-2 text-xs">
+        <div className="rounded-lg bg-surface-2 p-2"><dt className="text-muted">Thời gian đo</dt>
+          <dd className="mt-1 font-medium">{elapsed === null ? "—" : `${(elapsed / MILLISECONDS_PER_SECOND).toFixed(1)} s`}</dd></div>
+        <div className="rounded-lg bg-surface-2 p-2"><dt className="text-muted">Mốc đã ghi</dt>
+          <dd className="mt-1 font-medium">{recordedRunEvents(run).length}</dd></div>
+        <div className="rounded-lg bg-surface-2 p-2"><dt className="text-muted">Lượt thử</dt>
+          <dd className="mt-1 font-medium">#{run.attempt}</dd></div>
+      </dl>
+    </div>
+  );
+}
+
+function ExecutionPreview({ run }: { run: RecordedRun }) {
+  const media = linkedVideoPreview(run.video);
+  return (
+    <figure className="overflow-hidden rounded-lg border border-border bg-surface">
+      {media ? <video key={media.assetId} controls preload="none" src={media.src} poster={media.poster} className="aspect-video w-full bg-black" />
+        : <p className="p-3 text-muted">Lượt này chưa có bản xuất video để xem.</p>}
+      {media && <figcaption className="px-3 py-2 text-xs text-muted">Video liên kết · bản xuất hiện tại #{media.assetId}</figcaption>}
+    </figure>
+  );
+}
+
+function ExecutionEvents({ run }: { run: RecordedRun }) {
+  const events = recordedRunEvents(run);
+  return (
+    <section className="space-y-2 rounded-lg border border-border p-3">
+      <h3 className="font-semibold">Sự kiện của lượt</h3>
+      {!events.length && <p className="text-xs text-muted">Chưa ghi mốc bắt đầu hoặc kết thúc.</p>}
+      <ol className="space-y-2 border-l border-border pl-3 text-xs">
+        {events.map(({ at, state }) => (
+          <li key={`${state}-${at.toISOString()}`} className="flex flex-wrap justify-between gap-1">
+            <span>{state === "started" ? "Bắt đầu" : ATTEMPT_STATE_LABELS[state]}</span>
+            <time dateTime={at.toISOString()} className="text-muted">{DATE.format(at)}</time>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function LinkedVideoProgress({ run }: { run: RecordedRun }) {
+  if (!run.video) return null;
+  const snapshot = normalizeProgress(run.videoProgress);
+  const progress = Object.entries(snapshot.steps).flatMap(([node, step]) => {
+    const part = step.long;
+    if (!part || !Number.isSafeInteger(part.done) || !Number.isSafeInteger(part.total) ||
+        part.total < 1 || part.done < 0 || part.done > part.total) return [];
+    return [{ node, label: TITLES[node as NodeId] ?? node, done: part.done, total: part.total }];
+  });
+  if (!progress.length) return <p className="text-xs text-muted">Chưa có bộ đếm tiến độ cho video liên kết.</p>;
+  return (
+    <section className="space-y-2 rounded-lg border border-border p-3">
+      <h3 className="font-semibold">Tiến độ hiện tại của video liên kết</h3>
+      {progress.map(({ node, label, done, total }) => (
+        <div key={node} className="space-y-1 text-xs">
+          <div className="flex justify-between gap-2"><span>{label}</span><span>{done}/{total}</span></div>
+          <progress aria-label={label} className="h-1.5 w-full accent-gold" value={done} max={total} />
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -156,14 +231,14 @@ function InputOutput({ role, run }: { role: CrewRole; run: WorkforceRun }) {
 
 function Artifacts({ run }: { run: RecordedRun }) {
   const assets = run.video ? assetLinks(run.video.id, run.video.assets) : [];
-  const longVideo = assets.find(({ href }) => href.includes("/long.mp4?"));
+  const media = linkedVideoPreview(run.video);
   return (
     <>
       <p className="text-muted">Tài nguyên hiện tại của video liên kết. Nhật ký không gắn phiên bản tài nguyên với từng lượt AI.</p>
       {run.video && <p>{run.videoTitle ?? `Video #${run.video.id}`}</p>}
       {assets.length ? <ul className="space-y-2">{assets.map(({ label, href }) => <li key={href}><a href={href} className="text-gold underline">{label}</a></li>)}</ul>
         : <p className="text-muted">Chưa có tệp khả dụng cho video liên kết.</p>}
-      {run.video && longVideo && <Link className="btn-secondary inline-flex" href={`/studio/edit/${run.video.id}`}>Mở xưởng chỉnh video</Link>}
+      {run.video && media && <><ExecutionPreview run={run} /><Link className="btn-secondary inline-flex" href={`/studio/edit/${run.video.id}?v=${media.assetId}`}>Mở xưởng chỉnh video</Link></>}
     </>
   );
 }

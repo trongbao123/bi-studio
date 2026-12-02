@@ -1,3 +1,4 @@
+import type { CrewJobStatus } from "@/db/schema";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 
@@ -30,9 +31,11 @@ export function inspectorHref(current: InspectorQuery, selection: InspectorLocat
   const query = new URLSearchParams(current.toString());
   if ("close" in selection) {
     ["role", "tab", "run"].forEach((key) => query.delete(key));
+    query.set("panel", "closed");
   } else {
     if (selection.role !== undefined) {
       query.set("role", selection.role);
+      query.delete("panel");
       query.delete("run");
     }
     query.set("tab", selection.tab);
@@ -71,7 +74,33 @@ export function workforceEntryHref(query: InspectorQuery, row: WorkforceEntry): 
 const TIMELINE_ROLES: ReadonlySet<CrewRoleId> = new Set(["film-editor", "motion", "sound", "colorist", "subtitles"]);
 
 /** Link production roles to the editor only when their recorded video is still available. */
-export function timelineHref(role: CrewRoleId, videoId: number | null): string | null {
+export function timelineHref(role: CrewRoleId, videoId: number | null, assetId?: number): string | null {
   if (!TIMELINE_ROLES.has(role) || videoId === null || !Number.isSafeInteger(videoId) || videoId <= 0) return null;
-  return `/studio/edit/${videoId}`;
+  const revision = assetId && Number.isSafeInteger(assetId) && assetId > 0 ? `?v=${assetId}` : "";
+  return `/studio/edit/${videoId}${revision}`;
+}
+
+type LinkedVideo = { id: number; assets: Readonly<Record<string, number>> };
+
+/** Pin preview and poster to actual exported assets on the linked video. */
+export function linkedVideoPreview(video: LinkedVideo | null) {
+  if (!video) return null;
+  const assetId = video.assets["long.mp4"];
+  if (!Number.isSafeInteger(assetId) || assetId < 1) return null;
+  const thumbnail = video.assets["thumbnail.jpg"];
+  return {
+    src: `/api/videos/${video.id}/long.mp4?v=${assetId}`, assetId,
+    poster: Number.isSafeInteger(thumbnail) && thumbnail > 0 ? `/api/videos/${video.id}/thumbnail.jpg?v=${thumbnail}` : undefined,
+  };
+}
+
+type RunEvent = { at: Date; state: "started" | CrewJobStatus };
+type RunEventInput = { startedAt: Date | null; finishedAt: Date | null; status: CrewJobStatus };
+
+/** Only surface timestamps that the execution ledger recorded. */
+export function recordedRunEvents({ startedAt, finishedAt, status }: RunEventInput): RunEvent[] {
+  const events: RunEvent[] = [];
+  if (startedAt) events.push({ at: startedAt, state: "started" });
+  if (finishedAt) events.push({ at: finishedAt, state: status });
+  return events;
 }

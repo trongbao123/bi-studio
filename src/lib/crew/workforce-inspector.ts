@@ -30,7 +30,7 @@ export async function readWorkforceRun({ role, runId }: WorkforceRunQuery) {
   const [run] = await db().select({
     ...attemptFields, output: crewJobs.output,
     video: { id: videos.id, assets: videos.assets },
-    videoTitle: chapters.title,
+    videoTitle: chapters.title, videoProgress: videos.progress,
     episode: { id: chapters.id, title: chapters.title },
     project: { id: series.id, title: series.title },
   }).from(crewJobs)
