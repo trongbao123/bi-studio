@@ -64,7 +64,7 @@ describe("Studio duyệt đăng và trả lại", () => {
   it("chặn duyệt và trả lại trước khi đọc video nếu chưa đăng nhập", async () => {
     mocks.authorized.mockResolvedValue(false);
     expect((await approveVideo(1, 21)).error).toContain("đăng nhập");
-    expect((await returnVideo(1, "Sửa âm thanh")).error).toContain("đăng nhập");
+    expect((await returnVideo(1, "Sửa âm thanh", null)).error).toContain("đăng nhập");
     expect(mocks.selectRows).not.toHaveBeenCalled();
   });
 
@@ -88,11 +88,17 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });
 
+  it("giữ ghi chú của chủ kênh trên đúng bản đã xem", async () => {
+    mocks.selectRows.mockResolvedValue([{ qc: null, assets: { "long.mp4": 23 } }]);
+    expect((await returnVideo(1, "Sửa cảnh 2", 21)).error).toContain("Bản xuất đã đổi");
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
   it("video giữ lại chưa có metadata vẫn có thể nhận ghi chú và về hàng đợi", async () => {
     mocks.selectRows.mockResolvedValue([{ qc: null, meta: null }]);
     mocks.returning.mockResolvedValue([{ id: 1 }]);
 
-    expect((await returnVideo(1, " Kiểm tra lại đoạn kết ")).error).toBeUndefined();
+    expect((await returnVideo(1, " Kiểm tra lại đoạn kết ", null)).error).toBeUndefined();
     expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "queued", uploadStatus: "none" }));
   });
 
