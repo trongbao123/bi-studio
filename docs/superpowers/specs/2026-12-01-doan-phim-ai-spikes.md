@@ -44,17 +44,13 @@ worktree):** DeepFilterNet và Real-ESRGAN — cả hai lỗi thật ở bước
     Dùng `whisperx.load_align_model(language_code="vi")` + `whisperx.align()` theo đúng text đã đọc (không cần
     transcribe lại — ta đã biết chính xác lời đọc). Lỗi ở bất cứ đâu (thiếu `whisperx`, model không nạp được,
     1 đoạn căn lỗi) chỉ log `MTS_ALIGN_SKIP` và bỏ qua, không chặn kernel TTS.
-  - `pipeline/tts-kaggle.ts`: `KaggleTtsRequest.align`, ghi `align` vào `jobs.json`, tải `align.json` về
-    `dir/align.json` sau khi kernel xong (`downloadAlignFile`), export `alignedCues(dir): Promise<Cue[] | null>`
-    đọc + kiểm hợp lệ file đó.
-  - `pipeline/narration.ts`: `effectiveCues(cues, alignedCues)` — dùng `alignedCues` khi có (không rỗng), không
-    thì giữ `cues` (silencedetect) như cũ. **Chưa nối vào `pipeline/render.ts`** (ngoài phạm vi Task 19 — agent
-    khác đang giữ file đó); `render.ts` cần tự gọi `alignedCues()` + `effectiveCues()` ở bước dựng phụ đề khi
-    muốn dùng.
-- Việc cần làm ở phiên đo thật: chạy 1 chương thật qua `tts-kaggle.ts` với `align: true`, lấy `align.json`,
-  tính `mean(|cue.start − alignedCue.start|)` theo từng câu khớp gần nhất (hàm `matchedSubtitleDrifts` trong
-  `pipeline/qc-machine.ts` đã có sẵn logic khớp cửa sổ — dùng lại được), rồi quyết định bật `effectiveCues` thật
-  trong `render.ts`.
+  - `WHISPER_ALIGN=1` bật opt-in ở workflow `daily` và `render`. Worker chỉ xuất phụ đề nếu căn được
+    toàn bộ đoạn. `pipeline/tts-kaggle.ts` chỉ tải mốc khi tải thành công toàn bộ WAV của chương từ cùng kernel,
+    kiểm tên giọng cache và băm danh sách đoạn trước khi thay mốc.
+  - Phụ đề lịch sử và chuyện đời nhận chung phép kiểm. Mốc của nhánh lịch sử quy đổi theo hệ số tăng tốc
+    của audio đầu ra. Khi dùng WAV từ cache hoặc kernel lỗi, dùng mốc silencedetect.
+- Cờ giữ mặc định tắt đến khi chạy được 1 chương thật và đo `mean(|cue.start − alignedCue.start|)`
+  theo từng câu khớp gần nhất. Môi trường hai kernel trước không nạp được WhisperX, nên chưa có số đo để bật.
 
 ## 2. AudioLDM2 (kho SFX sinh một lần, cache mãi)
 

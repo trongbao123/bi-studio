@@ -6,7 +6,11 @@ Ra (/kaggle/working): tts-<i:03d>.wav (24 kHz mono PCM16 — đúng định dạ
 Log: mỗi đoạn một dòng `MTS_TTS i=<i> ok=<0|1> sec=<giây tính> audio=<giây âm thanh>`.
 Không có GPU thì in MTS_NO_GPU rồi thoát mã 3; thiếu jobs.json thì MTS_NO_INPUT, mã 4.
 """
+from __future__ import annotations
+
+
 import glob
+import hashlib
 import json
 import os
 import subprocess
@@ -48,10 +52,8 @@ def to_24k_mono(audio: np.ndarray) -> np.ndarray:
         return even.reshape(-1, 2).mean(axis=1).astype(np.float32)
 
 
-def align_chunk(model_a, metadata, device: str, wav_path: str, text: str, offset: float) -> list[dict]:
+def align_chunk(whisperx, model_a, metadata, device: str, wav_path: str, text: str, offset: float) -> list[dict]:
     """1 đoạn đã đọc → mốc (start/end/text) của WhisperX, dồn theo `offset` (giây đã đọc trước đó) để ghép liền mạch cả chương."""
-    import whisperx
-
     audio = whisperx.load_audio(wav_path)
     segment = {"text": text, "start": 0.0, "end": len(audio) / whisperx.audio.SAMPLE_RATE}
     aligned = whisperx.align([segment], model_a, metadata, audio, device, return_char_alignments=False)
@@ -62,38 +64,53 @@ def align_chunk(model_a, metadata, device: str, wav_path: str, text: str, offset
     ]
 
 
-def run_align(jobs: dict, results: dict) -> None:
-    """Căn mốc phụ đề cho mọi đoạn đã đọc thành công, ghi `align.json` (danh sách Cue) — lỗi ở bước này chỉ bỏ qua,
-    không chặn kernel: thiếu align.json thì phía Node (alignedCues) giữ mốc silencedetect hiện tại."""
-    try:
-        import whisperx
-    except ImportError:
-        log("MTS_ALIGN_SKIP whisperx chưa cài — giữ mốc silencedetect")
-        return
+def _align_all_chunks(jobs: dict, results: dict) -> list[dict]:
+    """Căn mốc khi toàn bộ đoạn có audio và phụ đề. Thiếu đoạn sẽ làm lệch offset các đoạn sau."""
+    import whisperx
+
     device = "cuda" if jobs.get("device", "cuda") == "cuda" else "cpu"
-    try:
-        model_a, metadata = whisperx.load_align_model(language_code=ALIGN_LANGUAGE, device=device)
-    except Exception as e:  # noqa: BLE001 — model căn không nạp được thì bỏ cả bước, không chặn kernel TTS
-        log(f"MTS_ALIGN_SKIP không nạp được model căn: {type(e).__name__}: {e}")
-        return
+    model_a, metadata = whisperx.load_align_model(language_code=ALIGN_LANGUAGE, device=device)
     by_i = {r["i"]: r for r in results["items"]}
     cues: list[dict] = []
     offset = 0.0
     for item in jobs["items"]:
         result = by_i.get(item["i"])
         if not result or not result["ok"]:
-            continue
+            return []
         wav_path = os.path.join(WORK, f"tts-{item['i']:03d}.wav")
         try:
-            cues.extend(align_chunk(model_a, metadata, device, wav_path, item["text"], offset))
-        except Exception as e:  # noqa: BLE001 — một đoạn căn lỗi không bỏ cả chương, các đoạn khác vẫn vào align.json
+            chunk_cues = align_chunk(whisperx, model_a, metadata, device, wav_path, item["text"], offset)
+            if not chunk_cues:
+                return []
+            cues.extend(chunk_cues)
+        except Exception as e:  # noqa: BLE001 — giữ audio TTS khi WhisperX lỗi
             log(f"MTS_ALIGN_SKIP đoạn {item['i']}: {type(e).__name__}: {e}")
+            return []
         offset += result["audio_s"]
-    if not cues:
-        log("MTS_ALIGN_SKIP không có mốc nào")
-        return
-    json.dump(cues, open(os.path.join(WORK, "align.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    log(f"MTS_ALIGN ok cues={len(cues)}")
+    return cues
+
+
+def _align_texts_hash(jobs: dict) -> str:
+    """PHẢI khớp thuật toán Node (`alignTextsHash`, `pipeline/tts-kaggle.ts`): sha1("\\n".join(texts))."""
+    texts = [item["text"] for item in jobs["items"]]
+    return hashlib.sha1("\n".join(texts).encode("utf-8")).hexdigest()
+
+
+def run_align(jobs: dict, results: dict) -> None:
+    """Căn mốc phụ đề rồi ghi `align.json` (vân tay giọng/văn bản + cues) — BẮT RỘNG mọi lỗi (không chỉ thiếu
+    whisperx): alignment là bước PHỤ sau khi kernel TTS đã đọc xong giọng (việc CHÍNH) — lỗi ở bất cứ đâu trong
+    bước này (thiếu gói, model không nạp, lỗi lạ khác) chỉ bỏ qua, KHÔNG được làm hỏng/thoát kernel. Thiếu
+    align.json thì phía Node (`alignedCues`) giữ mốc silencedetect hiện tại."""
+    try:
+        cues = _align_all_chunks(jobs, results)
+        if not cues:
+            log("MTS_ALIGN_SKIP không có mốc nào")
+            return
+        envelope = {"voice": jobs["alignment_voice"], "textsHash": _align_texts_hash(jobs), "chunks": len(jobs["items"]), "cues": cues}
+        json.dump(envelope, open(os.path.join(WORK, "align.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        log(f"MTS_ALIGN ok cues={len(cues)}")
+    except Exception as e:  # noqa: BLE001 — cố ý bắt rộng (xem TSDoc trên): alignment KHÔNG BAO GIỜ được làm hỏng kernel TTS chính
+        log(f"MTS_ALIGN_SKIP lỗi không lường trước: {type(e).__name__}: {e}")
 
 
 def main() -> None:

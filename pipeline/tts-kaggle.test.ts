@@ -18,7 +18,7 @@ vi.mock("./kaggle", () => ({ ...kaggle, kaggleAuth: () => ({ username: "u", toke
 const probe = vi.hoisted(() => ({ duration: vi.fn() }));
 vi.mock("./ffmpeg", () => probe);
 
-import { alignedCues, chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
+import { alignedCues, alignTextsHash, chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, matchesAlignFingerprint, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
 import { markTts } from "./tts-cache";
 
 const VOICE = "vieneu-Đức Trí";
@@ -218,12 +218,27 @@ describe("finishKaggleTts", () => {
 
   it("align=true + kernel có align.json → tải về dir/align.json", async () => {
     const session = (await startKaggleTts({ ...request(), align: true }))!;
+    const envelope = { voice: VOICE, textsHash: "h", chunks: 1, cues: [{ start: 0, end: 1.2, text: "xin chào" }] };
     kaggle.kernelOutput.mockResolvedValue({ files: [...outputFor(session.indices).files, { fileName: "align.json", url: "https://k/align" }], log: "" });
-    kaggle.downloadTo.mockImplementation(async (url: string, file: string) => writeFile(file, url.endsWith("/align") ? JSON.stringify([{ start: 0, end: 1.2, text: "xin chào" }]) : "RIFF"));
+    kaggle.downloadTo.mockImplementation(async (url: string, file: string) => writeFile(file, url.endsWith("/align") ? JSON.stringify(envelope) : "RIFF"));
 
-    await finishKaggleTts({ ...request(), align: true, session });
+    const outcome = await finishKaggleTts({ ...request(), align: true, session });
 
-    expect(await alignedCues(dir)).toEqual([{ start: 0, end: 1.2, text: "xin chào" }]);
+    expect(outcome.alignmentDownloaded).toBe(true);
+    expect(await alignedCues(dir)).toEqual(envelope);
+  });
+
+  it("một phần WAV thiếu thì giữ nguyên phụ đề cũ dù kernel có align.json", async () => {
+    const session = (await startKaggleTts({ ...request(), align: true }))!;
+    kaggle.kernelOutput.mockResolvedValue({
+      files: [...outputFor(session.indices.slice(1)).files, { fileName: "align.json", url: "https://k/align" }],
+      log: "",
+    });
+
+    const outcome = await finishKaggleTts({ ...request(), align: true, session });
+
+    expect(outcome.alignmentDownloaded).toBeUndefined();
+    expect(await alignedCues(dir)).toBeNull();
   });
 
   it("align=true nhưng kernel không ghi align.json → không tạo file, alignedCues trả null", async () => {
@@ -241,14 +256,40 @@ describe("alignedCues", () => {
     expect(await alignedCues(dir)).toBeNull();
   });
 
-  it("file hỏng (không phải JSON mảng Cue) → null, không ném", async () => {
-    await writeFile(path.join(dir, "align.json"), '{"not":"an array"}');
+  it("file hỏng (không phải envelope {voice,textsHash,chunks,cues}) → null, không ném", async () => {
+    await writeFile(path.join(dir, "align.json"), '{"not":"an envelope"}');
+    expect(await alignedCues(dir)).toBeNull();
+
+    await writeFile(path.join(dir, "align.json"), JSON.stringify([{ start: 0, end: 1, text: "mảng trần (định dạng cũ)" }]));
     expect(await alignedCues(dir)).toBeNull();
   });
 
-  it("file hợp lệ → trả đúng danh sách Cue", async () => {
-    const cues = [{ start: 0, end: 1.5, text: "câu một" }, { start: 1.5, end: 3, text: "câu hai" }];
-    await writeFile(path.join(dir, "align.json"), JSON.stringify(cues));
-    expect(await alignedCues(dir)).toEqual(cues);
+  it("file hợp lệ → trả đúng envelope (vân tay + cues)", async () => {
+    const envelope = { voice: VOICE, textsHash: "deadbeef", chunks: 2, cues: [{ start: 0, end: 1.5, text: "câu một" }, { start: 1.5, end: 3, text: "câu hai" }] };
+    await writeFile(path.join(dir, "align.json"), JSON.stringify(envelope));
+    expect(await alignedCues(dir)).toEqual(envelope);
+  });
+});
+
+describe("alignTextsHash / matchesAlignFingerprint", () => {
+  it("cùng danh sách văn bản (đúng thứ tự) → cùng khoá; đổi thứ tự/nội dung → khoá khác", () => {
+    expect(alignTextsHash(["a", "b"])).toBe(alignTextsHash(["a", "b"]));
+    expect(alignTextsHash(["a", "b"])).not.toBe(alignTextsHash(["b", "a"]));
+    expect(alignTextsHash(["a", "b"])).not.toBe(alignTextsHash(["a", "c"]));
+  });
+
+  it("khớp cả giọng + số đoạn + khoá văn bản → true", () => {
+    const chunkTexts = ["câu một", "câu hai"];
+    const file = { voice: VOICE, textsHash: alignTextsHash(chunkTexts), chunks: chunkTexts.length, cues: [] };
+    expect(matchesAlignFingerprint(file, { voice: VOICE, chunkTexts })).toBe(true);
+  });
+
+  it("sai giọng, thiếu đoạn (coverage), hoặc văn bản đổi (khoá lệch) → false; null → false", () => {
+    const chunkTexts = ["câu một", "câu hai"];
+    const file = { voice: VOICE, textsHash: alignTextsHash(chunkTexts), chunks: chunkTexts.length, cues: [] };
+    expect(matchesAlignFingerprint(file, { voice: "vieneu-Khác", chunkTexts })).toBe(false);
+    expect(matchesAlignFingerprint(file, { voice: VOICE, chunkTexts: [chunkTexts[0]] })).toBe(false);
+    expect(matchesAlignFingerprint(file, { voice: VOICE, chunkTexts: ["câu một", "câu khác"] })).toBe(false);
+    expect(matchesAlignFingerprint(null, { voice: VOICE, chunkTexts })).toBe(false);
   });
 });

@@ -8,12 +8,19 @@ import { duration } from "./ffmpeg";
 import { gpuMinutes } from "./i2v-plan";
 import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, recordGpuUsage, waitKernel } from "./kaggle";
 import { markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
+import { effectiveCues } from "./narration";
 import type { Cue } from "./text";
+import type { Narration } from "./render";
 
 /** Tên file `align.json` mà kernel ghi khi `align=1` trong jobs.json (WhisperX chạy chung kernel TTS, §7.2). */
 const ALIGN_FILE = "align.json";
 
 export type TtsHost = "local" | "kaggle" | "kaggle-cpu";
+
+/** `WHISPER_ALIGN=1` (mặc định tắt) — chưa đo xong lệch thật (spike 2/12/2026, 2/2 kernel lỗi môi trường) nên giữ tắt. */
+export function whisperAlignEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.WHISPER_ALIGN === "1";
+}
 
 /** `TTS_HOST` (biến repo): local (mặc định) | kaggle (GPU) | kaggle-cpu. Giá trị lạ → local. */
 export function ttsHost(env: Record<string, string | undefined> = process.env): TtsHost {
@@ -58,7 +65,7 @@ export type KaggleTtsSession = {
   attempts: number;
 };
 
-export type KaggleTtsOutcome = { downloaded: number; requested: number; gpuSeconds: number; reason: string | null };
+export type KaggleTtsOutcome = { alignmentDownloaded?: boolean; downloaded: number; requested: number; gpuSeconds: number; reason: string | null };
 
 /** Giọng + nơi đọc: đủ để tính đúng các đoạn narrate() sẽ đọc. */
 export type KaggleTtsRequest = {
@@ -173,7 +180,7 @@ export async function startKaggleTts(o: KaggleTtsRequest): Promise<KaggleTtsSess
     datasetSlug = `mts-tts-data-${stamp.toString(36)}`;
     const kernelSlug = `mts-tts-run-${stamp.toString(36)}`;
     const jobsFile = path.join(o.dir, `kaggle-tts-jobs-${stamp}.json`);
-    await writeFile(jobsFile, JSON.stringify({ device: o.gpu ? "cuda" : "cpu", voice: o.narrator, align: !!o.align, items: missing.map((c) => ({ i: c.index, text: c.text })) }));
+    await writeFile(jobsFile, JSON.stringify({ device: o.gpu ? "cuda" : "cpu", voice: o.narrator, align: o.align && missing.length === all.length, alignment_voice: o.voice, items: missing.map((c) => ({ i: c.index, text: c.text })) }));
     console.log(`● TTS Kaggle ${o.gpu ? "GPU" : "CPU"}: đẩy ${missing.length}/${all.length} đoạn (${chars} ký tự)`);
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }, { name: "tts_vieneu.py", path: WORKER_SCRIPT }] });
     const timeoutMinutes = kernelTimeoutMinutes(chars, o.gpu);
@@ -219,22 +226,72 @@ async function downloadChunks(o: DownloadRequest): Promise<number> {
 }
 
 /** Tải `align.json` (mốc WhisperX) về `dir` nếu kernel có ghi ra — không bắt buộc, thiếu thì bỏ qua lặng lẽ. */
-async function downloadAlignFile(out: KaggleOutputFiles, dir: string): Promise<void> {
+async function downloadAlignFile(out: KaggleOutputFiles, dir: string): Promise<boolean> {
   const remote = out.files.find((f) => f.fileName === ALIGN_FILE);
-  if (!remote) return;
-  await downloadTo(remote.url, path.join(dir, ALIGN_FILE)).catch((e) => console.warn(`  ⚠ TTS Kaggle: tải align.json lỗi (${errorText(e)}) — giữ mốc silencedetect`));
+  if (!remote) return false;
+  try {
+    await downloadTo(remote.url, path.join(dir, ALIGN_FILE));
+    return true;
+  } catch (error) {
+    console.warn(`  ⚠ TTS Kaggle: tải align.json lỗi (${errorText(error)}) — giữ mốc silencedetect`);
+    return false;
+  }
 }
 
-/** Mốc phụ đề WhisperX đã tải về `dir/align.json` (căn theo giọng thật); thiếu/hỏng file → null, dùng mốc silencedetect hiện tại. */
-export async function alignedCues(dir: string): Promise<Cue[] | null> {
+/**
+ * `align.json` kernel ghi ra: `cues` kèm "vân tay" (`voice` + `textsHash` + tổng số đoạn `chunks`) của ĐÚNG lượt
+ * đọc đã sinh ra nó — caller (`matchesAlignFingerprint`) phải so khớp với giọng/văn bản ĐANG đọc trước khi dùng,
+ * vì align.json cũ (giọng/văn bản khác, hoặc còn sót từ video khác dùng chung `dir`) áp vào sẽ ra mốc sai hẳn.
+ */
+export type AlignedCuesFile = { voice: string; textsHash: string; chunks: number; cues: Cue[] };
+
+/** Băm nội dung các đoạn theo ĐÚNG thứ tự đọc — PHẢI khớp thuật toán Python (`run_align`, `kaggle/vieneu/run.py`: `sha1("\n".join(texts))`). */
+export const alignTextsHash = (chunkTexts: string[]): string => createHash("sha1").update(chunkTexts.join("\n")).digest("hex");
+
+type AlignFingerprint = { voice: string; chunkTexts: string[] };
+
+/**
+ * `align.json` chỉ dùng được khi: đúng giọng, đúng văn bản (băm khớp) VÀ phủ đủ mọi đoạn đã đọc (`chunks` khớp
+ * số đoạn hiện tại) — thiếu một đoạn cũng bỏ cả file, không dùng từng phần (lệch offset các đoạn sau).
+ */
+export function matchesAlignFingerprint(file: AlignedCuesFile | null, o: AlignFingerprint): boolean {
+  if (!file) return false;
+  return file.voice === o.voice && file.chunks === o.chunkTexts.length && file.textsHash === alignTextsHash(o.chunkTexts);
+}
+
+/** Đọc thô `dir/align.json` (mốc WhisperX, §7.2); thiếu/hỏng file → null. KHÔNG tự kiểm vân tay — gọi `matchesAlignFingerprint`. */
+export async function alignedCues(dir: string): Promise<AlignedCuesFile | null> {
   try {
-    const raw = JSON.parse(await readFile(path.join(dir, ALIGN_FILE), "utf8")) as unknown;
-    if (!Array.isArray(raw)) return null;
-    const cues = raw.filter((c): c is Cue => typeof c?.start === "number" && typeof c?.end === "number" && typeof c?.text === "string");
-    return cues.length ? cues : null;
+    const raw = JSON.parse(await readFile(path.join(dir, ALIGN_FILE), "utf8")) as Partial<AlignedCuesFile>;
+    if (typeof raw.voice !== "string" || typeof raw.textsHash !== "string" || typeof raw.chunks !== "number" || !Array.isArray(raw.cues)) return null;
+    const cues = raw.cues;
+    const hasValidCues = cues.length > 0 && cues.every((cue) => Number.isFinite(cue?.start)
+      && Number.isFinite(cue?.end) && typeof cue?.text === "string" && cue.text.trim().length > 0);
+    if (!hasValidCues) return null;
+    return { voice: raw.voice, textsHash: raw.textsHash, chunks: raw.chunks, cues };
   } catch {
     return null;
   }
+}
+
+type NarrationAlignment = {
+  narration: Narration;
+  dir: string;
+  voice: string;
+  text: string;
+  tempo: number;
+};
+
+/** Căn lại phụ đề của đúng lượt TTS Kaggle. Mốc WhisperX tính trên audio trước khi tăng tốc. */
+export async function withAlignedCues({ narration, dir, voice, text, tempo }: NarrationAlignment): Promise<Narration> {
+  if (!whisperAlignEnabled()) return narration;
+  const chunkTexts = chunksOf({ text, dir, voice }).map((chunk) => chunk.text);
+  const file = await alignedCues(dir);
+  if (!file || !matchesAlignFingerprint(file, { voice, chunkTexts })) return narration;
+
+  const cues = file.cues.map((cue) => ({ ...cue, start: cue.start / tempo, end: Math.min(cue.end / tempo, narration.seconds) }));
+  if (cues.some((cue) => !Number.isFinite(cue.start) || cue.start < 0 || cue.end <= cue.start)) return narration;
+  return { ...narration, cues: effectiveCues(narration.cues, cues) };
 }
 
 /** Chờ kernel xong, tải các đoạn đã đọc về cache, ghi giờ GPU. Không ném: thiếu đoạn nào thì narrate() đọc local đoạn đó. */
@@ -249,14 +306,16 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
     if (waited.phase === "timeout") return outcome(0, 0, `Kaggle quá hạn chờ (${session.timeoutMinutes} phút)`);
     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
     const out = await kernelOutput(auth, session.kernelSlug);
-    const downloaded = await downloadChunks({ session, chunks: chunksOf(o), out });
-    if (o.align) await downloadAlignFile(out, o.dir);
+    const chunks = chunksOf(o);
+    const downloaded = await downloadChunks({ session, chunks, out });
+    const alignmentDownloaded = Boolean(o.align && downloaded === chunks.length && await downloadAlignFile(out, o.dir));
     if (session.gpu) await recordGpuUsage(gpuSeconds);
     await writeSession(o.dir, { ...session, state: "done" });
     await deleteDataset(auth, session.datasetSlug);
     const missing = session.indices.length - downloaded;
     const kernelNote = waited.phase === "failed" ? ` (kernel lỗi${waited.message ? `: ${waited.message.slice(0, 100)}` : ""})` : "";
-    return outcome(downloaded, gpuSeconds, missing ? `${missing}/${session.indices.length} đoạn thiếu${kernelNote}` : null);
+    const ttsOutcome = outcome(downloaded, gpuSeconds, missing ? `${missing}/${session.indices.length} đoạn thiếu${kernelNote}` : null);
+    return alignmentDownloaded ? { ...ttsOutcome, alignmentDownloaded } : ttsOutcome;
   } catch (e) {
     return outcome(0, 0, `lỗi Kaggle: ${errorText(e)}`);
   }

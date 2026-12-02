@@ -79,6 +79,7 @@ jobs:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           # Nơi đọc giọng VieNeu: kaggle (GPU) | kaggle-cpu | trống = đọc tại runner (biến repo, đổi để rollback).
           TTS_HOST: ${{ vars.TTS_HOST }}
+          WHISPER_ALIGN: ${{ vars.WHISPER_ALIGN }}
           # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
           RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
           RENDER_FALLBACK: ${{ vars.RENDER_FALLBACK }}

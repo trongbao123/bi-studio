@@ -30,7 +30,7 @@ import { metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
 import { dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
-import { kaggleTtsEngine, prefetchKaggleTts, ttsHost } from "./tts-kaggle";
+import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots, shortSceneCount } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
@@ -259,7 +259,7 @@ export function prefetchNarration(o: NarrationPrefetch) {
   const host = ttsHost();
   const engine = kaggleTtsEngine(o.engines, host);
   if (!engine || host === "local") return null;
-  return prefetchKaggleTts({ text: o.text, dir: o.dir, voice: `${engine.prefix}${engine.narrator}`, narrator: engine.narrator }, host);
+  return prefetchKaggleTts({ text: o.text, dir: o.dir, voice: `${engine.prefix}${engine.narrator}`, narrator: engine.narrator, align: whisperAlignEnabled() }, host);
 }
 
 /** Mã bộ máy ghi vào VideoMeta.ttsEngine; không có bộ máy ngoài (null) = Gemini. */
@@ -1549,7 +1549,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
 
     // ── Giọng đọc
-    await kaggleTts?.join();
+    const ttsOutcome = await kaggleTts?.join();
     track.start("tts", { long: ttsChunks(longText).length, ...(wantShort ? { short: ttsChunks(m.shortScript).length } : {}) });
     await startCrewJob("voice");
     track.log("tts", `Giọng ${voice}`);
@@ -1602,7 +1602,11 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       }
     }
     if (long) {
-      // đã đọc bằng VieNeu / ivoi
+      if (ttsOutcome?.alignmentDownloaded && engine?.name === "VieNeu") {
+        long = await withAlignedCues({
+          narration: long, dir, voice: `${engine.prefix}${engine.narrator}`, text: stripTags(longText), tempo: 1,
+        });
+      }
     } else if (life) {
       // Người kể: giới tính theo tiêu đề (lifeVoice — AI từng đoán nhầm bà mẹ thành nam), luôn nhóm tuổi già (Gacrux/Algenib).
       // Nhân vật có thoại: giọng theo giới tính/tuổi AI đọc ra, không trùng giọng người kể.

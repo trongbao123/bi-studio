@@ -1,13 +1,15 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, afterEach, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
-import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, withAlignedCues, type SceneRenderers } from "./history-render";
-import { narrate as mockedNarrate } from "./render";
+import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import { HISTORY_TEMPO } from "@/lib/story/history";
+import { alignTextsHash, chunksOf, withAlignedCues } from "./tts-kaggle";
+import { narrate as mockedNarrate, prefetchNarration } from "./render";
 import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
 import { notify as mockedNotify } from "@/lib/notify";
 
@@ -69,7 +71,7 @@ vi.mock("./render", () => ({
   isEngineUnavailable: () => false,
   narrate: vi.fn(async () => ({ audio: "voice.wav", cues: [{ text: "Câu kịch bản.", start: 0, end: 1 }], seconds: 100 })),
   narratorEngines: () => [{ name: "VieNeu", prefix: "vieneu-", narrator: "duc-tri", voices: {}, maxChars: 1000, natural: true }],
-  prefetchNarration: () => null,
+  prefetchNarration: vi.fn(() => null),
 }));
 
 const shot = (o: Partial<Shot> & { kind: Shot["kind"] }): Shot => ({ from: 0, to: 1, start: 0, end: 5, camera: "hold", sfx: [], ...o });
@@ -292,42 +294,58 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
   }, 20_000);
 });
 
-describe("withAlignedCues — mốc WhisperX (align.json) thay cho mốc silencedetect khi có", () => {
+describe("WhisperX", () => {
+  const voice = "vieneu-duc-tri";
+  const text = historyChapter.content;
   const narration = { audio: "voice.wav", cues: [{ text: "Câu kịch bản.", start: 0, end: 1 }], seconds: 100 };
+  const cues = [{ start: 2, end: 4, text: "câu kịch bản căn lại" }];
 
-  it("chưa có align.json (chưa chạy WhisperX / Kaggle không bật) → giữ cues cũ", async () => {
+  async function writeAlignment(dir: string, fingerprintVoice = voice) {
+    const chunks = chunksOf({ dir, voice, text });
+    await writeFile(path.join(dir, "align.json"), JSON.stringify({
+      voice: fingerprintVoice,
+      textsHash: alignTextsHash(chunks.map((chunk) => chunk.text)),
+      chunks: chunks.length,
+      cues,
+    }));
+  }
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("giữ mốc silencedetect khi cờ chưa bật, kể cả có align.json", async () => {
+    vi.stubEnv("WHISPER_ALIGN", "");
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
-    expect(await withAlignedCues(narration, dir)).toEqual(narration);
+    await writeAlignment(dir);
+    expect(await withAlignedCues({ narration, dir, voice, text, tempo: 1 })).toBe(narration);
   });
 
-  it("có align.json hợp lệ → thay cues bằng mốc WhisperX", async () => {
+  it("giữ mốc cũ khi align.json thuộc giọng khác", async () => {
+    vi.stubEnv("WHISPER_ALIGN", "1");
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
-    const aligned = [{ start: 0.2, end: 1.1, text: "câu kịch bản" }];
-    await writeFile(path.join(dir, "align.json"), JSON.stringify(aligned));
-
-    expect((await withAlignedCues(narration, dir)).cues).toEqual(aligned);
+    await writeAlignment(dir, "vieneu-khac");
+    expect(await withAlignedCues({ narration, dir, voice, text, tempo: 1 })).toBe(narration);
   });
 
-  it("align.json hỏng (không phải JSON mảng Cue) → giữ cues cũ, không ném", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
-    await writeFile(path.join(dir, "align.json"), "{not json array}");
-
-    expect((await withAlignedCues(narration, dir)).cues).toEqual(narration.cues);
+  it("dùng mốc WhisperX ở tốc độ gốc cho giọng kể chuyện đời", async () => {
+    vi.stubEnv("WHISPER_ALIGN", "1");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "life-align-"));
+    await writeAlignment(dir);
+    expect((await withAlignedCues({ narration, dir, voice, text, tempo: 1 })).cues).toEqual(cues);
   });
-});
 
-describe("buildHistoryVideo nối alignedCues vào narration — phụ đề VÀ QC máy dùng cùng mốc đã thay", () => {
-  it("dir có align.json → runQcAndRevise (và phụ đề qua narration.cues) nhận đúng mốc WhisperX, không phải mốc narrate() gốc", async () => {
+  it("chuyển mốc WhisperX sang tốc độ đọc trước khi dựng và QC lịch sử", async () => {
+    vi.stubEnv("WHISPER_ALIGN", "1");
+    vi.mocked(prefetchNarration).mockReturnValueOnce({
+      join: async () => ({ downloaded: 1, requested: 1, gpuSeconds: 1, reason: null, alignmentDownloaded: true }),
+    });
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-aligned-"));
-    const aligned = [{ start: 0.5, end: 1.6, text: "câu kịch bản căn lại" }];
-    await writeFile(path.join(dir, "align.json"), JSON.stringify(aligned));
-    const track = new Tracker(5);
+    await writeAlignment(dir);
     const { recorder } = fakeRecorder();
     vi.mocked(mockedRunQcAndRevise).mockClear();
 
-    await buildHistoryVideo({ videoId: 5, chapter: historyChapter, dir, track, recorder, renderers: renderers() });
+    await buildHistoryVideo({ videoId: 5, chapter: historyChapter, dir, track: new Tracker(5), recorder, renderers: renderers() });
 
     const call = vi.mocked(mockedRunQcAndRevise).mock.calls.at(0)?.[0] as { cues: unknown };
-    expect(call.cues).toEqual(aligned);
-  });
+    expect(call.cues).toEqual([{ start: 2 / HISTORY_TEMPO, end: 4 / HISTORY_TEMPO, text: cues[0].text }]);
+  }, 20_000);
 });
