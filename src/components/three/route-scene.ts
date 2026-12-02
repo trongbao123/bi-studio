@@ -9,11 +9,10 @@ function normalizePath(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 }
 
-/** Chọn cảnh cho pathname. `/videos` (danh sách) vẫn là ambient; chỉ `/videos/[id]` mới tắt. */
+/** Chọn cảnh cho pathname. `/videos` (danh sách) dùng nền Xưởng; chỉ `/videos/[id]` mới tắt. */
 export function routeScene(pathname: string): RouteScene {
   const path = normalizePath(pathname);
   if (HERO_PATHS.has(path)) return "hero";
-  if (path === "/") return "hero-lite";
   if (VIDEO_DETAIL.test(path)) return "off";
-  return "ambient";
+  return "hero-lite";
 }

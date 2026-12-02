@@ -39,8 +39,6 @@ function Poster() {
 
 function Backdrop() {
   const pathname = usePathname();
-  if (pathname === "/series" || pathname === "/videos") return null;
-  if (pathname === "/studio" || pathname.startsWith("/studio/")) return null;
   return <AnimatedBackdrop pathname={pathname} />;
 }
 

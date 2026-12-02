@@ -11,10 +11,10 @@ describe("routeScene", () => {
   it.each(["/videos/12", "/videos/abc/", "/videos/10001"])("%s -> off", (p) => {
     expect(routeScene(p)).toBe("off");
   });
-  it.each(["/videos", "/series/3", "/videos/12/edit", "/trends", "/usage", "/lich-su", "/settings/ai"])(
-    "%s -> ambient",
+  it.each(["/studio", "/studio/edit/3", "/series", "/videos", "/series/3", "/videos/12/edit", "/trends", "/usage", "/lich-su", "/settings/ai"])(
+    "%s -> workshop backdrop",
     (p) => {
-      expect(routeScene(p)).toBe("ambient");
+      expect(routeScene(p)).toBe("hero-lite");
     },
   );
 });
