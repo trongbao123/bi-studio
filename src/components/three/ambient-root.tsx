@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { usePathname } from "next/navigation";
 import { routeScene, type RouteScene } from "./route-scene";
 import { pickProfile, readDeviceSignals } from "./tier";
@@ -42,7 +42,17 @@ function Backdrop() {
   return <AnimatedBackdrop pathname={pathname} />;
 }
 
+const motionPreference = "(prefers-reduced-motion: reduce)";
+function observeMotionPreference(listener: () => void) {
+  const preference = window.matchMedia(motionPreference);
+  preference.addEventListener("change", listener);
+  return () => preference.removeEventListener("change", listener);
+}
+const prefersReducedMotion = () => window.matchMedia(motionPreference).matches;
+const serverReducedMotion = () => true;
+
 function AnimatedBackdrop({ pathname }: { pathname: string }) {
+  const reduced = useSyncExternalStore(observeMotionPreference, prefersReducedMotion, serverReducedMotion);
   const [fellBack, setFellBack] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -52,7 +62,7 @@ function AnimatedBackdrop({ pathname }: { pathname: string }) {
     const canvas = canvasRef.current;
     const profile = pickProfile(readDeviceSignals(process.env.NEXT_PUBLIC_AMBIENT === "off"));
     // Poster (reduced motion, máy yếu, ...) thì dừng ở đây: chunk three không bao giờ được tải.
-    if (!canvas || profile.tier === "poster") return;
+    if (reduced || !canvas || profile.tier === "poster") return;
     let cancelled = false;
     void import("./engine").then(({ createEngine }) => {
       if (cancelled) return;
@@ -65,7 +75,7 @@ function AnimatedBackdrop({ pathname }: { pathname: string }) {
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [reduced]);
 
   useEffect(() => {
     kindRef.current = routeScene(pathname);
@@ -75,7 +85,7 @@ function AnimatedBackdrop({ pathname }: { pathname: string }) {
   return (
     <>
       <Poster />
-      {fellBack ? null : <canvas ref={canvasRef} aria-hidden="true" style={CANVAS_STYLE} />}
+      {reduced || fellBack ? null : <canvas ref={canvasRef} aria-hidden="true" style={CANVAS_STYLE} />}
     </>
   );
 }
