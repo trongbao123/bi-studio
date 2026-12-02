@@ -53,6 +53,10 @@ const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
 import { buildTimeline, edlCacheTag, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
 import { runFilmEditor } from "./crew/film-editor";
+import { prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
+import type { CrewFrame } from "./crew/colorist";
+import type { Grade } from "@/lib/crew/channel-style";
+import { gradeFilter } from "./scene-grade";
 import { clampEdl, defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
@@ -390,14 +394,15 @@ export const LIFE_SHOT_SECONDS = 8;
  * zoompan làm tròn toạ độ theo pixel nguồn, nguồn 4K thì mỗi bước chỉ còn ½ pixel ở 1080p → hết rung.
  * Cắt 7% đáy để bỏ logo Pollinations.
  */
-export async function shot(img: string, out: string, seconds: number, w: number, h: number, motion: Motion, q: Quality = NORMAL, parallax?: { files: ParallaxFiles; index: number }, frame?: ShotFrame, zoom?: number) { // clean-scan-allow: hàm dựng ffmpeg có từ trước Task 7 (đã 9 tham số); Task 7 chỉ thêm `zoom` (EDL) cuối danh sách — gộp typed parameter object là refactor ngoài phạm vi.
+export async function shot(img: string, out: string, seconds: number, w: number, h: number, motion: Motion, q: Quality = NORMAL, parallax?: { files: ParallaxFiles; index: number }, frame?: ShotFrame, zoom?: number, grade?: Grade) { // clean-scan-allow: hàm dựng ffmpeg có từ trước Task 7 (đã 9 tham số); Task 7 chỉ thêm `zoom` (EDL) cuối danh sách — gộp typed parameter object là refactor ngoài phạm vi.
   const frames = Math.max(1, Math.round(seconds * q.fps));
   const up = q.scale;
+  const gradePreset = grade ? gradeFilter(grade) : "";
   // Parallax 2.5D (3 lớp theo độ sâu) thay cho zoompan; lỗi dựng đồ thị → rơi về zoompan bên dưới.
   if (parallax) {
     const graph = parallaxFilterGraph({
       w, h, frames, motionFrames: frames, fps: q.fps, motion: parallaxMotionFor(parallax.index), logoCrop: LOGO_CROP,
-      canvasExtra: q.sharpen ? "unsharp=5:5:1.0" : undefined,
+      canvasExtra: [q.sharpen ? "unsharp=5:5:1.0" : "", gradePreset].filter(Boolean).join(",") || undefined,
     });
     try {
       await ffmpeg([
@@ -414,7 +419,7 @@ export async function shot(img: string, out: string, seconds: number, w: number,
   await ffmpeg([
     "-loop", "1", "-i", img, "-t", seconds.toFixed(3),
     "-vf",
-    `${LOGO_CROP}${frame && frame.w < 1 ? `crop=iw*${frame.w}:ih*${frame.w}:iw*${frame.x}:ih*${frame.y},` : ""}scale=${w * up}:${h * up}:force_original_aspect_ratio=increase:flags=${q.sharpen ? "lanczos" : "bicubic"},crop=${w * up}:${h * up}:(iw-ow)/2:(ih-oh)*0.3,${q.sharpen ? "unsharp=5:5:1.0," : ""}` +
+    `${LOGO_CROP}${frame && frame.w < 1 ? `crop=iw*${frame.w}:ih*${frame.w}:iw*${frame.x}:ih*${frame.y},` : ""}scale=${w * up}:${h * up}:force_original_aspect_ratio=increase:flags=${q.sharpen ? "lanczos" : "bicubic"},crop=${w * up}:${h * up}:(iw-ow)/2:(ih-oh)*0.3,${q.sharpen ? "unsharp=5:5:1.0," : ""}${gradePreset ? `${gradePreset},` : ""}` +
       `zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${w}x${h}:fps=${q.fps},format=yuv420p`,
     // File tạm (còn mã hoá lại ở bước cuối) → nén nhanh hơn, crf thấp hơn để không mất chất lượng; đỡ phút GitHub Actions.
     "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-r", String(q.fps), out,
@@ -450,11 +455,14 @@ async function episodeOpener(seriesId: number, number: number, k: number) {
   return isEpisodeOpener(number, tos.length ? Math.max(...tos) : 0, k);
 }
 
+type ClipShotInput = { clip: string; out: string; seconds: number; w: number; h: number; quality?: Quality; grade?: Grade };
+
 /** Shot từ clip động: phóng lanczos lên khung, đủ `seconds` (thiếu thì giữ khung cuối), cùng thông số mã hoá với `shot`. */
-export async function clipShot(clip: string, out: string, seconds: number, w: number, h: number, q: Quality = NORMAL) {
+export async function clipShot({ clip, out, seconds, w, h, quality: q = NORMAL, grade }: ClipShotInput) {
+  const gradePreset = grade ? gradeFilter(grade) : "";
   await ffmpeg([
     "-i", clip, "-t", seconds.toFixed(3),
-    "-vf", `fps=${q.fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},${q.sharpen ? "unsharp=5:5:0.8," : ""}tpad=stop_mode=clone:stop_duration=30,format=yuv420p`,
+    "-vf", `fps=${q.fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},${q.sharpen ? "unsharp=5:5:0.8," : ""}tpad=stop_mode=clone:stop_duration=30,${gradePreset ? `${gradePreset},` : ""}format=yuv420p`,
     "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-r", String(q.fps), out,
   ]);
 }
@@ -650,6 +658,8 @@ async function buildOnKaggle(o: KaggleBuildRequest): Promise<{ out: string }> {
   return { out };
 }
 
+const VIDEO_SHOT_POOL_SIZE = 4;
+
 export async function buildVideo(opts: { // clean-scan-allow: hàm điều phối dựng video có từ trước (~125 dòng); P0 chỉ thêm log ⏱, tách là việc riêng
   dir: string; name: string; narration: Narration; music?: string | null; prompts: ScenePrompt[]; scenes: { start: number; end: number }[];
   w: number; h: number; imgW: number; imgH: number; fontSize: number; marginV: number; titleCard?: string;
@@ -672,6 +682,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   frames?: ShotFrame[];
   /** Bản dựng Film Editor (spec §7.1, chuyện đời) — có thì máy quay/chuyển cảnh của shot đầu mỗi ảnh theo EDL thay `MOTIONS`/`FADE`. */
   edl?: Edl;
+  prepareCrew?: (frames: CrewFrame[]) => Promise<{ edl: Edl; clips: Map<number, string> }>;
   imageLessons?: string;
   /** Âm lượng nhạc (mặc định 0,28). `duck`: nhạc tự hạ khi có giọng đọc, lên lại ở khoảng lặng (kể chuyện cảm xúc). */
   musicGain?: number;
@@ -681,13 +692,6 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
 }): Promise<{ out: string }> {
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
-  // Mỗi ảnh (1 scene) tách thành nhiều cảnh ~10s với kiểu máy quay khác nhau.
-  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames, edl: opts.edl });
-  on?.shots?.(shots.length);
-  // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
-  // EDL đổi (vòng sửa, Film Editor chạy lại) phải đổi tên file dựng, không `once()` sẽ dùng lại clip CPU cũ (máy quay/chuyển cảnh của EDL trước) — xem `edlCacheTag`.
-  const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}`;
-  const GROUP = GROUP_SIZE;
   // Mỗi ảnh chỉ vẽ một lần dù nhiều shot dùng chung (các shot chạy song song).
   const drawn = new Map<number, Promise<void>>();
   // Cộng dồn thời gian chờ vẽ ảnh (ảnh vẽ song song nên tổng có thể vượt thời gian thực) — số liệu P0 cho kế hoạch GPU.
@@ -706,7 +710,20 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     }
     return drawn.get(i)!;
   };
-  const kaggleGate = { engine: renderEngine(), parallax: PARALLAX_ENABLED, hasClips: Boolean(opts.clips?.size), seconds: narration.seconds, hook: Boolean(opts.hook), progressBar: Boolean(opts.progressBar) };
+  if (opts.prepareCrew) {
+    const frames = scenes.map((_, index) => ({ shotId: shotIdOf(index), jpg: path.join(dir, `${name}-img-${index}.jpg`) }));
+    await pool(frames, VIDEO_SHOT_POOL_SIZE, ({ jpg }, index) => draw(index, jpg));
+    const prepared = await opts.prepareCrew(frames);
+    opts = { ...opts, edl: prepared.edl, clips: prepared.clips };
+  }
+  // Mỗi ảnh (1 scene) tách thành nhiều cảnh ~10s với kiểu máy quay khác nhau.
+  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames, edl: opts.edl });
+  on?.shots?.(shots.length);
+  // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
+  // EDL đổi (vòng sửa, Film Editor chạy lại) phải đổi tên file dựng, không `once()` sẽ dùng lại clip CPU cũ (máy quay/chuyển cảnh của EDL trước) — xem `edlCacheTag`.
+  const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}${opts.clips?.size && opts.prepareCrew ? `-clips${Date.now()}` : ""}`;
+  const GROUP = GROUP_SIZE;
+  const kaggleGate = { engine: shots.some(({ grade }) => grade) ? "local" as const : renderEngine(), parallax: PARALLAX_ENABLED, hasClips: Boolean(opts.clips?.size), seconds: narration.seconds, hook: Boolean(opts.hook), progressBar: Boolean(opts.progressBar) };
   if (shouldRenderOnKaggle(kaggleGate)) {
     try {
       return await buildOnKaggle({ opts, q, shots, draw });
@@ -729,7 +746,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     return prepared.get(i)!;
   };
   const shotsStart = Date.now();
-  const files = await pool(shots, 4, async (sh, j) => {
+  const files = await pool(shots, VIDEO_SHOT_POOL_SIZE, async (sh, j) => {
     const img = path.join(dir, `${name}-img-${sh.image}.jpg`);
     await draw(sh.image, img);
     const px = await parallaxFor(sh.image, img);
@@ -738,9 +755,20 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     const seconds = sh.seconds + (fadesNext ? shots[j + 1].fade : 0);
     // "shot2": đổi tên khi đổi cách mã hoá để không trộn file cũ; once() → job bị huỷ chạy lại thì bỏ qua cảnh đã dựng.
     const file = path.join(dir, `${name}-shot${q.tag}${vtag}-${String(j).padStart(3, "0")}.mp4`);
-    const clip = opts.clips?.get(sh.image);
+    const clip = opts.prepareCrew && sh.k !== 0 ? undefined : opts.clips?.get(sh.image);
     const parallaxArg = px ? { files: px, index: sh.image + sh.k } : undefined;
-    await once(file, (shotTmp) => (clip ? clipShot(clip, shotTmp, seconds, w, h, q) : shot(img, shotTmp, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom)));
+    await once(file, async (shotTmp) => {
+      if (clip) {
+        try {
+          await clipShot({ clip, out: shotTmp, seconds, w, h, quality: q, grade: sh.grade });
+          return;
+        } catch (error) {
+          if (!opts.prepareCrew) throw error;
+          console.warn(`⚠ Video Artist: giữ ảnh tĩnh cho ${shotIdOf(sh.image)}`, error);
+        }
+      }
+      await shot(img, shotTmp, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom, sh.grade);
+    });
     if (j % 10 === 0) console.log(`  ${name} cảnh ${j + 1}/${shots.length}`);
     on?.shot?.();
     return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
@@ -1740,7 +1768,24 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (life) music = await lifeMusicBed(dir, long.seconds, videoId);
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
-    const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag, recorder, ctx: crewCtx }) : undefined;
+    let longEdl: Edl | undefined;
+    let prepareCrew: Parameters<typeof buildVideo>[0]["prepareCrew"];
+    if (life) {
+      const crew = { channel: "chuyen-doi" as const, recorder, ctx: crewCtx };
+      const edited = await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag, recorder, ctx: crewCtx });
+      longEdl = await refineEdlForRetention({ ...crew, edl: edited, shots: lifeDirectorShots(longScenes), script: c.content, cues: long.cues, seconds: long.seconds });
+      const retained = longEdl;
+      if (await shouldPrepareCrewMedia(retained)) {
+        prepareCrew = async (frames) => {
+          const media = await prepareCrewMedia({ ...crew, edl: retained, frames, artistFrames: frames, dir, videoId });
+          longEdl = media.edl;
+          return { edl: media.edl, clips: new Map(frames.flatMap(({ shotId }, index) => {
+            const file = media.clips.get(shotId);
+            return file ? [[index, file] as const] : [];
+          })) };
+        };
+      }
+    }
     const imageLessons = await lessonsFor({ role: "image-artist", channel: s.channel });
     const longVideo = await buildVideo({
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes, imageLessons,
@@ -1749,7 +1794,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
       music, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
-      on: hooks("long"),
+      on: hooks("long"), prepareCrew,
     });
 
     // Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, chỉ chuyện đời — lịch sử có đường riêng ở

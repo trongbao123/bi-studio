@@ -12,6 +12,7 @@ import { cameraFilter, gradeFilter } from "./scene-grade";
 export const ART_W = 1920;
 export const ART_H = 1080;
 export const ART_FPS = 25;
+const MIN_ART_SCENE_SECONDS = 0.5;
 
 /** Ảnh dùng cho một cảnh; `synthetic` = AI vẽ, phải đóng nhãn "Minh họa". `model`: AI đã vẽ (chỉ có khi `synthetic`) — vai image-artist ghi vào crew_jobs. */
 export type ArtImage = { file: string; title: string; url: string; license: string; artist: string; synthetic: boolean; model?: string };
@@ -134,11 +135,9 @@ export type ArtScene = { shot: Shot; art: ArtImage; out: string; camera?: EdlSho
  * `shot.camera`/tông sepia mặc định — tông giấy cũ; ảnh AI có nhãn "Minh họa".
  */
 export async function renderArtScene({ shot, art, out, camera, grade }: ArtScene) {
-  const seconds = Math.max(0.5, shot.end - shot.start);
+  const seconds = Math.max(MIN_ART_SCENE_SECONDS, shot.end - shot.start);
   const frames = Math.round(seconds * ART_FPS);
-  const label = art.synthetic
-    ? `,drawtext=fontfile='${filterPath(FONT)}':text='Minh họa':fontsize=30:fontcolor=white@0.85:box=1:boxcolor=black@0.45:boxborderw=12:x=w-tw-40:y=40`
-    : "";
+  const label = artIllustrationLabel(art.synthetic);
   // Tông màu là phép màu tuyến tính trên ảnh TĨNH → làm một lần trước zoompan thay vì cho từng khung; hạt + vignette vẫn theo khung.
   const stages = [
     "overlay=(W-w)/2:(H-h)/2",
@@ -149,4 +148,26 @@ export async function renderArtScene({ shot, art, out, camera, grade }: ArtScene
   ].filter(Boolean);
   const graph = ["[0:v]split[bg][fg]", `[bg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=increase,crop=${ART_W}:${ART_H},boxblur=30:3,eq=brightness=-0.12[blur]`, `[fg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=decrease[sharp]`, `[blur][sharp]${stages.join(",")}${label},format=yuv420p[v]`].join(";");
   await ffmpeg(["-loop", "1", "-i", art.file, "-filter_complex", graph, "-map", "[v]", "-t", String(seconds), "-r", String(ART_FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
+}
+
+function artIllustrationLabel(synthetic: boolean): string {
+  return synthetic
+    ? `,drawtext=fontfile='${filterPath(FONT)}':text='Minh họa':fontsize=30:fontcolor=white@0.85:box=1:boxcolor=black@0.45:boxborderw=12:x=w-tw-40:y=40`
+    : "";
+}
+
+type AnimatedArtScene = ArtScene & { clip: string };
+
+/** Preserve scene timing and attribution when a static image is replaced by a short clip. */
+export async function renderAnimatedArtScene({ shot, art, clip, out, grade }: AnimatedArtScene): Promise<void> {
+  const seconds = Math.max(MIN_ART_SCENE_SECONDS, shot.end - shot.start);
+  const stages = [
+    `fps=${ART_FPS}`,
+    `scale=${ART_W}:${ART_H}:force_original_aspect_ratio=increase`,
+    `crop=${ART_W}:${ART_H}`,
+    `tpad=stop_mode=clone:stop_duration=${seconds}`,
+    gradeFilter(grade ?? DEFAULT_GRADE),
+  ].filter(Boolean);
+  const filter = `${stages.join(",")}${artIllustrationLabel(art.synthetic)},format=yuv420p`;
+  await ffmpeg(["-i", clip, "-vf", filter, "-t", String(seconds), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
 }

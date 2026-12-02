@@ -141,7 +141,7 @@ async function buildGradedGroupClip(ctx: GroupRebuildCtx, group: ShotGroup, shot
     const sh = shots[j];
     const seconds = sh.seconds + (fadesToNext(j, shots.length) ? shots[j + 1].fade : 0);
     const file = path.join(ctx.dir, `${ctx.name}-shot${ctx.tag}-${String(j).padStart(3, "0")}.mp4`);
-    await shot(ctx.imgOf(sh.image), file, seconds, ctx.w, ctx.h, sh.motion, ctx.quality, undefined, sh.frame, sh.zoom);
+    await shot(ctx.imgOf(sh.image), file, seconds, ctx.w, ctx.h, sh.motion, ctx.quality, undefined, sh.frame, sh.zoom, sh.grade);
     return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
   });
   const silentClip = path.join(ctx.dir, `${ctx.name}-group-silent${ctx.tag}-${group.index}.mp4`);

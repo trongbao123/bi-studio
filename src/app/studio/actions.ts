@@ -31,7 +31,8 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
     const pruned = pruneOverrideToChanges(role.id, { models: normalizedModels, enabled: override.enabled });
 
     const merged: CrewOverrides = { ...current };
-    if (pruned.models !== undefined || pruned.enabled !== undefined) merged[role.id] = pruned;
+    const limit = current[role.id]?.limit;
+    if (pruned.models !== undefined || pruned.enabled !== undefined || limit !== undefined) merged[role.id] = { ...pruned, limit };
     else delete merged[role.id];
 
     const normalizedOverrides = normalizeCrewOverrides(merged);

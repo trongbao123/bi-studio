@@ -10,7 +10,7 @@ import { CREW_ROLE_IDS, roleById, type CrewRoleId } from "./roster";
 const NO_TEXT_CHAIN_LABEL = "code/kho";
 
 /** Ghi đè theo vai: `models` thắng chuỗi AI mặc định khi không rỗng, `enabled` thắng mặc định bật/tắt của vai. */
-export type CrewOverrides = Partial<Record<CrewRoleId, { models?: Route[]; enabled?: boolean }>>;
+export type CrewOverrides = Partial<Record<CrewRoleId, CrewOverrideEntry>>;
 
 export const CREW_OVERRIDES_KEY = "crew_overrides";
 
@@ -48,7 +48,7 @@ function routesEqual(a: Route[], b: Route[]): boolean {
 }
 
 /** Phần ghi đè sẽ ghi vào DB cho một vai — `undefined` ở từng trường nghĩa là "không ghi đè, dùng mặc định". */
-export type CrewOverrideEntry = { models?: Route[]; enabled?: boolean };
+export type CrewOverrideEntry = { models?: Route[]; enabled?: boolean; limit?: number };
 
 /** Trạng thái chuỗi AI + bật/tắt người dùng vừa chọn trên form hồ sơ vai — đầu vào `pruneOverrideToChanges`. */
 export type DesiredCrewOverride = { models: Route[]; enabled?: boolean };
@@ -96,11 +96,12 @@ export function normalizeCrewOverrides(raw: unknown): CrewOverrides {
   for (const [key, entry] of Object.entries(src)) {
     if (!ROLE_ID_SET.has(key) || typeof entry !== "object" || entry === null) continue;
     const id = key as CrewRoleId;
-    const { models, enabled } = entry as { models?: unknown; enabled?: unknown };
-    const override: { models?: Route[]; enabled?: boolean } = {};
+    const { models, enabled, limit } = entry as Record<string, unknown>;
+    const override: CrewOverrideEntry = {};
     if (Array.isArray(models)) override.models = normalizeRouteList(models);
     if (typeof enabled === "boolean") override.enabled = enabled;
-    if (override.models || typeof override.enabled === "boolean") overrides[id] = override;
+    if (id === "video-artist" && typeof limit === "number" && Number.isSafeInteger(limit) && limit > 0) override.limit = limit;
+    if (override.models || override.enabled !== undefined || override.limit !== undefined) overrides[id] = override;
   }
   return overrides;
 }
