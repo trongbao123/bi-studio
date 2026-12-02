@@ -488,9 +488,9 @@ button:disabled,
 }
 
 /* Trang công khai / đăng nhập (data-bare): ẩn rail, thanh trên, tab dưới — khách chưa đăng nhập không cần thấy khung app. */
-body:has([data-bare]) .app-chrome { display: none !important; }
-body:has([data-bare]) .shell-pad { padding-left: 0 !important; }
-body:has([data-bare]) .shell-main { padding: 0 !important; max-width: none !important; }
+[data-shell-mode="public"] .app-chrome { display: none !important; }
+[data-shell-mode="public"] .shell-pad { padding-left: 0 !important; }
+[data-shell-mode="public"] .shell-main { padding: 0 !important; max-width: none !important; }
 
 /* Thanh tab dưới đặc hơn kính thường để chữ nền không lọt qua. */
 nav.app-chrome.glass-strong { background: rgba(10, 11, 18, 0.92); }

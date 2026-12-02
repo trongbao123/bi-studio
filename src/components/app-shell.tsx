@@ -2,7 +2,7 @@
 
 import { Command, Ellipsis, LogOut, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
 import { BrandMark } from "@/components/brand-mark";
@@ -174,6 +174,10 @@ function Breadcrumb() {
  * `channelSwitch`: bộ chọn kênh (server component trong Suspense). `status`: pill trạng thái realtime.
  */
 export function AppShell({ children, status, channelSwitch }: { children: ReactNode; status?: ReactNode; channelSwitch?: ReactNode }) {
+  const segment = useSelectedLayoutSegment();
+  let shellMode = "app";
+  if (segment === "studio") shellMode = "studio";
+  if (segment === "about" || segment === "privacy" || segment === "login") shellMode = "public";
   const [more, setMore] = useState(false);
   const [palette, setPalette] = useState(false);
   const openPalette = useCallback(() => setPalette(true), []);
@@ -190,7 +194,7 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
   }, []);
 
   return (
-    <div className="relative z-10 min-h-dvh">
+    <div data-shell-mode={shellMode} className="relative z-10 min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-surface-3 focus:px-3 focus:py-2">
         Bỏ qua điều hướng
       </a>
