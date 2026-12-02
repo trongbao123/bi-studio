@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { aiUsage, appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
@@ -88,6 +88,9 @@ export async function loadFlowPage(
   if (!row) return null;
   const { v, c, s } = row;
   const progress = normalizeProgress(v.progress);
+  // The renderer resets steps on every run, including GitHub reruns that reuse the same URL.
+  const starts = Object.values(progress.steps).map(step => Date.parse(step?.startedAt ?? "")).filter(Number.isFinite);
+  const renderStartedAt = starts.length ? new Date(Math.min(...starts)) : null;
   const tracked = progress.steps.images?.model;
   const [settingRows, compRows, usage, renderCrew] = await Promise.all([
     db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings).where(inArray(appSettings.key, [...SETTING_KEYS, ytKey(s.channel)])),
@@ -97,9 +100,9 @@ export async function loadFlowPage(
       .select({ model: aiUsage.model, calls: aiUsage.calls })
       .from(aiUsage)
       .where(tracked ? sql`false` : eq(aiUsage.day, quotaDay(v.updatedAt))),
-    v.runUrl ? db().selectDistinctOn([crewJobs.role], {
+    v.runUrl && renderStartedAt ? db().selectDistinctOn([crewJobs.role], {
       role: crewJobs.role, attempt: crewJobs.attempt, status: crewJobs.status, model: crewJobs.model, summary: crewJobs.summary,
-    }).from(crewJobs).where(and(eq(crewJobs.videoId, v.id), eq(crewJobs.runUrl, v.runUrl),
+    }).from(crewJobs).where(and(eq(crewJobs.videoId, v.id), eq(crewJobs.runUrl, v.runUrl), gte(crewJobs.startedAt, renderStartedAt),
       inArray(crewJobs.role, ["director", "film-editor", "qc"]))).orderBy(crewJobs.role, desc(crewJobs.id)) : [],
   ]);
   const setting = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));

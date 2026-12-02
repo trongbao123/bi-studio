@@ -142,8 +142,9 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
     for (const stage of stages) {
       const job = d.renderCrew?.find(entry => entry.role === stage.role);
       const statuses = { queued: "Chờ", running: "Đang làm", done: "Xong", failed: "Lỗi", returned: "Trả sửa", skipped: "Bỏ qua" };
+      const qcResult = job?.role === "qc" && job.status === "done" ? job.summary || "Đã kiểm" : undefined;
       subs.push({ id: `crew-${stage.role}`, parent: stage.parent, label: stage.label, icon: "list",
-        value: job ? `${statuses[job.status]} · lượt ${job.attempt}` : "Chưa ghi nhận",
+        value: job ? `${qcResult ?? statuses[job.status]} · lượt ${job.attempt}` : "Chưa ghi nhận",
         detail: job ? [job.model, job.summary].filter(Boolean).join(" · ") : undefined, ok: job?.status === "done" });
     }
   }
