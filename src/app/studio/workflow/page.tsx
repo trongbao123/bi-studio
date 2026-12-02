@@ -51,7 +51,7 @@ export default async function WorkflowPage() {
             return (
               <label key={id} className="grid gap-1 text-sm">
                 {label}
-                <select name={field} defaultValue={policy}>
+                <select name={field} aria-label={label} defaultValue={policy}>
                   <option value="auto">Tự động</option>
                   <option value="hybrid">Theo điểm QC</option>
                   <option value="approve">Chờ chủ kênh duyệt</option>
