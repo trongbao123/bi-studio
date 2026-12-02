@@ -45,10 +45,10 @@ export function WorkforceConsole({ children, connection }: { children: ReactNode
   </section>;
 }
 
-type WorkforceEventLinkProps = { role: CrewRoleId; runId: number; label: string };
+type WorkforceEventLinkProps = { role: CrewRoleId; runId: number; tab?: "execution" | "logs"; label: string };
 
 /** Resolve console deep links against the current filter and display URL. */
-export function WorkforceEventLink({ role, runId, label }: WorkforceEventLinkProps) {
+export function WorkforceEventLink({ role, runId, label, tab = "logs" }: WorkforceEventLinkProps) {
   const query = useSearchParams();
-  return <Link href={inspectorHref(query, { role, runId, tab: "logs" })} prefetch={false} scroll={false}>{label}</Link>;
+  return <Link href={inspectorHref(query, { role, runId, tab })} prefetch={false} scroll={false}>{label}</Link>;
 }

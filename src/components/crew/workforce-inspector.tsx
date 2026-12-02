@@ -8,8 +8,9 @@ import { assetLinks } from "@/lib/studio-command";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { RoleAiEditor } from "./role-ai-editor";
+import { WorkforceEventLink } from "./workforce-console";
 import { WorkforceDrawer } from "./workforce-drawer";
-import { executionElapsedMs, inspectorHref, parseInspectorSelection, timelineHref, workflowRunLink } from "./workforce-inspector-model";
+import { executionElapsedMs, parseInspectorSelection, timelineHref, workflowRunLink } from "./workforce-inspector-model";
 import { recentSuccessRatio } from "./workforce-model";
 
 type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown; query?: URLSearchParams };
@@ -21,19 +22,16 @@ const MILLISECONDS_PER_SECOND = 1_000;
 const PRIVATE_OUTPUT_KEYS = new Set(["authorization", "password", "credentials", "token", "accesstoken", "refreshtoken", "secret", "apikey", "cookie", "privatekey"]);
 
 /** Render only the selected role and tab on the authenticated server. */
-export async function WorkforceInspector({ roleId, tab, runId, query }: InspectorProps) {
+export async function WorkforceInspector({ roleId, tab, runId }: InspectorProps) {
   await connection();
   if (!(await isStudioAuthorized())) return null;
 
   const role = roleById(roleId);
   const selection = parseInspectorSelection(tab, runId);
-  const currentQuery = new URLSearchParams(query ?? { role: roleId });
-  const destination = (id: number) => inspectorHref(currentQuery, { tab: "execution", runId: id });
-
   return (
     <WorkforceDrawer key={roleId} title={role.title} tab={selection.tab}>
       {selection.tab === "overview" && <Overview role={role} />}
-      {selection.tab === "queue" && <Queue roleId={roleId} destination={destination} />}
+      {selection.tab === "queue" && <Queue roleId={roleId} />}
       {selection.tab === "performance" && <Performance roleId={roleId} />}
       {selection.tab === "configuration" && <Configuration role={role} />}
       {["execution", "io", "artifacts", "logs"].includes(selection.tab) && <ExecutionTabs role={role} selection={selection} />}
@@ -53,35 +51,35 @@ function Overview({ role }: { role: CrewRole }) {
   );
 }
 
-async function Queue({ roleId, destination }: { roleId: CrewRoleId; destination: (id: number) => string }) {
+async function Queue({ roleId }: { roleId: CrewRoleId }) {
   const { pending, recent } = await readWorkforceRuns(roleId);
   const recentFinished = recent.filter((attempt) => attempt.status !== "queued" && attempt.status !== "running");
   return (
     <>
       <h3 className="font-semibold">Đang chạy và đang chờ</h3>
       <p className="text-xs text-muted">Tối đa {WORKFORCE_RUN_LIMIT} lượt, ưu tiên lượt đang chạy.</p>
-      <AttemptList attempts={pending} destination={destination} empty="Chưa ghi nhận lượt đang chạy hoặc chờ." />
+      <AttemptList attempts={pending} roleId={roleId} empty="Chưa ghi nhận lượt đang chạy hoặc chờ." />
       <h3 className="font-semibold">Lịch sử</h3>
       <p className="text-xs text-muted">Kết quả trong {WORKFORCE_RUN_LIMIT} lượt ghi nhận gần nhất.</p>
-      <AttemptList attempts={recentFinished} destination={destination} empty="Chưa có lượt kết thúc trong khoảng này." />
+      <AttemptList attempts={recentFinished} roleId={roleId} empty="Chưa có lượt kết thúc trong khoảng này." />
     </>
   );
 }
 
 type AttemptListProps = {
   attempts: Awaited<ReturnType<typeof readWorkforceRuns>>["pending"];
-  destination: (id: number) => string;
+  roleId: CrewRoleId;
   empty: string;
 };
 
-function AttemptList({ attempts, destination, empty }: AttemptListProps) {
+function AttemptList({ attempts, roleId, empty }: AttemptListProps) {
   if (!attempts.length) return <p className="text-muted">{empty}</p>;
   return (
     <ul className="divide-y divide-border rounded-lg border border-border">
       {attempts.map((record) => (
         <li key={record.id} className="space-y-1 p-2.5">
           <div className="flex flex-wrap items-baseline gap-x-3">
-            <Link className="text-gold underline-offset-2 hover:underline" href={destination(record.id)} prefetch={false} scroll={false}>Việc #{record.id} · Lượt {record.attempt}</Link>
+            <WorkforceEventLink role={roleId} runId={record.id} tab="execution" label={`Việc #${record.id} · Lượt ${record.attempt}`} />
             <span className="text-xs text-muted">{ATTEMPT_STATE_LABELS[record.status]}</span>
           </div>
           {record.model && <p className="break-words text-xs">{record.model}</p>}
