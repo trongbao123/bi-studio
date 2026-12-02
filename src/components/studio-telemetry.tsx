@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { StudioScope } from "@/lib/studio/telemetry";
 
 type Props = StudioScope & { fingerprint: string };
@@ -17,9 +17,16 @@ const CONNECTION_LABELS: Record<Connection, string> = {
 export function StudioTelemetry({ view, taskId, beforeJobId, fingerprint }: Props) {
   const router = useRouter();
   const [connection, setConnection] = useState<Connection>("connecting");
+  const observedWorkforceRevision = useRef<string | null>(null);
   const observe = useEffectEvent((next: string) => {
     setConnection("open");
-    if (next !== fingerprint) router.refresh();
+    if (view === "workforce") {
+      // The first SSE observation fences independently streamed panels; refresh all of them after that read.
+      if (observedWorkforceRevision.current !== next) {
+        observedWorkforceRevision.current = next;
+        router.refresh();
+      }
+    } else if (next !== fingerprint) router.refresh();
   });
 
   useEffect(() => {
