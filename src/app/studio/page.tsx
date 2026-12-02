@@ -2,150 +2,192 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
-import { ApprovalRow } from "@/components/crew/approval-row";
-import { crewNow } from "@/lib/crew/queries";
-import { DEPARTMENT_LABEL, roleById } from "@/lib/crew/roster";
+import { Activity, AlertCircle, ArrowUpRight, CircleCheck, Clapperboard, Clock3 } from "lucide-react";
+import { channelName, viewChannel } from "@/lib/channel-filter";
+import { crewRosterOverview } from "@/lib/crew/queries";
+import { roleById } from "@/lib/crew/roster";
+import { LIMIT_SOURCE_TEXT, percentUsed, type LimitWindow } from "@/lib/limits";
+import { loadLimits } from "@/lib/limits-data";
+import { studioProduction } from "@/lib/studio-command";
 import { needsReconnect } from "@/lib/youtube";
 
 export const metadata: Metadata = { title: "Điều phối sản xuất" };
 
-/** Hai kênh đang chạy (spec §1) — dùng để kiểm "Kết nối lại YouTube" (scope `yt-analytics.readonly`, spec §9). */
-const CHANNELS = [
-  { key: "lich-su", label: "Sử Ký Kể Chuyện" },
-  { key: "chuyen-doi", label: "Chuyện Đời Lắng Đọng" },
-] as const;
+const PANEL = "rounded-xl border border-white/10 bg-[#121319]";
 
 export default function StudioCommandCenterPage() {
   return (
-    <div className="space-y-8">
-      <PageHeader eyebrow="Đoàn phim" title="Điều phối sản xuất" description="Ai đang làm gì, video nào cần chủ kênh xem tay, đoàn đang nghẽn ở đâu." />
-      <nav aria-label="Đoàn phim" className="flex flex-wrap gap-2 text-sm">
-        <Link href="/videos?loc=running" className="btn-secondary">Xem tiến trình video</Link>
-        <Link href="/studio/crew" className="btn-secondary">Nhân sự AI</Link>
-        <Link href="/studio/gpu" className="btn-secondary">GPU Center</Link>
-        <Link href="/studio/workflow" className="btn-secondary">Cài đặt quy trình</Link>
-        <Link href="/studio/lessons" className="btn-secondary">Sổ kinh nghiệm</Link>
-        {Object.entries(DEPARTMENT_LABEL).map(([id, label]) => (
-          <Link key={id} href={`/studio/room/${id}`} className="btn-secondary">{label}</Link>
-        ))}
-      </nav>
-      <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
-        <Reconnect />
-      </Suspense>
-      <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
-        <Blocks />
-      </Suspense>
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-balance text-3xl font-bold tracking-tight">Điều phối sản xuất</h1>
+          <p className="mt-2 text-sm text-muted">Theo dõi bản dựng, công việc AI và các quyết định cần xử lý.</p>
+        </div>
+        <Link href="/studio/pipeline" className="btn-secondary">Mở dây chuyền <ArrowUpRight size={15} aria-hidden="true" /></Link>
+      </header>
+      <Suspense fallback={null}><Reconnect /></Suspense>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <Suspense fallback={<p role="status" className={`${PANEL} p-4 text-sm text-muted`}>Đang tải dự án…</p>}>
+          <Production />
+        </Suspense>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+          <Suspense fallback={<p role="status" className={`${PANEL} p-4 text-sm text-muted`}>Đang tải số liệu công việc…</p>}>
+            <Bottleneck />
+          </Suspense>
+          <Suspense fallback={<p role="status" className={`${PANEL} p-4 text-sm text-muted`}>Đang đọc hạn mức…</p>}>
+            <Resources />
+          </Suspense>
+        </div>
+      </div>
     </div>
   );
 }
 
 async function Reconnect() {
   await connection();
-  const flags = await Promise.all(CHANNELS.map((c) => needsReconnect(c.key)));
-  const stale = CHANNELS.filter((_, i) => flags[i]);
-  if (stale.length === 0) return null;
+  const channels = ["lich-su", "chuyen-doi"];
+  const states = await Promise.all(channels.map((channel) => needsReconnect(channel)));
+  const disconnected = channels.filter((_, index) => states[index]);
+  if (!disconnected.length) return null;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm text-gold">
-      <AlertTriangle size={16} className="shrink-0" />
-      {stale.map((c) => (
-        <a key={c.key} href={`/api/youtube/connect?channel=${c.key}`} className="underline hover:no-underline">
-          Kết nối lại YouTube — {c.label}
-        </a>
+    <div className="flex flex-wrap gap-3 rounded-xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm text-gold">
+      <AlertCircle size={16} aria-hidden="true" />
+      {disconnected.map((channel) => (
+        <a key={channel} href={`/api/youtube/connect?channel=${channel}`} className="underline">Kết nối lại YouTube · {channelName(channel)}</a>
       ))}
     </div>
   );
 }
 
-async function Blocks() {
-  await connection();
-  const now = await crewNow();
-
+async function Production() {
+  const channel = await viewChannel();
+  const { totals, films } = await studioProduction(channel);
+  const metrics = [
+    { label: "Phim trong sản xuất", count: totals.films, detail: `${totals.projects} dự án`, icon: Clapperboard, href: "#production" },
+    { label: "Đang dựng", count: totals.rendering, detail: "Theo dõi tiến độ", icon: Activity, href: "/studio/monitor" },
+    { label: "Chờ duyệt", count: totals.approving, detail: "Xem bản xuất", icon: CircleCheck, href: "/studio/approvals" },
+    { label: "Cần xử lý", count: totals.attention, detail: "Lỗi hoặc giữ lại", icon: AlertCircle, href: "/studio/tasks" },
+  ];
   return (
-    <div className="space-y-8">
-      {now.quotaWarnings.length > 0 && (
-        <div className="space-y-2">
-          {now.quotaWarnings.map((warning) => (
-            <p key={warning} className="flex items-center gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-              <AlertTriangle size={16} className="shrink-0" /> {warning}
-            </p>
-          ))}
+    <div className="min-w-0 space-y-5">
+      <div className="grid grid-cols-2 gap-2.5 2xl:grid-cols-4">
+        {metrics.map(({ label, count, detail, icon: Icon, href }) => (
+          <Link key={label} href={href} className={`${PANEL} min-w-0 p-3 hover:border-white/25 sm:p-4`}>
+            <span className="flex items-center gap-2 text-xs font-medium text-muted"><Icon size={15} className="shrink-0" aria-hidden="true" />{label}</span>
+            <span className="mt-2 block text-2xl font-semibold tabular-nums">{count}</span>
+            <span className="mt-1 block text-xs text-muted">{detail}</span>
+          </Link>
+        ))}
+      </div>
+      <section id="production" aria-labelledby="production-title" className={PANEL}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+          <h2 id="production-title" className="text-sm font-semibold">Tiến độ theo dự án</h2>
+          <Link href="/videos" className="text-xs text-muted hover:underline">Tất cả video</Link>
         </div>
-      )}
+        {films.length ? (
+          <ul className="divide-y divide-white/10">
+            {films.map((film) => <FilmRow key={film.id} film={film} />)}
+          </ul>
+        ) : <p className="p-4 text-sm text-muted">Kênh này chưa có phim trong hàng sản xuất.</p>}
+      </section>
+    </div>
+  );
+}
 
-      <section aria-labelledby="running" className="space-y-4">
-        <h2 id="running" className="text-lg font-semibold">
-          Đang làm theo vai
-        </h2>
-        {/* Hàng chờ luôn hiện, không phụ thuộc có vai nào đang chạy hay không (review round 1: trước đó chỉ hiện khi running rỗng). */}
-        <p className="text-sm text-muted">Hàng chờ: {now.queuedVideos} video.</p>
-        {now.running.length === 0 ? (
-          <p className="text-sm text-muted">Không có vai nào đang chạy.</p>
-        ) : (
-          <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
-            {now.running.map((job) => (
-              <li key={job.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                <span className="flex items-center gap-2.5">
-                  <Loader2 size={14} className="animate-spin text-accent-2" />
-                  <Link href={`/studio/crew/${job.role}`} className="font-medium hover:text-gold hover:underline">
-                    {roleById(job.role).title}
-                  </Link>
-                </span>
-                {job.videoId && (
-                  <Link href={`/videos/${job.videoId}`} className="text-right text-gold underline">
-                    Xem tiến trình video #{job.videoId}
-                  </Link>
-                )}
+type StudioFilm = Awaited<ReturnType<typeof studioProduction>>["films"][number];
+
+function FilmRow({ film }: { film: StudioFilm }) {
+  const { progress, label } = film.stage;
+  const problem = film.uploadError ?? film.error;
+  return (
+    <li className="grid min-w-0 gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="min-w-0">
+        <p className="mb-1 text-xs text-muted"><Link href={`/series/${film.projectId}`} className="hover:underline">{film.projectTitle}</Link> · {channelName(film.channel)}</p>
+        <h3 className="break-words text-sm font-semibold"><Link href={`/videos/${film.id}`} className="hover:text-accent-2 hover:underline">{film.title}</Link></h3>
+        {problem && <p className="mt-1 line-clamp-2 break-words text-xs text-danger">{problem}</p>}
+        {film.jobs.length > 0 && (
+          <ul aria-label="Công việc đang chạy" className="mt-2 space-y-1">
+            {film.jobs.map((job) => (
+              <li key={job.id} className="break-words text-xs text-muted">
+                <Link href={`/studio/crew/${job.role}`} className="font-medium text-foreground hover:underline">{roleById(job.role).title}</Link>
+                {job.model ? ` · ${job.model}` : " · Chưa ghi nhận model"}
+                {job.summary && ` · ${job.summary}`}
               </li>
             ))}
           </ul>
         )}
-      </section>
-
-      <section aria-labelledby="approval" className="space-y-4">
-        <h2 id="approval" className="text-lg font-semibold">
-          Chờ duyệt
-          {now.held.held > 0 && <span className="text-sm font-normal text-muted"> · {now.held.held} giữ lại</span>}
-          {now.held.reject > 0 && <span className="text-sm font-normal text-muted"> · {now.held.reject} không nghiệm thu</span>}
-        </h2>
-        {now.awaitingApproval.length === 0 ? (
-          <p className="text-sm text-muted">Không có video nào chờ duyệt.</p>
-        ) : (
-          <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
-            {now.awaitingApproval.map((video) => (
-              <ApprovalRow key={video.id} video={video} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="bottleneck" className="space-y-4">
-        <h2 id="bottleneck" className="text-lg font-semibold">
-          Nút thắt tuần
-        </h2>
-        <div className="glass reveal grid grid-cols-1 gap-4 rounded-2xl p-5 text-sm sm:grid-cols-2">
-          <div>
-            <p className="text-xs text-muted">Vai tổng thời gian lớn nhất (7 ngày)</p>
-            <p className="mt-1 text-lg font-semibold">{now.stats.bottleneck ? roleById(now.stats.bottleneck).title : "Chưa đủ dữ liệu"}</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted">Tỉ lệ chưa QC AI (7 ngày)</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">{(now.stats.aiQcSkipRate * 100).toFixed(0)}%</p>
-          </div>
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="rounded-md bg-white/5 px-2 py-1 text-xs font-medium">{label}</p>
+          {progress && (
+            <div className="mt-2 flex items-center gap-2 text-xs tabular-nums text-muted">
+              <progress max={progress.total} value={progress.done} aria-label={label} className="h-1.5 w-20 accent-cyan-400" />
+              <span>{progress.done}/{progress.total}</span>
+            </div>
+          )}
         </div>
-      </section>
+        <Link href={`/videos/${film.id}`} className="flex items-center gap-1 text-xs font-medium text-accent-2 hover:underline">
+          Mở tiến trình <ArrowUpRight size={12} aria-hidden="true" />
+        </Link>
+      </div>
+    </li>
+  );
+}
 
-      <section aria-labelledby="brief" className="space-y-4">
-        <h2 id="brief" className="text-lg font-semibold">
-          Bản tin ngày
-        </h2>
-        {now.brief ? (
-          <div className="glass reveal whitespace-pre-line rounded-2xl p-5 text-sm leading-relaxed">{now.brief}</div>
-        ) : (
-          <p className="text-sm text-muted">Chưa có bản tin hôm nay.</p>
-        )}
-      </section>
-    </div>
+async function Bottleneck() {
+  await connection();
+  const { stats } = await crewRosterOverview();
+  const role = stats.bottleneck;
+  const measured = role ? stats.byRole[role] : null;
+  return (
+    <section aria-labelledby="bottleneck" className={`${PANEL} p-4`}>
+      <h2 id="bottleneck" className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={15} aria-hidden="true" /> Nút thắt 7 ngày</h2>
+      {role && measured ? (
+        <>
+          <Link href={`/studio/crew/${role}`} className="mt-3 block text-sm font-medium hover:underline">{roleById(role).title}</Link>
+          <p className="mt-1 text-xs leading-relaxed text-muted">Vai có tổng thời gian cao nhất · {measured.jobs} lượt · {measured.avgMinutes.toFixed(1)} phút/lượt</p>
+        </>
+      ) : <p className="mt-3 text-sm text-muted">Chưa có số liệu thời gian.</p>}
+    </section>
+  );
+}
+
+const DASHBOARD_LIMITS = [
+  { id: "kaggle", label: "Kaggle GPU" },
+  { id: "claude-plan", label: "Claude" },
+  { id: "chatgpt-plan", label: "Codex" },
+] as const;
+
+function remainingLabel(window: LimitWindow) {
+  if (window.used != null && window.total != null && window.total > 0) {
+    return `${Math.max(0, window.total - window.used).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} ${window.unit}`;
+  }
+  const used = window.percent ?? percentUsed(window.used, window.total);
+  return used == null ? null : `${Math.max(0, 100 - Math.round(used))}%`;
+}
+
+async function Resources() {
+  await connection();
+  const limits = await loadLimits().catch(() => []);
+  return (
+    <section aria-labelledby="resources" className={`${PANEL} p-4`}>
+      <h2 id="resources" className="text-sm font-semibold">GPU & hạn mức AI</h2>
+      <dl className="mt-2 divide-y divide-white/10 text-xs">
+        {DASHBOARD_LIMITS.map(({ id, label }) => {
+          const limit = limits.find((row) => row.id === id);
+          const window = limit?.windows[0];
+          const remaining = window ? remainingLabel(window) : null;
+          return (
+            <div key={id} className="py-2.5">
+              <div className="flex justify-between gap-2"><dt>{label}</dt><dd className="text-right text-muted">{remaining ?? "Chưa có số liệu"}</dd></div>
+              {remaining && limit && window && <dd className="mt-1 text-[11px] text-muted">Còn lại · {window.label} · {LIMIT_SOURCE_TEXT[limit.source]}</dd>}
+            </div>
+          );
+        })}
+        <div className="flex justify-between gap-2 py-2.5"><dt>Gemini CLI</dt><dd className="text-right text-muted">Chưa có số liệu</dd></div>
+      </dl>
+      <Link href="/studio/resources" className="mt-3 flex items-center gap-1 text-xs text-accent-2 hover:underline">Chi phí & hạn mức <ArrowUpRight size={12} aria-hidden="true" /></Link>
+    </section>
   );
 }
