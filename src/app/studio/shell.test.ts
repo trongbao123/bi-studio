@@ -11,3 +11,8 @@ it("keeps the global scope in the control name and explains pause on demand", ()
   expect(html).toContain("Tất cả kênh");
   expect(html).toContain("<details");
 });
+
+it("keeps resume reachable from the same toolbar", () => {
+  const html = renderToStaticMarkup(React.createElement(StudioPauseControl, { paused: true }));
+  expect(html).toContain("Tiếp tục AI");
+});
