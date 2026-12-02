@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { PROVIDERS, type Route } from "@/lib/ai/routing";
 import { Workforce } from "@/components/crew/workforce";
 import { WorkforceInspector } from "@/components/crew/workforce-inspector";
-import { crewRoutes, loadCrewOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
+import { crewRoutes, readWorkforceOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
 import { DEPARTMENT_LABEL, isCrewRoleId, ROSTER } from "@/lib/crew/roster";
 
@@ -37,7 +37,7 @@ async function Roster() {
   await connection();
   const [{ runningByRole, weeklyByRole, longestRole, outcomeByRole, queuedByRole, runningTotal, blockedVideoCount }, overrides] = await Promise.all([
     workforceExecutionOverview(),
-    loadCrewOverrides(),
+    readWorkforceOverrides(),
   ]);
   const rows = ROSTER.map(({ id, title, department }) => {
     const running = runningByRole.get(id);

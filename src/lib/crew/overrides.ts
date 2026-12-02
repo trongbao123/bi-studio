@@ -78,13 +78,18 @@ export function setCrewOverridesCache(value: CrewOverrides): void {
   cache = { at: Date.now(), value };
 }
 
+/** Read the persisted routing configuration for live operator surfaces. Database failures reach the route error boundary. */
+export async function readWorkforceOverrides(): Promise<CrewOverrides> {
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CREW_OVERRIDES_KEY));
+  return normalizeCrewOverrides(row?.value);
+}
+
 /** Đọc ghi đè đã lưu trên web, nhớ 60 giây để không truy vấn DB mỗi lần chọn AI theo vai. */
 export async function loadCrewOverrides(fresh = false): Promise<CrewOverrides> {
   if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
   let overrides: CrewOverrides = {};
   if (process.env.DB_URL || process.env.DATABASE_URL) {
-    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CREW_OVERRIDES_KEY)).catch(() => []);
-    overrides = normalizeCrewOverrides(row?.value);
+    overrides = await readWorkforceOverrides().catch(() => ({}));
   }
   cache = { at: Date.now(), value: overrides };
   return overrides;

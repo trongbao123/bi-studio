@@ -134,7 +134,10 @@ export async function loadWorkforceEvents() {
     .from(crewJobs).groupBy(crewJobs.role, crewJobs.status).orderBy(crewJobs.role, crewJobs.status);
   const recent = db().select(attemptFields).from(crewJobs)
     .orderBy(sql`greatest(${crewJobs.finishedAt}, ${crewJobs.startedAt}) desc nulls last`, desc(crewJobs.id)).limit(JOB_PAGE_SIZE);
-  const videoChanges = db().select({ count: count(), lastWrite: sql<string>`max(${videos.updatedAt})` }).from(videos);
+  // Asset writers can replace an asset without touching updated_at; PostgreSQL versions every written row.
+  const videoChanges = db().select({
+    count: count(), rowVersions: sql<string>`sum(xmin::text::bigint)::text`,
+  }).from(videos);
   const configuration = db().select({ updatedAt: appSettings.updatedAt }).from(appSettings)
     .where(eq(appSettings.key, CREW_OVERRIDES_KEY));
   const [events, states, videoRevision, routingRevision] = await Promise.all([recent, counts, videoChanges, configuration]);

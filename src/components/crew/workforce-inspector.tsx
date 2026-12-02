@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { crewRoutes, loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
+import { crewRoutes, readWorkforceOverrides, roleEnabled } from "@/lib/crew/overrides";
 import { roleWeekStats } from "@/lib/crew/queries";
 import { DEPARTMENT_LABEL, roleById, type CrewRole, type CrewRoleId } from "@/lib/crew/roster";
 import { readWorkforceRun, readWorkforceRuns, WORKFORCE_RUN_LIMIT, type WorkforceRun } from "@/lib/crew/workforce-inspector";
@@ -197,7 +197,7 @@ async function Performance({ roleId }: { roleId: CrewRoleId }) {
 }
 
 async function Configuration({ role }: { role: CrewRole }) {
-  const overrides = await loadCrewOverrides();
+  const overrides = await readWorkforceOverrides();
   return (
     <>
       <RoleAiEditor role={role.id} initialRoutes={crewRoutes(role.id, overrides)} hasTextChain={role.models.length > 0}
