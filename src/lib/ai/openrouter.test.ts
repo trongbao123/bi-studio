@@ -4,6 +4,9 @@ import { z } from "zod";
 import { QuotaExhaustedError } from "./gemini";
 import { OpenRouterProvider } from "./openrouter";
 
+const pause = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/ai/studio-pause", () => ({ waitForStudioAi: pause }));
+
 vi.mock("./usage", () => ({ recordUsage: vi.fn() }));
 
 const rateLimit = (message: string, retryAfter?: string) =>
@@ -70,4 +73,22 @@ describe("OpenRouterProvider", () => {
     const { provider } = make(create);
     await expect(provider.generateJson({ ...req, schema: z.object({ title: z.string() }) })).rejects.toThrow();
   });
+});
+
+it("waits again before a provider retry without consuming a second request", async () => {
+  let resume!: () => void;
+  const blocked = new Promise<void>((resolve) => { resume = resolve; });
+  pause.mockClear().mockResolvedValueOnce(undefined).mockImplementationOnce(() => blocked);
+  const create = vi.fn().mockRejectedValueOnce(rateLimit("Rate limit exceeded: per minute", "1")).mockResolvedValueOnce(reply("ok"));
+  const { provider } = make(create);
+  const pending = provider.generateText(req);
+  try {
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(pause).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(1);
+  } finally {
+    resume();
+    await pending;
+  }
+  expect(create).toHaveBeenCalledTimes(2);
 });
