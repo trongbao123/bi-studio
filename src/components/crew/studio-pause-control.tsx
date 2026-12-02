@@ -1,6 +1,6 @@
 "use client";
 
-import { Pause, Play } from "lucide-react";
+import { CircleHelp, Pause, Play } from "lucide-react";
 import { useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { setStudioAiPauseAction } from "@/app/studio/pause-actions";
@@ -24,29 +24,19 @@ export function StudioPauseControl({ paused }: { paused: boolean }) {
   }
 
   return (
-    <section aria-label="Điều phối AI" className="min-w-0 rounded-xl border border-border bg-surface-1 px-4 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-56 space-y-1">
-          <p className="text-sm font-medium">
-            {paused ? "AI đang tạm dừng" : "AI được phép chạy"}
-            <span className="ml-2 text-xs font-normal text-muted">Tất cả kênh</span>
-          </p>
-          <p id="studio-ai-pause-scope" className="text-xs leading-relaxed text-muted">
-            Job chạy phiên bản mới sẽ chờ trước lần gọi AI kế tiếp. Những lượt gọi đã bắt đầu vẫn tiếp tục và không được hoàn phí.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn-secondary shrink-0"
-          aria-describedby="studio-ai-pause-scope"
-          aria-busy={pending}
-          disabled={pending}
-          onClick={changePauseState}
-        >
-          <ControlIcon className="size-4" aria-hidden="true" />
-          {pending ? "Đang lưu…" : actionLabel}
-        </button>
-      </div>
+    <section aria-label="Điều phối AI" className="relative flex flex-wrap items-center justify-end gap-2 text-xs">
+      <span className="flex items-center gap-2 text-zinc-300">
+        <span aria-hidden="true" className={`size-1.5 rounded-full ${paused ? "bg-amber-400" : "bg-emerald-400"}`} />
+        {paused ? "AI tạm dừng" : "AI hoạt động"}
+      </span>
+      <button type="button" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-zinc-700 px-3 font-medium text-zinc-100 hover:bg-zinc-800"
+        aria-busy={pending} disabled={pending} onClick={changePauseState}>
+        <ControlIcon className="size-3.5" aria-hidden="true" />{pending ? "Đang lưu…" : actionLabel}
+      </button>
+      <details className="relative">
+        <summary aria-label="Phạm vi tạm dừng AI" className="grid size-8 cursor-pointer list-none place-items-center rounded text-zinc-400 hover:text-white"><CircleHelp size={15} /></summary>
+        <p className="absolute right-0 top-full z-30 w-60 rounded-lg border border-zinc-700 bg-zinc-900 p-3 leading-relaxed text-zinc-200 shadow-xl">Tất cả kênh. Worker dùng bản mới sẽ chờ trước lượt gọi AI tiếp theo. Lượt đã gửi vẫn tiếp tục.</p>
+      </details>
       {feedback.error && <p role="alert" className="mt-2 text-xs text-danger">{feedback.error}</p>}
       {feedback.ok && !pending && <p role="status" className="mt-2 text-xs text-muted">{feedback.ok}</p>}
     </section>

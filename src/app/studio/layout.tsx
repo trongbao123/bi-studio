@@ -1,3 +1,5 @@
+import styles from "./shell.module.css";
+import { Clapperboard } from "lucide-react";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { StudioNavigation } from "@/components/crew/studio-nav";
@@ -8,17 +10,17 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 /** Provide local navigation for Studio pages inside the main app shell. */
 export default function StudioLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-5 lg:grid-cols-[10.25rem_minmax(0,1fr)] lg:gap-7">
-      <aside className="min-w-0 border-b border-white/10 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r lg:pr-3">
-        <Suspense fallback={<StudioNavigation pending />}>
-          <StudioNavigation />
-        </Suspense>
+    <div className={styles.workspace}>
+      <aside className={styles.sidebar}>
+        <div className={styles.identity}><Clapperboard size={19} aria-hidden="true" /> Ma Tôn Studio</div>
+        <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
       </aside>
-      <div className="min-w-0 space-y-4">
-        <Suspense fallback={<p role="status" className="text-xs text-muted">Đang tải trạng thái AI…</p>}>
-          <StudioPauseHeader />
-        </Suspense>
-        {children}
+      <div className={styles.content}>
+        <div className={styles.toolbar}>
+          <span className={styles.workspaceName}>Studio Command Center</span>
+          <Suspense fallback={null}><StudioPauseHeader /></Suspense>
+        </div>
+        <div className={styles.page}>{children}</div>
       </div>
     </div>
   );

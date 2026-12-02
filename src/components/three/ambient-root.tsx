@@ -39,6 +39,11 @@ function Poster() {
 
 function Backdrop() {
   const pathname = usePathname();
+  if (pathname === "/studio" || pathname.startsWith("/studio/")) return null;
+  return <AnimatedBackdrop pathname={pathname} />;
+}
+
+function AnimatedBackdrop({ pathname }: { pathname: string }) {
   const [fellBack, setFellBack] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);

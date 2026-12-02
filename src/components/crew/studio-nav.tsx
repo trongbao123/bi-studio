@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Archive, AudioLines, ClipboardCheck, Clapperboard, Cpu, FileText, Gauge, GitFork, LayoutDashboard, ListTodo, NotebookPen, Settings2, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
+import { ChevronDown, Menu, Activity, Archive, AudioLines, ClipboardCheck, Clapperboard, Cpu, FileText, Gauge, GitFork, LayoutDashboard, ListTodo, NotebookPen, Settings2, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
@@ -51,21 +51,21 @@ function CurrentStudioLinks() {
 type StudioLinksProps = { pathname: string; assetKind: string };
 
 function StudioLinks({ pathname, assetKind }: StudioLinksProps) {
-  return (
-    <nav aria-label="Studio" className="flex gap-3 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
+  const items = (
+    <nav aria-label="Studio" className="flex flex-col gap-4">
       {STUDIO_GROUPS.map((group) => (
         <div key={group.label} className="shrink-0">
-          <p className="mb-1 px-2.5 text-[11px] font-medium text-muted">{group.label}</p>
-          <div className="flex gap-0.5 lg:flex-col">
+          <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[.12em] text-zinc-400">{group.label}</p>
+          <div className="flex flex-col gap-0.5">
             {group.links.map(({ href, label, icon: Icon, kind }) => {
               const routeMatches = pathname === href || (href !== "/studio" && pathname.startsWith(`${href}/`));
               const active = routeMatches && (!kind || kind === assetKind);
               const link = kind && kind !== "media" ? `${href}?kind=${kind}` : href;
               return (
                 <Link key={link} href={link} aria-current={active ? "page" : undefined}
-                  className={`flex min-h-10 shrink-0 lg:min-h-8 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${active
-                    ? "border-accent/35 bg-accent/15 text-foreground"
-                    : "border-transparent text-muted hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
+                  className={`flex min-h-10 shrink-0 lg:min-h-8 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-[13px] font-medium transition-colors ${active
+                    ? "border-white/10 bg-white/10 text-white"
+                    : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
                   <Icon size={NAV_ICON_SIZE} aria-hidden="true" className={active ? "text-accent-2" : undefined} />
                   {label}
                 </Link>
@@ -75,5 +75,14 @@ function StudioLinks({ pathname, assetKind }: StudioLinksProps) {
         </div>
       ))}
     </nav>
+  );
+  return (
+    <>
+      <div className="hidden lg:block">{items}</div>
+      <details key={pathname + assetKind} className="relative lg:hidden">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md border border-white/10 px-3 text-sm"><Menu size={16} /> Menu Studio <ChevronDown size={14} /></summary>
+        <div className="absolute right-0 top-full z-30 mt-1 max-h-[65dvh] w-60 overflow-auto rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl">{items}</div>
+      </details>
+    </>
   );
 }
