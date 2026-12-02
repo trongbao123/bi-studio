@@ -206,6 +206,9 @@ export function AppShell({ children, status, channelSwitch }: { children: ReactN
             </div>
             <div className="min-w-0 flex-1">{status}</div>
             <div className="hidden shrink-0 md:block">{channelSwitch}</div>
+            <button type="button" className="studio-app-options" onClick={() => setMore(true)} aria-label="Kênh và tài khoản">
+              <Ellipsis size={19} />
+            </button>
             <button
               type="button"
               onClick={openPalette}

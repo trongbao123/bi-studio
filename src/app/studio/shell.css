@@ -72,3 +72,12 @@ body:has(.studio-shell-workspace) :is([data-global-rail], [data-global-tabs]) { 
 #crew-console-events [data-state=failed] { color:#fc9caa; } #crew-console-events [data-state=running] { color:#7bd8de; }
 #crew-console-events p { padding:12px; color:#a5abba; }
 @media(max-width:600px){#crew-console-events li {grid-template-columns:55px 60px 1fr;} #crew-console-events li>span:last-child {grid-column:1/-1;} }
+
+.studio-app-options { display:none; }
+.workforce-center-shell { --color-border:#2e333e; --color-surface-1:#15181e; --color-surface-2:#1b2028; --color-surface-3:#2c3443; }
+.workforce-center-shell h1 { font-size:clamp(20px,1.6vw,25px); line-height:1.2; letter-spacing:-.025em; }
+.workforce-center-shell [role="group"] button[aria-pressed="true"] { box-shadow:inset 0 -2px #87cbd2; border-radius:3px; }
+.workforce-center-shell table th[scope="col"] { color:#b9c1cf; font-size:12px; }
+.workforce-center-shell input[type="checkbox"] {accent-color:#85d3da;}
+.workforce-center-shell .workforce-console button:focus-visible,.studio-sidebar-toggle:focus-visible {outline:2px solid #88cedb;outline-offset:2px;}
+@media(max-width:767px){body:has(.studio-shell-workspace) .studio-app-options {display:grid; place-items:center; width:36px; height:36px;}}
