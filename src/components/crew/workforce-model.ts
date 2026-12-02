@@ -7,6 +7,9 @@ export type WorkforceRow = {
   department: Department;
   departmentLabel: string;
   primaryAi: string;
+  fallbackAi?: string | null;
+  queued?: number;
+  failed7d?: number;
   currentWorker: string | null;
   active: boolean;
   jobs7d: number;
@@ -36,7 +39,7 @@ export function filterWorkforce(rows: readonly WorkforceRow[], { search, status 
   return rows.filter((row) => {
     if (status === "problem" && !row.issue) return false;
     if ((status === "active" || status === "idle") && row.active !== (status === "active")) return false;
-    return [row.title, row.id, row.departmentLabel, row.primaryAi, row.currentWorker ?? ""]
+    return [row.title, row.id, row.departmentLabel, row.primaryAi, row.fallbackAi ?? "", row.currentWorker ?? ""]
       .some((value) => searchKey(value).includes(query));
   });
 }

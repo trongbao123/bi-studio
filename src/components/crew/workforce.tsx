@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, LayoutGrid, List, Network, Search } from "lucide-react";
+import { Activity, ChevronDown, LayoutGrid, List, Network, Search } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -16,7 +16,9 @@ const VIEWS = [
 
 const CONTROL_STYLE = "rounded-md border border-border bg-surface-1 px-2.5 py-2 text-sm focus-visible:outline-accent-2";
 
-export function Workforce({ rows }: { rows: WorkforceRow[] }) {
+type WorkforceProps = { rows: WorkforceRow[]; runningTotal: number; blockedVideoCount: number };
+
+export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforceProps) {
   const params = useSearchParams();
   const controls = readWorkforceControls(params);
   const [selected, setSelected] = useState<ReadonlySet<CrewRoleId>>(() => new Set());
@@ -62,10 +64,12 @@ export function Workforce({ rows }: { rows: WorkforceRow[] }) {
   }
   return (
     <section aria-label="Ma trận nhân sự" className="space-y-3">
-      <div className="grid grid-cols-3 divide-x divide-border rounded-md border border-border bg-surface-1 text-sm">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border text-sm sm:grid-cols-5">
         <Metric label="Vai trong đoàn" value={rows.length} />
-        <Metric label="Đang làm" value={rows.filter(({ active }) => active).length} />
-        <Metric label="Lượt bắt đầu · 7 ngày" value={rows.reduce((sum, { jobs7d }) => sum + jobs7d, 0)} />
+        <Metric label="Lượt đang chạy" value={runningTotal} tone="text-accent-2" />
+        <Metric label="Lượt chờ chạy" value={rows.reduce((sum, { queued }) => sum + (queued ?? 0), 0)} />
+        <Metric label="Video chờ xử lý" value={blockedVideoCount} tone="text-amber-400" />
+        <Metric label="Lượt lỗi · 7 ngày" value={rows.reduce((sum, { failed7d }) => sum + (failed7d ?? 0), 0)} tone="text-red-400" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Cách hiển thị" className="flex rounded-md border border-border bg-surface-1 p-0.5">
@@ -106,12 +110,12 @@ export function Workforce({ rows }: { rows: WorkforceRow[] }) {
       </p>}
       {visible.length > 0 && controls.view === "table" && (
         <div className="overflow-x-auto rounded-md border border-border bg-surface-1" role="region" aria-label="Bảng nhân sự có thể cuộn ngang" tabIndex={0}>
-          <table className="w-full min-w-[42rem] text-left text-sm">
+          <table className="w-full min-w-[50rem] text-left text-sm">
             <caption className="sr-only">Danh sách vai trong đoàn phim</caption>
             <thead className="border-b border-border bg-surface-2 text-xs text-muted">
               <tr>
                 <th scope="col" className="w-8"><span className="sr-only">Chọn</span></th>
-                {["Vai", "AI", "Đang làm", "Lượt · 7 ngày", "Thành công", "TB / lượt"].map((label) => <th scope="col" key={label} className="px-3 py-2 font-medium last:whitespace-nowrap">{label}</th>)}
+                {["Vai", "AI chính / dự phòng", "Đang làm", "Chờ", "Lỗi · 7 ngày", "Lượt · 7 ngày", "Thành công", "TB / lượt"].map((label) => <th scope="col" key={label} className="px-3 py-2 font-medium last:whitespace-nowrap">{label}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -121,6 +125,8 @@ export function Workforce({ rows }: { rows: WorkforceRow[] }) {
                   <th scope="row" className="px-3 py-2.5 font-normal"><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} /></th>
                   <td className="max-w-40 break-words px-3 py-2.5"><Worker row={row} /></td>
                   <td className="px-3 py-2.5"><CurrentWork row={row} /></td>
+                  <td className="px-3 py-2.5 tabular-nums">{row.queued ?? 0}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{row.failed7d ?? 0}</td>
                   <td className="px-3 py-2.5 tabular-nums">{row.jobs7d}</td>
                   <td className="px-3 py-2.5 tabular-nums">{successLabel(row)}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{durationLabel(row)}</td>
@@ -137,15 +143,22 @@ export function Workforce({ rows }: { rows: WorkforceRow[] }) {
             <Worker row={row} />
             <CurrentWork row={row} />
             <p className="border-t border-border pt-2 text-xs text-muted">{row.jobs7d} lượt · {successLabel(row)} thành công · {durationLabel(row)} TB</p>
+            <p className="text-xs text-muted">{row.queued ?? 0} chờ chạy · {row.failed7d ?? 0} lỗi trong 7 ngày</p>
           </li>)}
         </ul>
       )}
       {groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
         {[...groups].map(([department, roles]) => <li key={department} className="rounded-md border border-border bg-surface-1 p-3">
-          <h2 className="border-b border-border pb-2 text-sm font-medium">{department}</h2>
-          <ul className="ml-2 mt-2 space-y-2 border-l border-border pl-3">
+          <details open className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm border-b border-border pb-2 text-sm font-medium focus-visible:outline-accent-2">
+              <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted group-open:rotate-0" aria-hidden="true" />
+              <span className="flex-1">{department}</span>
+              <span className="text-xs font-normal tabular-nums text-muted">{roles.length}</span>
+            </summary>
+            <ul className="ml-2 mt-2 space-y-2 border-l border-border pl-3">
             {roles.map((row) => <li className="flex items-start justify-between gap-2" key={row.id}><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} />{selectionBox(row)}</li>)}
-          </ul>
+            </ul>
+          </details>
         </li>)}
       </ul>}
     </section>
@@ -170,8 +183,11 @@ function BulkSelection({ rows, clear }: { rows: WorkforceRow[]; clear: () => voi
   </div>;
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
-  return <div className="min-w-0 px-3 py-2.5"><p className="text-xs text-muted">{label}</p><p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p></div>;
+function Metric({ label, value, tone = "" }: { label: string; value: number; tone?: string }) {
+  return <div className="min-w-0 bg-surface-1 px-3 py-2">
+    <p className="text-xs text-muted">{label}</p>
+    <p className={`mt-0.5 text-base font-semibold tabular-nums ${value ? tone : ""}`}>{value}</p>
+  </div>;
 }
 
 function RoleName({ row, href, current }: { row: WorkforceRow; href: string; current: boolean }) {
@@ -188,6 +204,7 @@ function RoleName({ row, href, current }: { row: WorkforceRow; href: string; cur
 function Worker({ row }: { row: WorkforceRow }) {
   return <div className="text-xs">
     <span>{row.primaryAi}</span>
+    {row.fallbackAi && <span className="mt-0.5 block text-muted">Dự phòng · {row.fallbackAi}</span>}
     {row.active && <span className="mt-0.5 block text-muted">{row.currentWorker ?? "Chưa ghi model"}</span>}
   </div>;
 }

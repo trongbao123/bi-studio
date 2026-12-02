@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, crewJobs, videos } from "@/db/schema";
 import { CREW_ROLE_IDS } from "./roster";
@@ -10,7 +10,7 @@ export async function workforceExecutionOverview() {
   const elapsed = sql`extract(epoch from (${crewJobs.finishedAt} - ${crewJobs.startedAt}))`;
   const measured = sql`${crewJobs.status} in ('done','returned','failed','skipped') and ${crewJobs.finishedAt} > ${crewJobs.startedAt}`;
   const cutoff = new Date(Date.now() - WEEK_MS);
-  const [running, weekly, outcomes] = await Promise.all([
+  const [running, weekly, outcomes, openJobs, blockedVideos] = await Promise.all([
     database.selectDistinctOn([crewJobs.role], {
       role: crewJobs.role,
       id: crewJobs.id,
@@ -36,10 +36,19 @@ export async function workforceExecutionOverview() {
     database.selectDistinctOn([crewJobs.role], {
       role: crewJobs.role,
       status: crewJobs.status,
+      failed7d: sql<number>`count(*) filter (where ${crewJobs.status} = 'failed')
+        over (partition by ${crewJobs.role})`.mapWith(Number),
     }).from(crewJobs)
       .where(and(gte(crewJobs.finishedAt, cutoff), sql`${crewJobs.finishedAt} <= now()`,
         sql`${crewJobs.status} in ('done','returned','failed')`))
       .orderBy(crewJobs.role, desc(crewJobs.finishedAt), desc(crewJobs.id)),
+    database.select({ role: crewJobs.role, status: crewJobs.status, total: count() }).from(crewJobs)
+      .where(inArray(crewJobs.status, ["queued", "running"])).groupBy(crewJobs.role, crewJobs.status),
+    database.select({ total: count() }).from(videos).where(sql`
+      ${videos.status} = 'awaiting_approval'
+      or (${videos.status} = 'held' and ${videos.qc}->>'decision' is distinct from 'reject')
+      or (${videos.status} = 'failed' and (${videos.error} like 'QC: approval%' or ${videos.error} like 'QC: held%'))
+    `),
   ]);
   const weeklyByRole = new Map(weekly.map((row) => [row.role, row]));
   const runningByRole = new Map(running.map((row) => [row.role, row]));
@@ -51,6 +60,8 @@ export async function workforceExecutionOverview() {
     longestRole = role;
     longestSeconds = totalSeconds;
   }
-  const outcomeByRole = new Map(outcomes.map(({ role, status }) => [role, status]));
-  return { weeklyByRole, runningByRole, longestRole, outcomeByRole };
+  const outcomeByRole = new Map(outcomes.map((row) => [row.role, row]));
+  const queuedByRole = new Map(openJobs.filter(({ status }) => status === "queued").map(({ role, total }) => [role, total]));
+  const runningTotal = openJobs.reduce((sum, { status, total }) => status === "running" ? sum + total : sum, 0);
+  return { weeklyByRole, runningByRole, longestRole, outcomeByRole, queuedByRole, runningTotal, blockedVideoCount: blockedVideos[0]?.total ?? 0 };
 }
