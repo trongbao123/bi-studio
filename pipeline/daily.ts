@@ -15,6 +15,7 @@ import { loadSecrets } from "@/lib/secrets";
 import { ensureWebsub } from "@/lib/websub";
 import { commentOnPublished, postPendingCreditComments } from "./comment";
 import { runAnalyst } from "./crew/analyst-job";
+import { runResearch } from "./crew/research-job";
 import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
 import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
@@ -298,6 +299,13 @@ async function runAnalystDaily(): Promise<void> {
   }
 }
 
+/** Theo dõi đối thủ + đề tài (spec §9, Task 18) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
+async function runResearchDaily(): Promise<void> {
+  for (const channel of ANALYST_CHANNELS) {
+    await runResearch({ channel, textProvider: textProvider() }).catch((e) => console.warn(`⚠ Research (${channel}):`, e instanceof Error ? e.message : e));
+  }
+}
+
 /** Quét xu hướng nếu hôm nay chưa quét (cần vidIQ). */
 async function scanTrendsDaily() {
   if (!process.env.VIDIQ_API_KEY) return;
@@ -409,6 +417,8 @@ async function main() {
   await scanTrendsDaily().catch((e) => console.warn("⚠ Quét xu hướng lỗi:", e instanceof Error ? e.message : e));
   // Analyst + Sổ kinh nghiệm (spec §9): video đăng ≥ 48h → tìm điểm rơi, đề xuất/đánh giá quy tắc. Không chặn job daily.
   await runAnalystDaily();
+  // Research — theo dõi đối thủ + đề tài (spec §9, Task 18): video outlier 7 ngày → đề xuất đề tài/tiêu đề. Không chặn job daily.
+  await runResearchDaily();
   // Producer — bản tin ngày (spec §9): tốc độ đoàn + video đăng hôm qua + Sổ kinh nghiệm → Telegram. Tối đa 1 lần/ngày, lỗi chỉ cảnh báo.
   await dailyBrief({ provider: textProvider() }).catch((e) => console.warn("⚠ Producer: bản tin ngày lỗi:", e instanceof Error ? e.message : e));
   // Chương vừa viết thì render luôn trong lượt này (không đợi 6 tiếng sau).

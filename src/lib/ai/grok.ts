@@ -10,6 +10,7 @@ const CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const REFRESH_SKEW_MS = 300_000;
 const TOKEN_TIMEOUT_MS = 30_000;
 const IMAGE_TIMEOUT_MS = 300_000;
+const CHAT_TIMEOUT_MS = 60_000;
 const MS_PER_SECOND = 1000;
 const HTTP_FORBIDDEN = 403;
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -90,4 +91,58 @@ export async function grokImage(o: GrokImageRequest): Promise<Buffer> {
     if (img.ok) return Buffer.from(await img.arrayBuffer());
   }
   throw new Error("Grok không trả ảnh");
+}
+
+/** Đầu vào của `grokChat`: `system`/`prompt` ghép vào `input` của Responses API, có bật tìm kiếm web/X. */
+export type GrokChatRequest = { authJson: string; system: string; prompt: string; model: string; onRefresh: (fresh: string) => Promise<void> };
+
+/** Khối nội dung trả về trong `output[].content[]` của Responses API — chỉ đọc phần `output_text`. */
+type GrokResponseContent = { type?: string; text?: string };
+type GrokResponseItem = { type?: string; content?: GrokResponseContent[] };
+type GrokResponsesBody = { output_text?: string; output?: GrokResponseItem[]; error?: unknown };
+
+/** Đọc văn bản trả lời từ Responses API: ưu tiên `output_text` gộp sẵn, không có thì lần theo `output[].content[].text`. */
+function grokResponseText(body: GrokResponsesBody): string | null {
+  if (typeof body.output_text === "string" && body.output_text) return body.output_text;
+  for (const item of body.output ?? []) {
+    for (const block of item.content ?? []) {
+      if (typeof block.text === "string" && block.text) return block.text;
+    }
+  }
+  return null;
+}
+
+/**
+ * Chat với Grok có tìm kiếm web/X (Responses API, tool `web_search`) — dùng cho Research tóm lý do outlier/đề
+ * xuất đề tài (spec §9). Hết lượt gói → `QuotaExhaustedError` (nơi gọi tự quyết lùi sang AI dự phòng); lỗi khác
+ * ném thẳng. Token được làm mới khi cần, bản mới báo qua `onRefresh` để lưu lại (giống `grokImage`).
+ */
+export async function grokChat(o: GrokChatRequest): Promise<string> {
+  let auth = parseGrokAuth(o.authJson);
+  if (grokNeedsRefresh(auth)) {
+    auth = await refreshGrokAuth(auth);
+    await o.onRefresh(JSON.stringify(auth));
+  }
+  const chatResponse = await fetch(`${API_BASE}/responses`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${auth.tokens.access_token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: o.model,
+      input: [
+        { role: "system", content: o.system },
+        { role: "user", content: o.prompt },
+      ],
+      tools: [{ type: "web_search" }],
+    }),
+    signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
+  });
+  const body = (await chatResponse.json().catch(() => ({}))) as GrokResponsesBody;
+  const detail = JSON.stringify(body.error ?? body).slice(0, 300);
+  if (chatResponse.status === HTTP_TOO_MANY_REQUESTS || (chatResponse.status === HTTP_FORBIDDEN && /quota|limit|credit|entitle/i.test(detail))) {
+    throw new QuotaExhaustedError(`Grok hết lượt chat: ${detail}`);
+  }
+  if (!chatResponse.ok) throw new Error(`Grok chat lỗi (${chatResponse.status}): ${detail}`);
+  const text = grokResponseText(body);
+  if (!text) throw new Error("Grok chat không trả nội dung");
+  return text;
 }
