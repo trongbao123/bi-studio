@@ -27,6 +27,12 @@ export function StudioSidebar({ children, pause }: { children: ReactNode; pause:
     });
     return () => cancelAnimationFrame(restore);
   }, []);
+  useEffect(() => {
+    if (!collapsed) return;
+    const clearHint = () => setHint(null);
+    window.addEventListener("resize", clearHint);
+    return () => window.removeEventListener("resize", clearHint);
+  }, [collapsed]);
   function toggleSidebar() {
     setCollapsed(!collapsed);
     try { localStorage.setItem(SIDEBAR_KEY, collapsed ? "0" : "1"); } catch { /* Keep the current session usable. */ }

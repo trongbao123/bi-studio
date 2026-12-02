@@ -157,3 +157,4 @@
   padding:6px 10px; border:1px solid #46505b; border-radius:5px; background:#20262e;
   color:#edf3f7; font-size:12px; font-weight:600; white-space:nowrap;
 }
+@media (max-width:1023px) { .studio-control-hint { display:none; } }

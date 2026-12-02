@@ -35,7 +35,7 @@ export function MetricChart({ series, unit }: MetricChartProps) {
   }, [series, unit]);
 
   return <figure className="rounded-md border border-border bg-surface-1 p-3">
-    <div className="relative h-44"><canvas ref={canvas} role="img" aria-label={`Biểu đồ ${unit} theo ngày UTC`} /></div>
+    <div className="relative h-44"><canvas ref={canvas} role="img" aria-label={`Biểu đồ ${unit} theo ngày`} /></div>
     <ol aria-label={`Số ${unit} theo ngày`} className="mt-2 grid grid-cols-7 border-t border-border pt-2 text-center">
       {series.map(({ day, value }) => <li key={day} className="min-w-0">
         <time dateTime={day} className="block text-[11px] text-muted">{day.slice(8)}/{day.slice(5, 7)}</time>
