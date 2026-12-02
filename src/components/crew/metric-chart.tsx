@@ -1,22 +1,46 @@
+"use client";
+
+import { useEffect, useRef } from "react";
 import type { DailyMetric } from "@/lib/studio/metric-series";
 
 type MetricChartProps = { series: DailyMetric[]; unit: string };
-const MAX_HEIGHT = 100;
 
-/** The numeric labels and date captions expose the same series to assistive technology. */
 export function MetricChart({ series, unit }: MetricChartProps) {
-  const peak = Math.max(1, ...series.map(({ value }) => value ?? 0));
-  return (
-    <ol aria-label={`Số ${unit} theo ngày`} className="relative grid h-40 grid-cols-7 gap-1 rounded border border-border bg-surface-1 px-2 pt-2">
-      {series.map(({ day, value }) => (
-        <li key={day} className="relative flex min-w-0 flex-col items-center" title={`${day} · ${value === null ? "Chưa ghi nhận" : value + " " + unit}`}>
-          <div className="relative flex w-full flex-1 items-end justify-center border-b border-border">
-            {value !== null && <span aria-hidden className="w-1/2 max-w-10 rounded-t-sm bg-cyan-400/75" style={{ height: `${value / peak * MAX_HEIGHT}%` }} />}
-          </div>
-          <span className="mt-1 text-xs font-semibold tabular-nums">{value ?? <span aria-label="Chưa ghi nhận">—</span>}</span>
-          <time dateTime={day} className="mb-1 text-[10px] tabular-nums text-muted">{day.slice(8)}/{day.slice(5, 7)}</time>
-        </li>
-      ))}
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    let disposed = false;
+    let destroy: (() => void) | undefined;
+    import("chart.js").then(({ Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip }) => {
+      if (disposed) return;
+      Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip);
+      const chart = new Chart(element, {
+        type: "bar",
+        data: {
+          labels: series.map(({ day }) => day.slice(8) + "/" + day.slice(5, 7)),
+          datasets: [{ label: unit, data: series.map(({ value }) => value), backgroundColor: "#53cbd6", hoverBackgroundColor: "#9ceaf0", maxBarThickness: 38, borderRadius: 3 }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#b9c0ce" } },
+            y: { beginAtZero: true, suggestedMax: 1, ticks: { color: "#a7b1c2", precision: 0, maxTicksLimit: 5 }, grid: { color: "#2b303b" } },
+          },
+        },
+      });
+      destroy = () => chart.destroy();
+    }).catch(() => { /* Recorded values remain available below the canvas. */ });
+    return () => { disposed = true; destroy?.(); };
+  }, [series, unit]);
+
+  return <figure className="rounded-md border border-border bg-surface-1 p-3">
+    <div className="relative h-44"><canvas ref={canvas} role="img" aria-label={`Biểu đồ ${unit} theo ngày UTC`} /></div>
+    <ol aria-label={`Số ${unit} theo ngày`} className="mt-2 grid grid-cols-7 border-t border-border pt-2 text-center">
+      {series.map(({ day, value }) => <li key={day} className="min-w-0">
+        <time dateTime={day} className="block text-[11px] text-muted">{day.slice(8)}/{day.slice(5, 7)}</time>
+        <span className="text-xs font-semibold tabular-nums">{value ?? <span aria-label="Chưa ghi nhận">—</span>}</span>
+      </li>)}
     </ol>
-  );
+  </figure>;
 }

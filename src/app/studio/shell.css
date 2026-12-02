@@ -140,3 +140,20 @@
   .studio-shell-workspace { --studio-gutter: 14px; --studio-gap: 12px; }
   .studio-shell-page .page-heading { padding-bottom: 12px; }
 }
+
+@media (min-width:1024px) {
+  .studio-shell-sidebar[data-collapsed=true] nav :is(a, summary) { cursor:pointer; }
+  .studio-shell-sidebar[data-collapsed=true] nav :is(a, summary):is(:hover, :focus-visible) {
+    background:#28333c; color:#b8f3f6; box-shadow:inset 0 0 0 1px #52747b;
+  }
+  .studio-shell-sidebar[data-collapsed=true] nav details + details { border-top:1px solid #30343d; padding-top:6px; }
+  .studio-shell-sidebar[data-collapsed=true] nav a [role=status] {
+    display:block; position:absolute; right:2px; top:2px; width:8px; height:8px;
+  }
+  .studio-shell-sidebar[data-collapsed=true] nav a { position:relative; }
+}
+.studio-control-hint {
+  position:fixed; z-index:100; pointer-events:none; transform:translateY(-50%);
+  padding:6px 10px; border:1px solid #46505b; border-radius:5px; background:#20262e;
+  color:#edf3f7; font-size:12px; font-weight:600; white-space:nowrap;
+}
