@@ -58,7 +58,7 @@ try {
     await page.goto("about:blank");
     await page.goto(url.href);
     await page.getByRole("heading", { name: "Timeline", exact: true }).waitFor();
-    await page.getByRole("img", { name: "Ảnh nguồn cảnh 1" }).waitFor();
+    await page.getByRole("list", { name: "Cảnh thuộc bản xuất" }).waitFor();
     const geometry = await page.evaluate(() => {
       const rect = (id) => document.getElementById(id).getBoundingClientRect();
       const preview = document.querySelector('section[aria-label="Xem bản xuất"]').getBoundingClientRect();

@@ -438,14 +438,25 @@ function useEditorPlayback({ source, initialShotId, onError }: EditorPlaybackInp
   return { preview, previewTime, setPreviewTime, playing, setPlaying, navigationStart, playhead, seekTo, seekToAbsolute, togglePlayback };
 }
 
+function useEditorSelection(initialShotId: string | undefined, shots: ManualSource["shots"]) {
+  const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
+  const [inspector, setInspector] = useState<InspectorMode>("shot");
+  const selectedShotId = (selection?.navigationShot === initialShotId ? selection?.shotId : undefined) ?? initialShotId ?? shots[0]?.id;
+  const selectedShot = shots.find(({ id }) => id === selectedShotId);
+  function selectShot(shotId: string) {
+    setSelection({ shotId, navigationShot: initialShotId });
+    setInspector("shot");
+  }
+  return { inspector, setInspector, selectedShotId, selectedShot, selectShot };
+}
+
 /** Bám mốc của bản xuất gốc khi xem trước và chỉ ghi thao tác khi người dùng lưu. */
 export function TimelineEditor({ videoId, url, source, savedOps, media, initialShotId, assistant, canRender, canPublish }: TimelineEditorProps) {
   const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
   const [persistedOverride, setPersistedOps] = useState<EdlEditOp[]>();
   const persistedOps = persistedOverride ?? savedOps;
   const draftDirty = history.assistantConflict === true || !matchesPersistedDraft(history, persistedOps);
-  const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
-  const [inspector, setInspector] = useState<"shot" | "audio">("shot");
+  const { inspector, setInspector, selectedShotId, selectedShot, selectShot } = useEditorSelection(initialShotId, source.shots);
   const [message, setMessage] = useState<string | null>(null);
   const { preview, previewTime, setPreviewTime, playing, setPlaying, navigationStart, playhead, seekTo, seekToAbsolute, togglePlayback } =
     useEditorPlayback({ source, initialShotId, onError: setMessage });
@@ -453,8 +464,6 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
   const [assistantPending, setAssistantPending] = useState(false);
   const [sourcePreview, setSourcePreview] = useState<EditorSceneMedia>();
   const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
-  const selectedShotId = (selection?.navigationShot === initialShotId ? selection?.shotId : undefined) ?? initialShotId ?? source.shots[0]?.id;
-  const selectedShot = source.shots.find(({ id }) => id === selectedShotId);
   const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selectedShotId);
 
   function apply(op: EdlEditOp) {
@@ -506,10 +515,15 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
     <div className="film-desk">
       <EditorToolRail onInspector={setInspector} />
       <div className="film-panels">
-        <EditorMediaBin media={media} selected={sourcePreview?.name} onPreview={item => { preview.current?.pause(); setSourcePreview(item); }} />
+        <EditorMediaBin media={media} selected={sourcePreview?.name} onShowExport={() => setSourcePreview(undefined)}
+          catalog={{ shots: source.shots, selected: selectedShotId, onSelect: shot => {
+            selectShot(shot.id);
+            setSourcePreview(undefined);
+            seekTo(shot.start);
+          } }} onPreview={item => { preview.current?.pause(); setSourcePreview(item); }} />
         <section aria-label="Xem bản xuất" className="film-panel order-first space-y-2 md:order-none">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">{sourcePreview ? "Ảnh nguồn" : "Bản xuất đã dựng"}</h2>
+            <h2 className="text-sm font-semibold">{sourcePreview ? "Tệp đính kèm của video" : "Bản xuất đã dựng"}</h2>
             <span className="font-mono text-xs text-muted">{formatPlayhead(previewTime)} / {formatPlayhead(source.seconds + source.bodyOffset)}</span>
           </div>
           {sourcePreview && <EditorImagePreview image={sourcePreview} />}
@@ -534,7 +548,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
         </div>
       </div>
       <TimelineBoard source={source} draft={draft} url={url} playhead={playhead} selectedShotId={selectedShotId}
-        onSeek={time => { setSourcePreview(undefined); seekTo(time); }} onShot={(id) => { setSelection({ shotId: id, navigationShot: initialShotId }); setInspector("shot"); }}
+        onSeek={time => { setSourcePreview(undefined); seekTo(time); }} onShot={selectShot}
         onAudio={() => setInspector("audio")} />
       <footer><EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
         canRender={canRender} canPublish={canPublish} pending={pending} assistantPending={assistantPending} startTransition={startTransition} setMessage={setMessage} onPersisted={setPersistedOps} persistedOps={persistedOps} /></footer>

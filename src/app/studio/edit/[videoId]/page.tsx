@@ -32,6 +32,7 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
   if (requestedExport !== undefined && requestedExport !== String(video.assetId)) {
     return (
       <section className="glass space-y-3 rounded-xl p-4">
+        <WorkspaceBackLink fallbackHref="/studio/edit" className="btn-secondary inline-flex">← Quay lại</WorkspaceBackLink>
         <h1 className="text-lg font-semibold">Bản xuất được chọn không còn là bản hiện tại</h1>
         <p className="text-sm text-muted">Mở lại bản xuất hiện tại trước khi chỉnh timeline.</p>
         <Link href={`/studio/edit/${videoId}`} className="btn-secondary inline-flex">Mở bản xuất hiện tại</Link>

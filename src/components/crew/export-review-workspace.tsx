@@ -15,9 +15,9 @@ export function ExportReviewWorkspace({ url, assetId, media }: ExportReviewProps
   const [image, setImage] = useState<EditorSceneMedia>();
   return <div className="film-desk">
     <div className="film-panels">
-      <EditorMediaBin media={media} onPreview={item => { video.current?.pause(); setImage(item); }} selected={image?.name} />
+      <EditorMediaBin media={media} onShowExport={() => setImage(undefined)} onPreview={item => { video.current?.pause(); setImage(item); }} selected={image?.name} />
       <section aria-label="Xem bản xuất" className="film-panel">
-        <h2 className="film-panel-title"><Film size={15} />{image ? "Ảnh nguồn" : "Bản xuất đã dựng"}</h2>
+        <h2 className="film-panel-title"><Film size={15} />{image ? "Tệp đính kèm của video" : "Bản xuất đã dựng"}</h2>
         <video hidden={Boolean(image)} ref={video} controls preload="metadata" src={url} className="film-player"
           onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
           onTimeUpdate={event => setPosition(event.currentTarget.currentTime)} />
