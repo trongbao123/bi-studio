@@ -19,6 +19,7 @@ describe("productionStage", () => {
     const steps = { video: { state: "run", log: [] } };
     expect(productionStage({ ...queued, status: "ready", uploadStatus: "failed", steps }).label).toBe("Lỗi đăng video");
     expect(productionStage({ ...queued, status: "awaiting_approval", steps }).label).toBe("Chờ duyệt");
+    expect(productionStage({ ...queued, status: "failed", waiting: true, steps }).label).toBe("Chờ duyệt");
   });
 });
 

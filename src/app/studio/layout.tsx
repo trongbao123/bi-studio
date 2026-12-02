@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { StudioNavigation } from "@/components/crew/studio-nav";
 
+/** Provide local navigation for Studio pages inside the main app shell. */
 export default function StudioLayout({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-5 lg:grid-cols-[10.25rem_minmax(0,1fr)] lg:gap-7">

@@ -19,6 +19,7 @@ const WORKSPACE_LINKS = [
   { href: "/studio/workflow", label: "Quy trình", icon: Settings2 },
 ];
 
+/** Mark the active Studio route and keep links usable during URL resolution. */
 export function StudioNavigation({ pending = false }: { pending?: boolean }) {
   return pending ? <StudioLinks pathname="" /> : <CurrentStudioLinks />;
 }

@@ -8,6 +8,7 @@ import { normalizeProgress, type Part } from "@/lib/flow/progress";
 
 const PRODUCTION_PREVIEW_LIMIT = 12;
 export const STUDIO_PAGE_SIZE = 24;
+const MAX_STUDIO_PAGE = 10_000;
 
 const STAGE_LABELS: Record<NodeId, string> = {
   trigger: "Khởi động",
@@ -29,12 +30,13 @@ const VIDEO_LABELS: Record<Video["status"], string> = {
   held: "Giữ lại để xử lý",
 };
 
-type ProductionStageInput = Pick<Video, "status" | "uploadStatus"> & { steps: unknown; historyFinishPending?: boolean };
+type ProductionStageInput = Pick<Video, "status" | "uploadStatus"> & { steps: unknown; historyFinishPending?: boolean; waiting?: boolean };
 
 /** Describe the latest recorded running step without synthesizing whole-film completion. */
-export function productionStage({ status, uploadStatus, steps, historyFinishPending }: ProductionStageInput): { label: string; progress: Part | null } {
+export function productionStage({ status, uploadStatus, steps, historyFinishPending, waiting }: ProductionStageInput): { label: string; progress: Part | null } {
   if (uploadStatus === "failed") return { label: "Lỗi đăng video", progress: null };
   if (uploadStatus === "uploading") return { label: "Đang đăng video", progress: null };
+  if (waiting) return { label: VIDEO_LABELS.awaiting_approval, progress: null };
   if (status !== "rendering") return { label: VIDEO_LABELS[status], progress: null };
   if (historyFinishPending) return { label: "Hoàn tất ảnh bìa & ghi công", progress: null };
   const recordedSteps = normalizeProgress({ steps }).steps;
@@ -96,6 +98,7 @@ async function productionSummary(channel: string | null) {
 async function productionFilms(channel: string | null) {
   return db().select({
     ...filmFields,
+    waiting: sql<boolean>`coalesce(${waitingForApproval()}, false)`,
     steps: sql<unknown>`${videos.progress}->'steps'`,
     historyFinishPending: sql<boolean>`coalesce(${videos.meta}->>'historyFinishPending' = 'true', false)`,
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
@@ -128,7 +131,7 @@ export async function studioProduction(channel: string | null) {
 /** Clamp pagination input before using it as an offset. */
 export function studioPage(value: string | string[] | undefined): number {
   const page = typeof value === "string" ? Number(value) : 1;
-  return Number.isSafeInteger(page) && page > 0 && page <= Math.floor(Number.MAX_SAFE_INTEGER / STUDIO_PAGE_SIZE) ? page : 1;
+  return Number.isSafeInteger(page) && page > 0 && page <= MAX_STUDIO_PAGE ? page : 1;
 }
 
 /** List only unpublished reviewable rows with their exact reviewed asset identities. */

@@ -8,6 +8,7 @@ import type { VideoWithQc } from "@/lib/crew/queries";
 
 type ReviewContext = { projectTitle: string; channelLabel: string; waiting: boolean };
 
+/** Submit owner decisions against the exact export shown in the row. */
 export function ApprovalRow({ video, context }: { video: VideoWithQc; context?: ReviewContext }) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});

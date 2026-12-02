@@ -7,6 +7,7 @@ import { STUDIO_PAGE_SIZE, studioMediaAssets, studioPage, studioScriptAssets } f
 
 export const metadata: Metadata = { title: "Thư viện sản xuất" };
 
+/** Browse the stored media and scripts of the selected channel. */
 export default function StudioAssetsPage({ searchParams }: PageProps<"/studio/assets">) {
   return (
     <div className="space-y-6">
