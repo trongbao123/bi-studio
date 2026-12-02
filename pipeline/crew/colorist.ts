@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { cliReady, CliProvider } from "@/lib/ai/cli";
+import { CliProvider, geminiCliConfigured } from "@/lib/ai/cli";
 import type { Route } from "@/lib/ai/routing";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { CHANNEL_STYLE, type ChannelId } from "@/lib/crew/channel-style";
@@ -46,9 +46,9 @@ type ColoristInput = { frames: CrewFrame[]; edl: Edl; channel: ChannelId; routes
 
 /** Review frames in bounded batches with Gemini CLI OAuth, preserving existing grades on failure. */
 export async function runColorist({ frames, edl, channel, routes }: ColoristInput): Promise<Edl> {
-  const credentials = process.env.GEMINI_OAUTH_CREDS;
+  const credentials = process.env.GEMINI_OAUTH_CREDS ?? "";
   const imageRoutes = routes.filter((route) => route.provider === "gemini-cli");
-  if (!credentials || !cliReady("gemini") || !imageRoutes.length || !frames.length) return edl;
+  if (!geminiCliConfigured() || !imageRoutes.length || !frames.length) return edl;
 
   const work = await mkdtemp(path.join(os.tmpdir(), "crew-colorist-"));
   const gradeByShot = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));

@@ -26,7 +26,19 @@ const PASS_ENV = ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "SSL_CERT_FILE", "NO
 /** CLI có trong PATH không (Windows không hỗ trợ — chỉ dùng trên runner Linux). */
 export function cliReady(kind: CliKind) {
   if (process.platform === "win32") return false;
+  if (kind === "gemini" && antigravityBinary()) return true;
   return (process.env.PATH ?? "").split(path.delimiter).some((dir) => dir && existsSync(path.join(dir, kind)));
+}
+
+/** The worker opts into its own signed-in Antigravity profile via an absolute CLI path. */
+export function antigravityBinary(): string | undefined {
+  const binary = process.env.MATON_AGY_BIN;
+  if (binary && path.isAbsolute(binary) && existsSync(binary)) return binary;
+  return undefined;
+}
+
+export function geminiCliConfigured(): boolean {
+  return Boolean(antigravityBinary() || (process.env.GEMINI_OAUTH_CREDS && cliReady("gemini")));
 }
 
 export function baseEnv(home: string): Record<string, string> {
@@ -35,7 +47,7 @@ export function baseEnv(home: string): Record<string, string> {
   return env;
 }
 
-export type Command = { bin: CliKind; args: string[]; env: Record<string, string>; stdin: string; outFile?: string };
+export type Command = { bin: string; args: string[]; env: Record<string, string>; stdin: string; outFile?: string };
 
 type CliMediaFiles = string | readonly string[];
 
@@ -105,14 +117,38 @@ export function buildCommand(kind: CliKind, o: { home: string; model: string; sy
   };
 }
 
+type AntigravityRequest = { binary: string; model: string; system: string; prompt: string };
+
+/** Keep account credentials in the runner keyring and exclude API keys from the child process. */
+export function buildAntigravityCommand({ binary, model, system, prompt }: AntigravityRequest): Command {
+  const env = baseEnv(os.homedir());
+  for (const key of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) {
+    if (process.env[key]) env[key] = process.env[key]!;
+  }
+  const settings = JSON.stringify({
+    permissions: { deny: ["command(*)", "unsandboxed(*)", "mcp(*)", "write_file(*)", "read_url(*)", "execute_url(*)"] },
+  });
+  return {
+    bin: binary,
+    args: [
+      "--mode", "plan", "--disable-slash-commands", "--settings", settings,
+      "--output-format", "text", "--print-timeout", "10m",
+      ...(model ? ["--model", model] : []),
+      "-p", `${system}\n\n${prompt}`,
+    ],
+    env,
+    stdin: "",
+  };
+}
+
 /** Chuẩn bị thư mục tạm: file đăng nhập cho từng CLI. */
-async function prepareHome(kind: CliKind, cred: string, system: string) {
+async function prepareHome(kind: CliKind, cred: string, system: string, useNativeAccount = false) {
   const home = await mkdtemp(path.join(os.tmpdir(), `ai-${kind}-`));
   if (kind === "codex") {
     await mkdir(path.join(home, ".codex"), { recursive: true });
     await writeFile(path.join(home, ".codex", "auth.json"), cred, { mode: 0o600 });
   }
-  if (kind === "gemini") {
+  if (kind === "gemini" && !useNativeAccount) {
     const dir = path.join(home, ".gemini");
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "oauth_creds.json"), cred, { mode: 0o600 });
@@ -224,7 +260,8 @@ export class CliProvider implements TextProvider {
    * tạm của phiên để CLI đọc trong workspace riêng. Hai CLI còn lại giữ prompt văn bản.
    */
   async generateText(req: TextRequest, files?: CliMediaFiles): Promise<string> {
-    const home = await prepareHome(this.kind, this.cred, req.system);
+    const antigravity = this.kind === "gemini" ? antigravityBinary() : undefined;
+    const home = await prepareHome(this.kind, this.cred, req.system, Boolean(antigravity));
     try {
       const work = path.join(home, "work");
       await mkdir(work, { recursive: true });
@@ -238,14 +275,22 @@ export class CliProvider implements TextProvider {
         }
         references = localFiles;
       }
-      const cmd = buildCommand(this.kind, { home, model: this.model, system: req.system, prompt: attachFileReference(this.kind, req.prompt, references), cheap: req.tier === "cheap" });
+      const prompt = attachFileReference(this.kind, req.prompt, references);
+      const cmd = antigravity
+        ? buildAntigravityCommand({ binary: antigravity, model: this.model, system: req.system, prompt })
+        : buildCommand(this.kind, { home, model: this.model, system: req.system, prompt, cheap: req.tier === "cheap" });
       if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = this.cred;
       const res = await run(cmd, work);
       const last = cmd.outFile ? await readFile(cmd.outFile, "utf8").catch(() => "") : undefined;
       let out: ReturnType<typeof parseOutput>;
       try {
-        if (res.code !== 0 && !last && !lastJson(res.stdout)) throw classify(this.kind, `${res.stderr}\n${res.stdout}`.trim().slice(-600));
-        out = parseOutput(this.kind, res.stdout, last);
+        if (antigravity) {
+          if (res.code !== 0) throw classify(this.kind, res.stderr);
+          out = { text: res.stdout.trim(), model: this.model || "antigravity" };
+        } else {
+          if (res.code !== 0 && !last && !lastJson(res.stdout)) throw classify(this.kind, `${res.stderr}\n${res.stdout}`.trim().slice(-600));
+          out = parseOutput(this.kind, res.stdout, last);
+        }
       } catch (e) {
         // Hết lượt gói → ghi lại để trang Hạn mức AI hiện "chạm giới hạn".
         if (e instanceof QuotaExhaustedError) void recordUsage(`${this.model || this.kind} (gói)`, true);

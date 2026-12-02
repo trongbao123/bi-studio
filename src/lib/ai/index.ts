@@ -5,8 +5,8 @@ import { AnthropicProvider } from "./anthropic";
 import { GeminiProvider, QuotaExhaustedError } from "./gemini";
 import { OpenAIProvider } from "./openai";
 import { OpenRouterProvider } from "./openrouter";
-import { CliProvider, cliReady, type CliKind } from "./cli";
-import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
+import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
+import { accountGeminiRoutes, DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 
@@ -19,7 +19,10 @@ export const GEMINI_QUALITY = list(process.env.GEMINI_MODELS, "gemini-3.8-flash,
 const GEMINI_CHEAP = list(process.env.GEMINI_CHEAP_MODELS, "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it,gemini-3-flash-preview");
 
 const infoOf = (p: ProviderId) => PROVIDERS.find((x) => x.id === p)!;
-const keyOf = (p: ProviderId) => process.env[infoOf(p).env];
+function keyOf(provider: ProviderId): string | undefined {
+  if (provider === "gemini-cli" && antigravityBinary()) return "antigravity-account";
+  return process.env[infoOf(provider).env];
+}
 
 /** Nhà cung cấp nào đã có key / đăng nhập gói (để hiện trên giao diện). */
 export function availableProviders(): ProviderId[] {
@@ -84,9 +87,9 @@ class RouterProvider implements TextProvider {
   lastModel?: string;
 
   private async chainFor(req: TextRequest): Promise<Route[]> {
-    if (req.routes?.length) return req.routes.filter((r) => canRun(r.provider));
     const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
-    return (await loadRouting())[task].filter((r) => canRun(r.provider));
+    const configured = req.routes?.length ? req.routes : (await loadRouting())[task];
+    return accountGeminiRoutes(configured).filter((route) => canRun(route.provider));
   }
 
   private async run<T>(req: TextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {

@@ -54,7 +54,7 @@ let thresholdsCache: { at: number; value: QcThresholds } | null = null;
  */
 export async function loadQcThresholds(fresh = false): Promise<QcThresholds> {
   if (!fresh && thresholdsCache && Date.now() - thresholdsCache.at < QC_THRESHOLDS_CACHE_MS) return thresholdsCache.value;
-  if (!process.env.DATABASE_URL) return DEFAULT_QC_THRESHOLDS;
+  if (!process.env.DB_URL && !process.env.DATABASE_URL) return DEFAULT_QC_THRESHOLDS;
   let rows: { value: unknown }[];
   try {
     rows = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, QC_THRESHOLDS_KEY));

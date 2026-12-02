@@ -1,7 +1,7 @@
 // QC chấm bản proxy theo cửa sổ qua Gemini CLI bằng tài khoản Google đã cấu hình.
 import { QC_CRITERIA, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import { loadSecrets } from "@/lib/secrets";
-import { cliReady, CliProvider, extractJson } from "./cli";
+import { CliProvider, extractJson, geminiCliConfigured } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
 import type { Route } from "./routing";
 
@@ -130,10 +130,9 @@ function toVerdict(raw: unknown, window: QcWindow): QcWindowVerdict {
 
 /** Gemini CLI (gói Google AI Pro): đọc file video qua tham chiếu `@<path>` (xem `attachFileReference` ở `cli.ts`). */
 export async function defaultGeminiCli(route: Route, review: VideoReviewInput): Promise<unknown> {
-  if (!cliReady("gemini")) throw new RouteUnavailableError("Máy này không chạy được Gemini CLI (không có CLI trong PATH — chỉ chạy ở GitHub Actions).");
   await loadSecrets();
-  const cred = process.env.GEMINI_OAUTH_CREDS;
-  if (!cred) throw new RouteUnavailableError("Chưa đăng nhập Gemini CLI (gói Google AI Pro) — thiếu GEMINI_OAUTH_CREDS.");
+  if (!geminiCliConfigured()) throw new RouteUnavailableError("Cần Antigravity đã đăng nhập hoặc Gemini CLI với OAuth hợp lệ trên runner.");
+  const cred = process.env.GEMINI_OAUTH_CREDS ?? "";
   const provider = new CliProvider("gemini", cred, route.model);
   const text = await provider.generateText({ system: REVIEW_SYSTEM, prompt: buildReviewPrompt(review.context, review.window), tier: "quality" }, [review.proxy]);
   return extractJson(text);

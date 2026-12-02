@@ -10,7 +10,7 @@ import { PROVIDERS, type ProviderId, type Route } from "@/lib/ai/routing";
 import type { CrewRoleId } from "@/lib/crew/roster";
 
 const BRAND_BY_PROVIDER: Record<ProviderId, BrandId> = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.brand])) as Record<ProviderId, BrandId>;
-const PROVIDER_OPTIONS = PROVIDERS.map((p) => ({ value: p.id, label: p.label }));
+const PROVIDER_OPTIONS = PROVIDERS.filter(({ id }) => id !== "gemini").map((p) => ({ value: p.id, label: p.label }));
 /** Chuỗi AI của một vai tối đa bấy nhiêu nấc dự phòng — đủ cho chính + vài dự phòng, giống `AiRoutingEditor`. */
 const MAX_ROUTES = 6;
 const DEFAULT_MODEL_LABEL = "(mặc định)";

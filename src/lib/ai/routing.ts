@@ -9,9 +9,9 @@ export type Routing = Record<AiTask, Route[]>;
 
 export const TASKS: { id: AiTask; label: string; note: string }[] = [
   { id: "story", label: "Viết truyện", note: "Story bible, dàn ý, viết chương — văn hay nhất: Claude" },
-  { id: "summary", label: "Tóm tắt chương", note: "Việc nhẹ — Gemini API free cho đỡ lượt của Claude/ChatGPT" },
+  { id: "summary", label: "Tóm tắt chương", note: "Việc nhẹ — Gemini CLI qua gói Google" },
   { id: "meta", label: "Tiêu đề / mô tả YouTube", note: "Ngắn nhưng quyết định lượt bấm — ChatGPT / Claude" },
-  { id: "scenes", label: "Prompt ảnh", note: "Prompt tiếng Anh nhiều cảnh — Gemini API free" },
+  { id: "scenes", label: "Prompt ảnh", note: "Prompt tiếng Anh nhiều cảnh — Gemini CLI" },
 ];
 
 export type ProviderInfo = { id: ProviderId; label: string; env: string; models: string[]; brand: "claude" | "openai" | "gemini"; cli?: string; note?: string };
@@ -26,7 +26,7 @@ export const PROVIDERS: ProviderInfo[] = [
     models: [],
     brand: "gemini",
     cli: "gemini",
-    note: "Google đã ngừng cho tài khoản cá nhân dùng Gemini CLI (chỉ còn qua Antigravity) — Gemini chạy bằng Gemini API free.",
+    note: "Tài khoản cá nhân chạy qua Antigravity CLI đã đăng nhập trên runner.",
   },
   { id: "anthropic", label: "Claude API", env: "ANTHROPIC_API_KEY", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"], brand: "claude" },
   { id: "openai", label: "ChatGPT API", env: "OPENAI_API_KEY", models: ["gpt-5", "gpt-5-mini", "gpt-5-nano"], brand: "openai" },
@@ -56,12 +56,6 @@ export const isCli = (p: ProviderId) => Boolean(PROVIDERS.find((x) => x.id === p
 const ALL = PROVIDERS.map((p) => p.id);
 const r = (provider: ProviderId, model = ""): Route => ({ provider, model });
 
-/**
- * Mặc định: gói Pro/Plus (CLI, không tốn credit) đứng trước, chia việc cho đỡ hết lượt một gói —
- * truyện cho Claude, tiêu đề/mô tả cho ChatGPT, việc nhẹ (tóm tắt, prompt ảnh) cho Gemini API free.
- * Gemini CLI không nằm trong mặc định: Google đã ngừng cho tài khoản cá nhân dùng (IneligibleTierError UNSUPPORTED_CLIENT).
- * Gemini API để trống model = tự chọn theo hạng việc (quality / cheap). AI chưa có key / không chạy được ở nơi này thì tự bỏ qua.
- */
 /** Model rẻ nhất của từng gói — mặc định dùng cho mọi việc để đỡ hết lượt gói (người dùng chọn). */
 export const PLAN_MODEL = { claude: "haiku", codex: "gpt-6-luna" } as const;
 
@@ -71,11 +65,16 @@ export function defaultRouting(): Routing {
   return {
     // Viết chương bằng Haiku của gói (rẻ hạn mức nhất); Sonnet chỉ dự phòng khi Haiku lỗi.
     // OpenRouter (Gemma free) ngay sau 2 route Claude: dự phòng khi hết lượt gói Pro, trước khi đụng ChatGPT/API trả phí.
-    story: [claude, r("claude-cli", "sonnet"), r("openrouter"), codex, r("anthropic", "claude-opus-5-5"), r("openai", "gpt-5"), r("gemini")],
-    meta: [codex, claude, r("anthropic", "claude-sonnet-5-5"), r("openai", "gpt-5"), r("gemini")],
-    summary: [r("gemini"), codex, claude, r("openai", "gpt-5-nano"), r("anthropic", "claude-haiku-5-5")],
-    scenes: [r("gemini"), codex, claude, r("openai", "gpt-5-mini"), r("anthropic", "claude-haiku-5-5")],
+    story: [claude, r("claude-cli", "sonnet"), r("openrouter"), codex, r("anthropic", "claude-opus-5-5"), r("openai", "gpt-5"), r("gemini-cli")],
+    meta: [codex, claude, r("anthropic", "claude-sonnet-5-5"), r("openai", "gpt-5"), r("gemini-cli")],
+    summary: [r("gemini-cli"), codex, claude, r("openai", "gpt-5-nano"), r("anthropic", "claude-haiku-5-5")],
+    scenes: [r("gemini-cli"), codex, claude, r("openai", "gpt-5-mini"), r("anthropic", "claude-haiku-5-5")],
   };
+}
+
+/** Saved Gemini text API routes are migrated to the account CLI, preserving route priority. */
+export function accountGeminiRoutes(routes: Route[]): Route[] {
+  return normalizeRouteList(routes.map((route) => route.provider === "gemini" ? { ...route, provider: "gemini-cli" } : route));
 }
 
 /** Đưa một AI lên đầu chuỗi của một việc (đổi nhanh trên màn flow); bỏ bản trùng, giữ các AI còn lại làm dự phòng. */

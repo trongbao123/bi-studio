@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
+import { buildAntigravityCommand, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
 
 const o = { home: "/tmp/h", model: "", system: "SYS", prompt: "PROMPT", cheap: false };
@@ -91,4 +91,16 @@ describe("extractJson / lastJson", () => {
     expect(lastJson('log\n{"x":1}')).toEqual({ x: 1 });
     expect(lastJson("rỗng")).toBeNull();
   });
+});
+
+
+it("Antigravity dùng phiên runner và không nhận API key hay mật khẩu DB", () => {
+  Object.assign(process.env, { GEMINI_API_KEY: "api-key", DB_URL: "db-url" });
+  const command = buildAntigravityCommand({ binary: "/runner/agy", model: "", system: "QC", prompt: "@media-0.mp4" });
+  expect(command.bin).toBe("/runner/agy");
+  expect(command.args).toContain("QC\n\n@media-0.mp4");
+  expect(command.args).toContain("plan");
+  expect(command.args).not.toContain("--dangerously-skip-permissions");
+  expect(command.env.GEMINI_API_KEY).toBeUndefined();
+  expect(command.env.DB_URL).toBeUndefined();
 });

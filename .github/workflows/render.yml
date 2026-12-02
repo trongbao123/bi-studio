@@ -59,6 +59,7 @@ jobs:
           CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
           GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
           GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
+          MATON_AGY_BIN: ${{ vars.MATON_AGY_BIN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IVOI_API_KEY: ${{ secrets.IVOI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

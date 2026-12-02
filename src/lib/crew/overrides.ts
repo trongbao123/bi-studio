@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
-import { normalizeRouteList, PROVIDERS, type Route } from "@/lib/ai/routing";
+import { accountGeminiRoutes, normalizeRouteList, PROVIDERS, type Route } from "@/lib/ai/routing";
 import { CREW_ROLE_IDS, roleById, type CrewRoleId } from "./roster";
 
 /** Nhãn hiện ở thẻ Nhân sự AI cho vai không có chuỗi AI văn bản (vẽ ảnh/giọng đọc/code — xem TSDoc `CrewRole.models`). */
@@ -21,7 +21,7 @@ const ROLE_ID_SET = new Set<string>(CREW_ROLE_IDS);
 export function crewRoutes(id: CrewRoleId, overrides: CrewOverrides): Route[] {
   const override = overrides[id]?.models;
   const routes = override?.length ? override : roleById(id).models;
-  return normalizeRouteList(routes.map((route) => route.provider === "gemini" ? { ...route, provider: "gemini-cli" } : route));
+  return accountGeminiRoutes(routes);
 }
 
 /**
@@ -82,7 +82,7 @@ export function setCrewOverridesCache(value: CrewOverrides): void {
 export async function loadCrewOverrides(fresh = false): Promise<CrewOverrides> {
   if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
   let overrides: CrewOverrides = {};
-  if (process.env.DATABASE_URL) {
+  if (process.env.DB_URL || process.env.DATABASE_URL) {
     const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CREW_OVERRIDES_KEY)).catch(() => []);
     overrides = normalizeCrewOverrides(row?.value);
   }

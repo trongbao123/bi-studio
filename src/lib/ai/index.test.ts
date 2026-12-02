@@ -57,7 +57,7 @@ afterEach(() => {
   process.env = { ...savedEnv };
 });
 
-describe("RouterProvider com req.routes", () => {
+describe("RouterProvider routes", () => {
   it("AI đầu lỗi thường → chuyển AI kế tiếp trong routes, lastModel = model AI đã chạy", async () => {
     const { textProvider } = await import("./index");
     anthropicBehavior = async () => {
@@ -103,4 +103,15 @@ describe("RouterProvider com req.routes", () => {
     const out = await router.generateText({ system: "s", prompt: "p" });
     expect(["A", "B"]).toContain(out);
   });
+});
+
+it("route Gemini API cũ dùng AI dự phòng khi chưa đăng nhập CLI, dù có API key", async () => {
+  process.env.GEMINI_API_KEY = "legacy-key";
+  delete process.env.GEMINI_OAUTH_CREDS;
+  delete process.env.MATON_AGY_BIN;
+  const { textProvider } = await import("./index");
+  await expect(textProvider().generateText({
+    system: "s", prompt: "p",
+    routes: [{ provider: "gemini", model: "" }, { provider: "anthropic", model: "model-a" }],
+  })).resolves.toBe("A");
 });

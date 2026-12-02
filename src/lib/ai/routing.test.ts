@@ -2,17 +2,14 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_MODEL, defaultRouting, normalizeRouteList, normalizeRouting, PROVIDERS, promote } from "./routing";
 
 describe("defaultRouting", () => {
-  it("gói Pro/Plus (CLI) đứng trước API: truyện Claude, meta ChatGPT, việc nhẹ Gemini API free", () => {
+  it("gói Pro/Plus (CLI) đứng trước API: truyện Claude, meta ChatGPT, việc nhẹ Gemini CLI", () => {
     const d = defaultRouting();
     expect(d.story[0]).toEqual({ provider: "claude-cli", model: "haiku" });
     expect(d.story[1]).toEqual({ provider: "claude-cli", model: "sonnet" });
     expect(d.meta[0]).toEqual({ provider: "codex-cli", model: "gpt-6-luna" });
-    expect(d.summary[0].provider).toBe("gemini");
-    expect(d.scenes[0].provider).toBe("gemini");
-    // Gemini CLI bị Google chặn cho tài khoản cá nhân → không đưa vào mặc định.
-    for (const t of Object.values(d)) expect(t.some((x) => x.provider === "gemini-cli")).toBe(false);
-    // Gemini API free luôn còn trong chuỗi để không bao giờ kẹt khi hết lượt gói.
-    for (const t of Object.values(d)) expect(t.some((x) => x.provider === "gemini")).toBe(true);
+    expect(d.summary[0].provider).toBe("gemini-cli");
+    expect(d.scenes[0].provider).toBe("gemini-cli");
+    for (const routes of Object.values(d)) expect(routes.some((route) => route.provider === "gemini")).toBe(false);
   });
   it("truyện: OpenRouter (Gemma free) chèn ngay sau 2 route claude-cli, model rỗng = mặc định", () => {
     const { story } = defaultRouting();
@@ -43,9 +40,9 @@ describe("normalizeRouteList", () => {
 
 describe("promote", () => {
   it("đưa AI lên đầu, bỏ trùng, giữ AI khác làm dự phòng", () => {
-    const out = promote(defaultRouting(), "meta", { provider: "gemini", model: "" });
-    expect(out.meta[0]).toEqual({ provider: "gemini", model: "" });
-    expect(out.meta.filter((x) => x.provider === "gemini")).toHaveLength(1);
+    const out = promote(defaultRouting(), "meta", { provider: "gemini-cli", model: "" });
+    expect(out.meta[0]).toEqual({ provider: "gemini-cli", model: "" });
+    expect(out.meta.filter((x) => x.provider === "gemini-cli")).toHaveLength(1);
     expect(out.meta).toHaveLength(defaultRouting().meta.length);
     expect(out.story).toEqual(defaultRouting().story);
   });

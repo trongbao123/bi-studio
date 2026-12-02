@@ -35,7 +35,7 @@ export async function publishPolicy(channel: ChannelId, fresh = false): Promise<
 
 async function loadPublishPolicies(fresh: boolean): Promise<PublishPolicyByChannel> {
   if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
-  if (!process.env.DATABASE_URL) return {};
+  if (!process.env.DB_URL && !process.env.DATABASE_URL) return {};
   let rows: { value: unknown }[];
   try {
     rows = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, PUBLISH_POLICY_KEY));
