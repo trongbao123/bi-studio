@@ -28,7 +28,7 @@ async function StudioVideoEdit({ params }: Pick<PageProps<"/studio/edit/[videoId
   const source = video.source && { ...video.source, bundle: undefined };
 
   return (
-    <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href={`/videos/${videoId}`} className="text-sm text-muted hover:text-gold">← Chi tiết video</Link>
@@ -46,6 +46,6 @@ async function StudioVideoEdit({ params }: Pick<PageProps<"/studio/edit/[videoId
           <p className="text-sm text-muted">{video.assetId ? "Bản xuất này chưa có timeline gắn với tệp video." : "Video chưa có bản dựng để xem."}</p>
         </section>
       )}
-    </main>
+    </div>
   );
 }

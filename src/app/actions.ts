@@ -253,7 +253,7 @@ type ReviewedPublishRequest = { videoId: number; reviewedAssetId: number };
 /** Publish only the export the editor reviewed. */
 export async function publishReviewedVideoAction(request: ReviewedPublishRequest): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập để đăng bản dựng." };
-  if (!Number.isSafeInteger(request.videoId) || request.videoId < 1 ||
+  if (!request || !Number.isSafeInteger(request.videoId) || request.videoId < 1 ||
       !Number.isSafeInteger(request.reviewedAssetId) || request.reviewedAssetId < 1) {
     return { error: "Bản xuất được duyệt không hợp lệ." };
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, useTransition, type TransitionStartFunction } from "react";
 import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
 import { publishReviewedVideoAction } from "@/app/actions";
 import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
@@ -187,6 +187,40 @@ function AudioTools({ draft, source, apply }: AudioToolsProps) {
   );
 }
 
+type EditorInspectorProps = {
+  source: ManualSource;
+  draft: ReturnType<typeof applyEdlOperations>;
+  selectedShot?: ShotToolsProps["shot"];
+  selectedStyle?: ShotToolsProps["style"];
+  inspector: "shot" | "audio";
+  setInspector: (inspector: "shot" | "audio") => void;
+  apply: ShotToolsProps["apply"];
+  upload?: ShotToolsProps["upload"];
+};
+
+function EditorInspector({ source, draft, selectedShot, selectedStyle, inspector, setInspector, apply, upload }: EditorInspectorProps) {
+  return (
+        <aside aria-label="Công cụ dựng" className="glass min-w-0 space-y-3 rounded-xl p-3">
+          <div className="flex gap-2" role="group" aria-label="Chọn công cụ dựng">
+            <button type="button" aria-pressed={inspector === "shot"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("shot")}>Cảnh</button>
+            <button type="button" aria-pressed={inspector === "audio"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("audio")}>Âm thanh</button>
+          </div>
+          {inspector === "shot" && selectedShot && selectedStyle && <ShotTools shot={selectedShot} style={selectedStyle} source={source} apply={apply} upload={upload} />}
+          {inspector === "shot" && draft.edl.coldOpen.seconds > 0 && (
+            <form className="flex flex-wrap items-end gap-2" action={(form) => apply({ type: "setColdOpen", shotIds: form.getAll("shot").map(String) })}>
+              <label className="grid gap-1 text-xs">Cảnh mở đầu ({draft.edl.coldOpen.seconds.toFixed(1)}s)
+                <select multiple className="input" name="shot" defaultValue={draft.edl.coldOpen.shotIds} size={COLD_OPEN_ROWS}>
+                  {source.shots.map((shot) => <option key={shot.id} value={shot.id}>{shot.id} · {shot.start.toFixed(1)}s</option>)}
+                </select>
+              </label>
+              <button type="submit" className="btn-secondary">Áp dụng mở đầu</button>
+            </form>
+          )}
+          {inspector === "audio" && <AudioTools draft={draft} source={source} apply={apply} />}
+        </aside>
+  );
+}
+
 type TimelineBoardProps = {
   source: ManualSource;
   draft: ReturnType<typeof applyEdlOperations>;
@@ -246,6 +280,43 @@ function TimelineBoard({ source, draft, url, playhead, selectedShotId, onSeek, o
           </div>
         </div>
       </section>
+  );
+}
+
+type EditorActionsProps = {
+  videoId: number;
+  assetId: number;
+  history: EditHistory;
+  setHistory: (update: (previous: EditHistory) => EditHistory) => void;
+  canRender: boolean;
+  canPublish: boolean;
+  pending: boolean;
+  startTransition: TransitionStartFunction;
+  setMessage: (message: string) => void;
+};
+
+function EditorActions({ videoId, assetId, history, setHistory, canRender, canPublish, pending, startTransition, setMessage }: EditorActionsProps) {
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1, error: undefined }))}>Hoàn tác</button>
+        <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1, error: undefined }))}>Làm lại</button>
+        <button type="button" className="btn-primary" disabled={pending} onClick={() => startTransition(async () => {
+          const result = await saveEdlDraft(videoId, { sourceAssetId: assetId, ops: history.ops.slice(0, history.cursor) });
+          setMessage("error" in result ? result.error : "Đã lưu nháp.");
+        })}>Lưu nháp</button>
+        {canRender && <button type="button" className="btn-secondary" disabled={pending || history.cursor === 0} onClick={() => startTransition(async () => {
+          const result = await queueManualEdlRender(videoId, { sourceAssetId: assetId, ops: history.ops.slice(0, history.cursor) });
+          setMessage("error" in result ? result.error : "Đã xếp lượt dựng lại.");
+        })}>Dựng lại</button>}
+        {canPublish && <button type="button" className="btn-secondary" disabled={pending || history.cursor > 0} onClick={() => startTransition(async () => {
+          const result = await publishReviewedVideoAction({ videoId, reviewedAssetId: assetId });
+          setMessage(result.error ?? ("ok" in result ? result.ok : undefined) ?? "Đã xếp lượt đăng.");
+        })}>Đăng bản đã dựng</button>}
+      </div>
+      {canPublish && history.cursor > 0 && <p className="text-xs text-muted">Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.</p>}
+      {!canRender && <p className="text-xs text-muted">Bản xuất này chỉ hỗ trợ xem và lưu nháp.</p>}
+    </>
   );
 }
 
@@ -327,46 +398,14 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
           </div>
           <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
         </section>
-        <aside aria-label="Công cụ dựng" className="glass min-w-0 space-y-3 rounded-xl p-3">
-          <div className="flex gap-2" role="group" aria-label="Chọn công cụ dựng">
-            <button type="button" aria-pressed={inspector === "shot"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("shot")}>Cảnh</button>
-            <button type="button" aria-pressed={inspector === "audio"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("audio")}>Âm thanh</button>
-          </div>
-          {inspector === "shot" && selectedShot && selectedStyle && <ShotTools shot={selectedShot} style={selectedStyle} source={source} apply={apply} upload={canRender && !pending ? upload : undefined} />}
-          {inspector === "shot" && draft.edl.coldOpen.seconds > 0 && (
-            <form className="flex flex-wrap items-end gap-2" action={(form) => apply({ type: "setColdOpen", shotIds: form.getAll("shot").map(String) })}>
-              <label className="grid gap-1 text-xs">Cảnh mở đầu ({draft.edl.coldOpen.seconds.toFixed(1)}s)
-                <select multiple className="input" name="shot" defaultValue={draft.edl.coldOpen.shotIds} size={COLD_OPEN_ROWS}>
-                  {source.shots.map((shot) => <option key={shot.id} value={shot.id}>{shot.id} · {shot.start.toFixed(1)}s</option>)}
-                </select>
-              </label>
-              <button type="submit" className="btn-secondary">Áp dụng mở đầu</button>
-            </form>
-          )}
-          {inspector === "audio" && <AudioTools draft={draft} source={source} apply={apply} />}
-        </aside>
+        <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
+          inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
       </div>
       <TimelineBoard source={source} draft={draft} url={url} playhead={playhead} selectedShotId={selectedShotId}
         onSeek={seekTo} onShot={(id) => { setSelected(id); setInspector("shot"); }}
         onAudio={() => setInspector("audio")} />
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1, error: undefined }))}>Hoàn tác</button>
-        <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1, error: undefined }))}>Làm lại</button>
-        <button type="button" className="btn-primary" disabled={pending} onClick={() => startTransition(async () => {
-          const result = await saveEdlDraft(videoId, { sourceAssetId: source.assetId, ops: history.ops.slice(0, history.cursor) });
-          setMessage("error" in result ? result.error : "Đã lưu nháp.");
-        })}>Lưu nháp</button>
-        {canRender && <button type="button" className="btn-secondary" disabled={pending || history.cursor === 0} onClick={() => startTransition(async () => {
-          const result = await queueManualEdlRender(videoId, { sourceAssetId: source.assetId, ops: history.ops.slice(0, history.cursor) });
-          setMessage("error" in result ? result.error : "Đã xếp lượt dựng lại.");
-        })}>Dựng lại</button>}
-        {canPublish && <button type="button" className="btn-secondary" disabled={pending || history.cursor > 0} onClick={() => startTransition(async () => {
-          const result = await publishReviewedVideoAction({ videoId, reviewedAssetId: source.assetId });
-          setMessage(result.error ?? ("ok" in result ? result.ok : undefined) ?? "Đã xếp lượt đăng.");
-        })}>Đăng bản đã dựng</button>}
-      </div>
-      {canPublish && history.cursor > 0 && <p className="text-xs text-muted">Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.</p>}
-      {!canRender && <p className="text-xs text-muted">Bản xuất này chỉ hỗ trợ xem và lưu nháp.</p>}
+      <EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
+        canRender={canRender} canPublish={canPublish} pending={pending} startTransition={startTransition} setMessage={setMessage} />
       {(history.error || message) && <p role="status" className="text-sm">{history.error || message}</p>}
     </div>
   );

@@ -18,7 +18,12 @@ export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishR
       reviewedAssetId === undefined ? undefined : sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`,
     ))
     .returning({ id: videos.id });
-  if (!claimed.length) throw new Error("Không đăng được. Bản xuất có thể đã đổi hoặc video đang được xử lý.");
+  if (!claimed.length) {
+    const reason = reviewedAssetId === undefined
+      ? "Không đăng được: video chưa render xong, đang đăng, hoặc đã có trên YouTube."
+      : "Không đăng được. Bản xuất có thể đã đổi hoặc video đang được xử lý.";
+    throw new Error(reason);
+  }
   const fail = (msg: string) => db().update(videos).set({ uploadStatus: "failed", uploadError: msg }).where(eq(videos.id, videoId));
   try {
     if (!(await dispatchPublish(videoId))) {
