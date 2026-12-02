@@ -91,5 +91,7 @@ export async function loadManualEditorVideo(videoId: number) {
   const storedDraft = draftSchema.safeParse(settings.find(({ key }) => key === draftSetting)?.value);
   const draft = storedDraft.success && storedDraft.data.sourceAssetId === source?.assetId ? storedDraft.data : null;
   const { meta, ...summary } = video;
-  return { ...summary, assetId, source, draft, manualEditLease: meta?.manualEditLease };
+  const lease = meta?.manualEditLease;
+  const leaseExpired = Boolean(lease && lease.expiresAt <= Date.now());
+  return { ...summary, assetId, source, draft, leaseExpired };
 }
