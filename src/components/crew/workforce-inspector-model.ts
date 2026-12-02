@@ -63,11 +63,11 @@ export function inspectorWidth(value: string | null): number {
   return Math.min(INSPECTOR_WIDTH.maximum, Math.max(INSPECTOR_WIDTH.minimum, Number(value)));
 }
 
-type WorkforceEntry = { id: CrewRoleId; currentJob?: { id: number }; issueRunId?: number };
+type WorkforceEntry = { id: CrewRoleId; currentJob?: { id: number }; issueRunId?: number; latestRecordedRunId?: number };
 
-/** Select the observed active attempt first, or the recorded issue when the role is idle. */
+/** Select the observed active attempt first, or the latest recorded terminal attempt when the role is idle. */
 export function workforceEntryHref(query: InspectorQuery, row: WorkforceEntry): string {
-  const runId = row.currentJob?.id ?? row.issueRunId;
+  const runId = row.currentJob?.id ?? row.latestRecordedRunId ?? row.issueRunId;
   return inspectorHref(query, { role: row.id, tab: runId === undefined ? "overview" : "execution", runId });
 }
 

@@ -32,7 +32,7 @@ export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew
 
 async function Roster({ searchParams }: { searchParams: PageProps<"/studio/crew">["searchParams"] }) {
   await connection();
-  const [{ runningByRole, weeklyByRole, longestRole, outcomeByRole, queuedByRole, runningTotal, blockedVideoCount, liveRuns, liveTruncated }, overrides, params] = await Promise.all([
+  const [{ runningByRole, weeklyByRole, longestRole, latestRunIdByRole, outcomeByRole, queuedByRole, runningTotal, blockedVideoCount, liveRuns, liveTruncated }, overrides, params] = await Promise.all([
     workforceExecutionOverview(),
     readWorkforceOverrides(),
     searchParams,
@@ -51,6 +51,7 @@ async function Roster({ searchParams }: { searchParams: PageProps<"/studio/crew"
       primaryAi: crewRoutes(id, overrides).length ? primaryRouteLabel(id, overrides) : "Công cụ chuyên dụng",
       fallbackAi: fallback ? fallbackRouteLabel(fallback) : null,
       active: running !== undefined,
+      latestRecordedRunId: latestRunIdByRole.get(id),
       queued: queuedByRole.get(id) ?? 0,
       failed7d: outcome?.failed7d ?? 0,
       issueRunId: latestOutcome === "returned" || latestOutcome === "failed" ? outcome?.id : undefined,

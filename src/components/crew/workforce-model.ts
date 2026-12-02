@@ -16,6 +16,7 @@ export type WorkforceRow = {
   bottleneck: boolean;
   issue?: "failed" | "returned";
   issueRunId?: number;
+  latestRecordedRunId?: number;
   averageSeconds?: number | null;
   successes?: number;
   attempts?: number;
@@ -131,14 +132,19 @@ export function defaultWorkforceRun(rows: readonly WorkforceRow[]): { roleId: Cr
 }
 
 type ImageRunProgress = {
+  attemptId: number;
+  snapshot: unknown;
   runUrl: string | null;
   videoRunUrl: string | null;
   step: unknown;
 };
 
-/** A running image attempt can show the image step only when the caller establishes exclusive ownership of the recorded workflow. */
-export function observedImageRunPercent({ runUrl, videoRunUrl, step }: ImageRunProgress): number | null {
+/** A running image attempt can show the image step only when the snapshot written with the counters identifies that exact attempt. */
+export function observedImageRunPercent({ attemptId, snapshot, runUrl, videoRunUrl, step }: ImageRunProgress): number | null {
   if (!runUrl || runUrl !== videoRunUrl || !step || typeof step !== "object") return null;
+  if (!snapshot || typeof snapshot !== "object") return null;
+  const origin = snapshot as { runUrl?: unknown; imageJobId?: unknown };
+  if (origin.runUrl !== runUrl || origin.imageJobId !== attemptId) return null;
   const { state, long, short } = step as { state?: unknown; long?: unknown; short?: unknown };
   if (state !== "run") return null;
 
