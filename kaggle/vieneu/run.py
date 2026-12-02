@@ -6,7 +6,11 @@ Ra (/kaggle/working): tts-<i:03d>.wav (24 kHz mono PCM16 — đúng định dạ
 Log: mỗi đoạn một dòng `MTS_TTS i=<i> ok=<0|1> sec=<giây tính> audio=<giây âm thanh>`.
 Không có GPU thì in MTS_NO_GPU rồi thoát mã 3; thiếu jobs.json thì MTS_NO_INPUT, mã 4.
 """
+from __future__ import annotations
+
+
 import glob
+import hashlib
 import json
 import os
 import subprocess
@@ -20,6 +24,7 @@ WORK = "/kaggle/working"
 VIENEU_PIN = "vieneu==3.8.5"  # đúng bản .github/actions/setup-vieneu
 OUT_RATE = 24000
 SRC_RATE = 48000
+ALIGN_LANGUAGE = "vi"  # WhisperX căn phụ đề theo giọng thật (§7.2) — jobs.json có "align": true mới chạy bước này.
 
 
 def log(text: str) -> None:
@@ -45,6 +50,67 @@ def to_24k_mono(audio: np.ndarray) -> np.ndarray:
     except ImportError:
         even = audio[: len(audio) // 2 * 2]
         return even.reshape(-1, 2).mean(axis=1).astype(np.float32)
+
+
+def align_chunk(whisperx, model_a, metadata, device: str, wav_path: str, text: str, offset: float) -> list[dict]:
+    """1 đoạn đã đọc → mốc (start/end/text) của WhisperX, dồn theo `offset` (giây đã đọc trước đó) để ghép liền mạch cả chương."""
+    audio = whisperx.load_audio(wav_path)
+    segment = {"text": text, "start": 0.0, "end": len(audio) / whisperx.audio.SAMPLE_RATE}
+    aligned = whisperx.align([segment], model_a, metadata, audio, device, return_char_alignments=False)
+    return [
+        {"start": round(s["start"] + offset, 3), "end": round(s["end"] + offset, 3), "text": s["text"].strip()}
+        for s in aligned["segments"]
+        if s.get("text", "").strip()
+    ]
+
+
+def _align_all_chunks(jobs: dict, results: dict) -> list[dict]:
+    """Căn mốc khi toàn bộ đoạn có audio và phụ đề. Thiếu đoạn sẽ làm lệch offset các đoạn sau."""
+    import whisperx
+
+    device = "cuda" if jobs.get("device", "cuda") == "cuda" else "cpu"
+    model_a, metadata = whisperx.load_align_model(language_code=ALIGN_LANGUAGE, device=device)
+    by_i = {r["i"]: r for r in results["items"]}
+    cues: list[dict] = []
+    offset = 0.0
+    for item in jobs["items"]:
+        result = by_i.get(item["i"])
+        if not result or not result["ok"]:
+            return []
+        wav_path = os.path.join(WORK, f"tts-{item['i']:03d}.wav")
+        try:
+            chunk_cues = align_chunk(whisperx, model_a, metadata, device, wav_path, item["text"], offset)
+            if not chunk_cues:
+                return []
+            cues.extend(chunk_cues)
+        except Exception as e:  # noqa: BLE001 — giữ audio TTS khi WhisperX lỗi
+            log(f"MTS_ALIGN_SKIP đoạn {item['i']}: {type(e).__name__}: {e}")
+            return []
+        offset += result["audio_s"]
+    return cues
+
+
+def _align_texts_hash(jobs: dict) -> str:
+    """PHẢI khớp thuật toán Node (`alignTextsHash`, `pipeline/tts-kaggle.ts`): sha1("\\n".join(texts))."""
+    texts = [item["text"] for item in jobs["items"]]
+    return hashlib.sha1("\n".join(texts).encode("utf-8")).hexdigest()
+
+
+def run_align(jobs: dict, results: dict) -> None:
+    """Căn mốc phụ đề rồi ghi `align.json` (vân tay giọng/văn bản + cues) — BẮT RỘNG mọi lỗi (không chỉ thiếu
+    whisperx): alignment là bước PHỤ sau khi kernel TTS đã đọc xong giọng (việc CHÍNH) — lỗi ở bất cứ đâu trong
+    bước này (thiếu gói, model không nạp, lỗi lạ khác) chỉ bỏ qua, KHÔNG được làm hỏng/thoát kernel. Thiếu
+    align.json thì phía Node (`alignedCues`) giữ mốc silencedetect hiện tại."""
+    try:
+        cues = _align_all_chunks(jobs, results)
+        if not cues:
+            log("MTS_ALIGN_SKIP không có mốc nào")
+            return
+        envelope = {"voice": jobs["alignment_voice"], "textsHash": _align_texts_hash(jobs), "chunks": len(jobs["items"]), "cues": cues}
+        json.dump(envelope, open(os.path.join(WORK, "align.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        log(f"MTS_ALIGN ok cues={len(cues)}")
+    except Exception as e:  # noqa: BLE001 — cố ý bắt rộng (xem TSDoc trên): alignment KHÔNG BAO GIỜ được làm hỏng kernel TTS chính
+        log(f"MTS_ALIGN_SKIP lỗi không lường trước: {type(e).__name__}: {e}")
 
 
 def main() -> None:
@@ -87,6 +153,8 @@ def main() -> None:
         log(f"MTS_TTS i={i} ok={ok} sec={seconds:.1f} audio={audio_s:.1f}")
         json.dump(results, open(os.path.join(WORK, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     log(f"Xong {sum(1 for r in results['items'] if r['ok'])}/{len(results['items'])} đoạn, tổng {time.time() - t0:.1f}s")
+    if jobs.get("align"):
+        run_align(jobs, results)
 
 
 if __name__ == "__main__":

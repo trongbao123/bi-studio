@@ -23,6 +23,7 @@ import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
+import { withAlignedCues } from "./tts-kaggle";
 import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { styleOverridesFor } from "./scene-grade";
@@ -40,12 +41,16 @@ export { cardShotFor, pickSceneRenderer, type RenderedScene, type SceneJob, type
 export type NarrationWithEngine = Narration & { engine: string };
 
 /** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
-async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
+async function narrateHistory(content: string, dir: string, narrators: NarratorChoice, alignmentDownloaded: boolean): Promise<NarrationWithEngine> {
   for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
     try {
-      const narration = await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO);
+      const voice = `${engine.prefix}${engine.narrator}`;
+      const narration = await narrate(content, dir, voice, undefined, CUE_CHARS, HISTORY_TEMPO);
+      const aligned = alignmentDownloaded && engine.name === "VieNeu"
+        ? await withAlignedCues({ narration, dir, voice, text: content, tempo: HISTORY_TEMPO })
+        : narration;
       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
-      return { ...narration, engine: `${engine.name} ${engine.narrator}` };
+      return { ...aligned, engine: `${engine.name} ${engine.narrator}` };
     } catch (e) {
       if (!isEngineUnavailable(e)) throw e;
       console.warn(`  ⚠ ${engine.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
@@ -327,11 +332,11 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   const directorJob = await recorder.start("director", ctx);
   const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier), setting);
   directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
-  await kaggleTts?.join();
+  const ttsOutcome = await kaggleTts?.join();
   const voiceJob = await recorder.start("voice", ctx);
   let narration: NarrationWithEngine;
   try {
-    narration = await narrateHistory(chapter.content, dir, narrators);
+    narration = await narrateHistory(chapter.content, dir, narrators, ttsOutcome?.alignmentDownloaded ?? false);
   } catch (e) {
     await voiceJob.fail(e);
     // directorJob mở trước (chạy song song) và chỉ đóng ở nhánh `scenes = await directing` phía dưới — giọng đọc
