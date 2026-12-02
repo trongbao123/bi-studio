@@ -1,6 +1,7 @@
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderVideo } from "./render";
 import { runManualEdlRender } from "./manual-render";
 
 const mocks = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   waitForAi: vi.fn(),
   editor: vi.fn(),
   transaction: vi.fn(),
+  db: vi.fn(),
 }));
 
 vi.mock("@/lib/ai/studio-pause", () => ({
@@ -15,6 +17,7 @@ vi.mock("@/lib/ai/studio-pause", () => ({
   waitForStudioAi: mocks.waitForAi,
 }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
+vi.mock("@/db", () => ({ db: mocks.db }));
 vi.mock("@/db/transaction", () => ({ withReservedTransaction: mocks.transaction }));
 vi.mock("@/lib/crew/edl-draft", () => ({ loadManualEditorVideo: mocks.editor }));
 
@@ -44,6 +47,13 @@ describe("one-shot manual render admission", () => {
     expect(mocks.transaction).toHaveBeenCalledOnce();
     const lockPredicates = where.mock.calls.map(([predicate]) => new PgDialect().sqlToQuery(predicate).params);
     expect(lockPredicates).toEqual([[7], [7, 20]]);
+  });
+
+  it("waits for AI on explicit whole-video rerender admission", async () => {
+    mocks.paused.mockResolvedValue(true);
+    mocks.waitForAi.mockRejectedValue(new Error("pause admission unavailable"));
+    await expect(renderVideo(7, { waitIfPaused: true })).rejects.toThrow("pause admission unavailable");
+    expect(mocks.db).not.toHaveBeenCalled();
   });
 
   it("keeps the queue untouched if admission fails", async () => {
