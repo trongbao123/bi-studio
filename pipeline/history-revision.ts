@@ -20,7 +20,7 @@ import { qcCoverageWarning, qcDecisionStatus, qcHeldOrRejectWarning, qcKeptProbl
 import { runQcAndRevise, type RedrawFn, type RerenderFn } from "./crew/revision";
 import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
-import { snapshotHistoryInput } from "./manual-history-input";
+import { snapshotHistoryInput, type HistoryRendererContext } from "./manual-history-input";
 import { historyAudioArgs } from "./history-audio";
 import { renderColdOpen } from "./history-coldopen";
 import { coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions } from "./history-transitions";
@@ -146,6 +146,8 @@ export type AssembleHistoryVideoInput = {
   edl: Edl; baseline: Edl;
   /** Ghi chú chủ kênh "Trả lại" video này (Studio, Task 12) — thêm vào `context` cho QC AI chú ý đúng chỗ bị trả. */
   returnNote?: string;
+  manualSourceContext?: { renderer: HistoryRendererContext; art: ReadonlyMap<string, ArtImage> };
+
 };
 
 /** Shot `art` vừa được vẽ lại (Image Artist, lỗi `visualMatch`) đổi camera/grade/ảnh — các shot khác dựng lại giữ nguyên ảnh cũ. */
@@ -233,7 +235,7 @@ export function makeHistoryRedraw(o: HistoryRedrawInput): RedrawFn {
  * vào crew_jobs. Trả `problems` rỗng = QC cho phép tự đăng (`publish`); còn lại (`approval`/`held`/`reject`) →
  * một dòng `problems`, status thật đã ghi vào `videos.status`/`videos.qc` qua `keepVideo` (§8.4).
  */
-export async function assembleHistoryVideo({ videoId, title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote }: AssembleHistoryVideoInput): Promise<{ file: string; measured: number; problems: string[]; decision: QcDecision }> {
+export async function assembleHistoryVideo({ videoId, title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote, manualSourceContext }: AssembleHistoryVideoInput): Promise<{ file: string; measured: number; problems: string[]; decision: QcDecision }> {
   const postSupervisorJob = await recorder.start("post-supervisor", ctx);
   const postStarted = performance.now();
   try {
@@ -282,8 +284,8 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
         version: 1, assetId, channel: "lich-su", seconds: narration.seconds,
         bodyOffset: assembled.openSeconds, shots: directorShots, cues: narration.cues, edl,
       };
-      if (releaseId && revision.rounds === 0) {
-        source.bundle = await snapshotHistoryInput({ videoId, releaseId, source, shots, sceneFiles, places, baseline, narration })
+      if (releaseId && revision.rounds === 0 && manualSourceContext) {
+        source.bundle = await snapshotHistoryInput({ videoId, releaseId, source, shots, sceneFiles, places, baseline, narration, ...manualSourceContext })
           .catch((error: unknown) => {
             console.warn("Không lưu được clip nguồn cho Xưởng xuất video:", error);
             return undefined;

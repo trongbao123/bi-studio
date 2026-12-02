@@ -4,17 +4,22 @@ import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { crewJobs, videos, type VideoMeta, type VideoQc } from "@/db/schema";
-import { draftSchema, loadManualEditorVideo, saveManualSource } from "@/lib/crew/edl-draft";
+import { draftSchema, loadManualEditorVideo, saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { loadSecrets } from "@/lib/secrets";
 import { capOutput, runUrl } from "./crew";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { buildHistoryVideo } from "./history-script";
 import { dedupeArtImages } from "./history-meta";
+import { lifeMusicCredit } from "./render";
 import { musicPlanFromEdl } from "./history-transitions";
 import { duration } from "./ffmpeg";
 import { snapshotHistoryInput } from "./manual-history-input";
+import { snapshotLifeInput } from "./manual-life-input";
+import { renderManualLife } from "./manual-life-render";
 import { renderManualHistory } from "./manual-history-render";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
+
+const RENDER_HEARTBEAT_MS = 360_000;
 
 type ManualQueuedRender = { videoId: number; jobId: number };
 
@@ -41,6 +46,76 @@ async function failManualJob({ videoId, jobId }: ManualQueuedRender, error: unkn
     .where(and(eq(crewJobs.id, jobId), eq(crewJobs.videoId, videoId)));
 }
 
+type PersistManualRenderInput = ManualQueuedRender & {
+  saved: NonNullable<Awaited<ReturnType<typeof claimManualRender>>>;
+  source: ManualSource;
+  owner: string | undefined;
+  rendered: Awaited<ReturnType<typeof renderManualHistory> | ReturnType<typeof renderManualLife>>;
+};
+
+async function persistManualRender({ videoId, jobId, saved, source, owner, rendered }: PersistManualRenderInput) {
+  const releaseId = await ensureRelease(videoId, false);
+  if (!releaseId) throw new Error("Không mở được release của video.");
+  const seconds = await duration(rendered.revision.file);
+  const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(rendered.revision.file, seconds), `edit-export-${jobId}.mp4`);
+  if (!assetId) throw new Error("Không cất được bản xuất chỉnh tay.");
+  const newSource = { ...source, assetId, edl: rendered.edl, bundle: undefined };
+  const archive = rendered.kind === "lich-su"
+    ? snapshotHistoryInput({
+      videoId, releaseId, source: newSource, shots: rendered.shots, places: rendered.places,
+      baseline: rendered.baseline, sceneFiles: rendered.sceneFiles, narration: rendered.narration, manualEffects: rendered.manualEffects, renderer: rendered.renderer, art: rendered.art,
+    })
+    : snapshotLifeInput({ ...rendered.snapshot, videoId, releaseId, source: newSource });
+  const bundle = await archive.catch((error: unknown) => {
+    console.warn("Không lưu được clip nguồn cho lượt chỉnh tiếp:", error);
+    return undefined;
+  });
+  const { revision } = rendered;
+  const problems = qcKeptProblems(revision);
+  const status = qcDecisionStatus(revision.decision);
+  const finishHistory = rendered.kind === "lich-su" && status !== "held";
+  const qc: VideoQc = {
+    score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion,
+    aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues,
+  };
+  const historyCredits: VideoMeta["historyCredits"] = rendered.kind === "lich-su" ? {
+    images: dedupeArtImages([
+      ...(saved.meta?.historyCredits?.images ?? []).map((image) => ({ ...image, file: "" })), ...rendered.images,
+    ]).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
+    musicFiles: [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))],
+  } : undefined;
+  const tracks = rendered.kind === "chuyen-doi" && rendered.snapshot.manifest.manualMusic
+    ? [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))]
+    : [];
+  const lifeCredit = lifeMusicCredit(tracks);
+  const description = saved.meta?.description;
+  let creditMeta: Partial<VideoMeta> | undefined;
+  if (historyCredits) creditMeta = { historyCredits, historyFinishPending: finishHistory };
+  else if (lifeCredit && description && !description.includes(lifeCredit)) creditMeta = { description: `${description}\n\n${lifeCredit}` };
+  const [kept] = await db().update(videos).set({
+    status: finishHistory ? "rendering" : status, qc, durationSec: Math.round(seconds),
+    uploadStatus: "none", uploadError: null,
+    ...(creditMeta ? { meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify(creditMeta)}::jsonb` } : {}),
+    assets: sql`${videos.assets} || jsonb_build_object('long.mp4', ${assetId}::bigint)`,
+    error: problems.length ? problems.join("\n").slice(0, 2000) : null, updatedAt: new Date(),
+  }).where(and(
+    eq(videos.id, videoId), eq(videos.status, "rendering"),
+    sql`${videos.assets}->>'long.mp4' = ${String(saved.sourceAssetId)}`,
+    owner ? eq(videos.runUrl, owner) : undefined,
+  )).returning({ id: videos.id });
+  if (!kept) throw new Error("Bản nguồn đã thay đổi trước khi lưu bản xuất.");
+  await saveManualSource(videoId, { ...newSource, bundle }).catch((error: unknown) => console.warn(error));
+  await db().update(crewJobs).set({
+    status: "done", finishedAt: new Date(), summary: `Bản chỉnh tay: dựng lại ${rendered.changedCount} cảnh`,
+    output: capOutput(rendered.edl),
+  }).where(eq(crewJobs.id, jobId));
+  if (finishHistory) {
+    await buildHistoryVideo(videoId).catch((error: unknown) => {
+      console.warn("Bản chỉnh tay đã lưu, bước ghi công sẽ thử lại:", error);
+    });
+  }
+}
+
 /** Dựng bản chỉnh tay của đúng job đã lưu, giữ nguyên bản xuất nếu xử lý hỏng trước khi đẩy lên kho. */
 export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender): Promise<void> {
   if (!Number.isSafeInteger(videoId) || !Number.isSafeInteger(jobId) || videoId < 1 || jobId < 1) {
@@ -52,70 +127,33 @@ export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender)
     throw error;
   });
   if (!saved) return;
-  const dir = await mkdtemp(path.join(tmpdir(), "manual-edit-"));
+  let dir: string | undefined;
+  const owner = runUrl();
+  const heartbeat = owner ? setInterval(() => {
+    db().update(videos).set({ updatedAt: new Date() })
+      .where(and(eq(videos.id, videoId), eq(videos.status, "rendering"), eq(videos.runUrl, owner)))
+      .catch((error: unknown) => console.warn("Không cập nhật được tiến trình dựng tay:", error));
+  }, RENDER_HEARTBEAT_MS).unref() : undefined;
   try {
+    dir = await mkdtemp(path.join(tmpdir(), "manual-edit-"));
     const editor = await loadManualEditorVideo(videoId);
     const source = editor?.source;
-    if (!editor || !source?.bundle || source.assetId !== saved.sourceAssetId || source.channel !== "lich-su") {
+    if (!editor || !source?.bundle || source.assetId !== saved.sourceAssetId) {
       throw new Error("Không còn clip nguồn đúng với bản đã chỉnh.");
     }
-    const rendered = await renderManualHistory({
-      videoId, title: editor.title, dir, source, ops: saved.draft.ops, currentAssets: saved.assets,
-    });
-    const releaseId = await ensureRelease(videoId, false);
-    if (!releaseId) throw new Error("Không mở được release của video.");
-    const seconds = await duration(rendered.revision.file);
-    const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(rendered.revision.file, seconds), `edit-export-${jobId}.mp4`);
-    if (!assetId) throw new Error("Không cất được bản xuất chỉnh tay.");
-    const newSource = { ...source, assetId, edl: rendered.edl, bundle: undefined };
-    const bundle = await snapshotHistoryInput({
-      videoId, releaseId, source: newSource, shots: rendered.shots, places: rendered.places,
-      baseline: rendered.baseline, sceneFiles: rendered.sceneFiles, narration: rendered.narration,
-    }).catch((error: unknown) => {
-      console.warn("Không lưu được clip nguồn cho lượt chỉnh tiếp:", error);
-      return undefined;
-    });
-    const { revision } = rendered;
-    const problems = qcKeptProblems(revision);
-    const status = qcDecisionStatus(revision.decision);
-    const finishHistory = status !== "held";
-    const qc: VideoQc = {
-      score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion,
-      aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues,
-    };
-    const historyCredits: NonNullable<VideoMeta["historyCredits"]> = {
-      images: dedupeArtImages([
-        ...(saved.meta?.historyCredits?.images ?? []).map((image) => ({ ...image, file: "" })), ...rendered.images,
-      ]).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
-      musicFiles: [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))],
-    };
-    const finishMeta = { historyCredits, historyFinishPending: finishHistory };
-    await db().update(videos).set({
-      status: finishHistory ? "rendering" : status, qc, durationSec: Math.round(seconds),
-      uploadStatus: "none", uploadError: null,
-      meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify(finishMeta)}::jsonb`,
-      assets: sql`${videos.assets} || jsonb_build_object('long.mp4', ${assetId}::bigint)`,
-      error: problems.length ? problems.join("\n").slice(0, 2000) : null, updatedAt: new Date(),
-    }).where(eq(videos.id, videoId));
-    await saveManualSource(videoId, { ...newSource, bundle }).catch((error: unknown) => console.warn(error));
-    await db().update(crewJobs).set({
-      status: "done", finishedAt: new Date(), summary: `Bản chỉnh tay: dựng lại ${rendered.changedCount} cảnh`,
-      output: capOutput(rendered.edl),
-    }).where(eq(crewJobs.id, jobId));
-    if (finishHistory) {
-      await buildHistoryVideo(videoId).catch((error: unknown) => {
-        console.warn("Bản chỉnh tay đã lưu, bước ghi công sẽ thử lại:", error);
-      });
-    }
+    const request = { videoId, title: editor.title, dir, source, ops: saved.draft.ops, currentAssets: saved.assets };
+    const rendered = source.channel === "lich-su" ? await renderManualHistory(request) : await renderManualLife(request);
+    await persistManualRender({ videoId, jobId, saved, source, owner, rendered });
   } catch (error) {
     await failManualJob({ videoId, jobId }, error);
     const [current] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
     await db().update(videos).set({
       status: current?.assets["long.mp4"] === saved.sourceAssetId ? saved.status : "failed",
       updatedAt: new Date(),
-    }).where(and(eq(videos.id, videoId), eq(videos.status, "rendering")));
+    }).where(and(eq(videos.id, videoId), eq(videos.status, "rendering"), owner ? eq(videos.runUrl, owner) : undefined));
     throw error;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    if (heartbeat) clearInterval(heartbeat);
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }

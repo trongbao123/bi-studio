@@ -94,7 +94,7 @@ export async function uploadManualEdlImage(videoId: number, sourceAssetId: numbe
   if (!(image instanceof File) || image.size <= 0 || image.size > MAX_MANUAL_IMAGE_BYTES) return { error: "Chọn ảnh nhỏ hơn 300 KB." };
   try {
     const editor = await loadManualEditorVideo(videoId);
-    if (!editor?.source?.bundle || editor.source.assetId !== sourceAssetId || editor.source.channel !== "lich-su") {
+    if (!editor?.source?.bundle || editor.source.assetId !== sourceAssetId) {
       return { error: "Bản xuất này không nhận ảnh tải lên." };
     }
     const bytes = new Uint8Array(await image.arrayBuffer());

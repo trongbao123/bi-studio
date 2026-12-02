@@ -50,8 +50,10 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
   const recorder = new CrewRecorder();
   const ctx = { videoId, runUrl: runUrl() };
   const log = (message: string) => console.log(message);
-  const renderers = realRenderers({ videoId, era: title, side: "the armies in the story", setting: title, topicTerms: [title], dir, log }, recorder, ctx);
-  const redrawnArt = new Map<string, ArtImage>();
+  const renderer = manifest.renderer ?? { era: title, side: "the armies in the story", setting: title, topicTerms: [title] };
+  const renderers = realRenderers({ videoId, ...renderer, dir, log }, recorder, ctx);
+  const redrawnArt = new Map<string, ArtImage>(manifest.sceneArt.map(([shotId, image]) => [shotId, { ...image, file: path.join(dir, image.file) }]));
+
   const images: ArtImage[] = [];
   const sceneFiles = source.shots.map((_, index) => path.join(dir, historyEditSceneName(index)));
   const narration = { audio: path.join(dir, historyEditVoiceName), engine: manifest.engine, cues: source.cues, seconds: source.seconds };
@@ -68,10 +70,11 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
     redrawnArt.set(shotId, { file, title: "Ảnh chủ kênh tải lên", artist: "", url: "", license: "", synthetic: true });
   }
 
+  const manualEffects = manifest.manualEffects || ops.some(({ type }) => ["addSfx", "moveSfx", "removeSfx"].includes(type));
   const { rerender, currentSceneFiles } = makeHistoryRerender({
     dir, shots: manifest.shots, directorShots: source.shots, places, renderers, sceneFiles,
     images, narration, baseline: manifest.baseline, redrawnArt,
-    manualEffects: ops.some(({ type }) => ["addSfx", "moveSfx", "removeSfx"].includes(type)),
+    manualEffects,
   });
   const file = await rerender(changedIds, draft.edl);
   const revision = await runQcAndRevise({
@@ -85,6 +88,6 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
   });
   return {
     kind: "lich-su" as const, revision, edl: draft.edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
-    places, baseline: manifest.baseline, images, changedCount: changedIds.length,
+    places, baseline: manifest.baseline, images, manualEffects, renderer, art: redrawnArt, changedCount: changedIds.length,
   };
 }

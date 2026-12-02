@@ -20,7 +20,7 @@ type TimelineEditorProps = {
   canPublish: boolean;
 };
 
-type EditHistory = { ops: EdlEditOp[]; cursor: number };
+type EditHistory = { ops: EdlEditOp[]; cursor: number; error?: string };
 type Segment = { key: string; start: number; end: number; label: string };
 type TrackProps = {
   label: string;
@@ -163,14 +163,16 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
   const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selected);
 
   function apply(op: EdlEditOp) {
-    const ops = [...history.ops.slice(0, history.cursor), op];
-    try {
-      applyEdlOperations({ ...source, ops });
-      setHistory({ ops, cursor: ops.length });
-      setMessage(null);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Thao tác không hợp lệ.");
-    }
+    setHistory((previous) => {
+      const ops = [...previous.ops.slice(0, previous.cursor), op];
+      try {
+        applyEdlOperations({ ...source, ops });
+        return { ops, cursor: ops.length };
+      } catch (error) {
+        return { ...previous, error: error instanceof Error ? error.message : "Thao tác không hợp lệ." };
+      }
+    });
+    setMessage(null);
   }
 
   function upload(form: FormData, shotId: string) {
@@ -215,8 +217,8 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
       )}
       <AudioTools draft={draft} source={source} apply={apply} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1 }))}>Hoàn tác</button>
-        <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1 }))}>Làm lại</button>
+        <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1, error: undefined }))}>Hoàn tác</button>
+        <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1, error: undefined }))}>Làm lại</button>
         <button type="button" className="btn-primary" disabled={pending} onClick={() => startTransition(async () => {
           const result = await saveEdlDraft(videoId, { sourceAssetId: source.assetId, ops: history.ops.slice(0, history.cursor) });
           setMessage("error" in result ? result.error : "Đã lưu nháp.");
@@ -231,7 +233,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
         })}>Đăng bản đã dựng</button>}
       </div>
       {!canRender && <p className="text-xs text-muted">Bản xuất này chỉ hỗ trợ xem và lưu nháp.</p>}
-      {message && <p role="status" className="text-sm">{message}</p>}
+      {(history.error || message) && <p role="status" className="text-sm">{history.error || message}</p>}
     </div>
   );
 }
