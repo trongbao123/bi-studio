@@ -319,7 +319,6 @@ async function resolveThumbnailSource(images: ArtImage[], dir: string): Promise<
  * release (job hoàn tất chạy trên runner khác runner đã dựng — đĩa không giữ qua lượt dispatch).
  */
 async function downloadKeptHistoryVideo(videoId: number, dir: string): Promise<string> {
-  const file = path.join(dir, "long.mp4");
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) throw new Error(`Video #${videoId}: không còn file dựng cục bộ và thiếu GITHUB_REPOSITORY để tải lại từ release.`);
   await mkdir(dir, { recursive: true });
