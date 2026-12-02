@@ -24,6 +24,12 @@ describe("productionStage", () => {
 });
 
 describe("assetLinks", () => {
+  it("separates audio from video, thumbnail and upload artifacts", () => {
+    const assets = { "long.mp4": 42, "thumbnail.jpg": 6, "narration.m4a": 7 };
+    expect(assetLinks(10, assets, "audio").map(({ label }) => label)).toEqual(["Giọng đọc"]);
+    expect(assetLinks(10, assets, "video").map(({ label }) => label)).toEqual(["Video dài", "Ảnh bìa"]);
+  });
+
   it("links only canonical assets actually present with their observed version", () => {
     expect(assetLinks(10, { "long.mp4": 42, "owner-revision-test.mp4": 42, "short.mp4": 0, "narration.m4a": 7 }))
       .toEqual([
