@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   reports.reach.mockResolvedValue({ impressions: 1000, ctrFraction: 0.03 });
   reports.demographics.mockResolvedValue([{ age: "age25-34", gender: "female", percent: 45 }]);
-  reports.retention.mockResolvedValue([{ ratio: 0.1, watch: 0.9, relative: 0.5 }, { ratio: 0.2, watch: 0.5, relative: 0.2 }]);
+  reports.retention.mockResolvedValue([{ ratio: 0.1, watch: 0.9, relative: 0.5 }, { ratio: 0.15, watch: 0.5, relative: 0.2 }]);
 });
 
 it("displays source-backed cohorts, title review link and the same retention drop as Analyst", async () => {
