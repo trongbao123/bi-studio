@@ -1,4 +1,4 @@
-import { channelToken, clearNeedsReconnect, getReportingJobId, isInsufficientScopeError, markNeedsReconnect, saveReportingJobId } from "./youtube";
+import { YoutubeAuthError, channelToken, clearNeedsReconnect, getReportingJobId, isInsufficientScopeError, markNeedsReconnect, saveReportingJobId } from "./youtube";
 
 const REPORTS_API = "https://youtubeanalytics.googleapis.com/v2/reports";
 /** Report retention cần khoảng ngày rộng để lấy cả video cũ — YouTube Analytics không có API "từ lúc đăng". */
@@ -123,7 +123,7 @@ type ReportingReportFile = { id: string; startTime: string; createTime: string; 
 async function reportingGet<T>(channel: string, token: string, path: string): Promise<T | null> {
   const response = await fetch(`${REPORTING_API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
   const body = (await response.json().catch(() => ({}))) as T & { error?: unknown };
-  if (!(await guardScopedResponse(channel, response, body))) return null;
+  if (!(await guardScopedResponse(channel, response, body))) throw new YoutubeAuthError("YouTube Reporting requires authorization.");
   return body;
 }
 
@@ -134,6 +134,12 @@ async function createReportingJob(channel: string, token: string): Promise<strin
     body: JSON.stringify({ reportTypeId: REACH_REPORT_TYPE, name: `reach-${channel}` }),
   });
   const body = (await jobResponse.json().catch(() => ({}))) as ReportingJob & { error?: unknown };
+  if (!jobResponse.ok && !isInsufficientScopeError(body)) {
+    // A competing request may have created the job after our first jobs.list.
+    const existing = await reportingGet<{ jobs?: ReportingJob[] }>(channel, token, "/jobs");
+    const concurrent = existing?.jobs?.find(job => job.reportTypeId === REACH_REPORT_TYPE);
+    if (concurrent) return concurrent.id;
+  }
   if (!(await guardScopedResponse(channel, jobResponse, body))) return null;
   return body.id;
 }
@@ -187,7 +193,10 @@ async function downloadReportCsv(channel: string, token: string, report: Reporti
     csv = await csvResponse.text();
   } else {
     const body = (await csvResponse.json().catch(() => ({}))) as { error?: unknown };
-    if (csvResponse.status === HTTP_FORBIDDEN && isInsufficientScopeError(body)) await markNeedsReconnect(channel);
+    if (csvResponse.status === HTTP_FORBIDDEN && isInsufficientScopeError(body)) {
+      await markNeedsReconnect(channel);
+      throw new YoutubeAuthError("YouTube Reporting requires authorization.");
+    }
     csv = null;
   }
   if (csv !== null) csvByReportId.set(report.id, csv);

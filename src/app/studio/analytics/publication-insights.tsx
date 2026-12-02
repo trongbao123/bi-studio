@@ -12,9 +12,10 @@ const panel = "space-y-2 rounded-md border border-border bg-surface-1 p-3";
 
 async function readReport<T>(read: Promise<T>) {
   try {
-    return { data: await read, error: null };
+    return { data: await read, error: null, reconnect: false };
   } catch (error) {
-    return { data: null, error: error instanceof YoutubeAuthError ? "Cần kết nối lại YouTube." : "Chưa đọc được báo cáo. Vui lòng thử lại." };
+    const reconnect = error instanceof YoutubeAuthError;
+    return { data: null, reconnect, error: reconnect ? "Cần kết nối lại YouTube." : "Chưa đọc được báo cáo. Vui lòng thử lại." };
   }
 }
 
@@ -50,12 +51,12 @@ export async function PublicationInsights({ publication }: { publication: Public
       </section>
       <section className={panel}><h3 className="font-semibold">CTR ảnh thu nhỏ</h3>
         {reach.data ? <><strong className="text-xl">{percent.format(reach.data.ctrFraction)}</strong><p>{reach.data.impressions.toLocaleString("vi-VN")} lượt hiển thị trong tối đa 7 báo cáo ngày gần nhất có sẵn.</p></> : <p>{reach.error ?? "Chưa có số đo CTR từ báo cáo Reach của kênh."}</p>}
-        {reach.data ? <a className="block text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`}>Xem lại tiêu đề và ảnh thu nhỏ trong YouTube Studio</a> : <ReachControl channel={channel} />}
+        {reach.data ? <a className="block text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`}>Xem lại tiêu đề và ảnh thu nhỏ trong YouTube Studio</a> : !reach.reconnect && <ReachControl channel={channel} />}
         <a className="text-accent-2" href="https://developers.google.com/youtube/reporting/v1/reports/channel_reports#reach-reports">Nguồn YouTube Reporting</a>
       </section>
     </div>
     <div className="flex flex-wrap gap-4 text-xs text-muted"><a href="https://developers.google.com/youtube/analytics/channel_reports">Nguồn YouTube Analytics</a>
-      {(retention.data === null || demographics.data === null) && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`}>Kết nối lại kênh</a>}
+      {(reach.reconnect || retention.data === null || demographics.data === null) && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`}>Kết nối lại kênh</a>}
     </div>
   </section>;
 }
