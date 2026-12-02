@@ -23,3 +23,9 @@ describe("dailyMetricSeries", () => {
     expect(series[0].day).toBe("2026-10-26");
   });
 });
+
+it("opens the selected incident attempt for a known role and leaves unknown roles unlinked", async () => {
+  const { pressureAttemptHref } = await import("./metric-series");
+  expect(pressureAttemptHref({ role: "director", attemptId: 517 })).toBe("/studio/crew?role=director&tab=execution&run=517");
+  expect(pressureAttemptHref({ role: "legacy", attemptId: 517 })).toBeNull();
+});
