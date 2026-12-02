@@ -328,3 +328,9 @@ Thử tay: `curl -H "Authorization: Bearer <CRON_SECRET>" https://ma-ton-studio.
 ## Bổ sung sau review
 
 Cả duyệt đăng và trả lại đều dùng ID của bản xuất đã xem. History finish chỉ lấy đúng release asset đã claim. Hai kênh có thể áp ghi chú lên EDL đã lưu cùng nguồn tương ứng. Video Artist từ chối cấp GPU khi thiếu số liệu và giữ seed ổn định qua các batch. Hàm reviewVideoWindow đã chấm MP4 tổng hợp bằng phiên Gemini trên Mac, trả về ba tiêu chí có điểm và một lỗi. Kiểm thử checkout sạch đã tái hiện lỗi route types và xác nhận lệnh typecheck tự sinh kiểu trước khi chạy tsc.
+
+### Kết quả kiểm tra bản tích hợp f53b4f2
+
+Build production và typecheck đã qua. Vitest chạy với một worker, đạt 1.717/1.717 test trong 169 file. Dựng tay có lease 30 phút với heartbeat, cho phép tiếp tục cùng job và nháp đã lưu khi hết hạn. Asset của worker cũ không thể thay thế bản xuất của worker vừa lấy lại lease.
+
+VERIFY large dừng ở RCA. F1 là lỗi route types đã tái hiện bằng fixture checkout sạch, sửa trong package.json. F2 là một lần VERIFY bị merge xen giữa, khiến tsc thấy marker xung đột. Commit sau merge đã giải quyết marker. F3 là lỗi lint khi đọc đồng hồ trong component, đã sửa bằng cách tính thời hạn khi đọc snapshot. Lần chạy cuối giữ nguyên mã nguồn suốt lint, typecheck, build và test. Devkit hiện không tìm được RCA trong thư mục con theo tên task có dấu gạch chéo, và không chấp nhận thứ tự commit test của F1 trên nhánh tích hợp. Ngoại lệ test-first chỉ áp cho lịch sử kế thừa, không thay kết luận của gate RCA. Chưa SHIP hoặc dispatch video production.
