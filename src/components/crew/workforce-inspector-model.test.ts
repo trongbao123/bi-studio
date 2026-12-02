@@ -11,6 +11,13 @@ describe("Workforce inspector", () => {
     expect(workforceEntryHref(query, { id: "writer" })).not.toContain("run=");
   });
 
+  it("opens the latest recorded successful execution for an idle role", () => {
+    const query = new URLSearchParams("view=org&q=Writer");
+    expect(workforceEntryHref(query, { id: "writer", latestRecordedRunId: 29 }))
+      .toBe("/studio/crew?view=org&q=Writer&role=writer&tab=execution&run=29");
+    expect(workforceEntryHref(query, { id: "writer", latestRecordedRunId: 29, currentJob: { id: 31 } })).toContain("run=31");
+  });
+
   it("links the five editing roles only when the video exists", () => {
     for (const role of ["film-editor", "motion", "sound", "colorist", "subtitles"] as const) {
       expect(timelineHref(role, 1300)).toBe("/studio/edit/1300");

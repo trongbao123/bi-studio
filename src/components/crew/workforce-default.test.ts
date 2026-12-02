@@ -24,9 +24,12 @@ describe("Workforce first view", () => {
 describe("Workforce image evidence", () => {
   it("requires an exact workflow and valid counters from the current image step", () => {
     const step = { state: "run", startedAt: "2026-12-02T08:30:00.000Z", long: { done: 2, total: 4 }, short: { done: 1, total: 1 } };
-    const run = { runUrl: "workflow/1", videoRunUrl: "workflow/1", step };
+    const run = { attemptId: 19, runUrl: "workflow/1", videoRunUrl: "workflow/1", snapshot: { runUrl: "workflow/1", imageJobId: 19 }, step };
     expect(observedImageRunPercent(run)).toBe(60);
     expect(observedImageRunPercent({ ...run, videoRunUrl: "workflow/2" })).toBeNull();
+    expect(observedImageRunPercent({ ...run, snapshot: undefined })).toBeNull();
+    expect(observedImageRunPercent({ ...run, snapshot: { runUrl: "workflow/0", imageJobId: 18 } })).toBeNull();
+    expect(observedImageRunPercent({ ...run, snapshot: { runUrl: "workflow/1", imageJobId: 18 } })).toBeNull();
     expect(observedImageRunPercent({ ...run, step: { ...step, state: "done" } })).toBeNull();
     expect(observedImageRunPercent({ ...run, step: { ...step, long: { done: 5, total: 4 } } })).toBeNull();
   });
