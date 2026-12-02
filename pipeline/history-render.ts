@@ -17,7 +17,7 @@ import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
-import { memoizeAsync, pool } from "./ffmpeg";
+import { ffmpeg, memoizeAsync, pool } from "./ffmpeg";
 import { qcBlocksFinish } from "./crew/qc-outcome";
 import { assembleHistoryVideo } from "./history-revision";
 import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
@@ -27,7 +27,7 @@ import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type 
 import { withAlignedCues } from "./tts-kaggle";
 import { artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
-import { styleOverridesFor } from "./scene-grade";
+import { gradeFilter, styleOverridesFor } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
 import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
@@ -298,14 +298,14 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
   return { sceneFiles, images, artByScene: built.map((scene) => scene.images[0]) };
 }
 
-type HistoryCrewMediaInput = Pick<RenderScenesInput, "shots" | "places" | "renderers" | "edl" | "baseline"> & {
+type HistoryCrewMediaInput = Pick<RenderScenesInput, "shots" | "renderers" | "edl" | "baseline"> & {
   sceneFiles: string[];
   artByScene: (ArtImage | undefined)[];
   graded: Edl;
   clips: Map<string, string>;
 };
 
-async function applyHistoryCrewMedia({ shots, places, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput): Promise<Edl> {
+async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput): Promise<Edl> {
   const styles = styleOverridesFor(graded, baseline, shots);
   const oldGrades = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
   const gradeById = new Map(graded.shots.map((shot) => [shot.shotId, shot.grade]));
@@ -327,7 +327,16 @@ async function applyHistoryCrewMedia({ shots, places, renderers, sceneFiles, art
     }
     if (!changedGrade) return sceneFiles[index];
     try {
-      await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers, style: styles[index] });
+      if (art) {
+        await renderers.art({ shot, art, out, ...styles[index] });
+      } else {
+        const grade = gradeById.get(shotId);
+        if (!grade || grade === "neutral") {
+          rejectedGrades.add(shotId);
+          return sceneFiles[index];
+        }
+        await ffmpeg(["-i", sceneFiles[index], "-vf", gradeFilter(grade), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
+      }
       return out;
     } catch (error) {
       rejectedGrades.add(shotId);
@@ -411,7 +420,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
     const frames = sceneFiles.map((jpg, index) => ({ shotId: shotIdOf(index), jpg }));
     const artistFrames = artByScene.flatMap((art, index) => art ? [{ shotId: shotIdOf(index), jpg: art.file }] : []);
     const media = await prepareCrewMedia({ ...crew, edl, frames, artistFrames, dir, videoId });
-    const applied = await applyHistoryCrewMedia({ shots, places, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline });
+    const applied = await applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline });
     edl = applied;
   }
   if (edl !== edited) await writeFile(path.join(dir, "edl.json"), JSON.stringify(edl, null, 2));

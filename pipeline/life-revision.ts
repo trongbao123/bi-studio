@@ -20,7 +20,7 @@ import path from "node:path";
 import type { VideoQc } from "@/db/schema";
 import type { TextProvider } from "@/lib/ai/types";
 import { lessonsFor } from "@/lib/crew/lessons";
-import type { Edl } from "@/lib/crew/edl";
+import { shotIdOf, type Edl } from "@/lib/crew/edl";
 import { publishPolicy } from "@/lib/crew/publish-policy";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import { notify } from "@/lib/notify";
@@ -28,7 +28,7 @@ import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummar
 import { runQcAndRevise, type RerenderFn } from "./crew/revision";
 import type { CrewRecorder } from "./crew";
 import { duration, ffmpeg, pool, streamSignature } from "./ffmpeg";
-import { assBurnFilter, crossfadeGroup, lifeDirectorShots, NORMAL, shot, videoGradeFilter, xfadeNameOf, type Narration, type Quality } from "./render";
+import { assBurnFilter, clipShot, crossfadeGroup, lifeDirectorShots, NORMAL, shot, videoGradeFilter, xfadeNameOf, type Narration, type Quality } from "./render";
 import { cuesForSegment, toAss, type Cue } from "./text";
 import { fadesToNext, GROUP_SIZE, planLongShots, type PlannedShot, type ShotFrame } from "./render-timeline";
 
@@ -128,7 +128,7 @@ async function extractGroupSpan(o: ExtractGroupSpanInput): Promise<void> {
 
 type GroupRebuildCtx = {
   dir: string; name: string; tag: string; w: number; h: number; fontSize: number; marginV: number; quality: Quality;
-  imgOf: (imageIndex: number) => string; cues: Cue[];
+  imgOf: (imageIndex: number) => string; cues: Cue[]; motionClips?: ReadonlyMap<number, string>;
 };
 
 /**
@@ -144,7 +144,12 @@ async function buildGradedGroupClip(ctx: GroupRebuildCtx, group: ShotGroup, shot
     const sh = shots[j];
     const seconds = sh.seconds + (fadesToNext(j, shots.length) ? shots[j + 1].fade : 0);
     const file = path.join(ctx.dir, `${ctx.name}-shot${ctx.tag}-${String(j).padStart(3, "0")}.mp4`);
-    await shot(ctx.imgOf(sh.image), file, seconds, ctx.w, ctx.h, sh.motion, ctx.quality, undefined, sh.frame, sh.zoom, sh.grade);
+    const motionClip = sh.k === 0 ? ctx.motionClips?.get(sh.image) : undefined;
+    if (motionClip) {
+      await clipShot({ clip: motionClip, out: file, seconds, w: ctx.w, h: ctx.h, quality: ctx.quality, grade: sh.grade });
+    } else {
+      await shot(ctx.imgOf(sh.image), file, seconds, ctx.w, ctx.h, sh.motion, ctx.quality, undefined, sh.frame, sh.zoom, sh.grade);
+    }
     return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
   });
   const silentClip = path.join(ctx.dir, `${ctx.name}-group-silent${ctx.tag}-${group.index}.mp4`);
@@ -221,6 +226,7 @@ export type LifeRerenderInput = {
   quality?: Quality;
   /** Ảnh đã vẽ sẵn của vòng 0 — chuyện đời KHÔNG vẽ lại ảnh ở vòng sửa, chỉ đổi máy quay/chuyển cảnh EDL. */
   imgOf: (imageIndex: number) => string;
+  motionClips?: ReadonlyMap<number, string>;
 };
 
 export type LifeRerender = {
@@ -252,12 +258,14 @@ export function makeLifeRerender(o: LifeRerenderInput): LifeRerender {
     const tag = `.r${round}`;
     const roundStarted = Date.now();
     const shots = planLongShots({ scenes: o.scenes, actions: o.actions, shotSeconds: o.shotSeconds, frames: o.frames, edl });
+    const heroShots = new Set(edl.shots.filter((shot) => shot.emphasis.includes("hero_clip")).map((shot) => shot.shotId));
+    const motionClips = new Map([...(o.motionClips ?? [])].filter(([image]) => heroShots.has(shotIdOf(image))));
     const plan = planRevisionSegments(groups, shotIds);
 
     for (const { group, rebuild } of plan) {
       if (rebuild) {
         const old = groupFiles[group.index];
-        groupFiles[group.index] = await buildGradedGroupClip({ dir: o.dir, name: o.name, tag, w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, quality, imgOf: o.imgOf, cues: o.narration.cues }, group, shots);
+        groupFiles[group.index] = await buildGradedGroupClip({ dir: o.dir, name: o.name, tag, w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, quality, imgOf: o.imgOf, cues: o.narration.cues, motionClips }, group, shots);
         if (old) await rm(old, { force: true }).catch(() => {});
       } else if (!groupFiles[group.index]) {
         // Chưa từng bị vá ở vòng nào trước đó — lấy từ bản vòng 0 (không bao giờ bị `discardRound` xoá), trích
@@ -307,6 +315,7 @@ export type RunLifeRevisionInput = {
   frames?: ShotFrame[];
   quality?: Quality;
   imgOf: (imageIndex: number) => string;
+  motionClips?: ReadonlyMap<number, string>;
   recorder: CrewRecorder;
   provider: TextProvider;
   /** Ghi chú chủ kênh "Trả lại" video này (Studio, Task 12) — thêm vào `context` cho QC AI chú ý đúng chỗ bị trả. */
@@ -326,7 +335,7 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
   const { rerender, discardRound, dispose } = makeLifeRerender({
     dir: o.dir, name: o.name, file: o.file, narration: o.narration, scenes: o.scenes, actions: o.actions,
     w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, shotSeconds: o.shotSeconds, frames: o.frames, quality: o.quality,
-    imgOf: o.imgOf,
+    imgOf: o.imgOf, motionClips: o.motionClips,
   });
   try {
     const context = `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.${o.returnNote ? ` Chủ kênh yêu cầu xem lại: ${o.returnNote}` : ""}`;
