@@ -3,6 +3,7 @@
 import { ArrowRight, Clapperboard, CornerDownLeft, Hash, Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { STUDIO_GROUPS, studioHref } from "@/lib/studio/navigation";
 import { NAV } from "@/lib/nav";
 
 type Item = { id: string; label: string; hint?: string; icon: ReactNode; href: string; group: string };
@@ -21,6 +22,16 @@ const SHORTCUTS: Item[] = [
   { id: "failed", label: "Video bị lỗi", icon: <Clapperboard size={17} />, href: "/videos?loc=failed", group: "Việc nhanh" },
 ];
 
+const PALETTE_DESTINATIONS = (() => {
+    const pages: Item[] = NAV.map((n) => ({ id: n.href, label: n.label, icon: <n.icon size={17} />, href: n.href, group: "Đi tới" }));
+    const globalRoutes = new Set(pages.map(page => page.href));
+    const studioPages = STUDIO_GROUPS.flatMap(group => group.links.map(destination => {
+      const href = studioHref(destination);
+      return { id: href, href, label: destination.label, icon: <destination.icon size={17} />, group: group.label };
+    })).filter(page => !globalRoutes.has(page.href));
+    return [...pages, ...SHORTCUTS, ...studioPages];
+})();
+
 /**
  * Bảng lệnh ⌘K: nhảy trang, lối tắt, mở video theo số (#10094) hoặc tìm video theo tên chương/truyện.
  * Không gọi API riêng: tìm theo tên chuyển sang /videos?q= (ô tìm có sẵn của danh sách).
@@ -35,14 +46,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const items = useMemo<Item[]>(() => {
     const query = q.trim();
     const needle = fold(query);
-    const pages: Item[] = NAV.map((n) => ({ id: n.href, label: n.label, icon: <n.icon size={17} />, href: n.href, group: "Đi tới" }));
-    const all = [...pages, ...SHORTCUTS];
+    const all = PALETTE_DESTINATIONS;
     const hits = needle ? all.filter((i) => fold(i.label).includes(needle)) : all;
     const dynamic: Item[] = [];
     const id = query.replace(/^#/, "");
     if (/^\d{1,9}$/.test(id)) dynamic.push({ id: "open-id", label: `Mở video #${id}`, hint: "Màn flow của video", icon: <Hash size={17} />, href: `/videos/${id}`, group: "Video" });
     if (query) dynamic.push({ id: "find", label: `Tìm video “${query}”`, hint: "Theo tên chương, tên truyện, số chương", icon: <Search size={17} />, href: `/videos?q=${encodeURIComponent(query.slice(0, 80))}`, group: "Video" });
-    return [...dynamic, ...hits];
+    return /^#?\d+$/.test(query) ? [...dynamic, ...hits] : [...hits, ...dynamic];
   }, [q]);
 
   useEffect(() => {

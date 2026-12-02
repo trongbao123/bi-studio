@@ -1,3 +1,4 @@
+import { STUDIO_GROUPS, studioHref } from "./studio/navigation";
 import { BookOpen, Clapperboard, Gauge, Landmark, LayoutDashboard, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; short: string; icon: LucideIcon; match: (path: string) => boolean };
@@ -26,12 +27,7 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/videos$/, () => ["Video"]],
   [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
   [/^\/lich-su/, () => ["Kênh lịch sử"]],
-  [/^\/studio\/inbox$/, () => ["Đoàn phim", "Hộp thư điều hành"]],
-  [/^\/studio\/edit(?:\/(\d+))?$/, (m) => m[1] ? ["Đoàn phim", "Xưởng dựng phim", `#${m[1]}`] : ["Đoàn phim", "Xưởng dựng phim"]],
-  [/^\/studio\/pipeline(?:\/(\d+))?$/, (m) => m[1] ? ["Đoàn phim", "Ma trận phân cảnh", `#${m[1]}`] : ["Đoàn phim", "Dây chuyền"]],
-  [/^\/studio\/tasks$/, () => ["Đoàn phim", "Công việc"]],
-  [/^\/studio\/monitor$/, () => ["Đoàn phim", "Live Monitor"]],
-  [/^\/studio\/gpu$/, () => ["Đoàn phim", "Hạ tầng GPU"]],
+  [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Đoàn phim", "Ma trận phân cảnh", `#${m[1]}`]],
   [/^\/studio$/, () => ["Đoàn phim"]],
   [/^\/studio\/crew$/, () => ["Đoàn phim", "Nhân sự AI"]],
   [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Đoàn phim", "Nhân sự AI", m[1]]],
@@ -45,6 +41,14 @@ export function crumbsOf(path: string): string[] {
   for (const [re, f] of CRUMBS) {
     const m = path.match(re);
     if (m) return f(m);
+  }
+  const sectionPath = path.split("/").slice(0, 3).join("/");
+  if (sectionPath.startsWith("/studio/")) {
+    const destination = STUDIO_GROUPS.flatMap(group => group.links).find(item => studioHref(item) === sectionPath);
+    if (destination) {
+      const detail = path.slice(sectionPath.length + 1);
+      return detail ? ["Đoàn phim", destination.label, `#${detail}`] : ["Đoàn phim", destination.label];
+    }
   }
   return ["Bi-Studio"];
 }
