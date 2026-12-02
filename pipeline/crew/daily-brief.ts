@@ -132,9 +132,10 @@ function vnDayRange(day: string): { start: Date; end: Date } {
  * Lượt `crew_jobs` trong `days` ngày gần nhất (theo `startedAt`) + TOÀN BỘ lịch sử (không cắt theo `days`)
  * của những video có lượt `channel-manager` đăng xong TRONG khoảng đó — `crewStats.leadTimeHours` cần mốc
  * "lượt việc đầu tiên" của đúng những video này, có thể cũ hơn `days` ngày (review round 1: video sản xuất
- * lâu rồi mới đăng trong tuần không được cắt cụt lead time).
+ * lâu rồi mới đăng trong tuần không được cắt cụt lead time). Dùng chung cho bản tin ngày và Command Center
+ * (`src/lib/crew/queries.ts:crewNow`) — truy vấn có giới hạn (`WHERE startedAt >= cutoff`), không kéo cả bảng.
  */
-async function defaultRecentJobs(days: number): Promise<CrewJob[]> {
+export async function recentJobsWithLeadTimeHistory(days: number): Promise<CrewJob[]> {
   const cutoff = new Date(Date.now() - days * MS_PER_DAY);
   const windowed = await db().select().from(crewJobs).where(gte(crewJobs.startedAt, cutoff));
   const publishedVideoIds = [...new Set(windowed.filter((job) => job.role === "channel-manager" && job.status === "done" && job.videoId != null).map((job) => job.videoId as number))];
@@ -190,7 +191,7 @@ async function defaultSaveBrief(day: string, text: string): Promise<void> {
 
 function defaultDeps(): DailyBriefDeps {
   return {
-    recentJobs: defaultRecentJobs,
+    recentJobs: recentJobsWithLeadTimeHistory,
     publishedYesterday: defaultPublishedYesterday,
     lessonsOverview: defaultLessonsOverview,
     lastBriefDay: defaultLastBriefDay,
