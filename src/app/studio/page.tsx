@@ -175,7 +175,10 @@ async function Resources() {
           return (
             <div key={id} className="py-2.5">
               <div className="flex justify-between gap-2"><dt>{label}</dt><dd className="text-right text-muted">{remaining ?? "Chưa có số liệu"}</dd></div>
-              {remaining && limit && window && <dd className="mt-1 text-[11px] text-muted">{window.label} · {LIMIT_SOURCE_TEXT[limit.source]}</dd>}
+              {remaining && limit && window && <dd className="mt-1 text-[11px] text-muted">
+                {window.label} · {LIMIT_SOURCE_TEXT[limit.source]}
+                {limit.asOf && <> · Đo lúc <time dateTime={limit.asOf}>{new Date(limit.asOf).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time></>}
+              </dd>}
             </div>
           );
         })}
