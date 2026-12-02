@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
+import { MetricChart } from "@/components/crew/metric-chart";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { PROVIDERS } from "@/lib/ai/routing";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
@@ -93,11 +94,6 @@ function PipelineEvents({ monitor }: { monitor: MonitorSnapshot }) {
   return (
     <section className="glass space-y-3 rounded-xl p-4">
       <h2 className="font-semibold">Sự kiện và lỗi pipeline</h2>
-      <ul className="flex flex-wrap gap-2 text-xs text-muted">
-        {monitor.renderCounts.map(({ status, total }) => (
-          <li key={status} className="rounded border border-border px-2 py-1">{STATUS_LABEL[status][0]} · {total}</li>
-        ))}
-      </ul>
       <h3 className="mt-2 text-sm font-semibold">Video lỗi gần đây</h3>
       {!monitor.failures.length && <p className="text-xs text-muted">Chưa có video lỗi kèm thông báo.</p>}
       <ul className="max-h-56 divide-y divide-border overflow-y-auto">
@@ -131,6 +127,23 @@ async function MonitorContent() {
   return (
     <div className="space-y-5">
       <PageHeader title="Live Monitor" description="Tất cả kênh" actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
+      <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
+        <section className="space-y-3 rounded-lg border border-border bg-surface-2 p-4">
+          <header><h2 className="font-semibold">Lượt gọi AI</h2><p className="text-xs text-muted">7 ngày theo kỳ Pacific · — chưa ghi nhận</p></header>
+          <MetricChart series={monitor.dailyCalls} unit="lượt" />
+        </section>
+        <section className="space-y-3 rounded-lg border border-border bg-surface-2 p-4">
+          <h2 className="font-semibold">Trạng thái dây chuyền</h2>
+          {monitor.renderCounts.length === 0 && <p className="text-sm text-muted">Không có video trong hàng đợi, đang chạy hoặc cần xử lý.</p>}
+          {monitor.renderCounts.map(({ status, total }) => (
+            <div key={status} className="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-2 text-xs">
+              <span>{STATUS_LABEL[status][0]}</span>
+              <meter aria-label={STATUS_LABEL[status][0]} min={0} max={Math.max(1, ...monitor.renderCounts.map(row => row.total))} value={total} className="w-full" />
+              <span className="text-right tabular-nums">{total}</span>
+            </div>
+          ))}
+        </section>
+      </div>
       <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
         <div className="space-y-4">
           <ObservedRuns monitor={monitor} />
