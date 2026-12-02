@@ -221,6 +221,7 @@ const vnDateTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { time
 
 function LimitMark({ brand }: { brand: LimitBrand }) {
   const box = "grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/[.04]";
+  if (brand === "grok") return <span aria-hidden="true" className={box}>G</span>;
   if (brand === "vidiq") return <span className={box}><TrendingUp size={17} className="text-accent-2" /></span>;
   if (brand === "github") return <span className={box}><Workflow size={17} className="text-accent-2" /></span>;
   return (

@@ -24,7 +24,7 @@ export type LimitWindow = {
   resetsAt: string | null;
 };
 
-export type LimitBrand = "claude" | "openai" | "gemini" | "cloudflare" | "youtube" | "github" | "vidiq" | "kaggle";
+export type LimitBrand = "grok" | "claude" | "openai" | "gemini" | "cloudflare" | "youtube" | "github" | "vidiq" | "kaggle";
 
 export type LimitRow = {
   id: string;

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PublicationAnalytics } from "./publication-analytics";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -64,25 +64,11 @@ async function PublishedEpisodeAnalytics() {
   ]);
   if (!episodes.length) return <p>Chưa có tập nào có liên kết YouTube.</p>;
 
-  return (
-    <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-white/5 text-muted"><tr>{["Dự án / tập", "Định dạng", "Lượt xem", "Đồng bộ"].map((label) => <th key={label} className="p-3">{label}</th>)}</tr></thead>
-        <tbody>{episodes.flatMap((episode) => {
-          const publications = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ["Short", episode.short]] as const;
-          return publications.map(([format, id]) => {
-            if (!id) return null;
-            const sample = stats.videos[id];
-            return (
-              <tr key={episode.id + format} className="border-t border-border">
-                <td className="p-3"><small className="block text-muted">{episode.project}</small><Link href={`/videos/${episode.id}`} className="hover:underline">{episode.title}</Link></td>
-                <td className="p-3">{format}</td><td className="p-3 tabular-nums">{sample?.views.toLocaleString("vi-VN") ?? "Chưa đo"}</td>
-                <td className="p-3">{sample ? new Date(sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "—"}</td>
-              </tr>
-            );
-          });
-        })}</tbody>
-      </table>
-    </div>
-  );
+  const publications = episodes.flatMap(episode => {
+    const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ["Short", episode.short]] as const;
+    return formats.flatMap(([format, id]) => id ? [{
+      id, episodeId: episode.id, project: episode.project, title: episode.title, format, initial: stats.videos[id] ?? null,
+    }] : []);
+  });
+  return <PublicationAnalytics publications={publications} />;
 }

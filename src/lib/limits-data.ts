@@ -235,6 +235,10 @@ export async function loadLimits(): Promise<LimitRow[]> {
     { id: "claude-plan", name: "Claude · gói Pro", brand: "claude", run: claudeRow },
     { id: "chatgpt-plan", name: "ChatGPT · gói Plus (Codex)", brand: "openai", run: chatgptRow },
     { id: "chatgpt-image", name: "Vẽ ảnh · gói ChatGPT Plus", brand: "openai", run: async () => chatgptImageRow(await todayP) },
+    { id: "grok", name: "Grok", brand: "grok", run: async () => ({
+      id: "grok", name: "Grok", brand: "grok", source: "none", windows: [], asOf: null,
+      note: "Studio chưa có số dư hoặc hóa đơn từ tài khoản Grok.",
+    }) },
     { id: "gemini-free", name: "Gemini API miễn phí", brand: "gemini", run: async () => geminiRow("gemini-free", "Gemini API miễn phí", await todayP) },
     { id: "voice", name: "Giọng đọc Gemini", brand: "gemini", run: async () => geminiRow("voice", "Giọng đọc Gemini", await todayP) },
     { id: "cloudflare", name: "Cloudflare Workers AI", brand: "cloudflare", run: async () => cloudflareRow(await todayP) },

@@ -29,7 +29,7 @@ export const ROSTER_BACK: CrewRole[] = [
     responsibilities: ["Dựng EDL: chọn chuyển cảnh/camera/grade/nhạc/SFX theo cảm xúc từng đoạn", "Tách/gộp shot trong biên phong cách kênh", "Nhận lỗi QC theo shot và trả EDL sửa chỉ cho các shot đó"],
     skills: ["Dựng phim theo cửa sổ ~10 phút rồi ghép lại, giữ mốc thời gian tuyệt đối"],
     models: [
-      { provider: "claude-cli", model: "" },
+      { provider: "claude-cli", model: "opus" },
       { provider: "gemini-cli", model: "" },
     ],
     tools: ["src/lib/crew/edl.ts", "renderer (history/chuyen-doi)"],
