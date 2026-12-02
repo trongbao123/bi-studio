@@ -14,7 +14,7 @@ const CONNECTION_LABELS: Record<Connection, string> = {
 };
 
 /** Refresh server-rendered Studio data only when its persisted snapshot changes. */
-export function StudioTelemetry({ view, taskId, fingerprint }: Props) {
+export function StudioTelemetry({ view, taskId, beforeJobId, fingerprint }: Props) {
   const router = useRouter();
   const [connection, setConnection] = useState<Connection>("connecting");
   const observe = useEffectEvent((next: string) => {
@@ -26,6 +26,7 @@ export function StudioTelemetry({ view, taskId, fingerprint }: Props) {
     if (typeof EventSource === "undefined") return;
     const query = new URLSearchParams({ view });
     if (taskId !== undefined) query.set("task", String(taskId));
+    if (beforeJobId !== undefined) query.set("before", String(beforeJobId));
     const updates = new EventSource(`/api/studio/updates?${query}`);
     updates.onopen = () => setConnection("open");
     updates.onerror = () => setConnection("offline");
@@ -35,7 +36,7 @@ export function StudioTelemetry({ view, taskId, fingerprint }: Props) {
       if (typeof next === "string") observe(next);
     });
     return () => updates.close();
-  }, [taskId, view]);
+  }, [beforeJobId, taskId, view]);
 
   return (
     <div className="flex items-center gap-2 text-xs text-muted">

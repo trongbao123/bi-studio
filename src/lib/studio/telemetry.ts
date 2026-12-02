@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, desc, eq, inArray, notLike, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage, chapters, crewJobs, series, videos } from "@/db/schema";
 import { loadCliStatus } from "@/lib/ai/cli-status";
@@ -12,6 +12,7 @@ import { taskStateOf } from "./task-state";
 
 const BOARD_LIMIT = 80;
 const ATTEMPT_LIMIT = 40;
+const JOB_PAGE_SIZE = 24;
 const MONITOR_LIMIT = 20;
 
 const attemptFields = {
@@ -62,14 +63,30 @@ async function readTaskDetails(taskId: number) {
   return { task: { ...task, state: taskStateOf(task) }, attempts, dependencies, attemptLimit: ATTEMPT_LIMIT };
 }
 
-/** Recent video tasks and their related attempts. Rows with open work take priority over completed history. */
-export async function loadTaskBoard(taskId?: number) {
-  const [rows, detail] = await Promise.all([
+async function readCrewJobPage(beforeJobId?: number) {
+  const rows = await db().select({ ...attemptFields, episode: chapters.title, episodeNumber: chapters.number, project: series.title })
+    .from(crewJobs)
+    .leftJoin(videos, eq(videos.id, crewJobs.videoId))
+    .leftJoin(chapters, eq(chapters.id, sql`coalesce(${crewJobs.chapterId}, ${videos.chapterId})`))
+    .leftJoin(series, eq(series.id, sql`coalesce(${crewJobs.seriesId}, ${chapters.seriesId})`))
+    .where(beforeJobId === undefined ? undefined : lt(crewJobs.id, beforeJobId))
+    .orderBy(desc(crewJobs.id))
+    .limit(JOB_PAGE_SIZE + 1);
+  const jobs = rows.slice(0, JOB_PAGE_SIZE);
+  return { jobs, nextJobCursor: rows.length > JOB_PAGE_SIZE ? jobs.at(-1)?.id : undefined };
+}
+
+type TaskBoardQuery = { taskId?: number; beforeJobId?: number };
+
+/** Read a cursor page of individual jobs and a separate overview of recent video statuses. */
+export async function loadTaskBoard({ taskId, beforeJobId }: TaskBoardQuery = {}) {
+  const [rows, detail, jobPage] = await Promise.all([
     tasksQuery().orderBy(sql`case when ${videos.status} in ('ready', 'published') and ${videos.uploadStatus} <> 'failed' then 1 else 0 end`,
       desc(videos.updatedAt), desc(videos.id)).limit(BOARD_LIMIT),
     taskId === undefined ? null : readTaskDetails(taskId),
+    readCrewJobPage(beforeJobId),
   ]);
-  return { tasks: rows.map((task) => ({ ...task, state: taskStateOf(task) })), detail, limit: BOARD_LIMIT };
+  return { ...jobPage, tasks: rows.map((task) => ({ ...task, state: taskStateOf(task) })), detail, limit: BOARD_LIMIT };
 }
 
 export type StudioAttempt = Pick<typeof crewJobs.$inferSelect, keyof typeof attemptFields>;
@@ -108,7 +125,7 @@ export async function loadStudioMonitor() {
   return { active, attempts, renderCounts, usage, cli, failures, limit: MONITOR_LIMIT };
 }
 
-export type StudioScope = { view: "tasks" | "monitor"; taskId?: number };
+export type StudioScope = { view: "tasks" | "monitor" } & TaskBoardQuery;
 export type TaskBoard = Awaited<ReturnType<typeof loadTaskBoard>>;
 export type MonitorSnapshot = Awaited<ReturnType<typeof loadStudioMonitor>>;
 
@@ -118,7 +135,7 @@ export function snapshotFingerprint(snapshot: TaskBoard | MonitorSnapshot): stri
 }
 
 /** Read the same scoped projection used by the initial page and the refreshed server view. */
-export async function studioFingerprint({ view, taskId }: StudioScope) {
-  const snapshot = view === "tasks" ? await loadTaskBoard(taskId) : await loadStudioMonitor();
+export async function studioFingerprint({ view, taskId, beforeJobId }: StudioScope) {
+  const snapshot = view === "tasks" ? await loadTaskBoard({ taskId, beforeJobId }) : await loadStudioMonitor();
   return snapshotFingerprint(snapshot);
 }

@@ -79,18 +79,62 @@ function TaskDetails({ detail }: { detail: NonNullable<TaskBoard["detail"]> }) {
   );
 }
 
+type CrewJobPageProps = Pick<TaskBoard, "jobs" | "nextJobCursor"> & {
+  isLatest: boolean;
+};
+
+function CrewJobPage({ jobs, nextJobCursor, isLatest }: CrewJobPageProps) {
+  return (
+    <section className="glass space-y-3 rounded-xl p-4" id="crew-jobs">
+      <h2 className="text-lg font-semibold">Việc của đoàn phim</h2>
+      {!jobs.length && <p className="text-sm text-muted">Không có lượt việc trong trang này.</p>}
+      <ul className="divide-y divide-border">
+        {jobs.map((job) => (
+          <li key={job.id} className="grid gap-2 py-3 text-sm md:grid-cols-[1fr_1fr_auto]">
+            <div className="min-w-0">
+              <p className="font-medium">{isCrewRoleId(job.role) ? roleById(job.role).title : job.role}</p>
+              <p className="mt-1 text-xs text-muted">Việc #{job.id} · Lượt {job.attempt}{job.model && ` · ${job.model}`}</p>
+            </div>
+            <div className="min-w-0">
+              <p className="break-words">{job.project ?? "Chưa ghi dự án"}</p>
+              {job.episode && <p className="mt-1 break-words text-xs text-muted">Tập {job.episodeNumber} · {job.episode}</p>}
+              {job.videoId !== null && <Link href={`/studio/tasks?task=${job.videoId}#task-detail`} className="text-xs text-gold underline">Video #{job.videoId}</Link>}
+            </div>
+            <div>
+              <p className="font-medium">{ATTEMPT_STATE_LABELS[job.status] ?? job.status}</p>
+              {job.startedAt && <time className="text-xs text-muted" dateTime={job.startedAt.toISOString()}>{formatTime(job.startedAt.toISOString())}</time>}
+            </div>
+            {job.summary && <p className="break-words text-xs text-muted md:col-span-3">{job.summary}</p>}
+          </li>
+        ))}
+      </ul>
+      {(!isLatest || nextJobCursor !== undefined) && (
+        <nav aria-label="Trang việc của đoàn phim" className="flex flex-wrap gap-3 border-t border-border pt-3 text-sm">
+          {!isLatest && <Link href="/studio/tasks#crew-jobs" className="text-gold underline">Về việc mới nhất</Link>}
+          {nextJobCursor !== undefined && <Link href={`/studio/tasks?before=${nextJobCursor}#crew-jobs`} className="text-gold underline">Xem việc cũ hơn</Link>}
+        </nav>
+      )}
+    </section>
+  );
+}
+
 async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks">, "searchParams">) {
   await connection();
-  const { task } = await searchParams;
+  const { task, before } = await searchParams;
   const taskId = parseStudioTaskId(task);
-  const board = await loadTaskBoard(taskId);
+  const beforeJobId = parseStudioTaskId(before);
+  const board = await loadTaskBoard({ taskId, beforeJobId });
   return (
     <div className="space-y-5">
-      <PageHeader title="Task Manager" description={`Tối đa ${board.limit} video, ưu tiên việc đang mở.`}
-        actions={<StudioTelemetry view="tasks" taskId={taskId} fingerprint={snapshotFingerprint(board)} />} />
+      <PageHeader title="Task Manager"
+        actions={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
       {board.detail && <TaskDetails detail={board.detail} />}
       {taskId !== undefined && !board.detail && <p className="rounded-xl border border-border p-4 text-sm text-muted">Không tìm thấy task #{taskId}.</p>}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <CrewJobPage jobs={board.jobs} nextJobCursor={board.nextJobCursor} isLatest={beforeJobId === undefined} />
+      <div className="space-y-3">
+        <div><h2 className="text-lg font-semibold">Trạng thái video</h2>
+          <p className="mt-1 text-xs text-muted">Tối đa {board.limit} video, ưu tiên việc đang mở.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {TASK_STATES.map((state) => {
           const tasks = board.tasks.filter((task) => task.state === state);
           return (
@@ -104,6 +148,7 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
             </section>
           );
         })}
+        </div>
       </div>
     </div>
   );

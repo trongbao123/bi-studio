@@ -13,11 +13,14 @@ function scopeOf(request: Request): StudioScope | null {
   const params = new URL(request.url).searchParams;
   const view = params.get("view");
   const task = params.get("task");
-  if (view === "monitor" && task === null) return { view };
+  const before = params.get("before");
+  if (view === "monitor" && task === null && before === null) return { view };
   if (view !== "tasks") return null;
-  if (task === null) return { view };
+
   const taskId = parseStudioTaskId(task);
-  return taskId === undefined ? null : { view, taskId };
+  const beforeJobId = parseStudioTaskId(before);
+  if ((task !== null && taskId === undefined) || (before !== null && beforeJobId === undefined)) return null;
+  return { view, taskId, ...(beforeJobId === undefined ? {} : { beforeJobId }) };
 }
 
 /** Stream changes for only the active Studio page, with cancellation on disconnect. */
