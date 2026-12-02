@@ -5,11 +5,11 @@ import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
-import { readStatsSnapshot } from "@/lib/youtube-stats";
+import { readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
-const RECENT_EPISODE_LIMIT = 50;
+
 
 /** Đối chiếu từng bản đăng với số liệu đã đồng bộ theo YouTube ID. */
 export default function StudioAnalyticsPage() {
@@ -60,7 +60,7 @@ async function PublishedEpisodeAnalytics() {
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))
-      .orderBy(desc(videos.id)).limit(RECENT_EPISODE_LIMIT),
+      .orderBy(desc(videos.id)).limit(RECENT_PUBLISHED_EPISODES_PER_CHANNEL),
   ]);
   if (!episodes.length) return <p>Chưa có tập nào có liên kết YouTube.</p>;
 

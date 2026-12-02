@@ -1,4 +1,4 @@
-import { desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { chunk } from "./batch";
@@ -20,7 +20,7 @@ const CHANNEL_TTL_MS = 5 * 60_000;
 /** videos.list nhận tối đa 50 id/lượt (1 quota unit/lượt). */
 const BATCH = 50;
 /** Số video mới nhất (có id YouTube) được làm mới định kỳ. */
-const RECENT_VIDEOS = 30;
+export const RECENT_PUBLISHED_EPISODES_PER_CHANNEL = 50;
 /** Lệch nhẹ giữa các nhịp 60s của SSE để không bỏ lỡ vì vài trăm ms. */
 const TTL_SLACK_MS = 5_000;
 const TOKEN_TTL_MS = 45 * 60_000;
@@ -58,14 +58,16 @@ async function saveSnapshot(key: string, value: unknown) {
 
 /** Id YouTube (video dài + Short) của các video mới nhất, kèm kênh. Video đăng tay chỉ có youtubeUrl thì lấy id từ link. */
 async function recentYoutubeIds(): Promise<{ id: string; ch: string }[]> {
-  const rows = await db()
-    .select({ long: videos.youtubeVideoId, short: videos.youtubeShortId, url: videos.youtubeUrl, ch: series.channel })
+  const ranked = db()
+    .select({ long: videos.youtubeVideoId, short: videos.youtubeShortId, url: videos.youtubeUrl, ch: series.channel,
+      position: sql<number>`row_number() over (partition by ${series.channel} order by ${videos.id} desc)`.as("publication_position"),
+    })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl)))
-    .orderBy(desc(videos.id))
-    .limit(RECENT_VIDEOS);
+    .as("ranked_publications");
+  const rows = await db().select().from(ranked).where(lte(ranked.position, RECENT_PUBLISHED_EPISODES_PER_CHANNEL));
   return rows.flatMap((r) => [r.long ?? youtubeIdFromUrl(r.url), r.short].filter((x): x is string => Boolean(x)).map((id) => ({ id, ch: r.ch })));
 }
 
