@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { Suspense } from "react";
 import { viewChannel } from "@/lib/channel-filter";
 import { studioPage } from "@/lib/studio-command";
 import { videoCards } from "@/lib/studio";
@@ -8,7 +9,18 @@ import { STATUS_LABEL } from "@/lib/flow/video-status";
 const PAGE_SIZE = 30;
 
 /** Chọn bản dựng trước khi mở sơ đồ phụ thuộc và nhật ký từng bước. */
-export default async function ProductionPipelinePage({ searchParams }: PageProps<"/studio/pipeline">) {
+export default function ProductionPipelinePage({ searchParams }: PageProps<"/studio/pipeline">) {
+  return (
+    <section className="space-y-5">
+      <h1 className="text-2xl font-semibold">Dây chuyền sản xuất</h1>
+      <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải danh sách bản dựng…</p>}>
+        <ProductionEpisodes searchParams={searchParams} />
+      </Suspense>
+    </section>
+  );
+}
+
+async function ProductionEpisodes({ searchParams }: Pick<PageProps<"/studio/pipeline">, "searchParams">) {
   await connection();
   const { q, page } = await searchParams;
   const query = typeof q === "string" ? q.trim().slice(0, 80) : "";
@@ -16,8 +28,7 @@ export default async function ProductionPipelinePage({ searchParams }: PageProps
   const rows = await videoCards({ channel: await viewChannel(), q: query, offset: (currentPage - 1) * PAGE_SIZE, limit: PAGE_SIZE + 1 });
   const pageHref = (number: number) => `/studio/pipeline?${new URLSearchParams({ q: query, page: String(number) })}`;
   return (
-    <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">Dây chuyền sản xuất</h1>
+    <>
       <form className="flex gap-2" action="/studio/pipeline">
         <input aria-label="Tìm theo dự án hoặc tên tập" className="field max-w-md" name="q" defaultValue={query} placeholder="Tìm dự án hoặc tên tập" />
         <button className="btn-secondary">Tìm</button>
@@ -35,6 +46,6 @@ export default async function ProductionPipelinePage({ searchParams }: PageProps
         {currentPage > 1 && <Link href={pageHref(currentPage - 1)}>← Trang trước</Link>}
         {rows.length > PAGE_SIZE && <Link href={pageHref(currentPage + 1)}>Trang sau →</Link>}
       </nav>
-    </section>
+    </>
   );
 }
