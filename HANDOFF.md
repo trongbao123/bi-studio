@@ -11,11 +11,11 @@ Nhánh tích hợp `feat/CREW-resume` xuất phát từ các nhánh và patch b�
 | 19, 20 | Hai kênh nhận cue WhisperX có đối chiếu nguồn. AudioLDM2, Colorist, Retention và Video Artist đã được nối vào pipeline. WhisperX và AudioLDM2 mặc định tắt. Hai lượt spike WhisperX đã dùng hết hạn mức thử theo brief và đều lỗi khi nạp phụ thuộc. |
 | 21, 22 | Studio có phòng ban, GPU, quy trình, sổ kinh nghiệm, timeline vai và hàng chờ duyệt. Đã kiểm bằng Chrome mobile với PostgreSQL thử nghiệm, bao gồm trả lại video và lưu trạng thái vai qua tải lại. |
 | 22b | Timeline chỉnh tay cho cả hai kênh, lưu nháp và dựng từ nguồn đã mã hóa theo asset. Bản cũ thiếu nguồn vẫn xem được. Đã kiểm undo/redo và lưu nháp qua tải lại trên PostgreSQL thật với dữ liệu tổng hợp. |
-| 23 | Chờ VERIFY toàn nhánh, review độc lập và cấu hình runner có phiên CLI. Hai video production và tám khung hình bàn giao chưa được chạy. |
+| 23 | Review độc lập đã duyệt `d0fad11`. VERIFY large đạt trên snapshot với Devkit `b304128`, 1.720/1.720 test qua. Chưa SHIP. Hai video production và tám khung hình còn chờ runner có phiên CLI. |
 
 Tài khoản Google đã chạy được Antigravity CLI trên máy Mac, trả lời đúng câu kiểm tra và màu của video tổng hợp. Runner Actions hiện là `ubuntu-latest`. Năm runner tự quản đều offline tại lần kiểm tra. Các lượt render production cần chạy trên runner có `MATON_AGY_BIN` và phiên đăng nhập tương ứng.
 
-VERIFY phát hiện code production được kế thừa từ các nhánh trước khi ghi lần test đỏ đầu tiên của nhánh tích hợp. Các log test riêng và checkpoint cũ vẫn được giữ để reviewer đối chiếu. Chỉ thực hiện bước SHIP khi có kết quả VERIFY và review phù hợp.
+Ba lỗi tích hợp có log tái hiện và RCA tại `.devkit/rca/feat/`. VERIFY ghi waiver test-first cho lịch sử kế thừa. Bản Devkit dùng cho lần kiểm tra nằm ở worktree riêng, có hai bản sửa cho tên nhánh chứa dấu gạch chéo và kiểm tra lịch sử Git dài. Devkit cài chung trên Mac vẫn ở `c71ea16`.
 
 ## Checkpoint 2026-12-02 08:36 (UTC+7)
 
