@@ -3,7 +3,7 @@
 import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { INSPECTOR_TABS, INSPECTOR_WIDTH, inspectorHref, inspectorWidth, type InspectorTab } from "./workforce-inspector-model";
 
 const DESKTOP_DOCK = "(min-width: 1024px)";
@@ -19,6 +19,7 @@ export function WorkforceDrawer({ roleId, title, tab = "overview", runId, implic
   const titleId = useId();
   const panelId = useId();
   const router = useRouter();
+  const [loadingTab, startTabChange] = useTransition();
   const query = useSearchParams();
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState<number>(INSPECTOR_WIDTH.default);
@@ -61,17 +62,11 @@ export function WorkforceDrawer({ roleId, title, tab = "overview", runId, implic
   }
 
   function activate(next: InspectorTab) {
-    router.replace(inspectorHref(query, { role: query.has("role") ? undefined : roleId, tab: next, runId }), { scroll: false });
+    startTabChange(() => router.replace(inspectorHref(query, { role: query.has("role") ? undefined : roleId, tab: next, runId }), { scroll: false }));
   }
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const last = TAB_ORDER.length - 1;
-    const indexByKey: Record<string, number> = {
-      Home: 0, End: last,
-      ArrowRight: index === last ? 0 : index + 1,
-      ArrowLeft: index === 0 ? last : index - 1,
-    };
-    const nextIndex = indexByKey[event.key];
+    const nextIndex = adjacentTabIndex(event.key, index);
     if (nextIndex === undefined) return;
     event.preventDefault();
     const next = TAB_ORDER[nextIndex];
@@ -112,14 +107,26 @@ export function WorkforceDrawer({ roleId, title, tab = "overview", runId, implic
           <div ref={tabs} role="tablist" aria-label="Hồ sơ vai" className="flex flex-wrap gap-1 border-b border-border p-2">
             {TAB_ORDER.map((id, index) => (
               <button key={id} id={`${panelId}-${id}`} data-tab={id} type="button" role="tab" aria-selected={tab === id} aria-controls={panelId} tabIndex={tab === id ? 0 : -1}
-                onClick={() => activate(id)} onKeyDown={(event) => moveTab(event, index)} className="rounded px-2 py-1.5 text-xs text-muted hover:bg-surface-2 aria-selected:bg-surface-3 aria-selected:text-foreground">
+                onClick={() => activate(id)} onKeyDown={(event) => moveTab(event, index)} className="rounded-md px-2.5 py-2 text-xs font-medium text-muted hover:bg-surface-2 hover:text-foreground aria-selected:bg-cyan-400/10 aria-selected:text-cyan-200">
                 {INSPECTOR_TABS[id]}
               </button>
             ))}
           </div>
-          <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${tab}`} tabIndex={0} className="min-w-0 space-y-3 p-3 text-sm">{children}</div>
+          {loadingTab && <p role="status" className="px-3 pt-2 text-xs text-cyan-200">Đang mở chi tiết…</p>}
+          <div id={panelId} aria-busy={loadingTab} role="tabpanel" aria-labelledby={`${panelId}-${tab}`} tabIndex={0} className="min-w-0 space-y-3 p-3 text-sm">{children}</div>
         </div>
       </div>
     </dialog>
   );
+}
+
+
+function adjacentTabIndex(key: string, index: number): number | undefined {
+  const last = TAB_ORDER.length - 1;
+  switch (key) {
+    case "Home": return 0;
+    case "End": return last;
+    case "ArrowRight": return index === last ? 0 : index + 1;
+    case "ArrowLeft": return index === 0 ? last : index - 1;
+  }
 }

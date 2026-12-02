@@ -98,7 +98,7 @@ type Selection = ReturnType<typeof parseInspectorSelection>;
 async function ExecutionTabs({ role, selection }: { role: CrewRole; selection: Selection }) {
   const run = await readWorkforceRun({ role: role.id, runId: selection.runId });
   if (selection.tab === "io") return <InputOutput role={role} run={run} />;
-  if (!run) return <p className="text-muted">{selection.runId === undefined ? "Chưa ghi nhận lượt đang chạy. Chọn một lượt trong Queue để xem lịch sử." : "Không tìm thấy lượt này trong lịch sử của vai."}</p>;
+  if (!run) return <p className="text-muted">{selection.runId === undefined ? "Chưa ghi nhận lượt đang chạy. Chọn một lượt trong Hàng đợi để xem lịch sử." : "Không tìm thấy lượt này trong lịch sử của vai."}</p>;
 
   if (selection.tab === "execution") return <Execution run={run} />;
   if (selection.tab === "artifacts") return <Artifacts run={run} />;

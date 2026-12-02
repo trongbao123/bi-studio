@@ -3,14 +3,14 @@ import type { CrewRoleId } from "@/lib/crew/roster";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 
 export const INSPECTOR_TABS = {
-  overview: "Overview",
-  execution: "Current Execution",
-  io: "Input / Output",
-  queue: "Queue",
-  artifacts: "Artifacts",
-  logs: "Execution Logs",
-  performance: "Performance",
-  configuration: "Configuration",
+  overview: "Hồ sơ",
+  execution: "Lượt thực thi",
+  io: "Đầu vào / đầu ra",
+  queue: "Hàng đợi",
+  artifacts: "Sản phẩm",
+  logs: "Nhật ký",
+  performance: "Hiệu suất",
+  configuration: "Cấu hình",
 } as const;
 
 export type InspectorTab = keyof typeof INSPECTOR_TABS;
