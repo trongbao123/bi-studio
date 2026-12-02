@@ -273,7 +273,7 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     };
     const fixed = await optimizeMeta(
       draft,
-      { seriesTitle: s.title, chapterNumber: to, chapterTitle: `bản gộp chương ${label}, nghe liền mạch`, summary: batch.map((r) => r.summary).filter(Boolean).join("\n") },
+      { channel: s.channel, seriesTitle: s.title, chapterNumber: to, chapterTitle: `bản gộp chương ${label}, nghe liền mạch`, summary: batch.map((r) => r.summary).filter(Boolean).join("\n") },
       { log: console.log },
     );
     // Mục lục + ghi công nhạc gắn SAU bước tối ưu để AI không xoá/sửa mất.

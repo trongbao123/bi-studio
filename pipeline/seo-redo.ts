@@ -54,7 +54,7 @@ export async function redoSeo(videoId: number) {
     shortDescription: m.shortDescription,
     seo: { titleScore: best.score, titleOptions: all, keywords },
   };
-  const fixed = await optimizeMeta(draft, { seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life }, { log: console.log });
+  const fixed = await optimizeMeta(draft, { channel: s.channel, seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life }, { log: console.log });
   const pl = await seriesPlaylist(s.id);
   const meta = await enrichDescription(
     { ...fixed.meta, description: `${fixed.meta.description}${credit}` },

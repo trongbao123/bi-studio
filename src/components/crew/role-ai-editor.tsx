@@ -28,7 +28,7 @@ function moveRoute(routes: Route[], index: number, direction: -1 | 1): Route[] {
   return next;
 }
 
-type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChain: boolean; optional: boolean; initialEnabled: boolean };
+type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChain: boolean; optional: boolean; initialEnabled: boolean; initialClipLimit?: number };
 
 /**
  * Chỉnh chuỗi AI (chính + dự phòng, kéo thứ tự) và bật/tắt (vai `optional`) của một nhân sự AI — hồ sơ
@@ -36,14 +36,15 @@ type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChai
  * `CrewRole.models`) thì không có gì để chỉnh chuỗi AI — chỉ còn nút bật/tắt (nếu vai `optional`). Lưu qua
  * `saveCrewOverrideAction`, gửi nguyên trạng thái chuỗi AI hiện có trên form (action tự bỏ phần trùng mặc định).
  */
-export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, initialEnabled }: RoleAiEditorProps) {
+export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, initialEnabled, initialClipLimit = 0 }: RoleAiEditorProps) {
   const [routes, setRoutes] = useState<Route[]>(initialRoutes);
   const [enabled, setEnabled] = useState(initialEnabled);
+  const [limit, setLimit] = useState(initialClipLimit);
   const [result, setResult] = useState<ActionState>({});
   const [saving, start] = useTransition();
 
   const updateRoute = (index: number, patch: Partial<Route>) => setRoutes(routes.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  const save = () => start(async () => setResult(await saveCrewOverrideAction({ role, models: routes, enabled: optional ? enabled : undefined })));
+  const save = () => start(async () => setResult(await saveCrewOverrideAction({ role, models: routes, enabled: optional ? enabled : undefined, limit: role === "video-artist" ? limit : undefined })));
 
   if (!hasTextChain && !optional) return <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>;
 
@@ -55,6 +56,10 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
           Bật vai này trên trang Quy trình
         </label>
       )}
+      {role === "video-artist" && <label className="grid max-w-48 gap-1 text-sm">
+        Số clip tối đa mỗi video
+        <input aria-label="Số clip tối đa mỗi video" type="number" min="0" step="1" value={limit} onChange={(event) => setLimit(Number(event.target.value))} />
+      </label>}
       {!hasTextChain && <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>}
       {hasTextChain && (
         <>
@@ -87,7 +92,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
             ))}
           </ol>
           {routes.length < MAX_ROUTES && (
-            <button type="button" onClick={() => setRoutes([...routes, { provider: "gemini", model: "" }])} className="flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
+            <button type="button" onClick={() => setRoutes([...routes, { provider: "gemini-cli", model: "" }])} className="flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
               <Plus size={15} /> Thêm AI dự phòng
             </button>
           )}

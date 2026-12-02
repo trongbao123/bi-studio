@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
-import { recentActionMinutes, recentKaggleKernels } from "@/lib/crew/gpu-center";
+import { grokCreditUsage, recentActionMinutes, recentKaggleKernels } from "@/lib/crew/gpu-center";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
 
 const SECONDS_PER_HOUR = 3600;
@@ -9,8 +9,8 @@ const GPU_WARNING_RATIO = 0.7;
 
 export default async function GpuCenterPage() {
   await connection();
-  const [quota, kernels, actionsMinutes] = await Promise.all([
-    fetchKaggleGpuQuota(), recentKaggleKernels(), recentActionMinutes(),
+  const [quota, kernels, actionsMinutes, grokCredits] = await Promise.all([
+    fetchKaggleGpuQuota(), recentKaggleKernels(), recentActionMinutes(), grokCreditUsage(),
   ]);
 
   return (
@@ -30,6 +30,11 @@ export default async function GpuCenterPage() {
           <h2 className="font-semibold">GitHub Actions</h2>
           <p className="text-sm">{actionsMinutes === null ? "Chưa đọc được số liệu." : `Khoảng ${actionsMinutes} phút chạy trong 7 ngày qua.`}</p>
           <Link href="/usage" className="text-sm text-gold underline">Mức sử dụng Codex, Claude và AI</Link>
+        </section>
+        <section className="glass space-y-2 rounded-xl p-4">
+          <h2 className="font-semibold">Grok Build</h2>
+          <p className="text-sm">{grokCredits ? `Đã dùng ${grokCredits.usedPercent.toFixed(1)}% credit của kỳ hiện tại.` : "Chưa đọc được hạn mức Grok."}</p>
+          {grokCredits?.resetsAt && <p className="text-xs text-muted">Kết thúc kỳ <time dateTime={grokCredits.resetsAt}>{grokCredits.resetsAt}</time></p>}
         </section>
       </div>
       <section className="glass space-y-3 rounded-xl p-4">

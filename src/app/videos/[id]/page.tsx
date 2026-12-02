@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { db } from "@/db";
-import { crewJobs } from "@/db/schema";
+import { crewJobs, videos } from "@/db/schema";
 import { Swimlane } from "@/components/crew/swimlane";
 import { FlowSkeleton } from "@/components/skeletons";
 import { FlowStudio } from "@/components/flow/flow-studio";
@@ -41,6 +41,8 @@ async function VideoFlow({ id }: { id: number }) {
 
 async function VideoCrew({ id }: { id: number }) {
   await connection();
+  const [video] = await db().select({ id: videos.id }).from(videos).where(eq(videos.id, id)).limit(1);
+  if (!video) notFound();
   const jobs = await db().select({
     id: crewJobs.id, role: crewJobs.role, attempt: crewJobs.attempt,
     status: crewJobs.status, startedAt: crewJobs.startedAt,

@@ -16,7 +16,7 @@ import { dispatchPublish } from "@/lib/story/videos";
  * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
  * giá trị qua JSON từ client, kiểu TypeScript phía gọi không chặn được giá trị sai lúc chạy thật, phải tự kiểm.
  */
-export type SaveCrewOverrideInput = { role: string } & DesiredCrewOverride;
+export type SaveCrewOverrideInput = { role: string; limit?: number } & DesiredCrewOverride;
 
 /**
  * Lưu ghi đè chuỗi AI / bật-tắt một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
@@ -28,6 +28,9 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
   if (!isCrewRoleId(override.role)) return { error: `Không có vai "${override.role}" trong sổ nhân sự.` };
   const role = roleById(override.role);
   if (override.enabled !== undefined && !role.optional) return { error: `Vai "${role.title}" không tuỳ chọn — không bật/tắt được.` };
+  if (override.limit !== undefined && (role.id !== "video-artist" || !Number.isSafeInteger(override.limit) || override.limit < 0)) {
+    return { error: "Giới hạn clip phải là số nguyên không âm và chỉ áp dụng cho Video Artist." };
+  }
 
   return attempt(async () => {
     const current = await loadCrewOverrides(true);
@@ -35,7 +38,7 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
     const pruned = pruneOverrideToChanges(role.id, { models: normalizedModels, enabled: override.enabled });
 
     const merged: CrewOverrides = { ...current };
-    const limit = current[role.id]?.limit;
+    const limit = (override.limit ?? current[role.id]?.limit) || undefined;
     if (pruned.models !== undefined || pruned.enabled !== undefined || limit !== undefined) merged[role.id] = { ...pruned, limit };
     else delete merged[role.id];
 

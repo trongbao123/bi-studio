@@ -46,7 +46,7 @@ async function RoleProfile({ params }: { params: Promise<{ role: string }> }) {
 
       <section className="glass reveal space-y-4 rounded-2xl p-5">
         <h2 className="text-lg font-semibold">Chuỗi AI</h2>
-        <RoleAiEditor role={role.id} initialRoutes={routes} hasTextChain={role.models.length > 0} optional={Boolean(role.optional)} initialEnabled={enabled} />
+        <RoleAiEditor role={role.id} initialRoutes={routes} hasTextChain={role.models.length > 0} optional={Boolean(role.optional)} initialEnabled={enabled} initialClipLimit={overrides[role.id]?.limit} />
       </section>
 
       {/* 10 trường hồ sơ (spec §10): trách nhiệm, kỹ năng, công cụ, trí nhớ, quyền, đầu vào, đầu ra, chuẩn nghiệm thu, dự phòng, kênh. */}

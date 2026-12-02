@@ -5,6 +5,7 @@
 // Task 3 — `pipeline/history-render.ts`/`pipeline/render.ts`) và nén dạng cột (mỗi field một mảng, `shotId`
 // ngầm định = `shotIdOf(index)`, giây tròn 2 chữ số thập phân, loại cảnh mã 1 chữ) giữ kích thước nhỏ ngay cả
 // với video rất nhiều shot. File THUẦN (không I/O/DB/AI) — `pipeline/crew/analyst-job.ts` gọi khi đọc lại.
+import { z } from "zod";
 import { shotIdOf, type DirectorShot } from "@/lib/crew/edl";
 
 /** Bất kỳ gì có giây bắt đầu/kết thúc (+ loại cảnh tuỳ chọn, lịch sử) — không cần đủ hình dạng `DirectorShot`/`Shot`. */
@@ -80,3 +81,13 @@ export function expandDirectorShots(compact: CompactDirectorShots): ExpandedDire
   });
   return { shots, narrationByShotId, coldOpenSeconds: compact.coldOpenSeconds };
 }
+
+/** Hình dạng NÉN lưu trong `crew_jobs.output` của lượt `director` — xem `compactDirectorShots`/`CompactDirectorShots` ở `./director-shots.ts`. */
+export const compactDirectorShotsSchema = z.object({
+  v: z.literal(1),
+  start: z.array(z.number()),
+  end: z.array(z.number()),
+  kind: z.array(z.string()),
+  text: z.array(z.string()),
+  coldOpenSeconds: z.number().optional(),
+});
