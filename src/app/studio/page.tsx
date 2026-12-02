@@ -138,7 +138,8 @@ function FilmRow({ film }: { film: StudioFilm }) {
       <td className="studio-dashboard-film-cell">
         <Link href={`/videos/${film.id}`} className="studio-dashboard-film-title">{film.title}</Link>
         <p className="studio-dashboard-film-context">
-          <Link href={`/series/${film.projectId}`}>{film.projectTitle}</Link> <span aria-hidden="true">·</span> {channelName(film.channel)}
+          <Link href={`/series/${film.projectId}`}>{film.projectTitle}</Link>
+          {film.projectTitle !== channelName(film.channel) && <> <span aria-hidden="true">·</span> {channelName(film.channel)}</>}
         </p>
       </td>
       <td className="studio-dashboard-stage-cell"><span className="studio-dashboard-stage" data-tone={active ? "active" : "neutral"}>{label}</span></td>
