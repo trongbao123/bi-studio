@@ -1,10 +1,11 @@
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 
 /** Tạo bản ghi video `queued` và báo GitHub Actions render. Không có GH_TOKEN thì job hằng ngày sẽ nhặt. */
 export async function queueVideo(chapterId: number) {
   const [v] = await db().insert(videos).values({ chapterId }).returning({ id: videos.id });
-  await dispatchRender(v.id);
+  if (!(await studioAiPaused().catch(() => true))) await dispatchRender(v.id);
   return v.id;
 }
 

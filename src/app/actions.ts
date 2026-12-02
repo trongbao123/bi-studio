@@ -1,5 +1,6 @@
 "use server";
 
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
@@ -20,6 +21,8 @@ import { availableProviders, canRun, loadRouting, providerFor } from "@/lib/ai";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, ROUTING_KEY, type AiTask, type ImageRoute, type ProviderId, type Route, type Routing } from "@/lib/ai/routing";
+
+const PAUSED_AI_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 
 export type ActionState = { error?: string; ok?: string };
 
@@ -139,6 +142,7 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
 
 export async function rerenderAction(videoId: number): Promise<ActionState> {
   return attempt(async () => {
+    if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
     const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error("Không có video.");
     if (v.status === "published") throw new Error("Video đã đăng — không render lại.");
@@ -159,6 +163,7 @@ export async function rerenderAction(videoId: number): Promise<ActionState> {
 export async function scanTrendsAction(): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
+    if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
     if (!(await dispatchTrends())) throw new Error("Chưa cấu hình GH_TOKEN / GH_REPO nên không gọi được GitHub Actions.");
     revalidateTag(TRENDS_TAG, "max");
     revalidatePath("/trends");
@@ -383,6 +388,7 @@ function assertPositiveId(id: unknown): asserts id is number {
 /** Kênh lịch sử: gửi lệnh viết kịch bản đề tài kế tiếp sang GitHub Actions (viết + soát mất 15–30 phút, không chạy trên Vercel). */
 export async function writeHistoryScriptAction(seriesId: number): Promise<ActionState> {
   return attempt(async () => {
+    if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
     assertPositiveId(seriesId);
     const { dispatchCommand } = await import("@/lib/story/videos");
     if (!(await dispatchCommand(`historyscript:${seriesId}`))) throw new Error("Chưa cấu hình GitHub (GH_TOKEN/GH_REPO) — không gọi được Actions.");
@@ -393,6 +399,7 @@ export async function writeHistoryScriptAction(seriesId: number): Promise<Action
 /** Kênh lịch sử: soát lại kịch bản "chờ sửa" (sau khi sửa tay) trên GitHub Actions; đạt thì gỡ cờ và chốt. */
 export async function recheckFactsAction(chapterId: number): Promise<ActionState> {
   return attempt(async () => {
+    if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
     assertPositiveId(chapterId);
     const { dispatchCommand } = await import("@/lib/story/videos");
     if (!(await dispatchCommand(`factcheck:${chapterId}`))) throw new Error("Chưa cấu hình GitHub (GH_TOKEN/GH_REPO) — không gọi được Actions.");

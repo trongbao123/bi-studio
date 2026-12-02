@@ -1,3 +1,4 @@
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
@@ -25,18 +26,29 @@ import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 import { warmSfxRelease } from "./sfx-release";
 
+async function automaticAiPaused(): Promise<boolean> {
+  try {
+    return await studioAiPaused();
+  } catch (error) {
+    console.warn("⚠ Không đọc được trạng thái tạm ngưng AI:", error instanceof Error ? error.message : error);
+    return true;
+  }
+}
+
 /** Số chương chờ duyệt tối đa khi không tự duyệt — tránh viết dồn khi người dùng chưa kịp đọc. */
 const MAX_PENDING = 3;
 
-async function writeNext(seriesId: number, targetWords: number): Promise<{ id: number; number: number; title: string; words: number }> {
+async function writeNext(seriesId: number, targetWords: number): Promise<{ id: number; number: number; title: string; words: number } | null> {
   const list = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
+    if (await automaticAiPaused()) return null;
     console.log("  lên dàn ý 10 chương");
     // Không thêm được chương nào (lịch sử: AI đề xuất toàn đề tài bị loại) → dừng, không gọi AI lặp mãi tới hết quota.
     if (!(await planChapters(seriesId, 10))) throw new Error("Lên dàn ý không ra chương nào hợp lệ (đề tài nhạy cảm/thiếu Wikipedia) — xem lại prompt dàn ý.");
     return writeNext(seriesId, targetWords);
   }
+  if (await automaticAiPaused()) return null;
   const next = pickChapterToWrite(list)!;
   console.log(`  viết chương ${next.number}: ${next.title}`);
   let r = await writeChapterStep(next.id, next.content ? "continue" : "start");
@@ -139,6 +151,7 @@ export function renderQueueOrder(rows: RenderQueueRow[], focus: FocusChannel): R
 }
 
 async function renderQueue(failures: string[]) {
+  if (await automaticAiPaused()) return;
   await requeueStuck();
   // Bộ truyện tắt autopilot (kênh gốc tạm dừng 18/11/2026) không render tự động — dồn giọng/ảnh cho kênh đang chạy; render tay vẫn được.
   const queue = renderQueueOrder(
@@ -155,7 +168,7 @@ async function renderQueue(failures: string[]) {
   let quota: string | null = null;
   // Nhiều luồng: RENDER_PARALLEL chương cùng lúc; hết quota thì không bắt đầu chương mới (chương đang chạy tự dừng ở quota).
   await pool(queue, RENDER_PARALLEL, async (v) => {
-    if (quota) return;
+    if (quota || await automaticAiPaused()) return;
     try {
       await renderVideo(v.id);
       run.rendered++;
@@ -179,6 +192,7 @@ async function renderQueue(failures: string[]) {
  * (daily có 240 phút, ghép thường chỉ copy luồng nên vài phút).
  */
 async function dispatchCompile(seriesId: number) {
+  if (await automaticAiPaused()) return;
   const token = process.env.GH_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO;
   if (token && repo) {
@@ -195,6 +209,7 @@ async function dispatchCompile(seriesId: number) {
 
 /** Đủ chương đã render chưa nằm trong bản gộp nào thì kích hoạt gộp. Lỗi dispatch chỉ báo (1 lần/ngày), không làm hỏng job. */
 async function dispatchCompilations() {
+  if (await automaticAiPaused()) return;
   for (const s of await db().select().from(series).where(eq(series.autopilot, true))) {
     // Chuyện đời: mỗi truyện đăng riêng — gộp 5 truyện khác nhau thành 1 video là vô nghĩa.
     // Lịch sử: mỗi video đã trọn một sự kiện, tự đăng qua historyAuto — gộp bằng renderVideo chung là sai pipeline.
@@ -235,6 +250,7 @@ export function shouldDispatchHistoryAuto(backlogCount: number, buffer = HISTORY
 
 /** Dispatch render.yml "historyauto:<seriesId>" (job riêng — dựng tới 4,5 giờ, không chặn hàng đợi daily). Lỗi chỉ báo, không làm hỏng job. */
 async function dispatchHistoryAuto(seriesId: number) {
+  if (await automaticAiPaused()) return;
   const token = process.env.GH_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO;
   if (!token || !repo) {
@@ -281,6 +297,7 @@ async function dispatchHistoryJobs() {
  * Tắt: biến repo DAILY_CHAIN = 0.
  */
 async function chainNextRun() {
+  if (await automaticAiPaused()) return;
   const token = process.env.GH_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
   if (!token || !repo || process.env.DAILY_CHAIN === "0") return;
@@ -302,6 +319,7 @@ const ANALYST_CHANNELS: readonly ChannelId[] = ["lich-su", "chuyen-doi"];
 /** Vòng cải tiến Analyst (spec §9) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
 async function runAnalystDaily(): Promise<void> {
   for (const channel of ANALYST_CHANNELS) {
+    if (await automaticAiPaused()) return;
     await runAnalyst({ channel, provider: textProvider() }).catch((e) => console.warn(`⚠ Analyst (${channel}):`, e instanceof Error ? e.message : e));
   }
 }
@@ -309,12 +327,14 @@ async function runAnalystDaily(): Promise<void> {
 /** Theo dõi đối thủ + đề tài (spec §9, Task 18) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
 async function runResearchDaily(): Promise<void> {
   for (const channel of ANALYST_CHANNELS) {
+    if (await automaticAiPaused()) return;
     await runResearch({ channel, textProvider: textProvider() }).catch((e) => console.warn(`⚠ Research (${channel}):`, e instanceof Error ? e.message : e));
   }
 }
 
 /** Quét xu hướng nếu hôm nay chưa quét (cần vidIQ). */
 async function scanTrendsDaily() {
+  if (await automaticAiPaused()) return;
   if (!process.env.VIDIQ_API_KEY) return;
   const { scanTrends, trendsScannedToday } = await import("./trends");
   if (await trendsScannedToday()) return;
@@ -335,7 +355,7 @@ const BUFFER = 3;
  */
 async function writeSeries(list: Series[], failures: string[], quotaLeft: boolean): Promise<boolean> {
   for (const s of list) {
-    if (!quotaLeft) break;
+    if (!quotaLeft || await automaticAiPaused()) break;
     console.log(`▶ ${s.title}`);
     try {
       // Viết trước, đăng theo lịch: giữ sẵn kho video/tập chưa lên sóng. Đủ kho thì thôi viết → không đốt quota và phút Actions.
@@ -366,6 +386,7 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
         if (!want) console.log(`  kho đủ ${stock.length}/${BUFFER} video chờ đăng — chưa cần viết thêm`);
         }
       for (let done = 0; done < want; done++) {
+        if (await automaticAiPaused()) break;
         const pending = await db()
           .select({ id: chapters.id })
           .from(chapters)
@@ -375,6 +396,7 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
           break;
         }
         const ch = await writeNext(s.id, s.targetWords);
+        if (!ch) break;
         run.written++;
         // Marker ngay sau khi viết xong (không đếm theo chapters.updatedAt vì sửa SEO/duyệt cũng đổi nó).
         await db()
@@ -397,7 +419,8 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
   return quotaLeft;
 }
 
-async function main() {
+/** Run scheduled maintenance, and production when the current pause allows new work. */
+export async function runDaily(maintenanceOnly = false) {
   await loadSecrets(true);
   // Webhook YouTube (đổi tiêu đề/mô tả → app kéo về ngay): gia hạn khi sắp hết hạn. Lỗi không chặn daily.
   await ensureWebsub()
@@ -405,38 +428,42 @@ async function main() {
     .catch((e) => console.warn("⚠ WebSub:", e instanceof Error ? e.message : e));
   const failures: string[] = [];
   let quotaLeft = true;
-  // Lịch sử tự chạy trọn vòng riêng (historyAuto, dispatch job riêng ở dưới) — không viết/duyệt/render qua writeSeries/renderQueue.
-  const autopilot = (await db().select().from(series).where(eq(series.autopilot, true))).filter((s) => !isHistoryStory(s)).sort((a, b) => a.id - b.id);
-  // Kênh phụ (Chuyện Đời Lắng Đọng) đang được ưu tiên: viết chương của nó TRƯỚC khi render hàng đợi — hàng đợi kênh gốc
-  // có thể dài nhiều giờ (giọng đọc free) nên viết sau thì cả ngày kênh mới không có truyện.
-  quotaLeft = await writeSeries(autopilot.filter((s) => s.channel !== "main"), failures, quotaLeft);
-  await renderQueue(failures);
-  // Ngày kênh lịch sử: dispatch job riêng dựng tiếp (dựng tới 4,5 giờ, không chạy trong job này). Lỗi chỉ báo.
-  if (focusChannel() === "lich-su") await dispatchHistoryJobs().catch((e) => failures.push(`dispatch lịch sử: ${e instanceof Error ? e.message : e}`));
+  let autopilot: Series[] = [];
+  if (!maintenanceOnly && !(await automaticAiPaused())) {
+    autopilot = (await db().select().from(series).where(eq(series.autopilot, true)))
+      .filter((project) => !isHistoryStory(project)).sort((a, b) => a.id - b.id);
+    quotaLeft = await writeSeries(autopilot.filter((project) => project.channel !== "main"), failures, quotaLeft);
+    await renderQueue(failures);
+    if (focusChannel() === "lich-su" && !(await automaticAiPaused())) {
+      await dispatchHistoryJobs().catch((e) => failures.push(`dispatch lịch sử: ${e instanceof Error ? e.message : e}`));
+    }
+  }
   // Bình luận kêu gọi thích/chia sẻ/đăng ký cho video ĐÃ tới giờ phát (video lên lịch còn private thì YouTube không nhận bình luận).
   await commentOnPublished().catch((e) => console.warn("⚠ Bình luận kêu gọi:", e instanceof Error ? e.message : e));
   // Lịch sử: ảnh ghi công không vừa mô tả (meta.overflowCredits) đăng bù thành bình luận khi video đã công khai.
   await postPendingCreditComments().catch((e) => console.warn("⚠ Bình luận ghi công ảnh dư:", e instanceof Error ? e.message : e));
-  quotaLeft = await writeSeries(autopilot.filter((s) => s.channel === "main"), failures, quotaLeft);
+  if (!maintenanceOnly && !(await automaticAiPaused())) {
+    quotaLeft = await writeSeries(autopilot.filter((s) => s.channel === "main"), failures, quotaLeft);
 
-  await renderQueue(failures);
-  // Xu hướng YouTube: tối đa 1 lần/ngày; lỗi không làm hỏng job.
-  await scanTrendsDaily().catch((e) => console.warn("⚠ Quét xu hướng lỗi:", e instanceof Error ? e.message : e));
-  // Analyst + Sổ kinh nghiệm (spec §9): video đăng ≥ 48h → tìm điểm rơi, đề xuất/đánh giá quy tắc. Không chặn job daily.
-  await runAnalystDaily();
-  // Research — theo dõi đối thủ + đề tài (spec §9, Task 18): video outlier 7 ngày → đề xuất đề tài/tiêu đề. Không chặn job daily.
-  await runResearchDaily();
-  // Producer — bản tin ngày (spec §9): tốc độ đoàn + video đăng hôm qua + Sổ kinh nghiệm → Telegram. Tối đa 1 lần/ngày, lỗi chỉ cảnh báo.
-  await dailyBrief({ provider: textProvider() }).catch((e) => console.warn("⚠ Producer: bản tin ngày lỗi:", e instanceof Error ? e.message : e));
-  // Chương vừa viết thì render luôn trong lượt này (không đợi 6 tiếng sau).
-  if (quotaLeft) await renderQueue(failures);
-  await dispatchCompilations().catch((e) => failures.push(`bản gộp: ${e instanceof Error ? e.message : e}`));
+    await renderQueue(failures);
+    // Xu hướng YouTube: tối đa 1 lần/ngày; lỗi không làm hỏng job.
+    await scanTrendsDaily().catch((e) => console.warn("⚠ Quét xu hướng lỗi:", e instanceof Error ? e.message : e));
+    // Analyst + Sổ kinh nghiệm (spec §9): video đăng ≥ 48h → tìm điểm rơi, đề xuất/đánh giá quy tắc. Không chặn job daily.
+    await runAnalystDaily();
+    // Research — theo dõi đối thủ + đề tài (spec §9, Task 18): video outlier 7 ngày → đề xuất đề tài/tiêu đề. Không chặn job daily.
+    await runResearchDaily();
+    // Producer — bản tin ngày (spec §9): tốc độ đoàn + video đăng hôm qua + Sổ kinh nghiệm → Telegram. Tối đa 1 lần/ngày, lỗi chỉ cảnh báo.
+    if (!(await automaticAiPaused())) await dailyBrief({ provider: textProvider() }).catch((e) => console.warn("⚠ Producer: bản tin ngày lỗi:", e instanceof Error ? e.message : e));
+    // Chương vừa viết thì render luôn trong lượt này (không đợi 6 tiếng sau).
+    if (quotaLeft) await renderQueue(failures);
+    await dispatchCompilations().catch((e) => failures.push(`bản gộp: ${e instanceof Error ? e.message : e}`));
+  }
   // Tập dựng xong lên YouTube ở chế độ riêng tư + lịch; xếp lại lịch xoay vòng các bộ (mỗi ngày một bộ). Lỗi không làm hỏng job.
   await import("./schedule").then((x) => x.rotateSchedule()).catch((e) => console.warn("⚠ Xếp lịch xoay vòng lỗi:", e instanceof Error ? e.message : e));
   // Chủ kênh 18/11/2026: NGƯNG Short (lên view nhanh nhưng ăn hết view video dài) — không bù Short, không cắt cảnh làm Short.
   // Bật lại: gọi lại short-backfill.backfillEpisodeShorts() và clips.makeSceneClips() ở đây + bật makeShort của bộ truyện.
-  await warmSfxRelease().catch((e) => console.warn("⚠ Producer: kho hiệu ứng:", e instanceof Error ? e.message : e));
-  await chainNextRun();
+  if (!maintenanceOnly && !(await automaticAiPaused())) await warmSfxRelease().catch((e) => console.warn("⚠ Producer: kho hiệu ứng:", e instanceof Error ? e.message : e));
+  if (!maintenanceOnly) await chainNextRun();
   if (failures.length) {
     await notify(`❌ <b>Job tự động có lỗi</b>\n${escapeHtml(failures.join("\n").slice(0, 800))}`);
     console.error("Lỗi:\n" + failures.join("\n"));
@@ -444,5 +471,5 @@ async function main() {
   }
 }
 
-// CLI: tsx pipeline/daily.ts — chạy main() thật; import module này (test) không tự chạy job.
-if (process.argv[1]?.endsWith("daily.ts")) main().then(() => process.exit(0));
+// CLI: tsx pipeline/daily.ts — chạy runDaily() thật; import module này (test) không tự chạy job.
+if (process.argv[1]?.endsWith("daily.ts")) runDaily(process.env.DAILY_MAINTENANCE_ONLY === "true").then(() => process.exit(0));

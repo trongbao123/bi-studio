@@ -1,5 +1,6 @@
 "use server";
 
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
@@ -67,6 +68,7 @@ export async function queueManualEdlRender(videoId: number, draftRequest: unknow
   if (!request.success || request.data.ops.length > MAX_DRAFT_OPERATIONS) return { error: "Nháp dựng không hợp lệ hoặc có quá nhiều thao tác." };
   const draft = request.data;
   try {
+    if (await studioAiPaused()) return { error: "AI đang tạm dừng. Nháp vẫn được giữ." };
     const editor = await loadManualEditorVideo(videoId);
     if (!editor?.source?.bundle || editor.source.assetId !== draft.sourceAssetId || editor.youtubeVideoId) {
       return { error: "Bản xuất này chưa có đủ nguồn dựng lại hoặc đã được đăng." };
