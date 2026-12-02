@@ -23,7 +23,7 @@ import { notify } from "@/lib/notify";
 import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, type RerenderFn } from "./crew/revision";
 import type { CrewRecorder } from "./crew";
-import { duration, ffmpeg, pool } from "./ffmpeg";
+import { duration, ffmpeg, pool, streamSignature } from "./ffmpeg";
 import { assBurnFilter, crossfadeGroup, lifeDirectorShots, NORMAL, shot, videoGradeFilter, xfadeNameOf, type Narration, type Quality } from "./render";
 import { cuesForSegment, toAss, type Cue } from "./text";
 import { fadesToNext, GROUP_SIZE, planLongShots, type PlannedShot, type ShotFrame } from "./render-timeline";
@@ -76,36 +76,50 @@ export function planRevisionSegments(groups: ShotGroup[], shotIds: string[]): Re
 const GROUP_SHOT_POOL = 4;
 /** Đổi ms sang giây cho dòng log `⏱`. */
 const MS_PER_SECOND = 1000;
-/** CRF cho các bước mã hoá trung gian của vòng sửa (trích đoạn/chuẩn hoá nhóm) — nén nhanh, chất lượng đủ dùng (còn mã hoá lại ở bước ghép cuối). */
+/** CRF cho mọi clip nhóm (dựng lại hay trích) — CÙNG MỘT giá trị (xem `REVISION_ENCODE_ARGS`). */
 const GROUP_REENCODE_CRF = 18;
 
-/** Kích thước/khung hình đích mọi clip nhóm PHẢI khớp — concat FILTER (không phải demuxer) đòi mọi input cùng
- * thông số video. */
+/**
+ * Tham số mã hoá CỐ ĐỊNH (profile/level/crf/preset/pix_fmt) dùng cho MỌI clip nhóm — dựng lại (grade+phụ đề)
+ * HAY trích từ bản vòng 0 — để chúng CÙNG SPS/PPS, ghép được bằng concat DEMUXER (`-c copy`, rẻ, không mã hoá
+ * lại lần 2) thay vì concat FILTER (giải mã lại toàn bộ video). Review Task 11b round 2: trước đây mỗi clip
+ * dùng CRF khác nhau tuỳ `Quality` của video — tuy CRF không tự làm lệch SPS/PPS, cố định luôn mọi tham số mã
+ * hoá loại hẳn rủi ro lệch do khác cấu hình (preset/profile/level ảnh hưởng B-frame/ref frame, CÓ mã vào SPS).
+ */
+const REVISION_ENCODE_ARGS = ["-profile:v", "high", "-level:v", "4.1", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", String(GROUP_REENCODE_CRF)];
+
+/** Kích thước/khung hình đích mọi clip nhóm PHẢI khớp. */
 export type GroupFormat = { w: number; h: number; fps: number };
 
-/** Mã hoá lại MỘT clip cho khớp ĐÚNG kích thước/fps/pix_fmt mục tiêu (review Task 11b round 1 I2: trước chỉ
- * khớp `pix_fmt`, giờ khớp cả kích thước/fps — nhóm trích từ bản vòng 0 có thể khác thông số, vd dựng trên
- * Kaggle/NVENC độ phân giải/tốc độ khung khác CPU). Export để test trực tiếp (`streamSignature` trước/sau). */
+/** Lọc chuẩn hoá kích thước/fps/SAR về ĐÚNG `target` — dùng chung cho bước trích (lồng vào MỘT lệnh ffmpeg,
+ * không tách riêng — review round 2: trước đây trích rồi mã hoá lại 2 lần) và cho `reencodeGroup`. */
+function normalizeFilter(target: GroupFormat): string {
+  return `scale=${target.w}:${target.h},setsar=1,fps=${target.fps}`;
+}
+
+/** Mã hoá lại MỘT clip cho khớp ĐÚNG kích thước/fps/pix_fmt/SPS-PPS mục tiêu — dùng khi 1 clip (hiếm, phòng
+ * hộ) lệch thông số so với phần còn lại, PHẢI chuẩn hoá riêng (không gộp được vào lệnh dựng/trích gốc). Export
+ * để test trực tiếp (`streamSignature` trước/sau, review Task 11b round 1 I2). */
 export async function reencodeGroup(file: string, target: GroupFormat): Promise<void> {
   const normalized = file.replace(/\.mp4$/, ".norm.mp4");
-  await ffmpeg([
-    // `setsar=1` — concat FILTER (khác demuxer) còn so khớp CẢ sample aspect ratio, không chỉ kích thước/fps;
-    // nguồn trích từ bản vòng 0 (vd `lavfi`/Kaggle) có thể mang SAR khác 1:1 dù cùng chiều rộng/cao điểm ảnh.
-    "-i", file, "-vf", `scale=${target.w}:${target.h},setsar=1,fps=${target.fps}`, "-pix_fmt", "yuv420p",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(GROUP_REENCODE_CRF), "-an", normalized,
-  ]);
+  await ffmpeg(["-i", file, "-vf", normalizeFilter(target), ...REVISION_ENCODE_ARGS, "-an", normalized]);
   await rm(file, { force: true });
   await rename(normalized, file);
 }
 
+/** Đầu vào `extractGroupSpan` — gộp 5 tham số nghiệp vụ rời thành input object. */
+type ExtractGroupSpanInput = { file: string; from: number; to: number; out: string; target: GroupFormat };
+
 /**
  * Trích đúng khoảng `[from, to)` từ `file` (bản vòng 0, đã grade+phụ đề+trộn tiếng, CÓ THỂ dựng trên Kaggle/
- * NVENC) — seek TRƯỚC `-i` (ffmpeg mặc định accurate seek: nhảy gần mốc rồi giải mã bù phần lẻ, KHÔNG giải mã
- * từ đầu file — critical Task 11b round 1: trước đây phải dựng lại CẢ video dù chỉ cần vài giây của MỘT nhóm).
- * Không giữ tiếng — tiếng lấy nguyên từ vòng 0 ở bước ghép cuối (`muxRevisionAudio`), không bao giờ trộn lại.
+ * NVENC) RỒI chuẩn hoá kích thước/fps/SAR về `target` TRONG CÙNG MỘT lệnh ffmpeg (review Task 11b round 2:
+ * trước đây trích xong còn mã hoá lại lần 2 bằng `reencodeGroup` — 1 lệnh thay 2 là đủ, scale/setsar/fps nằm
+ * ngay trong `-vf` của chính lệnh trích). Seek TRƯỚC `-i` (ffmpeg mặc định accurate seek: nhảy gần mốc rồi
+ * giải mã bù phần lẻ, KHÔNG giải mã từ đầu file — critical Task 11b round 1). Không giữ tiếng — tiếng lấy
+ * nguyên từ vòng 0 ở bước ghép cuối (`muxRevisionAudio`), không bao giờ trộn lại.
  */
-async function extractGroupSpan(file: string, from: number, to: number, out: string): Promise<void> {
-  await ffmpeg(["-ss", from.toFixed(3), "-to", to.toFixed(3), "-i", file, "-c:v", "libx264", "-preset", "veryfast", "-crf", String(GROUP_REENCODE_CRF), "-an", out]);
+async function extractGroupSpan(o: ExtractGroupSpanInput): Promise<void> {
+  await ffmpeg(["-ss", o.from.toFixed(3), "-to", o.to.toFixed(3), "-i", o.file, "-vf", normalizeFilter(o.target), ...REVISION_ENCODE_ARGS, "-an", o.out]);
 }
 
 type GroupRebuildCtx = {
@@ -116,7 +130,8 @@ type GroupRebuildCtx = {
 /**
  * Dựng lại MỘT nhóm bị Film Editor vá: shot riêng (pool `GROUP_SHOT_POOL`, đồng bộ `buildVideo`) + crossfade,
  * rồi grade màu + đốt phụ đề ĐÚNG khoảng giây của nhóm (`cuesForSegment` tự quy cue về giây LOCAL của nhóm,
- * giống `segmentSubs` ở `render.ts`) — KHÔNG trộn tiếng (xem TSDoc đầu file).
+ * giống `segmentSubs` ở `render.ts`) — KHÔNG trộn tiếng (xem TSDoc đầu file). Mã hoá bước cuối dùng
+ * `REVISION_ENCODE_ARGS` (CỐ ĐỊNH, giống `extractGroupSpan`) để ghép bằng concat demuxer `-c copy` được.
  */
 async function buildGradedGroupClip(ctx: GroupRebuildCtx, group: ShotGroup, shots: PlannedShot[]): Promise<string> {
   const rebuildStarted = Date.now();
@@ -137,24 +152,44 @@ async function buildGradedGroupClip(ctx: GroupRebuildCtx, group: ShotGroup, shot
   await writeFile(assFile, toAss(localCues, { width: ctx.w, height: ctx.h, fontSize: ctx.fontSize, marginV: ctx.marginV, karaoke: true }));
   const graded = path.join(ctx.dir, `${ctx.name}-group${ctx.tag}-${group.index}.mp4`);
   await ffmpeg([
-    "-i", silentClip, "-vf", `${videoGradeFilter(ctx.quality)}${assBurnFilter(assFile)},setsar=1,format=yuv420p`,
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(ctx.quality.crf), "-an", graded,
+    "-i", silentClip, "-vf", `${videoGradeFilter(ctx.quality)}${assBurnFilter(assFile)},${normalizeFilter({ w: ctx.w, h: ctx.h, fps: ctx.quality.fps })}`,
+    ...REVISION_ENCODE_ARGS, "-an", graded,
   ]);
   await Promise.all([rm(silentClip, { force: true }), rm(assFile, { force: true })].map((p) => p.catch(() => {})));
   console.log(`⏱ vòng sửa: dựng lại nhóm ${group.index} (${indexes.length} cảnh) ${((Date.now() - rebuildStarted) / MS_PER_SECOND).toFixed(1)}s`);
   return graded;
 }
 
-/** Ghép N clip nhóm (thứ tự đúng dòng thời gian) bằng 1 lượt concat FILTER — KHÔNG dùng concat demuxer (`-c
- * copy`): clip trích từ bản vòng 0 có thể khác gốc mã hoá với clip CPU vừa dựng lại (vd NVENC vs libx264, SPS/
- * PPS khác nhau khiến demuxer copy lỗi) — filter giải mã lại nên không quan tâm gốc mã hoá, chỉ cần cùng kích
- * thước/fps (đã đảm bảo ở `reencodeGroup`/dựng theo đúng `target`). */
+/** Ghép N clip nhóm (thứ tự đúng dòng thời gian) bằng concat DEMUXER (`-c copy`, KHÔNG mã hoá lại — rẻ): chỉ
+ * AN TOÀN khi mọi clip CÙNG chữ ký codec/kích thước/fps (`REVISION_ENCODE_ARGS`/`normalizeFilter` đã cố định
+ * nên luôn đúng ở đường thường — `joinGroupClips` kiểm trước khi gọi hàm này). */
+async function concatDemuxerJoin(files: string[], dir: string, name: string, tag: string): Promise<string> {
+  const list = path.join(dir, `${name}-groups${tag}.txt`);
+  await writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"));
+  const out = path.join(dir, `${name}-silent${tag}.mp4`);
+  await ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", out]);
+  await rm(list, { force: true }).catch(() => {});
+  return out;
+}
+
+/** Ghép N clip nhóm bằng 1 lượt concat FILTER (giải mã lại TOÀN BỘ, chậm hơn demuxer) — CHỈ dùng khi
+ * `joinGroupClips` phát hiện clip lệch chữ ký (không nên xảy ra ở đường thường, mọi clip đã cùng
+ * `REVISION_ENCODE_ARGS`/`normalizeFilter` — đây là lưới an toàn, không phải đường chính). */
 async function concatFilterJoin(files: string[], dir: string, name: string, tag: string): Promise<string> {
   const out = path.join(dir, `${name}-silent${tag}.mp4`);
   const inputs = files.flatMap((f) => ["-i", f]);
   const graph = `${files.map((_, i) => `[${i}:v]`).join("")}concat=n=${files.length}:v=1:a=0[v]`;
-  await ffmpeg([...inputs, "-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", out]);
+  await ffmpeg([...inputs, "-filter_complex", graph, "-map", "[v]", ...REVISION_ENCODE_ARGS, out]);
   return out;
+}
+
+/** Ghép clip nhóm: so `streamSignature` của TẤT CẢ clip trước — khớp hết thì ghép `-c copy` (rẻ, đường thường
+ * vì mọi clip cùng `REVISION_ENCODE_ARGS`); lệch (hiếm, phòng hộ — review Task 11b round 2) thì mới giải mã
+ * lại bằng concat FILTER, không ghép liều bằng `-c copy` khi chữ ký không khớp (hỏng file). */
+async function joinGroupClips(files: string[], dir: string, name: string, tag: string): Promise<string> {
+  const signatures = await Promise.all(files.map(streamSignature));
+  const allMatch = signatures.every((s) => s === signatures[0]);
+  return allMatch ? concatDemuxerJoin(files, dir, name, tag) : concatFilterJoin(files, dir, name, tag);
 }
 
 /** Gắn tiếng NGUYÊN VẸN từ vòng 0 (`round0File`) vào video câm vừa ghép — `-c:a copy`, KHÔNG BAO GIỜ trộn lại
@@ -184,7 +219,14 @@ export type LifeRerenderInput = {
   imgOf: (imageIndex: number) => string;
 };
 
-export type LifeRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void> };
+export type LifeRerender = {
+  rerender: RerenderFn;
+  discardRound: (file: string) => Promise<void>;
+  /** Xoá MỌI clip nhóm còn giữ trong closure (`groupFiles`) — gọi khi vòng sửa đã xong (`runLifeRevision`,
+   * `finally`) để không để lại clip nhóm mồ côi trên đĩa (review Task 11b round 2: khác file lắp ráp mỗi
+   * vòng, các clip này KHÔNG được `discardRound` của `runQcAndRevise` dọn). */
+  dispose: () => Promise<void>;
+};
 
 /**
  * Dựng `RerenderFn`/`discardRound` cho vòng sửa chuyện đời (đưa vào `runQcAndRevise`, `pipeline/crew/revision.ts`).
@@ -214,16 +256,16 @@ export function makeLifeRerender(o: LifeRerenderInput): LifeRerender {
         groupFiles[group.index] = await buildGradedGroupClip({ dir: o.dir, name: o.name, tag, w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, quality, imgOf: o.imgOf, cues: o.narration.cues }, group, shots);
         if (old) await rm(old, { force: true }).catch(() => {});
       } else if (!groupFiles[group.index]) {
-        // Chưa từng bị vá ở vòng nào trước đó — lấy từ bản vòng 0 (không bao giờ bị `discardRound` xoá).
+        // Chưa từng bị vá ở vòng nào trước đó — lấy từ bản vòng 0 (không bao giờ bị `discardRound` xoá), trích
+        // + chuẩn hoá trong CÙNG MỘT lệnh ffmpeg (không mã hoá lại lần 2, xem TSDoc `extractGroupSpan`).
         const extracted = path.join(o.dir, `${o.name}-group${tag}-${group.index}.mp4`);
-        await extractGroupSpan(o.file, group.startSec, group.endSec, extracted);
-        await reencodeGroup(extracted, target);
+        await extractGroupSpan({ file: o.file, from: group.startSec, to: group.endSec, out: extracted, target });
         groupFiles[group.index] = extracted;
       }
     }
 
     const segments = groups.map((g) => groupFiles[g.index]!);
-    const silentJoined = await concatFilterJoin(segments, o.dir, o.name, tag);
+    const silentJoined = await joinGroupClips(segments, o.dir, o.name, tag);
     const out = path.join(o.dir, `${o.name}${tag}.mp4`);
     await muxRevisionAudio(silentJoined, o.file, out);
     await rm(silentJoined, { force: true }).catch(() => {});
@@ -232,7 +274,10 @@ export function makeLifeRerender(o: LifeRerenderInput): LifeRerender {
   };
 
   const discardRound = async (file: string) => rm(file, { force: true });
-  return { rerender, discardRound };
+  const dispose = async () => {
+    await Promise.all(groupFiles.map((f) => (f ? rm(f, { force: true }).catch(() => {}) : undefined)));
+  };
+  return { rerender, discardRound, dispose };
 }
 
 /** Ngữ cảnh phong cách kênh chuyện đời cho QC AI (spec §8.1) — kể ngôi "tôi"/người kể, tĩnh, cảm xúc, không chuyển cảnh giật. */
@@ -272,32 +317,36 @@ export type RunLifeRevisionInput = {
  */
 export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: string; measured: number; problems: string[] }> {
   const shots = lifeDirectorShots(o.scenes);
-  const { rerender, discardRound } = makeLifeRerender({
+  const { rerender, discardRound, dispose } = makeLifeRerender({
     dir: o.dir, name: o.name, file: o.file, narration: o.narration, scenes: o.scenes, actions: o.actions,
     w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, shotSeconds: o.shotSeconds, frames: o.frames, quality: o.quality,
     imgOf: o.imgOf,
   });
-  const revision = await runQcAndRevise({
-    videoId: o.videoId, channel: "chuyen-doi", file: o.file, shots, edl: o.edl, cues: o.narration.cues, seconds: o.narration.seconds,
-    lessons: "", provider: o.provider, context: `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.`,
-    rerender, discardRound, recorder: o.recorder,
-  });
-  const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
-  const problems = qcKeptProblems(summary);
-  let measured: number;
   try {
-    measured = await duration(revision.file);
-  } catch (e) {
-    console.warn(`⚠ Không đo được thời lượng bản QC giữ lại — dùng ước lượng theo giọng đọc (không mất video): ${e instanceof Error ? e.message : e}`);
-    measured = o.narration.seconds;
+    const revision = await runQcAndRevise({
+      videoId: o.videoId, channel: "chuyen-doi", file: o.file, shots, edl: o.edl, cues: o.narration.cues, seconds: o.narration.seconds,
+      lessons: "", provider: o.provider, context: `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.`,
+      rerender, discardRound, recorder: o.recorder,
+    });
+    const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
+    const problems = qcKeptProblems(summary);
+    let measured: number;
+    try {
+      measured = await duration(revision.file);
+    } catch (e) {
+      console.warn(`⚠ Không đo được thời lượng bản QC giữ lại — dùng ước lượng theo giọng đọc (không mất video): ${e instanceof Error ? e.message : e}`);
+      measured = o.narration.seconds;
+    }
+    try {
+      const coverageWarning = qcCoverageWarning(o.videoId, revision.aiCoverage);
+      if (coverageWarning) await notify(coverageWarning);
+      const heldOrRejectWarning = qcHeldOrRejectWarning(o.videoId, summary);
+      if (heldOrRejectWarning) await notify(heldOrRejectWarning);
+    } catch (e) {
+      console.warn(`⚠ Gửi Telegram báo QC lỗi (không ảnh hưởng video đã giữ): ${e instanceof Error ? e.message : e}`);
+    }
+    return { file: revision.file, measured, problems };
+  } finally {
+    await dispose();
   }
-  try {
-    const coverageWarning = qcCoverageWarning(o.videoId, revision.aiCoverage);
-    if (coverageWarning) await notify(coverageWarning);
-    const heldOrRejectWarning = qcHeldOrRejectWarning(o.videoId, summary);
-    if (heldOrRejectWarning) await notify(heldOrRejectWarning);
-  } catch (e) {
-    console.warn(`⚠ Gửi Telegram báo QC lỗi (không ảnh hưởng video đã giữ): ${e instanceof Error ? e.message : e}`);
-  }
-  return { file: revision.file, measured, problems };
 }

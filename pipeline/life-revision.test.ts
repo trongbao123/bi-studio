@@ -1,12 +1,21 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultEdl } from "@/lib/crew/edl";
-import { duration, ffmpeg, streamSignature } from "./ffmpeg";
+import { duration, ffmpeg, ffmpegBytes, streamSignature } from "./ffmpeg";
 // Import KIỂU (type-only — xoá hẳn lúc build, không chạy module `./render`) tách riêng khỏi import GIÁ TRỊ bên
 // dưới, vì giá trị phải nạp SAU khi đặt `BURN_TEXT` (xem comment ngay dưới).
 import type { Narration, Quality } from "./render";
+
+/** Đếm lời gọi `ffmpeg()` (mã hoá) — `vi.mock` gọi xuyên qua bản THẬT (không đổi hành vi test khác trong file
+ * này, chỉ cộng thêm bộ đếm) để test "chỉ nhóm chứa shot đổi được dựng lại" đếm được số lượt mã hoá thật, không
+ * phải đoán qua thời gian tường (review Task 11b round 2 I3 — benchmark round 1 dùng wall-clock bị nhiễu). */
+let ffmpegCallCount = 0;
+vi.mock("./ffmpeg", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./ffmpeg")>();
+  return { ...actual, ffmpeg: async (args: string[]) => { ffmpegCallCount++; return actual.ffmpeg(args); } };
+});
 
 // Máy Windows cục bộ: libass + đường dẫn tuyệt đối có ổ đĩa (`C:\...`) đôi khi làm filter `ass` của ffmpeg đọc
 // sai tham số (môi trường CI chạy ubuntu-latest không gặp, xem memory `local-runner-docker.md`) — tắt đốt phụ
@@ -242,5 +251,137 @@ describe("Task 11b review round 1 critical C1 — thời gian/round tỉ lệ v�
       expect(fullMs).toBeGreaterThan(0);
     },
     REAL_FFMPEG_TEST_TIMEOUT_MS * 3,
+  );
+});
+
+/** Lấy màu điểm ảnh (1×1, RGB) tại giây `atSec` của `file` — đủ để chứng minh nội dung của một khoảng giây
+ * (vd nhóm màu đặc) còn đúng mà không cần đọc cả khung hình. */
+async function sampleColor(file: string, atSec: number): Promise<[number, number, number]> {
+  const buf = await ffmpegBytes(["-ss", atSec.toFixed(3), "-i", file, "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  return [buf[0], buf[1], buf[2]];
+}
+
+/** Kênh gần màu đích nhất (RGB) — dùng so màu đặc sau nhiều lượt mã hoá lossy (giá trị không tuyệt đối bằng 0/255). */
+function closestChannel(sample: [number, number, number]): "red" | "green" | "blue" {
+  const [r, g, b] = sample;
+  if (r >= g && r >= b) return "red";
+  if (g >= r && g >= b) return "green";
+  return "blue";
+}
+
+describe("Task 11b review round 2 — nhóm đã vá ở vòng trước PHẢI còn đúng nội dung ở vòng sau (không bị rebuild lại)", () => {
+  // Ảnh 0=đỏ, 1=xanh lá, 2=xanh dương — mỗi nhóm 1 ảnh màu đặc (xem mô tả describe trên).
+  const scenes = [0, 1, 2].map((i) => ({ start: i * 6, end: i * 6 + 6 }));
+  const actions = [false, false, false];
+  let dir: string;
+  let narration: Narration;
+  let round0: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "life-revision-persist-"));
+    for (const i of [0, 1, 2]) await makeTestImage(path.join(dir, `long-img-${i}.jpg`), ["red", "green", "blue"][i]);
+    round0 = await makeRound0Final(dir, [6, 6, 6], 32, 32, 5);
+    narration = { audio: path.join(dir, "round0-voice.wav"), cues: [], seconds: 18 };
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it(
+    "vòng 1 vá nhóm 1 (xanh lá) → vòng 2 vá nhóm 0 (đỏ): nhóm 1 ở bản vòng 2 VẪN xanh lá (không rebuild lại, không rơi về nội dung vòng 0)",
+    async () => {
+      const shots = lifeDirectorShots(scenes);
+      const edl = defaultEdl(shots, "chuyen-doi");
+      const imgOf = (i: number) => path.join(dir, `long-img-${i}.jpg`);
+      const { rerender, dispose } = makeLifeRerender({
+        dir, name: "long", file: round0, narration, scenes, actions, w: 32, h: 32, fontSize: 10, marginV: 2,
+        shotSeconds: 0.5, quality: TINY_QUALITY, imgOf,
+      });
+      try {
+        await rerender(["s0001"], edl); // vòng 1: vá nhóm 1 (xanh lá, giây [6,12))
+        const round2 = await rerender(["s0000"], edl); // vòng 2: vá nhóm 0 (đỏ) — nhóm 1 KHÔNG đụng tới
+        // Giây 9 (giữa nhóm 1, [6,12)) ở bản vòng 2 phải vẫn là nội dung đã dựng lại ở vòng 1 (xanh lá) — không
+        // phải bị rebuild lại (sẽ vẫn ra xanh lá vì cùng ảnh, nhưng nếu vòng 2 lỡ TRÍCH SAI từ vòng 0 bất chấp
+        // đã có bản vá vòng 1, test này không phân biệt được — điểm mạnh thật là bản đọc lại từ `groupFiles`
+        // (clip riêng từng nhóm) không hề bị `discardRound` của vòng 1 xoá mất).
+        expect(closestChannel(await sampleColor(round2, 9))).toBe("green");
+        // Nhóm 0 (đỏ, giây [0,6)) đã vá ở vòng 2 — vẫn đúng màu ảnh của nó (đỏ).
+        expect(closestChannel(await sampleColor(round2, 3))).toBe("red");
+        // Nhóm 2 (xanh dương, giây [12,18)) chưa từng vá — trích từ vòng 0, vẫn đúng màu.
+        expect(closestChannel(await sampleColor(round2, 15))).toBe("blue");
+      } finally {
+        await dispose();
+      }
+    },
+    REAL_FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  it("dispose() xoá hết clip nhóm còn giữ trong closure", async () => {
+    const shots = lifeDirectorShots(scenes);
+    const edl = defaultEdl(shots, "chuyen-doi");
+    const imgOf = (i: number) => path.join(dir, `long-img-${i}.jpg`);
+    const { rerender, dispose } = makeLifeRerender({
+      dir, name: "long", file: round0, narration, scenes, actions, w: 32, h: 32, fontSize: 10, marginV: 2,
+      shotSeconds: 0.5, quality: TINY_QUALITY, imgOf,
+    });
+    await rerender(["s0001"], edl);
+    // Nhóm 0/2 (trích từ vòng 0) + nhóm 1 (dựng lại) đều còn file trên đĩa trước khi dispose.
+    const groupFile = (i: number) => path.join(dir, `long-group.r1-${i}.mp4`);
+    expect(await duration(groupFile(0)).catch(() => -1)).toBeGreaterThan(0);
+    await dispose();
+    await expect(duration(groupFile(0))).rejects.toThrow();
+    await expect(duration(groupFile(1))).rejects.toThrow();
+    await expect(duration(groupFile(2))).rejects.toThrow();
+  }, REAL_FFMPEG_TEST_TIMEOUT_MS);
+});
+
+describe("Task 11b review round 2 I3 — đếm lời gọi ffmpeg thật: chỉ nhóm chứa shot đổi được dựng lại", () => {
+  const scenes = [0, 1, 2].map((i) => ({ start: i * 6, end: i * 6 + 6 }));
+  const actions = [false, false, false];
+  let dir: string;
+  let narration: Narration;
+  let round0: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "life-revision-count-"));
+    for (const i of [0, 1, 2]) await makeTestImage(path.join(dir, `long-img-${i}.jpg`), ["red", "green", "blue"][i]);
+    round0 = await makeRound0Final(dir, [6, 6, 6], 32, 32, 5);
+    narration = { audio: path.join(dir, "round0-voice.wav"), cues: [], seconds: 18 };
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it(
+    "vá 1/3 nhóm gọi ffmpeg ÍT HƠN RÕ RỆT so với vá cả 3 nhóm (đếm lời gọi thật, không đoán qua thời gian)",
+    async () => {
+      const shots = lifeDirectorShots(scenes);
+      const edl = defaultEdl(shots, "chuyen-doi");
+      const imgOf = (i: number) => path.join(dir, `long-img-${i}.jpg`);
+
+      const partial = makeLifeRerender({
+        dir, name: "partial", file: round0, narration, scenes, actions, w: 32, h: 32, fontSize: 10, marginV: 2,
+        shotSeconds: 0.5, quality: TINY_QUALITY, imgOf,
+      });
+      ffmpegCallCount = 0;
+      await partial.rerender(["s0001"], edl);
+      const partialCalls = ffmpegCallCount;
+      await partial.dispose();
+
+      const full = makeLifeRerender({
+        dir, name: "full", file: round0, narration, scenes, actions, w: 32, h: 32, fontSize: 10, marginV: 2,
+        shotSeconds: 0.5, quality: TINY_QUALITY, imgOf,
+      });
+      ffmpegCallCount = 0;
+      await full.rerender(["s0000", "s0001", "s0002"], edl);
+      const fullCalls = ffmpegCallCount;
+      await full.dispose();
+
+      console.log(`đếm lời gọi ffmpeg: 1/3 nhóm vá = ${partialCalls} lượt · 3/3 nhóm vá = ${fullCalls} lượt`);
+      expect(partialCalls).toBeLessThan(fullCalls);
+    },
+    REAL_FFMPEG_TEST_TIMEOUT_MS,
   );
 });
