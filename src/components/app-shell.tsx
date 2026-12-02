@@ -7,7 +7,7 @@ import { Suspense, useCallback, useEffect, useState, type ReactNode } from "reac
 import { logoutAction } from "@/app/login/actions";
 import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import { CommandPalette } from "@/components/command-palette";
-import { StudioSidebar } from "@/components/crew/studio-sidebar";
+import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/components/crew/studio-sidebar";
 import { StudioNavigation } from "@/components/crew/studio-nav";
 import { BrandMark } from "@/components/brand-mark";
 import { crumbsOf } from "@/lib/nav";
@@ -65,6 +65,7 @@ function RouteShell(props: AppShellProps) {
 }
 
 function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: AppShellProps & { shellMode: "app" | "studio" }) {
+  const sidebar = useStudioSidebar();
   const [palette, setPalette] = useState(false);
   const openPalette = useCallback(() => setPalette(true), []);
 
@@ -90,6 +91,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
             <Link href="/" aria-label="BI-STUDIO · Về Xưởng" title="Về Xưởng" className="grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-cyan-400">
               <BrandMark size={32} />
             </Link>
+            <StudioSidebarToggle {...sidebar} />
             <div className="flex min-w-0 shrink-0 items-center gap-2 sm:max-w-[34%]">
               {shellMode === "studio" && <PathAware render={path => {
                 if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
@@ -114,7 +116,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
           </div>
         </header>
           <div className="studio-shell-workspace">
-            <StudioSidebar pause={shellMode === "studio" ? pause : null}>
+            <StudioSidebar collapsed={sidebar.collapsed} pause={shellMode === "studio" ? pause : null}>
               <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
               <div className="workspace-account">
                 <div className="md:hidden">{channelSwitch}</div>
