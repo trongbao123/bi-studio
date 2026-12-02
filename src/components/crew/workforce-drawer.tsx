@@ -29,8 +29,14 @@ export function WorkforceDrawer({ roleId, title, tab = "overview", runId, implic
     const media = window.matchMedia(DESKTOP_DOCK);
     const open = () => {
       if (drawer.open) drawer.close();
-      if (media.matches) drawer.show();
-      else if (!implicit) drawer.showModal();
+      if (media.matches) {
+        const priorFocus = document.activeElement;
+        drawer.show();
+        if (implicit && drawer.contains(document.activeElement)) {
+          if (priorFocus instanceof HTMLElement && priorFocus !== document.body) priorFocus.focus({ preventScroll: true });
+          else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        }
+      } else if (!implicit) drawer.showModal();
     };
     open();
     media.addEventListener("change", open);
