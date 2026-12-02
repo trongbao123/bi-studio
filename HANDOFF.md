@@ -324,3 +324,7 @@ Thử tay: `curl -H "Authorization: Bearer <CRON_SECRET>" https://ma-ton-studio.
 - Lượt daily 11/11 14:47 bị cancel ở mốc 240 phút do render bù 8 chương + 2 tập — tự lành (requeueStuck + short-backfill).
 - Chạy test Kaggle: `pnpm exec tsx pipeline/render.ts kaggle-test /tmp/i2v-in`.
 - Giấy phép tiếng: KHÔNG dùng MMAudio/AudioLDM2 (CC-BY-NC). `sfx.ts` tự sinh bằng lavfi nên không vướng. Nâng cấp sau: Stable Audio Open (community license, cần HF token gated).
+
+## Bổ sung sau review
+
+Cả duyệt đăng và trả lại đều dùng ID của bản xuất đã xem. History finish chỉ lấy đúng release asset đã claim. Hai kênh có thể áp ghi chú lên EDL đã lưu cùng nguồn tương ứng. Video Artist từ chối cấp GPU khi thiếu số liệu và giữ seed ổn định qua các batch. Hàm reviewVideoWindow đã chấm MP4 tổng hợp bằng phiên Gemini trên Mac, trả về ba tiêu chí có điểm và một lỗi. Kiểm thử checkout sạch đã tái hiện lỗi route types và xác nhận lệnh typecheck tự sinh kiểu trước khi chạy tsc.
