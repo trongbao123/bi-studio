@@ -1,14 +1,16 @@
 import { execFile } from "node:child_process";
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 
 const run = promisify(execFile);
+const RELEASE_DOWNLOAD_TIMEOUT_MS = 1_800_000;
 
 const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -82,6 +84,20 @@ export function canonicalLongAssetName(assets: Readonly<Record<string, number>>)
 export function canonicalThumbnailAssetName(assets: Readonly<Record<string, number>>): string {
   const id = assets["thumbnail.jpg"];
   return Object.keys(assets).find((name) => /^history-thumbnail-[0-9a-f-]+\.jpg$/.test(name) && assets[name] === id) ?? "thumbnail.jpg";
+}
+
+/** Stream the selected immutable release asset into a caller-owned staging file. */
+export async function downloadReleaseAsset(assetId: number, file: string): Promise<void> {
+  const releaseCredentials = gh();
+  if (!releaseCredentials) throw new Error("Thiếu cấu hình tải video từ GitHub Release.");
+  if (!Number.isSafeInteger(assetId) || assetId < 1) throw new Error("Mã bản xuất trên GitHub Release không hợp lệ.");
+  const downloadSignal = AbortSignal.timeout(RELEASE_DOWNLOAD_TIMEOUT_MS);
+  const assetResponse = await fetch(`https://api.github.com/repos/${releaseCredentials.repo}/releases/assets/${assetId}`, {
+    headers: { Authorization: `Bearer ${releaseCredentials.token}`, Accept: "application/octet-stream" },
+    signal: downloadSignal,
+  });
+  if (!assetResponse.ok || !assetResponse.body) throw new Error(`Không tải được bản xuất ${assetId} (${assetResponse.status}).`);
+  await pipeline(Readable.fromWeb(assetResponse.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(file), { signal: downloadSignal });
 }
 
 /**

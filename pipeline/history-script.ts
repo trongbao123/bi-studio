@@ -4,10 +4,8 @@
 // VÀ đăng được ngay → chỉ hoàn tất (meta/thumbnail/đăng); (b) có video đang xếp hàng (queued) → claim + dựng (+
 // hoàn tất nếu đạt); (c) kho chờ đăng đã đủ → thôi; (d) hết thì viết đề tài mới rồi xếp hàng, để lượt daily kế tiếp dựng.
 import path from "node:path";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { promisify } from "node:util";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, videos, type Chapter, type Series, type VideoMeta } from "@/db/schema";
@@ -21,13 +19,12 @@ import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
-import { canonicalLongAssetName, ensureRelease, uploadAsset } from "./release";
+import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { thumbnail } from "./render";
 import { keepOrNextSlot } from "./schedule";
 import type { ArtImage } from "./scene-art";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
-const run = promisify(execFile);
 /** Ghi "ai làm gì, tới đâu" cho các vai của kênh lịch sử vào crew_jobs (spec §6) — song song với Tracker/log cũ. */
 const recorder = new CrewRecorder();
 
@@ -61,7 +58,7 @@ export async function buildHistoryVideo(videoId: number, allowAutoPublish = fals
     const made = await renderHistoryVideo(videoId);
     console.log(`✔ Video #${videoId}: ${made.file} (${made.seconds.toFixed(0)} giây)`);
     if (made.credits) console.log(made.credits);
-    await finishHistoryVideo({ videoId, series: await getVideoSeries(), finishedFile: made.file, allowAutoPublish });
+    await finishHistoryVideo({ videoId, series: await getVideoSeries(), allowAutoPublish });
     await notify(`🎞 <b>Video lịch sử #${videoId} đã dựng xong</b> — ${Math.round(made.seconds / SECONDS_PER_MINUTE)} phút
 👉 ${WEB_URL}/videos/${videoId}`);
     return made;
@@ -315,20 +312,6 @@ async function resolveThumbnailSource(images: ArtImage[], dir: string): Promise<
   return downloadCommonsThumbnailSource(picked, dir);
 }
 
-/**
- * File `long.mp4` của video đã dựng — có sẵn cục bộ (vừa dựng trong lượt này) thì dùng luôn; không thì tải lại từ
- * release (job hoàn tất chạy trên runner khác runner đã dựng — đĩa không giữ qua lượt dispatch).
- */
-async function downloadKeptHistoryVideo(videoId: number, dir: string): Promise<string> {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error(`Video #${videoId}: không còn file dựng cục bộ và thiếu GITHUB_REPOSITORY để tải lại từ release.`);
-  await mkdir(dir, { recursive: true });
-  const [row] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
-  const name = canonicalLongAssetName(row?.assets ?? {});
-  await run("gh", ["release", "download", `video-${videoId}`, "--repo", repo, "-p", name, "-D", dir, "--clobber"]);
-  return path.join(dir, name);
-}
-
 /** Meta để đăng + dòng ghi công ảnh không vừa mô tả (lưu vào `meta.overflowCredits`, đăng bình luận SAU khi video công khai — xem `postPendingCreditComments` ở comment.ts). */
 type HistoryFinishMeta = { meta: VideoMeta; overflowCredits: string[] };
 
@@ -372,7 +355,7 @@ async function resolveHistoryMeta(video: ResolveHistoryMetaInput, ctx: CrewJobCt
   }
 }
 
-type FinishHistoryVideoInput = { videoId: number; series: Series; allowAutoPublish: boolean; finishedFile?: string };
+type FinishHistoryVideoInput = { videoId: number; series: Series; allowAutoPublish: boolean };
 const HISTORY_FINISH_LEASE_MS = 1_800_000;
 
 /** Giữ chỗ hoàn tất metadata. Sau crash, lịch chạy sau lấy lại lease mà không dựng lại video. */
@@ -443,7 +426,8 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
 
     const publishAt = await keepOrNextSlot(video.publishAt, s.channel);
     const publish = o.allowAutoPublish && await autoPublishEligible(videoId);
-    const file = publish ? o.finishedFile ?? await downloadKeptHistoryVideo(videoId, stage) : null;
+    const file = publish ? path.join(stage, "long.mp4") : null;
+    if (file) await downloadReleaseAsset(video.assets["long.mp4"], file);
     const approvalStatus = video.qc?.decision === "approval" ? "awaiting_approval" : "ready";
     const finalMeta = { ...video.meta, ...meta, overflowCredits };
     delete finalMeta.historyFinishClaimedAt;
