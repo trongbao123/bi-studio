@@ -22,7 +22,7 @@ vi.mock("./history-render", () => ({ realRenderers: vi.fn() }));
 vi.mock("./history-revision", () => ({
   makeHistoryRedraw: vi.fn(),
   makeHistoryRerender: ({ sceneFiles }: { sceneFiles: string[] }) => ({
-    rerender: workers.rerender, currentSceneFiles: () => sceneFiles,
+    rerender: workers.rerender, currentSceneFiles: () => sceneFiles, currentMotion: () => new Map(),
   }),
 }));
 vi.mock("./crew/revision", () => ({ runQcAndRevise: workers.review }));
@@ -54,6 +54,8 @@ it("reuses the saved History timeline to apply the owner note before automated Q
     });
     expect(workers.prepare).toHaveBeenCalledWith({ source, note });
     expect(workers.rerender).toHaveBeenCalledWith([shots[1].id], edl);
+    expect(result.edl).toEqual(edl);
+    expect(result.motion.size).toBe(0);
     expect(result.sceneFiles[0]).toBe(path.join(dir, "picture-0.mp4"));
     expect(workers.review).toHaveBeenCalledWith(expect.objectContaining({ context: expect.stringContaining(note), edl }));
   } finally {
