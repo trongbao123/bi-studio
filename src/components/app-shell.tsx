@@ -12,7 +12,7 @@ import { StudioNavigation } from "@/components/crew/studio-nav";
 import { crumbsOf } from "@/lib/nav";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
-export { BrandMark as Seal };
+export { BrandMark as Seal } from "@/components/brand-mark";
 
 function WithPath({ render }: { render: (path: string) => ReactNode }) {
   return render(usePathname());
