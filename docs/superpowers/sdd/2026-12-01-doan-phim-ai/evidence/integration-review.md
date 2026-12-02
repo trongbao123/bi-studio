@@ -12,3 +12,5 @@ Bản kiểm tra độc lập tại `aaa3b04` đối chiếu bốn lỗi major g
 Truy vấn production chỉ đọc sau review ghi nhận 0 job dựng tay đang chạy, 0 đang xếp hàng và 0 đang chạy thiếu lease. Kết quả phản ánh thời điểm truy vấn. Reviewer chưa chạy workflow thật hoặc kiểm tra đồng thời trên pooler production.
 
 Typecheck, build và 1.717/1.717 test qua trên `f53b4f2`. Test chạy một worker. Lần VERIFY large vẫn dừng ở RCA. Không có video production nào được dispatch từ nhánh này.
+
+Đối chiếu bổ sung tại cbf88cc và 8a50239 đã đóng trường hợp job cũ thiếu lease. Việc lấy lại job đòi đúng bản nguồn và chủ sở hữu, trạng thái GitHub run đã kết thúc, đối chiếu lần nữa trong transaction. Job lỗi thời được xử lý riêng khi nguồn đã thay. Daily và scheduler Lịch sử lọc bản đang dành cho job này ngay ở bước chọn. Reviewer không còn finding mở trong bốn lỗi ban đầu. Đây là kết quả đọc code. Thử nghiệm PostgreSQL cô lập với trạng thái GitHub giả xác nhận worker cũ còn chạy được giữ nguyên và cùng job terminal có thể lấy lại.
