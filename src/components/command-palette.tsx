@@ -22,15 +22,22 @@ const SHORTCUTS: Item[] = [
   { id: "failed", label: "Video bị lỗi", icon: <Clapperboard size={17} />, href: "/videos?loc=failed", group: "Việc nhanh" },
 ];
 
-const PALETTE_DESTINATIONS = (() => {
-    const pages: Item[] = NAV.map((n) => ({ id: n.href, label: n.label, icon: <n.icon size={17} />, href: n.href, group: "Đi tới" }));
-    const globalRoutes = new Set(pages.map(page => page.href));
-    const studioPages = STUDIO_GROUPS.flatMap(group => group.links.map(destination => {
-      const href = studioHref(destination);
-      return { id: href, href, label: destination.label, icon: <destination.icon size={17} />, group: group.label };
-    })).filter(page => !globalRoutes.has(page.href));
-    return [...pages, ...SHORTCUTS, ...studioPages];
-})();
+const studioPages = STUDIO_GROUPS.flatMap(group => group.links.map(destination => {
+  const href = studioHref(destination);
+  return { id: href, href, label: destination.label, icon: <destination.icon size={17} />, group: group.label };
+}));
+const globalPages = NAV.map(destination => ({
+  id: destination.href, href: destination.href, label: destination.label, icon: <destination.icon size={17} />, group: "Đi tới",
+}));
+const PALETTE_DESTINATIONS: Item[] = [...globalPages, ...SHORTCUTS, ...studioPages];
+
+function matchingDestinations(needle: string): Item[] {
+  const matches = new Map<string, Item>();
+  for (const item of PALETTE_DESTINATIONS) {
+    if (fold(item.label).includes(needle) && !matches.has(item.href)) matches.set(item.href, item);
+  }
+  return [...matches.values()];
+}
 
 /**
  * Bảng lệnh ⌘K: nhảy trang, lối tắt, mở video theo số (#10094) hoặc tìm video theo tên chương/truyện.
@@ -46,8 +53,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const items = useMemo<Item[]>(() => {
     const query = q.trim();
     const needle = fold(query);
-    const all = PALETTE_DESTINATIONS;
-    const hits = needle ? all.filter((i) => fold(i.label).includes(needle)) : all;
+    const hits = matchingDestinations(needle);
     const dynamic: Item[] = [];
     const id = query.replace(/^#/, "");
     if (/^\d{1,9}$/.test(id)) dynamic.push({ id: "open-id", label: `Mở video #${id}`, hint: "Màn flow của video", icon: <Hash size={17} />, href: `/videos/${id}`, group: "Video" });
