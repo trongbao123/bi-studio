@@ -1,14 +1,47 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
-import { publishManualEdl, queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
+import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
+import { publishReviewedVideoAction } from "@/app/actions";
 import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
 import { applyEdlOperations, MAX_IMAGE_NOTE_LENGTH, type EdlEditOp } from "@/lib/crew/edl-edit";
 import type { ManualSource } from "@/lib/crew/edl-draft";
+import { bodyTimeOf, previewTimeOf } from "@/lib/crew/editor-media";
+import { EditorWaveform } from "./editor-waveform";
 
 const PERCENT_SCALE = 100;
 const TIME_STEP_SECONDS = 0.1;
 const MUSIC_GAIN_STEP = 0.05;
+const SECONDS_PER_MINUTE = 60;
+const COLD_OPEN_ROWS = 3;
+const MIN_TIMELINE_WIDTH = 620;
+const TIMELINE_ZOOM_KEY = "studio-editor-zoom";
+const TIMELINE_ZOOM_EVENT = "studio-editor-zoom-change";
+const TIMELINE_ZOOM = [1, 1.5, 2, 3, 4] as const;
+const DEFAULT_ZOOM = TIMELINE_ZOOM[0];
+
+function readZoom() {
+  try {
+    return TIMELINE_ZOOM.find((level) => String(level) === window.localStorage.getItem(TIMELINE_ZOOM_KEY)) ?? DEFAULT_ZOOM;
+  } catch {
+    return DEFAULT_ZOOM;
+  }
+}
+
+function subscribeZoom(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener(TIMELINE_ZOOM_EVENT, notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener(TIMELINE_ZOOM_EVENT, notify);
+  };
+}
+
+function formatPlayhead(seconds: number) {
+  const nearestTick = Math.round(seconds / TIME_STEP_SECONDS) * TIME_STEP_SECONDS;
+  const minutes = Math.floor(nearestTick / SECONDS_PER_MINUTE);
+  return `${minutes}:${(nearestTick - minutes * SECONDS_PER_MINUTE).toFixed(1).padStart(4, "0")}`;
+}
 
 type TimelineEditorProps = {
   videoId: number;
@@ -26,21 +59,25 @@ type TrackProps = {
   segments: Segment[];
   seconds: number;
   onSelect: (segment: Segment) => void;
+  playhead: number;
+  selected?: string;
 };
 
-function TimelineTrack({ label, segments, seconds, onSelect }: TrackProps) {
+function TimelineTrack({ label, segments, seconds, onSelect, playhead, selected }: TrackProps) {
   return (
-    <div className="grid grid-cols-[5rem_1fr] items-center gap-2 border-b border-white/10 py-1">
+    <div className="grid grid-cols-[5rem_1fr] items-center gap-2 border-b border-white/10 py-1.5">
       <span className="text-xs text-muted">{label}</span>
-      <div className="relative h-8 overflow-hidden rounded bg-white/5">
+      <div className="relative h-9 overflow-hidden rounded bg-white/5">
         {segments.map((segment) => (
           <button key={segment.key} type="button" title={segment.label}
             aria-label={`${segment.label}, ${segment.start.toFixed(1)} giây`}
             onClick={() => onSelect(segment)}
-            className="absolute inset-y-0 truncate rounded border border-white/15 bg-white/10 px-1 text-left text-xs hover:z-10 hover:bg-white/25 focus-visible:z-10"
+            aria-pressed={selected === undefined ? undefined : segment.key === selected}
+            className={`absolute inset-y-0 truncate rounded border px-1.5 text-left text-xs hover:z-10 focus-visible:z-10 ${segment.key === selected ? "border-gold bg-gold/20" : "border-white/15 bg-white/10 hover:bg-white/25"}`}
             style={{ left: `${segment.start / seconds * PERCENT_SCALE}%`, width: `${(segment.end - segment.start) / seconds * PERCENT_SCALE}%`, minWidth: 4 }}
           >{segment.label}</button>
         ))}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-20 w-px bg-gold" style={{ left: `${playhead / seconds * PERCENT_SCALE}%` }} />
       </div>
     </div>
   );
@@ -150,11 +187,78 @@ function AudioTools({ draft, source, apply }: AudioToolsProps) {
   );
 }
 
+type TimelineBoardProps = {
+  source: ManualSource;
+  draft: ReturnType<typeof applyEdlOperations>;
+  url: string;
+  playhead: number;
+  selectedShotId?: string;
+  onSeek: (seconds: number) => void;
+  onShot: (id: string) => void;
+  onAudio: () => void;
+};
+
+function TimelineBoard({ source, draft, url, playhead, selectedShotId, onSeek, onShot, onAudio }: TimelineBoardProps) {
+  const zoom = useSyncExternalStore(subscribeZoom, readZoom, () => DEFAULT_ZOOM);
+  const [zoomError, setZoomError] = useState(false);
+  const seek = (segment: Segment) => onSeek(segment.start);
+  const imageSegments = source.shots.map(({ id, start, end, kind }) => ({ key: id, start, end, label: kind ?? "Hình minh họa" }));
+  const musicSegments = draft.edl.music.map((music, index) => ({ key: String(index), start: music.from, end: music.to, label: music.mood }));
+  const sfxSegments = draft.edl.sfx.map((event, index) => ({ key: String(index), start: event.at, end: event.at + event.duration, label: event.type }));
+  const narration = source.cues.map((cue, index) => ({ key: String(index), start: cue.start, end: cue.end, label: cue.text }));
+
+  return (
+      <section aria-label="Timeline" className="glass min-w-0 space-y-2 rounded-xl p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Timeline</h2>
+          <label className="flex items-center gap-2 text-xs text-muted">Thu phóng
+            <select className="input" value={zoom} onChange={(event) => {
+              try {
+                window.localStorage.setItem(TIMELINE_ZOOM_KEY, event.currentTarget.value);
+                window.dispatchEvent(new Event(TIMELINE_ZOOM_EVENT));
+                setZoomError(false);
+              } catch {
+                setZoomError(true);
+              }
+            }}>
+              {TIMELINE_ZOOM.map((level) => <option key={level} value={level}>{level}×</option>)}
+            </select>
+          </label>
+        </div>
+        {zoomError && <p role="status" className="text-xs text-muted">Không lưu được mức thu phóng.</p>}
+        <div className="max-w-full overflow-x-auto">
+          <div style={{ minWidth: MIN_TIMELINE_WIDTH * zoom, width: `${zoom * PERCENT_SCALE}%` }}>
+            <label className="grid grid-cols-[5rem_1fr] items-center gap-2 py-2 text-xs text-muted">Vị trí phát
+              <input type="range" aria-label="Vị trí phát trên timeline" className="w-full accent-gold" min={0} max={source.seconds}
+                step={TIME_STEP_SECONDS} value={playhead} onChange={(event) => onSeek(Number(event.currentTarget.value))} />
+            </label>
+            <TimelineTrack label="Hình" segments={imageSegments} seconds={source.seconds} playhead={playhead} selected={selectedShotId}
+              onSelect={(segment) => { onShot(segment.key); seek(segment); }} />
+            <TimelineTrack label="Nhạc" segments={musicSegments} seconds={source.seconds} playhead={playhead}
+              onSelect={(segment) => { onAudio(); seek(segment); }} />
+            <TimelineTrack label="SFX" segments={sfxSegments} seconds={source.seconds} playhead={playhead}
+              onSelect={(segment) => { onAudio(); seek(segment); }} />
+            <TimelineTrack label="Lời kể" segments={narration} seconds={source.seconds} playhead={playhead} onSelect={seek} />
+            <div className="grid grid-cols-[5rem_1fr] items-center gap-2 py-1.5">
+              <span className="text-xs text-muted">Dạng sóng</span>
+              <EditorWaveform url={url} seconds={source.seconds} bodyOffset={source.bodyOffset} />
+            </div>
+          </div>
+        </div>
+      </section>
+  );
+}
+
 /** Bám mốc của bản xuất gốc khi xem trước và chỉ ghi thao tác khi người dùng lưu. */
 export function TimelineEditor({ videoId, url, source, savedOps, canRender, canPublish }: TimelineEditorProps) {
   const preview = useRef<HTMLVideoElement>(null);
   const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
   const [selected, setSelected] = useState<string>();
+  const [inspector, setInspector] = useState<"shot" | "audio">("shot");
+  const [previewTime, setPreviewTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const videoBounds = { bodyOffset: source.bodyOffset, seconds: source.seconds };
+  const playhead = bodyTimeOf({ ...videoBounds, previewTime });
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
@@ -183,39 +287,68 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
     });
   }
 
-  function seek(segment: Segment) {
-    if (preview.current) preview.current.currentTime = segment.start + source.bodyOffset;
+  function seekTo(bodyTime: number) {
+    if (!preview.current) return;
+    const nextTime = previewTimeOf({ ...videoBounds, bodyTime });
+    preview.current.currentTime = nextTime;
+    setPreviewTime(nextTime);
   }
 
-  const imageSegments = source.shots.map(({ id, start, end, kind }) => ({ key: id, start, end, label: kind ?? "Hình minh họa" }));
-  const musicSegments = draft.edl.music.map((music, index) => ({ key: String(index), start: music.from, end: music.to, label: music.mood }));
-  const sfxSegments = draft.edl.sfx.map((event, index) => ({ key: String(index), start: event.at, end: event.at + event.duration, label: event.type }));
-  const narration = source.cues.map((cue, index) => ({ key: String(index), start: cue.start, end: cue.end, label: cue.text }));
+  async function togglePlayback() {
+    const video = preview.current;
+    if (!video) return;
+    if (!video.paused) {
+      video.pause();
+      return;
+    }
+    try {
+      await video.play();
+    } catch {
+      setMessage("Không phát được bản xuất.");
+    }
+  }
+
 
   return (
     <div className="space-y-4">
-      <video ref={preview} controls preload="metadata" src={url} className="aspect-video w-full rounded-lg bg-black" />
-      <div className="max-w-full overflow-x-auto rounded border border-white/10 p-2">
-        <div className="min-w-[720px]">
-          <TimelineTrack label="Hình" segments={imageSegments} seconds={source.seconds} onSelect={(segment) => { setSelected(segment.key); seek(segment); }} />
-          <TimelineTrack label="Nhạc" segments={musicSegments} seconds={source.seconds} onSelect={seek} />
-          <TimelineTrack label="SFX" segments={sfxSegments} seconds={source.seconds} onSelect={seek} />
-          <TimelineTrack label="Phụ đề" segments={narration} seconds={source.seconds} onSelect={seek} />
-          <TimelineTrack label="Lời kể" segments={narration} seconds={source.seconds} onSelect={seek} />
-        </div>
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+        <section aria-label="Xem bản xuất" className="glass min-w-0 space-y-3 rounded-xl p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Bản xuất đã dựng</h2>
+            <span className="font-mono text-xs text-muted">{formatPlayhead(previewTime)} / {formatPlayhead(source.seconds + source.bodyOffset)}</span>
+          </div>
+          <video ref={preview} controls preload="metadata" src={url}
+            onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
+            onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+            className="aspect-video max-h-[55vh] w-full rounded-lg bg-black" />
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-secondary" onClick={() => void togglePlayback()}>{playing ? "Tạm dừng" : "Phát"}</button>
+            <button type="button" className="text-sm text-muted underline" onClick={() => seekTo(0)}>Đến đầu thân phim</button>
+          </div>
+          <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
+        </section>
+        <aside aria-label="Công cụ dựng" className="glass min-w-0 space-y-3 rounded-xl p-3">
+          <div className="flex gap-2" role="group" aria-label="Chọn công cụ dựng">
+            <button type="button" aria-pressed={inspector === "shot"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("shot")}>Cảnh</button>
+            <button type="button" aria-pressed={inspector === "audio"} className="btn-secondary aria-pressed:border-gold" onClick={() => setInspector("audio")}>Âm thanh</button>
+          </div>
+          {inspector === "shot" && selectedShot && selectedStyle && <ShotTools shot={selectedShot} style={selectedStyle} source={source} apply={apply} upload={canRender && !pending ? upload : undefined} />}
+          {inspector === "shot" && draft.edl.coldOpen.seconds > 0 && (
+            <form className="flex flex-wrap items-end gap-2" action={(form) => apply({ type: "setColdOpen", shotIds: form.getAll("shot").map(String) })}>
+              <label className="grid gap-1 text-xs">Cảnh mở đầu ({draft.edl.coldOpen.seconds.toFixed(1)}s)
+                <select multiple className="input" name="shot" defaultValue={draft.edl.coldOpen.shotIds} size={COLD_OPEN_ROWS}>
+                  {source.shots.map((shot) => <option key={shot.id} value={shot.id}>{shot.id} · {shot.start.toFixed(1)}s</option>)}
+                </select>
+              </label>
+              <button type="submit" className="btn-secondary">Áp dụng mở đầu</button>
+            </form>
+          )}
+          {inspector === "audio" && <AudioTools draft={draft} source={source} apply={apply} />}
+        </aside>
       </div>
-      {selectedShot && selectedStyle && <ShotTools shot={selectedShot} style={selectedStyle} source={source} apply={apply} upload={canRender && !pending ? upload : undefined} />}
-      {draft.edl.coldOpen.seconds > 0 && (
-        <form className="flex flex-wrap items-end gap-2" action={(form) => apply({ type: "setColdOpen", shotIds: form.getAll("shot").map(String) })}>
-          <label className="grid gap-1 text-xs">Cảnh mở đầu ({draft.edl.coldOpen.seconds.toFixed(1)}s)
-            <select multiple className="input" name="shot" defaultValue={draft.edl.coldOpen.shotIds} size={3}>
-              {source.shots.map((shot) => <option key={shot.id} value={shot.id}>{shot.id} · {shot.start.toFixed(1)}s</option>)}
-            </select>
-          </label>
-          <button type="submit" className="btn-secondary">Áp dụng mở đầu</button>
-        </form>
-      )}
-      <AudioTools draft={draft} source={source} apply={apply} />
+      <TimelineBoard source={source} draft={draft} url={url} playhead={playhead} selectedShotId={selectedShotId}
+        onSeek={seekTo} onShot={(id) => { setSelected(id); setInspector("shot"); }}
+        onAudio={() => setInspector("audio")} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary" disabled={history.cursor === 0} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor - 1, error: undefined }))}>Hoàn tác</button>
         <button type="button" className="btn-secondary" disabled={history.cursor === history.ops.length} onClick={() => setHistory((prev) => ({ ...prev, cursor: prev.cursor + 1, error: undefined }))}>Làm lại</button>
@@ -227,11 +360,12 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
           const result = await queueManualEdlRender(videoId, { sourceAssetId: source.assetId, ops: history.ops.slice(0, history.cursor) });
           setMessage("error" in result ? result.error : "Đã xếp lượt dựng lại.");
         })}>Dựng lại</button>}
-        {canPublish && <button type="button" className="btn-secondary" disabled={pending} onClick={() => startTransition(async () => {
-          const result = await publishManualEdl(videoId);
+        {canPublish && <button type="button" className="btn-secondary" disabled={pending || history.cursor > 0} onClick={() => startTransition(async () => {
+          const result = await publishReviewedVideoAction({ videoId, reviewedAssetId: source.assetId });
           setMessage(result.error ?? ("ok" in result ? result.ok : undefined) ?? "Đã xếp lượt đăng.");
         })}>Đăng bản đã dựng</button>}
       </div>
+      {canPublish && history.cursor > 0 && <p className="text-xs text-muted">Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.</p>}
       {!canRender && <p className="text-xs text-muted">Bản xuất này chỉ hỗ trợ xem và lưu nháp.</p>}
       {(history.error || message) && <p role="status" className="text-sm">{history.error || message}</p>}
     </div>

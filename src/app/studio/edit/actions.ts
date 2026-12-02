@@ -5,7 +5,6 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { retryPublishAction } from "@/app/actions";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { appSettings, crewJobs, videos } from "@/db/schema";
@@ -157,11 +156,4 @@ export async function uploadManualEdlImage(videoId: number, sourceAssetId: numbe
   } catch (error) {
     return draftFailure(error);
   }
-}
-
-
-/** Chỉ gọi đường đăng đã kiểm QC và giữ chỗ sau khi xác thực người chỉnh bản dựng. */
-export async function publishManualEdl(videoId: number) {
-  if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
-  return retryPublishAction(videoId);
 }

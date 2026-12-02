@@ -32,8 +32,9 @@ async function StudioVideoEdit({ params }: Pick<PageProps<"/studio/edit/[videoId
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href={`/videos/${videoId}`} className="text-sm text-muted hover:text-gold">← Chi tiết video</Link>
-          <h1 className="mt-2 text-xl font-semibold">Xưởng xuất video</h1>
+          <h1 className="mt-2 text-2xl font-semibold">Xưởng xuất video</h1>
           <p className="text-sm text-muted">{video.title}</p>
+          {video.assetId && <p className="mt-1 text-xs text-muted">Bản xuất #{video.assetId}</p>}
         </div>
         {video.assetId && <a href={url} download="long.mp4" className="btn-secondary">Tải bản đã dựng</a>}
       </div>

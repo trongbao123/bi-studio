@@ -9,7 +9,7 @@ import { SERIES_TAG, TRENDS_TAG } from "@/lib/cache-tags";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } from "@/lib/flow/layout";
 import { draftBible, planChapters, writeChapterStep, type WriteMode } from "@/lib/story/service";
-import { dispatchPublish, dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
+import { dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
 import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
 import { syncFromYoutube } from "@/lib/youtube-stats";
@@ -18,6 +18,7 @@ import { optimizeMeta, SEO_TARGET } from "@/lib/seo-optimize";
 import { VOICES } from "@/lib/flow/voices";
 import { isValidNarrator, NARRATORS_KEY, type NarratorSlot } from "@/lib/tts/vieneu-voices";
 import { availableProviders, canRun, loadRouting, providerFor } from "@/lib/ai";
+import { reserveVideoPublish } from "@/lib/studio-publish";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, ROUTING_KEY, type AiTask, type ImageRoute, type ProviderId, type Route, type Routing } from "@/lib/ai/routing";
@@ -244,27 +245,19 @@ export async function updateNarratorAction(seriesId: number, slot: NarratorSlot,
 
 /** Đăng (lại) YouTube cho video đã render: chạy workflow publish.yml, không render lại. */
 export async function retryPublishAction(videoId: number): Promise<ActionState> {
-  return attempt(async () => {
-    // Giữ chỗ nguyên tử: bấm 2 lần hay đang đăng dở thì không chạy thêm job (tránh upload trùng).
-    const claimed = await db()
-      .update(videos)
-      .set({ uploadStatus: "uploading", uploadError: null })
-      .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
-      .returning({ id: videos.id });
-    if (!claimed.length) throw new Error("Không đăng được: video chưa render xong, đang đăng, hoặc đã có trên YouTube.");
-    const fail = (msg: string) => db().update(videos).set({ uploadStatus: "failed", uploadError: msg }).where(eq(videos.id, videoId));
-    try {
-      if (!(await dispatchPublish(videoId))) {
-        await fail("Chưa cấu hình GH_TOKEN/GH_REPO trên Vercel — không gọi được GitHub Actions.");
-        throw new Error("Chưa cấu hình GH_TOKEN/GH_REPO trên Vercel.");
-      }
-    } catch (e) {
-      await fail(e instanceof Error ? e.message : String(e));
-      throw e;
-    }
-    revalidatePath("/videos", "layout");
-    return "Đang đăng lên YouTube…";
-  });
+  return attempt(() => reserveVideoPublish({ videoId }));
+}
+
+type ReviewedPublishRequest = { videoId: number; reviewedAssetId: number };
+
+/** Publish only the export the editor reviewed. */
+export async function publishReviewedVideoAction(request: ReviewedPublishRequest): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập để đăng bản dựng." };
+  if (!Number.isSafeInteger(request.videoId) || request.videoId < 1 ||
+      !Number.isSafeInteger(request.reviewedAssetId) || request.reviewedAssetId < 1) {
+    return { error: "Bản xuất được duyệt không hợp lệ." };
+  }
+  return attempt(() => reserveVideoPublish(request));
 }
 
 /** Ngắt kênh (bind khoá kênh từ node YouTube; mặc định kênh gốc). */
