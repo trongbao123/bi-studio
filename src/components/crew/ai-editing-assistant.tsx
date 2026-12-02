@@ -36,6 +36,7 @@ export function AiEditingAssistant({ videoId, assetId, readOnly, view }: Assista
   function decide(proposalId: string, command: AssistantCommand) {
     if (!editor || decisionsDisabled) return;
     setFeedback(undefined);
+    if (command !== "reject") editor.setAssistantPending(true);
     startTransition(async () => {
       try {
         const savedDecision = await decideAssistantProposal({
@@ -52,6 +53,8 @@ export function AiEditingAssistant({ videoId, assetId, readOnly, view }: Assista
         });
       } catch {
         setFeedback({ error: true, text: "Không lưu được quyết định chỉnh sửa AI." });
+      } finally {
+        if (command !== "reject") editor.setAssistantPending(false);
       }
     });
   }

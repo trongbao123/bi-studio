@@ -1,16 +1,15 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { appSettings, videos } from "@/db/schema";
+import { withReservedTransaction } from "@/db/transaction";
+import { draftSchema, edlDraftKey } from "@/lib/crew/edl-draft";
 import { dispatchPublish } from "@/lib/story/videos";
 
 type PublishReservation = { videoId: number; reviewedAssetId?: number };
 
-/** Reserve the video once before dispatching its publishing workflow. */
-export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishReservation): Promise<string> {
-  // Giữ chỗ nguyên tử: bấm 2 lần hay đang đăng dở thì không chạy thêm job (tránh upload trùng).
-  const claimed = await db()
-    .update(videos)
+function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAssetId }: PublishReservation) {
+  return connection.update(videos)
     .set({ uploadStatus: "uploading", uploadError: null })
     .where(and(
       eq(videos.id, videoId), eq(videos.status, "ready"), isNull(videos.youtubeVideoId),
@@ -18,6 +17,23 @@ export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishR
       reviewedAssetId === undefined ? undefined : sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`,
     ))
     .returning({ id: videos.id });
+}
+
+/** Reserve the video once before dispatching its publishing workflow. */
+export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishReservation): Promise<string> {
+  const claimed = reviewedAssetId === undefined
+    ? await claimPublish(db(), { videoId })
+    : await withReservedTransaction(async (connection) => {
+      // Draft writers lock the video row before writing. Read the draft after acquiring that lock.
+      await connection.select({ id: videos.id }).from(videos).where(eq(videos.id, videoId)).for("update");
+      const [setting] = await connection.select({ value: appSettings.value }).from(appSettings)
+        .where(eq(appSettings.key, edlDraftKey(videoId)));
+      const draft = draftSchema.safeParse(setting?.value);
+      if (draft.success && draft.data.sourceAssetId === reviewedAssetId && draft.data.ops.length > 0) {
+        throw new Error("Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.");
+      }
+      return claimPublish(connection, { videoId, reviewedAssetId });
+    });
   if (!claimed.length) {
     const reason = reviewedAssetId === undefined
       ? "Không đăng được: video chưa render xong, đang đăng, hoặc đã có trên YouTube."

@@ -7,6 +7,7 @@ type AssistantEditor = {
   seekToAbsolute: (seconds: number) => void;
   draftDirty: boolean;
   editorBusy: boolean;
+  setAssistantPending: (pending: boolean) => void;
   adoptAssistantDraft: (ops: EdlEditOp[]) => void;
   persistedOps: readonly EdlEditOp[];
 };
