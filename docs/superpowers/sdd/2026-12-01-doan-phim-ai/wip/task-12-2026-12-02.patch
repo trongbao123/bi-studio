@@ -1,0 +1,345 @@
+diff --git a/pipeline/crew/qc-outcome.ts b/pipeline/crew/qc-outcome.ts
+index f09506e..75a2a29 100644
+--- a/pipeline/crew/qc-outcome.ts
++++ b/pipeline/crew/qc-outcome.ts
+@@ -51,6 +51,17 @@ export function qcDecisionStatus(decision: QcDecision): QcKeptStatus {
+   return QC_DECISION_STATUS[decision];
+ }
+ 
++/**
++ * Quyết định QC có CHẶN hoàn tất video không (§8.4 review round 1 #2): `held`/`reject` là video thật sự
++ * có vấn đề (QC máy trượt hết vòng sửa, hoặc điểm quá thấp) — giữ lại, KHÔNG chạy tiếp bước hoàn tất
++ * (meta/thumbnail/ghi công). `publish`/`approval` đều là video ĐÃ ĐẠT QC (approval chỉ chờ chủ kênh bấm
++ * duyệt vì chính sách `hybrid`/`approve`, không phải vì video có lỗi) — PHẢI hoàn tất đầy đủ như `publish`,
++ * chỉ khác ở việc có tự đăng hay không (`qcDecisionStatus`/`autoPublishEligible` lo phần đó).
++ */
++export function qcBlocksFinish(decision: QcDecision): boolean {
++  return decision === "held" || decision === "reject";
++}
++
+ /** Cảnh báo Telegram khi QC AI chưa xem hết video (hết quota giữa chừng) — `null` nếu đã xem đủ (coverage = 1). */
+ export function qcCoverageWarning(videoId: number, aiCoverage: number): string | null {
+   return aiCoverage < 1 ? `⚠️ Video #${videoId} chưa được Gemini xem (QC AI) — ${(aiCoverage * PERCENT_SCALE).toFixed(0)}% cửa sổ đã soát.` : null;
+diff --git a/pipeline/daily.ts b/pipeline/daily.ts
+index 29d3a4b..62ca48a 100644
+--- a/pipeline/daily.ts
++++ b/pipeline/daily.ts
+@@ -18,7 +18,7 @@ import { runAnalyst } from "./crew/analyst-job";
+ import { dailyBrief } from "./crew/daily-brief";
+ import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
+ import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
+-import { countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
++import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
+ import { renderVideo } from "./render";
+ import { pool } from "./ffmpeg";
+ 
+@@ -258,6 +258,10 @@ async function dispatchHistoryJobs() {
+       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+       .where(eq(chapters.seriesId, s.id));
+     const backlog = countHistoryBacklog(rows);
++    // Kho đầy TOÀN "chờ duyệt" (không phải đang dựng) thì im lặng không dispatch thêm cũng vô nghĩa với chủ
++    // kênh — nhắc Telegram để họ vào Studio duyệt/trả lại, kho mới trống ra cho job tự động làm tiếp.
++    const reminder = awaitingApprovalReminder(s.title, countAwaitingApproval(rows));
++    if (reminder) await notify(reminder);
+     if (!shouldDispatchHistoryAuto(backlog)) {
+       console.log(`  ${s.title}: đủ kho (${backlog}/${HISTORY_BUFFER}) — chưa dispatch thêm`);
+       continue;
+diff --git a/pipeline/episode-plan.test.ts b/pipeline/episode-plan.test.ts
+index c8ddabf..1ef108d 100644
+--- a/pipeline/episode-plan.test.ts
++++ b/pipeline/episode-plan.test.ts
+@@ -77,6 +77,14 @@ describe("episodeBacklog + chọn lô 3 chương", () => {
+     expect(episodeBacklog([...base, ep(20, [13, 14, 15])]).ready).toHaveLength(0);
+     expect(episodeBacklog([...base, ep(20, [13, 14, 15], { status: "failed" })]).ready).toHaveLength(3);
+   });
++  it("tập held (QC giữ lại, §8.4 Task 12) tính NHƯ failed — được ghép lại, không kẹt mãi trong 'used'", () => {
++    const base = [row(13, 4), row(14, 5), row(15, 6)];
++    expect(episodeBacklog([...base, ep(20, [13, 14, 15], { status: "held" })]).ready).toHaveLength(3);
++  });
++  it("video chương status held không phải upcoming (tính như failed, không chặn job tự động)", () => {
++    const rows = [ep(20, [1, 2, 3], { status: "held" })];
++    expect(episodeBacklog(rows).upcoming).toHaveLength(0);
++  });
+   it("chương chưa render xong là loose nhưng chưa ready", () => {
+     const b = episodeBacklog([row(13, 4, { status: "rendering", hasLong: false }), row(14, 5)]);
+     expect(b.loose).toHaveLength(2);
+diff --git a/pipeline/episode-plan.ts b/pipeline/episode-plan.ts
+index da7031d..c622934 100644
+--- a/pipeline/episode-plan.ts
++++ b/pipeline/episode-plan.ts
+@@ -1,6 +1,6 @@
+ // Phần thuần của chế độ "tập dài mỗi ngày" (không đụng DB/ffmpeg) — dễ test.
+ // Mỗi ngày đăng 1 tập ghép từ `episodeChapters` chương; video chương chỉ render nội bộ.
+-import type { VideoMeta } from "@/db/schema";
++import type { Video, VideoMeta } from "@/db/schema";
+ import { formatTimestamp } from "./compile-plan";
+ 
+ /**
+@@ -126,7 +126,7 @@ export const occupiesDailySlot = (meta: VideoMeta | null) => !meta?.shortClip &&
+ 
+ type BacklogRow = {
+   id: number;
+-  status: "queued" | "rendering" | "ready" | "failed" | "published";
++  status: Video["status"];
+   number: number;
+   youtubeVideoId: string | null;
+   publishAt: Date | null;
+@@ -134,17 +134,23 @@ type BacklogRow = {
+   meta: VideoMeta | null;
+ };
+ 
++/** `held` (QC giữ lại, §8.4 Task 12) không tự sửa được — tính CÙNG `failed` trong mọi phép loại backlog dưới
++ * đây (video chết, chờ chủ kênh xem tay), không chặn job tự động làm tiếp đề tài mới. */
++function isBacklogDead(status: Video["status"]): boolean {
++  return status === "failed" || status === "held";
++}
++
+ /**
+- * Hàng tồn của chế độ tập: `upcoming` = tập chưa lên sóng (đang dựng / chờ đăng, không tính tập lỗi);
++ * Hàng tồn của chế độ tập: `upcoming` = tập chưa lên sóng (đang dựng / chờ đăng, không tính tập lỗi/giữ lại);
+  * `loose` = video chương chưa thuộc tập nào, chưa đăng lẻ, và số chương lớn hơn mọi chương đã đăng lẻ
+  * (chương cũ đã đăng lẻ giữ nguyên, tập đầu bắt đầu sau chúng). `ready` = loose đã render xong, sẵn ghép.
+  */
+ export function episodeBacklog<T extends BacklogRow>(rows: T[], now = new Date()) {
+   const episodes = rows.filter((r) => r.meta?.compilation?.episode);
+-  const upcoming = episodes.filter((r) => r.status !== "failed" && (!r.publishAt || r.publishAt > now));
+-  const used = new Set(episodes.filter((r) => r.status !== "failed").flatMap((r) => r.meta!.compilation!.videoIds));
++  const upcoming = episodes.filter((r) => !isBacklogDead(r.status) && (!r.publishAt || r.publishAt > now));
++  const used = new Set(episodes.filter((r) => !isBacklogDead(r.status)).flatMap((r) => r.meta!.compilation!.videoIds));
+   const publishedMax = Math.max(0, ...rows.filter((r) => !r.meta?.compilation && r.youtubeVideoId).map((r) => r.number));
+-  const loose = rows.filter((r) => !r.meta?.compilation && !r.youtubeVideoId && r.status !== "failed" && r.status !== "published" && r.number > publishedMax && !used.has(r.id));
++  const loose = rows.filter((r) => !r.meta?.compilation && !r.youtubeVideoId && !isBacklogDead(r.status) && r.status !== "published" && r.number > publishedMax && !used.has(r.id));
+   const ready = loose.filter((r) => r.status === "ready" && r.hasLong);
+   return { upcoming, loose, ready };
+ }
+diff --git a/pipeline/history-render.ts b/pipeline/history-render.ts
+index cae51d1..aa71400 100644
+--- a/pipeline/history-render.ts
++++ b/pipeline/history-render.ts
+@@ -16,6 +16,7 @@ import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
+ import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
+ import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
+ import { memoizeAsync, pool } from "./ffmpeg";
++import { qcBlocksFinish } from "./crew/qc-outcome";
+ import { assembleHistoryVideo } from "./history-revision";
+ import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
+ import { loadNarrators } from "./tts-narrators";
+@@ -158,7 +159,7 @@ function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJo
+   };
+ }
+ 
+-/** Video không qua soát QC — giữ lại, không đăng. */
++/** Video QC `held`/`reject` (§8.4 — xem `qcBlocksFinish`) — giữ lại, KHÔNG hoàn tất meta/thumbnail/đăng. */
+ export class HistoryQcError extends Error {
+   constructor(readonly problems: string[]) {
+     super(`Video chưa đạt kiểm tra:\n- ${problems.join("\n- ")}`);
+@@ -167,9 +168,12 @@ export class HistoryQcError extends Error {
+ 
+ /**
+  * Dựng trọn video lịch sử cho `videoId`: giọng đọc → Claude đạo diễn → dựng từng cảnh (tự lùi cấp) →
+- * mở đầu trailer → nối, đốt phụ đề, trộn tiếng → soát QC → cất vào release. Không đạt QC thì vẫn cất
+- * file lại nhưng ném HistoryQcError (không đăng). `images`/`musicFiles`: để bên gọi (historyauto) ghi công
+- * và chọn ảnh thumbnail — không phải vẽ lại hay tính lại gì ở đây.
++ * mở đầu trailer → nối, đốt phụ đề, trộn tiếng → soát QC → cất vào release. QC `held`/`reject` (chưa đạt
++ * thật) vẫn cất file lại nhưng ném `HistoryQcError` (không hoàn tất meta/thumbnail/đăng). QC `approval`
++ * (ĐÃ đạt, chỉ chờ chủ kênh bấm duyệt vì chính sách hybrid/approve — review round 1 #2: KHÔNG phải lỗi)
++ * trả về bình thường như `publish`, để bên gọi (`historyAutoStep`) chạy `finishHistoryVideo` đầy đủ —
++ * `autoPublishEligible` (đọc `videos.qc.decision`) tự chặn KHÔNG tự đăng, không cần chặn ở đây.
++ * `images`/`musicFiles`: để bên gọi ghi công và chọn ảnh thumbnail — không phải vẽ lại hay tính lại gì ở đây.
+  */
+ export async function renderHistoryVideo(videoId: number): Promise<{ file: string; credits: string; seconds: number; images: ArtImage[]; musicFiles: string[] }> {
+   await loadSecrets(true);
+@@ -178,27 +182,36 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
+   if (!chapter.dossier) throw new Error(`Chương #${chapter.id} chưa gom hồ sơ tư liệu`);
+   const dir = path.resolve(".render", `history-${videoId}`);
+   await mkdir(dir, { recursive: true });
+-  // Chủ kênh "Trả lại" (returnVideo, Task 12): ghi chú đi kèm chỉ dùng MỘT lần cho lượt dựng này — xoá khỏi
+-  // meta ngay (không chờ tới lúc ghi meta cuối, vì `finishHistoryVideo` spread nguyên `v.meta` vào meta mới).
++  // Chủ kênh "Trả lại" (returnVideo, Task 12): ghi chú đi kèm chỉ dùng MỘT lần. CHỈ đọc ở đây — xoá SAU khi
++  // vòng sửa đã chạy xong (review round 1 minor: xoá trước khi dựng thì job chết giữa chừng (mạng, hết quota,
++  // crash máy chạy nhiều giờ) mất luôn ghi chú, video về lại `queued` mà không còn lý do bị trả).
+   const [before] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
+   const returnNote = before?.meta?.qcReturn?.note;
+-  if (returnNote) {
+-    const rest = { ...before!.meta! };
+-    delete rest.qcReturn;
+-    await db().update(videos).set({ meta: rest }).where(eq(videos.id, videoId));
+-  }
+   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
+   await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
+   const track = new Tracker(videoId);
+   try {
+-    return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
++    const made = await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
++    if (returnNote) await clearQcReturnNote(videoId);
++    return made;
+   } catch (e) {
+     await track.fail(e instanceof Error ? e.message : String(e));
+     throw e;
+   }
+ }
+ 
++/** Xoá `meta.qcReturn` SAU khi vòng sửa đã đọc xong ghi chú (xem TSDoc `renderHistoryVideo`) — đọc lại `meta`
++ * tại chỗ (không dùng bản đọc trước khi render) vì `assembleHistoryVideo`/`resolveHistoryMeta` có thể đã ghi
++ * `meta` mới trong lúc dựng (vd `historyCredits`), xoá đè lên bản cũ sẽ mất dữ liệu đó. */
++async function clearQcReturnNote(videoId: number): Promise<void> {
++  const [row] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
++  if (!row?.meta?.qcReturn) return;
++  const rest = { ...row.meta };
++  delete rest.qcReturn;
++  await db().update(videos).set({ meta: rest }).where(eq(videos.id, videoId));
++}
++
+ type ChapterRow = NonNullable<Awaited<ReturnType<typeof loadHistoryChapter>>>;
+ /** Chương đã qua kiểm tra đầu vào: có kịch bản và hồ sơ tư liệu. */
+ type HistoryChapter = ChapterRow & { content: string; dossier: NonNullable<ChapterRow["dossier"]> };
+@@ -357,8 +370,8 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
+   track.finish("images");
+   track.start("video");
+ 
+-  const { file, measured, problems } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote });
+-  if (problems.length) throw new HistoryQcError(problems);
++  const { file, measured, problems, decision } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote });
++  if (qcBlocksFinish(decision)) throw new HistoryQcError(problems);
+   log(`Video xong: ${measured.toFixed(0)} giây`);
+   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);
+   track.finish("video");
+diff --git a/pipeline/history-script.test.ts b/pipeline/history-script.test.ts
+index 89bbe65..3796f5d 100644
+--- a/pipeline/history-script.test.ts
++++ b/pipeline/history-script.test.ts
+@@ -1,7 +1,8 @@
+ import { describe, expect, it } from "vitest";
+ import type { ArtImage } from "./scene-art";
+ import {
+-  countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER, parseChapterRef, pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, type HistoryQueueRow,
++  AWAITING_APPROVAL_REMINDER_THRESHOLD, awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER, parseChapterRef,
++  pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, type HistoryQueueRow,
+ } from "./history-script";
+ 
+ const art = (o: Partial<ArtImage> = {}): ArtImage => ({ file: "a.jpg", title: "File:A.jpg", url: "u", license: "Public domain", artist: "X", synthetic: false, ...o });
+@@ -65,6 +66,14 @@ describe("đếm kho video lịch sử (mọi trạng thái chưa phát xong, KH
+     expect(countHistoryBacklog([row({ status: "failed" })], now)).toBe(0);
+   });
+ 
++  it("video held (QC giữ lại, §8.4 Task 12) tính NHƯ failed — không tính vào kho (chết, chờ chủ kênh xem tay)", () => {
++    expect(countHistoryBacklog([row({ status: "held" })], now)).toBe(0);
++  });
++
++  it("video awaiting_approval (chờ duyệt) VẪN tính vào kho — đã dựng xong thật, chỉ chưa đăng", () => {
++    expect(countHistoryBacklog([row({ status: "awaiting_approval" })], now)).toBe(1);
++  });
++
+   it("video đã publishAt qua rồi (đã phát xong) không tính vào kho", () => {
+     expect(countHistoryBacklog([row({ status: "published", publishAt: new Date("2026-11-20T00:00:00Z") })], now)).toBe(0);
+   });
+@@ -83,6 +92,22 @@ describe("đếm kho video lịch sử (mọi trạng thái chưa phát xong, KH
+   });
+ });
+ 
++describe("nhắc Telegram khi dồn video chờ duyệt (§8.4 Task 12 review round 1 #3)", () => {
++  it("countAwaitingApproval: chỉ đếm status awaiting_approval, bỏ qua trạng thái khác", () => {
++    expect(countAwaitingApproval([row({ status: "awaiting_approval" }), row({ status: "held" }), row({ status: "awaiting_approval" }), row({ status: "ready" })])).toBe(2);
++  });
++
++  it("dưới ngưỡng → null (không nhắc)", () => {
++    expect(awaitingApprovalReminder("Bộ X", AWAITING_APPROVAL_REMINDER_THRESHOLD - 1)).toBeNull();
++  });
++
++  it("đúng/vượt ngưỡng → câu nhắc có tên bộ + số lượng", () => {
++    const msg = awaitingApprovalReminder("Bộ X", AWAITING_APPROVAL_REMINDER_THRESHOLD);
++    expect(msg).toContain("Bộ X");
++    expect(msg).toContain(String(AWAITING_APPROVAL_REMINDER_THRESHOLD));
++  });
++});
++
+ describe("đủ ghi công để đăng không — kiểm thẳng bản ghi historyCredits (images+music), không chỉ suy từ nhạc", () => {
+   it("null (không tìm được bản ghi — resume thiếu dữ liệu, hoặc video dựng tay từ trước khi có trường này) → KHÔNG đủ, không được đăng", () => {
+     expect(hasRequiredCredits(null)).toBe(false);
+diff --git a/pipeline/history-script.ts b/pipeline/history-script.ts
+index 258e484..af77e59 100644
+--- a/pipeline/history-script.ts
++++ b/pipeline/history-script.ts
+@@ -184,17 +184,34 @@ export function pickHistoryVideoToRebuild(rows: Pick<HistoryQueueRow, "id" | "st
+ 
+ /**
+  * Kho video của bộ đang "có trong hệ thống, chưa phát xong" (đếm như `writeSeries` đếm kho chuyện đời/tiên hiệp):
+- * mọi trạng thái trừ `failed`, chưa tới giờ phát (hoặc chưa có lịch), không phải bản gộp. KHÔNG dùng status
++ * mọi trạng thái trừ `failed`/`held`, chưa tới giờ phát (hoặc chưa có lịch), không phải bản gộp. KHÔNG dùng status
+  * `ready` đơn thuần — `ready` chỉ tồn tại vài giây tới lúc đăng xong rồi chuyển `published`, đếm theo `ready`
+- * luôn ra 0 và daily dispatch dư job lịch sử mỗi ngày.
++ * luôn ra 0 và daily dispatch dư job lịch sử mỗi ngày. `held` (QC giữ lại, §8.4 Task 12) tính NHƯ `failed`
++ * (video chết, chờ chủ kênh xem tay) — không được, để nó chặn job tự động viết/dựng đề tài mới mãi.
++ * `awaiting_approval` (chờ chủ kênh duyệt) VẪN tính vào kho — video đó đã dựng xong thật, chỉ chưa đăng.
+  */
+ export function countHistoryBacklog(rows: Pick<HistoryQueueRow, "status" | "publishAt" | "meta">[], now = new Date()): number {
+-  return rows.filter((v) => v.status !== "failed" && !v.meta?.compilation && (!v.publishAt || v.publishAt > now)).length;
++  return rows.filter((v) => v.status !== "failed" && v.status !== "held" && !v.meta?.compilation && (!v.publishAt || v.publishAt > now)).length;
+ }
+ 
+ /** Kho video lịch sử (mọi trạng thái chưa phát xong) trước khi ngưng viết/dựng thêm — mỗi lượt dựng tới 4,5 giờ, không cần tích nhiều. */
+ export const HISTORY_BUFFER = 2;
+ 
++/** Từ ngần này video `awaiting_approval` dồn lại cho MỘT bộ, daily nhắc Telegram chủ kênh thay vì để kho đầy
++ * mà job tự động im lặng không dựng/đăng thêm được (§8.4 Task 12 review round 1 #3). */
++export const AWAITING_APPROVAL_REMINDER_THRESHOLD = 3;
++
++/** Số video đang `awaiting_approval` của một bộ — dùng để quyết định có cần nhắc Telegram không (`awaitingApprovalReminder`). */
++export function countAwaitingApproval(rows: Pick<HistoryQueueRow, "status">[]): number {
++  return rows.filter((v) => v.status === "awaiting_approval").length;
++}
++
++/** Nhắc Telegram khi một bộ dồn ≥ `AWAITING_APPROVAL_REMINDER_THRESHOLD` video chờ duyệt — `null` nếu chưa tới ngưỡng. */
++export function awaitingApprovalReminder(seriesTitle: string, awaitingApprovalCount: number): string | null {
++  if (awaitingApprovalCount < AWAITING_APPROVAL_REMINDER_THRESHOLD) return null;
++  return `⏳ ${seriesTitle}: ${awaitingApprovalCount} video đang chờ duyệt — vào Studio duyệt/trả lại để kho không đầy.`;
++}
++
+ /** Giữ chỗ nguyên tử cho `historyauto` — hai job cùng gọi lệnh này (vd daily dispatch trễ) không bao giờ dựng trùng một video. */
+ async function claimHistoryVideo(videoId: number): Promise<boolean> {
+   const claimed = await db()
+diff --git a/src/app/usage/page.tsx b/src/app/usage/page.tsx
+index 0bb08fe..579fe2e 100644
+--- a/src/app/usage/page.tsx
++++ b/src/app/usage/page.tsx
+@@ -168,7 +168,10 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
+   );
+ }
+ 
+-const STATUS: Record<string, string> = { queued: "Chờ render", rendering: "Đang render", ready: "Chờ đăng", published: "Đã đăng", failed: "Lỗi" };
++const STATUS: Record<string, string> = {
++  queued: "Chờ render", rendering: "Đang render", ready: "Chờ đăng", published: "Đã đăng", failed: "Lỗi",
++  awaiting_approval: "Chờ duyệt", held: "Giữ lại",
++};
+ const short = (m: string | null) => (m ? m.replace(/ \(gói\)$/, " · gói") : "—");
+ 
+ async function Work() {
+diff --git a/src/components/flow/flow-studio.tsx b/src/components/flow/flow-studio.tsx
+index d9974f5..898ba2d 100644
+--- a/src/components/flow/flow-studio.tsx
++++ b/src/components/flow/flow-studio.tsx
+@@ -50,6 +50,9 @@ const STATUS_COLOR: Record<FlowData["video"]["status"], string> = {
+   ready: STATE_COLOR.quota,
+   published: STATE_COLOR.done,
+   failed: STATE_COLOR.error,
++  // Task 12 (§8.4): chờ chủ kênh bấm duyệt (cùng tông "chờ" với quota) / QC giữ lại (cùng tông cần chú ý với lỗi).
++  awaiting_approval: STATE_COLOR.quota,
++  held: STATE_COLOR.error,
+ };
+ 
+ const ISSUE_STYLE: Record<Issue["tone"], { box: string; Icon: typeof Info }> = {
+diff --git a/src/lib/flow/model.ts b/src/lib/flow/model.ts
+index 862a718..da128a3 100644
+--- a/src/lib/flow/model.ts
++++ b/src/lib/flow/model.ts
+@@ -151,6 +151,9 @@ export const STATUS_LABEL: Record<Video["status"], [string, string]> = {
+   ready: ["Sẵn sàng đăng", "bg-emerald-900/70 text-emerald-300"],
+   failed: ["Lỗi", "bg-red-900/70 text-red-300"],
+   published: ["Đã đăng", "bg-zinc-800 text-zinc-400"],
++  // Task 12 (§8.4): QC xong nhưng chính sách hybrid/approve bắt chờ chủ kênh bấm duyệt, hoặc QC giữ lại/loại.
++  awaiting_approval: ["Chờ duyệt", "bg-amber-900/70 text-amber-300"],
++  held: ["Giữ lại", "bg-orange-950/70 text-orange-400"],
+ };
+ 
+ const RENDER_STEPS = ["agent", "tts", "images", "video"] as const;
