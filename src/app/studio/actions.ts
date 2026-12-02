@@ -135,7 +135,7 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
  * được), đưa video về `queued` kèm `meta.qcReturn` để lượt render tới (`revise:<id>`, `pipeline/render.ts`)
  * đọc lại và nhắc QC AI chú ý đúng chỗ bị trả.
  */
-export async function returnVideo(videoId: number, note: string): Promise<ActionState> {
+export async function returnVideo(videoId: number, note: string, reviewedAssetId: number | null): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
@@ -144,10 +144,11 @@ export async function returnVideo(videoId: number, note: string): Promise<Action
     if (trimmed.length > MAX_RETURN_NOTE_CHARS) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
     const [v] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
+    const sourceAssetId = v.assets?.["long.mp4"];
+    if ((sourceAssetId ?? null) !== reviewedAssetId) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");
     const issue: QcIssue = { at: 0, until: 0, criterion: "pacing", severity: "major", note: trimmed, suggestion: trimmed };
     const base = v.qc ?? emptyQc();
     const qc: VideoQc = { ...base, issues: [...base.issues, issue] };
-    const sourceAssetId = v.assets?.["long.mp4"];
     const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: trimmed, sourceAssetId } })}::jsonb`;
     const claimed = await db()
       .update(videos)

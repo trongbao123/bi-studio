@@ -35,7 +35,7 @@ export function ApprovalRow({ video }: { video: VideoWithQc }) {
       {showReturnForm && (
         <form className="flex w-full flex-wrap gap-2" action={(form) => {
           const note = String(form.get("note") ?? "");
-          startTransition(async () => setResult(await returnVideo(video.id, note)));
+          startTransition(async () => setResult(await returnVideo(video.id, note, video.assetId)));
         }}>
           <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại" required disabled={pending} />
           <button type="submit" className="btn-secondary" disabled={pending}>Gửi ghi chú</button>
