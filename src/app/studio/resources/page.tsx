@@ -1,15 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { cachedLimits } from "@/lib/cached";
-import { LIMIT_SOURCE_TEXT, type LimitWindow } from "@/lib/limits";
-
-function remainingQuotaLabel(window: LimitWindow) {
-  if (window.total !== null && window.used !== null) {
-    return `Còn ${Math.max(0, window.total - window.used).toLocaleString("vi-VN")} ${window.unit}`;
-  }
-  if (window.percent !== null) return `Đã dùng ${window.percent}%`;
-  return "Chưa đo được phần còn lại";
-}
+import { LIMIT_SOURCE_TEXT, quotaBalance } from "@/lib/limits";
 
 /** Tổng hợp hạn mức theo nguồn bằng chứng của từng nhà cung cấp. */
 export default async function StudioResourcesPage() {
@@ -25,7 +17,7 @@ export default async function StudioResourcesPage() {
           <li key={provider.id} className="grid gap-2 p-3 text-sm sm:grid-cols-[1fr_2fr]">
             <div><strong>{provider.name}</strong><span className="block text-xs text-muted">{LIMIT_SOURCE_TEXT[provider.source]}</span></div>
             <div>{provider.source === "api" || provider.source === "measured" ? provider.windows.map((window) => (
-              <p key={window.label}>{window.label} · {remainingQuotaLabel(window)}</p>
+              <p key={window.label}>{window.label} · {quotaBalance(provider.source, window) ?? "Chưa đo được phần còn lại"}</p>
             )) : <p className="text-muted">Chưa có hạn mức còn lại đã xác minh</p>}
             {provider.note && <p className="text-xs text-muted">{provider.note}</p>}
             {provider.asOf && <time className="text-xs text-muted" dateTime={provider.asOf}>{new Date(provider.asOf).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time>}</div>

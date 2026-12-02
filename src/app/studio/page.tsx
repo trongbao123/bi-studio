@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { Activity, AlertCircle, ArrowUpRight, CircleCheck, Clapperboard, Clock3 } from "lucide-react";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { roleById } from "@/lib/crew/roster";
-import { LIMIT_SOURCE_TEXT, percentUsed, type LimitWindow } from "@/lib/limits";
+import { LIMIT_SOURCE_TEXT, quotaBalance } from "@/lib/limits";
 import { loadLimits } from "@/lib/limits-data";
 import { studioBottleneck, studioProduction } from "@/lib/studio-command";
 import { needsReconnect } from "@/lib/youtube";
@@ -14,7 +14,6 @@ export const metadata: Metadata = { title: "Điều phối sản xuất" };
 
 const ICON_SIZE = 15;
 const SMALL_ICON_SIZE = 12;
-const PERCENT_SCALE = 100;
 
 const PANEL = "rounded-xl border border-white/10 bg-[#121319]";
 
@@ -162,14 +161,6 @@ const DASHBOARD_LIMITS = [
   { id: "chatgpt-plan", label: "Codex" },
 ] as const;
 
-function remainingLabel(window: LimitWindow) {
-  if (window.used != null && window.total != null && window.total > 0) {
-    return `${Math.max(0, window.total - window.used).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} ${window.unit}`;
-  }
-  const used = window.percent ?? percentUsed(window.used, window.total);
-  return used == null ? null : `${Math.max(0, PERCENT_SCALE - Math.round(used))}%`;
-}
-
 async function Resources() {
   await connection();
   const limits = await loadLimits().catch(() => []);
@@ -180,11 +171,11 @@ async function Resources() {
         {DASHBOARD_LIMITS.map(({ id, label }) => {
           const limit = limits.find((row) => row.id === id);
           const window = limit?.windows[0];
-          const remaining = window ? remainingLabel(window) : null;
+          const remaining = limit ? quotaBalance(limit.source, window) : null;
           return (
             <div key={id} className="py-2.5">
               <div className="flex justify-between gap-2"><dt>{label}</dt><dd className="text-right text-muted">{remaining ?? "Chưa có số liệu"}</dd></div>
-              {remaining && limit && window && <dd className="mt-1 text-[11px] text-muted">Còn lại · {window.label} · {LIMIT_SOURCE_TEXT[limit.source]}</dd>}
+              {remaining && limit && window && <dd className="mt-1 text-[11px] text-muted">{window.label} · {LIMIT_SOURCE_TEXT[limit.source]}</dd>}
             </div>
           );
         })}

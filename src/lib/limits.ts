@@ -38,6 +38,18 @@ export type LimitRow = {
   asOf: string | null;
 };
 
+/** Lượt bị provider từ chối có thể đánh dấu 100% trước khi bộ đếm nội bộ chạm mốc cũ. */
+export function quotaBalance(source: LimitSource, window?: LimitWindow): string | null {
+  if (!window || source === "estimate" || source === "none") return null;
+  if (window.percent !== null && window.percent >= 100) return "Đã hết hạn mức";
+  if (window.used !== null && window.total !== null && window.total > 0) {
+    const remaining = Math.max(0, window.total - window.used);
+    return `Còn ${remaining.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} ${window.unit}`;
+  }
+  if (window.percent === null) return null;
+  return `Đã dùng ${window.percent}%`;
+}
+
 export type LimitLevel = "ok" | "warn" | "danger";
 
 /** Từ ngưỡng này trở lên thanh chuyển vàng / đỏ (% đã dùng). */
