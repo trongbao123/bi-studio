@@ -31,7 +31,11 @@ export const XIANXIA_OPENING_CHECK: OpeningCheck = {
   rules: OPENING_RULES,
   editor: "Bạn là biên tập viên khó tính của kênh truyện audio tu tiên trên YouTube. Bạn chấm xem đoạn mở đầu có giữ được người nghe trong 20 giây đầu không.",
 };
-export type Ai = { generateText(req: TextRequest): Promise<string>; generateJson<T>(req: JsonRequest<T>): Promise<T> };
+export type Ai = {
+  readonly lastModel?: string;
+  generateText(req: TextRequest): Promise<string>;
+  generateJson<T>(req: JsonRequest<T>): Promise<T>;
+};
 
 /** Đoạn văn: ngăn bằng dòng trống; chương AI viết chỉ xuống dòng đơn thì tính mỗi dòng là một đoạn. */
 const paragraphs = (content: string) => {
@@ -277,6 +281,7 @@ async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: str
   // `factCheckScript` nhận TextProvider đủ (có `name`/`lastModel`); `Ai` ở đây chỉ cần generateText/generateJson
   // cho mọi hàm khác của file — ép kiểu tại chỗ gọi thay vì làm chặt `Ai` và vỡ test giả hiện có.
   const provider = ai as unknown as Parameters<typeof factCheckScript>[0];
+  const separator = paragraphSeparator(original);
   const next = [...revisedParas];
   let unresolvedCount = 0;
   for (const i of changed) {
@@ -285,13 +290,11 @@ async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: str
       next[i] = originalParas[i];
       unresolvedCount++;
     } else {
-      // Soát sạch lỗi: dùng câu đã soát. Fact-check xoá hết nội dung đoạn (fix "" xoá trọn câu còn lại) → đoạn
-      // sẽ rỗng; `orOriginalIfEmpty` giữ ĐOẠN GỐC thay vì để mục rỗng (lệch số đoạn khi ghép lại kịch bản).
-      next[i] = orOriginalIfEmpty(checked, originalParas[i]);
+      next[i] = orOriginalIfEmpty(normalizeRevisedParagraph(checked, separator), originalParas[i]);
     }
   }
   const warning = unresolvedCount ? `Script Editor: ${unresolvedCount} đoạn sửa còn lỗi sự thật sau soát — đã giữ đoạn gốc cho các đoạn đó` : null;
-  return { text: next.join(paragraphSeparator(original)), warning };
+  return { text: next.join(separator), warning };
 }
 
 /** Chuỗi AI riêng cho Critic và Script Editor (sổ nhân sự: Critic khác người viết) + hồ sơ tư liệu lịch sử. */
@@ -306,7 +309,13 @@ export type EditScriptInput = {
 };
 
 /** Kết quả một vòng `editScript` — `critique` null khi Critic chưa kịp chấm (lỗi/hết quota ngay lượt đầu), nơi gọi dùng để ghi `crew_jobs` (score, số issue). */
-export type EditScriptResult = { text: string; warning: string | null; critique: ScriptCritique | null };
+export type EditScriptResult = {
+  text: string;
+  warning: string | null;
+  critique: ScriptCritique | null;
+  criticModel?: string;
+  scriptEditorModel?: string;
+};
 
 /**
  * Vòng Critic → Script Editor cho cả kịch bản (tối đa 1 lần, khác `polishOpening` chỉ chấm 300 từ đầu và có
@@ -315,21 +324,24 @@ export type EditScriptResult = { text: string; warning: string | null; critique:
  */
 export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScriptResult> {
   let critique: ScriptCritique | null = null;
+  let criticModel: string | undefined;
   try {
     critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
-    if (!critique.issues.length) return { text: o.text, warning: null, critique };
+    criticModel = ai.lastModel;
+    if (!critique.issues.length) return { text: o.text, warning: null, critique, criticModel };
     let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });
+    const scriptEditorModel = revised !== o.text ? ai.lastModel : undefined;
     let warning: string | null = null;
     if (o.channel === "lich-su" && o.dossierText && revised !== o.text) {
       const checked = await factCheckRevisedParagraphs(ai, o.text, revised, o.dossierText);
       revised = checked.text;
       warning = checked.warning;
     }
-    return { text: revised, warning, critique };
+    return { text: revised, warning, critique, criticModel, scriptEditorModel };
   } catch (e) {
     const quota = e instanceof QuotaExhaustedError;
     if (!quota) console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
     const reason = quota ? "hết quota giữa chừng" : `lỗi (${e instanceof Error ? e.message.slice(0, 120) : String(e)})`;
-    return { text: o.text, warning: `Critic/Script Editor ${reason} — giữ kịch bản gốc`, critique };
+    return { text: o.text, warning: `Critic/Script Editor ${reason} — giữ kịch bản gốc`, critique, criticModel };
   }
 }
