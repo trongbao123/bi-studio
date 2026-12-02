@@ -27,8 +27,9 @@ function RoomJobOutput({ job, chapterId }: { job: CrewJob; chapterId: number | n
   if (job.role === "researcher") {
     const output = researchOutputSchema.safeParse(job.output);
     if (!output.success) return null;
-    return <ul className="list-disc space-y-1 pl-5 text-sm">{output.data.proposal.proposals.map(({ title, topic }, index) => (
-      <li key={index}><strong>{title}</strong> · {topic}</li>
+    const uniqueProposals = new Map(output.data.proposal.proposals.map((proposal) => [JSON.stringify([proposal.title, proposal.topic]), proposal]));
+    return <ul className="list-disc space-y-1 pl-5 text-sm">{[...uniqueProposals].map(([key, { title, topic }]) => (
+      <li key={key}><strong>{title}</strong> · {topic}</li>
     ))}</ul>;
   }
   if (job.role === "director") {
