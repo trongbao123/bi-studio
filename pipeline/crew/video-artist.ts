@@ -53,7 +53,7 @@ async function renderArtistBatch({ videoId, stage, missing, clips }: RenderArtis
   for (const clip of missing) if (!selectedByCache.has(clip.cached)) selectedByCache.set(clip.cached, clip);
   const selected = [...selectedByCache.values()].slice(0, count);
   const jobs = selected.map(({ source }, id) => ({ id, image: path.basename(source), prompt: AMBIENT_MOTION, seed: ARTIST_CLIP_SEED, file: source }));
-  const kaggleRun = await render({ videoId, dir: stage, jobs, timeoutMinutes: ARTIST_TIMEOUT_MINUTES });
+  const kaggleRun = await render({ videoId, dir: stage, jobs, timeoutMinutes: ARTIST_TIMEOUT_MINUTES, disposableKernel: true });
   const cached = new Set<string>();
   for (const [id, file] of kaggleRun.clips) {
     const clip = selected[id];

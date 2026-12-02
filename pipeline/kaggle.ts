@@ -1,5 +1,6 @@
 // Điều phối Kaggle (REST API v1, token KGAT_… kiểu Bearer): upload dataset ảnh → push kernel GPU → poll → tải clip về.
 // Lỗi / timeout / không có GPU thì KHÔNG ném: trả `clips` rỗng + lý do để render dùng ảnh tĩnh như thường.
+import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -21,6 +22,11 @@ export const KERNEL_TIMEOUT_MINUTES = 60;
 const MS_PER_MINUTE = 60_000;
 const SECONDS_PER_MINUTE = 60;
 const POLL_MS = 20_000;
+const API_TIMEOUT_MS = 60_000;
+const PROGRESS_TIMEOUT_MS = 10_000;
+const DISPOSABLE_SLUG_NONCE_BYTES = 8;
+const CLEANUP_TIMEOUT_MS = 8_000;
+const KERNEL_DELETE_URL = "https://api.kaggle.com/v1/kernels.KernelsApiService/DeleteKernel";
 const DATASET_READY_TIMEOUT_MS = 5 * 60_000;
 const SCRIPT_PATH = path.join(process.cwd(), "kaggle/i2v/run.py");
 const BYTES_PER_MB = 1_048_576;
@@ -48,7 +54,7 @@ async function api<T>(auth: KaggleAuth, route: string, init: RequestInit = {}): 
   const res = await fetch(`${API}/${route}`, {
     ...init,
     headers: { Authorization: `Bearer ${auth.token}`, ...(init.body && typeof init.body === "string" ? { "Content-Type": "application/json" } : {}), ...init.headers },
-    signal: AbortSignal.timeout(60_000),
+    signal: init.signal ?? AbortSignal.timeout(API_TIMEOUT_MS),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`Kaggle ${route.split("?")[0]} ${res.status}: ${text.slice(0, 200)}`);
@@ -95,8 +101,8 @@ export async function createDataset(auth: KaggleAuth, o: { slug: string; title: 
 }
 
 /** Xoá dataset tạm (giữ tài khoản gọn); lỗi bỏ qua. */
-export async function deleteDataset(auth: KaggleAuth, slug: string): Promise<void> {
-  await api(auth, `dataset/${auth.username}/${slug}/delete`, { method: "POST", body: "{}" }).catch(() => {});
+export async function deleteDataset(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<void> {
+  await api(auth, `dataset/${auth.username}/${slug}/delete`, { method: "POST", body: "{}", signal }).catch(() => {});
 }
 
 /** Lỗi push do vướng giới hạn số kernel chạy đồng thời của tài khoản (HTTP 429 hoặc lời báo "concurrent/too many/maximum"). */
@@ -131,16 +137,17 @@ export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promis
   return `https://www.kaggle.com/code/${auth.username}/${o.slug}`;
 }
 
-export async function kernelState(auth: KaggleAuth, slug: string): Promise<{ phase: KernelPhase; message: string }> {
-  const s = await api<{ status: string; failureMessage?: string }>(auth, `kernels/status?userName=${auth.username}&kernelSlug=${slug}`);
+/** Read the kernel phase and optional failure message. */
+export async function kernelState(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<{ phase: KernelPhase; message: string }> {
+  const s = await api<{ status: string; failureMessage?: string }>(auth, `kernels/status?userName=${auth.username}&kernelSlug=${slug}`, { signal });
   return { phase: kernelPhase(s.status), message: s.failureMessage ?? "" };
 }
 
 type KernelOutput = { files: { fileName: string; url: string }[]; log: string };
 
 /** Log (nối các dòng stdout/stderr) + danh sách file output của kernel. */
-export async function kernelOutput(auth: KaggleAuth, slug: string): Promise<KernelOutput> {
-  const o = await api<{ files?: { fileName: string; url: string }[]; logNullable?: string; log?: string }>(auth, `kernels/output?userName=${auth.username}&kernelSlug=${slug}`);
+export async function kernelOutput(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<KernelOutput> {
+  const o = await api<{ files?: { fileName: string; url: string }[]; logNullable?: string; log?: string }>(auth, `kernels/output?userName=${auth.username}&kernelSlug=${slug}`, { signal });
   const raw = o.logNullable ?? o.log ?? "[]";
   let log = raw;
   try {
@@ -249,10 +256,11 @@ export function progressConfig(slug: string, videoId: number, total: number) {
 }
 
 /** Hỏi app xem kernel đang tới đâu (kernel tự báo về). Lỗi/chưa có thì null — chỉ là thông tin phụ. */
-export async function fetchProgress(slug: string): Promise<I2vProgressState | null> {
+export async function fetchProgress(slug: string, signal?: AbortSignal): Promise<I2vProgressState | null> {
   try {
-    const res = await fetch(`${WEB_URL.replace(/\/$/, "")}/api/i2v/progress?slug=${encodeURIComponent(slug)}`, { signal: AbortSignal.timeout(10_000) });
-    return res.ok ? ((await res.json()) as I2vProgressState) : null;
+    const requestTimeout = AbortSignal.timeout(PROGRESS_TIMEOUT_MS);
+    const progressResponse = await fetch(`${WEB_URL.replace(/\/$/, "")}/api/i2v/progress?slug=${encodeURIComponent(slug)}`, { signal: signal ? AbortSignal.any([signal, requestTimeout]) : requestTimeout });
+    return progressResponse.ok ? ((await progressResponse.json()) as I2vProgressState) : null;
   } catch {
     return null;
   }
@@ -265,18 +273,39 @@ type I2vRunRequest = {
   model?: ModelSpec;
   events?: I2vEvents;
   timeoutMinutes?: number;
+  disposableKernel?: boolean;
 };
+
+// Ownership is process-local. Resumed sessions cannot authorize deleting a notebook.
+const ownedDisposableKernels = new WeakMap<I2vSession, { username: string; kernelSlug: string; datasetSlug: string }>();
+
+async function deleteTimedOutKernel(auth: KaggleAuth, kernelSlug: string): Promise<void> {
+  try {
+    const deletionResponse = await fetch(KERNEL_DELETE_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${auth.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ userName: auth.username, kernelSlug }),
+      signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+    });
+    if (!deletionResponse.ok) throw new Error(`HTTP ${deletionResponse.status}`);
+    const deletion: { errorMessage?: string } = await deletionResponse.json();
+    if (deletion.errorMessage) throw new Error(deletion.errorMessage);
+  } catch (error) {
+    console.warn(`Kaggle timeout cleanup failed for ${kernelSlug}: ${String(error)}`);
+  }
+}
 
 /** Start a private I2V kernel. Optional callers can set a lower time budget and avoid waiting for a free slot. */
 export async function startI2v(o: I2vRunRequest): Promise<{ session: I2vSession } | { error: string }> {
   const auth = kaggleAuth();
   if (!auth) return { error: "Thiếu KAGGLE_API_TOKEN / KAGGLE_USERNAME" };
   const stamp = Date.now();
-  const datasetSlug = kaggleSlug("data", o.videoId, stamp);
-  const kernelSlug = kaggleSlug("run", o.videoId, stamp);
+  const nonce = o.disposableKernel ? randomBytes(DISPOSABLE_SLUG_NONCE_BYTES).toString("hex") : null;
+  const datasetSlug = nonce ? `mts-art-data-${nonce}` : kaggleSlug("data", o.videoId, stamp);
+  const kernelSlug = nonce ? `mts-art-run-${nonce}` : kaggleSlug("run", o.videoId, stamp);
   try {
     o.events?.stage?.("upload", `${o.jobs.length} ảnh`);
-    const manifestFile = path.join(o.dir, `i2v-manifest-${stamp}.json`);
+    const manifestFile = path.join(o.dir, `i2v-manifest-${nonce ?? stamp}.json`);
     await writeFile(manifestFile, JSON.stringify(buildManifest(manifestJobs(o.jobs), 42, o.model, progressConfig(kernelSlug, o.videoId, o.jobs.length))));
     await createDataset(auth, {
       slug: datasetSlug,
@@ -289,7 +318,9 @@ export async function startI2v(o: I2vRunRequest): Promise<{ session: I2vSession 
       retry: o.timeoutMinutes ? { tries: 1 } : undefined,
     });
     o.events?.stage?.("queued", kernelUrl);
-    return { session: { kernelSlug, datasetSlug, kernelUrl, startedAt: Date.now(), ids: o.jobs.map((j) => j.id) } };
+    const session = { kernelSlug, datasetSlug, kernelUrl, startedAt: Date.now(), ids: o.jobs.map((job) => job.id) };
+    if (nonce) ownedDisposableKernels.set(session, { username: auth.username, kernelSlug, datasetSlug });
+    return { session };
   } catch (e) {
     await deleteDataset(auth, datasetSlug);
     return { error: e instanceof Error ? e.message : String(e) };
@@ -305,30 +336,36 @@ export async function finishI2v(o: { session: I2vSession; dir: string; deadline:
   const { session } = o;
   if (!auth) return empty("Thiếu KAGGLE_API_TOKEN / KAGGLE_USERNAME");
   const ev = o.events;
+  const owned = ownedDisposableKernels.get(session);
+  if (owned && owned.username !== auth.username) return empty("Tài khoản Kaggle đã thay đổi");
+  const pollSignal = owned ? AbortSignal.timeout(Math.max(0, o.deadline - Date.now())) : undefined;
   try {
     let phase: KernelPhase = "queued";
     let message = "";
     let lastPhase: KernelPhase | null = null;
     let lastLive: string | null = null;
     while (Date.now() < o.deadline) {
-      ({ phase, message } = await kernelState(auth, session.kernelSlug).catch(() => ({ phase: "queued" as KernelPhase, message: "" })));
+      ({ phase, message } = await kernelState(auth, session.kernelSlug, pollSignal).catch(() => ({ phase: "queued" as KernelPhase, message: "" })));
       if (phase !== lastPhase && (phase === "queued" || phase === "running")) ev?.stage?.(phase, phase);
       lastPhase = phase;
       if (phase === "done" || phase === "failed") break;
-      if (phase === "running" && ev?.partial) await kernelOutput(auth, session.kernelSlug).then((out) => ev.partial?.(parseClipLog(out.log)), () => {});
+      if (phase === "running" && ev?.partial) await kernelOutput(auth, session.kernelSlug, pollSignal).then((out) => ev.partial?.(parseClipLog(out.log)), () => {});
       // Log Kaggle rỗng cho tới khi kernel xong, nên tiến độ trong lúc chạy chỉ có từ đường kernel tự báo về.
       if (phase === "running") {
-        const live = await fetchProgress(session.kernelSlug);
+        const live = await fetchProgress(session.kernelSlug, pollSignal);
         const line = live ? progressLine(live) : null;
         if (line && line !== lastLive) {
           lastLive = line;
           ev?.log?.(line);
         }
       }
-      await sleep(POLL_MS);
+      await sleep(owned ? Math.max(0, Math.min(POLL_MS, o.deadline - Date.now())) : POLL_MS);
     }
     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
-    if (phase !== "done" && phase !== "failed") return empty(`Kaggle quá hạn chờ (${Math.round((o.deadline - session.startedAt) / MS_PER_MINUTE)} phút) — dùng ảnh tĩnh`, session.kernelUrl, gpuSeconds);
+    if (phase !== "done" && phase !== "failed") {
+      if (owned) await deleteTimedOutKernel(auth, owned.kernelSlug);
+      return empty(`Kaggle quá hạn chờ (${Math.round((o.deadline - session.startedAt) / MS_PER_MINUTE)} phút) — dùng ảnh tĩnh`, session.kernelUrl, gpuSeconds);
+    }
 
     const out = await kernelOutput(auth, session.kernelSlug);
     const results = parseClipLog(out.log);
@@ -354,7 +391,7 @@ export async function finishI2v(o: { session: I2vSession; dir: string; deadline:
   } catch (e) {
     return empty(`Lỗi Kaggle: ${e instanceof Error ? e.message : e}`, session.kernelUrl);
   } finally {
-    await deleteDataset(auth, session.datasetSlug);
+    await deleteDataset(auth, owned?.datasetSlug ?? session.datasetSlug, owned ? AbortSignal.timeout(CLEANUP_TIMEOUT_MS) : undefined);
   }
 }
 

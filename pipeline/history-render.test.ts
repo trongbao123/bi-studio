@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, afterEach, it, vi } from "vitest";
@@ -12,6 +12,8 @@ import { alignTextsHash, chunksOf, withAlignedCues } from "./tts-kaggle";
 import { narrate as mockedNarrate, prefetchNarration } from "./render";
 import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
 import { notify as mockedNotify } from "@/lib/notify";
+import { runHistoryFilmEditor } from "./history-transitions";
+import { ffmpeg } from "./ffmpeg";
 import { uploadAsset } from "./release";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 
@@ -65,6 +67,7 @@ vi.mock("./history-coldopen", () => ({
 vi.mock("./history-transitions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./history-transitions")>()),
   coldOpenFromEdl: vi.fn(() => []),
+  runHistoryFilmEditor: vi.fn((await importOriginal<typeof import("./history-transitions")>()).runHistoryFilmEditor),
 }));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
@@ -383,4 +386,27 @@ it("fails history finalization when the long upload returns no asset ID", async 
   await expect(buildHistoryVideo({
     videoId: 7, chapter: historyChapter, dir, track: new Tracker(7), recorder, renderers: renderers(),
   })).rejects.toThrow(/long\.mp4/);
+});
+
+it("Colorist preserves the first grade when it cannot replace it in an encoded card", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "history-card-grade-"));
+  const edit = vi.mocked(runHistoryFilmEditor).getMockImplementation()!;
+  vi.mocked(runHistoryFilmEditor).mockImplementationOnce(async (input) => {
+    const result = await edit(input);
+    const shots = result.edl.shots.map((shot, index) => index === 1 ? { ...shot, grade: "night" as const } : shot);
+    return { ...result, edl: { ...result.edl, shots } };
+  });
+  vi.mocked(shouldPrepareCrewMedia).mockResolvedValueOnce(true);
+  vi.mocked(prepareCrewMedia).mockImplementationOnce(async ({ edl }) => ({
+    edl: { ...edl, shots: edl.shots.map((shot, index) => index === 1 ? { ...shot, grade: "sepia_cold" } : shot) },
+    clips: new Map(),
+  }));
+  vi.mocked(ffmpeg).mockClear();
+  const render = renderers();
+  const { recorder } = fakeRecorder();
+  await buildHistoryVideo({ videoId: 8, chapter: historyChapter, dir, track: new Tracker(8), recorder, renderers: render });
+
+  expect(render.card).toHaveBeenCalledWith(expect.objectContaining({ grade: "night" }));
+  expect(vi.mocked(ffmpeg).mock.calls.some(([args]) => args.at(-1)?.endsWith("crew-scene.mp4"))).toBe(false);
+  expect(JSON.parse(await readFile(path.join(dir, "edl.json"), "utf8")).shots[1].grade).toBe("night");
 });
