@@ -368,7 +368,7 @@ async function claimHistoryFinish(videoId: number, claim: string) {
       updatedAt: new Date(),
     })
     .where(and(
-      eq(videos.id, videoId), isNull(videos.youtubeVideoId), eq(videos.uploadStatus, "none"),
+      eq(videos.id, videoId), withoutRunningLegacyEdit(), isNull(videos.youtubeVideoId), eq(videos.uploadStatus, "none"),
       sql`${videos.assets}->>'long.mp4' is not null`,
       or(eq(videos.status, "ready"), and(eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' = 'true'`)),
       sql`coalesce(${videos.meta}->>'historyFinishClaimedAt', '') < ${new Date(Date.now() - HISTORY_FINISH_LEASE_MS).toISOString()}`,
@@ -453,20 +453,22 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
     .select({
       id: videos.id, status: videos.status, youtubeVideoId: videos.youtubeVideoId, publishAt: videos.publishAt, meta: videos.meta,
       uploadStatus: videos.uploadStatus,
+      withoutLegacyEdit: sql<boolean>`${withoutRunningLegacyEdit()}`,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .where(eq(chapters.seriesId, seriesId))
     .orderBy(asc(videos.id));
 
-  const toFinish = pickHistoryVideoToFinish(rows);
+  const eligibleRows = rows.filter((video) => video.withoutLegacyEdit);
+  const toFinish = pickHistoryVideoToFinish(eligibleRows);
   const pending = rows.find((video) => video.id === toFinish && video.meta?.historyFinishPending);
   if (toFinish && (pending || await autoPublishEligible(toFinish))) {
     await finishHistoryVideo({ videoId: toFinish, series: s, allowAutoPublish: true });
     return;
   }
 
-  const toRebuild = pickHistoryVideoToRebuild(rows);
+  const toRebuild = pickHistoryVideoToRebuild(eligibleRows);
   if (toRebuild) {
     await buildHistoryVideo(toRebuild, true);
     return;

@@ -147,7 +147,7 @@ async function renderQueue(failures: string[]) {
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true)))
+      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true), withoutRunningLegacyEdit()))
       .orderBy(asc(videos.id)),
     focusChannel(),
   );
