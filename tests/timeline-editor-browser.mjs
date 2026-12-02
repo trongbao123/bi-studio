@@ -25,6 +25,9 @@ try {
   await page.route("**/long-img-*.jpg?*", (route) => route.fulfill({ path: TIMELINE_TEST_SCENE, contentType: "image/jpeg" }));
   await page.route("**/long.mp4?*", (route) => route.fulfill({ body: media, contentType: "video/mp4" }));
   await page.goto(url.href);
+  const editorUrl = page.url();
+  await page.getByRole("link", { name: "Media", exact: true }).click();
+  assert.equal(page.url(), editorUrl, "Opening the media panel must keep the editor URL and Back destination.");
   const assistant = page.getByRole("region", { name: "AI Editing Assistant" });
   const apply = assistant.getByRole("button", { name: "Áp dụng" });
   await apply.waitFor();
