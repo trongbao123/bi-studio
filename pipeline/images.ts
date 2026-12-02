@@ -1,3 +1,5 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import OpenAI from "openai";
@@ -27,6 +29,7 @@ const isDaily = (s: string) => /daily free allocation|neurons/i.test(s);
 /** Còn quota ảnh Cloudflare không — hỏi thẳng bằng 1 ảnh 1 bước (rất ít neuron). Quota reset không đúng nửa đêm nên không đoán theo giờ. */
 export async function cloudflareReady() {
   if (!hasCloudflare()) return true;
+  await waitForStudioAi();
   const res = await fetch(cfUrl(), {
     method: "POST",
     headers: cfHeaders(),
@@ -251,6 +254,7 @@ const aspect = (o: DrawOpts) => (o.width > o.height ? "16:9" : o.width < o.heigh
 async function geminiImage(prompt: string, outFile: string, model: string, opts: DrawOpts) {
   let last = "";
   for (let attempt = 0; attempt < 3; attempt++) {
+    await waitForStudioAi();
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
       headers: { "x-goog-api-key": process.env.GEMINI_API_KEY!, "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
@@ -286,8 +290,9 @@ let openai: OpenAI | undefined;
 
 /** GPT Image của OpenAI (cùng OPENAI_API_KEY). */
 async function openaiImage(prompt: string, outFile: string, model: string, opts: DrawOpts) {
-  openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, fetch: studioAiFetch });
   const a = aspect(opts);
+  await waitForStudioAi();
   try {
     const res = await openai.images.generate({
       model,
@@ -324,6 +329,7 @@ async function deepinfraFlux(prompt: string, outFile: string, model: string, opt
   let last = "";
   let size = fluxSize(opts);
   for (let attempt = 0; attempt < 4; attempt++) {
+    await waitForStudioAi();
     const res = await fetch("https://api.deepinfra.com/v1/openai/images/generations", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.DEEPINFRA_API_KEY}`, "Content-Type": "application/json" },
@@ -362,6 +368,7 @@ async function deepinfraFlux(prompt: string, outFile: string, model: string, opt
 async function cloudflareFlux(prompt: string, outFile: string, model = CF_MODEL) {
   let last = "";
   for (let attempt = 0; attempt < 5; attempt++) {
+    await waitForStudioAi();
     try {
       const res = await fetch(cfUrl(model), {
         method: "POST",
@@ -410,6 +417,7 @@ async function fetchImage(prompt: string, outFile: string, opts: { width: number
   let last = "";
   for (let attempt = 0; Date.now() < deadline; attempt++) {
     await sleep(Math.max(0, lastAt + GAP_MS - Date.now()));
+    await waitForStudioAi();
     lastAt = Date.now();
     try {
       const res = await fetch(url, { headers, signal: AbortSignal.timeout(120_000) });

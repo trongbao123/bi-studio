@@ -1,3 +1,5 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
@@ -24,7 +26,7 @@ export class GeminiProvider implements TextProvider {
     apiKey: string,
     private readonly models: Record<"quality" | "cheap", string[]>,
   ) {
-    this.client = new GoogleGenAI({ apiKey });
+    this.client = new GoogleGenAI({ apiKey, httpOptions: { fetch: studioAiFetch } });
   }
 
   async generateText(req: TextRequest): Promise<string> {
@@ -44,6 +46,7 @@ export class GeminiProvider implements TextProvider {
     let lastError: unknown;
     for (const model of this.models[req.tier ?? "quality"].filter((m) => !this.exhausted.has(m))) {
       for (let attempt = 0; attempt < 2; attempt++) {
+        await waitForStudioAi();
         try {
           const res = await this.client.interactions.create({
             model,

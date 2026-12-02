@@ -83,8 +83,7 @@ it("waits again before a provider retry without consuming a second request", asy
   const { provider } = make(create);
   const pending = provider.generateText(req);
   try {
-    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    expect(pause).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(pause).toHaveBeenCalledTimes(2));
     expect(create).toHaveBeenCalledTimes(1);
   } finally {
     resume();

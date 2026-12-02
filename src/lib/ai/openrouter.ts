@@ -1,3 +1,5 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import OpenAI from "openai";
 import { z } from "zod";
 import { QuotaExhaustedError } from "./gemini";
@@ -40,10 +42,11 @@ export class OpenRouterProvider implements TextProvider {
     client?: OpenAI,
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   ) {
-    this.client = client ?? new OpenAI({ apiKey, baseURL: BASE_URL });
+    this.client = client ?? new OpenAI({ apiKey, baseURL: BASE_URL, fetch: studioAiFetch });
   }
 
-  private request(req: TextRequest) {
+  private async request(req: TextRequest) {
+    await waitForStudioAi();
     return this.client.chat.completions.create({
       model: this.model,
       messages: [

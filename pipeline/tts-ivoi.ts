@@ -1,3 +1,4 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { access, rename, rm, writeFile } from "node:fs/promises";
 import { ffmpeg } from "./ffmpeg";
 
@@ -131,6 +132,7 @@ export async function speakIvoi(text: string, outFile: string, voiceId: string) 
   }
   let job: { job_id?: string; status?: string; audio_url?: string | null; error_message?: string | null } = {};
   for (let attempt = 0; ; attempt++) {
+    await waitForStudioAi();
     try {
       job = await call("/tts/synthesize", { method: "POST", body: JSON.stringify({ text, voice_id: voiceId, format: "mp3", speed: 1.0 }) });
       break;

@@ -1,3 +1,4 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { access, writeFile } from "node:fs/promises";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { recordUsage } from "@/lib/ai/usage";
@@ -60,6 +61,7 @@ async function synth(outFile: string, input: unknown, speechConfig: unknown, str
   const errors: string[] = [];
   for (const model of structured ? STRUCTURED_MODELS : MODELS) {
     for (let attempt = 0; attempt < 4; attempt++) {
+      await waitForStudioAi();
       const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST",
         headers: {

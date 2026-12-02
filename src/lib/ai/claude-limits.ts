@@ -1,3 +1,4 @@
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { parseClaudeHeaders, parseClaudeUsage, type PlanWindow } from "./plan-limits";
 
 const BETA = "oauth-2025-04-20";
@@ -22,6 +23,7 @@ export async function fetchClaudeLimits(token: string): Promise<PlanWindow[]> {
     /* thử cách 2 */
   }
   try {
+    if (await studioAiPaused()) return [];
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { ...headers, "anthropic-version": "2023-06-01", "content-type": "application/json" },
