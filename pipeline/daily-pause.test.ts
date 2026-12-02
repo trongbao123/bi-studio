@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runDaily } from "./daily";
+import { buildHistoryVideo, historyAuto } from "./history-script";
+import { runManualEdlRender } from "./manual-render";
+import { renderVideo } from "./render";
+import { compileSeries } from "./compile";
 
 const mocks = vi.hoisted(() => ({
   paused: vi.fn(),
@@ -25,6 +29,16 @@ beforeEach(() => {
 });
 
 describe("daily AI admission", () => {
+  it("leaves already dispatched render and edit jobs unclaimed", async () => {
+    mocks.paused.mockResolvedValue(true);
+    await renderVideo(7);
+    await historyAuto(9);
+    await buildHistoryVideo(7);
+    await compileSeries(9);
+    await runManualEdlRender({ videoId: 7, jobId: 20 });
+    expect(mocks.dataStore).not.toHaveBeenCalled();
+  });
+
   it.each(["global pause", "maintenance workflow", "unavailable flag"])("runs non-AI maintenance during %s", async (reason) => {
     mocks.paused.mockResolvedValue(reason === "global pause");
     if (reason === "unavailable flag") mocks.paused.mockRejectedValue(new Error("settings unavailable"));

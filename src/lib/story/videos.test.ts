@@ -12,11 +12,12 @@ afterEach(() => {
 });
 
 describe("automatic render dispatch", () => {
-  it.each([true, false])("preserves the new queue record while paused=%s", async (paused) => {
+  it.each([true, false, "unavailable"] as const)("preserves the new queue record while paused=%s", async (paused) => {
     vi.stubEnv("GITHUB_ACTIONS", "");
     vi.stubEnv("GH_REPO", "test/repo");
     vi.stubEnv("GH_TOKEN", "fixture-token");
-    mocks.paused.mockResolvedValue(paused);
+    if (paused === "unavailable") mocks.paused.mockRejectedValue(new Error("settings unavailable"));
+    else mocks.paused.mockResolvedValue(paused);
     mocks.insert.mockReturnValue({ values: mocks.values });
     mocks.values.mockReturnValue({ returning: mocks.returning });
     mocks.returning.mockResolvedValue([{ id: 41 }]);
