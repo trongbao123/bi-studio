@@ -20,6 +20,7 @@ type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown; impl
 const DATE = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
 const PERCENT = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 0 });
 const MAX_OUTPUT_CHARACTERS = 12_000;
+const MAX_PREVIEW_CHARACTERS = 640;
 const MILLISECONDS_PER_SECOND = 1_000;
 const PRIVATE_OUTPUT_KEYS = new Set(["authorization", "password", "credentials", "token", "accesstoken", "refreshtoken", "secret", "apikey", "cookie", "privatekey"]);
 
@@ -159,6 +160,13 @@ function ExecutionStatus({ run, elapsed }: { run: RecordedRun; elapsed: number |
 
 function ExecutionPreview({ run }: { run: RecordedRun }) {
   const media = linkedVideoPreview(run.video);
+  const savedOutput = recordedOutputJson(run.output);
+  if (!media && savedOutput) return (
+    <section aria-label="Đầu ra đã lưu" className="space-y-2 rounded-lg border border-border bg-surface-2 p-3">
+      <h3 className="font-semibold">Đầu ra đã lưu</h3>
+      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all text-xs">{savedOutput.slice(0, MAX_PREVIEW_CHARACTERS)}</pre>
+    </section>
+  );
   return (
     <figure className="overflow-hidden rounded-lg border border-border bg-surface">
       {media ? <video key={media.assetId} controls preload="none" src={media.src} poster={media.poster} className="aspect-video w-full bg-black" />
@@ -209,9 +217,14 @@ function LinkedVideoProgress({ run }: { run: RecordedRun }) {
   );
 }
 
+function recordedOutputJson(output: unknown): string {
+  if (output === null || output === undefined) return "";
+  return JSON.stringify(output, (key, value) =>
+    PRIVATE_OUTPUT_KEYS.has(key.replaceAll(/[_-]/g, "").toLowerCase()) ? "[ẩn]" : value, 2) ?? "";
+}
+
 function InputOutput({ role, run }: { role: CrewRole; run: WorkforceRun }) {
-  const recordedOutputJson = run?.output === null || run?.output === undefined ? "" : JSON.stringify(run.output, (key, value) =>
-    PRIVATE_OUTPUT_KEYS.has(key.replaceAll(/[_-]/g, "").toLowerCase()) ? "[ẩn]" : value, 2);
+  const savedOutput = recordedOutputJson(run?.output);
 
   return (
     <>
@@ -219,10 +232,10 @@ function InputOutput({ role, run }: { role: CrewRole; run: WorkforceRun }) {
       <p>{role.input}</p>
       <p className="text-xs text-muted">Nhật ký lượt việc chưa lưu nội dung yêu cầu gửi AI.</p>
       <h3 className="font-semibold">Đầu ra ghi nhận{run ? ` · #${run.id}` : ""}</h3>
-      {recordedOutputJson ? (
+      {savedOutput ? (
         <>
-          <pre className="max-h-80 overflow-auto rounded-lg border border-border p-2 text-xs">{recordedOutputJson.slice(0, MAX_OUTPUT_CHARACTERS)}</pre>
-          {recordedOutputJson.length > MAX_OUTPUT_CHARACTERS && <p className="text-xs text-muted">Đang hiển thị phần đầu của bản ghi.</p>}
+          <pre className="max-h-80 overflow-auto rounded-lg border border-border p-2 text-xs">{savedOutput.slice(0, MAX_OUTPUT_CHARACTERS)}</pre>
+          {savedOutput.length > MAX_OUTPUT_CHARACTERS && <p className="text-xs text-muted">Đang hiển thị phần đầu của bản ghi.</p>}
         </>
       ) : <p className="text-muted">Chưa có đầu ra đã lưu cho lượt này.</p>}
     </>

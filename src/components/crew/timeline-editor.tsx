@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { ArrowRightLeft, Captions, FolderOpen, Music2, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode, type TransitionStartFunction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode, type TransitionStartFunction } from "react";
 import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
 import { publishReviewedVideoAction } from "@/app/actions";
 import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
@@ -358,7 +358,7 @@ function EditorActions({ videoId, assetId, history, setHistory, canRender, canPu
         })}>Đăng bản đã dựng</button>}
       </div>
       {canPublish && history.cursor > 0 && <p className="text-xs text-muted">Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.</p>}
-      {!canRender && <p className="text-xs text-muted">Bản xuất này chỉ hỗ trợ xem và lưu nháp.</p>}
+      {!canRender && <p className="text-xs text-muted">Dựng lại chưa khả dụng cho bản xuất này.</p>}
     </>
   );
 }
@@ -420,12 +420,12 @@ function useEditorPlayback({ source, initialShotId, onError }: EditorPlaybackInp
     video.currentTime = previewTimeOf({ bodyTime: navigationStart, bodyOffset: source.bodyOffset, seconds: source.seconds });
   }, [navigationStart, initialShotId, source.bodyOffset, source.seconds]);
 
-  function seekToAbsolute(time: number) {
+  const seekToAbsolute = useCallback((time: number) => {
     if (!preview.current || !Number.isFinite(time)) return;
     const nextTime = Math.min(source.seconds + source.bodyOffset, Math.max(0, time));
     preview.current.currentTime = nextTime;
     setPreviewTime(nextTime);
-  }
+  }, [source.bodyOffset, source.seconds]);
 
   function seekTo(bodyTime: number) {
     seekToAbsolute(previewTimeOf({ ...videoBounds, bodyTime }));
@@ -451,7 +451,8 @@ function useEditorPlayback({ source, initialShotId, onError }: EditorPlaybackInp
 /** Bám mốc của bản xuất gốc khi xem trước và chỉ ghi thao tác khi người dùng lưu. */
 export function TimelineEditor({ videoId, url, source, savedOps, media, initialShotId, assistant, canRender, canPublish }: TimelineEditorProps) {
   const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
-  const [persistedOps, setPersistedOps] = useState(savedOps);
+  const [persistedOverride, setPersistedOps] = useState<EdlEditOp[]>();
+  const persistedOps = persistedOverride ?? savedOps;
   const draftDirty = !matchesPersistedDraft(history, persistedOps);
   const [selection, setSelection] = useState<{ shotId: string; navigationShot?: string }>();
   const [inspector, setInspector] = useState<"shot" | "audio">("shot");
@@ -485,13 +486,15 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
     });
   }
 
-  function adoptAssistantDraft(ops: EdlEditOp[]) {
+  const adoptAssistantDraft = useCallback((ops: EdlEditOp[]) => {
     setHistory((previous) => matchesPersistedDraft(previous, persistedOps)
       ? { ops, cursor: ops.length }
       : { ...previous, error: "Đã lưu đề xuất. Thao tác mới trên timeline vẫn được giữ ở máy này." });
     setPersistedOps(ops);
-  }
-
+  }, [persistedOps]);
+  const assistantEditor = useMemo(() => ({
+    seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending,
+  }), [seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, pending]);
 
   return (
     <div className="space-y-4">
@@ -517,7 +520,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
         <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 xl:col-span-1 xl:max-h-[28rem] xl:overflow-y-auto xl:overscroll-contain">
         <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
           inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
-        {assistant && <AiEditingContext.Provider value={{ seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending }}>
+        {assistant && <AiEditingContext.Provider value={assistantEditor}>
           {assistant}
         </AiEditingContext.Provider>}
         </div>
