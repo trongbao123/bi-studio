@@ -1,6 +1,6 @@
 // Ghép video kênh lịch sử: chọn cách dựng cho từng cảnh (lùi cấp khi thiếu dữ liệu), nối lại, trộn tiếng,
 // rồi kiểm tra trước khi cho đăng. Thiếu dữ liệu không bao giờ để khung trống — luôn có cảnh thay thế.
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -8,9 +8,10 @@ import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { loadSecrets } from "@/lib/secrets";
-import type { Edl } from "@/lib/crew/edl";
+import { shotIdOf, type Edl } from "@/lib/crew/edl";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
+import { prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { dossierText } from "@/lib/story/dossier";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
@@ -24,7 +25,7 @@ import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
 import { withAlignedCues } from "./tts-kaggle";
-import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
+import { artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { styleOverridesFor } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
@@ -266,7 +267,7 @@ type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; rendere
  * tông màu mỗi cảnh lấy từ `styleOverridesFor(edl, baseline, shots)` — thẻ/bản đồ chỉ nhận camera/grade khi
  * Film Editor THỰC SỰ đổi khác `baseline` (`defaultEdl`); tranh luôn nhận (hành vi tranh không đổi từ trước Task 6).
  */
-async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[] }> {
+async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[]; artByScene: (ArtImage | undefined)[] }> {
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   const styles = styleOverridesFor(edl, baseline, shots);
@@ -309,7 +310,52 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
     summary: `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`,
     model: artStats.aiByModel[0]?.[0],
   });
-  return { sceneFiles, images };
+  return { sceneFiles, images, artByScene: built.map((scene) => scene.images[0]) };
+}
+
+type HistoryCrewMediaInput = Pick<RenderScenesInput, "shots" | "places" | "renderers" | "edl" | "baseline"> & {
+  sceneFiles: string[];
+  artByScene: (ArtImage | undefined)[];
+  graded: Edl;
+  clips: Map<string, string>;
+};
+
+async function applyHistoryCrewMedia({ shots, places, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput): Promise<Edl> {
+  const styles = styleOverridesFor(graded, baseline, shots);
+  const oldGrades = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
+  const gradeById = new Map(graded.shots.map((shot) => [shot.shotId, shot.grade]));
+  const rejectedGrades = new Set<string>();
+  const nextFiles = await pool(shots, SCENE_PARALLEL, async (shot, index) => {
+    const shotId = shotIdOf(index);
+    const clip = clips.get(shotId);
+    const art = artByScene[index];
+    const sceneDir = path.dirname(sceneFiles[index]);
+    const changedGrade = oldGrades.get(shotId) !== gradeById.get(shotId);
+    const out = path.join(sceneDir, "crew-scene.mp4");
+    if (clip && art) {
+      try {
+        await renderAnimatedArtScene({ shot, art, clip, out, grade: gradeById.get(shotId) });
+        return out;
+      } catch (error) {
+        console.warn(`⚠ Giữ ảnh tĩnh cho ${shotId}: ${String(error)}`);
+      }
+    }
+    if (!changedGrade) return sceneFiles[index];
+    try {
+      await pickSceneRenderer({ shot, places, dir: sceneDir, out, renderers, style: styles[index] });
+      return out;
+    } catch (error) {
+      rejectedGrades.add(shotId);
+      console.warn(`⚠ Giữ tông cũ cho ${shotId}: ${String(error)}`);
+      return sceneFiles[index];
+    }
+  });
+  nextFiles.forEach((file, index) => { sceneFiles[index] = file; });
+  if (!rejectedGrades.size) return graded;
+  return { ...graded, shots: graded.shots.map((shot) => {
+    const previous = oldGrades.get(shot.shotId);
+    return rejectedGrades.has(shot.shotId) && previous ? { ...shot, grade: previous } : shot;
+  }) };
 }
 
 /**
@@ -366,14 +412,24 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.log("agent", `Đạo diễn ${shots.length} cảnh`);
   track.finish("agent");
 
-  const { edl, baseline, directorShots } = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
+  const { edl: edited, baseline, directorShots } = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
+  const crew = { channel: "lich-su" as const, recorder, ctx };
+  let edl = await refineEdlForRetention({ ...crew, edl: edited, script: chapter.content, shots: directorShots, cues: narration.cues, seconds: narration.seconds });
   track.start("images", { long: shots.length });
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
   const renderers =
     renderersOverride ??
     realRenderers({ videoId, era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()], dir, log }, recorder, ctx);
-  const { sceneFiles, images } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
+  const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
+  if (await shouldPrepareCrewMedia(edl)) {
+    const frames = sceneFiles.map((jpg, index) => ({ shotId: shotIdOf(index), jpg }));
+    const artistFrames = artByScene.flatMap((art, index) => art ? [{ shotId: shotIdOf(index), jpg: art.file }] : []);
+    const media = await prepareCrewMedia({ ...crew, edl, frames, artistFrames, dir, videoId });
+    const applied = await applyHistoryCrewMedia({ shots, places, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline });
+    edl = applied;
+  }
+  if (edl !== edited) await writeFile(path.join(dir, "edl.json"), JSON.stringify(edl, null, 2));
   track.finish("images");
   track.start("video");
 

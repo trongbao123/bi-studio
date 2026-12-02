@@ -135,7 +135,7 @@ export async function defaultGeminiCli(route: Route, review: VideoReviewInput): 
   const cred = process.env.GEMINI_OAUTH_CREDS;
   if (!cred) throw new RouteUnavailableError("Chưa đăng nhập Gemini CLI (gói Google AI Pro) — thiếu GEMINI_OAUTH_CREDS.");
   const provider = new CliProvider("gemini", cred, route.model);
-  const text = await provider.generateText({ system: REVIEW_SYSTEM, prompt: buildReviewPrompt(review.context, review.window), tier: "quality" }, review.proxy);
+  const text = await provider.generateText({ system: REVIEW_SYSTEM, prompt: buildReviewPrompt(review.context, review.window), tier: "quality" }, [review.proxy]);
   return extractJson(text);
 }
 

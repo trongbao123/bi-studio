@@ -34,6 +34,7 @@ export type PlannedShot = {
   image: number; k: number; seconds: number; action: boolean; motion: Motion; frame: ShotFrame | undefined; fade: number; fx: ShotFx;
   /** Lượng zoom tối đa của cảnh (so với z=1); mặc định hằng `ZOOM`. EDL `hold` = 0 (máy quay đứng yên, không zoom). */
   zoom: number;
+  grade?: EdlShot["grade"];
 };
 
 export type ShotPlanInput = {
@@ -75,11 +76,6 @@ function fxOfTransition(transitionIn: EdlShot["transitionIn"]): ShotFx {
   return transitionIn.type === "dip_black" ? "dip_black" : "fade";
 }
 
-/** EDL của ảnh `imageIndex` (shot Film Editor gán cho đúng ảnh đó) — không có hoặc EDL không phủ ảnh này thì `undefined` (giữ hành vi mặc định). */
-function edlShotOfImage(edl: Edl | undefined, imageIndex: number): EdlShot | undefined {
-  return edl?.shots.find((shot) => shot.shotId === shotIdOf(imageIndex));
-}
-
 /** `fade` mặc định hôm nay (không EDL): có khung máy ảo (`frames`) thì shot phụ (k>0) chuyển rất nhanh (`QUICK_CUT`), còn lại `FADE`. */
 function defaultFade(hasFrames: boolean, k: number): number {
   return hasFrames && k > 0 ? QUICK_CUT : FADE;
@@ -87,11 +83,12 @@ function defaultFade(hasFrames: boolean, k: number): number {
 
 /** Mỗi ảnh (1 scene) tách thành nhiều cảnh ~`shotSeconds` với kiểu máy quay khác nhau. */
 export function planLongShots(o: ShotPlanInput): PlannedShot[] {
+  const edlByShotId = new Map(o.edl?.shots.map((shot) => [shot.shotId, shot]));
   return o.scenes.flatMap((sc, i) => {
     const action = o.actions[i] ?? false;
     const n = Math.max(1, Math.round((sc.end - sc.start) / (action ? ACTION_SHOT_SECONDS : o.shotSeconds ?? SHOT_SECONDS)));
     const len = (sc.end - sc.start) / n;
-    const edlShot = edlShotOfImage(o.edl, i);
+    const edlShot = edlByShotId.get(shotIdOf(i));
     return Array.from({ length: n }, (_, k): PlannedShot => {
       // Ranh giới chuyển cảnh của Editor là RANH ẢNH (k===0): chỉ shot đầu của ảnh đổi theo EDL, shot phụ sau giữ nguyên xoay vòng/QUICK_CUT.
       const fromEdl = edlShot && k === 0;
@@ -108,6 +105,7 @@ export function planLongShots(o: ShotPlanInput): PlannedShot[] {
         fade: fromEdl && !isVeryFirstShot ? fadeOfTransition(edlShot.transitionIn) : defaultFade(Boolean(o.frames), k),
         fx: fromEdl ? fxOfTransition(edlShot.transitionIn) : "fade",
         zoom: fromEdl ? zoomOfCamera(edlShot.camera) : ZOOM,
+        ...(edlShot?.grade && edlShot.grade !== "neutral" ? { grade: edlShot.grade } : {}),
       };
     });
   });

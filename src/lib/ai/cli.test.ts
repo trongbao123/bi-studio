@@ -40,6 +40,11 @@ describe("buildCommand", () => {
 });
 
 describe("attachFileReference", () => {
+  it("gửi toàn bộ ảnh vào Gemini CLI theo đúng thứ tự", () => {
+    const files = ["media-0.jpg", "media-1.jpg"];
+    expect(attachFileReference("gemini", "Chấm màu", files)).toBe("@media-0.jpg\n@media-1.jpg\n\nChấm màu");
+    expect(attachFileReference("claude", "Chấm màu", files)).toBe("Chấm màu");
+  });
   it("gemini-cli nhận file bằng tham chiếu @<path> trước prompt", () => {
     expect(attachFileReference("gemini", "Chấm video", "/tmp/proxy.mp4")).toBe("@/tmp/proxy.mp4\n\nChấm video");
   });
