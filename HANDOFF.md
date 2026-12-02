@@ -1,6 +1,7 @@
 # HANDOFF — 2026-12-02 08:10 (đổi máy) — ĐOÀN PHIM AI đang làm dở
 
-**KHÔNG merge vào main.** Mọi việc ở nhánh `feat-CREW` (+ 4 nhánh phụ `crew-t17/18/19/21`), đã push lên origin.
+**Đã merge vào main (08:20): Task 1–11, 11b, 13, 14, 16** (commit merge `80a0df8`, điểm `9bc9bed`). Phần còn lại ở nhánh `feat-CREW` (Task 12 chưa review) + 4 nhánh phụ `crew-t17/18/19/21` — đã push, tự push lại mỗi 5 phút tới ~11:15 nếu máy nhà còn bật. Khi làm tiếp: rebase/merge `main` vào các nhánh đó trước.
+**Lưu ý:** từ lần daily kế tiếp, pipeline trên main đã chạy Film Editor + QC máy + Gemini (nếu có key) + vòng sửa + Analyst. Migration `0012_crew` áp khi Vercel build. Chính sách đăng giữ như cũ cho tới khi merge Task 12 (video QC "approval/held" bị đặt status failed + Telegram — xem Task 11 interim).
 Spec: `docs/superpowers/specs/2026-12-01-doan-phim-ai-design.md` · Plan: `docs/superpowers/plans/2026-12-01-doan-phim-ai.md` (25 task, có Task 11b, 22b) ·
 Sổ theo dõi (ledger, mọi quyết định, lỗi review đã sửa, nợ minor): `docs/superpowers/sdd/2026-12-01-doan-phim-ai/progress.md` — ĐỌC TRƯỚC. Brief + report từng task cùng thư mục. Design brief devkit: `.devkit/design/CREW.md`.
 
@@ -15,7 +16,7 @@ Quy trình đang dùng: superpowers:subagent-driven-development + devkit (dk-bui
 ## Trạng thái task (08:10)
 | Task | Trạng thái | Ở đâu |
 |---|---|---|
-| 1–11, 11b, 13, 14, 16 | ✅ xong, review sạch | feat-CREW |
+| 1–11, 11b, 13, 14, 16 | ✅ xong, review sạch, **đã merge main** | main |
 | 12 đăng lai + Chờ duyệt | code xong `8f99b92`, **CHƯA review** | feat-CREW |
 | 17 Critic + Script Editor | đang vòng sửa 1 (Critical: đoạn lịch sử sửa không qua fact-check vẫn lưu; alignment đoạn; warning) — commit cuối `162c0e1` | crew-t17 |
 | 18 Research | sửa vòng 1 xong `e21c23b`, **CHƯA re-review** | crew-t18 |
