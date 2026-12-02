@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Eye } from "lucide-react";
+import { Eye } from "lucide-react";
 import Link from "next/link";
 import { AnimatedCount } from "@/components/animated-count";
 import { BrandIcon } from "@/components/brand-icons";
@@ -36,11 +36,11 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
   const pct = r?.pct != null ? Math.round(r.pct * 100) : null;
 
   return (
-    <div className="flex w-full min-w-0 items-center justify-end gap-2 sm:gap-3">
+    <div className="flex w-full min-w-0 items-center gap-2 sm:gap-3">
       {/* Pill pipeline: cyan phát sáng khi đang dựng, xanh ngọc khi rảnh. Bấm để mở đúng video. */}
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        {r ? (
-          <Link href={`/videos/${r.id}`} title="Mở video đang dựng" className="chip chip-run relative !max-w-[min(22rem,52vw)] gap-2 !py-1.5">
+      <div className="mr-auto flex min-w-0 items-center gap-2 text-sm">
+        {r && (
+          <Link href={`/videos/${r.id}`} title="Mở video đang dựng" className="chip chip-run relative min-w-0 !max-w-[min(22rem,52vw)] gap-2 !py-1.5">
             <span className="relative grid h-2.5 w-2.5 shrink-0 place-items-center">
               <span className="pulse-ring absolute inset-0 rounded-full" />
               <span className="h-2.5 w-2.5 rounded-full bg-accent-2" />
@@ -56,11 +56,13 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
               </span>
             )}
           </Link>
-        ) : s.queued ? (
+        )}
+        {!r && s.queued > 0 && (
           <Link href="/videos?loc=running" className="chip chip-warn">
             {s.queued} video đang chờ dựng
           </Link>
-        ) : (
+        )}
+        {!r && !s.queued && (
           <span className="chip chip-ok">
             <span className="h-2 w-2 rounded-full bg-emerald-400" /> <span className="hidden sm:inline">Xưởng đang rảnh</span>
             <span className="sm:hidden">Rảnh</span>
@@ -110,11 +112,9 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
         rel="noopener noreferrer"
         aria-label={channel ? `Mở kênh ${channel} trên YouTube` : "Mở kênh YouTube"}
         title={channel ? `Mở kênh ${channel} trên YouTube` : "Mở kênh YouTube (chưa kết nối để tự đăng)"}
-        className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-border bg-white/[.03] px-2.5 py-1.5 text-xs hover:border-danger/50 hover:text-white md:flex"
+        className="hidden size-9 shrink-0 items-center justify-center rounded-lg border border-border text-muted hover:border-danger/50 hover:text-white md:flex"
       >
         <BrandIcon id="youtube" size={14} />
-        <span className={`hidden max-w-32 truncate xl:inline ${channel ? "" : "text-muted"}`}>{channel ?? "Chưa kết nối"}</span>
-        <ExternalLink size={11} className="hidden text-muted xl:block" />
       </a>
       )}
     </div>

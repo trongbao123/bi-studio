@@ -93,7 +93,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
               <BrandMark size={32} />
             </Link>
             <StudioSidebarToggle {...sidebar} />
-            <div className="flex min-w-0 shrink-0 items-center gap-2 sm:max-w-[34%]">
+            <div className="flex min-w-0 items-center gap-2 empty:hidden sm:max-w-[24%]">
               {shellMode === "studio" && <PathAware render={path => {
                 if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
                 return <WorkspaceBackLink fallbackHref={path === "/studio" ? "/" : "/studio"} className="icon-btn" aria-label="Quay lại"><ArrowLeft size={16} /></WorkspaceBackLink>;
@@ -101,7 +101,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
               <Breadcrumb />
             </div>
             <div className="min-w-0 flex-1">{status}</div>
-            <div className="hidden shrink-0 md:block">{channelSwitch}</div>
+            <div className="hidden shrink-0 border-l border-border pl-3 md:block">{channelSwitch}</div>
             <button
               type="button"
               onClick={openPalette}
