@@ -37,7 +37,7 @@ vi.mock("./history-render", () => ({
   HistoryQcError: Error,
   renderHistoryVideo: vi.fn(),
 }));
-vi.mock("./render", () => ({ thumbnail: vi.fn(async (dir: string) => `${dir}/thumbnail.jpg`) }));
+vi.mock("./render", () => ({ lifeMusicCredit: () => "Ghi công nhạc", thumbnail: vi.fn(async (dir: string) => `${dir}/thumbnail.jpg`) }));
 vi.mock("./release", async (load) => ({
   ...await load<typeof import("./release")>(),
   ensureRelease: vi.fn(async () => 1),
@@ -67,5 +67,14 @@ describe("history thumbnail fencing", () => {
     const finalizations = fixtures.set.mock.calls.map(([patch]) => patch).filter((patch) => patch.status === "awaiting_approval");
     expect(finalizations).toHaveLength(2);
     expect(finalizations[1].assets).toBeDefined();
+  });
+
+  it("keeps the video invisible to approval when the thumbnail upload returns no asset ID", async () => {
+    const claimedVideo = { chapterId: 3, meta: fixtures.metadata, qc: { decision: "approval" }, publishAt: null };
+    fixtures.returning.mockResolvedValueOnce([claimedVideo]).mockResolvedValueOnce([{ id: 1 }]);
+    fixtures.uploadAsset.mockResolvedValue(undefined);
+
+    await expect(buildHistoryVideo(1)).rejects.toThrow(/thumbnail/);
+    expect(fixtures.set.mock.calls.some(([patch]) => patch.status === "awaiting_approval")).toBe(false);
   });
 });
