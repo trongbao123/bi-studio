@@ -246,3 +246,36 @@ describe("videoStats", () => {
     expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
   });
 });
+
+describe("publication insights from channel-owned reports", () => {
+  it("ignores missing retention metrics rather than passing synthetic dips to Analyst", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({
+      ...retentionReport(1), rows: [[0.2, null, 0.7], [0.3, 0, 0.2]],
+    })));
+    expect(await retentionCurve("lich-su", "v1")).toEqual([{ ratio: 0.3, watch: 0, relative: 0.2 }]);
+  });
+
+  it("preserves a measured zero, skips suppressed cells and filters by the selected video", async () => {
+    const { viewerDemographics } = await import("./youtube-analytics");
+    const fetchReport = vi.fn().mockResolvedValue(json({
+      columnHeaders: [{ name: "gender" }, { name: "viewerPercentage" }, { name: "ageGroup" }],
+      rows: [["female", null, "age18-24"], ["male", 0, "age25-34"], ["female", 23.4, "age35-44"]],
+    }));
+    vi.stubGlobal("fetch", fetchReport);
+    expect(await viewerDemographics("chuyen-doi", "v2")).toEqual([
+      { age: "age25-34", gender: "male", percent: 0 }, { age: "age35-44", gender: "female", percent: 23.4 },
+    ]);
+    const query = new URL(fetchReport.mock.calls[0][0]).searchParams;
+    expect(query.get("filters")).toBe("video==v2");
+    expect(query.get("dimensions")).toBe("ageGroup,gender");
+    expect(channelToken).toHaveBeenCalledWith("chuyen-doi");
+  });
+
+  it("reads available reach jobs without creating a job when someone views a publication", async () => {
+    const { publishedThumbnailReach } = await import("./youtube-analytics");
+    const read = vi.fn().mockResolvedValue(json({ jobs: [] }));
+    vi.stubGlobal("fetch", read);
+    expect(await publishedThumbnailReach("chuyen-doi", "v2")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+});
