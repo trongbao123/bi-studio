@@ -4,11 +4,10 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Activity, AlertCircle, ArrowUpRight, CircleCheck, Clapperboard, Clock3 } from "lucide-react";
 import { channelName, viewChannel } from "@/lib/channel-filter";
-import { crewRosterOverview } from "@/lib/crew/queries";
 import { roleById } from "@/lib/crew/roster";
 import { LIMIT_SOURCE_TEXT, percentUsed, type LimitWindow } from "@/lib/limits";
 import { loadLimits } from "@/lib/limits-data";
-import { studioProduction } from "@/lib/studio-command";
+import { studioBottleneck, studioProduction } from "@/lib/studio-command";
 import { needsReconnect } from "@/lib/youtube";
 
 export const metadata: Metadata = { title: "Điều phối sản xuất" };
@@ -27,7 +26,7 @@ export default function StudioCommandCenterPage() {
           <h1 className="text-balance text-3xl font-bold tracking-tight">Điều phối sản xuất</h1>
           <p className="mt-2 text-sm text-muted">Theo dõi bản dựng, công việc AI và các quyết định cần xử lý.</p>
         </div>
-        <Link href="/studio/pipeline" className="btn-secondary">Mở dây chuyền <ArrowUpRight size={ICON_SIZE} aria-hidden="true" /></Link>
+        <Link href="/studio/pipeline" className="btn-secondary inline-flex items-center gap-2 whitespace-nowrap">Mở dây chuyền <ArrowUpRight size={ICON_SIZE} aria-hidden="true" /></Link>
       </header>
       <Suspense fallback={null}><Reconnect /></Suspense>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
@@ -142,17 +141,14 @@ function FilmRow({ film }: { film: StudioFilm }) {
 }
 
 async function Bottleneck() {
-  await connection();
-  const { stats } = await crewRosterOverview();
-  const role = stats.bottleneck;
-  const measured = role ? stats.byRole[role] : null;
+  const measured = await studioBottleneck(await viewChannel());
   return (
     <section aria-labelledby="bottleneck" className={`${PANEL} p-4`}>
       <h2 id="bottleneck" className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={ICON_SIZE} aria-hidden="true" /> Nút thắt 7 ngày</h2>
-      {role && measured ? (
+      {measured ? (
         <>
-          <Link href={`/studio/crew/${role}`} className="mt-3 block text-sm font-medium hover:underline">{roleById(role).title}</Link>
-          <p className="mt-1 text-xs leading-relaxed text-muted">Vai có tổng thời gian cao nhất · {measured.jobs} lượt · {measured.avgMinutes.toFixed(1)} phút/lượt</p>
+          <Link href={`/studio/crew/${measured.role}`} className="mt-3 block text-sm font-medium hover:underline">{roleById(measured.role).title}</Link>
+          <p className="mt-1 text-xs leading-relaxed text-muted">Vai có tổng thời gian cao nhất · {measured.measuredJobs} lượt đã đo · {measured.meanMinutes.toFixed(1)} phút/lượt</p>
         </>
       ) : <p className="mt-3 text-sm text-muted">Chưa có số liệu thời gian.</p>}
     </section>
