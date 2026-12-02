@@ -82,8 +82,16 @@
 .workforce-center-shell .workforce-console button:focus-visible,.studio-sidebar-toggle:focus-visible {outline:2px solid #88cedb;outline-offset:2px;}
 @media(max-width:767px){[data-shell-mode="studio"] .studio-app-options {display:grid; place-items:center; width:36px; height:36px;}}
 
-body:has([data-shell-mode="studio"]) .route-wipe { display:none; }
 [data-shell-mode="studio"] .studio-app-options { display:grid; place-items:center; width:36px; height:36px; border-radius:5px; }
 [data-shell-mode="studio"] .studio-app-options:hover { background:#242933; }
 [data-shell-mode="studio"] .global-more-sheet { display:block; }
 @media(min-width:1024px){[data-shell-mode="studio"] .global-more-sheet>div { inset:54px 12px auto auto; width:340px; }}
+
+.studio-shell-workspace :where(a[href], button:not(:disabled), summary) { cursor: pointer; }
+.studio-shell-workspace :where(a, button, input, select, summary):focus-visible {
+  outline: 2px solid #84dfe6;
+  outline-offset: 2px;
+}
+.studio-shell-workspace :where(button, a)[aria-current="page"] {
+  box-shadow: inset 2px 0 #84dfe6;
+}

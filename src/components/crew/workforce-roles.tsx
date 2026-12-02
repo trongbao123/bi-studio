@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { CrewRoleId } from "@/lib/crew/roster";
@@ -33,12 +33,13 @@ export function WorkforceRoles({ groups, collapsed, selectedRole, onToggle, role
               {selectionBox(row)}
               <Link href={roleLink(row)} aria-current={selectedRole === row.id ? "true" : undefined} prefetch={false} scroll={false} className="flex min-w-0 items-center gap-2 py-2.5 pr-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 text-sm font-medium"><RoleDot row={row} />{row.title}</p>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold"><RoleDot row={row} />{row.title}</p>
                   {row.currentJob && <p className="mt-0.5 truncate text-xs text-muted">{row.currentJob.summary ?? row.currentJob.title ?? "Đang thực thi"}</p>}
                   <p className="mt-0.5 truncate text-xs text-muted">{row.currentWorker ?? row.primaryAi}</p>
                 </div>
                 <RoleSignal row={row} />
                 <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted" aria-label={`${row.queued ?? 0} lượt chờ`}>{row.queued ?? 0}</span>
+                <ChevronRight size={15} aria-hidden="true" className="shrink-0 text-muted" />
               </Link>
             </li>)}
           </ul>}
