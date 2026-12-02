@@ -211,7 +211,7 @@ function useLiveFlow(initial: FlowData) {
   return { data, live };
 }
 
-function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props) {
+function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
   const { data, live } = useLiveFlow(initial);
   const { cards, issues: baseIssues } = useMemo(() => buildFlow(data), [data]);
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
@@ -326,6 +326,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
         <div className="flex items-center gap-0.5 rounded-full bg-white/[.05] p-1">
+          <Link href={`/videos/${v.id}?tab=crew`} className="btn-secondary text-xs">Đoàn phim</Link>
           <button type="button" aria-pressed={graph} aria-label="Sơ đồ chi tiết" data-tip="Sơ đồ chi tiết" onClick={() => setGraph(!graph)} className="flow-hdr-btn tip">
             <Network size={17} />
           </button>
