@@ -38,6 +38,16 @@ export type CrewRoleId =
 /** Phòng ban trong Studio (mục §10) mà vai thuộc về. */
 export type Department = "management" | "development" | "production" | "post" | "growth" | "engineering";
 
+/** Tên tiếng Việt của phòng ban — dùng ở lưới Nhân sự AI (`/studio/crew`) để nhóm thẻ theo phòng. */
+export const DEPARTMENT_LABEL: Record<Department, string> = {
+  management: "Quản lý",
+  development: "Phát triển nội dung",
+  production: "Sản xuất",
+  post: "Hậu kỳ",
+  growth: "Tăng trưởng",
+  engineering: "Kỹ thuật",
+};
+
 /** Vai nào đọc bài học của vai nào trong Sổ kinh nghiệm (§9) — hiện chỉ hỗ trợ đọc bài học của chính vai mình. */
 export type LessonScope = CrewRoleId;
 

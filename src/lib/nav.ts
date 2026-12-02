@@ -1,4 +1,4 @@
-import { BookOpen, Clapperboard, Gauge, Landmark, LayoutDashboard, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+import { BookOpen, Clapperboard, Gauge, Landmark, LayoutDashboard, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; short: string; icon: LucideIcon; match: (path: string) => boolean };
 
@@ -8,6 +8,7 @@ export const NAV: NavItem[] = [
   { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") },
   { href: "/videos", label: "Video", short: "Video", icon: Clapperboard, match: (p) => p.startsWith("/videos") },
   { href: "/lich-su", label: "Kênh lịch sử", short: "Lịch sử", icon: Landmark, match: (p) => p.startsWith("/lich-su") },
+  { href: "/studio", label: "Đoàn phim", short: "Đoàn phim", icon: Users, match: (p) => p.startsWith("/studio") },
   { href: "/trends", label: "Xu hướng", short: "Xu hướng", icon: TrendingUp, match: (p) => p.startsWith("/trends") },
   { href: "/usage", label: "Hạn mức AI", short: "Hạn mức", icon: Gauge, match: (p) => p.startsWith("/usage") },
   { href: "/settings/ai", label: "Cài đặt AI", short: "Cài đặt", icon: Sparkles, match: (p) => p.startsWith("/settings") },
@@ -25,6 +26,9 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/videos$/, () => ["Video"]],
   [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
   [/^\/lich-su/, () => ["Kênh lịch sử"]],
+  [/^\/studio$/, () => ["Đoàn phim"]],
+  [/^\/studio\/crew$/, () => ["Đoàn phim", "Nhân sự AI"]],
+  [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Đoàn phim", "Nhân sự AI", m[1]]],
   [/^\/trends/, () => ["Xu hướng"]],
   [/^\/usage/, () => ["Hạn mức AI"]],
   [/^\/settings\/ai/, () => ["Cài đặt", "AI"]],
