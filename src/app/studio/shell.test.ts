@@ -19,3 +19,15 @@ it("keeps resume reachable from the same toolbar", () => {
   const html = renderToStaticMarkup(React.createElement(StudioPauseControl, { paused: true }));
   expect(html).toContain("Tiếp tục AI");
 });
+
+it("restores browser panel preferences without synchronous render cascades", async () => {
+  const { ESLint } = await import("eslint");
+  const reports = await new ESLint().lintFiles([
+    "src/components/crew/studio-sidebar.tsx",
+    "src/components/crew/workforce-console.tsx",
+  ]);
+  const cascades = reports.flatMap(report =>
+    report.messages.filter(message => message.ruleId === "react-hooks/set-state-in-effect"),
+  );
+  expect(cascades).toEqual([]);
+}, 15000);
