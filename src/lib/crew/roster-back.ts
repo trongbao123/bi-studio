@@ -30,7 +30,7 @@ export const ROSTER_BACK: CrewRole[] = [
     skills: ["Dựng phim theo cửa sổ ~10 phút rồi ghép lại, giữ mốc thời gian tuyệt đối"],
     models: [
       { provider: "claude-cli", model: "" },
-      { provider: "gemini", model: "" },
+      { provider: "gemini-cli", model: "" },
     ],
     tools: ["src/lib/crew/edl.ts", "renderer (history/chuyen-doi)"],
     memory: ["film-editor"],
@@ -63,7 +63,7 @@ export const ROSTER_BACK: CrewRole[] = [
     department: "post",
     responsibilities: ["Xem một khung/cảnh, gợi ý grade cho cảnh lệch tông so với kênh"],
     skills: ["Đánh giá tông màu ảnh qua mô hình xem ảnh"],
-    models: [{ provider: "gemini", model: "" }],
+    models: [{ provider: "gemini-cli", model: "" }],
     tools: ["ffmpeg eq/curves"],
     memory: [],
     permissions: ["gợi ý grade cho từng cảnh (code áp preset)"],
@@ -161,9 +161,8 @@ export const ROSTER_BACK: CrewRole[] = [
     skills: ["Đo kỹ thuật video/audio bằng ffmpeg", "Chấm video bằng mô hình xem video"],
     models: [
       { provider: "gemini-cli", model: "" },
-      { provider: "gemini", model: "" },
     ],
-    tools: ["ffmpeg (silencedetect/freezedetect)", "Gemini Files API", "bản proxy 480p"],
+    tools: ["ffmpeg (silencedetect/freezedetect)", "Gemini CLI", "bản proxy 480p"],
     memory: [],
     permissions: ["chấm điểm QC", "chặn đăng khi dưới ngưỡng", "KHÔNG sửa lời kể"],
     input: "video dựng (hoặc bản proxy 480p) + EDL + ngưỡng qc_thresholds",
@@ -180,7 +179,7 @@ export const ROSTER_BACK: CrewRole[] = [
     skills: ["Đọc đường retention để dự báo điểm rơi"],
     models: [
       { provider: "claude-cli", model: "" },
-      { provider: "gemini", model: "" },
+      { provider: "gemini-cli", model: "" },
     ],
     tools: ["crew_lessons", "retentionCurve"],
     memory: ["retention"],
@@ -230,7 +229,7 @@ export const ROSTER_BACK: CrewRole[] = [
     responsibilities: ["Lấy đường retention video đã đăng ≥ 48h qua YouTube Analytics API", "Tìm điểm rơi, ánh xạ về shot/EDL/đoạn kịch bản, viết nhận định", "Đề xuất quy tắc có bằng chứng cho Sổ kinh nghiệm"],
     skills: ["Phân tích đường retention, tìm điểm rơi lớn nhất"],
     models: [
-      { provider: "gemini", model: "" },
+      { provider: "gemini-cli", model: "" },
       { provider: "claude-cli", model: "" },
     ],
     tools: ["YouTube Analytics API", "vidIQ (khi còn credit)"],

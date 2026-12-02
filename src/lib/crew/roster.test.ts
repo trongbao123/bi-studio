@@ -42,10 +42,9 @@ describe("ROSTER", () => {
     expect(roleById("critic").models[0].provider).toBe("codex-cli");
   });
 
-  it("qc: gemini-cli chính, gemini dự phòng", () => {
+  it("qc: chỉ dùng Gemini CLI", () => {
     const qc = roleById("qc");
-    expect(qc.models[0].provider).toBe("gemini-cli");
-    expect(qc.models[1].provider).toBe("gemini");
+    expect(qc.models).toEqual([{ provider: "gemini-cli", model: "" }]);
   });
 
   it("video-artist không dùng Grok (tốn credit, chủ kênh cấm)", () => {

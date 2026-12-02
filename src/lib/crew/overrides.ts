@@ -20,7 +20,8 @@ const ROLE_ID_SET = new Set<string>(CREW_ROLE_IDS);
 /** Chuỗi AI thật sự dùng cho một vai: ghi đè không rỗng thắng mặc định của sổ nhân sự. */
 export function crewRoutes(id: CrewRoleId, overrides: CrewOverrides): Route[] {
   const override = overrides[id]?.models;
-  return override && override.length > 0 ? override : roleById(id).models;
+  const routes = override?.length ? override : roleById(id).models;
+  return normalizeRouteList(routes.map((route) => route.provider === "gemini" ? { ...route, provider: "gemini-cli" } : route));
 }
 
 /**

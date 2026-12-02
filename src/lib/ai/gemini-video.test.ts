@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { QuotaExhaustedError } from "./gemini";
-import { classifyGeminiApiError, defaultGeminiApi, defaultGeminiCli, qcWindows, QcShapeError, reviewVideoWindow, RouteUnavailableError, type GeminiVideoDeps } from "./gemini-video";
+import { defaultGeminiCli, qcWindows, QcShapeError, reviewVideoWindow, RouteUnavailableError } from "./gemini-video";
 
 const savedEnv = { ...process.env };
 afterEach(() => {
@@ -45,52 +45,43 @@ const RAW_VERDICT = {
 
 describe("reviewVideoWindow", () => {
   it("route 1 (gemini-cli) trả đúng → cộng window.from vào mốc giây, kẹp điểm [0,100], tiêu chí null giữ null", async () => {
-    const deps: GeminiVideoDeps = {
+    const deps = {
       geminiCli: async () => RAW_VERDICT,
-      geminiApi: async () => {
-        throw new Error("không nên gọi route 2");
-      },
     };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 600, to: 1200 } }, deps);
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 600, to: 1200 } }, deps.geminiCli);
     expect(verdict.scores).toEqual({ visualMatch: 95, pacing: 100, characterConsistency: null, voice: 88, musicSfx: 0, retentionRisk: 70, subtitles: 100, technical: 90 });
     expect(verdict.issues).toEqual([{ at: 612, until: 615, criterion: "pacing", severity: "major", note: "nhịp chậm", suggestion: "cắt bớt" }]);
   });
 
-  it("route 1 ném lỗi thường → dùng route 2", async () => {
-    let apiCalled = false;
-    const deps: GeminiVideoDeps = {
-      geminiCli: async () => {
-        throw new Error("CLI chưa đăng nhập");
-      },
-      geminiApi: async () => {
-        apiCalled = true;
-        return { scores: { visualMatch: 80 }, issues: [] };
-      },
-    };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps);
-    expect(apiCalled).toBe(true);
-    expect(verdict.scores.visualMatch).toBe(80);
+  it("thử model CLI kế tiếp khi model đầu lỗi", async () => {
+    const routes = [{ provider: "gemini-cli" as const, model: "first" }, { provider: "gemini-cli" as const, model: "second" }];
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, routes, window: { from: 0, to: 600 } }, async ({ model }) => {
+      if (model === "first") throw new Error("model không dùng được");
+      return RAW_VERDICT;
+    });
+    expect(verdict.scores.visualMatch).toBe(95);
   });
 
-  it("mọi route đều hết quota → ném QuotaExhaustedError", async () => {
-    const deps: GeminiVideoDeps = {
-      geminiCli: async () => {
-        throw new QuotaExhaustedError("gemini-cli hết lượt");
-      },
-      geminiApi: async () => {
-        throw new QuotaExhaustedError("gemini API hết lượt");
-      },
-    };
-    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps)).rejects.toBeInstanceOf(QuotaExhaustedError);
+  it("không dùng Files API khi cấu hình cũ còn route API và CLI hết lượt", async () => {
+    const attemptedProviders: string[] = [];
+    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, async ({ provider }) => {
+      attemptedProviders.push(provider);
+      throw new QuotaExhaustedError("CLI hết lượt");
+    })).rejects.toBeInstanceOf(QuotaExhaustedError);
+    expect(attemptedProviders).toEqual(["gemini-cli"]);
+  });
+
+  it("cấu hình chỉ có Gemini API → bỏ qua QC AI", async () => {
+    const routes = [{ provider: "gemini" as const, model: "" }];
+    await expect(reviewVideoWindow({ ...BASE_INPUT, routes, window: { from: 0, to: 600 } })).rejects.toBeInstanceOf(RouteUnavailableError);
   });
 
   it("tiêu chí thiếu trong JSON trả về → null (không mặc định về 0)", async () => {
     // visualMatch có giá trị — còn lại thiếu — để không rơi vào ca "rỗng toàn bộ" (QcShapeError, xem test riêng).
-    const deps: GeminiVideoDeps = {
+    const deps = {
       geminiCli: async () => ({ scores: { visualMatch: 80 }, issues: [] }),
-      geminiApi: async () => ({ scores: { visualMatch: 80 }, issues: [] }),
     };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps);
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
     expect(verdict.scores).toEqual({
       visualMatch: 80,
       pacing: null,
@@ -104,29 +95,23 @@ describe("reviewVideoWindow", () => {
   });
 
   it("mốc issue ngoài cửa sổ (vd AI lẫn mốc của cửa sổ khác) → bỏ cả issue, không kẹp", async () => {
-    const deps: GeminiVideoDeps = {
+    const deps = {
       geminiCli: async () => ({ scores: { visualMatch: 80 }, issues: [{ at: 700, until: 710, criterion: "pacing", severity: "major", note: "a", suggestion: "b" }] }),
-      geminiApi: async () => {
-        throw new Error("không nên gọi");
-      },
     };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps);
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
     expect(verdict.issues).toEqual([]);
   });
 
   it("until < at (Gemini ghi nhầm chiều) → kẹp until lên = at, GIỮ issue (lựa chọn đã chốt, xem comment issueOf)", async () => {
-    const deps: GeminiVideoDeps = {
+    const deps = {
       geminiCli: async () => ({ scores: { visualMatch: 80 }, issues: [{ at: 50, until: 10, criterion: "pacing", severity: "minor", note: "a", suggestion: "b" }] }),
-      geminiApi: async () => {
-        throw new Error("không nên gọi");
-      },
     };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps);
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
     expect(verdict.issues).toEqual([{ at: 50, until: 50, criterion: "pacing", severity: "minor", note: "a", suggestion: "b" }]);
   });
 
   it("issue có criterion lạ hoặc mốc không phải số → bỏ issue đó, không ném", async () => {
-    const deps: GeminiVideoDeps = {
+    const deps = {
       geminiCli: async () => ({
         scores: {},
         issues: [
@@ -135,65 +120,27 @@ describe("reviewVideoWindow", () => {
           { at: 3, until: 4, criterion: "voice", severity: "lạ", note: "ok", suggestion: "ok" },
         ],
       }),
-      geminiApi: async () => {
-        throw new Error("không nên gọi");
-      },
     };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps);
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
     expect(verdict.issues).toEqual([{ at: 3, until: 4, criterion: "voice", severity: "minor", note: "ok", suggestion: "ok" }]);
   });
 
-  it("CLI chưa sẵn sàng (chưa đăng nhập/không có CLI) không tính là một lần thử — chỉ route API hết quota vẫn ném QuotaExhaustedError", async () => {
+  it("CLI chưa đăng nhập → lỗi không sẵn sàng", async () => {
     delete process.env.GEMINI_OAUTH_CREDS;
-    const deps: GeminiVideoDeps = {
-      geminiCli: defaultGeminiCli, // thật — trên máy test không có CLI/chưa đăng nhập → RouteUnavailableError, không tính
-      geminiApi: async () => {
-        throw new QuotaExhaustedError("gemini API hết lượt");
-      },
-    };
-    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps)).rejects.toBeInstanceOf(QuotaExhaustedError);
-  });
-
-  it("chỉ có route chưa sẵn sàng, không route nào thử được → ném lỗi route đó (không phải QuotaExhaustedError)", async () => {
-    delete process.env.GEMINI_OAUTH_CREDS;
-    delete process.env.GEMINI_API_KEY;
-    const deps: GeminiVideoDeps = { geminiCli: defaultGeminiCli, geminiApi: defaultGeminiApi };
-    const error = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps).catch((e) => e);
-    expect(error).toBeInstanceOf(RouteUnavailableError);
-    expect(error).not.toBeInstanceOf(QuotaExhaustedError);
+    delete process.env.DATABASE_URL;
+    delete process.env.DB_URL;
+    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, defaultGeminiCli))
+      .rejects.toBeInstanceOf(RouteUnavailableError);
   });
 
   it("JSON rỗng/sai khuôn ([], {}, {\"result\":1}) → không phải verdict hợp lệ, route coi như lỗi (không ném QuotaExhaustedError)", async () => {
     for (const raw of [[], {}, { result: 1 }]) {
-      const deps: GeminiVideoDeps = {
+      const deps = {
         geminiCli: async () => raw,
-        geminiApi: async () => raw,
       };
-      const error = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps).catch((e) => e);
+      const error = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli).catch((e) => e);
       expect(error).toBeInstanceOf(QcShapeError);
       expect(error).not.toBeInstanceOf(QuotaExhaustedError);
     }
   });
-});
-
-describe("classifyGeminiApiError", () => {
-  it("429 / RESOURCE_EXHAUSTED → QuotaExhaustedError", () => {
-    expect(classifyGeminiApiError(new Error("429 Too Many Requests"))).toBeInstanceOf(QuotaExhaustedError);
-    expect(classifyGeminiApiError(new Error("RESOURCE_EXHAUSTED: quota exceeded for model"))).toBeInstanceOf(QuotaExhaustedError);
-  });
-
-  it("lỗi khác giữ nguyên, không quy nhầm thành hết quota", () => {
-    const original = new Error("500 internal error");
-    expect(classifyGeminiApiError(original)).toBe(original);
-  });
-});
-
-it("không gọi Files API dù cấu hình cũ còn route Gemini API", async () => {
-  const cliError = new QuotaExhaustedError("CLI hết lượt");
-  let apiCalls = 0;
-  await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, {
-    geminiCli: async () => { throw cliError; },
-    geminiApi: async () => { apiCalls += 1; return RAW_VERDICT; },
-  })).rejects.toBeInstanceOf(QuotaExhaustedError);
-  expect(apiCalls).toBe(0);
 });

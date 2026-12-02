@@ -9,7 +9,7 @@ describe("crewRoutes", () => {
 
   it("ghi đè models thắng mặc định", () => {
     const overrides: CrewOverrides = { "film-editor": { models: [{ provider: "gemini", model: "" }] } };
-    expect(crewRoutes("film-editor", overrides)).toEqual([{ provider: "gemini", model: "" }]);
+    expect(crewRoutes("film-editor", overrides)).toEqual([{ provider: "gemini-cli", model: "" }]);
   });
 
   it("ghi đè models rỗng → vẫn dùng mặc định", () => {
@@ -62,7 +62,7 @@ describe("primaryRouteLabel", () => {
 
   it("có ghi đè models và model cụ thể → nhãn kèm tên model", () => {
     const overrides: CrewOverrides = { writer: { models: [{ provider: "gemini", model: "gemini-3.8-flash" }] } };
-    expect(primaryRouteLabel("writer", overrides)).toBe("Gemini API · gemini-3.8-flash");
+    expect(primaryRouteLabel("writer", overrides)).toBe("Gemini (gói Google) · gemini-3.8-flash");
   });
 });
 

@@ -81,7 +81,7 @@ export const ROSTER_FRONT: CrewRole[] = [
     skills: ["Đọc phê bình kịch bản khách quan"],
     models: [
       { provider: "codex-cli", model: "" },
-      { provider: "gemini", model: "" },
+      { provider: "gemini-cli", model: "" },
     ],
     tools: ["pipeline/editor.ts"],
     memory: [],
@@ -132,7 +132,7 @@ export const ROSTER_FRONT: CrewRole[] = [
     skills: ["Dựng storyboard từ văn bản"],
     models: [
       { provider: "claude-cli", model: "" },
-      { provider: "gemini", model: "" },
+      { provider: "gemini-cli", model: "" },
     ],
     tools: ["pipeline/director.ts"],
     memory: ["director"],

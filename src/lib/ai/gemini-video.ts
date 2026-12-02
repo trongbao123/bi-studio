@@ -1,12 +1,8 @@
-// QC AI (Task 9 §8.2): Gemini xem bản proxy của video theo cửa sổ ~10 phút, chấm 8 tiêu chí + liệt kê lỗi.
-// Đường gọi theo thứ tự: Gemini CLI (gói Google AI Pro, đọc file qua `@<path>`) → Gemini API (Files API,
-// media_resolution thấp) — dự phòng khi chưa có gói Pro hoặc CLI lỗi/hết quota.
-import { createPartFromUri, GoogleGenAI, PartMediaResolutionLevel } from "@google/genai";
+// QC chấm bản proxy theo cửa sổ qua Gemini CLI bằng tài khoản Google đã cấu hình.
 import { QC_CRITERIA, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import { loadSecrets } from "@/lib/secrets";
 import { cliReady, CliProvider, extractJson } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
-import { GEMINI_QUALITY } from "./index";
 import type { Route } from "./routing";
 
 /** Một đoạn thời gian tuyệt đối của video (giây, từ 0). */
@@ -31,14 +27,7 @@ export type VideoReviewInput = { proxy: string; window: QcWindow; context: strin
 /** Tham số `reviewVideoWindow`: đầu vào chấm một cửa sổ + chuỗi route Gemini đã cấu hình cho vai QC. */
 export type ReviewVideoWindowParams = VideoReviewInput & { routes: Route[] };
 
-/**
- * Hai đường gọi Gemini xem video — tách ra để test tiêm route giả, không gọi CLI/API thật.
- * Mỗi hàm trả JSON thô (chưa kẹp điểm/cộng mốc thời gian), ném lỗi khi route đó không dùng được.
- */
-export type GeminiVideoDeps = {
-  geminiCli: (route: Route, input: VideoReviewInput) => Promise<unknown>;
-  geminiApi: (route: Route, input: VideoReviewInput) => Promise<unknown>;
-};
+type GeminiCliReview = (route: Route, input: VideoReviewInput) => Promise<unknown>;
 
 /** Route chưa sẵn sàng để gọi (chưa đăng nhập gói, máy không có CLI) — KHÔNG tính là một lần thử thất bại: bỏ qua lặng lẽ, sang route kế tiếp, không tính vào mẫu số khi xét "mọi route hết quota". */
 export class RouteUnavailableError extends Error {}
@@ -139,20 +128,6 @@ function toVerdict(raw: unknown, window: QcWindow): QcWindowVerdict {
   return { scores, issues };
 }
 
-const API_QUOTA_PATTERN = /\b429\b|RESOURCE_EXHAUSTED|quota exceeded/i;
-
-/**
- * Lỗi Gemini API (Files API hoặc `generateContent`) → lỗi đã phân loại: `429`/`RESOURCE_EXHAUSTED` (hết lượt)
- * quy về `QuotaExhaustedError` để pipeline dừng chờ lượt sau; lỗi khác giữ nguyên nguyên bản.
- * @param e Lỗi gốc ném ra từ SDK `@google/genai` (upload / poll / generateContent).
- * @returns `QuotaExhaustedError` nếu là lỗi hết lượt, ngược lại trả lại `e` (ép về `Error` nếu chưa phải).
- */
-export function classifyGeminiApiError(e: unknown): Error {
-  const message = e instanceof Error ? e.message : String(e);
-  if (API_QUOTA_PATTERN.test(message)) return new QuotaExhaustedError(`Gemini API hết lượt: ${message}`);
-  return e instanceof Error ? e : new Error(message);
-}
-
 /** Gemini CLI (gói Google AI Pro): đọc file video qua tham chiếu `@<path>` (xem `attachFileReference` ở `cli.ts`). */
 export async function defaultGeminiCli(route: Route, review: VideoReviewInput): Promise<unknown> {
   if (!cliReady("gemini")) throw new RouteUnavailableError("Máy này không chạy được Gemini CLI (không có CLI trong PATH — chỉ chạy ở GitHub Actions).");
@@ -164,88 +139,17 @@ export async function defaultGeminiCli(route: Route, review: VideoReviewInput): 
   return extractJson(text);
 }
 
-/** 10 phút, tính bằng milli giây — trần chờ ACTIVE và trần `generateContent` (video dài, Gemini xử lý lâu). */
-const TEN_MINUTES_MS = 600_000;
-const FILE_POLL_TIMEOUT_MS = TEN_MINUTES_MS;
-const FILE_POLL_INITIAL_DELAY_MS = 2_000;
-const FILE_POLL_MAX_DELAY_MS = 15_000;
-const GENERATE_TIMEOUT_MS = TEN_MINUTES_MS;
-/** Model Gemini API mặc định khi route không chỉ định: model "quality" đầu trong danh sách đã cấu hình chung (`src/lib/ai/index.ts`), không tự đặt tên model mới riêng cho QC. */
-const DEFAULT_GEMINI_VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL || GEMINI_QUALITY[0];
-
-/** Chờ Gemini xử lý xong file đã upload (PROCESSING → ACTIVE), tối đa {@link FILE_POLL_TIMEOUT_MS} với backoff tăng dần (đỡ dội API khi file lớn xử lý lâu). */
-async function waitForActiveFile(client: GoogleGenAI, name: string) {
-  const deadline = Date.now() + FILE_POLL_TIMEOUT_MS;
-  let delayMs = FILE_POLL_INITIAL_DELAY_MS;
-  while (true) {
-    const file = await client.files.get({ name });
-    if (file.state === "ACTIVE") return file;
-    if (file.state === "FAILED") throw new Error("Gemini xử lý file video thất bại.");
-    if (Date.now() >= deadline) throw new Error("Gemini xử lý file video quá lâu, bỏ qua cửa sổ này.");
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    delayMs = Math.min(FILE_POLL_MAX_DELAY_MS, delayMs * 2);
-  }
-}
-
-/**
- * Gemini API (Files API, dự phòng khi chưa có gói Pro): upload bản proxy, chờ ACTIVE, chấm với
- * `media_resolution` thấp, rồi xoá file — upload nằm trong `try` nên hễ đã có `name` thì luôn dọn dẹp dù
- * bước sau lỗi ở đâu; lỗi 429/hết quota được quy về `QuotaExhaustedError` để pipeline biết dừng chờ lượt sau.
- */
-export async function defaultGeminiApi(route: Route, review: VideoReviewInput): Promise<unknown> {
-  await loadSecrets();
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new RouteUnavailableError("Thiếu GEMINI_API_KEY.");
-  const client = new GoogleGenAI({ apiKey });
-  let uploadedName: string | undefined;
-  try {
-    const uploaded = await client.files.upload({ file: review.proxy, config: { mimeType: "video/mp4" } });
-    uploadedName = uploaded.name;
-    if (!uploadedName) throw new Error("Gemini không trả tên file đã upload.");
-    const active = await waitForActiveFile(client, uploadedName);
-    if (!active.uri || !active.mimeType) throw new Error("Gemini không trả URI file đã xử lý.");
-    const generated = await client.models.generateContent({
-      model: route.model || DEFAULT_GEMINI_VIDEO_MODEL,
-      contents: [
-        { role: "user", parts: [createPartFromUri(active.uri, active.mimeType, PartMediaResolutionLevel.MEDIA_RESOLUTION_LOW), { text: buildReviewPrompt(review.context, review.window) }] },
-      ],
-      config: { responseMimeType: "application/json", abortSignal: AbortSignal.timeout(GENERATE_TIMEOUT_MS) },
-    });
-    return extractJson(generated.text ?? "");
-  } catch (e) {
-    throw classifyGeminiApiError(e);
-  } finally {
-    if (uploadedName) await client.files.delete({ name: uploadedName }).catch(() => {});
-  }
-}
-
-const DEFAULT_DEPS: GeminiVideoDeps = { geminiCli: defaultGeminiCli, geminiApi: defaultGeminiApi };
-
-/** Route nào gọi được hàm nào trong `deps` — route với provider khác (lỗi cấu hình sổ nhân sự) bị bỏ qua, không thử gọi. */
-function callOf(deps: GeminiVideoDeps, route: Route): ((route: Route, input: VideoReviewInput) => Promise<unknown>) | null {
-  if (route.provider === "gemini-cli") return deps.geminiCli;
-  if (route.provider === "gemini") return deps.geminiApi;
-  return null;
-}
-
-/**
- * Chấm một cửa sổ video bằng Gemini: thử từng route theo thứ tự đã cấu hình cho vai QC (`gemini-cli` gói Pro
- * trước, `gemini` API dự phòng). Route chưa sẵn sàng (`RouteUnavailableError` — chưa đăng nhập/không có CLI)
- * bị bỏ qua lặng lẽ, KHÔNG tính vào số route đã thử; route lỗi thật thì tính và sang route kế tiếp. Chỉ ném
- * `QuotaExhaustedError` khi CÓ ÍT NHẤT một route đã thử và TẤT CẢ route đã thử đều hết quota (để pipeline giữ
- * lại các cửa sổ đã chấm, đánh dấu skip phần còn lại — Task 10). `deps` mặc định gọi CLI/API thật; test tiêm
- * route giả để không gọi mạng/CLI.
- */
-export async function reviewVideoWindow(params: ReviewVideoWindowParams, deps: GeminiVideoDeps = DEFAULT_DEPS): Promise<QcWindowVerdict> {
+/** Chấm bằng các route Gemini CLI theo thứ tự cấu hình; cấu hình API cũ không được gọi. */
+export async function reviewVideoWindow(params: ReviewVideoWindowParams, reviewWithCli: GeminiCliReview = defaultGeminiCli): Promise<QcWindowVerdict> {
   const review: VideoReviewInput = { proxy: params.proxy, window: params.window, context: params.context };
-  const chain = params.routes.map((route) => ({ route, call: callOf(deps, route) })).filter((x): x is { route: Route; call: NonNullable<typeof x.call> } => x.call !== null);
-  if (!chain.length) throw new Error("Vai QC chưa có route Gemini nào (gemini-cli / gemini) để xem video.");
+  const routes = params.routes.filter((route) => route.provider === "gemini-cli");
+  if (!routes.length) throw new RouteUnavailableError("Vai QC cần route Gemini CLI để xem video.");
   let attempted = 0;
   let quotaCount = 0;
   let lastError: unknown;
-  for (const { route, call } of chain) {
+  for (const route of routes) {
     try {
-      const raw = await call(route, review);
+      const raw = await reviewWithCli(route, review);
       return toVerdict(raw, params.window);
     } catch (e) {
       if (e instanceof RouteUnavailableError) {
