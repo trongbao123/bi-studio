@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { retryPublishAction } from "@/app/actions";
-import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
+import { publishManualEdl, queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
 import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
 import { applyEdlOperations, MAX_IMAGE_NOTE_LENGTH, type EdlEditOp } from "@/lib/crew/edl-edit";
 import type { ManualSource } from "@/lib/crew/edl-draft";
@@ -155,12 +154,13 @@ function AudioTools({ draft, source, apply }: AudioToolsProps) {
 export function TimelineEditor({ videoId, url, source, savedOps, canRender, canPublish }: TimelineEditorProps) {
   const preview = useRef<HTMLVideoElement>(null);
   const [history, setHistory] = useState<EditHistory>({ ops: savedOps, cursor: savedOps.length });
-  const [selected, setSelected] = useState(source.shots[0]?.id);
+  const [selected, setSelected] = useState<string>();
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
-  const selectedShot = source.shots.find(({ id }) => id === selected);
-  const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selected);
+  const selectedShotId = selected ?? source.shots[0]?.id;
+  const selectedShot = source.shots.find(({ id }) => id === selectedShotId);
+  const selectedStyle = draft.edl.shots.find(({ shotId }) => shotId === selectedShotId);
 
   function apply(op: EdlEditOp) {
     setHistory((previous) => {
@@ -228,8 +228,8 @@ export function TimelineEditor({ videoId, url, source, savedOps, canRender, canP
           setMessage("error" in result ? result.error : "Đã xếp lượt dựng lại.");
         })}>Dựng lại</button>}
         {canPublish && <button type="button" className="btn-secondary" disabled={pending} onClick={() => startTransition(async () => {
-          const result = await retryPublishAction(videoId);
-          setMessage(result.error ?? result.ok ?? "Đã xếp lượt đăng.");
+          const result = await publishManualEdl(videoId);
+          setMessage(result.error ?? ("ok" in result ? result.ok : undefined) ?? "Đã xếp lượt đăng.");
         })}>Đăng bản đã dựng</button>}
       </div>
       {!canRender && <p className="text-xs text-muted">Bản xuất này chỉ hỗ trợ xem và lưu nháp.</p>}
