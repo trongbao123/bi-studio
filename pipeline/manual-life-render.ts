@@ -10,7 +10,7 @@ import { publishPolicy } from "@/lib/crew/publish-policy";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { CrewRecorder } from "./crew";
 import { runQcAndRevise } from "./crew/revision";
-import { ffmpeg } from "./ffmpeg";
+import { duration, ffmpeg } from "./ffmpeg";
 import { historyAudioArgs } from "./history-audio";
 import { musicPlanFromEdl } from "./history-transitions";
 import { drawImage } from "./images";
@@ -36,6 +36,7 @@ const IMAGE_HEIGHT = 768;
 const SUBTITLE_FONT_SIZE = 62;
 const SUBTITLE_MARGIN = 70;
 const LIFE_MUSIC_GAIN = 0.22;
+const MAX_TIMELINE_DRIFT_SECONDS = 0.5;
 
 type LifeChangesInput = { edl: Edl; shots: DirectorShot[]; seconds: number; ops: readonly EdlEditOp[] };
 
@@ -129,6 +130,10 @@ export async function renderManualLife({ videoId, title, dir, source, ops, curre
   const image = (index: number) => images[index];
   const narration = { audio: voice, cues: source.cues, seconds: source.seconds };
   let body = path.join(dir, LIFE_INPUT_BODY);
+  const [sourceBodySeconds, sourceIntroSeconds] = await Promise.all([duration(body), intro ? duration(intro) : 0]);
+  if (Math.abs(sourceIntroSeconds - source.bodyOffset) > MAX_TIMELINE_DRIFT_SECONDS) {
+    throw new Error("Độ dài mở đầu không khớp với bản nguồn đã lưu.");
+  }
 
   if (changedIds.length) {
     const lifeRerender = makeLifeRerender({
@@ -153,10 +158,17 @@ export async function renderManualLife({ videoId, title, dir, source, ops, curre
     });
   }
 
+  if (Math.abs(await duration(body) - sourceBodySeconds) > MAX_TIMELINE_DRIFT_SECONDS) {
+    throw new Error("Bản chỉnh làm lệch thời lượng thân video.");
+  }
+
   let file = body;
   if (intro) {
     file = path.join(dir, "manual-life-export.mp4");
     await joinVideos([intro, body], file);
+    if (Math.abs(await duration(file) - (sourceBodySeconds + sourceIntroSeconds)) > MAX_TIMELINE_DRIFT_SECONDS) {
+      throw new Error("Bản chỉnh làm lệch thời lượng bản xuất.");
+    }
   }
 
   const [lessons, policy, thresholds] = await Promise.all([
