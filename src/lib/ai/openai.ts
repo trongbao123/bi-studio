@@ -1,3 +1,5 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import OpenAI from "openai";
 import { z } from "zod";
 import { QuotaExhaustedError } from "./gemini";
@@ -17,10 +19,11 @@ export class OpenAIProvider implements TextProvider {
     apiKey: string,
     private readonly model: string,
   ) {
-    this.client = new OpenAI({ apiKey });
+    this.client = new OpenAI({ apiKey, fetch: studioAiFetch });
   }
 
   private async call(req: TextRequest, format?: { type: "json_schema"; name: string; schema: Record<string, unknown>; strict: false }) {
+    await waitForStudioAi();
     try {
       const res = await this.client.responses.create({
         model: this.model,

@@ -1,5 +1,6 @@
 // Điều phối Kaggle (REST API v1, token KGAT_… kiểu Bearer): upload dataset ảnh → push kernel GPU → poll → tải clip về.
 // Lỗi / timeout / không có GPU thì KHÔNG ném: trả `clips` rỗng + lý do để render dùng ảnh tĩnh như thường.
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -131,6 +132,7 @@ export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promis
   const script = await readFile(o.scriptPath ?? SCRIPT_PATH, "utf8");
   const body = kernelPushBody({ username: auth.username, slug: o.slug, title: o.title, script, datasetSlug: o.datasetSlug, timeoutSeconds: (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * SECONDS_PER_MINUTE, gpu: o.gpu });
   await retryOnKernelLimit(async () => {
+    await waitForStudioAi();
     const res = await api<{ error?: string; ref?: string; invalidDatasetSources?: string[] }>(auth, "kernels/push", { method: "POST", body: JSON.stringify(body) });
     if (res.error || res.invalidDatasetSources?.length) throw new Error(`Push kernel lỗi: ${res.error ?? `dataset không hợp lệ ${res.invalidDatasetSources}`}`);
   }, o.retry);

@@ -1,3 +1,5 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { recordUsage } from "./usage";
@@ -19,7 +21,7 @@ export class AnthropicProvider implements TextProvider {
     apiKey: string,
     private readonly model: string,
   ) {
-    this.client = new Anthropic({ apiKey });
+    this.client = new Anthropic({ apiKey, fetch: studioAiFetch });
   }
 
   private effort(req: TextRequest) {
@@ -28,6 +30,7 @@ export class AnthropicProvider implements TextProvider {
 
   async generateText(req: TextRequest): Promise<string> {
     // Chương truyện dài → stream để không vướng timeout HTTP; finalMessage() gom kết quả.
+    await waitForStudioAi();
     const message = await this.client.messages
       .stream({
         model: this.model,
@@ -49,6 +52,7 @@ export class AnthropicProvider implements TextProvider {
   }
 
   async generateJson<T>(req: JsonRequest<T>): Promise<T> {
+    await waitForStudioAi();
     const message = await this.client.messages.parse({
       model: this.model,
       max_tokens: req.maxOutputTokens ?? 16000,

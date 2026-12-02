@@ -1,3 +1,4 @@
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -280,6 +281,7 @@ export class CliProvider implements TextProvider {
         ? buildAntigravityCommand({ binary: antigravity, model: this.model, system: req.system, prompt })
         : buildCommand(this.kind, { home, model: this.model, system: req.system, prompt, cheap: req.tier === "cheap" });
       if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = this.cred;
+      await waitForStudioAi();
       const res = await run(cmd, work);
       const last = cmd.outFile ? await readFile(cmd.outFile, "utf8").catch(() => "") : undefined;
       let out: ReturnType<typeof parseOutput>;
@@ -404,6 +406,7 @@ export async function codexImage(
         refs.length ? "CHARACTER REFERENCE: the attached image shows the main character. Wherever he appears, keep EXACTLY the same face, hairstyle, hair ornament and outfit. Do not copy the reference's pose or background.\n\n" : ""
       }Image prompt: ${prompt}`,
     };
+    await waitForStudioAi();
     const res = await runUntilImage(cmd, work, path.join(home, ".codex", "generated_images"));
     const img = await newestImage(path.join(home, ".codex", "generated_images"));
     if (!img) throw classify("codex", `${res.stderr}\n${res.stdout}`.trim().slice(-600) || "Codex không vẽ ra ảnh.");

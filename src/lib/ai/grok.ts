@@ -1,5 +1,6 @@
 // Grok Imagine qua gói SuperGrok / X Premium+ (OAuth của xAI, không cần API key) — cùng kiểu Codex dùng gói ChatGPT Plus.
 // Token lấy trên máy bằng `python -m grokcli login`, dán nguyên file ~/.config/grokcli/auth.json vào secret GROK_AUTH_JSON.
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { QuotaExhaustedError } from "./gemini";
 
 const TOKEN_ENDPOINT = "https://auth.x.ai/oauth2/token";
@@ -72,6 +73,7 @@ export async function grokImage(o: GrokImageRequest): Promise<Buffer> {
     auth = await refreshGrokAuth(auth);
     await o.onRefresh(JSON.stringify(auth));
   }
+  await waitForStudioAi();
   const imageResponse = await fetch(`${API_BASE}/images/generations`, {
     method: "POST",
     headers: { Authorization: `Bearer ${auth.tokens.access_token}`, "Content-Type": "application/json" },
@@ -123,6 +125,7 @@ export async function grokChat(o: GrokChatRequest): Promise<string> {
     auth = await refreshGrokAuth(auth);
     await o.onRefresh(JSON.stringify(auth));
   }
+  await waitForStudioAi();
   const chatResponse = await fetch(`${API_BASE}/responses`, {
     method: "POST",
     headers: { Authorization: `Bearer ${auth.tokens.access_token}`, "Content-Type": "application/json" },
