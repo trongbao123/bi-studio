@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runDaily } from "./daily";
 import { buildHistoryVideo, historyAuto } from "./history-script";
-import { runManualEdlRender } from "./manual-render";
 import { renderVideo } from "./render";
 import { compileSeries } from "./compile";
 
@@ -29,13 +28,12 @@ beforeEach(() => {
 });
 
 describe("daily AI admission", () => {
-  it("leaves already dispatched render and edit jobs unclaimed", async () => {
+  it("leaves automatically dispatched render jobs unclaimed", async () => {
     mocks.paused.mockResolvedValue(true);
     await renderVideo(7);
     await historyAuto(9);
     await buildHistoryVideo(7);
     await compileSeries(9);
-    await runManualEdlRender({ videoId: 7, jobId: 20 });
     expect(mocks.dataStore).not.toHaveBeenCalled();
   });
 
