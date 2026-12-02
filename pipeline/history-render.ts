@@ -20,7 +20,9 @@ import { assembleHistoryVideo } from "./history-revision";
 import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
+import { effectiveCues } from "./narration";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
+import { alignedCues } from "./tts-kaggle";
 import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { styleOverridesFor } from "./scene-grade";
@@ -37,11 +39,20 @@ export { cardShotFor, pickSceneRenderer, type RenderedScene, type SceneJob, type
 /** Giọng đọc + tên bộ máy đã đọc (vai voice ghi `model` vào crew_jobs). */
 export type NarrationWithEngine = Narration & { engine: string };
 
+/**
+ * Mốc WhisperX (`dir/align.json`, §7.2) thay cho mốc silencedetect khi có — áp dụng NGAY tại nguồn (lúc đọc
+ * xong), nên phụ đề (`toAss`) VÀ QC máy (`runQcAndRevise` nhận `narration.cues`) tự động dùng đúng mốc, không
+ * phải sửa thêm ở `history-revision.ts`/`crew/revision.ts` (chỉ đọc lại `narration.cues` đã có sẵn).
+ */
+export async function withAlignedCues<T extends { cues: Narration["cues"] }>(narration: T, dir: string): Promise<T> {
+  return { ...narration, cues: effectiveCues(narration.cues, await alignedCues(dir)) };
+}
+
 /** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
 async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
   for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
     try {
-      const narration = await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO);
+      const narration = await withAlignedCues(await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO), dir);
       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
       return { ...narration, engine: `${engine.name} ${engine.narrator}` };
     } catch (e) {
@@ -49,7 +60,7 @@ async function narrateHistory(content: string, dir: string, narrators: NarratorC
       console.warn(`  ⚠ ${engine.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
     }
   }
-  const narration = await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO);
+  const narration = await withAlignedCues(await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO), dir);
   return { ...narration, engine: `Gemini ${HISTORY_GEMINI_VOICE}` };
 }
 

@@ -6,7 +6,7 @@ import type { ArtImage } from "./scene-art";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
-import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, withAlignedCues, type SceneRenderers } from "./history-render";
 import { narrate as mockedNarrate } from "./render";
 import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
 import { notify as mockedNotify } from "@/lib/notify";
@@ -290,4 +290,44 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     expect(mockedNotify).toHaveBeenCalledWith(expect.stringContaining("held"));
     expect(mockedNotify).toHaveBeenCalledWith(expect.stringContaining("55"));
   }, 20_000);
+});
+
+describe("withAlignedCues — mốc WhisperX (align.json) thay cho mốc silencedetect khi có", () => {
+  const narration = { audio: "voice.wav", cues: [{ text: "Câu kịch bản.", start: 0, end: 1 }], seconds: 100 };
+
+  it("chưa có align.json (chưa chạy WhisperX / Kaggle không bật) → giữ cues cũ", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
+    expect(await withAlignedCues(narration, dir)).toEqual(narration);
+  });
+
+  it("có align.json hợp lệ → thay cues bằng mốc WhisperX", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
+    const aligned = [{ start: 0.2, end: 1.1, text: "câu kịch bản" }];
+    await writeFile(path.join(dir, "align.json"), JSON.stringify(aligned));
+
+    expect((await withAlignedCues(narration, dir)).cues).toEqual(aligned);
+  });
+
+  it("align.json hỏng (không phải JSON mảng Cue) → giữ cues cũ, không ném", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-align-"));
+    await writeFile(path.join(dir, "align.json"), "{not json array}");
+
+    expect((await withAlignedCues(narration, dir)).cues).toEqual(narration.cues);
+  });
+});
+
+describe("buildHistoryVideo nối alignedCues vào narration — phụ đề VÀ QC máy dùng cùng mốc đã thay", () => {
+  it("dir có align.json → runQcAndRevise (và phụ đề qua narration.cues) nhận đúng mốc WhisperX, không phải mốc narrate() gốc", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-aligned-"));
+    const aligned = [{ start: 0.5, end: 1.6, text: "câu kịch bản căn lại" }];
+    await writeFile(path.join(dir, "align.json"), JSON.stringify(aligned));
+    const track = new Tracker(5);
+    const { recorder } = fakeRecorder();
+    vi.mocked(mockedRunQcAndRevise).mockClear();
+
+    await buildHistoryVideo({ videoId: 5, chapter: historyChapter, dir, track, recorder, renderers: renderers() });
+
+    const call = vi.mocked(mockedRunQcAndRevise).mock.calls.at(0)?.[0] as { cues: unknown };
+    expect(call.cues).toEqual(aligned);
+  });
 });
