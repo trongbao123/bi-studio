@@ -55,6 +55,7 @@ async function Roster() {
       active: running !== undefined,
       queued: queuedByRole.get(id) ?? 0,
       failed7d: outcome?.failed7d ?? 0,
+      issueRunId: latestOutcome === "returned" || latestOutcome === "failed" ? outcome?.id : undefined,
       issue: latestOutcome === "returned" || latestOutcome === "failed" ? latestOutcome : undefined,
       currentWorker: running?.model ?? null,
       currentJob: running && { id: running.id, videoId: running.videoId, title: running.title, summary: running.summary },

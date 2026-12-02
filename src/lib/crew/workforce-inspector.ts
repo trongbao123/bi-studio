@@ -6,7 +6,7 @@ import type { CrewRoleId } from "./roster";
 export const WORKFORCE_RUN_LIMIT = 20;
 
 const attemptFields = {
-  id: crewJobs.id, attempt: crewJobs.attempt, status: crewJobs.status, model: crewJobs.model,
+  id: crewJobs.id, role: crewJobs.role, attempt: crewJobs.attempt, status: crewJobs.status, model: crewJobs.model,
   videoId: crewJobs.videoId, chapterId: crewJobs.chapterId, seriesId: crewJobs.seriesId,
   startedAt: crewJobs.startedAt, finishedAt: crewJobs.finishedAt, summary: crewJobs.summary, runUrl: crewJobs.runUrl,
 };

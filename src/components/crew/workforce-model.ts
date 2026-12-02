@@ -15,6 +15,7 @@ export type WorkforceRow = {
   jobs7d: number;
   bottleneck: boolean;
   issue?: "failed" | "returned";
+  issueRunId?: number;
   averageSeconds?: number | null;
   successes?: number;
   attempts?: number;

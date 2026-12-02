@@ -1,6 +1,10 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import type { CrewRoleId } from "@/lib/crew/roster";
+import { inspectorHref } from "./workforce-inspector-model";
 import { useEffect, useState, type ReactNode } from "react";
 
 const CONSOLE_KEY = "studio.workforce.console";
@@ -13,11 +17,14 @@ export function WorkforceConsole({ children, connection }: { children: ReactNode
   const [open, setOpen] = useState(true);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   useEffect(() => {
-    try {
-      setOpen(localStorage.getItem(CONSOLE_KEY) !== "closed");
-      const stored = Number(localStorage.getItem(HEIGHT_KEY));
-      if (stored >= MIN_HEIGHT && stored <= MAX_HEIGHT) setHeight(stored);
-    } catch { /* Browser storage is optional. */ }
+    const restore = requestAnimationFrame(() => {
+      try {
+        setOpen(localStorage.getItem(CONSOLE_KEY) !== "closed");
+        const stored = Number(localStorage.getItem(HEIGHT_KEY));
+        if (stored >= MIN_HEIGHT && stored <= MAX_HEIGHT) setHeight(stored);
+      } catch { /* Browser storage is optional. */ }
+    });
+    return () => cancelAnimationFrame(restore);
   }, []);
   function toggle() {
     try { localStorage.setItem(CONSOLE_KEY, open ? "closed" : "open"); } catch { /* Use in-memory state. */ }
@@ -36,4 +43,12 @@ export function WorkforceConsole({ children, connection }: { children: ReactNode
     </div></header>
     <div id="crew-console-events" hidden={!open} style={{maxHeight:height}}>{children}</div>
   </section>;
+}
+
+type WorkforceEventLinkProps = { role: CrewRoleId; runId: number; label: string };
+
+/** Resolve console deep links against the current filter and display URL. */
+export function WorkforceEventLink({ role, runId, label }: WorkforceEventLinkProps) {
+  const query = useSearchParams();
+  return <Link href={inspectorHref(query, { role, runId, tab: "logs" })} prefetch={false} scroll={false}>{label}</Link>;
 }

@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
-import { WorkforceConsole } from "@/components/crew/workforce-console";
+import { WorkforceConsole, WorkforceEventLink } from "@/components/crew/workforce-console";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { roleById } from "@/lib/crew/roster";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
@@ -18,7 +17,7 @@ async function ActivityConsole() {
       return <li key={event.id}>
         <time dateTime={at?.toISOString()}>{at?.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) ?? "—"}</time>
         <span data-state={event.status}>{ATTEMPT_STATE_LABELS[event.status]}</span>
-        <Link href={`/studio/crew?role=${event.role}&tab=logs&run=${event.id}`}>{roleById(event.role).title}</Link>
+        <WorkforceEventLink role={event.role} runId={event.id} label={roleById(event.role).title} />
         <span>{event.summary || `Lượt #${event.id}`}</span>
       </li>;
     })}</ul> : <p>Chưa có lượt thực thi được ghi nhận.</p>}

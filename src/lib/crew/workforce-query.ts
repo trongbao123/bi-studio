@@ -36,6 +36,7 @@ export async function workforceExecutionOverview() {
     database.selectDistinctOn([crewJobs.role], {
       role: crewJobs.role,
       status: crewJobs.status,
+      id: crewJobs.id,
       failed7d: sql<number>`count(*) filter (where ${crewJobs.status} = 'failed')
         over (partition by ${crewJobs.role})`.mapWith(Number),
     }).from(crewJobs)

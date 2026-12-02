@@ -1,3 +1,4 @@
+import type { CrewRoleId } from "@/lib/crew/roster";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 
 export const INSPECTOR_TABS = {
@@ -21,14 +22,19 @@ export function parseInspectorSelection(rawTab: unknown, rawRunId: unknown) {
   return { tab, runId: parseStudioTaskId(rawRunId) };
 }
 
-type InspectorLocation = { close: true } | { tab: InspectorTab; runId?: number };
+type InspectorLocation = { close: true } | { role?: CrewRoleId; tab: InspectorTab; runId?: number };
+type InspectorQuery = Pick<URLSearchParams, "toString">;
 
 /** Change inspector-owned parameters while preserving the matrix URL state. */
-export function inspectorHref(current: URLSearchParams, selection: InspectorLocation): string {
-  const query = new URLSearchParams(current);
+export function inspectorHref(current: InspectorQuery, selection: InspectorLocation): string {
+  const query = new URLSearchParams(current.toString());
   if ("close" in selection) {
     ["role", "tab", "run"].forEach((key) => query.delete(key));
   } else {
+    if (selection.role !== undefined) {
+      query.set("role", selection.role);
+      query.delete("run");
+    }
     query.set("tab", selection.tab);
     if (selection.runId !== undefined) query.set("run", String(selection.runId));
   }
@@ -52,4 +58,20 @@ export function executionElapsedMs(start: Date | null, finished: Date | null): n
 export function inspectorWidth(value: string | null): number {
   if (!value || !/^\d+$/.test(value)) return INSPECTOR_WIDTH.default;
   return Math.min(INSPECTOR_WIDTH.maximum, Math.max(INSPECTOR_WIDTH.minimum, Number(value)));
+}
+
+type WorkforceEntry = { id: CrewRoleId; currentJob?: { id: number }; issueRunId?: number };
+
+/** Select the observed active attempt first, or the recorded issue when the role is idle. */
+export function workforceEntryHref(query: InspectorQuery, row: WorkforceEntry): string {
+  const runId = row.currentJob?.id ?? row.issueRunId;
+  return inspectorHref(query, { role: row.id, tab: runId === undefined ? "overview" : "execution", runId });
+}
+
+const TIMELINE_ROLES: ReadonlySet<CrewRoleId> = new Set(["film-editor", "motion", "sound", "colorist", "subtitles"]);
+
+/** Link production roles to the editor only when their recorded video is still available. */
+export function timelineHref(role: CrewRoleId, videoId: number | null): string | null {
+  if (!TIMELINE_ROLES.has(role) || videoId === null || !Number.isSafeInteger(videoId) || videoId <= 0) return null;
+  return `/studio/edit/${videoId}`;
 }

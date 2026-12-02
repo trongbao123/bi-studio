@@ -9,7 +9,7 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { RoleAiEditor } from "./role-ai-editor";
 import { WorkforceDrawer } from "./workforce-drawer";
-import { executionElapsedMs, inspectorHref, parseInspectorSelection, workflowRunLink } from "./workforce-inspector-model";
+import { executionElapsedMs, inspectorHref, parseInspectorSelection, timelineHref, workflowRunLink } from "./workforce-inspector-model";
 import { recentSuccessRatio } from "./workforce-model";
 
 type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown; query?: URLSearchParams };
@@ -108,6 +108,8 @@ type RecordedRun = NonNullable<WorkforceRun>;
 
 function Execution({ run }: { run: RecordedRun }) {
   const elapsed = executionElapsedMs(run.startedAt, run.finishedAt);
+  const timeline = timelineHref(run.role, run.video?.id ?? null);
+  const issue = run.status === "failed" || run.status === "returned";
   return (
     <>
       <dl className="grid grid-cols-2 gap-2 break-words rounded-lg border border-border p-3">
@@ -121,7 +123,9 @@ function Execution({ run }: { run: RecordedRun }) {
       {run.video && <nav aria-label="Điều phối lượt việc" className="flex flex-wrap gap-3 text-gold">
         <Link href={`/videos/${run.video.id}`} className="underline">Tiến trình video</Link>
         <Link href={`/studio/tasks?task=${run.video.id}#task-detail`} className="underline">Chi tiết task</Link>
+        {timeline && <Link href={timeline} className="underline">Mở timeline</Link>}
       </nav>}
+      {issue && <p className="text-xs text-muted">Studio chưa hỗ trợ chạy lại trực tiếp lượt này.</p>}
       {!run.video && run.videoId !== null && <p className="text-muted">Video #{run.videoId} không còn trong Studio.</p>}
     </>
   );

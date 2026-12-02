@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useState } from "react";
 import type { CrewRoleId } from "@/lib/crew/roster";
-import { filterWorkforce, readWorkforceControls, sortWorkforce, workforceRoleUrl, workforceSelection, type WorkforceRow } from "./workforce-model";
+import { filterWorkforce, readWorkforceControls, sortWorkforce, workforceSelection, type WorkforceRow } from "./workforce-model";
+
+import { inspectorHref, workforceEntryHref } from "./workforce-inspector-model";
 
 const VIEWS = [
   { id: "live", label: "Trực tiếp", icon: Activity },
@@ -51,7 +53,7 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
   }
 
   function roleLink(row: WorkforceRow) {
-    return workforceRoleUrl(params, row.id);
+    return workforceEntryHref(params, row);
   }
 
   function selectionBox(row: WorkforceRow) {
@@ -218,10 +220,17 @@ function RoleName({ row, href, current }: { row: WorkforceRow; href: string; cur
     <Link href={href} aria-current={current ? "true" : undefined} prefetch={false} scroll={false} className="font-medium hover:underline aria-current:text-accent-2">{row.title}</Link>
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
       {row.departmentLabel}
-      {row.issue && <span className="chip chip-warn">{row.issue === "failed" ? "Lượt cuối lỗi" : "Lượt cuối bị trả"}</span>}
+      {row.issue && row.issueRunId !== undefined && <IssueLink role={row.id} runId={row.issueRunId} failed={row.issue === "failed"} /> }
       {row.bottleneck && <span className="chip chip-warn">Nút thắt</span>}
     </div>
   </div>;
+}
+
+function IssueLink({ role, runId, failed }: { role: CrewRoleId; runId: number; failed: boolean }) {
+  const query = useSearchParams();
+  return <Link className="chip chip-warn hover:underline" prefetch={false} scroll={false} href={inspectorHref(query, { role, runId, tab: "execution" })}>
+    {failed ? "Lượt cuối lỗi" : "Lượt cuối bị trả"}
+  </Link>;
 }
 
 function Worker({ row }: { row: WorkforceRow }) {
