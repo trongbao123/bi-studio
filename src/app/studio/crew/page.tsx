@@ -78,10 +78,5 @@ async function SelectedRole({ searchParams }: { searchParams: PageProps<"/studio
   const params = await searchParams;
   const { role, tab, run } = params;
   if (typeof role !== "string" || !isCrewRoleId(role)) return null;
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (typeof value === "string") query.set(key, value);
-    else if (value) for (const item of value) query.append(key, item);
-  }
-  return <WorkforceInspector key={role} roleId={role} tab={tab} runId={run} query={query} />;
+  return <WorkforceInspector key={role} roleId={role} tab={tab} runId={run} />;
 }

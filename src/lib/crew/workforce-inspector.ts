@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, crewJobs, videos } from "@/db/schema";
+import { chapters, crewJobs, series, videos } from "@/db/schema";
 import type { CrewRoleId } from "./roster";
 
 export const WORKFORCE_RUN_LIMIT = 20;
@@ -31,9 +31,12 @@ export async function readWorkforceRun({ role, runId }: WorkforceRunQuery) {
     ...attemptFields, output: crewJobs.output,
     video: { id: videos.id, assets: videos.assets },
     videoTitle: chapters.title,
+    episode: { id: chapters.id, title: chapters.title },
+    project: { id: series.id, title: series.title },
   }).from(crewJobs)
     .leftJoin(videos, eq(videos.id, crewJobs.videoId))
-    .leftJoin(chapters, eq(chapters.id, videos.chapterId))
+    .leftJoin(chapters, eq(chapters.id, sql`coalesce(${crewJobs.chapterId}, ${videos.chapterId})`))
+    .leftJoin(series, eq(series.id, sql`coalesce(${crewJobs.seriesId}, ${chapters.seriesId})`))
     .where(and(eq(crewJobs.role, role), selector)).orderBy(desc(crewJobs.id)).limit(1);
   return run ?? null;
 }

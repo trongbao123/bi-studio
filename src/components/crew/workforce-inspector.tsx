@@ -13,7 +13,7 @@ import { WorkforceDrawer } from "./workforce-drawer";
 import { executionElapsedMs, parseInspectorSelection, timelineHref, workflowRunLink } from "./workforce-inspector-model";
 import { recentSuccessRatio } from "./workforce-model";
 
-type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown; query?: URLSearchParams };
+type InspectorProps = { roleId: CrewRoleId; tab?: unknown; runId?: unknown };
 
 const DATE = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
 const PERCENT = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 0 });
@@ -107,13 +107,17 @@ type RecordedRun = NonNullable<WorkforceRun>;
 function Execution({ run }: { run: RecordedRun }) {
   const elapsed = executionElapsedMs(run.startedAt, run.finishedAt);
   const timeline = timelineHref(run.role, run.video?.id ?? null);
+  const workflow = workflowRunLink(run.runUrl);
   const issue = run.status === "failed" || run.status === "returned";
   return (
     <>
       <dl className="grid grid-cols-2 gap-2 break-words rounded-lg border border-border p-3">
         <dt className="text-muted">Việc / lượt</dt><dd>#{run.id} / {run.attempt}</dd>
         <dt className="text-muted">Trạng thái ghi nhận</dt><dd>{ATTEMPT_STATE_LABELS[run.status]}</dd>
-        <dt className="text-muted">Worker / model</dt><dd>{run.model ?? "Chưa ghi nhận"}</dd>
+        <dt className="text-muted">Model đã thực thi</dt><dd>{run.model ?? "Chưa ghi nhận"}</dd>
+        {run.project && <><dt className="text-muted">Dự án</dt><dd><Link href={`/series/${run.project.id}`} className="underline">{run.project.title}</Link></dd></>}
+        {run.episode && <><dt className="text-muted">Tập</dt><dd><Link href={`/chapters/${run.episode.id}`} className="underline">{run.episode.title}</Link></dd></>}
+        {workflow && <><dt className="text-muted">Workflow</dt><dd><a href={workflow} className="underline">#{workflow.split("/").pop()}</a></dd></>}
         <dt className="text-muted">Bắt đầu</dt><dd>{run.startedAt ? DATE.format(run.startedAt) : "—"}</dd>
         <dt className="text-muted">Kết thúc</dt><dd>{run.finishedAt ? DATE.format(run.finishedAt) : "—"}</dd>
         <dt className="text-muted">Thời gian đã đo</dt><dd>{elapsed === null ? "—" : `${(elapsed / MILLISECONDS_PER_SECOND).toFixed(1)} giây`}</dd>
@@ -123,7 +127,8 @@ function Execution({ run }: { run: RecordedRun }) {
         <Link href={`/studio/tasks?task=${run.video.id}#task-detail`} className="underline">Chi tiết task</Link>
         {timeline && <Link href={timeline} className="underline">Mở timeline</Link>}
       </nav>}
-      {issue && <p className="text-xs text-muted">Studio chưa hỗ trợ chạy lại trực tiếp lượt này.</p>}
+      {issue && <div className="rounded-md border border-red-400/25 p-2"><p>{run.summary || "Chưa có nội dung lỗi."}</p><p className="mt-1 text-xs text-muted">Studio chưa hỗ trợ chạy lại trực tiếp lượt này.</p></div>}
+      <p className="text-xs text-muted">Sổ thực thi chưa ghi ID worker, tiến độ, phân cảnh và phụ thuộc riêng cho lượt này.</p>
       {!run.video && run.videoId !== null && <p className="text-muted">Video #{run.videoId} không còn trong Studio.</p>}
     </>
   );
