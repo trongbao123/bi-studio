@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ROSTER } from "@/lib/crew/roster";
@@ -7,7 +8,7 @@ vi.mock("./actions", () => ({ setWorkflowRole: vi.fn() }));
 
 describe("staff configuration directory", () => {
   it("links each role once to its configuration and toggles only optional roles", () => {
-    const html = renderToStaticMarkup(<StaffDirectory overrides={{}} search="" />);
+    const html = renderToStaticMarkup(createElement(StaffDirectory, { overrides: {}, search: "" }));
     for (const role of ROSTER) {
       expect(html.split(`role=${role.id}&amp;tab=configuration`)).toHaveLength(2);
     }
@@ -15,7 +16,7 @@ describe("staff configuration directory", () => {
   });
 
   it("filters the directory by the configured model", () => {
-    const html = renderToStaticMarkup(<StaffDirectory search="fixture-unique" overrides={{ writer: { models: [{ provider: "claude", model: "fixture-unique" }] } }} />);
+    const html = renderToStaticMarkup(createElement(StaffDirectory, { search: "fixture-unique", overrides: { writer: { models: [{ provider: "claude-cli", model: "fixture-unique" }] } } }));
     expect(html).toContain("role=writer");
     expect(html).not.toContain("role=director");
   });
