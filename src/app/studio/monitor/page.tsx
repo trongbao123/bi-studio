@@ -125,8 +125,7 @@ function PipelineEvents({ monitor }: { monitor: MonitorSnapshot }) {
   );
 }
 
-/** Persisted runner and provider health, recent failures, and measured Kaggle capacity. */
-export default async function MonitorPage() {
+async function MonitorContent() {
   await connection();
   const monitor = await loadStudioMonitor();
   return (
@@ -143,5 +142,14 @@ export default async function MonitorPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Persisted runner and provider health, recent failures, and measured Kaggle capacity. */
+export default function MonitorPage() {
+  return (
+    <Suspense fallback={<PageHeader title="Live Monitor" description="Đang đọc dữ liệu vận hành…" />}>
+      <MonitorContent />
+    </Suspense>
   );
 }

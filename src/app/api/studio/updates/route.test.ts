@@ -40,3 +40,28 @@ it("rejects invalid task detail identifiers", async () => {
   expect(reply.status).toBe(400);
   expect(checks.fingerprint).not.toHaveBeenCalled();
 });
+
+it("does not emit duplicate snapshots and marks a recovered read live again", async () => {
+  vi.useFakeTimers();
+  checks.allowed.mockResolvedValue(true);
+  checks.fingerprint.mockResolvedValueOnce("unchanged").mockResolvedValueOnce("unchanged")
+    .mockRejectedValueOnce(new Error("database temporarily unavailable"))
+    .mockResolvedValueOnce("unchanged");
+  const reply = await GET(new Request("http://localhost/api/studio/updates?view=monitor"));
+  const reader = reply.body!.getReader();
+  const decoder = new TextDecoder();
+  const nextChunk = async () => decoder.decode((await reader.read()).value);
+  try {
+    await nextChunk();
+    expect(await nextChunk()).toContain("event: snapshot");
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await nextChunk()).toBe(": ping\n\n");
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await nextChunk()).toContain("event: unavailable");
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await nextChunk()).toContain("event: snapshot");
+  } finally {
+    await reader.cancel();
+    vi.useRealTimers();
+  }
+});

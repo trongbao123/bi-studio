@@ -122,4 +122,3 @@ export async function studioFingerprint({ view, taskId }: StudioScope) {
   const snapshot = view === "tasks" ? await loadTaskBoard(taskId) : await loadStudioMonitor();
   return snapshotFingerprint(snapshot);
 }
-
