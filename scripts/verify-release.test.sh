@@ -16,6 +16,9 @@ git -C "$source_repo" switch -qc feat/CREW-resume
 printf '%s\n' 'candidate' > "$source_repo/source.ts"
 git -C "$source_repo" commit -qam candidate
 candidate=$(git -C "$source_repo" rev-parse HEAD)
+git -C "$source_repo" switch -q main
+git -C "$source_repo" worktree add --quiet "$fixture/linked-source" feat/CREW-resume
+source_repo="$fixture/linked-source"
 
 mkdir -p "$source_repo/.devkit/failures/feat" "$source_repo/.devkit/rca/feat" "$fixture/bin"
 printf 'existing F2 record\n' > "$source_repo/.devkit/failures/feat/CREW-resume.log"
@@ -42,6 +45,7 @@ git -C "$SOURCE_REPO" commit -qam 'concurrent source change'
 test "$(cat source.ts)" = candidate
 test "$(git rev-parse HEAD)" = "$EXPECTED_CANDIDATE"
 printf 'snapshot evidence\n' >> .devkit/failures/feat/CREW-resume.log
+printf 'verification output\n'
 exit 42
 VERIFY
 
@@ -58,6 +62,8 @@ if [[ "$status" != 42 ]]; then
 fi
 snapshot=$(printf '%s\n' "$output" | sed -n 's/^Snapshot: //p')
 test -n "$snapshot"
+grep -qx 'verification output' "$snapshot.log"
+grep -q 'Source checkout changed to' "$snapshot.log"
 test "$(git -C "$snapshot" rev-parse HEAD)" = "$candidate"
 grep -qx 'existing F2 record' "$snapshot/.devkit/failures/feat/CREW-resume.log"
 grep -qx 'snapshot evidence' "$snapshot/.devkit/failures/feat/CREW-resume.log"

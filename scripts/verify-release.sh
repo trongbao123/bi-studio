@@ -22,14 +22,16 @@ if [[ -d "$source_root/.devkit" ]]; then
   cp -R "$source_root/.devkit" "$snapshot/"
 fi
 
+transcript="$snapshot.log"
+printf 'Transcript: %s\n' "$transcript"
 status=0
 (
   cd "$snapshot"
   pnpm install --frozen-lockfile || exit $?
   DEVKIT_BASE_REF="$base" bash "$verify_script" "$tier"
-) || status=$?
+) 2>&1 | tee "$transcript" || status=$?
 source_head=$(git -C "$source_root" rev-parse HEAD 2>/dev/null || printf unknown)
 if [[ "$source_head" != "$candidate" ]]; then
-  printf 'Source checkout changed to %s during snapshot verification.\n' "$source_head"
+  printf 'Source checkout changed to %s during snapshot verification.\n' "$source_head" | tee -a "$transcript"
 fi
 exit "$status"
