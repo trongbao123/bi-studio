@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { saveCrewOverrideAction } from "@/app/studio/actions";
 import { BrandIcon, type BrandId } from "@/components/brand-icons";
-import { Select } from "@/components/ui/select";
+import { Select, type SelectProps } from "@/components/ui/select";
 import { PROVIDERS, type ProviderId, type Route } from "@/lib/ai/routing";
 import type { CrewRoleId } from "@/lib/crew/roster";
 
@@ -28,7 +28,7 @@ function moveRoute(routes: Route[], index: number, direction: -1 | 1): Route[] {
   return next;
 }
 
-type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChain: boolean; optional: boolean; initialEnabled: boolean; initialClipLimit?: number };
+type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChain: boolean; optional: boolean; initialEnabled: boolean; initialClipLimit?: number; inDrawer?: boolean };
 
 /**
  * Chỉnh chuỗi AI (chính + dự phòng, kéo thứ tự) và bật/tắt (vai `optional`) của một nhân sự AI — hồ sơ
@@ -36,7 +36,7 @@ type RoleAiEditorProps = { role: CrewRoleId; initialRoutes: Route[]; hasTextChai
  * `CrewRole.models`) thì không có gì để chỉnh chuỗi AI — chỉ còn nút bật/tắt (nếu vai `optional`). Lưu qua
  * `saveCrewOverrideAction`, gửi nguyên trạng thái chuỗi AI hiện có trên form (action tự bỏ phần trùng mặc định).
  */
-export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, initialEnabled, initialClipLimit = 0 }: RoleAiEditorProps) {
+export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, initialEnabled, initialClipLimit = 0, inDrawer = false }: RoleAiEditorProps) {
   const [routes, setRoutes] = useState<Route[]>(initialRoutes);
   const [enabled, setEnabled] = useState(initialEnabled);
   const [limit, setLimit] = useState(initialClipLimit);
@@ -70,17 +70,19 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
           <ol className="space-y-2.5">
             {routes.map((route, index) => (
               <li key={index} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface-1 p-2.5">
+                <span className="basis-full text-xs font-medium text-muted">{index === 0 ? "AI chính" : `Dự phòng ${index}`}</span>
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
                   <BrandIcon id={BRAND_BY_PROVIDER[route.provider]} size={18} />
                 </span>
-                <Select
+                <RoleRouteSelect
+                  native={inDrawer}
                   value={route.provider}
                   aria-label="Hãng AI"
                   onChange={(provider) => updateRoute(index, { provider: provider as ProviderId, model: "" })}
                   options={PROVIDER_OPTIONS}
                   className="!w-44 shrink-0"
                 />
-                <Select value={route.model} aria-label="Model" onChange={(model) => updateRoute(index, { model })} options={modelOptions(route.provider)} className="min-w-0 flex-1 basis-40" />
+                <RoleRouteSelect native={inDrawer} value={route.model} aria-label="Model" onChange={(model) => updateRoute(index, { model })} options={modelOptions(route.provider)} className="min-w-0 flex-1 basis-40" />
                 <div className="ml-auto flex shrink-0 gap-1">
                   <button type="button" onClick={() => setRoutes(moveRoute(routes, index, -1))} disabled={index === 0} className="btn-secondary !p-1.5" aria-label="Đưa lên">
                     <ArrowUp size={15} />
@@ -118,5 +120,23 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
         )}
       </div>
     </div>
+  );
+}
+
+
+type RoleRouteSelectProps = Pick<SelectProps, "value" | "onChange" | "options" | "className" | "aria-label"> & { native: boolean };
+
+function RoleRouteSelect({ native, ...props }: RoleRouteSelectProps) {
+  if (!native) return <Select {...props} />;
+  // The shared Select portals to document.body, which is inert while the drawer is modal.
+  return (
+    <select
+      aria-label={props["aria-label"]}
+      className={`field ${props.className ?? ""}`}
+      value={props.value}
+      onChange={(event) => props.onChange?.(event.target.value)}
+    >
+      {props.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+    </select>
   );
 }

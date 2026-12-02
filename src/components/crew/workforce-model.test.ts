@@ -5,10 +5,12 @@ const writer: WorkforceRow = {
   id: "writer",
   title: "Biên kịch",
   department: "development",
+  departmentLabel: "Phát triển nội dung",
   primaryAi: "Claude CLI",
   currentWorker: null,
   active: false,
   jobs7d: 7,
+  bottleneck: false,
 };
 
 describe("Workforce", () => {
