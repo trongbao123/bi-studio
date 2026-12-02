@@ -4,7 +4,18 @@
   min-height: calc(100dvh - var(--bar-h));
   color: #e6e8ee;
   background: #101216;
-  --color-muted: #a3a9b5;
+  --background: #101216;
+  --surface-1: #16191f;
+  --surface-2: #1b1f27;
+  --surface-3: #282e39;
+  --border: #343a45;
+  --foreground: #f1f3f7;
+  --muted: #adb5c3;
+  --accent-2: #78dce6;
+  --danger: #ff929a;
+  --studio-gutter: clamp(16px, 1.7vw, 32px);
+  --studio-gap: 16px;
+  --studio-radius: 8px;
 }
 [data-shell-mode="studio"] { background: #101216; }
 [data-shell-mode="studio"] .shell-main { max-width: none; padding: 0; }
@@ -38,7 +49,7 @@
 .studio-sidebar-controls { margin-top:auto; padding-top:12px; border-top:1px solid #32343b; }
 .studio-sidebar-controls section { justify-content:flex-start; }
 .studio-sidebar-controls details p { left:0; right:auto; bottom:100%; top:auto; width:170px; }
-.studio-shell-page { max-width:none; padding:clamp(14px,1.5vw,28px); }
+.studio-shell-page { max-width:none; padding:var(--studio-gutter); }
 @media(min-width:1024px){
 .studio-shell-workspace:has(.studio-shell-sidebar[data-collapsed=true]) { grid-template-columns:54px minmax(0,1fr); }
 .studio-shell-sidebar[data-collapsed=true] { padding-inline:5px; }
@@ -92,6 +103,40 @@
   outline: 2px solid #84dfe6;
   outline-offset: 2px;
 }
-.studio-shell-workspace :where(button, a)[aria-current="page"] {
+.studio-shell-sidebar a[aria-current="page"] {
   box-shadow: inset 2px 0 #84dfe6;
+}
+
+.studio-shell-page .page-heading {
+  align-items: center;
+  gap: 12px 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.studio-shell-page .page-heading .display {
+  margin: 0;
+  color: var(--foreground);
+  background: none;
+  font-size: clamp(22px, 1.8vw, 28px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+.studio-shell-page .page-heading .reveal { animation: none; }
+.studio-shell-page .page-heading .eyebrow { margin-bottom: 4px; }
+.studio-shell-page .page-heading h1 + p { margin-top: 4px; font-size: 13px; }
+.studio-shell-page :is(.glass, .card) { border-radius: var(--studio-radius); }
+.studio-shell-page .btn-secondary { border-radius: 6px; }
+.studio-shell-page :is(.operations-metrics, .infrastructure-metrics) {
+  display: grid;
+  align-content: start;
+  gap: var(--studio-gap);
+}
+.studio-shell-page :is(.operations-metrics, .infrastructure-metrics) > * { margin-block: 0; }
+.studio-shell-page :is(.operations-metrics, .infrastructure-metrics) section {
+  border-radius: var(--studio-radius);
+}
+@media (max-width: 600px) {
+  .studio-shell-workspace { --studio-gutter: 14px; --studio-gap: 12px; }
+  .studio-shell-page .page-heading { padding-bottom: 12px; }
 }

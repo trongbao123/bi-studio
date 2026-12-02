@@ -65,7 +65,7 @@ const card = "space-y-3 rounded-lg border border-border bg-surface-2 p-4";
 
 /** Stream each provider independently of the recorded GPU usage chart. */
 export default function GpuCenterPage() {
-  return <div className="space-y-4">
+  return <div className="infrastructure-metrics">
     <PageHeader title="Hạ tầng" description="Kaggle GPU · GitHub Actions · Grok Build" />
     <Suspense fallback={loading}><GpuHistory /></Suspense>
     <div className="grid gap-3 md:grid-cols-3">

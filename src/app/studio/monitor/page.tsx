@@ -151,7 +151,7 @@ async function MonitorContent() {
   await connection();
   const monitor = await loadStudioMonitor();
   return (
-    <div className="space-y-5">
+    <div className="operations-metrics">
       <PageHeader title="Live Monitor" description="Tất cả kênh" actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <section className="space-y-3 rounded-lg border border-border bg-surface-2 p-4">
