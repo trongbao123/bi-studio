@@ -1,4 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { createHash } from "node:crypto";
 import { enrichDescription, segmentsFromCues } from "./description";
 import { playlistUrl, seriesPlaylist } from "./playlist";
@@ -328,6 +329,7 @@ const NORMAL_RENDER_STALE_MS = 1_800_000;
 
 /** CLI `rerender:<id>`: chỉ video chưa lên YouTube / không đang upload (giống `rerenderAction` của Studio). */
 async function rerenderNow(videoId: number) {
+  if (await studioAiPaused()) return;
   await loadSecrets(true);
   const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, ytId: videos.youtubeVideoId }).from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
@@ -1438,6 +1440,7 @@ export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
 export async function renderVideo(videoId: number) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
+  if (await studioAiPaused()) return;
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));

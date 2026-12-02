@@ -6,6 +6,7 @@
 //
 // Cron trong GitHub vẫn giữ làm lưới an toàn: nếu Vercel Cron hỏng thì muộn còn hơn không. Chạy trùng cũng rẻ —
 // daily tự kiểm tồn kho rồi thoát sớm nếu không có việc.
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
 
@@ -22,10 +23,12 @@ export async function GET(req: Request) {
   const token = process.env.GH_TOKEN;
   if (!url || !token) return Response.json({ error: "thiếu GH_TOKEN hoặc GITHUB_REPOSITORY" }, { status: 503 });
 
+  const maintenanceOnly = await studioAiPaused().catch(() => true);
+  const inputs = maintenanceOnly ? { maintenance_only: true } : undefined;
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main" }),
+    body: JSON.stringify({ ref: "main", inputs }),
     signal: AbortSignal.timeout(20_000),
   });
   // GitHub trả 204 khi nhận lệnh.
@@ -33,5 +36,5 @@ export async function GET(req: Request) {
   // Số liệu thật từ vidIQ (CTR, lượt xem, % xem) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
   const vidiq = await syncVidiqStats();
   console.log(vidiq);
-  return Response.json({ ok: true, at: new Date().toISOString(), vidiq });
+  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq });
 }

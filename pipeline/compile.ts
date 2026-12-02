@@ -1,5 +1,6 @@
 // Bản gộp: ghép nhiều video chương ĐÃ render của một bộ truyện thành video dài 1–2 giờ (tăng watch time).
 // Không tốn quota giọng/ảnh của chương — chỉ có 1 thumbnail mới + meta AI. Chạy: render.yml với video_id = "compile:<seriesId>".
+import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { execFile } from "node:child_process";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -177,6 +178,7 @@ async function buildMeta(s: typeof series.$inferSelect, batch: Row[], label: str
 /** Gộp 5 chương liền nhau sớm nhất chưa nằm trong bản gộp nào của bộ truyện `seriesId`. */
 export async function compileSeries(seriesId: number) { // clean-scan-allow: hàm điều phối gộp video có từ trước (~130 dòng); task này chỉ thêm 3 dòng ghi crew_jobs, tách là việc riêng
   await loadSecrets(true);
+  if (await studioAiPaused()) return;
   const [s] = await db().select().from(series).where(eq(series.id, seriesId));
   if (!s) throw new Error(`Không có bộ truyện #${seriesId}`);
   const episode = s.episodeChapters > 0;

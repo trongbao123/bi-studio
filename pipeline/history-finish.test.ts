@@ -34,6 +34,7 @@ vi.mock("@/db", () => ({
   }),
 }));
 vi.mock("@/lib/notify", () => ({ notify: vi.fn(), WEB_URL: "https://test.invalid" }));
+vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: vi.fn(async () => false) }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
 vi.mock("@/lib/story/service", () => ({
   getChapter: vi.fn(async () => ({ id: 3, seriesId: 4, title: "Đề tài", outline: "" })),

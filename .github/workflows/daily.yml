@@ -5,6 +5,11 @@ on:
     # Lượt 8h17 viết + render + dựng tập kịp lịch đăng 15h; lượt 20h17 làm tiếp phần dang dở (hết quota, lỗi) và dựng tập nếu còn thiếu.
     - cron: "17 1,13 * * *"
   workflow_dispatch:
+    inputs:
+      maintenance_only:
+        description: "Chỉ chạy bảo trì khi Studio tạm dừng AI"
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: write # để job daily tự kích hoạt bản gộp (render.yml)
@@ -69,6 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Runner nhà: số chương render song song + tắt/bật tự gọi lượt kế tiếp (biến repo).
           RENDER_PARALLEL: ${{ vars.RENDER_PARALLEL || '2' }}
+          DAILY_MAINTENANCE_ONLY: ${{ inputs.maintenance_only }}
           DAILY_CHAIN: ${{ vars.DAILY_CHAIN || '1' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
