@@ -184,6 +184,30 @@ describe("reviseScript", () => {
     expect(await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] })).toBe(script3);
     expect(ai.generateJson).not.toHaveBeenCalled();
   });
+  it("Script Editor trả thêm đoạn NGOÀI danh sách flagged (bịa para) → bỏ, chỉ nhận đúng đoạn đã hỏi", async () => {
+    const ai = queueAi([
+      {
+        paragraphs: [
+          { para: 1, text: "Đoạn 1 đã sửa." },
+          { para: 2, text: "Đoạn 2 bị đổi lẻn, không có trong góp ý." },
+        ],
+      },
+    ]);
+    const issues: ScriptIssue[] = [{ para: 1, kind: "pacing", note: "nhịp chậm" }];
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const paras = out.split("\n\n");
+    expect(paras).toHaveLength(3);
+    expect(paras[1]).toBe("Đoạn 1 đã sửa.");
+    expect(paras[2]).toBe("Đoạn 2 kể chuyện."); // không nhận đoạn ngoài flagged set, giữ nguyên bản gốc
+  });
+  it("Script Editor trả đoạn sửa có xuống dòng kiểu đoạn văn mới → gộp về 1 đoạn, không đổi tổng số đoạn", async () => {
+    const ai = queueAi([{ paragraphs: [{ para: 1, text: "Câu một.\n\nCâu hai lạc sang đoạn mới." }] }]);
+    const issues: ScriptIssue[] = [{ para: 1, kind: "clarity", note: "rối" }];
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const paras = out.split("\n\n");
+    expect(paras).toHaveLength(3);
+    expect(paras[1]).toBe("Câu một.\nCâu hai lạc sang đoạn mới.");
+  });
 });
 
 describe("editScript", () => {
@@ -209,12 +233,12 @@ describe("editScript", () => {
   it("lịch sử có hồ sơ tư liệu: đoạn vừa sửa được gọi fact-check lại", async () => {
     const ai = queueAi([
       { score: 60, issues: [{ para: 1, kind: "logic", note: "thiếu mạch" }] },
-      { paragraphs: [{ para: 1, text: "Đoạn 1 mới theo hồ sơ." }] },
+      { paragraphs: [{ para: 1, text: "Đoạn 1 mới, đúng sử liệu." }] },
       { issues: [] },
     ]);
     const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
     expect(ai.generateJson).toHaveBeenCalledTimes(3);
-    expect(r.text).toContain("Đoạn 1 mới theo hồ sơ.");
+    expect(r.text).toContain("Đoạn 1 mới, đúng sử liệu.");
     expect(r.warning).toBeNull();
   });
   it("hết quota giữa chừng (Critic/Script Editor) thì trả nguyên văn + cảnh báo, không ném", async () => {
@@ -223,6 +247,41 @@ describe("editScript", () => {
     expect(r.text).toBe(script3);
     expect(r.warning).toMatch(/hết quota/);
     expect(r.critique).toBeNull();
+  });
+  it("lỗi AI khác (không phải quota) ở Critic/Script Editor cũng trả nguyên văn + CẢNH BÁO (không còn null)", async () => {
+    const ai = queueAi([new Error("Codex CLI lỗi hạ tầng")]);
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
+    expect(r.text).toBe(script3);
+    expect(r.warning).toMatch(/lỗi/);
+    expect(r.critique).toBeNull();
+  });
+  it("[Critical] lịch sử: fact-check còn lỗi CHƯA GIẢI ĐƯỢC sau các vòng vá → phục hồi ĐÚNG đoạn gốc (không lưu câu chưa qua soát) + báo cảnh báo", async () => {
+    const ai = queueAi([
+      { score: 50, issues: [{ para: 1, kind: "logic", note: "bịa chi tiết" }] }, // critique
+      { paragraphs: [{ para: 1, text: "Đoạn 1 bịa thêm chi tiết không có trong hồ sơ." }] }, // revise
+      { issues: [{ quote: "câu không định vị được trong đoạn đã sửa", verdict: "khong-co", note: "hồ sơ không có", fix: "" }] }, // fact-check: quote không khớp đoạn → không tự áp được, còn lỗi mãi tới vòng cuối
+    ]);
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    expect(r.text).toBe(script3); // đoạn 1 phục hồi ĐÚNG bản gốc, không giữ câu Script Editor bịa
+    expect(r.warning).toMatch(/lỗi sự thật/);
+    expect(r.critique).not.toBeNull();
+    // critique + revise + 3 vòng fact-check (FACT_FIX_ROUNDS=2, round cuối mới chốt "còn lỗi")
+    expect(ai.generateJson).toHaveBeenCalledTimes(5);
+  });
+  it("[Alignment] đoạn sửa có xuống dòng ĐƠN bên trong (không phải dòng trống) — fact-check xoá câu sai vẫn giữ ĐỦ các dòng, không lấy nhầm dòng đầu", async () => {
+    const scriptMultiline = "Đoạn 0 kể chuyện.\n\nDòng 1 giữ nguyên.\nDòng 2 bình thường.\n\nĐoạn 2 kể chuyện.";
+    const ai = queueAi([
+      { score: 50, issues: [{ para: 1, kind: "logic", note: "bịa chi tiết" }] }, // critique
+      { paragraphs: [{ para: 1, text: "Dòng 1 giữ nguyên.\nDòng 2 có chi tiết bịa cần xoá." }] }, // revise: 2 dòng trong CÙNG 1 đoạn
+      { issues: [{ quote: "có chi tiết bịa cần xoá", verdict: "khong-co", note: "hồ sơ không có", fix: "" }] }, // fact-check vòng 0: xoá câu sai
+      { issues: [] }, // fact-check vòng 1: đã sạch, chốt
+    ]);
+    const r = await editScript(ai, { text: scriptMultiline, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    const paras = r.text.split("\n\n");
+    expect(paras).toHaveLength(3);
+    // Cả 2 dòng còn đủ (không chỉ lấy "Dòng 1 giữ nguyên." rồi bỏ mất dòng 2 do tách nhầm theo dòng đơn).
+    expect(paras[1]).toBe("Dòng 1 giữ nguyên.\nDòng 2.");
+    expect(r.warning).toBeNull();
   });
 });
 

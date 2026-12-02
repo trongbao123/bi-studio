@@ -221,7 +221,10 @@ type ScriptCriticRoundInput = {
  * quota/lỗi AI → giữ bản gốc kèm cảnh báo) nên không cần try/catch quanh lượt gọi này.
  */
 async function runScriptCriticRound(o: ScriptCriticRoundInput): Promise<{ text: string; warning: string | null }> {
-  const overrides = await loadCrewOverrides().catch(() => ({}));
+  const overrides = await loadCrewOverrides().catch((e) => {
+    console.warn("⚠ Không đọc được crew_overrides, dùng mặc định sổ nhân sự:", e instanceof Error ? e.message : e);
+    return {};
+  });
   const criticJob = await o.recorder.start("critic", o.ctx);
   const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
   const edited = await editScript(o.ai, {

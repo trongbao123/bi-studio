@@ -147,11 +147,15 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
 
     expect(state.chapter.content).toBe(fullText);
     expect(state.chapter.status).toBe("draft");
-    expect(r.warning).toBeNull();
+    // Lỗi AI (không phải quota) cũng phải có cảnh báo, không còn `null` — nếu không, màn Studio sẽ không biết Critic đã hỏng.
+    expect(r.warning).toMatch(/lỗi/);
 
     const roles = jobs.map((j) => j.role);
     expect(roles).toEqual(["critic", "script-editor"]);
     expect(jobs[0].fail).toHaveBeenCalledTimes(1);
-    expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ summary: "Không góp ý, giữ nguyên kịch bản" }));
+    // Script Editor phải báo ĐÚNG lý do (Critic lỗi) qua `returned`, không phải `done` với tóm tắt "Không góp ý" (như
+    // không có vấn đề gì) — nhầm vậy sẽ khiến reviewer/Studio hiểu sai là kịch bản sạch trong khi Critic chưa chấm được.
+    expect(jobs[1].returned).toHaveBeenCalledWith(expect.stringMatching(/lỗi/));
+    expect(jobs[1].done).not.toHaveBeenCalled();
   });
 });

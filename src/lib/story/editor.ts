@@ -165,10 +165,21 @@ export function critiqueScriptPrompt(o: Pick<CritiqueScriptInput, "channel" | "r
   };
 }
 
+/** Chỗ cho JSON trả về (score + mảng issues) — kịch bản dài vẫn chỉ chấm, không viết lại, nên nhỏ hơn nhiều lượt viết/soát. */
+const CRITIC_MAX_OUTPUT_TOKENS = 4000;
+
 /** Critic chấm cả kịch bản: điểm tổng + góp ý theo đoạn (rỗng = đạt, Script Editor không cần sửa gì). */
 export async function critiqueScript(ai: Ai, o: CritiqueScriptInput): Promise<ScriptCritique> {
   const paras = paragraphs(o.text);
-  return ai.generateJson({ ...critiqueScriptPrompt(o, paras), schema: scriptCritiqueSchema, temperature: 0.2, tier: "quality", task: "story", routes: o.routes });
+  return ai.generateJson({
+    ...critiqueScriptPrompt(o, paras),
+    schema: scriptCritiqueSchema,
+    temperature: 0.2,
+    tier: "quality",
+    task: "story",
+    routes: o.routes,
+    maxOutputTokens: CRITIC_MAX_OUTPUT_TOKENS,
+  });
 }
 
 /** Đầu vào Script Editor sửa cả kịch bản theo góp ý Critic. */
@@ -197,6 +208,18 @@ export function reviseScriptPrompt(channel: ChannelId, flagged: readonly { para:
   };
 }
 
+/** Đoạn nối bằng dòng trống trong văn bản gốc → giữ nguyên "\n\n" khi ghép lại; văn bản xuống dòng đơn (không
+ * dòng trống, xem `paragraphs()`) → ghép lại bằng "\n", không áp "\n\n" làm lệch định dạng gốc. */
+function paragraphSeparator(content: string): string {
+  return content.split(/\n{2,}/).length > 1 ? "\n\n" : "\n";
+}
+
+/** Script Editor lỡ trả thêm dòng trống trong 1 đoạn (gộp thành nhiều "đoạn" khi ghép lại) → gộp về 1 đoạn,
+ * giữ đúng số đoạn tổng của kịch bản dù AI viết lại có xuống dòng kiểu đoạn văn mới. */
+function collapseToOneParagraph(text: string): string {
+  return text.replace(/\n{2,}/g, "\n").trim();
+}
+
 /** Script Editor chỉ sửa đoạn Critic chỉ ra, giữ nguyên số đoạn và nội dung các đoạn không bị góp ý. */
 export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string> {
   const paras = paragraphs(o.text);
@@ -211,24 +234,47 @@ export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string
     task: "story",
     routes: o.routes,
   });
-  const revisedByPara = new Map(revision.paragraphs.map((p) => [p.para, p.text]));
-  return paras.map((p, i) => revisedByPara.get(i) ?? p).join("\n\n");
+  const flaggedSet = new Set(flaggedParas);
+  const revisedByPara = new Map(
+    revision.paragraphs
+      // Chỉ nhận đúng đoạn đã hỏi — Script Editor bịa thêm `para` ngoài danh sách flagged thì bỏ, giữ đoạn gốc.
+      .filter((p) => flaggedSet.has(p.para))
+      .map((p) => [p.para, collapseToOneParagraph(p.text)]),
+  );
+  return paras.map((p, i) => revisedByPara.get(i) ?? p).join(paragraphSeparator(o.text));
 }
 
-/** Lịch sử: đoạn Script Editor vừa sửa phải soát lại sự thật — CHỈ các đoạn đổi (không soát lại cả kịch bản, đỡ tốn lượt gọi). */
-async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: string, dossierText: string): Promise<string> {
+/** Kết quả soát sự thật các đoạn Script Editor vừa sửa — `warning` có thì nơi gọi (`editScript`) trả lên cùng. */
+type FactCheckRevisionResult = { text: string; warning: string | null };
+
+/**
+ * Lịch sử: mỗi đoạn Script Editor vừa sửa được soát sự thật RIÊNG từng đoạn một (KHÔNG gộp nhiều đoạn vào 1
+ * lượt rồi tách lại theo dòng trống) — gộp rồi tách dễ lệch ranh giới đoạn khi soát xoá/gộp câu, và một đoạn
+ * có xuống dòng đơn bên trong (không phải dòng trống) khi tách lại theo `paragraphs()` sẽ vỡ thành nhiều dòng,
+ * lấy nhầm đúng dòng đầu. Đoạn nào soát xong CÒN lỗi chưa giải được (`factCheckScript` không định vị được câu
+ * sửa) → phục hồi ĐÚNG đoạn gốc (không lưu câu chưa qua soát) và báo cảnh báo, không chặn lưu các đoạn khác.
+ */
+async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: string, dossierText: string): Promise<FactCheckRevisionResult> {
   const originalParas = paragraphs(original);
   const revisedParas = paragraphs(revised);
   const changed = revisedParas.map((p, i) => i).filter((i) => revisedParas[i] !== originalParas[i]);
-  if (!changed.length) return revised;
-  const excerpt = changed.map((i) => revisedParas[i]).join("\n\n");
+  if (!changed.length) return { text: revised, warning: null };
   // `factCheckScript` nhận TextProvider đủ (có `name`/`lastModel`); `Ai` ở đây chỉ cần generateText/generateJson
   // cho mọi hàm khác của file — ép kiểu tại chỗ gọi thay vì làm chặt `Ai` và vỡ test giả hiện có.
-  const { script: checkedExcerpt } = await factCheckScript(ai as unknown as Parameters<typeof factCheckScript>[0], excerpt, dossierText);
-  const checkedParas = paragraphs(checkedExcerpt);
+  const provider = ai as unknown as Parameters<typeof factCheckScript>[0];
   const next = [...revisedParas];
-  changed.forEach((i, k) => (next[i] = checkedParas[k] ?? next[i]));
-  return next.join("\n\n");
+  let unresolvedCount = 0;
+  for (const i of changed) {
+    const { script: checked, issues } = await factCheckScript(provider, revisedParas[i], dossierText);
+    if (issues.length) {
+      next[i] = originalParas[i];
+      unresolvedCount++;
+    } else {
+      next[i] = checked;
+    }
+  }
+  const warning = unresolvedCount ? `Script Editor: ${unresolvedCount} đoạn sửa còn lỗi sự thật sau soát — đã giữ đoạn gốc cho các đoạn đó` : null;
+  return { text: next.join(paragraphSeparator(original)), warning };
 }
 
 /** Chuỗi AI riêng cho Critic và Script Editor (sổ nhân sự: Critic khác người viết) + hồ sơ tư liệu lịch sử. */
@@ -256,13 +302,17 @@ export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScript
     critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
     if (!critique.issues.length) return { text: o.text, warning: null, critique };
     let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });
+    let warning: string | null = null;
     if (o.channel === "lich-su" && o.dossierText && revised !== o.text) {
-      revised = await factCheckRevisedParagraphs(ai, o.text, revised, o.dossierText);
+      const checked = await factCheckRevisedParagraphs(ai, o.text, revised, o.dossierText);
+      revised = checked.text;
+      warning = checked.warning;
     }
-    return { text: revised, warning: null, critique };
+    return { text: revised, warning, critique };
   } catch (e) {
-    if (e instanceof QuotaExhaustedError) return { text: o.text, warning: "Critic/Script Editor hết quota giữa chừng — giữ kịch bản gốc", critique };
-    console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
-    return { text: o.text, warning: null, critique };
+    const quota = e instanceof QuotaExhaustedError;
+    if (!quota) console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
+    const reason = quota ? "hết quota giữa chừng" : `lỗi (${e instanceof Error ? e.message.slice(0, 120) : String(e)})`;
+    return { text: o.text, warning: `Critic/Script Editor ${reason} — giữ kịch bản gốc`, critique };
   }
 }
