@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
 import { StudioTelemetry } from "@/components/studio-telemetry";
@@ -78,8 +79,7 @@ function TaskDetails({ detail }: { detail: NonNullable<TaskBoard["detail"]> }) {
   );
 }
 
-/** Recent production tasks with drill-down to persisted attempts and progress dependencies. */
-export default async function TaskManagerPage({ searchParams }: PageProps<"/studio/tasks">) {
+async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks">, "searchParams">) {
   await connection();
   const { task } = await searchParams;
   const taskId = parseStudioTaskId(task);
@@ -106,5 +106,14 @@ export default async function TaskManagerPage({ searchParams }: PageProps<"/stud
         })}
       </div>
     </div>
+  );
+}
+
+/** Recent production tasks with drill-down to persisted attempts and progress dependencies. */
+export default function TaskManagerPage({ searchParams }: PageProps<"/studio/tasks">) {
+  return (
+    <Suspense fallback={<PageHeader title="Task Manager" description="Đang đọc công việc…" />}>
+      <TaskBoardContent searchParams={searchParams} />
+    </Suspense>
   );
 }
