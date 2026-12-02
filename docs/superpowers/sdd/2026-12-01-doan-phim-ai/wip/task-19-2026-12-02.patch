@@ -1,0 +1,308 @@
+diff --git a/kaggle/vieneu/run.py b/kaggle/vieneu/run.py
+index b3769b9..54ad76c 100644
+--- a/kaggle/vieneu/run.py
++++ b/kaggle/vieneu/run.py
+@@ -7,6 +7,7 @@ Log: mỗi đoạn một dòng `MTS_TTS i=<i> ok=<0|1> sec=<giây tính> audio=<
+ Không có GPU thì in MTS_NO_GPU rồi thoát mã 3; thiếu jobs.json thì MTS_NO_INPUT, mã 4.
+ """
+ import glob
++import hashlib
+ import json
+ import os
+ import subprocess
+@@ -21,6 +22,9 @@ VIENEU_PIN = "vieneu==3.8.5"  # đúng bản .github/actions/setup-vieneu
+ OUT_RATE = 24000
+ SRC_RATE = 48000
+ ALIGN_LANGUAGE = "vi"  # WhisperX căn phụ đề theo giọng thật (§7.2) — jobs.json có "align": true mới chạy bước này.
++# Khớp SECONDS_PER_CHAR trong pipeline/tts-kaggle.ts — ước lượng thời lượng đoạn ĐỌC HỎNG (không có audio_s thật)
++# để offset các đoạn SAU vẫn đúng vị trí trên dòng thời gian (đoạn hỏng vẫn chiếm chỗ, không bị "nhảy cóc").
++ALIGN_FALLBACK_SECONDS_PER_CHAR = 0.078
+ 
+ 
+ def log(text: str) -> None:
+@@ -48,10 +52,8 @@ def to_24k_mono(audio: np.ndarray) -> np.ndarray:
+         return even.reshape(-1, 2).mean(axis=1).astype(np.float32)
+ 
+ 
+-def align_chunk(model_a, metadata, device: str, wav_path: str, text: str, offset: float) -> list[dict]:
++def align_chunk(whisperx, model_a, metadata, device: str, wav_path: str, text: str, offset: float) -> list[dict]:
+     """1 đoạn đã đọc → mốc (start/end/text) của WhisperX, dồn theo `offset` (giây đã đọc trước đó) để ghép liền mạch cả chương."""
+-    import whisperx
+-
+     audio = whisperx.load_audio(wav_path)
+     segment = {"text": text, "start": 0.0, "end": len(audio) / whisperx.audio.SAMPLE_RATE}
+     aligned = whisperx.align([segment], model_a, metadata, audio, device, return_char_alignments=False)
+@@ -62,38 +64,51 @@ def align_chunk(model_a, metadata, device: str, wav_path: str, text: str, offset
+     ]
+ 
+ 
+-def run_align(jobs: dict, results: dict) -> None:
+-    """Căn mốc phụ đề cho mọi đoạn đã đọc thành công, ghi `align.json` (danh sách Cue) — lỗi ở bước này chỉ bỏ qua,
+-    không chặn kernel: thiếu align.json thì phía Node (alignedCues) giữ mốc silencedetect hiện tại."""
+-    try:
+-        import whisperx
+-    except ImportError:
+-        log("MTS_ALIGN_SKIP whisperx chưa cài — giữ mốc silencedetect")
+-        return
++def _align_all_chunks(jobs: dict, results: dict) -> list[dict]:
++    """Căn mốc cho mọi đoạn đọc thành công; đoạn đọc hỏng không có mốc riêng nhưng VẪN đẩy `offset` theo độ dài
++    ước lượng — thiếu bước này, mọi đoạn SAU 1 đoạn hỏng sẽ lệch mốc (dồn sớm hơn thật)."""
++    import whisperx
++
+     device = "cuda" if jobs.get("device", "cuda") == "cuda" else "cpu"
+-    try:
+-        model_a, metadata = whisperx.load_align_model(language_code=ALIGN_LANGUAGE, device=device)
+-    except Exception as e:  # noqa: BLE001 — model căn không nạp được thì bỏ cả bước, không chặn kernel TTS
+-        log(f"MTS_ALIGN_SKIP không nạp được model căn: {type(e).__name__}: {e}")
+-        return
++    model_a, metadata = whisperx.load_align_model(language_code=ALIGN_LANGUAGE, device=device)
+     by_i = {r["i"]: r for r in results["items"]}
+     cues: list[dict] = []
+     offset = 0.0
+     for item in jobs["items"]:
+         result = by_i.get(item["i"])
+         if not result or not result["ok"]:
++            offset += len(item["text"]) * ALIGN_FALLBACK_SECONDS_PER_CHAR
+             continue
+         wav_path = os.path.join(WORK, f"tts-{item['i']:03d}.wav")
+         try:
+-            cues.extend(align_chunk(model_a, metadata, device, wav_path, item["text"], offset))
++            cues.extend(align_chunk(whisperx, model_a, metadata, device, wav_path, item["text"], offset))
+         except Exception as e:  # noqa: BLE001 — một đoạn căn lỗi không bỏ cả chương, các đoạn khác vẫn vào align.json
+             log(f"MTS_ALIGN_SKIP đoạn {item['i']}: {type(e).__name__}: {e}")
+         offset += result["audio_s"]
+-    if not cues:
+-        log("MTS_ALIGN_SKIP không có mốc nào")
+-        return
+-    json.dump(cues, open(os.path.join(WORK, "align.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+-    log(f"MTS_ALIGN ok cues={len(cues)}")
++    return cues
++
++
++def _align_texts_hash(jobs: dict) -> str:
++    """PHẢI khớp thuật toán Node (`alignTextsHash`, `pipeline/tts-kaggle.ts`): sha1("\\n".join(texts))."""
++    texts = [item["text"] for item in jobs["items"]]
++    return hashlib.sha1("\n".join(texts).encode("utf-8")).hexdigest()
++
++
++def run_align(jobs: dict, results: dict) -> None:
++    """Căn mốc phụ đề rồi ghi `align.json` (vân tay giọng/văn bản + cues) — BẮT RỘNG mọi lỗi (không chỉ thiếu
++    whisperx): alignment là bước PHỤ sau khi kernel TTS đã đọc xong giọng (việc CHÍNH) — lỗi ở bất cứ đâu trong
++    bước này (thiếu gói, model không nạp, lỗi lạ khác) chỉ bỏ qua, KHÔNG được làm hỏng/thoát kernel. Thiếu
++    align.json thì phía Node (`alignedCues`) giữ mốc silencedetect hiện tại."""
++    try:
++        cues = _align_all_chunks(jobs, results)
++        if not cues:
++            log("MTS_ALIGN_SKIP không có mốc nào")
++            return
++        envelope = {"voice": jobs["voice"], "textsHash": _align_texts_hash(jobs), "chunks": len(jobs["items"]), "cues": cues}
++        json.dump(envelope, open(os.path.join(WORK, "align.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
++        log(f"MTS_ALIGN ok cues={len(cues)}")
++    except Exception as e:  # noqa: BLE001 — cố ý bắt rộng (xem TSDoc trên): alignment KHÔNG BAO GIỜ được làm hỏng kernel TTS chính
++        log(f"MTS_ALIGN_SKIP lỗi không lường trước: {type(e).__name__}: {e}")
+ 
+ 
+ def main() -> None:
+diff --git a/pipeline/history-render.ts b/pipeline/history-render.ts
+index d4ea8fc..c280cac 100644
+--- a/pipeline/history-render.ts
++++ b/pipeline/history-render.ts
+@@ -22,7 +22,7 @@ import { loadNarrators } from "./tts-narrators";
+ import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
+ import { effectiveCues } from "./narration";
+ import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
+-import { alignedCues } from "./tts-kaggle";
++import { alignedCues, chunksOf, matchesAlignFingerprint, whisperAlignEnabled } from "./tts-kaggle";
+ import { artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
+ import { renderCardScene } from "./scene-card";
+ import { styleOverridesFor } from "./scene-grade";
+@@ -40,19 +40,26 @@ export { cardShotFor, pickSceneRenderer, type RenderedScene, type SceneJob, type
+ export type NarrationWithEngine = Narration & { engine: string };
+ 
+ /**
+- * Mốc WhisperX (`dir/align.json`, §7.2) thay cho mốc silencedetect khi có — áp dụng NGAY tại nguồn (lúc đọc
+- * xong), nên phụ đề (`toAss`) VÀ QC máy (`runQcAndRevise` nhận `narration.cues`) tự động dùng đúng mốc, không
+- * phải sửa thêm ở `history-revision.ts`/`crew/revision.ts` (chỉ đọc lại `narration.cues` đã có sẵn).
++ * Mốc WhisperX (`dir/align.json`, §7.2) thay cho mốc silencedetect — CHỈ khi `WHISPER_ALIGN=1` (mặc định tắt,
++ * chưa đo xong lệch thật) VÀ align.json khớp đúng vân tay (giọng + băm văn bản + đủ số đoạn) của lượt đọc NÀY
++ * (`matchesAlignFingerprint`) — align.json cũ/giọng khác/thiếu đoạn thì bỏ, giữ nguyên `narration`, không ném.
++ * CHỈ gọi cho nhánh VieNeu/ivoi (kernel TTS Kaggle mới có thể sinh align.json) — KHÔNG gọi ở nhánh Gemini dự
++ * phòng (`narrateHistory`): Gemini đọc bằng giọng/API khác hẳn, áp mốc của lượt VieNeu vào là sai hoàn toàn.
+  */
+-export async function withAlignedCues<T extends { cues: Narration["cues"] }>(narration: T, dir: string): Promise<T> {
+-  return { ...narration, cues: effectiveCues(narration.cues, await alignedCues(dir)) };
++export async function withAlignedCues(narration: Narration, dir: string, voice: string, content: string): Promise<Narration> {
++  if (!whisperAlignEnabled()) return narration;
++  const chunkTexts = chunksOf({ text: content, dir, voice }).map((c) => c.text);
++  const file = await alignedCues(dir);
++  if (!matchesAlignFingerprint(file, { voice, chunkTexts })) return narration;
++  return { ...narration, cues: effectiveCues(narration.cues, file.cues) };
+ }
+ 
+ /** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
+ async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
+   for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
+     try {
+-      const narration = await withAlignedCues(await narrate(content, dir, `${engine.prefix}${engine.narrator}`, undefined, CUE_CHARS, HISTORY_TEMPO), dir);
++      const voice = `${engine.prefix}${engine.narrator}`;
++      const narration = await withAlignedCues(await narrate(content, dir, voice, undefined, CUE_CHARS, HISTORY_TEMPO), dir, voice, content);
+       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
+       return { ...narration, engine: `${engine.name} ${engine.narrator}` };
+     } catch (e) {
+@@ -60,7 +67,8 @@ async function narrateHistory(content: string, dir: string, narrators: NarratorC
+       console.warn(`  ⚠ ${engine.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
+     }
+   }
+-  const narration = await withAlignedCues(await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO), dir);
++  // Gemini dự phòng: KHÔNG gọi withAlignedCues — align.json (nếu còn sót trong dir) luôn thuộc lượt VieNeu khác hẳn.
++  const narration = await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO);
+   return { ...narration, engine: `Gemini ${HISTORY_GEMINI_VOICE}` };
+ }
+ 
+diff --git a/pipeline/kaggle.ts b/pipeline/kaggle.ts
+index 29e6e13..411fad6 100644
+--- a/pipeline/kaggle.ts
++++ b/pipeline/kaggle.ts
+@@ -7,8 +7,9 @@ import { Readable } from "node:stream";
+ import { pipeline } from "node:stream/promises";
+ import { and, eq, sql } from "drizzle-orm";
+ import { db } from "@/db";
+-import { aiUsage } from "@/db/schema";
+-import { WEB_URL } from "@/lib/notify";
++import { aiUsage, appSettings } from "@/db/schema";
++import { fetchKaggleGpuQuota, type KaggleQuota } from "@/lib/kaggle-quota";
++import { notify, WEB_URL } from "@/lib/notify";
+ import { KAGGLE_GPU_USAGE_MODEL } from "@/lib/limits";
+ export { fetchKaggleGpuQuota as gpuQuota } from "@/lib/kaggle-quota";
+ import { buildManifest, datasetFiles, gpuMinutes, kaggleSlug, kernelFailureKind, kernelPhase, kernelPushBody, manifestJobs, parseClipLog, type ClipJob, type ClipResult, type KernelPhase } from "./i2v-plan";
+diff --git a/pipeline/tts-kaggle.test.ts b/pipeline/tts-kaggle.test.ts
+index ac144de..0c17592 100644
+--- a/pipeline/tts-kaggle.test.ts
++++ b/pipeline/tts-kaggle.test.ts
+@@ -18,7 +18,7 @@ vi.mock("./kaggle", () => ({ ...kaggle, kaggleAuth: () => ({ username: "u", toke
+ const probe = vi.hoisted(() => ({ duration: vi.fn() }));
+ vi.mock("./ffmpeg", () => probe);
+ 
+-import { alignedCues, chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
++import { alignedCues, alignTextsHash, chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, matchesAlignFingerprint, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
+ import { markTts } from "./tts-cache";
+ 
+ const VOICE = "vieneu-Đức Trí";
+@@ -218,12 +218,13 @@ describe("finishKaggleTts", () => {
+ 
+   it("align=true + kernel có align.json → tải về dir/align.json", async () => {
+     const session = (await startKaggleTts({ ...request(), align: true }))!;
++    const envelope = { voice: VOICE, textsHash: "h", chunks: 1, cues: [{ start: 0, end: 1.2, text: "xin chào" }] };
+     kaggle.kernelOutput.mockResolvedValue({ files: [...outputFor(session.indices).files, { fileName: "align.json", url: "https://k/align" }], log: "" });
+-    kaggle.downloadTo.mockImplementation(async (url: string, file: string) => writeFile(file, url.endsWith("/align") ? JSON.stringify([{ start: 0, end: 1.2, text: "xin chào" }]) : "RIFF"));
++    kaggle.downloadTo.mockImplementation(async (url: string, file: string) => writeFile(file, url.endsWith("/align") ? JSON.stringify(envelope) : "RIFF"));
+ 
+     await finishKaggleTts({ ...request(), align: true, session });
+ 
+-    expect(await alignedCues(dir)).toEqual([{ start: 0, end: 1.2, text: "xin chào" }]);
++    expect(await alignedCues(dir)).toEqual(envelope);
+   });
+ 
+   it("align=true nhưng kernel không ghi align.json → không tạo file, alignedCues trả null", async () => {
+@@ -241,14 +242,40 @@ describe("alignedCues", () => {
+     expect(await alignedCues(dir)).toBeNull();
+   });
+ 
+-  it("file hỏng (không phải JSON mảng Cue) → null, không ném", async () => {
+-    await writeFile(path.join(dir, "align.json"), '{"not":"an array"}');
++  it("file hỏng (không phải envelope {voice,textsHash,chunks,cues}) → null, không ném", async () => {
++    await writeFile(path.join(dir, "align.json"), '{"not":"an envelope"}');
+     expect(await alignedCues(dir)).toBeNull();
++
++    await writeFile(path.join(dir, "align.json"), JSON.stringify([{ start: 0, end: 1, text: "mảng trần (định dạng cũ)" }]));
++    expect(await alignedCues(dir)).toBeNull();
++  });
++
++  it("file hợp lệ → trả đúng envelope (vân tay + cues)", async () => {
++    const envelope = { voice: VOICE, textsHash: "deadbeef", chunks: 2, cues: [{ start: 0, end: 1.5, text: "câu một" }, { start: 1.5, end: 3, text: "câu hai" }] };
++    await writeFile(path.join(dir, "align.json"), JSON.stringify(envelope));
++    expect(await alignedCues(dir)).toEqual(envelope);
++  });
++});
++
++describe("alignTextsHash / matchesAlignFingerprint", () => {
++  it("cùng danh sách văn bản (đúng thứ tự) → cùng khoá; đổi thứ tự/nội dung → khoá khác", () => {
++    expect(alignTextsHash(["a", "b"])).toBe(alignTextsHash(["a", "b"]));
++    expect(alignTextsHash(["a", "b"])).not.toBe(alignTextsHash(["b", "a"]));
++    expect(alignTextsHash(["a", "b"])).not.toBe(alignTextsHash(["a", "c"]));
++  });
++
++  it("khớp cả giọng + số đoạn + khoá văn bản → true", () => {
++    const chunkTexts = ["câu một", "câu hai"];
++    const file = { voice: VOICE, textsHash: alignTextsHash(chunkTexts), chunks: chunkTexts.length, cues: [] };
++    expect(matchesAlignFingerprint(file, { voice: VOICE, chunkTexts })).toBe(true);
+   });
+ 
+-  it("file hợp lệ → trả đúng danh sách Cue", async () => {
+-    const cues = [{ start: 0, end: 1.5, text: "câu một" }, { start: 1.5, end: 3, text: "câu hai" }];
+-    await writeFile(path.join(dir, "align.json"), JSON.stringify(cues));
+-    expect(await alignedCues(dir)).toEqual(cues);
++  it("sai giọng, thiếu đoạn (coverage), hoặc văn bản đổi (khoá lệch) → false; null → false", () => {
++    const chunkTexts = ["câu một", "câu hai"];
++    const file = { voice: VOICE, textsHash: alignTextsHash(chunkTexts), chunks: chunkTexts.length, cues: [] };
++    expect(matchesAlignFingerprint(file, { voice: "vieneu-Khác", chunkTexts })).toBe(false);
++    expect(matchesAlignFingerprint(file, { voice: VOICE, chunkTexts: [chunkTexts[0]] })).toBe(false);
++    expect(matchesAlignFingerprint(file, { voice: VOICE, chunkTexts: ["câu một", "câu khác"] })).toBe(false);
++    expect(matchesAlignFingerprint(null, { voice: VOICE, chunkTexts })).toBe(false);
+   });
+ });
+diff --git a/pipeline/tts-kaggle.ts b/pipeline/tts-kaggle.ts
+index 5e3e4a7..3d57e07 100644
+--- a/pipeline/tts-kaggle.ts
++++ b/pipeline/tts-kaggle.ts
+@@ -15,6 +15,11 @@ const ALIGN_FILE = "align.json";
+ 
+ export type TtsHost = "local" | "kaggle" | "kaggle-cpu";
+ 
++/** `WHISPER_ALIGN=1` (mặc định tắt) — chưa đo xong lệch thật (spike 2/12/2026, 2/2 kernel lỗi môi trường) nên giữ tắt. */
++export function whisperAlignEnabled(env: Record<string, string | undefined> = process.env): boolean {
++  return env.WHISPER_ALIGN === "1";
++}
++
+ /** `TTS_HOST` (biến repo): local (mặc định) | kaggle (GPU) | kaggle-cpu. Giá trị lạ → local. */
+ export function ttsHost(env: Record<string, string | undefined> = process.env): TtsHost {
+   const host = env.TTS_HOST?.trim().toLowerCase();
+@@ -225,13 +230,32 @@ async function downloadAlignFile(out: KaggleOutputFiles, dir: string): Promise<v
+   await downloadTo(remote.url, path.join(dir, ALIGN_FILE)).catch((e) => console.warn(`  ⚠ TTS Kaggle: tải align.json lỗi (${errorText(e)}) — giữ mốc silencedetect`));
+ }
+ 
+-/** Mốc phụ đề WhisperX đã tải về `dir/align.json` (căn theo giọng thật); thiếu/hỏng file → null, dùng mốc silencedetect hiện tại. */
+-export async function alignedCues(dir: string): Promise<Cue[] | null> {
++/**
++ * `align.json` kernel ghi ra: `cues` kèm "vân tay" (`voice` + `textsHash` + tổng số đoạn `chunks`) của ĐÚNG lượt
++ * đọc đã sinh ra nó — caller (`matchesAlignFingerprint`) phải so khớp với giọng/văn bản ĐANG đọc trước khi dùng,
++ * vì align.json cũ (giọng/văn bản khác, hoặc còn sót từ video khác dùng chung `dir`) áp vào sẽ ra mốc sai hẳn.
++ */
++export type AlignedCuesFile = { voice: string; textsHash: string; chunks: number; cues: Cue[] };
++
++/** Băm nội dung các đoạn theo ĐÚNG thứ tự đọc — PHẢI khớp thuật toán Python (`run_align`, `kaggle/vieneu/run.py`: `sha1("\n".join(texts))`). */
++export const alignTextsHash = (chunkTexts: string[]): string => createHash("sha1").update(chunkTexts.join("\n")).digest("hex");
++
++/**
++ * `align.json` chỉ dùng được khi: đúng giọng, đúng văn bản (băm khớp) VÀ phủ đủ mọi đoạn đã đọc (`chunks` khớp
++ * số đoạn hiện tại) — thiếu một đoạn cũng bỏ cả file, không dùng từng phần (lệch offset các đoạn sau).
++ */
++export function matchesAlignFingerprint(file: AlignedCuesFile | null, o: { voice: string; chunkTexts: string[] }): boolean {
++  if (!file) return false;
++  return file.voice === o.voice && file.chunks === o.chunkTexts.length && file.textsHash === alignTextsHash(o.chunkTexts);
++}
++
++/** Đọc thô `dir/align.json` (mốc WhisperX, §7.2); thiếu/hỏng file → null. KHÔNG tự kiểm vân tay — gọi `matchesAlignFingerprint`. */
++export async function alignedCues(dir: string): Promise<AlignedCuesFile | null> {
+   try {
+-    const raw = JSON.parse(await readFile(path.join(dir, ALIGN_FILE), "utf8")) as unknown;
+-    if (!Array.isArray(raw)) return null;
+-    const cues = raw.filter((c): c is Cue => typeof c?.start === "number" && typeof c?.end === "number" && typeof c?.text === "string");
+-    return cues.length ? cues : null;
++    const raw = JSON.parse(await readFile(path.join(dir, ALIGN_FILE), "utf8")) as Partial<AlignedCuesFile>;
++    if (typeof raw.voice !== "string" || typeof raw.textsHash !== "string" || typeof raw.chunks !== "number" || !Array.isArray(raw.cues)) return null;
++    const cues = raw.cues.filter((c): c is Cue => typeof c?.start === "number" && typeof c?.end === "number" && typeof c?.text === "string");
++    return cues.length ? { voice: raw.voice, textsHash: raw.textsHash, chunks: raw.chunks, cues } : null;
+   } catch {
+     return null;
+   }

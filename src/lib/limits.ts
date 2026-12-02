@@ -72,6 +72,9 @@ export const YT_COSTS = {
   commentInsert: 50,
   playlistItemsList: 1,
   videosList: 1,
+  channelsList: 1,
+  /** `search.list` — đắt hơn hẳn các lệnh đọc khác, chỉ dùng khi không còn cách rẻ hơn (tra channelId lần đầu). */
+  search: 100,
 } as const;
 export type YtOp = keyof typeof YT_COSTS;
 

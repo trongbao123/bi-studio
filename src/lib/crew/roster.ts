@@ -38,6 +38,16 @@ export type CrewRoleId =
 /** Phòng ban trong Studio (mục §10) mà vai thuộc về. */
 export type Department = "management" | "development" | "production" | "post" | "growth" | "engineering";
 
+/** Tên tiếng Việt của phòng ban — dùng ở lưới Nhân sự AI (`/studio/crew`) để nhóm thẻ theo phòng. */
+export const DEPARTMENT_LABEL: Record<Department, string> = {
+  management: "Quản lý",
+  development: "Phát triển nội dung",
+  production: "Sản xuất",
+  post: "Hậu kỳ",
+  growth: "Tăng trưởng",
+  engineering: "Kỹ thuật",
+};
+
 /** Vai nào đọc bài học của vai nào trong Sổ kinh nghiệm (§9) — hiện chỉ hỗ trợ đọc bài học của chính vai mình. */
 export type LessonScope = CrewRoleId;
 
@@ -69,10 +79,16 @@ export const ROSTER: CrewRole[] = [...ROSTER_FRONT, ...ROSTER_BACK];
 export const CREW_ROLE_IDS: CrewRoleId[] = ROSTER.map((role) => role.id);
 
 const ROSTER_BY_ID = new Map(ROSTER.map((role) => [role.id, role]));
+const CREW_ROLE_ID_SET = new Set<string>(CREW_ROLE_IDS);
 
 /** Hồ sơ đầy đủ của một vai — ném lỗi nếu id không có trong sổ nhân sự (lỗi lập trình, không phải input người dùng). */
 export function roleById(id: CrewRoleId): CrewRole {
   const role = ROSTER_BY_ID.get(id);
   if (!role) throw new Error(`Không có vai "${id}" trong sổ nhân sự.`);
   return role;
+}
+
+/** `value` có là id vai hợp lệ trong sổ nhân sự không — kiểm ở BIÊN nhận input ngoài (route params, server action) trước khi ép kiểu `CrewRoleId`, vì TypeScript không chặn được giá trị sai tới từ client lúc chạy thật. */
+export function isCrewRoleId(value: string): value is CrewRoleId {
+  return CREW_ROLE_ID_SET.has(value);
 }

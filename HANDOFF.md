@@ -1,6 +1,19 @@
 # HANDOFF — 2026-12-02 08:10 (đổi máy) — ĐOÀN PHIM AI đang làm dở
 
-**KHÔNG merge vào main.** Mọi việc ở nhánh `feat-CREW` (+ 4 nhánh phụ `crew-t17/18/19/21`), đã push lên origin.
+## Checkpoint 2026-12-02 08:36 (UTC+7)
+
+Claude dừng vì API 429 khi đang sửa Task 12 và 19 sau review.
+
+- **Task 12 — Đăng lai và Chờ duyệt.** Tiếp tục từ `feat-CREW` tại `21a03f7`. Review yêu cầu bổ sung nhãn hai trạng thái trong Studio, đưa video lịch sử đã duyệt qua bước tạo tiêu đề và ghi công, và loại video bị giữ khỏi phép tính tồn kho. Khôi phục [patch mã nguồn](docs/superpowers/sdd/2026-12-01-doan-phim-ai/wip/task-12-2026-12-02.patch) và [design brief](docs/superpowers/sdd/2026-12-01-doan-phim-ai/wip/task-12-crew-design.patch).
+- **Task 19 — WhisperX và phụ đề.** Tiếp tục từ `crew-t19` tại `d53eb27`. Vòng sửa đang xử lý cờ căn phụ đề mặc định tắt và cảnh báo khi dùng quá 70% GPU tuần. Kiểm tra việc nối phụ đề căn chỉnh cho chuyện đời. Khôi phục [patch mã nguồn](docs/superpowers/sdd/2026-12-01-doan-phim-ai/wip/task-19-2026-12-02.patch) và [script đo](docs/superpowers/sdd/2026-12-01-doan-phim-ai/wip/task-19-align-test.patch).
+- **Task 17 — Critic.** Vòng sửa 2 đã có trên `origin/crew-t17` tại `f5bc4de`, chờ review lại.
+- **Task 18 và 21.** Đã merge vào main tại `0b0ab98` và `0b0e340`. Claude báo 1.581 test pass sau hai merge. Task 21 cần cập nhật truy vấn Chờ duyệt khi tích hợp Task 12.
+
+Bốn patch đã được đối chiếu với hai worktree gốc. Khi khôi phục trên máy khác, lấy patch từ main, dùng checkout sạch tại commit nền tương ứng, chạy `git apply --check` rồi `git apply`. Hai worktree gốc đã có phần sửa này. Các mục 15, 20, 22, 22b và 23 vẫn theo dõi trong ledger bên dưới.
+
+
+**Đã merge vào main (08:20): Task 1–11, 11b, 13, 14, 16** (commit merge `80a0df8`, điểm `9bc9bed`). Phần còn lại ở nhánh `feat-CREW` (Task 12 chưa review) + 4 nhánh phụ `crew-t17/18/19/21` — đã push, tự push lại mỗi 5 phút tới ~11:15 nếu máy nhà còn bật. Khi làm tiếp: rebase/merge `main` vào các nhánh đó trước.
+**Lưu ý:** từ lần daily kế tiếp, pipeline trên main đã chạy Film Editor + QC máy + Gemini (nếu có key) + vòng sửa + Analyst. Migration `0012_crew` áp khi Vercel build. Chính sách đăng giữ như cũ cho tới khi merge Task 12 (video QC "approval/held" bị đặt status failed + Telegram — xem Task 11 interim).
 Spec: `docs/superpowers/specs/2026-12-01-doan-phim-ai-design.md` · Plan: `docs/superpowers/plans/2026-12-01-doan-phim-ai.md` (25 task, có Task 11b, 22b) ·
 Sổ theo dõi (ledger, mọi quyết định, lỗi review đã sửa, nợ minor): `docs/superpowers/sdd/2026-12-01-doan-phim-ai/progress.md` — ĐỌC TRƯỚC. Brief + report từng task cùng thư mục. Design brief devkit: `.devkit/design/CREW.md`.
 
@@ -15,7 +28,7 @@ Quy trình đang dùng: superpowers:subagent-driven-development + devkit (dk-bui
 ## Trạng thái task (08:10)
 | Task | Trạng thái | Ở đâu |
 |---|---|---|
-| 1–11, 11b, 13, 14, 16 | ✅ xong, review sạch | feat-CREW |
+| 1–11, 11b, 13, 14, 16 | ✅ xong, review sạch, **đã merge main** | main |
 | 12 đăng lai + Chờ duyệt | code xong `8f99b92`, **CHƯA review** | feat-CREW |
 | 17 Critic + Script Editor | đang vòng sửa 1 (Critical: đoạn lịch sử sửa không qua fact-check vẫn lưu; alignment đoạn; warning) — commit cuối `162c0e1` | crew-t17 |
 | 18 Research | sửa vòng 1 xong `e21c23b`, **CHƯA re-review** | crew-t18 |
@@ -58,8 +71,10 @@ Resume: `git pull` trên `main`. Mọi nhánh đã merge (trừ `spike/framepack
 | **GPU migration** (`2ecb520`) | Plan + số đo: `docs/superpowers/plans/2026-12-01-gpu-migration.md`. TTS VieNeu trên Kaggle (RTF 6,97×), dựng video dài torch+NVENC 2×T4 (~165 fps, 90' ≈ 20' GPU, SSIM 0,958), log `⏱` từng bước |
 | OpenRouter dự phòng viết truyện | Gemma 4 31B free (50 lượt/ngày), đã chèn vào `ai_routing.story` sau 2 route Claude |
 
-## Biến repo đang bật (rollback = xoá biến)
-`TTS_HOST=kaggle`, `RENDER_ENGINE=kaggle`, `RENDER_FALLBACK=local` (repo còn public → Kaggle lỗi thì dựng CPU như cũ). Khi chuyển private: xoá `RENDER_FALLBACK` (lỗi → video về queued).
+## Biến repo — ĐÃ TẮT LẠI 02/12 01:30 VN
+Đã xoá `TTS_HOST`, `RENDER_ENGINE` (chỉ còn `RENDER_FALLBACK=local`, vô hại khi không bật Kaggle). Lý do: lần chạy thật đầu (#20, run 46645694685) kernel dựng `mts-render-run-mx4scvuk` đứng **queued 60 phút không được cấp GPU** → lùi CPU → video 102' quá timeout 355'. Kernel thử tí hon `mts-spike-run-mx4z86wh` (chỉ in phần cứng) đẩy 17:34 UTC cũng **queued >55 phút**. Quota GPU còn dư (50'/30h, refresh 05/12), không có kernel nào đang chiếm slot. → Kaggle không cấp GPU cho tài khoản lúc đó (hàng đợi/hạn chế phía Kaggle), chưa rõ nguyên nhân.
+Trước khi bật lại: (1) kiểm kernel thử chạy được (`pnpm exec tsx --env-file=.env.local scripts/kaggle-spike.mts --only hardware`), (2) sửa render-kaggle/tts-kaggle: còn `queued` quá ~10 phút thì bỏ (lùi CPU sớm hoặc video về queued), đừng chờ 60 phút, (3) bật lại `TTS_HOST=kaggle`, `RENDER_ENGINE=kaggle`.
+Số đo #20: vẽ 80 ảnh Codex 97 phút (12:43→14:20 UTC) — phần tốn phút Actions lớn nhất sau khi dời dựng.
 
 ## Đang chạy lúc rời máy
 - Run 46645694685: video #20 (102') — LẦN CHẠY THẬT ĐẦU của TTS+dựng trên Kaggle. Đọc log `⏱` / "TTS Kaggle" để lấy số phút thật. Lần trước #20 chết timeout 355' ở bước ghép CPU.

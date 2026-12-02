@@ -1,25 +1,53 @@
 "use server";
 
-// Server Actions cho hàng "Chờ duyệt"/"Giữ lại" (spec §8.4, Task 12): chủ kênh bấm "Duyệt đăng"
-// (`approveVideo`) hoặc "Trả lại" (`returnVideo`) trên Studio cho video đang `awaiting_approval`/`held`.
-// Theo node_modules/next/dist/docs/01-app/02-guides/server-actions.md (AGENTS.md): action là một POST công
-// khai, nhận ID rồi tự tra DB (không nhận cả bản ghi từ client), xác thực trạng thái TRƯỚC khi đổi gì.
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
-import { videos, type VideoMeta, type VideoQc } from "@/db/schema";
-import type { ActionState } from "@/app/actions";
+import { appSettings, videos, type VideoMeta, type VideoQc } from "@/db/schema";
+import { normalizeRouteList } from "@/lib/ai/routing";
+import { CREW_OVERRIDES_KEY, loadCrewOverrides, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrides, type DesiredCrewOverride } from "@/lib/crew/overrides";
+import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { dispatchPublish } from "@/lib/story/videos";
 
-/** Bọc lỗi thành state để form hiện thông báo thay vì trang lỗi trắng (giống `src/app/actions.ts`). */
-async function attempt(run: () => Promise<string | void>): Promise<ActionState> {
-  try {
-    const ok = await run();
-    return { ok: ok ?? "Xong." };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
+/**
+ * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
+ * giá trị qua JSON từ client, kiểu TypeScript phía gọi không chặn được giá trị sai lúc chạy thật, phải tự kiểm.
+ */
+export type SaveCrewOverrideInput = { role: string } & DesiredCrewOverride;
+
+/**
+ * Lưu ghi đè chuỗi AI / bật-tắt một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
+ * `app_settings["crew_overrides"]`. Chỉ ghi phần THỰC SỰ khác mặc định sổ nhân sự (`pruneOverrideToChanges`) —
+ * gửi đúng mặc định không tạo ghi đè. `enabled` chỉ nhận cho vai `optional`; vai khác gửi `enabled` là lỗi
+ * input (không phải lỗi hạ tầng) nên trả trước khi vào `attempt`.
+ */
+export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): Promise<ActionState> {
+  if (!isCrewRoleId(override.role)) return { error: `Không có vai "${override.role}" trong sổ nhân sự.` };
+  const role = roleById(override.role);
+  if (override.enabled !== undefined && !role.optional) return { error: `Vai "${role.title}" không tuỳ chọn — không bật/tắt được.` };
+
+  return attempt(async () => {
+    const current = await loadCrewOverrides(true);
+    const normalizedModels = normalizeRouteList(override.models);
+    const pruned = pruneOverrideToChanges(role.id, { models: normalizedModels, enabled: override.enabled });
+
+    const merged: CrewOverrides = { ...current };
+    if (pruned.models !== undefined || pruned.enabled !== undefined) merged[role.id] = pruned;
+    else delete merged[role.id];
+
+    const normalizedOverrides = normalizeCrewOverrides(merged);
+    await db()
+      .insert(appSettings)
+      .values({ key: CREW_OVERRIDES_KEY, value: normalizedOverrides })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value: normalizedOverrides, updatedAt: new Date() } });
+    setCrewOverridesCache(normalizedOverrides);
+
+    revalidatePath(`/studio/crew/${role.id}`);
+    revalidatePath("/studio/crew");
+    return "Đã lưu.";
+  });
 }
 
 /** Status Studio cho người xem tay (§8.4) — `approveVideo`/`returnVideo` chỉ nhận video đang ở đây. */
