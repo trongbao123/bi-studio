@@ -2,6 +2,7 @@
 
 import { Activity, Archive, AudioLines, ChevronDown, ClipboardCheck, Clapperboard, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Menu, Network, NotebookPen, Server, Settings2, Sparkles, TrendingUp, TvMinimal, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
 type StudioDestination = { path: string; label: string; icon: LucideIcon; view?: string; kind?: string; hash?: string };
@@ -55,15 +56,19 @@ function CurrentStudioLinks() {
 }
 
 function StudioLinks(route: CurrentStudioRoute) {
+  const mobileMenu = useRef<HTMLDetailsElement>(null);
+  function closeMobileMenu() {
+    if (mobileMenu.current) mobileMenu.current.open = false;
+  }
   const items = (
     <nav aria-label="Studio" className="flex flex-col gap-2">
-      {STUDIO_GROUPS.map((group) => <StudioGroupMenu key={group.label} group={group} route={route} />)}
+      {STUDIO_GROUPS.map((group) => <StudioGroupMenu key={group.label} group={group} route={route} onNavigate={closeMobileMenu} />)}
     </nav>
   );
   return (
     <>
       <div className="hidden lg:block">{items}</div>
-      <details key={route.pathname + route.assetKind} className="relative lg:hidden">
+      <details ref={mobileMenu} className="relative lg:hidden">
         <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md border border-white/10 px-3 text-sm">
           <Menu className="size-4" aria-hidden="true" /> Menu Studio <ChevronDown className="size-3.5" aria-hidden="true" />
         </summary>
@@ -73,17 +78,17 @@ function StudioLinks(route: CurrentStudioRoute) {
   );
 }
 
-function StudioGroupMenu({ group, route }: { group: StudioGroup; route: CurrentStudioRoute }) {
+function StudioGroupMenu({ group, route, onNavigate }: { group: StudioGroup; route: CurrentStudioRoute; onNavigate: () => void }) {
   const { icon: GroupIcon, label, links } = group;
   return (
-    <details open>
-      <summary aria-label={label} title={label} className="group flex min-h-8 cursor-pointer list-none items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] font-semibold text-zinc-200 hover:bg-white/5 lg:[[data-collapsed=true]_&]:justify-center lg:[[data-collapsed=true]_&]:px-0">
+    <details open className="group/menu">
+      <summary aria-label={label} title={label} className="flex min-h-8 cursor-pointer list-none items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] font-semibold text-zinc-200 hover:bg-white/5 lg:[[data-collapsed=true]_&]:justify-center lg:[[data-collapsed=true]_&]:px-0">
         <GroupIcon className="size-4 shrink-0 text-indigo-300" aria-hidden="true" />
         <span className="flex-1 lg:[[data-collapsed=true]_&]:hidden">{label}</span>
-        <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted in-open:rotate-0 lg:[[data-collapsed=true]_&]:hidden" aria-hidden="true" />
+        <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted group-open/menu:rotate-0 lg:[[data-collapsed=true]_&]:hidden" aria-hidden="true" />
       </summary>
       <div className="flex flex-col gap-0.5">
-        {links.map((destination) => <StudioLink key={studioHref(destination)} destination={destination} route={route} />)}
+        {links.map((destination) => <StudioLink key={studioHref(destination)} destination={destination} route={route} onNavigate={onNavigate} />)}
       </div>
     </details>
   );
@@ -104,11 +109,11 @@ function studioDestinationActive(destination: StudioDestination, route: CurrentS
   return !kind || kind === route.assetKind;
 }
 
-function StudioLink({ destination, route }: { destination: StudioDestination; route: CurrentStudioRoute }) {
+function StudioLink({ destination, route, onNavigate }: { destination: StudioDestination; route: CurrentStudioRoute; onNavigate: () => void }) {
   const { label, icon: Icon } = destination;
   const active = studioDestinationActive(destination, route);
   return (
-    <Link href={studioHref(destination)} aria-label={label} title={label} aria-current={active ? "page" : undefined}
+    <Link href={studioHref(destination)} onNavigate={onNavigate} aria-label={label} title={label} aria-current={active ? "page" : undefined}
       className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 pl-7 text-[13px] font-medium transition-colors lg:min-h-8
         ${active ? "border-indigo-300/20 bg-indigo-400/15 text-white" : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
       <Icon aria-hidden="true" className="hidden size-4 shrink-0 text-indigo-300 lg:[[data-collapsed=true]_&]:block" />
