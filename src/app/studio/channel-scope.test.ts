@@ -1,14 +1,19 @@
 import { PgDialect } from "drizzle-orm/pg-core";
+import { createElement, type ReactNode } from "react";
+import { renderToReadableStream } from "react-dom/server";
 import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { cookie, videoCards, analyticsWhere } = vi.hoisted(() => ({
+const { connection, cookie, videoCards, analyticsWhere } = vi.hoisted(() => ({
+  connection: vi.fn(async () => {}),
   cookie: vi.fn(),
   videoCards: vi.fn(),
   analyticsWhere: vi.fn(),
 }));
 
-vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next/server", () => ({ connection }));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
+vi.mock("@/lib/cached", () => ({ cachedLimits: async () => [] }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("@/lib/studio", () => ({ videoCards }));
 vi.mock("@/lib/youtube-stats", () => ({ readStatsSnapshot: async () => ({ videos: {} }) }));
@@ -24,6 +29,7 @@ vi.mock("@/db", () => ({
 
 import AnalyticsPage from "./analytics/page";
 import PipelinePage from "./pipeline/page";
+import ResourcesPage from "./resources/page";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -31,16 +37,48 @@ beforeEach(() => {
   analyticsWhere.mockReturnValue({ orderBy: () => ({ limit: async () => [] }) });
 });
 
+async function renderRoute(page: ReactNode) {
+  const html = await renderToReadableStream(page);
+  await html.allReady;
+}
+
+const pipelineProps = {
+  searchParams: Promise.resolve({ q: " tập 2 ", page: "2" }),
+  params: Promise.resolve({}),
+};
+
+describe("Studio route streaming", () => {
+  it.each([
+    { route: "Analytics", open: () => AnalyticsPage() },
+    { route: "Resources", open: () => ResourcesPage() },
+    { route: "Pipeline", open: () => PipelinePage(pipelineProps) },
+  ])("defers $route request data until rendering the page", async ({ open }) => {
+    const page = await open();
+    expect(connection).not.toHaveBeenCalled();
+    const request = Promise.withResolvers<void>();
+    connection.mockImplementationOnce(() => request.promise);
+    const html = await renderToReadableStream(page);
+    try {
+      const shell = await html.getReader().read();
+      expect(new TextDecoder().decode(shell.value)).toContain("Đang tải");
+      expect(connection).toHaveBeenCalledOnce();
+    } finally {
+      request.resolve();
+      await html.allReady;
+    }
+  });
+});
+
 describe("Studio channel scope", () => {
   it.each(["lich-su", "chuyen-doi"])("passes selected channel %s to the production episode query", async (channel) => {
     cookie.mockReturnValue({ value: channel });
-    await PipelinePage({ searchParams: Promise.resolve({ q: " tập 2 ", page: "2" }), params: Promise.resolve({}) });
+    await renderRoute(await PipelinePage(pipelineProps));
     expect(videoCards).toHaveBeenCalledWith({ channel, q: "tập 2", offset: 30, limit: 31 });
   });
 
   it.each(["lich-su", "chuyen-doi"])("applies selected channel %s alongside publication conditions in Analytics", async (channel) => {
     cookie.mockReturnValue({ value: channel });
-    await AnalyticsPage();
+    await renderRoute(await AnalyticsPage());
     const statement = new PgDialect().sqlToQuery(analyticsWhere.mock.calls[0][0]);
     expect(statement.sql).toContain('"series"."channel" = $1');
     expect(statement.sql).toContain('"videos"."youtube_video_id" is not null');
@@ -49,7 +87,7 @@ describe("Studio channel scope", () => {
 
   it("excludes the hidden legacy channel when Analytics is set to all channels", async () => {
     cookie.mockReturnValue({ value: "all" });
-    await AnalyticsPage();
+    await renderRoute(await AnalyticsPage());
     const statement = new PgDialect().sqlToQuery(analyticsWhere.mock.calls[0][0]);
     expect(statement.sql).toContain('"series"."channel" not in ($1)');
     expect(statement.params).toEqual([...HIDDEN_CHANNELS]);

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { connection } from "next/server";
+import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
@@ -10,7 +11,19 @@ import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 const RECENT_EPISODE_LIMIT = 50;
 
 /** Đối chiếu từng bản đăng với số liệu đã đồng bộ theo YouTube ID. */
-export default async function StudioAnalyticsPage() {
+export default function StudioAnalyticsPage() {
+  return (
+    <section className="space-y-5">
+      <h1 className="text-2xl font-semibold">YouTube Analytics</h1>
+      <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
+      <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải số liệu YouTube…</p>}>
+        <PublishedEpisodeAnalytics />
+      </Suspense>
+    </section>
+  );
+}
+
+async function PublishedEpisodeAnalytics() {
   await connection();
   const channel = await viewChannel();
   const [stats, episodes] = await Promise.all([
@@ -23,31 +36,27 @@ export default async function StudioAnalyticsPage() {
       .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))
       .orderBy(desc(videos.id)).limit(RECENT_EPISODE_LIMIT),
   ]);
+  if (!episodes.length) return <p>Chưa có tập nào có liên kết YouTube.</p>;
+
   return (
-    <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">YouTube Analytics</h1>
-      <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
-      {episodes.length === 0 ? <p>Chưa có tập nào có liên kết YouTube.</p> : (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-white/5 text-muted"><tr>{["Dự án / tập", "Định dạng", "Lượt xem", "Đồng bộ"].map((label) => <th key={label} className="p-3">{label}</th>)}</tr></thead>
-            <tbody>{episodes.flatMap((episode) => {
-              const publications = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ["Short", episode.short]] as const;
-              return publications.map(([format, id]) => {
-                if (!id) return null;
-                const sample = stats.videos[id];
-                return (
-                  <tr key={episode.id + format} className="border-t border-border">
-                    <td className="p-3"><small className="block text-muted">{episode.project}</small><Link href={`/videos/${episode.id}`} className="hover:underline">{episode.title}</Link></td>
-                    <td className="p-3">{format}</td><td className="p-3 tabular-nums">{sample?.views.toLocaleString("vi-VN") ?? "Chưa đo"}</td>
-                    <td className="p-3">{sample ? new Date(sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "—"}</td>
-                  </tr>
-                );
-              });
-            })}</tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-white/5 text-muted"><tr>{["Dự án / tập", "Định dạng", "Lượt xem", "Đồng bộ"].map((label) => <th key={label} className="p-3">{label}</th>)}</tr></thead>
+        <tbody>{episodes.flatMap((episode) => {
+          const publications = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ["Short", episode.short]] as const;
+          return publications.map(([format, id]) => {
+            if (!id) return null;
+            const sample = stats.videos[id];
+            return (
+              <tr key={episode.id + format} className="border-t border-border">
+                <td className="p-3"><small className="block text-muted">{episode.project}</small><Link href={`/videos/${episode.id}`} className="hover:underline">{episode.title}</Link></td>
+                <td className="p-3">{format}</td><td className="p-3 tabular-nums">{sample?.views.toLocaleString("vi-VN") ?? "Chưa đo"}</td>
+                <td className="p-3">{sample ? new Date(sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "—"}</td>
+              </tr>
+            );
+          });
+        })}</tbody>
+      </table>
+    </div>
   );
 }
