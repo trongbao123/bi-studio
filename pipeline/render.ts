@@ -704,7 +704,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   musicGain?: number;
   duck?: boolean;
   /** Báo tiến độ cho màn flow: ảnh vẽ xong (lần đầu), tổng số shot, từng shot xong, việc ghép. */
-  on?: { image?: (i: number, file: string, model?: string) => Promise<void>; shots?: (n: number) => void; shot?: () => void; log?: (text: string) => void };
+  on?: { image?: (i: number, file: string, model?: string) => Promise<void>; imageFailure?: (index: number, error: unknown) => void; shots?: (n: number) => void; shot?: () => void; log?: (text: string) => void };
 }): Promise<{ out: string; appliedCrewClips?: ReadonlyMap<number, string> }> {
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
@@ -719,7 +719,10 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
         const imgOf = (j: number) => path.join(dir, `${name}-img-${j}.jpg`);
         const drawStart = Date.now();
         const prompt = withCrewLessons({ text: prompts[i].prompt, lessons: opts.imageLessons ?? "" });
-        const model = await drawSceneSafe({ i, total: prompts.length, prompt, imgOf, width: opts.imgW, height: opts.imgH, refs, log: on?.log });
+        const model = await drawSceneSafe({ i, total: prompts.length, prompt, imgOf, width: opts.imgW, height: opts.imgH, refs, log: on?.log }).catch((error: unknown) => {
+          on?.imageFailure?.(i, error);
+          throw error;
+        });
         drawWaitMs += Date.now() - drawStart;
         await on?.image?.(i, img, model);
       })());
@@ -1484,6 +1487,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   // chung ở cuối hàm đóng được (fail) mọi job còn "running" nếu lỗi rơi giữa hai bước start/done.
   const crewCtx: CrewJobCtx = { videoId, chapterId: v.chapterId, seriesId: c.seriesId, runUrl: runUrl ?? undefined };
   const openCrewJobs = new Map<CrewRoleId, CrewJobHandle>();
+  const failedLongImages = new Map<unknown, Set<number>>();
   const startCrewJob = async (role: CrewRoleId) => {
     const job = await recorder.start(role, crewCtx);
     openCrewJobs.set(role, job);
@@ -1783,7 +1787,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 
     // ── Vẽ ảnh + dựng video chạy đan xen: shot nào có ảnh là dựng luôn.
     track.start("images", { long: longScenes.length, ...(short ? { short: shortScenes.length } : {}) });
-    await startCrewJob("image-artist");
+    const imageArtist = await startCrewJob("image-artist");
+    if (runUrl && imageArtist.recordedId != null) {
+      track.set({ sceneMatrix: { runUrl, imageJobId: imageArtist.recordedId } });
+    }
     track.start("video");
     // AI vẽ thực sự đã dùng (Cloudflare, rồi DeepInfra khi hết quota…) — hiện trên node Vẽ ảnh và trang Hạn mức AI.
     const imageModels = new Set<string>();
@@ -1833,7 +1840,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
       music, sfx: generatedSfx?.file, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
-      on: hooks("long"), prepareCrew,
+      on: { ...hooks("long"), imageFailure: (index, error) => {
+        const indices = failedLongImages.get(error) ?? new Set<number>();
+        indices.add(index);
+        failedLongImages.set(error, indices);
+      } }, prepareCrew,
     });
 
     // Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, chỉ chuyện đời — lịch sử có đường riêng ở
@@ -2009,7 +2020,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   } catch (e) {
     // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
     // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.
-    for (const job of openCrewJobs.values()) await job.fail(e);
+    const failedIndices = failedLongImages.get(e);
+    const [failedIndex] = failedIndices?.size === 1 ? failedIndices : [];
+    for (const [role, job] of openCrewJobs) {
+      const output = role === "image-artist" && failedIndex !== undefined ? { sceneImageFailure: { v: 1, shotId: shotIdOf(failedIndex) } } : undefined;
+      await job.fail(e, output);
+    }
     openCrewJobs.clear();
     const msg = e instanceof Error ? e.message : String(e);
     // Hết quota thì trả về hàng đợi — job 3 tiếng/lần sẽ làm tiếp từ phần đã cache.

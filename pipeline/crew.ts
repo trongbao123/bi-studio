@@ -58,6 +58,11 @@ export class CrewJobHandle {
     private readonly id: number | null,
   ) {}
 
+  /** Return the audit ID only when the start was persisted. */
+  get recordedId(): number | null {
+    return this.id;
+  }
+
   private close(patch: Omit<Partial<CrewJob>, "finishedAt">): Promise<void> {
     if (this.id == null) return Promise.resolve();
     return updateCrewJob(this.dbClient, this.id, this.role, { ...patch, finishedAt: new Date() });
@@ -80,8 +85,12 @@ export class CrewJobHandle {
   }
 
   /** Vai lỗi giữa chừng (quota, crash) — ghi message lỗi vào `summary`. */
-  fail(err: unknown): Promise<void> {
-    return this.close({ status: "failed", summary: clampSummary(err instanceof Error ? err.message : String(err)) });
+  fail(err: unknown, output?: unknown): Promise<void> {
+    return this.close({
+      status: "failed",
+      summary: clampSummary(err instanceof Error ? err.message : String(err)),
+      output: output === undefined ? undefined : capOutput(output),
+    });
   }
 
   /** Vai bị bỏ qua có chủ đích (vd quota cạn, vai optional tắt) — ghi lý do vào `summary`. */

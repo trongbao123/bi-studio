@@ -2,9 +2,11 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { crewJobs, videos } from "@/db/schema";
+import { shotIdOf } from "@/lib/crew/edl";
+import { failedImageSceneLink, historyMatrixRows, sceneMatrixScope, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { normalizeProgress } from "@/lib/flow/progress";
 
@@ -29,18 +31,13 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   const [video, [record]] = await Promise.all([
     loadManualEditorVideo(id),
-    db().select({ progress: videos.progress }).from(videos).where(eq(videos.id, id)),
+    db().select({ progress: videos.progress, runUrl: videos.runUrl }).from(videos).where(eq(videos.id, id)),
   ]);
   if (!video || !record) notFound();
-  const progress = normalizeProgress(record.progress);
-  const clips = new Map(progress.i2v?.clips.filter(clip => Number.isInteger(clip?.scene)).map(clip => [clip.scene, clip]));
-  const scenes = progress.scenes?.long.filter(scene => Number.isInteger(scene?.i) && scene.i >= 0) ?? [];
+  const scope = sceneMatrixScope({ videoId: id, runUrl: record.runUrl, progress: record.progress });
+  const jobs = await sceneMatrixAttempts(scope);
+  const rows = runtimeRows({ channel: video.channel, rawProgress: record.progress, scope, jobs });
   const source = video.source;
-  const rows = scenes.map(scene => {
-    const clip = clips.get(scene.i);
-    return { id: String(scene.i + 1), cells: [typeof scene.text === "string" && scene.text.trim() ? DONE : UNKNOWN,
-      typeof scene.file === "string" && scene.file ? DONE : UNKNOWN, clipStatus(clip?.ok), UNKNOWN, UNKNOWN, UNKNOWN] };
-  });
   const exportedRows = source?.shots.map(shot => {
     const issue = video.qc?.sourceAssetId === source.assetId && video.qc.issues.find(issue => issue.shotIds?.includes(shot.id));
     const editor = `/studio/edit/${id}?asset=${source.assetId}&shot=${encodeURIComponent(shot.id)}`;
@@ -53,7 +50,7 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
     <header><h1 className="text-xl font-semibold">Ma trận phân cảnh</h1><p className="text-sm text-muted">{video.title}</p></header>
     {[{ title: "Tiến trình sản xuất", records: rows }, { title: `Bản dựng #${source?.assetId}`, records: exportedRows }].map(({ title, records }) => {
       if (!records.length) return null;
-      return <section key={title} className="overflow-x-auto rounded-lg border border-border"><h2 className="p-3 text-sm font-semibold">{title} · {records.length} cảnh</h2>
+      return <section key={title} className="overflow-x-auto rounded-lg border border-border bg-surface-1"><h2 className="p-3 text-sm font-semibold">{title} · {records.length} cảnh</h2>
         <table className="w-full text-center text-sm"><thead className="bg-white/5 text-muted"><tr>{COLUMNS.map(col => <th key={col} className="px-3 py-2">{col}</th>)}</tr></thead>
           <tbody>{records.map(row => <tr key={row.id} className="border-t border-border"><th className="p-2">{row.id}</th>{row.cells.map((cell, index) => <td key={COLUMNS[index+1]} className="px-2 py-1.5">{cell}</td>)}</tr>)}</tbody>
         </table></section>;
@@ -61,4 +58,52 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
     {!rows.length && !exportedRows.length && <p>Chưa ghi nhận dữ liệu theo từng cảnh cho bản dựng này.</p>}
     <p className="text-xs text-muted">✓ Đã ghi nhận · — Chưa có dữ liệu theo cảnh</p>
   </section>;
+}
+
+
+async function sceneMatrixAttempts(scope: SceneMatrixScope) {
+  const { videoId, runUrl, directorJobId, imageJobId } = scope;
+  const ids = [directorJobId, imageJobId].filter((jobId): jobId is number => jobId !== undefined);
+  if (!runUrl || !ids.length) return [];
+  return db().select({
+    id: crewJobs.id, role: crewJobs.role, status: crewJobs.status, videoId: crewJobs.videoId,
+    runUrl: crewJobs.runUrl, output: crewJobs.output,
+  }).from(crewJobs).where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.runUrl, runUrl), inArray(crewJobs.id, ids)));
+}
+
+type SceneRuntime = {
+  channel: string;
+  rawProgress: unknown;
+  scope: SceneMatrixScope;
+  jobs: Awaited<ReturnType<typeof sceneMatrixAttempts>>;
+};
+
+function runtimeRows({ channel, rawProgress, scope, jobs }: SceneRuntime) {
+  if (channel === "lich-su") {
+    const job = jobs.find(({ id }) => id === scope.directorJobId);
+    return historyMatrixRows({ scope, job }).map(({ shotId, script }) => ({
+      id: shotId,
+      cells: [script ? DONE : UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN],
+    }));
+  }
+
+  const progress = normalizeProgress(rawProgress);
+  const clips = new Map(progress.i2v?.clips.filter(clip => Number.isInteger(clip?.scene)).map(clip => [clip.scene, clip]));
+  const scenes = progress.scenes?.long.filter(scene => Number.isInteger(scene?.i) && scene.i >= 0) ?? [];
+  const job = jobs.find(({ id }) => id === scope.imageJobId);
+  return scenes.map((scene) => {
+    const shotId = shotIdOf(scene.i);
+    const failedLink = failedImageSceneLink({ scope, job, shotId });
+    const hasNarration = typeof scene.text === "string" && Boolean(scene.text.trim());
+    return { id: shotId, cells: [hasNarration ? DONE : UNKNOWN,
+      sceneImageCell({ failedLink, shotId, recorded: scene.file === `long-img-${scene.i}.jpg` }),
+      clipStatus(clips.get(scene.i)?.ok), UNKNOWN, UNKNOWN, UNKNOWN] };
+  });
+}
+
+function sceneImageCell({ failedLink, shotId, recorded }: { failedLink: string | null; shotId: string; recorded: boolean }) {
+  if (failedLink) return (
+    <Link href={failedLink} aria-label={`Mở lỗi Image Artist cảnh ${shotId}`} className="text-red-400 hover:underline">Lỗi ↗</Link>
+  );
+  return recorded ? DONE : UNKNOWN;
 }

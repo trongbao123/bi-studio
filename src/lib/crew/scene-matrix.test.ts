@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failedImageSceneLink, historyMatrixRows } from "./scene-matrix";
+import { failedImageSceneLink, historyMatrixRows, sceneMatrixScope } from "./scene-matrix";
 
 const runUrl = "https://github.com/example/studio/actions/runs/123";
 const failed = { id: 81, videoId: 7, role: "image-artist", status: "failed", runUrl, output: { sceneImageFailure: { v: 1, shotId: "s0002" } } } as const;
@@ -7,6 +7,12 @@ const current = { videoId: 7, runUrl, imageJobId: 81 };
 const director = { id: 14, videoId: 7, role: "director", status: "done", runUrl, output: { v: 1, start: [0, 3], end: [3, 9], kind: ["m", "a"], text: ["", "Recorded narration"] } } as const;
 
 describe("Scene Matrix evidence", () => {
+  it("rejects a stale progress marker and malformed attempt IDs before querying jobs", () => {
+    expect(sceneMatrixScope({ videoId: 7, runUrl, progress: { sceneMatrix: { runUrl: runUrl + "4", directorJobId: 14 } } }))
+      .toEqual({ videoId: 7, runUrl });
+    expect(sceneMatrixScope({ videoId: 7, runUrl, progress: { sceneMatrix: { runUrl, imageJobId: 81, directorJobId: "14" } } }))
+      .toEqual({ videoId: 7, runUrl, imageJobId: 81, directorJobId: undefined });
+  });
   it("links a failed image shot only to its recorded attempt in the current run", () => {
     expect(failedImageSceneLink({ scope: current, job: failed, shotId: "s0002" }))
       .toBe("/studio/crew?role=image-artist&tab=execution&run=81");

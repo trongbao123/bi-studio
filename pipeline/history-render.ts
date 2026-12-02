@@ -194,7 +194,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   const [before] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
   const returnNote = before?.meta?.qcReturn?.note;
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
-  await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+  await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, progress: { steps: {} }, updatedAt: new Date() }).where(eq(videos.id, videoId));
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
   const track = new Tracker(videoId);
   try {
@@ -408,6 +408,9 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
   // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
   await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: textProvider().lastModel, output: compactDirectorShots(shots, narration.cues) });
+  if (ctx.runUrl && directorJob.recordedId != null) {
+    track.set({ sceneMatrix: { runUrl: ctx.runUrl, directorJobId: directorJob.recordedId } });
+  }
   log(`Đạo diễn ${shots.length} cảnh`);
   track.log("agent", `Đạo diễn ${shots.length} cảnh`);
   track.finish("agent");

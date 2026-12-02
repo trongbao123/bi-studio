@@ -1,3 +1,4 @@
+import type { SceneMatrixSnapshot } from "@/lib/crew/scene-matrix";
 import type { NodeId, StepState } from "./model";
 
 /** Tiến độ pipeline ghi vào `videos.progress` — dùng chung cho pipeline (ghi) và màn flow (đọc). */
@@ -52,6 +53,7 @@ export function kaggleNow(p: VideoProgress | null | undefined): KaggleNow | null
 export type VideoProgress = {
   steps: Partial<Record<NodeId, StepProgress>>;
   scenes?: { long: Scene[]; short: Scene[] };
+  sceneMatrix?: SceneMatrixSnapshot;
   /** Prompt đã gửi AI (cắt ngắn) để xem lại trong inspector. */
   prompts?: { meta?: string; scenes?: string };
   /** Clip động (Kaggle) của video chương nội bộ. */

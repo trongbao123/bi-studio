@@ -209,7 +209,7 @@ function fakeRecorder() {
   const recorder = {
     start: vi.fn(async (role: string, ctx: CrewJobCtx) => {
       started.push({ role, ctx });
-      const handle = { done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
+      const handle = { recordedId: started.length, done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
       handles.set(role, handle);
       return handle;
     }),
@@ -237,7 +237,16 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
       drawArt: vi.fn(async () => fakeArt({ synthetic: true, model: "grok-2-image" })),
     };
 
-    await buildHistoryVideo({ videoId: 1, chapter: historyChapter, dir, track, recorder, renderers: r });
+    const setProgress = vi.spyOn(track, "set");
+    vi.stubEnv("GITHUB_SERVER_URL", "https://github.com");
+    vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
+    vi.stubEnv("GITHUB_RUN_ID", "123");
+    try {
+      await buildHistoryVideo({ videoId: 1, chapter: historyChapter, dir, track, recorder, renderers: r });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(setProgress).toHaveBeenCalledWith({ sceneMatrix: { runUrl: "https://github.com/example/studio/actions/runs/123", directorJobId: 1 } });
 
     expect(started.map((s) => s.role)).toEqual(expect.arrayContaining(["director", "voice", "archivist", "image-artist", "post-supervisor"]));
     expect(started.every((s) => s.ctx.videoId === 1 && s.ctx.chapterId === historyChapter.id)).toBe(true);

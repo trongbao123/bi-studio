@@ -103,6 +103,17 @@ describe("CrewJobHandle.done", () => {
   });
 });
 
+it("writes shot evidence on the original failed attempt", async () => {
+  const db = fakeDb(81);
+  const recorder = new CrewRecorder(() => db);
+  const handle = await recorder.start("image-artist", { videoId: 7 });
+  const output = { sceneImageFailure: { v: 1, shotId: "s0002" } };
+  expect(handle.recordedId).toBe(81);
+  await handle.fail(new Error("Image generation failed"), output);
+  const set = vi.mocked(db.update).mock.results[0].value.set;
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", output }));
+});
+
 describe("capOutput", () => {
   it("object nhỏ giữ nguyên", () => {
     const small = { shots: [1, 2, 3] };
