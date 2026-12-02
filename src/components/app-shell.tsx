@@ -35,6 +35,7 @@ function Breadcrumb() {
 function CurrentBreadcrumb() {
   const path = usePathname();
   const search = useSearchParams();
+  if (path === "/") return null;
   const crumbs = crumbsOf(path, search.get("kind"));
   return (
     <nav aria-label="Vị trí" className="flex min-w-0 items-center gap-1.5 text-sm">
