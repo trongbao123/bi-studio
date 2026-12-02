@@ -34,6 +34,14 @@ describe("findDrops", () => {
     for (const drop of drops) expect(drop.at).toBeGreaterThan(0.03 * seconds);
   });
 
+  it("requires a measured endpoint five percent later, including at the end of the curve", () => {
+    const point = (ratio: number, watch: number) => ({ ratio, watch, relative: 1 });
+    expect(findDrops([point(0.10, 0.9), point(0.80, 0.4)], 100)).toEqual([]);
+    expect(findDrops([point(0.98, 0.9), point(1, 0.4)], 100)).toEqual([]);
+    expect(findDrops([point(0.80, 0.1), point(0.15, 0.5), point(0.10, 0.9)], 100))
+      .toEqual([{ at: 10, drop: 0.4 }]);
+  });
+
   it("topN giới hạn số điểm rơi trả về", () => {
     const seconds = 1000;
     const drops = findDrops(retentionCurveDroppingAt(0.4, 0.1), seconds, 1);
