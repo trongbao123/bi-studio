@@ -66,10 +66,11 @@ export type HistoryAudioMix = {
   music?: MusicSegment[];
   drums?: number[];
   shouts?: number[];
+  generatedSfx?: string | null;
 };
 
 /** Lệnh ffmpeg trộn giọng + nhạc theo đoạn + trống + tiếng hô vào video đã dựng hình. */
-export function historyAudioArgs({ voice, video, shots, seconds, out, music: musicOverride, drums: drumsOverride, shouts: shoutsOverride }: HistoryAudioMix): string[] {
+export function historyAudioArgs({ voice, video, shots, seconds, out, music: musicOverride, drums: drumsOverride, shouts: shoutsOverride, generatedSfx }: HistoryAudioMix): string[] {
   const music = musicOverride ?? musicPlan(shots);
   const drums = drumsOverride ?? drumBeats(shots, seconds);
   const shouts = shoutsOverride ?? shoutBeats(shots, seconds);
@@ -77,6 +78,7 @@ export function historyAudioArgs({ voice, video, shots, seconds, out, music: mus
   music.forEach((segment) => inputs.push("-stream_loop", "-1", "-i", segment.file));
   drums.forEach(() => inputs.push("-f", "lavfi", "-i", drumSource()));
   shouts.forEach((_, i) => inputs.push("-f", "lavfi", "-i", shoutSource(i + 1)));
+  if (generatedSfx) inputs.push("-i", generatedSfx);
 
   const musicFrom = 2;
   const drumFrom = musicFrom + music.length;
@@ -97,6 +99,7 @@ export function historyAudioArgs({ voice, video, shots, seconds, out, music: mus
   drums.forEach((at, i) => graph.push(`[${drumFrom + i}:a]adelay=${delayMs(at)}|${delayMs(at)},volume=${DRUM_GAIN}[dr${i}]`));
   shouts.forEach((at, i) => graph.push(`[${shoutFrom + i}:a]adelay=${delayMs(at)}|${delayMs(at)},volume=${SHOUT_GAIN}[sh${i}]`));
   const beats = [...drums.map((_, i) => `[dr${i}]`), ...shouts.map((_, i) => `[sh${i}]`)];
+  if (generatedSfx) beats.push(`[${shoutFrom + shouts.length}:a]`);
   const beatsLabel = beats.length ? "[beats]" : "";
   if (beats.length) graph.push(`${beats.join("")}amix=inputs=${beats.length}:normalize=0${beatsLabel}`);
   // Nhạc hạ xuống khi người dẫn nói, rồi lên lại.

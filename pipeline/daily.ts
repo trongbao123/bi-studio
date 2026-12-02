@@ -22,6 +22,7 @@ import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay
 import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
+import { warmSfxRelease } from "./sfx-release";
 
 /** Số chương chờ duyệt tối đa khi không tự duyệt — tránh viết dồn khi người dùng chưa kịp đọc. */
 const MAX_PENDING = 3;
@@ -432,6 +433,7 @@ async function main() {
   await import("./schedule").then((x) => x.rotateSchedule()).catch((e) => console.warn("⚠ Xếp lịch xoay vòng lỗi:", e instanceof Error ? e.message : e));
   // Chủ kênh 18/11/2026: NGƯNG Short (lên view nhanh nhưng ăn hết view video dài) — không bù Short, không cắt cảnh làm Short.
   // Bật lại: gọi lại short-backfill.backfillEpisodeShorts() và clips.makeSceneClips() ở đây + bật makeShort của bộ truyện.
+  await warmSfxRelease().catch((e) => console.warn("⚠ Producer: kho hiệu ứng:", e instanceof Error ? e.message : e));
   await chainNextRun();
   if (failures.length) {
     await notify(`❌ <b>Job tự động có lỗi</b>\n${escapeHtml(failures.join("\n").slice(0, 800))}`);
