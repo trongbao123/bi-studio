@@ -20,6 +20,7 @@ WORK = "/kaggle/working"
 VIENEU_PIN = "vieneu==3.8.5"  # đúng bản .github/actions/setup-vieneu
 OUT_RATE = 24000
 SRC_RATE = 48000
+ALIGN_LANGUAGE = "vi"  # WhisperX căn phụ đề theo giọng thật (§7.2) — jobs.json có "align": true mới chạy bước này.
 
 
 def log(text: str) -> None:
@@ -45,6 +46,54 @@ def to_24k_mono(audio: np.ndarray) -> np.ndarray:
     except ImportError:
         even = audio[: len(audio) // 2 * 2]
         return even.reshape(-1, 2).mean(axis=1).astype(np.float32)
+
+
+def align_chunk(model_a, metadata, device: str, wav_path: str, text: str, offset: float) -> list[dict]:
+    """1 đoạn đã đọc → mốc (start/end/text) của WhisperX, dồn theo `offset` (giây đã đọc trước đó) để ghép liền mạch cả chương."""
+    import whisperx
+
+    audio = whisperx.load_audio(wav_path)
+    segment = {"text": text, "start": 0.0, "end": len(audio) / whisperx.audio.SAMPLE_RATE}
+    aligned = whisperx.align([segment], model_a, metadata, audio, device, return_char_alignments=False)
+    return [
+        {"start": round(s["start"] + offset, 3), "end": round(s["end"] + offset, 3), "text": s["text"].strip()}
+        for s in aligned["segments"]
+        if s.get("text", "").strip()
+    ]
+
+
+def run_align(jobs: dict, results: dict) -> None:
+    """Căn mốc phụ đề cho mọi đoạn đã đọc thành công, ghi `align.json` (danh sách Cue) — lỗi ở bước này chỉ bỏ qua,
+    không chặn kernel: thiếu align.json thì phía Node (alignedCues) giữ mốc silencedetect hiện tại."""
+    try:
+        import whisperx
+    except ImportError:
+        log("MTS_ALIGN_SKIP whisperx chưa cài — giữ mốc silencedetect")
+        return
+    device = "cuda" if jobs.get("device", "cuda") == "cuda" else "cpu"
+    try:
+        model_a, metadata = whisperx.load_align_model(language_code=ALIGN_LANGUAGE, device=device)
+    except Exception as e:  # noqa: BLE001 — model căn không nạp được thì bỏ cả bước, không chặn kernel TTS
+        log(f"MTS_ALIGN_SKIP không nạp được model căn: {type(e).__name__}: {e}")
+        return
+    by_i = {r["i"]: r for r in results["items"]}
+    cues: list[dict] = []
+    offset = 0.0
+    for item in jobs["items"]:
+        result = by_i.get(item["i"])
+        if not result or not result["ok"]:
+            continue
+        wav_path = os.path.join(WORK, f"tts-{item['i']:03d}.wav")
+        try:
+            cues.extend(align_chunk(model_a, metadata, device, wav_path, item["text"], offset))
+        except Exception as e:  # noqa: BLE001 — một đoạn căn lỗi không bỏ cả chương, các đoạn khác vẫn vào align.json
+            log(f"MTS_ALIGN_SKIP đoạn {item['i']}: {type(e).__name__}: {e}")
+        offset += result["audio_s"]
+    if not cues:
+        log("MTS_ALIGN_SKIP không có mốc nào")
+        return
+    json.dump(cues, open(os.path.join(WORK, "align.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    log(f"MTS_ALIGN ok cues={len(cues)}")
 
 
 def main() -> None:
@@ -87,6 +136,8 @@ def main() -> None:
         log(f"MTS_TTS i={i} ok={ok} sec={seconds:.1f} audio={audio_s:.1f}")
         json.dump(results, open(os.path.join(WORK, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     log(f"Xong {sum(1 for r in results['items'] if r['ok'])}/{len(results['items'])} đoạn, tổng {time.time() - t0:.1f}s")
+    if jobs.get("align"):
+        run_align(jobs, results)
 
 
 if __name__ == "__main__":

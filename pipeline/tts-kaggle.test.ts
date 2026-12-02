@@ -18,7 +18,7 @@ vi.mock("./kaggle", () => ({ ...kaggle, kaggleAuth: () => ({ username: "u", toke
 const probe = vi.hoisted(() => ({ duration: vi.fn() }));
 vi.mock("./ffmpeg", () => probe);
 
-import { chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
+import { alignedCues, chunksOf, estimateGpuMinutes, finishKaggleTts, kaggleTtsEngine, kernelTimeoutMinutes, plausibleSeconds, prefetchKaggleTts, quotaAllows, startKaggleTts, ttsHost } from "./tts-kaggle";
 import { markTts } from "./tts-cache";
 
 const VOICE = "vieneu-Đức Trí";
@@ -214,5 +214,41 @@ describe("finishKaggleTts", () => {
     const [a, b] = await Promise.all([prefetch.join(), prefetch.join()]);
     expect(a).toBe(b);
     expect(kaggle.waitKernel).toHaveBeenCalledTimes(1);
+  });
+
+  it("align=true + kernel có align.json → tải về dir/align.json", async () => {
+    const session = (await startKaggleTts({ ...request(), align: true }))!;
+    kaggle.kernelOutput.mockResolvedValue({ files: [...outputFor(session.indices).files, { fileName: "align.json", url: "https://k/align" }], log: "" });
+    kaggle.downloadTo.mockImplementation(async (url: string, file: string) => writeFile(file, url.endsWith("/align") ? JSON.stringify([{ start: 0, end: 1.2, text: "xin chào" }]) : "RIFF"));
+
+    await finishKaggleTts({ ...request(), align: true, session });
+
+    expect(await alignedCues(dir)).toEqual([{ start: 0, end: 1.2, text: "xin chào" }]);
+  });
+
+  it("align=true nhưng kernel không ghi align.json → không tạo file, alignedCues trả null", async () => {
+    const session = (await startKaggleTts({ ...request(), align: true }))!;
+    kaggle.kernelOutput.mockResolvedValue(outputFor(session.indices));
+
+    await finishKaggleTts({ ...request(), align: true, session });
+
+    expect(await alignedCues(dir)).toBeNull();
+  });
+});
+
+describe("alignedCues", () => {
+  it("thiếu file align.json → null (giữ mốc silencedetect)", async () => {
+    expect(await alignedCues(dir)).toBeNull();
+  });
+
+  it("file hỏng (không phải JSON mảng Cue) → null, không ném", async () => {
+    await writeFile(path.join(dir, "align.json"), '{"not":"an array"}');
+    expect(await alignedCues(dir)).toBeNull();
+  });
+
+  it("file hợp lệ → trả đúng danh sách Cue", async () => {
+    const cues = [{ start: 0, end: 1.5, text: "câu một" }, { start: 1.5, end: 3, text: "câu hai" }];
+    await writeFile(path.join(dir, "align.json"), JSON.stringify(cues));
+    expect(await alignedCues(dir)).toEqual(cues);
   });
 });

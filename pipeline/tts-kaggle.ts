@@ -6,8 +6,12 @@ import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs
 import path from "node:path";
 import { duration } from "./ffmpeg";
 import { gpuMinutes } from "./i2v-plan";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, recordGpuUsage, waitKernel } from "./kaggle";
 import { markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
+import type { Cue } from "./text";
+
+/** Tên file `align.json` mà kernel ghi khi `align=1` trong jobs.json (WhisperX chạy chung kernel TTS, §7.2). */
+const ALIGN_FILE = "align.json";
 
 export type TtsHost = "local" | "kaggle" | "kaggle-cpu";
 
@@ -65,6 +69,8 @@ export type KaggleTtsRequest = {
   /** Tên giọng VieNeu (vd "Đức Trí"). */
   narrator: string;
   gpu: boolean;
+  /** WhisperX căn mốc phụ đề theo giọng thật, chạy chung kernel TTS (không tốn kernel GPU mới); mặc định false. */
+  align?: boolean;
 };
 
 type Chunk = { index: number; text: string; file: string };
@@ -167,7 +173,7 @@ export async function startKaggleTts(o: KaggleTtsRequest): Promise<KaggleTtsSess
     datasetSlug = `mts-tts-data-${stamp.toString(36)}`;
     const kernelSlug = `mts-tts-run-${stamp.toString(36)}`;
     const jobsFile = path.join(o.dir, `kaggle-tts-jobs-${stamp}.json`);
-    await writeFile(jobsFile, JSON.stringify({ device: o.gpu ? "cuda" : "cpu", voice: o.narrator, items: missing.map((c) => ({ i: c.index, text: c.text })) }));
+    await writeFile(jobsFile, JSON.stringify({ device: o.gpu ? "cuda" : "cpu", voice: o.narrator, align: !!o.align, items: missing.map((c) => ({ i: c.index, text: c.text })) }));
     console.log(`● TTS Kaggle ${o.gpu ? "GPU" : "CPU"}: đẩy ${missing.length}/${all.length} đoạn (${chars} ký tự)`);
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }, { name: "tts_vieneu.py", path: WORKER_SCRIPT }] });
     const timeoutMinutes = kernelTimeoutMinutes(chars, o.gpu);
@@ -198,17 +204,37 @@ async function installChunk(chunk: Chunk, url: string): Promise<boolean> {
   }
 }
 
-type DownloadRequest = { auth: KaggleAuth; session: KaggleTtsSession; chunks: Chunk[] };
+type KaggleOutputFiles = { files: { fileName: string; url: string }[] };
+
+type DownloadRequest = { session: KaggleTtsSession; chunks: Chunk[]; out: KaggleOutputFiles };
 
 async function downloadChunks(o: DownloadRequest): Promise<number> {
-  const out = await kernelOutput(o.auth, o.session.kernelSlug);
   const wanted = new Map(o.chunks.filter((c) => o.session.indices.includes(c.index)).map((c) => [remoteChunkName(c.index), c]));
   let downloaded = 0;
-  for (const remote of out.files) {
+  for (const remote of o.out.files) {
     const chunk = wanted.get(path.basename(remote.fileName));
     if (chunk && (await installChunk(chunk, remote.url))) downloaded++;
   }
   return downloaded;
+}
+
+/** Tải `align.json` (mốc WhisperX) về `dir` nếu kernel có ghi ra — không bắt buộc, thiếu thì bỏ qua lặng lẽ. */
+async function downloadAlignFile(out: KaggleOutputFiles, dir: string): Promise<void> {
+  const remote = out.files.find((f) => f.fileName === ALIGN_FILE);
+  if (!remote) return;
+  await downloadTo(remote.url, path.join(dir, ALIGN_FILE)).catch((e) => console.warn(`  ⚠ TTS Kaggle: tải align.json lỗi (${errorText(e)}) — giữ mốc silencedetect`));
+}
+
+/** Mốc phụ đề WhisperX đã tải về `dir/align.json` (căn theo giọng thật); thiếu/hỏng file → null, dùng mốc silencedetect hiện tại. */
+export async function alignedCues(dir: string): Promise<Cue[] | null> {
+  try {
+    const raw = JSON.parse(await readFile(path.join(dir, ALIGN_FILE), "utf8")) as unknown;
+    if (!Array.isArray(raw)) return null;
+    const cues = raw.filter((c): c is Cue => typeof c?.start === "number" && typeof c?.end === "number" && typeof c?.text === "string");
+    return cues.length ? cues : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Chờ kernel xong, tải các đoạn đã đọc về cache, ghi giờ GPU. Không ném: thiếu đoạn nào thì narrate() đọc local đoạn đó. */
@@ -222,7 +248,9 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
     const waited = await waitKernel(auth, session.kernelSlug, { deadline });
     if (waited.phase === "timeout") return outcome(0, 0, `Kaggle quá hạn chờ (${session.timeoutMinutes} phút)`);
     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
-    const downloaded = await downloadChunks({ auth, session, chunks: chunksOf(o) });
+    const out = await kernelOutput(auth, session.kernelSlug);
+    const downloaded = await downloadChunks({ session, chunks: chunksOf(o), out });
+    if (o.align) await downloadAlignFile(out, o.dir);
     if (session.gpu) await recordGpuUsage(gpuSeconds);
     await writeSession(o.dir, { ...session, state: "done" });
     await deleteDataset(auth, session.datasetSlug);
