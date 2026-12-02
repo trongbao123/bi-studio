@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { executionElapsedMs, inspectorHref, inspectorWidth, parseInspectorSelection, workflowRunLink } from "./workforce-inspector-model";
+import { executionElapsedMs, inspectorHref, inspectorWidth, parseInspectorSelection, timelineHref, workflowRunLink, workforceEntryHref } from "./workforce-inspector-model";
 
 describe("Workforce inspector", () => {
+  it("opens current runs first while leaving the exact issue separately addressable", () => {
+    const query = new URLSearchParams("role=critic&run=14&view=table&q=Writer&status=active");
+    const row = { id: "writer" as const, currentJob: { id: 12 }, issueRunId: 11 };
+    expect(workforceEntryHref(query, row)).toBe("/studio/crew?role=writer&view=table&q=Writer&status=active&tab=execution&run=12");
+    expect(inspectorHref(query, { role: "writer", tab: "execution", runId: 11 })).toBe("/studio/crew?role=writer&view=table&q=Writer&status=active&tab=execution&run=11");
+    expect(workforceEntryHref(query, { id: "writer", issueRunId: 11 })).toContain("run=11");
+    expect(workforceEntryHref(query, { id: "writer" })).not.toContain("run=");
+  });
+
+  it("links the five editing roles only when the video exists", () => {
+    for (const role of ["film-editor", "motion", "sound", "colorist", "subtitles"] as const) {
+      expect(timelineHref(role, 1300)).toBe("/studio/edit/1300");
+    }
+    expect(timelineHref("writer", 1300)).toBeNull();
+    expect(timelineHref("motion", null)).toBeNull();
+  });
+
   it("preserves the matrix refinements when closing inspector and clearing its attempt selection", () => {
     const query = new URLSearchParams("role=writer&tab=logs&run=83&search=Claude&sort=state&view=org");
     expect(inspectorHref(query, { close: true })).toBe("/studio/crew?search=Claude&sort=state&view=org");
