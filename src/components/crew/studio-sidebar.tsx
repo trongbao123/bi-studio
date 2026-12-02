@@ -10,7 +10,10 @@ const SIDEBAR_KEY = "studio.sidebar.collapsed";
 export function StudioSidebar({ children, pause }: { children: ReactNode; pause: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
-    try { setCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1"); } catch { /* Storage is optional. */ }
+    const restore = requestAnimationFrame(() => {
+      try { setCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1"); } catch { /* Storage is optional. */ }
+    });
+    return () => cancelAnimationFrame(restore);
   }, []);
   function toggleSidebar() {
     setCollapsed(!collapsed);
