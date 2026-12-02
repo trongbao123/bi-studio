@@ -3,9 +3,9 @@
 // đã dựng — ghép, soát QC máy + QC AI, vá EDL + dựng lại đúng shot lỗi (`runQcAndRevise`), rồi cất vào release.
 import { rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos, type VideoQc } from "@/db/schema";
+import { videos, type VideoMeta, type VideoQc } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { lessonsFor } from "@/lib/crew/lessons";
 import { notify } from "@/lib/notify";
@@ -46,22 +46,25 @@ const BYTES_PER_MB = 1_000_000;
 const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 
 /** Đầu vào `keepVideo` — gộp quyết định/điểm QC (`qc`, lưu `videos.qc` §8.4) với file/thời lượng/dòng tóm tắt lỗi. */
-export type KeepVideoInput = { videoId: number; file: string; seconds: number; problems: string[]; decision: QcDecision; qc: VideoQc };
+export type KeepVideoInput = { videoId: number; file: string; seconds: number; problems: string[]; decision: QcDecision; qc: VideoQc; credits: NonNullable<VideoMeta["historyCredits"]> };
 
 /**
  * Cất video vừa dựng: đẩy file lên release của video rồi ghi lại vào DB. KHÔNG cất thì file nằm trong
  * thư mục tạm của máy chạy job và mất sạch lúc job kết thúc — đúng chuyện đã xảy ra với video #91.
- * Cất cả khi QC trượt, để chủ kênh còn xem tận mắt hỏng ở đâu — status theo `qcDecisionStatus` (§8.4, dùng
- * chung 2 kênh): `publish` → `ready`, còn lại → `awaiting_approval`/`held` thật (thay "failed" tạm Task 11).
+ * QC giữ lại thì chốt held. Video đạt QC giữ trạng thái dựng đến khi hoàn tất ghi công và ảnh bìa.
  */
-async function keepVideo({ videoId, file, seconds, problems, decision, qc }: KeepVideoInput) {
+async function keepVideo({ videoId, file, seconds, problems, decision, qc, credits }: KeepVideoInput) {
   const releaseId = await ensureRelease(videoId, true);
   // Quá 2 GiB thì GitHub từ chối → nén lại trước; vẫn đẩy lên với tên long.mp4 (publish đọc tên này).
   await uploadAsset(videoId, releaseId, await fitForRelease(file, seconds), "long.mp4");
+  const status = qcDecisionStatus(decision);
+  const pending = status !== "held";
+  const finishMeta = { historyCredits: credits, historyFinishPending: pending };
   await db()
     .update(videos)
     .set({
-      status: qcDecisionStatus(decision),
+      status: pending ? "rendering" : status,
+      meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
       durationSec: Math.round(seconds),
       error: problems.length ? problems.join("\n").slice(0, 2000) : null,
       qc,
@@ -265,7 +268,11 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     const problems = qcKeptProblems(summary);
     const qc: VideoQc = { score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion, aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues };
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
-    await keepVideo({ videoId, file: revision.file, seconds: measured, problems, decision: revision.decision, qc });
+    const credits = {
+      images: dedupeArtImages(images).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
+      musicFiles: [...new Set(musicPlanFromEdl(edl, narration.seconds).map((segment) => segment.file))],
+    };
+    await keepVideo({ videoId, file: revision.file, seconds: measured, problems, decision: revision.decision, qc, credits });
     const coverageWarning = qcCoverageWarning(videoId, revision.aiCoverage);
     if (coverageWarning) await notify(coverageWarning);
     const heldOrRejectWarning = qcHeldOrRejectWarning(videoId, summary);

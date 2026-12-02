@@ -104,14 +104,14 @@ async function requeueStuck() {
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`));
+    .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`));
   const ids = rendering.filter((v) => isRenderStuck(isHistoryStory(v), v.updatedAt)).map((v) => v.id);
   if (!ids.length) return;
   // Chốt lại điều kiện "còn đang render" trong chính câu UPDATE — giữa lúc SELECT và UPDATE, job kia có thể vừa xong.
   const stuck = await db()
     .update(videos)
     .set({ status: "queued", updatedAt: new Date() })
-    .where(and(inArray(videos.id, ids), eq(videos.status, "rendering")))
+    .where(and(inArray(videos.id, ids), eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`))
     .returning({ id: videos.id });
   for (const v of stuck) console.log(`↻ Video #${v.id} kẹt "đang render" — xếp hàng render lại`);
 }
@@ -264,7 +264,8 @@ async function dispatchHistoryJobs() {
     // kênh — nhắc Telegram để họ vào Studio duyệt/trả lại, kho mới trống ra cho job tự động làm tiếp.
     const reminder = awaitingApprovalReminder(s.title, countAwaitingApproval(rows));
     if (reminder) await notify(reminder);
-    if (!shouldDispatchHistoryAuto(backlog)) {
+    const hasHistoryToFinish = rows.some((video) => video.status === "rendering" && video.meta?.historyFinishPending);
+    if (!hasHistoryToFinish && !shouldDispatchHistoryAuto(backlog)) {
       console.log(`  ${s.title}: đủ kho (${backlog}/${HISTORY_BUFFER}) — chưa dispatch thêm`);
       continue;
     }

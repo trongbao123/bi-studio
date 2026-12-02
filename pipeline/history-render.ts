@@ -189,9 +189,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   if (!chapter.dossier) throw new Error(`Chương #${chapter.id} chưa gom hồ sơ tư liệu`);
   const dir = path.resolve(".render", `history-${videoId}`);
   await mkdir(dir, { recursive: true });
-  // Chủ kênh "Trả lại" (returnVideo, Task 12): ghi chú đi kèm chỉ dùng MỘT lần. CHỈ đọc ở đây — xoá SAU khi
-  // vòng sửa đã chạy xong (review round 1 minor: xoá trước khi dựng thì job chết giữa chừng (mạng, hết quota,
-  // crash máy chạy nhiều giờ) mất luôn ghi chú, video về lại `queued` mà không còn lý do bị trả).
+  // Ghi chú được giữ tới khi kết quả QC và file đã được lưu cho cùng lượt dựng.
   const [before] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
   const returnNote = before?.meta?.qcReturn?.note;
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
@@ -199,24 +197,11 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
   const track = new Tracker(videoId);
   try {
-    const made = await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
-    if (returnNote) await clearQcReturnNote(videoId);
-    return made;
+    return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
   } catch (e) {
     await track.fail(e instanceof Error ? e.message : String(e));
     throw e;
   }
-}
-
-/** Xoá `meta.qcReturn` SAU khi vòng sửa đã đọc xong ghi chú (xem TSDoc `renderHistoryVideo`) — đọc lại `meta`
- * tại chỗ (không dùng bản đọc trước khi render) vì `assembleHistoryVideo`/`resolveHistoryMeta` có thể đã ghi
- * `meta` mới trong lúc dựng (vd `historyCredits`), xoá đè lên bản cũ sẽ mất dữ liệu đó. */
-async function clearQcReturnNote(videoId: number): Promise<void> {
-  const [row] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
-  if (!row?.meta?.qcReturn) return;
-  const rest = { ...row.meta };
-  delete rest.qcReturn;
-  await db().update(videos).set({ meta: rest }).where(eq(videos.id, videoId));
 }
 
 type ChapterRow = NonNullable<Awaited<ReturnType<typeof loadHistoryChapter>>>;

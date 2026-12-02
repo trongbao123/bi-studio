@@ -1,5 +1,44 @@
-import { describe, expect, it } from "vitest";
-import { saveCrewOverrideAction } from "./actions";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { VideoQc } from "@/db/schema";
+import { HISTORY_GENRE } from "@/lib/story/history";
+import { autoPublishEligible } from "@/../pipeline/youtube";
+import { approveVideo, returnVideo, saveCrewOverrideAction } from "./actions";
+
+const mocks = vi.hoisted(() => ({
+  selectRows: vi.fn(),
+  set: vi.fn(),
+  returning: vi.fn(),
+  dispatchPublish: vi.fn(),
+}));
+
+vi.mock("@/db", () => ({
+  db: () => {
+    const selection = { from: () => selection, innerJoin: () => selection, where: mocks.selectRows };
+    return {
+      select: () => selection,
+      update: () => ({
+        set: (values: unknown) => {
+          mocks.set(values);
+          return { where: () => ({ returning: mocks.returning }) };
+        },
+      }),
+    };
+  },
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/story/videos", async (load) => ({
+  ...await load<typeof import("@/lib/story/videos")>(),
+  dispatchPublish: mocks.dispatchPublish,
+}));
+vi.mock("@/lib/youtube", async (load) => ({
+  ...await load<typeof import("@/lib/youtube")>(),
+  getYoutubeAuth: vi.fn(async () => ({ refreshToken: "test" })),
+}));
+
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe("saveCrewOverrideAction", () => {
   it("role không có trong sổ nhân sự → lỗi input, không chạm DB", async () => {
@@ -16,5 +55,39 @@ describe("saveCrewOverrideAction", () => {
     const result = await saveCrewOverrideAction({ role: "video-artist", models: [], enabled: true });
     expect(result.error).not.toContain("không tuỳ chọn");
     expect(result.error).not.toContain("Không có vai");
+  });
+});
+
+describe("Studio duyệt đăng và trả lại", () => {
+  it("không dispatch video lịch sử còn đang hoàn tất dù đã có long.mp4", async () => {
+    mocks.selectRows.mockResolvedValue([{
+      genre: HISTORY_GENRE,
+      qc: null,
+      assets: { "long.mp4": 21, "thumbnail.jpg": 22 },
+      meta: { title: "Đề tài", description: "Mô tả", historyFinishPending: true, historyCredits: { images: [], musicFiles: ["score.mp3"] } },
+    }]);
+
+    expect((await approveVideo(1)).error).toContain("chưa hoàn tất");
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.dispatchPublish).not.toHaveBeenCalled();
+  });
+
+  it("video giữ lại chưa có metadata vẫn có thể nhận ghi chú và về hàng đợi", async () => {
+    mocks.selectRows.mockResolvedValue([{ qc: null, meta: null }]);
+    mocks.returning.mockResolvedValue([{ id: 1 }]);
+
+    expect((await returnVideo(1, " Kiểm tra lại đoạn kết ")).error).toBeUndefined();
+    expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "queued", uploadStatus: "none" }));
+  });
+
+  it("đăng tự động theo QC mới thay vì kết quả của lượt dựng bị trả lại", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    mocks.selectRows.mockResolvedValue([{
+      ytId: null, autoPublish: true, episodeChapters: 0, channel: "chuyen-doi", qc: { decision: "approval" },
+    }]);
+    const currentQc = { decision: "publish" } as VideoQc;
+
+    expect(await autoPublishEligible(1)).toBe(false);
+    expect(await autoPublishEligible(1, currentQc)).toBe(true);
   });
 });
