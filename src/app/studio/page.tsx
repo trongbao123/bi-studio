@@ -141,6 +141,7 @@ function FilmRow({ film }: { film: StudioFilm }) {
 }
 
 async function Bottleneck() {
+  await connection();
   const measured = await studioBottleneck(await viewChannel());
   return (
     <section aria-labelledby="bottleneck" className={`${PANEL} p-4`}>
