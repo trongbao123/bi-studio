@@ -1,3 +1,4 @@
+import type { ManualEditLease } from "@/lib/crew/manual-edit-lease";
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
@@ -86,6 +87,7 @@ export const chapters = pgTable(
 );
 
 export type VideoMeta = {
+  manualEditLease?: ManualEditLease;
   title: string;
   description: string;
   tags: string[];

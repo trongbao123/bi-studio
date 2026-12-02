@@ -77,7 +77,7 @@ export async function uploadAsset(videoId: number, releaseId: number | null, fil
 /** Tên trên release tương ứng với bản dài hiện tại, kể cả khi bản chỉnh tay được cất dưới tên riêng. */
 export function canonicalLongAssetName(assets: Readonly<Record<string, number>>): string {
   const id = assets["long.mp4"];
-  return Object.keys(assets).find((name) => /^(?:edit-export-\d+|owner-revision-[0-9a-f-]+)\.mp4$/.test(name) && assets[name] === id) ?? "long.mp4";
+  return Object.keys(assets).find((name) => /^(?:edit-export-\d+(?:-[a-f0-9]{32})?|owner-revision-[0-9a-f-]+)\.mp4$/.test(name) && assets[name] === id) ?? "long.mp4";
 }
 
 /** Resolve the release filename for the asset ID selected by the history finisher. */

@@ -330,7 +330,9 @@ async function rerenderNow(videoId: number) {
   if (!v) throw new Error(`Không có video #${videoId}`);
   if (v.status === "published" || v.ytId) throw new Error(`Video #${videoId} đã lên YouTube — không render lại (dùng replace:).`);
   if (v.uploadStatus === "uploading") throw new Error(`Video #${videoId} đang upload YouTube — chờ xong.`);
-  await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+  const [queued] = await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() })
+    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`)).returning({ id: videos.id });
+  if (!queued) throw new Error(`Video #${videoId} đang dành cho lượt dựng tay.`);
   return renderVideo(videoId);
 }
 
@@ -1454,7 +1456,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       ...(v.youtubeVideoId ? {} : { uploadStatus: "none" as const, uploadError: null }),
     })
     // Nhận: hàng đợi; "failed" (lỗi mạng… — chạy render là chủ ý render lại); kẹt "rendering" quá 30 phút (job trước bị huỷ).
-    .where(and(eq(videos.id, videoId), or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, new Date(Date.now() - 30 * 60_000))))))
+    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, new Date(Date.now() - 30 * 60_000))))))
     .returning({ id: videos.id });
   if (!claimed.length) {
     console.log(`⏭ Video #${videoId} không ở hàng đợi (đang được job khác render hoặc đã xong) — bỏ qua.`);

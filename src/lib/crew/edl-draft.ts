@@ -71,6 +71,7 @@ export async function loadManualEditorVideo(videoId: number) {
     title: chapters.title,
     assets: videos.assets,
     status: videos.status,
+    meta: videos.meta,
     uploadStatus: videos.uploadStatus,
     youtubeVideoId: videos.youtubeVideoId,
     channel: series.channel,
@@ -89,5 +90,6 @@ export async function loadManualEditorVideo(videoId: number) {
   const source = manualSourceOf({ stored: settings.find(({ key }) => key === sourceSetting)?.value, assetId, channel: video.channel });
   const storedDraft = draftSchema.safeParse(settings.find(({ key }) => key === draftSetting)?.value);
   const draft = storedDraft.success && storedDraft.data.sourceAssetId === source?.assetId ? storedDraft.data : null;
-  return { ...video, assetId, source, draft };
+  const { meta, ...summary } = video;
+  return { ...summary, assetId, source, draft, manualEditLease: meta?.manualEditLease };
 }
