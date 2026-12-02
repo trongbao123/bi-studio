@@ -1,6 +1,7 @@
 import { and, between, eq, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { aiUsage } from "@/db/schema";
+import { aiUsage, crewJobs } from "@/db/schema";
+import { isCrewRoleId } from "@/lib/crew/roster";
 import { quotaDay } from "@/lib/ai/usage";
 import { KAGGLE_GPU_USAGE_MODEL } from "@/lib/limits";
 
@@ -34,4 +35,27 @@ export async function readMetricSeries(metric: RecordedMetric): Promise<DailyMet
     .from(aiUsage).where(and(between(aiUsage.day, dayBefore(lastDay, DAYS_DISPLAYED - 1), lastDay), modelFilter))
     .groupBy(aiUsage.day);
   return dailyMetricSeries({ lastDay, observations });
+}
+
+const PRESSURE_ROLE_LIMIT = 6;
+type AttemptTarget = { role: string; attemptId: number };
+
+/** Deep-link to a recorded execution only for roles the inspector can resolve. */
+export function pressureAttemptHref({ role, attemptId }: AttemptTarget): string | null {
+  if (!isCrewRoleId(role)) return null;
+  return `/studio/crew?role=${role}&tab=execution&run=${attemptId}`;
+}
+
+/** Group open work and recently finished incidents before applying the role display limit. */
+export async function readRolePressure() {
+  const queued = sql<number>`count(*) filter (where ${crewJobs.status} = 'queued')`.mapWith(Number);
+  const running = sql<number>`count(*) filter (where ${crewJobs.status} = 'running')`.mapWith(Number);
+  const incident = sql`${crewJobs.status} in ('returned', 'failed')`;
+  const issues = sql<number>`count(*) filter (where ${incident})`.mapWith(Number);
+  const attemptId = sql<number>`coalesce(max(${crewJobs.id}) filter (where ${incident}),
+      max(${crewJobs.id}) filter (where ${crewJobs.status} = 'running'), max(${crewJobs.id}))`.mapWith(Number);
+  return db().select({ role: crewJobs.role, queued, running, issues, attemptId }).from(crewJobs)
+    .where(sql`${crewJobs.status} in ('queued', 'running') or
+      (${incident} and ${crewJobs.finishedAt} between now() at time zone 'UTC' - interval '24 hours' and now() at time zone 'UTC')`)
+    .groupBy(crewJobs.role).orderBy(sql`${issues} desc, ${queued} desc, ${running} desc, ${crewJobs.role}`).limit(PRESSURE_ROLE_LIMIT);
 }

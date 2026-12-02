@@ -9,6 +9,7 @@ import { PROVIDERS } from "@/lib/ai/routing";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { formatTime, STATUS_LABEL } from "@/lib/flow/model";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
+import { pressureAttemptHref } from "@/lib/studio/metric-series";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 
@@ -111,6 +112,7 @@ function PipelineEvents({ monitor }: { monitor: MonitorSnapshot }) {
         {monitor.attempts.map((attempt) => (
           <li key={attempt.id} className="space-y-1 py-2 text-sm">
             <span>{isCrewRoleId(attempt.role) ? roleById(attempt.role).title : attempt.role} · Lượt {attempt.attempt}</span>
+            {isCrewRoleId(attempt.role) && <Link href={`/studio/crew?role=${attempt.role}&tab=execution&run=${attempt.id}`} className="ml-2 text-xs text-accent-2 underline">Kiểm tra lượt</Link>}
             {attempt.videoId !== null && <Link href={`/studio/tasks?task=${attempt.videoId}#task-detail`} className="ml-2 text-xs text-gold underline">#{attempt.videoId}</Link>}
             <p className="text-xs text-muted">{ATTEMPT_STATE_LABELS[attempt.status] ?? attempt.status}{attempt.model && ` · ${attempt.model}`}</p>
             {attempt.summary && <p className="break-words text-xs text-muted">{attempt.summary}</p>}
@@ -119,6 +121,30 @@ function PipelineEvents({ monitor }: { monitor: MonitorSnapshot }) {
       </ul>
     </section>
   );
+}
+
+function RolePressure({ monitor }: { monitor: MonitorSnapshot }) {
+  const peak = Math.max(1, ...monitor.pressure.map(row => row.issues + row.queued + row.running));
+  return <section className="space-y-3 rounded-lg border border-border bg-surface-2 p-4">
+    <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Tải công việc theo vai trò</h2>
+      <span className="text-xs text-muted">Sự cố trong 24 giờ · tối đa 6 vai</span></header>
+    <ul className="space-y-3">
+      {monitor.pressure.map(row => {
+        const href = pressureAttemptHref(row);
+        const title = isCrewRoleId(row.role) ? roleById(row.role).title : row.role;
+        return <li key={row.role} className="grid items-center gap-x-3 gap-y-1 text-xs sm:grid-cols-[9rem_1fr_13rem]">
+          {href ? <Link href={href} className="font-medium text-accent-2 hover:underline">{title} ↗</Link> : <span>{title}</span>}
+          <div className="flex h-2 overflow-hidden rounded bg-white/5" aria-hidden="true">
+            <span className="bg-red-400" style={{width: `${row.issues / peak * 100}%`}} />
+            <span className="bg-amber-300" style={{width: `${row.queued / peak * 100}%`}} />
+            <span className="bg-cyan-400" style={{width: `${row.running / peak * 100}%`}} />
+          </div>
+          <span className="tabular-nums text-muted">{row.issues} sự cố · {row.queued} chờ · {row.running} đang chạy</span>
+        </li>;
+      })}
+    </ul>
+    {!monitor.pressure.length && <p className="text-sm text-muted">Chưa có lượt đang chạy, chờ hoặc gặp sự cố trong phạm vi trên.</p>}
+  </section>;
 }
 
 async function MonitorContent() {
@@ -144,6 +170,7 @@ async function MonitorContent() {
           ))}
         </section>
       </div>
+      <RolePressure monitor={monitor} />
       <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
         <div className="space-y-4">
           <ObservedRuns monitor={monitor} />

@@ -9,7 +9,7 @@ import { CARD_TITLES, PROGRESS_OF, TITLES, type NodeId } from "@/lib/flow/model"
 import { TREE_EDGES } from "@/lib/flow/edges";
 import { kaggleNow, normalizeProgress } from "@/lib/flow/progress";
 import { stableJson } from "@/lib/live/events";
-import { readMetricSeries } from "./metric-series";
+import { readMetricSeries, readRolePressure } from "./metric-series";
 import { taskStateOf } from "./task-state";
 
 const BOARD_LIMIT = 80;
@@ -103,7 +103,7 @@ async function readMonitorAttempts() {
 
 /** Active video runners and recent error signals from the database, independent of external quota endpoints. */
 export async function loadStudioMonitor() {
-  const [workers, attempts, renderCounts, usage, cli, failures, dailyCalls] = await Promise.all([
+  const [workers, attempts, renderCounts, usage, cli, failures, dailyCalls, pressure] = await Promise.all([
     db().select({ id: videos.id, title: chapters.title, updatedAt: videos.updatedAt, progress: videos.progress, runUrl: videos.runUrl, uploadStatus: videos.uploadStatus })
       .from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .where(sql`${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading'`)
@@ -120,6 +120,7 @@ export async function loadStudioMonitor() {
         (${videos.error} is not null or ${videos.uploadError} is not null)`)
       .orderBy(desc(videos.updatedAt), desc(videos.id)).limit(MONITOR_LIMIT),
     readMetricSeries("aiCalls"),
+    readRolePressure(),
   ]);
   const active = workers.map(({ progress, ...worker }) => {
     const snapshot = normalizeProgress(progress);
@@ -127,7 +128,7 @@ export async function loadStudioMonitor() {
       step.state === "error" && step.error ? [{ step: TITLES[node as NodeId] ?? node, error: step.error }] : []);
     return { ...worker, errors, kaggle: kaggleNow(snapshot) };
   });
-  return { active, attempts, renderCounts, usage, cli, failures, dailyCalls, limit: MONITOR_LIMIT };
+  return { active, attempts, renderCounts, usage, cli, failures, dailyCalls, pressure, limit: MONITOR_LIMIT };
 }
 
 export async function loadWorkforceEvents() {
