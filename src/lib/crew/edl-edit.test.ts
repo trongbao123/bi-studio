@@ -10,7 +10,7 @@ const shots: DirectorShot[] = [
 const channel = "lich-su";
 const seconds = 18;
 const original = defaultEdl(shots, channel);
-const baseline = { edl: original, imageReplacements: {} };
+const baseline = { edl: { ...original, sfx: [] }, imageReplacements: {} };
 const edit = (op: EdlEditOp) => applyEdit({ draft: baseline, op, channel, seconds, shots });
 
 describe("manual EDL edit", () => {
@@ -42,7 +42,7 @@ describe("manual EDL edit", () => {
 
   it("records image replacement separately from the stable EDL wire format", () => {
     const draft = edit({ type: "replaceImage", shotId: shots[0].id, source: { kind: "ai", note: "Góc máy thấp." } });
-    expect(draft.edl).toEqual(original);
+    expect(draft.edl).toEqual(baseline.edl);
     expect(changedEdlShots({ before: baseline, after: draft, shots })).toEqual([shots[0].id]);
   });
 });

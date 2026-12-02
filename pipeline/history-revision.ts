@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { notify } from "@/lib/notify";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import type { GeoPoint } from "@/lib/story/geocode";
@@ -16,6 +17,7 @@ import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummar
 import { runQcAndRevise, type RedrawFn, type RerenderFn } from "./crew/revision";
 import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
+import { snapshotHistoryInput } from "./manual-history-input";
 import { historyAudioArgs } from "./history-audio";
 import { renderColdOpen } from "./history-coldopen";
 import { beatsOfEdl, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions } from "./history-transitions";
@@ -49,7 +51,7 @@ const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 async function keepVideo(videoId: number, file: string, seconds: number, problems: string[]) {
   const releaseId = await ensureRelease(videoId, true);
   // Quá 2 GiB thì GitHub từ chối → nén lại trước; vẫn đẩy lên với tên long.mp4 (publish đọc tên này).
-  await uploadAsset(videoId, releaseId, await fitForRelease(file, seconds), "long.mp4");
+  const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(file, seconds), "long.mp4");
   await db()
     .update(videos)
     .set({
@@ -59,10 +61,11 @@ async function keepVideo(videoId: number, file: string, seconds: number, problem
       updatedAt: new Date(),
     })
     .where(eq(videos.id, videoId));
+  return { assetId, releaseId };
 }
 
 /** Đầu vào `assembleHistoryFile`: cảnh đã dựng (có thể chỉ MỘT phần đổi, vòng sửa Task 11) + giọng đọc + EDL hiện hành. `tag` phân biệt file mỗi vòng sửa (xem TSDoc dưới). */
-export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string[]; narration: NarrationWithEngine; edl: Edl; tag: string };
+export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string[]; narration: NarrationWithEngine; edl: Edl; tag: string; manualEffects?: boolean };
 
 /**
  * Ghép cảnh, đốt phụ đề, trộn tiếng, mở đầu trailer theo đúng `edl` (Film Editor) — KHÔNG soát QC/cất release,
@@ -72,7 +75,7 @@ export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string
  * từ vòng sửa thứ N) đi vào MỌI file trung gian + file cuối (`long<tag>.mp4`) — vòng sửa không được ghi đè
  * file vòng trước (review round 1: "giữ bản điểm cao nhất" vô nghĩa nếu mọi vòng cùng đè một file).
  */
-export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag }: AssembleFileInput): Promise<{ file: string; measured: number; blackLog: string; openSeconds: number }> {
+export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag, manualEffects }: AssembleFileInput): Promise<{ file: string; measured: number; blackLog: string; openSeconds: number }> {
   const body = path.join(dir, `body${tag}.mp4`);
   await joinWithTransitions(sceneFiles, planTransitions(edl, sceneFiles), body);
 
@@ -91,6 +94,7 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
       music: musicPlanFromEdl(edl, narration.seconds),
       drums: beatsOfEdl(edl, "drum"),
       shouts: beatsOfEdl(edl, "shout"),
+      effects: manualEffects ? edl.sfx : undefined,
     }),
   );
 
@@ -135,11 +139,11 @@ function redrawnSceneStyle(edl: Edl, baseline: Edl, shots: Shot[], index: number
 /** Đầu vào `makeHistoryRerender`/`makeHistoryRedraw`: nơi dựng lại shot đổi (dùng chung với vòng dựng ban đầu). */
 export type HistoryRerenderInput = {
   dir: string; shots: Shot[]; directorShots: DirectorShot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers;
-  sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>;
+  sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>; manualEffects?: boolean;
 };
 
 /** `rerender` (xem TSDoc dưới) + `discardRound` — truyền cả hai vào `runQcAndRevise` (`rerender`/`discardRound`). */
-export type HistoryRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void> };
+export type HistoryRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void>; currentSceneFiles: () => string[] };
 
 /**
  * Dựng lại CHỈ các shot Film Editor vừa vá (vòng sửa §8.3): shot có ảnh vẽ lại (`redrawnArt`) dùng thẳng ảnh đó,
@@ -184,11 +188,11 @@ export function makeHistoryRerender(o: HistoryRerenderInput): HistoryRerender {
       sceneFiles[index] = out;
       if (old !== out) await rm(old, { force: true }).catch(() => {});
     }
-    const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles, narration: o.narration, edl, tag });
+    const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles, narration: o.narration, edl, tag, manualEffects: o.manualEffects });
     return rebuilt.file;
   };
   const discardRound = async (file: string) => rm(file, { force: true });
-  return { rerender, discardRound };
+  return { rerender, discardRound, currentSceneFiles: () => [...sceneFiles] };
 }
 
 /** Đầu vào `makeHistoryRedraw` — chỉ cần phần nhỏ của `HistoryRerenderInput` liên quan vẽ ảnh. */
@@ -248,7 +252,21 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
     const problems = qcKeptProblems(summary);
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
-    await keepVideo(videoId, revision.file, measured, problems);
+    const { assetId, releaseId } = await keepVideo(videoId, revision.file, measured, problems);
+    if (assetId && revision.file === assembled.file) {
+      const source: ManualSource = {
+        version: 1, assetId, channel: "lich-su", seconds: narration.seconds,
+        bodyOffset: assembled.openSeconds, shots: directorShots, cues: narration.cues, edl,
+      };
+      if (releaseId && revision.rounds === 0) {
+        source.bundle = await snapshotHistoryInput({ videoId, releaseId, source, shots, sceneFiles, places, baseline, narration })
+          .catch((error: unknown) => {
+            console.warn("Không lưu được clip nguồn cho Xưởng xuất video:", error);
+            return undefined;
+          });
+      }
+      await saveManualSource(videoId, source).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất lịch sử:", error));
+    }
     const coverageWarning = qcCoverageWarning(videoId, revision.aiCoverage);
     if (coverageWarning) await notify(coverageWarning);
     const heldOrRejectWarning = qcHeldOrRejectWarning(videoId, summary);

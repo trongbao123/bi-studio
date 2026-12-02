@@ -9,6 +9,7 @@ import { and, eq, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos, type Chapter, type Series, type VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import { saveManualSource } from "@/lib/crew/edl-draft";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
@@ -1843,7 +1844,14 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     track.log("video", "Upload file lên kho");
     // Bản có mở đầu vẫn lên kho tên long.mp4 (publish/replace đọc tên này).
     const uploadStart = Date.now();
-    await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    if (assetId && longEdl && keptLong === longVideo.out) {
+      await saveManualSource(videoId, {
+        version: 1, assetId, channel: "chuyen-doi", seconds: long.seconds,
+        bodyOffset: cold && finalLong !== keptLong ? cold.seconds : 0,
+        shots: lifeDirectorShots(longScenes), cues: long.cues, edl: longEdl,
+      }).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất chuyện đời:", error));
+    }
     console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [...extras, thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
@@ -1931,6 +1939,12 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "i2v-model") return import("./i2v").then((x) => x.i2vModelProbe(process.argv[3] ?? "cogvideox5b", process.argv[4] ?? "/tmp/i2v-in"));
     if (arg === "shorts") return import("./short-backfill").then((x) => x.backfillEpisodeShorts());
     // rerender:<id> = như nút "Render lại" trên Studio: video chưa đăng → xếp hàng lại rồi dựng ngay trong job này.
+    const manualEdit = /^rerender:(\d+):(\d+)$/.exec(arg);
+    if (manualEdit) {
+      return import("./manual-render").then(({ runManualEdlRender }) => runManualEdlRender({
+        videoId: Number(manualEdit[1]), jobId: Number(manualEdit[2]),
+      }));
+    }
     if (arg.startsWith("rerender:")) return rerenderNow(Number(arg.slice(9)));
     if (arg.startsWith("redo:")) {
       // redo:<id>[:<ISO lịch>][:full]

@@ -20,7 +20,7 @@ import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { artCreditLine, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
-import { ensureRelease, uploadAsset } from "./release";
+import { canonicalLongAssetName, ensureRelease, uploadAsset } from "./release";
 import { thumbnail } from "./render";
 import { keepOrNextSlot } from "./schedule";
 import type { ArtImage } from "./scene-art";
@@ -305,8 +305,10 @@ async function ensureLocalLongVideo(videoId: number, dir: string): Promise<strin
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) throw new Error(`Video #${videoId}: không còn file dựng cục bộ và thiếu GITHUB_REPOSITORY để tải lại từ release.`);
   await mkdir(dir, { recursive: true });
-  await run("gh", ["release", "download", `video-${videoId}`, "--repo", repo, "-p", "long.mp4", "-D", dir, "--clobber"]);
-  return file;
+  const [row] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
+  const name = canonicalLongAssetName(row?.assets ?? {});
+  await run("gh", ["release", "download", `video-${videoId}`, "--repo", repo, "-p", name, "-D", dir, "--clobber"]);
+  return path.join(dir, name);
 }
 
 /** Meta để đăng + dòng ghi công ảnh không vừa mô tả (lưu vào `meta.overflowCredits`, đăng bình luận SAU khi video công khai — xem `postPendingCreditComments` ở comment.ts). */

@@ -160,6 +160,8 @@ export function musicPlanFromEdl(edl: Edl, seconds: number): EdlMusicPlanSegment
       start: segment.from,
       end: Math.min(segment.to, seconds),
       gain: segment.gain,
+      ...(segment.swellAt.length ? { swellAt: segment.swellAt } : {}),
+      ...(segment.dropAt.length ? { dropAt: segment.dropAt } : {}),
     }));
 }
 
