@@ -15,6 +15,6 @@ it.each([
 ])("selects the shell for active segment %s with Studio retained in the DOM", (segment, mode) => {
   route.segment = segment;
   const retained = React.createElement("div", { hidden: true, className: "studio-shell-workspace" });
-  const html = renderToStaticMarkup(React.createElement(AppShell, { children: retained }));
+  const html = renderToStaticMarkup(React.createElement(AppShell, null, retained));
   expect(html).toContain(`data-shell-mode="${mode}"`);
 });
