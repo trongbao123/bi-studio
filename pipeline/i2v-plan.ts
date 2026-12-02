@@ -102,7 +102,7 @@ export const MOTION_NEGATIVE =
  * Một việc của kernel: ảnh trong dataset + prompt chuyển động tiếng Anh.
  * `endStrength` / `frames` / `negative` chỉ dùng khi dò tham số (i2v-sweep) — bỏ trống thì lấy mức chung của manifest.
  */
-export type ClipJob = { id: number; image: string; prompt: string; endStrength?: number; frames?: number; negative?: string; segments?: number };
+export type ClipJob = { id: number; image: string; prompt: string; seed?: number; endStrength?: number; frames?: number; negative?: string; segments?: number };
 
 export type DatasetFile = { name: string; path: string };
 
