@@ -1444,6 +1444,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     await buildHistoryVideo(videoId);
     return;
   }
+  if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
   const runUrl = crewRunUrl() ?? null;
   // Giữ chỗ nguyên tử: job render.yml và job daily có thể cùng nhặt 1 video → chỉ một job được render (tránh đăng trùng YouTube).
   const claimed = await db()
@@ -2045,7 +2046,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     }
     if (arg.startsWith("rerender:")) return rerenderNow(Number(arg.slice(9)));
     // revise:<id> = sau "Trả lại" (returnVideo, Studio §8.4): video đã ở "queued" kèm meta.qcReturn — chạy
-    // ĐÚNG đường render thường (renderVideo/buildHistoryVideo đều đọc lại meta.qcReturn.note và đưa vào
+    // Dùng bản nguồn đúng asset nếu còn; renderVideo cũng xử lý row được nhặt từ daily.
     // ngữ cảnh QC AI của vòng sửa, xem pipeline/life-revision.ts + pipeline/history-render.ts), KHÔNG phải
     // một đường riêng — đặt tên lệnh riêng để daily/Studio gọi đúng ý "chạy lại có xem ghi chú", dù bên trong
     // dùng lại renderVideo (không resume từ EDL/cache đã lưu — xem task-12-report.md phần giới hạn).

@@ -14,8 +14,7 @@ import { publishToYoutube } from "./youtube";
 const run = promisify(execFile);
 
 /** Đăng lại YouTube cho video đã render (vd lần trước token hỏng): tải file từ release về rồi upload, không render lại. */
-async function main(videoId: number) {
-  await loadSecrets(true);
+async function uploadReservedVideo(videoId: number) {
   const [video] = await db().select({ qc: videos.qc }).from(videos)
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
   if (!video || (video.qc && video.qc.decision !== "publish")) return;
@@ -35,15 +34,21 @@ async function main(videoId: number) {
   });
 }
 
-// CLI: tsx pipeline/publish.ts <videoId>
-const videoId = Number(process.argv[2]);
-main(videoId).then(
-  () => process.exit(0),
-  async (e) => {
-    console.error(e);
-    // Lỗi trước khi kịp upload (tải release hỏng…) → báo failed để nút "Đăng lại" hiện lại, không kẹt ở "đang upload".
-    const msg = e instanceof Error ? e.message : String(e);
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: msg.slice(0, 1000) }).where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId))).catch(() => {});
-    process.exit(1);
-  },
-);
+/** Upload a previously reserved video and release a failed reservation for retry. */
+export async function publishFromRelease(videoId: number): Promise<void> {
+  try {
+    await uploadReservedVideo(videoId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await db().update(videos).set({ uploadStatus: "failed", uploadError: message.slice(0, 1000) })
+      .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId))).catch(() => undefined);
+    throw error;
+  }
+}
+
+if (process.argv[1]?.endsWith("/publish.ts") || process.argv[1]?.endsWith("\\publish.ts")) {
+  loadSecrets(true).then(() => publishFromRelease(Number(process.argv[2]))).catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

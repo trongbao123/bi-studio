@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { crewJobs, videos, type VideoMeta, type VideoQc } from "@/db/schema";
@@ -18,6 +19,9 @@ import { snapshotHistoryInput } from "./manual-history-input";
 import { snapshotLifeInput } from "./manual-life-input";
 import { renderManualLife } from "./manual-life-render";
 import { renderManualHistory } from "./manual-history-render";
+import { autoPublishEligible } from "./youtube";
+import { publishFromRelease } from "./publish";
+import { OwnerReturnSourceUnavailableError, OwnerReturnUnresolvedError } from "./owner-return-edl";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
 
 const RENDER_HEARTBEAT_MS = 360_000;
@@ -32,7 +36,7 @@ async function claimManualRender({ videoId, jobId }: ManualQueuedRender) {
     if (!video || job?.role !== "film-editor" || job.model !== "người" || job.status !== "queued") return null;
     const { status, assets } = video;
     const draft = draftSchema.parse(job.output);
-    if (assets["long.mp4"] !== draft.sourceAssetId || status === "rendering" || video.uploadStatus === "uploading" || video.youtubeVideoId) {
+    if (assets["long.mp4"] !== draft.sourceAssetId || status === "rendering" || video.meta?.historyFinishPending || video.uploadStatus === "uploading" || video.youtubeVideoId) {
       throw new Error("Bản nguồn đã đổi, đang dựng/đăng, hoặc đã có trên YouTube.");
     }
     await tx.update(videos).set({ status: "rendering", runUrl: runUrl(), updatedAt: new Date() }).where(eq(videos.id, videoId));
@@ -47,18 +51,23 @@ async function failManualJob({ videoId, jobId }: ManualQueuedRender, error: unkn
     .where(and(eq(crewJobs.id, jobId), eq(crewJobs.videoId, videoId)));
 }
 
-type PersistManualRenderInput = ManualQueuedRender & {
-  saved: NonNullable<Awaited<ReturnType<typeof claimManualRender>>>;
+type RenderSourceClaim = Pick<NonNullable<Awaited<ReturnType<typeof claimManualRender>>>, "meta" | "sourceAssetId">;
+type PersistManualRenderInput = {
+  videoId: number;
+  jobId?: number;
+  exportName: string;
+  saved: RenderSourceClaim;
   source: ManualSource;
   owner: string | undefined;
+  returnLease?: string;
   rendered: Awaited<ReturnType<typeof renderManualHistory> | ReturnType<typeof renderManualLife>>;
 };
 
-async function persistManualRender({ videoId, jobId, saved, source, owner, rendered }: PersistManualRenderInput) {
+async function persistManualRender({ videoId, jobId, exportName, saved, source, owner, returnLease, rendered }: PersistManualRenderInput) {
   const releaseId = await ensureRelease(videoId, false);
   if (!releaseId) throw new Error("Không mở được release của video.");
   const seconds = await duration(rendered.revision.file);
-  const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(rendered.revision.file, seconds), `edit-export-${jobId}.mp4`);
+  const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(rendered.revision.file, seconds), exportName);
   if (!assetId) throw new Error("Không cất được bản xuất chỉnh tay.");
   const newSource = { ...source, assetId, edl: rendered.edl, bundle: undefined };
   const archive = rendered.kind === "lich-su"
@@ -93,27 +102,39 @@ async function persistManualRender({ videoId, jobId, saved, source, owner, rende
   let creditMeta: Partial<VideoMeta> | undefined;
   if (historyCredits) creditMeta = { historyCredits, historyFinishPending: finishHistory };
   else if (lifeCredit && description && !description.includes(lifeCredit)) creditMeta = { description: `${description}\n\n${lifeCredit}` };
+  let metadata;
+  if (returnLease) metadata = sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'qcReturn') || ${JSON.stringify(creditMeta ?? {})}::jsonb`;
+  else if (creditMeta) metadata = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify(creditMeta)}::jsonb`;
+
   const [kept] = await db().update(videos).set({
     status: finishHistory ? "rendering" : status, qc, durationSec: Math.round(seconds),
     uploadStatus: "none", uploadError: null,
-    ...(creditMeta ? { meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify(creditMeta)}::jsonb` } : {}),
+    ...(metadata ? { meta: metadata } : {}),
     assets: sql`${videos.assets} || jsonb_build_object('long.mp4', ${assetId}::bigint)`,
     error: problems.length ? problems.join("\n").slice(0, 2000) : null, updatedAt: new Date(),
   }).where(and(
     eq(videos.id, videoId), eq(videos.status, "rendering"),
     sql`${videos.assets}->>'long.mp4' = ${String(saved.sourceAssetId)}`,
     owner ? eq(videos.runUrl, owner) : undefined,
+    returnLease ? sql`${videos.meta}->'qcReturn'->>'lease' = ${returnLease}` : undefined,
   )).returning({ id: videos.id });
   if (!kept) throw new Error("Bản nguồn đã thay đổi trước khi lưu bản xuất.");
   await saveManualSource(videoId, { ...newSource, bundle }).catch((error: unknown) => console.warn(error));
-  await db().update(crewJobs).set({
+  if (jobId !== undefined) await db().update(crewJobs).set({
     status: "done", finishedAt: new Date(), summary: `Bản chỉnh tay: dựng lại ${rendered.changedCount} cảnh`,
     output: capOutput(rendered.edl),
   }).where(eq(crewJobs.id, jobId));
   if (finishHistory) {
-    await buildHistoryVideo(videoId).catch((error: unknown) => {
-      console.warn("Bản chỉnh tay đã lưu, bước ghi công sẽ thử lại:", error);
+    await buildHistoryVideo(videoId, Boolean(returnLease)).catch((error: unknown) => {
+      console.warn("Bản dựng đã lưu, bước ghi công sẽ thử lại:", error);
     });
+  } else if (returnLease && status === "ready" && await autoPublishEligible(videoId)) {
+    const [upload] = await db().update(videos)
+      .set({ uploadStatus: "uploading", updatedAt: new Date() })
+      .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "none"), isNull(videos.youtubeVideoId),
+        sql`${videos.assets}->>'long.mp4' = ${String(assetId)}`))
+      .returning({ id: videos.id });
+    if (upload) await publishFromRelease(videoId);
   }
 }
 
@@ -144,7 +165,7 @@ export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender)
     }
     const request = { videoId, title: editor.title, dir, source, ops: saved.draft.ops, currentAssets: saved.assets };
     const rendered = source.channel === "lich-su" ? await renderManualHistory(request) : await renderManualLife(request);
-    await persistManualRender({ videoId, jobId, saved, source, owner, rendered });
+    await persistManualRender({ videoId, jobId, exportName: `edit-export-${jobId}.mp4`, saved, source, owner, rendered });
   } catch (error) {
     await failManualJob({ videoId, jobId }, error);
     const [current] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
@@ -155,6 +176,72 @@ export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender)
     throw error;
   } finally {
     if (heartbeat) clearInterval(heartbeat);
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+}
+
+type OwnerReturnClaim = { videoId: number; sourceAssetId: number; lease: string; owner?: string };
+
+async function claimOwnerReturn({ videoId, sourceAssetId, lease, owner }: OwnerReturnClaim) {
+  return withReservedTransaction(async (tx) => {
+    const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
+    const request = video?.meta?.qcReturn;
+    if (!video || !request?.note || video.status !== "queued" || video.uploadStatus === "uploading" || video.youtubeVideoId) return null;
+    if (video.assets["long.mp4"] !== sourceAssetId || (request.sourceAssetId && request.sourceAssetId !== sourceAssetId)) return null;
+
+    const meta: VideoMeta = { ...video.meta!, qcReturn: { ...request, lease } };
+    await tx.update(videos).set({ meta, status: "rendering", runUrl: owner, updatedAt: new Date() }).where(eq(videos.id, videoId));
+    return { meta, sourceAssetId, note: request.note };
+  });
+}
+
+/** Resume only when the archived inputs belong to the selected export; false permits the legacy full render. */
+export async function runOwnerReturn(videoId: number, expectedSourceAssetId?: number): Promise<boolean> {
+  const editor = await loadManualEditorVideo(videoId);
+  if (expectedSourceAssetId !== undefined && editor?.assetId !== expectedSourceAssetId) {
+    await db().update(videos)
+      .set({ status: "held", error: "Bản xuất đã đổi sau khi chủ kênh trả lại.", updatedAt: new Date() })
+      .where(and(eq(videos.id, videoId), eq(videos.status, "queued"),
+        sql`${videos.meta}->'qcReturn'->>'sourceAssetId' = ${String(expectedSourceAssetId)}`,
+        sql`${videos.assets}->>'long.mp4' is distinct from ${String(expectedSourceAssetId)}`));
+    return true;
+  }
+  const source = editor?.source;
+  if (!editor || !source?.bundle || !source.bundle.parts.every(({ name, id }) => editor.assets[name] === id)) return false;
+
+  const lease = randomUUID();
+  const owner = runUrl();
+  const saved = await claimOwnerReturn({ videoId, sourceAssetId: source.assetId, lease, owner });
+  if (!saved) return true;
+  const owned = and(eq(videos.id, videoId), eq(videos.status, "rendering"),
+    sql`${videos.assets}->>'long.mp4' = ${String(saved.sourceAssetId)}`,
+    sql`${videos.meta}->'qcReturn'->>'lease' = ${lease}`);
+  const heartbeat = setInterval(() => {
+    db().update(videos).set({ updatedAt: new Date() }).where(owned)
+      .catch((error: unknown) => console.warn("Không cập nhật được tiến trình trả về:", error));
+  }, RENDER_HEARTBEAT_MS).unref();
+
+  let dir: string | undefined;
+  try {
+    dir = await mkdtemp(path.join(tmpdir(), "owner-return-"));
+    const request = { videoId, title: editor.title, dir, source, ops: [], currentAssets: editor.assets, ownerNote: saved.note };
+    const rendered = source.channel === "lich-su" ? await renderManualHistory(request) : await renderManualLife(request);
+    await persistManualRender({ videoId, exportName: `owner-revision-${lease}.mp4`, saved, source, owner, returnLease: lease, rendered });
+    return true;
+  } catch (error) {
+    const unavailable = error instanceof OwnerReturnSourceUnavailableError;
+    const status = error instanceof OwnerReturnUnresolvedError ? "held" : "queued";
+    const [released] = await db().update(videos).set({
+      status,
+      meta: sql`${videos.meta} #- '{qcReturn,lease}'`,
+      error: error instanceof Error ? error.message.slice(0, 1000) : String(error).slice(0, 1000),
+      updatedAt: new Date(),
+    }).where(owned).returning({ id: videos.id });
+    if (unavailable) return !released;
+    if (status === "held") return true;
+    throw error;
+  } finally {
+    clearInterval(heartbeat);
     if (dir) await rm(dir, { recursive: true, force: true });
   }
 }

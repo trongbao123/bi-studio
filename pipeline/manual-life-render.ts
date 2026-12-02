@@ -26,6 +26,7 @@ import {
   lifeEditInputSchema,
 } from "./manual-life-input";
 import { restoreManualInput } from "./manual-source";
+import { OwnerReturnSourceUnavailableError, prepareOwnerReturnEdl } from "./owner-return-edl";
 import { LIFE_FRAMES, LIFE_SHOT_SECONDS, joinVideos } from "./render";
 
 const CHANNEL = "chuyen-doi";
@@ -108,20 +109,27 @@ type ManualLifeRenderInput = {
   dir: string;
   source: ManualSource;
   ops: EdlEditOp[];
+  ownerNote?: string;
   currentAssets: Readonly<Record<string, number>>;
 };
 
 /** Reuse the saved body, intro and voice. Only build crossfade groups affected by an edited picture. */
-export async function renderManualLife({ videoId, title, dir, source, ops, currentAssets }: ManualLifeRenderInput) {
+export async function renderManualLife({ videoId, title, dir, source, ops, ownerNote, currentAssets }: ManualLifeRenderInput) {
   if (!source.bundle || source.channel !== CHANNEL) throw new Error("Video chưa có dữ liệu nguồn chuyện đời.");
-  const manifestFile = await restoreManualInput({ videoId, assetId: source.assetId, dir, bundle: source.bundle, currentAssets });
-  const manifest = lifeEditInputSchema.parse(JSON.parse(await readFile(manifestFile, "utf8")));
+  const manifest = await restoreManualInput({ videoId, assetId: source.assetId, dir, bundle: source.bundle, currentAssets })
+    .then(async (file) => lifeEditInputSchema.parse(JSON.parse(await readFile(file, "utf8"))))
+    .catch((error: unknown) => {
+      if (!ownerNote) throw error;
+      throw new OwnerReturnSourceUnavailableError("Không khôi phục được bản nguồn đã lưu.", { cause: error });
+    });
   if (manifest.prompts.length !== source.shots.length || manifest.hasIntro !== (source.bodyOffset > 0)) {
+    if (ownerNote) throw new OwnerReturnSourceUnavailableError("Dữ liệu nguồn chuyện đời không khớp timeline.");
     throw new Error("Dữ liệu nguồn chuyện đời không khớp timeline.");
   }
 
-  const { draft, changedIds, musicChanged, effectsChanged } = lifeManualChanges({ ...source, ops });
-  const { edl } = draft;
+  const { draft, changedIds: manualChanges, musicChanged, effectsChanged } = lifeManualChanges({ ...source, ops });
+  const ownerPatch = ownerNote ? await prepareOwnerReturnEdl({ source, note: ownerNote }) : null;
+  const { edl, changedIds } = ownerPatch ?? { edl: draft.edl, changedIds: manualChanges };
   const voice = path.join(dir, LIFE_INPUT_VOICE);
   const intro = manifest.hasIntro ? path.join(dir, LIFE_INPUT_INTRO) : undefined;
   const music = manifest.hasBaseMusic ? path.join(dir, LIFE_INPUT_MUSIC) : undefined;
@@ -178,8 +186,8 @@ export async function renderManualLife({ videoId, title, dir, source, ops, curre
     videoId, channel: CHANNEL, file, shots: source.shots, edl, cues: source.cues,
     seconds: source.seconds + source.bodyOffset,
     coldOpen: intro ? { seconds: source.bodyOffset, shotIds: [] } : undefined,
-    manualReview: manualReviewScope({ source, ops, changedIds }),
-    context: `Bản chỉnh tay của video chuyện đời: ${title}.`,
+    manualReview: ownerNote ? "whole" : manualReviewScope({ source, ops, changedIds }),
+    context: ownerNote ? `Rà soát bản sửa tự động của "${title}" theo ghi chú chủ kênh: ${ownerNote}` : `Bản chỉnh tay của video chuyện đời: ${title}.`,
     lessons, policy, thresholds, provider: textProvider(), recorder: new CrewRecorder(),
     rerender: async () => { throw new Error("QC thủ công không tự đổi bản dựng."); },
   });

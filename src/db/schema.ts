@@ -104,7 +104,7 @@ export type VideoMeta = {
   /** Chủ kênh bấm "Trả lại" trên Studio (`returnVideo`, §8.4): ghi chú kèm — vòng sửa tới đọc để QC AI chú ý
    * đúng chỗ bị trả, không phải vòng sửa tự động như thường. Không spread lại vào `meta` khi render xong (vai
    * viết meta mới hoàn toàn mỗi lần dựng) nên tự rụng sau một lượt render, không cần dọn tay. */
-  qcReturn?: { note: string };
+  qcReturn?: { note: string; sourceAssetId?: number; lease?: string };
   /** Bản đang chạy trên YouTube (đồng bộ về): thumbnail thật (kể cả đổi tay trong Studio) và trạng thái public/private/unlisted. */
   yt?: { thumb: string | null; privacy: string | null };
   /** Tập ngày: lời đọc Short + dữ liệu đi kèm, giữ lại để bù Short sau nếu lúc dựng tập bị bỏ qua. */

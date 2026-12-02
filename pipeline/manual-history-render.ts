@@ -13,6 +13,7 @@ import { realRenderers } from "./history-render";
 import { makeHistoryRedraw, makeHistoryRerender } from "./history-revision";
 import { historyEditInputSchema, historyEditSceneName, historyEditVoiceName } from "./manual-history-input";
 import { restoreManualInput } from "./manual-source";
+import { OwnerReturnSourceUnavailableError, prepareOwnerReturnEdl } from "./owner-return-edl";
 import type { ArtImage } from "./scene-art";
 
 type ReviewScopeInput = { source: ManualSource; ops: EdlEditOp[]; changedIds: string[] };
@@ -36,17 +37,29 @@ type ManualHistoryRenderInput = {
   dir: string;
   source: ManualSource;
   ops: EdlEditOp[];
+  ownerNote?: string;
   currentAssets: Readonly<Record<string, number>>;
 };
 
 /** Dùng clip và giọng gốc, chỉ dựng lại các cảnh đã đổi hình. */
-export async function renderManualHistory({ videoId, title, dir, source, ops, currentAssets }: ManualHistoryRenderInput) {
+export async function renderManualHistory({ videoId, title, dir, source, ops, ownerNote, currentAssets }: ManualHistoryRenderInput) {
   if (!source.bundle) throw new Error("Video chưa có clip nguồn cho Xưởng xuất video.");
-  const manifestFile = await restoreManualInput({ videoId, assetId: source.assetId, dir, bundle: source.bundle, currentAssets });
-  const manifest = historyEditInputSchema.parse(JSON.parse(await readFile(manifestFile, "utf8")));
-  if (manifest.shots.length !== source.shots.length) throw new Error("Timeline không khớp bản nguồn.");
+  const manifest = await restoreManualInput({ videoId, assetId: source.assetId, dir, bundle: source.bundle, currentAssets })
+    .then(async (file) => historyEditInputSchema.parse(JSON.parse(await readFile(file, "utf8"))))
+    .catch((error: unknown) => {
+      if (!ownerNote) throw error;
+      throw new OwnerReturnSourceUnavailableError("Không khôi phục được bản nguồn đã lưu.", { cause: error });
+    });
+  if (manifest.shots.length !== source.shots.length) {
+    if (ownerNote) throw new OwnerReturnSourceUnavailableError("Timeline không khớp bản nguồn.");
+    throw new Error("Timeline không khớp bản nguồn.");
+  }
   const draft = applyEdlOperations({ ...source, ops });
-  const changedIds = changedEdlShots({ before: { edl: source.edl, imageReplacements: {} }, after: draft, shots: source.shots });
+  const ownerPatch = ownerNote ? await prepareOwnerReturnEdl({ source, note: ownerNote }) : null;
+  const edl = ownerPatch?.edl ?? draft.edl;
+  const changedIds = ownerPatch?.changedIds ?? changedEdlShots({
+    before: { edl: source.edl, imageReplacements: {} }, after: draft, shots: source.shots,
+  });
   const recorder = new CrewRecorder();
   const ctx = { videoId, runUrl: runUrl() };
   const log = (message: string) => console.log(message);
@@ -76,18 +89,18 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
     images, narration, baseline: manifest.baseline, redrawnArt,
     manualEffects,
   });
-  const file = await rerender(changedIds, draft.edl);
+  const file = await rerender(changedIds, edl);
   const revision = await runQcAndRevise({
-    videoId, channel: "lich-su", file, shots: source.shots, edl: draft.edl,
+    videoId, channel: "lich-su", file, shots: source.shots, edl,
     cues: source.cues, seconds: source.seconds + source.bodyOffset,
-    coldOpen: source.bodyOffset > 0 ? { seconds: source.bodyOffset, shotIds: draft.edl.coldOpen.shotIds } : undefined,
-    manualReview: manualReviewScope({ source, ops, changedIds }),
-    context: `Bản chỉnh tay của video lịch sử: ${title}.`,
+    coldOpen: source.bodyOffset > 0 ? { seconds: source.bodyOffset, shotIds: edl.coldOpen.shotIds } : undefined,
+    manualReview: ownerNote ? "whole" : manualReviewScope({ source, ops, changedIds }),
+    context: ownerNote ? `Rà soát bản sửa tự động của "${title}" theo ghi chú chủ kênh: ${ownerNote}` : `Bản chỉnh tay của video lịch sử: ${title}.`,
     lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider(), rerender, recorder,
     policy: await publishPolicy("lich-su"), thresholds: await loadQcThresholds(),
   });
   return {
-    kind: "lich-su" as const, revision, edl: draft.edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
+    kind: "lich-su" as const, revision, edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
     places, baseline: manifest.baseline, images, manualEffects, renderer, art: redrawnArt, changedCount: changedIds.length,
   };
 }

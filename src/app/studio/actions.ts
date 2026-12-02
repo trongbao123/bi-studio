@@ -142,16 +142,18 @@ export async function returnVideo(videoId: number, note: string): Promise<Action
     const trimmed = typeof note === "string" ? note.trim() : "";
     if (!trimmed) throw new Error("Cần ghi chú lý do trả lại.");
     if (trimmed.length > MAX_RETURN_NOTE_CHARS) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
-    const [v] = await db().select({ qc: videos.qc }).from(videos).where(eq(videos.id, videoId));
+    const [v] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
     const issue: QcIssue = { at: 0, until: 0, criterion: "pacing", severity: "major", note: trimmed, suggestion: trimmed };
     const base = v.qc ?? emptyQc();
     const qc: VideoQc = { ...base, issues: [...base.issues, issue] };
-    const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: trimmed } })}::jsonb`;
+    const sourceAssetId = v.assets?.["long.mp4"];
+    const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: trimmed, sourceAssetId } })}::jsonb`;
     const claimed = await db()
       .update(videos)
       .set({ status: "queued", qc, meta, error: null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
+      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"]),
+        sql`${videos.assets}->>'long.mp4' is not distinct from ${sourceAssetId === undefined ? null : String(sourceAssetId)}::text`))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không trả lại được: video không ở hàng chờ duyệt/giữ lại.");
     revalidatePath("/videos", "layout");

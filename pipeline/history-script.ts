@@ -55,6 +55,7 @@ export async function buildHistoryVideo(videoId: number, allowAutoPublish = fals
     await finishHistoryVideo({ videoId, series: await getVideoSeries(), allowAutoPublish });
     return null;
   }
+  if (current.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, current.meta.qcReturn.sourceAssetId)) return null;
   if (!(await claimHistoryVideo(videoId))) return null;
   try {
     const made = await renderHistoryVideo(videoId);
@@ -377,9 +378,14 @@ const HISTORY_FINISH_LEASE_MS = 1_800_000;
 /** Giữ chỗ hoàn tất metadata. Sau crash, lịch chạy sau lấy lại lease mà không dựng lại video. */
 async function claimHistoryFinish(videoId: number, claim: string) {
   return db().update(videos)
-    .set({ meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || jsonb_build_object('historyFinishClaimedAt', ${claim}::text)` })
+    .set({
+      status: "rendering",
+      meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || jsonb_build_object('historyFinishClaimedAt', ${claim}::text, 'historyFinishPending', true)`,
+      updatedAt: new Date(),
+    })
     .where(and(
       eq(videos.id, videoId), isNull(videos.youtubeVideoId), eq(videos.uploadStatus, "none"),
+      sql`${videos.assets}->>'long.mp4' is not null`,
       or(eq(videos.status, "ready"), and(eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' = 'true'`)),
       sql`coalesce(${videos.meta}->>'historyFinishClaimedAt', '') < ${new Date(Date.now() - HISTORY_FINISH_LEASE_MS).toISOString()}`,
     ))
@@ -393,7 +399,10 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
   if (!video) return;
   const owned = and(
     eq(videos.id, videoId), isNull(videos.youtubeVideoId), eq(videos.uploadStatus, "none"),
-    inArray(videos.status, ["ready", "rendering"]),
+    eq(videos.status, "rendering"),
+    sql`${videos.assets}->>'long.mp4' = ${String(video.assets["long.mp4"])}`,
+    sql`${videos.runUrl} is not distinct from ${video.runUrl}::text`,
+    sql`${videos.meta}->>'historyFinishPending' = 'true'`,
     sql`${videos.meta}->>'historyFinishClaimedAt' = ${claim}`,
   );
   let stage: string | undefined;
