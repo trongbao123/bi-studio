@@ -63,9 +63,16 @@ describe("saveCrewOverrideAction", () => {
 describe("Studio duyệt đăng và trả lại", () => {
   it("chặn duyệt và trả lại trước khi đọc video nếu chưa đăng nhập", async () => {
     mocks.authorized.mockResolvedValue(false);
-    expect((await approveVideo(1)).error).toContain("đăng nhập");
+    expect((await approveVideo(1, 21)).error).toContain("đăng nhập");
     expect((await returnVideo(1, "Sửa âm thanh")).error).toContain("đăng nhập");
     expect(mocks.selectRows).not.toHaveBeenCalled();
+  });
+
+  it("từ chối khi chủ kênh đã xem một bản xuất khác", async () => {
+    mocks.selectRows.mockResolvedValue([{ assets: { "long.mp4": 22 }, meta: { title: "Mới", description: "Mới" } }]);
+    expect((await approveVideo(1, 21)).error).toContain("Bản xuất đã đổi");
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });
 
   it("không dispatch video lịch sử còn đang hoàn tất dù đã có long.mp4", async () => {
@@ -76,7 +83,7 @@ describe("Studio duyệt đăng và trả lại", () => {
       meta: { title: "Đề tài", description: "Mô tả", historyFinishPending: true, historyCredits: { images: [], musicFiles: ["score.mp3"] } },
     }]);
 
-    expect((await approveVideo(1)).error).toContain("chưa hoàn tất");
+    expect((await approveVideo(1, 21)).error).toContain("chưa hoàn tất");
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });
