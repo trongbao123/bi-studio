@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
     if (route.suspended) throw new Promise<void>(() => {});
     return route.segment;
   },
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => `/${route.segment}`,
 }));
 vi.mock("@/app/login/actions", () => ({ logoutAction: vi.fn() }));
@@ -30,4 +31,14 @@ it("provides a loading shell while the dynamic segment is unresolved", () => {
   } finally {
     route.suspended = false;
   }
+});
+
+
+it.each(["series", "studio", "videos"])("shows one shared destination menu on %s", segment => {
+  route.segment = segment;
+  const html = renderToStaticMarkup(React.createElement(AppShell, null, "Nội dung"));
+  expect(html.match(/<nav aria-label="Điều hướng chính"/g)).toHaveLength(1);
+  expect(html).not.toContain("data-global-tabs");
+  expect(html).toContain('href="/studio/pipeline"');
+  expect(html).toContain('href="/trends"');
 });
