@@ -5,12 +5,14 @@ import { autoPublishEligible } from "@/../pipeline/youtube";
 import { approveVideo, returnVideo, saveCrewOverrideAction } from "./actions";
 
 const mocks = vi.hoisted(() => ({
+  authorized: vi.fn(async () => true),
   selectRows: vi.fn(),
   set: vi.fn(),
   returning: vi.fn(),
   dispatchPublish: vi.fn(),
 }));
 
+vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: mocks.authorized }));
 vi.mock("@/db", () => ({
   db: () => {
     const selection = { from: () => selection, innerJoin: () => selection, where: mocks.selectRows };
@@ -59,6 +61,13 @@ describe("saveCrewOverrideAction", () => {
 });
 
 describe("Studio duyệt đăng và trả lại", () => {
+  it("chặn duyệt và trả lại trước khi đọc video nếu chưa đăng nhập", async () => {
+    mocks.authorized.mockResolvedValue(false);
+    expect((await approveVideo(1)).error).toContain("đăng nhập");
+    expect((await returnVideo(1, "Sửa âm thanh")).error).toContain("đăng nhập");
+    expect(mocks.selectRows).not.toHaveBeenCalled();
+  });
+
   it("không dispatch video lịch sử còn đang hoàn tất dù đã có long.mp4", async () => {
     mocks.selectRows.mockResolvedValue([{
       genre: HISTORY_GENRE,
