@@ -3,8 +3,11 @@
 // Không đạt thì KHÔNG upload; nếu lỗi nằm ở chương mở tập dựng kiểu cũ thì xếp hàng render lại chương đó.
 import { duration, ffmpegLog } from "./ffmpeg";
 
-/** Ngưỡng đo trên 10 phút đầu. Đo thật: bản kiểu mới 14,4 cắt/phút, đứng im dài nhất 0s; tập 25/29: 0 cắt, 57–66s đứng im. */
-export const QC = { seconds: 600, minCutsPerMin: 10, maxFreezeSeconds: 8, maxBlackSeconds: 0.6, lufs: [-20, -11] as const };
+/**
+ * Ngưỡng đo trên 10 phút đầu. Đo thật: bản kiểu mới 14,4 cắt/phút, đứng im dài nhất 0s; tập 25/29: 0 cắt, 57–66s đứng im.
+ * `truePeakDbtp`: đỉnh âm thực (ebur128 `peak=true`) vượt ngưỡng này là rè — dùng chung với `pipeline/qc-machine.ts`.
+ */
+export const QC = { seconds: 600, minCutsPerMin: 10, maxFreezeSeconds: 8, maxBlackSeconds: 0.6, lufs: [-20, -11] as const, truePeakDbtp: -1 };
 
 export type QcMetrics = { seconds: number; cuts: number; longestFreeze: number; freezeAt: number | null; longestBlack: number; blackAt: number | null; lufs: number | null };
 export type QcResult = { ok: boolean; metrics: QcMetrics; problems: string[] };

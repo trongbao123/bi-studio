@@ -283,3 +283,12 @@
 - [ ] **Step 2:** Merge `main`, push; bắn `render.yml` 1 video lịch sử (#10001 Lam Sơn) + 1 video chuyện đời đang queued.
 - [ ] **Step 3:** Kiểm: `crew_jobs` đủ vai; EDL lưu; QC có điểm + issues có mốc; vòng sửa (nếu có) chỉ dựng shot đổi; decision theo hybrid; `⏱` mọi vai; tổng thời gian so lần trước. Rút 8 khung (bản đồ, tranh, thẻ, chuyển cảnh mực) gửi chủ kênh.
 - [ ] **Step 4:** Cập nhật `HANDOFF.md` (việc cần chủ kênh: kết nối lại YouTube 2 kênh; đăng nhập Gemini CLI gói Pro + `GEMINI_OAUTH_CREDS`), memory dự án.
+
+### Task 22b: Màn dựng chỉnh tay (spec §14)
+
+**Files:** Create `src/app/studio/edit/[videoId]/page.tsx`, `src/components/crew/timeline-editor.tsx` (+ sub-components), `src/lib/crew/edl-edit.ts` (thuần: thao tác sửa EDL + undo/redo, test), `src/app/studio/edit/actions.ts` (lưu nháp, Dựng lại → dispatch workflow); Modify `pipeline/render.ts`/`pipeline/history-script.ts` (lệnh `rerender:<videoId>` dùng vòng sửa với EDL từ nháp), `.github/workflows/render.yml` nếu cần.
+**Interfaces:** `applyEdit(edl: Edl, op: EdlEditOp, shots, channel, seconds): Edl` (qua clampEdl); `EdlEditOp` = setTransition | setCamera | setGrade | setMusic | addSfx | moveSfx | removeSfx | setColdOpen | replaceImage; `rerenderFromDraft(videoId)`.
+- [ ] Test `edl-edit.test.ts`: mỗi op đổi đúng trường, kẹp theo kênh, undo/redo trả đúng trạng thái; op sửa lời kể không tồn tại.
+- [ ] Test lệnh `rerender:<id>`: chỉ shot đổi so với EDL đang lưu được dựng lại (fakes).
+- [ ] UI: build xanh, chụp màn desktop + mobile; trạng thái loading/empty/error.
+- [ ] Commit.

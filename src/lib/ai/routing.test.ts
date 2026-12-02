@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MODEL, defaultRouting, normalizeRouting, PROVIDERS, promote } from "./routing";
+import { DEFAULT_MODEL, defaultRouting, normalizeRouteList, normalizeRouting, PROVIDERS, promote } from "./routing";
 
 describe("defaultRouting", () => {
   it("gói Pro/Plus (CLI) đứng trước API: truyện Claude, meta ChatGPT, việc nhẹ Gemini API free", () => {
@@ -25,6 +25,20 @@ describe("defaultRouting", () => {
     expect(normalizeRouting(saved).story).toEqual([{ provider: "openrouter", model: "" }]);
   });
   it("chưa lưu gì thì dùng mặc định", () => expect(normalizeRouting(null)).toEqual(defaultRouting()));
+});
+
+describe("normalizeRouteList", () => {
+  it("cắt khoảng trắng thừa trong model", () => {
+    expect(normalizeRouteList([{ provider: "gemini", model: " opus " }])).toEqual([{ provider: "gemini", model: "opus" }]);
+  });
+  it("nhận mọi provider đang có trong PROVIDERS, không hard-code riêng danh sách id", () => {
+    for (const p of PROVIDERS) expect(normalizeRouteList([{ provider: p.id, model: "" }])).toEqual([{ provider: p.id, model: "" }]);
+  });
+  it("bỏ route có provider không hợp lệ, không phải object, hoặc vượt MAX_ROUTES", () => {
+    expect(normalizeRouteList([{ provider: "khong-ton-tai", model: "" }, null, "x"])).toEqual([]);
+    const many = Array.from({ length: 10 }, () => ({ provider: "gemini" as const, model: "" }));
+    expect(normalizeRouteList(many)).toHaveLength(8);
+  });
 });
 
 describe("promote", () => {

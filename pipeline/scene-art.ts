@@ -2,16 +2,19 @@
 // tông giấy cũ. Không có tranh hợp thì bên gọi cho AI vẽ và đóng nhãn "Minh họa".
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Grade } from "@/lib/crew/channel-style";
+import type { EdlShot } from "@/lib/crew/edl";
 import type { Shot } from "@/lib/story/storyboard";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { ffmpeg } from "./ffmpeg";
+import { cameraFilter, gradeFilter } from "./scene-grade";
 
 export const ART_W = 1920;
 export const ART_H = 1080;
 export const ART_FPS = 25;
 
-/** Ảnh dùng cho một cảnh; `synthetic` = AI vẽ, phải đóng nhãn "Minh họa". */
-export type ArtImage = { file: string; title: string; url: string; license: string; artist: string; synthetic: boolean };
+/** Ảnh dùng cho một cảnh; `synthetic` = AI vẽ, phải đóng nhãn "Minh họa". `model`: AI đã vẽ (chỉ có khi `synthetic`) — vai image-artist ghi vào crew_jobs. */
+export type ArtImage = { file: string; title: string; url: string; license: string; artist: string; synthetic: boolean; model?: string };
 
 export type ArtPromptInput = {
   /** Tả tranh do đạo diễn viết (`artPrompt`) hoặc từ khoá tìm tranh khi thiếu. */
@@ -106,33 +109,44 @@ export function artCredits(images: ArtImage[]): string {
   return `${lines.length ? `Tranh/ảnh tư liệu (Wikimedia Commons):\n${lines.join("\n")}` : ""}${note}`.trim();
 }
 
-const SEPIA = "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131,eq=contrast=1.08:brightness=-0.03";
 const GRAIN = "noise=alls=5:allf=t,vignette=PI/4.5";
 const FONT = path.resolve("pipeline/fonts/BeVietnamPro-Bold.ttf");
 const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 
-/** Đường đi của máy quay trong cảnh tranh: đứng yên, đẩy nhẹ, hoặc lia ngang. */
-function cameraMove(camera: Shot["camera"], frames: number) {
-  if (camera === "hold") return `zoompan=z=1.02:x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=${frames}:s=${ART_W}x${ART_H}:fps=${ART_FPS}`;
-  if (camera === "push") return `zoompan=z='1.03+0.09*on/${frames}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=${frames}:s=${ART_W}x${ART_H}:fps=${ART_FPS}`;
-  return `zoompan=z=1.12:x='(iw-iw/zoom)*on/${frames}':y='(ih-ih/zoom)/2':d=${frames}:s=${ART_W}x${ART_H}:fps=${ART_FPS}`;
+/** Tông màu mặc định khi chưa có EDL (Film Editor chưa chạy hoặc kênh khác) — khớp SEPIA hiện tại của kênh lịch sử. */
+const DEFAULT_GRADE: Grade = "sepia_warm";
+
+const CAMERA_HOLD: EdlShot["camera"] = { move: "hold", zoomFrom: 1, zoomTo: 1.02 };
+const CAMERA_PUSH: EdlShot["camera"] = { move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 };
+const CAMERA_PAN: EdlShot["camera"] = { move: "pan_right", zoomFrom: 1.12, zoomTo: 1.12 };
+
+/** Máy quay mặc định khi chưa có EDL — suy từ `Shot.camera` (đạo diễn) đúng như hành vi cameraMove cũ. */
+function cameraFromShot(camera: Shot["camera"]): EdlShot["camera"] {
+  if (camera === "push") return CAMERA_PUSH;
+  if (camera === "pan") return CAMERA_PAN;
+  return CAMERA_HOLD;
 }
 
-export type ArtScene = { shot: Shot; art: ArtImage; out: string };
+export type ArtScene = { shot: Shot; art: ArtImage; out: string; camera?: EdlShot["camera"]; grade?: Grade };
 
-/** Dựng cảnh tranh: tranh trên nền mờ của chính nó, máy quay chậm, tông giấy cũ; ảnh AI có nhãn "Minh họa". */
-export async function renderArtScene({ shot, art, out }: ArtScene) {
+/**
+ * Dựng cảnh tranh: tranh trên nền mờ của chính nó, máy quay theo EDL (Film Editor) — không có EDL thì suy từ
+ * `shot.camera`/tông sepia mặc định — tông giấy cũ; ảnh AI có nhãn "Minh họa".
+ */
+export async function renderArtScene({ shot, art, out, camera, grade }: ArtScene) {
   const seconds = Math.max(0.5, shot.end - shot.start);
   const frames = Math.round(seconds * ART_FPS);
   const label = art.synthetic
     ? `,drawtext=fontfile='${filterPath(FONT)}':text='Minh họa':fontsize=30:fontcolor=white@0.85:box=1:boxcolor=black@0.45:boxborderw=12:x=w-tw-40:y=40`
     : "";
-  const graph = [
-    "[0:v]split[bg][fg]",
-    `[bg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=increase,crop=${ART_W}:${ART_H},boxblur=30:3,eq=brightness=-0.12[blur]`,
-    `[fg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=decrease[sharp]`,
-    // Tông sepia là phép màu tuyến tính trên ảnh TĨNH → làm một lần trước zoompan thay vì cho từng khung; hạt + vignette vẫn theo khung.
-    `[blur][sharp]overlay=(W-w)/2:(H-h)/2,${SEPIA},scale=${ART_W * 2}:${ART_H * 2},${cameraMove(shot.camera, frames)},${GRAIN}${label},format=yuv420p[v]`,
-  ].join(";");
+  // Tông màu là phép màu tuyến tính trên ảnh TĨNH → làm một lần trước zoompan thay vì cho từng khung; hạt + vignette vẫn theo khung.
+  const stages = [
+    "overlay=(W-w)/2:(H-h)/2",
+    gradeFilter(grade ?? DEFAULT_GRADE),
+    `scale=${ART_W * 2}:${ART_H * 2}`,
+    cameraFilter(camera ?? cameraFromShot(shot.camera), frames, ART_W, ART_H),
+    GRAIN,
+  ].filter(Boolean);
+  const graph = ["[0:v]split[bg][fg]", `[bg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=increase,crop=${ART_W}:${ART_H},boxblur=30:3,eq=brightness=-0.12[blur]`, `[fg]scale=${ART_W}:${ART_H}:force_original_aspect_ratio=decrease[sharp]`, `[blur][sharp]${stages.join(",")}${label},format=yuv420p[v]`].join(";");
   await ffmpeg(["-loop", "1", "-i", art.file, "-filter_complex", graph, "-map", "[v]", "-t", String(seconds), "-r", String(ART_FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
 }

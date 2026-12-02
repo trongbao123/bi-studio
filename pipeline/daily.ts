@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos, type Series } from "@/db/schema";
-import { QuotaExhaustedError } from "@/lib/ai";
+import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { planChapters, writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
@@ -13,6 +14,8 @@ import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
 import { ensureWebsub } from "@/lib/websub";
 import { commentOnPublished, postPendingCreditComments } from "./comment";
+import { runAnalyst } from "./crew/analyst-job";
+import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
 import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
 import { countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
@@ -285,6 +288,16 @@ async function chainNextRun() {
   console.log(res.ok ? `⏭ Đã gọi lượt daily kế tiếp (lượt này: ${run.written} chương viết, ${run.rendered} video render)` : `⚠ Không gọi được lượt kế tiếp: ${res.status}`);
 }
 
+/** 2 kênh đang chạy đoàn phim AI — Analyst phân tích riêng từng kênh (spec §9). */
+const ANALYST_CHANNELS: readonly ChannelId[] = ["lich-su", "chuyen-doi"];
+
+/** Vòng cải tiến Analyst (spec §9) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
+async function runAnalystDaily(): Promise<void> {
+  for (const channel of ANALYST_CHANNELS) {
+    await runAnalyst({ channel, provider: textProvider() }).catch((e) => console.warn(`⚠ Analyst (${channel}):`, e instanceof Error ? e.message : e));
+  }
+}
+
 /** Quét xu hướng nếu hôm nay chưa quét (cần vidIQ). */
 async function scanTrendsDaily() {
   if (!process.env.VIDIQ_API_KEY) return;
@@ -394,6 +407,10 @@ async function main() {
   await renderQueue(failures);
   // Xu hướng YouTube: tối đa 1 lần/ngày; lỗi không làm hỏng job.
   await scanTrendsDaily().catch((e) => console.warn("⚠ Quét xu hướng lỗi:", e instanceof Error ? e.message : e));
+  // Analyst + Sổ kinh nghiệm (spec §9): video đăng ≥ 48h → tìm điểm rơi, đề xuất/đánh giá quy tắc. Không chặn job daily.
+  await runAnalystDaily();
+  // Producer — bản tin ngày (spec §9): tốc độ đoàn + video đăng hôm qua + Sổ kinh nghiệm → Telegram. Tối đa 1 lần/ngày, lỗi chỉ cảnh báo.
+  await dailyBrief({ provider: textProvider() }).catch((e) => console.warn("⚠ Producer: bản tin ngày lỗi:", e instanceof Error ? e.message : e));
   // Chương vừa viết thì render luôn trong lượt này (không đợi 6 tiếng sau).
   if (quotaLeft) await renderQueue(failures);
   await dispatchCompilations().catch((e) => failures.push(`bản gộp: ${e instanceof Error ? e.message : e}`));

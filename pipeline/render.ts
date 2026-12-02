@@ -41,10 +41,18 @@ import { loadSecrets } from "@/lib/secrets";
 import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
+import { compactDirectorShots } from "./crew/director-shots";
+import type { CrewRoleId } from "@/lib/crew/roster";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
+
+/** Ghi vai của kênh chuyện đời/truyện vào crew_jobs (spec §6) — song song với Tracker cũ, không đổi hành vi render. */
+const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
-import { buildTimeline, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame } from "./render-timeline";
+import { buildTimeline, edlCacheTag, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
+import { runFilmEditor } from "./crew/film-editor";
+import { clampEdl, defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
@@ -66,7 +74,7 @@ const PARALLAX_ENABLED = process.env.PARALLAX === "1";
 
 /** Mức chất lượng dựng của video chương thường và Short (chương nội bộ của chế độ tập dùng `buildStillVideo`, xem still.ts). */
 export type Quality = { scale: number; sharpen: boolean; fps: number; vignette: boolean; crf: number; tag: string };
-const NORMAL: Quality = { scale: 2, sharpen: true, fps: FPS, vignette: true, crf: 22, tag: "2" };
+export const NORMAL: Quality = { scale: 2, sharpen: true, fps: FPS, vignette: true, crf: 22, tag: "2" };
 
 export type Narration = { audio: string; cues: Cue[]; seconds: number };
 
@@ -348,22 +356,22 @@ async function drawSceneSafe(o: { i: number; total: number; prompt: string; imgO
   }
 }
 
-/** Biểu thức zoompan cho một kiểu máy quay; `e` là tiến độ có easing (chậm–nhanh–chậm). */
-function motionExpr(m: Motion, frames: number) {
+/** Biểu thức zoompan cho một kiểu máy quay; `e` là tiến độ có easing (chậm–nhanh–chậm). `zoom`: lượng zoom tối đa của CHÍNH cảnh này (`PlannedShot.zoom`) — mặc định hằng `ZOOM`, EDL `hold` = 0 (đứng yên, không zoom/lia). */
+function motionExpr(m: Motion, frames: number, zoom: number = ZOOM) {
   const e = `(0.5-0.5*cos(PI*on/${frames}))`;
   const cx = "iw/2-(iw/zoom/2)";
   const cy = "ih/2-(ih/zoom/2)";
   switch (m) {
     case "in":
-      return { z: `1+${ZOOM}*${e}`, x: cx, y: cy };
+      return { z: `1+${zoom}*${e}`, x: cx, y: cy };
     case "out":
-      return { z: `${1 + ZOOM}-${ZOOM}*${e}`, x: cx, y: cy };
+      return { z: `${1 + zoom}-${zoom}*${e}`, x: cx, y: cy };
     case "left":
-      return { z: String(1 + ZOOM), x: `(iw-iw/zoom)*${e}`, y: cy };
+      return { z: String(1 + zoom), x: `(iw-iw/zoom)*${e}`, y: cy };
     case "right":
-      return { z: String(1 + ZOOM), x: `(iw-iw/zoom)*(1-${e})`, y: cy };
+      return { z: String(1 + zoom), x: `(iw-iw/zoom)*(1-${e})`, y: cy };
     case "up":
-      return { z: String(1 + ZOOM), x: cx, y: `(ih-ih/zoom)*(1-${e})` };
+      return { z: String(1 + zoom), x: cx, y: `(ih-ih/zoom)*(1-${e})` };
   }
 }
 
@@ -381,7 +389,7 @@ export const LIFE_SHOT_SECONDS = 8;
  * zoompan làm tròn toạ độ theo pixel nguồn, nguồn 4K thì mỗi bước chỉ còn ½ pixel ở 1080p → hết rung.
  * Cắt 7% đáy để bỏ logo Pollinations.
  */
-export async function shot(img: string, out: string, seconds: number, w: number, h: number, motion: Motion, q: Quality = NORMAL, parallax?: { files: ParallaxFiles; index: number }, frame?: ShotFrame) {
+export async function shot(img: string, out: string, seconds: number, w: number, h: number, motion: Motion, q: Quality = NORMAL, parallax?: { files: ParallaxFiles; index: number }, frame?: ShotFrame, zoom?: number) { // clean-scan-allow: hàm dựng ffmpeg có từ trước Task 7 (đã 9 tham số); Task 7 chỉ thêm `zoom` (EDL) cuối danh sách — gộp typed parameter object là refactor ngoài phạm vi.
   const frames = Math.max(1, Math.round(seconds * q.fps));
   const up = q.scale;
   // Parallax 2.5D (3 lớp theo độ sâu) thay cho zoompan; lỗi dựng đồ thị → rơi về zoompan bên dưới.
@@ -401,7 +409,7 @@ export async function shot(img: string, out: string, seconds: number, w: number,
       console.warn("⚠ Parallax lỗi, dùng zoompan:", e instanceof Error ? e.message.slice(0, 200) : e);
     }
   }
-  const { z, x, y } = motionExpr(motion, frames);
+  const { z, x, y } = motionExpr(motion, frames, zoom);
   await ffmpeg([
     "-loop", "1", "-i", img, "-t", seconds.toFixed(3),
     "-vf",
@@ -448,6 +456,11 @@ export async function clipShot(clip: string, out: string, seconds: number, w: nu
     "-vf", `fps=${q.fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},${q.sharpen ? "unsharp=5:5:0.8," : ""}tpad=stop_mode=clone:stop_duration=30,format=yuv420p`,
     "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-r", String(q.fps), out,
   ]);
+}
+
+/** `ShotFx` (khái niệm EDL) → tên kiểu `xfade` thật của ffmpeg: `dip_black` (qua đen, Film Editor) = `fadeblack`. Export: `pipeline/life-revision.ts` dựng lại nhóm vá dùng đúng ánh xạ này. */
+export function xfadeNameOf(fx: ShotFx): string {
+  return fx === "dip_black" ? "fadeblack" : "fade";
 }
 
 /** Nối các cảnh bằng crossfade theo nhóm (nhóm lớn quá ffmpeg tốn RAM); giữa các nhóm là cắt thẳng. */
@@ -501,6 +514,93 @@ async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ input
 async function mixSoundtrack(o: SoundtrackOptions & { voiceFile: string; out: string }) {
   const { inputs, filter, label } = await soundtrackGraph(o, 0);
   await once(o.out, (tmp) => ffmpeg(["-i", o.voiceFile, ...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", label, "-vn", "-c:a", "aac", "-b:a", "160k", "-f", "ipod", tmp]));
+}
+
+/** Shot Film Editor (spec §7.1) ứng với từng ảnh/scene của video dài chuyện đời — `shotIdOf(i)` theo đúng thứ tự `scenes`, khớp chỉ số ảnh mà `planLongShots` đọc lại. */
+export function lifeDirectorShots(scenes: { start: number; end: number }[]): DirectorShot[] {
+  return scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
+}
+
+/** "EDL N shot: M qua đen, K crossfade" — vai film-editor ghi vào crew_jobs; đếm riêng `dip_black` (Editor mới chọn) và `crossfade` (mặc định kênh) như 2 hiệu ứng khác nhau, không gộp "qua đen/mờ". */
+function lifeFilmEditorSummary(edl: Edl): string {
+  const dipBlackCount = edl.shots.filter((shot, i) => i > 0 && shot.transitionIn.type === "dip_black").length;
+  const crossfadeCount = edl.shots.filter((shot, i) => i > 0 && shot.transitionIn.type === "crossfade").length;
+  return `EDL ${edl.shots.length} shot: ${dipBlackCount} qua đen, ${crossfadeCount} crossfade`;
+}
+
+/** `tag` = hậu tố nội dung truyện (như các cache `voice-script<tag>.json`…) — truyện sửa lại đổi `tag`, không đọc nhầm EDL của bản cũ. */
+export type RunLifeFilmEditorInput = { scenes: { start: number; end: number }[]; cues: Cue[]; seconds: number; dir: string; tag: string; recorder: CrewRecorder; ctx: CrewJobCtx };
+
+const MS_PER_MINUTE = 60_000;
+/** EDL cache chỉ dùng lại khi mốc giây của MỖI shot lệch ≤ ngần này so với `shots` hiện tại (đạo diễn chia lại cảnh thường lệch nhiều hơn mức này). */
+const EDL_CACHE_TOLERANCE_SECONDS = 0.05;
+
+/** Gói lưu cùng EDL: dấu vết `shots` (id + mốc giây) lúc Film Editor chạy — để lần sau so khớp với `shots` hiện tại trước khi dùng lại, không chỉ tin mù vào tên file. */
+type CachedLifeEdl = { shots: Pick<DirectorShot, "id" | "start" | "end">[]; edl: Edl };
+
+/** `shots` lưu trong cache có khớp 1-1 (đúng id, mốc giây lệch ≤ `EDL_CACHE_TOLERANCE_SECONDS`) với `shots` hiện tại không — đạo diễn chia lại cảnh (truyện sửa nhẹ nhưng vẫn cùng `tag`, hoặc đổi cách chia) thì KHÔNG khớp. */
+function shotsMatchCache(cached: Pick<DirectorShot, "id" | "start" | "end">[], current: DirectorShot[]): boolean {
+  if (cached.length !== current.length) return false;
+  return cached.every((shot, i) => {
+    const matching = current[i];
+    return shot.id === matching.id && Math.abs(shot.start - matching.start) <= EDL_CACHE_TOLERANCE_SECONDS && Math.abs(shot.end - matching.end) <= EDL_CACHE_TOLERANCE_SECONDS;
+  });
+}
+
+/**
+ * EDL đã lưu từ lần chạy trước (`<dir>/edl<tag>.json`) — đọc lại thay vì gọi AI lại, để một lần render bị huỷ/
+ * chạy lại không đổi EDL giữa chừng (khác bản dựng CPU cache theo `vtag`/`edlCacheTag`). CHỈ dùng khi `shots`
+ * lưu trong cache khớp `shots` hiện tại (`shotsMatchCache`) — tên file theo `tag` (nội dung truyện) đã lọc hầu
+ * hết trường hợp sai, nhưng đạo diễn AI có thể chia lại số cảnh/mốc giây khác dù truyện không đổi (vd chạy lại
+ * sau khi đổi mô hình đạo diễn) nên vẫn so khớp thêm. EDL đọc được còn validate qua `clampEdl`/`edlSchema` —
+ * file hỏng/sai hình dạng (can thiệp tay, version cũ) → bỏ cache, gọi AI lại, không dùng y nguyên dữ liệu rác.
+ */
+async function cachedLifeEdl(file: string, shots: DirectorShot[], seconds: number): Promise<Edl | null> {
+  try {
+    const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<CachedLifeEdl>;
+    if (!parsed.shots || !parsed.edl || !shotsMatchCache(parsed.shots, shots)) return null;
+    return clampEdl(parsed.edl, shots, "chuyen-doi", seconds).edl;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Chạy Film Editor (spec §7.1) cho video dài chuyện đời: chia `scenes` (mỗi ảnh một shot) thành `DirectorShot[]`,
+ * xin EDL (hoặc đọc lại `<dir>/edl<tag>.json` nếu đã có và còn khớp `shots` hiện tại — không gọi AI lại) rồi lưu
+ * file + ghi `crew_jobs` (vai `film-editor`). CHỈ lưu cache khi AI thực sự trả được ≥1 cửa sổ
+ * (`RunFilmEditorResult.aiWindows`) — EDL toàn-mặc-định (AI lỗi/hết quota) lưu lại sẽ biến một lỗi TẠM THỜI
+ * thành VĨNH VIỄN (lần sau đọc cache, không gọi AI lại dù lỗi đã qua). Vai này KHÔNG ĐƯỢC PHÉP làm hỏng video
+ * dài: bất kỳ lỗi nào — cấu hình routing AI (`loadCrewOverrides`), gọi AI, đọc/ghi file, hay chính việc ghi
+ * `crew_jobs` — chỉ `console.warn` + ghi job `fail` (cũng warn-only, không để lỗi ghi `crew_jobs` đè lỗi gốc)
+ * rồi LÙI VỀ `defaultEdl` (xoay vòng máy quay, crossfade `FADE` — đúng hành vi dựng cũ), không ném lên `renderVideo`.
+ */
+export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recorder, ctx }: RunLifeFilmEditorInput): Promise<Edl> {
+  const shots = lifeDirectorShots(scenes);
+  const started = performance.now();
+  const file = path.join(dir, `edl${tag}.json`);
+  let filmEditorJob: CrewJobHandle | undefined;
+  try {
+    filmEditorJob = await recorder.start("film-editor", ctx);
+    const reused = await cachedLifeEdl(file, shots, seconds);
+    if (reused) {
+      await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: reused, model: "cache" });
+      return reused;
+    }
+    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
+    if (edited.aiWindows > 0) {
+      const cachePayload: CachedLifeEdl = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
+      await writeFile(file, JSON.stringify(cachePayload, null, 2));
+    }
+    await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
+    return edited.edl;
+  } catch (e) {
+    console.warn("⚠ Film Editor lỗi — dựng theo mặc định (xoay vòng máy quay, crossfade FADE):", e instanceof Error ? e.message : e);
+    await filmEditorJob?.fail(e).catch(() => {});
+    return defaultEdl(shots, "chuyen-doi");
+  } finally {
+    console.log(`⏱ film-editor: ${((performance.now() - started) / MS_PER_MINUTE).toFixed(1)} phút`);
+  }
 }
 
 type BuildOptions = Parameters<typeof buildVideo>[0];
@@ -569,19 +669,22 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   /** Độ dài 1 shot (mặc định SHOT_SECONDS) và khung máy ảo xoay vòng trên cùng 1 ảnh (chuyện đời). */
   shotSeconds?: number;
   frames?: ShotFrame[];
+  /** Bản dựng Film Editor (spec §7.1, chuyện đời) — có thì máy quay/chuyển cảnh của shot đầu mỗi ảnh theo EDL thay `MOTIONS`/`FADE`. */
+  edl?: Edl;
   /** Âm lượng nhạc (mặc định 0,28). `duck`: nhạc tự hạ khi có giọng đọc, lên lại ở khoảng lặng (kể chuyện cảm xúc). */
   musicGain?: number;
   duck?: boolean;
   /** Báo tiến độ cho màn flow: ảnh vẽ xong (lần đầu), tổng số shot, từng shot xong, việc ghép. */
   on?: { image?: (i: number, file: string, model?: string) => Promise<void>; shots?: (n: number) => void; shot?: () => void; log?: (text: string) => void };
-}) {
+}): Promise<{ out: string }> {
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
   // Mỗi ảnh (1 scene) tách thành nhiều cảnh ~10s với kiểu máy quay khác nhau.
-  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames });
+  const shots = planLongShots({ scenes, actions: prompts.map((p) => Boolean(p.action)), shotSeconds: opts.shotSeconds, frames: opts.frames, edl: opts.edl });
   on?.shots?.(shots.length);
   // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
-  const vtag = opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : "";
+  // EDL đổi (vòng sửa, Film Editor chạy lại) phải đổi tên file dựng, không `once()` sẽ dùng lại clip CPU cũ (máy quay/chuyển cảnh của EDL trước) — xem `edlCacheTag`.
+  const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}`;
   const GROUP = GROUP_SIZE;
   // Mỗi ảnh chỉ vẽ một lần dù nhiều shot dùng chung (các shot chạy song song).
   const drawn = new Map<number, Promise<void>>();
@@ -633,10 +736,11 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     // "shot2": đổi tên khi đổi cách mã hoá để không trộn file cũ; once() → job bị huỷ chạy lại thì bỏ qua cảnh đã dựng.
     const file = path.join(dir, `${name}-shot${q.tag}${vtag}-${String(j).padStart(3, "0")}.mp4`);
     const clip = opts.clips?.get(sh.image);
-    await once(file, (tmp) => (clip ? clipShot(clip, tmp, seconds, w, h, q) : shot(img, tmp, seconds, w, h, sh.motion, q, px ? { files: px, index: sh.image + sh.k } : undefined, sh.frame)));
+    const parallaxArg = px ? { files: px, index: sh.image + sh.k } : undefined;
+    await once(file, (shotTmp) => (clip ? clipShot(clip, shotTmp, seconds, w, h, q) : shot(img, shotTmp, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom)));
     if (j % 10 === 0) console.log(`  ${name} cảnh ${j + 1}/${shots.length}`);
     on?.shot?.();
-    return { file, seconds, fade: sh.fade, fx: sh.fx };
+    return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
   });
   console.log(`⏱ vẽ ảnh (cộng dồn chờ, ${drawn.size} ảnh) ${(drawWaitMs / MS_PER_SECOND).toFixed(1)}s`);
   console.log(`⏱ dựng cảnh (pool ${shots.length} shot, gồm chờ vẽ) ${secondsSince(shotsStart)}s`);
@@ -659,38 +763,109 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   console.log(`⏱ concat ${secondsSince(concatStart)}s`);
 
   const out = path.join(dir, `${name}.mp4`);
-  // Bản cuối đã xuất đủ dài (job trước bị huỷ ở bước sau, vd lúc làm Short) thì dùng lại, khỏi trộn ~30 phút nữa.
-  if (await duration(out).then((d) => d >= narration.seconds - 1.5, () => false)) {
-    on?.log?.("Dùng lại video đã xuất ở lần chạy trước");
-    return { out };
+  // `cacheKey` = đúng hậu tố đổi theo nội dung dựng (`q.tag`+`vtag`, cũng dùng đặt tên các file trung gian ở
+  // trên) — `${name}.mp4` không mang hậu tố này, nên chỉ so độ dài (hành vi cũ) không phân biệt được bản dựng
+  // lại với EDL/khung máy khác nhưng TRÙNG số giây (review Task 11b round 1 minor).
+  return { out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${vtag}`, log: on?.log }) };
+}
+
+/** Đầu vào `muxFinalVideo` — đủ để lặp lại ĐÚNG bước cuối (grade màu điện ảnh + đốt phụ đề + trộn giọng/nhạc/hiệu ứng) của `buildVideo` trên một bản `silent` khác (vòng sửa chuyện đời, `pipeline/life-revision.ts`). */
+export type MuxFinalVideoInput = {
+  dir: string;
+  /** Video câm (đã ghép crossfade/cắt nhóm) sẽ được tráng màu + đốt phụ đề + trộn tiếng ở đây. */
+  silent: string;
+  out: string;
+  narration: Narration;
+  w: number;
+  h: number;
+  fontSize: number;
+  marginV: number;
+  titleCard?: string;
+  titleCardStart?: number;
+  hook?: string;
+  progressBar?: boolean;
+  music?: string | null;
+  noMusic?: boolean;
+  musicGain?: number;
+  duck?: boolean;
+  sfx?: string | null;
+  /** Mặc định NORMAL. */
+  quality?: Quality;
+  /** Đường dẫn `.ass` ghi lại — mặc định cùng tên `out` (đổi đuôi) để vòng sửa (tag riêng mỗi vòng) không ghi đè bản `.ass` vòng trước, dù nội dung lời kể giống nhau. */
+  assFile?: string;
+  /** Khoá nội dung (vd hash EDL/round) đi kèm `out` trong file `.key` cạnh nó — "đã xuất đủ dài" (dùng lại,
+   * khỏi trộn lại) CHỈ tin khi khoá này CŨNG khớp, không chỉ tin độ dài (review Task 11b round 1 I-minor: hai
+   * video khác nội dung nhưng trùng số giây — vd chạy lại cùng `dir` với EDL khác — không được lầm là "đã xuất
+   * đủ", kẻo dùng nhầm bản cũ). Không truyền thì giữ hành vi cũ (chỉ so độ dài — `buildVideo` gọi không có khoá
+   * vì mỗi `name`/`vtag` đã là tên file riêng theo nội dung, xem `edlCacheTag`).
+   */
+  cacheKey?: string;
+  log?: (text: string) => void;
+};
+
+/** Thời lượng chênh cho phép khi coi `out` đã xuất đủ (job trước bị huỷ giữa chừng, dùng lại không trộn lại). */
+const FINAL_VIDEO_REUSE_TOLERANCE_SECONDS = 1.5;
+
+/** Màu điện ảnh: tăng tương phản nhẹ, tối 4 góc (có vignette), hạt phim — dùng chung cho `muxFinalVideo` và
+ * bước grade riêng từng nhóm của vòng sửa chuyện đời (`pipeline/life-revision.ts`), không định nghĩa lại. */
+export function videoGradeFilter(quality: Quality): string {
+  return quality.vignette ? "eq=contrast=1.05:saturation=1.08,vignette=PI/6" : "eq=contrast=1.05:saturation=1.08";
+}
+
+/** Đốt phụ đề `.ass` (BURN_TEXT=0 thì bỏ qua) — phần filter dùng chung giữa `muxFinalVideo` (cả video + title
+ * card/hook) và vòng sửa chuyện đời (chỉ phụ đề, không title card/hook cho video dài). */
+export function assBurnFilter(assFile: string): string {
+  return BURN_TEXT ? `,ass=${filterPath(assFile)}:fontsdir=${filterPath(FONT_DIR)}` : "";
+}
+
+/** `out` đã xuất đủ dài TỪ ĐÚNG NỘI DUNG `cacheKey` (có truyền) hay chỉ cần đủ dài (không truyền, hành vi cũ)? */
+async function finalVideoAlreadyBuilt(out: string, expectedSeconds: number, cacheKey: string | undefined): Promise<boolean> {
+  const longEnough = await duration(out).then((d) => d >= expectedSeconds - FINAL_VIDEO_REUSE_TOLERANCE_SECONDS, () => false);
+  if (!longEnough) return false;
+  if (cacheKey === undefined) return true;
+  return (await readFile(`${out}.key`, "utf8").catch(() => null)) === cacheKey;
+}
+
+/**
+ * Bước cuối dựng video chuyện đời (CPU): grade màu điện ảnh + đốt phụ đề (+ title card/hook/thanh tiến độ nếu
+ * có) + trộn giọng đọc/nhạc nền/hiệu ứng vào `silent` (video câm đã ghép crossfade). Tách khỏi `buildVideo` để
+ * vòng sửa QC (spec §8.3) gọi lại ĐÚNG bước này khi cần — "trộn lại tiếng đã trộn sẵn" nghĩa là lặp lại chính
+ * bước trộn này, không tính lại đồ thị âm thanh khác, vì giọng đọc/nhạc/ducking không đổi qua vòng sửa.
+ */
+export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
+  const q = o.quality ?? NORMAL;
+  if (await finalVideoAlreadyBuilt(o.out, o.narration.seconds, o.cacheKey)) {
+    o.log?.("Dùng lại video đã xuất ở lần chạy trước");
+    return o.out;
   }
-  await rm(out, { force: true });
-  const ass = path.join(dir, `${name}.ass`);
-  await writeFile(ass, toAss(narration.cues, { width: w, height: h, fontSize: opts.fontSize, marginV: opts.marginV, karaoke: true }));
-  // Màu điện ảnh: tăng tương phản nhẹ, tối 4 góc, hạt phim.
-  const grade = q.vignette ? "eq=contrast=1.05:saturation=1.08,vignette=PI/6" : "eq=contrast=1.05:saturation=1.08";
+  await rm(o.out, { force: true });
+  await rm(`${o.out}.key`, { force: true });
+  const ass = o.assFile ?? o.out.replace(/\.mp4$/, ".ass");
+  await writeFile(ass, toAss(o.narration.cues, { width: o.w, height: o.h, fontSize: o.fontSize, marginV: o.marginV, karaoke: true }));
+  const grade = videoGradeFilter(q);
   const text = BURN_TEXT
-    ? `,ass=${filterPath(ass)}:fontsdir=${filterPath(FONT_DIR)}` +
-      (opts.titleCard ? titleCardFilter({ text: opts.titleCard, w, font: FONT, start: opts.titleCardStart ?? 0 }) : "") +
-      (opts.hook ? hookText(opts.hook, w) : "")
+    ? assBurnFilter(ass) +
+      (o.titleCard ? titleCardFilter({ text: o.titleCard, w: o.w, font: FONT, start: o.titleCardStart ?? 0 }) : "") +
+      (o.hook ? hookText(o.hook, o.w) : "")
     : "";
   // Thanh tiến độ vàng mảnh trên đỉnh Short: người xem thấy còn bao lâu nên ít lướt qua.
-  const bar = opts.progressBar ? `,drawbox=x=0:y=0:w='iw*t/${narration.seconds.toFixed(2)}':h=12:color=0xFFD23F@0.95:t=fill` : "";
-  on?.log?.(`Trộn giọng đọc${opts.noMusic ? "" : ", nhạc nền"}${opts.sfx ? ", tiếng hiệu ứng" : ""}, phụ đề`);
-  const { inputs, filter, label } = await soundtrackGraph({ dir, noMusic: opts.noMusic, music: opts.music, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx });
+  const progressBarFilter = o.progressBar ? `,drawbox=x=0:y=0:w='iw*t/${o.narration.seconds.toFixed(2)}':h=12:color=0xFFD23F@0.95:t=fill` : "";
+  o.log?.(`Trộn giọng đọc${o.noMusic ? "" : ", nhạc nền"}${o.sfx ? ", tiếng hiệu ứng" : ""}, phụ đề`);
+  const { inputs, filter, label } = await soundtrackGraph({ dir: o.dir, noMusic: o.noMusic, music: o.music, musicGain: o.musicGain, duck: o.duck, sfx: o.sfx });
   const audio = [...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", "0:v", "-map", label];
   const finalPassStart = Date.now();
-  await once(out, (tmp) =>
+  await once(o.out, (partialOut) =>
     ffmpeg([
-      "-i", silent, "-i", narration.audio, ...audio,
-      "-vf", `${grade}${text}${bar},format=yuv420p`,
+      "-i", o.silent, "-i", o.narration.audio, ...audio,
+      "-vf", `${grade}${text}${progressBarFilter},format=yuv420p`,
       // Hạt phim làm bitrate phình (12 phút ≈ 256MB) → chặn ~5Mbps, đủ nét cho YouTube 1080p.
       "-c:v", "libx264", "-preset", "veryfast", "-crf", String(q.crf), "-maxrate", "5M", "-bufsize", "10M",
-      "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", tmp,
+      "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", partialOut,
     ]),
   );
+  if (o.cacheKey !== undefined) await writeFile(`${o.out}.key`, o.cacheKey);
   console.log(`⏱ pass cuối (grade+phụ đề+trộn âm) ${secondsSince(finalPassStart)}s`);
-  return { out };
+  return o.out;
 }
 
 /**
@@ -1180,6 +1355,27 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
   console.log(`✔ Xong chương nội bộ #${videoId} (${Math.round(long.seconds / 60)} phút, ${n} ảnh)`);
 }
 
+/**
+ * Trạng thái video sau khi dựng xong. Video ĐÃ đăng YouTube (`onYoutube`) giữ NGUYÊN `published` dù vòng sửa
+ * QC chuyện đời (spec §8.3) còn `qcProblems` — bản dựng lại ở đây chỉ để cập nhật file tải về/xem lại, KHÔNG
+ * phải bản sắp đăng, nên QC trượt không được đánh `failed` một video đang chạy thật trên YouTube (review Task
+ * 11b round 1 minor). Chưa đăng: còn `qcProblems` → `failed` (chủ kênh xem tay), hết lỗi → `ready`.
+ */
+export function finalVideoStatus(qcProblems: string[], onYoutube: boolean): (typeof videos.$inferSelect)["status"] {
+  if (onYoutube) return "published";
+  return qcProblems.length ? "failed" : "ready";
+}
+
+/** Đầu vào `shouldAutoPublish` — gộp 3 điều kiện cổng tự đăng thành input object (thay 3 tham số rời). */
+export type AutoPublishGateInput = { onYoutube: boolean; qcProblems: string[]; eligible: boolean };
+
+/** Vòng sửa QC (spec §8.3) chỉ cho tự đăng khi hết `qcProblems` — video ĐÃ lên YouTube thì không tự đăng lại
+ * (tránh đăng trùng), tách riêng để test không cần dựng cả `renderVideo`. */
+export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
+  if (o.onYoutube) return false;
+  if (o.qcProblems.length) return false;
+  return o.eligible;
+}
 
 export async function renderVideo(videoId: number) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
@@ -1195,9 +1391,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     await buildHistoryVideo(videoId);
     return;
   }
-  const runUrl = process.env.GITHUB_RUN_ID
-    ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
-    : null;
+  const runUrl = crewRunUrl() ?? null;
   // Giữ chỗ nguyên tử: job render.yml và job daily có thể cùng nhặt 1 video → chỉ một job được render (tránh đăng trùng YouTube).
   const claimed = await db()
     .update(videos)
@@ -1221,6 +1415,20 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
   await mkdir(shortDir, { recursive: true });
   /** Release của lần chạy này — lỗi giữa chừng (hết lượt/credit…) vẫn lưu phần giọng đã đọc. */
   let ttsRelease: number | null = null;
+  // Ghi "ai làm gì, tới đâu" vào crew_jobs (spec §6) song song với Tracker cũ — khai báo TRƯỚC try để catch
+  // chung ở cuối hàm đóng được (fail) mọi job còn "running" nếu lỗi rơi giữa hai bước start/done.
+  const crewCtx: CrewJobCtx = { videoId, chapterId: v.chapterId, seriesId: c.seriesId, runUrl: runUrl ?? undefined };
+  const openCrewJobs = new Map<CrewRoleId, CrewJobHandle>();
+  const startCrewJob = async (role: CrewRoleId) => {
+    const job = await recorder.start(role, crewCtx);
+    openCrewJobs.set(role, job);
+    return job;
+  };
+  const finishCrewJob = async (role: CrewRoleId, summary: string, model?: string, output?: unknown) => {
+    const job = openCrewJobs.get(role);
+    openCrewJobs.delete(role);
+    await job?.done({ summary, model, output });
+  };
   try {
     console.log(`▶ Video #${videoId}: ${s.title} — chương ${c.number}`);
     // Hết quota ảnh đẹp thì chờ 7h sáng (lần chạy 00:17 UTC) thay vì ra video ảnh mờ Pollinations.
@@ -1280,6 +1488,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2, ...(wantShort ? { short: 1 } : {}) });
+    await startCrewJob("director");
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
     const seo = process.env.VIDIQ_API_KEY
       ? await cached(path.join(dir, "vidiq-keywords-vn.json"), async () => {
@@ -1342,6 +1551,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // ── Giọng đọc
     await kaggleTts?.join();
     track.start("tts", { long: ttsChunks(longText).length, ...(wantShort ? { short: ttsChunks(m.shortScript).length } : {}) });
+    await startCrewJob("voice");
     track.log("tts", `Giọng ${voice}`);
     console.log("● Video dài: đọc giọng");
     const onLong = (i: number, total: number) => track.tick("tts", "long", `Đoạn ${i + 1}/${total}`);
@@ -1458,6 +1668,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     track.finish("tts");
     // Ghi bộ máy đã đọc (VieNeu / ivoi / Gemini) để đo chất lượng giọng theo từng video sau này.
     meta = { ...meta, ttsEngine: ttsEngineId(engine), ...(life ? { lengthVariant: lifeLengthVariant(c.number) } : {}) };
+    await finishCrewJob("voice", `Đọc ${Math.round(long.seconds)} giây${short ? " + Short" : ""}`, ttsEngineId(engine));
 
     // ── AI Agent: prompt ảnh từng cảnh.
     // 1 ảnh ~25s (tách ~2–3 cảnh), tối đa 30 ảnh để vừa quota Cloudflare free 1 ngày (imageCount).
@@ -1488,6 +1699,11 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (!short) shortScenes = [];
     track.model("agent", textProvider().lastModel);
     track.finish("agent");
+    // Ghi kèm giây bắt đầu/kết thúc mỗi cảnh (nén dạng cột, xem `pipeline/crew/director-shots.ts`) — Analyst (spec
+    // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
+    // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
+    // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
+    await finishCrewJob("director", `Tiêu đề: ${title}; ${longScenes.length} cảnh${directedPlan ? " (đạo diễn AI)" : ""}`, textProvider().lastModel, compactDirectorShots(longScenes, long.cues));
 
     const scene = (sc: { start: number; end: number; text: string }, p: ScenePrompt, i: number) => ({
       i, start: sc.start, end: sc.end, text: sc.text.slice(0, 400), prompt: p.prompt, action: p.action,
@@ -1498,6 +1714,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     // ── Vẽ ảnh + dựng video chạy đan xen: shot nào có ảnh là dựng luôn.
     track.start("images", { long: longScenes.length, ...(short ? { short: shortScenes.length } : {}) });
+    await startCrewJob("image-artist");
     track.start("video");
     // AI vẽ thực sự đã dùng (Cloudflare, rồi DeepInfra khi hết quota…) — hiện trên node Vẽ ảnh và trang Hạn mức AI.
     const imageModels = new Set<string>();
@@ -1518,18 +1735,41 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       };
     };
     if (life) music = await lifeMusicBed(dir, long.seconds, videoId);
+    // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
+    // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
+    const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag, recorder, ctx: crewCtx }) : undefined;
     const longVideo = await buildVideo({
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes,
       w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
-      music, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES } : {}),
+      music, noMusic: life && !music, ...(life ? { musicGain: 0.22, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
       on: hooks("long"),
     });
 
-    // Mở đầu kiểu Short: ảnh riêng, cắt 3,5 giây như Short, rồi nối trước thân video. Lỗi thì xuất thân video như cũ.
-    let finalLong = longVideo.out;
+    // Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, chỉ chuyện đời — lịch sử có đường riêng ở
+    // history-revision.ts) chạy TRƯỚC khi nối mở đầu kiểu Short: chuyện đời không có cold open trong EDL, mốc
+    // QC phải khớp 1-1 với `longScenes`/`long` (thân truyện), không lệch bởi đoạn mở đầu nối thêm sau.
+    let keptLong = longVideo.out;
+    let measuredLong = long.seconds;
+    let qcProblems: string[] = [];
+    if (life) {
+      const { runLifeRevision } = await import("./life-revision");
+      const revised = await runLifeRevision({
+        videoId, title, file: longVideo.out, scenes: longScenes, actions: longPrompts.map((p) => Boolean(p.action)), narration: long, edl: longEdl!,
+        dir, name: "long", w: 1920, h: 1080, fontSize: 62, marginV: 70, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES,
+        imgOf: (i) => path.join(dir, `long-img-${i}.jpg`),
+        recorder, provider: textProvider(),
+      });
+      keptLong = revised.file;
+      measuredLong = revised.measured;
+      qcProblems = revised.problems;
+    }
+
+    // Mở đầu kiểu Short: ảnh riêng, cắt 3,5 giây như Short, rồi nối trước thân video (đã qua vòng sửa QC nếu
+    // có). Lỗi thì xuất thân video như cũ.
+    let finalLong = keptLong;
     if (cold) {
       try {
         console.log("● Mở đầu kiểu Short");
@@ -1541,17 +1781,17 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
           on: hooks("long"),
         });
         finalLong = path.join(dir, "long-full.mp4");
-        await joinVideos([coldVideo.out, longVideo.out], finalLong);
+        await joinVideos([coldVideo.out, keptLong], finalLong);
       } catch (e) {
         if (e instanceof QuotaExhaustedError) throw e;
         console.warn("⚠ Bỏ mở đầu kiểu Short:", e instanceof Error ? e.message : e);
         track.warn("video", `Bỏ mở đầu kiểu Short: ${e instanceof Error ? e.message : e}`);
-        finalLong = longVideo.out;
+        finalLong = keptLong;
       }
     }
     // Mốc mục lục trong mô tả tính cả phần mở đầu (thân video lùi lại cold.seconds).
-    const fullCues = cold && finalLong !== longVideo.out ? [...cold.cues, ...long.cues.map((q) => ({ ...q, start: q.start + cold!.seconds, end: q.end + cold!.seconds }))] : long.cues;
-    const fullSeconds = cold && finalLong !== longVideo.out ? cold.seconds + long.seconds : long.seconds;
+    const fullCues = cold && finalLong !== keptLong ? [...cold.cues, ...long.cues.map((q) => ({ ...q, start: q.start + cold!.seconds, end: q.end + cold!.seconds }))] : long.cues;
+    const fullSeconds = cold && finalLong !== keptLong ? cold.seconds + measuredLong : measuredLong;
 
     // Short và thumbnail là phụ: lỗi thì vẫn xuất video dài thay vì bỏ cả lần render.
     const extras: string[] = [];
@@ -1574,6 +1814,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
 
     console.log("● Thumbnail");
     track.log("images", "Vẽ thumbnail");
+    await startCrewJob("graphic");
     // Chuyện đời: 3 phương án (đối đầu / cận mặt cầm đồ vật / khoảnh khắc đảo chiều), chữ ≤ 16 ký tự, màu chữ xoay theo số truyện.
     // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
     const lifeThumbs = life ? await lifeThumbnails({ dir, m, number: c.number, title: meta.title, log: (t) => track.warn("images", t) }) : [];
@@ -1587,7 +1828,9 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
           track.warn("images", "Thumbnail AI lỗi — dùng ảnh đầu video");
           return thumbnail(dir, "", thumbText, { src: path.join(dir, "long-img-0.jpg") });
         });
+    await finishCrewJob("graphic", primary ? "Thumbnail chọn từ ảnh truyện" : "Thumbnail AI vẽ");
     track.finish("images");
+    await finishCrewJob("image-artist", `Vẽ ${longScenes.length + shortScenes.length} ảnh (${[...imageModels].join(", ") || "cache"})`, [...imageModels][0]);
     // Mô tả đủ checklist vidIQ: mục lục theo mốc giọng đọc thật, link danh sách phát / chương trước, hashtag.
     const pl = await seriesPlaylist(s.id);
     meta = await enrichDescription(meta, {
@@ -1611,21 +1854,31 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (onYoutube) track.log("video", "Video đã có trên YouTube — YouTube giữ bản cũ, bản mới chỉ để tải về");
     // Lịch cũ đã qua (render lại muộn) thì lấy khung giờ mới.
     const publishAt = onYoutube && v.publishAt ? v.publishAt : await keepOrNextSlot(v.publishAt, s.channel);
-    const publish = !onYoutube && (await autoPublishEligible(videoId));
-    // `ready` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
+    // Chuyện đời đi qua vòng sửa QC (spec §8.3): còn `qcProblems` (QC giữ `approval`/`held`/`reject`, hoặc QC AI
+    // bị bỏ qua) thì KHÔNG tự đăng — chủ kênh xem tay (Task 12 thêm trạng thái "chờ duyệt"/"held" thật, tạm
+    // dùng "failed" như `history-revision.ts`). Không phải chuyện đời (hoặc chuyện đời không đi đường mới) thì
+    // `qcProblems` luôn rỗng, hành vi giữ nguyên như trước.
+    const publish = shouldAutoPublish({ onYoutube, qcProblems, eligible: await autoPublishEligible(videoId) });
+    // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
     await db()
       .update(videos)
       .set({
-        status: onYoutube ? "published" : "ready", meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
+        status: finalVideoStatus(qcProblems, onYoutube),
+        meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
+        error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })
       .where(eq(videos.id, videoId));
-    await notify(
-      `🎬 <b>Video sẵn sàng</b>\n${escapeHtml(meta.title)}\n` +
-        `⏱ ${Math.round(long.seconds / 60)} phút${extras.length ? " + Short" : ""}\n` +
-        `📅 Lịch đăng: ${publishAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}\n` +
-        `👉 ${WEB_URL}/videos/${videoId}`,
-    );
+    // QC giữ lại (held/reject/approval) đã có cảnh báo riêng từ `runLifeRevision` (`qcHeldOrRejectWarning`) —
+    // "Video sẵn sàng" chỉ đúng khi QC cho tự đăng (hoặc không đi đường QC mới).
+    if (qcProblems.length === 0) {
+      await notify(
+        `🎬 <b>Video sẵn sàng</b>\n${escapeHtml(meta.title)}\n` +
+          `⏱ ${Math.round(fullSeconds / 60)} phút${extras.length ? " + Short" : ""}\n` +
+          `📅 Lịch đăng: ${publishAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}\n` +
+          `👉 ${WEB_URL}/videos/${videoId}`,
+      );
+    }
     // Lỗi đăng không làm hỏng video đã render (publishToYoutube tự bắt lỗi → failed).
     if (publish) {
       const publishStart = Date.now();
@@ -1635,6 +1888,10 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
   } catch (e) {
+    // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
+    // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.
+    for (const job of openCrewJobs.values()) await job.fail(e);
+    openCrewJobs.clear();
     const msg = e instanceof Error ? e.message : String(e);
     // Hết quota thì trả về hàng đợi — job 3 tiếng/lần sẽ làm tiếp từ phần đã cache.
     // Lỗi giữa chừng (hết credit/lượt, mạng…) → giữ phần giọng đã trả tiền trên release.

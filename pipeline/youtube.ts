@@ -8,6 +8,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { accessToken, channelOfVideo, cleanTags, getYoutubeAuth, noAngle, YoutubeAuthError } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
+import { CrewRecorder, runUrl } from "./crew";
 import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { keepOrNextSlot } from "./schedule";
@@ -16,6 +17,9 @@ import { scoreThumbnail } from "./vidiq";
 
 /** publishAt = null: đăng công khai ngay. */
 export type Upload = { file: string; title: string; description: string; tags: string[]; publishAt: Date | null };
+
+/** Ghi vai channel-manager vào crew_jobs (spec §6) — một bản dùng chung cho mọi bộ truyện gọi `publishToYoutube`. */
+const recorder = new CrewRecorder();
 
 /** Upload resumable: xin URL phiên rồi PUT cả file (stream, không nạp vào RAM). Trả id video YouTube. */
 export async function uploadVideo(token: string, u: Upload) {
@@ -127,6 +131,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; s
   if (!v) return;
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1, ...(files.short ? { short: 1 } : {}) });
+  const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
   try {
     if (!v.meta) throw new Error("Video chưa có tiêu đề/mô tả.");
     // Chống đăng trùng: đã có id YouTube thì không upload lại.
@@ -189,6 +194,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; s
     track.finish("youtube");
     await track.flush();
     await db().update(videos).set({ status: "published", uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, videoId));
+    await job.done({ summary: `Đã lên lịch đăng: youtu.be/${id}${shortId ? " + Short" : ""}` });
     await notify(
       `📺 <b>Đã lên lịch đăng YouTube</b>\n${escapeHtml(meta.title)}\n📅 ${slot(publishAt)}${shortId ? " (Short sau 2 giờ)" : ""}\n` +
         `https://youtu.be/${id}\n👉 ${WEB_URL}/videos/${videoId}`,
@@ -198,6 +204,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; s
     track.finish("youtube", "error", msg.slice(0, 500));
     await track.flush();
     await db().update(videos).set({ uploadStatus: "failed", uploadError: msg.slice(0, 1000) }).where(eq(videos.id, videoId));
+    await job.fail(e);
     await notify(
       `⚠️ <b>Tự đăng YouTube lỗi</b> video #${videoId}\n${escapeHtml(msg.slice(0, 300))}\n` +
         (e instanceof YoutubeAuthError ? "Vào web bấm “Kết nối YouTube” lại.\n" : "") +

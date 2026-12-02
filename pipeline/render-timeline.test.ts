@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildTimeline, fadesToNext, FADE, FPS, GROUP_SIZE, MOTIONS, planLongShots, QUICK_CUT, type ShotFrame } from "./render-timeline";
+import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
+import { buildTimeline, edlCacheTag, fadesToNext, FADE, FPS, GROUP_SIZE, MOTIONS, planLongShots, QUICK_CUT, ZOOM, type ShotFrame } from "./render-timeline";
 
 const ffmpegCalls: string[][] = [];
 vi.mock("./ffmpeg", async (importOriginal) => ({ ...(await importOriginal<typeof import("./ffmpeg")>()), ffmpeg: async (args: string[]) => void ffmpegCalls.push(args) }));
@@ -42,6 +43,103 @@ describe("planLongShots", () => {
     expect(shots[3].frame).toEqual(FRAMES[3]);
     expect(shots[4].frame).toEqual(FRAMES[1]);
     expect(shots.map((s) => s.fade)).toEqual([FADE, QUICK_CUT, QUICK_CUT, QUICK_CUT, QUICK_CUT]);
+  });
+
+  it("không EDL: y hệt hành vi hôm nay (chụp lại toàn bộ kế hoạch)", () => {
+    expect(planOf(3, 20, { shotSeconds: 10, frames: FRAMES })).toMatchSnapshot();
+  });
+
+  describe("có EDL (Film Editor, chuyện đời)", () => {
+    const directorShots = (n: number, length: number): DirectorShot[] =>
+      Array.from({ length: n }, (_, i) => ({ id: shotIdOf(i), start: i * length, end: (i + 1) * length }));
+
+    /** `defaultEdl` + ép máy quay/chuyển cảnh của shot `index` theo đúng bảng ánh xạ task-7-brief.md. */
+    const edlWith = (n: number, length: number, overrides: Record<number, Partial<Edl["shots"][number]>>): Edl => {
+      const base = defaultEdl(directorShots(n, length), "chuyen-doi");
+      return { ...base, shots: base.shots.map((shot, i) => ({ ...shot, ...overrides[i] })) };
+    };
+
+    it("bảng ánh xạ máy quay: push_in→in, pull_out→out, pan_left→left, pan_right→right, tilt_up→up, hold→in zoom 0", () => {
+      const edl = edlWith(6, 10, {
+        0: { camera: { move: "push_in", zoomFrom: 1.0, zoomTo: 1.08 } },
+        1: { camera: { move: "pull_out", zoomFrom: 1.08, zoomTo: 1.0 } },
+        2: { camera: { move: "pan_left", zoomFrom: 1.0, zoomTo: 1.05 } },
+        3: { camera: { move: "pan_right", zoomFrom: 1.0, zoomTo: 1.05 } },
+        4: { camera: { move: "tilt_up", zoomFrom: 1.0, zoomTo: 1.05 } },
+        5: { camera: { move: "hold", zoomFrom: 1.0, zoomTo: 1.05 } },
+      });
+      const shots = planLongShots({ scenes: scenesOf(6, 10), actions: Array(6).fill(false), shotSeconds: 10, edl });
+      // shotSeconds = độ dài cảnh → mỗi ảnh đúng 1 shot (k=0, shot đầu — chỗ EDL áp dụng).
+      expect(shots.map((s) => s.motion)).toEqual(["in", "out", "left", "right", "up", "in"]);
+      expect(shots.map((s) => Number(s.zoom.toFixed(4)))).toEqual([0.08, 0.08, 0.05, 0.05, 0.05, 0]);
+    });
+
+    it("fade theo transitionIn: cut=0, crossfade/dip_black=đúng số giây Editor chọn; fx dip_black đổi kiểu hoà", () => {
+      const edl = edlWith(4, 10, {
+        1: { transitionIn: { type: "cut", seconds: 0.4 } },
+        2: { transitionIn: { type: "crossfade", seconds: 0.6 } },
+        3: { transitionIn: { type: "dip_black", seconds: 0.5 } },
+      });
+      const shots = planLongShots({ scenes: scenesOf(4, 10), actions: Array(4).fill(false), shotSeconds: 10, edl });
+      // Shot ĐẦU TIÊN của toàn bộ kế hoạch (ảnh 0) không có cảnh trước để hoà vào — `fade` của nó luôn giữ hằng
+      // `FADE` mặc định hôm nay dù EDL ghi gì (xem test "defaultEdl tái tạo ĐÚNG kế hoạch hôm nay" bên dưới).
+      expect(shots[0].fade).toBe(FADE);
+      expect(shots.map((s) => s.fade).slice(1)).toEqual([0, 0.6, 0.5]);
+      expect(shots.map((s) => s.fx)).toEqual(["fade", "fade", "fade", "dip_black"]);
+    });
+
+    it("shot phụ (k>0) trong cùng ảnh KHÔNG đổi theo EDL — vẫn xoay vòng/QUICK_CUT như hôm nay", () => {
+      const edl = edlWith(1, 40, { 0: { camera: { move: "pan_left", zoomFrom: 1.0, zoomTo: 1.05 }, transitionIn: { type: "dip_black", seconds: 0.5 } } });
+      const withEdl = planLongShots({ scenes: scenesOf(1, 40), actions: [false], shotSeconds: 8, frames: FRAMES, edl });
+      const withoutEdl = planOf(1, 40, { shotSeconds: 8, frames: FRAMES });
+      expect(withEdl[0].motion).toBe("left");
+      expect(withEdl[0].zoom).toBeCloseTo(0.05);
+      expect(withEdl.slice(1).map((s) => ({ motion: s.motion, fade: s.fade, zoom: s.zoom }))).toEqual(
+        withoutEdl.slice(1).map((s) => ({ motion: s.motion, fade: s.fade, zoom: s.zoom })),
+      );
+    });
+
+    it("EDL không phủ ảnh (thiếu shotId) → ảnh đó giữ hành vi mặc định (xoay vòng/FADE/ZOOM)", () => {
+      const edl = edlWith(2, 10, {});
+      const withoutShot0 = { ...edl, shots: edl.shots.filter((s) => s.shotId !== shotIdOf(0)) };
+      const shots = planLongShots({ scenes: scenesOf(2, 10), actions: [false, false], shotSeconds: 10, edl: withoutShot0 });
+      expect(shots[0].motion).toBe(MOTIONS[0]);
+      expect(shots[0].zoom).toBe(ZOOM);
+    });
+
+    // Fix round 1 (review 9d90709): production LUÔN truyền `edl` (render.ts gọi runLifeFilmEditor trước buildVideo),
+    // và AI lỗi/toàn bộ thì runFilmEditor lùi về `defaultEdl("chuyen-doi")` — nếu `defaultEdl` không tái tạo ĐÚNG
+    // máy quay xoay vòng hôm nay thì MỌI video chuyện đời bị đứng hình ngay khi Film Editor không chạy được.
+    it("defaultEdl('chuyen-doi') tái tạo ĐÚNG kế hoạch hôm nay — planLongShots với EDL mặc định = planLongShots không EDL", () => {
+      for (const [n, length, opts] of [
+        [5, 20, { shotSeconds: 10, frames: FRAMES }],
+        [7, 40, { shotSeconds: 8 }],
+        [3, 16, {}],
+      ] as const) {
+        const shots = directorShots(n, length);
+        const edl = defaultEdl(shots, "chuyen-doi");
+        const withEdl = planLongShots({ scenes: scenesOf(n, length), actions: Array(n).fill(false), ...opts, edl });
+        const withoutEdl = planLongShots({ scenes: scenesOf(n, length), actions: Array(n).fill(false), ...opts });
+        expect(withEdl).toEqual(withoutEdl);
+      }
+    });
+  });
+});
+
+describe("edlCacheTag", () => {
+  const shots: DirectorShot[] = [{ id: shotIdOf(0), start: 0, end: 10 }, { id: shotIdOf(1), start: 10, end: 20 }];
+
+  it("không có EDL → rỗng (không đổi tên file cache của video chưa có Film Editor)", () => {
+    expect(edlCacheTag(undefined)).toBe("");
+  });
+
+  it("EDL khác nội dung → tag khác; EDL giống nội dung (object khác nhưng cùng giá trị) → tag giống", () => {
+    const a = defaultEdl(shots, "chuyen-doi");
+    const b = defaultEdl(shots, "chuyen-doi");
+    const changed: Edl = { ...a, shots: a.shots.map((s, i) => (i === 1 ? { ...s, transitionIn: { type: "dip_black", seconds: 0.5 } } : s)) };
+    expect(edlCacheTag(a)).toBe(edlCacheTag(b));
+    expect(edlCacheTag(a)).not.toBe(edlCacheTag(changed));
+    expect(edlCacheTag(a)).toMatch(/^-e[0-9a-f]{8}$/);
   });
 });
 

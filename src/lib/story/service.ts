@@ -2,6 +2,7 @@ import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { CrewRecorder, type CrewJobCtx } from "../../../pipeline/crew";
 import { polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
@@ -108,7 +109,7 @@ export async function repolishLifeOpening(chapterId: number): Promise<{ changed:
  * Viết chương theo từng lượt để mỗi request nằm dưới maxDuration (300s) của Vercel.
  * Trình duyệt điều phối: start → continue (tới khi `enough`, tối đa `maxContinues`: 2 lần, chương dài 5 lần) → finish (tóm tắt, chuyển chờ duyệt).
  */
-export async function writeChapterStep(chapterId: number, mode: WriteMode) {
+export async function writeChapterStep(chapterId: number, mode: WriteMode, recorder: CrewRecorder = new CrewRecorder()) {
   let chapter = await getChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
   const series0 = await getSeries(chapter.seriesId);
@@ -150,8 +151,20 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode) {
       const openingRules = openingCheckFor(s, history);
       // Chuyện đời: kèm tiêu đề để biên tập viên chấm "40 giây đầu diễn đúng cảnh tiêu đề hứa".
       const checkBase = isLifeStory(s) ? { ...openingRules, title: chapter.title } : openingRules;
-      const polished = await polishOpening(content, base, ai, lifeAvoid ? { ...checkBase, lint: lifeOpeningLint(lifeAvoid) } : checkBase);
+      // Ghi vai script-editor vào crew_jobs (spec §6) — hàm này chạy cả trên Vercel (server action) nên lỗi ghi
+      // DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
+      const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
+      const scriptEditorJob = await recorder.start("script-editor", ctx);
+      let polished: Awaited<ReturnType<typeof polishOpening>>;
+      try {
+        polished = await polishOpening(content, base, ai, lifeAvoid ? { ...checkBase, lint: lifeOpeningLint(lifeAvoid) } : checkBase);
+      } catch (e) {
+        await scriptEditorJob.fail(e);
+        throw e;
+      }
       warning = polished.warning;
+      if (polished.warning) await scriptEditorJob.returned(polished.warning);
+      else await scriptEditorJob.done({ summary: polished.content === content ? "Mở đầu đạt ngay, không cần viết lại" : "Mở đầu: đạt sau viết lại" });
       if (polished.content !== content) await save((content = polished.content));
     }
   }

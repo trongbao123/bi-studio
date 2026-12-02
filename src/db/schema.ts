@@ -1,6 +1,16 @@
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
+import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
+
+/** Trạng thái một lượt làm việc trong `crew_jobs` — `returned` = bị vai sau trả về (spec §6). */
+export type CrewJobStatus = "queued" | "running" | "done" | "returned" | "failed" | "skipped";
+
+/** Trạng thái một quy tắc trong Sổ kinh nghiệm (`crew_lessons`) — spec §9. */
+export type CrewLessonStatus = "trial" | "active" | "retired";
+
+/** Số đo retention/CTR trước–sau để đánh giá quy tắc trial — khoá tự do vì mỗi vai so số liệu khác nhau. */
+export type CrewLessonMetric = Record<string, number>;
 
 export const chapterStatus = pgEnum("chapter_status", ["outline", "draft", "approved"]);
 export const videoStatus = pgEnum("video_status", ["queued", "rendering", "ready", "failed", "published"]);
@@ -158,6 +168,59 @@ export const appSettings = pgTable("app_settings", {
   value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/** Ghi nhận mỗi lượt làm việc của một vai đoàn phim — "ai làm gì, tới đâu" (spec §6), CrewRecorder (`pipeline/crew.ts`) ghi. */
+export const crewJobs = pgTable(
+  "crew_jobs",
+  {
+    id: serial("id").primaryKey(),
+    /**
+     * Gắn vào sản phẩm — nullable vì không phải vai nào cũng có đủ cả 3 (vd Research chưa có video).
+     * Cố ý KHÔNG đặt FK tới videos/chapters/series: đây là sổ ghi việc (audit log), cần giữ lại dù sản phẩm
+     * đã bị xoá — `clips.ts` xoá hẳn dòng `videos` (Short hết hạn/trùng), FK cascade sẽ xoá luôn lịch sử ghi việc.
+     */
+    videoId: integer("video_id"),
+    chapterId: integer("chapter_id"),
+    seriesId: integer("series_id"),
+    role: text("role").$type<CrewRoleId>().notNull(),
+    status: text("status").$type<CrewJobStatus>().notNull().default("queued"),
+    /** Lần thứ mấy — tăng mỗi vòng sửa. */
+    attempt: integer("attempt").notNull().default(1),
+    /** AI thật sự đã làm (có thể khác AI chính của vai do rơi về dự phòng). */
+    model: text("model"),
+    startedAt: timestamp("started_at"),
+    finishedAt: timestamp("finished_at"),
+    /** 1 dòng người đọc được, đã cắt ≤ 300 ký tự. */
+    summary: text("summary"),
+    /** EDL/verdict QC/điểm… đã cắt ≤ 200 KB qua `capOutput`. */
+    output: jsonb("output"),
+    score: doublePrecision("score"),
+    runUrl: text("run_url"),
+  },
+  (t) => [index("crew_jobs_video_id_idx").on(t.videoId), index("crew_jobs_role_started_at_idx").on(t.role, t.startedAt)],
+);
+
+/** Sổ kinh nghiệm — quy tắc đoàn phim rút ra từ số liệu thật, vòng đời `trial → active | retired` (spec §9). */
+export const crewLessons = pgTable("crew_lessons", {
+  id: serial("id").primaryKey(),
+  role: text("role").$type<CrewRoleId>().notNull(),
+  channel: text("channel").notNull(),
+  /** 1 câu, làm được — vd "Mở đầu bằng câu hỏi, không mở bằng bối cảnh". */
+  rule: text("rule").notNull(),
+  /** Bằng chứng đã dẫn tới quy tắc: video, mốc, số đo. */
+  evidence: jsonb("evidence").notNull(),
+  status: text("status").$type<CrewLessonStatus>().notNull().default("trial"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  /** Các video dùng để đánh giá quy tắc trial. */
+  trialVideoIds: integer("trial_video_ids").array().notNull().default([]),
+  metricBefore: jsonb("metric_before").$type<CrewLessonMetric>(),
+  metricAfter: jsonb("metric_after").$type<CrewLessonMetric>(),
+  /** Lý do chuyển trạng thái (active/retired) — ghi lại mỗi lần đổi. */
+  reason: text("reason"),
+});
+
+export type CrewJob = typeof crewJobs.$inferSelect;
+export type CrewLesson = typeof crewLessons.$inferSelect;
 
 /** Đếm lượt gọi AI theo ngày (giờ Pacific — Google reset quota free lúc 0h Pacific). */
 export const aiUsage = pgTable(

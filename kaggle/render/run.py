@@ -16,13 +16,17 @@ import json
 import math
 import os
 import queue
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.request
 from collections import OrderedDict
+from typing import Optional
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -115,8 +119,9 @@ class Renderer:
 
     # ---- máy quay ----
     def _theta(self, shot: dict, on: int):
-        """Tham số affine (grid_sample) cho khung `on` của cảnh — cùng biểu thức zoompan (z, x, y) trong render.ts motionExpr."""
-        zoom, frames, motion = self.m["zoom"], shot["frames"], shot["motion"]
+        """Tham số affine (grid_sample) cho khung `on` của cảnh — cùng biểu thức zoompan (z, x, y) trong render.ts motionExpr.
+        `shot["zoom"]` (Film Editor, chuyện đời — task-7-brief.md) đè hằng số `manifest["zoom"]` khi có; thiếu field (manifest cũ) thì giữ hằng số."""
+        zoom, frames, motion = shot.get("zoom", self.m.get("zoom", 0.06)), shot["frames"], shot["motion"]
         e = 0.5 - 0.5 * math.cos(math.pi * on / frames)
         z = {"in": 1 + zoom * e, "out": 1 + zoom - zoom * e}.get(motion, 1 + zoom)
         iw, ih = self.W * self.up, self.H * self.up
@@ -129,6 +134,17 @@ class Renderer:
         elif motion == "up":
             y0 = (ih - vh) * (1 - e)
         return [[vw / iw, 0.0, (2 * x0 + vw) / iw - 1], [0.0, vh / ih, (2 * y0 + vh) / ih - 1]]
+
+    def _mix_transition(self, kind: str, old, rgb, p):
+        """Hoà khung cũ/mới qua tiến độ `p` (0..1) theo kiểu chuyển cảnh (`PlannedShot.fx`, task-7-brief.md):
+        `fade` = crossfade tuyến tính (hành vi hôm nay); `dip_black` khớp CHÍNH XÁC công thức `fadeblack` của
+        ffmpeg `vf_xfade.c` (z = 2p; p<0.5 → A·(1−z); p≥0.5 → B·(z−1)) — đường ffmpeg CPU dùng
+        `xfade=transition=fadeblack` (xem `xfadeNameOf` ở render.ts) nên 2 đường phải RA CÙNG HÌNH."""
+        if kind != "dip_black":
+            return old * (1 - p) + rgb * p
+        to_black = (old * (1 - 2 * p)).clamp(0, 1)
+        from_black = (rgb * (2 * p - 1)).clamp(0, 1)
+        return self.torch.where(p < 0.5, to_black, from_black)
 
     def _camera(self, shot: dict, ons: list):
         torch, F = self.torch, self.torch.nn.functional
@@ -229,7 +245,7 @@ class Renderer:
                 prev = self.shots[j - 1]
                 old = self._camera(prev, [x - prev["startFrame"] for x in range(f, end_of_run)])
                 p = torch.tensor([on / fade for on in ons], device=self.dev, dtype=torch.float32).view(-1, 1, 1, 1)
-                rgb = old * (1 - p) + rgb * p
+                rgb = self._mix_transition(shot.get("transition", "fade"), old, rgb, p)
             y, cb, cr = self._grade(rgb)
             planes = (y, cb, cr)
             for b, x in enumerate(range(f, end_of_run)):
@@ -385,6 +401,79 @@ def load_subtitles(base: str) -> None:
     subtitles = module
 
 
+# ───────────────────────── --selftest (không cần GPU/Kaggle) ─────────────────────────
+
+# fps=10 để video ngắn (4 s, task-7-brief.md) mà vẫn đủ khung cho dip_black mượt; khung giữa (n=20) đúng tâm
+# chuyển cảnh: startFrame shot1 (=10) + fadeInFrames/2 (=10) = 20 — chỗ dip_black đen nhất (p=0.5).
+SELFTEST_FPS = 10
+SELFTEST_NOMINAL_FRAMES = 10
+SELFTEST_FADE_FRAMES = 20
+SELFTEST_TOTAL_FRAMES = 40
+
+
+def _selftest_manifest() -> dict:
+    start1 = SELFTEST_NOMINAL_FRAMES
+    shot = lambda index, image, start, frames, fade_in: {  # noqa: E731
+        "index": index, "image": image, "motion": "in", "frame": None, "startFrame": start,
+        "frames": frames, "fadeInFrames": fade_in, "zoom": 0.0, "transition": "dip_black",
+    }
+    return {
+        "w": 64, "h": 36, "fps": SELFTEST_FPS, "upscale": 1, "logoCrop": 1, "sharpen": False, "vignette": False,
+        "font": "font.ttf", "audio": "mix.m4a", "videoBitrate": 400_000,
+        "subtitle": {"fontSize": 24, "marginV": 10}, "cues": [], "titleCard": None,
+        "timeline": {
+            "totalFrames": SELFTEST_TOTAL_FRAMES,
+            "shots": [
+                shot(0, 0, 0, start1 + SELFTEST_FADE_FRAMES, 0),
+                shot(1, 1, start1, SELFTEST_TOTAL_FRAMES - start1, SELFTEST_FADE_FRAMES),
+            ],
+        },
+    }
+
+
+def middle_frame_luma(ffmpeg: str, video: str, frame_index: int) -> Optional[float]:
+    """YAVG (độ sáng trung bình, thang 0-255) của đúng 1 khung — `signalstats` chỉ gắn metadata vào khung,
+    phải qua `metadata=print` mới in ra log ffmpeg để đọc lại được."""
+    p = subprocess.run(
+        [ffmpeg, "-hide_banner", "-i", video, "-vf", f"select='eq(n,{frame_index})',signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    m = re.search(r"YAVG=([\d.]+)", p.stderr)
+    return float(m.group(1)) if m else None
+
+
+def selftest() -> None:
+    """`--selftest`: dựng thử 2 ảnh sinh ra (đỏ/xanh) nối bằng 1 chuyển cảnh `dip_black`, CPU/libx264 (không cần
+    GPU/Kaggle) — kiểm khung giữa video (đúng tâm chuyển cảnh) gần đen, mean luma < 20 (task-7-brief.md)."""
+    import torch
+
+    with tempfile.TemporaryDirectory() as tmp:
+        images_dir = os.path.join(tmp, "images")
+        os.makedirs(images_dir)
+        Image.new("RGB", (64, 36), (200, 60, 60)).save(os.path.join(images_dir, "img-0.jpg"))
+        Image.new("RGB", (64, 36), (60, 60, 200)).save(os.path.join(images_dir, "img-1.jpg"))
+        repo_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        shutil.copyfile(os.path.join(repo_root, "pipeline", "fonts", "BeVietnamPro-Bold.ttf"), os.path.join(tmp, "font.ttf"))
+        shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "subtitles.py"), os.path.join(tmp, "subtitles.py"))
+        out = os.path.join(tmp, "video.mp4")
+        ffmpeg = os.environ.get("FFMPEG", "ffmpeg")
+        audio_seconds = SELFTEST_TOTAL_FRAMES / SELFTEST_FPS
+        # `run_render` luôn ghép 1 track tiếng (`manifest["audio"]`, "-map 1:a") — tạo track im lặng cho đủ cú pháp mux.
+        subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+             "-t", str(audio_seconds), "-c:a", "aac", os.path.join(tmp, "mix.m4a")],
+            check=True,
+        )
+        load_subtitles(tmp)
+        run_render(_selftest_manifest(), tmp, out, ["cpu"], "bicubic", ffmpeg, "libx264", torch)
+        middle = SELFTEST_TOTAL_FRAMES // 2
+        luma = middle_frame_luma(ffmpeg, out, middle)
+        log(f"MTS_SELFTEST middle_frame={middle} luma={luma}")
+        if luma is None or luma >= 20:
+            die("MTS_SELFTEST_FAIL", f"khung giữa chưa đủ đen (luma={luma})", 6)
+        log("MTS_SELFTEST ok")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--local", help="thư mục có manifest.json (chạy thử trên máy: CPU/MPS, libx264)")
@@ -392,7 +481,12 @@ def main() -> None:
     ap.add_argument("--device", default=None)
     ap.add_argument("--mode", default="bicubic")
     ap.add_argument("--gpus", type=int, default=0, help="số GPU dùng (0 = tất cả)")
+    ap.add_argument("--selftest", action="store_true", help="dựng thử 2 ảnh + 1 dip_black trên CPU, không cần Kaggle/GPU")
     args = ap.parse_args()
+
+    if args.selftest:
+        selftest()
+        return
 
     import torch
 
@@ -433,4 +527,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()  # clean-scan-allow: kernel Kaggle chỉ nhận MỘT file script (kernels/push gửi text), không tách module được
+    # clean-scan-allow: file-length — kernel Kaggle chỉ nhận MỘT file script (kernels/push gửi text), không tách
+    # module được, kể cả khi vượt ngưỡng 400 dòng (Task 7 thêm dip_black + --selftest).
+    main()

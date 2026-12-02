@@ -3,7 +3,7 @@ import { loadSecrets } from "@/lib/secrets";
 import { ensureWebsub } from "@/lib/websub";
 import { CHANNEL_ID } from "@/lib/channel";
 import { titleMatches } from "@/lib/channel-profile";
-import { exchangeCode, isChannelKey, listYoutubeChannels, MAIN_CHANNEL, redirectUri, saveYoutubeAuth } from "@/lib/youtube";
+import { clearNeedsReconnect, exchangeCode, isChannelKey, listYoutubeChannels, MAIN_CHANNEL, redirectUri, saveYoutubeAuth } from "@/lib/youtube";
 
 export async function GET(request: NextRequest) {
   await loadSecrets();
@@ -28,6 +28,8 @@ export async function GET(request: NextRequest) {
     }
     if (!titleMatches(ch, auth.channel)) return back("wrong-channel");
     await saveYoutubeAuth(auth, ch);
+    // Token mới luôn xin đủ SCOPES hiện tại (prompt: "consent") nên hết cảnh thiếu quyền Analytics.
+    await clearNeedsReconnect(ch);
     // Kênh mới / kết nối lại: đăng ký webhook ngay (không chờ daily). Lỗi chỉ ghi log.
     after(() => ensureWebsub({ force: true, channel: ch }).catch((e) => console.warn("WebSub:", e instanceof Error ? e.message : e)));
     return back("connected");

@@ -1,20 +1,27 @@
 /**
  * Gửi tin Telegram tới điện thoại người dùng. Thiếu TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID thì bỏ qua;
- * lỗi gửi chỉ log, không làm hỏng việc chính.
+ * lỗi gửi chỉ log, không làm hỏng việc chính. Trả `true` khi Telegram đã NHẬN tin (API trả `ok`), `false`
+ * ở mọi trường hợp khác (thiếu cấu hình, lỗi mạng, Telegram từ chối) — gọi nơi cần biết chắc tin đã gửi
+ * trước khi đánh dấu một việc là "đã báo" (vd `pipeline/crew/daily-brief.ts` chỉ lưu `daily_brief` sau khi gửi được).
  */
-export async function notify(text: string) {
+export async function notify(text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!token || !chatId) return;
+  if (!token || !chatId) return false;
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
     });
-    if (!res.ok) console.warn("Telegram lỗi:", res.status, await res.text());
+    if (!res.ok) {
+      console.warn("Telegram lỗi:", res.status, await res.text());
+      return false;
+    }
+    return true;
   } catch (e) {
     console.warn("Telegram lỗi:", e);
+    return false;
   }
 }
 

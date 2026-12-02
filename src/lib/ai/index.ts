@@ -14,7 +14,8 @@ export type { TextProvider } from "./types";
 export { QuotaExhaustedError } from "./gemini";
 
 const list = (v: string | undefined, d: string) => (v ?? d).split(",").map((m) => m.trim()).filter(Boolean);
-const GEMINI_QUALITY = list(process.env.GEMINI_MODELS, "gemini-3.8-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite,gemma-4-31b-it");
+/** Model Gemini API hạng "quality" theo thứ tự ưu tiên — vai nào cần model mặc định (vd QC xem video) lấy phần tử đầu, không tự đặt tên model mới. */
+export const GEMINI_QUALITY = list(process.env.GEMINI_MODELS, "gemini-3.8-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite,gemma-4-31b-it");
 const GEMINI_CHEAP = list(process.env.GEMINI_CHEAP_MODELS, "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it,gemini-3-flash-preview");
 
 const infoOf = (p: ProviderId) => PROVIDERS.find((x) => x.id === p)!;
@@ -82,10 +83,15 @@ class RouterProvider implements TextProvider {
   readonly name = "router";
   lastModel?: string;
 
+  private async chainFor(req: TextRequest): Promise<Route[]> {
+    if (req.routes?.length) return req.routes.filter((r) => canRun(r.provider));
+    const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
+    return (await loadRouting())[task].filter((r) => canRun(r.provider));
+  }
+
   private async run<T>(req: TextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
     await loadSecrets();
-    const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
-    const chain = (await loadRouting())[task].filter((r) => canRun(r.provider));
+    const chain = await this.chainFor(req);
     if (!chain.length) throw new Error("Chưa có AI nào dùng được — thêm ít nhất một API key (Gemini, Claude hoặc ChatGPT).");
     let quota = 0;
     let last: unknown;

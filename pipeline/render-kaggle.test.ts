@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { defaultEdl, shotIdOf, type DirectorShot } from "@/lib/crew/edl";
 import { buildRenderManifest, estimateRenderMinutes, maxWaitMinutes, renderEngine, renderFallbackLocal, renderTimeoutMinutes, shouldRenderOnKaggle, videoBitrate } from "./render-kaggle";
 import { buildTimeline, planLongShots } from "./render-timeline";
 
@@ -69,5 +70,28 @@ describe("buildRenderManifest", () => {
     const m = buildRenderManifest({ ...base, burnText: false, titleCard: { text: "T", start: 0, fontSize: 40 } });
     expect(m.cues).toEqual([]);
     expect(m.titleCard).toBeNull();
+  });
+
+  it("có EDL (Film Editor): timeline mang theo shots[].transition/zoom cho kernel đọc", () => {
+    const directorShots: DirectorShot[] = [{ id: shotIdOf(0), start: 0, end: 16 }];
+    const edl = defaultEdl(directorShots, "chuyen-doi");
+    edl.shots[0] = { ...edl.shots[0], camera: { move: "push_in", zoomFrom: 1.0, zoomTo: 1.08 }, transitionIn: { type: "dip_black", seconds: 0.5 } };
+    const editedPlan = planLongShots({ scenes: [{ start: 0, end: 16 }], actions: [false], shotSeconds: 8, edl });
+    const m = buildRenderManifest({ ...base, timeline: buildTimeline(editedPlan) });
+    expect(m.timeline.shots[0].transition).toBe("dip_black");
+    expect(m.timeline.shots[0].zoom).toBeCloseTo(0.08);
+  });
+
+  // Fix round 1 (review 9d90709): EDL mặc định ("Film Editor lỗi/không chạy") phải ra manifest GIỐNG HỆT
+  // manifest không-EDL — nếu không, mọi video chuyện đời bị đứng hình khi runFilmEditor lùi về defaultEdl.
+  it("EDL mặc định ('chuyen-doi') → manifest y hệt manifest không EDL", () => {
+    const scenes = [{ start: 0, end: 16 }, { start: 16, end: 40 }, { start: 40, end: 55 }];
+    const directorShots: DirectorShot[] = scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
+    const edl = defaultEdl(directorShots, "chuyen-doi");
+    const defaultEdlPlan = planLongShots({ scenes, actions: [false, false, false], shotSeconds: 8, edl });
+    const noEdlPlan = planLongShots({ scenes, actions: [false, false, false], shotSeconds: 8 });
+    const defaultEdlManifest = buildRenderManifest({ ...base, timeline: buildTimeline(defaultEdlPlan), seconds: 55 });
+    const noEdlManifest = buildRenderManifest({ ...base, timeline: buildTimeline(noEdlPlan), seconds: 55 });
+    expect(defaultEdlManifest).toEqual(noEdlManifest);
   });
 });

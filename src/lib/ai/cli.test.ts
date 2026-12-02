@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildCommand, classify, extractJson, lastJson, parseOutput } from "./cli";
+import { buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
 
 const o = { home: "/tmp/h", model: "", system: "SYS", prompt: "PROMPT", cheap: false };
@@ -36,6 +36,17 @@ describe("buildCommand", () => {
     expect(c.args).toEqual(expect.arrayContaining(["-o", "json", "--skip-trust"]));
     expect(c.env).toMatchObject({ GOOGLE_GENAI_USE_GCA: "true", GEMINI_DEFAULT_AUTH_TYPE: "oauth-personal", GEMINI_FORCE_FILE_STORAGE: "true", GEMINI_CLI_HOME: "/tmp/h" });
     expect(c.env.GEMINI_SYSTEM_MD).toContain("system.md");
+  });
+});
+
+describe("attachFileReference", () => {
+  it("gemini-cli nhận file bằng tham chiếu @<path> trước prompt", () => {
+    expect(attachFileReference("gemini", "Chấm video", "/tmp/proxy.mp4")).toBe("@/tmp/proxy.mp4\n\nChấm video");
+  });
+  it("không có file hoặc CLI khác (claude/codex không đọc video) → giữ prompt như cũ", () => {
+    expect(attachFileReference("gemini", "Chấm video")).toBe("Chấm video");
+    expect(attachFileReference("claude", "Chấm video", "/tmp/proxy.mp4")).toBe("Chấm video");
+    expect(attachFileReference("codex", "Chấm video", "/tmp/proxy.mp4")).toBe("Chấm video");
   });
 });
 

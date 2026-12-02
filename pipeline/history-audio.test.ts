@@ -1,6 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Shot } from "@/lib/story/storyboard";
+import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
 import { drumBeats, historyAudioArgs, HISTORY_MUSIC_MOODS, moodOfShot, musicPlan, shoutBeats } from "./history-audio";
 
 const shot = (o: Partial<Shot> & { start: number; end: number }): Shot => ({ kind: "map", from: 0, to: 1, camera: "hold", sfx: [], ...o });
@@ -64,5 +65,11 @@ describe("lệnh trộn tiếng", () => {
     expect(graph).toContain("-c:a");
     expect(graph).toContain("aac");
     expect(args).toContain("voice.wav");
+  });
+
+  it("chặn đỉnh ở mức an toàn true peak (≤ -1 dBTP sau khi bù nén inter-sample), không tự bù mức ra", () => {
+    const shots = [shot({ start: 0, end: 6 })];
+    const graph = historyAudioArgs({ voice: "voice.wav", video: "v.mp4", shots, seconds: 6, out: "out.mp4" }).join(" ");
+    expect(graph).toContain(`alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false`);
   });
 });

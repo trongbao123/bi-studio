@@ -86,20 +86,30 @@ export function promote(routing: Routing, task: AiTask, route: Route): Routing {
 
 const MAX_ROUTES = 8;
 
+/**
+ * Lọc một danh sách route thô (từ JSON đã lưu): bỏ route không thuộc `ProviderId` đang hỗ trợ,
+ * cắt `model` về 80 ký tự, giữ tối đa `MAX_ROUTES` route. Dùng chung cho `normalizeRouting`
+ * và ghi đè theo vai (`src/lib/crew/overrides.ts`) để không có 2 bản lọc route lệch nhau.
+ */
+export function normalizeRouteList(raw: unknown): Route[] {
+  const rawRoutes = Array.isArray(raw) ? raw : [];
+  const routes = rawRoutes.flatMap((r) => {
+    const x = r as Partial<Route>;
+    return x && ALL.includes(x.provider as ProviderId)
+      ? [{ provider: x.provider as ProviderId, model: typeof x.model === "string" ? x.model.trim().slice(0, 80) : "" }]
+      : [];
+  });
+  return routes.slice(0, MAX_ROUTES);
+}
+
 /** Lọc cấu hình đã lưu: bỏ dòng sai, việc nào trống thì về mặc định. */
 export function normalizeRouting(raw: unknown): Routing {
   const def = defaultRouting();
   const src = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   return Object.fromEntries(
     TASKS.map(({ id }) => {
-      const list = Array.isArray(src[id]) ? (src[id] as unknown[]) : [];
-      const routes = list.flatMap((r) => {
-        const x = r as Partial<Route>;
-        return x && ALL.includes(x.provider as ProviderId)
-          ? [{ provider: x.provider as ProviderId, model: typeof x.model === "string" ? x.model.trim().slice(0, 80) : "" }]
-          : [];
-      });
-      return [id, routes.length ? routes.slice(0, MAX_ROUTES) : def[id]];
+      const routes = normalizeRouteList(src[id]);
+      return [id, routes.length ? routes : def[id]];
     }),
   ) as Routing;
 }

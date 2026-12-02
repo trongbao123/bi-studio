@@ -23,8 +23,11 @@ import { judgeQc, measureQc, QcFailedError } from "./qc";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules";
+import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 
 const run = promisify(execFile);
+/** Ghi vai graphic (thumbnail bản gộp) vào crew_jobs (spec §6) — song song với log cũ. */
+const recorder = new CrewRecorder();
 
 /** Bản gộp "đang làm" mà quá ngần này giờ không cập nhật = job đã chết (render.yml tối đa 3 giờ). */
 const STALE_HOURS = 4;
@@ -172,7 +175,7 @@ async function buildMeta(s: typeof series.$inferSelect, batch: Row[], label: str
 }
 
 /** Gộp 5 chương liền nhau sớm nhất chưa nằm trong bản gộp nào của bộ truyện `seriesId`. */
-export async function compileSeries(seriesId: number) {
+export async function compileSeries(seriesId: number) { // clean-scan-allow: hàm điều phối gộp video có từ trước (~130 dòng); task này chỉ thêm 3 dòng ghi crew_jobs, tách là việc riêng
   await loadSecrets(true);
   const [s] = await db().select().from(series).where(eq(series.id, seriesId));
   if (!s) throw new Error(`Không có bộ truyện #${seriesId}`);
@@ -199,13 +202,11 @@ export async function compileSeries(seriesId: number) {
   const placeholder: VideoMeta = { title: `${name} (đang dựng)`, description: "", tags: [], shortTitle: "", shortDescription: "", compilation };
   const [row] = await db()
     .insert(videos)
-    .values({
-      chapterId: batch[batch.length - 1].chapterId, status: "rendering", meta: placeholder,
-      runUrl: process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
-    })
+    .values({ chapterId: batch[batch.length - 1].chapterId, status: "rendering", meta: placeholder, runUrl: runUrl() ?? null })
     .returning({ id: videos.id });
   const videoId = row.id;
   const dir = path.resolve(`.render/compile-${videoId}`);
+  const crewCtx: CrewJobCtx = { videoId, seriesId, chapterId: batch[batch.length - 1].chapterId, runUrl: runUrl() };
 
   try {
     await mkdir(dir, { recursive: true });
@@ -281,7 +282,9 @@ export async function compileSeries(seriesId: number) {
     console.log(`  Điểm SEO: ${fixed.score}; tiêu đề: ${meta.title}`);
 
     console.log("● Thumbnail");
+    const graphicJob = await recorder.start("graphic", crewCtx);
     thumb = await makeThumbnail(dir, m, label, batch[batch.length - 1].id);
+    await graphicJob.done({ summary: thumb ? "Thumbnail AI vẽ" : "Không có thumbnail (AI lỗi, không có thumbnail chương cuối)" });
     }
     const metaFile = path.join(dir, "youtube.txt");
     await writeFile(metaFile, `${meta.title}\n\n${meta.description}\n\nTags: ${meta.tags.join(", ")}\n`);

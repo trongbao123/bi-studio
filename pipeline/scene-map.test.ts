@@ -1,6 +1,10 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Shot } from "@/lib/story/storyboard";
-import { baseLayersSvg, LABEL_MIN_GAP, layoutLabels, MAP_PALETTE, mapFrameSvg, type MapFrame } from "./scene-map";
+import { duration, ffmpeg, ffmpegBytes, ffmpegStdin } from "./ffmpeg";
+import { baseLayersSvg, LABEL_MIN_GAP, layoutLabels, MAP_PALETTE, mapEncodeGraph, mapFrameSvg, MAP_FPS, MAP_H, MAP_W, type MapFrame } from "./scene-map";
 
 const places = new Map([
   ["Tam Điệp, Ninh Bình", { lat: 20.15, lon: 105.9 }],
@@ -84,6 +88,53 @@ describe("nhãn địa danh không đè nhau", () => {
     const svg = mapFrameSvg({ ...frame(crowded.end), shot: crowded, places: near });
     expect(svg).toContain("data-leader");
   });
+});
+
+describe("mapEncodeGraph — mặc định (chưa có EDL) PHẢI ra ĐÚNG chuỗi overlay cũ, không tự thêm filter (review round 2 minor)", () => {
+  it("không camera/grade → đúng chuỗi overlay+format trước Task 6, không zoompan/tông màu nào chen vào", () => {
+    expect(mapEncodeGraph(undefined, undefined, 100)).toBe("[0:v][1:v]overlay=format=auto:shortest=1,format=yuv420p[v]");
+  });
+});
+
+/** Dựng ĐÚNG cơ chế `renderMapScene` (nền lặp + ống RGBA thô + `mapEncodeGraph`) với nền/khung tối giản, không
+ * cần geo data thật (`loadShapes` tải mạng) — chỉ để kiểm camera/grade không làm ống thô tồn đọng (EPIPE/đứng hình). */
+async function encodeSyntheticPipe(camera: Parameters<typeof mapEncodeGraph>[0], grade: Parameters<typeof mapEncodeGraph>[1]): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), "map-pipe-"));
+  const baseFile = path.join(dir, "base.png");
+  await ffmpeg(["-f", "lavfi", "-i", `color=c=black:s=${MAP_W}x${MAP_H}`, "-frames:v", "1", baseFile]);
+  const out = path.join(dir, "map.mp4");
+  const count = 10;
+  const encoder = ffmpegStdin([
+    "-loop", "1", "-framerate", String(MAP_FPS), "-i", baseFile,
+    "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${MAP_W}x${MAP_H}`, "-framerate", String(MAP_FPS), "-i", "-",
+    "-filter_complex", mapEncodeGraph(camera, grade, count),
+    "-map", "[v]", "-frames:v", String(count), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out,
+  ]);
+  for (let i = 0; i < count; i++) {
+    // Mỗi khung một màu khác nhau (mô phỏng lớp động mũi tên/nhãn đổi khung mỗi giây hình) — nếu zoompan đứng
+    // hình ở khung đầu (lỗi d=frames trên nguồn động), mọi khung ra sẽ giống khung đầu dù input đổi liên tục.
+    await encoder.write(Buffer.alloc(MAP_W * MAP_H * 4, Math.min(255, i * 20)));
+  }
+  await encoder.finish();
+  return out;
+}
+
+describe("renderMapScene — ống RGBA thô (ffmpeg thật, review round 1 C1: zoompan d=frames làm tồn đọng ống → EPIPE)", () => {
+  it("không camera/grade (mặc định) — đọc hết ống, khung cuối khác khung đầu (lớp động vẫn đổi)", async () => {
+    const out = await encodeSyntheticPipe(undefined, undefined);
+    expect(await duration(out)).toBeGreaterThan(0);
+    const first = await ffmpegBytes(["-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+    const last = await ffmpegBytes(["-i", out, "-ss", "0.36", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+    expect(Buffer.compare(first, last)).not.toBe(0);
+  }, 20_000);
+
+  it("CÓ camera push_in (EDL thật) — vẫn đọc hết ống thô (không EPIPE/đứng hình), khung cuối khác khung đầu", async () => {
+    const out = await encodeSyntheticPipe({ move: "push_in", zoomFrom: 1.0, zoomTo: 1.12 }, "sepia_warm");
+    expect(await duration(out)).toBeGreaterThan(0);
+    const first = await ffmpegBytes(["-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+    const last = await ffmpegBytes(["-i", out, "-ss", "0.36", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+    expect(Buffer.compare(first, last)).not.toBe(0);
+  }, 20_000);
 });
 
 describe("dựng cảnh bản đồ không để rác", () => {

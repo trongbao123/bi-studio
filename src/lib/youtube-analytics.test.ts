@@ -1,0 +1,248 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const channelToken = vi.fn(async (ch: string) => `token-abc-${ch}`);
+const markNeedsReconnect = vi.fn(async (ch: string) => void ch);
+const clearNeedsReconnect = vi.fn(async (ch: string) => void ch);
+const reportingJobs = new Map<string, string>();
+
+vi.mock("./youtube", async () => {
+  const actual = await vi.importActual<typeof import("./youtube")>("./youtube");
+  return {
+    ...actual,
+    channelToken: (ch: string) => channelToken(ch),
+    markNeedsReconnect: (ch: string) => markNeedsReconnect(ch),
+    clearNeedsReconnect: (ch: string) => clearNeedsReconnect(ch),
+    getReportingJobId: async (ch: string, reportTypeId: string) => reportingJobs.get(`${ch}:${reportTypeId}`) ?? null,
+    saveReportingJobId: async (ch: string, reportTypeId: string, jobId: string) => {
+      reportingJobs.set(`${ch}:${reportTypeId}`, jobId);
+    },
+  };
+});
+
+const { retentionCurve, videoStats } = await import("./youtube-analytics");
+// Dùng chính isInsufficientScopeError thật (không viết lại trong mock) — item review "test real isInsufficientScopeError".
+const { isInsufficientScopeError } = await import("./youtube");
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const csvResponse = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/csv" } });
+
+const retentionReport = (points: number) => ({
+  columnHeaders: [{ name: "elapsedVideoTimeRatio" }, { name: "audienceWatchRatio" }, { name: "relativeRetentionPerformance" }],
+  rows: Array.from({ length: points }, (_, i) => [i / (points - 1), 1 - i / points, 0.9]),
+});
+
+const insufficientScope403 = () => json({ error: { code: 403, errors: [{ reason: "insufficientPermissions" }], message: "Insufficient Permission" } }, 403);
+
+/** CSV reach report thật có thể nhiều dòng cùng video/ngày (phòng Google đổi report) — mỗi hàng là 1 dòng CSV. */
+const reachCsvRows = (rows: { videoId: string; impressions: number; ctr: number }[]) =>
+  ["date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr", ...rows.map((r) => `20261201,UC1,${r.videoId},${r.impressions},${r.ctr}`)].join("\n");
+
+beforeEach(() => {
+  reportingJobs.clear();
+  channelToken.mockClear();
+  markNeedsReconnect.mockClear();
+  clearNeedsReconnect.mockClear();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("isInsufficientScopeError (thật, không mock lại)", () => {
+  it("khớp reason insufficientPermissions nhưng không khớp theo câu chữ message chung", () => {
+    expect(isInsufficientScopeError({ error: { errors: [{ reason: "insufficientPermissions" }] } })).toBe(true);
+    expect(isInsufficientScopeError({ error: { status: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" } })).toBe(true);
+    expect(isInsufficientScopeError({ error: { errors: [{ reason: "forbidden" }], message: "insufficient scope for this request" } })).toBe(false);
+  });
+});
+
+describe("retentionCurve", () => {
+  it("đọc đủ 100 điểm đường cong, map theo tên cột", async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(json(retentionReport(100)));
+    vi.stubGlobal("fetch", fetchSpy);
+    const points = await retentionCurve("lich-su", "v1");
+    expect(points).toHaveLength(100);
+    expect(points![0]).toEqual({ ratio: 0, watch: 1, relative: 0.9 });
+    expect(points![99].ratio).toBeCloseTo(1);
+    const url = String(fetchSpy.mock.calls[0][0]);
+    expect(url).toContain("dimensions=elapsedVideoTimeRatio");
+    expect(url).toContain("filters=video%3D%3Dv1");
+    expect(clearNeedsReconnect).toHaveBeenCalledWith("lich-su");
+  });
+
+  it("thiếu scope (403 insufficientPermissions) → null và needsReconnect(channel) thành true", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(insufficientScope403()));
+    const points = await retentionCurve("lich-su", "v1");
+    expect(points).toBeNull();
+    expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
+  });
+
+  it("lỗi khác 403 insufficientPermissions → ném, không đánh dấu cần kết nối lại", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ error: { code: 500, message: "boom" } }, 500)));
+    await expect(retentionCurve("lich-su", "v1")).rejects.toThrow(/500/);
+    expect(markNeedsReconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe("videoStats", () => {
+  const statsReport = {
+    columnHeaders: [{ name: "views" }, { name: "averageViewPercentage" }, { name: "averageViewDuration" }],
+    rows: [[1234, 42.5, 95]],
+  };
+  const jobsList = { jobs: [{ id: "job1", reportTypeId: "channel_reach_basic_a1" }] };
+
+  it("CTR gộp NHIỀU dòng cùng video trong 1 report + nhiều report, chuẩn hoá PERCENT (0–100), trả thêm impressions", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport)) // report views/%/thời gian xem
+      .mockResolvedValueOnce(json(jobsList)) // jobs.list → đã có job reach
+      .mockResolvedValueOnce(
+        json({
+          reports: [
+            { id: "r-multi-1", startTime: "2026-12-01", createTime: "2026-12-03T00:00:00Z", downloadUrl: "https://dl/multi-1" },
+            { id: "r-multi-2", startTime: "2026-11-30", createTime: "2026-12-02T00:00:00Z", downloadUrl: "https://dl/multi-2" },
+          ],
+        }),
+      )
+      // report mới nhất: 2 DÒNG cùng video v2 (vd tách theo live_or_on_demand giả định) → phải gộp cả 2
+      .mockResolvedValueOnce(
+        csvResponse(
+          reachCsvRows([
+            { videoId: "v2", impressions: 600, ctr: 0.02 },
+            { videoId: "v2", impressions: 400, ctr: 0.05 },
+            { videoId: "v-khac", impressions: 999, ctr: 0.9 },
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(csvResponse(reachCsvRows([{ videoId: "v2", impressions: 500, ctr: 0.01 }])));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 2);
+    expect(stats).toMatchObject({ views: 1234, avgViewPercentage: 42.5, avgViewDuration: 95 });
+    // impressions: 600+400+500 = 1500; weightedCtr: 600*.02+400*.05+500*.01 = 12+20+5 = 37; ctrFraction = 37/1500
+    expect(stats!.impressions).toBe(1500);
+    expect(stats!.impressionsCtr).toBeCloseTo((37 / 1500) * 100);
+  });
+
+  it("job reach chưa có report nào (vừa tạo, Google sinh sau tối đa 48 giờ) → impressionsCtr/impressions null, vẫn giữ views/pct/duration", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ jobs: [] })) // chưa có job nào
+      .mockResolvedValueOnce(json({ id: "job-new", reportTypeId: "channel_reach_basic_a1" })) // tạo job mới
+      .mockResolvedValueOnce(json({ reports: [] })); // chưa có report
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 7);
+    expect(stats).toMatchObject({ views: 1234, impressions: null, impressionsCtr: null });
+    expect(fetchSpy.mock.calls[2][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("jobs.reports.list theo hết các trang (nextPageToken) rồi mới gộp CTR", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-saved");
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ reports: [{ id: "p1", startTime: "2026-12-01", createTime: "2026-12-02T00:00:00Z", downloadUrl: "https://dl/p1" }], nextPageToken: "page2" }))
+      .mockResolvedValueOnce(json({ reports: [{ id: "p2", startTime: "2026-11-30", createTime: "2026-12-01T00:00:00Z", downloadUrl: "https://dl/p2" }] }))
+      .mockResolvedValueOnce(csvResponse(reachCsvRows([{ videoId: "v2", impressions: 10, ctr: 0.1 }])))
+      .mockResolvedValueOnce(csvResponse(reachCsvRows([{ videoId: "v2", impressions: 10, ctr: 0.3 }])));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 2);
+    expect(String(fetchSpy.mock.calls[2][0])).toContain("pageToken=page2");
+    expect(stats!.impressions).toBe(20);
+    expect(stats!.impressionsCtr).toBeCloseTo(((10 * 0.1 + 10 * 0.3) / 20) * 100);
+  });
+
+  it("report bù dữ liệu (backfill, cùng startTime) → chỉ dùng bản createTime mới nhất", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-saved");
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(
+        json({
+          reports: [
+            { id: "old", startTime: "2026-12-01", createTime: "2026-12-02T00:00:00Z", downloadUrl: "https://dl/old" },
+            { id: "new", startTime: "2026-12-01", createTime: "2026-12-03T00:00:00Z", downloadUrl: "https://dl/new" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(csvResponse(reachCsvRows([{ videoId: "v2", impressions: 999, ctr: 0.99 }])));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 1);
+    // Chỉ 1 report được tải (bản mới "new") — bản "old" bị loại bỏ trước khi tải, không có lượt fetch https://dl/old nào.
+    expect(fetchSpy.mock.calls.some((c) => String(c[0]) === "https://dl/old")).toBe(false);
+    expect(String(fetchSpy.mock.calls[2][0])).toBe("https://dl/new");
+    expect(stats!.impressions).toBe(999);
+  });
+
+  it("nhớ CSV theo report.id trong tiến trình — video khác dùng lại report đã tải, không tải lại", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-shared");
+    const sharedReportsList = () =>
+      json({
+        reports: [
+          { id: "shared-r1", startTime: "2026-12-01", createTime: "2026-12-02T00:00:00Z", downloadUrl: "https://dl/shared-r1" },
+          { id: "shared-r2", startTime: "2026-11-30", createTime: "2026-12-01T00:00:00Z", downloadUrl: "https://dl/shared-r2" },
+        ],
+      });
+    const r1Csv = reachCsvRows([
+      { videoId: "v-a", impressions: 100, ctr: 0.1 },
+      { videoId: "v-b", impressions: 50, ctr: 0.2 },
+    ]);
+    const r2Csv = reachCsvRows([{ videoId: "v-a", impressions: 20, ctr: 0.05 }]);
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport)) // videoStats v-a: report views
+      .mockResolvedValueOnce(sharedReportsList())
+      .mockResolvedValueOnce(csvResponse(r1Csv))
+      .mockResolvedValueOnce(csvResponse(r2Csv))
+      .mockResolvedValueOnce(json(statsReport)) // videoStats v-b: report views
+      .mockResolvedValueOnce(sharedReportsList());
+    // KHÔNG mock thêm response cho https://dl/shared-r1 hay shared-r2 ở lượt 2 — nếu code tải lại, fetch sẽ cạn mock và ném lỗi.
+    vi.stubGlobal("fetch", fetchSpy);
+    const statsA = await videoStats("chuyen-doi", "v-a", 2);
+    const statsB = await videoStats("chuyen-doi", "v-b", 2);
+    expect(statsA!.impressions).toBe(120); // 100 (r1) + 20 (r2)
+    expect(statsB!.impressions).toBe(50); // chỉ r1 có dòng v-b
+    expect(fetchSpy).toHaveBeenCalledTimes(6);
+    expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === "https://dl/shared-r1")).toHaveLength(1);
+    expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === "https://dl/shared-r2")).toHaveLength(1);
+  });
+
+  it("đã lưu job id cho kênh → không gọi jobs.list/jobs.create nữa, vào thẳng jobs.reports.list", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-saved");
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ reports: [{ id: "only", startTime: "2026-12-01", createTime: "2026-12-02T00:00:00Z", downloadUrl: "https://dl/only" }] }))
+      .mockResolvedValueOnce(csvResponse(reachCsvRows([{ videoId: "v2", impressions: 10, ctr: 0.2 }])));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 1);
+    expect(stats!.impressionsCtr).toBeCloseTo(20);
+    expect(String(fetchSpy.mock.calls[1][0])).toContain("/jobs/job-saved/reports");
+  });
+
+  it("tải report lỗi mạng → impressionsCtr/impressions null, không làm hỏng các số còn lại", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-saved");
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(json(statsReport))
+      .mockResolvedValueOnce(json({ reports: [{ id: "net-err", startTime: "2026-12-01", createTime: "2026-12-02T00:00:00Z", downloadUrl: "https://dl/net-err" }] }))
+      .mockRejectedValueOnce(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("chuyen-doi", "v2", 1);
+    expect(stats).toMatchObject({ views: 1234, impressions: null, impressionsCtr: null });
+  });
+
+  it("thiếu scope ở report chính (views) → null ngay, không gọi tiếp Reporting API", async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(insufficientScope403());
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("lich-su", "v1", 28);
+    expect(stats).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
+  });
+
+  it("thiếu scope ở chính Reporting API (jobs.list) → impressionsCtr null, vẫn đánh dấu cần kết nối lại", async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(json(statsReport)).mockResolvedValueOnce(insufficientScope403());
+    vi.stubGlobal("fetch", fetchSpy);
+    const stats = await videoStats("lich-su", "v1", 7);
+    expect(stats).toMatchObject({ views: 1234, impressions: null, impressionsCtr: null });
+    expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
+  });
+});

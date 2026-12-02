@@ -18,6 +18,7 @@ import { isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
 import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
+import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { artCreditLine, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
 import { ensureRelease, uploadAsset } from "./release";
 import { thumbnail } from "./render";
@@ -26,6 +27,8 @@ import type { ArtImage } from "./scene-art";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
 const run = promisify(execFile);
+/** Ghi "ai làm gì, tới đâu" cho các vai của kênh lịch sử vào crew_jobs (spec §6) — song song với Tracker/log cũ. */
+const recorder = new CrewRecorder();
 
 /** Ảnh dùng để ghi công/thumbnail + nhạc đã dùng khi dựng một video lịch sử. */
 type HistoryCredits = { images: ArtImage[]; musicFiles: string[] };
@@ -121,6 +124,9 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
     return null;
   }
   console.log(`▶ ${s.title} — đề tài ${next.number}: ${next.title}`);
+  const ctx: CrewJobCtx = { seriesId, chapterId: next.id, runUrl: runUrl() };
+  const writerJob = await recorder.start("writer", ctx);
+  const factCheckerJob = await recorder.start("fact-checker", ctx);
   try {
     let step = await writeChapterStep(next.id, next.content ? "continue" : "start");
     console.log(`  lượt đầu: ${step.words} từ`);
@@ -130,11 +136,19 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
     }
     const done = await writeChapterStep(next.id, "finish");
     console.log(`✔ Kịch bản ${done.words} từ — soát sự thật đạt`);
+    await writerJob.done({ summary: `Viết ${done.words} từ` });
+    await factCheckerJob.done({ summary: "Soát sự thật đạt — không có lỗi sự thật" });
     return { chapterId: next.id, words: done.words };
   } catch (e) {
-    if (!(e instanceof FactCheckFailedError)) throw e;
+    if (!(e instanceof FactCheckFailedError)) {
+      await writerJob.fail(e);
+      await factCheckerJob.fail(e);
+      throw e;
+    }
     console.log(`⚠ ${e.message}:`);
     for (const issue of e.issues) console.log(`  • “${issue.quote}” → ${issue.note}`);
+    await writerJob.done({ summary: "Viết xong — chờ sửa sau soát sự thật" });
+    await factCheckerJob.returned(e.message.slice(0, 200));
     return null;
   }
 }
@@ -317,12 +331,20 @@ export function recoverOverflowCredits(existingDescription: string, images: ArtI
  * lại tốn quota lẫn mất bản chủ kênh sửa; chưa có thì sinh mới. `overflowCredits` đọc lại từ meta đã lưu —
  * KHÔNG trả rỗng khi chủ kênh đã có meta, nếu không lượt hoàn tất sau sẽ làm mất ghi công ảnh còn dư.
  */
-async function resolveHistoryMeta(video: ResolveHistoryMetaInput): Promise<HistoryFinishMeta> {
+async function resolveHistoryMeta(video: ResolveHistoryMetaInput, ctx: CrewJobCtx): Promise<HistoryFinishMeta> {
   if (video.existing?.title) {
     const overflowCredits = video.existing.overflowCredits ?? recoverOverflowCredits(video.existing.description, video.credits.images);
     return { meta: video.existing, overflowCredits };
   }
-  return historyVideoMeta({ series: video.series, chapter: video.chapter, images: video.credits.images, musicFiles: video.credits.musicFiles });
+  const job = await recorder.start("seo", ctx);
+  try {
+    const result = await historyVideoMeta({ series: video.series, chapter: video.chapter, images: video.credits.images, musicFiles: video.credits.musicFiles });
+    await job.done({ summary: `Tiêu đề: ${result.meta.title}` });
+    return result;
+  } catch (e) {
+    await job.fail(e);
+    throw e;
+  }
 }
 
 /** Đầu vào của `finishHistoryVideo`: video đã dựng xong (QC đạt) + bộ truyện của nó (để biết kênh, lấy lịch đăng). */
@@ -349,11 +371,20 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
   const chapter = await getChapter(v.chapterId);
   const dir = path.resolve(".render", `history-${videoId}`);
   await mkdir(dir, { recursive: true });
-  const { meta, overflowCredits } = await resolveHistoryMeta({ series: s, chapter, credits, existing: v.meta });
+  const ctx: CrewJobCtx = { videoId, chapterId: v.chapterId, seriesId: s.id, runUrl: runUrl() };
+  const { meta, overflowCredits } = await resolveHistoryMeta({ series: s, chapter, credits, existing: v.meta }, ctx);
   // Gộp vào meta hiện có (không ghi đè cả cột) — chủ kênh sửa tay, hoặc chính `historyCredits` vừa lưu, không được mất.
   const finalMeta: VideoMeta = { ...(v.meta ?? {}), ...meta, overflowCredits };
   const src = await resolveThumbnailSource(credits.images, dir);
-  const thumb = await thumbnail(dir, thumbnailFallbackPrompt(chapter.title), finalMeta.thumbnailText ?? "", src ? { src } : {});
+  const graphicJob = await recorder.start("graphic", ctx);
+  let thumb: string;
+  try {
+    thumb = await thumbnail(dir, thumbnailFallbackPrompt(chapter.title), finalMeta.thumbnailText ?? "", src ? { src } : {});
+  } catch (e) {
+    await graphicJob.fail(e);
+    throw e;
+  }
+  await graphicJob.done({ summary: src ? "Thumbnail từ ảnh tư liệu" : "Thumbnail AI vẽ (không có ảnh tư liệu)" });
   const releaseId = await ensureRelease(videoId, false);
   await uploadAsset(videoId, releaseId, thumb);
   const file = await ensureLocalLongVideo(videoId, dir);

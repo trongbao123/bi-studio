@@ -1,0 +1,6 @@
+[freezedetect @ 0x561a1f0] freeze_start: 10.0
+[freezedetect @ 0x561a1f0] freeze_duration: 3.5
+[freezedetect @ 0x561a1f0] freeze_end: 13.5
+[freezedetect @ 0x561a1f0] freeze_start: 42.2
+[freezedetect @ 0x561a1f0] freeze_duration: 2.1
+[freezedetect @ 0x561a1f0] freeze_end: 44.3
