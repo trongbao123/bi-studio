@@ -1,3 +1,7 @@
+import "../film-desk.css";
+import { Clapperboard, Download } from "lucide-react";
+import { ExportReviewWorkspace } from "@/components/crew/export-review-workspace";
+import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
@@ -48,28 +52,28 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
     source?.shots.some(({ id }) => id === shot) ? shot : undefined;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <Link href={`/videos/${videoId}`} className="text-sm text-muted hover:text-gold">← Chi tiết video</Link>
-          <h1 className="mt-2 text-2xl font-semibold">Xưởng xuất video</h1>
-          <p className="text-sm text-muted">{video.title}</p>
-          {video.assetId && <p className="mt-1 text-xs text-muted">Bản xuất #{video.assetId}</p>}
+    <div className="film-workspace">
+      <header className="film-workspace-header">
+        <div className="flex min-w-0 items-center gap-3">
+          <WorkspaceBackLink fallbackHref="/studio/edit" className="btn-secondary">← Quay lại</WorkspaceBackLink>
+          <Clapperboard size={19} className="shrink-0 text-accent-2" aria-hidden />
+          <div className="min-w-0">
+            <Link href="/studio/edit" className="text-xs text-muted hover:underline">Xưởng dựng phim</Link>
+            <h1 className="truncate text-base font-semibold">{video.title}</h1>
+          </div>
         </div>
-        {video.assetId && <a href={url} download="long.mp4" className="btn-secondary">Tải bản đã dựng</a>}
-      </div>
-      {source ? (
+        {video.assetId && <div className="flex items-center gap-3"><span className="text-xs text-muted">Bản xuất #{video.assetId}</span>
+          <a href={url} download="long.mp4" className="btn-secondary inline-flex items-center gap-2"><Download size={15} />Tải video</a></div>}
+      </header>
+      {source && (
         <TimelineEditor
           key={source.assetId} videoId={videoId} url={url} source={source} savedOps={savedOps}
           media={media} initialShotId={initialShotId} canRender={canRender} canPublish={canPublish}
           assistant={assistant && <AiEditingAssistant videoId={videoId} assetId={source.assetId} readOnly={assistantReadOnly} view={assistant} />}
         />
-      ) : (
-        <section className="space-y-3">
-          {video.assetId && <video controls preload="metadata" src={url} className="aspect-video w-full rounded-lg bg-black" />}
-          <p className="text-sm text-muted">{video.assetId ? "Bản xuất này chưa có timeline gắn với tệp video." : "Video chưa có bản dựng để xem."}</p>
-        </section>
       )}
+      {!source && video.assetId && <ExportReviewWorkspace key={video.assetId} url={url} assetId={video.assetId} media={media} />}
+      {!source && !video.assetId && <p className="rounded border border-border p-4 text-sm text-muted">Video chưa có bản dựng để xem.</p>}
     </div>
   );
 }

@@ -7,7 +7,7 @@ const { exportsForChannel } = vi.hoisted(() => ({ exportsForChannel: vi.fn() }))
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
 vi.mock("@/lib/channel-filter", () => ({ viewChannel: async () => "lich-su" }));
-vi.mock("@/lib/crew/editor-library", () => ({ exportsForChannel }));
+vi.mock("@/lib/crew/editor-library", () => ({ EDITOR_PAGE_SIZE: 24, exportsForChannel }));
 
 async function openEditorLibrary(q: string) {
   const stream = await renderToReadableStream(FilmEditingLibrary({ searchParams: Promise.resolve({ q }), params: Promise.resolve({}) }));

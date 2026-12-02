@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { EditorImagePreview, EditorMediaBin } from "./editor-media-bin";
 import { ArrowRightLeft, Captions, FolderOpen, Music2, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode, type TransitionStartFunction } from "react";
 import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
@@ -18,8 +18,6 @@ const MUSIC_GAIN_STEP = 0.05;
 const SECONDS_PER_MINUTE = 60;
 const COLD_OPEN_ROWS = 3;
 const TOOL_ICON_SIZE = 16;
-const SCENE_THUMBNAIL_WIDTH = 320;
-const SCENE_THUMBNAIL_HEIGHT = 180;
 const CAMERA_ZOOM_STEP = 0.01;
 const RULER_MARKS = [0, 0.25, 0.5, 0.75, 1] as const;
 const TRACK_COLORS = {
@@ -366,25 +364,6 @@ function EditorActions({ videoId, assetId, history, setHistory, canRender, canPu
   );
 }
 
-function EditorMediaBin({ media }: { media: EditorSceneMedia[] }) {
-  return (
-    <aside id="editor-media" className="min-w-0 space-y-2 rounded-xl border border-border bg-surface-2 p-3">
-      <h2 className="text-sm font-semibold">Media</h2>
-      {!media.length && <p className="text-xs text-muted">Chưa có ảnh cảnh lưu riêng cho video.</p>}
-      <ul className="grid max-h-[24rem] grid-cols-2 gap-2 overflow-y-auto md:grid-cols-1">
-        {media.map(({ name, ordinal, src }) => (
-          <li key={name}>
-            <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg bg-surface hover:ring-1 hover:ring-accent-2">
-              <Image unoptimized src={src} width={SCENE_THUMBNAIL_WIDTH} height={SCENE_THUMBNAIL_HEIGHT} loading="lazy" alt={`Ảnh nguồn cảnh ${ordinal + 1}`} className="aspect-video w-full object-cover" />
-              <span className="block truncate px-2 py-1 text-xs">Cảnh {ordinal + 1}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </aside>
-  );
-}
-
 type InspectorMode = "shot" | "audio";
 
 function EditorToolRail({ onInspector }: { onInspector: (mode: InspectorMode) => void }) {
@@ -464,6 +443,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
     useEditorPlayback({ source, initialShotId, onError: setMessage });
   const [pending, startTransition] = useTransition();
   const [assistantPending, setAssistantPending] = useState(false);
+  const [sourcePreview, setSourcePreview] = useState<EditorSceneMedia>();
   const draft = useMemo(() => applyEdlOperations({ ...source, ops: history.ops.slice(0, history.cursor) }), [source, history]);
   const selectedShotId = (selection?.navigationShot === initialShotId ? selection?.shotId : undefined) ?? initialShotId ?? source.shots[0]?.id;
   const selectedShot = source.shots.find(({ id }) => id === selectedShotId);
@@ -514,23 +494,25 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
   }), [seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, pending]);
 
   return (
-    <div className="space-y-4">
+    <div className="film-desk">
       <EditorToolRail onInspector={setInspector} />
-      <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(9rem,1fr)_minmax(0,2.4fr)] lg:grid-cols-[minmax(8rem,1fr)_minmax(0,2.4fr)_minmax(14rem,1.15fr)]">
-        <EditorMediaBin media={media} />
-        <section aria-label="Xem bản xuất" className="order-first min-w-0 space-y-3 rounded-xl border border-border bg-surface p-3 md:order-none">
+      <div className="film-panels">
+        <EditorMediaBin media={media} selected={sourcePreview?.name} onPreview={item => { preview.current?.pause(); setSourcePreview(item); }} />
+        <section aria-label="Xem bản xuất" className="film-panel order-first space-y-2 md:order-none">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Bản xuất đã dựng</h2>
+            <h2 className="text-sm font-semibold">{sourcePreview ? "Ảnh nguồn" : "Bản xuất đã dựng"}</h2>
             <span className="font-mono text-xs text-muted">{formatPlayhead(previewTime)} / {formatPlayhead(source.seconds + source.bodyOffset)}</span>
           </div>
-          <video ref={preview} controls preload="metadata" src={url}
+          {sourcePreview && <EditorImagePreview image={sourcePreview} />}
+          <video hidden={Boolean(sourcePreview)} ref={preview} controls preload="metadata" src={url}
             onLoadedMetadata={() => { if (navigationStart !== undefined) seekTo(navigationStart); }}
             onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
-            className="aspect-video max-h-[55vh] w-full rounded-lg bg-black" />
+            className="film-player" />
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-secondary" onClick={() => void togglePlayback()}>{playing ? "Tạm dừng" : "Phát"}</button>
-            <button type="button" className="text-sm text-muted underline" onClick={() => seekTo(0)}>Đến đầu thân phim</button>
+            {sourcePreview && <button type="button" className="btn-secondary" onClick={() => setSourcePreview(undefined)}>Trở lại video</button>}
+            <button type="button" className="btn-secondary" onClick={() => { setSourcePreview(undefined); void togglePlayback(); }}>{playing ? "Tạm dừng" : "Phát"}</button>
+            <button type="button" className="text-sm text-muted underline" onClick={() => { setSourcePreview(undefined); seekTo(0); }}>Đến đầu thân phim</button>
           </div>
           <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
         </section>
@@ -543,10 +525,10 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
         </div>
       </div>
       <TimelineBoard source={source} draft={draft} url={url} playhead={playhead} selectedShotId={selectedShotId}
-        onSeek={seekTo} onShot={(id) => { setSelection({ shotId: id, navigationShot: initialShotId }); setInspector("shot"); }}
+        onSeek={time => { setSourcePreview(undefined); seekTo(time); }} onShot={(id) => { setSelection({ shotId: id, navigationShot: initialShotId }); setInspector("shot"); }}
         onAudio={() => setInspector("audio")} />
-      <EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
-        canRender={canRender} canPublish={canPublish} pending={pending} assistantPending={assistantPending} startTransition={startTransition} setMessage={setMessage} onPersisted={setPersistedOps} persistedOps={persistedOps} />
+      <footer><EditorActions videoId={videoId} assetId={source.assetId} history={history} setHistory={setHistory}
+        canRender={canRender} canPublish={canPublish} pending={pending} assistantPending={assistantPending} startTransition={startTransition} setMessage={setMessage} onPersisted={setPersistedOps} persistedOps={persistedOps} /></footer>
       {history.assistantConflict && (
         <div className="space-y-2">
           <p role="alert" className="text-sm">Chỉnh sửa trên timeline xung đột với đề xuất đã lưu.</p>
