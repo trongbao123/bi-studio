@@ -187,3 +187,13 @@ describe("classifyGeminiApiError", () => {
     expect(classifyGeminiApiError(original)).toBe(original);
   });
 });
+
+it("không gọi Files API dù cấu hình cũ còn route Gemini API", async () => {
+  const cliError = new QuotaExhaustedError("CLI hết lượt");
+  let apiCalls = 0;
+  await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, {
+    geminiCli: async () => { throw cliError; },
+    geminiApi: async () => { apiCalls += 1; return RAW_VERDICT; },
+  })).rejects.toBeInstanceOf(QuotaExhaustedError);
+  expect(apiCalls).toBe(0);
+});
