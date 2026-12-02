@@ -11,8 +11,9 @@ import { chapters, series, videos, type Chapter, type Series, type VideoMeta, ty
 import type { QcDecision } from "@/lib/crew/qc-score";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
-import { saveManualSource } from "@/lib/crew/edl-draft";
+import { saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
 import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
@@ -1781,6 +1782,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
     let longEdl: Edl | undefined;
+    let hasGeneratedVisualClips = false;
     let prepareCrew: Parameters<typeof buildVideo>[0]["prepareCrew"];
     if (life) {
       const crew = { channel: "chuyen-doi" as const, recorder, ctx: crewCtx };
@@ -1791,6 +1793,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         prepareCrew = async (frames) => {
           const media = await prepareCrewMedia({ ...crew, edl: retained, frames, artistFrames: frames, dir, videoId });
           longEdl = media.edl;
+          hasGeneratedVisualClips = media.clips.size > 0;
           return { edl: media.edl, clips: new Map(frames.flatMap(({ shotId }, index) => {
             const file = media.clips.get(shotId);
             return file ? [[index, file] as const] : [];
@@ -1838,6 +1841,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Mở đầu kiểu Short: ảnh riêng, cắt 3,5 giây như Short, rồi nối trước thân video (đã qua vòng sửa QC nếu
     // có). Lỗi thì xuất thân video như cũ.
     let finalLong = keptLong;
+    let renderedIntro: string | undefined;
     if (cold) {
       try {
         console.log("● Mở đầu kiểu Short");
@@ -1850,6 +1854,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         });
         finalLong = path.join(dir, "long-full.mp4");
         await joinVideos([coldVideo.out, keptLong], finalLong);
+        renderedIntro = coldVideo.out;
       } catch (e) {
         if (e instanceof QuotaExhaustedError) throw e;
         console.warn("⚠ Bỏ mở đầu kiểu Short:", e instanceof Error ? e.message : e);
@@ -1913,11 +1918,26 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     const uploadStart = Date.now();
     const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
     if (assetId && longEdl && keptLong === longVideo.out) {
-      await saveManualSource(videoId, {
+      const source: ManualSource = {
         version: 1, assetId, channel: "chuyen-doi", seconds: long.seconds,
-        bodyOffset: cold && finalLong !== keptLong ? cold.seconds : 0,
+        bodyOffset: cold && renderedIntro ? cold.seconds : 0,
         shots: lifeDirectorShots(longScenes), cues: long.cues, edl: longEdl,
-      }).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất chuyện đời:", error));
+      };
+      if (releaseId && !hasGeneratedVisualClips) {
+        source.bundle = await snapshotLifeInput({
+          videoId, releaseId, source, body: keptLong, voice: long.audio, intro: renderedIntro, music,
+          image: (index) => path.join(dir, `long-img-${index}.jpg`),
+          generatedSfx: generatedSfx?.file,
+          manifest: {
+            version: 1, kind: "chuyen-doi", prompts: longPrompts, hasIntro: Boolean(renderedIntro),
+            hasBaseMusic: Boolean(music), hasGeneratedSfx: Boolean(generatedSfx?.file), manualMusic: false, manualEffects: false,
+          },
+        }).catch((error: unknown) => {
+          console.warn("Không lưu được dữ liệu nguồn chuyện đời:", error);
+          return undefined;
+        });
+      }
+      await saveManualSource(videoId, source).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất chuyện đời:", error));
     }
     console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [...extras, thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);

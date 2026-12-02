@@ -2,6 +2,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { textProvider } from "@/lib/ai";
 import type { ManualSource } from "@/lib/crew/edl-draft";
+import { lessonsFor } from "@/lib/crew/lessons";
+import { publishPolicy } from "@/lib/crew/publish-policy";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { loadManualImage } from "@/lib/crew/edl-images";
 import { applyEdlOperations, changedEdlShots, type EdlEditOp } from "@/lib/crew/edl-edit";
 import { CrewRecorder, runUrl } from "./crew";
@@ -14,7 +17,8 @@ import type { ArtImage } from "./scene-art";
 
 type ReviewScopeInput = { source: ManualSource; ops: EdlEditOp[]; changedIds: string[] };
 
-function manualReviewScope({ source, ops, changedIds }: ReviewScopeInput) {
+/** Chỉ lấy cửa sổ gần cảnh đổi khi các track hậu kỳ giữ nguyên. */
+export function manualReviewScope({ source, ops, changedIds }: ReviewScopeInput) {
   const visualOnly = ops.every(({ type }) => ["setTransition", "setCamera", "setGrade", "replaceImage"].includes(type));
   if (!visualOnly || !changedIds.length) return "whole" as const;
   const changed = new Set(changedIds);
@@ -76,10 +80,11 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
     coldOpen: source.bodyOffset > 0 ? { seconds: source.bodyOffset, shotIds: draft.edl.coldOpen.shotIds } : undefined,
     manualReview: manualReviewScope({ source, ops, changedIds }),
     context: `Bản chỉnh tay của video lịch sử: ${title}.`,
-    lessons: "", provider: textProvider(), rerender, recorder,
+    lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider(), rerender, recorder,
+    policy: await publishPolicy("lich-su"), thresholds: await loadQcThresholds(),
   });
   return {
-    revision, edl: draft.edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
-    places, baseline: manifest.baseline, changedCount: changedIds.length,
+    kind: "lich-su" as const, revision, edl: draft.edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
+    places, baseline: manifest.baseline, images, changedCount: changedIds.length,
   };
 }

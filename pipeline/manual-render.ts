@@ -3,11 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { crewJobs, videos } from "@/db/schema";
+import { crewJobs, videos, type VideoMeta, type VideoQc } from "@/db/schema";
 import { draftSchema, loadManualEditorVideo, saveManualSource } from "@/lib/crew/edl-draft";
 import { loadSecrets } from "@/lib/secrets";
 import { capOutput, runUrl } from "./crew";
-import { qcKeptProblems } from "./crew/qc-outcome";
+import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
+import { buildHistoryVideo } from "./history-script";
+import { dedupeArtImages } from "./history-meta";
+import { musicPlanFromEdl } from "./history-transitions";
 import { duration } from "./ffmpeg";
 import { snapshotHistoryInput } from "./manual-history-input";
 import { renderManualHistory } from "./manual-history-render";
@@ -28,7 +31,7 @@ async function claimManualRender({ videoId, jobId }: ManualQueuedRender) {
     }
     await tx.update(videos).set({ status: "rendering", runUrl: runUrl(), updatedAt: new Date() }).where(eq(videos.id, videoId));
     await tx.update(crewJobs).set({ status: "running", startedAt: new Date(), runUrl: runUrl() }).where(eq(crewJobs.id, jobId));
-    return { assets, status, draft, sourceAssetId: draft.sourceAssetId };
+    return { assets, meta: video.meta, status, draft, sourceAssetId: draft.sourceAssetId };
   });
 }
 
@@ -72,9 +75,25 @@ export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender)
       console.warn("Không lưu được clip nguồn cho lượt chỉnh tiếp:", error);
       return undefined;
     });
-    const problems = qcKeptProblems(rendered.revision);
+    const { revision } = rendered;
+    const problems = qcKeptProblems(revision);
+    const status = qcDecisionStatus(revision.decision);
+    const finishHistory = status !== "held";
+    const qc: VideoQc = {
+      score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion,
+      aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues,
+    };
+    const historyCredits: NonNullable<VideoMeta["historyCredits"]> = {
+      images: dedupeArtImages([
+        ...(saved.meta?.historyCredits?.images ?? []).map((image) => ({ ...image, file: "" })), ...rendered.images,
+      ]).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
+      musicFiles: [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))],
+    };
+    const finishMeta = { historyCredits, historyFinishPending: finishHistory };
     await db().update(videos).set({
-      status: problems.length ? "failed" : "ready", durationSec: Math.round(seconds),
+      status: finishHistory ? "rendering" : status, qc, durationSec: Math.round(seconds),
+      uploadStatus: "none", uploadError: null,
+      meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify(finishMeta)}::jsonb`,
       assets: sql`${videos.assets} || jsonb_build_object('long.mp4', ${assetId}::bigint)`,
       error: problems.length ? problems.join("\n").slice(0, 2000) : null, updatedAt: new Date(),
     }).where(eq(videos.id, videoId));
@@ -83,6 +102,11 @@ export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender)
       status: "done", finishedAt: new Date(), summary: `Bản chỉnh tay: dựng lại ${rendered.changedCount} cảnh`,
       output: capOutput(rendered.edl),
     }).where(eq(crewJobs.id, jobId));
+    if (finishHistory) {
+      await buildHistoryVideo(videoId).catch((error: unknown) => {
+        console.warn("Bản chỉnh tay đã lưu, bước ghi công sẽ thử lại:", error);
+      });
+    }
   } catch (error) {
     await failManualJob({ videoId, jobId }, error);
     const [current] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
