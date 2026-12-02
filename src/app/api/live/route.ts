@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { crewJobs, videos } from "@/db/schema";
 import { loadFlowData } from "@/lib/flow/data";
 import { diffEvents, formatSse } from "@/lib/live/events";
 import type { LiveEventName, LiveStats, LiveStatus } from "@/lib/live/types";
@@ -40,12 +40,14 @@ function sleep(ms: number, signal: AbortSignal) {
 /** Truy vấn dò 1 dòng: chỉ khi dấu vân tay đổi mới nạp cả dữ liệu flow (nhiều truy vấn). pipeline ghi updatedAt cả khi cập nhật tiến độ lẫn nhịp tim. */
 async function probeVideo(id: number) {
   const [row] = await db()
-    .select({ status: videos.status, uploadStatus: videos.uploadStatus, updatedAt: videos.updatedAt, longId: videos.youtubeVideoId, shortId: videos.youtubeShortId })
+    .select({ crew: sql<string | null>`(select string_agg(concat_ws(':', j.id, j.status), ',' order by j.id)
+      from ${crewJobs} j where j.video_id = ${videos.id} and j.run_url = ${videos.runUrl}
+      and j.role in ('director','film-editor','qc'))`, status: videos.status, uploadStatus: videos.uploadStatus, updatedAt: videos.updatedAt, longId: videos.youtubeVideoId, shortId: videos.youtubeShortId })
     .from(videos)
     .where(eq(videos.id, id));
   if (!row) return null;
   const ids = [row.longId, row.shortId].filter((x): x is string => Boolean(x));
-  return { fingerprint: `${row.status}|${row.uploadStatus}|${row.updatedAt.getTime()}`, busy: row.uploadStatus === "uploading", ids };
+  return { fingerprint: `${row.status}|${row.uploadStatus}|${row.updatedAt.getTime()}|${row.crew ?? ""}`, busy: row.uploadStatus === "uploading", ids };
 }
 
 export async function GET(request: Request) {

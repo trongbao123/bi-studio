@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { aiUsage, appSettings, chapters, series, videos } from "@/db/schema";
+import { aiUsage, appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
 import { LAYOUT_KEY, LAYOUT_KEY_H, mergeLayout, pickSubPositions, type Pos } from "./layout";
 import { configuredImageModel, containingCompilation, pickImageModel, seriesVoiceStyle, type CompilationRef } from "./derive";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, ROUTING_KEY } from "@/lib/ai/routing";
@@ -89,7 +89,7 @@ export async function loadFlowPage(
   const { v, c, s } = row;
   const progress = normalizeProgress(v.progress);
   const tracked = progress.steps.images?.model;
-  const [settingRows, compRows, usage] = await Promise.all([
+  const [settingRows, compRows, usage, renderCrew] = await Promise.all([
     db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings).where(inArray(appSettings.key, [...SETTING_KEYS, ytKey(s.channel)])),
     compilationRows(v.id),
     // Pipeline chưa ghi model ảnh (video cũ) thì suy từ lượt dùng trong ngày render; đã ghi thì lô này trả rỗng.
@@ -97,6 +97,10 @@ export async function loadFlowPage(
       .select({ model: aiUsage.model, calls: aiUsage.calls })
       .from(aiUsage)
       .where(tracked ? sql`false` : eq(aiUsage.day, quotaDay(v.updatedAt))),
+    v.runUrl ? db().selectDistinctOn([crewJobs.role], {
+      role: crewJobs.role, attempt: crewJobs.attempt, status: crewJobs.status, model: crewJobs.model, summary: crewJobs.summary,
+    }).from(crewJobs).where(and(eq(crewJobs.videoId, v.id), eq(crewJobs.runUrl, v.runUrl),
+      inArray(crewJobs.role, ["director", "film-editor", "qc"]))).orderBy(crewJobs.role, desc(crewJobs.id)) : [],
   ]);
   const setting = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
   if (process.env.DATABASE_URL && !secretsFresh()) applySecrets(setting[SECRETS_KEY]);
@@ -109,6 +113,7 @@ export async function loadFlowPage(
   const content = c.content.trim();
 
   const data: FlowData = {
+    renderCrew,
     video: {
       id: v.id,
       status: v.status,

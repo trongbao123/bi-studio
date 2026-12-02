@@ -240,7 +240,7 @@ function SubNodeImpl({ data }: NodeProps<Node<SubNodeData>>) {
   if (data.horizontal)
     // Chế độ ngang: ô icon trên, nhãn + giá trị dưới, xếp hàng ngang dưới thẻ cha.
     return (
-      <div className={`sub-enter ${tone} flex flex-col items-center gap-1 px-1.5 pb-1.5 pt-2 text-center`} style={{ width: SUB_WIDTH_H, height: SUB_HEIGHT_H, animationDelay: delay }} title={`${view.label}: ${view.value}`}>
+      <div className={`sub-enter ${tone} flex flex-col items-center gap-1 px-1.5 pb-1.5 pt-2 text-center`} style={{ width: SUB_WIDTH_H, height: SUB_HEIGHT_H, animationDelay: delay }} title={[view.label, view.value, view.detail].filter(Boolean).join(" · ")}>
         <Handle type="target" position={Position.Top} className={handle} isConnectable={false} />
         <span className="fchip-tile grid h-8 w-8 shrink-0 place-items-center rounded-lg">
           <ChipIcon view={view} size={17} />
@@ -252,7 +252,7 @@ function SubNodeImpl({ data }: NodeProps<Node<SubNodeData>>) {
       </div>
     );
   return (
-    <div className={`sub-enter ${tone} flex items-center gap-2.5 py-1.5 pl-1.5 pr-3`} style={{ width: SUB_WIDTH, height: SUB_HEIGHT, animationDelay: delay }} title={`${view.label}: ${view.value}`}>
+    <div className={`sub-enter ${tone} flex items-center gap-2.5 py-1.5 pl-1.5 pr-3`} style={{ width: SUB_WIDTH, height: SUB_HEIGHT, animationDelay: delay }} title={[view.label, view.value, view.detail].filter(Boolean).join(" · ")}>
       <Handle type="target" position={Position.Left} className={handle} isConnectable={false} />
       <span className="fchip-tile grid h-8 w-8 shrink-0 place-items-center rounded-lg">
         <ChipIcon view={view} size={17} />

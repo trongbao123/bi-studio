@@ -94,6 +94,10 @@ export function Inspector({ data, cards, selected, subs, onSelect }: Props) {
             </nav>
           )}
           {tab === "out" && <NodeAction cardId={selected} />}
+          {selected === "video" && <nav aria-label="Không gian dựng phim" className="mb-4 flex gap-4 text-sm text-sky-300">
+            <a href={`/studio/edit/${data.video.id}`}>Mở timeline ↗</a>
+            <a href={`/studio/pipeline/${data.video.id}`}>Ma trận phân cảnh ↗</a>
+          </nav>}
           <Panel data={data} tab={tab} />
           {tab === "out" && <Settings subs={subs.filter((x) => x.parent === selected)} />}
         </div>
@@ -127,7 +131,7 @@ function Settings({ subs }: { subs: SubView[] }) {
   if (!subs.length) return null;
   return (
     <section className="mt-8">
-      <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Cài đặt</h4>
+      <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Chi tiết công đoạn</h4>
       <ul className="divide-y divide-white/[.06]">
         {subs.map((x) => (
           <li key={x.id} className={`flex items-center gap-3 py-2.5 text-sm ${x.ok ? "" : "opacity-50"}`}>
@@ -135,7 +139,7 @@ function Settings({ subs }: { subs: SubView[] }) {
               <ChipIcon view={x} size={15} />
             </span>
             <span className="text-muted">{x.label}</span>
-            <span className="ml-auto min-w-0 truncate text-right font-medium text-zinc-100" title={x.value}>
+            <span className="ml-auto min-w-0 truncate text-right font-medium text-zinc-100" title={x.detail || x.value}>
               {x.value}
             </span>
           </li>

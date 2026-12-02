@@ -17,6 +17,7 @@ export type SubView = {
   brand?: BrandId | null;
   /** false = chưa có dữ liệu → hiện mờ. */
   ok: boolean;
+  detail?: string;
 };
 
 export const SUB_WIDTH = 158;
@@ -131,6 +132,21 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
     { id: "video-music", parent: "video", label: "Nhạc nền", value: orDash(music), icon: "music", ok: Boolean(music) },
     { id: "video-ffmpeg", parent: "video", label: "ffmpeg", value: "1080p", icon: "video", ok: true },
   );
+
+  if (!reuse && d.series.narratorKind) {
+    const stages = [
+      { role: "director", parent: "images", label: "Director" },
+      { role: "film-editor", parent: "video", label: "Film Editor" },
+      { role: "qc", parent: "video", label: "QC bản dựng" },
+    ] as const;
+    for (const stage of stages) {
+      const job = d.renderCrew?.find(entry => entry.role === stage.role);
+      const statuses = { queued: "Chờ", running: "Đang làm", done: "Xong", failed: "Lỗi", returned: "Trả sửa", skipped: "Bỏ qua" };
+      subs.push({ id: `crew-${stage.role}`, parent: stage.parent, label: stage.label, icon: "list",
+        value: job ? `${statuses[job.status]} · lượt ${job.attempt}` : "Chưa ghi nhận",
+        detail: job ? [job.model, job.summary].filter(Boolean).join(" · ") : undefined, ok: job?.status === "done" });
+    }
+  }
 
   if (d.series.makeShort) {
     const voice = ttsUsed(d).voice;

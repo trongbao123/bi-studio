@@ -1,5 +1,5 @@
 import { backfillStatusText } from "@/lib/short-backfill";
-import type { Video, VideoMeta } from "@/db/schema";
+import type { CrewJob, Video, VideoMeta } from "@/db/schema";
 import { ttsUsed } from "./tts-used";
 import { brandOfModel, type BrandId } from "@/components/brand-icons";
 import type { ProviderId, Route } from "@/lib/ai/routing";
@@ -66,6 +66,7 @@ export type TrendsView = {
 
 /** Dữ liệu màn flow — ngày giờ là chuỗi ISO để truyền được từ server sang client. */
 export type FlowData = {
+  renderCrew?: Pick<CrewJob, "role" | "attempt" | "status" | "model" | "summary">[];
   video: {
     id: number;
     status: Video["status"];

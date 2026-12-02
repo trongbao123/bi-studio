@@ -59,6 +59,15 @@ describe("buildSubs", () => {
     expect(byId(data({}, { seo: { keywords: ["a", "b", "c"] } }))["seo-vidiq"].value).toBe("3 từ khóa");
   });
 
+  it("chỉ hiện trạng thái lượt dựng có bằng chứng, giữ QC chưa ghi nhận", () => {
+    const d = data();
+    d.series.narratorKind = "history";
+    d.renderCrew = [{ role: "film-editor", attempt: 2, status: "running", model: "opus", summary: null }];
+    const subs = byId(d);
+    expect(subs["crew-film-editor"]).toMatchObject({ parent: "video", value: "Đang làm · lượt 2", detail: "opus" });
+    expect(subs["crew-qc"].value).toBe("Chưa ghi nhận");
+  });
+
   it("bản gộp: bỏ node con của Viết chương", () => {
     const d = data({}, { compilation: { seriesId: 1, from: 1, to: 3, videoIds: [1, 2, 3] } });
     expect(subsOf(d).map((s) => s.parent)).toEqual(["trends", "trends", "seo", "seo", "thumbnail", "video", "video", "short", "short", "youtube", "youtube", "youtube"]);

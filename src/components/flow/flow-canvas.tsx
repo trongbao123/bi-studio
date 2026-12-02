@@ -35,7 +35,7 @@ function defaultSubPosition(subs: SubView[], id: string, horizontal: boolean): P
 const isMainHidden = (cards: Record<CardId, CardView>, id: CardId) => cards[id].state === "skip";
 
 /** Chip chỉ hiện cho thẻ đang chọn — mặc định sơ đồ chỉ có các thẻ chính. */
-const isSubHidden = (cards: Record<CardId, CardView>, sub: SubView, selected: CardId) => sub.parent !== selected || isMainHidden(cards, sub.parent);
+const isSubHidden = (cards: Record<CardId, CardView>, sub: SubView, selected: CardId) => (!sub.id.startsWith("crew-") && sub.parent !== selected) || isMainHidden(cards, sub.parent);
 
 function buildNodes(cards: Record<CardId, CardView>, subs: SubView[], layout: Record<CanvasNodeId, Pos>, subLayout: Record<string, Pos>, selected: CardId, orientation: Orientation): Node[] {
   const horizontal = orientation === "h";
