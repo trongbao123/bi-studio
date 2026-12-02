@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { CHANNEL_STYLE } from "./channel-style";
 import type { ManualSource } from "./edl-draft";
 import { edlEditOpSchema, type EdlEditOp } from "./edl-edit";
+import type { QcIssueEvidence } from "./qc-provenance";
 import type { QcIssue } from "./qc-types";
 
 export type AssistantCommand = "apply" | "reject" | "undo";
@@ -10,7 +11,7 @@ export type AssistantProposal = { id: string; issue: QcIssue; operation: EdlEdit
 
 type ProposalInput = {
   source: ManualSource;
-  qc: { sourceAssetId?: number; issues: QcIssue[] } | null;
+  qc: QcIssueEvidence | null;
   ops: readonly EdlEditOp[];
 };
 
@@ -46,7 +47,7 @@ function gradeFromQc({ issue, source, ops }: GradeEvidence): EdlEditOp | null {
 
 /** Use only QC written for this export and keep unsupported changes advisory. */
 export function assistantProposals({ source, qc, ops }: ProposalInput): AssistantProposal[] {
-  if (qc?.sourceAssetId !== source.assetId || !Array.isArray(qc.issues)) return [];
+  if (qc?.sourceAssetId !== source.assetId || qc.issueTimebase !== "export" || !Array.isArray(qc.issues)) return [];
 
   return qc.issues.flatMap((issue, index) => {
     if (!issue || !Number.isFinite(issue.at) || !Number.isFinite(issue.until) ||

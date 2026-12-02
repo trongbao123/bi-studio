@@ -1,4 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
+import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { studioAiPaused, waitForStudioAi } from "@/lib/ai/studio-pause";
 import { createHash } from "node:crypto";
 import { enrichDescription, segmentsFromCues } from "./description";
@@ -1877,6 +1878,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // có). Lỗi thì xuất thân video như cũ.
     let finalLong = keptLong;
     let renderedIntro: string | undefined;
+    let exportBodyOffset = 0;
     if (cold) {
       try {
         console.log("● Mở đầu kiểu Short");
@@ -1887,9 +1889,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
           shotSeconds: 3.5, frames: LIFE_FRAMES,
           on: hooks("long"),
         });
+        const introSeconds = await duration(coldVideo.out);
+        if (!Number.isFinite(introSeconds) || introSeconds <= 0) throw new Error("Không đo được thời lượng đoạn mở đầu.");
         finalLong = path.join(dir, "long-full.mp4");
         await joinVideos([coldVideo.out, keptLong], finalLong);
         renderedIntro = coldVideo.out;
+        exportBodyOffset = introSeconds;
       } catch (e) {
         if (e instanceof QuotaExhaustedError) throw e;
         console.warn("⚠ Bỏ mở đầu kiểu Short:", e instanceof Error ? e.message : e);
@@ -1897,9 +1902,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         finalLong = keptLong;
       }
     }
-    // Mốc mục lục trong mô tả tính cả phần mở đầu (thân video lùi lại cold.seconds).
-    const fullCues = cold && finalLong !== keptLong ? [...cold.cues, ...long.cues.map((q) => ({ ...q, start: q.start + cold!.seconds, end: q.end + cold!.seconds }))] : long.cues;
-    const fullSeconds = cold && finalLong !== keptLong ? cold.seconds + measuredLong : measuredLong;
+    const fullCues = cold && renderedIntro
+      ? [...cold.cues, ...long.cues.map((q) => ({ ...q, start: q.start + exportBodyOffset, end: q.end + exportBodyOffset }))]
+      : long.cues;
+    const fullSeconds = exportBodyOffset + measuredLong;
 
     // Short và thumbnail là phụ: lỗi thì vẫn xuất video dài thay vì bỏ cả lần render.
     const extras: string[] = [];
@@ -1955,7 +1961,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     if (assetId && longEdl && keptLong === longVideo.out) {
       const source: ManualSource = {
         version: 1, assetId, channel: "chuyen-doi", seconds: long.seconds,
-        bodyOffset: cold && renderedIntro ? cold.seconds : 0,
+        bodyOffset: exportBodyOffset,
         shots: lifeDirectorShots(longScenes), cues: long.cues, edl: longEdl,
       };
       if (releaseId && !longVideo.appliedCrewClips?.size) {
@@ -1994,7 +2000,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       .set({
         status: finalVideoStatus(qcDecision, onYoutube),
         meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
-        qc: qc && assetId ? { ...qc, sourceAssetId: assetId } : qc,
+        qc: qc && assetId ? bindExportQc({ qc, assetId, timing: { kind: "body", exportBodyOffset } }) : qc,
         error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })

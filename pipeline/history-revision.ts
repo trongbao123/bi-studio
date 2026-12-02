@@ -1,6 +1,7 @@
 // Ghép hậu kỳ + vòng sửa QC (spec §8.3) cho video lịch sử — tách khỏi `history-render.ts` (vượt ngưỡng 400
 // dòng khi thêm vòng sửa Task 11): `assembleHistoryVideo` là bước cuối `buildHistoryVideo` gọi SAU khi mọi cảnh
 // đã dựng — ghép, soát QC máy + QC AI, vá EDL + dựng lại đúng shot lỗi (`runQcAndRevise`), rồi cất vào release.
+import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { eq, sql } from "drizzle-orm";
@@ -70,7 +71,7 @@ async function keepVideo({ videoId, file, seconds, problems, decision, qc, credi
       meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
       durationSec: Math.round(seconds),
       error: problems.length ? problems.join("\n").slice(0, 2000) : null,
-      qc: { ...qc, sourceAssetId: assetId },
+      qc: bindExportQc({ qc, assetId, timing: { kind: "export" } }),
       updatedAt: new Date(),
     })
     .where(eq(videos.id, videoId));
@@ -132,7 +133,7 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
 
   const measured = await duration(file);
   const blackLog = await ffmpegLog(["-i", file, "-vf", "blackdetect=d=0.6:pix_th=0.1", "-an", "-f", "null", "-"]);
-  const openSeconds = openParts.reduce((n, p) => n + (p.shot.end - p.shot.start), 0);
+  const openSeconds = await duration(coldOpen);
   return { file, measured, blackLog, openSeconds };
 }
 

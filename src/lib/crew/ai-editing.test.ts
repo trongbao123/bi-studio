@@ -18,7 +18,7 @@ describe("assistant proposals", () => {
   });
 
   it("maps only valid grades on a unique shot in the exact body interval", () => {
-    const proposals = assistantProposals({ source, qc: { sourceAssetId: 42, issues: [
+    const proposals = assistantProposals({ source, qc: { sourceAssetId: 42, issueTimebase: "export" as const, issues: [
       issue, { ...issue, suggestion: "đổi màu" }, { ...issue, at: 2, until: 3 },
       { ...issue, until: 9 }, { ...issue, shotIds: ["shot-2"] },
     ] }, ops: [] });
@@ -26,13 +26,13 @@ describe("assistant proposals", () => {
   });
 
   it("does not apply a persisted QC color fix over a newer shot edit", () => {
-    const qc = { sourceAssetId: 42, issues: [issue] };
+    const qc = { sourceAssetId: 42, issueTimebase: "export" as const, issues: [issue] };
     const ops = [{ type: "setGrade", shotId: "shot-1", grade: "fire" } as const];
     expect(assistantProposals({ source, qc, ops })[0]?.operation).toBeNull();
   });
 
   it("applies once and undoes only the exact draft it created", () => {
-    const [proposal] = assistantProposals({ source, qc: { sourceAssetId: 42, issues: [issue] }, ops: [] });
+    const [proposal] = assistantProposals({ source, qc: { sourceAssetId: 42, issueTimebase: "export" as const, issues: [issue] }, ops: [] });
     const applied = planAssistantDecision({ command: "apply", proposal, ops: [], decision: undefined });
     expect(applied).toMatchObject({ ops: [{ type: "setGrade", shotId: "shot-1", grade: "night" }], decision: { outcome: "applied" } });
     if ("error" in applied) throw Error(applied.error);

@@ -6,7 +6,7 @@ import { withReservedTransaction } from "@/db/transaction";
 import { assistantProposals, draftFingerprint, planAssistantDecision } from "./ai-editing";
 import { draftSchema, edlDraftKey, edlSourceKey, manualSourceOf, type ManualSource } from "./edl-draft";
 import { applyEdlOperations, type EdlEditOp } from "./edl-edit";
-import type { QcIssue } from "./qc-types";
+import type { QcIssueEvidence } from "./qc-provenance";
 
 const fingerprintSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const decisionsSchema = z.object({
@@ -35,7 +35,7 @@ function decisionsFor(stored: unknown, sourceAssetId: number): z.infer<typeof de
 type AssistantViewInput = {
   videoId: number;
   source: ManualSource;
-  qc: { sourceAssetId?: number; issues: QcIssue[] } | null;
+  qc: QcIssueEvidence | null;
   ops: EdlEditOp[];
 };
 
