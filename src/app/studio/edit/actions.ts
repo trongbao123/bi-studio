@@ -8,8 +8,9 @@ import { retryPublishAction } from "@/app/actions";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { appSettings, crewJobs, videos } from "@/db/schema";
-import { draftSchema, edlDraftKey, loadManualEditorVideo } from "@/lib/crew/edl-draft";
+import { draftSchema, edlDraftKey, loadManualEditorVideo, type StoredEdlDraft } from "@/lib/crew/edl-draft";
 import { MAX_MANUAL_IMAGE_BYTES, manualImageExtension, saveManualImage } from "@/lib/crew/edl-images";
+import { canReclaimManualEdit } from "@/lib/crew/manual-edit-lease";
 import { applyEdlOperations } from "@/lib/crew/edl-edit";
 import { dispatchCommand } from "@/lib/story/videos";
 
@@ -43,10 +44,7 @@ async function persistEdlDraft(videoId: number, draftRequest: unknown): Promise<
       if (current?.assets["long.mp4"] !== draft.sourceAssetId || current.status === "rendering" || current.uploadStatus === "uploading") {
         throw new Error("Bản xuất đang thay đổi. Hãy mở lại Xưởng xuất video.");
       }
-      await tx.insert(appSettings).values({ key: edlDraftKey(videoId), value: draft }).onConflictDoUpdate({
-        target: appSettings.key,
-        set: { value: draft, updatedAt: new Date() },
-      });
+      await writeDraft(tx, videoId, draft);
     });
     revalidatePath(`/studio/edit/${videoId}`);
     return { ok: true };
@@ -55,31 +53,53 @@ async function persistEdlDraft(videoId: number, draftRequest: unknown): Promise<
   }
 }
 
+async function writeDraft(tx: ReturnType<typeof db>, videoId: number, draft: StoredEdlDraft) {
+  await tx.insert(appSettings).values({ key: edlDraftKey(videoId), value: draft }).onConflictDoUpdate({
+    target: appSettings.key, set: { value: draft, updatedAt: new Date() },
+  });
+}
+
 /** Giữ nguyên danh sách thao tác trong crew job cho workflow, kể cả khi người dùng sửa nháp tiếp. */
 export async function queueManualEdlRender(videoId: number, draftRequest: unknown): Promise<{ ok: true } | { error: string }> {
   if (!(await isStudioAuthorized())) return SIGN_IN_REQUIRED;
-  const saved = await persistEdlDraft(videoId, draftRequest);
-  if ("error" in saved) return saved;
-  const parsed = draftSchema.parse(draftRequest);
+  if (!Number.isSafeInteger(videoId) || videoId <= 0) return { error: "Mã video không hợp lệ." };
+  const request = draftSchema.safeParse(draftRequest);
+  if (!request.success || request.data.ops.length > MAX_DRAFT_OPERATIONS) return { error: "Nháp dựng không hợp lệ hoặc có quá nhiều thao tác." };
+  const draft = request.data;
   try {
     const editor = await loadManualEditorVideo(videoId);
-    if (!editor?.source?.bundle || editor.source.assetId !== parsed.sourceAssetId || editor.youtubeVideoId) {
+    if (!editor?.source?.bundle || editor.source.assetId !== draft.sourceAssetId || editor.youtubeVideoId) {
       return { error: "Bản xuất này chưa có đủ nguồn dựng lại hoặc đã được đăng." };
     }
-    if (!parsed.ops.length) return { error: "Chưa có thao tác chỉnh sửa để dựng lại." };
+    if (!draft.ops.length) return { error: "Chưa có thao tác chỉnh sửa để dựng lại." };
+    applyEdlOperations({ ...editor.source, ops: draft.ops });
     const jobId = await withReservedTransaction(async (tx) => {
       const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
-      if (!video || video.assets["long.mp4"] !== parsed.sourceAssetId || video.youtubeVideoId ||
-        video.status === "rendering" || video.uploadStatus === "uploading") {
+      if (!video || video.assets["long.mp4"] !== draft.sourceAssetId || video.youtubeVideoId ||
+        video.uploadStatus === "uploading") {
         throw new Error("Bản xuất đã đổi hoặc đang được xử lý.");
       }
-      const [latest] = await tx.select({ attempt: crewJobs.attempt, status: crewJobs.status }).from(crewJobs)
+      const [latest] = await tx.select().from(crewJobs)
+        .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor"), eq(crewJobs.model, "người")))
+        .orderBy(desc(crewJobs.attempt), desc(crewJobs.id)).limit(1);
+      if (latest?.status === "queued" || latest?.status === "running") {
+        const original = draftSchema.safeParse(latest.output);
+        const sameDraft = original.success && JSON.stringify(original.data) === JSON.stringify(draft);
+        const reclaim = canReclaimManualEdit({
+          lease: video.meta?.manualEditLease, jobId: latest.id, now: Date.now(), videoStatus: video.status,
+          videoRunUrl: video.runUrl, jobRunUrl: latest.runUrl,
+        });
+        if (sameDraft && (latest.status === "queued" || reclaim)) return latest.id;
+        throw new Error("Video đang chờ dựng lại. Mở nháp của lượt đó để thử lại.");
+      }
+      if (video.status === "rendering" || video.meta?.manualEditLease) throw new Error("Video đang được dựng.");
+      const [lastAttempt] = await tx.select({ attempt: crewJobs.attempt }).from(crewJobs)
         .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.role, "film-editor")))
         .orderBy(desc(crewJobs.attempt), desc(crewJobs.id)).limit(1);
-      if (latest?.status === "queued" || latest?.status === "running") throw new Error("Video đang chờ dựng lại.");
+      await writeDraft(tx, videoId, draft);
       const [job] = await tx.insert(crewJobs).values({
-        videoId, role: "film-editor", status: "queued", model: "người", attempt: (latest?.attempt ?? 0) + 1,
-        summary: "Chờ dựng bản chỉnh tay", output: parsed,
+        videoId, role: "film-editor", status: "queued", model: "người", attempt: (lastAttempt?.attempt ?? 0) + 1,
+        summary: "Chờ dựng bản chỉnh tay", output: draft,
       }).returning({ id: crewJobs.id });
       return job.id;
     });
