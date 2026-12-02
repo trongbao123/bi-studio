@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Command, Ellipsis, LogOut, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
 import { WorkspaceBackLink } from "@/components/workspace-back-link";
@@ -150,22 +150,22 @@ function MoreSheet({ onClose, channelSwitch }: { onClose: () => void; channelSwi
 }
 
 function Breadcrumb() {
+  return <Suspense fallback={null}><CurrentBreadcrumb /></Suspense>;
+}
+
+function CurrentBreadcrumb() {
+  const path = usePathname();
+  const search = useSearchParams();
+  const crumbs = crumbsOf(path, search.get("kind"));
   return (
-    <PathAware
-      render={(path) => {
-        const crumbs = crumbsOf(path);
-        return (
-          <nav aria-label="Vị trí" className="flex min-w-0 items-center gap-1.5 text-sm">
-            {crumbs.map((c, i) => (
-              <span key={c} className={`flex min-w-0 items-center gap-1.5 ${i < crumbs.length - 1 ? "hidden text-muted sm:flex" : "font-semibold"}`}>
-                {i > 0 && <span className="text-muted/50">/</span>}
-                <span className="truncate">{c}</span>
-              </span>
-            ))}
-          </nav>
-        );
-      }}
-    />
+    <nav aria-label="Vị trí" className="flex min-w-0 items-center gap-1.5 text-sm">
+      {crumbs.map((c, i) => (
+        <span key={c} className={`flex min-w-0 items-center gap-1.5 ${i < crumbs.length - 1 ? "hidden text-muted sm:flex" : "font-semibold"}`}>
+          {i > 0 && <span className="text-muted/50">/</span>}
+          <span className="truncate">{c}</span>
+        </span>
+      ))}
+    </nav>
   );
 }
 

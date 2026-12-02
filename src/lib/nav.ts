@@ -37,7 +37,11 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
 ];
 
 /** Đường dẫn → các đoạn breadcrumb (không gọi dữ liệu: layout phải rẻ). */
-export function crumbsOf(path: string): string[] {
+export function crumbsOf(path: string, assetKind?: string | null): string[] {
+  if (path === "/studio/assets" && assetKind) {
+    const library = STUDIO_GROUPS.flatMap(group => group.links).find(item => item.path === path && item.kind === assetKind);
+    if (library) return ["Đoàn phim", library.label];
+  }
   for (const [re, f] of CRUMBS) {
     const m = path.match(re);
     if (m) return f(m);
