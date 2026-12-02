@@ -2,7 +2,7 @@
 
 import { EditorImagePreview, EditorMediaBin } from "./editor-media-bin";
 import { ArrowRightLeft, Captions, FolderOpen, Music2, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode, type TransitionStartFunction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type MouseEvent, type ReactNode, type TransitionStartFunction } from "react";
 import { queueManualEdlRender, saveEdlDraft, uploadManualEdlImage } from "@/app/studio/edit/actions";
 import { publishReviewedVideoAction } from "@/app/actions";
 import { CHANNEL_STYLE, SFX_TYPES } from "@/lib/crew/channel-style";
@@ -367,8 +367,17 @@ function EditorActions({ videoId, assetId, history, setHistory, canRender, canPu
 type InspectorMode = "shot" | "audio";
 
 function EditorToolRail({ onInspector }: { onInspector: (mode: InspectorMode) => void }) {
+  function focusToolPanel(event: MouseEvent<HTMLElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    const panel = link?.hash && document.getElementById(link.hash.slice(1));
+    if (!panel) return;
+    event.preventDefault();
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "nearest" });
+  }
   return (
-    <nav aria-label="Công cụ chỉnh sửa" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
+    <nav aria-label="Công cụ chỉnh sửa" onClick={focusToolPanel} className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
       <a href="#editor-media" className="btn-secondary inline-flex items-center gap-2"><FolderOpen size={TOOL_ICON_SIZE} aria-hidden /> Media</a>
       <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Music2 size={TOOL_ICON_SIZE} aria-hidden /> Âm thanh</a>
       <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={TOOL_ICON_SIZE} aria-hidden /> Hiệu ứng</a>
@@ -490,7 +499,8 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
     setPersistedOps(ops);
   }, [persistedOps, source]);
   const assistantEditor = useMemo(() => ({
-    seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending, setAssistantPending,
+    seekToAbsolute: (time: number) => { setSourcePreview(undefined); seekToAbsolute(time); },
+    draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending, setAssistantPending,
   }), [seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, pending]);
 
   return (
@@ -516,7 +526,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
           </div>
           <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
         </section>
-        <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 lg:col-span-1 lg:max-h-[24rem] lg:overflow-y-auto lg:overscroll-contain xl:max-h-[28rem]">
+        <div id="editor-properties" tabIndex={-1} className="min-w-0 space-y-3 md:col-span-2 lg:col-span-1 lg:max-h-[24rem] lg:overflow-y-auto lg:overscroll-contain xl:max-h-[28rem]">
         <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
           inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
         {assistant && <AiEditingContext.Provider value={assistantEditor}>
