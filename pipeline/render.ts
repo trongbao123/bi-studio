@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
@@ -589,7 +590,7 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
       await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: reused, model: "cache" });
       return reused;
     }
-    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: "", provider: textProvider() });
+    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }), provider: textProvider() });
     if (edited.aiWindows > 0) {
       const cachePayload: CachedLifeEdl = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
       await writeFile(file, JSON.stringify(cachePayload, null, 2));
@@ -673,6 +674,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   frames?: ShotFrame[];
   /** Bản dựng Film Editor (spec §7.1, chuyện đời) — có thì máy quay/chuyển cảnh của shot đầu mỗi ảnh theo EDL thay `MOTIONS`/`FADE`. */
   edl?: Edl;
+  imageLessons?: string;
   /** Âm lượng nhạc (mặc định 0,28). `duck`: nhạc tự hạ khi có giọng đọc, lên lại ở khoảng lặng (kể chuyện cảm xúc). */
   musicGain?: number;
   duck?: boolean;
@@ -698,7 +700,8 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
         const refs = opts.heroRef && prompts[i].hero ? [opts.heroRef] : undefined;
         const imgOf = (j: number) => path.join(dir, `${name}-img-${j}.jpg`);
         const drawStart = Date.now();
-        const model = await drawSceneSafe({ i, total: prompts.length, prompt: prompts[i].prompt, imgOf, width: opts.imgW, height: opts.imgH, refs, log: on?.log });
+        const prompt = withCrewLessons({ text: prompts[i].prompt, lessons: opts.imageLessons ?? "" });
+        const model = await drawSceneSafe({ i, total: prompts.length, prompt, imgOf, width: opts.imgW, height: opts.imgH, refs, log: on?.log });
         drawWaitMs += Date.now() - drawStart;
         await on?.image?.(i, img, model);
       })());
@@ -1740,8 +1743,9 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
     const longEdl = life ? await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag, recorder, ctx: crewCtx }) : undefined;
+    const imageLessons = await lessonsFor({ role: "image-artist", channel: s.channel });
     const longVideo = await buildVideo({
-      dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes,
+      dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes, imageLessons,
       w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
@@ -1782,7 +1786,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       try {
         console.log("● Mở đầu kiểu Short");
         const coldVideo = await buildVideo({
-          dir: coldDir, name: "cold", narration: cold, prompts: coldPrompts, scenes: coldScenes,
+          dir: coldDir, name: "cold", narration: cold, prompts: coldPrompts, scenes: coldScenes, imageLessons,
           w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
           music: await lifeMusicBed(coldDir, cold.seconds, videoId + 7), noMusic: false, musicGain: 0.22, duck: true,
           shotSeconds: 3.5, frames: LIFE_FRAMES,
@@ -1807,7 +1811,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       try {
         console.log("● Short");
         const shortVideo = await buildVideo({
-          dir: shortDir, name: "short", narration: short, prompts: shortPrompts, scenes: shortScenes,
+          dir: shortDir, name: "short", narration: short, prompts: shortPrompts, scenes: shortScenes, imageLessons,
           w: 1080, h: 1920, imgW: 768, imgH: 1408, fontSize: 80, marginV: 520,
           hook: m.thumbnailText, progressBar: true, music, noMusic: life,
           on: hooks("short"),

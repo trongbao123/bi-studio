@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { videos, type VideoQc } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor } from "@/lib/crew/lessons";
 import { notify } from "@/lib/notify";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import { publishPolicy } from "@/lib/crew/publish-policy";
@@ -240,7 +241,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       edl,
       cues: narration.cues,
       seconds: narration.seconds + assembled.openSeconds,
-      lessons: "",
+      lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }),
       provider: textProvider(),
       context,
       policy: await publishPolicy("lich-su"),

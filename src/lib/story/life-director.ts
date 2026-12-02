@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { sentences, type Cue } from "@/../pipeline/text";
 import type { TextProvider } from "@/lib/ai/types";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { numberSentences, sentenceTimes } from "./storyboard";
 import { LIFE_ART_STYLE, LIFE_LOOK_RULE } from "./life";
 
@@ -60,8 +61,11 @@ Mỗi cảnh:
 
 /** Gọi AI đạo diễn (task "story" — model viết tốt nhất: đọc hiểu cả truyện dài). */
 export async function directLifeStory(ai: TextProvider, story: string, characterLook: string, targetScenes: number): Promise<LifeDirection> {
+  const request = lifeDirectorPrompt(story, characterLook, targetScenes);
+  const lessons = await lessonsFor({ role: "director", channel: "chuyen-doi" });
   const direction = await ai.generateJson({
-    ...lifeDirectorPrompt(story, characterLook, targetScenes),
+    ...request,
+    system: withCrewLessons({ text: request.system, lessons }),
     schema: lifeDirectorSchema,
     temperature: 0.4,
     task: "story",

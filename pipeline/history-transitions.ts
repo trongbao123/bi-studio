@@ -5,6 +5,7 @@
 import path from "node:path";
 import { writeFile } from "node:fs/promises";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor } from "@/lib/crew/lessons";
 import type { TransitionType } from "@/lib/crew/channel-style";
 import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { COLD_OPEN_SHOT_MAX } from "@/lib/crew/history-defaults";
@@ -231,7 +232,7 @@ export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder
   const baseline = defaultEdl(directorShots, "lich-su");
   const filmEditorJob = await recorder.start("film-editor", ctx);
   try {
-    const edited = await runFilmEditor({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: "", provider: textProvider() });
+    const edited = await runFilmEditor({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider() });
     await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
     await filmEditorJob.done({ summary: filmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
     return { edl: edited.edl, baseline, directorShots };

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Chapter, Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import type { SeoTrendHints } from "@/lib/trends";
 import { HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules";
 import {
@@ -61,8 +62,11 @@ export function metaRequest(s: Series, c: Chapter, seo?: string | null, trends?:
 }
 
 export async function videoMeta(s: Series, c: Chapter, seo?: string | null, trends?: SeoTrendHints | null) {
+  const request = metaRequest(s, c, seo, trends);
+  const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   return textProvider().generateJson({
-    ...metaRequest(s, c, seo, trends),
+    ...request,
+    system: withCrewLessons({ text: request.system, lessons }),
     schema: isLifeStory(s) ? lifeMetaSchema : metaSchema,
     temperature: 0.8,
     // Tiêu đề/mô tả quyết định lượt bấm → dùng model tốt (Gemini: danh sách quality, không phải flash-lite).

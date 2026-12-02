@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { scoreMeta, SEO_TARGET, seoFeedback, totalScore } from "@/lib/flow/seo";
 import { HOOK_TITLE_RULE } from "./meta-rules";
 
@@ -35,13 +36,18 @@ export async function optimizeMeta(meta: VideoMeta, ctx: Ctx, opts: { target?: n
   // Tiêu đề do vidIQ chấm/chọn (điểm CTR thật) thì khoá lại, chỉ sửa mô tả / tag / Short.
   // Tiêu đề giật tít cố ý KHÔNG có từ khóa (15/11/2026) — không mở khoá để AI chèn từ khóa vào nữa.
   const lockTitle = meta.seo?.titleScore != null || Boolean(ctx.life);
+  let system: string | undefined;
   for (let i = 0; i < (opts.rounds ?? 3) && bestScore < target; i++) {
     used++;
     const scores = scoreMeta(best, ctx.seriesTitle);
     let out: z.infer<typeof fixSchema>;
     try {
+      system ??= withCrewLessons({
+        text: `Bạn là chuyên gia SEO YouTube cho kênh truyện audio ${ctx.life ? "chuyện đời / gia đình" : "tiên hiệp"} Việt Nam. Sửa metadata để đạt điểm SEO cao mà vẫn tự nhiên, hấp dẫn, không nhồi nhét, không spoil kết chương.`,
+        lessons: await lessonsFor({ role: "seo", channel: ctx.life ? "chuyen-doi" : "main" }),
+      });
       out = await textProvider().generateJson({
-        system: `Bạn là chuyên gia SEO YouTube cho kênh truyện audio ${ctx.life ? "chuyện đời / gia đình" : "tiên hiệp"} Việt Nam. Sửa metadata để đạt điểm SEO cao mà vẫn tự nhiên, hấp dẫn, không nhồi nhét, không spoil kết chương.`,
+        system,
         prompt: `Truyện: ${ctx.seriesTitle}
 Chương ${ctx.chapterNumber}: ${ctx.chapterTitle}${ctx.summary ? `\nTóm tắt chương: ${ctx.summary.slice(0, 1500)}` : ""}
 
