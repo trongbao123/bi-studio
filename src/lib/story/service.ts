@@ -239,7 +239,7 @@ async function runScriptCriticRound(o: ScriptCriticRoundInput): Promise<{ text: 
     scriptEditor: crewRoutes("script-editor", overrides),
     dossierText: o.dossierText,
   });
-  if (edited.critique) await criticJob.done({ summary: `Điểm ${edited.critique.score}, ${edited.critique.issues.length} góp ý`, score: edited.critique.score, model: edited.criticModel });
+  if (edited.critique) await criticJob.done({ summary: `Điểm ${edited.critique.score}, ${edited.critique.issues.length} góp ý`, score: edited.critique.score, model: edited.criticModel, output: edited.critique });
   else await criticJob.fail(new Error(edited.warning ?? "Critic lỗi, không chấm được"));
   if (edited.warning) await scriptEditorJob.returned(edited.warning);
   else await scriptEditorJob.done({ summary: edited.text === o.content ? "Không góp ý, giữ nguyên kịch bản" : "Đã sửa đoạn theo góp ý Critic", model: edited.scriptEditorModel });

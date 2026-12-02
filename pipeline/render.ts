@@ -467,8 +467,8 @@ export async function clipShot({ clip, out, seconds, w, h, quality: q = NORMAL, 
   const gradePreset = grade ? gradeFilter(grade) : "";
   await ffmpeg([
     "-i", clip, "-t", seconds.toFixed(3),
-    "-vf", `fps=${q.fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},${q.sharpen ? "unsharp=5:5:0.8," : ""}tpad=stop_mode=clone:stop_duration=30,${gradePreset ? `${gradePreset},` : ""}format=yuv420p`,
-    "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-r", String(q.fps), out,
+    "-vf", `fps=${q.fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},${q.sharpen ? "unsharp=5:5:0.8," : ""}tpad=stop_mode=clone:stop_duration=${seconds},${gradePreset ? `${gradePreset},` : ""}format=yuv420p`,
+    "-an", "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-r", String(q.fps), out,
   ]);
 }
 
@@ -698,7 +698,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   duck?: boolean;
   /** Báo tiến độ cho màn flow: ảnh vẽ xong (lần đầu), tổng số shot, từng shot xong, việc ghép. */
   on?: { image?: (i: number, file: string, model?: string) => Promise<void>; shots?: (n: number) => void; shot?: () => void; log?: (text: string) => void };
-}): Promise<{ out: string }> {
+}): Promise<{ out: string; appliedCrewClips?: ReadonlyMap<number, string> }> {
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
   // Mỗi ảnh chỉ vẽ một lần dù nhiều shot dùng chung (các shot chạy song song).
@@ -730,7 +730,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   on?.shots?.(shots.length);
   // Tên file dựng khác khi cắt kiểu khung máy ảo → cache .render của bản cũ (1 ảnh 75 giây) không bị dùng lại.
   // EDL đổi (vòng sửa, Film Editor chạy lại) phải đổi tên file dựng, không `once()` sẽ dùng lại clip CPU cũ (máy quay/chuyển cảnh của EDL trước) — xem `edlCacheTag`.
-  const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}${opts.clips?.size && opts.prepareCrew ? `-clips${Date.now()}` : ""}`;
+  const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}`;
   const GROUP = GROUP_SIZE;
   const kaggleGate = { engine: shots.some(({ grade }) => grade) ? "local" as const : renderEngine(), parallax: PARALLAX_ENABLED, hasClips: Boolean(opts.clips?.size), seconds: narration.seconds, hook: Boolean(opts.hook), progressBar: Boolean(opts.progressBar) };
   if (shouldRenderOnKaggle(kaggleGate)) {
@@ -755,6 +755,8 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     return prepared.get(i)!;
   };
   const shotsStart = Date.now();
+  const appliedCrewClips = new Map<number, string>();
+  const appliedClipDigests = new Map<number, string>();
   const files = await pool(shots, VIDEO_SHOT_POOL_SIZE, async (sh, j) => {
     const img = path.join(dir, `${name}-img-${sh.image}.jpg`);
     await draw(sh.image, img);
@@ -763,21 +765,29 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     const fadesNext = fadesToNext(j, shots.length);
     const seconds = sh.seconds + (fadesNext ? shots[j + 1].fade : 0);
     // "shot2": đổi tên khi đổi cách mã hoá để không trộn file cũ; once() → job bị huỷ chạy lại thì bỏ qua cảnh đã dựng.
-    const file = path.join(dir, `${name}-shot${q.tag}${vtag}-${String(j).padStart(3, "0")}.mp4`);
+    const shotName = `${name}-shot${q.tag}${vtag}-${String(j).padStart(3, "0")}`;
     const clip = opts.prepareCrew && sh.k !== 0 ? undefined : opts.clips?.get(sh.image);
     const parallaxArg = px ? { files: px, index: sh.image + sh.k } : undefined;
-    await once(file, async (shotTmp) => {
-      if (clip) {
-        try {
-          await clipShot({ clip, out: shotTmp, seconds, w, h, quality: q, grade: sh.grade });
-          return;
-        } catch (error) {
-          if (!opts.prepareCrew) throw error;
-          console.warn(`⚠ Video Artist: giữ ảnh tĩnh cho ${shotIdOf(sh.image)}`, error);
+    const stillFile = path.join(dir, `${shotName}.mp4`);
+    let file = stillFile;
+    if (clip) {
+      try {
+        const digest = opts.prepareCrew ? createHash("sha256").update(await readFile(clip)).digest("hex") : "";
+        const motionFile = digest ? path.join(dir, `${shotName}-${digest}.mp4`) : stillFile;
+        await once(motionFile, (out) => clipShot({ clip, out, seconds, w, h, quality: q, grade: sh.grade }));
+        file = motionFile;
+        if (digest) {
+          appliedCrewClips.set(sh.image, clip);
+          appliedClipDigests.set(sh.image, digest);
         }
+      } catch (error) {
+        if (!opts.prepareCrew) throw error;
+        console.warn(`⚠ Video Artist: giữ ảnh tĩnh cho ${shotIdOf(sh.image)}`, error);
       }
-      await shot(img, shotTmp, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom, sh.grade);
-    });
+    }
+    if (!clip || (opts.prepareCrew && file === stillFile)) {
+      await once(stillFile, (out) => shot(img, out, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom, sh.grade));
+    }
     if (j % 10 === 0) console.log(`  ${name} cảnh ${j + 1}/${shots.length}`);
     on?.shot?.();
     return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
@@ -787,17 +797,20 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   await Promise.all([...new Set(shots.map((sh) => sh.image))].map((i) => cleanupParallax(parallaxWorkDir(path.join(dir, `${name}-img-${i}.jpg`)))));
   on?.log?.("Ghép các cảnh (crossfade)");
 
+  const selectedClipKeys = [...appliedClipDigests.entries()].sort(([a], [b]) => a - b);
+  const mediaHash = selectedClipKeys.length ? createHash("sha256").update(JSON.stringify(selectedClipKeys)).digest("hex") : "";
+  const renderedTag = mediaHash ? `${vtag}-clips${mediaHash}` : vtag;
   const crossfadeStart = Date.now();
   const groups: string[] = [];
   for (let g = 0; g * GROUP < files.length; g++) {
-    const out = path.join(dir, `${name}-group${q.tag}${vtag}-${g}.mp4`);
+    const out = path.join(dir, `${name}-group${q.tag}${renderedTag}-${g}.mp4`);
     await once(out, (tmp) => crossfadeGroup(files.slice(g * GROUP, (g + 1) * GROUP), tmp));
     groups.push(out);
   }
   console.log(`⏱ crossfade (${groups.length} nhóm) ${secondsSince(crossfadeStart)}s`);
   const list = path.join(dir, `${name}-groups.txt`);
   await writeFile(list, groups.map((c) => `file '${c}'`).join("\n"));
-  const silent = path.join(dir, `${name}-silent${q.tag}${vtag}.mp4`);
+  const silent = path.join(dir, `${name}-silent${q.tag}${renderedTag}.mp4`);
   const concatStart = Date.now();
   await once(silent, (tmp) => ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", tmp]));
   console.log(`⏱ concat ${secondsSince(concatStart)}s`);
@@ -806,7 +819,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   // `cacheKey` = đúng hậu tố đổi theo nội dung dựng (`q.tag`+`vtag`, cũng dùng đặt tên các file trung gian ở
   // trên) — `${name}.mp4` không mang hậu tố này, nên chỉ so độ dài (hành vi cũ) không phân biệt được bản dựng
   // lại với EDL/khung máy khác nhưng TRÙNG số giây (review Task 11b round 1 minor).
-  return { out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${vtag}${opts.sfx ? path.basename(opts.sfx) : ""}`, log: on?.log }) };
+  return { appliedCrewClips, out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${renderedTag}${opts.sfx ? path.basename(opts.sfx) : ""}`, log: on?.log }) };
 }
 
 /** Đầu vào `muxFinalVideo` — đủ để lặp lại ĐÚNG bước cuối (grade màu điện ảnh + đốt phụ đề + trộn giọng/nhạc/hiệu ứng) của `buildVideo` trên một bản `silent` khác (vòng sửa chuyện đời, `pipeline/life-revision.ts`). */
@@ -1782,7 +1795,6 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
     let longEdl: Edl | undefined;
-    let hasGeneratedVisualClips = false;
     let prepareCrew: Parameters<typeof buildVideo>[0]["prepareCrew"];
     if (life) {
       const crew = { channel: "chuyen-doi" as const, recorder, ctx: crewCtx };
@@ -1793,7 +1805,6 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         prepareCrew = async (frames) => {
           const media = await prepareCrewMedia({ ...crew, edl: retained, frames, artistFrames: frames, dir, videoId });
           longEdl = media.edl;
-          hasGeneratedVisualClips = media.clips.size > 0;
           return { edl: media.edl, clips: new Map(frames.flatMap(({ shotId }, index) => {
             const file = media.clips.get(shotId);
             return file ? [[index, file] as const] : [];
@@ -1829,6 +1840,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         videoId, title, file: longVideo.out, scenes: longScenes, actions: longPrompts.map((p) => Boolean(p.action)), narration: long, edl: longEdl!,
         dir, name: "long", w: 1920, h: 1080, fontSize: 62, marginV: 70, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES,
         imgOf: (i) => path.join(dir, `long-img-${i}.jpg`),
+        motionClips: longVideo.appliedCrewClips,
         recorder, provider: textProvider(), returnNote: v.meta?.qcReturn?.note,
       });
       keptLong = revised.file;
@@ -1923,7 +1935,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
         bodyOffset: cold && renderedIntro ? cold.seconds : 0,
         shots: lifeDirectorShots(longScenes), cues: long.cues, edl: longEdl,
       };
-      if (releaseId && !hasGeneratedVisualClips) {
+      if (releaseId && !longVideo.appliedCrewClips?.size) {
         source.bundle = await snapshotLifeInput({
           videoId, releaseId, source, body: keptLong, voice: long.audio, intro: renderedIntro, music,
           image: (index) => path.join(dir, `long-img-${index}.jpg`),

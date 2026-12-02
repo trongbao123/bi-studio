@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
+import { DEFAULT_PUBLISH_POLICY, normalizePublishPolicies, PUBLISH_POLICY_KEY } from "@/lib/crew/publish-policy";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { ROSTER } from "@/lib/crew/roster";
 import { saveWorkflowSettings, setWorkflowRole } from "./actions";
@@ -26,9 +27,9 @@ export default async function WorkflowPage() {
   const [overrides, thresholds, settings] = await Promise.all([
     loadCrewOverrides(),
     loadQcThresholds(true),
-    db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, "publish_policy")),
+    db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, PUBLISH_POLICY_KEY)),
   ]);
-  const policies = settings[0]?.value as Partial<Record<(typeof CHANNELS)[number]["id"], unknown>> | undefined;
+  const policies = normalizePublishPolicies(settings[0]?.value);
 
   return (
     <div className="space-y-6">
@@ -46,11 +47,11 @@ export default async function WorkflowPage() {
         <fieldset className="flex flex-wrap gap-4">
           <legend className="mb-2 font-medium">Chính sách đăng</legend>
           {CHANNELS.map(({ id, label, field }) => {
-            const policy = policies?.[id];
+            const policy = policies[id] ?? DEFAULT_PUBLISH_POLICY;
             return (
               <label key={id} className="grid gap-1 text-sm">
                 {label}
-                <select name={field} defaultValue={policy === "auto" || policy === "approve" ? policy : "hybrid"}>
+                <select name={field} aria-label={label} defaultValue={policy}>
                   <option value="auto">Tự động</option>
                   <option value="hybrid">Theo điểm QC</option>
                   <option value="approve">Chờ chủ kênh duyệt</option>

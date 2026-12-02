@@ -12,6 +12,13 @@ import { alignTextsHash, chunksOf, withAlignedCues } from "./tts-kaggle";
 import { narrate as mockedNarrate, prefetchNarration } from "./render";
 import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
 import { notify as mockedNotify } from "@/lib/notify";
+import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
+
+vi.mock("./crew/pre-render", async (load) => ({
+  ...await load<typeof import("./crew/pre-render")>(),
+  shouldPrepareCrewMedia: vi.fn(async () => false),
+  prepareCrewMedia: vi.fn(),
+}));
 
 // Cảnh "đạo diễn" trả về cho mọi test buildHistoryVideo — tránh phải mô phỏng đúng schema DirectedScene/Cue
 // của scenesToShots thật; chỉ cần Shot hợp lệ để pickSceneRenderer + vai director/image-artist chạy được.
@@ -348,4 +355,22 @@ describe("WhisperX", () => {
     const call = vi.mocked(mockedRunQcAndRevise).mock.calls.at(0)?.[0] as { cues: unknown };
     expect(call.cues).toEqual([{ start: 2 / HISTORY_TEMPO, end: 4 / HISTORY_TEMPO, text: cues[0].text }]);
   }, 20_000);
+});
+
+it("Colorist dùng lại ảnh tư liệu và ghi công của chính cảnh đã xem", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "history-grade-"));
+  const original = art({ title: "File:Original.jpg" });
+  const alternate = art({ title: "File:Alternate.jpg" });
+  const findArt = vi.fn().mockResolvedValueOnce([original]).mockResolvedValue([alternate]);
+  const render = renderers({ findArt });
+  vi.mocked(shouldPrepareCrewMedia).mockResolvedValueOnce(true);
+  vi.mocked(prepareCrewMedia).mockImplementationOnce(async ({ edl }) => ({
+    edl: { ...edl, shots: edl.shots.map((shot, index) => index === 0 ? { ...shot, grade: "night" } : shot) },
+    clips: new Map(),
+  }));
+  const { recorder } = fakeRecorder();
+  const result = await buildHistoryVideo({ videoId: 6, chapter: historyChapter, dir, track: new Tracker(6), recorder, renderers: render });
+  expect(findArt).toHaveBeenCalledTimes(1);
+  expect(render.art).toHaveBeenLastCalledWith(expect.objectContaining({ art: original, grade: "night" }));
+  expect(result.images).toEqual([original]);
 });

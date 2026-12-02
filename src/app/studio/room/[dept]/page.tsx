@@ -14,6 +14,8 @@ import { assetUrl } from "@/lib/asset-url";
 import { edlSchema } from "@/lib/crew/edl";
 import { DEPARTMENT_LABEL, ROSTER, roleById, type Department } from "@/lib/crew/roster";
 
+import { scriptCritiqueSchema } from "@/lib/story/editor";
+
 const ROOM_JOB_LIMIT = 30;
 const ROLE_PREVIEW_LIMIT = 30;
 const MEDIA_PREVIEW_LIMIT = 8;
@@ -50,43 +52,73 @@ function RoomMediaPreview({ video, department }: { video: RoomVideo; department:
   );
 }
 
+type StoredJobOutput = { output: unknown };
+
+function FilmEditorOutput({ output }: StoredJobOutput) {
+  const edl = edlSchema.safeParse(output);
+  return edl.success ? <EdlTimeline edl={edl.data} /> : null;
+}
+
+function ResearchOutput({ output }: StoredJobOutput) {
+  const research = researchOutputSchema.safeParse(output);
+  if (!research.success) return null;
+  const uniqueProposals = new Map(research.data.proposal.proposals.map((proposal) => [JSON.stringify([proposal.title, proposal.topic]), proposal]));
+  return <ul className="list-disc space-y-1 pl-5 text-sm">{[...uniqueProposals].map(([key, { title, topic }]) => (
+    <li key={key}><strong>{title}</strong> · {topic}</li>
+  ))}</ul>;
+}
+
+function DirectorOutput({ output }: StoredJobOutput) {
+  const directorPreview = compactDirectorShotsSchema.safeParse(output);
+  if (!directorPreview.success) return null;
+  const { shots, narrationByShotId } = expandDirectorShots(directorPreview.data);
+  return <details className="text-sm">
+    <summary>Bảng cảnh · {shots.length} cảnh</summary>
+    <ol className="mt-2 max-h-64 space-y-1 overflow-auto">{shots.slice(0, ROLE_PREVIEW_LIMIT).map((shot) => (
+      <li key={shot.id}>{shot.id} · {shot.start}–{shot.end}s · {shot.kind ?? "cảnh"} · {narrationByShotId[shot.id]}</li>
+    ))}</ol>
+  </details>;
+}
+
+function AnalystOutput({ output }: StoredJobOutput) {
+  const retention = analystOutputSchema.safeParse(output);
+  if (!retention.success) return null;
+  const drops = new Map(retention.data.drops.map((drop) => [`${drop.at}:${drop.shotId ?? ""}`, drop]));
+  return <ul className="space-y-1 text-sm">{[...drops].map(([key, drop]) => (
+    <li key={key}>Giây {Math.round(drop.at)} · giảm {(drop.drop * PERCENT_SCALE).toFixed(1)} điểm % {drop.shotId && `· ${drop.shotId}`}</li>
+  ))}</ul>;
+}
+
+function CriticOutput({ output }: StoredJobOutput) {
+  const critique = scriptCritiqueSchema.safeParse(output);
+  if (!critique.success || !critique.data.issues.length) return null;
+  return (
+    <ul className="space-y-1 text-sm">
+      {critique.data.issues.map(({ para, kind, note }, index) => (
+        <li key={index}>Đoạn {para + 1} · {kind} · {note}</li>
+      ))}
+    </ul>
+  );
+}
+
+const OUTPUT_BY_ROLE = {
+  "film-editor": FilmEditorOutput,
+  researcher: ResearchOutput,
+  director: DirectorOutput,
+  analyst: AnalystOutput,
+  critic: CriticOutput,
+} satisfies Partial<Record<CrewJob["role"], (props: StoredJobOutput) => React.ReactNode>>;
+
+const SCRIPT_ROLES = new Set<CrewJob["role"]>(["writer", "script-editor", "critic"]);
+
 function RoomJobOutput({ job, chapterId }: { job: CrewJob; chapterId: number | null }) {
   if (job.status !== "done") return null;
-  if (job.role === "film-editor") {
-    const edl = edlSchema.safeParse(job.output);
-    return edl.success ? <EdlTimeline edl={edl.data} /> : null;
-  }
-  if (job.role === "researcher") {
-    const output = researchOutputSchema.safeParse(job.output);
-    if (!output.success) return null;
-    const uniqueProposals = new Map(output.data.proposal.proposals.map((proposal) => [JSON.stringify([proposal.title, proposal.topic]), proposal]));
-    return <ul className="list-disc space-y-1 pl-5 text-sm">{[...uniqueProposals].map(([key, { title, topic }]) => (
-      <li key={key}><strong>{title}</strong> · {topic}</li>
-    ))}</ul>;
-  }
-  if (job.role === "director") {
-    const directorPreview = compactDirectorShotsSchema.safeParse(job.output);
-    if (!directorPreview.success) return null;
-    const { shots, narrationByShotId } = expandDirectorShots(directorPreview.data);
-    return <details className="text-sm">
-      <summary>Bảng cảnh · {shots.length} cảnh</summary>
-      <ol className="mt-2 max-h-64 space-y-1 overflow-auto">{shots.slice(0, ROLE_PREVIEW_LIMIT).map((shot) => (
-        <li key={shot.id}>{shot.id} · {shot.start}–{shot.end}s · {shot.kind ?? "cảnh"} · {narrationByShotId[shot.id]}</li>
-      ))}</ol>
-    </details>;
-  }
-  if (job.role === "analyst") {
-    const retention = analystOutputSchema.safeParse(job.output);
-    if (!retention.success) return null;
-    const drops = new Map(retention.data.drops.map((drop) => [`${drop.at}:${drop.shotId ?? ""}`, drop]));
-    return <ul className="space-y-1 text-sm">{[...drops].map(([key, drop]) => (
-      <li key={key}>Giây {Math.round(drop.at)} · giảm {(drop.drop * PERCENT_SCALE).toFixed(1)} điểm % {drop.shotId && `· ${drop.shotId}`}</li>
-    ))}</ul>;
-  }
-  if (chapterId && (job.role === "writer" || job.role === "script-editor" || job.role === "critic")) {
-    return <Link className="text-sm text-gold underline" href={`/chapters/${chapterId}`}>Mở kịch bản hiện tại</Link>;
-  }
-  return null;
+  const scriptLink = chapterId && SCRIPT_ROLES.has(job.role)
+    ? <Link className="text-sm text-gold underline" href={`/chapters/${chapterId}`}>Mở kịch bản hiện tại</Link>
+    : null;
+  if (!Object.hasOwn(OUTPUT_BY_ROLE, job.role)) return scriptLink;
+  const OutputView = OUTPUT_BY_ROLE[job.role as keyof typeof OUTPUT_BY_ROLE];
+  return <><OutputView output={job.output} />{scriptLink}</>;
 }
 
 export default async function RoomPage({ params }: PageProps<"/studio/room/[dept]">) {

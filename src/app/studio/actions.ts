@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type VideoQc } from "@/db/schema";
-import { normalizeRouteList } from "@/lib/ai/routing";
-import { CREW_OVERRIDES_KEY, loadCrewOverrides, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrides, type DesiredCrewOverride } from "@/lib/crew/overrides";
+import { accountGeminiRoutes, normalizeRouteList } from "@/lib/ai/routing";
+import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrides, type DesiredCrewOverride } from "@/lib/crew/overrides";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
@@ -16,7 +16,7 @@ import { dispatchPublish } from "@/lib/story/videos";
  * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
  * giá trị qua JSON từ client, kiểu TypeScript phía gọi không chặn được giá trị sai lúc chạy thật, phải tự kiểm.
  */
-export type SaveCrewOverrideInput = { role: string; limit?: number } & DesiredCrewOverride;
+export type SaveCrewOverrideInput = { role: string; limit?: number } & Partial<DesiredCrewOverride>;
 
 /**
  * Lưu ghi đè chuỗi AI / bật-tắt một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
@@ -28,25 +28,31 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
   if (!isCrewRoleId(override.role)) return { error: `Không có vai "${override.role}" trong sổ nhân sự.` };
   const role = roleById(override.role);
   if (override.enabled !== undefined && !role.optional) return { error: `Vai "${role.title}" không tuỳ chọn — không bật/tắt được.` };
+  if (override.enabled !== undefined && typeof override.enabled !== "boolean") return { error: "Trạng thái không hợp lệ." };
   if (override.limit !== undefined && (role.id !== "video-artist" || !Number.isSafeInteger(override.limit) || override.limit < 0)) {
     return { error: "Giới hạn clip phải là số nguyên không âm và chỉ áp dụng cho Video Artist." };
   }
 
   return attempt(async () => {
-    const current = await loadCrewOverrides(true);
-    const normalizedModels = normalizeRouteList(override.models);
-    const pruned = pruneOverrideToChanges(role.id, { models: normalizedModels, enabled: override.enabled });
+    const normalizedOverrides = await db().transaction(async (tx) => {
+      await tx.insert(appSettings).values({ key: CREW_OVERRIDES_KEY, value: {} }).onConflictDoNothing();
+      const [setting] = await tx.select({ value: appSettings.value }).from(appSettings)
+        .where(eq(appSettings.key, CREW_OVERRIDES_KEY)).for("update");
+      const merged: CrewOverrides = normalizeCrewOverrides(setting?.value);
+      const previous = merged[role.id];
+      const models = override.models ?? previous?.models ?? [];
+      const pruned = pruneOverrideToChanges(role.id, {
+        models: accountGeminiRoutes(normalizeRouteList(models)),
+        enabled: override.enabled ?? previous?.enabled,
+      });
 
-    const merged: CrewOverrides = { ...current };
-    const limit = (override.limit ?? current[role.id]?.limit) || undefined;
-    if (pruned.models !== undefined || pruned.enabled !== undefined || limit !== undefined) merged[role.id] = { ...pruned, limit };
-    else delete merged[role.id];
+      const limit = (override.limit ?? previous?.limit) || undefined;
+      if (pruned.models !== undefined || pruned.enabled !== undefined || limit !== undefined) merged[role.id] = { ...pruned, limit };
+      else delete merged[role.id];
 
-    const normalizedOverrides = normalizeCrewOverrides(merged);
-    await db()
-      .insert(appSettings)
-      .values({ key: CREW_OVERRIDES_KEY, value: normalizedOverrides })
-      .onConflictDoUpdate({ target: appSettings.key, set: { value: normalizedOverrides, updatedAt: new Date() } });
+      await tx.update(appSettings).set({ value: merged, updatedAt: new Date() }).where(eq(appSettings.key, CREW_OVERRIDES_KEY));
+      return merged;
+    });
     setCrewOverridesCache(normalizedOverrides);
 
     revalidatePath(`/studio/crew/${role.id}`);
