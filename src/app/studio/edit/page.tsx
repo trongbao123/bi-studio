@@ -28,7 +28,7 @@ async function FilmExports({ searchParams }: Pick<PageProps<"/studio/edit">, "se
   return <>
     <form action="/studio/edit" className="flex max-w-xl gap-2">
       <input name="q" aria-label="Tìm bản dựng" defaultValue={query} maxLength={MAX_SEARCH_LENGTH} placeholder="Tìm theo tập hoặc dự án" className="field min-w-0 flex-1" />
-      <button className="btn-secondary flex items-center gap-2"><Search size={15} aria-hidden />Tìm</button>
+      <button type="submit" className="btn-secondary flex items-center gap-2"><Search size={15} aria-hidden />Tìm</button>
     </form>
     {!exports.length && <p className="rounded-lg border border-border p-5 text-sm text-muted">Chưa có bản xuất phù hợp.</p>}
     <ul className="divide-y divide-border rounded-lg bg-surface-1">

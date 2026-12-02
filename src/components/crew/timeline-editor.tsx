@@ -367,22 +367,21 @@ function EditorActions({ videoId, assetId, history, setHistory, canRender, canPu
 type InspectorMode = "shot" | "audio";
 
 function EditorToolRail({ onInspector }: { onInspector: (mode: InspectorMode) => void }) {
-  function focusToolPanel(event: MouseEvent<HTMLElement>) {
+  function focusToolPanel(event: MouseEvent<HTMLAnchorElement>) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.target instanceof Element ? event.target.closest("a") : null;
-    const panel = link?.hash && document.getElementById(link.hash.slice(1));
+    const panel = document.getElementById(event.currentTarget.hash.slice(1));
     if (!panel) return;
     event.preventDefault();
     panel.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "nearest" });
   }
   return (
-    <nav aria-label="Công cụ chỉnh sửa" onClick={focusToolPanel} className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
-      <a href="#editor-media" className="btn-secondary inline-flex items-center gap-2"><FolderOpen size={TOOL_ICON_SIZE} aria-hidden /> Media</a>
-      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Music2 size={TOOL_ICON_SIZE} aria-hidden /> Âm thanh</a>
-      <a href="#editor-properties" onClick={() => onInspector("audio")} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={TOOL_ICON_SIZE} aria-hidden /> Hiệu ứng</a>
-      <a href="#editor-properties" onClick={() => onInspector("shot")} className="btn-secondary inline-flex items-center gap-2"><ArrowRightLeft size={TOOL_ICON_SIZE} aria-hidden /> Chuyển cảnh</a>
-      <a href="#editor-timeline" aria-label="Đến timeline phụ đề" className="btn-secondary inline-flex items-center gap-2"><Captions size={TOOL_ICON_SIZE} aria-hidden /> Phụ đề</a>
+    <nav aria-label="Công cụ chỉnh sửa" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
+      <a href="#editor-media" onClick={focusToolPanel} className="btn-secondary inline-flex items-center gap-2"><FolderOpen size={TOOL_ICON_SIZE} aria-hidden /> Media</a>
+      <a href="#editor-properties" onClick={event => { onInspector("audio"); focusToolPanel(event); }} className="btn-secondary inline-flex items-center gap-2"><Music2 size={TOOL_ICON_SIZE} aria-hidden /> Âm thanh</a>
+      <a href="#editor-properties" onClick={event => { onInspector("audio"); focusToolPanel(event); }} className="btn-secondary inline-flex items-center gap-2"><Sparkles size={TOOL_ICON_SIZE} aria-hidden /> Hiệu ứng</a>
+      <a href="#editor-properties" onClick={event => { onInspector("shot"); focusToolPanel(event); }} className="btn-secondary inline-flex items-center gap-2"><ArrowRightLeft size={TOOL_ICON_SIZE} aria-hidden /> Chuyển cảnh</a>
+      <a href="#editor-timeline" onClick={focusToolPanel} aria-label="Đến timeline phụ đề" className="btn-secondary inline-flex items-center gap-2"><Captions size={TOOL_ICON_SIZE} aria-hidden /> Phụ đề</a>
     </nav>
   );
 }
