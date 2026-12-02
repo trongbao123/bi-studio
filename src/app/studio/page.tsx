@@ -9,7 +9,7 @@ import { crewNow } from "@/lib/crew/queries";
 import { DEPARTMENT_LABEL, roleById } from "@/lib/crew/roster";
 import { needsReconnect } from "@/lib/youtube";
 
-export const metadata: Metadata = { title: "Command Center" };
+export const metadata: Metadata = { title: "Điều phối sản xuất" };
 
 /** Hai kênh đang chạy (spec §1) — dùng để kiểm "Kết nối lại YouTube" (scope `yt-analytics.readonly`, spec §9). */
 const CHANNELS = [
@@ -20,11 +20,12 @@ const CHANNELS = [
 export default function StudioCommandCenterPage() {
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Đoàn phim" title="Command Center" description="Ai đang làm gì, video nào cần chủ kênh xem tay, đoàn đang nghẽn ở đâu." />
+      <PageHeader eyebrow="Đoàn phim" title="Điều phối sản xuất" description="Ai đang làm gì, video nào cần chủ kênh xem tay, đoàn đang nghẽn ở đâu." />
       <nav aria-label="Đoàn phim" className="flex flex-wrap gap-2 text-sm">
+        <Link href="/videos?loc=running" className="btn-secondary">Xem tiến trình video</Link>
         <Link href="/studio/crew" className="btn-secondary">Nhân sự AI</Link>
         <Link href="/studio/gpu" className="btn-secondary">GPU Center</Link>
-        <Link href="/studio/workflow" className="btn-secondary">Quy trình</Link>
+        <Link href="/studio/workflow" className="btn-secondary">Cài đặt quy trình</Link>
         <Link href="/studio/lessons" className="btn-secondary">Sổ kinh nghiệm</Link>
         {Object.entries(DEPARTMENT_LABEL).map(([id, label]) => (
           <Link key={id} href={`/studio/room/${id}`} className="btn-secondary">{label}</Link>
@@ -91,7 +92,11 @@ async function Blocks() {
                     {roleById(job.role).title}
                   </Link>
                 </span>
-                <span className="truncate text-xs text-muted">{job.videoId ? `video #${job.videoId}` : "—"}</span>
+                {job.videoId && (
+                  <Link href={`/videos/${job.videoId}`} className="text-right text-gold underline">
+                    Xem tiến trình video #{job.videoId}
+                  </Link>
+                )}
               </li>
             ))}
           </ul>

@@ -16,8 +16,13 @@ export default function CrewRosterPage() {
       <PageHeader
         eyebrow="Đoàn phim"
         title="Nhân sự AI"
-        actions={<Link href="/studio" className="btn-secondary"><ArrowLeft size={16} aria-hidden="true" /> Về Đoàn phim</Link>}
-        description="28 vai, mỗi vai một AI chính + dự phòng — bấm vào thẻ để xem hồ sơ, đổi AI, bật/tắt."
+        actions={
+          <>
+            <Link href="/studio" className="btn-secondary"><ArrowLeft size={16} aria-hidden="true" /> Về Đoàn phim</Link>
+            <Link href="/videos?loc=running" className="btn-secondary">Xem tiến trình video</Link>
+          </>
+        }
+        description="Chọn một vai để xem việc đã làm hoặc đổi AI phụ trách. Để theo dõi từng bước dựng, mở tiến trình của video."
       />
       <Suspense fallback={<p className="text-sm text-muted">Đang tải danh sách…</p>}>
         <Roster />
