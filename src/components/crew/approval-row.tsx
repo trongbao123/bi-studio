@@ -22,8 +22,8 @@ export function ApprovalRow({ video }: { video: VideoWithQc }) {
         </span>
       </span>
       <span className="flex shrink-0 gap-2">
-        <button type="button" disabled={pending} onClick={() => startTransition(async () => {
-          setResult(await approveVideo(video.id));
+        <button type="button" disabled={pending || !video.assetId} onClick={() => startTransition(async () => {
+          setResult(await approveVideo(video.id, video.assetId));
         })} className="btn-primary !px-3 !py-1.5 text-xs">
           Duyệt đăng
         </button>

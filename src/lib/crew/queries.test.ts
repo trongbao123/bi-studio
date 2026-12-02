@@ -68,7 +68,7 @@ describe("parseQcScoreFromError", () => {
 });
 
 describe("sortAwaitingApproval", () => {
-  const video = (id: number, score: number | null): VideoWithQc => ({ id, title: `#${id}`, channel: "lich-su", error: "", score });
+  const video = (id: number, score: number | null): VideoWithQc => ({ id, assetId: id, title: `#${id}`, channel: "lich-su", error: "", score });
 
   it("sắp theo điểm tăng dần — điểm thấp (rủi ro hơn) lên đầu", () => {
     const sorted = sortAwaitingApproval([video(1, 88), video(2, 81), video(3, 85)]);

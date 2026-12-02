@@ -33,7 +33,7 @@ const QC_DECISION_PREFIX: Record<"held" | "reject", string> = {
 };
 
 /** Video đang ở hàng Chờ duyệt — đủ để hiện 1 dòng + nút Duyệt/Trả về. */
-export type VideoWithQc = { id: number; title: string; channel: string; error: string; score: number | null };
+export type VideoWithQc = { id: number; assetId: number | null; title: string; channel: string; error: string; score: number | null };
 
 /** Video giữ lại không tự đăng, tách riêng `held` (chưa quyết, có thể còn vòng sửa) và `reject` (QC từ chối hẳn) — spec §8.3/§8.4. */
 export type HeldCounts = { held: number; reject: number };
@@ -120,14 +120,16 @@ async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
       channel: series.channel,
       error: videos.error,
       qc: videos.qc,
+      assets: videos.assets,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(or(eq(videos.status, "awaiting_approval"), and(eq(videos.status, "failed"), like(videos.error, "QC: approval%"))));
 
-  return sortAwaitingApproval(rows.map(({ qc, error, ...video }) => ({
+  return sortAwaitingApproval(rows.map(({ qc, error, assets, ...video }) => ({
     ...video,
+    assetId: assets["long.mp4"] ?? null,
     error: error ?? "",
     score: qc ? qc.score : parseQcScoreFromError(error ?? ""),
   }))).slice(0, AWAITING_APPROVAL_LIMIT);

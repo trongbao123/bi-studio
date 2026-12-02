@@ -84,7 +84,7 @@ function emptyQc(): VideoQc {
  * đặt `ready` + giữ chỗ `uploading` (atomic, giống `retryPublishAction`), rồi chạy đường đăng hiện có
  * (`dispatchPublish` → workflow `publish.yml` → `pipeline/publish.ts` tải release lên YouTube).
  */
-export async function approveVideo(videoId: number): Promise<ActionState> {
+export async function approveVideo(videoId: number, reviewedAssetId: number | null): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
@@ -94,6 +94,9 @@ export async function approveVideo(videoId: number): Promise<ActionState> {
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
+    if (!reviewedAssetId || !Number.isSafeInteger(reviewedAssetId) || v.assets["long.mp4"] !== reviewedAssetId) {
+      throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi duyệt.");
+    }
     if (!v.meta?.title || !v.meta.description || !v.assets["long.mp4"]) {
       throw new Error("Video chưa có đủ tệp dựng hoặc tiêu đề/mô tả để đăng.");
     }
@@ -106,7 +109,7 @@ export async function approveVideo(videoId: number): Promise<ActionState> {
     const claimed = await db()
       .update(videos)
       .set({ status: "ready", qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
+      .where(and(eq(videos.id, videoId), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không duyệt được: video không ở hàng chờ duyệt/giữ lại, đang đăng, hoặc đã có trên YouTube.");
     const fail = (message: string) => db().update(videos)
