@@ -25,8 +25,9 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
   const [collapsedDepartments, setCollapsedDepartments] = useState<ReadonlySet<string>>(() => new Set());
   const matching = filterWorkforce(rows, controls);
   const visible = sortWorkforce(controls.view === "live" ? matching.filter(({ active }) => active) : matching, controls.sort);
-  const visibleSelection = workforceSelection(selected, visible);
-  const allVisibleSelected = visible.length > 0 && visibleSelection.length === visible.length;
+  const selectable = controls.view === "table" ? visible.filter(({ departmentLabel }) => !collapsedDepartments.has(departmentLabel)) : visible;
+  const visibleSelection = workforceSelection(selected, selectable);
+  const allVisibleSelected = selectable.length > 0 && visibleSelection.length === selectable.length;
 
   function updateControl(key: string, value: string, defaultValue: string) {
     const next = new URLSearchParams(window.location.search);
@@ -107,11 +108,11 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
         <p role="status">{visible.length} / {rows.length} vai</p>
-        {visible.length > 0 && <label className="inline-flex items-center gap-1.5">
-          <input type="checkbox" checked={allVisibleSelected} onChange={(event) => selectRoles(visible.map(({ id }) => id), event.target.checked)} />
-          Chọn {visible.length} vai hiện tại
+        {selectable.length > 0 && <label className="inline-flex items-center gap-1.5">
+          <input type="checkbox" checked={allVisibleSelected} onChange={(event) => selectRoles(selectable.map(({ id }) => id), event.target.checked)} />
+          Chọn {selectable.length} vai hiện tại
         </label>}
-        {visibleSelection.length > 0 && <BulkSelection rows={visible.filter(({ id }) => visibleSelection.includes(id))} clear={() => setSelected(new Set())} />}
+        {visibleSelection.length > 0 && <BulkSelection rows={selectable.filter(({ id }) => visibleSelection.includes(id))} clear={() => setSelected(new Set())} />}
       </div>
       {visible.length === 0 && <p className="rounded-md border border-border bg-surface-1 p-8 text-center text-sm text-muted">
         {controls.view === "live" ? "Không có vai đang chạy phù hợp bộ lọc." : "Không tìm thấy vai phù hợp."}
@@ -140,17 +141,17 @@ export function Workforce({ rows, runningTotal, blockedVideoCount }: WorkforcePr
                     </td>
                   </tr>
                   {expanded && roles.map((row) => (
-                <tr key={row.id} className="hover:bg-surface-2 has-[[aria-current=true]]:bg-surface-2">
-                  <td className="pl-3">{selectionBox(row)}</td>
-                  <th scope="row" className="px-3 py-2.5 font-normal"><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} /></th>
-                  <td className="max-w-40 break-words px-3 py-2.5"><Worker row={row} /></td>
-                  <td className="px-3 py-2.5"><CurrentWork row={row} /></td>
-                  <td className="px-3 py-2.5 tabular-nums">{row.queued ?? 0}</td>
-                  <td className="px-3 py-2.5 tabular-nums">{row.failed7d ?? 0}</td>
-                  <td className="px-3 py-2.5 tabular-nums">{row.jobs7d}</td>
-                  <td className="px-3 py-2.5 tabular-nums">{successLabel(row)}</td>
-                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{durationLabel(row)}</td>
-                </tr>
+                    <tr key={row.id} className="hover:bg-surface-2 has-[[aria-current=true]]:bg-surface-2">
+                      <td className="pl-3">{selectionBox(row)}</td>
+                      <th scope="row" className="px-3 py-2.5 font-normal"><RoleName row={row} href={roleLink(row)} current={params.get("role") === row.id} /></th>
+                      <td className="max-w-40 break-words px-3 py-2.5"><Worker row={row} /></td>
+                      <td className="px-3 py-2.5"><CurrentWork row={row} /></td>
+                      <td className="px-3 py-2.5 tabular-nums">{row.queued ?? 0}</td>
+                      <td className="px-3 py-2.5 tabular-nums">{row.failed7d ?? 0}</td>
+                      <td className="px-3 py-2.5 tabular-nums">{row.jobs7d}</td>
+                      <td className="px-3 py-2.5 tabular-nums">{successLabel(row)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{durationLabel(row)}</td>
+                    </tr>
                   ))}
                 </Fragment>;
               })}
