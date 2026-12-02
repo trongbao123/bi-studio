@@ -22,6 +22,22 @@ for attempt in $(seq 1 40); do
   sleep 1
 done
 grep -F 'Điều phối sản xuất' "$fixture_output/studio.html" >/dev/null || { tail -25 "$fixture_output/server.log"; exit 2; }
+node <<'JS'
+const { chromium } = require("playwright-core");
+(async () => {
+  const chromiumPath = process.env.STUDIO_REPLAY_CHROME;
+  if (!chromiumPath) throw new Error("Set STUDIO_REPLAY_CHROME to local Chromium");
+  const browser = await chromium.launch({ executablePath: chromiumPath });
+  try {
+    const page = await browser.newPage({ extraHTTPHeaders: { Authorization: "Basic " + Buffer.from("replay:local-rca-fixture").toString("base64") } });
+    await page.goto("http://127.0.0.1:3952/studio", { waitUntil: "networkidle" });
+    await page.getByRole("heading", { name: "Nút thắt 7 ngày" }).waitFor({ timeout: 15000 });
+    await page.reload({ waitUntil: "networkidle" });
+  } finally {
+    await browser.close();
+  }
+})().catch((error) => { console.error(error); process.exitCode = 2; });
+JS
 if grep -Fq 'blocking-prerender-current-time' "$fixture_output/server.log"; then
   grep -A6 -B1 'blocking-prerender-current-time' "$fixture_output/server.log"
   exit 1
