@@ -279,3 +279,19 @@ describe("publication insights from channel-owned reports", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 });
+
+it("surfaces missing permission on the Reach adapter independently of Analytics access", async () => {
+  const { publishedThumbnailReach } = await import("./youtube-analytics");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(insufficientScope403()));
+  await expect(publishedThumbnailReach("lich-su", "video")).rejects.toBeInstanceOf((await import("./youtube")).YoutubeAuthError);
+});
+
+it("reuses the actual job another operator created during setup", async () => {
+  const { enableThumbnailReports } = await import("./youtube-analytics");
+  const read = vi.fn().mockResolvedValueOnce(json({ jobs: [] }))
+    .mockResolvedValueOnce(json({ error: { status: "ALREADY_EXISTS" } }, 409))
+    .mockResolvedValueOnce(json({ jobs: [{ id: "other-operator", reportTypeId: "channel_reach_basic_a1" }] }));
+  vi.stubGlobal("fetch", read);
+  expect(await enableThumbnailReports("lich-su")).toBe("other-operator");
+  expect(read).toHaveBeenCalledTimes(3);
+});

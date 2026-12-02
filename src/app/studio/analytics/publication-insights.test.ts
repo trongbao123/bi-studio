@@ -39,3 +39,12 @@ it("renders independent unavailable and privacy states when reports are empty or
   expect(html).not.toContain("giây 10");
   expect(html).not.toContain("0%");
 });
+
+it("offers reconnection after only Reporting access fails while keeping measured Analytics data", async () => {
+  const { YoutubeAuthError } = await import("@/lib/youtube");
+  reports.reach.mockRejectedValue(new YoutubeAuthError("missing Reporting scope"));
+  const html = renderToStaticMarkup(await PublicationInsights({ publication }));
+  expect(html).toContain("/api/youtube/connect?channel=chuyen-doi");
+  expect(html).toContain("45%");
+  expect(html).not.toContain("Kiểm tra / bật báo cáo ngày");
+});
