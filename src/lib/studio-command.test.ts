@@ -15,6 +15,12 @@ describe("productionStage", () => {
       .toEqual({ label: "Ảnh cảnh", progress: { done: 3, total: 8 } });
   });
 
+  it("shows actual active rendering over a stale failure from the preceding upload", () => {
+    const images = { state: "run", long: { done: 3, total: 8 }, log: [] };
+    expect(productionStage({ ...queued, status: "rendering", uploadStatus: "failed", steps: { images } }))
+      .toEqual({ label: "Ảnh cảnh", progress: { done: 3, total: 8 } });
+  });
+
   it("does not infer progress from a completed prior render", () => {
     expect(productionStage({ ...queued, steps: { video: { state: "done", log: [] } } }))
       .toEqual({ label: "Chờ sản xuất", progress: null });
@@ -52,6 +58,7 @@ describe("dashboard preview boundaries", () => {
     }));
     const activeFilm = { ...queued, status: "rendering", id: 1, waiting: false };
     const whereQueries: string[] = [];
+    const rankQueries: string[] = [];
     const runningJob = { id: 41, filmId: 1, role: "voice", model: "vieneu", summary: null };
 
     mockedDb.select.mockImplementation((fields: Record<string, unknown>) => {
@@ -72,7 +79,10 @@ describe("dashboard preview boundaries", () => {
           let matches = [...failedFilms, activeFilm];
           if (sql.includes("= false")) matches = [activeFilm];
           if (sql.includes("= true")) matches = failedFilms;
-          return { orderBy: () => ({ limit: async (limit: number) => matches.slice(0, limit) }) };
+          return { orderBy: (priority: SQL) => {
+            rankQueries.push(dialect.sqlToQuery(priority).sql);
+            return { limit: async (limit: number) => matches.slice(0, limit) };
+          } };
         },
       }) }) }) };
     });
@@ -85,6 +95,7 @@ describe("dashboard preview boundaries", () => {
     expect(snapshot).toHaveProperty("attention.films", expect.arrayContaining([expect.objectContaining({ id: 2 })]));
     expect(snapshot).toHaveProperty("attention.films.length", 12);
     expect(whereQueries).toHaveLength(2);
+    expect(rankQueries).toEqual(expect.arrayContaining([expect.stringMatching(/when .*status.*upload_status.*then 0\s+when .*status.*queued.*then 1/)]));
     expect(whereQueries).toEqual(expect.arrayContaining([expect.stringContaining("= false"), expect.stringContaining("= true")]));
   });
 });
