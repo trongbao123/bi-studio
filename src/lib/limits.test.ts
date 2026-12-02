@@ -44,3 +44,12 @@ describe("ước tính Cloudflare / mốc Gemini", () => {
     expect(geminiDailyLimit("gemma-4-31b-it")).toBeNull();
   });
 });
+
+import { quotaBalance } from "./limits";
+
+it("ưu tiên tín hiệu đã cạn quota, bỏ mức ước tính", () => {
+  const window = { label: "Ngày", total: 10, used: 1, percent: 100, unit: "lượt", resetsAt: null };
+  expect(quotaBalance("measured", window)).toBe("Đã hết hạn mức");
+  expect(quotaBalance("estimate", window)).toBeNull();
+  expect(quotaBalance("api", { ...window, percent: 10 })).toBe("Còn 9 lượt");
+});
