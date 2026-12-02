@@ -1,0 +1,14 @@
+# Kiểm chứng tích hợp Đoàn phim AI
+
+Bản kiểm tra độc lập tại `aaa3b04` đối chiếu bốn lỗi major ghi nhận ở `fcaec0d`. Bản sửa kế tiếp `f53b4f2` chỉ chuyển thời điểm tính hạn lease sang lúc đọc dữ liệu cho Studio.
+
+| Tình huống | Kết quả kiểm tra độc lập |
+| --- | --- |
+| Hai worker cùng hoàn tất Lịch sử và dựng tay | Hai thao tác giữ quyền loại trừ nhau. Khi chốt, worker kiểm asset, run URL và token. Luồng đăng đọc release asset theo ID đã giữ. |
+| Duyệt hoặc trả lại sau khi bản xuất bị thay | Cả hai nút truyền ID đã xem. Điều kiện cập nhật dữ liệu từ chối khi ID đổi. |
+| Worker dựng tay dừng giữa chừng | Job có lease lấy lại đúng nháp khi hết hạn. Worker cũ bị chặn ghi và mỗi lần thử có tên asset riêng. Trường hợp job cũ thiếu lease cần kiểm riêng. |
+| Kaggle thiếu số liệu quota | Giá trị không xác định làm Video Artist dừng trước bước cấp clip. Số 0 hợp lệ được giữ nguyên. |
+
+Truy vấn production chỉ đọc sau review ghi nhận 0 job dựng tay đang chạy, 0 đang xếp hàng và 0 đang chạy thiếu lease. Kết quả phản ánh thời điểm truy vấn. Reviewer chưa chạy workflow thật hoặc kiểm tra đồng thời trên pooler production.
+
+Typecheck, build và 1.717/1.717 test qua trên `f53b4f2`. Test chạy một worker. Lần VERIFY large vẫn dừng ở RCA. Không có video production nào được dispatch từ nhánh này.
