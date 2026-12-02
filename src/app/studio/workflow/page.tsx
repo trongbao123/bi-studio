@@ -1,4 +1,5 @@
 import "./workflow.css";
+import { Suspense } from "react";
 import { StaffDirectory } from "./staff-directory";
 import { connection } from "next/server";
 import { eq } from "drizzle-orm";
@@ -21,7 +22,16 @@ const THRESHOLD_FIELDS = [
   { key: "revise", label: "Sửa lại" },
 ] as const;
 
-export default async function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
+export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
+  return <div className="space-y-6">
+    <h1 className="text-xl font-semibold">Cấu hình nhân sự</h1>
+    <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình nhân sự…</p>}>
+      <WorkflowConfiguration searchParams={searchParams} />
+    </Suspense>
+  </div>;
+}
+
+async function WorkflowConfiguration({ searchParams }: PageProps<"/studio/workflow">) {
   await connection();
   const [overrides, thresholds, settings, params] = await Promise.all([
     readWorkforceOverrides(),
@@ -32,8 +42,7 @@ export default async function WorkflowPage({ searchParams }: PageProps<"/studio/
   const policies = normalizePublishPolicies(settings[0]?.value);
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Cấu hình nhân sự</h1>
+    <>
       <details className="workflow-settings">
         <summary>Quy trình · Kiểm duyệt và chính sách đăng</summary>
         <ActionForm action={saveWorkflowSettings} submitLabel="Lưu quy trình" className="space-y-4 p-4">
@@ -65,6 +74,6 @@ export default async function WorkflowPage({ searchParams }: PageProps<"/studio/
         </ActionForm>
       </details>
       <StaffDirectory overrides={overrides} search={typeof params.q === "string" ? params.q : ""} />
-    </div>
+    </>
   );
 }
