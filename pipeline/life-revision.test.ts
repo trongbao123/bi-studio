@@ -92,7 +92,7 @@ describe("reencodeGroup — chuẩn hoá kích thước/fps/pix_fmt (review Task
   }, 30_000);
 });
 
-describe("finalVideoStatus/shouldAutoPublish — ánh xạ quyết định QC → trạng thái + cổng tự đăng (review Task 11b round 1 I3)", () => {
+describe("finalVideoStatus/shouldAutoPublish — ánh xạ quyết định QC → trạng thái + cổng tự đăng (Task 12: status thật thay 'failed' tạm)", () => {
   const summaryFor = (decision: "publish" | "approval" | "held" | "reject") => ({ decision, score: 90, issues: [], machineProblems: [] });
 
   it.each(["publish", "approval", "held", "reject"] as const)("decision=%s → qcProblems đúng rỗng/không-rỗng", (decision) => {
@@ -100,23 +100,23 @@ describe("finalVideoStatus/shouldAutoPublish — ánh xạ quyết định QC �
     expect(problems.length === 0).toBe(decision === "publish");
   });
 
-  it("chưa đăng YouTube: publish→ready, approval/held/reject→failed", () => {
-    expect(finalVideoStatus(qcKeptProblems(summaryFor("publish")), false)).toBe("ready");
-    expect(finalVideoStatus(qcKeptProblems(summaryFor("approval")), false)).toBe("failed");
-    expect(finalVideoStatus(qcKeptProblems(summaryFor("held")), false)).toBe("failed");
-    expect(finalVideoStatus(qcKeptProblems(summaryFor("reject")), false)).toBe("failed");
+  it("chưa đăng YouTube: publish→ready, approval→awaiting_approval, held/reject→held", () => {
+    expect(finalVideoStatus("publish", false)).toBe("ready");
+    expect(finalVideoStatus("approval", false)).toBe("awaiting_approval");
+    expect(finalVideoStatus("held", false)).toBe("held");
+    expect(finalVideoStatus("reject", false)).toBe("held");
   });
 
-  it("ĐÃ đăng YouTube: giữ nguyên published DÙ QC còn qcProblems (không đánh failed video đang chạy thật)", () => {
-    expect(finalVideoStatus(qcKeptProblems(summaryFor("publish")), true)).toBe("published");
-    expect(finalVideoStatus(qcKeptProblems(summaryFor("reject")), true)).toBe("published");
+  it("ĐÃ đăng YouTube: giữ nguyên published DÙ quyết định khác publish (không đánh lại video đang chạy thật)", () => {
+    expect(finalVideoStatus("publish", true)).toBe("published");
+    expect(finalVideoStatus("reject", true)).toBe("published");
   });
 
-  it("shouldAutoPublish: chỉ true khi CHƯA đăng + hết qcProblems + đủ điều kiện (autoPublishEligible)", () => {
-    expect(shouldAutoPublish({ onYoutube: false, qcProblems: [], eligible: true })).toBe(true);
-    expect(shouldAutoPublish({ onYoutube: false, qcProblems: [], eligible: false })).toBe(false);
-    expect(shouldAutoPublish({ onYoutube: false, qcProblems: ["QC: held — điểm 65"], eligible: true })).toBe(false);
-    expect(shouldAutoPublish({ onYoutube: true, qcProblems: [], eligible: true })).toBe(false);
+  it("shouldAutoPublish: chỉ true khi CHƯA đăng + decision publish + đủ điều kiện (autoPublishEligible)", () => {
+    expect(shouldAutoPublish({ onYoutube: false, decision: "publish", eligible: true })).toBe(true);
+    expect(shouldAutoPublish({ onYoutube: false, decision: "publish", eligible: false })).toBe(false);
+    expect(shouldAutoPublish({ onYoutube: false, decision: "held", eligible: true })).toBe(false);
+    expect(shouldAutoPublish({ onYoutube: true, decision: "publish", eligible: true })).toBe(false);
   });
 });
 

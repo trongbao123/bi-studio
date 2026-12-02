@@ -178,12 +178,21 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   if (!chapter.dossier) throw new Error(`Chương #${chapter.id} chưa gom hồ sơ tư liệu`);
   const dir = path.resolve(".render", `history-${videoId}`);
   await mkdir(dir, { recursive: true });
+  // Chủ kênh "Trả lại" (returnVideo, Task 12): ghi chú đi kèm chỉ dùng MỘT lần cho lượt dựng này — xoá khỏi
+  // meta ngay (không chờ tới lúc ghi meta cuối, vì `finishHistoryVideo` spread nguyên `v.meta` vào meta mới).
+  const [before] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
+  const returnNote = before?.meta?.qcReturn?.note;
+  if (returnNote) {
+    const rest = { ...before!.meta! };
+    delete rest.qcReturn;
+    await db().update(videos).set({ meta: rest }).where(eq(videos.id, videoId));
+  }
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
   await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, updatedAt: new Date() }).where(eq(videos.id, videoId));
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
   const track = new Tracker(videoId);
   try {
-    return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track });
+    return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
   } catch (e) {
     await track.fail(e instanceof Error ? e.message : String(e));
     throw e;
@@ -208,7 +217,7 @@ async function loadHistoryChapter(videoId: number) {
  * ghi "ai làm gì, tới đâu" vào `crew_jobs` (spec §6), không đổi hành vi dựng cũ. `recorder`/`renderers` tiêm được
  * để test chạy không cần DB/ffmpeg/Commons/Codex thật (giữ nguyên hành vi mặc định khi không truyền).
  */
-export type HistoryBuild = { videoId: number; chapter: HistoryChapter; dir: string; track: Tracker; recorder?: CrewRecorder; renderers?: SceneRenderers };
+export type HistoryBuild = { videoId: number; chapter: HistoryChapter; dir: string; track: Tracker; recorder?: CrewRecorder; renderers?: SceneRenderers; returnNote?: string };
 
 /** Tên tiếng Việt của mỗi loại cảnh đạo diễn chọn — dùng cho tóm tắt vai director. */
 const SHOT_KIND_LABEL: Record<Shot["kind"], string> = { map: "bản đồ", art: "tranh", card: "thẻ", terrain: "3D" };
@@ -291,7 +300,7 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
  */
 // clean-scan-allow: tên `buildHistoryVideo` đã có ở pipeline/history-script.ts (hàm CLI gọi renderVideo) nhưng là lớp khác
 // — đây là bước dựng nội bộ của renderHistoryVideo (hàm này), có từ trước lúc chưa export; chỉ export để test tiêm renderers/recorder giả.
-export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder = new CrewRecorder(), renderers: renderersOverride }: HistoryBuild) {
+export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder = new CrewRecorder(), renderers: renderersOverride, returnNote }: HistoryBuild) {
   const log = (text: string) => console.log(`  ${text}`);
   const ctx: CrewJobCtx = { videoId, chapterId: chapter.id, seriesId: chapter.seriesId, runUrl: runUrl() };
   track.start("tts");
@@ -348,7 +357,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.finish("images");
   track.start("video");
 
-  const { file, measured, problems } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline });
+  const { file, measured, problems } = await assembleHistoryVideo({ videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote });
   if (problems.length) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);

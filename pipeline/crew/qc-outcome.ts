@@ -29,6 +29,28 @@ export function qcKeptProblems(input: QcSummaryInput): string[] {
   return input.decision === "publish" ? [] : [qcSummaryText(input)];
 }
 
+/** `videos.status` sau một quyết định QC DỪNG (§8.4) — khai lại 3 giá trị thay vì import `videos.$inferSelect`
+ * (giữ file này thuần, không kéo `@/db/schema`); union con vẫn gán được vào cột status đầy đủ ở nơi gọi. */
+export type QcKeptStatus = "ready" | "awaiting_approval" | "held";
+
+/** Bảng tra quyết định → status (§8.4) — dùng CHUNG cho cả 2 kênh thay vì ternary lồng ở từng nơi gọi.
+ * `light_fix`/`revise` không bao giờ lọt tới đây (`runQcAndRevise` chỉ trả quyết định DỪNG) nhưng vẫn tra ra
+ * `held` để phòng thủ, an toàn hơn mặc định `ready` nếu có lỗi logic ở nơi khác. `reject` không có status
+ * riêng (task-12-brief.md) — gộp vào `held`, lý do nằm ở `videos.qc`/`videos.error`. */
+const QC_DECISION_STATUS: Record<QcDecision, QcKeptStatus> = {
+  publish: "ready",
+  approval: "awaiting_approval",
+  held: "held",
+  reject: "held",
+  light_fix: "held",
+  revise: "held",
+};
+
+/** `videos.status` cho một quyết định QC đã DỪNG — xem TSDoc `QC_DECISION_STATUS`. */
+export function qcDecisionStatus(decision: QcDecision): QcKeptStatus {
+  return QC_DECISION_STATUS[decision];
+}
+
 /** Cảnh báo Telegram khi QC AI chưa xem hết video (hết quota giữa chừng) — `null` nếu đã xem đủ (coverage = 1). */
 export function qcCoverageWarning(videoId: number, aiCoverage: number): string | null {
   return aiCoverage < 1 ? `⚠️ Video #${videoId} chưa được Gemini xem (QC AI) — ${(aiCoverage * PERCENT_SCALE).toFixed(0)}% cửa sổ đã soát.` : null;

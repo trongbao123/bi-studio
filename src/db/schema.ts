@@ -2,6 +2,8 @@ import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, seria
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
+import type { QcDecision } from "@/lib/crew/qc-score";
+import type { QcCriterion, QcIssue } from "@/lib/crew/qc-types";
 
 /** Trạng thái một lượt làm việc trong `crew_jobs` — `returned` = bị vai sau trả về (spec §6). */
 export type CrewJobStatus = "queued" | "running" | "done" | "returned" | "failed" | "skipped";
@@ -13,7 +15,21 @@ export type CrewLessonStatus = "trial" | "active" | "retired";
 export type CrewLessonMetric = Record<string, number>;
 
 export const chapterStatus = pgEnum("chapter_status", ["outline", "draft", "approved"]);
-export const videoStatus = pgEnum("video_status", ["queued", "rendering", "ready", "failed", "published"]);
+/** `awaiting_approval` = QC xong, chờ chủ kênh bấm "Duyệt đăng" (chính sách `hybrid`/`approve`, §8.4); `held`
+ * = QC giữ lại sau khi hết vòng sửa hoặc bị loại (`reject` không có status riêng, gộp vào đây kèm lý do ở
+ * `videos.qc`/`videos.error`) — thay cho cách tạm Task 11 mượn `failed` + tiền tố "QC:" trong `videos.error`. */
+export const videoStatus = pgEnum("video_status", ["queued", "rendering", "ready", "failed", "published", "awaiting_approval", "held"]);
+
+/** Kết quả QC đã lưu lại của một video (`videos.qc`, §8.4) — ảnh chụp `QcRevisionResult` (`pipeline/crew/revision.ts`)
+ * tại vòng sửa CUỐI, đủ để Studio hiện điểm/tiêu chí/lỗi mà không cần đọc lại `crew_jobs`. */
+export type VideoQc = {
+  score: number | null;
+  decision: QcDecision;
+  byCriterion: Record<QcCriterion, number | null>;
+  aiCoverage: number;
+  rounds: number;
+  issues: QcIssue[];
+};
 
 export const series = pgTable("series", {
   id: serial("id").primaryKey(),
@@ -85,6 +101,10 @@ export type VideoMeta = {
   forceRerender?: boolean;
   /** Đã từng bị render lại do QC — lần trượt sau chỉ báo, không xếp hàng nữa. */
   qcRerendered?: boolean;
+  /** Chủ kênh bấm "Trả lại" trên Studio (`returnVideo`, §8.4): ghi chú kèm — vòng sửa tới đọc để QC AI chú ý
+   * đúng chỗ bị trả, không phải vòng sửa tự động như thường. Không spread lại vào `meta` khi render xong (vai
+   * viết meta mới hoàn toàn mỗi lần dựng) nên tự rụng sau một lượt render, không cần dọn tay. */
+  qcReturn?: { note: string };
   /** Bản đang chạy trên YouTube (đồng bộ về): thumbnail thật (kể cả đổi tay trong Studio) và trạng thái public/private/unlisted. */
   yt?: { thumb: string | null; privacy: string | null };
   /** Tập ngày: lời đọc Short + dữ liệu đi kèm, giữ lại để bù Short sau nếu lúc dựng tập bị bỏ qua. */
@@ -141,6 +161,8 @@ export const videos = pgTable("videos", {
   progress: jsonb("progress").$type<VideoProgress>().notNull().default({ steps: {} }),
   youtubeVideoId: text("youtube_video_id"),
   youtubeShortId: text("youtube_short_id"),
+  /** Kết quả QC vòng sửa cuối (spec §8.4) — `null` = video tạo trước tính năng QC/đăng lai (Task 9–12), giữ hành vi tự đăng cũ. */
+  qc: jsonb("qc").$type<VideoQc | null>(),
   uploadStatus: text("upload_status").$type<"none" | "uploading" | "scheduled" | "failed">().notNull().default("none"),
   uploadError: text("upload_error"),
   /** Khung giờ đăng — tự đăng YouTube lên lịch đúng giờ này (hoặc người dùng đặt tay trong Studio). */

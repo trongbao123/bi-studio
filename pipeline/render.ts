@@ -7,7 +7,8 @@ import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { and, eq, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series, videos, type Chapter, type Series, type VideoMeta } from "@/db/schema";
+import { chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
+import type { QcDecision } from "@/lib/crew/qc-score";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { drawImage, imagesReady } from "./images";
@@ -43,6 +44,7 @@ import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
+import { qcDecisionStatus } from "./crew/qc-outcome";
 import type { CrewRoleId } from "@/lib/crew/roster";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
@@ -1356,24 +1358,24 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
 }
 
 /**
- * Trạng thái video sau khi dựng xong. Video ĐÃ đăng YouTube (`onYoutube`) giữ NGUYÊN `published` dù vòng sửa
- * QC chuyện đời (spec §8.3) còn `qcProblems` — bản dựng lại ở đây chỉ để cập nhật file tải về/xem lại, KHÔNG
- * phải bản sắp đăng, nên QC trượt không được đánh `failed` một video đang chạy thật trên YouTube (review Task
- * 11b round 1 minor). Chưa đăng: còn `qcProblems` → `failed` (chủ kênh xem tay), hết lỗi → `ready`.
+ * Trạng thái video sau khi dựng xong. Video ĐÃ đăng YouTube (`onYoutube`) giữ NGUYÊN `published` dù QC vòng sửa
+ * (spec §8.3) ra quyết định khác `publish` — bản dựng lại ở đây chỉ để cập nhật file tải về/xem lại, KHÔNG phải
+ * bản sắp đăng, nên QC trượt không được đánh lại một video đang chạy thật trên YouTube (review Task 11b round
+ * 1 minor). Chưa đăng: `qcDecisionStatus` (`ready`/`awaiting_approval`/`held`, §8.4, dùng chung 2 kênh).
  */
-export function finalVideoStatus(qcProblems: string[], onYoutube: boolean): (typeof videos.$inferSelect)["status"] {
+export function finalVideoStatus(decision: QcDecision, onYoutube: boolean): (typeof videos.$inferSelect)["status"] {
   if (onYoutube) return "published";
-  return qcProblems.length ? "failed" : "ready";
+  return qcDecisionStatus(decision);
 }
 
 /** Đầu vào `shouldAutoPublish` — gộp 3 điều kiện cổng tự đăng thành input object (thay 3 tham số rời). */
-export type AutoPublishGateInput = { onYoutube: boolean; qcProblems: string[]; eligible: boolean };
+export type AutoPublishGateInput = { onYoutube: boolean; decision: QcDecision; eligible: boolean };
 
-/** Vòng sửa QC (spec §8.3) chỉ cho tự đăng khi hết `qcProblems` — video ĐÃ lên YouTube thì không tự đăng lại
- * (tránh đăng trùng), tách riêng để test không cần dựng cả `renderVideo`. */
+/** Vòng sửa QC (spec §8.3) chỉ cho tự đăng khi quyết định là `publish` — video ĐÃ lên YouTube thì không tự
+ * đăng lại (tránh đăng trùng), tách riêng để test không cần dựng cả `renderVideo`. */
 export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
   if (o.onYoutube) return false;
-  if (o.qcProblems.length) return false;
+  if (o.decision !== "publish") return false;
   return o.eligible;
 }
 
@@ -1754,17 +1756,23 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     let keptLong = longVideo.out;
     let measuredLong = long.seconds;
     let qcProblems: string[] = [];
+    // `decision`/`qc` mặc định cho video KHÔNG đi đường QC mới (không phải chuyện đời) — `publish`/`null` giữ
+    // đúng hành vi tự đăng cũ (autoPublishEligible coi `qc: null` là video trước Task 9–12).
+    let qcDecision: QcDecision = "publish";
+    let qc: VideoQc | null = null;
     if (life) {
       const { runLifeRevision } = await import("./life-revision");
       const revised = await runLifeRevision({
         videoId, title, file: longVideo.out, scenes: longScenes, actions: longPrompts.map((p) => Boolean(p.action)), narration: long, edl: longEdl!,
         dir, name: "long", w: 1920, h: 1080, fontSize: 62, marginV: 70, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES,
         imgOf: (i) => path.join(dir, `long-img-${i}.jpg`),
-        recorder, provider: textProvider(),
+        recorder, provider: textProvider(), returnNote: v.meta?.qcReturn?.note,
       });
       keptLong = revised.file;
       measuredLong = revised.measured;
       qcProblems = revised.problems;
+      qcDecision = revised.decision;
+      qc = revised.qc;
     }
 
     // Mở đầu kiểu Short: ảnh riêng, cắt 3,5 giây như Short, rồi nối trước thân video (đã qua vòng sửa QC nếu
@@ -1854,17 +1862,16 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     if (onYoutube) track.log("video", "Video đã có trên YouTube — YouTube giữ bản cũ, bản mới chỉ để tải về");
     // Lịch cũ đã qua (render lại muộn) thì lấy khung giờ mới.
     const publishAt = onYoutube && v.publishAt ? v.publishAt : await keepOrNextSlot(v.publishAt, s.channel);
-    // Chuyện đời đi qua vòng sửa QC (spec §8.3): còn `qcProblems` (QC giữ `approval`/`held`/`reject`, hoặc QC AI
-    // bị bỏ qua) thì KHÔNG tự đăng — chủ kênh xem tay (Task 12 thêm trạng thái "chờ duyệt"/"held" thật, tạm
-    // dùng "failed" như `history-revision.ts`). Không phải chuyện đời (hoặc chuyện đời không đi đường mới) thì
-    // `qcProblems` luôn rỗng, hành vi giữ nguyên như trước.
-    const publish = shouldAutoPublish({ onYoutube, qcProblems, eligible: await autoPublishEligible(videoId) });
+    // Chuyện đời đi qua vòng sửa QC (spec §8.3): quyết định khác `publish` (chờ duyệt/giữ lại) thì KHÔNG tự
+    // đăng — chủ kênh duyệt tay trên Studio (`approveVideo`/`returnVideo`, Task 12). Không phải chuyện đời
+    // (hoặc chuyện đời không đi đường mới) thì `qcDecision` luôn `publish`, hành vi giữ nguyên như trước.
+    const publish = shouldAutoPublish({ onYoutube, decision: qcDecision, eligible: await autoPublishEligible(videoId) });
     // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
     await db()
       .update(videos)
       .set({
-        status: finalVideoStatus(qcProblems, onYoutube),
-        meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
+        status: finalVideoStatus(qcDecision, onYoutube),
+        meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(), qc,
         error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })
@@ -1932,6 +1939,12 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "shorts") return import("./short-backfill").then((x) => x.backfillEpisodeShorts());
     // rerender:<id> = như nút "Render lại" trên Studio: video chưa đăng → xếp hàng lại rồi dựng ngay trong job này.
     if (arg.startsWith("rerender:")) return rerenderNow(Number(arg.slice(9)));
+    // revise:<id> = sau "Trả lại" (returnVideo, Studio §8.4): video đã ở "queued" kèm meta.qcReturn — chạy
+    // ĐÚNG đường render thường (renderVideo/buildHistoryVideo đều đọc lại meta.qcReturn.note và đưa vào
+    // ngữ cảnh QC AI của vòng sửa, xem pipeline/life-revision.ts + pipeline/history-render.ts), KHÔNG phải
+    // một đường riêng — đặt tên lệnh riêng để daily/Studio gọi đúng ý "chạy lại có xem ghi chú", dù bên trong
+    // dùng lại renderVideo (không resume từ EDL/cache đã lưu — xem task-12-report.md phần giới hạn).
+    if (arg.startsWith("revise:")) return renderVideo(Number(arg.slice(7)));
     if (arg.startsWith("redo:")) {
       // redo:<id>[:<ISO lịch>][:full]
       const [, id, rest = ""] = arg.match(/^redo:(\d+)(?::(.+))?$/) ?? [];

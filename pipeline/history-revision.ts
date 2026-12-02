@@ -5,14 +5,16 @@ import { rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { videos, type VideoQc } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { notify } from "@/lib/notify";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
+import { publishPolicy } from "@/lib/crew/publish-policy";
+import type { QcDecision } from "@/lib/crew/qc-score";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
-import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
+import { qcCoverageWarning, qcDecisionStatus, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, type RedrawFn, type RerenderFn } from "./crew/revision";
 import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
@@ -41,21 +43,26 @@ const BYTES_PER_MB = 1_000_000;
 
 const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 
+/** Đầu vào `keepVideo` — gộp quyết định/điểm QC (`qc`, lưu `videos.qc` §8.4) với file/thời lượng/dòng tóm tắt lỗi. */
+export type KeepVideoInput = { videoId: number; file: string; seconds: number; problems: string[]; decision: QcDecision; qc: VideoQc };
+
 /**
  * Cất video vừa dựng: đẩy file lên release của video rồi ghi lại vào DB. KHÔNG cất thì file nằm trong
  * thư mục tạm của máy chạy job và mất sạch lúc job kết thúc — đúng chuyện đã xảy ra với video #91.
- * Cất cả khi QC trượt, để chủ kênh còn xem tận mắt hỏng ở đâu.
+ * Cất cả khi QC trượt, để chủ kênh còn xem tận mắt hỏng ở đâu — status theo `qcDecisionStatus` (§8.4, dùng
+ * chung 2 kênh): `publish` → `ready`, còn lại → `awaiting_approval`/`held` thật (thay "failed" tạm Task 11).
  */
-async function keepVideo(videoId: number, file: string, seconds: number, problems: string[]) {
+async function keepVideo({ videoId, file, seconds, problems, decision, qc }: KeepVideoInput) {
   const releaseId = await ensureRelease(videoId, true);
   // Quá 2 GiB thì GitHub từ chối → nén lại trước; vẫn đẩy lên với tên long.mp4 (publish đọc tên này).
   await uploadAsset(videoId, releaseId, await fitForRelease(file, seconds), "long.mp4");
   await db()
     .update(videos)
     .set({
-      status: problems.length ? "failed" : "ready",
+      status: qcDecisionStatus(decision),
       durationSec: Math.round(seconds),
       error: problems.length ? problems.join("\n").slice(0, 2000) : null,
+      qc,
       updatedAt: new Date(),
     })
     .where(eq(videos.id, videoId));
@@ -125,6 +132,8 @@ export type AssembleHistoryVideoInput = {
   videoId: number; title: string; dir: string; shots: Shot[]; directorShots: DirectorShot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers;
   sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx;
   edl: Edl; baseline: Edl;
+  /** Ghi chú chủ kênh "Trả lại" video này (Studio, Task 12) — thêm vào `context` cho QC AI chú ý đúng chỗ bị trả. */
+  returnNote?: string;
 };
 
 /** Shot `art` vừa được vẽ lại (Image Artist, lỗi `visualMatch`) đổi camera/grade/ảnh — các shot khác dựng lại giữ nguyên ảnh cũ. */
@@ -210,9 +219,9 @@ export function makeHistoryRedraw(o: HistoryRedrawInput): RedrawFn {
  * Ghép cảnh, đốt phụ đề, trộn tiếng, mở đầu trailer (`assembleHistoryFile`) rồi chạy vòng QC → sửa → dựng lại
  * (`runQcAndRevise`, spec §8.3) trước khi cất vào release — ghi vai post-supervisor (khung hậu kỳ hiện tại)
  * vào crew_jobs. Trả `problems` rỗng = QC cho phép tự đăng (`publish`); còn lại (`approval`/`held`/`reject`) →
- * một dòng `problems` (ánh xạ tạm sang status "failed" hiện có — Task 12 thêm status "chờ duyệt"/"held" thật).
+ * một dòng `problems`, status thật đã ghi vào `videos.status`/`videos.qc` qua `keepVideo` (§8.4).
  */
-export async function assembleHistoryVideo({ videoId, title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline }: AssembleHistoryVideoInput): Promise<{ file: string; measured: number; problems: string[] }> {
+export async function assembleHistoryVideo({ videoId, title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote }: AssembleHistoryVideoInput): Promise<{ file: string; measured: number; problems: string[]; decision: QcDecision }> {
   const postSupervisorJob = await recorder.start("post-supervisor", ctx);
   const postStarted = performance.now();
   try {
@@ -222,6 +231,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
 
     const redrawnArt = new Map<string, ArtImage>();
     const { rerender, discardRound } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt });
+    const context = `${HISTORY_QC_CONTEXT} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId,
       channel: "lich-su",
@@ -232,7 +242,8 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       seconds: narration.seconds + assembled.openSeconds,
       lessons: "",
       provider: textProvider(),
-      context: `${HISTORY_QC_CONTEXT} Đề tài: ${title}.`,
+      context,
+      policy: await publishPolicy("lich-su"),
       // Cold open (nếu có) đứng TRƯỚC narration trong `assembled.file` — mốc QC trên file lệch `openSeconds`
       // so với giây của `directorShots`; `edl.coldOpen` không đổi qua vòng sửa (`patchEdl` luôn giữ nguyên
       // trường này, chỉ vá `shots`) nên dùng được nguyên suốt vòng sửa, không cần tính lại mỗi vòng.
@@ -247,14 +258,15 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     const measured = await duration(revision.file);
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
     const problems = qcKeptProblems(summary);
+    const qc: VideoQc = { score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion, aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues };
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
-    await keepVideo(videoId, revision.file, measured, problems);
+    await keepVideo({ videoId, file: revision.file, seconds: measured, problems, decision: revision.decision, qc });
     const coverageWarning = qcCoverageWarning(videoId, revision.aiCoverage);
     if (coverageWarning) await notify(coverageWarning);
     const heldOrRejectWarning = qcHeldOrRejectWarning(videoId, summary);
     if (heldOrRejectWarning) await notify(heldOrRejectWarning);
     await postSupervisorJob.done({ summary: `Ghép ${shots.length} cảnh, QC ${revision.decision} (điểm ${revision.score ?? UNSCORED_LABEL}, ${revision.rounds} vòng sửa)` });
-    return { file: revision.file, measured, problems };
+    return { file: revision.file, measured, problems, decision: revision.decision };
   } catch (e) {
     await postSupervisorJob.fail(e);
     throw e;
