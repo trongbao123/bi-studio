@@ -514,7 +514,7 @@ export function TimelineEditor({ videoId, url, source, savedOps, media, initialS
           </div>
           <p className="text-xs text-muted">Các chỉnh sửa nháp xuất hiện trong timeline. Khung xem phát bản đã dựng.</p>
         </section>
-        <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 xl:col-span-1">
+        <div id="editor-properties" className="min-w-0 space-y-3 md:col-span-2 xl:col-span-1 xl:max-h-[28rem] xl:overflow-y-auto xl:overscroll-contain">
         <EditorInspector source={source} draft={draft} selectedShot={selectedShot} selectedStyle={selectedStyle}
           inspector={inspector} setInspector={setInspector} apply={apply} upload={canRender && !pending ? upload : undefined} />
         {assistant && <AiEditingContext.Provider value={{ seekToAbsolute, draftDirty, adoptAssistantDraft, persistedOps, editorBusy: pending }}>
