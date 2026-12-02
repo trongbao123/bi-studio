@@ -1,4 +1,4 @@
-import { studioAiPaused } from "@/lib/ai/studio-pause";
+import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -174,7 +174,8 @@ export async function runManualEdlRender({ videoId, jobId }: ManualQueuedRender)
     throw new Error("Lệnh dựng tay cần mã video và mã lượt hợp lệ.");
   }
   await loadSecrets(true);
-  if (await studioAiPaused()) return;
+  // Daily does not dispatch manual edits. Preserve this invocation without acquiring a lease.
+  await waitForStudioAi();
   const saved = await claimManualRender({ videoId, jobId }).catch(async (error: unknown) => {
     await failQueuedManualJob({ videoId, jobId }, error);
     throw error;
