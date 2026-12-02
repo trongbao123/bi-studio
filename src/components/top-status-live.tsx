@@ -71,7 +71,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
           <Link
             href={`/videos/${r.id}`}
             title="Clip động: ảnh → video 4–5 giây trên GPU free của Kaggle"
-            className="chip chip-idle hidden shrink-0 md:inline-flex"
+            className="chip chip-idle !hidden shrink-0 md:!inline-flex"
           >
             <BrandIcon id="kaggle" size={13} />
             <span>
