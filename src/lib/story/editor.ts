@@ -214,10 +214,24 @@ function paragraphSeparator(content: string): string {
   return content.split(/\n{2,}/).length > 1 ? "\n\n" : "\n";
 }
 
-/** Script Editor lỡ trả thêm dòng trống trong 1 đoạn (gộp thành nhiều "đoạn" khi ghép lại) → gộp về 1 đoạn,
- * giữ đúng số đoạn tổng của kịch bản dù AI viết lại có xuống dòng kiểu đoạn văn mới. */
-function collapseToOneParagraph(text: string): string {
-  return text.replace(/\n{2,}/g, "\n").trim();
+/**
+ * Script Editor viết lại 1 đoạn lỡ chèn xuống dòng → chuẩn hoá về ĐÚNG hình dạng "1 đoạn" theo cách văn bản
+ * gốc phân đoạn (`sep` từ `paragraphSeparator`): văn bản gốc dùng dòng trống (`sep === "\n\n"`) thì xuống
+ * dòng đơn bên trong 1 đoạn vẫn hợp lệ (xem test Alignment của `factCheckRevisedParagraphs`), chỉ gộp dòng
+ * trống (`\n{2,}`) thành 1 dòng; văn bản gốc "mỗi dòng 1 đoạn" (`sep === "\n"`, không có dòng trống nào) thì
+ * MỌI xuống dòng bên trong đoạn sửa đều phải xoá (đổi thành khoảng trắng) — còn giữ `\n` nào, khi ghép đoạn
+ * này vào cả kịch bản bằng `sep` rồi phân đoạn lại (`paragraphs()`), nó sẽ vỡ thành NHIỀU đoạn, lệch số đoạn
+ * và lệch chỉ số (`factCheckRevisedParagraphs` dò theo index sẽ phục hồi NHẦM đoạn).
+ */
+function normalizeRevisedParagraph(text: string, sep: string): string {
+  return sep === "\n\n" ? text.replace(/\n{2,}/g, "\n").trim() : text.replace(/\n+/g, " ").trim();
+}
+
+/** Đoạn Script Editor trả lại (hoặc fact-check soát xong) có thể rỗng (AI bỏ trống/xoá sạch đoạn) — rỗng thì
+ * GIỮ ĐOẠN GỐC, không bao giờ để một mục rỗng lẫn vào kịch bản (mục rỗng làm 2 dấu ghép dính liền nhau, khi
+ * phân đoạn lại sẽ mất đúng 1 đoạn, lệch số đoạn và lệch chỉ số các đoạn phía sau). */
+function orOriginalIfEmpty(candidate: string, original: string): string {
+  return candidate.trim() ? candidate : original;
 }
 
 /** Script Editor chỉ sửa đoạn Critic chỉ ra, giữ nguyên số đoạn và nội dung các đoạn không bị góp ý. */
@@ -234,14 +248,15 @@ export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string
     task: "story",
     routes: o.routes,
   });
+  const sep = paragraphSeparator(o.text);
   const flaggedSet = new Set(flaggedParas);
   const revisedByPara = new Map(
     revision.paragraphs
       // Chỉ nhận đúng đoạn đã hỏi — Script Editor bịa thêm `para` ngoài danh sách flagged thì bỏ, giữ đoạn gốc.
       .filter((p) => flaggedSet.has(p.para))
-      .map((p) => [p.para, collapseToOneParagraph(p.text)]),
+      .map((p) => [p.para, normalizeRevisedParagraph(p.text, sep)]),
   );
-  return paras.map((p, i) => revisedByPara.get(i) ?? p).join(paragraphSeparator(o.text));
+  return paras.map((p, i) => orOriginalIfEmpty(revisedByPara.get(i) ?? p, p)).join(sep);
 }
 
 /** Kết quả soát sự thật các đoạn Script Editor vừa sửa — `warning` có thì nơi gọi (`editScript`) trả lên cùng. */
@@ -270,7 +285,9 @@ async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: str
       next[i] = originalParas[i];
       unresolvedCount++;
     } else {
-      next[i] = checked;
+      // Soát sạch lỗi: dùng câu đã soát. Fact-check xoá hết nội dung đoạn (fix "" xoá trọn câu còn lại) → đoạn
+      // sẽ rỗng; `orOriginalIfEmpty` giữ ĐOẠN GỐC thay vì để mục rỗng (lệch số đoạn khi ghép lại kịch bản).
+      next[i] = orOriginalIfEmpty(checked, originalParas[i]);
     }
   }
   const warning = unresolvedCount ? `Script Editor: ${unresolvedCount} đoạn sửa còn lỗi sự thật sau soát — đã giữ đoạn gốc cho các đoạn đó` : null;

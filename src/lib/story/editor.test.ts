@@ -208,6 +208,26 @@ describe("reviseScript", () => {
     expect(paras).toHaveLength(3);
     expect(paras[1]).toBe("Câu một.\nCâu hai lạc sang đoạn mới.");
   });
+  it("[Fix round 2] chương xuống dòng đơn (không dòng trống): đoạn sửa có \\n bên trong → gộp về 1 dòng, KHÔNG lệch số đoạn/chỉ số", async () => {
+    // Không có dòng trống nào → paragraphSeparator trả "\n", mỗi dòng là 1 "đoạn" (xem paragraphs()).
+    const singleNewlineScript = "Dòng 0 kể chuyện.\nDòng 1 kể chuyện.\nDòng 2 kể chuyện.";
+    const ai = queueAi([{ paragraphs: [{ para: 1, text: "Câu một.\nCâu hai." }] }]); // AI lỡ trả 2 câu tách bằng \n
+    const issues: ScriptIssue[] = [{ para: 1, kind: "clarity", note: "rối" }];
+    const out = await reviseScript(ai, { text: singleNewlineScript, issues, channel: "chuyen-doi", routes: [] });
+    const paras = out.split("\n");
+    expect(paras).toHaveLength(3); // không vỡ thành 4 dòng (lệch số đoạn)
+    expect(paras[0]).toBe("Dòng 0 kể chuyện.");
+    expect(paras[1]).toBe("Câu một. Câu hai."); // \n bên trong đổi thành khoảng trắng, không còn xuống dòng
+    expect(paras[2]).toBe("Dòng 2 kể chuyện."); // đoạn sau không bị lệch chỉ số
+  });
+  it("[Fix round 2] Script Editor trả đoạn rỗng → giữ đoạn gốc, không để mục rỗng làm lệch số đoạn", async () => {
+    const ai = queueAi([{ paragraphs: [{ para: 1, text: "   " }] }]); // rỗng (chỉ khoảng trắng)
+    const issues: ScriptIssue[] = [{ para: 1, kind: "clarity", note: "rối" }];
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const paras = out.split("\n\n");
+    expect(paras).toHaveLength(3);
+    expect(paras[1]).toBe("Đoạn 1 kể chuyện."); // giữ đúng đoạn gốc, không phải chuỗi rỗng
+  });
 });
 
 describe("editScript", () => {
@@ -282,6 +302,18 @@ describe("editScript", () => {
     // Cả 2 dòng còn đủ (không chỉ lấy "Dòng 1 giữ nguyên." rồi bỏ mất dòng 2 do tách nhầm theo dòng đơn).
     expect(paras[1]).toBe("Dòng 1 giữ nguyên.\nDòng 2.");
     expect(r.warning).toBeNull();
+  });
+  it("[Fix round 2] lịch sử: fact-check xoá SẠCH nội dung đoạn (fix rỗng xoá hết câu) → giữ đoạn gốc, không để mục rỗng", async () => {
+    const ai = queueAi([
+      { score: 50, issues: [{ para: 1, kind: "logic", note: "bịa chi tiết" }] }, // critique
+      { paragraphs: [{ para: 1, text: "Toàn bộ đoạn này là chi tiết bịa không có căn cứ." }] }, // revise
+      { issues: [{ quote: "Toàn bộ đoạn này là chi tiết bịa không có căn cứ.", verdict: "khong-co", note: "hồ sơ không có", fix: "" }] }, // fact-check vòng 0: xoá cả câu
+      { issues: [] }, // fact-check vòng 1: sạch, chốt — nhưng câu đã bị xoá hết, đoạn rỗng
+    ]);
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    expect(r.text).toBe(script3); // đoạn 1 rỗng sau soát → giữ ĐÚNG đoạn gốc, không mất 1 đoạn
+    expect(r.text.split("\n\n")).toHaveLength(3);
+    expect(r.warning).toBeNull(); // không phải lỗi sự thật còn sót — chỉ là đoạn sửa bị xoá hết, không có gì để cảnh báo
   });
 });
 
