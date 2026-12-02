@@ -78,8 +78,13 @@ function needsIntervention() {
   return or(eq(videos.uploadStatus, "failed"), eq(videos.status, "held"), and(eq(videos.status, "failed"), sql`${waitingForApproval()} is not true`))!;
 }
 
+function needsAttention() {
+  return sql<boolean>`coalesce(${or(waitingForApproval(), needsIntervention())}, false)`;
+}
+
 function inProduction() {
-  return or(inArray(videos.status, ["queued", "rendering", "ready", "awaiting_approval", "held", "failed"]), eq(videos.uploadStatus, "uploading"))!;
+  return and(or(inArray(videos.status, ["queued", "rendering", "ready"]), eq(videos.uploadStatus, "uploading")),
+    sql`${needsAttention()} = false`)!;
 }
 
 const filmFields = {
@@ -90,9 +95,9 @@ const filmFields = {
 
 async function productionSummary(channel: string | null) {
   const [totals] = await db().select({
-    films: sql<number>`count(*) filter (where ${videos.status} in ('queued','rendering','ready') or ${videos.uploadStatus} = 'uploading')`.mapWith(Number),
-    projects: sql<number>`count(distinct ${series.id}) filter (where ${videos.status} in ('queued','rendering','ready') or ${videos.uploadStatus} = 'uploading')`.mapWith(Number),
-    rendering: sql<number>`count(*) filter (where ${videos.status} = 'rendering')`.mapWith(Number),
+    films: sql<number>`count(*) filter (where ${inProduction()})`.mapWith(Number),
+    projects: sql<number>`count(distinct ${series.id}) filter (where ${inProduction()})`.mapWith(Number),
+    rendering: sql<number>`count(*) filter (where ${inProduction()} and ${videos.status} = 'rendering')`.mapWith(Number),
     approving: sql<number>`count(*) filter (where ${waitingForApproval()})`.mapWith(Number),
     attention: sql<number>`count(*) filter (where ${needsIntervention()})`.mapWith(Number),
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
@@ -100,25 +105,38 @@ async function productionSummary(channel: string | null) {
   return totals;
 }
 
-async function productionFilms(channel: string | null) {
+type PreviewBucket = "production" | "attention";
+
+async function productionFilms(channel: string | null, bucket: PreviewBucket) {
+  const isAttention = bucket === "attention";
+  const belongsInPreview = isAttention
+    ? sql`${needsAttention()} = true`
+    : inProduction();
+  const priority = isAttention
+    ? sql`case when ${needsIntervention()} then 0 else 1 end`
+    : sql`case when ${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading' then 0
+        when ${videos.status} = 'queued' then 1 else 2 end`;
   return db().select({
     ...filmFields,
     waiting: sql<boolean>`coalesce(${waitingForApproval()}, false)`,
     steps: sql<unknown>`${videos.progress}->'steps'`,
     historyFinishPending: sql<boolean>`coalesce(${videos.meta}->>'historyFinishPending' = 'true', false)`,
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
-    .innerJoin(series, eq(chapters.seriesId, series.id)).where(and(visibleChannelFilter(channel), inProduction()))
-    .orderBy(
-      sql`case when ${needsIntervention()} then 0 when ${waitingForApproval()} then 1
-        when ${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading' then 2
-        when ${videos.status} = 'queued' then 3 else 4 end`,
-      desc(videos.updatedAt), desc(videos.id),
-    ).limit(PRODUCTION_PREVIEW_LIMIT);
+    .innerJoin(series, eq(chapters.seriesId, series.id)).where(and(visibleChannelFilter(channel), belongsInPreview))
+    .orderBy(priority, desc(videos.updatedAt), desc(videos.id))
+    .limit(PRODUCTION_PREVIEW_LIMIT + 1);
 }
 
-/** Return full-scope counts and a bounded preview joined to the observed live crew attempts. */
+/** Return full-scope counts, independent previews, and live crew attempts for the displayed films. */
 export async function studioProduction(channel: string | null) {
-  const [totals, films] = await Promise.all([productionSummary(channel), productionFilms(channel)]);
+  const [totals, productionRows, attentionRows] = await Promise.all([
+    productionSummary(channel),
+    productionFilms(channel, "production"),
+    productionFilms(channel, "attention"),
+  ]);
+  const productionFilmsShown = productionRows.slice(0, PRODUCTION_PREVIEW_LIMIT);
+  const attentionFilmsShown = attentionRows.slice(0, PRODUCTION_PREVIEW_LIMIT);
+  const films = [...productionFilmsShown, ...attentionFilmsShown];
   const running = films.length ? await db().select({
     id: crewJobs.id, filmId: crewJobs.videoId, role: crewJobs.role, model: crewJobs.model, summary: crewJobs.summary,
   }).from(crewJobs).where(and(eq(crewJobs.status, "running"), inArray(crewJobs.videoId, films.map(({ id }) => id))))
@@ -130,7 +148,14 @@ export async function studioProduction(channel: string | null) {
     jobs.push(job);
     jobsByFilm.set(job.filmId, jobs);
   }
-  return { totals, films: films.map((film) => ({ ...film, stage: productionStage(film), jobs: jobsByFilm.get(film.id) ?? [] })) };
+  const buildFilmPreview = (film: (typeof films)[number]) => ({
+    ...film, stage: productionStage(film), jobs: jobsByFilm.get(film.id) ?? [],
+  });
+  return {
+    totals,
+    production: { films: productionFilmsShown.map(buildFilmPreview), truncated: productionRows.length > PRODUCTION_PREVIEW_LIMIT },
+    attention: { films: attentionFilmsShown.map(buildFilmPreview), truncated: attentionRows.length > PRODUCTION_PREVIEW_LIMIT },
+  };
 }
 
 /** Rank completed work by measured duration within the selected projects. */

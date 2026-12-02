@@ -17,7 +17,8 @@ const ICON_SIZE = 16;
 const SMALL_ICON_SIZE = 13;
 
 type StudioSnapshot = Awaited<ReturnType<typeof studioProduction>>;
-type StudioFilm = StudioSnapshot["films"][number];
+type FilmPreview = StudioSnapshot["production"];
+type StudioFilm = FilmPreview["films"][number];
 
 export default function StudioCommandCenterPage() {
   return (
@@ -55,29 +56,22 @@ async function Reconnect() {
   );
 }
 
-function needsAction(film: StudioFilm) {
-  return film.waiting || film.status === "held" || film.status === "failed" || film.uploadStatus === "failed";
-}
-
 function isActive(film: StudioFilm) {
   return film.status === "rendering" || film.uploadStatus === "uploading";
 }
 
 async function Workspace({ children }: { children: ReactNode }) {
-  const { totals, films } = await studioProduction(await viewChannel());
-  const queue = films.filter(needsAction);
-  const production = films.filter((film) => !needsAction(film))
-    .sort((first, second) => Number(isActive(second)) - Number(isActive(first)));
+  const { totals, production, attention } = await studioProduction(await viewChannel());
   return (
     <>
       <DashboardMetrics totals={totals} />
       <div className="studio-dashboard-workspace">
         <div className="studio-dashboard-primary-column">
-          <ProductionTable films={production} />
-          <CrewActivity films={films} />
+          <ProductionTable {...production} />
+          <CrewActivity films={[...production.films, ...attention.films]} />
         </div>
         <aside className="studio-dashboard-secondary-column" aria-label="Hàng xử lý và hạn mức">
-          <ActionQueue films={queue} />
+          <ActionQueue {...attention} />
           {children}
         </aside>
       </div>
@@ -116,7 +110,7 @@ function PanelHeading({ id, title, href, link }: { id: string; title: string; hr
   );
 }
 
-function ProductionTable({ films }: { films: StudioFilm[] }) {
+function ProductionTable({ films, truncated }: FilmPreview) {
   return (
     <section id="production" aria-labelledby="production-title" className="studio-dashboard-panel">
       <PanelHeading id="production-title" title="Dây chuyền sản xuất" href="/videos" link="Tất cả video" />
@@ -126,6 +120,7 @@ function ProductionTable({ films }: { films: StudioFilm[] }) {
           <tbody>{films.map((film) => <FilmRow key={film.id} film={film} />)}</tbody>
         </table>
       ) : <p className="studio-dashboard-empty">Chưa có phim đang dựng hoặc xếp lịch dựng.</p>}
+      {truncated && <Link href="/videos" className="studio-dashboard-aside-footer">Còn phim khác · Xem tất cả video <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>}
     </section>
   );
 }
@@ -156,13 +151,14 @@ function FilmRow({ film }: { film: StudioFilm }) {
   );
 }
 
-function ActionQueue({ films }: { films: StudioFilm[] }) {
+function ActionQueue({ films, truncated }: FilmPreview) {
   return (
     <section aria-labelledby="queue-title" className="studio-dashboard-panel">
       <PanelHeading id="queue-title" title="Hàng cần xử lý" href="/studio/approvals" link="Hàng duyệt" />
       {films.length ? (
         <ul className="studio-dashboard-list">{films.map((film) => <QueueRow key={film.id} film={film} />)}</ul>
       ) : <p className="studio-dashboard-empty">Chưa có bản dựng cần quyết định.</p>}
+      {truncated && <Link href="/studio/tasks" className="studio-dashboard-aside-footer">Còn mục cần xử lý · Xem bảng công việc <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>}
     </section>
   );
 }
