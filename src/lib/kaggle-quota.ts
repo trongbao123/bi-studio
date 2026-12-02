@@ -9,15 +9,23 @@ export type KaggleQuota = { usedSeconds: number; totalSeconds: number; refreshAt
 
 type QuotaResponse = {
   quotaRefreshTime?: string;
-  gpuQuota?: { timeUsed?: { seconds?: number | string }; totalTimeAllowed?: { seconds?: number | string }; hasEverRun?: boolean };
+  gpuQuota?: { timeUsed?: { seconds?: unknown }; totalTimeAllowed?: { seconds?: unknown }; hasEverRun?: boolean };
 };
+
+function parseQuotaSeconds(rawSeconds: unknown): number | null {
+  const seconds = typeof rawSeconds === "string" && /^\d+$/.test(rawSeconds) ? Number(rawSeconds) : rawSeconds;
+  if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds < 0) return null;
+  return seconds;
+}
 
 /** Thân trả về của `/kernels/quota` → số giây GPU đã dùng / được phép; thiếu trường thì null. */
 export function parseKaggleQuota(j: QuotaResponse): KaggleQuota | null {
   const gpu = j.gpuQuota;
-  const total = Number(gpu?.totalTimeAllowed?.seconds);
-  if (!gpu || !Number.isFinite(total) || total <= 0 || !j.quotaRefreshTime) return null;
-  return { usedSeconds: Number(gpu.timeUsed?.seconds ?? 0) || 0, totalSeconds: total, refreshAt: j.quotaRefreshTime, hasEverRun: Boolean(gpu.hasEverRun) };
+  if (!gpu || !j.quotaRefreshTime) return null;
+  const totalSeconds = parseQuotaSeconds(gpu.totalTimeAllowed?.seconds);
+  const usedSeconds = parseQuotaSeconds(gpu.timeUsed?.seconds);
+  if (totalSeconds === null || totalSeconds === 0 || usedSeconds === null) return null;
+  return { usedSeconds, totalSeconds, refreshAt: j.quotaRefreshTime, hasEverRun: Boolean(gpu.hasEverRun) };
 }
 
 /** Lần reset kế tiếp (00:00 UTC thứ Bảy) — dùng khi API không trả. */
