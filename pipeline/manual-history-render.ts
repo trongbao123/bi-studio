@@ -52,8 +52,11 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
   const log = (message: string) => console.log(message);
   const renderer = manifest.renderer ?? { era: title, side: "the armies in the story", setting: title, topicTerms: [title] };
   const renderers = realRenderers({ videoId, ...renderer, dir, log }, recorder, ctx);
-  const redrawnArt = new Map<string, ArtImage>(manifest.sceneArt.map(([shotId, image]) => [shotId, { ...image, file: path.join(dir, image.file) }]));
-
+  const sourceMedia = {
+    art: new Map<string, ArtImage>(manifest.sceneArt.map(([shotId, image]) => [shotId, { ...image, file: path.join(dir, image.file) }])),
+    motion: new Map(manifest.motion.map(([shotId, file]) => [shotId, path.join(dir, file)])),
+  };
+  const redrawnArt = new Map<string, ArtImage>();
   const images: ArtImage[] = [];
   const sceneFiles = source.shots.map((_, index) => path.join(dir, historyEditSceneName(index)));
   const narration = { audio: path.join(dir, historyEditVoiceName), engine: manifest.engine, cues: source.cues, seconds: source.seconds };
@@ -71,10 +74,10 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
   }
 
   const manualEffects = manifest.manualEffects || ops.some(({ type }) => ["addSfx", "moveSfx", "removeSfx"].includes(type));
-  const { rerender, currentSceneFiles } = makeHistoryRerender({
+  const { rerender, currentSceneFiles, currentMotion } = makeHistoryRerender({
     dir, shots: manifest.shots, directorShots: source.shots, places, renderers, sceneFiles,
     images, narration, baseline: manifest.baseline, redrawnArt,
-    manualEffects,
+    manualEffects, sourceMedia,
   });
   const file = await rerender(changedIds, draft.edl);
   const revision = await runQcAndRevise({
@@ -88,6 +91,6 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, cu
   });
   return {
     kind: "lich-su" as const, revision, edl: draft.edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
-    places, baseline: manifest.baseline, images, manualEffects, renderer, art: redrawnArt, changedCount: changedIds.length,
+    places, baseline: manifest.baseline, images, manualEffects, renderer, art: new Map([...sourceMedia.art, ...redrawnArt]), motion: currentMotion(), changedCount: changedIds.length,
   };
 }

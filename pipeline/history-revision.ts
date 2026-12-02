@@ -29,7 +29,7 @@ import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
 import { Tracker } from "./progress";
 import { machineQc } from "./qc-machine";
 import { ensureRelease, fitForRelease, uploadAsset } from "./release";
-import type { ArtImage } from "./scene-art";
+import { renderAnimatedArtScene, type ArtImage } from "./scene-art";
 import { generatedSfxTrack } from "./sfx-release";
 import { styleOverridesFor } from "./scene-grade";
 import { toAss } from "./text";
@@ -141,29 +141,26 @@ const HISTORY_QC_CONTEXT = "Kênh lịch sử Việt Nam: giọng trầm, phong 
 const UNSCORED_LABEL = "chưa chấm được";
 
 /** Đầu vào của `assembleHistoryVideo`: cảnh đã dựng + giọng đọc + nơi cất, ghi vai post-supervisor vào crew_jobs. */
+export type HistorySourceMedia = { art: ReadonlyMap<string, ArtImage>; motion: ReadonlyMap<string, string> };
+
 export type AssembleHistoryVideoInput = {
   videoId: number; title: string; dir: string; shots: Shot[]; directorShots: DirectorShot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers;
   sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx;
   edl: Edl; baseline: Edl;
   /** Ghi chú chủ kênh "Trả lại" video này (Studio, Task 12) — thêm vào `context` cho QC AI chú ý đúng chỗ bị trả. */
   returnNote?: string;
-  manualSourceContext?: { renderer: HistoryRendererContext; art: ReadonlyMap<string, ArtImage> };
+  manualSourceContext?: { renderer: HistoryRendererContext; sourceMedia: HistorySourceMedia };
 
 };
-
-/** Shot `art` vừa được vẽ lại (Image Artist, lỗi `visualMatch`) đổi camera/grade/ảnh — các shot khác dựng lại giữ nguyên ảnh cũ. */
-function redrawnSceneStyle(edl: Edl, baseline: Edl, shots: Shot[], index: number) {
-  return styleOverridesFor(edl, baseline, shots)[index];
-}
 
 /** Đầu vào `makeHistoryRerender`/`makeHistoryRedraw`: nơi dựng lại shot đổi (dùng chung với vòng dựng ban đầu). */
 export type HistoryRerenderInput = {
   dir: string; shots: Shot[]; directorShots: DirectorShot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers;
-  sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>; manualEffects?: boolean;
+  sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>; manualEffects?: boolean; sourceMedia?: HistorySourceMedia;
 };
 
 /** `rerender` (xem TSDoc dưới) + `discardRound` — truyền cả hai vào `runQcAndRevise` (`rerender`/`discardRound`). */
-export type HistoryRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void>; currentSceneFiles: () => string[] };
+export type HistoryRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void>; currentSceneFiles: () => string[]; currentMotion: () => ReadonlyMap<string, string> };
 
 /**
  * Dựng lại CHỈ các shot Film Editor vừa vá (vòng sửa §8.3): shot có ảnh vẽ lại (`redrawnArt`) dùng thẳng ảnh đó,
@@ -186,22 +183,42 @@ export type HistoryRerender = { rerender: RerenderFn; discardRound: (file: strin
 export function makeHistoryRerender(o: HistoryRerenderInput): HistoryRerender {
   const idToIndex = new Map(o.directorShots.map((shot, i) => [shot.id, i]));
   const sceneFiles = [...o.sceneFiles];
+  const appliedMotion = new Map(o.sourceMedia?.motion);
   let round = 0;
   const rerender: RerenderFn = async (shotIds, edl) => {
     round++;
     const tag = `.r${round}`;
+    const styles = styleOverridesFor(edl, o.baseline, o.shots);
+    const requestedById = new Map(edl.shots.map((shot) => [shot.shotId, shot]));
     for (const shotId of shotIds) {
       const index = idToIndex.get(shotId);
       if (index === undefined) continue;
       const sceneDir = path.join(o.dir, `scene-${String(index).padStart(3, "0")}`);
       const out = path.join(sceneDir, `scene${tag}.mp4`);
-      const style = redrawnSceneStyle(edl, o.baseline, o.shots, index);
-      const redrawn = o.redrawnArt.get(shotId);
-      if (redrawn && o.shots[index].kind === "art") {
-        await o.renderers.art({ shot: o.shots[index], art: redrawn, out, ...style });
-        o.images.push(redrawn);
+      const shot = o.shots[index];
+      const style = styles[index];
+      const replacement = o.redrawnArt.get(shotId);
+      const art = replacement ?? o.sourceMedia?.art.get(shotId);
+      const requested = requestedById.get(shotId);
+      const canReuseMotion = !replacement && requested?.emphasis.includes("hero_clip");
+      const clip = canReuseMotion ? o.sourceMedia?.motion.get(shotId) : undefined;
+      let renderedMotion = false;
+      if (clip && art && shot.kind === "art") {
+        renderedMotion = await renderAnimatedArtScene({ shot, art, clip, out, grade: requested?.grade }).then(
+          () => true,
+          (error: unknown) => {
+            console.warn(`⚠ Giữ ảnh gốc khi dựng lại clip ${shotId}:`, error);
+            return false;
+          },
+        );
+      }
+      if (renderedMotion && clip) appliedMotion.set(shotId, clip);
+      else appliedMotion.delete(shotId);
+      if (art && shot.kind === "art") {
+        if (!renderedMotion) await o.renderers.art({ shot, art, out, ...style });
+        o.images.push(art);
       } else {
-        const used = await pickSceneRenderer({ shot: o.shots[index], places: o.places, dir: sceneDir, out, renderers: o.renderers, style });
+        const used = await pickSceneRenderer({ shot, places: o.places, dir: sceneDir, out, renderers: o.renderers, style });
         o.images.push(...used.images);
       }
       const old = sceneFiles[index];
@@ -212,7 +229,7 @@ export function makeHistoryRerender(o: HistoryRerenderInput): HistoryRerender {
     return rebuilt.file;
   };
   const discardRound = async (file: string) => rm(file, { force: true });
-  return { rerender, discardRound, currentSceneFiles: () => [...sceneFiles] };
+  return { rerender, discardRound, currentSceneFiles: () => [...sceneFiles], currentMotion: () => new Map(appliedMotion) };
 }
 
 /** Đầu vào `makeHistoryRedraw` — chỉ cần phần nhỏ của `HistoryRerenderInput` liên quan vẽ ảnh. */
@@ -245,7 +262,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
 
     const redrawnArt = new Map<string, ArtImage>();
-    const { rerender, discardRound } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt });
+    const { rerender, discardRound } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia });
     const context = `${HISTORY_QC_CONTEXT} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId,
@@ -286,7 +303,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
         bodyOffset: assembled.openSeconds, shots: directorShots, cues: narration.cues, edl,
       };
       if (releaseId && revision.rounds === 0 && manualSourceContext) {
-        source.bundle = await snapshotHistoryInput({ videoId, releaseId, source, shots, sceneFiles, places, baseline, narration, ...manualSourceContext })
+        source.bundle = await snapshotHistoryInput({ videoId, releaseId, source, shots, sceneFiles, places, baseline, narration, renderer: manualSourceContext.renderer, ...manualSourceContext.sourceMedia })
           .catch((error: unknown) => {
             console.warn("Không lưu được clip nguồn cho Xưởng xuất video:", error);
             return undefined;

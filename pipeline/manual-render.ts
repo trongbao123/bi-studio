@@ -64,7 +64,7 @@ async function persistManualRender({ videoId, jobId, saved, source, owner, rende
   const archive = rendered.kind === "lich-su"
     ? snapshotHistoryInput({
       videoId, releaseId, source: newSource, shots: rendered.shots, places: rendered.places,
-      baseline: rendered.baseline, sceneFiles: rendered.sceneFiles, narration: rendered.narration, manualEffects: rendered.manualEffects, renderer: rendered.renderer, art: rendered.art,
+      baseline: rendered.baseline, sceneFiles: rendered.sceneFiles, narration: rendered.narration, manualEffects: rendered.manualEffects, renderer: rendered.renderer, art: rendered.art, motion: rendered.motion,
     })
     : snapshotLifeInput({ ...rendered.snapshot, videoId, releaseId, source: newSource });
   const bundle = await archive.catch((error: unknown) => {

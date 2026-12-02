@@ -305,7 +305,8 @@ type HistoryCrewMediaInput = Pick<RenderScenesInput, "shots" | "renderers" | "ed
   clips: Map<string, string>;
 };
 
-async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput): Promise<Edl> {
+async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput) {
+  const motion = new Map<string, string>();
   const originalStyles = styleOverridesFor(edl, baseline, shots);
   const styles = styleOverridesFor(graded, baseline, shots);
   const oldGrades = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
@@ -321,6 +322,7 @@ async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene,
     if (clip && art) {
       try {
         await renderAnimatedArtScene({ shot, art, clip, out, grade: gradeById.get(shotId) });
+        motion.set(shotId, clip);
         return out;
       } catch (error) {
         console.warn(`⚠ Giữ ảnh tĩnh cho ${shotId}: ${String(error)}`);
@@ -349,11 +351,11 @@ async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene,
     }
   });
   nextFiles.forEach((file, index) => { sceneFiles[index] = file; });
-  if (!rejectedGrades.size) return graded;
-  return { ...graded, shots: graded.shots.map((shot) => {
+  if (!rejectedGrades.size) return { edl: graded, motion };
+  return { motion, edl: { ...graded, shots: graded.shots.map((shot) => {
     const previous = oldGrades.get(shot.shotId);
     return rejectedGrades.has(shot.shotId) && previous ? { ...shot, grade: previous } : shot;
-  }) };
+  }) } };
 }
 
 /**
@@ -419,14 +421,14 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };
   const renderers = renderersOverride ?? realRenderers({ videoId, ...rendererContext, dir, log }, recorder, ctx);
   const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
-  let hasGeneratedVisualClips = false;
+  let motion: ReadonlyMap<string, string> = new Map();
   if (await shouldPrepareCrewMedia(edl)) {
     const frames = sceneFiles.map((jpg, index) => ({ shotId: shotIdOf(index), jpg }));
     const artistFrames = artByScene.flatMap((art, index) => art ? [{ shotId: shotIdOf(index), jpg: art.file }] : []);
     const media = await prepareCrewMedia({ ...crew, edl, frames, artistFrames, dir, videoId });
-    hasGeneratedVisualClips = media.clips.size > 0;
     const applied = await applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline });
-    edl = applied;
+    edl = applied.edl;
+    motion = applied.motion;
   }
   if (edl !== edited) await writeFile(path.join(dir, "edl.json"), JSON.stringify(edl, null, 2));
   track.finish("images");
@@ -435,7 +437,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   const art = new Map(artByScene.flatMap((image, index) => image ? [[shotIdOf(index), image] as const] : []));
   const { file, measured, problems, decision } = await assembleHistoryVideo({
     videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote,
-    manualSourceContext: hasGeneratedVisualClips ? undefined : { renderer: rendererContext, art },
+    manualSourceContext: { renderer: rendererContext, sourceMedia: { art, motion } },
   });
   if (qcBlocksFinish(decision)) throw new HistoryQcError(problems);
   log(`Video xong: ${measured.toFixed(0)} giây`);
