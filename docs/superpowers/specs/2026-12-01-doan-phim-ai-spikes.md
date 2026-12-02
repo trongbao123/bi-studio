@@ -11,6 +11,10 @@ worktree):** DeepFilterNet và Real-ESRGAN — cả hai lỗi thật ở bước
 **Kết luận chung: mọi mục đều giữ nguyên trạng — KHÔNG mục nào được nối vào pipeline chạy thật (không mục nào
 "giữ"). Không có env flag nào được bật vì không có mục nào đo được lợi ích thật.**
 
+### Cập nhật sau khi tích hợp hai kênh
+
+WhisperX hiện đã nối vào cả Lịch sử và Chuyện đời. Worker chỉ nhận mốc đã xác thực theo giọng, văn bản và số đoạn của lần thu hiện hành. `WHISPER_ALIGN` mặc định tắt. AudioLDM2 dùng cache dùng chung theo nội dung khi bật `AUDIOLDM_SFX`. Hai thay đổi này chưa bổ sung số đo GPU mới. Các kết luận đo và lỗi môi trường bên dưới thuộc hai lần spike đã ghi.
+
 ## 1. WhisperX (căn phụ đề theo giọng thật, chạy chung kernel TTS)
 
 - **Trạng thái: đã thử đo thật 2/2 lượt kernel được phép — cả hai lỗi, chưa có số |Δ|.**
