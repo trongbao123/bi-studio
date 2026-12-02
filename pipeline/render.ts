@@ -676,12 +676,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   duck?: boolean;
   /** Báo tiến độ cho màn flow: ảnh vẽ xong (lần đầu), tổng số shot, từng shot xong, việc ghép. */
   on?: { image?: (i: number, file: string, model?: string) => Promise<void>; shots?: (n: number) => void; shot?: () => void; log?: (text: string) => void };
-}): Promise<{
-  out: string;
-  /** File mỗi nhóm crossfade (`GROUP_SIZE` cảnh) đã dựng — CHỈ có ở đường CPU (không qua Kaggle). Vòng sửa QC
-   * chuyện đời (`pipeline/life-revision.ts`, `makeLifeRerender`) tái dùng để KHÔNG dựng lại nhóm chưa đổi. */
-  groups?: string[];
-}> {
+}): Promise<{ out: string }> {
   const { dir, name, narration, prompts, scenes, w, h, on } = opts;
   const q = opts.quality ?? NORMAL;
   // Mỗi ảnh (1 scene) tách thành nhiều cảnh ~10s với kiểu máy quay khác nhau.
@@ -768,7 +763,10 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   console.log(`⏱ concat ${secondsSince(concatStart)}s`);
 
   const out = path.join(dir, `${name}.mp4`);
-  return { out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, log: on?.log }), groups };
+  // `cacheKey` = đúng hậu tố đổi theo nội dung dựng (`q.tag`+`vtag`, cũng dùng đặt tên các file trung gian ở
+  // trên) — `${name}.mp4` không mang hậu tố này, nên chỉ so độ dài (hành vi cũ) không phân biệt được bản dựng
+  // lại với EDL/khung máy khác nhưng TRÙNG số giây (review Task 11b round 1 minor).
+  return { out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${vtag}`, log: on?.log }) };
 }
 
 /** Đầu vào `muxFinalVideo` — đủ để lặp lại ĐÚNG bước cuối (grade màu điện ảnh + đốt phụ đề + trộn giọng/nhạc/hiệu ứng) của `buildVideo` trên một bản `silent` khác (vòng sửa chuyện đời, `pipeline/life-revision.ts`). */
@@ -795,32 +793,58 @@ export type MuxFinalVideoInput = {
   quality?: Quality;
   /** Đường dẫn `.ass` ghi lại — mặc định cùng tên `out` (đổi đuôi) để vòng sửa (tag riêng mỗi vòng) không ghi đè bản `.ass` vòng trước, dù nội dung lời kể giống nhau. */
   assFile?: string;
+  /** Khoá nội dung (vd hash EDL/round) đi kèm `out` trong file `.key` cạnh nó — "đã xuất đủ dài" (dùng lại,
+   * khỏi trộn lại) CHỈ tin khi khoá này CŨNG khớp, không chỉ tin độ dài (review Task 11b round 1 I-minor: hai
+   * video khác nội dung nhưng trùng số giây — vd chạy lại cùng `dir` với EDL khác — không được lầm là "đã xuất
+   * đủ", kẻo dùng nhầm bản cũ). Không truyền thì giữ hành vi cũ (chỉ so độ dài — `buildVideo` gọi không có khoá
+   * vì mỗi `name`/`vtag` đã là tên file riêng theo nội dung, xem `edlCacheTag`).
+   */
+  cacheKey?: string;
   log?: (text: string) => void;
 };
 
 /** Thời lượng chênh cho phép khi coi `out` đã xuất đủ (job trước bị huỷ giữa chừng, dùng lại không trộn lại). */
 const FINAL_VIDEO_REUSE_TOLERANCE_SECONDS = 1.5;
 
+/** Màu điện ảnh: tăng tương phản nhẹ, tối 4 góc (có vignette), hạt phim — dùng chung cho `muxFinalVideo` và
+ * bước grade riêng từng nhóm của vòng sửa chuyện đời (`pipeline/life-revision.ts`), không định nghĩa lại. */
+export function videoGradeFilter(quality: Quality): string {
+  return quality.vignette ? "eq=contrast=1.05:saturation=1.08,vignette=PI/6" : "eq=contrast=1.05:saturation=1.08";
+}
+
+/** Đốt phụ đề `.ass` (BURN_TEXT=0 thì bỏ qua) — phần filter dùng chung giữa `muxFinalVideo` (cả video + title
+ * card/hook) và vòng sửa chuyện đời (chỉ phụ đề, không title card/hook cho video dài). */
+export function assBurnFilter(assFile: string): string {
+  return BURN_TEXT ? `,ass=${filterPath(assFile)}:fontsdir=${filterPath(FONT_DIR)}` : "";
+}
+
+/** `out` đã xuất đủ dài TỪ ĐÚNG NỘI DUNG `cacheKey` (có truyền) hay chỉ cần đủ dài (không truyền, hành vi cũ)? */
+async function finalVideoAlreadyBuilt(out: string, expectedSeconds: number, cacheKey: string | undefined): Promise<boolean> {
+  const longEnough = await duration(out).then((d) => d >= expectedSeconds - FINAL_VIDEO_REUSE_TOLERANCE_SECONDS, () => false);
+  if (!longEnough) return false;
+  if (cacheKey === undefined) return true;
+  return (await readFile(`${out}.key`, "utf8").catch(() => null)) === cacheKey;
+}
+
 /**
  * Bước cuối dựng video chuyện đời (CPU): grade màu điện ảnh + đốt phụ đề (+ title card/hook/thanh tiến độ nếu
  * có) + trộn giọng đọc/nhạc nền/hiệu ứng vào `silent` (video câm đã ghép crossfade). Tách khỏi `buildVideo` để
- * vòng sửa QC (spec §8.3, `makeLifeRerender`) gọi lại ĐÚNG bước này trên bản `silent` mới (chỉ nhóm chứa shot
- * vá được dựng lại) — "trộn lại tiếng đã trộn sẵn" nghĩa là lặp lại chính bước trộn này, không tính lại đồ thị
- * âm thanh khác, vì giọng đọc/nhạc/ducking không đổi qua vòng sửa (chỉ máy quay/chuyển cảnh EDL đổi).
+ * vòng sửa QC (spec §8.3) gọi lại ĐÚNG bước này khi cần — "trộn lại tiếng đã trộn sẵn" nghĩa là lặp lại chính
+ * bước trộn này, không tính lại đồ thị âm thanh khác, vì giọng đọc/nhạc/ducking không đổi qua vòng sửa.
  */
 export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
   const q = o.quality ?? NORMAL;
-  if (await duration(o.out).then((d) => d >= o.narration.seconds - FINAL_VIDEO_REUSE_TOLERANCE_SECONDS, () => false)) {
+  if (await finalVideoAlreadyBuilt(o.out, o.narration.seconds, o.cacheKey)) {
     o.log?.("Dùng lại video đã xuất ở lần chạy trước");
     return o.out;
   }
   await rm(o.out, { force: true });
+  await rm(`${o.out}.key`, { force: true });
   const ass = o.assFile ?? o.out.replace(/\.mp4$/, ".ass");
   await writeFile(ass, toAss(o.narration.cues, { width: o.w, height: o.h, fontSize: o.fontSize, marginV: o.marginV, karaoke: true }));
-  // Màu điện ảnh: tăng tương phản nhẹ, tối 4 góc, hạt phim.
-  const grade = q.vignette ? "eq=contrast=1.05:saturation=1.08,vignette=PI/6" : "eq=contrast=1.05:saturation=1.08";
+  const grade = videoGradeFilter(q);
   const text = BURN_TEXT
-    ? `,ass=${filterPath(ass)}:fontsdir=${filterPath(FONT_DIR)}` +
+    ? assBurnFilter(ass) +
       (o.titleCard ? titleCardFilter({ text: o.titleCard, w: o.w, font: FONT, start: o.titleCardStart ?? 0 }) : "") +
       (o.hook ? hookText(o.hook, o.w) : "")
     : "";
@@ -839,6 +863,7 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
       "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", partialOut,
     ]),
   );
+  if (o.cacheKey !== undefined) await writeFile(`${o.out}.key`, o.cacheKey);
   console.log(`⏱ pass cuối (grade+phụ đề+trộn âm) ${secondsSince(finalPassStart)}s`);
   return o.out;
 }
@@ -1330,12 +1355,26 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
   console.log(`✔ Xong chương nội bộ #${videoId} (${Math.round(long.seconds / 60)} phút, ${n} ảnh)`);
 }
 
-/** Trạng thái video sau khi dựng xong: còn `qcProblems` (vòng sửa QC chuyện đời giữ lại, spec §8.3) thì
- * `failed` BẤT KỂ đã đăng YouTube hay chưa — chủ kênh cần xem tay trước; hết lỗi thì giữ hành vi cũ (`published`
- * nếu render lại video đã đăng, `ready` nếu chưa). */
-function finalVideoStatus(qcProblems: string[], onYoutube: boolean): (typeof videos.$inferSelect)["status"] {
-  if (qcProblems.length) return "failed";
-  return onYoutube ? "published" : "ready";
+/**
+ * Trạng thái video sau khi dựng xong. Video ĐÃ đăng YouTube (`onYoutube`) giữ NGUYÊN `published` dù vòng sửa
+ * QC chuyện đời (spec §8.3) còn `qcProblems` — bản dựng lại ở đây chỉ để cập nhật file tải về/xem lại, KHÔNG
+ * phải bản sắp đăng, nên QC trượt không được đánh `failed` một video đang chạy thật trên YouTube (review Task
+ * 11b round 1 minor). Chưa đăng: còn `qcProblems` → `failed` (chủ kênh xem tay), hết lỗi → `ready`.
+ */
+export function finalVideoStatus(qcProblems: string[], onYoutube: boolean): (typeof videos.$inferSelect)["status"] {
+  if (onYoutube) return "published";
+  return qcProblems.length ? "failed" : "ready";
+}
+
+/** Đầu vào `shouldAutoPublish` — gộp 3 điều kiện cổng tự đăng thành input object (thay 3 tham số rời). */
+export type AutoPublishGateInput = { onYoutube: boolean; qcProblems: string[]; eligible: boolean };
+
+/** Vòng sửa QC (spec §8.3) chỉ cho tự đăng khi hết `qcProblems` — video ĐÃ lên YouTube thì không tự đăng lại
+ * (tránh đăng trùng), tách riêng để test không cần dựng cả `renderVideo`. */
+export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
+  if (o.onYoutube) return false;
+  if (o.qcProblems.length) return false;
+  return o.eligible;
 }
 
 export async function renderVideo(videoId: number) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
@@ -1720,7 +1759,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
       const revised = await runLifeRevision({
         videoId, title, file: longVideo.out, scenes: longScenes, actions: longPrompts.map((p) => Boolean(p.action)), narration: long, edl: longEdl!,
         dir, name: "long", w: 1920, h: 1080, fontSize: 62, marginV: 70, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES,
-        music, noMusic: !music, musicGain: 0.22, duck: true, imgOf: (i) => path.join(dir, `long-img-${i}.jpg`), baseGroups: longVideo.groups,
+        imgOf: (i) => path.join(dir, `long-img-${i}.jpg`),
         recorder, provider: textProvider(),
       });
       keptLong = revised.file;
@@ -1819,7 +1858,7 @@ export async function renderVideo(videoId: number) { // clean-scan-allow: hàm �
     // bị bỏ qua) thì KHÔNG tự đăng — chủ kênh xem tay (Task 12 thêm trạng thái "chờ duyệt"/"held" thật, tạm
     // dùng "failed" như `history-revision.ts`). Không phải chuyện đời (hoặc chuyện đời không đi đường mới) thì
     // `qcProblems` luôn rỗng, hành vi giữ nguyên như trước.
-    const publish = !onYoutube && qcProblems.length === 0 && (await autoPublishEligible(videoId));
+    const publish = shouldAutoPublish({ onYoutube, qcProblems, eligible: await autoPublishEligible(videoId) });
     // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
     await db()
       .update(videos)

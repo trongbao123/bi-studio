@@ -1,19 +1,20 @@
 // Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3) cho kênh CHUYỆN ĐỜI — bám đúng quy ước đã duyệt ở
 // Task 11 (lịch sử, `pipeline/crew/revision.ts` + `pipeline/history-revision.ts`): giữ bản điểm cao nhất qua các
 // vòng (ưu tiên QC MÁY đạt), lỗi giữa vòng sửa không làm mất video, mỗi vòng ghi file riêng, dọn file vòng thua.
-// Khác lịch sử: KHÔNG cold open, KHÔNG vẽ lại ảnh (`redraw` bỏ trống — chuyện đời chỉ đổi máy quay/chuyển cảnh
-// EDL, không vẽ lại minh họa), KHÔNG kernel Kaggle cho vòng sửa (CPU tại chỗ, spec §8.2–8.4).
+// Khác lịch sử: KHÔNG cold open, KHÔNG vẽ lại ảnh (`redraw` bỏ trống), KHÔNG kernel Kaggle cho vòng sửa (CPU
+// tại chỗ, spec §8.2–8.4).
 //
-// Một "shot" Film Editor = MỘT ẢNH/scene (`shotIdOf(imageIndex)`, xem `pipeline/crew/director-shots.ts`), đúng
-// chỉ số `planLongShots` dùng để xếp cảnh. Ảnh bị vá kéo theo dựng lại CHỈ nhóm crossfade (`GROUP_SIZE` cảnh,
-// `render-timeline.ts`, giống `buildVideo`) chứa ảnh đó bằng CPU (`shot`/`clipShot` + `crossfadeGroup`, tái
-// dùng nguyên hàm của `buildVideo`); nhóm khác giữ nguyên file đã có (bản vòng 0 dựng bằng CPU) hoặc phải dựng
-// CPU một lần (bản vòng 0 dựng trên Kaggle — không để lại file theo nhóm để tái dùng, xem TSDoc
-// `LifeRerenderInput.baseGroups`). Ghép lại bằng concat `-c copy` (mọi nhóm cùng `crossfadeGroup`, cùng thông
-// số mã hoá — kiểm bằng `streamSignature` trước khi ghép, lệch thì encode lại nhóm cho khớp, phòng nhóm cũ từ
-// một bản dựng chất lượng khác lẫn vào). "Trộn lại tiếng đã trộn sẵn" = gọi lại ĐÚNG `muxFinalVideo` (bước cuối
-// của `buildVideo`, không tính lại đồ thị âm thanh khác) trên bản `silent` mới — giọng đọc/nhạc/ducking không
-// đổi qua vòng sửa, chỉ máy quay/chuyển cảnh EDL đổi.
+// Fix round 1 (review): bản đầu CPU-rebuild TOÀN BỘ video ở vòng sửa đầu tiên khi vòng 0 dựng trên Kaggle
+// (NVENC, 1 lượt, không để lại file theo nhóm) — ~400 phút cho video 90 phút, vượt timeout job 355 phút →
+// MẤT VIDEO (critical). Thiết kế lại: vòng sửa không cần biết vòng 0 dựng bằng CPU hay Kaggle — mỗi NHÓM
+// (`GROUP_SIZE` cảnh, ranh giới LUÔN là cắt thẳng — `fadesToNext` trả false ở cuối mỗi nhóm) có một clip GRADE
+// SẴN (đã màu + đốt phụ đề, KHÔNG tiếng) riêng, lấy LẦN ĐẦU từ bản vòng 0 (`o.file`, trích đúng khoảng giây của
+// nhóm bằng seek chính xác — rẻ, không giải mã cả video) hoặc dựng mới (nhóm bị Film Editor vá). Clip này tồn
+// qua NHIỀU vòng, ĐỘC LẬP với file lắp ráp mỗi vòng (`long.r<N>.mp4`, có thể bị `discardRound` xoá khi thua) —
+// không bao giờ mất nội dung nhóm dù vòng lắp ráp nó từng bị xoá. Ghép mọi clip nhóm bằng 1 lượt concat FILTER
+// (không phải concat demuxer `-c copy` — nhóm trích từ Kaggle/NVENC khác SPS/PPS với nhóm CPU libx264, demuxer
+// copy sẽ lỗi) rồi gắn tiếng NGUYÊN VẸN của vòng 0 (`-c:a copy`, không bao giờ trộn lại — giọng/nhạc/ducking
+// không đổi qua vòng sửa).
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { TextProvider } from "@/lib/ai/types";
@@ -22,8 +23,9 @@ import { notify } from "@/lib/notify";
 import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, type RerenderFn } from "./crew/revision";
 import type { CrewRecorder } from "./crew";
-import { duration, ffmpeg, streamSignature } from "./ffmpeg";
-import { crossfadeGroup, lifeDirectorShots, muxFinalVideo, NORMAL, shot, xfadeNameOf, type Narration, type Quality } from "./render";
+import { duration, ffmpeg, pool } from "./ffmpeg";
+import { assBurnFilter, crossfadeGroup, lifeDirectorShots, NORMAL, shot, videoGradeFilter, xfadeNameOf, type Narration, type Quality } from "./render";
+import { cuesForSegment, toAss, type Cue } from "./text";
 import { fadesToNext, GROUP_SIZE, planLongShots, type PlannedShot, type ShotFrame } from "./render-timeline";
 
 /** Tiền tố "s" của `shotIdOf` (edl.ts) — bóc lại số thứ tự ảnh từ shotId để biết nhóm nào bị vá. */
@@ -33,17 +35,22 @@ function imageIndexOfShotId(shotId: string): number {
   return Number(shotId.slice(SHOT_ID_PREFIX_LENGTH));
 }
 
-/** Một nhóm crossfade (`GROUP_SIZE` cảnh, `render-timeline.ts`) của kế hoạch cảnh chuyện đời. Biên nhóm (chỉ
- * số shot KẾ HOẠCH, không phải ảnh) chỉ phụ thuộc `scenes`/`actions`/`shotSeconds` (số shot mỗi ảnh) — EDL chỉ
- * đổi máy quay/chuyển cảnh của shot, không đổi SỐ shot mỗi ảnh, nên nhóm ổn định suốt vòng sửa dù EDL đổi. */
-export type ShotGroup = { index: number; start: number; end: number; images: number[] };
+/** Một nhóm crossfade (`GROUP_SIZE` cảnh, `render-timeline.ts`) trên dòng thời gian CUỐI. Ranh giới nhóm LUÔN
+ * là cắt thẳng (`fadesToNext` trả `false` ở cuối mỗi nhóm — xem `render-timeline.ts`), nên `startSec`/`endSec`
+ * = tổng `seconds` DANH NGHĨA (không cộng đệm crossfade nội bộ nhóm) của các shot trước/trong nhóm — ổn định
+ * suốt vòng sửa vì KHÔNG phụ thuộc EDL (chỉ `scenes`/`actions`/`shotSeconds` quyết định số shot mỗi ảnh). */
+export type ShotGroup = { index: number; start: number; end: number; startSec: number; endSec: number; images: number[] };
 
-/** Chia `shots` (từ `planLongShots`) thành các nhóm `GROUP_SIZE` cảnh — đúng cách `buildVideo` ghép crossfade. */
-export function groupPlannedShots(shots: Pick<PlannedShot, "image">[]): ShotGroup[] {
+/** Chia `shots` (từ `planLongShots`, KHÔNG cần EDL — biên nhóm không đổi theo EDL) thành các nhóm `GROUP_SIZE`
+ * cảnh kèm mốc giây trên dòng thời gian cuối — đúng cách `buildVideo` ghép crossfade. */
+export function groupPlannedShots(shots: Pick<PlannedShot, "image" | "seconds">[]): ShotGroup[] {
   const groups: ShotGroup[] = [];
+  let elapsed = 0;
   for (let start = 0; start < shots.length; start += GROUP_SIZE) {
     const end = Math.min(start + GROUP_SIZE, shots.length);
-    groups.push({ index: groups.length, start, end, images: [...new Set(shots.slice(start, end).map((s) => s.image))] });
+    const startSec = elapsed;
+    for (let j = start; j < end; j++) elapsed += shots[j].seconds;
+    groups.push({ index: groups.length, start, end, startSec, endSec: elapsed, images: [...new Set(shots.slice(start, end).map((s) => s.image))] });
   }
   return groups;
 }
@@ -54,59 +61,115 @@ export function affectedGroupIndexes(groups: ShotGroup[], shotIds: string[]): nu
   return groups.filter((g) => g.images.some((i) => images.has(i))).map((g) => g.index);
 }
 
-type GroupBuildCtx = { dir: string; name: string; tag: string; w: number; h: number; quality: Quality; imgOf: (imageIndex: number) => string };
+/** Kế hoạch MỘT vòng sửa: nhóm nào phải DỰNG LẠI (chứa ảnh vừa vá) — thuần, chứng minh được "chỉ nhóm chứa
+ * shot đổi được dựng lại" không cần ffmpeg (test đếm trực tiếp trên kết quả hàm này). */
+export type RevisionSegmentPlan = { group: ShotGroup; rebuild: boolean };
 
-/** Dựng lại các cảnh của MỘT nhóm (shot riêng rồi crossfade) theo `shots` (đã có máy quay/chuyển cảnh EDL mới)
- * — cùng vòng lặp `files`/`crossfadeGroup` của `buildVideo`, chỉ khác phạm vi (một nhóm, không cả video). Xoá
- * file shot con ngay sau khi ghép nhóm xong (review Task 11 round 2: đĩa runner ~14 GB). */
-async function buildGroupFile(ctx: GroupBuildCtx, group: ShotGroup, shots: PlannedShot[]): Promise<string> {
-  const clips: { file: string; seconds: number; fade: number; fx: string }[] = [];
-  for (let j = group.start; j < group.end; j++) {
-    const sh = shots[j];
-    const img = ctx.imgOf(sh.image);
-    const seconds = sh.seconds + (fadesToNext(j, shots.length) ? shots[j + 1].fade : 0);
-    const file = path.join(ctx.dir, `${ctx.name}-shot${ctx.tag}-${String(j).padStart(3, "0")}.mp4`);
-    await shot(img, file, seconds, ctx.w, ctx.h, sh.motion, ctx.quality, undefined, sh.frame, sh.zoom);
-    clips.push({ file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) });
-  }
-  const out = path.join(ctx.dir, `${ctx.name}-group${ctx.tag}-${group.index}.mp4`);
-  await crossfadeGroup(clips, out);
-  await Promise.all(clips.map((c) => rm(c.file, { force: true }).catch(() => {})));
-  return out;
+/** Đánh dấu `rebuild` cho mọi nhóm, ĐÚNG THỨ TỰ dòng thời gian — `makeLifeRerender` dùng để quyết định dựng
+ * lại hay trích từ bản vòng trước, không phải đoán lại logic này lần nữa. */
+export function planRevisionSegments(groups: ShotGroup[], shotIds: string[]): RevisionSegmentPlan[] {
+  const affected = new Set(affectedGroupIndexes(groups, shotIds));
+  return groups.map((group) => ({ group, rebuild: affected.has(group.index) }));
 }
 
-/** Mã hoá lại một nhóm cho khớp thông số chuẩn (`crossfadeGroup` luôn dùng libx264/yuv420p) — chỉ cần khi nhóm
- * đến từ nguồn khác thông số (bản dựng trước đổi `Quality`, hoặc hiếm hơn nữa là còn sót từ bản Kaggle). */
+/** Số shot dựng song song trong 1 nhóm (đồng bộ với `buildVideo`, `pipeline/render.ts`). */
+const GROUP_SHOT_POOL = 4;
+/** Đổi ms sang giây cho dòng log `⏱`. */
+const MS_PER_SECOND = 1000;
+/** CRF cho các bước mã hoá trung gian của vòng sửa (trích đoạn/chuẩn hoá nhóm) — nén nhanh, chất lượng đủ dùng (còn mã hoá lại ở bước ghép cuối). */
 const GROUP_REENCODE_CRF = 18;
 
-async function reencodeGroup(file: string): Promise<void> {
-  const reencoded = file.replace(/\.mp4$/, ".fix.mp4");
-  await ffmpeg(["-i", file, "-c:v", "libx264", "-preset", "superfast", "-crf", String(GROUP_REENCODE_CRF), "-pix_fmt", "yuv420p", "-an", reencoded]);
+/** Kích thước/khung hình đích mọi clip nhóm PHẢI khớp — concat FILTER (không phải demuxer) đòi mọi input cùng
+ * thông số video. */
+export type GroupFormat = { w: number; h: number; fps: number };
+
+/** Mã hoá lại MỘT clip cho khớp ĐÚNG kích thước/fps/pix_fmt mục tiêu (review Task 11b round 1 I2: trước chỉ
+ * khớp `pix_fmt`, giờ khớp cả kích thước/fps — nhóm trích từ bản vòng 0 có thể khác thông số, vd dựng trên
+ * Kaggle/NVENC độ phân giải/tốc độ khung khác CPU). Export để test trực tiếp (`streamSignature` trước/sau). */
+export async function reencodeGroup(file: string, target: GroupFormat): Promise<void> {
+  const normalized = file.replace(/\.mp4$/, ".norm.mp4");
+  await ffmpeg([
+    // `setsar=1` — concat FILTER (khác demuxer) còn so khớp CẢ sample aspect ratio, không chỉ kích thước/fps;
+    // nguồn trích từ bản vòng 0 (vd `lavfi`/Kaggle) có thể mang SAR khác 1:1 dù cùng chiều rộng/cao điểm ảnh.
+    "-i", file, "-vf", `scale=${target.w}:${target.h},setsar=1,fps=${target.fps}`, "-pix_fmt", "yuv420p",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(GROUP_REENCODE_CRF), "-an", normalized,
+  ]);
   await rm(file, { force: true });
-  await rename(reencoded, file);
+  await rename(normalized, file);
 }
 
-/** Mọi nhóm phải cùng chữ ký codec/kích thước/fps (`streamSignature`, `pipeline/ffmpeg.ts`) để ghép `-c copy`
- * an toàn — nhóm nào lệch so với nhóm ĐẦU (coi là chuẩn, luôn do `crossfadeGroup` CPU dựng) được encode lại
- * cho khớp trước khi ghép. */
-async function matchGroupSignatures(files: string[]): Promise<void> {
-  if (files.length < 2) return;
-  const signatures = await Promise.all(files.map(streamSignature));
-  for (let i = 1; i < files.length; i++) if (signatures[i] !== signatures[0]) await reencodeGroup(files[i]);
+/**
+ * Trích đúng khoảng `[from, to)` từ `file` (bản vòng 0, đã grade+phụ đề+trộn tiếng, CÓ THỂ dựng trên Kaggle/
+ * NVENC) — seek TRƯỚC `-i` (ffmpeg mặc định accurate seek: nhảy gần mốc rồi giải mã bù phần lẻ, KHÔNG giải mã
+ * từ đầu file — critical Task 11b round 1: trước đây phải dựng lại CẢ video dù chỉ cần vài giây của MỘT nhóm).
+ * Không giữ tiếng — tiếng lấy nguyên từ vòng 0 ở bước ghép cuối (`muxRevisionAudio`), không bao giờ trộn lại.
+ */
+async function extractGroupSpan(file: string, from: number, to: number, out: string): Promise<void> {
+  await ffmpeg(["-ss", from.toFixed(3), "-to", to.toFixed(3), "-i", file, "-c:v", "libx264", "-preset", "veryfast", "-crf", String(GROUP_REENCODE_CRF), "-an", out]);
 }
 
-/** Ghép các nhóm theo thứ tự bằng concat `-c copy` (nhanh, không mất chất lượng — đã kiểm chữ ký ở `matchGroupSignatures`). */
-async function concatGroups(files: string[], dir: string, name: string, tag: string): Promise<string> {
-  const list = path.join(dir, `${name}-groups${tag}.txt`);
-  await writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"));
+type GroupRebuildCtx = {
+  dir: string; name: string; tag: string; w: number; h: number; fontSize: number; marginV: number; quality: Quality;
+  imgOf: (imageIndex: number) => string; cues: Cue[];
+};
+
+/**
+ * Dựng lại MỘT nhóm bị Film Editor vá: shot riêng (pool `GROUP_SHOT_POOL`, đồng bộ `buildVideo`) + crossfade,
+ * rồi grade màu + đốt phụ đề ĐÚNG khoảng giây của nhóm (`cuesForSegment` tự quy cue về giây LOCAL của nhóm,
+ * giống `segmentSubs` ở `render.ts`) — KHÔNG trộn tiếng (xem TSDoc đầu file).
+ */
+async function buildGradedGroupClip(ctx: GroupRebuildCtx, group: ShotGroup, shots: PlannedShot[]): Promise<string> {
+  const rebuildStarted = Date.now();
+  const indexes = Array.from({ length: group.end - group.start }, (_, k) => group.start + k);
+  const clips = await pool(indexes, GROUP_SHOT_POOL, async (j) => {
+    const sh = shots[j];
+    const seconds = sh.seconds + (fadesToNext(j, shots.length) ? shots[j + 1].fade : 0);
+    const file = path.join(ctx.dir, `${ctx.name}-shot${ctx.tag}-${String(j).padStart(3, "0")}.mp4`);
+    await shot(ctx.imgOf(sh.image), file, seconds, ctx.w, ctx.h, sh.motion, ctx.quality, undefined, sh.frame, sh.zoom);
+    return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
+  });
+  const silentClip = path.join(ctx.dir, `${ctx.name}-group-silent${ctx.tag}-${group.index}.mp4`);
+  await crossfadeGroup(clips, silentClip);
+  await Promise.all(clips.map((c) => rm(c.file, { force: true }).catch(() => {})));
+
+  const localCues = cuesForSegment(ctx.cues, group.startSec, group.endSec);
+  const assFile = path.join(ctx.dir, `${ctx.name}-group${ctx.tag}-${group.index}.ass`);
+  await writeFile(assFile, toAss(localCues, { width: ctx.w, height: ctx.h, fontSize: ctx.fontSize, marginV: ctx.marginV, karaoke: true }));
+  const graded = path.join(ctx.dir, `${ctx.name}-group${ctx.tag}-${group.index}.mp4`);
+  await ffmpeg([
+    "-i", silentClip, "-vf", `${videoGradeFilter(ctx.quality)}${assBurnFilter(assFile)},setsar=1,format=yuv420p`,
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(ctx.quality.crf), "-an", graded,
+  ]);
+  await Promise.all([rm(silentClip, { force: true }), rm(assFile, { force: true })].map((p) => p.catch(() => {})));
+  console.log(`⏱ vòng sửa: dựng lại nhóm ${group.index} (${indexes.length} cảnh) ${((Date.now() - rebuildStarted) / MS_PER_SECOND).toFixed(1)}s`);
+  return graded;
+}
+
+/** Ghép N clip nhóm (thứ tự đúng dòng thời gian) bằng 1 lượt concat FILTER — KHÔNG dùng concat demuxer (`-c
+ * copy`): clip trích từ bản vòng 0 có thể khác gốc mã hoá với clip CPU vừa dựng lại (vd NVENC vs libx264, SPS/
+ * PPS khác nhau khiến demuxer copy lỗi) — filter giải mã lại nên không quan tâm gốc mã hoá, chỉ cần cùng kích
+ * thước/fps (đã đảm bảo ở `reencodeGroup`/dựng theo đúng `target`). */
+async function concatFilterJoin(files: string[], dir: string, name: string, tag: string): Promise<string> {
   const out = path.join(dir, `${name}-silent${tag}.mp4`);
-  await ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", out]);
+  const inputs = files.flatMap((f) => ["-i", f]);
+  const graph = `${files.map((_, i) => `[${i}:v]`).join("")}concat=n=${files.length}:v=1:a=0[v]`;
+  await ffmpeg([...inputs, "-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", out]);
   return out;
+}
+
+/** Gắn tiếng NGUYÊN VẸN từ vòng 0 (`round0File`) vào video câm vừa ghép — `-c:a copy`, KHÔNG BAO GIỜ trộn lại
+ * (giọng/nhạc/ducking không đổi qua vòng sửa, spec §8.3 — xem TSDoc đầu file). */
+async function muxRevisionAudio(silentVideo: string, round0File: string, out: string): Promise<void> {
+  await ffmpeg(["-i", silentVideo, "-i", round0File, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "copy", "-shortest", out]);
 }
 
 export type LifeRerenderInput = {
   dir: string;
   name: string;
+  /** Bản dựng vòng 0 (đã grade+phụ đề+trộn tiếng — CPU hoặc Kaggle, không quan trọng) — nguồn DUY NHẤT cho
+   * tiếng (mọi vòng, `-c:a copy`) và cho nội dung nhóm CHƯA TỪNG bị vá (trích bằng seek chính xác). Vòng sửa
+   * KHÔNG được sửa/ghi đè file này. */
+  file: string;
   narration: Narration;
   scenes: { start: number; end: number }[];
   actions: boolean[];
@@ -117,55 +180,55 @@ export type LifeRerenderInput = {
   shotSeconds?: number;
   frames?: ShotFrame[];
   quality?: Quality;
-  music?: string | null;
-  noMusic?: boolean;
-  musicGain?: number;
-  duck?: boolean;
   /** Ảnh đã vẽ sẵn của vòng 0 — chuyện đời KHÔNG vẽ lại ảnh ở vòng sửa, chỉ đổi máy quay/chuyển cảnh EDL. */
   imgOf: (imageIndex: number) => string;
-  /** File mỗi nhóm crossfade của bản dựng vòng 0, ĐÚNG THỨ TỰ nhóm — chỉ có khi vòng 0 dựng bằng CPU
-   * (`buildVideo`, không qua Kaggle, xem `BuildVideoResult.groups`). Không có (vòng 0 dựng trên Kaggle, không
-   * để lại file theo nhóm) thì vòng sửa ĐẦU TIÊN phải tự dựng CPU toàn bộ nhóm một lần (không có gì sẵn để tái
-   * dùng) — từ vòng sửa THỨ HAI trở đi mới thực sự chỉ dựng nhóm bị vá. */
-  baseGroups?: string[];
 };
 
 export type LifeRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void> };
 
 /**
  * Dựng `RerenderFn`/`discardRound` cho vòng sửa chuyện đời (đưa vào `runQcAndRevise`, `pipeline/crew/revision.ts`).
- * Theo dõi file mỗi nhóm trong closure (như `makeHistoryRerender` theo dõi `sceneFiles`) — nhóm KHÔNG bị vá vẫn
- * giữ nguyên file của vòng trước, chỉ nhóm bị vá mới dựng lại.
+ * Theo dõi clip GRADE SẴN (đã màu+phụ đề, không tiếng) của MỖI NHÓM trong closure (`groupFiles`) — nhóm nào
+ * CHƯA TỪNG bị vá thì clip của nó được trích MỘT LẦN từ `o.file` (lười, chỉ trích khi lần đầu cần tới, rồi
+ * dùng lại mãi); nhóm bị vá thì dựng lại clip mới, XOÁ clip cũ của đúng nhóm đó (không phải file lắp ráp —
+ * file lắp ráp mỗi vòng do `discardRound` của `runQcAndRevise` quản lý riêng, xem TSDoc đầu file).
  */
 export function makeLifeRerender(o: LifeRerenderInput): LifeRerender {
   const baseShots = planLongShots({ scenes: o.scenes, actions: o.actions, shotSeconds: o.shotSeconds, frames: o.frames });
   const groups = groupPlannedShots(baseShots);
   const quality = o.quality ?? NORMAL;
-  const groupFiles: (string | undefined)[] = groups.map((_, i) => o.baseGroups?.[i]);
+  const target: GroupFormat = { w: o.w, h: o.h, fps: quality.fps };
+  const groupFiles: (string | undefined)[] = groups.map(() => undefined);
   let round = 0;
 
   const rerender: RerenderFn = async (shotIds, edl) => {
     round++;
     const tag = `.r${round}`;
+    const roundStarted = Date.now();
     const shots = planLongShots({ scenes: o.scenes, actions: o.actions, shotSeconds: o.shotSeconds, frames: o.frames, edl });
-    const affected = new Set(affectedGroupIndexes(groups, shotIds));
-    for (const group of groups) {
-      // Nhóm vừa vá PHẢI dựng lại; nhóm chưa từng có file (vòng 0 dựng trên Kaggle) phải dựng CPU lần đầu để có nội dung ghép.
-      if (!affected.has(group.index) && groupFiles[group.index]) continue;
-      const old = groupFiles[group.index];
-      groupFiles[group.index] = await buildGroupFile({ dir: o.dir, name: o.name, tag, w: o.w, h: o.h, quality, imgOf: o.imgOf }, group, shots);
-      if (old) await rm(old, { force: true }).catch(() => {});
+    const plan = planRevisionSegments(groups, shotIds);
+
+    for (const { group, rebuild } of plan) {
+      if (rebuild) {
+        const old = groupFiles[group.index];
+        groupFiles[group.index] = await buildGradedGroupClip({ dir: o.dir, name: o.name, tag, w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, quality, imgOf: o.imgOf, cues: o.narration.cues }, group, shots);
+        if (old) await rm(old, { force: true }).catch(() => {});
+      } else if (!groupFiles[group.index]) {
+        // Chưa từng bị vá ở vòng nào trước đó — lấy từ bản vòng 0 (không bao giờ bị `discardRound` xoá).
+        const extracted = path.join(o.dir, `${o.name}-group${tag}-${group.index}.mp4`);
+        await extractGroupSpan(o.file, group.startSec, group.endSec, extracted);
+        await reencodeGroup(extracted, target);
+        groupFiles[group.index] = extracted;
+      }
     }
-    const files = groupFiles as string[];
-    await matchGroupSignatures(files);
-    const silent = await concatGroups(files, o.dir, o.name, tag);
+
+    const segments = groups.map((g) => groupFiles[g.index]!);
+    const silentJoined = await concatFilterJoin(segments, o.dir, o.name, tag);
     const out = path.join(o.dir, `${o.name}${tag}.mp4`);
-    const file = await muxFinalVideo({
-      dir: o.dir, out, silent, narration: o.narration, w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV,
-      music: o.music, noMusic: o.noMusic, musicGain: o.musicGain, duck: o.duck, quality,
-    });
-    await rm(silent, { force: true }).catch(() => {});
-    return file;
+    await muxRevisionAudio(silentJoined, o.file, out);
+    await rm(silentJoined, { force: true }).catch(() => {});
+    console.log(`⏱ vòng sửa ${round}: ${plan.filter((p) => p.rebuild).length}/${groups.length} nhóm dựng lại — ${((Date.now() - roundStarted) / MS_PER_SECOND).toFixed(1)}s`);
+    return out;
   };
 
   const discardRound = async (file: string) => rm(file, { force: true });
@@ -194,12 +257,7 @@ export type RunLifeRevisionInput = {
   shotSeconds?: number;
   frames?: ShotFrame[];
   quality?: Quality;
-  music?: string | null;
-  noMusic?: boolean;
-  musicGain?: number;
-  duck?: boolean;
   imgOf: (imageIndex: number) => string;
-  baseGroups?: string[];
   recorder: CrewRecorder;
   provider: TextProvider;
 };
@@ -208,14 +266,16 @@ export type RunLifeRevisionInput = {
  * Vòng sửa QC → Film Editor → dựng lại đoạn lỗi cho MỘT video chuyện đời — gọi `runQcAndRevise` với
  * `rerender`/`discardRound` của `makeLifeRerender` (không `redraw` — chuyện đời không vẽ lại ảnh), rồi báo
  * Telegram theo đúng khuôn lịch sử (`pipeline/crew/qc-outcome.ts`). Trả bản TỐT NHẤT đã thấy + `problems`
- * (rỗng = QC cho phép tự đăng) cho người gọi (`renderVideo`) cất vào release.
+ * (rỗng = QC cho phép tự đăng) cho người gọi (`renderVideo`) cất vào release. Lỗi khi ĐO/BÁO bản đã giữ (đo
+ * thời lượng, gửi Telegram) KHÔNG được làm hỏng `renderVideo` — hàm này PHẢI luôn trả về được một bản, dù
+ * `runQcAndRevise` tự nó không bao giờ throw.
  */
 export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: string; measured: number; problems: string[] }> {
   const shots = lifeDirectorShots(o.scenes);
   const { rerender, discardRound } = makeLifeRerender({
-    dir: o.dir, name: o.name, narration: o.narration, scenes: o.scenes, actions: o.actions,
+    dir: o.dir, name: o.name, file: o.file, narration: o.narration, scenes: o.scenes, actions: o.actions,
     w: o.w, h: o.h, fontSize: o.fontSize, marginV: o.marginV, shotSeconds: o.shotSeconds, frames: o.frames, quality: o.quality,
-    music: o.music, noMusic: o.noMusic, musicGain: o.musicGain, duck: o.duck, imgOf: o.imgOf, baseGroups: o.baseGroups,
+    imgOf: o.imgOf,
   });
   const revision = await runQcAndRevise({
     videoId: o.videoId, channel: "chuyen-doi", file: o.file, shots, edl: o.edl, cues: o.narration.cues, seconds: o.narration.seconds,
@@ -224,10 +284,20 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
   });
   const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
   const problems = qcKeptProblems(summary);
-  const measured = await duration(revision.file);
-  const coverageWarning = qcCoverageWarning(o.videoId, revision.aiCoverage);
-  if (coverageWarning) await notify(coverageWarning);
-  const heldOrRejectWarning = qcHeldOrRejectWarning(o.videoId, summary);
-  if (heldOrRejectWarning) await notify(heldOrRejectWarning);
+  let measured: number;
+  try {
+    measured = await duration(revision.file);
+  } catch (e) {
+    console.warn(`⚠ Không đo được thời lượng bản QC giữ lại — dùng ước lượng theo giọng đọc (không mất video): ${e instanceof Error ? e.message : e}`);
+    measured = o.narration.seconds;
+  }
+  try {
+    const coverageWarning = qcCoverageWarning(o.videoId, revision.aiCoverage);
+    if (coverageWarning) await notify(coverageWarning);
+    const heldOrRejectWarning = qcHeldOrRejectWarning(o.videoId, summary);
+    if (heldOrRejectWarning) await notify(heldOrRejectWarning);
+  } catch (e) {
+    console.warn(`⚠ Gửi Telegram báo QC lỗi (không ảnh hưởng video đã giữ): ${e instanceof Error ? e.message : e}`);
+  }
   return { file: revision.file, measured, problems };
 }
