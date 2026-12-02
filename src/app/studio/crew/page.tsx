@@ -4,7 +4,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-import { crewNow } from "@/lib/crew/queries";
+import { loadCrewOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
+import { crewRosterOverview } from "@/lib/crew/queries";
 import { DEPARTMENT_LABEL, ROSTER, type CrewRoleId } from "@/lib/crew/roster";
 
 export const metadata: Metadata = { title: "Nhân sự AI" };
@@ -22,7 +23,7 @@ export default function CrewRosterPage() {
 
 async function Roster() {
   await connection();
-  const { running, stats } = await crewNow();
+  const [{ running, stats }, overrides] = await Promise.all([crewRosterOverview(), loadCrewOverrides()]);
   const runningRoles = new Set(running.map((job) => job.role));
   const departments = [...new Set(ROSTER.map((role) => role.department))];
 
@@ -35,7 +36,15 @@ async function Roster() {
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {ROSTER.filter((role) => role.department === dept).map((role) => (
-              <RoleCard key={role.id} roleId={role.id} title={role.title} working={runningRoles.has(role.id)} jobs7d={stats.byRole[role.id].jobs} bottleneck={stats.bottleneck === role.id} />
+              <RoleCard
+                key={role.id}
+                roleId={role.id}
+                title={role.title}
+                aiLabel={primaryRouteLabel(role.id, overrides)}
+                working={runningRoles.has(role.id)}
+                jobs7d={stats.byRole[role.id].jobs}
+                bottleneck={stats.bottleneck === role.id}
+              />
             ))}
           </div>
         </section>
@@ -44,13 +53,15 @@ async function Roster() {
   );
 }
 
-function RoleCard({ roleId, title, working, jobs7d, bottleneck }: { roleId: CrewRoleId; title: string; working: boolean; jobs7d: number; bottleneck: boolean }) {
+type RoleCardProps = { roleId: CrewRoleId; title: string; aiLabel: string; working: boolean; jobs7d: number; bottleneck: boolean };
+
+function RoleCard({ roleId, title, aiLabel, working, jobs7d, bottleneck }: RoleCardProps) {
   return (
     <Link href={`/studio/crew/${roleId}`} className="glass reveal lift block rounded-2xl p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-semibold">{title}</p>
-          <p className="text-xs text-muted">{roleId}</p>
+          <p className="truncate text-xs text-muted">{aiLabel}</p>
         </div>
         {bottleneck && <span className="chip chip-warn shrink-0">Nút thắt</span>}
       </div>

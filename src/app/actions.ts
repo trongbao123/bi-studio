@@ -22,8 +22,8 @@ import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, RO
 
 export type ActionState = { error?: string; ok?: string };
 
-/** Bọc lỗi thành state để form hiện thông báo thay vì trang lỗi trắng. */
-async function attempt(run: () => Promise<string | void>): Promise<ActionState> {
+/** Bọc lỗi thành state để form hiện thông báo thay vì trang lỗi trắng — dùng chung cho mọi server action của site (vd `src/app/studio/actions.ts`). */
+export async function attempt(run: () => Promise<string | void>): Promise<ActionState> {
   try {
     const ok = await run();
     return { ok: ok ?? "Xong." };

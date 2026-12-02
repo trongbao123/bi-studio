@@ -50,8 +50,12 @@ describe("parseQcScoreFromError", () => {
     expect(parseQcScoreFromError("QC: approval — điểm 85 — pacing: chậm")).toBe(85);
   });
 
-  it("điểm có phần thập phân", () => {
+  it("điểm có phần thập phân (dấu chấm)", () => {
     expect(parseQcScoreFromError("QC: approval — điểm 82.5 — pacing: chậm")).toBe(82.5);
+  });
+
+  it("điểm có phần thập phân (dấu phẩy, kiểu số Việt Nam)", () => {
+    expect(parseQcScoreFromError("QC: approval — điểm 82,5 — pacing: chậm")).toBe(82.5);
   });
 
   it("chưa chấm được → null", () => {
@@ -84,18 +88,34 @@ describe("sortAwaitingApproval", () => {
 });
 
 describe("quotaWarningsOf", () => {
-  it("aiQcSkipRate dưới ngưỡng → không cảnh báo", () => {
+  it("cả 2 số dưới ngưỡng → không cảnh báo", () => {
     const stats = crewStats([]);
-    expect(quotaWarningsOf(stats)).toEqual([]);
+    expect(quotaWarningsOf(stats, 0.5)).toEqual([]);
   });
 
-  it("aiQcSkipRate trên ngưỡng 30% → 1 dòng cảnh báo", () => {
-    const jobs = [
-      job({ role: "qc", status: "done", startedAt: new Date() }),
-      job({ role: "qc", status: "skipped", startedAt: new Date() }),
-    ];
+  it("không đọc được số thật Kaggle (null) → không cảnh báo GPU dù rate cao giả định", () => {
+    const stats = crewStats([]);
+    expect(quotaWarningsOf(stats, null)).toEqual([]);
+  });
+
+  it("aiQcSkipRate trên ngưỡng 30% → 1 dòng cảnh báo QC AI", () => {
+    const jobs = [job({ role: "qc", status: "done", startedAt: new Date() }), job({ role: "qc", status: "skipped", startedAt: new Date() })];
     const stats = crewStats(jobs);
-    expect(quotaWarningsOf(stats)).toHaveLength(1);
-    expect(quotaWarningsOf(stats)[0]).toContain("QC AI bị skip");
+    const warnings = quotaWarningsOf(stats, null);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("QC AI bị skip");
+  });
+
+  it("Kaggle GPU dùng trên 90% → 1 dòng cảnh báo GPU", () => {
+    const stats = crewStats([]);
+    const warnings = quotaWarningsOf(stats, 0.95);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("Kaggle GPU");
+  });
+
+  it("cả 2 vượt ngưỡng → 2 dòng cảnh báo", () => {
+    const jobs = [job({ role: "qc", status: "done", startedAt: new Date() }), job({ role: "qc", status: "skipped", startedAt: new Date() })];
+    const stats = crewStats(jobs);
+    expect(quotaWarningsOf(stats, 0.95)).toHaveLength(2);
   });
 });

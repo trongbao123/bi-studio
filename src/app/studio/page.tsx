@@ -68,8 +68,10 @@ async function Blocks() {
         <h2 id="running" className="text-lg font-semibold">
           Đang làm theo vai
         </h2>
+        {/* Hàng chờ luôn hiện, không phụ thuộc có vai nào đang chạy hay không (review round 1: trước đó chỉ hiện khi running rỗng). */}
+        <p className="text-sm text-muted">Hàng chờ: {now.queuedVideos} video.</p>
         {now.running.length === 0 ? (
-          <p className="text-sm text-muted">Không có vai nào đang chạy. Hàng chờ: {now.queuedVideos} video.</p>
+          <p className="text-sm text-muted">Không có vai nào đang chạy.</p>
         ) : (
           <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
             {now.running.map((job) => (
@@ -89,7 +91,9 @@ async function Blocks() {
 
       <section aria-labelledby="approval" className="space-y-4">
         <h2 id="approval" className="text-lg font-semibold">
-          Chờ duyệt {now.held > 0 && <span className="text-sm font-normal text-muted">· {now.held} đang giữ lại (held)</span>}
+          Chờ duyệt
+          {now.held.held > 0 && <span className="text-sm font-normal text-muted"> · {now.held.held} giữ lại</span>}
+          {now.held.reject > 0 && <span className="text-sm font-normal text-muted"> · {now.held.reject} không nghiệm thu</span>}
         </h2>
         {now.awaitingApproval.length === 0 ? (
           <p className="text-sm text-muted">Không có video nào chờ duyệt.</p>

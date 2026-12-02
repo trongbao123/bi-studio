@@ -3,8 +3,11 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
-import { normalizeRouteList, type Route } from "@/lib/ai/routing";
+import { normalizeRouteList, PROVIDERS, type Route } from "@/lib/ai/routing";
 import { CREW_ROLE_IDS, roleById, type CrewRoleId } from "./roster";
+
+/** Nhãn hiện ở thẻ Nhân sự AI cho vai không có chuỗi AI văn bản (vẽ ảnh/giọng đọc/code — xem TSDoc `CrewRole.models`). */
+const NO_TEXT_CHAIN_LABEL = "code/kho";
 
 /** Ghi đè theo vai: `models` thắng chuỗi AI mặc định khi không rỗng, `enabled` thắng mặc định bật/tắt của vai. */
 export type CrewOverrides = Partial<Record<CrewRoleId, { models?: Route[]; enabled?: boolean }>>;
@@ -31,7 +34,48 @@ export function roleEnabled(id: CrewRoleId, overrides: CrewOverrides): boolean {
   return typeof override === "boolean" ? override : false;
 }
 
+/** Nhãn ngắn cho chuỗi AI đang dùng của một vai — hiện ở thẻ lưới `/studio/crew`: AI chính (+ model nếu chọn riêng), hoặc `NO_TEXT_CHAIN_LABEL` cho vai không có chuỗi AI văn bản. */
+export function primaryRouteLabel(id: CrewRoleId, overrides: CrewOverrides): string {
+  const [first] = crewRoutes(id, overrides);
+  if (!first) return NO_TEXT_CHAIN_LABEL;
+  const providerLabel = PROVIDERS.find((p) => p.id === first.provider)?.label ?? first.provider;
+  return first.model ? `${providerLabel} · ${first.model}` : providerLabel;
+}
+
+/** Hai chuỗi AI có giống nhau không (cùng thứ tự, cùng provider + model) — dùng để biết người dùng có thực sự đổi chuỗi hay chỉ lưu lại đúng mặc định. */
+function routesEqual(a: Route[], b: Route[]): boolean {
+  return a.length === b.length && a.every((route, i) => route.provider === b[i].provider && route.model === b[i].model);
+}
+
+/** Phần ghi đè sẽ ghi vào DB cho một vai — `undefined` ở từng trường nghĩa là "không ghi đè, dùng mặc định". */
+export type CrewOverrideEntry = { models?: Route[]; enabled?: boolean };
+
+/** Trạng thái chuỗi AI + bật/tắt người dùng vừa chọn trên form hồ sơ vai — đầu vào `pruneOverrideToChanges`. */
+export type DesiredCrewOverride = { models: Route[]; enabled?: boolean };
+
+/**
+ * Chỉ giữ phần ghi đè THỰC SỰ khác mặc định của sổ nhân sự trước khi lưu — `models` trùng `role.models` hoặc
+ * `enabled` trùng mặc định (vai bắt buộc luôn bật; vai tuỳ chọn không ghi đè thì tắt, xem `roleEnabled`) thì bỏ.
+ * Không làm vậy thì lưu lại đúng mặc định hiện tại cũng tạo một dòng "ghi đè" — mặc định đổi sau (sửa
+ * `roster-front.ts`/`roster-back.ts`) sẽ không áp dụng được cho vai đã lưu ghi đè trùng mặc định cũ.
+ */
+export function pruneOverrideToChanges(id: CrewRoleId, desired: DesiredCrewOverride): CrewOverrideEntry {
+  const role = roleById(id);
+  const models = routesEqual(desired.models, role.models) ? undefined : desired.models;
+  const enabled = role.optional && desired.enabled ? true : undefined;
+  return { models, enabled };
+}
+
 let cache: { at: number; value: CrewOverrides } | null = null;
+
+/**
+ * Cập nhật cache ngay sau khi lưu ghi đè (server action) — không gọi thì `loadCrewOverrides(false)` trong
+ * `CACHE_MS` kế tiếp vẫn trả bản cũ dù DB đã ghi xong (bug review round 1: trang hồ sơ không thấy ngay giá trị
+ * vừa lưu).
+ */
+export function setCrewOverridesCache(value: CrewOverrides): void {
+  cache = { at: Date.now(), value };
+}
 
 /** Đọc ghi đè đã lưu trên web, nhớ 60 giây để không truy vấn DB mỗi lần chọn AI theo vai. */
 export async function loadCrewOverrides(fresh = false): Promise<CrewOverrides> {
