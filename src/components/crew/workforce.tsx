@@ -110,19 +110,19 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
         <TriangleAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
         <span className="font-semibold text-amber-300">Nút thắt 7 ngày</span>
         <Link href={inspectorHref(params, { role: bottleneck.role, tab: "performance" })} prefetch={false} scroll={false} className="font-semibold hover:underline">{bottleneck.title}</Link>
-        <span className="text-muted">Tổng thời gian đo được {durationLabel(bottleneck.seconds)}</span>
+        <span className="text-muted">Tổng thời gian đo được {durationLabel(bottleneck.seconds, "total")}</span>
       </div>}
       <WorkforceToolbar controls={controls} onChange={updateControl} />
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+        <p role="status">{controls.view === "live" ? `${visibleRuns.length} lượt` : `${visible.length} / ${rows.length} vai`}</p>
+        {selectable.length > 0 && <label className="inline-flex items-center gap-1.5">
+          <input type="checkbox" checked={allVisibleSelected} onChange={(event) => selectRoles(selectable.map(({ id }) => id), event.target.checked)} />
+          Chọn {selectable.length} vai hiện tại
+        </label>}
+        {visibleSelection.length > 0 && <BulkSelection rows={selectable.filter(({ id }) => visibleSelection.includes(id))} clear={() => setSelected(new Set())} />}
+      </div>
       <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
         <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
-            <p role="status">{controls.view === "live" ? `${visibleRuns.length} lượt` : `${visible.length} / ${rows.length} vai`}</p>
-            {selectable.length > 0 && <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" checked={allVisibleSelected} onChange={(event) => selectRoles(selectable.map(({ id }) => id), event.target.checked)} />
-              Chọn {selectable.length} vai hiện tại
-            </label>}
-            {visibleSelection.length > 0 && <BulkSelection rows={selectable.filter(({ id }) => visibleSelection.includes(id))} clear={() => setSelected(new Set())} />}
-          </div>
           {controls.view !== "live" && visible.length === 0 && <p className="rounded-md border border-border bg-surface-1 p-8 text-center text-sm text-muted">Không tìm thấy vai phù hợp.</p>}
           {controls.view === "roles" && visible.length > 0 && <WorkforceRoles groups={groups} collapsed={collapsedDepartments}
             selectedRole={selectedRole} onToggle={toggleDepartment} roleLink={roleLink} selectionBox={selectionBox} />}
@@ -223,7 +223,7 @@ type WorkforceToolbarProps = {
 function WorkforceToolbar({ controls, onChange }: WorkforceToolbarProps) {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-1 p-2">
-      <label className="flex min-w-40 flex-1 items-center gap-2 rounded-md border border-border bg-surface-1 px-3 focus-within:border-accent-2">
+      <label className="flex min-w-40 flex-1 basis-full items-center sm:basis-auto gap-2 rounded-md border border-border bg-surface-1 px-3 focus-within:border-accent-2">
         <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />
         <span className="sr-only">Tìm nhân sự</span>
         <input type="search" value={controls.search} onChange={(event) => onChange("q", event.target.value, "")} placeholder="Tìm vai, phòng ban hoặc AI…" className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
@@ -240,9 +240,9 @@ function WorkforceToolbar({ controls, onChange }: WorkforceToolbarProps) {
         <option value="jobs">Số lượt</option>
         <option value="duration">Thời lượng</option>
       </select>
-      <div role="group" aria-label="Cách hiển thị" className="flex rounded-md border border-border bg-surface-1 p-0.5">
+      <div role="group" aria-label="Cách hiển thị" className="flex max-w-full shrink-0 overflow-x-auto rounded-md border border-border bg-surface-1 p-0.5">
         {VIEWS.map(({ id, icon: Icon, label }) => (
-          <button key={id} type="button" onClick={() => onChange("view", id, "roles")} aria-pressed={controls.view === id} className="flex items-center gap-1.5 rounded px-2 py-1.5 text-xs text-muted hover:text-foreground aria-pressed:bg-surface-3 aria-pressed:text-foreground">
+          <button key={id} type="button" onClick={() => onChange("view", id, "roles")} aria-pressed={controls.view === id} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1.5 text-xs text-muted hover:text-foreground aria-pressed:bg-surface-3 aria-pressed:text-foreground">
             <Icon className="size-3.5" aria-hidden="true" /> {label}
           </button>
         ))}
@@ -306,7 +306,7 @@ function LiveRunList({ runs, truncated, roles, query, selectedRole, selectedRun 
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{roles.get(run.role)?.title ?? run.role} <span className="text-xs tabular-nums text-muted">#{run.id}</span></p>
               <p className="mt-0.5 truncate text-xs text-muted">{run.summary ?? run.title ?? run.model ?? "Chưa ghi chi tiết"}</p>
-              {run.percent !== null && <progress aria-label="Tiến độ tạo ảnh" value={run.percent} max={100} className="mt-1.5 block h-1 w-full accent-cyan-400" />}
+              {run.percent !== null && <progress aria-label="Tiến độ tạo ảnh" value={run.percent} max={100} className="mt-1.5 block h-1 w-full appearance-none overflow-hidden rounded bg-surface-3 [&::-moz-progress-bar]:bg-cyan-400 [&::-webkit-progress-bar]:bg-surface-3 [&::-webkit-progress-value]:bg-cyan-400" />}
             </div>
             <div className={`shrink-0 text-right text-xs ${running ? "text-cyan-300" : "text-muted"}`}>
               <p>{running ? "Đang chạy" : "Chờ chạy"}</p>
@@ -361,7 +361,12 @@ function successLabel({ successes, attempts }: WorkforceRow) {
   return attempts ? `${Math.round((successes ?? 0) / attempts * 100)}%` : "—";
 }
 
-function durationLabel(averageSeconds: number | null | undefined) {
+const SECONDS_PER_HOUR = 3600;
+
+function durationLabel(averageSeconds: number | null | undefined, display: "average" | "total" = "average") {
   if (averageSeconds == null) return "—";
+  if (display === "total" && averageSeconds >= SECONDS_PER_HOUR) {
+    return `${(averageSeconds / SECONDS_PER_HOUR).toFixed(1)} giờ`;
+  }
   return averageSeconds < 60 ? `${Math.round(averageSeconds)} giây` : `${(averageSeconds / 60).toFixed(1)} phút`;
 }
