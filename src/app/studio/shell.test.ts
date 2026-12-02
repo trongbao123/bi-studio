@@ -5,10 +5,13 @@ import { StudioPauseControl } from "@/components/crew/studio-pause-control";
 
 vi.mock("@/app/studio/pause-actions", () => ({ setStudioAiPauseAction: vi.fn() }));
 
-it("keeps the global scope in the control name and explains pause on demand", () => {
+it("keeps the global scope in the accessible description and explains pause on demand", () => {
   const html = renderToStaticMarkup(React.createElement(StudioPauseControl, { paused: false }));
   expect(html).toContain("Tạm dừng AI");
-  expect(html).toContain("Tất cả kênh");
+  const scopeId = html.match(/<button[^>]+aria-describedby="([^"]+)"/)?.[1];
+  expect(scopeId).toBeTruthy();
+  expect(html).toContain(`<p id="${scopeId}"`);
+  expect(html).toMatch(/Tất cả kênh[^<]+không được hoàn phí/);
   expect(html).toContain("<details");
 });
 
