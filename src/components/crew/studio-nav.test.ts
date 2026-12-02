@@ -17,7 +17,7 @@ describe("Studio sidebar navigation", () => {
     expect(markup).toMatch(/<summary[^>]*>.*Điều hành<\/span>.*?<\/summary>/);
     expect(markup).toMatch(/<summary[^>]*>.*Sản xuất<\/span>.*?<\/summary>/);
     expect(markup).toContain('href="/studio#queue-title"');
-    expect(markup).toContain('href="/series" aria-label="Dự án phim"');
+    expect(markup).toMatch(/<a aria-label="Dự án phim"[^>]+href="\/series">/);
   });
 
   it("uses the crew view query and asset kind to mark only the matching link current", () => {

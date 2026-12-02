@@ -4,8 +4,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
-import { viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
+import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
+import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
 const RECENT_EPISODE_LIMIT = 50;
@@ -15,12 +16,37 @@ export default function StudioAnalyticsPage() {
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-semibold">YouTube Analytics</h1>
+      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="scroll-mt-20 rounded-lg border border-border bg-surface-1 p-3">
+        <h2 id="youtube-channels-title" className="mb-2 text-sm font-semibold">Kênh YouTube</h2>
+        <Suspense fallback={<p role="status" className="text-sm text-muted">Đang đọc kênh…</p>}>
+          <YoutubeChannels />
+        </Suspense>
+      </section>
       <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
       <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải số liệu YouTube…</p>}>
         <PublishedEpisodeAnalytics />
       </Suspense>
     </section>
   );
+}
+
+async function YoutubeChannels() {
+  await connection();
+  const channels = await channelOptions(["lich-su", "chuyen-doi"]);
+  const reconnect = await Promise.all(channels.map(({ key }) => needsReconnect(key)));
+  return <ul className="divide-y divide-border text-sm">
+    {channels.map(({ key, name, youtubeId }, index) => {
+      const requiresConnection = reconnect[index] || !youtubeId;
+      return (
+        <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span>{name}</span>
+          {requiresConnection
+            ? <a className="text-xs text-accent-2 hover:underline" href={`/api/youtube/connect?channel=${encodeURIComponent(key)}`}>Kết nối YouTube</a>
+            : <a className="text-xs text-accent-2 hover:underline" href={`https://www.youtube.com/channel/${encodeURIComponent(youtubeId)}`}>Mở kênh</a>}
+        </li>
+      );
+    })}
+  </ul>;
 }
 
 async function PublishedEpisodeAnalytics() {
