@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { loadCrewOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
 import { crewRosterOverview } from "@/lib/crew/queries";
@@ -13,7 +13,12 @@ export const metadata: Metadata = { title: "Nhân sự AI" };
 export default function CrewRosterPage() {
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Đoàn phim" title="Nhân sự AI" description="28 vai, mỗi vai một AI chính + dự phòng — bấm vào thẻ để xem hồ sơ, đổi AI, bật/tắt." />
+      <PageHeader
+        eyebrow="Đoàn phim"
+        title="Nhân sự AI"
+        actions={<Link href="/studio" className="btn-secondary"><ArrowLeft size={16} aria-hidden="true" /> Về Đoàn phim</Link>}
+        description="28 vai, mỗi vai một AI chính + dự phòng — bấm vào thẻ để xem hồ sơ, đổi AI, bật/tắt."
+      />
       <Suspense fallback={<p className="text-sm text-muted">Đang tải danh sách…</p>}>
         <Roster />
       </Suspense>
