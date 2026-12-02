@@ -258,7 +258,17 @@ export async function fetchProgress(slug: string): Promise<I2vProgressState | nu
   }
 }
 
-export async function startI2v(o: { videoId: number; dir: string; jobs: (ClipJob & { file: string })[]; model?: ModelSpec; events?: I2vEvents; timeoutMinutes?: number }): Promise<{ session: I2vSession } | { error: string }> {
+type I2vRunRequest = {
+  videoId: number;
+  dir: string;
+  jobs: (ClipJob & { file: string })[];
+  model?: ModelSpec;
+  events?: I2vEvents;
+  timeoutMinutes?: number;
+};
+
+/** Start a private I2V kernel. Optional callers can set a lower time budget and avoid waiting for a free slot. */
+export async function startI2v(o: I2vRunRequest): Promise<{ session: I2vSession } | { error: string }> {
   const auth = kaggleAuth();
   if (!auth) return { error: "Thiếu KAGGLE_API_TOKEN / KAGGLE_USERNAME" };
   const stamp = Date.now();
@@ -361,7 +371,7 @@ async function modelOf(out: KernelOutput): Promise<string | null> {
 }
 
 /** Đẩy + chờ + tải trong một lần (CLI kaggle-test). */
-export async function runI2v(o: { videoId: number; dir: string; jobs: (ClipJob & { file: string })[]; model?: ModelSpec; events?: I2vEvents; timeoutMinutes?: number }): Promise<I2vOutcome> {
+export async function runI2v(o: I2vRunRequest): Promise<I2vOutcome> {
   const started = await startI2v(o);
   if ("error" in started) return empty(started.error);
   return finishI2v({ session: started.session, dir: o.dir, deadline: started.session.startedAt + (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * MS_PER_MINUTE, events: o.events });
