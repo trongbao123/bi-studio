@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, crewJobs, series, videos, type Video } from "@/db/schema";
 import { visibleChannelFilter } from "@/lib/channel-filter";
@@ -7,6 +7,8 @@ import type { NodeId } from "@/lib/flow/model";
 import { normalizeProgress, type Part } from "@/lib/flow/progress";
 
 const PRODUCTION_PREVIEW_LIMIT = 12;
+const BOTTLENECK_WINDOW_MS = 7 * 86_400_000;
+const SECONDS_PER_MINUTE = 60;
 export const STUDIO_PAGE_SIZE = 24;
 const MAX_STUDIO_PAGE = 10_000;
 
@@ -129,6 +131,24 @@ export async function studioProduction(channel: string | null) {
     jobsByFilm.set(job.filmId, jobs);
   }
   return { totals, films: films.map((film) => ({ ...film, stage: productionStage(film), jobs: jobsByFilm.get(film.id) ?? [] })) };
+}
+
+/** Rank completed work by measured duration within the selected projects. */
+export async function studioBottleneck(channel: string | null) {
+  const cutoff = new Date(Date.now() - BOTTLENECK_WINDOW_MS);
+  const elapsed = sql`extract(epoch from (${crewJobs.finishedAt} - ${crewJobs.startedAt}))`;
+  const totalElapsed = sql`sum(${elapsed})`;
+  const [leader] = await db().select({
+    role: crewJobs.role,
+    measuredJobs: sql<number>`count(*)`.mapWith(Number),
+    meanMinutes: sql<number>`avg(${elapsed}) / ${SECONDS_PER_MINUTE}`.mapWith(Number),
+  }).from(crewJobs).leftJoin(videos, eq(crewJobs.videoId, videos.id))
+    .leftJoin(chapters, eq(chapters.id, sql`coalesce(${videos.chapterId}, ${crewJobs.chapterId})`))
+    .innerJoin(series, eq(series.id, sql`coalesce(${chapters.seriesId}, ${crewJobs.seriesId})`))
+    .where(and(visibleChannelFilter(channel), inArray(crewJobs.status, ["done", "returned", "failed", "skipped"]),
+      gte(crewJobs.startedAt, cutoff), isNotNull(crewJobs.finishedAt), gt(crewJobs.finishedAt, crewJobs.startedAt)))
+    .groupBy(crewJobs.role).orderBy(desc(totalElapsed), asc(crewJobs.role)).limit(1);
+  return leader ?? null;
 }
 
 /** Clamp pagination input before using it as an offset. */
