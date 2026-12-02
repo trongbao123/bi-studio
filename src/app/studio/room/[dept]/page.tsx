@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -7,16 +8,47 @@ import { PageHeader } from "@/components/page-header";
 import { EdlTimeline } from "@/components/crew/edl-timeline";
 import { QcSheet } from "@/components/crew/qc-sheet";
 import { db } from "@/db";
-import { chapters, crewJobs, videos, type CrewJob, type VideoQc } from "@/db/schema";
+import { chapters, crewJobs, videos, type CrewJob, type VideoMeta, type VideoQc } from "@/db/schema";
 import { compactDirectorShotsSchema, expandDirectorShots } from "@/../pipeline/crew/director-shots";
+import { assetUrl } from "@/lib/asset-url";
 import { edlSchema } from "@/lib/crew/edl";
 import { DEPARTMENT_LABEL, ROSTER, roleById, type Department } from "@/lib/crew/roster";
 
 const ROOM_JOB_LIMIT = 30;
 const ROLE_PREVIEW_LIMIT = 30;
+const MEDIA_PREVIEW_LIMIT = 8;
+const PERCENT_SCALE = 100;
 const researchOutputSchema = z.object({
   proposal: z.object({ proposals: z.array(z.object({ title: z.string(), topic: z.string() })) }),
 });
+
+const analystOutputSchema = z.object({
+  drops: z.array(z.object({ at: z.number(), drop: z.number(), shotId: z.string().nullable() })),
+});
+
+type RoomVideo = { videoId: number; meta: VideoMeta | null; assets: Record<string, number> | null };
+
+function RoomMediaPreview({ video, department }: { video: RoomVideo; department: "production" | "growth" }) {
+  const { videoId, meta, assets } = video;
+  const files = Object.entries(assets ?? {}).filter(([name, id]) => {
+    if (!Number.isSafeInteger(id) || id <= 0) return false;
+    if (department === "growth") return /^thumb(?:nail)?(?:-[a-z])?\.(?:jpg|jpeg|png)$/.test(name);
+    return /^(?:long|short)-img-\d+\.(?:jpg|jpeg|png)$/.test(name);
+  }).slice(0, MEDIA_PREVIEW_LIMIT);
+  if (!files.length && department === "production") return null;
+  return (
+    <article className="glass space-y-2 rounded-xl p-4">
+      <Link href={`/videos/${videoId}`} className="font-medium text-gold">Video #{videoId}</Link>
+      {department === "growth" && meta?.title && <p className="text-sm">{meta.title}</p>}
+      {department === "growth" && typeof meta?.seo?.titleScore === "number" && <p className="text-xs text-muted">Điểm tiêu đề · {meta.seo.titleScore}</p>}
+      {files.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {files.map(([file, assetId]) => (
+          <Image key={file} src={assetUrl(videoId, file, assetId)} alt={file} width={320} height={180} unoptimized className="aspect-video rounded object-cover" />
+        ))}
+      </div>}
+    </article>
+  );
+}
 
 function RoomJobOutput({ job, chapterId }: { job: CrewJob; chapterId: number | null }) {
   if (job.status !== "done") return null;
@@ -43,6 +75,14 @@ function RoomJobOutput({ job, chapterId }: { job: CrewJob; chapterId: number | n
       ))}</ol>
     </details>;
   }
+  if (job.role === "analyst") {
+    const retention = analystOutputSchema.safeParse(job.output);
+    if (!retention.success) return null;
+    const drops = new Map(retention.data.drops.map((drop) => [`${drop.at}:${drop.shotId ?? ""}`, drop]));
+    return <ul className="space-y-1 text-sm">{[...drops].map(([key, drop]) => (
+      <li key={key}>Giây {Math.round(drop.at)} · giảm {(drop.drop * PERCENT_SCALE).toFixed(1)} điểm % {drop.shotId && `· ${drop.shotId}`}</li>
+    ))}</ul>;
+  }
   if (chapterId && (job.role === "writer" || job.role === "script-editor" || job.role === "critic")) {
     return <Link className="text-sm text-gold underline" href={`/chapters/${chapterId}`}>Mở kịch bản hiện tại</Link>;
   }
@@ -55,7 +95,7 @@ export default async function RoomPage({ params }: PageProps<"/studio/room/[dept
   const roles = ROSTER.filter((role) => role.department === dept);
   if (roles.length === 0) notFound();
 
-  const jobs = await db().select({ job: crewJobs, qc: videos.qc, chapterId: chapters.id })
+  const jobs = await db().select({ job: crewJobs, qc: videos.qc, chapterId: chapters.id, meta: videos.meta, assets: videos.assets })
     .from(crewJobs)
     .leftJoin(videos, eq(crewJobs.videoId, videos.id))
     .leftJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -63,8 +103,13 @@ export default async function RoomPage({ params }: PageProps<"/studio/room/[dept
     .orderBy(desc(crewJobs.id))
     .limit(ROOM_JOB_LIMIT);
   const currentQcByVideo = new Map<number, VideoQc>();
-  for (const { job, qc } of jobs) {
-    if (job.role === "qc" && job.status === "done" && job.videoId && qc) currentQcByVideo.set(job.videoId, qc);
+  const currentMediaByVideo = new Map<number, RoomVideo>();
+  for (const { job, qc, meta, assets } of jobs) {
+    if (job.status !== "done" || !job.videoId) continue;
+    if (job.role === "qc" && qc) currentQcByVideo.set(job.videoId, qc);
+    if (job.role === "image-artist" || job.role === "seo" || job.role === "graphic") {
+      currentMediaByVideo.set(job.videoId, { videoId: job.videoId, meta, assets });
+    }
   }
 
   return (
@@ -84,6 +129,10 @@ export default async function RoomPage({ params }: PageProps<"/studio/room/[dept
           </article>
         );
       })}
+      {(dept === "production" || dept === "growth") && currentMediaByVideo.size > 0 && <section aria-labelledby="current-media" className="space-y-3">
+        <h2 id="current-media" className="font-semibold">Tư liệu của bản video hiện tại</h2>
+        {[...currentMediaByVideo.values()].map((video) => <RoomMediaPreview key={video.videoId} video={video} department={dept} />)}
+      </section>}
       {currentQcByVideo.size > 0 && <section aria-labelledby="current-qc" className="space-y-3">
         <h2 id="current-qc" className="font-semibold">QC của bản video hiện tại</h2>
         {[...currentQcByVideo].map(([videoId, qc]) => (

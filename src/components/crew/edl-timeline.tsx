@@ -11,7 +11,15 @@ export function EdlTimeline({ edl }: { edl: Edl }) {
           </li>
         ))}
       </ol>
-      <p className="text-muted">{edl.music.length} đoạn nhạc · {edl.sfx.length} hiệu ứng âm thanh</p>
+      {(edl.music.length > 0 || edl.sfx.length > 0) && (
+        <details>
+          <summary className="text-muted">{edl.music.length} đoạn nhạc · {edl.sfx.length} hiệu ứng âm thanh</summary>
+          <ul className="mt-1 max-h-48 space-y-1 overflow-auto">
+            {edl.music.map((music) => <li key={`music:${music.from}:${music.to}:${music.mood}`}>Nhạc · {music.from}–{music.to}s · {music.mood}</li>)}
+            {edl.sfx.map((effect) => <li key={`sfx:${effect.at}:${effect.type}:${effect.duration}`}>SFX · {effect.at}s · {effect.type} · {effect.duration}s</li>)}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }
