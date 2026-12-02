@@ -35,10 +35,10 @@ async function ProductionEpisodes({ searchParams }: Pick<PageProps<"/studio/pipe
       </form>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {rows.slice(0, PAGE_SIZE).map((episode) => (
-          <li key={episode.id}><Link href={`/videos/${episode.id}`} className="flex flex-wrap items-center justify-between gap-2 p-3 hover:bg-white/5">
+          <li key={episode.id} className="flex flex-wrap items-center justify-between gap-2 pr-3"><Link href={`/videos/${episode.id}`} className="flex flex-wrap items-center justify-between gap-2 p-3 hover:bg-white/5">
             <span><small className="block text-muted">{episode.seriesTitle} · #{episode.id}</small>{episode.chapterTitle}</span>
             <span className="text-sm">{episode.live ?? STATUS_LABEL[episode.status][0]} →</span>
-          </Link></li>
+          </Link><div className="flex gap-3 px-3 pb-2 text-sm text-cyan-300"><Link href={`/studio/pipeline/${episode.id}`}>Ma trận phân cảnh</Link><Link href={`/studio/edit/${episode.id}`}>Xưởng dựng phim</Link></div></li>
         ))}
       </ul>
       {rows.length === 0 && <p>Không tìm thấy video trên trang này.</p>}
