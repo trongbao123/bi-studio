@@ -37,6 +37,25 @@ export function terrainEngines(env: Record<string, string | undefined> = process
 }
 
 /** Ngân sách giây 3D cho một video. */
+type TerrainPlan = { shots: readonly Shot[]; places: ReadonlyMap<string, GeoPoint>; engines: readonly TerrainEngine[] };
+
+/** Check the directed terrain sequence before spending render time on other scenes. */
+export function validateTerrainPlan({ shots, places, engines }: TerrainPlan): void {
+  const terrain = shots.filter(shot => shot.kind === "terrain");
+  if (!terrain.length) return;
+  if (!engines.length) throw new Error("Storyboard cần cảnh địa hình 3D nhưng engine địa hình đang tắt.");
+  const seconds = terrain.reduce((total, shot) => total + Math.max(1, shot.end - shot.start), 0);
+  const budget = engines.reduce((total, engine) => total + (engine === "three" ? TERRAIN_THREE_MAX_SECONDS_PER_VIDEO : TERRAIN_MAX_SECONDS_PER_VIDEO), 0);
+  if (seconds > budget) throw new Error(`Storyboard cần ${Math.ceil(seconds)} giây địa hình 3D, vượt ngân sách ${budget} giây. Director cần chọn lại các chặng trọng tâm.`);
+  for (const shot of terrain) {
+    const names = shot.route ?? shot.places ?? [];
+    const points = names.map(name => places.get(name)).filter((point): point is GeoPoint => point !== undefined);
+    if (points.length !== names.length || new Set(points.map(point => `${point.lat},${point.lon}`)).size < 2) {
+      throw new Error(`Director cần xác minh tọa độ tuyến 3D ở giây ${shot.start.toFixed(1)}: ${names.join(" → ")}.`);
+    }
+  }
+}
+
 export type TerrainBudget = { take(seconds: number): boolean; finish(): void; used(): number; limit: number };
 
 /** Trần thời gian dựng (ms, mặc định không giới hạn) và đồng hồ (để test). */

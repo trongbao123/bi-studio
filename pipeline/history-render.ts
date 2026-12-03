@@ -29,7 +29,7 @@ import { artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, rend
 import { renderCardScene } from "./scene-card";
 import { gradeFilter, styleOverridesFor } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
-import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, type TerrainEngine } from "./scene-terrain";
+import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, validateTerrainPlan, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
 import { Tracker } from "./progress";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
@@ -421,6 +421,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.start("images", { long: shots.length });
 
   const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
+  if (!renderersOverride) validateTerrainPlan({ shots, places, engines: terrainEngines() });
   const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };
   const renderers = renderersOverride ?? realRenderers({ videoId, ...rendererContext, dir, log }, recorder, ctx);
   const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });

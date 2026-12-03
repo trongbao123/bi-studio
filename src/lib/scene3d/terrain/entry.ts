@@ -29,7 +29,7 @@ declare global {
   }
 }
 
-type Session = { built: TerrainScene; renderer: THREE.WebGLRenderer; output: HTMLCanvasElement; copy?: CanvasRenderingContext2D; size: { width: number; height: number } };
+type Session = { built: TerrainScene; renderer: THREE.WebGLRenderer; output: HTMLCanvasElement; routeCaption: HTMLCanvasElement; copy: CanvasRenderingContext2D; size: { width: number; height: number } };
 let session: Session | undefined;
 const probe = new Uint8Array(4);
 
@@ -47,6 +47,28 @@ async function loadTileHeights(url: string): Promise<Float32Array> {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(bitmap, 0, 0);
   return decodeTileHeights(ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data);
+}
+
+/** Keep the route endpoints visible while the camera follows the advancing line. */
+function makeRouteCaption(config: TerrainConfig, width: number) {
+  const canvas = document.createElement("canvas");
+  const fontSize = Math.round(width * 0.022);
+  const padding = Math.round(fontSize * 0.7);
+  const label = [config.route[0].name, config.route[config.route.length - 1].name].join("  →  ");
+  const font = `bold ${fontSize}px "${LABEL_FONT_FAMILY}", sans-serif`;
+  const painter = canvas.getContext("2d")!;
+  painter.font = font;
+  canvas.width = Math.min(Math.ceil(painter.measureText(label).width) + padding * 2, Math.round(width * 0.76));
+  canvas.height = fontSize + padding * 2;
+  painter.fillStyle = "rgba(24,31,27,0.86)";
+  painter.fillRect(0, 0, canvas.width, canvas.height);
+  painter.fillStyle = "#e2b963";
+  painter.fillRect(0, 0, Math.max(2, width / 450), canvas.height);
+  painter.font = font;
+  painter.textBaseline = "middle";
+  painter.fillStyle = "#fff4d9";
+  painter.fillText(label, padding, canvas.height / 2, canvas.width - padding * 2);
+  return canvas;
 }
 
 async function initTerrain(options: TerrainInitOptions) {
@@ -68,10 +90,10 @@ async function initTerrain(options: TerrainInitOptions) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: options.antialias ?? false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(1);
   renderer.setSize(options.width * ss, options.height * ss, false);
-  const output = ss === 1 ? canvas : Object.assign(document.createElement("canvas"), { width: options.width, height: options.height });
-  const copy = ss === 1 ? undefined : output.getContext("2d")!;
-  if (copy) copy.imageSmoothingQuality = "high";
-  session = { built, renderer, output, copy, size: { width: options.width, height: options.height } };
+  const output = Object.assign(document.createElement("canvas"), { width: options.width, height: options.height });
+  const copy = output.getContext("2d")!;
+  copy.imageSmoothingQuality = "high";
+  session = { built, renderer, output, copy, routeCaption: makeRouteCaption(config, options.width), size: { width: options.width, height: options.height } };
   const gl = renderer.getContext();
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
   return { totalFrames: built.totalFrames, renderer: String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "unknown") };
@@ -91,7 +113,8 @@ async function renderFrame(index: number): Promise<FrameTiming> {
   const t0 = performance.now();
   built.setFrame(index);
   renderer.render(built.scene, built.camera);
-  if (copy) copy.drawImage(renderer.domElement, 0, 0, size.width, size.height);
+  copy.drawImage(renderer.domElement, 0, 0, size.width, size.height);
+  copy.drawImage(session.routeCaption, Math.round(size.width * 0.035), Math.round(size.height * 0.055));
   // finish() không chặn trên SwiftShader — đọc 1 điểm ảnh mới buộc GPU giả lập vẽ xong, để đo đúng pha vẽ.
   const gl = renderer.getContext();
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probe);

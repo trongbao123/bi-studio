@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Shot } from "@/lib/story/storyboard";
-import { renderTerrainScene, stopAfterFailure, TERRAIN_MAX_SECONDS_PER_VIDEO, terrainBudget, terrainEngines, threeTerrainBudget, TERRAIN_THREE_BUILD_CAP_MS, TERRAIN_THREE_MAX_SECONDS_PER_VIDEO, type KaggleTerrainJob, type ThreeTerrainJob } from "./scene-terrain";
+import { validateTerrainPlan, renderTerrainScene, stopAfterFailure, TERRAIN_MAX_SECONDS_PER_VIDEO, terrainBudget, terrainEngines, threeTerrainBudget, TERRAIN_THREE_BUILD_CAP_MS, TERRAIN_THREE_MAX_SECONDS_PER_VIDEO, type KaggleTerrainJob, type ThreeTerrainJob } from "./scene-terrain";
 
 const places = new Map([
   ["Tam Điệp, Ninh Bình", { lat: 20.15, lon: 105.9 }],
@@ -17,6 +17,15 @@ describe("ngân sách địa hình 3D", () => {
     const budget = terrainBudget();
     expect(budget.take(TERRAIN_MAX_SECONDS_PER_VIDEO - 1)).toBe(true);
     expect(budget.take(5)).toBe(false);
+  });
+});
+
+describe("validateTerrainPlan", () => {
+  it("validates complete routes and enabled capacity before rendering", () => {
+    expect(() => validateTerrainPlan({ shots: [shot], places, engines: ["three"] })).not.toThrow();
+    expect(() => validateTerrainPlan({ shots: [shot], places, engines: [] })).toThrow(/đang tắt/);
+    expect(() => validateTerrainPlan({ shots: [{ ...shot, end: 601 }], places, engines: ["three"] })).toThrow(/601.*600/);
+    expect(() => validateTerrainPlan({ shots: [shot], places: new Map(), engines: ["three"] })).toThrow(/Tam Điệp/);
   });
 });
 

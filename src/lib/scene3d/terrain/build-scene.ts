@@ -254,16 +254,26 @@ function buildTerrainMesh({ config, texture, field, grid, frame, own }: TerrainM
   texture.anisotropy = 8;
   const material = own(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85, metalness: 0 }));
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uMetersPerUnit = { value: 1 / UNITS_PER_METER };
     shader.uniforms.uSunDir = { value: SUN_DIRECTION };
     shader.uniforms.uSea = { value: new THREE.Color(SEA_COLOR) };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vTerrainNormal;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTerrainNormal = normal;");
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTerrainNormal;\nvarying float vTerrainElevation;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTerrainNormal = normal; vTerrainElevation = position.y;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vTerrainNormal;\nuniform vec3 uSunDir;\nuniform vec3 uSea;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTerrainNormal;\nvarying float vTerrainElevation;\nuniform float uMetersPerUnit;\nuniform vec3 uSunDir;\nuniform vec3 uSea;")
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
+        float elevationM = max(0.0, vTerrainElevation * uMetersPerUnit);
+        float land = smoothstep(0.0, 0.08, diffuseColor.r - diffuseColor.b);
+        vec3 relief = mix(vec3(0.34, 0.48, 0.29), vec3(0.58, 0.38, 0.20), smoothstep(20.0, 500.0, elevationM));
+        relief = mix(relief, vec3(0.72, 0.64, 0.48), smoothstep(500.0, 1800.0, elevationM));
+        float contourLevel = elevationM / 50.0;
+        float distanceToContour = abs(fract(contourLevel + 0.5) - 0.5);
+        float lineWidth = max(fwidth(contourLevel), 0.006);
+        float contour = (1.0 - smoothstep(0.0, lineWidth, distanceToContour)) * smoothstep(15.0, 50.0, elevationM);
+        diffuseColor.rgb = mix(diffuseColor.rgb, relief * (1.0 - 0.24 * contour), land * 0.82);
         float terrainLight = dot(normalize(vTerrainNormal), uSunDir);
         diffuseColor.rgb *= mix(0.6, 1.2, smoothstep(-0.25, 0.85, terrainLight));
         vec2 beyond = max(max(-vMapUv, vMapUv - 1.0), 0.0);
