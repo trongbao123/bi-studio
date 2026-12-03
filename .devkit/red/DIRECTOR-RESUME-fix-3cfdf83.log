@@ -1,0 +1,42 @@
+task: DIRECTOR-RESUME
+sha: b0c564f45c32d567fd415245415b480f792d9c9e
+cmd: pnpm exec vitest run pipeline/director-checkpoint.test.ts
+exit: 1
+at: 2026-12-03T14:41:37Z
+---
+
+ RUN  v5.1.0 /private/tmp/director-resume-red
+
+ ❯ pipeline/director-checkpoint.test.ts (1 test | 1 failed) 6ms
+   × reuses the winning plan and its model until the director request changes 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  pipeline/director-checkpoint.test.ts > reuses the winning plan and its model until the director request changes
+AssertionError: promise resolved "{ scenes: [] }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "scenes": [],
+  }
+
+ ❯ pipeline/director-checkpoint.test.ts:29:110
+     27|   await checkpointDirector({ ...request, inputs: ["director", "QC revi…
+     28|   expect(generate).toHaveBeenCalledTimes(2);
+     29|   await expect(checkpointDirector({ ...request, inputs: ["empty"], gen…
+       |                                                                                                              ^
+     30|   expect(records.size).toBe(2);
+     31| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  21:41:36
+   Duration  283ms (import 77%, transform 20%, tests 2%, worker 1%)
+
