@@ -36,16 +36,17 @@ export async function geocodePlace(query: string, store: PlaceStore = dbPlaceSto
   const known = await store.read(query);
   if (known.found) return known.point;
   const params = new URLSearchParams({ q: query, format: "json", limit: "1" });
-  const point = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { headers: { "User-Agent": USER_AGENT } })
+  const point = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(10000) })
     .then(async (res) => {
-      if (!res.ok) return null;
+      if (!res.ok) throw new Error(`Nominatim HTTP ${res.status}`);
       const [first] = (await res.json()) as { lat: string; lon: string }[];
       return first ? { lat: Number(first.lat), lon: Number(first.lon) } : null;
     })
     .catch((e: unknown) => {
       console.warn(`⚠ Tra toạ độ "${query}" lỗi:`, e instanceof Error ? e.message : e);
-      return null;
+      return undefined;
     });
+  if (point === undefined) return null;
   await store.write(query, point);
   return point;
 }

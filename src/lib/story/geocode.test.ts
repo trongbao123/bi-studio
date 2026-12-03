@@ -41,6 +41,13 @@ describe("tra toạ độ địa danh", () => {
     expect(await geocodePlace("Tam Điệp", memoryStore())).toBeNull();
   });
 
+  it("thử lại khi Nominatim phục hồi sau HTTP 503", async () => {
+    const store = memoryStore();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(json(hit)));
+    expect(await geocodePlace("Tam Điệp", store)).toBeNull();
+    expect(await geocodePlace("Tam Điệp", store)).toEqual({ lat: 20.1234, lon: 105.9876 });
+  });
+
   it("tra nhiều địa danh thì chờ giữa các lượt, bỏ qua chỗ không tra được", async () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(json(hit)).mockResolvedValueOnce(json([])).mockResolvedValueOnce(json(hit));
     vi.stubGlobal("fetch", fetchSpy);
