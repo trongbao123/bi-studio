@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { parseStudioTaskId } from "@/lib/studio/task-state";
 import { CrewWorkflow } from "./crew-workflow";
 import { PROVIDERS, type Route } from "@/lib/ai/routing";
 import { Workforce } from "@/components/crew/workforce";
@@ -23,7 +24,8 @@ export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew
 async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "searchParams">) {
   const params = await searchParams;
   const showRoster = opensWorkforceMatrix(params);
-  const video = typeof params.video === "string" && /^\d+$/.test(params.video) ? Number(params.video) : undefined;
+  const video = parseStudioTaskId(params.video);
+  const invalidVideo = params.video !== undefined && video === undefined;
   const flowHref = video ? `/studio/crew?video=${video}` : "/studio/crew";
   const rosterHref = video ? `/studio/crew?view=roles&video=${video}` : "/studio/crew?view=roles";
   return <section className="min-w-0 space-y-3">
@@ -34,7 +36,14 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
         <Link aria-current={showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={rosterHref}>Nhân sự AI</Link>
       </nav>
     </header>
-    {showRoster ? <Roster searchParams={searchParams} /> : <CrewWorkflow videoId={video} />}
+    {showRoster && <Roster searchParams={searchParams} />}
+    {!showRoster && invalidVideo && (
+      <div role="status" className="space-y-2 rounded-lg border border-border p-5">
+        <p>Mã bản dựng không hợp lệ.</p>
+        <Link href="/studio/crew" className="text-sm underline">Chọn bản dựng khác</Link>
+      </div>
+     )}
+    {!showRoster && !invalidVideo && <CrewWorkflow videoId={video} />}
   </section>;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { taskStateOf, type TaskStateInput } from "./task-state";
+import { parseStudioTaskId, taskStateOf, type TaskStateInput } from "./task-state";
 
 const queued: TaskStateInput = {
   status: "queued", uploadStatus: "none", error: null, returning: false, currentAttempt: null,
@@ -25,5 +25,16 @@ describe("persisted task state", () => {
     expect(taskStateOf({ ...queued, status: "ready", uploadStatus: "uploading" })).toBe("RUNNING");
     expect(taskStateOf({ ...queued, status: "ready", uploadStatus: "failed" })).toBe("FAILED");
     expect(taskStateOf({ ...queued, status: "published" })).toBe("COMPLETED");
+  });
+});
+
+
+describe("video selection", () => {
+  it("accepts positive PostgreSQL integer IDs and rejects malformed deep links", () => {
+    expect(parseStudioTaskId("10000")).toBe(10000);
+    expect(parseStudioTaskId("2147483647")).toBe(2147483647);
+    for (const invalid of ["0", "2147483648", "9".repeat(400), "abc", ["1", "2"]]) {
+      expect(parseStudioTaskId(invalid)).toBeUndefined();
+    }
   });
 });
