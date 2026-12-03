@@ -199,7 +199,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   const renderAttempt = randomUUID();
   await db().update(videos).set({ meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || jsonb_build_object('historyRenderAttempt', ${renderAttempt}::text)`, status: "rendering", error: null, runUrl: runUrl() ?? null, progress: { steps: {} }, updatedAt: new Date() }).where(eq(videos.id, videoId));
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
-  const track = new Tracker(videoId);
+  const track = new Tracker(videoId, undefined, renderAttempt);
   try {
     return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
   } catch (e) {

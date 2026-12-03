@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import type { NodeId } from "@/lib/flow/model";
@@ -20,6 +20,7 @@ export class Tracker {
   constructor(
     private readonly videoId: number,
     initial?: VideoProgress,
+    private readonly historyRenderAttempt?: string,
   ) {
     this.p = initial ? structuredClone(initial) : { steps: {} };
     // Nhịp tim: bước dài không có tiến độ (ghép video ~30 phút) vẫn cập nhật updatedAt mỗi phút,
@@ -29,9 +30,15 @@ export class Tracker {
       db()
         .update(videos)
         .set({ updatedAt: new Date() })
-        .where(eq(videos.id, this.videoId))
+        .where(this.ownedVideo())
         .catch(() => {});
     }, HEARTBEAT_MS).unref();
+  }
+
+  private ownedVideo() {
+    const video = eq(videos.id, this.videoId);
+    if (!this.historyRenderAttempt) return video;
+    return and(video, sql`${videos.meta}->>'historyRenderAttempt' = ${this.historyRenderAttempt}`);
   }
 
   private step(id: NodeId): StepProgress {
@@ -125,7 +132,7 @@ export class Tracker {
     this.timer = null;
     const snapshot = structuredClone(this.p);
     this.writing = this.writing
-      .then(() => db().update(videos).set({ progress: snapshot, updatedAt: new Date() }).where(eq(videos.id, this.videoId)))
+      .then(() => db().update(videos).set({ progress: snapshot, updatedAt: new Date() }).where(this.ownedVideo()))
       .then(() => undefined)
       .catch((e) => console.warn("⚠ Không ghi được tiến độ:", e instanceof Error ? e.message : e));
     return this.writing;
