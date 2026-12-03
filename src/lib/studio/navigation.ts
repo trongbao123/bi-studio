@@ -41,7 +41,7 @@ export const WORKSPACE_GROUPS: StudioGroup[] = [
     { path: "/studio/monitor", label: "Live Monitor", icon: Activity },
     { path: "/studio/resources", label: "Chi phí & hạn mức", icon: Gauge },
     { path: "/studio/gpu", label: "Hạ tầng", icon: Cpu },
-    { path: "/studio/workflow", label: "Cấu hình nhân sự", icon: Settings2 },
+    { path: "/studio/workflow", label: "Quy trình và cấu hình", icon: Settings2 },
     { path: "/studio/lessons", label: "Kinh nghiệm AI", icon: NotebookPen },
     { path: "/settings/ai", label: "Cài đặt AI", icon: Sparkles },
   ] },

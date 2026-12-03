@@ -7,7 +7,7 @@ import { DEPARTMENT_LABEL, ROSTER } from "@/lib/crew/roster";
 import { PROVIDERS, type Route } from "@/lib/ai/routing";
 import { setWorkflowRole } from "./actions";
 
-type StaffDirectoryProps = { overrides: CrewOverrides; search: string };
+type StaffDirectoryProps = { overrides: CrewOverrides; search: string; videoId?: number };
 
 function fallbackLabel(route: Route): string {
   const provider = PROVIDERS.find(({ id }) => id === route.provider)?.label ?? route.provider;
@@ -18,7 +18,7 @@ function searchKey(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("đ", "d").trim();
 }
 
-export function StaffDirectory({ overrides, search }: StaffDirectoryProps) {
+export function StaffDirectory({ overrides, search, videoId }: StaffDirectoryProps) {
   const query = searchKey(search);
   const rows = ROSTER.map((role) => {
     const [first, ...fallbacks] = crewRoutes(role.id, overrides);
@@ -31,10 +31,11 @@ export function StaffDirectory({ overrides, search }: StaffDirectoryProps) {
 
   return <section aria-label="Danh sách nhân sự" className="staff-directory">
     <Form action="/studio/workflow" role="search" className="staff-search">
+      {videoId && <input type="hidden" name="video" value={videoId} />}
       <label htmlFor="staff-query">Tìm nhân sự</label>
       <input id="staff-query" name="q" type="search" defaultValue={search} placeholder="Vai trò, phòng ban hoặc model" />
       <button type="submit" className="btn-secondary">Tìm</button>
-      {search && <Link href="/studio/workflow">Xóa lọc</Link>}
+      {search && <Link href={videoId ? `/studio/workflow?video=${videoId}` : "/studio/workflow"}>Xóa lọc</Link>}
       <span role="status">{rows.length} / {ROSTER.length} vai trò</span>
     </Form>
     {!rows.length && <p className="p-4">Không tìm thấy nhân sự phù hợp.</p>}

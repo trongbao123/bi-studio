@@ -25,10 +25,10 @@ const THRESHOLD_FIELDS = [
 ] as const;
 
 async function WorkflowGraph({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
-  const { video } = await searchParams;
+  const { video, q } = await searchParams;
   const videoId = parseStudioTaskId(video);
   if (video !== undefined && videoId === undefined) return <p role="status">Mã bản dựng không hợp lệ.</p>;
-  return <CrewWorkflow videoId={videoId} pathname="/studio/workflow" />;
+  return <CrewWorkflow videoId={videoId} pathname="/studio/workflow" search={typeof q === "string" ? q : undefined} />;
 }
 
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
@@ -83,7 +83,7 @@ async function WorkflowConfiguration({ searchParams }: Pick<PageProps<"/studio/w
           </fieldset>
         </ActionForm>
       </details>
-      <StaffDirectory overrides={overrides} search={typeof params.q === "string" ? params.q : ""} />
+      <StaffDirectory videoId={parseStudioTaskId(params.video)} overrides={overrides} search={typeof params.q === "string" ? params.q : ""} />
     </>
   );
 }

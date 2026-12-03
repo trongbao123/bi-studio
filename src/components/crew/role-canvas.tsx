@@ -16,14 +16,14 @@ export default function RoleCanvas({ groups, renderRole }: RoleCanvasProps) {
   let top = 20;
   for (const [department, roles] of groups) {
     const groupId = "department-" + roles[0].department;
-    nodes.push({ id: groupId, type: "input", position: { x: 16, y: top }, sourcePosition: Position.Right,
+    nodes.push({ id: groupId, type: "input", position: { x: 16, y: top }, sourcePosition: Position.Bottom,
       data: { label: department }, style: { width: 150 } });
     roles.forEach((role, index) => {
-      nodes.push({ id: role.id, type: "output", position: { x: 246 + (index % 3) * 300, y: top + Math.floor(index / 3) * 224 },
-        targetPosition: Position.Left, data: { label: renderRole(role) }, style: { width: 260, textAlign: "left", padding: 12 } });
+      nodes.push({ id: role.id, type: "output", position: { x: 16 + (index % 3) * 300, y: top + 66 + Math.floor(index / 3) * 224 },
+        targetPosition: Position.Left, data: { label: <div className="nowheel max-h-44 overflow-y-auto">{renderRole(role)}</div> }, style: { width: 260, textAlign: "left", padding: 12 } });
       edges.push({ id: groupId + "-" + role.id, source: groupId, target: role.id, type: "smoothstep" });
     });
-    top += Math.ceil(roles.length / 3) * 224;
+    top += 66 + Math.ceil(roles.length / 3) * 224;
   }
   return <div aria-label="Sơ đồ nhân sự theo phòng ban" className="h-[65dvh] min-h-96 w-full overflow-hidden rounded-lg border border-border">
     <ReactFlow nodes={nodes} edges={edges} colorMode="dark" nodesDraggable={false} nodesConnectable={false}
