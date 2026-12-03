@@ -41,6 +41,22 @@ describe("ngân sách engine three", () => {
     expect(budget.take(1)).toBe(false);
   });
 
+  it("chỉ tính thời gian có cảnh địa hình đang dựng, kể cả khi các cảnh chạy song song", () => {
+    let time = 0;
+    const budget = terrainBudget(600, { wallMs: 100, now: () => time });
+    expect(budget.take(5)).toBe(true);
+    time = 20;
+    expect(budget.take(5)).toBe(true);
+    time = 50;
+    budget.finish();
+    time = 60;
+    budget.finish();
+    time = 900;
+    expect(budget.take(5)).toBe(true);
+    time = 941;
+    expect(budget.take(5)).toBe(false);
+  });
+
   it("quá trần 45 phút dựng thì từ chối dù còn giây", () => {
     let t = 0;
     const budget = terrainBudget(TERRAIN_THREE_MAX_SECONDS_PER_VIDEO, { wallMs: TERRAIN_THREE_BUILD_CAP_MS, now: () => t });

@@ -37,24 +37,30 @@ export function terrainEngines(env: Record<string, string | undefined> = process
 }
 
 /** Ngân sách giây 3D cho một video. */
-export type TerrainBudget = { take(seconds: number): boolean; used(): number; limit: number };
+export type TerrainBudget = { take(seconds: number): boolean; finish(): void; used(): number; limit: number };
 
 /** Trần thời gian dựng (ms, mặc định không giới hạn) và đồng hồ (để test). */
 export type TerrainBudgetClock = { wallMs?: number; now?: () => number };
 
-/**
- * Bộ đếm giây 3D đã dùng; `take` trả false khi vượt trần giây, hoặc (nếu có `wallMs`) khi đã dựng quá lâu kể từ lần `take` đầu.
- */
+/** Concurrent terrain renders share one build clock. Time spent exclusively on other scene types is excluded. */
 export function terrainBudget(limit = TERRAIN_MAX_SECONDS_PER_VIDEO, { wallMs = Infinity, now = Date.now }: TerrainBudgetClock = {}): TerrainBudget {
   let spent = 0;
-  let startedAt: number | undefined;
+  let activeRenders = 0;
+  let activeSince = 0;
+  let completedBuildMs = 0;
   return {
     take(seconds) {
-      startedAt ??= now();
-      if (now() - startedAt > wallMs) return false;
-      if (spent + seconds > limit) return false;
+      const current = now();
+      const activeMs = activeRenders ? current - activeSince : 0;
+      if (completedBuildMs + activeMs > wallMs || spent + seconds > limit) return false;
+      if (!activeRenders) activeSince = current;
+      activeRenders++;
       spent += seconds;
       return true;
+    },
+    finish() {
+      activeRenders--;
+      if (!activeRenders) completedBuildMs += now() - activeSince;
     },
     used: () => spent,
     limit,
@@ -152,6 +158,8 @@ export async function renderTerrainScene(run: TerrainRun): Promise<boolean> {
   } catch (e) {
     console.warn(`⚠ Cảnh 3D (${engine}) lỗi — lùi:`, e instanceof Error ? e.message : e);
     return false;
+  } finally {
+    budget.finish();
   }
 }
 

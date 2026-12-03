@@ -83,8 +83,8 @@ ${dossierText}
 Chia kịch bản thành các cảnh. Mỗi cảnh gồm 1–3 câu liền nhau; các cảnh phải PHỦ KÍN kịch bản, không chồng lấn, không bỏ câu nào.
 Bốn loại cảnh:
 - "map": bản đồ phẳng + lính giấy — dùng cho hành quân, vây hãm, đổi chủ lãnh thổ. Ghi "places" (địa danh xuất hiện), "route" (thứ tự đường đi nếu có), "battles" (địa danh nổ ra giao chiến).
-- "terrain": bản đồ địa hình 3D — chỉ 2–4 cảnh ĐẮT GIÁ nhất cả video (mở màn chiến dịch, trận quyết định). Cũng ghi "places"/"route"/"battles".
-- "card": thẻ chữ trên nền giấy cũ — mốc thời gian, con số gây sốc, câu trích sử liệu. Ghi "title" (ngắn, in hoa được) và "subtitle".
+- "terrain": bản đồ địa hình 3D — dùng ở các bước ngoặt mà địa hình giải thích diễn biến: vượt đèo, qua sông, tiến quân, chia hướng hoặc hợp vây. Với mỗi chặng chiến dịch mới, chọn cảnh ngay khi lời kể giới thiệu hướng tiến quân; ghi ít nhất hai địa danh có thật theo đúng thứ tự, đánh dấu điểm giao chiến. Chỉ lặp lại tuyến đường khi có diễn biến mới.
+- "card": thẻ chữ trên nền giấy cũ — mốc thời gian, con số gây sốc, câu trích sử liệu. Chỉ dùng khi người xem thực sự cần đọc mốc hoặc trích dẫn; kể hành động bằng hình thay vì liên tiếp cắt sang thẻ. Ghi "title" ngắn và "subtitle".
 - "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
   "artPrompt" BẮT BUỘC: (1) nêu đúng CHỦ THỂ của câu (câu nói voi giẫm → phải có voi chiến; câu nói qua sông → phải có sông/thuyền; câu nói đồn luỹ → phải có đồn); (2) nêu rõ dân tộc/phe và thời đại của người trong tranh theo ĐỀ TÀI (vd "Tây Sơn soldiers in brown tunics and conical hats", "Qing dynasty soldiers in red-trimmed jackets and queue hair") — TUYỆT ĐỐI không để mặc định trang phục châu Âu (mũ morion, mũ lông vũ, giáp ngực châu Âu) trừ khi đề tài là châu Âu.
 Địa danh trong "places"/"route"/"battles" ghi TÊN TIẾNG VIỆT KÈM TỈNH/NƯỚC để tra toạ độ ("Tam Điệp, Ninh Bình", "Waterloo, Bỉ").
