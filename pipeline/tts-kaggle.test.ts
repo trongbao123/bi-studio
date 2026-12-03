@@ -174,6 +174,14 @@ describe("finishKaggleTts", () => {
     expect(JSON.parse(await readFile(path.join(dir, "kaggle-tts.json"), "utf8")).state).toBe("done");
   });
 
+  it("thử lại đúng một lần trên GPU khi Kaggle hủy trước khi trả audio", async () => {
+    kaggle.waitKernel.mockResolvedValue({ phase: "failed", message: "cancelAcknowledged", cancelled: true });
+    kaggle.kernelOutput.mockResolvedValue({ files: [], log: "" });
+    const result = await prefetchKaggleTts(request(), "kaggle").join();
+    expect(kaggle.pushKernel).toHaveBeenCalledTimes(2);
+    expect(result?.reason).toContain("cancelAcknowledged");
+  });
+
   it("kernel chết dở: lấy đoạn đã xong, báo thiếu đoạn còn lại, không ném", async () => {
     const session = (await startKaggleTts(request()))!;
     kaggle.waitKernel.mockResolvedValue({ phase: "failed", message: "OOM" });

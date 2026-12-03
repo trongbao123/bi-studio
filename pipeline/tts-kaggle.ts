@@ -65,7 +65,7 @@ export type KaggleTtsSession = {
   attempts: number;
 };
 
-export type KaggleTtsOutcome = { alignmentDownloaded?: boolean; downloaded: number; requested: number; gpuSeconds: number; reason: string | null };
+export type KaggleTtsOutcome = { cancelled?: boolean; alignmentDownloaded?: boolean; downloaded: number; requested: number; gpuSeconds: number; reason: string | null };
 
 /** Giọng + nơi đọc: đủ để tính đúng các đoạn narrate() sẽ đọc. */
 export type KaggleTtsRequest = {
@@ -315,7 +315,7 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
     const missing = session.indices.length - downloaded;
     const kernelNote = waited.phase === "failed" ? ` (kernel lỗi${waited.message ? `: ${waited.message.slice(0, 100)}` : ""})` : "";
     const ttsOutcome = outcome(downloaded, gpuSeconds, missing ? `${missing}/${session.indices.length} đoạn thiếu${kernelNote}` : null);
-    return alignmentDownloaded ? { ...ttsOutcome, alignmentDownloaded } : ttsOutcome;
+    return { ...ttsOutcome, ...(alignmentDownloaded && { alignmentDownloaded }), ...(waited.cancelled && { cancelled: true }) };
   } catch (e) {
     return outcome(0, 0, `lỗi Kaggle: ${errorText(e)}`);
   }
@@ -338,7 +338,16 @@ export function prefetchKaggleTts(request: Omit<KaggleTtsRequest, "gpu">, host: 
   const join = () =>
     (joined ??= started.then(async (session) => {
       if (!session) return null;
-      const outcome = await finishKaggleTts({ ...full, session });
+      console.log(`  TTS Kaggle: ${session.kernelUrl}`);
+      let outcome = await finishKaggleTts({ ...full, session });
+      if (full.gpu && outcome.cancelled && outcome.downloaded === 0 && session.attempts < MAX_ATTEMPTS) {
+        console.warn(`  Kaggle đã hủy ${session.kernelSlug} trước khi trả audio; thử lại trên GPU.`);
+        const retry = await startKaggleTts(full);
+        if (retry) {
+          console.log(`  TTS Kaggle: ${retry.kernelUrl}`);
+          outcome = await finishKaggleTts({ ...full, session: retry });
+        }
+      }
       const note = outcome.reason ? ` — ${outcome.reason}; phần thiếu đọc local` : "";
       console.log(`  TTS Kaggle: ${outcome.downloaded}/${outcome.requested} đoạn về${note} · ${(outcome.gpuSeconds / SECONDS_PER_MINUTE).toFixed(1)} phút kernel`);
       return outcome;

@@ -140,9 +140,9 @@ export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promis
 }
 
 /** Read the kernel phase and optional failure message. */
-export async function kernelState(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<{ phase: KernelPhase; message: string }> {
+export async function kernelState(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<{ phase: KernelPhase; message: string; cancelled: boolean }> {
   const s = await api<{ status: string; failureMessage?: string }>(auth, `kernels/status?userName=${auth.username}&kernelSlug=${slug}`, { signal });
-  return { phase: kernelPhase(s.status), message: s.failureMessage ?? "" };
+  return { phase: kernelPhase(s.status), message: s.failureMessage || s.status, cancelled: /cancel/i.test(s.status) };
 }
 
 type KernelOutput = { files: { fileName: string; url: string }[]; log: string };
@@ -174,7 +174,7 @@ export async function downloadTo(url: string, file: string, o: { bytes?: number 
   }
 }
 
-export type WaitKernelResult = { phase: KernelPhase | "timeout"; message: string };
+export type WaitKernelResult = { phase: KernelPhase | "timeout"; message: string; cancelled?: boolean };
 
 export type WaitKernelOptions = { deadline: number; pollMs?: number; onPhase?: (phase: KernelPhase) => void };
 
@@ -182,10 +182,10 @@ export type WaitKernelOptions = { deadline: number; pollMs?: number; onPhase?: (
 export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOptions): Promise<WaitKernelResult> {
   let last: KernelPhase | null = null;
   while (Date.now() < o.deadline) {
-    const { phase, message } = await kernelState(auth, slug).catch(() => ({ phase: "queued" as KernelPhase, message: "" }));
+    const { phase, message, cancelled } = await kernelState(auth, slug).catch(() => ({ phase: "queued" as KernelPhase, message: "", cancelled: false }));
     if (phase !== last) o.onPhase?.(phase);
     last = phase;
-    if (phase === "done" || phase === "failed") return { phase, message };
+    if (phase === "done" || phase === "failed") return { phase, message, cancelled };
     await sleep(o.pollMs ?? POLL_MS);
   }
   return { phase: "timeout", message: "" };
