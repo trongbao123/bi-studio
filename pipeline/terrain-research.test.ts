@@ -27,3 +27,14 @@ it("reports every unresolved scene before stopping the render", async () => {
     expect.stringContaining("12.0s chưa có hai điểm liên tiếp: C → D"),
   ] });
 });
+
+it("returns the blocked scene to direction as a geographic overview without inventing a march or battle", async () => {
+  const { reviseTerrainOverview } = await import("./terrain-research");
+  const shot: Shot = { kind: "terrain", from: 526, to: 528, start: 1342, end: 1346, camera: "pan", sfx: [], route: ["Nguyệt Quyết, Thanh Liêm, Hà Nam", "Nhật Tảo, Duy Tiên, Hà Nam"], battles: ["Nhật Tảo, Duy Tiên, Hà Nam"] };
+  const points = new Map();
+  const revision = reviseTerrainOverview(shot, points);
+  expect(revision).toMatchObject({ terrainOverview: true, start: 1342, end: 1346, battles: [], camera: "push" });
+  expect(revision?.route).toHaveLength(1);
+  expect(points.size).toBe(1);
+  expect(reviseTerrainOverview({ ...shot, route: ["Unknown"] }, points)).toBeUndefined();
+});
