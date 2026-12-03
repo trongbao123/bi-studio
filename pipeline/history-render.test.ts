@@ -14,7 +14,7 @@ import { runQcAndRevise as mockedRunQcAndRevise } from "./crew/revision";
 import { notify as mockedNotify } from "@/lib/notify";
 import { runHistoryFilmEditor } from "./history-transitions";
 import { ffmpeg } from "./ffmpeg";
-import { uploadAsset } from "./release";
+import { ensureRelease, uploadAsset } from "./release";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 
 vi.mock("./crew/pre-render", async (load) => ({
@@ -34,7 +34,13 @@ const { FAKE_SHOTS } = vi.hoisted(() => ({
 
 // Dàn dựng buildHistoryVideo cần nhiều module I/O thật (DB, ffmpeg, Commons, Kaggle) — giả hết để test chỉ còn lại
 // đúng phần crew_jobs (vai nào start/done khi nào), không chạy ffmpeg/DB thật.
-vi.mock("@/db", () => ({ db: () => ({ update: () => ({ set: () => ({ where: async () => undefined }) }) }) }));
+const historyDb = vi.hoisted(() => ({
+  priorAssetId: 11 as number | null, canonicalUpdateWon: true,
+}));
+vi.mock("@/db", () => ({ db: () => ({
+  select: () => ({ from: () => ({ where: async () => [{ assets: { "long.mp4": historyDb.priorAssetId } }] }) }),
+  update: () => ({ set: () => ({ where: () => ({ returning: async () => historyDb.canonicalUpdateWon ? [{ id: 7 }] : [] }) }) }),
+}) }));
 vi.mock("./release", () => ({
   ensureRelease: vi.fn(async () => 1),
   uploadAsset: vi.fn(async () => 33),
@@ -387,6 +393,28 @@ it("Colorist dùng lại ảnh tư liệu và ghi công của chính cảnh đã
   expect(findArt).toHaveBeenCalledTimes(1);
   expect(render.art).toHaveBeenLastCalledWith(expect.objectContaining({ art: original, grade: "night" }));
   expect(result.images).toEqual([original]);
+});
+
+it("rebuilds under an immutable asset name and preserves the previous release", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "history-rebuild-"));
+  const { recorder } = fakeRecorder();
+  await buildHistoryVideo({
+    videoId: 7, chapter: historyChapter, dir, track: new Tracker(7), recorder, renderers: renderers(),
+  });
+  expect(ensureRelease).toHaveBeenCalledWith(7, false);
+  expect(uploadAsset).toHaveBeenCalledWith(7, 1, expect.any(String), expect.stringMatching(/^owner-revision-[0-9a-f-]+\.mp4$/));
+});
+
+it("refuses to promote an upload when another run has replaced the source", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "history-rebuild-race-"));
+  historyDb.canonicalUpdateWon = false;
+  try {
+    await expect(buildHistoryVideo({
+      videoId: 7, chapter: historyChapter, dir, track: new Tracker(7), recorder: fakeRecorder().recorder, renderers: renderers(),
+    })).rejects.toThrow("đã đổi");
+  } finally {
+    historyDb.canonicalUpdateWon = true;
+  }
 });
 
 it("fails history finalization when the long upload returns no asset ID", async () => {

@@ -1,10 +1,11 @@
 // Ghép hậu kỳ + vòng sửa QC (spec §8.3) cho video lịch sử — tách khỏi `history-render.ts` (vượt ngưỡng 400
 // dòng khi thêm vòng sửa Task 11): `assembleHistoryVideo` là bước cuối `buildHistoryVideo` gọi SAU khi mọi cảnh
 // đã dựng — ghép, soát QC máy + QC AI, vá EDL + dựng lại đúng shot lỗi (`runQcAndRevise`), rồi cất vào release.
+import { randomUUID } from "node:crypto";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { videos, type VideoMeta, type VideoQc } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
@@ -16,7 +17,7 @@ import { publishPolicy } from "@/lib/crew/publish-policy";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
-import type { CrewJobCtx, CrewRecorder } from "./crew";
+import { runUrl, type CrewJobCtx, type CrewRecorder } from "./crew";
 import { qcCoverageWarning, qcDecisionStatus, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, videoQcFromRevision, type RedrawFn, type RerenderFn } from "./crew/revision";
 import { dedupeArtImages } from "./history-meta";
@@ -57,23 +58,33 @@ export type KeepVideoInput = { videoId: number; file: string; seconds: number; p
  * QC giữ lại thì chốt held. Video đạt QC giữ trạng thái dựng đến khi hoàn tất ghi công và ảnh bìa.
  */
 async function keepVideo({ videoId, file, seconds, problems, decision, qc, credits }: KeepVideoInput) {
-  const releaseId = await ensureRelease(videoId, true);
-  const assetId = await uploadAsset(videoId, releaseId, file, "long.mp4");
+  const [video] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
+  if (!video) throw new Error(`Không có video #${videoId}.`);
+  const priorAssetId = video.assets["long.mp4"];
+  const releaseId = await ensureRelease(videoId, false);
+  const exportName = `owner-revision-${randomUUID()}.mp4`;
+  const assetId = await uploadAsset(videoId, releaseId, file, exportName);
   if (!assetId) throw new Error("Chưa lưu được long.mp4 lên release.");
   const status = qcDecisionStatus(decision);
   const pending = status !== "held";
   const finishMeta = { historyCredits: credits, historyFinishPending: pending };
-  await db()
+  const [promoted] = await db()
     .update(videos)
     .set({
       status: pending ? "rendering" : status,
-      meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
+      assets: sql`(${videos.assets} - 'short.mp4' - 'thumbnail.jpg' - 'thumb-a.jpg' - 'thumb-b.jpg' - 'thumb-c.jpg') || jsonb_build_object('long.mp4', ${assetId}::bigint)`,
+      meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'shortQc' - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
       durationSec: Math.round(seconds),
       error: problems.length ? problems.join("\n").slice(0, 2000) : null,
       qc: bindExportQc({ qc, assetId, timing: { kind: "export" } }),
       updatedAt: new Date(),
     })
-    .where(eq(videos.id, videoId));
+    .where(and(
+      eq(videos.id, videoId), eq(videos.status, "rendering"),
+      sql`${videos.runUrl} is not distinct from ${runUrl() ?? null}::text`,
+      sql`${videos.assets}->>'long.mp4' is not distinct from ${priorAssetId ? String(priorAssetId) : null}::text`,
+    )).returning({ id: videos.id });
+  if (!promoted) throw new Error("Bản xuất hoặc lượt dựng đã đổi trong lúc lưu kết quả QC.");
   return { assetId, releaseId };
 }
 

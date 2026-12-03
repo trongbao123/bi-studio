@@ -1452,6 +1452,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   else if (await studioAiPaused()) return;
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
+  if (v.meta?.compilation) return (await import("./compile")).holdCompilationForRework(videoId);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   // Video lịch sử có đường dựng riêng (bản đồ, địa hình 3D three.js, tranh tư liệu, giọng VieNeu Thanh Bình). Nút "Render lại"
