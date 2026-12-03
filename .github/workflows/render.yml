@@ -1,41 +1,27 @@
-name: Kaggle TTS diagnosis
+name: Recover narration on Kaggle
 on: workflow_dispatch
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  inspect:
+  narration:
     runs-on: ubuntu-latest
+    timeout-minutes: 95
     steps:
-      - name: Read TTS kernel error signatures
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: pnpm exec tsx scripts/recover-10000-tts.mts
         env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-        run: |
-          python - <<'PY'
-          import datetime, json, os, re, urllib.parse, urllib.request
-          def get(route, **params):
-              url = "https://www.kaggle.com/api/v1/kernels/" + route + "?" + urllib.parse.urlencode(params)
-              req = urllib.request.Request(url, headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]})
-              return json.load(urllib.request.urlopen(req, timeout=30))
-          owner = os.environ["KAGGLE_USERNAME"]
-          rows = get("list",user=owner,sortBy="dateRun",pageSize=100)
-          for row in rows:
-              slug = row["ref"].split("/")[-1]
-              if not slug.startswith("mts-tts-run-"): continue
-              stamp = datetime.datetime.fromtimestamp(int(slug.split("-")[-1],36)/1000,datetime.timezone.utc)
-              if stamp.strftime("%Y-%m-%dT%H") != "2026-12-03T03": continue
-              print(slug, stamp)
-              out = get("output",userName=owner,kernelSlug=slug)
-              raw = out.get("logNullable") or out.get("log") or ""
-              try: raw = "".join(line["data"] for line in json.loads(raw))
-              except (ValueError,TypeError): pass
-              for line in raw.splitlines():
-                  if re.search(r'(Error:|Exception:|MTS_NO_|MTS_TTS|GPU:|ImportError|ModuleNotFound|CalledProcessError|File ".+\.py", line|timed out|Killed|Disk quota)', line):
-                      print(re.sub(r'https?://\S+', '[URL]', line)[:350])
-              print("status", get("status",userName=owner,kernelSlug=slug))
-              print("output fields", list(out), "log length", len(raw))
-              for line in raw.splitlines()[-22:]:
-                  print(re.sub(r'https?://\S+', '[URL]',line)[:450])
-              print("output files",len(out.get("files",[])))
-              break
-          else: raise SystemExit("No matching TTS kernel found")
-          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: narration-10000-kaggle
+          path: recovered/**/*.wav
+          if-no-files-found: error
+          retention-days: 7
