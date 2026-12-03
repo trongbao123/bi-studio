@@ -3,10 +3,7 @@
  * thuần (không I/O) — ngưỡng QC đọc từ `app_settings["qc_thresholds"]` qua `loadQcThresholds` riêng, theo đúng
  * cách `overrides.ts` đọc `crew_overrides`, để caller tự truyền ngưỡng vào `decide` khi cần.
  *
- * Chính sách `auto` = hành vi tự đăng hiện có (`pipeline/youtube.ts` `autoPublishEligible`), nghĩa là KHÔNG có
- * hàng chờ duyệt: điểm chưa chấm xong (score null/coverage chưa đầy) vẫn tự đăng, giống hệ thống cũ. `hybrid` và
- * `approve` thì luôn chờ duyệt khi chưa ai (AI) xem đủ. Băng điểm tự nó (≥pass/sửa nhẹ/vòng sửa/reject) giống
- * nhau giữa 3 chính sách, chỉ khác bước cuối (publish hay approval) khi đạt ngưỡng.
+ * Chính sách đăng chỉ áp dụng sau khi bản dựng qua kiểm tra kỹ thuật và QC AI.
  */
 
 import { eq } from "drizzle-orm";
@@ -136,52 +133,19 @@ export type QcDecisionInput = {
   score: number | null;
   aiCoverage: number;
   machinePass: boolean;
+  hasMajorIssue?: boolean;
   round: number;
   policy: PublishPolicy;
   thresholds?: QcThresholds;
 };
 
-/** Hết vòng sửa tối đa thì giữ lại thay vì sửa tiếp (§8.3 bước 4). */
-function pastMaxRevisionRounds(round: number): boolean {
-  return round >= MAX_REVISION_ROUNDS;
-}
-
-/** Điểm đạt ngưỡng `pass`: `auto`/`hybrid` tự đăng ngay, `approve` luôn qua hàng chờ duyệt dù điểm cao. */
-function decideAtPassThreshold(policy: PublishPolicy): QcDecision {
-  return policy === "approve" ? "approval" : "publish";
-}
-
-/**
- * Điểm ở dải sửa nhẹ (`light`–`pass`): vòng đầu luôn `light_fix` (tự sửa lỗi major một lượt — vòng này TÍNH vào
- * số vòng sửa, Task 11 tăng `round` sau `light_fix` giống sau `revise`); từ vòng sau, `auto` tự đăng (không có
- * hàng chờ duyệt), còn `hybrid`/`approve` chờ duyệt.
- */
-function decideAtLightThreshold(policy: PublishPolicy, round: number): QcDecision {
-  if (round < 1) return "light_fix";
-  return policy === "auto" ? "publish" : "approval";
-}
-
-/**
- * Chưa ai (QC AI) xem video — bị skip hết hoặc coverage chưa đầy: `auto` vẫn tự đăng như hành vi hiện tại (chính
- * sách `auto` không có hàng chờ duyệt, §8.4 chỉ ghi "chờ duyệt" cho `hybrid`); `hybrid`/`approve` chờ duyệt, không
- * tự đăng khi chưa ai xem.
- */
-function decideNotFullyReviewed(policy: PublishPolicy): QcDecision {
-  return policy === "auto" ? "publish" : "approval";
-}
-
-/**
- * Quyết định đăng cho một video đã QC (§8.4): QC máy trượt luôn vào vòng sửa/giữ lại bất kể điểm AI (policy
- * không ảnh hưởng nhánh này); chưa ai xem đủ hoặc QC máy qua nhưng QC AI đạt ngưỡng/sửa nhẹ/vòng sửa/loại theo
- * bảng ngưỡng × chính sách (`decideNotFullyReviewed`, `decideAtPassThreshold`, `decideAtLightThreshold`).
- * `reject` là trạng thái cuối cho vòng hiện tại — Task 11/12 ánh xạ nó thành trạng thái dừng + cảnh báo.
- */
+/** Chỉ bản dựng đã được xem đủ và đạt chuẩn mới chuyển sang bước xuất bản. */
 export function decide(qc: QcDecisionInput): QcDecision {
   const thresholds = qc.thresholds ?? DEFAULT_QC_THRESHOLDS;
-  if (!qc.machinePass) return pastMaxRevisionRounds(qc.round) ? "held" : "revise";
-  if (qc.score === null || qc.aiCoverage < FULL_AI_COVERAGE) return decideNotFullyReviewed(qc.policy);
-  if (qc.score >= thresholds.pass) return decideAtPassThreshold(qc.policy);
-  if (qc.score >= thresholds.light) return decideAtLightThreshold(qc.policy, qc.round);
-  if (qc.score >= thresholds.revise) return pastMaxRevisionRounds(qc.round) ? "held" : "revise";
-  return "reject";
+  const repair = qc.round >= MAX_REVISION_ROUNDS ? "held" : "revise";
+  if (!qc.machinePass || qc.hasMajorIssue) return repair;
+  if (qc.aiCoverage !== FULL_AI_COVERAGE || qc.score === null || !Number.isFinite(qc.score)) return "held";
+  if (qc.score >= thresholds.pass) return qc.policy === "approve" ? "approval" : "publish";
+  if (qc.score >= thresholds.light && qc.round === 0) return "light_fix";
+  return repair;
 }
