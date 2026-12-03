@@ -135,13 +135,8 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
           {visible.length > 0 && controls.view === "table" && <WorkforceTable groups={groups} collapsed={collapsedDepartments}
             selectedRole={selectedRole} onToggle={toggleDepartment} roleLink={roleLink} selectionBox={selectionBox} />}
           {visible.length > 0 && controls.view === "cards" && (
-            <RoleCanvas groups={groups} renderRole={(row) => <div className="space-y-2 text-sm">
-                <div className="flex items-start justify-between gap-2"><RoleName row={row} href={roleLink(row)} current={selectedRole === row.id} />{selectionBox(row)}</div>
-                <Worker row={row} />
-                <CurrentWork row={row} />
-                <p className="border-t border-border pt-2 text-xs text-muted">{row.jobs7d} lượt · {successLabel(row)} thành công · {durationLabel(row.averageSeconds)} TB</p>
-                <p className="text-xs text-muted">{row.queued ?? 0} chờ chạy · {row.failed7d ?? 0} lỗi trong 7 ngày</p>
-              </div>} />
+            <RoleCanvas key={[controls.search, controls.status, controls.sort].join("|")} groups={groups} renderRole={(row) =>
+              <CanvasRole row={row} href={roleLink(row)} current={selectedRole === row.id} checkbox={selectionBox(row)} />} />
           )}
           {controls.view === "org" && groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             {[...groups].map(([department, roles]) => <li key={department} className="rounded-md border border-border bg-surface-1 p-3">
@@ -319,6 +314,22 @@ function LiveRunList({ runs, truncated, roles, query, selectedRole, selectedRun 
       })}
     </ul>
     {truncated && <Link href="/studio/tasks" className="block border-t border-border px-3 py-2 text-xs text-accent-2 hover:underline">Xem toàn bộ công việc</Link>}
+  </div>;
+}
+
+type CanvasRoleProps = { row: WorkforceRow; href: string; current: boolean; checkbox: ReactNode };
+
+function CanvasRole({ row, href, current, checkbox }: CanvasRoleProps) {
+  const detail = row.currentJob?.title ?? row.primaryAi;
+  return <div className="flex items-start gap-2">
+    <Link href={href} prefetch={false} scroll={false} aria-current={current ? "true" : undefined}
+      className="min-w-0 flex-1 rounded text-left hover:text-cyan-200 focus-visible:outline-2 aria-current:text-cyan-300">
+      <strong className="block truncate text-sm">{row.title}</strong>
+      <span className={row.active ? "text-cyan-300" : "text-muted"}>{row.active ? "Đang chạy" : "Rảnh"}</span>
+      {row.issue && <span className="ml-2 text-amber-300">Cần kiểm tra</span>}
+      <span className="mt-1 block truncate text-xs text-muted" title={detail}>{detail}</span>
+    </Link>
+    {checkbox}
   </div>;
 }
 

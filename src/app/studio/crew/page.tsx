@@ -83,7 +83,7 @@ async function Roster({ searchParams }: { searchParams: PageProps<"/studio/crew"
     };
   });
   const explicitRole = typeof params.role === "string" && isCrewRoleId(params.role) ? params.role : undefined;
-  const defaultRun = params.panel === "closed" || explicitRole ? undefined : defaultWorkforceRun(rows);
+  const defaultRun = params.view === "cards" || params.panel === "closed" || explicitRole ? undefined : defaultWorkforceRun(rows);
   const selectedRole = explicitRole ?? defaultRun?.roleId;
   const bottleneck = longestRole ? rows.find(({ id }) => id === longestRole) : undefined;
   const bottleneckSeconds = longestRole ? weeklyByRole.get(longestRole)?.totalSeconds : undefined;
