@@ -134,6 +134,7 @@ export type QcDecisionInput = {
   aiCoverage: number;
   machinePass: boolean;
   hasMajorIssue?: boolean;
+  editorialStatus?: "passed" | "repair" | "review";
   round: number;
   policy: PublishPolicy;
   thresholds?: QcThresholds;
@@ -143,7 +144,8 @@ export type QcDecisionInput = {
 export function decide(qc: QcDecisionInput): QcDecision {
   const thresholds = qc.thresholds ?? DEFAULT_QC_THRESHOLDS;
   const repair = qc.round >= MAX_REVISION_ROUNDS ? "held" : "revise";
-  if (!qc.machinePass || qc.hasMajorIssue) return repair;
+  if (!qc.machinePass || qc.hasMajorIssue || qc.editorialStatus === "repair") return repair;
+  if (qc.editorialStatus === "review") return "held";
   if (qc.aiCoverage !== FULL_AI_COVERAGE || qc.score === null || !Number.isFinite(qc.score)) return "held";
   if (qc.score >= thresholds.pass) return qc.policy === "approve" ? "approval" : "publish";
   if (qc.score >= thresholds.light && qc.round === 0) return "light_fix";

@@ -1,5 +1,5 @@
 // QC chấm bản proxy theo cửa sổ qua Gemini CLI bằng tài khoản Google đã cấu hình.
-import { QC_CRITERIA, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
+import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import { loadSecrets } from "@/lib/secrets";
 import { CliProvider, extractJson, geminiCliConfigured } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
@@ -55,9 +55,9 @@ function buildReviewPrompt(context: string, window: QcWindow): string {
 const SCORE_MIN = 0;
 const SCORE_MAX = 100;
 
-const REQUIRED_EDITORIAL_SCORES: readonly QcCriterion[] = ["visualMatch", "pacing", "retentionRisk"];
 const CRITERIA_SET = new Set<string>(QC_CRITERIA);
 
+/** Triggers the fallback reviewer when a window report cannot support a release decision. */
 export class QcShapeError extends Error {}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -66,7 +66,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function scoreOf(scores: Record<string, unknown>, criterion: QcCriterion): number | null {
   const value = scores[criterion];
-  if (value == null && !REQUIRED_EDITORIAL_SCORES.includes(criterion)) return null;
+  if (value == null && !REQUIRED_EDITORIAL_SCORES.some(required => required === criterion)) return null;
   if (typeof value !== "number" || !Number.isFinite(value) || value < SCORE_MIN || value > SCORE_MAX) {
     throw new QcShapeError(`Thiếu điểm hợp lệ cho tiêu chí QC ${criterion}.`);
   }

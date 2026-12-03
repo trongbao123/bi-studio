@@ -104,10 +104,35 @@ describe("runQcAndRevise", () => {
 
     const result = await runQcAndRevise(baseInput({ deps, rerender, recorder }));
 
-    expect(result).toEqual({ file: "v1.mp4", decision: "publish", score: 92, byCriterion: expect.any(Object), machinePass: true, aiCoverage: 1, rounds: 1, issues: [], machineProblems: [] });
+    expect(result).toEqual({ file: "v1.mp4", decision: "publish", score: 92, editorialFloor: 92, byCriterion: expect.any(Object), machinePass: true, aiCoverage: 1, rounds: 1, issues: [], machineProblems: [] });
     expect(rerender).toHaveBeenCalledTimes(1);
     expect(started.filter((s) => s.role === "qc").map((s) => s.attempt)).toEqual([1, 2]);
     expect(started.filter((s) => s.role === "film-editor").map((s) => s.attempt)).toEqual([1]);
+  });
+
+  it.each([false, true])("một cửa sổ thiếu chuẩn nhịp dựng dù điểm toàn phim cao, có lỗi định vị: %s", async (located) => {
+    const pacingIssue = issue(52, 58, { severity: "minor", criterion: "pacing" });
+    const weakWindow = verdict(100, located ? [pacingIssue] : []);
+    weakWindow.scores.pacing = 65;
+    const deps: RunQcAndReviseDeps = {
+      machineQc: vi.fn(async () => machine(100)),
+      reviewWindow: vi.fn(async (window, file) => window.from === 0 && file === "v0.mp4" ? weakWindow : verdict(100)),
+      patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+    };
+    const rerender = vi.fn(async () => "v1.mp4");
+    const result = await runQcAndRevise(baseInput({ seconds: 1200, deps, rerender }));
+    expect(result.score).toBeGreaterThan(90);
+    if (located) {
+      expect(result.decision).toBe("publish");
+      expect(result.editorialFloor).toBe(100);
+      expect(rerender).toHaveBeenCalledWith([SHOT_A.id], expect.anything());
+    } else {
+      expect(result.decision).toBe("held");
+      expect(result.editorialFloor).toBe(65);
+      expect(result.errorReason).toContain("pacing");
+      expect(result.issues).toEqual([]);
+      expect(rerender).not.toHaveBeenCalled();
+    }
   });
 
   it("trả lỗi QC máy về đúng cảnh dù AI chấm cao, rồi giữ bản đã sửa", async () => {

@@ -25,6 +25,7 @@ export const videoStatus = pgEnum("video_status", ["queued", "rendering", "ready
  * tại vòng sửa CUỐI, đủ để Studio hiện điểm/tiêu chí/lỗi mà không cần đọc lại `crew_jobs`. */
 export type VideoQc = {
   machinePass?: boolean;
+  editorialFloor?: number;
   sourceAssetId?: number;
   issueTimebase?: "export";
   score: number | null;

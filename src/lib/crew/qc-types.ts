@@ -29,6 +29,9 @@ export type QcIssue = {
 /** Mọi id tiêu chí QC, theo đúng thứ tự khai báo trong `QcCriterion` — dùng để duyệt/validate điểm từng tiêu chí. */
 export const QC_CRITERIA: QcCriterion[] = ["visualMatch", "pacing", "characterConsistency", "voice", "musicSfx", "retentionRisk", "subtitles", "technical"];
 
+/** Editorial criteria that must meet the channel standard in every reviewed window. */
+export const REQUIRED_EDITORIAL_SCORES = ["visualMatch", "pacing", "retentionRisk"] as const satisfies readonly QcCriterion[];
+
 /**
  * Kết quả QC AI (Gemini) cho MỘT cửa sổ ~10 phút của video (Task 9): điểm 0–100 theo từng tiêu chí
  * (`null` khi tiêu chí không áp dụng, ví dụ `characterConsistency` lúc cảnh chỉ có bản đồ) + danh sách lỗi

@@ -8,7 +8,7 @@ import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, loadQcThresholds, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
-import type { QcCriterion, QcIssue, QcWindowVerdict } from "@/lib/crew/qc-types";
+import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
@@ -90,6 +90,7 @@ export type RunQcAndReviseInput = {
 
 /** Kết quả vòng sửa — Task 12 lưu nguyên vào cột `videos.qc`; Task 11 chỉ dùng để map sang status hiện có. */
 export type QcRevisionResult = {
+  editorialFloor?: number;
   machinePass: boolean;
   file: string;
   decision: QcDecision;
@@ -122,6 +123,8 @@ function toNarrationIssue(issue: QcIssue, coldOpen: ColdOpenInfo | undefined): Q
 
 /** Bản dựng tốt nhất đã thấy qua các vòng — để `runQcAndRevise` không bao giờ trả về bản tệ hơn bản đã có. */
 type BestRound = {
+  editorialFloor?: number;
+  missingObservation?: string;
   file: string;
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
@@ -208,6 +211,44 @@ type QcRoundInput = {
   deps: RunQcAndReviseDeps;
 };
 
+interface EditorialReviewInput {
+  windows: QcWindow[];
+  verdicts: (QcWindowVerdict | "skipped")[];
+  passScore: number;
+}
+
+/** A low score identifies an underperforming window. Only observed defects identify a shot to edit. */
+function assessEditorialWindows({ windows, verdicts, passScore }: EditorialReviewInput) {
+  let minimum = Infinity;
+  let complete = verdicts.length > 0;
+  let repair = false;
+  let missingObservation: string | undefined;
+  for (const [index, verdict] of verdicts.entries()) {
+    if (verdict === "skipped") {
+      complete = false;
+      continue;
+    }
+    const window = windows[index];
+    for (const criterion of REQUIRED_EDITORIAL_SCORES) {
+      const score = verdict.scores[criterion];
+      if (score === null || !Number.isFinite(score)) {
+        complete = false;
+        continue;
+      }
+      minimum = Math.min(minimum, score);
+      if (score >= passScore) continue;
+      const located = verdict.issues.some(issue => issue.criterion === criterion && issue.at >= window.from &&
+        issue.until <= window.to && issue.until > issue.at && issue.note.trim() && issue.suggestion.trim());
+      if (located) repair = true;
+      else missingObservation ??= `QC cần xem lại ${window.from}–${window.to}s: ${criterion} đạt ${score}/${passScore} nhưng thiếu mốc và ghi chú để sửa.`;
+    }
+  }
+  const editorialFloor = complete ? minimum : undefined;
+  if (repair) return { status: "repair" as const, editorialFloor, missingObservation };
+  if (!complete || missingObservation) return { status: "review" as const, editorialFloor, missingObservation };
+  return { status: "passed" as const, editorialFloor };
+}
+
 /** Mốc `cues` (narration) quy về giây CỦA `file` (cộng cold open đứng trước) — để QC máy so đúng với mốc thật trên file đang đo. */
 function cuesInFileTime(cues: Cue[], coldOpen: ColdOpenInfo | undefined): Cue[] {
   const offset = coldOpen?.seconds ?? 0;
@@ -221,12 +262,15 @@ function cuesInFileTime(cues: Cue[], coldOpen: ColdOpenInfo | undefined): Cue[] 
  */
 async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
-  const verdicts = await reviewAllWindows(o.windows, o.file, o.context, o.deps.reviewWindow);
+  const passScore = (o.thresholds ?? DEFAULT_QC_THRESHOLDS).pass;
+  const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
+  const verdicts = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
+  const editorial = assessEditorialWindows({ windows: o.windows, verdicts, passScore });
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
-  const decision = decide({ score, aiCoverage, machinePass: machine.pass, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
-  return { issues, score, byCriterion, aiCoverage, decision, machinePass: machine.pass, machineProblems: machine.problems };
+  const decision = decide({ score, aiCoverage, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
+  return { issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation: editorial.missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
 }
 
 /** Bản vòng 0 chưa kịp chấm (QC máy ném lỗi ngay ở vòng đầu) — vẫn phải trả về được MỘT bản (spec: "không bao giờ mất video"), coi như chưa qua QC nên `held` chờ xem tay. */
@@ -237,22 +281,22 @@ function fallbackBestRound(file: string): BestRound {
 
 /** Persist only the verdict and findings of the retained export. */
 export function videoQcFromRevision(revision: QcRevisionResult): VideoQc {
-  const { machinePass, decision, score, byCriterion, aiCoverage, rounds, issues } = revision;
-  return { machinePass, decision, score, byCriterion, aiCoverage, rounds, issues };
+  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, rounds, issues } = revision;
+  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, rounds, issues };
 }
 
 async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, outcome: Awaited<ReturnType<typeof qcRound>>) {
   const { score, decision, issues, aiCoverage, machinePass, machineProblems } = outcome;
-  const details = { score, issues, machineProblems, aiCoverage, machinePass };
+  const details = { score, issues, machineProblems, aiCoverage, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
   if (meetsQualityGate(decision)) {
     await job.done({ summary: `QC đạt ${score}/100`, score: score ?? undefined, output: details });
     return;
   }
   const issue = issues.find(({ severity }) => severity === "major") ?? issues[0];
   const reason = issue ? `${issue.at}–${issue.until}s: ${issue.note}` : machineProblems[0]?.note;
-  const reviewIncomplete = aiCoverage < 1 || score === null;
+  const reviewIncomplete = aiCoverage < 1 || score === null || Boolean(outcome.missingObservation);
   const stage = reviewIncomplete && !reason ? "QC cần xem lại bản xuất" : "Trả về sản xuất";
-  await job.returned(`${stage} · ${reason ?? `QC ${score ?? "chưa có điểm"}`}`, details);
+  await job.returned(`${stage} · ${reason ?? outcome.missingObservation ?? `QC ${score ?? "chưa có điểm"}`}`, details);
 }
 
 type FinalExportReview = Pick<RunQcAndReviseInput, "file" | "videoId" | "channel" | "context" | "seconds" | "cues" | "policy" | "thresholds">;
@@ -267,7 +311,7 @@ export async function reviewFinalExport(exportReview: FinalExportReview): Promis
     });
     const decision = terminalDecisionOf(checked.decision);
     await recordQcOutcome(job, checked);
-    return { ...checked, file: exportReview.file, rounds: 0, decision };
+    return { ...checked, file: exportReview.file, rounds: 0, decision, errorReason: checked.missingObservation };
   } catch (error) {
     await job.fail(error);
     return { ...fallbackBestRound(exportReview.file), rounds: 0, errorReason: error instanceof Error ? error.message : String(error) };
@@ -333,7 +377,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
 
     const previousBestFile = best?.file;
     if (isBetter(outcome, best)) {
-      best = { file, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
+      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
       // Vòng cũ vừa bị bản này vượt qua → không còn cần giữ trên đĩa nữa (bản vòng 0 do bên gọi tạo, không xoá).
       if (previousBestFile !== undefined && previousBestFile !== o.file) await discardLosingRound(o.discardRound, previousBestFile);
     } else if (file !== o.file) {
@@ -395,5 +439,5 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   }
 
   const kept = best ?? fallbackBestRound(o.file);
-  return { file: kept.file, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems, errorReason };
+  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
 }
