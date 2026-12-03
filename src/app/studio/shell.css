@@ -152,7 +152,8 @@
 
 .workspace-page { min-width:0; padding:clamp(16px,2.2vw,36px); }
 .workspace-menu, .workspace-primary { display:grid; gap:4px; }
-.workspace-menu > details { border-top:1px solid var(--border); margin-top:8px; padding-top:10px; }
+.workspace-primary { border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:4px; }
+.workspace-menu > details[open] { padding-bottom:4px; }
 .workspace-primary > a { padding-left:10px; }
 .workspace-primary > a svg:first-child { display:block; }
 .workspace-menu a, .workspace-menu summary { min-height:38px; }
