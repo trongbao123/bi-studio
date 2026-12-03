@@ -31,6 +31,10 @@ jobs:
               for line in raw.splitlines():
                   if re.search(r'(Error:|Exception:|MTS_NO_|MTS_TTS|GPU:|ImportError|ModuleNotFound|CalledProcessError|File ".+\.py", line|timed out|Killed|Disk quota)', line):
                       print(re.sub(r'https?://\S+', '[URL]', line)[:350])
+              print("status", get("status",userName=owner,kernelSlug=slug))
+              print("output fields", list(out), "log length", len(raw))
+              for line in raw.splitlines()[-22:]:
+                  print(re.sub(r'https?://\S+', '[URL]',line)[:450])
               print("output files",len(out.get("files",[])))
               break
           else: raise SystemExit("No matching TTS kernel found")
