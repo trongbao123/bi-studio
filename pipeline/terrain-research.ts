@@ -1,3 +1,4 @@
+import type { CrewRecorder, CrewJobCtx } from "./crew";
 import { dbPlaceStore, type GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
@@ -22,6 +23,12 @@ export async function researchTerrainPlace(name: string): Promise<GeoPoint | nul
   const point = page?.coordinates?.[0];
   if (!point || point.globe !== "earth" || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return null;
   return { lat: point.lat, lon: point.lon };
+}
+
+export class TerrainResearchError extends Error {
+  constructor(readonly routes: string[]) {
+    super(`Cần đối chiếu ${routes.length} cảnh 3D: ${routes.join("; ")}`);
+  }
 }
 
 type ResearchPlan = { shots: Shot[]; places: Map<string, GeoPoint>; log: (message: string) => void };
@@ -49,21 +56,45 @@ export async function repairTerrainShots({ shots, places, log }: ResearchPlan): 
   const names = new Set(terrain.flatMap(shot => shot.route ?? shot.places ?? []));
   for (const name of names) {
     if (places.has(name)) continue;
+    log(`Research đang đối chiếu: ${name}`);
     const point = await researchTerrainPlace(name).catch(() => null);
     if (!point) continue;
     places.set(name, point);
     await dbPlaceStore.write(name, point);
     log(`Đã đối chiếu địa danh ${name}: ${point.lat}, ${point.lon}`);
   }
-  return shots.map(shot => {
+  const pending: string[] = [];
+  const revisedShots = shots.map(shot => {
     if (shot.kind !== "terrain") return shot;
     const route = shot.route ?? shot.places ?? [];
     const points = route.map(name => places.get(name));
     const distinct = new Set(points.map(point => point && `${point.lat},${point.lon}`));
     if (points.every(Boolean) && distinct.size >= 2) return shot;
     const revised = verifiedStretch(route, places);
-    if (!revised.length) throw new Error(`Director: cảnh 3D ${shot.start.toFixed(1)}s chưa có hai điểm liên tiếp đã xác minh sau tra cứu: ${route.join(" → ")}.`);
+    if (!revised.length) {
+      const issue = `${shot.start.toFixed(1)}s chưa có hai điểm liên tiếp: ${route.join(" → ")}`;
+      log(issue);
+      pending.push(issue);
+      return shot;
+    }
     log(`Director sửa cảnh 3D ${shot.start.toFixed(1)}s: ${route.join(" → ")}; đoạn đã xác minh: ${revised.join(" → ")}.`);
     return { ...shot, route: revised, places: revised, title: revised.join(" → ") };
   });
+  if (pending.length) throw new TerrainResearchError(pending);
+  return revisedShots;
+}
+
+type RecordedResearch = ResearchPlan & { recorder: CrewRecorder; ctx: CrewJobCtx };
+
+/** Attach outstanding scenes to the research attempt so the full list is available in the inspector. */
+export async function researchStoryboardTerrain({ recorder, ctx, ...plan }: RecordedResearch) {
+  const job = await recorder.start("researcher", ctx);
+  try {
+    const shots = await repairTerrainShots(plan);
+    await job.done({ summary: `Đã kiểm tra ${shots.filter(shot => shot.kind === "terrain").length} cảnh địa hình.` });
+    return shots;
+  } catch (error) {
+    await job.fail(error, { routes: error instanceof TerrainResearchError ? error.routes : [] });
+    throw error;
+  }
 }

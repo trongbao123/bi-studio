@@ -14,7 +14,8 @@ import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
 import { prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { dossierText } from "@/lib/story/dossier";
-import { repairTerrainShots } from "./terrain-research";
+import { checkpointDirector } from "./director-checkpoint";
+import { researchStoryboardTerrain } from "./terrain-research";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
@@ -174,6 +175,22 @@ export class HistoryQcError extends Error {
   constructor(readonly problems: string[]) {
     super(`Video chưa đạt kiểm tra:\n- ${problems.join("\n- ")}`);
   }
+}
+
+type StoryboardInputs = Pick<HistoryBuild, "videoId" | "chapter" | "returnNote" | "track"> & {
+  setting: string;
+  renderersOverride?: SceneRenderers;
+};
+
+function prepareStoryboard({ videoId, chapter, setting, returnNote, renderersOverride, track }: StoryboardInputs) {
+  const dossier = dossierText(chapter.dossier);
+  const generate = async () => {
+    const provider = textProvider();
+    return { scenes: await directScript(provider, chapter.content, dossier, setting), model: provider.lastModel };
+  };
+  return renderersOverride ? generate() : checkpointDirector({
+    videoId, inputs: [chapter.content, dossier, setting, returnNote ?? ""], generate, log: message => track.log("agent", message),
+  });
 }
 
 /**
@@ -384,7 +401,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   const kaggleTts = prefetchNarration({ engines: narratorEngines({ life: false, history: true, voice: "", narrators }), text: chapter.content, dir });
   const setting = historySetting({ title: chapter.title, outline: chapter.outline, dossierLead: chapter.dossier.sources[0]?.text });
   const directorJob = await recorder.start("director", ctx);
-  const directing = directScript(textProvider(), chapter.content, dossierText(chapter.dossier), setting);
+  const directing = prepareStoryboard({ videoId, chapter, setting, returnNote, renderersOverride, track });
   directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
   const ttsOutcome = await kaggleTts?.join();
   const voiceJob = await recorder.start("voice", ctx);
@@ -403,13 +420,16 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);
   track.finish("tts");
   track.start("agent");
+  let directorModel: string | undefined;
   let shots: Shot[];
   let places: Map<string, GeoPoint>;
   try {
-    shots = scenesToShots(await directing, narration.cues, narration.seconds);
+    const plan = await directing;
+    directorModel = plan.model;
+    shots = scenesToShots(plan.scenes, narration.cues, narration.seconds);
     places = await geocodeAll(shots.flatMap(s => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
     if (!renderersOverride) {
-      shots = await repairTerrainShots({ shots, places, log: message => { track.log("agent", message); log(message); } });
+      shots = await researchStoryboardTerrain({ shots, places, recorder, ctx, log: message => { track.log("agent", message); log(message); } });
       validateTerrainPlan({ shots, places, engines: terrainEngines() });
     }
   } catch (e) {
@@ -420,7 +440,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
   // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
   // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
-  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: textProvider().lastModel, output: compactDirectorShots(shots, narration.cues) });
+  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: directorModel, output: compactDirectorShots(shots, narration.cues) });
   if (ctx.runUrl && directorJob.recordedId != null) {
     track.set({ sceneMatrix: { runUrl: ctx.runUrl, directorJobId: directorJob.recordedId } });
   }
