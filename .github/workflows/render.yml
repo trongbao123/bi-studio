@@ -1,92 +1,37 @@
-name: render
-on:
-  workflow_dispatch:
-    inputs:
-      video_id:
-        description: "ID video cần render"
-        required: true
-permissions:
-  actions: read
-  contents: write
-concurrency:
-  group: render-${{ inputs.video_id }}
+name: Kaggle TTS diagnosis
+on: workflow_dispatch
+permissions: {}
 jobs:
-  render:
-    # Biến repo RUNNER_LABEL = "oracle" → chạy trên máy Oracle free (scripts/oracle-runner.sh, 0 phút Actions); chưa đặt → máy GitHub.
-    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
-    timeout-minutes: 355 # truyện chuyện đời ~90 phút = ~650 cảnh, dựng ~2 giờ 45 (#88 chết ở 180); máy GitHub tối đa 360
+  inspect:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: pnpm }
-      - uses: ./.github/actions/setup-ffmpeg
-      # Giọng đọc VieNeu (miễn phí, CPU) cho chuyện đời + lịch sử; lỗi cài thì tự quay về ivoi/Gemini.
-      - uses: ./.github/actions/setup-vieneu
-      # Mô hình độ sâu cho parallax 2.5D (Depth Anything V2 Small int8, ~27MB): tải 1 lần rồi cache; thiếu/lỗi thì dựng zoompan như cũ.
-      - uses: actions/cache@v4
-        with:
-          path: .cache/depth
-          key: depth-anything-v2-small-int8
-      - run: pnpm install --frozen-lockfile
-      # Chrome cho cảnh địa hình 3D (three.js + SwiftShader). Có sẵn thì thôi; lỗi cài thì cảnh 3D tự lùi về bản đồ 2D.
-      - run: which google-chrome || pnpm exec playwright-core install chromium --with-deps
-        continue-on-error: true
-      # AI dùng gói Pro/Plus (Claude Code, Codex, Gemini CLI) — không tốn credit API; đăng nhập dán ở Cài đặt AI.
-      # Cài lỗi thì vẫn chạy tiếp bằng API như cũ.
-      # Cache CLI AI theo phiên bản (đỡ ~1 phút/lượt cài lại → tiết kiệm phút Actions của repo private).
-      - id: cli-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cli
-          key: cli-${{ runner.arch }}-claude2.1.311-codex0.166.0-gemini0.65.0
-      - if: steps.cli-cache.outputs.cache-hit != 'true'
-        run: npm i -g --prefix ~/.cli @anthropic-ai/claude-code@2.1.311 @openai/codex@0.166.0 @google/gemini-cli@0.65.0
-        continue-on-error: true
-      - run: echo "$HOME/.cli/bin" >> "$GITHUB_PATH"
-      # Giữ phần đã làm (giọng đọc, ảnh) khi lần trước dừng vì hết quota.
-      - uses: actions/cache/restore@v4
-        with:
-          path: .render
-          key: render-${{ github.run_id }}
-          restore-keys: render-
-      # Đầu vào truyền qua env (không chèn thẳng vào lệnh) để tránh chèn lệnh shell.
-      - run: pnpm exec tsx pipeline/render.ts "$JOB_ARG"
+      - name: Read TTS kernel error signatures
         env:
-          JOB_ARG: ${{ inputs.video_id }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
-          GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
-          GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
-          MATON_AGY_BIN: ${{ vars.MATON_AGY_BIN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          IVOI_API_KEY: ${{ secrets.IVOI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          VIDIQ_API_KEY: ${{ secrets.VIDIQ_API_KEY }}
-          POLLINATIONS_TOKEN: ${{ secrets.POLLINATIONS_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          # Nơi đọc giọng VieNeu: kaggle (GPU) | kaggle-cpu | trống = đọc tại runner (biến repo, đổi để rollback).
-          TTS_HOST: ${{ vars.TTS_HOST }}
-          WHISPER_ALIGN: ${{ vars.WHISPER_ALIGN }}
-          AUDIOLDM_SFX: ${{ vars.AUDIOLDM_SFX }}
-          # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
-          RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
-          RENDER_FALLBACK: ${{ vars.RENDER_FALLBACK }}
-      # Lưu cả khi lỗi/hết quota để lần sau không tốn lại lượt TTS và ảnh đã làm.
-      - if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: .render
-          key: render-${{ github.run_id }}
+        run: |
+          python - <<'PY'
+          import datetime, json, os, re, urllib.parse, urllib.request
+          def get(route, **params):
+              url = "https://www.kaggle.com/api/v1/kernels/" + route + "?" + urllib.parse.urlencode(params)
+              req = urllib.request.Request(url, headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          owner = os.environ["KAGGLE_USERNAME"]
+          rows = get("list",user=owner,sortBy="dateRun",pageSize=100)
+          for row in rows:
+              slug = row["ref"].split("/")[-1]
+              if not slug.startswith("mts-tts-run-"): continue
+              stamp = datetime.datetime.fromtimestamp(int(slug.split("-")[-1],36)/1000,datetime.timezone.utc)
+              if stamp.strftime("%Y-%m-%dT%H") != "2026-12-03T03": continue
+              print(slug, stamp)
+              out = get("output",userName=owner,kernelSlug=slug)
+              raw = out.get("logNullable") or out.get("log") or ""
+              try: raw = "".join(line["data"] for line in json.loads(raw))
+              except (ValueError,TypeError): pass
+              for line in raw.splitlines():
+                  if re.search(r'(Error:|Exception:|MTS_NO_|MTS_TTS|GPU:|ImportError|ModuleNotFound|CalledProcessError|File ".+\.py", line|timed out|Killed|Disk quota)', line):
+                      print(re.sub(r'https?://\S+', '[URL]', line)[:350])
+              print("output files",len(out.get("files",[])))
+              break
+          else: raise SystemExit("No matching TTS kernel found")
+          PY
