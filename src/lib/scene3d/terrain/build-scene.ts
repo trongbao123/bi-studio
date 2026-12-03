@@ -181,12 +181,17 @@ function buildTerrainOverview({ config, texture, field, grid, own, frame, labelF
   const x = (bounds.minX + bounds.maxX) / 2;
   const z = (bounds.minZ + bounds.maxZ) / 2;
   const center = { x, y: groundY(x, z), z };
-  const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+  const span = Math.max(85, bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
   for (const [i, point] of config.route.entries()) {
     const { sprite, size } = makeLabel(point.name, labelFont, own);
     sprite.position.copy(stops[i]);
     sprite.position.y += LABEL_LIFT;
-    sprite.scale.set(size.x, size.y, 1);
+    const labelScale = Math.min(1, 21 / size.x);
+    sprite.scale.set(size.x * labelScale, size.y * labelScale, 1);
+    const pin = new THREE.Mesh(own(new THREE.CylinderGeometry(PIN_RADIUS, PIN_RADIUS, PIN_HEIGHT, 12)), own(new THREE.MeshBasicMaterial({ color: PIN_COLOR })));
+    pin.position.copy(stops[i]);
+    pin.position.y += PIN_HEIGHT / 2;
+    scene.add(pin);
     scene.add(sprite);
   }
   const camera = new THREE.PerspectiveCamera(FOV_DEG, ASPECT, NEAR, FAR);
