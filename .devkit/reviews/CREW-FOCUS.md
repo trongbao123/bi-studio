@@ -1,7 +1,7 @@
 # Review Evidence (small) — CREW-FOCUS
 
 - branch: feat-CREW-FOCUS
-- commit_reviewed: 83d16262a182a704443f778cbd9ee68a79d1ab9c
+- commit_reviewed: 25a77759addfef64e875f4be8ad40741810320be
 - created_at: 2026-12-03T12:11:36Z
 - reviewer: reviewui (independent reviewer)
 
@@ -26,6 +26,10 @@
 
 - Major, fixed in 83d1626. Switching into Cards kept the implicit role inspector open.
 - Major, fixed in 83d1626. Bulk select included roles hidden by the selected department.
+
+## Re-check
+
+- src/components/crew/role-canvas.tsx — reviewed the zero-height reproduction reported by browser QA. The graph parent now reserves max(24rem, 65dvh) directly in inline CSS before React Flow measures it.
 
 ## Verdict
 
