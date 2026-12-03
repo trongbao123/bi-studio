@@ -21,15 +21,39 @@ export async function CrewWorkflow({ videoId }: { videoId?: number }) {
   const selected = videoId === undefined ? choices[0] : choices.find(choice => choice.id === videoId);
   const page = selected ? await loadFlowPage(selected.id) : null;
   return <>
-    <div className="flex flex-wrap items-center gap-3">
-      {choices.length > 0 && <form action="/studio/crew" className="flex min-w-0 max-w-full items-center gap-2">
-        <select aria-label="Bản dựng" defaultValue={selected?.id} name="video" className="min-w-0 max-w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
-          {choices.map(({ id, title, status }) => <option key={id} value={id}>#{id} · {title} · {STATUS_LABEL[status][0]}</option>)}
-        </select>
-        <button className="btn-secondary" type="submit">Mở</button>
-      </form>}
-      <Link className="text-sm text-muted underline-offset-4 hover:underline" href="/studio/pipeline">Tất cả bản dựng</Link>
-    </div>
+    <section aria-label="Chọn bản dựng" className="min-w-0 space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold">Chọn bản dựng</h2>
+        <Link className="text-sm text-muted underline-offset-4 hover:underline" href="/studio/pipeline">Tất cả bản dựng →</Link>
+      </div>
+      {choices.length > 0 && <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {choices.slice(0, 3).map(({ id, title, status }) => {
+          const active = id === selected?.id;
+          const [statusLabel, statusColor] = STATUS_LABEL[status];
+          return <Link key={id} href={`/studio/crew?video=${id}`} prefetch={false}
+            aria-current={active ? "page" : undefined}
+            className={`min-w-0 rounded-lg border px-3.5 py-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-cyan-300 ${active ? "border-cyan-400/60 bg-cyan-950/40" : "border-border bg-surface hover:border-zinc-500"}`}>
+            <span className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs text-muted">#{id}{active && <span className="ml-2 font-sans text-cyan-300">Đang xem</span>}</span>
+              <span className={`rounded px-2 py-0.5 text-xs ${statusColor}`}>{statusLabel}</span>
+            </span>
+            <span className="mt-1.5 block break-words text-sm font-medium leading-snug">{title}</span>
+          </Link>;
+        })}
+      </div>}
+      {choices.length > 3 && <details className="rounded-lg border border-border bg-surface">
+        <summary className="cursor-pointer px-3.5 py-2 text-sm">Bản dựng khác ({choices.length - 3})</summary>
+        <ul className="max-h-64 overflow-auto border-t border-border">
+          {choices.slice(3).map(({ id, title, status }) => <li key={id}>
+            <Link href={`/studio/crew?video=${id}`} prefetch={false} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3.5 py-2 text-sm hover:bg-white/5 focus-visible:underline">
+              <span className="font-mono text-xs text-muted">#{id}</span>
+              <span className="min-w-0 flex-1 break-words">{title}</span>
+              <span className="text-xs text-muted">{STATUS_LABEL[status][0]}</span>
+            </Link>
+          </li>)}
+        </ul>
+      </details>}
+    </section>
     {page ? <div className="flow-dark h-[max(42rem,calc(100dvh-14rem))] overflow-hidden rounded-lg border border-border bg-[#101319]">
       <FlowStudio key={page.data.video.id} {...page} embedded />
     </div> : <div className="space-y-2 rounded-lg border border-border p-5">
