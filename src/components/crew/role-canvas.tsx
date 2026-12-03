@@ -36,7 +36,7 @@ export default function RoleCanvas({ groups, departments, department: selectedDe
         {department || "Tất cả"}
       </button>)}
     </nav>
-    <div aria-label="Sơ đồ nhân sự theo phòng ban" className="h-[65dvh] min-h-96 w-full overflow-hidden rounded-lg border border-border">
+    <div aria-label="Sơ đồ nhân sự theo phòng ban" style={{ height: "max(24rem, 65dvh)" }} className="w-full overflow-hidden rounded-lg border border-border">
     <ReactFlow nodes={nodes} edges={edges} colorMode="dark" nodesDraggable={false} nodesConnectable={false}
       defaultViewport={{ x: 8, y: 12, zoom: 1 }} minZoom={0.1} maxZoom={1.8} proOptions={{ hideAttribution: true }}>
       <Background gap={24} /><Controls showInteractive={false} />
