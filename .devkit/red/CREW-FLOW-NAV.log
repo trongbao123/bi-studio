@@ -1,0 +1,46 @@
+task: CREW-FLOW-NAV
+sha: 52ee86351889a08d9df18fd12924b4e29ebb5c25
+cmd: pnpm exec vitest run src/components/crew/workforce-model.test.ts src/components/crew/studio-nav.test.ts
+exit: 1
+at: 2026-12-03T10:37:21Z
+---
+
+ FAIL  src/components/crew/studio-nav.test.ts > Studio sidebar navigation > opens the containing section for /studio/assets
+ FAIL  src/components/crew/studio-nav.test.ts > Studio sidebar navigation > opens the containing section for /chapters/42
+ FAIL  src/components/crew/studio-nav.test.ts > Studio sidebar navigation > opens the containing section for /usage
+AssertionError: expected [ '<details open', …(5) ] to have a length of 1 but got 6
+
+- Expected
++ Received
+
+- 1
++ 6
+
+ ❯ src/components/crew/studio-nav.test.ts:32:55
+     30|     route.pathname = String(path);
+     31|     const markup = renderToStaticMarkup(createElement(StudioNavigation…
+     32|     expect(markup.match(/<details[^>]* open/g) ?? []).toHaveLength(Num…
+       |                                                       ^
+     33|     expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
+     34|     expect(markup).toContain(`title="${label}" aria-current="page"`);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  src/components/crew/workforce-model.test.ts > Workforce > opens a render graph by default and preserves roster and execution deep links
+TypeError: opensWorkforceMatrix is not a function
+ ❯ src/components/crew/workforce-model.test.ts:18:12
+     16| describe("Workforce", () => {
+     17|   it("opens a render graph by default and preserves roster and executi…
+     18|     expect(opensWorkforceMatrix({})).toBe(false);
+       |            ^
+     19|     expect(opensWorkforceMatrix({ video: "10000" })).toBe(false);
+     20|     expect(opensWorkforceMatrix({ video: "10000", role: "director", ru…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  6 failed | 5 passed (11)
+   Start at  17:37:21
+   Duration  389ms (import 45%, transform 27%, tests 25%, worker 3%)
+

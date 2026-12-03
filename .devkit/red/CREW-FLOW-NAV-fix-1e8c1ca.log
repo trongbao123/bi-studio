@@ -1,0 +1,36 @@
+task: CREW-FLOW-NAV
+sha: ecbe9aca990d49c0252d593b063e06bc7e9c741d
+cmd: pnpm exec vitest run src/components/crew/workforce-result.test.ts
+exit: 1
+at: 2026-12-03T10:41:20Z
+---
+
+ RUN  v5.1.0 /private/tmp/crew-history-replay.VjPuyo
+
+ ❯ src/components/crew/workforce-result.test.ts (1 test | 1 failed) 13ms
+   × shows an attempt's saved summary when no structured output was recorded 13ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/crew/workforce-result.test.ts > shows an attempt's saved summary when no structured output was recorded
+AssertionError: expected '<h3 class="font-semibold">Đầu vào the…' to contain 'Bản dựng đã kiểm tra.'
+
+Expected: "Bản dựng đã kiểm tra."
+Received: "<h3 class="font-semibold">Đầu vào theo hồ sơ vai</h3><p>lời kể chương + mốc thời gian giọng đọc</p><p class="text-xs text-muted">Nhật ký lượt việc chưa lưu nội dung yêu cầu gửi AI.</p><h3 class="font-semibold">Đầu ra ghi nhận<!-- --> · #62</h3><p class="text-muted">Chưa có đầu ra đã lưu cho lượt này.</p>"
+
+ ❯ src/components/crew/workforce-result.test.ts:20:16
+     18|   const inspector = await WorkforceInspector({ roleId: "director", tab…
+     19|   const html = await new Response(await renderToReadableStream(inspect…
+     20|   expect(html).toContain("Bản dựng đã kiểm tra.");
+       |                ^
+     21|   expect(html).not.toContain("Chưa có đầu ra đã lưu cho lượt này.");
+     22| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:41:19
+   Duration  295ms (import 62%, transform 31%, tests 6%, worker 1%)
+

@@ -1,0 +1,34 @@
+task: CREW-FLOW-NAV
+sha: 6c1298c15bb3591f799178e1b4cf9caa77c60bc3
+cmd: bash scripts/turbopack-resolution.test.sh
+exit: 1
+at: 2026-12-03T10:39:47Z
+---
+▲ Next.js 16.4.5 (Turbopack)
+✓ Running next.config.ts took 88ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+
+> Build error occurred
+Error: Turbopack build failed with 1 error:
+./src/app
+Error: Could not find the Next.js package (next/package.json)
+Resolved from: /private/tmp/crew-rca-replay.oiI5S0/src/app
+Filesystem root used for resolution: /private/tmp/crew-rca-replay.oiI5S0
+
+Possible causes:
+  - node_modules is being reorganized by a concurrent install (e.g. pnpm adding a package with a `next` peer dependency). This is transient and should clear once the install completes.
+  - node_modules/next was removed, renamed, or has a broken symlink.
+  - The workspace root is incorrect — see turbopack.root in the Next.js config docs for how to configure it.
+  - In a monorepo, the Next.js package may only exist in a directory above the closest directory containing a package manager lockfile. The workspace root is detected by locating the nearest package manager lockfile.
+  - Next.js is installed globally rather than as a project dependency. This is not supported; install it locally.
+
+Note: To ensure a hermetic build and a portable cache, files outside of the workspace root are not compiled.
+
+https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory
+
+
+    at <unknown> (Filesystem root used for resolution: /private/tmp/crew-rca-replay.oiI5S0)
+    at <unknown> (https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory)
