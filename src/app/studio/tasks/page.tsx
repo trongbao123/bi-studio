@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { inspectorHref, workflowRunLink } from "@/components/crew/workforce-inspector-model";
 import { PageHeader } from "@/components/page-header";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
@@ -34,7 +35,16 @@ function TaskCard({ task }: { task: Task }) {
   );
 }
 
-function TaskDetails({ detail }: { detail: NonNullable<TaskBoard["detail"]> }) {
+function AttemptResult({ role, id, videoId }: { role: string; id: number; videoId: number | null }) {
+  if (!isCrewRoleId(role)) return null;
+  const query = new URLSearchParams();
+  if (videoId !== null) query.set("video", String(videoId));
+  return <Link href={inspectorHref(query, { role, runId: id, tab: "io" })} className="text-sm font-medium text-gold underline underline-offset-4">
+    Xem kết quả lượt #{id}
+  </Link>;
+}
+
+function TaskDetails({ detail, older }: { detail: NonNullable<TaskBoard["detail"]>; older: boolean }) {
   const { task, attempts, dependencies } = detail;
   return (
     <section id="task-detail" className="glass space-y-4 rounded-xl p-4">
@@ -43,13 +53,13 @@ function TaskDetails({ detail }: { detail: NonNullable<TaskBoard["detail"]> }) {
           <h2 className="mt-1 text-xl font-semibold">{task.title}</h2></div>
         <div className="flex gap-3 text-sm">
           <Link href={`/videos/${task.id}`} className="text-gold underline">Quy trình video</Link>
-          <Link href="/studio/tasks" className="text-muted underline">Đóng chi tiết</Link>
+          <Link href="/studio/tasks" className="text-muted underline">Tất cả công việc</Link>
         </div>
       </div>
       {task.error && <p className="break-words text-sm text-danger">Pipeline · {task.error}</p>}
       {task.uploadError && <p className="break-words text-sm text-danger">Đăng YouTube · {task.uploadError}</p>}
-      <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
-        <div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="order-last">
           <h3 className="text-sm font-semibold">Phụ thuộc có tiến độ</h3>
           {!dependencies.length && <p className="mt-2 text-sm text-muted">Chưa có hai bước liên quan cùng ghi tiến độ cho video này.</p>}
           <ul className="mt-1 divide-y divide-border">
@@ -61,18 +71,27 @@ function TaskDetails({ detail }: { detail: NonNullable<TaskBoard["detail"]> }) {
           </ul>
         </div>
         <div>
-          <h3 className="text-sm font-semibold">Lượt thực hiện</h3>
-          <p className="mt-1 text-xs text-muted">Tối đa {detail.attemptLimit} lượt gần nhất đang lưu.</p>
+          <h3 className="text-sm font-semibold">Lịch sử thực hiện</h3>
+          <p className="mt-1 text-xs text-muted">Mới nhất trước · Giờ Việt Nam</p>
           {!attempts.length && <p className="mt-2 text-sm text-muted">Chưa ghi nhận lượt thực hiện.</p>}
           <ol className="mt-1 divide-y divide-border">
             {attempts.map((attempt) => (
               <li key={attempt.id} className="space-y-1 py-2 text-sm">
                 <p>{isCrewRoleId(attempt.role) ? roleById(attempt.role).title : attempt.role} · Lượt {attempt.attempt} · {ATTEMPT_STATE_LABELS[attempt.status] ?? attempt.status}</p>
                 <p className="text-xs text-muted">{attempt.model ?? "Chưa ghi model"}{attempt.startedAt && <> · <time dateTime={attempt.startedAt.toISOString()}>{formatTime(attempt.startedAt.toISOString())}</time></>}</p>
-                {attempt.summary && <p className="break-words text-xs text-muted">{attempt.summary}</p>}
+                {attempt.finishedAt && <p className="text-xs text-muted">Kết thúc {formatTime(attempt.finishedAt.toISOString())}</p>}
+                {attempt.summary && <p className="break-words text-sm">{attempt.summary}</p>}
+                <div className="flex flex-wrap gap-4">
+                  <AttemptResult role={attempt.role} id={attempt.id} videoId={task.id} />
+                  {workflowRunLink(attempt.runUrl) && <a className="text-xs text-muted underline" href={attempt.runUrl!}>Nhật ký lần chạy</a>}
+                </div>
               </li>
             ))}
           </ol>
+          <div className="flex gap-4 text-sm text-gold underline">
+            {older && <Link href={`/studio/tasks?task=${task.id}#task-detail`}>Về lượt mới nhất</Link>}
+            {detail.nextCursor && <Link href={`/studio/tasks?task=${task.id}&before=${detail.nextCursor}#task-detail`}>Xem lượt cũ hơn</Link>}
+          </div>
         </div>
       </div>
     </section>
@@ -86,7 +105,7 @@ type CrewJobPageProps = Pick<TaskBoard, "jobs" | "nextJobCursor"> & {
 function CrewJobPage({ jobs, nextJobCursor, isLatest }: CrewJobPageProps) {
   return (
     <section className="glass space-y-3 rounded-xl p-4" id="crew-jobs">
-      <h2 className="text-lg font-semibold">Việc của đoàn phim</h2>
+      <h2 className="text-lg font-semibold">Lịch sử thực hiện</h2>
       {!jobs.length && <p className="text-sm text-muted">Không có lượt việc trong trang này.</p>}
       <ul className="divide-y divide-border">
         {jobs.map((job) => (
@@ -104,6 +123,7 @@ function CrewJobPage({ jobs, nextJobCursor, isLatest }: CrewJobPageProps) {
               <p className="font-medium">{ATTEMPT_STATE_LABELS[job.status] ?? job.status}</p>
               {job.startedAt && <time className="text-xs text-muted" dateTime={job.startedAt.toISOString()}>{formatTime(job.startedAt.toISOString())}</time>}
             </div>
+            <AttemptResult role={job.role} id={job.id} videoId={job.videoId} />
             {job.summary && <p className="break-words text-xs text-muted md:col-span-3">{job.summary}</p>}
           </li>
         ))}
@@ -124,12 +144,15 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
   const taskId = parseStudioTaskId(task);
   const beforeJobId = parseStudioTaskId(before);
   const board = await loadTaskBoard({ taskId, beforeJobId });
+  if (taskId !== undefined) return <div className="space-y-4">
+    <PageHeader title="Lịch sử thực hiện" description={`Video #${taskId}`}
+      actions={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
+    {board.detail ? <TaskDetails detail={board.detail} older={beforeJobId !== undefined} /> : <p>Không tìm thấy video #{taskId}.</p>}
+  </div>;
   return (
     <div className="space-y-5">
-      <PageHeader title="Task Manager" description="Tất cả kênh"
+      <PageHeader title="Công việc" description="Tất cả kênh"
         actions={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
-      {board.detail && <TaskDetails detail={board.detail} />}
-      {taskId !== undefined && !board.detail && <p className="rounded-xl border border-border p-4 text-sm text-muted">Không tìm thấy task #{taskId}.</p>}
       <CrewJobPage jobs={board.jobs} nextJobCursor={board.nextJobCursor} isLatest={beforeJobId === undefined} />
       <div className="space-y-3">
         <div><h2 className="text-lg font-semibold">Trạng thái video</h2>

@@ -43,10 +43,10 @@ function tasksQuery() {
     .leftJoinLateral(activeAttempt, sql`true`).$dynamic();
 }
 
-async function readTaskDetails(taskId: number) {
+async function readTaskDetails({ taskId, beforeJobId }: { taskId: number; beforeJobId?: number }) {
   const [taskRows, attempts, progressRows] = await Promise.all([
     tasksQuery().where(eq(videos.id, taskId)),
-    db().select(attemptFields).from(crewJobs).where(eq(crewJobs.videoId, taskId)).orderBy(desc(crewJobs.id)).limit(ATTEMPT_LIMIT),
+    db().select(attemptFields).from(crewJobs).where(and(eq(crewJobs.videoId, taskId), beforeJobId === undefined ? undefined : lt(crewJobs.id, beforeJobId))).orderBy(desc(crewJobs.id)).limit(ATTEMPT_LIMIT + 1),
     db().select({ progress: videos.progress }).from(videos).where(eq(videos.id, taskId)),
   ]);
   const [task] = taskRows;
@@ -62,7 +62,8 @@ async function readTaskDetails(taskId: number) {
     if (!sourceStep || !targetStep) return [];
     return [{ source, target, label: `${CARD_TITLES[source]} → ${CARD_TITLES[target]}`, state: sourceStep.state }];
   });
-  return { task: { ...task, state: taskStateOf(task) }, attempts, dependencies, attemptLimit: ATTEMPT_LIMIT };
+  const page = attempts.slice(0, ATTEMPT_LIMIT);
+  return { task: { ...task, state: taskStateOf(task) }, attempts: page, dependencies, nextCursor: attempts.length > page.length ? page.at(-1)?.id : undefined };
 }
 
 async function readCrewJobPage(beforeJobId?: number) {
@@ -82,15 +83,15 @@ type TaskBoardQuery = { taskId?: number; beforeJobId?: number };
 
 /** Read a cursor page of individual jobs and a separate overview of recent video statuses. */
 export async function loadTaskBoard({ taskId, beforeJobId }: TaskBoardQuery = {}) {
-  const [rows, detail, jobPage] = await Promise.all([
+  if (taskId !== undefined) return { tasks: [], jobs: [], nextJobCursor: undefined, detail: await readTaskDetails({ taskId, beforeJobId }), limit: BOARD_LIMIT };
+  const [rows, jobPage] = await Promise.all([
     tasksQuery().orderBy(sql`case
       when ${videos.status} = 'published'
         or (${videos.status} = 'ready' and ${videos.uploadStatus} not in ('failed', 'uploading'))
       then 1 else 0 end`, desc(videos.updatedAt), desc(videos.id)).limit(BOARD_LIMIT),
-    taskId === undefined ? null : readTaskDetails(taskId),
     readCrewJobPage(beforeJobId),
   ]);
-  return { ...jobPage, tasks: rows.map((task) => ({ ...task, state: taskStateOf(task) })), detail, limit: BOARD_LIMIT };
+  return { ...jobPage, tasks: rows.map((task) => ({ ...task, state: taskStateOf(task) })), detail: null, limit: BOARD_LIMIT };
 }
 
 export type StudioAttempt = Pick<typeof crewJobs.$inferSelect, keyof typeof attemptFields>;
