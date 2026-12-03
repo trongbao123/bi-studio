@@ -64,12 +64,15 @@ export async function pickSceneRenderer({ shot, places, dir, out, renderers, sty
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [] };
   }
-  // map / terrain: cần ít nhất 2 địa danh có toạ độ, không thì chuyển sang thẻ chữ.
+  if (shot.kind === "terrain") {
+    if (await renderers.terrain({ shot, places, dir, out })) return { kind: "terrain", images: [] };
+    const route = (shot.route ?? shot.places ?? []).join(" → ");
+    throw new Error(`Chưa dựng được cảnh địa hình 3D ${shot.start.toFixed(1)}–${shot.end.toFixed(1)}s (${route}). Kiểm tra tọa độ và nhật ký dựng địa hình.`);
+  }
   if (knownPlaces(shot, places).length < 2) {
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [] };
   }
-  if (shot.kind === "terrain" && (await renderers.terrain({ shot, places, dir, out }))) return { kind: "terrain", images: [] };
   await renderers.map({ shot, places, dir, out, ...style });
   return { kind: "map", images: [] };
 }

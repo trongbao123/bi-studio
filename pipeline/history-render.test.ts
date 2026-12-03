@@ -110,10 +110,10 @@ function renderers(over: Partial<SceneRenderers> = {}): SceneRenderers {
 describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)", () => {
   const places = new Map([["Tam Điệp, Ninh Bình", { lat: 20, lon: 105 }], ["Thăng Long, Hà Nội", { lat: 21, lon: 106 }]]);
 
-  it("cảnh 3D hỏng → dựng bằng bản đồ 2D", async () => {
+  it("cảnh 3D hỏng → trả về sản xuất với mốc cảnh", async () => {
     const r = renderers({ terrain: vi.fn(async () => false) });
-    await pickSceneRenderer({ shot: shot({ kind: "terrain", places: [...places.keys()] }), places, dir: "d", out: "o.mp4", renderers: r });
-    expect(r.map).toHaveBeenCalled();
+    await expect(pickSceneRenderer({ shot: shot({ kind: "terrain", places: [...places.keys()] }), places, dir: "d", out: "o.mp4", renderers: r })).rejects.toThrow(/3D.*Tam Điệp/);
+    expect(r.map).not.toHaveBeenCalled();
   });
 
   it("cảnh bản đồ nhưng không tra được địa danh nào → dựng thẻ chữ", async () => {

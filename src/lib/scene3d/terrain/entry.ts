@@ -39,9 +39,9 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function loadTileHeights(url: string): Promise<Float32Array | undefined> {
+async function loadTileHeights(url: string): Promise<Float32Array> {
   const tileResponse = await fetch(url);
-  if (!tileResponse.ok) return undefined;
+  if (!tileResponse.ok) throw new Error(`Thiếu dữ liệu độ cao tại ${url} (HTTP ${tileResponse.status}).`);
   const bitmap = await createImageBitmap(await tileResponse.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
   const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -58,7 +58,7 @@ async function initTerrain(options: TerrainInitOptions) {
   await Promise.all(
     tilesCovering(expandBox(config.bbox), TERRAIN_ZOOM).map(async (id) => {
       const heights = await loadTileHeights(`/tiles/${tileKey(id)}.png`);
-      if (heights) tiles.set(tileKey(id), heights);
+      tiles.set(tileKey(id), heights);
     }),
   );
   const built = buildTerrainScene({ config, texture, field: createHeightField(TERRAIN_ZOOM, tiles), labelFont: LABEL_FONT_FAMILY, grid: options.grid ?? DEFAULT_GRID });
