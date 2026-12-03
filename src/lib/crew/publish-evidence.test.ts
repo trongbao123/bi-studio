@@ -3,7 +3,7 @@ import type { VideoQc } from "@/db/schema";
 import { passesPublicationReview } from "./publish-evidence";
 
 const evidence: VideoQc = {
-  decision: "publish", machinePass: true, score: 94, aiCoverage: 1, sourceAssetId: 71,
+  decision: "publish", machinePass: true, editorialFloor: 94, score: 94, aiCoverage: 1, sourceAssetId: 71,
   rounds: 1, issues: [], byCriterion: { visualMatch: 94, pacing: 94, characterConsistency: null,
     voice: 94, musicSfx: 94, retentionRisk: 94, subtitles: 94, technical: 94 },
 };
@@ -16,7 +16,7 @@ describe("publication evidence for the selected release asset", () => {
     expect(passesPublicationReview({ ...request, qc: null })).toBe(false);
   });
   it.each([
-    { score: null }, { score: 89 }, { score: NaN }, { aiCoverage: 0.9 }, { machinePass: undefined },
+    { editorialFloor: 89 }, { editorialFloor: undefined }, { score: null }, { score: 89 }, { score: NaN }, { aiCoverage: 0.9 }, { machinePass: undefined },
     { machinePass: false }, { decision: "held" }, { decision: "reject" }, { sourceAssetId: undefined },
     { issues: [{ severity: "major" }] },
   ])("blocks insufficient evidence on manual and automatic paths %o", (patch) => {

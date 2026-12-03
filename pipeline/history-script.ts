@@ -51,6 +51,10 @@ export async function buildHistoryVideo(videoId: number, allowAutoPublish = fals
   const { renderHistoryVideo, HistoryQcError } = await import("./history-render");
   const [current] = await db().select({ meta: videos.meta, chapterId: videos.chapterId }).from(videos).where(eq(videos.id, videoId));
   if (!current) throw new Error(`Không có video #${videoId}`);
+  if (current.meta?.compilation) {
+    await (await import("./compile")).holdCompilationForRework(videoId);
+    return null;
+  }
   const getVideoSeries = async () => getSeries((await getChapter(current.chapterId)).seriesId);
   if (current.meta?.historyFinishPending) {
     await finishHistoryVideo({ videoId, series: await getVideoSeries(), allowAutoPublish });

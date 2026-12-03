@@ -102,12 +102,22 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "queued", uploadStatus: "none" }));
   });
 
+  it("giữ bản gộp cùng ghi chú trả lại, không xếp hàng dựng một chương lẻ", async () => {
+    mocks.selectRows.mockResolvedValue([{
+      qc: null, assets: { "long.mp4": 21 }, meta: { compilation: { videoIds: [10, 11] } },
+    }]);
+    mocks.returning.mockResolvedValue([{ id: 1 }]);
+
+    expect((await returnVideo(1, "Âm thanh chương 2 bị lặp", 21)).error).toBeUndefined();
+    expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "held", error: expect.stringContaining("Âm thanh chương 2 bị lặp") }));
+  });
+
   it("đăng tự động theo QC mới thay vì kết quả của lượt dựng bị trả lại", async () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
     mocks.selectRows.mockResolvedValue([{
       ytId: null, autoPublish: true, assets: { "long.mp4": 21 }, episodeChapters: 0, channel: "chuyen-doi", qc: { decision: "approval" },
     }]);
-    const currentQc = { decision: "publish", machinePass: true, aiCoverage: 1, score: 94, sourceAssetId: 21, issues: [] } as unknown as VideoQc;
+    const currentQc = { decision: "publish", machinePass: true, editorialFloor: 94, aiCoverage: 1, score: 94, sourceAssetId: 21, issues: [] } as unknown as VideoQc;
 
     expect(await autoPublishEligible(1)).toBe(false);
     expect(await autoPublishEligible(1, currentQc)).toBe(true);

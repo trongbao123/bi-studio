@@ -14,7 +14,7 @@ vi.mock("@/db", () => ({ db: () => ({ update: () => ({
 vi.mock("@/lib/crew/publish-policy", () => ({ publishPolicy: () => "hybrid" }));
 vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: () => ({ pass: 90 }) }));
 
-const passing = { machinePass: true, score: 96, aiCoverage: 1, decision: "publish", issues: [], machineProblems: [] };
+const passing = { machinePass: true, editorialFloor: 94, score: 96, aiCoverage: 1, decision: "publish", issues: [], machineProblems: [] };
 const request = { videoId: 1, assetId: 83, channel: "lich-su", title: "Short", script: "Lời đọc" };
 
 beforeEach(() => {

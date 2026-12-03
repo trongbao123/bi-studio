@@ -1,11 +1,9 @@
 // Bản gộp: ghép nhiều video chương ĐÃ render của một bộ truyện thành video dài 1–2 giờ (tăng watch time).
 // Không tốn quota giọng/ảnh của chương — chỉ có 1 thumbnail mới + meta AI. Chạy: render.yml với video_id = "compile:<seriesId>".
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { execFile } from "node:child_process";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
-import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { chapters, series, videos, type Series, type VideoMeta } from "@/db/schema";
@@ -19,19 +17,25 @@ import { thumbnail } from "./render";
 import { buildEpisodeContent, makeOutro, type ThumbVariant } from "./episode";
 import { episodeBacklog } from "./episode-plan";
 import { nextPublishSlot } from "./schedule";
-import { canonicalThumbnailAssetName, ensureRelease, uploadAsset } from "./release";
+import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { judgeQc, measureQc, QcFailedError } from "./qc";
+import { bindExportQc } from "@/lib/crew/qc-provenance";
+import { publishPolicy } from "@/lib/crew/publish-policy";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
+import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 
-const run = promisify(execFile);
 /** Ghi vai graphic (thumbnail bản gộp) vào crew_jobs (spec §6) — song song với log cũ. */
 const recorder = new CrewRecorder();
 
 /** Bản gộp "đang làm" mà quá ngần này giờ không cập nhật = job đã chết (render.yml tối đa 3 giờ). */
 const STALE_HOURS = 4;
+const SECONDS_PER_MINUTE = 60;
+const REVIEW_STATUS_LABEL = { ready: "Sẵn sàng", held: "QC giữ lại", awaiting_approval: "Chờ duyệt" };
 /** Bản gộp lỗi thì chờ ngần này giờ mới tự gộp lại (tránh lặp vô hạn mỗi 3 tiếng). */
 const RETRY_AFTER_HOURS = 24;
 /** Tập ngày lỗi thì thử lại sau ngần này giờ (lượt daily kế tiếp) — không chờ cả ngày vì còn lịch 15h. */
@@ -97,12 +101,12 @@ export async function compileState(s: Series, now = new Date()) {
   // Bản gộp lỗi / job chết thì các chương của nó được gộp lại.
   const used = new Set(
     compiles
-      .filter((r) => r.status === "ready" || r.status === "published" || ((r.status === "rendering" || r.status === "queued") && fresh(r)))
+      .filter((r) => r.status === "ready" || r.status === "published" || r.status === "held" || r.status === "awaiting_approval" || ((r.status === "rendering" || r.status === "queued") && fresh(r)))
       .flatMap((r) => r.meta!.compilation!.videoIds),
   );
   const episodeNo = rows.filter((r) => r.meta?.compilation?.episode && r.status !== "failed").length + 1;
   const legacy = rows.filter((r) => !r.meta?.compilation && (r.status === "ready" || r.status === "published") && r.assets["long.mp4"] && !used.has(r.id));
-  const candidates: CompileCandidate[] = (episode ? episodeBacklog(rows, now).ready : legacy).map((r) => ({ chapterId: r.chapterId, number: r.number, title: r.title, videoId: r.id }));
+  const candidates: CompileCandidate[] = (episode ? episodeBacklog(rows, now).ready.filter((chapter) => !used.has(chapter.id)) : legacy).map((r) => ({ chapterId: r.chapterId, number: r.number, title: r.title, videoId: r.id }));
   return { active, recentFailed, batch: pickBatch(candidates, episode ? s.episodeChapters : COMPILE_SIZE), rows, episodeNo };
 }
 
@@ -117,15 +121,15 @@ async function qcGate(file: string, opener: Row) {
   const m = r.metrics;
   console.log(`  ${(m.cuts / Math.max(1, m.seconds) * 60).toFixed(1)} cắt/phút · đứng im dài nhất ${m.longestFreeze.toFixed(1)}s · màn đen ${m.longestBlack.toFixed(1)}s · ${m.lufs ?? "?"} LUFS`);
   if (r.ok) return;
-  const again = !opener.meta?.qcRerendered;
-  if (again) {
-    await db()
+  const [queued] = await db()
       .update(videos)
       .set({ status: "queued", error: null, updatedAt: new Date(), meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || '{"forceRerender": true, "qcRerendered": true}'::jsonb` })
-      .where(eq(videos.id, opener.id));
-  }
+      .where(and(eq(videos.id, opener.id), eq(videos.status, "ready"), isNull(videos.youtubeVideoId),
+        ne(videos.uploadStatus, "uploading"), sql`${videos.assets}->>'long.mp4' = ${String(opener.assets["long.mp4"])}`,
+        sql`coalesce(${videos.meta}->>'qcRerendered', 'false') <> 'true'`))
+      .returning({ id: videos.id });
   throw new QcFailedError(
-    `Tập chưa đạt chuẩn (${r.problems.join("; ")}) — ${again ? `xếp hàng render lại chương mở tập #${opener.id}` : `chương #${opener.id} đã render lại mà vẫn trượt, cần xem tay`}`,
+    `Tập chưa đạt chuẩn (${r.problems.join("; ")}) — ${queued ? `xếp hàng render lại chương mở tập #${opener.id}` : `chương #${opener.id} cần kiểm tra đúng bản nguồn trước khi dựng lại`}`,
   );
 }
 
@@ -215,7 +219,9 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     const files: string[] = [];
     for (const r of batch) {
       console.log(`● Tải chương ${r.number} (video #${r.id})`);
-      files.push(await downloadAsset(r.id, "long.mp4", path.join(dir, `v${r.id}`)));
+      const file = path.join(dir, `chapter-${r.id}.mp4`);
+      await downloadReleaseAsset(r.assets["long.mp4"], file);
+      files.push(file);
     }
     const durations = await Promise.all(files.map(duration));
     const total = durations.reduce((a, b) => a + b, 0);
@@ -223,7 +229,7 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     const out = path.join(dir, "long.mp4");
     await concatLongs(files, dir, out, total);
     let seconds = await duration(out);
-    for (const f of files) await rm(path.dirname(f), { recursive: true, force: true });
+    for (const file of files) await rm(file, { force: true });
 
     const credits = collectMusicCredits(batch.map((r) => r.meta?.description ?? ""));
     let meta: VideoMeta;
@@ -294,31 +300,42 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     // Kiểm chất lượng 10 phút đầu so với kênh top TRƯỚC KHI upload (qc.ts). Chỉ áp cho tập (định dạng đang đăng).
     if (episode) await qcGate(out, batch[0]);
 
+    const channel = s.channel === "lich-su" ? "lich-su" : "chuyen-doi";
+    const review = await reviewFinalExport({
+      file: out, seconds: await duration(out), cues: [], videoId, channel,
+      context: [s.title, meta.title, ...batch.map((chapter) => chapter.title)].join("\n"),
+      policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
+    });
     console.log("● Upload lên kho");
     const releaseId = await ensureRelease(videoId, true);
-    for (const f of [out, ...(thumb ? [thumb] : []), ...thumbs.map((t) => t.file), ...(short ? [short] : []), metaFile]) await uploadAsset(videoId, releaseId, f);
+    const assetId = await uploadAsset(videoId, releaseId, out);
+    const evidence = videoQcFromRevision(review);
+    const qc = assetId ? bindExportQc({ qc: evidence, assetId, timing: { kind: "export" } }) : evidence;
+    for (const f of [...(thumb ? [thumb] : []), ...thumbs.map((t) => t.file), ...(short ? [short] : []), metaFile]) await uploadAsset(videoId, releaseId, f);
 
     const taken = await db()
       .select({ at: videos.publishAt })
       .from(videos)
       .where(and(isNotNull(videos.publishAt), gte(videos.publishAt, new Date())));
     const publishAt = episode ? await nextPublishSlot(s.channel) : nextCompileSlot(taken.map((t) => t.at!));
-    const publish = await autoPublishEligible(videoId);
+    const publish = assetId && await autoPublishEligible(videoId, qc);
+    const status = assetId ? qcDecisionStatus(qc.decision) : "held";
+    const reason = assetId ? qcKeptProblems(review).join("\n") : "Chưa lưu được tệp video đã kiểm duyệt.";
     await db()
       .update(videos)
       .set({
-        status: "ready", meta, durationSec: Math.round(seconds), publishAt, error: null, updatedAt: new Date(),
+        status, qc, meta, durationSec: Math.round(seconds), publishAt, error: reason || null, updatedAt: new Date(),
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })
       .where(eq(videos.id, videoId));
     await notify(
-      `🎞 <b>${episode ? `Tập ${state.episodeNo} sẵn sàng` : "Bản gộp sẵn sàng"}</b>\n${escapeHtml(meta.title)}\n⏱ ${Math.round(seconds / 60)} phút (chương ${label})\n` +
+      `🎞 <b>${episode ? `Tập ${state.episodeNo}` : "Bản gộp"} · ${REVIEW_STATUS_LABEL[status]}</b>\n${escapeHtml(meta.title)}\n⏱ ${Math.round(seconds / SECONDS_PER_MINUTE)} phút (chương ${label})\n` +
         `📅 Lịch đăng: ${publishAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}\n` +
         `👉 ${WEB_URL}/videos/${videoId}`,
     );
-    if (publish) await publishToYoutube(videoId, { long: out, thumb: thumb ?? undefined, thumbs, short: short ?? undefined });
+    if (publish && assetId) await publishToYoutube(videoId, { long: out, longAssetId: assetId, thumb: thumb ?? undefined, thumbs, short: short ?? undefined });
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
-    console.log(`✔ Xong ${name} #${videoId} (${Math.round(seconds / 60)} phút)`);
+    console.log(`✔ Xong ${name} #${videoId} (${Math.round(seconds / SECONDS_PER_MINUTE)} phút)`);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await db().update(videos).set({ status: "failed", error: msg.slice(0, 2000), updatedAt: new Date() }).where(eq(videos.id, videoId));
@@ -336,15 +353,17 @@ async function makeThumbnail(dir: string, m: z.infer<typeof metaSchema>, label: 
   } catch (e) {
     console.warn(`⚠ Thumbnail AI lỗi${e instanceof QuotaExhaustedError ? " (hết quota)" : ""}, dùng thumbnail chương cuối:`, e instanceof Error ? e.message : e);
     const [lastVideo] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, lastVideoId)).catch(() => []);
-    const fallbackThumbnail = canonicalThumbnailAssetName(lastVideo?.assets ?? {});
-    return downloadAsset(lastVideoId, fallbackThumbnail, path.join(dir, "fallback")).catch(() => null);
+    const assetId = lastVideo?.assets["thumbnail.jpg"];
+    if (!assetId) return null;
+    const file = path.join(dir, "thumbnail.jpg");
+    return downloadReleaseAsset(assetId, file).then(() => file).catch(() => null);
   }
 }
 
-/** Tải 1 file từ release `video-<id>` về `dir`. */
-async function downloadAsset(videoId: number, name: string, dir: string) {
-  await mkdir(dir, { recursive: true });
-  const repo = process.env.GITHUB_REPOSITORY ? ["--repo", process.env.GITHUB_REPOSITORY] : [];
-  await run("gh", ["release", "download", `video-${videoId}`, "-p", name, "-D", dir, "--clobber", ...repo], { maxBuffer: 16 * 1024 * 1024 });
-  return path.join(dir, name);
+/** A compilation has one storage chapter but depends on all chapters in its saved membership. */
+export async function holdCompilationForRework(videoId: number): Promise<void> {
+  await db().update(videos)
+    .set({ status: "held", error: sql`concat('Bản gộp cần sửa chương nguồn rồi ghép lại đúng danh sách chương. ', ${videos.meta}->'qcReturn'->>'note')`, updatedAt: new Date() })
+    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'compilation' is not null`,
+      inArray(videos.status, ["queued", "failed"]), isNull(videos.youtubeVideoId), ne(videos.uploadStatus, "uploading")));
 }

@@ -149,17 +149,18 @@ export async function returnVideo(videoId: number, note: string, reviewedAssetId
     const trimmed = typeof note === "string" ? note.trim() : "";
     if (!trimmed) throw new Error("Cần ghi chú lý do trả lại.");
     if (trimmed.length > MAX_RETURN_NOTE_CHARS) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
-    const [v] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
+    const [v] = await db().select({ qc: videos.qc, assets: videos.assets, meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
     const sourceAssetId = v.assets?.["long.mp4"];
     if ((sourceAssetId ?? null) !== reviewedAssetId) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");
     const issue: QcIssue = { at: 0, until: 0, criterion: "pacing", severity: "major", note: trimmed, suggestion: trimmed };
+    const isCompilation = Boolean(v.meta?.compilation);
     const base = v.qc ?? emptyQc();
     const qc: VideoQc = { ...base, issues: [...base.issues, issue] };
     const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: trimmed, sourceAssetId } })}::jsonb`;
     const claimed = await db()
       .update(videos)
-      .set({ status: "queued", qc, meta, error: null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
+      .set({ status: isCompilation ? "held" : "queued", qc, meta, error: isCompilation ? `Bản gộp cần sửa chương nguồn rồi ghép lại. ${trimmed}` : null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
       .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"]),
         sql`${videos.assets}->>'long.mp4' is not distinct from ${sourceAssetId === undefined ? null : String(sourceAssetId)}::text`))
       .returning({ id: videos.id });
@@ -168,6 +169,6 @@ export async function returnVideo(videoId: number, note: string, reviewedAssetId
     revalidatePath("/studio");
     revalidatePath("/studio/approvals");
     revalidatePath("/studio/inbox");
-    return "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
+    return isCompilation ? "Đã giữ bản gộp và ghi lý do để khâu sản xuất sửa các chương nguồn." : "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
   });
 }
