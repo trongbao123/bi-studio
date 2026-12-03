@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, like, or } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { WEB_URL } from "./notify";
@@ -57,7 +57,7 @@ export async function readWebsubState(ch: string = MAIN_CHANNEL): Promise<Websub
 
 /** Đăng ký WebSub của mọi kênh (kèm khoá kênh). */
 export async function readAllWebsubStates(): Promise<{ ch: string; state: WebsubState }[]> {
-  const rows = await db().select().from(appSettings);
+  const rows = await db().select().from(appSettings).where(or(eq(appSettings.key, STATE_KEY), like(appSettings.key, `${STATE_KEY}:%`)));
   return rows
     .filter((r) => r.key === STATE_KEY || r.key.startsWith(`${STATE_KEY}:`))
     .map((r) => ({ ch: r.key === STATE_KEY ? MAIN_CHANNEL : r.key.slice(STATE_KEY.length + 1), state: r.value as WebsubState }));

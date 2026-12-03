@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { storyboardSchema, type DirectedScene } from "@/lib/story/storyboard";
 
+const savedStoryboardSchema = storyboardSchema.refine(plan => plan.scenes.length > 0, "Storyboard thiếu phân cảnh.");
+
 type Storyboard = { scenes: DirectedScene[]; model?: string };
 type DirectorCheckpoint = {
   videoId: number;
@@ -19,7 +21,7 @@ export async function checkpointDirector({ videoId, inputs, generate, log }: Dir
   async function read() {
     const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key));
     if (!row) return undefined;
-    const { scenes } = storyboardSchema.parse(row.value);
+    const { scenes } = savedStoryboardSchema.parse(row.value);
     const model = (row.value as Storyboard).model;
     return { scenes, model: typeof model === "string" ? model : undefined };
   }
@@ -29,7 +31,7 @@ export async function checkpointDirector({ videoId, inputs, generate, log }: Dir
     return existing;
   }
   const plan = await generate();
-  storyboardSchema.parse(plan);
+  savedStoryboardSchema.parse(plan);
   const inserted = await db().insert(appSettings).values({ key, value: plan }).onConflictDoNothing().returning({ key: appSettings.key });
   if (!inserted.length) {
     const saved = await read();

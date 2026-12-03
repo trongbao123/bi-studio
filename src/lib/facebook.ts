@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { decrypt, encrypt } from "./crypto";
@@ -257,7 +257,7 @@ export function pagesFromRows(rows: { key: string; value: unknown }[]): { channe
 }
 
 export async function listFacebookPages() {
-  return pagesFromRows(await db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings));
+  return pagesFromRows(await db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings).where(like(appSettings.key, "facebook:%")));
 }
 
 export async function pageAccessToken(ch: string): Promise<{ pageId: string; token: string }> {

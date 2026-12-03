@@ -93,19 +93,28 @@ Bốn loại cảnh:
   };
 }
 
-/** Gọi AI đạo diễn, trả danh sách cảnh theo thứ tự câu. */
-export async function directScript(ai: TextProvider, script: string, dossierText: string, topic?: string): Promise<DirectedScene[]> {
-  const request = storyboardPrompt(script, dossierText, topic);
+export async function directorRequest(script: string, dossier: string, topic?: string, qcNote?: string): Promise<PromptPair> {
+  const request = storyboardPrompt(script, dossier, topic);
   const lessons = await lessonsFor({ role: "director", channel: "lich-su" });
+  return {
+    system: withCrewLessons({ text: request.system, lessons }),
+    prompt: qcNote ? `${request.prompt}\n\nYêu cầu sửa của kiểm duyệt:\n${qcNote}` : request.prompt,
+  };
+}
+
+export async function generateStoryboard(ai: TextProvider, request: PromptPair): Promise<DirectedScene[]> {
   const { scenes } = await ai.generateJson({
     ...request,
-    system: withCrewLessons({ text: request.system, lessons }),
     schema: storyboardSchema,
     temperature: 0.4,
     task: "scenes",
     maxOutputTokens: 32_000,
   });
   return scenes.sort((a, b) => a.from - b.from);
+}
+
+export async function directScript(ai: TextProvider, script: string, dossier: string, topic?: string) {
+  return generateStoryboard(ai, await directorRequest(script, dossier, topic));
 }
 
 /**

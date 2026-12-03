@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, like, or } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { CHANNEL_URL } from "./channel";
@@ -98,7 +98,7 @@ export async function saveYoutubeAuth(auth: YoutubeAuth | null, ch: string = MAI
 
 /** Mọi kênh đã kết nối (kênh gốc trước). */
 export async function listYoutubeChannels(): Promise<{ key: string; auth: YoutubeAuth }[]> {
-  const rows = await db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings);
+  const rows = await db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings).where(or(eq(appSettings.key, YT_KEY), like(appSettings.key, `${YT_KEY}:%`)));
   return rows
     .filter((r) => r.key === YT_KEY || r.key.startsWith(`${YT_KEY}:`))
     .map((r) => ({ key: r.key === YT_KEY ? MAIN_CHANNEL : r.key.slice(YT_KEY.length + 1), auth: parseYoutubeAuth(r.value) }))

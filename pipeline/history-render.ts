@@ -18,7 +18,7 @@ import { checkpointDirector } from "./director-checkpoint";
 import { researchStoryboardTerrain } from "./terrain-research";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
-import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
+import { directorRequest, generateStoryboard, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
 import { ffmpeg, memoizeAsync, pool } from "./ffmpeg";
 import { qcBlocksFinish } from "./crew/qc-outcome";
@@ -182,14 +182,15 @@ type StoryboardInputs = Pick<HistoryBuild, "videoId" | "chapter" | "returnNote" 
   renderersOverride?: SceneRenderers;
 };
 
-function prepareStoryboard({ videoId, chapter, setting, returnNote, renderersOverride, track }: StoryboardInputs) {
+async function prepareStoryboard({ videoId, chapter, setting, returnNote, renderersOverride, track }: StoryboardInputs) {
   const dossier = dossierText(chapter.dossier);
+  const request = await directorRequest(chapter.content, dossier, setting, returnNote);
   const generate = async () => {
     const provider = textProvider();
-    return { scenes: await directScript(provider, chapter.content, dossier, setting), model: provider.lastModel };
+    return { scenes: await generateStoryboard(provider, request), model: provider.lastModel };
   };
   return renderersOverride ? generate() : checkpointDirector({
-    videoId, inputs: [chapter.content, dossier, setting, returnNote ?? ""], generate, log: message => track.log("agent", message),
+    videoId, inputs: [request.system, request.prompt], generate, log: message => track.log("agent", message),
   });
 }
 

@@ -82,7 +82,8 @@ vi.mock("@/lib/ai", async (importOriginal) => ({
 }));
 vi.mock("@/lib/story/storyboard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/story/storyboard")>()),
-  directScript: vi.fn(async () => []),
+  directorRequest: vi.fn(async () => ({ system: "", prompt: "" })),
+  generateStoryboard: vi.fn(async () => []),
   scenesToShots: vi.fn(() => FAKE_SHOTS),
 }));
 vi.mock("./render", () => ({
