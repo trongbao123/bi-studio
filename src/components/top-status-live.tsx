@@ -41,10 +41,7 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
       <div className="mr-auto flex min-w-0 items-center gap-2 text-sm">
         {r && (
           <Link href={`/videos/${r.id}`} title="Mở video đang dựng" className="chip chip-run relative min-w-0 !max-w-[min(22rem,52vw)] gap-2 !py-1.5">
-            <span className="relative grid h-2.5 w-2.5 shrink-0 place-items-center">
-              <span className="pulse-ring absolute inset-0 rounded-full" />
-              <span className="h-2.5 w-2.5 rounded-full bg-accent-2" />
-            </span>
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-accent-2" />
             <span className="truncate">
               Đang dựng chương {r.number}
               {r.live ? ` · ${r.live}` : ""}

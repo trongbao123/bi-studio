@@ -232,12 +232,13 @@ function InputOutput({ role, run }: { role: CrewRole; run: WorkforceRun }) {
       <p>{role.input}</p>
       <p className="text-xs text-muted">Nhật ký lượt việc chưa lưu nội dung yêu cầu gửi AI.</p>
       <h3 className="font-semibold">Đầu ra ghi nhận{run ? ` · #${run.id}` : ""}</h3>
+      {run?.summary && <p className="whitespace-pre-wrap break-words">{run.summary}</p>}
       {savedOutput ? (
         <>
           <pre className="max-h-80 overflow-auto rounded-lg border border-border p-2 text-xs">{savedOutput.slice(0, MAX_OUTPUT_CHARACTERS)}</pre>
           {savedOutput.length > MAX_OUTPUT_CHARACTERS && <p className="text-xs text-muted">Đang hiển thị phần đầu của bản ghi.</p>}
         </>
-      ) : <p className="text-muted">Chưa có đầu ra đã lưu cho lượt này.</p>}
+      ) : !run?.summary && <p className="text-muted">Chưa có đầu ra đã lưu cho lượt này.</p>}
     </>
   );
 }
