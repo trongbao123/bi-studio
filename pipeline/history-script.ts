@@ -441,7 +441,7 @@ async function finishHistoryVideo(o: FinishHistoryVideoInput) {
         assets: sql`${videos.assets} || jsonb_build_object('thumbnail.jpg', ${thumbnailAssetId}::bigint)`,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}) })
       .where(owned).returning({ id: videos.id });
-    if (finished && file) await publishToYoutube(videoId, { long: file, thumb });
+    if (finished && file) await publishToYoutube(videoId, { long: file, longAssetId: video.assets["long.mp4"], thumb });
   } catch (error) {
     await db().update(videos).set({ meta: sql`${videos.meta} - 'historyFinishClaimedAt'` }).where(owned);
     throw error;

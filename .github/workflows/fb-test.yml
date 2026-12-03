@@ -1,6 +1,5 @@
 name: fb-test
-# Phép thử Facebook (Kế hoạch 1, Task 4): tự tạo clip thử rồi đăng lên Page của kênh — xem app Meta đã đủ quyền chưa,
-# bài có hiện công khai không. Chạy tay: Actions → fb-test → Run workflow. Đăng xong nhớ xoá bài thử trên Page.
+# Lưu clip thử dưới dạng nháp để kiểm tra quyền tải lên.
 on:
   workflow_dispatch:
     inputs:
@@ -18,10 +17,6 @@ on:
         description: "Chế độ delete: id các bài cần xoá, cách nhau dấu phẩy"
         required: false
         default: ""
-      draft:
-        description: "Tải dạng nháp (chủ kênh tự bấm đăng trên Meta Business Suite)"
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -51,6 +46,5 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           MODE: ${{ inputs.mode }}
           IDS: ${{ inputs.ids }}
-          FB_DRAFT: ${{ inputs.draft && '1' || '0' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRETS_KEY: ${{ secrets.SECRETS_KEY }}

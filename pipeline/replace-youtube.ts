@@ -1,3 +1,5 @@
+import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
 // Thay bản đã hẹn giờ trên YouTube bằng bản render mới (vd thêm nhạc) — CHỈ khi video CHƯA công chiếu (chưa có view).
 // Xoá video + Short cũ, giữ nguyên giờ hẹn, rồi đăng lại từ file trên release. CLI: render.ts "replace:<videoId>".
 import { execFile } from "node:child_process";
@@ -11,7 +13,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
 import { loadSecrets } from "@/lib/secrets";
 import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
-import { canonicalLongAssetName, canonicalThumbnailAssetName } from "./release";
+import { downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
 import { publishToYoutube } from "./youtube";
 
 const run = promisify(execFile);
@@ -23,6 +25,8 @@ export async function replaceOnYoutube(videoId: number) {
   if (!v.youtubeVideoId) throw new Error(`Video #${videoId} chưa có trên YouTube — dùng nút Đăng.`);
   if (!v.publishAt || v.publishAt.getTime() < Date.now() + 30 * 60_000) throw new Error("Video đã/sắp công chiếu — không xoá (mất view).");
   if (v.status !== "published") throw new Error(`Video #${videoId} đang ${v.status} — chờ render xong.`);
+  const longAssetId = v.assets["long.mp4"];
+  if (!passesPublicationReview({ qc: v.qc, assetId: longAssetId, passScore: (await loadQcThresholds()).pass })) throw new Error(PUBLICATION_REVIEW_REQUIRED);
   // Chuyện đời: tiêu đề = tiêu đề truyện MỚI NHẤT (render chạy song song có thể đã ghi lại tiêu đề cũ đọc lúc khởi động).
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
@@ -32,11 +36,13 @@ export async function replaceOnYoutube(videoId: number) {
   }
   // Tải file mới TRƯỚC khi xoá bản cũ: thiếu file thì dừng, bản cũ vẫn còn.
   const dir = await mkdtemp(path.join(tmpdir(), `replace-${videoId}-`));
-  const long = canonicalLongAssetName(v.assets);
+  const long = path.join(dir, "long.mp4");
+  await downloadReleaseAsset(longAssetId, long);
   const thumbnail = canonicalThumbnailAssetName(v.assets);
-  await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", long, "--pattern", thumbnail]);
+  if (v.assets["thumbnail.jpg"]) {
+    await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", thumbnail]);
+  }
   const files = await readdir(dir);
-  if (!files.includes(long)) throw new Error("Release không có long.mp4.");
   const auth = await getYoutubeAuth(await channelOfVideo(videoId));
   if (!auth) throw new Error("Chưa kết nối YouTube.");
   const token = await accessToken(auth.refreshToken);
@@ -49,7 +55,7 @@ export async function replaceOnYoutube(videoId: number) {
   // Giữ publishAt → publishToYoutube (keepOrNextSlot) đăng lại đúng giờ hẹn cũ.
   await db().update(videos).set({ youtubeVideoId: null, youtubeUrl: null, youtubeShortId: null, uploadStatus: "uploading", uploadError: null }).where(eq(videos.id, videoId));
   await publishToYoutube(videoId, {
-    long: path.join(dir, long),
+    long, longAssetId,
     thumb: files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined,
   });
   const [after] = await db().select({ yt: videos.youtubeVideoId, at: videos.publishAt }).from(videos).where(eq(videos.id, videoId));

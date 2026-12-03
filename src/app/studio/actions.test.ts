@@ -105,9 +105,9 @@ describe("Studio duyệt đăng và trả lại", () => {
   it("đăng tự động theo QC mới thay vì kết quả của lượt dựng bị trả lại", async () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
     mocks.selectRows.mockResolvedValue([{
-      ytId: null, autoPublish: true, episodeChapters: 0, channel: "chuyen-doi", qc: { decision: "approval" },
+      ytId: null, autoPublish: true, assets: { "long.mp4": 21 }, episodeChapters: 0, channel: "chuyen-doi", qc: { decision: "approval" },
     }]);
-    const currentQc = { decision: "publish" } as VideoQc;
+    const currentQc = { decision: "publish", machinePass: true, aiCoverage: 1, score: 94, sourceAssetId: 21, issues: [] } as unknown as VideoQc;
 
     expect(await autoPublishEligible(1)).toBe(false);
     expect(await autoPublishEligible(1, currentQc)).toBe(true);

@@ -129,7 +129,7 @@ describe("history thumbnail fencing", () => {
       expect.objectContaining({ headers: expect.objectContaining({ Accept: "application/octet-stream" }) }),
     );
     expect(publishToYoutube).toHaveBeenCalledWith(1, {
-      long: expect.stringMatching(/finish-[^/]+\/long\.mp4$/), thumb: expect.any(String),
+      longAssetId: 61, long: expect.stringMatching(/finish-[^/]+\/long\.mp4$/), thumb: expect.any(String),
     });
   });
 

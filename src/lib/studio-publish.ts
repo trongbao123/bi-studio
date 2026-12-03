@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { appSettings, videos } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { draftSchema, edlDraftKey } from "@/lib/crew/edl-draft";
+import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { dispatchPublish } from "@/lib/story/videos";
 
 type PublishReservation = { videoId: number; reviewedAssetId?: number };
@@ -21,19 +23,20 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
 
 /** Reserve the video once before dispatching its publishing workflow. */
 export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishReservation): Promise<string> {
-  const claimed = reviewedAssetId === undefined
-    ? await claimPublish(db(), { videoId })
-    : await withReservedTransaction(async (connection) => {
-      // Draft writers lock the video row before writing. Read the draft after acquiring that lock.
-      await connection.select({ id: videos.id }).from(videos).where(eq(videos.id, videoId)).for("update");
-      const [setting] = await connection.select({ value: appSettings.value }).from(appSettings)
-        .where(eq(appSettings.key, edlDraftKey(videoId)));
-      const draft = draftSchema.safeParse(setting?.value);
-      if (draft.success && draft.data.sourceAssetId === reviewedAssetId && draft.data.ops.length > 0) {
-        throw new Error("Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.");
-      }
-      return claimPublish(connection, { videoId, reviewedAssetId });
-    });
+  const passScore = (await loadQcThresholds()).pass;
+  const claimed = await withReservedTransaction(async (connection) => {
+    // Draft writers lock the video row before writing. Read the draft after acquiring that lock.
+    const [video] = await connection.select({ assets: videos.assets, qc: videos.qc }).from(videos).where(eq(videos.id, videoId)).for("update");
+    const assetId = video?.assets["long.mp4"];
+    if (!passesPublicationReview({ qc: video?.qc, assetId, passScore })) throw new Error(PUBLICATION_REVIEW_REQUIRED);
+    const [setting] = await connection.select({ value: appSettings.value }).from(appSettings)
+      .where(eq(appSettings.key, edlDraftKey(videoId)));
+    const draft = draftSchema.safeParse(setting?.value);
+    if (draft.success && draft.data.sourceAssetId === assetId && draft.data.ops.length > 0) {
+      throw new Error("Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.");
+    }
+    return claimPublish(connection, { videoId, reviewedAssetId });
+  });
   if (!claimed.length) {
     const reason = reviewedAssetId === undefined
       ? "Không đăng được: video chưa render xong, đang đăng, hoặc đã có trên YouTube."

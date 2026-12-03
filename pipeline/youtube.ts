@@ -1,3 +1,6 @@
+import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { publishReviewedShort } from "./short-publication";
 import { addToSeriesPlaylist, playlistUrl } from "./playlist";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -103,16 +106,11 @@ const THUMB_SETTLE_MS = 25_000;
 const slot = (d: Date) =>
   d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/**
- * Video này có nên tự đăng không: bật tự đăng, đã kết nối YouTube, chưa có trên YouTube, đang chạy trên GitHub
- * Actions, và (§8.4) QC cho phép đăng ngay (`qc.decision === "publish"`) — video tạo TRƯỚC tính năng QC/đăng
- * lai (Task 9–12, `qc` còn `null`) giữ nguyên hành vi tự đăng cũ, không bị chặn bởi điều kiện mới này.
- * Render hỏi trước để ghi `ready` + `uploading` cùng lúc (màn flow không ngắt cập nhật trực tiếp giữa chừng).
- */
+/** Check QC before reserving an upload slot. The uploader checks the retained export again before dispatch. */
 export async function autoPublishEligible(videoId: number, currentQc?: typeof videos.$inferSelect.qc) {
   if (!process.env.GITHUB_ACTIONS) return false;
   const [row] = await db()
-    .select({ ytId: videos.youtubeVideoId, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc })
+    .select({ ytId: videos.youtubeVideoId, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
@@ -120,7 +118,7 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
   // Chế độ tập: video chương chỉ là nguyên liệu, chỉ tập (meta.compilation.episode) mới đăng.
   if (row && row.episodeChapters > 0 && !row.meta?.compilation?.episode) return false;
   const qc = currentQc === undefined ? row?.qc : currentQc;
-  if (qc && qc.decision !== "publish") return false;
+  if (!passesPublicationReview({ qc, assetId: row?.assets?.["long.mp4"], passScore: (await loadQcThresholds()).pass })) return false;
   return Boolean(row?.autoPublish && !row.ytId && (await getYoutubeAuth(row.channel)));
 }
 
@@ -130,13 +128,16 @@ export { cleanTags };
  * Đăng video đã render lên YouTube theo lịch. Người gọi đã "giữ chỗ" (`uploadStatus = uploading`):
  * render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
  */
-export async function publishToYoutube(videoId: number, files: { long: string; short?: string; thumb?: string; thumbs?: { id: ThumbId; file: string }[] }) {
+export async function publishToYoutube(videoId: number, files: { long: string; longAssetId: number; short?: string | boolean; thumb?: string; thumbs?: { id: ThumbId; file: string }[] }) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1, ...(files.short ? { short: 1 } : {}) });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
   try {
+    if (files.longAssetId !== v.assets["long.mp4"] || !passesPublicationReview({
+      qc: v.qc, assetId: files.longAssetId, passScore: (await loadQcThresholds()).pass,
+    })) throw new Error(PUBLICATION_REVIEW_REQUIRED);
     if (!v.meta) throw new Error("Video chưa có tiêu đề/mô tả.");
     // Chống đăng trùng: đã có id YouTube thì không upload lại.
     if (v.youtubeVideoId) throw new Error(`Video đã có trên YouTube (youtu.be/${v.youtubeVideoId}) — không đăng lại.`);
@@ -177,30 +178,28 @@ export async function publishToYoutube(videoId: number, files: { long: string; s
       );
     }
 
-    let shortId: string | null = null;
     if (files.short && !v.youtubeShortId) {
       try {
-        track.log("youtube", "Upload Short");
-        shortId = await uploadVideo(token, {
-          file: files.short,
-          title: noAngle(meta.shortTitle),
-          description: noAngle(meta.shortDescription),
-          tags,
-          publishAt: new Date(publishAt.getTime() + 2 * 3600_000),
+        const shortId = await publishReviewedShort({
+          videoId, assetId: v.assets["short.mp4"], channel, title: meta.shortTitle, script: meta.shortScript ?? "",
+          upload: (file) => uploadVideo(token, {
+            file, title: noAngle(meta.shortTitle), description: noAngle(meta.shortDescription), tags,
+            publishAt: new Date(publishAt.getTime() + 2 * 3600_000),
+          }),
         });
         await db().update(videos).set({ youtubeShortId: shortId }).where(eq(videos.id, videoId));
         track.tick("youtube", "short", `Short: youtu.be/${shortId}`);
-      } catch (e) {
-        track.warn("youtube", `Short không lên được: ${e instanceof Error ? e.message : e}`);
+      } catch (error) {
+        track.warn("youtube", `Giữ lại Short: ${error instanceof Error ? error.message : error}`);
       }
     }
 
     track.finish("youtube");
     await track.flush();
     await db().update(videos).set({ status: "published", uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, videoId));
-    await job.done({ summary: `Đã lên lịch đăng: youtu.be/${id}${shortId ? " + Short" : ""}` });
+    await job.done({ summary: `Đã lên lịch đăng: youtu.be/${id}` });
     await notify(
-      `📺 <b>Đã lên lịch đăng YouTube</b>\n${escapeHtml(meta.title)}\n📅 ${slot(publishAt)}${shortId ? " (Short sau 2 giờ)" : ""}\n` +
+      `📺 <b>Đã lên lịch đăng YouTube</b>\n${escapeHtml(meta.title)}\n📅 ${slot(publishAt)}\n` +
         `https://youtu.be/${id}\n👉 ${WEB_URL}/videos/${videoId}`,
     );
   } catch (e) {

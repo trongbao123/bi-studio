@@ -22,6 +22,7 @@ import { duration } from "./ffmpeg";
 import { addToShortsPlaylist, playlistUrl, seriesPlaylist } from "./playlist";
 import { ensureRelease, uploadAsset } from "./release";
 import { musicCredit, pickMusic } from "./render";
+import { publishReviewedShort } from "./short-publication";
 import { uploadVideo } from "./youtube";
 import { genreSeeds, keywordResearch, pickBestTitle, scoreTitles, type ScoredTitle } from "./vidiq";
 
@@ -87,7 +88,7 @@ const clipRows = () =>
 /** Dọn bản ghi Short chết giữa chừng (có row mà chưa có id YouTube) để chương được thử lại. */
 async function sweepOrphans() {
   const cutoff = new Date(Date.now() - ORPHAN_MINUTES * 60_000);
-  await db().delete(videos).where(and(sql`${videos.meta}->'shortClip' is not null`, sql`${videos.youtubeShortId} is null`, lt(videos.updatedAt, cutoff)));
+  await db().delete(videos).where(and(sql`${videos.meta}->'shortClip' is not null`, eq(videos.status, "published"), sql`${videos.youtubeShortId} is null`, lt(videos.updatedAt, cutoff)));
 }
 
 /** Chương mà Short cắt cảnh đã từng lỗi quá MAX_CLIP_FAILS lần. */
@@ -158,16 +159,19 @@ async function makeOne(c: Ctx): Promise<number> {
     .values({ chapterId: c.src.chapterId, status: "published", uploadStatus: "uploading", meta, publishAt: c.slot, durationSec: Math.round(await duration(file)) })
     .returning({ id: videos.id });
   try {
-    const id = await uploadVideo(token, { file, title: noAngle(best.title), description: noAngle(description), tags: cleanTags(tags, isLifeStory(c.s)), publishAt: c.slot });
+    const releaseId = await ensureRelease(row.id, false);
+    const assetId = await uploadAsset(row.id, releaseId, file, "short.mp4");
+    const id = await publishReviewedShort({
+      videoId: row.id, assetId, channel: c.s.channel, title: best.title, script: draft.shortScript,
+      upload: (reviewedFile) => uploadVideo(token, { file: reviewedFile, title: noAngle(best.title), description: noAngle(description), tags: cleanTags(tags, isLifeStory(c.s)), publishAt: c.slot }),
+    });
     await db().update(videos).set({ youtubeShortId: id, uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, row.id));
     console.log(`  Short cắt cảnh: youtu.be/${id} lúc ${c.slot.toISOString()}`);
     await addToShortsPlaylist(c.s.id, id).catch((e) => console.warn("  ⚠ Không thêm được vào playlist Short:", e instanceof Error ? e.message : e));
   } catch (e) {
-    await db().delete(videos).where(and(eq(videos.id, row.id), sql`${videos.youtubeShortId} is null`));
+    await db().update(videos).set({ status: "held", uploadStatus: "failed", error: String(e).slice(0, 1000) }).where(and(eq(videos.id, row.id), sql`${videos.youtubeShortId} is null`));
     throw e;
   }
-  const releaseId = await ensureRelease(row.id, false);
-  await uploadAsset(row.id, releaseId, file).catch((e) => console.warn("⚠ Không lưu được short.mp4 vào release:", e instanceof Error ? e.message : e));
   if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
   return row.id;
 }

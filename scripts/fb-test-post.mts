@@ -8,8 +8,6 @@ import { loadSecrets } from "@/lib/secrets";
 import { isChannelKey } from "@/lib/youtube";
 
 const [ch, mode, file, text = "", description = ""] = process.argv.slice(2);
-// FB_DRAFT=1 → tải lên dạng nháp, chủ kênh tự bấm đăng trên Meta Business Suite.
-const draft = process.env.FB_DRAFT === "1";
 if (!ch || !isChannelKey(ch) || !file || !["reel", "video", "delete"].includes(mode)) {
   console.error('Dùng: fb-test-post.mts <kênh> reel <file.mp4> "<mô tả>"  |  <kênh> video <file.mp4> "<tiêu đề>" "<mô tả>"');
   process.exit(1);
@@ -24,9 +22,9 @@ if (mode === "delete") {
     );
   }
 } else if (mode === "reel") {
-  const { videoId } = await publishReelAs(page, file, { description: text, seconds: await duration(file), draft });
-  console.log(`${draft ? "Đã tải nháp" : "Đã đăng"} Reel ${videoId} — https://www.facebook.com/reel/${videoId}`);
+  const { videoId } = await publishReelAs(page, file, { description: text, seconds: await duration(file), draft: true });
+  console.log(`Đã tải nháp Reel ${videoId} — https://www.facebook.com/reel/${videoId}`);
 } else {
-  const { videoId } = await publishPageVideoAs(page, file, { title: text, description, draft });
-  console.log(`${draft ? "Đã tải nháp" : "Đã đăng"} video ${videoId} — https://www.facebook.com/${page.pageId}/videos/${videoId}`);
+  const { videoId } = await publishPageVideoAs(page, file, { title: text, description, draft: true });
+  console.log(`Đã tải nháp video ${videoId} — https://www.facebook.com/${page.pageId}/videos/${videoId}`);
 }

@@ -15,6 +15,7 @@ import { accessToken, cleanTags, channelOfVideo, getYoutubeAuth, noAngle, Youtub
 import { renderShort } from "./episode";
 import { pickMusic } from "./render";
 import { ensureRelease, uploadAsset } from "./release";
+import { publishReviewedShort } from "./short-publication";
 import { uploadVideo } from "./youtube";
 
 const shortDraftSchema = z.object({
@@ -75,16 +76,19 @@ async function backfillOne(v: typeof videos.$inferSelect): Promise<void> {
   const auth = await getYoutubeAuth(await channelOfVideo(v.id));
   if (!auth) throw new YoutubeAuthError("Chưa kết nối YouTube");
   const token = await accessToken(auth.refreshToken);
-  const id = await uploadVideo(token, {
-    file, title: noAngle(meta.shortTitle), description: noAngle(meta.shortDescription), tags: cleanTags(meta.tags, isLifeStory(row.s)),
-    publishAt: shortPublishAt(v.publishAt, new Date()),
+  const releaseId = await ensureRelease(v.id, false);
+  const assetId = await uploadAsset(v.id, releaseId, file, "short.mp4");
+  const id = await publishReviewedShort({
+    videoId: v.id, assetId, channel: row.s.channel, title: meta.shortTitle, script: meta.shortScript!,
+    upload: (reviewedFile) => uploadVideo(token, {
+      file: reviewedFile, title: noAngle(meta.shortTitle), description: noAngle(meta.shortDescription), tags: cleanTags(meta.tags, isLifeStory(row.s)),
+      publishAt: shortPublishAt(v.publishAt, new Date()),
+    }),
   });
   // Lưu id ngay sau upload: lỗi bước sau không làm upload trùng.
   await db().update(videos).set({ youtubeShortId: id }).where(eq(videos.id, v.id));
   console.log(`  Short: youtu.be/${id}`);
 
-  const releaseId = await ensureRelease(v.id, false);
-  await uploadAsset(v.id, releaseId, file).catch((e) => console.warn("⚠ Không lưu được short.mp4 vào release:", e instanceof Error ? e.message : e));
   if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
 }
 

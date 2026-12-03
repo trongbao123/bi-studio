@@ -23,7 +23,9 @@ vi.mock("@/db/transaction", () => ({
 beforeEach(() => {
   vi.resetAllMocks();
   publish.authorized.mockResolvedValue(true);
-  publish.lock.mockResolvedValue([{ id: 7 }]);
+  publish.lock.mockResolvedValue([{ assets: { "long.mp4": 81 }, qc: {
+    sourceAssetId: 81, score: 96, aiCoverage: 1, machinePass: true, decision: "publish", issues: [],
+  } }]);
   publish.draft.mockImplementation(() => Promise.resolve([]));
   publish.where.mockReturnValue({ returning: async () => [] });
 });
@@ -61,4 +63,13 @@ it("ignores an earlier export's draft when reserving reviewed publication", asyn
   }]));
   await publishReviewedVideoAction({ videoId: 7, reviewedAssetId: 81 });
   expect(publish.where).toHaveBeenCalledOnce();
+});
+
+it("blocks retry and editor dispatch for stale QC on the same video", async () => {
+  publish.lock.mockResolvedValue([{ assets: { "long.mp4": 81 }, qc: {
+    sourceAssetId: 80, score: 98, aiCoverage: 1, machinePass: true, decision: "publish", issues: [],
+  } }]);
+  expect((await retryPublishAction(7)).error).toContain("QC");
+  expect((await publishReviewedVideoAction({ videoId: 7, reviewedAssetId: 81 })).error).toContain("QC");
+  expect(publish.dispatch).not.toHaveBeenCalled();
 });

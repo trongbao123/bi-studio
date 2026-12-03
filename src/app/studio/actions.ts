@@ -1,5 +1,7 @@
 "use server";
 
+import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { revalidatePath } from "next/cache";
@@ -105,11 +107,14 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
     if (isHistoryStory(v) && (!hasHistoryCredits || !v.assets["thumbnail.jpg"] || v.meta.historyFinishPending)) {
       throw new Error("Video lịch sử chưa hoàn tất ghi công hoặc ảnh bìa. Trả lại để dựng và hoàn tất.");
     }
-    const qc: VideoQc = { ...(v.qc ?? emptyQc()), decision: "publish" };
+    if (!v.qc || !passesPublicationReview({ qc: v.qc, assetId: reviewedAssetId, passScore: (await loadQcThresholds()).pass, humanApproval: true })) {
+      throw new Error(PUBLICATION_REVIEW_REQUIRED);
+    }
+    const qc: VideoQc = { ...v.qc, decision: "publish" };
     const claimed = await db()
       .update(videos)
       .set({ status: "ready", qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
+      .where(and(eq(videos.id, videoId), eq(videos.qc, v.qc), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không duyệt được: video không ở hàng chờ duyệt/giữ lại, đang đăng, hoặc đã có trên YouTube.");
     const fail = (message: string) => db().update(videos)
