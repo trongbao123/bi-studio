@@ -205,7 +205,7 @@ type QcRoundInput = {
   context: string;
   round: number;
   policy: PublishPolicy;
-  thresholds?: QcThresholds;
+  thresholds: QcThresholds;
   coldOpen?: ColdOpenInfo;
   windows: QcWindow[];
   deps: RunQcAndReviseDeps;
@@ -262,7 +262,7 @@ function cuesInFileTime(cues: Cue[], coldOpen: ColdOpenInfo | undefined): Cue[] 
  */
 async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
-  const passScore = (o.thresholds ?? DEFAULT_QC_THRESHOLDS).pass;
+  const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
   const verdicts = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
   const editorial = assessEditorialWindows({ windows: o.windows, verdicts, passScore });
