@@ -35,14 +35,22 @@ type WorkforceProps = {
   children: ReactNode;
 };
 
+function workforceScope(rows: WorkforceRow[], controls: WorkforceControls, department: string) {
+  const matching = filterWorkforce(rows, controls);
+  const departments = [...new Set(matching.map(row => row.departmentLabel))];
+  const scoped = controls.view === "cards" && departments.includes(department)
+    ? matching.filter(row => row.departmentLabel === department) : matching;
+  const visible = sortWorkforce(scoped, controls.sort);
+  return { departments, visible, department };
+}
+
 /** Compose Workforce filters, view-specific lists, and the server-owned inspector selection. */
 export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, liveRuns, liveTruncated, selectedRole, selectedRun, children }: WorkforceProps) {
   const params = useSearchParams();
   const controls = readWorkforceControls(params);
   const [selected, setSelected] = useState<ReadonlySet<CrewRoleId>>(() => new Set());
   const [collapsedDepartments, setCollapsedDepartments] = useState<ReadonlySet<string>>(() => new Set());
-  const matching = filterWorkforce(rows, controls);
-  const visible = sortWorkforce(matching, controls.sort);
+  const { departments, visible, department } = workforceScope(rows, controls, params.get("department") ?? "");
   const visibleRoleIds = new Set(visible.map(({ id }) => id));
   const visibleRuns = liveRuns.filter((run) => {
     if (!visibleRoleIds.has(run.role)) return false;
@@ -135,7 +143,8 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
           {visible.length > 0 && controls.view === "table" && <WorkforceTable groups={groups} collapsed={collapsedDepartments}
             selectedRole={selectedRole} onToggle={toggleDepartment} roleLink={roleLink} selectionBox={selectionBox} />}
           {visible.length > 0 && controls.view === "cards" && (
-            <RoleCanvas key={[controls.search, controls.status, controls.sort].join("|")} groups={groups} renderRole={(row) =>
+            <RoleCanvas key={[controls.search, controls.status, controls.sort, department].join("|")} groups={groups} departments={departments}
+              department={departments.includes(department) ? department : ""} onDepartment={(value) => updateControl("department", value, "")} renderRole={(row) =>
               <CanvasRole row={row} href={roleLink(row)} current={selectedRole === row.id} checkbox={selectionBox(row)} />} />
           )}
           {controls.view === "org" && groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
@@ -151,7 +160,7 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
             </li>)}
           </ul>}
         </div>
-        {children}
+        {(controls.view !== "cards" || params.has("role")) && children}
       </div>
     </section>
   );
