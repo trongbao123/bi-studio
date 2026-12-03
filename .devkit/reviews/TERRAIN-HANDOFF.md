@@ -2,7 +2,7 @@
 
 - review_version: 2
 - branch: feat-TERRAIN-HANDOFF
-- commit_reviewed: 24819d1a8fac93fa70615ff609f7cf7345e6303a
+- commit_reviewed: be544c4b7d4a2f31ff2d1916ed2dca1caa8a19e2
 - created_at: 2026-12-03T18:06:21Z
 - reviewer: reviewui (independent reviewer)
 
@@ -49,6 +49,17 @@ Check one landmark, coincident point labels, separated known waypoints, unavaila
 ## Lessons đã đối chiếu
 
 - No matching repository lessons.
+
+## Re-check 2026-12-03T18:09:30Z (24819d1a8fac93fa70615ff609f7cf7345e6303a..be544c4b7d4a2f31ff2d1916ed2dca1caa8a19e2)
+
+File đổi:
+- pipeline/scene-terrain.test.ts
+- src/components/crew/metric-chart.test.ts
+
+Đã soát:
+
+- reviewed: pipeline/scene-terrain.test.ts — Covers the distinction between a one-waypoint overview and a normal route requiring multiple locations.
+- reviewed: src/components/crew/metric-chart.test.ts — Confirms the chart.js entry point resolves and exposes Chart.register. Both targeted suites passed (21 tests).
 
 ## Verdict
 
