@@ -1,6 +1,8 @@
 import path from "node:path";
 import { rm } from "node:fs/promises";
-import { qcWindows, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
+import { pool } from "../ffmpeg";
+import { QuotaExhaustedError } from "@/lib/ai";
+import { QcShapeError, RouteUnavailableError, qcWindows, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
 import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
@@ -145,19 +147,28 @@ function isBetter(candidate: RoundOutcome, best: BestRound | null): boolean {
   return (candidate.score ?? -Infinity) > (best.score ?? -Infinity);
 }
 
-/** A reassembled export can shift downstream cuts and sound even when only one source shot changed. */
+const MAX_CONCURRENT_QC_WINDOWS = 2;
+
+function windowFailureReason(error: unknown): string {
+  if (error instanceof QuotaExhaustedError) return "hết hạn mức QC";
+  if (error instanceof RouteUnavailableError) return "chưa có route QC khả dụng";
+  if (error instanceof QcShapeError) return "kết quả QC sai định dạng";
+  if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) return "hết thời gian xử lý";
+  return "lỗi tạo proxy hoặc gọi nhà cung cấp QC";
+}
+
+/** Reassembled exports are reviewed in full, with bounded FFmpeg and provider concurrency. */
 async function reviewAllWindows(
   windows: QcWindow[], file: string, context: string, reviewWindow: RunQcAndReviseDeps["reviewWindow"],
 ): Promise<(QcWindowVerdict | "skipped")[]> {
-  return Promise.all(
-    windows.map(async (window) => {
-      try {
-        return await reviewWindow(window, file, context);
-      } catch {
-        return "skipped" as const;
-      }
-    }),
-  );
+  return pool(windows, MAX_CONCURRENT_QC_WINDOWS, async (window) => {
+    try {
+      return await reviewWindow(window, file, context);
+    } catch (error) {
+      console.warn(`QC bỏ qua ${window.from}–${window.to}s: ${windowFailureReason(error)}.`);
+      return "skipped" as const;
+    }
+  });
 }
 
 /** Ảnh lại shot có lỗi `visualMatch` (Image Artist vẽ lại theo ghi chú lỗi) — không có `redraw` thì bỏ qua, chỉ vá EDL. */
