@@ -2,7 +2,7 @@
 
 - review_version: 2
 - branch: feat-TERRAIN-HANDOFF
-- commit_reviewed: be544c4b7d4a2f31ff2d1916ed2dca1caa8a19e2
+- commit_reviewed: a3bdaca5b40886b25725b6ab9dd9f92e43851ce2
 - created_at: 2026-12-03T18:06:21Z
 - reviewer: reviewui (independent reviewer)
 
@@ -60,6 +60,15 @@ File đổi:
 
 - reviewed: pipeline/scene-terrain.test.ts — Covers the distinction between a one-waypoint overview and a normal route requiring multiple locations.
 - reviewed: src/components/crew/metric-chart.test.ts — Confirms the chart.js entry point resolves and exposes Chart.register. Both targeted suites passed (21 tests).
+
+## Re-check 2026-12-03T18:10:22Z (be544c4b7d4a2f31ff2d1916ed2dca1caa8a19e2..a3bdaca5b40886b25725b6ab9dd9f92e43851ce2)
+
+File đổi:
+- src/lib/scene3d/terrain/build-scene.ts
+
+Đã soát:
+
+- reviewed: src/lib/scene3d/terrain/build-scene.ts — Overview camera bounds account for singleton landmarks. Label scaling preserves aspect ratio and the pin is anchored to the sampled surface with owned disposable resources. Camera and scene terrain tests passed. Export framing requires visual QA.
 
 ## Verdict
 
