@@ -170,3 +170,9 @@ describe("cầu dao Kaggle", () => {
     expect(kaggle).toHaveBeenCalledTimes(2);
   });
 });
+
+it("accepts one located landmark only for an overview", () => {
+  const single = { ...shot, route: ["Thăng Long, Hà Nội"] };
+  expect(() => validateTerrainPlan({ shots: [single], places, engines: ["three"] })).toThrow();
+  expect(() => validateTerrainPlan({ shots: [{ ...single, terrainOverview: true }], places, engines: ["three"] })).not.toThrow();
+});
