@@ -36,6 +36,8 @@ Concurrent inserts converge on one stored plan. Channel listings filter by key b
 - src/lib/websub.ts
 
 File mới:
+- .devkit/rca/DIRECTOR-RESUME-1.md — ghi nguyên nhân; không gộp vào design vì tách bằng chứng lỗi.
+- .devkit/red/DIRECTOR-RESUME-fix-3cfdf83.log — lưu test đỏ cho checkpoint; không gộp vào log trước vì khác lỗi.
 - .devkit/red/DIRECTOR-RESUME.log — lưu bằng chứng hồi quy; không gộp vào review vì verify kiểm log độc lập.
 - pipeline/director-checkpoint.test.ts — kiểm tra lưu và tái sử dụng storyboard; không gộp vào history-render.test.ts vì mock kho lưu trữ độc lập.
 - pipeline/director-checkpoint.ts — stores per-video immutable storyboards; không gộp vào pipeline/history-render.ts vì truy cập dữ liệu tách khỏi dựng phim.
