@@ -11,18 +11,17 @@ export const CARD_W = 1920;
 export const CARD_H = 1080;
 export const CARD_FPS = 25;
 
-const PAPER = "0x2b2116";
+const PAPER = "0x433a2d";
 const BRUSH = "0x9e1b14";
 const TITLE_COLOR = "0xf3e6c8";
 const SUBTITLE_COLOR = "0xd8c7a3";
 const TITLE_SIZE = 110;
 const SUBTITLE_SIZE = 44;
 const BRUSH_W = 900;
-const BRUSH_H = 120;
+const BRUSH_H = 6;
 /** Vệt cọ quét xong, chữ hiện, rồi dòng phụ hiện. */
 const BRUSH_SWEEP_SECONDS = 0.7;
-const TITLE_IN = 0.6;
-const SUBTITLE_IN = 1.3;
+const SUBTITLE_IN = 0.12;
 const FADE_SECONDS = 0.6;
 
 const FONT_SERIF = path.resolve("pipeline/fonts/PlayfairDisplay-Black.ttf");
@@ -55,9 +54,9 @@ export function cardFilterGraph(shot: Shot, style: CardStyle = {}): string {
     const brush = `color=c=${BRUSH}:s=${BRUSH_W}x${BRUSH_H}:d=${seconds}:r=${CARD_FPS},format=yuva444p`;
     // GEQ cung cấp thời gian theo khung để quét alpha trong phạm vi vệt cọ.
     const reveal = `geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='235*lt(X,W*min(1,T/${BRUSH_SWEEP_SECONDS}))'`;
-    parts[0] = `${paper}[paper];${brush},${reveal}[brush];[paper][brush]overlay=x=(W-w)/2:y=H/2-70`;
+    parts[0] = `${paper}[paper];${brush},${reveal}[brush];[paper][brush]overlay=x=(W-w)/2:y=H/2+65`;
     parts.push(
-      `drawtext=fontfile='${filterPath(FONT_SERIF)}':text='${escapeText(title)}':fontsize=${cardTitleSize(title)}:fontcolor=${TITLE_COLOR}:x=(w-tw)/2:y=h/2-text_h/2-10:alpha='min(1,max(0,(t-${TITLE_IN})/${FADE_SECONDS}))'`,
+      `drawtext=fontfile='${filterPath(FONT_SERIF)}':text='${escapeText(title)}':fontsize=${cardTitleSize(title)}:fontcolor=${TITLE_COLOR}:x=(w-tw)/2:y=h/2-text_h/2-10`,
     );
   }
   if (shot.subtitle) {

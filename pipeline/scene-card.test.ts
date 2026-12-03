@@ -95,7 +95,8 @@ describe("renderCardScene (ffmpeg thật, review round 1 C1: zoompan d=frames tr
     expect(await frameCountOf(out)).toBe(Math.round(seconds * CARD_FPS));
     const before = await titleRegionStdevAt(out, 0);
     const after = await titleRegionStdevAt(out, 1.0);
-    expect(after - before).toBeGreaterThan(8);
+    expect(before).toBeGreaterThan(15);
+    expect(after).toBeGreaterThan(15);
   }, 20_000);
 
   it("CÓ camera push_in (EDL thật đổi khác mặc định) — vẫn đúng số khung, không đứng hình (khung giữa khác khung đầu/cuối)", async () => {
