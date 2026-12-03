@@ -2,7 +2,7 @@
 // rồi kiểm tra trước khi cho đăng. Thiếu dữ liệu không bao giờ để khung trống — luôn có cảnh thay thế.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
@@ -13,6 +13,7 @@ import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
 import { prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { dossierText } from "@/lib/story/dossier";
+import { repairTerrainShots } from "./terrain-research";
 import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directScript, scenesToShots, type Shot } from "@/lib/story/storyboard";
@@ -200,7 +201,12 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   try {
     return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
   } catch (e) {
-    await track.fail(e instanceof Error ? e.message : String(e));
+    const reason = e instanceof Error ? e.message : String(e);
+    await track.fail(reason);
+    if (!(e instanceof HistoryQcError)) {
+      await db().update(videos).set({ status: "failed", error: reason, updatedAt: new Date() })
+        .where(and(eq(videos.id, videoId), eq(videos.status, "rendering"), sql`${videos.runUrl} is not distinct from ${runUrl() ?? null}`));
+    }
     throw e;
   }
 }
@@ -395,14 +401,21 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);
   track.finish("tts");
   track.start("agent");
-  let scenes: Awaited<ReturnType<typeof directScript>>;
+  let shots: Shot[];
+  let places: Map<string, GeoPoint>;
   try {
-    scenes = await directing;
+    shots = scenesToShots(await directing, narration.cues, narration.seconds);
+    places = await geocodeAll(shots.flatMap(s => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
+    if (!renderersOverride) {
+      const plannedTerrain = shots.some(shot => shot.kind === "terrain");
+      shots = await repairTerrainShots({ shots, places, log: message => { track.log("agent", message); log(message); } });
+      if (plannedTerrain && !shots.some(shot => shot.kind === "terrain")) throw new Error("Director chưa tìm được tuyến 3D nào đủ căn cứ sau khi tra cứu địa danh.");
+      validateTerrainPlan({ shots, places, engines: terrainEngines() });
+    }
   } catch (e) {
     await directorJob.fail(e);
     throw e;
   }
-  const shots = scenesToShots(scenes, narration.cues, narration.seconds);
   // Ghi kèm giây bắt đầu/kết thúc mỗi cảnh (nén dạng cột, xem `pipeline/crew/director-shots.ts`) — Analyst (spec
   // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
   // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
@@ -420,8 +433,6 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   let edl = await refineEdlForRetention({ ...crew, edl: edited, script: chapter.content, shots: directorShots, cues: narration.cues, seconds: narration.seconds });
   track.start("images", { long: shots.length });
 
-  const places = await geocodeAll(shots.flatMap((s) => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
-  if (!renderersOverride) validateTerrainPlan({ shots, places, engines: terrainEngines() });
   const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };
   const renderers = renderersOverride ?? realRenderers({ videoId, ...rendererContext, dir, log }, recorder, ctx);
   const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
