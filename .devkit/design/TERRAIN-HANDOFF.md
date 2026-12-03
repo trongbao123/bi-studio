@@ -24,12 +24,16 @@ Resolve each original name once per attempt. Revision uses in-memory evidence an
 
 ## 6. Scope
 - pipeline/terrain-research*
-- pipeline/scene-terrain.ts
+- pipeline/scene-terrain*
+- src/components/crew/metric-chart.test.ts
 - src/lib/story/storyboard.ts
 - src/lib/scene3d/terrain/*
 - kaggle/terrain/scene.py
 
 File mới:
+- .devkit/red/TERRAIN-HANDOFF-F*.log — lưu bằng chứng kiểm tra; không gộp vào review vì Devkit đọc riêng.
+- .devkit/rca/TERRAIN-HANDOFF-*.md — lưu bằng chứng kiểm tra; không gộp vào review vì Devkit đọc riêng.
+- .devkit/failures/TERRAIN-HANDOFF.log — lưu bằng chứng kiểm tra; không gộp vào review vì Devkit đọc riêng.
 - .devkit/design/TERRAIN-HANDOFF.md — contract; không gộp vào review vì khác vòng đời.
 - .devkit/red/TERRAIN-HANDOFF.log — bằng chứng ca hồi quy; không gộp vào design vì verify kiểm tra riêng.
 - .devkit/reviews/TERRAIN-HANDOFF.md — bằng chứng review; không gộp vào design vì cần đánh giá độc lập.

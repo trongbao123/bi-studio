@@ -1,0 +1,2 @@
+2026-12-03T18:05:26Z	verify	73aa62e6e9b5f28381c0691a6047a1e6c0e87a4c	verify FAIL gate=clean tier=medium
+2026-12-03T18:05:57Z	verify	9ab1582e52956d84243596b28f678b170aaeedff	verify FAIL gate=lint tier=medium
