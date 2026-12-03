@@ -54,7 +54,7 @@ function makeRouteCaption(config: TerrainConfig, width: number) {
   const canvas = document.createElement("canvas");
   const fontSize = Math.round(width * 0.022);
   const padding = Math.round(fontSize * 0.7);
-  const label = [config.route[0].name, config.route[config.route.length - 1].name].join("  →  ");
+  const label = config.overview ? "Địa hình khu vực" : [config.route[0].name, config.route[config.route.length - 1].name].join("  →  ");
   const font = `bold ${fontSize}px "${LABEL_FONT_FAMILY}", sans-serif`;
   const painter = canvas.getContext("2d")!;
   painter.font = font;

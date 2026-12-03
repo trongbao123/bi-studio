@@ -9,6 +9,7 @@ export type TerrainRoutePoint = { name: string; lat: number; lon: number; battle
 
 export type TerrainConfig = {
   bbox: TerrainBox;
+  overview?: boolean;
   /** Kích thước texture.png (bản đồ phẳng phủ đúng khung `bbox`). */
   textureW: number;
   textureH: number;

@@ -28,6 +28,7 @@ export type DirectedScene = {
 
 /** Cảnh đã gắn mốc giây trên dòng thời gian video. */
 export type Shot = DirectedScene & {
+  terrainOverview?: boolean;
   start: number;
   end: number;
   /** Lời đọc của các câu cảnh này phủ (do bên dựng gắn vào) — để vẽ đúng chủ thể câu và có chữ cho thẻ lùi cấp. */

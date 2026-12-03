@@ -31,7 +31,39 @@ export class TerrainResearchError extends Error {
   }
 }
 
-type ResearchPlan = { shots: Shot[]; places: Map<string, GeoPoint>; log: (message: string) => void };
+type TerrainLandmark = { label: string; point: GeoPoint; sources: string[] };
+const riverMouth: TerrainLandmark = {
+  label: "Đầu sông Lục Đầu (ngã ba Nhạn)", point: { lat: 21 + 11 / 60 + 40 / 3600, lon: 106 + 18 / 60 + 41 / 3600 },
+  sources: ["Lịch sử Hải Dương, tập I, đoạn ngã ba Nhạn đến Lâu Khê", "05/2014/TT-BTNMT, sông Lục Nam, xã Trí Yên, điểm cuối, F-48-69-D-a"],
+};
+const historicalLandmarks = new Map<string, TerrainLandmark>([
+  ["Lục Đầu, Hải Dương", riverMouth],
+  ["Sông Lục Đầu, Hải Dương", riverMouth],
+  ["Lục Đầu Giang, Hải Dương", riverMouth],
+  ["Nhật Tảo, Duy Tiên, Hà Nam", {
+    label: "Khu vực làng Nhật Tảo (Nhật Tựu)", point: { lat: 20 + 38 / 60 + 13 / 3600, lon: 105 + 53 / 60 + 52 / 3600 },
+    sources: ["Thư viện tỉnh Quảng Ngãi, chương VIII, mục đồn Nhật Tảo", "06/2018/TT-BTNMT, thôn Nhật Tựu, Kim Bảng, F-48-80-D-b"],
+  }],
+  ["Gián Khẩu, Gia Viễn, Ninh Bình", {
+    label: "Khu vực Gián Khẩu", point: { lat: 20 + 19 / 60 + 41 / 3600, lon: 105 + 55 / 60 + 58 / 3600 },
+    sources: ["06/2019/TT-BTNMT, cầu Gián Khẩu, Gia Trấn, F-48-92-B-d"],
+  }],
+]);
+
+/** Stage individually sourced landmarks without implying a route or the position of a historical battle. */
+export function reviseTerrainOverview(shot: Shot, places: Map<string, GeoPoint>, evidence = historicalLandmarks): Shot | undefined {
+  const labels = new Set<string>();
+  for (const name of shot.route ?? shot.places ?? []) {
+    const landmark = evidence.get(name);
+    if (!landmark) continue;
+    labels.add(landmark.label);
+    places.set(landmark.label, landmark.point);
+  }
+  if (!labels.size) return undefined;
+  return { ...shot, terrainOverview: true, route: [...labels], places: [...labels], battles: [], camera: "push", title: "Địa hình khu vực" };
+}
+
+type ResearchPlan = { shots: Shot[]; places: Map<string, GeoPoint>; log: (message: string) => void; revise?: (shot: Shot, evidence: Map<string, TerrainLandmark>) => Shot | undefined };
 
 /** Keep only an uninterrupted stretch of the original itinerary; never bridge an unresolved waypoint. */
 function verifiedStretch(route: readonly string[], places: ReadonlyMap<string, GeoPoint>): string[] {
@@ -51,7 +83,8 @@ function verifiedStretch(route: readonly string[], places: ReadonlyMap<string, G
 }
 
 /** Retain the directed 3D treatment and cue boundaries when narrowing a geographic shot. */
-export async function repairTerrainShots({ shots, places, log }: ResearchPlan): Promise<Shot[]> {
+export async function repairTerrainShots({ shots, places, log, revise }: ResearchPlan): Promise<Shot[]> {
+  const evidence = new Map(historicalLandmarks);
   const terrain = shots.filter(shot => shot.kind === "terrain");
   const names = new Set(terrain.flatMap(shot => shot.route ?? shot.places ?? []));
   for (const name of names) {
@@ -59,6 +92,7 @@ export async function repairTerrainShots({ shots, places, log }: ResearchPlan): 
     log(`Research đang đối chiếu: ${name}`);
     const point = await researchTerrainPlace(name).catch(() => null);
     if (!point) continue;
+    if (!evidence.has(name)) evidence.set(name, { label: name, point, sources: [name === "Tam Tầng, Bắc Giang" ? "05/2014/TT-BTNMT" : `https://vi.wikipedia.org/wiki/${encodeURIComponent(name)}`] });
     places.set(name, point);
     await dbPlaceStore.write(name, point);
     log(`Đã đối chiếu địa danh ${name}: ${point.lat}, ${point.lon}`);
@@ -72,6 +106,8 @@ export async function repairTerrainShots({ shots, places, log }: ResearchPlan): 
     if (points.every(Boolean) && distinct.size >= 2) return shot;
     const revised = verifiedStretch(route, places);
     if (!revised.length) {
+      const overview = revise?.(shot, evidence);
+      if (overview) return overview;
       const issue = `${shot.start.toFixed(1)}s chưa có hai điểm liên tiếp: ${route.join(" → ")}`;
       log(issue);
       pending.push(issue);
@@ -89,12 +125,22 @@ type RecordedResearch = ResearchPlan & { recorder: CrewRecorder; ctx: CrewJobCtx
 /** Attach outstanding scenes to the research attempt so the full list is available in the inspector. */
 export async function researchStoryboardTerrain({ recorder, ctx, ...plan }: RecordedResearch) {
   const job = await recorder.start("researcher", ctx);
+  const revisions: { start: number; end: number; route: string[]; landmarks: TerrainLandmark[] }[] = [];
   try {
-    const shots = await repairTerrainShots(plan);
-    await job.done({ summary: `Đã kiểm tra ${shots.filter(shot => shot.kind === "terrain").length} cảnh địa hình.` });
+    const shots = await repairTerrainShots({ ...plan, revise: (shot, evidence) => {
+      const overview = reviseTerrainOverview(shot, plan.places, evidence);
+      if (overview) {
+        const route = shot.route ?? shot.places ?? [];
+        const landmarks = route.flatMap(name => evidence.get(name) ?? []);
+        revisions.push({ start: shot.start, end: shot.end, route, landmarks });
+        plan.log(`Director sửa cảnh ${shot.start.toFixed(1)}s: toàn cảnh địa hình · ${overview.route?.join(", ")}`);
+      }
+      return overview;
+    } });
+    await job.done({ output: { revisions }, summary: `Đã kiểm tra ${shots.filter(shot => shot.kind === "terrain").length} cảnh địa hình.` });
     return shots;
   } catch (error) {
-    await job.fail(error, { routes: error instanceof TerrainResearchError ? error.routes : [] });
+    await job.fail(error, { revisions, routes: error instanceof TerrainResearchError ? error.routes : [] });
     throw error;
   }
 }

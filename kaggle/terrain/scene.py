@@ -97,22 +97,26 @@ def emissive(name, rgb, strength=2.0):
 route = cfg["route"]
 # Texture chỉ phủ phần khung gốc (không phải phần nới) → UV lệch; chấp nhận: phần nới là nền biển/đất trơn.
 pts = [(*xy(p["lon"], p["lat"]), height(p["lon"], p["lat"]) * Z_PER_M + 0.6) for p in route]
-curve = bpy.data.curves.new("route", "CURVE"); curve.dimensions = "3D"
-sp = curve.splines.new("BEZIER"); sp.bezier_points.add(len(pts) - 1)
-for bp, co in zip(sp.bezier_points, pts):
-    bp.co = co; bp.handle_left_type = bp.handle_right_type = "AUTO"
-curve.bevel_depth = 0.45; curve.bevel_resolution = 4; curve.use_fill_caps = True
-route_obj = bpy.data.objects.new("route", curve); scene.collection.objects.link(route_obj)
-route_obj.data.materials.append(emissive("red", (0.78, 0.06, 0.03), 1.0))
+overview = cfg.get("overview", False)
 START, END = 30, 180
-curve.bevel_factor_end = 0.0; curve.keyframe_insert("bevel_factor_end", frame=START)
-curve.bevel_factor_end = 1.0; curve.keyframe_insert("bevel_factor_end", frame=END)
+if not overview:
+    curve = bpy.data.curves.new("route", "CURVE"); curve.dimensions = "3D"
+    sp = curve.splines.new("BEZIER"); sp.bezier_points.add(len(pts) - 1)
+    for bp, co in zip(sp.bezier_points, pts):
+        bp.co = co; bp.handle_left_type = bp.handle_right_type = "AUTO"
+    curve.bevel_depth = 0.45; curve.bevel_resolution = 4; curve.use_fill_caps = True
+    route_obj = bpy.data.objects.new("route", curve); scene.collection.objects.link(route_obj)
+    route_obj.data.materials.append(emissive("red", (0.78, 0.06, 0.03), 1.0))
+    curve.bevel_factor_end = 0.0; curve.keyframe_insert("bevel_factor_end", frame=START)
+    curve.bevel_factor_end = 1.0; curve.keyframe_insert("bevel_factor_end", frame=END)
 
 # Quãng đường tích luỹ → thời điểm mũi tên chạm từng địa danh
 seg = [math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
 total = sum(seg); acc = [0.0]
 for s in seg: acc.append(acc[-1] + s / total)
 def point_at(f):
+    if overview:
+        return tuple((min(p[d] for p in pts) + max(p[d] for p in pts)) / 2 for d in range(3))
     i = max(0, min(len(pts) - 2, next((k for k in range(len(acc) - 1) if acc[k + 1] >= f), len(pts) - 2)))
     k = 0 if acc[i + 1] == acc[i] else (f - acc[i]) / (acc[i + 1] - acc[i])
     return tuple(pts[i][d] + (pts[i + 1][d] - pts[i][d]) * k for d in range(3))
@@ -127,7 +131,7 @@ font = bpy.data.fonts.load(FONT)
 white = emissive("white", (1, 1, 1), 1.0); gold = emissive("gold", (1.0, 0.75, 0.1), 1.2); fire = emissive("fire", (1.0, 0.5, 0.08), 4.0)
 for p, at in zip(route, acc):
     x, y, z = (*xy(p["lon"], p["lat"]), height(p["lon"], p["lat"]) * Z_PER_M)
-    appear = int(START + (END - START) * at)
+    appear = 1 if overview else int(START + (END - START) * at)
     bpy.ops.mesh.primitive_cylinder_add(radius=0.35, depth=2.2, location=(x, y, z + 1.1)); pin = bpy.context.object; pin.data.materials.append(gold)
     txt = bpy.data.curves.new(p["name"], "FONT"); txt.body = p["name"].upper(); txt.font = font; txt.size = 2.2 if p["name"] != "Thăng Long" else 3.0
     txt.align_x = "CENTER"; txt.extrude = 0.0; txt.offset = 0.0

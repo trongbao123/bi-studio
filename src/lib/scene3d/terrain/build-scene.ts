@@ -92,6 +92,9 @@ export function buildTerrainScene({ config, texture, field, labelFont, grid = DE
     const { x, z } = toScene(frame, p.lon, p.lat);
     return new THREE.Vector3(x, groundY(x, z) + ROUTE_LIFT, z);
   });
+  if (config.overview) {
+    return buildTerrainOverview({ config, texture, field, grid, own, frame, labelFont, stops, totalFrames, groundY, disposables });
+  }
   const { path, stopAt } = buildRoutePath(stops, groundY);
   const routeCurve = new THREE.CatmullRomCurve3(path, false, "centripetal");
   const arc = cumulativeLength(path);
@@ -161,6 +164,41 @@ export function buildTerrainScene({ config, texture, field, labelFont, grid = DE
 
   setFrame(0);
   return { scene, camera, totalFrames, setFrame, dispose: () => disposables.forEach((d) => d.dispose()) };
+}
+
+type TerrainOverviewInput = TerrainMeshInput & {
+  labelFont: string;
+  stops: THREE.Vector3[];
+  totalFrames: number;
+  groundY(x: number, z: number): number;
+  disposables: { dispose(): void }[];
+};
+
+function buildTerrainOverview({ config, texture, field, grid, own, frame, labelFont, stops, totalFrames, groundY, disposables }: TerrainOverviewInput): TerrainScene {
+  const scene = createAtmosphere(1);
+  scene.add(buildTerrainMesh({ config, texture, field, grid, own, frame }));
+  const bounds = routeSpan(stops);
+  const x = (bounds.minX + bounds.maxX) / 2;
+  const z = (bounds.minZ + bounds.maxZ) / 2;
+  const center = { x, y: groundY(x, z), z };
+  const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+  for (const [i, point] of config.route.entries()) {
+    const { sprite, size } = makeLabel(point.name, labelFont, own);
+    sprite.position.copy(stops[i]);
+    sprite.position.y += LABEL_LIFT;
+    sprite.scale.set(size.x, size.y, 1);
+    scene.add(sprite);
+  }
+  const camera = new THREE.PerspectiveCamera(FOV_DEG, ASPECT, NEAR, FAR);
+  const rig: CameraRig = { mode: "push", center, span, totalFrames, headAt: () => center };
+  const setFrame = (index: number) => {
+    const pose = cameraPose(rig, index);
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    camera.lookAt(center.x, center.y, center.z);
+    camera.updateMatrixWorld();
+  };
+  setFrame(0);
+  return { scene, camera, totalFrames, setFrame, dispose: () => disposables.forEach(item => item.dispose()) };
 }
 
 /** Nền + sương mờ xa + ánh sáng bán cầu và mặt trời xiên (không shadow map). */

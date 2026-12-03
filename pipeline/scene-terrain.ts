@@ -50,7 +50,7 @@ export function validateTerrainPlan({ shots, places, engines }: TerrainPlan): vo
   for (const shot of terrain) {
     const names = shot.route ?? shot.places ?? [];
     const points = names.map(name => places.get(name)).filter((point): point is GeoPoint => point !== undefined);
-    if (points.length !== names.length || new Set(points.map(point => `${point.lat},${point.lon}`)).size < 2) {
+    if (points.length !== names.length || new Set(points.map(point => `${point.lat},${point.lon}`)).size < (shot.terrainOverview ? 1 : 2)) {
       throw new Error(`Director cần xác minh tọa độ tuyến 3D ở giây ${shot.start.toFixed(1)}: ${names.join(" → ")}.`);
     }
   }
@@ -146,7 +146,7 @@ export async function renderTerrainScene(run: TerrainRun): Promise<boolean> {
   const engine: TerrainEngine = run.engine ?? "kaggle";
   const names = shot.route ?? shot.places ?? [];
   const points = names.map((n) => places.get(n)).filter((p): p is GeoPoint => p != null);
-  if (points.length < 2) {
+  if (points.length < (shot.terrainOverview ? 1 : 2)) {
     console.warn(`⚠ Cảnh 3D thiếu toạ độ (${names.join(", ")}) — lùi về bản đồ 2D`);
     return false;
   }
@@ -162,7 +162,7 @@ export async function renderTerrainScene(run: TerrainRun): Promise<boolean> {
       const point = places.get(name);
       return point ? [{ name: name.split(",")[0].trim(), lat: point.lat, lon: point.lon, battle: (shot.battles ?? []).includes(name) }] : [];
     });
-    const config: TerrainConfig = { bbox: box, textureW: TEXTURE_W, textureH: textureHeight, route, seconds, fps: TERRAIN_FPS, camera: shot.camera, title: shot.title ?? "" };
+    const config: TerrainConfig = { overview: shot.terrainOverview, bbox: box, textureW: TEXTURE_W, textureH: textureHeight, route, seconds, fps: TERRAIN_FPS, camera: shot.camera, title: shot.title ?? "" };
     await writeFile(path.join(dir, "config.json"), JSON.stringify(config, null, 1));
     if (run.engine === "three") {
       await run.renderThree({ dir, out, shot });
