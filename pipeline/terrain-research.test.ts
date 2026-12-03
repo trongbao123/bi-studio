@@ -13,6 +13,17 @@ it("revises only the unresolved scene and preserves its narration interval", asy
   const shots = await repairTerrainShots({ shots: [base, invalid], places: new Map([["A", { lat: 1, lon: 1 }], ["B", { lat: 2, lon: 2 }]]), log });
   expect(shots[0]).toBe(base);
   expect(shots[1]).toMatchObject({ kind: "terrain", start: 10, end: 15, route: ["A", "B"], narration: "Lời kể" });
-  expect(log).toHaveBeenCalledOnce();
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("đoạn đã xác minh: A → B"));
   await expect(repairTerrainShots({ shots: [{ ...base, route: ["A", "C", "B"] }], places: new Map([["A", { lat: 1, lon: 1 }], ["B", { lat: 2, lon: 2 }]]), log })).rejects.toThrow(/hai điểm liên tiếp/);
+});
+
+it("reports every unresolved scene before stopping the render", async () => {
+  const shot: Shot = { from: 1, to: 2, start: 5, end: 9, kind: "terrain", narration: "Lời kể", camera: "pan", sfx: [], route: ["A", "B"] };
+  await expect(repairTerrainShots({
+    shots: [shot, { ...shot, start: 12, end: 14, route: ["C", "D"] }],
+    places: new Map(), log: vi.fn(),
+  })).rejects.toMatchObject({ routes: [
+    expect.stringContaining("5.0s chưa có hai điểm liên tiếp: A → B"),
+    expect.stringContaining("12.0s chưa có hai điểm liên tiếp: C → D"),
+  ] });
 });
