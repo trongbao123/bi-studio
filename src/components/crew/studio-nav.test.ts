@@ -11,27 +11,26 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("Studio sidebar navigation", () => {
-  it("groups operation links in native collapsible sections", () => {
+  it("shows the crew flow once and keeps secondary groups closed before routing", () => {
     const markup = renderToStaticMarkup(createElement(StudioNavigation, { pending: true }));
-    expect(markup).toContain("<details open");
-    expect(markup).toMatch(/<summary[^>]*>.*Điều hành<\/span>.*?<\/summary>/);
-    expect(markup).toMatch(/<summary[^>]*>.*Sản xuất<\/span>.*?<\/summary>/);
+    expect(markup).not.toMatch(/<details[^>]* open/);
+    expect(markup.match(/href="\/studio\/crew"/g)).toHaveLength(1);
+    expect(markup).not.toContain("?view=org");
     expect(markup).toContain('href="/studio/inbox"');
     expect(markup).toContain('href="/studio/edit"');
-    expect(markup).toMatch(/<a aria-label="Truyện"[^>]+href="\/series">/);
+    expect(markup).toContain('href="/series"');
   });
 
-  it("uses the crew view query and asset kind to mark only the matching link current", () => {
-    route.pathname = "/studio/crew";
-    route.params = new URLSearchParams("view=org&role=writer");
-    const crew = renderToStaticMarkup(createElement(StudioNavigation));
-    expect(crew).toContain('aria-label="Sơ đồ tổ chức" title="Sơ đồ tổ chức" aria-current="page"');
-    expect(crew).not.toContain('aria-label="Operations Matrix" title="Operations Matrix" aria-current="page"');
-
-    route.pathname = "/studio/assets";
-    route.params = new URLSearchParams("kind=audio");
-    const assets = renderToStaticMarkup(createElement(StudioNavigation));
-    expect(assets).toContain('aria-label="Âm thanh" title="Âm thanh" aria-current="page"');
-    expect(assets).not.toContain('aria-label="Hình ảnh &amp; Video" title="Hình ảnh &amp; Video" aria-current="page"');
+  it.each([
+    ["/studio/crew", "Luồng đoàn phim", 0],
+    ["/studio/assets", "Kho tài nguyên", 1],
+    ["/chapters/42", "Truyện", 1],
+    ["/usage", "Chi phí &amp; hạn mức", 1],
+  ])("opens the containing section for %s", (path, label, openGroups) => {
+    route.pathname = String(path);
+    const markup = renderToStaticMarkup(createElement(StudioNavigation));
+    expect(markup.match(/<details[^>]* open/g) ?? []).toHaveLength(Number(openGroups));
+    expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(markup).toContain(`title="${label}" aria-current="page"`);
   });
 });

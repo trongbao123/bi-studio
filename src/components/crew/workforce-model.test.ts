@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterWorkforce, observedRoleActivity, recentSuccessRatio, sortWorkforce, type WorkforceRow } from "./workforce-model";
+import { opensWorkforceMatrix, filterWorkforce, observedRoleActivity, recentSuccessRatio, sortWorkforce, type WorkforceRow } from "./workforce-model";
 
 const writer: WorkforceRow = {
   id: "writer",
@@ -14,6 +14,14 @@ const writer: WorkforceRow = {
 };
 
 describe("Workforce", () => {
+  it("opens a render graph by default and preserves roster and execution deep links", () => {
+    expect(opensWorkforceMatrix({})).toBe(false);
+    expect(opensWorkforceMatrix({ video: "10000" })).toBe(false);
+    expect(opensWorkforceMatrix({ video: "10000", role: "director", run: "36" })).toBe(true);
+    expect(opensWorkforceMatrix({ view: "table" })).toBe(true);
+    expect(opensWorkforceMatrix({ q: "writer" })).toBe(true);
+  });
+
   it("searches Vietnamese role names without accents, with whitespace and case ignored", () => {
     expect(filterWorkforce([writer], { search: " BIEN KICH ", status: "all" })).toEqual([writer]);
   });
