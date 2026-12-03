@@ -113,7 +113,10 @@ if not overview:
 # Quãng đường tích luỹ → thời điểm mũi tên chạm từng địa danh
 seg = [math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
 total = sum(seg); acc = [0.0]
-for s in seg: acc.append(acc[-1] + s / total)
+if overview:
+    acc = [0.0] * len(pts)
+else:
+    for s in seg: acc.append(acc[-1] + s / total)
 def point_at(f):
     if overview:
         return tuple((min(p[d] for p in pts) + max(p[d] for p in pts)) / 2 for d in range(3))
@@ -144,7 +147,7 @@ for p, at in zip(route, acc):
     for o in (pin, t):
         o.scale = (0.001, 0.001, 0.001); o.keyframe_insert("scale", frame=max(1, appear - 6))
         o.scale = (1, 1, 1); o.keyframe_insert("scale", frame=appear + 4)
-    if p["battle"]:
+    if not overview and p["battle"]:
         bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=(x, y, z + 0.8)); b = bpy.context.object; b.data.materials.append(fire)
         for fr, s in ((appear - 1, 0.001), (appear + 4, 2.6), (appear + 16, 0.001)):
             b.scale = (s, s, s); b.keyframe_insert("scale", frame=fr)

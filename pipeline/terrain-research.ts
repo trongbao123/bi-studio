@@ -86,13 +86,17 @@ function verifiedStretch(route: readonly string[], places: ReadonlyMap<string, G
 export async function repairTerrainShots({ shots, places, log, revise }: ResearchPlan): Promise<Shot[]> {
   const evidence = new Map(historicalLandmarks);
   const terrain = shots.filter(shot => shot.kind === "terrain");
+  const unresolved = terrain.filter(shot => !verifiedStretch(shot.route ?? shot.places ?? [], places).length);
+  const needEvidence = new Set(revise ? unresolved.flatMap(shot => shot.route ?? shot.places ?? []) : []);
   const names = new Set(terrain.flatMap(shot => shot.route ?? shot.places ?? []));
   for (const name of names) {
-    if (places.has(name)) continue;
+    const cached = places.has(name);
+    if (cached && (!needEvidence.has(name) || evidence.has(name))) continue;
     log(`Research đang đối chiếu: ${name}`);
     const point = await researchTerrainPlace(name).catch(() => null);
     if (!point) continue;
     if (!evidence.has(name)) evidence.set(name, { label: name, point, sources: [name === "Tam Tầng, Bắc Giang" ? "05/2014/TT-BTNMT" : `https://vi.wikipedia.org/wiki/${encodeURIComponent(name)}`] });
+    if (cached) continue;
     places.set(name, point);
     await dbPlaceStore.write(name, point);
     log(`Đã đối chiếu địa danh ${name}: ${point.lat}, ${point.lon}`);
