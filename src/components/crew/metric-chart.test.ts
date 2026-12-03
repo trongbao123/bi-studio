@@ -11,3 +11,8 @@ it.each(["lượt", "phút"])("keeps the source day and measured zero accessible
   expect(markup).toContain(">0</span>");
   expect(markup).toContain('aria-label="Chưa ghi nhận"');
 });
+
+it("loads the chart runtime included in the studio build", async () => {
+  const { Chart } = await import("chart.js");
+  expect(typeof Chart.register).toBe("function");
+});
