@@ -26,7 +26,24 @@ export async function researchTerrainPlace(name: string): Promise<GeoPoint | nul
 
 type ResearchPlan = { shots: Shot[]; places: Map<string, GeoPoint>; log: (message: string) => void };
 
-/** Preserve cue timing and narration when an unverified route requires a different visual. */
+/** Keep only an uninterrupted stretch of the original itinerary; never bridge an unresolved waypoint. */
+function verifiedStretch(route: readonly string[], places: ReadonlyMap<string, GeoPoint>): string[] {
+  let longest: string[] = [];
+  let stretch: string[] = [];
+  for (const name of route) {
+    const point = places.get(name);
+    if (!point) {
+      stretch = [];
+      continue;
+    }
+    stretch.push(name);
+    const first = places.get(stretch[0])!;
+    if (stretch.length > longest.length && (first.lat !== point.lat || first.lon !== point.lon)) longest = [...stretch];
+  }
+  return longest;
+}
+
+/** Retain the directed 3D treatment and cue boundaries when narrowing a geographic shot. */
 export async function repairTerrainShots({ shots, places, log }: ResearchPlan): Promise<Shot[]> {
   const terrain = shots.filter(shot => shot.kind === "terrain");
   const names = new Set(terrain.flatMap(shot => shot.route ?? shot.places ?? []));
@@ -44,7 +61,9 @@ export async function repairTerrainShots({ shots, places, log }: ResearchPlan): 
     const points = route.map(name => places.get(name));
     const distinct = new Set(points.map(point => point && `${point.lat},${point.lon}`));
     if (points.every(Boolean) && distinct.size >= 2) return shot;
-    log(`Director sửa cảnh ${shot.start.toFixed(1)}s: tuyến chưa đủ căn cứ (${route.join(" → ")}), dùng tranh minh họa theo lời kể.`);
-    return { ...shot, kind: "art", route: undefined, battles: undefined, artPrompt: shot.narration || shot.title || shot.artPrompt };
+    const revised = verifiedStretch(route, places);
+    if (!revised.length) throw new Error(`Director: cảnh 3D ${shot.start.toFixed(1)}s chưa có hai điểm liên tiếp đã xác minh sau tra cứu: ${route.join(" → ")}.`);
+    log(`Director sửa cảnh 3D ${shot.start.toFixed(1)}s: ${route.join(" → ")}; đoạn đã xác minh: ${revised.join(" → ")}.`);
+    return { ...shot, route: revised, places: revised, title: revised.join(" → ") };
   });
 }

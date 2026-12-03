@@ -8,10 +8,11 @@ it("resolves the missing qualified village from its gazetteer entry", async () =
 
 it("revises only the unresolved scene and preserves its narration interval", async () => {
   const base: Shot = { from: 1, to: 2, start: 5, end: 10, kind: "terrain", narration: "Lời kể", camera: "pan", sfx: [], route: ["A", "B"] };
-  const invalid: Shot = { ...base, start: 10, end: 15, route: ["A", "C"] };
+  const invalid: Shot = { ...base, start: 10, end: 15, route: ["A", "B", "C"] };
   const log = vi.fn();
   const shots = await repairTerrainShots({ shots: [base, invalid], places: new Map([["A", { lat: 1, lon: 1 }], ["B", { lat: 2, lon: 2 }]]), log });
   expect(shots[0]).toBe(base);
-  expect(shots[1]).toMatchObject({ kind: "art", start: 10, end: 15, route: undefined, artPrompt: "Lời kể" });
+  expect(shots[1]).toMatchObject({ kind: "terrain", start: 10, end: 15, route: ["A", "B"], narration: "Lời kể" });
   expect(log).toHaveBeenCalledOnce();
+  await expect(repairTerrainShots({ shots: [{ ...base, route: ["A", "C", "B"] }], places: new Map([["A", { lat: 1, lon: 1 }], ["B", { lat: 2, lon: 2 }]]), log })).rejects.toThrow(/hai điểm liên tiếp/);
 });

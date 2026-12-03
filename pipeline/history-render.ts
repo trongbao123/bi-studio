@@ -1,5 +1,6 @@
 // Ghép video kênh lịch sử: chọn cách dựng cho từng cảnh (lùi cấp khi thiếu dữ liệu), nối lại, trộn tiếng,
 // rồi kiểm tra trước khi cho đăng. Thiếu dữ liệu không bao giờ để khung trống — luôn có cảnh thay thế.
+import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
@@ -195,7 +196,8 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
   const [before] = await db().select({ meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
   const returnNote = before?.meta?.qcReturn?.note;
   // Đánh dấu đang dựng ngay từ đầu: không có dòng này thì màn Studio treo ở "Chờ render" suốt mấy tiếng.
-  await db().update(videos).set({ status: "rendering", error: null, runUrl: runUrl() ?? null, progress: { steps: {} }, updatedAt: new Date() }).where(eq(videos.id, videoId));
+  const renderAttempt = randomUUID();
+  await db().update(videos).set({ meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || jsonb_build_object('historyRenderAttempt', ${renderAttempt}::text)`, status: "rendering", error: null, runUrl: runUrl() ?? null, progress: { steps: {} }, updatedAt: new Date() }).where(eq(videos.id, videoId));
   // Tracker mới (không nối tiến độ cũ): nếu không, Studio giữ mãi dòng tiến độ của lần chạy trước của video này.
   const track = new Tracker(videoId);
   try {
@@ -205,7 +207,7 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
     await track.fail(reason);
     if (!(e instanceof HistoryQcError)) {
       await db().update(videos).set({ status: "failed", error: reason, updatedAt: new Date() })
-        .where(and(eq(videos.id, videoId), eq(videos.status, "rendering"), sql`${videos.runUrl} is not distinct from ${runUrl() ?? null}`));
+        .where(and(eq(videos.id, videoId), eq(videos.status, "rendering"), sql`${videos.meta}->>'historyRenderAttempt' = ${renderAttempt}`));
     }
     throw e;
   }
@@ -407,9 +409,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
     shots = scenesToShots(await directing, narration.cues, narration.seconds);
     places = await geocodeAll(shots.flatMap(s => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
     if (!renderersOverride) {
-      const plannedTerrain = shots.some(shot => shot.kind === "terrain");
       shots = await repairTerrainShots({ shots, places, log: message => { track.log("agent", message); log(message); } });
-      if (plannedTerrain && !shots.some(shot => shot.kind === "terrain")) throw new Error("Director chưa tìm được tuyến 3D nào đủ căn cứ sau khi tra cứu địa danh.");
       validateTerrainPlan({ shots, places, engines: terrainEngines() });
     }
   } catch (e) {
