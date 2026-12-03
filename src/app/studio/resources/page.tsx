@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { MetricChart } from "@/components/crew/metric-chart";
+import { readMetricSeries } from "@/lib/studio/metric-series";
 import { cachedLimits } from "@/lib/cached";
 import { LIMIT_SOURCE_TEXT, quotaBalance } from "@/lib/limits";
 
@@ -11,6 +13,7 @@ export default function StudioResourcesPage() {
       <h1 className="text-2xl font-semibold">Chi phí và hạn mức</h1>
       <p className="text-sm text-muted">Studio chưa có dữ liệu hóa đơn. Số lượt gọi và thời gian GPU được theo dõi riêng.</p>
       <nav className="flex gap-3 text-sm"><Link href="/usage" className="btn-secondary">Lịch sử sử dụng AI</Link><Link href="/studio/gpu" className="btn-secondary">Hạ tầng GPU</Link></nav>
+      <Suspense fallback={<p role="status">Đang tải biểu đồ sử dụng…</p>}><ResourceCharts /></Suspense>
       <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải hạn mức…</p>}>
         <ProviderQuotaList />
       </Suspense>
@@ -36,4 +39,15 @@ async function ProviderQuotaList() {
       ))}
     </ul>
   );
+}
+
+async function ResourceCharts() {
+  await connection();
+  const [calls, gpu] = await Promise.all([readMetricSeries("aiCalls"), readMetricSeries("gpuMinutes")]);
+  return <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+    <section className="min-w-0 space-y-2"><h2 className="font-semibold">Lượt gọi AI · 7 ngày</h2>
+      <MetricChart series={calls} unit="lượt gọi AI" /></section>
+    <section className="min-w-0 space-y-2"><h2 className="font-semibold">GPU Kaggle · 7 ngày (UTC)</h2>
+      <MetricChart series={gpu} unit="phút GPU" /></section>
+  </div>;
 }

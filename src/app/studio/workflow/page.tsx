@@ -1,5 +1,7 @@
 import "./workflow.css";
 import { Suspense } from "react";
+import { parseStudioTaskId } from "@/lib/studio/task-state";
+import { CrewWorkflow } from "../crew/crew-workflow";
 import { StaffDirectory } from "./staff-directory";
 import { connection } from "next/server";
 import { eq } from "drizzle-orm";
@@ -22,9 +24,17 @@ const THRESHOLD_FIELDS = [
   { key: "revise", label: "Sửa lại" },
 ] as const;
 
+async function WorkflowGraph({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
+  const { video } = await searchParams;
+  const videoId = parseStudioTaskId(video);
+  if (video !== undefined && videoId === undefined) return <p role="status">Mã bản dựng không hợp lệ.</p>;
+  return <CrewWorkflow videoId={videoId} pathname="/studio/workflow" />;
+}
+
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
   return <div className="space-y-6">
-    <h1 className="text-xl font-semibold">Cấu hình nhân sự</h1>
+    <h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
+    <Suspense fallback={<p role="status">Đang tải sơ đồ chạy…</p>}><WorkflowGraph searchParams={searchParams} /></Suspense>
     <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình nhân sự…</p>}>
       <WorkflowConfiguration searchParams={searchParams} />
     </Suspense>

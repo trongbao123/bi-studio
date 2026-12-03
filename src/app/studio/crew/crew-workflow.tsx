@@ -10,7 +10,7 @@ import { STATUS_LABEL } from "@/lib/flow/video-status";
 const MAX_RENDER_CHOICES = 40;
 
 /** Prioritize the selected render, then active work within the visible channel. */
-export async function CrewWorkflow({ videoId }: { videoId?: number }) {
+export async function CrewWorkflow({ videoId, pathname = "/studio/crew" }: { videoId?: number; pathname?: "/studio/crew" | "/studio/workflow" }) {
   const choices = await db().select({ id: videos.id, title: chapters.title, status: videos.status })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -30,7 +30,7 @@ export async function CrewWorkflow({ videoId }: { videoId?: number }) {
         {choices.slice(0, 3).map(({ id, title, status }) => {
           const active = id === selected?.id;
           const [statusLabel, statusColor] = STATUS_LABEL[status];
-          return <Link key={id} href={`/studio/crew?video=${id}`} prefetch={false}
+          return <Link key={id} href={`${pathname}?video=${id}`} prefetch={false}
             aria-current={active ? "page" : undefined}
             className={`min-w-0 rounded-lg border px-3.5 py-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-cyan-300 ${active ? "border-cyan-400/60 bg-cyan-950/40" : "border-border bg-surface hover:border-zinc-500"}`}>
             <span className="flex items-center justify-between gap-2">
@@ -45,7 +45,7 @@ export async function CrewWorkflow({ videoId }: { videoId?: number }) {
         <summary className="cursor-pointer px-3.5 py-2 text-sm">Bản dựng khác ({choices.length - 3})</summary>
         <ul className="max-h-64 overflow-auto border-t border-border">
           {choices.slice(3).map(({ id, title, status }) => <li key={id}>
-            <Link href={`/studio/crew?video=${id}`} prefetch={false} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3.5 py-2 text-sm hover:bg-white/5 focus-visible:underline">
+            <Link href={`${pathname}?video=${id}`} prefetch={false} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3.5 py-2 text-sm hover:bg-white/5 focus-visible:underline">
               <span className="font-mono text-xs text-muted">#{id}</span>
               <span className="min-w-0 flex-1 break-words">{title}</span>
               <span className="text-xs text-muted">{STATUS_LABEL[status][0]}</span>

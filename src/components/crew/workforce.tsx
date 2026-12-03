@@ -2,6 +2,7 @@
 
 import { Activity, ChevronDown, ChevronRight, CircleAlert, Clock3, LayoutGrid, List, Network, Search, Table2, TriangleAlert, UsersRound } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useState, type ReactNode } from "react";
 import type { CrewRoleId } from "@/lib/crew/roster";
@@ -10,11 +11,13 @@ import { filterWorkforce, readWorkforceControls, sortWorkforce, workforceSelecti
 import { WorkforceRoles } from "./workforce-roles";
 import { inspectorHref, workforceEntryHref } from "./workforce-inspector-model";
 
+const RoleCanvas = dynamic(() => import("./role-canvas"), { ssr: false, loading: () => <p role="status">Đang tải sơ đồ nhân sự…</p> });
+
 const VIEWS = [
   { id: "roles", label: "Vai trò", icon: List },
   { id: "live", label: "Trực tiếp", icon: Activity },
   { id: "table", label: "Bảng", icon: Table2 },
-  { id: "cards", label: "Thẻ", icon: LayoutGrid },
+  { id: "cards", label: "Luồng nhân sự", icon: LayoutGrid },
   { id: "org", label: "Sơ đồ", icon: Network },
 ] as const;
 
@@ -132,15 +135,13 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
           {visible.length > 0 && controls.view === "table" && <WorkforceTable groups={groups} collapsed={collapsedDepartments}
             selectedRole={selectedRole} onToggle={toggleDepartment} roleLink={roleLink} selectionBox={selectionBox} />}
           {visible.length > 0 && controls.view === "cards" && (
-            <ul className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
-              {visible.map((row) => <li key={row.id} className="space-y-2 rounded-md border border-border bg-surface-1 p-3">
+            <RoleCanvas groups={groups} renderRole={(row) => <div className="space-y-2 text-sm">
                 <div className="flex items-start justify-between gap-2"><RoleName row={row} href={roleLink(row)} current={selectedRole === row.id} />{selectionBox(row)}</div>
                 <Worker row={row} />
                 <CurrentWork row={row} />
                 <p className="border-t border-border pt-2 text-xs text-muted">{row.jobs7d} lượt · {successLabel(row)} thành công · {durationLabel(row.averageSeconds)} TB</p>
                 <p className="text-xs text-muted">{row.queued ?? 0} chờ chạy · {row.failed7d ?? 0} lỗi trong 7 ngày</p>
-              </li>)}
-            </ul>
+              </div>} />
           )}
           {controls.view === "org" && groups.size > 0 && <ul aria-label="Cơ cấu theo phòng ban" className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             {[...groups].map(([department, roles]) => <li key={department} className="rounded-md border border-border bg-surface-1 p-3">
