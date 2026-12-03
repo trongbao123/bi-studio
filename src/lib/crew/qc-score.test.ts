@@ -73,51 +73,18 @@ describe("decide", () => {
     expect(decide({ ...base, score: 85, round: 0 })).toBe("light_fix");
   });
 
-  it("hybrid, 85 điểm, round ≥ 1 → approval", () => {
-    expect(decide({ ...base, score: 85, round: 1 })).toBe("approval");
-    expect(decide({ ...base, score: 85, round: 2 })).toBe("approval");
-  });
-
-  it("hybrid, 70 điểm, round 0 hoặc 1 → revise", () => {
-    expect(decide({ ...base, score: 70, round: 0 })).toBe("revise");
-    expect(decide({ ...base, score: 70, round: 1 })).toBe("revise");
-  });
-
-  it("hybrid, 70 điểm, round 2 (hết vòng sửa) → held", () => {
-    expect(decide({ ...base, score: 70, round: 2 })).toBe("held");
-  });
-
-  it("hybrid, 55 điểm → reject (dưới ngưỡng revise, bất kể round)", () => {
-    expect(decide({ ...base, score: 55, round: 0 })).toBe("reject");
-    expect(decide({ ...base, score: 55, round: 2 })).toBe("reject");
-  });
-
-  it("hybrid, coverage < 1 (có cửa sổ bị skip) dù điểm 95 → approval (chưa ai xem đủ)", () => {
-    expect(decide({ ...base, policy: "hybrid", score: 95, aiCoverage: 0.5 })).toBe("approval");
-  });
-
-  it("hybrid, score null (Gemini skip hết, chỉ còn QC máy) → approval", () => {
-    expect(decide({ ...base, policy: "hybrid", score: null, aiCoverage: 0 })).toBe("approval");
-  });
-
-  it("approve, coverage < 1 dù điểm cao → approval", () => {
-    expect(decide({ ...base, policy: "approve", score: 95, aiCoverage: 0.5 })).toBe("approval");
-  });
-
-  it("approve, score null → approval", () => {
-    expect(decide({ ...base, policy: "approve", score: null, aiCoverage: 0 })).toBe("approval");
-  });
-
-  it("policy auto, coverage < 1 → publish (auto không có hàng chờ duyệt, hành vi hiện tại)", () => {
-    expect(decide({ ...base, policy: "auto", score: 95, aiCoverage: 0.5 })).toBe("publish");
-  });
-
-  it("policy auto, score null (Gemini skip hết) → publish (auto không có hàng chờ duyệt)", () => {
-    expect(decide({ ...base, policy: "auto", score: null, aiCoverage: 0 })).toBe("publish");
-  });
-
-  it("policy auto, 85 điểm, round ≥ 1 → publish (auto không có hàng chờ duyệt)", () => {
-    expect(decide({ ...base, policy: "auto", score: 85, round: 1 })).toBe("publish");
+  it.each(["hybrid", "auto", "approve"] as const)("requires complete QC and repairs substandard exports (%s)", (policy) => {
+    for (const aiCoverage of [0, 0.5, Number.NaN]) {
+      expect(decide({ ...base, policy, aiCoverage })).toBe("held");
+    }
+    for (const score of [null, Number.NaN]) {
+      expect(decide({ ...base, policy, score })).toBe("held");
+    }
+    for (const score of [55, 70, 85]) {
+      expect(decide({ ...base, policy, score, round: 1 })).toBe("revise");
+      expect(decide({ ...base, policy, score, round: 2 })).toBe("held");
+    }
+    expect(decide({ ...base, policy, hasMajorIssue: true })).toBe("revise");
   });
 
   it("policy auto, 93 điểm → publish", () => {
@@ -130,7 +97,7 @@ describe("decide", () => {
 
   it("ngưỡng tuỳ chỉnh (thresholds) thắng ngưỡng mặc định", () => {
     expect(decide({ ...base, score: 70, thresholds: { pass: 90, light: 80, revise: 50 } })).toBe("revise");
-    expect(decide({ ...base, score: 40, thresholds: { pass: 90, light: 80, revise: 50 } })).toBe("reject");
+    expect(decide({ ...base, score: 40, thresholds: { pass: 90, light: 80, revise: 50 } })).toBe("revise");
   });
 });
 
