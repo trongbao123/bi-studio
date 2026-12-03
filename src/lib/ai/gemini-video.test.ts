@@ -39,12 +39,12 @@ describe("qcWindows", () => {
 const BASE_INPUT = { proxy: "/tmp/proxy.mp4", context: "Kênh lịch sử, giọng kể trầm.", routes: [{ provider: "gemini-cli" as const, model: "" }, { provider: "gemini" as const, model: "" }] };
 
 const RAW_VERDICT = {
-  scores: { visualMatch: 95, pacing: 150, characterConsistency: null, voice: 88, musicSfx: -10, retentionRisk: 70, subtitles: 100, technical: 90 },
+  scores: { visualMatch: 95, pacing: 100, characterConsistency: null, voice: 88, musicSfx: 0, retentionRisk: 70, subtitles: 100, technical: 90 },
   issues: [{ at: 12, until: 15, criterion: "pacing", severity: "major", note: "nhịp chậm", suggestion: "cắt bớt" }],
 };
 
 describe("reviewVideoWindow", () => {
-  it("route 1 (gemini-cli) trả đúng → cộng window.from vào mốc giây, kẹp điểm [0,100], tiêu chí null giữ null", async () => {
+  it("route 1 (gemini-cli) trả đúng → cộng window.from vào mốc giây, giữ điểm gốc, tiêu chí null giữ null", async () => {
     const deps = {
       geminiCli: async () => RAW_VERDICT,
     };
@@ -76,53 +76,30 @@ describe("reviewVideoWindow", () => {
     await expect(reviewVideoWindow({ ...BASE_INPUT, routes, window: { from: 0, to: 600 } })).rejects.toBeInstanceOf(RouteUnavailableError);
   });
 
-  it("tiêu chí thiếu trong JSON trả về → null (không mặc định về 0)", async () => {
-    // visualMatch có giá trị — còn lại thiếu — để không rơi vào ca "rỗng toàn bộ" (QcShapeError, xem test riêng).
-    const deps = {
-      geminiCli: async () => ({ scores: { visualMatch: 80 }, issues: [] }),
-    };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
-    expect(verdict.scores).toEqual({
-      visualMatch: 80,
-      pacing: null,
-      characterConsistency: null,
-      voice: null,
-      musicSfx: null,
-      retentionRisk: null,
-      subtitles: null,
-      technical: null,
-    });
+  it("có điểm 3 tiêu chí dựng bắt buộc, tiêu chí khác thiếu giữ null", async () => {
+    const scores = { visualMatch: 80, pacing: 90, retentionRisk: 85 };
+    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 60 } }, async () => ({ scores, issues: [] }));
+    expect(verdict.scores).toMatchObject({ ...scores, characterConsistency: null, musicSfx: null });
   });
 
-  it("mốc issue ngoài cửa sổ (vd AI lẫn mốc của cửa sổ khác) → bỏ cả issue, không kẹp", async () => {
-    const deps = {
-      geminiCli: async () => ({ scores: { visualMatch: 80 }, issues: [{ at: 700, until: 710, criterion: "pacing", severity: "major", note: "a", suggestion: "b" }] }),
-    };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
-    expect(verdict.issues).toEqual([]);
+  it.each(["visualMatch", "pacing", "retentionRisk"])("thiếu điểm %s thì chưa chấm đủ một cửa sổ", async criterion => {
+    const scores = { ...RAW_VERDICT.scores, [criterion]: null };
+    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 60 } }, async () => ({ scores, issues: [] }))).rejects.toBeInstanceOf(QcShapeError);
   });
 
-  it("until < at (Gemini ghi nhầm chiều) → kẹp until lên = at, GIỮ issue (lựa chọn đã chốt, xem comment issueOf)", async () => {
-    const deps = {
-      geminiCli: async () => ({ scores: { visualMatch: 80 }, issues: [{ at: 50, until: 10, criterion: "pacing", severity: "minor", note: "a", suggestion: "b" }] }),
-    };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
-    expect(verdict.issues).toEqual([{ at: 50, until: 50, criterion: "pacing", severity: "minor", note: "a", suggestion: "b" }]);
+  it.each([
+    { at: null }, { until: "4" }, { at: -2 }, { at: 61, until: 68 }, { until: 63 },
+    { until: 12 }, { until: 4 }, { note: " " }, { suggestion: "" }, { severity: "unknown" }, { criterion: "unknown" },
+  ])("lỗi sai mốc, nhãn hoặc thiếu thông tin sửa thì từ chối toàn bộ verdict (%j)", async override => {
+    const issues = [{ ...RAW_VERDICT.issues[0], ...override }];
+    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 60 } }, async () => ({ scores: RAW_VERDICT.scores, issues }))).rejects.toBeInstanceOf(QcShapeError);
   });
 
-  it("issue có criterion lạ hoặc mốc không phải số → bỏ issue đó, không ném", async () => {
-    const deps = {
-      geminiCli: async () => ({
-        scores: {},
-        issues: [
-          { at: 1, until: 2, criterion: "khong-ton-tai", severity: "major", note: "a", suggestion: "b" },
-          { at: "x", until: 2, criterion: "pacing", severity: "major", note: "a", suggestion: "b" },
-          { at: 3, until: 4, criterion: "voice", severity: "lạ", note: "ok", suggestion: "ok" },
-        ],
-      }),
-    };
-    const verdict = await reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, deps.geminiCli);
-    expect(verdict.issues).toEqual([{ at: 3, until: 4, criterion: "voice", severity: "minor", note: "ok", suggestion: "ok" }]);
+  it.each([
+    { scores: RAW_VERDICT.scores }, { scores: RAW_VERDICT.scores, issues: "none" },
+    { scores: { ...RAW_VERDICT.scores, pacing: 150 }, issues: [] },
+  ])("verdict sai hình dạng hoặc điểm ngoài thang không được tính coverage", async raw => {
+    await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 60 } }, async () => raw)).rejects.toBeInstanceOf(QcShapeError);
   });
 
   it("CLI chưa đăng nhập → lỗi không sẵn sàng", async () => {
