@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { CrewWorkflow } from "./crew-workflow";
 import { PROVIDERS, type Route } from "@/lib/ai/routing";
 import { Workforce } from "@/components/crew/workforce";
-import { defaultWorkforceRun } from "@/components/crew/workforce-model";
+import { defaultWorkforceRun, opensWorkforceMatrix } from "@/components/crew/workforce-model";
 import { WorkforceInspector } from "@/components/crew/workforce-inspector";
 import { crewRoutes, readWorkforceOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
@@ -14,20 +15,27 @@ export const metadata: Metadata = { title: "Nhân sự AI" };
 
 /** Danh sách vai của đoàn phim và hồ sơ được chọn trong URL. */
 export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew">) {
-  return (
-    <div className="min-w-0 space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">Nhân sự AI</h1>
-          <p className="mt-0.5 text-xs text-muted">{ROSTER.length} vai trò · {Object.keys(DEPARTMENT_LABEL).length} phòng ban</p>
-        </div>
-        <Link href="/studio/tasks" className="rounded border border-border px-2.5 py-1.5 text-xs text-muted hover:text-foreground">Công việc</Link>
-      </header>
-      <Suspense fallback={<p className="text-sm text-muted">Đang tải danh sách…</p>}>
-        <Roster searchParams={searchParams} />
-      </Suspense>
-    </div>
-  );
+  return <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải đoàn phim…</p>}>
+    <CrewWorkspace searchParams={searchParams} />
+  </Suspense>;
+}
+
+async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "searchParams">) {
+  const params = await searchParams;
+  const showRoster = opensWorkforceMatrix(params);
+  const video = typeof params.video === "string" && /^\d+$/.test(params.video) ? Number(params.video) : undefined;
+  const flowHref = video ? `/studio/crew?video=${video}` : "/studio/crew";
+  const rosterHref = video ? `/studio/crew?view=roles&video=${video}` : "/studio/crew?view=roles";
+  return <section className="min-w-0 space-y-3">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+      <h1 className="text-lg font-semibold">Đoàn phim</h1>
+      <nav aria-label="Chế độ đoàn phim" className="flex gap-1 rounded-lg border border-border p-1 text-sm">
+        <Link aria-current={!showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={flowHref}>Sơ đồ chạy</Link>
+        <Link aria-current={showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={rosterHref}>Nhân sự AI</Link>
+      </nav>
+    </header>
+    {showRoster ? <Roster searchParams={searchParams} /> : <CrewWorkflow videoId={video} />}
+  </section>;
 }
 
 async function Roster({ searchParams }: { searchParams: PageProps<"/studio/crew">["searchParams"] }) {

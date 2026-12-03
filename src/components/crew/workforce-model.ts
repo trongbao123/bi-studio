@@ -69,6 +69,11 @@ export type WorkforceControls = WorkforceFilters & {
   sort: (typeof WORKFORCE_SORTS)[number];
 };
 
+/** Existing role, inspector and filter URLs must reopen the workforce matrix. */
+export function opensWorkforceMatrix(params: Record<string, unknown>): boolean {
+  return ["view", "role", "panel", "status", "sort", "q", "run", "tab"].some(key => key in params);
+}
+
 export function readWorkforceControls(params: Pick<URLSearchParams, "get">): WorkforceControls {
   return {
     search: params.get("q") ?? "",

@@ -58,8 +58,8 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
     const next = new URLSearchParams(window.location.search);
     if (value === defaultValue) next.delete(key);
     else next.set(key, value);
-    const query = next.toString();
-    window.history.replaceState(null, "", `/studio/crew${query ? `?${query}` : ""}`);
+    if (!next.has("view")) next.set("view", "roles");
+    window.history.replaceState(null, "", `/studio/crew?${next.toString()}`);
   }
 
   function selectRoles(ids: CrewRoleId[], checked: boolean) {

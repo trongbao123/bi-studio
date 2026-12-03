@@ -28,6 +28,7 @@ const FlowCanvas = dynamic(() => import("./flow-canvas"), {
 });
 
 type Props = {
+  embedded?: boolean;
   data: FlowData;
   layout: Record<CanvasNodeId, Pos>;
   layoutH: Record<CanvasNodeId, Pos>;
@@ -213,11 +214,11 @@ function useLiveFlow(initial: FlowData) {
       clearInterval(timer);
     };
   }, [polling, id]);
-  return { data, live };
+  return { data, live, conn };
 }
 
-function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
-  const { data, live } = useLiveFlow(initial);
+function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
+  const { data, live, conn } = useLiveFlow(initial);
   const { cards, issues: baseIssues } = useMemo(() => buildFlow(data), [data]);
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
   const [selected, setSelected] = useState<CardId>(() => firstOpen(cards));
@@ -240,9 +241,9 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
   // Thu gọn bảng chi tiết / nhật ký để canvas rộng hơn; nhớ theo trình duyệt.
   const [panelOpen, setPanelOpen] = usePref("flow:panel", true);
   // Sơ đồ ngang (trái → phải) hay dọc; nhớ theo trình duyệt, mỗi hướng có bố cục kéo thả riêng.
-  const [horizontal, setHorizontal] = usePref("flow:horizontal-v2", false);
+  const [horizontal, setHorizontal] = usePref(embedded ? "crew-flow:horizontal" : "flow:horizontal-v2", embedded);
   // Giữ lựa chọn giữa sơ đồ phụ thuộc và danh sách bước theo trình duyệt.
-  const [graph, setGraph] = usePref("flow:graph", true);
+  const [graph, setGraph] = usePref(embedded ? "crew-flow:graph" : "flow:graph", true);
   const orientation: Orientation = horizontal ? "h" : "v";
   const [logOpen, setLogOpen] = usePref("flow:log", true);
   const [logH, setLogH] = useLogHeight();
@@ -282,17 +283,17 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
       <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại" data-tip="Quay lại" className="flow-hdr-btn tip !h-10 !w-10 bg-white/[.05]">
+          {!embedded && <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại" data-tip="Quay lại" className="flow-hdr-btn tip !h-10 !w-10 bg-white/[.05]">
             <ArrowLeft size={18} />
-          </WorkspaceBackLink>
-          {thumb ? (
+          </WorkspaceBackLink>}
+          {!embedded && (thumb ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
             <img src={thumb} alt="" width={96} height={54} decoding="async" className="hidden h-[42px] w-[74px] shrink-0 rounded-lg object-cover ring-1 ring-white/15 shadow-[0_6px_18px_rgba(0,0,0,.45)] sm:block" />
           ) : (
             <Link href="/" aria-label="Về Xưởng truyện" className="hidden shrink-0 sm:block">
               <BrandMark size={40} />
             </Link>
-          )}
+          ))}
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 truncate text-xs text-muted">
               <Link href="/videos" className="hover:text-foreground">
@@ -320,7 +321,10 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
 
         <span className="fpill !px-3 !py-1 !text-[13px]" style={{ "--c": STATUS_COLOR[v.status] ?? STATE_COLOR.wait } as React.CSSProperties}>
           <span className={live ? "animate-pulse" : ""}>●</span> {label}
-          {live && <span className="font-normal opacity-70">· trực tiếp</span>}
+          {live && <span className="font-normal opacity-70">· {{
+            idle: "Chưa kết nối", connecting: "Đang kết nối", open: "Trực tiếp",
+            retry: "Đang kết nối lại", fallback: "Cập nhật định kỳ",
+          }[conn]}</span>}
         </span>
         {v.publishAt && v.status !== "failed" && (
           <span className="hidden items-center gap-1.5 rounded-full bg-white/[.05] px-3 py-1 text-[13px] text-zinc-300 sm:inline-flex">
@@ -331,7 +335,7 @@ function Studio({ data: initial, layout, layoutH, subLayout, subLayoutH }: Props
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
         <div className="flex items-center gap-0.5 rounded-full bg-white/[.05] p-1">
-          <Link href={`/videos/${v.id}?tab=crew`} className="btn-secondary text-xs">Đoàn phim</Link>
+          <Link href={embedded ? `/studio/tasks?task=${v.id}#task-detail` : `/videos/${v.id}?tab=crew`} className="btn-secondary text-xs">{embedded ? "Lịch sử thực thi" : "Đoàn phim"}</Link>
           <button type="button" aria-pressed={graph} aria-label="Sơ đồ chi tiết" data-tip="Sơ đồ chi tiết" onClick={() => setGraph(!graph)} className="flow-hdr-btn tip">
             <Network size={17} />
           </button>
