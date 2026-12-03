@@ -22,7 +22,7 @@ jobs:
               slug = row["ref"].split("/")[-1]
               if not slug.startswith("mts-tts-run-"): continue
               stamp = datetime.datetime.fromtimestamp(int(slug.split("-")[-1],36)/1000,datetime.timezone.utc)
-              if stamp.strftime("%Y-%m-%dT%H") != "2026-12-03T03": continue
+              if stamp.strftime("%Y-%m-%dT%H") != "2026-12-03T04": continue
               print(slug, stamp)
               out = get("output",userName=owner,kernelSlug=slug)
               raw = out.get("logNullable") or out.get("log") or ""
