@@ -166,25 +166,41 @@ describe("machineQc — gộp từ log ffmpeg (tiêm runFfmpegLog/measureDuratio
   it("không lỗi gì (log sạch, đo được LUFS/true peak, đúng thời lượng) → pass, điểm 100", async () => {
     const result = await machineQc(
       { file: "f.mp4", expectedSeconds: 300 },
-      { measureDuration: async () => 300, runFfmpegLog: async (args) => (args.includes("-an") ? videoLogOk : audioLogOk) },
+      { measureDuration: async () => 300, scanVideo: async () => ({ log: videoLogOk, frames: Buffer.alloc(0) }), runFfmpegLog: async () => audioLogOk },
     );
     expect(result).toEqual({ pass: true, technicalScore: 100, problems: [] });
   });
 
-  it("video log có đứng hình dùng ngưỡng d=8 (QC.maxFreezeSeconds) trong câu lệnh freezedetect", async () => {
+  it("đọc cả các lần khựng ngắn trên file xuất", async () => {
     const calls: string[][] = [];
     await machineQc(
       { file: "f.mp4", expectedSeconds: 300 },
       {
         measureDuration: async () => 300,
-        runFfmpegLog: async (args) => {
+        scanVideo: async (args) => {
           calls.push(args);
-          return args.includes("-an") ? videoLogOk : audioLogOk;
+          return { log: videoLogOk, frames: Buffer.alloc(0) };
         },
+        runFfmpegLog: async () => audioLogOk,
       },
     );
     const videoArgs = calls.find((args) => args.includes("-an")) ?? [];
-    expect(videoArgs.join(" ")).toMatch(/freezedetect=n=-60dB:d=8/);
+    expect(videoArgs.join(" ")).toMatch(/freezedetect=n=-60dB:d=0.25/);
+  });
+
+  it("giữ từng khoảng đen và định vị cụm khựng để sửa đúng cảnh", async () => {
+    const videoLog = [
+      "black_start:1 black_end:2 black_duration:1",
+      "black_start:8 black_end:9 black_duration:1",
+      ...[3, 3.6, 4.2, 10].map(at => `freeze_start: ${at}\nfreeze_duration: 0.3`),
+    ].join("\n");
+    const report = await machineQc(
+      { file: "f.mp4", expectedSeconds: 12 },
+      { measureDuration: async () => 12, scanVideo: async () => ({ log: videoLog, frames: Buffer.alloc(0) }), runFfmpegLog: async () => audioLogOk },
+    );
+    expect(report.problems.map(p => [p.kind, p.issue?.at, p.issue?.until])).toEqual([
+      ["black", 1, 2], ["black", 8, 9], ["stutter", 3, 4.5],
+    ]);
   });
 
   it("đứng hình + mất tiếng + rè + thiếu giấy phép ảnh → đủ lỗi, điểm trừ đúng công thức", async () => {
@@ -198,7 +214,7 @@ describe("machineQc — gộp từ log ffmpeg (tiêm runFfmpegLog/measureDuratio
     ].join("\n");
     const result = await machineQc(
       { file: "f.mp4", expectedSeconds: 300, images: [image({ license: "" })] },
-      { measureDuration: async () => 300, runFfmpegLog: async (args) => (args.includes("-an") ? videoLog : audioLog) },
+      { measureDuration: async () => 300, scanVideo: async () => ({ log: videoLog, frames: Buffer.alloc(0) }), runFfmpegLog: async () => audioLog },
     );
     const kinds = result.problems.map((p) => p.kind).sort();
     expect(kinds).toEqual(["clipping", "freeze", "license", "silence"]);
@@ -212,7 +228,7 @@ describe("machineQc — gộp từ log ffmpeg (tiêm runFfmpegLog/measureDuratio
     const audioLog = "[silencedetect] silence_start: 295.0\n  True peak:\n    Peak:        -3.0 dBTP\n    I:         -14.5 LUFS";
     const result = await machineQc(
       { file: "f.mp4", expectedSeconds: 300 },
-      { measureDuration: async () => 300, runFfmpegLog: async (args) => (args.includes("-an") ? videoLog : audioLog) },
+      { measureDuration: async () => 300, scanVideo: async () => ({ log: videoLog, frames: Buffer.alloc(0) }), runFfmpegLog: async () => audioLog },
     );
     const freeze = result.problems.find((p) => p.kind === "freeze");
     const silence = result.problems.find((p) => p.kind === "silence");
@@ -223,7 +239,7 @@ describe("machineQc — gộp từ log ffmpeg (tiêm runFfmpegLog/measureDuratio
   it("ebur128 không trả true peak/LUFS → báo 'Không đo được' (lỗi nhẹ), không coi là rè/âm lượng sai thật", async () => {
     const result = await machineQc(
       { file: "f.mp4", expectedSeconds: 300 },
-      { measureDuration: async () => 300, runFfmpegLog: async () => "" },
+      { measureDuration: async () => 300, scanVideo: async () => ({ log: "", frames: Buffer.alloc(0) }), runFfmpegLog: async () => "" },
     );
     const clipping = result.problems.find((p) => p.kind === "clipping");
     const loudness = result.problems.find((p) => p.kind === "loudness");

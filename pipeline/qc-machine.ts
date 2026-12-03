@@ -1,7 +1,9 @@
 // QC máy gộp (§8.1 spec đoàn phim AI) — lớp chặn cứng chạy TRƯỚC QC AI (Gemini), không cần Gemini để biết lỗi kỹ
 // thuật. Gộp `historyQc` cũ (thời lượng, khung đen, giấy phép ảnh) + `pipeline/qc.ts` (LUFS) + thêm mất tiếng,
 // đứng hình, rè (true peak), lệch phụ đề. `historyQc` dùng lại các hàm thuần ở đây để giữ đúng lỗi cũ.
-import { duration, ffmpegLog } from "./ffmpeg";
+import type { QcIssue } from "@/lib/crew/qc-types";
+import { duration, ffmpegLog, scanVideoFrames } from "./ffmpeg";
+import { MOTION_SAMPLE_FILTER, repeatedMotionIntervals } from "./qc-repeated-motion";
 import { QC } from "./qc";
 import type { ArtImage } from "./scene-art";
 import { parseIntegratedLufs } from "./still";
@@ -13,8 +15,10 @@ export const DURATION_DRIFT_TOLERANCE_SECONDS = 2;
 const BLACK_MIN_SECONDS = 0.6;
 const BLACK_PIX_THRESHOLD = 0.1;
 const FREEZE_NOISE_DB = -60;
-/** Giống `QC.maxFreezeSeconds` (qc.ts) — ảnh bản đồ/tư liệu đứng yên hợp lệ vài giây, chỉ coi là lỗi khi đứng hình ≥ 8s. */
-const FREEZE_MIN_SECONDS = 8;
+const FREEZE_MIN_SECONDS = 2;
+const STALL_MIN_SECONDS = 0.25;
+const STUTTER_WINDOW_SECONDS = 2;
+const STUTTER_MIN_STALLS = 3;
 const SILENCE_NOISE_DB = -45;
 const SILENCE_MIN_SECONDS_DEFAULT = 3;
 const SUBTITLE_DRIFT_TOLERANCE_SECONDS = 0.5;
@@ -29,12 +33,12 @@ const MINOR_PROBLEM_SCORE_PENALTY = 5;
 const TECHNICAL_SCORE_FLOOR = 0;
 const TECHNICAL_SCORE_CEILING = 100;
 
-export type MachineQcProblemKind = "duration" | "black" | "freeze" | "silence" | "clipping" | "loudness" | "subtitle_drift" | "license";
-export type MachineQcProblem = { at?: number; kind: MachineQcProblemKind; note: string };
+export type MachineQcProblemKind = "duration" | "black" | "freeze" | "stutter" | "repeated_motion" | "silence" | "clipping" | "loudness" | "subtitle_drift" | "license";
+export type MachineQcProblem = { at?: number; kind: MachineQcProblemKind; note: string; issue?: QcIssue };
 export type MachineQc = { pass: boolean; technicalScore: number; problems: MachineQcProblem[] };
 export type MachineQcInput = { file: string; expectedSeconds: number; cues?: Cue[]; alignedCues?: Cue[]; images?: ArtImage[] };
 /** Chỗ tiêm bộ chạy ffmpeg cho test (đọc log/độ dài giả, khỏi cần ffmpeg thật) — mặc định dùng `pipeline/ffmpeg.ts`. */
-export type MachineQcDeps = { measureDuration?: (file: string) => Promise<number>; runFfmpegLog?: (args: string[]) => Promise<string> };
+export type MachineQcDeps = { scanVideo?: typeof scanVideoFrames; measureDuration?: (file: string) => Promise<number>; runFfmpegLog?: (args: string[]) => Promise<string> };
 
 /** Lỗi nhẹ (trừ ít điểm hơn) — âm lượng/phụ đề lệch vẫn xem được, khác với lỗi nặng (đứng hình, mất tiếng, rè, hết hạn giấy phép…). */
 const MINOR_PROBLEM_KINDS = new Set<MachineQcProblemKind>(["loudness", "subtitle_drift"]);
@@ -91,6 +95,56 @@ export function parseFreeze(log: string, totalSeconds?: number): { at: number; d
   }
   if (openAt != null && totalSeconds != null) freezes.push({ at: openAt, duration: Math.max(0, totalSeconds - openAt) });
   return freezes;
+}
+
+type TimedDefect = { at: number; until: number; note: string; kind: "black" | "stutter" | "repeated_motion" | "freeze" | "silence" };
+
+const REPAIR_SUGGESTIONS: Record<TimedDefect["kind"], string> = {
+  black: "Thay khung đen bằng cảnh đúng nội dung và kiểm tra điểm nối.",
+  freeze: "Thay hoặc dựng lại đoạn hình đứng và kiểm tra chuyển động ở hai đầu cảnh.",
+  repeated_motion: "Bỏ đoạn chuyển động phát lặp hoặc thay bằng góc quay tiếp nối hành động.",
+  stutter: "Kiểm tra cadence của clip nguồn, dựng lại chuyển động và điểm nối bị khựng.",
+  silence: "Kiểm tra track lời và khôi phục âm thanh tại khoảng mất tiếng.",
+};
+
+function timedProblem(defect: TimedDefect): MachineQcProblem {
+  const { at, until, kind, note } = defect;
+  const issue: QcIssue = { at, until, note, criterion: "technical", severity: "major", suggestion: REPAIR_SUGGESTIONS[kind] };
+  return { kind, at, note, issue };
+}
+
+function blackoutIntervals(log: string): MachineQcProblem[] {
+  return Array.from(log.matchAll(/black_start:([\d.]+)\s+black_end:([\d.]+)/g), match => {
+    const at = Number(match[1]);
+    const until = Number(match[2]);
+    return timedProblem({ at, until, kind: "black", note: `Khung đen từ giây ${at} đến ${until}` });
+  });
+}
+
+/** Một lần giữ khung ngắn có thể là nhịp dựng chủ ý. Chỉ báo khựng khi các lần giữ khung lặp sát nhau. */
+function motionProblems(freezes: ReturnType<typeof parseFreeze>): MachineQcProblem[] {
+  const defects: TimedDefect[] = [];
+  const recent: typeof freezes = [];
+  let cluster: TimedDefect | undefined;
+  for (const freeze of freezes) {
+    const until = freeze.at + freeze.duration;
+    if (freeze.duration >= FREEZE_MIN_SECONDS) {
+      defects.push({ at: freeze.at, until, kind: "freeze", note: `Hình đứng im ${freeze.duration.toFixed(1)} giây ở giây ${freeze.at.toFixed(2)}` });
+      recent.length = 0;
+      cluster = undefined;
+      continue;
+    }
+    while (recent.length && until - recent[0].at > STUTTER_WINDOW_SECONDS) recent.shift();
+    recent.push(freeze);
+    if (recent.length < STUTTER_MIN_STALLS) continue;
+    if (cluster && recent[0].at <= cluster.until) {
+      cluster.until = until;
+    } else {
+      cluster = { at: recent[0].at, until, kind: "stutter", note: "Nhiều lần khựng hình liên tiếp trong đoạn chuyển động" };
+      defects.push(cluster);
+    }
+  }
+  return defects.map(timedProblem);
 }
 
 /**
@@ -177,7 +231,7 @@ export function subtitleDriftProblem(cues?: Cue[], alignedCues?: Cue[]): Machine
 /** QC máy gộp (§8.1): đo file thật bằng ffmpeg rồi chấm theo mọi tiêu chí kỹ thuật, trả danh sách lỗi + điểm kỹ thuật. */
 export async function machineQc({ file, expectedSeconds, cues, alignedCues, images }: MachineQcInput, deps: MachineQcDeps = {}): Promise<MachineQc> {
   const measureDuration = deps.measureDuration ?? duration;
-  const runFfmpegLog = deps.runFfmpegLog ?? ffmpegLog;
+  const runFfmpegLog = deps.runFfmpegLog ?? ((args: string[]) => ffmpegLog(args, { requireSuccess: true }));
 
   const measured = await measureDuration(file);
   const problems: MachineQcProblem[] = [];
@@ -185,23 +239,25 @@ export async function machineQc({ file, expectedSeconds, cues, alignedCues, imag
   const lengthProblem = durationDriftProblem(measured, expectedSeconds);
   if (lengthProblem) problems.push(lengthProblem);
 
-  const videoLog = await runFfmpegLog([
-    "-i", file, "-an",
-    "-vf", `blackdetect=d=${BLACK_MIN_SECONDS}:pix_th=${BLACK_PIX_THRESHOLD},freezedetect=n=${FREEZE_NOISE_DB}dB:d=${FREEZE_MIN_SECONDS}`,
-    "-f", "null", "-",
+  const scanVideo = deps.scanVideo ?? scanVideoFrames;
+  const { log: videoLog, frames } = await scanVideo([
+    "-xerror", "-i", file, "-map", "0:v:0", "-an",
+    "-vf", `blackdetect=d=${BLACK_MIN_SECONDS}:pix_th=${BLACK_PIX_THRESHOLD},freezedetect=n=${FREEZE_NOISE_DB}dB:d=${STALL_MIN_SECONDS},${MOTION_SAMPLE_FILTER}`,
+    "-f", "rawvideo", "-",
   ]);
-  const blackProblem = blackoutProblem(videoLog);
-  if (blackProblem) problems.push(blackProblem);
-  for (const freeze of parseFreeze(videoLog, measured))
-    problems.push({ at: freeze.at, kind: "freeze", note: `Hình đứng im ${freeze.duration.toFixed(1)} giây ở giây ${Math.round(freeze.at)}` });
+  problems.push(...blackoutIntervals(videoLog), ...motionProblems(parseFreeze(videoLog, measured)));
+
+  for (const repeat of repeatedMotionIntervals(frames)) {
+    problems.push(timedProblem({ ...repeat, kind: "repeated_motion", note: "Đoạn chuyển động lặp lại chuỗi khung hình vừa phát" }));
+  }
 
   const audioLog = await runFfmpegLog([
-    "-i", file, "-vn",
+    "-xerror", "-i", file, "-map", "0:a:0", "-vn",
     "-af", `silencedetect=n=${SILENCE_NOISE_DB}dB:d=${SILENCE_MIN_SECONDS_DEFAULT},ebur128=peak=true:framelog=quiet`,
     "-f", "null", "-",
   ]);
   for (const silence of parseSilence(audioLog, SILENCE_MIN_SECONDS_DEFAULT, measured))
-    problems.push({ at: silence.at, kind: "silence", note: `Mất tiếng ${silence.duration.toFixed(1)} giây ở giây ${Math.round(silence.at)}` });
+    problems.push(timedProblem({ at: silence.at, until: silence.at + silence.duration, kind: "silence", note: `Mất tiếng ${silence.duration.toFixed(1)} giây ở giây ${Math.round(silence.at)}` }));
 
   const truePeak = parseTruePeak(audioLog);
   if (truePeak != null && truePeak > QC.truePeakDbtp)

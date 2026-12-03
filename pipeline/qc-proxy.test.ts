@@ -24,7 +24,7 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe("makeProxy", () => {
-  it("cắt đúng cửa sổ [from,to], hạ xuống 480p @ 1 fps, vẫn giữ tiếng", async () => {
+  it("cắt đúng cửa sổ [from,to], hạ xuống 480p và giữ tốc độ khung hình nguồn, vẫn giữ tiếng", async () => {
     const out = path.join(dir, "window-0.mp4");
     const result = await makeProxy(source, out, { from: 5, to: 12 });
     expect(result).toBe(out);
@@ -34,7 +34,7 @@ describe("makeProxy", () => {
     const video = streams.find((s) => s[0] === "video");
     const audio = streams.find((s) => s[0] === "audio");
     expect(video?.[3]).toBe(480);
-    expect(video?.[5]).toBe("1/1");
+    expect(video?.[5]).toBe("25/1");
     expect(audio).toBeTruthy();
   }, 30_000);
 

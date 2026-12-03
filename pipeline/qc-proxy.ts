@@ -6,15 +6,12 @@ import { ffmpeg } from "./ffmpeg";
 
 /** Chiều cao khung hình bản proxy — đủ để Gemini đọc chữ/mặt người, nhẹ hơn nhiều bản gốc 1080p/4K. */
 const PROXY_HEIGHT = 480;
-/** 1 khung/giây — đủ để Gemini thấy cảnh đổi, nhẹ hơn nhiều so với fps gốc; KHÔNG đổi tốc độ phát (không phải tua nhanh). */
-const PROXY_FPS = 1;
 const AUDIO_BITRATE = "64k";
 const VIDEO_PRESET = "veryfast";
 const VIDEO_CRF = 28;
 
 /**
- * Cắt `file` theo cửa sổ `[window.from, window.to]` (giây, tuyệt đối), hạ xuống {@link PROXY_HEIGHT}p @
- * {@link PROXY_FPS} fps, giữ tiếng (AAC {@link AUDIO_BITRATE}), ghi ra `out` (mp4). `-ss` đặt TRƯỚC `-i`
+ * Cắt `file` theo cửa sổ `[window.from, window.to]` (giây, tuyệt đối), hạ xuống {@link PROXY_HEIGHT}p và giữ nhịp khung hình gốc, giữ tiếng (AAC {@link AUDIO_BITRATE}), ghi ra `out` (mp4). `-ss` đặt TRƯỚC `-i`
  * (input seeking) — vẫn cắt chính xác tới khung hình vì lệnh re-encode (không `-c copy`): ffmpeg tìm
  * keyframe gần nhất trước `-ss` rồi giải mã chính xác tới đúng mốc, nhanh hơn nhiều so với seek sau `-i`
  * trên video dài 45–90+ phút (không phải giải mã từ đầu file mỗi cửa sổ).
@@ -24,7 +21,7 @@ export async function makeProxy(file: string, out: string, window: QcWindow): Pr
     "-ss", window.from.toFixed(3),
     "-i", file,
     "-t", (window.to - window.from).toFixed(3),
-    "-vf", `scale=-2:${PROXY_HEIGHT},fps=${PROXY_FPS}`,
+    "-vf", `scale=-2:${PROXY_HEIGHT}`, "-fps_mode", "passthrough",
     "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", String(VIDEO_CRF),
     "-c:a", "aac", "-b:a", AUDIO_BITRATE,
     out,

@@ -44,6 +44,8 @@ function buildReviewPrompt(context: string, window: QcWindow): string {
     `Chấm điểm 0-100 cho từng tiêu chí: ${QC_CRITERIA.join(", ")}.`,
     "Tiêu chí không áp dụng được cho đoạn này (ví dụ characterConsistency khi đoạn chỉ có bản đồ/tư liệu, không có nhân vật) → trả null cho tiêu chí đó, KHÔNG chấm đại một số.",
     "Liệt kê lỗi cụ thể (issues) nếu có; mốc thời gian TÍNH TỪ GIÂY 0 CỦA ĐOẠN NÀY (không phải mốc trong video gốc).",
+    "Xem các điểm nối hình và nghe hết đoạn. Kiểm tra cảnh hoặc câu thoại bị lặp, chuyển cảnh giật/ngắt hành động, chuyển động đứng rồi nhảy, tiếng/phụ đề lệch hình, đoạn mở đầu kéo dài hoặc nhịp dựng làm mất mạch kể.",
+    "Với lỗi ảnh hưởng trải nghiệm, ghi severity major, at và until chính xác, mô tả hình/tiếng quan sát được và đề xuất thao tác dựng cụ thể. Phân biệt cảnh tĩnh có chủ ý với lỗi khựng. Khi nhận ra cảnh lặp hãy nêu cả mốc gốc và mốc lặp.",
     "Với lỗi visualMatch thực sự cần đổi tông màu, có thể ghi suggestion đúng cú pháp grade: <tông> với một trong sepia_warm, sepia_cold, night, fire, neutral. Chỉ dùng khi mốc lỗi nằm trong một cảnh và tông được đề xuất xử lý trực tiếp lỗi đã nêu.",
     'Trả lời CHỈ một object JSON, đúng khuôn: {"scores": {<mỗi tiêu chí trên>: number|null}, "issues": [{"at": number, "until": number, "criterion": string, "severity": "major"|"minor", "note": string, "suggestion": string}]}',
   ].join("\n");

@@ -56,16 +56,28 @@ export async function ffmpegBytes(args: string[]): Promise<Buffer> {
   }
 }
 
+/** Một lượt giải mã trả cả mẫu khung hình thô ở stdout lẫn thời điểm lỗi của các bộ lọc ở stderr. */
+export async function scanVideoFrames(args: string[]): Promise<{ frames: Buffer; log: string }> {
+  try {
+    const { stdout, stderr } = await run(FFMPEG, ["-hide_banner", "-nostats", ...args], { maxBuffer: MAX_OUTPUT_BYTES, encoding: "buffer" });
+    return { frames: stdout, log: stderr.toString() };
+  } catch (error) {
+    const failure = error as { stderr?: Buffer; message: string };
+    throw new Error(`Lỗi giải mã bản xuất: ${(failure.stderr?.toString() || failure.message).slice(-1500)}`);
+  }
+}
+
 /**
  * Chạy ffmpeg chỉ để ĐỌC log (signalstats, ssim… — xuất ra `-f null`): trả stdout + stderr.
- * Không ném: lệnh đo thất bại thì hàm đọc log trả null là đủ, không làm đổ việc đang chạy.
+ * Mặc định giữ log khi lệnh lỗi. QC bản xuất yêu cầu giải mã thành công trước khi dùng kết quả.
  */
-export async function ffmpegLog(args: string[]): Promise<string> {
+export async function ffmpegLog(args: string[], options: { requireSuccess?: boolean } = {}): Promise<string> {
   try {
     const { stdout, stderr } = await run(FFMPEG, ["-hide_banner", "-nostats", ...args], { maxBuffer: 64 * 1024 * 1024 });
     return `${stdout}\n${stderr}`;
   } catch (e) {
     const err = e as { stdout?: string; stderr?: string; message: string };
+    if (options.requireSuccess) throw new Error(`Không kiểm tra được toàn bộ media: ${(err.stderr || err.message).slice(-1500)}`);
     return `${err.stdout ?? ""}\n${err.stderr ?? err.message}`;
   }
 }
