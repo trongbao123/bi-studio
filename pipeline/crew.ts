@@ -80,8 +80,8 @@ export class CrewJobHandle {
   }
 
   /** Vai sau trả việc về (không đạt chuẩn nghiệm thu) — ghi lý do vào `summary`. */
-  returned(reason: string): Promise<void> {
-    return this.close({ status: "returned", summary: clampSummary(reason) });
+  returned(reason: string, output?: unknown): Promise<void> {
+    return this.close({ status: "returned", summary: clampSummary(reason), output: output === undefined ? undefined : capOutput(output) });
   }
 
   /** Vai lỗi giữa chừng (quota, crash) — ghi message lỗi vào `summary`. */

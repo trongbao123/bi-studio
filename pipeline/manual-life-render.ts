@@ -15,7 +15,7 @@ import { historyAudioArgs } from "./history-audio";
 import { musicPlanFromEdl } from "./history-transitions";
 import { drawImage } from "./images";
 import { makeLifeRerender } from "./life-revision";
-import { manualReviewScope } from "./manual-history-render";
+import { fitForRelease } from "./release";
 import {
   LIFE_INPUT_BODY,
   LIFE_INPUT_INTRO,
@@ -185,10 +185,10 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
     lessonsFor({ role: "film-editor", channel: CHANNEL }), publishPolicy(CHANNEL), loadQcThresholds(),
   ]);
   const revision = await runQcAndRevise({
-    videoId, channel: CHANNEL, file, shots: source.shots, edl, cues: source.cues,
+    videoId, channel: CHANNEL, file: await fitForRelease(file, source.seconds + source.bodyOffset), shots: source.shots, edl, cues: source.cues,
     seconds: source.seconds + source.bodyOffset,
     coldOpen: intro ? { seconds: source.bodyOffset, shotIds: [] } : undefined,
-    manualReview: ownerNote ? "whole" : manualReviewScope({ source, ops, changedIds }),
+    manualReview: "whole",
     context: ownerNote ? `Rà soát bản sửa tự động của "${title}" theo ghi chú chủ kênh: ${ownerNote}` : `Bản chỉnh tay của video chuyện đời: ${title}.`,
     lessons, policy, thresholds, provider: textProvider(), recorder: new CrewRecorder(),
     rerender: async () => { throw new Error("QC thủ công không tự đổi bản dựng."); },

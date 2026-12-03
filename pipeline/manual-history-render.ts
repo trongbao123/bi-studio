@@ -16,21 +16,6 @@ import { restoreManualInput } from "./manual-source";
 import { OwnerReturnSourceUnavailableError, prepareOwnerReturnEdl } from "./owner-return-edl";
 import type { ArtImage } from "./scene-art";
 
-type ReviewScopeInput = { source: ManualSource; ops: EdlEditOp[]; changedIds: string[] };
-
-/** Chỉ lấy cửa sổ gần cảnh đổi khi các track hậu kỳ giữ nguyên. */
-export function manualReviewScope({ source, ops, changedIds }: ReviewScopeInput) {
-  const visualOnly = ops.every(({ type }) => ["setTransition", "setCamera", "setGrade", "replaceImage"].includes(type));
-  if (!visualOnly || !changedIds.length) return "whole" as const;
-  const changed = new Set(changedIds);
-  if (source.edl.coldOpen.shotIds.some((id) => changed.has(id))) return "whole" as const;
-  const shots = source.shots.filter(({ id }) => changed.has(id));
-  return {
-    from: Math.min(...shots.map(({ start }) => start)) + source.bodyOffset,
-    to: Math.max(...shots.map(({ end }) => end)) + source.bodyOffset,
-  };
-}
-
 type ManualHistoryRenderInput = {
   videoId: number;
   title: string;
@@ -97,7 +82,7 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, ow
     videoId, channel: "lich-su", file, shots: source.shots, edl,
     cues: source.cues, seconds: source.seconds + source.bodyOffset,
     coldOpen: source.bodyOffset > 0 ? { seconds: source.bodyOffset, shotIds: edl.coldOpen.shotIds } : undefined,
-    manualReview: ownerNote ? "whole" : manualReviewScope({ source, ops, changedIds }),
+    manualReview: "whole",
     context: ownerNote ? `Rà soát bản sửa tự động của "${title}" theo ghi chú chủ kênh: ${ownerNote}` : `Bản chỉnh tay của video lịch sử: ${title}.`,
     lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider(), rerender, recorder,
     policy: await publishPolicy("lich-su"), thresholds: await loadQcThresholds(),

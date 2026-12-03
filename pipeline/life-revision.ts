@@ -25,7 +25,7 @@ import { publishPolicy } from "@/lib/crew/publish-policy";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import { notify } from "@/lib/notify";
 import { qcCoverageWarning, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
-import { runQcAndRevise, type RerenderFn } from "./crew/revision";
+import { runQcAndRevise, videoQcFromRevision, type RerenderFn } from "./crew/revision";
 import type { CrewRecorder } from "./crew";
 import { duration, ffmpeg, pool, streamSignature } from "./ffmpeg";
 import { assBurnFilter, clipShot, crossfadeGroup, lifeDirectorShots, NORMAL, shot, videoGradeFilter, xfadeNameOf, type Narration, type Quality } from "./render";
@@ -347,7 +347,7 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
     });
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
     const problems = qcKeptProblems(summary);
-    const qc: VideoQc = { score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion, aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues };
+    const qc = videoQcFromRevision(revision);
     let measured: number;
     try {
       measured = await duration(revision.file);

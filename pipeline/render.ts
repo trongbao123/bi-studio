@@ -51,7 +51,9 @@ import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
-import { qcDecisionStatus } from "./crew/qc-outcome";
+import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
+import { publishPolicy } from "@/lib/crew/publish-policy";
+import { qcBlocksFinish, qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import type { CrewRoleId } from "@/lib/crew/roster";
 
 type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
@@ -1854,9 +1856,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     let keptLong = longVideo.out;
     let measuredLong = long.seconds;
     let qcProblems: string[] = [];
-    // `decision`/`qc` mặc định cho video KHÔNG đi đường QC mới (không phải chuyện đời) — `publish`/`null` giữ
-    // đúng hành vi tự đăng cũ (autoPublishEligible coi `qc: null` là video trước Task 9–12).
-    let qcDecision: QcDecision = "publish";
+    let qcDecision: QcDecision = "held";
     let qc: VideoQc | null = null;
     if (life) {
       const { runLifeRevision } = await import("./life-revision");
@@ -1957,7 +1957,22 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     track.log("video", "Upload file lên kho");
     // Bản có mở đầu vẫn lên kho tên long.mp4 (publish/replace đọc tên này).
     const uploadStart = Date.now();
-    const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(finalLong, fullSeconds), "long.mp4");
+    const exportFile = await fitForRelease(finalLong, fullSeconds);
+    if (!qc || exportFile !== keptLong) {
+      const finalReview = await reviewFinalExport({
+        videoId, file: exportFile, channel: "chuyen-doi", cues: fullCues, seconds: fullSeconds,
+        context: `Kiểm tra bản xuất đầy đủ của "${title}", gồm cả phần mở đầu và chuyển cảnh vào thân phim.`,
+        policy: await publishPolicy("chuyen-doi"),
+      });
+      // Joining an intro or re-encoding does not resolve an outstanding body revision.
+      const bodyNeedsRepair = qc !== null && qcBlocksFinish(qc.decision);
+      qcDecision = bodyNeedsRepair ? "held" : finalReview.decision;
+      qcProblems = [...qcProblems, ...qcKeptProblems(finalReview)];
+      qc = { ...videoQcFromRevision(finalReview), decision: qcDecision };
+    }
+    const assetId = await uploadAsset(videoId, releaseId, exportFile, "long.mp4");
+    if (!assetId && process.env.GITHUB_ACTIONS) throw new Error("Chưa lưu được bản xuất đã QC lên release.");
+    const exportQc = assetId ? bindExportQc({ qc, assetId, timing: { kind: "export" } }) : null;
     if (assetId && longEdl && keptLong === longVideo.out) {
       const source: ManualSource = {
         version: 1, assetId, channel: "chuyen-doi", seconds: long.seconds,
@@ -1990,17 +2005,14 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     if (onYoutube) track.log("video", "Video đã có trên YouTube — YouTube giữ bản cũ, bản mới chỉ để tải về");
     // Lịch cũ đã qua (render lại muộn) thì lấy khung giờ mới.
     const publishAt = onYoutube && v.publishAt ? v.publishAt : await keepOrNextSlot(v.publishAt, s.channel);
-    // Chuyện đời đi qua vòng sửa QC (spec §8.3): quyết định khác `publish` (chờ duyệt/giữ lại) thì KHÔNG tự
-    // đăng — chủ kênh duyệt tay trên Studio (`approveVideo`/`returnVideo`, Task 12). Không phải chuyện đời
-    // (hoặc chuyện đời không đi đường mới) thì `qcDecision` luôn `publish`, hành vi giữ nguyên như trước.
-    const publish = shouldAutoPublish({ onYoutube, decision: qcDecision, eligible: await autoPublishEligible(videoId, qc) });
+    const publish = shouldAutoPublish({ onYoutube, decision: qcDecision, eligible: Boolean(exportQc) && await autoPublishEligible(videoId, exportQc) });
     // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
     await db()
       .update(videos)
       .set({
         status: finalVideoStatus(qcDecision, onYoutube),
         meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
-        qc: qc && assetId ? bindExportQc({ qc, assetId, timing: { kind: "body", exportBodyOffset } }) : qc,
+        qc: exportQc,
         error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
         ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })
@@ -2016,9 +2028,9 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       );
     }
     // Lỗi đăng không làm hỏng video đã render (publishToYoutube tự bắt lỗi → failed).
-    if (publish) {
+    if (publish && assetId) {
       const publishStart = Date.now();
-      await publishToYoutube(videoId, { long: finalLong, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
+      await publishToYoutube(videoId, { long: exportFile, longAssetId: assetId, short: extras[0], thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
       console.log(`⏱ publish YouTube ${secondsSince(publishStart)}s`);
     }
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });

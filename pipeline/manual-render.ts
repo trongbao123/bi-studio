@@ -1,3 +1,4 @@
+import { videoQcFromRevision } from "./crew/revision";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
-import { crewJobs, videos, type VideoMeta, type VideoQc } from "@/db/schema";
+import { crewJobs, videos, type VideoMeta } from "@/db/schema";
 import { draftSchema, loadManualEditorVideo, saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { canReclaimManualEdit, confirmedTerminalManualRun, legacyManualRunUrl, MANUAL_EDIT_LEASE_MS, type ManualEditLease } from "@/lib/crew/manual-edit-lease";
 import { loadSecrets } from "@/lib/secrets";
@@ -25,7 +26,7 @@ import { renderManualHistory } from "./manual-history-render";
 import { autoPublishEligible } from "./youtube";
 import { publishFromRelease } from "./publish";
 import { OwnerReturnSourceUnavailableError, OwnerReturnUnresolvedError } from "./owner-return-edl";
-import { ensureRelease, fitForRelease, uploadAsset } from "./release";
+import { ensureRelease, uploadAsset } from "./release";
 
 const RENDER_HEARTBEAT_MS = 360_000;
 
@@ -96,7 +97,7 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
   const releaseId = await ensureRelease(videoId, false);
   if (!releaseId) throw new Error("Không mở được release của video.");
   const seconds = await duration(rendered.revision.file);
-  const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(rendered.revision.file, seconds), exportName);
+  const assetId = await uploadAsset(videoId, releaseId, rendered.revision.file, exportName);
   if (!assetId) throw new Error("Không cất được bản xuất chỉnh tay.");
   const newSource = { ...source, assetId, edl: rendered.edl, bundle: undefined };
   const archive = rendered.kind === "lich-su"
@@ -113,10 +114,7 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
   const problems = qcKeptProblems(revision);
   const status = qcDecisionStatus(revision.decision);
   const finishHistory = rendered.kind === "lich-su" && status !== "held";
-  const qc: VideoQc = {
-    score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion,
-    aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues,
-  };
+  const qc = videoQcFromRevision(revision);
   const historyCredits: VideoMeta["historyCredits"] = rendered.kind === "lich-su" ? {
     images: dedupeArtImages([
       ...(saved.meta?.historyCredits?.images ?? []).map((image) => ({ ...image, file: "" })), ...rendered.images,

@@ -23,6 +23,7 @@ vi.mock("./crew/film-editor", async (load) => ({ ...await load<typeof import("./
 vi.mock("./life-revision", () => ({ makeLifeRerender: mocks.makeLifeRerender }));
 vi.mock("./manual-source", () => ({ restoreManualInput: mocks.restoreManualInput }));
 vi.mock("./crew/revision", () => ({ runQcAndRevise: mocks.review }));
+vi.mock("./release", () => ({ fitForRelease: async (file: string) => file }));
 vi.mock("./ffmpeg", async (importOriginal) => ({
   ...await importOriginal<typeof import("./ffmpeg")>(),
   ffmpeg: mocks.ffmpeg,
@@ -85,7 +86,7 @@ it("dispatches only affected image IDs to the Life group renderer", async () => 
     expect(mocks.rerender).toHaveBeenCalledWith([shots[1].id], result.edl);
     expect(mocks.ffmpeg).not.toHaveBeenCalled();
     expect(result.snapshot.body).toBe("/tmp/changed-body.mp4");
-    expect(mocks.review).toHaveBeenCalledWith(expect.objectContaining({ manualReview: { from: 10, to: 20 } }));
+    expect(mocks.review).toHaveBeenCalledWith(expect.objectContaining({ manualReview: "whole" }));
   });
 });
 

@@ -18,7 +18,7 @@ import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { qcCoverageWarning, qcDecisionStatus, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
-import { runQcAndRevise, type RedrawFn, type RerenderFn } from "./crew/revision";
+import { runQcAndRevise, videoQcFromRevision, type RedrawFn, type RerenderFn } from "./crew/revision";
 import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { snapshotHistoryInput, type HistoryRendererContext } from "./manual-history-input";
@@ -58,8 +58,7 @@ export type KeepVideoInput = { videoId: number; file: string; seconds: number; p
  */
 async function keepVideo({ videoId, file, seconds, problems, decision, qc, credits }: KeepVideoInput) {
   const releaseId = await ensureRelease(videoId, true);
-  // Quá 2 GiB thì GitHub từ chối → nén lại trước; vẫn đẩy lên với tên long.mp4 (publish đọc tên này).
-  const assetId = await uploadAsset(videoId, releaseId, await fitForRelease(file, seconds), "long.mp4");
+  const assetId = await uploadAsset(videoId, releaseId, file, "long.mp4");
   if (!assetId) throw new Error("Chưa lưu được long.mp4 lên release.");
   const status = qcDecisionStatus(decision);
   const pending = status !== "held";
@@ -134,7 +133,9 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
   const measured = await duration(file);
   const blackLog = await ffmpegLog(["-i", file, "-vf", "blackdetect=d=0.6:pix_th=0.1", "-an", "-f", "null", "-"]);
   const openSeconds = await duration(coldOpen);
-  return { file, measured, blackLog, openSeconds };
+  const exportFile = await fitForRelease(file, measured);
+  if (exportFile !== file) await rm(file);
+  return { file: exportFile, measured, blackLog, openSeconds };
 }
 
 /** Ngữ cảnh phong cách kênh lịch sử cho QC AI (§Decisions task-11-brief.md) — trầm, không châm biếm, tranh đúng thời đại/văn hoá. */
@@ -291,7 +292,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     const measured = await duration(revision.file);
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
     const problems = qcKeptProblems(summary);
-    const qc: VideoQc = { score: revision.score, decision: revision.decision, byCriterion: revision.byCriterion, aiCoverage: revision.aiCoverage, rounds: revision.rounds, issues: revision.issues };
+    const qc = videoQcFromRevision(revision);
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
     const credits = {
       images: dedupeArtImages(images).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),

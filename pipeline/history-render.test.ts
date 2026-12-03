@@ -53,8 +53,9 @@ vi.mock("./tts-narrators", () => ({ loadNarrators: vi.fn(async () => ({})) }));
 // Vòng sửa QC (Task 11, `pipeline/crew/revision.ts`) đã có test riêng (`pipeline/crew/revision.test.ts`) —
 // ở đây chỉ cần giả định luôn `publish` để các test crew_jobs (archivist/image-artist/post-supervisor...)
 // không phụ thuộc hành vi QC máy/AI thật (không có ffmpeg/Gemini thật trong môi trường test).
-vi.mock("./crew/revision", () => ({
-  runQcAndRevise: vi.fn(async ({ file }: { file: string }) => ({ file, decision: "publish", score: 95, byCriterion: {}, aiCoverage: 1, rounds: 0, issues: [], machineProblems: [] })),
+vi.mock("./crew/revision", async (load) => ({
+  ...await load<typeof import("./crew/revision")>(),
+  runQcAndRevise: vi.fn(async ({ file }: { file: string }) => ({ file, machinePass: true, decision: "publish", score: 95, byCriterion: {}, aiCoverage: 1, rounds: 0, issues: [], machineProblems: [] })),
 }));
 vi.mock("@/lib/notify", () => ({ notify: vi.fn(async () => undefined) }));
 vi.mock("@/lib/story/geocode", () => ({ geocodeAll: vi.fn(async () => new Map()) }));
@@ -303,7 +304,7 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     const { recorder } = fakeRecorder();
     const heldIssue = { at: 1, until: 2, criterion: "visualMatch" as const, severity: "major" as const, note: "tranh sai trang phục", suggestion: "vẽ lại" };
     vi.mocked(mockedRunQcAndRevise).mockResolvedValueOnce({
-      file: path.join(dir, "long.mp4"), decision: "held", score: 55, byCriterion: {} as never, aiCoverage: 1, rounds: 2, issues: [heldIssue], machineProblems: [],
+      file: path.join(dir, "long.mp4"), machinePass: false, decision: "held", score: 55, byCriterion: {} as never, aiCoverage: 1, rounds: 2, issues: [heldIssue], machineProblems: [],
     });
     vi.mocked(mockedNotify).mockClear();
 
