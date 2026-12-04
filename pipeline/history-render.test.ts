@@ -41,7 +41,8 @@ vi.mock("@/db", () => ({ db: () => ({
   select: () => ({ from: () => ({ where: async () => [{ assets: { "long.mp4": historyDb.priorAssetId } }] }) }),
   update: () => ({ set: () => ({ where: () => ({ returning: async () => historyDb.canonicalUpdateWon ? [{ id: 7 }] : [] }) }) }),
 }) }));
-vi.mock("./release", () => ({
+vi.mock("./release", async (load) => ({
+  ...await load<typeof import("./release")>(),
   ensureRelease: vi.fn(async () => 1),
   uploadAsset: vi.fn(async () => 33),
   fitForRelease: vi.fn(async (file: string) => file),

@@ -1,8 +1,9 @@
 // Dựng cảnh địa hình 3D bằng three.js trong Chromium headless (SwiftShader, không cần GPU) rồi đẩy từng khung JPEG vào ffmpeg.
 // Gói trình duyệt (src/lib/scene3d/terrain/entry.ts) đóng bằng esbuild MỘT lần/tiến trình; ô độ cao Terrarium do Node tải + cache.
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -197,6 +198,26 @@ async function renderNow({ dir, out, log = () => {}, width = 1920, height = 1080
   const [script, tiles] = await Promise.all([browserBundle(), ensureTiles(config, tileDir ?? path.join(dir, "tiles"))]);
   const html = `<!doctype html><meta charset="utf-8"><body style="margin:0"><script src="/bundle.js"></script>`;
   const samples: PhaseSamples = { render: [], encode: [], transfer: [], ffmpeg: [] };
+  const digest = createHash("sha256").update(JSON.stringify([config, width, height, antialias, supersample, grid])).update(script);
+  for (const asset of [FONT_FILE, path.join(dir, "texture.png"), ...tiles.values()]) {
+    digest.update(createHash("sha256").update(await readFile(asset)).digest());
+  }
+  const key = `three-h264-v1-${digest.digest("hex")}`;
+  const directory = path.resolve(".terrain-checkpoints", key);
+  const clip = path.join(directory, "scene.mp4");
+  const checksum = path.join(directory, "sha256");
+  const remote = process.env.ACTIONS_RESULTS_URL && process.env.ACTIONS_RUNTIME_TOKEN ? await import("@actions/cache") : undefined;
+  if (!existsSync(checksum) && remote) {
+    await remote.restoreCache([directory], key).catch(error => log(`Cache 3D không truy cập được: ${error.message}`));
+  }
+  if (existsSync(clip) && existsSync(checksum)) {
+    const saved = await readFile(checksum, "utf8");
+    if (saved === createHash("sha256").update(await readFile(clip)).digest("hex")) {
+      await copyFile(clip, out);
+      log(`Khôi phục ${frames} khung từ checkpoint 3D ${key.slice(-12)}`);
+      return { frames, renderer: "checkpoint", totalMs: Date.now() - startedAt, phases: summarizePhases(samples) };
+    }
+  }
   const encoder = startEncoder(out);
   let browser: Browser | undefined;
   try {
@@ -227,6 +248,14 @@ async function renderNow({ dir, out, log = () => {}, width = 1920, height = 1080
     await pending;
     const finishStart = performance.now();
     await encoder.finish();
+    try {
+      await mkdir(directory, { recursive: true });
+      await copyFile(out, clip);
+      await writeFile(checksum, createHash("sha256").update(await readFile(clip)).digest("hex"));
+      if (remote) await remote.saveCache([directory], key);
+    } catch (error) {
+      log(`Không lưu được checkpoint 3D: ${String(error)}`);
+    }
     const phases = summarizePhases(samples);
     log(`3D xong ${frames} khung trong ${((Date.now() - startedAt) / MS_PER_SECOND).toFixed(1)}s (ffmpeg chốt ${(performance.now() - finishStart).toFixed(0)}ms)`);
     return { frames, renderer: info.renderer, totalMs: Date.now() - startedAt, phases };

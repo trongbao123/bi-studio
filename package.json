@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@actions/cache": "^4.1.0",
     "@anthropic-ai/sdk": "^1.6.0",
     "@google/genai": "^2.32.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
