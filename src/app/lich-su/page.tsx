@@ -1,6 +1,8 @@
 import { PageHeader } from "@/components/page-header";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { parseId } from "@/lib/params";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { addHistoryTopicAction, writeHistoryScriptAction } from "@/app/actions";
@@ -32,9 +34,10 @@ async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record
   await connection();
   const query = await searchParams;
   const tab = historyTabOf(query.tab);
-  const seriesId = typeof query.series === "string" ? Number(query.series) : undefined;
-  const selectedSeries = seriesId !== undefined && Number.isSafeInteger(seriesId) ? eq(series.id, seriesId) : undefined;
+  if (Array.isArray(query.series)) notFound();
+  const selectedSeries = query.series === undefined ? undefined : eq(series.id, parseId(query.series));
   const [s] = await db().select().from(series).where(and(eq(series.genre, HISTORY_GENRE), selectedSeries)).orderBy(asc(series.id)).limit(1);
+  if (!s && selectedSeries) notFound();
   if (!s) return <NoHistorySeries />;
   const topics = await db().select().from(chapters).where(eq(chapters.seriesId, s.id)).orderBy(asc(chapters.number));
   const withVideo = topics.length

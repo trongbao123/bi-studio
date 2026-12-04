@@ -24,6 +24,7 @@ describe("Studio sidebar navigation", () => {
   it.each([
     ["/studio/crew", "Luồng đoàn phim", 0],
     ["/studio/assets", "Kho tài nguyên", 1],
+    ["/lich-su", "Truyện", 1],
     ["/chapters/42", "Truyện", 1],
     ["/usage", "Chi phí &amp; hạn mức", 1],
   ])("opens the containing section for %s", (path, label, openGroups) => {
