@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Landmark, Archive, AudioLines, ClipboardCheck, Clapperboard, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Network, NotebookPen, Server, Settings2, Sparkles, TrendingUp, TvMinimal, type LucideIcon } from "lucide-react";
+import { Activity, BookOpen, Archive, AudioLines, ClipboardCheck, Clapperboard, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Network, NotebookPen, Server, Settings2, Sparkles, TrendingUp, TvMinimal, type LucideIcon } from "lucide-react";
 
 export type StudioDestination = { path: string; label: string; icon: LucideIcon; view?: string; kind?: string; hash?: string };
 export type StudioGroup = { label: string; icon: LucideIcon; links: StudioDestination[] };
@@ -30,7 +30,6 @@ export const WORKSPACE_GROUPS: StudioGroup[] = [
     { path: "/", label: "Xưởng truyện", icon: LayoutDashboard },
     { path: "/series", label: "Truyện", icon: BookOpen },
     { path: "/videos", label: "Video", icon: Clapperboard },
-    { path: "/lich-su", label: "Kênh lịch sử", icon: Landmark },
     { path: "/studio/assets", label: "Kho tài nguyên", icon: Archive },
   ] },
   { label: "Tăng trưởng", icon: TrendingUp, links: [

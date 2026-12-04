@@ -13,7 +13,7 @@ export const historyTabOf = (raw: string | string[] | undefined): HistoryTab =>
   HISTORY_TABS.find((t) => t.id === raw)?.id ?? "de-tai";
 
 /** Thanh tab dạng link (render phía server, không cần state client). */
-export function HistoryTabs({ current }: { current: HistoryTab }) {
+export function HistoryTabs({ current, seriesId }: { current: HistoryTab; seriesId?: number }) {
   return (
     <nav className="seg" aria-label="Mục quản lý kênh lịch sử">
       {HISTORY_TABS.map((t) => {
@@ -21,7 +21,7 @@ export function HistoryTabs({ current }: { current: HistoryTab }) {
         return (
           <Link
             key={t.id}
-            href={`/lich-su?tab=${t.id}`}
+            href={`/lich-su?tab=${t.id}${seriesId ? `&series=${seriesId}` : ""}`}
             aria-current={on ? "page" : undefined}
             className="seg-item"
           >

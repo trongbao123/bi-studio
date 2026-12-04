@@ -1,14 +1,13 @@
 import { STUDIO_GROUPS, studioHref } from "./studio/navigation";
-import { BookOpen, Clapperboard, Gauge, Landmark, LayoutDashboard, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Clapperboard, Gauge, LayoutDashboard, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; short: string; icon: LucideIcon; match: (path: string) => boolean };
 
 /** Mục điều hướng chính — dùng chung cho thanh rail (máy tính), thanh tab dưới (điện thoại) và ⌘K. */
 export const NAV: NavItem[] = [
   { href: "/", label: "Xưởng truyện", short: "Xưởng", icon: LayoutDashboard, match: (p) => p === "/" },
-  { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") },
+  { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") || p.startsWith("/lich-su") },
   { href: "/videos", label: "Video", short: "Video", icon: Clapperboard, match: (p) => p.startsWith("/videos") },
-  { href: "/lich-su", label: "Kênh lịch sử", short: "Lịch sử", icon: Landmark, match: (p) => p.startsWith("/lich-su") },
   { href: "/studio", label: "Đoàn phim", short: "Đoàn phim", icon: Users, match: (p) => p.startsWith("/studio") },
   { href: "/trends", label: "Xu hướng", short: "Xu hướng", icon: TrendingUp, match: (p) => p.startsWith("/trends") },
   { href: "/usage", label: "Hạn mức AI", short: "Hạn mức", icon: Gauge, match: (p) => p.startsWith("/usage") },
@@ -23,7 +22,7 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/chapters\/(\d+)/, (m) => ["Truyện", `Chương #${m[1]}`]],
   [/^\/videos$/, () => ["Video"]],
   [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
-  [/^\/lich-su/, () => ["Kênh lịch sử"]],
+  [/^\/lich-su/, () => ["Truyện", "Đề tài lịch sử"]],
   [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Đoàn phim", "Ma trận phân cảnh", `#${m[1]}`]],
   [/^\/studio$/, () => ["Đoàn phim"]],
   [/^\/studio\/crew$/, () => ["Đoàn phim", "Nhân sự AI"]],

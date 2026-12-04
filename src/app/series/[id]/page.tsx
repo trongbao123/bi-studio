@@ -10,6 +10,7 @@ import { WriteButton } from "@/components/write-button";
 import { db } from "@/db";
 import { series } from "@/db/schema";
 import { parseId } from "@/lib/params";
+import { HISTORY_GENRE } from "@/lib/story/history";
 import { listChapterRows } from "@/lib/story/service";
 
 export const maxDuration = 300;
@@ -33,6 +34,9 @@ async function SeriesDetail({ params }: { params: Promise<{ id: string }> }) {
       <div>
         <h1 className="font-serif text-3xl font-extrabold tracking-tight">{s.title}</h1>
         <p className="text-muted">{s.genre}</p>
+        {s.genre === HISTORY_GENRE && (
+          <Link className="btn-ghost mt-3 inline-flex" href={`/lich-su?series=${id}`}>Đề tài lịch sử</Link>
+        )}
       </div>
 
       <section className="space-y-3">

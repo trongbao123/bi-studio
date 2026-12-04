@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/page-header";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -30,8 +30,11 @@ export default function HistoryPage({ searchParams }: { searchParams: Promise<Re
 
 async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const tab = historyTabOf((await searchParams).tab);
-  const [s] = await db().select().from(series).where(eq(series.genre, HISTORY_GENRE)).orderBy(asc(series.id)).limit(1);
+  const query = await searchParams;
+  const tab = historyTabOf(query.tab);
+  const seriesId = typeof query.series === "string" ? Number(query.series) : undefined;
+  const selectedSeries = seriesId !== undefined && Number.isSafeInteger(seriesId) ? eq(series.id, seriesId) : undefined;
+  const [s] = await db().select().from(series).where(and(eq(series.genre, HISTORY_GENRE), selectedSeries)).orderBy(asc(series.id)).limit(1);
   if (!s) return <NoHistorySeries />;
   const topics = await db().select().from(chapters).where(eq(chapters.seriesId, s.id)).orderBy(asc(chapters.number));
   const withVideo = topics.length
@@ -48,7 +51,7 @@ async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record
         actions={<ActionForm action={writeHistoryScriptAction.bind(null, s.id)} submitLabel="Viết kịch bản đề tài kế" pendingLabel="Đang gửi lệnh…" />}
       />
       <StatusCounts rows={rows} />
-      <HistoryTabs current={tab} />
+      <HistoryTabs current={tab} seriesId={s.id} />
       <TabBody tab={tab} seriesId={s.id} rows={rows} />
     </div>
   );
