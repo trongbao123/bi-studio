@@ -478,7 +478,7 @@ it("retries only the failed Gemini window and records proxy failures without raw
   const gemini = await import("@/lib/ai/gemini-video");
   const overrides = await import("@/lib/crew/overrides");
   const proxy = vi.spyOn(proxyApi, "makeProxy").mockImplementation(async (_file, out, window) => {
-    if (window.from === 0) throw new Error("ENOSPC secret-in-stderr");
+    if (window.from === 0 && window.to === 300) throw new Error("ENOSPC secret-in-stderr");
     await writeFile(out, "proxy");
     if (window.to - window.from === 600) await truncate(out, 21 * 1024 * 1024);
     return out;
@@ -490,13 +490,13 @@ it("retries only the failed Gemini window and records proxy failures without raw
   try {
     const result = await runQcAndRevise(baseInput({ seconds: 1200, file: path.join(directory, "sample.mp4"), recorder, thresholds: DEFAULT_QC_THRESHOLDS,
       deps: { machineQc: async () => machine(98) } }));
-    expect(proxy).toHaveBeenCalledTimes(4);
-    expect(review).toHaveBeenCalledTimes(3);
-    expect(review.mock.calls.map(([request]) => request.window.from)).toEqual([600, 600, 900]);
+    expect(proxy).toHaveBeenCalledTimes(6);
+    expect(review).toHaveBeenCalledTimes(4);
+    expect(new Set(review.mock.calls.map(([request]) => request.window.from))).toEqual(new Set([300, 600, 900]));
     expect(result.aiCoverage).toBeLessThan(1);
     expect(result.decision).not.toBe("publish");
     expect(returned).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
-      windowFailures: [{ from: 0, to: 600, reason: "FFmpeg tạo proxy · runner hết dung lượng đĩa" }],
+      windowFailures: [{ from: 0, to: 300, reason: "FFmpeg tạo proxy · runner hết dung lượng đĩa" }],
     }));
   } finally {
     proxy.mockRestore();

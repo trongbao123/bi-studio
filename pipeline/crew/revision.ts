@@ -8,7 +8,7 @@ import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, loadQcThresholds, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
-import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
+import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
@@ -157,6 +157,8 @@ const MAX_INLINE_PROXY_BYTES = 14 * 1024 * 1024;
 type WindowStage = "FFmpeg tạo proxy" | "Gemini đọc và chấm video";
 type WindowFailure = QcWindow & { reason: string };
 
+class OversizedProxyError extends Error {}
+
 class WindowStageError extends Error {
   constructor(stage: WindowStage, cause: unknown) {
     super(stage + " · " + windowFailureReason(cause), { cause });
@@ -191,18 +193,25 @@ function windowFailureReason(error: unknown): string {
 async function reviewAllWindows(
   windows: QcWindow[], file: string, context: string, reviewWindow: RunQcAndReviseDeps["reviewWindow"],
 ) {
-  const failures: WindowFailure[] = [];
-  const verdicts = await pool(windows, MAX_CONCURRENT_QC_WINDOWS, async (window) => {
+  type ReviewedWindow = { window: QcWindow; verdict: QcWindowVerdict | "skipped"; failure?: WindowFailure };
+  async function reviewPart(window: QcWindow): Promise<ReviewedWindow[]> {
     try {
-      return await reviewWindow(window, file, context);
+      return [{ window, verdict: await reviewWindow(window, file, context) }];
     } catch (error) {
+      if (error instanceof OversizedProxyError) {
+        const midpoint = (window.from + window.to) / 2;
+        const first = await reviewPart({ from: window.from, to: midpoint });
+        const second = await reviewPart({ from: midpoint, to: window.to });
+        return [...first, ...second];
+      }
       const reason = windowFailureReason(error);
-      failures.push({ ...window, reason });
       console.warn(`QC chưa chấm ${Number(window.from.toFixed(2))}–${Number(window.to.toFixed(2))}s: ${reason}.`);
-      return "skipped" as const;
+      return [{ window, verdict: "skipped", failure: { ...window, reason } }];
     }
-  });
-  return { verdicts, failures: failures.sort((left, right) => left.from - right.from) };
+  }
+  const parts = (await pool(windows, MAX_CONCURRENT_QC_WINDOWS, reviewPart)).flat();
+  return { reviewedWindows: parts.map(part => part.window), verdicts: parts.map(part => part.verdict),
+    failures: parts.flatMap(part => part.failure ? [part.failure] : []) };
 }
 
 /** Ảnh lại shot có lỗi `visualMatch` (Image Artist vẽ lại theo ghi chú lỗi) — không có `redraw` thì bỏ qua, chỉ vá EDL. */
@@ -227,18 +236,8 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
     }
     if (bytes > MAX_INLINE_PROXY_BYTES) {
       if (window.to - window.from <= 1) throw new WindowStageError("FFmpeg tạo proxy", new Error("proxy exceeds inline limit"));
-      await rm(proxy, { force: true });
-      const midpoint = (window.from + window.to) / 2;
-      console.info(`QC · proxy ${bytes} byte vượt ngân sách gửi, chia tại giây ${midpoint.toFixed(2)}.`);
-      const first = await defaultReviewWindow({ from: window.from, to: midpoint }, file, context);
-      const second = await defaultReviewWindow({ from: midpoint, to: window.to }, file, context);
-      const scores = { ...first.scores };
-      for (const criterion of QC_CRITERIA) {
-        const left = first.scores[criterion];
-        const right = second.scores[criterion];
-        scores[criterion] = left === null || right === null ? null : Math.min(left, right);
-      }
-      return { scores, issues: [...first.issues, ...second.issues] };
+      console.info(`QC · proxy ${bytes} byte vượt ngân sách gửi, chia đôi đoạn ${window.from}–${window.to}s.`);
+      throw new OversizedProxyError();
     }
     const routes = crewRoutes("qc", await loadCrewOverrides().catch(() => ({})));
     const request = { proxy, window, context, routes };
@@ -251,7 +250,7 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
       return await reviewVideoWindow(request);
     }
   } catch (error) {
-    if (error instanceof WindowStageError) throw error;
+    if (error instanceof WindowStageError || error instanceof OversizedProxyError) throw error;
     throw new WindowStageError("Gemini đọc và chấm video", error);
   } finally {
     await rm(proxy, { force: true }).catch(() => {});
@@ -327,8 +326,8 @@ async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const { verdicts, failures } = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
-  const editorial = assessEditorialWindows({ windows: o.windows, verdicts, passScore });
+  const { reviewedWindows, verdicts, failures } = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
+  const editorial = assessEditorialWindows({ windows: reviewedWindows, verdicts, passScore });
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
