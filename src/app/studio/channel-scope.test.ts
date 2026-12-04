@@ -16,7 +16,7 @@ vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; chil
 vi.mock("@/lib/cached", () => ({ cachedLimits: async () => [] }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("@/lib/studio", () => ({ videoCards }));
-vi.mock("@/lib/youtube-stats", () => ({ RECENT_PUBLISHED_EPISODES_PER_CHANNEL: 50, readStatsSnapshot: async () => ({ videos: {} }) }));
+vi.mock("@/lib/youtube-stats", () => ({ currentPublicationMeta: null, currentLegacyShort: null, RECENT_PUBLISHED_EPISODES_PER_CHANNEL: 50, readStatsSnapshot: async () => ({ videos: {} }) }));
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({
