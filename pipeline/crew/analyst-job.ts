@@ -21,6 +21,7 @@ import { CREW_ROLE_IDS, type CrewRoleId } from "@/lib/crew/roster";
 import { retentionCurve as defaultRetentionCurve, type RetentionPoint } from "@/lib/youtube-analytics";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
 import { compactDirectorShotsSchema, expandDirectorShots, type ExpandedDirectorShots } from "./director-shots";
+import { readHistoricalReach } from "@/lib/reach-history";
 import { vnDay } from "../episode-plan";
 import { z } from "zod";
 
@@ -350,10 +351,7 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
     analyzedVideoIds: defaultAnalyzedVideoIds,
     filmEditorEdl: defaultFilmEditorEdl,
     directorShots: defaultDirectorShots,
-    thumbnailReach: async (channel, youtubeId) => {
-      const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, `yt_reach:${channel}:${youtubeId}`));
-      return row?.value as { impressions: number; ctrFraction: number; firstDay: string; lastDay: string } ?? null;
-    },
+    thumbnailReach: readHistoricalReach,
     retentionCurve: defaultRetentionCurve,
     trialLessons: defaultTrialLessons,
     activeLessonCount: defaultActiveLessonCount,

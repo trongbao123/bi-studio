@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { readHistoricalReach } from "@/lib/reach-history";
 import { ReachControl } from "./reach-control";
 import { findDrops } from "@/lib/crew/analyst";
 import { publishedThumbnailReach, retentionCurve, viewerDemographics } from "@/lib/youtube-analytics";
@@ -21,10 +22,11 @@ async function readReport<T>(read: Promise<T>) {
 
 export async function PublicationInsights({ publication }: { publication: Publication }) {
   const { channel, id, duration } = publication;
-  const [retention, demographics, reach] = await Promise.all([
+  const [retention, demographics, reach, historical] = await Promise.all([
     readReport(retentionCurve(channel, id)),
     readReport(viewerDemographics(channel, id)),
     readReport(publishedThumbnailReach(channel, id)),
+    readReport(readHistoricalReach(channel, id)),
   ]);
   const points = retention.data ?? [];
   const ceiling = Math.max(1, ...points.map(point => point.watch));
@@ -51,6 +53,7 @@ export async function PublicationInsights({ publication }: { publication: Public
       </section>
       <section className={panel}><h3 className="font-semibold">CTR ảnh thu nhỏ</h3>
         {reach.data ? <><strong className="text-xl">{percent.format(reach.data.ctrFraction)}</strong><p>{reach.data.impressions.toLocaleString("vi-VN")} lượt hiển thị trong tối đa 7 báo cáo ngày gần nhất có sẵn.</p></> : <p>{reach.error ?? "Chưa có số đo CTR từ báo cáo Reach của kênh."}</p>}
+        {historical.data && <p className="mt-2">Báo cáo lịch sử · {historical.data.firstDay} – {historical.data.lastDay} · CTR {percent.format(historical.data.ctrFraction)} trên {historical.data.impressions.toLocaleString("vi-VN")} lượt hiển thị.</p>}
         {reach.data ? <a className="block text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`}>Xem lại tiêu đề và ảnh thu nhỏ trong YouTube Studio</a> : !reach.reconnect && <ReachControl channel={channel} />}
         <a className="text-accent-2" href="https://developers.google.com/youtube/reporting/v1/reports/channel_reports#reach-reports">Nguồn YouTube Reporting</a>
       </section>

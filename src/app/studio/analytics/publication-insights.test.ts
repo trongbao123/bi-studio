@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PublicationInsights } from "./publication-insights";
 
-const reports = vi.hoisted(() => ({ reach: vi.fn(), demographics: vi.fn(), retention: vi.fn() }));
+const reports = vi.hoisted(() => ({ historical: vi.fn(), reach: vi.fn(), demographics: vi.fn(), retention: vi.fn() }));
+vi.mock("@/lib/reach-history", () => ({ readHistoricalReach: reports.historical }));
 vi.mock("@/lib/youtube-analytics", () => ({
   publishedThumbnailReach: reports.reach, viewerDemographics: reports.demographics, retentionCurve: reports.retention,
 }));
