@@ -1,0 +1,24 @@
+name: YouTube Reach
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "44 3 * * *"
+permissions:
+  contents: read
+concurrency: youtube-reach
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx pipeline/reach-sync.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}

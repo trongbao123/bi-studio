@@ -45,6 +45,7 @@ export type AnalystDeps = {
   /** Shot đạo diễn + lời kể, đọc từ `crew_jobs.output` của lượt `director` đã `done` gần nhất; `null` = không có/không đọc được (xem ghi chú đầu file). */
   directorShots: (videoId: number) => Promise<AnalystDirectorData | null>;
   /** Đường giữ chân video — xem `retentionCurve` (`src/lib/youtube-analytics.ts`); `null` = thiếu quyền (needsReconnect), mảng rỗng = báo cáo chưa sẵn. */
+  thumbnailReach?: (channel: ChannelId, youtubeId: string) => Promise<{ impressions: number; ctrFraction: number; measuredAt: string } | null>;
   retentionCurve: (channel: ChannelId, youtubeVideoId: string) => Promise<RetentionPoint[] | null>;
   /** Quy tắc đang `trial` của kênh (mọi vai). */
   trialLessons: (channel: ChannelId) => Promise<CrewLesson[]>;
@@ -71,9 +72,6 @@ const ANALYSIS_DELAY_HOURS = 48;
 const ANALYSIS_DELAY_MS = ANALYSIS_DELAY_HOURS * HOURS_TO_MS;
 const TRIAL_SIZE_LOOKBACK_DAYS = 14;
 const DAYS_14_MS = TRIAL_SIZE_LOOKBACK_DAYS * HOURS_PER_DAY * HOURS_TO_MS;
-const BACKLOG_WINDOW_DAYS = 30;
-/** Chỉ xét video đăng trong 30 ngày gần nhất — video cũ hơn chắc đã "nguội" (ít view mới), không còn đáng phân tích. */
-const BACKLOG_WINDOW_MS = BACKLOG_WINDOW_DAYS * HOURS_PER_DAY * HOURS_TO_MS;
 /** Tối đa 5 video/kênh/lượt daily — job daily chạy nhiều lần/ngày, dồn backlog thì xử lý dần, không gọi AI/Analytics dồn một lượt. */
 const MAX_VIDEOS_PER_RUN = 5;
 /** Số điểm rơi gửi AI đọc mỗi video — đủ để thấy mẫu, không làm prompt dài. */
@@ -139,11 +137,13 @@ type ProposeLessonInput = { channel: ChannelId; video: AnalystVideoRow; drop: Re
  */
 async function proposeLesson(o: ProposeLessonInput): Promise<NewLessonInput | null> {
   const { channel, video, drop, shot, narration, deps } = o;
+  const reach = await deps.thumbnailReach?.(channel, video.youtubeVideoId);
+  const reachContext = reach ? ` CTR ảnh thu nhỏ ${(reach.ctrFraction * 100).toFixed(2)}% trên ${reach.impressions} lượt hiển thị. CTR đo việc nhấp trước khi xem, không suy ra nguyên nhân rời video.` : "";
   const routes = crewRoutes("analyst", await loadCrewOverrides().catch(() => ({})));
   const aiResult = await deps.provider.generateJson({
     system:
       "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
-    prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.`,
+    prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.${reachContext}`,
     schema: analystResultSchema,
     routes,
     tier: "cheap",
@@ -151,7 +151,7 @@ async function proposeLesson(o: ProposeLessonInput): Promise<NewLessonInput | nu
   const proposedRole = aiResult.rule?.role as CrewRoleId | undefined;
   if (!aiResult.rule || !proposedRole || !CREW_ROLE_IDS.includes(proposedRole)) return null;
   if ((await deps.activeLessonCount(proposedRole, channel)) >= MAX_ACTIVE_LESSONS_PER_ROLE) return null;
-  return { role: proposedRole, channel, rule: aiResult.rule.rule, evidence: { videoId: video.id, at: drop.at, drop: drop.drop, shotId: shot?.shotId ?? null } };
+  return { role: proposedRole, channel, rule: aiResult.rule.rule, evidence: { videoId: video.id, reach, at: drop.at, drop: drop.drop, shotId: shot?.shotId ?? null } };
 }
 
 /** Kết quả phân tích 1 video — `"no-access"` báo cho `runAnalyst` biết kênh mất quyền Analytics, dừng cả lượt (không lặp mỗi video). */
@@ -247,10 +247,11 @@ async function defaultChannelVideos(channel: ChannelId): Promise<AnalystVideoRow
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(eq(series.channel, channel));
+    .where(eq(series.channel, channel))
+    .orderBy(sql`(select max(${crewJobs.id}) from ${crewJobs} where ${crewJobs.videoId} = ${videos.id} and ${crewJobs.role} = 'analyst') asc nulls first`, videos.publishAt);
   return rows
     .filter((row): row is { id: number; youtubeVideoId: string; durationSec: number; publishAt: Date } => row.youtubeVideoId != null && row.durationSec != null && row.publishAt != null)
-    .sort((a, b) => a.publishAt.getTime() - b.publishAt.getTime());
+    ;
 }
 
 /** Chỉ đếm lượt `done` (phân tích THÀNH CÔNG) — `skipped`/`failed` phải thử lại lượt sau (xem `analyzeVideo`: AI lỗi/hết quota/thiếu quyền ghi `skip`, không `done`). */
@@ -349,6 +350,10 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
     analyzedVideoIds: defaultAnalyzedVideoIds,
     filmEditorEdl: defaultFilmEditorEdl,
     directorShots: defaultDirectorShots,
+    thumbnailReach: async (channel, youtubeId) => {
+      const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, `yt_reach:${channel}:${youtubeId}`));
+      return row?.value as { impressions: number; ctrFraction: number; measuredAt: string } ?? null;
+    },
     retentionCurve: defaultRetentionCurve,
     trialLessons: defaultTrialLessons,
     activeLessonCount: defaultActiveLessonCount,
@@ -362,19 +367,19 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
 
 export type RunAnalystInput = { channel: ChannelId; provider: TextProvider; recorder?: CrewRecorder; deps?: Partial<Omit<AnalystDeps, "provider" | "recorder">> };
 
-/** Video due để phân tích: chưa phân tích xong, đăng ≥ 48h, còn trong 30 ngày backlog — tối đa `MAX_VIDEOS_PER_RUN` video/lượt (video cũ nhất trước, `allVideos` đã sắp theo `publishAt` tăng dần). */
+/** Video due để phân tích: chưa phân tích xong, đăng ≥ 48h, tối đa `MAX_VIDEOS_PER_RUN` video/lượt (video cũ nhất trước, `allVideos` đã sắp theo `publishAt` tăng dần). */
 function dueVideos(allVideos: AnalystVideoRow[], analyzedIds: Set<number>, now: Date): AnalystVideoRow[] {
   return allVideos
     .filter((video) => {
       if (analyzedIds.has(video.id)) return false;
       const age = now.getTime() - video.publishAt.getTime();
-      return age >= ANALYSIS_DELAY_MS && age <= BACKLOG_WINDOW_MS;
+      return age >= ANALYSIS_DELAY_MS;
     })
     .slice(0, MAX_VIDEOS_PER_RUN);
 }
 
 /**
- * Vòng cải tiến Analyst (spec §9): video kênh `channel` đăng ≥ 48h (trong 30 ngày gần nhất, tối đa 5 video/lượt)
+ * Vòng cải tiến Analyst (spec §9): video kênh `channel` đăng ≥ 48h (tối đa 5 video/lượt)
  * chưa phân tích → tìm điểm rơi giữ chân, đề xuất quy tắc mới (`trial`) khi có bằng chứng, gắn video vào các
  * quy tắc trial đang chờ mẫu, rồi đánh giá quy tắc trial (tối đa 1 lần/ngày VN/kênh — `lastEvaluatedDay`).
  * Mất quyền YouTube Analytics (`needsReconnect`) → dừng cả lượt phân tích video ngay sau video đầu phát hiện

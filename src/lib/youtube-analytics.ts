@@ -33,7 +33,9 @@ async function guardScopedResponse(channel: string, response: Response, body: { 
     await markNeedsReconnect(channel);
     return false;
   }
-  throw new Error(`YouTube Analytics lỗi: ${response.status} ${JSON.stringify(body).slice(0, 200)}`);
+  const details = body.error as {message?: string; details?: {reason?: string}[]} | undefined;
+  const reason = details?.details?.find(item => item.reason)?.reason;
+  throw new Error(`YouTube API ${response.status} ${reason ?? ""} ${details?.message ?? ""}`.trim());
 }
 
 /**

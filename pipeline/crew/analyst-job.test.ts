@@ -47,6 +47,7 @@ function baseDeps(overrides: Partial<AnalystDeps> = {}): AnalystDeps {
     updateLessonStatus: vi.fn(async () => {}),
     appendTrialVideo: vi.fn(async () => {}),
     lastEvaluatedDay: vi.fn(async () => null),
+    thumbnailReach: vi.fn(async () => null),
     markEvaluatedDay: vi.fn(async () => {}),
     provider: {} as TextProvider,
     recorder: fakeRecorder().recorder,
@@ -135,7 +136,7 @@ describe("runAnalyst", () => {
     expect(deps.insertLesson).not.toHaveBeenCalled();
   });
 
-  it("backlog: bỏ video quá 30 ngày; tối đa 5 video/lượt (video cũ nhất xử lý trước)", async () => {
+  it("backlog: phân tích cả video quá 30 ngày; tối đa 5 video/lượt (video cũ nhất xử lý trước)", async () => {
     const { recorder, closed } = fakeRecorder();
     const tooOld = video(0, new Date(NOW.getTime() - 40 * 24 * 3_600_000));
     const candidates = Array.from({ length: 6 }, (_, i) => video(i + 1, new Date(NOW.getTime() - (10 - i) * 24 * 3_600_000)));
@@ -143,6 +144,7 @@ describe("runAnalyst", () => {
     vi.setSystemTime(NOW);
     await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, recorder, deps });
     vi.useRealTimers();
+    expect(deps.retentionCurve).toHaveBeenCalledWith("chuyen-doi", "yt-0");
     expect(closed.filter((c) => c.role === "analyst")).toHaveLength(5);
   });
 
@@ -258,7 +260,8 @@ describe("runAnalyst", () => {
       trialLessons: vi.fn(async () => [lesson]),
       retentionCurve: vi.fn(async (_channel, videoId: string) => retentionCurveDroppingAt(0.5, 0).map((p) => ({ ...p, watch: retentionByVideo.get(videoId) ?? p.watch }))),
       lastEvaluatedDay: vi.fn(async () => lastDay),
-      markEvaluatedDay: vi.fn(async (_channel: string, day: string) => {
+      thumbnailReach: vi.fn(async () => null),
+    markEvaluatedDay: vi.fn(async (_channel: string, day: string) => {
         lastDay = day;
       }),
     });
