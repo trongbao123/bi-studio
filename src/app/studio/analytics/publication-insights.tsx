@@ -1,4 +1,4 @@
-import { DailyViews } from "./daily-views";
+import { DailyViews, RetentionCursor } from "./daily-views";
 import { readPublicationDiagnosis } from "./analyst-report";
 import Link from "next/link";
 import { readHistoricalReach } from "@/lib/reach-history";
@@ -61,7 +61,7 @@ export async function PublicationInsights({ publication, range }: { publication:
       </> : <p>{daily.error ?? "Chưa có số liệu ngày trong khoảng đã chọn."}</p>}
     </section>
     <section className={panel}><h3 className="font-semibold">Người xem tìm thấy video ở đâu?</h3>
-      {traffic.data?.length ? <BarSeries rows={traffic.data.map(row => ({ key: row.source, label: trafficLabels[row.source] ?? "Nguồn truy cập khác", value: row.views, display: row.views.toLocaleString("vi-VN") + " lượt xem" }))} /> : <p>{traffic.error ?? "Chưa có số liệu nguồn truy cập trong kỳ này."}</p>}
+      {traffic.data?.length ? <BarSeries rows={traffic.data.map(row => ({ key: row.source, label: trafficLabels[row.source] ?? ("Nguồn khác (" + row.source + ")"), value: row.views, display: row.views.toLocaleString("vi-VN") + " lượt xem" }))} /> : <p>{traffic.error ?? "Chưa có số liệu nguồn truy cập trong kỳ này."}</p>}
     </section>
     </div>
     <section className={panel}><h3 className="font-semibold">Nhận định của AI Analyst</h3>
@@ -76,6 +76,7 @@ export async function PublicationInsights({ publication, range }: { publication:
             {points.map(point => <rect key={point.ratio} x={point.ratio * 100 - 0.5} y="0" width="1" height="34" fill="transparent"><title>{percent.format(point.ratio)} thời lượng · {percent.format(point.watch)} tỷ lệ xem</title></rect>)}
           </svg>
           <div className="flex justify-between text-sm text-muted"><span>Đầu video</span><span>Cuối video</span></div>
+          <RetentionCursor labels={points.map(point => percent.format(point.ratio) + " thời lượng · " + percent.format(point.watch) + " tỷ lệ xem")} />
           {peakDrop && <p>Điểm rơi đo được · Xem lại giây {Math.round(peakDrop.at)}. Tỷ lệ xem giảm {(peakDrop.drop * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm % trong cửa sổ 5% thời lượng.</p>}
 
         </> : <p>{retention.error ?? (retention.data === null ? "Cần quyền YouTube Analytics." : "YouTube chưa trả dữ liệu giữ chân.")}</p>}
@@ -87,6 +88,7 @@ export async function PublicationInsights({ publication, range }: { publication:
         {reach.data ? <><strong className="text-xl">{percent.format(reach.data.ctrFraction)}</strong><p>{reach.data.impressions.toLocaleString("vi-VN")} lượt hiển thị trong tối đa 7 báo cáo ngày gần nhất có sẵn.</p></> : <p>{reach.error ?? "Chưa có số đo CTR từ báo cáo Reach của kênh."}</p>}
         {historical.data && <p className="mt-2">Báo cáo lịch sử · {historical.data.firstDay} – {historical.data.lastDay} · CTR {percent.format(historical.data.ctrFraction)} trên {historical.data.impressions.toLocaleString("vi-VN")} lượt hiển thị.</p>}
         {reach.data ? <a className="block text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`}>Xem lại tiêu đề và ảnh thu nhỏ trong YouTube Studio</a> : !reach.reconnect && <ReachControl channel={channel} />}
+        {!reach.data && <a className="block text-accent-2 hover:underline" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/analytics/tab-reach_viewers/period-default`}>Xem phạm vi tiếp cận trong YouTube Studio ↗</a>}
         <a className="text-accent-2" href="https://developers.google.com/youtube/reporting/v1/reports/channel_reports#reach-reports">Nguồn YouTube Reporting</a>
       </section>
     </div>

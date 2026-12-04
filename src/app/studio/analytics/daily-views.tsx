@@ -49,3 +49,14 @@ export function DailyViews({ rows }: { rows: DailyView[] }) {
       </nav>}
     </details></figure>;
 }
+
+/** Tra một mốc trên đường giữ chân bằng cảm ứng hoặc bàn phím. */
+export function RetentionCursor({ labels }: { labels: string[] }) {
+  const [index, setIndex] = useState(0);
+  const current = Math.min(index, labels.length - 1);
+  return <label className="flex flex-wrap items-center gap-3 text-sm">
+    <span>Tra mốc</span><input className="min-w-28 flex-1" type="range" min={0} max={labels.length - 1} value={current}
+      aria-valuetext={labels[current]} onChange={event => setIndex(event.currentTarget.valueAsNumber)} />
+    <output>{labels[current]}</output>
+  </label>;
+}
