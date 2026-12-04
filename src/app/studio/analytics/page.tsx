@@ -8,7 +8,7 @@ import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
-import { readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
+import { currentPublicationMeta, currentLegacyShort, readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
@@ -58,7 +58,7 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
     readStatsSnapshot(),
     db().select({
       id: videos.id, title: chapters.title, project: series.title, long: videos.youtubeVideoId,
-      meta: videos.meta, short: videos.youtubeShortId, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec,
+      meta: currentPublicationMeta, short: currentLegacyShort, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec,
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))

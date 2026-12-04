@@ -1,7 +1,7 @@
 import { companionUploads } from "./companion-schedule";
 import { eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, chapters, series, videos } from "@/db/schema";
+import { appSettings, chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { chunk } from "./batch";
 import type { ChannelStat, LiveStats, YtStat, YtStatsMap } from "./live/types";
 import { accessToken, channelOfYoutubeId, getYoutubeAuth, MAIN_CHANNEL, YoutubeAuthError } from "./youtube";
@@ -57,10 +57,22 @@ async function saveSnapshot(key: string, value: unknown) {
     .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
 }
 
+/** Select only publication evidence for the current long export and YouTube parent. */
+export const currentPublicationMeta = sql<VideoMeta | null>`case when
+  ${videos.meta}->'companionShort'->>'sourceAssetId' = ${videos.assets}->>'long.mp4'
+  and ${videos.meta}->'companionShort'->>'youtubeId' = ${videos.youtubeVideoId}
+  then jsonb_build_object('companionShort', ${videos.meta}->'companionShort') end`.as("publication_meta");
+
+/** A legacy Short on a row with a superseded batch belongs to that older release. */
+export const currentLegacyShort = sql<string | null>`case when ${videos.meta}->'companionShort' is null or (
+  ${videos.meta}->'companionShort'->>'sourceAssetId' = ${videos.assets}->>'long.mp4'
+  and ${videos.meta}->'companionShort'->>'youtubeId' = ${videos.youtubeVideoId})
+  then ${videos.youtubeShortId} end`.as("publication_short");
+
 /** Id YouTube (video dài + Short) của các video mới nhất, kèm kênh. Video đăng tay chỉ có youtubeUrl thì lấy id từ link. */
 async function recentYoutubeIds(): Promise<{ id: string; ch: string }[]> {
   const ranked = db()
-    .select({ meta: videos.meta, long: videos.youtubeVideoId, short: videos.youtubeShortId, url: videos.youtubeUrl, ch: series.channel,
+    .select({ meta: currentPublicationMeta, long: videos.youtubeVideoId, short: currentLegacyShort, url: videos.youtubeUrl, ch: series.channel,
       position: sql<number>`row_number() over (partition by ${series.channel} order by ${videos.id} desc)`.as("publication_position"),
     })
     .from(videos)

@@ -17,7 +17,7 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
   return <div className="overflow-x-auto rounded-lg border border-border">
     <table className="w-full text-left text-sm">
       <thead className="bg-white/5 text-muted"><tr>{["Dự án / tập", "Định dạng", "Lượt xem", "Đồng bộ", "Báo cáo"].map(label => <th key={label} scope="col" className="p-3">{label}</th>)}</tr></thead>
-      <tbody>{rows.map(row => <tr key={row.episodeId + row.format} className="border-t border-border">
+      <tbody>{rows.map(row => <tr key={row.episodeId + ":" + row.id} className="border-t border-border">
         <td className="p-3"><small className="block text-muted">{row.project}</small><Link href={`/videos/${row.episodeId}`} className="hover:underline">{row.title}</Link></td>
         <td className="p-3">{row.format}</td>
         <td className="min-w-32 p-3 tabular-nums">{row.sample ? <>
