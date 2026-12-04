@@ -171,6 +171,7 @@ function windowFailureReason(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   // CLI stderr có thể chứa prompt hoặc thông tin đăng nhập. Chỉ ghi các dấu hiệu lỗi đã nhận diện.
   const signatures: [RegExp, string][] = [
+    [/proxy exceeds inline limit/i, "proxy vẫn quá lớn sau khi chia đoạn"],
     [/ENOSPC|no space left/i, "runner hết dung lượng đĩa"],
     [/ENOENT|no such file/i, "không tìm thấy tệp hoặc chương trình"],
     [/permission denied|EACCES/i, "không đủ quyền truy cập tệp"],
@@ -225,6 +226,7 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
       throw new WindowStageError("FFmpeg tạo proxy", error);
     }
     if (bytes > MAX_INLINE_PROXY_BYTES) {
+      if (window.to - window.from <= 1) throw new WindowStageError("FFmpeg tạo proxy", new Error("proxy exceeds inline limit"));
       await rm(proxy, { force: true });
       const midpoint = (window.from + window.to) / 2;
       console.info(`QC · proxy ${bytes} byte vượt ngân sách gửi, chia tại giây ${midpoint.toFixed(2)}.`);
@@ -331,7 +333,9 @@ async function qcRound(o: QcRoundInput) {
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
   const decision = decide({ score, aiCoverage, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
-  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation: editorial.missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
+  const failedWindow = failures[0];
+  const missingObservation = editorial.missingObservation ?? (failedWindow && `QC chưa chấm ${failedWindow.from.toFixed(2)}–${failedWindow.to.toFixed(2)}s: ${failedWindow.reason}.`);
+  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
 }
 
 /** Bản vòng 0 chưa kịp chấm (QC máy ném lỗi ngay ở vòng đầu) — vẫn phải trả về được MỘT bản (spec: "không bao giờ mất video"), coi như chưa qua QC nên `held` chờ xem tay. */
