@@ -75,6 +75,7 @@ describe("parseOutput", () => {
 describe("classify", () => {
   it("phân biệt hết lượt / hết đăng nhập", () => {
     expect(classify("codex", "You've hit your usage limit")).toBeInstanceOf(QuotaExhaustedError);
+    expect(classify("claude", "You've hit your session limit · resets 3pm")).toBeInstanceOf(QuotaExhaustedError);
     const auth = classify("gemini", "401 Unauthorized");
     expect(auth).not.toBeInstanceOf(QuotaExhaustedError);
     expect(auth.message).toContain("ai-login.mjs gemini");

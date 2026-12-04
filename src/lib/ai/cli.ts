@@ -178,7 +178,7 @@ export function lastJson(text: string): Record<string, unknown> | null {
   }
 }
 
-const QUOTA = /usage limit|rate.?limit|quota|\b429\b|resource.?exhausted|limit reached|hit your limit|too many requests|out of credits/i;
+const QUOTA = /usage limit|rate.?limit|quota|\b429\b|resource.?exhausted|limit reached|hit your (?:(?:session|weekly|monthly|plan) )?limit|too many requests|out of credits/i;
 const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20}(token|credential|grant)|expired|authenticat/i;
 
 export function classify(kind: CliKind, message: string): Error {
