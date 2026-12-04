@@ -57,7 +57,7 @@ function StudioGroupMenu({ group, route, onNavigate }: { group: StudioGroup; rou
 
 function studioDestinationActive(destination: StudioDestination, route: CurrentStudioRoute): boolean {
   const { path } = destination;
-  if (path === "/series" && route.pathname.startsWith("/chapters/")) return true;
+  if (path === "/series" && (route.pathname === "/lich-su" || route.pathname.startsWith("/chapters/"))) return true;
   if (path === "/studio/resources" && route.pathname === "/usage") return true;
   if (path === "/" || path === "/studio") return route.pathname === path;
   return route.pathname === path || route.pathname.startsWith(`${path}/`);
