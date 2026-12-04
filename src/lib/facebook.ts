@@ -269,3 +269,15 @@ export async function pageAccessToken(ch: string): Promise<{ pageId: string; tok
   if (!auth) throw new FacebookAuthError(`Chưa kết nối Facebook cho kênh "${ch}" — kết nối ở Cài đặt AI → Facebook Page.`);
   return { pageId: auth.pageId, token: auth.pageToken };
 }
+
+/** Lifetime Reel plays include repeat plays. Missing Meta measurements stay unknown. */
+export async function readHistoryReelPlays(id: string): Promise<number | null> {
+  const page = await pageAccessToken("lich-su");
+  const metric = "fb_reels_total_plays";
+  const insightsResponse = await fetch(`${GRAPH}/${encodeURIComponent(id)}/video_insights?metric=${metric}&period=lifetime`, {
+    headers: { Authorization: `Bearer ${page.token}` }, signal: AbortSignal.timeout(10000), cache: "no-store",
+  });
+  const body = await graphJson<{ data?: { name: string; values?: { value: number }[] }[] }>(insightsResponse);
+  const plays = body.data?.find(row => row.name === metric)?.values?.[0]?.value;
+  return typeof plays === "number" && Number.isSafeInteger(plays) && plays >= 0 ? plays : null;
+}

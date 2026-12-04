@@ -1,3 +1,5 @@
+import { companionUploads } from "@/lib/companion-schedule";
+import { readHistoryReelPlays } from "@/lib/facebook";
 import { PublicationInsights } from "./publication-insights";
 import { PublicationAnalytics } from "./publication-analytics";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
@@ -10,12 +12,12 @@ import { readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
-type Query = Promise<{ video?: string | string[] }>;
+type Query = Promise<{ video?: string | string[]; reel?: string }>;
 
 export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
     <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">YouTube Analytics</h1>
+      <h1 className="text-2xl font-semibold">Thống kê phát hành</h1>
       <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="scroll-mt-20 rounded-lg border border-border bg-surface-1 p-3">
         <h2 id="youtube-channels-title" className="mb-2 text-sm font-semibold">Kênh YouTube</h2>
         <Suspense fallback={<p role="status" className="text-sm text-muted">Đang đọc kênh…</p>}>
@@ -56,26 +58,46 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
     readStatsSnapshot(),
     db().select({
       id: videos.id, title: chapters.title, project: series.title, long: videos.youtubeVideoId,
-      short: videos.youtubeShortId, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec,
+      meta: videos.meta, short: videos.youtubeShortId, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec,
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))
       .orderBy(desc(videos.id)).limit(RECENT_PUBLISHED_EPISODES_PER_CHANNEL),
   ]);
-  if (!episodes.length) return <p>Chưa có tập nào có liên kết YouTube.</p>;
+
 
   const publications = episodes.flatMap(episode => {
-    const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ["Short", episode.short]] as const;
+    const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ...companionUploads(episode.meta, episode.short).map(clip => [`Short ${clip.index + 1}`, clip.id] as const)] as const;
     return formats.flatMap(([format, id]) => id ? [{
       id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null, format, initial: stats.videos[id] ?? null,
     }] : []);
   });
-  const selectedId = (await searchParams)?.video;
+  const query = await searchParams;
+  const reels = episodes.flatMap(episode => episode.channel === "lich-su" ? (episode.meta?.companionShort?.clips ?? []).flatMap(clip =>
+    clip.facebookReel?.id ? [{ id: clip.facebookReel.id, title: clip.title, episodeId: episode.id }] : []) : []);
+  const selectedReel = reels.find(reel => reel.id === query?.reel);
+  const selectedId = query?.video;
   const selected = publications.find(publication => publication.id === selectedId);
   return <div className="space-y-4">
     {selected && <Suspense key={selected.id} fallback={<p role="status">Đang tải báo cáo của bản đăng…</p>}>
       <PublicationInsights publication={selected} />
     </Suspense>}
-    <PublicationAnalytics publications={publications} />
+    <h2 className="font-semibold">YouTube · {publications.filter(item => item.format.startsWith("Short")).length} Shorts</h2>
+    {publications.length ? <PublicationAnalytics publications={publications} /> : <p>Chưa có bản đăng YouTube.</p>}
+    {channel !== "chuyen-doi" && <section className="space-y-2 rounded-lg border border-border p-3">
+      <h2 className="font-semibold">Facebook Reels · {reels.length} bản có liên kết</h2>
+      {reels.length === 0 && <p className="text-sm text-muted">Chưa ghi nhận Reel của kênh lịch sử trong các tập đang thống kê.</p>}
+      {reels.map(reel => <div key={reel.id} className="flex flex-wrap items-center gap-4 border-t border-border py-2 text-sm">
+        <a className="hover:underline" href={`/videos/${reel.episodeId}`}>#{reel.episodeId} · {reel.title}</a>
+        <a href={`https://www.facebook.com/reel/${encodeURIComponent(reel.id)}`}>Mở Reel</a>
+        <a className="text-accent-2" href={`?reel=${encodeURIComponent(reel.id)}#reel-plays`}>Xem lượt phát</a>
+      </div>)}
+      {selectedReel && <Suspense fallback={<p>Đang đọc số liệu Meta…</p>}><ReelPlays id={selectedReel.id} title={selectedReel.title} /></Suspense>}
+    </section>}
   </div>;
+}
+
+async function ReelPlays({ id, title }: { id: string; title: string }) {
+  const plays = await readHistoryReelPlays(id).catch(() => null);
+  return <p id="reel-plays">{title} · {plays === null ? "Chưa đọc được lượt phát từ Meta" : `${plays.toLocaleString("vi-VN")} lượt phát trên Facebook`}</p>;
 }

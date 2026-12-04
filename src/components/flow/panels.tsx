@@ -1170,6 +1170,7 @@ function Youtube({ data, tab }: PanelProps) {
         )}
         <Row k="Video dài" v={v.publishAt ? formatSlot(v.publishAt) : "—"} />
         <PublicationLinks video={v} />
+        {data.youtube.channelKey === "lich-su" && !m?.companionShort && <Row k="Facebook Reels" v="Chưa có Reel của tập này. Reels dùng các clip dọc đã qua QC sau khi bản dài lên YouTube." />}
         {!v.youtubeVideoId && v.youtubeUrl && (
           <Row
             k="Link"

@@ -223,6 +223,10 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
   const [selected, setSelected] = useState<CardId>(() => firstOpen(cards));
   const v = data.video;
+  let distributionStatus = "Chưa ghi nhận loạt clip";
+  if (v.meta?.companionShort) distributionStatus = "Xem trạng thái từng clip";
+  else if (v.youtubeShortId) distributionStatus = "Đã có Short";
+  else if (!v.youtubeVideoId) distributionStatus = "Chưa có bản đăng dài trên YouTube";
   const [label] = STATUS_LABEL[v.status] ?? ["?", "bg-zinc-700/60 text-zinc-200"];
   const logLines: LogLine[] = [
     ...recentLog(data).map((l) => ({ at: formatTime(l.at).slice(0, 5), text: l.text })),
@@ -364,6 +368,11 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
         )}
       </header>
 
+      <nav aria-label="Phát hành clip dọc" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-4 py-2 text-sm">
+        <button className="font-semibold text-accent-2 hover:underline" onClick={() => select("youtube")}>YouTube Shorts{data.youtube.channelKey === "lich-su" && " · Facebook Reels"} ↗</button>
+        <span className="text-muted">{distributionStatus}</span>
+        <Link className="ml-auto hover:underline" href="/studio/analytics">Thống kê phát hành →</Link>
+      </nav>
       <IssueStrip issues={issues} onPick={select} />
 
       {/* Dưới 1024px trang cuộn dọc: canvas → chi tiết → nhật ký. Từ 1024px: canvas + nhật ký bên trái, chi tiết cố định bên phải (cuộn riêng). */}

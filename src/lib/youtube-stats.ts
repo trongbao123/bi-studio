@@ -1,3 +1,4 @@
+import { companionUploads } from "./companion-schedule";
 import { eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
@@ -59,7 +60,7 @@ async function saveSnapshot(key: string, value: unknown) {
 /** Id YouTube (video dài + Short) của các video mới nhất, kèm kênh. Video đăng tay chỉ có youtubeUrl thì lấy id từ link. */
 async function recentYoutubeIds(): Promise<{ id: string; ch: string }[]> {
   const ranked = db()
-    .select({ long: videos.youtubeVideoId, short: videos.youtubeShortId, url: videos.youtubeUrl, ch: series.channel,
+    .select({ meta: videos.meta, long: videos.youtubeVideoId, short: videos.youtubeShortId, url: videos.youtubeUrl, ch: series.channel,
       position: sql<number>`row_number() over (partition by ${series.channel} order by ${videos.id} desc)`.as("publication_position"),
     })
     .from(videos)
@@ -68,7 +69,7 @@ async function recentYoutubeIds(): Promise<{ id: string; ch: string }[]> {
     .where(or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl)))
     .as("ranked_publications");
   const rows = await db().select().from(ranked).where(lte(ranked.position, RECENT_PUBLISHED_EPISODES_PER_CHANNEL));
-  return rows.flatMap((r) => [r.long ?? youtubeIdFromUrl(r.url), r.short].filter((x): x is string => Boolean(x)).map((id) => ({ id, ch: r.ch })));
+  return rows.flatMap((r) => [r.long ?? youtubeIdFromUrl(r.url), ...companionUploads(r.meta, r.short).map(clip => clip.id)].filter((x): x is string => Boolean(x)).map((id) => ({ id, ch: r.ch })));
 }
 
 async function bearer(refreshToken: string): Promise<string> {

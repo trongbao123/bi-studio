@@ -34,7 +34,7 @@ export const WORKSPACE_GROUPS: StudioGroup[] = [
   ] },
   { label: "Tăng trưởng", icon: TrendingUp, links: [
     { path: "/trends", label: "Xu hướng", icon: TrendingUp },
-    { path: "/studio/analytics", label: "Phân tích YouTube", icon: TvMinimal },
+    { path: "/studio/analytics", label: "Thống kê phát hành", icon: TvMinimal },
   ] },
   { label: "Hệ thống", icon: Server, links: [
     { path: "/studio/monitor", label: "Live Monitor", icon: Activity },
