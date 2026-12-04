@@ -136,23 +136,23 @@ type ProposeLessonInput = { channel: ChannelId; video: AnalystVideoRow; drop: Re
  * không hợp lệ, hoặc vai đó đã đạt M=5 active) — đây là kết quả HỢP LỆ, không phải lỗi. Lỗi gọi AI (hết quota,
  * mạng…) được NÉM ra cho `analyzeVideo` tự quyết `job.skip` (thử lại lượt sau) — không nuốt lỗi ở đây.
  */
-async function proposeLesson(o: ProposeLessonInput): Promise<NewLessonInput | null> {
+async function proposeLesson(o: ProposeLessonInput): Promise<{ insight: string; lesson: NewLessonInput | null }> {
   const { channel, video, drop, shot, narration, deps } = o;
   const reach = await deps.thumbnailReach?.(channel, video.youtubeVideoId);
   const reachContext = reach ? ` CTR ảnh thu nhỏ (${reach.firstDay} đến ${reach.lastDay}) ${(reach.ctrFraction * 100).toFixed(2)}% trên ${reach.impressions} lượt hiển thị. CTR đo việc nhấp trước khi xem, không suy ra nguyên nhân rời video.` : "";
   const routes = crewRoutes("analyst", await loadCrewOverrides().catch(() => ({})));
   const aiResult = await deps.provider.generateJson({
     system:
-      "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
+      "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Nêu quan sát có số liệu, nguyên nhân khả dĩ dưới dạng giả thuyết và cách kiểm tra tại mốc cụ thể. Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
     prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.${reachContext}`,
     schema: analystResultSchema,
     routes,
     tier: "cheap",
   });
   const proposedRole = aiResult.rule?.role as CrewRoleId | undefined;
-  if (!aiResult.rule || !proposedRole || !CREW_ROLE_IDS.includes(proposedRole)) return null;
-  if ((await deps.activeLessonCount(proposedRole, channel)) >= MAX_ACTIVE_LESSONS_PER_ROLE) return null;
-  return { role: proposedRole, channel, rule: aiResult.rule.rule, evidence: { videoId: video.id, reach, at: drop.at, drop: drop.drop, shotId: shot?.shotId ?? null } };
+  if (!aiResult.rule || !proposedRole || !CREW_ROLE_IDS.includes(proposedRole)) return { insight: aiResult.insight, lesson: null };
+  if ((await deps.activeLessonCount(proposedRole, channel)) >= MAX_ACTIVE_LESSONS_PER_ROLE) return { insight: aiResult.insight, lesson: null };
+  return { insight: aiResult.insight, lesson: { role: proposedRole, channel, rule: aiResult.rule.rule, evidence: { videoId: video.id, reach, at: drop.at, drop: drop.drop, shotId: shot?.shotId ?? null } } };
 }
 
 /** Kết quả phân tích 1 video — `"no-access"` báo cho `runAnalyst` biết kênh mất quyền Analytics, dừng cả lượt (không lặp mỗi video). */
@@ -183,11 +183,11 @@ async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: An
     if (biggest && biggest.drop.drop >= SINGLE_VIDEO_DROP_EVIDENCE) {
       const narration = biggest.shot ? directorData?.narrationByShotId[biggest.shot.shotId] : undefined;
       try {
-        const lesson = await proposeLesson({ channel, video, drop: biggest.drop, shot: biggest.shot, narration, deps });
+        const { insight, lesson } = await proposeLesson({ channel, video, drop: biggest.drop, shot: biggest.shot, narration, deps });
         if (lesson) await deps.insertLesson(lesson);
         await job.done({
           summary: lesson ? `${drops.length} điểm rơi — đề xuất quy tắc mới cho ${lesson.role}` : `${drops.length} điểm rơi, chưa đủ bằng chứng đề xuất quy tắc`,
-          output: { drops: outputDrops },
+          output: { youtubeId: video.youtubeVideoId, channel, insight, recommendation: lesson?.rule, drops: outputDrops },
         });
       } catch (e) {
         // AI lỗi (hết quota, mạng…) khi đề xuất quy tắc → thử lại lượt sau. KHÔNG `job.done` (video sẽ bị
@@ -197,7 +197,7 @@ async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: An
       return "ok";
     }
 
-    await job.done({ summary: `${drops.length} điểm rơi, chưa đủ bằng chứng đề xuất quy tắc`, output: { drops: outputDrops } });
+    await job.done({ summary: `${drops.length} điểm rơi, chưa đủ bằng chứng đề xuất quy tắc`, output: { channel, youtubeId: video.youtubeVideoId, belowThreshold: true, drops: outputDrops } });
     return "ok";
   } catch (e) {
     await job.fail(e);
@@ -263,7 +263,8 @@ async function defaultAnalyzedVideoIds(channel: ChannelId): Promise<Set<number>>
     .innerJoin(videos, eq(videos.id, crewJobs.videoId))
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(crewJobs.role, "analyst"), eq(crewJobs.status, "done"), eq(series.channel, channel)));
+    .where(and(eq(crewJobs.role, "analyst"), eq(crewJobs.status, "done"), eq(series.channel, channel),
+      sql`${crewJobs.output}->>'youtubeId' = ${videos.youtubeVideoId}`, sql`${crewJobs.output}->>'channel' = ${channel}`));
   return new Set(rows.map((row) => row.videoId).filter((id): id is number => id != null));
 }
 

@@ -316,3 +316,45 @@ export async function publishedThumbnailReach(channel: string, videoId: string) 
 export async function enableThumbnailReports(channel: string) {
   return ensureReportingJob(channel, await channelToken(channel), true);
 }
+
+type PublicationPeriod = 7 | 28 | null;
+
+function publicationReportFilters(videoId: string, days: PublicationPeriod) {
+  const end = new Date();
+  return {
+    startDate: days ? isoDate(new Date(end.getTime() - (days - 1) * MS_PER_DAY)) : RETENTION_START_DATE,
+    endDate: isoDate(end), filters: `video==${videoId}`,
+  };
+}
+
+/** Lượt xem theo nguồn trong cùng kỳ với báo cáo ngày của bản đăng. */
+export async function publicationTraffic(channel: string, videoId: string, days: PublicationPeriod) {
+  const report = await fetchReport(channel, {
+    ...publicationReportFilters(videoId, days), dimensions: "insightTrafficSourceType", metrics: "views", sort: "-views",
+  });
+  if (!report) return null;
+  const names = report.columnHeaders?.map(column => column.name) ?? [];
+  return (report.rows ?? []).map(row => {
+    const source = row[names.indexOf("insightTrafficSourceType")];
+    const views = row[names.indexOf("views")];
+    if (typeof source !== "string" || !isMeasurement(views)) throw new Error("Thiếu số đo nguồn truy cập.");
+    return { source, views };
+  });
+}
+
+/** Số đo từng ngày của đúng bản đăng, giữ riêng báo cáo trống và token thiếu quyền. */
+export async function publicationDailyMetrics(channel: string, videoId: string, days: PublicationPeriod) {
+  const report = await fetchReport(channel, {
+    ...publicationReportFilters(videoId, days), dimensions: "day", sort: "day",
+    metrics: "views,estimatedMinutesWatched,subscribersGained,subscribersLost",
+  });
+  if (!report) return null;
+  const names = report.columnHeaders?.map(column => column.name) ?? [];
+  return (report.rows ?? []).map(row => {
+    const day = row[names.indexOf("day")];
+    const [views, minutes, gained, lost] = ["views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost"].map(name => row[names.indexOf(name)]);
+    if (typeof day !== "string" || !isMeasurement(views) || !isMeasurement(minutes) || !isMeasurement(gained) || !isMeasurement(lost))
+      throw new Error("YouTube trả về dòng báo cáo ngày thiếu số đo.");
+    return { day, views, minutes, subscribers: gained - lost };
+  });
+}

@@ -49,7 +49,7 @@ const pipelineProps = {
 
 describe("Studio route streaming", () => {
   it.each([
-    { boundaries: 2, route: "Analytics", open: () => AnalyticsPage() },
+    { boundaries: 1, route: "Analytics", open: () => AnalyticsPage() },
     { boundaries: 1, route: "Resources", open: () => ResourcesPage() },
     { boundaries: 1, route: "Pipeline", open: () => PipelinePage(pipelineProps) },
   ])("defers $route request data until rendering the page", async ({ open, boundaries }) => {

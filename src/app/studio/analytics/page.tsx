@@ -12,19 +12,12 @@ import { currentPublicationMeta, currentLegacyShort, readStatsSnapshot, RECENT_P
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
 
-type Query = Promise<{ video?: string | string[]; reel?: string }>;
+type Query = Promise<{ video?: string | string[]; range?: string; reel?: string }>;
 
 export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-semibold">Thống kê phát hành</h1>
-      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="scroll-mt-20 rounded-lg border border-border bg-surface-1 p-3">
-        <h2 id="youtube-channels-title" className="mb-2 text-sm font-semibold">Kênh YouTube</h2>
-        <Suspense fallback={<p role="status" className="text-sm text-muted">Đang đọc kênh…</p>}>
-          <YoutubeChannels />
-        </Suspense>
-      </section>
-      <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
       <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải số liệu YouTube…</p>}>
         <PublishedEpisodeAnalytics searchParams={searchParams} />
       </Suspense>
@@ -78,10 +71,17 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
   const selectedReel = reels.find(reel => reel.id === query?.reel);
   const selectedId = query?.video;
   const selected = publications.find(publication => publication.id === selectedId);
+  if (selected) return <Suspense key={selected.id} fallback={<p role="status">Đang tải báo cáo của bản đăng…</p>}>
+    <PublicationInsights publication={selected} range={query?.range} />
+  </Suspense>;
   return <div className="space-y-4">
-    {selected && <Suspense key={selected.id} fallback={<p role="status">Đang tải báo cáo của bản đăng…</p>}>
-      <PublicationInsights publication={selected} />
-    </Suspense>}
+      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="scroll-mt-20 rounded-lg border border-border bg-surface-1 p-3">
+        <h2 id="youtube-channels-title" className="mb-2 text-sm font-semibold">Kênh YouTube</h2>
+        <Suspense fallback={<p role="status" className="text-sm text-muted">Đang đọc kênh…</p>}>
+          <YoutubeChannels />
+        </Suspense>
+      </section>
+      <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
     <h2 className="font-semibold">YouTube · {publications.filter(item => item.format.startsWith("Short")).length} Shorts</h2>
     {publications.length ? <PublicationAnalytics publications={publications} /> : <p>Chưa có bản đăng YouTube.</p>}
     {channel !== "chuyen-doi" && <section className="space-y-2 rounded-lg border border-border p-3">

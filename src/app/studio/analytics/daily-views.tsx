@@ -1,0 +1,39 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+type DailyView = { day: string; views: number };
+
+/** Chart.js hiển thị cùng các số đo ngày với bảng truy cập bằng bàn phím. */
+export function DailyViews({ rows }: { rows: DailyView[] }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    let disposed = false;
+    let destroy: (() => void) | undefined;
+    import("chart.js/auto").then(({ Chart }) => {
+      if (disposed) return;
+      const chart = new Chart(element, {
+        type: "line",
+        data: {
+          labels: rows.map(row => row.day),
+          datasets: [{ label: "Lượt xem", data: rows.map(row => row.views), borderColor: "#59cbd8", backgroundColor: "#59cbd81a", fill: true, pointRadius: rows.length > 28 ? 0 : 3 }],
+        },
+        options: { responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { intersect: false, mode: "index" },
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0, color: "#aab1c0" } }, x: { ticks: { maxTicksLimit: 7, color: "#aab1c0" } } },
+        },
+      });
+      destroy = () => chart.destroy();
+    }).catch(() => {});
+    return () => { disposed = true; destroy?.(); };
+  }, [rows]);
+  return <figure className="space-y-3 py-3"><figcaption>Lượt xem theo ngày</figcaption>
+    <div className="relative h-52"><canvas ref={canvas} role="img" aria-label="Biểu đồ lượt xem theo ngày" /></div>
+    <details><summary className="cursor-pointer text-muted">Bảng số liệu ngày</summary>
+      <table className="w-full text-left"><thead><tr><th>Ngày</th><th>Lượt xem</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.day}><td>{row.day}</td><td>{row.views}</td></tr>)}</tbody></table>
+    </details></figure>;
+}
