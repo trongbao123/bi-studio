@@ -1,5 +1,5 @@
 import path from "node:path";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { QcShapeError, RouteUnavailableError, qcWindows, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
@@ -8,7 +8,7 @@ import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, loadQcThresholds, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
-import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
+import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
@@ -151,6 +151,8 @@ function isBetter(candidate: RoundOutcome, best: BestRound | null): boolean {
 }
 
 const MAX_CONCURRENT_QC_WINDOWS = 2;
+// Gemini CLI 0.65 reads MP4 inline as base64; reserve space within a 20 MiB request.
+const MAX_INLINE_PROXY_BYTES = 14 * 1024 * 1024;
 
 type WindowStage = "FFmpeg tạo proxy" | "Gemini đọc và chấm video";
 type WindowFailure = QcWindow & { reason: string };
@@ -215,10 +217,26 @@ async function redrawVisualMatchIssues(byShot: Map<string, QcIssue[]>, redraw: R
 async function defaultReviewWindow(window: QcWindow, file: string, context: string): Promise<QcWindowVerdict> {
   const proxy = path.join(path.dirname(file), `qc-proxy-${window.from}-${window.to}.mp4`);
   try {
+    let bytes: number;
     try {
       await makeProxy(file, proxy, window);
+      bytes = (await stat(proxy)).size;
     } catch (error) {
       throw new WindowStageError("FFmpeg tạo proxy", error);
+    }
+    if (bytes > MAX_INLINE_PROXY_BYTES) {
+      await rm(proxy, { force: true });
+      const midpoint = (window.from + window.to) / 2;
+      console.info(`QC · proxy ${bytes} byte vượt ngân sách gửi, chia tại giây ${midpoint.toFixed(2)}.`);
+      const first = await defaultReviewWindow({ from: window.from, to: midpoint }, file, context);
+      const second = await defaultReviewWindow({ from: midpoint, to: window.to }, file, context);
+      const scores = { ...first.scores };
+      for (const criterion of QC_CRITERIA) {
+        const left = first.scores[criterion];
+        const right = second.scores[criterion];
+        scores[criterion] = left === null || right === null ? null : Math.min(left, right);
+      }
+      return { scores, issues: [...first.issues, ...second.issues] };
     }
     const routes = crewRoutes("qc", await loadCrewOverrides().catch(() => ({})));
     const request = { proxy, window, context, routes };

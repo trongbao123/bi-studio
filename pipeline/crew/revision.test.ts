@@ -1,3 +1,6 @@
+import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { TextProvider } from "@/lib/ai/types";
 import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
@@ -470,11 +473,14 @@ describe("runQcAndRevise", () => {
 });
 
 it("retries only the failed Gemini window and records proxy failures without raw stderr", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "qc-window-"));
   const proxyApi = await import("../qc-proxy");
   const gemini = await import("@/lib/ai/gemini-video");
   const overrides = await import("@/lib/crew/overrides");
   const proxy = vi.spyOn(proxyApi, "makeProxy").mockImplementation(async (_file, out, window) => {
     if (window.from === 0) throw new Error("ENOSPC secret-in-stderr");
+    await writeFile(out, "proxy");
+    if (window.to - window.from === 600) await truncate(out, 21 * 1024 * 1024);
     return out;
   });
   const review = vi.spyOn(gemini, "reviewVideoWindow").mockRejectedValueOnce(new Error("ECONNRESET")).mockResolvedValue(verdict(98));
@@ -482,11 +488,11 @@ it("retries only the failed Gemini window and records proxy failures without raw
   const returned = vi.fn();
   const recorder = { start: async () => ({ returned }) } as unknown as CrewRecorder;
   try {
-    const result = await runQcAndRevise(baseInput({ seconds: 1200, recorder, thresholds: DEFAULT_QC_THRESHOLDS,
+    const result = await runQcAndRevise(baseInput({ seconds: 1200, file: path.join(directory, "sample.mp4"), recorder, thresholds: DEFAULT_QC_THRESHOLDS,
       deps: { machineQc: async () => machine(98) } }));
-    expect(proxy).toHaveBeenCalledTimes(2);
-    expect(review).toHaveBeenCalledTimes(2);
-    expect(review.mock.calls.map(([request]) => request.window.from)).toEqual([600, 600]);
+    expect(proxy).toHaveBeenCalledTimes(4);
+    expect(review).toHaveBeenCalledTimes(3);
+    expect(review.mock.calls.map(([request]) => request.window.from)).toEqual([600, 600, 900]);
     expect(result.aiCoverage).toBeLessThan(1);
     expect(result.decision).not.toBe("publish");
     expect(returned).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -496,5 +502,6 @@ it("retries only the failed Gemini window and records proxy failures without raw
     proxy.mockRestore();
     review.mockRestore();
     config.mockRestore();
+    await rm(directory, { recursive: true, force: true });
   }
 });
