@@ -130,6 +130,15 @@ describe("đăng Reel", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false, undefined])("yêu cầu Meta xác nhận lượt lên lịch (%s)", async (success) => {
+    const file = await tmpFile(10);
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(json({video_id: "v1", upload_url: "https://rupload.facebook.com/x"}))
+      .mockResolvedValueOnce(json({success: true}))
+      .mockResolvedValueOnce(json({success})));
+    await expect(publishReelAs(page, file, {description: "x", seconds: 30})).rejects.toThrow(/xác nhận/);
+  });
+
   it("Reel quá dài → ném trước khi gọi API", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
