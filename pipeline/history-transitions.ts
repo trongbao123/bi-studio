@@ -11,7 +11,7 @@ import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/ed
 import { COLD_OPEN_SHOT_MAX } from "@/lib/crew/history-defaults";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
-import { runFilmEditor } from "./crew/film-editor";
+import { prepareRenderEdit } from "./crew/film-editor";
 import { duration, ffmpeg } from "./ffmpeg";
 import { asHistoryMood, pickHistoryTrack, type EdlMusicPlanSegment } from "./history-audio";
 import type { Cue } from "./text";
@@ -212,13 +212,6 @@ export type RunHistoryFilmEditorInput = { shots: Shot[]; cues: Cue[]; seconds: n
  * thứ hai và lệch với bản Film Editor thực sự đã thấy. */
 export type HistoryFilmEditorResult = { edl: Edl; baseline: Edl; directorShots: DirectorShot[] };
 
-/**
- * Chạy Film Editor (Task 5) cho video lịch sử: chia `shots` thành `DirectorShot[]` (id ổn định theo thứ tự
- * đạo diễn — `shotIdOf`), xin EDL rồi lưu `.render/history-<id>/edl.json` + `crew_jobs.output` (vai `film-editor`).
- * KHÔNG BAO GIỜ làm hỏng video: mọi lỗi (quota AI, `loadCrewOverrides`, ghi file, ghi `crew_jobs`…) chỉ
- * `console.warn` + `job.fail` (cảnh báo) rồi lùi về `defaultEdl` — review round 1 bắt được bản cũ `throw e`
- * lại, làm cả video sập vì một lỗi hạ tầng không liên quan tới AI quota.
- */
 export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder, ctx }: RunHistoryFilmEditorInput): Promise<HistoryFilmEditorResult> {
   const directorShots: DirectorShot[] = shots.map((shot, i) => ({
     id: shotIdOf(i),
@@ -234,13 +227,12 @@ export async function runHistoryFilmEditor({ shots, cues, seconds, dir, recorder
   const baseline = defaultEdl(directorShots, "lich-su");
   const filmEditorJob = await recorder.start("film-editor", ctx);
   try {
-    const edited = await runFilmEditor({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider() });
+    const edited = await prepareRenderEdit({ shots: directorShots, cues, channel: "lich-su", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider() });
     await writeFile(path.join(dir, "edl.json"), JSON.stringify(edited.edl, null, 2));
     await filmEditorJob.done({ summary: filmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
     return { edl: edited.edl, baseline, directorShots };
   } catch (e) {
-    console.warn(`⚠ Film Editor lỗi, dùng dựng mặc định: ${e instanceof Error ? e.message : e}`);
-    await filmEditorJob.fail(e);
-    return { edl: baseline, baseline, directorShots };
+    await filmEditorJob.fail(e).catch(() => {});
+    throw e;
   }
 }

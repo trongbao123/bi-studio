@@ -1,10 +1,11 @@
 // Film Editor (spec §7.1): sinh bản dựng (EDL) theo cửa sổ ~10 phút rồi ghép lại — video dài không đọc hết
 // một lượt. AI chỉ quyết camera/chuyển cảnh/grade/nhạc/SFX; code (renderer) thực thi EDL sau. File gọi AI
 // (I/O qua `TextProvider`) — không phải policy/util thuần, nên được `await`/nhận provider qua tham số.
+import { isDeepStrictEqual } from "node:util";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { TextProvider } from "@/lib/ai/types";
 import type { ChannelId } from "@/lib/crew/channel-style";
-import { clampEdl, defaultEdl, EDL_VERSION, type DirectorShot, type Edl } from "@/lib/crew/edl";
+import { clampEdl, defaultEdl, edlSchema, EDL_VERSION, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { isPlainObject } from "@/lib/crew/edl-clamp";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import {
@@ -158,8 +159,16 @@ async function runWindow(
       routes,
       tier: "quality",
     });
+    const editedShots = fragment.shots.filter((shot) => windowIds.has(shot.shotId));
+    const validShots = editedShots.filter((shot) => edlSchema.shape.shots.element.safeParse(shot).success);
+    const editedIds = new Set(validShots.map((shot) => shot.shotId));
+    const missingIds = window.shotIds.filter((id) => !editedIds.has(id));
+    let fixNote: string | undefined;
+    if (missingIds.length) fixNote = `Film Editor thiếu quyết định dựng cho cảnh ${missingIds.join(", ")}`;
+    else if (editedShots.length !== editedIds.size) fixNote = "Film Editor trả quyết định trùng hoặc không hợp lệ";
     return {
-      shots: fragment.shots.filter((shot) => windowIds.has(shot.shotId)),
+      shots: validShots,
+      fixNote,
       music: clipMusicToWindow(fragment.music, window),
       sfx: clipSfxToWindow(fragment.sfx, window),
     };
@@ -233,6 +242,16 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
   return { edl, fixes: [...fixes, ...clampFixes], model: provider.lastModel, aiWindows };
 }
 
+/** Chỉ bàn giao cho renderer sau khi có quyết định dựng cho mọi cửa sổ. */
+export async function prepareRenderEdit(input: RunFilmEditorInput): Promise<RunFilmEditorResult> {
+  const edited = await runFilmEditor(input);
+  const requiredWindows = editWindows(input.shots).length;
+  if (!requiredWindows || edited.aiWindows !== requiredWindows) {
+    throw new Error(`Film Editor hoàn thành ${edited.aiWindows}/${requiredWindows} cửa sổ. ${edited.fixes.join(" ")}`);
+  }
+  return edited;
+}
+
 /** Shot bị sửa: theo `issue.shotIds` nếu AI QC định vị được; không có thì suy từ shot đạo diễn chạm khoảng [at, until). */
 function shotIdsFromIssues(issues: QcIssue[], shots: DirectorShot[]): Set<string> {
   const ids = new Set<string>();
@@ -273,13 +292,13 @@ export async function patchEdl(o: PatchEdlInput): Promise<PatchEdlResult> {
   if (affectedIds.size === 0) return { edl, failed: false };
 
   const affectedShots = shots.filter((shot) => affectedIds.has(shot.id));
+  if (affectedShots.length !== affectedIds.size) return { edl, failed: true };
   const oldShotById = new Map(edl.shots.map((shot) => [shot.shotId, shot]));
   const from = Math.min(...affectedShots.map((shot) => shot.start)) - FILM_EDITOR_CONTEXT_SECONDS;
   const to = Math.max(...affectedShots.map((shot) => shot.end)) + FILM_EDITOR_CONTEXT_SECONDS;
   const patchCues = cuesOverlapping(cues, from, to);
 
   const patchedById = new Map<string, unknown>();
-  let failed = false;
   try {
     const routes = crewRoutes("film-editor", await loadCrewOverrides());
     const patch = await provider.generateJson({
@@ -288,13 +307,20 @@ export async function patchEdl(o: PatchEdlInput): Promise<PatchEdlResult> {
       routes,
       tier: "quality",
     });
-    for (const shot of patch.shots) patchedById.set(shot.shotId, shot);
+    for (const shot of patch.shots) {
+      if (!edlSchema.shape.shots.element.safeParse(shot).success) return { edl, failed: true };
+      if (!affectedIds.has(shot.shotId) || patchedById.has(shot.shotId)) return { edl, failed: true };
+      patchedById.set(shot.shotId, shot);
+    }
+    if (patchedById.size !== affectedIds.size) return { edl, failed: true };
   } catch {
-    failed = true; // AI lỗi → `patchedById` rỗng, mọi shot bị nêu giữ nguyên giá trị EDL cũ ở dưới.
+    return { edl, failed: true };
   }
 
   const rawShots = shots.map((shot) => patchedById.get(shot.id) ?? oldShotById.get(shot.id));
   const raw = { version: EDL_VERSION, shots: rawShots, music: edl.music, sfx: edl.sfx, coldOpen: edl.coldOpen, notes: edl.notes };
   const { edl: clamped } = clampEdl(raw, shots, channel, seconds, affectedIds);
-  return { edl: clamped, failed };
+  const unresolved = clamped.shots.some((shot) => affectedIds.has(shot.shotId) && isDeepStrictEqual(oldShotById.get(shot.shotId), shot));
+  if (unresolved) return { edl, failed: true };
+  return { edl: clamped, failed: false };
 }

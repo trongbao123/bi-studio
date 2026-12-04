@@ -87,6 +87,20 @@ describe("runFilmEditor", () => {
     expect(result.aiWindows).toBe(3);
   });
 
+  it("không ghi nhận cửa sổ đã dựng khi AI bỏ sót shot", async () => {
+    const provider = fakeProvider([fragmentFor(["s0000", "s0000"], 0, 600)]);
+    const result = await runFilmEditor({ shots: shots.slice(0, 3), cues: [], channel, seconds: 600, lessons: "", provider });
+    expect(result.aiWindows).toBe(0);
+    expect(result.fixes.join(" ")).toContain("s0001, s0002");
+    expect(result.edl.shots[0]).toEqual(windowShot("s0000"));
+  });
+
+  it("không tính danh sách ID trống quyết định là đã dựng", async () => {
+    const provider = fakeProvider([{ shots: [{ shotId: "s0000" }], music: [], sfx: [] }]);
+    const result = await runFilmEditor({ shots: shots.slice(0, 1), cues: [], channel, seconds: 200, lessons: "", provider });
+    expect(result.aiWindows).toBe(0);
+  });
+
   it("AI lỗi ở cửa sổ 3 → cửa sổ đó dùng defaultEdl, fixes ghi rõ, 2 cửa sổ trước vẫn theo AI", async () => {
     const provider = fakeProvider([
       fragmentFor(["s0000", "s0001", "s0002"], 0, 600),
@@ -176,6 +190,21 @@ describe("patchEdl", () => {
     expect(patched.edl.shots.find((s) => s.shotId === "s0001")).toEqual(fixedShot);
     expect(patched.edl.shots.find((s) => s.shotId === "s0000")).toEqual(oldEdl.shots[0]);
     expect(patched.edl.shots.find((s) => s.shotId === "s0002")).toEqual(oldEdl.shots[2]);
+  });
+
+  it("từ chối bản sửa bỏ sót cảnh lỗi hoặc đổi cảnh ngoài phạm vi", async () => {
+    const edl = defaultEdl(shots, channel);
+    const issues: QcIssue[] = [{ at: 10, until: 20, criterion: "pacing", severity: "minor", note: "chậm", suggestion: "cắt sớm", shotIds: ["s0001"] }];
+    const provider = fakeProvider([{ shots: [windowShot("s0000")] }]);
+    const patched = await patchEdl({ edl, issues, shots, cues: [], channel, seconds: 30, lessons: "", provider });
+    expect(patched).toEqual({ edl, failed: true });
+  });
+
+  it("bản sửa giữ nguyên quyết định cũ vẫn cần xử lý", async () => {
+    const edl = defaultEdl(shots, channel);
+    const issues: QcIssue[] = [{ at: 10, until: 20, criterion: "pacing", severity: "minor", note: "chậm", suggestion: "cắt sớm", shotIds: ["s0001"] }];
+    const provider = fakeProvider([{ shots: [edl.shots[1]] }]);
+    expect(await patchEdl({ edl, issues, shots, cues: [], channel, seconds: 30, lessons: "", provider })).toEqual({ edl, failed: true });
   });
 
   it("AI lỗi → giữ EDL CŨ cho shot bị nêu (không phải defaultEdl), báo failed=true", async () => {

@@ -8,9 +8,8 @@ import { duration, ffmpeg, ffmpegBytes } from "./ffmpeg";
 import { cameraFilter, coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions, runHistoryFilmEditor, sfxEventsFromEdl } from "./history-transitions";
 import { HISTORY_MUSIC_MOODS } from "./history-audio";
 
-// Film Editor hết quota/AI lỗi hoàn toàn — `runHistoryFilmEditor` PHẢI không ném (review round 1 I1).
 vi.mock("./crew/film-editor", () => ({
-  runFilmEditor: vi.fn(async () => {
+  prepareRenderEdit: vi.fn(async () => {
     throw new Error("Hết lượt mọi AI cho việc này");
   }),
 }));
@@ -243,21 +242,15 @@ function fakeRecorder() {
   return { recorder, failed };
 }
 
-describe("runHistoryFilmEditor — KHÔNG BAO GIỜ làm hỏng video (review round 1 I1)", () => {
-  it("Film Editor lỗi toàn bộ (AI hết quota) → trả về defaultEdl, cảnh báo job.fail, KHÔNG ném", async () => {
+describe("runHistoryFilmEditor", () => {
+  it("hết quota trước khi dựng → ghi lỗi và dừng render", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "film-editor-fail-"));
     const { recorder, failed } = fakeRecorder();
     const shots = [{ kind: "card" as const, from: 0, to: 1, start: 0, end: 5, camera: "hold" as const, sfx: [] }];
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const result = await runHistoryFilmEditor({ shots, cues: [], seconds: 5, dir, recorder, ctx: {} });
-
-    expect(result.edl.shots).toHaveLength(1);
-    expect(result.edl).toEqual(result.baseline); // lỗi toàn bộ → edl thật = baseline (defaultEdl)
+    await expect(runHistoryFilmEditor({ shots, cues: [], seconds: 5, dir, recorder, ctx: {} })).rejects.toThrow("Hết lượt");
     expect(failed).toHaveLength(1);
     expect(failed[0].role).toBe("film-editor");
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+
   });
 });
 

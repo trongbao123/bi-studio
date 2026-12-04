@@ -76,6 +76,13 @@ vi.mock("./history-transitions", async (importOriginal) => ({
   coldOpenFromEdl: vi.fn(() => []),
   runHistoryFilmEditor: vi.fn((await importOriginal<typeof import("./history-transitions")>()).runHistoryFilmEditor),
 }));
+vi.mock("./crew/film-editor", async (load) => ({
+  ...await load<typeof import("./crew/film-editor")>(),
+  prepareRenderEdit: async ({ shots, channel }: import("./crew/film-editor").RunFilmEditorInput) => {
+    const { defaultEdl } = await import("@/lib/crew/edl");
+    return { edl: defaultEdl(shots, channel), fixes: [], model: "test-editor", aiWindows: 1 };
+  },
+}));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
   textProvider: () => ({ lastModel: "claude-opus-4" }),

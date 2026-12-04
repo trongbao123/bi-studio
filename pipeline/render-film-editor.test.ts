@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { writeFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { textProvider } from "@/lib/ai";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import { defaultEdl, shotIdOf, type DirectorShot, type EdlShot } from "@/lib/crew/edl";
+import { type EdlShot } from "@/lib/crew/edl";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 
 // `runLifeFilmEditor` (render.ts) gọi `textProvider().generateJson` qua `runFilmEditor` — kiểm soát được
@@ -43,7 +43,6 @@ function fakeRecorder() {
 
 describe("runLifeFilmEditor — cache theo nội dung EDL + không bao giờ làm hỏng render video dài chuyện đời", () => {
   const scenes = [{ start: 0, end: 20 }, { start: 20, end: 40 }];
-  const shots: DirectorShot[] = scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
   let dir: string;
 
   beforeEach(async () => {
@@ -55,16 +54,14 @@ describe("runLifeFilmEditor — cache theo nội dung EDL + không bao giờ là
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("textProvider() ném lỗi hạ tầng ngay khi gọi → KHÔNG ném lên renderVideo, trả defaultEdl, ghi crew_jobs fail (warn-only)", async () => {
+  it("thiếu provider → ghi job lỗi và dừng dựng", async () => {
     vi.mocked(textProvider).mockImplementationOnce(() => {
       throw new Error("thiếu secret AI (mô phỏng lỗi hạ tầng)");
     });
     const { runLifeFilmEditor } = await import("./render");
     const { recorder, started, failed } = fakeRecorder();
 
-    const edl = await runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} });
-
-    expect(edl).toEqual(defaultEdl(shots, "chuyen-doi"));
+    await expect(runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} })).rejects.toThrow("thiếu secret");
     expect(started.map((s) => s.role)).toEqual(["film-editor"]);
     expect(failed).toHaveLength(1);
   });
@@ -74,7 +71,7 @@ describe("runLifeFilmEditor — cache theo nội dung EDL + không bao giờ là
     const { runLifeFilmEditor } = await import("./render");
     const { recorder } = fakeRecorder();
 
-    await runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} });
+    await expect(runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} })).rejects.toThrow("Film Editor");
     const written = await readFile(path.join(dir, "edl-abc.json"), "utf8").then(() => true, () => false);
     expect(written).toBe(false);
 
@@ -97,6 +94,19 @@ describe("runLifeFilmEditor — cache theo nội dung EDL + không bao giờ là
     const second = await runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} });
     expect(generateJson).not.toHaveBeenCalled();
     expect(second).toEqual(first);
+  });
+
+  it("bỏ cache đánh dấu hoàn tất nhưng thiếu quyết định cho một cảnh", async () => {
+    generateJson.mockResolvedValue(fragmentFor(["s0000", "s0001"], 0, 40));
+    const { runLifeFilmEditor } = await import("./render");
+    const input = { scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder: fakeRecorder().recorder, ctx: {} };
+    await runLifeFilmEditor(input);
+    const file = path.join(dir, "edl-abc.json");
+    const cached = JSON.parse(await readFile(file, "utf8"));
+    cached.edl.shots.pop();
+    await writeFile(file, JSON.stringify(cached));
+    await runLifeFilmEditor(input);
+    expect(generateJson).toHaveBeenCalledTimes(2);
   });
 
   it("cache cùng tag nhưng mốc giây shot lệch > 0,05s (đạo diễn chia lại cảnh) → bỏ cache, gọi AI lại", async () => {

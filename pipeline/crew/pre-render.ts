@@ -62,13 +62,17 @@ export async function refineEdlForRetention({ edl, script, shots, cues, seconds,
     }
     const { risks } = await runRetentionEditor({ edl, script, lessons, routes });
     const issues = retentionIssues({ shots, risks });
-    await job.done({ summary: `Phát hiện ${issues.length} cảnh có rủi ro giữ chân`, output: { risks: issues } });
-    if (!issues.length) return edl;
+    if (!issues.length) {
+      await job.done({ summary: "Không phát hiện cảnh cần sửa nhịp", output: { risks: issues } });
+      return edl;
+    }
     const patched = await patchEdl({ edl, issues, shots, cues, channel, seconds, lessons, provider: textProvider() });
+    if (patched.failed) throw new Error(`Film Editor chưa sửa đủ các cảnh: ${issues.flatMap((issue) => issue.shotIds ?? []).join(", ")}`);
+    await job.done({ summary: `Đã áp dụng bản sửa cho ${issues.length} vấn đề về nhịp dựng`, output: { risks: issues } });
     return patched.edl;
   } catch (error) {
     await job.fail(error);
-    return edl;
+    throw error;
   }
 }
 

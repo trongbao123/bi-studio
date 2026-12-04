@@ -62,12 +62,12 @@ type ScenePrompt = Awaited<ReturnType<typeof scenePrompts>>[number];
 const recorder = new CrewRecorder();
 import { buildRenderManifest, MAX_DURATION_DRIFT_SECONDS, renderEngine, renderFallbackLocal, renderOnKaggle, shouldRenderOnKaggle } from "./render-kaggle";
 import { buildTimeline, edlCacheTag, FPS, GROUP_SIZE, SHOT_SECONDS, ZOOM, planLongShots, fadesToNext, type Motion, type ShotFrame, type ShotFx } from "./render-timeline";
-import { runFilmEditor } from "./crew/film-editor";
+import { prepareRenderEdit } from "./crew/film-editor";
 import { prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
 import type { CrewFrame } from "./crew/colorist";
 import type { Grade } from "@/lib/crew/channel-style";
 import { gradeFilter } from "./scene-grade";
-import { clampEdl, defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
+import { clampEdl, edlSchema, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
 import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
 import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
@@ -560,7 +560,7 @@ const MS_PER_MINUTE = 60_000;
 const EDL_CACHE_TOLERANCE_SECONDS = 0.05;
 
 /** Gói lưu cùng EDL: dấu vết `shots` (id + mốc giây) lúc Film Editor chạy — để lần sau so khớp với `shots` hiện tại trước khi dùng lại, không chỉ tin mù vào tên file. */
-type CachedLifeEdl = { shots: Pick<DirectorShot, "id" | "start" | "end">[]; edl: Edl };
+type CachedLifeEdl = { completeShotCoverage: true; shots: Pick<DirectorShot, "id" | "start" | "end">[]; edl: Edl };
 
 /** `shots` lưu trong cache có khớp 1-1 (đúng id, mốc giây lệch ≤ `EDL_CACHE_TOLERANCE_SECONDS`) với `shots` hiện tại không — đạo diễn chia lại cảnh (truyện sửa nhẹ nhưng vẫn cùng `tag`, hoặc đổi cách chia) thì KHÔNG khớp. */
 function shotsMatchCache(cached: Pick<DirectorShot, "id" | "start" | "end">[], current: DirectorShot[]): boolean {
@@ -582,23 +582,15 @@ function shotsMatchCache(cached: Pick<DirectorShot, "id" | "start" | "end">[], c
 async function cachedLifeEdl(file: string, shots: DirectorShot[], seconds: number): Promise<Edl | null> {
   try {
     const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<CachedLifeEdl>;
-    if (!parsed.shots || !parsed.edl || !shotsMatchCache(parsed.shots, shots)) return null;
-    return clampEdl(parsed.edl, shots, "chuyen-doi", seconds).edl;
+    if (parsed.completeShotCoverage !== true || !parsed.shots || !parsed.edl || !shotsMatchCache(parsed.shots, shots)) return null;
+    const cached = edlSchema.safeParse(parsed.edl);
+    if (!cached.success || cached.data.shots.length !== shots.length || cached.data.shots.some((shot, i) => shot.shotId !== shots[i].id)) return null;
+    return clampEdl(cached.data, shots, "chuyen-doi", seconds).edl;
   } catch {
     return null;
   }
 }
 
-/**
- * Chạy Film Editor (spec §7.1) cho video dài chuyện đời: chia `scenes` (mỗi ảnh một shot) thành `DirectorShot[]`,
- * xin EDL (hoặc đọc lại `<dir>/edl<tag>.json` nếu đã có và còn khớp `shots` hiện tại — không gọi AI lại) rồi lưu
- * file + ghi `crew_jobs` (vai `film-editor`). CHỈ lưu cache khi AI thực sự trả được ≥1 cửa sổ
- * (`RunFilmEditorResult.aiWindows`) — EDL toàn-mặc-định (AI lỗi/hết quota) lưu lại sẽ biến một lỗi TẠM THỜI
- * thành VĨNH VIỄN (lần sau đọc cache, không gọi AI lại dù lỗi đã qua). Vai này KHÔNG ĐƯỢC PHÉP làm hỏng video
- * dài: bất kỳ lỗi nào — cấu hình routing AI (`loadCrewOverrides`), gọi AI, đọc/ghi file, hay chính việc ghi
- * `crew_jobs` — chỉ `console.warn` + ghi job `fail` (cũng warn-only, không để lỗi ghi `crew_jobs` đè lỗi gốc)
- * rồi LÙI VỀ `defaultEdl` (xoay vòng máy quay, crossfade `FADE` — đúng hành vi dựng cũ), không ném lên `renderVideo`.
- */
 export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recorder, ctx }: RunLifeFilmEditorInput): Promise<Edl> {
   const shots = lifeDirectorShots(scenes);
   const started = performance.now();
@@ -611,17 +603,14 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
       await filmEditorJob.done({ summary: "Dùng lại EDL đã lưu từ lần chạy trước", output: reused, model: "cache" });
       return reused;
     }
-    const edited = await runFilmEditor({ shots, cues, channel: "chuyen-doi", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }), provider: textProvider() });
-    if (edited.aiWindows > 0) {
-      const cachePayload: CachedLifeEdl = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
-      await writeFile(file, JSON.stringify(cachePayload, null, 2));
-    }
+    const edited = await prepareRenderEdit({ shots, cues, channel: "chuyen-doi", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }), provider: textProvider() });
+    const cachePayload: CachedLifeEdl = { completeShotCoverage: true, shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
+    await writeFile(file, JSON.stringify(cachePayload, null, 2));
     await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
     return edited.edl;
   } catch (e) {
-    console.warn("⚠ Film Editor lỗi — dựng theo mặc định (xoay vòng máy quay, crossfade FADE):", e instanceof Error ? e.message : e);
     await filmEditorJob?.fail(e).catch(() => {});
-    return defaultEdl(shots, "chuyen-doi");
+    throw e;
   } finally {
     console.log(`⏱ film-editor: ${((performance.now() - started) / MS_PER_MINUTE).toFixed(1)} phút`);
   }
@@ -640,7 +629,7 @@ async function buildOnKaggle(o: KaggleBuildRequest): Promise<{ out: string }> {
   const { dir, name, narration, on } = opts;
   const out = path.join(dir, `${name}.mp4`);
   const soundtrackKeyFile = `${out}.soundtrack`;
-  const soundtrackKey = opts.sfx ?? "";
+  const soundtrackKey = JSON.stringify({ sfx: opts.sfx, edit: opts.edl, shots, cues: narration.cues, quality: q });
   const previousSoundtrack = await readFile(soundtrackKeyFile, "utf8").catch(() => "");
   if (soundtrackKey === previousSoundtrack && await duration(out).then((d) => d >= narration.seconds - MAX_DURATION_DRIFT_SECONDS, () => false)) {
     on?.log?.("Dùng lại video đã xuất ở lần chạy trước");
