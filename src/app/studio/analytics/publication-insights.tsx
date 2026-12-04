@@ -10,7 +10,7 @@ import { YoutubeAuthError } from "@/lib/youtube";
 type Publication = { id: string; channel: string; title: string; format: string; duration: number | null };
 
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
-const trafficLabels: Record<string,string> = { RELATED_VIDEO: "Video đề xuất", YT_SEARCH: "Tìm kiếm YouTube", SHORTS: "Bảng tin Shorts", EXT_URL: "Trang web bên ngoài", NO_LINK_OTHER: "Trực tiếp hoặc không xác định", SUBSCRIBER: "Các tính năng duyệt xem", YT_CHANNEL: "Trang kênh", PLAYLIST: "Danh sách phát" };
+const trafficLabels: Record<string,string> = { YT_OTHER_PAGE: "Liên kết khác trên YouTube", ADVERTISING: "Quảng cáo", ANNOTATION: "Chú thích trên video", CAMPAIGN_CARD: "Thẻ quảng bá", END_SCREEN: "Màn hình kết thúc", HASHTAGS: "Trang hashtag", LIVE_REDIRECT: "Chuyển tiếp từ buổi phát trực tiếp", NO_LINK_EMBEDDED: "Video nhúng trên website", NOTIFICATION: "Thông báo YouTube", PRODUCT_PAGE: "Trang sản phẩm", PROMOTED: "Quảng bá của YouTube", SOUND_PAGE: "Trang âm thanh Shorts", VIDEO_REMIXES: "Video phối lại", WATCH_WITH: "Buổi xem cùng nhà sáng tạo", RELATED_VIDEO: "Video đề xuất", YT_SEARCH: "Tìm kiếm YouTube", SHORTS: "Bảng tin Shorts", EXT_URL: "Trang web bên ngoài", NO_LINK_OTHER: "Trực tiếp hoặc không xác định", SUBSCRIBER: "Các tính năng duyệt xem", YT_CHANNEL: "Trang kênh", PLAYLIST: "Danh sách phát" };
 const genders: Record<string, string> = { male: "Nam", female: "Nữ", user_specified: "Tự khai báo" };
 const panel = "space-y-2 rounded-md border border-border bg-surface-1 p-3";
 
@@ -61,8 +61,7 @@ export async function PublicationInsights({ publication, range }: { publication:
       </> : <p>{daily.error ?? "Chưa có số liệu ngày trong khoảng đã chọn."}</p>}
     </section>
     <section className={panel}><h3 className="font-semibold">Người xem tìm thấy video ở đâu?</h3>
-      {traffic.data?.length ? <ul className="divide-y divide-border">{traffic.data.map(row =>
-        <li key={row.source} className="flex justify-between gap-4 py-2"><span>{trafficLabels[row.source] ?? row.source}</span><span className="tabular-nums">{row.views.toLocaleString("vi-VN")} lượt xem</span></li>)}</ul> : <p>{traffic.error ?? "Chưa có số liệu nguồn truy cập trong kỳ này."}</p>}
+      {traffic.data?.length ? <BarSeries rows={traffic.data.map(row => ({ key: row.source, label: trafficLabels[row.source] ?? "Nguồn truy cập khác", value: row.views, display: row.views.toLocaleString("vi-VN") + " lượt xem" }))} /> : <p>{traffic.error ?? "Chưa có số liệu nguồn truy cập trong kỳ này."}</p>}
     </section>
     </div>
     <section className={panel}><h3 className="font-semibold">Nhận định của AI Analyst</h3>
@@ -74,17 +73,15 @@ export async function PublicationInsights({ publication, range }: { publication:
         {points.length ? <>
           <svg role="img" aria-label="Tỷ lệ xem theo phần trăm thời lượng" viewBox="0 0 100 34" className="h-48 w-full text-cyan-400" preserveAspectRatio="none">
             <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" points={points.map(point => `${point.ratio * 100},${32 - point.watch / ceiling * 30}`).join(" ")} />
+            {points.map(point => <rect key={point.ratio} x={point.ratio * 100 - 0.5} y="0" width="1" height="34" fill="transparent"><title>{percent.format(point.ratio)} thời lượng · {percent.format(point.watch)} tỷ lệ xem</title></rect>)}
           </svg>
           <div className="flex justify-between text-sm text-muted"><span>Đầu video</span><span>Cuối video</span></div>
           {peakDrop && <p>Điểm rơi đo được · Xem lại giây {Math.round(peakDrop.at)}. Tỷ lệ xem giảm {(peakDrop.drop * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm % trong cửa sổ 5% thời lượng.</p>}
-          <details><summary>Số đo theo đoạn</summary><ul className="grid gap-1 py-2 sm:grid-cols-2">{points.map(point => <li key={point.ratio}>{percent.format(point.ratio)} thời lượng · {percent.format(point.watch)} tỷ lệ xem</li>)}</ul></details>
+
         </> : <p>{retention.error ?? (retention.data === null ? "Cần quyền YouTube Analytics." : "YouTube chưa trả dữ liệu giữ chân.")}</p>}
       </section>
       <section className={panel}><h3 className="font-semibold">Khán giả · 28 ngày</h3>
-        {demographics.data?.length ? <table className="w-full"><caption className="sr-only">Tỷ trọng khán giả đã đăng nhập theo nhóm tuổi và giới tính</caption>
-          <thead className="text-left text-xs text-muted"><tr><th>Tuổi</th><th>Giới tính</th><th>Tỷ trọng</th></tr></thead>
-          <tbody>{demographics.data.map(row => <tr key={row.age + row.gender}><td>{row.age.replace(/^age/, "")}</td><td>{genders[row.gender] ?? row.gender}</td><td>{percent.format(row.percent / 100)}</td></tr>)}</tbody>
-        </table> : <p>{demographics.error ?? (demographics.data === null ? "Cần quyền YouTube Analytics." : "Chưa có nhóm đủ dữ liệu để hiển thị. YouTube có thể ẩn nhóm để bảo vệ quyền riêng tư.")}</p>}
+        {demographics.data?.length ? <BarSeries rows={demographics.data.map(row => ({ key: row.age + row.gender, label: row.age.replace(/^age/, "").replace(/^65-$/, "65+") + " · " + (genders[row.gender] ?? "Khác"), value: row.percent, display: percent.format(row.percent / 100) }))} /> : <p>{demographics.error ?? (demographics.data === null ? "Cần quyền YouTube Analytics." : "Chưa có nhóm đủ dữ liệu để hiển thị. YouTube có thể ẩn nhóm để bảo vệ quyền riêng tư.")}</p>}
       </section>
       <section className={panel}><h3 className="font-semibold">CTR ảnh thu nhỏ</h3>
         {reach.data ? <><strong className="text-xl">{percent.format(reach.data.ctrFraction)}</strong><p>{reach.data.impressions.toLocaleString("vi-VN")} lượt hiển thị trong tối đa 7 báo cáo ngày gần nhất có sẵn.</p></> : <p>{reach.error ?? "Chưa có số đo CTR từ báo cáo Reach của kênh."}</p>}
@@ -97,4 +94,13 @@ export async function PublicationInsights({ publication, range }: { publication:
       {(reach.reconnect || retention.data === null || demographics.data === null) && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`}>Kết nối lại kênh</a>}
     </div>
   </section>;
+}
+
+function BarSeries({ rows }: { rows: { key: string; label: string; value: number; display: string }[] }) {
+  const maximum = Math.max(1, ...rows.map(row => row.value));
+  return <ul className="space-y-3 py-2">{rows.map(row =>
+    <li key={row.key}>
+      <div className="mb-1 flex justify-between gap-3"><span>{row.label}</span><span className="tabular-nums">{row.display}</span></div>
+      <div aria-hidden="true" className="h-2 rounded bg-surface-3"><div className="h-full rounded bg-cyan-400" style={{ width: row.value / maximum * 100 + "%" }} /></div>
+    </li>)}</ul>;
 }
