@@ -50,9 +50,10 @@ async function ProviderQuotaList() {
 async function ResourceCharts() {
   const [calls, gpu] = await Promise.all([readMetricSeries("aiCalls"), readMetricSeries("gpuMinutes")]);
   return <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-    <section className="min-w-0 space-y-2"><h2 className="font-semibold">Lượt gọi AI · 7 ngày</h2>
+    <section className="min-w-0 grid content-start gap-2 lg:row-span-3 lg:grid-rows-subgrid"><h2 className="font-semibold">Lượt gọi AI · 7 ngày</h2>
+      <p className="text-xs text-muted">Lượt gọi được ghi theo ngày hạn mức tại Los Angeles.</p>
       <MetricChart series={calls} unit="lượt gọi AI" /></section>
-    <section className="min-w-0 space-y-2"><h2 className="font-semibold">GPU Kaggle · 7 ngày (UTC)</h2>
+    <section className="min-w-0 grid content-start gap-2 lg:row-span-3 lg:grid-rows-subgrid"><h2 className="font-semibold">GPU Kaggle · 7 ngày (UTC)</h2>
       <p className="text-xs text-muted">Pipeline ước tính thời gian GPU, gồm cả khởi động. Dấu — là ngày chưa ghi nhận.</p>
       <MetricChart series={gpu} unit="phút GPU" /></section>
   </div>;
