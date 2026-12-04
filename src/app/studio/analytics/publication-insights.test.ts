@@ -3,9 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { PublicationInsights } from "./publication-insights";
 
 const reports = vi.hoisted(() => ({ historical: vi.fn(), reach: vi.fn(), demographics: vi.fn(), retention: vi.fn() }));
+const daily = vi.hoisted(() => vi.fn());
+vi.mock("./analyst-report", () => ({ readPublicationDiagnosis: async () => null }));
 vi.mock("@/lib/reach-history", () => ({ readHistoricalReach: reports.historical }));
 vi.mock("@/lib/youtube-analytics", () => ({
-  publishedThumbnailReach: reports.reach, viewerDemographics: reports.demographics, retentionCurve: reports.retention,
+  publicationTraffic: async () => [], publicationDailyMetrics: daily, publishedThumbnailReach: reports.reach, viewerDemographics: reports.demographics, retentionCurve: reports.retention,
 }));
 
 const publication = { channel: "chuyen-doi", id: "yt-test", title: "Phim", format: "Video dài", duration: 100 };
@@ -48,4 +50,12 @@ it("offers reconnection after only Reporting access fails while keeping measured
   expect(html).toContain("/api/youtube/connect?channel=chuyen-doi");
   expect(html).toContain("45%");
   expect(html).not.toContain("Kiểm tra / bật báo cáo ngày");
+});
+
+it("uses the selected report period and displays measured daily totals", async () => {
+  daily.mockResolvedValue([{day: "2026-11-20", views: 17, minutes: 6, subscribers: 0}]);
+  const html = renderToStaticMarkup(await PublicationInsights({publication, range: "7"}));
+  expect(daily).toHaveBeenCalledWith(publication.channel, publication.id, 7);
+  expect(html).toContain("0,1");
+  expect(html).toContain("2026-11-20");
 });
