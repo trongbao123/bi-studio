@@ -53,6 +53,15 @@ describe("generatedSfxTrack", () => {
     expect(mocks.command).not.toHaveBeenCalled();
   });
 
+  it("synthesizes scene effects at their EDL timestamp when the sample library is offline", async () => {
+    vi.stubEnv("AUDIOLDM_SFX", "");
+    const rain: EdlSfxEvent = { type: "rain", duration: 2, at: 1, gain: 0.15 };
+    const mix = await generatedSfxTrack({ dir, events: [rain], seconds: 5, synthesizeMissing: true });
+    expect(mix?.covered.has(rain)).toBe(true);
+    expect(mocks.command).not.toHaveBeenCalled();
+    expect(mocks.ffmpeg.mock.calls[0][0]).toContainEqual(expect.stringContaining("adelay=1000:all=1,volume=0.15"));
+  });
+
   it("reuses a downloaded asset and reports only the events it actually mixed", async () => {
     mocks.command.mockImplementation(async (_file, args: string[]) => {
       const name = args[args.indexOf("--pattern") + 1];

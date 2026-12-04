@@ -48,11 +48,21 @@ describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
   });
 });
 
-describe("VieNeu đọc một giọng liền mạch", { timeout: 30_000 }, () => {
-  it("VieNeu là bộ máy tự nhiên (một giọng người kể, không phân vai/kéo nhịp); ivoi giữ phân vai như cũ", async () => {
+describe("VieNeu phân vai chuyện đời", { timeout: 30_000 }, () => {
+  it("VieNeu giữ giọng người kể đã chọn, phân giọng thoại và ngắt sau cao trào", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");
     const { narratorEngines } = await load();
     const [vieneu, ivoi] = narratorEngines({ life: true, history: false, voice: "Algenib" });
+    const { directedVoiceGroups } = await load();
+    const groups = directedVoiceGroups({
+      narrator: { gender: "male", age: 60 }, characters: [{ name: "Lan", gender: "female", age: 30 }],
+      turns: [
+        { speaker: "narrator", style: "sad", text: "Tôi nhìn tờ giấy. <long pause>" },
+        { speaker: "Lan", style: "urgent", text: "Mẹ ơi!" },
+      ],
+    }, vieneu, "male");
+    expect(groups?.[0][0]).toMatchObject({ voice: "vieneu-Đức Trí", speed: 0.9, pauseAfter: 1.2 });
+    expect(groups?.[1][0]).toMatchObject({ voice: "vieneu-Ngọc Linh", speed: 1.07 });
     expect(vieneu.natural).toBe(true);
     expect(ivoi.natural).toBeFalsy();
     vi.unstubAllEnvs();

@@ -301,3 +301,11 @@ describe("alignTextsHash / matchesAlignFingerprint", () => {
     expect(matchesAlignFingerprint(null, { voice: VOICE, chunkTexts })).toBe(false);
   });
 });
+
+
+it("đẩy từng lượt lời với đúng giọng VieNeu đã phân vai", () => {
+  const groups = [[{ speaker: "narrator", voice: "vieneu-Đức Trí", style: "", text: "Tôi chờ.", pauseAfter: 1.2 }], [{ speaker: "An", voice: "vieneu-Ngọc Linh", style: "", text: "Mẹ ơi!" }]];
+  const chunks = chunksOf({ text: "Tôi chờ. Mẹ ơi!", dir: "/tmp", voice: VOICE, groups });
+  expect(chunks.map((chunk) => chunk.narrator)).toEqual(["Đức Trí", "Ngọc Linh"]);
+  expect(chunks.map((chunk) => chunk.text)).toEqual(["Tôi chờ.", "Mẹ ơi!"]);
+});

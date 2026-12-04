@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { castVoices, faithful, groupTurns, ivoiSegments, NARRATOR, PACE, paceOf, stripTags, TURN_GAP, type Turn } from "./voice-cast";
+import { cachedVoiceScript, castVoices, faithful, groupTurns, ivoiSegments, NARRATOR, PACE, paceOf, stripTags, TURN_GAP, type Turn } from "./voice-cast";
 import { IVOI_VOICE_FEMALE, IVOI_VOICES } from "./tts-ivoi";
 
 const turns: Turn[] = [
@@ -133,4 +133,9 @@ describe("ivoi nhấn nhá", () => {
       { voice: "x", text: "Tôi đứng đó.", speed: PACE.slow, pauseAfter: 0 },
     ]);
   });
+});
+
+it("bỏ file phân vai ghi dở hoặc sai cấu trúc, kể cả khi lời đọc còn khớp", () => {
+  expect(cachedVoiceScript("{", "Xin chào.")).toBeNull();
+  expect(cachedVoiceScript(JSON.stringify({ turns: [{ speaker: "An", style: "", text: "Xin chào." }] }), "Xin chào.")).toBeNull();
 });
