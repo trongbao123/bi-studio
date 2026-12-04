@@ -32,7 +32,7 @@ import { artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, rend
 import { renderCardScene } from "./scene-card";
 import { gradeFilter, styleOverridesFor } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
-import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainBudget, terrainEngines, threeTerrainBudget, threeTerrainJob, validateTerrainPlan, type TerrainEngine } from "./scene-terrain";
+import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainEngines, threeTerrainJob, validateTerrainPlan, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
 import { Tracker } from "./progress";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
@@ -118,15 +118,13 @@ export type RendererSetup = {
 /** Bộ dựng cảnh thật (gọi ffmpeg, Kaggle, Commons, Codex). `recorder`/`ctx`: ghi vai character (lính giấy) vào crew_jobs — vẽ một lần cho cả video. */
 export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx: CrewJobCtx): SceneRenderers {
   const imageLessons = memoizeAsync(() => lessonsFor({ role: "image-artist", channel: "lich-su" }));
-  // Chuỗi cảnh 3D: three.js → (TERRAIN_KAGGLE_FALLBACK=1) Kaggle → trả lỗi cảnh địa hình. Mỗi engine một ngân sách + một cầu dao.
+  // Chuỗi cảnh 3D: three.js → (TERRAIN_KAGGLE_FALLBACK=1) Kaggle → trả lỗi cảnh địa hình. Mỗi engine có cầu dao riêng khi worker lỗi.
   const threeRun = {
     engine: "three" as const,
-    budget: threeTerrainBudget(),
     renderThree: stopAfterFailure(threeTerrainJob({ log: setup.log }), (reason) => setup.log(`Tắt cảnh 3D three.js cho cả video sau lần hỏng đầu tiên (${reason}) — thử engine địa hình kế tiếp nếu đã cấu hình`), "three.js"),
   };
   const kaggleRun = {
     engine: "kaggle" as const,
-    budget: terrainBudget(),
     runOnKaggle: stopAfterFailure(kaggleTerrainJob({ videoId: setup.videoId, log: setup.log }), (reason) =>
       setup.log(`Tắt cảnh 3D cho cả video sau lần Kaggle hỏng đầu tiên (${reason})`),
     ),

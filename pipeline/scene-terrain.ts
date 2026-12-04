@@ -11,13 +11,6 @@ import type { Shot } from "@/lib/story/storyboard";
 import { boxFor, loadShapes, pathData, projector } from "./geo-base";
 import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, kernelState, pushKernel, recordGpuUsage } from "./kaggle";
 
-/** Mỗi video chỉ 2–4 cảnh đắt giá được render 3D (Kaggle ~30 giờ GPU/tuần, dùng chung với việc khác). */
-export const TERRAIN_MAX_SECONDS_PER_VIDEO = 240;
-/** three.js chạy trên CPU runner (0 phút GPU) nên ngân sách giây rộng hơn, nhưng bị chặn thêm bởi trần thời gian dựng. */
-export const TERRAIN_THREE_MAX_SECONDS_PER_VIDEO = 600;
-const MS_PER_MINUTE_BUILD = 60_000;
-const THREE_BUILD_CAP_MINUTES = 45;
-export const TERRAIN_THREE_BUILD_CAP_MS = THREE_BUILD_CAP_MINUTES * MS_PER_MINUTE_BUILD;
 export const TERRAIN_FPS = 25;
 /** Texture bản đồ đắp lên mặt địa hình. */
 const TEXTURE_W = 4096;
@@ -44,9 +37,6 @@ export function validateTerrainPlan({ shots, places, engines }: TerrainPlan): vo
   const terrain = shots.filter(shot => shot.kind === "terrain");
   if (!terrain.length) return;
   if (!engines.length) throw new Error("Storyboard cần cảnh địa hình 3D nhưng engine địa hình đang tắt.");
-  const seconds = terrain.reduce((total, shot) => total + Math.max(1, shot.end - shot.start), 0);
-  const budget = engines.reduce((total, engine) => total + (engine === "three" ? TERRAIN_THREE_MAX_SECONDS_PER_VIDEO : TERRAIN_MAX_SECONDS_PER_VIDEO), 0);
-  if (seconds > budget) throw new Error(`Storyboard cần ${Math.ceil(seconds)} giây địa hình 3D, vượt ngân sách ${budget} giây. Director cần chọn lại các chặng trọng tâm.`);
   for (const shot of terrain) {
     const names = shot.route ?? shot.places ?? [];
     const points = names.map(name => places.get(name)).filter((point): point is GeoPoint => point !== undefined);
@@ -55,39 +45,6 @@ export function validateTerrainPlan({ shots, places, engines }: TerrainPlan): vo
     }
   }
 }
-
-export type TerrainBudget = { take(seconds: number): boolean; finish(): void; used(): number; limit: number };
-
-/** Trần thời gian dựng (ms, mặc định không giới hạn) và đồng hồ (để test). */
-export type TerrainBudgetClock = { wallMs?: number; now?: () => number };
-
-/** Concurrent terrain renders share one build clock. Time spent exclusively on other scene types is excluded. */
-export function terrainBudget(limit = TERRAIN_MAX_SECONDS_PER_VIDEO, { wallMs = Infinity, now = Date.now }: TerrainBudgetClock = {}): TerrainBudget {
-  let spent = 0;
-  let activeRenders = 0;
-  let activeSince = 0;
-  let completedBuildMs = 0;
-  return {
-    take(seconds) {
-      const current = now();
-      const activeMs = activeRenders ? current - activeSince : 0;
-      if (completedBuildMs + activeMs > wallMs || spent + seconds > limit) return false;
-      if (!activeRenders) activeSince = current;
-      activeRenders++;
-      spent += seconds;
-      return true;
-    },
-    finish() {
-      activeRenders--;
-      if (!activeRenders) completedBuildMs += now() - activeSince;
-    },
-    used: () => spent,
-    limit,
-  };
-}
-
-/** Ngân sách của engine three: 600 giây cảnh + trần 45 phút dựng cho cả video. */
-export const threeTerrainBudget = () => terrainBudget(TERRAIN_THREE_MAX_SECONDS_PER_VIDEO, { wallMs: TERRAIN_THREE_BUILD_CAP_MS });
 
 /** Việc gửi sang Kaggle: đẩy dataset + chạy kernel Blender + tải khung hình về `framesDir`. */
 export type KaggleTerrainJob = (o: { dir: string; framesDir: string; shot: Shot }) => Promise<void>;
@@ -118,7 +75,6 @@ export type TerrainRun = {
   places: Map<string, GeoPoint>;
   dir: string;
   out: string;
-  budget: TerrainBudget;
 } & ({ engine?: "kaggle"; runOnKaggle: KaggleTerrainJob } | { engine: "three"; renderThree: ThreeTerrainJob });
 
 /** Texture bản đồ (đất, sông, biển) để đắp lên mặt địa hình. */
@@ -138,11 +94,10 @@ export async function writeTexture(points: GeoPoint[], dir: string) {
 }
 
 /**
- * Dựng một cảnh địa hình 3D bằng đúng một engine. Trả `true` khi ra được file; `false` khi không làm được (hết ngân sách,
- * thiếu toạ độ, engine lỗi/hết giờ) — bên gọi thử engine kế tiếp hoặc lùi về bản đồ 2D.
+ * Dựng một cảnh địa hình 3D bằng đúng một engine. Trả `true` khi ra được file; `false` khi không làm được (thiếu toạ độ, engine lỗi/hết giờ) — bên gọi thử engine kế tiếp hoặc lùi về bản đồ 2D.
  */
 export async function renderTerrainScene(run: TerrainRun): Promise<boolean> {
-  const { shot, places, dir, out, budget } = run;
+  const { shot, places, dir, out } = run;
   const engine: TerrainEngine = run.engine ?? "kaggle";
   const names = shot.route ?? shot.places ?? [];
   const points = names.map((n) => places.get(n)).filter((p): p is GeoPoint => p != null);
@@ -151,10 +106,6 @@ export async function renderTerrainScene(run: TerrainRun): Promise<boolean> {
     return false;
   }
   const seconds = Math.max(1, shot.end - shot.start);
-  if (!budget.take(seconds)) {
-    console.log(`• Hết ngân sách cảnh 3D ${engine} (${budget.used()}/${budget.limit} giây hoặc quá trần thời gian dựng) — cảnh này không dùng ${engine}`);
-    return false;
-  }
   try {
     await mkdir(dir, { recursive: true });
     const { box, textureHeight } = await writeTexture(points, dir);
@@ -177,8 +128,6 @@ export async function renderTerrainScene(run: TerrainRun): Promise<boolean> {
   } catch (e) {
     console.warn(`⚠ Cảnh 3D (${engine}) lỗi — lùi:`, e instanceof Error ? e.message : e);
     return false;
-  } finally {
-    budget.finish();
   }
 }
 
