@@ -210,27 +210,47 @@ type ReachAggregate = { impressions: number; weightedCtr: number };
 
 /** Đọc CSV reach report theo TÊN cột ở dòng header (Reporting API không cam kết thứ tự cột), gộp mọi dòng khớp videoId. */
 function reachRowsFor(csv: string, videoId: string): ReachAggregate | null {
+  return parseReachDay(csv).get(videoId) ?? null;
+}
+
+function parseReachDay(csv: string): Map<string, ReachAggregate> {
+  const totals = new Map<string, ReachAggregate>();
   const [header, ...lines] = csv.trim().split("\n");
-  if (!header) return null;
   const columns = header.trim().split(",");
   const videoIdx = columns.indexOf("video_id");
   const impressionsIdx = columns.indexOf("video_thumbnail_impressions");
   const ctrIdx = columns.indexOf("video_thumbnail_impressions_ctr");
-  if (videoIdx === -1 || impressionsIdx === -1 || ctrIdx === -1) return null;
-  let impressions = 0;
-  let weightedCtr = 0;
+  if (videoIdx < 0 || impressionsIdx < 0 || ctrIdx < 0) return totals;
   for (const line of lines) {
     const cols = line.split(",");
-    if (!line || cols[videoIdx] !== videoId) continue;
-    const ctrText = cols[ctrIdx]?.trim();
-    if (!ctrText) continue;
-    const rowCtr = Number(ctrText);
-    const rowImpressions = Number(cols[impressionsIdx]);
-    if (!isMeasurement(rowCtr) || rowCtr > 1 || !isMeasurement(rowImpressions)) continue;
-    impressions += rowImpressions;
-    weightedCtr += rowImpressions * rowCtr;
+    const id = cols[videoIdx];
+    if (!id || !cols[ctrIdx]?.trim()) continue;
+    const ctr = Number(cols[ctrIdx]);
+    const impressions = Number(cols[impressionsIdx]);
+    if (!isMeasurement(ctr) || ctr > 1 || !isMeasurement(impressions) || impressions === 0) continue;
+    const prior = totals.get(id) ?? { impressions: 0, weightedCtr: 0 };
+    totals.set(id, { impressions: prior.impressions + impressions, weightedCtr: prior.weightedCtr + impressions * ctr });
   }
-  return impressions > 0 ? { impressions, weightedCtr } : null;
+  return totals;
+}
+
+/** Backfill every video with measured impressions from available daily Reach exports. */
+export async function historicalChannelReach(channel: string) {
+  const token = await channelToken(channel);
+  const jobId = await ensureReportingJob(channel, token, true);
+  if (!jobId) throw new YoutubeAuthError("Thiếu quyền báo cáo Reach.");
+  const reports = newestPerDay(await listAllReports(channel, token, jobId)).sort((a,b) => a.startTime.localeCompare(b.startTime));
+  const totals = new Map<string, ReachAggregate & { firstDay: string; lastDay: string }>();
+  for (const report of reports) {
+    const csv = await downloadReportCsv(channel, token, report);
+    if (csv === null) throw new Error("Không tải được báo cáo Reach ngày " + report.startTime);
+    const day = report.startTime.slice(0, 10);
+    for (const [id, measured] of parseReachDay(csv)) {
+      const prior = totals.get(id) ?? { impressions: 0, weightedCtr: 0, firstDay: day, lastDay: day };
+      totals.set(id, { impressions: prior.impressions + measured.impressions, weightedCtr: prior.weightedCtr + measured.weightedCtr, firstDay: prior.firstDay, lastDay: day });
+    }
+  }
+  return totals;
 }
 
 /** CTR phân số (0–1, xem `CTR_PERCENT_SCALE`) + impressions, gộp trọng số qua các report ngày gần nhất trong `days` ngày. */

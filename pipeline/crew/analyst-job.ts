@@ -45,7 +45,7 @@ export type AnalystDeps = {
   /** Shot đạo diễn + lời kể, đọc từ `crew_jobs.output` của lượt `director` đã `done` gần nhất; `null` = không có/không đọc được (xem ghi chú đầu file). */
   directorShots: (videoId: number) => Promise<AnalystDirectorData | null>;
   /** Đường giữ chân video — xem `retentionCurve` (`src/lib/youtube-analytics.ts`); `null` = thiếu quyền (needsReconnect), mảng rỗng = báo cáo chưa sẵn. */
-  thumbnailReach?: (channel: ChannelId, youtubeId: string) => Promise<{ impressions: number; ctrFraction: number; measuredAt: string } | null>;
+  thumbnailReach?: (channel: ChannelId, youtubeId: string) => Promise<{ impressions: number; ctrFraction: number; firstDay: string; lastDay: string } | null>;
   retentionCurve: (channel: ChannelId, youtubeVideoId: string) => Promise<RetentionPoint[] | null>;
   /** Quy tắc đang `trial` của kênh (mọi vai). */
   trialLessons: (channel: ChannelId) => Promise<CrewLesson[]>;
@@ -138,7 +138,7 @@ type ProposeLessonInput = { channel: ChannelId; video: AnalystVideoRow; drop: Re
 async function proposeLesson(o: ProposeLessonInput): Promise<NewLessonInput | null> {
   const { channel, video, drop, shot, narration, deps } = o;
   const reach = await deps.thumbnailReach?.(channel, video.youtubeVideoId);
-  const reachContext = reach ? ` CTR ảnh thu nhỏ ${(reach.ctrFraction * 100).toFixed(2)}% trên ${reach.impressions} lượt hiển thị. CTR đo việc nhấp trước khi xem, không suy ra nguyên nhân rời video.` : "";
+  const reachContext = reach ? ` CTR ảnh thu nhỏ (${reach.firstDay} đến ${reach.lastDay}) ${(reach.ctrFraction * 100).toFixed(2)}% trên ${reach.impressions} lượt hiển thị. CTR đo việc nhấp trước khi xem, không suy ra nguyên nhân rời video.` : "";
   const routes = crewRoutes("analyst", await loadCrewOverrides().catch(() => ({})));
   const aiResult = await deps.provider.generateJson({
     system:
@@ -223,7 +223,7 @@ async function evaluateTrialLesson(o: EvaluateTrialLessonInput): Promise<void> {
   const channel = lesson.channel as ChannelId;
   const byId = new Map(allVideos.map((video) => [video.id, video]));
   const trialRows = lesson.trialVideoIds.map((id) => byId.get(id)).filter((row): row is AnalystVideoRow => row !== undefined);
-  const baselineRows = allVideos.filter((video) => video.publishAt < lesson.createdAt).slice(-n);
+  const baselineRows = allVideos.filter((video) => video.publishAt < lesson.createdAt).sort((a,b) => a.publishAt.getTime() - b.publishAt.getTime()).slice(-n);
 
   const afterSamples = await retentionSamples(channel, trialRows, deps);
   const beforeSamples = await retentionSamples(channel, baselineRows, deps);
@@ -352,7 +352,7 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
     directorShots: defaultDirectorShots,
     thumbnailReach: async (channel, youtubeId) => {
       const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, `yt_reach:${channel}:${youtubeId}`));
-      return row?.value as { impressions: number; ctrFraction: number; measuredAt: string } ?? null;
+      return row?.value as { impressions: number; ctrFraction: number; firstDay: string; lastDay: string } ?? null;
     },
     retentionCurve: defaultRetentionCurve,
     trialLessons: defaultTrialLessons,
