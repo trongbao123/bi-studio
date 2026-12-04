@@ -338,8 +338,11 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
         )}
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
-        <div className="flex items-center gap-0.5 rounded-full bg-white/[.05] p-1">
-          <Link href={embedded ? `/studio/tasks?task=${v.id}#task-detail` : `/videos/${v.id}?tab=crew`} className="btn-secondary text-xs">{embedded ? "Lịch sử thực thi" : "Đoàn phim"}</Link>
+        <Link href={embedded ? `/studio/tasks?task=${v.id}` : `/videos/${v.id}?tab=crew`}
+          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-surface-2 px-3 py-2 text-sm font-medium hover:bg-surface-3">
+          {embedded ? "Lịch sử thực thi" : "Đoàn phim"}
+        </Link>
+        <div role="group" aria-label="Chế độ hiển thị sơ đồ" className="flex items-center gap-1 border-l border-border pl-2">
           <button type="button" aria-pressed={graph} aria-label="Sơ đồ chi tiết" data-tip="Sơ đồ chi tiết" onClick={() => setGraph(!graph)} className="flow-hdr-btn tip">
             <Network size={17} />
           </button>
