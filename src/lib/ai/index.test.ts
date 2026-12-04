@@ -44,11 +44,26 @@ vi.mock("./openai", () => ({
 
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn(async () => undefined), saveSecret: vi.fn() }));
 
+const subscriptionCall = vi.hoisted(() => vi.fn());
+vi.mock("./cli", async original => ({
+  ...(await original<typeof import("./cli")>()),
+  cliReady: () => true,
+  CliProvider: class {
+    lastModel: string;
+    constructor(private kind: string, _key: string, model: string) { this.lastModel = model; }
+    generateText(req: unknown) { return subscriptionCall(this.kind, req); }
+    generateJson(req: unknown) { return subscriptionCall(this.kind, req); }
+  },
+}));
+
 const savedEnv = { ...process.env };
 
 beforeEach(() => {
   process.env = { ...savedEnv, ANTHROPIC_API_KEY: "a-key", OPENAI_API_KEY: "b-key" };
   delete process.env.DATABASE_URL;
+  delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  delete process.env.CODEX_AUTH_JSON;
+  delete process.env.GEMINI_OAUTH_CREDS;
   anthropicBehavior = async () => "A";
   openaiBehavior = async () => "B";
 });
@@ -114,4 +129,15 @@ it("route Gemini API cũ dùng AI dự phòng khi chưa đăng nhập CLI, dù c
     system: "s", prompt: "p",
     routes: [{ provider: "gemini", model: "" }, { provider: "anthropic", model: "model-a" }],
   })).resolves.toBe("A");
+});
+
+it("continues the same structured request on Codex when a Claude-only role exhausts its subscription", async () => {
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-token";
+  process.env.CODEX_AUTH_JSON = "test-codex";
+  const { z } = await import("zod");
+  const { textProvider } = await import("./index");
+  subscriptionCall.mockReset().mockRejectedValueOnce(new QuotaExhaustedError("limit")).mockResolvedValueOnce({ scene: "continued" });
+  const req = { system: "director", prompt: "revise scene 24", schema: z.object({ scene: z.string() }), routes: [{ provider: "claude-cli" as const, model: "opus" }] };
+  await expect(textProvider().generateJson(req)).resolves.toEqual({ scene: "continued" });
+  expect(subscriptionCall.mock.calls).toEqual([["claude", req], ["codex", req]]);
 });

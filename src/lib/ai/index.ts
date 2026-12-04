@@ -6,7 +6,7 @@ import { GeminiProvider, QuotaExhaustedError } from "./gemini";
 import { OpenAIProvider } from "./openai";
 import { OpenRouterProvider } from "./openrouter";
 import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
-import { accountGeminiRoutes, DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
+import { accountGeminiRoutes, DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PLAN_MODEL, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 
@@ -98,7 +98,12 @@ class RouterProvider implements TextProvider {
     if (!chain.length) throw new Error("Chưa có AI nào dùng được — thêm ít nhất một API key (Gemini, Claude hoặc ChatGPT).");
     let quota = 0;
     let last: unknown;
-    for (const route of chain) {
+    let attempts = 0;
+    let attemptedCodex = false;
+    while (chain.length) {
+      const route = chain.shift()!;
+      attempts++;
+      if (route.provider === "codex-cli") attemptedCodex = true;
       const p = providerFor(route);
       try {
         const out = await call(p);
@@ -106,12 +111,21 @@ class RouterProvider implements TextProvider {
         return out;
       } catch (e) {
         last = e;
-        if (e instanceof QuotaExhaustedError) quota++;
+        if (e instanceof QuotaExhaustedError) {
+          quota++;
+          if (route.provider === "claude-cli" && !attemptedCodex && canRun("codex-cli")) {
+            const index = chain.findIndex(candidate => candidate.provider === "codex-cli");
+            const backup: Route = index < 0
+              ? { provider: "codex-cli", model: PLAN_MODEL.codex }
+              : chain.splice(index, 1)[0];
+            chain.unshift(backup);
+          }
+        }
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, e instanceof Error ? e.message.slice(0, 200) : e);
       }
     }
     const detail = last instanceof Error ? last.message : String(last);
-    if (quota === chain.length) throw new QuotaExhaustedError(`Hết lượt mọi AI cho việc này — chờ lượt sau. (${detail})`);
+    if (quota === attempts) throw new QuotaExhaustedError(`Hết lượt mọi AI cho việc này — chờ lượt sau. (${detail})`);
     throw last instanceof Error ? last : new Error(detail);
   }
 
