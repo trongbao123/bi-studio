@@ -65,14 +65,14 @@ export type HistoryAudioMix = {
   seconds: number;
   out: string;
   /** Nhạc/trống/hô đã chọn sẵn (từ EDL, `pipeline/history-transitions.ts`) — bỏ trống thì suy từ `shots` như hành vi cũ. */
-  music?: MusicSegment[];
+  music?: AudioMusicSegment[];
   drums?: number[];
   shouts?: number[];
   generatedSfx?: string | null;
   effects?: EdlSfxEvent[];
 };
 
-const EFFECT_SOURCE: Record<EdlSfxEvent["type"], (index: number) => string> = {
+export const EFFECT_SOURCE: Record<EdlSfxEvent["type"], (index: number) => string> = {
   drum: drumSource,
   shout: (index) => shoutSource(index + 1),
   horn: () => "sine=f=116:d=4:r=48000,lowpass=f=320,afade=t=in:d=0.2",
@@ -88,8 +88,11 @@ const EFFECT_SOURCE: Record<EdlSfxEvent["type"], (index: number) => string> = {
 const SWELL_SECONDS = 1.5;
 const GAIN_ADJUSTMENT = 0.35;
 
-function musicVolume(segment: MusicSegment): string {
-  const { gain = DEFAULT_MUSIC_GAIN, swellAt = [], dropAt = [] } = segment as EdlMusicPlanSegment;
+type AudioMusicSegment = { file: string; start: number; end: number; gain?: number; swellAt?: number[]; dropAt?: number[] };
+
+/** Gain envelope sử dụng mốc tuyệt đối của EDL trên input nhạc đã cắt về đầu đoạn. */
+export function musicVolume(segment: AudioMusicSegment): string {
+  const { gain = DEFAULT_MUSIC_GAIN, swellAt = [], dropAt = [] } = segment;
   if (!swellAt.length && !dropAt.length) return `volume=${gain}`;
   const envelope = (at: number) => `${GAIN_ADJUSTMENT}*max(0,1-abs(t-${(at - segment.start).toFixed(2)})/${SWELL_SECONDS})`;
   const swells = swellAt.map((at) => `+${envelope(at)}`).join("");

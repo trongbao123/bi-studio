@@ -1,4 +1,4 @@
-import { eq, like, or } from "drizzle-orm";
+import { eq, like, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { CHANNEL_URL } from "./channel";
@@ -128,7 +128,8 @@ export async function channelOfYoutubeId(youtubeId: string): Promise<string> {
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(or(eq(videos.youtubeVideoId, youtubeId), eq(videos.youtubeShortId, youtubeId)));
+    .where(or(eq(videos.youtubeVideoId, youtubeId), eq(videos.youtubeShortId, youtubeId),
+      sql`${videos.meta}->'companionShort'->'clips' @> ${JSON.stringify([{ youtubeId }])}::jsonb`));
   return r?.ch ?? MAIN_CHANNEL;
 }
 

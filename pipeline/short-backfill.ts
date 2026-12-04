@@ -104,7 +104,7 @@ export async function backfillEpisodeShorts(): Promise<number> {
   const rows = await db()
     .select()
     .from(videos)
-    .where(and(isNotNull(videos.youtubeVideoId), isNull(videos.youtubeShortId), sql`${videos.meta}->'compilation'->>'episode' = 'true'`));
+    .where(and(isNotNull(videos.youtubeVideoId), isNull(videos.youtubeShortId), sql`${videos.meta}->'compilation'->>'episode' = 'true' AND NOT (${videos.meta} ? 'companionShort')`));
   const todo = pickShortBackfill(rows as BackfillCandidate[], new Date(), BACKFILL_PER_RUN);
   if (!todo.length) return console.log("🎬 Không có tập nào cần bù Short."), 0;
 

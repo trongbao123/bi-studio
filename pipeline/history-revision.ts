@@ -50,14 +50,14 @@ const BYTES_PER_MB = 1_000_000;
 const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:");
 
 /** Đầu vào `keepVideo` — gộp quyết định/điểm QC (`qc`, lưu `videos.qc` §8.4) với file/thời lượng/dòng tóm tắt lỗi. */
-export type KeepVideoInput = { videoId: number; file: string; seconds: number; problems: string[]; decision: QcDecision; qc: VideoQc; credits: NonNullable<VideoMeta["historyCredits"]> };
+export type KeepVideoInput = { videoId: number; file: string; seconds: number; problems: string[]; decision: QcDecision; qc: VideoQc; repairedCues?: NonNullable<VideoMeta["exportCaptions"]>["cues"]; credits: NonNullable<VideoMeta["historyCredits"]> };
 
 /**
  * Cất video vừa dựng: đẩy file lên release của video rồi ghi lại vào DB. KHÔNG cất thì file nằm trong
  * thư mục tạm của máy chạy job và mất sạch lúc job kết thúc — đúng chuyện đã xảy ra với video #91.
  * QC giữ lại thì chốt held. Video đạt QC giữ trạng thái dựng đến khi hoàn tất ghi công và ảnh bìa.
  */
-async function keepVideo({ videoId, file, seconds, problems, decision, qc, credits }: KeepVideoInput) {
+async function keepVideo({ videoId, file, seconds, problems, decision, qc, credits, repairedCues }: KeepVideoInput) {
   const [video] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
   if (!video) throw new Error(`Không có video #${videoId}.`);
   const priorAssetId = video.assets["long.mp4"];
@@ -67,13 +67,13 @@ async function keepVideo({ videoId, file, seconds, problems, decision, qc, credi
   if (!assetId) throw new Error("Chưa lưu được long.mp4 lên release.");
   const status = qcDecisionStatus(decision);
   const pending = status !== "held";
-  const finishMeta = { historyCredits: credits, historyFinishPending: pending };
+  const finishMeta = { historyCredits: credits, historyFinishPending: pending, ...(repairedCues && { exportCaptions: { assetId, cues: repairedCues } }) };
   const [promoted] = await db()
     .update(videos)
     .set({
       status: pending ? "rendering" : status,
       assets: sql`(${videos.assets} - 'short.mp4' - 'thumbnail.jpg' - 'thumb-a.jpg' - 'thumb-b.jpg' - 'thumb-c.jpg') || jsonb_build_object('long.mp4', ${assetId}::bigint)`,
-      meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'shortQc' - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
+      meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'shortQc' - 'exportCaptions' - 'historyFinishClaimedAt' - 'qcReturn') || ${JSON.stringify(finishMeta)}::jsonb`,
       durationSec: Math.round(seconds),
       error: problems.length ? problems.join("\n").slice(0, 2000) : null,
       qc: bindExportQc({ qc, assetId, timing: { kind: "export" } }),
@@ -173,7 +173,7 @@ export type HistoryRerenderInput = {
 };
 
 /** `rerender` (xem TSDoc dưới) + `discardRound` — truyền cả hai vào `runQcAndRevise` (`rerender`/`discardRound`). */
-export type HistoryRerender = { rerender: RerenderFn; discardRound: (file: string) => Promise<void>; currentSceneFiles: () => string[]; currentMotion: () => ReadonlyMap<string, string> };
+export type HistoryRerender = { openingDurationFor: (file: string) => number | undefined; rerender: RerenderFn; discardRound: (file: string) => Promise<void>; currentSceneFiles: () => string[]; currentMotion: () => ReadonlyMap<string, string> };
 
 /**
  * Dựng lại CHỈ các shot Film Editor vừa vá (vòng sửa §8.3): shot có ảnh vẽ lại (`redrawnArt`) dùng thẳng ảnh đó,
@@ -197,6 +197,7 @@ export function makeHistoryRerender(o: HistoryRerenderInput): HistoryRerender {
   const idToIndex = new Map(o.directorShots.map((shot, i) => [shot.id, i]));
   const sceneFiles = [...o.sceneFiles];
   const appliedMotion = new Map(o.sourceMedia?.motion);
+  const openingDurations = new Map<string, number>();
   let round = 0;
   const rerender: RerenderFn = async (shotIds, edl) => {
     round++;
@@ -239,10 +240,11 @@ export function makeHistoryRerender(o: HistoryRerenderInput): HistoryRerender {
       if (old !== out) await rm(old, { force: true }).catch(() => {});
     }
     const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles, narration: o.narration, edl, tag, manualEffects: o.manualEffects });
+    openingDurations.set(rebuilt.file, rebuilt.openSeconds);
     return rebuilt.file;
   };
   const discardRound = async (file: string) => rm(file, { force: true });
-  return { rerender, discardRound, currentSceneFiles: () => [...sceneFiles], currentMotion: () => new Map(appliedMotion) };
+  return { rerender, discardRound, openingDurationFor: (file) => openingDurations.get(file), currentSceneFiles: () => [...sceneFiles], currentMotion: () => new Map(appliedMotion) };
 }
 
 /** Đầu vào `makeHistoryRedraw` — chỉ cần phần nhỏ của `HistoryRerenderInput` liên quan vẽ ảnh. */
@@ -275,7 +277,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
 
     const redrawnArt = new Map<string, ArtImage>();
-    const { rerender, discardRound } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia });
+    const { rerender, discardRound, openingDurationFor } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia });
     const context = `${HISTORY_QC_CONTEXT} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId,
@@ -309,7 +311,11 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       images: dedupeArtImages(images).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
       musicFiles: [...new Set(musicPlanFromEdl(edl, narration.seconds).map((segment) => segment.file))],
     };
-    const { assetId, releaseId } = await keepVideo({ videoId, file: revision.file, seconds: measured, problems, decision: revision.decision, qc, credits });
+    const repairedOpening = openingDurationFor(revision.file);
+    const repairedCues = repairedOpening === undefined ? undefined : narration.cues.map((cue) => ({
+      text: cue.text, start: cue.start + repairedOpening, end: cue.end + repairedOpening,
+    }));
+    const { assetId, releaseId } = await keepVideo({ videoId, file: revision.file, seconds: measured, problems, decision: revision.decision, qc, credits, repairedCues });
     if (assetId && revision.file === assembled.file) {
       const source: ManualSource = {
         version: 1, assetId, channel: "lich-su", seconds: narration.seconds,

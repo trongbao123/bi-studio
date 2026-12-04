@@ -99,7 +99,7 @@ export async function loadManualEditorVideo(videoId: number) {
   const { meta, ...summary } = video;
   const lease = meta?.manualEditLease;
   const leaseExpired = Boolean(lease && lease.expiresAt <= Date.now());
-  return { ...summary, assetId, source, draft: legacy && !legacy.obsolete ? legacy.draft : draft, leaseExpired, legacy };
+  return { ...summary, assetId, exportCaptions: meta?.exportCaptions, source, draft: legacy && !legacy.obsolete ? legacy.draft : draft, leaseExpired, legacy };
 }
 
 

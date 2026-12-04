@@ -1,3 +1,4 @@
+import { companionCard } from "./companion-card";
 import { backfillStatusText } from "@/lib/short-backfill";
 import type { CrewJob, Video, VideoMeta } from "@/db/schema";
 import { ttsUsed } from "./tts-used";
@@ -389,6 +390,7 @@ const countText = (c: { done: number; total: number }) => `${c.done}/${c.total} 
 
 /** Video dài / Short: có file thì xong; chưa có thì chạy theo bước Dựng video, kèm số cảnh đã dựng khi pipeline có đếm. */
 function outputCard(kind: "long" | "short", d: FlowData, videoStep: Base): CardView {
+  if (kind === "short" && d.video.meta?.companionShort) return companionCard(d.video, d.video.meta.companionShort);
   const file = d.video.files[kind === "long" ? "long.mp4" : "short.mp4"];
   const counts = d.video.progress?.steps.video?.[kind];
   const common = { id: kind, title: CARD_TITLES[kind], ai: null, chips: [], links: [] };
@@ -451,7 +453,7 @@ function buildIssues(d: FlowData): Issue[] {
   else if (v.status === "queued" && v.error) out.push({ tone: "info", text: `Đang chờ: ${v.error}`, card: "video" });
   if (finished && m && !isClip && !musicTitle(m.description)) out.push({ tone: "warn", text: "Chưa có nhạc nền", card: "video" });
   const pendingShort = backfillStatusText(v);
-  if (finished && d.series.makeShort && !v.files["short.mp4"]) out.push({ tone: "warn", text: pendingShort ? `Short: ${pendingShort.text}` : "Không có Short", card: "short" });
+  if (finished && !m?.companionShort && d.series.makeShort && !v.files["short.mp4"]) out.push({ tone: "warn", text: pendingShort ? `Short: ${pendingShort.text}` : "Không có Short", card: "short" });
   if (m && hasSeoMeta(m) && !isClip) {
     const total = totalScore(scoreMeta(m, d.series.title));
     if (total < SEO_TARGET) out.push({ tone: "warn", text: `Điểm SEO ${total} chưa đạt ${SEO_TARGET} — dùng Magic fill`, card: "seo" });

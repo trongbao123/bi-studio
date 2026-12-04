@@ -65,7 +65,7 @@ export type FilmEditorPatch = z.infer<typeof filmEditorPatchSchema>;
 
 const CHANNEL_MOOD_NOTE: Record<ChannelId, string> = {
   "lich-su": "Lịch sử: trầm, giấy cũ sepia, khói/mực; nhịp vừa; KHÔNG châm biếm, KHÔNG đùa cợt sự kiện.",
-  "chuyen-doi": "Chuyện đời: tĩnh, cảm xúc, ít chuyển động camera; để khoảng lặng cho lời kể, không dồn hiệu ứng.",
+  "chuyen-doi": "Chuyện đời: giữ khuôn hình tĩnh cho lời kể. Chia music theo chuyển biến tâm lý: calm (yên), tension (căng thẳng), elegy (mất mát), hope (nhẹ nhõm). Bỏ trống nhạc ở khoảng cần im lặng. Đặt SFX đúng lúc lời kể xác nhận có nguồn tiếng trong cảnh; không thêm tiếng chỉ để lấp nền.",
 };
 
 /** Liệt kê biên phong cách kênh từ `CHANNEL_STYLE` (không chép tay số liệu — đổi hằng số ở `channel-style.ts` thì prompt tự theo). */

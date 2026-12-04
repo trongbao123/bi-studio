@@ -12,7 +12,7 @@ import { CrewRecorder } from "./crew";
 import { runQcAndRevise } from "./crew/revision";
 import { duration, ffmpeg } from "./ffmpeg";
 import { historyAudioArgs } from "./history-audio";
-import { musicPlanFromEdl } from "./history-transitions";
+import { lifeMusicPlan } from "./life-score";
 import { drawImage } from "./images";
 import { makeLifeRerender } from "./life-revision";
 import { fitForRelease } from "./release";
@@ -86,15 +86,16 @@ type LifeMixInput = {
   seconds: number;
   out: string;
   sourceMusic?: string;
+  sourceMusicGain?: number;
   generatedSfx?: string;
   edl: Edl;
   manualMusic: boolean;
   manualEffects: boolean;
 };
 
-async function applyLifeMix({ body, voice, seconds, out, sourceMusic, generatedSfx, edl, manualMusic, manualEffects }: LifeMixInput): Promise<string> {
-  const music = manualMusic ? musicPlanFromEdl(edl, seconds) : [];
-  if (!manualMusic && sourceMusic) music.push({ file: sourceMusic, mood: "calm", start: 0, end: seconds, gain: LIFE_MUSIC_GAIN });
+async function applyLifeMix({ body, voice, seconds, out, sourceMusic, sourceMusicGain, generatedSfx, edl, manualMusic, manualEffects }: LifeMixInput): Promise<string> {
+  const recordedScore = sourceMusic ? [{ file: sourceMusic, start: 0, end: seconds, gain: sourceMusicGain ?? LIFE_MUSIC_GAIN }] : [];
+  const music = manualMusic ? lifeMusicPlan(edl.music, seconds) : recordedScore;
   await ffmpeg(historyAudioArgs({
     voice, video: body, shots: [], seconds, out, music, drums: [], shouts: [],
     generatedSfx: manualEffects ? undefined : generatedSfx,
@@ -163,7 +164,7 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
   const manualEffects = manifest.manualEffects || effectsChanged;
   if (musicChanged || effectsChanged) {
     body = await applyLifeMix({
-      body, voice, seconds: source.seconds, out: path.join(dir, "manual-body-mix.mp4"), sourceMusic: music,
+      body, voice, seconds: source.seconds, out: path.join(dir, "manual-body-mix.mp4"), sourceMusic: music, sourceMusicGain: manifest.baseMusicGain,
       generatedSfx, edl, manualMusic, manualEffects,
     });
   }

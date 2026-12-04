@@ -26,7 +26,8 @@ const band = (age: number) => (age >= 50 ? "old" : age >= 28 ? "mid" : "young");
  */
 export type VoiceTable = Record<Gender, Record<"old" | "mid" | "young", readonly string[]>>;
 
-export function castVoices(s: Pick<Script, "narrator" | "characters" | "turns">, table: VoiceTable = VOICES): Record<string, string> {
+/** Phân giọng theo nhân vật, dành riêng preset chủ kênh chọn cho người dẫn. */
+export function castVoices(s: Pick<Script, "narrator" | "characters" | "turns">, table: VoiceTable = VOICES, narratorPreset?: string): Record<string, string> {
   const used = new Set<string>();
   let narrator = "";
   const pick = (g: Gender, age: number) => {
@@ -36,7 +37,9 @@ export function castVoices(s: Pick<Script, "narrator" | "characters" | "turns">,
     used.add(v);
     return v;
   };
-  const cast: Record<string, string> = { [NARRATOR]: (narrator = pick(s.narrator.gender, s.narrator.age)) };
+  narrator = narratorPreset ?? pick(s.narrator.gender, s.narrator.age);
+  used.add(narrator);
+  const cast: Record<string, string> = { [NARRATOR]: narrator };
   const lines = (n: string) => s.turns.filter((t) => t.speaker === n).length;
   for (const c of [...s.characters].sort((a, b) => lines(b.name) - lines(a.name))) cast[c.name] = pick(c.gender, c.age);
   return cast;
@@ -87,6 +90,16 @@ const scriptSchema = z.object({
   characters: z.array(z.object({ name: z.string(), gender: z.enum(["male", "female"]), age: z.number() })),
   turns: z.array(z.object({ speaker: z.string(), style: z.string(), text: z.string() })),
 });
+
+/** Cache đọc lại phải đúng schema và giữ nội dung chương hiện tại. */
+export function cachedVoiceScript(stored: string, source: string): Script | null {
+  try {
+    const script = scriptSchema.parse(JSON.parse(stored));
+    return script.turns.length && faithful(source, script.turns) ? script : null;
+  } catch {
+    return null;
+  }
+}
 
 const TAGS = "<sigh> <sob> <cry> <breath> <exhales> <gasp> <whispers> <short pause> <long pause> <chuckle> <whimper>";
 /**
@@ -187,7 +200,7 @@ async function directPart(content: string, known: Person[]): Promise<Script | nu
     prompt: `Chia ${known.length ? "đoạn truyện" : "truyện"} dưới đây thành các LƯỢT ĐỌC theo đúng thứ tự, phủ TOÀN BỘ văn bản, KHÔNG sửa, KHÔNG bỏ, KHÔNG thêm chữ nào của truyện.
 - speaker: "${NARRATOR}" cho lời kể của nhân vật "tôi" (kể cả khi "tôi" nói thoại); tên nhân vật cho lời thoại của nhân vật đó (chỉ phần trong lời thoại; phần dẫn "– Khoa nói" vẫn thuộc ${NARRATOR}).
 - style: tiếng Anh ≤ 8 từ, cảm xúc + nhịp của lượt đó (vd "speaking slowly, holding back tears", "cold, dismissive, impatient", "warm, gentle, very slow", "trembling, choked up"). Người kể là người già từng trải: nhịp kể tự nhiên, cảm xúc rõ (nghẹn, run, uất, nhẹ nhõm…) đổi theo từng đoạn, KHÔNG đều đều.
-- text: nguyên văn đoạn đó; được CHÈN thẻ hơi thở bằng tiếng Anh trong ngoặc nhọn ở chỗ thật sự xúc động (tối đa 1 thẻ / 2–3 câu): ${TAGS}. Không thẻ nào khác.
+- text: nguyên văn đoạn đó; được CHÈN thẻ hơi thở bằng tiếng Anh trong ngoặc nhọn ở chỗ thật sự xúc động (tối đa 1 thẻ / 2–3 câu): ${TAGS}. Dùng <long pause> sau một phát hiện, mất mát hoặc trước khi nhân vật đáp lại ở cao trào. Không thẻ nào khác.
 - Lượt người kể dài tối đa ~6 câu; đổi cảm xúc thì tách lượt mới.
 - narrator: giới tính + tuổi của "tôi". characters: mọi nhân vật có lời thoại (tên đúng như speaker), giới tính, tuổi ước lượng.${
       known.length ? `\n- Đây là một đoạn giữa truyện. Nhân vật đã xuất hiện ở các đoạn trước — người nào nói lại thì dùng ĐÚNG tên này làm speaker: ${known.map((c) => `${c.name} (${c.gender}, ${c.age})`).join(", ")}.` : ""

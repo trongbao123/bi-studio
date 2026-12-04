@@ -17,6 +17,7 @@ import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { buildHistoryVideo } from "./history-script";
 import { dedupeArtImages } from "./history-meta";
 import { lifeMusicCredit } from "./render";
+import { lifeMusicPlan } from "./life-score";
 import { musicPlanFromEdl } from "./history-transitions";
 import { duration } from "./ffmpeg";
 import { snapshotHistoryInput } from "./manual-history-input";
@@ -122,7 +123,7 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
     musicFiles: [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))],
   } : undefined;
   const tracks = rendered.kind === "chuyen-doi" && rendered.snapshot.manifest.manualMusic
-    ? [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))]
+    ? [...new Set(lifeMusicPlan(rendered.edl.music, source.seconds).map(({ file }) => file))]
     : [];
   const lifeCredit = lifeMusicCredit(tracks);
   const description = saved.meta?.description;

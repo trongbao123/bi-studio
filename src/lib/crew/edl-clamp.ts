@@ -151,10 +151,10 @@ export function clampEdlShots({ rawShots, shots, base, style, fixes, patchedIds 
   return limitNonCutPerMinute(clampedShots, shots, style, fixes, patchedIds);
 }
 
-/** Mood nhạc kênh cho phép — dùng để kẹp `music[].mood` AI trả về; chuyện đời tĩnh/cảm xúc nên chỉ 2 mood dịu. */
+/** Mood nhạc kênh cho phép — dùng để kẹp `music[].mood` AI trả về. */
 const MUSIC_MOODS_BY_CHANNEL: Record<ChannelId, readonly string[]> = {
   "lich-su": Object.keys(HISTORY_MUSIC_MOODS),
-  "chuyen-doi": ["calm", "elegy"],
+  "chuyen-doi": ["calm", "elegy", "tension", "hope"],
 };
 
 const DEFAULT_MUSIC_SEGMENT_GAIN = 0.3;

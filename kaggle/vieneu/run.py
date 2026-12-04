@@ -132,7 +132,7 @@ def main() -> None:
     import tts_vieneu as base
 
     tts = base.load_model(device, os.cpu_count() or 0)
-    voice = base.voice_id(list(tts.list_preset_voices()), jobs["voice"])
+    presets = list(tts.list_preset_voices())
     log(f"Nạp model {device}: {time.time() - t0:.1f}s")
 
     results = {"device": device, "voice": jobs["voice"], "load_s": round(time.time() - t0, 1), "items": []}
@@ -140,6 +140,7 @@ def main() -> None:
         started = time.time()
         i = item["i"]
         try:
+            voice = base.voice_id(presets, item.get("voice", jobs["voice"]))
             audio, retries = base.speak_text(tts, voice, item["text"])
             out = to_24k_mono(audio)
             partial = os.path.join(WORK, f"tts-{i:03d}.tmp.wav")

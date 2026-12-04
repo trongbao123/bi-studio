@@ -1,4 +1,5 @@
 "use client";
+// clean-scan-allow: file-length — legacy panel collection; YouTube publication links now live in publication-links.tsx.
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -7,6 +8,7 @@ import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, setTaskAiAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
 import { BrandIcon } from "@/components/brand-icons";
+import { PublicationLinks, Row } from "./publication-links";
 import { SmartLink } from "./smart-link";
 import { YtStats } from "@/components/yt-stats";
 import { FIXED_TAG_SCORES } from "@/lib/youtube-tags";
@@ -118,14 +120,7 @@ function ScoredSec({ title, seo, children }: { title: string; seo: SeoScore; chi
   );
 }
 
-function Row({ k, v }: { k: string; v: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-6 border-b border-dashed border-border/70 py-2.5 text-[13px] last:border-b-0 last:pb-0 first:pt-0">
-      <span className="shrink-0 text-muted">{k}</span>
-      <span className="min-w-0 break-words text-right font-medium text-zinc-100">{v}</span>
-    </div>
-  );
-}
+
 
 const Code = ({ children }: { children: ReactNode }) => (
   <div className="whitespace-pre-wrap break-words rounded-xl border border-border bg-[#0e0e12] px-4 py-3 text-[13px] leading-relaxed text-zinc-300">
@@ -1098,11 +1093,6 @@ function Youtube({ data, tab }: PanelProps) {
   // Thumbnail đang chạy trên YouTube (đồng bộ về, kể cả đổi tay trong Studio) — không có mới dùng ảnh app dựng.
   const thumb = m?.yt?.thumb ?? v.files["thumbnail.jpg"];
   const hasShort = Boolean(v.files["short.mp4"]);
-  const link = (id: string) => (
-    <a href={`https://youtu.be/${id}`} target="_blank" className="text-sky-400 underline">
-      youtu.be/{id}
-    </a>
-  );
   return (
     <>
       <div className="mb-5 overflow-hidden rounded-xl border border-border">
@@ -1179,9 +1169,7 @@ function Youtube({ data, tab }: PanelProps) {
           />
         )}
         <Row k="Video dài" v={v.publishAt ? formatSlot(v.publishAt) : "—"} />
-        <Row k="Short" v={hasShort && v.publishAt ? formatSlot(new Date(Date.parse(v.publishAt) + 2 * 3600_000).toISOString()) : "không có Short"} />
-        {v.youtubeVideoId && <Row k="Link video" v={link(v.youtubeVideoId)} />}
-        {v.youtubeShortId && <Row k="Link Short" v={link(v.youtubeShortId)} />}
+        <PublicationLinks video={v} />
         {!v.youtubeVideoId && v.youtubeUrl && (
           <Row
             k="Link"

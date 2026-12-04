@@ -1,5 +1,7 @@
 // File giọng đọc cache theo SỐ THỨ TỰ đoạn (tts-<giọng>-<i>.wav) — văn bản đổi (vd bỏ câu đọc tên chương) thì ranh giới đoạn xê dịch
 // mà file cũ vẫn được dùng → audio cũ, phụ đề/cảnh tính theo chữ mới, lệch cả video. Ghi kèm văn bản đã đọc để phát hiện.
+import { createHash } from "node:crypto";
+import type { SpeechTurn } from "./tts";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { packChunks, sentences } from "./text";
@@ -32,4 +34,11 @@ export async function dropStaleTts(wav: string, derived: string[], text: string)
   const said = await readFile(mark(wav), "utf8").catch(() => null);
   if (said === null || said === text) return;
   await Promise.all([wav, ...derived, mark(wav)].map((f) => rm(f, { force: true })));
+}
+
+
+/** Tên cache chung cho một lượt thoại với giọng và chỉ dẫn tương ứng. */
+export function castChunkFile(dir: string, group: SpeechTurn[], index: number): string {
+  const key = createHash("sha1").update(JSON.stringify(group)).digest("hex").slice(0, 10);
+  return path.join(dir, `tts-cast-${String(index).padStart(3, "0")}-${key}.wav`);
 }

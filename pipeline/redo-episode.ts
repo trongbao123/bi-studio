@@ -1,3 +1,4 @@
+import { companionUploads } from "@/lib/companion-schedule";
 // Dựng lại 1 tập CHƯA công chiếu theo cách mới (mở đầu cao trào, 3 thumbnail vidIQ): xoá bản trên YouTube (video + Short),
 // đánh dấu row cũ hỏng để các chương được ghép lại, rồi ghép tập mới và đăng theo lịch. CLI: render.ts "redo:<videoId>[:<ISO lịch>]".
 import { eq } from "drizzle-orm";
@@ -22,7 +23,7 @@ export async function redoEpisode(videoId: number, publishAt?: Date, full = fals
   const auth = await getYoutubeAuth(await channelOfVideo(videoId));
   if (!auth) throw new Error("Chưa kết nối YouTube.");
   const token = await accessToken(auth.refreshToken);
-  for (const id of [v.youtubeVideoId, v.youtubeShortId]) if (id) await deleteYoutube(id, token);
+  for (const id of [v.youtubeVideoId, ...companionUploads(v.meta, v.youtubeShortId).map((clip) => clip.id)]) if (id) await deleteYoutube(id, token);
   await db()
     .update(videos)
     .set({ status: "failed", error: "Dựng lại theo cách mới", youtubeVideoId: null, youtubeUrl: null, youtubeShortId: null, publishAt: null, updatedAt: new Date() })

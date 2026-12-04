@@ -1,11 +1,11 @@
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
-import { publishReviewedShort } from "./short-publication";
+import { companionMeta, publishCompanionShort, queueCompanion } from "./companion-short";
 import { addToSeriesPlaylist, playlistUrl } from "./playlist";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
@@ -19,6 +19,8 @@ import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./
 import { scoreThumbnail } from "./vidiq";
 
 /** publishAt = null: đăng công khai ngay. */
+export class YoutubeUploadNotStarted extends Error {}
+
 export type Upload = { file: string; title: string; description: string; tags: string[]; publishAt: Date | null };
 
 /** Ghi vai channel-manager vào crew_jobs (spec §6) — một bản dùng chung cho mọi bộ truyện gọi `publishToYoutube`. */
@@ -49,7 +51,7 @@ export async function uploadVideo(token: string, u: Upload) {
   });
   if (init.ok) await recordYoutubeUnits("videoUpload");
   const location = init.headers.get("location");
-  if (!init.ok || !location) throw new Error(`YouTube từ chối upload: ${init.status} ${(await init.text()).slice(0, 300)}`);
+  if (!init.ok || !location) throw new YoutubeUploadNotStarted(`YouTube từ chối upload: ${init.status} ${(await init.text()).slice(0, 300)}`);
   const res = await fetch(location, {
     method: "PUT",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "video/mp4", "Content-Length": String(size) },
@@ -132,7 +134,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
   const track = new Tracker(videoId, v.progress);
-  track.start("youtube", { long: 1, ...(files.short ? { short: 1 } : {}) });
+  track.start("youtube", { long: 1 });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
   try {
     if (files.longAssetId !== v.assets["long.mp4"] || !passesPublicationReview({
@@ -153,7 +155,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
     const tags = cleanTags(meta.tags, isLifeStory(ser));
     const id = await uploadVideo(token, { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt });
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
-    await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt }).where(eq(videos.id, videoId));
+    await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt, meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) }).where(eq(videos.id, videoId));
     track.tick("youtube", "long", `Video dài: youtu.be/${id}`);
 
     // Video chương tự vào danh sách phát của bộ truyện (bản gộp 5 chương cũ thì không — tránh lặp nội dung; tập ngày thì có).
@@ -169,7 +171,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
     if (files.thumbs && files.thumbs.length > 1) {
       const picked = await chooseThumbnail(videoId, id, meta.title, files.thumbs, track);
       thumbToSet = picked.file;
-      await db().update(videos).set({ meta: { ...meta, thumbScores: picked.scores } }).where(eq(videos.id, videoId));
+      await db().update(videos).set({ meta: sql`jsonb_set(${videos.meta}, '{thumbScores}', ${JSON.stringify(picked.scores)}::jsonb)` }).where(eq(videos.id, videoId));
     }
     if (thumbToSet) {
       await setThumbnail(token, id, thumbToSet).then(
@@ -178,20 +180,13 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
       );
     }
 
-    if (files.short && !v.youtubeShortId) {
-      try {
-        const shortId = await publishReviewedShort({
-          videoId, assetId: v.assets["short.mp4"], channel, title: meta.shortTitle, script: meta.shortScript ?? "",
-          upload: (file) => uploadVideo(token, {
-            file, title: noAngle(meta.shortTitle), description: noAngle(meta.shortDescription), tags,
-            publishAt: new Date(publishAt.getTime() + 2 * 3600_000),
-          }),
-        });
-        await db().update(videos).set({ youtubeShortId: shortId }).where(eq(videos.id, videoId));
-        track.tick("youtube", "short", `Short: youtu.be/${shortId}`);
-      } catch (error) {
-        track.warn("youtube", `Giữ lại Short: ${error instanceof Error ? error.message : error}`);
-      }
+    try {
+      const shorts = await publishCompanionShort(videoId);
+      if (shorts.total) track.total("youtube", "short", shorts.total);
+      for (const shortId of shorts.youtubeIds) track.tick("youtube", "short", `Short: youtu.be/${shortId}`);
+      if (shorts.warning) track.warn("youtube", shorts.warning);
+    } catch (error) {
+      track.warn("youtube", `Giữ lại Short: ${error instanceof Error ? error.message : error}`);
     }
 
     track.finish("youtube");

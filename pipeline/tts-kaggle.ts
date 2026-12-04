@@ -7,7 +7,9 @@ import path from "node:path";
 import { duration } from "./ffmpeg";
 import { gpuMinutes } from "./i2v-plan";
 import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, recordGpuUsage, waitKernel } from "./kaggle";
-import { markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
+import type { SpeechTurn } from "./tts";
+import { VIENEU_PREFIX } from "./tts-vieneu";
+import { castChunkFile, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
 import { effectiveCues } from "./narration";
 import type { Cue } from "./text";
 import type { Narration } from "./render";
@@ -76,11 +78,12 @@ export type KaggleTtsRequest = {
   /** Tên giọng VieNeu (vd "Đức Trí"). */
   narrator: string;
   gpu: boolean;
+  groups?: SpeechTurn[][];
   /** WhisperX căn mốc phụ đề theo giọng thật, chạy chung kernel TTS (không tốn kernel GPU mới); mặc định false. */
   align?: boolean;
 };
 
-type Chunk = { index: number; text: string; file: string };
+type Chunk = { narrator?: string; index: number; text: string; file: string };
 
 /** Ước phút GPU của một lượt (giây âm thanh ÷ hệ số đo được + nạp model), làm tròn lên. */
 export function estimateGpuMinutes(chars: number): number {
@@ -112,11 +115,15 @@ export const remoteChunkName = (index: number) => `tts-${String(index).padStart(
 
 const exists = (file: string) => access(file).then(() => true, () => false);
 
-const fingerprintOf = (narrator: string, chunks: Chunk[]) => createHash("sha1").update(JSON.stringify([narrator, chunks.map((c) => [c.index, c.text])])).digest("hex");
+const fingerprintOf = (narrator: string, chunks: Chunk[]) => createHash("sha1").update(JSON.stringify([narrator, chunks.map((c) => [c.index, c.text, c.narrator, path.basename(c.file)])])).digest("hex");
 
 /** Các đoạn của `text` mà narrate() sẽ đọc, kèm tên file cache đúng như narrate() đặt. */
-export const chunksOf = (o: Pick<KaggleTtsRequest, "text" | "dir" | "voice">): Chunk[] =>
-  ttsChunks(o.text).map((sentenceList, index) => ({ index, text: sentenceList.join(" "), file: ttsChunkFile(o.dir, o.voice, index) }));
+export function chunksOf(o: Pick<KaggleTtsRequest, "text" | "dir" | "voice" | "groups">): Chunk[] {
+  if (o.groups) return o.groups.map((group, index) => ({
+    index, narrator: group[0].voice.slice(VIENEU_PREFIX.length), text: group.map((turn) => turn.text).join(" "), file: castChunkFile(o.dir, group, index),
+  }));
+  return ttsChunks(o.text).map((sentenceList, index) => ({ index, text: sentenceList.join(" "), file: ttsChunkFile(o.dir, o.voice, index) }));
+}
 
 /** Đoạn đã có file giọng dùng được: có wav và (chưa có dấu văn bản, hoặc dấu khớp) — cùng luật với dropStaleTts. */
 async function isCached(chunk: Chunk): Promise<boolean> {
@@ -180,7 +187,7 @@ export async function startKaggleTts(o: KaggleTtsRequest): Promise<KaggleTtsSess
     datasetSlug = `mts-tts-data-${stamp.toString(36)}`;
     const kernelSlug = `mts-tts-run-${stamp.toString(36)}`;
     const jobsFile = path.join(o.dir, `kaggle-tts-jobs-${stamp}.json`);
-    await writeFile(jobsFile, JSON.stringify({ device: o.gpu ? "cuda" : "cpu", voice: o.narrator, align: o.align && missing.length === all.length, alignment_voice: o.voice, items: missing.map((c) => ({ i: c.index, text: c.text })) }));
+    await writeFile(jobsFile, JSON.stringify({ device: o.gpu ? "cuda" : "cpu", voice: o.narrator, align: o.align && missing.length === all.length, alignment_voice: o.voice, items: missing.map((c) => ({ i: c.index, text: c.text, voice: c.narrator })) }));
     console.log(`● TTS Kaggle ${o.gpu ? "GPU" : "CPU"}: đẩy ${missing.length}/${all.length} đoạn (${chars} ký tự)`);
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }, { name: "tts_vieneu.py", path: WORKER_SCRIPT }] });
     const timeoutMinutes = kernelTimeoutMinutes(chars, o.gpu);

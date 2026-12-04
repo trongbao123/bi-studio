@@ -1,3 +1,4 @@
+import { companionUploads } from "@/lib/companion-schedule";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 // Thay bản đã hẹn giờ trên YouTube bằng bản render mới (vd thêm nhạc) — CHỈ khi video CHƯA công chiếu (chưa có view).
@@ -46,7 +47,7 @@ export async function replaceOnYoutube(videoId: number) {
   const auth = await getYoutubeAuth(await channelOfVideo(videoId));
   if (!auth) throw new Error("Chưa kết nối YouTube.");
   const token = await accessToken(auth.refreshToken);
-  for (const id of [v.youtubeVideoId, v.youtubeShortId]) {
+  for (const id of [v.youtubeVideoId, ...companionUploads(v.meta, v.youtubeShortId).map((clip) => clip.id)]) {
     if (!id) continue;
     const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok && res.status !== 404) throw new Error(`Xoá ${id} lỗi: ${res.status} ${(await res.text()).slice(0, 200)}`);

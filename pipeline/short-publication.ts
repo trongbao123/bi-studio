@@ -13,17 +13,20 @@ import { qcKeptProblems } from "./crew/qc-outcome";
 import { duration } from "./ffmpeg";
 import { downloadReleaseAsset } from "./release";
 
+export class ShortReviewHeld extends Error {}
+
 interface ShortPublication {
   videoId: number;
   assetId?: number;
   channel: string;
   title: string;
   script: string;
+  companion?: { index: number; sourceAssetId: number; claim: string };
   upload: (reviewedFile: string) => Promise<string>;
 }
 
 /** Inspect and upload the same immutable vertical export, independently of the episode's QC. */
-export async function publishReviewedShort({ videoId, assetId, channel, title, script, upload }: ShortPublication): Promise<string> {
+export async function publishReviewedShort({ videoId, assetId, channel, title, script, companion, upload }: ShortPublication): Promise<string> {
   if (!assetId) throw new Error("Short chưa có bản xuất trong kho để QC.");
   const stage = await mkdtemp(path.join(tmpdir(), `qc-short-${videoId}-`));
   try {
@@ -37,13 +40,20 @@ export async function publishReviewedShort({ videoId, assetId, channel, title, s
       policy: await publishPolicy(reviewChannel), thresholds,
     });
     const qc = bindExportQc({ qc: videoQcFromRevision(revision), assetId, timing: { kind: "export" } });
+    const assetName = companion ? `short-${companion.index + 1}.mp4` : "short.mp4";
+    const qcKey = companion ? `companionQc${companion.index + 1}` : "shortQc";
+    const qcJson = JSON.stringify(qc);
     const [saved] = await db().update(videos)
-      .set({ meta: sql`jsonb_set(${videos.meta}, '{shortQc}', ${JSON.stringify(qc)}::jsonb)` })
-      .where(and(eq(videos.id, videoId), isNull(videos.youtubeShortId), sql`${videos.assets}->>'short.mp4' = ${String(assetId)}`))
+      .set({ meta: sql`${videos.meta} || jsonb_build_object(${qcKey}::text, ${qcJson}::jsonb)` })
+      .where(and(eq(videos.id, videoId), sql`${videos.assets}->>${assetName} = ${String(assetId)}`,
+        companion ? sql`${videos.assets}->>'long.mp4' = ${String(companion.sourceAssetId)}
+          AND ${videos.meta}->'companionShort'->>'claim' = ${companion.claim}
+          AND ${videos.meta}->'companionShort'->'clips'->${companion.index}::int->>'status' = 'queued'`
+          : isNull(videos.youtubeShortId)))
       .returning({ id: videos.id });
     if (!saved) throw new Error("Short đã đăng hoặc bản xuất đã thay đổi trong lúc QC.");
     if (!passesPublicationReview({ qc, assetId, passScore: thresholds.pass })) {
-      throw new Error(qcKeptProblems(revision).join("\n") || PUBLICATION_REVIEW_REQUIRED);
+      throw new ShortReviewHeld(qcKeptProblems(revision).join("\n") || PUBLICATION_REVIEW_REQUIRED);
     }
     return await upload(file);
   } finally {

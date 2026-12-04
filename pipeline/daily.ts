@@ -460,8 +460,10 @@ export async function runDaily(maintenanceOnly = false) {
   }
   // Tập dựng xong lên YouTube ở chế độ riêng tư + lịch; xếp lại lịch xoay vòng các bộ (mỗi ngày một bộ). Lỗi không làm hỏng job.
   await import("./schedule").then((x) => x.rotateSchedule()).catch((e) => console.warn("⚠ Xếp lịch xoay vòng lỗi:", e instanceof Error ? e.message : e));
-  // Chủ kênh 18/11/2026: NGƯNG Short (lên view nhanh nhưng ăn hết view video dài) — không bù Short, không cắt cảnh làm Short.
-  // Bật lại: gọi lại short-backfill.backfillEpisodeShorts() và clips.makeSceneClips() ở đây + bật makeShort của bộ truyện.
+  if (!maintenanceOnly && !(await automaticAiPaused())) {
+    await import("./companion-short").then(({ resumeCompanionShorts }) => resumeCompanionShorts())
+      .catch((error) => failures.push(`Short: ${error instanceof Error ? error.message : error}`));
+  }
   if (!maintenanceOnly && !(await automaticAiPaused())) await warmSfxRelease().catch((e) => console.warn("⚠ Producer: kho hiệu ứng:", e instanceof Error ? e.message : e));
   if (!maintenanceOnly) await chainNextRun();
   if (failures.length) {

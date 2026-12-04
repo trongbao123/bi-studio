@@ -115,6 +115,18 @@ export type VideoMeta = {
   yt?: { thumb: string | null; privacy: string | null };
   /** Tập ngày: lời đọc Short + dữ liệu đi kèm, giữ lại để bù Short sau nếu lúc dựng tập bị bỏ qua. */
   shortScript?: string;
+  exportCaptions?: { assetId: number; cues: { start: number; end: number; text: string }[] };
+  companionShort?: {
+    tags?: string[];
+    sourceAssetId: number; youtubeId: string; claim?: string; startedAt?: string; retryAt?: string; error?: string;
+    status: "queued" | "preparing" | "published" | "held" | "reconcile";
+    clips?: {
+      start: number; end: number; title: string; cues: { start: number; end: number; text: string }[];
+      status: "queued" | "uploading" | "published" | "held" | "reconcile";
+      assetId?: number; youtubeId?: string; error?: string;
+      facebookReel?: { status: "queued" | "reconcile" | "scheduled"; id?: string; error?: string };
+    }[];
+  };
   thumbnailText?: string;
   /** Tập ngày: điểm vidIQ của 3 thumbnail (a cận mặt, b đối đầu, c bùng nổ; null = không chấm được) và phương án đã đặt lên YouTube. */
   thumbScores?: { a?: number | null; b?: number | null; c?: number | null; chosen: "a" | "b" | "c" };

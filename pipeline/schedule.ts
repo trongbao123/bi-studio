@@ -1,3 +1,4 @@
+import { companionPublishAt, companionUploads } from "@/lib/companion-schedule";
 import { and, eq as eqOp, gte, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series as seriesT, videos } from "@/db/schema";
@@ -52,7 +53,9 @@ export async function rescheduleToPublishHour() {
     used.add(day);
     if (r.at!.getTime() === at.getTime()) continue;
     if (r.yt) await updateYoutubePublishAt(r.yt, at);
-    if (r.short) await updateYoutubePublishAt(r.short, new Date(at.getTime() + 2 * 3600_000)).catch((e) => console.warn(`  Short #${r.id}:`, e instanceof Error ? e.message : e));
+    for (const clip of companionUploads(r.meta, r.short)) {
+      await updateYoutubePublishAt(clip.id, companionPublishAt(at, clip.index, new Date()));
+    }
     await db().update(videos).set({ publishAt: at }).where(eq(videos.id, r.id));
     console.log(`  #${r.id} → ${at.toISOString()}`);
   }
@@ -66,7 +69,9 @@ export async function setPublishAt(videoId: number, at: Date) {
   await loadSecrets(true);
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (v.youtubeVideoId) await updateYoutubePublishAt(v.youtubeVideoId, at);
-  if (v.youtubeShortId) await updateYoutubePublishAt(v.youtubeShortId, new Date(at.getTime() + 2 * 3600_000)).catch(() => {});
+  for (const clip of companionUploads(v.meta, v.youtubeShortId)) {
+    await updateYoutubePublishAt(clip.id, companionPublishAt(at, clip.index, new Date()));
+  }
   await db().update(videos).set({ publishAt: at }).where(eq(videos.id, videoId));
   console.log(`  #${videoId} → ${at.toISOString()}`);
 }
@@ -87,7 +92,7 @@ export async function holdEpisodes(ids: number[]) {
       console.log(`  #${id} đã công chiếu — bỏ qua`);
       continue;
     }
-    for (const yt of [v.youtubeVideoId, v.youtubeShortId]) if (yt) await holdYoutubeVideo(yt);
+    for (const yt of [v.youtubeVideoId, ...companionUploads(v.meta, v.youtubeShortId).map((clip) => clip.id)]) if (yt) await holdYoutubeVideo(yt);
     await db()
       .update(videos)
       .set({ publishAt: null, status: "failed", error: "Giữ lại (riêng tư): chưa đạt chuẩn — chờ dựng lại có đoạn mở đầu + nhịp mới", updatedAt: new Date() })
@@ -150,7 +155,9 @@ async function rotateChannel(channel: string, now: Date) {
     const at = plan.get(e.id)!;
     if (at.getTime() === e.at!.getTime()) continue;
     if (e.yt) await updateYoutubePublishAt(e.yt, at);
-    if (e.short) await updateYoutubePublishAt(e.short, new Date(at.getTime() + 2 * 3600_000)).catch((err) => console.warn(`  Short #${e.id}:`, err instanceof Error ? err.message : err));
+    for (const clip of companionUploads(e.meta, e.short)) {
+      await updateYoutubePublishAt(clip.id, companionPublishAt(at, clip.index, new Date()));
+    }
     await db().update(videos).set({ publishAt: at }).where(eq(videos.id, e.id));
     console.log(`  🔁 [${channel}] tập #${e.id} (bộ #${e.meta!.compilation!.seriesId}, tập ${e.meta!.compilation!.episodeNo ?? "?"}) → ${at.toISOString()}`);
   }

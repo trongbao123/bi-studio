@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SFX_TYPES, type SfxType } from "@/lib/crew/channel-style";
 import type { EdlSfxEvent } from "@/lib/crew/edl";
+import { EFFECT_SOURCE } from "./history-audio";
 import { duration, ffmpeg, once } from "./ffmpeg";
 import { gpuQuota } from "./kaggle";
 import { queueSfxGeneration, runSfxQueue, sfxCacheFile, sfxCacheKey } from "./sfx-library";
@@ -96,29 +97,30 @@ async function downloadAsset(repo: string, dir: string, type: SfxType): Promise<
   }
 }
 
-type MixSfxTrack = { dir: string; events: readonly EdlSfxEvent[]; seconds: number };
-type GeneratedSfx = { file: string; event: EdlSfxEvent };
+type MixSfxTrack = { dir: string; events: readonly EdlSfxEvent[]; seconds: number; synthesizeMissing?: boolean };
+type GeneratedSfx = { file?: string; event: EdlSfxEvent };
 type SfxTrack = { file: string; covered: ReadonlySet<EdlSfxEvent> };
 
 /** Mix available generated sounds only. The caller keeps its normal audio when the release or ffmpeg is unavailable. */
-export async function generatedSfxTrack({ dir, events, seconds }: MixSfxTrack): Promise<SfxTrack | null> {
+export async function generatedSfxTrack({ dir, events, seconds, synthesizeMissing = false }: MixSfxTrack): Promise<SfxTrack | null> {
   const repo = releaseRepo();
-  if (!repo || !events.length) return null;
+  if (!events.length || (!repo && !synthesizeMissing)) return null;
   try {
     const cacheDir = path.join(dir, "sfx-library");
     await mkdir(cacheDir, { recursive: true });
     const types = [...new Set(events.map((event) => event.type))];
-    const assets = new Map(await Promise.all(types.map(async (type) => [type, await downloadAsset(repo, cacheDir, type)] as const)));
+    const assets = new Map(await Promise.all(types.map(async (type) => [type, repo ? await downloadAsset(repo, cacheDir, type) : null] as const)));
     const available: GeneratedSfx[] = [];
     for (const event of events) {
       const file = assets.get(event.type);
       if (file) available.push({ file, event });
+      else if (synthesizeMissing) available.push({ event });
     }
     if (!available.length) return null;
 
     const key = createHash("sha256").update(JSON.stringify({ available, seconds })).digest("hex");
     const file = path.join(cacheDir, `mix-${key}.wav`);
-    const inputs = available.flatMap(({ file }) => ["-i", file]);
+    const inputs = available.flatMap(({ file, event }, index) => file ? ["-i", file] : ["-f", "lavfi", "-i", EFFECT_SOURCE[event.type](index)]);
     const filters = available.map(({ event }, index) =>
       `[${index}:a]atrim=duration=${event.duration},asetpts=PTS-STARTPTS,aformat=sample_rates=${OUTPUT_SAMPLE_RATE}:channel_layouts=stereo,adelay=${Math.round(event.at * MS_PER_SECOND)}:all=1,volume=${event.gain}[s${index}]`);
     const tracks = available.map((_, index) => `[s${index}]`).join("");
@@ -126,6 +128,7 @@ export async function generatedSfxTrack({ dir, events, seconds }: MixSfxTrack): 
     await once(file, (output) => ffmpeg([...inputs, "-filter_complex", [...filters, mix].join(";"), "-map", "[mix]", "-t", String(seconds), output]));
     return { file, covered: new Set(available.map(({ event }) => event)) };
   } catch (error) {
+    if (synthesizeMissing) throw error;
     console.warn(`⚠ AudioLDM2: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }

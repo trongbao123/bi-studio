@@ -214,18 +214,6 @@ export async function renderShort(o: ShortInput): Promise<string> {
   return video.out;
 }
 
-/** Short lúc dựng tập; lỗi/hết quota thì bỏ Short (tập vẫn lên, Short được bù sau bởi backfillEpisodeShorts). */
-async function makeShort(o: EpisodeInput, m: z.infer<typeof episodeSchema>, music: string | null) {
-  // Bộ truyện tắt Short (chủ kênh ngưng Short 18/11/2026) → không dựng, không tốn giọng/ảnh.
-  if (!o.s.makeShort) return null;
-  try {
-    return await renderShort({ dir: o.dir, voice: o.s.ttsVoice, script: m.shortScript, characterLook: m.characterLook, hook: m.thumbnailText, music, heroRef: o.heroRef });
-  } catch (e) {
-    console.warn(`⚠ Bỏ qua Short${e instanceof QuotaExhaustedError ? " (hết quota)" : ""} — sẽ bù ở lượt daily sau:`, e instanceof Error ? e.message : e);
-    return null;
-  }
-}
-
 export type ThumbVariant = { id: ThumbId; file: string };
 
 /**
@@ -312,7 +300,5 @@ export async function buildEpisodeContent(o: EpisodeInput) {
   console.log("● Thumbnail (3 phương án)");
   const thumbs = await makeThumbnails(o, m);
   const thumb = (thumbs.find((t) => t.id === DEFAULT_THUMB) ?? thumbs[0])?.file ?? null;
-  console.log("● Short");
-  const short = await makeShort(o, m, music);
-  return { meta, thumb, thumbs, short, coldOpen };
+  return { meta, thumb, thumbs, short: null, coldOpen };
 }

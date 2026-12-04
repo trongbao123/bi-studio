@@ -51,12 +51,12 @@ export const LIFE_OPENINGS = [
   // 28/11/2026: bỏ kiểu "TỰ GIỚI THIỆU: 'Tôi năm nay … tuổi'" — video mở như vậy rơi ~60% người xem trong 1–2 phút đầu (giữ chân 12,8%).
   // 1/12/2026: bỏ câu ví dụ nguyên văn — AI chép sang nhiều truyện; chỉ mô tả kiểu, câu chữ tự nghĩ theo cốt truyện. Mọi kiểu đều RỒI Ở LẠI trong cảnh
   // hiện tại (thoại hiện tại), không lùi về tiểu sử/quá khứ trước ~350 từ (xem LIFE_OPENING_RULES).
-  "KẾT CỤC TRƯỚC: câu đầu nói thẳng một kết cục đau nhất hoặc lạ nhất của truyện (một cái chết, một người con bất ngờ xuất hiện, một mất mát có con số) mà chưa nói vì sao → câu sau là chi tiết khiến người nghe phải hỏi 'tại sao' → rồi vào ngay cảnh hiện tại có thoại, KHÔNG lùi về đầu chuyện.",
-  "CÂU NÓI TÀN NHẪN: mở bằng nguyên văn một câu nói đau nhất tôi từng nghe trong truyện (trong ngoặc kép, rõ ai nói), rồi ngay câu sau: ai nói, nói với tôi ở đâu, và đối đáp của tôi bằng thoại hiện tại.",
-  "GIỮA KHOẢNH KHẮC: thả người nghe vào ngay giây phút căng nhất (một giờ giấc, một nơi chốn, một đồ vật cụ thể trong tay — tự chọn theo truyện), và Ở LẠI trong khoảnh khắc đó với thoại đang diễn ra; lý do dẫn tới nó hé dần qua thoại, không kể lùi.",
-  "ĐỒ VẬT / BÍ MẬT: mở bằng một đồ vật cụ thể chứa bí mật (chọn đồ vật khác với các truyện gần đây) và một con số lạ gắn với nó; cảnh đang diễn ra là lúc tôi đối diện đồ vật đó cùng một người khác, có thoại.",
-  "LỜI THÚ NHẬN: tôi tự nhận một điều mình hối hận hoặc xấu hổ nhất bằng câu riêng của truyện, người nghe chưa biết vì sao; ngay sau đó là cảnh có người đối diện chất vấn tôi bằng thoại hiện tại.",
-  "SỰ ĐỐI LẬP CON SỐ: một câu so sánh 'ngày ấy – bây giờ' có con số gây sốc (số năm hy sinh đối lập với một đối xử phũ phàng), rồi vào ngay cảnh biến cố khiến mọi thứ vỡ ra, có thoại.",
+  "Mở bằng lời đe dọa trực tiếp làm người kể sắp mất một thứ cụ thể.",
+  "Mở bằng lời từ chối ngắn và đau của một người thân.",
+  "Mở bằng lời đối chất ngay lúc bí mật sắp vỡ, chưa kể lời giải.",
+  "Mở bằng câu thoại về một món đồ chứa bí mật riêng của truyện.",
+  "Mở bằng lời thú nhận khiến quan hệ giữa hai nhân vật thay đổi.",
+  "Mở bằng lời nhân vật nhắc một con số hoặc khoản nợ mà người kia giấu.",
 ];
 
 /** Kiểu kết — xoay vòng (lệch nhịp với kiểu mở) để truyện không cùng một khuôn "một năm sau + câu hỏi". */
@@ -85,7 +85,7 @@ export const LIFE_OPENING_RULES = [
   // Số liệu YouTube Studio video #10090 (18–30/11/2026): mất 42% người xem trong 40 giây đầu, 66% sau 2 phút — người ta bấm vì
   // cảnh trong tiêu đề nhưng 40 giây đầu lại kể lý lịch. Đoạn kết giữ người TỐT hơn video khác (+13%), nên lỗi nằm ở mở đầu.
   "~120 từ đầu (40 giây đầu) phải DIỄN NGAY cảnh mà tiêu đề video hứa (vd tiêu đề 'mẹ bị con dâu đuổi khỏi nhà' → mở bằng chính lúc bị đuổi: ai nói gì, làm gì), ở thì hiện tại, có thoại — không vòng vo, không giới thiệu nhân vật trước.",
-  "Câu đầu tiên dưới 25 từ, tự hiểu được khi nghe riêng, và là một cú sốc: phản bội, mất mát, bí mật, câu nói tàn nhẫn hoặc kết cục bất ngờ. KHÔNG mở bằng tuổi, tên, quê, nghề, hoàn cảnh gia đình, thời tiết hay tả cảnh.",
+  "Giây 0 mở bằng một câu THOẠI nguyên văn của nhân vật, đặt trong ngoặc kép, dưới 25 từ, tự hiểu được khi nghe riêng. Câu thoại phải cho thấy ngay xung đột: phản bội, mất mát, bí mật, câu nói tàn nhẫn hoặc kết cục bất ngờ. KHÔNG mở bằng tuổi, tên, quê, nghề, hoàn cảnh gia đình, thời tiết hay tả cảnh.",
   "Trong ~80 từ đầu (10–30 giây) có một câu nói rõ điều tôi đang bị đe doạ mất / điều đang bị đặt cược, và 1–2 câu THOẠI Ở THÌ HIỆN TẠI (đang diễn ra, rõ ai nói với ai).",
   "Từ ~80 tới ~350 từ: Ở LẠI trong cảnh hiện tại và đẩy xung đột leo thang bằng hành động + thoại. CẤM khối tiểu sử (tên + tuổi + nghề + lương / hoàn cảnh gia đình kể một mạch) và CẤM hồi tưởng / kể lùi quá khứ trước từ ~350. Tuổi, nghề, hoàn cảnh chỉ lồng qua thoại hoặc hành động, mỗi lần tối đa 1 câu.",
   "Hồi tưởng đầu tiên (nếu có, sau từ ~350) dài tối đa 2 câu rồi quay lại cảnh hiện tại; không dùng 'để kể vì sao…, phải quay về…', 'chuyện dài…', 'chuyện bắt đầu từ…'.",
@@ -103,7 +103,7 @@ export const LIFE_OPENING_CHECK: OpeningCheck = {
 /** Nhịp dựng của kênh (kế hoạch thử 4 tuần, 11/2026) — dùng cho cả người viết lẫn biên tập. */
 export const LIFE_PACING = [
   // Chủ kênh 17/11/2026: mở bằng câu thoại trơ trọi nghe cụt; kể ngôi thứ ba kiểu tóm tắt thì "đéo có cảm xúc" → kể ngôi "tôi".
-  "0–10 giây đầu (câu 1–2): mở theo đúng KIỂU MỞ ĐẦU được giao cho truyện này (mỗi truyện một kiểu khác nhau): một câu SỐC dưới 25 từ, tự hiểu khi nghe riêng. CẤM câu đầu là tuổi/tên/quê/nghề ('Tôi năm nay … tuổi', 'Tôi tên là…'). Không chào hỏi, không giới thiệu kênh, không tả thời tiết.",
+  "0–10 giây đầu (câu 1–2): mở theo đúng KIỂU MỞ ĐẦU được giao cho truyện này (mỗi truyện một kiểu khác nhau): câu THOẠI nguyên văn đắt nhất về biến cố dưới 25 từ, viết trong ngoặc kép, tự hiểu khi nghe riêng. Sau nhịp lặng, bắt đầu kể theo trình tự, tránh nhắc lại câu thoại. CẤM câu đầu là tuổi/tên/quê/nghề ('Tôi năm nay … tuổi', 'Tôi tên là…'). Không chào hỏi, không giới thiệu kênh, không tả thời tiết.",
   "10–30 giây (~80 từ đầu): một câu nói rõ điều tôi đang bị đe doạ mất / điều bị đặt cược, rồi 1–2 câu THOẠI Ở THÌ HIỆN TẠI (đang diễn ra, rõ ai nói với ai). Chưa nói lời giải.",
   "30 giây → ~2 phút (~từ 80 tới 350): Ở LẠI trong cảnh hiện tại, đẩy xung đột leo thang bằng hành động và thoại. CẤM khối tiểu sử (tên + tuổi + nghề + lương + hoàn cảnh kể một mạch) và CẤM hồi tưởng trước ~từ 350; thông tin nền chỉ lồng qua thoại / hành động, mỗi lần tối đa 1 câu. Hồi tưởng đầu tiên chỉ ≤ 2 câu rồi quay lại cảnh. Đến ~phút thứ 2 (từ ~450) phải có sự việc / bước ngoặt THỨ HAI hoặc một câu úp mở mới.",
   "Sau đó nối vào cảnh biến cố tiếp theo (tự tìm câu chuyển của riêng truyện này); câu thoại nào cũng rõ ai nói với ai. Người nghe biết tôi quý / đã đánh đổi gì và tôi CÓ NGUY CƠ MẤT gì — qua cảnh đang diễn ra, không kể tóm tắt.",

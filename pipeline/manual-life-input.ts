@@ -9,6 +9,7 @@ export const lifeEditInputSchema = z.object({
   prompts: z.array(z.object({ prompt: z.string(), action: z.boolean(), hero: z.boolean().optional() })),
   hasIntro: z.boolean(),
   hasBaseMusic: z.boolean(),
+  baseMusicGain: z.number().min(0).max(1).optional(),
   hasGeneratedSfx: z.boolean(),
   manualMusic: z.boolean(),
   manualEffects: z.boolean(),
