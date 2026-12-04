@@ -120,20 +120,24 @@ export async function publishReelAs(page: PageRef, file: string, opts: ReelOptio
   const videoBytes = await readFile(file);
   const endpoint = `${GRAPH}/${page.pageId}/video_reels`;
   const start = await graphPost<{ video_id: string; upload_url: string }>(endpoint, { upload_phase: "start", access_token: page.token });
-  await graphJson(
+  if (typeof start.video_id !== "string" || !start.video_id.trim() || typeof start.upload_url !== "string"
+      || !start.upload_url.startsWith("https://rupload.facebook.com/")) throw new Error("Facebook chưa xác nhận phiên tải Reel.");
+  const transfer = await graphJson<{ success?: boolean }>(
     await fetch(start.upload_url, {
       method: "POST",
       headers: { Authorization: `OAuth ${page.token}`, offset: "0", file_size: String(videoBytes.length) },
       body: videoBytes,
     }),
   );
-  await graphPost(endpoint, {
+  if (transfer.success !== true) throw new Error("Facebook chưa xác nhận đã nhận file Reel.");
+  const finish = await graphPost<{ success?: boolean }>(endpoint, {
     upload_phase: "finish",
     access_token: page.token,
     video_id: start.video_id,
     description: opts.description,
     ...reelState(opts),
   });
+  if (finish.success !== true) throw new Error("Facebook chưa xác nhận trạng thái Reel.");
   return { videoId: start.video_id };
 }
 

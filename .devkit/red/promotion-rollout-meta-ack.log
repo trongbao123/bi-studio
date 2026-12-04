@@ -1,0 +1,45 @@
+task: promotion-rollout
+sha: b8aaf715c99ba2de08759bc310591a4f07d8e466
+cmd: pnpm exec vitest run src/lib/facebook.test.ts
+exit: 1
+at: 2026-12-04T04:44:45Z
+---
+
+ RUN  v5.1.0 /Users/mrbi/projects/ma-ton-studio-promotion-rollout
+
+ ❯ src/lib/facebook.test.ts (25 tests | 2 failed) 62ms
+   ❯ đăng Reel (7)
+     × yêu cầu Meta xác nhận lượt lên lịch (false) 8ms
+     × yêu cầu Meta xác nhận lượt lên lịch (undefined) 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/lib/facebook.test.ts > đăng Reel > yêu cầu Meta xác nhận lượt lên lịch (false)
+ FAIL  src/lib/facebook.test.ts > đăng Reel > yêu cầu Meta xác nhận lượt lên lịch (undefined)
+AssertionError: promise resolved "{ videoId: 'v1' }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "videoId": "v1",
+  }
+
+ ❯ src/lib/facebook.test.ts:139:77
+    137|       .mockResolvedValueOnce(json({success: true}))
+    138|       .mockResolvedValueOnce(json({success})));
+    139|     await expect(publishReelAs(page, file, {description: "x", seconds:…
+       |                                                                             ^
+    140|   });
+    141|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 23 passed (25)
+   Start at  11:44:44
+   Duration  888ms (import 76%, transform 15%, tests 8%, worker 1%)
+

@@ -38,6 +38,7 @@ One selection call per successful plan. Up to four FFmpeg excerpts per parent, i
 - src/components/flow/**
 - src/lib/flow/**
 - .devkit/**
+- src/lib/facebook*
 File mới:
 - src/lib/companion-schedule* — coordinate publication slots; không gộp vào editor vì publishing handles independent external state.
 - pipeline/companion* — highlight selection, rendering, publication and tests; không gộp vào render.ts vì separate retry lifecycle.
