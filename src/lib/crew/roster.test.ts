@@ -34,8 +34,9 @@ describe("ROSTER", () => {
     expect(roleById("critic").models[0].provider).not.toBe(roleById("writer").models[0].provider);
   });
 
-  it("writer dùng claude-cli làm AI chính", () => {
-    expect(roleById("writer").models[0].provider).toBe("claude-cli");
+  it("Claude lập dàn ý, Gemini viết chương", () => {
+    expect(roleById("story-architect").models[0].provider).toBe("claude-cli");
+    expect(roleById("writer").models[0].provider).toBe("gemini-cli");
   });
 
   it("critic dùng codex-cli làm AI chính", () => {

@@ -61,7 +61,8 @@ export const ROSTER_FRONT: CrewRole[] = [
     responsibilities: ["Viết lời kể từng chương bám dàn ý và bible", "Áp bài học active của vai mình trong Sổ kinh nghiệm"],
     skills: ["Viết văn truyện ngôi Ta (chuyện đời) / tường thuật lịch sử không hư cấu"],
     models: [
-      { provider: "claude-cli", model: "opus" },
+      { provider: "gemini-cli", model: "" },
+      { provider: "codex-cli", model: "" },
       { provider: "openrouter", model: "" },
     ],
     tools: ["pipeline/story.ts"],
@@ -70,7 +71,7 @@ export const ROSTER_FRONT: CrewRole[] = [
     input: "dàn ý chương + bible + bài học active",
     output: "lời kể chương (text)",
     qualityGate: "đúng văn phong kênh, đúng độ dài chương, không lạc đề tài",
-    fallback: "Claude Opus lỗi/hết quota gói → OpenRouter Gemma free",
+    fallback: "Gemini lỗi/hết quota → Codex → OpenRouter Gemma free",
     channels: BOTH_CHANNELS,
   },
   {

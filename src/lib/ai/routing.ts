@@ -8,7 +8,7 @@ export type Route = { provider: ProviderId; model: string };
 export type Routing = Record<AiTask, Route[]>;
 
 export const TASKS: { id: AiTask; label: string; note: string }[] = [
-  { id: "story", label: "Viết truyện", note: "Story bible, dàn ý, viết chương — văn hay nhất: Claude" },
+  { id: "story", label: "Viết truyện", note: "Story bible và dàn ý. Bản thảo chương dùng cấu hình vai Writer." },
   { id: "summary", label: "Tóm tắt chương", note: "Việc nhẹ — Gemini CLI qua gói Google" },
   { id: "meta", label: "Tiêu đề / mô tả YouTube", note: "Ngắn nhưng quyết định lượt bấm — ChatGPT / Claude" },
   { id: "scenes", label: "Prompt ảnh", note: "Prompt tiếng Anh nhiều cảnh — Gemini CLI" },

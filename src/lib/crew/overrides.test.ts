@@ -56,8 +56,7 @@ describe("primaryRouteLabel", () => {
   });
 
   it("vai có chuỗi AI mặc định → nhãn tên hãng + model mặc định của sổ nhân sự", () => {
-    const [first] = roleById("writer").models;
-    expect(primaryRouteLabel("writer", {})).toBe(first.model ? `Claude (gói Pro) · ${first.model}` : "Claude (gói Pro)");
+    expect(primaryRouteLabel("writer", {})).toBe("Gemini (gói Google)");
   });
 
   it("có ghi đè models và model cụ thể → nhãn kèm tên model", () => {

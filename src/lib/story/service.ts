@@ -160,6 +160,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     const lessons = await lessonsFor({ role: "writer", channel: s.channel });
     const part = await ai.generateText({
       ...request,
+      routes: crewRoutes("writer", await loadCrewOverrides()),
       system: withCrewLessons({ text: request.system, lessons }),
       maxOutputTokens: 16000,
       temperature: 0.9,
