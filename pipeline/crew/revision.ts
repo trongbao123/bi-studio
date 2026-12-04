@@ -152,26 +152,54 @@ function isBetter(candidate: RoundOutcome, best: BestRound | null): boolean {
 
 const MAX_CONCURRENT_QC_WINDOWS = 2;
 
-function windowFailureReason(error: unknown): string {
-  if (error instanceof QuotaExhaustedError) return "hết hạn mức QC";
-  if (error instanceof RouteUnavailableError) return "chưa có route QC khả dụng";
-  if (error instanceof QcShapeError) return "kết quả QC sai định dạng";
-  if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) return "hết thời gian xử lý";
-  return "lỗi tạo proxy hoặc gọi nhà cung cấp QC";
+type WindowStage = "FFmpeg tạo proxy" | "Gemini đọc và chấm video";
+type WindowFailure = QcWindow & { reason: string };
+
+class WindowStageError extends Error {
+  constructor(stage: WindowStage, cause: unknown) {
+    super(stage + " · " + windowFailureReason(cause), { cause });
+  }
 }
 
-/** Reassembled exports are reviewed in full, with bounded FFmpeg and provider concurrency. */
+function windowFailureReason(error: unknown): string {
+  if (error instanceof WindowStageError) return error.message;
+  if (error instanceof QuotaExhaustedError) return "hết hạn mức QC";
+  if (error instanceof RouteUnavailableError) return "chưa có route QC khả dụng";
+  if (error instanceof QcShapeError || error instanceof SyntaxError) return "biên bản QC sai định dạng";
+  const message = error instanceof Error ? error.message : "";
+  // CLI stderr có thể chứa prompt hoặc thông tin đăng nhập. Chỉ ghi các dấu hiệu lỗi đã nhận diện.
+  const signatures: [RegExp, string][] = [
+    [/ENOSPC|no space left/i, "runner hết dung lượng đĩa"],
+    [/ENOENT|no such file/i, "không tìm thấy tệp hoặc chương trình"],
+    [/permission denied|EACCES/i, "không đủ quyền truy cập tệp"],
+    [/invalid data found|moov atom not found/i, "không giải mã được video đầu vào"],
+    [/unknown encoder/i, "FFmpeg thiếu bộ mã hóa"],
+    [/project.?id|GOOGLE_CLOUD_PROJECT/i, "thiếu hoặc sai cấu hình dự án Google"],
+    [/invalid_grant|đăng nhập hết hạn|unauthenticated/i, "xác thực Gemini thất bại"],
+    [/không phải JSON|không có JSON/i, "Gemini không trả biên bản JSON"],
+    [/timed? ?out|ETIMEDOUT/i, "hết thời gian xử lý"],
+    [/ECONNRESET|EAI_AGAIN|service unavailable|bad gateway/i, "mất kết nối tạm thời"],
+  ];
+  if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) return "hết thời gian xử lý";
+  return signatures.find(([pattern]) => pattern.test(message))?.[1] ?? "chưa nhận diện được nguyên nhân";
+}
+
+/** Giữ thứ tự các cửa sổ theo timeline dù hai worker kết thúc lệch nhau. */
 async function reviewAllWindows(
   windows: QcWindow[], file: string, context: string, reviewWindow: RunQcAndReviseDeps["reviewWindow"],
-): Promise<(QcWindowVerdict | "skipped")[]> {
-  return pool(windows, MAX_CONCURRENT_QC_WINDOWS, async (window) => {
+) {
+  const failures: WindowFailure[] = [];
+  const verdicts = await pool(windows, MAX_CONCURRENT_QC_WINDOWS, async (window) => {
     try {
       return await reviewWindow(window, file, context);
     } catch (error) {
-      console.warn(`QC bỏ qua ${window.from}–${window.to}s: ${windowFailureReason(error)}.`);
+      const reason = windowFailureReason(error);
+      failures.push({ ...window, reason });
+      console.warn(`QC chưa chấm ${Number(window.from.toFixed(2))}–${Number(window.to.toFixed(2))}s: ${reason}.`);
       return "skipped" as const;
     }
   });
+  return { verdicts, failures: failures.sort((left, right) => left.from - right.from) };
 }
 
 /** Ảnh lại shot có lỗi `visualMatch` (Image Artist vẽ lại theo ghi chú lỗi) — không có `redraw` thì bỏ qua, chỉ vá EDL. */
@@ -186,10 +214,25 @@ async function redrawVisualMatchIssues(byShot: Map<string, QcIssue[]>, redraw: R
 /** Dựng proxy mặc định cho QC AI (Files API/CLI thật) — vai `qc` trong sổ nhân sự, dọn proxy sau khi chấm xong dù lỗi. */
 async function defaultReviewWindow(window: QcWindow, file: string, context: string): Promise<QcWindowVerdict> {
   const proxy = path.join(path.dirname(file), `qc-proxy-${window.from}-${window.to}.mp4`);
-  await makeProxy(file, proxy, window);
   try {
+    try {
+      await makeProxy(file, proxy, window);
+    } catch (error) {
+      throw new WindowStageError("FFmpeg tạo proxy", error);
+    }
     const routes = crewRoutes("qc", await loadCrewOverrides().catch(() => ({})));
-    return await reviewVideoWindow({ proxy, window, context, routes });
+    const request = { proxy, window, context, routes };
+    try {
+      return await reviewVideoWindow(request);
+    } catch (error) {
+      const reason = windowFailureReason(error);
+      if (!["mất kết nối tạm thời", "hết thời gian xử lý", "biên bản QC sai định dạng", "Gemini không trả biên bản JSON"].includes(reason)) throw error;
+      console.warn(`QC ${window.from}s · ${reason}, thử lại đoạn này một lần.`);
+      return await reviewVideoWindow(request);
+    }
+  } catch (error) {
+    if (error instanceof WindowStageError) throw error;
+    throw new WindowStageError("Gemini đọc và chấm video", error);
   } finally {
     await rm(proxy, { force: true }).catch(() => {});
   }
@@ -264,13 +307,13 @@ async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const verdicts = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
+  const { verdicts, failures } = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
   const editorial = assessEditorialWindows({ windows: o.windows, verdicts, passScore });
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
   const decision = decide({ score, aiCoverage, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
-  return { issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation: editorial.missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
+  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation: editorial.missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
 }
 
 /** Bản vòng 0 chưa kịp chấm (QC máy ném lỗi ngay ở vòng đầu) — vẫn phải trả về được MỘT bản (spec: "không bao giờ mất video"), coi như chưa qua QC nên `held` chờ xem tay. */
@@ -287,7 +330,7 @@ export function videoQcFromRevision(revision: QcRevisionResult): VideoQc {
 
 async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, outcome: Awaited<ReturnType<typeof qcRound>>) {
   const { score, decision, issues, aiCoverage, machinePass, machineProblems } = outcome;
-  const details = { score, issues, machineProblems, aiCoverage, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
+  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
   if (meetsQualityGate(decision)) {
     await job.done({ summary: `QC đạt ${score}/100`, score: score ?? undefined, output: details });
     return;
@@ -296,7 +339,7 @@ async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, 
   const reason = issue ? `${issue.at}–${issue.until}s: ${issue.note}` : machineProblems[0]?.note;
   const reviewIncomplete = aiCoverage < 1 || score === null || Boolean(outcome.missingObservation);
   const stage = reviewIncomplete && !reason ? "QC cần xem lại bản xuất" : "Trả về sản xuất";
-  await job.returned(`${stage} · ${reason ?? outcome.missingObservation ?? `QC ${score ?? "chưa có điểm"}`}`, details);
+  await job.returned(`${stage} · ${reason ?? outcome.windowFailures[0]?.reason ?? outcome.missingObservation ?? `QC ${score ?? "chưa có điểm"}`}`, details);
 }
 
 type FinalExportReview = Pick<RunQcAndReviseInput, "file" | "videoId" | "channel" | "context" | "seconds" | "cues" | "policy" | "thresholds">;
