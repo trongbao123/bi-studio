@@ -47,11 +47,11 @@ function AttemptResult({ role, id, videoId }: { role: string; id: number; videoI
 function TaskDetails({ detail, older }: { detail: NonNullable<TaskBoard["detail"]>; older: boolean }) {
   const { task, attempts, dependencies } = detail;
   return (
-    <section id="task-detail" className="glass space-y-4 rounded-xl p-4">
+    <section id="task-detail" className="min-w-0 space-y-4 rounded-xl border border-border bg-surface-1 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div><p className="text-xs text-muted">#{task.id} · {TASK_STATE_LABELS[task.state]}</p>
           <h2 className="mt-1 text-xl font-semibold">{task.title}</h2></div>
-        <div className="flex gap-3 text-sm">
+        <div className="flex flex-wrap gap-3 text-sm">
           <Link href={`/videos/${task.id}`} className="text-gold underline">Quy trình video</Link>
           <Link href="/studio/tasks" className="text-muted underline">Tất cả công việc</Link>
         </div>
@@ -59,7 +59,7 @@ function TaskDetails({ detail, older }: { detail: NonNullable<TaskBoard["detail"
       {task.error && <p className="break-words text-sm text-danger">Pipeline · {task.error}</p>}
       {task.uploadError && <p className="break-words text-sm text-danger">Đăng YouTube · {task.uploadError}</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="order-last">
+        <div className="order-last min-w-0 rounded-lg bg-surface-2 p-3">
           <h3 className="text-sm font-semibold">Phụ thuộc có tiến độ</h3>
           {!dependencies.length && <p className="mt-2 text-sm text-muted">Chưa có hai bước liên quan cùng ghi tiến độ cho video này.</p>}
           <ul className="mt-1 divide-y divide-border">
@@ -76,8 +76,12 @@ function TaskDetails({ detail, older }: { detail: NonNullable<TaskBoard["detail"
           {!attempts.length && <p className="mt-2 text-sm text-muted">Chưa ghi nhận lượt thực hiện.</p>}
           <ol className="mt-1 divide-y divide-border">
             {attempts.map((attempt) => (
-              <li key={attempt.id} className="space-y-1 py-2 text-sm">
-                <p>{isCrewRoleId(attempt.role) ? roleById(attempt.role).title : attempt.role} · Lượt {attempt.attempt} · {ATTEMPT_STATE_LABELS[attempt.status] ?? attempt.status}</p>
+              <li key={attempt.id} className="min-w-0 space-y-2 py-3 text-sm">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <strong>{isCrewRoleId(attempt.role) ? roleById(attempt.role).title : attempt.role}</strong>
+                  <span className="text-muted">Lượt {attempt.attempt}</span>
+                  <span className="ml-auto rounded border border-border px-2 py-0.5 text-xs">{ATTEMPT_STATE_LABELS[attempt.status] ?? attempt.status}</span>
+                </div>
                 <p className="text-xs text-muted">{attempt.model ?? "Chưa ghi model"}{attempt.startedAt && <> · <time dateTime={attempt.startedAt.toISOString()}>{formatTime(attempt.startedAt.toISOString())}</time></>}</p>
                 {attempt.finishedAt && <p className="text-xs text-muted">Kết thúc {formatTime(attempt.finishedAt.toISOString())}</p>}
                 {attempt.summary && <p className="break-words text-sm">{attempt.summary}</p>}
@@ -88,7 +92,7 @@ function TaskDetails({ detail, older }: { detail: NonNullable<TaskBoard["detail"
               </li>
             ))}
           </ol>
-          <div className="flex gap-4 text-sm text-gold underline">
+          <div className="flex flex-wrap gap-4 text-sm text-gold underline">
             {older && <Link href={`/studio/tasks?task=${task.id}#task-detail`}>Về lượt mới nhất</Link>}
             {detail.nextCursor && <Link href={`/studio/tasks?task=${task.id}&before=${detail.nextCursor}#task-detail`}>Xem lượt cũ hơn</Link>}
           </div>
