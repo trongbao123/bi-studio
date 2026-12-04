@@ -48,9 +48,11 @@ Only selected upload requests analytics. Parallel reads have independent error s
 
 
 File mới:
-- .devkit/** — verification evidence; maintained outside production modules
-- src/app/studio/analytics/daily-views.tsx — client chart; separate from server report for browser lifecycle
-- src/app/studio/analytics/analyst-report.ts — database lookup; isolates historical upload evidence
+- .devkit/design/YT-VIDEO-DETAIL.md — Thiết kế và contract; không gộp vào page.tsx vì phạm vi và vòng đời thực thi riêng.
+- .devkit/red/YT-VIDEO-DETAIL.log — Lưu kết quả kiểm thử hồi quy trên bản gốc; không gộp vào page.tsx vì phạm vi và vòng đời thực thi riêng.
+- .devkit/reviews/YT-VIDEO-DETAIL.md — Kết quả review độc lập; không gộp vào page.tsx vì phạm vi và vòng đời thực thi riêng.
+- src/app/studio/analytics/daily-views.tsx — Vẽ biểu đồ trên client; không gộp vào page.tsx vì phạm vi và vòng đời thực thi riêng.
+- src/app/studio/analytics/analyst-report.ts — Truy vấn nhận định đã lưu; không gộp vào page.tsx vì phạm vi và vòng đời thực thi riêng.
 
 Non-goals: No external publication or pipeline render.
 
