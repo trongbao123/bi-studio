@@ -26,7 +26,7 @@ async function readReport<T>(read: Promise<T>) {
 export async function PublicationInsights({ publication, range }: { publication: Publication; range?: string }) {
   const { channel, id, duration } = publication;
   const periods = new Map<string, 7 | 28>([["7", 7], ["28", 28]]);
-  const days = periods.get(range ?? "") ?? null;
+  const days = range === "all" ? null : periods.get(range ?? "") ?? 28;
   const [retention, demographics, reach, historical, daily, diagnosis, traffic] = await Promise.all([
     readReport(retentionCurve(channel, id)),
     readReport(viewerDemographics(channel, id)),
@@ -48,7 +48,7 @@ export async function PublicationInsights({ publication, range }: { publication:
       <a className="text-sm text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/analytics/tab-overview/period-default`}>Xem 48 giờ trong YouTube Studio ↗</a>
     </header>
     <nav aria-label="Khoảng thời gian tổng quan" className="flex flex-wrap gap-2">{([7, 28, null] as const).map(period =>
-      <Link key={period ?? "all"} aria-current={period === days ? "page" : undefined} prefetch={false} className={`rounded-md border border-border px-3 py-2 text-sm ${period === days ? "bg-surface-3 font-semibold" : "text-muted"}`} href={`?video=${encodeURIComponent(id)}${period ? "&range=" + period : ""}`}>{period ? period + " ngày" : "Từ khi xuất bản"}</Link>)}</nav>
+      <Link key={period ?? "all"} aria-current={period === days ? "page" : undefined} prefetch={false} className={`rounded-md border border-border px-3 py-2 text-sm ${period === days ? "bg-surface-3 font-semibold" : "text-muted"}`} href={`?video=${encodeURIComponent(id)}&range=${period ?? "all"}`}>{period ? period + " ngày" : "Từ khi xuất bản"}</Link>)}</nav>
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
     <section className={panel}><h3 className="font-semibold">Hiệu suất theo ngày</h3>
       {daily.data?.length ? <>
@@ -57,7 +57,7 @@ export async function PublicationInsights({ publication, range }: { publication:
           ["Giờ xem",daily.data.reduce((n,r)=>n+r.minutes,0)/60],
           ["Đăng ký ròng",daily.data.reduce((n,r)=>n+r.subscribers,0)],
         ].map(([label,value])=><div key={label}><dt className="text-muted">{label}</dt><dd className="text-xl font-semibold">{value.toLocaleString("vi-VN",{maximumFractionDigits:2})}</dd></div>)}</dl>
-        <DailyViews rows={daily.data} />
+        <DailyViews key={id + ":" + days} rows={daily.data} />
       </> : <p>{daily.error ?? "Chưa có số liệu ngày trong khoảng đã chọn."}</p>}
     </section>
     <section className={panel}><h3 className="font-semibold">Người xem tìm thấy video ở đâu?</h3>

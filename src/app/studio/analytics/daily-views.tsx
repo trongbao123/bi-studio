@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+
+const DAYS_PER_PAGE = 7;
 
 type DailyView = { day: string; views: number };
 
 /** Chart.js hiển thị cùng các số đo ngày với bảng truy cập bằng bàn phím. */
 export function DailyViews({ rows }: { rows: DailyView[] }) {
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(rows.length / DAYS_PER_PAGE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const end = rows.length - currentPage * DAYS_PER_PAGE;
+  const visibleDays = rows.slice(Math.max(0, end - DAYS_PER_PAGE), end).reverse();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current;
@@ -34,6 +41,11 @@ export function DailyViews({ rows }: { rows: DailyView[] }) {
     <div className="relative h-52"><canvas ref={canvas} role="img" aria-label="Biểu đồ lượt xem theo ngày" /></div>
     <details><summary className="cursor-pointer text-muted">Bảng số liệu ngày</summary>
       <table className="w-full text-left"><thead><tr><th>Ngày</th><th>Lượt xem</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.day}><td>{row.day}</td><td>{row.views}</td></tr>)}</tbody></table>
+        <tbody>{visibleDays.map(row => <tr key={row.day}><td>{row.day}</td><td>{row.views}</td></tr>)}</tbody></table>
+      {pageCount > 1 && <nav aria-label="Trang số liệu ngày" className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2">
+        <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="rounded px-3 py-2 hover:bg-surface-3 disabled:opacity-40">← Mới hơn</button>
+        <span aria-live="polite">{currentPage + 1} / {pageCount}</span>
+        <button type="button" disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)} className="rounded px-3 py-2 hover:bg-surface-3 disabled:opacity-40">Cũ hơn →</button>
+      </nav>}
     </details></figure>;
 }
