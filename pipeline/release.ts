@@ -174,10 +174,12 @@ export async function restoreTts(videoId: number, dir: string): Promise<number> 
 export const RELEASE_MAX_BYTES = 1.9 * 1024 ** 3;
 /** Mục tiêu khi phải nén lại: ~1,8 GB. */
 const SHRINK_TARGET_BYTES = 1.8e9;
+const MAX_RELEASE_VIDEO_BPS = 5_000_000;
 
 /** Bitrate video (bit/giây) để file `seconds` giây vừa `target` byte, trừ phần tiếng; sàn 1,2 Mbps để không vỡ hình. */
 export function shrinkBitrate(seconds: number, target = SHRINK_TARGET_BYTES, audioBps = 192_000) {
-  return Math.max(1_200_000, Math.floor((target * 8) / Math.max(1, seconds) - audioBps));
+  const availableVideoBps = Math.floor((target * 8) / Math.max(1, seconds) - audioBps);
+  return Math.min(MAX_RELEASE_VIDEO_BPS, Math.max(1_200_000, availableVideoBps));
 }
 
 /**

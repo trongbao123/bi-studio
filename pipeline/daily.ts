@@ -1,5 +1,5 @@
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, lte, or, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, series, videos, type Series } from "@/db/schema";
@@ -21,7 +21,7 @@ import { runResearch } from "./crew/research-job";
 import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
 import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
-import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, HISTORY_BUFFER } from "./history-script";
+import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, pickHistoryVideoToRebuild, HISTORY_BUFFER } from "./history-script";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 import { warmSfxRelease } from "./sfx-release";
@@ -118,13 +118,18 @@ async function requeueStuck() {
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()));
-  const ids = rendering.filter((v) => isRenderStuck(isHistoryStory(v), v.updatedAt)).map((v) => v.id);
-  if (!ids.length) return;
-  // Chốt lại điều kiện "còn đang render" trong chính câu UPDATE — giữa lúc SELECT và UPDATE, job kia có thể vừa xong.
+  const now = new Date();
+  const staleRows = rendering.filter((video) => isRenderStuck(isHistoryStory(video), video.updatedAt, now));
+  if (!staleRows.length) return;
+  // Recheck the heartbeat at write time in case an active worker renewed it after the scan.
+  const staleHeartbeats = staleRows.map((video) => {
+    const minutes = isHistoryStory(video) ? HISTORY_STUCK_MINUTES : STUCK_MINUTES;
+    return and(eq(videos.id, video.id), lte(videos.updatedAt, new Date(now.getTime() - minutes * MS_PER_MINUTE)));
+  });
   const stuck = await db()
     .update(videos)
-    .set({ status: "queued", updatedAt: new Date() })
-    .where(and(inArray(videos.id, ids), eq(videos.status, "rendering"), sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()))
+    .set({ status: "queued", updatedAt: now })
+    .where(and(or(...staleHeartbeats), eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()))
     .returning({ id: videos.id });
   for (const v of stuck) console.log(`↻ Video #${v.id} kẹt "đang render" — xếp hàng render lại`);
 }
@@ -244,8 +249,8 @@ async function dispatchCompilations() {
  * viết đề tài mới) nên dispatch dư (vd lúc đang có video rendering) chỉ tốn nhiều nhất một lượt viết đề tài mới,
  * không bao giờ dựng trùng.
  */
-export function shouldDispatchHistoryAuto(backlogCount: number, buffer = HISTORY_BUFFER): boolean {
-  return backlogCount < buffer;
+export function shouldDispatchHistoryAuto(backlogCount: number, buffer = HISTORY_BUFFER, hasQueuedVideo = false): boolean {
+  return hasQueuedVideo || backlogCount < buffer;
 }
 
 /** Dispatch render.yml "historyauto:<seriesId>" (job riêng — dựng tới 4,5 giờ, không chặn hàng đợi daily). Lỗi chỉ báo, không làm hỏng job. */
@@ -272,7 +277,7 @@ async function dispatchHistoryAuto(seriesId: number) {
 async function dispatchHistoryJobs() {
   for (const s of await db().select().from(series).where(and(eq(series.autopilot, true), eq(series.genre, HISTORY_GENRE)))) {
     const rows = await db()
-      .select({ status: videos.status, publishAt: videos.publishAt, meta: videos.meta })
+      .select({ id: videos.id, youtubeVideoId: videos.youtubeVideoId, status: videos.status, publishAt: videos.publishAt, meta: videos.meta, withoutLegacyEdit: sql<boolean>`${withoutRunningLegacyEdit()}` })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .where(eq(chapters.seriesId, s.id));
@@ -282,7 +287,8 @@ async function dispatchHistoryJobs() {
     const reminder = awaitingApprovalReminder(s.title, countAwaitingApproval(rows));
     if (reminder) await notify(reminder);
     const hasHistoryToFinish = rows.some((video) => video.status === "rendering" && video.meta?.historyFinishPending);
-    if (!hasHistoryToFinish && !shouldDispatchHistoryAuto(backlog)) {
+    const hasQueuedVideo = pickHistoryVideoToRebuild(rows.filter((video) => video.withoutLegacyEdit)) !== undefined;
+    if (!hasHistoryToFinish && !shouldDispatchHistoryAuto(backlog, HISTORY_BUFFER, hasQueuedVideo)) {
       console.log(`  ${s.title}: đủ kho (${backlog}/${HISTORY_BUFFER}) — chưa dispatch thêm`);
       continue;
     }

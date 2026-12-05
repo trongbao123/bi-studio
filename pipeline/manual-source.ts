@@ -67,7 +67,7 @@ export async function archiveManualInput({ videoId, releaseId, assetId, files, m
     const iv = randomBytes(GCM_NONCE_BYTES);
     const cipher = createCipheriv("aes-256-gcm", archiveKey(), iv);
     cipher.setAAD(archiveIdentity({ videoId, assetId }));
-    await run("tar", ["-cf", archive, "-C", sourceDir, ...Object.keys(files), MANIFEST_NAME]);
+    await run("tar", ["-cf", ARCHIVE_NAME, "-C", "input", ...Object.keys(files), MANIFEST_NAME], { cwd: dir });
     const encrypted = path.join(dir, "source.enc");
     await pipeline(createReadStream(archive), cipher, createWriteStream(encrypted));
     await rm(archive);
@@ -98,7 +98,7 @@ export async function restoreManualInput({ videoId, assetId, dir, bundle, curren
   decipher.setAAD(archiveIdentity({ videoId, assetId }));
   decipher.setAuthTag(Buffer.from(bundle.tag, "hex"));
   await pipeline(Readable.from(bundleBytes({ videoId, assetId, bundle, currentAssets })), decipher, createWriteStream(archive));
-  await run("tar", ["-xf", archive, "-C", dir]);
+  await run("tar", ["-xf", ARCHIVE_NAME], { cwd: dir });
   await rm(archive, { force: true });
   return path.join(dir, MANIFEST_NAME);
 }

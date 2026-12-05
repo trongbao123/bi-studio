@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { frameCount } from "@/lib/scene3d/terrain/config";
 import { ChromeNotFoundError, findChrome, renderTerrainThree, summarizePhases } from "./three-render";
@@ -13,8 +14,8 @@ describe("tìm Chrome", () => {
   });
 
   it("dò PATH theo thứ tự google-chrome trước chromium", () => {
-    const has = new Set(["/usr/bin/chromium", "/usr/bin/google-chrome"]);
-    expect(findChrome({ PATH: "/usr/bin" }, (f) => has.has(f))).toBe("/usr/bin/google-chrome");
+    const has = new Set(["chromium", "google-chrome"].map((name) => path.join("/usr/bin", name)));
+    expect(findChrome({ PATH: "/usr/bin" }, (f) => has.has(f))).toBe(path.join("/usr/bin", "google-chrome"));
   });
 
   it("rơi về Chromium của playwright, không có gì thì ném lỗi rõ", () => {

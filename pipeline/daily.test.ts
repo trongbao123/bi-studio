@@ -55,3 +55,7 @@ describe("daily có nên dispatch job lịch sử kế tiếp không — đếm 
     expect(shouldDispatchHistoryAuto(3, 2)).toBe(false);
   });
 });
+
+it("dispatches existing queued work even when the history buffer is full", () => {
+  expect(shouldDispatchHistoryAuto(2, 2, true)).toBe(true);
+});

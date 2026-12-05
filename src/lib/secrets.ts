@@ -65,7 +65,7 @@ export function applySecrets(raw: unknown) {
  * Nhớ 60 giây; lỗi DB thì giữ nguyên môi trường.
  */
 export async function loadSecrets(force = false) {
-  if (!process.env.DATABASE_URL) return;
+  if (!process.env.DB_URL && !process.env.DATABASE_URL) return;
   if (!force && secretsFresh()) return;
   try {
     stored = await readStored();
