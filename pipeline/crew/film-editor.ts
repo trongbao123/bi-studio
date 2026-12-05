@@ -159,15 +159,17 @@ async function runWindow(
       routes,
       tier: "quality",
     });
-    const editedShots = fragment.shots.filter((shot) => windowIds.has(shot.shotId));
-    const validShots = editedShots.filter((shot) => edlSchema.shape.shots.element.safeParse(shot).success);
-    const editedIds = new Set(validShots.map((shot) => shot.shotId));
-    const missingIds = window.shotIds.filter((id) => !editedIds.has(id));
-    let fixNote: string | undefined;
-    if (missingIds.length) fixNote = `Film Editor thiếu quyết định dựng cho cảnh ${missingIds.join(", ")}`;
-    else if (editedShots.length !== editedIds.size) fixNote = "Film Editor trả quyết định trùng hoặc không hợp lệ";
+    const fallbackById = new Map(fallback.shots.map((shot) => [shot.shotId, shot]));
+    const repaired = repairWindowShots(fragment.shots, windowIds, fallbackById);
+    const missingIds = window.shotIds.filter((id) => !repaired.decidedIds.has(id));
+    if (repaired.invalidFields.length) console.warn(`  ⚠ Film Editor cửa sổ ${window.from}-${window.to}s: ${repaired.invalidFields.length} trường sai schema → lấy mặc định (vd ${repaired.invalidFields.slice(0, 3).join("; ")})`);
+    // Thiếu cả cửa sổ = AI không làm được gì → coi như lỗi (đếm vào fixes); thiếu một phần → điền mặc định, vẫn tính là AI đã dựng.
+    const fixNote = repaired.decidedIds.size === 0
+      ? `Film Editor không trả quyết định dùng được nào ở cửa sổ ${window.from}-${window.to}s, dùng dựng mặc định`
+      : undefined;
+    if (missingIds.length && repaired.decidedIds.size) console.warn(`  ⚠ Film Editor cửa sổ ${window.from}-${window.to}s thiếu ${missingIds.length}/${window.shotIds.length} cảnh → dựng mặc định cho các cảnh đó`);
     return {
-      shots: validShots,
+      shots: [...repaired.shots, ...missingIds.map((id) => fallbackById.get(id)).filter((shot) => shot !== undefined)],
       fixNote,
       music: clipMusicToWindow(fragment.music, window),
       sfx: clipSfxToWindow(fragment.sfx, window),
@@ -242,14 +244,49 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
   return { edl, fixes: [...fixes, ...clampFixes], model: provider.lastModel, aiWindows };
 }
 
-/** Chỉ bàn giao cho renderer sau khi có quyết định dựng cho mọi cửa sổ. */
-export async function prepareRenderEdit(input: RunFilmEditorInput): Promise<RunFilmEditorResult> {
+/**
+ * EDL bàn giao cho renderer. Spec §7.1: EDL hỏng/thiếu KHÔNG được chặn video — cửa sổ AI không làm được dùng dựng
+ * mặc định (hành vi trước đoàn phim), chỉ cảnh báo. `complete` = mọi cửa sổ đều do AI dựng (để bên gọi quyết có lưu cache).
+ */
+export async function prepareRenderEdit(input: RunFilmEditorInput): Promise<RunFilmEditorResult & { complete: boolean }> {
   const edited = await runFilmEditor(input);
   const requiredWindows = editWindows(input.shots).length;
-  if (!requiredWindows || edited.aiWindows !== requiredWindows) {
-    throw new Error(`Film Editor hoàn thành ${edited.aiWindows}/${requiredWindows} cửa sổ. ${edited.fixes.join(" ")}`);
+  const complete = requiredWindows > 0 && edited.aiWindows === requiredWindows;
+  if (!complete) console.warn(`  ⚠ Film Editor dựng được ${edited.aiWindows}/${requiredWindows} cửa sổ — phần còn lại dùng dựng mặc định. ${edited.fixes.slice(0, 3).join(" ").slice(0, 600)}`);
+  return { ...edited, complete };
+}
+
+/** Kết quả sửa shot AI trả về: field nào sai schema thì lấy của shot mặc định cùng id, thay vì bỏ cả shot. */
+type RepairedShots = { shots: unknown[]; decidedIds: Set<string>; invalidFields: string[] };
+
+/**
+ * Ghép từng shot AI lên shot mặc định cùng `shotId` theo TỪNG trường (emotion, pace, camera, transitionIn, grade,
+ * emphasis): trường hợp lệ giữ của AI, trường thiếu/sai lấy mặc định. Shot ngoài cửa sổ, trùng id hoặc không có
+ * trường hợp lệ nào thì bỏ. Trước đây một trường sai làm mất cả shot → cả 6 cửa sổ "thiếu quyết định" (run 47497063360).
+ */
+function repairWindowShots(aiShots: unknown[], windowIds: Set<string>, fallbackById: Map<string, Edl["shots"][number]>): RepairedShots {
+  const fields = edlSchema.shape.shots.element.shape;
+  const shots: unknown[] = [];
+  const decidedIds = new Set<string>();
+  const invalidFields: string[] = [];
+  for (const raw of aiShots) {
+    if (!isPlainObject(raw) || typeof raw.shotId !== "string" || !windowIds.has(raw.shotId) || decidedIds.has(raw.shotId)) continue;
+    const base = fallbackById.get(raw.shotId);
+    if (!base) continue;
+    const merged: Record<string, unknown> = { ...base };
+    let kept = 0;
+    for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+      if (key === "shotId" || !(key in raw)) continue;
+      if (fields[key].safeParse(raw[key]).success) {
+        merged[key] = raw[key];
+        kept++;
+      } else invalidFields.push(`${raw.shotId}.${key}`);
+    }
+    if (kept === 0) continue;
+    decidedIds.add(raw.shotId);
+    shots.push(merged);
   }
-  return edited;
+  return { shots, decidedIds, invalidFields };
 }
 
 /** Shot bị sửa: theo `issue.shotIds` nếu AI QC định vị được; không có thì suy từ shot đạo diễn chạm khoảng [at, until). */

@@ -630,8 +630,11 @@ export async function runLifeFilmEditor({ scenes, cues, seconds, dir, tag, recor
       return reused;
     }
     const edited = await prepareRenderEdit({ shots, cues, channel: "chuyen-doi", seconds, lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }), provider: textProvider() });
-    const cachePayload: CachedLifeEdl = { completeShotCoverage: true, shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
-    await writeFile(file, JSON.stringify(cachePayload, null, 2));
+    // Chỉ lưu khi mọi cửa sổ do AI dựng — EDL có phần mặc định không được thành "bản cuối", lần sau gọi AI lại.
+    if (edited.complete) {
+      const cachePayload: CachedLifeEdl = { completeShotCoverage: true, shots: shots.map(({ id, start, end }) => ({ id, start, end })), edl: edited.edl };
+      await writeFile(file, JSON.stringify(cachePayload, null, 2));
+    }
     await filmEditorJob.done({ summary: lifeFilmEditorSummary(edited.edl), output: edited.edl, model: edited.model });
     return edited.edl;
   } catch (e) {

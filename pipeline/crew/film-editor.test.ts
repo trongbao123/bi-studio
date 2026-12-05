@@ -87,12 +87,25 @@ describe("runFilmEditor", () => {
     expect(result.aiWindows).toBe(3);
   });
 
-  it("không ghi nhận cửa sổ đã dựng khi AI bỏ sót shot", async () => {
+  it("AI bỏ sót một phần shot → vẫn tính là cửa sổ AI dựng, shot thiếu lấy dựng mặc định (không chặn video)", async () => {
     const provider = fakeProvider([fragmentFor(["s0000", "s0000"], 0, 600)]);
     const result = await runFilmEditor({ shots: shots.slice(0, 3), cues: [], channel, seconds: 600, lessons: "", provider });
-    expect(result.aiWindows).toBe(0);
-    expect(result.fixes.join(" ")).toContain("s0001, s0002");
+    expect(result.aiWindows).toBe(1);
     expect(result.edl.shots[0]).toEqual(windowShot("s0000"));
+    const fallback = defaultEdl(shots.slice(0, 3), channel);
+    expect(result.edl.shots[1]).toEqual(fallback.shots[1]);
+    expect(result.edl.shots[2]).toEqual(fallback.shots[2]);
+  });
+
+  it("một trường sai schema chỉ thay trường đó bằng mặc định, giữ các trường AI hợp lệ (run 47497063360: cả 6 cửa sổ bị bỏ)", async () => {
+    const bad = { ...windowShot("s0000"), emotion: "rất buồn", emphasis: undefined, grade: "sepia_cold" };
+    const provider = fakeProvider([{ shots: [bad], music: [], sfx: [] }]);
+    const result = await runFilmEditor({ shots: shots.slice(0, 1), cues: [], channel, seconds: 200, lessons: "", provider });
+    const fallback = defaultEdl(shots.slice(0, 1), channel).shots[0];
+    expect(result.aiWindows).toBe(1);
+    expect(result.edl.shots[0].emotion).toBe(fallback.emotion);
+    expect(result.edl.shots[0].grade).toBe("sepia_cold");
+    expect(result.edl.shots[0].pace).toBe("normal");
   });
 
   it("không tính danh sách ID trống quyết định là đã dựng", async () => {
