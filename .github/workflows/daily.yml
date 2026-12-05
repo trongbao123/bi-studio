@@ -49,6 +49,26 @@ jobs:
         run: npm i -g --prefix ~/.cli @anthropic-ai/claude-code@2.1.311 @openai/codex@0.166.0 @google/gemini-cli@0.65.0
         continue-on-error: true
       - run: echo "$HOME/.cli/bin" >> "$GITHUB_PATH"
+      # Gemini qua gói Google AI Pro: Google đã ngừng Gemini CLI cho tài khoản cá nhân (12/2026) → dùng Antigravity CLI.
+      # Phiên đăng nhập lấy từ secret AGY_OAUTH_TOKEN (file token của Antigravity trên máy chủ kênh). Không có secret
+      # hoặc cài lỗi thì bỏ qua: các vai Gemini rơi về AI dự phòng như cũ.
+      - id: agy-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/agy
+          key: agy-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: Antigravity CLI (Gemini gói Pro)
+        continue-on-error: true
+        env:
+          AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
+          AGY_CACHED: ${{ steps.agy-cache.outputs.cache-hit }}
+        run: |
+          [ -n "$AGY_OAUTH_TOKEN" ] || { echo "Chưa có secret AGY_OAUTH_TOKEN — bỏ qua Antigravity"; exit 0; }
+          [ "$AGY_CACHED" = "true" ] && [ -x ~/.local/bin/agy ] || curl -fsSL https://antigravity.google/cli/install.sh | bash
+          mkdir -p ~/.gemini/antigravity-cli
+          printf '%s' "$AGY_OAUTH_TOKEN" > ~/.gemini/antigravity-cli/antigravity-oauth-token
+          chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token
+          echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"
       # Giữ phần đã làm (giọng đọc, ảnh) khi lần trước dừng vì hết quota.
       - uses: actions/cache/restore@v4
         with:
@@ -64,7 +84,7 @@ jobs:
           GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
           GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
           GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
-          MATON_AGY_BIN: ${{ vars.MATON_AGY_BIN }}
+          MATON_AGY_BIN: ${{ vars.MATON_AGY_BIN || env.MATON_AGY_BIN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IVOI_API_KEY: ${{ secrets.IVOI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
