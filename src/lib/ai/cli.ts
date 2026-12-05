@@ -26,8 +26,8 @@ const PASS_ENV = ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "SSL_CERT_FILE", "NO
 
 /** CLI có trong PATH không (Windows không hỗ trợ — chỉ dùng trên runner Linux). */
 export function cliReady(kind: CliKind) {
-  if (process.platform === "win32") return false;
   if (kind === "gemini" && antigravityBinary()) return true;
+  if (process.platform === "win32") return false;
   return (process.env.PATH ?? "").split(path.delimiter).some((dir) => dir && existsSync(path.join(dir, kind)));
 }
 
