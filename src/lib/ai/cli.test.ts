@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildAntigravityCommand, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
+import { cliReady, buildAntigravityCommand, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
 
 const o = { home: "/tmp/h", model: "", system: "SYS", prompt: "PROMPT", cheap: false };
@@ -113,4 +113,18 @@ it("Antigravity dùng phiên runner và không nhận API key hay mật khẩu D
   expect(command.args).not.toContain("--dangerously-skip-permissions");
   expect(command.env.GEMINI_API_KEY).toBeUndefined();
   expect(command.env.DB_URL).toBeUndefined();
+});
+
+it("admits an explicitly configured native Gemini account on Windows", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  try {
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    process.env.MATON_AGY_BIN = process.execPath;
+    expect(cliReady("gemini")).toBe(true);
+    expect(cliReady("codex")).toBe(false);
+    delete process.env.MATON_AGY_BIN;
+    expect(cliReady("gemini")).toBe(false);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
 });
