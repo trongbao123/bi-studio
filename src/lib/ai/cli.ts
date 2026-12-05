@@ -243,6 +243,15 @@ export function extractJson(text: string): unknown {
   }
 }
 
+/** Tài khoản Claude đã báo hết lượt trong tiến trình này — không thử lại cho tới lượt chạy sau. */
+const exhaustedClaudeCreds = new Set<string>();
+
+/** Token gói Claude theo thứ tự ưu tiên: tài khoản chính rồi `CLAUDE_CODE_OAUTH_TOKEN_2` (nếu có, khác tài khoản chính). */
+export function claudeCredentials(primary: string, env: Record<string, string | undefined> = process.env): string[] {
+  const second = env.CLAUDE_CODE_OAUTH_TOKEN_2?.trim();
+  return second && second !== primary ? [primary, second] : [primary];
+}
+
 export class CliProvider implements TextProvider {
   readonly name: string;
   lastModel?: string;
@@ -262,8 +271,27 @@ export class CliProvider implements TextProvider {
    * tạm của phiên để CLI đọc trong workspace riêng. Hai CLI còn lại giữ prompt văn bản.
    */
   async generateText(req: TextRequest, files?: CliMediaFiles): Promise<string> {
+    if (this.kind !== "claude") return this.generateTextWith(this.cred, req, files);
+    // Gói Claude có thể có 2 tài khoản: tài khoản đang dùng hết lượt (giới hạn phiên/tuần) → chuyển sang tài khoản kế,
+    // nhớ tài khoản đã hết trong suốt tiến trình để các lượt sau đi thẳng tài khoản còn lượt.
+    const creds = claudeCredentials(this.cred).filter((cred) => !exhaustedClaudeCreds.has(cred));
+    let last: unknown = new QuotaExhaustedError("claude (gói) hết lượt ở mọi tài khoản");
+    for (const [index, cred] of creds.entries()) {
+      try {
+        return await this.generateTextWith(cred, req, files);
+      } catch (e) {
+        if (!(e instanceof QuotaExhaustedError)) throw e;
+        exhaustedClaudeCreds.add(cred);
+        last = e;
+        if (index < creds.length - 1) console.warn(`  ↪ Claude tài khoản ${index + 1} hết lượt — chuyển sang tài khoản ${index + 2}`);
+      }
+    }
+    throw last;
+  }
+
+  private async generateTextWith(cred: string, req: TextRequest, files?: CliMediaFiles): Promise<string> {
     const antigravity = this.kind === "gemini" ? antigravityBinary() : undefined;
-    const home = await prepareHome(this.kind, this.cred, req.system, Boolean(antigravity));
+    const home = await prepareHome(this.kind, cred, req.system, Boolean(antigravity));
     try {
       const work = path.join(home, "work");
       await mkdir(work, { recursive: true });
@@ -281,7 +309,7 @@ export class CliProvider implements TextProvider {
       const cmd = antigravity
         ? buildAntigravityCommand({ binary: antigravity, model: this.model, system: req.system, prompt })
         : buildCommand(this.kind, { home, model: this.model, system: req.system, prompt, cheap: req.tier === "cheap" });
-      if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = this.cred;
+      if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = cred;
       await waitForStudioAi();
       const res = await run(cmd, work);
       const last = cmd.outFile ? await readFile(cmd.outFile, "utf8").catch(() => "") : undefined;
