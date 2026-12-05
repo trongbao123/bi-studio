@@ -71,7 +71,8 @@ describe("runLifeFilmEditor — cache theo nội dung EDL + không bao giờ là
     const { runLifeFilmEditor } = await import("./render");
     const { recorder } = fakeRecorder();
 
-    await expect(runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} })).rejects.toThrow("Film Editor");
+    // Spec §7.1: AI hết lượt không chặn video — dùng dựng mặc định, KHÔNG lưu cache.
+    await expect(runLifeFilmEditor({ scenes, cues: [], seconds: 40, dir, tag: "-abc", recorder, ctx: {} })).resolves.toMatchObject({ version: 1 });
     const written = await readFile(path.join(dir, "edl-abc.json"), "utf8").then(() => true, () => false);
     expect(written).toBe(false);
 
