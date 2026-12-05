@@ -128,3 +128,15 @@ it("admits an explicitly configured native Gemini account on Windows", () => {
     Object.defineProperty(process, "platform", platform);
   }
 });
+
+describe("claudeCredentials — 2 tài khoản Claude", () => {
+  it("chỉ tài khoản chính khi không có token thứ 2 hoặc trùng", async () => {
+    const { claudeCredentials } = await import("./cli");
+    expect(claudeCredentials("a", {})).toEqual(["a"]);
+    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: "a" })).toEqual(["a"]);
+  });
+  it("tài khoản chính trước, tài khoản 2 sau", async () => {
+    const { claudeCredentials } = await import("./cli");
+    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: " b " })).toEqual(["a", "b"]);
+  });
+});
