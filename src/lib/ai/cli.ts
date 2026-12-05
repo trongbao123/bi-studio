@@ -104,6 +104,7 @@ export function buildCommand(kind: CliKind, o: { home: string; model: string; sy
     args: ["-p", "Thực hiện đúng yêu cầu ở trên.", "-o", "json", "--skip-trust", ...(o.model ? ["-m", o.model] : [])],
     env: {
       ...env,
+      ...(process.env.GOOGLE_CLOUD_PROJECT && { GOOGLE_CLOUD_PROJECT: process.env.GOOGLE_CLOUD_PROJECT }),
       GEMINI_CLI_HOME: o.home,
       GEMINI_FORCE_FILE_STORAGE: "true",
       GEMINI_DEFAULT_AUTH_TYPE: "oauth-personal",
@@ -183,7 +184,7 @@ const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20
 
 export function classify(kind: CliKind, message: string): Error {
   // Lý do lỗi thường ở CUỐI log (đầu log là prompt lặp lại) → giữ 300 ký tự cuối (#89: thông báo chỉ còn prompt, mất lý do).
-  const msg = message.replace(/\s+/g, " ").trim().slice(-300) || "lỗi không rõ";
+  const msg = message.replace(/^\s*at .+$/gm, "").replace(/\s+/g, " ").trim().slice(-300) || "lỗi không rõ";
   if (QUOTA.test(msg)) return new QuotaExhaustedError(`${kind} (gói) hết lượt: ${msg}`);
   if (AUTH.test(msg)) return new Error(`${kind} (gói) đăng nhập hết hạn — chạy lại "node scripts/ai-login.mjs ${kind}" rồi dán vào Cài đặt AI. (${msg})`);
   return new Error(`${kind} (gói) lỗi: ${msg}`);
@@ -290,7 +291,7 @@ export class CliProvider implements TextProvider {
           if (res.code !== 0) throw classify(this.kind, res.stderr);
           out = { text: res.stdout.trim(), model: this.model || "antigravity" };
         } else {
-          if (res.code !== 0 && !last && !lastJson(res.stdout)) throw classify(this.kind, `${res.stderr}\n${res.stdout}`.trim().slice(-600));
+          if (res.code !== 0 && !last && !lastJson(res.stdout)) throw classify(this.kind, `${res.stderr}\n${res.stdout}`);
           out = parseOutput(this.kind, res.stdout, last);
         }
       } catch (e) {

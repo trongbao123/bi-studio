@@ -9,6 +9,11 @@ afterEach(() => {
 });
 
 describe("buildCommand", () => {
+  it("passes the configured Google project to the Gemini OAuth process", () => {
+    process.env.GOOGLE_CLOUD_PROJECT = "render-project";
+    expect(buildCommand("gemini", o).env.GOOGLE_CLOUD_PROJECT).toBe("render-project");
+    expect(buildCommand("codex", o).env.GOOGLE_CLOUD_PROJECT).toBeUndefined();
+  });
   it("không bao giờ đưa API key / secret khác vào CLI (để dùng gói, không tốn credit)", () => {
     Object.assign(process.env, { ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "b", GEMINI_API_KEY: "c", DATABASE_URL: "d", SECRETS_KEY: "e", PATH: "/usr/bin" });
     for (const kind of ["claude", "codex", "gemini"] as const) {
@@ -73,6 +78,10 @@ describe("parseOutput", () => {
 });
 
 describe("classify", () => {
+  it("preserves the Gemini project error before a long CLI stack", () => {
+    const stack = "\n    at _doSetupUser (file:///cli/bundle.js:123:4)".repeat(30);
+    expect(classify("gemini", "ProjectIdError: set GOOGLE_CLOUD_PROJECT" + stack).message).toContain("GOOGLE_CLOUD_PROJECT");
+  });
   it("phân biệt hết lượt / hết đăng nhập", () => {
     expect(classify("codex", "You've hit your usage limit")).toBeInstanceOf(QuotaExhaustedError);
     expect(classify("claude", "You've hit your session limit · resets 3pm")).toBeInstanceOf(QuotaExhaustedError);

@@ -12,6 +12,7 @@ describe("lưu giọng vào release", () => {
 describe("vừa giới hạn 2 GB của release", () => {
   it("video 90 phút nén về ~1,8 GB: bitrate hợp lý, không dưới sàn", async () => {
     const { shrinkBitrate } = await import("./release");
+    expect(shrinkBitrate(4)).toBe(5_000_000);
     const b = shrinkBitrate(90 * 60);
     expect(b).toBeGreaterThan(2_400_000);
     expect(b).toBeLessThan(2_700_000);
