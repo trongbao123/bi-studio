@@ -81,15 +81,15 @@ HỒ SƠ TƯ LIỆU (chỉ để biết địa danh, nhân vật, mốc thời g
 ${dossierText}
 </ho_so>
 
-Chia kịch bản thành các cảnh. Mỗi cảnh gồm 1–3 câu liền nhau; các cảnh phải PHỦ KÍN kịch bản, không chồng lấn, không bỏ câu nào.
+Chia kịch bản thành các cảnh, PHỦ KÍN kịch bản, không chồng lấn, không bỏ câu nào. Cảnh "map"/"terrain"/"card" gồm 1–3 câu liền nhau (nhịp nhanh, đổi cảnh thường). Cảnh "art" gồm 4–8 câu liền nhau (~20–40 giây lúc đọc) — một tranh đứng lâu, ít đổi cảnh tranh hơn hẳn "map"/"card"; CHỈ tách cảnh "art" mới ngay khi chủ thể tranh đổi hẳn (nhân vật/bối cảnh khác), không tách vì hết 8 câu mà chủ thể vẫn còn nguyên.
 Bốn loại cảnh:
 - "map": bản đồ phẳng + lính giấy — dùng cho hành quân, vây hãm, đổi chủ lãnh thổ. Ghi "places" (địa danh xuất hiện), "route" (thứ tự đường đi nếu có), "battles" (địa danh nổ ra giao chiến).
 - "terrain": bản đồ địa hình 3D — dùng ở các bước ngoặt mà địa hình giải thích diễn biến: vượt đèo, qua sông, tiến quân, chia hướng hoặc hợp vây. Với mỗi chặng chiến dịch mới, chọn cảnh ngay khi lời kể giới thiệu hướng tiến quân; ghi ít nhất hai địa danh có thật theo đúng thứ tự, đánh dấu điểm giao chiến. Chỉ lặp lại tuyến đường khi có diễn biến mới.
 - "card": thẻ chữ trên nền giấy cũ — mốc thời gian, con số gây sốc, câu trích sử liệu. Chỉ dùng khi người xem thực sự cần đọc mốc hoặc trích dẫn; kể hành động bằng hình thay vì liên tiếp cắt sang thẻ. Ghi "title" ngắn và "subtitle".
-- "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
+- "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh, phủ 4–8 câu cùng một chủ thể. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
   "artPrompt" BẮT BUỘC: (1) nêu đúng CHỦ THỂ của câu (câu nói voi giẫm → phải có voi chiến; câu nói qua sông → phải có sông/thuyền; câu nói đồn luỹ → phải có đồn); (2) nêu rõ dân tộc/phe và thời đại của người trong tranh theo ĐỀ TÀI (vd "Tây Sơn soldiers in brown tunics and conical hats", "Qing dynasty soldiers in red-trimmed jackets and queue hair") — TUYỆT ĐỐI không để mặc định trang phục châu Âu (mũ morion, mũ lông vũ, giáp ngực châu Âu) trừ khi đề tài là châu Âu.
 Địa danh trong "places"/"route"/"battles" ghi TÊN TIẾNG VIỆT KÈM TỈNH/NƯỚC để tra toạ độ ("Tam Điệp, Ninh Bình", "Waterloo, Bỉ").
-"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh tĩnh và cảnh thẻ chữ dùng "hold" hoặc "push".
+"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh "art" và "card" (đứng yên trên một ảnh/giấy, không có hành động) dùng "hold"; "push"/"pan" chỉ hợp cảnh có chuyển động thật trong khung ("map"/"terrain").
 "sfx": chỉ đặt ở cảnh CÓ đánh nhau hoặc hành quân — "drum" (trống trận), "shout" (tiếng hô), "horn" (tù và), "fire", "water". Cảnh bối cảnh để mảng rỗng.`,
   };
 }
@@ -134,13 +134,27 @@ export function sentenceTimes(cues: Cue[], seconds: number): { start: number; en
   });
 }
 
-/** Chia một shot quá dài thành các phần ≤ SCENE_MAX_SECONDS, cắt đều. */
+/**
+ * Máy quay cho MỌI phần của một cảnh tranh dài bị chia (AC-2, chủ kênh chê zoom/rung nghiệp dư — 6/12/2026):
+ * luôn "hold" đứng yên, kể cả khi đạo diễn chọn "pan" cho cảnh gốc. Review vòng 1: `pan_right` tính `x` theo
+ * `on/frames` (`cameraFilter`, scene-grade.ts) — `on` đếm lại từ 0 ở MỖI file mp4 render riêng của từng phần
+ * (`sceneArtifactPaths`), nên "giữ pan cho mọi phần" lại lia hết bề ngang ảnh rồi GIẬT VỀ MÉP TRÁI ở đầu mỗi
+ * phần kế — đúng thứ rung/giật chủ kênh chê, không phải "lia chậm cùng hướng". Chỉ "hold" mới liền mạch thật
+ * giữa các phần (không có chuyển động để giật lại).
+ */
+function stillCameraFor(): Shot["camera"] {
+  return "hold";
+}
+
+/** Chia một shot quá dài thành các phần ≤ SCENE_MAX_SECONDS, cắt đều; cảnh tranh ("art") bị chia thì MỌI phần
+ * dùng CÙNG một máy quay đứng yên/lia chậm (xem `stillCameraFor`) — cảnh khác (map/terrain/card) giữ máy quay gốc. */
 function splitLong(shot: Shot): Shot[] {
   const length = shot.end - shot.start;
   if (length <= SCENE_MAX_SECONDS) return [shot];
   const parts = Math.ceil(length / SCENE_MAX_SECONDS);
   const each = length / parts;
-  return Array.from({ length: parts }, (_, i) => ({ ...shot, start: shot.start + each * i, end: shot.start + each * (i + 1) }));
+  const camera = shot.kind === "art" ? stillCameraFor() : shot.camera;
+  return Array.from({ length: parts }, (_, i) => ({ ...shot, start: shot.start + each * i, end: shot.start + each * (i + 1), camera }));
 }
 
 /** Gộp shot ngắn hơn SCENE_MIN_SECONDS vào shot trước (hoặc shot sau nếu nó là shot đầu). */

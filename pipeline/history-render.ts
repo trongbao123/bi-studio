@@ -37,6 +37,8 @@ import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainEngines,
 import { ensureSprite, spriteDataUri } from "./sprites";
 import { Tracker } from "./progress";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
+import { artCacheKey, lockStillArtGroups, memoByKey, uniqueArtCount, uniqueArtImages, type ArtCacheJob } from "./history-art-cache";
+import { readArtCache, writeArtCache } from "./history-art-sidecar";
 
 // Chọn cách dựng một cảnh (tự lùi cấp khi thiếu dữ liệu) chuyển sang `./history-scene` (vượt ngưỡng 400 dòng
 // khi thêm vòng sửa QC Task 11) — re-export lại để giữ nguyên đường import cũ (`from "./history-render"`).
@@ -158,6 +160,43 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
       return undefined;
     }
   });
+  // Tranh tìm/vẽ MỘT lần cho mỗi NỘI DUNG tranh (artQuery+artPrompt), ở `<dir video>/art/<khoá>/` — không còn
+  // mỗi cảnh một thư mục riêng (`dir` của cảnh, tham số dưới KHÔNG dùng nữa). Trước đây cảnh nào cũng tìm/vẽ
+  // ảnh RIÊNG dù hàng chục cảnh liên tiếp tả cùng một nhân vật/bối cảnh → ~333 ảnh AI/video, đốt token kinh
+  // khủng; chủ kênh chốt 6/12/2026 "ít ảnh, ảnh đẹp" (HISTORY-FEWER-IMAGES AC-1). `memoByKey` cho hai cảnh cùng
+  // khoá chạy song song trong `pool` (history-render.ts) chờ chung một lần gọi; lỗi thì xoá khoá để cảnh khác
+  // hoặc lượt dựng kế tiếp thử lại thật. `readArtCache`/`writeArtCache` (review vòng 1, C3): `memoByKey` chỉ
+  // nhớ trong MỘT process — lượt multipass khác process phải đọc lại sidecar trên đĩa trước khi tìm/vẽ, kẻo
+  // vẽ/tìm ảnh MỚI đè lên file cũ mà cảnh đã dựng ở lượt trước (cùng khoá) đang dùng. Review vòng 2: findArt
+  // dùng sidecar "found", drawArt dùng sidecar "drawn" — TÁCH RIÊNG, không dùng chung một sidecar: nếu dùng
+  // chung, lúc Commons lỗi tạm thời (findArt ném, không ghi) rồi AI vẽ thay (drawArt ghi), lần `findArt` SAU
+  // cùng khoá sẽ đọc TRÚNG ảnh AI đó và trả về NHƯ THỂ Commons tìm được (không ném nữa) → mất cờ
+  // `transientFailure`, cảnh bị cất vĩnh viễn với ảnh AI, Commons không bao giờ được thử lại (phá hợp đồng
+  // HISTORY-MULTIPASS round 3).
+  const artDirFor = (key: string) => path.join(setup.dir, "art", key);
+  const findArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+    const dir = artDirFor(key);
+    await mkdir(dir, { recursive: true });
+    const cached = await readArtCache(dir, "found");
+    if (cached) return cached;
+    const images = await pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 });
+    await writeArtCache(dir, "found", images);
+    return images;
+  });
+  const drawArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+    const dir = artDirFor(key);
+    await mkdir(dir, { recursive: true });
+    const cached = await readArtCache(dir, "drawn");
+    if (cached?.[0]) return cached[0];
+    const { drawImage } = await import("./images");
+    const file = path.join(dir, "art-ai.jpg");
+    const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
+    // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
+    const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
+    const image: ArtImage = { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
+    await writeArtCache(dir, "drawn", [image]);
+    return image;
+  });
   return {
     terrain,
     map: async ({ shot, places, dir, out, camera, grade }) => {
@@ -166,15 +205,8 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
     },
     card: ({ shot, out, camera, grade }) => renderCardScene({ shot, out, camera, grade }),
     art: ({ shot, art, out, camera, grade }) => renderArtScene({ shot, art, out, camera, grade }),
-    findArt: ({ shot, dir }) => pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 }),
-    drawArt: async ({ shot, dir }) => {
-      const { drawImage } = await import("./images");
-      const file = path.join(dir, "art-ai.jpg");
-      const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
-      // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
-      const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
-      return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
-    },
+    findArt: ({ shot }) => findArtCached({ key: artCacheKey(shot), shot }),
+    drawArt: ({ shot }) => drawArtCached({ key: artCacheKey(shot), shot }),
   };
 }
 
@@ -331,11 +363,15 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
     throw e;
   }
   const finished = built.filter((scene): scene is { out: string; images: ArtImage[] } => scene !== undefined);
-  const byKind = [...spent].map(([kind, k]) => `${kind} ${k.count} cảnh ${(k.seconds / k.count).toFixed(1)}s/cảnh`).join(" · ");
-  log(`⏱ Dựng ${finished.length}/${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút${byKind ? ` — ${byKind}` : ""}`);
   const sceneFiles = finished.map((b) => b.out);
   const images = finished.flatMap((b) => b.images);
-  const artStats = artBreakdown(images);
+  const byKind = [...spent].map(([kind, k]) => `${kind} ${k.count} cảnh ${(k.seconds / k.count).toFixed(1)}s/cảnh`).join(" · ");
+  // "tranh duy nhất" (AC-4 HISTORY-FEWER-IMAGES): nhiều cảnh tranh dùng CHUNG một file (cùng khoá nội dung,
+  // xem `history-art-cache.ts`) chỉ tính 1 — số này mới đúng là số ảnh AI/Commons thật sự tốn công tìm/vẽ.
+  log(`⏱ Dựng ${finished.length}/${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút${byKind ? ` — ${byKind}` : ""} · tranh duy nhất: ${uniqueArtCount(images)}`);
+  // Review vòng 1 minor-a: artBreakdown trước đây đếm theo CẢNH — nhiều cảnh dùng chung một file (cùng khoá,
+  // AC-1) sẽ thổi phồng "Vẽ N tranh" so với số lần thật sự tốn công tìm/vẽ.
+  const artStats = artBreakdown(uniqueArtImages(images));
   const commonsSummary = `${artStats.commonsCount} tranh Commons`;
   const aiSummary = `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`;
   // Hết ngân sách giữa chừng (AC-1): KHÔNG phải lỗi — đã cất đủ cảnh đã dựng xong (readSceneResult lượt sau đọc
@@ -444,6 +480,11 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   const { edl: edited, baseline, directorShots } = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
   const crew = { channel: "lich-su" as const, recorder, ctx };
   let edl = await refineEdlForRetention({ ...crew, edl: edited, script: chapter.content, shots: directorShots, cues: narration.cues, seconds: narration.seconds });
+  // Review vòng 1 AC-2: `styleOverrideFor` lấy camera cảnh "art" từ EDL (Film Editor AI chọn riêng cho TỪNG
+  // shot), không từ `shot.camera` — ép máy quay đứng yên ở `splitLong` (storyboard.ts) chỉ thắng khi EDL AI
+  // hỏng. Phải ép lại Ở ĐÚNG edl này (sau Film Editor + giữ chân, TRƯỚC khi dựng) mới chặn được AI cho các
+  // phần của cùng một tranh zoom/lia riêng từng phần.
+  edl = lockStillArtGroups({ edl, shots });
   track.start("images", { long: shots.length });
 
   const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };

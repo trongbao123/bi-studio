@@ -126,7 +126,10 @@ function toHistoryShot(shot: DirectorShot, sourceIndex: number): HistoryShot {
   };
 }
 
-const CAMERA_ZOOM_HOLD: EdlShot["camera"] = { move: "hold", zoomFrom: 1.0, zoomTo: 1.02 };
+/** Máy quay đứng yên chuẩn kênh lịch sử — export để `pipeline/history-art-cache.ts` ép lại camera của các phần
+ * render cùng một tranh (AC-2 review vòng 1 HISTORY-FEWER-IMAGES: `styleOverrideFor` lấy camera từ EDL, không
+ * phải từ `shot.camera`, nên phải ép đúng ở tầng EDL mới có hiệu lực thật). */
+export const CAMERA_ZOOM_HOLD: EdlShot["camera"] = { move: "hold", zoomFrom: 1.0, zoomTo: 1.02 };
 const CAMERA_ZOOM_PUSH: EdlShot["camera"] = { move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 };
 const CAMERA_ZOOM_PAN: EdlShot["camera"] = { move: "pan_right", zoomFrom: 1.12, zoomTo: 1.12 };
 

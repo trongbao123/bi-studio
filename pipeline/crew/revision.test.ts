@@ -89,7 +89,7 @@ describe("runQcAndRevise", () => {
   it("vòng 0 điểm 70 (revise) → patch + rerender đúng shot → vòng 1 điểm 92 → publish, rounds 1", async () => {
     const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá" };
     const brokenIssue = issue(52, 58);
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(92) : verdict(70, [brokenIssue]))),
       patchEdl: vi.fn(async (o) => {
@@ -113,11 +113,36 @@ describe("runQcAndRevise", () => {
     expect(started.filter((s) => s.role === "film-editor").map((s) => s.attempt)).toEqual([1]);
   });
 
+  it("review vòng 2 minor-2: patchEdl vá xong → deps.lockStillArt ÁP LẠI trên EDL đã vá TRƯỚC khi rerender (patchEdl không biết chính sách máy quay cảnh tranh, có thể đặt lại push_in/pan_right)", async () => {
+    const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá (có thể lại push_in cho cảnh tranh)" };
+    const lockedEdl: Edl = { ...patchedEdl, notes: "vá, đã ép lại camera đứng yên" };
+    const brokenIssue = issue(52, 58);
+    const lockStillArt = vi.fn((edl: Edl) => {
+      expect(edl).toBe(patchedEdl); // áp lên ĐÚNG edl patchEdl vừa trả, không phải edl vòng trước
+      return lockedEdl;
+    });
+    const deps: RunQcAndReviseDeps = {
+      lockStillArt,
+      machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
+      reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(92) : verdict(70, [brokenIssue]))),
+      patchEdl: vi.fn(async () => ({ edl: patchedEdl, failed: false })),
+    };
+    const rerender = vi.fn(async (_shotIds: string[], edl: Edl) => {
+      expect(edl).toBe(lockedEdl); // rerender phải dùng bản ĐÃ ÉP LẠI, không phải bản patchEdl gốc
+      return "v1.mp4";
+    });
+
+    await runQcAndRevise(baseInput({ deps, rerender }));
+
+    expect(lockStillArt).toHaveBeenCalledTimes(1);
+    expect(rerender).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])("một cửa sổ thiếu chuẩn nhịp dựng dù điểm toàn phim cao, có lỗi định vị: %s", async (located) => {
     const pacingIssue = issue(52, 58, { severity: "minor", criterion: "pacing" });
     const weakWindow = verdict(100, located ? [pacingIssue] : []);
     weakWindow.scores.pacing = 65;
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(100)),
       reviewWindow: vi.fn(async (window, file) => window.from === 0 && file === "v0.mp4" ? weakWindow : verdict(100)),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -140,7 +165,7 @@ describe("runQcAndRevise", () => {
 
   it("trả lỗi QC máy về đúng cảnh dù AI chấm cao, rồi giữ bản đã sửa", async () => {
     const frozen = issue(52, 55, { criterion: "technical", note: "Khựng hình", suggestion: "Dựng lại chuyển động" });
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => file === "v0.mp4"
         ? { pass: false, technicalScore: 95, problems: [{ kind: "freeze" as const, note: frozen.note, issue: frozen }] }
         : machine(91)),
@@ -154,7 +179,7 @@ describe("runQcAndRevise", () => {
   });
 
   it("giữ bản đạt thay cho bản điểm cao hơn nhưng còn lỗi dựng nghiêm trọng", async () => {
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(99)),
       reviewWindow: vi.fn(async (_window, file) => file === "v0.mp4" ? verdict(99, [issue(52, 58)]) : verdict(91)),
       patchEdl: vi.fn(async ({ edl }) => ({ edl, failed: false })),
@@ -164,7 +189,7 @@ describe("runQcAndRevise", () => {
   });
 
   it("dừng và trả việc khi editor không tạo được bản sửa", async () => {
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(95)),
       reviewWindow: vi.fn(async () => verdict(95, [issue(52, 58)])),
       patchEdl: vi.fn(async ({ edl }) => ({ edl, failed: true })),
@@ -180,7 +205,7 @@ describe("runQcAndRevise", () => {
     const brokenIssue = issue(52, 58);
     const scoreByFile: Record<string, number> = { "v0.mp4": 70, "v1.mp4": 65, "v2.mp4": 68 };
     const nextFile: Record<string, string> = { "v0.mp4": "v1.mp4", "v1.mp4": "v2.mp4" };
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(scoreByFile[file])),
       reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], [brokenIssue])),
       patchEdl: vi.fn(async (o) => ({ edl: { ...o.edl, notes: `vá-${o.shots.length}` }, failed: false })),
@@ -206,7 +231,7 @@ describe("runQcAndRevise", () => {
     const brokenIssue = issue(52, 58, { shotIds: ["sA"] });
     const scoreOf = (window: { from: number }, file: string) => (window.from === 0 ? (file === "v1.mp4" ? 92 : 70) : 70);
     const reviewWindow = vi.fn(async (window: { from: number; to: number }, file: string) => verdict(scoreOf(window, file), window.from === 0 && file === "v0.mp4" ? [brokenIssue] : []));
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
       reviewWindow,
       patchEdl: vi.fn(async (o) => ({ edl: { ...o.edl, notes: "vá" }, failed: false })),
@@ -228,7 +253,7 @@ describe("runQcAndRevise", () => {
     const reviewWindow = vi.fn(async (window: { from: number; to: number }, file: string) =>
       verdict(scoreOf(window, file), window.from === 0 && file === "v0.mp4" ? [afterColdOpenIssue] : []),
     );
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
       reviewWindow,
       patchEdl: vi.fn(async (o) => {
@@ -254,7 +279,7 @@ describe("runQcAndRevise", () => {
     // Lỗi ở giây 5 CỦA FILE (bên trong cold open) — nếu trừ thẳng openSeconds sẽ ra giây -15 (vô nghĩa) hoặc
     // nếu không xử lý gì sẽ khớp nhầm sang shotX (narration giây 5 nằm trong shotX [0,10)) — PHẢI gắn vào shotY.
     const insideColdOpenIssue = issue(5, 8);
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(70)),
       reviewWindow: vi.fn(async () => verdict(70, [insideColdOpenIssue])),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -272,7 +297,7 @@ describe("runQcAndRevise", () => {
 
   it("lỗi visualMatch trên shot → gọi redraw đúng shot kèm ghi chú lỗi, trước khi patchEdl/rerender", async () => {
     const brokenIssue = issue(52, 58, { note: "tranh sai trang phục" });
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 95 : 70)),
       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(70, [brokenIssue]))),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -288,7 +313,7 @@ describe("runQcAndRevise", () => {
 
   it("vòng revise mà không định vị được shot nào (issue không khớp shot nào) → dừng vòng sửa NGAY, decision held (KHÔNG leak revise), không gọi rerender", async () => {
     const unlocatableIssue = issue(9999, 10000); // ngoài mọi shot của video
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(70)),
       reviewWindow: vi.fn(async () => verdict(70, [unlocatableIssue])),
       patchEdl: vi.fn(),
@@ -304,7 +329,7 @@ describe("runQcAndRevise", () => {
   });
 
   it("QC máy trượt (silence) ở mọi vòng, không có lỗi AI định vị được shot → giữ nguyên bản đầu, decision held (không leak revise), giữ lỗi QC máy trong machineProblems", async () => {
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(70, false)),
       reviewWindow: vi.fn(async () => verdict(95)),
       patchEdl: vi.fn(),
@@ -316,7 +341,7 @@ describe("runQcAndRevise", () => {
   });
 
   it("dùng ngưỡng tuỳ biến (thresholds) truyền vào decide", async () => {
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(85)),
       reviewWindow: vi.fn(async () => verdict(85)),
       patchEdl: vi.fn(),
@@ -329,7 +354,7 @@ describe("runQcAndRevise", () => {
     // Vòng 0: QC máy ĐẠT, điểm AI 65 (revise) → vá, dựng lại. Vòng 1: QC máy TRƯỢT nhưng điểm AI cao hơn (95)
     // — không được chọn vòng 1 làm bản tốt nhất chỉ vì điểm AI cao hơn; QC máy là lớp chặn cứng (spec §8.1).
     const brokenIssue = issue(52, 58);
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 100 : 65, file !== "v1.mp4")),
       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(65, [brokenIssue]))),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -348,7 +373,7 @@ describe("runQcAndRevise", () => {
     // khớp bản ĐANG GIỮ (vòng 0, "light_fix" — chưa phải trạng thái dừng → `held`), không phải "reject" của
     // vòng 1 (file đã bị loại, không phải bản đang cất).
     const brokenIssue = issue(52, 58);
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 20 : 85)),
       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(20) : verdict(85, [brokenIssue]))),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -369,7 +394,7 @@ describe("runQcAndRevise", () => {
     // "v0.mp4" (gốc) dù cũng bị vượt qua (60 < 75) KHÔNG được đưa cho `discardRound` (không do `rerender` tạo).
     const scoreByFile: Record<string, number> = { "v0.mp4": 60, "v1.mp4": 75, "v2.mp4": 95 };
     const nextFile: Record<string, string> = { "v0.mp4": "v1.mp4", "v1.mp4": "v2.mp4" };
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(100)),
       reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], file !== "v2.mp4" ? [brokenIssue] : [])),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -392,7 +417,7 @@ describe("runQcAndRevise", () => {
   it("disk — vòng CUỐI điểm thấp hơn bị loại ngay, vòng trước (đang giữ) không bị xoá", async () => {
     const brokenIssue = issue(52, 58);
     const scoreByFile: Record<string, number> = { "v0.mp4": 70, "v1.mp4": 30 };
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(scoreByFile[file])),
       reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], [brokenIssue])),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -412,7 +437,7 @@ describe("runQcAndRevise", () => {
   it("vòng sửa ghi crew_jobs film-editor CHỈ với EDL đã vá (shot/lời kể Analyst đọc ở vai director, Task 14 — không gộp vào đây, video dài dễ vượt capOutput 200 KB cắt mất EDL)", async () => {
     const brokenIssue = issue(52, 58);
     const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá" };
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 95 : 70)),
       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(70, [brokenIssue]))),
       patchEdl: vi.fn(async () => ({ edl: patchedEdl, failed: false })),
@@ -436,7 +461,7 @@ describe("runQcAndRevise", () => {
 
   it("lỗi ném giữa vòng sửa (rerender hỏng) → KHÔNG mất video, giữ bản tốt nhất đã có, decision held, ghi film-editor/qc job tương ứng", async () => {
     const brokenIssue = issue(52, 58);
-    const deps: RunQcAndReviseDeps = {
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
       machineQc: vi.fn(async () => machine(70)),
       reviewWindow: vi.fn(async () => verdict(70, [brokenIssue])),
       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
@@ -458,7 +483,7 @@ describe("runQcAndRevise", () => {
 
   it("lỗi ném ngay vòng 0 (machineQc hỏng) → vẫn trả về bản vòng 0 (chưa qua QC), decision held, ghi qc job fail, giữ lại lý do lỗi", async () => {
     const boom = new Error("ffmpeg đo thời lượng hỏng");
-    const deps: RunQcAndReviseDeps = { machineQc: vi.fn(async () => { throw boom; }), reviewWindow: vi.fn(), patchEdl: vi.fn() };
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: vi.fn(async () => { throw boom; }), reviewWindow: vi.fn(), patchEdl: vi.fn() };
     const qcHandle = { done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
     const recorder = { start: vi.fn(async () => qcHandle) } as unknown as CrewRecorder;
 

@@ -6,7 +6,7 @@ import type { ArtImage } from "./scene-art";
 import { scenesToShots, type Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
-import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, realRenderers, type SceneRenderers } from "./history-render";
 import { HISTORY_TEMPO } from "@/lib/story/history";
 import { alignTextsHash, chunksOf, withAlignedCues } from "./tts-kaggle";
 import { narrate as mockedNarrate, prefetchNarration } from "./render";
@@ -15,6 +15,8 @@ import { notify as mockedNotify } from "@/lib/notify";
 import { runHistoryFilmEditor } from "./history-transitions";
 import { ffmpeg } from "./ffmpeg";
 import { ensureRelease, uploadAsset } from "./release";
+import { drawImage as mockedDrawImage } from "./images";
+import { pickArtwork as mockedPickArtwork } from "./scene-art";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { outOfBudget, sceneArtifactPaths, sceneFingerprint, writeSceneResult } from "./history-scene-store";
@@ -69,6 +71,13 @@ vi.mock("./ffmpeg", async (importOriginal) => ({
   ffmpegLog: vi.fn(async () => ""),
 }));
 vi.mock("./tts-narrators", () => ({ loadNarrators: vi.fn(async () => ({})) }));
+// `realRenderers` (AC-1 HISTORY-FEWER-IMAGES) gọi Commons/Codex thật qua `pickArtwork`/`drawImage` — giả cả
+// hai để test cache theo nội dung tranh (`findArtCached`/`drawArtCached`) không cần mạng/AI thật.
+vi.mock("./scene-art", async (load) => ({
+  ...await load<typeof import("./scene-art")>(),
+  pickArtwork: vi.fn(async () => [] as ArtImage[]),
+}));
+vi.mock("./images", () => ({ drawImage: vi.fn(async (_prompt: string, file: string) => { await writeFile(file, "x"); return "grok-2-image"; }) }));
 // Vòng sửa QC (Task 11, `pipeline/crew/revision.ts`) đã có test riêng (`pipeline/crew/revision.test.ts`) —
 // ở đây chỉ cần giả định luôn `publish` để các test crew_jobs (archivist/image-artist/post-supervisor...)
 // không phụ thuộc hành vi QC máy/AI thật (không có ffmpeg/Gemini thật trong môi trường test).
@@ -208,6 +217,100 @@ describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)
   });
 });
 
+describe("AC-1 (HISTORY-FEWER-IMAGES): realRenderers dùng chung ảnh theo nội dung tranh, không theo cảnh", () => {
+  const setup = async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-art-cache-"));
+    const { recorder } = fakeRecorder();
+    const ctx: CrewJobCtx = { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined };
+    const renderersUnderTest = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder, ctx);
+    return { dir, renderersUnderTest };
+  };
+
+  it("hai cảnh (kể cả chạy song song) cùng artQuery+artPrompt → drawArt chỉ gọi AI vẽ MỘT lần, dùng chung file ảnh", async () => {
+    vi.mocked(mockedDrawImage).mockClear();
+    const { renderersUnderTest } = await setup();
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging the enemy line" });
+    const b = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging the enemy line" });
+    const [imageA, imageB] = await Promise.all([renderersUnderTest.drawArt({ shot: a, dir: "scene-000" }), renderersUnderTest.drawArt({ shot: b, dir: "scene-003" })]);
+    expect(imageA.file).toBe(imageB.file);
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("hai cảnh nội dung tranh KHÁC nhau → vẽ riêng, ra hai file khác nhau", async () => {
+    vi.mocked(mockedDrawImage).mockClear();
+    const { renderersUnderTest } = await setup();
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
+    const b = shot({ kind: "art", artQuery: "thuyền rồng", artPrompt: "dragon boat crossing the river" });
+    const [imageA, imageB] = await Promise.all([renderersUnderTest.drawArt({ shot: a, dir: "scene-000" }), renderersUnderTest.drawArt({ shot: b, dir: "scene-001" })]);
+    expect(imageA.file).not.toBe(imageB.file);
+    expect(mockedDrawImage).toHaveBeenCalledTimes(2);
+  });
+
+  it("các phần do splitLong chia từ một cảnh tranh dài (cùng artQuery+artPrompt, khác mốc giây) → findArt chỉ tìm Commons MỘT lần", async () => {
+    vi.mocked(mockedPickArtwork).mockClear();
+    const { renderersUnderTest } = await setup();
+    // 4 phần của CÙNG một cảnh dài 20s bị `splitLong` (storyboard.ts) chia mỗi phần 5s — giống thật: cùng
+    // artQuery/artPrompt (nội dung tranh không đổi), chỉ khác start/end.
+    const parts = Array.from({ length: 4 }, (_, i) => shot({ kind: "art", start: i * 5, end: i * 5 + 5, artQuery: "voi chiến", artPrompt: "elephant charging" }));
+    await Promise.all(parts.map((part, i) => renderersUnderTest.findArt({ shot: part, dir: `scene-${i}` })));
+    expect(mockedPickArtwork).toHaveBeenCalledTimes(1);
+  });
+
+  it("review vòng 1 C3: lượt dựng khác process (realRenderers mới, cùng dir video) → đọc sidecar trên đĩa, KHÔNG vẽ lại, KHÔNG đè file ảnh cũ mà cảnh lượt trước đang dùng", async () => {
+    vi.mocked(mockedDrawImage).mockClear();
+    const { dir } = await setup();
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
+
+    // Lượt 1 (process 1): vẽ thật, cất sidecar.
+    const { recorder: recorder1 } = fakeRecorder();
+    const renderers1 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder1, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
+    const imageRound1 = await renderers1.drawArt({ shot: a, dir: "scene-000" });
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+
+    // Lượt 2 (process MỚI — realRenderers mới, memo trong process cũ không còn): cùng khoá, cùng dir video.
+    const { recorder: recorder2 } = fakeRecorder();
+    const renderers2 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder2, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
+    const imageRound2 = await renderers2.drawArt({ shot: a, dir: "scene-004" });
+
+    expect(imageRound2).toEqual(imageRound1);
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1); // KHÔNG vẽ lại — đọc sidecar, không đè file ảnh cũ
+  });
+
+  it("review vòng 2 (major): Commons lỗi tạm thời (findArt ném) rồi AI vẽ thay (drawArt ghi sidecar riêng) → lượt SAU cùng khoá, process MỚI, findArt vẫn GỌI LẠI pickArtwork (không đọc nhầm ảnh AI) và cảnh vẫn transientFailure=true", async () => {
+    vi.mocked(mockedPickArtwork).mockClear();
+    vi.mocked(mockedDrawImage).mockClear();
+    const { dir } = await setup();
+    const sceneDir1 = path.join(dir, "scene-000");
+    await mkdir(sceneDir1, { recursive: true });
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
+    const places = new Map<string, { lat: number; lon: number }>();
+
+    // Cảnh 1 (lượt 1): Commons lỗi tạm thời (503) → findArt ném, KHÔNG ghi sidecar "found"; AI vẽ thay, ghi sidecar "drawn".
+    vi.mocked(mockedPickArtwork).mockRejectedValueOnce(new Error("Commons 503"));
+    const { recorder: recorder1 } = fakeRecorder();
+    const renderers1 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder1, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
+    const used1 = await pickSceneRenderer({ shot: a, places, dir: sceneDir1, out: path.join(sceneDir1, "scene.mp4"), renderers: renderers1 });
+    expect(used1.transientFailure).toBe(true); // Commons lỗi tạm thời → cảnh KHÔNG được cất vĩnh viễn (artFor, history-scene.ts)
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+
+    // Cảnh 2 (lượt SAU, process MỚI — realRenderers mới, cùng dir video, cùng khoá): Commons vẫn lỗi tạm thời.
+    // Trước sửa (sidecar chung): findArt sẽ đọc TRÚNG ảnh AI cảnh 1 vừa ghi, trả về như Commons đã tìm được,
+    // KHÔNG ném → transientFailure sai thành false, scene.json cất vĩnh viễn ảnh AI, Commons không bao giờ thử lại.
+    vi.mocked(mockedPickArtwork).mockClear();
+    vi.mocked(mockedPickArtwork).mockRejectedValueOnce(new Error("Commons 503"));
+    const sceneDir2 = path.join(dir, "scene-001");
+    await mkdir(sceneDir2, { recursive: true });
+    const { recorder: recorder2 } = fakeRecorder();
+    const renderers2 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder2, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
+    const used2 = await pickSceneRenderer({ shot: a, places, dir: sceneDir2, out: path.join(sceneDir2, "scene.mp4"), renderers: renderers2 });
+
+    expect(mockedPickArtwork).toHaveBeenCalledTimes(1); // findArt THẬT SỰ được gọi lại, không đọc nhầm sidecar "drawn"
+    expect(used2.transientFailure).toBe(true); // cờ transient vẫn đúng — Commons vẫn chưa được tra thành công
+    expect(used2.images[0]?.file).toBe(used1.images[0]?.file); // vẫn dùng chung ảnh AI (AC-1), không vẽ lại lần 2
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("kiểm tra video trước khi đăng", () => {
   const ok = { seconds: 100, measured: 100.5, blackLog: "", shots: [shot({ kind: "map" })], images: [art()] };
 
@@ -289,6 +392,7 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     };
 
     const setProgress = vi.spyOn(track, "set");
+    const logSpy = vi.spyOn(console, "log");
     vi.stubEnv("GITHUB_SERVER_URL", "https://github.com");
     vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
     vi.stubEnv("GITHUB_RUN_ID", "123");
@@ -298,6 +402,9 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
       vi.unstubAllEnvs();
     }
     expect(setProgress).toHaveBeenCalledWith({ sceneMatrix: { runUrl: "https://github.com/example/studio/actions/runs/123", directorJobId: 1 } });
+    // AC-4 HISTORY-FEWER-IMAGES: log ⏱ in thêm số ảnh tranh DUY NHẤT (1 cảnh "art" trong FAKE_SHOTS, 1 ảnh AI vẽ).
+    expect(logSpy.mock.calls.flat().join("\n")).toMatch(/tranh duy nhất: 1/);
+    logSpy.mockRestore();
 
     expect(started.map((s) => s.role)).toEqual(expect.arrayContaining(["director", "voice", "archivist", "image-artist", "post-supervisor"]));
     expect(started.every((s) => s.ctx.videoId === 1 && s.ctx.chapterId === historyChapter.id)).toBe(true);
@@ -307,6 +414,33 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     expect(handleOf("image-artist")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("Vẽ 1 tranh (grok-2-image 1)") }));
     expect(handleOf("archivist")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("0 tranh Commons") }));
     expect(handleOf("post-supervisor")!.done).toHaveBeenCalled();
+  }, 20_000);
+
+  it("review vòng 1 minor-a: hai cảnh 'art' dùng CHUNG một file ảnh (cache AC-1) → image-artist đếm ĐÚNG 1 tranh, không thổi phồng theo số cảnh", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-dedupe-"));
+    const track = new Tracker(9);
+    const { recorder, handleOf } = fakeRecorder();
+    const sharedArt = fakeArt({ synthetic: true, model: "grok-2-image" });
+    const twoArtScenes: Shot[] = [
+      { kind: "art", from: 0, to: 0, start: 0, end: 5, camera: "hold", sfx: [], artQuery: "Tây Sơn" },
+      { kind: "art", from: 1, to: 1, start: 5, end: 10, camera: "hold", sfx: [], artQuery: "Tây Sơn" },
+    ];
+    vi.mocked(scenesToShots).mockReturnValueOnce(twoArtScenes);
+    const r: SceneRenderers = {
+      terrain: vi.fn(async () => true),
+      map: vi.fn(async () => {}),
+      card: vi.fn(async () => {}),
+      art: vi.fn(async () => {}),
+      findArt: vi.fn(async () => []),
+      // Hai cảnh cùng artQuery → thực tế `realRenderers` dùng chung 1 file (AC-1); giả lập đúng kết quả đó
+      // bằng renderers override (test này không cần ffmpeg/Commons/Codex thật của realRenderers).
+      drawArt: vi.fn(async () => sharedArt),
+    };
+    const logSpy = vi.spyOn(console, "log");
+    await buildHistoryVideo({ videoId: 9, chapter: historyChapter, dir, track, recorder, renderers: r });
+    expect(handleOf("image-artist")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("Vẽ 1 tranh (grok-2-image 1)") }));
+    expect(logSpy.mock.calls.flat().join("\n")).toMatch(/tranh duy nhất: 1/);
+    logSpy.mockRestore();
   }, 20_000);
 
   it("lỗi khi dựng cảnh (renderer hỏng) → job vai đang chạy (archivist, image-artist) ghi fail, lỗi vẫn ném lên trên", async () => {

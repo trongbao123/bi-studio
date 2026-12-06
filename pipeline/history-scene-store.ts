@@ -154,9 +154,10 @@ export async function readSceneResult(paths: SceneArtifactPaths, fingerprint: Sc
     return null;
   }
   if (!isStoredScene(parsed) || !sameFingerprint(parsed.shotFingerprint, fingerprint)) return null;
-  // Ảnh ghi công (`images[].file`) nằm trong thư mục của CẢNH (`sceneDir`, xem `realRenderers.drawArt`/
-  // `pickArtwork`) — chỉ xoá riêng lẻ hiếm khi xảy ra, nhưng thiếu file thì metadata không còn đúng sự thật,
-  // coi như cache hỏng (dựng lại cảnh) thay vì ghi công một file không còn tồn tại (MINOR review round 2).
+  // Ảnh ghi công (`images[].file`) nằm trong `<dir video>/art/<khoá>/` — nhiều cảnh cùng nội dung tranh dùng
+  // CHUNG một file (xem `history-art-cache.ts`, HISTORY-FEWER-IMAGES AC-1) — chỉ xoá riêng lẻ hiếm khi xảy
+  // ra, nhưng thiếu file thì metadata không còn đúng sự thật, coi như cache hỏng (dựng lại cảnh) thay vì ghi
+  // công một file không còn tồn tại (MINOR review round 2).
   for (const image of parsed.images) if (!(await stat(image.file).then(() => true, () => false))) return null;
   return { kind: parsed.kind, images: parsed.images, transientFailure: false };
 }

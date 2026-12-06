@@ -48,6 +48,11 @@ export type RunQcAndReviseDeps = {
   /** Chấm MỘT cửa sổ bằng QC AI trên file hiện tại; lỗi/hết quota phải tự bắt ở đây hoặc để `runQcAndRevise` bắt và tính là "skipped". */
   reviewWindow: (window: QcWindow, file: string, context: string) => Promise<QcWindowVerdict>;
   patchEdl: (input: PatchEdlInput) => Promise<PatchEdlResult>;
+  /** Ép lại chính sách máy quay cảnh tranh (review vòng 2 HISTORY-FEWER-IMAGES AC-2 — `lockStillArtGroups`,
+   * history-art-cache.ts) trên `Edl` Film Editor VỪA VÁ, TRƯỚC khi dựng lại — `patchEdl` không biết chính sách
+   * này nên có thể đặt lại push_in/pan_right cho một phần trong nhóm cùng tranh. Kênh chuyện đời (không có
+   * khoá nội dung tranh) hoặc bên gọi chưa cần chính sách này để nguyên mặc định (giữ `edl` như cũ). */
+  lockStillArt: (edl: Edl) => Edl;
 };
 
 /** Đoạn mở đầu trailer (cold open, chỉ kênh lịch sử) đứng TRƯỚC narration trong `file` — trailer dựng lại từ
@@ -257,7 +262,7 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
   }
 }
 
-const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: defaultReviewWindow, patchEdl: defaultPatchEdl };
+const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: defaultReviewWindow, patchEdl: defaultPatchEdl, lockStillArt: (edl) => edl };
 
 /** Đầu vào một vòng QC (`qcRound`) — ảnh của trạng thái vòng sửa tại thời điểm chấm, không phải vòng sửa trọn vẹn. */
 type QcRoundInput = {
@@ -491,7 +496,9 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
         break;
       }
       await filmEditorJob.done({ summary: `Vá ${affectedIds.length} shot`, output: patched.edl });
-      edl = patched.edl;
+      // Review vòng 2 AC-2: patchEdl không biết chính sách máy quay cảnh tranh — ép lại TRƯỚC khi dựng lại
+      // (`rerender`), không chỉ log `patched.edl` gốc, để phần Film Editor vừa vá không lộ zoom/pan ra pixel.
+      edl = deps.lockStillArt(patched.edl);
       file = await o.rerender(affectedIds, edl);
     } catch (e) {
       errorReason = e instanceof Error ? e.message : String(e);
