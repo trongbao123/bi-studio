@@ -1,17 +1,20 @@
 // Biên tập viên AI: chấm 300 từ đầu chương theo OPENING_RULES ngay sau lượt viết đầu (trước các lượt "viết tiếp" và trước khi
-// đọc giọng) — không đạt thì viết lại riêng phần mở đầu, tối đa MAX_REWRITES lần. Không bao giờ chặn pipeline: lỗi chấm thì giữ bản gốc.
+// đọc giọng) — không đạt thì viết lại riêng phần mở đầu, tối đa MAX_REWRITES lần. Không bao giờ ném lỗi (trừ hết quota): lỗi
+// chấm thì giữ bản gốc NHƯNG luôn trả `warning` khác null (LIFE-OPENING-GATE AC-2) — nơi gọi (`service.ts`) coi mọi `warning`
+// là CHƯA ĐẠT và áp cổng (`openingGateVerdict`), không tự dựng; không còn im lặng cho qua như trước.
 import { z } from "zod";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { JsonRequest, TextRequest } from "@/lib/ai/types";
 import type { Route } from "@/lib/ai/routing";
 import type { ChannelId } from "@/lib/crew/channel-style";
+import type { OpeningGateState } from "@/db/schema";
 import { factCheckScript } from "./fact-check";
 import { OPENING_RULES, wordCount } from "./prompts";
 
 export const OPENING_WORDS = 300;
 const MAX_REWRITES = 2;
 
-type Prompt = { system: string; prompt: string };
+export type Prompt = { system: string; prompt: string };
 
 /** Kiểm tra máy (không gọi AI) trên đoạn mở đầu: trả danh sách lỗi, rỗng = đạt. Ví dụ: câu cấm, trùng mở đầu truyện trước. */
 export type OpeningLint = (opening: string) => string[];
@@ -120,7 +123,9 @@ export async function polishOpening(content: string, base: Prompt, ai: Ai, check
   } catch (e) {
     if (e instanceof QuotaExhaustedError) throw e;
     console.warn("⚠ Biên tập viên AI lỗi — giữ bản hiện có:", e instanceof Error ? e.message.slice(0, 200) : e);
-    return { content: Number.isFinite(best.failed) ? best.content : current, warning: null };
+    // AC-2: lỗi AI (không phải hết quota) KHÔNG được coi là đạt — trả warning rõ để nơi gọi áp cổng, không bao giờ im lặng cho qua.
+    const detail = e instanceof Error ? e.message.slice(0, 160) : String(e);
+    return { content: Number.isFinite(best.failed) ? best.content : current, warning: `Biên tập viên AI lỗi — chưa chấm được mở đầu (${detail})` };
   }
   const broken = [...best.rules.map((i) => check.rules[i]?.split(/[—;(]/)[0].trim()), ...best.lint].filter(Boolean);
   return { content: best.content, warning: `Mở đầu chưa đạt (biên tập viên AI): ${broken.join(" | ")}` };
@@ -134,9 +139,39 @@ export function shouldPolishOpening(env: Record<string, string | undefined> = pr
   return !env.VERCEL;
 }
 
+/** Đầu vào quyết định cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1..AC-3): `warning` là kết quả một lượt chấm
+ * (`polishOpening`/`editScript`, null = đạt); `skipped` = lượt này không chấm được vì giới hạn 300s trên Vercel
+ * (`shouldPolishOpening` tắt) — khác hẳn trượt luật. */
+export type OpeningGateInput = { warning: string | null; skipped: boolean };
+
+/**
+ * Cổng mở đầu/kịch bản — quyết định THUẦN (không gọi AI/DB) chương có đủ điều kiện tự dựng không, theo kết quả
+ * MỘT lượt chấm. Bỏ qua vì Vercel → "pending" (chưa chấm, không phải trượt — lượt daily kế tiếp phải chấm bù
+ * trước khi dựng). Có chấm nhưng còn lỗi (luật trượt hết lượt sửa HOẶC biên tập viên AI lỗi, AC-2: không bao
+ * giờ coi lỗi AI là đạt) → "blocked" (không tự dựng). Đạt → null (không chặn).
+ */
+export function openingGateVerdict(o: OpeningGateInput): OpeningGateState | null {
+  if (o.skipped) return { status: "pending", reason: null };
+  if (o.warning) return { status: "blocked", reason: o.warning };
+  return null;
+}
+
+/**
+ * Gộp cổng mở đầu và cổng Critic/kịch bản (2 lượt chấm độc lập) thành 1 trạng thái lưu trên chương: còn lượt
+ * nào "blocked" thì chặn (ưu tiên lý do blocked); hết blocked mà còn lượt "pending" thì vẫn chưa đủ điều kiện
+ * dựng; cả hai đạt mới null.
+ */
+export function combineOpeningGate(a: OpeningGateState | null, b: OpeningGateState | null): OpeningGateState | null {
+  if (a?.status === "blocked") return a;
+  if (b?.status === "blocked") return b;
+  if (a?.status === "pending") return a;
+  return b;
+}
+
 // --- Critic + Script Editor (spec §5.2): chấm & sửa CẢ kịch bản, khác lượt chấm mở đầu phía trên.
 // Critic (Codex → Gemini, AI khác người viết) chấm theo đoạn; Script Editor chỉ viết lại ĐÚNG các đoạn Critic
-// chỉ ra, giữ nguyên dữ kiện; vòng này chạy tối đa 1 lần (không lặp lại như polishOpening).
+// chỉ ra, giữ nguyên dữ kiện. Một lượt `editScript` chấm + sửa 1 lần; nơi gọi (`service.ts` runScriptCriticRound)
+// lặp tối đa MAX_CRITIC_ROUNDS lượt cho tới khi đạt CRITIC_PASS_SCORE (LIFE-OPENING-GATE AC-4).
 
 /** Loại góp ý Critic gắn vào một đoạn kịch bản. */
 export const SCRIPT_ISSUE_KINDS = ["logic", "pacing", "emotion", "hook", "clarity"] as const;
@@ -144,6 +179,11 @@ export type ScriptIssueKind = (typeof SCRIPT_ISSUE_KINDS)[number];
 
 /** Điểm tổng Critic chấm cả kịch bản, cùng thang 0–100 như QC AI (spec §8.2). */
 const SCRIPT_SCORE_MAX = 100;
+
+/** Ngưỡng điểm Critic chấp nhận (LIFE-OPENING-GATE AC-4) — dưới ngưỡng này, bản Script Editor vừa sửa phải được Critic chấm lại. */
+export const CRITIC_PASS_SCORE = 75;
+/** Số vòng Critic → Script Editor tối đa (AC-4) — còn dưới ngưỡng sau vòng cuối thì giữ lại (cổng "blocked"), không lặp vô hạn. */
+export const MAX_CRITIC_ROUNDS = 2;
 
 export const scriptIssueSchema = z.object({
   para: z.number().int().describe("Số thứ tự đoạn (0-based, theo cách chia đoạn bằng dòng trống) chứa lỗi"),

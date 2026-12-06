@@ -1,13 +1,24 @@
 import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series, type Chapter, type Series } from "@/db/schema";
+import { chapters, series, type Chapter, type OpeningGateState, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import type { TextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { CrewRecorder, type CrewJobCtx } from "../../../pipeline/crew";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
-import { editScript, polishOpening, shouldPolishOpening, XIANXIA_OPENING_CHECK, type OpeningCheck } from "./editor";
+import {
+  combineOpeningGate,
+  CRITIC_PASS_SCORE,
+  editScript,
+  MAX_CRITIC_ROUNDS,
+  openingGateVerdict,
+  polishOpening,
+  shouldPolishOpening,
+  XIANXIA_OPENING_CHECK,
+  type OpeningCheck,
+  type Prompt,
+} from "./editor";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
@@ -90,6 +101,9 @@ export async function planChapters(seriesId: number, count: number): Promise<num
 
 export type WriteMode = "start" | "continue" | "finish";
 
+/** Thể loại mặc định (không phải lịch sử/chuyện đời, không có mốc "lượt KẾT" riêng): coi là đủ chữ khi đạt tỉ lệ này của targetWords. */
+const ENOUGH_WORDS_RATIO = 0.8;
+
 /**
  * Viết lại RIÊNG đoạn mở đầu của một truyện chuyện đời đã viết xong (luật mở đầu mới), giữ nguyên thân truyện, trạng thái, tóm tắt.
  * Dùng cho truyện viết trước khi có luật 40 giây đầu (#10090: mất 42% người xem trong 40s). CLI: render.ts "repolish:<videoIds>".
@@ -109,9 +123,104 @@ export async function repolishLifeOpening(chapterId: number): Promise<{ changed:
   return { changed: true, warning: polished.warning };
 }
 
+/** Đầu vào `gradeOpening` — `base`/`lifeAvoid` có sẵn (lượt "start" đã build cho prompt viết) thì dùng lại, không
+ * thì tự build từ `chapter`/`s` (lượt chấm bù `regradeOpeningGate`, AC-3). */
+type GradeOpeningInput = {
+  chapter: Chapter;
+  s: Series;
+  content: string;
+  ai: TextProvider;
+  recorder: CrewRecorder;
+  ctx: CrewJobCtx;
+  base?: Prompt;
+  lifeAvoid?: LifeAvoid;
+};
+
+/**
+ * Chấm mở đầu (`polishOpening`) và, nếu cần, viết lại — dùng chung cho lượt viết đầu (`writeChapterStep` mode
+ * "start") và lượt chấm bù chương từng bị bỏ qua vì chạy trên Vercel (`regradeOpeningGate`, LIFE-OPENING-GATE
+ * AC-3). Ghi 1 dòng `crew_jobs` vai script-editor; trả verdict cổng qua `openingGateVerdict` (AC-1/AC-2: lỗi
+ * chấm hay trượt luật đều không còn im lặng cho qua).
+ */
+async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; gate: OpeningGateState | null }> {
+  const history = isHistoryStory(o.s);
+  const lifeAvoid = o.lifeAvoid ?? (isLifeStory(o.s) ? await loadLifeAvoid(o.s.id, o.chapter.number) : undefined);
+  const base = o.base ?? chapterPrompt(o.s, await previousChapters(o.chapter), o.chapter, { partial: isLongChapter(o.s.targetWords), lifeAvoid });
+  // Chuyện đời: kèm tiêu đề (chấm "40 giây đầu diễn đúng cảnh tiêu đề hứa") + kiểm tra máy (cụm cấm/trùng mở đầu gần đây).
+  const openingRules = openingCheckFor(o.s, history);
+  const titledOpeningRules = isLifeStory(o.s) ? { ...openingRules, title: o.chapter.title } : openingRules;
+  const resolvedOpeningRules = lifeAvoid ? { ...titledOpeningRules, lint: lifeOpeningLint(lifeAvoid) } : titledOpeningRules;
+  // Hàm này chạy cả trên Vercel (server action) nên lỗi ghi DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
+  const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
+  let polished: Awaited<ReturnType<typeof polishOpening>>;
+  try {
+    polished = await polishOpening(o.content, base, o.ai, resolvedOpeningRules);
+  } catch (e) {
+    await scriptEditorJob.fail(e);
+    throw e;
+  }
+  if (polished.warning) await scriptEditorJob.returned(polished.warning);
+  else await scriptEditorJob.done({ summary: polished.content === o.content ? "Mở đầu đạt ngay, không cần viết lại" : "Mở đầu: đạt sau viết lại" });
+  return { content: polished.content, gate: openingGateVerdict({ warning: polished.warning, skipped: false }) };
+}
+
+/** Đầu vào `finishChapterGate` — áp cổng mở đầu/kịch bản ở lượt KẾT, tách khỏi `writeChapterStep` để hàm
+ * điều phối không vượt ngưỡng dòng logic. */
+type FinishGateInput = {
+  chapter: Chapter;
+  s: Series;
+  history: boolean;
+  content: string;
+  openingGate: OpeningGateState | null;
+  ai: TextProvider;
+  recorder: CrewRecorder;
+  ctx: CrewJobCtx;
+};
+
+/**
+ * Áp cổng mở đầu/kịch bản ở lượt KẾT (LIFE-OPENING-GATE AC-1/AC-3/AC-4): chấm bù mở đầu còn "pending" (nếu hết
+ * giới hạn Vercel), rồi vòng Critic/Script Editor cho CẢ kịch bản (tiên hiệp không có 2 vai này trong sổ nhân
+ * sự nên bỏ qua) — gộp cả hai verdict bằng `combineOpeningGate`.
+ */
+async function finishChapterGate(o: FinishGateInput): Promise<{ content: string; openingGate: OpeningGateState | null }> {
+  let content = o.content;
+  let openingGate = o.openingGate;
+  // AC-3: lượt "start" trước đó bỏ qua chấm mở đầu vì chạy trên Vercel ("pending") — chấm bù NGAY ở lượt KẾT
+  // này nếu đang chạy ngoài Vercel, TRƯỚC khi chương được lưu "draft" (điều kiện để được duyệt/dựng).
+  if (openingGate?.status === "pending" && shouldPolishOpening()) {
+    const graded = await gradeOpening({ chapter: o.chapter, s: o.s, content, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
+    content = graded.content;
+    openingGate = graded.gate;
+  }
+  // Critic + Script Editor cho CẢ kịch bản (spec §5.2, AC-4) chạy Ở ĐÚNG LÚC kịch bản đã CHỐT: lượt kết (chương
+  // nhiều lượt viết tiếp cũng chỉ chấm ở đây, không chấm bản nháp giữa đường) — tiên hiệp (không `history`,
+  // không `isLifeStory`) chưa có 2 vai này trong sổ nhân sự nên bỏ qua. Lịch sử: đoạn Script Editor sửa vẫn
+  // được soát sự thật lại (trong `editScript`) trước khi lưu — không lọt chi tiết bịa qua vòng Critic.
+  if (!(o.history || isLifeStory(o.s))) return { content, openingGate };
+  if (!shouldPolishOpening()) {
+    // Bỏ qua trên Vercel như lượt chấm mở đầu (`shouldPolishOpening`) — cùng giới hạn 300 giây/lượt. AC-3: chưa chấm,
+    // không phải trượt — `regradeOpeningGate` (daily, ngoài Vercel) chấm bù trước khi chương đủ điều kiện dựng.
+    return { content, openingGate: combineOpeningGate(openingGate, { status: "pending", reason: null }) };
+  }
+  const revised = await runScriptCriticRound({
+    ai: o.ai,
+    recorder: o.recorder,
+    ctx: o.ctx,
+    channel: o.history ? "lich-su" : "chuyen-doi",
+    rules: openingCheckFor(o.s, o.history).rules,
+    content,
+    dossierText: o.history ? dossierText(o.chapter.dossier!) : undefined,
+  });
+  content = revised.text;
+  openingGate = combineOpeningGate(openingGate, revised.warning ? { status: "blocked", reason: revised.warning } : null);
+  return { content, openingGate };
+}
+
 /**
  * Viết chương theo từng lượt để mỗi request nằm dưới maxDuration (300s) của Vercel.
  * Trình duyệt điều phối: start → continue (tới khi `enough`, tối đa `maxContinues`: 2 lần, chương dài 5 lần) → finish (tóm tắt, chuyển chờ duyệt).
+ * Cổng mở đầu/kịch bản (LIFE-OPENING-GATE): `blocked` (trả kèm `words`/`enough`/`warning`) = chương trượt luật
+ * sau hết lượt sửa hoặc biên tập viên AI lỗi — nơi gọi (`pipeline/daily.ts`) không được tự duyệt/dựng khi `blocked`.
  */
 export async function writeChapterStep(chapterId: number, mode: WriteMode, recorder: CrewRecorder = new CrewRecorder()) {
   let chapter = await getChapter(chapterId);
@@ -123,36 +232,25 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   if (history && !chapter.dossier) chapter = { ...chapter, dossier: await ensureDossier(chapter) };
   // Lượt chốt trước lỗi (soát hỏng giữa chừng) mà kịch bản đã viết tới kết: chỉ chốt lại, không viết tiếp đè sau đoạn kết.
   if (history && mode === "continue" && historyScriptComplete(wordCount(chapter.content), s.targetWords))
-    return { words: wordCount(chapter.content), enough: true, warning: null };
+    return { words: wordCount(chapter.content), enough: true, warning: null, blocked: chapter.openingGate?.status === "blocked" };
   const ai = textProvider();
   const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
   let content = chapter.content;
   let warning: string | null = null;
+  // Cổng đã lưu từ lượt trước (vd lượt "start" trên Vercel → "pending") — lượt này có thể giải quyết tiếp (chấm
+  // bù, chấm Critic) hoặc chỉ giữ nguyên (lượt "continue" không chấm lại).
+  let openingGate: OpeningGateState | null = chapter.openingGate ?? null;
 
   if (mode === "finish" && history) {
     content = await factCheckChapter(chapter, s.title, content);
   }
   if (mode === "finish") {
-    // Critic + Script Editor cho CẢ kịch bản (spec §5.2) chạy Ở ĐÚNG LÚC kịch bản đã CHỐT: lượt kết (chương
-    // nhiều lượt viết tiếp cũng chỉ chấm ở đây, không chấm bản nháp giữa đường) — tiên hiệp (không `history`,
-    // không `isLifeStory`) chưa có 2 vai này trong sổ nhân sự nên bỏ qua. Lịch sử: đoạn Script Editor sửa vẫn
-    // được soát sự thật lại (trong `editScript`) trước khi lưu — không lọt chi tiết bịa qua vòng Critic. Bỏ
-    // qua trên Vercel như lượt chấm mở đầu (`shouldPolishOpening`) — cùng giới hạn 300 giây/lượt.
-    if ((history || isLifeStory(s)) && shouldPolishOpening()) {
-      const revised = await runScriptCriticRound({
-        ai,
-        recorder,
-        ctx,
-        channel: history ? "lich-su" : "chuyen-doi",
-        rules: openingCheckFor(s, history).rules,
-        content,
-        dossierText: history ? dossierText(chapter.dossier!) : undefined,
-      });
-      if (revised.warning) warning = revised.warning;
-      content = revised.text;
-    }
+    const gated = await finishChapterGate({ chapter, s, history, content, openingGate, ai, recorder, ctx });
+    content = gated.content;
+    openingGate = gated.openingGate;
+    if (openingGate?.status === "blocked") warning = openingGate.reason;
     const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
-    await db().update(chapters).set({ content, summary, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    await db().update(chapters).set({ content, summary, status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
     const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
@@ -167,45 +265,76 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
       task: "story",
     });
     content = mode === "start" ? part : `${content}\n\n${dropRepeatedParagraphs(content, part)}`;
-    const save = (text: string) => db().update(chapters).set({ content: text, summary: "", status: "outline", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    const save = (text: string, gate: OpeningGateState | null) =>
+      db().update(chapters).set({ content: text, summary: "", status: "outline", openingGate: gate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
     // Lưu ngay bản vừa viết: bước chấm phía sau lỗi/bị cắt cũng không mất lượt viết 16k token.
-    await save(content);
+    await save(content, openingGate);
     // Biên tập viên AI chấm 300 từ đầu ngay lượt đầu — viết lại lúc này rẻ nhất, trước khi tốn các lượt viết tiếp và giọng đọc.
     // Mỗi thể loại một bộ luật (28/11/2026: chuyện đời mở bằng tuổi mất ~60% người xem). Lịch sử: viết lại dùng prompt có hồ sơ,
     // soát sự thật lượt cuối vẫn chạy sau → không lọt chi tiết bịa.
-    if (mode === "start" && shouldPolishOpening()) {
-      // Chuyện đời: thêm kiểm tra máy — cụm cấm + trùng câu mở đầu các truyện gần đây (life-anti-template.ts).
-      const openingRules = openingCheckFor(s, history);
-      // Chuyện đời: kèm tiêu đề để biên tập viên chấm "40 giây đầu diễn đúng cảnh tiêu đề hứa".
-      const checkBase = isLifeStory(s) ? { ...openingRules, title: chapter.title } : openingRules;
-      // Ghi vai script-editor vào crew_jobs (spec §6) — hàm này chạy cả trên Vercel (server action) nên lỗi ghi
-      // DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
-      const scriptEditorJob = await recorder.start("script-editor", ctx);
-      let polished: Awaited<ReturnType<typeof polishOpening>>;
-      try {
-        polished = await polishOpening(content, base, ai, lifeAvoid ? { ...checkBase, lint: lifeOpeningLint(lifeAvoid) } : checkBase);
-      } catch (e) {
-        await scriptEditorJob.fail(e);
-        throw e;
+    if (mode === "start") {
+      if (shouldPolishOpening()) {
+        const graded = await gradeOpening({ chapter, s, content, ai, recorder, ctx, base, lifeAvoid });
+        content = graded.content;
+        openingGate = graded.gate;
+      } else {
+        // AC-3: trên Vercel (giới hạn 300s/lượt) không chấm mở đầu ngay — đánh dấu "chưa chấm" (không phải trượt);
+        // lượt daily (GitHub, ngoài Vercel) kế tiếp chấm bù (`regradeOpeningGate`) trước khi chương đủ điều kiện dựng.
+        openingGate = { status: "pending", reason: null };
       }
-      warning = polished.warning;
-      if (polished.warning) await scriptEditorJob.returned(polished.warning);
-      else await scriptEditorJob.done({ summary: polished.content === content ? "Mở đầu đạt ngay, không cần viết lại" : "Mở đầu: đạt sau viết lại" });
-      if (polished.content !== content) await save((content = polished.content));
+      if (openingGate?.status === "blocked") warning = openingGate.reason;
+      await save(content, openingGate);
     }
   }
   const words = wordCount(content);
+  const blocked = openingGate?.status === "blocked";
   if (history) {
     // Như chuyện đời: xong khi vừa viết lượt KẾT (lượt cuối chốt theo số từ còn thiếu trước lượt đó).
-    return { words, enough: mode === "continue" && historyIsFinalPart(wordCount(chapter.content), s.targetWords), warning };
+    return { words, enough: mode === "continue" && historyIsFinalPart(wordCount(chapter.content), s.targetWords), warning, blocked };
   }
   if (isLifeStory(s)) {
     // Chuyện đời ~1 tiếng: xong khi vừa viết lượt KẾT (dù dài/ngắn — viết thêm là dán đoạn sau đoạn kết). Lượt giữa viết dư
     // chữ vẫn chưa xong vì truyện chưa kết; lượt sau sẽ là lượt KẾT.
     const ended = mode === "continue" && lifeIsFinalPart(wordCount(chapter.content), s.targetWords);
-    return { words, enough: ended, warning };
+    return { words, enough: ended, warning, blocked };
   }
-  return { words, enough: words >= s.targetWords * 0.8, warning };
+  return { words, enough: words >= s.targetWords * ENOUGH_WORDS_RATIO, warning, blocked };
+}
+
+/**
+ * Chấm bù cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-3) cho chương đã viết XONG (status "draft") nhưng bị đánh
+ * dấu "pending" vì lượt viết trước đó chạy trên Vercel (giới hạn 300s/lượt, `shouldPolishOpening` tắt). Gọi từ
+ * daily (GitHub Actions, ngoài Vercel) TRƯỚC khi chương được coi là đủ điều kiện tự duyệt/dựng. Không phải
+ * "pending", hoặc vẫn đang chạy trên Vercel, thì không làm gì (`ran: false`, giữ nguyên trạng thái đã lưu).
+ */
+export async function regradeOpeningGate(chapterId: number, recorder: CrewRecorder = new CrewRecorder()): Promise<{ ran: boolean; blocked: boolean }> {
+  const chapter = await getChapter(chapterId);
+  if (chapter.openingGate?.status !== "pending" || !shouldPolishOpening()) {
+    return { ran: false, blocked: chapter.openingGate?.status === "blocked" };
+  }
+  const series0 = await getSeries(chapter.seriesId);
+  const s = isLifeStory(series0) ? { ...series0, targetWords: lifeTargetWords(chapter.number) } : series0;
+  const history = isHistoryStory(s);
+  const ai = textProvider();
+  const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
+  const graded = await gradeOpening({ chapter, s, content: chapter.content, ai, recorder, ctx });
+  let content = graded.content;
+  let openingGate = graded.gate;
+  if (history || isLifeStory(s)) {
+    const revised = await runScriptCriticRound({
+      ai,
+      recorder,
+      ctx,
+      channel: history ? "lich-su" : "chuyen-doi",
+      rules: openingCheckFor(s, history).rules,
+      content,
+      dossierText: history ? dossierText(chapter.dossier!) : undefined,
+    });
+    content = revised.text;
+    openingGate = combineOpeningGate(openingGate, revised.warning ? { status: "blocked", reason: revised.warning } : null);
+  }
+  await db().update(chapters).set({ content, openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+  return { ran: true, blocked: openingGate?.status === "blocked" };
 }
 
 /** Đầu vào vòng Critic → Script Editor cho CẢ kịch bản, chạy ở lượt chốt trong `writeChapterStep`. */
@@ -221,30 +350,41 @@ type ScriptCriticRoundInput = {
 };
 
 /**
- * Chạy `editScript` (Critic chấm cả kịch bản → Script Editor sửa đúng đoạn bị chê) và ghi 2 dòng `crew_jobs`
- * (`critic`: điểm + model; `script-editor`: tóm tắt sửa/giữ nguyên). `editScript` không bao giờ ném (hết
- * quota/lỗi AI → giữ bản gốc kèm cảnh báo) nên không cần try/catch quanh lượt gọi này.
+ * Chạy `editScript` (Critic chấm cả kịch bản → Script Editor sửa đúng đoạn bị chê) tối đa MAX_CRITIC_ROUNDS lần
+ * (LIFE-OPENING-GATE AC-4): Script Editor sửa xong mà điểm Critic còn dưới CRITIC_PASS_SCORE thì chấm lại trên
+ * bản ĐÃ SỬA; đạt ngưỡng hoặc Critic lỗi/hết quota (không có điểm để so) thì dừng ngay, không lặp thêm. Ghi 2
+ * dòng `crew_jobs` mỗi vòng (`critic`: điểm + model; `script-editor`: tóm tắt sửa/giữ nguyên). `editScript`
+ * không bao giờ ném (hết quota/lỗi AI → giữ bản gốc kèm cảnh báo) nên không cần try/catch quanh lượt gọi này.
  */
 async function runScriptCriticRound(o: ScriptCriticRoundInput): Promise<{ text: string; warning: string | null }> {
   const overrides = await loadCrewOverrides().catch((e) => {
     console.warn("⚠ Không đọc được crew_overrides, dùng mặc định sổ nhân sự:", e instanceof Error ? e.message : e);
     return {};
   });
-  const criticJob = await o.recorder.start("critic", o.ctx);
-  const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
-  const edited = await editScript(o.ai, {
-    text: o.content,
-    channel: o.channel,
-    rules: o.rules,
-    critic: crewRoutes("critic", overrides),
-    scriptEditor: crewRoutes("script-editor", overrides),
-    dossierText: o.dossierText,
-  });
-  if (edited.critique) await criticJob.done({ summary: `Điểm ${edited.critique.score}, ${edited.critique.issues.length} góp ý`, score: edited.critique.score, model: edited.criticModel, output: edited.critique });
-  else await criticJob.fail(new Error(edited.warning ?? "Critic lỗi, không chấm được"));
-  if (edited.warning) await scriptEditorJob.returned(edited.warning);
-  else await scriptEditorJob.done({ summary: edited.text === o.content ? "Không góp ý, giữ nguyên kịch bản" : "Đã sửa đoạn theo góp ý Critic", model: edited.scriptEditorModel });
-  return { text: edited.text, warning: edited.warning };
+  let text = o.content;
+  let warning: string | null = null;
+  for (let round = 1; round <= MAX_CRITIC_ROUNDS; round++) {
+    const criticJob = await o.recorder.start("critic", o.ctx);
+    const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
+    const edited = await editScript(o.ai, {
+      text,
+      channel: o.channel,
+      rules: o.rules,
+      critic: crewRoutes("critic", overrides),
+      scriptEditor: crewRoutes("script-editor", overrides),
+      dossierText: o.dossierText,
+    });
+    if (edited.critique) await criticJob.done({ summary: `Vòng ${round}: điểm ${edited.critique.score}, ${edited.critique.issues.length} góp ý`, score: edited.critique.score, model: edited.criticModel, output: edited.critique });
+    else await criticJob.fail(new Error(edited.warning ?? "Critic lỗi, không chấm được"));
+    if (edited.warning) await scriptEditorJob.returned(edited.warning);
+    else await scriptEditorJob.done({ summary: edited.text === text ? "Không góp ý, giữ nguyên kịch bản" : "Đã sửa đoạn theo góp ý Critic", model: edited.scriptEditorModel });
+    text = edited.text;
+    warning = edited.warning;
+    const score = edited.critique?.score;
+    if (score == null || score >= CRITIC_PASS_SCORE) break;
+    if (round === MAX_CRITIC_ROUNDS) warning = `Critic chấm ${score}/100 (dưới ${CRITIC_PASS_SCORE}) sau ${round} vòng sửa`;
+  }
+  return { text, warning };
 }
 
 type PartRequest = { mode: WriteMode; base: { system: string; prompt: string }; content: string; s: Series };

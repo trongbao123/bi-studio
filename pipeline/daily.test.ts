@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HISTORY_GENRE } from "@/lib/story/history";
-import { isRenderStuck, renderQueueOrder, shouldDispatchHistoryAuto, type RenderQueueRow } from "./daily";
+import { isRenderStuck, renderQueueOrder, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
 
 const row = (o: Partial<RenderQueueRow>): RenderQueueRow => ({ id: 1, channel: "main", genre: "Tiên hiệp", ...o });
 
@@ -58,4 +58,21 @@ describe("daily có nên dispatch job lịch sử kế tiếp không — đếm 
 
 it("dispatches existing queued work even when the history buffer is full", () => {
   expect(shouldDispatchHistoryAuto(2, 2, true)).toBe(true);
+});
+
+describe("writeOutcomeNote (LIFE-OPENING-GATE AC-1) — dòng kế tiếp trong tin Telegram báo chương vừa viết", () => {
+  it("blocked → luôn báo GIỮ LẠI chờ duyệt tay, dù series bật autoApprove", () => {
+    const note = writeOutcomeNote({ chapter: { id: 42, blocked: true, warning: "Mở đầu chưa đạt: ..." }, autoApprove: true });
+    expect(note).toMatch(/GIỮ LẠI/);
+    expect(note).toContain("/chapters/42");
+    expect(note).toContain("Mở đầu chưa đạt");
+  });
+
+  it("không blocked + autoApprove → báo đã tự duyệt", () => {
+    expect(writeOutcomeNote({ chapter: { id: 1, blocked: false, warning: null }, autoApprove: true })).toBe("Đã tự duyệt, đang xếp hàng render.");
+  });
+
+  it("không blocked + không autoApprove → mời duyệt tay", () => {
+    expect(writeOutcomeNote({ chapter: { id: 7, blocked: false, warning: null }, autoApprove: false })).toContain("/chapters/7");
+  });
 });

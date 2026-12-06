@@ -125,7 +125,7 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
 
 export async function setApprovedAction(chapterId: number, approved: boolean): Promise<ActionState> {
   return attempt(async () => {
-    const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues }).from(chapters).where(eq(chapters.id, chapterId));
+    const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues, openingGate: chapters.openingGate }).from(chapters).where(eq(chapters.id, chapterId));
     if (approved && !row?.content) throw new Error("Chương chưa có nội dung.");
     // Kênh lịch sử: kịch bản còn lỗi sự thật không được duyệt (duyệt = render).
     const blocked = approved && row ? (await import("@/lib/story/history")).approvalBlockedReason(row) : null;
@@ -137,6 +137,9 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
     if (approved) await queueVideo(chapterId);
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
+    // LIFE-OPENING-GATE AC-1: cổng mở đầu/kịch bản không chặn duyệt tay (chỉ chặn tự duyệt) — báo rõ chủ kênh
+    // đang bỏ qua cổng để reviewer/Studio không hiểu nhầm chương này đã đạt.
+    if (approved && row?.openingGate?.status === "blocked") return "Đã duyệt tay — bỏ qua cổng mở đầu/kịch bản trượt luật, đang render video.";
     return approved ? "Đã duyệt — đang render video." : "Đã bỏ duyệt.";
   });
 }

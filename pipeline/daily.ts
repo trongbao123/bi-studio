@@ -6,7 +6,7 @@ import { chapters, series, videos, type Series } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
-import { planChapters, writeChapterStep } from "@/lib/story/service";
+import { planChapters, regradeOpeningGate, writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
 import { aiUsage } from "@/db/schema";
@@ -39,7 +39,21 @@ async function automaticAiPaused(): Promise<boolean> {
 /** Số chương chờ duyệt tối đa khi không tự duyệt — tránh viết dồn khi người dùng chưa kịp đọc. */
 const MAX_PENDING = 3;
 
-async function writeNext(seriesId: number, targetWords: number): Promise<{ id: number; number: number; title: string; words: number } | null> {
+/** Đầu vào `writeOutcomeNote` — chương vừa viết xong + cấu hình autoApprove của bộ truyện chứa nó. */
+type WriteOutcomeInput = { chapter: { id: number; blocked: boolean; warning: string | null }; autoApprove: boolean };
+
+/** Dòng kế tiếp trong tin Telegram báo chương vừa viết — cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1) ưu tiên
+ * cao nhất: trượt luật thì luôn báo GIỮ LẠI dù series bật autoApprove. */
+export function writeOutcomeNote(o: WriteOutcomeInput): string {
+  if (o.chapter.blocked) return `⚠️ Mở đầu/kịch bản trượt luật (${escapeHtml(o.chapter.warning ?? "")}) — GIỮ LẠI, chờ đạo hữu xem và duyệt tay 👉 ${WEB_URL}/chapters/${o.chapter.id}`;
+  if (o.autoApprove) return "Đã tự duyệt, đang xếp hàng render.";
+  return `Chờ đạo hữu duyệt 👉 ${WEB_URL}/chapters/${o.chapter.id}`;
+}
+
+async function writeNext(
+  seriesId: number,
+  targetWords: number,
+): Promise<{ id: number; number: number; title: string; words: number; blocked: boolean; warning: string | null } | null> {
   const list = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
@@ -59,7 +73,10 @@ async function writeNext(seriesId: number, targetWords: number): Promise<{ id: n
   }
   for (let i = 0; i < maxContinues(targetWords) && !r.enough; i++) r = await writeChapterStep(next.id, "continue");
   const done = await writeChapterStep(next.id, "finish");
-  return { id: next.id, number: next.number, title: next.title, words: done.words };
+  // Cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1/AC-4): cảnh báo ở lượt KẾT riêng với cảnh báo lượt "start" phía trên
+  // (khác nguồn — mở đầu vs Critic cả kịch bản) nên log riêng; `writeSeries` gộp thành 1 tin Telegram theo `blocked`.
+  if (done.warning) console.warn(`⚠ Chương ${next.number} (kết): ${done.warning}`);
+  return { id: next.id, number: next.number, title: next.title, words: done.words, blocked: done.blocked, warning: done.warning };
 }
 
 /**
@@ -336,6 +353,22 @@ async function scanTrendsDaily() {
  * Chạy 3 tiếng/lần: render hàng đợi trước, rồi viết chương tới khi đủ chỉ tiêu ngày hoặc hết quota free.
  * Hết quota không phải lỗi — lần chạy sau làm tiếp.
  */
+/**
+ * Chương "draft" bị đánh dấu "pending" (LIFE-OPENING-GATE AC-3: viết trên Vercel, bỏ qua chấm vì giới hạn 300s)
+ * — chấm bù NGAY ở lượt daily (GitHub Actions, ngoài Vercel) này, TRƯỚC khi chương được coi là đủ điều kiện tự
+ * duyệt/dựng (không chương "draft" nào ở trạng thái "pending" sống sót qua một lượt daily).
+ */
+async function regradeOpeningGateBacklog(): Promise<void> {
+  const pending = await db()
+    .select({ id: chapters.id, number: chapters.number, title: chapters.title })
+    .from(chapters)
+    .where(and(eq(chapters.status, "draft"), sql`${chapters.openingGate}->>'status' = 'pending'`));
+  for (const c of pending) {
+    const result = await regradeOpeningGate(c.id);
+    if (result.blocked) await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản TRƯỢT — giữ lại, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${c.id}`);
+  }
+}
+
 /** Số video chương làm sẵn chờ đăng (mỗi ngày đăng 1 lúc 15h). */
 const BUFFER = 3;
 
@@ -393,14 +426,13 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
           .insert(aiUsage)
           .values({ day: vnDay(), model: writtenMarker(s.id), calls: 1 })
           .onConflictDoUpdate({ target: [aiUsage.day, aiUsage.model], set: { calls: sql`${aiUsage.calls} + 1` } });
-        if (s.autoApprove) {
+        // LIFE-OPENING-GATE AC-1: chương `blocked` (trượt luật mở đầu/kịch bản) không được tự duyệt dù series bật autoApprove —
+        // giữ ở "draft", chủ kênh xem cảnh báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
+        if (s.autoApprove && !ch.blocked) {
           await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, ch.id));
           await db().insert(videos).values({ chapterId: ch.id });
         }
-        await notify(
-          `📝 <b>${escapeHtml(s.title)}</b> — chương ${ch.number}: ${escapeHtml(ch.title)} (${ch.words} từ)\n` +
-            (s.autoApprove ? "Đã tự duyệt, đang xếp hàng render." : `Chờ đạo hữu duyệt 👉 ${WEB_URL}/chapters/${ch.id}`),
-        );
+        await notify(`📝 <b>${escapeHtml(s.title)}</b> — chương ${ch.number}: ${escapeHtml(ch.title)} (${ch.words} từ)\n${writeOutcomeNote({ chapter: ch, autoApprove: s.autoApprove })}`);
       }
     } catch (e) {
       if (await reportWriteError(e, s.title, failures)) quotaLeft = false;
@@ -420,6 +452,9 @@ export async function runDaily(maintenanceOnly = false) {
   let quotaLeft = true;
   let autopilot: Series[] = [];
   if (!maintenanceOnly && !(await automaticAiPaused())) {
+    // LIFE-OPENING-GATE AC-3: chạy TRƯỚC khi viết chương mới — chương "draft" cũ còn "pending" phải được chấm bù
+    // sớm nhất có thể, không chờ đợi quota của lượt viết mới.
+    await regradeOpeningGateBacklog().catch((e) => failures.push(`chấm bù mở đầu/kịch bản: ${e instanceof Error ? e.message : e}`));
     autopilot = (await db().select().from(series).where(eq(series.autopilot, true)))
       .filter((project) => !isHistoryStory(project)).sort((a, b) => a.id - b.id);
     quotaLeft = await writeSeries(autopilot.filter((project) => project.channel !== "main"), failures, quotaLeft);
