@@ -1,5 +1,6 @@
 import { companionUploads } from "@/lib/companion-schedule";
 import { readHistoryReelPlays } from "@/lib/facebook";
+import { PageHeader } from "@/components/page-header";
 import { PublicationInsights } from "./publication-insights";
 import { PublicationAnalytics } from "./publication-analytics";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
@@ -17,8 +18,8 @@ type Query = Promise<{ video?: string | string[]; range?: string; reel?: string 
 export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
     <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">Thống kê phát hành</h1>
-      <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải số liệu YouTube…</p>}>
+      <PageHeader eyebrow="Phân tích" title="Thống kê phát hành" description="View, giữ chân và CTR — số liệu YouTube của các tập đã đăng." />
+      <Suspense fallback={<p role="status" className="card text-sm text-muted">Đang tải số liệu YouTube…</p>}>
         <PublishedEpisodeAnalytics searchParams={searchParams} />
       </Suspense>
     </section>
@@ -33,10 +34,10 @@ async function YoutubeChannels() {
     {channels.map(({ key, name, youtubeId }, index) => {
       const requiresConnection = reconnect[index] || !youtubeId;
       return (
-        <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <span>{name}</span>
+        <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <span className="font-medium">{name}</span>
           {requiresConnection
-            ? <a className="text-xs text-accent-2 hover:underline" href={`/api/youtube/connect?channel=${encodeURIComponent(key)}`}>Kết nối YouTube</a>
+            ? <a className="chip chip-warn" href={`/api/youtube/connect?channel=${encodeURIComponent(key)}`}>Kết nối YouTube</a>
             : <a className="text-xs text-accent-2 hover:underline" href={`https://www.youtube.com/channel/${encodeURIComponent(youtubeId)}`}>Mở kênh</a>}
         </li>
       );
@@ -75,22 +76,22 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
     <PublicationInsights publication={selected} range={query?.range} />
   </Suspense>;
   return <div className="space-y-4">
-      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="scroll-mt-20 rounded-lg border border-border bg-surface-1 p-3">
+      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="card scroll-mt-20">
         <h2 id="youtube-channels-title" className="mb-2 text-sm font-semibold">Kênh YouTube</h2>
         <Suspense fallback={<p role="status" className="text-sm text-muted">Đang đọc kênh…</p>}>
           <YoutubeChannels />
         </Suspense>
       </section>
       <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
-    <h2 className="font-semibold">YouTube · {publications.filter(item => item.format.startsWith("Short")).length} Shorts</h2>
-    {publications.length ? <PublicationAnalytics publications={publications} /> : <p>Chưa có bản đăng YouTube.</p>}
-    {channel !== "chuyen-doi" && <section className="space-y-2 rounded-lg border border-border p-3">
-      <h2 className="font-semibold">Facebook Reels · {reels.length} bản có liên kết</h2>
+    <h2 className="text-sm font-semibold text-muted">YouTube · {publications.filter(item => item.format.startsWith("Short")).length} Shorts</h2>
+    {publications.length ? <PublicationAnalytics publications={publications} /> : <p className="card text-sm text-muted">Chưa có bản đăng YouTube.</p>}
+    {channel !== "chuyen-doi" && <section className="card space-y-2">
+      <h2 className="text-sm font-semibold">Facebook Reels · {reels.length} bản có liên kết</h2>
       {reels.length === 0 && <p className="text-sm text-muted">Chưa ghi nhận Reel của kênh lịch sử trong các tập đang thống kê.</p>}
       {reels.map(reel => <div key={reel.id} className="flex flex-wrap items-center gap-4 border-t border-border py-2 text-sm">
         <a className="hover:underline" href={`/videos/${reel.episodeId}`}>#{reel.episodeId} · {reel.title}</a>
-        <a href={`https://www.facebook.com/reel/${encodeURIComponent(reel.id)}`}>Mở Reel</a>
-        <a className="text-accent-2" href={`?reel=${encodeURIComponent(reel.id)}#reel-plays`}>Xem lượt phát</a>
+        <a className="text-accent-2 hover:underline" href={`https://www.facebook.com/reel/${encodeURIComponent(reel.id)}`}>Mở Reel</a>
+        <a className="text-accent-2 hover:underline" href={`?reel=${encodeURIComponent(reel.id)}#reel-plays`}>Xem lượt phát</a>
       </div>)}
       {selectedReel && <Suspense fallback={<p>Đang đọc số liệu Meta…</p>}><ReelPlays id={selectedReel.id} title={selectedReel.title} /></Suspense>}
     </section>}

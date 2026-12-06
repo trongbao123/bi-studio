@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LiveRefresh } from "@/components/live-refresh";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { PageHeader } from "@/components/page-header";
 import { Bone } from "@/components/skeletons";
 import { VideoLibraryRow } from "@/components/studio-cards";
 import { VideoSearch } from "@/components/video-search";
@@ -25,13 +26,17 @@ const FILTERS: { id: string; label: string; statuses?: Video["status"][]; kind?:
 
 export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
-      <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
-        <h1 className="text-xl font-semibold tracking-tight">Video</h1>
-        <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-2 text-sm">
-          <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
-        </Link>
-      </header>
+    <div className="mx-auto w-full max-w-5xl space-y-5">
+      <PageHeader
+        eyebrow="Thư viện"
+        title="Video"
+        description="Mọi chương, tập và Short — đang làm, chờ đăng hay đã lên kênh."
+        actions={
+          <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
+          </Link>
+        }
+      />
       <Suspense fallback={null}>
         <YoutubeNotice searchParams={searchParams} />
       </Suspense>

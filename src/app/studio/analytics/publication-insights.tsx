@@ -12,7 +12,7 @@ type Publication = { id: string; channel: string; title: string; format: string;
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const trafficLabels: Record<string,string> = { YT_OTHER_PAGE: "Liên kết khác trên YouTube", ADVERTISING: "Quảng cáo", ANNOTATION: "Chú thích trên video", CAMPAIGN_CARD: "Thẻ quảng bá", END_SCREEN: "Màn hình kết thúc", HASHTAGS: "Trang hashtag", LIVE_REDIRECT: "Chuyển tiếp từ buổi phát trực tiếp", NO_LINK_EMBEDDED: "Video nhúng trên website", NOTIFICATION: "Thông báo YouTube", PRODUCT_PAGE: "Trang sản phẩm", PROMOTED: "Quảng bá của YouTube", SOUND_PAGE: "Trang âm thanh Shorts", VIDEO_REMIXES: "Video phối lại", WATCH_WITH: "Buổi xem cùng nhà sáng tạo", RELATED_VIDEO: "Video đề xuất", YT_SEARCH: "Tìm kiếm YouTube", SHORTS: "Bảng tin Shorts", EXT_URL: "Trang web bên ngoài", NO_LINK_OTHER: "Trực tiếp hoặc không xác định", SUBSCRIBER: "Các tính năng duyệt xem", YT_CHANNEL: "Trang kênh", PLAYLIST: "Danh sách phát" };
 const genders: Record<string, string> = { male: "Nam", female: "Nữ", user_specified: "Tự khai báo" };
-const panel = "space-y-2 rounded-md border border-border bg-surface-1 p-3";
+const panel = "card space-y-2";
 
 async function readReport<T>(read: Promise<T>) {
   try {
@@ -42,21 +42,21 @@ export async function PublicationInsights({ publication, range }: { publication:
   const peakDrop = drops[0];
   return <section aria-label="Phân tích bản đăng" className="space-y-3">
     <Link href="/studio/analytics" className="text-sm text-accent-2 hover:underline">← Danh sách bản đăng</Link>
-    <header className="flex flex-wrap items-center gap-4 py-3">
-      <img alt="" width="144" height="81" className="rounded-md object-cover" src={`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`} />
-      <div className="min-w-0 flex-1"><p className="text-sm text-muted">{publication.format}</p><h2 className="text-xl font-semibold">{publication.title}</h2></div>
-      <a className="text-sm text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/analytics/tab-overview/period-default`}>Xem 48 giờ trong YouTube Studio ↗</a>
+    <header className="flex flex-wrap items-center gap-4 py-1">
+      <img alt="" width="144" height="81" className="rounded-[10px] object-cover" src={`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`} />
+      <div className="min-w-0 flex-1"><p className="eyebrow">{publication.format}</p><h2 className="mt-1 text-xl font-bold leading-snug">{publication.title}</h2></div>
+      <a className="text-sm text-accent-2 hover:underline" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/analytics/tab-overview/period-default`}>Xem 48 giờ trong YouTube Studio ↗</a>
     </header>
-    <nav aria-label="Khoảng thời gian tổng quan" className="flex flex-wrap gap-2">{([7, 28, null] as const).map(period =>
-      <Link key={period ?? "all"} aria-current={period === days ? "page" : undefined} prefetch={false} className={`rounded-md border border-border px-3 py-2 text-sm ${period === days ? "bg-surface-3 font-semibold" : "text-muted"}`} href={`?video=${encodeURIComponent(id)}&range=${period ?? "all"}`}>{period ? period + " ngày" : "Từ khi xuất bản"}</Link>)}</nav>
+    <nav aria-label="Khoảng thời gian tổng quan" className="seg">{([7, 28, null] as const).map(period =>
+      <Link key={period ?? "all"} aria-current={period === days ? "page" : undefined} prefetch={false} className="seg-item" href={`?video=${encodeURIComponent(id)}&range=${period ?? "all"}`}>{period ? period + " ngày" : "Từ khi xuất bản"}</Link>)}</nav>
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
     <section className={panel}><h3 className="font-semibold">Hiệu suất theo ngày</h3>
       {daily.data?.length ? <>
-        <dl className="grid grid-cols-3 gap-3 border-b border-border py-3">{[
+        <dl className="grid grid-cols-3 gap-3 border-b border-border pb-3">{[
           ["Lượt xem",daily.data.reduce((n,r)=>n+r.views,0)],
           ["Giờ xem",daily.data.reduce((n,r)=>n+r.minutes,0)/60],
           ["Đăng ký ròng",daily.data.reduce((n,r)=>n+r.subscribers,0)],
-        ].map(([label,value])=><div key={label}><dt className="text-muted">{label}</dt><dd className="text-xl font-semibold">{value.toLocaleString("vi-VN",{maximumFractionDigits:2})}</dd></div>)}</dl>
+        ].map(([label,value])=><div key={label}><dt className="text-xs text-muted">{label}</dt><dd className="tabular text-2xl font-extrabold text-foreground">{value.toLocaleString("vi-VN",{maximumFractionDigits:2})}</dd></div>)}</dl>
         <DailyViews key={id + ":" + days} rows={daily.data} />
       </> : <p>{daily.error ?? "Chưa có số liệu ngày trong khoảng đã chọn."}</p>}
     </section>
@@ -77,7 +77,7 @@ export async function PublicationInsights({ publication, range }: { publication:
           </svg>
           <div className="flex justify-between text-sm text-muted"><span>Đầu video</span><span>Cuối video</span></div>
           <RetentionCursor labels={points.map(point => percent.format(point.ratio) + " thời lượng · " + percent.format(point.watch) + " tỷ lệ xem")} />
-          {peakDrop && <p>Điểm rơi đo được · Xem lại giây {Math.round(peakDrop.at)}. Tỷ lệ xem giảm {(peakDrop.drop * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm % trong cửa sổ 5% thời lượng.</p>}
+          {peakDrop && <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">Điểm rơi đo được · Xem lại giây {Math.round(peakDrop.at)}. Tỷ lệ xem giảm {(peakDrop.drop * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm % trong cửa sổ 5% thời lượng.</p>}
 
         </> : <p>{retention.error ?? (retention.data === null ? "Cần quyền YouTube Analytics." : "YouTube chưa trả dữ liệu giữ chân.")}</p>}
       </section>
@@ -85,7 +85,7 @@ export async function PublicationInsights({ publication, range }: { publication:
         {demographics.data?.length ? <BarSeries rows={demographics.data.map(row => ({ key: row.age + row.gender, label: row.age.replace(/^age/, "").replace(/^65-$/, "65+") + " · " + (genders[row.gender] ?? "Khác"), value: row.percent, display: percent.format(row.percent / 100) }))} /> : <p>{demographics.error ?? (demographics.data === null ? "Cần quyền YouTube Analytics." : "Chưa có nhóm đủ dữ liệu để hiển thị. YouTube có thể ẩn nhóm để bảo vệ quyền riêng tư.")}</p>}
       </section>
       <section className={panel}><h3 className="font-semibold">CTR ảnh thu nhỏ</h3>
-        {reach.data ? <><strong className="text-xl">{percent.format(reach.data.ctrFraction)}</strong><p>{reach.data.impressions.toLocaleString("vi-VN")} lượt hiển thị trong tối đa 7 báo cáo ngày gần nhất có sẵn.</p></> : <p>{reach.error ?? "Chưa có số đo CTR từ báo cáo Reach của kênh."}</p>}
+        {reach.data ? <><strong className="tabular block text-3xl font-extrabold text-accent-2">{percent.format(reach.data.ctrFraction)}</strong><p className="text-muted">{reach.data.impressions.toLocaleString("vi-VN")} lượt hiển thị trong tối đa 7 báo cáo ngày gần nhất có sẵn.</p></> : <p>{reach.error ?? "Chưa có số đo CTR từ báo cáo Reach của kênh."}</p>}
         {historical.data && <p className="mt-2">Báo cáo lịch sử · {historical.data.firstDay} – {historical.data.lastDay} · CTR {percent.format(historical.data.ctrFraction)} trên {historical.data.impressions.toLocaleString("vi-VN")} lượt hiển thị.</p>}
         {reach.data ? <a className="block text-accent-2" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`}>Xem lại tiêu đề và ảnh thu nhỏ trong YouTube Studio</a> : !reach.reconnect && <ReachControl channel={channel} />}
         {!reach.data && <a className="block text-accent-2 hover:underline" href={`https://studio.youtube.com/video/${encodeURIComponent(id)}/analytics/tab-reach_viewers/period-default`}>Xem phạm vi tiếp cận trong YouTube Studio ↗</a>}
