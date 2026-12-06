@@ -65,6 +65,15 @@ describe("defaultEdl", () => {
     expect(edl.coldOpen).toEqual({ shotIds: [], seconds: 0 });
   });
 
+  it("chuyện đời: máy quay xoay vòng mặc định zoom ≤5% (LIFE-VOICE-CLEAN AC-4) — kênh lịch sử không đụng tới", () => {
+    const shots: DirectorShot[] = [shot(shotIdOf(0), 0, 5), shot(shotIdOf(1), 5, 10), shot(shotIdOf(2), 10, 15)];
+    const edl = defaultEdl(shots, "chuyen-doi");
+    for (const s of edl.shots) expect(s.camera.zoomTo - s.camera.zoomFrom).toBeLessThanOrEqual(0.0501);
+    // Lịch sử vẫn dùng máy quay cố định cũ (push 1,03→1,12), không đổi theo DEFAULT_SHOT_ZOOM.
+    const history = defaultEdl(HISTORY_SHOTS, "lich-su");
+    expect(history.shots[1].camera).toEqual({ move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 });
+  });
+
   it("mood suy đúng theo kind/route/battles thật — KHÔNG bị ép thành 'art' (bug đã sửa)", () => {
     const shots: DirectorShot[] = [
       shot(shotIdOf(0), 0, 4, { kind: "map", route: ["A", "B"] }),

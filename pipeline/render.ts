@@ -143,7 +143,11 @@ export async function narrate(text: string, dir: string, voice: string, onChunk?
   return { audio, cues, seconds: t };
 }
 
-const CAST_SAMPLE_RATE = 24_000;
+/**
+ * Lọc ffmpeg chèn khoảng lặng `pauseSeconds` sau một đoạn phân vai — đổi NGƯỜI NÓI mới có khoảng lặng (TURN_GAP,
+ * voice-cast.ts), KHÔNG đổi nhịp/cao độ theo cảm xúc (chủ kênh 6/12/2026 chê "ngắt rồi rề rề"; AC-1/AC-2 LIFE-VOICE-CLEAN).
+ */
+export const turnPauseFilter = (pauseSeconds: number) => `apad=pad_dur=${pauseSeconds}`;
 
 /**
  * Đọc kịch bản đã phân vai (voice-cast.ts): mỗi nhóm ≤ 2 giọng là một lượt gọi TTS, tốc độ gốc. File cache đặt tên theo
@@ -155,17 +159,14 @@ export async function narrateScript(groups: SpeechTurn[][], dir: string, narrato
     try {
       if (isPrefixedVoice(g[0].voice)) {
         await speakPrefixed(g.map((t) => t.text).join(" "), f, g[0].voice);
-        // Nhấn nhá: đổi nhịp theo cảm xúc (giữ cao độ) + khoảng lặng thật sau đoạn. File gốc giữ nguyên (ivoi đã trả tiền).
-        const speed = g[0].speed ?? 1;
+        // Khoảng lặng sau đoạn CHỈ khi đổi người nói (pauseAfter = TURN_GAP). File gốc giữ nguyên (ivoi đã trả tiền).
         const pause = g.at(-1)!.pauseAfter ?? 0;
-        if (speed !== 1 || pause > 0) {
-          const pitch = g[0].voice.startsWith(VIENEU_PREFIX) && speed < 1 ? 0.97 : 1;
-          const paced = f.replace(/\.wav$/, `-p${speed}-${pause}-${pitch}.wav`);
-          const af = [pitch !== 1 ? `asetrate=${Math.round(CAST_SAMPLE_RATE * pitch)},aresample=24000` : "", speed !== 1 ? `atempo=${speed / pitch}` : "", pause > 0 ? `apad=pad_dur=${pause}` : ""].filter(Boolean).join(",");
-          await once(paced, (tmp) => ffmpeg(["-i", f, "-af", af, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", tmp]));
-          console.log(`  TTS ${i + 1}/${groups.length} (${g[0].voice}, nhịp ×${speed}, lặng ${pause}s)`);
+        if (pause > 0) {
+          const paused = f.replace(/\.wav$/, `-pause${pause}.wav`);
+          await once(paused, (tmp) => ffmpeg(["-i", f, "-af", turnPauseFilter(pause), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", tmp]));
+          console.log(`  TTS ${i + 1}/${groups.length} (${g[0].voice}, lặng ${pause}s)`);
           onChunk?.(i, groups.length);
-          return paced;
+          return paused;
         }
       } else await speakTurns(g, f);
     } catch (e) {
@@ -286,7 +287,7 @@ export function directedVoiceGroups(script: Script | null, engine: TtsEngine, na
   if (!script) return undefined;
   const cast = castVoices({ ...script, narrator: { gender: narratorGender, age: 60 } }, engine.voices, engine.narrator);
   return ivoiSegments(script.turns, cast, engine.maxChars).map((segment) => [{
-    speaker: segment.voice, voice: engine.prefix + segment.voice, style: "", text: segment.text, speed: segment.speed, pauseAfter: segment.pauseAfter,
+    speaker: segment.voice, voice: engine.prefix + segment.voice, style: "", text: segment.text, pauseAfter: segment.pauseAfter,
   }]);
 }
 

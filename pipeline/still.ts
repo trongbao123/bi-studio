@@ -12,20 +12,12 @@ export const STILL_FPS = 24;
 export const STILL_FADE_SECONDS = 0;
 /** Đoạn zoom ngắn (~6 giây) nên mờ ngắn hơn để không nhấp nháy tối liên tục. */
 const ZOOM_FADE_SECONDS = 0;
-/** Phóng to tối đa trong 1 đoạn zoom (10%). */
-const ZOOM_AMOUNT = 0.1;
 /**
- * Cảnh hành động — nhịp dựng kiểu phim, bù cho việc ảnh đứng yên:
- * chớp trắng ở cú cắt, đẩy ống kính vào mạnh hơn, rung khung rồi tắt dần.
- * Nhân vật không cử động được (đã đo: GPU free không làm nổi), nên cảm giác "đánh nhau" phải đến từ máy quay.
+ * Phóng to tối đa trong 1 đoạn chuyển động máy (cảnh zoom 2 phút đầu HOẶC cảnh `action`) — chủ kênh 6/12/2026 chê
+ * cảnh action "zoom rồi rung rung như nghiệp dư": bỏ hẳn rung khung + chớp trắng, máy quay chỉ zoom chậm và nhẹ,
+ * cùng biên độ ≤5% cho cả hai loại cảnh (LIFE-VOICE-CLEAN AC-4).
  */
-const ACTION_ZOOM_AMOUNT = 0.22;
-/** Chớp trắng dài bao lâu ở đầu cảnh. */
-const ACTION_FLASH_SECONDS = 0.12;
-/** Rung trong ngần này giây rồi hết hẳn (rung suốt cảnh thì chóng mặt, không phải điện ảnh). */
-const ACTION_SHAKE_SECONDS = 0.55;
-/** Biên độ rung tính theo điểm ảnh của khung 1080p. */
-const ACTION_SHAKE_PX = 14;
+const ZOOM_AMOUNT = 0.05;
 const STILL_CRF = "23";
 const STILL_PRESET = "veryfast";
 /** Khung hình khoá mỗi 5 giây — đủ cho YouTube và cho tua. */
@@ -86,29 +78,18 @@ export function stillSegmentArgs(o: { img: string; out: string; frames: number; 
       ...segmentEncodeArgs({ out: o.out, fps, still: false }),
     ];
   }
-  // `action`: cảnh đánh nhau — đẩy ống kính mạnh + rung tắt dần + chớp trắng ở cú cắt.
-  // `zoom`: 2 phút đầu của chương — zoom chậm vào giữa ảnh (zoompan, dựng từ ảnh nền 2× để không giật điểm ảnh); phần sau vẫn ảnh tĩnh.
-  const zoomAmount = o.action ? ACTION_ZOOM_AMOUNT : ZOOM_AMOUNT;
-  // Cảnh hành động xuất khung RỘNG HƠN đích (dư ACTION_SHAKE_PX mỗi bên) để bước rung còn điểm ảnh thật mà dịch.
-  // Đừng thay bằng pad: pad chèn viền ĐEN, rung đẩy khung sang là lộ vệt đen ở mép (đã dính một lần, xem khung mẫu).
-  const outW = o.action ? o.w + ACTION_SHAKE_PX * 2 : o.w;
-  const outH = o.action ? o.h + ACTION_SHAKE_PX * 2 : o.h;
+  // `action` và `zoom` dùng CHUNG một kiểu máy quay: zoom chậm vào giữa ảnh (zoompan, dựng từ ảnh nền 2× để không
+  // giật điểm ảnh), biên độ ZOOM_AMOUNT (≤5%); không còn rung khung hay chớp trắng (chủ kênh 6/12/2026 chê "nghiệp
+  // dư" — AC-4 LIFE-VOICE-CLEAN). `zoom`: 2 phút đầu của chương; `action`: cảnh có hành động trong lời kể, cùng kiểu
+  // máy quay nhẹ vì nhân vật không cử động được (GPU free không làm nổi).
   const motion =
     o.action || o.zoom
       ? [
           `scale=${o.w * 2}:${o.h * 2}:flags=bicubic`,
-          `zoompan=z='1+${zoomAmount}*on/${o.frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${o.frames}:s=${outW}x${outH}:fps=${fps}`,
+          `zoompan=z='1+${ZOOM_AMOUNT}*on/${o.frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${o.frames}:s=${o.w}x${o.h}:fps=${fps}`,
           "format=yuv420p",
         ]
       : ["format=yuv420p", "loop=loop=-1:size=1:start=0"];
-  // Rung: cắt lệch tâm theo sin, biên độ tắt dần về 0 trong ACTION_SHAKE_SECONDS rồi đứng yên hẳn.
-  const decay = `max(0,1-t/${ACTION_SHAKE_SECONDS})`;
-  const shake = o.action
-    ? [
-        `crop=${o.w}:${o.h}:'${ACTION_SHAKE_PX}+if(lt(t,${ACTION_SHAKE_SECONDS}),${ACTION_SHAKE_PX}*${decay}*sin(t*47),0)':'${ACTION_SHAKE_PX}+if(lt(t,${ACTION_SHAKE_SECONDS}),${ACTION_SHAKE_PX}*${decay}*sin(t*61),0)'`,
-      ]
-    : [];
-  const flash = o.action ? [`fade=t=in:st=0:d=${ACTION_FLASH_SECONDS}:color=white`] : [];
   // Góc máy ảo: cắt một vùng của ảnh (giữ tỉ lệ) trước khi phóng → cận cảnh/trung cảnh từ cùng một ảnh. Cận thì phóng lanczos cho đỡ mềm.
   const f = o.framing && o.framing.w < 1 ? o.framing : null;
   const vf = [
@@ -116,9 +97,7 @@ export function stillSegmentArgs(o: { img: string; out: string; frames: number; 
     `crop=${o.w}:${o.h}:(iw-ow)/2:(ih-oh)*0.3`,
     // Nhân khung đã scale/crop (1 khung) thay vì `-loop 1` bắt scale lại từng khung: đo local ≈ -18% thời gian đoạn, ra cùng file.
     ...motion,
-    ...shake,
-    // Cảnh hành động: chớp trắng thay cho mờ vào từ đen; vẫn mờ ra ở cuối để nối đoạn như cũ.
-    ...(o.action ? [...flash, ...(fade > 0 ? [`fade=t=out:st=${(seconds - fade).toFixed(3)}:d=${fade}`] : [])] : fadeFilters(fade, seconds)),
+    ...fadeFilters(fade, seconds),
     ...(o.subs ? [subsFilter(o.subs)] : []),
   ].join(",");
   return [

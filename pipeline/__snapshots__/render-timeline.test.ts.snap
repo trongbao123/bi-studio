@@ -15,7 +15,7 @@ exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại to�
     "k": 0,
     "motion": "in",
     "seconds": 10,
-    "zoom": 0.06,
+    "zoom": 0.05,
   },
   {
     "action": false,
@@ -30,7 +30,7 @@ exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại to�
     "k": 1,
     "motion": "left",
     "seconds": 10,
-    "zoom": 0.06,
+    "zoom": 0.05,
   },
   {
     "action": false,
@@ -45,7 +45,7 @@ exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại to�
     "k": 0,
     "motion": "out",
     "seconds": 10,
-    "zoom": 0.06,
+    "zoom": 0.05,
   },
   {
     "action": false,
@@ -60,7 +60,7 @@ exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại to�
     "k": 1,
     "motion": "right",
     "seconds": 10,
-    "zoom": 0.06,
+    "zoom": 0.05,
   },
   {
     "action": false,
@@ -75,7 +75,7 @@ exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại to�
     "k": 0,
     "motion": "up",
     "seconds": 10,
-    "zoom": 0.06,
+    "zoom": 0.05,
   },
   {
     "action": false,
@@ -90,7 +90,7 @@ exports[`planLongShots > không EDL: y hệt hành vi hôm nay (chụp lại to�
     "k": 1,
     "motion": "in",
     "seconds": 10,
-    "zoom": 0.06,
+    "zoom": 0.05,
   },
 ]
 `;

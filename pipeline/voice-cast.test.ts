@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cachedVoiceScript, castVoices, faithful, groupTurns, ivoiSegments, NARRATOR, PACE, paceOf, stripTags, TURN_GAP, type Turn } from "./voice-cast";
+import { cachedVoiceScript, castVoices, faithful, groupTurns, ivoiSegments, NARRATOR, stripTags, TURN_GAP, type Turn } from "./voice-cast";
 import { IVOI_VOICE_FEMALE, IVOI_VOICES } from "./tts-ivoi";
 
 const turns: Turn[] = [
@@ -95,14 +95,14 @@ describe("ivoi phân vai", () => {
     expect(cast.Linh).not.toBe(IVOI_VOICE_FEMALE);
     expect(cast.Khoa).toBe("vi_hoangnam_story_ipa");
   });
-  it("gom lượt liền nhau cùng giọng, bỏ thẻ, giữ đủ chữ", () => {
+  it("gom lượt liền nhau cùng giọng (bỏ thẻ, KHÔNG tách đoạn vì thẻ — AC-2), đổi giọng mới ngừng một nhịp", () => {
     const cast = castVoices(script, IVOI_VOICES);
     const seg = ivoiSegments(turns, cast, 4000);
-    // <sigh> → cắt đoạn + lặng thật; đổi người nói → ngừng một nhịp.
-    expect(seg.map((s) => s.voice)).toEqual([IVOI_VOICE_FEMALE, IVOI_VOICE_FEMALE, "vi_hoangnam_story_ipa", "vi_female_quynh_anh", IVOI_VOICE_FEMALE]);
-    expect(seg[0]).toMatchObject({ text: "Tôi đứng yên.", pauseAfter: 0.7 });
-    expect(seg[1]).toMatchObject({ text: "Cái muôi còn trong tay.", pauseAfter: TURN_GAP });
-    expect(seg[3].text).toBe("Con chào mẹ. Mẹ ở đây với con.");
+    // <sigh> chỉ bị bỏ khỏi chữ đọc, KHÔNG còn cắt đoạn/chèn lặng: 2 lượt đầu cùng giọng người kể nối thành 1 đoạn.
+    expect(seg.map((s) => s.voice)).toEqual([IVOI_VOICE_FEMALE, "vi_hoangnam_story_ipa", "vi_female_quynh_anh", IVOI_VOICE_FEMALE]);
+    expect(seg[0]).toMatchObject({ text: "Tôi đứng yên. Cái muôi còn trong tay.", pauseAfter: TURN_GAP });
+    expect(seg[1]).toMatchObject({ text: "Mẹ đi đi.", pauseAfter: TURN_GAP });
+    expect(seg[2].text).toBe("Con chào mẹ. Mẹ ở đây với con.");
     expect(seg.at(-1)!.pauseAfter).toBe(0);
   });
   it("tách đoạn khi vượt maxChars", () => {
@@ -111,14 +111,8 @@ describe("ivoi phân vai", () => {
   });
 });
 
-describe("ivoi nhấn nhá", () => {
-  it("cảm xúc → nhịp đọc", () => {
-    expect(paceOf("speaking slowly, holding back tears")).toBe(PACE.slow);
-    expect(paceOf("trembling, choked up")).toBe(PACE.slow);
-    expect(paceOf("cold, dismissive, impatient")).toBe(PACE.fast);
-    expect(paceOf("")).toBe(PACE.normal);
-  });
-  it("cùng giọng nhưng đổi nhịp → tách đoạn; thẻ giữa câu → lặng giữa câu", () => {
+describe("ivoi — không nhấn nhá theo cảm xúc/thẻ nữa (LIFE-VOICE-CLEAN AC-1/AC-2)", () => {
+  it("cùng giọng, cảm xúc khác nhau vẫn nối một đoạn — không cắt theo cảm xúc, không lặng theo thẻ giữa câu", () => {
     const seg = ivoiSegments(
       [
         { speaker: NARRATOR, style: "calm", text: "Tôi về nhà." },
@@ -127,11 +121,7 @@ describe("ivoi nhấn nhá", () => {
       { [NARRATOR]: "x" },
       4000,
     );
-    expect(seg).toEqual([
-      { voice: "x", text: "Tôi về nhà.", speed: PACE.normal, pauseAfter: 0 },
-      { voice: "x", text: "Con không ra mở cửa.", speed: PACE.slow, pauseAfter: 1.2 },
-      { voice: "x", text: "Tôi đứng đó.", speed: PACE.slow, pauseAfter: 0 },
-    ]);
+    expect(seg).toEqual([{ voice: "x", text: "Tôi về nhà. Con không ra mở cửa. Tôi đứng đó.", pauseAfter: 0 }]);
   });
 });
 

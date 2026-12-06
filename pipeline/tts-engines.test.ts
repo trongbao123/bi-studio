@@ -49,7 +49,7 @@ describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
 });
 
 describe("VieNeu phân vai chuyện đời", { timeout: 30_000 }, () => {
-  it("VieNeu giữ giọng người kể đã chọn, phân giọng thoại và ngắt sau cao trào", async () => {
+  it("VieNeu giữ giọng người kể đã chọn, phân giọng thoại; không nhấn nhá theo cảm xúc/thẻ (LIFE-VOICE-CLEAN AC-1/AC-2)", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");
     const { narratorEngines } = await load();
     const [vieneu, ivoi] = narratorEngines({ life: true, history: false, voice: "Algenib" });
@@ -61,8 +61,11 @@ describe("VieNeu phân vai chuyện đời", { timeout: 30_000 }, () => {
         { speaker: "Lan", style: "urgent", text: "Mẹ ơi!" },
       ],
     }, vieneu, "male");
-    expect(groups?.[0][0]).toMatchObject({ voice: "vieneu-Đức Trí", speed: 0.9, pauseAfter: 1.2 });
-    expect(groups?.[1][0]).toMatchObject({ voice: "vieneu-Ngọc Linh", speed: 1.07 });
+    // Đổi người nói (narrator → Lan) → chỉ còn TURN_GAP (0,3s), không atempo/asetrate theo cảm xúc; thẻ <long pause> bị bỏ khỏi chữ đọc, không sinh lặng riêng.
+    expect(groups?.[0][0]).toMatchObject({ voice: "vieneu-Đức Trí", pauseAfter: 0.3 });
+    expect(groups?.[0][0]).not.toHaveProperty("speed");
+    expect(groups?.[1][0]).toMatchObject({ voice: "vieneu-Ngọc Linh" });
+    expect(groups?.[1][0]).not.toHaveProperty("speed");
     expect(vieneu.natural).toBe(true);
     expect(ivoi.natural).toBeFalsy();
     vi.unstubAllEnvs();

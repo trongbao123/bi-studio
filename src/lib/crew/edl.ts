@@ -139,10 +139,12 @@ function cameraFromDirector(camera: DirectorShot["camera"]): EdlShot["camera"] {
 
 /**
  * Lượng zoom tối đa của máy quay xoay vòng mặc định (không AI) — NGUỒN DUY NHẤT: `pipeline/render-timeline.ts`
- * export `ZOOM` TỪ hằng này (`export const ZOOM = DEFAULT_SHOT_ZOOM`) thay vì khai một số `0.06` riêng, để
- * đổi một chỗ là đổi cả hai nơi dùng (renderer không-EDL và EDL mặc định `chuyen-doi` dưới đây).
+ * export `ZOOM` TỪ hằng này (`export const ZOOM = DEFAULT_SHOT_ZOOM`) thay vì khai một số riêng, để đổi một chỗ
+ * là đổi cả hai nơi dùng (renderer không-EDL và EDL mặc định `chuyen-doi` dưới đây — CHỈ chuyện đời, kênh lịch sử
+ * dùng `cameraFromDirector`/`CAMERA_ZOOM_*` cố định, không đụng hằng này).
+ * Chủ kênh 6/12/2026 chê cảnh chuyện đời "zoom rồi rung rung như nghiệp dư" → hạ từ 0,06 xuống ≤5% (LIFE-VOICE-CLEAN AC-4).
  */
-export const DEFAULT_SHOT_ZOOM = 0.06;
+export const DEFAULT_SHOT_ZOOM = 0.05;
 
 /**
  * Máy quay mặc định (không AI) theo chu kỳ xoay vòng `MOTIONS` hiện có ở `pipeline/render-timeline.ts`
