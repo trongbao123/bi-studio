@@ -1,9 +1,9 @@
 # Review Evidence — STUDIO-UI-REFRESH
 
 - review_version: 2
-- review_round: 2
+- review_round: 3
 - branch: feat-STUDIO-UI-REFRESH
-- commit_reviewed: 531da169229b97885fb6f6bf3792f33f47c2c935
+- commit_reviewed: c75f6a6cbaa2d9f02c5d617fbb353d3dbfe524e7
 - created_at: 2026-12-06T18:48:42Z
 - reviewer: dk-reviewer (Claude, adversarial)
 
@@ -84,10 +84,10 @@ RV ids:
 
 ### Findings vòng 2 (531da16)
 
-- [major] src/app/api/cron/daily/route.ts:41 — syncMonetizationSnapshot chạy SAU syncVideoInsightsSnapshot; vòng insights không có hạn chót tổng: mỗi video lich-su/chuyen-doi = retentionCurve(1) + videoStats fetchReport(1) + reachCtr listAllReports(≥1 trang) + tối đa 28 CSV ở video đầu mỗi kênh, mỗi lượt trần 15s → trường hợp xấu 30×(3×15s) ≫ 300s (+ vidIQ MCP + dispatch đã ăn trước). Khi chạm maxDuration, insights đã lưu dần nhưng monetization KHÔNG bao giờ chạy → thẻ trang chủ kẹt "Chưa có số liệu". Sửa: chạy monetization (2 lượt rẻ) trước insights, và cho vòng insights một ngân sách thời gian (vd dừng khi đã qua ~200s kể từ đầu request) — status: open
-- [major] src/lib/youtube-analytics.ts:328 — `filters=creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM` chỉ được test bằng mock (khẳng định chuỗi tham số), chưa có 1 lượt gọi API thật; nếu API không chấp nhận nhiều giá trị cho creatorContentType (hoặc trên báo cáo không có dimension) sẽ trả 400 → readChannel (monetization-snapshot.ts:37) nuốt lỗi không log, cron vẫn báo "đã cập nhật 2 kênh", thẻ mãi "Chưa đọc được giờ xem". Cần: Live 1 lượt thật (lệnh + kết quả) HOẶC đổi sang `dimensions=creatorContentType` rồi cộng các dòng khác SHORTS (không phụ thuộc OR-filter); và đưa lý do lỗi vào chuỗi log trả về của cron (không phải UI) — status: open
-- [minor] src/app/videos/video-error.ts:39 — thông điệp quota THẬT do pipeline/youtube.ts:62 sinh ra là `Upload YouTube lỗi: 403 The request cannot be completed because you have exceeded your <a…>quota</a>` (không chứa chữ quotaExceeded) → probe ra youtube-auth "Kết nối lại kênh" (sai cách sửa); uploadLimitExceeded cũng vậy. Thêm `exceeded your .{0,40}quota|exceeded the number of videos` vào youtube-quota. "Gemini vẽ ảnh lỗi: 429 quotaExceeded" giờ thành "Lỗi vẽ ảnh" (mất thông tin quota) — status: open
-- [minor] src/app/studio/analytics/page.tsx:121 — "Kéo kênh lên nhiều nhất" ở /studio/analytics vẫn gồm Short (ảnh v4 mobile: Short 3.830), trang chủ thì đã loại Short — 2 nơi cùng nhãn khác quy tắc; hằng MS_PER_HOUR/MS_PER_DAY/MIN_AGE_FOR_WORST_MS khai trùng ở src/app/page.tsx và analytics/page.tsx — status: open
+- [major] src/app/api/cron/daily/route.ts:41 — syncMonetizationSnapshot chạy SAU syncVideoInsightsSnapshot; vòng insights không có hạn chót tổng: mỗi video lich-su/chuyen-doi = retentionCurve(1) + videoStats fetchReport(1) + reachCtr listAllReports(≥1 trang) + tối đa 28 CSV ở video đầu mỗi kênh, mỗi lượt trần 15s → trường hợp xấu 30×(3×15s) ≫ 300s (+ vidIQ MCP + dispatch đã ăn trước). Khi chạm maxDuration, insights đã lưu dần nhưng monetization KHÔNG bao giờ chạy → thẻ trang chủ kẹt "Chưa có số liệu". Sửa: chạy monetization (2 lượt rẻ) trước insights, và cho vòng insights một ngân sách thời gian (vd dừng khi đã qua ~200s kể từ đầu request) — status: fixed (c75f6a6: monetization chạy trước, deadlineAt 200s + log dừng sớm)
+- [major] src/lib/youtube-analytics.ts:328 — `filters=creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM` chỉ được test bằng mock (khẳng định chuỗi tham số), chưa có 1 lượt gọi API thật; nếu API không chấp nhận nhiều giá trị cho creatorContentType (hoặc trên báo cáo không có dimension) sẽ trả 400 → readChannel (monetization-snapshot.ts:37) nuốt lỗi không log, cron vẫn báo "đã cập nhật 2 kênh", thẻ mãi "Chưa đọc được giờ xem". Cần: Live 1 lượt thật (lệnh + kết quả) HOẶC đổi sang `dimensions=creatorContentType` rồi cộng các dòng khác SHORTS (không phụ thuộc OR-filter); và đưa lý do lỗi vào chuỗi log trả về của cron (không phải UI) — status: fixed (c75f6a6: dimensions=creatorContentType cộng dòng khác SHORTS; console.warn lý do lỗi)
+- [minor] src/app/videos/video-error.ts:39 — thông điệp quota THẬT do pipeline/youtube.ts:62 sinh ra là `Upload YouTube lỗi: 403 The request cannot be completed because you have exceeded your <a…>quota</a>` (không chứa chữ quotaExceeded) → probe ra youtube-auth "Kết nối lại kênh" (sai cách sửa); uploadLimitExceeded cũng vậy. Thêm `exceeded your .{0,40}quota|exceeded the number of videos` vào youtube-quota. "Gemini vẽ ảnh lỗi: 429 quotaExceeded" giờ thành "Lỗi vẽ ảnh" (mất thông tin quota) — status: fixed (probe: youtube-quota ×2, image-quota, 401 → youtube-auth)
+- [minor] src/app/studio/analytics/page.tsx:121 — "Kéo kênh lên nhiều nhất" ở /studio/analytics vẫn gồm Short (ảnh v4 mobile: Short 3.830), trang chủ thì đã loại Short — 2 nơi cùng nhãn khác quy tắc; hằng MS_PER_HOUR/MS_PER_DAY/MIN_AGE_FOR_WORST_MS khai trùng ở src/app/page.tsx và analytics/page.tsx — status: fixed (src/lib/video-highlights.ts dùng chung)
 
 ## Re-check vòng 2 — tóm tắt
 
@@ -138,7 +138,48 @@ File đổi:
 - reviewed: src/lib/youtube-analytics.test.ts — filter chỉ khẳng định bằng mock (major live)
 - reviewed: src/lib/youtube-analytics.ts — timeout 15s mọi fetch OK; filter creatorContentType chưa live (major)
 
+## Re-check 2026-12-06T19:54:39Z (531da169229b97885fb6f6bf3792f33f47c2c935..c75f6a6cbaa2d9f02c5d617fbb353d3dbfe524e7)
+
+File đổi:
+- src/app/api/cron/daily/route.ts
+- src/app/page.tsx
+- src/app/studio/analytics/page.tsx
+- src/app/videos/video-error.test.ts
+- src/app/videos/video-error.ts
+- src/lib/monetization-snapshot.test.ts
+- src/lib/monetization-snapshot.ts
+- src/lib/video-highlights.test.ts
+- src/lib/video-highlights.ts
+- src/lib/video-insights-snapshot.test.ts
+- src/lib/video-insights-snapshot.ts
+- src/lib/youtube-analytics.test.ts
+- src/lib/youtube-analytics.ts
+
+Đã soát:
+
+- reviewed: src/app/api/cron/daily/route.ts — monetization trước insights; deadline 200s tính từ startedAt OK
+- reviewed: src/app/page.tsx — pickBest/pickWorst dùng chung; Việc cần làm dùng shortReason OK
+- reviewed: src/app/studio/analytics/page.tsx — best giờ loại Short, cùng quy tắc trang chủ OK
+- reviewed: src/app/videos/video-error.test.ts — thêm ca thông điệp quota YouTube thật + image-quota OK
+- reviewed: src/app/videos/video-error.ts — probe 4 ca đúng nhãn OK
+- reviewed: src/lib/monetization-snapshot.test.ts — phủ log lỗi, UI không lộ lỗi thô OK
+- reviewed: src/lib/monetization-snapshot.ts — console.warn lý do thật, error UI cố định OK
+- reviewed: src/lib/video-highlights.test.ts — phủ Short, video <3 ngày, rỗng OK
+- reviewed: src/lib/video-highlights.ts — thuần, không I/O OK
+- reviewed: src/lib/video-insights-snapshot.test.ts — phủ dừng sớm theo deadline OK
+- reviewed: src/lib/video-insights-snapshot.ts — kiểm deadline giữa các video; 1 video đang chạy vẫn có thể vượt (minor)
+- reviewed: src/lib/youtube-analytics.test.ts — báo cáo giả nhiều dòng, loại SHORTS OK
+- reviewed: src/lib/youtube-analytics.ts — dimensions=creatorContentType; so khớp "SHORTS" phân biệt hoa/thường, thiếu cột thì cộng cả Shorts (minor)
+
+Findings vòng 3:
+
+- [minor] src/lib/youtube-analytics.ts:336 — nếu API trả creatorContentType khác chữ hoa ("shorts") hoặc bỏ cột dimension (contentTypeIndex -1), tổng âm thầm cộng cả Shorts; nên so không phân biệt hoa/thường và trả null khi thiếu cột — status: open
+- [minor] src/lib/video-insights-snapshot.ts:68 — deadline chỉ kiểm TRƯỚC mỗi video; video đầu mỗi kênh có thể kéo listAllReports + tới 28 CSV (mỗi lượt trần 15s) vượt 300s. Đã an toàn cho monetization (chạy trước) và insights lưu dần — chấp nhận — status: open
+- [minor] src/app/api/cron/daily/route.ts:51 — Live: chưa có lượt cron thật (dev thiếu SECRETS_KEY); cần đọc log `/api/cron/daily` lượt đầu trên Vercel: dòng "mốc kiếm tiền" không có "kênh lỗi" và "video insights: đã cập nhật N/30" — status: open
+
+Kiểm: vitest 20 file / 110 test xanh; clean-scan --branch 0 blocking · 0 cảnh báo; tsc chỉ báo PageProps (typegen Next chưa sinh trong worktree, không do diff).
+
 ## Verdict
 
 <!-- approved = hết blocker/major. blocked = còn. Dòng dưới là dòng verify.sh đọc: -->
-verdict: blocked
+verdict: approved
