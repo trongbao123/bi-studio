@@ -12,7 +12,12 @@ const kaggle = vi.hoisted(() => ({
   recordGpuUsage: vi.fn(),
   waitKernel: vi.fn(),
 }));
-vi.mock("./kaggle", () => ({ ...kaggle, kaggleAuth: vi.fn(), KERNEL_TIMEOUT_MINUTES: 60 }));
+vi.mock("./kaggle", () => ({
+  ...kaggle,
+  kaggleAuth: vi.fn(),
+  KERNEL_TIMEOUT_MINUTES: 60,
+  queueTimeoutNotice: (minutes: number, fallback: string) => `Kaggle chưa cấp GPU sau ${minutes} phút — lùi về ${fallback}`,
+}));
 
 import { kaggleAuth } from "./kaggle";
 import { nearestCachedSfx, pendingSfxQueue, queueSfxGeneration, runSfxQueue, sfxCacheFile, sfxCacheKey, sfxFor } from "./sfx-library";
@@ -133,5 +138,19 @@ describe("runSfxQueue", () => {
     expect(result.reason).toBeNull();
     expect(await pendingSfxQueue(dir)).toEqual([]);
     expect(await readFile(sfxCacheFile(dir, "fire", "lửa cháy rực"), "utf8")).toBe("RIFF-DATA");
+  });
+
+  it("vòng 1 review: hàng chờ GPU quá hạn → giữ hàng đợi, KHÔNG ghi giờ GPU (kernel chưa từng chạy)", async () => {
+    vi.mocked(kaggleAuth).mockReturnValue({ username: "u", token: "t" });
+    await queueSfxGeneration(dir, "fire", "lửa cháy rực");
+    kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-sfx-run-x");
+    kaggle.waitKernel.mockResolvedValue({ phase: "queue-timeout", message: "", queueMinutes: 15 });
+
+    const result = await runSfxQueue(dir);
+
+    expect(result.generated).toBe(0);
+    expect(result.reason).toBe("Kaggle chưa cấp GPU sau 15 phút — lùi về giữ hàng đợi, dùng tiếng gần nhất");
+    expect(await pendingSfxQueue(dir)).toHaveLength(1);
+    expect(kaggle.recordGpuUsage).not.toHaveBeenCalled();
   });
 });

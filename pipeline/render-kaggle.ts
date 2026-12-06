@@ -8,7 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { duration } from "./ffmpeg";
 import { gpuMinutes } from "./i2v-plan";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
 import { shrinkBitrate } from "./release";
 import { FPS, ZOOM, type Timeline } from "./render-timeline";
 import { quotaAllows } from "./tts-kaggle";
@@ -137,7 +137,9 @@ export type KaggleRenderSession = {
   startedAt: number;
   timeoutMinutes: number;
   fingerprint: string;
-  state: "pending" | "done" | "failed";
+  /** "expired" = kernel bị xoá vì hàng chờ GPU quá hạn (AC-1) — KHÔNG dùng lại, nhưng KHÔNG tính vào `attempts`
+   *  (hàng chờ GPU là tình trạng hạ tầng, không phải lượt dựng lỗi). */
+  state: "pending" | "done" | "failed" | "expired";
   /** Số kernel đã đẩy cho cùng bộ ảnh + tiếng: lần hai vẫn lỗi thì thôi, không đốt thêm GPU. */
   attempts: number;
 };
@@ -242,12 +244,20 @@ export async function renderOnKaggle(req: KaggleRenderRequest): Promise<KaggleRe
   const previous = await readSession(req.dir);
   const same = previous?.fingerprint === fingerprint ? previous : null;
   if (same?.state === "failed" && same.attempts >= MAX_ATTEMPTS) throw new RenderKaggleError(`Kaggle đã dựng lỗi ${same.attempts} lần cho video này`);
-  const reuse = same && same.state !== "failed" ? same : null;
+  const reuse = same && same.state !== "failed" && same.state !== "expired" ? same : null;
   if (reuse) req.log?.(`Dùng lại kernel Kaggle đã đẩy ${reuse.kernelUrl} (không đẩy mới)`);
-  const session = reuse ?? (await pushSession({ auth, req, fingerprint, attempts: (same?.attempts ?? 0) + 1 }));
+  // Hàng chờ GPU quá hạn ("expired") không tính là một lượt dựng LỖI — giữ nguyên `attempts` để không đốt
+  // lượt thử (MAX_ATTEMPTS) cho một tình trạng hạ tầng ngoài tầm kiểm soát của video này.
+  const attempts = same?.state === "expired" ? same.attempts : (same?.attempts ?? 0) + 1;
+  const session = reuse ?? (await pushSession({ auth, req, fingerprint, attempts }));
   const waitDeadline = Math.min(Date.now() + maxWaitMinutes() * MS_PER_MINUTE, session.startedAt + (session.timeoutMinutes + WAIT_SLACK_MINUTES) * MS_PER_MINUTE);
   const waited = await waitKernel(auth, session.kernelSlug, { deadline: waitDeadline, pollMs: WAIT_POLL_MS, onPhase: (phase) => req.log?.(`Kaggle: ${phase}`) });
   if (waited.phase === "timeout") throw new RenderKaggleError(`Kaggle chưa xong sau ${maxWaitMinutes()} phút chờ (kernel ${session.kernelUrl} vẫn có thể chạy tiếp)`);
+  if (waited.phase === "queue-timeout") {
+    await writeSession(req.dir, { ...session, state: "expired" });
+    await deleteDataset(auth, session.datasetSlug);
+    throw new RenderKaggleError(queueTimeoutNotice(waited.queueMinutes ?? 0, "dựng tại chỗ (ffmpeg) hoặc xếp hàng"));
+  }
   const gpuSeconds = Math.round((Date.now() - session.startedAt) / MS_PER_SECOND);
   await recordGpuUsage(gpuSeconds);
   if (waited.phase === "failed") {

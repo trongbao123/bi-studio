@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { recordUsage } from "@/lib/ai/usage";
 import { ffmpeg } from "./ffmpeg";
-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, kernelState, pushKernel, recordGpuUsage } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
 
 export const ZIMAGE_MODEL = "Z-Image-Turbo";
 /** Đo trên T4 (bf16 giả lập): ~150s/ảnh + ~5 phút nạp model. 16 ảnh ≈ 45 phút — vừa khung chờ clip động. */
@@ -48,6 +48,7 @@ export class ZImageRun {
 
   private async start() {
     const auth = kaggleAuth()!;
+    if (!gpuQueueAvailable()) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
     const work = path.join(this.o.dir, "zimage");
     await mkdir(work, { recursive: true });
     const manifest = { ...SIZE, steps: 9, seed: 4242, mode: "bf16", images: this.picks.map((i) => ({ id: i, prompt: this.o.prompts[i] })) };
@@ -57,7 +58,10 @@ export class ZImageRun {
     const dataset = `mts-zimg-data-${this.o.videoId}-${stamp}`;
     const slug = `mts-zimg-run-${this.o.videoId}-${stamp}`;
     await createDataset(auth, { slug: dataset, title: dataset, files: [{ name: "manifest.json", path: file }] });
-    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.join(process.cwd(), "kaggle/zimage/run.py") });
+    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.join(process.cwd(), "kaggle/zimage/run.py") }).catch(async (e) => {
+      await deleteDataset(auth, dataset);
+      throw e;
+    });
     this.o.log(`Z-Image: ${this.picks.length} cảnh giao Kaggle — ${url}`);
     return { slug, dataset, at: Date.now() };
   }
@@ -68,13 +72,12 @@ export class ZImageRun {
     if (!s) return { images, failure: this.picks.length ? "không đẩy được kernel" : null };
     const auth = kaggleAuth()!;
     const deadline = s.at + ZIMAGE_MAX_WAIT_MINUTES * 60_000;
-    let phase = "queued";
-    while (Date.now() < deadline) {
-      phase = (await kernelState(auth, s.slug).catch(() => ({ phase: "queued" as const }))).phase;
-      if (phase === "done" || phase === "failed") break;
-      await new Promise((r) => setTimeout(r, 20_000));
+    const waited = await waitKernel(auth, s.slug, { deadline });
+    if (waited.phase === "queue-timeout") {
+      void deleteDataset(auth, s.dataset);
+      return { images, failure: queueTimeoutNotice(waited.queueMinutes ?? 0, "GPT vẽ bù") };
     }
-    if (phase !== "done" && phase !== "failed") {
+    if (waited.phase !== "done" && waited.phase !== "failed") {
       void deleteDataset(auth, s.dataset);
       return { images, failure: `quá ${ZIMAGE_MAX_WAIT_MINUTES} phút` };
     }
@@ -93,7 +96,7 @@ export class ZImageRun {
       }
       const secs = [...out.log.matchAll(/MTS_IMG id=\d+ ok=[01] sec=([\d.]+)/g)].reduce((a, x) => a + Number(x[1]), 0);
       if (secs > 0) await recordGpuUsage(secs + 300).catch(() => {});
-      return { images, failure: images.size < this.picks.length ? `Kaggle trả ${images.size}/${this.picks.length} ảnh (${phase})` : null };
+      return { images, failure: images.size < this.picks.length ? `Kaggle trả ${images.size}/${this.picks.length} ảnh (${waited.phase})` : null };
     } catch (e) {
       return { images, failure: e instanceof Error ? e.message.slice(0, 200) : String(e) };
     } finally {

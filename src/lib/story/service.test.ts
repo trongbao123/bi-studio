@@ -1,7 +1,9 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { QuotaExhaustedError } from "@/lib/ai/gemini";
+import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 
 // `writeChapterStep` gọi `db()` nhiều kiểu truy vấn khác nhau (getChapter, getSeries, update) — giả `@/db`
@@ -78,8 +80,10 @@ function lifeSeries(): Series {
 }
 
 /** Chương ĐÃ qua nhiều lượt viết tiếp trước đó (start + continue) — content ở đây là bản đầy đủ, mô phỏng
- * đúng tình huống "chương nhiều lượt" trước khi gọi `writeChapterStep(id, "finish")`. */
-function multiPassLifeChapter(content: string): Chapter {
+ * đúng tình huống "chương nhiều lượt" trước khi gọi `writeChapterStep(id, "finish")`. `openingGate` mặc định
+ * null (mở đầu đã đạt ở lượt "start") — truyền "pending"/"blocked" để mô phỏng cổng LIFE-OPENING-GATE.
+ * `dossier` mặc định null, truyền hồ sơ tư liệu cho test kênh lịch sử. */
+function multiPassLifeChapter(content: string, openingGate: Chapter["openingGate"] = null, dossier: Chapter["dossier"] = null): Chapter {
   return {
     id: 10,
     seriesId: 1,
@@ -89,8 +93,9 @@ function multiPassLifeChapter(content: string): Chapter {
     content,
     summary: "",
     status: "outline",
-    dossier: null,
+    dossier,
     factIssues: null,
+    openingGate,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -113,11 +118,11 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
   });
 
-  it("chương nhiều lượt viết tiếp: Critic chấm đúng 1 lần ở finish, trên CẢ kịch bản (không chấm từng lượt continue)", async () => {
+  it("chương nhiều lượt viết tiếp: Critic đạt ngưỡng ngay vòng 1 ở finish, trên CẢ kịch bản (không chấm từng lượt continue), không chặn dựng", async () => {
     generateJson
       .mockImplementationOnce(async () => {
         provider.lastModel = "critic-model";
-        return { score: 55, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] };
+        return { score: 80, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] };
       })
       .mockImplementationOnce(async () => {
         provider.lastModel = "editor-model";
@@ -132,8 +137,9 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     expect(state.chapter.content).toBe(expected);
     expect(state.chapter.status).toBe("draft");
     expect(r.warning).toBeNull();
+    expect(r.blocked).toBe(false);
 
-    // Critic chỉ 1 lượt critiqueScript + 1 lượt reviseScript (không lặp theo số lượt continue đã viết trước đó).
+    // Đạt ngưỡng ngay vòng 1: chỉ 1 lượt critiqueScript + 1 lượt reviseScript (không lặp vòng 2, không chấm từng lượt continue).
     expect(generateJson).toHaveBeenCalledTimes(2);
     const critiquePrompt = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
     expect(critiquePrompt).toContain("[0] Đoạn 0 kể chuyện đời.");
@@ -141,12 +147,63 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
 
     const roles = jobs.map((j) => j.role);
     expect(roles).toEqual(["critic", "script-editor"]);
-    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 55, model: "critic-model" }));
+    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 80, model: "critic-model" }));
     expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ model: "editor-model" }));
     expect(jobs[1].returned).not.toHaveBeenCalled();
   });
 
-  it("Critic lỗi (AI hỏng) ở finish → giữ nguyên kịch bản đầy đủ, vẫn chốt sang draft, critic job ghi failed", async () => {
+  it("[AC-4] Critic dưới ngưỡng vòng 1, Script Editor sửa rồi Critic chấm lại đạt ngưỡng vòng 2 → không chặn dựng", async () => {
+    generateJson
+      .mockImplementationOnce(async () => {
+        provider.lastModel = "critic-model";
+        return { score: 55, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] };
+      })
+      .mockImplementationOnce(async () => {
+        provider.lastModel = "editor-model";
+        return { paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa theo Critic." }] };
+      })
+      .mockImplementationOnce(async () => {
+        provider.lastModel = "critic-model-2";
+        return { score: 85, issues: [] };
+      });
+
+    const { recorder, jobs } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(r.warning).toBeNull();
+    expect(r.blocked).toBe(false);
+    // Vòng 2 Critic chấm lại trên BẢN ĐÃ SỬA (không gọi reviseScript thêm vì vòng 2 không góp ý).
+    expect(generateJson).toHaveBeenCalledTimes(3);
+    const round2Prompt = (generateJson.mock.calls[2][0] as { prompt: string }).prompt;
+    expect(round2Prompt).toContain("Đoạn 1 đã sửa theo Critic.");
+
+    const roles = jobs.map((j) => j.role);
+    expect(roles).toEqual(["critic", "script-editor", "critic", "script-editor"]);
+    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 55 }));
+    expect(jobs[2].done).toHaveBeenCalledWith(expect.objectContaining({ score: 85 }));
+  });
+
+  it("[AC-4] Critic vẫn dưới ngưỡng sau MAX_CRITIC_ROUNDS (2) vòng sửa → BLOCKED, không tự dựng", async () => {
+    generateJson
+      .mockImplementationOnce(async () => ({ score: 50, issues: [{ para: 1, kind: "pacing", note: "chậm" }] }))
+      .mockImplementationOnce(async () => ({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] }))
+      .mockImplementationOnce(async () => ({ score: 60, issues: [{ para: 1, kind: "pacing", note: "vẫn chậm" }] }))
+      .mockImplementationOnce(async () => ({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] }));
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(r.blocked).toBe(true);
+    expect(r.warning).toMatch(/60.*dưới 75.*2 vòng/);
+    // Đúng 2 vòng (4 lượt generateJson): không lặp vòng 3.
+    expect(generateJson).toHaveBeenCalledTimes(4);
+    expect(state.chapter.status).toBe("draft");
+    expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("60") });
+  });
+
+  it("Critic lỗi (AI hỏng) ở finish → giữ nguyên kịch bản đầy đủ, vẫn chốt sang draft, critic job ghi failed, BLOCKED (AC-2/AC-4: không im lặng cho qua)", async () => {
     generateJson.mockRejectedValueOnce(new Error("Codex CLI lỗi hạ tầng")); // critiqueScript ném lỗi
 
     const { recorder, jobs } = fakeRecorder();
@@ -157,6 +214,9 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     expect(state.chapter.status).toBe("draft");
     // Lỗi AI (không phải quota) cũng phải có cảnh báo, không còn `null` — nếu không, màn Studio sẽ không biết Critic đã hỏng.
     expect(r.warning).toMatch(/lỗi/);
+    expect(r.blocked).toBe(true);
+    // Critic lỗi không có điểm để so ngưỡng → KHÔNG lặp thêm vòng (tốn AI vô ích khi đã hỏng hạ tầng).
+    expect(generateJson).toHaveBeenCalledTimes(1);
 
     const roles = jobs.map((j) => j.role);
     expect(roles).toEqual(["critic", "script-editor"]);
@@ -165,5 +225,245 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     // không có vấn đề gì) — nhầm vậy sẽ khiến reviewer/Studio hiểu sai là kịch bản sạch trong khi Critic chưa chấm được.
     expect(jobs[1].returned).toHaveBeenCalledWith(expect.stringMatching(/lỗi/));
     expect(jobs[1].done).not.toHaveBeenCalled();
+  });
+
+  it("[review round 1 #4] Critic hết quota giữa vòng ở finish → PENDING (KHÔNG blocked vĩnh viễn), dừng ngay không lặp vòng 2", async () => {
+    generateJson.mockRejectedValueOnce(new QuotaExhaustedError("hết lượt")); // critiqueScript ném QuotaExhaustedError
+
+    const { recorder, jobs } = fakeRecorder();
+    const { hasUnresolvedOpeningGate, writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(state.chapter.content).toBe(fullText);
+    expect(state.chapter.status).toBe("draft");
+    expect(r.warning).toBeNull();
+    expect(r.blocked).toBe(false);
+    expect(r.openingGate).toEqual({ status: "pending", reason: null });
+    expect(state.chapter.openingGate).toEqual({ status: "pending", reason: null });
+    // Hết quota → dừng ngay, không lặp vòng 2 (tốn thêm quota vô ích khi đã hết).
+    expect(generateJson).toHaveBeenCalledTimes(1);
+    expect(jobs.map((j) => j.role)).toEqual(["critic", "script-editor"]);
+    expect(jobs[0].fail).toHaveBeenCalledTimes(1);
+    expect(jobs[1].fail).toHaveBeenCalledTimes(1);
+    // [review round 2 #R2-1] "pending" vẫn phải chặn tự duyệt/dựng — chỉ so `r.blocked` (false) sẽ lách cổng
+    // ngược: caller (writeSeries/startNextHistoryVideo) PHẢI dùng `hasUnresolvedOpeningGate([r])`, không phải `!r.blocked`.
+    expect(hasUnresolvedOpeningGate([r])).toBe(true);
+  });
+});
+
+/** Đoạn 320 từ (≥ OPENING_WORDS mặc định 300) làm "mở đầu" hợp lệ cho cổng mở đầu (không rơi vào nhánh "mở đầu quá dài, không cắt được"). */
+const openingDraft = `${Array(320).fill("từ").join(" ")}\n\nthân chương`;
+
+describe("writeChapterStep — cổng mở đầu ở lượt start (LIFE-OPENING-GATE AC-1/AC-2/AC-3)", () => {
+  let state: DbState;
+  const generateText = vi.fn();
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
+  const originalVercel = process.env.VERCEL;
+
+  beforeEach(() => {
+    // Tiên hiệp (không history/life): tránh nhánh loadLifeAvoid/dossier không liên quan tới cổng mở đầu đang test.
+    state = { chapter: multiPassLifeChapter(""), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockReset();
+    generateJson.mockReset();
+    provider.lastModel = "";
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+    delete process.env.VERCEL;
+  });
+
+  afterEach(() => {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  });
+
+  it("[AC-1] trượt mãi hết lượt viết lại → BLOCKED, chương giữ ở outline (không tự đưa vào dựng)", async () => {
+    generateText.mockResolvedValueOnce(openingDraft).mockResolvedValueOnce("mở đầu viết lại 1").mockResolvedValueOnce("mở đầu viết lại 2");
+    generateJson
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" })
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" })
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" });
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "start", recorder);
+
+    expect(r.blocked).toBe(true);
+    expect(r.warning).toMatch(/chưa đạt/);
+    expect(state.chapter.status).toBe("outline");
+    expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("chưa đạt") });
+  });
+
+  it("[AC-2] biên tập viên AI lỗi (không phải hết quota) khi chấm mở đầu → BLOCKED, không bao giờ coi là đạt", async () => {
+    generateText.mockResolvedValueOnce(openingDraft);
+    generateJson.mockRejectedValueOnce(new Error("mạng lỗi"));
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "start", recorder);
+
+    expect(r.blocked).toBe(true);
+    expect(r.warning).toMatch(/lỗi/);
+    expect(state.chapter.status).toBe("outline");
+  });
+
+  it("[review round 1 #3] hết quota giữa gradeOpening ở lượt start → ném QuotaExhaustedError NHƯNG DB đã ghi 'pending' TRƯỚC (không lọt cổng ở lượt continue sau, vốn không chấm lại mở đầu)", async () => {
+    generateText.mockResolvedValueOnce(openingDraft);
+    generateJson.mockRejectedValueOnce(new QuotaExhaustedError("hết lượt"));
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    await expect(writeChapterStep(10, "start", recorder)).rejects.toBeInstanceOf(QuotaExhaustedError);
+
+    expect(state.chapter.openingGate).toEqual({ status: "pending", reason: null });
+    expect(state.chapter.status).toBe("outline");
+  });
+
+  it("[AC-3] viết trên Vercel → bỏ qua chấm mở đầu, đánh dấu PENDING (chưa chấm, KHÔNG phải trượt, không gọi AI chấm)", async () => {
+    process.env.VERCEL = "1";
+    generateText.mockResolvedValueOnce(openingDraft);
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "start", recorder);
+
+    expect(r.blocked).toBe(false);
+    expect(r.warning).toBeNull();
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(state.chapter.openingGate).toEqual({ status: "pending", reason: null });
+  });
+
+  it("đạt ngay thì không chặn, openingGate null", async () => {
+    generateText.mockResolvedValueOnce(openingDraft);
+    generateJson.mockResolvedValueOnce({ pass: true, failed: [], note: "" });
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "start", recorder);
+
+    expect(r.blocked).toBe(false);
+    expect(r.warning).toBeNull();
+    expect(state.chapter.openingGate).toBeNull();
+  });
+});
+
+describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'draft' từng bị bỏ qua chấm trên Vercel", () => {
+  let state: DbState;
+  const generateText = vi.fn();
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
+  const originalVercel = process.env.VERCEL;
+
+  beforeEach(() => {
+    generateText.mockReset();
+    generateJson.mockReset();
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+    delete process.env.VERCEL;
+  });
+
+  afterEach(() => {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  });
+
+  it("không phải 'pending' → không làm gì (ran: false), không gọi AI", async () => {
+    state = { chapter: multiPassLifeChapter(openingDraft, null), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r).toEqual({ ran: false, blocked: false });
+    expect(generateText).not.toHaveBeenCalled();
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it("'pending' nhưng vẫn đang chạy trên Vercel → chưa chấm bù được, giữ nguyên (ran: false)", async () => {
+    process.env.VERCEL = "1";
+    state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r).toEqual({ ran: false, blocked: false });
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it("'pending' ngoài Vercel: chấm bù mở đầu đạt ngay → gỡ cổng, chương đủ điều kiện dựng", async () => {
+    state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateJson.mockResolvedValueOnce({ pass: true, failed: [], note: "" });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r).toEqual({ ran: true, blocked: false });
+    expect(state.chapter.openingGate).toBeNull();
+  });
+
+  it("'pending' ngoài Vercel: chấm bù vẫn trượt → BLOCKED", async () => {
+    state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockResolvedValue("mở đầu viết lại"); // polishOpening viết lại 2 lần giữa các lượt chấm trượt
+    generateJson
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" })
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" })
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r).toEqual({ ran: true, blocked: true });
+    expect(state.chapter.openingGate?.status).toBe("blocked");
+  });
+
+  it("[review round 1 #2, AC-5] lịch sử: mở đầu viết lại ĐẠT luật kể chuyện nhưng có chi tiết KHÔNG ĐÚNG tư liệu → phục hồi mở đầu GỐC, BLOCKED (không lọt chi tiết bịa)", async () => {
+    const dossier = { topic: "Quang Trung", sources: [], fetchedAt: new Date().toISOString() };
+    state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }, dossier), series: { ...lifeSeries(), genre: HISTORY_GENRE }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockResolvedValueOnce("mở đầu viết lại có chi tiết bịa không có trong hồ sơ");
+    const factCheckBadIssue = { issues: [{ quote: "quote không có trong văn bản", verdict: "khong-co", note: "bịa", fix: "" }] };
+    generateJson
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "" }) // polishOpening review round 0 — trượt
+      .mockResolvedValueOnce({ pass: true, failed: [], note: "" }) // polishOpening review round 1 (sau viết lại) — ĐẠT
+      // factCheckScript soát riêng đoạn mở đầu mới — quote không định vị được trong văn bản → không tự áp được,
+      // còn lỗi tới hết FACT_FIX_ROUNDS (2 vòng vá + 1 lượt đầu = 3 lượt gọi AI).
+      .mockResolvedValueOnce(factCheckBadIssue)
+      .mockResolvedValueOnce(factCheckBadIssue)
+      .mockResolvedValueOnce(factCheckBadIssue)
+      // Vòng Critic (applyCriticGate chạy sau, vì genre lịch sử): đạt ngay, không góp ý — không gọi reviseScript.
+      .mockResolvedValueOnce({ score: 80, issues: [] });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r.blocked).toBe(true);
+    // Phục hồi ĐÚNG mở đầu gốc (trước khi viết lại) — không lưu câu chưa qua soát.
+    expect(state.chapter.content).toBe(openingDraft);
+    expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("chi tiết chưa đúng tư liệu") });
+  });
+
+  it("[review round 2, minor] lịch sử: mở đầu viết lại VẪN TRƯỢT luật kể chuyện → phục hồi mở đầu GỐC (đã qua soát sự thật) thay vì giữ bản 'ít lỗi nhất' CHƯA soát", async () => {
+    const dossier = { topic: "Quang Trung", sources: [], fetchedAt: new Date().toISOString() };
+    state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }, dossier), series: { ...lifeSeries(), genre: HISTORY_GENRE }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockResolvedValueOnce("mở đầu viết lại 1 (ít lỗi hơn, chưa qua soát)").mockResolvedValueOnce("mở đầu viết lại 2 (nhiều lỗi hơn)");
+    generateJson
+      .mockResolvedValueOnce({ pass: false, failed: [0, 1, 2], note: "" }) // round 0 (bản gốc): 3 lỗi
+      .mockResolvedValueOnce({ pass: false, failed: [1], note: "" }) // round 1 (sau viết lại 1): 1 lỗi — "ít lỗi nhất"
+      .mockResolvedValueOnce({ pass: false, failed: [1, 2], note: "" }) // round 2 (sau viết lại 2): 2 lỗi — không thay best
+      // applyCriticGate chạy sau (genre lịch sử): đạt ngay, không góp ý.
+      .mockResolvedValueOnce({ score: 80, issues: [] });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r.blocked).toBe(true);
+    // KHÔNG lưu bản "ít lỗi nhất" (chưa qua soát sự thật) — phục hồi ĐÚNG mở đầu gốc đã qua factCheckChapter trước đó.
+    expect(state.chapter.content).toBe(openingDraft);
+    expect(state.chapter.openingGate?.status).toBe("blocked");
+    // Không gọi factCheckScript cho bản "ít lỗi nhất" (chỉ 3 lượt review + 2 lượt viết lại + 1 lượt Critic = 4 generateJson).
+    expect(generateJson).toHaveBeenCalledTimes(4);
   });
 });

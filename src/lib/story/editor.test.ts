@@ -102,9 +102,11 @@ describe("polishOpening", () => {
     expect(r.content).toBe("mở đầu mới 1\n\nthân chương");
     expect(r.warning).toMatch(/chưa đạt/);
   });
-  it("chấm lỗi (JSON hỏng/mạng) thì giữ bản gốc, không cảnh báo", async () => {
+  it("[AC-2] chấm lỗi (JSON hỏng/mạng, không phải hết quota) thì giữ bản gốc NHƯNG trả cảnh báo — không bao giờ coi là đạt", async () => {
     const ai = fakeAi([new Error("bad json")]);
-    expect(await polishOpening(chapter, base, ai)).toEqual({ content: chapter, warning: null });
+    const r = await polishOpening(chapter, base, ai);
+    expect(r.content).toBe(chapter);
+    expect(r.warning).toMatch(/lỗi/);
   });
   it("hết quota thì ném lại để daily dừng như cũ", async () => {
     const ai = fakeAi([new QuotaExhaustedError("hết lượt")]);
@@ -146,6 +148,41 @@ describe("chỗ chạy biên tập viên", () => {
     expect(shouldPolishOpening({ VERCEL: "1" })).toBe(false);
     expect(shouldPolishOpening({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(shouldPolishOpening({})).toBe(true);
+  });
+});
+
+describe("openingGateVerdict (LIFE-OPENING-GATE AC-1..AC-3)", () => {
+  it("bỏ qua vì Vercel → pending (chưa chấm, không phải trượt)", async () => {
+    const { openingGateVerdict } = await import("./editor");
+    expect(openingGateVerdict({ warning: null, skipped: true })).toEqual({ status: "pending", reason: null });
+  });
+  it("có chấm, còn cảnh báo (trượt luật hoặc AI lỗi) → blocked kèm đúng lý do", async () => {
+    const { openingGateVerdict } = await import("./editor");
+    expect(openingGateVerdict({ warning: "Mở đầu chưa đạt: ...", skipped: false })).toEqual({ status: "blocked", reason: "Mở đầu chưa đạt: ..." });
+  });
+  it("đạt (không bỏ qua, không cảnh báo) → null, không chặn", async () => {
+    const { openingGateVerdict } = await import("./editor");
+    expect(openingGateVerdict({ warning: null, skipped: false })).toBeNull();
+  });
+});
+
+describe("combineOpeningGate (gộp cổng mở đầu + cổng Critic)", () => {
+  it("cả hai đạt (null) → null", async () => {
+    const { combineOpeningGate } = await import("./editor");
+    expect(combineOpeningGate(null, null)).toBeNull();
+  });
+  it("một bên blocked → giữ đúng lý do bên blocked, dù bên kia null/pending", async () => {
+    const { combineOpeningGate } = await import("./editor");
+    const blocked = { status: "blocked" as const, reason: "Critic dưới ngưỡng" };
+    expect(combineOpeningGate(blocked, null)).toEqual(blocked);
+    expect(combineOpeningGate(null, blocked)).toEqual(blocked);
+    expect(combineOpeningGate({ status: "pending" as const, reason: null }, blocked)).toEqual(blocked);
+  });
+  it("không bên nào blocked, một bên pending → pending (chưa đủ điều kiện dựng)", async () => {
+    const { combineOpeningGate } = await import("./editor");
+    const pending = { status: "pending" as const, reason: null };
+    expect(combineOpeningGate(pending, null)).toEqual(pending);
+    expect(combineOpeningGate(null, pending)).toEqual(pending);
   });
 });
 
@@ -261,12 +298,9 @@ describe("editScript", () => {
     expect(r.text).toContain("Đoạn 1 mới, đúng sử liệu.");
     expect(r.warning).toBeNull();
   });
-  it("hết quota giữa chừng (Critic/Script Editor) thì trả nguyên văn + cảnh báo, không ném", async () => {
+  it("[review round 1 #4] hết quota giữa chừng (Critic/Script Editor) → NÉM lại như polishOpening (nơi gọi coi là 'pending', không nuốt thành blocked vĩnh viễn)", async () => {
     const ai = queueAi([new QuotaExhaustedError("hết lượt")]);
-    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
-    expect(r.text).toBe(script3);
-    expect(r.warning).toMatch(/hết quota/);
-    expect(r.critique).toBeNull();
+    await expect(editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." })).rejects.toBeInstanceOf(QuotaExhaustedError);
   });
   it("lỗi AI khác (không phải quota) ở Critic/Script Editor cũng trả nguyên văn + CẢNH BÁO (không còn null)", async () => {
     const ai = queueAi([new Error("Codex CLI lỗi hạ tầng")]);

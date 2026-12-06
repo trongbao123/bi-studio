@@ -32,6 +32,7 @@ const ch = (number: number, summary = `tóm tắt ${number}`): Chapter => ({
   status: "draft",
   dossier: null,
   factIssues: null,
+  openingGate: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
 });

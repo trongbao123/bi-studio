@@ -16,6 +16,18 @@ export type CrewLessonStatus = "trial" | "active" | "retired";
 export type CrewLessonMetric = Record<string, number>;
 
 export const chapterStatus = pgEnum("chapter_status", ["outline", "draft", "approved"]);
+/**
+ * Cổng mở đầu/kịch bản (LIFE-OPENING-GATE, AC-1..AC-4) — thực thi luật cấm `life.ts` đã có nhưng trước đây
+ * không chặn gì: "pending" = bỏ qua chấm vì giới hạn 300s/lượt trên Vercel, lượt daily (GitHub) kế tiếp phải
+ * chấm bù (`regradeOpeningGate`) TRƯỚC khi chương đủ điều kiện dựng; "blocked" = đã chấm nhưng còn trượt (luật
+ * mở đầu hết lượt sửa, Critic dưới ngưỡng hết vòng, hoặc biên tập viên AI lỗi — không bao giờ coi là đạt) →
+ * không tự dựng, báo Telegram, chờ chủ kênh xem và duyệt tay. Không có giá trị (null) = đạt, không chặn.
+ */
+export type OpeningGateStatus = "pending" | "blocked";
+/** `notifiedStuck` (review round 2, minor): đã báo Telegram một lần về việc bộ/chương đứng vì cổng này — tránh
+ * gửi lại mỗi lượt daily khi vẫn còn đứng vì CÙNG một cổng; mất đi ngay khi `status` đổi (chấm lại thành đạt/
+ * trượt khác, hoặc chủ kênh sửa tay reset về "pending" mới) nên không bao giờ che một cổng MỚI. */
+export type OpeningGateState = { status: OpeningGateStatus; reason: string | null; notifiedStuck?: boolean };
 /** `awaiting_approval` = QC xong, chờ chủ kênh bấm "Duyệt đăng" (chính sách `hybrid`/`approve`, §8.4); `held`
  * = QC giữ lại sau khi hết vòng sửa hoặc bị loại (`reject` không có status riêng, gộp vào đây kèm lý do ở
  * `videos.qc`/`videos.error`) — thay cho cách tạm Task 11 mượn `failed` + tiền tố "QC:" trong `videos.error`. */
@@ -84,6 +96,8 @@ export const chapters = pgTable(
     dossier: jsonb("dossier").$type<Dossier | null>(),
     /** Kênh lịch sử: lỗi sự thật còn lại sau soát — có giá trị = "chờ sửa", lượt viết tự động bỏ qua đề tài này. */
     factIssues: jsonb("fact_issues").$type<FactIssue[] | null>(),
+    /** Cổng mở đầu/kịch bản — xem `OpeningGateState`. */
+    openingGate: jsonb("opening_gate").$type<OpeningGateState | null>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

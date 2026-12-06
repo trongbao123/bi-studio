@@ -108,12 +108,17 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
   return attempt(async () => {
     const [row] = await db().select({ status: chapters.status }).from(chapters).where(eq(chapters.id, chapterId));
     if (row?.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi sửa.");
+    // LIFE-OPENING-GATE review round 2 #R2-2: chủ kênh sửa tay = chủ kênh CHỊU TRÁCH NHIỆM cho bản này — XOÁ
+    // cổng (null), KHÔNG để "pending" (round 1 từng làm vậy): "pending" khiến sweep (`regradeOpeningGateBacklog`)
+    // sau đó tự chấm bù và CÓ THỂ VIẾT LẠI/GHI ĐÈ đúng bản chủ kênh vừa sửa tay mà không hỏi, có thể lặp vòng
+    // sửa tay/AI viết đè nếu lại bị chấm "blocked".
     await db()
       .update(chapters)
       .set({
         title: String(form.get("title")),
         outline: String(form.get("outline")),
         content: String(form.get("content")),
+        openingGate: null,
         updatedAt: new Date(),
       })
       .where(eq(chapters.id, chapterId));
@@ -125,7 +130,7 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
 
 export async function setApprovedAction(chapterId: number, approved: boolean): Promise<ActionState> {
   return attempt(async () => {
-    const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues }).from(chapters).where(eq(chapters.id, chapterId));
+    const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues, openingGate: chapters.openingGate }).from(chapters).where(eq(chapters.id, chapterId));
     if (approved && !row?.content) throw new Error("Chương chưa có nội dung.");
     // Kênh lịch sử: kịch bản còn lỗi sự thật không được duyệt (duyệt = render).
     const blocked = approved && row ? (await import("@/lib/story/history")).approvalBlockedReason(row) : null;
@@ -137,6 +142,12 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
     if (approved) await queueVideo(chapterId);
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
+    // LIFE-OPENING-GATE AC-1/AC-3: cổng mở đầu/kịch bản không chặn duyệt tay (chỉ chặn tự duyệt) — báo rõ chủ
+    // kênh đang bỏ qua cổng để reviewer/Studio không hiểu nhầm chương này đã đạt. "pending" (review round 1 #5):
+    // chương viết trên web (Vercel) chưa được chấm — đường web là đường chính tạo "pending" nên cảnh báo rõ
+    // thay vì im lặng duyệt + render luôn một mở đầu/kịch bản chưa qua cổng.
+    if (approved && row?.openingGate?.status === "blocked") return "Đã duyệt tay — bỏ qua cổng mở đầu/kịch bản trượt luật, đang render video.";
+    if (approved && row?.openingGate?.status === "pending") return "Đã duyệt — NHƯNG mở đầu/kịch bản CHƯA được chấm (viết trên web, bỏ qua vì giới hạn 300s). Đang render video — chủ kênh nên tự nghe lại mở đầu.";
     return approved ? "Đã duyệt — đang render video." : "Đã bỏ duyệt.";
   });
 }

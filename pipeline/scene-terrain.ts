@@ -9,7 +9,7 @@ import type { TerrainConfig } from "@/lib/scene3d/terrain/config";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import { boxFor, loadShapes, pathData, projector } from "./geo-base";
-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, kernelState, pushKernel, recordGpuUsage } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type WaitKernelResult } from "./kaggle";
 
 export const TERRAIN_FPS = 25;
 /** Texture bản đồ đắp lên mặt địa hình. */
@@ -149,16 +149,23 @@ export function threeTerrainJob({ log, tileDir = path.resolve(".render", "terrar
  * chờ Kaggle lâu hơn cả hạn 355 phút của job — thà lùi sớm về bản đồ 2D còn hơn chết giờ.
  */
 const KAGGLE_MAX_WAIT_MINUTES = 20;
-const POLL_MS = 20_000;
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60_000;
 const SECONDS_PER_MINUTE = 60;
+
+/** Lý do dừng kernel 3D theo `phase` trả về từ `waitKernel` — AC-1: hàng chờ GPU quá hạn tách riêng khỏi hạn tổng. */
+function terrainStopReason(waited: WaitKernelResult): string {
+  if (waited.phase === "failed") return "lỗi";
+  if (waited.phase === "queue-timeout") return `hàng chờ GPU quá ${waited.queueMinutes} phút — Kaggle chưa cấp GPU`;
+  return `quá ${KAGGLE_MAX_WAIT_MINUTES} phút`;
+}
 
 /** Việc gửi Kaggle thật: đẩy dataset (config + texture + font + script), chạy kernel, tải khung hình về. */
 export function kaggleTerrainJob({ videoId, log }: { videoId: number; log: (text: string) => void }): KaggleTerrainJob {
   return async ({ dir, framesDir }) => {
     const auth = kaggleAuth();
     if (!auth) throw new Error("Chưa cấu hình Kaggle (KAGGLE_USERNAME / KAGGLE_API_TOKEN) — không render được cảnh 3D");
+    if (!gpuQueueAvailable()) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
     const stamp = Date.now().toString(36);
     const dataset = `mts-terr-data-${videoId}-${stamp}`;
     const slug = `mts-terr-run-${videoId}-${stamp}`;
@@ -172,18 +179,15 @@ export function kaggleTerrainJob({ videoId, log }: { videoId: number; log: (text
         { name: "BeVietnamPro-Bold.ttf", path: path.resolve("pipeline/fonts/BeVietnamPro-Bold.ttf") },
       ],
     });
-    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.resolve("kaggle/terrain/run.py") });
+    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.resolve("kaggle/terrain/run.py") }).catch(async (e) => {
+      await deleteDataset(auth, dataset);
+      throw e;
+    });
     log(`Cảnh 3D giao Kaggle — ${url}`);
     const startedAt = Date.now();
-    const deadline = startedAt + KAGGLE_MAX_WAIT_MINUTES * MS_PER_MINUTE;
-    let phase = "queued";
-    while (Date.now() < deadline) {
-      phase = (await kernelState(auth, slug).catch(() => ({ phase: "queued" as const }))).phase;
-      if (phase === "done" || phase === "failed") break;
-      await new Promise((r) => setTimeout(r, POLL_MS));
-    }
+    const waited = await waitKernel(auth, slug, { deadline: startedAt + KAGGLE_MAX_WAIT_MINUTES * MS_PER_MINUTE });
     try {
-      if (phase !== "done") throw new Error(`Kernel 3D ${phase === "failed" ? "lỗi" : `quá ${KAGGLE_MAX_WAIT_MINUTES} phút`}`);
+      if (waited.phase !== "done") throw new Error(`Kernel 3D ${terrainStopReason(waited)}`);
       const out = await kernelOutput(auth, slug);
       const frames = out.files.filter((f) => /\.png$/.test(f.fileName));
       if (!frames.length) throw new Error(`Kernel 3D không trả khung hình nào: ${out.log.slice(-400)}`);
