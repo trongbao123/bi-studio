@@ -1,7 +1,89 @@
 # Báo cáo — LIFE-OPENING-GATE
 
 Brief: `.devkit/design/LIFE-OPENING-GATE.md` (brief_version 1, mục 6 Scope đã cập nhật thêm 2 file ripple cơ học
-+ migration drizzle + fix review round 1 — xem mục 6).
++ migration drizzle + fix review round 1 + fix review round 2 — xem mục 6).
+
+## Fix review round 2 (verdict: blocked → xem `.devkit/reviews/LIFE-OPENING-GATE.md`, re-check 2026-12-06T18:25:07Z)
+
+Diff đầy đủ: `.devkit/reports/review-opening-gate-fix2.diff`.
+
+### R2-1 (Important, lách cổng): `daily.ts:448` + `history-script.ts:273`
+
+**Root cause**: Round 1 fix #4 đổi "Critic hết quota → blocked vĩnh viễn" thành "pending" (đúng brief). Nhưng
+mọi caller quyết định tự duyệt/xếp dựng (`writeSeries` daily.ts, `startNextHistoryVideo` history-script.ts) chỉ
+so trường `blocked` (`=== "blocked"`) — "pending" làm `blocked` = `false`, nên các caller đó coi là "đạt" và
+tự duyệt + dựng một chương/kịch bản CHƯA được Critic chấm xong. Tự tạo lỗ hổng mới khi vá lỗ hổng cũ.
+
+**Fix tại gốc**: `writeChapterStep` (service.ts) giờ trả thêm `openingGate` (trạng thái đầy đủ, không chỉ bool
+`blocked`) trong cả 4 nhánh return. Mọi nơi quyết định tự duyệt/xếp dựng đổi điều kiện từ `!ch.blocked` sang
+`!hasUnresolvedOpeningGate([ch])` (xét CẢ "pending"): `pipeline/daily.ts` (`writeSeries`),
+`pipeline/history-script.ts` (`startNextHistoryVideo` dùng `hasUnresolvedOpeningGate([written])`,
+`writeHistoryScript` propagate `openingGate` thay vì chỉ `blocked`). `writeOutcomeNote` (daily.ts) cũng đổi
+sang đọc `openingGate` để không còn báo sai "Đã tự duyệt" cho chương "pending".
+
+**Regression test** (chuyện đời VÀ lịch sử như yêu cầu):
+- `service.test.ts` — test Critic-hết-quota (round 1) mở rộng thêm `expect(hasUnresolvedOpeningGate([r])).toBe(true)` (chuyện đời).
+- `pipeline/history-script.test.ts` — describe mới `[review round 2 #R2-1]`: `written` giả lập `{blocked:false, openingGate:{status:"pending"}}` → `hasUnresolvedOpeningGate([written])` phải `true` (lịch sử).
+- `pipeline/daily.test.ts` — `writeOutcomeNote` thêm case "pending + autoApprove → KHÔNG báo đã tự duyệt".
+
+### R2-2 (Important): `actions.ts:114` sửa tay bị sweep viết đè
+
+**Root cause**: Round 1 fix đặt `openingGate: {status:"pending"}` khi chủ kênh sửa tay (`saveChapterAction`),
+với ý định "để chấm lại". Nhưng "pending" chính là tín hiệu `regradeOpeningGateBacklog` (sweep daily) dùng để
+TỰ CHẤM BÙ — bao gồm việc GHI ĐÈ nội dung (Script Editor viết lại đoạn bị chê) mà không hỏi, đúng lúc chủ kênh
+vừa tự tay sửa xong. Có thể blocked lại → vòng lặp sửa tay/AI viết đè.
+
+**Fix tại gốc**: `saveChapterAction` đổi từ `{status:"pending"}` sang `openingGate: null` — chủ kênh sửa tay =
+chủ kênh chịu trách nhiệm cho bản đó, không chấm/viết lại tự động nữa (duyệt tay vẫn qua được bình thường, như
+một chương chưa từng áp cổng).
+
+**Regression test**: cần test riêng cho `saveChapterAction` nhưng `src/app/actions.ts` không có file test trong
+repo (không có `actions.test.ts` nào, kể cả cho các action khác) — giữ đúng convention hiện có, không tự thêm
+hạ tầng test mới cho 1 file ngoài phạm vi test hiện hữu của repo. Đã đọc kỹ code xác nhận field ghi đúng `null`.
+
+### Minor
+
+- `service.ts:203` (`verifyHistoryOpeningRewrite`): mở đầu lịch sử viết lại vẫn TRƯỢT luật kể chuyện (`polished.warning != null`) → trước đây giữ bản "ít lỗi nhất" (best) CHƯA qua soát sự thật. Fix: luôn phục hồi mở đầu GỐC (đã qua `factCheckChapter` trước đó) khi rule-check còn thất bại, bất kể nội dung đã đổi. Regression test: `service.test.ts` (lịch sử, 3 vòng review đều fail, xác nhận content phục hồi đúng bản gốc, không gọi factCheckScript).
+- Bộ/sweep TẠM DỪNG vì cổng chỉ `console.log`, không báo Telegram → kênh "đứng im lặng" nếu chủ kênh bỏ lỡ tin
+  báo lúc chương mới bị chặn (đặc biệt sweep lỗi không-quota lặp lại). Fix: `OpeningGateState` thêm field optional
+  `notifiedStuck` (không migration, jsonb linh hoạt); hàm mới `unnotifiedUnresolvedOpeningGate` +
+  `markOpeningGateNotifiedStuck` + `notifyUnresolvedOpeningGateOnce` (tách sang `src/lib/story/opening-gate.ts`)
+  báo Telegram ĐÚNG MỘT LẦN rồi đánh dấu — lượt sau không lặp lại trong khi CÙNG một cổng còn đứng; cổng đổi
+  trạng thái (chấm lại thành đạt/trượt khác, hoặc chủ kênh sửa tay reset) tự động gỡ cờ (không che cổng MỚI).
+  Áp ở cả `writeSeries` (daily.ts) và `historyAutoStep` (history-script.ts), và ở sweep (`regradeOpeningGateBacklog`) khi lỗi không phải quota lặp lại. Test: `daily.test.ts` (`unnotifiedUnresolvedOpeningGate` 3 case).
+- Tách `src/lib/story/opening-gate.ts` (4 hàm vị từ/Telegram, dùng chung daily.ts + history-script.ts) và
+  `pipeline/opening-gate-sweep.ts` (`regradeOpeningGateBacklog`) ra khỏi `service.ts`/`daily.ts` — cả 2 file đó
+  vừa vượt ngưỡng 400 dòng logic của `clean-scan.sh` sau khi thêm code round 2 (406 và 401 dòng); tách theo đúng
+  ranh giới chức năng (vị từ/Telegram thuần không cần service.ts → file lá, tránh import vòng — caller TRUYỀN
+  gate đã đọc sẵn vào `markOpeningGateNotifiedStuck` thay vì hàm tự đọc lại DB qua `getChapter`).
+
+### Test đã chạy (sau fix round 2)
+
+- `node node_modules/vitest/vitest.mjs run pipeline/ src/lib/ src/app/` → **2012 passed, 1 failed
+  (gemini-video.test.ts — lỗi có sẵn, không liên quan), 2 skipped**.
+- `npx tsc --noEmit -p .` → 0 lỗi mới.
+- `npx eslint <các file đã sửa>` → sạch (1 warning `WEB_URL` unused ở service.ts đã sửa — xoá import thừa sau khi
+  tách file).
+- `clean-scan.sh --branch`:
+
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ 991cb2d (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
+
+(Lần quét đầu của vòng fix này báo file `daily.ts`/`service.ts` vượt 400 dòng logic — đã tách
+`opening-gate.ts`/`opening-gate-sweep.ts` như trên, quét lại xanh.)
+
+### Việc còn nợ sau fix review round 2
+
+- `saveChapterAction` chưa có regression test tự động (không có hạ tầng test cho `actions.ts` trong repo — xem
+  mục R2-2 trên).
+- Live migration trên DB thật: vẫn CHƯA chạy (production dùng chung) — như round 1, migration chạy ở Vercel
+  build sau merge. `notifiedStuck` là field mới trong jsonb (không phải cột), không cần migration riêng.
 
 ## Fix review round 1 (verdict: blocked → xem `.devkit/reviews/LIFE-OPENING-GATE.md`)
 

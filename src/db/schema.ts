@@ -24,7 +24,10 @@ export const chapterStatus = pgEnum("chapter_status", ["outline", "draft", "appr
  * không tự dựng, báo Telegram, chờ chủ kênh xem và duyệt tay. Không có giá trị (null) = đạt, không chặn.
  */
 export type OpeningGateStatus = "pending" | "blocked";
-export type OpeningGateState = { status: OpeningGateStatus; reason: string | null };
+/** `notifiedStuck` (review round 2, minor): đã báo Telegram một lần về việc bộ/chương đứng vì cổng này — tránh
+ * gửi lại mỗi lượt daily khi vẫn còn đứng vì CÙNG một cổng; mất đi ngay khi `status` đổi (chấm lại thành đạt/
+ * trượt khác, hoặc chủ kênh sửa tay reset về "pending" mới) nên không bao giờ che một cổng MỚI. */
+export type OpeningGateState = { status: OpeningGateStatus; reason: string | null; notifiedStuck?: boolean };
 /** `awaiting_approval` = QC xong, chờ chủ kênh bấm "Duyệt đăng" (chính sách `hybrid`/`approve`, §8.4); `held`
  * = QC giữ lại sau khi hết vòng sửa hoặc bị loại (`reject` không có status riêng, gộp vào đây kèm lý do ở
  * `videos.qc`/`videos.error`) — thay cho cách tạm Task 11 mượn `failed` + tiền tố "QC:" trong `videos.error`. */

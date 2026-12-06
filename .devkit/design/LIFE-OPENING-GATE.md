@@ -67,6 +67,15 @@ Thêm ở fix review round 1 (dk-reviewer blocked — kênh lịch sử historya
 - pipeline/history-script.ts — áp cổng mở đầu/kịch bản cho đường historyauto (`writeHistoryScript`, `pickReadyScript`, `queueReadyScript`, `startNextHistoryVideo`, `historyAutoStep`, `recheckHistoryScript`).
 - pipeline/history-script.test.ts — test `pickReadyScript` loại blocked/pending.
 
+Thêm ở fix review round 2 (dk-reviewer blocked — `openingGate != null` (không chỉ `blocked`) mới đủ điều kiện
+chặn tự duyệt/dựng; sửa tay phải xoá cờ, không để sweep viết đè; xem `.devkit/reviews/LIFE-OPENING-GATE.md` +
+`.devkit/reports/review-opening-gate-fix2.diff`):
+- src/lib/story/opening-gate.ts (mới) — tách `hasUnresolvedOpeningGate`/`unnotifiedUnresolvedOpeningGate`/
+  `markOpeningGateNotifiedStuck`/`notifyUnresolvedOpeningGateOnce` khỏi service.ts (tránh vượt ngưỡng dòng file,
+  `OpeningGateState.notifiedStuck` mới — không migration, jsonb linh hoạt).
+- pipeline/opening-gate-sweep.ts (mới) — tách `regradeOpeningGateBacklog` khỏi daily.ts (cùng lý do).
+- src/db/schema.ts — `OpeningGateState` thêm field optional `notifiedStuck`.
+
 File mới:
 - .devkit/design/LIFE-OPENING-GATE.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
 

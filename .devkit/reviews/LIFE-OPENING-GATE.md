@@ -1,8 +1,9 @@
 # Review Evidence — LIFE-OPENING-GATE
 
 - review_version: 2
+- review_round: 2
 - branch: feat-LIFE-OPENING-GATE
-- commit_reviewed: 8e69a28363b0bf0c4b6656ac863f62e67d2baee6
+- commit_reviewed: b52b1bc588ed32a6b708a0a6e07e2f4978ce73de
 - created_at: 2026-12-06T17:52:07Z
 - reviewer: dk-reviewer (Claude, adversarial)
 
@@ -65,19 +66,52 @@
      - [blocker|major|minor] <path>:<line> — <kịch bản gây sai> — status: open|fixed|wontfix(<lý do>)[ — lesson: L-NNNN]
      blocker/major phải fixed hoặc wontfix(<lý do>) trước khi approved. Finding đáng thành bài học: ghi '— lesson: L-NNNN'
      hoặc đề xuất: lessons.sh draft --from-review .devkit/reviews/LIFE-OPENING-GATE.md (người duyệt rồi mới add). -->
-- [blocker] pipeline/daily.ts:431 — series autoApprove (chuyện đời) + chương blocked: không tạo `videos` nên `stock` (daily.ts:408) không tăng, MAX_PENDING (daily.ts:417) bị bỏ qua khi autoApprove → mỗi lượt daily (2 lần/ngày) lại viết thêm chaptersPerDay chương ~17.000 từ + 2 vòng Critic; brief ghi Critic hay chấm 58–60 < 75 nên gần như mọi chương bị blocked → đốt token vô hạn + chuỗi Telegram cho tới khi chủ kênh duyệt tay. Cần đếm chương draft blocked vào kho/áp MAX_PENDING cho cả autoApprove — status: open
-- [major] pipeline/history-script.ts:144 — kênh lịch sử: writeHistoryScript bỏ qua `done.blocked`, startNextHistoryVideo (history-script.ts:263) và queueReadyScript/pickReadyScript (history-script.ts:253) tự duyệt + xếp hàng chương draft dù openingGate blocked/pending → AC-5 "dùng cùng cơ chế" không đạt; đường historyauto lách cổng hoàn toàn (trong khi vẫn trả thêm chi phí 2 vòng Critic) — status: open
-- [major] src/lib/story/service.ts:191 — chương lịch sử viết lượt start trên Vercel (pending) rồi finish ngoài Vercel (historyauto continue/recheck) hoặc được sweep regrade (service.ts:320): gradeOpening/polishOpening viết lại mở đầu SAU factCheckChapter (service.ts:245); regradeOpeningGate không soát sự thật lại → mở đầu lịch sử mới viết đi thẳng vào dựng không qua soát sự thật (trước đây polish chỉ chạy ở start, trước soát lượt cuối). Phá AC-5 — status: open
-- [major] src/lib/story/service.ts:271 — lượt start: save() đầu tiên ghi lại openingGate CŨ (null với chương mới), rồi gradeOpening ném QuotaExhaustedError → chương ở outline có nội dung, gate null; lượt sau writeNext gọi "continue" (daily.ts:69) không bao giờ chấm mở đầu nữa → chương chưa chấm vẫn đạt cổng và tự dựng. Cần ghi `{status:"pending"}` TRƯỚC khi chấm — status: open
-- [major] src/lib/story/editor.ts:382 — Critic/Script Editor hết quota (editScript nuốt QuotaExhaustedError thành warning) → runScriptCriticRound dừng (score null) → combineOpeningGate blocked VĨNH VIỄN, chỉ duyệt tay mới thoát. Trái brief "hết quota vẫn ném/để lượt sau làm"; nên coi là pending (lượt sau chấm lại) hoặc ném — status: open
-- [major] src/app/actions.ts:142 — AC-3: chương viết trên web (pending) chủ kênh bấm duyệt ngay → render luôn, không chấm bù, thông báo không nói gì (chỉ cảnh báo khi blocked). Đường web là đường chính tạo pending nên AC-3 "chấm TRƯỚC khi dựng" gần như không được thực thi; tối thiểu cảnh báo "chưa chấm mở đầu" — status: open
+- [blocker] pipeline/daily.ts:431 — series autoApprove (chuyện đời) + chương blocked: không tạo `videos` nên `stock` (daily.ts:408) không tăng, MAX_PENDING (daily.ts:417) bị bỏ qua khi autoApprove → mỗi lượt daily (2 lần/ngày) lại viết thêm chaptersPerDay chương ~17.000 từ + 2 vòng Critic; brief ghi Critic hay chấm 58–60 < 75 nên gần như mọi chương bị blocked → đốt token vô hạn + chuỗi Telegram cho tới khi chủ kênh duyệt tay. Cần đếm chương draft blocked vào kho/áp MAX_PENDING cho cả autoApprove — status: fixed
+- [major] pipeline/history-script.ts:144 — kênh lịch sử: writeHistoryScript bỏ qua `done.blocked`, startNextHistoryVideo (history-script.ts:263) và queueReadyScript/pickReadyScript (history-script.ts:253) tự duyệt + xếp hàng chương draft dù openingGate blocked/pending → AC-5 "dùng cùng cơ chế" không đạt; đường historyauto lách cổng hoàn toàn (trong khi vẫn trả thêm chi phí 2 vòng Critic) — status: fixed
+- [major] src/lib/story/service.ts:191 — chương lịch sử viết lượt start trên Vercel (pending) rồi finish ngoài Vercel (historyauto continue/recheck) hoặc được sweep regrade (service.ts:320): gradeOpening/polishOpening viết lại mở đầu SAU factCheckChapter (service.ts:245); regradeOpeningGate không soát sự thật lại → mở đầu lịch sử mới viết đi thẳng vào dựng không qua soát sự thật (trước đây polish chỉ chạy ở start, trước soát lượt cuối). Phá AC-5 — status: fixed
+- [major] src/lib/story/service.ts:271 — lượt start: save() đầu tiên ghi lại openingGate CŨ (null với chương mới), rồi gradeOpening ném QuotaExhaustedError → chương ở outline có nội dung, gate null; lượt sau writeNext gọi "continue" (daily.ts:69) không bao giờ chấm mở đầu nữa → chương chưa chấm vẫn đạt cổng và tự dựng. Cần ghi `{status:"pending"}` TRƯỚC khi chấm — status: fixed
+- [major] src/lib/story/editor.ts:382 — Critic/Script Editor hết quota (editScript nuốt QuotaExhaustedError thành warning) → runScriptCriticRound dừng (score null) → combineOpeningGate blocked VĨNH VIỄN, chỉ duyệt tay mới thoát. Trái brief "hết quota vẫn ném/để lượt sau làm"; nên coi là pending (lượt sau chấm lại) hoặc ném — status: fixed
+- [major] src/app/actions.ts:142 — AC-3: chương viết trên web (pending) chủ kênh bấm duyệt ngay → render luôn, không chấm bù, thông báo không nói gì (chỉ cảnh báo khi blocked). Đường web là đường chính tạo pending nên AC-3 "chấm TRƯỚC khi dựng" gần như không được thực thi; tối thiểu cảnh báo "chưa chấm mở đầu" — status: fixed
 - [major] .devkit/reports/life-opening-gate.md:1 — Live: chưa chạy migration 0014 trên DB thật/branch DB và chưa chạy runDaily để thấy sweep đọc `opening_gate->>'status'`; chỉ unit test — status: open
-- [minor] pipeline/daily.ts:366 — sweep không cô lập lỗi từng chương: 1 chương ném (quota, `dossierText(chapter.dossier!)` service.ts:331 khi dossier null) chặn mọi chương sau và đẩy vào failures → tin "Job tự động có lỗi" mỗi lượt khi hết quota (không qua notifyQuotaOnce, quotaLeft vẫn true). Gộp: runScriptCriticRound (service.ts:384) vòng 2 chấm lại nguyên văn khi vòng 1 điểm thấp nhưng 0 góp ý (editor.ts:371) — tốn 1 lượt Critic vô ích; tên số ít `runScriptCriticRound` → `runScriptCriticRounds`; khối Critic lặp service.ts:205-215 vs 320-335; saveChapterAction không xoá cờ blocked sau khi chủ kênh sửa tay → thông báo "bỏ qua cổng" sai — status: open
+- [minor] pipeline/daily.ts:366 — sweep không cô lập lỗi từng chương: 1 chương ném (quota, `dossierText(chapter.dossier!)` service.ts:331 khi dossier null) chặn mọi chương sau và đẩy vào failures → tin "Job tự động có lỗi" mỗi lượt khi hết quota (không qua notifyQuotaOnce, quotaLeft vẫn true). Gộp: runScriptCriticRound (service.ts:384) vòng 2 chấm lại nguyên văn khi vòng 1 điểm thấp nhưng 0 góp ý (editor.ts:371) — tốn 1 lượt Critic vô ích; tên số ít `runScriptCriticRound` → `runScriptCriticRounds`; khối Critic lặp service.ts:205-215 vs 320-335; saveChapterAction không xoá cờ blocked sau khi chủ kênh sửa tay → thông báo "bỏ qua cổng" sai — status: fixed
 
 ## Lessons đã đối chiếu
 
 <!-- mỗi lesson khớp diff (điền sẵn từ lessons.sh match --branch): '- L-NNNN: OK' hoặc '- L-NNNN: <path>:<line>' nếu vi phạm -->
 - (không có lesson khớp diff)
+
+## Re-check 2026-12-06T18:25:07Z (8e69a28363b0bf0c4b6656ac863f62e67d2baee6..b52b1bc588ed32a6b708a0a6e07e2f4978ce73de)
+
+File đổi:
+- pipeline/daily.test.ts
+- pipeline/daily.ts
+- pipeline/history-script.test.ts
+- pipeline/history-script.ts
+- src/app/actions.ts
+- src/lib/story/editor.test.ts
+- src/lib/story/editor.ts
+- src/lib/story/service.test.ts
+- src/lib/story/service.ts
+
+Đã soát:
+
+<!-- reviewer điền mỗi file code ở trên một dòng: - reviewed: <path> — <kết luận>; verify.sh FAIL nếu thiếu file -->
+- reviewed: pipeline/daily.ts — hasUnresolvedOpeningGate dừng viết cả autoApprove (blocker vòng 1 fixed); sweep cô lập lỗi từng chương, quota → break (fixed); nhưng daily.ts:448 `autoApprove && !ch.blocked` vẫn tự duyệt chương PENDING (finding mới R2-1)
+- reviewed: pipeline/daily.test.ts — thêm test hasUnresolvedOpeningGate; vẫn không có test nhánh tự duyệt khi pending
+- reviewed: pipeline/history-script.ts — pickReadyScript lọc openingGate != null, historyAutoStep dừng khi còn blocked/pending, startNextHistoryVideo chỉ chặn `written.blocked` → pending lọt (R2-1)
+- reviewed: pipeline/history-script.test.ts — fixture pickReadyScript thêm openingGate; OK
+- reviewed: src/app/actions.ts — setApprovedAction cảnh báo pending (fixed); saveChapterAction đẩy mọi chương có cờ về pending → AI viết đè bản sửa tay (finding mới R2-2)
+- reviewed: src/lib/story/editor.ts — editScript ném lại QuotaExhaustedError (fixed)
+- reviewed: src/lib/story/editor.test.ts — test quota ném lại; OK
+- reviewed: src/lib/story/service.ts — pending ghi trước khi chấm (fixed); verifyHistoryOpeningRewrite soát sự thật mở đầu viết lại (fixed, còn nhánh warning bỏ soát R2-3); runScriptCriticRounds quota → pending (gây R2-1), dừng khi Script Editor không sửa gì (minor fixed); applyCriticGate gom khối lặp (fixed); regrade ensureDossier (fixed)
+- reviewed: src/lib/story/service.test.ts — 148/148 pass (6 file); thiếu ca Critic quota → pending → caller không tự duyệt
+
+Findings vòng 2:
+- [major] pipeline/daily.ts:448 — chương daily viết ngoài Vercel, Critic hết quota ở lượt kết → runScriptCriticRounds trả gate "pending" (service.ts quota branch) → writeChapterStep trả `blocked: false` (service.ts:353 chỉ so "blocked") → writeSeries autoApprove tự duyệt + tạo video, Telegram báo "Đã tự duyệt"; tương tự history-script.ts:273 startNextHistoryVideo chỉ chặn `written.blocked` → kịch bản chưa qua Critic được dựng. Sửa vòng 1 #4 biến "chặn vĩnh viễn" thành "lách cổng". Cần caller chặn khi gate != null (trả thêm `gateOpen`/dùng hasUnresolvedOpeningGate) + test — status: open
+- [major] src/app/actions.ts:114 — chủ kênh sửa tay chương blocked (hoặc chỉ sửa tiêu đề/SEO) → openingGate thành "pending" → sweep daily chạy regradeOpeningGate: polishOpening viết lại mở đầu + Script Editor viết lại đoạn bị chê, GHI ĐÈ bản chủ kênh vừa sửa, không hỏi; có thể blocked lại → vòng lặp sửa tay/AI viết đè. Sửa tay nên xoá cờ (chủ kênh chịu trách nhiệm) hoặc chỉ chấm không viết lại — status: open
+- [minor] src/lib/story/service.ts:203 — verifyHistoryOpeningRewrite: `polished.warning != null` thì bỏ soát và giữ bản viết lại ít lỗi nhất (chưa soát sự thật) → blocked; chủ kênh duyệt tay chương lịch sử đó (đường pending/regrade, sau factCheckChapter) thì mở đầu chưa soát vẫn được dựng; nên phục hồi mở đầu gốc khi trượt. Gộp: dừng viết khi còn blocked/pending chỉ log console, không nhắc Telegram — kênh đứng im lặng nếu chủ kênh bỏ lỡ tin báo một lần (đặc biệt chương sweep lỗi không-quota lặp lại chỉ console.warn) — status: open
+
+Câu hỏi coordinator: (a) kênh đứng hẳn? Pending chỉ treo khi sweep không chạy được: hết quota → viết mới cũng không chạy được nên không mất gì; lỗi không-quota lặp (vd ensureDossier hỏng) → bộ đó đứng vô thời hạn, chỉ console.warn (minor trên). (b) Telegram lặp? Không — báo blocked 1 lần lúc viết/chấm bù; các lượt sau chỉ log console.
 
 ## Verdict
 

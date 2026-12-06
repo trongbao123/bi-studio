@@ -2,11 +2,11 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, asc, eq, lte, or, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
-import { chapters, series, videos, type Series } from "@/db/schema";
+import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
-import { hasUnresolvedOpeningGate, planChapters, regradeOpeningGate, writeChapterStep } from "@/lib/story/service";
+import { hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, planChapters, writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
 import { aiUsage } from "@/db/schema";
@@ -15,6 +15,7 @@ import { HISTORY_GENRE, isHistoryStory, pickChapterToWrite } from "@/lib/story/h
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
 import { ensureWebsub } from "@/lib/websub";
+import { regradeOpeningGateBacklog } from "./opening-gate-sweep";
 import { commentOnPublished, postPendingCreditComments } from "./comment";
 import { runAnalyst } from "./crew/analyst-job";
 import { runResearch } from "./crew/research-job";
@@ -40,12 +41,14 @@ async function automaticAiPaused(): Promise<boolean> {
 const MAX_PENDING = 3;
 
 /** Đầu vào `writeOutcomeNote` — chương vừa viết xong + cấu hình autoApprove của bộ truyện chứa nó. */
-type WriteOutcomeInput = { chapter: { id: number; blocked: boolean; warning: string | null }; autoApprove: boolean };
+type WriteOutcomeInput = { chapter: { id: number; openingGate: OpeningGateState | null; warning: string | null }; autoApprove: boolean };
 
-/** Dòng kế tiếp trong tin Telegram báo chương vừa viết — cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1) ưu tiên
- * cao nhất: trượt luật thì luôn báo GIỮ LẠI dù series bật autoApprove. */
+/** Dòng kế tiếp trong tin Telegram báo chương vừa viết — cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1, review
+ * round 2 #R2-1) ưu tiên cao nhất: `openingGate` KHÁC null (trượt luật HOẶC chưa chấm xong) thì luôn báo GIỮ
+ * LẠI dù series bật autoApprove — chỉ so `blocked` sẽ nói sai "đã tự duyệt" cho chương "pending". */
 export function writeOutcomeNote(o: WriteOutcomeInput): string {
-  if (o.chapter.blocked) return `⚠️ Mở đầu/kịch bản trượt luật (${escapeHtml(o.chapter.warning ?? "")}) — GIỮ LẠI, chờ đạo hữu xem và duyệt tay 👉 ${WEB_URL}/chapters/${o.chapter.id}`;
+  if (o.chapter.openingGate?.status === "blocked") return `⚠️ Mở đầu/kịch bản trượt luật (${escapeHtml(o.chapter.warning ?? "")}) — GIỮ LẠI, chờ đạo hữu xem và duyệt tay 👉 ${WEB_URL}/chapters/${o.chapter.id}`;
+  if (o.chapter.openingGate?.status === "pending") return `⏳ Mở đầu/kịch bản CHƯA chấm xong (hết quota/giới hạn Vercel giữa chừng) — GIỮ LẠI, lượt sau tự chấm bù hoặc duyệt tay 👉 ${WEB_URL}/chapters/${o.chapter.id}`;
   if (o.autoApprove) return "Đã tự duyệt, đang xếp hàng render.";
   return `Chờ đạo hữu duyệt 👉 ${WEB_URL}/chapters/${o.chapter.id}`;
 }
@@ -53,7 +56,7 @@ export function writeOutcomeNote(o: WriteOutcomeInput): string {
 async function writeNext(
   seriesId: number,
   targetWords: number,
-): Promise<{ id: number; number: number; title: string; words: number; blocked: boolean; warning: string | null } | null> {
+): Promise<{ id: number; number: number; title: string; words: number; blocked: boolean; warning: string | null; openingGate: OpeningGateState | null } | null> {
   const list = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
@@ -76,7 +79,7 @@ async function writeNext(
   // Cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1/AC-4): cảnh báo ở lượt KẾT riêng với cảnh báo lượt "start" phía trên
   // (khác nguồn — mở đầu vs Critic cả kịch bản) nên log riêng; `writeSeries` gộp thành 1 tin Telegram theo `blocked`.
   if (done.warning) console.warn(`⚠ Chương ${next.number} (kết): ${done.warning}`);
-  return { id: next.id, number: next.number, title: next.title, words: done.words, blocked: done.blocked, warning: done.warning };
+  return { id: next.id, number: next.number, title: next.title, words: done.words, blocked: done.blocked, warning: done.warning, openingGate: done.openingGate };
 }
 
 /**
@@ -358,27 +361,6 @@ async function scanTrendsDaily() {
  * — chấm bù NGAY ở lượt daily (GitHub Actions, ngoài Vercel) này, TRƯỚC khi chương được coi là đủ điều kiện tự
  * duyệt/dựng (không chương "draft" nào ở trạng thái "pending" sống sót qua một lượt daily).
  */
-async function regradeOpeningGateBacklog(): Promise<void> {
-  const pending = await db()
-    .select({ id: chapters.id, number: chapters.number, title: chapters.title })
-    .from(chapters)
-    .where(and(eq(chapters.status, "draft"), sql`${chapters.openingGate}->>'status' = 'pending'`));
-  for (const c of pending) {
-    // Review round 1 (minor): cô lập lỗi TỪNG chương — 1 chương hỏng (hết quota, dossier thiếu…) không được
-    // chặn các chương sau trong sweep, và không được biến thành "Job tự động có lỗi" (daily.ts chỉ cảnh báo).
-    try {
-      const regraded = await regradeOpeningGate(c.id);
-      if (regraded.blocked) await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản TRƯỢT — giữ lại, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${c.id}`);
-    } catch (e) {
-      if (e instanceof QuotaExhaustedError) {
-        console.warn("⚠ Hết quota giữa sweep chấm bù mở đầu/kịch bản — dừng sweep, lượt daily sau tiếp tục.");
-        break;
-      }
-      console.warn(`⚠ Chấm bù chương ${c.number} lỗi, bỏ qua, các chương sau vẫn chấm:`, e instanceof Error ? e.message : e);
-    }
-  }
-}
-
 /** Số video chương làm sẵn chờ đăng (mỗi ngày đăng 1 lúc 15h). */
 const BUFFER = 3;
 
@@ -429,6 +411,9 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
         // vô ích tới khi chủ kênh duyệt tay/sửa. Áp CẢ KHI autoApprove (trước đây chỉ chặn khi không autoApprove).
         if (hasUnresolvedOpeningGate(pending)) {
           console.log(`  dừng: còn ${pending.length} chương "draft" chờ xử lý cổng mở đầu/kịch bản (blocked/pending) — không viết thêm tới khi chủ kênh duyệt tay/sửa`);
+          // Review round 2 (minor, câu hỏi (a)/(b)): báo Telegram ĐÚNG MỘT LẦN khi bộ TẠM DỪNG vì cổng — tránh
+          // kênh "đứng im lặng" nếu chủ kênh bỏ lỡ tin báo lúc chương mới bị chặn; không lặp mỗi lượt daily sau.
+          await notifyUnresolvedOpeningGateOnce({ seriesTitle: s.title, noun: "chương", draftChapters: pending });
           break;
         }
         if (!s.autoApprove && pending.length >= MAX_PENDING) {
@@ -443,9 +428,11 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
           .insert(aiUsage)
           .values({ day: vnDay(), model: writtenMarker(s.id), calls: 1 })
           .onConflictDoUpdate({ target: [aiUsage.day, aiUsage.model], set: { calls: sql`${aiUsage.calls} + 1` } });
-        // LIFE-OPENING-GATE AC-1: chương `blocked` (trượt luật mở đầu/kịch bản) không được tự duyệt dù series bật autoApprove —
-        // giữ ở "draft", chủ kênh xem cảnh báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
-        if (s.autoApprove && !ch.blocked) {
+        // LIFE-OPENING-GATE AC-1 (review round 2 #R2-1): chặn khi `openingGate` KHÁC null, không chỉ `blocked` —
+        // "pending" (vd Critic hết quota giữa lượt KẾT, review round 1 #4) cũng CHƯA đủ điều kiện tự dựng, chỉ so
+        // `!ch.blocked` sẽ lách cổng ngược (tự duyệt một chương chưa chấm xong). Giữ ở "draft", chủ kênh xem cảnh
+        // báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
+        if (s.autoApprove && !hasUnresolvedOpeningGate([ch])) {
           await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, ch.id));
           await db().insert(videos).values({ chapterId: ch.id });
         }

@@ -106,19 +106,19 @@ export async function writeChapterAction(chapterId: number, mode: WriteMode) {
 
 export async function saveChapterAction(chapterId: number, _: ActionState, form: FormData): Promise<ActionState> {
   return attempt(async () => {
-    const [row] = await db().select({ status: chapters.status, openingGate: chapters.openingGate }).from(chapters).where(eq(chapters.id, chapterId));
+    const [row] = await db().select({ status: chapters.status }).from(chapters).where(eq(chapters.id, chapterId));
     if (row?.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi sửa.");
-    // LIFE-OPENING-GATE review round 1 (minor): chủ kênh sửa tay nội dung — cổng mở đầu/kịch bản đã chấm trên
-    // bản CŨ, không còn đúng nữa. Đưa về "pending" (không giữ "blocked" treo mãi sau khi đã sửa) để daily/web
-    // chấm lại; null (chưa từng chấm) giữ nguyên null.
-    const openingGate = row?.openingGate ? { status: "pending" as const, reason: null } : null;
+    // LIFE-OPENING-GATE review round 2 #R2-2: chủ kênh sửa tay = chủ kênh CHỊU TRÁCH NHIỆM cho bản này — XOÁ
+    // cổng (null), KHÔNG để "pending" (round 1 từng làm vậy): "pending" khiến sweep (`regradeOpeningGateBacklog`)
+    // sau đó tự chấm bù và CÓ THỂ VIẾT LẠI/GHI ĐÈ đúng bản chủ kênh vừa sửa tay mà không hỏi, có thể lặp vòng
+    // sửa tay/AI viết đè nếu lại bị chấm "blocked".
     await db()
       .update(chapters)
       .set({
         title: String(form.get("title")),
         outline: String(form.get("outline")),
         content: String(form.get("content")),
-        openingGate,
+        openingGate: null,
         updatedAt: new Date(),
       })
       .where(eq(chapters.id, chapterId));

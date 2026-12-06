@@ -231,19 +231,23 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     generateJson.mockRejectedValueOnce(new QuotaExhaustedError("hết lượt")); // critiqueScript ném QuotaExhaustedError
 
     const { recorder, jobs } = fakeRecorder();
-    const { writeChapterStep } = await import("./service");
+    const { hasUnresolvedOpeningGate, writeChapterStep } = await import("./service");
     const r = await writeChapterStep(10, "finish", recorder);
 
     expect(state.chapter.content).toBe(fullText);
     expect(state.chapter.status).toBe("draft");
     expect(r.warning).toBeNull();
     expect(r.blocked).toBe(false);
+    expect(r.openingGate).toEqual({ status: "pending", reason: null });
     expect(state.chapter.openingGate).toEqual({ status: "pending", reason: null });
     // Hết quota → dừng ngay, không lặp vòng 2 (tốn thêm quota vô ích khi đã hết).
     expect(generateJson).toHaveBeenCalledTimes(1);
     expect(jobs.map((j) => j.role)).toEqual(["critic", "script-editor"]);
     expect(jobs[0].fail).toHaveBeenCalledTimes(1);
     expect(jobs[1].fail).toHaveBeenCalledTimes(1);
+    // [review round 2 #R2-1] "pending" vẫn phải chặn tự duyệt/dựng — chỉ so `r.blocked` (false) sẽ lách cổng
+    // ngược: caller (writeSeries/startNextHistoryVideo) PHẢI dùng `hasUnresolvedOpeningGate([r])`, không phải `!r.blocked`.
+    expect(hasUnresolvedOpeningGate([r])).toBe(true);
   });
 });
 
@@ -438,5 +442,28 @@ describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'd
     // Phục hồi ĐÚNG mở đầu gốc (trước khi viết lại) — không lưu câu chưa qua soát.
     expect(state.chapter.content).toBe(openingDraft);
     expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("chi tiết chưa đúng tư liệu") });
+  });
+
+  it("[review round 2, minor] lịch sử: mở đầu viết lại VẪN TRƯỢT luật kể chuyện → phục hồi mở đầu GỐC (đã qua soát sự thật) thay vì giữ bản 'ít lỗi nhất' CHƯA soát", async () => {
+    const dossier = { topic: "Quang Trung", sources: [], fetchedAt: new Date().toISOString() };
+    state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }, dossier), series: { ...lifeSeries(), genre: HISTORY_GENRE }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockResolvedValueOnce("mở đầu viết lại 1 (ít lỗi hơn, chưa qua soát)").mockResolvedValueOnce("mở đầu viết lại 2 (nhiều lỗi hơn)");
+    generateJson
+      .mockResolvedValueOnce({ pass: false, failed: [0, 1, 2], note: "" }) // round 0 (bản gốc): 3 lỗi
+      .mockResolvedValueOnce({ pass: false, failed: [1], note: "" }) // round 1 (sau viết lại 1): 1 lỗi — "ít lỗi nhất"
+      .mockResolvedValueOnce({ pass: false, failed: [1, 2], note: "" }) // round 2 (sau viết lại 2): 2 lỗi — không thay best
+      // applyCriticGate chạy sau (genre lịch sử): đạt ngay, không góp ý.
+      .mockResolvedValueOnce({ score: 80, issues: [] });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r.blocked).toBe(true);
+    // KHÔNG lưu bản "ít lỗi nhất" (chưa qua soát sự thật) — phục hồi ĐÚNG mở đầu gốc đã qua factCheckChapter trước đó.
+    expect(state.chapter.content).toBe(openingDraft);
+    expect(state.chapter.openingGate?.status).toBe("blocked");
+    // Không gọi factCheckScript cho bản "ít lỗi nhất" (chỉ 3 lượt review + 2 lượt viết lại + 1 lượt Critic = 4 generateJson).
+    expect(generateJson).toHaveBeenCalledTimes(4);
   });
 });

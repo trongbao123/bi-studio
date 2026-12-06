@@ -1,0 +1,40 @@
+// Sweep chấm bù cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-3) — tách khỏi daily.ts để file đó không vượt
+// ngưỡng dòng; chạy ĐẦU mỗi lượt runDaily, trước khi viết chương mới.
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { chapters } from "@/db/schema";
+import { QuotaExhaustedError } from "@/lib/ai";
+import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { markOpeningGateNotifiedStuck, regradeOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
+
+/**
+ * Chương "draft" bị đánh dấu "pending" (LIFE-OPENING-GATE AC-3: viết trên Vercel, bỏ qua chấm vì giới hạn 300s)
+ * — chấm bù NGAY ở lượt daily (GitHub Actions, ngoài Vercel) này, TRƯỚC khi chương được coi là đủ điều kiện tự
+ * duyệt/dựng (không chương "draft" nào ở trạng thái "pending" sống sót qua một lượt daily).
+ */
+export async function regradeOpeningGateBacklog(): Promise<void> {
+  const pending = await db()
+    .select({ id: chapters.id, number: chapters.number, title: chapters.title, openingGate: chapters.openingGate })
+    .from(chapters)
+    .where(and(eq(chapters.status, "draft"), sql`${chapters.openingGate}->>'status' = 'pending'`));
+  for (const c of pending) {
+    // Review round 1 (minor): cô lập lỗi TỪNG chương — 1 chương hỏng (hết quota, dossier thiếu…) không được
+    // chặn các chương sau trong sweep, và không được biến thành "Job tự động có lỗi" (daily.ts chỉ cảnh báo).
+    try {
+      const regraded = await regradeOpeningGate(c.id);
+      if (regraded.blocked) await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản TRƯỢT — giữ lại, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${c.id}`);
+    } catch (e) {
+      if (e instanceof QuotaExhaustedError) {
+        console.warn("⚠ Hết quota giữa sweep chấm bù mở đầu/kịch bản — dừng sweep, lượt daily sau tiếp tục.");
+        break;
+      }
+      console.warn(`⚠ Chấm bù chương ${c.number} lỗi, bỏ qua, các chương sau vẫn chấm:`, e instanceof Error ? e.message : e);
+      // Review round 2 (minor): lỗi không phải quota (vd dossier thiếu) có thể LẶP LẠI mỗi lượt daily tới khi
+      // chủ kênh can thiệp — báo Telegram ĐÚNG MỘT LẦN (đánh dấu notifiedStuck), không spam mỗi lần sweep chạy lại.
+      if (unnotifiedUnresolvedOpeningGate([c]).length) {
+        await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản LỖI (${e instanceof Error ? e.message.slice(0, 160) : String(e)}) — sẽ thử lại lượt daily sau, báo 1 lần 👉 ${WEB_URL}/chapters/${c.id}`);
+        await markOpeningGateNotifiedStuck(c.id, c.openingGate);
+      }
+    }
+  }
+}

@@ -114,9 +114,9 @@ const ENOUGH_WORDS_RATIO = 0.8;
  * vô hạn cho tới khi chủ kênh duyệt tay hoặc sửa. Dùng ở `pipeline/daily.ts` (writeSeries) và
  * `pipeline/history-script.ts` (historyAutoStep) — cả 2 đều chỉ cần truyền đúng các chương "draft" của 1 bộ.
  */
-export function hasUnresolvedOpeningGate(draftChapters: readonly { openingGate: OpeningGateState | null }[]): boolean {
-  return draftChapters.some((c) => c.openingGate?.status === "blocked" || c.openingGate?.status === "pending");
-}
+// Vị từ + Telegram "còn chương chưa qua cổng" (dùng ở cả pipeline/daily.ts và pipeline/history-script.ts) tách
+// sang ./opening-gate.ts (tránh file này vượt ngưỡng dòng); re-export giữ nguyên đường import công khai cũ.
+export { hasUnresolvedOpeningGate, markOpeningGateNotifiedStuck, notifyUnresolvedOpeningGateOnce, unnotifiedUnresolvedOpeningGate } from "./opening-gate";
 
 /**
  * Viết lại RIÊNG đoạn mở đầu của một truyện chuyện đời đã viết xong (luật mở đầu mới), giữ nguyên thân truyện, trạng thái, tóm tắt.
@@ -200,7 +200,15 @@ type VerifyHistoryOpeningInput = {
  * đổi, không đạt luật kể chuyện, hoặc chưa có hồ sơ thì giữ nguyên kết quả `polishOpening`.
  */
 async function verifyHistoryOpeningRewrite(o: VerifyHistoryOpeningInput): Promise<{ content: string; warning: string | null }> {
-  if (!o.history || o.polished.warning != null || o.polished.content === o.original || !o.dossier) return o.polished;
+  if (!o.history || o.polished.content === o.original) return o.polished;
+  if (o.polished.warning != null) {
+    // Review round 2 (minor): mở đầu viết lại vẫn TRƯỢT luật kể chuyện — bản "ít lỗi nhất" (best) của
+    // `polishOpening` CHƯA qua soát sự thật (polishOpening chỉ chấm nhịp kể, không chấm sự thật). Phục hồi mở
+    // đầu GỐC (đã qua `factCheckChapter` soát sự thật trước đó) thay vì giữ bản chưa soát — chủ kênh có thể
+    // duyệt tay chương "blocked" này (AC-1), không được để lọt câu chưa soát sự thật khi họ làm vậy.
+    return { content: o.original, warning: o.polished.warning };
+  }
+  if (!o.dossier) return o.polished;
   const { opening, rest } = splitOpening(o.polished.content, o.words);
   const checked = await factCheckScript(o.ai, opening, dossierText(o.dossier));
   if (checked.issues.length) return { content: o.original, warning: `Mở đầu viết lại có ${checked.issues.length} chi tiết chưa đúng tư liệu lịch sử — đã giữ mở đầu gốc, cần xem lại` };
@@ -291,7 +299,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   if (history && !chapter.dossier) chapter = { ...chapter, dossier: await ensureDossier(chapter) };
   // Lượt chốt trước lỗi (soát hỏng giữa chừng) mà kịch bản đã viết tới kết: chỉ chốt lại, không viết tiếp đè sau đoạn kết.
   if (history && mode === "continue" && historyScriptComplete(wordCount(chapter.content), s.targetWords))
-    return { words: wordCount(chapter.content), enough: true, warning: null, blocked: chapter.openingGate?.status === "blocked" };
+    return { words: wordCount(chapter.content), enough: true, warning: null, blocked: chapter.openingGate?.status === "blocked", openingGate: chapter.openingGate ?? null };
   const ai = textProvider();
   const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
   let content = chapter.content;
@@ -350,18 +358,22 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     }
   }
   const words = wordCount(content);
+  // `blocked` = trượt luật (dùng để hiện đúng chữ "trượt luật" trong thông báo); nhưng ĐIỀU KIỆN auto-approve/
+  // dựng phải chặn ở `openingGate != null` (review round 2 #R2-1): "pending" (vd Critic hết quota giữa lượt
+  // KẾT — review round 1 #4 đổi "blocked vĩnh viễn" sang "pending" — NẾU caller chỉ so `blocked` sẽ lách cổng
+  // ngược lại) cũng chưa đủ điều kiện tự dựng, chỉ là CHƯA CHẤM chứ không phải trượt.
   const blocked = openingGate?.status === "blocked";
   if (history) {
     // Như chuyện đời: xong khi vừa viết lượt KẾT (lượt cuối chốt theo số từ còn thiếu trước lượt đó).
-    return { words, enough: mode === "continue" && historyIsFinalPart(wordCount(chapter.content), s.targetWords), warning, blocked };
+    return { words, enough: mode === "continue" && historyIsFinalPart(wordCount(chapter.content), s.targetWords), warning, blocked, openingGate };
   }
   if (isLifeStory(s)) {
     // Chuyện đời ~1 tiếng: xong khi vừa viết lượt KẾT (dù dài/ngắn — viết thêm là dán đoạn sau đoạn kết). Lượt giữa viết dư
     // chữ vẫn chưa xong vì truyện chưa kết; lượt sau sẽ là lượt KẾT.
     const ended = mode === "continue" && lifeIsFinalPart(wordCount(chapter.content), s.targetWords);
-    return { words, enough: ended, warning, blocked };
+    return { words, enough: ended, warning, blocked, openingGate };
   }
-  return { words, enough: words >= s.targetWords * ENOUGH_WORDS_RATIO, warning, blocked };
+  return { words, enough: words >= s.targetWords * ENOUGH_WORDS_RATIO, warning, blocked, openingGate };
 }
 
 /**

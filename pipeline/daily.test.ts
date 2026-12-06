@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HISTORY_GENRE } from "@/lib/story/history";
-import { hasUnresolvedOpeningGate } from "@/lib/story/service";
+import { hasUnresolvedOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
 import { isRenderStuck, renderQueueOrder, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
 
 const row = (o: Partial<RenderQueueRow>): RenderQueueRow => ({ id: 1, channel: "main", genre: "Tiên hiệp", ...o });
@@ -61,20 +61,27 @@ it("dispatches existing queued work even when the history buffer is full", () =>
   expect(shouldDispatchHistoryAuto(2, 2, true)).toBe(true);
 });
 
-describe("writeOutcomeNote (LIFE-OPENING-GATE AC-1) — dòng kế tiếp trong tin Telegram báo chương vừa viết", () => {
+describe("writeOutcomeNote (LIFE-OPENING-GATE AC-1, review round 2 #R2-1) — dòng kế tiếp trong tin Telegram báo chương vừa viết", () => {
   it("blocked → luôn báo GIỮ LẠI chờ duyệt tay, dù series bật autoApprove", () => {
-    const note = writeOutcomeNote({ chapter: { id: 42, blocked: true, warning: "Mở đầu chưa đạt: ..." }, autoApprove: true });
+    const note = writeOutcomeNote({ chapter: { id: 42, openingGate: { status: "blocked", reason: null }, warning: "Mở đầu chưa đạt: ..." }, autoApprove: true });
     expect(note).toMatch(/GIỮ LẠI/);
     expect(note).toContain("/chapters/42");
     expect(note).toContain("Mở đầu chưa đạt");
   });
 
-  it("không blocked + autoApprove → báo đã tự duyệt", () => {
-    expect(writeOutcomeNote({ chapter: { id: 1, blocked: false, warning: null }, autoApprove: true })).toBe("Đã tự duyệt, đang xếp hàng render.");
+  it("[R2-1] pending (chưa chấm, vd Critic hết quota giữa lượt kết) → luôn báo GIỮ LẠI, KHÔNG báo 'đã tự duyệt' dù series bật autoApprove", () => {
+    const note = writeOutcomeNote({ chapter: { id: 9, openingGate: { status: "pending", reason: null }, warning: null }, autoApprove: true });
+    expect(note).toMatch(/GIỮ LẠI/);
+    expect(note).not.toMatch(/đã tự duyệt/i);
+    expect(note).toContain("/chapters/9");
   });
 
-  it("không blocked + không autoApprove → mời duyệt tay", () => {
-    expect(writeOutcomeNote({ chapter: { id: 7, blocked: false, warning: null }, autoApprove: false })).toContain("/chapters/7");
+  it("openingGate null + autoApprove → báo đã tự duyệt", () => {
+    expect(writeOutcomeNote({ chapter: { id: 1, openingGate: null, warning: null }, autoApprove: true })).toBe("Đã tự duyệt, đang xếp hàng render.");
+  });
+
+  it("openingGate null + không autoApprove → mời duyệt tay", () => {
+    expect(writeOutcomeNote({ chapter: { id: 7, openingGate: null, warning: null }, autoApprove: false })).toContain("/chapters/7");
   });
 });
 
@@ -90,5 +97,22 @@ describe("hasUnresolvedOpeningGate (LIFE-OPENING-GATE review round 1 blocker) �
 
   it("có chương pending (viết trên Vercel, chưa chấm) → true", () => {
     expect(hasUnresolvedOpeningGate([{ openingGate: { status: "pending", reason: null } }])).toBe(true);
+  });
+});
+
+describe("unnotifiedUnresolvedOpeningGate (review round 2, minor) — báo Telegram đúng 1 lần khi bộ đứng vì cổng", () => {
+  it("chương blocked/pending CHƯA báo (notifiedStuck falsy) → có trong danh sách cần báo", () => {
+    const blocked = { id: 1, openingGate: { status: "blocked" as const, reason: "x" } };
+    const pending = { id: 2, openingGate: { status: "pending" as const, reason: null } };
+    expect(unnotifiedUnresolvedOpeningGate([blocked, pending]).map((c) => c.id)).toEqual([1, 2]);
+  });
+
+  it("chương ĐÃ báo (notifiedStuck: true) → không báo lại", () => {
+    const already = { id: 1, openingGate: { status: "blocked" as const, reason: "x", notifiedStuck: true } };
+    expect(unnotifiedUnresolvedOpeningGate([already])).toEqual([]);
+  });
+
+  it("openingGate null (đạt cổng) → không có trong danh sách", () => {
+    expect(unnotifiedUnresolvedOpeningGate([{ id: 1, openingGate: null }])).toEqual([]);
   });
 });

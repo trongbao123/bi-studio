@@ -17,7 +17,7 @@ import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
 import { maxContinues } from "@/lib/story/prompts";
-import { getChapter, getSeries, hasUnresolvedOpeningGate, writeChapterStep } from "@/lib/story/service";
+import { getChapter, getSeries, hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, writeChapterStep } from "@/lib/story/service";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { dispatchHistoryAuto } from "./history-dispatch";
 import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, resolveThumbnailSource } from "./history-meta";
@@ -121,9 +121,10 @@ export async function recheckHistoryScript(ref: string): Promise<{ chapterId: nu
 }
 
 /** Viết trọn kịch bản cho đề tài kế tiếp; lỗi sự thật còn sau soát → null (đã báo Telegram, đề tài "chờ sửa").
- * `blocked` (LIFE-OPENING-GATE AC-1/AC-5): mở đầu/kịch bản trượt cổng — chương vẫn "draft", caller KHÔNG được
- * tự duyệt/xếp hàng dựng (`startNextHistoryVideo`). */
-export async function writeHistoryScript(seriesId: number): Promise<{ chapterId: number; words: number; blocked: boolean } | null> {
+ * `openingGate` (LIFE-OPENING-GATE AC-1/AC-5, review round 2 #R2-1): KHÁC null (blocked HOẶC pending — "pending"
+ * cũng chưa đủ điều kiện, chỉ so `blocked` sẽ lách cổng) — chương vẫn "draft", caller KHÔNG được tự duyệt/xếp
+ * hàng dựng (`startNextHistoryVideo`). */
+export async function writeHistoryScript(seriesId: number): Promise<{ chapterId: number; words: number; blocked: boolean; openingGate: OpeningGateState | null } | null> {
   await loadSecrets(true);
   const s = await getSeries(seriesId);
   const topics = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
@@ -146,10 +147,10 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
     const done = await writeChapterStep(next.id, "finish");
     console.log(`✔ Kịch bản ${done.words} từ — soát sự thật đạt`);
     await writerJob.done({ summary: `Viết ${done.words} từ` });
-    if (done.blocked) await factCheckerJob.returned(done.warning ?? "Mở đầu/kịch bản trượt cổng");
+    if (done.openingGate) await factCheckerJob.returned(done.warning ?? "Mở đầu/kịch bản chưa qua cổng");
     else await factCheckerJob.done({ summary: "Soát sự thật đạt — không có lỗi sự thật" });
-    if (done.blocked) await notify(`⚠️ <b>${escapeHtml(s.title)}</b> — kịch bản "${escapeHtml(next.title)}": ${escapeHtml(done.warning ?? "mở đầu/kịch bản trượt cổng")} — GIỮ LẠI, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${next.id}`);
-    return { chapterId: next.id, words: done.words, blocked: done.blocked };
+    if (done.openingGate) await notify(`⚠️ <b>${escapeHtml(s.title)}</b> — kịch bản "${escapeHtml(next.title)}": ${escapeHtml(done.warning ?? "mở đầu/kịch bản chưa qua cổng (chưa chấm hoặc trượt luật)")} — GIỮ LẠI, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${next.id}`);
+    return { chapterId: next.id, words: done.words, blocked: done.blocked, openingGate: done.openingGate };
   } catch (e) {
     if (!(e instanceof FactCheckFailedError)) {
       await writerJob.fail(e);
@@ -270,8 +271,10 @@ async function queueReadyScript(seriesId: number): Promise<number | null> {
 async function startNextHistoryVideo(seriesId: number): Promise<number | null> {
   const written = await writeHistoryScript(seriesId);
   if (!written) return null;
-  if (written.blocked) {
-    console.log(`• lịch sử #${written.chapterId}: mở đầu/kịch bản trượt cổng — giữ "draft", chờ chủ kênh duyệt tay (không tự xếp hàng dựng).`);
+  // Review round 2 #R2-1: chặn ở `openingGate != null` (blocked HOẶC pending), không chỉ `blocked` — "pending"
+  // (Critic hết quota giữa lượt KẾT, review round 1 #4) cũng chưa qua cổng, chỉ so `blocked` sẽ lách cổng.
+  if (hasUnresolvedOpeningGate([written])) {
+    console.log(`• lịch sử #${written.chapterId}: mở đầu/kịch bản chưa qua cổng (chưa chấm hoặc trượt luật) — giữ "draft", chờ chủ kênh duyệt tay (không tự xếp hàng dựng).`);
     return null;
   }
   await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, written.chapterId));
@@ -475,9 +478,11 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
   // LIFE-OPENING-GATE review round 1 (blocker, áp cho cả lịch sử): còn kịch bản "draft" blocked/pending (chưa
   // qua cổng mở đầu/kịch bản) thì KHÔNG viết đề tài MỚI — trước đây `startNextHistoryVideo` cứ viết tiếp mỗi
   // lượt (mỗi topic mới, không lặp đúng chương cũ) dù chương trước vẫn bị chặn, đốt quota vô hạn.
-  const draftTopics = await db().select({ openingGate: chapters.openingGate }).from(chapters).where(and(eq(chapters.seriesId, seriesId), eq(chapters.status, "draft")));
+  const draftTopics = await db().select({ id: chapters.id, openingGate: chapters.openingGate }).from(chapters).where(and(eq(chapters.seriesId, seriesId), eq(chapters.status, "draft")));
   if (hasUnresolvedOpeningGate(draftTopics)) {
     console.log(`• ${s.title}: còn kịch bản "draft" chờ xử lý cổng mở đầu/kịch bản (blocked/pending) — không viết đề tài mới tới khi chủ kênh duyệt tay/sửa`);
+    // Review round 2 (minor): báo Telegram ĐÚNG MỘT LẦN khi bộ TẠM DỪNG vì cổng, không lặp mỗi lượt historyauto sau.
+    await notifyUnresolvedOpeningGateOnce({ seriesTitle: s.title, noun: "kịch bản", draftChapters: draftTopics });
     return;
   }
 

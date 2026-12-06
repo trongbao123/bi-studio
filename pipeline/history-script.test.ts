@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
 import { notify } from "@/lib/notify";
+import { hasUnresolvedOpeningGate } from "@/lib/story/service";
 import { dispatchHistoryAuto } from "./history-dispatch";
 import { HistoryScenesPendingError } from "./history-scene-store";
 import {
@@ -192,6 +193,20 @@ describe("pickReadyScript — kịch bản đã soát đạt chưa có video th�
   it("[LIFE-OPENING-GATE AC-5, review round 1 #1] openingGate blocked/pending → không chọn (không lách cổng mở đầu/kịch bản)", () => {
     expect(pickReadyScript([ch({ openingGate: { status: "blocked", reason: "mở đầu trượt" } })], new Set())).toBeUndefined();
     expect(pickReadyScript([ch({ openingGate: { status: "pending", reason: null } })], new Set())).toBeUndefined();
+  });
+});
+
+describe("[review round 2 #R2-1] startNextHistoryVideo/writeHistoryScript — guard dùng hasUnresolvedOpeningGate([written]), KHÔNG chỉ written.blocked", () => {
+  it("Critic hết quota giữa lượt kết → writeChapterStep trả openingGate 'pending' (KHÔNG blocked) — hasUnresolvedOpeningGate vẫn phải chặn", () => {
+    const written = { chapterId: 1, words: 1000, blocked: false, openingGate: { status: "pending" as const, reason: null } };
+    // Trước fix, `startNextHistoryVideo` chỉ so `written.blocked` (false ở đây) → tự duyệt + xếp hàng dựng một
+    // kịch bản lịch sử CHƯA qua cổng Critic. Guard đúng phải dùng hasUnresolvedOpeningGate (xét cả "pending").
+    expect(hasUnresolvedOpeningGate([written])).toBe(true);
+  });
+
+  it("đạt cổng (openingGate null) → không chặn", () => {
+    const written = { chapterId: 1, words: 1000, blocked: false, openingGate: null };
+    expect(hasUnresolvedOpeningGate([written])).toBe(false);
   });
 });
 
