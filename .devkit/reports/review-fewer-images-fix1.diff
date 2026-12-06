@@ -1,0 +1,529 @@
+diff --git a/.devkit/design/HISTORY-FEWER-IMAGES.md b/.devkit/design/HISTORY-FEWER-IMAGES.md
+index d54c2da..e8c90b4 100644
+--- a/.devkit/design/HISTORY-FEWER-IMAGES.md
++++ b/.devkit/design/HISTORY-FEWER-IMAGES.md
+@@ -11,7 +11,7 @@ Video lịch sử ~62 phút đang có 835 cảnh (SCENE_MAX_SECONDS=6 cắt mọ
+ 
+ - Actor: `buildHistoryVideo` (pipeline/history-render.ts) chạy trong job `historyauto`.
+ - AC-1 Given nhiều cảnh tranh có cùng nội dung tranh (artQuery+artPrompt giống nhau — gồm các phần do `splitLong` chia từ một cảnh dài), When dựng, Then `findArt`/`drawArt` chỉ được gọi MỘT lần cho mỗi nội dung (kể cả khi các cảnh chạy song song trong `pool`), các cảnh dùng chung file ảnh.
+-- AC-2 (đổi 6/12/2026, chủ kênh chê zoom/rung nghiệp dư — bỏ xoay vòng push/pan) Given một cảnh tranh dài bị `splitLong` chia thành nhiều phần, When dựng, Then MỌI phần dùng CÙNG một kiểu máy quay đứng yên hoặc lia rất chậm cùng hướng với phần trước — giữ "pan" nếu đạo diễn đã chọn lia, còn lại (kể cả "push" vốn là đẩy ống kính/zoom) đổi về "hold" đứng yên; tuyệt đối không đẩy/kéo (zoom) và không đổi kiểu giữa các phần.
++- AC-2 (đổi 6/12/2026 lúc build, chủ kênh chê zoom/rung nghiệp dư — bỏ xoay vòng push/pan; đổi tiếp ở review vòng 1: bỏ luôn "giữ pan", ép Ở ĐÚNG EDL không chỉ ở `splitLong`) Given một cảnh tranh dài bị `splitLong` chia thành nhiều phần (hoặc nhiều shot khác nhau cùng khoá `artCacheKey`, liền nhau), When dựng, Then MỌI phần dùng CÙNG camera "hold" đứng yên (không zoom/pan, kể cả khi đạo diễn chọn "push"/"pan" cho cảnh gốc hoặc Film Editor AI chọn riêng cho từng shot) VÀ chuyển cảnh GIỮA các phần cùng khoá bị ép cắt thẳng (không ink/smoke/dip_black) — ép lại ở `pipeline/history-art-cache.ts:lockStillArtGroups` trên chính `Edl` dùng để dựng (sau Film Editor, trước khi render), vì `styleOverrideFor` (scene-grade.ts) luôn lấy camera cảnh "art" từ EDL, không từ `shot.camera`.
+ - AC-3 Given prompt đạo diễn (`src/lib/story/storyboard.ts`), When sinh storyboard, Then cảnh "art" phủ 4–8 câu (~20–40 giây); cảnh map/terrain/card giữ quy tắc cũ (1–3 câu).
+ - AC-4 Given dựng xong, When log ⏱, Then in thêm số ảnh tranh DUY NHẤT của video (vd `tranh duy nhất: 142`).
+ - AC-5 Given ghi công CC BY (`artCredits`) và scene-store cache (`scene.json`), When dùng chung ảnh, Then ghi công vẫn đủ, không trùng lặp sai; cache nhiều lượt (HISTORY-MULTIPASS) vẫn hoạt động (file ảnh nằm trong `.render/history-<id>/` nên được cache cùng).
+@@ -47,18 +47,24 @@ Evidence: pipeline/history-scene-store.ts (module thuần tách khỏi history-r
+ 
+ - pipeline/history-art-cache.ts
+ - pipeline/history-art-cache.test.ts
++- pipeline/history-art-sidecar.ts (thêm ở review vòng 1)
++- pipeline/history-art-sidecar.test.ts (thêm ở review vòng 1)
+ - pipeline/history-render.ts
+ - pipeline/history-render.test.ts
++- pipeline/history-scene-store.ts (chỉ sửa comment, không đổi logic)
++- src/lib/crew/edl.ts (thêm ở review vòng 1 — export `CAMERA_ZOOM_HOLD`)
+ - src/lib/story/storyboard.ts
+ - src/lib/story/storyboard.test.ts
+ 
+ File mới:
+-- pipeline/history-art-cache.ts — khoá nội dung tranh và memo theo khoá để nhiều cảnh dùng chung một ảnh; không gộp vào history-render.ts vì file đó đã sát ngưỡng 400 dòng và phần này phải test được không cần ffmpeg
+-- pipeline/history-art-cache.test.ts — test khoá và memo dùng chung/thử lại khi lỗi; không gộp vào history-render.test.ts vì test theo module được test
++- pipeline/history-art-cache.ts — khoá nội dung tranh, memo theo khoá để nhiều cảnh dùng chung một ảnh, và (review vòng 1) `lockStillArtGroups` ép camera/chuyển cảnh Ở ĐÚNG EDL cho các phần render cùng một tranh; không gộp vào history-render.ts vì file đó đã sát ngưỡng 400 dòng và phần này phải test được không cần ffmpeg
++- pipeline/history-art-cache.test.ts — test khoá, memo dùng chung/thử lại khi lỗi, `lockStillArtGroups` kiểm ở mức filter ffmpeg thật (`cameraFilter`); không gộp vào history-render.test.ts vì test theo module được test
++- pipeline/history-art-sidecar.ts (review vòng 1, major C3) — đọc/ghi sidecar JSON tranh đã tìm/vẽ theo khoá, sống qua nhiều LƯỢT dựng (process khác nhau, `memoByKey` chỉ nhớ trong 1 process); không gộp vào history-art-cache.ts vì đây là phần CÓ I/O đĩa còn history-art-cache.ts là module thuần (test không cần fs thật); không gộp vào history-scene-store.ts vì khác đối tượng cache (scene.json theo CẢNH, art.json theo KHOÁ NỘI DUNG — khác vòng đời: nhiều cảnh trỏ chung một art.json)
++- pipeline/history-art-sidecar.test.ts — test đọc/ghi/hỏng/thiếu file bằng thư mục tmp thật; không gộp vào history-art-cache.test.ts vì khác module được test
+ - .devkit/design/HISTORY-FEWER-IMAGES.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
+-- .devkit/reports/history-fewer-images.md — báo cáo build (file đã sửa, test/clean-scan, ước lượng số ảnh, việc còn nợ); không gộp vào brief vì brief là hợp đồng trước khi code, báo cáo là bằng chứng sau khi code
++- .devkit/reports/history-fewer-images.md — báo cáo build (file đã sửa, test/clean-scan, ước lượng số ảnh, việc còn nợ) — review vòng 1 bổ sung diff + mục sửa vòng 1; không gộp vào brief vì brief là hợp đồng trước khi code, báo cáo là bằng chứng sau khi code
+ 
+-Non-goals: song song hoá vẽ ảnh; chuyển sang Z-Image Kaggle (task riêng); kênh chuyện đời; đổi QC.
++Non-goals: song song hoá vẽ ảnh; chuyển sang Z-Image Kaggle (task riêng); kênh chuyện đời; đổi QC; giảm `maxZoom`/zoom chung cho MỌI cảnh tranh (review vòng 1 gợi ý "nếu có chỗ hợp lý" — đã đánh giá đụng sâu 2 kênh + nhiều test, ghi báo cáo, không làm trong vòng sửa này).
+ 
+ ## 7. Risk & verification
+ 
+diff --git a/pipeline/history-art-cache.test.ts b/pipeline/history-art-cache.test.ts
+index c6f24cd..e79a440 100644
+--- a/pipeline/history-art-cache.test.ts
++++ b/pipeline/history-art-cache.test.ts
+@@ -1,5 +1,8 @@
+ import { describe, expect, it, vi } from "vitest";
+-import { artCacheKey, memoByKey, uniqueArtCount } from "./history-art-cache";
++import { defaultEdl, shotIdOf, type DirectorShot, type EdlShot } from "@/lib/crew/edl";
++import type { Shot } from "@/lib/story/storyboard";
++import { cameraFilter } from "./scene-grade";
++import { artCacheKey, lockStillArtGroups, memoByKey, uniqueArtCount, uniqueArtImages } from "./history-art-cache";
+ 
+ describe("artCacheKey — khoá nội dung tranh (AC-1)", () => {
+   it("cùng artQuery+artPrompt → cùng khoá (kể cả hai shot khác nhau, vd phần do splitLong chia)", () => {
+@@ -73,3 +76,66 @@ describe("uniqueArtCount — số ảnh tranh KHÁC NHAU thật sự dùng (AC-4
+     expect(uniqueArtCount([])).toBe(0);
+   });
+ });
++
++describe("uniqueArtImages — giữ ảnh gặp TRƯỚC theo file (review vòng 1 minor-a)", () => {
++  it("lọc trùng theo file, giữ đúng bản ghi gặp trước", () => {
++    const a = { file: "art/aaa/art-ai.jpg", model: "grok-2-image" };
++    const b = { file: "art/aaa/art-ai.jpg", model: "khác hẳn nhưng cùng file thì vẫn coi là trùng" };
++    const c = { file: "art/bbb/art-ai.jpg", model: "gpt-image-1" };
++    expect(uniqueArtImages([a, b, c])).toEqual([a, c]);
++  });
++});
++
++describe("lockStillArtGroups — review vòng 1 AC-2: ép camera đứng yên Ở ĐÚNG EDL (chỗ styleOverrideFor thật đọc)", () => {
++  const shot = (o: Partial<Shot> & { kind: Shot["kind"] }): Shot => ({ from: 0, to: 1, start: 0, end: 5, camera: "hold", sfx: [], ...o });
++
++  /** EDL "AI Film Editor" giả: mỗi phần của CÙNG một tranh được AI cho một camera KHÁC nhau (như review mô tả) để kiểm `lockStillArtGroups` có ép lại đúng không. */
++  const fakeFilmEditorEdl = (shots: Shot[]): ReturnType<typeof defaultEdl> => {
++    const directorShots: DirectorShot[] = shots.map((s, i) => ({ id: shotIdOf(i), start: s.start, end: s.end, kind: s.kind, camera: s.camera }));
++    const base = defaultEdl(directorShots, "lich-su");
++    const aiCameras: EdlShot["camera"][] = [
++      { move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 },
++      { move: "pan_right", zoomFrom: 1.12, zoomTo: 1.12 },
++      { move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 },
++      { move: "pan_right", zoomFrom: 1.12, zoomTo: 1.12 },
++    ];
++    const aiTransitions: EdlShot["transitionIn"]["type"][] = ["smoke", "ink", "dip_black", "ink"];
++    return { ...base, shots: base.shots.map((edlShot, i) => ({ ...edlShot, camera: aiCameras[i % aiCameras.length], transitionIn: { type: aiTransitions[i % aiTransitions.length], seconds: 0.4 } })) };
++  };
++
++  it("4 phần của CÙNG một tranh dài, Film Editor AI cho mỗi phần camera/chuyển cảnh khác nhau → MỌI phần ra camera 'hold' giống nhau ở mức filter ffmpeg thật, 3 chuyển cảnh GIỮA các phần bị ép cắt thẳng (phần đầu giữ nguyên cách AI vào tranh)", () => {
++    const parts = Array.from({ length: 4 }, (_, i) => shot({ kind: "art", start: i * 5, end: i * 5 + 5, artQuery: "voi chiến", artPrompt: "elephant charging" }));
++    const edl = fakeFilmEditorEdl(parts);
++    const locked = lockStillArtGroups({ edl, shots: parts });
++
++    // Mức filter ffmpeg THẬT (không chỉ so chuỗi camera.move): mọi phần phải ra cùng một chuỗi zoompan đứng yên.
++    const filters = locked.shots.map((s) => cameraFilter(s.camera, 150, 1920, 1080));
++    expect(new Set(filters).size).toBe(1);
++    expect(filters[0]).toMatch(/^zoompan=z=1\.02:/);
++    expect(filters[0]).not.toMatch(/on\//); // không có biểu thức pan (x đổi theo on/frames) — không giật/rung
++
++    // Phần đầu (index 0, cách VÀO tranh) giữ nguyên chuyển cảnh AI chọn ("smoke"); 3 chuyển cảnh GIỮA các phần
++    // cùng tranh (index 1,2,3, nối tiếp phần trước CÙNG khoá) bị ép cắt thẳng, không ink/smoke/dip_black.
++    expect(locked.shots[0].transitionIn.type).toBe("smoke");
++    expect(locked.shots[1].transitionIn.type).toBe("cut");
++    expect(locked.shots[2].transitionIn.type).toBe("cut");
++    expect(locked.shots[3].transitionIn.type).toBe("cut");
++  });
++
++  it("cảnh tranh ĐƠN LẺ (không bị splitLong chia, không có phần nào cùng khoá) → giữ camera/chuyển cảnh Film Editor AI chọn, không bị ép", () => {
++    const parts = [shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" }), shot({ kind: "art", artQuery: "thuyền rồng", artPrompt: "dragon boat" })];
++    const edl = fakeFilmEditorEdl(parts);
++    const locked = lockStillArtGroups({ edl, shots: parts });
++    expect(locked.shots[0].camera.move).toBe("push_in");
++    expect(locked.shots[1].camera.move).toBe("pan_right");
++    expect(locked.shots[1].transitionIn.type).toBe("ink");
++  });
++
++  it("cảnh KHÔNG phải 'art' (map) dù liên tiếp cùng camera → không chạm (chỉ áp cho cảnh tranh)", () => {
++    const parts = [shot({ kind: "map", places: [] }), shot({ kind: "map", places: [] })];
++    const edl = fakeFilmEditorEdl(parts);
++    const locked = lockStillArtGroups({ edl, shots: parts });
++    expect(locked.shots[0].camera.move).toBe("push_in");
++    expect(locked.shots[1].camera.move).toBe("pan_right");
++  });
++});
+diff --git a/pipeline/history-art-cache.ts b/pipeline/history-art-cache.ts
+index f71d093..46a34a2 100644
+--- a/pipeline/history-art-cache.ts
++++ b/pipeline/history-art-cache.ts
+@@ -4,6 +4,7 @@
+ // HISTORY-FEWER-IMAGES §1 AC-1). Tách khỏi `history-render.ts` (đã sát ngưỡng 400 dòng) vì phần này là module
+ // THUẦN, test được không cần ffmpeg/Commons/Codex thật.
+ import { createHash } from "node:crypto";
++import { CAMERA_ZOOM_HOLD, type Edl } from "@/lib/crew/edl";
+ import type { Shot } from "@/lib/story/storyboard";
+ 
+ /** Đủ dài để không đụng độ giữa vài trăm khoá/video, ngắn để đọc được trong tên thư mục/log. */
+@@ -45,7 +46,55 @@ export function memoByKey<T extends KeyedJob, R>(fn: (job: T) => Promise<R>): (j
+   };
+ }
+ 
++/** Ảnh tranh KHÔNG trùng FILE, giữ ảnh gặp TRƯỚC — nhiều cảnh dùng chung một file (cùng khoá, AC-1) chỉ còn
++ * 1 bản ghi, cho thống kê "đã tìm/vẽ bao nhiêu tranh" (vd `artBreakdown` của crew_jobs image-artist/archivist,
++ * review vòng 1 minor-a: trước đây đếm theo CẢNH nên thổi phồng số tranh thật sự tốn công tìm/vẽ). */
++export function uniqueArtImages<T extends { file: string }>(images: readonly T[]): T[] {
++  const seen = new Set<string>();
++  return images.filter((image) => {
++    if (seen.has(image.file)) return false;
++    seen.add(image.file);
++    return true;
++  });
++}
++
+ /** Số ảnh tranh KHÁC NHAU thật sự dùng trong video — nhiều cảnh dùng chung một file (cùng khoá) chỉ tính 1 lần (AC-4). */
+ export function uniqueArtCount(images: readonly { file: string }[]): number {
+-  return new Set(images.map((image) => image.file)).size;
++  return uniqueArtImages(images).length;
++}
++
++/** Khoá nội dung tranh của shot ở chỉ số `index`, hoặc `null` khi không phải cảnh "art" — dùng để nhận ra các
++ * phần render LIÊN TIẾP của CÙNG một tranh (do `splitLong` chia). */
++function artKeyAt(shots: readonly Shot[], index: number): string | null {
++  const shot = shots[index];
++  return shot?.kind === "art" ? artCacheKey(shot) : null;
++}
++
++/** Input của `lockStillArtGroups` — `edl` đã qua Film Editor/giữ chân, `shots` là danh sách Shot RENDER THỜI
++ * GIAN THỰC (cùng chỉ số với `edl.shots`, xem `shotIdOf`) để biết shot nào thuộc cảnh "art" và khoá nội dung gì. */
++export type LockStillArtGroupsInput = { edl: Edl; shots: readonly Shot[] };
++
++/**
++ * Ép camera đứng yên + chuyển cảnh cắt cứng cho các phần render LIÊN TIẾP của CÙNG một tranh (review vòng 1
++ * HISTORY-FEWER-IMAGES AC-2): `styleOverrideFor` (scene-grade.ts) lấy camera của cảnh "art" từ EDL Film Editor
++ * (AI chọn push_in/pan_right độc lập cho từng shot), KHÔNG từ `shot.camera` — nên ép máy quay ở `splitLong`
++ * (storyboard.ts) chỉ có hiệu lực khi EDL AI hỏng, không chặn được AI cho phần 2/3 của một tranh 20–40s zoom/
++ * lia riêng. Phải ép lại Ở ĐÚNG `Edl` (sau khi Film Editor chạy, trước khi dựng) mới chắc chắn có hiệu lực.
++ * Phần ĐẦU của mỗi nhóm giữ máy quay/chuyển cảnh AI đã chọn (cách VÀO một tranh mới không đổi); chỉ các phần
++ * SAU cùng khoá mới bị ép — camera đứng yên và chuyển cảnh GIỮA chúng cắt thẳng, không ink/smoke/dip_black.
++ */
++export function lockStillArtGroups({ edl, shots }: LockStillArtGroupsInput): Edl {
++  const shotsPatched = edl.shots.map((edlShot, index) => {
++    const key = artKeyAt(shots, index);
++    if (key === null) return edlShot;
++    const inGroup = key === artKeyAt(shots, index - 1) || key === artKeyAt(shots, index + 1);
++    if (!inGroup) return edlShot;
++    const continuesPreviousPart = key === artKeyAt(shots, index - 1);
++    return {
++      ...edlShot,
++      camera: CAMERA_ZOOM_HOLD,
++      transitionIn: continuesPreviousPart ? { ...edlShot.transitionIn, type: "cut" as const } : edlShot.transitionIn,
++    };
++  });
++  return { ...edl, shots: shotsPatched };
+ }
+diff --git a/pipeline/history-art-sidecar.test.ts b/pipeline/history-art-sidecar.test.ts
+new file mode 100644
+index 0000000..8609331
+--- /dev/null
++++ b/pipeline/history-art-sidecar.test.ts
+@@ -0,0 +1,45 @@
++import { mkdtemp, writeFile } from "node:fs/promises";
++import os from "node:os";
++import path from "node:path";
++import { describe, expect, it } from "vitest";
++import type { ArtImage } from "./scene-art";
++import { readArtCache, writeArtCache } from "./history-art-sidecar";
++
++const image = (o: Partial<ArtImage> & { file: string }): ArtImage => ({ title: "File:A.jpg", url: "u", license: "Public domain", artist: "X", synthetic: false, ...o });
++
++describe("readArtCache/writeArtCache — sidecar tranh theo khoá qua các LƯỢT dựng (review vòng 1 C3)", () => {
++  it("chưa có sidecar nào (lượt đầu) → null", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-"));
++    expect(await readArtCache(dir)).toBeNull();
++  });
++
++  it("ghi rồi đọc lại đúng ảnh đã cất, kể cả danh sách rỗng (Commons tra xong thật không có)", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-"));
++    const file = path.join(dir, "art-ai.jpg");
++    await writeFile(file, "x");
++    await writeArtCache(dir, [image({ file })]);
++    expect(await readArtCache(dir)).toEqual([image({ file })]);
++
++    const emptyDir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-empty-"));
++    await writeArtCache(emptyDir, []);
++    expect(await readArtCache(emptyDir)).toEqual([]);
++  });
++
++  it("sidecar trỏ tới file ảnh ĐÃ BỊ XOÁ → coi như chưa có (null), không ghi công ảnh không còn tồn tại", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-missing-"));
++    await writeArtCache(dir, [image({ file: path.join(dir, "khong-ton-tai.jpg") })]);
++    expect(await readArtCache(dir)).toBeNull();
++  });
++
++  it("sidecar JSON hỏng (không parse được) → null, không ném lỗi giết lượt dựng", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-broken-"));
++    await writeFile(path.join(dir, "art.json"), "{không phải json");
++    expect(await readArtCache(dir)).toBeNull();
++  });
++
++  it("sidecar thiếu field hợp lệ (vd images không phải mảng ArtImage) → null", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-shape-"));
++    await writeFile(path.join(dir, "art.json"), JSON.stringify({ images: [{ file: "a.jpg" }] }));
++    expect(await readArtCache(dir)).toBeNull();
++  });
++});
+diff --git a/pipeline/history-art-sidecar.ts b/pipeline/history-art-sidecar.ts
+new file mode 100644
+index 0000000..09b29a4
+--- /dev/null
++++ b/pipeline/history-art-sidecar.ts
+@@ -0,0 +1,66 @@
++// Nhớ lại tranh đã tìm/vẽ cho MỘT khoá nội dung (`artCacheKey`, history-art-cache.ts) qua CÁC LƯỢT dựng khác
++// nhau (process khác nhau — `memoByKey` chỉ nhớ trong MỘT process) — ghi sidecar JSON cạnh file ảnh trong
++// `<dir video>/art/<khoá>/`, đọc lại ở lượt sau để KHÔNG tìm/vẽ lại VÀ KHÔNG ghi đè file ảnh cũ mà cảnh khác
++// (đã dựng ở lượt trước, cùng khoá) đang trỏ tới. Review vòng 1 HISTORY-FEWER-IMAGES AC-1: lượt multipass hết
++// ngân sách giữa nhóm các phần cùng khoá (rất hay xảy ra vì mỗi khoá giờ gộp nhiều phần liền nhau) → lượt sau
++// gọi lại findArt/drawArt cho khoá đó, vẽ/tìm ảnh MỚI đè lên file cũ — ảnh đổi giữa chừng trong cùng một cảnh,
++// scene.json cũ hết khớp file. Tách khỏi `history-render.ts` vì đây là phần đọc/ghi đĩa, cùng vai với
++// `history-scene-store.ts` (test được bằng thư mục tmp, không cần ffmpeg/Commons/Codex thật).
++import { readFile, stat, writeFile } from "node:fs/promises";
++import path from "node:path";
++import type { ArtImage } from "./scene-art";
++
++const SIDECAR_FILE = "art.json";
++
++/** Hình dạng sidecar ghi xuống đĩa cho MỘT khoá nội dung tranh — `images` rỗng là kết quả HỢP LỆ (Commons tra xong, thật không có). */
++type ArtCacheSidecar = { images: ArtImage[] };
++
++/** Có đủ field hợp lệ để là `ArtImage` không — dữ liệu từ đĩa, không được tin mù (cùng nguyên tắc `history-scene-store.ts`). */
++function isArtImage(value: unknown): value is ArtImage {
++  if (typeof value !== "object" || value === null) return false;
++  const v = value as Record<string, unknown>;
++  return typeof v.file === "string" && typeof v.title === "string" && typeof v.url === "string"
++    && typeof v.license === "string" && typeof v.artist === "string" && typeof v.synthetic === "boolean"
++    && (v.model === undefined || typeof v.model === "string");
++}
++
++function isArtCacheSidecar(value: unknown): value is ArtCacheSidecar {
++  if (typeof value !== "object" || value === null) return false;
++  const v = value as Record<string, unknown>;
++  return Array.isArray(v.images) && v.images.every(isArtImage);
++}
++
++/** Đường dẫn sidecar của một khoá, trong chính thư mục ảnh (`<dir video>/art/<khoá>/art.json`) của khoá đó. */
++function sidecarPath(artDir: string): string {
++  return path.join(artDir, SIDECAR_FILE);
++}
++
++/**
++ * Tranh đã tìm/vẽ ở LƯỢT TRƯỚC cho khoá này (thư mục `artDir`), đọc lại được không: sidecar hợp lệ VÀ mọi
++ * file ảnh nó trỏ tới còn tồn tại trên đĩa (file bị dọn/hỏng thì coi như chưa có, tìm/vẽ lại thật — không ghi
++ * công một ảnh không còn tồn tại, cùng nguyên tắc `readSceneResult`, history-scene-store.ts). JSON thiếu/hỏng
++ * → `null`, KHÔNG ném (một sidecar hỏng không được quyền giết lượt dựng).
++ */
++export async function readArtCache(artDir: string): Promise<ArtImage[] | null> {
++  const raw = await readFile(sidecarPath(artDir), "utf8").catch(() => null);
++  if (raw == null) return null;
++  let parsed: unknown;
++  try {
++    parsed = JSON.parse(raw);
++  } catch {
++    return null;
++  }
++  if (!isArtCacheSidecar(parsed)) return null;
++  for (const image of parsed.images) if (!(await stat(image.file).then(() => true, () => false))) return null;
++  return parsed.images;
++}
++
++/**
++ * Cất lại tranh đã tìm/vẽ cho khoá này — đọc lại bằng `readArtCache` ở lượt dựng SAU (process khác). Bên gọi
++ * (`realRenderers`, history-render.ts) chỉ gọi hàm này SAU KHI tìm/vẽ xong THẬT (không lỗi) — lỗi tạm thời
++ * (Commons/AI sập) ném trước khi tới đây nên sidecar không bị ghi, lượt sau vẫn tìm/vẽ lại thật.
++ */
++export async function writeArtCache(artDir: string, images: ArtImage[]): Promise<void> {
++  const sidecar: ArtCacheSidecar = { images };
++  await writeFile(sidecarPath(artDir), JSON.stringify(sidecar));
++}
+diff --git a/pipeline/history-render.test.ts b/pipeline/history-render.test.ts
+index ca1058b..f669957 100644
+--- a/pipeline/history-render.test.ts
++++ b/pipeline/history-render.test.ts
+@@ -255,6 +255,26 @@ describe("AC-1 (HISTORY-FEWER-IMAGES): realRenderers dùng chung ảnh theo nộ
+     await Promise.all(parts.map((part, i) => renderersUnderTest.findArt({ shot: part, dir: `scene-${i}` })));
+     expect(mockedPickArtwork).toHaveBeenCalledTimes(1);
+   });
++
++  it("review vòng 1 C3: lượt dựng khác process (realRenderers mới, cùng dir video) → đọc sidecar trên đĩa, KHÔNG vẽ lại, KHÔNG đè file ảnh cũ mà cảnh lượt trước đang dùng", async () => {
++    vi.mocked(mockedDrawImage).mockClear();
++    const { dir } = await setup();
++    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
++
++    // Lượt 1 (process 1): vẽ thật, cất sidecar.
++    const { recorder: recorder1 } = fakeRecorder();
++    const renderers1 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder1, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
++    const imageRound1 = await renderers1.drawArt({ shot: a, dir: "scene-000" });
++    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
++
++    // Lượt 2 (process MỚI — realRenderers mới, memo trong process cũ không còn): cùng khoá, cùng dir video.
++    const { recorder: recorder2 } = fakeRecorder();
++    const renderers2 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder2, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
++    const imageRound2 = await renderers2.drawArt({ shot: a, dir: "scene-004" });
++
++    expect(imageRound2).toEqual(imageRound1);
++    expect(mockedDrawImage).toHaveBeenCalledTimes(1); // KHÔNG vẽ lại — đọc sidecar, không đè file ảnh cũ
++  });
+ });
+ 
+ describe("kiểm tra video trước khi đăng", () => {
+@@ -362,6 +382,33 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ,
+     expect(handleOf("post-supervisor")!.done).toHaveBeenCalled();
+   }, 20_000);
+ 
++  it("review vòng 1 minor-a: hai cảnh 'art' dùng CHUNG một file ảnh (cache AC-1) → image-artist đếm ĐÚNG 1 tranh, không thổi phồng theo số cảnh", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-dedupe-"));
++    const track = new Tracker(9);
++    const { recorder, handleOf } = fakeRecorder();
++    const sharedArt = fakeArt({ synthetic: true, model: "grok-2-image" });
++    const twoArtScenes: Shot[] = [
++      { kind: "art", from: 0, to: 0, start: 0, end: 5, camera: "hold", sfx: [], artQuery: "Tây Sơn" },
++      { kind: "art", from: 1, to: 1, start: 5, end: 10, camera: "hold", sfx: [], artQuery: "Tây Sơn" },
++    ];
++    vi.mocked(scenesToShots).mockReturnValueOnce(twoArtScenes);
++    const r: SceneRenderers = {
++      terrain: vi.fn(async () => true),
++      map: vi.fn(async () => {}),
++      card: vi.fn(async () => {}),
++      art: vi.fn(async () => {}),
++      findArt: vi.fn(async () => []),
++      // Hai cảnh cùng artQuery → thực tế `realRenderers` dùng chung 1 file (AC-1); giả lập đúng kết quả đó
++      // bằng renderers override (test này không cần ffmpeg/Commons/Codex thật của realRenderers).
++      drawArt: vi.fn(async () => sharedArt),
++    };
++    const logSpy = vi.spyOn(console, "log");
++    await buildHistoryVideo({ videoId: 9, chapter: historyChapter, dir, track, recorder, renderers: r });
++    expect(handleOf("image-artist")!.done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("Vẽ 1 tranh (grok-2-image 1)") }));
++    expect(logSpy.mock.calls.flat().join("\n")).toMatch(/tranh duy nhất: 1/);
++    logSpy.mockRestore();
++  }, 20_000);
++
+   it("lỗi khi dựng cảnh (renderer hỏng) → job vai đang chạy (archivist, image-artist) ghi fail, lỗi vẫn ném lên trên", async () => {
+     const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-fail-"));
+     const track = new Tracker(2);
+diff --git a/pipeline/history-render.ts b/pipeline/history-render.ts
+index e532477..d2ee42d 100644
+--- a/pipeline/history-render.ts
++++ b/pipeline/history-render.ts
+@@ -37,7 +37,8 @@ import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainEngines,
+ import { ensureSprite, spriteDataUri } from "./sprites";
+ import { Tracker } from "./progress";
+ import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
+-import { artCacheKey, memoByKey, uniqueArtCount, type ArtCacheJob } from "./history-art-cache";
++import { artCacheKey, lockStillArtGroups, memoByKey, uniqueArtCount, uniqueArtImages, type ArtCacheJob } from "./history-art-cache";
++import { readArtCache, writeArtCache } from "./history-art-sidecar";
+ 
+ // Chọn cách dựng một cảnh (tự lùi cấp khi thiếu dữ liệu) chuyển sang `./history-scene` (vượt ngưỡng 400 dòng
+ // khi thêm vòng sửa QC Task 11) — re-export lại để giữ nguyên đường import cũ (`from "./history-render"`).
+@@ -164,22 +165,32 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
+   // ảnh RIÊNG dù hàng chục cảnh liên tiếp tả cùng một nhân vật/bối cảnh → ~333 ảnh AI/video, đốt token kinh
+   // khủng; chủ kênh chốt 6/12/2026 "ít ảnh, ảnh đẹp" (HISTORY-FEWER-IMAGES AC-1). `memoByKey` cho hai cảnh cùng
+   // khoá chạy song song trong `pool` (history-render.ts) chờ chung một lần gọi; lỗi thì xoá khoá để cảnh khác
+-  // hoặc lượt dựng kế tiếp thử lại thật.
++  // hoặc lượt dựng kế tiếp thử lại thật. `readArtCache`/`writeArtCache` (review vòng 1, C3): `memoByKey` chỉ
++  // nhớ trong MỘT process — lượt multipass khác process phải đọc lại sidecar trên đĩa trước khi tìm/vẽ, kẻo
++  // vẽ/tìm ảnh MỚI đè lên file cũ mà cảnh đã dựng ở lượt trước (cùng khoá) đang dùng.
+   const artDirFor = (key: string) => path.join(setup.dir, "art", key);
+   const findArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+     const dir = artDirFor(key);
+     await mkdir(dir, { recursive: true });
+-    return pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 });
++    const cached = await readArtCache(dir);
++    if (cached) return cached;
++    const images = await pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 });
++    await writeArtCache(dir, images);
++    return images;
+   });
+   const drawArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+     const dir = artDirFor(key);
+     await mkdir(dir, { recursive: true });
++    const cached = await readArtCache(dir);
++    if (cached?.[0]) return cached[0];
+     const { drawImage } = await import("./images");
+     const file = path.join(dir, "art-ai.jpg");
+     const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
+     // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
+     const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
+-    return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
++    const image: ArtImage = { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
++    await writeArtCache(dir, [image]);
++    return image;
+   });
+   return {
+     terrain,
+@@ -353,7 +364,9 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
+   // "tranh duy nhất" (AC-4 HISTORY-FEWER-IMAGES): nhiều cảnh tranh dùng CHUNG một file (cùng khoá nội dung,
+   // xem `history-art-cache.ts`) chỉ tính 1 — số này mới đúng là số ảnh AI/Commons thật sự tốn công tìm/vẽ.
+   log(`⏱ Dựng ${finished.length}/${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút${byKind ? ` — ${byKind}` : ""} · tranh duy nhất: ${uniqueArtCount(images)}`);
+-  const artStats = artBreakdown(images);
++  // Review vòng 1 minor-a: artBreakdown trước đây đếm theo CẢNH — nhiều cảnh dùng chung một file (cùng khoá,
++  // AC-1) sẽ thổi phồng "Vẽ N tranh" so với số lần thật sự tốn công tìm/vẽ.
++  const artStats = artBreakdown(uniqueArtImages(images));
+   const commonsSummary = `${artStats.commonsCount} tranh Commons`;
+   const aiSummary = `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`;
+   // Hết ngân sách giữa chừng (AC-1): KHÔNG phải lỗi — đã cất đủ cảnh đã dựng xong (readSceneResult lượt sau đọc
+@@ -462,6 +475,11 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
+   const { edl: edited, baseline, directorShots } = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
+   const crew = { channel: "lich-su" as const, recorder, ctx };
+   let edl = await refineEdlForRetention({ ...crew, edl: edited, script: chapter.content, shots: directorShots, cues: narration.cues, seconds: narration.seconds });
++  // Review vòng 1 AC-2: `styleOverrideFor` lấy camera cảnh "art" từ EDL (Film Editor AI chọn riêng cho TỪNG
++  // shot), không từ `shot.camera` — ép máy quay đứng yên ở `splitLong` (storyboard.ts) chỉ thắng khi EDL AI
++  // hỏng. Phải ép lại Ở ĐÚNG edl này (sau Film Editor + giữ chân, TRƯỚC khi dựng) mới chặn được AI cho các
++  // phần của cùng một tranh zoom/lia riêng từng phần.
++  edl = lockStillArtGroups({ edl, shots });
+   track.start("images", { long: shots.length });
+ 
+   const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };
+diff --git a/src/lib/crew/edl.ts b/src/lib/crew/edl.ts
+index 9bb1b8b..d0caf10 100644
+--- a/src/lib/crew/edl.ts
++++ b/src/lib/crew/edl.ts
+@@ -126,7 +126,10 @@ function toHistoryShot(shot: DirectorShot, sourceIndex: number): HistoryShot {
+   };
+ }
+ 
+-const CAMERA_ZOOM_HOLD: EdlShot["camera"] = { move: "hold", zoomFrom: 1.0, zoomTo: 1.02 };
++/** Máy quay đứng yên chuẩn kênh lịch sử — export để `pipeline/history-art-cache.ts` ép lại camera của các phần
++ * render cùng một tranh (AC-2 review vòng 1 HISTORY-FEWER-IMAGES: `styleOverrideFor` lấy camera từ EDL, không
++ * phải từ `shot.camera`, nên phải ép đúng ở tầng EDL mới có hiệu lực thật). */
++export const CAMERA_ZOOM_HOLD: EdlShot["camera"] = { move: "hold", zoomFrom: 1.0, zoomTo: 1.02 };
+ const CAMERA_ZOOM_PUSH: EdlShot["camera"] = { move: "push_in", zoomFrom: 1.03, zoomTo: 1.12 };
+ const CAMERA_ZOOM_PAN: EdlShot["camera"] = { move: "pan_right", zoomFrom: 1.12, zoomTo: 1.12 };
+ 
+diff --git a/src/lib/story/storyboard.test.ts b/src/lib/story/storyboard.test.ts
+index 6073541..2bf1b9d 100644
+--- a/src/lib/story/storyboard.test.ts
++++ b/src/lib/story/storyboard.test.ts
+@@ -61,10 +61,10 @@ describe("AC-2 (6/12/2026, chủ kênh chê zoom/rung): cảnh tranh dài bị c
+     for (const s of shots) expect(s.camera).toBe("hold");
+   });
+ 
+-  it("cảnh tranh dài, đạo diễn chọn 'pan' (lia) → MỌI phần giữ 'pan' cùng hướng, không đổi kiểu giữa các phần", () => {
++  it("review vòng 1: cảnh tranh dài, đạo diễn chọn 'pan' (lia) → MỌI phần vẫn đổi về 'hold' (pan_right dùng x=on/frames, on đếm lại từ 0 ở mỗi scene.mp4 riêng → giữ 'pan' cho mọi phần sẽ lia hết khung rồi giật về mép trái ở đầu mỗi phần, đúng thứ rung chủ kênh chê)", () => {
+     const shots = scenesToShots([scene({ kind: "art", from: 0, to: 19, camera: "pan", artQuery: "voi chiến" })], cues(20), 20);
+     expect(shots.length).toBeGreaterThan(1);
+-    for (const s of shots) expect(s.camera).toBe("pan");
++    for (const s of shots) expect(s.camera).toBe("hold");
+   });
+ 
+   it("cảnh KHÔNG phải 'art' (map) dài bị chia → giữ máy quay gốc như cũ (không bị ép về hold)", () => {
+diff --git a/src/lib/story/storyboard.ts b/src/lib/story/storyboard.ts
+index e41821c..6ada250 100644
+--- a/src/lib/story/storyboard.ts
++++ b/src/lib/story/storyboard.ts
+@@ -89,7 +89,7 @@ Bốn loại cảnh:
+ - "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh, phủ 4–8 câu cùng một chủ thể. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
+   "artPrompt" BẮT BUỘC: (1) nêu đúng CHỦ THỂ của câu (câu nói voi giẫm → phải có voi chiến; câu nói qua sông → phải có sông/thuyền; câu nói đồn luỹ → phải có đồn); (2) nêu rõ dân tộc/phe và thời đại của người trong tranh theo ĐỀ TÀI (vd "Tây Sơn soldiers in brown tunics and conical hats", "Qing dynasty soldiers in red-trimmed jackets and queue hair") — TUYỆT ĐỐI không để mặc định trang phục châu Âu (mũ morion, mũ lông vũ, giáp ngực châu Âu) trừ khi đề tài là châu Âu.
+ Địa danh trong "places"/"route"/"battles" ghi TÊN TIẾNG VIỆT KÈM TỈNH/NƯỚC để tra toạ độ ("Tam Điệp, Ninh Bình", "Waterloo, Bỉ").
+-"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh tĩnh và cảnh thẻ chữ dùng "hold" hoặc "push".
++"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh "art" và "card" (đứng yên trên một ảnh/giấy, không có hành động) dùng "hold"; "push"/"pan" chỉ hợp cảnh có chuyển động thật trong khung ("map"/"terrain").
+ "sfx": chỉ đặt ở cảnh CÓ đánh nhau hoặc hành quân — "drum" (trống trận), "shout" (tiếng hô), "horn" (tù và), "fire", "water". Cảnh bối cảnh để mảng rỗng.`,
+   };
+ }
+@@ -136,13 +136,14 @@ export function sentenceTimes(cues: Cue[], seconds: number): { start: number; en
+ 
+ /**
+  * Máy quay cho MỌI phần của một cảnh tranh dài bị chia (AC-2, chủ kênh chê zoom/rung nghiệp dư — 6/12/2026):
+- * giữ "pan" (lia) nếu đạo diễn đã chọn lia máy cho cảnh gốc — đứng yên không có khái niệm hướng nên không có
+- * gì để "giữ cùng hướng" ngoài chính kiểu lia đó; còn lại (kể cả "push" vốn là đẩy ống kính/zoom) đổi về
+- * "hold" đứng yên. KHÔNG xoay vòng, KHÔNG đổi kiểu giữa các phần — một tranh đứng 20–40 giây mà camera cứ đổi
+- * kiểu/zoom liên tục nhìn giật, nghiệp dư hơn hẳn đứng yên.
++ * luôn "hold" đứng yên, kể cả khi đạo diễn chọn "pan" cho cảnh gốc. Review vòng 1: `pan_right` tính `x` theo
++ * `on/frames` (`cameraFilter`, scene-grade.ts) — `on` đếm lại từ 0 ở MỖI file mp4 render riêng của từng phần
++ * (`sceneArtifactPaths`), nên "giữ pan cho mọi phần" lại lia hết bề ngang ảnh rồi GIẬT VỀ MÉP TRÁI ở đầu mỗi
++ * phần kế — đúng thứ rung/giật chủ kênh chê, không phải "lia chậm cùng hướng". Chỉ "hold" mới liền mạch thật
++ * giữa các phần (không có chuyển động để giật lại).
+  */
+-function stillCameraFor(camera: Shot["camera"]): Shot["camera"] {
+-  return camera === "pan" ? "pan" : "hold";
++function stillCameraFor(): Shot["camera"] {
++  return "hold";
+ }
+ 
+ /** Chia một shot quá dài thành các phần ≤ SCENE_MAX_SECONDS, cắt đều; cảnh tranh ("art") bị chia thì MỌI phần
+@@ -152,7 +153,7 @@ function splitLong(shot: Shot): Shot[] {
+   if (length <= SCENE_MAX_SECONDS) return [shot];
+   const parts = Math.ceil(length / SCENE_MAX_SECONDS);
+   const each = length / parts;
+-  const camera = shot.kind === "art" ? stillCameraFor(shot.camera) : shot.camera;
++  const camera = shot.kind === "art" ? stillCameraFor() : shot.camera;
+   return Array.from({ length: parts }, (_, i) => ({ ...shot, start: shot.start + each * i, end: shot.start + each * (i + 1), camera }));
+ }
+ 

@@ -1,7 +1,67 @@
 # Báo cáo HISTORY-FEWER-IMAGES
 
 Branch: `feat-HISTORY-FEWER-IMAGES` · worktree: `C:/Users/admin/ma-ton-studio-feat-HISTORY-FEWER-IMAGES`
-Design brief: `.devkit/design/HISTORY-FEWER-IMAGES.md` (AC-2 đã sửa trong lúc build theo yêu cầu đổi của chủ kênh — xem mục "Đổi AC-2 giữa lúc build" dưới đây).
+Design brief: `.devkit/design/HISTORY-FEWER-IMAGES.md` (AC-2 đã sửa trong lúc build theo yêu cầu đổi của chủ kênh, rồi sửa tiếp ở review vòng 1 — xem mục "Đổi AC-2 giữa lúc build" và "Vòng sửa review 1" dưới đây).
+
+## Vòng sửa review 1 (verdict: blocked → sửa 3 major + 4 minor)
+
+Review evidence: `.devkit/reviews/HISTORY-FEWER-IMAGES.md`. Diff đầy đủ của vòng sửa: `.devkit/reports/review-fewer-images-fix1.diff`. Commit: xem cuối báo cáo.
+
+**Major 1 — AC-2 không có hiệu lực ở chỗ quyết camera THẬT (`pipeline/scene-grade.ts:87 styleOverrideFor`).**
+`styleOverrideFor` luôn lấy camera cảnh "art" từ `Edl` (Film Editor AI chọn riêng cho từng shot), không từ `shot.camera` — sửa ở `splitLong` (storyboard.ts) chỉ có hiệu lực khi Film Editor hỏng (dùng `defaultEdl`). Sửa: thêm `lockStillArtGroups({ edl, shots })` (`pipeline/history-art-cache.ts`, mới) — ép camera `hold` (hằng `CAMERA_ZOOM_HOLD`, export mới từ `src/lib/crew/edl.ts`) VÀ chuyển cảnh cắt thẳng (`type: "cut"`) cho mọi shot thuộc một nhóm ≥2 shot liên tiếp cùng khoá `artCacheKey` — bất kể AI Film Editor chọn gì. Gọi ngay sau `refineEdlForRetention`, TRƯỚC `renderAllScenes` (`pipeline/history-render.ts`), nên `styles = styleOverridesFor(edl, ...)` đọc đúng camera đã ép; `edl.json` ghi ra đĩa cũng phản ánh đúng (AC-5, Analyst đọc lại không lệch với video thật). Phần ĐẦU mỗi nhóm giữ camera/chuyển cảnh AI chọn (cách VÀO một tranh mới không đổi) — chỉ phần SAU cùng khoá bị ép. Test ở MỨC FILTER FFMPEG THẬT (không chỉ so chuỗi `camera.move`): `pipeline/history-art-cache.test.ts` dựng `Edl` giả lập Film Editor AI cho 4 phần của một tranh 4 camera khác nhau, chạy qua `cameraFilter` (scene-grade.ts) thật, assert cả 4 filter string GIỐNG NHAU và không chứa `on/` (biểu thức pan).
+- Zoom nhẹ (≤1.05) cho cảnh tranh NÓI CHUNG (không riêng phần bị chia) — reviewer gợi ý "nếu có chỗ hợp lý, nếu đụng sâu thì ghi báo cáo": ĐÃ ĐÁNH GIÁ, KHÔNG LÀM. `CHANNEL_STYLE["lich-su"].maxZoom` (1.12) và `CAMERA_ZOOM_PUSH`/`CAMERA_ZOOM_PAN` (`src/lib/crew/edl.ts`) là hằng số CHUNG cho mọi cảnh "art" (cả cảnh KHÔNG bị `splitLong` chia) và được nhiều test khác (`edl.test.ts`, `channel-style` liên quan, `history-transitions.test.ts`) assert đúng giá trị hiện tại — đụng sâu, ngoài phạm vi 3 major được giao, để task riêng nếu chủ kênh muốn bỏ hẳn zoom cho MỌI cảnh tranh.
+
+**Major 2 — `pan` bị giật về mép trái mỗi phần (`storyboard.ts:144`, `on` reset mỗi `scene.mp4`).**
+Sửa `stillCameraFor` (storyboard.ts): bỏ nhánh giữ "pan" của AC-2 bản trước — MỌI phần của cảnh tranh bị chia giờ LUÔN "hold", không còn ngoại lệ. Cập nhật test `storyboard.test.ts` (test "pan" đổi kỳ vọng từ "giữ pan" sang "đổi về hold", kèm giải thích `x='(iw-iw/zoom)*on/frames'` reset `on` mỗi file). `lockStillArtGroups` (Major 1) cũng ép "hold" tuyệt đối, không còn khái niệm "giữ pan" ở tầng EDL nữa — nhất quán hai tầng.
+
+**Major 3 — cache chỉ sống 1 process, lượt sau vẽ đè `art/<khoá>/art-ai.jpg` (`history-render.ts:174`).**
+Thêm `pipeline/history-art-sidecar.ts` (mới): `readArtCache(artDir)`/`writeArtCache(artDir, images)` — sidecar JSON `art.json` cạnh file ảnh trong `art/<khoá>/`, cùng nguyên tắc `readSceneResult` (history-scene-store.ts: JSON hỏng/thiếu field/file ảnh không còn tồn tại → coi như chưa có, KHÔNG ném). `findArtCached`/`drawArtCached` (`realRenderers`, history-render.ts) đọc sidecar TRƯỚC khi gọi `pickArtwork`/`drawImage` thật; ghi sidecar NGAY SAU khi thành công. Lỗi (Commons/AI sập, transient) ném TRƯỚC dòng ghi sidecar → không bị cất, lượt sau vẫn thử lại thật — đúng yêu cầu "cảnh transientFailure thì KHÔNG ghi sidecar". Áp CHUNG cho cả Commons (`findArtCached`) và AI vẽ (`drawArtCached`) vì cả hai dùng chung thư mục/khoá — sidecar chứa "kết quả cuối cùng cho khoá này" bất kể do Commons tìm ra hay AI vẽ ra, nên lần đọc sau không cần phân biệt nguồn. Test: `pipeline/history-art-sidecar.test.ts` (đọc/ghi/JSON hỏng/thiếu field/file đã xoá) + `pipeline/history-render.test.ts` (mô phỏng "lượt 2 là process mới" bằng cách gọi `realRenderers` lần thứ hai với `recorder`/`ctx` mới nhưng CÙNG `dir` video — xác nhận `drawImage` KHÔNG bị gọi lại, ảnh trả về giống lượt 1).
+- Vòng sửa QC (minor-b dưới) đã tự đúng vì không cần sửa gì thêm (xem minor-b).
+
+**Minor (a) — `artBreakdown` đếm theo CẢNH, thổi phồng "Vẽ N tranh".**
+Thêm `uniqueArtImages` (`pipeline/history-art-cache.ts`, dedupe theo `file`, KHÔNG dùng `dedupeArtImages` có sẵn trong `history-meta.ts` vì hàm đó dedupe theo `title|url` — mọi ảnh AI vẽ đều có cùng `title:"Minh họa", url:""` nên sẽ gộp sai các ảnh AI KHÁC NHAU thành 1). `renderAllScenes` (history-render.ts) giờ gọi `artBreakdown(uniqueArtImages(images))`. Test: `pipeline/history-render.test.ts` — 2 cảnh "art" dùng chung 1 file (renderers override trả cùng `ArtImage`) → `image-artist` ghi "Vẽ 1 tranh", không phải "Vẽ 2 tranh"; `uniqueArtImages` cũng có unit test riêng trong `history-art-cache.test.ts`.
+
+**Minor (b) — vòng sửa QC (`history-revision.ts:263 makeHistoryRedraw`) phải bỏ qua cache, vẽ lại thật.**
+ĐÃ KIỂM, KHÔNG CẦN SỬA: `makeHistoryRedraw` gọi `renderers.drawArt({ shot: noted, ... })` với `noted.artPrompt` đã nối thêm `" (QC AI: <note>)"` — text này LUÔN KHÁC `artPrompt` gốc, nên `artCacheKey(noted)` (sha1 của artQuery+artPrompt) LUÔN LÀ KHOÁ KHÁC khoá gốc. `drawArtCached`/sidecar của khoá MỚI này chưa từng tồn tại (thư mục `art/<khoá-mới>/` chưa có) nên sẽ luôn vẽ lại thật, không đọc trúng cache/sidecar của khoá gốc. Không có đường nào để vòng sửa QC vô tình dùng lại ảnh cũ.
+
+**Minor (c) — `storyboard.ts:92` prompt vẫn mời "push" cho cảnh tĩnh.**
+Sửa dòng mô tả `"camera"` trong `storyboardPrompt`: đổi "cảnh tĩnh và cảnh thẻ chữ dùng hold hoặc push" → "art"/"card" (đứng yên, không có hành động) dùng "hold"; "push"/"pan" chỉ hợp cảnh có chuyển động thật ("map"/"terrain").
+
+**Minor (d) — tham số `dir` thừa trong `SceneRenderers.findArt`/`drawArt` (`history-scene.ts:16-17`).**
+GHI BÁO CÁO, KHÔNG SỬA: `realRenderers.findArt`/`drawArt` giờ bỏ qua `dir` (dùng `art/<khoá>/` thay vì thư mục cảnh), nhưng kiểu `SceneRenderers` (history-scene.ts) vẫn đòi `dir` vì `pickSceneRenderer`/`artFor`/`findArtOrTransient` (cùng file) và TOÀN BỘ test renderers override trong `history-render.test.ts` (~15 chỗ) vẫn truyền `dir: sceneDir` qua tham số này theo đúng hợp đồng chung — xoá `dir` khỏi type sẽ phải sửa cả `history-scene.ts` (artFor/findArtOrTransient) và mọi call site/test renderers override, rủi ro/phạm vi vượt quá 1 vòng sửa review. Để task riêng nếu muốn dọn.
+
+### Test/kiểm lại sau vòng sửa 1
+
+```
+node node_modules/vitest/vitest.mjs run pipeline/ src/lib/story/
+  → 120 file, 1225 test — 1224/1225 pass; 1 fail KHÔNG LIÊN QUAN diff này: pipeline/life-revision.test.ts
+    ("makeLifeRerender ... ghép ffmpeg thật") lỗi `EBUSY: resource busy or locked, unlink round0-voice.wav` —
+    đua file tạm Windows khi nhiều worker vitest chạy song song; chạy riêng file đó PASS cả 20 test
+    (`node node_modules/vitest/vitest.mjs run pipeline/life-revision.test.ts` → 20 passed), xác nhận flaky môi
+    trường Windows, không phải do diff (file này không nằm trong Scope, không đụng `pipeline/life-revision.ts`).
+
+npx tsc --noEmit -p .
+  → 0 lỗi
+
+npx eslint pipeline/history-art-cache.ts pipeline/history-art-cache.test.ts pipeline/history-art-sidecar.ts \
+  pipeline/history-art-sidecar.test.ts pipeline/history-render.ts pipeline/history-render.test.ts \
+  pipeline/history-scene-store.ts src/lib/crew/edl.ts src/lib/story/storyboard.ts src/lib/story/storyboard.test.ts
+  → (không output = sạch)
+```
+
+clean-scan.sh --branch (sau khi đổi tên `edlWithAiCameraPerShot` → `fakeFilmEditorEdl` vì NAME-WITH cảnh báo):
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ acbd8e4 (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
+
+---
+
+## Báo cáo build ban đầu (trước review)
 
 ## Tóm tắt
 

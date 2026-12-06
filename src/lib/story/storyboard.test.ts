@@ -61,10 +61,10 @@ describe("AC-2 (6/12/2026, chủ kênh chê zoom/rung): cảnh tranh dài bị c
     for (const s of shots) expect(s.camera).toBe("hold");
   });
 
-  it("cảnh tranh dài, đạo diễn chọn 'pan' (lia) → MỌI phần giữ 'pan' cùng hướng, không đổi kiểu giữa các phần", () => {
+  it("review vòng 1: cảnh tranh dài, đạo diễn chọn 'pan' (lia) → MỌI phần vẫn đổi về 'hold' (pan_right dùng x=on/frames, on đếm lại từ 0 ở mỗi scene.mp4 riêng → giữ 'pan' cho mọi phần sẽ lia hết khung rồi giật về mép trái ở đầu mỗi phần, đúng thứ rung chủ kênh chê)", () => {
     const shots = scenesToShots([scene({ kind: "art", from: 0, to: 19, camera: "pan", artQuery: "voi chiến" })], cues(20), 20);
     expect(shots.length).toBeGreaterThan(1);
-    for (const s of shots) expect(s.camera).toBe("pan");
+    for (const s of shots) expect(s.camera).toBe("hold");
   });
 
   it("cảnh KHÔNG phải 'art' (map) dài bị chia → giữ máy quay gốc như cũ (không bị ép về hold)", () => {

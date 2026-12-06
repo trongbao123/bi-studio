@@ -89,7 +89,7 @@ Bốn loại cảnh:
 - "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh, phủ 4–8 câu cùng một chủ thể. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
   "artPrompt" BẮT BUỘC: (1) nêu đúng CHỦ THỂ của câu (câu nói voi giẫm → phải có voi chiến; câu nói qua sông → phải có sông/thuyền; câu nói đồn luỹ → phải có đồn); (2) nêu rõ dân tộc/phe và thời đại của người trong tranh theo ĐỀ TÀI (vd "Tây Sơn soldiers in brown tunics and conical hats", "Qing dynasty soldiers in red-trimmed jackets and queue hair") — TUYỆT ĐỐI không để mặc định trang phục châu Âu (mũ morion, mũ lông vũ, giáp ngực châu Âu) trừ khi đề tài là châu Âu.
 Địa danh trong "places"/"route"/"battles" ghi TÊN TIẾNG VIỆT KÈM TỈNH/NƯỚC để tra toạ độ ("Tam Điệp, Ninh Bình", "Waterloo, Bỉ").
-"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh tĩnh và cảnh thẻ chữ dùng "hold" hoặc "push".
+"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh "art" và "card" (đứng yên trên một ảnh/giấy, không có hành động) dùng "hold"; "push"/"pan" chỉ hợp cảnh có chuyển động thật trong khung ("map"/"terrain").
 "sfx": chỉ đặt ở cảnh CÓ đánh nhau hoặc hành quân — "drum" (trống trận), "shout" (tiếng hô), "horn" (tù và), "fire", "water". Cảnh bối cảnh để mảng rỗng.`,
   };
 }
@@ -136,13 +136,14 @@ export function sentenceTimes(cues: Cue[], seconds: number): { start: number; en
 
 /**
  * Máy quay cho MỌI phần của một cảnh tranh dài bị chia (AC-2, chủ kênh chê zoom/rung nghiệp dư — 6/12/2026):
- * giữ "pan" (lia) nếu đạo diễn đã chọn lia máy cho cảnh gốc — đứng yên không có khái niệm hướng nên không có
- * gì để "giữ cùng hướng" ngoài chính kiểu lia đó; còn lại (kể cả "push" vốn là đẩy ống kính/zoom) đổi về
- * "hold" đứng yên. KHÔNG xoay vòng, KHÔNG đổi kiểu giữa các phần — một tranh đứng 20–40 giây mà camera cứ đổi
- * kiểu/zoom liên tục nhìn giật, nghiệp dư hơn hẳn đứng yên.
+ * luôn "hold" đứng yên, kể cả khi đạo diễn chọn "pan" cho cảnh gốc. Review vòng 1: `pan_right` tính `x` theo
+ * `on/frames` (`cameraFilter`, scene-grade.ts) — `on` đếm lại từ 0 ở MỖI file mp4 render riêng của từng phần
+ * (`sceneArtifactPaths`), nên "giữ pan cho mọi phần" lại lia hết bề ngang ảnh rồi GIẬT VỀ MÉP TRÁI ở đầu mỗi
+ * phần kế — đúng thứ rung/giật chủ kênh chê, không phải "lia chậm cùng hướng". Chỉ "hold" mới liền mạch thật
+ * giữa các phần (không có chuyển động để giật lại).
  */
-function stillCameraFor(camera: Shot["camera"]): Shot["camera"] {
-  return camera === "pan" ? "pan" : "hold";
+function stillCameraFor(): Shot["camera"] {
+  return "hold";
 }
 
 /** Chia một shot quá dài thành các phần ≤ SCENE_MAX_SECONDS, cắt đều; cảnh tranh ("art") bị chia thì MỌI phần
@@ -152,7 +153,7 @@ function splitLong(shot: Shot): Shot[] {
   if (length <= SCENE_MAX_SECONDS) return [shot];
   const parts = Math.ceil(length / SCENE_MAX_SECONDS);
   const each = length / parts;
-  const camera = shot.kind === "art" ? stillCameraFor(shot.camera) : shot.camera;
+  const camera = shot.kind === "art" ? stillCameraFor() : shot.camera;
   return Array.from({ length: parts }, (_, i) => ({ ...shot, start: shot.start + each * i, end: shot.start + each * (i + 1), camera }));
 }
 

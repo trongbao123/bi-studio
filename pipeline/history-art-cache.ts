@@ -4,6 +4,7 @@
 // HISTORY-FEWER-IMAGES §1 AC-1). Tách khỏi `history-render.ts` (đã sát ngưỡng 400 dòng) vì phần này là module
 // THUẦN, test được không cần ffmpeg/Commons/Codex thật.
 import { createHash } from "node:crypto";
+import { CAMERA_ZOOM_HOLD, type Edl } from "@/lib/crew/edl";
 import type { Shot } from "@/lib/story/storyboard";
 
 /** Đủ dài để không đụng độ giữa vài trăm khoá/video, ngắn để đọc được trong tên thư mục/log. */
@@ -45,7 +46,55 @@ export function memoByKey<T extends KeyedJob, R>(fn: (job: T) => Promise<R>): (j
   };
 }
 
+/** Ảnh tranh KHÔNG trùng FILE, giữ ảnh gặp TRƯỚC — nhiều cảnh dùng chung một file (cùng khoá, AC-1) chỉ còn
+ * 1 bản ghi, cho thống kê "đã tìm/vẽ bao nhiêu tranh" (vd `artBreakdown` của crew_jobs image-artist/archivist,
+ * review vòng 1 minor-a: trước đây đếm theo CẢNH nên thổi phồng số tranh thật sự tốn công tìm/vẽ). */
+export function uniqueArtImages<T extends { file: string }>(images: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return images.filter((image) => {
+    if (seen.has(image.file)) return false;
+    seen.add(image.file);
+    return true;
+  });
+}
+
 /** Số ảnh tranh KHÁC NHAU thật sự dùng trong video — nhiều cảnh dùng chung một file (cùng khoá) chỉ tính 1 lần (AC-4). */
 export function uniqueArtCount(images: readonly { file: string }[]): number {
-  return new Set(images.map((image) => image.file)).size;
+  return uniqueArtImages(images).length;
+}
+
+/** Khoá nội dung tranh của shot ở chỉ số `index`, hoặc `null` khi không phải cảnh "art" — dùng để nhận ra các
+ * phần render LIÊN TIẾP của CÙNG một tranh (do `splitLong` chia). */
+function artKeyAt(shots: readonly Shot[], index: number): string | null {
+  const shot = shots[index];
+  return shot?.kind === "art" ? artCacheKey(shot) : null;
+}
+
+/** Input của `lockStillArtGroups` — `edl` đã qua Film Editor/giữ chân, `shots` là danh sách Shot RENDER THỜI
+ * GIAN THỰC (cùng chỉ số với `edl.shots`, xem `shotIdOf`) để biết shot nào thuộc cảnh "art" và khoá nội dung gì. */
+export type LockStillArtGroupsInput = { edl: Edl; shots: readonly Shot[] };
+
+/**
+ * Ép camera đứng yên + chuyển cảnh cắt cứng cho các phần render LIÊN TIẾP của CÙNG một tranh (review vòng 1
+ * HISTORY-FEWER-IMAGES AC-2): `styleOverrideFor` (scene-grade.ts) lấy camera của cảnh "art" từ EDL Film Editor
+ * (AI chọn push_in/pan_right độc lập cho từng shot), KHÔNG từ `shot.camera` — nên ép máy quay ở `splitLong`
+ * (storyboard.ts) chỉ có hiệu lực khi EDL AI hỏng, không chặn được AI cho phần 2/3 của một tranh 20–40s zoom/
+ * lia riêng. Phải ép lại Ở ĐÚNG `Edl` (sau khi Film Editor chạy, trước khi dựng) mới chắc chắn có hiệu lực.
+ * Phần ĐẦU của mỗi nhóm giữ máy quay/chuyển cảnh AI đã chọn (cách VÀO một tranh mới không đổi); chỉ các phần
+ * SAU cùng khoá mới bị ép — camera đứng yên và chuyển cảnh GIỮA chúng cắt thẳng, không ink/smoke/dip_black.
+ */
+export function lockStillArtGroups({ edl, shots }: LockStillArtGroupsInput): Edl {
+  const shotsPatched = edl.shots.map((edlShot, index) => {
+    const key = artKeyAt(shots, index);
+    if (key === null) return edlShot;
+    const inGroup = key === artKeyAt(shots, index - 1) || key === artKeyAt(shots, index + 1);
+    if (!inGroup) return edlShot;
+    const continuesPreviousPart = key === artKeyAt(shots, index - 1);
+    return {
+      ...edlShot,
+      camera: CAMERA_ZOOM_HOLD,
+      transitionIn: continuesPreviousPart ? { ...edlShot.transitionIn, type: "cut" as const } : edlShot.transitionIn,
+    };
+  });
+  return { ...edl, shots: shotsPatched };
 }
