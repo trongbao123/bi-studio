@@ -55,10 +55,34 @@ Symbol mới: `sceneArtifactPaths(dir, index)` (đường dẫn mp4/json của c
 - pipeline/history-render.test.ts
 - pipeline/history-script.ts
 - .github/workflows/render.yml
+- pipeline/history-dispatch.ts
+- pipeline/history-dispatch.test.ts
+- pipeline/history-scene.ts
+- pipeline/history-meta.ts
+- pipeline/history-revision.ts
+- pipeline/history-script.test.ts
+- pipeline/daily.ts
+- pipeline/scene-art.ts
+- pipeline/scene-art.test.ts
+- pipeline/crew/director-shots.ts
+- pipeline/crew/pre-render.ts
+- src/lib/story/geocode.ts
+- src/lib/story/geocode.test.ts
 
 File mới:
 - pipeline/history-scene-store.ts — hợp đồng "cảnh đã dựng" (đường dẫn, metadata, kiểm dùng lại, ngân sách thời gian); không gộp vào history-render.ts vì file đó đã dài và phần này phải test được không cần ffmpeg
-- pipeline/history-scene-store.test.ts — test cho module trên; quy ước test cạnh file
+- pipeline/history-scene-store.test.ts — test hợp đồng cảnh đã dựng và ngân sách thời gian; không gộp vào history-render.test.ts vì module store test được không cần ffmpeg
+- pipeline/history-dispatch.ts — đẩy lượt dựng kế tiếp (dispatchHistoryAuto) thành module nhẹ; không gộp vào history-render.ts vì daily.ts/history-script.ts không được kéo cả graph render nặng (review vòng 2)
+- pipeline/history-dispatch.test.ts — test đẩy lượt kế; không gộp vào daily.test.ts vì test theo module được test
+- .devkit/design/HISTORY-MULTIPASS.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
+- .devkit/reports/history-multipass.md — báo cáo builder từng vòng sửa; không gộp vào brief vì brief là hợp đồng, report là nhật ký
+- .devkit/reports/review-multipass.diff — diff gửi review vòng 0; không gộp vào report vì reviewer đọc diff nguyên bản
+- .devkit/reports/review-multipass-fix1.diff — diff sửa vòng 1 gửi re-review; không gộp vào report vì reviewer đọc diff nguyên bản
+- .devkit/reports/review-multipass-fix2.diff — diff sửa vòng 2 gửi re-review; không gộp vào report vì reviewer đọc diff nguyên bản
+- .devkit/reports/review-multipass-fix3.diff — diff sửa vòng 3 gửi re-review; không gộp vào report vì reviewer đọc diff nguyên bản
+- .devkit/failures/HISTORY-MULTIPASS.log — nhật ký lần verify fail do verify.sh tự ghi; không gộp vào report vì do công cụ sinh
+
+Ngoài scope ban đầu (do review vòng 1-2 yêu cầu): tách module nhẹ để daily không kéo graph render; geocode phân biệt lỗi tạm thời; history-meta tải lại ảnh Commons cho thumbnail khi job hoàn tất khác job đã dựng.
 
 Non-goals: kênh chuyện đời; đổi cách vẽ ảnh (Z-Image/Grok/Codex); đổi số cảnh của đạo diễn; đổi QC hay vòng sửa.
 
@@ -68,4 +92,5 @@ Non-goals: kênh chuyện đời; đổi cách vẽ ảnh (Z-Image/Grok/Codex); 
 - Trust boundary: `scene.json` là file trên đĩa runner do chính pipeline ghi — vẫn phải parse phòng thủ (hỏng → dựng lại cảnh đó, không ném).
 - Failure mode: hết ngân sách giữa chừng → exit 0, video `queued`, đẩy lượt kế; cache không khôi phục được → dựng lại từ đầu (như hôm nay, không tệ hơn); cảnh mp4 còn dở (job bị kill) → `validVideo` phải loại (kiểm kích thước + ffprobe đọc được thời lượng), không được dùng file hỏng.
 - Test strategy: AC-1 `outOfBudget` thuần; AC-2 + AC-3 test `buildHistoryVideo` với renderers giả — cảnh đã có mp4+json thì renderer KHÔNG được gọi, và `images` ghi công vẫn đủ; AC-5 kiểm chuỗi khoá cache trong render.yml.
+- Risk scan `fetch(direct)` ở history-meta.ts: URL lấy từ `thumburl` của API Wikimedia Commons (tên file do pipeline ghi công), không phải input người dùng → không phải SSRF; giữ tier medium.
 - Vận hành: log `⏱ Lượt này dựng X/Y cảnh, còn Z cảnh — đẩy lượt kế tiếp`; rollback = đặt `HISTORY_SCENE_BUDGET_MINUTES` rất lớn (quay về hành vi một lượt).

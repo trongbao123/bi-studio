@@ -30,8 +30,10 @@ export class HistoryScenesPendingError extends QuotaExhaustedError {
 export const HISTORY_SCENE_BUDGET_MINUTES = 230;
 /** Ngân sách thấp hơn ngần này gần như chắc không kịp dựng một cảnh nào — coi như cấu hình rác, dùng mặc định. */
 const MIN_BUDGET_MINUTES = 30;
-/** Trần job render.yml hiện tại (355 phút) chừa chỗ lưu cache — ngân sách không được vượt quá mốc này. */
-const MAX_BUDGET_MINUTES = 300;
+/** Trần job render.yml hiện tại (300 phút, `timeout-minutes`) chừa chỗ ghép/phụ đề/QC/lưu cache sau khi dựng
+ * cảnh xong — ngân sách không được chạm tới trần đó (review round 3: 300 = đúng trần thì bước dựng bị kill
+ * giữa ghép, video kẹt `rendering`). */
+const MAX_BUDGET_MINUTES = 260;
 
 const MS_PER_MINUTE = 60_000;
 
@@ -152,8 +154,8 @@ export async function readSceneResult(paths: SceneArtifactPaths, fingerprint: Sc
     return null;
   }
   if (!isStoredScene(parsed) || !sameFingerprint(parsed.shotFingerprint, fingerprint)) return null;
-  // Ảnh ghi công (`images[].file`) nằm trong `dir` của VIDEO (xem `realRenderers.drawArt`/`pickArtwork`), không
-  // phải trong cảnh — chỉ xoá riêng lẻ hiếm khi xảy ra, nhưng thiếu file thì metadata không còn đúng sự thật,
+  // Ảnh ghi công (`images[].file`) nằm trong thư mục của CẢNH (`sceneDir`, xem `realRenderers.drawArt`/
+  // `pickArtwork`) — chỉ xoá riêng lẻ hiếm khi xảy ra, nhưng thiếu file thì metadata không còn đúng sự thật,
   // coi như cache hỏng (dựng lại cảnh) thay vì ghi công một file không còn tồn tại (MINOR review round 2).
   for (const image of parsed.images) if (!(await stat(image.file).then(() => true, () => false))) return null;
   return { kind: parsed.kind, images: parsed.images, transientFailure: false };

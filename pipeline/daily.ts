@@ -254,10 +254,6 @@ export function shouldDispatchHistoryAuto(backlogCount: number, buffer = HISTORY
   return hasQueuedVideo || backlogCount < buffer;
 }
 
-// `dispatchHistoryAuto` chuyển sang `history-dispatch.ts` (I1 review round 1 HISTORY-MULTIPASS) để `historyAuto`
-// (history-script.ts) gọi lại được khi tự dừng vì hết ngân sách dựng cảnh, đẩy lượt kế NGAY thay vì chờ daily
-// dispatch dưới đây.
-
 /**
  * Ngày kênh lịch sử (focusChannel): mỗi bộ lịch sử đang tự chạy dispatch job riêng nếu chưa đủ kho — dựng tới
  * 4,5 giờ nên không chạy trong job daily (chặn hàng đợi, dễ chạm trần 355 phút). Lỗi dispatch chỉ báo, không làm hỏng job.

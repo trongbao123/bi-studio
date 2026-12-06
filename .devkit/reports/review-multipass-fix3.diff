@@ -1,0 +1,281 @@
+diff --git a/.devkit/design/HISTORY-MULTIPASS.md b/.devkit/design/HISTORY-MULTIPASS.md
+index 818b677..d74aa75 100644
+--- a/.devkit/design/HISTORY-MULTIPASS.md
++++ b/.devkit/design/HISTORY-MULTIPASS.md
+@@ -55,10 +55,34 @@ Symbol mới: `sceneArtifactPaths(dir, index)` (đường dẫn mp4/json của c
+ - pipeline/history-render.test.ts
+ - pipeline/history-script.ts
+ - .github/workflows/render.yml
++- pipeline/history-dispatch.ts
++- pipeline/history-dispatch.test.ts
++- pipeline/history-scene.ts
++- pipeline/history-meta.ts
++- pipeline/history-revision.ts
++- pipeline/history-script.test.ts
++- pipeline/daily.ts
++- pipeline/scene-art.ts
++- pipeline/scene-art.test.ts
++- pipeline/crew/director-shots.ts
++- pipeline/crew/pre-render.ts
++- src/lib/story/geocode.ts
++- src/lib/story/geocode.test.ts
+ 
+ File mới:
+ - pipeline/history-scene-store.ts — hợp đồng "cảnh đã dựng" (đường dẫn, metadata, kiểm dùng lại, ngân sách thời gian); không gộp vào history-render.ts vì file đó đã dài và phần này phải test được không cần ffmpeg
+-- pipeline/history-scene-store.test.ts — test cho module trên; quy ước test cạnh file
++- pipeline/history-scene-store.test.ts — test hợp đồng cảnh đã dựng và ngân sách thời gian; không gộp vào history-render.test.ts vì module store test được không cần ffmpeg
++- pipeline/history-dispatch.ts — đẩy lượt dựng kế tiếp (dispatchHistoryAuto) thành module nhẹ; không gộp vào history-render.ts vì daily.ts/history-script.ts không được kéo cả graph render nặng (review vòng 2)
++- pipeline/history-dispatch.test.ts — test đẩy lượt kế; không gộp vào daily.test.ts vì test theo module được test
++- .devkit/design/HISTORY-MULTIPASS.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
++- .devkit/reports/history-multipass.md — báo cáo builder từng vòng sửa; không gộp vào brief vì brief là hợp đồng, report là nhật ký
++- .devkit/reports/review-multipass.diff — diff gửi review vòng 0; không gộp vào report vì reviewer đọc diff nguyên bản
++- .devkit/reports/review-multipass-fix1.diff — diff sửa vòng 1 gửi re-review; không gộp vào report vì reviewer đọc diff nguyên bản
++- .devkit/reports/review-multipass-fix2.diff — diff sửa vòng 2 gửi re-review; không gộp vào report vì reviewer đọc diff nguyên bản
++- .devkit/reports/review-multipass-fix3.diff — diff sửa vòng 3 gửi re-review; không gộp vào report vì reviewer đọc diff nguyên bản
++- .devkit/failures/HISTORY-MULTIPASS.log — nhật ký lần verify fail do verify.sh tự ghi; không gộp vào report vì do công cụ sinh
++
++Ngoài scope ban đầu (do review vòng 1-2 yêu cầu): tách module nhẹ để daily không kéo graph render; geocode phân biệt lỗi tạm thời; history-meta tải lại ảnh Commons cho thumbnail khi job hoàn tất khác job đã dựng.
+ 
+ Non-goals: kênh chuyện đời; đổi cách vẽ ảnh (Z-Image/Grok/Codex); đổi số cảnh của đạo diễn; đổi QC hay vòng sửa.
+ 
+@@ -68,4 +92,5 @@ Non-goals: kênh chuyện đời; đổi cách vẽ ảnh (Z-Image/Grok/Codex);
+ - Trust boundary: `scene.json` là file trên đĩa runner do chính pipeline ghi — vẫn phải parse phòng thủ (hỏng → dựng lại cảnh đó, không ném).
+ - Failure mode: hết ngân sách giữa chừng → exit 0, video `queued`, đẩy lượt kế; cache không khôi phục được → dựng lại từ đầu (như hôm nay, không tệ hơn); cảnh mp4 còn dở (job bị kill) → `validVideo` phải loại (kiểm kích thước + ffprobe đọc được thời lượng), không được dùng file hỏng.
+ - Test strategy: AC-1 `outOfBudget` thuần; AC-2 + AC-3 test `buildHistoryVideo` với renderers giả — cảnh đã có mp4+json thì renderer KHÔNG được gọi, và `images` ghi công vẫn đủ; AC-5 kiểm chuỗi khoá cache trong render.yml.
++- Risk scan `fetch(direct)` ở history-meta.ts: URL lấy từ `thumburl` của API Wikimedia Commons (tên file do pipeline ghi công), không phải input người dùng → không phải SSRF; giữ tier medium.
+ - Vận hành: log `⏱ Lượt này dựng X/Y cảnh, còn Z cảnh — đẩy lượt kế tiếp`; rollback = đặt `HISTORY_SCENE_BUDGET_MINUTES` rất lớn (quay về hành vi một lượt).
+diff --git a/pipeline/daily.ts b/pipeline/daily.ts
+index 02e1eca..98eafd6 100644
+--- a/pipeline/daily.ts
++++ b/pipeline/daily.ts
+@@ -254,10 +254,6 @@ export function shouldDispatchHistoryAuto(backlogCount: number, buffer = HISTORY
+   return hasQueuedVideo || backlogCount < buffer;
+ }
+ 
+-// `dispatchHistoryAuto` chuyển sang `history-dispatch.ts` (I1 review round 1 HISTORY-MULTIPASS) để `historyAuto`
+-// (history-script.ts) gọi lại được khi tự dừng vì hết ngân sách dựng cảnh, đẩy lượt kế NGAY thay vì chờ daily
+-// dispatch dưới đây.
+-
+ /**
+  * Ngày kênh lịch sử (focusChannel): mỗi bộ lịch sử đang tự chạy dispatch job riêng nếu chưa đủ kho — dựng tới
+  * 4,5 giờ nên không chạy trong job daily (chặn hàng đợi, dễ chạm trần 355 phút). Lỗi dispatch chỉ báo, không làm hỏng job.
+diff --git a/pipeline/history-render.test.ts b/pipeline/history-render.test.ts
+index d04163d..36d4f4f 100644
+--- a/pipeline/history-render.test.ts
++++ b/pipeline/history-render.test.ts
+@@ -181,12 +181,23 @@ describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)
+     expect(r.drawArt).not.toHaveBeenCalled();
+   });
+ 
+-  it("C1 review round 2: tìm tranh trên Commons lỗi mạng → vẫn ra thẻ chữ, transientFailure=true (KHÔNG cất vĩnh viễn), KHÔNG tốn lượt AI vẽ", async () => {
++  it("review round 3: tìm tranh trên Commons lỗi mạng → vẫn thử AI vẽ (không hồi quy về thẻ chữ ngay), ảnh dùng được nhưng transientFailure=true (KHÔNG cất vĩnh viễn, lượt sau thử lại Commons)", async () => {
+     const r = renderers({ findArt: vi.fn(async () => { throw new Error("Commons 503"); }) });
+     const used = await pickSceneRenderer({ shot: shot({ kind: "art", artPrompt: "chân dung Quang Trung" }), places, dir: "d", out: "o.mp4", renderers: r });
++    expect(r.drawArt).toHaveBeenCalled();
++    expect(used.kind).toBe("art");
++    expect(used.images[0]?.synthetic).toBe(true);
++    expect(used.transientFailure).toBe(true);
++  });
++
++  it("review round 3: Commons lỗi mạng VÀ AI vẽ cũng hỏng → lùi về thẻ chữ, transientFailure=true", async () => {
++    const r = renderers({
++      findArt: vi.fn(async () => { throw new Error("Commons 503"); }),
++      drawArt: vi.fn(async () => { throw new Error("hết lượt vẽ"); }),
++    });
++    const used = await pickSceneRenderer({ shot: shot({ kind: "art", artPrompt: "chân dung Quang Trung" }), places, dir: "d", out: "o.mp4", renderers: r });
+     expect(used.kind).toBe("card");
+     expect(used.transientFailure).toBe(true);
+-    expect(r.drawArt).not.toHaveBeenCalled();
+   });
+ 
+   it("cảnh tranh có tranh thật → dùng tranh, không gọi AI vẽ", async () => {
+@@ -630,6 +641,27 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3 + review
+     const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
+     expect(error.builtThisPass).toBe(1);
+   });
++
++  it("review round 3: cảnh mới duy nhất xử lý được lượt này đều transientFailure (Commons+AI sập) → builtThisPass=0, KHÔNG đẩy lượt kế dù done=1 (guard I1 phải bắt đúng, không chỉ đếm `done`)", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-transient-progress-"));
++    // Cả hai shot đều "art" và dùng renderer luôn hỏng (Commons + AI vẽ) — bất kể cảnh nào tới trước
++    // (pool() song song) hay bị outOfBudget chặn, cảnh dựng xong vẫn luôn là transientFailure, không cất.
++    vi.mocked(scenesToShots).mockReturnValueOnce([
++      FAKE_SHOTS[0],
++      { ...FAKE_SHOTS[0], from: 1, to: 1, start: 5, end: 10 },
++    ]);
++    const render = renderers({
++      findArt: vi.fn(async () => { throw new Error("Commons 503"); }),
++      drawArt: vi.fn(async () => { throw new Error("hết lượt vẽ"); }),
++    });
++    const { recorder } = fakeRecorder();
++    let calls = 0;
++    vi.mocked(outOfBudget).mockImplementation(() => calls++ > 0);
++    const build = buildHistoryVideo({ videoId: 19, chapter: historyChapter, dir, track: new Tracker(19), recorder, renderers: render });
++    await expect(build).rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
++    const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
++    expect(error.builtThisPass).toBe(0);
++  });
+ });
+ 
+ describe("AC-5: khoá cache render.yml theo video_id — hai video dựng dở không lấy nhầm cache của nhau", () => {
+diff --git a/pipeline/history-render.ts b/pipeline/history-render.ts
+index 3e75502..5e3cbf6 100644
+--- a/pipeline/history-render.ts
++++ b/pipeline/history-render.ts
+@@ -283,10 +283,11 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
+   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
+   const styles = styleOverridesFor(edl, baseline, shots);
+   let done = 0;
+-  // Cảnh MỚI dựng trong lượt NÀY — khác `done` (gồm cả cảnh lấy từ cache). I1 review round 2: lượt dựng 0
+-  // cảnh mới (vd hết ngân sách ngay từ đầu, trước khi render được cảnh nào) không được tự đẩy lượt kế, kẻo
+-  // lặp vô hạn job 4,5 giờ mà không bao giờ tiến.
+-  let newlyBuilt = 0;
++  // Cảnh MỚI dựng trong lượt NÀY và ĐÃ CẤT (`writeSceneResult`) — khác `done` (gồm cả cảnh lấy từ cache) và
++  // khác số cảnh renderer chạy xong (có thể toàn `transientFailure`, không cất). I1 review round 2 + round 3:
++  // lượt dựng 0 cảnh mới ĐÃ CẤT (vd hết ngân sách ngay từ đầu, hoặc Grok/Commons sập khiến mọi cảnh mới đều
++  // transient) không được tự đẩy lượt kế, kẻo lặp vô hạn job 4-5 giờ mà không bao giờ tiến.
++  let persistedThisPass = 0;
+   // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
+   const spent = new Map<string, { seconds: number; count: number }>();
+   const scenesStarted = performance.now();
+@@ -310,14 +311,16 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
+       if (outOfBudget(budget)) return undefined;
+       const sceneStarted = performance.now();
+       const used = await pickSceneRenderer({ shot, places, transientPlaces, dir: sceneDir, out: paths.mp4, renderers, style: styles[i] });
+-      if (!used.transientFailure) await writeSceneResult(paths, fingerprint, used);
++      if (!used.transientFailure) {
++        await writeSceneResult(paths, fingerprint, used);
++        persistedThisPass++;
++      }
+       const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
+       spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
+       // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
+       // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
+       await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
+       done++;
+-      newlyBuilt++;
+       track.tick("images", "long");
+       if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
+       return { out: paths.mp4, images: used.images };
+@@ -342,7 +345,7 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
+     const remaining = shots.length - finished.length;
+     await archivistJob.returned(`${commonsSummary} (còn ${remaining} cảnh chưa dựng)`);
+     await imageArtistJob.returned(`${aiSummary} (còn ${remaining} cảnh chưa dựng)`);
+-    throw new HistoryScenesPendingError(finished.length, shots.length, newlyBuilt);
++    throw new HistoryScenesPendingError(finished.length, shots.length, persistedThisPass);
+   }
+   await archivistJob.done({ summary: commonsSummary });
+   await imageArtistJob.done({ summary: aiSummary, model: artStats.aiByModel[0]?.[0] });
+diff --git a/pipeline/history-scene-store.test.ts b/pipeline/history-scene-store.test.ts
+index 076b3f0..a775738 100644
+--- a/pipeline/history-scene-store.test.ts
++++ b/pipeline/history-scene-store.test.ts
+@@ -55,12 +55,12 @@ describe("historySceneBudgetMs (I2 review round 1 — gác chắn env rác)", ()
+     expect(historySceneBudgetMs()).toBe(230 * MINUTE_MS);
+   });
+ 
+-  it("vượt trần → kẹp xuống 300 phút", () => {
++  it("vượt trần → kẹp xuống 260 phút (review round 3: dưới trần timeout 300 phút của bước dựng)", () => {
+     vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "9999");
+-    expect(historySceneBudgetMs()).toBe(300 * MINUTE_MS);
++    expect(historySceneBudgetMs()).toBe(260 * MINUTE_MS);
+   });
+ 
+-  it("hợp lệ trong [30,300] → giữ nguyên", () => {
++  it("hợp lệ trong [30,260] → giữ nguyên", () => {
+     vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "120");
+     expect(historySceneBudgetMs()).toBe(120 * MINUTE_MS);
+   });
+diff --git a/pipeline/history-scene-store.ts b/pipeline/history-scene-store.ts
+index a241d06..4017feb 100644
+--- a/pipeline/history-scene-store.ts
++++ b/pipeline/history-scene-store.ts
+@@ -30,8 +30,10 @@ export class HistoryScenesPendingError extends QuotaExhaustedError {
+ export const HISTORY_SCENE_BUDGET_MINUTES = 230;
+ /** Ngân sách thấp hơn ngần này gần như chắc không kịp dựng một cảnh nào — coi như cấu hình rác, dùng mặc định. */
+ const MIN_BUDGET_MINUTES = 30;
+-/** Trần job render.yml hiện tại (355 phút) chừa chỗ lưu cache — ngân sách không được vượt quá mốc này. */
+-const MAX_BUDGET_MINUTES = 300;
++/** Trần job render.yml hiện tại (300 phút, `timeout-minutes`) chừa chỗ ghép/phụ đề/QC/lưu cache sau khi dựng
++ * cảnh xong — ngân sách không được chạm tới trần đó (review round 3: 300 = đúng trần thì bước dựng bị kill
++ * giữa ghép, video kẹt `rendering`). */
++const MAX_BUDGET_MINUTES = 260;
+ 
+ const MS_PER_MINUTE = 60_000;
+ 
+@@ -152,8 +154,8 @@ export async function readSceneResult(paths: SceneArtifactPaths, fingerprint: Sc
+     return null;
+   }
+   if (!isStoredScene(parsed) || !sameFingerprint(parsed.shotFingerprint, fingerprint)) return null;
+-  // Ảnh ghi công (`images[].file`) nằm trong `dir` của VIDEO (xem `realRenderers.drawArt`/`pickArtwork`), không
+-  // phải trong cảnh — chỉ xoá riêng lẻ hiếm khi xảy ra, nhưng thiếu file thì metadata không còn đúng sự thật,
++  // Ảnh ghi công (`images[].file`) nằm trong thư mục của CẢNH (`sceneDir`, xem `realRenderers.drawArt`/
++  // `pickArtwork`) — chỉ xoá riêng lẻ hiếm khi xảy ra, nhưng thiếu file thì metadata không còn đúng sự thật,
+   // coi như cache hỏng (dựng lại cảnh) thay vì ghi công một file không còn tồn tại (MINOR review round 2).
+   for (const image of parsed.images) if (!(await stat(image.file).then(() => true, () => false))) return null;
+   return { kind: parsed.kind, images: parsed.images, transientFailure: false };
+diff --git a/pipeline/history-scene.ts b/pipeline/history-scene.ts
+index 66b1a95..4737981 100644
+--- a/pipeline/history-scene.ts
++++ b/pipeline/history-scene.ts
+@@ -44,18 +44,35 @@ const artSubject = (shot: Shot) => `${shot.artQuery ?? ""} ${shot.artPrompt ?? "
+ /** Tranh tìm/vẽ được cho một cảnh, hoặc lý do chịu thua (`transientFailure` — xem `RenderedScene`). */
+ type ArtOutcome = { art: ArtImage | null; transientFailure: boolean };
+ 
++/** Tranh tư liệu tìm được (rỗng nếu Commons tra xong và thật không có), hoặc tạm thời không tra được gì
++ * (`transientFailure=true` — Commons lỗi mạng/429, xem `pickArtwork`). Lỗi KHÔNG được ném tiếp: bên gọi vẫn
++ * phải thử `drawArt` thay (review round 3 — trước đó Commons lỗi tạm thời làm `artFor` bỏ qua `drawArt` luôn,
++ * hồi quy so với main vốn cho AI vẽ thay khi Commons hỏng). */
++async function findArtOrTransient({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | "renderers">): Promise<{ images: ArtImage[]; transientFailure: boolean }> {
++  try {
++    return { images: await renderers.findArt({ shot, dir }), transientFailure: false };
++  } catch (e) {
++    console.warn("⚠ Cảnh tranh: tìm tranh tư liệu lỗi tạm thời — thử AI vẽ thay:", e instanceof Error ? e.message : e);
++    return { images: [], transientFailure: true };
++  }
++}
++
+ /**
+- * Tranh cho một cảnh: tìm tranh cổ trước, không có thì nhờ AI vẽ. `art: null` khi chịu thua —
+- * một cảnh không có tranh chỉ nên lùi về thẻ chữ, không được quyền giết cả job dựng 500+ cảnh.
++ * Tranh cho một cảnh: tìm tranh cổ trước, không có (hoặc Commons lỗi tạm thời) thì nhờ AI vẽ. `art: null` khi
++ * chịu thua cả hai — một cảnh không có tranh chỉ nên lùi về thẻ chữ, không được quyền giết cả job dựng 500+
++ * cảnh. Commons lỗi tạm thời mà `drawArt` vẽ được vẫn trả `transientFailure=true` (xem `findArtOrTransient`):
++ * cảnh đó không được cất, lượt sau thử lại Commons trước khi tốn lượt AI vẽ lần nữa.
+  */
+ async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | "renderers">): Promise<ArtOutcome> {
+   if (!artSubject(shot)) {
+     console.warn("⚠ Cảnh tranh không có artQuery lẫn artPrompt — lùi về thẻ chữ");
+     return { art: null, transientFailure: false };
+   }
++  const found = await findArtOrTransient({ shot, dir, renderers });
++  if (found.images[0]) return { art: found.images[0], transientFailure: found.transientFailure };
+   try {
+-    const found = await renderers.findArt({ shot, dir });
+-    return { art: found[0] ?? (await renderers.drawArt({ shot, dir })), transientFailure: false };
++    const art = await renderers.drawArt({ shot, dir });
++    return { art, transientFailure: found.transientFailure };
+   } catch (e) {
+     console.warn("⚠ Cảnh tranh: tìm và vẽ đều hỏng — lùi về thẻ chữ:", e instanceof Error ? e.message : e);
+     return { art: null, transientFailure: true };
+@@ -76,7 +93,7 @@ export async function pickSceneRenderer({ shot, places, transientPlaces = EMPTY_
+     const { art, transientFailure } = await artFor({ shot, dir, renderers });
+     if (art) {
+       await renderers.art({ shot, art, out, ...style });
+-      return { kind: "art", images: [art], transientFailure: false };
++      return { kind: "art", images: [art], transientFailure };
+     }
+     await renderers.card({ shot: cardShotFor(shot), out, ...style });
+     return { kind: "card", images: [], transientFailure };
+diff --git a/pipeline/history-script.ts b/pipeline/history-script.ts
+index c921af7..9b52ed0 100644
+--- a/pipeline/history-script.ts
++++ b/pipeline/history-script.ts
+@@ -476,7 +476,7 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
+ export async function resumeOrStopAfterBudget(seriesId: number, title: string, e: HistoryScenesPendingError): Promise<void> {
+   console.log(`⏱ ${title}: ${e.message}`);
+   if (e.builtThisPass < 1) {
+-    await notify(`⏸ Kênh lịch sử <b>${escapeHtml(title)}</b>: lượt này không dựng thêm được cảnh nào, dừng để chủ kênh xem.\n${escapeHtml(e.message.slice(0, 200))}`);
++    await notify(`⏸ Kênh lịch sử <b>${escapeHtml(title)}</b>: lượt này không dựng thêm được cảnh nào, tạm ngưng tự đẩy lượt kế — video vẫn \`queued\`, daily sẽ tự dựng lại.\n${escapeHtml(e.message.slice(0, 200))}`);
+     return;
+   }
+   const dispatched = await dispatchHistoryAuto(seriesId).catch((error) => {

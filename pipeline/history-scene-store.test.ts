@@ -55,12 +55,12 @@ describe("historySceneBudgetMs (I2 review round 1 — gác chắn env rác)", ()
     expect(historySceneBudgetMs()).toBe(230 * MINUTE_MS);
   });
 
-  it("vượt trần → kẹp xuống 300 phút", () => {
+  it("vượt trần → kẹp xuống 260 phút (review round 3: dưới trần timeout 300 phút của bước dựng)", () => {
     vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "9999");
-    expect(historySceneBudgetMs()).toBe(300 * MINUTE_MS);
+    expect(historySceneBudgetMs()).toBe(260 * MINUTE_MS);
   });
 
-  it("hợp lệ trong [30,300] → giữ nguyên", () => {
+  it("hợp lệ trong [30,260] → giữ nguyên", () => {
     vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "120");
     expect(historySceneBudgetMs()).toBe(120 * MINUTE_MS);
   });

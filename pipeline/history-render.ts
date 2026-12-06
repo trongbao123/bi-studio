@@ -283,10 +283,11 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   const styles = styleOverridesFor(edl, baseline, shots);
   let done = 0;
-  // Cảnh MỚI dựng trong lượt NÀY — khác `done` (gồm cả cảnh lấy từ cache). I1 review round 2: lượt dựng 0
-  // cảnh mới (vd hết ngân sách ngay từ đầu, trước khi render được cảnh nào) không được tự đẩy lượt kế, kẻo
-  // lặp vô hạn job 4,5 giờ mà không bao giờ tiến.
-  let newlyBuilt = 0;
+  // Cảnh MỚI dựng trong lượt NÀY và ĐÃ CẤT (`writeSceneResult`) — khác `done` (gồm cả cảnh lấy từ cache) và
+  // khác số cảnh renderer chạy xong (có thể toàn `transientFailure`, không cất). I1 review round 2 + round 3:
+  // lượt dựng 0 cảnh mới ĐÃ CẤT (vd hết ngân sách ngay từ đầu, hoặc Grok/Commons sập khiến mọi cảnh mới đều
+  // transient) không được tự đẩy lượt kế, kẻo lặp vô hạn job 4-5 giờ mà không bao giờ tiến.
+  let persistedThisPass = 0;
   // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
   const spent = new Map<string, { seconds: number; count: number }>();
   const scenesStarted = performance.now();
@@ -310,14 +311,16 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
       if (outOfBudget(budget)) return undefined;
       const sceneStarted = performance.now();
       const used = await pickSceneRenderer({ shot, places, transientPlaces, dir: sceneDir, out: paths.mp4, renderers, style: styles[i] });
-      if (!used.transientFailure) await writeSceneResult(paths, fingerprint, used);
+      if (!used.transientFailure) {
+        await writeSceneResult(paths, fingerprint, used);
+        persistedThisPass++;
+      }
       const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
       spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
       // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
       // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
       await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
       done++;
-      newlyBuilt++;
       track.tick("images", "long");
       if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
       return { out: paths.mp4, images: used.images };
@@ -342,7 +345,7 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
     const remaining = shots.length - finished.length;
     await archivistJob.returned(`${commonsSummary} (còn ${remaining} cảnh chưa dựng)`);
     await imageArtistJob.returned(`${aiSummary} (còn ${remaining} cảnh chưa dựng)`);
-    throw new HistoryScenesPendingError(finished.length, shots.length, newlyBuilt);
+    throw new HistoryScenesPendingError(finished.length, shots.length, persistedThisPass);
   }
   await archivistJob.done({ summary: commonsSummary });
   await imageArtistJob.done({ summary: aiSummary, model: artStats.aiByModel[0]?.[0] });

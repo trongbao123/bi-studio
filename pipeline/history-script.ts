@@ -476,7 +476,7 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
 export async function resumeOrStopAfterBudget(seriesId: number, title: string, e: HistoryScenesPendingError): Promise<void> {
   console.log(`⏱ ${title}: ${e.message}`);
   if (e.builtThisPass < 1) {
-    await notify(`⏸ Kênh lịch sử <b>${escapeHtml(title)}</b>: lượt này không dựng thêm được cảnh nào, dừng để chủ kênh xem.\n${escapeHtml(e.message.slice(0, 200))}`);
+    await notify(`⏸ Kênh lịch sử <b>${escapeHtml(title)}</b>: lượt này không dựng thêm được cảnh nào, tạm ngưng tự đẩy lượt kế — video vẫn \`queued\`, daily sẽ tự dựng lại.\n${escapeHtml(e.message.slice(0, 200))}`);
     return;
   }
   const dispatched = await dispatchHistoryAuto(seriesId).catch((error) => {

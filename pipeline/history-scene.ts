@@ -44,18 +44,35 @@ const artSubject = (shot: Shot) => `${shot.artQuery ?? ""} ${shot.artPrompt ?? "
 /** Tranh tìm/vẽ được cho một cảnh, hoặc lý do chịu thua (`transientFailure` — xem `RenderedScene`). */
 type ArtOutcome = { art: ArtImage | null; transientFailure: boolean };
 
+/** Tranh tư liệu tìm được (rỗng nếu Commons tra xong và thật không có), hoặc tạm thời không tra được gì
+ * (`transientFailure=true` — Commons lỗi mạng/429, xem `pickArtwork`). Lỗi KHÔNG được ném tiếp: bên gọi vẫn
+ * phải thử `drawArt` thay (review round 3 — trước đó Commons lỗi tạm thời làm `artFor` bỏ qua `drawArt` luôn,
+ * hồi quy so với main vốn cho AI vẽ thay khi Commons hỏng). */
+async function findArtOrTransient({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | "renderers">): Promise<{ images: ArtImage[]; transientFailure: boolean }> {
+  try {
+    return { images: await renderers.findArt({ shot, dir }), transientFailure: false };
+  } catch (e) {
+    console.warn("⚠ Cảnh tranh: tìm tranh tư liệu lỗi tạm thời — thử AI vẽ thay:", e instanceof Error ? e.message : e);
+    return { images: [], transientFailure: true };
+  }
+}
+
 /**
- * Tranh cho một cảnh: tìm tranh cổ trước, không có thì nhờ AI vẽ. `art: null` khi chịu thua —
- * một cảnh không có tranh chỉ nên lùi về thẻ chữ, không được quyền giết cả job dựng 500+ cảnh.
+ * Tranh cho một cảnh: tìm tranh cổ trước, không có (hoặc Commons lỗi tạm thời) thì nhờ AI vẽ. `art: null` khi
+ * chịu thua cả hai — một cảnh không có tranh chỉ nên lùi về thẻ chữ, không được quyền giết cả job dựng 500+
+ * cảnh. Commons lỗi tạm thời mà `drawArt` vẽ được vẫn trả `transientFailure=true` (xem `findArtOrTransient`):
+ * cảnh đó không được cất, lượt sau thử lại Commons trước khi tốn lượt AI vẽ lần nữa.
  */
 async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | "renderers">): Promise<ArtOutcome> {
   if (!artSubject(shot)) {
     console.warn("⚠ Cảnh tranh không có artQuery lẫn artPrompt — lùi về thẻ chữ");
     return { art: null, transientFailure: false };
   }
+  const found = await findArtOrTransient({ shot, dir, renderers });
+  if (found.images[0]) return { art: found.images[0], transientFailure: found.transientFailure };
   try {
-    const found = await renderers.findArt({ shot, dir });
-    return { art: found[0] ?? (await renderers.drawArt({ shot, dir })), transientFailure: false };
+    const art = await renderers.drawArt({ shot, dir });
+    return { art, transientFailure: found.transientFailure };
   } catch (e) {
     console.warn("⚠ Cảnh tranh: tìm và vẽ đều hỏng — lùi về thẻ chữ:", e instanceof Error ? e.message : e);
     return { art: null, transientFailure: true };
@@ -76,7 +93,7 @@ export async function pickSceneRenderer({ shot, places, transientPlaces = EMPTY_
     const { art, transientFailure } = await artFor({ shot, dir, renderers });
     if (art) {
       await renderers.art({ shot, art, out, ...style });
-      return { kind: "art", images: [art], transientFailure: false };
+      return { kind: "art", images: [art], transientFailure };
     }
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [], transientFailure };

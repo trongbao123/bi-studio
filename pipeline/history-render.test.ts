@@ -181,12 +181,23 @@ describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)
     expect(r.drawArt).not.toHaveBeenCalled();
   });
 
-  it("C1 review round 2: tìm tranh trên Commons lỗi mạng → vẫn ra thẻ chữ, transientFailure=true (KHÔNG cất vĩnh viễn), KHÔNG tốn lượt AI vẽ", async () => {
+  it("review round 3: tìm tranh trên Commons lỗi mạng → vẫn thử AI vẽ (không hồi quy về thẻ chữ ngay), ảnh dùng được nhưng transientFailure=true (KHÔNG cất vĩnh viễn, lượt sau thử lại Commons)", async () => {
     const r = renderers({ findArt: vi.fn(async () => { throw new Error("Commons 503"); }) });
+    const used = await pickSceneRenderer({ shot: shot({ kind: "art", artPrompt: "chân dung Quang Trung" }), places, dir: "d", out: "o.mp4", renderers: r });
+    expect(r.drawArt).toHaveBeenCalled();
+    expect(used.kind).toBe("art");
+    expect(used.images[0]?.synthetic).toBe(true);
+    expect(used.transientFailure).toBe(true);
+  });
+
+  it("review round 3: Commons lỗi mạng VÀ AI vẽ cũng hỏng → lùi về thẻ chữ, transientFailure=true", async () => {
+    const r = renderers({
+      findArt: vi.fn(async () => { throw new Error("Commons 503"); }),
+      drawArt: vi.fn(async () => { throw new Error("hết lượt vẽ"); }),
+    });
     const used = await pickSceneRenderer({ shot: shot({ kind: "art", artPrompt: "chân dung Quang Trung" }), places, dir: "d", out: "o.mp4", renderers: r });
     expect(used.kind).toBe("card");
     expect(used.transientFailure).toBe(true);
-    expect(r.drawArt).not.toHaveBeenCalled();
   });
 
   it("cảnh tranh có tranh thật → dùng tranh, không gọi AI vẽ", async () => {
@@ -629,6 +640,27 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3 + review 
     await expect(build).rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
     const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
     expect(error.builtThisPass).toBe(1);
+  });
+
+  it("review round 3: cảnh mới duy nhất xử lý được lượt này đều transientFailure (Commons+AI sập) → builtThisPass=0, KHÔNG đẩy lượt kế dù done=1 (guard I1 phải bắt đúng, không chỉ đếm `done`)", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-transient-progress-"));
+    // Cả hai shot đều "art" và dùng renderer luôn hỏng (Commons + AI vẽ) — bất kể cảnh nào tới trước
+    // (pool() song song) hay bị outOfBudget chặn, cảnh dựng xong vẫn luôn là transientFailure, không cất.
+    vi.mocked(scenesToShots).mockReturnValueOnce([
+      FAKE_SHOTS[0],
+      { ...FAKE_SHOTS[0], from: 1, to: 1, start: 5, end: 10 },
+    ]);
+    const render = renderers({
+      findArt: vi.fn(async () => { throw new Error("Commons 503"); }),
+      drawArt: vi.fn(async () => { throw new Error("hết lượt vẽ"); }),
+    });
+    const { recorder } = fakeRecorder();
+    let calls = 0;
+    vi.mocked(outOfBudget).mockImplementation(() => calls++ > 0);
+    const build = buildHistoryVideo({ videoId: 19, chapter: historyChapter, dir, track: new Tracker(19), recorder, renderers: render });
+    await expect(build).rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
+    const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
+    expect(error.builtThisPass).toBe(0);
   });
 });
 
