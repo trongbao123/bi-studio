@@ -1,0 +1,590 @@
+diff --git a/pipeline/kaggle.test.ts b/pipeline/kaggle.test.ts
+index 11916b7..5518c03 100644
+--- a/pipeline/kaggle.test.ts
++++ b/pipeline/kaggle.test.ts
+@@ -174,6 +174,34 @@ describe("waitKernel — hạn hàng chờ GPU (KAGGLE-QUEUE-TIMEOUT)", () => {
+     expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
+   });
+ 
++  it("vòng 1 review: queued → running → 1 lần poll lỗi ở phút ~16 → KHÔNG xoá kernel đang chạy", async () => {
++    vi.resetModules();
++    const { waitKernel } = await import("./kaggle");
++    let calls = 0;
++    const fetch = vi.fn(async (url: string) => {
++      if (url.includes("/kernels/status")) {
++        calls++;
++        if (calls === 1) return Response.json({ status: "QUEUED" });
++        if (calls === 2) return Response.json({ status: "RUNNING" });
++        if (calls === 50) throw new Error("mạng chập chờn (5xx/timeout)");
++        return Response.json({ status: "RUNNING" });
++      }
++      return Response.json({});
++    });
++    vi.stubGlobal("fetch", fetch);
++    const clock = fakeClock();
++
++    const result = await waitKernel({ username: "u", token: "t" }, "mts-art-run-running", {
++      deadline: 20 * 60_000,
++      queueTimeoutMinutes: 15,
++      now: clock.now,
++      sleep: clock.sleep,
++    });
++
++    expect(result.phase).toBe("timeout");
++    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
++  });
++
+   it("kernel CPU (gpu:false) không áp hạn hàng chờ — chờ tới deadline tổng như cũ", async () => {
+     vi.resetModules();
+     const { waitKernel } = await import("./kaggle");
+@@ -215,21 +243,24 @@ describe("waitKernel — hạn hàng chờ GPU (KAGGLE-QUEUE-TIMEOUT)", () => {
+ });
+ 
+ describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
+-  it("queued quá 15 phút → clips rỗng với lý do hàng chờ, xoá kernel giải slot", async () => {
+-    vi.resetModules();
+-    const kaggleModule = await import("./kaggle");
+-    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
+-    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
+-    const dir = await mkdtemp(path.join(tmpdir(), "artist-queue-"));
+-    const fetch = vi.fn(async (url: string) => {
++  const queuedForeverI2vFetch = () =>
++    vi.fn(async (url: string) => {
+       if (url.endsWith("/blobs/upload")) return Response.json({ token: "blob", createUrl: "https://example.test/blob" });
+       if (url.includes("/datasets/status/")) return Response.json("ready");
+       if (url.includes("/kernels/status")) return Response.json({ status: "QUEUED" });
+       return Response.json({});
+     });
++
++  it("queued quá 15 phút → clips rỗng với lý do hàng chờ, xoá kernel giải slot (phiên disposable của process này)", async () => {
++    vi.resetModules();
++    const kaggleModule = await import("./kaggle");
++    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
++    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
++    const dir = await mkdtemp(path.join(tmpdir(), "artist-queue-"));
++    const fetch = queuedForeverI2vFetch();
+     vi.stubGlobal("fetch", fetch);
+ 
+-    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [] });
++    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [], disposableKernel: true });
+     if ("error" in started) throw new Error("Kaggle mocks must permit starting");
+     const clock = fakeClock(started.session.startedAt);
+     const outcome = await kaggleModule.finishI2v({
+@@ -246,4 +277,74 @@ describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
+     const deletes = fetch.mock.calls.filter(([url]) => String(url).endsWith("/DeleteKernel"));
+     expect(deletes).toHaveLength(1);
+   });
++
++  it("queued quá 15 phút trên phiên RESUMED (không trong ownedDisposableKernels) → trả lý do hàng chờ, KHÔNG tự xoá kernel", async () => {
++    vi.resetModules();
++    const kaggleModule = await import("./kaggle");
++    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
++    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
++    const dir = await mkdtemp(path.join(tmpdir(), "artist-queue-resumed-"));
++    const fetch = queuedForeverI2vFetch();
++    vi.stubGlobal("fetch", fetch);
++
++    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [] });
++    if ("error" in started) throw new Error("Kaggle mocks must permit starting");
++    // Phiên "resumed": object MỚI (không phải chính object startI2v trả về) nên không có trong ownedDisposableKernels.
++    const resumedSession = { ...started.session };
++    const clock = fakeClock(started.session.startedAt);
++    const outcome = await kaggleModule.finishI2v({
++      session: resumedSession,
++      dir,
++      deadline: started.session.startedAt + 60 * 60_000,
++      queueTimeoutMinutes: 15,
++      now: clock.now,
++      sleep: clock.sleep,
++    });
++
++    expect(outcome.clips.size).toBe(0);
++    expect(outcome.reason).toMatch(/chưa cấp GPU/);
++    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
++  });
++
++  it("queued → running → 1 lần poll lỗi ở phút 16 → KHÔNG xoá, vẫn chờ tiếp (reviewer vòng 1)", async () => {
++    vi.resetModules();
++    const kaggleModule = await import("./kaggle");
++    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
++    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
++    const dir = await mkdtemp(path.join(tmpdir(), "artist-running-pollerror-"));
++    let statusCalls = 0;
++    const fetch = vi.fn(async (url: string) => {
++      if (url.endsWith("/blobs/upload")) return Response.json({ token: "blob", createUrl: "https://example.test/blob" });
++      if (url.includes("/datasets/status/")) return Response.json("ready");
++      if (url.includes("/kernels/status")) {
++        statusCalls++;
++        if (statusCalls === 1) return Response.json({ status: "QUEUED" });
++        if (statusCalls === 2) return Response.json({ status: "RUNNING" });
++        if (statusCalls === 3) throw new Error("mạng chập chờn");
++        return Response.json({ status: "RUNNING" });
++      }
++      return Response.json({});
++    });
++    vi.stubGlobal("fetch", fetch);
++
++    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [], disposableKernel: true });
++    if ("error" in started) throw new Error("Kaggle mocks must permit starting");
++    const clock = fakeClock(started.session.startedAt);
++    let polls = 0;
++    const outcome = await kaggleModule.finishI2v({
++      session: started.session,
++      dir,
++      deadline: started.session.startedAt + 20 * 60_000,
++      queueTimeoutMinutes: 15,
++      now: clock.now,
++      sleep: async (ms: number) => {
++        polls++;
++        await clock.sleep(ms);
++        if (polls > 60) throw new Error("vòng lặp không thoát — kiểm lại hạn deadline");
++      },
++    });
++
++    expect(outcome.reason).not.toMatch(/chưa cấp GPU/);
++    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
++  });
+ });
+diff --git a/pipeline/kaggle.ts b/pipeline/kaggle.ts
+index 69db9e8..055e76c 100644
+--- a/pipeline/kaggle.ts
++++ b/pipeline/kaggle.ts
+@@ -155,6 +155,11 @@ function tripGpuQueueBreaker(minutes: number): void {
+   console.warn(`⚠ ${queueTimeoutNotice(minutes, "dự phòng")} — tắt Kaggle GPU cho phần còn lại của job`);
+ }
+ 
++/** Cầu dao GPU (AC-3) chưa bật — caller kiểm TRƯỚC khi upload dataset, tránh tốn công upload rồi mới bị `pushKernel` chặn. */
++export function gpuQueueAvailable(): boolean {
++  return !gpuQueueTripped;
++}
++
+ export type PushKernelOptions = { slug: string; title: string; datasetSlug: string; scriptPath?: string; gpu?: boolean; timeoutMinutes?: number; retry?: LimitRetry };
+ 
+ /** Push script lên Kaggle làm kernel riêng tư (GPU theo `gpu`, mặc định bật); vướng giới hạn đồng thời thì thử lại. Trả URL kernel. */
+@@ -177,6 +182,16 @@ export async function kernelState(auth: KaggleAuth, slug: string, signal?: Abort
+   return { phase: kernelPhase(s.status), message: s.failureMessage || s.status, cancelled: /cancel/i.test(s.status) };
+ }
+ 
++type KernelPoll = ({ ok: true } & Awaited<ReturnType<typeof kernelState>>) | { ok: false };
++
++/**
++ * `kernelState`, không ném: lỗi mạng/API thoáng qua (5xx/429/timeout) trả `{ ok: false }` — KHÔNG đoán phase,
++ * để caller giữ trạng thái cũ (không đẩy đồng hồ hàng chờ, không coi lỗi poll là "queued").
++ */
++async function pollKernel(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<KernelPoll> {
++  return kernelState(auth, slug, signal).then((r) => ({ ok: true as const, ...r }), () => ({ ok: false as const }));
++}
++
+ type KernelOutput = { files: { fileName: string; url: string }[]; log: string };
+ 
+ /** Log (nối các dòng stdout/stderr) + danh sách file output của kernel. */
+@@ -219,34 +234,44 @@ export type WaitKernelOptions = {
+   gpu?: boolean;
+ } & QueueGuardClock;
+ 
+-type QueuedKernelCheck = { auth: KaggleAuth; slug: string; tracker: { since: number | null }; now: number; limitMs: number };
++type QueuedKernelCheck = { auth: KaggleAuth; slug: string; tracker: { since: number | null }; now: number; limitMs: number; canDelete?: boolean };
+ 
+-/** Đang "queued" từ `tracker.since`; quá `limitMs` thì trip cầu dao + xoá kernel (giải slot), trả số phút đã chờ — chưa quá hạn thì null. */
++/**
++ * Đang "queued" từ `tracker.since`; quá `limitMs` thì trip cầu dao + trả số phút đã chờ — chưa quá hạn thì null.
++ * Xoá kernel (giải slot) chỉ khi `canDelete` (mặc định true) — phiên resumed từ file không được phép tự xoá kernel
++ * (cùng ranh giới với nhánh hết hạn tổng ở `finishI2v`, xem `ownedDisposableKernels`).
++ */
+ async function expireQueuedKernel(o: QueuedKernelCheck): Promise<number | null> {
+   o.tracker.since ??= o.now;
+   if (!queueExpired(o.tracker.since, o.now, o.limitMs)) return null;
+   const minutes = Math.round(o.limitMs / MS_PER_MINUTE);
+   tripGpuQueueBreaker(minutes);
+-  await deleteTimedOutKernel(o.auth, o.slug);
++  if (o.canDelete ?? true) await deleteTimedOutKernel(o.auth, o.slug);
+   return minutes;
+ }
+ 
+-/** Chờ kernel xong/lỗi tới `deadline` (ms epoch); lỗi mạng thoáng qua coi như vẫn xếp hàng. `onPhase` gọi khi đổi trạng thái. */
++/** Chờ kernel xong/lỗi tới `deadline` (ms epoch); lỗi poll thoáng qua giữ trạng thái cũ, không tính vào hàng chờ. `onPhase` gọi khi đổi trạng thái. */
+ export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOptions): Promise<WaitKernelResult> {
+   const gpu = o.gpu ?? true;
+   const limitMs = (o.queueTimeoutMinutes ?? queueTimeoutMinutes()) * MS_PER_MINUTE;
+   const now = o.now ?? Date.now;
+   const wait = o.sleep ?? sleep;
+   const tracker: { since: number | null } = { since: null };
++  // Đã từng thấy "running" thì khoá hẳn hạn hàng chờ cho kernel này — không poll lỗi/trạng thái lạ nào đưa nó trở lại.
++  let sawRunning = false;
+   let last: KernelPhase | null = null;
+   while (now() < o.deadline) {
+-    const { phase, message, cancelled } = await kernelState(auth, slug).catch(() => ({ phase: "queued" as KernelPhase, message: "", cancelled: false }));
+-    if (phase !== last) o.onPhase?.(phase);
+-    last = phase;
+-    if (phase === "done" || phase === "failed") return { phase, message, cancelled };
+-    if (gpu && phase === "queued") {
+-      const queueMinutes = await expireQueuedKernel({ auth, slug, tracker, now: now(), limitMs });
+-      if (queueMinutes !== null) return { phase: "queue-timeout", message: "", queueMinutes };
++    const polled = await pollKernel(auth, slug);
++    if (polled.ok) {
++      const { phase, message, cancelled } = polled;
++      if (phase !== last) o.onPhase?.(phase);
++      last = phase;
++      if (phase === "done" || phase === "failed") return { phase, message, cancelled };
++      if (phase === "running") sawRunning = true;
++      if (gpu && phase === "queued" && !sawRunning) {
++        const queueMinutes = await expireQueuedKernel({ auth, slug, tracker, now: now(), limitMs });
++        if (queueMinutes !== null) return { phase: "queue-timeout", message: "", queueMinutes };
++      }
+     }
+     await wait(o.pollMs ?? POLL_MS);
+   }
+@@ -463,15 +488,23 @@ export async function finishI2v(o: FinishI2vRequest): Promise<I2vOutcome> {
+     let message = "";
+     let lastPhase: KernelPhase | null = null;
+     let lastLive: string | null = null;
++    // Đã từng thấy "running" thì khoá hẳn hạn hàng chờ cho kernel này (như waitKernel).
++    let sawRunning = false;
+     while (now() < o.deadline) {
+-      ({ phase, message } = await kernelState(auth, session.kernelSlug, pollSignal).catch(() => ({ phase: "queued" as KernelPhase, message: "" })));
+-      if (phase !== lastPhase && (phase === "queued" || phase === "running")) ev?.stage?.(phase, phase);
+-      lastPhase = phase;
+-      if (phase === "done" || phase === "failed") break;
+-      if (phase === "queued") {
+-        const queueMinutes = await expireQueuedKernel({ auth, slug: session.kernelSlug, tracker, now: now(), limitMs });
+-        if (queueMinutes !== null) return empty(queueTimeoutNotice(queueMinutes, "ảnh tĩnh"), session.kernelUrl, Math.round((now() - session.startedAt) / MS_PER_SECOND));
++      const polled = await pollKernel(auth, session.kernelSlug, pollSignal);
++      // Lỗi poll thoáng qua: giữ `phase` lần đọc thật gần nhất, không đếm vào hàng chờ, không coi là "queued".
++      if (polled.ok) {
++        phase = polled.phase;
++        message = polled.message;
++        if (phase !== lastPhase && (phase === "queued" || phase === "running")) ev?.stage?.(phase, phase);
++        lastPhase = phase;
++        if (phase === "running") sawRunning = true;
++        if (phase === "queued" && !sawRunning) {
++          const queueMinutes = await expireQueuedKernel({ auth, slug: session.kernelSlug, tracker, now: now(), limitMs, canDelete: Boolean(owned) });
++          if (queueMinutes !== null) return empty(queueTimeoutNotice(queueMinutes, "ảnh tĩnh"), session.kernelUrl, Math.round((now() - session.startedAt) / MS_PER_SECOND));
++        }
+       }
++      if (phase === "done" || phase === "failed") break;
+       if (phase === "running" && ev?.partial) await kernelOutput(auth, session.kernelSlug, pollSignal).then((out) => ev.partial?.(parseClipLog(out.log)), () => {});
+       // Log Kaggle rỗng cho tới khi kernel xong, nên tiến độ trong lúc chạy chỉ có từ đường kernel tự báo về.
+       if (phase === "running") {
+diff --git a/pipeline/render-kaggle.test.ts b/pipeline/render-kaggle.test.ts
+index 2744d6c..9b4e090 100644
+--- a/pipeline/render-kaggle.test.ts
++++ b/pipeline/render-kaggle.test.ts
+@@ -1,6 +1,43 @@
+-import { describe, expect, it } from "vitest";
++import { mkdtemp, readFile, writeFile } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import path from "node:path";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { defaultEdl, shotIdOf, type DirectorShot } from "@/lib/crew/edl";
+-import { buildRenderManifest, estimateRenderMinutes, maxWaitMinutes, renderEngine, renderFallbackLocal, renderTimeoutMinutes, shouldRenderOnKaggle, videoBitrate } from "./render-kaggle";
++
++// packImages() dùng symlink (cần quyền Developer Mode/admin trên Windows) rồi gọi `tar` thật để đóng gói ảnh —
++// test chỉ cần vượt qua bước này để tới logic quyết định session/attempts, không cần tar/symlink thật.
++vi.mock("node:fs/promises", async (importOriginal) => {
++  const actual = await importOriginal<typeof import("node:fs/promises")>();
++  return { ...actual, symlink: (target: string, link: string) => actual.copyFile(target, link) };
++});
++vi.mock("node:child_process", async (importOriginal) => {
++  const actual = await importOriginal<typeof import("node:child_process")>();
++  return {
++    ...actual,
++    execFile: (...args: unknown[]) => {
++      const cb = args[args.length - 1] as (e: null, r: { stdout: string; stderr: string }) => void;
++      cb(null, { stdout: "", stderr: "" });
++    },
++  };
++});
++
++const kaggle = vi.hoisted(() => ({
++  createDataset: vi.fn(),
++  deleteDataset: vi.fn(),
++  downloadTo: vi.fn(),
++  gpuQuota: vi.fn(),
++  kernelOutput: vi.fn(),
++  pushKernel: vi.fn(),
++  recordGpuUsage: vi.fn(),
++  waitKernel: vi.fn(),
++}));
++vi.mock("./kaggle", () => ({
++  ...kaggle,
++  kaggleAuth: () => ({ username: "u", token: "t" }),
++  queueTimeoutNotice: (minutes: number, fallback: string) => `Kaggle chưa cấp GPU sau ${minutes} phút — lùi về ${fallback}`,
++}));
++
++import { buildRenderManifest, estimateRenderMinutes, maxWaitMinutes, renderEngine, renderFallbackLocal, renderOnKaggle, renderTimeoutMinutes, shouldRenderOnKaggle, videoBitrate } from "./render-kaggle";
+ import { buildTimeline, planLongShots } from "./render-timeline";
+ 
+ const gate = { engine: "kaggle" as const, parallax: false, hasClips: false, seconds: 5400, hook: false, progressBar: false };
+@@ -95,3 +132,51 @@ describe("buildRenderManifest", () => {
+     expect(defaultEdlManifest).toEqual(noEdlManifest);
+   });
+ });
++
++describe("renderOnKaggle — hàng chờ GPU quá hạn (vòng 1 review)", () => {
++  let dir: string;
++  let req: Parameters<typeof renderOnKaggle>[0];
++
++  beforeEach(async () => {
++    dir = await mkdtemp(path.join(tmpdir(), "render-kaggle-queue-"));
++    const img = path.join(dir, "img-0.jpg");
++    const audio = path.join(dir, "mix.m4a");
++    await writeFile(img, "jpg");
++    await writeFile(audio, "m4a");
++    const plan = planLongShots({ scenes: [{ start: 0, end: 16 }], actions: [false], shotSeconds: 8 });
++    const manifest = buildRenderManifest({ width: 1920, height: 1080, timeline: buildTimeline(plan), cues: [], burnText: false, fontSize: 62, marginV: 70, logoCrop: 1, sharpen: false, vignette: false, seconds: 16 });
++    req = { dir, out: path.join(dir, "out.mp4"), manifest, imageFiles: new Map([[0, img]]), audioFile: audio, fontFile: path.join(dir, "font.ttf"), seconds: 16 };
++    vi.spyOn(console, "log").mockImplementation(() => {});
++    vi.spyOn(console, "warn").mockImplementation(() => {});
++    kaggle.createDataset.mockResolvedValue(undefined);
++    kaggle.deleteDataset.mockResolvedValue(undefined);
++    kaggle.recordGpuUsage.mockResolvedValue(undefined);
++    kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-render-run-x");
++  });
++  afterEach(() => {
++    vi.restoreAllMocks();
++    Object.values(kaggle).forEach((m) => m.mockReset());
++  });
++
++  it("queue-timeout KHÔNG tính vào attempts — lượt sau vẫn còn quyền thử dù đã 'quá hạn' 1 lần trước đó", async () => {
++    kaggle.waitKernel.mockResolvedValueOnce({ phase: "queue-timeout", message: "", queueMinutes: 15 });
++    await expect(renderOnKaggle(req)).rejects.toThrow(/chưa cấp GPU/);
++    const afterFirst = JSON.parse(await readFile(path.join(dir, "kaggle-render.json"), "utf8"));
++    expect(afterFirst.state).toBe("expired");
++    expect(afterFirst.attempts).toBe(1);
++
++    kaggle.waitKernel.mockResolvedValueOnce({ phase: "queue-timeout", message: "", queueMinutes: 15 });
++    await expect(renderOnKaggle(req)).rejects.toThrow(/chưa cấp GPU/);
++    const afterSecond = JSON.parse(await readFile(path.join(dir, "kaggle-render.json"), "utf8"));
++    // KHÔNG tăng attempts (hàng chờ GPU là hạ tầng, không phải lượt dựng lỗi) — trước fix sẽ là 2 → kẹt vĩnh viễn.
++    expect(afterSecond.attempts).toBe(1);
++    expect(kaggle.pushKernel).toHaveBeenCalledTimes(2);
++  });
++
++  it("'queue-timeout' khác 'failed' thật: lỗi kernel thật vẫn tăng attempts như cũ và kẹt sau MAX_ATTEMPTS", async () => {
++    kaggle.waitKernel.mockResolvedValue({ phase: "failed", message: "OOM" });
++    await expect(renderOnKaggle(req)).rejects.toThrow(/kernel Kaggle lỗi/);
++    await expect(renderOnKaggle(req)).rejects.toThrow(/kernel Kaggle lỗi/);
++    await expect(renderOnKaggle(req)).rejects.toThrow(/đã dựng lỗi 2 lần/);
++  });
++});
+diff --git a/pipeline/render-kaggle.ts b/pipeline/render-kaggle.ts
+index 52f3961..598fbf8 100644
+--- a/pipeline/render-kaggle.ts
++++ b/pipeline/render-kaggle.ts
+@@ -137,7 +137,9 @@ export type KaggleRenderSession = {
+   startedAt: number;
+   timeoutMinutes: number;
+   fingerprint: string;
+-  state: "pending" | "done" | "failed";
++  /** "expired" = kernel bị xoá vì hàng chờ GPU quá hạn (AC-1) — KHÔNG dùng lại, nhưng KHÔNG tính vào `attempts`
++   *  (hàng chờ GPU là tình trạng hạ tầng, không phải lượt dựng lỗi). */
++  state: "pending" | "done" | "failed" | "expired";
+   /** Số kernel đã đẩy cho cùng bộ ảnh + tiếng: lần hai vẫn lỗi thì thôi, không đốt thêm GPU. */
+   attempts: number;
+ };
+@@ -242,14 +244,17 @@ export async function renderOnKaggle(req: KaggleRenderRequest): Promise<KaggleRe
+   const previous = await readSession(req.dir);
+   const same = previous?.fingerprint === fingerprint ? previous : null;
+   if (same?.state === "failed" && same.attempts >= MAX_ATTEMPTS) throw new RenderKaggleError(`Kaggle đã dựng lỗi ${same.attempts} lần cho video này`);
+-  const reuse = same && same.state !== "failed" ? same : null;
++  const reuse = same && same.state !== "failed" && same.state !== "expired" ? same : null;
+   if (reuse) req.log?.(`Dùng lại kernel Kaggle đã đẩy ${reuse.kernelUrl} (không đẩy mới)`);
+-  const session = reuse ?? (await pushSession({ auth, req, fingerprint, attempts: (same?.attempts ?? 0) + 1 }));
++  // Hàng chờ GPU quá hạn ("expired") không tính là một lượt dựng LỖI — giữ nguyên `attempts` để không đốt
++  // lượt thử (MAX_ATTEMPTS) cho một tình trạng hạ tầng ngoài tầm kiểm soát của video này.
++  const attempts = same?.state === "expired" ? same.attempts : (same?.attempts ?? 0) + 1;
++  const session = reuse ?? (await pushSession({ auth, req, fingerprint, attempts }));
+   const waitDeadline = Math.min(Date.now() + maxWaitMinutes() * MS_PER_MINUTE, session.startedAt + (session.timeoutMinutes + WAIT_SLACK_MINUTES) * MS_PER_MINUTE);
+   const waited = await waitKernel(auth, session.kernelSlug, { deadline: waitDeadline, pollMs: WAIT_POLL_MS, onPhase: (phase) => req.log?.(`Kaggle: ${phase}`) });
+   if (waited.phase === "timeout") throw new RenderKaggleError(`Kaggle chưa xong sau ${maxWaitMinutes()} phút chờ (kernel ${session.kernelUrl} vẫn có thể chạy tiếp)`);
+   if (waited.phase === "queue-timeout") {
+-    await writeSession(req.dir, { ...session, state: "failed" });
++    await writeSession(req.dir, { ...session, state: "expired" });
+     await deleteDataset(auth, session.datasetSlug);
+     throw new RenderKaggleError(queueTimeoutNotice(waited.queueMinutes ?? 0, "dựng tại chỗ (ffmpeg) hoặc xếp hàng"));
+   }
+diff --git a/pipeline/scene-terrain.ts b/pipeline/scene-terrain.ts
+index a260952..720a3d7 100644
+--- a/pipeline/scene-terrain.ts
++++ b/pipeline/scene-terrain.ts
+@@ -9,7 +9,7 @@ import type { TerrainConfig } from "@/lib/scene3d/terrain/config";
+ import type { GeoPoint } from "@/lib/story/geocode";
+ import type { Shot } from "@/lib/story/storyboard";
+ import { boxFor, loadShapes, pathData, projector } from "./geo-base";
+-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type WaitKernelResult } from "./kaggle";
++import { createDataset, deleteDataset, downloadTo, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type WaitKernelResult } from "./kaggle";
+ 
+ export const TERRAIN_FPS = 25;
+ /** Texture bản đồ đắp lên mặt địa hình. */
+@@ -165,6 +165,7 @@ export function kaggleTerrainJob({ videoId, log }: { videoId: number; log: (text
+   return async ({ dir, framesDir }) => {
+     const auth = kaggleAuth();
+     if (!auth) throw new Error("Chưa cấu hình Kaggle (KAGGLE_USERNAME / KAGGLE_API_TOKEN) — không render được cảnh 3D");
++    if (!gpuQueueAvailable()) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
+     const stamp = Date.now().toString(36);
+     const dataset = `mts-terr-data-${videoId}-${stamp}`;
+     const slug = `mts-terr-run-${videoId}-${stamp}`;
+@@ -178,7 +179,10 @@ export function kaggleTerrainJob({ videoId, log }: { videoId: number; log: (text
+         { name: "BeVietnamPro-Bold.ttf", path: path.resolve("pipeline/fonts/BeVietnamPro-Bold.ttf") },
+       ],
+     });
+-    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.resolve("kaggle/terrain/run.py") });
++    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.resolve("kaggle/terrain/run.py") }).catch(async (e) => {
++      await deleteDataset(auth, dataset);
++      throw e;
++    });
+     log(`Cảnh 3D giao Kaggle — ${url}`);
+     const startedAt = Date.now();
+     const waited = await waitKernel(auth, slug, { deadline: startedAt + KAGGLE_MAX_WAIT_MINUTES * MS_PER_MINUTE });
+diff --git a/pipeline/sfx-library.test.ts b/pipeline/sfx-library.test.ts
+index 2230543..2f79d45 100644
+--- a/pipeline/sfx-library.test.ts
++++ b/pipeline/sfx-library.test.ts
+@@ -12,7 +12,12 @@ const kaggle = vi.hoisted(() => ({
+   recordGpuUsage: vi.fn(),
+   waitKernel: vi.fn(),
+ }));
+-vi.mock("./kaggle", () => ({ ...kaggle, kaggleAuth: vi.fn(), KERNEL_TIMEOUT_MINUTES: 60 }));
++vi.mock("./kaggle", () => ({
++  ...kaggle,
++  kaggleAuth: vi.fn(),
++  KERNEL_TIMEOUT_MINUTES: 60,
++  queueTimeoutNotice: (minutes: number, fallback: string) => `Kaggle chưa cấp GPU sau ${minutes} phút — lùi về ${fallback}`,
++}));
+ 
+ import { kaggleAuth } from "./kaggle";
+ import { nearestCachedSfx, pendingSfxQueue, queueSfxGeneration, runSfxQueue, sfxCacheFile, sfxCacheKey, sfxFor } from "./sfx-library";
+@@ -134,4 +139,18 @@ describe("runSfxQueue", () => {
+     expect(await pendingSfxQueue(dir)).toEqual([]);
+     expect(await readFile(sfxCacheFile(dir, "fire", "lửa cháy rực"), "utf8")).toBe("RIFF-DATA");
+   });
++
++  it("vòng 1 review: hàng chờ GPU quá hạn → giữ hàng đợi, KHÔNG ghi giờ GPU (kernel chưa từng chạy)", async () => {
++    vi.mocked(kaggleAuth).mockReturnValue({ username: "u", token: "t" });
++    await queueSfxGeneration(dir, "fire", "lửa cháy rực");
++    kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-sfx-run-x");
++    kaggle.waitKernel.mockResolvedValue({ phase: "queue-timeout", message: "", queueMinutes: 15 });
++
++    const result = await runSfxQueue(dir);
++
++    expect(result.generated).toBe(0);
++    expect(result.reason).toBe("Kaggle chưa cấp GPU sau 15 phút — lùi về giữ hàng đợi, dùng tiếng gần nhất");
++    expect(await pendingSfxQueue(dir)).toHaveLength(1);
++    expect(kaggle.recordGpuUsage).not.toHaveBeenCalled();
++  });
+ });
+diff --git a/pipeline/sfx-library.ts b/pipeline/sfx-library.ts
+index e5b6799..394fd9f 100644
+--- a/pipeline/sfx-library.ts
++++ b/pipeline/sfx-library.ts
+@@ -175,9 +175,10 @@ export async function runSfxQueue(dir: string): Promise<SfxQueueRunResult> {
+     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
+     const kernelUrl = await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: AUDIOLDM_SCRIPT });
+     const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
++    // Hàng chờ GPU quá hạn = kernel CHƯA TỪNG chạy — không ghi giờ GPU (khác "timeout"/"failed", kernel đó có chạy thật).
++    if (waited.phase === "queue-timeout") return { generated: 0, queued: queue.length, reason: queueTimeoutNotice(waited.queueMinutes ?? 0, "giữ hàng đợi, dùng tiếng gần nhất"), kernelUrl };
+     await recordGpuUsage(Math.round((Date.now() - stamp) / MS_PER_SECOND));
+     if (waited.phase === "timeout") return { generated: 0, queued: queue.length, reason: `Kaggle quá hạn chờ (${KERNEL_TIMEOUT_MINUTES} phút)`, kernelUrl };
+-    if (waited.phase === "queue-timeout") return { generated: 0, queued: queue.length, reason: queueTimeoutNotice(waited.queueMinutes ?? 0, "giữ hàng đợi, dùng tiếng gần nhất"), kernelUrl };
+     const { generated, remaining } = await collectSfxResults(dir, queue, await kernelOutput(auth, kernelSlug));
+     await writeQueue(dir, remaining);
+     return { generated, queued: queue.length, reason: waited.phase === "failed" && !generated ? "kernel AudioLDM2 lỗi — giữ hàng đợi" : null, kernelUrl };
+diff --git a/pipeline/tts-kaggle.test.ts b/pipeline/tts-kaggle.test.ts
+index 7a60720..558210a 100644
+--- a/pipeline/tts-kaggle.test.ts
++++ b/pipeline/tts-kaggle.test.ts
+@@ -140,6 +140,17 @@ describe("startKaggleTts", () => {
+     expect(kaggle.pushKernel).toHaveBeenCalledTimes(1);
+   });
+ 
++  it("vòng 1 review: phiên 'expired' (hàng chờ GPU quá hạn, kernel đã bị xoá) KHÔNG được dùng lại — đẩy kernel mới", async () => {
++    const first = await startKaggleTts(request());
++    await writeFile(path.join(dir, "kaggle-tts.json"), JSON.stringify({ ...first, state: "expired" }));
++    kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-tts-run-y");
++
++    const again = await startKaggleTts(request());
++
++    expect(again?.kernelSlug).not.toBe(first?.kernelSlug);
++    expect(kaggle.pushKernel).toHaveBeenCalledTimes(2);
++  });
++
+   it("quota GPU không đủ thì không đẩy, trả null", async () => {
+     kaggle.gpuQuota.mockResolvedValue({ usedSeconds: 107_900, totalSeconds: 108_000 });
+     expect(await startKaggleTts(request())).toBeNull();
+@@ -229,6 +240,14 @@ describe("finishKaggleTts", () => {
+     expect(kaggle.downloadTo).not.toHaveBeenCalled();
+   });
+ 
++  it("vòng 1 review: queue-timeout ghi session state 'expired' (kernel đã bị waitKernel xoá, KHÔNG để 'pending')", async () => {
++    const session = (await startKaggleTts(request()))!;
++    kaggle.waitKernel.mockResolvedValue({ phase: "queue-timeout", message: "", queueMinutes: 15 });
++    await finishKaggleTts({ ...request(), session });
++    expect(JSON.parse(await readFile(path.join(dir, "kaggle-tts.json"), "utf8")).state).toBe("expired");
++    expect(kaggle.deleteDataset).toHaveBeenCalledWith(expect.anything(), session.datasetSlug);
++  });
++
+   it("session.gpu truyền đúng cho waitKernel (kernel CPU không chịu hạn hàng chờ)", async () => {
+     const session = (await startKaggleTts(request(false)))!;
+     await finishKaggleTts({ ...request(false), session });
+diff --git a/pipeline/tts-kaggle.ts b/pipeline/tts-kaggle.ts
+index 08e8c6c..7d78b61 100644
+--- a/pipeline/tts-kaggle.ts
++++ b/pipeline/tts-kaggle.ts
+@@ -63,7 +63,8 @@ export type KaggleTtsSession = {
+   indices: number[];
+   /** Băm giọng + nội dung các đoạn: nội dung đổi thì phiên cũ không dùng lại. */
+   fingerprint: string;
+-  state: "pending" | "done";
++  /** "expired" = kernel đã bị xoá vì hàng chờ GPU quá hạn (AC-1) — KHÔNG dùng lại, chỉ `attempts` còn gạn số lần thử. */
++  state: "pending" | "done" | "expired";
+   attempts: number;
+ };
+ 
+@@ -311,7 +312,13 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
+     const deadline = session.startedAt + (session.timeoutMinutes + WAIT_SLACK_MINUTES) * MS_PER_MINUTE;
+     const waited = await waitKernel(auth, session.kernelSlug, { deadline, gpu: session.gpu });
+     if (waited.phase === "timeout") return outcome(0, 0, `Kaggle quá hạn chờ (${session.timeoutMinutes} phút)`);
+-    if (waited.phase === "queue-timeout") return outcome(0, 0, queueTimeoutNotice(waited.queueMinutes ?? 0, "đọc local"));
++    if (waited.phase === "queue-timeout") {
++      // Kernel đã bị waitKernel xoá (giải slot) — đánh dấu phiên hết hiệu lực để lượt sau KHÔNG dùng lại
++      // (reuse "pending" sẽ chờ thêm 15 phút rồi lại gặp 404 bị hiểu nhầm là "queued", lặp mãi).
++      await writeSession(o.dir, { ...session, state: "expired" });
++      await deleteDataset(auth, session.datasetSlug);
++      return outcome(0, 0, queueTimeoutNotice(waited.queueMinutes ?? 0, "đọc local"));
++    }
+     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
+     const out = await kernelOutput(auth, session.kernelSlug);
+     const chunks = chunksOf(o);
+diff --git a/pipeline/zimage.ts b/pipeline/zimage.ts
+index 7a70a35..1a2ec05 100644
+--- a/pipeline/zimage.ts
++++ b/pipeline/zimage.ts
+@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
+ import path from "node:path";
+ import { recordUsage } from "@/lib/ai/usage";
+ import { ffmpeg } from "./ffmpeg";
+-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
++import { createDataset, deleteDataset, downloadTo, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
+ 
+ export const ZIMAGE_MODEL = "Z-Image-Turbo";
+ /** Đo trên T4 (bf16 giả lập): ~150s/ảnh + ~5 phút nạp model. 16 ảnh ≈ 45 phút — vừa khung chờ clip động. */
+@@ -48,6 +48,7 @@ export class ZImageRun {
+ 
+   private async start() {
+     const auth = kaggleAuth()!;
++    if (!gpuQueueAvailable()) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
+     const work = path.join(this.o.dir, "zimage");
+     await mkdir(work, { recursive: true });
+     const manifest = { ...SIZE, steps: 9, seed: 4242, mode: "bf16", images: this.picks.map((i) => ({ id: i, prompt: this.o.prompts[i] })) };
+@@ -57,7 +58,10 @@ export class ZImageRun {
+     const dataset = `mts-zimg-data-${this.o.videoId}-${stamp}`;
+     const slug = `mts-zimg-run-${this.o.videoId}-${stamp}`;
+     await createDataset(auth, { slug: dataset, title: dataset, files: [{ name: "manifest.json", path: file }] });
+-    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.join(process.cwd(), "kaggle/zimage/run.py") });
++    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.join(process.cwd(), "kaggle/zimage/run.py") }).catch(async (e) => {
++      await deleteDataset(auth, dataset);
++      throw e;
++    });
+     this.o.log(`Z-Image: ${this.picks.length} cảnh giao Kaggle — ${url}`);
+     return { slug, dataset, at: Date.now() };
+   }

@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SfxType } from "@/lib/crew/channel-style";
-import { createDataset, deleteDataset, downloadTo, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, recordGpuUsage, waitKernel } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
 
 const QUEUE_FILE = "sfx-queue.json";
 const AUDIOLDM_SCRIPT = path.join(process.cwd(), "kaggle/audioldm/run.py");
@@ -175,6 +175,8 @@ export async function runSfxQueue(dir: string): Promise<SfxQueueRunResult> {
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
     const kernelUrl = await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: AUDIOLDM_SCRIPT });
     const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
+    // Hàng chờ GPU quá hạn = kernel CHƯA TỪNG chạy — không ghi giờ GPU (khác "timeout"/"failed", kernel đó có chạy thật).
+    if (waited.phase === "queue-timeout") return { generated: 0, queued: queue.length, reason: queueTimeoutNotice(waited.queueMinutes ?? 0, "giữ hàng đợi, dùng tiếng gần nhất"), kernelUrl };
     await recordGpuUsage(Math.round((Date.now() - stamp) / MS_PER_SECOND));
     if (waited.phase === "timeout") return { generated: 0, queued: queue.length, reason: `Kaggle quá hạn chờ (${KERNEL_TIMEOUT_MINUTES} phút)`, kernelUrl };
     const { generated, remaining } = await collectSfxResults(dir, queue, await kernelOutput(auth, kernelSlug));
