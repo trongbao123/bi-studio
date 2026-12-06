@@ -40,6 +40,10 @@ export async function PublicationInsights({ publication, range }: { publication:
   const ceiling = Math.max(1, ...points.map(point => point.watch));
   const drops = duration && points.length ? findDrops(points, duration, 1) : [];
   const peakDrop = drops[0];
+  const dropRatio = peakDrop && duration ? peakDrop.at / duration : null;
+  const dropPoint = dropRatio !== null && points.length
+    ? points.reduce((closest, point) => (Math.abs(point.ratio - dropRatio) < Math.abs(closest.ratio - dropRatio) ? point : closest))
+    : null;
   return <section aria-label="Phân tích bản đăng" className="space-y-3">
     <Link href="/studio/analytics" className="text-sm text-accent-2 hover:underline">← Danh sách bản đăng</Link>
     <header className="flex flex-wrap items-center gap-4 py-1">
@@ -71,13 +75,17 @@ export async function PublicationInsights({ publication, range }: { publication:
     <div className="grid items-start gap-4 text-sm xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section className={panel}><h3 className="font-semibold">Giữ chân theo thời lượng</h3>
         {points.length ? <>
-          <svg role="img" aria-label="Tỷ lệ xem theo phần trăm thời lượng" viewBox="0 0 100 34" className="h-48 w-full text-cyan-400" preserveAspectRatio="none">
+          <svg role="img" aria-label="Tỷ lệ xem theo phần trăm thời lượng, có đánh dấu điểm rơi mạnh nhất" viewBox="0 0 100 34" className="h-48 w-full text-cyan-400" preserveAspectRatio="none">
             <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" points={points.map(point => `${point.ratio * 100},${32 - point.watch / ceiling * 30}`).join(" ")} />
             {points.map(point => <rect key={point.ratio} x={point.ratio * 100 - 0.5} y="0" width="1" height="34" fill="transparent"><title>{percent.format(point.ratio)} thời lượng · {percent.format(point.watch)} tỷ lệ xem</title></rect>)}
+            {dropPoint && dropRatio !== null && <g className="text-danger">
+              <line x1={dropRatio * 100} y1="0" x2={dropRatio * 100} y2="34" stroke="currentColor" strokeWidth="0.6" strokeDasharray="2 1.5" vectorEffect="non-scaling-stroke" opacity="0.6" />
+              <circle cx={dropRatio * 100} cy={32 - dropPoint.watch / ceiling * 30} r="1.8" fill="currentColor" stroke="#06070b" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />
+            </g>}
           </svg>
           <div className="flex justify-between text-sm text-muted"><span>Đầu video</span><span>Cuối video</span></div>
           <RetentionCursor labels={points.map(point => percent.format(point.ratio) + " thời lượng · " + percent.format(point.watch) + " tỷ lệ xem")} />
-          {peakDrop && <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">Điểm rơi đo được · Xem lại giây {Math.round(peakDrop.at)}. Tỷ lệ xem giảm {(peakDrop.drop * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm % trong cửa sổ 5% thời lượng.</p>}
+          {peakDrop && <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">● Điểm rơi đo được · Xem lại giây {Math.round(peakDrop.at)}. Tỷ lệ xem giảm {(peakDrop.drop * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm % trong cửa sổ 5% thời lượng.</p>}
 
         </> : <p>{retention.error ?? (retention.data === null ? "Cần quyền YouTube Analytics." : "YouTube chưa trả dữ liệu giữ chân.")}</p>}
       </section>

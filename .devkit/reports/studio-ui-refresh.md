@@ -23,22 +23,72 @@ App đã có một hệ thẩm mỹ chủ đích gọi là "Studio Noir v3" tron
 
 `src/components/crew/*`, `src/components/flow/*`, `src/components/three/*`, pipeline/, mọi server action và truy vấn dữ liệu — chỉ đổi `className`/markup trình bày.
 
-## Ảnh trước/sau
+## Ảnh trước/sau (vòng 1)
 
-Chưa chụp được. Lý do: cần dựng `next dev` + đăng nhập hợp lệ trong môi trường dev, và trong vòng này build bị chặn bởi hạn chế junction `node_modules` (xem phần Verify). Đề xuất vòng sau: cài `node_modules` thật trong worktree (hoặc build ở repo chính sau khi merge) rồi chụp bằng `playwright-core` ở 1440px và 390px cho cả 3 trang.
+Chưa chụp được ở vòng 1 vì `node_modules` còn là junction. Đã chụp ở **vòng 2** — xem bên dưới.
 
-## Verify
+## Verify (vòng 1)
 
 - `npx next typegen` — sinh `.next/types` còn thiếu trong worktree mới, cần trước khi `tsc` chạy đúng.
 - `npx tsc --noEmit -p .` — 0 lỗi mới.
 - `npx eslint` trên các file đã sửa — 0 lỗi; 1 warning `no-img-element` có sẵn từ trước (không do đổi lần này).
 - `node node_modules/vitest/vitest.mjs run src/` — 1029 passed, 2 skipped (loại `src/lib/ai/gemini-video.test.ts` đã biết lỗi sẵn + 1 skip khác có sẵn), 0 fail.
 - `bash .../devkit-global/plugins/devkit-core/scripts/clean-scan.sh --branch` (chạy trong worktree) — **0 blocking**, 2 cảnh báo MAGIC-NUMBER (`*100` khi đổi tỷ lệ sang phần trăm hiển thị — không phải hằng cấu hình cần đặt tên).
-- `npx next build` — **lỗi**, không phải do code: Turbopack không resolve `next/package.json` vì `node_modules` trong worktree là **junction** trỏ ra `C:\Users\admin\ma-ton-studio\node_modules` (ngoài workspace root), Turbopack không compile file ngoài workspace root. Main build sẽ chạy đúng sau khi merge vào repo chính (có `node_modules` thật, không qua junction).
+- `npx next build` — **lỗi**, không phải do code: Turbopack không resolve `next/package.json` vì `node_modules` trong worktree là **junction** trỏ ra `C:\Users\admin\ma-ton-studio\node_modules` (ngoài workspace root). Đã khắc phục ở vòng 2 (node_modules cài thật).
+
+---
+
+# Vòng 2 — UX: menu một mối, Video một danh sách, Phân tích kiểu YouTube Studio
+
+Chẩn đoán điều phối đưa ra là đúng ở TRIỆU CHỨNG (2 bộ dữ liệu điều hướng trùng việc, 28 trang nhiều trang trùng việc, `/studio/analytics` chỉ là bảng view) nhưng sai ở NGUYÊN NHÂN cấu trúc: chỉ có MỘT component vẽ menu (`StudioNavigation` trong `src/components/crew/studio-nav.tsx`, không được đụng) — "2 hệ menu" thực chất là 2 NGUỒN DỮ LIỆU trùng lặp cấp cho nó và cho ⌘K (`WORKSPACE_GROUPS` ở `src/lib/studio/navigation.ts` và `NAV` ở `src/lib/nav.ts`). Sửa bằng cách gộp lại đúng 2 file dữ liệu đó (không đụng component crew/*), xem chi tiết quyết định ở brief mục 4.
+
+## Sơ đồ điều hướng mới
+
+Một menu duy nhất, 5 mục phẳng + 1 mục gộp:
+
+```
+Tổng quan (/)        — trang chủ: việc cần làm, video đáng chú ý, truyện/video gần đây
+Video (/videos)       — MỘT danh sách, lọc theo trạng thái
+Truyện (/series)
+Phân tích (/studio/analytics) — tổng quan kênh + bảng + chi tiết từng video
+Cài đặt (/settings/ai)
+Nâng cao ▸            — gộp mọi trang chuyên sâu của đoàn phim AI (không xoá trang nào):
+  Điều phối sản xuất (/studio), Luồng đoàn phim, Hộp thư điều hành, Dây chuyền,
+  Công việc, Kiểm duyệt, Xưởng dựng phim, Kho tài nguyên, Xu hướng,
+  Live Monitor, Chi phí & hạn mức, Hạ tầng, Quy trình và cấu hình, Kinh nghiệm AI
+```
+
+Trước đó: `NAV` có 7 mục rời (Xưởng truyện/Truyện/Video/Đoàn phim/Xu hướng/Hạn mức AI/Cài đặt AI) chỉ dùng cho ⌘K, còn sidebar thật hiện 3 mục phẳng + 4 nhóm (Sản xuất/Nội dung/Tăng trưởng/Hệ thống) — nhóm "Nội dung" lặp lại Video/Truyện đã có ở `NAV`, khiến ⌘K và sidebar không khớp nhau.
+
+## Mô tả từng trang (vòng 2)
+
+**Trang chủ (`/`)** — giữ nguyên Hero (số liệu + đường ống 5 trạm) và "Việc cần làm" (đã tốt từ trước), thêm khối **"Video đáng chú ý"**: video kéo kênh lên nhiều nhất và video yếu nhất trong 30 tập đã đăng gần nhất (so bằng view đã đồng bộ sẵn, không gọi thêm API) — trả lời trực tiếp "video nào kéo/giết kênh". Mốc kiếm tiền (giờ xem 12 tháng) **CHƯA làm** — xem phần Chưa làm.
+
+**`/videos`** — đổi từ 8 tab trộn trạng thái+loại thành **2 trục lọc độc lập**: tab trạng thái kiểu issue-list (Tất cả/Chờ duyệt/Kẹt·Lỗi/Đang làm/Chờ đăng/Đã đăng) + tab loại phụ bên dưới (Mọi loại/Tập/Short/Chương nội bộ). Mỗi dòng (`video-row.tsx`, file mới) hiện: tên, kênh (`channel` mới thêm vào `VideoCard`), chip công đoạn, lý do kẹt/lỗi (rút từ `video.error`), số liệu YouTube nếu đã đăng, và **một nút hành động** — "Duyệt" trỏ `/studio/approvals`, "Xem & sửa" trỏ `/videos/{id}` (cả hai đều route đã có, không server action mới).
+
+**`/studio/analytics`** — thêm **tổng quan kênh**: tổng lượt xem + video kéo kênh lên nhiều nhất + video yếu nhất (tính từ dữ liệu đã tải, không gọi thêm API). Bảng danh sách video giờ **sắp xếp được** theo Lượt xem/Ngày đăng/Đồng bộ (bấm tiêu đề cột). Trang chi tiết 1 video: biểu đồ giữ chân giờ có **chấm đỏ + đường kẻ đứt đánh dấu đúng điểm rơi mạnh nhất** trên đường cong (trước chỉ ghi bằng chữ bên dưới). CTR/%xem/giữ chân theo khoảng (30s/1 phút) **không đưa vào bảng tổng quan** — quyết định có chủ ý để tránh gọi YouTube Analytics API theo từng video × 50 tập (N+1), xem lý do đầy đủ ở brief mục 5; vẫn xem được đầy đủ khi bấm vào 1 video.
+
+## Không đụng
+
+`src/components/crew/*` (trừ 1 dòng số liệu kỳ vọng trong `studio-nav.test.ts`, lý do ở brief mục 4), `src/components/flow/*`, `src/components/three/*` (**giữ nguyên nền sao/không gian** theo đính chính của chủ kênh — không tắt), pipeline/, mọi server action.
+
+## Ảnh trước/sau (vòng 2)
+
+Chụp bằng `playwright-core` + Chrome hệ thống, desktop 1440×900 và mobile 390×844, qua `next dev` với `ADMIN_PASSWORD` đặt tạm bằng biến môi trường của phiên chạy (không ghi vào file) + header `Authorization: Basic` gửi trong Playwright. "Trước" chụp sau khi `git stash` tạm về đúng commit `72bdd7d` (vòng 1), "sau" chụp ở code hiện tại; đã `git stash pop` phục hồi và chạy lại `tsc`/vitest xác nhận xanh. Lưu ngoài git tại `C:/Users/admin/AppData/Local/Temp/ui-shots-v2/`:
+- `before/` và `after/`, mỗi thư mục: `desktop-*`/`mobile-*` cho `home`, `videos-all`, `videos-review`, `videos-failed`, `videos-running`, `videos-ready`, `videos-published`, `analytics-overview`, `analytics-detail`.
+
+## Verify (vòng 2)
+
+- `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi.
+- `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước).
+- `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1030 passed, 2 skipped, 0 fail** (gồm cả test crew/* đã cập nhật số liệu điều hướng).
+- `npx next build` — **thành công** (node_modules vòng này là bản cài thật, không còn qua junction).
+- `clean-scan.sh --branch` trong worktree — **0 blocking**, cảnh báo MAGIC-NUMBER (toạ độ SVG/cỡ icon/`*100` hiển thị phần trăm — cùng kiểu warning đã có sẵn trong code cũ, không chặn).
 
 ## Chưa làm / đề xuất vòng sau
 
-1. Chụp ảnh trước/sau bằng Playwright ở 1440px + 390px cho `/studio`, `/videos`, `/studio/analytics` (cần `node_modules` thật + phiên đăng nhập dev).
-2. Chưa chạm `/studio/pipeline`, `/studio/tasks`, `/studio/approvals`, `/studio/inbox`, `/studio/monitor` — các trang này dùng chung token nhưng chưa được rà theo yêu cầu "nhìn vào biết ngay việc đang kẹt ở đâu"; nên làm tiếp nếu chủ kênh còn thấy rối ở đó.
-3. Chưa chạy devkit review đối kháng (`dk-reviewer`) hay ghi review evidence — vòng này tự chấm bằng mechanical checks (tsc/eslint/vitest/clean-scan) ở trên, chưa có review riêng.
-4. `daily-views.tsx` và `reach-control.tsx` giữ nguyên — đã đúng token sẵn, không cần sửa trong phạm vi này.
+1. **Mốc kiếm tiền (giờ xem 12 tháng, ngưỡng 4.000/8.000 giờ)** ở trang chủ — `youtube-analytics.ts` chưa có hàm tổng hợp watch-time cấp KÊNH (chỉ có hàm theo từng video); xây mới cần gọi API tổng hợp 12 tháng, ngoài phạm vi "không viết logic mới" của vòng này. Đề xuất vòng sau: thêm 1 hàm kênh-cấp đọc `estimatedMinutesWatched` 365 ngày (1 lần gọi/kênh, không N+1), hiển thị thanh tiến độ ngay dưới Hero.
+2. **CTR/%xem/giữ chân 30s-1 phút ngay trong bảng tổng quan `/studio/analytics`** — cố ý hoãn để tránh N+1 (xem brief mục 5). Nếu chủ kênh vẫn muốn thấy ngay trong bảng, đề xuất: chạy 1 job nền đồng bộ định kỳ các số liệu đó vào `appSettings` (giống `readStatsSnapshot`) thay vì gọi API trực tiếp lúc tải trang.
+3. Chưa rà `/studio/pipeline`, `/studio/tasks`, `/studio/approvals`, `/studio/inbox`, `/studio/monitor` theo mẫu "issue list" — vẫn đúng token nhưng ngoài phạm vi UX vòng này (giờ nằm trong "Nâng cao").
+4. Chưa chạy devkit review đối kháng (`dk-reviewer`) — cả 2 vòng mới tự chấm bằng mechanical checks.
+5. `daily-views.tsx` và `reach-control.tsx` giữ nguyên — đã đúng token, không cần sửa.

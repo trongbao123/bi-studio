@@ -52,7 +52,7 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
     readStatsSnapshot(),
     db().select({
       id: videos.id, title: chapters.title, project: series.title, long: videos.youtubeVideoId,
-      meta: currentPublicationMeta, short: currentLegacyShort, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec,
+      meta: currentPublicationMeta, short: currentLegacyShort, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec, publishAt: videos.publishAt,
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(visibleChannelFilter(channel), or(isNotNull(videos.youtubeVideoId), isNotNull(videos.youtubeShortId), isNotNull(videos.youtubeUrl))))
@@ -63,7 +63,8 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
   const publications = episodes.flatMap(episode => {
     const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ...companionUploads(episode.meta, episode.short).map(clip => [`Short ${clip.index + 1}`, clip.id] as const)] as const;
     return formats.flatMap(([format, id]) => id ? [{
-      id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null, format, initial: stats.videos[id] ?? null,
+      id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null,
+      publishAt: episode.publishAt?.toISOString() ?? null, format, initial: stats.videos[id] ?? null,
     }] : []);
   });
   const query = await searchParams;
@@ -82,7 +83,7 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
           <YoutubeChannels />
         </Suspense>
       </section>
-      <p className="text-sm text-muted">Số lượt xem từ YouTube cho 50 tập đăng gần nhất. Mỗi định dạng có số liệu và thời điểm đồng bộ riêng.</p>
+      <ChannelOverview publications={publications} />
     <h2 className="text-sm font-semibold text-muted">YouTube · {publications.filter(item => item.format.startsWith("Short")).length} Shorts</h2>
     {publications.length ? <PublicationAnalytics publications={publications} /> : <p className="card text-sm text-muted">Chưa có bản đăng YouTube.</p>}
     {channel !== "chuyen-doi" && <section className="card space-y-2">
@@ -96,6 +97,40 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
       {selectedReel && <Suspense fallback={<p>Đang đọc số liệu Meta…</p>}><ReelPlays id={selectedReel.id} title={selectedReel.title} /></Suspense>}
     </section>}
   </div>;
+}
+
+type Publication = { id: string; episodeId: number; title: string; format: string; initial: { views: number } | null };
+
+/**
+ * Tổng quan kênh kiểu YouTube Studio: tổng lượt xem (số liệu đã đồng bộ, không gọi thêm API),
+ * video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong cùng tập dữ liệu — để chủ kênh
+ * biết ngay hiệu suất chung trước khi vào xem từng video.
+ */
+function ChannelOverview({ publications }: { publications: Publication[] }) {
+  const measured = publications.filter((p): p is Publication & { initial: { views: number } } => p.initial !== null);
+  if (!measured.length) return null;
+  const totalViews = measured.reduce((sum, p) => sum + p.initial.views, 0);
+  const best = measured.reduce((a, b) => (b.initial.views > a.initial.views ? b : a));
+  const worst = measured.reduce((a, b) => (b.initial.views < a.initial.views ? b : a));
+  return (
+    <section aria-label="Tổng quan kênh" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="card !p-4">
+        <p className="text-xs text-muted">Tổng lượt xem</p>
+        <p className="tabular mt-1 text-2xl font-extrabold text-foreground">{totalViews.toLocaleString("vi-VN")}</p>
+        <p className="mt-1 text-xs text-muted">{measured.length} bản đăng có số liệu, trong 50 tập gần nhất</p>
+      </div>
+      <a href={`?video=${encodeURIComponent(best.id)}`} className="lift card !p-4 block">
+        <p className="text-xs text-muted">Kéo kênh lên nhiều nhất</p>
+        <p className="mt-1 truncate text-sm font-semibold">{best.title}</p>
+        <p className="tabular mt-1 text-lg font-bold text-accent-2">{best.initial.views.toLocaleString("vi-VN")} lượt xem</p>
+      </a>
+      <a href={`?video=${encodeURIComponent(worst.id)}`} className="lift card !p-4 block">
+        <p className="text-xs text-muted">Yếu nhất — nên xem lại</p>
+        <p className="mt-1 truncate text-sm font-semibold">{worst.title}</p>
+        <p className="tabular mt-1 text-lg font-bold text-danger">{worst.initial.views.toLocaleString("vi-VN")} lượt xem</p>
+      </a>
+    </section>
+  );
 }
 
 async function ReelPlays({ id, title }: { id: string; title: string }) {

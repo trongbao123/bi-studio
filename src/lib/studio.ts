@@ -78,6 +78,8 @@ export type VideoCard = {
   /** Id video YouTube (dài / Short) để hiện lượt xem — null khi chưa đăng. */
   youtubeVideoId: string | null;
   youtubeShortId: string | null;
+  /** Khoá kênh YouTube của bộ truyện (xem `series.channel`) — để hiện nhãn kênh khi xem "Tất cả". */
+  channel: string;
 };
 
 const RENDER: NodeId[] = ["agent", "tts", "images", "video"];
@@ -163,7 +165,7 @@ export async function videoCards(
       // `progress` là cột NẶNG NHẤT (cảnh, prompt, nhật ký, clip i2v) và chỉ dùng cho video đang render
       // → chỉ kéo về đúng những dòng đó, còn lại trả null. Trước đây kéo cả blob cho mọi dòng của mọi trang.
       progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
-      chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters,
+      chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -183,7 +185,7 @@ export type VideoCardRow = {
   durationSec: number | null; publishAt: Date | null; assets: Record<string, number>;
   youtubeVideoId: string | null; youtubeShortId: string | null;
   meta: VideoCardMeta | null; progress: VideoProgress | null;
-  chapterNo: number; chapterTitle: string; seriesTitle: string; episodeChapters: number;
+  chapterNo: number; chapterTitle: string; seriesTitle: string; episodeChapters: number; channel: string;
 };
 
 /** Dòng truy vấn → thẻ hiện trên trang. Thuần, để test được mà không cần DB. */
@@ -209,6 +211,7 @@ export function toVideoCard({ episodeChapters, meta, progress, assets, ...v }: V
     chapterNo: v.chapterNo,
     chapterTitle: v.chapterTitle,
     seriesTitle: v.seriesTitle,
+    channel: v.channel,
     ...(v.status === "rendering" ? liveSummary(progress) : { live: null, pct: null }),
   };
 }

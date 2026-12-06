@@ -1,21 +1,23 @@
 import { STUDIO_GROUPS, studioHref } from "./studio/navigation";
-import { BookOpen, Clapperboard, Gauge, LayoutDashboard, Sparkles, TrendingUp, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Clapperboard, GitFork, LayoutDashboard, Sparkles, TvMinimal, type LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; short: string; icon: LucideIcon; match: (path: string) => boolean };
 
-/** Mục điều hướng chính — dùng chung cho thanh rail (máy tính), thanh tab dưới (điện thoại) và ⌘K. */
+/**
+ * Một menu duy nhất — khớp với `WORKSPACE_PRIMARY`/`WORKSPACE_GROUPS` trong `studio/navigation.ts`
+ * (nav thật đang hiện trên màn hình). Dùng cho ⌘K ("Đi tới") và tính breadcrumb.
+ */
 export const NAV: NavItem[] = [
-  { href: "/", label: "Xưởng truyện", short: "Xưởng", icon: LayoutDashboard, match: (p) => p === "/" },
-  { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") || p.startsWith("/lich-su") },
+  { href: "/", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, match: (p) => p === "/" },
   { href: "/videos", label: "Video", short: "Video", icon: Clapperboard, match: (p) => p.startsWith("/videos") },
-  { href: "/studio", label: "Đoàn phim", short: "Đoàn phim", icon: Users, match: (p) => p.startsWith("/studio") },
-  { href: "/trends", label: "Xu hướng", short: "Xu hướng", icon: TrendingUp, match: (p) => p.startsWith("/trends") },
-  { href: "/usage", label: "Hạn mức AI", short: "Hạn mức", icon: Gauge, match: (p) => p.startsWith("/usage") },
-  { href: "/settings/ai", label: "Cài đặt AI", short: "Cài đặt", icon: Sparkles, match: (p) => p.startsWith("/settings") },
+  { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") || p.startsWith("/lich-su") },
+  { href: "/studio/analytics", label: "Phân tích", short: "Phân tích", icon: TvMinimal, match: (p) => p.startsWith("/studio/analytics") },
+  { href: "/studio", label: "Nâng cao", short: "Nâng cao", icon: GitFork, match: (p) => p.startsWith("/studio") && !p.startsWith("/studio/analytics") },
+  { href: "/settings/ai", label: "Cài đặt", short: "Cài đặt", icon: Sparkles, match: (p) => p.startsWith("/settings") },
 ];
 
 const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
-  [/^\/$/, () => ["Xưởng truyện"]],
+  [/^\/$/, () => ["Tổng quan"]],
   [/^\/series$/, () => ["Truyện"]],
   [/^\/series\/new$/, () => ["Truyện", "Truyện mới"]],
   [/^\/series\/(\d+)/, (m) => ["Truyện", `#${m[1]}`]],
@@ -23,12 +25,13 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/videos$/, () => ["Video"]],
   [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
   [/^\/lich-su/, () => ["Truyện", "Đề tài lịch sử"]],
-  [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Đoàn phim", "Ma trận phân cảnh", `#${m[1]}`]],
-  [/^\/studio$/, () => ["Đoàn phim"]],
-  [/^\/studio\/crew$/, () => ["Đoàn phim", "Nhân sự AI"]],
-  [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Đoàn phim", "Nhân sự AI", m[1]]],
-  [/^\/trends/, () => ["Xu hướng"]],
-  [/^\/usage/, () => ["Hạn mức AI"]],
+  [/^\/studio\/analytics/, () => ["Phân tích"]],
+  [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Nâng cao", "Ma trận phân cảnh", `#${m[1]}`]],
+  [/^\/studio$/, () => ["Nâng cao", "Điều phối sản xuất"]],
+  [/^\/studio\/crew$/, () => ["Nâng cao", "Nhân sự AI"]],
+  [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Nâng cao", "Nhân sự AI", m[1]]],
+  [/^\/trends/, () => ["Nâng cao", "Xu hướng"]],
+  [/^\/usage/, () => ["Nâng cao", "Hạn mức AI"]],
   [/^\/settings\/ai/, () => ["Cài đặt", "AI"]],
 ];
 
@@ -36,7 +39,7 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
 export function crumbsOf(path: string, assetKind?: string | null): string[] {
   if (path === "/studio/assets" && assetKind) {
     const library = STUDIO_GROUPS.flatMap(group => group.links).find(item => item.path === path && item.kind === assetKind);
-    if (library) return ["Đoàn phim", library.label];
+    if (library) return ["Nâng cao", library.label];
   }
   for (const [re, f] of CRUMBS) {
     const m = path.match(re);
@@ -47,7 +50,7 @@ export function crumbsOf(path: string, assetKind?: string | null): string[] {
     const destination = STUDIO_GROUPS.flatMap(group => group.links).find(item => studioHref(item) === sectionPath);
     if (destination) {
       const detail = path.slice(sectionPath.length + 1);
-      return detail ? ["Đoàn phim", destination.label, `#${detail}`] : ["Đoàn phim", destination.label];
+      return detail ? ["Nâng cao", destination.label, `#${detail}`] : ["Nâng cao", destination.label];
     }
   }
   return ["Bi-Studio"];

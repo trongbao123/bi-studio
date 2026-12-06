@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Archive, AudioLines, ClipboardCheck, Clapperboard, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Network, NotebookPen, Server, Settings2, Sparkles, TrendingUp, TvMinimal, type LucideIcon } from "lucide-react";
+import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Network, NotebookPen, Settings2, Sparkles, TrendingUp, TvMinimal, AudioLines, type LucideIcon } from "lucide-react";
 
 export type StudioDestination = { path: string; label: string; icon: LucideIcon; view?: string; kind?: string; hash?: string };
 export type StudioGroup = { label: string; icon: LucideIcon; links: StudioDestination[] };
@@ -12,37 +12,34 @@ export function studioHref({ path, view, kind, hash }: StudioDestination): strin
 }
 
 
-/** Global destinations appear once. Alternate views remain available inside their workspace. */
+/**
+ * Một menu duy nhất cho mọi trang. 5 việc chính nằm phẳng (không gấp), còn lại gộp vào một mục
+ * "Nâng cao" — các trang chuyên sâu của đoàn phim AI vẫn còn nguyên, chỉ không chiếm chỗ ở cấp 1.
+ */
 export const WORKSPACE_PRIMARY: StudioDestination[] = [
-  { path: "/studio", label: "Tổng quan studio", icon: LayoutDashboard },
-  { path: "/studio/crew", label: "Luồng đoàn phim", icon: GitFork },
-  { path: "/studio/inbox", label: "Hộp thư điều hành", icon: Inbox },
+  { path: "/", label: "Tổng quan", icon: LayoutDashboard },
+  { path: "/videos", label: "Video", icon: Clapperboard },
+  { path: "/series", label: "Truyện", icon: BookOpen },
+  { path: "/studio/analytics", label: "Phân tích", icon: TvMinimal },
+  { path: "/settings/ai", label: "Cài đặt", icon: Sparkles },
 ];
 
 export const WORKSPACE_GROUPS: StudioGroup[] = [
-  { label: "Sản xuất", icon: Clapperboard, links: [
+  { label: "Nâng cao", icon: GitFork, links: [
+    { path: "/studio", label: "Điều phối sản xuất", icon: LayoutDashboard },
+    { path: "/studio/crew", label: "Luồng đoàn phim", icon: GitFork },
+    { path: "/studio/inbox", label: "Hộp thư điều hành", icon: Inbox },
     { path: "/studio/pipeline", label: "Dây chuyền", icon: GitFork },
     { path: "/studio/tasks", label: "Công việc", icon: ListTodo },
     { path: "/studio/approvals", label: "Kiểm duyệt", icon: ClipboardCheck },
     { path: "/studio/edit", label: "Xưởng dựng phim", icon: Clapperboard },
-  ] },
-  { label: "Nội dung", icon: FolderOpen, links: [
-    { path: "/", label: "Xưởng truyện", icon: LayoutDashboard },
-    { path: "/series", label: "Truyện", icon: BookOpen },
-    { path: "/videos", label: "Video", icon: Clapperboard },
     { path: "/studio/assets", label: "Kho tài nguyên", icon: Archive },
-  ] },
-  { label: "Tăng trưởng", icon: TrendingUp, links: [
     { path: "/trends", label: "Xu hướng", icon: TrendingUp },
-    { path: "/studio/analytics", label: "Thống kê phát hành", icon: TvMinimal },
-  ] },
-  { label: "Hệ thống", icon: Server, links: [
     { path: "/studio/monitor", label: "Live Monitor", icon: Activity },
     { path: "/studio/resources", label: "Chi phí & hạn mức", icon: Gauge },
     { path: "/studio/gpu", label: "Hạ tầng", icon: Cpu },
     { path: "/studio/workflow", label: "Quy trình và cấu hình", icon: Settings2 },
     { path: "/studio/lessons", label: "Kinh nghiệm AI", icon: NotebookPen },
-    { path: "/settings/ai", label: "Cài đặt AI", icon: Sparkles },
   ] },
 ];
 

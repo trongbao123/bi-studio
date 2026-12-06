@@ -12,7 +12,7 @@ describe("toVideoCard", () => {
     id: 7, status: "ready" as const, uploadStatus: "none" as const, error: null, durationSec: 120,
     publishAt: new Date("2026-11-12T08:00:00Z"), assets: { "thumbnail.jpg": 11 },
     meta: null, youtubeVideoId: null, youtubeShortId: null, progress: null,
-    chapterNo: 3, chapterTitle: "Ch", seriesTitle: "S", episodeChapters: 0,
+    chapterNo: 3, chapterTitle: "Ch", seriesTitle: "S", episodeChapters: 0, channel: "lich-su",
   };
 
   it("video KHÔNG rendering thì không cần progress — đó là lý do bỏ cột nặng nhất khỏi truy vấn", () => {
@@ -26,7 +26,7 @@ describe("toVideoCard", () => {
   });
   it("lấy đúng các trường thẻ cần", () => {
     const c = toVideoCard(base);
-    expect(c).toMatchObject({ id: 7, status: "ready", durationSec: 120, hasThumb: true, thumbVersion: 11, chapterNo: 3, seriesTitle: "S" });
+    expect(c).toMatchObject({ id: 7, status: "ready", durationSec: 120, hasThumb: true, thumbVersion: 11, chapterNo: 3, seriesTitle: "S", channel: "lich-su" });
     expect(c.publishAt).toBe("2026-11-12T08:00:00.000Z");
   });
   it("meta rỗng không làm vỡ thẻ", () => {

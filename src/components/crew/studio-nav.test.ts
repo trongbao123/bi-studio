@@ -22,10 +22,11 @@ describe("Studio sidebar navigation", () => {
   });
 
   it.each([
-    ["/studio/crew", "Luồng đoàn phim", 0],
+    // Menu đã gộp (Tổng quan/Video/Truyện/Phân tích/Cài đặt phẳng; mọi trang chuyên sâu của đoàn phim vào MỘT mục "Nâng cao").
+    ["/studio/crew", "Luồng đoàn phim", 1],
     ["/studio/assets", "Kho tài nguyên", 1],
-    ["/lich-su", "Truyện", 1],
-    ["/chapters/42", "Truyện", 1],
+    ["/lich-su", "Truyện", 0],
+    ["/chapters/42", "Truyện", 0],
     ["/usage", "Chi phí &amp; hạn mức", 1],
   ])("opens the containing section for %s", (path, label, openGroups) => {
     route.pathname = String(path);

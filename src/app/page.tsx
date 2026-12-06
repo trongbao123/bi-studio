@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { LiveRefresh } from "@/components/live-refresh";
-import { ArrowRight, CheckCircle2, CircleAlert, Clapperboard, FileClock, Plus } from "lucide-react";
+import { ArrowRight, CheckCircle2, CircleAlert, Clapperboard, FileClock, Plus, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -26,6 +26,10 @@ export default function HomePage() {
 
       <Suspense fallback={null}>
         <Todo />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <Highlights />
       </Suspense>
 
       <section className="space-y-5">
@@ -84,7 +88,7 @@ async function Hero() {
     <div className="space-y-7">
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
         <div className="max-w-3xl">
-          <p className="eyebrow reveal">Bi-Studio · Xưởng truyện</p>
+          <p className="eyebrow reveal">Bi-Studio · Tổng quan</p>
           <h1 className="display reveal mt-3 text-5xl sm:text-6xl lg:text-7xl" style={{ "--i": 1 } as React.CSSProperties}>
             Hôm nay xưởng
             <br />
@@ -199,6 +203,61 @@ function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "war
         {cta} <ArrowRight size={15} />
       </Link>
     </div>
+  );
+}
+
+const HIGHLIGHTS_SAMPLE_SIZE = 30;
+
+/**
+ * Video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong các tập đã đăng gần đây —
+ * trả lời thẳng "video nào kéo/giết kênh" mà không gọi thêm API ngoài (chỉ dùng số liệu đã đồng bộ sẵn).
+ */
+async function Highlights() {
+  await connection();
+  const [list, stats] = await Promise.all([
+    videoCards({ statuses: ["published"], limit: HIGHLIGHTS_SAMPLE_SIZE, channel: await viewChannel() }),
+    readStatsSnapshot(),
+  ]);
+  const measured = list.flatMap((v) => {
+    const id = v.youtubeVideoId ?? v.youtubeShortId;
+    const views = id ? stats.videos[id]?.views : undefined;
+    return id && views != null ? [{ v, views }] : [];
+  });
+  if (measured.length < 2) return null;
+  const best = measured.reduce((a, b) => (b.views > a.views ? b : a));
+  const worst = measured.reduce((a, b) => (b.views < a.views ? b : a));
+  if (best.v.id === worst.v.id) return null;
+  return (
+    <section className="space-y-4" aria-label="Video đáng chú ý">
+      <h2 className="text-xl font-extrabold tracking-tight">Video đáng chú ý</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <HighlightCard tone="up" label="Kéo kênh lên nhiều nhất" title={titleOf(best.v)} views={best.views} href={`/videos/${best.v.id}`} />
+        <HighlightCard tone="down" label="Yếu nhất — nên xem lại" title={titleOf(worst.v)} views={worst.views} href={`/videos/${worst.v.id}`} />
+      </div>
+      <p className="text-xs text-muted">So trong {measured.length} tập đã đăng gần nhất có số liệu. Muốn biết vì sao (CTR, giữ chân) → mở <Link href="/studio/analytics" className="text-accent-2 hover:underline">Phân tích</Link>.</p>
+    </section>
+  );
+}
+
+function titleOf(v: Awaited<ReturnType<typeof videoCards>>[number]): string {
+  if (v.shortClip) return v.shortClip.title;
+  if (!v.compilation) return `Chương ${v.chapterNo}: ${v.chapterTitle}`;
+  return v.compilation.episodeNo ? `Tập ${v.compilation.episodeNo}` : `Bản gộp chương ${v.compilation.from}–${v.compilation.to}`;
+}
+
+function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down"; label: string; title: string; views: number; href: string }) {
+  const Icon = tone === "up" ? TrendingUp : TrendingDown;
+  const edge = tone === "up" ? "border-jade/30 hover:border-jade/55" : "border-rose-400/30 hover:border-rose-400/55";
+  const badge = tone === "up" ? "bg-jade/15 text-jade" : "bg-rose-500/20 text-rose-300";
+  return (
+    <Link href={href} className={`lift glass flex items-center gap-4 rounded-2xl p-5 ${edge}`}>
+      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${badge}`}><Icon size={20} aria-hidden="true" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted">{label}</p>
+        <h3 className="truncate text-sm font-semibold leading-snug">{title}</h3>
+        <p className={`tabular mt-0.5 text-lg font-bold ${tone === "up" ? "text-jade" : "text-rose-300"}`}>{views.toLocaleString("vi-VN")} lượt xem</p>
+      </div>
+    </Link>
   );
 }
 
