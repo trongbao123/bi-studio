@@ -3,6 +3,7 @@ import Link from "next/link";
 import { assetUrl } from "@/lib/asset-url";
 import { channelName } from "@/lib/channel-filter";
 import { YtStats } from "@/components/yt-stats";
+import { shortReason } from "./video-error";
 import type { VideoCard } from "@/lib/studio";
 import type { YtStatsMap } from "@/lib/live/types";
 
@@ -36,7 +37,11 @@ function Reason({ video }: { video: VideoCard }) {
   if (video.status === "rendering" && video.live)
     return <p className="flex items-center gap-1.5 text-xs text-accent-2"><Loader2 size={12} className="shrink-0 animate-spin" aria-hidden="true" /> {video.live}</p>;
   const failed = video.status === "failed" || video.uploadStatus === "failed";
-  if (failed && video.error) return <p className="line-clamp-2 flex items-start gap-1.5 text-xs text-danger"><CircleAlert size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> {video.error}</p>;
+  if (failed && video.error) return (
+    <p className="flex items-center gap-1.5 truncate text-xs text-danger" title={video.error}>
+      <CircleAlert size={12} className="shrink-0" aria-hidden="true" /> <span className="truncate">{shortReason(video.error)}</span>
+    </p>
+  );
   if (video.status === "ready" && video.publishAt) return <p className="flex items-center gap-1.5 text-xs text-gold"><Clock3 size={12} aria-hidden="true" /> Chờ đăng {new Date(video.publishAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>;
   return null;
 }

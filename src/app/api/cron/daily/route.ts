@@ -8,6 +8,7 @@
 // daily tự kiểm tồn kho rồi thoát sớm nếu không có việc.
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
+import { syncRetentionSnapshot } from "@/lib/retention-snapshot";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
 
 // Lấy số vidIQ (vài lượt gọi MCP) sau khi đã kích hoạt GitHub — cần dư thời gian.
@@ -36,5 +37,8 @@ export async function GET(req: Request) {
   // Số liệu thật từ vidIQ (CTR, lượt xem, % xem) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
   const vidiq = await syncVidiqStats();
   console.log(vidiq);
-  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq });
+  // Giữ chân 30s/1p của các video gần nhất — bảng Phân tích chỉ đọc snapshot này, không gọi YouTube theo từng video lúc mở trang.
+  const retention = await syncRetentionSnapshot();
+  console.log(retention);
+  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, retention });
 }

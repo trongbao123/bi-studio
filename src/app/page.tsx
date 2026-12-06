@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { LiveRefresh } from "@/components/live-refresh";
-import { ArrowRight, CheckCircle2, CircleAlert, Clapperboard, FileClock, Plus, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, CheckCircle2, CircleAlert, Clapperboard, FileClock, Gauge, Plus, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -14,7 +14,8 @@ import { aiUsage } from "@/db/schema";
 import { quotaDay } from "@/lib/ai/usage";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { cachedSeriesCards } from "@/lib/cached";
-import { viewChannel } from "@/lib/channel-filter";
+import { channelOptions, viewChannel } from "@/lib/channel-filter";
+import { cachedMonetizationProgress } from "@/lib/monetization";
 import { counters, todo, videoCards } from "@/lib/studio";
 
 export default function HomePage() {
@@ -30,6 +31,10 @@ export default function HomePage() {
 
       <Suspense fallback={null}>
         <Highlights />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <Monetization />
       </Suspense>
 
       <section className="space-y-5">
@@ -258,6 +263,52 @@ function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down
         <p className={`tabular mt-0.5 text-lg font-bold ${tone === "up" ? "text-jade" : "text-rose-300"}`}>{views.toLocaleString("vi-VN")} lượt xem</p>
       </div>
     </Link>
+  );
+}
+
+/**
+ * Tiến độ giờ xem 12 tháng tới mốc kiếm tiền của từng kênh — 1 lượt gọi Analytics cấp kênh mỗi kênh
+ * (đã cache nhiều giờ), không gọi theo từng video. Thiếu quyền/lỗi → hiện trạng thái rõ + link kết nối lại.
+ */
+async function Monetization() {
+  await connection();
+  const channels = await channelOptions(["lich-su", "chuyen-doi"]);
+  if (!channels.length) return null;
+  const rows = await Promise.all(channels.map(async ({ key, name }) => ({ key, name, result: await cachedMonetizationProgress(key) })));
+  return (
+    <section className="space-y-4" aria-label="Tiến độ kiếm tiền">
+      <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight"><Gauge size={20} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {rows.map(({ key, name, result }) => <MonetizationCard key={key} channel={key} name={name} result={result} />)}
+      </div>
+    </section>
+  );
+}
+
+function MonetizationCard({ channel, name, result }: { channel: string; name: string; result: Awaited<ReturnType<typeof cachedMonetizationProgress>> }) {
+  if (!result.progress) {
+    return (
+      <div className="glass space-y-2 rounded-2xl p-5">
+        <p className="text-sm font-semibold">{name}</p>
+        <p className="text-sm text-muted">{result.error ?? "Chưa đọc được giờ xem."}</p>
+        {result.reconnect && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`} className="text-sm text-accent-2 hover:underline">Kết nối lại YouTube</a>}
+      </div>
+    );
+  }
+  const { hours, goalHours, percent, reached } = result.progress;
+  return (
+    <div className="glass space-y-3 rounded-2xl p-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm font-semibold">{name}</p>
+        <p className="tabular text-xs text-muted">{Math.round(hours).toLocaleString("vi-VN")} / {goalHours.toLocaleString("vi-VN")} giờ</p>
+      </div>
+      <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-white/10">
+        <div className={`h-full rounded-full ${reached ? "bg-jade" : "bg-gradient-to-r from-accent to-accent-2"}`} style={{ width: `${percent}%` }} />
+      </div>
+      <p className="text-xs text-muted">
+        {reached ? "Đã đạt mốc giờ xem 12 tháng." : `Còn ${Math.max(0, Math.round(goalHours - hours)).toLocaleString("vi-VN")} giờ nữa tới mốc hiện tại (4.000 giờ — YouTube có thể nâng lên 8.000 giờ).`}
+      </p>
+    </div>
   );
 }
 

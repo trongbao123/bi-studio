@@ -7,11 +7,13 @@ import { PageHeader } from "@/components/page-header";
 import { Bone } from "@/components/skeletons";
 import { VideoSearch } from "@/components/video-search";
 import { VideoRow } from "./video-row";
+import { groupVideoErrors } from "./video-error";
 import type { Video } from "@/db/schema";
 import { pageList } from "@/lib/paging";
 import { videoCards, videoCount, type VideoKind } from "@/lib/studio";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { viewChannel } from "@/lib/channel-filter";
+import { AlertTriangle } from "lucide-react";
 
 /**
  * MỘT danh sách video — lọc theo trạng thái (kiểu issue list), không theo loại nội dung.
@@ -95,6 +97,25 @@ async function YoutubeNotice({ searchParams }: { searchParams: PageProps<"/video
 }
 
 const PAGE_SIZE = 8;
+/** Đủ lớn để gom nguyên nhân lỗi trên toàn bộ tab Kẹt/Lỗi, không chỉ trang đang xem; vẫn là 1 truy vấn bị chặn trần. */
+const ERROR_SAMPLE_SIZE = 300;
+
+/** Banner gom lỗi cùng nguyên nhân phía trên danh sách — chỉ hiện ở tab Kẹt/Lỗi, đọc toàn bộ tab (không chỉ trang hiện tại). */
+async function FailedErrorBanner({ channel }: { channel: string | null }) {
+  const rows = await videoCards({ statuses: ["failed"], channel, limit: ERROR_SAMPLE_SIZE });
+  const groups = groupVideoErrors(rows.flatMap((row) => (row.error ? [row.error] : [])));
+  if (!groups.length) return null;
+  return (
+    <ul aria-label="Nguyên nhân lỗi thường gặp" className="space-y-2">
+      {groups.map((group) => (
+        <li key={group.id} className="flex items-start gap-2.5 rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-sm text-danger">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span><b className="font-semibold">{group.count} video</b> lỗi vì <b className="font-semibold">{group.label}</b> — {group.fix}.</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Đọc `loc` (trạng thái), `kind` (loại), `q` (tìm kiếm) và `page` từ URL. */
 async function query(searchParams: PageProps<"/videos">["searchParams"]) {
@@ -172,6 +193,11 @@ async function VideoList({ searchParams }: { searchParams: PageProps<"/videos">[
   return (
     <>
       <LiveRefresh initial={stats.metaAt} />
+      {status.id === "failed" && (
+        <Suspense fallback={null}>
+          <FailedErrorBanner channel={channel} />
+        </Suspense>
+      )}
       <section aria-label="Danh sách video" className="rounded-lg border border-border bg-surface-1">
         <p className="border-b border-border px-3 py-2.5 text-xs tabular-nums text-muted sm:px-4">{total} video</p>
         <ul className="divide-y divide-border">

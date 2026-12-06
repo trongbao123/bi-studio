@@ -308,6 +308,23 @@ export async function videoStats(channel: string, videoId: string, days: number)
 }
 
 
+/**
+ * Tổng phút xem CẢ KÊNH (không lọc video) trong `days` ngày gần nhất — 1 lượt gọi duy nhất, dùng cho
+ * tiến độ tới mốc kiếm tiền (giờ xem 12 tháng), KHÔNG gọi lặp theo từng video. Token thiếu quyền Analytics
+ * → `null` (kiểm `needsReconnect(channel)` để hiện nút "Kết nối lại YouTube").
+ */
+export async function channelWatchMinutes(channel: string, days: number): Promise<number | null> {
+  const endDate = new Date();
+  const startDate = new Date(endDate.getTime() - days * MS_PER_DAY);
+  const report = await fetchReport(channel, {
+    startDate: isoDate(startDate),
+    endDate: isoDate(endDate),
+    metrics: "estimatedMinutesWatched",
+  });
+  if (!report) return null;
+  return columnValue(report, report.rows?.[0] ?? [], "estimatedMinutesWatched");
+}
+
 /** Read at most seven available daily reach reports without starting a reporting job on a page view. */
 export async function publishedThumbnailReach(channel: string, videoId: string) {
   return reachCtr(channel, videoId, 7, false);

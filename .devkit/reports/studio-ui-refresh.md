@@ -85,10 +85,56 @@ Chụp bằng `playwright-core` + Chrome hệ thống, desktop 1440×900 và mob
 - `npx next build` — **thành công** (node_modules vòng này là bản cài thật, không còn qua junction).
 - `clean-scan.sh --branch` trong worktree — **0 blocking**, cảnh báo MAGIC-NUMBER (toạ độ SVG/cỡ icon/`*100` hiển thị phần trăm — cùng kiểu warning đã có sẵn trong code cũ, không chặn).
 
-## Chưa làm / đề xuất vòng sau
+## Chưa làm / đề xuất vòng sau (vòng 2, đã giải quyết ở vòng 3)
 
-1. **Mốc kiếm tiền (giờ xem 12 tháng, ngưỡng 4.000/8.000 giờ)** ở trang chủ — `youtube-analytics.ts` chưa có hàm tổng hợp watch-time cấp KÊNH (chỉ có hàm theo từng video); xây mới cần gọi API tổng hợp 12 tháng, ngoài phạm vi "không viết logic mới" của vòng này. Đề xuất vòng sau: thêm 1 hàm kênh-cấp đọc `estimatedMinutesWatched` 365 ngày (1 lần gọi/kênh, không N+1), hiển thị thanh tiến độ ngay dưới Hero.
-2. **CTR/%xem/giữ chân 30s-1 phút ngay trong bảng tổng quan `/studio/analytics`** — cố ý hoãn để tránh N+1 (xem brief mục 5). Nếu chủ kênh vẫn muốn thấy ngay trong bảng, đề xuất: chạy 1 job nền đồng bộ định kỳ các số liệu đó vào `appSettings` (giống `readStatsSnapshot`) thay vì gọi API trực tiếp lúc tải trang.
+1. ~~Mốc kiếm tiền (giờ xem 12 tháng)~~ — **đã làm ở vòng 3**, xem bên dưới.
+2. ~~CTR/%xem/giữ chân 30s-1 phút trong bảng tổng quan~~ — **đã làm ở vòng 3**, xem bên dưới.
 3. Chưa rà `/studio/pipeline`, `/studio/tasks`, `/studio/approvals`, `/studio/inbox`, `/studio/monitor` theo mẫu "issue list" — vẫn đúng token nhưng ngoài phạm vi UX vòng này (giờ nằm trong "Nâng cao").
-4. Chưa chạy devkit review đối kháng (`dk-reviewer`) — cả 2 vòng mới tự chấm bằng mechanical checks.
+4. Chưa chạy devkit review đối kháng (`dk-reviewer`) — cả 3 vòng mới tự chấm bằng mechanical checks.
 5. `daily-views.tsx` và `reach-control.tsx` giữ nguyên — đã đúng token, không cần sửa.
+
+---
+
+# Vòng 3 — gom lỗi dễ hiểu, khử trùng phân tích, tiến độ giờ xem
+
+Điều phối xem ảnh vòng 2 (`ui-shots-v2/after`), chưa gửi chủ kênh, chỉ ra đúng 3 điểm cụ thể. Sửa cả 3, không mở rộng thêm.
+
+## 1. Gom lỗi dễ hiểu (`/videos` tab Kẹt/Lỗi)
+
+File mới `src/app/videos/video-error.ts`: bảng regex → `{id, label, fix}` (Codex hết phiên đăng nhập, ảnh bị chặn kiểm duyệt, hết hạn mức AI, kết nối YouTube lỗi, lỗi TTS, lỗi ffmpeg, lỗi hạ tầng Kaggle/GPU, lỗi vẽ ảnh cảnh), chưa khớp mẫu nào → "Lỗi khác". Mỗi dòng danh sách giờ chỉ hiện 1 dòng nhãn tiếng Việt (chuỗi gốc vẫn xem qua tooltip `title`). Banner mới phía trên danh sách gom theo nguyên nhân: "N video lỗi vì `<nhãn>` — `<cách sửa>`", tính trên TOÀN BỘ tab (query riêng, chặn trần 300 dòng), không chỉ trang đang xem. 9 test (`video-error.test.ts`).
+
+## 2. Khử trùng bảng Phân tích
+
+File mới `src/app/studio/analytics/dedupe.ts`: `dedupePublicationsByVideoId` — gom theo `youtubeVideoId`, giữ dòng có `episodeId` lớn nhất (bản mới nhất), giữ thứ tự xuất hiện lần đầu. Áp dụng 1 chỗ duy nhất (ngay sau khi build mảng `publications` ở `page.tsx`) nên cả bảng lẫn 3 thẻ tổng quan đều hết đếm đôi. Kết quả đo được trong ảnh: tổng view 10.660 → **7.272** (đúng), 15 dòng → **9 dòng** đo được. 4 test (`dedupe.test.ts`).
+
+## 3. Hai thứ còn thiếu của vòng 2
+
+**Tiến độ giờ xem tới mốc kiếm tiền** — thêm `channelWatchMinutes(channel, days)` trong `youtube-analytics.ts` (1 lượt `fetchReport` cấp kênh, `metrics=estimatedMinutesWatched`, không filter video, không lặp theo video). `src/lib/monetization.ts` (mới): hằng `MONETIZATION_GOAL_HOURS=4000` (ghi chú YouTube có thể nâng lên 8.000), hàm thuần `monetizationProgress` (test không cần mạng), và `cachedMonetizationProgress` dùng `"use cache"` + `cacheLife` (mẫu `cachedLimits`) — cache 6 giờ/kênh. Trang chủ có khối "Tiến độ kiếm tiền" mới, 1 thẻ/kênh, thanh tiến độ + số giờ còn thiếu; thiếu quyền/lỗi → hiện trạng thái rõ + link kết nối lại (ĐÃ xác nhận trong dev: hiện "Thiếu SECRETS_KEY — không mã hoá/giải mã key lưu trên web", đúng như lưu ý của coordinator, không sửa nhánh đó).
+
+**CTR · % xem TB · giữ chân 30s/1p trong bảng** — KHÔNG gọi API lúc mở trang:
+- CTR + % xem TB: đọc thẳng từ `readVidiqStats()` (`appSettings.vidiq_stats`) — số liệu NÀY ĐÃ ĐỒNG BỘ SẴN qua cron `/api/cron/daily` có từ trước, không cần thêm job.
+- Giữ chân 30s/1p: file mới `src/lib/retention-snapshot.ts` — `syncRetentionSnapshot()` gọi `retentionCurve` (hàm đã có) cho tối đa 30 video đăng gần nhất, tính % xem còn lại tại giây 30 và giây 60 (so tỉ lệ `giây/durationSec`, lấy điểm đo gần nhất, không nội suy), lưu vào `appSettings.yt_retention_snapshot`. Wired vào CÙNG cron `/api/cron/daily` (`route.ts` thêm 2 dòng gọi `syncRetentionSnapshot()`), không thêm cron mới (gói Hobby chỉ có 2 cron).
+- Bảng `publication-analytics.tsx`: thêm 4 cột (CTR, % xem TB, Giữ chân 30s, Giữ chân 1p), sắp xếp được từng cột; thiếu số → "—", LUÔN xếp cuối bất kể tăng/giảm (sentinel `-1`, lọc nhóm "có đo" riêng khỏi nhóm "chưa đo" trước khi đảo chiều). 3 test (`retention-snapshot.test.ts` cho hàm tính mốc giữ chân thuần).
+
+## Sự cố trong lúc làm (đã tự sửa)
+
+Một thao tác sửa file dùng nhầm đường dẫn VIẾT HOA khiến `src/lib/youtube-analytics.ts` bị đổi tên thành `YOUTUBE-ANALYTICS.TS` trên đĩa (Windows không phân biệt hoa/thường khi ĐỌC nhưng NTFS vẫn lưu đúng hoa/thường đã ghi). `tsc`/vitest vẫn xanh (cũng không phân biệt hoa/thường) nhưng `next build` (Turbopack) vỡ với "Module not found" vì so khớp đúng hoa/thường. Phát hiện ở bước build, đã đổi tên file lại đúng, xác nhận `git status` sạch (không có dòng "rename"), build lại thành công. Bài học ghi vào brief mục 7: luôn chạy `next build` thật trước khi báo xong, `tsc` không đủ.
+
+## Verify (vòng 3)
+
+- `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi.
+- `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước).
+- `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1049 passed, 2 skipped, 0 fail** (thêm 19 test: phân loại lỗi 9, khử trùng 4, mốc kiếm tiền 3, giữ chân thuần 3).
+- `npx next build` — **thành công**.
+- `clean-scan.sh --branch` — **0 blocking**, cảnh báo MAGIC-NUMBER cùng kiểu đã có (toạ độ SVG, cỡ icon, hệ số hiển thị phần trăm).
+
+## Ảnh after (vòng 3)
+
+`C:/Users/admin/AppData/Local/Temp/ui-shots-v3/after/` — desktop (1440×900) + mobile (390×844) cho `videos-failed` (banner gom lỗi + 1 dòng/lỗi) và `analytics-overview` (tổng view hết đếm đôi + 4 cột mới). Kèm 1 ảnh kiểm tra nhanh `desktop-home-check.png` xác nhận khối "Tiến độ kiếm tiền" không vỡ trang trong môi trường dev thiếu `SECRETS_KEY`.
+
+## Chưa làm / đề xuất vòng sau (vòng 3)
+
+1. "Việc cần làm" ở trang chủ vẫn hiện chuỗi lỗi gốc tiếng Anh — coordinator chỉ nêu tab Kẹt/Lỗi của `/videos` lần này; nên dùng lại `classifyVideoError` ở đó cho nhất quán nếu cần.
+2. `syncRetentionSnapshot` giới hạn 30 video/lượt cron (chưa phủ hết 50 tập `RECENT_PUBLISHED_EPISODES_PER_CHANNEL`) — nâng giới hạn hoặc chia nhiều lượt nếu cần phủ rộng hơn.
+3. Banner gom lỗi gộp theo kênh đang xem, chưa tách theo từng kênh khi xem "Tất cả kênh".
+4. Vẫn chưa chạy devkit review đối kháng (`dk-reviewer`).

@@ -1,6 +1,7 @@
 import { companionUploads } from "@/lib/companion-schedule";
 import { readHistoryReelPlays } from "@/lib/facebook";
 import { PageHeader } from "@/components/page-header";
+import { dedupePublicationsByVideoId } from "./dedupe";
 import { PublicationInsights } from "./publication-insights";
 import { PublicationAnalytics } from "./publication-analytics";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
@@ -9,9 +10,11 @@ import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
+import { readRetentionSnapshot } from "@/lib/retention-snapshot";
 import { currentPublicationMeta, currentLegacyShort, readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
+import { readVidiqStats } from "@/lib/vidiq-stats";
 
 type Query = Promise<{ video?: string | string[]; range?: string; reel?: string }>;
 
@@ -48,8 +51,10 @@ async function YoutubeChannels() {
 async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Query }) {
   await connection();
   const channel = await viewChannel();
-  const [stats, episodes] = await Promise.all([
+  const [stats, vidiq, retention, episodes] = await Promise.all([
     readStatsSnapshot(),
+    readVidiqStats(),
+    readRetentionSnapshot(),
     db().select({
       id: videos.id, title: chapters.title, project: series.title, long: videos.youtubeVideoId,
       meta: currentPublicationMeta, short: currentLegacyShort, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec, publishAt: videos.publishAt,
@@ -60,13 +65,15 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
   ]);
 
 
-  const publications = episodes.flatMap(episode => {
+  const publications = dedupePublicationsByVideoId(episodes.flatMap(episode => {
     const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ...companionUploads(episode.meta, episode.short).map(clip => [`Short ${clip.index + 1}`, clip.id] as const)] as const;
     return formats.flatMap(([format, id]) => id ? [{
       id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null,
       publishAt: episode.publishAt?.toISOString() ?? null, format, initial: stats.videos[id] ?? null,
+      // CTR/%xem đã đồng bộ sẵn (vidIQ) + giữ chân 30s/1p đã đồng bộ sẵn (cron) — không gọi YouTube theo từng video lúc mở trang.
+      insight: { ctr: vidiq.videos[id]?.ctr ?? null, avgViewPct: vidiq.videos[id]?.avgViewPct ?? null, sec30: retention[id]?.sec30 ?? null, sec60: retention[id]?.sec60 ?? null },
     }] : []);
-  });
+  }));
   const query = await searchParams;
   const reels = episodes.flatMap(episode => episode.channel === "lich-su" ? (episode.meta?.companionShort?.clips ?? []).flatMap(clip =>
     clip.facebookReel?.id ? [{ id: clip.facebookReel.id, title: clip.title, episodeId: episode.id }] : []) : []);
