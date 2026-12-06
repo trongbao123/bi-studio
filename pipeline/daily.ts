@@ -21,6 +21,7 @@ import { runResearch } from "./crew/research-job";
 import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
 import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
+import { dispatchHistoryAuto } from "./history-dispatch";
 import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, pickHistoryVideoToRebuild, HISTORY_BUFFER } from "./history-script";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
@@ -253,22 +254,8 @@ export function shouldDispatchHistoryAuto(backlogCount: number, buffer = HISTORY
   return hasQueuedVideo || backlogCount < buffer;
 }
 
-/** Dispatch render.yml "historyauto:<seriesId>" (job riêng — dựng tới 4,5 giờ, không chặn hàng đợi daily). Lỗi chỉ báo, không làm hỏng job. */
-async function dispatchHistoryAuto(seriesId: number) {
-  if (await automaticAiPaused()) return;
-  const token = process.env.GH_TOKEN;
-  const repo = process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO;
-  if (!token || !repo) {
-    console.log(`  Bộ lịch sử #${seriesId}: thiếu quyền actions:write — bỏ qua, chạy tay "historyauto:${seriesId}"`);
-    return;
-  }
-  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/render.yml/dispatches`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
-    body: JSON.stringify({ ref: "main", inputs: { video_id: `historyauto:${seriesId}` } }),
-  }).catch((e) => ({ ok: false, status: String(e) }) as const);
-  if (!res.ok) console.log(`  Bộ lịch sử #${seriesId}: dispatch lỗi ${res.status}`);
-}
+// `dispatchHistoryAuto` chuyển sang `history-script.ts` (I1 review round 1 HISTORY-MULTIPASS) để `historyAuto`
+// gọi lại được khi tự dừng vì hết ngân sách dựng cảnh, đẩy lượt kế NGAY thay vì chờ daily dispatch dưới đây.
 
 /**
  * Ngày kênh lịch sử (focusChannel): mỗi bộ lịch sử đang tự chạy dispatch job riêng nếu chưa đủ kho — dựng tới

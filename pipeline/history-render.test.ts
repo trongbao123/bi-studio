@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, afterEach, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
-import type { Shot } from "@/lib/story/storyboard";
+import { scenesToShots, type Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
 import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
@@ -17,13 +17,23 @@ import { ffmpeg } from "./ffmpeg";
 import { ensureRelease, uploadAsset } from "./release";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { QuotaExhaustedError } from "@/lib/ai";
-import { sceneArtifactPaths, writeSceneResult } from "./history-scene-store";
+import { outOfBudget, sceneArtifactPaths, sceneFingerprint, writeSceneResult } from "./history-scene-store";
+import { HistoryScenesPendingError } from "./history-render";
 
 vi.mock("./crew/pre-render", async (load) => ({
   ...await load<typeof import("./crew/pre-render")>(),
   shouldPrepareCrewMedia: vi.fn(async () => false),
   prepareCrewMedia: vi.fn(),
 }));
+
+// `outOfBudget` giả để test "hết ngân sách" không phải chờ thật (env chỉ cấu hình [30,300] phút — I2 review
+// round 1 — quá dài để test chờ thật được); các test khác không đụng tới nó thì giữ hành vi THẬT (uỷ quyền).
+const realOutOfBudget = vi.hoisted(() => ({ fn: undefined as unknown as typeof import("./history-scene-store").outOfBudget }));
+vi.mock("./history-scene-store", async (load) => {
+  const actual = await load<typeof import("./history-scene-store")>();
+  realOutOfBudget.fn = actual.outOfBudget;
+  return { ...actual, outOfBudget: vi.fn(actual.outOfBudget) };
+});
 
 // Cảnh "đạo diễn" trả về cho mọi test buildHistoryVideo — tránh phải mô phỏng đúng schema DirectedScene/Cue
 // của scenesToShots thật; chỉ cần Shot hợp lệ để pickSceneRenderer + vai director/image-artist chạy được.
@@ -416,6 +426,23 @@ it("rebuilds under an immutable asset name and preserves the previous release", 
   expect(uploadAsset).toHaveBeenCalledWith(7, 1, expect.any(String), expect.stringMatching(/^owner-revision-[0-9a-f-]+\.mp4$/));
 });
 
+describe("I3 review round 1: dọn .render/history-<id> sau khi cất video thành công", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("GITHUB_ACTIONS=true → xoá sạch dir sau keepVideo thành công (cache không tích lại trên CI)", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-cleanup-ci-"));
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    await buildHistoryVideo({ videoId: 15, chapter: historyChapter, dir, track: new Tracker(15), recorder: fakeRecorder().recorder, renderers: renderers() });
+    await expect(stat(dir)).rejects.toThrow();
+  });
+
+  it("không có GITHUB_ACTIONS (dev/test) → giữ dir, không dọn", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-cleanup-dev-"));
+    await buildHistoryVideo({ videoId: 16, chapter: historyChapter, dir, track: new Tracker(16), recorder: fakeRecorder().recorder, renderers: renderers() });
+    expect((await stat(dir)).isDirectory()).toBe(true);
+  });
+});
+
 it("refuses to promote an upload when another run has replaced the source", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "history-rebuild-race-"));
   historyDb.canonicalUpdateWon = false;
@@ -460,15 +487,19 @@ it("Colorist preserves the first grade when it cannot replace it in an encoded c
   expect(JSON.parse(await readFile(path.join(dir, "edl.json"), "utf8")).shots[1].grade).toBe("night");
 });
 
-describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3)", () => {
+describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3 + review round 1 C1/C2)", () => {
+  afterEach(() => {
+    vi.mocked(outOfBudget).mockImplementation(realOutOfBudget.fn);
+  });
+
   async function writeCachedScene(dir: string, index: number, result: { kind: "art" | "map" | "card" | "terrain"; images: ArtImage[] }) {
     const paths = sceneArtifactPaths(dir, index);
     await mkdir(path.dirname(paths.mp4), { recursive: true });
     await writeFile(paths.mp4, Buffer.alloc(2048, "x")); // > ngưỡng file dở dang — duration() đã giả 100s ở vi.mock("./ffmpeg") trên đầu file
-    await writeSceneResult(paths, result);
+    await writeSceneResult(paths, sceneFingerprint(FAKE_SHOTS[index]), { ...result, transientFailure: false });
   }
 
-  it("AC-2/AC-3: cảnh đã có mp4+json hợp lệ từ lượt trước → dùng lại, KHÔNG gọi renderer, vẫn đủ ghi công ảnh", async () => {
+  it("AC-2/AC-3: cảnh đã có mp4+json hợp lệ + vân tay khớp từ lượt trước → dùng lại, KHÔNG gọi renderer, vẫn đủ ghi công ảnh", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-cache-"));
     const cachedArt = art({ title: "File:CachedArt.jpg" });
     await writeCachedScene(dir, 0, { kind: "art", images: [cachedArt] });
@@ -483,18 +514,52 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3)", () => 
     expect(result.images).toContainEqual(cachedArt);
   });
 
-  it("AC-1: hết ngân sách dựng cảnh giữa lượt → dừng sạch (QuotaExhaustedError), KHÔNG ghép/QC tiếp, chưa dựng cảnh nào thì báo đủ số", async () => {
+  it("C2: vân tay cất lệch với shot hiện tại (giọng đọc đổi bộ máy) → KHÔNG dùng lại, dựng lại thật", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-fp-mismatch-"));
+    const paths = sceneArtifactPaths(dir, 0);
+    await mkdir(path.dirname(paths.mp4), { recursive: true });
+    await writeFile(paths.mp4, Buffer.alloc(2048, "x"));
+    // Vân tay của MỘT shot khác (as nếu cues đổi do giọng đọc đổi bộ máy) — không khớp shot thật ở index 0.
+    await writeSceneResult(paths, { kind: "art", from: 9, to: 9, start: 99, end: 100 }, { kind: "art", images: [], transientFailure: false });
+    const render = renderers();
+    const { recorder } = fakeRecorder();
+    await buildHistoryVideo({ videoId: 12, chapter: historyChapter, dir, track: new Tracker(12), recorder, renderers: render });
+    expect(render.findArt).toHaveBeenCalledTimes(1); // dựng lại thật, không dùng cache lệch vân tay
+  });
+
+  it("C1: artFor lùi cấp vì AI hết lượt (transient) → KHÔNG cất scene.json, lượt sau thử vẽ lại", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-transient-"));
+    const render = renderers({
+      findArt: vi.fn(async () => []),
+      drawArt: vi.fn(async () => { throw new QuotaExhaustedError("Hết lượt vẽ ảnh"); }),
+    });
+    const { recorder } = fakeRecorder();
+    await buildHistoryVideo({ videoId: 13, chapter: historyChapter, dir, track: new Tracker(13), recorder, renderers: render });
+    expect(render.card).toHaveBeenCalledTimes(2); // cảnh "art" lùi cấp transient + cảnh "map" lùi cấp nghiệp vụ (không có địa danh) — cả hai đều ra thẻ chữ, hành vi không đổi
+    const paths = sceneArtifactPaths(dir, 0);
+    await expect(readFile(paths.json, "utf8")).rejects.toThrow(); // KHÔNG cất — lượt sau phải thử vẽ lại, không đóng băng thẻ chữ (video #10000)
+  });
+
+  it("C1: artFor lùi cấp ĐÚNG nghiệp vụ (không có artQuery/artPrompt) → vẫn cất scene.json như cũ", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-business-fallback-"));
+    const noQuery = { ...FAKE_SHOTS[0], artQuery: undefined, artPrompt: undefined };
+    const render = renderers();
+    const { recorder } = fakeRecorder();
+    vi.mocked(scenesToShots).mockReturnValueOnce([noQuery, FAKE_SHOTS[1]]);
+    await buildHistoryVideo({ videoId: 14, chapter: historyChapter, dir, track: new Tracker(14), recorder, renderers: render });
+    const paths = sceneArtifactPaths(dir, 0);
+    await expect(readFile(paths.json, "utf8")).resolves.toContain("\"kind\":\"card\"");
+  });
+
+  it("AC-1: hết ngân sách dựng cảnh giữa lượt → dừng sạch (HistoryScenesPendingError), KHÔNG ghép/QC tiếp, chưa dựng cảnh nào thì báo đủ số", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-budget-"));
     const render = renderers();
     const { recorder } = fakeRecorder();
-    vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "0");
-    try {
-      const build = buildHistoryVideo({ videoId: 10, chapter: historyChapter, dir, track: new Tracker(10), recorder, renderers: render });
-      await expect(build).rejects.toBeInstanceOf(QuotaExhaustedError);
-      await expect(build).rejects.toThrow(/dựng 0\/2 cảnh, còn 2 cảnh/);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    vi.mocked(outOfBudget).mockReturnValue(true);
+    const build = buildHistoryVideo({ videoId: 10, chapter: historyChapter, dir, track: new Tracker(10), recorder, renderers: render });
+    await expect(build).rejects.toBeInstanceOf(HistoryScenesPendingError);
+    await expect(build).rejects.toBeInstanceOf(QuotaExhaustedError);
+    await expect(build).rejects.toThrow(/dựng 0\/2 cảnh, còn 2 cảnh/);
     expect(render.art).not.toHaveBeenCalled();
     expect(render.card).not.toHaveBeenCalled();
     expect(render.findArt).not.toHaveBeenCalled();
@@ -505,13 +570,9 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3)", () => 
     await writeCachedScene(dir, 0, { kind: "art", images: [art({ title: "File:CachedArt2.jpg" })] });
     const render = renderers();
     const { recorder } = fakeRecorder();
-    vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "0");
-    try {
-      await expect(buildHistoryVideo({ videoId: 11, chapter: historyChapter, dir, track: new Tracker(11), recorder, renderers: render }))
-        .rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    vi.mocked(outOfBudget).mockReturnValue(true);
+    await expect(buildHistoryVideo({ videoId: 11, chapter: historyChapter, dir, track: new Tracker(11), recorder, renderers: render }))
+      .rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
     expect(render.card).not.toHaveBeenCalled();
     expect(render.art).not.toHaveBeenCalled();
   });

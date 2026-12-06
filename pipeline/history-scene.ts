@@ -18,8 +18,14 @@ export type SceneRenderers = {
 };
 
 export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string; renderers: SceneRenderers; style?: EdlStyle };
-/** Cảnh đã dựng: loại thật sự dùng (có thể khác loại đạo diễn chọn nếu phải lùi) + ảnh đã dùng (để ghi công). */
-export type RenderedScene = { kind: Shot["kind"]; images: ArtImage[] };
+/**
+ * Cảnh đã dựng: loại thật sự dùng (có thể khác loại đạo diễn chọn nếu phải lùi) + ảnh đã dùng (để ghi công).
+ * `transientFailure` = true khi lùi cấp vì AI/mạng hỏng NGAY LÚC NÀY (hết lượt vẽ, timeout Commons…) — khác
+ * lùi cấp ĐÚNG nghiệp vụ (không có artQuery/artPrompt, thiếu toạ độ đã biết). Chỉ cảnh KHÔNG transient mới được
+ * cất vào `scene.json` (xem `history-scene-store.ts`) — cất cảnh transient thì lượt sau mãi dùng lại thẻ chữ
+ * dù AI đã có lượt lại (video #10000: cả trăm thẻ chữ do đúng lỗi này).
+ */
+export type RenderedScene = { kind: Shot["kind"]; images: ArtImage[]; transientFailure: boolean };
 
 /** Địa danh của cảnh đã tra được toạ độ. */
 const knownPlaces = (shot: Shot, places: Map<string, GeoPoint>) => (shot.route ?? shot.places ?? []).filter((name) => places.has(name));
@@ -27,21 +33,24 @@ const knownPlaces = (shot: Shot, places: Map<string, GeoPoint>) => (shot.route ?
 /** Chữ tả tranh mà đạo diễn ghi cho cảnh; rỗng thì không tìm được mà cũng không vẽ được gì. */
 const artSubject = (shot: Shot) => `${shot.artQuery ?? ""} ${shot.artPrompt ?? ""}`.trim();
 
+/** Tranh tìm/vẽ được cho một cảnh, hoặc lý do chịu thua (`transientFailure` — xem `RenderedScene`). */
+type ArtOutcome = { art: ArtImage | null; transientFailure: boolean };
+
 /**
- * Tranh cho một cảnh: tìm tranh cổ trước, không có thì nhờ AI vẽ. Trả null khi chịu thua —
+ * Tranh cho một cảnh: tìm tranh cổ trước, không có thì nhờ AI vẽ. `art: null` khi chịu thua —
  * một cảnh không có tranh chỉ nên lùi về thẻ chữ, không được quyền giết cả job dựng 500+ cảnh.
  */
-async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | "renderers">): Promise<ArtImage | null> {
+async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | "renderers">): Promise<ArtOutcome> {
   if (!artSubject(shot)) {
     console.warn("⚠ Cảnh tranh không có artQuery lẫn artPrompt — lùi về thẻ chữ");
-    return null;
+    return { art: null, transientFailure: false };
   }
   try {
     const found = await renderers.findArt({ shot, dir });
-    return found[0] ?? (await renderers.drawArt({ shot, dir }));
+    return { art: found[0] ?? (await renderers.drawArt({ shot, dir })), transientFailure: false };
   } catch (e) {
     console.warn("⚠ Cảnh tranh: tìm và vẽ đều hỏng — lùi về thẻ chữ:", e instanceof Error ? e.message : e);
-    return null;
+    return { art: null, transientFailure: true };
   }
 }
 
@@ -53,28 +62,28 @@ async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | 
 export async function pickSceneRenderer({ shot, places, dir, out, renderers, style = {} }: SceneJob): Promise<RenderedScene> {
   if (shot.kind === "card") {
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
-    return { kind: "card", images: [] };
+    return { kind: "card", images: [], transientFailure: false };
   }
   if (shot.kind === "art") {
-    const art = await artFor({ shot, dir, renderers });
+    const { art, transientFailure } = await artFor({ shot, dir, renderers });
     if (art) {
       await renderers.art({ shot, art, out, ...style });
-      return { kind: "art", images: [art] };
+      return { kind: "art", images: [art], transientFailure: false };
     }
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
-    return { kind: "card", images: [] };
+    return { kind: "card", images: [], transientFailure };
   }
   if (shot.kind === "terrain") {
-    if (await renderers.terrain({ shot, places, dir, out })) return { kind: "terrain", images: [] };
+    if (await renderers.terrain({ shot, places, dir, out })) return { kind: "terrain", images: [], transientFailure: false };
     const route = (shot.route ?? shot.places ?? []).join(" → ");
     throw new Error(`Chưa dựng được cảnh địa hình 3D ${shot.start.toFixed(1)}–${shot.end.toFixed(1)}s (${route}). Kiểm tra tọa độ và nhật ký dựng địa hình.`);
   }
   if (knownPlaces(shot, places).length < 2) {
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
-    return { kind: "card", images: [] };
+    return { kind: "card", images: [], transientFailure: false };
   }
   await renderers.map({ shot, places, dir, out, ...style });
-  return { kind: "map", images: [] };
+  return { kind: "map", images: [], transientFailure: false };
 }
 
 /** Chữ tiêu đề thẻ lùi cấp tối đa — dài hơn thì cắt ở ranh giới từ. */

@@ -171,3 +171,11 @@ export async function renderAnimatedArtScene({ shot, art, clip, out, grade }: An
   const filter = `${stages.join(",")}${artIllustrationLabel(art.synthetic)},format=yuv420p`;
   await ffmpeg(["-i", clip, "-vf", filter, "-t", String(seconds), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
 }
+
+/** Ảnh đã vẽ AI (đếm theo model) và ảnh tư liệu Commons của cả video — vai archivist/image-artist ghi vào crew_jobs. */
+export function artBreakdown(images: ArtImage[]) {
+  const ai = images.filter((i) => i.synthetic);
+  const byModel = new Map<string, number>();
+  for (const img of ai) byModel.set(img.model ?? "?", (byModel.get(img.model ?? "?") ?? 0) + 1);
+  return { aiCount: ai.length, aiByModel: [...byModel], commonsCount: images.length - ai.length };
+}

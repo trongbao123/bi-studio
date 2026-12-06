@@ -21,7 +21,7 @@ import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directorRequest, generateStoryboard, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
 import { ffmpeg, memoizeAsync, pool } from "./ffmpeg";
-import { historySceneBudgetMs, outOfBudget, readSceneResult, sceneArtifactPaths, writeSceneResult } from "./history-scene-store";
+import { HistoryScenesPendingError, historySceneBudgetMs, historySceneBudgetStartedAt, outOfBudget, readSceneResult, sceneArtifactPaths, sceneFingerprint, writeSceneResult } from "./history-scene-store";
 import { qcBlocksFinish } from "./crew/qc-outcome";
 import { assembleHistoryVideo } from "./history-revision";
 import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
@@ -29,7 +29,7 @@ import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
 import { withAlignedCues } from "./tts-kaggle";
-import { artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, renderArtScene, type ArtImage } from "./scene-art";
+import { artBreakdown, artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
 import { gradeFilter, styleOverridesFor } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
@@ -41,6 +41,9 @@ import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
 // Chọn cách dựng một cảnh (tự lùi cấp khi thiếu dữ liệu) chuyển sang `./history-scene` (vượt ngưỡng 400 dòng
 // khi thêm vòng sửa QC Task 11) — re-export lại để giữ nguyên đường import cũ (`from "./history-render"`).
 export { cardShotFor, pickSceneRenderer, type RenderedScene, type SceneJob, type SceneRenderers } from "./history-scene";
+// `HistoryScenesPendingError` sống ở `history-scene-store.ts` (cùng chỗ với ngân sách thời gian) — re-export để
+// giữ nguyên đường import cũ (`from "./history-render"`) cho `history-script.ts`.
+export { HistoryScenesPendingError } from "./history-scene-store";
 
 /** Giọng đọc + tên bộ máy đã đọc (vai voice ghi `model` vào crew_jobs). */
 export type NarrationWithEngine = Narration & { engine: string };
@@ -221,8 +224,10 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
     return await buildHistoryVideo({ videoId, chapter: { ...chapter, content: chapter.content, dossier: chapter.dossier }, dir, track, returnNote });
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    // Hết ngân sách dựng cảnh (hoặc hết lượt AI giữa chừng) → video về lại `queued`, KHÔNG `failed`: lượt
-    // dựng kế tiếp (daily dispatch, §2 dispatchHistoryAuto) khôi phục `.render` và dựng tiếp từ cảnh còn thiếu.
+    // Hết ngân sách dựng cảnh (`HistoryScenesPendingError`) hoặc hết lượt AI free giữa chừng (`QuotaExhaustedError`
+    // khác) → video về lại `queued`, KHÔNG `failed`. `historyAuto` (history-script.ts) bắt lại lỗi này: hết ngân
+    // sách thì tự đẩy lượt kế NGAY qua `dispatchHistoryAuto` (I1 review), hết lượt AI thì chờ daily dispatch —
+    // cả hai đều khôi phục `.render` từ cache rồi dựng tiếp từ cảnh còn thiếu, không mất cảnh đã dựng.
     const requeue = e instanceof QuotaExhaustedError;
     await (requeue ? track.pause(reason) : track.fail(reason));
     if (!(e instanceof HistoryQcError)) {
@@ -263,14 +268,6 @@ function shotKindBreakdown(shots: Shot[]): string {
   return [...counts].map(([kind, n]) => `${n} ${SHOT_KIND_LABEL[kind]}`).join(", ");
 }
 
-/** Ảnh đã vẽ AI (đếm theo model) và ảnh tư liệu Commons của cả video — vai archivist/image-artist ghi vào crew_jobs. */
-function artBreakdown(images: ArtImage[]) {
-  const ai = images.filter((i) => i.synthetic);
-  const byModel = new Map<string, number>();
-  for (const img of ai) byModel.set(img.model ?? "?", (byModel.get(img.model ?? "?") ?? 0) + 1);
-  return { aiCount: ai.length, aiByModel: [...byModel], commonsCount: images.length - ai.length };
-}
-
 /** Đầu vào của `renderAllScenes`: kế hoạch cảnh + nơi dựng + ghi crew_jobs (archivist/image-artist) + báo Tracker. */
 type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl; baseline: Edl };
 
@@ -279,9 +276,11 @@ type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; rendere
  * theo model) vào crew_jobs — tách khỏi `buildHistoryVideo` cho hàm chính khỏi vượt ngưỡng độ dài. Máy quay/
  * tông màu mỗi cảnh lấy từ `styleOverridesFor(edl, baseline, shots)` — thẻ/bản đồ chỉ nhận camera/grade khi
  * Film Editor THỰC SỰ đổi khác `baseline` (`defaultEdl`); tranh luôn nhận (hành vi tranh không đổi từ trước Task 6).
- * Cảnh đã dựng ở lượt trước (mp4 + `scene.json` đọc được — `readSceneResult`) được dùng lại, KHÔNG gọi renderer
- * (AC-2/AC-3 §1 design brief). Cảnh chưa dựng mà đã quá `historySceneBudgetMs()` (§5) thì bỏ qua (không dựng),
- * để `pool` chạy hết danh sách nhanh rồi hàm này tự ném `QuotaExhaustedError` cho lượt kế tiếp (AC-1).
+ * Cảnh đã dựng ở lượt trước (mp4 + `scene.json` đọc được, vân tay shot khớp — `readSceneResult`, C2) được dùng
+ * lại, KHÔNG gọi renderer (AC-2/AC-3 §1 design brief). Cảnh lùi cấp vì AI/mạng hỏng TẠM THỜI (`transientFailure`
+ * — C1) KHÔNG được cất, để lượt sau thử lại thật, không đóng băng mãi ở thẻ chữ. Cảnh chưa dựng mà đã quá
+ * `historySceneBudgetMs()` (§5, đo từ lúc tiến trình bắt đầu — I4) thì bỏ qua (không dựng), để `pool` chạy hết
+ * danh sách nhanh rồi hàm này tự ném `HistoryScenesPendingError` cho lượt kế tiếp (AC-1).
  */
 async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[]; artByScene: (ArtImage | undefined)[] }> {
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
@@ -291,6 +290,7 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
   // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
   const spent = new Map<string, { seconds: number; count: number }>();
   const scenesStarted = performance.now();
+  const budget = { startedAt: historySceneBudgetStartedAt(), budgetMs: historySceneBudgetMs() };
   const archivistJob = await recorder.start("archivist", ctx);
   const imageArtistJob = await recorder.start("image-artist", ctx);
   let built: ({ out: string; images: ArtImage[] } | undefined)[];
@@ -298,18 +298,19 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
     built = await pool(shots, SCENE_PARALLEL, async (shot, i) => {
       const paths = sceneArtifactPaths(dir, i);
       const sceneDir = path.dirname(paths.mp4);
+      const fingerprint = sceneFingerprint(shot);
       await mkdir(sceneDir, { recursive: true });
-      const cached = await readSceneResult(paths);
+      const cached = await readSceneResult(paths, fingerprint);
       if (cached) {
         done++;
         track.tick("images", "long");
         if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length} (dùng lại lượt trước)`);
         return { out: paths.mp4, images: cached.images };
       }
-      if (outOfBudget(scenesStarted, historySceneBudgetMs())) return undefined;
+      if (outOfBudget(budget)) return undefined;
       const sceneStarted = performance.now();
       const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out: paths.mp4, renderers, style: styles[i] });
-      await writeSceneResult(paths, used);
+      if (!used.transientFailure) await writeSceneResult(paths, fingerprint, used);
       const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
       spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
       // Khung PNG chỉ để ghép ra mp4 của cảnh (~103 KB/khung, ~13 MB mỗi cảnh 5 giây) — giữ lại cả 456 cảnh
@@ -331,17 +332,19 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
   const sceneFiles = finished.map((b) => b.out);
   const images = finished.flatMap((b) => b.images);
   const artStats = artBreakdown(images);
-  await archivistJob.done({ summary: `${artStats.commonsCount} tranh Commons` });
-  await imageArtistJob.done({
-    summary: `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`,
-    model: artStats.aiByModel[0]?.[0],
-  });
+  const commonsSummary = `${artStats.commonsCount} tranh Commons`;
+  const aiSummary = `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`;
   // Hết ngân sách giữa chừng (AC-1): KHÔNG phải lỗi — đã cất đủ cảnh đã dựng xong (readSceneResult lượt sau đọc
   // lại), chỉ cần dừng sạch ở đây trước khi ghép/phụ đề/QC, để `renderHistoryVideo` đưa video về lại `queued`.
+  // Vai archivist/image-artist "returned" (chưa xong, chờ lượt sau) — KHÔNG "done" như đã hoàn tất hẳn.
   if (finished.length < shots.length) {
     const remaining = shots.length - finished.length;
-    throw new QuotaExhaustedError(`⏱ Lượt này dựng ${finished.length}/${shots.length} cảnh, còn ${remaining} cảnh — đẩy lượt kế tiếp.`);
+    await archivistJob.returned(`${commonsSummary} (còn ${remaining} cảnh chưa dựng)`);
+    await imageArtistJob.returned(`${aiSummary} (còn ${remaining} cảnh chưa dựng)`);
+    throw new HistoryScenesPendingError(finished.length, shots.length);
   }
+  await archivistJob.done({ summary: commonsSummary });
+  await imageArtistJob.done({ summary: aiSummary, model: artStats.aiByModel[0]?.[0] });
   return { sceneFiles, images, artByScene: finished.map((scene) => scene.images[0]) };
 }
 

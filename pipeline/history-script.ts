@@ -6,7 +6,7 @@
 import { studioAiPaused, waitForStudioAi } from "@/lib/ai/studio-pause";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
@@ -18,9 +18,10 @@ import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
 import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
-import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
-import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, pickThumbnailImage } from "./history-meta";
+import { dispatchHistoryAuto } from "./history-dispatch";
+import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, resolveThumbnailSource } from "./history-meta";
+import { HistoryScenesPendingError } from "./history-render";
 import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { thumbnail, type RenderAdmission } from "./render";
 import { keepOrNextSlot } from "./schedule";
@@ -282,45 +283,6 @@ export function hasRequiredCredits(credits: HistoryCredits | null): credits is H
   return credits !== null && (credits.images.length > 0 || credits.musicFiles.length > 0);
 }
 
-const COMMONS_THUMB_WIDTH = 1920;
-
-type CommonsImageInfoResponse = { query?: { pages?: Record<string, { imageinfo?: { thumburl?: string }[] }> } };
-
-/** Đường dẫn ảnh gốc trên Commons theo đúng tên file đã ghi công — không có → null (API lỗi, ảnh bị xoá…). */
-async function resolveCommonsImageUrl(title: string): Promise<string | null> {
-  const params = new URLSearchParams({ action: "query", format: "json", titles: title, prop: "imageinfo", iiprop: "url", iiurlwidth: String(COMMONS_THUMB_WIDTH) });
-  const data = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: { "User-Agent": WIKI_USER_AGENT } })
-    .then((res) => (res.ok ? (res.json() as Promise<CommonsImageInfoResponse>) : null))
-    .catch(() => null);
-  const page = Object.values(data?.query?.pages ?? {})[0];
-  return page?.imageinfo?.[0]?.thumburl ?? null;
-}
-
-/** Tải lại ảnh tư liệu Commons về `dir` theo tên file đã ghi công (job hoàn tất không phải job đã dựng, không còn file cục bộ); lỗi → null (lùi về AI vẽ). */
-async function downloadCommonsThumbnailSource(image: ArtImage, dir: string): Promise<string | null> {
-  const direct = await resolveCommonsImageUrl(image.title);
-  if (!direct) return null;
-  const imageBytes = await fetch(direct, { headers: { "User-Agent": WIKI_USER_AGENT } })
-    .then((res) => (res.ok ? res.arrayBuffer() : null))
-    .catch(() => null);
-  if (!imageBytes) return null;
-  const file = path.join(dir, "thumb-src.jpg");
-  await writeFile(file, Buffer.from(imageBytes));
-  return file;
-}
-
-/**
- * Ảnh dùng cho thumbnail: file cục bộ có sẵn (vừa dựng trong lượt này) thì dùng ngay; đã resume từ DB (không
- * còn file) thì tải lại từ Commons theo tên file đã ghi công — chủ kênh ghét ảnh AI (FLUX), chỉ lùi về AI vẽ khi
- * không còn ảnh tư liệu thật nào dùng được.
- */
-async function resolveThumbnailSource(images: ArtImage[], dir: string): Promise<string | null> {
-  const picked = pickThumbnailImage(images);
-  if (!picked || picked.synthetic) return null;
-  if (picked.file && (await stat(picked.file).then(() => true, () => false))) return picked.file;
-  return downloadCommonsThumbnailSource(picked, dir);
-}
-
 /** Meta để đăng + dòng ghi công ảnh không vừa mô tả (lưu vào `meta.overflowCredits`, đăng bình luận SAU khi video công khai — xem `postPendingCreditComments` ở comment.ts). */
 type HistoryFinishMeta = { meta: VideoMeta; overflowCredits: string[] };
 
@@ -505,8 +467,9 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
 
 /**
  * Trọn vòng tự chạy một bộ lịch sử (CLI: render.ts "historyauto:<seriesId>"). Mọi lỗi ở bước hoàn tất (meta/
- * thumbnail/release/đăng) đều báo Telegram, không nuốt im — hết quota AI free thì chỉ báo rồi thoát mã 0 (lượt
- * daily kế tiếp làm tiếp), lỗi khác báo rồi ném lại để job Actions hiện đỏ.
+ * thumbnail/release/đăng) đều báo Telegram, không nuốt im. Hết ngân sách dựng cảnh (`HistoryScenesPendingError`)
+ * → đẩy lượt kế NGAY rồi thoát mã 0; hết quota AI free thật (`QuotaExhaustedError` khác) → chỉ báo rồi thoát mã
+ * 0, chờ daily dispatch (reset quota theo ngày, đẩy sớm vô nghĩa); lỗi khác báo rồi ném lại để job Actions hiện đỏ.
  */
 export async function historyAuto(seriesId: number): Promise<void> {
   await loadSecrets(true);
@@ -515,6 +478,12 @@ export async function historyAuto(seriesId: number): Promise<void> {
   try {
     await historyAutoStep(seriesId, s);
   } catch (e) {
+    if (e instanceof HistoryScenesPendingError) {
+      console.log(`⏱ ${s.title}: ${e.message}`);
+      await notify(`⏱ Kênh lịch sử <b>${escapeHtml(s.title)}</b> hết ngân sách dựng cảnh lượt này — đẩy lượt kế tiếp ngay.\n${escapeHtml(e.message.slice(0, 200))}`);
+      await dispatchHistoryAuto(seriesId).catch((error) => console.warn(`⚠ Không đẩy được lượt kế tiếp cho ${s.title}:`, error instanceof Error ? error.message : error));
+      return;
+    }
     if (e instanceof QuotaExhaustedError) {
       console.log(`⏸ ${s.title}: ${e.message}`);
       await notify(`⏸ Kênh lịch sử <b>${escapeHtml(s.title)}</b> hết lượt AI free hôm nay — tự chạy tiếp lượt sau.\n${escapeHtml(e.message.slice(0, 200))}`);

@@ -4,11 +4,14 @@
 // BYTE (không phải ký tự) — cắt theo Buffer.byteLength để tiếng Việt có dấu (nhiều byte/ký tự) không vượt trần.
 // Ghi công ảnh KHÔNG BAO GIỜ bị bớt để lấp đầy mô tả — ảnh nào không còn chỗ thì trả về `overflowCredits`, bên
 // gọi (history-script.ts) đăng đủ dòng đó thành bình luận (giấy phép CC BY-SA bắt buộc ghi công từng ảnh).
+import { stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import type { Chapter, Series, VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { wikiTitleOf } from "@/lib/story/history";
+import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { lifeMusicCredit } from "./render";
 import { artCredits, type ArtImage } from "./scene-art";
 
@@ -132,4 +135,43 @@ export async function historyVideoMeta(video: HistoryMetaInput): Promise<History
 /** Ảnh tư liệu đẹp nhất của video để làm thumbnail: ảnh Commons thật trước, không có ảnh thật mới lùi về ảnh AI; không có ảnh nào → null. */
 export function pickThumbnailImage(images: ArtImage[]): ArtImage | null {
   return images.find((image) => !image.synthetic) ?? images[0] ?? null;
+}
+
+const COMMONS_THUMB_WIDTH = 1920;
+
+type CommonsImageInfoResponse = { query?: { pages?: Record<string, { imageinfo?: { thumburl?: string }[] }> } };
+
+/** Đường dẫn ảnh gốc trên Commons theo đúng tên file đã ghi công — không có → null (API lỗi, ảnh bị xoá…). */
+async function resolveCommonsImageUrl(title: string): Promise<string | null> {
+  const params = new URLSearchParams({ action: "query", format: "json", titles: title, prop: "imageinfo", iiprop: "url", iiurlwidth: String(COMMONS_THUMB_WIDTH) });
+  const data = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: { "User-Agent": WIKI_USER_AGENT } })
+    .then((res) => (res.ok ? (res.json() as Promise<CommonsImageInfoResponse>) : null))
+    .catch(() => null);
+  const page = Object.values(data?.query?.pages ?? {})[0];
+  return page?.imageinfo?.[0]?.thumburl ?? null;
+}
+
+/** Tải lại ảnh tư liệu Commons về `dir` theo tên file đã ghi công (job hoàn tất không phải job đã dựng, không còn file cục bộ); lỗi → null (lùi về AI vẽ). */
+async function downloadCommonsThumbnailSource(image: ArtImage, dir: string): Promise<string | null> {
+  const direct = await resolveCommonsImageUrl(image.title);
+  if (!direct) return null;
+  const imageBytes = await fetch(direct, { headers: { "User-Agent": WIKI_USER_AGENT } })
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .catch(() => null);
+  if (!imageBytes) return null;
+  const file = path.join(dir, "thumb-src.jpg");
+  await writeFile(file, Buffer.from(imageBytes));
+  return file;
+}
+
+/**
+ * Ảnh dùng cho thumbnail: file cục bộ có sẵn (vừa dựng trong lượt này) thì dùng ngay; đã resume từ DB (không
+ * còn file) thì tải lại từ Commons theo tên file đã ghi công — chủ kênh ghét ảnh AI (FLUX), chỉ lùi về AI vẽ khi
+ * không còn ảnh tư liệu thật nào dùng được.
+ */
+export async function resolveThumbnailSource(images: ArtImage[], dir: string): Promise<string | null> {
+  const picked = pickThumbnailImage(images);
+  if (!picked || picked.synthetic) return null;
+  if (picked.file && (await stat(picked.file).then(() => true, () => false))) return picked.file;
+  return downloadCommonsThumbnailSource(picked, dir);
 }

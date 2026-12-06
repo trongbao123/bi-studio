@@ -332,6 +332,12 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       }
       await saveManualSource(videoId, source).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất lịch sử:", error));
     }
+    // keepVideo() đã đẩy long.mp4 lên release — `dir` (cảnh + cache .render/history-<id>, ~4,4 GB/video) không
+    // còn cần trên máy CI nữa (I3 review round 1): không dọn thì mỗi video tích lại, sát trần 10 GB/repo của
+    // cache GitHub Actions. Giữ nguyên lúc dev/test (đọc lại file trong `dir` để soi kết quả render cục bộ).
+    if (process.env.GITHUB_ACTIONS) {
+      await rm(dir, { recursive: true, force: true }).catch((error: unknown) => console.warn(`⚠ Không dọn được ${dir}:`, error));
+    }
     const coverageWarning = qcCoverageWarning(videoId, revision.aiCoverage);
     if (coverageWarning) await notify(coverageWarning);
     const heldOrRejectWarning = qcHeldOrRejectWarning(videoId, summary);
