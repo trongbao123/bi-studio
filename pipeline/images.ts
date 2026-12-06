@@ -218,10 +218,19 @@ async function grokDraw(prompt: string, outFile: string, model: string, opts: Dr
 
 const inflight = new Map<string, Promise<string | undefined>>();
 
+/**
+ * AI vẽ đã báo hết lượt/hết credit trong lượt chạy này — bỏ qua ở mọi ảnh sau. Hết lượt không tự hồi trong một lượt
+ * dựng, mà mỗi lần thử vẫn phải xếp hàng sau khoá AI chung: video #10095 gọi Grok 307 lần sau khi nó đã hết credit,
+ * góp phần làm lượt dựng chạm trần 355 phút của máy GitHub và mất trắng 5,6 giờ.
+ */
+const exhaustedImageProviders = new Set<ImageProviderId>();
+
 async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promise<string | undefined> {
   if (await validImage(outFile)) return undefined;
   await rm(outFile, { force: true });
-  const drawRoutes = preferRoute(await imageRouting(), opts.prefer);
+  const allRoutes = preferRoute(await imageRouting(), opts.prefer);
+  const drawRoutes = allRoutes.filter((route) => !exhaustedImageProviders.has(route.provider));
+  if (!drawRoutes.length) throw new QuotaExhaustedError(`Mọi AI vẽ đã hết lượt: ${allRoutes.map((route) => route.provider).join(", ")}`);
   let quota = 0;
   let last: unknown;
   for (const r of drawRoutes) {
@@ -240,7 +249,11 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
       return r.provider === "cloudflare" ? r.model || CF_MODEL : model;
     } catch (e) {
       last = e;
-      if (e instanceof QuotaExhaustedError) quota++;
+      if (e instanceof QuotaExhaustedError) {
+        quota++;
+        exhaustedImageProviders.add(r.provider);
+        console.warn(`⚠ ${r.provider} hết lượt vẽ — bỏ qua AI này cho các ảnh còn lại của lượt dựng`);
+      }
       if (drawRoutes.length > 1) console.warn(`⚠ Vẽ ảnh bằng ${r.provider} lỗi, thử AI vẽ kế tiếp:`, e instanceof Error ? e.message.slice(0, 200) : e);
     }
   }

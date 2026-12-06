@@ -43,3 +43,10 @@ describe("preferRoute", () => {
     expect(preferRoute(list, undefined)).toBe(list);
   });
 });
+
+describe("cầu dao AI vẽ hết lượt", () => {
+  it("preferRoute giữ nguyên thứ tự khi AI ưu tiên không có trong danh sách", () => {
+    const list = [{ provider: "grok" as const, model: "" }, { provider: "codex" as const, model: "" }];
+    expect(preferRoute(list, "codex").map((r) => r.provider)).toEqual(["codex", "grok"]);
+  });
+});
