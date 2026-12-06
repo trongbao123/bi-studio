@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "@/../pipeline/text";
-import { SCENE_MAX_SECONDS, SCENE_MIN_SECONDS, scenesToShots, storyboardPrompt, type DirectedScene } from "./storyboard";
+import { numberSentences, SCENE_MAX_SECONDS, SCENE_MIN_SECONDS, scenesToShots, storyboardPrompt, type DirectedScene } from "./storyboard";
 
 const scene = (o: Partial<DirectedScene> & { from: number; to: number }): DirectedScene => ({
   kind: "map",
@@ -100,6 +100,11 @@ describe("đổi chỉ số CÂU sang giây (mốc giọng chia nhỏ hơn câu)
 
   it("prompt đánh số từng câu để AI khỏi tự đếm", () => {
     expect(storyboardPrompt("Câu một. Câu hai. Câu ba.", "hồ sơ").prompt).toContain("[1] Câu hai.");
+  });
+
+  it("đánh số câu KHÔNG tách số có dấu chấm kiểu Việt (review vòng 3 LIFE-VOICE-CLEAN: sentences() dùng chung)", () => {
+    const numbered = numberSentences("Quân Thanh thiệt hại 200.000 người. Trận đánh kết thúc lúc 9.30 sáng.");
+    expect(numbered).toBe("[0] Quân Thanh thiệt hại 200.000 người.\n[1] Trận đánh kết thúc lúc 9.30 sáng.");
   });
 });
 

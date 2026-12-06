@@ -20,6 +20,14 @@ Chủ kênh 6/12/2026 chê kênh chuyện đời: "giọng đọc ngắt rồi r
 - AC-3 Given giọng đã đọc xong, When tạo phụ đề, Then mốc phụ đề bám giọng thật: dùng căn chữ WhisperX (`withAlignedCues`/align Kaggle của kênh lịch sử) nếu nối được cho `narrateScript`; nếu không khả thi trong phạm vi này thì GIỮ cách cũ và ghi rõ lý do + đề xuất trong báo cáo (không làm dở dang).
 - AC-4 Given cảnh `action` hoặc cảnh tĩnh chuyện đời, When dựng, Then không rung, không chớp trắng, chuyển động máy chậm và nhẹ (zoom tổng ≤ 5% trên cả cảnh).
 - Behavior giữ nguyên: kênh lịch sử không đổi (trừ phần dùng chung nếu buộc, phải test); độ dài video ≈ độ dài giọng; cache TTS cũ không bị đọc lại vô cớ ngoài phần đổi nhịp.
+  - NGOẠI LỆ đã chốt ở review vòng 3 (6/12/2026, điều phối chọn Phương án 2 — giữ sửa gốc): `pipeline/text.ts:sentences()`
+    dùng CHUNG cho cue/`ttsChunks` (chuyện đời + lịch sử) VÀ `numberSentences` (storyboard.ts, đánh số câu cho đạo
+    diễn AI lịch sử) — sửa lỗi tách dấu chấm giữa hai chữ số làm ĐỔI đánh số câu lịch sử có số kiểu Việt (vd
+    "200.000 người" trước đây tính thành 2 câu "200." + "000 người", nay tính đúng 1 câu). Chấp nhận vì: (a) hành
+    vi CŨ đang đọc/đánh số SAI số có dấu chấm — sửa là đúng, không phải thoái hoá; (b) nhánh HISTORY-FEWER-IMAGES
+    (merge vào main 6/12/2026, đổi prompt đạo diễn cảnh) đã làm checkpoint/cache cảnh lịch sử đang dở phải dựng lại
+    từ đầu — chi phí đổi `numberSentences` không cộng thêm gì mới; (c) chưa có video lịch sử nào đăng với đánh số
+    câu kiểu cũ. Không coi là vi phạm "kênh lịch sử không đổi" — xem báo cáo mục Review vòng 3.
 
 ## 2. Reuse
 
@@ -63,6 +71,8 @@ Evidence: pipeline/voice-cast.ts · pipeline/still.ts
 - pipeline/render-timeline.test.ts — snapshot `planLongShots` chụp `ZOOM` (re-export `DEFAULT_SHOT_ZOOM`, chỉ dùng cho chuyện đời qua `render-timeline.ts`/`render.ts`); đổi 0,06→0,05 theo AC-4 làm snapshot lệch, phải chụp lại. Bổ sung lúc build (6/12/2026).
 - pipeline/tts.ts — review vòng 1 (minor): field `speed` chết ở `SpeechTurn` (không còn ai gán sau AC-1) + comment lỗi thời nhắc thẻ hơi thở; xoá/sửa tại chỗ, không đổi field khác. Bổ sung lúc sửa review vòng 1 (6/12/2026).
 - pipeline/text.ts, pipeline/text.test.ts — review vòng 2 (major): `sentences()` tách cả dấu chấm giữa hai chữ số (số tiền/giờ kiểu Việt "3.500.000"/"9.30") rồi `ivoiSegments` nối lại bằng dấu cách → TTS đọc sai số; sửa gốc ở `sentences()` (dùng chung cho cue/ttsChunks) + test. Bổ sung lúc sửa review vòng 2 (6/12/2026).
+- pipeline/tts-cache.test.ts — review vòng 3: thêm test `ttsChunks` (đường một giọng, dùng chung `sentences()`) giữ nguyên số có dấu chấm. Bổ sung lúc sửa review vòng 3 (6/12/2026).
+- src/lib/story/storyboard.test.ts — review vòng 3: thêm test `numberSentences` (kênh lịch sử, dùng chung `sentences()`) giữ nguyên số có dấu chấm — xem ngoại lệ "Behavior giữ nguyên" mục 1. Bổ sung lúc sửa review vòng 3 (6/12/2026).
 
 File mới:
 - .devkit/design/LIFE-VOICE-CLEAN.md — design brief của task này; không gộp vào file nào vì mỗi task một brief

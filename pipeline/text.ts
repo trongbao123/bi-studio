@@ -3,7 +3,7 @@ import { escText, filterPath } from "./ffmpeg";
 /** Dấu chấm giữa hai chữ số (giá tiền "3.500.000", giờ "9.30", số lẻ "1.5") không phải ranh giới câu. */
 const NUMERIC_DOT = /(?<=\d)\.(?=\d)/g;
 /** Ký tự tạm giữ chỗ dấu chấm giữa số trong lúc tách câu — không khớp lớp ký tự delimiter `[.!?…]`, phục hồi lại ngay sau. */
-const NUMERIC_DOT_PLACEHOLDER = "";
+const NUMERIC_DOT_PLACEHOLDER = "\uE000";
 
 /** Tách văn bản thành câu, giữ dấu câu (không tách dấu chấm giữa hai chữ số). Dùng cho chia đoạn TTS và phụ đề. */
 export function sentences(text: string): string[] {

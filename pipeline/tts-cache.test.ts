@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { dropStaleTts, markTts } from "./tts-cache";
+import { dropStaleTts, markTts, ttsChunks } from "./tts-cache";
 
 async function setup() {
   const dir = await mkdtemp(path.join(tmpdir(), "tts-cache-"));
@@ -33,5 +33,12 @@ describe("cache giọng đọc theo văn bản", () => {
     const { wav, fast } = await setup();
     await dropStaleTts(wav, [fast], "gì cũng được");
     expect(existsSync(wav)).toBe(true);
+  });
+});
+
+describe("ttsChunks", () => {
+  it("số có dấu chấm kiểu Việt không bị tách giữa chữ số (review vòng 3 LIFE-VOICE-CLEAN: sentences() dùng chung)", () => {
+    const chunks = ttsChunks("Ông vay 3.500.000 đồng. Lúc 9.30 sáng ông về.");
+    expect(chunks.flat().join(" ")).toBe("Ông vay 3.500.000 đồng. Lúc 9.30 sáng ông về.");
   });
 });

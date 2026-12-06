@@ -1,10 +1,12 @@
 # Báo cáo BUILD — LIFE-VOICE-CLEAN
 
 - branch: fix-LIFE-VOICE-CLEAN
-- brief: .devkit/design/LIFE-VOICE-CLEAN.md (brief_version 1, mục 6 Scope đã cập nhật thêm các file phát sinh khi build + review vòng 1 + review vòng 2)
+- brief: .devkit/design/LIFE-VOICE-CLEAN.md (brief_version 1, mục 1 + mục 6 đã cập nhật qua 3 vòng review — xem ngoại lệ "Behavior giữ nguyên" trong brief)
 - commit vòng 1 (build): f7bb66d
 - commit vòng 2 (sửa review vòng 1): 73ed5e5 — diff riêng ở `.devkit/reports/review-life-voice-fix1.diff`
-- commit vòng 3 (sửa review vòng 2): xem cuối file — diff riêng ở `.devkit/reports/review-life-voice-fix2.diff`
+- commit vòng 3 (sửa review vòng 2): 6a17f51 — diff riêng ở `.devkit/reports/review-life-voice-fix2.diff`
+- merge: 8c55b5d — hợp nhất `main` (HISTORY-FEWER-IMAGES) vào nhánh trước khi sửa review vòng 3 (điều phối yêu cầu, vì fix vòng 3 chạm hành vi kênh lịch sử)
+- commit vòng 4 (sửa review vòng 3): xem cuối file — diff riêng ở `.devkit/reports/review-life-voice-fix3.diff`
 
 ## Review vòng 1 — đã sửa gì (evidence: .devkit/reviews/LIFE-VOICE-CLEAN.md, verdict ban đầu: blocked)
 
@@ -251,3 +253,68 @@ npx eslint pipeline/voice-cast.ts pipeline/voice-cast.test.ts pipeline/text.ts p
 Kết quả: 0 blocking · 0 cảnh báo
 ✅ CLEAN SCAN xanh (không có tên rác trong code mới).
 ```
+
+## Review vòng 3 — đã sửa gì (evidence: .devkit/reviews/LIFE-VOICE-CLEAN.md, re-check vòng 3, verdict: blocked)
+
+**[major] pipeline/text.ts:12 — fix vòng 2 đổi hành vi kênh lịch sử** — Điều phối chọn PHƯƠNG ÁN 2 (giữ sửa gốc ở
+`sentences()`), KHÔNG revert. Lý do (theo đúng chỉ đạo điều phối, không phải quyết định tự ý của builder):
+
+1. `sentences()` dùng CHUNG cho: cue (`cuesForChunk`), đường một giọng (`ttsChunks`/`tts-cache.ts`), `ivoiSegments`
+   (chuyện đời) VÀ `numberSentences` (`src/lib/story/storyboard.ts` — đạo diễn AI kênh LỊCH SỬ đánh số câu theo
+   kịch bản để gán cảnh). Trước fix vòng 2, "200.000 người" bị đánh SỐ THÀNH 2 CÂU ("200." + "000 người…") — kênh
+   lịch sử đang hoạt động SAI với số có dấu chấm kiểu Việt, không phải hành vi đúng cần giữ.
+2. Nhánh `HISTORY-FEWER-IMAGES` (merge vào `main` ngày 6/12/2026, đã `git merge main` vào nhánh này trước khi sửa
+   vòng 3 — merge sạch, không xung đột, `DEFAULT_SHOT_ZOOM=0.05` của AC-4 giữ nguyên) đổi prompt đạo diễn cảnh lịch
+   sử → checkpoint/cache cảnh lịch sử đang dở (nếu có) ĐẰNG NÀO cũng phải dựng lại từ đầu vì prompt đổi. Đổi cách
+   đánh số câu (`numberSentences`) không cộng thêm chi phí nào mới so với việc checkpoint đã mất hiệu lực sẵn.
+3. Chưa có video lịch sử nào đăng với đánh số câu kiểu cũ (sai) — không có hồi quy trên sản phẩm đã công bố.
+4. Ghi vào brief mục 1 "Behavior giữ nguyên" đúng dạng ngoại lệ đã chốt (xem `.devkit/design/LIFE-VOICE-CLEAN.md`).
+
+**Việc đã làm (theo đúng 4 mục điều phối giao):**
+
+1. Test mới cho `ttsChunks` (đường một giọng, `pipeline/tts-cache.test.ts`) và `numberSentences` (storyboard kênh
+   lịch sử, `src/lib/story/storyboard.test.ts`) với số có dấu chấm ("3.500.000 đồng", "200.000 người", "9.30 sáng")
+   — cả hai giữ nguyên số, không tách giữa chữ số.
+2. Hệ quả + lý do chấp nhận với kênh lịch sử: ghi ở trên (mục này) và trong brief mục 1.
+3. Minor `pipeline/text.ts:6`: `NUMERIC_DOT_PLACEHOLDER` đổi từ ký tự Unicode trần dán trực tiếp vào source (byte
+   UTF-8 `EE 80 80`, không hiện chữ khi mở file bằng editor/terminal thường — khó đọc, khó biết đang giữ chỗ cho
+   gì) sang escape sequence JS tường minh `""` (6 ký tự ASCII, cùng giá trị runtime — JS tự giải mã `\uXXXX`
+   thành đúng 1 code point U+E000 khi parse, hành vi hệt như trước, đã chạy lại `pipeline/text.test.ts` xanh).
+4. Brief mục 1 "Behavior giữ nguyên" đã thêm đoạn "NGOẠI LỆ đã chốt ở review vòng 3" với đầy đủ 3 lý do trên; mục 6
+   thêm `pipeline/tts-cache.test.ts` + `src/lib/story/storyboard.test.ts`.
+
+`git merge main` đã chạy TRƯỚC khi sửa (commit `8c55b5d`), không xung đột thật (`src/lib/crew/edl.ts` tự gộp sạch),
+đã chạy lại `pipeline/ src/lib/` ngay sau merge để xác nhận lành trước khi tiếp tục sửa vòng 3.
+
+File sửa thêm ở vòng 4: `pipeline/text.ts` (minor placeholder), `pipeline/tts-cache.test.ts` (mới),
+`src/lib/story/storyboard.test.ts`, `.devkit/design/LIFE-VOICE-CLEAN.md` (mục 1 ngoại lệ + mục 6 thêm 2 file).
+Diff riêng vòng này: `.devkit/reports/review-life-voice-fix3.diff`.
+
+## Kiểm lại sau khi sửa review vòng 3
+
+```
+node node_modules/vitest/vitest.mjs run pipeline/tts-cache.test.ts src/lib/story/storyboard.test.ts pipeline/text.test.ts
+→ 3 passed (3 files), 42 tests passed.
+
+node node_modules/vitest/vitest.mjs run pipeline/ src/lib/
+→ 198 passed | 2 skipped (201 files), 1914 passed | 2 skipped (1917 tests), 1 failed:
+   src/lib/ai/gemini-video.test.ts (ENOENT — có sẵn trên baseline, không liên quan; đã xác nhận lại sau merge main).
+
+npx tsc --noEmit -p .
+→ 0 lỗi mới.
+
+npx eslint pipeline/text.ts pipeline/text.test.ts pipeline/tts-cache.test.ts src/lib/story/storyboard.test.ts
+→ 0 lỗi, 0 warning.
+```
+
+### clean-scan.sh --branch
+
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ 5da8dc7 (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
+(Mốc so sánh đổi từ `acbd8e4` sang `5da8dc7` sau `git merge main` — đúng, vì `5da8dc7` giờ là tổ tiên chung mới trên nhánh.)
