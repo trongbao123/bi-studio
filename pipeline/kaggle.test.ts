@@ -174,6 +174,34 @@ describe("waitKernel — hạn hàng chờ GPU (KAGGLE-QUEUE-TIMEOUT)", () => {
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
   });
 
+  it("vòng 1 review: queued → running → 1 lần poll lỗi ở phút ~16 → KHÔNG xoá kernel đang chạy", async () => {
+    vi.resetModules();
+    const { waitKernel } = await import("./kaggle");
+    let calls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      if (url.includes("/kernels/status")) {
+        calls++;
+        if (calls === 1) return Response.json({ status: "QUEUED" });
+        if (calls === 2) return Response.json({ status: "RUNNING" });
+        if (calls === 50) throw new Error("mạng chập chờn (5xx/timeout)");
+        return Response.json({ status: "RUNNING" });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetch);
+    const clock = fakeClock();
+
+    const result = await waitKernel({ username: "u", token: "t" }, "mts-art-run-running", {
+      deadline: 20 * 60_000,
+      queueTimeoutMinutes: 15,
+      now: clock.now,
+      sleep: clock.sleep,
+    });
+
+    expect(result.phase).toBe("timeout");
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
+  });
+
   it("kernel CPU (gpu:false) không áp hạn hàng chờ — chờ tới deadline tổng như cũ", async () => {
     vi.resetModules();
     const { waitKernel } = await import("./kaggle");
@@ -215,21 +243,24 @@ describe("waitKernel — hạn hàng chờ GPU (KAGGLE-QUEUE-TIMEOUT)", () => {
 });
 
 describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
-  it("queued quá 15 phút → clips rỗng với lý do hàng chờ, xoá kernel giải slot", async () => {
-    vi.resetModules();
-    const kaggleModule = await import("./kaggle");
-    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
-    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
-    const dir = await mkdtemp(path.join(tmpdir(), "artist-queue-"));
-    const fetch = vi.fn(async (url: string) => {
+  const queuedForeverI2vFetch = () =>
+    vi.fn(async (url: string) => {
       if (url.endsWith("/blobs/upload")) return Response.json({ token: "blob", createUrl: "https://example.test/blob" });
       if (url.includes("/datasets/status/")) return Response.json("ready");
       if (url.includes("/kernels/status")) return Response.json({ status: "QUEUED" });
       return Response.json({});
     });
+
+  it("queued quá 15 phút → clips rỗng với lý do hàng chờ, xoá kernel giải slot (phiên disposable của process này)", async () => {
+    vi.resetModules();
+    const kaggleModule = await import("./kaggle");
+    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
+    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
+    const dir = await mkdtemp(path.join(tmpdir(), "artist-queue-"));
+    const fetch = queuedForeverI2vFetch();
     vi.stubGlobal("fetch", fetch);
 
-    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [] });
+    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [], disposableKernel: true });
     if ("error" in started) throw new Error("Kaggle mocks must permit starting");
     const clock = fakeClock(started.session.startedAt);
     const outcome = await kaggleModule.finishI2v({
@@ -245,5 +276,75 @@ describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
     expect(outcome.reason).toMatch(/chưa cấp GPU/);
     const deletes = fetch.mock.calls.filter(([url]) => String(url).endsWith("/DeleteKernel"));
     expect(deletes).toHaveLength(1);
+  });
+
+  it("queued quá 15 phút trên phiên RESUMED (không trong ownedDisposableKernels) → trả lý do hàng chờ, KHÔNG tự xoá kernel", async () => {
+    vi.resetModules();
+    const kaggleModule = await import("./kaggle");
+    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
+    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
+    const dir = await mkdtemp(path.join(tmpdir(), "artist-queue-resumed-"));
+    const fetch = queuedForeverI2vFetch();
+    vi.stubGlobal("fetch", fetch);
+
+    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [] });
+    if ("error" in started) throw new Error("Kaggle mocks must permit starting");
+    // Phiên "resumed": object MỚI (không phải chính object startI2v trả về) nên không có trong ownedDisposableKernels.
+    const resumedSession = { ...started.session };
+    const clock = fakeClock(started.session.startedAt);
+    const outcome = await kaggleModule.finishI2v({
+      session: resumedSession,
+      dir,
+      deadline: started.session.startedAt + 60 * 60_000,
+      queueTimeoutMinutes: 15,
+      now: clock.now,
+      sleep: clock.sleep,
+    });
+
+    expect(outcome.clips.size).toBe(0);
+    expect(outcome.reason).toMatch(/chưa cấp GPU/);
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
+  });
+
+  it("queued → running → 1 lần poll lỗi ở phút 16 → KHÔNG xoá, vẫn chờ tiếp (reviewer vòng 1)", async () => {
+    vi.resetModules();
+    const kaggleModule = await import("./kaggle");
+    vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
+    vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
+    const dir = await mkdtemp(path.join(tmpdir(), "artist-running-pollerror-"));
+    let statusCalls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/blobs/upload")) return Response.json({ token: "blob", createUrl: "https://example.test/blob" });
+      if (url.includes("/datasets/status/")) return Response.json("ready");
+      if (url.includes("/kernels/status")) {
+        statusCalls++;
+        if (statusCalls === 1) return Response.json({ status: "QUEUED" });
+        if (statusCalls === 2) return Response.json({ status: "RUNNING" });
+        if (statusCalls === 3) throw new Error("mạng chập chờn");
+        return Response.json({ status: "RUNNING" });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const started = await kaggleModule.startI2v({ videoId: 7, dir, jobs: [], disposableKernel: true });
+    if ("error" in started) throw new Error("Kaggle mocks must permit starting");
+    const clock = fakeClock(started.session.startedAt);
+    let polls = 0;
+    const outcome = await kaggleModule.finishI2v({
+      session: started.session,
+      dir,
+      deadline: started.session.startedAt + 20 * 60_000,
+      queueTimeoutMinutes: 15,
+      now: clock.now,
+      sleep: async (ms: number) => {
+        polls++;
+        await clock.sleep(ms);
+        if (polls > 60) throw new Error("vòng lặp không thoát — kiểm lại hạn deadline");
+      },
+    });
+
+    expect(outcome.reason).not.toMatch(/chưa cấp GPU/);
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/DeleteKernel"))).toBe(false);
   });
 });

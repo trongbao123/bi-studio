@@ -1,7 +1,78 @@
 # Báo cáo KAGGLE-QUEUE-TIMEOUT
 
 Branch: `fix-KAGGLE-QUEUE-TIMEOUT` · worktree: `C:/Users/admin/ma-ton-studio-fix-KAGGLE-QUEUE-TIMEOUT`
-Design brief: `.devkit/design/KAGGLE-QUEUE-TIMEOUT.md` (mục 6 Scope — không có sửa đổi ngoài scope).
+Design brief: `.devkit/design/KAGGLE-QUEUE-TIMEOUT.md` (mục 6 Scope cập nhật ở vòng sửa review 1 — thêm 2 file test).
+
+## Vòng sửa review 1 (blocked → sửa, xem review evidence `.devkit/reviews/KAGGLE-QUEUE-TIMEOUT.md`)
+
+Diff: `.devkit/reports/review-kaggle-queue-fix1.diff`. Commit: xem cuối báo cáo.
+
+**Blocker — `pipeline/kaggle.ts:226` (cũ) đồng hồ hàng chờ không reset khi sang "running" + lỗi poll bị coi là "queued" → xoá kernel đang chạy thật.**
+Reviewer tái hiện: kernel push → 1 poll "queued" → sang "running" → tới phút ~16, ĐÚNG MỘT LẦN `kernels/status` lỗi (5xx/timeout/mạng chập chờn) → `.catch(() => ({ phase: "queued" }))` biến lỗi thành "queued" → `tracker.since` (đặt từ lần đầu, không bao giờ reset) đã quá 15 phút → `queueExpired` = true → `deleteTimedOutKernel` xoá kernel ĐANG CHẠY THẬT. Vi phạm AC-2 + invariant §7.
+Sửa gốc: thêm `pollKernel` (kaggle.ts) — lỗi poll trả `{ ok: false }`, KHÔNG đoán phase; `waitKernel`/`finishI2v` chỉ xử lý nhánh `polled.ok` (phase/tracker/`onPhase` chỉ cập nhật trên phản hồi THẬT, lỗi poll giữ nguyên trạng thái cũ, không đẩy đồng hồ). Thêm cờ `sawRunning`: một khi đã thấy "running" thì khoá hẳn việc kiểm hạn hàng chờ cho kernel đó cho tới hết hàm — poll lỗi/trạng thái lạ sau đó không bao giờ đưa nó về nhánh queue-timeout.
+Test (đúng kịch bản reviewer): `pipeline/kaggle.test.ts` — "vòng 1 review: queued → running → 1 lần poll lỗi ở phút ~16 → KHÔNG xoá kernel đang chạy" (mức `waitKernel`) + test tương đương ở mức `finishI2v` (describe "finishI2v — hạn hàng chờ GPU"). Cả hai: `result.phase` không phải `"queue-timeout"`, không có lệnh `DeleteKernel` nào.
+
+**Major 1 — `pipeline/tts-kaggle.ts:314` (cũ) queue-timeout không ghi lại session → lượt sau dùng lại kernel đã xoá, 404 hiểu lầm "queued", lặp vô hạn.**
+Sửa: thêm trạng thái `KaggleTtsSession.state: "expired"` (khác "pending"/"done") — `finishKaggleTts` ghi `state: "expired"` + `deleteDataset` khi queue-timeout; `startKaggleTts` không còn nhánh nào reuse phiên "expired" (chỉ reuse "pending"), nhưng `attempts` cũ vẫn giữ để không đẩy kernel vô hạn (gạn ở `MAX_ATTEMPTS`).
+Test: `pipeline/tts-kaggle.test.ts` — "phiên 'expired' ... KHÔNG được dùng lại — đẩy kernel mới" (startKaggleTts) + "queue-timeout ghi session state 'expired'" (finishKaggleTts).
+
+**Major 2 — `pipeline/render-kaggle.ts:252` (cũ) queue-timeout ghi `state: "failed"` → tính vào `MAX_ATTEMPTS=2` → kẹt vĩnh viễn (render.ts:774 → QuotaExhaustedError mỗi lượt).**
+Sửa: thêm trạng thái `KaggleRenderSession.state: "expired"` (khác "failed") — queue-timeout ghi "expired", không reuse (như "failed") nhưng `attempts` GIỮ NGUYÊN (không +1) khi đẩy kernel mới cho phiên "expired" — hàng chờ GPU không tính là một lượt dựng lỗi.
+Test: `pipeline/render-kaggle.test.ts` (file mới thêm mock network cho `renderOnKaggle`, trước đó chỉ test hàm thuần) — "queue-timeout KHÔNG tính vào attempts — lượt sau vẫn còn quyền thử" (2 lượt queue-timeout liên tiếp, `attempts` luôn =1, `pushKernel` gọi 2 lần) + test đối chứng "'queue-timeout' khác 'failed' thật" (lỗi kernel thật vẫn tăng attempts và kẹt sau 2 lần, hành vi KHÔNG đổi).
+
+**Minor 1 — `pipeline/kaggle.ts:472` (cũ) `finishI2v` xoá kernel cả khi session KHÔNG `owned` (resumed), phá guard có chủ đích ("Resumed sessions cannot authorize deleting a notebook").**
+Sửa: `expireQueuedKernel` nhận thêm `canDelete` (mặc định true); `finishI2v` truyền `canDelete: Boolean(owned)` — chỉ xoá kernel khi session được push trong CHÍNH process này (`ownedDisposableKernels`), khớp đúng ranh giới nhánh hết hạn tổng đã có từ trước.
+Test: `pipeline/kaggle.test.ts` — "queued quá 15 phút trên phiên RESUMED ... → trả lý do hàng chờ, KHÔNG tự xoá kernel" (đối chứng với test "phiên disposable của process này" → CÓ xoá).
+
+**Minor 2 — `pipeline/kaggle.ts:162` (cũ) cầu dao kiểm SAU khi caller đã `createDataset`; `zimage.ts:59`/`scene-terrain.ts:171` không dọn dataset khi `pushKernel` ném (rò dataset).**
+Sửa: export `gpuQueueAvailable()` (kaggle.ts) — `kaggleTerrainJob` (scene-terrain.ts) và `ZImageRun.start` (zimage.ts) kiểm TRƯỚC khi `createDataset` (tránh tốn upload khi cầu dao đã bật), VÀ bọc `pushKernel(...).catch(async (e) => { await deleteDataset(auth, dataset); throw e; })` để dọn dataset khi push ném vì BẤT KỲ lý do nào (cầu dao hoặc lỗi khác) — 4 bên gọi còn lại (tts-kaggle/render-kaggle/sfx-library/i2v) đã có try/catch/finally dọn dataset từ vòng build đầu, không cần sửa thêm.
+Chưa có test mạng riêng cho 2 file này ở vòng này (xem "Việc còn nợ").
+
+**Minor 3 — `pipeline/sfx-library.ts:178` (cũ) `recordGpuUsage` chạy TRƯỚC khi xét phase ⇒ ghi ~15 phút GPU dù kernel chưa từng chạy.**
+Sửa: chuyển nhánh `queue-timeout` lên TRƯỚC `recordGpuUsage` (return sớm, không ghi); nhánh "timeout"/"failed" (kernel có chạy thật) vẫn ghi như cũ.
+Test: `pipeline/sfx-library.test.ts` — "hàng chờ GPU quá hạn → giữ hàng đợi, KHÔNG ghi giờ GPU".
+
+### Test/kiểm lại sau vòng sửa 1
+
+```
+node node_modules/vitest/vitest.mjs run pipeline/
+  → 96 file, 1021 test — TẤT CẢ PASS.
+
+npx tsc --noEmit -p .
+  → 0 lỗi mới (lỗi còn lại chỉ ở src/app/**/*.tsx, PRE-EXISTING, không chạm pipeline/).
+
+npx eslint pipeline/kaggle.ts pipeline/kaggle.test.ts pipeline/tts-kaggle.ts pipeline/tts-kaggle.test.ts \
+  pipeline/render-kaggle.ts pipeline/render-kaggle.test.ts pipeline/scene-terrain.ts pipeline/zimage.ts \
+  pipeline/sfx-library.ts pipeline/sfx-library.test.ts pipeline/i2v.ts
+  → 1 warning PRE-EXISTING (kaggle.test.ts:76 '_init' unused, dòng cũ không thuộc diff) — 0 lỗi mới.
+```
+
+clean-scan.sh --branch:
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ ffa8b55 (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
+(đã đổi tên `queuedForeverFetchWithUpload` → `queuedForeverI2vFetch` trong lúc viết test vì clean-scan cảnh báo NAME-WITH ở lượt quét đầu của vòng sửa này.)
+
+### Bằng chứng clean code — vòng sửa 1
+
+- `pipeline/kaggle.ts:pollKernel` — contract rõ (`{ ok: true, ...KernelState } | { ok: false }`), không đoán dữ liệu khi lỗi, một trách nhiệm (đọc trạng thái, không quyết định).
+- `pipeline/kaggle.ts:expireQueuedKernel` — thêm field `canDelete` vào đối tượng tham số có sẵn (vẫn 1 tham số), guard rõ (`o.canDelete ?? true`).
+- `pipeline/render-kaggle.ts`/`pipeline/tts-kaggle.ts` — thêm trạng thái `"expired"` riêng biệt với `"failed"`/`"pending"` (không tái dùng "failed" rồi chắp thêm cờ bool — tên trạng thái tự nói rõ nghĩa, đúng domain).
+
+### Việc còn nợ sau vòng sửa 1
+
+- Chưa có test mạng riêng xác nhận `gpuQueueAvailable()`/dọn dataset ở `scene-terrain.ts`/`zimage.ts` khi cầu dao
+  chặn (minor 2) — logic giống idiom đã test kỹ ở `tts-kaggle.ts`/`render-kaggle.ts`/`kaggle.ts` (catch → xoá
+  dataset → ném lại), rủi ro thấp; để reviewer soi lại nếu cần test riêng.
+- `render-kaggle.test.ts` giờ mock `node:fs/promises` (symlink → copyFile) và `node:child_process` (execFile) để
+  vượt qua giới hạn quyền symlink của Windows sandbox khi test `renderOnKaggle` — ghi rõ lý do trong comment đầu
+  file; môi trường CI Linux/macOS có quyền symlink thật không cần mock này nhưng mock không ảnh hưởng tính đúng
+  của test (chỉ bỏ qua bước đóng gói ảnh thật, không phải logic đang kiểm).
 
 ## Tóm tắt
 

@@ -140,6 +140,17 @@ describe("startKaggleTts", () => {
     expect(kaggle.pushKernel).toHaveBeenCalledTimes(1);
   });
 
+  it("vòng 1 review: phiên 'expired' (hàng chờ GPU quá hạn, kernel đã bị xoá) KHÔNG được dùng lại — đẩy kernel mới", async () => {
+    const first = await startKaggleTts(request());
+    await writeFile(path.join(dir, "kaggle-tts.json"), JSON.stringify({ ...first, state: "expired" }));
+    kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-tts-run-y");
+
+    const again = await startKaggleTts(request());
+
+    expect(again?.kernelSlug).not.toBe(first?.kernelSlug);
+    expect(kaggle.pushKernel).toHaveBeenCalledTimes(2);
+  });
+
   it("quota GPU không đủ thì không đẩy, trả null", async () => {
     kaggle.gpuQuota.mockResolvedValue({ usedSeconds: 107_900, totalSeconds: 108_000 });
     expect(await startKaggleTts(request())).toBeNull();
@@ -227,6 +238,14 @@ describe("finishKaggleTts", () => {
     expect(outcome.downloaded).toBe(0);
     expect(outcome.reason).toBe("Kaggle chưa cấp GPU sau 15 phút — lùi về đọc local");
     expect(kaggle.downloadTo).not.toHaveBeenCalled();
+  });
+
+  it("vòng 1 review: queue-timeout ghi session state 'expired' (kernel đã bị waitKernel xoá, KHÔNG để 'pending')", async () => {
+    const session = (await startKaggleTts(request()))!;
+    kaggle.waitKernel.mockResolvedValue({ phase: "queue-timeout", message: "", queueMinutes: 15 });
+    await finishKaggleTts({ ...request(), session });
+    expect(JSON.parse(await readFile(path.join(dir, "kaggle-tts.json"), "utf8")).state).toBe("expired");
+    expect(kaggle.deleteDataset).toHaveBeenCalledWith(expect.anything(), session.datasetSlug);
   });
 
   it("session.gpu truyền đúng cho waitKernel (kernel CPU không chịu hạn hàng chờ)", async () => {

@@ -155,6 +155,11 @@ function tripGpuQueueBreaker(minutes: number): void {
   console.warn(`⚠ ${queueTimeoutNotice(minutes, "dự phòng")} — tắt Kaggle GPU cho phần còn lại của job`);
 }
 
+/** Cầu dao GPU (AC-3) chưa bật — caller kiểm TRƯỚC khi upload dataset, tránh tốn công upload rồi mới bị `pushKernel` chặn. */
+export function gpuQueueAvailable(): boolean {
+  return !gpuQueueTripped;
+}
+
 export type PushKernelOptions = { slug: string; title: string; datasetSlug: string; scriptPath?: string; gpu?: boolean; timeoutMinutes?: number; retry?: LimitRetry };
 
 /** Push script lên Kaggle làm kernel riêng tư (GPU theo `gpu`, mặc định bật); vướng giới hạn đồng thời thì thử lại. Trả URL kernel. */
@@ -175,6 +180,16 @@ export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promis
 export async function kernelState(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<{ phase: KernelPhase; message: string; cancelled: boolean }> {
   const s = await api<{ status: string; failureMessage?: string }>(auth, `kernels/status?userName=${auth.username}&kernelSlug=${slug}`, { signal });
   return { phase: kernelPhase(s.status), message: s.failureMessage || s.status, cancelled: /cancel/i.test(s.status) };
+}
+
+type KernelPoll = ({ ok: true } & Awaited<ReturnType<typeof kernelState>>) | { ok: false };
+
+/**
+ * `kernelState`, không ném: lỗi mạng/API thoáng qua (5xx/429/timeout) trả `{ ok: false }` — KHÔNG đoán phase,
+ * để caller giữ trạng thái cũ (không đẩy đồng hồ hàng chờ, không coi lỗi poll là "queued").
+ */
+async function pollKernel(auth: KaggleAuth, slug: string, signal?: AbortSignal): Promise<KernelPoll> {
+  return kernelState(auth, slug, signal).then((r) => ({ ok: true as const, ...r }), () => ({ ok: false as const }));
 }
 
 type KernelOutput = { files: { fileName: string; url: string }[]; log: string };
@@ -219,34 +234,44 @@ export type WaitKernelOptions = {
   gpu?: boolean;
 } & QueueGuardClock;
 
-type QueuedKernelCheck = { auth: KaggleAuth; slug: string; tracker: { since: number | null }; now: number; limitMs: number };
+type QueuedKernelCheck = { auth: KaggleAuth; slug: string; tracker: { since: number | null }; now: number; limitMs: number; canDelete?: boolean };
 
-/** Đang "queued" từ `tracker.since`; quá `limitMs` thì trip cầu dao + xoá kernel (giải slot), trả số phút đã chờ — chưa quá hạn thì null. */
+/**
+ * Đang "queued" từ `tracker.since`; quá `limitMs` thì trip cầu dao + trả số phút đã chờ — chưa quá hạn thì null.
+ * Xoá kernel (giải slot) chỉ khi `canDelete` (mặc định true) — phiên resumed từ file không được phép tự xoá kernel
+ * (cùng ranh giới với nhánh hết hạn tổng ở `finishI2v`, xem `ownedDisposableKernels`).
+ */
 async function expireQueuedKernel(o: QueuedKernelCheck): Promise<number | null> {
   o.tracker.since ??= o.now;
   if (!queueExpired(o.tracker.since, o.now, o.limitMs)) return null;
   const minutes = Math.round(o.limitMs / MS_PER_MINUTE);
   tripGpuQueueBreaker(minutes);
-  await deleteTimedOutKernel(o.auth, o.slug);
+  if (o.canDelete ?? true) await deleteTimedOutKernel(o.auth, o.slug);
   return minutes;
 }
 
-/** Chờ kernel xong/lỗi tới `deadline` (ms epoch); lỗi mạng thoáng qua coi như vẫn xếp hàng. `onPhase` gọi khi đổi trạng thái. */
+/** Chờ kernel xong/lỗi tới `deadline` (ms epoch); lỗi poll thoáng qua giữ trạng thái cũ, không tính vào hàng chờ. `onPhase` gọi khi đổi trạng thái. */
 export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOptions): Promise<WaitKernelResult> {
   const gpu = o.gpu ?? true;
   const limitMs = (o.queueTimeoutMinutes ?? queueTimeoutMinutes()) * MS_PER_MINUTE;
   const now = o.now ?? Date.now;
   const wait = o.sleep ?? sleep;
   const tracker: { since: number | null } = { since: null };
+  // Đã từng thấy "running" thì khoá hẳn hạn hàng chờ cho kernel này — không poll lỗi/trạng thái lạ nào đưa nó trở lại.
+  let sawRunning = false;
   let last: KernelPhase | null = null;
   while (now() < o.deadline) {
-    const { phase, message, cancelled } = await kernelState(auth, slug).catch(() => ({ phase: "queued" as KernelPhase, message: "", cancelled: false }));
-    if (phase !== last) o.onPhase?.(phase);
-    last = phase;
-    if (phase === "done" || phase === "failed") return { phase, message, cancelled };
-    if (gpu && phase === "queued") {
-      const queueMinutes = await expireQueuedKernel({ auth, slug, tracker, now: now(), limitMs });
-      if (queueMinutes !== null) return { phase: "queue-timeout", message: "", queueMinutes };
+    const polled = await pollKernel(auth, slug);
+    if (polled.ok) {
+      const { phase, message, cancelled } = polled;
+      if (phase !== last) o.onPhase?.(phase);
+      last = phase;
+      if (phase === "done" || phase === "failed") return { phase, message, cancelled };
+      if (phase === "running") sawRunning = true;
+      if (gpu && phase === "queued" && !sawRunning) {
+        const queueMinutes = await expireQueuedKernel({ auth, slug, tracker, now: now(), limitMs });
+        if (queueMinutes !== null) return { phase: "queue-timeout", message: "", queueMinutes };
+      }
     }
     await wait(o.pollMs ?? POLL_MS);
   }
@@ -463,15 +488,23 @@ export async function finishI2v(o: FinishI2vRequest): Promise<I2vOutcome> {
     let message = "";
     let lastPhase: KernelPhase | null = null;
     let lastLive: string | null = null;
+    // Đã từng thấy "running" thì khoá hẳn hạn hàng chờ cho kernel này (như waitKernel).
+    let sawRunning = false;
     while (now() < o.deadline) {
-      ({ phase, message } = await kernelState(auth, session.kernelSlug, pollSignal).catch(() => ({ phase: "queued" as KernelPhase, message: "" })));
-      if (phase !== lastPhase && (phase === "queued" || phase === "running")) ev?.stage?.(phase, phase);
-      lastPhase = phase;
-      if (phase === "done" || phase === "failed") break;
-      if (phase === "queued") {
-        const queueMinutes = await expireQueuedKernel({ auth, slug: session.kernelSlug, tracker, now: now(), limitMs });
-        if (queueMinutes !== null) return empty(queueTimeoutNotice(queueMinutes, "ảnh tĩnh"), session.kernelUrl, Math.round((now() - session.startedAt) / MS_PER_SECOND));
+      const polled = await pollKernel(auth, session.kernelSlug, pollSignal);
+      // Lỗi poll thoáng qua: giữ `phase` lần đọc thật gần nhất, không đếm vào hàng chờ, không coi là "queued".
+      if (polled.ok) {
+        phase = polled.phase;
+        message = polled.message;
+        if (phase !== lastPhase && (phase === "queued" || phase === "running")) ev?.stage?.(phase, phase);
+        lastPhase = phase;
+        if (phase === "running") sawRunning = true;
+        if (phase === "queued" && !sawRunning) {
+          const queueMinutes = await expireQueuedKernel({ auth, slug: session.kernelSlug, tracker, now: now(), limitMs, canDelete: Boolean(owned) });
+          if (queueMinutes !== null) return empty(queueTimeoutNotice(queueMinutes, "ảnh tĩnh"), session.kernelUrl, Math.round((now() - session.startedAt) / MS_PER_SECOND));
+        }
       }
+      if (phase === "done" || phase === "failed") break;
       if (phase === "running" && ev?.partial) await kernelOutput(auth, session.kernelSlug, pollSignal).then((out) => ev.partial?.(parseClipLog(out.log)), () => {});
       // Log Kaggle rỗng cho tới khi kernel xong, nên tiến độ trong lúc chạy chỉ có từ đường kernel tự báo về.
       if (phase === "running") {

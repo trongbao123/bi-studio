@@ -9,7 +9,7 @@ import type { TerrainConfig } from "@/lib/scene3d/terrain/config";
 import type { GeoPoint } from "@/lib/story/geocode";
 import type { Shot } from "@/lib/story/storyboard";
 import { boxFor, loadShapes, pathData, projector } from "./geo-base";
-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type WaitKernelResult } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type WaitKernelResult } from "./kaggle";
 
 export const TERRAIN_FPS = 25;
 /** Texture bản đồ đắp lên mặt địa hình. */
@@ -165,6 +165,7 @@ export function kaggleTerrainJob({ videoId, log }: { videoId: number; log: (text
   return async ({ dir, framesDir }) => {
     const auth = kaggleAuth();
     if (!auth) throw new Error("Chưa cấu hình Kaggle (KAGGLE_USERNAME / KAGGLE_API_TOKEN) — không render được cảnh 3D");
+    if (!gpuQueueAvailable()) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
     const stamp = Date.now().toString(36);
     const dataset = `mts-terr-data-${videoId}-${stamp}`;
     const slug = `mts-terr-run-${videoId}-${stamp}`;
@@ -178,7 +179,10 @@ export function kaggleTerrainJob({ videoId, log }: { videoId: number; log: (text
         { name: "BeVietnamPro-Bold.ttf", path: path.resolve("pipeline/fonts/BeVietnamPro-Bold.ttf") },
       ],
     });
-    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.resolve("kaggle/terrain/run.py") });
+    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.resolve("kaggle/terrain/run.py") }).catch(async (e) => {
+      await deleteDataset(auth, dataset);
+      throw e;
+    });
     log(`Cảnh 3D giao Kaggle — ${url}`);
     const startedAt = Date.now();
     const waited = await waitKernel(auth, slug, { deadline: startedAt + KAGGLE_MAX_WAIT_MINUTES * MS_PER_MINUTE });

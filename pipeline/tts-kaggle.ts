@@ -63,7 +63,8 @@ export type KaggleTtsSession = {
   indices: number[];
   /** Băm giọng + nội dung các đoạn: nội dung đổi thì phiên cũ không dùng lại. */
   fingerprint: string;
-  state: "pending" | "done";
+  /** "expired" = kernel đã bị xoá vì hàng chờ GPU quá hạn (AC-1) — KHÔNG dùng lại, chỉ `attempts` còn gạn số lần thử. */
+  state: "pending" | "done" | "expired";
   attempts: number;
 };
 
@@ -311,7 +312,13 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
     const deadline = session.startedAt + (session.timeoutMinutes + WAIT_SLACK_MINUTES) * MS_PER_MINUTE;
     const waited = await waitKernel(auth, session.kernelSlug, { deadline, gpu: session.gpu });
     if (waited.phase === "timeout") return outcome(0, 0, `Kaggle quá hạn chờ (${session.timeoutMinutes} phút)`);
-    if (waited.phase === "queue-timeout") return outcome(0, 0, queueTimeoutNotice(waited.queueMinutes ?? 0, "đọc local"));
+    if (waited.phase === "queue-timeout") {
+      // Kernel đã bị waitKernel xoá (giải slot) — đánh dấu phiên hết hiệu lực để lượt sau KHÔNG dùng lại
+      // (reuse "pending" sẽ chờ thêm 15 phút rồi lại gặp 404 bị hiểu nhầm là "queued", lặp mãi).
+      await writeSession(o.dir, { ...session, state: "expired" });
+      await deleteDataset(auth, session.datasetSlug);
+      return outcome(0, 0, queueTimeoutNotice(waited.queueMinutes ?? 0, "đọc local"));
+    }
     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
     const out = await kernelOutput(auth, session.kernelSlug);
     const chunks = chunksOf(o);

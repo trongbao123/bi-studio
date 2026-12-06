@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { recordUsage } from "@/lib/ai/usage";
 import { ffmpeg } from "./ffmpeg";
-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
 
 export const ZIMAGE_MODEL = "Z-Image-Turbo";
 /** Đo trên T4 (bf16 giả lập): ~150s/ảnh + ~5 phút nạp model. 16 ảnh ≈ 45 phút — vừa khung chờ clip động. */
@@ -48,6 +48,7 @@ export class ZImageRun {
 
   private async start() {
     const auth = kaggleAuth()!;
+    if (!gpuQueueAvailable()) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
     const work = path.join(this.o.dir, "zimage");
     await mkdir(work, { recursive: true });
     const manifest = { ...SIZE, steps: 9, seed: 4242, mode: "bf16", images: this.picks.map((i) => ({ id: i, prompt: this.o.prompts[i] })) };
@@ -57,7 +58,10 @@ export class ZImageRun {
     const dataset = `mts-zimg-data-${this.o.videoId}-${stamp}`;
     const slug = `mts-zimg-run-${this.o.videoId}-${stamp}`;
     await createDataset(auth, { slug: dataset, title: dataset, files: [{ name: "manifest.json", path: file }] });
-    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.join(process.cwd(), "kaggle/zimage/run.py") });
+    const url = await pushKernel(auth, { slug, title: slug, datasetSlug: dataset, scriptPath: path.join(process.cwd(), "kaggle/zimage/run.py") }).catch(async (e) => {
+      await deleteDataset(auth, dataset);
+      throw e;
+    });
     this.o.log(`Z-Image: ${this.picks.length} cảnh giao Kaggle — ${url}`);
     return { slug, dataset, at: Date.now() };
   }

@@ -11,10 +11,16 @@
 
 - Actor: mọi chỗ chờ kernel GPU Kaggle: `pipeline/tts-kaggle.ts` (finishKaggleTts), `pipeline/kaggle.ts` (finishI2v, waitKernel), `pipeline/render-kaggle.ts`, `pipeline/scene-terrain.ts`, `pipeline/zimage.ts`, `pipeline/sfx-library.ts`.
 - AC-1 Given kernel GPU vẫn ở phase "queued" sau `KAGGLE_QUEUE_TIMEOUT_MINUTES` (mặc định 15, đọc env), When đang chờ, Then dừng chờ ngay, XOÁ kernel (giải phóng slot — dùng đường DeleteKernel đã có `deleteTimedOutKernel`), trả kết quả "hàng chờ GPU quá lâu" để bên gọi lùi về đường dự phòng hiện có (TTS đọc trên máy, i2v ảnh tĩnh, terrain 2D…).
-- AC-2 Given kernel đã sang "running", When chạy lâu, Then hạn chờ tổng như cũ (không bị cắt bởi hạn hàng chờ).
+  - (review vòng 1, blocker) Đồng hồ hàng chờ CHỈ tính trên phản hồi THẬT của `kernels/status`: lỗi poll (mạng/5xx/429/timeout) không bắt đầu/không đẩy đồng hồ, không reset — xem `pollKernel` (kaggle.ts). Một khi đã thấy "running" thì KHOÁ HẲN hạn hàng chờ cho kernel đó (`sawRunning`), không nhánh nào đưa nó trở lại dù poll sau đó báo lạ.
+  - (review vòng 1, major — TTS) Session queue-timeout phải đổi `state: "expired"` (KHÔNG để "pending") + xoá dataset — session "pending" trỏ tới kernel đã bị xoá sẽ bị dùng lại ở lượt sau, nhận 404 hiểu lầm thành "queued", lặp vô hạn.
+  - (review vòng 1, major — render) Queue-timeout KHÔNG tính vào `attempts`/MAX_ATTEMPTS (trạng thái riêng `"expired"`, khác `"failed"`) — hàng chờ GPU là tình trạng hạ tầng, không phải một lượt dựng lỗi; tính vào attempts sẽ kẹt video vĩnh viễn sau 2 lượt gặp hàng chờ.
+  - (review vòng 1, minor) `finishI2v` chỉ XOÁ kernel khi session `owned` (disposable, pushed trong cùng process) — khớp ranh giới đã có ở nhánh hết hạn tổng ("Resumed sessions cannot authorize deleting a notebook"); session resumed vẫn trả quá hạn hàng chờ nhưng không tự xoá kernel.
+- AC-2 Given kernel đã sang "running", When chạy lâu, Then hạn chờ tổng như cũ (không bị cắt bởi hạn hàng chờ) — kể cả khi có đúng 1 lần poll lỗi sau khi đã running (review vòng 1).
 - AC-3 Given hàng chờ quá hạn một lần trong một job, When cùng job lại định đẩy kernel GPU khác, Then bỏ qua Kaggle GPU cho phần còn lại của job (cầu dao theo process) — không mỗi chương lại chờ 15 phút. Log rõ một lần.
+  - (review vòng 1, minor — performance) `gpuQueueAvailable()` export để caller kiểm TRƯỚC khi upload dataset (tránh tốn upload rồi mới bị `pushKernel` chặn); push bị chặn/lỗi ở zimage.ts/scene-terrain.ts phải dọn dataset đã upload (2 nơi trước đó thiếu, các nơi khác đã có try/catch dọn từ vòng build đầu).
 - AC-4 Given log/Telegram, When quá hạn hàng chờ, Then ghi rõ "Kaggle chưa cấp GPU sau N phút — lùi về <dự phòng>".
 - Behavior giữ nguyên: kernel chạy bình thường không đổi; kernel CPU (gpu:false) không áp hạn hàng chờ.
+- (review vòng 1, minor — sfx) `recordGpuUsage` KHÔNG chạy khi queue-timeout — kernel chưa từng thật sự chạy nên không có giờ GPU để ghi (ghi nhầm làm `quotaAllows` ước sai ở lượt sau).
 
 ## 2. Reuse
 
@@ -48,9 +54,11 @@ Evidence: pipeline/kaggle.ts
 - pipeline/tts-kaggle.ts
 - pipeline/tts-kaggle.test.ts
 - pipeline/render-kaggle.ts
+- pipeline/render-kaggle.test.ts (thêm ở review vòng 1 — trước đó file chỉ test hàm thuần, không test `renderOnKaggle`; vòng 1 cần repro bug "queue-timeout tính vào attempts")
 - pipeline/scene-terrain.ts
 - pipeline/zimage.ts
 - pipeline/sfx-library.ts
+- pipeline/sfx-library.test.ts (thêm ở review vòng 1 — test recordGpuUsage không chạy khi queue-timeout)
 - pipeline/i2v.ts
 
 File mới:
