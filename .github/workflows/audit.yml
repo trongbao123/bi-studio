@@ -1,0 +1,25 @@
+name: audit
+# Chạy tay: in giữ chân (retention) + CTR các video đã đăng ra log — máy chủ kênh không có SECRETS_KEY để tự đọc.
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "Số video gần nhất"
+        default: "25"
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx scripts/retention-audit.mts "$COUNT"
+        env:
+          COUNT: ${{ inputs.count }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
