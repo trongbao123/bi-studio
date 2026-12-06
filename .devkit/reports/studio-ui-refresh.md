@@ -177,7 +177,41 @@ Lặp lại đúng loại sự cố vòng 3: một lệnh `sed`/edit gõ nhầm 
 
 ## Chưa làm / đề xuất vòng sau (vòng 4)
 
-1. "Việc cần làm" ở trang chủ vẫn hiện lỗi gốc tiếng Anh — ngoài phạm vi 4 điểm review lần này.
+1. "Việc cần làm" ở trang chủ vẫn hiện lỗi gốc tiếng Anh — **đã sửa ở vòng 5**, xem bên dưới.
 2. `video-insights-snapshot` vẫn giới hạn 30/50 video — đủ cho mục đích hiện tại, có thể mở rộng nếu cần.
 3. Banner lỗi chưa tách theo từng kênh con khi xem "Tất cả kênh".
 4. Chưa có lượt chạy cron THẬT trên Vercel để xác nhận `syncVideoInsightsSnapshot`/`syncMonetizationSnapshot` — dev thiếu `SECRETS_KEY` nên luôn ở nhánh lỗi (đúng như lưu ý của coordinator, không phải bug).
+
+---
+
+# Vòng 5 — sửa theo re-check vòng 2 của `dk-reviewer` (verdict: blocked)
+
+Review evidence: [`.devkit/reviews/STUDIO-UI-REFRESH.md`](../reviews/STUDIO-UI-REFRESH.md) (mục "Findings vòng 2", chấm commit `531da16`). Diff: [`.devkit/reports/review-ui-fix2.diff`](review-ui-fix2.diff).
+
+## 2 major + minor + yêu cầu thêm đã sửa
+
+1. **Cron: vòng insights có thể chiếm hết thời gian, monetization không bao giờ chạy** (`route.ts:41`) — đảo thứ tự: `syncMonetizationSnapshot` (2 lượt gọi rẻ) chạy TRƯỚC `syncVideoInsightsSnapshot`. `syncVideoInsightsSnapshot` nhận `deadlineAt?: number`, kiểm tra TRƯỚC mỗi video, hết hạn thì dừng êm + log "đã cập nhật X/Y — dừng sớm, còn Z video chưa làm". `route.ts` đặt `VIDEO_INSIGHTS_DEADLINE_MS = 200_000` tính từ lúc route bắt đầu (không phải lúc gọi hàm insights).
+2. **Filter `creatorContentType==A,B` chưa xác nhận trên API thật** (`youtube-analytics.ts:328`) — đổi cách tiếp cận: `dimensions=creatorContentType` (không filter — cú pháp CHẮC CHẮN có, đã dùng cho `ageGroup,gender` trong cùng file), API trả nhiều dòng theo loại nội dung, cộng tay mọi dòng khác "SHORTS". Test dựng report giả nhiều dòng xác nhận tổng đúng.
+3. **`monetization-snapshot.ts` nuốt lỗi im lặng** — `readChannel` giờ trả thêm `logReason` (lý do lỗi thật), `syncMonetizationSnapshot` in ra `console.warn` TRƯỚC khi lưu snapshot (snapshot vẫn chỉ chứa câu tiếng Việt cố định cho UI, không đổi hợp đồng). File test mới `monetization-snapshot.test.ts` xác nhận cả log lẫn snapshot.
+4. **Thông điệp quota YouTube thật chưa khớp mẫu** (`video-error.ts:39`) — thêm `exceeded your…quota` / `exceeded the number of videos` vào rule `youtube-quota` (khớp đúng chuỗi `pipeline/youtube.ts:62` sinh ra, có thẻ `<a>` chèn giữa). Thêm rule `image-quota` đứng TRƯỚC `image` để "Gemini vẽ ảnh lỗi: 429" giữ nhãn "Hết hạn mức vẽ ảnh" thay vì nhãn chung chung mất thông tin.
+5. **"Kéo kênh/Yếu nhất" lệch quy tắc giữa trang chủ và `/studio/analytics`** — tách ra file mới `src/lib/video-highlights.ts` (`pickBestVideo`/`pickWorstVideo`), dùng chung ở cả 2 nơi; `/studio/analytics` giờ cũng loại Short khỏi "Kéo kênh lên nhiều nhất" (trước đó không loại).
+6. **THÊM — chủ kênh thấy trên ảnh v4**: "Việc cần làm" ở trang chủ giờ dùng `shortReason` (cùng bộ phân loại `video-error.ts` với tab Kẹt/Lỗi) thay vì in nguyên lỗi Codex tiếng Anh thô.
+
+## Verify (vòng 5)
+
+- `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi.
+- `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước).
+- `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1073 passed, 2 skipped, 0 fail** (thêm 15 test mới).
+- `npx next build` — **thành công**.
+- `clean-scan.sh --branch` — **0 blocking · 0 cảnh báo**.
+
+## Ảnh after (vòng 5)
+
+`C:/Users/admin/AppData/Local/Temp/ui-shots-v5/` — desktop (1440×900) + mobile (390×844), chỉ trang chủ theo yêu cầu. Xác nhận: "Việc cần làm" hiện "Codex hết phiên đăng nhập" (không còn lỗi gốc tiếng Anh); "Tiến độ kiếm tiền" hiện "Chưa có số liệu — chờ lượt đồng bộ đầu tiên" (dev chưa từng chạy cron, đúng như kỳ vọng, không lộ lỗi kỹ thuật).
+
+## Chưa làm / đề xuất vòng sau (vòng 5)
+
+1. Chưa có lượt chạy cron THẬT trên Vercel để xác nhận `dimensions=creatorContentType` trả đúng dữ liệu thật ngoài dev.
+2. `video-insights-snapshot` vẫn giới hạn 30/50 video.
+3. Banner lỗi chưa tách theo từng kênh con.
+4. Chưa chạy lại `dk-reviewer` lần 3.

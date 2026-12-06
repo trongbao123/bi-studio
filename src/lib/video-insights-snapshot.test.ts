@@ -97,4 +97,28 @@ describe("syncVideoInsightsSnapshot", () => {
     expect(videoStats).toHaveBeenCalledTimes(3); // cả 3 dòng fixture đều thuộc lich-su/chuyen-doi
     for (const call of videoStats.mock.calls) expect(["lich-su", "chuyen-doi"]).toContain(call[0]);
   });
+
+  it("hết hạn chót TRƯỚC khi bắt đầu thì dừng ngay, không gọi Analytics video nào, log rõ số còn lại", async () => {
+    retentionCurve.mockResolvedValue(CURVE);
+    videoStats.mockResolvedValue({ views: 1, avgViewPercentage: 1, avgViewDuration: 1, impressions: 1, impressionsCtr: 1 });
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    const result = await syncVideoInsightsSnapshot(Date.now() - 1);
+    expect(result).toContain("0/3");
+    expect(result).toContain("còn 3 video chưa làm");
+    expect(retentionCurve).not.toHaveBeenCalled();
+    expect(videoStats).not.toHaveBeenCalled();
+  });
+
+  it("hết hạn chót GIỮA CHỪNG thì dừng êm, giữ lại phần đã đọc (không mất video đã lưu)", async () => {
+    const deadlineAt = Date.now() + 20;
+    retentionCurve.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30)); // video đầu tiên "chậm" đủ để vượt hạn chót trước video kế tiếp.
+      return CURVE;
+    });
+    videoStats.mockResolvedValue({ views: 1, avgViewPercentage: 1, avgViewDuration: 1, impressions: 1, impressionsCtr: 1 });
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    const result = await syncVideoInsightsSnapshot(deadlineAt);
+    expect(result).toContain("1/3");
+    expect(result).toContain("còn 2 video chưa làm");
+  });
 });

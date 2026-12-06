@@ -17,6 +17,8 @@ import { cachedSeriesCards } from "@/lib/cached";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
 import { readMonetizationSnapshot, type ChannelMonetization } from "@/lib/monetization-snapshot";
 import { counters, todo, videoCards } from "@/lib/studio";
+import { pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
+import { shortReason } from "@/app/videos/video-error";
 
 export default function HomePage() {
   return (
@@ -180,7 +182,7 @@ async function Todo() {
               icon={<CircleAlert size={20} />}
               kicker={`${b.seriesTitle} · chương ${b.chapterNo}`}
               title={b.status === "failed" ? "Render bị lỗi" : "Upload YouTube bị lỗi"}
-              hint={(b.status === "failed" ? b.error : b.uploadError) ?? "Mở video để xem chi tiết."}
+              hint={brokenVideoHint(b)}
               href={`/videos/${b.id}`}
               cta="Xem và sửa"
             />
@@ -189,6 +191,12 @@ async function Todo() {
       </ul>
     </section>
   );
+}
+
+/** Nhãn phân loại tiếng Việt (bộ dùng chung với tab Kẹt/Lỗi của `/videos`) — không in nguyên chuỗi lỗi kỹ thuật gốc. */
+function brokenVideoHint(video: { status: string; error: string | null; uploadError: string | null }): string {
+  const raw = video.status === "failed" ? video.error : video.uploadError;
+  return raw ? shortReason(raw) : "Mở video để xem chi tiết.";
 }
 
 function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "warn" | "bad"; icon: React.ReactNode; kicker: string; title: string; hint: string; href: string; cta: string }) {
@@ -212,20 +220,14 @@ function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "war
 }
 
 const HIGHLIGHTS_SAMPLE_SIZE = 30;
-const MS_PER_HOUR = 3_600_000;
-const HOURS_PER_DAY = 24;
-const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR;
-/** Video đăng chưa đủ 3 ngày thì view còn thấp vì MỚI, không phải vì YẾU — loại khỏi so sánh "yếu nhất". */
-const DAYS_BEFORE_COUNTING_AS_WEAK = 3;
-const MIN_AGE_FOR_WORST_MS = DAYS_BEFORE_COUNTING_AS_WEAK * MS_PER_DAY;
 /** Cỡ icon tiêu đề mục (Video đáng chú ý / Tiến độ kiếm tiền). */
 const SECTION_ICON_SIZE = 20;
 
 /**
  * Video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong các tập đã đăng gần đây —
  * trả lời thẳng "video nào kéo/giết kênh" mà không gọi thêm API ngoài (chỉ dùng số liệu đã đồng bộ sẵn).
- * Chỉ so VIDEO DÀI với nhau (Short lượt xem tự nhiên cao hơn hẳn, so lẫn sai lệch), và "yếu nhất" bỏ qua
- * video đăng chưa đủ `MIN_AGE_FOR_WORST_MS` (mới đăng vài giờ, 0 view, chưa phải "yếu" thật).
+ * Quy tắc chọn (loại Short, "yếu nhất" bỏ qua video mới đăng) dùng CHUNG với `/studio/analytics` —
+ * xem `src/lib/video-highlights.ts`.
  */
 async function Highlights() {
   await connection();
@@ -234,17 +236,15 @@ async function Highlights() {
     readStatsSnapshot(),
   ]);
   const now = new Date().getTime();
-  const longForm = list.flatMap((v) => {
-    if (v.shortClip || !v.youtubeVideoId) return [];
+  const measured = list.flatMap((v) => {
+    if (!v.youtubeVideoId) return [];
     const views = stats.videos[v.youtubeVideoId]?.views;
-    const ageMs = v.publishAt ? now - new Date(v.publishAt).getTime() : 0;
-    return views != null ? [{ v, views, ageMs }] : [];
+    return views != null ? [{ v, views, isShort: Boolean(v.shortClip), publishAt: v.publishAt }] : [];
   });
-  if (longForm.length < 2) return null;
-  const best = longForm.reduce((a, b) => (b.views > a.views ? b : a));
-  const worstCandidates = longForm.filter((row) => row.ageMs >= MIN_AGE_FOR_WORST_MS);
-  const worst = worstCandidates.length ? worstCandidates.reduce((a, b) => (b.views < a.views ? b : a)) : null;
-  if (!worst || best.v.id === worst.v.id) return null;
+  if (measured.length < 2) return null;
+  const best = pickBestVideo(measured);
+  const worst = pickWorstVideo(measured, now);
+  if (!best || !worst || best.v.id === worst.v.id) return null;
   return (
     <section className="space-y-4" aria-label="Video đáng chú ý">
       <h2 className="text-xl font-extrabold tracking-tight">Video đáng chú ý</h2>
@@ -252,7 +252,7 @@ async function Highlights() {
         <HighlightCard tone="up" label="Kéo kênh lên nhiều nhất" title={videoTitle(best.v)} views={best.views} href={`/videos/${best.v.id}`} />
         <HighlightCard tone="down" label="Yếu nhất — nên xem lại" title={videoTitle(worst.v)} views={worst.views} href={`/videos/${worst.v.id}`} />
       </div>
-      <p className="text-xs text-muted">So video dài trong {longForm.length} tập đã đăng gần nhất có số liệu (bỏ qua video mới đăng dưới 3 ngày). Muốn biết vì sao (CTR, giữ chân) → mở <Link href="/studio/analytics" className="text-accent-2 hover:underline">Phân tích</Link>.</p>
+      <p className="text-xs text-muted">So video dài trong {measured.length} tập đã đăng gần nhất có số liệu (bỏ qua video mới đăng dưới 3 ngày). Muốn biết vì sao (CTR, giữ chân) → mở <Link href="/studio/analytics" className="text-accent-2 hover:underline">Phân tích</Link>.</p>
     </section>
   );
 }

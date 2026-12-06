@@ -47,8 +47,12 @@ async function save(snapshot: VideoInsightsSnapshot) {
  * video (không chờ hết lô) để một lượt cron chạm `maxDuration` vẫn giữ được phần đã đọc. Lỗi từng video
  * (thiếu quyền, chưa có báo cáo, quá giờ 1 lượt gọi — xem `FETCH_TIMEOUT_MS` trong youtube-analytics.ts)
  * chỉ bỏ qua video đó, không chặn các video còn lại. Không ném lỗi ra ngoài.
+ *
+ * `deadlineAt` (epoch ms, tuỳ chọn): thời lượng của CHÍNH vòng này không lường trước được (tới
+ * `SYNCED_VIDEO_COUNT` video × 2 hàm Analytics/Reporting mỗi video) — hết hạn chót thì DỪNG ÊM trước khi
+ * đọc video tiếp theo, không xử lý dở dang; số video đã làm/còn lại ghi rõ trong log trả về.
  */
-export async function syncVideoInsightsSnapshot(): Promise<string> {
+export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<string> {
   try {
     const recent = await db()
       .select({ id: videos.youtubeVideoId, channel: series.channel, durationSec: videos.durationSec })
@@ -60,7 +64,12 @@ export async function syncVideoInsightsSnapshot(): Promise<string> {
       .limit(SYNCED_VIDEO_COUNT);
     const snapshot = await readVideoInsightsSnapshot();
     let updated = 0;
-    for (const video of recent) {
+    let stoppedEarlyAt = -1;
+    for (const [index, video] of recent.entries()) {
+      if (deadlineAt !== undefined && Date.now() >= deadlineAt) {
+        stoppedEarlyAt = index;
+        break;
+      }
       if (!video.id) continue;
       const at = Date.now();
       const curve = video.durationSec ? await retentionCurve(video.channel, video.id).catch(() => null) : null;
@@ -77,7 +86,9 @@ export async function syncVideoInsightsSnapshot(): Promise<string> {
       // Lưu dần — 1 video treo/quá giờ giữa chừng không làm mất số đã đọc của các video trước trong CÙNG lượt chạy.
       await save(snapshot);
     }
-    return `video insights: đã cập nhật ${updated}/${recent.length} video`;
+    const remaining = stoppedEarlyAt === -1 ? 0 : recent.length - stoppedEarlyAt;
+    const deadlineNote = remaining > 0 ? ` — dừng sớm vì hết hạn chót, còn ${remaining} video chưa làm (lượt sau tiếp tục)` : "";
+    return `video insights: đã cập nhật ${updated}/${recent.length} video${deadlineNote}`;
   } catch (error) {
     return `video insights: lỗi — ${error instanceof Error ? error.message : error}`;
   }

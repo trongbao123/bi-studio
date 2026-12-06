@@ -35,6 +35,27 @@ describe("classifyVideoError", () => {
     expect(cls.id).toBe("kaggle");
   });
 
+  it("thông điệp quota YouTube THẬT (pipeline/youtube.ts: 'exceeded your <a>quota</a>') vẫn nhận đúng, không rơi về youtube-auth", () => {
+    const cls = classifyVideoError('Upload YouTube lỗi: 403 The request cannot be completed because you have exceeded your <a href="https://support.google.com/youtube/answer/71673">quota</a>.');
+    expect(cls.id).toBe("youtube-quota");
+  });
+
+  it("thông điệp hết số video được upload trong ngày cũng là youtube-quota", () => {
+    const cls = classifyVideoError("Upload YouTube lỗi: 403 The user has exceeded the number of videos they may upload.");
+    expect(cls.id).toBe("youtube-quota");
+  });
+
+  it("hết hạn mức vẽ ảnh (Gemini 429) giữ nhãn hạn mức, không rơi về 'Lỗi vẽ ảnh cảnh' chung chung", () => {
+    const cls = classifyVideoError("Gemini vẽ ảnh lỗi: 429 quotaExceeded");
+    expect(cls.id).toBe("image-quota");
+    expect(cls.label).toBe("Hết hạn mức vẽ ảnh");
+  });
+
+  it("lỗi vẽ ảnh KHÔNG phải quota vẫn là 'Lỗi vẽ ảnh cảnh' chung chung", () => {
+    const cls = classifyVideoError("Gemini vẽ ảnh lỗi: nội dung bị từ chối");
+    expect(cls.id).toBe("image");
+  });
+
   it("YoutubeAuthError 'Token YouTube đã hết hạn…' được nhận đúng là lỗi kết nối YouTube, không rơi vào Lỗi khác", () => {
     const cls = classifyVideoError("Token YouTube đã hết hạn hoặc bị thu hồi — bấm “Kết nối YouTube” lại.");
     expect(cls.id).toBe("youtube-auth");

@@ -31,11 +31,15 @@ const TOKEN_RACE = /refresh token was already used/i;
 const CONTENT_RULES: { id: string; label: string; fix: string; match: RegExp }[] = [
   // Kaggle đứng TRƯỚC TTS: tên kernel Kaggle có thể chứa "vieneu" (vd "bi-vieneu-tts") dù lỗi thật là hạ tầng Kaggle.
   { id: "kaggle", label: "Lỗi hạ tầng Kaggle/GPU", fix: "Kiểm tra GPU/Kaggle rồi dựng lại", match: /kaggle lỗi|đẩy kernel lỗi|tạo dataset lỗi|push kernel lỗi/i },
-  // quotaExceeded của YouTube Data/Analytics API — KHÔNG phải hạn mức AI (regex sau không bắt được vì yêu cầu nằm cùng cụm "upload/kết nối youtube").
-  { id: "youtube-quota", label: "Hết hạn mức YouTube API", fix: "Đợi YouTube reset hạn mức (theo ngày) rồi thử lại", match: /(upload youtube lỗi|kết nối youtube).{0,80}(quotaexceeded|rate.?limit)/i },
+  // quotaExceeded của YouTube Data/Analytics API — KHÔNG phải hạn mức AI (yêu cầu nằm cùng cụm "upload/kết nối youtube").
+  // Thông điệp THẬT của pipeline/youtube.ts (Upload YouTube lỗi: 403 "...exceeded your <a…>quota</a>" hoặc "...exceeded the
+  // number of videos...") không chứa chữ "quotaExceeded" — khớp thêm cụm "exceeded your…quota"/"exceeded the number of videos".
+  { id: "youtube-quota", label: "Hết hạn mức YouTube API", fix: "Đợi YouTube reset hạn mức (theo ngày) rồi thử lại", match: /(upload youtube lỗi|kết nối youtube)[\s\S]{0,160}(quotaexceeded|rate.?limit|exceeded your[\s\S]{0,60}quota|exceeded the number of videos)/i },
   { id: "youtube-auth", label: "Kết nối YouTube lỗi", fix: "Kết nối lại kênh YouTube", match: /upload youtube lỗi|google oauth lỗi|insufficientpermissions|token youtube đã hết hạn|bị thu hồi/i },
   { id: "moderation", label: "Ảnh bị chặn kiểm duyệt", fix: "Đổi mô tả cảnh rồi dựng lại", match: /moderation_blocked|safety_violations/i },
   { id: "ffmpeg", label: "Lỗi ghép video (ffmpeg)", fix: "Dựng lại video", match: /ffmpeg lỗi/i },
+  // Hết hạn mức vẽ ảnh đứng TRƯỚC "image" (lỗi vẽ ảnh chung) — giữ đúng thông tin "hết hạn mức", không rơi về nhãn chung chung.
+  { id: "image-quota", label: "Hết hạn mức vẽ ảnh", fix: "Đợi quota reset hoặc đổi nguồn vẽ ảnh trong Cài đặt", match: /vẽ ảnh lỗi[\s\S]{0,60}(429|quotaexceeded|resource_exhausted)/i },
   { id: "image", label: "Lỗi vẽ ảnh cảnh", fix: "Dựng lại — nếu lặp lại, thử đổi nguồn vẽ ảnh trong Cài đặt", match: /vẽ ảnh lỗi/i },
   { id: "tts", label: "Lỗi tạo giọng đọc (TTS)", fix: "Dựng lại — nếu lặp lại, thử đổi giọng đọc", match: /tts lỗi|ivoi job lỗi|nạp model lỗi|vieneu/i },
 ];

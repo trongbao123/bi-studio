@@ -8,8 +8,8 @@ const MS_PER_DAY = 86_400_000;
 const HTTP_FORBIDDEN = 403;
 /** Chặn trần 1 lượt gọi — cron chạy tuần tự nhiều video, 1 lượt treo không được kéo cả lô quá `maxDuration`. */
 const FETCH_TIMEOUT_MS = 15_000;
-/** Loại nội dung tính vào mốc kiếm tiền (giờ xem 12 tháng) — KHÔNG gồm SHORTS (quy định YPP riêng, ngưỡng Short khác). */
-const MONETIZABLE_CONTENT_TYPES = "VIDEO_ON_DEMAND,LIVE_STREAM";
+/** Loại nội dung KHÔNG tính vào mốc kiếm tiền (giờ xem 12 tháng) — Shorts có quy định YPP riêng, ngưỡng khác. */
+const EXCLUDED_FROM_MONETIZABLE_WATCH_TIME = "SHORTS";
 
 /** Một điểm trên đường cong giữ chân: tỉ lệ thời gian video đã trôi qua và tỉ lệ người xem còn ở lại. */
 export type RetentionPoint = { ratio: number; watch: number; relative: number };
@@ -321,14 +321,22 @@ export async function videoStats(channel: string, videoId: string, days: number)
 export async function channelWatchMinutes(channel: string, days: number): Promise<number | null> {
   const endDate = new Date();
   const startDate = new Date(endDate.getTime() - days * MS_PER_DAY);
+  // `dimensions=creatorContentType` (không filter) là cách CHẮC CHẮN có trên API thật — filter nhiều giá trị
+  // cho cùng 1 dimension (vd `creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM`) chưa xác nhận được bằng 1 lượt
+  // gọi thật. Cộng tay mọi dòng KHÁC Shorts thay vì phụ thuộc cú pháp OR-filter chưa kiểm chứng.
   const report = await fetchReport(channel, {
     startDate: isoDate(startDate),
     endDate: isoDate(endDate),
+    dimensions: "creatorContentType",
     metrics: "estimatedMinutesWatched",
-    filters: `creatorContentType==${MONETIZABLE_CONTENT_TYPES}`,
   });
   if (!report) return null;
-  return columnValue(report, report.rows?.[0] ?? [], "estimatedMinutesWatched");
+  const columns = report.columnHeaders?.map(column => column.name) ?? [];
+  const contentTypeIndex = columns.indexOf("creatorContentType");
+  return (report.rows ?? []).reduce((total, row) => {
+    if (contentTypeIndex !== -1 && row[contentTypeIndex] === EXCLUDED_FROM_MONETIZABLE_WATCH_TIME) return total;
+    return total + columnValue(report, row, "estimatedMinutesWatched");
+  }, 0);
 }
 
 /** Read at most seven available daily reach reports without starting a reporting job on a page view. */

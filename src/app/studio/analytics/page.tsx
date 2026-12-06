@@ -11,6 +11,7 @@ import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
 import { readVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
+import { pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
 import { currentPublicationMeta, currentLegacyShort, readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
@@ -113,27 +114,20 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
 }
 
 type Publication = { id: string; episodeId: number; title: string; format: string; publishAt: string | null; initial: { views: number } | null };
-/** Video đăng chưa đủ thời gian này thì view còn thấp vì MỚI, không phải vì YẾU — loại khỏi so sánh "yếu nhất". */
-const MS_PER_HOUR = 3_600_000;
-const HOURS_PER_DAY = 24;
-const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR;
-const DAYS_BEFORE_COUNTING_AS_WEAK = 3;
-const MIN_AGE_FOR_WORST_MS = DAYS_BEFORE_COUNTING_AS_WEAK * MS_PER_DAY;
 
 /**
  * Tổng quan kênh kiểu YouTube Studio: tổng lượt xem (số liệu đã đồng bộ, không gọi thêm API),
  * video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong cùng tập dữ liệu — để chủ kênh
- * biết ngay hiệu suất chung trước khi vào xem từng video. "Yếu nhất" chỉ so Video dài với nhau (Short
- * lượt xem tự nhiên cao hơn hẳn) và bỏ qua video đăng chưa đủ `MIN_AGE_FOR_WORST_MS`.
+ * biết ngay hiệu suất chung trước khi vào xem từng video. Quy tắc chọn (loại Short, "yếu nhất" bỏ qua
+ * video mới đăng) dùng CHUNG với trang chủ — xem `src/lib/video-highlights.ts`.
  */
 function ChannelOverview({ publications }: { publications: Publication[] }) {
-  const measured = publications.filter((p): p is Publication & { initial: { views: number } } => p.initial !== null);
+  const measured = publications.flatMap((p) => (p.initial ? [{ ...p, views: p.initial.views, isShort: p.format !== "Video dài" }] : []));
   if (!measured.length) return null;
-  const totalViews = measured.reduce((sum, p) => sum + p.initial.views, 0);
-  const best = measured.reduce((a, b) => (b.initial.views > a.initial.views ? b : a));
+  const totalViews = measured.reduce((sum, p) => sum + p.views, 0);
   const now = new Date().getTime();
-  const worstCandidates = measured.filter((p) => p.format === "Video dài" && p.publishAt && now - new Date(p.publishAt).getTime() >= MIN_AGE_FOR_WORST_MS);
-  const worst = worstCandidates.length ? worstCandidates.reduce((a, b) => (b.initial.views < a.initial.views ? b : a)) : null;
+  const best = pickBestVideo(measured);
+  const worst = pickWorstVideo(measured, now);
   return (
     <section aria-label="Tổng quan kênh" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className="card !p-4">
@@ -141,16 +135,18 @@ function ChannelOverview({ publications }: { publications: Publication[] }) {
         <p className="tabular mt-1 text-2xl font-extrabold text-foreground">{totalViews.toLocaleString("vi-VN")}</p>
         <p className="mt-1 text-xs text-muted">{measured.length} bản đăng có số liệu, trong 50 tập gần nhất</p>
       </div>
-      <a href={`?video=${encodeURIComponent(best.id)}`} className="lift card !p-4 block">
-        <p className="text-xs text-muted">Kéo kênh lên nhiều nhất</p>
-        <p className="mt-1 truncate text-sm font-semibold">{best.title}</p>
-        <p className="tabular mt-1 text-lg font-bold text-accent-2">{best.initial.views.toLocaleString("vi-VN")} lượt xem</p>
-      </a>
+      {best && (
+        <a href={`?video=${encodeURIComponent(best.id)}`} className="lift card !p-4 block">
+          <p className="text-xs text-muted">Kéo kênh lên nhiều nhất</p>
+          <p className="mt-1 truncate text-sm font-semibold">{best.title}</p>
+          <p className="tabular mt-1 text-lg font-bold text-accent-2">{best.views.toLocaleString("vi-VN")} lượt xem</p>
+        </a>
+      )}
       {worst && (
         <a href={`?video=${encodeURIComponent(worst.id)}`} className="lift card !p-4 block">
           <p className="text-xs text-muted">Yếu nhất — nên xem lại</p>
           <p className="mt-1 truncate text-sm font-semibold">{worst.title}</p>
-          <p className="tabular mt-1 text-lg font-bold text-danger">{worst.initial.views.toLocaleString("vi-VN")} lượt xem</p>
+          <p className="tabular mt-1 text-lg font-bold text-danger">{worst.views.toLocaleString("vi-VN")} lượt xem</p>
         </a>
       )}
     </section>

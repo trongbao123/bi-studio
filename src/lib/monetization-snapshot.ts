@@ -27,17 +27,25 @@ async function save(snapshot: MonetizationSnapshot) {
   await db().insert(appSettings).values({ key: MONETIZATION_SNAPSHOT_KEY, value: snapshot }).onConflictDoUpdate({ target: appSettings.key, set: { value: snapshot, updatedAt: new Date() } });
 }
 
-async function readChannel(channel: string): Promise<ChannelMonetization> {
+const UI_ERROR = { reconnect: "Cần quyền YouTube Analytics — kết nối lại kênh.", other: "Chưa đọc được giờ xem — thử lại ở lượt đồng bộ sau." };
+
+/**
+ * Đọc tiến độ 1 kênh. Lý do lỗi THẬT ghi ra log cron bằng `console.warn` (để chẩn đoán — vd filter/dimension
+ * API sai cú pháp, hết quota, token hỏng) — KHÔNG đưa vào `error` trả ra (đó là câu tiếng Việt cố định cho UI).
+ */
+async function readChannel(channel: string): Promise<ChannelMonetization & { logReason: string | null }> {
   try {
     const minutes = await channelWatchMinutes(channel, WATCH_HOURS_WINDOW_DAYS);
     if (minutes === null) {
       const reconnect = await needsReconnect(channel);
-      return { progress: null, reconnect, error: reconnect ? "Cần quyền YouTube Analytics — kết nối lại kênh." : "Chưa đọc được giờ xem — thử lại ở lượt đồng bộ sau." };
+      const logReason = reconnect ? "thiếu quyền YouTube Analytics" : "channelWatchMinutes trả null (không rõ lý do — kiểm needsReconnect)";
+      return { progress: null, reconnect, error: reconnect ? UI_ERROR.reconnect : UI_ERROR.other, logReason };
     }
-    return { progress: monetizationProgress(minutes), reconnect: false, error: null };
+    return { progress: monetizationProgress(minutes), reconnect: false, error: null, logReason: null };
   } catch (error) {
     const reconnect = error instanceof YoutubeAuthError;
-    return { progress: null, reconnect, error: reconnect ? "Cần quyền YouTube Analytics — kết nối lại kênh." : "Chưa đọc được giờ xem — thử lại ở lượt đồng bộ sau." };
+    const logReason = error instanceof Error ? error.message : String(error);
+    return { progress: null, reconnect, error: reconnect ? UI_ERROR.reconnect : UI_ERROR.other, logReason };
   }
 }
 
@@ -45,10 +53,16 @@ async function readChannel(channel: string): Promise<ChannelMonetization> {
 export async function syncMonetizationSnapshot(): Promise<string> {
   try {
     const channels = await channelOptions(["lich-su", "chuyen-doi"]);
-    const entries = await Promise.all(channels.map(async ({ key }) => [key, await readChannel(key)] as const));
+    const results = await Promise.all(channels.map(async ({ key }) => ({ key, ...(await readChannel(key)) })));
+    for (const { key, logReason } of results) {
+      if (logReason) console.warn(`mốc kiếm tiền · kênh "${key}" lỗi: ${logReason}`);
+    }
+    const entries = results.map(({ key, progress, reconnect, error }) => [key, { progress, reconnect, error }] as const);
     await save({ at: Date.now(), channels: Object.fromEntries(entries) });
-    return `mốc kiếm tiền: đã cập nhật ${channels.length} kênh`;
+    const failed = results.filter((r) => r.logReason).length;
+    return `mốc kiếm tiền: đã cập nhật ${channels.length} kênh${failed ? ` (${failed} kênh lỗi — xem log phía trên)` : ""}`;
   } catch (error) {
+    console.warn("mốc kiếm tiền · lỗi toàn bộ:", error instanceof Error ? error.message : error);
     return `mốc kiếm tiền: lỗi — ${error instanceof Error ? error.message : error}`;
   }
 }

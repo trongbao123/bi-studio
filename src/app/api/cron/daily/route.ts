@@ -14,8 +14,16 @@ import { syncVidiqStats } from "@/lib/vidiq-stats";
 
 // Lấy số vidIQ (vài lượt gọi MCP) sau khi đã kích hoạt GitHub — cần dư thời gian.
 export const maxDuration = 300;
+/**
+ * Hạn chót (tính từ lúc route bắt đầu chạy) cho vòng đọc CTR/%xem/giữ chân từng video — việc DUY NHẤT trong
+ * cron này có thể lâu không lường trước (tới 30 video × nhiều lượt gọi Analytics/Reporting). Monetization
+ * (2 lượt gọi rẻ, 1 lượt/kênh) PHẢI chạy TRƯỚC để không bao giờ bị vòng insights "nuốt" hết ngân sách
+ * `maxDuration`. Còn dư ~100s so với `maxDuration` cho dispatch GitHub + vidIQ + monetization + overhead.
+ */
+const VIDEO_INSIGHTS_DEADLINE_MS = 200_000;
 
 export async function GET(req: Request) {
+  const startedAt = Date.now();
   const why = cronAuth(req.headers.get("authorization"), process.env.CRON_SECRET);
   if (why !== "ok") {
     // 503 khi chưa đặt secret: đó là lỗi cấu hình của mình, không phải người gọi sai.
@@ -38,11 +46,13 @@ export async function GET(req: Request) {
   // Số liệu thật từ vidIQ (CTR, lượt xem, % xem — chỉ kênh gốc) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
   const vidiq = await syncVidiqStats();
   console.log(vidiq);
-  // CTR/%xem TB/giữ chân 30s-1p của 2 kênh đang chạy — bảng Phân tích chỉ đọc snapshot này, không gọi YouTube theo từng video lúc mở trang.
-  const videoInsights = await syncVideoInsightsSnapshot();
-  console.log(videoInsights);
-  // Tiến độ giờ xem 12 tháng (mốc kiếm tiền) mỗi kênh — trang chủ chỉ đọc snapshot này.
+  // Tiến độ giờ xem 12 tháng (mốc kiếm tiền) mỗi kênh — CHẠY TRƯỚC vòng insights (2 lượt gọi rẻ, không phụ
+  // thuộc số video) để không bao giờ bị vòng insights bên dưới (lâu, không lường trước) làm "nuốt" mất lượt chạy.
   const monetization = await syncMonetizationSnapshot();
   console.log(monetization);
-  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, videoInsights, monetization });
+  // CTR/%xem TB/giữ chân 30s-1p của 2 kênh đang chạy — bảng Phân tích chỉ đọc snapshot này, không gọi YouTube
+  // theo từng video lúc mở trang. Có hạn chót riêng — hết giờ thì dừng êm, lưu phần đã đọc, không chặn response.
+  const videoInsights = await syncVideoInsightsSnapshot(startedAt + VIDEO_INSIGHTS_DEADLINE_MS);
+  console.log(videoInsights);
+  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights });
 }

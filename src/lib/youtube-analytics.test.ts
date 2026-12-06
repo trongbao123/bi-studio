@@ -248,17 +248,30 @@ describe("videoStats", () => {
 });
 
 describe("channelWatchMinutes", () => {
-  it("lọc creatorContentType chỉ VIDEO_ON_DEMAND/LIVE_STREAM — không cộng giờ xem Short vào mốc kiếm tiền", async () => {
+  it("dùng dimensions=creatorContentType (không filter — cú pháp chưa xác nhận trên API thật) rồi cộng tay mọi dòng KHÁC Shorts", async () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(json({
-      columnHeaders: [{ name: "estimatedMinutesWatched" }],
-      rows: [[120_000]],
+      columnHeaders: [{ name: "creatorContentType" }, { name: "estimatedMinutesWatched" }],
+      rows: [
+        ["VIDEO_ON_DEMAND", 100_000],
+        ["LIVE_STREAM", 5_000],
+        ["SHORTS", 50_000],
+      ],
     }));
     vi.stubGlobal("fetch", fetchSpy);
     const minutes = await channelWatchMinutes("lich-su", 365);
-    expect(minutes).toBe(120_000);
+    expect(minutes).toBe(105_000); // 100.000 + 5.000, KHÔNG cộng 50.000 của Shorts
     const requestedUrl = new URL(fetchSpy.mock.calls[0][0] as string);
-    expect(requestedUrl.searchParams.get("filters")).toBe("creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM");
+    expect(requestedUrl.searchParams.get("filters")).toBeNull();
+    expect(requestedUrl.searchParams.get("dimensions")).toBe("creatorContentType");
     expect(requestedUrl.searchParams.get("metrics")).toBe("estimatedMinutesWatched");
+  });
+
+  it("chỉ 1 dòng (kênh không có Shorts) vẫn cộng đúng", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({
+      columnHeaders: [{ name: "creatorContentType" }, { name: "estimatedMinutesWatched" }],
+      rows: [["VIDEO_ON_DEMAND", 42_000]],
+    })));
+    expect(await channelWatchMinutes("lich-su", 365)).toBe(42_000);
   });
 
   it("thiếu quyền Analytics → null", async () => {

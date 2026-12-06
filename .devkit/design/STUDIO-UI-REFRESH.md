@@ -2,9 +2,9 @@
 
 - branch: feat-STUDIO-UI-REFRESH
 - created_at: 2026-12-06T17:20:36Z
-- updated_at: 2026-12-07T02:25:00Z
-- brief_version: 4
-- review evidence: .devkit/reviews/STUDIO-UI-REFRESH.md (dk-reviewer, verdict vòng 1: blocked) · diff: .devkit/reports/review-ui-fix1.diff
+- updated_at: 2026-12-07T02:50:00Z
+- brief_version: 5
+- review evidence: .devkit/reviews/STUDIO-UI-REFRESH.md (dk-reviewer, verdict vòng 1 + vòng 2: blocked) · diff vòng 1: .devkit/reports/review-ui-fix1.diff · diff vòng 2: .devkit/reports/review-ui-fix2.diff
 - tiêu chí: docs/quality/engineering-judgment.md (8 trục design-first) · kiểm: design-brief.py check
 
 ## 1. Contract
@@ -158,4 +158,45 @@ Rủi ro đã xử lý: đổi tên file `retention-snapshot.ts` → `video-insi
 
 Verify đã chạy (trạng thái cuối, vòng 4): `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi; `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước); `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1058 passed, 2 skipped, 0 fail**; `npx next build` — **thành công**; `clean-scan.sh --branch` — **0 blocking · 0 cảnh báo** (dọn hết 12 MAGIC-NUMBER review vòng 3 để lại + thêm TSDoc cho 2 export thiếu). Ảnh after lưu `C:/Users/admin/AppData/Local/Temp/ui-shots-v4/` (desktop+mobile cho `videos-failed`, `analytics-overview`, `home`) — xác nhận trực quan: tổng view không còn đếm đôi (7.276, khớp số vòng 3), "Yếu nhất" không còn là video 0 view mới đăng, cột CTR/%xem có nhãn cửa sổ thời gian, bảng mobile chỉ còn 2 cột chính, bảng desktop không còn bóp cột tên xuống 1 từ/dòng.
 
-**Chưa làm / đề xuất vòng sau**: "Việc cần làm" ở trang chủ vẫn hiện lỗi gốc tiếng Anh (ngoài phạm vi 4 điểm review); chưa phủ hết 50 video trong `video-insights-snapshot`; banner lỗi chưa tách theo kênh con; chưa có lượt chạy cron THẬT trên Vercel để xác nhận `syncVideoInsightsSnapshot`/`syncMonetizationSnapshot` hoạt động đúng ngoài môi trường dev (dev thiếu `SECRETS_KEY` nên luôn rơi vào nhánh lỗi — đúng như lưu ý của coordinator).
+**Chưa làm / đề xuất vòng sau (trước re-check vòng 2)**: "Việc cần làm" ở trang chủ vẫn hiện lỗi gốc tiếng Anh (ngoài phạm vi 4 điểm review vòng 1 — **đã sửa ở vòng 5**); chưa phủ hết 50 video trong `video-insights-snapshot`; banner lỗi chưa tách theo kênh con; chưa có lượt chạy cron THẬT trên Vercel (**re-check vòng 2 phát hiện 2 major mới liên quan đúng chỗ này** — xem mục dưới).
+
+## Vòng 5 — sửa theo re-check vòng 2 của `dk-reviewer` (verdict: blocked)
+
+Re-check soi commit `531da16` (vòng 4), phát hiện 2 major MỚI (không phải finding cũ tái diễn) + 1 minor + 1 điểm chủ kênh tự thấy trên ảnh. Review evidence: cùng file `.devkit/reviews/STUDIO-UI-REFRESH.md` (mục "Findings vòng 2"). Diff: `.devkit/reports/review-ui-fix2.diff`.
+
+### 2. Reuse / quyết định kiến trúc (vòng 5)
+
+- **Thứ tự + hạn chót cron** (major): `syncMonetizationSnapshot` (2 lượt gọi/kênh, rẻ, không phụ thuộc số video) chuyển lên TRƯỚC `syncVideoInsightsSnapshot` (lâu, không lường trước — tới 30 video × (retentionCurve + videoStats + listAllReports) mỗi lượt trần 15s). `syncVideoInsightsSnapshot` nhận thêm tham số `deadlineAt?: number` — vòng lặp kiểm tra TRƯỚC khi xử lý mỗi video, hết hạn thì `break` êm (không xử lý dở dang 1 video), log rõ "đã cập nhật X/Y — dừng sớm, còn Z video chưa làm". `route.ts` tính `deadlineAt = startedAt + VIDEO_INSIGHTS_DEADLINE_MS` (200s, hằng có tên) từ lúc route BẮT ĐẦU chạy (không phải từ lúc gọi hàm insights), để dự phòng cả thời gian dispatch GitHub + vidIQ + monetization đã tiêu trước đó.
+- **Cú pháp filter creatorContentType chưa live** (major): đổi hẳn cách tiếp cận — bỏ `filters` (chưa ai xác nhận YouTube Analytics API chấp nhận OR nhiều giá trị cho 1 dimension), dùng `dimensions=creatorContentType` (chắc chắn có, đã dùng cho `ageGroup,gender` ở `viewerDemographics` cùng file) để API tự trả về NHIỀU DÒNG theo loại nội dung, rồi cộng tay mọi dòng khác `SHORTS`. Không cần "Live 1 lượt thật" nữa vì cách này không còn phụ thuộc cú pháp chưa kiểm chứng — chỉ còn phụ thuộc vào cú pháp `dimensions=X` đã CHẮC CHẮN hoạt động (đang dùng ở 2 hàm khác trong cùng file).
+- **Nuốt lỗi im lặng** (gộp cùng major trên): `readChannel` (monetization-snapshot.ts) giờ trả thêm `logReason` (lý do lỗi THẬT, không phải câu tiếng Việt cố định) — `syncMonetizationSnapshot` in `logReason` bằng `console.warn` TRƯỚC khi lưu snapshot (snapshot vẫn chỉ chứa câu tiếng Việt cố định, không đổi hợp đồng với UI).
+- **Phân loại lỗi — thông điệp quota YouTube thật** (minor): thêm `exceeded your…quota` / `exceeded the number of videos` vào `youtube-quota` (khớp đúng chuỗi `pipeline/youtube.ts:62` sinh ra, có thẻ `<a>` chèn giữa — dùng `[\s\S]{0,160}` thay vì giới hạn ký tự chặt). Thêm rule `image-quota` ĐỨNG TRƯỚC `image` để giữ nhãn "Hết hạn mức vẽ ảnh" khi lỗi vẽ ảnh kèm 429/quotaExceeded, không rơi về nhãn chung chung mất thông tin.
+- **"Kéo kênh/Yếu nhất" lệch quy tắc giữa 2 trang** (minor): tách quy tắc ra `src/lib/video-highlights.ts` (file mới) — `pickBestVideo`/`pickWorstVideo` dùng CHUNG ở cả trang chủ và `/studio/analytics`; trang chủ trước đó tự định nghĩa `MS_PER_HOUR`/`MS_PER_DAY`/`MIN_AGE_FOR_WORST_MS` trùng với `/studio/analytics` — giờ chỉ khai 1 chỗ.
+- **THÊM (chủ kênh thấy trên ảnh v4)**: "Việc cần làm" ở trang chủ giờ dùng `shortReason` (từ `video-error.ts`, cùng bộ phân loại với tab Kẹt/Lỗi) thay vì in nguyên `video.error`/`video.uploadError`.
+
+### 3. Algorithm & data structure (vòng 5)
+
+`channelWatchMinutes`: thay vì lọc ở tầng API (OR-filter chưa kiểm chứng), lọc ở tầng ỨNG DỤNG sau khi nhận report nhiều dòng — tra cột `creatorContentType` theo TÊN (không theo vị trí, cùng quy ước `columnValue` đã có), cộng dồn mọi dòng khác "SHORTS". Test dựng report giả CÓ NHIỀU DÒNG (VIDEO_ON_DEMAND + LIVE_STREAM + SHORTS) xác nhận đúng tổng, không chỉ khẳng định tham số gửi đi như vòng 4.
+
+`syncVideoInsightsSnapshot(deadlineAt?)`: thêm điều kiện dừng ở ĐẦU mỗi vòng lặp (trước khi gọi bất kỳ API nào cho video đó) — đảm bảo không có video nào bị xử lý "nửa chừng" khi hết hạn chót. Test dùng `setTimeout` thật (không fake timer) để mô phỏng 1 video "chậm" vượt hạn chót trước video kế tiếp — xác nhận dừng đúng chỗ, giữ lại phần đã lưu.
+
+## 6. Scope (bổ sung vòng 5)
+
+- src/app/api/cron/daily/route.ts (đổi thứ tự, thêm hạn chót)
+- src/lib/video-insights-snapshot.ts, .test.ts (tham số `deadlineAt`, dừng êm)
+- src/lib/youtube-analytics.ts, .test.ts (đổi cách lọc Shorts)
+- src/lib/monetization-snapshot.ts, src/lib/monetization-snapshot.test.ts (file test mới — log lý do lỗi thật)
+- src/app/videos/video-error.ts, .test.ts (2 mẫu mới: quota YouTube thật, quota vẽ ảnh)
+- src/app/page.tsx (dùng `video-highlights.ts` + `shortReason` cho "Việc cần làm")
+- src/app/studio/analytics/page.tsx (dùng `video-highlights.ts`)
+
+File mới:
+- src/lib/video-highlights.ts, .test.ts — quy tắc chọn "mạnh nhất/yếu nhất" DÙNG CHUNG giữa trang chủ và `/studio/analytics`; tách riêng vì trước đó finding RV-REUSE kiểu "2 nơi tự định nghĩa lệch nhau" đã xảy ra 2 lần (titleOf ở vòng 4, nay tới lượt hằng/hàm chọn highlight) — đặt MỘT nguồn sự thật ngăn tái diễn.
+- src/lib/monetization-snapshot.test.ts — chưa có test cho module này trước vòng 5 (reviewer nêu "nuốt lỗi im lặng" một phần vì hành vi logging chưa được test phủ).
+
+## 7. Risk & verification (vòng 5)
+
+Rủi ro đã nghĩ tới: `deadlineAt` dùng `Date.now()` bên trong `syncVideoInsightsSnapshot` (file `.ts` thường, không phải Server Component) — không vướng rule `react-hooks/purity` (rule đó chỉ áp cho component/hook). Test hạn chót giữa chừng dùng `setTimeout` thật 20-30ms (không mock thời gian) — chấp nhận được vì chênh lệch đủ lớn so với độ trễ máy CI, không flaky trong thực tế đo được.
+
+Verify đã chạy (trạng thái cuối, vòng 5): `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi; `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước); `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1073 passed, 2 skipped, 0 fail** (thêm 15 test: hạn chót cron, filter nhiều dòng, log lỗi monetization, 2 mẫu lỗi mới, quy tắc highlight dùng chung); `npx next build` — **thành công**; `clean-scan.sh --branch` — **0 blocking · 0 cảnh báo**. Ảnh after lưu `C:/Users/admin/AppData/Local/Temp/ui-shots-v5/` (desktop+mobile, chỉ trang chủ theo yêu cầu) — xác nhận "Việc cần làm" hiện nhãn tiếng Việt ("Codex hết phiên đăng nhập") thay vì lỗi gốc tiếng Anh; "Tiến độ kiếm tiền" hiện "Chưa có số liệu — chờ lượt đồng bộ đầu tiên" (snapshot cron chưa từng chạy trong dev, đúng như kỳ vọng — không phải lỗi).
+
+**Chưa làm / đề xuất vòng sau**: chưa có lượt chạy cron THẬT trên Vercel để xác nhận `dimensions=creatorContentType` trả đúng dữ liệu thật (dev không có `SECRETS_KEY` nên không gọi API thật được); `video-insights-snapshot` vẫn giới hạn 30/50 video; banner lỗi chưa tách theo kênh con; chưa chạy lại `dk-reviewer` lần 3.
