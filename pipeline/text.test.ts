@@ -9,6 +9,19 @@ describe("pipeline text", () => {
     expect(packChunks(s, 30).length).toBeGreaterThan(1);
   });
 
+  it("KHÔNG tách dấu chấm giữa hai chữ số — số tiền/giờ/số lẻ kiểu Việt giữ nguyên (review vòng 2)", () => {
+    expect(sentences("Ông vay 3.500.000 đồng. Lúc 9.30 sáng ông về.")).toEqual([
+      "Ông vay 3.500.000 đồng.",
+      "Lúc 9.30 sáng ông về.",
+    ]);
+    expect(sentences("Tỉ số 1.5 cho đội nhà.")).toEqual(["Tỉ số 1.5 cho đội nhà."]);
+    // Câu KẾT bằng số thật (dấu chấm sau theo sau là khoảng trắng, không phải chữ số) vẫn phải tách.
+    expect(sentences("Đó là năm 1789. Sau đó mọi thứ đổi khác.")).toEqual([
+      "Đó là năm 1789.",
+      "Sau đó mọi thứ đổi khác.",
+    ]);
+  });
+
   it("chia thời lượng cue phủ đúng cả khối", () => {
     const cues = cuesForChunk(["Câu một.", "Câu thứ hai dài hơn."], 10, 6);
     expect(cues[0].start).toBe(10);

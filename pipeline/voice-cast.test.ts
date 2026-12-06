@@ -140,6 +140,27 @@ describe("ivoi phân vai", () => {
     }
     expect(seg.map((s) => s.text).join(" ")).toBe(text);
   });
+
+  it("số kiểu Việt giữ nguyên, không bị tách giữa chữ số (hồi quy review vòng 2)", () => {
+    // Lượt ngắn hơn trần: gửi nguyên văn, không qua tách/nối câu.
+    const short = ivoiSegments(
+      [{ speaker: NARRATOR, style: "", text: "Ông vay 3.500.000 đồng. Lúc 9.30 sáng ông về." }],
+      { [NARRATOR]: "x" },
+      4000,
+    );
+    expect(short.map((s) => s.text)).toEqual(["Ông vay 3.500.000 đồng. Lúc 9.30 sáng ông về."]);
+
+    // Lượt dài hơn trần: tách ở ranh giới câu qua sentences(), số vẫn không bị tách.
+    const filler = "Rồi tôi ngồi lặng im nhìn ra cửa chờ tin. ".repeat(15);
+    const long = ivoiSegments(
+      [{ speaker: NARRATOR, style: "", text: `${filler}Ông vay 3.500.000 đồng lúc 9.30 sáng.` }],
+      { [NARRATOR]: "x" },
+      4000,
+    );
+    expect(long.length).toBeGreaterThan(1);
+    expect(long.some((s) => s.text.includes("3. 500"))).toBe(false);
+    expect(long.at(-1)!.text).toContain("3.500.000 đồng lúc 9.30 sáng.");
+  });
 });
 
 describe("ivoi — không nhấn nhá theo cảm xúc/thẻ nữa (LIFE-VOICE-CLEAN AC-1/AC-2)", () => {

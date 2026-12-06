@@ -1,9 +1,10 @@
 # Báo cáo BUILD — LIFE-VOICE-CLEAN
 
 - branch: fix-LIFE-VOICE-CLEAN
-- brief: .devkit/design/LIFE-VOICE-CLEAN.md (brief_version 1, mục 6 Scope đã cập nhật thêm các file phát sinh khi build + review vòng 1)
+- brief: .devkit/design/LIFE-VOICE-CLEAN.md (brief_version 1, mục 6 Scope đã cập nhật thêm các file phát sinh khi build + review vòng 1 + review vòng 2)
 - commit vòng 1 (build): f7bb66d
-- commit vòng 2 (sửa review vòng 1): xem cuối file — diff riêng ở `.devkit/reports/review-life-voice-fix1.diff`
+- commit vòng 2 (sửa review vòng 1): 73ed5e5 — diff riêng ở `.devkit/reports/review-life-voice-fix1.diff`
+- commit vòng 3 (sửa review vòng 2): xem cuối file — diff riêng ở `.devkit/reports/review-life-voice-fix2.diff`
 
 ## Review vòng 1 — đã sửa gì (evidence: .devkit/reviews/LIFE-VOICE-CLEAN.md, verdict ban đầu: blocked)
 
@@ -192,3 +193,61 @@ Kết quả: 0 blocking · 0 cảnh báo
 - AC-3: giữ nguyên, đề xuất cụ thể đã ghi trên — việc kiểm kernel WhisperX multi-voice và bật `WHISPER_ALIGN` là việc riêng, cần đo trên Kaggle thật.
 - Giả định: `pipeline/still.ts` không phân nhánh theo kênh nên thay đổi AC-4 áp cho MỌI caller còn dùng `action:true` (không chỉ chuyện đời) — đã kiểm `lich-su` không gọi `still.ts` (dùng `history-render.ts` riêng) nên không ảnh hưởng; caller còn lại ngoài chuyện đời là `episode.ts` (kênh "main", đã dừng theo ghi nhớ 21/11/2026) — rủi ro thấp, ghi rõ để reviewer biết.
 - `pipeline/tts.ts` `SpeechTurn.speed?: number` (ngoài scope, không sửa): field giờ không còn ai gán giá trị (voice-cast.ts/render.ts đã bỏ `speed`), nhưng vẫn optional nên không lỗi type; comment tại đó ("speed / pauseAfter: chỉ dùng cho ivoi…") hơi lạc hậu — có thể dọn ở task khác nếu muốn.
+
+## Review vòng 2 — đã sửa gì (evidence: .devkit/reviews/LIFE-VOICE-CLEAN.md, re-check 2026-12-06T15:58:14Z, verdict: blocked)
+
+**[major] pipeline/voice-cast.ts:134 — hồi quy CHỮ ĐỌC: số kiểu Việt bị tách giữa dấu chấm** — ĐÃ SỬA, sửa ở GỐC.
+
+- Repro trước khi sửa: `ivoiSegments([{speaker: NARRATOR, text: "Ông vay 3.500.000 đồng. Lúc 9.30 sáng ông về."}], ...)`
+  với bản review-vòng-1 (mọi lượt đều qua `sentences()` rồi `packChunks(...).join(" ")`) ra `"Ông vay 3. 500. 000
+  đồng. Lúc 9. 30 sáng ông về."` — TTS đọc "ba. năm trăm. không không không đồng" vì `sentences()` (`pipeline/text.ts`)
+  coi MỌI dấu chấm là ranh giới câu, kể cả dấu chấm phân nhóm nghìn/giờ kiểu Việt.
+- Gốc: `pipeline/text.ts:sentences()` — regex tách câu dùng lớp ký tự loại trừ `[^.!?…]` cho MỌI dấu chấm, không phân
+  biệt "." kết câu với "." giữa hai chữ số. `sentences()` dùng CHUNG cho cue (`cuesForChunk`), đường một giọng
+  (`ttsChunks`, `tts-cache.ts`) và giờ cả `ivoiSegments` — sửa ở đây sửa được cả 3 đường, không chỉ đường phân vai.
+- Fix: `sentences()` giờ bảo vệ dấu chấm giữa hai chữ số bằng lookaround zero-width (`(?<=\d)\.(?=\d)`) — thay tạm
+  bằng ký tự giữ chỗ (``, không khớp lớp loại trừ `[.!?…]` nên không bị coi là delimiter) TRƯỚC khi tách câu,
+  rồi phục hồi lại thành `.` sau khi tách — không đổi contract hàm (vẫn `string → string[]`), không cần tham số mới.
+  Câu thật kết bằng số (dấu chấm theo sau là khoảng trắng, không phải chữ số — vd "năm 1789. Sau đó") vẫn tách đúng
+  vì lookahead chỉ chặn khi ký tự NGAY SAU dấu chấm là chữ số.
+- `pipeline/voice-cast.ts:ivoiSegments` sửa thêm theo đúng yêu cầu điều phối: lượt ≤ `CAST_SEGMENT_MAX_CHARS` (600)
+  giờ gửi NGUYÊN VĂN `stripTags(t.text)`, không đi qua `sentences()`/`packChunks()`/`join(" ")` nữa — tránh hẳn rủi
+  ro của việc tách-rồi-nối-lại cho đường ngắn (đa số lượt thực tế). Chỉ lượt DÀI HƠN trần mới tách ở ranh giới câu
+  (giờ đã an toàn với số) rồi gộp lại theo trần.
+- Test mới:
+  - `pipeline/text.test.ts` — "KHÔNG tách dấu chấm giữa hai chữ số…": `sentences()` giữ nguyên "3.500.000", "9.30",
+    "1.5"; vẫn tách đúng ở câu thật kết bằng số ("năm 1789. Sau đó…").
+  - `pipeline/voice-cast.test.ts` — "số kiểu Việt giữ nguyên, không bị tách giữa chữ số": phủ CẢ hai đường (lượt
+    ngắn gửi nguyên văn; lượt dài hơn trần phải tách qua `sentences()` nhưng số vẫn không bị tách giữa chữ số).
+
+File sửa thêm ở vòng 3: `pipeline/text.ts`, `pipeline/text.test.ts`, `pipeline/voice-cast.ts`,
+`pipeline/voice-cast.test.ts`, `.devkit/design/LIFE-VOICE-CLEAN.md` (mục 6 thêm `pipeline/text.ts`/`text.test.ts`).
+Diff riêng vòng này: `.devkit/reports/review-life-voice-fix2.diff`.
+
+## Kiểm lại sau khi sửa review vòng 2 (chú ý test phụ đề/cue dùng `sentences()`)
+
+```
+node node_modules/vitest/vitest.mjs run pipeline/text.test.ts pipeline/voice-cast.test.ts pipeline/voice-cast-long.test.ts pipeline/tts-engines.test.ts
+→ 4 passed (4 files), 49 tests passed — gồm cue test "chia thời lượng cue phủ đúng cả khối" (cuesForChunk, dùng chung sentences()) vẫn xanh: fix không đổi hành vi câu thường, chỉ thêm điều kiện loại trừ dấu chấm giữa số.
+
+node node_modules/vitest/vitest.mjs run pipeline/ src/lib/
+→ 196 passed | 2 skipped (199 files), 1882 passed | 2 skipped (1885 tests), 1 failed:
+   src/lib/ai/gemini-video.test.ts (ENOENT — có sẵn trên baseline, không liên quan).
+
+npx tsc --noEmit -p .
+→ 0 lỗi mới.
+
+npx eslint pipeline/voice-cast.ts pipeline/voice-cast.test.ts pipeline/text.ts pipeline/text.test.ts
+→ 0 lỗi, 0 warning.
+```
+
+### clean-scan.sh --branch
+
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ acbd8e4 (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```

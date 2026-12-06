@@ -121,22 +121,26 @@ const CAST_SEGMENT_MAX_CHARS = 600;
 
 /**
  * Chia lượt đã phân vai thành đoạn cho TTS một-giọng-mỗi-lượt-gọi (ivoi/VieNeu). KHÔNG gộp qua ranh giới lượt lời —
- * mỗi lượt AI chia giữ nguyên làm một hay nhiều đoạn riêng (cắt thêm ở ranh giới câu nếu dài hơn
- * `CAST_SEGMENT_MAX_CHARS`), để ranh giới đoạn luôn là mốc phụ đề chính xác. Câu chỉ còn dấu câu sau khi bỏ thẻ hơi
- * thở (`stripTags`) bị bỏ — tránh job rỗng/đọc ra tiếng rác (hồi quy #88). Đổi giọng giữa hai lượt (lượt rỗng bị bỏ
- * không tính) mới chèn khoảng lặng `TURN_GAP`.
+ * mỗi lượt AI chia giữ nguyên làm một hay nhiều đoạn riêng, để ranh giới đoạn luôn là mốc phụ đề chính xác. Lượt
+ * ≤ `CAST_SEGMENT_MAX_CHARS` gửi NGUYÊN VĂN `stripTags(t.text)` (review vòng 2, 6/12/2026: tách câu rồi nối lại
+ * bằng dấu cách làm hỏng số kiểu Việt khi `sentences()` còn lỗi, vd "3.500.000" → "3. 500. 000"; nay `sentences()`
+ * đã không tách dấu chấm giữa hai chữ số — xem `pipeline/text.ts` — nhưng đường ngắn hơn trần vẫn đi thẳng, không
+ * qua tách/nối câu, cho chắc chữ đọc nguyên văn). Chỉ lượt dài hơn trần mới tách ở ranh giới câu rồi gộp lại theo
+ * `CAST_SEGMENT_MAX_CHARS`. Câu chỉ còn dấu câu sau khi bỏ thẻ hơi thở (`stripTags`) bị bỏ — tránh job rỗng/đọc ra
+ * tiếng rác (hồi quy #88). Đổi giọng giữa hai lượt (lượt rỗng bị bỏ không tính) mới chèn khoảng lặng `TURN_GAP`.
  */
 export function ivoiSegments(turns: Turn[], cast: Record<string, string>, maxChars: number): IvoiSegment[] {
   const cap = Math.min(maxChars, CAST_SEGMENT_MAX_CHARS);
   const spokenTurns = turns
-    .map((t) => ({
-      voice: cast[t.speaker] ?? cast[NARRATOR],
-      spoken: sentences(stripTags(t.text)).filter((s) => /[\p{L}\p{N}]/u.test(s)),
-    }))
-    .filter((t) => t.spoken.length);
+    .map((t) => ({ voice: cast[t.speaker] ?? cast[NARRATOR], text: stripTags(t.text) }))
+    .filter((t) => /[\p{L}\p{N}]/u.test(t.text));
   const out: IvoiSegment[] = [];
   for (const [i, t] of spokenTurns.entries()) {
-    for (const piece of packChunks(t.spoken, cap)) out.push({ voice: t.voice, text: piece.join(" "), pauseAfter: 0 });
+    const pieces =
+      t.text.length <= cap
+        ? [t.text]
+        : packChunks(sentences(t.text).filter((s) => /[\p{L}\p{N}]/u.test(s)), cap).map((s) => s.join(" "));
+    for (const piece of pieces) out.push({ voice: t.voice, text: piece, pauseAfter: 0 });
     const next = spokenTurns[i + 1];
     if (next && next.voice !== t.voice) out[out.length - 1].pauseAfter = TURN_GAP;
   }
