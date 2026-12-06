@@ -174,7 +174,9 @@ describe("khôi phục ảnh ghi công chưa nằm trong mô tả (meta cũ chư
 });
 
 describe("pickReadyScript — kịch bản đã soát đạt chưa có video thì xếp hàng trước khi viết mới", () => {
-  const ch = (o: Partial<{ id: number; status: string; content: string; factIssues: unknown }>) => ({ id: 1, status: "draft", content: "kịch bản", factIssues: null, ...o });
+  const ch = (o: Partial<{ id: number; status: string; content: string; factIssues: unknown; openingGate: { status: "pending" | "blocked"; reason: string | null } | null }>) => ({
+    id: 1, status: "draft", content: "kịch bản", factIssues: null, openingGate: null, ...o,
+  });
 
   it("draft, hết lỗi sự thật, có nội dung, chưa có video → chọn", () => {
     expect(pickReadyScript([ch({})], new Set())?.id).toBe(1);
@@ -185,6 +187,11 @@ describe("pickReadyScript — kịch bản đã soát đạt chưa có video th�
     expect(pickReadyScript([ch({ status: "outline", content: "" })], new Set())).toBeUndefined();
     expect(pickReadyScript([ch({})], new Set([1]))).toBeUndefined();
     expect(pickReadyScript([ch({ status: "approved" })], new Set())).toBeUndefined();
+  });
+
+  it("[LIFE-OPENING-GATE AC-5, review round 1 #1] openingGate blocked/pending → không chọn (không lách cổng mở đầu/kịch bản)", () => {
+    expect(pickReadyScript([ch({ openingGate: { status: "blocked", reason: "mở đầu trượt" } })], new Set())).toBeUndefined();
+    expect(pickReadyScript([ch({ openingGate: { status: "pending", reason: null } })], new Set())).toBeUndefined();
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HISTORY_GENRE } from "@/lib/story/history";
+import { hasUnresolvedOpeningGate } from "@/lib/story/service";
 import { isRenderStuck, renderQueueOrder, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
 
 const row = (o: Partial<RenderQueueRow>): RenderQueueRow => ({ id: 1, channel: "main", genre: "Tiên hiệp", ...o });
@@ -74,5 +75,20 @@ describe("writeOutcomeNote (LIFE-OPENING-GATE AC-1) — dòng kế tiếp trong 
 
   it("không blocked + không autoApprove → mời duyệt tay", () => {
     expect(writeOutcomeNote({ chapter: { id: 7, blocked: false, warning: null }, autoApprove: false })).toContain("/chapters/7");
+  });
+});
+
+describe("hasUnresolvedOpeningGate (LIFE-OPENING-GATE review round 1 blocker) — bộ có chương blocked/pending thì dừng viết thêm", () => {
+  it("không chương nào draft, hoặc mọi chương đã đạt cổng (null) → false", () => {
+    expect(hasUnresolvedOpeningGate([])).toBe(false);
+    expect(hasUnresolvedOpeningGate([{ openingGate: null }, { openingGate: null }])).toBe(false);
+  });
+
+  it("có chương blocked → true, dù chương khác null", () => {
+    expect(hasUnresolvedOpeningGate([{ openingGate: null }, { openingGate: { status: "blocked", reason: "x" } }])).toBe(true);
+  });
+
+  it("có chương pending (viết trên Vercel, chưa chấm) → true", () => {
+    expect(hasUnresolvedOpeningGate([{ openingGate: { status: "pending", reason: null } }])).toBe(true);
   });
 });

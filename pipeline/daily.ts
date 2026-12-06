@@ -6,7 +6,7 @@ import { chapters, series, videos, type Series } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
-import { planChapters, regradeOpeningGate, writeChapterStep } from "@/lib/story/service";
+import { hasUnresolvedOpeningGate, planChapters, regradeOpeningGate, writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
 import { aiUsage } from "@/db/schema";
@@ -364,8 +364,18 @@ async function regradeOpeningGateBacklog(): Promise<void> {
     .from(chapters)
     .where(and(eq(chapters.status, "draft"), sql`${chapters.openingGate}->>'status' = 'pending'`));
   for (const c of pending) {
-    const result = await regradeOpeningGate(c.id);
-    if (result.blocked) await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản TRƯỢT — giữ lại, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${c.id}`);
+    // Review round 1 (minor): cô lập lỗi TỪNG chương — 1 chương hỏng (hết quota, dossier thiếu…) không được
+    // chặn các chương sau trong sweep, và không được biến thành "Job tự động có lỗi" (daily.ts chỉ cảnh báo).
+    try {
+      const regraded = await regradeOpeningGate(c.id);
+      if (regraded.blocked) await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản TRƯỢT — giữ lại, chờ đạo hữu duyệt tay 👉 ${WEB_URL}/chapters/${c.id}`);
+    } catch (e) {
+      if (e instanceof QuotaExhaustedError) {
+        console.warn("⚠ Hết quota giữa sweep chấm bù mở đầu/kịch bản — dừng sweep, lượt daily sau tiếp tục.");
+        break;
+      }
+      console.warn(`⚠ Chấm bù chương ${c.number} lỗi, bỏ qua, các chương sau vẫn chấm:`, e instanceof Error ? e.message : e);
+    }
   }
 }
 
@@ -411,9 +421,16 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
       for (let done = 0; done < want; done++) {
         if (await automaticAiPaused()) break;
         const pending = await db()
-          .select({ id: chapters.id })
+          .select({ id: chapters.id, openingGate: chapters.openingGate })
           .from(chapters)
           .where(and(eq(chapters.seriesId, s.id), eq(chapters.status, "draft")));
+        // LIFE-OPENING-GATE review round 1 (blocker): chương "draft" còn blocked/pending không tạo `videos` nên
+        // kho (`stock`/`want` phía trên) không bao giờ tăng — viết thêm chương mới mỗi lượt daily chỉ đốt token
+        // vô ích tới khi chủ kênh duyệt tay/sửa. Áp CẢ KHI autoApprove (trước đây chỉ chặn khi không autoApprove).
+        if (hasUnresolvedOpeningGate(pending)) {
+          console.log(`  dừng: còn ${pending.length} chương "draft" chờ xử lý cổng mở đầu/kịch bản (blocked/pending) — không viết thêm tới khi chủ kênh duyệt tay/sửa`);
+          break;
+        }
         if (!s.autoApprove && pending.length >= MAX_PENDING) {
           console.log(`  dừng: đã có ${pending.length} chương chờ duyệt`);
           break;

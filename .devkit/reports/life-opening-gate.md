@@ -1,7 +1,117 @@
 # Báo cáo — LIFE-OPENING-GATE
 
 Brief: `.devkit/design/LIFE-OPENING-GATE.md` (brief_version 1, mục 6 Scope đã cập nhật thêm 2 file ripple cơ học
-+ migration drizzle — xem mục 6).
++ migration drizzle + fix review round 1 — xem mục 6).
+
+## Fix review round 1 (verdict: blocked → xem `.devkit/reviews/LIFE-OPENING-GATE.md`)
+
+Diff đầy đủ: `.devkit/reports/review-opening-gate-fix1.diff`.
+
+### Critical — pipeline/daily.ts:431 (+408, 417): bộ tự duyệt có chương blocked → viết vô hạn
+
+**Root cause**: `writeSeries` tính `want` (số chương cần viết) từ kho video (`stock`/`upcoming`), nhưng chương
+`blocked` không bao giờ được `queueVideo` nên kho không tăng; `MAX_PENDING` chỉ áp khi `!s.autoApprove`
+(`pipeline/daily.ts:427` cũ) — bộ `autoApprove=true` (đa số kênh chuyện đời) không bị chặn, nên mỗi lượt daily
+(2 lần/ngày) viết tiếp 1 chương ~17.000 từ + 2 vòng Critic mới, chương lại bị chặn (Critic brief ghi hay chấm
+58–60 < 75) → vòng lặp vô hạn + spam Telegram.
+
+**Fix tại gốc**: `pipeline/daily.ts` (`writeSeries`, trong vòng `for (let done...)`) — thêm
+`hasUnresolvedOpeningGate(pending)` (hàm thuần mới, `service.ts`) kiểm TRƯỚC khi gọi `writeNext`: còn chương
+"draft" `blocked` hoặc `pending` → `break` ngay, bất kể `autoApprove`. Không viết thêm tới khi chủ kênh duyệt
+tay (gỡ `blocked` bằng duyệt tay giữ "blocked" nhưng chuyển status "approved" → không còn "draft" nữa nên hết
+chặn) hoặc sửa tay (`saveChapterAction` nay reset về "pending" để chấm lại).
+
+**Regression test**: `pipeline/daily.test.ts` — `hasUnresolvedOpeningGate` (3 case: rỗng/null → false; có
+blocked → true; có pending → true). Không test được `writeSeries` trực tiếp (không có hạ tầng mock DB/AI cho
+hàm này trong repo — cùng gap với các hàm điều phối khác của `daily.ts`, vd `dispatchHistoryJobs`), nhưng logic
+quyết định (`hasUnresolvedOpeningGate`) được tách thuần và test đầy đủ.
+
+### Important
+
+1. **historyauto lách cổng** (`pipeline/history-script.ts:144/253/263`) — `writeHistoryScript` bỏ qua
+   `done.blocked`; `pickReadyScript`/`queueReadyScript` không đọc `openingGate`; `startNextHistoryVideo` tự
+   duyệt+xếp hàng dù blocked. Fix: `writeHistoryScript` trả `blocked` + báo Telegram; `pickReadyScript` loại
+   chương `openingGate` khác null; `startNextHistoryVideo` không duyệt/xếp hàng khi `blocked`;
+   `historyAutoStep` thêm guard `hasUnresolvedOpeningGate` (dùng LẠI hàm của blocker #1) trước khi viết đề tài
+   MỚI — cùng nguyên nhân gốc với blocker #1 (viết tiếp dù chương cũ còn bị chặn), áp CHUNG 1 cơ chế cho cả 2
+   đường (daily.ts autopilot thường + historyauto) đúng AC-5 "dùng cùng cơ chế". Test: `pickReadyScript` loại
+   blocked/pending (`history-script.test.ts`).
+2. **Mở đầu lịch sử viết lại SAU soát sự thật** (`service.ts:191` cũ, `:271`/`:320` cũ) — `gradeOpening` (chấm
+   bù ở lượt KẾT, và `regradeOpeningGate`) viết lại mở đầu nhưng không soát sự thật lại; chi tiết bịa có thể
+   lọt. Fix: hàm mới `verifyHistoryOpeningRewrite` (gọi trong `gradeOpening`) — lịch sử + mở đầu đã ĐỔI + đạt
+   luật kể chuyện (`polishOpening.warning == null`) → soát riêng đoạn mở đầu mới bằng `factCheckScript`; còn
+   chi tiết chưa đúng tư liệu → phục hồi mở đầu GỐC (trước viết lại) + warning (AC-1 chặn). Không chạy lại ở
+   mode "start" (opening sẽ còn được `factCheckChapter` soát lại ở lượt KẾT sau đó — tránh soát trùng 2 lần).
+   Regression test: `service.test.ts` — mở đầu viết lại có chi tiết không đúng tư liệu → phục hồi gốc + blocked.
+3. **Quota lượt start → gate cũ "null" lọt cổng** (`service.ts:271` cũ) — `save()` đầu tiên ghi gate CŨ (null
+   với chương mới) rồi `gradeOpening` mới ném `QuotaExhaustedError`; lượt sau `writeNext` gọi "continue" (có
+   `content`) không bao giờ chấm mở đầu nữa. Fix: ghi `{status:"pending"}` TRƯỚC khi gọi `gradeOpening` (không
+   phải sau), nên dù ném giữa chừng, DB vẫn phản ánh đúng "chưa chấm xong" cho tới khi chấm thật xong — lượt
+   "finish"/`regradeOpeningGate` sau sẽ chấm bù. Regression test: `service.test.ts`.
+4. **`editScript` nuốt quota thành blocked vĩnh viễn** (`editor.ts:382` cũ) — sửa: hết quota → ném lại
+   (giống `polishOpening`), không còn nuốt thành warning. `runScriptCriticRounds` (service.ts, đổi tên từ
+   `runScriptCriticRound`) bắt riêng `QuotaExhaustedError` quanh lượt gọi `editScript`, trả verdict "pending"
+   (không phải "blocked") — lượt sau chấm lại, không đốt thêm quota lặp vòng. Regression test: `editor.test.ts`
+   (editScript ném lại) + `service.test.ts` (Critic hết quota → pending, dừng ngay không lặp vòng 2).
+5. **Duyệt tay chương "pending"** (`actions.ts:142` cũ) — `setApprovedAction` chỉ cảnh báo khi `blocked`, im
+   lặng khi `pending` (viết trên web, chưa chấm) → render luôn không chấm bù. Chọn cách ÍT XÂM LẤN nhất (giữ
+   hành vi "duyệt tay luôn được" theo đúng tinh thần AC-1, không chuyển sang chặn/redirect sang daily): thêm 1
+   nhánh trả message rõ "Đã duyệt — NHƯNG mở đầu/kịch bản CHƯA được chấm... chủ kênh nên tự nghe lại mở đầu."
+   Không đổi hành vi render (vẫn render như trước) — chỉ đổi THÔNG BÁO, rủi ro thấp nhất trong 2 phương án review
+   gợi ý.
+6. **Live — không chạy migration trên DB thật**: ĐÃ KHÔNG chạy `drizzle-kit migrate`/`push` hay bất kỳ lệnh nào
+   chạm DB thật (production dùng chung) trong worktree này, cả ở lần build đầu và lần fix này. Migration
+   `drizzle/0014_opening_gate.sql` chỉ được tạo bằng `drizzle-kit generate` (không cần kết nối DB thật, dùng
+   `DB_URL` giả) và kiểm bằng đọc file (`ALTER TABLE "chapters" ADD COLUMN "opening_gate" jsonb;` — 1 cột
+   nullable, không có default, không phá dữ liệu cũ) + toàn bộ test (service.test.ts/daily.test.ts/…) mô
+   phỏng cột này qua `fakeDb`. Migration thật sẽ chạy tự động khi Vercel build lại sau khi PR này merge vào
+   `main` (quy trình chuẩn của repo, giống các migration trước — `0001`..`0013`).
+
+### Minor
+
+- Sweep `regradeOpeningGateBacklog` (`pipeline/daily.ts:366` cũ) nay cô lập lỗi TỪNG chương (try/catch trong
+  `for`): hết quota → dừng sweep êm (`break`, không push `failures`); lỗi khác (vd dossier thiếu) → log, bỏ
+  qua, chương sau vẫn chấm.
+- `dossier!` null-safe: thêm `ensureDossier` ở đầu `regradeOpeningGate` (giống `writeChapterStep`) — đảm bảo
+  dossier luôn có trước khi `dossierText(chapter.dossier!)`, thay vì rải null-check rải rác.
+- `runScriptCriticRounds`: thêm điều kiện dừng khi 1 vòng không đổi được gì (`text === before`, vd Critic chấm
+  thấp nhưng 0 góp ý) — không lặp vòng vô ích chỉ để chấm lại đúng văn bản cũ.
+- Đổi tên `runScriptCriticRound` → `runScriptCriticRounds` (giờ là vòng lặp nhiều round).
+- Gộp khối Critic lặp (cũ: `service.ts:205-215` và `:320-335`) thành 1 hàm chung `applyCriticGate`, dùng ở cả
+  `finishChapterGate` và `regradeOpeningGate`.
+- `saveChapterAction`: chủ kênh sửa tay nội dung → `openingGate` (nếu có) chuyển về "pending" (không giữ
+  "blocked" treo mãi sau khi đã sửa) để daily/web chấm lại.
+
+### Test đã chạy (sau fix)
+
+- `node node_modules/vitest/vitest.mjs run pipeline/ src/lib/` → **1940 passed, 1 failed (gemini-video.test.ts
+  — lỗi có sẵn, không liên quan), 2 skipped**.
+- `npx tsc --noEmit -p .` → 0 lỗi mới.
+- `npx eslint <các file đã sửa>` → sạch.
+- `clean-scan.sh --branch`:
+
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ 991cb2d (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
+
+(Lần quét đầu của vòng fix này báo 1 blocking tên `result` chung + 1 warning kiểu tham số inline — đã sửa:
+`result` → `regraded`, thêm type `VerifyHistoryOpeningInput`.)
+
+### Việc còn nợ sau fix review round 1
+
+- `startNextHistoryVideo`/`writeHistoryScript`'s blocked-skip chưa có test tích hợp (cần mock sâu `@/db` +
+  `@/lib/story/service` + `CrewRecorder` — hạ tầng test này chưa có sẵn trong repo cho các hàm điều phối nặng
+  IO của `history-script.ts`; cùng gap với `finishHistoryVideo`/`historyAutoStep` không có test từ trước). Đã
+  bù bằng test đầy đủ cho `pickReadyScript` (biên kiểm tra chính) + review logic của `startNextHistoryVideo`
+  (2 dòng, guard rõ).
+- AC-2 (editor.ts) chọn nhánh "luôn blocked khi AI lỗi" thay vì "để lượt sau chấm lại" — không đổi so với round
+  trước (brief cho phép chọn 1 trong 2); chỉ nhánh "hết quota" (khác "lỗi AI thường") được đổi sang pending ở
+  round fix này theo đúng yêu cầu review #4.
 
 ## Cơ chế chặn đã chọn
 

@@ -298,12 +298,9 @@ describe("editScript", () => {
     expect(r.text).toContain("Đoạn 1 mới, đúng sử liệu.");
     expect(r.warning).toBeNull();
   });
-  it("hết quota giữa chừng (Critic/Script Editor) thì trả nguyên văn + cảnh báo, không ném", async () => {
+  it("[review round 1 #4] hết quota giữa chừng (Critic/Script Editor) → NÉM lại như polishOpening (nơi gọi coi là 'pending', không nuốt thành blocked vĩnh viễn)", async () => {
     const ai = queueAi([new QuotaExhaustedError("hết lượt")]);
-    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
-    expect(r.text).toBe(script3);
-    expect(r.warning).toMatch(/hết quota/);
-    expect(r.critique).toBeNull();
+    await expect(editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." })).rejects.toBeInstanceOf(QuotaExhaustedError);
   });
   it("lỗi AI khác (không phải quota) ở Critic/Script Editor cũng trả nguyên văn + CẢNH BÁO (không còn null)", async () => {
     const ai = queueAi([new Error("Codex CLI lỗi hạ tầng")]);

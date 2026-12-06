@@ -62,6 +62,11 @@ Thêm trong lúc build (ripple cơ học từ field DB mới `chapters.openingGa
 - src/lib/story/prompts.test.ts — fixture `ch()` khai đủ field `Chapter`, thêm `openingGate: null`.
 - drizzle/0014_opening_gate.sql + drizzle/meta/_journal.json + drizzle/meta/0014_snapshot.json — migration cột `chapters.opening_gate` (drizzle-kit generate).
 
+Thêm ở fix review round 1 (dk-reviewer blocked — kênh lịch sử historyauto lách hoàn toàn cổng AC-1/AC-5, xem
+`.devkit/reviews/LIFE-OPENING-GATE.md` + `.devkit/reports/review-opening-gate-fix1.diff`):
+- pipeline/history-script.ts — áp cổng mở đầu/kịch bản cho đường historyauto (`writeHistoryScript`, `pickReadyScript`, `queueReadyScript`, `startNextHistoryVideo`, `historyAutoStep`, `recheckHistoryScript`).
+- pipeline/history-script.test.ts — test `pickReadyScript` loại blocked/pending.
+
 File mới:
 - .devkit/design/LIFE-OPENING-GATE.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
 

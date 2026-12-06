@@ -379,9 +379,10 @@ export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScript
     }
     return { text: revised, warning, critique, criticModel, scriptEditorModel };
   } catch (e) {
-    const quota = e instanceof QuotaExhaustedError;
-    if (!quota) console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
-    const reason = quota ? "hết quota giữa chừng" : `lỗi (${e instanceof Error ? e.message.slice(0, 120) : String(e)})`;
-    return { text: o.text, warning: `Critic/Script Editor ${reason} — giữ kịch bản gốc`, critique, criticModel };
+    // Hết quota: ném lại như `polishOpening` (AC-4 review round 1 #4) — nơi gọi (`runScriptCriticRounds`) coi
+    // là "pending" (lượt sau chấm lại), KHÔNG được nuốt thành warning rồi biến thành "blocked" vĩnh viễn.
+    if (e instanceof QuotaExhaustedError) throw e;
+    console.warn("⚠ Critic/Script Editor lỗi — giữ kịch bản gốc:", e instanceof Error ? e.message.slice(0, 200) : e);
+    return { text: o.text, warning: `Critic/Script Editor lỗi (${e instanceof Error ? e.message.slice(0, 120) : String(e)}) — giữ kịch bản gốc`, critique, criticModel };
   }
 }
