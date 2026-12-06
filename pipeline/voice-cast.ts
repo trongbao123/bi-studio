@@ -7,6 +7,7 @@
 // và giọng đọc; khoảng lặng chỉ còn TURN_GAP khi đổi người nói.
 import { z } from "zod";
 import { textProvider } from "@/lib/ai";
+import { packChunks, sentences } from "./text";
 
 export const NARRATOR = "narrator";
 
@@ -111,23 +112,33 @@ export const TURN_GAP = 0.3;
 export type IvoiSegment = { voice: string; text: string; pauseAfter: number };
 
 /**
- * Gom lượt cho TTS một-giọng-mỗi-lượt-gọi (ivoi). Lượt liền nhau cùng giọng nối thành một đoạn ≤ maxChars (thẻ hơi
- * thở AI còn chèn ở kịch bản cache CŨ bị bỏ khỏi chữ đọc bằng `stripTags`, không còn sinh khoảng lặng); đổi giọng
- * thì chèn khoảng lặng `TURN_GAP`. ivoi tính tiền theo ký tự nên cắt nhiều đoạn không tốn thêm — chỉ thêm job.
+ * Trần ký tự mỗi đoạn phân vai (ivoi/VieNeu) — THẤP HƠN HẲN `maxChars` gọi TTS (review vòng 1, 6/12/2026: gộp tới
+ * hết `maxChars` làm mất mốc phụ đề, mô phỏng ra đoạn ~3.800 ký tự/~4 phút giọng chỉ còn silencedetect ước làm neo).
+ * Mỗi lượt AI đạo diễn chia là MỘT mốc phụ đề nên không gộp qua ranh giới lượt; lượt tự nó dài hơn trần này mới cắt
+ * thêm, và cắt ở ranh giới câu (không cắt giữa câu).
+ */
+const CAST_SEGMENT_MAX_CHARS = 600;
+
+/**
+ * Chia lượt đã phân vai thành đoạn cho TTS một-giọng-mỗi-lượt-gọi (ivoi/VieNeu). KHÔNG gộp qua ranh giới lượt lời —
+ * mỗi lượt AI chia giữ nguyên làm một hay nhiều đoạn riêng (cắt thêm ở ranh giới câu nếu dài hơn
+ * `CAST_SEGMENT_MAX_CHARS`), để ranh giới đoạn luôn là mốc phụ đề chính xác. Câu chỉ còn dấu câu sau khi bỏ thẻ hơi
+ * thở (`stripTags`) bị bỏ — tránh job rỗng/đọc ra tiếng rác (hồi quy #88). Đổi giọng giữa hai lượt (lượt rỗng bị bỏ
+ * không tính) mới chèn khoảng lặng `TURN_GAP`.
  */
 export function ivoiSegments(turns: Turn[], cast: Record<string, string>, maxChars: number): IvoiSegment[] {
+  const cap = Math.min(maxChars, CAST_SEGMENT_MAX_CHARS);
+  const spokenTurns = turns
+    .map((t) => ({
+      voice: cast[t.speaker] ?? cast[NARRATOR],
+      spoken: sentences(stripTags(t.text)).filter((s) => /[\p{L}\p{N}]/u.test(s)),
+    }))
+    .filter((t) => t.spoken.length);
   const out: IvoiSegment[] = [];
-  for (const t of turns) {
-    const voice = cast[t.speaker] ?? cast[NARRATOR];
-    const text = stripTags(t.text);
-    if (!text) continue;
-    const last = out.at(-1);
-    if (last && last.voice === voice && last.pauseAfter === 0 && last.text.length + 1 + text.length <= maxChars) {
-      last.text += ` ${text}`;
-    } else {
-      if (last && last.voice !== voice) last.pauseAfter = TURN_GAP;
-      out.push({ voice, text, pauseAfter: 0 });
-    }
+  for (const [i, t] of spokenTurns.entries()) {
+    for (const piece of packChunks(t.spoken, cap)) out.push({ voice: t.voice, text: piece.join(" "), pauseAfter: 0 });
+    const next = spokenTurns[i + 1];
+    if (next && next.voice !== t.voice) out[out.length - 1].pauseAfter = TURN_GAP;
   }
   return out;
 }
@@ -169,7 +180,7 @@ async function directPart(content: string, known: Person[]): Promise<Script | nu
     system: "You are an audiobook director casting and directing a Vietnamese emotional family-drama story told in first person ('tôi').",
     prompt: `Chia ${known.length ? "đoạn truyện" : "truyện"} dưới đây thành các LƯỢT ĐỌC theo đúng thứ tự, phủ TOÀN BỘ văn bản, KHÔNG sửa, KHÔNG bỏ, KHÔNG thêm chữ nào của truyện.
 - speaker: "${NARRATOR}" cho lời kể của nhân vật "tôi" (kể cả khi "tôi" nói thoại); tên nhân vật cho lời thoại của nhân vật đó (chỉ phần trong lời thoại; phần dẫn "– Khoa nói" vẫn thuộc ${NARRATOR}).
-- style: tiếng Anh ≤ 8 từ, cảm xúc + nhịp của lượt đó (vd "speaking slowly, holding back tears", "cold, dismissive, impatient", "warm, gentle, very slow", "trembling, choked up"). Người kể là người già từng trải: nhịp kể tự nhiên, cảm xúc rõ (nghẹn, run, uất, nhẹ nhõm…) đổi theo từng đoạn, KHÔNG đều đều.
+- style: tiếng Anh ≤ 8 từ, tả CẢM XÚC của lượt đó, KHÔNG gợi ý tốc độ đọc (không "slowly"/"very slow"/"quick" — review vòng 1: Gemini dự phòng vẫn đọc theo tốc độ trong style, ngược AC-1); vd "holding back tears", "cold, dismissive, impatient", "warm, gentle", "trembling, choked up". Người kể là người già từng trải: cảm xúc rõ (nghẹn, run, uất, nhẹ nhõm…) đổi theo từng đoạn, KHÔNG đều đều.
 - text: nguyên văn đoạn đó, giữ ĐÚNG chữ gốc. KHÔNG chèn thẻ/ký hiệu nào (không <sigh>, <long pause>…) — cảm xúc chỉ thể hiện qua "style" và giọng đọc, không qua khoảng lặng chèn thêm.
 - Lượt người kể dài tối đa ~6 câu; đổi cảm xúc thì tách lượt mới.
 - narrator: giới tính + tuổi của "tôi". characters: mọi nhân vật có lời thoại (tên đúng như speaker), giới tính, tuổi ước lượng.${

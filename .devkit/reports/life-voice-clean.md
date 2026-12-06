@@ -1,7 +1,86 @@
 # Báo cáo BUILD — LIFE-VOICE-CLEAN
 
 - branch: fix-LIFE-VOICE-CLEAN
-- brief: .devkit/design/LIFE-VOICE-CLEAN.md (brief_version 1, mục 6 Scope đã cập nhật thêm 2 file phát sinh khi build)
+- brief: .devkit/design/LIFE-VOICE-CLEAN.md (brief_version 1, mục 6 Scope đã cập nhật thêm các file phát sinh khi build + review vòng 1)
+- commit vòng 1 (build): f7bb66d
+- commit vòng 2 (sửa review vòng 1): xem cuối file — diff riêng ở `.devkit/reports/review-life-voice-fix1.diff`
+
+## Review vòng 1 — đã sửa gì (evidence: .devkit/reviews/LIFE-VOICE-CLEAN.md, verdict ban đầu: blocked)
+
+**[major] pipeline/voice-cast.ts:122 — hồi quy lỗi #88** — ĐÃ SỬA.
+Bản build vòng 1 chỉ chặn chuỗi rỗng (`!text`), không chặn lượt chỉ còn dấu câu sau khi bỏ thẻ (vd `"<sob> …"` →
+`"…"`). Nay lọc theo CÂU (không theo cả lượt): `sentences(stripTags(t.text)).filter(s => /[\p{L}\p{N}]/u.test(s))` —
+câu nào không có chữ/số bị bỏ, dù turn gốc có xen câu rỗng ở giữa. Turn bị bỏ HOÀN TOÀN (không còn câu nào) không
+tính vào tính khoảng lặng (`TURN_GAP`) giữa 2 lượt có tiếng kế tiếp — tránh chèn lặng sai chỗ cho một lượt không hề
+phát ra tiếng. Test mới: "lượt chỉ còn dấu câu sau khi bỏ thẻ bị bỏ qua — không thành job rỗng, không tính lặng cho
+lượt bị bỏ (hồi quy #88)".
+
+**[major] pipeline/voice-cast.ts:125 — gộp đoạn tới maxChars làm mất mốc phụ đề** — ĐÃ SỬA.
+Bỏ hẳn việc gộp NHIỀU LƯỢT LỜI khác nhau (dù cùng giọng) vào một đoạn TTS — mỗi lượt AI đạo diễn chia vẫn là một
+đoạn/mốc riêng. Thêm trần `CAST_SEGMENT_MAX_CHARS = 600`: lượt nào tự nó dài hơn 600 ký tự mới bị cắt tiếp, và cắt
+ở RANH GIỚI CÂU (`sentences()` + `packChunks()` từ `pipeline/text.ts` — reuse, không viết lại thuật toán cắt câu).
+Test mới: "KHÔNG gộp qua ranh giới lượt lời dù cùng giọng và còn dư trần ký tự" (2 lượt ngắn cùng giọng, maxChars
+4000, vẫn ra 2 đoạn riêng) + "lượt dài hơn trần cắt thêm ở ranh giới câu" (20 câu ~740 ký tự → ≥2 đoạn, mỗi đoạn
+≤600 ký tự, kết thúc đúng dấu câu, nối lại ra đúng văn bản gốc).
+
+**[major] pipeline/tts-cache.ts:42 — mọi video dở phải đọc lại giọng** — WONTFIX (chấp nhận), không sửa code.
+`castChunkFile` băm `JSON.stringify(group)` của CẢ NHÓM (text + pauseAfter, trước đây còn `speed`); AC-1/AC-2/sửa
+review vòng 1 đổi cách chia đoạn (bỏ `speed`, đổi ranh giới gộp) nên hầu hết nhóm cũ sẽ băm ra tên file KHÁC → video
+chuyện đời đang dựng dở (đã có `tts-cast-*.wav` theo cách chia đoạn cũ) sẽ đọc lại giọng từ đầu khi render tiếp.
+Không tránh được vì bản chất đang ĐỔI cách chia đoạn (đúng mục tiêu của task); fingerprint Kaggle (`tts-kaggle.ts`
+`fingerprintOf`) nhất quán với runner nên không bị lệch, chỉ tốn thêm 1 lượt đọc. Cần báo chủ kênh: video chuyện
+đời đang dở (nếu có) khi render lại sau khi merge nhánh này sẽ đọc giọng lại từ đầu (tốn quota TTS, không tốn tiền
+nếu dùng VieNeu free; ivoi trả tiền thì tốn 1 lượt).
+
+**[minor] gộp** — ĐÃ SỬA hết, trừ 1 mục đánh giá không cần (ghi rõ bên dưới).
+- `pipeline/render.ts` (trong `buildStillVideo`): 2 comment lỗi thời tả "chớp trắng + rung khung" (đã xoá ở AC-4) →
+  sửa lại đúng hành vi hiện tại (zoom chậm/nhẹ, không nhắc rung/chớp). Hàm `buildStillVideo` đã 136 dòng logic TỪ
+  TRƯỚC (vượt ngưỡng clean-scan 80) — sửa 2 dòng comment bên trong làm clean-scan chặn cả hàm; thêm
+  `clean-scan-allow` trên dòng khai báo, nêu rõ lý do (hàm có từ trước, tách hàm là việc khác, ngoài phạm vi).
+- `pipeline/render.ts:1677` log `"nhịp đọc và khoảng lặng"` → `"ngừng khi đổi giọng"` (đúng hành vi còn lại sau AC-2).
+- `pipeline/tts.ts:26-27` field `speed` chết ở `SpeechTurn` (không ai gán từ AC-1) → xoá field + sửa comment lỗi
+  thời (không còn nhắc "thẻ hơi thở" vì AI không được yêu cầu chèn thẻ nữa).
+- `pipeline/voice-cast.ts:172` prompt style: bỏ gợi ý tốc độ ("speaking slowly", "very slow") khỏi ví dụ style,
+  ghi rõ "KHÔNG gợi ý tốc độ" — vì nhánh Gemini dự phòng (hiếm dùng, VieNeu/ivoi mới là chính) đọc theo tốc độ mô
+  tả trong style, ngược AC-1 nếu AI vẫn chọn style kiểu "very slow".
+- `pipeline/render.test.ts` thêm test phủ cue/offset: KHÔNG làm thêm — review ghi "nếu gọn"; phần cốt lõi (mỗi
+  lượt = một mốc phụ đề chính xác, không gộp, cắt ở ranh giới câu) đã có test trực tiếp và đầy đủ ở mức đúng của
+  nó (`pipeline/voice-cast.test.ts`, `ivoiSegments`) — viết thêm test ở `render.test.ts` cần mock ffmpeg/fs cho
+  `narrateScript` để phủ cue thật, không còn "gọn"; để lại nếu reviewer thấy cần ở vòng sau.
+
+File sửa thêm ở vòng 2: `pipeline/voice-cast.ts`, `pipeline/voice-cast.test.ts`, `pipeline/render.ts`,
+`pipeline/tts.ts`, `.devkit/design/LIFE-VOICE-CLEAN.md` (mục 6 thêm `pipeline/tts.ts`). Diff riêng vòng này:
+`.devkit/reports/review-life-voice-fix1.diff`.
+
+## Kiểm lại sau khi sửa review vòng 1
+
+```
+node node_modules/vitest/vitest.mjs run pipeline/voice-cast.test.ts pipeline/voice-cast-long.test.ts pipeline/tts-engines.test.ts
+→ 3 passed (3 files), 25 tests passed
+
+node node_modules/vitest/vitest.mjs run pipeline/ src/lib/
+→ 196 passed | 2 skipped (199 files), 1880 passed | 2 skipped (1883 tests), 1 failed:
+   src/lib/ai/gemini-video.test.ts > reviewVideoWindow > CLI chưa đăng nhập → lỗi không sẵn sàng (ENOENT — có sẵn
+   trên baseline, không liên quan thay đổi, máy này thiếu CLI gemini).
+
+npx tsc --noEmit -p .
+→ 0 lỗi mới (đã lọc lỗi PageProps/RouteContext/LayoutProps có sẵn trên baseline).
+
+npx eslint pipeline/voice-cast.ts pipeline/voice-cast.test.ts pipeline/render.ts pipeline/tts.ts pipeline/still.ts \
+  pipeline/still.test.ts pipeline/tts-engines.test.ts src/lib/crew/edl.ts src/lib/crew/edl.test.ts pipeline/render.test.ts
+→ 1 warning có sẵn trên baseline (pipeline/render.ts:45 'shortSceneCount'), không lỗi mới.
+```
+
+### clean-scan.sh --branch (sau khi thêm clean-scan-allow cho buildStillVideo)
+
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ acbd8e4 (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
 
 ## Tóm tắt từng AC
 

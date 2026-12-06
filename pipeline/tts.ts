@@ -22,9 +22,9 @@ export async function speak(text: string, outFile: string, voice = process.env.T
   return synth(outFile, text, [{ voice, language: "vi-VN" }]);
 }
 
-/** Một lượt đọc có người nói + cảm xúc (speech_metadata) — văn bản được chèn thẻ hơi thở <sigh>… */
-/** speed / pauseAfter: chỉ dùng cho ivoi (nhấn nhá bằng nhịp + khoảng lặng — ivoi không nhận chỉ đạo cảm xúc). */
-export type SpeechTurn = { speaker: string; voice: string; style: string; text: string; speed?: number; pauseAfter?: number };
+/** Một lượt đọc có người nói + cảm xúc (speech_metadata). */
+/** pauseAfter: chỉ dùng cho ivoi/VieNeu phân vai — khoảng lặng sau lượt khi đổi người nói (TURN_GAP, voice-cast.ts). */
+export type SpeechTurn = { speaker: string; voice: string; style: string; text: string; pauseAfter?: number };
 
 /** Lỗi định dạng (400) của kiểu gọi nhiều giọng — người gọi quay về đọc một giọng. */
 export class SpeechFormatError extends Error {}

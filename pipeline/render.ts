@@ -957,7 +957,7 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
  * Video chương nội bộ của chế độ tập: mỗi ảnh 1 đoạn tĩnh (mờ vào/ra), nối concat copy, trộn âm thanh ở bước cuối với video copy.
  * Không phụ đề, không title card, không zoompan/xfade/grade. Giữ nguyên 1080p.
  */
-export async function buildStillVideo(opts: {
+export async function buildStillVideo(opts: { // clean-scan-allow: hàm dựng video tĩnh có từ trước (136 dòng); review vòng 1 LIFE-VOICE-CLEAN chỉ sửa 2 dòng comment lỗi thời trong thân, tách hàm là việc riêng
   dir: string; name: string; narration: Narration; music?: string | null; prompts: ScenePrompt[]; scenes: { start: number; end: number; zoom?: boolean }[];
   w: number; h: number; imgW: number; imgH: number;
   /** Clip động (Kaggle): cảnh được chọn dùng clip thay ảnh tĩnh; lỗi/quá hạn thì giữ ảnh tĩnh. */
@@ -1012,7 +1012,7 @@ export async function buildStillVideo(opts: {
     await drawScene(i);
     const file = path.join(dir, `${name}-seg-${String(i).padStart(3, "0")}.mp4`);
     const frames = stillFrames(sc.start, sc.end);
-    // Cảnh đánh nhau: chớp trắng + đẩy ống kính + rung tắt dần (still.ts). Ảnh vẫn tĩnh nhưng máy quay có nhịp.
+    // Cảnh đánh nhau: zoom chậm và nhẹ như cảnh zoom thường (still.ts, LIFE-VOICE-CLEAN AC-4 — hết rung/chớp). Ảnh vẫn tĩnh nhưng máy quay có nhịp.
     const subs = await segmentSubs(dir, `${name}-${i}`, narration.cues, sc.start, sc.end, w, h);
     const segment = { img, frames, w, h, logoCrop: LOGO_CROP, zoom: sc.zoom, action: prompts[i].action, subs };
     // Góc máy ảo: cảnh dài cắt thành nhiều shot ~4s (đổi khung, cắt đúng lúc hết câu), shot nào cũng đẩy máy chậm (ảnh không đứng im),
@@ -1085,7 +1085,7 @@ export async function buildStillVideo(opts: {
     });
     await on?.clips?.(clips, failure);
   }
-  // Tiếng hiệu ứng: cú "ầm" vào đúng lúc mở cảnh đánh nhau (khớp chớp trắng + rung khung) + hiệu ứng của clip động.
+  // Tiếng hiệu ứng: cú "ầm" vào đúng lúc mở cảnh đánh nhau + hiệu ứng của clip động.
   // Chạy cả khi KHÔNG có clip động — cảnh hành động lúc nào cũng có. Lỗi thì bỏ, tập vẫn có giọng + nhạc như cũ.
   const events = [
     ...sfxImpactEvents(scenes.map((sc, i) => ({ ...sc, action: prompts[i].action })), narration.seconds),
@@ -1674,7 +1674,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       const groups = candidate === engines[0] ? primaryGroups : directedVoiceGroups(directed, candidate, narratorGender);
       try {
         if (groups?.length) {
-          track.log("tts", `${candidate.name}: ${groups.length} lượt lời có phân vai, nhịp đọc và khoảng lặng`);
+          track.log("tts", `${candidate.name}: ${groups.length} lượt lời có phân vai, ngừng khi đổi giọng`);
           track.total("tts", "long", groups.length);
           long = await narrateScript(groups, dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
         } else {

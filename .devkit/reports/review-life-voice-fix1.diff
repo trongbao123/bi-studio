@@ -1,0 +1,221 @@
+diff --git a/.devkit/design/LIFE-VOICE-CLEAN.md b/.devkit/design/LIFE-VOICE-CLEAN.md
+index 5d8cdc9..0d3da01 100644
+--- a/.devkit/design/LIFE-VOICE-CLEAN.md
++++ b/.devkit/design/LIFE-VOICE-CLEAN.md
+@@ -61,6 +61,7 @@ Evidence: pipeline/voice-cast.ts · pipeline/still.ts
+ - src/lib/story/life.ts
+ - pipeline/tts-engines.test.ts — test cũ xác nhận hành vi `speed`/`pauseAfter` theo thẻ/cảm xúc (AC-1/AC-2 bỏ hẳn); phải sửa theo hành vi mới hoặc test đỏ oan, không phải lỗi code. Bổ sung lúc build khi phát hiện (6/12/2026).
+ - pipeline/render-timeline.test.ts — snapshot `planLongShots` chụp `ZOOM` (re-export `DEFAULT_SHOT_ZOOM`, chỉ dùng cho chuyện đời qua `render-timeline.ts`/`render.ts`); đổi 0,06→0,05 theo AC-4 làm snapshot lệch, phải chụp lại. Bổ sung lúc build (6/12/2026).
++- pipeline/tts.ts — review vòng 1 (minor): field `speed` chết ở `SpeechTurn` (không còn ai gán sau AC-1) + comment lỗi thời nhắc thẻ hơi thở; xoá/sửa tại chỗ, không đổi field khác. Bổ sung lúc sửa review vòng 1 (6/12/2026).
+ 
+ File mới:
+ - .devkit/design/LIFE-VOICE-CLEAN.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
+diff --git a/pipeline/render.ts b/pipeline/render.ts
+index 723ee74..62eb82b 100644
+--- a/pipeline/render.ts
++++ b/pipeline/render.ts
+@@ -957,7 +957,7 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
+  * Video chương nội bộ của chế độ tập: mỗi ảnh 1 đoạn tĩnh (mờ vào/ra), nối concat copy, trộn âm thanh ở bước cuối với video copy.
+  * Không phụ đề, không title card, không zoompan/xfade/grade. Giữ nguyên 1080p.
+  */
+-export async function buildStillVideo(opts: {
++export async function buildStillVideo(opts: { // clean-scan-allow: hàm dựng video tĩnh có từ trước (136 dòng); review vòng 1 LIFE-VOICE-CLEAN chỉ sửa 2 dòng comment lỗi thời trong thân, tách hàm là việc riêng
+   dir: string; name: string; narration: Narration; music?: string | null; prompts: ScenePrompt[]; scenes: { start: number; end: number; zoom?: boolean }[];
+   w: number; h: number; imgW: number; imgH: number;
+   /** Clip động (Kaggle): cảnh được chọn dùng clip thay ảnh tĩnh; lỗi/quá hạn thì giữ ảnh tĩnh. */
+@@ -1012,7 +1012,7 @@ export async function buildStillVideo(opts: {
+     await drawScene(i);
+     const file = path.join(dir, `${name}-seg-${String(i).padStart(3, "0")}.mp4`);
+     const frames = stillFrames(sc.start, sc.end);
+-    // Cảnh đánh nhau: chớp trắng + đẩy ống kính + rung tắt dần (still.ts). Ảnh vẫn tĩnh nhưng máy quay có nhịp.
++    // Cảnh đánh nhau: zoom chậm và nhẹ như cảnh zoom thường (still.ts, LIFE-VOICE-CLEAN AC-4 — hết rung/chớp). Ảnh vẫn tĩnh nhưng máy quay có nhịp.
+     const subs = await segmentSubs(dir, `${name}-${i}`, narration.cues, sc.start, sc.end, w, h);
+     const segment = { img, frames, w, h, logoCrop: LOGO_CROP, zoom: sc.zoom, action: prompts[i].action, subs };
+     // Góc máy ảo: cảnh dài cắt thành nhiều shot ~4s (đổi khung, cắt đúng lúc hết câu), shot nào cũng đẩy máy chậm (ảnh không đứng im),
+@@ -1085,7 +1085,7 @@ export async function buildStillVideo(opts: {
+     });
+     await on?.clips?.(clips, failure);
+   }
+-  // Tiếng hiệu ứng: cú "ầm" vào đúng lúc mở cảnh đánh nhau (khớp chớp trắng + rung khung) + hiệu ứng của clip động.
++  // Tiếng hiệu ứng: cú "ầm" vào đúng lúc mở cảnh đánh nhau + hiệu ứng của clip động.
+   // Chạy cả khi KHÔNG có clip động — cảnh hành động lúc nào cũng có. Lỗi thì bỏ, tập vẫn có giọng + nhạc như cũ.
+   const events = [
+     ...sfxImpactEvents(scenes.map((sc, i) => ({ ...sc, action: prompts[i].action })), narration.seconds),
+@@ -1674,7 +1674,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission =
+       const groups = candidate === engines[0] ? primaryGroups : directedVoiceGroups(directed, candidate, narratorGender);
+       try {
+         if (groups?.length) {
+-          track.log("tts", `${candidate.name}: ${groups.length} lượt lời có phân vai, nhịp đọc và khoảng lặng`);
++          track.log("tts", `${candidate.name}: ${groups.length} lượt lời có phân vai, ngừng khi đổi giọng`);
+           track.total("tts", "long", groups.length);
+           long = await narrateScript(groups, dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
+         } else {
+diff --git a/pipeline/tts.ts b/pipeline/tts.ts
+index 7cb651f..1a20702 100644
+--- a/pipeline/tts.ts
++++ b/pipeline/tts.ts
+@@ -22,9 +22,9 @@ export async function speak(text: string, outFile: string, voice = process.env.T
+   return synth(outFile, text, [{ voice, language: "vi-VN" }]);
+ }
+ 
+-/** Một lượt đọc có người nói + cảm xúc (speech_metadata) — văn bản được chèn thẻ hơi thở <sigh>… */
+-/** speed / pauseAfter: chỉ dùng cho ivoi (nhấn nhá bằng nhịp + khoảng lặng — ivoi không nhận chỉ đạo cảm xúc). */
+-export type SpeechTurn = { speaker: string; voice: string; style: string; text: string; speed?: number; pauseAfter?: number };
++/** Một lượt đọc có người nói + cảm xúc (speech_metadata). */
++/** pauseAfter: chỉ dùng cho ivoi/VieNeu phân vai — khoảng lặng sau lượt khi đổi người nói (TURN_GAP, voice-cast.ts). */
++export type SpeechTurn = { speaker: string; voice: string; style: string; text: string; pauseAfter?: number };
+ 
+ /** Lỗi định dạng (400) của kiểu gọi nhiều giọng — người gọi quay về đọc một giọng. */
+ export class SpeechFormatError extends Error {}
+diff --git a/pipeline/voice-cast.test.ts b/pipeline/voice-cast.test.ts
+index f58b7a7..0ea9e92 100644
+--- a/pipeline/voice-cast.test.ts
++++ b/pipeline/voice-cast.test.ts
+@@ -95,24 +95,55 @@ describe("ivoi phân vai", () => {
+     expect(cast.Linh).not.toBe(IVOI_VOICE_FEMALE);
+     expect(cast.Khoa).toBe("vi_hoangnam_story_ipa");
+   });
+-  it("gom lượt liền nhau cùng giọng (bỏ thẻ, KHÔNG tách đoạn vì thẻ — AC-2), đổi giọng mới ngừng một nhịp", () => {
++  it("bỏ thẻ khỏi chữ đọc, KHÔNG gộp qua ranh giới lượt lời (review vòng 1: mỗi lượt vẫn một mốc phụ đề), đổi giọng mới ngừng một nhịp", () => {
+     const cast = castVoices(script, IVOI_VOICES);
+     const seg = ivoiSegments(turns, cast, 4000);
+-    // <sigh> chỉ bị bỏ khỏi chữ đọc, KHÔNG còn cắt đoạn/chèn lặng: 2 lượt đầu cùng giọng người kể nối thành 1 đoạn.
+-    expect(seg.map((s) => s.voice)).toEqual([IVOI_VOICE_FEMALE, "vi_hoangnam_story_ipa", "vi_female_quynh_anh", IVOI_VOICE_FEMALE]);
+-    expect(seg[0]).toMatchObject({ text: "Tôi đứng yên. Cái muôi còn trong tay.", pauseAfter: TURN_GAP });
+-    expect(seg[1]).toMatchObject({ text: "Mẹ đi đi.", pauseAfter: TURN_GAP });
+-    expect(seg[2].text).toBe("Con chào mẹ. Mẹ ở đây với con.");
+-    expect(seg.at(-1)!.pauseAfter).toBe(0);
++    expect(seg.map((s) => s.voice)).toEqual([IVOI_VOICE_FEMALE, IVOI_VOICE_FEMALE, "vi_hoangnam_story_ipa", "vi_female_quynh_anh", "vi_female_quynh_anh", IVOI_VOICE_FEMALE]);
++    expect(seg.map((s) => s.text)).toEqual(["Tôi đứng yên.", "Cái muôi còn trong tay.", "Mẹ đi đi.", "Con chào mẹ.", "Mẹ ở đây với con.", "Tôi gật đầu."]);
++    // Lặng chỉ khi đổi giọng: lượt 0→1 (cùng người kể) và 3→4 (Vy/Linh cùng giọng ivoi) không lặng; 1→2, 2→3, 4→5 lặng TURN_GAP.
++    expect(seg.map((s) => s.pauseAfter)).toEqual([0, TURN_GAP, TURN_GAP, 0, TURN_GAP, 0]);
+   });
+-  it("tách đoạn khi vượt maxChars", () => {
+-    const seg = ivoiSegments([{ speaker: NARRATOR, style: "", text: "a".repeat(30) }, { speaker: NARRATOR, style: "", text: "b".repeat(30) }], { [NARRATOR]: "x" }, 50);
+-    expect(seg).toHaveLength(2);
++
++  it("KHÔNG gộp qua ranh giới lượt lời dù cùng giọng và còn dư trần ký tự (hồi quy major review vòng 1)", () => {
++    const seg = ivoiSegments(
++      [{ speaker: NARRATOR, style: "", text: "Tôi đứng yên." }, { speaker: NARRATOR, style: "", text: "Cái muôi còn trong tay." }],
++      { [NARRATOR]: "x" },
++      4000,
++    );
++    expect(seg.map((s) => s.text)).toEqual(["Tôi đứng yên.", "Cái muôi còn trong tay."]);
++  });
++
++  it("lượt chỉ còn dấu câu sau khi bỏ thẻ bị bỏ qua — không thành job rỗng, không tính lặng cho lượt bị bỏ (hồi quy #88)", () => {
++    const seg = ivoiSegments(
++      [
++        { speaker: NARRATOR, style: "", text: "Tôi nhìn con." },
++        { speaker: "Lan", style: "", text: "<sob> …" },
++        { speaker: NARRATOR, style: "", text: "Nó không nói gì." },
++      ],
++      { [NARRATOR]: "x", Lan: "y" },
++      4000,
++    );
++    expect(seg.map((s) => s.voice)).toEqual(["x", "x"]);
++    expect(seg.map((s) => s.text)).toEqual(["Tôi nhìn con.", "Nó không nói gì."]);
++    expect(seg.map((s) => s.pauseAfter)).toEqual([0, 0]);
++  });
++
++  it("lượt dài hơn trần cắt thêm ở ranh giới câu (không cắt giữa câu), vẫn cùng giọng không lặng giữa đoạn", () => {
++    const text = Array.from({ length: 20 }, (_, i) => `Câu số ${i} dài vừa phải để vượt trần sáu trăm ký tự.`).join(" ");
++    const seg = ivoiSegments([{ speaker: NARRATOR, style: "", text }], { [NARRATOR]: "x" }, 4000);
++    expect(seg.length).toBeGreaterThan(1);
++    for (const s of seg) {
++      expect(s.text.length).toBeLessThanOrEqual(600);
++      expect(s.voice).toBe("x");
++      expect(s.pauseAfter).toBe(0);
++      expect(s.text.trim()).toMatch(/[.!?…]$/);
++    }
++    expect(seg.map((s) => s.text).join(" ")).toBe(text);
+   });
+ });
+ 
+ describe("ivoi — không nhấn nhá theo cảm xúc/thẻ nữa (LIFE-VOICE-CLEAN AC-1/AC-2)", () => {
+-  it("cùng giọng, cảm xúc khác nhau vẫn nối một đoạn — không cắt theo cảm xúc, không lặng theo thẻ giữa câu", () => {
++  it("cùng giọng, cảm xúc khác nhau: giữ 2 lượt riêng (không gộp), không cắt theo cảm xúc, không lặng theo thẻ giữa câu", () => {
+     const seg = ivoiSegments(
+       [
+         { speaker: NARRATOR, style: "calm", text: "Tôi về nhà." },
+@@ -121,7 +152,10 @@ describe("ivoi — không nhấn nhá theo cảm xúc/thẻ nữa (LIFE-VOICE-CL
+       { [NARRATOR]: "x" },
+       4000,
+     );
+-    expect(seg).toEqual([{ voice: "x", text: "Tôi về nhà. Con không ra mở cửa. Tôi đứng đó.", pauseAfter: 0 }]);
++    expect(seg).toEqual([
++      { voice: "x", text: "Tôi về nhà.", pauseAfter: 0 },
++      { voice: "x", text: "Con không ra mở cửa. Tôi đứng đó.", pauseAfter: 0 },
++    ]);
+   });
+ });
+ 
+diff --git a/pipeline/voice-cast.ts b/pipeline/voice-cast.ts
+index 50accbe..8885556 100644
+--- a/pipeline/voice-cast.ts
++++ b/pipeline/voice-cast.ts
+@@ -7,6 +7,7 @@
+ // và giọng đọc; khoảng lặng chỉ còn TURN_GAP khi đổi người nói.
+ import { z } from "zod";
+ import { textProvider } from "@/lib/ai";
++import { packChunks, sentences } from "./text";
+ 
+ export const NARRATOR = "narrator";
+ 
+@@ -111,23 +112,33 @@ export const TURN_GAP = 0.3;
+ export type IvoiSegment = { voice: string; text: string; pauseAfter: number };
+ 
+ /**
+- * Gom lượt cho TTS một-giọng-mỗi-lượt-gọi (ivoi). Lượt liền nhau cùng giọng nối thành một đoạn ≤ maxChars (thẻ hơi
+- * thở AI còn chèn ở kịch bản cache CŨ bị bỏ khỏi chữ đọc bằng `stripTags`, không còn sinh khoảng lặng); đổi giọng
+- * thì chèn khoảng lặng `TURN_GAP`. ivoi tính tiền theo ký tự nên cắt nhiều đoạn không tốn thêm — chỉ thêm job.
++ * Trần ký tự mỗi đoạn phân vai (ivoi/VieNeu) — THẤP HƠN HẲN `maxChars` gọi TTS (review vòng 1, 6/12/2026: gộp tới
++ * hết `maxChars` làm mất mốc phụ đề, mô phỏng ra đoạn ~3.800 ký tự/~4 phút giọng chỉ còn silencedetect ước làm neo).
++ * Mỗi lượt AI đạo diễn chia là MỘT mốc phụ đề nên không gộp qua ranh giới lượt; lượt tự nó dài hơn trần này mới cắt
++ * thêm, và cắt ở ranh giới câu (không cắt giữa câu).
++ */
++const CAST_SEGMENT_MAX_CHARS = 600;
++
++/**
++ * Chia lượt đã phân vai thành đoạn cho TTS một-giọng-mỗi-lượt-gọi (ivoi/VieNeu). KHÔNG gộp qua ranh giới lượt lời —
++ * mỗi lượt AI chia giữ nguyên làm một hay nhiều đoạn riêng (cắt thêm ở ranh giới câu nếu dài hơn
++ * `CAST_SEGMENT_MAX_CHARS`), để ranh giới đoạn luôn là mốc phụ đề chính xác. Câu chỉ còn dấu câu sau khi bỏ thẻ hơi
++ * thở (`stripTags`) bị bỏ — tránh job rỗng/đọc ra tiếng rác (hồi quy #88). Đổi giọng giữa hai lượt (lượt rỗng bị bỏ
++ * không tính) mới chèn khoảng lặng `TURN_GAP`.
+  */
+ export function ivoiSegments(turns: Turn[], cast: Record<string, string>, maxChars: number): IvoiSegment[] {
++  const cap = Math.min(maxChars, CAST_SEGMENT_MAX_CHARS);
++  const spokenTurns = turns
++    .map((t) => ({
++      voice: cast[t.speaker] ?? cast[NARRATOR],
++      spoken: sentences(stripTags(t.text)).filter((s) => /[\p{L}\p{N}]/u.test(s)),
++    }))
++    .filter((t) => t.spoken.length);
+   const out: IvoiSegment[] = [];
+-  for (const t of turns) {
+-    const voice = cast[t.speaker] ?? cast[NARRATOR];
+-    const text = stripTags(t.text);
+-    if (!text) continue;
+-    const last = out.at(-1);
+-    if (last && last.voice === voice && last.pauseAfter === 0 && last.text.length + 1 + text.length <= maxChars) {
+-      last.text += ` ${text}`;
+-    } else {
+-      if (last && last.voice !== voice) last.pauseAfter = TURN_GAP;
+-      out.push({ voice, text, pauseAfter: 0 });
+-    }
++  for (const [i, t] of spokenTurns.entries()) {
++    for (const piece of packChunks(t.spoken, cap)) out.push({ voice: t.voice, text: piece.join(" "), pauseAfter: 0 });
++    const next = spokenTurns[i + 1];
++    if (next && next.voice !== t.voice) out[out.length - 1].pauseAfter = TURN_GAP;
+   }
+   return out;
+ }
+@@ -169,7 +180,7 @@ async function directPart(content: string, known: Person[]): Promise<Script | nu
+     system: "You are an audiobook director casting and directing a Vietnamese emotional family-drama story told in first person ('tôi').",
+     prompt: `Chia ${known.length ? "đoạn truyện" : "truyện"} dưới đây thành các LƯỢT ĐỌC theo đúng thứ tự, phủ TOÀN BỘ văn bản, KHÔNG sửa, KHÔNG bỏ, KHÔNG thêm chữ nào của truyện.
+ - speaker: "${NARRATOR}" cho lời kể của nhân vật "tôi" (kể cả khi "tôi" nói thoại); tên nhân vật cho lời thoại của nhân vật đó (chỉ phần trong lời thoại; phần dẫn "– Khoa nói" vẫn thuộc ${NARRATOR}).
+-- style: tiếng Anh ≤ 8 từ, cảm xúc + nhịp của lượt đó (vd "speaking slowly, holding back tears", "cold, dismissive, impatient", "warm, gentle, very slow", "trembling, choked up"). Người kể là người già từng trải: nhịp kể tự nhiên, cảm xúc rõ (nghẹn, run, uất, nhẹ nhõm…) đổi theo từng đoạn, KHÔNG đều đều.
++- style: tiếng Anh ≤ 8 từ, tả CẢM XÚC của lượt đó, KHÔNG gợi ý tốc độ đọc (không "slowly"/"very slow"/"quick" — review vòng 1: Gemini dự phòng vẫn đọc theo tốc độ trong style, ngược AC-1); vd "holding back tears", "cold, dismissive, impatient", "warm, gentle", "trembling, choked up". Người kể là người già từng trải: cảm xúc rõ (nghẹn, run, uất, nhẹ nhõm…) đổi theo từng đoạn, KHÔNG đều đều.
+ - text: nguyên văn đoạn đó, giữ ĐÚNG chữ gốc. KHÔNG chèn thẻ/ký hiệu nào (không <sigh>, <long pause>…) — cảm xúc chỉ thể hiện qua "style" và giọng đọc, không qua khoảng lặng chèn thêm.
+ - Lượt người kể dài tối đa ~6 câu; đổi cảm xúc thì tách lượt mới.
+ - narrator: giới tính + tuổi của "tôi". characters: mọi nhân vật có lời thoại (tên đúng như speaker), giới tính, tuổi ước lượng.${

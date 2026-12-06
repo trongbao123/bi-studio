@@ -95,24 +95,55 @@ describe("ivoi phân vai", () => {
     expect(cast.Linh).not.toBe(IVOI_VOICE_FEMALE);
     expect(cast.Khoa).toBe("vi_hoangnam_story_ipa");
   });
-  it("gom lượt liền nhau cùng giọng (bỏ thẻ, KHÔNG tách đoạn vì thẻ — AC-2), đổi giọng mới ngừng một nhịp", () => {
+  it("bỏ thẻ khỏi chữ đọc, KHÔNG gộp qua ranh giới lượt lời (review vòng 1: mỗi lượt vẫn một mốc phụ đề), đổi giọng mới ngừng một nhịp", () => {
     const cast = castVoices(script, IVOI_VOICES);
     const seg = ivoiSegments(turns, cast, 4000);
-    // <sigh> chỉ bị bỏ khỏi chữ đọc, KHÔNG còn cắt đoạn/chèn lặng: 2 lượt đầu cùng giọng người kể nối thành 1 đoạn.
-    expect(seg.map((s) => s.voice)).toEqual([IVOI_VOICE_FEMALE, "vi_hoangnam_story_ipa", "vi_female_quynh_anh", IVOI_VOICE_FEMALE]);
-    expect(seg[0]).toMatchObject({ text: "Tôi đứng yên. Cái muôi còn trong tay.", pauseAfter: TURN_GAP });
-    expect(seg[1]).toMatchObject({ text: "Mẹ đi đi.", pauseAfter: TURN_GAP });
-    expect(seg[2].text).toBe("Con chào mẹ. Mẹ ở đây với con.");
-    expect(seg.at(-1)!.pauseAfter).toBe(0);
+    expect(seg.map((s) => s.voice)).toEqual([IVOI_VOICE_FEMALE, IVOI_VOICE_FEMALE, "vi_hoangnam_story_ipa", "vi_female_quynh_anh", "vi_female_quynh_anh", IVOI_VOICE_FEMALE]);
+    expect(seg.map((s) => s.text)).toEqual(["Tôi đứng yên.", "Cái muôi còn trong tay.", "Mẹ đi đi.", "Con chào mẹ.", "Mẹ ở đây với con.", "Tôi gật đầu."]);
+    // Lặng chỉ khi đổi giọng: lượt 0→1 (cùng người kể) và 3→4 (Vy/Linh cùng giọng ivoi) không lặng; 1→2, 2→3, 4→5 lặng TURN_GAP.
+    expect(seg.map((s) => s.pauseAfter)).toEqual([0, TURN_GAP, TURN_GAP, 0, TURN_GAP, 0]);
   });
-  it("tách đoạn khi vượt maxChars", () => {
-    const seg = ivoiSegments([{ speaker: NARRATOR, style: "", text: "a".repeat(30) }, { speaker: NARRATOR, style: "", text: "b".repeat(30) }], { [NARRATOR]: "x" }, 50);
-    expect(seg).toHaveLength(2);
+
+  it("KHÔNG gộp qua ranh giới lượt lời dù cùng giọng và còn dư trần ký tự (hồi quy major review vòng 1)", () => {
+    const seg = ivoiSegments(
+      [{ speaker: NARRATOR, style: "", text: "Tôi đứng yên." }, { speaker: NARRATOR, style: "", text: "Cái muôi còn trong tay." }],
+      { [NARRATOR]: "x" },
+      4000,
+    );
+    expect(seg.map((s) => s.text)).toEqual(["Tôi đứng yên.", "Cái muôi còn trong tay."]);
+  });
+
+  it("lượt chỉ còn dấu câu sau khi bỏ thẻ bị bỏ qua — không thành job rỗng, không tính lặng cho lượt bị bỏ (hồi quy #88)", () => {
+    const seg = ivoiSegments(
+      [
+        { speaker: NARRATOR, style: "", text: "Tôi nhìn con." },
+        { speaker: "Lan", style: "", text: "<sob> …" },
+        { speaker: NARRATOR, style: "", text: "Nó không nói gì." },
+      ],
+      { [NARRATOR]: "x", Lan: "y" },
+      4000,
+    );
+    expect(seg.map((s) => s.voice)).toEqual(["x", "x"]);
+    expect(seg.map((s) => s.text)).toEqual(["Tôi nhìn con.", "Nó không nói gì."]);
+    expect(seg.map((s) => s.pauseAfter)).toEqual([0, 0]);
+  });
+
+  it("lượt dài hơn trần cắt thêm ở ranh giới câu (không cắt giữa câu), vẫn cùng giọng không lặng giữa đoạn", () => {
+    const text = Array.from({ length: 20 }, (_, i) => `Câu số ${i} dài vừa phải để vượt trần sáu trăm ký tự.`).join(" ");
+    const seg = ivoiSegments([{ speaker: NARRATOR, style: "", text }], { [NARRATOR]: "x" }, 4000);
+    expect(seg.length).toBeGreaterThan(1);
+    for (const s of seg) {
+      expect(s.text.length).toBeLessThanOrEqual(600);
+      expect(s.voice).toBe("x");
+      expect(s.pauseAfter).toBe(0);
+      expect(s.text.trim()).toMatch(/[.!?…]$/);
+    }
+    expect(seg.map((s) => s.text).join(" ")).toBe(text);
   });
 });
 
 describe("ivoi — không nhấn nhá theo cảm xúc/thẻ nữa (LIFE-VOICE-CLEAN AC-1/AC-2)", () => {
-  it("cùng giọng, cảm xúc khác nhau vẫn nối một đoạn — không cắt theo cảm xúc, không lặng theo thẻ giữa câu", () => {
+  it("cùng giọng, cảm xúc khác nhau: giữ 2 lượt riêng (không gộp), không cắt theo cảm xúc, không lặng theo thẻ giữa câu", () => {
     const seg = ivoiSegments(
       [
         { speaker: NARRATOR, style: "calm", text: "Tôi về nhà." },
@@ -121,7 +152,10 @@ describe("ivoi — không nhấn nhá theo cảm xúc/thẻ nữa (LIFE-VOICE-CL
       { [NARRATOR]: "x" },
       4000,
     );
-    expect(seg).toEqual([{ voice: "x", text: "Tôi về nhà. Con không ra mở cửa. Tôi đứng đó.", pauseAfter: 0 }]);
+    expect(seg).toEqual([
+      { voice: "x", text: "Tôi về nhà.", pauseAfter: 0 },
+      { voice: "x", text: "Con không ra mở cửa. Tôi đứng đó.", pauseAfter: 0 },
+    ]);
   });
 });
 

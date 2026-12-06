@@ -61,6 +61,7 @@ Evidence: pipeline/voice-cast.ts · pipeline/still.ts
 - src/lib/story/life.ts
 - pipeline/tts-engines.test.ts — test cũ xác nhận hành vi `speed`/`pauseAfter` theo thẻ/cảm xúc (AC-1/AC-2 bỏ hẳn); phải sửa theo hành vi mới hoặc test đỏ oan, không phải lỗi code. Bổ sung lúc build khi phát hiện (6/12/2026).
 - pipeline/render-timeline.test.ts — snapshot `planLongShots` chụp `ZOOM` (re-export `DEFAULT_SHOT_ZOOM`, chỉ dùng cho chuyện đời qua `render-timeline.ts`/`render.ts`); đổi 0,06→0,05 theo AC-4 làm snapshot lệch, phải chụp lại. Bổ sung lúc build (6/12/2026).
+- pipeline/tts.ts — review vòng 1 (minor): field `speed` chết ở `SpeechTurn` (không còn ai gán sau AC-1) + comment lỗi thời nhắc thẻ hơi thở; xoá/sửa tại chỗ, không đổi field khác. Bổ sung lúc sửa review vòng 1 (6/12/2026).
 
 File mới:
 - .devkit/design/LIFE-VOICE-CLEAN.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
