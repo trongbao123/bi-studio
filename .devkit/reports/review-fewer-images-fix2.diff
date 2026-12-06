@@ -1,0 +1,563 @@
+diff --git a/.devkit/design/HISTORY-FEWER-IMAGES.md b/.devkit/design/HISTORY-FEWER-IMAGES.md
+index e8c90b4..250d533 100644
+--- a/.devkit/design/HISTORY-FEWER-IMAGES.md
++++ b/.devkit/design/HISTORY-FEWER-IMAGES.md
+@@ -14,7 +14,7 @@ Video lịch sử ~62 phút đang có 835 cảnh (SCENE_MAX_SECONDS=6 cắt mọ
+ - AC-2 (đổi 6/12/2026 lúc build, chủ kênh chê zoom/rung nghiệp dư — bỏ xoay vòng push/pan; đổi tiếp ở review vòng 1: bỏ luôn "giữ pan", ép Ở ĐÚNG EDL không chỉ ở `splitLong`) Given một cảnh tranh dài bị `splitLong` chia thành nhiều phần (hoặc nhiều shot khác nhau cùng khoá `artCacheKey`, liền nhau), When dựng, Then MỌI phần dùng CÙNG camera "hold" đứng yên (không zoom/pan, kể cả khi đạo diễn chọn "push"/"pan" cho cảnh gốc hoặc Film Editor AI chọn riêng cho từng shot) VÀ chuyển cảnh GIỮA các phần cùng khoá bị ép cắt thẳng (không ink/smoke/dip_black) — ép lại ở `pipeline/history-art-cache.ts:lockStillArtGroups` trên chính `Edl` dùng để dựng (sau Film Editor, trước khi render), vì `styleOverrideFor` (scene-grade.ts) luôn lấy camera cảnh "art" từ EDL, không từ `shot.camera`.
+ - AC-3 Given prompt đạo diễn (`src/lib/story/storyboard.ts`), When sinh storyboard, Then cảnh "art" phủ 4–8 câu (~20–40 giây); cảnh map/terrain/card giữ quy tắc cũ (1–3 câu).
+ - AC-4 Given dựng xong, When log ⏱, Then in thêm số ảnh tranh DUY NHẤT của video (vd `tranh duy nhất: 142`).
+-- AC-5 Given ghi công CC BY (`artCredits`) và scene-store cache (`scene.json`), When dùng chung ảnh, Then ghi công vẫn đủ, không trùng lặp sai; cache nhiều lượt (HISTORY-MULTIPASS) vẫn hoạt động (file ảnh nằm trong `.render/history-<id>/` nên được cache cùng).
++- AC-5 Given ghi công CC BY (`artCredits`) và scene-store cache (`scene.json`), When dùng chung ảnh, Then ghi công vẫn đủ, không trùng lặp sai; cache nhiều lượt (HISTORY-MULTIPASS) vẫn hoạt động (file ảnh nằm trong `.render/history-<id>/` nên được cache cùng); cache theo khoá (AC-1, qua nhiều lượt/process) KHÔNG được làm mất cờ `transientFailure` khi Commons lỗi tạm thời — sidecar của `findArt` (Commons) và `drawArt` (AI) phải TÁCH RIÊNG theo nguồn (review vòng 2), không dùng chung một sidecar.
+ - Behavior giữ nguyên: kênh chuyện đời không đổi; thứ tự/thời lượng cảnh không đổi; chuỗi lùi cấp (tư liệu → AI vẽ → thẻ chữ) không đổi.
+ 
+ ## 2. Reuse
+@@ -47,10 +47,13 @@ Evidence: pipeline/history-scene-store.ts (module thuần tách khỏi history-r
+ 
+ - pipeline/history-art-cache.ts
+ - pipeline/history-art-cache.test.ts
+-- pipeline/history-art-sidecar.ts (thêm ở review vòng 1)
+-- pipeline/history-art-sidecar.test.ts (thêm ở review vòng 1)
++- pipeline/history-art-sidecar.ts (thêm ở review vòng 1; sửa tiếp ở vòng 2 — 2 sidecar riêng theo nguồn)
++- pipeline/history-art-sidecar.test.ts (thêm ở review vòng 1; sửa tiếp ở vòng 2)
+ - pipeline/history-render.ts
+ - pipeline/history-render.test.ts
++- pipeline/history-revision.ts (thêm ở review vòng 2 — wire `lockStillArt` cho vòng sửa QC lịch sử tự động)
++- pipeline/crew/revision.ts (thêm ở review vòng 2 — dep `lockStillArt`, áp lại sau mỗi `patchEdl`)
++- pipeline/crew/revision.test.ts (thêm ở review vòng 2)
+ - pipeline/history-scene-store.ts (chỉ sửa comment, không đổi logic)
+ - src/lib/crew/edl.ts (thêm ở review vòng 1 — export `CAMERA_ZOOM_HOLD`)
+ - src/lib/story/storyboard.ts
+@@ -59,8 +62,8 @@ Evidence: pipeline/history-scene-store.ts (module thuần tách khỏi history-r
+ File mới:
+ - pipeline/history-art-cache.ts — khoá nội dung tranh, memo theo khoá để nhiều cảnh dùng chung một ảnh, và (review vòng 1) `lockStillArtGroups` ép camera/chuyển cảnh Ở ĐÚNG EDL cho các phần render cùng một tranh; không gộp vào history-render.ts vì file đó đã sát ngưỡng 400 dòng và phần này phải test được không cần ffmpeg
+ - pipeline/history-art-cache.test.ts — test khoá, memo dùng chung/thử lại khi lỗi, `lockStillArtGroups` kiểm ở mức filter ffmpeg thật (`cameraFilter`); không gộp vào history-render.test.ts vì test theo module được test
+-- pipeline/history-art-sidecar.ts (review vòng 1, major C3) — đọc/ghi sidecar JSON tranh đã tìm/vẽ theo khoá, sống qua nhiều LƯỢT dựng (process khác nhau, `memoByKey` chỉ nhớ trong 1 process); không gộp vào history-art-cache.ts vì đây là phần CÓ I/O đĩa còn history-art-cache.ts là module thuần (test không cần fs thật); không gộp vào history-scene-store.ts vì khác đối tượng cache (scene.json theo CẢNH, art.json theo KHOÁ NỘI DUNG — khác vòng đời: nhiều cảnh trỏ chung một art.json)
+-- pipeline/history-art-sidecar.test.ts — test đọc/ghi/hỏng/thiếu file bằng thư mục tmp thật; không gộp vào history-art-cache.test.ts vì khác module được test
++- pipeline/history-art-sidecar.ts (review vòng 1, major C3; vòng 2 tách 2 sidecar `art-found.json`/`art-drawn.json` theo nguồn — major mới: dùng chung 1 sidecar làm mất cờ transientFailure khi Commons lỗi tạm) — đọc/ghi sidecar JSON tranh đã tìm/vẽ theo khoá + NGUỒN, sống qua nhiều LƯỢT dựng (process khác nhau, `memoByKey` chỉ nhớ trong 1 process); không gộp vào history-art-cache.ts vì đây là phần CÓ I/O đĩa còn history-art-cache.ts là module thuần (test không cần fs thật); không gộp vào history-scene-store.ts vì khác đối tượng cache (scene.json theo CẢNH, art-*.json theo KHOÁ NỘI DUNG — khác vòng đời: nhiều cảnh trỏ chung một sidecar)
++- pipeline/history-art-sidecar.test.ts — test đọc/ghi/hỏng/thiếu file bằng thư mục tmp thật + (vòng 2) hai sidecar độc lập không lộ sang nhau; không gộp vào history-art-cache.test.ts vì khác module được test
+ - .devkit/design/HISTORY-FEWER-IMAGES.md — design brief của task này; không gộp vào file nào vì mỗi task một brief
+ - .devkit/reports/history-fewer-images.md — báo cáo build (file đã sửa, test/clean-scan, ước lượng số ảnh, việc còn nợ) — review vòng 1 bổ sung diff + mục sửa vòng 1; không gộp vào brief vì brief là hợp đồng trước khi code, báo cáo là bằng chứng sau khi code
+ 
+diff --git a/pipeline/crew/revision.test.ts b/pipeline/crew/revision.test.ts
+index a2adb61..9bb21b7 100644
+--- a/pipeline/crew/revision.test.ts
++++ b/pipeline/crew/revision.test.ts
+@@ -89,7 +89,7 @@ describe("runQcAndRevise", () => {
+   it("vòng 0 điểm 70 (revise) → patch + rerender đúng shot → vòng 1 điểm 92 → publish, rounds 1", async () => {
+     const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá" };
+     const brokenIssue = issue(52, 58);
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
+       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(92) : verdict(70, [brokenIssue]))),
+       patchEdl: vi.fn(async (o) => {
+@@ -113,11 +113,36 @@ describe("runQcAndRevise", () => {
+     expect(started.filter((s) => s.role === "film-editor").map((s) => s.attempt)).toEqual([1]);
+   });
+ 
++  it("review vòng 2 minor-2: patchEdl vá xong → deps.lockStillArt ÁP LẠI trên EDL đã vá TRƯỚC khi rerender (patchEdl không biết chính sách máy quay cảnh tranh, có thể đặt lại push_in/pan_right)", async () => {
++    const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá (có thể lại push_in cho cảnh tranh)" };
++    const lockedEdl: Edl = { ...patchedEdl, notes: "vá, đã ép lại camera đứng yên" };
++    const brokenIssue = issue(52, 58);
++    const lockStillArt = vi.fn((edl: Edl) => {
++      expect(edl).toBe(patchedEdl); // áp lên ĐÚNG edl patchEdl vừa trả, không phải edl vòng trước
++      return lockedEdl;
++    });
++    const deps: RunQcAndReviseDeps = {
++      lockStillArt,
++      machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
++      reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(92) : verdict(70, [brokenIssue]))),
++      patchEdl: vi.fn(async () => ({ edl: patchedEdl, failed: false })),
++    };
++    const rerender = vi.fn(async (_shotIds: string[], edl: Edl) => {
++      expect(edl).toBe(lockedEdl); // rerender phải dùng bản ĐÃ ÉP LẠI, không phải bản patchEdl gốc
++      return "v1.mp4";
++    });
++
++    await runQcAndRevise(baseInput({ deps, rerender }));
++
++    expect(lockStillArt).toHaveBeenCalledTimes(1);
++    expect(rerender).toHaveBeenCalledTimes(1);
++  });
++
+   it.each([false, true])("một cửa sổ thiếu chuẩn nhịp dựng dù điểm toàn phim cao, có lỗi định vị: %s", async (located) => {
+     const pacingIssue = issue(52, 58, { severity: "minor", criterion: "pacing" });
+     const weakWindow = verdict(100, located ? [pacingIssue] : []);
+     weakWindow.scores.pacing = 65;
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(100)),
+       reviewWindow: vi.fn(async (window, file) => window.from === 0 && file === "v0.mp4" ? weakWindow : verdict(100)),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -140,7 +165,7 @@ describe("runQcAndRevise", () => {
+ 
+   it("trả lỗi QC máy về đúng cảnh dù AI chấm cao, rồi giữ bản đã sửa", async () => {
+     const frozen = issue(52, 55, { criterion: "technical", note: "Khựng hình", suggestion: "Dựng lại chuyển động" });
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => file === "v0.mp4"
+         ? { pass: false, technicalScore: 95, problems: [{ kind: "freeze" as const, note: frozen.note, issue: frozen }] }
+         : machine(91)),
+@@ -154,7 +179,7 @@ describe("runQcAndRevise", () => {
+   });
+ 
+   it("giữ bản đạt thay cho bản điểm cao hơn nhưng còn lỗi dựng nghiêm trọng", async () => {
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(99)),
+       reviewWindow: vi.fn(async (_window, file) => file === "v0.mp4" ? verdict(99, [issue(52, 58)]) : verdict(91)),
+       patchEdl: vi.fn(async ({ edl }) => ({ edl, failed: false })),
+@@ -164,7 +189,7 @@ describe("runQcAndRevise", () => {
+   });
+ 
+   it("dừng và trả việc khi editor không tạo được bản sửa", async () => {
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(95)),
+       reviewWindow: vi.fn(async () => verdict(95, [issue(52, 58)])),
+       patchEdl: vi.fn(async ({ edl }) => ({ edl, failed: true })),
+@@ -180,7 +205,7 @@ describe("runQcAndRevise", () => {
+     const brokenIssue = issue(52, 58);
+     const scoreByFile: Record<string, number> = { "v0.mp4": 70, "v1.mp4": 65, "v2.mp4": 68 };
+     const nextFile: Record<string, string> = { "v0.mp4": "v1.mp4", "v1.mp4": "v2.mp4" };
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(scoreByFile[file])),
+       reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], [brokenIssue])),
+       patchEdl: vi.fn(async (o) => ({ edl: { ...o.edl, notes: `vá-${o.shots.length}` }, failed: false })),
+@@ -206,7 +231,7 @@ describe("runQcAndRevise", () => {
+     const brokenIssue = issue(52, 58, { shotIds: ["sA"] });
+     const scoreOf = (window: { from: number }, file: string) => (window.from === 0 ? (file === "v1.mp4" ? 92 : 70) : 70);
+     const reviewWindow = vi.fn(async (window: { from: number; to: number }, file: string) => verdict(scoreOf(window, file), window.from === 0 && file === "v0.mp4" ? [brokenIssue] : []));
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
+       reviewWindow,
+       patchEdl: vi.fn(async (o) => ({ edl: { ...o.edl, notes: "vá" }, failed: false })),
+@@ -228,7 +253,7 @@ describe("runQcAndRevise", () => {
+     const reviewWindow = vi.fn(async (window: { from: number; to: number }, file: string) =>
+       verdict(scoreOf(window, file), window.from === 0 && file === "v0.mp4" ? [afterColdOpenIssue] : []),
+     );
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 92 : 70)),
+       reviewWindow,
+       patchEdl: vi.fn(async (o) => {
+@@ -254,7 +279,7 @@ describe("runQcAndRevise", () => {
+     // Lỗi ở giây 5 CỦA FILE (bên trong cold open) — nếu trừ thẳng openSeconds sẽ ra giây -15 (vô nghĩa) hoặc
+     // nếu không xử lý gì sẽ khớp nhầm sang shotX (narration giây 5 nằm trong shotX [0,10)) — PHẢI gắn vào shotY.
+     const insideColdOpenIssue = issue(5, 8);
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(70)),
+       reviewWindow: vi.fn(async () => verdict(70, [insideColdOpenIssue])),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -272,7 +297,7 @@ describe("runQcAndRevise", () => {
+ 
+   it("lỗi visualMatch trên shot → gọi redraw đúng shot kèm ghi chú lỗi, trước khi patchEdl/rerender", async () => {
+     const brokenIssue = issue(52, 58, { note: "tranh sai trang phục" });
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 95 : 70)),
+       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(70, [brokenIssue]))),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -288,7 +313,7 @@ describe("runQcAndRevise", () => {
+ 
+   it("vòng revise mà không định vị được shot nào (issue không khớp shot nào) → dừng vòng sửa NGAY, decision held (KHÔNG leak revise), không gọi rerender", async () => {
+     const unlocatableIssue = issue(9999, 10000); // ngoài mọi shot của video
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(70)),
+       reviewWindow: vi.fn(async () => verdict(70, [unlocatableIssue])),
+       patchEdl: vi.fn(),
+@@ -304,7 +329,7 @@ describe("runQcAndRevise", () => {
+   });
+ 
+   it("QC máy trượt (silence) ở mọi vòng, không có lỗi AI định vị được shot → giữ nguyên bản đầu, decision held (không leak revise), giữ lỗi QC máy trong machineProblems", async () => {
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(70, false)),
+       reviewWindow: vi.fn(async () => verdict(95)),
+       patchEdl: vi.fn(),
+@@ -316,7 +341,7 @@ describe("runQcAndRevise", () => {
+   });
+ 
+   it("dùng ngưỡng tuỳ biến (thresholds) truyền vào decide", async () => {
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(85)),
+       reviewWindow: vi.fn(async () => verdict(85)),
+       patchEdl: vi.fn(),
+@@ -329,7 +354,7 @@ describe("runQcAndRevise", () => {
+     // Vòng 0: QC máy ĐẠT, điểm AI 65 (revise) → vá, dựng lại. Vòng 1: QC máy TRƯỢT nhưng điểm AI cao hơn (95)
+     // — không được chọn vòng 1 làm bản tốt nhất chỉ vì điểm AI cao hơn; QC máy là lớp chặn cứng (spec §8.1).
+     const brokenIssue = issue(52, 58);
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 100 : 65, file !== "v1.mp4")),
+       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(65, [brokenIssue]))),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -348,7 +373,7 @@ describe("runQcAndRevise", () => {
+     // khớp bản ĐANG GIỮ (vòng 0, "light_fix" — chưa phải trạng thái dừng → `held`), không phải "reject" của
+     // vòng 1 (file đã bị loại, không phải bản đang cất).
+     const brokenIssue = issue(52, 58);
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 20 : 85)),
+       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(20) : verdict(85, [brokenIssue]))),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -369,7 +394,7 @@ describe("runQcAndRevise", () => {
+     // "v0.mp4" (gốc) dù cũng bị vượt qua (60 < 75) KHÔNG được đưa cho `discardRound` (không do `rerender` tạo).
+     const scoreByFile: Record<string, number> = { "v0.mp4": 60, "v1.mp4": 75, "v2.mp4": 95 };
+     const nextFile: Record<string, string> = { "v0.mp4": "v1.mp4", "v1.mp4": "v2.mp4" };
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(100)),
+       reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], file !== "v2.mp4" ? [brokenIssue] : [])),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -392,7 +417,7 @@ describe("runQcAndRevise", () => {
+   it("disk — vòng CUỐI điểm thấp hơn bị loại ngay, vòng trước (đang giữ) không bị xoá", async () => {
+     const brokenIssue = issue(52, 58);
+     const scoreByFile: Record<string, number> = { "v0.mp4": 70, "v1.mp4": 30 };
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(scoreByFile[file])),
+       reviewWindow: vi.fn(async (_w, file) => verdict(scoreByFile[file], [brokenIssue])),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -412,7 +437,7 @@ describe("runQcAndRevise", () => {
+   it("vòng sửa ghi crew_jobs film-editor CHỈ với EDL đã vá (shot/lời kể Analyst đọc ở vai director, Task 14 — không gộp vào đây, video dài dễ vượt capOutput 200 KB cắt mất EDL)", async () => {
+     const brokenIssue = issue(52, 58);
+     const patchedEdl: Edl = { ...defaultEdl([SHOT_A], "lich-su"), notes: "vá" };
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async ({ file }) => machine(file === "v1.mp4" ? 95 : 70)),
+       reviewWindow: vi.fn(async (_w, file) => (file === "v1.mp4" ? verdict(95) : verdict(70, [brokenIssue]))),
+       patchEdl: vi.fn(async () => ({ edl: patchedEdl, failed: false })),
+@@ -436,7 +461,7 @@ describe("runQcAndRevise", () => {
+ 
+   it("lỗi ném giữa vòng sửa (rerender hỏng) → KHÔNG mất video, giữ bản tốt nhất đã có, decision held, ghi film-editor/qc job tương ứng", async () => {
+     const brokenIssue = issue(52, 58);
+-    const deps: RunQcAndReviseDeps = {
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl,
+       machineQc: vi.fn(async () => machine(70)),
+       reviewWindow: vi.fn(async () => verdict(70, [brokenIssue])),
+       patchEdl: vi.fn(async (o) => ({ edl: o.edl, failed: false })),
+@@ -458,7 +483,7 @@ describe("runQcAndRevise", () => {
+ 
+   it("lỗi ném ngay vòng 0 (machineQc hỏng) → vẫn trả về bản vòng 0 (chưa qua QC), decision held, ghi qc job fail, giữ lại lý do lỗi", async () => {
+     const boom = new Error("ffmpeg đo thời lượng hỏng");
+-    const deps: RunQcAndReviseDeps = { machineQc: vi.fn(async () => { throw boom; }), reviewWindow: vi.fn(), patchEdl: vi.fn() };
++    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: vi.fn(async () => { throw boom; }), reviewWindow: vi.fn(), patchEdl: vi.fn() };
+     const qcHandle = { done: vi.fn(async () => {}), returned: vi.fn(async () => {}), fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) };
+     const recorder = { start: vi.fn(async () => qcHandle) } as unknown as CrewRecorder;
+ 
+diff --git a/pipeline/crew/revision.ts b/pipeline/crew/revision.ts
+index abdd412..3781a7f 100644
+--- a/pipeline/crew/revision.ts
++++ b/pipeline/crew/revision.ts
+@@ -48,6 +48,11 @@ export type RunQcAndReviseDeps = {
+   /** Chấm MỘT cửa sổ bằng QC AI trên file hiện tại; lỗi/hết quota phải tự bắt ở đây hoặc để `runQcAndRevise` bắt và tính là "skipped". */
+   reviewWindow: (window: QcWindow, file: string, context: string) => Promise<QcWindowVerdict>;
+   patchEdl: (input: PatchEdlInput) => Promise<PatchEdlResult>;
++  /** Ép lại chính sách máy quay cảnh tranh (review vòng 2 HISTORY-FEWER-IMAGES AC-2 — `lockStillArtGroups`,
++   * history-art-cache.ts) trên `Edl` Film Editor VỪA VÁ, TRƯỚC khi dựng lại — `patchEdl` không biết chính sách
++   * này nên có thể đặt lại push_in/pan_right cho một phần trong nhóm cùng tranh. Kênh chuyện đời (không có
++   * khoá nội dung tranh) hoặc bên gọi chưa cần chính sách này để nguyên mặc định (giữ `edl` như cũ). */
++  lockStillArt: (edl: Edl) => Edl;
+ };
+ 
+ /** Đoạn mở đầu trailer (cold open, chỉ kênh lịch sử) đứng TRƯỚC narration trong `file` — trailer dựng lại từ
+@@ -257,7 +262,7 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
+   }
+ }
+ 
+-const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: defaultReviewWindow, patchEdl: defaultPatchEdl };
++const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: defaultReviewWindow, patchEdl: defaultPatchEdl, lockStillArt: (edl) => edl };
+ 
+ /** Đầu vào một vòng QC (`qcRound`) — ảnh của trạng thái vòng sửa tại thời điểm chấm, không phải vòng sửa trọn vẹn. */
+ type QcRoundInput = {
+@@ -491,7 +496,9 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
+         break;
+       }
+       await filmEditorJob.done({ summary: `Vá ${affectedIds.length} shot`, output: patched.edl });
+-      edl = patched.edl;
++      // Review vòng 2 AC-2: patchEdl không biết chính sách máy quay cảnh tranh — ép lại TRƯỚC khi dựng lại
++      // (`rerender`), không chỉ log `patched.edl` gốc, để phần Film Editor vừa vá không lộ zoom/pan ra pixel.
++      edl = deps.lockStillArt(patched.edl);
+       file = await o.rerender(affectedIds, edl);
+     } catch (e) {
+       errorReason = e instanceof Error ? e.message : String(e);
+diff --git a/pipeline/history-art-cache.ts b/pipeline/history-art-cache.ts
+index 46a34a2..c89a19c 100644
+--- a/pipeline/history-art-cache.ts
++++ b/pipeline/history-art-cache.ts
+@@ -80,8 +80,11 @@ export type LockStillArtGroupsInput = { edl: Edl; shots: readonly Shot[] };
+  * (AI chọn push_in/pan_right độc lập cho từng shot), KHÔNG từ `shot.camera` — nên ép máy quay ở `splitLong`
+  * (storyboard.ts) chỉ có hiệu lực khi EDL AI hỏng, không chặn được AI cho phần 2/3 của một tranh 20–40s zoom/
+  * lia riêng. Phải ép lại Ở ĐÚNG `Edl` (sau khi Film Editor chạy, trước khi dựng) mới chắc chắn có hiệu lực.
+- * Phần ĐẦU của mỗi nhóm giữ máy quay/chuyển cảnh AI đã chọn (cách VÀO một tranh mới không đổi); chỉ các phần
+- * SAU cùng khoá mới bị ép — camera đứng yên và chuyển cảnh GIỮA chúng cắt thẳng, không ink/smoke/dip_black.
++ * MỌI shot trong một nhóm (kể cả phần ĐẦU) đều bị ép camera đứng yên — một tranh đứng 20–40s mà có dù chỉ MỘT
++ * phần zoom/lia khác vẫn nhìn giật. Riêng CHUYỂN CẢNH: chỉ chuyển cảnh GIỮA các phần cùng khoá (phần SAU, nối
++ * tiếp phần trước CÙNG khoá) bị ép cắt thẳng; chuyển cảnh VÀO phần đầu của nhóm (từ shot khác khoá/không phải
++ * "art" đứng trước) giữ nguyên AI chọn — review vòng 2 minor-1: TSDoc bản trước nói sai là "phần đầu giữ
++ * camera AI", code luôn ép hold cho mọi phần, chỉ transitionIn của phần đầu là được giữ.
+  */
+ export function lockStillArtGroups({ edl, shots }: LockStillArtGroupsInput): Edl {
+   const shotsPatched = edl.shots.map((edlShot, index) => {
+diff --git a/pipeline/history-art-sidecar.test.ts b/pipeline/history-art-sidecar.test.ts
+index 8609331..381c778 100644
+--- a/pipeline/history-art-sidecar.test.ts
++++ b/pipeline/history-art-sidecar.test.ts
+@@ -10,36 +10,48 @@ const image = (o: Partial<ArtImage> & { file: string }): ArtImage => ({ title: "
+ describe("readArtCache/writeArtCache — sidecar tranh theo khoá qua các LƯỢT dựng (review vòng 1 C3)", () => {
+   it("chưa có sidecar nào (lượt đầu) → null", async () => {
+     const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-"));
+-    expect(await readArtCache(dir)).toBeNull();
++    expect(await readArtCache(dir, "found")).toBeNull();
+   });
+ 
+   it("ghi rồi đọc lại đúng ảnh đã cất, kể cả danh sách rỗng (Commons tra xong thật không có)", async () => {
+     const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-"));
+     const file = path.join(dir, "art-ai.jpg");
+     await writeFile(file, "x");
+-    await writeArtCache(dir, [image({ file })]);
+-    expect(await readArtCache(dir)).toEqual([image({ file })]);
++    await writeArtCache(dir, "drawn", [image({ file })]);
++    expect(await readArtCache(dir, "drawn")).toEqual([image({ file })]);
+ 
+     const emptyDir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-empty-"));
+-    await writeArtCache(emptyDir, []);
+-    expect(await readArtCache(emptyDir)).toEqual([]);
++    await writeArtCache(emptyDir, "found", []);
++    expect(await readArtCache(emptyDir, "found")).toEqual([]);
+   });
+ 
+   it("sidecar trỏ tới file ảnh ĐÃ BỊ XOÁ → coi như chưa có (null), không ghi công ảnh không còn tồn tại", async () => {
+     const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-missing-"));
+-    await writeArtCache(dir, [image({ file: path.join(dir, "khong-ton-tai.jpg") })]);
+-    expect(await readArtCache(dir)).toBeNull();
++    await writeArtCache(dir, "drawn", [image({ file: path.join(dir, "khong-ton-tai.jpg") })]);
++    expect(await readArtCache(dir, "drawn")).toBeNull();
+   });
+ 
+   it("sidecar JSON hỏng (không parse được) → null, không ném lỗi giết lượt dựng", async () => {
+     const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-broken-"));
+-    await writeFile(path.join(dir, "art.json"), "{không phải json");
+-    expect(await readArtCache(dir)).toBeNull();
++    await writeFile(path.join(dir, "art-found.json"), "{không phải json");
++    expect(await readArtCache(dir, "found")).toBeNull();
+   });
+ 
+   it("sidecar thiếu field hợp lệ (vd images không phải mảng ArtImage) → null", async () => {
+     const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-shape-"));
+-    await writeFile(path.join(dir, "art.json"), JSON.stringify({ images: [{ file: "a.jpg" }] }));
+-    expect(await readArtCache(dir)).toBeNull();
++    await writeFile(path.join(dir, "art-drawn.json"), JSON.stringify({ images: [{ file: "a.jpg" }] }));
++    expect(await readArtCache(dir, "drawn")).toBeNull();
++  });
++
++  it("review vòng 2: 'found' và 'drawn' là hai sidecar ĐỘC LẬP — ghi một bên không lộ sang bên kia (Commons lỗi tạm thời không được đọc nhầm ảnh AI đã vẽ thay)", async () => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), "art-sidecar-isolated-"));
++    const drawnFile = path.join(dir, "art-ai.jpg");
++    await writeFile(drawnFile, "x");
++    await writeArtCache(dir, "drawn", [image({ file: drawnFile, synthetic: true, title: "Minh họa", url: "" })]);
++
++    // "drawn" đã có ảnh AI, nhưng "found" (Commons) CHƯA từng ghi gì cho khoá này — vẫn phải là null (chưa tra),
++    // KHÔNG được trả nhầm ảnh AI của "drawn" như thể Commons đã tìm được.
++    expect(await readArtCache(dir, "found")).toBeNull();
++    expect(await readArtCache(dir, "drawn")).toEqual([image({ file: drawnFile, synthetic: true, title: "Minh họa", url: "" })]);
+   });
+ });
+diff --git a/pipeline/history-art-sidecar.ts b/pipeline/history-art-sidecar.ts
+index 09b29a4..d3f8a7d 100644
+--- a/pipeline/history-art-sidecar.ts
++++ b/pipeline/history-art-sidecar.ts
+@@ -6,13 +6,23 @@
+ // gọi lại findArt/drawArt cho khoá đó, vẽ/tìm ảnh MỚI đè lên file cũ — ảnh đổi giữa chừng trong cùng một cảnh,
+ // scene.json cũ hết khớp file. Tách khỏi `history-render.ts` vì đây là phần đọc/ghi đĩa, cùng vai với
+ // `history-scene-store.ts` (test được bằng thư mục tmp, không cần ffmpeg/Commons/Codex thật).
++//
++// Review vòng 2: MỖI NGUỒN một sidecar riêng (`art-found.json`/`art-drawn.json`), KHÔNG dùng chung một
++// `art.json` — Commons lỗi tạm thời (findArt ném) không ghi sidecar "found", nhưng drawArt (AI vẽ thay) vẫn
++// ghi sidecar "drawn". Nếu hai nguồn dùng CHUNG một sidecar, cảnh/lượt SAU cùng khoá gọi `findArt` sẽ đọc
++// TRÚNG ảnh AI đã ghi (do `drawArt` cất) và trả về NHƯ THỂ Commons tìm được (không ném) → mất cờ
++// `transientFailure`, cảnh bị cất VĨNH VIỄN với ảnh AI, Commons không bao giờ được thử lại nữa — phá hợp đồng
++// HISTORY-MULTIPASS (round 3, lớp lỗi video #10000).
+ import { readFile, stat, writeFile } from "node:fs/promises";
+ import path from "node:path";
+ import type { ArtImage } from "./scene-art";
+ 
+-const SIDECAR_FILE = "art.json";
++/** Nguồn sinh ra tranh — mỗi nguồn một sidecar riêng, đọc/ghi độc lập (xem đầu file). */
++export type ArtCacheSource = "found" | "drawn";
+ 
+-/** Hình dạng sidecar ghi xuống đĩa cho MỘT khoá nội dung tranh — `images` rỗng là kết quả HỢP LỆ (Commons tra xong, thật không có). */
++const SIDECAR_FILE: Record<ArtCacheSource, string> = { found: "art-found.json", drawn: "art-drawn.json" };
++
++/** Hình dạng sidecar ghi xuống đĩa cho MỘT khoá nội dung tranh + MỘT nguồn — `images` rỗng là kết quả HỢP LỆ (Commons tra xong, thật không có). */
+ type ArtCacheSidecar = { images: ArtImage[] };
+ 
+ /** Có đủ field hợp lệ để là `ArtImage` không — dữ liệu từ đĩa, không được tin mù (cùng nguyên tắc `history-scene-store.ts`). */
+@@ -30,19 +40,20 @@ function isArtCacheSidecar(value: unknown): value is ArtCacheSidecar {
+   return Array.isArray(v.images) && v.images.every(isArtImage);
+ }
+ 
+-/** Đường dẫn sidecar của một khoá, trong chính thư mục ảnh (`<dir video>/art/<khoá>/art.json`) của khoá đó. */
+-function sidecarPath(artDir: string): string {
+-  return path.join(artDir, SIDECAR_FILE);
++/** Đường dẫn sidecar của một khoá + một nguồn, trong chính thư mục ảnh (`<dir video>/art/<khoá>/`) của khoá đó. */
++function sidecarPath(artDir: string, source: ArtCacheSource): string {
++  return path.join(artDir, SIDECAR_FILE[source]);
+ }
+ 
+ /**
+- * Tranh đã tìm/vẽ ở LƯỢT TRƯỚC cho khoá này (thư mục `artDir`), đọc lại được không: sidecar hợp lệ VÀ mọi
+- * file ảnh nó trỏ tới còn tồn tại trên đĩa (file bị dọn/hỏng thì coi như chưa có, tìm/vẽ lại thật — không ghi
+- * công một ảnh không còn tồn tại, cùng nguyên tắc `readSceneResult`, history-scene-store.ts). JSON thiếu/hỏng
+- * → `null`, KHÔNG ném (một sidecar hỏng không được quyền giết lượt dựng).
++ * Tranh đã tìm/vẽ ở LƯỢT TRƯỚC cho khoá + nguồn này (thư mục `artDir`), đọc lại được không: sidecar hợp lệ VÀ
++ * mọi file ảnh nó trỏ tới còn tồn tại trên đĩa (file bị dọn/hỏng thì coi như chưa có, tìm/vẽ lại thật — không
++ * ghi công một ảnh không còn tồn tại, cùng nguyên tắc `readSceneResult`, history-scene-store.ts). JSON thiếu/
++ * hỏng → `null`, KHÔNG ném (một sidecar hỏng không được quyền giết lượt dựng). CHỈ đọc sidecar của ĐÚNG
++ * `source` được truyền — `findArtCache`/`drawArtCache` không bao giờ lẫn kết quả của nhau (xem đầu file).
+  */
+-export async function readArtCache(artDir: string): Promise<ArtImage[] | null> {
+-  const raw = await readFile(sidecarPath(artDir), "utf8").catch(() => null);
++export async function readArtCache(artDir: string, source: ArtCacheSource): Promise<ArtImage[] | null> {
++  const raw = await readFile(sidecarPath(artDir, source), "utf8").catch(() => null);
+   if (raw == null) return null;
+   let parsed: unknown;
+   try {
+@@ -56,11 +67,12 @@ export async function readArtCache(artDir: string): Promise<ArtImage[] | null> {
+ }
+ 
+ /**
+- * Cất lại tranh đã tìm/vẽ cho khoá này — đọc lại bằng `readArtCache` ở lượt dựng SAU (process khác). Bên gọi
+- * (`realRenderers`, history-render.ts) chỉ gọi hàm này SAU KHI tìm/vẽ xong THẬT (không lỗi) — lỗi tạm thời
+- * (Commons/AI sập) ném trước khi tới đây nên sidecar không bị ghi, lượt sau vẫn tìm/vẽ lại thật.
++ * Cất lại tranh đã tìm/vẽ cho khoá + nguồn này — đọc lại bằng `readArtCache` (CÙNG `source`) ở lượt dựng SAU
++ * (process khác). Bên gọi (`realRenderers`, history-render.ts) chỉ gọi hàm này SAU KHI tìm/vẽ xong THẬT
++ * (không lỗi) — lỗi tạm thời (Commons/AI sập) ném trước khi tới đây nên sidecar không bị ghi, lượt sau vẫn
++ * tìm/vẽ lại thật.
+  */
+-export async function writeArtCache(artDir: string, images: ArtImage[]): Promise<void> {
++export async function writeArtCache(artDir: string, source: ArtCacheSource, images: ArtImage[]): Promise<void> {
+   const sidecar: ArtCacheSidecar = { images };
+-  await writeFile(sidecarPath(artDir), JSON.stringify(sidecar));
++  await writeFile(sidecarPath(artDir, source), JSON.stringify(sidecar));
+ }
+diff --git a/pipeline/history-render.test.ts b/pipeline/history-render.test.ts
+index f669957..4e4f248 100644
+--- a/pipeline/history-render.test.ts
++++ b/pipeline/history-render.test.ts
+@@ -275,6 +275,40 @@ describe("AC-1 (HISTORY-FEWER-IMAGES): realRenderers dùng chung ảnh theo nộ
+     expect(imageRound2).toEqual(imageRound1);
+     expect(mockedDrawImage).toHaveBeenCalledTimes(1); // KHÔNG vẽ lại — đọc sidecar, không đè file ảnh cũ
+   });
++
++  it("review vòng 2 (major): Commons lỗi tạm thời (findArt ném) rồi AI vẽ thay (drawArt ghi sidecar riêng) → lượt SAU cùng khoá, process MỚI, findArt vẫn GỌI LẠI pickArtwork (không đọc nhầm ảnh AI) và cảnh vẫn transientFailure=true", async () => {
++    vi.mocked(mockedPickArtwork).mockClear();
++    vi.mocked(mockedDrawImage).mockClear();
++    const { dir } = await setup();
++    const sceneDir1 = path.join(dir, "scene-000");
++    await mkdir(sceneDir1, { recursive: true });
++    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
++    const places = new Map<string, { lat: number; lon: number }>();
++
++    // Cảnh 1 (lượt 1): Commons lỗi tạm thời (503) → findArt ném, KHÔNG ghi sidecar "found"; AI vẽ thay, ghi sidecar "drawn".
++    vi.mocked(mockedPickArtwork).mockRejectedValueOnce(new Error("Commons 503"));
++    const { recorder: recorder1 } = fakeRecorder();
++    const renderers1 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder1, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
++    const used1 = await pickSceneRenderer({ shot: a, places, dir: sceneDir1, out: path.join(sceneDir1, "scene.mp4"), renderers: renderers1 });
++    expect(used1.transientFailure).toBe(true); // Commons lỗi tạm thời → cảnh KHÔNG được cất vĩnh viễn (artFor, history-scene.ts)
++    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
++
++    // Cảnh 2 (lượt SAU, process MỚI — realRenderers mới, cùng dir video, cùng khoá): Commons vẫn lỗi tạm thời.
++    // Trước sửa (sidecar chung): findArt sẽ đọc TRÚNG ảnh AI cảnh 1 vừa ghi, trả về như Commons đã tìm được,
++    // KHÔNG ném → transientFailure sai thành false, scene.json cất vĩnh viễn ảnh AI, Commons không bao giờ thử lại.
++    vi.mocked(mockedPickArtwork).mockClear();
++    vi.mocked(mockedPickArtwork).mockRejectedValueOnce(new Error("Commons 503"));
++    const sceneDir2 = path.join(dir, "scene-001");
++    await mkdir(sceneDir2, { recursive: true });
++    const { recorder: recorder2 } = fakeRecorder();
++    const renderers2 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder2, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
++    const used2 = await pickSceneRenderer({ shot: a, places, dir: sceneDir2, out: path.join(sceneDir2, "scene.mp4"), renderers: renderers2 });
++
++    expect(mockedPickArtwork).toHaveBeenCalledTimes(1); // findArt THẬT SỰ được gọi lại, không đọc nhầm sidecar "drawn"
++    expect(used2.transientFailure).toBe(true); // cờ transient vẫn đúng — Commons vẫn chưa được tra thành công
++    expect(used2.images[0]?.file).toBe(used1.images[0]?.file); // vẫn dùng chung ảnh AI (AC-1), không vẽ lại lần 2
++    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
++  });
+ });
+ 
+ describe("kiểm tra video trước khi đăng", () => {
+diff --git a/pipeline/history-render.ts b/pipeline/history-render.ts
+index d2ee42d..f3cb0c3 100644
+--- a/pipeline/history-render.ts
++++ b/pipeline/history-render.ts
+@@ -167,21 +167,26 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
+   // khoá chạy song song trong `pool` (history-render.ts) chờ chung một lần gọi; lỗi thì xoá khoá để cảnh khác
+   // hoặc lượt dựng kế tiếp thử lại thật. `readArtCache`/`writeArtCache` (review vòng 1, C3): `memoByKey` chỉ
+   // nhớ trong MỘT process — lượt multipass khác process phải đọc lại sidecar trên đĩa trước khi tìm/vẽ, kẻo
+-  // vẽ/tìm ảnh MỚI đè lên file cũ mà cảnh đã dựng ở lượt trước (cùng khoá) đang dùng.
++  // vẽ/tìm ảnh MỚI đè lên file cũ mà cảnh đã dựng ở lượt trước (cùng khoá) đang dùng. Review vòng 2: findArt
++  // dùng sidecar "found", drawArt dùng sidecar "drawn" — TÁCH RIÊNG, không dùng chung một sidecar: nếu dùng
++  // chung, lúc Commons lỗi tạm thời (findArt ném, không ghi) rồi AI vẽ thay (drawArt ghi), lần `findArt` SAU
++  // cùng khoá sẽ đọc TRÚNG ảnh AI đó và trả về NHƯ THỂ Commons tìm được (không ném nữa) → mất cờ
++  // `transientFailure`, cảnh bị cất vĩnh viễn với ảnh AI, Commons không bao giờ được thử lại (phá hợp đồng
++  // HISTORY-MULTIPASS round 3).
+   const artDirFor = (key: string) => path.join(setup.dir, "art", key);
+   const findArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+     const dir = artDirFor(key);
+     await mkdir(dir, { recursive: true });
+-    const cached = await readArtCache(dir);
++    const cached = await readArtCache(dir, "found");
+     if (cached) return cached;
+     const images = await pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 });
+-    await writeArtCache(dir, images);
++    await writeArtCache(dir, "found", images);
+     return images;
+   });
+   const drawArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+     const dir = artDirFor(key);
+     await mkdir(dir, { recursive: true });
+-    const cached = await readArtCache(dir);
++    const cached = await readArtCache(dir, "drawn");
+     if (cached?.[0]) return cached[0];
+     const { drawImage } = await import("./images");
+     const file = path.join(dir, "art-ai.jpg");
+@@ -189,7 +194,7 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
+     // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
+     const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
+     const image: ArtImage = { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
+-    await writeArtCache(dir, [image]);
++    await writeArtCache(dir, "drawn", [image]);
+     return image;
+   });
+   return {
+diff --git a/pipeline/history-revision.ts b/pipeline/history-revision.ts
+index 86d97dd..9d84502 100644
+--- a/pipeline/history-revision.ts
++++ b/pipeline/history-revision.ts
+@@ -20,6 +20,7 @@ import type { Shot } from "@/lib/story/storyboard";
+ import { runUrl, type CrewJobCtx, type CrewRecorder } from "./crew";
+ import { qcCoverageWarning, qcDecisionStatus, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
+ import { runQcAndRevise, videoQcFromRevision, type RedrawFn, type RerenderFn } from "./crew/revision";
++import { lockStillArtGroups } from "./history-art-cache";
+ import { dedupeArtImages } from "./history-meta";
+ import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
+ import { snapshotHistoryInput, type HistoryRendererContext } from "./manual-history-input";
+@@ -301,7 +302,11 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
+       discardRound,
+       redraw: makeHistoryRedraw({ dir, shots, directorShots, renderers, redrawnArt }),
+       recorder,
+-      deps: { machineQc: (input) => machineQc({ ...input, images }) },
++      // Review vòng 2 AC-2: patchEdl (Film Editor AI) có thể đặt lại push_in/pan_right cho một phần trong
++      // nhóm cùng tranh — `shots` ở đây là Shot[] RENDER THỜI GIAN THỰC (có artQuery/artPrompt), đúng thứ
++      // `lockStillArtGroups` cần, khác `directorShots` (DirectorShot[] truyền cho `runQcAndRevise`, không có
++      // artQuery/artPrompt).
++      deps: { machineQc: (input) => machineQc({ ...input, images }), lockStillArt: (edl) => lockStillArtGroups({ edl, shots }) },
+     });
+ 
+     const measured = await duration(revision.file);

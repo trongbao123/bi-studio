@@ -80,8 +80,11 @@ export type LockStillArtGroupsInput = { edl: Edl; shots: readonly Shot[] };
  * (AI chọn push_in/pan_right độc lập cho từng shot), KHÔNG từ `shot.camera` — nên ép máy quay ở `splitLong`
  * (storyboard.ts) chỉ có hiệu lực khi EDL AI hỏng, không chặn được AI cho phần 2/3 của một tranh 20–40s zoom/
  * lia riêng. Phải ép lại Ở ĐÚNG `Edl` (sau khi Film Editor chạy, trước khi dựng) mới chắc chắn có hiệu lực.
- * Phần ĐẦU của mỗi nhóm giữ máy quay/chuyển cảnh AI đã chọn (cách VÀO một tranh mới không đổi); chỉ các phần
- * SAU cùng khoá mới bị ép — camera đứng yên và chuyển cảnh GIỮA chúng cắt thẳng, không ink/smoke/dip_black.
+ * MỌI shot trong một nhóm (kể cả phần ĐẦU) đều bị ép camera đứng yên — một tranh đứng 20–40s mà có dù chỉ MỘT
+ * phần zoom/lia khác vẫn nhìn giật. Riêng CHUYỂN CẢNH: chỉ chuyển cảnh GIỮA các phần cùng khoá (phần SAU, nối
+ * tiếp phần trước CÙNG khoá) bị ép cắt thẳng; chuyển cảnh VÀO phần đầu của nhóm (từ shot khác khoá/không phải
+ * "art" đứng trước) giữ nguyên AI chọn — review vòng 2 minor-1: TSDoc bản trước nói sai là "phần đầu giữ
+ * camera AI", code luôn ép hold cho mọi phần, chỉ transitionIn của phần đầu là được giữ.
  */
 export function lockStillArtGroups({ edl, shots }: LockStillArtGroupsInput): Edl {
   const shotsPatched = edl.shots.map((edlShot, index) => {

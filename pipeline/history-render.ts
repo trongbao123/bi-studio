@@ -167,21 +167,26 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
   // khoá chạy song song trong `pool` (history-render.ts) chờ chung một lần gọi; lỗi thì xoá khoá để cảnh khác
   // hoặc lượt dựng kế tiếp thử lại thật. `readArtCache`/`writeArtCache` (review vòng 1, C3): `memoByKey` chỉ
   // nhớ trong MỘT process — lượt multipass khác process phải đọc lại sidecar trên đĩa trước khi tìm/vẽ, kẻo
-  // vẽ/tìm ảnh MỚI đè lên file cũ mà cảnh đã dựng ở lượt trước (cùng khoá) đang dùng.
+  // vẽ/tìm ảnh MỚI đè lên file cũ mà cảnh đã dựng ở lượt trước (cùng khoá) đang dùng. Review vòng 2: findArt
+  // dùng sidecar "found", drawArt dùng sidecar "drawn" — TÁCH RIÊNG, không dùng chung một sidecar: nếu dùng
+  // chung, lúc Commons lỗi tạm thời (findArt ném, không ghi) rồi AI vẽ thay (drawArt ghi), lần `findArt` SAU
+  // cùng khoá sẽ đọc TRÚNG ảnh AI đó và trả về NHƯ THỂ Commons tìm được (không ném nữa) → mất cờ
+  // `transientFailure`, cảnh bị cất vĩnh viễn với ảnh AI, Commons không bao giờ được thử lại (phá hợp đồng
+  // HISTORY-MULTIPASS round 3).
   const artDirFor = (key: string) => path.join(setup.dir, "art", key);
   const findArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
     const dir = artDirFor(key);
     await mkdir(dir, { recursive: true });
-    const cached = await readArtCache(dir);
+    const cached = await readArtCache(dir, "found");
     if (cached) return cached;
     const images = await pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 });
-    await writeArtCache(dir, images);
+    await writeArtCache(dir, "found", images);
     return images;
   });
   const drawArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
     const dir = artDirFor(key);
     await mkdir(dir, { recursive: true });
-    const cached = await readArtCache(dir);
+    const cached = await readArtCache(dir, "drawn");
     if (cached?.[0]) return cached[0];
     const { drawImage } = await import("./images");
     const file = path.join(dir, "art-ai.jpg");
@@ -189,7 +194,7 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
     // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
     const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
     const image: ArtImage = { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
-    await writeArtCache(dir, [image]);
+    await writeArtCache(dir, "drawn", [image]);
     return image;
   });
   return {

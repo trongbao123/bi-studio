@@ -1,7 +1,51 @@
 # Báo cáo HISTORY-FEWER-IMAGES
 
 Branch: `feat-HISTORY-FEWER-IMAGES` · worktree: `C:/Users/admin/ma-ton-studio-feat-HISTORY-FEWER-IMAGES`
-Design brief: `.devkit/design/HISTORY-FEWER-IMAGES.md` (AC-2 đã sửa trong lúc build theo yêu cầu đổi của chủ kênh, rồi sửa tiếp ở review vòng 1 — xem mục "Đổi AC-2 giữa lúc build" và "Vòng sửa review 1" dưới đây).
+Design brief: `.devkit/design/HISTORY-FEWER-IMAGES.md` (AC-2 đã sửa trong lúc build theo yêu cầu đổi của chủ kênh, rồi sửa tiếp ở review vòng 1 và vòng 2 — xem các mục dưới).
+
+## Vòng sửa review 2 (re-check: blocked → 1 major mới + 2 minor)
+
+Review evidence: `.devkit/reviews/HISTORY-FEWER-IMAGES.md` (mục "Re-check ..."). Diff: `.devkit/reports/review-fewer-images-fix2.diff`. Commit: xem cuối báo cáo.
+
+**Major mới — `history-render.ts:175/192` findArt và drawArt dùng CHUNG `art/<khoá>/art.json` → mất cờ `transientFailure` khi Commons lỗi tạm thời.**
+Kịch bản lỗi reviewer nêu: Commons lỗi tạm thời ở cảnh A (khoá K) → `findArtCached` ném (không ghi); `drawArtCached` vẽ AI rồi `writeArtCache` vào CÙNG `art/K/art.json`. Cảnh B cùng khoá (hoặc lượt sau): `findArtCached` đọc TRÚNG sidecar đó → trả về ảnh AI NHƯ THỂ Commons tìm được (không ném) → `findArtOrTransient` báo `transientFailure=false` → `scene.json` bị CẤT VĨNH VIỄN với ảnh AI, Commons không bao giờ được thử lại — phá hợp đồng HISTORY-MULTIPASS round 3.
+Sửa: `pipeline/history-art-sidecar.ts` thêm `ArtCacheSource = "found" | "drawn"`, `readArtCache(artDir, source)`/`writeArtCache(artDir, source, images)` — MỖI NGUỒN một file (`art-found.json` chỉ `findArtCached` đọc/ghi, `art-drawn.json` chỉ `drawArtCached` đọc/ghi); `history-render.ts` gọi đúng `source` tương ứng. Commons lỗi tạm thời không còn đường nào đọc trúng sidecar "drawn" — `findArtCached` vẫn ném thật mỗi lần cho tới khi Commons thành công, giữ đúng cờ `transientFailure`.
+Test (đúng yêu cầu "find ném → draw ghi → realRenderers mới find vẫn gọi pickArtwork và cảnh vẫn transient"): `pipeline/history-render.test.ts` — mô phỏng Commons 503 ở cảnh 1 (lượt 1, `used1.transientFailure === true`, AI vẽ 1 lần), rồi Commons 503 LẦN NỮA ở cảnh 2 (lượt SAU, `realRenderers` MỚI — process khác, cùng dir/khoá): xác nhận `pickArtwork` bị gọi LẠI (`toHaveBeenCalledTimes(1)` sau khi `mockClear`, không phải 0), `used2.transientFailure === true`, và ảnh AI vẫn dùng chung file với lượt 1 (AC-1 không bị phá). `pipeline/history-art-sidecar.test.ts` thêm test "found"/"drawn" độc lập (ghi một bên không lộ sang bên kia).
+
+**Minor 1 — TSDoc `lockStillArtGroups` (history-art-cache.ts:76) nói sai: "phần đầu giữ máy quay AI" nhưng code ép `hold` cho CẢ phần đầu.**
+Sửa TSDoc: mọi shot trong nhóm (kể cả phần đầu) đều bị ép camera đứng yên; CHỈ transitionIn của phần đầu (chuyển cảnh VÀO nhóm) được giữ nguyên AI chọn, chuyển cảnh GIỮA các phần cùng khoá mới bị ép cắt thẳng. Không đổi code (code đã đúng từ vòng 1), chỉ sửa doc.
+
+**Minor 2 — `patchEdl` (vòng sửa QC, `pipeline/crew/revision.ts:479`) chạy SAU `lockStillArtGroups`, có thể đặt lại push_in/pan_right cho một phần trong nhóm.**
+Thêm `lockStillArt: (edl: Edl) => Edl` vào `RunQcAndReviseDeps` (`pipeline/crew/revision.ts`), mặc định identity (`DEFAULT_DEPS`) — chuyện đời/bên gọi chưa cần chính sách này không bị ảnh hưởng. Trong vòng lặp vá: `edl = deps.lockStillArt(patched.edl)` TRƯỚC khi `o.rerender(affectedIds, edl)`, để Film Editor AI vừa vá KHÔNG lộ zoom/pan ra pixel đã render. Wire ở `pipeline/history-revision.ts` (`assembleHistoryVideo`, vòng sửa QC tự động của `historyauto`): `deps: { ..., lockStillArt: (edl) => lockStillArtGroups({ edl, shots }) }` — dùng `shots: Shot[]` RENDER THỜI GIAN THỰC (có artQuery/artPrompt) đang có sẵn trong scope, KHÁC `directorShots: DirectorShot[]` (không có artQuery/artPrompt, không đủ để tính `artCacheKey`).
+- ĐÃ KIỂM `pipeline/manual-history-render.ts` (vòng sửa QC của "Xưởng xuất video" — chủ kênh tự sửa tay): gọi `runQcAndRevise({ ..., manualReview: "whole" })`. Đọc lại `runQcAndRevise` (`crew/revision.ts`): nhánh `if (o.manualReview) { decision = ...; break; }` LUÔN break NGAY SAU vòng QC đầu, TRƯỚC khi vào đoạn `patchEdl`/`lockStillArt` — đường `patchEdl` không bao giờ chạy ở flow này. Wire `lockStillArt` ở đây sẽ là code chết, nên KHÔNG sửa file này (không đổi gì, không liệt vào Scope).
+Test: `pipeline/crew/revision.test.ts` — test mới xác nhận `lockStillArt` được gọi ĐÚNG MỘT LẦN với `patched.edl`, và `rerender` nhận ĐÚNG kết quả của `lockStillArt` (không phải `patched.edl` gốc) khi hai giá trị khác nhau (reference khác). 20 fixture `deps: RunQcAndReviseDeps` có sẵn trong file test được thêm `lockStillArt: (edl) => edl` (giữ hành vi `toBe` identity như cũ, không đổi kỳ vọng các test đó).
+
+### Test/kiểm lại sau vòng sửa 2
+
+```
+node node_modules/vitest/vitest.mjs run pipeline/ src/lib/story/
+  → 120 file, 1228 test — TẤT CẢ PASS (life-revision.test.ts flaky ở vòng 1 không xuất hiện lần chạy này).
+
+npx tsc --noEmit -p .
+  → 0 lỗi (đã thêm `lockStillArt` vào 20 fixture `RunQcAndReviseDeps` trong revision.test.ts để qua type-check).
+
+npx eslint pipeline/history-art-cache.ts pipeline/history-art-cache.test.ts pipeline/history-art-sidecar.ts \
+  pipeline/history-art-sidecar.test.ts pipeline/history-render.ts pipeline/history-render.test.ts \
+  pipeline/history-revision.ts pipeline/crew/revision.ts pipeline/crew/revision.test.ts pipeline/manual-history-render.ts
+  → (không output = sạch)
+```
+
+clean-scan.sh --branch:
+```
+🧼 CLEAN SCAN — soi naming & clean-code trên code MỚI
+════════════════════════════════════════════
+🌿 Phạm vi: mọi dòng thêm của branch từ acbd8e4 (gồm code đã commit)
+════════════════════════════════════════════
+Kết quả: 0 blocking · 0 cảnh báo
+✅ CLEAN SCAN xanh (không có tên rác trong code mới).
+```
+
+---
 
 ## Vòng sửa review 1 (verdict: blocked → sửa 3 major + 4 minor)
 

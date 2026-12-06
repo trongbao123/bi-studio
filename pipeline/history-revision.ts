@@ -20,6 +20,7 @@ import type { Shot } from "@/lib/story/storyboard";
 import { runUrl, type CrewJobCtx, type CrewRecorder } from "./crew";
 import { qcCoverageWarning, qcDecisionStatus, qcHeldOrRejectWarning, qcKeptProblems, type QcSummaryInput } from "./crew/qc-outcome";
 import { runQcAndRevise, videoQcFromRevision, type RedrawFn, type RerenderFn } from "./crew/revision";
+import { lockStillArtGroups } from "./history-art-cache";
 import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { snapshotHistoryInput, type HistoryRendererContext } from "./manual-history-input";
@@ -301,7 +302,11 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       discardRound,
       redraw: makeHistoryRedraw({ dir, shots, directorShots, renderers, redrawnArt }),
       recorder,
-      deps: { machineQc: (input) => machineQc({ ...input, images }) },
+      // Review vòng 2 AC-2: patchEdl (Film Editor AI) có thể đặt lại push_in/pan_right cho một phần trong
+      // nhóm cùng tranh — `shots` ở đây là Shot[] RENDER THỜI GIAN THỰC (có artQuery/artPrompt), đúng thứ
+      // `lockStillArtGroups` cần, khác `directorShots` (DirectorShot[] truyền cho `runQcAndRevise`, không có
+      // artQuery/artPrompt).
+      deps: { machineQc: (input) => machineQc({ ...input, images }), lockStillArt: (edl) => lockStillArtGroups({ edl, shots }) },
     });
 
     const measured = await duration(revision.file);

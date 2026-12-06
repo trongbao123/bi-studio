@@ -275,6 +275,40 @@ describe("AC-1 (HISTORY-FEWER-IMAGES): realRenderers dùng chung ảnh theo nộ
     expect(imageRound2).toEqual(imageRound1);
     expect(mockedDrawImage).toHaveBeenCalledTimes(1); // KHÔNG vẽ lại — đọc sidecar, không đè file ảnh cũ
   });
+
+  it("review vòng 2 (major): Commons lỗi tạm thời (findArt ném) rồi AI vẽ thay (drawArt ghi sidecar riêng) → lượt SAU cùng khoá, process MỚI, findArt vẫn GỌI LẠI pickArtwork (không đọc nhầm ảnh AI) và cảnh vẫn transientFailure=true", async () => {
+    vi.mocked(mockedPickArtwork).mockClear();
+    vi.mocked(mockedDrawImage).mockClear();
+    const { dir } = await setup();
+    const sceneDir1 = path.join(dir, "scene-000");
+    await mkdir(sceneDir1, { recursive: true });
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
+    const places = new Map<string, { lat: number; lon: number }>();
+
+    // Cảnh 1 (lượt 1): Commons lỗi tạm thời (503) → findArt ném, KHÔNG ghi sidecar "found"; AI vẽ thay, ghi sidecar "drawn".
+    vi.mocked(mockedPickArtwork).mockRejectedValueOnce(new Error("Commons 503"));
+    const { recorder: recorder1 } = fakeRecorder();
+    const renderers1 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder1, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
+    const used1 = await pickSceneRenderer({ shot: a, places, dir: sceneDir1, out: path.join(sceneDir1, "scene.mp4"), renderers: renderers1 });
+    expect(used1.transientFailure).toBe(true); // Commons lỗi tạm thời → cảnh KHÔNG được cất vĩnh viễn (artFor, history-scene.ts)
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+
+    // Cảnh 2 (lượt SAU, process MỚI — realRenderers mới, cùng dir video, cùng khoá): Commons vẫn lỗi tạm thời.
+    // Trước sửa (sidecar chung): findArt sẽ đọc TRÚNG ảnh AI cảnh 1 vừa ghi, trả về như Commons đã tìm được,
+    // KHÔNG ném → transientFailure sai thành false, scene.json cất vĩnh viễn ảnh AI, Commons không bao giờ thử lại.
+    vi.mocked(mockedPickArtwork).mockClear();
+    vi.mocked(mockedPickArtwork).mockRejectedValueOnce(new Error("Commons 503"));
+    const sceneDir2 = path.join(dir, "scene-001");
+    await mkdir(sceneDir2, { recursive: true });
+    const { recorder: recorder2 } = fakeRecorder();
+    const renderers2 = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder2, { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined });
+    const used2 = await pickSceneRenderer({ shot: a, places, dir: sceneDir2, out: path.join(sceneDir2, "scene.mp4"), renderers: renderers2 });
+
+    expect(mockedPickArtwork).toHaveBeenCalledTimes(1); // findArt THẬT SỰ được gọi lại, không đọc nhầm sidecar "drawn"
+    expect(used2.transientFailure).toBe(true); // cờ transient vẫn đúng — Commons vẫn chưa được tra thành công
+    expect(used2.images[0]?.file).toBe(used1.images[0]?.file); // vẫn dùng chung ảnh AI (AC-1), không vẽ lại lần 2
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("kiểm tra video trước khi đăng", () => {

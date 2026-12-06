@@ -6,13 +6,23 @@
 // gọi lại findArt/drawArt cho khoá đó, vẽ/tìm ảnh MỚI đè lên file cũ — ảnh đổi giữa chừng trong cùng một cảnh,
 // scene.json cũ hết khớp file. Tách khỏi `history-render.ts` vì đây là phần đọc/ghi đĩa, cùng vai với
 // `history-scene-store.ts` (test được bằng thư mục tmp, không cần ffmpeg/Commons/Codex thật).
+//
+// Review vòng 2: MỖI NGUỒN một sidecar riêng (`art-found.json`/`art-drawn.json`), KHÔNG dùng chung một
+// `art.json` — Commons lỗi tạm thời (findArt ném) không ghi sidecar "found", nhưng drawArt (AI vẽ thay) vẫn
+// ghi sidecar "drawn". Nếu hai nguồn dùng CHUNG một sidecar, cảnh/lượt SAU cùng khoá gọi `findArt` sẽ đọc
+// TRÚNG ảnh AI đã ghi (do `drawArt` cất) và trả về NHƯ THỂ Commons tìm được (không ném) → mất cờ
+// `transientFailure`, cảnh bị cất VĨNH VIỄN với ảnh AI, Commons không bao giờ được thử lại nữa — phá hợp đồng
+// HISTORY-MULTIPASS (round 3, lớp lỗi video #10000).
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ArtImage } from "./scene-art";
 
-const SIDECAR_FILE = "art.json";
+/** Nguồn sinh ra tranh — mỗi nguồn một sidecar riêng, đọc/ghi độc lập (xem đầu file). */
+export type ArtCacheSource = "found" | "drawn";
 
-/** Hình dạng sidecar ghi xuống đĩa cho MỘT khoá nội dung tranh — `images` rỗng là kết quả HỢP LỆ (Commons tra xong, thật không có). */
+const SIDECAR_FILE: Record<ArtCacheSource, string> = { found: "art-found.json", drawn: "art-drawn.json" };
+
+/** Hình dạng sidecar ghi xuống đĩa cho MỘT khoá nội dung tranh + MỘT nguồn — `images` rỗng là kết quả HỢP LỆ (Commons tra xong, thật không có). */
 type ArtCacheSidecar = { images: ArtImage[] };
 
 /** Có đủ field hợp lệ để là `ArtImage` không — dữ liệu từ đĩa, không được tin mù (cùng nguyên tắc `history-scene-store.ts`). */
@@ -30,19 +40,20 @@ function isArtCacheSidecar(value: unknown): value is ArtCacheSidecar {
   return Array.isArray(v.images) && v.images.every(isArtImage);
 }
 
-/** Đường dẫn sidecar của một khoá, trong chính thư mục ảnh (`<dir video>/art/<khoá>/art.json`) của khoá đó. */
-function sidecarPath(artDir: string): string {
-  return path.join(artDir, SIDECAR_FILE);
+/** Đường dẫn sidecar của một khoá + một nguồn, trong chính thư mục ảnh (`<dir video>/art/<khoá>/`) của khoá đó. */
+function sidecarPath(artDir: string, source: ArtCacheSource): string {
+  return path.join(artDir, SIDECAR_FILE[source]);
 }
 
 /**
- * Tranh đã tìm/vẽ ở LƯỢT TRƯỚC cho khoá này (thư mục `artDir`), đọc lại được không: sidecar hợp lệ VÀ mọi
- * file ảnh nó trỏ tới còn tồn tại trên đĩa (file bị dọn/hỏng thì coi như chưa có, tìm/vẽ lại thật — không ghi
- * công một ảnh không còn tồn tại, cùng nguyên tắc `readSceneResult`, history-scene-store.ts). JSON thiếu/hỏng
- * → `null`, KHÔNG ném (một sidecar hỏng không được quyền giết lượt dựng).
+ * Tranh đã tìm/vẽ ở LƯỢT TRƯỚC cho khoá + nguồn này (thư mục `artDir`), đọc lại được không: sidecar hợp lệ VÀ
+ * mọi file ảnh nó trỏ tới còn tồn tại trên đĩa (file bị dọn/hỏng thì coi như chưa có, tìm/vẽ lại thật — không
+ * ghi công một ảnh không còn tồn tại, cùng nguyên tắc `readSceneResult`, history-scene-store.ts). JSON thiếu/
+ * hỏng → `null`, KHÔNG ném (một sidecar hỏng không được quyền giết lượt dựng). CHỈ đọc sidecar của ĐÚNG
+ * `source` được truyền — `findArtCache`/`drawArtCache` không bao giờ lẫn kết quả của nhau (xem đầu file).
  */
-export async function readArtCache(artDir: string): Promise<ArtImage[] | null> {
-  const raw = await readFile(sidecarPath(artDir), "utf8").catch(() => null);
+export async function readArtCache(artDir: string, source: ArtCacheSource): Promise<ArtImage[] | null> {
+  const raw = await readFile(sidecarPath(artDir, source), "utf8").catch(() => null);
   if (raw == null) return null;
   let parsed: unknown;
   try {
@@ -56,11 +67,12 @@ export async function readArtCache(artDir: string): Promise<ArtImage[] | null> {
 }
 
 /**
- * Cất lại tranh đã tìm/vẽ cho khoá này — đọc lại bằng `readArtCache` ở lượt dựng SAU (process khác). Bên gọi
- * (`realRenderers`, history-render.ts) chỉ gọi hàm này SAU KHI tìm/vẽ xong THẬT (không lỗi) — lỗi tạm thời
- * (Commons/AI sập) ném trước khi tới đây nên sidecar không bị ghi, lượt sau vẫn tìm/vẽ lại thật.
+ * Cất lại tranh đã tìm/vẽ cho khoá + nguồn này — đọc lại bằng `readArtCache` (CÙNG `source`) ở lượt dựng SAU
+ * (process khác). Bên gọi (`realRenderers`, history-render.ts) chỉ gọi hàm này SAU KHI tìm/vẽ xong THẬT
+ * (không lỗi) — lỗi tạm thời (Commons/AI sập) ném trước khi tới đây nên sidecar không bị ghi, lượt sau vẫn
+ * tìm/vẽ lại thật.
  */
-export async function writeArtCache(artDir: string, images: ArtImage[]): Promise<void> {
+export async function writeArtCache(artDir: string, source: ArtCacheSource, images: ArtImage[]): Promise<void> {
   const sidecar: ArtCacheSidecar = { images };
-  await writeFile(sidecarPath(artDir), JSON.stringify(sidecar));
+  await writeFile(sidecarPath(artDir, source), JSON.stringify(sidecar));
 }
