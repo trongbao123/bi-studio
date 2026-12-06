@@ -335,6 +335,10 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     // keepVideo() đã đẩy long.mp4 lên release — `dir` (cảnh + cache .render/history-<id>, ~4,4 GB/video) không
     // còn cần trên máy CI nữa (I3 review round 1): không dọn thì mỗi video tích lại, sát trần 10 GB/repo của
     // cache GitHub Actions. Giữ nguyên lúc dev/test (đọc lại file trong `dir` để soi kết quả render cục bộ).
+    // Xoá CẢ KHI QC `held`/`reject` (long.mp4 vẫn đã lên release, đủ an toàn) — lượt dựng lại sau đó (chủ kênh
+    // sửa rồi "Soát lại", hoặc tự động với storyboard mới) sẽ KHÔNG còn cảnh nào trong `.render` để dùng lại,
+    // phải dựng lại từ đầu; đây là chủ ý (C2 review round 1/2: vân tay cũ gắn với storyboard/giọng đọc cũ,
+    // dùng lại chỉ khi đúng cả vân tay nên dựng lại từ đầu vẫn an toàn, chỉ tốn thêm thời gian).
     if (process.env.GITHUB_ACTIONS) {
       await rm(dir, { recursive: true, force: true }).catch((error: unknown) => console.warn(`⚠ Không dọn được ${dir}:`, error));
     }

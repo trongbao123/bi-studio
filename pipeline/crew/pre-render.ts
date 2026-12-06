@@ -1,13 +1,19 @@
+import path from "node:path";
 import { and, eq, gte, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { crewJobs } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { geminiCliConfigured } from "@/lib/ai/cli";
 import type { ChannelId } from "@/lib/crew/channel-style";
-import type { DirectorShot, Edl } from "@/lib/crew/edl";
+import { shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { lessonsFor } from "@/lib/crew/lessons";
 import { crewRoutes, loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
+import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "../crew";
+import { ffmpeg, pool } from "../ffmpeg";
+import { renderAnimatedArtScene, type ArtImage } from "../scene-art";
+import { gradeFilter, styleOverridesFor } from "../scene-grade";
+import type { SceneRenderers } from "../history-scene";
 import type { Cue } from "../text";
 import { runColorist, type CrewFrame } from "./colorist";
 import { patchEdl } from "./film-editor";
@@ -116,4 +122,71 @@ export async function prepareCrewMedia({ edl, frames, artistFrames, dir, videoId
     await artist.fail(error);
     return noClips;
   }
+}
+
+/** Đầu vào `applyCrewMedia` — `sceneParallel` do bên gọi truyền (hằng số đọc env của `history-render.ts`, tránh import ngược). */
+export type CrewMediaApplyInput = { shots: Shot[]; renderers: SceneRenderers; edl: Edl; baseline: Edl; sceneParallel: number } & {
+  sceneFiles: string[];
+  artByScene: (ArtImage | undefined)[];
+  graded: Edl;
+  clips: Map<string, string>;
+};
+
+/**
+ * Áp EDL đã chấm (Film Editor/Colorist/clip động) vào từng cảnh: có clip động (Video Artist) thì dựng ảnh động
+ * trước, không thì đổi tông màu nếu Colorist THỰC SỰ đổi khác EDL cũ — tách khỏi `history-render.ts` (vượt
+ * ngưỡng 400 dòng khi thêm `transientFailure`/vân tay cảnh, C1/C2 review) vì đây là MỘT bước rõ: "áp kết quả
+ * crew đã có vào cảnh đã dựng", không cần gì khác từ `buildHistoryVideo`.
+ */
+export async function applyCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded, clips, baseline, sceneParallel }: CrewMediaApplyInput) {
+  const motion = new Map<string, string>();
+  const originalStyles = styleOverridesFor(edl, baseline, shots);
+  const styles = styleOverridesFor(graded, baseline, shots);
+  const oldGrades = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
+  const gradeById = new Map(graded.shots.map((shot) => [shot.shotId, shot.grade]));
+  const rejectedGrades = new Set<string>();
+  const nextFiles = await pool(shots, sceneParallel, async (shot, index) => {
+    const shotId = shotIdOf(index);
+    const clip = clips.get(shotId);
+    const art = artByScene[index];
+    const sceneDir = path.dirname(sceneFiles[index]);
+    const changedGrade = oldGrades.get(shotId) !== gradeById.get(shotId);
+    const out = path.join(sceneDir, "crew-scene.mp4");
+    if (clip && art) {
+      try {
+        await renderAnimatedArtScene({ shot, art, clip, out, grade: gradeById.get(shotId) });
+        motion.set(shotId, clip);
+        return out;
+      } catch (error) {
+        console.warn(`⚠ Giữ ảnh tĩnh cho ${shotId}: ${String(error)}`);
+      }
+    }
+    if (!changedGrade) return sceneFiles[index];
+    try {
+      if (art) {
+        await renderers.art({ shot, art, out, ...styles[index] });
+      } else {
+        const grade = gradeById.get(shotId);
+        const appliedGrade = originalStyles[index].grade;
+        // The encoded scene cannot replace an existing grade without its original render inputs.
+        if (appliedGrade && appliedGrade !== "neutral") {
+          rejectedGrades.add(shotId);
+          return sceneFiles[index];
+        }
+        if (!grade || grade === "neutral") return sceneFiles[index];
+        await ffmpeg(["-i", sceneFiles[index], "-vf", gradeFilter(grade), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
+      }
+      return out;
+    } catch (error) {
+      rejectedGrades.add(shotId);
+      console.warn(`⚠ Giữ tông cũ cho ${shotId}: ${String(error)}`);
+      return sceneFiles[index];
+    }
+  });
+  nextFiles.forEach((file, index) => { sceneFiles[index] = file; });
+  if (!rejectedGrades.size) return { edl: graded, motion };
+  return { motion, edl: { ...graded, shots: graded.shots.map((shot) => {
+    const previous = oldGrades.get(shot.shotId);
+    return rejectedGrades.has(shot.shotId) && previous ? { ...shot, grade: previous } : shot;
+  }) } };
 }

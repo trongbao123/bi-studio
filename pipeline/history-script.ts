@@ -21,7 +21,9 @@ import { getChapter, getSeries, writeChapterStep } from "@/lib/story/service";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { dispatchHistoryAuto } from "./history-dispatch";
 import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, resolveThumbnailSource } from "./history-meta";
-import { HistoryScenesPendingError } from "./history-render";
+// Import trực tiếp từ `history-scene-store.ts` (module nhẹ, không ffmpeg/scene renderer) — KHÔNG từ
+// `history-render.ts` (kéo cả graph dựng video nặng vào job daily/historyscript chỉ để lấy 1 error class).
+import { HistoryScenesPendingError } from "./history-scene-store";
 import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { thumbnail, type RenderAdmission } from "./render";
 import { keepOrNextSlot } from "./schedule";
@@ -466,10 +468,32 @@ async function historyAutoStep(seriesId: number, s: Series): Promise<void> {
 }
 
 /**
+ * Hết ngân sách dựng cảnh giữa lượt (`HistoryScenesPendingError`): KHÔNG tự đẩy lượt kế nếu lượt này chưa dựng
+ * thêm được cảnh nào (`builtThisPass < 1`, I1 review round 2) — đẩy vô điều kiện sẽ lặp job 4,5 giờ vô hạn mà
+ * không bao giờ tiến (vd mọi cảnh còn lại cùng hỏng một lý do). Notify đúng VIỆC THẬT ĐÃ LÀM (I1-log): chỉ báo
+ * "đã đẩy lượt kế" sau khi `dispatchHistoryAuto` xác nhận dispatch thành công, không báo trước khi biết kết quả.
+ */
+export async function resumeOrStopAfterBudget(seriesId: number, title: string, e: HistoryScenesPendingError): Promise<void> {
+  console.log(`⏱ ${title}: ${e.message}`);
+  if (e.builtThisPass < 1) {
+    await notify(`⏸ Kênh lịch sử <b>${escapeHtml(title)}</b>: lượt này không dựng thêm được cảnh nào, dừng để chủ kênh xem.\n${escapeHtml(e.message.slice(0, 200))}`);
+    return;
+  }
+  const dispatched = await dispatchHistoryAuto(seriesId).catch((error) => {
+    console.warn(`⚠ Không đẩy được lượt kế tiếp cho ${title}:`, error instanceof Error ? error.message : error);
+    return false;
+  });
+  await notify(dispatched
+    ? `⏱ Kênh lịch sử <b>${escapeHtml(title)}</b> hết ngân sách dựng cảnh lượt này — đã đẩy lượt kế tiếp ngay.\n${escapeHtml(e.message.slice(0, 200))}`
+    : `⏱ Kênh lịch sử <b>${escapeHtml(title)}</b> hết ngân sách dựng cảnh lượt này — chưa đẩy được lượt kế, chờ daily dispatch.\n${escapeHtml(e.message.slice(0, 200))}`);
+}
+
+/**
  * Trọn vòng tự chạy một bộ lịch sử (CLI: render.ts "historyauto:<seriesId>"). Mọi lỗi ở bước hoàn tất (meta/
  * thumbnail/release/đăng) đều báo Telegram, không nuốt im. Hết ngân sách dựng cảnh (`HistoryScenesPendingError`)
- * → đẩy lượt kế NGAY rồi thoát mã 0; hết quota AI free thật (`QuotaExhaustedError` khác) → chỉ báo rồi thoát mã
- * 0, chờ daily dispatch (reset quota theo ngày, đẩy sớm vô nghĩa); lỗi khác báo rồi ném lại để job Actions hiện đỏ.
+ * → `resumeOrStopAfterBudget` (đẩy lượt kế NGAY nếu đã tiến) rồi thoát mã 0; hết quota AI free thật
+ * (`QuotaExhaustedError` khác) → chỉ báo rồi thoát mã 0, chờ daily dispatch (reset quota theo ngày, đẩy sớm vô
+ * nghĩa); lỗi khác báo rồi ném lại để job Actions hiện đỏ.
  */
 export async function historyAuto(seriesId: number): Promise<void> {
   await loadSecrets(true);
@@ -478,12 +502,7 @@ export async function historyAuto(seriesId: number): Promise<void> {
   try {
     await historyAutoStep(seriesId, s);
   } catch (e) {
-    if (e instanceof HistoryScenesPendingError) {
-      console.log(`⏱ ${s.title}: ${e.message}`);
-      await notify(`⏱ Kênh lịch sử <b>${escapeHtml(s.title)}</b> hết ngân sách dựng cảnh lượt này — đẩy lượt kế tiếp ngay.\n${escapeHtml(e.message.slice(0, 200))}`);
-      await dispatchHistoryAuto(seriesId).catch((error) => console.warn(`⚠ Không đẩy được lượt kế tiếp cho ${s.title}:`, error instanceof Error ? error.message : error));
-      return;
-    }
+    if (e instanceof HistoryScenesPendingError) return resumeOrStopAfterBudget(seriesId, s.title, e);
     if (e instanceof QuotaExhaustedError) {
       console.log(`⏸ ${s.title}: ${e.message}`);
       await notify(`⏸ Kênh lịch sử <b>${escapeHtml(s.title)}</b> hết lượt AI free hôm nay — tự chạy tiếp lượt sau.\n${escapeHtml(e.message.slice(0, 200))}`);

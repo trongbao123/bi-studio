@@ -1,9 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
+import { notify } from "@/lib/notify";
+import { dispatchHistoryAuto } from "./history-dispatch";
+import { HistoryScenesPendingError } from "./history-scene-store";
 import {
   AWAITING_APPROVAL_REMINDER_THRESHOLD, awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER, parseChapterRef,
-  pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, type HistoryQueueRow,
+  pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, resumeOrStopAfterBudget, type HistoryQueueRow,
 } from "./history-script";
+
+vi.mock("@/lib/notify", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notify")>()),
+  notify: vi.fn(async () => undefined),
+}));
+vi.mock("./history-dispatch", () => ({ dispatchHistoryAuto: vi.fn(async () => true) }));
 
 const art = (o: Partial<ArtImage> = {}): ArtImage => ({ file: "a.jpg", title: "File:A.jpg", url: "u", license: "Public domain", artist: "X", synthetic: false, ...o });
 
@@ -183,4 +192,37 @@ describe("parseChapterRef — factcheck: nhận id chương hoặc <bộ>/<số 
   it("id chương", () => expect(parseChapterRef("123")).toEqual({ chapterId: 123 }));
   it("bộ/số", () => expect(parseChapterRef("2/1")).toEqual({ seriesId: 2, number: 1 }));
   it("sai dạng → null", () => expect(parseChapterRef("abc")).toBeNull());
+});
+
+describe("resumeOrStopAfterBudget (I1 review round 2 — chốt tiến bộ trước khi đẩy lượt kế, notify đúng kết quả thật)", () => {
+  afterEach(() => {
+    vi.mocked(notify).mockClear();
+    vi.mocked(dispatchHistoryAuto).mockReset().mockResolvedValue(true);
+  });
+
+  it("builtThisPass = 0 → KHÔNG dispatch, notify đúng 'lượt này không dựng thêm được cảnh nào'", async () => {
+    await resumeOrStopAfterBudget(1, "Sử Ký Kể Chuyện", new HistoryScenesPendingError(10, 20, 0));
+    expect(dispatchHistoryAuto).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("không dựng thêm được cảnh nào"));
+  });
+
+  it("builtThisPass ≥ 1 + dispatch thành công → dispatch đúng seriesId, notify 'đã đẩy lượt kế tiếp ngay'", async () => {
+    vi.mocked(dispatchHistoryAuto).mockResolvedValue(true);
+    await resumeOrStopAfterBudget(7, "Sử Ký Kể Chuyện", new HistoryScenesPendingError(10, 20, 5));
+    expect(dispatchHistoryAuto).toHaveBeenCalledWith(7);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("đã đẩy lượt kế tiếp ngay"));
+  });
+
+  it("builtThisPass ≥ 1 + dispatch THẤT BẠI → notify đúng 'chưa đẩy được', KHÔNG báo sai đã đẩy (I1-log)", async () => {
+    vi.mocked(dispatchHistoryAuto).mockResolvedValue(false);
+    await resumeOrStopAfterBudget(7, "Sử Ký Kể Chuyện", new HistoryScenesPendingError(10, 20, 5));
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("chưa đẩy được lượt kế"));
+    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining("đã đẩy"));
+  });
+
+  it("dispatchHistoryAuto ném lỗi bất ngờ → coi như chưa đẩy được, không ném tiếp lên trên", async () => {
+    vi.mocked(dispatchHistoryAuto).mockRejectedValue(new Error("network lỗi"));
+    await expect(resumeOrStopAfterBudget(7, "Sử Ký Kể Chuyện", new HistoryScenesPendingError(10, 20, 5))).resolves.toBeUndefined();
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("chưa đẩy được lượt kế"));
+  });
 });

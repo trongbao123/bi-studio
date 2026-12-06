@@ -15,9 +15,12 @@ import type { Shot } from "@/lib/story/storyboard";
  * tiếp khôi phục `.render` từ cache và dựng tiếp. KHÔNG phải lỗi: là `QuotaExhaustedError` để tái dùng toàn bộ
  * đường exit-0 + `queued` đã có trong repo (render.ts, images.ts), nhưng tách SUBCLASS riêng để `historyAuto`
  * phân biệt được với "hết lượt AI free" thật (đẩy lượt kế NGAY — không chờ daily — thay vì báo "hết quota AI").
+ * `builtThisPass` (I1 review round 2) đếm RIÊNG cảnh MỚI dựng trong lượt này — KHÔNG tính cảnh lấy từ cache
+ * (`done` gồm cả hai). `historyAuto` chỉ đẩy lượt kế khi `builtThisPass >= 1`: lượt dựng 0 cảnh mới (vd mọi
+ * cảnh còn lại đều hỏng cùng một lý do) mà vẫn tự đẩy lượt kế sẽ lặp vô hạn job 4,5 giờ, không bao giờ tiến.
  */
 export class HistoryScenesPendingError extends QuotaExhaustedError {
-  constructor(readonly done: number, readonly total: number) {
+  constructor(readonly done: number, readonly total: number, readonly builtThisPass: number) {
     super(`⏱ Lượt này dựng ${done}/${total} cảnh, còn ${total - done} cảnh — đẩy lượt kế tiếp.`);
   }
 }
@@ -149,6 +152,10 @@ export async function readSceneResult(paths: SceneArtifactPaths, fingerprint: Sc
     return null;
   }
   if (!isStoredScene(parsed) || !sameFingerprint(parsed.shotFingerprint, fingerprint)) return null;
+  // Ảnh ghi công (`images[].file`) nằm trong `dir` của VIDEO (xem `realRenderers.drawArt`/`pickArtwork`), không
+  // phải trong cảnh — chỉ xoá riêng lẻ hiếm khi xảy ra, nhưng thiếu file thì metadata không còn đúng sự thật,
+  // coi như cache hỏng (dựng lại cảnh) thay vì ghi công một file không còn tồn tại (MINOR review round 2).
+  for (const image of parsed.images) if (!(await stat(image.file).then(() => true, () => false))) return null;
   return { kind: parsed.kind, images: parsed.images, transientFailure: false };
 }
 

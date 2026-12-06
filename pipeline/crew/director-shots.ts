@@ -7,6 +7,7 @@
 // với video rất nhiều shot. File THUẦN (không I/O/DB/AI) — `pipeline/crew/analyst-job.ts` gọi khi đọc lại.
 import { z } from "zod";
 import { shotIdOf, type DirectorShot } from "@/lib/crew/edl";
+import type { Shot } from "@/lib/story/storyboard";
 
 /** Bất kỳ gì có giây bắt đầu/kết thúc (+ loại cảnh tuỳ chọn, lịch sử) — không cần đủ hình dạng `DirectorShot`/`Shot`. */
 export type CompactableShot = { start: number; end: number; kind?: string };
@@ -91,3 +92,13 @@ export const compactDirectorShotsSchema = z.object({
   text: z.array(z.string()),
   coldOpenSeconds: z.number().optional(),
 });
+
+/** Tên tiếng Việt của mỗi loại cảnh đạo diễn chọn — dùng cho tóm tắt vai director (history-render.ts). */
+const SHOT_KIND_LABEL: Record<Shot["kind"], string> = { map: "bản đồ", art: "tranh", card: "thẻ", terrain: "3D" };
+
+/** "N cảnh: X bản đồ, Y tranh…" theo kế hoạch của đạo diễn (trước khi cảnh nào phải lùi cấp vì thiếu dữ liệu). */
+export function shotKindBreakdown(shots: Shot[]): string {
+  const counts = new Map<Shot["kind"], number>();
+  for (const shot of shots) counts.set(shot.kind, (counts.get(shot.kind) ?? 0) + 1);
+  return [...counts].map(([kind, n]) => `${n} ${SHOT_KIND_LABEL[kind]}`).join(", ");
+}

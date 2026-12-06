@@ -17,7 +17,7 @@ describe("dispatchHistoryAuto (I1 review round 1 — đẩy lượt kế ngay kh
     vi.stubGlobal("fetch", fetchMock);
     vi.stubEnv("GH_TOKEN", "tok");
     vi.stubEnv("GITHUB_REPOSITORY", "owner/repo");
-    await dispatchHistoryAuto(42);
+    await expect(dispatchHistoryAuto(42)).resolves.toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.github.com/repos/owner/repo/actions/workflows/render.yml/dispatches",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ ref: "main", inputs: { video_id: "historyauto:42" } }) }),
@@ -29,7 +29,7 @@ describe("dispatchHistoryAuto (I1 review round 1 — đẩy lượt kế ngay kh
     vi.stubGlobal("fetch", fetchMock);
     vi.stubEnv("GH_TOKEN", "");
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-    await dispatchHistoryAuto(42);
+    await expect(dispatchHistoryAuto(42)).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("không đẩy được lượt kế, chờ daily"));
     logSpy.mockRestore();
@@ -41,8 +41,15 @@ describe("dispatchHistoryAuto (I1 review round 1 — đẩy lượt kế ngay kh
     vi.stubEnv("GH_TOKEN", "tok");
     vi.stubEnv("GITHUB_REPOSITORY", "owner/repo");
     studioPause.paused.mockResolvedValue(true);
-    await dispatchHistoryAuto(42);
+    await expect(dispatchHistoryAuto(42)).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("dispatch HTTP lỗi (res.ok=false) → trả false", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500 }) as Response));
+    vi.stubEnv("GH_TOKEN", "tok");
+    vi.stubEnv("GITHUB_REPOSITORY", "owner/repo");
+    await expect(dispatchHistoryAuto(42)).resolves.toBe(false);
   });
 
   it("studioAiPaused() ném lỗi → coi như tạm ngưng (an toàn), không dispatch, không ném tiếp", async () => {
@@ -51,7 +58,7 @@ describe("dispatchHistoryAuto (I1 review round 1 — đẩy lượt kế ngay kh
     vi.stubEnv("GH_TOKEN", "tok");
     vi.stubEnv("GITHUB_REPOSITORY", "owner/repo");
     studioPause.paused.mockRejectedValue(new Error("DB lỗi"));
-    await expect(dispatchHistoryAuto(42)).resolves.toBeUndefined();
+    await expect(dispatchHistoryAuto(42)).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

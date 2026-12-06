@@ -66,18 +66,20 @@ type CommonsPage = {
 
 export type ArtworkRequest = { query: string; topicTerms: string[]; dir: string; want: number };
 
-/** Tìm và tải tối đa `want` tranh tư liệu đúng đề tài; không có tranh nào hợp → mảng rỗng. */
+/**
+ * Tìm và tải tối đa `want` tranh tư liệu đúng đề tài; Commons tra xong và không có tranh nào hợp → mảng rỗng.
+ * Lỗi mạng/HTTP (vd 429 Commons) thì NÉM (không tự nuốt thành mảng rỗng như trước — C1 review round 2): bên
+ * gọi (`artFor`, `pickSceneRenderer`) đã có catch-all coi lỗi này là `transientFailure`, không cất `scene.json`
+ * — nuốt lỗi ở đây thì ảnh AI vẽ thay thế bị cất VĨNH VIỄN dù Commons chỉ hỏng tạm (đúng lớp lỗi video #10000).
+ */
 export async function pickArtwork({ query, topicTerms, dir, want }: ArtworkRequest): Promise<ArtImage[]> {
   const params = new URLSearchParams({
     action: "query", format: "json", generator: "search", gsrsearch: `${query} filetype:bitmap`, gsrnamespace: "6", gsrlimit: SEARCH_LIMIT,
     prop: "imageinfo", iiprop: "url|extmetadata|size", iiurlwidth: String(ART_W),
   });
-  const found = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: { "User-Agent": WIKI_USER_AGENT } })
-    .then(async (res) => (res.ok ? ((await res.json()) as { query?: { pages?: Record<string, CommonsPage> } }) : null))
-    .catch((e: unknown) => {
-      console.warn(`⚠ Tìm tranh "${query}" lỗi:`, e instanceof Error ? e.message : e);
-      return null;
-    });
+  const searchResponse = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: { "User-Agent": WIKI_USER_AGENT } });
+  if (!searchResponse.ok) throw new Error(`Commons tìm tranh "${query}" lỗi HTTP ${searchResponse.status}`);
+  const found = (await searchResponse.json()) as { query?: { pages?: Record<string, CommonsPage> } };
   const picked: ArtImage[] = [];
   for (const candidate of Object.values(found?.query?.pages ?? {})) {
     if (picked.length >= want) break;

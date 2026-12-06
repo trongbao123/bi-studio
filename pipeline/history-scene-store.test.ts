@@ -106,10 +106,18 @@ describe("readSceneResult + writeSceneResult", () => {
 
   const fp = sceneFingerprint(shot());
 
-  it("mp4 + metadata hợp lệ + vân tay khớp → trả lại đúng kind/images đã ghi công", async () => {
-    const scene: RenderedScene = { kind: "art", images: [{ file: "a.jpg", title: "File:A.jpg", url: "u", license: "CC BY-SA", artist: "X", synthetic: false }], transientFailure: false };
+  it("mp4 + metadata hợp lệ + vân tay khớp + ảnh ghi công còn trên đĩa → trả lại đúng kind/images đã ghi công", async () => {
+    const imageFile = path.join(dir, "art-0.jpg");
+    await writeFile(imageFile, "ảnh");
+    const scene: RenderedScene = { kind: "art", images: [{ file: imageFile, title: "File:A.jpg", url: "u", license: "CC BY-SA", artist: "X", synthetic: false }], transientFailure: false };
     const paths = await writeScene(0, 2048, fp, scene);
     expect(await readSceneResult(paths, fp)).toEqual(scene);
+  });
+
+  it("MINOR review round 2: ảnh ghi công (images[].file) không còn trên đĩa → coi như cache hỏng, null (dựng lại cảnh)", async () => {
+    const scene: RenderedScene = { kind: "art", images: [{ file: path.join(dir, "art-mất-rồi.jpg"), title: "File:A.jpg", url: "u", license: "CC BY-SA", artist: "X", synthetic: false }], transientFailure: false };
+    const paths = await writeScene(0, 2048, fp, scene);
+    expect(await readSceneResult(paths, fp)).toBeNull();
   });
 
   it("vân tay KHÔNG khớp (giọng đọc đổi làm cues lệch, shot khác) → null, dựng lại (C2)", async () => {

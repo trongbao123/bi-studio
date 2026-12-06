@@ -11,8 +11,8 @@ import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { loadSecrets } from "@/lib/secrets";
 import { shotIdOf, type Edl } from "@/lib/crew/edl";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
-import { compactDirectorShots } from "./crew/director-shots";
-import { prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
+import { compactDirectorShots, shotKindBreakdown } from "./crew/director-shots";
+import { applyCrewMedia, prepareCrewMedia, refineEdlForRetention, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { dossierText } from "@/lib/story/dossier";
 import { checkpointDirector } from "./director-checkpoint";
 import { researchStoryboardTerrain } from "./terrain-research";
@@ -20,7 +20,7 @@ import { geocodeAll, type GeoPoint } from "@/lib/story/geocode";
 import { HISTORY_TEMPO, historySetting } from "@/lib/story/history";
 import { directorRequest, generateStoryboard, scenesToShots, type Shot } from "@/lib/story/storyboard";
 import { blackoutProblem, durationDriftProblem, imageLicenseProblems } from "./qc-machine";
-import { ffmpeg, memoizeAsync, pool } from "./ffmpeg";
+import { memoizeAsync, pool } from "./ffmpeg";
 import { HistoryScenesPendingError, historySceneBudgetMs, historySceneBudgetStartedAt, outOfBudget, readSceneResult, sceneArtifactPaths, sceneFingerprint, writeSceneResult } from "./history-scene-store";
 import { qcBlocksFinish } from "./crew/qc-outcome";
 import { assembleHistoryVideo } from "./history-revision";
@@ -29,9 +29,9 @@ import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
 import { withAlignedCues } from "./tts-kaggle";
-import { artBreakdown, artCredits, historyArtPrompt, pickArtwork, renderAnimatedArtScene, renderArtScene, type ArtImage } from "./scene-art";
+import { artBreakdown, artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
-import { gradeFilter, styleOverridesFor } from "./scene-grade";
+import { styleOverridesFor } from "./scene-grade";
 import { renderMapScene } from "./scene-map";
 import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainEngines, threeTerrainJob, validateTerrainPlan, type TerrainEngine } from "./scene-terrain";
 import { ensureSprite, spriteDataUri } from "./sprites";
@@ -48,13 +48,19 @@ export { HistoryScenesPendingError } from "./history-scene-store";
 /** Giọng đọc + tên bộ máy đã đọc (vai voice ghi `model` vào crew_jobs). */
 export type NarrationWithEngine = Narration & { engine: string };
 
-/** Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini. */
-async function narrateHistory(content: string, dir: string, narrators: NarratorChoice, alignmentDownloaded: boolean): Promise<NarrationWithEngine> {
+/**
+ * Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini.
+ * Luôn THỬ căn mốc WhisperX cho VieNeu (`withAlignedCues` tự đọc `dir/align.json`, tự bỏ qua nếu thiếu/lệch
+ * vân tay) — KHÔNG gác bằng `alignmentDownloaded` của lượt NÀY (C2 review round 2): lượt resume mọi đoạn TTS
+ * đã cache (`startKaggleTts` trả skip) → `alignmentDownloaded` sai thành false dù `align.json` của lượt TRƯỚC
+ * vẫn còn nguyên trong `.render` → cues quay về mốc silencedetect → lệch vân tay cảnh 100% → mất cả cache dựng.
+ */
+async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
   for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
     try {
       const voice = `${engine.prefix}${engine.narrator}`;
       const narration = await narrate(content, dir, voice, undefined, CUE_CHARS, HISTORY_TEMPO);
-      const aligned = alignmentDownloaded && engine.name === "VieNeu"
+      const aligned = engine.name === "VieNeu"
         ? await withAlignedCues({ narration, dir, voice, text: content, tempo: HISTORY_TEMPO })
         : narration;
       console.log(`  Giọng ${engine.name} ${engine.narrator}`);
@@ -258,18 +264,8 @@ async function loadHistoryChapter(videoId: number) {
  */
 export type HistoryBuild = { videoId: number; chapter: HistoryChapter; dir: string; track: Tracker; recorder?: CrewRecorder; renderers?: SceneRenderers; returnNote?: string };
 
-/** Tên tiếng Việt của mỗi loại cảnh đạo diễn chọn — dùng cho tóm tắt vai director. */
-const SHOT_KIND_LABEL: Record<Shot["kind"], string> = { map: "bản đồ", art: "tranh", card: "thẻ", terrain: "3D" };
-
-/** "N cảnh: X bản đồ, Y tranh…" theo kế hoạch của đạo diễn (trước khi cảnh nào phải lùi cấp vì thiếu dữ liệu). */
-function shotKindBreakdown(shots: Shot[]): string {
-  const counts = new Map<Shot["kind"], number>();
-  for (const shot of shots) counts.set(shot.kind, (counts.get(shot.kind) ?? 0) + 1);
-  return [...counts].map(([kind, n]) => `${n} ${SHOT_KIND_LABEL[kind]}`).join(", ");
-}
-
 /** Đầu vào của `renderAllScenes`: kế hoạch cảnh + nơi dựng + ghi crew_jobs (archivist/image-artist) + báo Tracker. */
-type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl; baseline: Edl };
+type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; transientPlaces: ReadonlySet<string>; renderers: SceneRenderers; dir: string; track: Tracker; log: (text: string) => void; recorder: CrewRecorder; ctx: CrewJobCtx; edl: Edl; baseline: Edl };
 
 /**
  * Dựng từng cảnh song song (pool), ghi vai archivist (ảnh Commons tìm được) và image-artist (ảnh AI vẽ, đếm
@@ -282,11 +278,15 @@ type RenderScenesInput = { shots: Shot[]; places: Map<string, GeoPoint>; rendere
  * `historySceneBudgetMs()` (§5, đo từ lúc tiến trình bắt đầu — I4) thì bỏ qua (không dựng), để `pool` chạy hết
  * danh sách nhanh rồi hàm này tự ném `HistoryScenesPendingError` cho lượt kế tiếp (AC-1).
  */
-async function renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[]; artByScene: (ArtImage | undefined)[] }> {
+async function renderAllScenes({ shots, places, transientPlaces, renderers, dir, track, log, recorder, ctx, edl, baseline }: RenderScenesInput): Promise<{ sceneFiles: string[]; images: ArtImage[]; artByScene: (ArtImage | undefined)[] }> {
   // Dựng nhiều cảnh cùng lúc: mỗi cảnh chỉ ăn một nhân CPU (Resvg + ffmpeg), chạy tuần tự thì 3 nhân còn lại
   // của runner ngồi không. pool() trả kết quả ĐÚNG thứ tự đầu vào nên thứ tự cảnh không đổi.
   const styles = styleOverridesFor(edl, baseline, shots);
   let done = 0;
+  // Cảnh MỚI dựng trong lượt NÀY — khác `done` (gồm cả cảnh lấy từ cache). I1 review round 2: lượt dựng 0
+  // cảnh mới (vd hết ngân sách ngay từ đầu, trước khi render được cảnh nào) không được tự đẩy lượt kế, kẻo
+  // lặp vô hạn job 4,5 giờ mà không bao giờ tiến.
+  let newlyBuilt = 0;
   // ⏱ theo loại cảnh THẬT (sau khi lùi cấp): tổng giây và số cảnh — để biết lần sau nên tối ưu loại nào.
   const spent = new Map<string, { seconds: number; count: number }>();
   const scenesStarted = performance.now();
@@ -309,7 +309,7 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
       }
       if (outOfBudget(budget)) return undefined;
       const sceneStarted = performance.now();
-      const used = await pickSceneRenderer({ shot, places, dir: sceneDir, out: paths.mp4, renderers, style: styles[i] });
+      const used = await pickSceneRenderer({ shot, places, transientPlaces, dir: sceneDir, out: paths.mp4, renderers, style: styles[i] });
       if (!used.transientFailure) await writeSceneResult(paths, fingerprint, used);
       const kindSpent = spent.get(used.kind) ?? { seconds: 0, count: 0 };
       spent.set(used.kind, { seconds: kindSpent.seconds + (performance.now() - sceneStarted) / MS_PER_SECOND, count: kindSpent.count + 1 });
@@ -317,6 +317,7 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
       // là ~6 GB đĩa runner, đủ để job chết vì hết chỗ ở khúc cuối.
       await rm(path.join(sceneDir, "frames"), { recursive: true, force: true });
       done++;
+      newlyBuilt++;
       track.tick("images", "long");
       if (done % PROGRESS_EVERY === 0 || done === shots.length) log(`Dựng cảnh ${done}/${shots.length}`);
       return { out: paths.mp4, images: used.images };
@@ -341,71 +342,61 @@ async function renderAllScenes({ shots, places, renderers, dir, track, log, reco
     const remaining = shots.length - finished.length;
     await archivistJob.returned(`${commonsSummary} (còn ${remaining} cảnh chưa dựng)`);
     await imageArtistJob.returned(`${aiSummary} (còn ${remaining} cảnh chưa dựng)`);
-    throw new HistoryScenesPendingError(finished.length, shots.length);
+    throw new HistoryScenesPendingError(finished.length, shots.length, newlyBuilt);
   }
   await archivistJob.done({ summary: commonsSummary });
   await imageArtistJob.done({ summary: aiSummary, model: artStats.aiByModel[0]?.[0] });
   return { sceneFiles, images, artByScene: finished.map((scene) => scene.images[0]) };
 }
 
-type HistoryCrewMediaInput = Pick<RenderScenesInput, "shots" | "renderers" | "edl" | "baseline"> & {
-  sceneFiles: string[];
-  artByScene: (ArtImage | undefined)[];
-  graded: Edl;
-  clips: Map<string, string>;
+type PlanShotsInput = {
+  directing: ReturnType<typeof prepareStoryboard>;
+  narration: NarrationWithEngine;
+  renderersOverride?: SceneRenderers;
+  directorJob: Awaited<ReturnType<CrewRecorder["start"]>>;
+  recorder: CrewRecorder;
+  ctx: CrewJobCtx;
+  track: Tracker;
+  log: (text: string) => void;
 };
 
-async function applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded, clips, baseline }: HistoryCrewMediaInput) {
-  const motion = new Map<string, string>();
-  const originalStyles = styleOverridesFor(edl, baseline, shots);
-  const styles = styleOverridesFor(graded, baseline, shots);
-  const oldGrades = new Map(edl.shots.map((shot) => [shot.shotId, shot.grade]));
-  const gradeById = new Map(graded.shots.map((shot) => [shot.shotId, shot.grade]));
-  const rejectedGrades = new Set<string>();
-  const nextFiles = await pool(shots, SCENE_PARALLEL, async (shot, index) => {
-    const shotId = shotIdOf(index);
-    const clip = clips.get(shotId);
-    const art = artByScene[index];
-    const sceneDir = path.dirname(sceneFiles[index]);
-    const changedGrade = oldGrades.get(shotId) !== gradeById.get(shotId);
-    const out = path.join(sceneDir, "crew-scene.mp4");
-    if (clip && art) {
-      try {
-        await renderAnimatedArtScene({ shot, art, clip, out, grade: gradeById.get(shotId) });
-        motion.set(shotId, clip);
-        return out;
-      } catch (error) {
-        console.warn(`⚠ Giữ ảnh tĩnh cho ${shotId}: ${String(error)}`);
-      }
+/**
+ * Chờ đạo diễn chia cảnh (`directing`, chạy song song với giọng đọc từ đầu `buildHistoryVideo`), tra toạ độ địa
+ * danh, rồi nghiên cứu/thẩm định khả năng dựng cảnh 3D — tách khỏi `buildHistoryVideo` (vượt ngưỡng 80 dòng khi
+ * thêm `transientPlaces` §C1 review round 2) vì đây là MỘT bước rõ ràng: "có kế hoạch cảnh + toạ độ đã tra".
+ */
+async function planHistoryScenes({ directing, narration, renderersOverride, directorJob, recorder, ctx, track, log }: PlanShotsInput) {
+  let directorModel: string | undefined;
+  let shots: Shot[];
+  let places: Map<string, GeoPoint>;
+  let transientPlaces: ReadonlySet<string>;
+  try {
+    const plan = await directing;
+    directorModel = plan.model;
+    shots = scenesToShots(plan.scenes, narration.cues, narration.seconds);
+    const geo = await geocodeAll(shots.flatMap(s => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
+    places = geo.found;
+    transientPlaces = geo.transientFailures;
+    if (!renderersOverride) {
+      shots = await researchStoryboardTerrain({ shots, places, recorder, ctx, log: message => { track.log("agent", message); log(message); } });
+      validateTerrainPlan({ shots, places, engines: terrainEngines() });
     }
-    if (!changedGrade) return sceneFiles[index];
-    try {
-      if (art) {
-        await renderers.art({ shot, art, out, ...styles[index] });
-      } else {
-        const grade = gradeById.get(shotId);
-        const appliedGrade = originalStyles[index].grade;
-        // The encoded scene cannot replace an existing grade without its original render inputs.
-        if (appliedGrade && appliedGrade !== "neutral") {
-          rejectedGrades.add(shotId);
-          return sceneFiles[index];
-        }
-        if (!grade || grade === "neutral") return sceneFiles[index];
-        await ffmpeg(["-i", sceneFiles[index], "-vf", gradeFilter(grade), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", out]);
-      }
-      return out;
-    } catch (error) {
-      rejectedGrades.add(shotId);
-      console.warn(`⚠ Giữ tông cũ cho ${shotId}: ${String(error)}`);
-      return sceneFiles[index];
-    }
-  });
-  nextFiles.forEach((file, index) => { sceneFiles[index] = file; });
-  if (!rejectedGrades.size) return { edl: graded, motion };
-  return { motion, edl: { ...graded, shots: graded.shots.map((shot) => {
-    const previous = oldGrades.get(shot.shotId);
-    return rejectedGrades.has(shot.shotId) && previous ? { ...shot, grade: previous } : shot;
-  }) } };
+  } catch (e) {
+    await directorJob.fail(e);
+    throw e;
+  }
+  // Ghi kèm giây bắt đầu/kết thúc mỗi cảnh (nén dạng cột, xem `pipeline/crew/director-shots.ts`) — Analyst (spec
+  // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
+  // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
+  // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
+  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: directorModel, output: compactDirectorShots(shots, narration.cues) });
+  if (ctx.runUrl && directorJob.recordedId != null) {
+    track.set({ sceneMatrix: { runUrl: ctx.runUrl, directorJobId: directorJob.recordedId } });
+  }
+  log(`Đạo diễn ${shots.length} cảnh`);
+  track.log("agent", `Đạo diễn ${shots.length} cảnh`);
+  track.finish("agent");
+  return { shots, places, transientPlaces };
 }
 
 /**
@@ -428,11 +419,11 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   const directorJob = await recorder.start("director", ctx);
   const directing = prepareStoryboard({ videoId, chapter, setting, returnNote, renderersOverride, track });
   directing.catch(() => {}); // lỗi sẽ ném ở `await directing` bên dưới; chặn cảnh báo "unhandled" nếu giọng đọc ném trước
-  const ttsOutcome = await kaggleTts?.join();
+  await kaggleTts?.join();
   const voiceJob = await recorder.start("voice", ctx);
   let narration: NarrationWithEngine;
   try {
-    narration = await narrateHistory(chapter.content, dir, narrators, ttsOutcome?.alignmentDownloaded ?? false);
+    narration = await narrateHistory(chapter.content, dir, narrators);
   } catch (e) {
     await voiceJob.fail(e);
     // directorJob mở trước (chạy song song) và chỉ đóng ở nhánh `scenes = await directing` phía dưới — giọng đọc
@@ -445,33 +436,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);
   track.finish("tts");
   track.start("agent");
-  let directorModel: string | undefined;
-  let shots: Shot[];
-  let places: Map<string, GeoPoint>;
-  try {
-    const plan = await directing;
-    directorModel = plan.model;
-    shots = scenesToShots(plan.scenes, narration.cues, narration.seconds);
-    places = await geocodeAll(shots.flatMap(s => [...(s.places ?? []), ...(s.route ?? []), ...(s.battles ?? [])]));
-    if (!renderersOverride) {
-      shots = await researchStoryboardTerrain({ shots, places, recorder, ctx, log: message => { track.log("agent", message); log(message); } });
-      validateTerrainPlan({ shots, places, engines: terrainEngines() });
-    }
-  } catch (e) {
-    await directorJob.fail(e);
-    throw e;
-  }
-  // Ghi kèm giây bắt đầu/kết thúc mỗi cảnh (nén dạng cột, xem `pipeline/crew/director-shots.ts`) — Analyst (spec
-  // §9) đọc lại lượt `director` này để map điểm rơi giữ chân về shot/lời kể SAU KHI render xong (EDL của
-  // film-editor không còn mang theo nữa — review round 2: cộng gộp vào `output` của film-editor làm vượt
-  // `capOutput`, video dài 1000+ shot mất luôn cả EDL).
-  await directorJob.done({ summary: `Chia ${shots.length} cảnh: ${shotKindBreakdown(shots)}`, model: directorModel, output: compactDirectorShots(shots, narration.cues) });
-  if (ctx.runUrl && directorJob.recordedId != null) {
-    track.set({ sceneMatrix: { runUrl: ctx.runUrl, directorJobId: directorJob.recordedId } });
-  }
-  log(`Đạo diễn ${shots.length} cảnh`);
-  track.log("agent", `Đạo diễn ${shots.length} cảnh`);
-  track.finish("agent");
+  const { shots, places, transientPlaces } = await planHistoryScenes({ directing, narration, renderersOverride, directorJob, recorder, ctx, track, log });
 
   const { edl: edited, baseline, directorShots } = await runHistoryFilmEditor({ shots, cues: narration.cues, seconds: narration.seconds, dir, recorder, ctx });
   const crew = { channel: "lich-su" as const, recorder, ctx };
@@ -480,13 +445,13 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
 
   const rendererContext = { era: setting, side: "the armies named in the topic, dressed exactly as in that time and place", setting, topicTerms: [chapter.title.split(":")[0].trim()] };
   const renderers = renderersOverride ?? realRenderers({ videoId, ...rendererContext, dir, log }, recorder, ctx);
-  const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, renderers, dir, track, log, recorder, ctx, edl, baseline });
+  const { sceneFiles, images, artByScene } = await renderAllScenes({ shots, places, transientPlaces, renderers, dir, track, log, recorder, ctx, edl, baseline });
   let motion: ReadonlyMap<string, string> = new Map();
   if (await shouldPrepareCrewMedia(edl)) {
     const frames = sceneFiles.map((jpg, index) => ({ shotId: shotIdOf(index), jpg }));
     const artistFrames = artByScene.flatMap((art, index) => art ? [{ shotId: shotIdOf(index), jpg: art.file }] : []);
     const media = await prepareCrewMedia({ ...crew, edl, frames, artistFrames, dir, videoId });
-    const applied = await applyHistoryCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline });
+    const applied = await applyCrewMedia({ shots, renderers, sceneFiles, artByScene, edl, graded: media.edl, clips: media.clips, baseline, sceneParallel: SCENE_PARALLEL });
     edl = applied.edl;
     motion = applied.motion;
   }

@@ -17,7 +17,9 @@ export type SceneRenderers = {
   drawArt: (o: { shot: Shot; dir: string }) => Promise<ArtImage>;
 };
 
-export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string; out: string; renderers: SceneRenderers; style?: EdlStyle };
+/** `transientPlaces`: địa danh của shot này lỗi mạng/HTTP TẠM THỜI lúc tra toạ độ (`geocodeAll`), KHÔNG phải
+ * Nominatim đã kết luận thật "không có" — thiếu thì coi như không có địa danh nào tạm thời (mặc định rỗng). */
+export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; transientPlaces?: ReadonlySet<string>; dir: string; out: string; renderers: SceneRenderers; style?: EdlStyle };
 /**
  * Cảnh đã dựng: loại thật sự dùng (có thể khác loại đạo diễn chọn nếu phải lùi) + ảnh đã dùng (để ghi công).
  * `transientFailure` = true khi lùi cấp vì AI/mạng hỏng NGAY LÚC NÀY (hết lượt vẽ, timeout Commons…) — khác
@@ -27,8 +29,14 @@ export type SceneJob = { shot: Shot; places: Map<string, GeoPoint>; dir: string;
  */
 export type RenderedScene = { kind: Shot["kind"]; images: ArtImage[]; transientFailure: boolean };
 
+/** Tên địa danh đạo diễn yêu cầu cho cảnh này (tuyến trước, không có thì điểm đơn). */
+const requestedPlaces = (shot: Shot): string[] => shot.route ?? shot.places ?? [];
+
 /** Địa danh của cảnh đã tra được toạ độ. */
-const knownPlaces = (shot: Shot, places: Map<string, GeoPoint>) => (shot.route ?? shot.places ?? []).filter((name) => places.has(name));
+const knownPlaces = (shot: Shot, places: Map<string, GeoPoint>) => requestedPlaces(shot).filter((name) => places.has(name));
+
+/** Mặc định của `SceneJob.transientPlaces` khi bên gọi không biết/không cần phân biệt lỗi tạm thời. */
+const EMPTY_PLACE_SET: ReadonlySet<string> = new Set();
 
 /** Chữ tả tranh mà đạo diễn ghi cho cảnh; rỗng thì không tìm được mà cũng không vẽ được gì. */
 const artSubject = (shot: Shot) => `${shot.artQuery ?? ""} ${shot.artPrompt ?? ""}`.trim();
@@ -59,7 +67,7 @@ async function artFor({ shot, dir, renderers }: Pick<SceneJob, "shot" | "dir" | 
  * `style` (camera/grade) do bên gọi tính sẵn bằng `styleOverrideFor` (so EDL với `defaultEdl`) — thiếu thì
  * renderer tự giữ hành vi mặc định hôm nay (không zoompan/tông màu mới trên thẻ/bản đồ khi chưa có EDL thật).
  */
-export async function pickSceneRenderer({ shot, places, dir, out, renderers, style = {} }: SceneJob): Promise<RenderedScene> {
+export async function pickSceneRenderer({ shot, places, transientPlaces = EMPTY_PLACE_SET, dir, out, renderers, style = {} }: SceneJob): Promise<RenderedScene> {
   if (shot.kind === "card") {
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
     return { kind: "card", images: [], transientFailure: false };
@@ -80,7 +88,10 @@ export async function pickSceneRenderer({ shot, places, dir, out, renderers, sty
   }
   if (knownPlaces(shot, places).length < 2) {
     await renderers.card({ shot: cardShotFor(shot), out, ...style });
-    return { kind: "card", images: [], transientFailure: false };
+    // Lùi cấp vì Nominatim lỗi mạng/HTTP TẠM THỜI lúc tra toạ độ (C1 review round 2) — khác lùi cấp ĐÚNG
+    // nghiệp vụ (địa danh thật không tra được) — xem TSDoc `RenderedScene.transientFailure`.
+    const transientFailure = requestedPlaces(shot).some((name) => transientPlaces.has(name));
+    return { kind: "card", images: [], transientFailure };
   }
   await renderers.map({ shot, places, dir, out, ...style });
   return { kind: "map", images: [], transientFailure: false };

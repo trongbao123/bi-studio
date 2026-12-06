@@ -31,10 +31,18 @@ export const dbPlaceStore: PlaceStore = {
   },
 };
 
-/** Toạ độ của một địa danh; chưa tra bao giờ thì hỏi Nominatim rồi nhớ lại. Không tìm thấy / lỗi mạng → null. */
-export async function geocodePlace(query: string, store: PlaceStore = dbPlaceStore): Promise<GeoPoint | null> {
+/**
+ * Kết quả tra một địa danh: `transient` = true khi lỗi mạng/HTTP/timeout NGAY LÚC NÀY — KHÁC hẳn Nominatim
+ * tra xong và kết luận thật "không có địa danh này" (`point: null, transient: false`). Phân biệt này cần đẩy
+ * lên tới `pickSceneRenderer` (C1 review round 2): lùi cấp bản đồ → thẻ chữ vì lỗi mạng tạm thời không được
+ * cất vào `scene.json` như lùi cấp ĐÚNG nghiệp vụ (địa danh thật sự không tra được), nếu không cảnh sẽ đóng
+ * băng mãi ở thẻ chữ dù Nominatim phục hồi (đúng lớp lỗi với video #10000 — xem C1 vòng 1, `history-scene.ts`).
+ */
+export type GeoLookup = { point: GeoPoint | null; transient: boolean };
+
+async function lookupGeoPoint(query: string, store: PlaceStore): Promise<GeoLookup> {
   const known = await store.read(query);
-  if (known.found) return known.point;
+  if (known.found) return { point: known.point, transient: false };
   const params = new URLSearchParams({ q: query, format: "json", limit: "1" });
   const point = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(10000) })
     .then(async (res) => {
@@ -46,21 +54,33 @@ export async function geocodePlace(query: string, store: PlaceStore = dbPlaceSto
       console.warn(`⚠ Tra toạ độ "${query}" lỗi:`, e instanceof Error ? e.message : e);
       return undefined;
     });
-  if (point === undefined) return null;
+  if (point === undefined) return { point: null, transient: true };
   await store.write(query, point);
-  return point;
+  return { point, transient: false };
 }
 
+/** Toạ độ của một địa danh; chưa tra bao giờ thì hỏi Nominatim rồi nhớ lại. Không tìm thấy / lỗi mạng → null
+ * (tương thích API cũ — không phân biệt được lỗi tạm thời, dùng `geocodeAll` khi cần phân biệt). */
+export async function geocodePlace(query: string, store: PlaceStore = dbPlaceStore): Promise<GeoPoint | null> {
+  return (await lookupGeoPoint(query, store)).point;
+}
+
+/** Toạ độ đã tra được + các địa danh lỗi TẠM THỜI (mạng/HTTP/timeout) của lượt tra này — khác các địa danh
+ * đơn giản không có trong `found` vì Nominatim đã tra xong và kết luận thật không tồn tại. */
+export type GeocodeAllResult = { found: Map<string, GeoPoint>; transientFailures: Set<string> };
+
 /** Toạ độ của nhiều địa danh (bỏ qua chỗ không tra được), chờ giữa các lượt gọi mạng. */
-export async function geocodeAll(queries: string[], store: PlaceStore = dbPlaceStore, sleep: Sleep = realSleep): Promise<Map<string, GeoPoint>> {
+export async function geocodeAll(queries: string[], store: PlaceStore = dbPlaceStore, sleep: Sleep = realSleep): Promise<GeocodeAllResult> {
   const found = new Map<string, GeoPoint>();
+  const transientFailures = new Set<string>();
   const unique = [...new Set(queries)];
   for (const [i, query] of unique.entries()) {
     if (i > 0) await sleep(NOMINATIM_GAP_MS);
-    const point = await geocodePlace(query, store);
+    const { point, transient } = await lookupGeoPoint(query, store);
     if (point) found.set(query, point);
+    else if (transient) transientFailures.add(query);
   }
-  return found;
+  return { found, transientFailures };
 }
 
 /** Điểm nằm trong khung bản đồ. */

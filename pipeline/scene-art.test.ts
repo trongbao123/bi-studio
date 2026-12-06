@@ -43,6 +43,18 @@ describe("chọn tranh tư liệu", () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ query: { pages: { "1": page("File:Tượng đài abc.jpg", "Public domain") } } })));
     expect(await pickArtwork({ query: "Tây Sơn", topicTerms: ["Tây Sơn"], dir, want: 3 })).toEqual([]);
   });
+
+  it("C1 review round 2: Commons trả lỗi HTTP (429/503) → NÉM, không lặng lẽ trả rỗng (bên gọi phải coi là transient, không cất ảnh AI vĩnh viễn)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "art-"));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 429 })));
+    await expect(pickArtwork({ query: "Tây Sơn", topicTerms: ["Tây Sơn"], dir, want: 3 })).rejects.toThrow(/429/);
+  });
+
+  it("C1 review round 2: lỗi mạng (fetch reject) → NÉM", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "art-"));
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+    await expect(pickArtwork({ query: "Tây Sơn", topicTerms: ["Tây Sơn"], dir, want: 3 })).rejects.toThrow();
+  });
 });
 
 describe("ghi công ảnh", () => {

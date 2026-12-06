@@ -137,11 +137,21 @@ describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)
     expect(r.map).not.toHaveBeenCalled();
   });
 
-  it("cảnh bản đồ nhưng không tra được địa danh nào → dựng thẻ chữ", async () => {
+  it("cảnh bản đồ nhưng không tra được địa danh nào (Nominatim tra xong, thật không có) → dựng thẻ chữ, KHÔNG transient", async () => {
     const r = renderers();
-    await pickSceneRenderer({ shot: shot({ kind: "map", places: ["Chỗ lạ"] }), places: new Map(), dir: "d", out: "o.mp4", renderers: r });
+    const used = await pickSceneRenderer({ shot: shot({ kind: "map", places: ["Chỗ lạ"] }), places: new Map(), dir: "d", out: "o.mp4", renderers: r });
     expect(r.card).toHaveBeenCalled();
     expect(r.map).not.toHaveBeenCalled();
+    expect(used.transientFailure).toBe(false);
+  });
+
+  it("C1 review round 2: cảnh bản đồ thiếu địa danh vì Nominatim lỗi mạng TẠM THỜI → thẻ chữ nhưng transientFailure=true (không cất vĩnh viễn)", async () => {
+    const r = renderers();
+    const used = await pickSceneRenderer({
+      shot: shot({ kind: "map", places: ["Chỗ lỗi mạng"] }), places: new Map(), transientPlaces: new Set(["Chỗ lỗi mạng"]), dir: "d", out: "o.mp4", renderers: r,
+    });
+    expect(r.card).toHaveBeenCalled();
+    expect(used.transientFailure).toBe(true);
   });
 
   it("cảnh tranh nhưng Commons không có tranh hợp → cho AI vẽ, ảnh đánh dấu là minh hoạ", async () => {
@@ -171,10 +181,12 @@ describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)
     expect(r.drawArt).not.toHaveBeenCalled();
   });
 
-  it("tìm tranh trên Commons lỗi mạng → vẫn ra thẻ chữ", async () => {
+  it("C1 review round 2: tìm tranh trên Commons lỗi mạng → vẫn ra thẻ chữ, transientFailure=true (KHÔNG cất vĩnh viễn), KHÔNG tốn lượt AI vẽ", async () => {
     const r = renderers({ findArt: vi.fn(async () => { throw new Error("Commons 503"); }) });
     const used = await pickSceneRenderer({ shot: shot({ kind: "art", artPrompt: "chân dung Quang Trung" }), places, dir: "d", out: "o.mp4", renderers: r });
     expect(used.kind).toBe("card");
+    expect(used.transientFailure).toBe(true);
+    expect(r.drawArt).not.toHaveBeenCalled();
   });
 
   it("cảnh tranh có tranh thật → dùng tranh, không gọi AI vẽ", async () => {
@@ -396,6 +408,23 @@ describe("WhisperX", () => {
     const call = vi.mocked(mockedRunQcAndRevise).mock.calls.at(0)?.[0] as { cues: unknown };
     expect(call.cues).toEqual([{ start: 2 / HISTORY_TEMPO, end: 4 / HISTORY_TEMPO, text: cues[0].text }]);
   }, 20_000);
+
+  it("C2-mới (review round 2): lượt resume — mọi đoạn TTS đã cache (Kaggle skip, alignmentDownloaded=false của LƯỢT NÀY) nhưng align.json của lượt trước vẫn còn → vẫn dùng mốc WhisperX, KHÔNG quay về silencedetect", async () => {
+    vi.stubEnv("WHISPER_ALIGN", "1");
+    // Lượt resume: startKaggleTts không đẩy kernel mới (mọi đoạn đã cache) → outcome KHÔNG có alignmentDownloaded.
+    vi.mocked(prefetchNarration).mockReturnValueOnce({
+      join: async () => ({ downloaded: 0, requested: 0, gpuSeconds: 0, reason: null }),
+    });
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-crew-resume-aligned-"));
+    await writeAlignment(dir); // align.json từ LƯỢT TRƯỚC vẫn còn nguyên trong .render
+    const { recorder } = fakeRecorder();
+    vi.mocked(mockedRunQcAndRevise).mockClear();
+
+    await buildHistoryVideo({ videoId: 17, chapter: historyChapter, dir, track: new Tracker(17), recorder, renderers: renderers() });
+
+    const call = vi.mocked(mockedRunQcAndRevise).mock.calls.at(0)?.[0] as { cues: unknown };
+    expect(call.cues).toEqual([{ start: 2 / HISTORY_TEMPO, end: 4 / HISTORY_TEMPO, text: cues[0].text }]);
+  }, 20_000);
 });
 
 it("Colorist dùng lại ảnh tư liệu và ghi công của chính cảnh đã xem", async () => {
@@ -438,6 +467,9 @@ describe("I3 review round 1: dọn .render/history-<id> sau khi cất video thà
 
   it("không có GITHUB_ACTIONS (dev/test) → giữ dir, không dọn", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-cleanup-dev-"));
+    // Ép rỗng, không tin môi trường xung quanh test thật sự KHÔNG có GITHUB_ACTIONS — test tự chạy trong CI
+    // (chính GitHub Actions) sẽ có biến này =true thật, làm ca "không có GITHUB_ACTIONS" sai mà vẫn xanh.
+    vi.stubEnv("GITHUB_ACTIONS", "");
     await buildHistoryVideo({ videoId: 16, chapter: historyChapter, dir, track: new Tracker(16), recorder: fakeRecorder().recorder, renderers: renderers() });
     expect((await stat(dir)).isDirectory()).toBe(true);
   });
@@ -496,12 +528,14 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3 + review 
     const paths = sceneArtifactPaths(dir, index);
     await mkdir(path.dirname(paths.mp4), { recursive: true });
     await writeFile(paths.mp4, Buffer.alloc(2048, "x")); // > ngưỡng file dở dang — duration() đã giả 100s ở vi.mock("./ffmpeg") trên đầu file
+    // readSceneResult (MINOR review round 2) kiểm images[].file còn trên đĩa — ghi file giả cho mỗi ảnh ghi công.
+    for (const image of result.images) await writeFile(image.file, "ảnh");
     await writeSceneResult(paths, sceneFingerprint(FAKE_SHOTS[index]), { ...result, transientFailure: false });
   }
 
   it("AC-2/AC-3: cảnh đã có mp4+json hợp lệ + vân tay khớp từ lượt trước → dùng lại, KHÔNG gọi renderer, vẫn đủ ghi công ảnh", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-cache-"));
-    const cachedArt = art({ title: "File:CachedArt.jpg" });
+    const cachedArt = art({ title: "File:CachedArt.jpg", file: path.join(dir, "cached-art.jpg") });
     await writeCachedScene(dir, 0, { kind: "art", images: [cachedArt] });
     const render = renderers();
     const { recorder } = fakeRecorder();
@@ -560,6 +594,9 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3 + review 
     await expect(build).rejects.toBeInstanceOf(HistoryScenesPendingError);
     await expect(build).rejects.toBeInstanceOf(QuotaExhaustedError);
     await expect(build).rejects.toThrow(/dựng 0\/2 cảnh, còn 2 cảnh/);
+    // I1 review round 2: 0 cảnh MỚI dựng lượt này — historyAuto phải thấy đúng để KHÔNG tự đẩy lượt kế vô hạn.
+    const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
+    expect(error.builtThisPass).toBe(0);
     expect(render.art).not.toHaveBeenCalled();
     expect(render.card).not.toHaveBeenCalled();
     expect(render.findArt).not.toHaveBeenCalled();
@@ -567,14 +604,31 @@ describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3 + review 
 
   it("AC-1+AC-2: một cảnh dùng lại từ cache, cảnh còn lại hết ngân sách → báo đúng số cảnh xong/còn lại", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-partial-"));
-    await writeCachedScene(dir, 0, { kind: "art", images: [art({ title: "File:CachedArt2.jpg" })] });
+    await writeCachedScene(dir, 0, { kind: "art", images: [art({ title: "File:CachedArt2.jpg", file: path.join(dir, "cached-art-2.jpg") })] });
     const render = renderers();
     const { recorder } = fakeRecorder();
     vi.mocked(outOfBudget).mockReturnValue(true);
-    await expect(buildHistoryVideo({ videoId: 11, chapter: historyChapter, dir, track: new Tracker(11), recorder, renderers: render }))
-      .rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
+    const build = buildHistoryVideo({ videoId: 11, chapter: historyChapter, dir, track: new Tracker(11), recorder, renderers: render });
+    await expect(build).rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
+    // I1 review round 2: cảnh "dựng xong" duy nhất của lượt này đến từ CACHE, không tính là cảnh MỚI.
+    const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
+    expect(error.builtThisPass).toBe(0);
     expect(render.card).not.toHaveBeenCalled();
     expect(render.art).not.toHaveBeenCalled();
+  });
+
+  it("I1 review round 2: dựng được 1 cảnh MỚI rồi mới hết ngân sách → builtThisPass=1, historyAuto được phép đẩy lượt kế", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-progress-"));
+    const render = renderers();
+    const { recorder } = fakeRecorder();
+    // Cảnh đầu tiên worker chạm tới còn ngân sách (dựng được), cảnh sau hết — bất kể cảnh nào "tới trước"
+    // (pool() song song), kết quả tổng vẫn đúng 1 cảnh mới / 1 cảnh còn lại vì cả 2 shot đều chưa có cache.
+    let calls = 0;
+    vi.mocked(outOfBudget).mockImplementation(() => calls++ > 0);
+    const build = buildHistoryVideo({ videoId: 18, chapter: historyChapter, dir, track: new Tracker(18), recorder, renderers: render });
+    await expect(build).rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
+    const error = await build.catch((e: unknown) => e) as InstanceType<typeof HistoryScenesPendingError>;
+    expect(error.builtThisPass).toBe(1);
   });
 });
 

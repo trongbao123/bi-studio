@@ -52,10 +52,22 @@ describe("tra toạ độ địa danh", () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(json(hit)).mockResolvedValueOnce(json([])).mockResolvedValueOnce(json(hit));
     vi.stubGlobal("fetch", fetchSpy);
     const sleep = vi.fn(async () => {});
-    const found = await geocodeAll(["A", "B", "C"], memoryStore(), sleep);
+    const { found, transientFailures } = await geocodeAll(["A", "B", "C"], memoryStore(), sleep);
     expect([...found.keys()]).toEqual(["A", "C"]);
+    expect(transientFailures).toEqual(new Set());
     expect(sleep).toHaveBeenCalledTimes(2);
     expect(sleep).toHaveBeenCalledWith(NOMINATIM_GAP_MS);
+  });
+
+  it("C1 review round 2: địa danh lỗi mạng/HTTP tạm thời → vào transientFailures, KHÔNG lẫn với 'tra xong không có'", async () => {
+    const fetchSpy = vi.fn()
+      .mockResolvedValueOnce(json(hit)) // A: có thật
+      .mockResolvedValueOnce(json([])) // B: Nominatim tra xong, kết luận thật không có
+      .mockRejectedValueOnce(new TypeError("fetch failed")); // C: lỗi mạng tạm thời
+    vi.stubGlobal("fetch", fetchSpy);
+    const { found, transientFailures } = await geocodeAll(["A", "B", "C"], memoryStore(), vi.fn(async () => {}));
+    expect([...found.keys()]).toEqual(["A"]);
+    expect(transientFailures).toEqual(new Set(["C"]));
   });
 });
 
