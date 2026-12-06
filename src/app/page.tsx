@@ -8,14 +8,14 @@ import { BrandIcon, brandOfModel } from "@/components/brand-icons";
 import { CountUp } from "@/components/count-up";
 import { PipelineLane } from "@/components/pipeline-lane";
 import { Bone } from "@/components/skeletons";
-import { SeriesCover, VideoTile } from "@/components/studio-cards";
+import { SeriesCover, videoTitle, VideoTile } from "@/components/studio-cards";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
 import { quotaDay } from "@/lib/ai/usage";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { cachedSeriesCards } from "@/lib/cached";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
-import { cachedMonetizationProgress } from "@/lib/monetization";
+import { readMonetizationSnapshot, type ChannelMonetization } from "@/lib/monetization-snapshot";
 import { counters, todo, videoCards } from "@/lib/studio";
 
 export default function HomePage() {
@@ -212,10 +212,20 @@ function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "war
 }
 
 const HIGHLIGHTS_SAMPLE_SIZE = 30;
+const MS_PER_HOUR = 3_600_000;
+const HOURS_PER_DAY = 24;
+const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR;
+/** Video đăng chưa đủ 3 ngày thì view còn thấp vì MỚI, không phải vì YẾU — loại khỏi so sánh "yếu nhất". */
+const DAYS_BEFORE_COUNTING_AS_WEAK = 3;
+const MIN_AGE_FOR_WORST_MS = DAYS_BEFORE_COUNTING_AS_WEAK * MS_PER_DAY;
+/** Cỡ icon tiêu đề mục (Video đáng chú ý / Tiến độ kiếm tiền). */
+const SECTION_ICON_SIZE = 20;
 
 /**
  * Video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong các tập đã đăng gần đây —
  * trả lời thẳng "video nào kéo/giết kênh" mà không gọi thêm API ngoài (chỉ dùng số liệu đã đồng bộ sẵn).
+ * Chỉ so VIDEO DÀI với nhau (Short lượt xem tự nhiên cao hơn hẳn, so lẫn sai lệch), và "yếu nhất" bỏ qua
+ * video đăng chưa đủ `MIN_AGE_FOR_WORST_MS` (mới đăng vài giờ, 0 view, chưa phải "yếu" thật).
  */
 async function Highlights() {
   await connection();
@@ -223,31 +233,28 @@ async function Highlights() {
     videoCards({ statuses: ["published"], limit: HIGHLIGHTS_SAMPLE_SIZE, channel: await viewChannel() }),
     readStatsSnapshot(),
   ]);
-  const measured = list.flatMap((v) => {
-    const id = v.youtubeVideoId ?? v.youtubeShortId;
-    const views = id ? stats.videos[id]?.views : undefined;
-    return id && views != null ? [{ v, views }] : [];
+  const now = new Date().getTime();
+  const longForm = list.flatMap((v) => {
+    if (v.shortClip || !v.youtubeVideoId) return [];
+    const views = stats.videos[v.youtubeVideoId]?.views;
+    const ageMs = v.publishAt ? now - new Date(v.publishAt).getTime() : 0;
+    return views != null ? [{ v, views, ageMs }] : [];
   });
-  if (measured.length < 2) return null;
-  const best = measured.reduce((a, b) => (b.views > a.views ? b : a));
-  const worst = measured.reduce((a, b) => (b.views < a.views ? b : a));
-  if (best.v.id === worst.v.id) return null;
+  if (longForm.length < 2) return null;
+  const best = longForm.reduce((a, b) => (b.views > a.views ? b : a));
+  const worstCandidates = longForm.filter((row) => row.ageMs >= MIN_AGE_FOR_WORST_MS);
+  const worst = worstCandidates.length ? worstCandidates.reduce((a, b) => (b.views < a.views ? b : a)) : null;
+  if (!worst || best.v.id === worst.v.id) return null;
   return (
     <section className="space-y-4" aria-label="Video đáng chú ý">
       <h2 className="text-xl font-extrabold tracking-tight">Video đáng chú ý</h2>
       <div className="grid gap-4 sm:grid-cols-2">
-        <HighlightCard tone="up" label="Kéo kênh lên nhiều nhất" title={titleOf(best.v)} views={best.views} href={`/videos/${best.v.id}`} />
-        <HighlightCard tone="down" label="Yếu nhất — nên xem lại" title={titleOf(worst.v)} views={worst.views} href={`/videos/${worst.v.id}`} />
+        <HighlightCard tone="up" label="Kéo kênh lên nhiều nhất" title={videoTitle(best.v)} views={best.views} href={`/videos/${best.v.id}`} />
+        <HighlightCard tone="down" label="Yếu nhất — nên xem lại" title={videoTitle(worst.v)} views={worst.views} href={`/videos/${worst.v.id}`} />
       </div>
-      <p className="text-xs text-muted">So trong {measured.length} tập đã đăng gần nhất có số liệu. Muốn biết vì sao (CTR, giữ chân) → mở <Link href="/studio/analytics" className="text-accent-2 hover:underline">Phân tích</Link>.</p>
+      <p className="text-xs text-muted">So video dài trong {longForm.length} tập đã đăng gần nhất có số liệu (bỏ qua video mới đăng dưới 3 ngày). Muốn biết vì sao (CTR, giữ chân) → mở <Link href="/studio/analytics" className="text-accent-2 hover:underline">Phân tích</Link>.</p>
     </section>
   );
-}
-
-function titleOf(v: Awaited<ReturnType<typeof videoCards>>[number]): string {
-  if (v.shortClip) return v.shortClip.title;
-  if (!v.compilation) return `Chương ${v.chapterNo}: ${v.chapterTitle}`;
-  return v.compilation.episodeNo ? `Tập ${v.compilation.episodeNo}` : `Bản gộp chương ${v.compilation.from}–${v.compilation.to}`;
 }
 
 function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down"; label: string; title: string; views: number; href: string }) {
@@ -256,7 +263,7 @@ function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down
   const badge = tone === "up" ? "bg-jade/15 text-jade" : "bg-rose-500/20 text-rose-300";
   return (
     <Link href={href} className={`lift glass flex items-center gap-4 rounded-2xl p-5 ${edge}`}>
-      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${badge}`}><Icon size={20} aria-hidden="true" /></span>
+      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${badge}`}><Icon size={SECTION_ICON_SIZE} aria-hidden="true" /></span>
       <div className="min-w-0 flex-1">
         <p className="text-xs text-muted">{label}</p>
         <h3 className="truncate text-sm font-semibold leading-snug">{title}</h3>
@@ -267,31 +274,33 @@ function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down
 }
 
 /**
- * Tiến độ giờ xem 12 tháng tới mốc kiếm tiền của từng kênh — 1 lượt gọi Analytics cấp kênh mỗi kênh
- * (đã cache nhiều giờ), không gọi theo từng video. Thiếu quyền/lỗi → hiện trạng thái rõ + link kết nối lại.
+ * Tiến độ giờ xem 12 tháng tới mốc kiếm tiền của từng kênh — ĐỌC SNAPSHOT đã tính sẵn trong cron
+ * `/api/cron/daily` (xem `monetization-snapshot.ts`), không gọi Analytics lúc mở trang: "use cache" mặc
+ * định là in-memory, trên Vercel serverless KHÔNG giữ qua request nên không phù hợp cho dữ liệu cần sống
+ * nhiều giờ. Thiếu quyền/lỗi → hiện trạng thái tiếng Việt gọn + link kết nối lại.
  */
 async function Monetization() {
   await connection();
-  const channels = await channelOptions(["lich-su", "chuyen-doi"]);
+  const [channels, snapshot] = await Promise.all([channelOptions(["lich-su", "chuyen-doi"]), readMonetizationSnapshot()]);
   if (!channels.length) return null;
-  const rows = await Promise.all(channels.map(async ({ key, name }) => ({ key, name, result: await cachedMonetizationProgress(key) })));
   return (
     <section className="space-y-4" aria-label="Tiến độ kiếm tiền">
-      <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight"><Gauge size={20} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
+      <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight"><Gauge size={SECTION_ICON_SIZE} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
       <div className="grid gap-4 sm:grid-cols-2">
-        {rows.map(({ key, name, result }) => <MonetizationCard key={key} channel={key} name={name} result={result} />)}
+        {channels.map(({ key, name }) => <MonetizationCard key={key} channel={key} name={name} result={snapshot.channels[key]} />)}
       </div>
+      {snapshot.at && <p className="text-xs text-muted">Cập nhật lúc {new Date(snapshot.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (đồng bộ 1 lần/ngày).</p>}
     </section>
   );
 }
 
-function MonetizationCard({ channel, name, result }: { channel: string; name: string; result: Awaited<ReturnType<typeof cachedMonetizationProgress>> }) {
-  if (!result.progress) {
+function MonetizationCard({ channel, name, result }: { channel: string; name: string; result: ChannelMonetization | undefined }) {
+  if (!result?.progress) {
     return (
       <div className="glass space-y-2 rounded-2xl p-5">
         <p className="text-sm font-semibold">{name}</p>
-        <p className="text-sm text-muted">{result.error ?? "Chưa đọc được giờ xem."}</p>
-        {result.reconnect && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`} className="text-sm text-accent-2 hover:underline">Kết nối lại YouTube</a>}
+        <p className="text-sm text-muted">{result?.error ?? "Chưa có số liệu — chờ lượt đồng bộ đầu tiên."}</p>
+        {result?.reconnect && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`} className="text-sm text-accent-2 hover:underline">Kết nối lại YouTube</a>}
       </div>
     );
   }

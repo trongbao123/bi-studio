@@ -1,4 +1,4 @@
-import { Clapperboard, Plus, SearchX } from "lucide-react";
+import { AlertTriangle, Clapperboard, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { LiveRefresh } from "@/components/live-refresh";
 import { connection } from "next/server";
@@ -13,7 +13,9 @@ import { pageList } from "@/lib/paging";
 import { videoCards, videoCount, type VideoKind } from "@/lib/studio";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { viewChannel } from "@/lib/channel-filter";
-import { AlertTriangle } from "lucide-react";
+
+/** Cỡ icon cảnh báo trong banner gom lỗi. */
+const BANNER_ICON_SIZE = 16;
 
 /**
  * MỘT danh sách video — lọc theo trạng thái (kiểu issue list), không theo loại nội dung.
@@ -100,16 +102,20 @@ const PAGE_SIZE = 8;
 /** Đủ lớn để gom nguyên nhân lỗi trên toàn bộ tab Kẹt/Lỗi, không chỉ trang đang xem; vẫn là 1 truy vấn bị chặn trần. */
 const ERROR_SAMPLE_SIZE = 300;
 
-/** Banner gom lỗi cùng nguyên nhân phía trên danh sách — chỉ hiện ở tab Kẹt/Lỗi, đọc toàn bộ tab (không chỉ trang hiện tại). */
-async function FailedErrorBanner({ channel }: { channel: string | null }) {
-  const rows = await videoCards({ statuses: ["failed"], channel, limit: ERROR_SAMPLE_SIZE });
+/**
+ * Banner gom lỗi cùng nguyên nhân phía trên danh sách — chỉ hiện ở tab Kẹt/Lỗi, đọc toàn bộ tab (không
+ * chỉ trang hiện tại) nhưng TÔN TRỌNG đúng bộ lọc loại + tìm kiếm đang áp dụng, để số trên banner khớp
+ * đúng những video đang hiện trong danh sách bên dưới.
+ */
+async function FailedErrorBanner({ channel, kind, q }: { channel: string | null; kind?: VideoKind; q: string }) {
+  const rows = await videoCards({ statuses: ["failed"], channel, kind, q, limit: ERROR_SAMPLE_SIZE });
   const groups = groupVideoErrors(rows.flatMap((row) => (row.error ? [row.error] : [])));
   if (!groups.length) return null;
   return (
     <ul aria-label="Nguyên nhân lỗi thường gặp" className="space-y-2">
       {groups.map((group) => (
         <li key={group.id} className="flex items-start gap-2.5 rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-sm text-danger">
-          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <AlertTriangle size={BANNER_ICON_SIZE} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span><b className="font-semibold">{group.count} video</b> lỗi vì <b className="font-semibold">{group.label}</b> — {group.fix}.</span>
         </li>
       ))}
@@ -195,7 +201,7 @@ async function VideoList({ searchParams }: { searchParams: PageProps<"/videos">[
       <LiveRefresh initial={stats.metaAt} />
       {status.id === "failed" && (
         <Suspense fallback={null}>
-          <FailedErrorBanner channel={channel} />
+          <FailedErrorBanner channel={channel} kind={kind.kind} q={q} />
         </Suspense>
       )}
       <section aria-label="Danh sách video" className="rounded-lg border border-border bg-surface-1">

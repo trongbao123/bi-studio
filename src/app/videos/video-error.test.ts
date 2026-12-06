@@ -2,27 +2,59 @@ import { describe, expect, it } from "vitest";
 import { classifyVideoError, groupVideoErrors, shortReason } from "./video-error";
 
 describe("classifyVideoError", () => {
-  it("nhận ra Codex hết phiên đăng nhập từ lỗi refresh token", () => {
+  it("nhận ra Codex hết phiên đăng nhập từ lỗi refresh token (kèm tên 'kind' thật trong chuỗi)", () => {
     const cls = classifyVideoError('codex (gói) lỗi: 400 {"error":"refresh token was already used too recently"}');
-    expect(cls.id).toBe("codex-token");
+    expect(cls.id).toBe("ai-auth");
     expect(cls.label).toBe("Codex hết phiên đăng nhập");
     expect(cls.fix).toContain("CODEX_AUTH_JSON");
+  });
+
+  it("đăng nhập hết hạn của Gemini KHÔNG bị gán nhầm thành Codex — đọc đúng 'kind' trong chuỗi lỗi", () => {
+    const cls = classifyVideoError('gemini (gói) đăng nhập hết hạn — chạy lại "node scripts/ai-login.mjs gemini" rồi dán vào Cài đặt AI. (invalid_grant: token revoked)');
+    expect(cls.id).toBe("ai-auth");
+    expect(cls.label).toBe("Gemini hết phiên đăng nhập");
+    expect(cls.fix).not.toContain("Codex");
+    expect(cls.fix).toContain("GEMINI_OAUTH_CREDS");
+  });
+
+  it("hết hạn mức của CLI AI ghi rõ tên gói, không lẫn quota YouTube", () => {
+    const cls = classifyVideoError("claude (gói) hết lượt: usage limit reached");
+    expect(cls.id).toBe("ai-quota");
+    expect(cls.label).toBe("Hết hạn mức AI (Claude)");
+  });
+
+  it("quotaExceeded của YouTube API KHÔNG bị gán là hết hạn mức AI", () => {
+    const cls = classifyVideoError("Upload YouTube lỗi: 403 quotaExceeded");
+    expect(cls.id).toBe("youtube-quota");
+    expect(cls.label).toBe("Hết hạn mức YouTube API");
+    expect(cls.fix).not.toMatch(/AI/);
+  });
+
+  it("'429' lẫn trong số khác (dataset 54291) không bị coi là lỗi quota — vẫn nhận đúng là lỗi Kaggle", () => {
+    const cls = classifyVideoError("đẩy kernel lỗi: dataset 54291 không hợp lệ");
+    expect(cls.id).toBe("kaggle");
+  });
+
+  it("YoutubeAuthError 'Token YouTube đã hết hạn…' được nhận đúng là lỗi kết nối YouTube, không rơi vào Lỗi khác", () => {
+    const cls = classifyVideoError("Token YouTube đã hết hạn hoặc bị thu hồi — bấm “Kết nối YouTube” lại.");
+    expect(cls.id).toBe("youtube-auth");
+  });
+
+  it("Kaggle đứng trước TTS: tên kernel chứa 'vieneu' vẫn được nhận là lỗi Kaggle", () => {
+    const cls = classifyVideoError("đẩy kernel lỗi: không tạo được kernel bi-vieneu-tts");
+    expect(cls.id).toBe("kaggle");
   });
 
   it("nhận ra ảnh bị chặn kiểm duyệt", () => {
     expect(classifyVideoError('... safety_violations=[self-harm, violence]. "code": "moderation_blocked"').id).toBe("moderation");
   });
 
-  it("nhận ra hết hạn mức AI", () => {
-    expect(classifyVideoError("Gemini vẽ ảnh lỗi: 429 quotaExceeded").id).toBe("quota");
-  });
-
-  it("nhận ra lỗi kết nối YouTube", () => {
-    expect(classifyVideoError("Upload YouTube lỗi: 403 insufficientPermissions").id).toBe("youtube-auth");
-  });
-
   it("nhận ra lỗi ffmpeg", () => {
     expect(classifyVideoError("ffmpeg lỗi: Invalid data found when processing input").id).toBe("ffmpeg");
+  });
+
+  it("nhận ra lỗi TTS khi không phải Kaggle", () => {
+    expect(classifyVideoError("ivoi job lỗi: timeout đọc giọng").id).toBe("tts");
   });
 
   it("chưa khớp mẫu nào thì là Lỗi khác, không bịa nguyên nhân", () => {
@@ -39,13 +71,13 @@ describe("classifyVideoError", () => {
 describe("groupVideoErrors", () => {
   it("gom theo nguyên nhân và sắp theo số lượng giảm dần", () => {
     const groups = groupVideoErrors([
-      "codex (gói) lỗi: refresh token was already used too recently",
-      "codex (gói) lỗi: refresh token was already used too recently",
+      'codex (gói) lỗi: refresh token was already used too recently',
+      'codex (gói) lỗi: refresh token was already used too recently',
       "ffmpeg lỗi: core dumped",
-      "codex (gói) lỗi: refresh token was already used too recently",
+      'codex (gói) lỗi: refresh token was already used too recently',
     ]);
     expect(groups).toEqual([
-      { id: "codex-token", label: "Codex hết phiên đăng nhập", fix: "Đăng nhập lại Codex và cập nhật secret CODEX_AUTH_JSON", count: 3 },
+      { id: "ai-auth", label: "Codex hết phiên đăng nhập", fix: "Đăng nhập lại Codex và cập nhật secret CODEX_AUTH_JSON", count: 3 },
       { id: "ffmpeg", label: "Lỗi ghép video (ffmpeg)", fix: "Dựng lại video", count: 1 },
     ]);
   });

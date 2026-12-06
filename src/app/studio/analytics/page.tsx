@@ -10,7 +10,7 @@ import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
-import { readRetentionSnapshot } from "@/lib/retention-snapshot";
+import { readVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { currentPublicationMeta, currentLegacyShort, readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
 import { needsReconnect } from "@/lib/youtube";
 import { youtubeIdFromUrl } from "@/lib/youtube-sync";
@@ -51,10 +51,10 @@ async function YoutubeChannels() {
 async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Query }) {
   await connection();
   const channel = await viewChannel();
-  const [stats, vidiq, retention, episodes] = await Promise.all([
+  const [stats, vidiq, insights, episodes] = await Promise.all([
     readStatsSnapshot(),
     readVidiqStats(),
-    readRetentionSnapshot(),
+    readVideoInsightsSnapshot(),
     db().select({
       id: videos.id, title: chapters.title, project: series.title, long: videos.youtubeVideoId,
       meta: currentPublicationMeta, short: currentLegacyShort, url: videos.youtubeUrl, channel: series.channel, duration: videos.durationSec, publishAt: videos.publishAt,
@@ -70,8 +70,14 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
     return formats.flatMap(([format, id]) => id ? [{
       id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null,
       publishAt: episode.publishAt?.toISOString() ?? null, format, initial: stats.videos[id] ?? null,
-      // CTR/%xem đã đồng bộ sẵn (vidIQ) + giữ chân 30s/1p đã đồng bộ sẵn (cron) — không gọi YouTube theo từng video lúc mở trang.
-      insight: { ctr: vidiq.videos[id]?.ctr ?? null, avgViewPct: vidiq.videos[id]?.avgViewPct ?? null, sec30: retention[id]?.sec30 ?? null, sec60: retention[id]?.sec60 ?? null },
+      // Nguồn CTR/%xem TB: videoStats() của CHÍNH kênh (lich-su/chuyen-doi, đồng bộ sẵn trong cron) ưu tiên trước,
+      // vidIQ (chỉ phủ kênh "main" đã dừng) dự phòng. Giữ chân 30s/1p luôn từ cùng snapshot — không gọi YouTube lúc mở trang.
+      insight: {
+        ctr: insights[id]?.ctr ?? vidiq.videos[id]?.ctr ?? null,
+        avgViewPct: insights[id]?.avgViewPct ?? vidiq.videos[id]?.avgViewPct ?? null,
+        sec30: insights[id]?.sec30 ?? null,
+        sec60: insights[id]?.sec60 ?? null,
+      },
     }] : []);
   }));
   const query = await searchParams;
@@ -106,19 +112,28 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
   </div>;
 }
 
-type Publication = { id: string; episodeId: number; title: string; format: string; initial: { views: number } | null };
+type Publication = { id: string; episodeId: number; title: string; format: string; publishAt: string | null; initial: { views: number } | null };
+/** Video đăng chưa đủ thời gian này thì view còn thấp vì MỚI, không phải vì YẾU — loại khỏi so sánh "yếu nhất". */
+const MS_PER_HOUR = 3_600_000;
+const HOURS_PER_DAY = 24;
+const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR;
+const DAYS_BEFORE_COUNTING_AS_WEAK = 3;
+const MIN_AGE_FOR_WORST_MS = DAYS_BEFORE_COUNTING_AS_WEAK * MS_PER_DAY;
 
 /**
  * Tổng quan kênh kiểu YouTube Studio: tổng lượt xem (số liệu đã đồng bộ, không gọi thêm API),
  * video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong cùng tập dữ liệu — để chủ kênh
- * biết ngay hiệu suất chung trước khi vào xem từng video.
+ * biết ngay hiệu suất chung trước khi vào xem từng video. "Yếu nhất" chỉ so Video dài với nhau (Short
+ * lượt xem tự nhiên cao hơn hẳn) và bỏ qua video đăng chưa đủ `MIN_AGE_FOR_WORST_MS`.
  */
 function ChannelOverview({ publications }: { publications: Publication[] }) {
   const measured = publications.filter((p): p is Publication & { initial: { views: number } } => p.initial !== null);
   if (!measured.length) return null;
   const totalViews = measured.reduce((sum, p) => sum + p.initial.views, 0);
   const best = measured.reduce((a, b) => (b.initial.views > a.initial.views ? b : a));
-  const worst = measured.reduce((a, b) => (b.initial.views < a.initial.views ? b : a));
+  const now = new Date().getTime();
+  const worstCandidates = measured.filter((p) => p.format === "Video dài" && p.publishAt && now - new Date(p.publishAt).getTime() >= MIN_AGE_FOR_WORST_MS);
+  const worst = worstCandidates.length ? worstCandidates.reduce((a, b) => (b.initial.views < a.initial.views ? b : a)) : null;
   return (
     <section aria-label="Tổng quan kênh" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className="card !p-4">
@@ -131,11 +146,13 @@ function ChannelOverview({ publications }: { publications: Publication[] }) {
         <p className="mt-1 truncate text-sm font-semibold">{best.title}</p>
         <p className="tabular mt-1 text-lg font-bold text-accent-2">{best.initial.views.toLocaleString("vi-VN")} lượt xem</p>
       </a>
-      <a href={`?video=${encodeURIComponent(worst.id)}`} className="lift card !p-4 block">
-        <p className="text-xs text-muted">Yếu nhất — nên xem lại</p>
-        <p className="mt-1 truncate text-sm font-semibold">{worst.title}</p>
-        <p className="tabular mt-1 text-lg font-bold text-danger">{worst.initial.views.toLocaleString("vi-VN")} lượt xem</p>
-      </a>
+      {worst && (
+        <a href={`?video=${encodeURIComponent(worst.id)}`} className="lift card !p-4 block">
+          <p className="text-xs text-muted">Yếu nhất — nên xem lại</p>
+          <p className="mt-1 truncate text-sm font-semibold">{worst.title}</p>
+          <p className="tabular mt-1 text-lg font-bold text-danger">{worst.initial.views.toLocaleString("vi-VN")} lượt xem</p>
+        </a>
+      )}
     </section>
   );
 }

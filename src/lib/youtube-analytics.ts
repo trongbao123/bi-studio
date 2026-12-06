@@ -6,6 +6,10 @@ const RETENTION_START_DATE = "2015-01-01";
 const MS_PER_DAY = 86_400_000;
 /** Google trả 403 khi token thiếu scope (vd chưa có yt-analytics.readonly). */
 const HTTP_FORBIDDEN = 403;
+/** Chặn trần 1 lượt gọi — cron chạy tuần tự nhiều video, 1 lượt treo không được kéo cả lô quá `maxDuration`. */
+const FETCH_TIMEOUT_MS = 15_000;
+/** Loại nội dung tính vào mốc kiếm tiền (giờ xem 12 tháng) — KHÔNG gồm SHORTS (quy định YPP riêng, ngưỡng Short khác). */
+const MONETIZABLE_CONTENT_TYPES = "VIDEO_ON_DEMAND,LIVE_STREAM";
 
 /** Một điểm trên đường cong giữ chân: tỉ lệ thời gian video đã trôi qua và tỉ lệ người xem còn ở lại. */
 export type RetentionPoint = { ratio: number; watch: number; relative: number };
@@ -46,7 +50,7 @@ async function guardScopedResponse(channel: string, response: Response, body: { 
 async function fetchReport(channel: string, params: Record<string, string>): Promise<AnalyticsReport | null> {
   const token = await channelToken(channel);
   const url = `${REPORTS_API}?${new URLSearchParams({ ids: "channel==MINE", ...params })}`;
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const body = (await response.json().catch(() => ({}))) as AnalyticsReport & { error?: unknown };
   if (!(await guardScopedResponse(channel, response, body))) return null;
   return body;
@@ -123,7 +127,7 @@ type ReportingReportFile = { id: string; startTime: string; createTime: string; 
 
 /** GET tới Reporting API; cùng quy tắc 403 insufficientPermissions như `fetchReport`. */
 async function reportingGet<T>(channel: string, token: string, path: string): Promise<T | null> {
-  const response = await fetch(`${REPORTING_API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  const response = await fetch(`${REPORTING_API}${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const body = (await response.json().catch(() => ({}))) as T & { error?: unknown };
   if (!(await guardScopedResponse(channel, response, body))) throw new YoutubeAuthError("YouTube Reporting requires authorization.");
   return body;
@@ -134,6 +138,7 @@ async function createReportingJob(channel: string, token: string): Promise<strin
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ reportTypeId: REACH_REPORT_TYPE, name: `reach-${channel}` }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   const body = (await jobResponse.json().catch(() => ({}))) as ReportingJob & { error?: unknown };
   if (!jobResponse.ok && !isInsufficientScopeError(body)) {
@@ -188,7 +193,7 @@ const csvByReportId = new Map<string, string | null>();
 async function downloadReportCsv(channel: string, token: string, report: ReportingReportFile): Promise<string | null> {
   const cached = csvByReportId.get(report.id);
   if (cached !== undefined) return cached;
-  const csvResponse = await fetch(report.downloadUrl, { headers: { Authorization: `Bearer ${token}` } });
+  const csvResponse = await fetch(report.downloadUrl, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   let csv: string | null;
   if (csvResponse.ok) {
     await clearNeedsReconnect(channel);
@@ -320,6 +325,7 @@ export async function channelWatchMinutes(channel: string, days: number): Promis
     startDate: isoDate(startDate),
     endDate: isoDate(endDate),
     metrics: "estimatedMinutesWatched",
+    filters: `creatorContentType==${MONETIZABLE_CONTENT_TYPES}`,
   });
   if (!report) return null;
   return columnValue(report, report.rows?.[0] ?? [], "estimatedMinutesWatched");

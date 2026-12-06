@@ -8,7 +8,8 @@
 // daily tự kiểm tồn kho rồi thoát sớm nếu không có việc.
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
-import { syncRetentionSnapshot } from "@/lib/retention-snapshot";
+import { syncMonetizationSnapshot } from "@/lib/monetization-snapshot";
+import { syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
 
 // Lấy số vidIQ (vài lượt gọi MCP) sau khi đã kích hoạt GitHub — cần dư thời gian.
@@ -34,11 +35,14 @@ export async function GET(req: Request) {
   });
   // GitHub trả 204 khi nhận lệnh.
   if (!res.ok) return Response.json({ error: `GitHub ${res.status}`, detail: (await res.text()).slice(0, 300) }, { status: 502 });
-  // Số liệu thật từ vidIQ (CTR, lượt xem, % xem) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
+  // Số liệu thật từ vidIQ (CTR, lượt xem, % xem — chỉ kênh gốc) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
   const vidiq = await syncVidiqStats();
   console.log(vidiq);
-  // Giữ chân 30s/1p của các video gần nhất — bảng Phân tích chỉ đọc snapshot này, không gọi YouTube theo từng video lúc mở trang.
-  const retention = await syncRetentionSnapshot();
-  console.log(retention);
-  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, retention });
+  // CTR/%xem TB/giữ chân 30s-1p của 2 kênh đang chạy — bảng Phân tích chỉ đọc snapshot này, không gọi YouTube theo từng video lúc mở trang.
+  const videoInsights = await syncVideoInsightsSnapshot();
+  console.log(videoInsights);
+  // Tiến độ giờ xem 12 tháng (mốc kiếm tiền) mỗi kênh — trang chủ chỉ đọc snapshot này.
+  const monetization = await syncMonetizationSnapshot();
+  console.log(monetization);
+  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, videoInsights, monetization });
 }

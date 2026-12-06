@@ -1,5 +1,5 @@
 import { assetUrl } from "@/lib/asset-url";
-import { BookOpen, ChevronRight, CircleAlert, Clapperboard, Clock3, Film, Loader2, Radio, Smartphone, Upload } from "lucide-react";
+import { BookOpen, ChevronRight, CircleAlert, Clock3, Loader2, Radio, Upload } from "lucide-react";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { BrandIcon } from "@/components/brand-icons";
@@ -182,7 +182,8 @@ export function VideoTile({ v, snapshot, index = 0 }: { v: VideoCard; snapshot?:
   );
 }
 
-function videoTitle(video: VideoCard): string {
+/** Tên hiện cho 1 video: Short dùng tên riêng, chương/tập/bản gộp dùng số chương hoặc số tập (+ khoảng chương). Dùng chung ở mọi nơi hiện danh sách video — không định nghĩa lại nơi khác. */
+export function videoTitle(video: VideoCard): string {
   if (video.shortClip) return video.shortClip.title;
   if (!video.compilation) return `Chương ${video.chapterNo}: ${video.chapterTitle}`;
   const { from, to, episodeNo } = video.compilation;
@@ -221,58 +222,3 @@ export function SeriesLibraryRow({ story }: { story: SeriesCard }) {
   );
 }
 
-const LIBRARY_VIDEO_TYPES = {
-  short: { label: "Short", icon: Smartphone },
-  episode: { label: "Tập", icon: Clapperboard },
-  compilation: { label: "Bản gộp", icon: Clapperboard },
-  internal: { label: "Chương nội bộ", icon: Film },
-  chapter: { label: "Chương", icon: Film },
-};
-
-function videoType(video: VideoCard): keyof typeof LIBRARY_VIDEO_TYPES {
-  if (video.shortClip) return "short";
-  if (video.compilation?.episodeNo) return "episode";
-  if (video.compilation) return "compilation";
-  return video.internal ? "internal" : "chapter";
-}
-
-/** Link to an episode, chapter, or Short with recorded status and available YouTube statistics. */
-export function VideoLibraryRow({ video, snapshot }: { video: VideoCard; snapshot: YtStatsMap }) {
-  const preview = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : null);
-  const { label: typeLabel, icon: PreviewIcon } = LIBRARY_VIDEO_TYPES[videoType(video)];
-  const percent = video.status === "rendering" && video.pct !== null ? Math.round(video.pct * 100) : null;
-  return (
-    <Link href={`/videos/${video.id}`} className={LIBRARY_ROW}>
-      <div className={LIBRARY_PREVIEW}>
-        {preview ? (
-          // eslint-disable-next-line @next/next/no-img-element -- YouTube and GitHub Release thumbnails keep their existing source.
-          <img src={preview} alt="" {...LIBRARY_THUMBNAIL} loading="lazy" decoding="async" className="size-full object-cover" />
-        ) : <PreviewIcon className="size-4" aria-hidden="true" />}
-      </div>
-      <div className="grid min-w-0 gap-x-5 gap-y-2 md:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)] md:items-start">
-        <div className="min-w-0">
-          <h2 className="break-words text-sm font-semibold leading-snug">{videoTitle(video)}</h2>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
-            <span>{video.seriesTitle}</span>
-            <span className={LIBRARY_TAG}>{typeLabel}</span>
-            {video.durationSec !== null && video.durationSec > 0 && <span className="tabular-nums">{clock(video.durationSec)}</span>}
-            {video.shortClip?.score != null && <span className="tabular-nums">SEO {video.shortClip.score}</span>}
-          </div>
-        </div>
-        <div className="space-y-1.5 text-xs">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <VideoState v={video} />
-            {percent !== null && <span className="tabular-nums text-muted">{percent}%</span>}
-          </div>
-          {(video.youtubeVideoId || video.youtubeShortId) && (
-            <YtStats longId={video.youtubeVideoId} shortId={video.youtubeShortId} initial={{
-              long: video.youtubeVideoId ? snapshot[video.youtubeVideoId] : undefined,
-              short: video.youtubeShortId ? snapshot[video.youtubeShortId] : undefined,
-            }} />
-          )}
-        </div>
-      </div>
-      <ChevronRight aria-hidden="true" className="size-4 text-muted group-hover:text-foreground" />
-    </Link>
-  );
-}

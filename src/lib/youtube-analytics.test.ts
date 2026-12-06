@@ -19,7 +19,7 @@ vi.mock("./youtube", async () => {
   };
 });
 
-const { retentionCurve, videoStats } = await import("./youtube-analytics");
+const { retentionCurve, videoStats, channelWatchMinutes } = await import("./youtube-analytics");
 // Dùng chính isInsufficientScopeError thật (không viết lại trong mock) — item review "test real isInsufficientScopeError".
 const { isInsufficientScopeError } = await import("./youtube");
 
@@ -244,6 +244,26 @@ describe("videoStats", () => {
     const stats = await videoStats("lich-su", "v1", 7);
     expect(stats).toMatchObject({ views: 1234, impressions: null, impressionsCtr: null });
     expect(markNeedsReconnect).toHaveBeenCalledWith("lich-su");
+  });
+});
+
+describe("channelWatchMinutes", () => {
+  it("lọc creatorContentType chỉ VIDEO_ON_DEMAND/LIVE_STREAM — không cộng giờ xem Short vào mốc kiếm tiền", async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(json({
+      columnHeaders: [{ name: "estimatedMinutesWatched" }],
+      rows: [[120_000]],
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const minutes = await channelWatchMinutes("lich-su", 365);
+    expect(minutes).toBe(120_000);
+    const requestedUrl = new URL(fetchSpy.mock.calls[0][0] as string);
+    expect(requestedUrl.searchParams.get("filters")).toBe("creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM");
+    expect(requestedUrl.searchParams.get("metrics")).toBe("estimatedMinutesWatched");
+  });
+
+  it("thiếu quyền Analytics → null", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(insufficientScope403()));
+    expect(await channelWatchMinutes("lich-su", 365)).toBeNull();
   });
 });
 

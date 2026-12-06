@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const CURVE = [
+  { ratio: 0.1, watch: 0.9, relative: 0.5 },
+  { ratio: 0.2, watch: 0.7, relative: 0.5 },
+  { ratio: 0.5, watch: 0.4, relative: 0.5 },
+];
+
+const { retentionCurve, videoStats, insertValues, savedSnapshots, recentRows } = vi.hoisted(() => ({
+  retentionCurve: vi.fn(),
+  videoStats: vi.fn(),
+  insertValues: vi.fn(),
+  savedSnapshots: [] as unknown[],
+  recentRows: [
+    { id: "v-ok", channel: "lich-su", durationSec: 100 },
+    { id: "v-throws", channel: "lich-su", durationSec: 100 },
+    { id: "v-ok-2", channel: "chuyen-doi", durationSec: 200 },
+  ],
+}));
+
+vi.mock("./youtube-analytics", () => ({
+  retentionCurve: (...args: unknown[]) => retentionCurve(...args),
+  videoStats: (...args: unknown[]) => videoStats(...args),
+}));
+
+/** Chuỗi gọi kiểu drizzle (.from().innerJoin().where().orderBy().limit()) — mọi bước trả về chính nó, `then` trả `rows`. */
+function chain(rows: unknown[]) {
+  const self = {
+    from: () => self, innerJoin: () => self, where: () => self, orderBy: () => self, limit: () => self,
+    then: (resolve: (rows: unknown[]) => void) => resolve(rows),
+  };
+  return self;
+}
+
+vi.mock("@/db", () => ({
+  db: () => ({
+    select: (projection: Record<string, unknown>) => ("value" in projection ? chain([]) : chain(recentRows)),
+    insert: () => ({
+      values: (value: { value: unknown }) => {
+        insertValues(value);
+        savedSnapshots.push(value.value);
+        return { onConflictDoUpdate: async () => {} };
+      },
+    }),
+  }),
+}));
+
+describe("watchPercentAt", () => {
+  it("lấy điểm gần mốc giây nhất và đổi ra phần trăm nguyên", async () => {
+    const { watchPercentAt } = await import("./video-insights-snapshot");
+    // video 100s: giây 30 → ratio 0.3, gần ratio 0.2 (0.7) hơn ratio 0.5.
+    expect(watchPercentAt(CURVE, 30, 100)).toBe(70);
+  });
+
+  it("video ngắn hơn mốc giây thì trả null, không ngoại suy", async () => {
+    const { watchPercentAt } = await import("./video-insights-snapshot");
+    expect(watchPercentAt(CURVE, 60, 50)).toBeNull();
+  });
+
+  it("chưa có điểm đo nào thì trả null", async () => {
+    const { watchPercentAt } = await import("./video-insights-snapshot");
+    expect(watchPercentAt([], 30, 100)).toBeNull();
+  });
+});
+
+describe("syncVideoInsightsSnapshot", () => {
+  beforeEach(() => {
+    retentionCurve.mockReset();
+    videoStats.mockReset();
+    insertValues.mockReset();
+    savedSnapshots.length = 0;
+  });
+
+  it("lỗi 1 video (retentionCurve ném lỗi) không chặn các video còn lại, và lưu DẦN sau mỗi video chứ không chỉ cuối lô", async () => {
+    retentionCurve
+      .mockResolvedValueOnce(CURVE)
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(CURVE);
+    videoStats
+      .mockResolvedValueOnce({ views: 10, avgViewPercentage: 40, avgViewDuration: 50, impressions: 100, impressionsCtr: 4.2 })
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce({ views: 10, avgViewPercentage: 40, avgViewDuration: 50, impressions: 100, impressionsCtr: 4.2 });
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    const result = await syncVideoInsightsSnapshot();
+    expect(result).toContain("2/3");
+    // Lưu dần: 2 video đọc thành công → save() gọi 2 lần (không phải 1 lần duy nhất ở cuối).
+    expect(insertValues).toHaveBeenCalledTimes(2);
+    const last = savedSnapshots.at(-1) as Record<string, unknown>;
+    expect(Object.keys(last)).toEqual(["v-ok", "v-ok-2"]);
+  });
+
+  it("chỉ gọi videoStats (CTR/%xem) cho 2 kênh đang chạy, không gọi cho kênh khác", async () => {
+    retentionCurve.mockResolvedValue(CURVE);
+    videoStats.mockResolvedValue({ views: 1, avgViewPercentage: 1, avgViewDuration: 1, impressions: 1, impressionsCtr: 1 });
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    await syncVideoInsightsSnapshot();
+    expect(videoStats).toHaveBeenCalledTimes(3); // cả 3 dòng fixture đều thuộc lich-su/chuyen-doi
+    for (const call of videoStats.mock.calls) expect(["lich-su", "chuyen-doi"]).toContain(call[0]);
+  });
+});

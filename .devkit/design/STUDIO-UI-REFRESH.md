@@ -2,8 +2,9 @@
 
 - branch: feat-STUDIO-UI-REFRESH
 - created_at: 2026-12-06T17:20:36Z
-- updated_at: 2026-12-07T01:40:00Z
-- brief_version: 3
+- updated_at: 2026-12-07T02:25:00Z
+- brief_version: 4
+- review evidence: .devkit/reviews/STUDIO-UI-REFRESH.md (dk-reviewer, verdict vòng 1: blocked) · diff: .devkit/reports/review-ui-fix1.diff
 - tiêu chí: docs/quality/engineering-judgment.md (8 trục design-first) · kiểm: design-brief.py check
 
 ## 1. Contract
@@ -108,4 +109,53 @@ Verify đã chạy (cả 2 vòng, trạng thái cuối): `npx next typegen` rồ
 
 Verify đã chạy (trạng thái cuối, vòng 3): `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi; `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước); `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1049 passed, 2 skipped, 0 fail** (thêm 19 test mới: phân loại lỗi, khử trùng, tiến độ kiếm tiền, mốc giữ chân); `npx next build` — **thành công** (sau khi sửa lỗi tên file ở trên); `clean-scan.sh --branch` — 0 blocking, cảnh báo MAGIC-NUMBER cùng kiểu đã có. Ảnh after lưu `C:/Users/admin/AppData/Local/Temp/ui-shots-v3/after/` (desktop+mobile, `videos-failed` + `analytics-overview`); đã chụp thêm 1 ảnh kiểm tra nhanh trang chủ xác nhận khối "Tiến độ kiếm tiền" hiện đúng trạng thái "Thiếu SECRETS_KEY" trong môi trường dev (đúng như lưu ý của coordinator — KHÔNG phải lỗi, không sửa nhánh đó).
 
-**Chưa làm / đề xuất vòng sau**: (1) "Việc cần làm" ở trang chủ vẫn hiện chuỗi lỗi gốc tiếng Anh (không nằm trong 3 điểm coordinator nêu lần này, nhưng cùng vấn đề) — nên dùng lại `classifyVideoError`/`shortReason` ở đó cho nhất quán. (2) `syncRetentionSnapshot` giới hạn 30 video/lượt cron — đủ cho "video đáng chú ý gần đây" nhưng chưa phủ hết 50 tập của `RECENT_PUBLISHED_EPISODES_PER_CHANNEL`; có thể nâng giới hạn hoặc chia nhiều lượt nếu cần. (3) Banner gom lỗi hiện gộp theo TOÀN KÊNH đang xem (không tách theo từng kênh con khi xem "Tất cả kênh") — nếu chủ kênh thấy cần tách riêng theo kênh, làm tiếp.
+**Chưa làm / đề xuất vòng sau (trước review)**: (1) "Việc cần làm" ở trang chủ vẫn hiện chuỗi lỗi gốc tiếng Anh (không nằm trong 3 điểm coordinator nêu lần này, nhưng cùng vấn đề) — nên dùng lại `classifyVideoError`/`shortReason` ở đó cho nhất quán. (2) `syncRetentionSnapshot` giới hạn 30 video/lượt cron — đủ cho "video đáng chú ý gần đây" nhưng chưa phủ hết 50 tập của `RECENT_PUBLISHED_EPISODES_PER_CHANNEL`; có thể nâng giới hạn hoặc chia nhiều lượt nếu cần. (3) Banner gom lỗi hiện gộp theo TOÀN KÊNH đang xem (không tách theo từng kênh con khi xem "Tất cả kênh") — nếu chủ kênh thấy cần tách riêng theo kênh, làm tiếp.
+
+## Vòng 4 — sửa theo `dk-reviewer` (verdict vòng 1: blocked)
+
+`dk-reviewer` soi commit `fdb1d68` (vòng 3), thấy 3 major + nhiều minor — chi tiết đầy đủ ở `.devkit/reviews/STUDIO-UI-REFRESH.md`. Tóm tắt quyết định sửa:
+
+### 2. Reuse / quyết định kiến trúc (vòng 4)
+
+- **channelWatchMinutes gộp Shorts** (major #1): thêm `filters: creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM` vào `fetchReport` — cú pháp OR-trong-1-dimension của YouTube Analytics API (giống cách `filters: video==ID` đã dùng, chỉ đổi dimension và liệt kê nhiều giá trị cách nhau dấu phẩy). Test xác nhận filter đúng tham số gửi đi.
+- **"use cache" không giữ qua request trên serverless** (major #2): bỏ hẳn `cachedMonetizationProgress` — chuyển tính toán vào cron `/api/cron/daily` (file mới `monetization-snapshot.ts`, CÙNG MẪU với `video-insights-snapshot.ts`/`vidiq-stats.ts`: tính 1 lần/ngày, lưu `app_settings`, trang chỉ đọc). Lỗi (kể cả thiếu `SECRETS_KEY` trong dev) giờ trả 1 trong 2 câu tiếng Việt cố định ("Cần quyền YouTube Analytics — kết nối lại kênh." / "Chưa đọc được giờ xem — thử lại ở lượt đồng bộ sau."), không lộ `error.message` gốc.
+- **CTR/%xem chỉ có cho kênh "main" đã dừng** (major #3): đổi nguồn — `video-insights-snapshot.ts` (đổi tên từ `retention-snapshot.ts`, giữ đúng mẫu snapshot) giờ CŨNG gọi `videoStats()` (đã có sẵn trong `youtube-analytics.ts`, trả `avgViewPercentage`/`impressionsCtr` cùng lúc) cho 2 kênh `lich-su`/`chuyen-doi` — không phải kênh "main". Trang Phân tích ưu tiên nguồn mới này, vidIQ chỉ còn là dự phòng (cho trường hợp "main" được bật lại). Cột bảng ghi rõ cửa sổ `CTR (28 ngày)`/`% xem TB (28 ngày)` — CÙNG 1 cửa sổ cho cả 2 cột (gọi `videoStats` 1 lần/video, không như vidIQ trộn CTR 28 ngày với %xem 90 ngày).
+- **Phân loại lỗi sai nguồn** (major #4): viết lại `video-error.ts` theo NGUYÊN TẮC MỚI — nhận diện qua định dạng wrapper `"<kind> (gói) …"` do chính `src/lib/ai/cli.ts` sinh ra (đã có `kind` thật trong chuỗi, không cần đoán), KHÔNG còn 1 regex quota/token dùng chung cho mọi nguồn. YouTube quota tách riêng khỏi AI quota (chỉ khớp khi có "upload youtube lỗi"/"kết nối youtube" đứng cạnh). Kaggle kiểm TRƯỚC TTS (tên kernel Kaggle có thể chứa "vieneu"). Thêm nhãn `youtube-auth` cho đúng câu `YoutubeAuthError`.
+- **"Yếu nhất" so cả Short lẫn video 0 giờ tuổi** (minor): cả `page.tsx` (trang chủ) và `studio/analytics/page.tsx` giờ chỉ so **Video dài** với nhau và loại video đăng chưa đủ 3 ngày khỏi vai "yếu nhất" (vẫn tính cho "mạnh nhất" — view cao sớm là tín hiệu TỐT, không cần loại).
+- **titleOf trùng 3 nơi** (minor, RV-REUSE): xoá 2 bản trùng (`page.tsx`, `video-row.tsx`), export `videoTitle` từ `studio-cards.tsx` (bản đầy đủ nhất, có khoảng chương) làm nguồn DUY NHẤT.
+- **VideoLibraryRow export chết** (minor): xoá cùng `LIBRARY_VIDEO_TYPES`/`videoType` (chỉ dùng trong đó); giữ `SeriesLibraryRow` và các hằng `LIBRARY_*` nó còn dùng.
+- **Lưu dần + timeout cron** (minor): `video-insights-snapshot.ts` giờ `save()` SAU MỖI video (không đợi hết lô); thêm `FETCH_TIMEOUT_MS=15s` dùng chung cho mọi lượt gọi HTTP trong `youtube-analytics.ts` (bọc cả 4 chỗ gọi `fetch` — report Analytics, Reporting API jobs/list, tạo job, tải CSV).
+- **Mobile 11 cột** (minor): thêm `SECONDARY_COL = "hidden sm:table-cell"` — điện thoại chỉ còn 3 cột (Dự án/tập, Lượt xem, Phân tích), Định dạng + CTR rút gọn hiện kèm dưới tên video; bàn phát hiện thêm trong lúc chụp ảnh: bảng desktop với 9 cột auto-layout bóp cột tên xuống 1 từ/dòng — thêm `min-w-56 max-w-xs` + `line-clamp-2` cho cột tên, `whitespace-nowrap` cho các cột phụ.
+- **Banner bỏ qua bộ lọc loại/tìm kiếm** (minor): `FailedErrorBanner` nhận thêm `kind`/`q`, truyền đúng vào `videoCards()` — số trên banner giờ khớp danh sách đang lọc.
+- **12 cảnh báo MAGIC-NUMBER**: đặt tên hết — `MS_PER_DAY`/`DAYS_BEFORE_COUNTING_AS_WEAK` (tuổi video), `SECTION_ICON_SIZE`/`ACTION_ICON_SIZE`/`REASON_ICON_SIZE` (cỡ icon), `THUMBNAIL_WIDTH/HEIGHT`, `RETENTION_VIEWBOX_*`/`RETENTION_HOVER_WIDTH` (toạ độ SVG biểu đồ giữ chân), `PERCENT_SCALE` (×100 khi hiển thị phần trăm).
+
+### 3. Algorithm & data structure (vòng 4)
+
+Bộ lọc `creatorContentType` dùng cú pháp OR-trong-dimension của YouTube Analytics API (`dimension==v1,v2`) — xác minh bằng test kiểm tra đúng `URLSearchParams` gửi đi, không dựa vào suy đoán tài liệu. Phân loại lỗi đổi từ "1 bảng regex phẳng" sang "khớp định dạng wrapper trước (có `kind` thật) rồi mới khớp nội dung" — giảm độ mơ hồ vì quyết định dựa trên CẤU TRÚC chuỗi (nguồn) thay vì chỉ nội dung (dễ trùng giữa các nguồn khác nhau, đúng lỗi review vòng 3 chỉ ra).
+
+### 5. Performance & scale (vòng 4)
+
+`FETCH_TIMEOUT_MS=15s` áp cho MỌI lượt gọi HTTP trong `youtube-analytics.ts` — cron gọi tuần tự tới 30 video × 2 hàm (retentionCurve + videoStats) vẫn có trần thời gian rõ cho từng lượt, không phụ thuộc toàn bộ `maxDuration=300s` của route. Lưu dần (`save()` sau mỗi video) nghĩa là cron chạm trần giữa chừng vẫn giữ được phần đã đọc — đánh đổi: nhiều lượt ghi DB hơn (tối đa 30 lượt UPDATE/ngày, chấp nhận được).
+
+## 6. Scope (bổ sung vòng 4)
+
+- src/lib/youtube-analytics.ts, src/lib/youtube-analytics.test.ts (filter Shorts + timeout)
+- src/lib/monetization.ts (bỏ "use cache", chỉ còn hàm thuần)
+- src/lib/monetization-snapshot.ts — file mới, thay thế vai trò của `cachedMonetizationProgress`; không gộp vào `monetization.ts` vì đó là lớp đọc/ghi DB + cron, còn `monetization.ts` chỉ còn toán thuần (test không cần DB).
+- src/lib/retention-snapshot.ts → đổi tên `src/lib/video-insights-snapshot.ts` (+ test đổi tên theo) — phạm vi rộng hơn "retention" (giờ gồm CTR/%xem), tên cũ gây hiểu nhầm.
+- src/app/api/cron/daily/route.ts (gọi thêm `syncMonetizationSnapshot`, đổi tên gọi `syncVideoInsightsSnapshot`)
+- src/app/videos/video-error.ts, .test.ts (viết lại theo nguyên tắc nguồn-trước-nội dung)
+- src/app/videos/page.tsx, video-row.tsx (banner nhận kind/q; dùng `videoTitle` chung; hằng tên cho magic number)
+- src/app/studio/analytics/page.tsx, publication-analytics.tsx, publication-insights.tsx (nguồn CTR mới, nhãn cửa sổ, mobile responsive, "yếu nhất" lọc Short/video mới, hằng tên)
+- src/app/page.tsx (đọc snapshot thay vì "use cache", "yếu nhất" lọc Short/video mới, dùng `videoTitle` chung, hằng tên)
+- src/components/studio-cards.tsx (export `videoTitle`, xoá `VideoLibraryRow` chết)
+
+Non-goals (vòng 4): không đổi `vidiq-stats.ts` (vẫn giữ nguyên, chỉ thành nguồn DỰ PHÒNG); không mở rộng `syncRetentionSnapshot`/`video-insights-snapshot` phủ hết 50 video (vẫn 30, nằm ngoài 4 điểm chính review yêu cầu); không tách banner gom lỗi theo từng kênh con.
+
+## 7. Risk & verification (vòng 4, bổ sung)
+
+Rủi ro đã xử lý: đổi tên file `retention-snapshot.ts` → `video-insights-snapshot.ts` qua `git mv` (giữ lịch sử, không tạo file mới trùng nội dung) — xác nhận `git status` hiện đúng dạng `R` (rename), không phải xoá+thêm. Trong lúc sửa, một thao tác sed vô tình gõ nhầm đường dẫn VIẾT HOA khiến `youtube-analytics.ts` bị đổi tên ký tự hoa trên đĩa (NTFS case-preserving) — phát hiện lại ở bước `next build` (giống sự cố vòng 3, đã rút kinh nghiệm chạy build thật mỗi vòng), sửa ngay.
+
+Verify đã chạy (trạng thái cuối, vòng 4): `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi; `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước); `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1058 passed, 2 skipped, 0 fail**; `npx next build` — **thành công**; `clean-scan.sh --branch` — **0 blocking · 0 cảnh báo** (dọn hết 12 MAGIC-NUMBER review vòng 3 để lại + thêm TSDoc cho 2 export thiếu). Ảnh after lưu `C:/Users/admin/AppData/Local/Temp/ui-shots-v4/` (desktop+mobile cho `videos-failed`, `analytics-overview`, `home`) — xác nhận trực quan: tổng view không còn đếm đôi (7.276, khớp số vòng 3), "Yếu nhất" không còn là video 0 view mới đăng, cột CTR/%xem có nhãn cửa sổ thời gian, bảng mobile chỉ còn 2 cột chính, bảng desktop không còn bóp cột tên xuống 1 từ/dòng.
+
+**Chưa làm / đề xuất vòng sau**: "Việc cần làm" ở trang chủ vẫn hiện lỗi gốc tiếng Anh (ngoài phạm vi 4 điểm review); chưa phủ hết 50 video trong `video-insights-snapshot`; banner lỗi chưa tách theo kênh con; chưa có lượt chạy cron THẬT trên Vercel để xác nhận `syncVideoInsightsSnapshot`/`syncMonetizationSnapshot` hoạt động đúng ngoài môi trường dev (dev thiếu `SECRETS_KEY` nên luôn rơi vào nhánh lỗi — đúng như lưu ý của coordinator).

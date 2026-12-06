@@ -137,4 +137,47 @@ Một thao tác sửa file dùng nhầm đường dẫn VIẾT HOA khiến `src/
 1. "Việc cần làm" ở trang chủ vẫn hiện chuỗi lỗi gốc tiếng Anh — coordinator chỉ nêu tab Kẹt/Lỗi của `/videos` lần này; nên dùng lại `classifyVideoError` ở đó cho nhất quán nếu cần.
 2. `syncRetentionSnapshot` giới hạn 30 video/lượt cron (chưa phủ hết 50 tập `RECENT_PUBLISHED_EPISODES_PER_CHANNEL`) — nâng giới hạn hoặc chia nhiều lượt nếu cần phủ rộng hơn.
 3. Banner gom lỗi gộp theo kênh đang xem, chưa tách theo từng kênh khi xem "Tất cả kênh".
-4. Vẫn chưa chạy devkit review đối kháng (`dk-reviewer`).
+4. Vẫn chưa chạy devkit review đối kháng (`dk-reviewer`) — **đã chạy ở vòng 4, xem bên dưới**.
+
+---
+
+# Vòng 4 — sửa theo review `dk-reviewer` (verdict vòng 1: blocked)
+
+Review evidence: [`.devkit/reviews/STUDIO-UI-REFRESH.md`](../reviews/STUDIO-UI-REFRESH.md) (chấm commit `fdb1d68`). Diff đầy đủ: [`.devkit/reports/review-ui-fix1.diff`](review-ui-fix1.diff).
+
+## 3 major + các minor đã sửa
+
+1. **`channelWatchMinutes` tính cả Shorts** (`youtube-analytics.ts:322`) — thêm `filters: creatorContentType==VIDEO_ON_DEMAND,LIVE_STREAM` (cú pháp OR-trong-dimension của YouTube Analytics API). Test xác nhận đúng tham số gửi đi + ca thiếu quyền trả `null`.
+2. **`"use cache"` không giữ qua request trên serverless** (`monetization.ts:27`) — bỏ hẳn, chuyển sang cron: file mới `monetization-snapshot.ts` tính 1 lần/ngày trong `/api/cron/daily`, lưu `app_settings`, trang chủ chỉ đọc snapshot (kèm "Cập nhật lúc …"). Lỗi giờ CHỈ 2 câu tiếng Việt cố định, không còn lộ `error.message`/"Thiếu SECRETS_KEY" ra UI.
+3. **CTR/%xem chỉ có cho kênh "main" đã dừng** (`page.tsx:74`, `vidiq-stats.ts:108`) — `retention-snapshot.ts` đổi tên thành `video-insights-snapshot.ts`, giờ gọi thêm `videoStats()` (đã có sẵn) cho đúng 2 kênh `lich-su`/`chuyen-doi`, vidIQ chỉ còn dự phòng. Cột bảng ghi rõ cửa sổ: "CTR (28 ngày)", "% xem TB (28 ngày)" — cùng 1 cửa sổ cho cả 2 (1 lượt gọi `videoStats`/video).
+4. **Phân loại lỗi sai nguồn** (`video-error.ts:17,29`) — viết lại theo nguyên tắc: nhận diện wrapper `"<kind> (gói) …"` (đã có tên nguồn THẬT trong chuỗi, từ `src/lib/ai/cli.ts`) trước khi khớp nội dung. YouTube quota tách khỏi AI quota; Kaggle kiểm trước TTS; thêm nhãn cho `YoutubeAuthError`. 5 test case mới khớp đúng 4 ca review tái hiện + ca cũ.
+5. **"Yếu nhất" so cả Short lẫn video 0 giờ tuổi** — cả trang chủ và `/studio/analytics` giờ chỉ so Video dài, loại video đăng <3 ngày khỏi vai "yếu nhất".
+6. **`titleOf` trùng 3 nơi** — xoá 2 bản, dùng chung `videoTitle` export từ `studio-cards.tsx`.
+7. **`VideoLibraryRow` export chết** — xoá cùng `LIBRARY_VIDEO_TYPES`/`videoType`.
+8. **Lưu dần + timeout cron** — `video-insights-snapshot.ts` lưu sau MỖI video; `FETCH_TIMEOUT_MS=15s` áp cho mọi lượt gọi HTTP trong `youtube-analytics.ts`.
+9. **Mobile 11 cột** — cột phụ ẩn dưới `sm:`, mobile còn 3 cột; phát hiện thêm khi chụp ảnh: bảng DESKTOP cũng bị bóp cột tên (auto table layout + nhiều cột mới) → thêm `min-w-56 max-w-xs line-clamp-2` cho cột tên.
+10. **Banner bỏ qua bộ lọc loại/tìm kiếm** — nhận thêm `kind`/`q`, số trên banner khớp đúng danh sách đang lọc.
+11. **12 cảnh báo MAGIC-NUMBER** — đặt tên hết, `clean-scan.sh --branch` giờ **0 blocking · 0 cảnh báo**.
+
+## Sự cố trong lúc làm (đã tự sửa)
+
+Lặp lại đúng loại sự cố vòng 3: một lệnh `sed`/edit gõ nhầm khiến `youtube-analytics.ts` bị đổi tên ký tự hoa trên đĩa — `tsc`/vitest vẫn xanh (không phân biệt hoa/thường) nhưng `next build` (Turbopack) báo "Module not found". Phát hiện ở bước build, sửa ngay, xác nhận `git status` sạch.
+
+## Verify (vòng 4)
+
+- `npx next typegen` rồi `npx tsc --noEmit -p .` — 0 lỗi.
+- `npx eslint` trên mọi file đã sửa/mới — 0 lỗi (1 warning `no-img-element` có sẵn từ trước).
+- `node node_modules/vitest/vitest.mjs run src/ --exclude src/lib/ai/gemini-video.test.ts` — **1058 passed, 2 skipped, 0 fail**.
+- `npx next build` — **thành công**.
+- `clean-scan.sh --branch` — **0 blocking · 0 cảnh báo**.
+
+## Ảnh after (vòng 4)
+
+`C:/Users/admin/AppData/Local/Temp/ui-shots-v4/` — desktop (1440×900) + mobile (390×844) cho `videos-failed`, `analytics-overview`, `home`. Xác nhận trực quan: tổng view 7.276 (không đếm đôi, khớp vòng 3), "Yếu nhất" = video có view thật thấp (không phải video 0 view mới đăng), cột CTR/%xem có nhãn cửa sổ thời gian, bảng mobile 2 cột chính dễ đọc, bảng desktop cột tên không còn bị bóp 1 từ/dòng, khối "Tiến độ kiếm tiền" ở trang chủ hiện đúng trạng thái lỗi tiếng Việt gọn (không lộ "Thiếu SECRETS_KEY").
+
+## Chưa làm / đề xuất vòng sau (vòng 4)
+
+1. "Việc cần làm" ở trang chủ vẫn hiện lỗi gốc tiếng Anh — ngoài phạm vi 4 điểm review lần này.
+2. `video-insights-snapshot` vẫn giới hạn 30/50 video — đủ cho mục đích hiện tại, có thể mở rộng nếu cần.
+3. Banner lỗi chưa tách theo từng kênh con khi xem "Tất cả kênh".
+4. Chưa có lượt chạy cron THẬT trên Vercel để xác nhận `syncVideoInsightsSnapshot`/`syncMonetizationSnapshot` — dev thiếu `SECRETS_KEY` nên luôn ở nhánh lỗi (đúng như lưu ý của coordinator, không phải bug).
