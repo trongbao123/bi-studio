@@ -1,5 +1,7 @@
 // Điều phối Kaggle (REST API v1, token KGAT_… kiểu Bearer): upload dataset ảnh → push kernel GPU → poll → tải clip về.
 // Lỗi / timeout / không có GPU thì KHÔNG ném: trả `clips` rỗng + lý do để render dùng ảnh tĩnh như thường.
+// clean-scan-allow: file-length — design brief KAGGLE-QUEUE-TIMEOUT §4 chọn tập trung hạn hàng chờ GPU + cầu dao
+// MỘT chỗ ở đây (waitKernel/finishI2v/pushKernel) để mọi bên gọi dùng chung, thay vì lặp lại ở 5+ file caller.
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
@@ -21,6 +23,7 @@ const API = "https://www.kaggle.com/api/v1";
 /** Tối đa chờ kernel (đẩy → xong), theo yêu cầu ≈ 60 phút. */
 export const KERNEL_TIMEOUT_MINUTES = 60;
 const MS_PER_MINUTE = 60_000;
+const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const POLL_MS = 20_000;
 const API_TIMEOUT_MS = 60_000;
@@ -41,6 +44,8 @@ const DOWNLOAD_MS_PER_MB = 1_500;
 const DOWNLOAD_UNKNOWN_SIZE_TIMEOUT_MS = 30 * MS_PER_MINUTE;
 /** Vướng giới hạn kernel đồng thời: thử lại 3 lần, cách nhau 2 phút, rồi mới báo lỗi. */
 const LIMIT_RETRY = { tries: 3, waitMs: 2 * MS_PER_MINUTE } as const;
+/** Hàng chờ (phase "queued") quá hạn riêng này thì coi Kaggle chưa cấp GPU — lùi ngay, không chờ hạn tổng của kernel. */
+const DEFAULT_QUEUE_TIMEOUT_MINUTES = 15;
 
 export type KaggleAuth = { username: string; token: string };
 
@@ -125,10 +130,36 @@ export async function retryOnKernelLimit<T>(attempt: () => Promise<T>, { tries =
   }
 }
 
+/** `KAGGLE_QUEUE_TIMEOUT_MINUTES` (biến repo, mặc định 15) — hàng chờ "queued" quá hạn này thì coi Kaggle chưa cấp GPU. */
+export function queueTimeoutMinutes(env: NodeJS.ProcessEnv = process.env): number {
+  const minutes = Number(env.KAGGLE_QUEUE_TIMEOUT_MINUTES);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_QUEUE_TIMEOUT_MINUTES;
+}
+
+/** Đã ở "queued" liên tục quá `limitMs` (tính từ `queuedSince` tới `now`) chưa — hàm thuần, test bằng đồng hồ giả. */
+export function queueExpired(queuedSince: number, now: number, limitMs: number): boolean {
+  return now - queuedSince >= limitMs;
+}
+
+/** Câu log/Telegram chuẩn khi hàng chờ GPU quá hạn (AC-4) — bên gọi điền tên đường dự phòng đã dùng. */
+export function queueTimeoutNotice(minutes: number, fallback: string): string {
+  return `Kaggle chưa cấp GPU sau ${minutes} phút — lùi về ${fallback}`;
+}
+
+/** Cầu dao theo PROCESS: hàng chờ GPU quá hạn MỘT lần trong job là `pushKernel` chặn mọi kernel GPU mới cho phần còn lại (AC-3). */
+let gpuQueueTripped = false;
+
+function tripGpuQueueBreaker(minutes: number): void {
+  if (gpuQueueTripped) return;
+  gpuQueueTripped = true;
+  console.warn(`⚠ ${queueTimeoutNotice(minutes, "dự phòng")} — tắt Kaggle GPU cho phần còn lại của job`);
+}
+
 export type PushKernelOptions = { slug: string; title: string; datasetSlug: string; scriptPath?: string; gpu?: boolean; timeoutMinutes?: number; retry?: LimitRetry };
 
 /** Push script lên Kaggle làm kernel riêng tư (GPU theo `gpu`, mặc định bật); vướng giới hạn đồng thời thì thử lại. Trả URL kernel. */
 export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promise<string> {
+  if ((o.gpu ?? true) && gpuQueueTripped) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
   await reapOrphanKernels(auth);
   const script = await readFile(o.scriptPath ?? SCRIPT_PATH, "utf8");
   const body = kernelPushBody({ username: auth.username, slug: o.slug, title: o.title, script, datasetSlug: o.datasetSlug, timeoutSeconds: (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * SECONDS_PER_MINUTE, gpu: o.gpu });
@@ -175,19 +206,49 @@ export async function downloadTo(url: string, file: string, o: { bytes?: number 
   }
 }
 
-export type WaitKernelResult = { phase: KernelPhase | "timeout"; message: string; cancelled?: boolean };
+export type WaitKernelResult = { phase: KernelPhase | "timeout" | "queue-timeout"; message: string; cancelled?: boolean; queueMinutes?: number };
 
-export type WaitKernelOptions = { deadline: number; pollMs?: number; onPhase?: (phase: KernelPhase) => void };
+/** Đồng hồ hàng chờ GPU dùng chung cho `waitKernel` + `finishI2v` — test tiêm `now`/`sleep` giả, khỏi chờ thật. */
+export type QueueGuardClock = { queueTimeoutMinutes?: number; now?: () => number; sleep?: (ms: number) => Promise<void> };
+
+export type WaitKernelOptions = {
+  deadline: number;
+  pollMs?: number;
+  onPhase?: (phase: KernelPhase) => void;
+  /** Kernel GPU chịu hạn hàng chờ riêng + cầu dao; kernel CPU (gpu:false) bỏ qua cả hai. Mặc định true. */
+  gpu?: boolean;
+} & QueueGuardClock;
+
+type QueuedKernelCheck = { auth: KaggleAuth; slug: string; tracker: { since: number | null }; now: number; limitMs: number };
+
+/** Đang "queued" từ `tracker.since`; quá `limitMs` thì trip cầu dao + xoá kernel (giải slot), trả số phút đã chờ — chưa quá hạn thì null. */
+async function expireQueuedKernel(o: QueuedKernelCheck): Promise<number | null> {
+  o.tracker.since ??= o.now;
+  if (!queueExpired(o.tracker.since, o.now, o.limitMs)) return null;
+  const minutes = Math.round(o.limitMs / MS_PER_MINUTE);
+  tripGpuQueueBreaker(minutes);
+  await deleteTimedOutKernel(o.auth, o.slug);
+  return minutes;
+}
 
 /** Chờ kernel xong/lỗi tới `deadline` (ms epoch); lỗi mạng thoáng qua coi như vẫn xếp hàng. `onPhase` gọi khi đổi trạng thái. */
 export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOptions): Promise<WaitKernelResult> {
+  const gpu = o.gpu ?? true;
+  const limitMs = (o.queueTimeoutMinutes ?? queueTimeoutMinutes()) * MS_PER_MINUTE;
+  const now = o.now ?? Date.now;
+  const wait = o.sleep ?? sleep;
+  const tracker: { since: number | null } = { since: null };
   let last: KernelPhase | null = null;
-  while (Date.now() < o.deadline) {
+  while (now() < o.deadline) {
     const { phase, message, cancelled } = await kernelState(auth, slug).catch(() => ({ phase: "queued" as KernelPhase, message: "", cancelled: false }));
     if (phase !== last) o.onPhase?.(phase);
     last = phase;
     if (phase === "done" || phase === "failed") return { phase, message, cancelled };
-    await sleep(o.pollMs ?? POLL_MS);
+    if (gpu && phase === "queued") {
+      const queueMinutes = await expireQueuedKernel({ auth, slug, tracker, now: now(), limitMs });
+      if (queueMinutes !== null) return { phase: "queue-timeout", message: "", queueMinutes };
+    }
+    await wait(o.pollMs ?? POLL_MS);
   }
   return { phase: "timeout", message: "" };
 }
@@ -378,28 +439,39 @@ export async function startI2v(o: I2vRunRequest): Promise<{ session: I2vSession 
   }
 }
 
+/** Tham số `finishI2v`: phiên đã đẩy + nơi tải, hạn chờ tổng; `QueueGuardClock` cho hạn hàng chờ GPU + đồng hồ giả (test). */
+export type FinishI2vRequest = { session: I2vSession; dir: string; deadline: number; prefix?: string; events?: I2vEvents } & QueueGuardClock;
+
 /**
  * Bước 2: chờ kernel xong (tối đa `deadline` ms epoch), tải clip về `dir`, ghi giờ GPU. Không ném.
  * Hết hạn / lỗi / thiếu GPU → `clips` rỗng (hoặc chỉ những clip đã xong) kèm `reason`.
  */
-export async function finishI2v(o: { session: I2vSession; dir: string; deadline: number; prefix?: string; events?: I2vEvents }): Promise<I2vOutcome> {
+export async function finishI2v(o: FinishI2vRequest): Promise<I2vOutcome> {
   const auth = kaggleAuth();
   const { session } = o;
   if (!auth) return empty("Thiếu KAGGLE_API_TOKEN / KAGGLE_USERNAME");
   const ev = o.events;
   const owned = ownedDisposableKernels.get(session);
   if (owned && owned.username !== auth.username) return empty("Tài khoản Kaggle đã thay đổi");
-  const pollSignal = owned ? AbortSignal.timeout(Math.max(0, o.deadline - Date.now())) : undefined;
+  const now = o.now ?? Date.now;
+  const wait = o.sleep ?? sleep;
+  const limitMs = (o.queueTimeoutMinutes ?? queueTimeoutMinutes()) * MS_PER_MINUTE;
+  const tracker: { since: number | null } = { since: null };
+  const pollSignal = owned ? AbortSignal.timeout(Math.max(0, o.deadline - now())) : undefined;
   try {
     let phase: KernelPhase = "queued";
     let message = "";
     let lastPhase: KernelPhase | null = null;
     let lastLive: string | null = null;
-    while (Date.now() < o.deadline) {
+    while (now() < o.deadline) {
       ({ phase, message } = await kernelState(auth, session.kernelSlug, pollSignal).catch(() => ({ phase: "queued" as KernelPhase, message: "" })));
       if (phase !== lastPhase && (phase === "queued" || phase === "running")) ev?.stage?.(phase, phase);
       lastPhase = phase;
       if (phase === "done" || phase === "failed") break;
+      if (phase === "queued") {
+        const queueMinutes = await expireQueuedKernel({ auth, slug: session.kernelSlug, tracker, now: now(), limitMs });
+        if (queueMinutes !== null) return empty(queueTimeoutNotice(queueMinutes, "ảnh tĩnh"), session.kernelUrl, Math.round((now() - session.startedAt) / MS_PER_SECOND));
+      }
       if (phase === "running" && ev?.partial) await kernelOutput(auth, session.kernelSlug, pollSignal).then((out) => ev.partial?.(parseClipLog(out.log)), () => {});
       // Log Kaggle rỗng cho tới khi kernel xong, nên tiến độ trong lúc chạy chỉ có từ đường kernel tự báo về.
       if (phase === "running") {
@@ -410,9 +482,9 @@ export async function finishI2v(o: { session: I2vSession; dir: string; deadline:
           ev?.log?.(line);
         }
       }
-      await sleep(owned ? Math.max(0, Math.min(POLL_MS, o.deadline - Date.now())) : POLL_MS);
+      await wait(owned ? Math.max(0, Math.min(POLL_MS, o.deadline - now())) : POLL_MS);
     }
-    const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
+    const gpuSeconds = Math.round((now() - session.startedAt) / MS_PER_SECOND);
     if (phase !== "done" && phase !== "failed") {
       if (owned) await deleteTimedOutKernel(auth, owned.kernelSlug);
       return empty(`Kaggle quá hạn chờ (${Math.round((o.deadline - session.startedAt) / MS_PER_MINUTE)} phút) — dùng ảnh tĩnh`, session.kernelUrl, gpuSeconds);

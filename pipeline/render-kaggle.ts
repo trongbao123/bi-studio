@@ -8,7 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { duration } from "./ffmpeg";
 import { gpuMinutes } from "./i2v-plan";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, kernelOutput, pushKernel, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
 import { shrinkBitrate } from "./release";
 import { FPS, ZOOM, type Timeline } from "./render-timeline";
 import { quotaAllows } from "./tts-kaggle";
@@ -248,6 +248,11 @@ export async function renderOnKaggle(req: KaggleRenderRequest): Promise<KaggleRe
   const waitDeadline = Math.min(Date.now() + maxWaitMinutes() * MS_PER_MINUTE, session.startedAt + (session.timeoutMinutes + WAIT_SLACK_MINUTES) * MS_PER_MINUTE);
   const waited = await waitKernel(auth, session.kernelSlug, { deadline: waitDeadline, pollMs: WAIT_POLL_MS, onPhase: (phase) => req.log?.(`Kaggle: ${phase}`) });
   if (waited.phase === "timeout") throw new RenderKaggleError(`Kaggle chưa xong sau ${maxWaitMinutes()} phút chờ (kernel ${session.kernelUrl} vẫn có thể chạy tiếp)`);
+  if (waited.phase === "queue-timeout") {
+    await writeSession(req.dir, { ...session, state: "failed" });
+    await deleteDataset(auth, session.datasetSlug);
+    throw new RenderKaggleError(queueTimeoutNotice(waited.queueMinutes ?? 0, "dựng tại chỗ (ffmpeg) hoặc xếp hàng"));
+  }
   const gpuSeconds = Math.round((Date.now() - session.startedAt) / MS_PER_SECOND);
   await recordGpuUsage(gpuSeconds);
   if (waited.phase === "failed") {

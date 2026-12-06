@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { recordUsage } from "@/lib/ai/usage";
 import { ffmpeg } from "./ffmpeg";
-import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, kernelState, pushKernel, recordGpuUsage } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
 
 export const ZIMAGE_MODEL = "Z-Image-Turbo";
 /** Đo trên T4 (bf16 giả lập): ~150s/ảnh + ~5 phút nạp model. 16 ảnh ≈ 45 phút — vừa khung chờ clip động. */
@@ -68,13 +68,12 @@ export class ZImageRun {
     if (!s) return { images, failure: this.picks.length ? "không đẩy được kernel" : null };
     const auth = kaggleAuth()!;
     const deadline = s.at + ZIMAGE_MAX_WAIT_MINUTES * 60_000;
-    let phase = "queued";
-    while (Date.now() < deadline) {
-      phase = (await kernelState(auth, s.slug).catch(() => ({ phase: "queued" as const }))).phase;
-      if (phase === "done" || phase === "failed") break;
-      await new Promise((r) => setTimeout(r, 20_000));
+    const waited = await waitKernel(auth, s.slug, { deadline });
+    if (waited.phase === "queue-timeout") {
+      void deleteDataset(auth, s.dataset);
+      return { images, failure: queueTimeoutNotice(waited.queueMinutes ?? 0, "GPT vẽ bù") };
     }
-    if (phase !== "done" && phase !== "failed") {
+    if (waited.phase !== "done" && waited.phase !== "failed") {
       void deleteDataset(auth, s.dataset);
       return { images, failure: `quá ${ZIMAGE_MAX_WAIT_MINUTES} phút` };
     }
@@ -93,7 +92,7 @@ export class ZImageRun {
       }
       const secs = [...out.log.matchAll(/MTS_IMG id=\d+ ok=[01] sec=([\d.]+)/g)].reduce((a, x) => a + Number(x[1]), 0);
       if (secs > 0) await recordGpuUsage(secs + 300).catch(() => {});
-      return { images, failure: images.size < this.picks.length ? `Kaggle trả ${images.size}/${this.picks.length} ảnh (${phase})` : null };
+      return { images, failure: images.size < this.picks.length ? `Kaggle trả ${images.size}/${this.picks.length} ảnh (${waited.phase})` : null };
     } catch (e) {
       return { images, failure: e instanceof Error ? e.message.slice(0, 200) : String(e) };
     } finally {

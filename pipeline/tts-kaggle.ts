@@ -6,7 +6,7 @@ import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs
 import path from "node:path";
 import { duration } from "./ffmpeg";
 import { gpuMinutes } from "./i2v-plan";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, recordGpuUsage, waitKernel } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel } from "./kaggle";
 import type { SpeechTurn } from "./tts";
 import { VIENEU_PREFIX } from "./tts-vieneu";
 import { castChunkFile, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
@@ -309,8 +309,9 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
   if (!auth) return outcome(0, 0, "thiếu KAGGLE_API_TOKEN / KAGGLE_USERNAME");
   try {
     const deadline = session.startedAt + (session.timeoutMinutes + WAIT_SLACK_MINUTES) * MS_PER_MINUTE;
-    const waited = await waitKernel(auth, session.kernelSlug, { deadline });
+    const waited = await waitKernel(auth, session.kernelSlug, { deadline, gpu: session.gpu });
     if (waited.phase === "timeout") return outcome(0, 0, `Kaggle quá hạn chờ (${session.timeoutMinutes} phút)`);
+    if (waited.phase === "queue-timeout") return outcome(0, 0, queueTimeoutNotice(waited.queueMinutes ?? 0, "đọc local"));
     const gpuSeconds = Math.round((Date.now() - session.startedAt) / 1000);
     const out = await kernelOutput(auth, session.kernelSlug);
     const chunks = chunksOf(o);
