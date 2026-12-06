@@ -46,6 +46,32 @@ describe("prompt đạo diễn", () => {
     for (const kind of ["map", "terrain", "card", "art"]) expect(p.prompt).toContain(kind);
     expect(`${p.system}\n${p.prompt}`).toMatch(/không châm biếm/i);
   });
+
+  it("AC-3: cảnh tranh phủ 4–8 câu (ít ảnh, ảnh đẹp), cảnh map/terrain/card vẫn 1–3 câu", () => {
+    const p = storyboardPrompt("KỊCH BẢN", "HỒ SƠ");
+    expect(p.prompt).toMatch(/"art" gồm 4–8 câu/);
+    expect(p.prompt).toMatch(/"map"\/"terrain"\/"card" gồm 1–3 câu/);
+  });
+});
+
+describe("AC-2 (6/12/2026, chủ kênh chê zoom/rung): cảnh tranh dài bị chia không zoom/rung", () => {
+  it("cảnh tranh dài, đạo diễn chọn 'push' (đẩy/zoom) → MỌI phần đổi về 'hold' đứng yên, không phần nào push/pan", () => {
+    const shots = scenesToShots([scene({ kind: "art", from: 0, to: 19, camera: "push", artQuery: "voi chiến" })], cues(20), 20);
+    expect(shots.length).toBeGreaterThan(1);
+    for (const s of shots) expect(s.camera).toBe("hold");
+  });
+
+  it("cảnh tranh dài, đạo diễn chọn 'pan' (lia) → MỌI phần giữ 'pan' cùng hướng, không đổi kiểu giữa các phần", () => {
+    const shots = scenesToShots([scene({ kind: "art", from: 0, to: 19, camera: "pan", artQuery: "voi chiến" })], cues(20), 20);
+    expect(shots.length).toBeGreaterThan(1);
+    for (const s of shots) expect(s.camera).toBe("pan");
+  });
+
+  it("cảnh KHÔNG phải 'art' (map) dài bị chia → giữ máy quay gốc như cũ (không bị ép về hold)", () => {
+    const shots = scenesToShots([scene({ kind: "map", from: 0, to: 19, camera: "push", places: [] })], cues(20), 20);
+    expect(shots.length).toBeGreaterThan(1);
+    for (const s of shots) expect(s.camera).toBe("push");
+  });
 });
 
 describe("đổi chỉ số CÂU sang giây (mốc giọng chia nhỏ hơn câu)", () => {

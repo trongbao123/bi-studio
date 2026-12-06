@@ -37,6 +37,7 @@ import { kaggleTerrainJob, renderTerrainScene, stopAfterFailure, terrainEngines,
 import { ensureSprite, spriteDataUri } from "./sprites";
 import { Tracker } from "./progress";
 import { pickSceneRenderer, type SceneRenderers } from "./history-scene";
+import { artCacheKey, memoByKey, uniqueArtCount, type ArtCacheJob } from "./history-art-cache";
 
 // Chọn cách dựng một cảnh (tự lùi cấp khi thiếu dữ liệu) chuyển sang `./history-scene` (vượt ngưỡng 400 dòng
 // khi thêm vòng sửa QC Task 11) — re-export lại để giữ nguyên đường import cũ (`from "./history-render"`).
@@ -158,6 +159,28 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
       return undefined;
     }
   });
+  // Tranh tìm/vẽ MỘT lần cho mỗi NỘI DUNG tranh (artQuery+artPrompt), ở `<dir video>/art/<khoá>/` — không còn
+  // mỗi cảnh một thư mục riêng (`dir` của cảnh, tham số dưới KHÔNG dùng nữa). Trước đây cảnh nào cũng tìm/vẽ
+  // ảnh RIÊNG dù hàng chục cảnh liên tiếp tả cùng một nhân vật/bối cảnh → ~333 ảnh AI/video, đốt token kinh
+  // khủng; chủ kênh chốt 6/12/2026 "ít ảnh, ảnh đẹp" (HISTORY-FEWER-IMAGES AC-1). `memoByKey` cho hai cảnh cùng
+  // khoá chạy song song trong `pool` (history-render.ts) chờ chung một lần gọi; lỗi thì xoá khoá để cảnh khác
+  // hoặc lượt dựng kế tiếp thử lại thật.
+  const artDirFor = (key: string) => path.join(setup.dir, "art", key);
+  const findArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+    const dir = artDirFor(key);
+    await mkdir(dir, { recursive: true });
+    return pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 });
+  });
+  const drawArtCached = memoByKey(async ({ key, shot }: ArtCacheJob) => {
+    const dir = artDirFor(key);
+    await mkdir(dir, { recursive: true });
+    const { drawImage } = await import("./images");
+    const file = path.join(dir, "art-ai.jpg");
+    const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
+    // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
+    const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
+    return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
+  });
   return {
     terrain,
     map: async ({ shot, places, dir, out, camera, grade }) => {
@@ -166,15 +189,8 @@ export function realRenderers(setup: RendererSetup, recorder: CrewRecorder, ctx:
     },
     card: ({ shot, out, camera, grade }) => renderCardScene({ shot, out, camera, grade }),
     art: ({ shot, art, out, camera, grade }) => renderArtScene({ shot, art, out, camera, grade }),
-    findArt: ({ shot, dir }) => pickArtwork({ query: shot.artQuery ?? "", topicTerms: setup.topicTerms, dir, want: 1 }),
-    drawArt: async ({ shot, dir }) => {
-      const { drawImage } = await import("./images");
-      const file = path.join(dir, "art-ai.jpg");
-      const prompt = historyArtPrompt({ subject: shot.artPrompt ?? shot.artQuery ?? "", setting: setup.setting, narration: shot.narration });
-      // Kênh lịch sử vẽ bằng Grok trước (tranh khắc sepia đúng chất kênh, chủ kênh chọn 1/12/2026), GPT làm dự phòng.
-      const model = await drawImage(withCrewLessons({ text: prompt, lessons: await imageLessons() }), file, { width: VIDEO_W, height: VIDEO_H, seed: ART_SEED, prefer: "grok" });
-      return { file, title: "Minh họa", url: "", license: "", artist: "", synthetic: true, model };
-    },
+    findArt: ({ shot }) => findArtCached({ key: artCacheKey(shot), shot }),
+    drawArt: ({ shot }) => drawArtCached({ key: artCacheKey(shot), shot }),
   };
 }
 
@@ -331,10 +347,12 @@ async function renderAllScenes({ shots, places, transientPlaces, renderers, dir,
     throw e;
   }
   const finished = built.filter((scene): scene is { out: string; images: ArtImage[] } => scene !== undefined);
-  const byKind = [...spent].map(([kind, k]) => `${kind} ${k.count} cảnh ${(k.seconds / k.count).toFixed(1)}s/cảnh`).join(" · ");
-  log(`⏱ Dựng ${finished.length}/${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút${byKind ? ` — ${byKind}` : ""}`);
   const sceneFiles = finished.map((b) => b.out);
   const images = finished.flatMap((b) => b.images);
+  const byKind = [...spent].map(([kind, k]) => `${kind} ${k.count} cảnh ${(k.seconds / k.count).toFixed(1)}s/cảnh`).join(" · ");
+  // "tranh duy nhất" (AC-4 HISTORY-FEWER-IMAGES): nhiều cảnh tranh dùng CHUNG một file (cùng khoá nội dung,
+  // xem `history-art-cache.ts`) chỉ tính 1 — số này mới đúng là số ảnh AI/Commons thật sự tốn công tìm/vẽ.
+  log(`⏱ Dựng ${finished.length}/${shots.length} cảnh: ${((performance.now() - scenesStarted) / MS_PER_MINUTE).toFixed(1)} phút${byKind ? ` — ${byKind}` : ""} · tranh duy nhất: ${uniqueArtCount(images)}`);
   const artStats = artBreakdown(images);
   const commonsSummary = `${artStats.commonsCount} tranh Commons`;
   const aiSummary = `Vẽ ${artStats.aiCount} tranh (${artStats.aiByModel.map(([m, n]) => `${m} ${n}`).join(", ")}), ${artStats.commonsCount} tranh Commons`;

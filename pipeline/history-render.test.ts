@@ -6,7 +6,7 @@ import type { ArtImage } from "./scene-art";
 import { scenesToShots, type Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { Tracker } from "./progress";
-import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, type SceneRenderers } from "./history-render";
+import { buildHistoryVideo, cardShotFor, historyQc, pickSceneRenderer, realRenderers, type SceneRenderers } from "./history-render";
 import { HISTORY_TEMPO } from "@/lib/story/history";
 import { alignTextsHash, chunksOf, withAlignedCues } from "./tts-kaggle";
 import { narrate as mockedNarrate, prefetchNarration } from "./render";
@@ -15,6 +15,8 @@ import { notify as mockedNotify } from "@/lib/notify";
 import { runHistoryFilmEditor } from "./history-transitions";
 import { ffmpeg } from "./ffmpeg";
 import { ensureRelease, uploadAsset } from "./release";
+import { drawImage as mockedDrawImage } from "./images";
+import { pickArtwork as mockedPickArtwork } from "./scene-art";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { outOfBudget, sceneArtifactPaths, sceneFingerprint, writeSceneResult } from "./history-scene-store";
@@ -69,6 +71,13 @@ vi.mock("./ffmpeg", async (importOriginal) => ({
   ffmpegLog: vi.fn(async () => ""),
 }));
 vi.mock("./tts-narrators", () => ({ loadNarrators: vi.fn(async () => ({})) }));
+// `realRenderers` (AC-1 HISTORY-FEWER-IMAGES) gọi Commons/Codex thật qua `pickArtwork`/`drawImage` — giả cả
+// hai để test cache theo nội dung tranh (`findArtCached`/`drawArtCached`) không cần mạng/AI thật.
+vi.mock("./scene-art", async (load) => ({
+  ...await load<typeof import("./scene-art")>(),
+  pickArtwork: vi.fn(async () => [] as ArtImage[]),
+}));
+vi.mock("./images", () => ({ drawImage: vi.fn(async (_prompt: string, file: string) => { await writeFile(file, "x"); return "grok-2-image"; }) }));
 // Vòng sửa QC (Task 11, `pipeline/crew/revision.ts`) đã có test riêng (`pipeline/crew/revision.test.ts`) —
 // ở đây chỉ cần giả định luôn `publish` để các test crew_jobs (archivist/image-artist/post-supervisor...)
 // không phụ thuộc hành vi QC máy/AI thật (không có ffmpeg/Gemini thật trong môi trường test).
@@ -208,6 +217,46 @@ describe("chọn cách dựng từng cảnh (lùi cấp khi thiếu dữ liệu)
   });
 });
 
+describe("AC-1 (HISTORY-FEWER-IMAGES): realRenderers dùng chung ảnh theo nội dung tranh, không theo cảnh", () => {
+  const setup = async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-art-cache-"));
+    const { recorder } = fakeRecorder();
+    const ctx: CrewJobCtx = { videoId: 1, chapterId: 1, seriesId: 1, runUrl: undefined };
+    const renderersUnderTest = realRenderers({ videoId: 1, era: "1789", side: "Tây Sơn", setting: "Quang Trung", topicTerms: ["Quang Trung"], dir, log: () => {} }, recorder, ctx);
+    return { dir, renderersUnderTest };
+  };
+
+  it("hai cảnh (kể cả chạy song song) cùng artQuery+artPrompt → drawArt chỉ gọi AI vẽ MỘT lần, dùng chung file ảnh", async () => {
+    vi.mocked(mockedDrawImage).mockClear();
+    const { renderersUnderTest } = await setup();
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging the enemy line" });
+    const b = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging the enemy line" });
+    const [imageA, imageB] = await Promise.all([renderersUnderTest.drawArt({ shot: a, dir: "scene-000" }), renderersUnderTest.drawArt({ shot: b, dir: "scene-003" })]);
+    expect(imageA.file).toBe(imageB.file);
+    expect(mockedDrawImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("hai cảnh nội dung tranh KHÁC nhau → vẽ riêng, ra hai file khác nhau", async () => {
+    vi.mocked(mockedDrawImage).mockClear();
+    const { renderersUnderTest } = await setup();
+    const a = shot({ kind: "art", artQuery: "voi chiến", artPrompt: "elephant charging" });
+    const b = shot({ kind: "art", artQuery: "thuyền rồng", artPrompt: "dragon boat crossing the river" });
+    const [imageA, imageB] = await Promise.all([renderersUnderTest.drawArt({ shot: a, dir: "scene-000" }), renderersUnderTest.drawArt({ shot: b, dir: "scene-001" })]);
+    expect(imageA.file).not.toBe(imageB.file);
+    expect(mockedDrawImage).toHaveBeenCalledTimes(2);
+  });
+
+  it("các phần do splitLong chia từ một cảnh tranh dài (cùng artQuery+artPrompt, khác mốc giây) → findArt chỉ tìm Commons MỘT lần", async () => {
+    vi.mocked(mockedPickArtwork).mockClear();
+    const { renderersUnderTest } = await setup();
+    // 4 phần của CÙNG một cảnh dài 20s bị `splitLong` (storyboard.ts) chia mỗi phần 5s — giống thật: cùng
+    // artQuery/artPrompt (nội dung tranh không đổi), chỉ khác start/end.
+    const parts = Array.from({ length: 4 }, (_, i) => shot({ kind: "art", start: i * 5, end: i * 5 + 5, artQuery: "voi chiến", artPrompt: "elephant charging" }));
+    await Promise.all(parts.map((part, i) => renderersUnderTest.findArt({ shot: part, dir: `scene-${i}` })));
+    expect(mockedPickArtwork).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("kiểm tra video trước khi đăng", () => {
   const ok = { seconds: 100, measured: 100.5, blackLog: "", shots: [shot({ kind: "map" })], images: [art()] };
 
@@ -289,6 +338,7 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
     };
 
     const setProgress = vi.spyOn(track, "set");
+    const logSpy = vi.spyOn(console, "log");
     vi.stubEnv("GITHUB_SERVER_URL", "https://github.com");
     vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
     vi.stubEnv("GITHUB_RUN_ID", "123");
@@ -298,6 +348,9 @@ describe("buildHistoryVideo ghi crew_jobs (spec §6) — song song Tracker cũ, 
       vi.unstubAllEnvs();
     }
     expect(setProgress).toHaveBeenCalledWith({ sceneMatrix: { runUrl: "https://github.com/example/studio/actions/runs/123", directorJobId: 1 } });
+    // AC-4 HISTORY-FEWER-IMAGES: log ⏱ in thêm số ảnh tranh DUY NHẤT (1 cảnh "art" trong FAKE_SHOTS, 1 ảnh AI vẽ).
+    expect(logSpy.mock.calls.flat().join("\n")).toMatch(/tranh duy nhất: 1/);
+    logSpy.mockRestore();
 
     expect(started.map((s) => s.role)).toEqual(expect.arrayContaining(["director", "voice", "archivist", "image-artist", "post-supervisor"]));
     expect(started.every((s) => s.ctx.videoId === 1 && s.ctx.chapterId === historyChapter.id)).toBe(true);
