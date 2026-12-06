@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, afterEach, it, vi } from "vitest";
@@ -16,6 +16,8 @@ import { runHistoryFilmEditor } from "./history-transitions";
 import { ffmpeg } from "./ffmpeg";
 import { ensureRelease, uploadAsset } from "./release";
 import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
+import { QuotaExhaustedError } from "@/lib/ai";
+import { sceneArtifactPaths, writeSceneResult } from "./history-scene-store";
 
 vi.mock("./crew/pre-render", async (load) => ({
   ...await load<typeof import("./crew/pre-render")>(),
@@ -456,4 +458,69 @@ it("Colorist preserves the first grade when it cannot replace it in an encoded c
   expect(render.card).toHaveBeenCalledWith(expect.objectContaining({ grade: "night" }));
   expect(vi.mocked(ffmpeg).mock.calls.some(([args]) => args.at(-1)?.endsWith("crew-scene.mp4"))).toBe(false);
   expect(JSON.parse(await readFile(path.join(dir, "edl.json"), "utf8")).shots[1].grade).toBe("night");
+});
+
+describe("dựng nhiều lượt (HISTORY-MULTIPASS §1 AC-1/AC-2/AC-3)", () => {
+  async function writeCachedScene(dir: string, index: number, result: { kind: "art" | "map" | "card" | "terrain"; images: ArtImage[] }) {
+    const paths = sceneArtifactPaths(dir, index);
+    await mkdir(path.dirname(paths.mp4), { recursive: true });
+    await writeFile(paths.mp4, Buffer.alloc(2048, "x")); // > ngưỡng file dở dang — duration() đã giả 100s ở vi.mock("./ffmpeg") trên đầu file
+    await writeSceneResult(paths, result);
+  }
+
+  it("AC-2/AC-3: cảnh đã có mp4+json hợp lệ từ lượt trước → dùng lại, KHÔNG gọi renderer, vẫn đủ ghi công ảnh", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-cache-"));
+    const cachedArt = art({ title: "File:CachedArt.jpg" });
+    await writeCachedScene(dir, 0, { kind: "art", images: [cachedArt] });
+    const render = renderers();
+    const { recorder } = fakeRecorder();
+    const result = await buildHistoryVideo({ videoId: 9, chapter: historyChapter, dir, track: new Tracker(9), recorder, renderers: render });
+    expect(render.findArt).not.toHaveBeenCalled();
+    expect(render.drawArt).not.toHaveBeenCalled();
+    expect(render.art).not.toHaveBeenCalled();
+    // Cảnh thứ 2 (map, không có địa danh đã biết) không có cache — vẫn tự lùi cấp về thẻ chữ như cũ.
+    expect(render.card).toHaveBeenCalledTimes(1);
+    expect(result.images).toContainEqual(cachedArt);
+  });
+
+  it("AC-1: hết ngân sách dựng cảnh giữa lượt → dừng sạch (QuotaExhaustedError), KHÔNG ghép/QC tiếp, chưa dựng cảnh nào thì báo đủ số", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-budget-"));
+    const render = renderers();
+    const { recorder } = fakeRecorder();
+    vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "0");
+    try {
+      const build = buildHistoryVideo({ videoId: 10, chapter: historyChapter, dir, track: new Tracker(10), recorder, renderers: render });
+      await expect(build).rejects.toBeInstanceOf(QuotaExhaustedError);
+      await expect(build).rejects.toThrow(/dựng 0\/2 cảnh, còn 2 cảnh/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(render.art).not.toHaveBeenCalled();
+    expect(render.card).not.toHaveBeenCalled();
+    expect(render.findArt).not.toHaveBeenCalled();
+  });
+
+  it("AC-1+AC-2: một cảnh dùng lại từ cache, cảnh còn lại hết ngân sách → báo đúng số cảnh xong/còn lại", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "history-scene-partial-"));
+    await writeCachedScene(dir, 0, { kind: "art", images: [art({ title: "File:CachedArt2.jpg" })] });
+    const render = renderers();
+    const { recorder } = fakeRecorder();
+    vi.stubEnv("HISTORY_SCENE_BUDGET_MINUTES", "0");
+    try {
+      await expect(buildHistoryVideo({ videoId: 11, chapter: historyChapter, dir, track: new Tracker(11), recorder, renderers: render }))
+        .rejects.toThrow(/dựng 1\/2 cảnh, còn 1 cảnh/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(render.card).not.toHaveBeenCalled();
+    expect(render.art).not.toHaveBeenCalled();
+  });
+});
+
+describe("AC-5: khoá cache render.yml theo video_id — hai video dựng dở không lấy nhầm cache của nhau", () => {
+  it("restore/save dùng khoá render-<video_id>-<run_id> + restore-keys render-<video_id>-", async () => {
+    const yaml = await readFile(path.join(import.meta.dirname, "..", ".github", "workflows", "render.yml"), "utf8");
+    expect(yaml).toContain("key: render-${{ inputs.video_id }}-${{ github.run_id }}");
+    expect(yaml).toContain("restore-keys: render-${{ inputs.video_id }}-");
+  });
 });

@@ -64,12 +64,13 @@ jobs:
           printf '%s' "$AGY_OAUTH_TOKEN" > ~/.gemini/antigravity-cli/antigravity-oauth-token
           chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token
           echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"
-      # Giữ phần đã làm (giọng đọc, ảnh) khi lần trước dừng vì hết quota.
+      # Giữ phần đã làm (giọng đọc, ảnh, cảnh đã dựng) khi lần trước dừng vì hết quota/hết ngân sách thời gian.
+      # Khoá theo video_id: hai video lịch sử dựng dở cùng lúc không lấy nhầm cache của nhau (AC-5).
       - uses: actions/cache/restore@v4
         with:
           path: .render
-          key: render-${{ github.run_id }}
-          restore-keys: render-
+          key: render-${{ inputs.video_id }}-${{ github.run_id }}
+          restore-keys: render-${{ inputs.video_id }}-
       # Đầu vào truyền qua env (không chèn thẳng vào lệnh) để tránh chèn lệnh shell.
       - name: Enable per-scene render checkpoints
         uses: actions/github-script@v7
@@ -122,4 +123,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .render
-          key: render-${{ github.run_id }}
+          key: render-${{ inputs.video_id }}-${{ github.run_id }}

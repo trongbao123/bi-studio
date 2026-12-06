@@ -182,9 +182,10 @@ export function pickHistoryVideoToFinish(rows: HistoryFinishQueueRow[]): History
 /**
  * Video đang xếp hàng (status `queued`), cũ nhất trước — không có → undefined. CHỈ dựng lại `queued`: `failed` là
  * video đã TRƯỢT QC (keepVideo đặt status này — xem history-render.ts) cần sửa tay rồi "Soát lại"; dựng lại tự
- * động sẽ lặp đúng lỗi QC vô hạn, tốn 1,5–4,5 giờ máy mỗi ngày mà không bao giờ sang đề tài mới. Lỗi hạ tầng thật
- * (mạng, hết quota giữa chừng) không làm video rơi về `failed` — nó kẹt ở `rendering`, và `requeueStuck`
- * (daily.ts, chờ 7 giờ cho video lịch sử) mới trả nó về `queued`.
+ * động sẽ lặp đúng lỗi QC vô hạn, tốn 1,5–4,5 giờ máy mỗi ngày mà không bao giờ sang đề tài mới. `QuotaExhaustedError`
+ * (hết lượt AI giữa chừng, hoặc hết ngân sách dựng cảnh §5 HISTORY-MULTIPASS) trả video về `queued` NGAY —
+ * lượt kế tiếp khôi phục `.render` từ cache rồi dựng tiếp từ cảnh còn thiếu. Lỗi hạ tầng khác (mạng, DB…) không
+ * được bắt riêng thì kẹt ở `rendering`, chờ `requeueStuck` (daily.ts, 7 giờ) trả về `queued`.
  */
 export function pickHistoryVideoToRebuild(rows: Pick<HistoryQueueRow, "id" | "status" | "youtubeVideoId">[]): HistoryQueueRow["id"] | undefined {
   return rows.filter((v) => v.status === "queued" && !v.youtubeVideoId).sort((a, b) => a.id - b.id)[0]?.id;
