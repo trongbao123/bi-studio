@@ -129,6 +129,7 @@ export type PushKernelOptions = { slug: string; title: string; datasetSlug: stri
 
 /** Push script lên Kaggle làm kernel riêng tư (GPU theo `gpu`, mặc định bật); vướng giới hạn đồng thời thì thử lại. Trả URL kernel. */
 export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promise<string> {
+  await reapOrphanKernels(auth);
   const script = await readFile(o.scriptPath ?? SCRIPT_PATH, "utf8");
   const body = kernelPushBody({ username: auth.username, slug: o.slug, title: o.title, script, datasetSlug: o.datasetSlug, timeoutSeconds: (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * SECONDS_PER_MINUTE, gpu: o.gpu });
   await retryOnKernelLimit(async () => {
@@ -294,6 +295,54 @@ async function deleteTimedOutKernel(auth: KaggleAuth, kernelSlug: string): Promi
     if (deletion.errorMessage) throw new Error(deletion.errorMessage);
   } catch (error) {
     console.warn(`Kaggle timeout cleanup failed for ${kernelSlug}: ${String(error)}`);
+  }
+}
+
+/** Kernel của mình kẹt `queued`/`running` lâu hơn ngần này là mồ côi: job GitHub tối đa 6 giờ, và huỷ job KHÔNG huỷ kernel. */
+const ORPHAN_KERNEL_HOURS = 7;
+const MINUTES_PER_HOUR = 60;
+const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
+
+/** Kernel mồ côi: của mình, mang tiền tố `mts-`, còn chiếm slot và chạy lâu hơn `ORPHAN_KERNEL_HOURS`. */
+export function orphanKernelSlugs(
+  kernels: { ref?: string; lastRunTime?: string }[],
+  running: Set<string>,
+  now = Date.now(),
+  hours = ORPHAN_KERNEL_HOURS,
+): string[] {
+  return kernels.flatMap((kernel) => {
+    const slug = kernel.ref?.split("/").pop();
+    if (!slug?.startsWith("mts-") || !running.has(slug)) return [];
+    const startedAt = Date.parse(kernel.lastRunTime ?? "");
+    return Number.isFinite(startedAt) && now - startedAt > hours * MS_PER_HOUR ? [slug] : [];
+  });
+}
+
+/**
+ * Dọn kernel mồ côi trước khi đẩy kernel mới. Kaggle chỉ cho 2 kernel GPU cùng lúc và huỷ job GitHub không huỷ kernel,
+ * nên một job bị huỷ để lại kernel `queued` chiếm slot vô thời hạn (5/12/2026: kernel TTS kẹt 15 giờ làm mọi lượt GPU
+ * sau đó phải xếp hàng). Lỗi ở đây chỉ cảnh báo — không được chặn lượt dựng.
+ */
+export async function reapOrphanKernels(auth: KaggleAuth): Promise<string[]> {
+  try {
+    const kernels = await api<{ ref?: string; lastRunTime?: string }[]>(auth, `kernels/list?user=${auth.username}&sortBy=dateRun&pageSize=40`);
+    const candidates = Array.isArray(kernels) ? kernels : [];
+    const running = new Set<string>();
+    for (const kernel of candidates) {
+      const slug = kernel.ref?.split("/").pop();
+      if (!slug?.startsWith("mts-")) continue;
+      const { phase } = await kernelState(auth, slug).catch(() => ({ phase: "done" as KernelPhase }));
+      if (phase === "queued" || phase === "running") running.add(slug);
+    }
+    const orphans = orphanKernelSlugs(candidates, running);
+    for (const slug of orphans) {
+      await deleteTimedOutKernel(auth, slug);
+      console.log(`  Dọn kernel Kaggle mồ côi (chiếm slot GPU từ job cũ): ${slug}`);
+    }
+    return orphans;
+  } catch (e) {
+    console.warn("⚠ Không dọn được kernel Kaggle mồ côi:", e instanceof Error ? e.message : e);
+    return [];
   }
 }
 
