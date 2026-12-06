@@ -2,7 +2,8 @@
 
 - review_version: 2
 - branch: fix-KAGGLE-QUEUE-TIMEOUT
-- commit_reviewed: 6ee91b32bb928b46e1146b5853b913707fc69064
+- commit_reviewed: 6c56898a8d6e0cef1814185745f177b99bfee779
+- review_round: 2
 - created_at: 2026-12-06T17:08:00Z
 - reviewer: dk-reviewer (Claude, adversarial)
 
@@ -54,19 +55,50 @@
      - [blocker|major|minor] <path>:<line> — <kịch bản gây sai> — status: open|fixed|wontfix(<lý do>)[ — lesson: L-NNNN]
      blocker/major phải fixed hoặc wontfix(<lý do>) trước khi approved. Finding đáng thành bài học: ghi '— lesson: L-NNNN'
      hoặc đề xuất: lessons.sh draft --from-review .devkit/reviews/KAGGLE-QUEUE-TIMEOUT.md (người duyệt rồi mới add). -->
-- [blocker] pipeline/kaggle.ts:226 — `tracker.since ??= now` đặt ở poll "queued" đầu tiên (mọi kernel vừa push đều queued) và KHÔNG BAO GIỜ reset khi sang running; cộng với `.catch(() => ({ phase: "queued" }))` ở pipeline/kaggle.ts:243 và :467, kernel đã RUNNING > 15 phút chỉ cần 1 lần kernels/status lỗi (5xx/429/timeout 60s, api() không retry) là queueExpired=true → deleteTimedOutKernel xoá kernel đang chạy (TTS/render/i2v/sfx/terrain/zimage) + trip cầu dao cả job. Repro: QUEUED 1 poll → RUNNING → fetch ném ở poll 50 (~16 phút) ⇒ phase=queue-timeout, DeleteKernel được gọi. Vi phạm invariant §7 brief + AC-2. Sửa gốc: chỉ đếm hàng chờ trên phản hồi thật; poll lỗi không bắt đầu/không tiến đồng hồ (không xoá trên poll lỗi); sang running/khác queued thì reset since=null (hoặc khoá hẳn hạn hàng chờ sau lần thấy running); thêm test "running + poll lỗi sau 15 phút không xoá" cho cả waitKernel và finishI2v — status: open
-- [major] pipeline/tts-kaggle.ts:314 — queue-timeout trả về mà KHÔNG ghi session (vẫn `state: "pending"`) dù kernel đã bị xoá. `.render` được actions/cache giữ qua lượt (daily.yml:73-77) → lượt sau startKaggleTts (tts-kaggle.ts:173) dùng lại kernel đã xoá, bỏ qua pushKernel (nên cả cầu dao), waitKernel nhận 404 → catch → "queued" → chờ thêm 15 phút rồi lại queue-timeout; attempts không tăng nên lặp mãi mỗi lượt cho video đó. Sửa: ghi session state "failed"/"expired" (hoặc xoá session file) + deleteDataset như render-kaggle làm — status: open
-- [major] pipeline/render-kaggle.ts:252 — queue-timeout ghi `state: "failed"` nên bị tính là 1 lần dựng lỗi; MAX_ATTEMPTS=2 (render-kaggle.ts:146). Hai lượt gặp hàng chờ GPU (tình trạng hạ tầng, không phải lỗi dựng) ⇒ render-kaggle.ts:244 ném "Kaggle đã dựng lỗi 2 lần" vĩnh viễn; trên runner GitHub (renderFallbackLocal()=false) render.ts:774 biến thành QuotaExhaustedError mỗi lượt → video kẹt hẳn. Trước diff: hàng chờ dài → nhánh timeout giữ session pending, không tốn attempt. Sửa: ghi trạng thái riêng (vd "queue-expired") không tăng attempts, hoặc ghi session với attempts giữ nguyên/giảm — status: open
-- [minor] pipeline/kaggle.ts:472 — finishI2v xoá kernel khi queue-timeout kể cả session không có trong `ownedDisposableKernels` (session resumed từ i2v state file), trong khi nhánh timeout cũ (kaggle.ts:489) cố ý chỉ xoá khi `owned` ("Resumed sessions cannot authorize deleting a notebook"). Slug non-disposable là `mts-...-run-<id>-<stamp>` nên thực tế ít hại, nhưng phá guard có chủ đích; nên chỉ xoá khi owned hoặc ghi rõ lý do — status: open
-- [minor] pipeline/kaggle.ts:162 — cầu dao kiểm SAU khi caller đã createDataset (render-kaggle pushSession upload images.tar+mix; startI2v upload ảnh; zimage.ts:59/scene-terrain.ts:171 không dọn dataset khi pushKernel ném → rò dataset). Nên export `gpuQueueBlocked()` để caller kiểm trước khi upload — status: open
-- [minor] pipeline/sfx-library.ts:178 — recordGpuUsage chạy trước khi xét phase ⇒ queue-timeout ghi ~15 phút GPU dù kernel chưa từng chạy (làm quotaAllows ước sai). Đưa nhánh queue-timeout lên trước recordGpuUsage — status: open
+- [blocker] pipeline/kaggle.ts:226 — `tracker.since ??= now` đặt ở poll "queued" đầu tiên (mọi kernel vừa push đều queued) và KHÔNG BAO GIỜ reset khi sang running; cộng với `.catch(() => ({ phase: "queued" }))` ở pipeline/kaggle.ts:243 và :467, kernel đã RUNNING > 15 phút chỉ cần 1 lần kernels/status lỗi (5xx/429/timeout 60s, api() không retry) là queueExpired=true → deleteTimedOutKernel xoá kernel đang chạy (TTS/render/i2v/sfx/terrain/zimage) + trip cầu dao cả job. Repro: QUEUED 1 poll → RUNNING → fetch ném ở poll 50 (~16 phút) ⇒ phase=queue-timeout, DeleteKernel được gọi. Vi phạm invariant §7 brief + AC-2. Sửa gốc: chỉ đếm hàng chờ trên phản hồi thật; poll lỗi không bắt đầu/không tiến đồng hồ (không xoá trên poll lỗi); sang running/khác queued thì reset since=null (hoặc khoá hẳn hạn hàng chờ sau lần thấy running); thêm test "running + poll lỗi sau 15 phút không xoá" cho cả waitKernel và finishI2v — status: fixed
+- [major] pipeline/tts-kaggle.ts:314 — queue-timeout trả về mà KHÔNG ghi session (vẫn `state: "pending"`) dù kernel đã bị xoá. `.render` được actions/cache giữ qua lượt (daily.yml:73-77) → lượt sau startKaggleTts (tts-kaggle.ts:173) dùng lại kernel đã xoá, bỏ qua pushKernel (nên cả cầu dao), waitKernel nhận 404 → catch → "queued" → chờ thêm 15 phút rồi lại queue-timeout; attempts không tăng nên lặp mãi mỗi lượt cho video đó. Sửa: ghi session state "failed"/"expired" (hoặc xoá session file) + deleteDataset như render-kaggle làm — status: fixed
+- [major] pipeline/render-kaggle.ts:252 — queue-timeout ghi `state: "failed"` nên bị tính là 1 lần dựng lỗi; MAX_ATTEMPTS=2 (render-kaggle.ts:146). Hai lượt gặp hàng chờ GPU (tình trạng hạ tầng, không phải lỗi dựng) ⇒ render-kaggle.ts:244 ném "Kaggle đã dựng lỗi 2 lần" vĩnh viễn; trên runner GitHub (renderFallbackLocal()=false) render.ts:774 biến thành QuotaExhaustedError mỗi lượt → video kẹt hẳn. Trước diff: hàng chờ dài → nhánh timeout giữ session pending, không tốn attempt. Sửa: ghi trạng thái riêng (vd "queue-expired") không tăng attempts, hoặc ghi session với attempts giữ nguyên/giảm — status: fixed
+- [minor] pipeline/kaggle.ts:472 — finishI2v xoá kernel khi queue-timeout kể cả session không có trong `ownedDisposableKernels` (session resumed từ i2v state file), trong khi nhánh timeout cũ (kaggle.ts:489) cố ý chỉ xoá khi `owned` ("Resumed sessions cannot authorize deleting a notebook"). Slug non-disposable là `mts-...-run-<id>-<stamp>` nên thực tế ít hại, nhưng phá guard có chủ đích; nên chỉ xoá khi owned hoặc ghi rõ lý do — status: fixed
+- [minor] pipeline/kaggle.ts:162 — cầu dao kiểm SAU khi caller đã createDataset (render-kaggle pushSession upload images.tar+mix; startI2v upload ảnh; zimage.ts:59/scene-terrain.ts:171 không dọn dataset khi pushKernel ném → rò dataset). Nên export `gpuQueueBlocked()` để caller kiểm trước khi upload — status: wontfix(rò dataset đã sửa ở terrain/zimage + gpuQueueAvailable trước upload; render-kaggle pushSession và startI2v vẫn upload trước khi pushKernel chặn — chỉ tốn thời gian upload, không sai kết quả, chấp nhận cho task này)
+- [minor] pipeline/sfx-library.ts:178 — recordGpuUsage chạy trước khi xét phase ⇒ queue-timeout ghi ~15 phút GPU dù kernel chưa từng chạy (làm quotaAllows ước sai). Đưa nhánh queue-timeout lên trước recordGpuUsage — status: fixed
 
 ## Lessons đã đối chiếu
 
 <!-- mỗi lesson khớp diff (điền sẵn từ lessons.sh match --branch): '- L-NNNN: OK' hoặc '- L-NNNN: <path>:<line>' nếu vi phạm -->
 - (không có lesson khớp diff)
 
+## Re-check 2026-12-06T17:39:41Z (6ee91b32bb928b46e1146b5853b913707fc69064..6c56898a8d6e0cef1814185745f177b99bfee779)
+
+File đổi:
+- pipeline/kaggle.test.ts
+- pipeline/kaggle.ts
+- pipeline/render-kaggle.test.ts
+- pipeline/render-kaggle.ts
+- pipeline/scene-terrain.ts
+- pipeline/sfx-library.test.ts
+- pipeline/sfx-library.ts
+- pipeline/tts-kaggle.test.ts
+- pipeline/tts-kaggle.ts
+- pipeline/zimage.ts
+
+Đã soát:
+
+<!-- reviewer điền mỗi file code ở trên một dòng: - reviewed: <path> — <kết luận>; verify.sh FAIL nếu thiếu file -->
+- reviewed: pipeline/kaggle.ts — pollKernel trả {ok:false} khi lỗi, đồng hồ hàng chờ chỉ chạy trên phản hồi thật; sawRunning khoá hạn hàng chờ ở cả waitKernel và finishI2v; canDelete=Boolean(owned) giữ guard ownership. Blocker fixed. Ghi chú: kernel bị xoá/404 kéo dài giờ chờ tới hạn tổng (không xoá nhầm) — chấp nhận.
+- reviewed: pipeline/kaggle.test.ts — test hồi quy đúng kịch bản repro vòng 1 (poll lỗi phút ~16) cho waitKernel + finishI2v, có test không xoá kernel resumed.
+- reviewed: pipeline/tts-kaggle.ts — queue-timeout ghi state "expired" + dọn dataset; startKaggleTts chỉ reuse khi "pending" nên expired không bị dùng lại. Expired vẫn tính attempts (MAX=2) → tối đa lùi đọc local, không kẹt. Major fixed.
+- reviewed: pipeline/tts-kaggle.test.ts — phủ ghi "expired" và không reuse phiên expired.
+- reviewed: pipeline/render-kaggle.ts — "expired" không reuse, attempts giữ nguyên; nhánh failed≥MAX không bắt expired. Major fixed.
+- reviewed: pipeline/render-kaggle.test.ts — 2 lượt queue-timeout liên tiếp attempts=1 + đối chứng failed thật vẫn kẹt sau 2 lần.
+- reviewed: pipeline/scene-terrain.ts — gpuQueueAvailable trước upload, dọn dataset khi pushKernel ném; bị stopAfterFailure bắt như cũ.
+- reviewed: pipeline/zimage.ts — như terrain; start() ném → begin() catch log, GPT vẽ hết.
+- reviewed: pipeline/sfx-library.ts — queue-timeout trả trước recordGpuUsage. Minor fixed.
+- reviewed: pipeline/sfx-library.test.ts — phủ không ghi giờ GPU khi queue-timeout.
+
+Union mở rộng: KaggleTtsSession/KaggleRenderSession chỉ được đọc trong chính module (grep src/ pipeline/ scripts/ — UI/daily/DB không đọc kaggle-tts.json/kaggle-render.json); không có switch nào trên state/phase, mọi nơi so sánh bằng ===, không lọt nhánh.
+Chạy: vitest kaggle/tts-kaggle/render-kaggle/sfx-library/scene-terrain 87/87 pass · clean-scan --branch 0 blocking 0 cảnh báo · tsc: chỉ lỗi PageProps sẵn có ở src/app/studio (ngoài diff).
+
 ## Verdict
 
 <!-- approved = hết blocker/major. blocked = còn. Dòng dưới là dòng verify.sh đọc: -->
-verdict: blocked
+verdict: approved
