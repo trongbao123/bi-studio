@@ -1,9 +1,9 @@
 # Review Evidence — HISTORY-FEWER-IMAGES
 
 - review_version: 2
-- review_round: 2
+- review_round: 3
 - branch: feat-HISTORY-FEWER-IMAGES
-- commit_reviewed: 01f4c82c27aabfd65f5e4b1944030d907b3f9cb1
+- commit_reviewed: c4d96a6a216c3b906542c8d768987b6867b05425
 - created_at: 2026-12-06T15:07:42Z
 - reviewer: dk-reviewer (Claude Opus, agent review đối kháng)
 
@@ -61,8 +61,10 @@
 - [major] .devkit/reports/history-fewer-images.md:86 — không có bằng chứng Live: chưa dựng một video lịch sử thật (hay một đoạn) để đo số "tranh duy nhất" và xem camera các phần chia; mục tiêu 120–200 ảnh là ước lượng — status: wontfix(điều phối chấp nhận hoãn có điều kiện: sau merge chạy 1 video lịch sử thật, dán log "tranh duy nhất: N" và xác nhận camera phần chia đứng yên)
 - [minor] pipeline/history-render.ts:356 — gộp minor: (a) artBreakdown vẫn đếm theo cảnh nên crew_jobs image-artist ghi "Vẽ N tranh" thổi phồng so với số lần vẽ thật (nên dùng uniqueArtCount/dedupe); (b) history-revision.ts:263 vòng QC sau cùng ghi chú cho cùng shot → cùng khoá → memo trả ảnh vòng trước, vòng sửa không vẽ lại; (c) storyboard.ts:92 prompt vẫn mời "push" cho cảnh tĩnh dù AC-2 cấm zoom cảnh art; (d) history-scene.ts:16-17 tham số dir của findArt/drawArt giờ bị realRenderers bỏ qua — status: fixed (a,c sửa; b xác minh khoá đổi theo note QC nên vòng sửa vẽ lại thật — chỉ còn trùng y hệt note mới dùng lại; d ghi nhận trong báo cáo)
 
-- [major] pipeline/history-render.ts:175 — sidecar dùng CHUNG một art.json cho findArt và drawArt: Commons lỗi tạm thời ở cảnh A (khoá K) → findArtCached ném, không ghi; drawArtCached vẽ AI rồi writeArtCache(dir,[ảnh AI]) (:192) vào CÙNG art/K/art.json. Cảnh B cùng khoá (cùng lượt, vì memo find đã bị xoá) hoặc lượt sau: findArtCached đọc sidecar → trả [ảnh AI] như thể Commons tìm được → findArtOrTransient báo transientFailure=false → scene.json được CẤT vĩnh viễn với ảnh AI, Commons không bao giờ được thử lại. Phá đúng hợp đồng HISTORY-MULTIPASS round 3 (Commons lỗi tạm → không cất, lượt sau thử Commons trước) — lớp lỗi video #10000; báo cáo builder "lỗi tạm thời không ghi" không đúng cho nhánh này. Sửa: sidecar tách theo nguồn (vd art-found.json chỉ findArt ghi/đọc, art-drawn.json chỉ drawArt) + test: find ném → draw ghi → realRenderers mới find vẫn gọi pickArtwork — status: open
-- [minor] pipeline/history-art-cache.ts:76 — gộp minor vòng 2: (a) TSDoc lockStillArtGroups nói "Phần ĐẦU giữ máy quay/chuyển cảnh AI" nhưng code ép camera hold cho CẢ phần đầu, chỉ giữ transitionIn — sửa doc thành "phần đầu giữ chuyển cảnh vào, mọi phần đều hold"; (b) pipeline/crew/revision.ts:479 patchEdl ở vòng sửa QC chạy SAU lockStillArtGroups và có thể đặt lại push_in/pan_right cho một phần trong nhóm (styleOverrideFor art luôn lấy camera EDL) — nên áp lại lockStillArtGroups sau mỗi patch — status: open
+- [major] pipeline/history-render.ts:175 — sidecar dùng CHUNG một art.json cho findArt và drawArt: Commons lỗi tạm thời ở cảnh A (khoá K) → findArtCached ném, không ghi; drawArtCached vẽ AI rồi writeArtCache(dir,[ảnh AI]) (:192) vào CÙNG art/K/art.json. Cảnh B cùng khoá (cùng lượt, vì memo find đã bị xoá) hoặc lượt sau: findArtCached đọc sidecar → trả [ảnh AI] như thể Commons tìm được → findArtOrTransient báo transientFailure=false → scene.json được CẤT vĩnh viễn với ảnh AI, Commons không bao giờ được thử lại. Phá đúng hợp đồng HISTORY-MULTIPASS round 3 (Commons lỗi tạm → không cất, lượt sau thử Commons trước) — lớp lỗi video #10000; báo cáo builder "lỗi tạm thời không ghi" không đúng cho nhánh này. Sửa: sidecar tách theo nguồn (vd art-found.json chỉ findArt ghi/đọc, art-drawn.json chỉ drawArt) + test: find ném → draw ghi → realRenderers mới find vẫn gọi pickArtwork — status: fixed (c4d96a6: art-found.json/art-drawn.json tách nguồn; test 2 process: pickArtwork gọi lại + transientFailure=true)
+- [minor] pipeline/history-art-cache.ts:76 — gộp minor vòng 2: (a) TSDoc lockStillArtGroups nói "Phần ĐẦU giữ máy quay/chuyển cảnh AI" nhưng code ép camera hold cho CẢ phần đầu, chỉ giữ transitionIn — sửa doc thành "phần đầu giữ chuyển cảnh vào, mọi phần đều hold"; (b) pipeline/crew/revision.ts:479 patchEdl ở vòng sửa QC chạy SAU lockStillArtGroups và có thể đặt lại push_in/pan_right cho một phần trong nhóm (styleOverrideFor art luôn lấy camera EDL) — nên áp lại lockStillArtGroups sau mỗi patch — status: fixed (c4d96a6: TSDoc sửa; deps.lockStillArt áp sau mỗi patchEdl trước rerender, wire ở history-revision.ts:309, có test)
+
+- [minor] pipeline/manual-history-render.ts:81 — luồng Xưởng xuất video (chỉnh tay/Trả lại) gọi runQcAndRevise không truyền lockStillArt (mặc định identity) và ownerPatch EDL cũng không qua lockStillArtGroups → vá AI ở luồng này vẫn có thể đặt push_in cho một phần trong nhóm cùng tranh; ít gặp, có chủ kênh duyệt — đề xuất wire cùng cách history-revision.ts ở task sau — status: open
 
 ## Lessons đã đối chiếu
 
@@ -96,7 +98,32 @@ File đổi:
 - reviewed: src/lib/story/storyboard.test.ts — cập nhật ca pan → hold; OK
 - Ghi chú: re-check không chạy bộ test (việc của dk-verifier); clean-scan vòng 1 xanh.
 
+## Re-check 2026-12-06T15:53:13Z (01f4c82c27aabfd65f5e4b1944030d907b3f9cb1..c4d96a6a216c3b906542c8d768987b6867b05425)
+
+File đổi:
+- pipeline/crew/revision.test.ts
+- pipeline/crew/revision.ts
+- pipeline/history-art-cache.ts
+- pipeline/history-art-sidecar.test.ts
+- pipeline/history-art-sidecar.ts
+- pipeline/history-render.test.ts
+- pipeline/history-render.ts
+- pipeline/history-revision.ts
+
+Đã soát:
+
+<!-- reviewer điền mỗi file code ở trên một dòng: - reviewed: <path> — <kết luận>; verify.sh FAIL nếu thiếu file -->
+- reviewed: pipeline/history-art-sidecar.ts — tách sidecar theo nguồn found/drawn, đọc/ghi chỉ đúng nguồn; đóng major transient
+- reviewed: pipeline/history-art-sidecar.test.ts — phủ hai nguồn độc lập; OK
+- reviewed: pipeline/history-render.ts — find đọc/ghi "found", draw đọc/ghi "drawn"; Commons lỗi tạm → không có found → lượt/cảnh sau gọi lại pickArtwork, transient giữ nguyên; OK
+- reviewed: pipeline/history-render.test.ts — ca 2 process Commons lỗi tạm → pickArtwork gọi lại + transientFailure=true; đúng kịch bản tái hiện vòng 2
+- reviewed: pipeline/history-art-cache.ts — chỉ sửa TSDoc lockStillArtGroups, giờ khớp code
+- reviewed: pipeline/crew/revision.ts — deps.lockStillArt (mặc định identity, gộp qua {...DEFAULT_DEPS,...o.deps}) áp sau patchEdl trước rerender; kênh chuyện đời không đổi
+- reviewed: pipeline/crew/revision.test.ts — ca lockStillArt áp trên EDL đã vá trước rerender; OK
+- reviewed: pipeline/history-revision.ts — wire lockStillArtGroups với Shot[] render (có artQuery/artPrompt); OK
+- Ghi chú: re-check không chạy bộ test (việc của dk-verifier); Live (major 4) wontfix hoãn có điều kiện sau merge.
+
 ## Verdict
 
 <!-- approved = hết blocker/major. blocked = còn. Dòng dưới là dòng verify.sh đọc: -->
-verdict: blocked
+verdict: approved
