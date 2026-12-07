@@ -75,6 +75,7 @@ Thêm 1 file tar vài KB/video trên Release; khôi phục 1 lần/lượt. Số
 
 File mới:
 - pipeline/life-image-plan.test.ts — kiểm AC-1/AC-2/AC-5 (khôi phục ảnh + kế hoạch, đổi tag thật vẫn xoá, video cũ giữ nhịp cũ); không gộp vào pipeline/render.test.ts vì file đó đã lớn và chủ đề khác
+- pipeline/release.test.ts — kiểm savePlanCache xoá ảnh kế hoạch cũ khỏi release trước khi đẩy nhãn mới (fetch + DB giả); không gộp vào pipeline/release-tts.test.ts vì file đó chỉ kiểm giọng đọc và cần mock DB riêng
 - .devkit/design/VIEW-ENGINE-2.md — design brief; không gộp vào docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md vì gate máy đọc đúng đường dẫn này
 - .devkit/edge-cases/VIEW-ENGINE-2.md — edge case; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì verify.sh đọc file riêng
 - .devkit/reviews/VIEW-ENGINE-2.md — review evidence; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì verify.sh đọc file riêng
