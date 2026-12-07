@@ -1,0 +1,46 @@
+task: VIEW-ENGINE-2
+sha: f651b3b81ea439cff169c5abbff60010b233585d
+cmd: pnpm exec vitest run pipeline/daily.test.ts
+exit: 1
+at: 2026-12-07T17:04:54Z
+---
+ ❯ pipeline/daily.test.ts:233:18
+    231|   it("renderVideo trả LIFE_CLAIM_DEFERRED (hoãn claim) → 'deferred', r…
+    232|     const renderLocally = vi.fn().mockResolvedValue(LIFE_CLAIM_DEFERRE…
+    233|     expect(await renderQueuedVideo(77, renderLocally)).toBe("deferred"…
+       |                  ^
+    234|     expect(renderLocally).toHaveBeenCalledWith(77);
+    235|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  pipeline/daily.test.ts > renderQueuedVideo (VIEW-ENGINE-2 AC-6) — lượt hoãn claim vì ngân sách không tính là đã render > renderVideo dựng xong (không trả gì) → 'rendered' như cũ
+TypeError: renderQueuedVideo is not a function
+ ❯ pipeline/daily.test.ts:238:18
+    236|
+    237|   it("renderVideo dựng xong (không trả gì) → 'rendered' như cũ", async…
+    238|     expect(await renderQueuedVideo(77, vi.fn().mockResolvedValue(undef…
+       |                  ^
+    239|   });
+    240|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  pipeline/daily.test.ts > renderQueuedVideo (VIEW-ENGINE-2 AC-6) — lượt hoãn claim vì ngân sách không tính là đã render > lỗi của renderVideo vẫn ném nguyên vẹn lên renderQueue
+TypeError: renderQueuedVideo is not a function
+ ❯ pipeline/daily.test.ts:242:18
+    240|
+    241|   it("lỗi của renderVideo vẫn ném nguyên vẹn lên renderQueue", async (…
+    242|     await expect(renderQueuedVideo(77, vi.fn().mockRejectedValue(new E…
+       |                  ^
+    243|   });
+    244| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 35 passed (38)
+   Start at  00:04:51
+   Duration  2.50s (import 79%, transform 19%, tests 1%)
+
