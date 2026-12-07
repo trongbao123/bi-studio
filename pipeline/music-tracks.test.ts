@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicTrack } from "@/lib/music-library";
-import { approvedTracksByMood, isAiMusicFile } from "./music-tracks";
+import { AI_MUSIC_ASSET_PREFIX, approvedTracksByMood, isAiMusicFile } from "./music-tracks";
 import { lifeMusicCredit, musicCredit } from "./render";
 
 const mocks = vi.hoisted(() => ({ readMusicLibrary: vi.fn() }));
@@ -142,9 +142,14 @@ describe("approvedTracksByMood (AC-5; case 11)", () => {
   });
 });
 
-describe("isAiMusicFile", () => {
-  it("file trong .cache/music là bài AI", () => {
-    expect(isAiMusicFile(path.join(CACHE_DIR, "chuyen-doi-calm-1.mp3"))).toBe(true);
+describe("isAiMusicFile — nhận diện theo tên file, không theo thư mục (MAJOR 1)", () => {
+  it("tên asset có tiền tố của producer là bài AI", () => {
+    expect(isAiMusicFile(path.join(CACHE_DIR, `${AI_MUSIC_ASSET_PREFIX}chuyen-doi-calm-1.mp3`))).toBe(true);
+  });
+
+  it("đường dẫn lưu từ máy khác (runner Linux, workspace khác) vẫn nhận ra bài AI", () => {
+    expect(isAiMusicFile(`/home/runner/work/bi-studio/bi-studio/.cache/music/${AI_MUSIC_ASSET_PREFIX}lich-su-calm-1a2b3c4d.mp3`)).toBe(true);
+    expect(isAiMusicFile(`D:\\agent\\_work\\repo\\.cache\\music\\${AI_MUSIC_ASSET_PREFIX}lich-su-calm-1a2b3c4d.mp3`)).toBe(true);
   });
 
   it("bài Kevin MacLeod trong kho là không phải bài AI", () => {
@@ -152,14 +157,27 @@ describe("isAiMusicFile", () => {
     expect(isAiMusicFile(path.resolve("pipeline/music/history/At Rest.mp3"))).toBe(false);
   });
 
-  it("file mọi đường dẫn khác không phải bài AI", () => {
+  it("file không có tiền tố, hay chuỗi rỗng, không phải bài AI", () => {
     expect(isAiMusicFile(path.resolve(".cache/other/x.mp3"))).toBe(false);
+    expect(isAiMusicFile(path.join(CACHE_DIR, "chuyen-doi-calm-1.mp3"))).toBe(false);
     expect(isAiMusicFile("")).toBe(false);
   });
 });
 
+describe("approvedTracksByMood — phần tử thư viện hỏng (MINOR a)", () => {
+  it("bài thiếu asset/url bị bỏ, bài lành vẫn có, không ném", async () => {
+    const good = track("ok");
+    const noAsset = { ...track("noasset"), asset: undefined } as unknown as MusicTrack;
+    const noUrl = { ...track("nourl"), url: undefined } as unknown as MusicTrack;
+    mocks.readMusicLibrary.mockResolvedValue([noAsset, noUrl, good]);
+    stubFetch();
+    const table = await approvedTracksByMood("chuyen-doi");
+    expect(table.tension.map((file) => path.basename(file))).toEqual([good.asset]);
+  });
+});
+
 describe("ghi công nhạc (AC-6; case 12)", () => {
-  const aiFile = path.join(CACHE_DIR, "chuyen-doi-calm-1.mp3");
+  const aiFile = path.join(CACHE_DIR, `${AI_MUSIC_ASSET_PREFIX}chuyen-doi-calm-1.mp3`);
 
   it("case 12: video dùng 1 bài AI + 1 bài CC BY thì ghi công chỉ có bài CC BY", () => {
     const credit = lifeMusicCredit([aiFile, KEVIN_FILE]);
@@ -167,6 +185,7 @@ describe("ghi công nhạc (AC-6; case 12)", () => {
     expect(credit).toContain("Kevin MacLeod");
     expect(credit).toContain("creativecommons.org/licenses/by/4.0");
     expect(credit).not.toContain("chuyen-doi-calm-1");
+    expect(credit).not.toContain(AI_MUSIC_ASSET_PREFIX);
   });
 
   it("AC-6: video chỉ dùng bài AI thì không có dòng ghi công", () => {
