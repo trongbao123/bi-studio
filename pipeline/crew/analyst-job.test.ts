@@ -94,6 +94,23 @@ describe("runAnalyst — nguồn lời đọc tại điểm rơi", () => {
     expect(outputs[0]).toMatchObject({ narrationSource: "director" });
   });
 
+  it("đã có lời đọc từ shot director → không truy vấn nội dung chương", async () => {
+    const { recorder } = fakeRecorder();
+    const { provider } = providerReturning(null);
+    const chapterContent = vi.fn(async () => CHAPTER_CONTENT);
+    const deps = baseDeps({
+      channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]),
+      directorShots: vi.fn(async () => ({ shots: [SHOT], narrationByShotId: { [SHOT.id]: "Ông lão mở cửa bước ra" } })),
+      chapterContent,
+      provider,
+      recorder,
+    });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
+    vi.useRealTimers();
+    expect(chapterContent).not.toHaveBeenCalled();
+  });
+
   it("không EDL, không director → lấy đoạn truyện theo tỉ lệ, ghi rõ 'ước lượng theo tỉ lệ' ở prompt và output", async () => {
     const { recorder, outputs } = fakeRecorder();
     const { generateJson, provider } = providerReturning(null);
