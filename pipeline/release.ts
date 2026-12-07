@@ -129,6 +129,8 @@ export async function restoreImages(videoId: number, dir: string, shortDir: stri
     run("gh", ["release", "download", tag, "--repo", g.repo, "-p", pattern, "-D", to, "--skip-existing"]).catch(() => null);
   await get("long-img-*", dir);
   await get("short-img-*", shortDir);
+  const restoredPlanFiles = await restorePlanCache(videoId, dir);
+  if (restoredPlanFiles) console.log("  Khôi phục kế hoạch cảnh từ release");
   const { readdir } = await import("node:fs/promises");
   const count = async (d: string) => (await readdir(d).catch(() => [] as string[])).filter((f) => /-img-\d+\.jpg$/.test(f)).length;
   return (await count(dir)) + (await count(shortDir));
@@ -168,6 +170,58 @@ export async function restoreTts(videoId: number, dir: string): Promise<number> 
   // -k: không ghi đè file đã có (bản trong cache Actions mới hơn hoặc bằng).
   await run("tar", ["-xkf", path.join(dir, "tts-cache.tar"), "-C", dir]).catch(() => null);
   return (await have()) - before;
+}
+
+/** Gói kế hoạch cảnh lên release cạnh ảnh. */
+export const PLAN_CACHE_TAR = "plan-cache.tar";
+
+/**
+ * File kế hoạch cảnh của video dài: nhãn kế hoạch ảnh (`long-plan.tag`), nhãn nội dung truyện (`content.tag`), cảnh do AI đạo diễn
+ * chia và câu thoại mở đầu đã chọn. Tên phẳng, không thư mục con — cũng là bộ lọc khi giải nén.
+ */
+const isPlanCacheFile = (f: string) => /^(long-plan\.tag|content\.tag|life-director[\w.-]*\.json|hook-line-[\w.-]*\.json)$/.test(f);
+
+/** Đóng `plan-cache.tar` trong `dir` từ các file kế hoạch cảnh đang có; không có file nào thì null. */
+export async function packPlanCache(dir: string): Promise<string | null> {
+  const { readdir } = await import("node:fs/promises");
+  const files = (await readdir(dir).catch(() => [] as string[])).filter(isPlanCacheFile);
+  if (!files.length) return null;
+  // cwd = dir để tên file trong tar là tên phẳng và không lẫn ổ đĩa Windows ("C:" bị tar GNU hiểu là máy từ xa).
+  await run("tar", ["-cf", PLAN_CACHE_TAR, ...files], { cwd: dir, maxBuffer: 1 << 26 });
+  return path.join(dir, PLAN_CACHE_TAR);
+}
+
+/**
+ * Giải `plan-cache.tar` nằm trong `dir` ra chính `dir`. Chỉ lấy file phẳng đúng loại kế hoạch (bỏ đường dẫn tuyệt đối, `..`,
+ * thư mục con), không ghi đè file đã có. Trả số file kế hoạch đã chép ra (0 nếu không có tar).
+ */
+export async function unpackPlanCache(dir: string): Promise<number> {
+  const { readdir } = await import("node:fs/promises");
+  const listing = await run("tar", ["-tf", PLAN_CACHE_TAR], { cwd: dir, maxBuffer: 1 << 24 }).catch(() => null);
+  if (!listing) return 0;
+  const safeMembers = listing.stdout.split(/\r?\n/).filter(isPlanCacheFile);
+  if (!safeMembers.length) return 0;
+  const before = new Set(await readdir(dir));
+  // -k: không ghi đè file đã có (bản trong cache Actions mới hơn hoặc bằng).
+  await run("tar", ["-xkf", PLAN_CACHE_TAR, ...safeMembers], { cwd: dir }).catch(() => null);
+  return (await readdir(dir)).filter((f) => !before.has(f)).length;
+}
+
+/** Lưu kế hoạch cảnh lên release: mất cache Actions thì lượt sau vẫn biết ảnh đã vẽ thuộc kế hoạch nào (không xoá oan, không vẽ lại). */
+export async function savePlanCache(videoId: number, releaseId: number | null, dir: string) {
+  if (!gh() || !releaseId) return;
+  const tar = await packPlanCache(dir);
+  if (!tar) return;
+  await uploadAsset(videoId, releaseId, tar);
+  console.log("  Đã lưu kế hoạch cảnh vào release (cache mất vẫn giữ được ảnh đã vẽ)");
+}
+
+/** Tải `plan-cache.tar` của release về `dir` rồi giải ra — gọi TRƯỚC khi ensureRelease xoá release. Trả số file kế hoạch khôi phục. */
+export async function restorePlanCache(videoId: number, dir: string): Promise<number> {
+  const g = gh();
+  if (!g) return 0;
+  const got = await run("gh", ["release", "download", `video-${videoId}`, "--repo", g.repo, "-p", PLAN_CACHE_TAR, "-D", dir, "--clobber"]).catch(() => null);
+  return got ? unpackPlanCache(dir) : 0;
 }
 
 /** Giới hạn 1 file trên GitHub Release là 2 GiB; chừa biên. */

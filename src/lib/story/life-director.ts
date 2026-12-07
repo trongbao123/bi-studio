@@ -20,6 +20,22 @@ export const LIFE_SCENE_MIN_SECONDS = 15;
 export const LIFE_OPENING_DENSE_SECONDS = 120;
 export const LIFE_OPENING_IMAGE_SECONDS = 15;
 
+/** Phiên bản nhịp ảnh: video đã dựng theo phiên bản nào thì dựng tiếp theo phiên bản đó (đổi nhịp giữa chừng làm ảnh số i lệch cảnh). */
+export type LifePacingVersion = 1 | 2;
+
+/** Nhãn kế hoạch ảnh của đạo diễn AI (`long-plan.tag`): mang phiên bản nhịp + nhãn nội dung truyện. */
+export function lifePlanTag({ version, editTag }: { version: LifePacingVersion; editTag: string }): string {
+  return `director-v${version}${editTag}`;
+}
+
+/**
+ * Chọn phiên bản nhịp cho lượt dựng này: thư mục đã có đúng nhãn kiểu cũ (`legacyTag`) và đã có ảnh theo kế hoạch đó thì giữ v1
+ * (không xoá ảnh đã vẽ); còn lại — video mới, chưa vẽ ảnh nào, truyện đã sửa, hoặc đã là v2 — dùng v2.
+ */
+export function lifePacingVersion({ previousTag, legacyTag, hasImages }: { previousTag: string | null; legacyTag: string; hasImages: boolean }): LifePacingVersion {
+  return previousTag === legacyTag && hasImages ? 1 : 2;
+}
+
 export const lifeDirectorSchema = z.object({
   cast: z.array(z.object({ name: z.string(), look: z.string() })),
   places: z.array(z.object({ name: z.string(), look: z.string() })),

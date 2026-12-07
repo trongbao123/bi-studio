@@ -49,7 +49,7 @@ import { imageCount, isEpisodeOpener, planChapterScenes, planShots, shortSceneCo
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
-import { ensureRelease, fitForRelease, restoreImages, restoreTts, saveTts, uploadAsset } from "./release";
+import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
 import { keepOrNextSlot } from "./schedule";
 import { loadSecrets } from "@/lib/secrets";
 import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
@@ -360,7 +360,7 @@ async function planLifeScenes(o: { dir: string; tag: string; story: string; char
  * Ảnh video dài đặt tên theo SỐ THỨ TỰ cảnh (`long-img-<i>.jpg`): đổi cách chia cảnh (chia đều ↔ đạo diễn) thì ảnh cũ số i
  * không còn là cảnh i → xoá để vẽ lại cho khớp. Cùng cách chia thì giữ (truyện sửa nhẹ vẫn dùng lại ảnh như chủ kênh chốt).
  */
-async function matchImagesToPlan(dir: string, plan: string, log: (msg: string) => void) {
+export async function matchImagesToPlan(dir: string, plan: string, log: (msg: string) => void) {
   const markFile = path.join(dir, "long-plan.tag");
   const previous = await readFile(markFile, "utf8").catch(() => null);
   // Chưa có nhãn = ảnh từ trước khi có nhãn này (luôn là chia đều) → sang đạo diễn cũng phải vẽ lại.
@@ -1793,6 +1793,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
     const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
     await matchImagesToPlan(dir, `${directedPlan ? "director-v1" : "split"}${life ? editTag : ""}`, (msg) => track.log("images", msg));
+    await savePlanCache(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
     track.tick("agent", "long", `${longScenes.length} prompt cảnh video dài${directedPlan ? " (đạo diễn AI)" : ""}`);
     track.model("agent", textProvider().lastModel);
     track.finish("agent");

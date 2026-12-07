@@ -73,8 +73,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: .render
-          key: render-${{ github.run_id }}
-          restore-keys: render-
+          key: render-daily-${{ github.run_id }}
+          restore-keys: render-daily-
       - run: pnpm exec tsx pipeline/daily.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -123,4 +123,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .render
-          key: render-${{ github.run_id }}
+          key: render-daily-${{ github.run_id }}
