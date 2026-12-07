@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "@/../pipeline/text";
-import { composeLifePrompt, densifyOpening, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
+import { composeLifePrompt, densifyOpening, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
 
 // 10 câu dài bằng nhau → giọng 100 giây thì mỗi câu ~10 giây (sentenceTimes quy theo tỉ lệ ký tự).
 const story = Array.from({ length: 10 }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
@@ -145,9 +145,9 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
       seconds: o.seconds, maxImages: o.maxImages ?? lifeImageCap({ seconds: o.seconds, version: o.version }), pacingVersion: o.version,
     }).scenes;
 
-  it("bảng LIFE_PACING: v1 = nhịp cũ (chỉ 120 giây đầu), v2 thêm bậc 120–600 giây ≤ 25 giây/ảnh", () => {
-    expect(LIFE_PACING[1]).toEqual([{ until: 120, imageSeconds: 15 }]);
-    expect(LIFE_PACING[2]).toEqual([{ until: 120, imageSeconds: 15 }, { until: 600, imageSeconds: 25 }]);
+  it("bảng LIFE_IMAGE_PACING: v1 = nhịp cũ (chỉ 120 giây đầu), v2 thêm bậc 120–600 giây ≤ 25 giây/ảnh", () => {
+    expect(LIFE_IMAGE_PACING[1]).toEqual([{ until: 120, imageSeconds: 15 }]);
+    expect(LIFE_IMAGE_PACING[2]).toEqual([{ until: 120, imageSeconds: 15 }, { until: 600, imageSeconds: 25 }]);
   });
 
   it.each([119, 120, 121])("biên 120 giây (%i s): mọi ảnh trong 120 giây đầu ≤ 15 giây, không sinh ảnh chớp nhoáng", (seconds) => {
@@ -164,8 +164,8 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
     const scenes = plan({ seconds, scenes: 8, version: 2, maxImages: 80 });
     for (const sc of scenes) {
       expect(sc.end - sc.start).toBeGreaterThanOrEqual(10);
-      if (sc.end <= LIFE_PACING[2][0].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
-      else if (sc.end <= seconds && sc.start < LIFE_PACING[2][1].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
+      if (sc.end <= LIFE_IMAGE_PACING[2][0].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
+      else if (sc.end <= seconds && sc.start < LIFE_IMAGE_PACING[2][1].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
     }
   });
 
@@ -193,7 +193,7 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
   });
 
   it("densifyOpening nhận bảng nhịp: v2 cắt khoảng 0–300 giây thành ảnh ≤ 15 giây rồi ≤ 25 giây", () => {
-    const pieces = densifyOpening({ start: 0, end: 300, closeUp: false }, LIFE_PACING[2]);
+    const pieces = densifyOpening({ start: 0, end: 300, closeUp: false }, LIFE_IMAGE_PACING[2]);
     for (const sc of pieces) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
     expect(pieces.filter((sc) => sc.end <= 120 + EPS).every((sc) => sc.end - sc.start <= MAX_V1_SECONDS + EPS)).toBe(true);
     expect(pieces[0].start).toBe(0);

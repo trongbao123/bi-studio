@@ -339,11 +339,13 @@ async function speakPrefixed(text: string, file: string, voice: string): Promise
   else return false;
   return true;
 }
+type PlanLifeScenesInput = { dir: string; tag: string; story: string; characterLook: string; narration: Narration; targetScenes: number; pacingVersion: LifePacingVersion; track: Tracker };
+
 /**
  * Kế hoạch cảnh của đạo diễn chuyện đời (cache theo nội dung truyện — chạy lại không gọi AI lại). Lỗi (trừ hết quota) → null để
  * người gọi quay về cách chia đều cũ, không hỏng video.
  */
-async function planLifeScenes(o: { dir: string; tag: string; story: string; characterLook: string; narration: Narration; targetScenes: number; pacingVersion: LifePacingVersion; track: Tracker }) {
+async function planLifeScenes(o: PlanLifeScenesInput) {
   try {
     const direction = await cached(path.join(o.dir, `life-director${o.tag}.json`), () => directLifeStory(textProvider(), o.story, o.characterLook, o.targetScenes));
     const plan = lifeScenesFromDirection({ direction, story: o.story, cues: o.narration.cues, seconds: o.narration.seconds, maxImages: lifeImageCap({ seconds: o.narration.seconds, version: o.pacingVersion }), pacingVersion: o.pacingVersion });
@@ -356,11 +358,13 @@ async function planLifeScenes(o: { dir: string; tag: string; story: string; char
   }
 }
 
+type PacingChoiceInput = { dir: string; editTag: string; log: (msg: string) => void };
+
 /**
  * Nhịp ảnh của lượt dựng này: thư mục đã có nhãn kiểu cũ + ảnh vẽ theo nhãn đó thì giữ nhịp cũ (đổi nhịp làm ảnh số i lệch cảnh,
  * phải vẽ lại); video mới dùng nhịp mới.
  */
-async function choosePacingVersion(o: { dir: string; editTag: string; log: (msg: string) => void }): Promise<LifePacingVersion> {
+async function choosePacingVersion(o: PacingChoiceInput): Promise<LifePacingVersion> {
   const previousTag = await readFile(path.join(o.dir, "long-plan.tag"), "utf8").catch(() => null);
   const hasImages = (await readdir(o.dir).catch(() => [] as string[])).some((f) => /^long-img-\d+\.jpg$/.test(f));
   const version = lifePacingVersion({ previousTag, legacyTag: lifePlanTag({ version: 1, editTag: o.editTag }), hasImages });

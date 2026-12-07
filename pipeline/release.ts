@@ -174,6 +174,8 @@ export async function restoreTts(videoId: number, dir: string): Promise<number> 
 
 /** Gói kế hoạch cảnh lên release cạnh ảnh. */
 export const PLAN_CACHE_TAR = "plan-cache.tar";
+const TAR_OUTPUT_MAX_BYTES = 67_108_864;
+const TAR_LISTING_MAX_BYTES = 16_777_216;
 
 /**
  * File kế hoạch cảnh của video dài: nhãn kế hoạch ảnh (`long-plan.tag`), nhãn nội dung truyện (`content.tag`), cảnh do AI đạo diễn
@@ -187,7 +189,7 @@ export async function packPlanCache(dir: string): Promise<string | null> {
   const files = (await readdir(dir).catch(() => [] as string[])).filter(isPlanCacheFile);
   if (!files.length) return null;
   // cwd = dir để tên file trong tar là tên phẳng và không lẫn ổ đĩa Windows ("C:" bị tar GNU hiểu là máy từ xa).
-  await run("tar", ["-cf", PLAN_CACHE_TAR, ...files], { cwd: dir, maxBuffer: 1 << 26 });
+  await run("tar", ["-cf", PLAN_CACHE_TAR, ...files], { cwd: dir, maxBuffer: TAR_OUTPUT_MAX_BYTES });
   return path.join(dir, PLAN_CACHE_TAR);
 }
 
@@ -197,7 +199,7 @@ export async function packPlanCache(dir: string): Promise<string | null> {
  */
 export async function unpackPlanCache(dir: string): Promise<number> {
   const { readdir } = await import("node:fs/promises");
-  const listing = await run("tar", ["-tf", PLAN_CACHE_TAR], { cwd: dir, maxBuffer: 1 << 24 }).catch(() => null);
+  const listing = await run("tar", ["-tf", PLAN_CACHE_TAR], { cwd: dir, maxBuffer: TAR_LISTING_MAX_BYTES }).catch(() => null);
   if (!listing) return 0;
   const safeMembers = listing.stdout.split(/\r?\n/).filter(isPlanCacheFile);
   if (!safeMembers.length) return 0;
