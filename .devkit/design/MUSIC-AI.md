@@ -99,6 +99,8 @@ Kernel ACE-Step: một kernel/lượt daily, tối đa 6 bài/lượt (mood thi�
 - .devkit/rca/MUSIC-AI-6.md
 - .devkit/rca/MUSIC-AI-7.md
 - .devkit/rca/MUSIC-AI-8.md
+- .devkit/rca/MUSIC-AI-9.md
+- .devkit/red/MUSIC-AI-F9.log
 - .devkit/red/MUSIC-AI-F6.log
 - .devkit/red/MUSIC-AI-F7.log
 - .devkit/red/MUSIC-AI-F8.log
@@ -121,6 +123,8 @@ File mới:
 - .devkit/rca/MUSIC-AI-6.md — RCA url thư viện không phải chuỗi; không gộp vào .devkit/rca/MUSIC-AI-5.md vì gốc ở file khác
 - .devkit/rca/MUSIC-AI-7.md — RCA hạn chờ kernel ngắn hơn hàng chờ + hạn chạy; không gộp vào .devkit/rca/MUSIC-AI-6.md vì gốc ở file khác
 - .devkit/rca/MUSIC-AI-8.md — RCA kernel ACE-Step không ghim commit/không kiểm file ra; không gộp vào .devkit/rca/MUSIC-AI-7.md vì gốc ở file khác
+- .devkit/rca/MUSIC-AI-9.md — RCA mốc hạn chờ kernel và xoá kernel quá hạn (dk-debugger, strike 2/3); không gộp vào .devkit/rca/MUSIC-AI-7.md vì rca.py đòi một RCA riêng mỗi lần sửa
+- .devkit/red/MUSIC-AI-F9.log — red log test hạn chờ đồng hồ giả; không gộp vào .devkit/red/MUSIC-AI-F8.log vì rca.py đòi một log riêng mỗi lần sửa
 - .devkit/red/MUSIC-AI-F6.log — red log test url không phải chuỗi; không gộp vào .devkit/red/MUSIC-AI-F5.log vì rca.py đòi một log riêng mỗi lần sửa
 - .devkit/red/MUSIC-AI-F7.log — red log test hạn chờ kernel và ghi giờ GPU lỗi; không gộp vào .devkit/red/MUSIC-AI-F6.log vì rca.py đòi một log riêng mỗi lần sửa
 - .devkit/red/MUSIC-AI-F8.log — red log test kernel ACE-Step; không gộp vào .devkit/red/MUSIC-AI-F7.log vì rca.py đòi một log riêng mỗi lần sửa

@@ -1,0 +1,30 @@
+{"at": "2026-12-07T16:58:06Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1678, "files": 22, "limit": 800}
+{"at": "2026-12-07T16:58:12Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "design"}
+{"at": "2026-12-07T16:59:20Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1678, "files": 22, "limit": 800}
+{"at": "2026-12-07T17:01:43Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "build"}
+{"at": "2026-12-07T17:02:08Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1678, "files": 22, "limit": 800}
+{"at": "2026-12-07T17:02:15Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "design"}
+{"at": "2026-12-07T17:04:34Z", "event": "agent-dispatch", "task": "neon-auto-merge", "agent": "unknown", "model": "", "subagent": "devkit-core:dk-debugger"}
+{"at": "2026-12-07T17:13:37Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1694, "files": 22, "limit": 800}
+{"at": "2026-12-07T17:15:49Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "test"}
+{"at": "2026-12-07T17:16:14Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1694, "files": 22, "limit": 800}
+{"at": "2026-12-07T17:17:40Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "review"}
+{"at": "2026-12-07T17:53:57Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1991, "files": 30, "limit": 800}
+{"at": "2026-12-07T17:53:58Z", "event": "tier-floor-override", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "floor": "large", "vars": "DEVKIT_BASE_REF"}
+{"at": "2026-12-07T17:54:02Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "design"}
+{"at": "2026-12-07T17:54:40Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1991, "files": 30, "limit": 800}
+{"at": "2026-12-07T17:54:41Z", "event": "tier-floor-override", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "floor": "large", "vars": "DEVKIT_BASE_REF"}
+{"at": "2026-12-07T17:57:08Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "root-cause"}
+{"at": "2026-12-07T18:26:09Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 1991, "files": 30, "limit": 800}
+{"at": "2026-12-07T18:28:19Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "review"}
+{"at": "2026-12-07T18:30:25Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 2040, "files": 30, "limit": 800}
+{"at": "2026-12-07T18:32:27Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "root-cause"}
+{"at": "2026-12-07T18:35:04Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 2040, "files": 30, "limit": 800}
+{"at": "2026-12-07T18:37:00Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "review"}
+{"at": "2026-12-07T19:48:05Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 2183, "files": 31, "limit": 800}
+{"at": "2026-12-07T19:48:05Z", "event": "tier-floor-override", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "floor": "large", "vars": "DEVKIT_BASE_REF"}
+{"at": "2026-12-07T19:48:09Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "design"}
+{"at": "2026-12-07T19:48:34Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 2183, "files": 31, "limit": 800}
+{"at": "2026-12-07T19:48:34Z", "event": "tier-floor-override", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "floor": "large", "vars": "DEVKIT_BASE_REF"}
+{"at": "2026-12-07T19:50:58Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "root-cause"}
+{"at": "2026-12-07T19:52:20Z", "event": "agent-dispatch", "task": "neon-auto-merge", "agent": "unknown", "model": "", "subagent": "devkit-core:dk-debugger"}
