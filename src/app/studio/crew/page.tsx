@@ -10,9 +10,10 @@ import { defaultWorkforceRun, opensWorkforceMatrix } from "@/components/crew/wor
 import { WorkforceInspector } from "@/components/crew/workforce-inspector";
 import { crewRoutes, readWorkforceOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
-import { DEPARTMENT_LABEL, isCrewRoleId, ROSTER } from "@/lib/crew/roster";
+import { DEPARTMENT_LABEL, isCrewRoleId, ROSTER, type CrewRoleId } from "@/lib/crew/roster";
+import { OrgChart, type OrgRoleState } from "@/components/crew/org-chart";
 
-export const metadata: Metadata = { title: "Nhân sự AI" };
+export const metadata: Metadata = { title: "Đoàn phim AI" };
 
 /** Danh sách vai của đoàn phim và hồ sơ được chọn trong URL. */
 export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew">) {
@@ -21,33 +22,69 @@ export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew
   </Suspense>;
 }
 
+type CrewMode = "org" | "roles" | "flow";
+
+/** Mặc định = sơ đồ tổ chức. `?video=` (link cũ từ trang video) hoặc `?view=flow` = sơ đồ chạy của 1 bản dựng. */
+function crewMode(params: Record<string, string | string[] | undefined>): CrewMode {
+  if (params.view === "flow" || (params.video !== undefined && params.view === undefined)) return "flow";
+  return opensWorkforceMatrix(params) ? "roles" : "org";
+}
+
+const MODE_TEXT: Record<CrewMode, string> = {
+  org: "Mỗi phòng nhận khâu nào, ai đang làm, ai đang kẹt.",
+  roles: "Chi tiết từng nhân sự: lượt chạy, thời gian, lỗi.",
+  flow: "Sơ đồ chạy của một bản dựng.",
+};
+
 async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "searchParams">) {
   const params = await searchParams;
-  const showRoster = opensWorkforceMatrix(params);
+  const mode = crewMode(params);
   const video = parseStudioTaskId(params.video);
   const invalidVideo = params.video !== undefined && video === undefined;
-  const flowHref = video ? `/studio/crew?video=${video}` : "/studio/crew";
-  const rosterHref = video ? `/studio/crew?view=roles&video=${video}` : "/studio/crew?view=roles";
+  const modes: { id: CrewMode; label: string; href: string }[] = [
+    { id: "org", label: "Sơ đồ tổ chức", href: "/studio/crew" },
+    { id: "roles", label: "Chi tiết nhân sự", href: "/studio/crew?view=roles" },
+    { id: "flow", label: "Theo bản dựng", href: video ? `/studio/crew?view=flow&video=${video}` : "/studio/crew?view=flow" },
+  ];
   return <section className="min-w-0 space-y-4">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-xl font-semibold">Đoàn phim AI</h1>
-        <p className="text-sm text-muted">{showRoster ? "Nhân sự AI đang làm gì, ai đang kẹt." : "Sơ đồ chạy của từng bản dựng."}</p>
+        <p className="text-sm text-muted">{MODE_TEXT[mode]}</p>
       </div>
       <nav aria-label="Chế độ đoàn phim" className="flex gap-1 rounded-lg border border-white/10 p-1 text-sm">
-        <Link aria-current={!showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={flowHref}>Sơ đồ chạy</Link>
-        <Link aria-current={showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={rosterHref}>Nhân sự AI</Link>
+        {modes.map((item) => <Link key={item.id} aria-current={item.id === mode ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={item.href}>{item.label}</Link>)}
       </nav>
     </header>
-    {showRoster && <Roster searchParams={searchParams} />}
-    {!showRoster && invalidVideo && (
+    {mode === "org" && <Suspense fallback={<p role="status" className="text-sm text-muted">Đang vẽ sơ đồ…</p>}><OrgView /></Suspense>}
+    {mode === "roles" && <Roster searchParams={searchParams} />}
+    {mode === "flow" && invalidVideo && (
       <div role="status" className="space-y-2 rounded-lg border border-border p-5">
         <p>Mã bản dựng không hợp lệ.</p>
-        <Link href="/studio/crew" className="text-xs text-gold hover:underline">Chọn bản dựng khác</Link>
+        <Link href="/studio/crew?view=flow" className="text-xs text-gold hover:underline">Chọn bản dựng khác</Link>
       </div>
      )}
-    {!showRoster && !invalidVideo && <CrewWorkflow videoId={video} />}
+    {mode === "flow" && !invalidVideo && <CrewWorkflow videoId={video} />}
   </section>;
+}
+
+/** Sơ đồ tổ chức: trạng thái từng vai lấy từ cùng truy vấn với bảng nhân sự. */
+async function OrgView() {
+  await connection();
+  const [{ runningByRole, outcomeByRole, queuedByRole, longestRole }, overrides] = await Promise.all([workforceExecutionOverview(), readWorkforceOverrides()]);
+  const states = new Map<CrewRoleId, OrgRoleState>(ROSTER.map(({ id }) => {
+    const running = runningByRole.get(id);
+    const outcome = outcomeByRole.get(id);
+    return [id, {
+      ai: crewRoutes(id, overrides).length ? primaryRouteLabel(id, overrides) : "Công cụ chuyên dụng",
+      running: running ? { videoId: running.videoId ?? null, title: running.title ?? null } : null,
+      queued: queuedByRole.get(id) ?? 0,
+      failed7d: outcome?.failed7d ?? 0,
+      issue: outcome?.status === "returned" || outcome?.status === "failed",
+      bottleneck: longestRole === id,
+    }];
+  }));
+  return <OrgChart states={states} />;
 }
 
 async function Roster({ searchParams }: { searchParams: PageProps<"/studio/crew">["searchParams"] }) {
