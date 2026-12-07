@@ -104,6 +104,7 @@ describe("reviewVideoWindow", () => {
 
   it("CLI chưa đăng nhập → lỗi không sẵn sàng", async () => {
     delete process.env.GEMINI_OAUTH_CREDS;
+    delete process.env.MATON_AGY_BIN;
     delete process.env.DATABASE_URL;
     delete process.env.DB_URL;
     await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, defaultGeminiCli))
