@@ -3,6 +3,7 @@ import path from "node:path";
 import type { EdlMusicSegment } from "@/lib/crew/edl";
 import { ffmpeg, once } from "./ffmpeg";
 import { musicVolume } from "./history-audio";
+import type { AiTracksByMood } from "./music-tracks";
 
 const LIFE_TRACKS = {
   calm: ["At Rest", "Fireflies and Stardust", "Touching Moments Four - Melody"],
@@ -11,14 +12,24 @@ const LIFE_TRACKS = {
   hope: ["Lasting Hope", "Healing", "Touching Moments Two - Higher"],
 };
 
-/** Chọn bài trong kho CC BY cho từng đoạn nhạc đã qua biên EDL. */
-export function lifeMusicPlan(music: readonly EdlMusicSegment[], seconds: number) {
+const FALLBACK_LIFE_MOOD = "calm";
+
+/** Bài của mood: bài AI đã duyệt nếu mood (mood lạ thì `calm`) có, không thì kho CC BY. */
+function lifeTracksForMood(mood: string, aiTracksByMood?: AiTracksByMood): string[] {
+  const known = (Object.hasOwn(LIFE_TRACKS, mood) ? mood : FALLBACK_LIFE_MOOD) as keyof typeof LIFE_TRACKS;
+  const approved = aiTracksByMood?.[known];
+  if (approved?.length) return approved;
+  return LIFE_TRACKS[known].map((title) => path.resolve("pipeline/music/life", title + ".mp3"));
+}
+
+/** Chọn bài cho từng đoạn nhạc đã qua biên EDL: bài AI đã duyệt của mood trước, kho CC BY khi mood chưa có. */
+export function lifeMusicPlan(music: readonly EdlMusicSegment[], seconds: number, aiTracksByMood?: AiTracksByMood) {
   const usedByMood = new Map<string, number>();
   return music.filter(({ from, to }) => to > from && from < seconds).map((segment) => {
-    const tracks = Object.hasOwn(LIFE_TRACKS, segment.mood) ? LIFE_TRACKS[segment.mood as keyof typeof LIFE_TRACKS] : LIFE_TRACKS.calm;
+    const tracks = lifeTracksForMood(segment.mood, aiTracksByMood);
     const used = usedByMood.get(segment.mood) ?? 0;
     usedByMood.set(segment.mood, used + 1);
-    const file = path.resolve("pipeline/music/life", tracks[used % tracks.length] + ".mp3");
+    const file = tracks[used % tracks.length];
     return { ...segment, start: segment.from, end: Math.min(seconds, segment.to), file };
   });
 }
@@ -44,11 +55,11 @@ export function scoreLifeHook(music: EdlMusicSegment[], hookSeconds: number, sec
   return [...lifeOpeningMusic(openingEnd, hookSeconds), ...tail];
 }
 
-type LifeScore = { dir: string; music: readonly EdlMusicSegment[]; seconds: number };
+type LifeScore = { dir: string; music: readonly EdlMusicSegment[]; seconds: number; aiTracksByMood?: AiTracksByMood };
 
 /** Nhạc nền dài đúng timeline, kể cả khi có khoảng trống ở hai đầu. */
-export async function renderLifeScore({ dir, music, seconds }: LifeScore): Promise<string | null> {
-  const plan = lifeMusicPlan(music, seconds);
+export async function renderLifeScore({ dir, music, seconds, aiTracksByMood }: LifeScore): Promise<string | null> {
+  const plan = lifeMusicPlan(music, seconds, aiTracksByMood);
   if (!plan.length) return null;
   const key = createHash("sha256").update(JSON.stringify({ plan, seconds })).digest("hex").slice(0, 20);
   const file = path.join(dir, `life-score-${key}.m4a`);

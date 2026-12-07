@@ -33,6 +33,7 @@ import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
 import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
 import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT, shouldDeferLifeClaim } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
+import { approvedTracksByMood, isAiMusicFile } from "./music-tracks";
 import { dispatchRenderJob, markRenderDispatched } from "./render-dispatch";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
 import { generatedSfxTrack } from "./sfx-release";
@@ -1180,7 +1181,8 @@ export async function lifeMusicTracks() {
 }
 
 /** Ghi công gộp cho mọi bài trong nền nhạc chuyện đời (CC BY bắt buộc ghi công từng bài). */
-export function lifeMusicCredit(tracks: string[]) {
+export function lifeMusicCredit(allTracks: string[]) {
+  const tracks = allTracks.filter((track) => !isAiMusicFile(track));
   if (!tracks.length) return "";
   const titles = tracks.map((t) => `"${path.basename(t, ".mp3")}"`).join(", ");
   return `Nhạc nền: ${titles} – Kevin MacLeod (incompetech.com)\nLicensed under Creative Commons: By Attribution 4.0 License\nhttp://creativecommons.org/licenses/by/4.0/`;
@@ -1275,6 +1277,7 @@ export async function joinVideos(files: string[], out: string) {
  * vd YouTube Audio Library loại không yêu cầu); không có thì là bài Kevin MacLeod — ghi công bắt buộc của CC BY 4.0.
  */
 export function musicCredit(file: string) {
+  if (isAiMusicFile(file)) return "";
   const sidecar = file.replace(/\.mp3$/, ".txt");
   if (existsSync(sidecar)) return readFileSync(sidecar, "utf8").trim();
   const title = path.basename(file, ".mp3");
@@ -1836,6 +1839,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     };
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
+    // Bài AI đã duyệt của kênh, tải MỘT lần cho video; mood nào chưa có bài (hoặc tải lỗi) thì lùi kho Kevin MacLeod.
+    const aiTracksByMood = life ? await approvedTracksByMood("chuyen-doi") : {};
     let longEdl: Edl | undefined;
     let prepareCrew: Parameters<typeof buildVideo>[0]["prepareCrew"];
     if (life) {
@@ -1856,7 +1861,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       }
     }
     const imageLessons = await lessonsFor({ role: "image-artist", channel: s.channel });
-    if (longEdl) music = await renderLifeScore({ dir, music: longEdl.music, seconds: long.seconds });
+    if (longEdl) music = await renderLifeScore({ dir, music: longEdl.music, seconds: long.seconds, aiTracksByMood });
     const generatedSfx = longEdl ? await generatedSfxTrack({ dir, events: longEdl.sfx, seconds: long.seconds, synthesizeMissing: true }) : null;
     const longVideo = await buildVideo({
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes, imageLessons,
@@ -1925,7 +1930,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       keywords: meta.seo?.keywords, links: pl ? [`📜 Nghe trọn bộ theo thứ tự: ${playlistUrl(pl)}`] : [],
     });
     if (longEdl) {
-      const musicFiles = lifeMusicPlan(longEdl.music, long.seconds).map(({ file }) => file);
+      const musicFiles = lifeMusicPlan(longEdl.music, long.seconds, aiTracksByMood).map(({ file }) => file);
       const attribution = lifeMusicCredit([...new Set(musicFiles)]);
       if (attribution) meta = { ...meta, description: `${meta.description}\n\n${attribution}` };
     }

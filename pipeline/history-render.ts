@@ -25,6 +25,7 @@ import { HistoryScenesPendingError, historySceneBudgetMs, historySceneBudgetStar
 import { qcBlocksFinish } from "./crew/qc-outcome";
 import { assembleHistoryVideo } from "./history-revision";
 import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
+import { approvedTracksByMood } from "./music-tracks";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
@@ -504,8 +505,10 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.start("video");
 
   const art = new Map(artByScene.flatMap((image, index) => image ? [[shotIdOf(index), image] as const] : []));
+  // Bài AI đã duyệt tải MỘT lần cho video: dùng cho cả trộn nhạc lẫn danh sách ghi công, nên hai nơi luôn khớp nhau.
+  const aiTracksByMood = await approvedTracksByMood("lich-su");
   const { file, measured, problems, decision } = await assembleHistoryVideo({
-    videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote,
+    aiTracksByMood, videoId, title: chapter.title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote,
     manualSourceContext: { renderer: rendererContext, sourceMedia: { art, motion } },
   });
   if (qcBlocksFinish(decision)) throw new HistoryQcError(problems);
@@ -513,6 +516,6 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.log("video", `Video xong: ${measured.toFixed(0)} giây`);
   track.finish("video");
   await track.flush();
-  const musicFiles = [...new Set(musicPlanFromEdl(edl, narration.seconds).map((segment) => segment.file))];
+  const musicFiles = [...new Set(musicPlanFromEdl(edl, narration.seconds, aiTracksByMood).map((segment) => segment.file))];
   return { file, credits: artCredits(images), seconds: measured, images, musicFiles };
 }

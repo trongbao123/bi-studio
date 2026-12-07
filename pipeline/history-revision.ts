@@ -25,6 +25,7 @@ import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { snapshotHistoryInput, type HistoryRendererContext } from "./manual-history-input";
 import { historyAudioArgs } from "./history-audio";
+import type { AiTracksByMood } from "./music-tracks";
 import { renderColdOpen } from "./history-coldopen";
 import { coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions } from "./history-transitions";
 import type { NarrationWithEngine } from "./history-render";
@@ -90,7 +91,7 @@ async function keepVideo({ videoId, file, seconds, problems, decision, qc, credi
 }
 
 /** Đầu vào `assembleHistoryFile`: cảnh đã dựng (có thể chỉ MỘT phần đổi, vòng sửa Task 11) + giọng đọc + EDL hiện hành. `tag` phân biệt file mỗi vòng sửa (xem TSDoc dưới). */
-export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string[]; narration: NarrationWithEngine; edl: Edl; tag: string; manualEffects?: boolean };
+export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string[]; narration: NarrationWithEngine; edl: Edl; tag: string; manualEffects?: boolean; aiTracksByMood?: AiTracksByMood };
 
 /**
  * Ghép cảnh, đốt phụ đề, trộn tiếng, mở đầu trailer theo đúng `edl` (Film Editor) — KHÔNG soát QC/cất release,
@@ -100,7 +101,7 @@ export type AssembleFileInput = { dir: string; shots: Shot[]; sceneFiles: string
  * từ vòng sửa thứ N) đi vào MỌI file trung gian + file cuối (`long<tag>.mp4`) — vòng sửa không được ghi đè
  * file vòng trước (review round 1: "giữ bản điểm cao nhất" vô nghĩa nếu mọi vòng cùng đè một file).
  */
-export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag, manualEffects }: AssembleFileInput): Promise<{ file: string; measured: number; blackLog: string; openSeconds: number }> {
+export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag, manualEffects, aiTracksByMood }: AssembleFileInput): Promise<{ file: string; measured: number; blackLog: string; openSeconds: number }> {
   const body = path.join(dir, `body${tag}.mp4`);
   await joinWithTransitions(sceneFiles, planTransitions(edl, sceneFiles), body);
 
@@ -123,7 +124,7 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
       shots,
       seconds: narration.seconds,
       out: mixed,
-      music: musicPlanFromEdl(edl, narration.seconds),
+      music: musicPlanFromEdl(edl, narration.seconds, aiTracksByMood),
       drums: syntheticEvents.filter((event) => event.type === "drum").map((event) => event.at),
       shouts: syntheticEvents.filter((event) => event.type === "shout").map((event) => event.at),
       generatedSfx: manualEffects ? undefined : generatedSfx?.file,
@@ -169,13 +170,15 @@ export type AssembleHistoryVideoInput = {
   /** Ghi chú chủ kênh "Trả lại" video này (Studio, Task 12) — thêm vào `context` cho QC AI chú ý đúng chỗ bị trả. */
   returnNote?: string;
   manualSourceContext?: { renderer: HistoryRendererContext; sourceMedia: HistorySourceMedia };
+  /** Bài AI đã duyệt của kênh (tải một lần ở nơi gọi); thiếu thì nhạc dùng kho cũ. */
+  aiTracksByMood?: AiTracksByMood;
 
 };
 
 /** Đầu vào `makeHistoryRerender`/`makeHistoryRedraw`: nơi dựng lại shot đổi (dùng chung với vòng dựng ban đầu). */
 export type HistoryRerenderInput = {
   dir: string; shots: Shot[]; directorShots: DirectorShot[]; places: Map<string, GeoPoint>; renderers: SceneRenderers;
-  sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>; manualEffects?: boolean; sourceMedia?: HistorySourceMedia;
+  sceneFiles: string[]; images: ArtImage[]; narration: NarrationWithEngine; baseline: Edl; redrawnArt: Map<string, ArtImage>; manualEffects?: boolean; sourceMedia?: HistorySourceMedia; aiTracksByMood?: AiTracksByMood;
 };
 
 /** `rerender` (xem TSDoc dưới) + `discardRound` — truyền cả hai vào `runQcAndRevise` (`rerender`/`discardRound`). */
@@ -245,7 +248,7 @@ export function makeHistoryRerender(o: HistoryRerenderInput): HistoryRerender {
       sceneFiles[index] = out;
       if (old !== out) await rm(old, { force: true }).catch(() => {});
     }
-    const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles, narration: o.narration, edl, tag, manualEffects: o.manualEffects });
+    const rebuilt = await assembleHistoryFile({ dir: o.dir, shots: o.shots, sceneFiles, narration: o.narration, edl, tag, manualEffects: o.manualEffects, aiTracksByMood: o.aiTracksByMood });
     openingDurations.set(rebuilt.file, rebuilt.openSeconds);
     return rebuilt.file;
   };
@@ -274,16 +277,16 @@ export function makeHistoryRedraw(o: HistoryRedrawInput): RedrawFn {
  * vào crew_jobs. Trả `problems` rỗng = QC cho phép tự đăng (`publish`); còn lại (`approval`/`held`/`reject`) →
  * một dòng `problems`, status thật đã ghi vào `videos.status`/`videos.qc` qua `keepVideo` (§8.4).
  */
-export async function assembleHistoryVideo({ videoId, title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote, manualSourceContext }: AssembleHistoryVideoInput): Promise<{ file: string; measured: number; problems: string[]; decision: QcDecision }> {
+export async function assembleHistoryVideo({ videoId, title, dir, shots, directorShots, places, renderers, sceneFiles, images, narration, track, log, recorder, ctx, edl, baseline, returnNote, manualSourceContext, aiTracksByMood }: AssembleHistoryVideoInput): Promise<{ file: string; measured: number; problems: string[]; decision: QcDecision }> {
   const postSupervisorJob = await recorder.start("post-supervisor", ctx);
   const postStarted = performance.now();
   try {
-    const assembled = await assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag: "" });
+    const assembled = await assembleHistoryFile({ dir, shots, sceneFiles, narration, edl, tag: "", aiTracksByMood });
     track.log("video", "Đã đốt phụ đề, trộn tiếng, mở đầu trailer xong, nối video");
     log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
 
     const redrawnArt = new Map<string, ArtImage>();
-    const { rerender, discardRound, openingDurationFor } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia });
+    const { rerender, discardRound, openingDurationFor } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia, aiTracksByMood });
     const context = `${HISTORY_QC_CONTEXT} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId,
@@ -319,7 +322,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     log(`Cất video vào kho (${((await stat(revision.file)).size / BYTES_PER_MB).toFixed(0)} MB)`);
     const credits = {
       images: dedupeArtImages(images).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
-      musicFiles: [...new Set(musicPlanFromEdl(edl, narration.seconds).map((segment) => segment.file))],
+      musicFiles: [...new Set(musicPlanFromEdl(edl, narration.seconds, aiTracksByMood).map((segment) => segment.file))],
     };
     const repairedOpening = openingDurationFor(revision.file);
     const repairedCues = repairedOpening === undefined ? undefined : narration.cues.map((cue) => ({
