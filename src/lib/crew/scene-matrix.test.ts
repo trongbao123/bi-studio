@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope } from "./scene-matrix";
+import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope, sceneNarration } from "./scene-matrix";
 
 import type { QcIssue } from "./qc-types";
 
@@ -40,5 +40,18 @@ describe("Scene Matrix evidence", () => {
     expect(historyMatrixRows({ scope: { ...scope, directorJobId: 19 }, job: director })).toEqual([]);
     expect(historyMatrixRows({ scope: { ...scope, runUrl: null }, job: director })).toEqual([]);
     expect(historyMatrixRows({ scope, job: { ...director, output: { ...director.output, end: [3] } } })).toEqual([]);
+  });
+});
+
+describe("sceneNarration", () => {
+  const cues = [{ start: 0, end: 2, text: "Một" }, { start: 2, end: 4, text: "Hai" }, { start: 4, end: 6, text: " Ba " }];
+  it("ghép mọi cue chồng lấn cảnh, theo thứ tự", () => {
+    expect(sceneNarration(cues, 1, 5)).toBe("Một Hai Ba");
+  });
+  it("cue chỉ chạm mép cảnh không tính", () => {
+    expect(sceneNarration(cues, 2, 4)).toBe("Hai");
+  });
+  it("cảnh không có lời → chuỗi rỗng", () => {
+    expect(sceneNarration(cues, 7, 9)).toBe("");
   });
 });

@@ -7,13 +7,16 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { crewJobs, videos } from "@/db/schema";
 import { shotIdOf } from "@/lib/crew/edl";
-import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
+import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope, sceneNarration, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
+import { PlaySceneButton, ScenePlayer } from "./scene-player";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { normalizeProgress } from "@/lib/flow/progress";
 
 const COLUMNS = ["Cảnh", "Script", "Ảnh", "Video", "Voice", "Edit", "QC"];
 const DONE = <span className="text-emerald-400" title="Đã ghi nhận" aria-label="Đã ghi nhận">✓</span>;
 const UNKNOWN = <span className="text-zinc-500" title="Chưa có dữ liệu" aria-label="Chưa có dữ liệu">—</span>;
+/** Loại hình của cảnh trong bản dựng (cột Ảnh). */
+const SHOT_KIND_LABEL: Record<string, string> = { art: "Ảnh vẽ", map: "Bản đồ", terrain: "Địa hình 3D", card: "Thẻ chữ" };
 
 function clipStatus(ok: boolean | undefined) {
   if (ok === undefined) return UNKNOWN;
@@ -43,20 +46,26 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
   const exportedRows = source?.shots.map(shot => {
     const issue = issuesByShot.get(shot.id);
     const editor = `/studio/edit/${id}?asset=${source.assetId}&shot=${encodeURIComponent(shot.id)}`;
-    return { id: shot.id, cells: [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN,
+    const narration = sceneNarration(source.cues, shot.start, shot.end);
+    return { id: shot.id, cells: [
+      narration ? <p className="line-clamp-2 max-w-md text-left text-xs" title={narration}>{narration}</p> : UNKNOWN,
+      <span key="kind" className="text-xs text-muted">{SHOT_KIND_LABEL[shot.kind ?? "art"]}</span>,
+      <PlaySceneButton key="play" shotId={shot.id} from={source.bodyOffset + shot.start} to={source.bodyOffset + shot.end} />,
+      narration ? DONE : UNKNOWN,
       <Link key="edit" className="text-cyan-300 hover:underline" href={editor} aria-label={`Mở timeline cảnh ${shot.id}`}>Timeline ↗</Link>,
       issue ? <details><summary className="cursor-pointer text-amber-300">Cần xem</summary>{issue.note}</details> : UNKNOWN] };
   }) ?? [];
-  return <section className="space-y-4">
-    <WorkspaceBackLink fallbackHref="/videos" className="text-sm text-muted">← Quay lại</WorkspaceBackLink>
-    <header><h1 className="text-xl font-semibold">Ma trận phân cảnh</h1><p className="text-sm text-muted">{video.title}</p></header>
-    {[{ title: "Tiến trình sản xuất", records: rows }, { title: `Bản dựng #${source?.assetId}`, records: exportedRows }].map(({ title, records }) => {
+  const tables = [{ title: "Tiến trình sản xuất", records: rows }, { title: `Bản dựng #${source?.assetId}`, records: exportedRows }].map(({ title, records }) => {
       if (!records.length) return null;
       return <section key={title} className="overflow-x-auto rounded-lg border border-border bg-surface-1"><h2 className="p-3 text-sm font-semibold">{title} · {records.length} cảnh</h2>
         <table className="w-full text-center text-sm"><thead className="bg-white/5 text-muted"><tr>{COLUMNS.map(col => <th key={col} className="px-3 py-2">{col}</th>)}</tr></thead>
           <tbody>{records.map(row => <tr key={row.id} className="border-t border-border"><th className="p-2">{row.id}</th>{row.cells.map((cell, index) => <td key={COLUMNS[index+1]} className="px-2 py-1.5">{cell}</td>)}</tr>)}</tbody>
         </table></section>;
-    })}
+    });
+  return <section className="space-y-4">
+    <WorkspaceBackLink fallbackHref="/videos" className="text-sm text-muted">← Quay lại</WorkspaceBackLink>
+    <header><h1 className="text-xl font-semibold">Ma trận phân cảnh</h1><p className="text-sm text-muted">{video.title}</p></header>
+    {source ? <ScenePlayer src={`/api/videos/${id}/long.mp4?v=${source.assetId}`}><div className="space-y-4">{tables}</div></ScenePlayer> : tables}
     {!rows.length && !exportedRows.length && <p>Chưa ghi nhận dữ liệu theo từng cảnh cho bản dựng này.</p>}
     <p className="text-xs text-muted">✓ Đã ghi nhận · — Chưa có dữ liệu theo cảnh</p>
   </section>;

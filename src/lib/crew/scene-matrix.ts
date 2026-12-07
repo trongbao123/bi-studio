@@ -70,3 +70,11 @@ export function qcIssuesByShot(assetId: number | undefined, qc: QcIssueEvidence 
   }
   return issuesByShot;
 }
+
+/** Một dòng lời đọc trên timeline thân video (giây). */
+export type NarrationCue = { start: number; end: number; text: string };
+
+/** Lời đọc phủ lên cảnh `[start, end)`: ghép các cue chồng lấn, theo thứ tự thời gian ("" khi cảnh không có lời). */
+export function sceneNarration(cues: readonly NarrationCue[], start: number, end: number): string {
+  return cues.filter((cue) => cue.start < end && cue.end > start).map((cue) => cue.text.trim()).filter(Boolean).join(" ");
+}
