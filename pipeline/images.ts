@@ -10,6 +10,7 @@ import { cliReady, codexImage } from "@/lib/ai/cli";
 import { GrokContentFilteredError, grokImage } from "@/lib/ai/grok";
 import { saveGrokAuthRefresh, withGrokAuth } from "@/lib/ai/grok-auth";
 import { saveSecret } from "@/lib/secrets";
+import { codexLeaseHolder, readCodexAuthFromDb, runCodexRefreshUnderLease } from "@/lib/ai/codex-lease";
 import { ART_STYLE } from "./prompts";
 import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
@@ -18,7 +19,7 @@ import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImage
 const GAP_MS = process.env.POLLINATIONS_TOKEN ? 0 : 46_000;
 let queue: Promise<unknown> = Promise.resolve();
 let lastAt = 0;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const CF_MODEL = process.env.CF_IMAGE_MODEL ?? DEFAULT_IMAGE_MODEL.cloudflare;
 const cfUrl = (model = CF_MODEL) => `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`;
@@ -152,10 +153,23 @@ export function codexNeedsRefresh(authJson: string | undefined, now = Date.now()
     return true;
   }
 }
+/** Token cần làm mới: để job giữ lease làm mới, job khác chờ rồi dùng token mới (không bao giờ dùng token cũ). */
+function runCodexRefresh<T>(fn: (auth: string) => Promise<T>): Promise<T> {
+  if (!codexNeedsRefresh(process.env.CODEX_AUTH_JSON)) return fn(process.env.CODEX_AUTH_JSON!);
+  return runCodexRefreshUnderLease({
+    holder: codexLeaseHolder(),
+    fn,
+    currentAuth: () => process.env.CODEX_AUTH_JSON,
+    readAuth: readCodexAuthFromDb,
+    needsRefresh: codexNeedsRefresh,
+    sleep,
+  });
+}
+
 async function withCodexAuth<T>(fn: (auth: string) => Promise<T>): Promise<T> {
   await codexGate.catch(() => {});
   if (!codexNeedsRefresh(process.env.CODEX_AUTH_JSON)) return fn(process.env.CODEX_AUTH_JSON!);
-  const run = codexGate.catch(() => {}).then(() => fn(process.env.CODEX_AUTH_JSON!));
+  const run = codexGate.catch(() => {}).then(() => runCodexRefresh(fn));
   codexGate = run;
   return run;
 }
