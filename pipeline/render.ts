@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { and, eq, lt, or, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
-import { chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
+import { appSettings, chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
@@ -97,10 +97,24 @@ export const NORMAL: Quality = { scale: 2, sharpen: true, fps: FPS, vignette: tr
 export type Narration = { audio: string; cues: Cue[]; seconds: number };
 
 /** Kết quả AI được cache trong thư mục render: lần chạy lại (sau khi hết quota) không tốn lượt gọi lại. */
+/**
+ * Kết quả AI dạng JSON (prompt cảnh, kế hoạch đạo diễn…): file trong `.render/` + bản sao trong DB.
+ * Cache GitHub Actions chỉ khôi phục bản MỚI NHẤT (thường là video khác) → mất file là phải trả tiền AI
+ * viết lại (~30 lượt Opus/video, 7/12/2026 đốt cạn quota). Bản DB giữ qua mọi lượt chạy.
+ */
 async function cached<T>(file: string, make: () => Promise<T>): Promise<T> {
   if (await access(file).then(() => true, () => false)) return JSON.parse(await readFile(file, "utf8"));
+  const key = `render_cache:${path.relative(process.cwd(), file)}`;
+  const stored = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key)).then(([row]) => row?.value, () => undefined);
+  if (stored !== undefined && stored !== null) {
+    await writeFile(file, JSON.stringify(stored));
+    return stored as T;
+  }
   const value = await make();
   await writeFile(file, JSON.stringify(value));
+  await db().insert(appSettings).values({ key, value: value as object })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: value as object, updatedAt: new Date() } })
+    .catch((e) => console.warn(`⚠ Không lưu được ${key} vào DB:`, e instanceof Error ? e.message : e));
   return value;
 }
 
