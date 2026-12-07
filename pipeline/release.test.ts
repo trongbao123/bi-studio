@@ -27,7 +27,7 @@ let calls: string[];
 let remoteTar: Buffer | null;
 
 /** Dựng `plan-cache.tar` chứa nhãn `tag`, trả nội dung byte như release trả về khi tải asset. */
-async function tarWithTag(tag: string): Promise<Buffer> {
+async function planTarBytes(tag: string): Promise<Buffer> {
   const sandbox = await mkdtemp(path.join(os.tmpdir(), "release-remote-"));
   await mkdir(sandbox, { recursive: true });
   await writeFile(path.join(sandbox, "long-plan.tag"), tag);
@@ -52,7 +52,7 @@ beforeEach(async () => {
   calls = [];
   assetWrites.length = 0;
   storedAssets.current = { ...staleAssets };
-  remoteTar = await tarWithTag(OLD_TAG);
+  remoteTar = await planTarBytes(OLD_TAG);
   dir = await mkdtemp(path.join(os.tmpdir(), "release-plan-"));
   await writeFile(path.join(dir, "long-plan.tag"), NEW_TAG);
   vi.stubEnv("GITHUB_ACTIONS", "true");
@@ -107,7 +107,7 @@ describe("savePlanCache — release giữ ảnh của kế hoạch cũ (VIEW-ENG
   });
 
   it("nhãn trên release TRÙNG nhãn local: chỉ thay gói kế hoạch, không đụng ảnh", async () => {
-    remoteTar = await tarWithTag(NEW_TAG);
+    remoteTar = await planTarBytes(NEW_TAG);
     stubGithub();
     await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
     expect(deletedAssetIds()).toEqual([PLAN_TAR_ASSET_ID]);
