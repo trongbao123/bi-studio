@@ -108,7 +108,10 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
   await writeFile(subs, toAss(narration.cues, { width: VIDEO_W, height: VIDEO_H, fontSize: SUBTITLE_SIZE, marginV: SUBTITLE_MARGIN, marginH: SUBTITLE_SIDE_MARGIN }));
   const withSubs = path.join(dir, `body-subs${tag}.mp4`);
   const openingSeconds = coldOpenFromEdl(edl, shots).reduce((sum, shot) => sum + shot.end - shot.start, 0);
-  const maxRate = shrinkBitrate(narration.seconds + openingSeconds);
+  // Tính theo độ dài THẬT của body (chuyển cảnh + cảnh giữ khung làm video dài hơn lời đọc): tính theo lời đọc thì
+  // bitrate chạm trần 5 Mbps, file 54 phút ra 2.156 MB > giới hạn release → fitForRelease nén lại cả video
+  // (~1 giờ CPU) và daily 6/12 bị cắt ở mốc 355 phút.
+  const maxRate = shrinkBitrate((await duration(body)) + openingSeconds);
   await ffmpeg(["-i", body, "-vf", `subtitles='${filterPath(subs)}':fontsdir='pipeline/fonts'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", String(maxRate), "-bufsize", String(maxRate * 2), "-an", withSubs]);
   const mixed = path.join(dir, `mixed${tag}.mp4`);
   const generatedSfx = await generatedSfxTrack({ dir, events: edl.sfx, seconds: narration.seconds });
