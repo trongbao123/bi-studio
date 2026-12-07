@@ -31,8 +31,10 @@ afterEach(async () => {
 /** Máy A đã dựng: ảnh + nhãn kế hoạch + file đạo diễn/câu mở đầu; đóng gói rồi chép tar sang máy B (chỉ có ảnh, như `restoreImages` trước đây). */
 async function ship(plan: string) {
   const { matchImagesToPlan } = await import("./render");
+  await writeFile(path.join(machineA, "long-plan.tag"), plan);
   await withImages(machineA);
   await matchImagesToPlan(machineA, plan, noLog);
+  expect(await imagesIn(machineA)).toEqual(imageNames);
   await writeFile(path.join(machineA, "content.tag"), editTag.slice(0, 9));
   await writeFile(path.join(machineA, `life-director${editTag}.json`), '{"scenes":[]}');
   await writeFile(path.join(machineA, "hook-line-abc123.json"), '"mở đầu"');
@@ -109,8 +111,8 @@ describe("giải nén gói kế hoạch an toàn", () => {
 describe("AC-5 — video đang dựng dở không đổi nhịp", () => {
   it("thư mục có tag kiểu cũ + ảnh: chọn v1, tag kế hoạch v1 → giữ đủ ảnh", async () => {
     const { matchImagesToPlan } = await import("./render");
+    await writeFile(path.join(machineA, "long-plan.tag"), v1Plan);
     await withImages(machineA);
-    await matchImagesToPlan(machineA, v1Plan, noLog);
     const previousTag = await readFile(path.join(machineA, "long-plan.tag"), "utf8");
     const version = lifePacingVersion({ previousTag, legacyTag: v1Plan, hasImages: (await imagesIn(machineA)).length > 0 });
     expect(version).toBe(1);
