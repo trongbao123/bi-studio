@@ -1,0 +1,46 @@
+task: VIEW-ENGINE
+sha: 9c1b9f4a88456d91b5792de24c2caabc74f141c0
+cmd: pnpm exec vitest run src/lib/ai/codex-lease.test.ts pipeline/daily.test.ts pipeline/render-dispatch.test.ts pipeline/life-budget.test.ts src/lib/retention-store.test.ts src/lib/video-insights-snapshot.test.ts src/lib/studio/render-progress.test.ts src/app/studio/analytics/retention-curve.test.ts
+exit: 1
+at: 2026-12-07T14:56:25Z
+---
+ ❯ src/lib/ai/codex-lease.test.ts:104:42
+    102| describe("waitForOtherCodexRefresh (VIEW-ENGINE AC-1, case 3) — chờ jo…
+    103|   it("token đã mới ở lần đọc thứ hai thì dừng chờ sớm và trả bản mới",…
+    104|     const { waitForOtherCodexRefresh } = await import("./codex-lease");
+       |                                          ^
+    105|     const reads = ["auth-cũ", "auth-mới"];
+    106|     const readAuth = vi.fn(async () => reads.shift());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/32]⎯
+
+ FAIL  src/lib/ai/codex-lease.test.ts > waitForOtherCodexRefresh (VIEW-ENGINE AC-1, case 3) — chờ job kia làm mới, không tự refresh song song > case 3: chờ hết CODEX_LEASE_MS mà token vẫn cũ → trả bản đọc MỚI NHẤT, không ném lỗi
+Error: Cannot find module '/src/lib/ai/codex-lease' imported from C:/Users/admin/ma-ton-studio-feat-VIEW-ENGINE/src/lib/ai/codex-lease.test.ts
+ ❯ src/lib/ai/codex-lease.test.ts:115:58
+    113|
+    114|   it("case 3: chờ hết CODEX_LEASE_MS mà token vẫn cũ → trả bản đọc MỚI…
+    115|     const { waitForOtherCodexRefresh, CODEX_LEASE_MS } = await import(…
+       |                                                          ^
+    116|     let version = 0;
+    117|     const readAuth = vi.fn(async () => `auth-cũ-${++version}`);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/32]⎯
+
+ FAIL  src/lib/ai/codex-lease.test.ts > waitForOtherCodexRefresh (VIEW-ENGINE AC-1, case 3) — chờ job kia làm mới, không tự refresh song song > token mới ngay lần đọc đầu thì không ngủ phút nào
+Error: Cannot find module '/src/lib/ai/codex-lease' imported from C:/Users/admin/ma-ton-studio-feat-VIEW-ENGINE/src/lib/ai/codex-lease.test.ts
+ ❯ src/lib/ai/codex-lease.test.ts:130:42
+    128|
+    129|   it("token mới ngay lần đọc đầu thì không ngủ phút nào", async () => {
+    130|     const { waitForOtherCodexRefresh } = await import("./codex-lease");
+       |                                          ^
+    131|     const sleep = vi.fn(async () => {});
+    132|     const result = await waitForOtherCodexRefresh({ readAuth: async ()…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/32]⎯
+
+
+ Test Files  8 failed (8)
+      Tests  27 failed | 32 passed (59)
+   Start at  21:56:22
+   Duration  2.93s (import 58%, transform 22%, tests 17%, worker 2%)
+

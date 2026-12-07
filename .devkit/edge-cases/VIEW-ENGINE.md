@@ -34,6 +34,7 @@
 | 17 | `retentionCurve` trả mảng rỗng | Không ghi đè bản đã lưu bằng rỗng | empty | P2 | video-insights-snapshot.test |
 | 18 | Trang Phân tích, bản đăng chưa có đường cong | Hiện câu 'Chưa có số giữ chân cho bản đăng này.' | empty UI | P2 | retention-curve.test |
 | 19 | `progress` null hoặc không có bước `run` | `renderStage` trả null, dải không hiện video đó | null | P2 | render-progress.test |
+| 20 | Lượt 2 dựng 250 cảnh, lượt trước 300 (cache `.render` mất) | Tính như không tiến bộ: attempt+1, hết 3 lượt thì `giveUp` | boundary | P2 | life-budget.test |
 
 <!-- P1 = sai là hỏng data/security/tiền · P2 = bug thấy được · P3 = hiếm, ghi nhận không ép test.
      Mỗi case phải viết được thành test NGAY: "items=[] → 200 với total=0" đạt; "cần handle null" KHÔNG đạt. -->

@@ -91,7 +91,7 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - src/lib/studio/render-progress.test.ts
 - src/lib/studio/telemetry.ts
 - src/app/studio/analytics/retention-curve.tsx
-- src/app/studio/analytics/retention-curve.test.tsx
+- src/app/studio/analytics/retention-curve.test.ts
 - src/app/studio/analytics/publication-insights.tsx
 - src/app/studio/analytics/publication-analytics.tsx
 - src/app/studio/monitor/page.tsx
@@ -114,7 +114,7 @@ File mới:
 - src/lib/studio/render-progress.ts — rút bước đang chạy và số phút chưa nhích từ progress; không gộp vào src/lib/studio/telemetry.ts vì telemetry.ts chỉ truy vấn, phần suy luận này cần hàm thuần có test
 - src/lib/studio/render-progress.test.ts — kiểm AC-9 (bước đang chạy, không có bước nào thì không hiện); không gộp vào src/lib/studio/render-progress.ts vì repo đặt test cạnh code
 - src/app/studio/analytics/retention-curve.tsx — client component vẽ đường cong giữ chân kèm bảng số; không gộp vào src/app/studio/analytics/publication-insights.tsx vì file đó là server component
-- src/app/studio/analytics/retention-curve.test.tsx — kiểm AC-8 (đổi tỉ lệ thời lượng thành mốc phút); không gộp vào src/app/studio/analytics/retention-curve.tsx vì repo đặt test cạnh code
+- src/app/studio/analytics/retention-curve.test.ts — kiểm AC-8 (đổi tỉ lệ thời lượng thành mốc phút); không gộp vào src/app/studio/analytics/retention-curve.tsx vì repo đặt test cạnh code
 - docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md — design doc 3 đợt đã được chủ kênh duyệt 7/12; không gộp vào docs/superpowers/plans/2026-12-07-view-engine-dot-1.md vì spec phủ cả 3 đợt, plan chỉ đợt 1
 - docs/superpowers/plans/2026-12-07-view-engine-dot-1.md — plan thực thi 8 task của đợt 1; không gộp vào docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md vì plan tách theo từng đợt để chạy và kiểm riêng
 - .devkit/design/VIEW-ENGINE.md — design brief devkit, nguồn cho gate design-first; không gộp vào docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md vì gate máy chỉ đọc đúng đường dẫn này
