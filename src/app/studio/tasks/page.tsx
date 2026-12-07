@@ -35,12 +35,17 @@ function TaskCard({ task }: { task: Task }) {
   );
 }
 
+const JOB_TONE: Partial<Record<string, string>> = {
+  failed: "bg-red-500/15 text-red-300", returned: "bg-amber-500/15 text-amber-300", running: "bg-cyan-500/15 text-cyan-300",
+  done: "bg-emerald-500/10 text-emerald-300", skipped: "bg-white/5 text-muted", queued: "bg-white/5 text-zinc-300",
+};
+
 function AttemptResult({ role, id, videoId }: { role: string; id: number; videoId: number | null }) {
   if (!isCrewRoleId(role)) return null;
   const query = new URLSearchParams();
   if (videoId !== null) query.set("video", String(videoId));
-  return <Link href={inspectorHref(query, { role, runId: id, tab: "io" })} className="text-sm font-medium text-gold underline underline-offset-4">
-    Xem kết quả lượt #{id}
+  return <Link href={inspectorHref(query, { role, runId: id, tab: "io" })} aria-label={`Xem kết quả lượt #${id}`} className="shrink-0 text-xs font-medium text-gold hover:underline">
+    Kết quả
   </Link>;
 }
 
@@ -109,28 +114,29 @@ type CrewJobPageProps = Pick<TaskBoard, "jobs" | "nextJobCursor"> & {
 function CrewJobPage({ jobs, nextJobCursor, isLatest }: CrewJobPageProps) {
   return (
     <section className="glass space-y-3 rounded-xl p-4" id="crew-jobs">
-      <h2 className="text-lg font-semibold">Lịch sử thực hiện</h2>
+      <h2 className="text-sm font-semibold text-zinc-300">Lượt việc gần đây</h2>
       {!jobs.length && <p className="text-sm text-muted">Không có lượt việc trong trang này.</p>}
       <ul className="divide-y divide-border">
-        {jobs.map((job) => (
-          <li key={job.id} className="grid gap-2 py-3 text-sm md:grid-cols-[1fr_1fr_auto]">
-            <div className="min-w-0">
-              <p className="font-medium">{isCrewRoleId(job.role) ? roleById(job.role).title : job.role}</p>
-              <p className="mt-1 text-xs text-muted">Việc #{job.id} · Lượt {job.attempt}{job.model && ` · ${job.model}`}</p>
-            </div>
-            <div className="min-w-0">
-              <p className="break-words">{job.project ?? "Chưa ghi dự án"}</p>
-              {job.episode && <p className="mt-1 break-words text-xs text-muted">Tập {job.episodeNumber} · {job.episode}</p>}
-              {job.videoId !== null && <Link href={`/studio/tasks?task=${job.videoId}#task-detail`} className="text-xs text-gold underline">Video #{job.videoId}</Link>}
-            </div>
-            <div>
-              <p className="font-medium">{ATTEMPT_STATE_LABELS[job.status] ?? job.status}</p>
-              {job.startedAt && <time className="text-xs text-muted" dateTime={job.startedAt.toISOString()}>{formatTime(job.startedAt.toISOString())}</time>}
-            </div>
-            <AttemptResult role={job.role} id={job.id} videoId={job.videoId} />
-            {job.summary && <p className="break-words text-xs text-muted md:col-span-3">{job.summary}</p>}
-          </li>
-        ))}
+        {jobs.map((job) => {
+          const bad = job.status === "failed" || job.status === "returned";
+          return (
+            <li key={job.id} className="py-2.5 text-sm">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className={`w-20 shrink-0 rounded px-1.5 py-0.5 text-center text-xs font-medium ${JOB_TONE[job.status] ?? "bg-white/5 text-muted"}`}>
+                  {ATTEMPT_STATE_LABELS[job.status] ?? job.status}
+                </span>
+                <span className="w-28 shrink-0 truncate font-medium">{isCrewRoleId(job.role) ? roleById(job.role).title : job.role}</span>
+                <span className="min-w-0 flex-1 truncate text-zinc-300" title={job.episode ?? job.project ?? undefined}>
+                  {job.episode ? `${job.project ?? ""} · Tập ${job.episodeNumber} · ${job.episode}` : job.project ?? <span className="text-muted">Chưa ghi dự án</span>}
+                </span>
+                {job.videoId !== null && <Link href={`/studio/tasks?task=${job.videoId}#task-detail`} className="hidden shrink-0 text-xs text-muted hover:text-foreground sm:inline">#{job.videoId}</Link>}
+                <AttemptResult role={job.role} id={job.id} videoId={job.videoId} />
+                {job.startedAt && <time className="w-24 shrink-0 text-right text-xs tabular-nums text-muted" dateTime={job.startedAt.toISOString()}>{formatTime(job.startedAt.toISOString())}</time>}
+              </div>
+              {job.summary && <p title={job.summary} className={`mt-1 line-clamp-1 break-words pl-[calc(5rem+0.75rem)] text-xs ${bad ? "text-red-300/90" : "text-muted"}`}>{job.summary}</p>}
+            </li>
+          );
+        })}
       </ul>
       {(!isLatest || nextJobCursor !== undefined) && (
         <nav aria-label="Trang việc của đoàn phim" className="flex flex-wrap gap-3 border-t border-border pt-3 text-sm">
@@ -155,7 +161,7 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
   </div>;
   return (
     <div className="space-y-5">
-      <PageHeader title="Công việc" description="Tất cả kênh"
+      <PageHeader title="Lịch sử việc" description="Mỗi lượt AI đã chạy, mới nhất trước — rê chuột vào dòng lỗi để xem đủ."
         actions={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
       <CrewJobPage jobs={board.jobs} nextJobCursor={board.nextJobCursor} isLatest={beforeJobId === undefined} />
       <div className="space-y-3">

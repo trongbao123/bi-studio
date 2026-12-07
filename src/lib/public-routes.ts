@@ -7,6 +7,8 @@
  *   chưa đặt secret thì trả 503 chứ không chạy.
  * - `/api/i2v/progress`: kernel Kaggle gọi với `Authorization: Bearer I2V_PROGRESS_TOKEN` — route tự kiểm;
  *   GET chỉ trả số bước/giây/VRAM nên để đọc công khai được.
+ * - `/brand-mark.png`, `/icon.png`, `/apple-icon.png`, `/manifest.webmanifest`: logo tĩnh — trang đăng nhập
+ *   và icon tab/màn hình chính cần thấy khi chưa đăng nhập; không chứa dữ liệu.
  *
  * Máy ngoài gọi thì KHÔNG có cookie phiên, nên thiếu ở đây là proxy trả 401 trước khi vào route — tính năng chết câm.
  */
@@ -17,4 +19,8 @@ export const PUBLIC_PATHS = new Set([
   "/api/youtube/websub",
   "/api/cron/daily",
   "/api/i2v/progress",
+  "/brand-mark.png",
+  "/icon.png",
+  "/apple-icon.png",
+  "/manifest.webmanifest",
 ]);

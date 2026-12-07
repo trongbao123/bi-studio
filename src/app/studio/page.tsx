@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
-import { Activity, AlertCircle, ArrowRight, ArrowUpRight, CircleCheck, Clapperboard, Clock3, Cpu, GitFork } from "lucide-react";
+import { Activity, AlertCircle, ArrowRight, ArrowUpRight, CircleCheck, Clapperboard, Clock3, Cpu } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { roleById } from "@/lib/crew/roster";
@@ -30,16 +30,7 @@ const EMPTY = "px-4 py-8 text-center text-sm text-muted";
 export default function StudioCommandCenterPage() {
   return (
     <div className="space-y-5 pb-8">
-      <PageHeader
-        eyebrow="Trung tâm điều phối"
-        title="Điều phối sản xuất"
-        description="Nhìn một lượt: cái gì đang chạy, cái gì kẹt, cái gì cần mình duyệt."
-        actions={
-          <Link href="/studio/pipeline" className="btn-secondary inline-flex items-center gap-2">
-            <GitFork size={ICON_SIZE} aria-hidden="true" /> Dây chuyền sản xuất <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
-          </Link>
-        }
-      />
+      <PageHeader title="Điều phối sản xuất" description="Cái gì đang chạy, cái gì kẹt, cái gì cần mình duyệt." />
       <Suspense fallback={null}>
         <Reconnect />
       </Suspense>
@@ -220,7 +211,7 @@ function CrewActivity({ films }: { films: StudioFilm[] }) {
     .sort((first, second) => second.id - first.id);
   return (
     <section aria-labelledby="activity-title" className={PANEL}>
-      <PanelHeading id="activity-title" title="Hoạt động đang chạy" href="/studio/tasks" link="Công việc" />
+      <PanelHeading id="activity-title" title="Hoạt động đang chạy" href="/studio/tasks" link="Lịch sử việc" />
       {jobs.length ? (
         <ul className="divide-y divide-border">
           {jobs.map((job) => (
@@ -229,7 +220,7 @@ function CrewActivity({ films }: { films: StudioFilm[] }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-1.5">
                   <Link href={`/studio/crew/${job.role}`} className="text-sm font-semibold hover:underline">{roleById(job.role).title}</Link>
-                  <span className="text-xs text-muted">{job.model ?? "Chưa ghi nhận model"}</span>
+                  {job.model && <span className="text-xs text-muted">{job.model}</span>}
                 </div>
                 {job.summary && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{job.summary}</p>}
               </div>
