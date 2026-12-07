@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fake = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
   writes: [] as { key: string; value: unknown }[],
+  /** Mỗi lần `select` (đọc) — ghi đồng thời phải KHÔNG đọc-rồi-ghi nên bộ đếm này phải đứng yên. */
+  selects: 0,
+  /** Số dòng mà câu UPDATE giả coi là khớp `where` (Postgres thật trả qua `returning`). */
+  updateMatches: [{ key: "k" }] as { key: string }[],
 }));
 
 /** Lấy khoá `music_library:<kênh>` từ điều kiện `eq(appSettings.key, khoá)` của drizzle. */
@@ -24,6 +28,7 @@ function keyOfCondition(condition: unknown): string {
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => {
+      fake.selects += 1;
       let key = "";
       const self = {
         from: () => self,
@@ -41,23 +46,22 @@ vi.mock("@/db", () => ({
     insert: () => ({
       values: (row: { key: string; value: unknown }) => ({
         onConflictDoUpdate: async (args: { set: { value: unknown } }) => {
-          fake.writes.push({ key: row.key, value: args.set.value });
-          fake.store.set(row.key, args.set.value);
+          fake.writes.push({ key: row.key, value: { inserted: row.value, merge: args.set.value } });
         },
       }),
     }),
     update: () => ({
       set: (values: { value: unknown }) => ({
-        where: async (condition: unknown) => {
-          const key = keyOfCondition(condition);
-          fake.writes.push({ key, value: values.value });
-          fake.store.set(key, values.value);
+        where: (condition: unknown) => {
+          fake.writes.push({ key: keyOfCondition(condition), value: { merge: values.value, condition } });
+          return { returning: async () => fake.updateMatches };
         },
       }),
     }),
   }),
 }));
 
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   addPendingTracks,
   decideMusicTrack,
@@ -70,6 +74,12 @@ import {
   type MusicTrack,
   type MusicTrackStatus,
 } from "./music-library";
+
+/** Câu SQL + tham số thật drizzle sẽ gửi Postgres (kiểm hình dạng câu ghi nguyên tử; hành vi thật do live test trên Postgres). */
+function render(node: unknown): { text: string; params: unknown[] } {
+  const { sql, params } = new PgDialect().sqlToQuery(node as Parameters<PgDialect["sqlToQuery"]>[0]);
+  return { text: sql, params };
+}
 
 let sequence = 0;
 function track(overrides: Partial<MusicTrack> & { mood: string; status: MusicTrackStatus }): MusicTrack {
@@ -98,6 +108,8 @@ function need(channel: string, tracks: MusicTrack[], mood: string): number {
 beforeEach(() => {
   fake.store.clear();
   fake.writes.length = 0;
+  fake.selects = 0;
+  fake.updateMatches = [{ key: "k" }];
   sequence = 0;
 });
 
@@ -204,81 +216,82 @@ describe("readMusicLibrary", () => {
 });
 
 describe("addPendingTracks (AC-1)", () => {
-  it("thêm bài mới vào khoá của kênh, giữ nguyên bài cũ", async () => {
-    const old = track({ mood: "calm", status: "approved" });
-    fake.store.set("music_library:chuyen-doi", [old]);
-    const fresh = track({ mood: "calm", status: "pending" });
-    await addPendingTracks("chuyen-doi", [fresh]);
-    expect(await readMusicLibrary("chuyen-doi")).toEqual([old, fresh]);
-    expect(fake.writes.every((write) => write.key === "music_library:chuyen-doi")).toBe(true);
-  });
-
-  it("thư viện chưa có thì tạo mới", async () => {
+  it("một câu upsert duy nhất theo khoá của kênh, bài mới là giá trị chèn khi thư viện chưa có", async () => {
     const fresh = track({ mood: "hope", status: "pending" });
     await addPendingTracks("chuyen-doi", [fresh]);
-    expect(await readMusicLibrary("chuyen-doi")).toEqual([fresh]);
+    expect(fake.writes).toHaveLength(1);
+    expect(fake.writes[0].key).toBe("music_library:chuyen-doi");
+    expect((fake.writes[0].value as { inserted: unknown }).inserted).toEqual([fresh]);
+  });
+
+  it("nối vào mảng hiện có ngay trong SQL, loại trùng id, không đọc trước (case 3)", async () => {
+    await addPendingTracks("chuyen-doi", [track({ mood: "calm", status: "pending" })]);
+    const { merge } = fake.writes[0].value as { merge: unknown };
+    const { text } = render(merge);
+    expect(text).toContain("jsonb_array_elements");
+    expect(text).toContain("not exists");
+    expect(text).toContain("excluded");
+    expect(fake.selects).toBe(0);
+  });
+
+  it("không có bài nào thì không ghi", async () => {
+    await addPendingTracks("chuyen-doi", []);
+    expect(fake.writes).toEqual([]);
   });
 });
 
 describe("decideMusicTrack (AC-4; case 3, 4)", () => {
-  it("duyệt bài chờ: trả true, đổi trạng thái, ghi giờ quyết định, bài khác y nguyên", async () => {
-    const target = track({ mood: "calm", status: "pending" });
-    const other = track({ mood: "calm", status: "pending" });
-    fake.store.set("music_library:chuyen-doi", [target, other]);
-    expect(await decideMusicTrack({ channel: "chuyen-doi", id: target.id, status: "approved" })).toBe(true);
-    const [decided, untouched] = await readMusicLibrary("chuyen-doi");
-    expect(decided).toMatchObject({ id: target.id, status: "approved" });
-    expect(typeof decided.decidedAt).toBe("string");
-    expect(Number.isNaN(Date.parse(decided.decidedAt!))).toBe(false);
-    expect(untouched).toEqual(other);
+  it("duyệt bài: một câu UPDATE theo id, trả true, ghi giờ quyết định dạng ISO", async () => {
+    expect(await decideMusicTrack({ channel: "chuyen-doi", id: "t7", status: "approved" })).toBe(true);
+    expect(fake.writes).toHaveLength(1);
+    expect(fake.writes[0].key).toBe("music_library:chuyen-doi");
+    const { merge, condition } = fake.writes[0].value as { merge: unknown; condition: unknown };
+    const { text, params } = render(merge);
+    expect(text).toContain("jsonb_array_elements");
+    expect(params).toContain("t7");
+    const patch = JSON.parse(params.find((param) => typeof param === "string" && param.includes("decidedAt")) as string);
+    expect(patch.status).toBe("approved");
+    expect(Number.isNaN(Date.parse(patch.decidedAt))).toBe(false);
+    expect(render(condition).params).toContain("music_library:chuyen-doi");
   });
 
-  it("bỏ qua bài: trạng thái rejected", async () => {
-    const target = track({ mood: "calm", status: "pending" });
-    fake.store.set("music_library:chuyen-doi", [target]);
-    expect(await decideMusicTrack({ channel: "chuyen-doi", id: target.id, status: "rejected" })).toBe(true);
-    expect((await readMusicLibrary("chuyen-doi"))[0].status).toBe("rejected");
+  it("bỏ qua bài: trạng thái rejected nằm trong phần vá", async () => {
+    expect(await decideMusicTrack({ channel: "chuyen-doi", id: "t7", status: "rejected" })).toBe(true);
+    const { merge } = fake.writes[0].value as { merge: unknown };
+    expect(render(merge).params.some((param) => typeof param === "string" && param.includes('"status":"rejected"'))).toBe(true);
   });
 
-  it("case 4: id không tồn tại trả false và không ghi gì", async () => {
-    fake.store.set("music_library:chuyen-doi", [track({ mood: "calm", status: "pending" })]);
-    const before = structuredClone(fake.store.get("music_library:chuyen-doi"));
+  it("case 4: id không có trong thư viện (UPDATE không khớp dòng nào) trả false", async () => {
+    fake.updateMatches = [];
     expect(await decideMusicTrack({ channel: "chuyen-doi", id: "khong-co", status: "approved" })).toBe(false);
-    expect(fake.writes).toEqual([]);
-    expect(fake.store.get("music_library:chuyen-doi")).toEqual(before);
   });
 
-  it("id của kênh khác không duyệt được qua kênh này", async () => {
-    const other = track({ mood: "march", status: "pending", channel: "lich-su" });
-    fake.store.set("music_library:lich-su", [other]);
-    expect(await decideMusicTrack({ channel: "chuyen-doi", id: other.id, status: "approved" })).toBe(false);
-    expect((await readMusicLibrary("lich-su"))[0].status).toBe("pending");
+  it("điều kiện WHERE đòi thư viện đang chứa id (không ghi khi id lạ hay thuộc kênh khác)", async () => {
+    await decideMusicTrack({ channel: "chuyen-doi", id: "t7", status: "approved" });
+    const { condition } = fake.writes[0].value as { condition: unknown };
+    const { text, params } = render(condition);
+    expect(text).toContain("@>");
+    expect(params.some((param) => typeof param === "string" && param.includes('"id":"t7"'))).toBe(true);
   });
 
-  it("case 3: Studio duyệt bài A trong lúc daily thêm bài B — cả hai còn nguyên", async () => {
-    const a = track({ mood: "calm", status: "pending" });
-    const b = track({ mood: "tension", status: "pending" });
-    fake.store.set("music_library:chuyen-doi", [a]);
+  it("case 3: Studio duyệt A trong lúc daily thêm B — mỗi bên đúng một lời gọi ghi, không bên nào đọc-rồi-ghi", async () => {
     await Promise.all([
-      decideMusicTrack({ channel: "chuyen-doi", id: a.id, status: "approved" }),
-      addPendingTracks("chuyen-doi", [b]),
+      decideMusicTrack({ channel: "chuyen-doi", id: "a", status: "approved" }),
+      addPendingTracks("chuyen-doi", [track({ mood: "tension", status: "pending" })]),
     ]);
-    const library = await readMusicLibrary("chuyen-doi");
-    expect(library.find((entry) => entry.id === a.id)?.status).toBe("approved");
-    expect(library.find((entry) => entry.id === b.id)?.status).toBe("pending");
-    expect(library).toHaveLength(2);
+    expect(fake.selects).toBe(0);
+    expect(fake.writes).toHaveLength(2);
+    expect(new Set(fake.writes.map((write) => write.key))).toEqual(new Set(["music_library:chuyen-doi"]));
   });
 
-  it("case 3: hai tab duyệt hai bài khác nhau cùng lúc — không mất quyết định nào", async () => {
-    const a = track({ mood: "calm", status: "pending" });
-    const b = track({ mood: "calm", status: "pending" });
-    fake.store.set("music_library:chuyen-doi", [a, b]);
+  it("case 3: hai tab duyệt hai bài khác nhau — hai câu UPDATE riêng theo id, không ghi đè cả mảng", async () => {
     await Promise.all([
-      decideMusicTrack({ channel: "chuyen-doi", id: a.id, status: "approved" }),
-      decideMusicTrack({ channel: "chuyen-doi", id: b.id, status: "rejected" }),
+      decideMusicTrack({ channel: "chuyen-doi", id: "a", status: "approved" }),
+      decideMusicTrack({ channel: "chuyen-doi", id: "b", status: "rejected" }),
     ]);
-    const library = await readMusicLibrary("chuyen-doi");
-    expect(library.find((entry) => entry.id === a.id)?.status).toBe("approved");
-    expect(library.find((entry) => entry.id === b.id)?.status).toBe("rejected");
+    expect(fake.selects).toBe(0);
+    expect(fake.writes).toHaveLength(2);
+    const ids = fake.writes.map((write) => render((write.value as { merge: unknown }).merge).params.filter((param) => param === "a" || param === "b"));
+    expect(ids).toEqual([["a"], ["b"]]);
   });
 });
