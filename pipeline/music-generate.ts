@@ -9,7 +9,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutMinutes, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
 import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 import { GPU_WARNING_RATIO, releaseRepoFor } from "./release-gate";
 import { parseIntegratedLufs } from "./still";
@@ -158,10 +158,10 @@ async function collectKernelWavs({ auth, dir, kernelSlug, jobs }: KernelRun & { 
 }
 
 /**
- * Chạy một kernel cho cả `jobs`, trả key → file wav sinh được. Kernel tự dừng nhận bài mới khi hết ngân sách,
+ * Chạy một kernel cho cả `jobs`, trả key → file wav sinh được (export để livetest chạy đúng đường này, không ghi thư viện). Kernel tự dừng nhận bài mới khi hết ngân sách,
  * nên quá hạn hay lỗi giữa chừng vẫn lấy được phần đã sinh; hàng chờ GPU quá hạn thì không có gì để lấy.
  */
-async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<string, string>> {
+export async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<string, string>> {
   const stamp = Date.now();
   const datasetSlug = `mts-music-data-${stamp.toString(36)}`;
   const kernelSlug = `mts-music-run-${stamp.toString(36)}`;
@@ -170,13 +170,16 @@ async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<strin
     await writeFile(jobsFile, JSON.stringify({ budget_seconds: MUSIC_KERNEL_BUDGET_MINUTES * SECONDS_PER_MINUTE, items: jobs }));
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
     await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: ACESTEP_SCRIPT, timeoutMinutes: MUSIC_KERNEL_TIMEOUT_MINUTES });
-    const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + MUSIC_KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
+    // Hạn chờ = hàng chờ GPU tối đa + hạn cứng kernel chạy; hàng chờ không được ăn vào thời gian kernel.
+    const deadline = stamp + (queueTimeoutMinutes() + MUSIC_KERNEL_TIMEOUT_MINUTES) * MS_PER_MINUTE;
+    const waited = await waitKernel(auth, kernelSlug, { deadline });
     // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU và không có output.
     if (waited.phase === "queue-timeout") {
       console.warn(`⚠ Nhạc AI: ${queueTimeoutNotice(waited.queueMinutes ?? 0, "thử lại lượt sau")}`);
       return new Map();
     }
-    await recordGpuUsage(Math.round((Date.now() - stamp) / MS_PER_SECOND));
+    // Sổ giờ GPU lỗi (vd DB) chỉ là mất số liệu; không được làm mất bài kernel đã sinh.
+    await recordGpuUsage(Math.round((Date.now() - stamp) / MS_PER_SECOND)).catch((error: unknown) => console.warn(`⚠ Nhạc AI: không ghi được giờ GPU: ${error instanceof Error ? error.message : String(error)}`));
     return await collectKernelWavs({ auth, dir, kernelSlug, jobs });
   } finally {
     await deleteDataset(auth, datasetSlug).catch(() => undefined);
