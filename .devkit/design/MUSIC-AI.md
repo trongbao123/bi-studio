@@ -45,7 +45,7 @@ Evidence: src/lib/crew/overrides.ts:15 · src/lib/retention-store.ts:retentionKe
 - Phương án B: tách đúng theo khuôn SFX thành các module riêng: `src/lib/music-library.ts` (lưu/đọc/duyệt, hàm thuần chọn mood thiếu — dùng được cả ở Studio lẫn pipeline), `pipeline/music-generate.ts` (hàng đợi → kernel → hậu kỳ → Release → ghi pending), `kaggle/musicgen/run.py`, `pipeline/music-tracks.ts` (tải bài đã duyệt về cache cho render, trả bảng mood → file), trang `src/app/studio/music/`. Thêm 1 mood = sửa bảng prompt + bảng mood sẵn có.
 Chọn: B — cùng lối tách `history-dispatch.ts`/`sfx-release.ts` của repo; Studio (server, Vercel) chỉ import `src/lib/music-library.ts`, không kéo code pipeline/ffmpeg.
 Evidence: pipeline/sfx-release.ts:warmSfxRelease exemplar đã vet · pipeline/history-dispatch.ts:dispatchHistoryAuto exemplar tách module
-Symbol mới: `MusicTrack`/`MusicTrackStatus` (kiểu bài trong thư viện — src/lib/music-library.ts) · `musicLibraryKey` (khoá app_settings theo kênh — cùng file) · `readMusicLibrary`/`addPendingTracks`/`decideMusicTrack` (đọc/thêm/duyệt — cùng file) · `moodsNeedingTracks` (thuần: mood nào cần sinh, theo trần 3 duyệt/3 chờ/12 tổng — cùng file) · `MUSIC_PROMPTS` (mô tả nhạc theo kênh › mood — cùng file) · `warmMusicLibrary` (producer chạy trong daily — pipeline/music-generate.ts) · `masterMusicTrack` (hậu kỳ ffmpeg loudness + loop, trả số đo — cùng file) · `musicTrackPasses` (thuần: số đo có đạt AC-2 — cùng file) · `approvedTracksByMood` (tải bài duyệt về cache, trả mood → file[] — pipeline/music-tracks.ts) · `decideMusicTrackAction` (server action — src/app/studio/music/actions.ts) · trang `MusicLibraryPage`. Chiều phụ thuộc: pipeline → src/lib; src/app → src/lib; src/lib không import pipeline.
+Symbol mới: `MusicTrack`/`MusicTrackStatus` (kiểu bài trong thư viện — src/lib/music-library.ts) · `musicLibraryKey` (khoá app_settings theo kênh — cùng file) · `readMusicLibrary`/`addPendingTracks`/`decideMusicTrack` (đọc/thêm/duyệt — cùng file) · `moodsNeedingTracks` (thuần: mood nào cần sinh, theo trần 3 duyệt/3 chờ/12 tổng — cùng file) · `MUSIC_PROMPTS` (mô tả nhạc theo kênh › mood — cùng file) · `warmMusicLibrary` (producer chạy trong daily — pipeline/music-generate.ts) · `masterMusicTrack` (hậu kỳ ffmpeg loudness + loop, trả số đo — cùng file) · `musicTrackPasses` (thuần: số đo có đạt AC-2 — cùng file) · `approvedTracksByMood` (tải bài duyệt về cache, trả mood → file[] — pipeline/music-tracks.ts) · `decideMusicTrackAction` (server action — src/app/studio/music/actions.ts) · `aiTracksByMood` truyền xuyên `AssembleFileInput` (pipeline/history-revision.ts — nơi trộn nhạc thật của kênh lịch sử) · trang `MusicLibraryPage`. Chiều phụ thuộc: pipeline → src/lib; src/app → src/lib; src/lib không import pipeline.
 
 ## 5. Performance & scale
 
@@ -70,7 +70,8 @@ Kernel MusicGen: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood �
 - pipeline/history-render.ts
 - src/app/studio/music/page.tsx
 - src/app/studio/music/actions.ts
-- src/app/studio/music/music-track-row.tsx
+- src/app/studio/music/decide-form.tsx
+- pipeline/history-revision.ts
 - src/app/studio/music/music.test.ts
 - src/lib/studio/navigation.ts
 - src/lib/studio/navigation.test.ts
@@ -91,7 +92,7 @@ File mới:
 - kaggle/musicgen/run.py — kernel Kaggle sinh nhạc MusicGen theo jobs.json; không gộp vào kaggle/audioldm/run.py vì khác model và tham số
 - src/app/studio/music/page.tsx — trang Studio duyệt nhạc; không gộp vào src/app/studio/assets/page.tsx vì Kho tài nguyên đọc theo video, thư viện nhạc không gắn video
 - src/app/studio/music/actions.ts — server action duyệt/bỏ; không gộp vào src/app/studio/actions.ts vì file đó đã lớn và action này chỉ thuộc trang nhạc
-- src/app/studio/music/music-track-row.tsx — dòng bài nhạc có trình nghe + nút duyệt (client); không gộp vào page.tsx vì page là server component
+- src/app/studio/music/decide-form.tsx — form Duyệt/Bỏ qua dùng useActionState (client); không gộp vào page.tsx vì page là server component
 - src/app/studio/music/music.test.ts — kiểm trang/action render đúng trạng thái; không gộp vì repo đặt test cạnh code
 - docs/superpowers/plans/2026-12-07-music-ai.md — plan thực thi đợt 3; không gộp vào spec vì spec phủ cả 3 đợt
 - .devkit/design/MUSIC-AI.md — design brief; không gộp vì gate máy đọc đúng đường dẫn này
