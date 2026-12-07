@@ -33,6 +33,7 @@ export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liven
 import { countRenderJobsInFlight, markRenderDispatched, notDispatchedRecently, renderDoneStepsSql, renderJobsToStart, renderOrDispatch } from "./render-dispatch";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
+import { warmMusicLibrary } from "./music-generate";
 import { warmSfxRelease } from "./sfx-release";
 
 async function automaticAiPaused(): Promise<boolean> {
@@ -484,7 +485,11 @@ export async function runDaily(maintenanceOnly = false) {
     await import("./companion-short").then(({ resumeCompanionShorts }) => resumeCompanionShorts())
       .catch((error) => failures.push(`Short: ${error instanceof Error ? error.message : error}`));
   }
-  if (!maintenanceOnly && !(await automaticAiPaused())) await warmSfxRelease().catch((e) => console.warn("⚠ Producer: kho hiệu ứng:", e instanceof Error ? e.message : e));
+  if (!maintenanceOnly && !(await automaticAiPaused())) {
+    await warmSfxRelease().catch((e) => console.warn("⚠ Producer: kho hiệu ứng:", e instanceof Error ? e.message : e));
+    // Nhạc xếp sau SFX trong ưu tiên GPU (giọng > ảnh > SFX > nhạc).
+    await warmMusicLibrary().catch((e) => console.warn("⚠ Producer: thư viện nhạc AI:", e instanceof Error ? e.message : e));
+  }
   if (!maintenanceOnly) await chainNextRun();
   if (failures.length) {
     await notify(`❌ <b>Job tự động có lỗi</b>\n${escapeHtml(failures.join("\n").slice(0, 800))}`);

@@ -1,0 +1,224 @@
+// Producer nhạc AI: gom mọi mood còn thiếu bài của 2 kênh vào MỘT kernel MusicGen (Kaggle), hậu kỳ từng bài bằng ffmpeg
+// (loudness −18 LUFS, đỉnh ≤ −1 dBTP, đuôi crossfade vào đầu để lặp mượt), bài đạt thì đẩy lên Release `music-library`
+// và ghi `pending` — chủ kênh nghe duyệt trong Studio rồi render mới dùng. Khuôn theo `sfx-release.ts:warmSfxRelease`.
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
+import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { parseIntegratedLufs } from "./still";
+
+const run = promisify(execFile);
+const RELEASE_TAG = "music-library";
+const MUSICGEN_SCRIPT = path.join(process.cwd(), "kaggle/musicgen/run.py");
+const COMMAND_TIMEOUT_MS = 30_000;
+const MS_PER_MINUTE = 60_000;
+const MS_PER_SECOND = 1000;
+/** Tuần dùng GPU từ mức này trở lên thì nhường giọng/ảnh/SFX, không sinh nhạc. */
+const GPU_WARNING_RATIO = 0.7;
+
+/** Độ dài mỗi bài kernel sinh: dư so với 30 giây tối thiểu để còn chỗ cho đoạn crossfade nối vòng. */
+const GENERATED_SECONDS = 40;
+const MIN_DURATION_SECONDS = 30;
+const TARGET_LUFS = -18;
+const LUFS_TOLERANCE = 1;
+const MAX_TRUE_PEAK_DB = -1;
+/** Đích đỉnh cho loudnorm thấp hơn trần −1 dBTP để bước mã hoá mp3 (có thể nhô đỉnh) vẫn nằm trong trần. */
+const MASTER_TRUE_PEAK_DB = -2;
+const MASTER_LOUDNESS_RANGE = 11;
+const MASTER_MP3_BITRATE = "192k";
+const MASTER_SAMPLE_RATE = 44_100;
+const CROSSFADE_SECONDS = 2;
+/** Đoạn crossfade không dài quá nửa phần thân, để bài ngắn vẫn dựng được. */
+const CROSSFADE_BODY_SHARE = 3;
+const ID_BYTES = 4;
+
+type MusicJob = { key: string; channel: string; mood: string; prompt: string; seconds: number };
+type MasterRequest = { src: string; out: string };
+type KernelRun = { auth: KaggleAuth; dir: string; jobs: readonly MusicJob[] };
+type TrackPublish = { job: MusicJob; wav: string; dir: string; repo: string };
+type MasterMeasure = { durationSec: number; lufs: number; truePeak: number };
+type LoudnormReading = { input_i: string; input_tp: string; input_lra: string; input_thresh: string; target_offset: string };
+
+/** Bài đạt AC-2 khi đủ dài, độ ồn tích hợp trong −18 ±1 LUFS và đỉnh thật ≤ −1 dBTP; số đo không hữu hạn là loại. */
+export function musicTrackPasses({ durationSec, lufs, truePeak }: MasterMeasure): boolean {
+  if (![durationSec, lufs, truePeak].every(Number.isFinite)) return false;
+  if (durationSec < MIN_DURATION_SECONDS) return false;
+  if (Math.abs(lufs - TARGET_LUFS) > LUFS_TOLERANCE) return false;
+  return truePeak <= MAX_TRUE_PEAK_DB;
+}
+
+/** Đo độ ồn tích hợp và đỉnh thật của file đã mã hoá; không đọc được số thì NaN để `musicTrackPasses` loại. */
+async function measureMaster(file: string): Promise<{ lufs: number; truePeak: number }> {
+  const log = await ffmpegLog(["-i", file, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"]);
+  const peakSection = log.slice(log.lastIndexOf("True peak"));
+  const truePeak = /Peak:\s+(-?\d+(?:\.\d+)?) dBFS/.exec(peakSection)?.[1];
+  return { lufs: parseIntegratedLufs(log) ?? Number.NaN, truePeak: truePeak === undefined ? Number.NaN : Number(truePeak) };
+}
+
+/** Lượt đo thứ nhất của loudnorm (JSON ở cuối stderr); bài im lặng đo ra "-inf" nên ném lỗi để bài bị bỏ. */
+async function readLoudnorm(file: string): Promise<LoudnormReading> {
+  const log = await ffmpegLog(["-i", file, "-af", `loudnorm=I=${TARGET_LUFS}:TP=${MASTER_TRUE_PEAK_DB}:LRA=${MASTER_LOUDNESS_RANGE}:print_format=json`, "-f", "null", "-"]);
+  const json = /\{[^{}]*"input_i"[^{}]*\}/.exec(log)?.[0];
+  if (!json) throw new Error("loudnorm không in số đo");
+  const reading = JSON.parse(json) as LoudnormReading;
+  if (!Number.isFinite(Number(reading.input_i))) throw new Error("bài im lặng, không đo được độ ồn");
+  return reading;
+}
+
+/** Độ dài đoạn crossfade: mặc định 2 giây, bài ngắn thì thu lại để vẫn còn phần thân. */
+function crossfadeSeconds(sourceSeconds: number): number {
+  return Math.min(CROSSFADE_SECONDS, sourceSeconds / CROSSFADE_BODY_SHARE);
+}
+
+/**
+ * Hậu kỳ một bài thô: cắt đầu `fade` giây rồi crossfade đuôi vào chính đoạn đầu đó (vòng lặp liền mạch),
+ * loudnorm hai lượt (đo rồi áp, `linear`) về −18 LUFS, mã hoá mp3, rồi đo LẠI file mp3 vì encode có thể nhô đỉnh.
+ * Trả số đo thật kể cả khi bài ngắn — việc loại bài thuộc `musicTrackPasses`. Ném khi ffmpeg lỗi hoặc bài im lặng.
+ */
+export async function masterMusicTrack({ src, out }: MasterRequest): Promise<MasterMeasure> {
+  const looped = `${out}.loop.wav`;
+  try {
+    const fade = crossfadeSeconds(await duration(src));
+    const loop = `[0:a]atrim=start=${fade},asetpts=PTS-STARTPTS[body];[0:a]atrim=duration=${fade},asetpts=PTS-STARTPTS[head];[body][head]acrossfade=d=${fade}[loop]`;
+    await ffmpeg(["-i", src, "-filter_complex", loop, "-map", "[loop]", looped]);
+    const reading = await readLoudnorm(looped);
+    const apply = [
+      `loudnorm=I=${TARGET_LUFS}:TP=${MASTER_TRUE_PEAK_DB}:LRA=${MASTER_LOUDNESS_RANGE}`,
+      `measured_I=${reading.input_i}:measured_TP=${reading.input_tp}:measured_LRA=${reading.input_lra}`,
+      `measured_thresh=${reading.input_thresh}:offset=${reading.target_offset}:linear=true`,
+    ].join(":");
+    await ffmpeg(["-i", looped, "-af", apply, "-ar", String(MASTER_SAMPLE_RATE), "-c:a", "libmp3lame", "-b:a", MASTER_MP3_BITRATE, out]);
+    return { durationSec: await duration(out), ...(await measureMaster(out)) };
+  } finally {
+    await rm(looped, { force: true });
+  }
+}
+
+/** Repo GitHub chứa Release `music-library`; null khi tính năng tắt hoặc không chạy trên Actions với token. */
+function releaseRepo(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.AI_MUSIC !== "1" || !env.GITHUB_ACTIONS || !env.GH_TOKEN) return null;
+  return env.GITHUB_REPOSITORY ?? null;
+}
+
+/** GPU tuần còn dư địa cho nhạc (ưu tiên giọng > ảnh > SFX > nhạc): quota đọc được, dưới 70% và hàng chờ chưa tắt. */
+async function gpuHasHeadroom(): Promise<boolean> {
+  const quota = await gpuQuota();
+  if (!quota) return false;
+  if (quota.usedSeconds / quota.totalSeconds >= GPU_WARNING_RATIO) return false;
+  return gpuQueueAvailable();
+}
+
+/** Mỗi mood còn thiếu của mỗi kênh thành `count` việc sinh; thư viện đọc lỗi thì kênh đó bị bỏ qua lượt này. */
+async function planMusicJobs(): Promise<MusicJob[]> {
+  const jobs: MusicJob[] = [];
+  for (const channel of Object.keys(MUSIC_MOODS)) {
+    const tracks = await readMusicLibrary(channel).catch(() => null);
+    if (!tracks) continue;
+    for (const { mood, count } of moodsNeedingTracks({ channel, tracks })) {
+      for (let index = 0; index < count; index++) {
+        jobs.push({ key: randomBytes(ID_BYTES).toString("hex"), channel, mood, prompt: MUSIC_PROMPTS[channel][mood], seconds: GENERATED_SECONDS });
+      }
+    }
+  }
+  return jobs;
+}
+
+/** Chạy một kernel cho cả `jobs`, tải các `music-<key>.wav` sinh được về `dir`; trả key → file. Lỗi/quá hạn → bảng rỗng. */
+async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<string, string>> {
+  const stamp = Date.now();
+  const datasetSlug = `mts-music-data-${stamp.toString(36)}`;
+  const kernelSlug = `mts-music-run-${stamp.toString(36)}`;
+  const jobsFile = path.join(dir, "jobs.json");
+  const wavs = new Map<string, string>();
+  try {
+    await writeFile(jobsFile, JSON.stringify({ items: jobs }));
+    await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
+    await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: MUSICGEN_SCRIPT });
+    const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
+    // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU.
+    if (waited.phase === "queue-timeout") {
+      console.warn(`⚠ Nhạc AI: ${queueTimeoutNotice(waited.queueMinutes ?? 0, "thử lại lượt sau")}`);
+      return wavs;
+    }
+    await recordGpuUsage(Math.round((Date.now() - stamp) / MS_PER_SECOND));
+    if (waited.phase === "timeout") return wavs;
+    const output = await kernelOutput(auth, kernelSlug);
+    for (const job of jobs) {
+      const remote = output.files.find((file) => file.fileName === `music-${job.key}.wav`);
+      if (!remote) continue;
+      const wav = path.join(dir, `music-${job.key}.wav`);
+      await downloadTo(remote.url, wav).then(() => wavs.set(job.key, wav), () => undefined);
+    }
+    return wavs;
+  } finally {
+    await deleteDataset(auth, datasetSlug).catch(() => undefined);
+  }
+}
+
+/** Tạo Release `music-library` nếu chưa có (bản nháp không đánh dấu latest). */
+async function ensureRelease(repo: string): Promise<void> {
+  const exists = await run("gh", ["release", "view", RELEASE_TAG, "--repo", repo], { timeout: COMMAND_TIMEOUT_MS }).then(() => true, () => false);
+  if (exists) return;
+  await run("gh", ["release", "create", RELEASE_TAG, "--repo", repo, "--title", "Bi-Studio music library", "--notes", "Nhạc nền MusicGen đã hậu kỳ, chờ chủ kênh duyệt.", "--latest=false"], { timeout: COMMAND_TIMEOUT_MS });
+}
+
+/** Hậu kỳ + kiểm AC-2 + upload một bài; null khi bài hỏng, không đạt hoặc upload lỗi (chỉ bài upload xong mới được ghi pending). */
+async function publishTrack({ job, wav, dir, repo }: TrackPublish): Promise<MusicTrack | null> {
+  const asset = `${job.channel}-${job.mood}-${job.key}.mp3`;
+  const file = path.join(dir, asset);
+  try {
+    const measured = await masterMusicTrack({ src: wav, out: file });
+    if (!musicTrackPasses(measured)) return null;
+    await run("gh", ["release", "upload", RELEASE_TAG, file, "--repo", repo], { timeout: COMMAND_TIMEOUT_MS });
+    return {
+      id: job.key, channel: job.channel, mood: job.mood, prompt: job.prompt, asset,
+      url: `https://github.com/${repo}/releases/download/${RELEASE_TAG}/${asset}`,
+      durationSec: measured.durationSec, lufs: measured.lufs, status: "pending", createdAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    console.warn(`⚠ Nhạc AI: bỏ bài ${asset}: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
+/** Ghi bài đã upload vào thư viện, mỗi kênh một lần. */
+async function recordPending(tracks: readonly MusicTrack[]): Promise<void> {
+  for (const channel of new Set(tracks.map((track) => track.channel))) {
+    await addPendingTracks(channel, tracks.filter((track) => track.channel === channel));
+  }
+}
+
+/**
+ * Producer chạy trong `daily` sau SFX: bật bằng `AI_MUSIC=1`, chỉ khi GPU tuần còn dưới 70% và hàng chờ GPU chưa tắt.
+ * Kernel lỗi hay quá hạn thì không ghi gì, lượt sau thử lại (trần pending/tổng của thư viện chặn sinh vô hạn).
+ */
+export async function warmMusicLibrary(): Promise<void> {
+  const repo = releaseRepo();
+  const auth = repo ? kaggleAuth() : null;
+  if (!repo || !auth) return;
+  if (!(await gpuHasHeadroom())) return;
+  const jobs = await planMusicJobs();
+  if (!jobs.length) return;
+
+  const dir = await mkdtemp(path.join(tmpdir(), "mts-music-"));
+  try {
+    const wavs = await runMusicKernel({ auth, dir, jobs });
+    if (!wavs.size) return;
+    await ensureRelease(repo);
+    const published: MusicTrack[] = [];
+    for (const job of jobs) {
+      const wav = wavs.get(job.key);
+      const track = wav ? await publishTrack({ job, wav, dir, repo }) : null;
+      if (track) published.push(track);
+    }
+    await recordPending(published);
+    console.log(`🎼 Nhạc AI: kernel sinh ${wavs.size}/${jobs.length} bài, đạt hậu kỳ ${published.length}, loại ${wavs.size - published.length}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
