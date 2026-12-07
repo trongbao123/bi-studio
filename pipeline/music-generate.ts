@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 import { parseIntegratedLufs } from "./still";
 
 const run = promisify(execFile);
@@ -169,7 +170,7 @@ async function ensureRelease(repo: string): Promise<void> {
 
 /** Hậu kỳ + kiểm AC-2 + upload một bài; null khi bài hỏng, không đạt hoặc upload lỗi (chỉ bài upload xong mới được ghi pending). */
 async function publishTrack({ job, wav, dir, repo }: TrackPublish): Promise<MusicTrack | null> {
-  const asset = `${job.channel}-${job.mood}-${job.key}.mp3`;
+  const asset = `${AI_MUSIC_ASSET_PREFIX}${job.channel}-${job.mood}-${job.key}.mp3`;
   const file = path.join(dir, asset);
   try {
     const measured = await masterMusicTrack({ src: wav, out: file });
