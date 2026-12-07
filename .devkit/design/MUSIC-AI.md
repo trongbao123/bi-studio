@@ -84,21 +84,21 @@ Kernel MusicGen: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood �
 
 File mới:
 - src/lib/music-library.ts — lưu/đọc/duyệt bài nhạc AI và chọn mood cần sinh; không gộp vào pipeline/sfx-library.ts vì Studio (Vercel) phải import được mà không kéo ffmpeg/Kaggle
-- src/lib/music-library.test.ts — kiểm AC-1, AC-3, duyệt/bỏ; không gộp vào file test khác vì repo đặt test cạnh code
+- src/lib/music-library.test.ts — kiểm AC-1, AC-3, duyệt/bỏ; không gộp vào src/lib/retention-store.test.ts vì repo đặt test cạnh code của chính module
 - pipeline/music-generate.ts — producer sinh nhạc: hàng đợi → kernel MusicGen → hậu kỳ → Release → pending; không gộp vào pipeline/sfx-release.ts vì nhạc có duyệt + hậu kỳ loudness/loop, SFX thì không
-- pipeline/music-generate.test.ts — kiểm AC-2 (musicTrackPasses) và điều kiện chạy producer; không gộp vì repo đặt test cạnh code
+- pipeline/music-generate.test.ts — kiểm AC-2 (musicTrackPasses) và điều kiện chạy producer; không gộp vào pipeline/sfx-release.test.ts vì repo đặt test cạnh code của chính module
 - pipeline/music-tracks.ts — tải bài đã duyệt về cache cho render, lỗi thì lùi kho cũ; không gộp vào pipeline/music-generate.ts vì render không được kéo theo code sinh nhạc/Kaggle
-- pipeline/music-tracks.test.ts — kiểm AC-5, AC-7; không gộp vì repo đặt test cạnh code
+- pipeline/music-tracks.test.ts — kiểm AC-5, AC-6, AC-7; không gộp vào pipeline/music-generate.test.ts vì render không kéo theo code sinh nhạc
 - kaggle/musicgen/run.py — kernel Kaggle sinh nhạc MusicGen theo jobs.json; không gộp vào kaggle/audioldm/run.py vì khác model và tham số
 - src/app/studio/music/page.tsx — trang Studio duyệt nhạc; không gộp vào src/app/studio/assets/page.tsx vì Kho tài nguyên đọc theo video, thư viện nhạc không gắn video
 - src/app/studio/music/actions.ts — server action duyệt/bỏ; không gộp vào src/app/studio/actions.ts vì file đó đã lớn và action này chỉ thuộc trang nhạc
 - src/app/studio/music/decide-form.tsx — form Duyệt/Bỏ qua dùng useActionState (client); không gộp vào page.tsx vì page là server component
-- src/app/studio/music/music.test.ts — kiểm trang/action render đúng trạng thái; không gộp vì repo đặt test cạnh code
+- src/app/studio/music/music.test.ts — kiểm trang/action render đúng trạng thái; không gộp vào src/lib/music-library.test.ts vì phần UI/action là lớp khác
 - docs/superpowers/plans/2026-12-07-music-ai.md — plan thực thi đợt 3; không gộp vào spec vì spec phủ cả 3 đợt
-- .devkit/design/MUSIC-AI.md — design brief; không gộp vì gate máy đọc đúng đường dẫn này
-- .devkit/edge-cases/MUSIC-AI.md — edge case P1/P2; không gộp vì verify.sh đọc file riêng
-- .devkit/reviews/MUSIC-AI.md — review evidence; không gộp vì verify.sh đọc file riêng
-- .devkit/red/MUSIC-AI.log — red log test-first; không gộp vì test-first.sh ghi đúng đường dẫn này
+- .devkit/design/MUSIC-AI.md — design brief; không gộp vào docs/superpowers/plans/2026-12-07-music-ai.md vì gate máy đọc đúng đường dẫn này
+- .devkit/edge-cases/MUSIC-AI.md — edge case P1/P2; không gộp vào .devkit/design/MUSIC-AI.md vì verify.sh đọc file riêng
+- .devkit/reviews/MUSIC-AI.md — review evidence; không gộp vào .devkit/design/MUSIC-AI.md vì verify.sh đọc file riêng
+- .devkit/red/MUSIC-AI.log — red log test-first; không gộp vào .devkit/design/MUSIC-AI.md vì test-first.sh ghi đúng đường dẫn này
 
 Non-goals: nhạc có lời; đổi cách Film Editor gắn mood; thay hệ thống ducking/mix; sinh nhạc trên Vercel; xoá kho Kevin MacLeod.
 
