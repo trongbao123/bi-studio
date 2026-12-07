@@ -1,0 +1,46 @@
+task: MUSIC-AI
+sha: 9999d79a782235d1a28780cdf62253db44afbdcc
+cmd: pnpm exec vitest run pipeline/manual-history-render.test.ts pipeline/manual-life-render.test.ts
+exit: 1
+at: 2026-12-07T17:38:21Z
+---
+ ❯ pipeline/manual-life-render.test.ts (6 tests | 1 failed) 66ms
+   × MUSIC-AI AC-5: dựng tay có nhạc theo EDL dùng bài AI đã duyệt của mood, không rơi về kho Kevin MacLeod 18ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  pipeline/manual-history-render.test.ts > MUSIC-AI AC-5: dựng tay giữ bài AI đã duyệt — tải bảng một lần, truyền vào dựng lại và trả lên để ghi công khớp
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ pipeline/manual-history-render.test.ts:99:42
+     97|       videoId: 12, title: "Test", dir, source, currentAssets: { "edit-…
+     98|     });
+     99|     expect(workers.approvedTracksByMood).toHaveBeenCalledTimes(1);
+       |                                          ^
+    100|     expect(workers.approvedTracksByMood).toHaveBeenCalledWith("lich-su…
+    101|     expect(workers.rerenderInput).toHaveBeenCalledWith(expect.objectCo…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  pipeline/manual-life-render.test.ts > MUSIC-AI AC-5: dựng tay có nhạc theo EDL dùng bài AI đã duyệt của mood, không rơi về kho Kevin MacLeod
+AssertionError: expected "vi.fn()" to be called with arguments: [ 'chuyen-doi' ]
+
+Number of calls: 0
+
+ ❯ withSavedBody.manualMusic pipeline/manual-life-render.test.ts:141:40
+    139|       ops: [{ type: "addSfx", event: { at: 2, type: "rain", duration: …
+    140|     });
+    141|     expect(mocks.approvedTracksByMood).toHaveBeenCalledWith("chuyen-do…
+       |                                        ^
+    142|     const mixArgs = mocks.ffmpeg.mock.calls.flat().flat() as string[];
+    143|     expect(mixArgs).toContain(aiCalm);
+ ❯ withSavedBody pipeline/manual-life-render.test.ts:74:5
+ ❯ pipeline/manual-life-render.test.ts:136:3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 6 passed (8)
+   Start at  00:38:18
+   Duration  2.65s (import 83%, transform 14%, tests 2%)
+
