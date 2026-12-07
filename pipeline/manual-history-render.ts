@@ -13,6 +13,7 @@ import { realRenderers } from "./history-render";
 import { makeHistoryRedraw, makeHistoryRerender } from "./history-revision";
 import { historyEditInputSchema, historyEditSceneName, historyEditVoiceName } from "./manual-history-input";
 import { restoreManualInput } from "./manual-source";
+import { approvedTracksByMood } from "./music-tracks";
 import { OwnerReturnSourceUnavailableError, prepareOwnerReturnEdl } from "./owner-return-edl";
 import type { ArtImage } from "./scene-art";
 
@@ -72,10 +73,12 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, ow
   }
 
   const manualEffects = manifest.manualEffects || ops.some(({ type }) => ["addSfx", "moveSfx", "removeSfx"].includes(type));
+  // Cùng bảng bài AI cho trộn nhạc lẫn ghi công (manual-render.ts), để dựng tay không đổi nhạc cả video sang kho cũ.
+  const aiTracksByMood = await approvedTracksByMood("lich-su");
   const { rerender, currentSceneFiles, currentMotion } = makeHistoryRerender({
     dir, shots: manifest.shots, directorShots: source.shots, places, renderers, sceneFiles,
     images, narration, baseline: manifest.baseline, redrawnArt,
-    manualEffects, sourceMedia,
+    manualEffects, sourceMedia, aiTracksByMood,
   });
   const file = await rerender(changedIds, edl);
   const revision = await runQcAndRevise({
@@ -89,6 +92,6 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, ow
   });
   return {
     kind: "lich-su" as const, revision, edl, shots: manifest.shots, sceneFiles: currentSceneFiles(), narration,
-    places, baseline: manifest.baseline, images, manualEffects, renderer, art: new Map([...sourceMedia.art, ...redrawnArt]), motion: currentMotion(), changedCount: changedIds.length,
+    places, baseline: manifest.baseline, images, manualEffects, renderer, art: new Map([...sourceMedia.art, ...redrawnArt]), motion: currentMotion(), changedCount: changedIds.length, aiTracksByMood,
   };
 }

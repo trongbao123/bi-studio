@@ -26,6 +26,7 @@ import {
   lifeEditInputSchema,
 } from "./manual-life-input";
 import { restoreManualInput } from "./manual-source";
+import { approvedTracksByMood, type AiTracksByMood } from "./music-tracks";
 import { OwnerReturnSourceUnavailableError, prepareOwnerReturnEdl } from "./owner-return-edl";
 import { LIFE_FRAMES, LIFE_SHOT_SECONDS, joinVideos } from "./render";
 
@@ -91,11 +92,12 @@ type LifeMixInput = {
   edl: Edl;
   manualMusic: boolean;
   manualEffects: boolean;
+  aiTracksByMood: AiTracksByMood;
 };
 
-async function applyLifeMix({ body, voice, seconds, out, sourceMusic, sourceMusicGain, generatedSfx, edl, manualMusic, manualEffects }: LifeMixInput): Promise<string> {
+async function applyLifeMix({ body, voice, seconds, out, sourceMusic, sourceMusicGain, generatedSfx, edl, manualMusic, manualEffects, aiTracksByMood }: LifeMixInput): Promise<string> {
   const recordedScore = sourceMusic ? [{ file: sourceMusic, start: 0, end: seconds, gain: sourceMusicGain ?? LIFE_MUSIC_GAIN }] : [];
-  const music = manualMusic ? lifeMusicPlan(edl.music, seconds) : recordedScore;
+  const music = manualMusic ? lifeMusicPlan(edl.music, seconds, aiTracksByMood) : recordedScore;
   await ffmpeg(historyAudioArgs({
     voice, video: body, shots: [], seconds, out, music, drums: [], shouts: [],
     generatedSfx: manualEffects ? undefined : generatedSfx,
@@ -162,10 +164,12 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
 
   const manualMusic = manifest.manualMusic || musicChanged;
   const manualEffects = manifest.manualEffects || effectsChanged;
+  // Nhạc theo EDL phải dùng bài AI đã duyệt như bản dựng đầu; chỉ tải khi thật sự dựng lại nhạc.
+  const aiTracksByMood = manualMusic ? await approvedTracksByMood(CHANNEL) : {};
   if (musicChanged || effectsChanged) {
     body = await applyLifeMix({
       body, voice, seconds: source.seconds, out: path.join(dir, "manual-body-mix.mp4"), sourceMusic: music, sourceMusicGain: manifest.baseMusicGain,
-      generatedSfx, edl, manualMusic, manualEffects,
+      generatedSfx, edl, manualMusic, manualEffects, aiTracksByMood,
     });
   }
 
@@ -196,7 +200,7 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
   });
 
   return {
-    kind: "chuyen-doi" as const, revision, edl, changedCount: changedIds.length,
+    kind: "chuyen-doi" as const, revision, edl, changedCount: changedIds.length, aiTracksByMood,
     snapshot: { manifest: { ...manifest, manualMusic, manualEffects }, body, voice, image, intro, music, generatedSfx },
   };
 }
