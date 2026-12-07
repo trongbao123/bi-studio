@@ -40,7 +40,7 @@ export function PipelineLane({ counts }: { counts: Counts }) {
     { id: "upload", label: "Đăng", sub: "chờ đăng / đã lên lịch", icon: CloudUpload, href: "/videos?loc=ready", count: counts.ready + counts.scheduled, stage: null },
   ];
   return (
-    <section aria-label="Đường ống sản xuất" className="glass-strong reveal rounded-3xl p-4 sm:p-6" style={{ "--i": 2 } as React.CSSProperties}>
+    <section aria-label="Đường ống sản xuất" className="glass-strong reveal rounded-xl p-3 sm:p-4" style={{ "--i": 2 } as React.CSSProperties}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-muted">Đường ống sản xuất</h2>
         {r ? (
@@ -59,12 +59,12 @@ export function PipelineLane({ counts }: { counts: Counts }) {
             <li key={s.id} className="flex min-w-[132px] flex-1 items-center">
               <Link
                 href={s.href}
-                className={`group relative flex w-full flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-center transition-colors ${
+                className={`group relative flex w-full flex-col items-center gap-2 rounded-xl border px-3 py-3 text-center transition-colors ${
                   running ? "border-accent-2/50 bg-accent-2/10" : "border-border bg-white/[.025] hover:border-accent/40 hover:bg-white/[.05]"
                 }`}
                 style={running ? { boxShadow: "0 0 30px rgba(34,211,238,.22)" } : undefined}
               >
-                <span className={`relative grid h-11 w-11 place-items-center rounded-xl ${running ? "pulse-ring bg-accent-2/20 text-accent-2" : "bg-white/[.06] text-muted group-hover:text-foreground"}`}>
+                <span className={`relative grid h-9 w-9 place-items-center rounded-lg ${running ? "pulse-ring bg-accent-2/20 text-accent-2" : "bg-white/[.06] text-muted group-hover:text-foreground"}`}>
                   <Icon size={21} strokeWidth={1.7} />
                 </span>
                 <b className="text-sm">{s.label}</b>

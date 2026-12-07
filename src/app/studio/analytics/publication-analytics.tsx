@@ -60,39 +60,39 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
   const toggleSort = (key: SortKey) => setSort((prev) => ({ key, desc: prev.key === key ? !prev.desc : true }));
   return <div className="card !p-0 overflow-hidden overflow-x-auto">
     <table className="w-full text-left text-sm">
-      <thead className="bg-white/[.04] text-xs font-semibold uppercase tracking-wide text-muted">
+      <thead className="bg-white/[.04] text-xs font-semibold text-muted">
         <tr>
-          <th scope="col" className="px-4 py-2.5">Dự án / tập</th>
-          <th scope="col" className={`px-4 py-2.5 ${SECONDARY_COL}`}>Định dạng</th>
+          <th scope="col" className="px-3 py-2 whitespace-nowrap">Dự án / tập</th>
+          <th scope="col" className={`px-3 py-2 whitespace-nowrap ${SECONDARY_COL}`}>Định dạng</th>
           {COLUMNS.map(({ key, label, secondary }) => (
-            <th key={key} scope="col" className={`px-4 py-2.5 ${secondary ? SECONDARY_COL : ""}`}>
+            <th key={key} scope="col" className={`px-3 py-2 whitespace-nowrap ${secondary ? SECONDARY_COL : ""}`}>
               <button type="button" onClick={() => toggleSort(key)} className="flex items-center gap-1 whitespace-nowrap hover:text-foreground">
                 {label} {sort.key === key && (sort.desc ? <ArrowDown size={RETENTION_ICON_SIZE} aria-hidden="true" /> : <ArrowUp size={RETENTION_ICON_SIZE} aria-hidden="true" />)}
               </button>
             </th>
           ))}
-          <th scope="col" className="px-4 py-2.5"><span className="sr-only">Báo cáo</span></th>
+          <th scope="col" className="px-3 py-2 whitespace-nowrap"><span className="sr-only">Báo cáo</span></th>
         </tr>
       </thead>
       <tbody>{rows.map(row => <tr key={row.episodeId + ":" + row.id} className="border-t border-border hover:bg-white/[.03]">
-        <td className="min-w-56 max-w-xs px-4 py-3">
+        <td className="min-w-56 max-w-sm px-3 py-2">
           <small className="block truncate text-muted">{row.project}</small>
-          <Link prefetch={false} href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} className="line-clamp-2 font-medium hover:underline">{row.title}</Link>
+          <Link prefetch={false} href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} title={row.title} className="line-clamp-1 font-medium hover:underline">{row.title}</Link>
           {/* Định dạng/CTR/%xem/giữ chân đi kèm trên điện thoại vì cột tương ứng đã ẩn — vẫn xem đủ mà không cần cuộn ngang. */}
           <p className="mt-0.5 truncate text-xs text-muted sm:hidden">{row.format}{row.insight.ctr != null && <> · CTR {row.insight.ctr.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</>}</p>
         </td>
-        <td className={`whitespace-nowrap px-4 py-3 text-muted ${SECONDARY_COL}`}>{row.format}</td>
-        <td className="min-w-32 whitespace-nowrap px-4 py-3 tabular-nums">{row.sample ? <>
-          <span className="text-base font-bold text-foreground">{row.sample.views.toLocaleString("vi-VN")}</span>
-          <div aria-hidden="true" className="mt-1.5 h-1 rounded bg-surface-3"><div className="h-full rounded bg-accent-2 shadow-[0_0_8px_var(--accent-2)]" style={{ width: `${row.sample.views / peak * PERCENT_SCALE}%` }} /></div>
+        <td className={`whitespace-nowrap px-3 py-2 text-muted ${SECONDARY_COL}`}>{row.format}</td>
+        <td className="min-w-32 whitespace-nowrap px-3 py-2 tabular-nums">{row.sample ? <>
+          <span className="font-semibold text-foreground">{row.sample.views.toLocaleString("vi-VN")}</span>
+          <div aria-hidden="true" className="mt-1 h-0.5 rounded bg-surface-3"><div className="h-full rounded bg-accent-2" style={{ width: `${row.sample.views / peak * PERCENT_SCALE}%` }} /></div>
         </> : <span className="text-muted">Chưa đo</span>}</td>
-        <td className={`whitespace-nowrap px-4 py-3 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.ctr)}</td>
-        <td className={`whitespace-nowrap px-4 py-3 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.avgViewPct)}</td>
-        <td className={`whitespace-nowrap px-4 py-3 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec30)}</td>
-        <td className={`whitespace-nowrap px-4 py-3 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec60)}</td>
-        <td className={`whitespace-nowrap px-4 py-3 text-xs text-muted ${SECONDARY_COL}`}>{row.publishAt ? <time dateTime={row.publishAt}>{new Date(row.publishAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time> : "—"}</td>
-        <td className={`whitespace-nowrap px-4 py-3 text-xs text-muted ${SECONDARY_COL}`}>{row.sample ? <time dateTime={new Date(row.sample.at).toISOString()}>{new Date(row.sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time> : "—"}</td>
-        <td className="whitespace-nowrap px-4 py-3"><Link href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} prefetch={false} className="text-accent-2 hover:underline">Phân tích</Link></td>
+        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.ctr)}</td>
+        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.avgViewPct)}</td>
+        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec30)}</td>
+        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec60)}</td>
+        <td className={`whitespace-nowrap px-3 py-2 text-xs text-muted ${SECONDARY_COL}`}>{row.publishAt ? <time dateTime={row.publishAt}>{new Date(row.publishAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time> : "—"}</td>
+        <td className={`whitespace-nowrap px-3 py-2 text-xs text-muted ${SECONDARY_COL}`}>{row.sample ? <time dateTime={new Date(row.sample.at).toISOString()}>{new Date(row.sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time> : "—"}</td>
+        <td className="whitespace-nowrap px-3 py-2"><Link href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} prefetch={false} className="text-xs text-gold hover:underline">Chi tiết</Link></td>
       </tr>)}</tbody>
     </table>
   </div>;

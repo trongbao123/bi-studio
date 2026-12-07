@@ -21,8 +21,8 @@ type Query = Promise<{ video?: string | string[]; range?: string; reel?: string 
 
 export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
-    <section className="space-y-5">
-      <PageHeader eyebrow="Phân tích" title="Thống kê phát hành" description="View, giữ chân và CTR — số liệu YouTube của các tập đã đăng." />
+    <section className="space-y-4">
+      <PageHeader title="Thống kê phát hành" description="View, giữ chân và CTR của các tập đã đăng." />
       <Suspense fallback={<p role="status" className="card text-sm text-muted">Đang tải số liệu YouTube…</p>}>
         <PublishedEpisodeAnalytics searchParams={searchParams} />
       </Suspense>
@@ -34,15 +34,15 @@ async function YoutubeChannels() {
   await connection();
   const channels = await channelOptions(["lich-su", "chuyen-doi"]);
   const reconnect = await Promise.all(channels.map(({ key }) => needsReconnect(key)));
-  return <ul className="divide-y divide-border text-sm">
+  return <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
     {channels.map(({ key, name, youtubeId }, index) => {
       const requiresConnection = reconnect[index] || !youtubeId;
       return (
-        <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+        <li key={key} className="flex items-center gap-2">
           <span className="font-medium">{name}</span>
           {requiresConnection
-            ? <a className="chip chip-warn" href={`/api/youtube/connect?channel=${encodeURIComponent(key)}`}>Kết nối YouTube</a>
-            : <a className="text-xs text-accent-2 hover:underline" href={`https://www.youtube.com/channel/${encodeURIComponent(youtubeId)}`}>Mở kênh</a>}
+            ? <a className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-300" href={`/api/youtube/connect?channel=${encodeURIComponent(key)}`}>Kết nối YouTube</a>
+            : <a className="text-xs text-gold hover:underline" href={`https://www.youtube.com/channel/${encodeURIComponent(youtubeId)}`}>Mở kênh</a>}
         </li>
       );
     })}
@@ -91,8 +91,8 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
     <PublicationInsights publication={selected} range={query?.range} />
   </Suspense>;
   return <div className="space-y-4">
-      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="card scroll-mt-20">
-        <h2 id="youtube-channels-title" className="mb-2 text-sm font-semibold">Kênh YouTube</h2>
+      <section id="youtube-channels" aria-labelledby="youtube-channels-title" className="card flex flex-wrap items-center gap-x-6 gap-y-2 !p-3 scroll-mt-20">
+        <h2 id="youtube-channels-title" className="text-sm font-semibold">Kênh YouTube</h2>
         <Suspense fallback={<p role="status" className="text-sm text-muted">Đang đọc kênh…</p>}>
           <YoutubeChannels />
         </Suspense>
@@ -105,8 +105,8 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
       {reels.length === 0 && <p className="text-sm text-muted">Chưa ghi nhận Reel của kênh lịch sử trong các tập đang thống kê.</p>}
       {reels.map(reel => <div key={reel.id} className="flex flex-wrap items-center gap-4 border-t border-border py-2 text-sm">
         <a className="hover:underline" href={`/videos/${reel.episodeId}`}>#{reel.episodeId} · {reel.title}</a>
-        <a className="text-accent-2 hover:underline" href={`https://www.facebook.com/reel/${encodeURIComponent(reel.id)}`}>Mở Reel</a>
-        <a className="text-accent-2 hover:underline" href={`?reel=${encodeURIComponent(reel.id)}#reel-plays`}>Xem lượt phát</a>
+        <a className="text-xs text-gold hover:underline" href={`https://www.facebook.com/reel/${encodeURIComponent(reel.id)}`}>Mở Reel</a>
+        <a className="text-xs text-gold hover:underline" href={`?reel=${encodeURIComponent(reel.id)}#reel-plays`}>Xem lượt phát</a>
       </div>)}
       {selectedReel && <Suspense fallback={<p>Đang đọc số liệu Meta…</p>}><ReelPlays id={selectedReel.id} title={selectedReel.title} /></Suspense>}
     </section>}

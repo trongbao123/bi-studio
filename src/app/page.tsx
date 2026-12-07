@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { BrandIcon, brandOfModel } from "@/components/brand-icons";
 import { CountUp } from "@/components/count-up";
+import { PageHeader } from "@/components/page-header";
 import { PipelineLane } from "@/components/pipeline-lane";
 import { Bone } from "@/components/skeletons";
 import { SeriesCover, videoTitle, VideoTile } from "@/components/studio-cards";
@@ -22,7 +23,7 @@ import { shortReason } from "@/app/videos/video-error";
 
 export default function HomePage() {
   return (
-    <div className="space-y-12">
+    <div className="space-y-8">
       <Suspense fallback={<HeroSkeleton />}>
         <Hero />
       </Suspense>
@@ -39,14 +40,14 @@ export default function HomePage() {
         <Monetization />
       </Suspense>
 
-      <section className="space-y-5">
+      <section className="space-y-3">
         <SectionTitle title="Truyện của kênh" href="/series" action="Xem tất cả" />
         <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
           <Covers />
         </Suspense>
       </section>
 
-      <section className="space-y-5">
+      <section className="space-y-3">
         <SectionTitle title="Video gần đây" href="/videos" action="Xem tất cả video" />
         <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
           <RecentVideos />
@@ -63,7 +64,7 @@ export default function HomePage() {
 function SectionTitle({ title, href, action }: { title: string; href: string; action: string }) {
   return (
     <div className="flex items-end justify-between gap-4">
-      <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
+      <h2 className="text-base font-semibold">{title}</h2>
       <Link href={href} className="flex items-center gap-1 text-sm text-muted transition-colors hover:text-foreground">
         {action} <ArrowRight size={14} />
       </Link>
@@ -92,35 +93,25 @@ async function Hero() {
     { n: c.published, label: "đã đăng", tone: "text-foreground", href: "/videos?loc=published" },
   ];
   return (
-    <div className="space-y-7">
-      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
-        <div className="max-w-3xl">
-          <p className="eyebrow reveal">Bi-Studio · Tổng quan</p>
-          <h1 className="display reveal mt-3 text-5xl sm:text-6xl lg:text-7xl" style={{ "--i": 1 } as React.CSSProperties}>
-            Hôm nay xưởng
-            <br />
-            làm gì?
-          </h1>
-          <p className="reveal mt-4 max-w-xl text-base text-muted" style={{ "--i": 2 } as React.CSSProperties}>
-            {c.rendering > 0
-              ? `${c.rendering} video đang được dựng. Bạn chỉ cần xử lý những việc cần làm bên dưới.`
-              : "Viết một ý tưởng, duyệt chương, video tự dựng và đăng lên kênh."}
-          </p>
-        </div>
-        <div className="reveal flex flex-wrap gap-3" style={{ "--i": 3 } as React.CSSProperties}>
-          <Link href="/series/new" className="btn-primary flex items-center gap-2 !px-5 !py-3 !text-base">
-            <Plus size={18} strokeWidth={2.4} /> Truyện mới
+    <div className="space-y-5">
+      <PageHeader
+        compact
+        title="Tổng quan"
+        description={c.rendering > 0 ? `${c.rendering} video đang được dựng — xử lý việc cần làm bên dưới.` : "Viết ý tưởng, duyệt chương, video tự dựng và đăng."}
+        actions={<>
+          <Link href="/series/new" className="btn-primary flex items-center gap-2 !px-4 !py-2 !text-sm">
+            <Plus size={16} strokeWidth={2.4} /> Truyện mới
           </Link>
-          <Link href="/videos" className="btn-secondary flex items-center gap-2 !px-5 !py-3 !text-base">
-            <Clapperboard size={18} /> Xem video
+          <Link href="/videos" className="btn-secondary flex items-center gap-2 !px-4 !py-2 !text-sm">
+            <Clapperboard size={16} /> Xem video
           </Link>
-        </div>
-      </header>
+        </>}
+      />
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {items.map((it, idx) => (
           <li key={it.label} className="reveal" style={{ "--i": idx + 1 } as React.CSSProperties}>
-            <Link href={it.href} className="lift glass block rounded-2xl p-4">
-              <b className={`display block text-4xl sm:text-5xl ${it.tone === "text-foreground" ? "" : ""}`}>
+            <Link href={it.href} className="lift glass block rounded-xl p-3">
+              <b className={`display block text-3xl sm:text-4xl ${it.tone === "text-foreground" ? "" : ""}`}>
                 <CountUp value={it.n} className={it.tone === "text-foreground" ? "" : it.tone} />
               </b>
               <span className="mt-1 block text-sm text-muted">{it.label}</span>
@@ -140,7 +131,7 @@ async function Todo() {
   const total = drafts.length + broken.length;
   if (!total)
     return (
-      <section className="glass reveal flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6" aria-label="Việc cần làm">
+      <section className="glass reveal flex flex-wrap items-center justify-between gap-4 rounded-xl p-4" aria-label="Việc cần làm">
         <div className="flex items-center gap-4">
           <span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-400/15 text-emerald-300">
             <CheckCircle2 size={24} />
@@ -158,7 +149,7 @@ async function Todo() {
   return (
     <section className="space-y-4" aria-label="Việc cần làm">
       <div className="flex items-baseline gap-3">
-        <h2 className="text-xl font-extrabold tracking-tight">Việc cần làm</h2>
+        <h2 className="text-base font-semibold">Việc cần làm</h2>
         <span className="chip chip-warn">{total}</span>
       </div>
       <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -203,7 +194,7 @@ function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "war
   const edge = tone === "warn" ? "border-amber-400/25 hover:border-amber-400/50" : "border-rose-400/30 hover:border-rose-400/60";
   const badge = tone === "warn" ? "bg-amber-400/15 text-amber-300" : "bg-rose-500/20 text-rose-300";
   return (
-    <div className={`lift glass flex h-full flex-col gap-3 rounded-2xl p-5 ${edge}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 190px" }}>
+    <div className={`lift glass flex h-full flex-col gap-3 rounded-xl p-4 ${edge}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 190px" }}>
       <div className="flex items-start gap-3">
         <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${badge}`}>{icon}</span>
         <div className="min-w-0">
@@ -247,7 +238,7 @@ async function Highlights() {
   if (!best || !worst || best.v.id === worst.v.id) return null;
   return (
     <section className="space-y-4" aria-label="Video đáng chú ý">
-      <h2 className="text-xl font-extrabold tracking-tight">Video đáng chú ý</h2>
+      <h2 className="text-base font-semibold">Video đáng chú ý</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <HighlightCard tone="up" label="Kéo kênh lên nhiều nhất" title={videoTitle(best.v)} views={best.views} href={`/videos/${best.v.id}`} />
         <HighlightCard tone="down" label="Yếu nhất — nên xem lại" title={videoTitle(worst.v)} views={worst.views} href={`/videos/${worst.v.id}`} />
@@ -262,7 +253,7 @@ function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down
   const edge = tone === "up" ? "border-jade/30 hover:border-jade/55" : "border-rose-400/30 hover:border-rose-400/55";
   const badge = tone === "up" ? "bg-jade/15 text-jade" : "bg-rose-500/20 text-rose-300";
   return (
-    <Link href={href} className={`lift glass flex items-center gap-4 rounded-2xl p-5 ${edge}`}>
+    <Link href={href} className={`lift glass flex items-center gap-4 rounded-xl p-4 ${edge}`}>
       <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${badge}`}><Icon size={SECTION_ICON_SIZE} aria-hidden="true" /></span>
       <div className="min-w-0 flex-1">
         <p className="text-xs text-muted">{label}</p>
@@ -285,7 +276,7 @@ async function Monetization() {
   if (!channels.length) return null;
   return (
     <section className="space-y-4" aria-label="Tiến độ kiếm tiền">
-      <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight"><Gauge size={SECTION_ICON_SIZE} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
+      <h2 className="flex items-center gap-2 text-base font-semibold"><Gauge size={SECTION_ICON_SIZE} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         {channels.map(({ key, name }) => <MonetizationCard key={key} channel={key} name={name} result={snapshot.channels[key]} />)}
       </div>
@@ -297,7 +288,7 @@ async function Monetization() {
 function MonetizationCard({ channel, name, result }: { channel: string; name: string; result: ChannelMonetization | undefined }) {
   if (!result?.progress) {
     return (
-      <div className="glass space-y-2 rounded-2xl p-5">
+      <div className="glass space-y-2 rounded-xl p-4">
         <p className="text-sm font-semibold">{name}</p>
         <p className="text-sm text-muted">{result?.error ?? "Chưa có số liệu — chờ lượt đồng bộ đầu tiên."}</p>
         {result?.reconnect && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`} className="text-sm text-accent-2 hover:underline">Kết nối lại YouTube</a>}
@@ -306,7 +297,7 @@ function MonetizationCard({ channel, name, result }: { channel: string; name: st
   }
   const { hours, goalHours, percent, reached } = result.progress;
   return (
-    <div className="glass space-y-3 rounded-2xl p-5">
+    <div className="glass space-y-3 rounded-xl p-4">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-semibold">{name}</p>
         <p className="tabular text-xs text-muted">{Math.round(hours).toLocaleString("vi-VN")} / {goalHours.toLocaleString("vi-VN")} giờ</p>
@@ -366,9 +357,9 @@ async function UsageToday() {
   await connection();
   const rows = (await db().select().from(aiUsage).where(eq(aiUsage.day, quotaDay())).orderBy(desc(aiUsage.calls))).filter((r) => !r.model.startsWith("_"));
   return (
-    <section className="glass reveal space-y-4 rounded-3xl p-6">
+    <section className="glass reveal space-y-4 rounded-xl p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-bold tracking-tight">AI đã dùng hôm nay</h2>
+        <h2 className="text-base font-semibold">AI đã dùng hôm nay</h2>
         <Link href="/usage" className="text-sm text-muted hover:text-foreground">
           Xem hạn mức
         </Link>

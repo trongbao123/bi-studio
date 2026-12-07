@@ -14,7 +14,7 @@ export function SectionTabs() {
   if (!section || section.tabs.length < 2) return null;
   const current = section.tabs.find(tab => tab.path === pathname || (pathname === "/usage" && tab.path === "/studio/resources"));
   if (!current) return null;
-  return <nav aria-label={section.label} className="section-tabs mb-5 flex gap-1 overflow-x-auto border-b border-white/10">
+  return <nav aria-label={section.label} className="section-tabs mb-4 flex gap-1 overflow-x-auto border-b border-white/10">
     {section.tabs.map(tab => {
       const active = tab === current;
       return <Link key={tab.path} href={studioHref(tab)} aria-current={active ? "page" : undefined}

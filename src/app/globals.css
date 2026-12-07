@@ -532,3 +532,43 @@ nav.app-chrome.glass-strong { background: rgba(10, 11, 18, 0.92); }
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: none; }
 }
+
+/* Đầu trang gọn: tự áp khi <main> có thanh tab SectionTabs, hoặc khi PageHeader có prop compact. */
+:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) {
+  align-items: center;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  border-bottom: 0;
+}
+:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) .eyebrow { display: none; }
+:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) .display {
+  margin: 0;
+  background: none;
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+}
+:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) h1 + p {
+  margin-top: 2px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+}
+:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) .page-heading-text { max-width: 48rem; }
+
+/* Thanh tab nhóm: căn thẳng lề nội dung, dính dưới thanh trên. */
+.section-tabs { background: #111318; }
+.studio-shell-content > .section-tabs {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 15;
+  margin-bottom: 0;
+  padding-inline: max(4px, calc(var(--studio-gutter, 16px) - 0.75rem));
+}
+/* Trang ngoài khu studio (vd /trends): tab nằm trong lề trang, kéo ra để chữ tab thẳng lề nội dung. */
+.workspace-page > .section-tabs { margin-left: -0.75rem; }

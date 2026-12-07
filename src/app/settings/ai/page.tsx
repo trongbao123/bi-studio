@@ -10,11 +10,11 @@ import { listFacebookPages } from "@/lib/facebook";
 
 export default function AiSettingsPage() {
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-6xl space-y-4">
       <PageHeader
-        eyebrow="Cài đặt"
+        compact
         title="Cài đặt AI"
-        description="Mỗi việc dùng một danh sách AI theo thứ tự ưu tiên — AI đầu lỗi, hết lượt hoặc từ chối thì tự chuyển sang AI kế tiếp."
+        description="Mỗi việc có danh sách AI theo ưu tiên; AI đầu lỗi thì chuyển sang AI kế tiếp."
       />
       <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
         <Editor />

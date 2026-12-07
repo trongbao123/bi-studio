@@ -10,11 +10,10 @@ export const metadata: Metadata = { title: "Xu hướng" };
 
 export default function TrendsPage() {
   return (
-    <div className="space-y-10">
+    <div className="w-full max-w-6xl space-y-6">
       <PageHeader
-        eyebrow="Thị trường"
         title="Xu hướng"
-        description="AI quét YouTube ngách truyện audio tu tiên / tiên hiệp / huyền huyễn ở Việt Nam (vidIQ, 30 ngày gần nhất). Kết quả tự đưa vào dàn ý chương và tiêu đề / thumbnail trong 7 ngày."
+        description="AI quét ngách truyện audio tu tiên VN (vidIQ, 30 ngày) để gợi ý dàn ý và thumbnail."
       />
       <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
         <Report />
@@ -31,7 +30,7 @@ async function Report() {
   const i = data?.insights;
   return (
     <>
-      <section className="flex flex-wrap items-center justify-between gap-4 glass reveal rounded-2xl p-5">
+      <section className="flex flex-wrap items-center justify-between gap-4 glass reveal rounded-xl p-3">
         <p className="text-sm text-muted">
           {data ? `Quét lần cuối: ${vnTime(data.scannedAt)}` : "Chưa quét lần nào."} Tự quét tối đa 1 lần/ngày, mỗi lần ~45 credit vidIQ.
         </p>
@@ -49,7 +48,7 @@ async function Report() {
           <Block title="Chủ đề nóng">
             <ul className="grid gap-3 sm:grid-cols-2">
               {i.hotTopics.map((t) => (
-                <li key={t.topic} className="glass reveal space-y-1 rounded-2xl p-4 text-sm">
+                <li key={t.topic} className="glass reveal space-y-1 rounded-xl p-3 text-sm">
                   <b>{t.topic}</b>
                   <p className="text-muted">{t.why}</p>
                   <p className="text-xs text-muted/80">{t.evidence}</p>
@@ -57,7 +56,7 @@ async function Report() {
               ))}
             </ul>
           </Block>
-          <div className="grid gap-10 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-2">
             <Block title="Mẫu tiêu đề">
               <List items={i.titlePatterns} />
             </Block>
@@ -99,8 +98,8 @@ async function Report() {
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <section className="space-y-2">
+      <h2 className="text-base font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -121,22 +120,22 @@ function List({ items, ordered }: { items: string[]; ordered?: boolean }) {
 function Videos({ list }: { list: TrendVideo[] }) {
   if (!list.length) return <p className="text-sm text-muted">Chưa có dữ liệu.</p>;
   return (
-    <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
+    <ul className="glass reveal divide-y divide-border overflow-hidden rounded-xl">
       {list.map((v) => (
-        <li key={v.url ?? v.title} className="flex items-center gap-4 p-3">
+        <li key={v.url ?? v.title} className="flex items-center gap-3 px-3 py-2">
           {v.thumbnail ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh ngoài từ YouTube, không cần tối ưu bằng next/image
-            <img src={v.thumbnail} alt="" loading="lazy" className="aspect-video w-28 shrink-0 rounded-md object-cover" />
+            <img src={v.thumbnail} alt="" loading="lazy" className="aspect-video w-20 shrink-0 rounded-md object-cover" />
           ) : (
-            <span className="aspect-video w-28 shrink-0 rounded-md bg-white/[.04]" />
+            <span className="aspect-video w-20 shrink-0 rounded-md bg-white/[.04]" />
           )}
           <div className="min-w-0 flex-1 space-y-0.5">
             {v.url ? (
-              <a href={v.url} target="_blank" rel="noreferrer" className="line-clamp-2 text-sm font-medium hover:underline">
+              <a href={v.url} target="_blank" rel="noreferrer" title={v.title} className="line-clamp-1 text-sm font-medium hover:underline">
                 {v.title}
               </a>
             ) : (
-              <span className="line-clamp-2 text-sm font-medium">{v.title}</span>
+              <span title={v.title} className="line-clamp-1 text-sm font-medium">{v.title}</span>
             )}
             <p className="truncate text-xs text-muted">
               {v.channel ?? "—"}

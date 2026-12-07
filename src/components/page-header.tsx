@@ -1,10 +1,19 @@
 import type { ReactNode } from "react";
 
+type PageHeaderProps = {
+  eyebrow?: string;
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  /** Bản gọn: h1 nhỏ, không nhãn, mô tả 1 dòng. Trang có thanh tab SectionTabs tự gọn qua CSS (data-compact). */
+  compact?: boolean;
+};
+
 /** Đầu trang thống nhất: nhãn nhỏ + tiêu đề lớn gradient + mô tả bằng lời thường + nút hành động chính (nếu có). */
-export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ eyebrow, title, description, actions, compact }: PageHeaderProps) {
   return (
-    <header className="page-heading flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-      <div className="max-w-2xl">
+    <header data-compact={compact ? "" : undefined} className="page-heading flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="page-heading-text max-w-2xl">
         {eyebrow && <p className="eyebrow reveal">{eyebrow}</p>}
         <h1 className="display reveal mt-2 text-4xl sm:text-5xl lg:text-6xl" style={{ "--i": 1 } as React.CSSProperties}>
           {title}

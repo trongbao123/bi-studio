@@ -39,13 +39,13 @@ const KIND_TABS: { id: string; label: string; kind?: VideoKind }[] = [
 
 export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5">
+    <div className="mx-auto w-full max-w-6xl space-y-4">
       <PageHeader
-        eyebrow="Thư viện"
+        compact
         title="Video"
-        description="Một danh sách — lọc theo việc cần làm: chờ duyệt, kẹt/lỗi, đang làm, chờ đăng hay đã lên kênh."
+        description="Lọc theo việc cần làm: chờ duyệt, lỗi, đang làm, chờ đăng, đã đăng."
         actions={
-          <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
             <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
           </Link>
         }
@@ -54,7 +54,7 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
         <YoutubeNotice searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={<Bone className="h-20 w-full" />}>
-        <div className="space-y-2.5 rounded-lg border border-border bg-surface-1 p-2.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-1 p-2">
           <VideoSearch />
           <Tabs searchParams={searchParams} />
         </div>
