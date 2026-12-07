@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
-import { PageHeader } from "@/components/page-header";
 import { db } from "@/db";
 import { crewLessons } from "@/db/schema";
 import { isCrewRoleId, roleById, ROSTER } from "@/lib/crew/roster";
@@ -19,8 +18,8 @@ export default async function LessonsPage({ searchParams }: PageProps<"/studio/l
   )).orderBy(desc(crewLessons.id)).limit(LESSON_LIMIT);
 
   return (
-    <div className="space-y-5">
-      <PageHeader eyebrow="Đoàn phim" title="Sổ kinh nghiệm" />
+    <div className="max-w-6xl space-y-4">
+      <header><h1 className="text-xl font-semibold">Sổ kinh nghiệm</h1><p className="text-sm text-muted">Bài học AI rút ra, theo vai và trạng thái.</p></header>
       <form className="flex flex-wrap gap-2">
         <select name="role" aria-label="Vai" defaultValue={roleFilter ?? ""}>
           <option value="">Tất cả vai</option>
@@ -34,16 +33,16 @@ export default async function LessonsPage({ searchParams }: PageProps<"/studio/l
         </select>
         <button className="btn-secondary">Lọc</button>
       </form>
-      {lessons.length === 0 && <p className="text-sm text-muted">Chưa có bài học phù hợp.</p>}
-      <ul className="space-y-2">
+      {lessons.length === 0 && <p className="rounded-xl border border-white/10 bg-black/25 p-4 text-sm text-muted">Chưa có bài học phù hợp.</p>}
+      <ul hidden={lessons.length === 0} className="divide-y divide-white/10 rounded-xl border border-white/10 bg-black/25">
         {lessons.map((lesson) => (
-          <li key={lesson.id} className="glass space-y-2 rounded-xl p-4">
+          <li key={lesson.id} className="space-y-1 px-4 py-2.5 text-sm">
             <p className="font-medium">{lesson.rule}</p>
-            <p className="text-sm text-muted">{roleById(lesson.role).title} · {lesson.channel} · {lesson.status}</p>
-            {lesson.reason && <p className="text-sm">{lesson.reason}</p>}
-            {lesson.trialVideoIds.map((id) => <Link key={id} className="mr-2 text-sm text-gold" href={`/videos/${id}`}>Video #{id}</Link>)}
-            <details className="text-sm">
-              <summary>Bằng chứng và số liệu trước / sau</summary>
+            <p className="text-xs text-muted">{roleById(lesson.role).title} · {lesson.channel} · {lesson.status}</p>
+            {lesson.reason && <p className="line-clamp-2 text-sm" title={lesson.reason}>{lesson.reason}</p>}
+            {lesson.trialVideoIds.map((id) => <Link key={id} className="mr-2 text-xs text-gold hover:underline" href={`/videos/${id}`}>Video #{id}</Link>)}
+            <details className="text-xs">
+              <summary className="cursor-pointer text-muted">Bằng chứng và số liệu trước / sau</summary>
               <pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify({ evidence: lesson.evidence, before: lesson.metricBefore, after: lesson.metricAfter }, null, 2)}</pre>
             </details>
           </li>

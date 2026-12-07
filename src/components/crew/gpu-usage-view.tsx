@@ -11,11 +11,11 @@ type UsageViewProps = { series: DailyMetric[] };
 export function GpuUsageView({ series }: UsageViewProps) {
   const [spatial, setSpatial] = useState(false);
   const observed = series.some(({ value }) => value !== null);
-  return <section className="space-y-3 rounded-lg border border-border bg-surface-2 p-4">
+  return <section className="space-y-3 rounded-xl border border-white/10 bg-black/25 p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <div><h2 className="font-semibold">Thời gian GPU ước tính theo ngày</h2>
-        <p className="text-xs text-muted">Phút GPU do pipeline ước tính, gồm thời gian khởi động · 7 ngày UTC · — chưa ghi nhận</p></div>
-      {observed && <button type="button" aria-pressed={spatial} onClick={() => setSpatial(!spatial)} className="btn-secondary text-xs">Biểu đồ 3D</button>}
+      <div><h2 className="text-sm font-semibold">Thời gian GPU ước tính theo ngày</h2>
+        <p className="text-xs text-muted">Phút GPU ước tính gồm khởi động · 7 ngày UTC</p></div>
+      {observed && <button type="button" aria-pressed={spatial} onClick={() => setSpatial(!spatial)} className="btn-secondary !px-3 !py-1.5 text-xs">Biểu đồ 3D</button>}
     </header>
     {spatial && <Suspense fallback={<p role="status" className="text-xs text-muted">Đang mở biểu đồ 3D…</p>}><SpatialUsage series={series} /></Suspense>}
     <MetricChart series={series} unit="phút" />

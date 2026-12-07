@@ -2,7 +2,6 @@ import Link from "next/link";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { PageHeader } from "@/components/page-header";
 import { GpuUsageView } from "@/components/crew/gpu-usage-view";
 import { grokCreditUsage, recentActionMinutes, recentKaggleKernels } from "@/lib/crew/gpu-center";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
@@ -54,26 +53,26 @@ async function KernelList() {
   if (!kernels) return <p className="text-sm text-muted">Chưa đọc được danh sách kernel.</p>;
   if (!kernels.length) return <p className="text-sm text-muted">Chưa có kernel.</p>;
   return <ul className="divide-y divide-border">
-    {kernels.map((kernel) => <li key={kernel.ref} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-      <span className="break-all">{kernel.title}</span><span className="text-muted">{kernel.phase ?? "Chưa rõ"}</span>
+    {kernels.map((kernel) => <li key={kernel.ref} className="flex justify-between gap-3 py-1.5 text-sm">
+      <span className="min-w-0 truncate" title={kernel.title}>{kernel.title}</span>{kernel.phase && <span className="shrink-0 text-xs text-muted">{kernel.phase}</span>}
     </li>)}
   </ul>;
 }
 
 const loading = <p className="text-sm text-muted" role="status">Đang đọc số liệu…</p>;
-const card = "space-y-3 rounded-lg border border-border bg-surface-2 p-4";
+const card = "space-y-2 rounded-xl border border-white/10 bg-black/25 p-4";
 
 /** Stream each provider independently of the recorded GPU usage chart. */
 export default function GpuCenterPage() {
-  return <div className="infrastructure-metrics">
-    <PageHeader title="Hạ tầng" description="Kaggle GPU · GitHub Actions · Grok Build" />
+  return <div className="infrastructure-metrics max-w-6xl space-y-4">
+    <header><h1 className="text-xl font-semibold">Hạ tầng GPU</h1><p className="text-sm text-muted">Kaggle GPU, GitHub Actions và Grok Build.</p></header>
     <Suspense fallback={loading}><GpuHistory /></Suspense>
-    <div className="grid gap-3 md:grid-cols-3">
-      <section className={card}><h2 className="font-semibold">Kaggle GPU</h2><Suspense fallback={loading}><KaggleCapacity /></Suspense></section>
-      <section className={card}><h2 className="font-semibold">GitHub Actions</h2><Suspense fallback={loading}><ActionTime /></Suspense>
-        <Link href="/usage" className="text-xs text-accent-2 underline">Mức sử dụng AI</Link></section>
-      <section className={card}><h2 className="font-semibold">Grok Build</h2><Suspense fallback={loading}><GrokCredits /></Suspense></section>
+    <div className="grid gap-4 md:grid-cols-3">
+      <section className={card}><h2 className="text-sm font-semibold">Kaggle GPU</h2><Suspense fallback={loading}><KaggleCapacity /></Suspense></section>
+      <section className={card}><h2 className="text-sm font-semibold">GitHub Actions</h2><Suspense fallback={loading}><ActionTime /></Suspense>
+        <Link href="/usage" className="text-xs text-gold hover:underline">Mức sử dụng AI</Link></section>
+      <section className={card}><h2 className="text-sm font-semibold">Grok Build</h2><Suspense fallback={loading}><GrokCredits /></Suspense></section>
     </div>
-    <section className={card}><h2 className="font-semibold">Kernel gần đây</h2><Suspense fallback={loading}><KernelList /></Suspense></section>
+    <section className={card}><h2 className="text-sm font-semibold">Kernel gần đây</h2><Suspense fallback={loading}><KernelList /></Suspense></section>
   </div>;
 }
