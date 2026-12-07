@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
-import { channelProfile, titleMatches } from "@/lib/channel-profile";
+import { channelProfile, publishSpacingDays, titleMatches } from "@/lib/channel-profile";
 import { chapterPrompt, continuePrompt, outlinePrompt } from "@/lib/story/prompts";
 import { LIFE_GENRE, LIFE_PILOT, pilotOutline } from "@/lib/story/life";
 import { isChannelKey, MAIN_CHANNEL, ytKey } from "@/lib/youtube";
@@ -54,8 +54,11 @@ describe("pickSpacedSlot", () => {
     const taken = [new Date("2026-11-17T08:00:00Z")];
     expect(pickSpacedSlot(taken, 8, 1, now)).toEqual(pickPublishSlot(taken, 8, now));
   });
-  it("hồ sơ kênh: chuyện đời mỗi ngày (chủ kênh 7/12/2026), kênh gốc mỗi ngày", () => {
-    expect(channelProfile("chuyen-doi").publishEveryDays).toBe(1);
+  it("hồ sơ kênh: chuyện đời 2 ngày, còn video tồn xếp hạng thì mỗi ngày; kênh gốc mỗi ngày", () => {
+    expect(channelProfile("chuyen-doi").publishEveryDays).toBe(2);
+    expect(publishSpacingDays(channelProfile("chuyen-doi"), 3)).toBe(1);
+    expect(publishSpacingDays(channelProfile("chuyen-doi"), 0)).toBe(2);
+    expect(publishSpacingDays(channelProfile("main"), 3)).toBe(1);
     expect(channelProfile("main").publishEveryDays).toBe(1);
     expect(channelProfile("la").publishEveryDays).toBe(1);
   });

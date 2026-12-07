@@ -1,8 +1,8 @@
 import { companionPublishAt, companionUploads } from "@/lib/companion-schedule";
-import { and, eq as eqOp, gte, isNotNull } from "drizzle-orm";
+import { and, count, eq as eqOp, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series as seriesT, videos } from "@/db/schema";
-import { channelProfile } from "@/lib/channel-profile";
+import { channelProfile, publishSpacingDays } from "@/lib/channel-profile";
 import { occupiesDailySlot, pickPublishSlot, pickSpacedSlot } from "./episode-plan";
 
 /**
@@ -18,7 +18,20 @@ export async function nextPublishSlot(channel = "main", now = new Date()) {
     .where(and(isNotNull(videos.publishAt), gte(videos.publishAt, now), eqOp(seriesT.channel, channel)));
   // Bản gộp 5 chương cũ có khung riêng (12h VN) — không chiếm ngày; tập ngày thì chiếm.
   // Kênh đăng thưa (chuyện đời: 3 ngày/truyện) thì giãn cách theo hồ sơ kênh.
-  return pickSpacedSlot(taken.filter((t) => occupiesDailySlot(t.meta)).map((t) => t.at!), channelProfile(channel).publishHourUtc, channelProfile(channel).publishEveryDays, now);
+  const profile = channelProfile(channel);
+  const spacing = publishSpacingDays(profile, profile.backlogEveryDays ? await rankedBacklog(channel) : 0);
+  return pickSpacedSlot(taken.filter((t) => occupiesDailySlot(t.meta)).map((t) => t.at!), profile.publishHourUtc, spacing, now);
+}
+
+/** Video tồn được xếp hạng (`meta.renderRank`) của kênh chưa lên YouTube — gồm cả video đang được xếp lịch. */
+async function rankedBacklog(channel: string) {
+  const [row] = await db()
+    .select({ n: count() })
+    .from(videos)
+    .innerJoin(chapters, eqOp(chapters.id, videos.chapterId))
+    .innerJoin(seriesT, eqOp(seriesT.id, chapters.seriesId))
+    .where(and(eqOp(seriesT.channel, channel), sql`${videos.meta} ? 'renderRank'`, isNull(videos.youtubeVideoId), ne(videos.status, "failed")));
+  return row?.n ?? 0;
 }
 
 /** Giữ lịch cũ nếu còn ở tương lai (≥ 15 phút), không thì lấy khung giờ mới — render lại muộn không đăng vào giờ đã qua. */
