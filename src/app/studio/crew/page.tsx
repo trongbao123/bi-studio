@@ -28,10 +28,13 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
   const invalidVideo = params.video !== undefined && video === undefined;
   const flowHref = video ? `/studio/crew?video=${video}` : "/studio/crew";
   const rosterHref = video ? `/studio/crew?view=roles&video=${video}` : "/studio/crew?view=roles";
-  return <section className="min-w-0 space-y-3">
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-      <h1 className="text-lg font-semibold">Đoàn phim</h1>
-      <nav aria-label="Chế độ đoàn phim" className="flex gap-1 rounded-lg border border-border p-1 text-sm">
+  return <section className="min-w-0 space-y-4">
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-semibold">Đoàn phim AI</h1>
+        <p className="text-sm text-muted">{showRoster ? "Nhân sự AI đang làm gì, ai đang kẹt." : "Sơ đồ chạy của từng bản dựng."}</p>
+      </div>
+      <nav aria-label="Chế độ đoàn phim" className="flex gap-1 rounded-lg border border-white/10 p-1 text-sm">
         <Link aria-current={!showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={flowHref}>Sơ đồ chạy</Link>
         <Link aria-current={showRoster ? "page" : undefined} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white/10" href={rosterHref}>Nhân sự AI</Link>
       </nav>
@@ -40,7 +43,7 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
     {!showRoster && invalidVideo && (
       <div role="status" className="space-y-2 rounded-lg border border-border p-5">
         <p>Mã bản dựng không hợp lệ.</p>
-        <Link href="/studio/crew" className="text-sm underline">Chọn bản dựng khác</Link>
+        <Link href="/studio/crew" className="text-xs text-gold hover:underline">Chọn bản dựng khác</Link>
       </div>
      )}
     {!showRoster && !invalidVideo && <CrewWorkflow videoId={video} />}

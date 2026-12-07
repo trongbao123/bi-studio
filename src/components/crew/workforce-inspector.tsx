@@ -143,7 +143,7 @@ function ExecutionStatus({ run, elapsed }: { run: RecordedRun; elapsed: number |
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium">{run.model ?? "Chưa ghi model"}{run.episode && ` · ${run.episode.title}`}</p>
+        <p className="font-medium">{[run.model, run.episode?.title].filter(Boolean).join(" · ")}</p>
         <span className="rounded bg-surface-3 px-2 py-1 text-xs text-accent-2">{ATTEMPT_STATE_LABELS[run.status]}</span>
       </div>
       <dl className="grid grid-cols-3 gap-2 text-xs">

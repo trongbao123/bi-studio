@@ -110,14 +110,14 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
   const rolesById = new Map(rows.map((row) => [row.id, row]));
   return (
     <section aria-label="Ma trận nhân sự" className="min-w-0 space-y-3">
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-xl border border-white/10 bg-black/25 px-4 py-2.5">
         <Metric label="Nhân sự" value={rows.length} icon={UsersRound} />
         <Metric label="Đang chạy" value={runningTotal} icon={Activity} tone="text-cyan-300" />
         <Metric label="Chờ việc" value={rows.reduce((sum, { queued }) => sum + (queued ?? 0), 0)} icon={Clock3} tone="text-amber-300" />
         <Metric label="Lỗi · 7 ngày" icon={CircleAlert} value={rows.reduce((sum, { failed7d }) => sum + (failed7d ?? 0), 0)} tone="text-red-400"
-          detail={blockedVideoCount > 0 ? <Link href="/studio/inbox?view=approvals" className="hover:underline">{blockedVideoCount} video chờ xử lý</Link> : undefined} />
+          detail={blockedVideoCount > 0 ? <Link href="/studio/inbox?view=approvals" className="text-gold hover:underline">{blockedVideoCount} video chờ xử lý</Link> : undefined} />
       </div>
-      {bottleneck && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-400/25 bg-amber-400/8 px-3 py-2.5 text-xs">
+      {bottleneck && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-400/25 bg-amber-400/8 px-3 py-2 text-xs">
         <TriangleAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
         <span className="font-semibold text-amber-300">Nút thắt 7 ngày</span>
         <Link href={inspectorHref(params, { role: bottleneck.role, tab: "performance" })} prefetch={false} scroll={false} className="font-semibold hover:underline">{bottleneck.title}</Link>
@@ -268,7 +268,7 @@ function BulkSelection({ rows, clear }: { rows: WorkforceRow[]; clear: () => voi
   }
   return <div className="flex flex-wrap items-center gap-2">
     <span>Đã chọn {rows.length}</span>
-    <button type="button" onClick={copySelection} className="text-accent-2 hover:underline">Sao chép danh sách</button>
+    <button type="button" onClick={copySelection} className="text-gold hover:underline">Sao chép danh sách</button>
     <button type="button" onClick={clear} className="hover:underline">Bỏ chọn</button>
     {error && <span role="alert">Không thể sao chép.</span>}
   </div>;
@@ -277,13 +277,11 @@ function BulkSelection({ rows, clear }: { rows: WorkforceRow[]; clear: () => voi
 type MetricProps = { label: string; value: number; tone?: string; icon: typeof Activity; detail?: ReactNode };
 
 function Metric({ label, value, tone = "text-foreground", icon: Icon, detail }: MetricProps) {
-  return <div className="flex min-w-0 items-start gap-2.5 rounded-md border border-border bg-surface-2 px-3 py-2.5">
-    <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />
-    <div className="min-w-0">
-      <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-0.5 text-lg font-semibold tabular-nums ${value ? tone : ""}`}>{value}</p>
-      {detail && <p className="text-xs text-muted">{detail}</p>}
-    </div>
+  return <div className="flex min-w-0 items-baseline gap-2">
+    <Icon className={`size-3.5 shrink-0 self-center ${tone}`} aria-hidden="true" />
+    <span className="text-xs text-muted">{label}</span>
+    <span className={`text-base font-semibold tabular-nums ${value ? tone : ""}`}>{value}</span>
+    {detail && <span className="text-xs text-muted">{detail}</span>}
   </div>;
 }
 
@@ -310,7 +308,7 @@ function LiveRunList({ runs, truncated, roles, query, selectedRole, selectedRun 
             aria-current={current ? "true" : undefined} className="flex min-w-0 items-center gap-2 rounded-md border border-border px-3 py-2.5 hover:bg-surface-2 aria-current:border-cyan-400/50 aria-current:bg-cyan-400/10">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{roles.get(run.role)?.title ?? run.role} <span className="text-xs tabular-nums text-muted">#{run.id}</span></p>
-              <p className="mt-0.5 truncate text-xs text-muted">{run.summary ?? run.title ?? run.model ?? "Chưa ghi chi tiết"}</p>
+              <p className="mt-0.5 truncate text-xs text-muted">{run.summary ?? run.title ?? run.model}</p>
               {run.percent !== null && <progress aria-label="Tiến độ tạo ảnh" value={run.percent} max={100} className="mt-1.5 block h-1 w-full appearance-none overflow-hidden rounded bg-surface-3 [&::-moz-progress-bar]:bg-cyan-400 [&::-webkit-progress-bar]:bg-surface-3 [&::-webkit-progress-value]:bg-cyan-400" />}
             </div>
             <div className={`shrink-0 text-right text-xs ${running ? "text-cyan-300" : "text-muted"}`}>
@@ -322,7 +320,7 @@ function LiveRunList({ runs, truncated, roles, query, selectedRole, selectedRun 
         </li>;
       })}
     </ul>
-    {truncated && <Link href="/studio/tasks" className="block border-t border-border px-3 py-2 text-xs text-accent-2 hover:underline">Xem toàn bộ công việc</Link>}
+    {truncated && <Link href="/studio/tasks" className="block border-t border-border px-3 py-2 text-xs text-gold hover:underline">Xem toàn bộ công việc</Link>}
   </div>;
 }
 
@@ -364,7 +362,7 @@ function Worker({ row }: { row: WorkforceRow }) {
   return <div className="text-xs">
     <span>{row.primaryAi}</span>
     {row.fallbackAi && <span className="mt-0.5 block text-muted">Dự phòng · {row.fallbackAi}</span>}
-    {row.active && <span className="mt-0.5 block text-muted">{row.currentWorker ?? "Chưa ghi model"}</span>}
+    {row.active && row.currentWorker && <span className="mt-0.5 block text-muted">{row.currentWorker}</span>}
   </div>;
 }
 
