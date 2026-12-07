@@ -68,6 +68,90 @@ export function shotAt(edl: Edl, shots: DirectorShot[], at: number): EdlShot | n
   return edl.shots.find((edlShot) => edlShot.shotId === shot.id) ?? null;
 }
 
+/** 1 video đạt điểm rơi ≥ ngưỡng này (15 điểm % giữ chân trong 5% thời lượng) coi là bằng chứng đủ để đề xuất quy tắc một mình (spec §9: "1 video có điểm rơi > ngưỡng"). */
+export const SINGLE_VIDEO_DROP_EVIDENCE = 0.15;
+
+/** Nguồn đoạn lời đọc tại điểm rơi, từ chính xác nhất tới kém chính xác nhất. */
+export type NarrationSource = "edl" | "director" | "estimated";
+
+/** Đoạn lời đọc quanh điểm rơi kèm nguồn — `estimated` chỉ là ước lượng theo tỉ lệ, phải ghi rõ khi đưa vào prompt/output. */
+export type NarrationExcerpt = { source: NarrationSource; text: string };
+
+/** Shot đạo diễn + lời kể từng shot (cùng hình dạng `ExpandedDirectorShots` của pipeline, khai ở đây để `src/lib` không import ngược `pipeline/`). */
+export type NarrationDirectorData = { shots: DirectorShot[]; narrationByShotId: Record<string, string>; coldOpenSeconds?: number };
+
+export type NarrationAroundInput = {
+  /** Giây tuyệt đối của điểm rơi trên video đã xuất bản. */
+  at: number;
+  durationSec: number;
+  /** Shot EDL đã định vị tại `at` (`shotAt`), `null` = không có EDL hoặc không định vị được. */
+  edlShot: EdlShot | null;
+  director: NarrationDirectorData | null;
+  /** Nội dung chương gốc (`chapters.content`) — nguồn ước lượng cuối cùng. */
+  chapterContent: string;
+};
+
+/** Đoạn trích lời đọc tối đa gửi AI — giữ prompt gọn dù chương dài. */
+const NARRATION_EXCERPT_MAX_CHARS = 1_500;
+/** Nội dung ngắn hơn ngưỡng này không đủ để ước lượng theo tỉ lệ (quá ít đoạn để chia). */
+const MIN_ESTIMATABLE_CONTENT_CHARS = 100;
+const PARAGRAPH_SEPARATOR = /\n\s*\n/;
+const PARAGRAPH_JOINER = "\n\n";
+
+function edlNarration(o: NarrationAroundInput): NarrationExcerpt | null {
+  const text = o.edlShot ? o.director?.narrationByShotId[o.edlShot.shotId] : undefined;
+  return text ? { source: "edl", text } : null;
+}
+
+function directorNarration(o: NarrationAroundInput): NarrationExcerpt | null {
+  if (!o.director) return null;
+  const shot = directorShotAt(o.director.shots, o.at - (o.director.coldOpenSeconds ?? 0));
+  const text = shot ? o.director.narrationByShotId[shot.id] : undefined;
+  return text ? { source: "director", text } : null;
+}
+
+/** Chỉ số đoạn chứa ký tự ở vị trí `position` (tính trên tổng độ dài các đoạn); `position` ≥ tổng → đoạn cuối. */
+function paragraphIndexAt(paragraphs: string[], position: number): number {
+  let end = 0;
+  for (let index = 0; index < paragraphs.length; index++) {
+    end += paragraphs[index].length;
+    if (position < end) return index;
+  }
+  return paragraphs.length - 1;
+}
+
+function estimatedNarration(o: NarrationAroundInput): NarrationExcerpt | null {
+  if (o.durationSec <= 0 || o.chapterContent.trim().length < MIN_ESTIMATABLE_CONTENT_CHARS) return null;
+  const paragraphs = o.chapterContent.split(PARAGRAPH_SEPARATOR).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);
+  const totalChars = paragraphs.reduce((sum, paragraph) => sum + paragraph.length, 0);
+  const ratio = Math.min(1, Math.max(0, o.at / o.durationSec));
+  const center = paragraphIndexAt(paragraphs, ratio * totalChars);
+  const windowText = paragraphs.slice(Math.max(0, center - 1), center + 2).join(PARAGRAPH_JOINER);
+  const text = windowText.length > NARRATION_EXCERPT_MAX_CHARS ? paragraphs[center].slice(0, NARRATION_EXCERPT_MAX_CHARS) : windowText;
+  return { source: "estimated", text };
+}
+
+/**
+ * Lời đọc quanh điểm rơi `at`, lấy từ nguồn tốt nhất có: lời kể của shot EDL → lời kể của shot đạo diễn phủ mốc giây
+ * (video đăng trước khi có EDL) → đoạn truyện chọn theo tỉ lệ `at/durationSec` trên `chapterContent` (kèm 1 đoạn trước/sau,
+ * sai số ±1 đoạn, giả định lời đọc theo đúng thứ tự nội dung nên tỉ lệ ký tự ≈ tỉ lệ thời gian). `null` = không nguồn nào dùng được.
+ */
+export function narrationAround(o: NarrationAroundInput): NarrationExcerpt | null {
+  return edlNarration(o) ?? directorNarration(o) ?? estimatedNarration(o);
+}
+
+/**
+ * Lượt phân tích `done` đã chốt chưa. Lượt ghi trước khi có nguồn lời đọc dự phòng (điểm rơi ≥ ngưỡng mà output chưa có
+ * khoá `narrationSource`) chưa chốt — video được phân tích lại; lượt mới luôn ghi `narrationSource` nên chỉ bị xét lại một lần.
+ */
+export function isAnalysisSettled(output: unknown): boolean {
+  if (typeof output !== "object" || output === null) return true;
+  const record = output as { drops?: unknown };
+  if (!Array.isArray(record.drops)) return true;
+  const hadStrongDrop = record.drops.some((drop) => typeof drop?.drop === "number" && drop.drop >= SINGLE_VIDEO_DROP_EVIDENCE);
+  return !hadStrongDrop || "narrationSource" in output;
+}
+
 /** Kênh ra dưới ngần này video/2 tuần thì trial size = 3, từ đó trở lên thì 5 (ràng buộc chung). */
 const LOW_OUTPUT_VIDEOS_PER_2_WEEKS = 4;
 const TRIAL_SIZE_LOW_OUTPUT = 3;
