@@ -1,4 +1,4 @@
-// Thư viện nhạc AI (MusicGen) theo kênh: bài sinh ra chờ chủ kênh nghe duyệt trong Studio, bài đã duyệt render dùng lại mãi.
+// Thư viện nhạc AI (ACE-Step) theo kênh: bài sinh ra chờ chủ kênh nghe duyệt trong Studio, bài đã duyệt render dùng lại mãi.
 // Lưu trong `app_settings["music_library:<kênh>"]` (mảng bài). Studio và `daily` cùng ghi nên mọi lần ghi là MỘT câu SQL
 // nguyên tử trên jsonb — không đọc cả mảng rồi ghi đè, để hai bên không làm mất bài của nhau.
 import { and, eq, sql } from "drizzle-orm";
@@ -40,7 +40,7 @@ export const MUSIC_MOODS: Record<string, readonly string[]> = {
 
 const NO_VOCALS = "instrumental background score, no vocals, no lyrics, seamless loop, no sudden changes";
 
-/** Prompt MusicGen cho từng mood của từng kênh — nhạc nền không lời, dưới giọng đọc. */
+/** Prompt ACE-Step cho từng mood của từng kênh — nhạc nền không lời, dưới giọng đọc. */
 export const MUSIC_PROMPTS: Record<string, Record<string, string>> = {
   "chuyen-doi": {
     calm: `gentle solo piano with soft strings, warm and reflective, slow tempo, ${NO_VOCALS}`,

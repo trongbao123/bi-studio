@@ -1,4 +1,4 @@
-// Producer nhạc AI: gom mọi mood còn thiếu bài của 2 kênh vào MỘT kernel MusicGen (Kaggle), hậu kỳ từng bài bằng ffmpeg
+// Producer nhạc AI: gom mọi mood còn thiếu bài của 2 kênh vào MỘT kernel ACE-Step (Kaggle), hậu kỳ từng bài bằng ffmpeg
 // (loudness −18 LUFS, đỉnh ≤ −1 dBTP, đuôi crossfade vào đầu để lặp mượt), bài đạt thì đẩy lên Release `music-library`
 // và ghi `pending` — chủ kênh nghe duyệt trong Studio rồi render mới dùng. Khuôn theo `sfx-release.ts:warmSfxRelease`.
 import { execFile } from "node:child_process";
@@ -14,15 +14,15 @@ import { parseIntegratedLufs } from "./still";
 
 const run = promisify(execFile);
 const RELEASE_TAG = "music-library";
-const MUSICGEN_SCRIPT = path.join(process.cwd(), "kaggle/musicgen/run.py");
+const ACESTEP_SCRIPT = path.join(process.cwd(), "kaggle/acestep/run.py");
 const COMMAND_TIMEOUT_MS = 30_000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
 /** Tuần dùng GPU từ mức này trở lên thì nhường giọng/ảnh/SFX, không sinh nhạc. */
 const GPU_WARNING_RATIO = 0.7;
 
-/** Độ dài mỗi bài kernel sinh: dư so với 30 giây tối thiểu để còn chỗ cho đoạn crossfade nối vòng. */
-const GENERATED_SECONDS = 40;
+/** Độ dài mỗi bài kernel sinh: độ dài mặc định ACE-Step (60 giây), dư so với 30 giây tối thiểu để còn chỗ cho đoạn crossfade nối vòng. */
+const GENERATED_SECONDS = 60;
 const MIN_DURATION_SECONDS = 30;
 const TARGET_LUFS = -18;
 const LUFS_TOLERANCE = 1;
@@ -138,7 +138,7 @@ async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<strin
   try {
     await writeFile(jobsFile, JSON.stringify({ items: jobs }));
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
-    await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: MUSICGEN_SCRIPT });
+    await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: ACESTEP_SCRIPT });
     const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
     // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU.
     if (waited.phase === "queue-timeout") {
@@ -164,7 +164,7 @@ async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<strin
 async function ensureRelease(repo: string): Promise<void> {
   const exists = await run("gh", ["release", "view", RELEASE_TAG, "--repo", repo], { timeout: COMMAND_TIMEOUT_MS }).then(() => true, () => false);
   if (exists) return;
-  await run("gh", ["release", "create", RELEASE_TAG, "--repo", repo, "--title", "Bi-Studio music library", "--notes", "Nhạc nền MusicGen đã hậu kỳ, chờ chủ kênh duyệt.", "--latest=false"], { timeout: COMMAND_TIMEOUT_MS });
+  await run("gh", ["release", "create", RELEASE_TAG, "--repo", repo, "--title", "Bi-Studio music library", "--notes", "Nhạc nền ACE-Step đã hậu kỳ, chờ chủ kênh duyệt.", "--latest=false"], { timeout: COMMAND_TIMEOUT_MS });
 }
 
 /** Hậu kỳ + kiểm AC-2 + upload một bài; null khi bài hỏng, không đạt hoặc upload lỗi (chỉ bài upload xong mới được ghi pending). */

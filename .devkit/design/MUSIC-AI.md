@@ -32,7 +32,7 @@ grep đã chạy (scout 7/12): `grep -rn "warmSfxRelease|runSfxQueue|pushKernel|
 
 REUSE: `pipeline/kaggle.ts` (`pushKernel`, `waitKernel`, `kernelOutput`, `recordGpuUsage`, `gpuQuota`, `gpuQueueAvailable`) · khuôn hàng đợi + kernel + Release của `pipeline/sfx-library.ts` + `pipeline/sfx-release.ts` (`releaseRepo`, `GPU_WARNING_RATIO`, `gh release upload`) · `kaggle/audioldm/run.py` (khuôn kernel: jobs.json, log `MTS_*`, mã thoát 3/4) · `pipeline/ffmpeg.ts` (`ffmpeg`, `duration`) · `app_settings` JSON theo lối `src/lib/crew/overrides.ts` · Studio: `<audio controls preload="none">` ở `src/app/studio/assets/page.tsx:89`, server action `"use server"` + `isStudioAuthorized()` + `attempt()` (`src/app/actions.ts:31`) · nav `src/lib/studio/navigation.ts`.
 EXTEND: `lifeMusicPlan` và `pickHistoryTrack` nhận thêm danh sách bài theo mood (tham số tuỳ chọn, giữ hàm thuần).
-TẠO MỚI: kernel MusicGen, thư viện nhạc (lưu trạng thái + chọn mood thiếu), luồng sinh nhạc, trang Studio duyệt nhạc — chưa có gì tương đương.
+TẠO MỚI: kernel ACE-Step, thư viện nhạc (lưu trạng thái + chọn mood thiếu), luồng sinh nhạc, trang Studio duyệt nhạc — chưa có gì tương đương.
 
 ## 3. Algorithm & data structure
 
@@ -44,14 +44,14 @@ Evidence: src/lib/crew/overrides.ts:15 · src/lib/retention-store.ts:retentionKe
 ## 4. Architecture & pattern
 
 - Phương án A: nhét sinh nhạc vào `pipeline/sfx-library.ts` + `sfx-release.ts` (thêm loại "music") — ít file; nhưng trộn hai nghiệp vụ khác nhau (SFX không duyệt, nhạc có duyệt + hậu kỳ loudness/loop), file SFX đã đủ dài.
-- Phương án B: tách đúng theo khuôn SFX thành các module riêng: `src/lib/music-library.ts` (lưu/đọc/duyệt, hàm thuần chọn mood thiếu — dùng được cả ở Studio lẫn pipeline), `pipeline/music-generate.ts` (hàng đợi → kernel → hậu kỳ → Release → ghi pending), `kaggle/musicgen/run.py`, `pipeline/music-tracks.ts` (tải bài đã duyệt về cache cho render, trả bảng mood → file), trang `src/app/studio/music/`. Thêm 1 mood = sửa bảng prompt + bảng mood sẵn có.
+- Phương án B: tách đúng theo khuôn SFX thành các module riêng: `src/lib/music-library.ts` (lưu/đọc/duyệt, hàm thuần chọn mood thiếu — dùng được cả ở Studio lẫn pipeline), `pipeline/music-generate.ts` (hàng đợi → kernel → hậu kỳ → Release → ghi pending), `kaggle/acestep/run.py`, `pipeline/music-tracks.ts` (tải bài đã duyệt về cache cho render, trả bảng mood → file), trang `src/app/studio/music/`. Thêm 1 mood = sửa bảng prompt + bảng mood sẵn có.
 Chọn: B — cùng lối tách `history-dispatch.ts`/`sfx-release.ts` của repo; Studio (server, Vercel) chỉ import `src/lib/music-library.ts`, không kéo code pipeline/ffmpeg.
 Evidence: pipeline/sfx-release.ts:warmSfxRelease exemplar đã vet · pipeline/history-dispatch.ts:dispatchHistoryAuto exemplar tách module
 Symbol mới: `MusicTrack`/`MusicTrackStatus` (kiểu bài trong thư viện — src/lib/music-library.ts) · `musicLibraryKey` (khoá app_settings theo kênh — cùng file) · `readMusicLibrary`/`addPendingTracks`/`decideMusicTrack` (đọc/thêm/duyệt — cùng file) · `moodsNeedingTracks` (thuần: mood nào cần sinh, theo trần 3 duyệt/3 chờ/12 tổng — cùng file) · `MUSIC_PROMPTS` (mô tả nhạc theo kênh › mood — cùng file) · `warmMusicLibrary` (producer chạy trong daily — pipeline/music-generate.ts) · `masterMusicTrack` (hậu kỳ ffmpeg loudness + loop, trả số đo — cùng file) · `musicTrackPasses` (thuần: số đo có đạt AC-2 — cùng file) · `approvedTracksByMood` (tải bài duyệt về cache, trả mood → file[] — pipeline/music-tracks.ts) · `decideMusicTrackAction` (server action — src/app/studio/music/actions.ts) · `aiTracksByMood` truyền xuyên `AssembleFileInput` (pipeline/history-revision.ts — nơi trộn nhạc thật của kênh lịch sử) · trang `MusicLibraryPage`. Chiều phụ thuộc: pipeline → src/lib; src/app → src/lib; src/lib không import pipeline.
 
 ## 5. Performance & scale
 
-Kernel MusicGen: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood × 3 bài = 24 đoạn × ~1–2 phút GPU); chỉ chạy khi GPU tuần < 70% và `gpuQueueAvailable()`, đặt SAU `warmSfxRelease` (giọng/ảnh/SFX trước). Kernel có trần thời gian theo `KERNEL_TIMEOUT_MINUTES` như SFX. Render: tải tối đa vài bài đã duyệt/mood, cache theo tên asset trong `.cache/music`, không tải lại. Studio đọc 2 khoá `app_settings`, không gọi GitHub lúc mở trang.
+Kernel ACE-Step: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood × 3 bài = 24 đoạn × ~1–2 phút GPU); chỉ chạy khi GPU tuần < 70% và `gpuQueueAvailable()`, đặt SAU `warmSfxRelease` (giọng/ảnh/SFX trước). Kernel có trần thời gian theo `KERNEL_TIMEOUT_MINUTES` như SFX. Render: tải tối đa vài bài đã duyệt/mood, cache theo tên asset trong `.cache/music`, không tải lại. Studio đọc 2 khoá `app_settings`, không gọi GitHub lúc mở trang.
 
 ## 6. Scope
 
@@ -61,7 +61,7 @@ Kernel MusicGen: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood �
 - pipeline/music-generate.test.ts
 - pipeline/music-tracks.ts
 - pipeline/music-tracks.test.ts
-- kaggle/musicgen/run.py
+- kaggle/acestep/run.py
 - pipeline/daily.ts
 - pipeline/life-score.ts
 - pipeline/life-score.test.ts
@@ -95,11 +95,11 @@ File mới:
 - .devkit/metrics/events.jsonl — bằng chứng đã giao dk-debugger (chép nguyên văn từ repo chính); không gộp vào .devkit/rca/MUSIC-AI-1.md vì rca.py đọc đúng đường dẫn này
 - src/lib/music-library.ts — lưu/đọc/duyệt bài nhạc AI và chọn mood cần sinh; không gộp vào pipeline/sfx-library.ts vì Studio (Vercel) phải import được mà không kéo ffmpeg/Kaggle
 - src/lib/music-library.test.ts — kiểm AC-1, AC-3, duyệt/bỏ; không gộp vào src/lib/retention-store.test.ts vì repo đặt test cạnh code của chính module
-- pipeline/music-generate.ts — producer sinh nhạc: hàng đợi → kernel MusicGen → hậu kỳ → Release → pending; không gộp vào pipeline/sfx-release.ts vì nhạc có duyệt + hậu kỳ loudness/loop, SFX thì không
+- pipeline/music-generate.ts — producer sinh nhạc: hàng đợi → kernel ACE-Step → hậu kỳ → Release → pending; không gộp vào pipeline/sfx-release.ts vì nhạc có duyệt + hậu kỳ loudness/loop, SFX thì không
 - pipeline/music-generate.test.ts — kiểm AC-2 (musicTrackPasses) và điều kiện chạy producer; không gộp vào pipeline/sfx-release.test.ts vì repo đặt test cạnh code của chính module
 - pipeline/music-tracks.ts — tải bài đã duyệt về cache cho render, lỗi thì lùi kho cũ; không gộp vào pipeline/music-generate.ts vì render không được kéo theo code sinh nhạc/Kaggle
 - pipeline/music-tracks.test.ts — kiểm AC-5, AC-6, AC-7; không gộp vào pipeline/music-generate.test.ts vì render không kéo theo code sinh nhạc
-- kaggle/musicgen/run.py — kernel Kaggle sinh nhạc MusicGen theo jobs.json; không gộp vào kaggle/audioldm/run.py vì khác model và tham số
+- kaggle/acestep/run.py — kernel Kaggle sinh nhạc ACE-Step theo jobs.json; không gộp vào kaggle/audioldm/run.py vì khác model và tham số
 - src/app/studio/music/page.tsx — trang Studio duyệt nhạc; không gộp vào src/app/studio/assets/page.tsx vì Kho tài nguyên đọc theo video, thư viện nhạc không gắn video
 - src/app/studio/music/actions.ts — server action duyệt/bỏ; không gộp vào src/app/studio/actions.ts vì file đó đã lớn và action này chỉ thuộc trang nhạc
 - src/app/studio/music/decide-form.tsx — form Duyệt/Bỏ qua dùng useActionState (client); không gộp vào page.tsx vì page là server component
