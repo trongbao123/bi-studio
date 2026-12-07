@@ -24,6 +24,8 @@ Gốc: src/app/studio/music/page.tsx:71
 
 ## Impact
 
+Sweep: `git diff --name-only main` rồi grep import `src/app/studio/music/page.tsx` — không file nào ngoài Next import trang này (App Router tự nạp); các dòng liệt kê bên dưới chỉ khớp chữ `metadata`, và danh sách caller tính lại theo nhánh nay > 50 file nên quét theo lệnh này.
+
 - kaggle/render/run.py: ok — chỉ khớp chữ `metadata` (export chuẩn của trang Next / từ thường), không import src/app/studio/music/page.tsx
 - kaggle/vieneu/run.py: ok — chỉ khớp chữ `metadata` (export chuẩn của trang Next / từ thường), không import src/app/studio/music/page.tsx
 - pipeline/companion-short.ts: ok — chỉ khớp chữ `metadata` (export chuẩn của trang Next / từ thường), không import src/app/studio/music/page.tsx
