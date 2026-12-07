@@ -1,6 +1,6 @@
 # RCA MUSIC-AI-4
 
-- failure: fix:48653f1
+- failure: fix:8eeccfe
 - investigator: self
 <!-- lần fail: fix-commit @ f40f017e30 — review vòng 1 (major AC-6): nhận diện bài AI theo cwd. Gốc ở pipeline/music-tracks.ts, khác file với RCA-1/2/3, nên không phải lần vá thứ 2 cho cùng lỗi. -->
 

@@ -92,6 +92,7 @@ Kernel ACE-Step: một kernel/lượt daily, tối đa 6 bài/lượt (mood thi�
 - .devkit/red/MUSIC-AI.log
 - .devkit/red/MUSIC-AI-F1.log
 - .devkit/rca/MUSIC-AI-1.md
+- .devkit/rca/MUSIC-AI-5.md
 - .devkit/rca/MUSIC-AI-2.md
 - .devkit/rca/MUSIC-AI-3.md
 - .devkit/rca/MUSIC-AI-4.md
@@ -104,6 +105,7 @@ Kernel ACE-Step: một kernel/lượt daily, tối đa 6 bài/lượt (mood thi�
 - .devkit/metrics/events.jsonl
 
 File mới:
+- .devkit/rca/MUSIC-AI-5.md — RCA lần verify đỏ F2 (MATON_AGY_BIN máy dev lọt vào test gemini-video có sẵn); không gộp vào .devkit/rca/MUSIC-AI-1.md vì rca.py đánh số một file mỗi lần fail
 - .devkit/red/MUSIC-AI-F1.log — red log test hồi quy lỗi build trang Nhạc AI; không gộp vào .devkit/red/MUSIC-AI.log vì rca.py đòi một log riêng mỗi lần sửa
 - .devkit/rca/MUSIC-AI-1.md — RCA lỗi build /studio/music (thiếu connection trước khi đọc DB); không gộp vào .devkit/design/MUSIC-AI.md vì rca.py kiểm đúng đường dẫn này
 - .devkit/rca/MUSIC-AI-2.md — RCA mẻ nhạc quá lớn (trần 6 bài, lấy phần đã sinh); không gộp vào .devkit/rca/MUSIC-AI-1.md vì rca.py đòi một RCA riêng mỗi lần sửa

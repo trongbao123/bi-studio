@@ -1,15 +1,15 @@
 task: MUSIC-AI
-sha: e9349676e36ee99f357f642ad6ba824f931652ff
+sha: 1b7d37b9f906e8a2116be267de0275e491e3e848
 cmd: pnpm exec vitest run src/lib/ai/gemini-video.test.ts
 exit: 1
-at: 2026-12-07T17:49:15Z
+at: 2026-12-07T18:23:20Z
 ---
 
  RUN  v5.1.0 C:/Users/admin/ma-ton-studio-feat-MUSIC-AI
 
- ❯ src/lib/ai/gemini-video.test.ts (28 tests | 1 failed) 19ms
+ ❯ src/lib/ai/gemini-video.test.ts (28 tests | 1 failed) 20ms
    ❯ reviewVideoWindow (24)
-     × CLI chưa đăng nhập → lỗi không sẵn sàng 6ms
+     × CLI chưa đăng nhập → lỗi không sẵn sàng 7ms
 
 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
 
@@ -35,6 +35,6 @@ AssertionError: test phải cô lập khỏi Antigravity/Gemini CLI thật của
 
  Test Files  1 failed (1)
       Tests  1 failed | 27 passed (28)
-   Start at  00:49:14
-   Duration  824ms (import 81%, transform 14%, tests 3%, worker 1%)
+   Start at  01:23:19
+   Duration  882ms (import 82%, transform 14%, tests 3%, worker 1%)
 

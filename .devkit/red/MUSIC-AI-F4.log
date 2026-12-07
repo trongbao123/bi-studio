@@ -1,11 +1,11 @@
 task: MUSIC-AI
-sha: 9999d79a782235d1a28780cdf62253db44afbdcc
-cmd: pnpm exec vitest run pipeline/manual-history-render.test.ts pipeline/manual-life-render.test.ts
+sha: adfc17ec478890d6c4e4d4f3b027f8909501168f
+cmd: pnpm exec vitest run pipeline/manual-render.test.ts pipeline/manual-history-render.test.ts pipeline/manual-life-render.test.ts
 exit: 1
-at: 2026-12-07T17:38:21Z
+at: 2026-12-07T18:23:50Z
 ---
- ❯ pipeline/manual-life-render.test.ts (6 tests | 1 failed) 66ms
-   × MUSIC-AI AC-5: dựng tay có nhạc theo EDL dùng bài AI đã duyệt của mood, không rơi về kho Kevin MacLeod 18ms
+ ❯ pipeline/manual-life-render.test.ts (6 tests | 1 failed) 48ms
+   × MUSIC-AI AC-5: dựng tay có nhạc theo EDL dùng bài AI đã duyệt của mood, không rơi về kho Kevin MacLeod 14ms
 
 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
 
@@ -41,6 +41,6 @@ Number of calls: 0
 
  Test Files  2 failed (2)
       Tests  2 failed | 6 passed (8)
-   Start at  00:38:18
-   Duration  2.65s (import 83%, transform 14%, tests 2%)
+   Start at  01:23:48
+   Duration  2.29s (import 81%, transform 17%, tests 2%)
 

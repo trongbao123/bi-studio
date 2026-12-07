@@ -1,6 +1,6 @@
 # RCA MUSIC-AI-2
 
-- failure: fix:92aac41
+- failure: fix:79b50de
 - investigator: self
 <!-- lần fail: fix-commit @ f40f017e30 — review vòng 1 (major GPU): mẻ nhạc quá lớn. Gốc ở file khác RCA-1 (src/app/studio/music/page.tsx) nên không phải lần vá thứ 2 cho cùng lỗi. -->
 

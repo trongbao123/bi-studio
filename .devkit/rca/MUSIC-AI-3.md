@@ -1,6 +1,6 @@
 # RCA MUSIC-AI-3
 
-- failure: fix:598b413
+- failure: fix:acc377d
 - investigator: self
 <!-- lần fail: fix-commit @ 7563d94a9f — review vòng 1 (major AC-5): dựng tay mất nhạc AI. Gốc ở pipeline/manual-history-render.ts, khác file với RCA-1 và RCA-2, nên không phải lần vá thứ 2 cho cùng lỗi. -->
 

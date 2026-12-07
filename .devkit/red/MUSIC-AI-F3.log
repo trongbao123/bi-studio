@@ -1,8 +1,8 @@
 task: MUSIC-AI
-sha: fe36746d72b658a9f3a042407798a639a82c8452
+sha: 5a90ed924565f019069210bc83cc8a27267bad3c
 cmd: pnpm exec vitest run pipeline/music-tracks.test.ts
 exit: 1
-at: 2026-12-07T17:36:01Z
+at: 2026-12-07T18:23:45Z
 ---
  FAIL  pipeline/music-tracks.test.ts > isAiMusicFile — nhận diện theo tên file, không theo thư mục (MAJOR 1) > file không có tiền tố, hay chuỗi rỗng, không phải bài AI
 AssertionError: expected true to be false // Object.is equality
@@ -41,6 +41,6 @@ TypeError: The "path" argument must be of type string. Received undefined
 
  Test Files  1 failed (1)
       Tests  3 failed | 15 passed (18)
-   Start at  00:35:59
-   Duration  2.29s (import 73%, transform 21%, tests 5%)
+   Start at  01:23:43
+   Duration  2.17s (import 71%, transform 23%, tests 5%)
 

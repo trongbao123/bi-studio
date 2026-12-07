@@ -1,8 +1,8 @@
 task: MUSIC-AI
-sha: b47df80933598b350e220441e996a9ef54d9c120
+sha: 4b2dbc96f607e466f6a02fe4a6028d95773614e5
 cmd: pnpm exec vitest run pipeline/music-generate.test.ts
 exit: 1
-at: 2026-12-07T17:41:01Z
+at: 2026-12-07T18:24:25Z
 ---
     "hope",
     "hope",
@@ -41,6 +41,6 @@ AssertionError: expected [] to have a length of 2 but got +0
 
  Test Files  1 failed (1)
       Tests  3 failed | 32 passed (35)
-   Start at  00:40:50
-   Duration  11.31s (tests 95%, import 4%, transform 1%)
+   Start at  01:24:17
+   Duration  8.17s (tests 95%, import 4%, transform 2%)
 
