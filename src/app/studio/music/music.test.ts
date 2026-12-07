@@ -150,7 +150,7 @@ describe("trang /studio/music (AC-4)", () => {
     const html = renderToStaticMarkup(await MusicLibraryPage());
     expect(html).toContain("Bỏ duyệt");
     expect(html).toContain('name="id" value="ok1"');
-    expect(html).toMatch(/name="status"[^>]*value="rejected"[^>]*>Bỏ duyệt/);
+    expect(html).toMatch(/<button(?=[^>]*value="rejected")(?=[^>]*name="status")[^>]*>Bỏ duyệt/);
     expect(html).toContain("<audio");
   });
 
