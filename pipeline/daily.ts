@@ -166,13 +166,13 @@ export type RenderQueueRow = { id: number; channel: string; genre: string };
 
 /**
  * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo thứ tự id; video lịch sử
- * không vào đây (dựng bằng `renderVideo` chung là sai pipeline); ngày kênh lịch sử thì chuyện đời cũng
- * nhường lượt vẽ ảnh, chỉ render tay mới chạy.
+ * không vào đây (dựng bằng `renderVideo` chung là sai pipeline). Chuyện đời dựng MỌI ngày (7/12/2026: luật
+ * chia ngày làm ngày lịch sử lỗi = cả ngày không video nào lên; ảnh giờ vẽ bằng acc Codex Pro dư lượt).
+ * `focus` giữ chữ ký để daily không đổi.
  */
-export function renderQueueOrder(rows: RenderQueueRow[], focus: FocusChannel): RenderQueueRow[] {
+export function renderQueueOrder(rows: RenderQueueRow[], _focus: FocusChannel): RenderQueueRow[] {
   return rows
     .filter((v) => !isHistoryStory(v))
-    .filter((v) => v.channel !== "chuyen-doi" || focus === "chuyen-doi")
     .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || a.id - b.id);
 }
 
@@ -190,7 +190,6 @@ async function renderQueue(failures: string[]) {
       .orderBy(asc(videos.id)),
     focusChannel(),
   );
-  if (focusChannel() === "lich-su") console.log("  Hôm nay là ngày kênh lịch sử — tạm không render video chuyện đời");
   let quota: string | null = null;
   // Nhiều luồng: RENDER_PARALLEL chương cùng lúc; hết quota thì không bắt đầu chương mới (chương đang chạy tự dừng ở quota).
   await pool(queue, RENDER_PARALLEL, async (v) => {

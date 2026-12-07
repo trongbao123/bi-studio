@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Thư viện sản xuất" };
 /** Browse the stored media and scripts of the selected channel. */
 export default function StudioAssetsPage({ searchParams }: PageProps<"/studio/assets">) {
   return (
-    <div className="max-w-6xl space-y-4">
+    <div className="space-y-4">
       <header><h1 className="text-xl font-semibold">Kho tài nguyên</h1><p className="text-sm text-muted">Video, ảnh bìa, giọng đọc và kịch bản đã lưu.</p></header>
       <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải thư viện…</p>}>
         <AssetLibrary searchParams={searchParams} />

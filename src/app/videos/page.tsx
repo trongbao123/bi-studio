@@ -46,7 +46,7 @@ const KIND_TABS: { id: string; label: string; kind?: VideoKind }[] = [
 
 export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="space-y-4">
       <PageHeader
         compact
         title="Video"

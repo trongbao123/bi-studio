@@ -18,7 +18,7 @@ export default async function LessonsPage({ searchParams }: PageProps<"/studio/l
   )).orderBy(desc(crewLessons.id)).limit(LESSON_LIMIT);
 
   return (
-    <div className="max-w-6xl space-y-4">
+    <div className="space-y-4">
       <header><h1 className="text-xl font-semibold">Sổ kinh nghiệm</h1><p className="text-sm text-muted">Bài học AI rút ra, theo vai và trạng thái.</p></header>
       <form className="flex flex-wrap gap-2">
         <select name="role" aria-label="Vai" defaultValue={roleFilter ?? ""}>

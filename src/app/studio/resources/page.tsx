@@ -9,7 +9,7 @@ import { LIMIT_SOURCE_TEXT, quotaBalance } from "@/lib/limits";
 /** Tổng hợp hạn mức theo nguồn bằng chứng của từng nhà cung cấp. */
 export default function StudioResourcesPage() {
   return (
-    <section className="max-w-6xl space-y-4">
+    <section className="space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div><h1 className="text-xl font-semibold">Chi phí và hạn mức</h1>
           <p className="text-sm text-muted">Chưa có hóa đơn; lượt gọi và GPU theo dõi riêng.</p></div>

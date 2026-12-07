@@ -10,7 +10,7 @@ const MAX_SEARCH_LENGTH = 80;
 
 /** Studio entry point for opening a recorded cut in the film editing workspace. */
 export default function FilmEditingLibrary({ searchParams }: PageProps<"/studio/edit">) {
-  return <section className="max-w-6xl space-y-4">
+  return <section className="space-y-4">
     <header>
       <h1 className="text-xl font-semibold">Xưởng dựng phim</h1>
       <p className="text-sm text-muted">Chọn bản xuất để mở trình dựng.</p>

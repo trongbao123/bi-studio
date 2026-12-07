@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Xu hướng" };
 
 export default function TrendsPage() {
   return (
-    <div className="w-full max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <PageHeader
         title="Xu hướng"
         description="AI quét ngách truyện audio tu tiên VN (vidIQ, 30 ngày) để gợi ý dàn ý và thumbnail."

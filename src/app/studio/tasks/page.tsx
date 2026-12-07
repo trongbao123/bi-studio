@@ -50,7 +50,7 @@ function AttemptResult({ role, id, videoId }: { role: string; id: number; videoI
 function TaskDetails({ detail, older }: { detail: NonNullable<TaskBoard["detail"]>; older: boolean }) {
   const { task, attempts, dependencies } = detail;
   return (
-    <section id="task-detail" className="min-w-0 max-w-6xl space-y-4 rounded-xl border border-white/10 bg-black/25 p-4">
+    <section id="task-detail" className="min-w-0 space-y-4 rounded-xl border border-white/10 bg-black/25 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div><p className="text-xs text-muted">#{task.id} · {TASK_STATE_LABELS[task.state]}</p>
           <h2 className="mt-1 text-lg font-semibold">{task.title}</h2></div>
@@ -107,7 +107,7 @@ type CrewJobPageProps = Pick<TaskBoard, "jobs" | "nextJobCursor"> & {
 
 function CrewJobPage({ jobs, nextJobCursor, isLatest }: CrewJobPageProps) {
   return (
-    <section className="max-w-6xl rounded-xl border border-white/10 bg-black/25 px-4 py-2" id="crew-jobs" aria-label="Lượt việc gần đây">
+    <section className="rounded-xl border border-white/10 bg-black/25 px-4 py-2" id="crew-jobs" aria-label="Lượt việc gần đây">
       {!jobs.length && <p className="py-3 text-sm text-muted">Không có lượt việc trong trang này.</p>}
       <ul className="divide-y divide-white/10">
         {jobs.map((job) => {
@@ -157,7 +157,7 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
       <PageHeader title="Lịch sử việc" description="Mỗi lượt AI đã chạy, mới nhất trước."
         actions={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
       <CrewJobPage jobs={board.jobs} nextJobCursor={board.nextJobCursor} isLatest={beforeJobId === undefined} />
-      <section aria-labelledby="video-states" className="max-w-6xl rounded-xl border border-white/10 bg-black/25 px-4 py-2">
+      <section aria-labelledby="video-states" className="rounded-xl border border-white/10 bg-black/25 px-4 py-2">
         <div className="flex items-baseline justify-between gap-2 border-b border-white/10 py-2">
           <h2 id="video-states" className="text-sm font-semibold">Trạng thái video</h2>
           <p className="text-xs text-muted">Tối đa {board.limit} video, ưu tiên việc đang mở</p>

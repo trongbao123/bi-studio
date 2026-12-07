@@ -17,9 +17,9 @@ describe("lọc video lịch sử khỏi hàng đợi render chung (historyauto 
     expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([2, 1]);
   });
 
-  it("ngày kênh lịch sử: video chuyện đời tạm không vào hàng đợi, nhường lượt vẽ cho lịch sử", () => {
+  it("chuyện đời vẫn dựng cả ngày kênh lịch sử (không để cả ngày không video nào lên)", () => {
     const rows = [row({ id: 1, channel: "chuyen-doi" }), row({ id: 2, channel: "main" })];
-    expect(renderQueueOrder(rows, "lich-su").map((r) => r.id)).toEqual([2]);
+    expect(renderQueueOrder(rows, "lich-su").map((r) => r.id)).toEqual([1, 2]);
   });
 
   it("cùng kênh thì theo thứ tự id tăng dần", () => {

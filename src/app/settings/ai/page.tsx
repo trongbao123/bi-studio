@@ -10,7 +10,7 @@ import { listFacebookPages } from "@/lib/facebook";
 
 export default function AiSettingsPage() {
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="space-y-4">
       <PageHeader
         compact
         title="Cài đặt AI"
