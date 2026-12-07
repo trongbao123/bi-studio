@@ -81,8 +81,16 @@ Kernel MusicGen: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood �
 - .devkit/edge-cases/MUSIC-AI.md
 - .devkit/reviews/MUSIC-AI.md
 - .devkit/red/MUSIC-AI.log
+- .devkit/red/MUSIC-AI-F1.log
+- .devkit/rca/MUSIC-AI-1.md
+- .devkit/failures/MUSIC-AI.log
+- .devkit/metrics/events.jsonl
 
 File mới:
+- .devkit/red/MUSIC-AI-F1.log — red log test hồi quy lỗi build trang Nhạc AI; không gộp vào .devkit/red/MUSIC-AI.log vì rca.py đòi một log riêng mỗi lần sửa
+- .devkit/rca/MUSIC-AI-1.md — RCA lỗi build /studio/music (thiếu connection trước khi đọc DB); không gộp vào .devkit/design/MUSIC-AI.md vì rca.py kiểm đúng đường dẫn này
+- .devkit/failures/MUSIC-AI.log — nhật ký verify đỏ; không gộp vào .devkit/rca/MUSIC-AI-1.md vì verify.sh tự ghi đúng đường dẫn này
+- .devkit/metrics/events.jsonl — bằng chứng đã giao dk-debugger (chép nguyên văn từ repo chính); không gộp vào .devkit/rca/MUSIC-AI-1.md vì rca.py đọc đúng đường dẫn này
 - src/lib/music-library.ts — lưu/đọc/duyệt bài nhạc AI và chọn mood cần sinh; không gộp vào pipeline/sfx-library.ts vì Studio (Vercel) phải import được mà không kéo ffmpeg/Kaggle
 - src/lib/music-library.test.ts — kiểm AC-1, AC-3, duyệt/bỏ; không gộp vào src/lib/retention-store.test.ts vì repo đặt test cạnh code của chính module
 - pipeline/music-generate.ts — producer sinh nhạc: hàng đợi → kernel MusicGen → hậu kỳ → Release → pending; không gộp vào pipeline/sfx-release.ts vì nhạc có duyệt + hậu kỳ loudness/loop, SFX thì không
