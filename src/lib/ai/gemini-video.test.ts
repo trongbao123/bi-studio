@@ -107,6 +107,8 @@ describe("reviewVideoWindow", () => {
     delete process.env.GEMINI_OAUTH_CREDS;
     delete process.env.DATABASE_URL;
     delete process.env.DB_URL;
+    // Máy chủ có thể đã đăng nhập Antigravity (MATON_AGY_BIN); test này giả định chưa đăng nhập nên phải tự gỡ.
+    delete process.env.MATON_AGY_BIN;
     expect(geminiCliConfigured(), "test phải cô lập khỏi Antigravity/Gemini CLI thật của máy chạy").toBe(false);
     await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, defaultGeminiCli))
       .rejects.toBeInstanceOf(RouteUnavailableError);
