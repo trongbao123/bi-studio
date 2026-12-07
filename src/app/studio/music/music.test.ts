@@ -172,4 +172,13 @@ describe("trang /studio/music (AC-4)", () => {
     expect(html).not.toContain("evil.test");
     expect(html).toContain("Không nghe thử được");
   });
+
+  it("MINOR 3: bài có url null (ghi tay hỏng) không làm trang ném, hiện chữ báo thay trình nghe", async () => {
+    mocks.readMusicLibrary.mockImplementation(async (channel: string) =>
+      channel === "chuyen-doi" ? [{ ...track({ id: "n" }), url: null as unknown as string }] : [],
+    );
+    const html = renderToStaticMarkup(await MusicLibraryPage());
+    expect(html).not.toContain("<audio");
+    expect(html).toContain("Không nghe thử được");
+  });
 });

@@ -65,6 +65,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import {
   addPendingTracks,
   decideMusicTrack,
+  isPlayableMusicUrl,
   MUSIC_MOODS,
   MUSIC_PROMPTS,
   MUSIC_TRACK_CAPS,
@@ -293,5 +294,20 @@ describe("decideMusicTrack (AC-4; case 3, 4)", () => {
     expect(fake.writes).toHaveLength(2);
     const ids = fake.writes.map((write) => render((write.value as { merge: unknown }).merge).params.filter((param) => param === "a" || param === "b"));
     expect(ids).toEqual([["a"], ["b"]]);
+  });
+});
+
+describe("isPlayableMusicUrl — dữ liệu DB hỏng không làm trang lỗi (MINOR 3)", () => {
+  it("URL github.com là phát được", () => {
+    expect(isPlayableMusicUrl("https://github.com/o/r/releases/download/music-library/a.mp3")).toBe(true);
+  });
+
+  it.each([null, undefined, 42, {}, [], ""])("giá trị %j không phải chuỗi URL thì không ném và không phát", (value) => {
+    expect(() => isPlayableMusicUrl(value as unknown as string)).not.toThrow();
+    expect(isPlayableMusicUrl(value as unknown as string)).toBe(false);
+  });
+
+  it("URL ngoài github.com không phát", () => {
+    expect(isPlayableMusicUrl("https://evil.test/a.mp3")).toBe(false);
   });
 });
