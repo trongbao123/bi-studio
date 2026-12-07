@@ -1,30 +1,49 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { storedAssets, assetWrites } = vi.hoisted(() => ({ storedAssets: { current: {} as Record<string, number> }, assetWrites: [] as unknown[] }));
+const { storedAssets, assetWrites } = vi.hoisted(() => ({ storedAssets: { current: {} as Record<string, number> }, assetWrites: [] as { assets?: unknown }[] }));
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: () => ({ where: async () => [{ assets: storedAssets.current }] }) }),
-    update: () => ({ set: (value: unknown) => ({ where: async () => void assetWrites.push(value) }) }),
+    update: () => ({ set: (value: { assets?: unknown }) => ({ where: async () => void assetWrites.push(value) }) }),
   }),
 }));
 
-import { savePlanCache } from "./release";
+import { packPlanCache, savePlanCache } from "./release";
 
 const RELEASE_ID = 900;
 const VIDEO_ID = 7;
-const staleAssets = { "long-img-0.jpg": 11, "long-img-1.jpg": 12, "long-seg-0.mp4": 13, "plan-cache.tar": 14, "long.mp4": 15, "tts-cache.tar": 16 };
+const PLAN_TAR_ASSET_ID = 14;
+const NEW_TAG = "director-v2-new";
+const OLD_TAG = "director-v1-old";
+const staleAssets = { "long-img-0.jpg": 11, "long-img-1.jpg": 12, "long-seg-0.mp4": 13, "plan-cache.tar": PLAN_TAR_ASSET_ID, "long.mp4": 15, "tts-cache.tar": 16 };
 
 let dir: string;
 let calls: string[];
+/** Gói kế hoạch đang nằm trên release giả (null = release chưa có gói). */
+let remoteTar: Buffer | null;
 
-/** fetch giả của GitHub: ghi lại "METHOD đường-dẫn" theo thứ tự gọi; `failDelete` làm lệnh xoá asset lỗi. */
+/** Dựng `plan-cache.tar` chứa nhãn `tag`, trả nội dung byte như release trả về khi tải asset. */
+async function tarWithTag(tag: string): Promise<Buffer> {
+  const sandbox = await mkdtemp(path.join(os.tmpdir(), "release-remote-"));
+  await mkdir(sandbox, { recursive: true });
+  await writeFile(path.join(sandbox, "long-plan.tag"), tag);
+  const tar = await packPlanCache(sandbox);
+  const bytes = await readFile(tar!);
+  await rm(sandbox, { recursive: true, force: true });
+  return bytes;
+}
+
+/** fetch giả của GitHub: ghi "METHOD đường-dẫn" theo thứ tự gọi; `failDelete` làm lệnh xoá asset lỗi 500. */
 function stubGithub(failDelete = false) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    calls.push(`${init.method} ${new URL(url).pathname}${new URL(url).search}`);
-    if (init.method === "DELETE") return new Response(null, { status: failDelete ? 500 : 204 });
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${new URL(url).pathname}${new URL(url).search}`);
+    if (method === "DELETE") return new Response(null, { status: failDelete ? 500 : 204 });
+    if (method === "GET") return remoteTar ? new Response(new Uint8Array(remoteTar), { status: 200 }) : new Response(null, { status: 404 });
     return new Response(JSON.stringify({ id: 99 }), { status: 201 });
   }));
 }
@@ -33,8 +52,9 @@ beforeEach(async () => {
   calls = [];
   assetWrites.length = 0;
   storedAssets.current = { ...staleAssets };
+  remoteTar = await tarWithTag(OLD_TAG);
   dir = await mkdtemp(path.join(os.tmpdir(), "release-plan-"));
-  await writeFile(path.join(dir, "long-plan.tag"), "director-v2-new");
+  await writeFile(path.join(dir, "long-plan.tag"), NEW_TAG);
   vi.stubEnv("GITHUB_ACTIONS", "true");
   vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
   vi.stubEnv("GH_TOKEN", "fixture-token");
@@ -47,35 +67,59 @@ afterEach(async () => {
 
 const deletedAssetIds = () => calls.filter((c) => c.startsWith("DELETE")).map((c) => Number(c.split("/").at(-1)));
 const uploadIndex = () => calls.findIndex((c) => c.startsWith("POST") && c.includes("name=plan-cache.tar"));
+const firstStaleDeleteIndex = () => calls.findIndex((c) => c.startsWith("DELETE") && !c.endsWith(`/${PLAN_TAR_ASSET_ID}`));
+const SQL_DIALECT = new PgDialect();
 
-describe("savePlanCache — release giữ ảnh cũ khi kế hoạch đổi (VIEW-ENGINE-2 review major 1)", () => {
-  it("kế hoạch đổi thật: xoá ảnh/đoạn của kế hoạch cũ trên release TRƯỚC khi đẩy nhãn mới", async () => {
+describe("savePlanCache — release giữ ảnh của kế hoạch cũ (VIEW-ENGINE-2 review vòng 1+2)", () => {
+  it("nhãn trên release KHÁC nhãn local: xoá ảnh/đoạn cũ TRƯỚC khi đẩy nhãn mới, không xoá long.mp4/tts-cache.tar", async () => {
     stubGithub();
-    await savePlanCache(VIDEO_ID, RELEASE_ID, dir, { planChanged: true });
-    const deleteAt = calls.findIndex((c) => c.startsWith("DELETE"));
-    expect(deleteAt).toBeGreaterThanOrEqual(0);
-    expect(uploadIndex()).toBeGreaterThan(deleteAt);
+    await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
+    expect(firstStaleDeleteIndex()).toBeGreaterThanOrEqual(0);
+    expect(uploadIndex()).toBeGreaterThan(firstStaleDeleteIndex());
     expect(deletedAssetIds()).toEqual(expect.arrayContaining([11, 12, 13]));
-  });
-
-  it("không xoá video đã đăng (long.mp4), giọng (tts-cache.tar); gói kế hoạch cũ do upload thay", async () => {
-    stubGithub();
-    await savePlanCache(VIDEO_ID, RELEASE_ID, dir, { planChanged: true });
     expect(deletedAssetIds()).not.toContain(15);
     expect(deletedAssetIds()).not.toContain(16);
-    expect(assetWrites[0]).toEqual({ assets: { "plan-cache.tar": 14, "long.mp4": 15, "tts-cache.tar": 16 } });
   });
 
-  it("xoá asset lỗi → không đẩy nhãn mới lên release (ảnh cũ + nhãn mới sẽ khớp nhầm)", async () => {
+  it("xoá asset lỗi → không đẩy nhãn mới (release giữ nhãn cũ ⇒ lần khôi phục sau xoá ảnh local như hành vi cũ)", async () => {
     stubGithub(true);
-    await expect(savePlanCache(VIDEO_ID, RELEASE_ID, dir, { planChanged: true })).rejects.toThrow();
+    await expect(savePlanCache(VIDEO_ID, RELEASE_ID, dir)).rejects.toThrow();
     expect(uploadIndex()).toBe(-1);
   });
 
-  it("kế hoạch không đổi: chỉ đẩy gói kế hoạch, không đụng ảnh trên release", async () => {
+  it("hai lượt: lượt 1 xoá lỗi (500), lượt 2 còn cache cùng nhãn local → lượt 2 vẫn dọn rồi mới đẩy nhãn", async () => {
+    stubGithub(true);
+    await expect(savePlanCache(VIDEO_ID, RELEASE_ID, dir)).rejects.toThrow();
+    calls.length = 0;
+    stubGithub(false);
+    await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
+    expect(deletedAssetIds()).toEqual(expect.arrayContaining([11, 12, 13]));
+    expect(uploadIndex()).toBeGreaterThan(firstStaleDeleteIndex());
+  });
+
+  it("release chưa có gói kế hoạch nhưng đang có ảnh long-img-* → dọn rồi mới đẩy nhãn", async () => {
+    remoteTar = null;
+    storedAssets.current = { "long-img-0.jpg": 11, "long.mp4": 15 };
     stubGithub();
-    await savePlanCache(VIDEO_ID, RELEASE_ID, dir, { planChanged: false });
-    expect(deletedAssetIds()).toEqual([14]);
+    await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
+    expect(deletedAssetIds()).toEqual([11]);
+    expect(uploadIndex()).toBeGreaterThan(firstStaleDeleteIndex());
+  });
+
+  it("nhãn trên release TRÙNG nhãn local: chỉ thay gói kế hoạch, không đụng ảnh", async () => {
+    remoteTar = await tarWithTag(NEW_TAG);
+    stubGithub();
+    await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
+    expect(deletedAssetIds()).toEqual([PLAN_TAR_ASSET_ID]);
     expect(uploadIndex()).toBeGreaterThanOrEqual(0);
+  });
+
+  it("gỡ khoá khỏi videos.assets bằng SQL nguyên tử (không ghi đè cả bản đã đọc)", async () => {
+    stubGithub();
+    await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
+    const removal = SQL_DIALECT.sqlToQuery(assetWrites[0].assets as Parameters<PgDialect["sqlToQuery"]>[0]);
+    expect(removal.sql).toContain("- ARRAY[");
+    expect(removal.params).toEqual(expect.arrayContaining(["long-img-0.jpg", "long-img-1.jpg", "long-seg-0.mp4"]));
+    expect(removal.params).not.toContain("long.mp4");
   });
 });
