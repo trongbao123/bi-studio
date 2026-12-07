@@ -160,7 +160,8 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
   });
 
   it.each([599, 600, 601])("biên 600 giây (%i s): ảnh 120–600 giây ≤ 25 giây, phần dư quá ngắn nuốt vào nhịp dày", (seconds) => {
-    const scenes = plan({ seconds, scenes: 8, version: 2 });
+    // Trần 80: phép thử này kiểm biên nhịp, không kiểm việc gộp khi video 10 phút chỉ có trần ~29 ảnh.
+    const scenes = plan({ seconds, scenes: 8, version: 2, maxImages: 80 });
     for (const sc of scenes) {
       expect(sc.end - sc.start).toBeGreaterThanOrEqual(10);
       if (sc.end <= LIFE_PACING[2][0].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
