@@ -2,7 +2,7 @@
 
 - review_version: 2
 - branch: feat-MUSIC-AI
-- commit_reviewed: f489678130bac679a5ca0e219bfe51e20b241e54
+- commit_reviewed: fb4f6d64141a11bfc26b199fbfbc5c0dcea94d35
 - created_at: 2026-12-07T17:25:10Z
 - reviewer: dk-reviewer (Claude, review đối kháng — không phải tác giả commit)
 
@@ -144,6 +144,43 @@ Finding mới (re-check vòng 3):
 - [minor] pipeline/music-generate.ts:180 — nhánh phase "timeout": deleteTimedOutKernel chạy TRƯỚC collectKernelWavs, mà kernel đang chạy chưa có output và kernel đã xoá thì kernelOutput trả lỗi → luôn 0 bài, comment "phần kernel đã kịp ghi vẫn được lấy" sai sự thật. Không gây mất dữ liệu (Kaggle tự dừng kernel ở 40 phút trước hạn chờ 57 phút, nên nhánh này hiếm). Đề xuất: sửa comment cho đúng, hoặc bỏ lấy output ở nhánh timeout — status: open
 
 Kết luận re-check vòng 3: 3 minor vòng 2 đã sửa, có test. Không còn blocker/major. Ghi nhận: daily giờ có thể chờ nhạc tối đa ~57 phút trước chainNextRun (chặn trên, trong ngân sách job 355 phút). Live: SQL thư viện 9/9 × 3 (Postgres thật). NOT RUN: kernel ACE-Step — 3 lần đẩy thật (mts-music-run-mxdml6na 15,4', mxdn5t8a 40,7', mxdp4r4i 15,6') đều kẹt `queued`, Kaggle không cấp GPU dù quota còn, nên chưa có bằng chứng sinh nhạc thật; <audio> phát asset Release thật cũng chưa chạy. Tính năng sau cờ AI_MUSIC (mặc định tắt) — bắt buộc có một lượt kernel chạy xong trước khi bật cờ.
+
+## Re-check 2026-12-07T20:37:58Z (f489678130bac679a5ca0e219bfe51e20b241e54..fb4f6d64141a11bfc26b199fbfbc5c0dcea94d35)
+
+File đổi:
+- pipeline/crew/analyst-job.test.ts
+- pipeline/crew/analyst-job.ts
+- pipeline/render-liveness.test.ts
+- pipeline/render-liveness.ts
+- src/app/studio/analytics/analyst-report.test.ts
+- src/app/studio/analytics/analyst-report.ts
+- src/app/studio/shell.test.ts
+- src/lib/ai/gemini-video.test.ts
+- src/lib/crew/analyst.test.ts
+- src/lib/crew/analyst.ts
+- src/lib/story/editor.ts
+- src/lib/story/paragraphs.ts
+
+Đã soát:
+
+<!-- reviewer điền mỗi file code ở trên một dòng: - reviewed: <path> — <kết luận>; verify.sh FAIL nếu thiếu file -->
+- reviewed: pipeline/crew/analyst-job.test.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: pipeline/crew/analyst-job.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: pipeline/render-liveness.test.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: pipeline/render-liveness.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/app/studio/analytics/analyst-report.test.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/app/studio/analytics/analyst-report.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/app/studio/shell.test.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/lib/crew/analyst.test.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/lib/crew/analyst.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/lib/story/editor.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/lib/story/paragraphs.ts — git diff main 51f05a3 rỗng (y hệt main, đến từ ANALYST-LEARN d70a5d5 đã được reviewer khác approved); không có thay đổi của MUSIC-AI
+- reviewed: src/lib/ai/gemini-video.test.ts — bản gộp khác main đúng phần của MUSIC-AI (import geminiCliConfigured + assert cô lập); giữ đủ assert hai bên (main: delete MATON_AGY_BIN; nhánh: expect(geminiCliConfigured()).toBe(false)); có lặp `delete process.env.MATON_AGY_BIN` hai lần (dòng 108 và 112) kèm comment thừa — vô hại, minor cosmetic; vitest xanh
+
+Finding mới (re-check sau merge):
+- [minor] src/lib/ai/gemini-video.test.ts:112 — merge để lại dòng `delete process.env.MATON_AGY_BIN` thứ hai (đã có ở dòng 108 từ main) cùng comment giải thích; không đổi hành vi, chỉ thừa. Đề xuất: bỏ dòng 111-112 và giữ assert cô lập — status: open
+
+Kết luận re-check sau merge: 11/12 file y hệt main; file gộp không mất assert nào. Chạy `pnpm exec vitest run src/lib/ai/gemini-video.test.ts pipeline/music-generate.test.ts src/app/studio/music pipeline/music-tracks.test.ts src/lib/music-library.test.ts` → 5 file, 141 test xanh. main là tổ tiên của HEAD (fast-forward được). Phần nhạc không bị merge làm hỏng. Live không đổi so với vòng 3 (kernel ACE-Step NOT RUN vì Kaggle không cấp GPU; tính năng sau cờ AI_MUSIC).
 
 ## Verdict
 
