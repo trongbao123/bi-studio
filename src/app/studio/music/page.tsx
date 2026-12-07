@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { channelName } from "@/lib/channel-filter";
 import { MUSIC_MOODS, MUSIC_TRACK_CAPS, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
 import { DecideForm } from "./decide-form";
@@ -68,6 +69,9 @@ function ChannelSection({ channel, tracks }: ChannelLibrary) {
 
 /** Chủ kênh nghe duyệt nhạc AI một lần cho mỗi mood; bài đã duyệt vào thư viện dùng lại cho mọi video. */
 export default async function MusicLibraryPage() {
+  // cacheComponents prerender mọi route lúc build: phải dừng prerender trước khi đọc DB, không thì `next build` chạy truy vấn
+  // (và chết khi thiếu DATABASE_URL). Suspense do studio/loading.tsx bao sẵn — cùng lối studio/lessons/page.tsx.
+  await connection();
   const libraries: ChannelLibrary[] = await Promise.all(
     Object.keys(MUSIC_MOODS).map(async (channel) => ({ channel, tracks: await readMusicLibrary(channel) })),
   );
