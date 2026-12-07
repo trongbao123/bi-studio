@@ -22,11 +22,17 @@ describe("stillDeadAtWrite — nhánh run đã kết thúc kiểm lại lúc ghi
   const scannedAt = new Date("2026-12-07T12:00:00Z");
   const now = new Date("2026-12-07T13:00:00Z");
 
+  it("so updated_at ở độ chính xác mili giây — cột có micro giây (now() của SQL) vẫn khớp mốc lúc quét đọc về qua JS Date", () => {
+    const candidate = { id: 7, history: false, runUrl: "https://github.com/example/studio/actions/runs/1", runTerminated: true, updatedAt: scannedAt };
+    const query = new PgDialect().sqlToQuery(stillDeadAtWrite(candidate, now)!);
+    expect(query.sql).not.toMatch(/"videos"\."updated_at" <= /);
+  });
+
   it("điều kiện ghi có cả run_url lẫn updated_at không mới hơn mốc lúc quét — video vừa được claim lại không bị requeue", () => {
     const candidate = { id: 7, history: true, runUrl: "https://github.com/example/studio/actions/runs/1", runTerminated: true, updatedAt: scannedAt };
     const query = new PgDialect().sqlToQuery(stillDeadAtWrite(candidate, now)!);
     expect(query.sql).toMatch(/"run_url" = /);
-    expect(query.sql).toMatch(/"updated_at" <= /);
+    expect(query.sql).toContain(`date_trunc('milliseconds', "videos"."updated_at") <= `);
     expect(query.params).toContain(candidate.runUrl);
     expect(query.params).toContain(scannedAt.toISOString());
   });
