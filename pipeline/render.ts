@@ -1520,6 +1520,9 @@ ${pass.runUrl ?? ""}
 
 export type RenderAdmission = { waitIfPaused?: boolean };
 
+/** Kết quả `renderVideo` khi hoãn claim vì ngân sách tiến trình đã cạn: video giữ `queued`, chưa dựng gì. */
+export const LIFE_CLAIM_DEFERRED = "deferred";
+
 export async function renderVideo(videoId: number, admission: RenderAdmission = {}) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
@@ -1540,7 +1543,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
-    return;
+    return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
   // Giữ chỗ nguyên tử: job render.yml và job daily có thể cùng nhặt 1 video → chỉ một job được render (tránh đăng trùng YouTube).

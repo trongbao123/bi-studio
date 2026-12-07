@@ -31,7 +31,7 @@ import { requeueStuck } from "./render-liveness";
 
 export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liveness";
 import { countRenderJobsInFlight, markRenderDispatched, notDispatchedRecently, renderDoneStepsSql, renderJobsToStart, renderOrDispatch } from "./render-dispatch";
-import { renderVideo } from "./render";
+import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 import { warmSfxRelease } from "./sfx-release";
 
@@ -155,6 +155,18 @@ export function renderQueueOrder(rows: RenderQueueRow[], _focus: FocusChannel): 
     .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
 }
 
+/**
+ * Đẩy job riêng cho video, không đẩy được thì dựng tại chỗ. "deferred" = renderVideo hoãn claim vì ngân sách (chưa dựng gì)
+ * nên không được tính vào số video đã render của lượt.
+ */
+export async function renderQueuedVideo(videoId: number, renderLocally: typeof renderVideo = renderVideo): Promise<"dispatched" | "rendered" | "deferred"> {
+  let deferred = false;
+  const outcome = await renderOrDispatch(videoId, async (id) => {
+    deferred = (await renderLocally(id)) === LIFE_CLAIM_DEFERRED;
+  });
+  return deferred ? "deferred" : outcome;
+}
+
 async function renderQueue(failures: string[]) {
   if (await automaticAiPaused()) return;
   await requeueStuck();
@@ -177,9 +189,9 @@ async function renderQueue(failures: string[]) {
   await pool(toStart, RENDER_PARALLEL, async (videoId) => {
     if (quota || await automaticAiPaused()) return;
     try {
-      const outcome = await renderOrDispatch(videoId, renderVideo);
+      const outcome = await renderQueuedVideo(videoId);
       if (outcome === "dispatched") await markRenderDispatched(videoId);
-      else run.rendered++;
+      else if (outcome === "rendered") run.rendered++;
     } catch (e) {
       if (e instanceof LifeScenesPendingError) return console.log(`⏱ Video #${videoId}: ${e.message}`);
       if (e instanceof QuotaExhaustedError) {
