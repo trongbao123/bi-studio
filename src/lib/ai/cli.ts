@@ -329,14 +329,11 @@ export class CliProvider implements TextProvider {
       }
       if (!out.text) throw classify(this.kind, "trả về rỗng");
       if (this.kind === "codex") await recordCodexLimits(cmd.env);
-      if (this.kind === "codex" && this.persist) {
-        const fresh = await readFile(path.join(home, ".codex", "auth.json"), "utf8").catch(() => "");
-        if (fresh && fresh.trim() !== this.cred.trim()) await this.persist(fresh).catch((e) => console.warn("Không lưu được token Codex mới:", e));
-      }
       this.lastModel = `${out.model ?? (this.model || this.kind)} (gói)`;
       void recordUsage(this.lastModel, false);
       return out.text;
     } finally {
+      if (this.kind === "codex") await persistCodexAuth(home, this.cred, this.persist);
       await rm(home, { recursive: true, force: true }).catch(() => {});
     }
   }
@@ -410,6 +407,17 @@ function runUntilImage(cmd: Command, cwd: string, imageDir: string): Promise<{ s
  * Vẽ 1 ảnh bằng công cụ vẽ của Codex, đăng nhập gói ChatGPT Plus (không tốn credit API).
  * Sandbox read-only: Codex chỉ gọi công cụ vẽ, ảnh tự lưu vào CODEX_HOME → mình tự lấy file.
  */
+/**
+ * Codex xoay vòng refresh token: lần làm mới đầu đã đốt token cũ. Token mới phải được lưu DÙ lệnh sau đó lỗi
+ * (hết lượt vẽ, timeout…) — trước đây chỉ lưu khi thành công nên lỗi một lần là phiên chết ("refresh token
+ * was already used"). Gọi trong `finally`, trước khi xoá thư mục tạm.
+ */
+async function persistCodexAuth(home: string, cred: string, persist?: (cred: string) => Promise<void>) {
+  if (!persist) return;
+  const fresh = await readFile(path.join(home, ".codex", "auth.json"), "utf8").catch(() => "");
+  if (fresh && fresh.trim() !== cred.trim()) await persist(fresh).catch((e) => console.warn("Không lưu được token Codex mới:", e));
+}
+
 export async function codexImage(
   cred: string,
   prompt: string,
@@ -440,12 +448,9 @@ export async function codexImage(
     const img = await newestImage(path.join(home, ".codex", "generated_images"));
     if (!img) throw classify("codex", `${res.stderr}\n${res.stdout}`.trim().slice(-600) || "Codex không vẽ ra ảnh.");
     await recordCodexLimits(cmd.env);
-    if (persist) {
-      const fresh = await readFile(path.join(home, ".codex", "auth.json"), "utf8").catch(() => "");
-      if (fresh && fresh.trim() !== cred.trim()) await persist(fresh).catch((e) => console.warn("Không lưu được token Codex mới:", e));
-    }
     return await readFile(img);
   } finally {
+    await persistCodexAuth(home, cred, persist);
     await rm(home, { recursive: true, force: true }).catch(() => {});
   }
 }
