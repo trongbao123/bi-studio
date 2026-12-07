@@ -28,3 +28,6 @@
 {"at": "2026-12-07T19:48:34Z", "event": "tier-floor-override", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "floor": "large", "vars": "DEVKIT_BASE_REF"}
 {"at": "2026-12-07T19:50:58Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "root-cause"}
 {"at": "2026-12-07T19:52:20Z", "event": "agent-dispatch", "task": "neon-auto-merge", "agent": "unknown", "model": "", "subagent": "devkit-core:dk-debugger"}
+{"at": "2026-12-07T20:01:46Z", "event": "split-warn", "task": "MUSIC-AI", "agent": "unknown", "model": "", "lines": 2248, "files": 32, "limit": 800}
+{"at": "2026-12-07T20:01:46Z", "event": "tier-floor-override", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "floor": "large", "vars": "DEVKIT_BASE_REF"}
+{"at": "2026-12-07T20:04:32Z", "event": "verify-fail", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large", "gate": "review"}
