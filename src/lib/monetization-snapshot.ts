@@ -8,19 +8,36 @@ import { appSettings } from "@/db/schema";
 import { channelOptions } from "./channel-filter";
 import { MONETIZATION_GOAL_HOURS, monetizationProgress, type MonetizationProgress } from "./monetization";
 import { channelWatchMinutes } from "./youtube-analytics";
+import { channelSubscribers } from "./youtube-stats";
 import { needsReconnect, YoutubeAuthError } from "./youtube";
 
 export const MONETIZATION_SNAPSHOT_KEY = "yt_monetization_snapshot";
 const WATCH_HOURS_WINDOW_DAYS = 365;
 
 /** `error` luôn tiếng Việt gọn, KHÔNG lộ chuỗi kỹ thuật gốc (vd "YouTube API 500 …", "Thiếu SECRETS_KEY"). */
-export type ChannelMonetization = { progress: MonetizationProgress | null; reconnect: boolean; error: string | null };
+export type ChannelMonetization = { progress: MonetizationProgress | null; reconnect: boolean; error: string | null; subscribers?: number | null };
+
+/** Mốc sub của YouTube Partner Program (đi kèm 4.000 giờ xem). */
+export const MONETIZATION_GOAL_SUBS = 1000;
 export type MonetizationSnapshot = { at: number | null; channels: Record<string, ChannelMonetization> };
 
 /** Đọc tiến độ giờ xem 12 tháng đã đồng bộ sẵn (ghi bởi `syncMonetizationSnapshot` trong cron) — không gọi YouTube. */
 export async function readMonetizationSnapshot(): Promise<MonetizationSnapshot> {
   const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, MONETIZATION_SNAPSHOT_KEY));
   return (row?.value as MonetizationSnapshot | undefined) ?? { at: null, channels: {} };
+}
+
+/**
+ * Snapshot cũ (trước khi có số sub) thiếu trường `subscribers` → đọc bù 1 lần và ghi lại, để thanh trên
+ * không phải chờ tới lượt cron hôm sau. Đã có (kể cả null) thì không gọi YouTube.
+ */
+export async function withSubscribers(snapshot: MonetizationSnapshot): Promise<MonetizationSnapshot> {
+  const missing = Object.entries(snapshot.channels).filter(([, entry]) => entry.subscribers === undefined);
+  if (!missing.length) return snapshot;
+  const filled = await Promise.all(missing.map(async ([key, entry]) => [key, { ...entry, subscribers: await channelSubscribers(key).catch(() => null) }] as const));
+  const next = { ...snapshot, channels: { ...snapshot.channels, ...Object.fromEntries(filled) } };
+  await save(next).catch(() => undefined);
+  return next;
 }
 
 async function save(snapshot: MonetizationSnapshot) {
@@ -53,11 +70,14 @@ async function readChannel(channel: string): Promise<ChannelMonetization & { log
 export async function syncMonetizationSnapshot(): Promise<string> {
   try {
     const channels = await channelOptions(["lich-su", "chuyen-doi"]);
-    const results = await Promise.all(channels.map(async ({ key }) => ({ key, ...(await readChannel(key)) })));
+    const results = await Promise.all(channels.map(async ({ key }) => ({
+      key, ...(await readChannel(key)),
+      subscribers: await channelSubscribers(key).catch((error) => { console.warn(`số sub · kênh "${key}" lỗi:`, error instanceof Error ? error.message : error); return null; }),
+    })));
     for (const { key, logReason } of results) {
       if (logReason) console.warn(`mốc kiếm tiền · kênh "${key}" lỗi: ${logReason}`);
     }
-    const entries = results.map(({ key, progress, reconnect, error }) => [key, { progress, reconnect, error }] as const);
+    const entries = results.map(({ key, progress, reconnect, error, subscribers }) => [key, { progress, reconnect, error, subscribers }] as const);
     await save({ at: Date.now(), channels: Object.fromEntries(entries) });
     const failed = results.filter((r) => r.logReason).length;
     return `mốc kiếm tiền: đã cập nhật ${channels.length} kênh${failed ? ` (${failed} kênh lỗi — xem log phía trên)` : ""}`;

@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye } from "lucide-react";
+import { Eye, Hourglass, Users } from "lucide-react";
 import Link from "next/link";
 import { AnimatedCount } from "@/components/animated-count";
 import { BrandIcon } from "@/components/brand-icons";
@@ -13,7 +13,11 @@ import type { ChannelStat, LiveStatus } from "@/lib/live/types";
 
 const KAGGLE_STAGE_TEXT: Record<I2vStage, string> = { upload: "đang đẩy ảnh", queued: "chờ GPU", running: "đang tạo clip", download: "đang tạo clip", done: "xong" };
 
+/** Một kênh trên thanh trên: giờ xem 12 tháng / 4.000 và sub / 1.000 (mốc YouTube Partner). */
+export type MoneyChip = { name: string; hours: number | null; goalHours: number; subs: number | null; goalSubs: number; at: number | null };
+
 type Props = {
+  money?: MoneyChip[];
   /** Trạng thái server render lần đầu; SSE tới thì thay bằng bản mới. */
   initial: LiveStatus;
   initialChannelStat: ChannelStat | null;
@@ -26,7 +30,7 @@ type Props = {
 };
 
 /** Phần tương tác của thanh trên cùng: video đang render, đèn AI, tổng view kênh — cập nhật realtime qua SSE. */
-export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl, showViews = true, showChannel = true }: Props) {
+export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl, showViews = true, showChannel = true, money = [] }: Props) {
   const live = useLive();
   const s = live.status ?? initial;
   const channelStat = live.stats?.channel ?? initialChannelStat;
@@ -80,6 +84,11 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
           </Link>
         )}
       </div>
+      {money.length > 0 && (
+        <Link href="/#monetization" aria-label="Tiến độ kiếm tiền" className="hidden shrink-0 items-center gap-0.5 rounded-xl border border-border bg-white/[.03] px-1 py-1 text-xs hover:border-accent/40 lg:flex">
+          {money.map((m) => <MoneyPill key={m.name} chip={m} compact={money.length > 1} />)}
+        </Link>
+      )}
       <Link href="/usage" aria-label="Xem hạn mức AI" className="hidden shrink-0 items-center gap-0.5 rounded-xl border border-border bg-white/[.03] px-1 py-1 hover:border-accent/40 lg:flex">
         {lamps.map((l) => (
           <span
@@ -115,5 +124,28 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
       </a>
       )}
     </div>
+  );
+}
+
+const fmt = (n: number) => Math.round(n).toLocaleString("vi-VN");
+const short = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}k`.replace(".", ",") : String(Math.round(n)));
+
+/** Gọn: "497h · 12 sub" + vạch tiến độ giờ xem; mốc và giờ cập nhật nằm ở tooltip. */
+function MoneyPill({ chip, compact }: { chip: MoneyChip; compact: boolean }) {
+  const { name, hours, goalHours, subs, goalSubs, at } = chip;
+  const when = at ? new Date(at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "chưa đồng bộ";
+  const title = `${name} · giờ xem 12 tháng ${hours != null ? fmt(hours) : "?"}/${fmt(goalHours)} · sub ${subs != null ? fmt(subs) : "?"}/${fmt(goalSubs)} · cập nhật ${when}`;
+  const hourPct = hours != null ? Math.min(100, (hours / goalHours) * 100) : 0;
+  return (
+    <span title={title} className="relative flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 tabular-nums">
+      {compact && <span className="hidden max-w-24 truncate text-muted 2xl:inline">{name}</span>}
+      <Hourglass size={12} className="shrink-0 text-gold" aria-hidden="true" />
+      <span className="text-foreground">{hours != null ? short(hours) : "—"}<span className="text-muted">h</span></span>
+      <Users size={12} className="shrink-0 text-accent-2" aria-hidden="true" />
+      <span className="text-foreground">{subs != null ? short(subs) : "—"}</span>
+      <span aria-hidden="true" className="absolute inset-x-1.5 -bottom-0.5 h-0.5 overflow-hidden rounded-full bg-white/10">
+        <span className="block h-full rounded-full bg-gradient-to-r from-violet-400 to-cyan-300" style={{ width: `${hourPct}%` }} />
+      </span>
+    </span>
   );
 }

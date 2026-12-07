@@ -9,6 +9,21 @@ import { topStatus } from "@/lib/usage-data";
 import { CHANNEL_URL } from "@/lib/channel";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { channelUrlOf, getYoutubeAuth } from "@/lib/youtube";
+import { MONETIZATION_GOAL_SUBS, readMonetizationSnapshot, withSubscribers } from "@/lib/monetization-snapshot";
+import type { MoneyChip } from "@/components/top-status-live";
+
+/** Tiến độ kiếm tiền từng kênh (snapshot cron ngày) — kênh đang xem, hoặc 2 kênh đang chạy khi xem "Tất cả kênh". */
+async function moneyChips(view: string | null): Promise<MoneyChip[]> {
+  const snapshot = await readMonetizationSnapshot().then(withSubscribers).catch(() => null);
+  if (!snapshot) return [];
+  const keys = view && view !== "main" ? [view] : ["chuyen-doi", "lich-su"];
+  return keys.flatMap((key) => {
+    const entry = snapshot.channels[key];
+    if (!entry) return [];
+    return [{ name: channelName(key), hours: entry.progress?.hours ?? null, goalHours: entry.progress?.goalHours ?? 4000,
+      subs: entry.subscribers ?? null, goalSubs: MONETIZATION_GOAL_SUBS, at: snapshot.at }];
+  });
+}
 
 /**
  * Thanh trên cùng: render lần đầu ở server, sau đó TopStatusLive nhận cập nhật realtime qua SSE (/api/live).
@@ -29,6 +44,7 @@ export async function TopStatus() {
   const { channel, ...status } = s;
   // Đang lọc theo kênh phụ: nút YouTube mở đúng kênh đó.
   const view = await viewChannel();
+  const money = await moneyChips(view);
   if (view && view !== "main") {
     const auth = await getYoutubeAuth(view).catch(() => null);
     return (
@@ -36,11 +52,12 @@ export async function TopStatus() {
         initial={status}
         initialChannelStat={null}
         showViews={false}
+        money={money}
         channel={auth ? channelName(view, auth.channel) : null}
         channelUrl={await channelUrlOf(view)}
       />
     );
   }
   // "Tất cả kênh": kênh gốc (tu tiên) đang ẩn → không hiện nút/lượt xem của nó.
-  return <TopStatusLive initial={status} initialChannelStat={null} showViews={false} showChannel={false} channel={channel} channelUrl={CHANNEL_URL} />;
+  return <TopStatusLive initial={status} initialChannelStat={null} showViews={false} showChannel={false} money={money} channel={channel} channelUrl={CHANNEL_URL} />;
 }

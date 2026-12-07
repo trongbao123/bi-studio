@@ -275,7 +275,7 @@ async function Monetization() {
   const [channels, snapshot] = await Promise.all([channelOptions(["lich-su", "chuyen-doi"]), readMonetizationSnapshot()]);
   if (!channels.length) return null;
   return (
-    <section className="space-y-4" aria-label="Tiến độ kiếm tiền">
+    <section id="monetization" className="scroll-mt-24 space-y-4" aria-label="Tiến độ kiếm tiền">
       <h2 className="flex items-center gap-2 text-base font-semibold"><Gauge size={SECTION_ICON_SIZE} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         {channels.map(({ key, name }) => <MonetizationCard key={key} channel={key} name={name} result={snapshot.channels[key]} />)}

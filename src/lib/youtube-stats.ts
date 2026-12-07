@@ -228,6 +228,13 @@ export async function syncFromYoutube(ids: string[]): Promise<number> {
   }
 }
 
+/** Số sub hiện tại của 1 kênh (null nếu kênh ẩn số sub hoặc chưa kết nối). Gọi 1 lần/ngày trong cron mốc kiếm tiền. */
+export async function channelSubscribers(channel: string): Promise<number | null> {
+  const yt = await getYoutubeAuth(channel);
+  if (!yt) return null;
+  return (await fetchChannelStat(await bearer(yt.refreshToken)))?.subscribers ?? null;
+}
+
 async function fetchChannelStat(auth: string): Promise<ChannelStat | null> {
   const body = await callApi<{ items?: { statistics?: { viewCount?: string; subscriberCount?: string; videoCount?: string; hiddenSubscriberCount?: boolean } }[] }>("channels?part=statistics&mine=true", auth);
   const s = body?.items?.[0]?.statistics;
