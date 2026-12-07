@@ -6,7 +6,7 @@ import { sentences, type Cue } from "@/../pipeline/text";
 import type { TextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { numberSentences, sentenceTimes } from "./storyboard";
-import { LIFE_ART_STYLE, LIFE_LOOK_RULE } from "./life";
+import { LIFE_ART_STYLE, LIFE_IMAGE_SECONDS, LIFE_LOOK_RULE, LIFE_MAX_IMAGES } from "./life";
 
 /** Một ảnh không nên ở lại quá lâu (người xem mỏi mắt) — cảnh dài hơn thì tách thành nhiều góc máy. */
 export const LIFE_SCENE_MAX_SECONDS = 120;
@@ -19,6 +19,21 @@ export const LIFE_SCENE_MIN_SECONDS = 15;
  */
 export const LIFE_OPENING_DENSE_SECONDS = 120;
 export const LIFE_OPENING_IMAGE_SECONDS = 15;
+/** Nhịp v2: khán giả vẫn rơi quanh phút 2–3 → ảnh ≤ 25 giây tới giây 600 (phần sau giãn ra để không tăng tổng số ảnh). */
+export const LIFE_MID_DENSE_SECONDS = 600;
+export const LIFE_MID_IMAGE_SECONDS = 25;
+
+/** Một bậc nhịp: tới giây `until` mỗi ảnh ≤ `imageSeconds` giây. */
+export type PacingTier = { until: number; imageSeconds: number };
+
+/** Bảng nhịp theo phiên bản; thêm phiên bản sau = thêm một dòng (và đổi `LIFE_PACING_LATEST`). */
+export const LIFE_PACING: Record<LifePacingVersion, readonly PacingTier[]> = {
+  1: [{ until: LIFE_OPENING_DENSE_SECONDS, imageSeconds: LIFE_OPENING_IMAGE_SECONDS }],
+  2: [
+    { until: LIFE_OPENING_DENSE_SECONDS, imageSeconds: LIFE_OPENING_IMAGE_SECONDS },
+    { until: LIFE_MID_DENSE_SECONDS, imageSeconds: LIFE_MID_IMAGE_SECONDS },
+  ],
+};
 
 /** Phiên bản nhịp ảnh: video đã dựng theo phiên bản nào thì dựng tiếp theo phiên bản đó (đổi nhịp giữa chừng làm ảnh số i lệch cảnh). */
 export type LifePacingVersion = 1 | 2;
@@ -34,6 +49,26 @@ export function lifePlanTag({ version, editTag }: { version: LifePacingVersion; 
  */
 export function lifePacingVersion({ previousTag, legacyTag, hasImages }: { previousTag: string | null; legacyTag: string; hasImages: boolean }): LifePacingVersion {
   return previousTag === legacyTag && hasImages ? 1 : 2;
+}
+
+/** Số ảnh nhịp dày của một phiên bản (mọi bậc), để trần ảnh không bao giờ thấp hơn mức này. */
+function denseImageCount(version: LifePacingVersion): number {
+  let previousUntil = 0;
+  return LIFE_PACING[version].reduce((total, tier) => {
+    const count = Math.ceil((tier.until - previousUntil) / tier.imageSeconds);
+    previousUntil = tier.until;
+    return total + count;
+  }, 0);
+}
+
+/**
+ * Trần số ảnh của video: v1 giữ `LIFE_MAX_IMAGES`; v2 theo thời lượng (~1 ảnh/`LIFE_IMAGE_SECONDS` giây, như số cảnh đạo diễn nhắm)
+ * nhưng không thấp hơn số ảnh nhịp dày + 1 — video ngắn không bị gộp mất mở đầu, video dài không tăng tổng ảnh.
+ */
+export function lifeImageCap({ seconds, version }: { seconds: number; version: LifePacingVersion }): number {
+  if (version === 1) return LIFE_MAX_IMAGES;
+  const byDuration = Math.round(seconds / LIFE_IMAGE_SECONDS);
+  return Math.min(LIFE_MAX_IMAGES, Math.max(denseImageCount(version) + 1, byDuration));
 }
 
 export const lifeDirectorSchema = z.object({
@@ -102,8 +137,8 @@ export function composeLifePrompt(d: LifeDirection, scene: LifeDirection["scenes
   return [frame, people.length ? `People: ${people.join("; ")}` : "", place ? `Setting: ${place}` : "", LIFE_ART_STYLE].filter(Boolean).join(". ");
 }
 
-/** Đầu vào chia cảnh; `denseOpening` (mặc định bật) = nhịp ảnh dày ở LIFE_OPENING_DENSE_SECONDS đầu. */
-export type LifeScenesInput = { direction: LifeDirection; story: string; cues: Cue[]; seconds: number; maxImages: number; denseOpening?: boolean };
+/** Đầu vào chia cảnh; `denseOpening` (mặc định bật) = nhịp ảnh dày theo bảng `LIFE_PACING[pacingVersion]` (mặc định v1). */
+export type LifeScenesInput = { direction: LifeDirection; story: string; cues: Cue[]; seconds: number; maxImages: number; denseOpening?: boolean; pacingVersion?: LifePacingVersion };
 
 /**
  * Cảnh của đạo diễn → khúc có mốc giây theo giọng đọc + prompt từng ảnh. Cảnh nối liền từ 0 tới hết giọng; cảnh quá ngắn nhập
@@ -111,7 +146,7 @@ export type LifeScenesInput = { direction: LifeDirection; story: string; cues: C
  * mỗi ảnh ≤ ~LIFE_OPENING_IMAGE_SECONDS giây (luân phiên khung); trần `maxImages` (lượt vẽ có hạn, gộp phần sau trước).
  */
 export function lifeScenesFromDirection(o: LifeScenesInput): { scenes: LifeScene[]; prompts: LifeScenePrompt[] } {
-  const { direction: d, story, cues, seconds, maxImages, denseOpening = true } = o;
+  const { direction: d, story, cues, seconds, maxImages, denseOpening = true, pacingVersion = 1 } = o;
   const times = sentenceTimes(cues, seconds);
   const lines = sentences(story);
   const at = (i: number) => times[Math.min(Math.max(0, i), times.length - 1)]?.start ?? 0;
@@ -129,7 +164,7 @@ export function lifeScenesFromDirection(o: LifeScenesInput): { scenes: LifeScene
     const middle = (slot.start + slot.end) / 2;
     return [{ ...slot, end: middle }, { ...slot, start: middle, closeUp: true }];
   });
-  if (denseOpening) slots = slots.flatMap(densifyOpening);
+  if (denseOpening) slots = slots.flatMap((slot) => densifyOpening(slot, LIFE_PACING[pacingVersion]));
   while (slots.length > maxImages) {
     // Gộp cặp liền nhau ngắn nhất (ưu tiên nửa cận cảnh vào nửa chính của cùng cảnh); nhịp dày ở mở đầu chỉ bị gộp khi hết cách khác.
     const loose = (i: number) => !slots[i].dense && !slots[i - 1].dense;
@@ -145,22 +180,50 @@ export function lifeScenesFromDirection(o: LifeScenesInput): { scenes: LifeScene
   };
 }
 
+type PacingRegion = { start: number; end: number; imageSeconds: number };
+
+/** Chia phần dày của khoảng `[slot.start, denseEnd]` theo từng bậc nhịp; vùng ngắn hơn một cảnh tối thiểu nhập vào vùng kề (không để ảnh chớp nhoáng). */
+function pacingRegions({ start, denseEnd, pacing }: { start: number; denseEnd: number; pacing: readonly PacingTier[] }): PacingRegion[] {
+  const regions: PacingRegion[] = [];
+  let tierStart = 0;
+  pacing.forEach((tier, index) => {
+    const isLast = index === pacing.length - 1;
+    const regionStart = Math.max(start, tierStart);
+    const regionEnd = isLast ? denseEnd : Math.min(denseEnd, tier.until);
+    tierStart = tier.until;
+    if (regionEnd - regionStart <= 0) return;
+    const previous = regions.at(-1);
+    if (previous && regionEnd - regionStart < LIFE_SCENE_MIN_SECONDS) previous.end = regionEnd;
+    else regions.push({ start: regionStart, end: regionEnd, imageSeconds: tier.imageSeconds });
+  });
+  const [first, second] = regions;
+  if (first && second && first.end - first.start < LIFE_SCENE_MIN_SECONDS) {
+    second.start = first.start;
+    regions.shift();
+  }
+  return regions;
+}
+
 /**
- * Phần của khoảng nằm trong LIFE_OPENING_DENSE_SECONDS đầu được cắt đều thành các ảnh ≤ ~15 giây (luân phiên shot / closeUp);
- * phần sau mốc giữ nguyên một ảnh như cũ. Khoảng đã ngắn sẵn hoặc nằm ngoài mốc thì không đổi.
+ * Phần của khoảng nằm trong các bậc nhịp `pacing` (mặc định v1: 120 giây đầu) được cắt đều thành các ảnh ≤ imageSeconds của bậc
+ * (luân phiên shot / closeUp); phần sau bậc cuối giữ nguyên một ảnh như cũ. Khoảng đã ngắn sẵn hoặc nằm ngoài mốc thì không đổi.
  */
-export function densifyOpening<T extends { start: number; end: number; closeUp: boolean; dense?: boolean }>(slot: T): T[] {
-  // Phần dư sau mốc ngắn hơn một cảnh tối thiểu thì kéo nhịp dày tới hết khoảng (không để lại ảnh chớp nhoáng).
-  const rest = slot.end - LIFE_OPENING_DENSE_SECONDS;
-  const denseEnd = rest > 0 && rest < LIFE_SCENE_MIN_SECONDS ? slot.end : Math.min(slot.end, LIFE_OPENING_DENSE_SECONDS);
-  const span = denseEnd - slot.start;
-  if (slot.start >= LIFE_OPENING_DENSE_SECONDS || span <= LIFE_OPENING_IMAGE_SECONDS) return [slot];
-  const pieces = Math.ceil(span / LIFE_OPENING_IMAGE_SECONDS);
-  const step = span / pieces;
-  const out: T[] = Array.from({ length: pieces }, (_, k) => ({
+export function densifyOpening<T extends { start: number; end: number; closeUp: boolean; dense?: boolean }>(slot: T, pacing: readonly PacingTier[] = LIFE_PACING[1]): T[] {
+  const lastUntil = pacing.at(-1)!.until;
+  // Phần dư sau mốc cuối ngắn hơn một cảnh tối thiểu thì kéo nhịp dày tới hết khoảng (không để lại ảnh chớp nhoáng).
+  const rest = slot.end - lastUntil;
+  const denseEnd = rest > 0 && rest < LIFE_SCENE_MIN_SECONDS ? slot.end : Math.min(slot.end, lastUntil);
+  const regions = pacingRegions({ start: slot.start, denseEnd, pacing });
+  const [onlyRegion] = regions;
+  if (!onlyRegion || (regions.length === 1 && onlyRegion.end - onlyRegion.start <= onlyRegion.imageSeconds)) return [slot];
+  const pieces = regions.flatMap((region) => {
+    const count = Math.ceil((region.end - region.start) / region.imageSeconds);
+    const step = (region.end - region.start) / count;
+    return Array.from({ length: count }, (_, k) => ({ start: region.start + k * step, end: k === count - 1 ? region.end : region.start + (k + 1) * step }));
+  });
+  const out: T[] = pieces.map((piece, k) => ({
     ...slot,
-    start: slot.start + k * step,
-    end: k === pieces - 1 ? denseEnd : slot.start + (k + 1) * step,
+    ...piece,
     // Khung đầu giữ như đạo diễn chọn; các ảnh kế tiếp đổi khung luân phiên.
     closeUp: (k % 2 === 1) !== slot.closeUp,
     dense: true,

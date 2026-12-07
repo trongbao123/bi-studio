@@ -20,7 +20,7 @@ import { saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
-import { directLifeStory, lifeScenesFromDirection } from "@/lib/story/life-director";
+import { directLifeStory, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
 import { clampLifeThumbText, LIFE_THUMB_STYLE, lifeThumbPrompts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
@@ -343,10 +343,10 @@ async function speakPrefixed(text: string, file: string, voice: string): Promise
  * Kế hoạch cảnh của đạo diễn chuyện đời (cache theo nội dung truyện — chạy lại không gọi AI lại). Lỗi (trừ hết quota) → null để
  * người gọi quay về cách chia đều cũ, không hỏng video.
  */
-async function planLifeScenes(o: { dir: string; tag: string; story: string; characterLook: string; narration: Narration; targetScenes: number; track: Tracker }) {
+async function planLifeScenes(o: { dir: string; tag: string; story: string; characterLook: string; narration: Narration; targetScenes: number; pacingVersion: LifePacingVersion; track: Tracker }) {
   try {
     const direction = await cached(path.join(o.dir, `life-director${o.tag}.json`), () => directLifeStory(textProvider(), o.story, o.characterLook, o.targetScenes));
-    const plan = lifeScenesFromDirection({ direction, story: o.story, cues: o.narration.cues, seconds: o.narration.seconds, maxImages: LIFE_MAX_IMAGES });
+    const plan = lifeScenesFromDirection({ direction, story: o.story, cues: o.narration.cues, seconds: o.narration.seconds, maxImages: lifeImageCap({ seconds: o.narration.seconds, version: o.pacingVersion }), pacingVersion: o.pacingVersion });
     o.track.log("agent", `Đạo diễn AI: ${plan.scenes.length} cảnh theo diễn biến, ${direction.cast.length} nhân vật, ${direction.places.length} bối cảnh cố định`);
     return plan;
   } catch (e) {
@@ -354,6 +354,18 @@ async function planLifeScenes(o: { dir: string; tag: string; story: string; char
     o.track.warn("agent", `Đạo diễn AI lỗi — chia cảnh đều như cũ: ${e instanceof Error ? e.message.slice(0, 200) : e}`);
     return null;
   }
+}
+
+/**
+ * Nhịp ảnh của lượt dựng này: thư mục đã có nhãn kiểu cũ + ảnh vẽ theo nhãn đó thì giữ nhịp cũ (đổi nhịp làm ảnh số i lệch cảnh,
+ * phải vẽ lại); video mới dùng nhịp mới.
+ */
+async function choosePacingVersion(o: { dir: string; editTag: string; log: (msg: string) => void }): Promise<LifePacingVersion> {
+  const previousTag = await readFile(path.join(o.dir, "long-plan.tag"), "utf8").catch(() => null);
+  const hasImages = (await readdir(o.dir).catch(() => [] as string[])).some((f) => /^long-img-\d+\.jpg$/.test(f));
+  const version = lifePacingVersion({ previousTag, legacyTag: lifePlanTag({ version: 1, editTag: o.editTag }), hasImages });
+  if (version === 1) o.log("Giữ nhịp ảnh cũ cho video đang dựng dở");
+  return version;
 }
 
 /**
@@ -1788,11 +1800,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Chuyện đời ít hành động: 1 ảnh ~40s, tối đa 18 ảnh (10 phút ≈ 15 ảnh).
     const n = life ? Math.min(LIFE_MAX_IMAGES, Math.max(6, Math.round(long.seconds / LIFE_IMAGE_SECONDS))) : imageCount(long.seconds, false);
     // Chuyện đời: đạo diễn AI chia cảnh theo diễn biến truyện; lỗi → cách cũ (chia đều theo thời gian + prompt từng lô).
-    const directedPlan = life ? await planLifeScenes({ dir, tag: editTag, story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: n, track }) : null;
+    const pacingVersion = life ? await choosePacingVersion({ dir, editTag, log: (msg) => track.log("agent", msg) }) : 2;
+    const directedPlan = life ? await planLifeScenes({ dir, tag: editTag, story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: n, pacingVersion, track }) : null;
     const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
     track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
     const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
-    await matchImagesToPlan(dir, `${directedPlan ? "director-v1" : "split"}${life ? editTag : ""}`, (msg) => track.log("images", msg));
+    await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
     await savePlanCache(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
     track.tick("agent", "long", `${longScenes.length} prompt cảnh video dài${directedPlan ? " (đạo diễn AI)" : ""}`);
     track.model("agent", textProvider().lastModel);
