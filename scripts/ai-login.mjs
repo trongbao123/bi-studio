@@ -1,21 +1,22 @@
 #!/usr/bin/env node
 // Kết nối gói Claude Pro / ChatGPT Plus / Gemini cho job GitHub Actions — một lệnh, không copy/dán:
 //   node scripts/ai-login.mjs            → Claude + ChatGPT (bỏ qua gói nào lỗi)
-//   node scripts/ai-login.mjs gemini claude → chỉ các gói chỉ định (claude | codex | gemini)
+//   node scripts/ai-login.mjs gemini claude → chỉ các gói chỉ định (claude | codex | codex-text | gemini)
+//   codex = acc Pro (~/.codex, chỉ vẽ ảnh) · codex-text = acc Plus (thư mục riêng ~/.codex-bi-text, việc chữ)
 // Mỗi gói: mở trình duyệt để bạn bấm "Cho phép" → lấy thông tin đăng nhập → lưu thẳng vào GitHub Secrets
 // (gh secret set, mã hoá phía GitHub; không in token ra màn hình) → chạy workflow ai-check gọi thử và báo kết quả.
 // Cần: Node, GitHub CLI (gh) đã đăng nhập. Phiên bản CLI khớp với workflow.
 import { spawn, spawnSync } from "node:child_process";
 import { createDecipheriv, scryptSync } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 
-const REPO = "trongbao123/ma-ton-studio";
-const PKG = { claude: "@anthropic-ai/claude-code@2.1.311", codex: "@openai/codex@0.164.0", gemini: "@google/gemini-cli@0.65.0" };
-const SECRET = { claude: "CLAUDE_CODE_OAUTH_TOKEN", codex: "CODEX_AUTH_JSON", gemini: "GEMINI_OAUTH_CREDS" };
-const NAME = { claude: "Claude Pro", codex: "ChatGPT Plus", gemini: "Gemini" };
+const REPO = "trongbao123/bi-studio";
+const PKG = { claude: "@anthropic-ai/claude-code@2.1.311", codex: "@openai/codex@0.164.0", "codex-text": "@openai/codex@0.164.0", gemini: "@google/gemini-cli@0.65.0" };
+const SECRET = { claude: "CLAUDE_CODE_OAUTH_TOKEN", codex: "CODEX_AUTH_JSON", "codex-text": "CODEX_TEXT_AUTH_JSON", gemini: "GEMINI_OAUTH_CREDS" };
+const NAME = { claude: "Claude Pro", codex: "ChatGPT Pro (chỉ vẽ ảnh)", "codex-text": "ChatGPT Plus (việc chữ)", gemini: "Gemini" };
 const win = process.platform === "win32";
 const picked = process.argv.slice(2).filter((a) => PKG[a]);
 // Gemini CLI: Google đã ngừng cho tài khoản cá nhân (IneligibleTierError UNSUPPORTED_CLIENT) → mặc định chỉ Claude + ChatGPT.
@@ -84,15 +85,22 @@ const step = (t) => console.log(`\n━━━ ${t} ━━━`);
 
 // ── Lấy thông tin đăng nhập từng gói
 
-async function codex() {
-  const file = path.join(process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex"), "auth.json");
+async function codex(home = process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex"), pkg = "codex", plan = "Pro") {
+  const file = path.join(home, "auth.json");
   const has = () => existsSync(file) && JSON.parse(readFileSync(file, "utf8")).tokens?.refresh_token;
   if (!has()) {
-    console.log("Trình duyệt sẽ mở → đăng nhập ChatGPT (tài khoản có gói Plus) → bấm Continue/Allow.");
-    await npx("codex", ["login", "-c", "cli_auth_credentials_store=file"]);
+    console.log(`Trình duyệt sẽ mở → đăng nhập ChatGPT (tài khoản có gói ${plan}) → bấm Continue/Allow.`);
+    await npx(pkg, ["login", "-c", "cli_auth_credentials_store=file"], { env: { CODEX_HOME: home } });
   }
   if (!has()) throw new Error("chưa đăng nhập xong ChatGPT.");
   return readFileSync(file, "utf8");
+}
+
+// Acc Plus (việc chữ) đăng nhập trong thư mục riêng — không đè ~/.codex của acc Pro trên máy.
+async function codexText() {
+  const home = path.join(os.homedir(), ".codex-bi-text");
+  mkdirSync(home, { recursive: true });
+  return codex(home, "codex-text", "Plus");
 }
 
 function geminiCreds() {
@@ -164,8 +172,8 @@ const saved = [];
 for (const kind of kinds) {
   step(`${NAME[kind]}`);
   try {
-    const value = await { codex, gemini, claude }[kind]();
-    saveSecret(kind, value);
+    const credential = await { codex: () => codex(), "codex-text": codexText, gemini, claude }[kind]();
+    saveSecret(kind, credential);
     saved.push(kind);
     console.log(`✅ ${NAME[kind]}: đã lưu vào GitHub Secrets (${SECRET[kind]}).`);
   } catch (e) {

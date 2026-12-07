@@ -62,7 +62,7 @@ beforeEach(() => {
   process.env = { ...savedEnv, ANTHROPIC_API_KEY: "a-key", OPENAI_API_KEY: "b-key" };
   delete process.env.DATABASE_URL;
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  delete process.env.CODEX_AUTH_JSON;
+  delete process.env.CODEX_TEXT_AUTH_JSON;
   delete process.env.GEMINI_OAUTH_CREDS;
   anthropicBehavior = async () => "A";
   openaiBehavior = async () => "B";
@@ -133,7 +133,7 @@ it("route Gemini API cũ dùng AI dự phòng khi chưa đăng nhập CLI, dù c
 
 it("continues the same structured request on Codex when a Claude-only role exhausts its subscription", async () => {
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-token";
-  process.env.CODEX_AUTH_JSON = "test-codex";
+  process.env.CODEX_TEXT_AUTH_JSON = "test-codex";
   const { z } = await import("zod");
   const { textProvider } = await import("./index");
   subscriptionCall.mockReset().mockRejectedValueOnce(new QuotaExhaustedError("limit")).mockResolvedValueOnce({ scene: "continued" });

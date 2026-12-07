@@ -5,7 +5,8 @@ export type SecretKey = { env: string; label: string; group: SecretGroup; help: 
 export const SECRET_KEYS: SecretKey[] = [
   // Gói Pro/Plus qua CLI — không tốn credit API, chạy trong job GitHub Actions. Lấy bằng `node scripts/ai-login.mjs`.
   { env: "CLAUDE_CODE_OAUTH_TOKEN", label: "Claude — gói Pro (không tốn credit)", group: "ai", brand: "claude", help: "Máy bạn: node scripts/ai-login.mjs claude → dán token sk-ant-oat…" },
-  { env: "CODEX_AUTH_JSON", label: "ChatGPT — gói Plus (không tốn credit)", group: "ai", brand: "openai", help: "Máy bạn: node scripts/ai-login.mjs codex → dán (đã copy sẵn)" },
+  { env: "CODEX_AUTH_JSON", label: "ChatGPT — gói Pro (CHỈ vẽ ảnh)", group: "ai", brand: "openai", help: "Máy bạn: node scripts/ai-login.mjs codex (acc Pro) → tự lưu GitHub Secrets" },
+  { env: "CODEX_TEXT_AUTH_JSON", label: "ChatGPT — gói Plus (việc chữ, không tốn credit)", group: "ai", brand: "openai", help: "Máy bạn: node scripts/ai-login.mjs codex-text (acc Plus) → tự lưu GitHub Secrets" },
   { env: "GROK_AUTH_JSON", label: "Grok — gói SuperGrok (vẽ ảnh, không tốn credit)", group: "ai", help: "Máy bạn: python -m grokcli login → dán nội dung ~/.config/grokcli/auth.json" },
   { env: "GOOGLE_CLOUD_PROJECT", label: "Gemini OAuth - Google Cloud project ID", group: "ai", brand: "gemini", help: "Project ID for the Google account used by Gemini CLI, when required." },
   { env: "GEMINI_OAUTH_CREDS", label: "Gemini — gói Google (không tốn credit)", group: "ai", brand: "gemini", help: "Máy bạn: node scripts/ai-login.mjs gemini → dán (đã copy sẵn)" },

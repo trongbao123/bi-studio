@@ -98,7 +98,7 @@ describe("groupVideoErrors", () => {
       'codex (gói) lỗi: refresh token was already used too recently',
     ]);
     expect(groups).toEqual([
-      { id: "ai-auth", label: "Codex hết phiên đăng nhập", fix: "Đăng nhập lại Codex và cập nhật secret CODEX_AUTH_JSON", count: 3 },
+      { id: "ai-auth", label: "Codex hết phiên đăng nhập", fix: "Đăng nhập lại Codex và cập nhật secret CODEX_AUTH_JSON (acc Pro, vẽ ảnh) hoặc CODEX_TEXT_AUTH_JSON (acc Plus, việc chữ)", count: 3 },
       { id: "ffmpeg", label: "Lỗi ghép video (ffmpeg)", fix: "Dựng lại video", count: 1 },
     ]);
   });
