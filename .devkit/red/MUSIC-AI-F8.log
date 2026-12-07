@@ -1,0 +1,46 @@
+task: MUSIC-AI
+sha: 5e35f75a6d9f50699ba5cbb757d74c3260f21472
+cmd: python -m unittest discover -s kaggle/acestep -p test_run.py
+exit: 1
+at: 2026-12-07T18:48:46Z
+---
+            ^^^^^^^^^^^^
+AttributeError: module 'acestep_run' has no attribute 'run_item'
+
+======================================================================
+ERROR: test_missing_file_is_logged_not_silent (test_run.RunItemTest.test_missing_file_is_logged_not_silent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\admin\ma-ton-studio-feat-MUSIC-AI\kaggle\acestep\test_run.py", line 61, in test_missing_file_is_logged_not_silent
+    _, entry, log = self.run_item("nothing")
+                    ~~~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\Users\admin\ma-ton-studio-feat-MUSIC-AI\kaggle\acestep\test_run.py", line 47, in run_item
+    entry = run.run_item(pipe, ITEM, 0)
+            ^^^^^^^^^^^^
+AttributeError: module 'acestep_run' has no attribute 'run_item'
+
+======================================================================
+ERROR: test_ok_writes_music_key_wav_and_logs (test_run.RunItemTest.test_ok_writes_music_key_wav_and_logs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\admin\ma-ton-studio-feat-MUSIC-AI\kaggle\acestep\test_run.py", line 54, in test_ok_writes_music_key_wav_and_logs
+    pipe, entry, log = self.run_item("write")
+                       ~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Users\admin\ma-ton-studio-feat-MUSIC-AI\kaggle\acestep\test_run.py", line 47, in run_item
+    entry = run.run_item(pipe, ITEM, 0)
+            ^^^^^^^^^^^^
+AttributeError: module 'acestep_run' has no attribute 'run_item'
+
+======================================================================
+FAIL: test_package_pinned_to_commit (test_run.RunItemTest.test_package_pinned_to_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\admin\ma-ton-studio-feat-MUSIC-AI\kaggle\acestep\test_run.py", line 51, in test_package_pinned_to_commit
+    self.assertRegex(run.ACESTEP_PACKAGE, r"@[0-9a-f]{40}$")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Regex didn't match: '@[0-9a-f]{40}$' not found in 'git+https://github.com/ace-step/ACE-Step.git'
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.014s
+
+FAILED (failures=1, errors=4)
