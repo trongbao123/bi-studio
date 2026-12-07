@@ -1621,7 +1621,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     if (seo) track.log("agent", `vidIQ: từ khóa ${seo.keywords.slice(0, 5).map((k) => `${k.keyword} (${k.overall})`).join(", ")}`);
     const searchKeywords = seo?.keywords.map((k) => k.keyword) ?? [];
     // Mẫu tiêu đề/thumbnail đang ăn view (quét xu hướng trong 7 ngày) — không có thì SEO như cũ.
-    const trendHints = seoHints(freshInsights(await loadTrends()));
+    const trendHints = seoHints(freshInsights(await loadTrends(s.channel)));
     track.set({ prompts: { meta: clip(metaRequest(s, c, seo?.text, trendHints)) } });
     const m = await cached(path.join(dir, `meta-v2${tag}.json`), () => videoMeta(s, c, seo?.text, trendHints));
     track.model("agent", textProvider().lastModel);
@@ -2079,7 +2079,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // vidiq-stats = lấy ngay số thật từ vidIQ (CTR, lượt xem, % xem) như cron Vercel, bỏ qua hạn 3 ngày.
     if (arg === "vidiq-stats") return import("@/lib/vidiq-stats").then((x) => x.syncVidiqStats(Date.now(), true)).then(console.log);
     if (arg.startsWith("thumbs:")) return import("./rethumb").then((x) => x.rethumb(Number(arg.slice(7))));
-    if (arg === "trends") return import("./trends").then((x) => x.scanTrends());
+    if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));

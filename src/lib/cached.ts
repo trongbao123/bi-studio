@@ -9,11 +9,11 @@ import { usageByDay } from "./usage-data";
  * Bản cache (Next "use cache") của dữ liệu ít đổi. Chỉ dùng trong trang / route của Next — pipeline (tsx) gọi thẳng hàm gốc.
  * Kết quả quét xu hướng do job GitHub Actions ghi thẳng DB nên không có hook để xoá cache → hết hạn theo thời gian (5 phút).
  */
-export async function cachedTrends() {
+export async function cachedTrends(channel?: string | null) {
   "use cache";
   cacheLife({ stale: 60, revalidate: 300, expire: 3600 });
   cacheTag(TRENDS_TAG);
-  return loadTrends();
+  return loadTrends(channel);
 }
 
 /** Danh sách truyện + số chương: đổi khi duyệt / viết / tạo truyện (server action gọi updateTag(SERIES_TAG)). */

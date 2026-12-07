@@ -4,39 +4,57 @@ import { Suspense, type ReactNode } from "react";
 import { scanTrendsAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { cachedTrends } from "@/lib/cached";
-import type { TrendVideo } from "@/lib/trends";
+import Link from "next/link";
+import { isTrendChannel, TREND_CHANNELS, type TrendChannel, type TrendVideo } from "@/lib/trends";
+import { viewChannel } from "@/lib/channel-filter";
 
 export const metadata: Metadata = { title: "Xu hướng" };
 
-export default function TrendsPage() {
+const CHANNEL_LABEL: Record<TrendChannel, string> = { "chuyen-doi": "Chuyện Đời Lắng Đọng", "lich-su": "Sử Ký Kể Chuyện" };
+
+/** Báo cáo xu hướng của kênh đang chọn (mỗi kênh một bản quét riêng). */
+export default function TrendsPage({ searchParams }: PageProps<"/trends">) {
   return (
     <div className="w-full space-y-6">
-      <PageHeader
-        title="Xu hướng"
-        description="AI quét ngách truyện audio tu tiên VN (vidIQ, 30 ngày) để gợi ý dàn ý và thumbnail."
-      />
+      <PageHeader title="Xu hướng" description="Mỗi kênh quét ngách riêng (vidIQ, 30 ngày) để gợi ý đề tài, tiêu đề, thumbnail." />
       <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
-        <Report />
+        <ChannelReport searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
+/** Kênh đang chọn ở thanh trên; "Tất cả kênh" thì chọn bằng nút ngay trên trang (`?kenh=`). */
+async function ChannelReport({ searchParams }: Pick<PageProps<"/trends">, "searchParams">) {
+  const [{ kenh }, view] = await Promise.all([searchParams, viewChannel()]);
+  const picked = typeof kenh === "string" && isTrendChannel(kenh) ? kenh : undefined;
+  const channel: TrendChannel = isTrendChannel(view) ? view : picked ?? TREND_CHANNELS[0];
+  return <>
+    {!isTrendChannel(view) && (
+      <nav aria-label="Chọn kênh" className="flex gap-1 text-sm">
+        {TREND_CHANNELS.map((c) => <Link key={c} href={`/trends?kenh=${c}`} aria-current={c === channel ? "page" : undefined}
+          className="rounded-md px-3 py-1.5 text-zinc-400 hover:bg-white/5 aria-[current=page]:bg-white/10 aria-[current=page]:font-semibold aria-[current=page]:text-white">{CHANNEL_LABEL[c]}</Link>)}
+      </nav>
+    )}
+    <Report channel={channel} />
+  </>;
+}
+
 const vnTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const num = (n: number | null) => (n == null ? "—" : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}K` : String(Math.round(n)));
 
-async function Report() {
-  const data = await cachedTrends();
-  const i = data?.insights;
+async function Report({ channel }: { channel: TrendChannel }) {
+  const report = await cachedTrends(channel);
+  const i = report?.insights;
   return (
     <>
       <section className="flex flex-wrap items-center justify-between gap-4 glass reveal rounded-xl p-3">
         <p className="text-sm text-muted">
-          {data ? `Quét lần cuối: ${vnTime(data.scannedAt)}` : "Chưa quét lần nào."} Tự quét tối đa 1 lần/ngày, mỗi lần ~45 credit vidIQ.
+          {report ? `Quét lần cuối: ${vnTime(report.scannedAt)}` : "Chưa quét lần nào."} Tự quét tối đa 1 lần/ngày, mỗi lần ~45 credit vidIQ.
         </p>
         <ActionForm action={scanTrendsAction} submitLabel="Quét lại" pendingLabel="Đang gửi…" variant="secondary" />
       </section>
-      {data && !i && <p className="text-sm text-muted">Đã có dữ liệu thô nhưng AI chưa tóm tắt được — quét lại để thử lần nữa.</p>}
+      {report && !i && <p className="text-sm text-muted">Đã có dữ liệu thô nhưng AI chưa tóm tắt được — quét lại để thử lần nữa.</p>}
       {i && (
         <>
           <Block title="Tóm tắt">
@@ -82,13 +100,13 @@ async function Report() {
           </Block>
         </>
       )}
-      {data && (
+      {report && (
         <>
           <Block title="Video trending">
-            <Videos list={data.raw.trending} />
+            <Videos list={report.raw.trending} />
           </Block>
           <Block title="Video outlier (view vượt xa kênh)">
-            <Videos list={data.raw.outliers} />
+            <Videos list={report.raw.outliers} />
           </Block>
         </>
       )}

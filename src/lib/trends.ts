@@ -42,16 +42,26 @@ export type TrendsData = {
   insights: TrendInsights | null;
 };
 
-export async function loadTrends(): Promise<TrendsData | null> {
-  if (!process.env.DATABASE_URL) return null;
-  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, TRENDS_KEY)).catch(() => []);
+/** Kênh có bộ quét xu hướng riêng (từ khoá + giọng tóm tắt ở `pipeline/trends.ts`). */
+export const TREND_CHANNELS = ["chuyen-doi", "lich-su"] as const;
+export type TrendChannel = (typeof TREND_CHANNELS)[number];
+export const isTrendChannel = (channel: string | null | undefined): channel is TrendChannel =>
+  TREND_CHANNELS.includes(channel as TrendChannel);
+
+/** Mỗi kênh một bản (`trends:<kênh>`); kênh khác/không rõ đọc bản chung cũ (ngách tu tiên). */
+const trendsKey = (channel?: string | null) => (isTrendChannel(channel) ? `${TRENDS_KEY}:${channel}` : TRENDS_KEY);
+
+export async function loadTrends(channel?: string | null): Promise<TrendsData | null> {
+  if (!process.env.DATABASE_URL && !process.env.DB_URL) return null;
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, trendsKey(channel))).catch(() => []);
   return (row?.value as TrendsData | undefined) ?? null;
 }
 
-export async function saveTrends(value: TrendsData) {
+export async function saveTrends(value: TrendsData, channel?: string | null) {
+  const key = trendsKey(channel);
   await db()
     .insert(appSettings)
-    .values({ key: TRENDS_KEY, value })
+    .values({ key, value })
     .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
 }
 

@@ -77,7 +77,7 @@ export async function planChapters(seriesId: number, count: number): Promise<num
   const s = await getSeries(seriesId);
   const previous = await listChapters(seriesId);
   const { chapters: drafts } = await textProvider().generateJson({
-    ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, await loadLifeAvoid(seriesId)) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends())))),
+    ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, await loadLifeAvoid(seriesId)) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends(s.channel))))),
     schema: outlineSchema,
     temperature: 0.9,
     task: "story",

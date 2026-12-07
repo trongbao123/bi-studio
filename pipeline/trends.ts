@@ -1,10 +1,20 @@
 import { loadSecrets } from "@/lib/secrets";
 import { textProvider } from "@/lib/ai";
-import { buildTrendsPrompt, insightsSchema, loadTrends, parseVideos, saveTrends, scannedWithin, type TrendVideo } from "@/lib/trends";
+import { buildTrendsPrompt, insightsSchema, loadTrends, parseVideos, saveTrends, scannedWithin, type TrendChannel, type TrendVideo } from "@/lib/trends";
 import { callVidiq, closeVidiq, vidiqSchema } from "./vidiq";
 
 /** Từ khóa gốc của ngách — người xem tìm đúng các cụm này. */
-const SEEDS = ["truyện tu tiên", "truyện tiên hiệp", "truyện audio"];
+/** Từ khoá quét + vai chuyên gia tóm tắt, theo kênh (trước 7/12/2026 chỉ có bộ tu tiên cho kênh cũ). */
+const CHANNEL_TRENDS: Record<TrendChannel, { seeds: string[]; expert: string }> = {
+  "chuyen-doi": {
+    seeds: ["chuyện đời", "câu chuyện cảm động", "truyện đời thường"],
+    expert: "kênh kể chuyện đời cảm động (gia đình, mẹ chồng nàng dâu, cha mẹ già, nghèo khó vươn lên) dạng audio dài tại Việt Nam",
+  },
+  "lich-su": {
+    seeds: ["lịch sử Việt Nam", "kể chuyện lịch sử", "trận đánh lịch sử"],
+    expert: "kênh kể chuyện lịch sử (Việt Nam và thế giới, trận đánh, nhân vật) dạng video dài tại Việt Nam",
+  },
+};
 const WINDOW_DAYS = 30;
 const PER_CALL = 15;
 
@@ -33,10 +43,11 @@ async function call(name: string, args: Record<string, unknown>) {
 const dedupe = (list: TrendVideo[]) => [...new Map(list.map((v) => [v.url ?? v.title, v])).values()];
 
 /**
- * Quét xu hướng ngách truyện audio tu tiên (~9 lượt vidIQ, ~45 credit), nhờ AI tóm thành insight và lưu app_settings "trends".
+ * Quét xu hướng của MỘT kênh theo bộ từ khoá riêng (~9 lượt vidIQ, ~45 credit), nhờ AI tóm thành insight và lưu app_settings "trends:<kênh>".
  * Dùng cho tiêu đề/thumbnail ở bước SEO và dàn ý chương. Không có vidIQ hoặc mọi tool lỗi thì không ghi gì.
  */
-export async function scanTrends() {
+export async function scanTrends(channel: TrendChannel) {
+  const { seeds: SEEDS, expert } = CHANNEL_TRENDS[channel];
   // Key vidIQ lưu mã hoá trong DB (Cài đặt AI) — chạy riêng bằng CLI thì phải nạp, không thì vidIQ im lặng trả rỗng.
   await loadSecrets(true);
   // vidIQ nhận ngày dạng YYYY-MM-DD (ISO đầy đủ có giờ bị từ chối).
@@ -67,11 +78,11 @@ export async function scanTrends() {
     return;
   }
 
-  const prev = await loadTrends();
+  const prev = await loadTrends(channel);
   let insights = null;
   try {
     insights = await textProvider().generateJson({
-      system: "Bạn là chuyên gia tăng trưởng YouTube cho kênh truyện audio tu tiên / tiên hiệp / huyền huyễn tại Việt Nam, tối ưu view và RPM.",
+      system: `Bạn là chuyên gia tăng trưởng YouTube cho ${expert}, tối ưu view và RPM.`,
       prompt: `Dữ liệu vidIQ vừa quét (Việt Nam, ${WINDOW_DAYS} ngày gần nhất):\n\n${buildTrendsPrompt({ ...raw, texts })}\n\nTóm thành insight dùng được ngay cho kênh: chỉ rút ra điều có bằng chứng trong dữ liệu, cụ thể, không nói chung chung. Mỗi danh sách 3–6 mục; "actions" là việc cụ thể kênh nên làm tuần này (đề tài, cách đặt tiêu đề/thumbnail, độ dài, lịch đăng).`,
       schema: insightsSchema,
       temperature: 0.4,
@@ -82,11 +93,11 @@ export async function scanTrends() {
     console.warn("⚠ AI tóm tắt xu hướng lỗi:", e instanceof Error ? e.message : e);
   }
   // AI lỗi: giữ insight cũ, vẫn lưu dữ liệu thô mới (và scannedAt để không quét lại tốn credit trong ngày).
-  await saveTrends({ scannedAt: new Date().toISOString(), raw, insights: insights ?? prev?.insights ?? null });
-  console.log(`✔ Quét xu hướng: ${raw.trending.length} trending, ${raw.outliers.length} outlier${insights ? ", đã tóm tắt" : ", chưa tóm tắt được"}`);
+  await saveTrends({ scannedAt: new Date().toISOString(), raw, insights: insights ?? prev?.insights ?? null }, channel);
+  console.log(`✔ Quét xu hướng (${channel}): ${raw.trending.length} trending, ${raw.outliers.length} outlier${insights ? ", đã tóm tắt" : ", chưa tóm tắt được"}`);
 }
 
 /** Đã quét trong 24 giờ qua chưa — job daily chạy 3 tiếng/lần nên chỉ quét khi quá hạn. */
-export async function trendsScannedToday() {
-  return scannedWithin(await loadTrends(), 1);
+export async function trendsScannedToday(channel: TrendChannel) {
+  return scannedWithin(await loadTrends(channel), 1);
 }

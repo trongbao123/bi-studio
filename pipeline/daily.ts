@@ -1,3 +1,4 @@
+import { TREND_CHANNELS } from "@/lib/trends";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, asc, eq, lte, or, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
@@ -346,9 +347,11 @@ async function scanTrendsDaily() {
   if (await automaticAiPaused()) return;
   if (!process.env.VIDIQ_API_KEY) return;
   const { scanTrends, trendsScannedToday } = await import("./trends");
-  if (await trendsScannedToday()) return;
-  console.log("📈 Quét xu hướng YouTube");
-  await scanTrends();
+  for (const channel of TREND_CHANNELS) {
+    if (await trendsScannedToday(channel)) continue;
+    console.log(`📈 Quét xu hướng YouTube (${channel})`);
+    await scanTrends(channel).catch((e) => console.warn(`⚠ Quét xu hướng ${channel} lỗi:`, e instanceof Error ? e.message : e));
+  }
 }
 
 /**
