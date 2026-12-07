@@ -63,9 +63,7 @@ describe("savePlanCache — release giữ ảnh cũ khi kế hoạch đổi (VIE
     await savePlanCache(VIDEO_ID, RELEASE_ID, dir, { planChanged: true });
     expect(deletedAssetIds()).not.toContain(15);
     expect(deletedAssetIds()).not.toContain(16);
-    const written = assetWrites.map((w) => JSON.stringify(w)).join(" ");
-    expect(written).toContain("long.mp4");
-    expect(written).not.toContain("long-img-0.jpg");
+    expect(assetWrites[0]).toEqual({ assets: { "plan-cache.tar": 14, "long.mp4": 15, "tts-cache.tar": 16 } });
   });
 
   it("xoá asset lỗi → không đẩy nhãn mới lên release (ảnh cũ + nhãn mới sẽ khớp nhầm)", async () => {
