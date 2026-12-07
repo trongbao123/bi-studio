@@ -9,7 +9,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutMinutes, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { createDataset, deleteDataset, deleteTimedOutKernel, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutMinutes, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
 import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 import { GPU_WARNING_RATIO, releaseRepoFor } from "./release-gate";
 import { parseIntegratedLufs } from "./still";
@@ -27,6 +27,8 @@ const MUSIC_KERNEL_TIMEOUT_MINUTES = 40;
 /** Ngân sách sinh trong kernel: hết ngân sách kernel không nhận bài mới và kết thúc bình thường, nên phần đã sinh vẫn lấy được. */
 const MUSIC_KERNEL_BUDGET_MINUTES = 25;
 const SECONDS_PER_MINUTE = 60;
+/** Dư cho hạn chờ: hơn một chu kỳ poll (20 giây) của `waitKernel` và độ trễ Kaggle đổi trạng thái sau khi kernel xong. */
+const WAIT_SLACK_MINUTES = 2;
 
 /** Độ dài mỗi bài kernel sinh: độ dài mặc định ACE-Step (60 giây), dư so với 30 giây tối thiểu để còn chỗ cho đoạn crossfade nối vòng. */
 const GENERATED_SECONDS = 60;
@@ -170,9 +172,12 @@ export async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Ma
     await writeFile(jobsFile, JSON.stringify({ budget_seconds: MUSIC_KERNEL_BUDGET_MINUTES * SECONDS_PER_MINUTE, items: jobs }));
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
     await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: ACESTEP_SCRIPT, timeoutMinutes: MUSIC_KERNEL_TIMEOUT_MINUTES });
-    // Hạn chờ = hàng chờ GPU tối đa + hạn cứng kernel chạy; hàng chờ không được ăn vào thời gian kernel.
-    const deadline = stamp + (queueTimeoutMinutes() + MUSIC_KERNEL_TIMEOUT_MINUTES) * MS_PER_MINUTE;
+    // Hạn chờ tính từ SAU khi đẩy xong (tạo dataset, dọn kernel mồ côi, thử lại đều ăn thời gian trước đó):
+    // hàng chờ GPU tối đa + hạn cứng kernel chạy + dư một chu kỳ poll, để hàng chờ không ăn vào thời gian kernel.
+    const deadline = Date.now() + (queueTimeoutMinutes() + MUSIC_KERNEL_TIMEOUT_MINUTES + WAIT_SLACK_MINUTES) * MS_PER_MINUTE;
     const waited = await waitKernel(auth, kernelSlug, { deadline });
+    // Quá hạn thật: kernel còn chạy thì xoá để không ăn GPU tiếp; phần kernel đã kịp ghi vẫn được lấy bên dưới.
+    if (waited.phase === "timeout") await deleteTimedOutKernel(auth, kernelSlug);
     // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU và không có output.
     if (waited.phase === "queue-timeout") {
       console.warn(`⚠ Nhạc AI: ${queueTimeoutNotice(waited.queueMinutes ?? 0, "thử lại lượt sau")}`);

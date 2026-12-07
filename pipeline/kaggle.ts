@@ -368,7 +368,8 @@ type I2vRunRequest = {
 // Ownership is process-local. Resumed sessions cannot authorize deleting a notebook.
 const ownedDisposableKernels = new WeakMap<I2vSession, { username: string; kernelSlug: string; datasetSlug: string }>();
 
-async function deleteTimedOutKernel(auth: KaggleAuth, kernelSlug: string): Promise<void> {
+/** Xoá kernel Kaggle quá hạn để nó không chiếm slot GPU nữa; lỗi xoá chỉ cảnh báo, không ném. */
+export async function deleteTimedOutKernel(auth: KaggleAuth, kernelSlug: string): Promise<void> {
   try {
     const deletionResponse = await fetch(KERNEL_DELETE_URL, {
       method: "POST",
