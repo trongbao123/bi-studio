@@ -5,8 +5,9 @@ import { Suspense } from "react";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 import { crewRoutes, readWorkforceOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
-import { isCrewRoleId, ROSTER, type CrewRoleId } from "@/lib/crew/roster";
-import { OrgChart, type OrgRoleState } from "@/components/crew/org-chart";
+import { recentCrewActivity } from "@/lib/crew/queries";
+import { isCrewRoleId, ROSTER } from "@/lib/crew/roster";
+import { OrgChart, type OrgRole, type OrgRoleState } from "@/components/crew/org-chart";
 
 export const metadata: Metadata = { title: "Đoàn phim AI" };
 
@@ -39,8 +40,8 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
 /** Sơ đồ tổ chức: trạng thái từng vai lấy từ cùng truy vấn với bảng nhân sự. */
 async function OrgView() {
   await connection();
-  const [{ runningByRole, outcomeByRole, queuedByRole, longestRole }, overrides] = await Promise.all([workforceExecutionOverview(), readWorkforceOverrides()]);
-  const states = new Map<CrewRoleId, OrgRoleState>(ROSTER.map(({ id }) => {
+  const [{ runningByRole, outcomeByRole, queuedByRole, longestRole }, overrides, activity] = await Promise.all([workforceExecutionOverview(), readWorkforceOverrides(), recentCrewActivity()]);
+  const states: Record<string, OrgRoleState> = Object.fromEntries(ROSTER.map(({ id }) => {
     const running = runningByRole.get(id);
     const outcome = outcomeByRole.get(id);
     return [id, {
@@ -52,5 +53,6 @@ async function OrgView() {
       bottleneck: longestRole === id,
     }];
   }));
-  return <OrgChart states={states} />;
+  const roles: OrgRole[] = ROSTER.map(({ id, title, department, responsibilities }) => ({ id, title, department, responsibilities }));
+  return <OrgChart roles={roles} states={states} activity={activity} />;
 }

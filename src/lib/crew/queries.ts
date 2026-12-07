@@ -206,3 +206,19 @@ export async function crewRosterOverview(): Promise<{ running: CrewJob[]; stats:
   const [running, windowed] = await Promise.all([runningCrewJobs(), db().select().from(crewJobs).where(gte(crewJobs.startedAt, cutoff))]);
   return { running: latestRunningByRole(running), stats: crewStats(windowed, STATS_WINDOW_DAYS) };
 }
+
+/** Một dòng nhật ký hoạt động của đoàn phim (panel "Nhật ký AI" trên sơ đồ tổ chức). */
+export type CrewActivity = { id: number; role: CrewRoleId; status: CrewJob["status"]; videoId: number | null; summary: string | null; at: string };
+
+/** Các lượt crew mới nhất (mọi vai), mới trước — nhật ký trực tiếp cạnh sơ đồ `/studio/crew`. */
+export async function recentCrewActivity(limit = 8): Promise<CrewActivity[]> {
+  const rows = await db().select().from(crewJobs).orderBy(desc(crewJobs.id)).limit(limit);
+  return rows.map((job) => ({
+    id: job.id,
+    role: job.role,
+    status: job.status,
+    videoId: job.videoId ?? null,
+    summary: job.summary ?? null,
+    at: (job.finishedAt ?? job.startedAt ?? new Date()).toISOString(),
+  }));
+}
