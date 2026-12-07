@@ -69,13 +69,13 @@ Một truy vấn `chapters.content` mỗi video phân tích (đã có join video
 - .devkit/failures/ANALYST-LEARN.log
 
 File mới:
-- .devkit/design/ANALYST-LEARN.md — design brief; không gộp vì gate máy đọc đúng đường dẫn này
-- .devkit/edge-cases/ANALYST-LEARN.md — edge case; không gộp vì verify.sh đọc file riêng
-- .devkit/reviews/ANALYST-LEARN.md — review evidence; không gộp vì verify.sh đọc file riêng
-- .devkit/red/ANALYST-LEARN.log — red log test-first; không gộp vì test-first.sh ghi đúng đường dẫn này
-- .devkit/red/ANALYST-LEARN-*.log — red log từng lần sửa; không gộp vì rca.py đòi một log mỗi lần
-- .devkit/rca/ANALYST-LEARN-*.md — RCA từng commit sửa; không gộp vì rca.py đánh số một file mỗi lần
-- .devkit/failures/ANALYST-LEARN.log — nhật ký verify đỏ; không gộp vì verify.sh tự ghi
+- .devkit/design/ANALYST-LEARN.md — design brief; không gộp vào docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md vì gate máy đọc đúng đường dẫn này
+- .devkit/edge-cases/ANALYST-LEARN.md — edge case; không gộp vào .devkit/design/ANALYST-LEARN.md vì verify.sh đọc file riêng
+- .devkit/reviews/ANALYST-LEARN.md — review evidence; không gộp vào .devkit/design/ANALYST-LEARN.md vì verify.sh đọc file riêng
+- .devkit/red/ANALYST-LEARN.log — red log test-first; không gộp vào .devkit/design/ANALYST-LEARN.md vì test-first.sh ghi đúng đường dẫn này
+- .devkit/red/ANALYST-LEARN-*.log — red log từng lần sửa; không gộp vào .devkit/design/ANALYST-LEARN.md vì rca.py đòi một log mỗi lần
+- .devkit/rca/ANALYST-LEARN-*.md — RCA từng commit sửa; không gộp vào .devkit/design/ANALYST-LEARN.md vì rca.py đánh số một file mỗi lần
+- .devkit/failures/ANALYST-LEARN.log — nhật ký verify đỏ; không gộp vào .devkit/design/ANALYST-LEARN.md vì verify.sh tự ghi
 
 Non-goals: đổi ngưỡng 0,15; đổi prompt để ép AI ra quy tắc; nâng cap 200 KB output crew (ghi nợ: video lịch sử > ~830 shot sẽ vượt); sửa timeout 15 s Analytics.
 
