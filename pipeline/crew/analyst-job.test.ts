@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TextProvider } from "@/lib/ai/types";
 import { defaultEdl, shotIdOf, type DirectorShot } from "@/lib/crew/edl";
 import type { CrewLesson } from "@/db/schema";
+import { isAnalysisSettled } from "@/lib/crew/analyst";
 import type { CrewRecorder } from "../crew";
 import { runAnalyst, type AnalystDeps, type NewLessonInput } from "./analyst-job";
 import type { RetentionPoint } from "@/lib/youtube-analytics";
@@ -124,14 +125,18 @@ describe("runAnalyst — nguồn lời đọc tại điểm rơi", () => {
     expect(outputs[0]).toMatchObject({ narrationSource: "estimated" });
   });
 
-  it("không có nguồn lời đọc nào → skip để lượt sau xét lại, KHÔNG ghi done 'chưa đủ bằng chứng', không gọi AI", async () => {
-    const { recorder, closed } = fakeRecorder();
+  it("video đã đăng không có nguồn lời đọc nào → kết thúc MỘT lần bằng done riêng, đánh dấu để lượt sau không phân tích lại, không gọi AI", async () => {
+    const { recorder, closed, outputs } = fakeRecorder();
     const { generateJson, provider } = providerReturning(null);
-    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), provider, recorder });
+    const placeholderContent = "(Đã làm ở DB cũ — xem YouTube)";
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), chapterContent: vi.fn(async () => placeholderContent), provider, recorder });
     vi.setSystemTime(NOW);
     await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
     vi.useRealTimers();
-    expect(closed).toEqual([{ role: "analyst", outcome: "skip", summary: expect.stringContaining("lời đọc") }]);
+    expect(closed).toEqual([{ role: "analyst", outcome: "done", summary: expect.stringContaining("Không có nội dung gốc") }]);
+    expect(closed[0].summary).not.toContain("chưa đủ bằng chứng");
+    expect(outputs[0]).toMatchObject({ youtubeId: "yt-1", channel: "chuyen-doi", narrationSource: null });
+    expect(isAnalysisSettled(outputs[0])).toBe(true);
     expect(generateJson).not.toHaveBeenCalled();
   });
 });
