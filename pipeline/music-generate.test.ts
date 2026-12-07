@@ -16,12 +16,23 @@ const mocks = vi.hoisted(() => ({
   readMusicLibrary: vi.fn(),
   waitKernel: vi.fn(),
 }));
-vi.mock("node:child_process", async (load) => ({
-  ...(await load<typeof import("node:child_process")>()),
-  execFile: (file: string, args: string[], _options: unknown, callback: (error: Error | null, output?: unknown) => void) => {
-    Promise.resolve().then(() => mocks.command(file, args)).then((stdout) => callback(null, { stdout }), callback);
-  },
-}));
+type ExecCallback = (error: Error | null, output?: unknown) => void;
+/** Chỉ lệnh `gh` bị giả; ffmpeg/ffprobe chạy thật để kiểm hậu kỳ. Trả `{ stdout, stderr }` như `promisify(execFile)` thật. */
+vi.mock("node:child_process", async (load) => {
+  const actual = await load<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    execFile: (file: string, args: string[], ...rest: unknown[]) => {
+      const callback = rest.at(-1) as ExecCallback;
+      const options = rest.length > 1 ? rest[0] : undefined;
+      if (file === "gh") {
+        Promise.resolve().then(() => mocks.command(file, args)).then((stdout) => callback(null, { stdout }), callback);
+        return;
+      }
+      actual.execFile(file, args, { ...(options as object) }, (error, stdout, stderr) => (error ? callback(error) : callback(null, { stdout, stderr })));
+    },
+  };
+});
 vi.mock("./kaggle", async (load) => ({
   ...(await load<typeof import("./kaggle")>()),
   createDataset: mocks.createDataset,
