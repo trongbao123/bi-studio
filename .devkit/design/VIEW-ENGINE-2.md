@@ -29,8 +29,8 @@ CÒN THIẾU: không.
 
 ## 2. Reuse
 
-grep (dk-debugger + scout 7/12): `restoreImages`, `saveTts`/`restoreTts` (`pipeline/release.ts`, đóng tar `tts-cache.tar`), `matchImagesToPlan`, `densifyOpening`, `lifeScenesFromDirection`, `ensureRelease`.
-REUSE: khuôn tar + upload/restore của `saveTts`/`restoreTts` (`pipeline/release.ts:~148`) cho gói kế hoạch cảnh; `densifyOpening` mở rộng thay vì viết hàm chia mới.
+grep (dk-debugger + scout 7/12): `restoreImages`, `saveTts`/`restoreTts` (`pipeline/release.ts`, đóng tar `tts-cache.tar`), `matchImagesToPlan`, `densifyByPacing`, `lifeScenesFromDirection`, `ensureRelease`.
+REUSE: khuôn tar + upload/restore của `saveTts`/`restoreTts` (`pipeline/release.ts:~148`) cho gói kế hoạch cảnh; `densifyByPacing` mở rộng thay vì viết hàm chia mới.
 EXTEND: `restoreImages` khôi phục thêm gói kế hoạch; `matchImagesToPlan` giữ nguyên logic so tag; tag thêm phiên bản nhịp.
 TẠO MỚI: hàm thuần chọn phiên bản nhịp theo tag đang có (giữ cũ / dùng mới).
 
@@ -44,10 +44,10 @@ Evidence: pipeline/release.ts:restoreTts exemplar đã vet · pipeline/render.ts
 ## 4. Architecture & pattern
 
 - Phương án A: đổi hằng `LIFE_OPENING_DENSE_SECONDS` từ 120 lên 600 cho mọi video — một dòng; nhưng đổi cách chia cảnh của video đang dựng dở cùng tag → ảnh số i lệch cảnh (AC-5 vỡ).
-- Phương án B: thêm phiên bản nhịp vào tag kế hoạch (vd `director-v2…`), hàm thuần chọn phiên bản: thư mục đã có tag v1 + ảnh → giữ v1; chưa có ảnh → v2. `densifyOpening` nhận cấu hình nhịp theo phiên bản (bảng tra 2 phiên bản).
+- Phương án B: thêm phiên bản nhịp vào tag kế hoạch (vd `director-v2…`), hàm thuần chọn phiên bản: thư mục đã có tag v1 + ảnh → giữ v1; chưa có ảnh → v2. `densifyByPacing` nhận cấu hình nhịp theo phiên bản (bảng tra 2 phiên bản).
 Chọn: B — không phá video đang dở; thêm phiên bản sau = thêm 1 dòng bảng.
-Evidence: src/lib/story/life-director.ts:densifyOpening exemplar · pipeline/render.ts:matchImagesToPlan
-Symbol mới: `savePlanCache`/`restorePlanCache` (gói kế hoạch cảnh lên/xuống Release — pipeline/release.ts) · `LIFE_PACING` (bảng nhịp theo phiên bản — src/lib/story/life-director.ts) · `lifePacingVersion` (thuần: chọn phiên bản theo tag đang có + có ảnh không — cùng file) · `densifyOpening` nhận thêm tham số nhịp (EXTEND). Chiều phụ thuộc: pipeline → src/lib.
+Evidence: src/lib/story/life-director.ts:densifyByPacing exemplar · pipeline/render.ts:matchImagesToPlan
+Symbol mới: `savePlanCache`/`restorePlanCache` (gói kế hoạch cảnh lên/xuống Release — pipeline/release.ts) · `LIFE_PACING` (bảng nhịp theo phiên bản — src/lib/story/life-director.ts) · `lifePacingVersion` (thuần: chọn phiên bản theo tag đang có + có ảnh không — cùng file) · `densifyByPacing` nhận thêm tham số nhịp (EXTEND). Chiều phụ thuộc: pipeline → src/lib.
 
 ## 5. Performance & scale
 
