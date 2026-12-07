@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   command: vi.fn(),
   createDataset: vi.fn(),
   deleteDataset: vi.fn(),
+  deleteTimedOutKernel: vi.fn(),
   recordGpuUsage: vi.fn(),
   gpuQueueAvailable: vi.fn(),
   gpuQuota: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("./kaggle", async (load) => ({
   ...(await load<typeof import("./kaggle")>()),
   createDataset: mocks.createDataset,
   deleteDataset: mocks.deleteDataset,
+  deleteTimedOutKernel: mocks.deleteTimedOutKernel,
   recordGpuUsage: mocks.recordGpuUsage,
   gpuQuota: mocks.gpuQuota,
   gpuQueueAvailable: mocks.gpuQueueAvailable,
@@ -271,6 +273,7 @@ describe("warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3)", ()
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.resetAllMocks();
+    vi.restoreAllMocks();
   });
 
   function recorded() {
@@ -339,6 +342,60 @@ describe("warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3)", ()
     expect(deadline - before).toBeGreaterThanOrEqual(queueTimeoutMinutes() * 60_000 + kernelHardLimitMs);
     expect(mocks.pushKernel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ timeoutMinutes: 40 }));
   }, 120_000);
+
+  describe("hạn chờ theo đồng hồ giả (strike 2 RCA-7)", () => {
+    const MINUTE = 60_000;
+    const POLL_SECONDS_MS = 20_000;
+    let clock: number;
+
+    /** Đồng hồ giả: tạo dataset mất 5 phút, đẩy kernel mất 2 phút; kernel xếp hàng `queue` rồi chạy `run`, xong thì TS thấy sau một chu kỳ poll. */
+    function fakeKaggle({ queueMinutes, runMinutes }: { queueMinutes: number; runMinutes: number }): void {
+      clock = 1_800_000_000_000;
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      const createDefault = mocks.createDataset.getMockImplementation()!;
+      mocks.createDataset.mockImplementation(async (...args: unknown[]) => {
+        await createDefault(...args);
+        clock += 5 * MINUTE;
+      });
+      mocks.pushKernel.mockImplementation(async () => {
+        clock += 2 * MINUTE;
+        return "https://kaggle.test/kernel";
+      });
+      mocks.waitKernel.mockImplementation(async (_auth: unknown, _slug: string, { deadline }: { deadline: number }) => {
+        const seenDoneAt = clock + (queueMinutes + runMinutes) * MINUTE + POLL_SECONDS_MS;
+        if (seenDoneAt <= deadline) {
+          clock = seenDoneAt;
+          return { phase: "done", message: "" };
+        }
+        clock = deadline;
+        return { phase: "timeout", message: "" };
+      });
+    }
+
+    it("sau dataset 5 phút + đẩy 2 phút, xếp hàng 14,9 phút, chạy 40 phút vẫn thấy kernel xong (không timeout oan)", async () => {
+      fakeKaggle({ queueMinutes: 14.9, runMinutes: 40 });
+      mocks.kernelOutput.mockImplementation(async () => ({
+        log: "",
+        files: jobs.items.slice(0, 1).map(({ key }) => ({ fileName: `music-${key}.wav`, url: `https://kaggle.test/music-${key}.wav` })),
+      }));
+      await warmMusicLibrary();
+      await expect(mocks.waitKernel.mock.results[0].value).resolves.toMatchObject({ phase: "done" });
+      expect(mocks.deleteTimedOutKernel).not.toHaveBeenCalled();
+      expect(recorded()).toHaveLength(1);
+    }, 120_000);
+
+    it("kernel quá hạn thật thì xoá kernel (không để ăn GPU tiếp) rồi vẫn lấy phần output đã có", async () => {
+      fakeKaggle({ queueMinutes: 14.9, runMinutes: 90 });
+      mocks.kernelOutput.mockImplementation(async () => ({
+        log: "",
+        files: jobs.items.slice(0, 1).map(({ key }) => ({ fileName: `music-${key}.wav`, url: `https://kaggle.test/music-${key}.wav` })),
+      }));
+      await warmMusicLibrary();
+      expect(mocks.deleteTimedOutKernel).toHaveBeenCalledTimes(1);
+      expect(mocks.deleteTimedOutKernel).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/^mts-music-run-/));
+      expect(recorded()).toHaveLength(1);
+    }, 120_000);
+  });
 
   it("ghi giờ GPU lỗi (DB) không làm mất bài kernel đã sinh", async () => {
     mocks.recordGpuUsage.mockRejectedValue(new Error("Thiếu DATABASE_URL"));
