@@ -44,8 +44,8 @@ describe("assetLinks", () => {
   it("links only canonical assets actually present with their observed version", () => {
     expect(assetLinks(10, { "long.mp4": 42, "owner-revision-test.mp4": 42, "short.mp4": 0, "narration.m4a": 7 }))
       .toEqual([
-        { label: "Video dài", href: "/api/videos/10/long.mp4?v=42" },
-        { label: "Giọng đọc", href: "/api/videos/10/narration.m4a?v=7" },
+        { file: "long.mp4", label: "Video dài", href: "/api/videos/10/long.mp4?v=42" },
+        { file: "narration.m4a", label: "Giọng đọc", href: "/api/videos/10/narration.m4a?v=7" },
       ]);
   });
 });
