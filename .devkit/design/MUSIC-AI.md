@@ -9,6 +9,8 @@
 
 actor: hệ thống tự động (`daily` trên GitHub Actions) sinh nhạc; chủ kênh nghe duyệt trong Studio; render chọn nhạc.
 
+QUYẾT ĐỊNH 8/12/2026 (chủ kênh): đổi model từ MusicGen sang **ACE-Step** — trọng số MusicGen (Meta) giấy phép CC-BY-NC 4.0 cấm dùng thương mại, kênh nhắm bật kiếm tiền; ACE-Step giấy phép Apache 2.0 (thương mại không giới hạn). Mọi chỗ ghi "MusicGen" dưới đây hiểu là model sinh nhạc ACE-Step.
+
 ĐÃ XÁC NHẬN (spec `docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md` mục 7 Đợt 3 + mục 10 điểm 5; chủ kênh chốt 7/12/2026): MusicGen trên Kaggle GPU, chủ kênh tự nghe duyệt một lần cho mỗi mood, bài duyệt vào thư viện dùng lại mãi; thiếu bài duyệt thì dùng kho Kevin MacLeod hiện có. Ưu tiên GPU: giọng đọc > ảnh > SFX > nhạc.
 
 behavior HIỆN CÓ giữ nguyên: chuyện đời chọn bài theo mood trong `LIFE_TRACKS` (`pipeline/life-score.ts:7`, mood calm/tension/elegy/hope); lịch sử chọn theo mood trong `HISTORY_MUSIC_MOODS` (`src/lib/crew/history-defaults.ts:10`, calm/march/battle/elegy) rồi xoay vòng theo thứ tự đoạn (`pipeline/history-audio.ts:pickHistoryTrack`); ghi công CC BY (`render.ts:musicCredit`, `lifeMusicCredit`); khuôn SFX AI (`pipeline/sfx-library.ts`, `pipeline/sfx-release.ts`, `kaggle/audioldm/run.py`).
@@ -37,7 +39,7 @@ TẠO MỚI: kernel MusicGen, thư viện nhạc (lưu trạng thái + chọn mo
 - Phương án A: một bảng DB mới `music_tracks` (migration drizzle) — truy vấn linh hoạt; nhưng thêm migration cho vài chục bản ghi, và repo chưa có bảng nào cho thư viện tài nguyên.
 - Phương án B: `app_settings` khoá `music_library:<kênh>` chứa mảng bài `{id, channel, mood, prompt, asset, url, durationSec, lufs, status, createdAt, decidedAt}`; quyết định duyệt ghi bằng một câu update jsonb theo `id` (không đọc-rồi-ghi-đè cả mảng) để Studio và daily không đè nhau. N ≤ 12 bài × 4 mood × 2 kênh = 96 bản ghi.
 Chọn: B — N nhỏ và cố định (trần 12/mood), cùng lối `app_settings` repo đang dùng, không cần migration; 10× vẫn < 1.000 phần tử JSON.
-Evidence: src/lib/crew/overrides.ts:15 · src/lib/retention-store.ts:retentionKey · https://huggingface.co/docs/transformers/v4.46.0/en/model_doc/musicgen 2024-11-01 (MusicGen qua transformers, sinh theo mô tả văn bản, 32 kHz)
+Evidence: src/lib/crew/overrides.ts:15 · src/lib/retention-store.ts:retentionKey · https://github.com/ace-step/ACE-Step 2025-05-06 (ACE-Step v1 3.5B, Apache 2.0, sinh nhạc theo mô tả văn bản — builder xác minh lại giấy phép + API trên trang chính thức khi viết kernel)
 
 ## 4. Architecture & pattern
 
