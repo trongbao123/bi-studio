@@ -24,6 +24,7 @@ Gốc: src/lib/music-library.ts:63
 
 - pipeline/music-generate.ts: ok — chỉ dùng `readMusicLibrary`, `moodsNeedingTracks`, `addPendingTracks`, không gọi `isPlayableMusicUrl`
 - pipeline/music-tracks.ts: ok — tự kiểm `typeof track.url` ở `cachedTrackFile`, không dùng hàm đã sửa
+- pipeline/daily.ts: ok — chỉ gọi `warmMusicLibrary()`, không dùng `isPlayableMusicUrl`
 - src/app/studio/music/actions.ts: ok — chỉ gọi `decideMusicTrack`
 - src/app/studio/music/page.tsx: ok — nơi gọi duy nhất `isPlayableMusicUrl`; chữ ký nhận `unknown` nên tương thích, nhánh "Không nghe thử được" có sẵn
 
