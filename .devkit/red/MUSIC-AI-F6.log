@@ -1,0 +1,46 @@
+task: MUSIC-AI
+sha: b901b5015011a40d1867d815a778b4dc97017958
+cmd: pnpm exec vitest run src/lib/music-library.test.ts src/app/studio/music
+exit: 1
+at: 2026-12-07T18:44:12Z
+---
++ Received:
+"TypeError: url.startsWith is not a function"
+
+ ❯ src/lib/music-library.test.ts:306:70
+    304|
+    305|   it.each([null, undefined, 42, {}, [], ""])("giá trị %j không phải ch…
+    306|     expect(() => isPlayableMusicUrl(value as unknown as string)).not.t…
+       |                                                                      ^
+    307|     expect(isPlayableMusicUrl(value as unknown as string)).toBe(false);
+    308|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  src/app/studio/music/music.test.ts > trang /studio/music (AC-4) > MINOR 3: bài có url null (ghi tay hỏng) không làm trang ném, hiện chữ báo thay trình nghe
+TypeError: Cannot read properties of null (reading 'startsWith')
+ ❯ isPlayableMusicUrl src/lib/music-library.ts:58:13
+     57| };
+     58|
+     59| /** Asset nhạc nằm trên Release GitHub; trang Studio chỉ phát URL có t…
+       |           ^
+     60| const PLAYABLE_URL_PREFIX = "https://github.com/";
+     61|
+ ❯ TrackPlayer src/app/studio/music/page.tsx:22:8
+ ❯ Object.react_stack_bottom_frame node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:10371:18
+ ❯ renderWithHooks node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5361:19
+ ❯ renderElement node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5796:23
+ ❯ retryNode node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6783:21
+ ❯ renderNodeDestructive node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6717:11
+ ❯ renderNode node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7268:18
+ ❯ renderChildrenArray node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7029:11
+ ❯ retryNode node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6796:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  6 failed | 50 passed (56)
+   Start at  01:44:10
+   Duration  1.73s (import 77%, transform 18%, tests 4%, worker 1%)
+
