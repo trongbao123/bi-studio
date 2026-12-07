@@ -1,17 +1,29 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { script } = vi.hoisted(() => ({ script: { acquires: [] as Array<boolean | Error>, released: 0, acquireCalls: 0 } }));
+type Written = { holder: string; expiresAt: number };
+const { script } = vi.hoisted(() => ({
+  script: {
+    acquires: [] as Array<boolean | Error>,
+    fallbackAcquire: false,
+    written: [] as Array<{ holder: string; expiresAt: number }>,
+    lease: null as { holder: string; expiresAt: number } | null,
+    released: 0,
+    acquireCalls: 0,
+  },
+}));
 
 vi.mock("@/lib/secrets", () => ({ loadSecrets: async () => {} }));
 vi.mock("@/db", () => ({
   db: () => ({
+    select: () => ({ from: () => ({ where: async () => (script.lease ? [{ value: script.lease }] : []) }) }),
     insert: () => ({
-      values: () => ({
+      values: (row: { value: Written }) => ({
         onConflictDoUpdate: () => ({
           returning: async () => {
             script.acquireCalls++;
-            const next = script.acquires.shift() ?? false;
+            const next = script.acquires.length ? script.acquires.shift()! : script.fallbackAcquire;
             if (next instanceof Error) throw next;
+            if (next) script.written.push(row.value);
             return next ? [{ key: "codex_refresh_lease" }] : [];
           },
         }),
@@ -27,61 +39,128 @@ vi.mock("@/db", () => ({
 
 const STALE = "auth-cũ";
 const FRESH = "auth-mới";
+const LEASE_MS = 120_000;
 const needsRefresh = (auth: string | undefined) => auth === STALE;
 const noSleep = async () => {};
+const OTHER_JOB_LEASE = () => ({ holder: "run-khác", expiresAt: Date.now() + LEASE_MS });
 
-describe("runCodexRefreshUnderLease — job busy không bao giờ gọi fn bằng token cũ", () => {
+type Overrides = Partial<{
+  fn: (auth: string) => Promise<unknown>;
+  readAuth: () => Promise<string | undefined>;
+  readLease: () => Promise<{ holder: string; expiresAt: number } | null>;
+}>;
+
+async function run(overrides: Overrides = {}) {
+  const { runCodexRefreshUnderLease, readCodexLease } = await import("./codex-lease");
+  return runCodexRefreshUnderLease({
+    holder: "run-2",
+    fn: overrides.fn ?? (async (auth: string) => auth),
+    currentAuth: () => STALE,
+    readAuth: overrides.readAuth ?? (async () => STALE),
+    readLease: overrides.readLease ?? readCodexLease,
+    needsRefresh,
+    sleep: noSleep,
+  });
+}
+
+describe("runCodexRefreshUnderLease (VIEW-ENGINE AC-1, case 21/22)", () => {
   beforeEach(() => {
     script.acquires = [];
+    script.fallbackAcquire = false;
+    script.written = [];
+    script.lease = null;
     script.released = 0;
     script.acquireCalls = 0;
   });
+  afterEach(() => vi.useRealTimers());
 
-  it("chờ xong token vẫn cũ → xin lại lease, giành được thì chạy đường held và nhả lease", async () => {
-    const { runCodexRefreshUnderLease } = await import("./codex-lease");
-    script.acquires = [false, true];
-    const fn = vi.fn(async (auth: string) => `vẽ bằng ${auth}`);
-    const result = await runCodexRefreshUnderLease({ holder: "run-2", fn, currentAuth: () => STALE, readAuth: async () => STALE, needsRefresh, sleep: noSleep });
-    expect(result).toBe(`vẽ bằng ${STALE}`);
-    expect(script.acquireCalls).toBe(2);
+  it("case 22: giành được khoá nhưng DB đã có token mới → fn nhận token mới, nhả khoá, không refresh", async () => {
+    script.acquires = [true];
+    const fn = vi.fn(async (auth: string) => auth);
+    const result = await run({ fn, readAuth: async () => FRESH });
+    expect(result).toBe(FRESH);
     expect(fn).toHaveBeenCalledTimes(1);
     expect(script.released).toBe(1);
   });
 
-  it("busy cả hai vòng mà token vẫn cũ → ném lỗi tiếng Việt, không gọi fn", async () => {
-    const { runCodexRefreshUnderLease } = await import("./codex-lease");
-    script.acquires = [false, false];
+  it("case 21: fn chạy lâu hơn CODEX_LEASE_MS → khoá được gia hạn, không bao giờ có khoảng trống cho job khác", async () => {
+    vi.useFakeTimers();
+    script.acquires = [true];
+    script.fallbackAcquire = true;
+    const drawTimeMs = 3 * LEASE_MS;
+    const fn = vi.fn(() => new Promise<string>((resolve) => setTimeout(() => resolve("đã vẽ"), drawTimeMs)));
+    const pending = run({ fn });
+    await vi.advanceTimersByTimeAsync(drawTimeMs);
+    expect(await pending).toBe("đã vẽ");
+    expect(script.written.length).toBeGreaterThan(2);
+    script.written.slice(1).forEach((renewal, index) => {
+      const renewedAt = renewal.expiresAt - LEASE_MS;
+      expect(script.written[index].expiresAt).toBeGreaterThan(renewedAt);
+    });
+    expect(script.released).toBe(1);
+    const callsAfterDone = script.acquireCalls;
+    await vi.advanceTimersByTimeAsync(drawTimeMs);
+    expect(script.acquireCalls).toBe(callsAfterDone);
+  });
+
+  it("gia hạn thất bại (mất khoá) → chỉ cảnh báo, lượt vẽ đang chạy vẫn xong", async () => {
+    vi.useFakeTimers();
+    script.acquires = [true];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fn = vi.fn(() => new Promise<string>((resolve) => setTimeout(() => resolve("đã vẽ"), 2 * LEASE_MS)));
+    const pending = run({ fn });
+    await vi.advanceTimersByTimeAsync(2 * LEASE_MS);
+    expect(await pending).toBe("đã vẽ");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("busy: chờ tới khi DB có token mới → dùng token mới, không xin lại khoá", async () => {
+    script.acquires = [false];
+    script.lease = OTHER_JOB_LEASE();
+    const reads = [STALE, STALE, FRESH];
+    const fn = vi.fn(async (auth: string) => auth);
+    const result = await run({ fn, readAuth: async () => reads.shift() ?? FRESH });
+    expect(result).toBe(FRESH);
+    expect(script.acquireCalls).toBe(1);
+    expect(script.released).toBe(0);
+  });
+
+  it("busy: thấy khoá trống (holder chết, hết hạn) → quay lại giành khoá rồi tự refresh", async () => {
+    script.acquires = [false, true];
+    script.lease = { holder: "run-chết", expiresAt: Date.now() - 1 };
+    const fn = vi.fn(async (auth: string) => auth);
+    const result = await run({ fn });
+    expect(result).toBe(STALE);
+    expect(script.acquireCalls).toBe(2);
+    expect(script.released).toBe(1);
+  });
+
+  it("busy mãi, token không mới, khoá không trống → quá trần chờ thì ném lỗi tiếng Việt, không gọi fn", async () => {
+    script.lease = OTHER_JOB_LEASE();
     const fn = vi.fn(async () => "x");
-    await expect(
-      runCodexRefreshUnderLease({ holder: "run-2", fn, currentAuth: () => STALE, readAuth: async () => STALE, needsRefresh, sleep: noSleep }),
-    ).rejects.toThrow(/Token Codex đang được job khác làm mới quá lâu/);
+    await expect(run({ fn })).rejects.toThrow(/Token Codex đang được job khác làm mới quá lâu/);
     expect(fn).not.toHaveBeenCalled();
     expect(script.released).toBe(0);
   });
 
-  it("busy nhưng job kia đã lưu token mới → dùng token mới, không xin lease lần hai", async () => {
-    const { runCodexRefreshUnderLease } = await import("./codex-lease");
-    script.acquires = [false];
-    const fn = vi.fn(async (auth: string) => auth);
-    const result = await runCodexRefreshUnderLease({ holder: "run-2", fn, currentAuth: () => STALE, readAuth: async () => FRESH, needsRefresh, sleep: noSleep });
-    expect(result).toBe(FRESH);
-    expect(script.acquireCalls).toBe(1);
-  });
-
-  it("DB lỗi khi xin lease → rơi về hành vi cũ, gọi fn bằng token hiện có", async () => {
-    const { runCodexRefreshUnderLease } = await import("./codex-lease");
+  it("DB lỗi khi xin khoá → rơi về hành vi cũ, gọi fn bằng token hiện có", async () => {
     script.acquires = [new Error("db chết")];
-    const fn = vi.fn(async (auth: string) => auth);
-    const result = await runCodexRefreshUnderLease({ holder: "run-2", fn, currentAuth: () => STALE, readAuth: async () => STALE, needsRefresh, sleep: noSleep });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await run();
     expect(result).toBe(STALE);
     expect(script.released).toBe(0);
+    warn.mockRestore();
   });
 
-  it("fn ném lỗi khi đang giữ lease → vẫn nhả lease", async () => {
-    const { runCodexRefreshUnderLease } = await import("./codex-lease");
+  it("fn ném lỗi khi đang giữ khoá → vẫn nhả khoá", async () => {
     script.acquires = [true];
     await expect(
-      runCodexRefreshUnderLease({ holder: "run-1", fn: async () => { throw new Error("vẽ hỏng"); }, currentAuth: () => STALE, readAuth: async () => STALE, needsRefresh, sleep: noSleep }),
+      run({
+        fn: async () => {
+          throw new Error("vẽ hỏng");
+        },
+      }),
     ).rejects.toThrow("vẽ hỏng");
     expect(script.released).toBe(1);
   });

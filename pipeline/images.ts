@@ -10,7 +10,7 @@ import { cliReady, codexImage } from "@/lib/ai/cli";
 import { GrokContentFilteredError, grokImage } from "@/lib/ai/grok";
 import { saveGrokAuthRefresh, withGrokAuth } from "@/lib/ai/grok-auth";
 import { saveSecret } from "@/lib/secrets";
-import { codexLeaseHolder, readCodexAuthFromDb, runCodexRefreshUnderLease } from "@/lib/ai/codex-lease";
+import { codexLeaseHolder, readCodexAuthFromDb, readCodexLease, runCodexRefreshUnderLease } from "@/lib/ai/codex-lease";
 import { ART_STYLE } from "./prompts";
 import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
@@ -161,6 +161,7 @@ function runCodexRefresh<T>(fn: (auth: string) => Promise<T>): Promise<T> {
     fn,
     currentAuth: () => process.env.CODEX_AUTH_JSON,
     readAuth: readCodexAuthFromDb,
+    readLease: readCodexLease,
     needsRefresh: codexNeedsRefresh,
     sleep,
   });
