@@ -1,0 +1,46 @@
+task: MUSIC-AI
+sha: 5a90ed924565f019069210bc83cc8a27267bad3c
+cmd: pnpm exec vitest run pipeline/music-tracks.test.ts
+exit: 1
+at: 2026-12-07T18:23:45Z
+---
+ FAIL  pipeline/music-tracks.test.ts > isAiMusicFile — nhận diện theo tên file, không theo thư mục (MAJOR 1) > file không có tiền tố, hay chuỗi rỗng, không phải bài AI
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ pipeline/music-tracks.test.ts:162:74
+    160|   it("file không có tiền tố, hay chuỗi rỗng, không phải bài AI", () =>…
+    161|     expect(isAiMusicFile(path.resolve(".cache/other/x.mp3"))).toBe(fal…
+    162|     expect(isAiMusicFile(path.join(CACHE_DIR, "chuyen-doi-calm-1.mp3")…
+       |                                                                          ^
+    163|     expect(isAiMusicFile("")).toBe(false);
+    164|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  pipeline/music-tracks.test.ts > approvedTracksByMood — phần tử thư viện hỏng (MINOR a) > bài thiếu asset/url bị bỏ, bài lành vẫn có, không ném
+TypeError: The "path" argument must be of type string. Received undefined
+ ❯ cachedTrackFile pipeline/music-tracks.ts:27:48
+     25| /** File của bài trong cache (tải nếu chưa có); lỗi mạng hay asset mất…
+     26| async function cachedTrackFile(track: MusicTrack): Promise<string | nu…
+     27|   const file = path.join(musicCacheDir(), path.basename(track.asset));
+       |                                                ^
+     28|   if (await isCached(file)) return file;
+     29|   return downloadTo(track.url, file).then(() => file, () => null);
+ ❯ pipeline/music-tracks.ts:41:59
+ ❯ Module.approvedTracksByMood pipeline/music-tracks.ts:41:44
+ ❯ pipeline/music-tracks.test.ts:174:19
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 15 passed (18)
+   Start at  01:23:43
+   Duration  2.17s (import 71%, transform 23%, tests 5%)
+

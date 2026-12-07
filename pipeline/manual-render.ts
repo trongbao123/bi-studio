@@ -120,10 +120,10 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
     images: dedupeArtImages([
       ...(saved.meta?.historyCredits?.images ?? []).map((image) => ({ ...image, file: "" })), ...rendered.images,
     ]).map(({ title, url, license, artist, synthetic }) => ({ title, url, license, artist, synthetic })),
-    musicFiles: [...new Set(musicPlanFromEdl(rendered.edl, source.seconds).map(({ file }) => file))],
+    musicFiles: [...new Set(musicPlanFromEdl(rendered.edl, source.seconds, rendered.aiTracksByMood).map(({ file }) => file))],
   } : undefined;
   const tracks = rendered.kind === "chuyen-doi" && rendered.snapshot.manifest.manualMusic
-    ? [...new Set(lifeMusicPlan(rendered.edl.music, source.seconds).map(({ file }) => file))]
+    ? [...new Set(lifeMusicPlan(rendered.edl.music, source.seconds, rendered.aiTracksByMood).map(({ file }) => file))]
     : [];
   const lifeCredit = lifeMusicCredit(tracks);
   const description = saved.meta?.description;

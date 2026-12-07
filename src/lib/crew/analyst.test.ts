@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defaultEdl, type DirectorShot, type Edl } from "./edl";
-import { evaluateLesson, findDrops, shotAt, trialSize } from "./analyst";
+import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "./edl";
+import { evaluateLesson, findDrops, isAnalysisSettled, narrationAround, shotAt, trialSize } from "./analyst";
 import type { RetentionPoint } from "@/lib/youtube-analytics";
 
 /** Đường cong giữ chân 101 điểm (ratio 0..1, step 0.01) — mượt, trừ một cú rơi `dropPct` đặt tại `atRatio`. */
@@ -121,5 +121,113 @@ describe("evaluateLesson", () => {
   it("sau không tăng rõ → retired", () => {
     const result = evaluateLesson({ before: [40, 42], after: [41, 40], startedAt: new Date("2026-01-01"), now: new Date("2026-01-11"), n: 2 });
     expect(result.status).toBe("retired");
+  });
+});
+
+/** Truyện 5 đoạn dài bằng nhau (mỗi đoạn 120 ký tự) — vị trí ký tự = tỉ lệ × 600. */
+const PARAGRAPH_LENGTH = 120;
+const PARAGRAPHS = Array.from({ length: 5 }, (_, i) => `Đoạn ${i + 1} `.padEnd(PARAGRAPH_LENGTH, "x"));
+const CONTENT = PARAGRAPHS.join("\n\n");
+const DURATION = 1000;
+const NO_NARRATION_SOURCE = { edlShot: null, director: null };
+
+describe("narrationAround — ước lượng theo tỉ lệ từ nội dung chương", () => {
+  const estimate = (at: number, chapterContent = CONTENT, durationSec = DURATION) => narrationAround({ at, durationSec, chapterContent, ...NO_NARRATION_SOURCE });
+
+  it("giây 0 → đoạn đầu và đoạn kế (không có đoạn trước)", () => {
+    const result = estimate(0);
+    expect(result?.source).toBe("estimated");
+    expect(result?.text).toBe(`${PARAGRAPHS[0]}\n\n${PARAGRAPHS[1]}`);
+  });
+
+  it("giữa video → đoạn giữa kèm 1 đoạn trước và 1 đoạn sau", () => {
+    expect(estimate(500)?.text).toBe(PARAGRAPHS.slice(1, 4).join("\n\n"));
+  });
+
+  it("giây cuối → đoạn cuối kèm đoạn trước (không có đoạn sau)", () => {
+    expect(estimate(DURATION)?.text).toBe(`${PARAGRAPHS[3]}\n\n${PARAGRAPHS[4]}`);
+  });
+
+  it("vượt thời lượng → kẹp về đoạn cuối", () => {
+    expect(estimate(DURATION * 2)?.text).toBe(estimate(DURATION)?.text);
+  });
+
+  it("chương chỉ xuống dòng đơn (AI viết) → vẫn chọn đoạn quanh vị trí 74%, không trả phần mở đầu", () => {
+    const singleNewlineContent = Array.from({ length: 200 }, (_, i) => `Dòng số ${i} ${"lời kể ".repeat(10)}`).join("\n");
+    const text = estimate(4000, singleNewlineContent, 5400)?.text ?? "";
+    expect(text).toContain("Dòng số 148 ");
+    expect(text).not.toContain("Dòng số 0 ");
+  });
+
+  it("nội dung chỉ 1 đoạn đủ dài → trả đúng đoạn đó", () => {
+    expect(estimate(300, PARAGRAPHS[0])?.text).toBe(PARAGRAPHS[0]);
+  });
+
+  it("đoạn quá dài → cắt đoạn trích để prompt không phình", () => {
+    const longParagraph = "y".repeat(10_000);
+    expect(estimate(300, longParagraph)?.text.length).toBeLessThan(2_000);
+  });
+
+  it("nội dung rỗng, toàn khoảng trắng hoặc quá ngắn → không có nguồn", () => {
+    expect(estimate(300, "")).toBeNull();
+    expect(estimate(300, "  \n\n  ")).toBeNull();
+    expect(estimate(300, "Quá ngắn")).toBeNull();
+  });
+
+  it("thời lượng video không có (0) → không ước lượng", () => {
+    expect(estimate(300, CONTENT, 0)).toBeNull();
+  });
+});
+
+describe("narrationAround — thứ tự ưu tiên nguồn", () => {
+  const edlShot = defaultEdl([{ id: shotIdOf(0), start: 0, end: 1000 }], "chuyen-doi").shots[0];
+  const director = { shots: [{ id: shotIdOf(0), start: 0, end: 1000 }], narrationByShotId: { [shotIdOf(0)]: "Lời kể của shot" } };
+
+  it("có shot EDL và lời kể của shot đó → nguồn edl", () => {
+    expect(narrationAround({ at: 400, durationSec: DURATION, edlShot, director, chapterContent: CONTENT })).toEqual({ source: "edl", text: "Lời kể của shot" });
+  });
+
+  it("không EDL nhưng shot director phủ mốc giây → nguồn director", () => {
+    expect(narrationAround({ at: 400, durationSec: DURATION, edlShot: null, director, chapterContent: CONTENT })).toEqual({ source: "director", text: "Lời kể của shot" });
+  });
+
+  it("shot director không phủ mốc giây → rơi xuống ước lượng", () => {
+    expect(narrationAround({ at: 5000, durationSec: DURATION * 10, edlShot: null, director, chapterContent: CONTENT })?.source).toBe("estimated");
+  });
+
+  it("shot có nhưng không có lời kể → rơi xuống ước lượng", () => {
+    const silent = { ...director, narrationByShotId: {} };
+    expect(narrationAround({ at: 400, durationSec: DURATION, edlShot, director: silent, chapterContent: CONTENT })?.source).toBe("estimated");
+  });
+
+  it("mở đầu trailer của director: mốc giây nằm trong mở đầu → không lấy shot director", () => {
+    const withColdOpen = { ...director, coldOpenSeconds: 60 };
+    expect(narrationAround({ at: 30, durationSec: DURATION, edlShot: null, director: withColdOpen, chapterContent: "" })).toBeNull();
+  });
+
+  it("không nguồn nào → null", () => {
+    expect(narrationAround({ at: 400, durationSec: DURATION, edlShot: null, director: null, chapterContent: "" })).toBeNull();
+  });
+});
+
+describe("isAnalysisSettled — video đã phân tích xong chưa", () => {
+  const drops = (drop: number) => [{ at: 400, drop, shotId: null }];
+
+  it("lượt cũ có điểm rơi >= 0,15 mà chưa có narrationSource → chưa xong (xét lại)", () => {
+    expect(isAnalysisSettled({ youtubeId: "a", drops: drops(0.2) })).toBe(false);
+  });
+
+  it("đã ghi narrationSource (kể cả null) → xong, không xét lại lần nữa", () => {
+    expect(isAnalysisSettled({ youtubeId: "a", drops: drops(0.2), narrationSource: "estimated" })).toBe(true);
+    expect(isAnalysisSettled({ youtubeId: "a", drops: drops(0.2), narrationSource: null })).toBe(true);
+  });
+
+  it("điểm rơi dưới ngưỡng → xong", () => {
+    expect(isAnalysisSettled({ youtubeId: "a", belowThreshold: true, drops: drops(0.14) })).toBe(true);
+  });
+
+  it("output không có mảng điểm rơi → xong", () => {
+    expect(isAnalysisSettled(null)).toBe(true);
+    expect(isAnalysisSettled({ youtubeId: "a" })).toBe(true);
   });
 });

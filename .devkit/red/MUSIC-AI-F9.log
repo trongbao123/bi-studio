@@ -1,0 +1,46 @@
+task: MUSIC-AI
+sha: 041b61a47d0f7b2cf07fb1dc1ad357f1422fdea0
+cmd: pnpm exec vitest run pipeline/music-generate.test.ts
+exit: 1
+at: 2026-12-07T19:57:40Z
+---
+ FAIL  pipeline/music-generate.test.ts > warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3) > hạn chờ theo đồng hồ giả (strike 2 RCA-7) > sau dataset 5 phút + đẩy 2 phút, xếp hàng 14,9 phút, chạy 40 phút vẫn thấy kernel xong (không timeout oan)
+AssertionError: expected { phase: 'timeout', message: '' } to match object { phase: 'done' }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "phase": "done",
++   "phase": "timeout",
+  }
+
+ ❯ pipeline/music-generate.test.ts:382:59
+    380|       }));
+    381|       await warmMusicLibrary();
+    382|       await expect(mocks.waitKernel.mock.results[0].value).resolves.to…
+       |                                                           ^
+    383|       expect(mocks.deleteTimedOutKernel).not.toHaveBeenCalled();
+    384|       expect(recorded()).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  pipeline/music-generate.test.ts > warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3) > hạn chờ theo đồng hồ giả (strike 2 RCA-7) > kernel quá hạn thật thì xoá kernel (không để ăn GPU tiếp) rồi vẫn lấy phần output đã có
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ pipeline/music-generate.test.ts:394:42
+    392|       }));
+    393|       await warmMusicLibrary();
+    394|       expect(mocks.deleteTimedOutKernel).toHaveBeenCalledTimes(1);
+       |                                          ^
+    395|       expect(mocks.deleteTimedOutKernel).toHaveBeenCalledWith(expect.a…
+    396|       expect(recorded()).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 37 passed (39)
+   Start at  02:57:18
+   Duration  21.62s (tests 98%, import 1%)
+

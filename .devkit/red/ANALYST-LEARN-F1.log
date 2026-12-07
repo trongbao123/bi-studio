@@ -1,0 +1,46 @@
+task: ANALYST-LEARN
+sha: 92431ad725e362163cd3f50d7ebf20766b3caacd
+cmd: pnpm exec vitest run pipeline/render-liveness.test.ts
+exit: 1
+at: 2026-12-07T17:01:08Z
+---
+AssertionError: expected '("videos"."id" = $1 and "videos"."run…' not to match /"videos"\."updated_at" <= /
+
+- Expected:
+/"videos"\."updated_at" <= /
+
++ Received:
+"(\"videos\".\"id\" = $1 and \"videos\".\"run_url\" = $2 and \"videos\".\"updated_at\" <= $3)"
+
+ ❯ pipeline/render-liveness.test.ts:28:27
+     26|     const candidate = { id: 7, history: false, runUrl: "https://github…
+     27|     const query = new PgDialect().sqlToQuery(stillDeadAtWrite(candidat…
+     28|     expect(query.sql).not.toMatch(/"videos"\."updated_at" <= /);
+       |                           ^
+     29|   });
+     30|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  pipeline/render-liveness.test.ts > stillDeadAtWrite — nhánh run đã kết thúc kiểm lại lúc ghi (review vòng 2, minor a) > điều kiện ghi có cả run_url lẫn updated_at không mới hơn mốc lúc quét — video vừa được claim lại không bị requeue
+AssertionError: expected '("videos"."id" = $1 and "videos"."run…' to contain 'date_trunc(\'milliseconds\', "videos"…'
+
+Expected: "date_trunc('milliseconds', "videos"."updated_at") <= "
+Received: "("videos"."id" = $1 and "videos"."run_url" = $2 and "videos"."updated_at" <= $3)"
+
+ ❯ pipeline/render-liveness.test.ts:35:23
+     33|     const query = new PgDialect().sqlToQuery(stillDeadAtWrite(candidat…
+     34|     expect(query.sql).toMatch(/"run_url" = /);
+     35|     expect(query.sql).toContain(`date_trunc('milliseconds', "videos"."…
+       |                       ^
+     36|     expect(query.params).toContain(candidate.runUrl);
+     37|     expect(query.params).toContain(scannedAt.toISOString());
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 3 passed (5)
+   Start at  00:01:06
+   Duration  1.09s (import 78%, transform 14%, tests 6%, worker 2%)
+

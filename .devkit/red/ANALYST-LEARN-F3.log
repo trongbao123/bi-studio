@@ -1,0 +1,46 @@
+task: ANALYST-LEARN
+sha: 4d08342db0dd74f38eddeae58baea8d3b9865762
+cmd: pnpm exec vitest run pipeline/crew/analyst-job.test.ts
+exit: 1
+at: 2026-12-07T17:38:44Z
+---
+ RUN  v5.1.0 C:/Users/admin/ma-ton-studio-feat-ANALYST-LEARN
+
+ ❯ pipeline/crew/analyst-job.test.ts (19 tests | 1 failed) 52ms
+   ❯ runAnalyst — nguồn lời đọc tại điểm rơi (4)
+     × video đã đăng không có nguồn lời đọc nào → kết thúc MỘT lần bằng done riêng, đánh dấu để lượt sau không phân tích lại, không gọi AI 12ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  pipeline/crew/analyst-job.test.ts > runAnalyst — nguồn lời đọc tại điểm rơi > video đã đăng không có nguồn lời đọc nào → kết thúc MỘT lần bằng done riêng, đánh dấu để lượt sau không phân tích lại, không gọi AI
+AssertionError: expected [ { role: 'analyst', …(2) } ] to deeply equal [ { role: 'analyst', …(2) } ]
+
+- Expected
++ Received
+
+  [
+    {
+-     "outcome": "done",
++     "outcome": "skip",
+      "role": "analyst",
+-     "summary": StringContaining "Không có nội dung gốc",
++     "summary": "Chưa có lời đọc nào tại điểm rơi (không EDL, không shot director, không nội dung chương để ước lượng) — thử lại lượt sau.",
+    },
+  ]
+
+ ❯ pipeline/crew/analyst-job.test.ts:136:20
+    134|     await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps…
+    135|     vi.useRealTimers();
+    136|     expect(closed).toEqual([{ role: "analyst", outcome: "done", summar…
+       |                    ^
+    137|     expect(closed[0].summary).not.toContain("chưa đủ bằng chứng");
+    138|     expect(outputs[0]).toMatchObject({ youtubeId: "yt-1", channel: "ch…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 passed (19)
+   Start at  00:38:44
+   Duration  770ms (import 72%, transform 16%, tests 10%, worker 1%)
+

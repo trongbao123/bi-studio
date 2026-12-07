@@ -6,6 +6,7 @@ import type { EdlSfxEvent } from "@/lib/crew/edl";
 import type { Shot } from "@/lib/story/storyboard";
 import { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, musicMoodSegments, shoutBeats, type MusicMood } from "@/lib/crew/history-defaults";
 import { sfxSource } from "./sfx";
+import type { AiTracksByMood } from "./music-tracks";
 import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
 
 export { drumBeats, HISTORY_MUSIC_MOODS, moodOfShot, shoutBeats, type MusicMood };
@@ -28,15 +29,21 @@ export function asHistoryMood(mood: string): MusicMood {
   return mood in HISTORY_MUSIC_MOODS ? (mood as MusicMood) : FALLBACK_MOOD;
 }
 
-/** Chọn bài trong nhóm theo thứ tự đoạn, để một video không lặp đi lặp lại một bài — dùng cho cả dựng mặc định và EDL. */
-export function pickHistoryTrack(mood: string, index: number): string {
-  const files = HISTORY_MUSIC_MOODS[asHistoryMood(mood)];
+/**
+ * Chọn bài trong nhóm theo thứ tự đoạn, để một video không lặp đi lặp lại một bài — dùng cho cả dựng mặc định và EDL.
+ * Mood có bài AI đã duyệt thì chỉ xoay vòng bài AI; chưa có thì dùng kho cũ.
+ */
+export function pickHistoryTrack(mood: string, index: number, aiTracksByMood?: AiTracksByMood): string {
+  const historyMood = asHistoryMood(mood);
+  const approved = aiTracksByMood?.[historyMood];
+  if (approved?.length) return approved[index % approved.length];
+  const files = HISTORY_MUSIC_MOODS[historyMood];
   return path.join(MUSIC_DIR, files[index % files.length]);
 }
 
 /** Gộp các cảnh liền nhau cùng không khí thành một đoạn nhạc, rồi gắn file bài hát theo thứ tự đoạn. */
-export function musicPlan(shots: Shot[]): MusicSegment[] {
-  return musicMoodSegments(shots).map((segment, i) => ({ ...segment, file: pickHistoryTrack(segment.mood, i) }));
+export function musicPlan(shots: Shot[], aiTracksByMood?: AiTracksByMood): MusicSegment[] {
+  return musicMoodSegments(shots).map((segment, i) => ({ ...segment, file: pickHistoryTrack(segment.mood, i, aiTracksByMood) }));
 }
 
 /** Một nhịp trống: sine trầm tắt nhanh + ầm nâu (tổng hợp, không bản quyền). */

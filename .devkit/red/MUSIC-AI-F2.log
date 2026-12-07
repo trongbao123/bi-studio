@@ -1,0 +1,40 @@
+task: MUSIC-AI
+sha: 1b7d37b9f906e8a2116be267de0275e491e3e848
+cmd: pnpm exec vitest run src/lib/ai/gemini-video.test.ts
+exit: 1
+at: 2026-12-07T18:23:20Z
+---
+
+ RUN  v5.1.0 C:/Users/admin/ma-ton-studio-feat-MUSIC-AI
+
+ ❯ src/lib/ai/gemini-video.test.ts (28 tests | 1 failed) 20ms
+   ❯ reviewVideoWindow (24)
+     × CLI chưa đăng nhập → lỗi không sẵn sàng 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/lib/ai/gemini-video.test.ts > reviewVideoWindow > CLI chưa đăng nhập → lỗi không sẵn sàng
+AssertionError: test phải cô lập khỏi Antigravity/Gemini CLI thật của máy chạy: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/lib/ai/gemini-video.test.ts:110:101
+    108|     delete process.env.DATABASE_URL;
+    109|     delete process.env.DB_URL;
+    110|     expect(geminiCliConfigured(), "test phải cô lập khỏi Antigravity/G…
+       |                                                                                                     ^
+    111|     await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0,…
+    112|       .rejects.toBeInstanceOf(RouteUnavailableError);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 27 passed (28)
+   Start at  01:23:19
+   Duration  882ms (import 82%, transform 14%, tests 3%, worker 1%)
+

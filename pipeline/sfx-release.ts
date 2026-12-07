@@ -9,12 +9,12 @@ import type { EdlSfxEvent } from "@/lib/crew/edl";
 import { EFFECT_SOURCE } from "./history-audio";
 import { duration, ffmpeg, once } from "./ffmpeg";
 import { gpuQuota } from "./kaggle";
+import { GPU_WARNING_RATIO, releaseRepoFor } from "./release-gate";
 import { queueSfxGeneration, runSfxQueue, sfxCacheFile, sfxCacheKey } from "./sfx-library";
 
 const run = promisify(execFile);
 const RELEASE_TAG = "sfx-library";
 const SFX_COMMAND_TIMEOUT_MS = 30_000;
-const GPU_WARNING_RATIO = 0.7;
 const MS_PER_SECOND = 1000;
 const OUTPUT_SAMPLE_RATE = 48_000;
 const SFX_CATALOG: Record<SfxType, string> = {
@@ -31,8 +31,7 @@ const SFX_CATALOG: Record<SfxType, string> = {
 };
 
 function releaseRepo(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.AUDIOLDM_SFX !== "1" || !env.GITHUB_ACTIONS || !env.GH_TOKEN) return null;
-  return env.GITHUB_REPOSITORY ?? null;
+  return releaseRepoFor("AUDIOLDM_SFX", env);
 }
 
 function assetName(type: SfxType): string {

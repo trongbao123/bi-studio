@@ -20,6 +20,12 @@ it("keeps resume reachable from the same toolbar", () => {
   expect(html).toContain("Tiếp tục AI");
 });
 
+/**
+ * Test này chạy ESLint thật (nạp toàn bộ cấu hình + plugin) nên là test tích hợp: chạy riêng ~4 s, nhưng khi cả bộ
+ * unit test chạy song song trên cùng máy thì CPU bị tranh và vượt 15 s. Giới hạn riêng cho test này, không áp cho test khác.
+ */
+const ESLINT_INTEGRATION_TEST_TIMEOUT_MS = 60_000;
+
 it("restores browser panel preferences without synchronous render cascades", async () => {
   const { ESLint } = await import("eslint");
   const reports = await new ESLint().lintFiles([
@@ -30,4 +36,4 @@ it("restores browser panel preferences without synchronous render cascades", asy
     report.messages.filter(message => message.ruleId === "react-hooks/set-state-in-effect"),
   );
   expect(cascades).toEqual([]);
-}, 15000);
+}, ESLINT_INTEGRATION_TEST_TIMEOUT_MS);

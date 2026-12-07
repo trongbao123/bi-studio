@@ -14,6 +14,7 @@ import type { CrewJobCtx, CrewRecorder } from "./crew";
 import { prepareRenderEdit } from "./crew/film-editor";
 import { duration, ffmpeg } from "./ffmpeg";
 import { asHistoryMood, pickHistoryTrack, type EdlMusicPlanSegment } from "./history-audio";
+import type { AiTracksByMood } from "./music-tracks";
 import type { Cue } from "./text";
 
 // `cameraFilter`/`gradeFilter` sống ở `scene-grade.ts` (file THUẦN, không AI/DB) để scene-art/card/map import
@@ -152,11 +153,11 @@ export async function joinWithTransitions(sceneFiles: string[], plan: Transition
  * CHÍNH `asHistoryMood` mà `pickHistoryTrack` dùng để chọn file — mood lạ (ngoài kho nhạc) rơi về cùng
  * `FALLBACK_MOOD` ở CẢ HAI chỗ, không bao giờ lệch nhãn với bài hát thật sự phát (lỗi review round 1).
  */
-export function musicPlanFromEdl(edl: Edl, seconds: number): EdlMusicPlanSegment[] {
+export function musicPlanFromEdl(edl: Edl, seconds: number, aiTracksByMood?: AiTracksByMood): EdlMusicPlanSegment[] {
   return edl.music
     .filter((segment) => segment.to > segment.from && segment.from < seconds)
     .map((segment, i) => ({
-      file: pickHistoryTrack(segment.mood, i),
+      file: pickHistoryTrack(segment.mood, i, aiTracksByMood),
       mood: asHistoryMood(segment.mood),
       start: segment.from,
       end: Math.min(segment.to, seconds),

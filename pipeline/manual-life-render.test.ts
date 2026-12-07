@@ -13,6 +13,12 @@ const mocks = vi.hoisted(() => ({
   review: vi.fn(async ({ file }: { file: string }) => ({ file })),
   generateJson: vi.fn(),
   patchEdl: vi.fn(),
+  approvedTracksByMood: vi.fn(async () => ({})),
+}));
+
+vi.mock("./music-tracks", async (load) => ({
+  ...await load<typeof import("./music-tracks")>(),
+  approvedTracksByMood: mocks.approvedTracksByMood,
 }));
 
 vi.mock("@/lib/ai", async (load) => ({
@@ -52,7 +58,7 @@ it("keeps camera changes scoped to the addressed shot", () => {
   expect(planned.draft.edl.shots[1]).toEqual(edl.shots[1]);
 });
 
-async function withSavedBody(run: (dir: string) => Promise<void>): Promise<void> {
+async function withSavedBody(run: (dir: string) => Promise<void>, manifestOverrides: Record<string, unknown> = {}): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "test-life-manual-"));
   const manifest = path.join(dir, "source.json");
   mocks.rerender.mockClear();
@@ -63,7 +69,7 @@ async function withSavedBody(run: (dir: string) => Promise<void>): Promise<void>
     await writeFile(manifest, JSON.stringify({
       version: 1, kind: "chuyen-doi",
       prompts: [{ prompt: "first", action: false }, { prompt: "second", action: false }],
-      hasIntro: false, hasBaseMusic: false, hasGeneratedSfx: false, manualMusic: false, manualEffects: false,
+      hasIntro: false, hasBaseMusic: false, hasGeneratedSfx: false, manualMusic: false, manualEffects: false, ...manifestOverrides,
     }));
     await run(dir);
   } finally {
@@ -121,4 +127,22 @@ it("uses the owner's note to patch just its valid shot from the saved EDL before
     }));
     expect(mocks.review).toHaveBeenCalledWith(expect.objectContaining({ context: expect.stringContaining(note) }));
   });
+});
+
+it("MUSIC-AI AC-5: dựng tay có nhạc theo EDL dùng bài AI đã duyệt của mood, không rơi về kho Kevin MacLeod", async () => {
+  const aiCalm = "/runner/.cache/music/ai-music-chuyen-doi-calm-1.mp3";
+  mocks.approvedTracksByMood.mockResolvedValue({ calm: [aiCalm] });
+  const source = { ...savedBody, edl: { ...savedBody.edl, music: [{ from: 0, to: 20, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] }] } };
+  await withSavedBody(async (dir) => {
+    const result = await renderManualLife({
+      videoId: 12, title: "Test", dir, source, currentAssets: {},
+      ops: [{ type: "addSfx", event: { at: 2, type: "rain", duration: 2, gain: 0.2 } }],
+    });
+    expect(mocks.approvedTracksByMood).toHaveBeenCalledWith("chuyen-doi");
+    const mixArgs = mocks.ffmpeg.mock.calls.flat().flat() as string[];
+    expect(mixArgs).toContain(aiCalm);
+    expect(mixArgs.some((arg) => arg.includes("pipeline") && arg.includes("music"))).toBe(false);
+    expect(result.aiTracksByMood).toEqual({ calm: [aiCalm] });
+  }, { manualMusic: true });
+  mocks.approvedTracksByMood.mockResolvedValue({});
 });
