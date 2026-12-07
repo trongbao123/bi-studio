@@ -9,15 +9,19 @@ import type { RetentionPoint } from "@/lib/youtube-analytics";
 /** Tay cầm `CrewRecorder` giả — ghi lại lượt `start` + outcome đóng lượt (`done`/`skip`/`fail`), không chạm DB. */
 function fakeRecorder() {
   const closed: { role: string; outcome: string; summary?: string }[] = [];
+  const outputs: Record<string, unknown>[] = [];
   const recorder = {
     start: vi.fn(async (role: string) => ({
-      done: vi.fn(async (o: { summary: string }) => closed.push({ role, outcome: "done", summary: o.summary })),
+      done: vi.fn(async (o: { summary: string; output?: Record<string, unknown> }) => {
+        closed.push({ role, outcome: "done", summary: o.summary });
+        if (o.output) outputs.push(o.output);
+      }),
       returned: vi.fn(async (reason: string) => closed.push({ role, outcome: "returned", summary: reason })),
       fail: vi.fn(async () => closed.push({ role, outcome: "fail" })),
       skip: vi.fn(async (reason: string) => closed.push({ role, outcome: "skip", summary: reason })),
     })),
   } as unknown as CrewRecorder;
-  return { recorder, closed };
+  return { recorder, closed, outputs };
 }
 
 /** Đường cong giữ chân có đúng 1 cú rơi `dropPct` tại `atRatio`, mượt mọi nơi khác — đủ cho `findDrops` thấy đúng 1 điểm. */
@@ -40,6 +44,7 @@ function baseDeps(overrides: Partial<AnalystDeps> = {}): AnalystDeps {
     analyzedVideoIds: vi.fn(async () => new Set<number>()),
     filmEditorEdl: vi.fn(async () => null),
     directorShots: vi.fn(async () => null),
+    chapterContent: vi.fn(async () => ""),
     retentionCurve: vi.fn(async () => retentionCurveDroppingAt(0.4, 0.2)),
     trialLessons: vi.fn(async () => []),
     activeLessonCount: vi.fn(async () => 0),
@@ -62,6 +67,79 @@ const PUBLISHED_1_HOUR_AGO = new Date(NOW.getTime() - 3_600_000);
 function video(id: number, publishAt: Date) {
   return { id, youtubeVideoId: `yt-${id}`, durationSec: 1000, publishAt };
 }
+
+/** Truyện 5 đoạn dài bằng nhau — điểm rơi giữa video (40%) rơi vào đoạn thứ 3. */
+const CHAPTER_CONTENT = Array.from({ length: 5 }, (_, i) => `Đoạn số ${i + 1}: ${"lời kể ".repeat(20)}`).join("\n\n");
+
+/** Provider giả ghi lại prompt AI nhận được; `rule` là đề xuất trả về. */
+function providerReturning(rule: { role: string; rule: string } | null) {
+  const generateJson = vi.fn(async (_input: { prompt: string }) => ({ insight: "nhận định", rule }));
+  return { generateJson, provider: { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider };
+}
+
+describe("runAnalyst — nguồn lời đọc tại điểm rơi", () => {
+  it("thiếu EDL nhưng có shot director → prompt chứa lời kể lấy từ shot director", async () => {
+    const { recorder, outputs } = fakeRecorder();
+    const { generateJson, provider } = providerReturning(null);
+    const deps = baseDeps({
+      channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]),
+      directorShots: vi.fn(async () => ({ shots: [SHOT], narrationByShotId: { [SHOT.id]: "Ông lão mở cửa bước ra" } })),
+      provider,
+      recorder,
+    });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
+    vi.useRealTimers();
+    expect(generateJson.mock.calls[0][0].prompt).toContain("Ông lão mở cửa bước ra");
+    expect(outputs[0]).toMatchObject({ narrationSource: "director" });
+  });
+
+  it("không EDL, không director → lấy đoạn truyện theo tỉ lệ, ghi rõ 'ước lượng theo tỉ lệ' ở prompt và output", async () => {
+    const { recorder, outputs } = fakeRecorder();
+    const { generateJson, provider } = providerReturning(null);
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), chapterContent: vi.fn(async () => CHAPTER_CONTENT), provider, recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
+    vi.useRealTimers();
+    const prompt = generateJson.mock.calls[0][0].prompt;
+    expect(prompt).toContain("ước lượng theo tỉ lệ");
+    expect(prompt).toContain("Đoạn số 3");
+    expect(outputs[0]).toMatchObject({ narrationSource: "estimated" });
+  });
+
+  it("không có nguồn lời đọc nào → skip để lượt sau xét lại, KHÔNG ghi done 'chưa đủ bằng chứng', không gọi AI", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const { generateJson, provider } = providerReturning(null);
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), provider, recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed).toEqual([{ role: "analyst", outcome: "skip", summary: expect.stringContaining("lời đọc") }]);
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+});
+
+describe("runAnalyst — summary phân biệt hai lý do không có quy tắc", () => {
+  it("điểm rơi dưới ngưỡng → summary nói 'dưới ngưỡng'", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), retentionCurve: vi.fn(async () => retentionCurveDroppingAt(0.4, 0.02)), recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider: deps.provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed[0].summary).toContain("dưới ngưỡng");
+  });
+
+  it("điểm rơi đủ ngưỡng nhưng AI không đề xuất → summary nói 'AI không đề xuất', không nói 'dưới ngưỡng'", async () => {
+    const { recorder, closed } = fakeRecorder();
+    const { provider } = providerReturning(null);
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), chapterContent: vi.fn(async () => CHAPTER_CONTENT), provider, recorder });
+    vi.setSystemTime(NOW);
+    await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
+    vi.useRealTimers();
+    expect(closed[0].summary).toContain("AI không đề xuất");
+    expect(closed[0].summary).not.toContain("dưới ngưỡng");
+  });
+});
 
 describe("runAnalyst", () => {
   it("video đăng chưa tới 48h → không phân tích, không mở lượt crew_jobs", async () => {
@@ -128,7 +206,7 @@ describe("runAnalyst", () => {
       throw new Error("hết quota");
     });
     const provider = { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider;
-    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), provider, recorder });
+    const deps = baseDeps({ channelVideos: vi.fn(async () => [video(1, PUBLISHED_3_DAYS_AGO)]), chapterContent: vi.fn(async () => CHAPTER_CONTENT), provider, recorder });
     vi.setSystemTime(NOW);
     await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
     vi.useRealTimers();
