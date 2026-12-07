@@ -20,7 +20,10 @@ import sys
 import time
 
 WORK = "/kaggle/working"
-ACESTEP_PACKAGE = "git+https://github.com/ace-step/ACE-Step.git"
+# Ghim commit 1bee4c9f5b43 (15/02/2026, bản main mới nhất lúc kiểm; repo không có tag/release): requirements.txt ở commit này
+# để `torch`/`torchaudio`/`torchvision` không ràng buộc phiên bản nên pip giữ torch của image Kaggle, chỉ ghim transformers==4.50.0.
+# Đổi commit phải đọc lại pipeline_ace_step.py (save_path, tham số __call__) trước.
+ACESTEP_PACKAGE = "git+https://github.com/ace-step/ACE-Step.git@1bee4c9f5b43e30995f8d4d33b3919197ce1bd68"
 DEFAULT_SECONDS = 60  # độ dài mặc định của model; > 5 phút mất mạch, bài nền chỉ cần ≥ 40 s để còn chỗ crossfade nối vòng
 MIN_SECONDS = 40
 MAX_SECONDS = 90
@@ -65,8 +68,10 @@ def load_pipeline():
     return ACEStepPipeline(checkpoint_dir=None, dtype=dtype, torch_compile=False, cpu_offload=True, overlapped_decode=True)
 
 
-def generate(pipe, item: dict, index: int) -> None:
+def generate(pipe, item: dict, index: int) -> str:
     seconds = max(MIN_SECONDS, min(MAX_SECONDS, float(item.get("seconds") or DEFAULT_SECONDS)))
+    target = os.path.join(WORK, f"music-{item['key']}.wav")
+    # save_path là ĐƯỜNG DẪN FILE: pipeline_ace_step.save_wav_file ghi đúng file đó khi nó không phải thư mục có sẵn.
     pipe(
         format="wav",
         audio_duration=seconds,
@@ -75,8 +80,26 @@ def generate(pipe, item: dict, index: int) -> None:
         infer_step=INFER_STEPS,
         guidance_scale=GUIDANCE_SCALE,
         manual_seeds=str(SEED_BASE + index),
-        save_path=os.path.join(WORK, f"music-{item['key']}.wav"),
+        save_path=target,
     )
+    return target
+
+
+def run_item(pipe, item: dict, index: int) -> dict:
+    """Sinh một bài; ok chỉ khi file `music-<key>.wav` có thật và không rỗng. Mọi lỗi đều có dòng log MTS_MUSIC kèm lý do."""
+    started = time.time()
+    key = item["key"]
+    try:
+        target = generate(pipe, item, index)
+        if not (os.path.isfile(target) and os.path.getsize(target) > 0):
+            raise FileNotFoundError(f"thiếu file {os.path.basename(target)} sau khi sinh")
+        entry = {"key": key, "ok": True, "sec": round(time.time() - started, 1)}
+        log(f"MTS_MUSIC key={key} ok=1 sec={entry['sec']:.1f}")
+    except Exception as e:  # noqa: BLE001 — 1 bài lỗi không chặn các bài sau (lượt daily sau sinh bù)
+        reason = f"{type(e).__name__}: {e}"[:300]
+        entry = {"key": key, "ok": False, "error": reason}
+        log(f"MTS_MUSIC key={key} ok=0 sec={time.time() - started:.1f} reason={reason}")
+    return entry
 
 
 def main() -> None:
@@ -102,17 +125,10 @@ def main() -> None:
         if budget and time.time() - t0 > budget:
             log(f"Hết ngân sách {budget:.0f}s — dừng, còn {len(jobs['items']) - index} bài để lượt sau")
             break
-        started = time.time()
-        key = item["key"]
-        try:
-            generate(pipe, item, index)
-            seconds, ok = time.time() - started, 1
-            results["items"].append({"key": key, "ok": True, "sec": round(seconds, 1)})
-        except Exception as e:  # noqa: BLE001 — 1 bài lỗi không chặn các bài sau (lượt daily sau sinh bù)
-            seconds, ok = time.time() - started, 0
-            results["items"].append({"key": key, "ok": False, "error": f"{type(e).__name__}: {e}"[:300]})
+        entry = run_item(pipe, item, index)
+        results["items"].append(entry)
+        if not entry["ok"]:
             torch.cuda.empty_cache()
-        log(f"MTS_MUSIC key={key} ok={ok} sec={seconds:.1f}")
         json.dump(results, open(os.path.join(WORK, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     log(f"Xong {sum(1 for r in results['items'] if r['ok'])}/{len(results['items'])} bài, tổng {time.time() - t0:.1f}s")
 
