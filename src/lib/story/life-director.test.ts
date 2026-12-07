@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "@/../pipeline/text";
-import { composeLifePrompt, densifyByPacing, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
+import { composeLifePrompt, densifyByPacing, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifePacingVersion, lifeSceneTarget, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
 
 // 10 câu dài bằng nhau → giọng 100 giây thì mỗi câu ~10 giây (sentenceTimes quy theo tỉ lệ ký tự).
 const story = Array.from({ length: 10 }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
@@ -134,6 +134,7 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
   const EPS = 1e-6;
   const MAX_V1_SECONDS = 15;
   const MAX_V2_MID_SECONDS = 25;
+  const MAX_IMAGES = 80;
   /** Đạo diễn chia truyện thành `count` cảnh đều nhau theo số câu. */
   const evenScenes = (count: number) => {
     const per = Math.floor(sentenceCount / count);
@@ -142,7 +143,7 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
   const plan = (o: { seconds: number; scenes: number; version: 1 | 2; maxImages?: number }) =>
     lifeScenesFromDirection({
       direction: direction(evenScenes(o.scenes)), story: longStory, cues: [{ start: 0, end: o.seconds, text: longStory }],
-      seconds: o.seconds, maxImages: o.maxImages ?? lifeImageCap({ seconds: o.seconds, version: o.version }), pacingVersion: o.version,
+      seconds: o.seconds, maxImages: o.maxImages ?? MAX_IMAGES, pacingVersion: o.version,
     }).scenes;
 
   it("bảng LIFE_IMAGE_PACING: v1 = nhịp cũ (chỉ 120 giây đầu), v2 thêm bậc 120–600 giây ≤ 25 giây/ảnh", () => {
@@ -176,20 +177,32 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
     expect(v1.filter((sc) => sc.start >= LIFE_OPENING_DENSE_SECONDS).length).toBeLessThanOrEqual(2);
   });
 
-  it.each([3730, 5760])("tổng số ảnh video %i giây không vượt trần cũ n = clamp(round(giây/75), 6, 80)", (seconds) => {
-    const cap = Math.min(80, Math.max(6, Math.round(seconds / 75)));
-    expect(lifeImageCap({ seconds, version: 2 })).toBe(cap);
-    const scenes = plan({ seconds, scenes: cap, version: 2 });
-    expect(scenes.length).toBeLessThanOrEqual(cap);
-    // Vẫn dày ở 10 phút đầu dù phải giãn phần sau.
-    for (const sc of scenes.filter((x) => x.end <= 600 + EPS)) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
+  // Thay cho phép thử cũ "tổng ảnh ≤ n cũ = round(giây/75)": yêu cầu đã đổi (chủ kênh 7/12/2026 — ưu tiên giữ chân) nên tổng ảnh
+  // v2 được tăng vài ảnh để đuôi không vượt LIFE_SCENE_MAX_SECONDS; trần cứng là 80 ảnh.
+  it.each([1500, 3600, 5760])("video %i giây: không ảnh nào > 120 giây, ≤ 80 ảnh, 0–120 giây ≤ 15 giây, 120–600 giây ≤ 25 giây", (seconds) => {
+    const scenes = plan({ seconds, scenes: lifeSceneTarget({ seconds, version: 2 }), version: 2 });
+    expect(scenes.length).toBeLessThanOrEqual(MAX_IMAGES);
+    for (const sc of scenes) expect(sc.end - sc.start).toBeLessThanOrEqual(LIFE_SCENE_MAX_SECONDS + EPS);
+    for (const sc of scenes.filter((x) => x.end <= 120 + EPS)) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
+    for (const sc of scenes.filter((x) => x.start >= 120 - EPS && x.end <= 600 + EPS)) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
     expect(scenes.at(-1)!.end).toBe(seconds);
   });
 
-  it("lifeImageCap: v1 giữ trần 80; v2 không thấp hơn số ảnh nhịp dày để video ngắn không bị gộp mất mở đầu", () => {
-    expect(lifeImageCap({ seconds: 600, version: 1 })).toBe(80);
-    expect(lifeImageCap({ seconds: 600, version: 2 })).toBeGreaterThanOrEqual(29);
-    expect(lifeImageCap({ seconds: 100_000, version: 2 })).toBe(80);
+  it("đạo diễn chia dư cảnh (77 cảnh cho 5.760 giây) → chạm trần 80 thì giãn phần đuôi, không giãn đoạn 0–600 giây", () => {
+    const scenes = plan({ seconds: 5760, scenes: 77, version: 2 });
+    expect(scenes.length).toBeLessThanOrEqual(MAX_IMAGES);
+    for (const sc of scenes.filter((x) => x.end <= 120 + EPS)) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
+    for (const sc of scenes.filter((x) => x.start >= 120 - EPS && x.end <= 600 + EPS)) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
+    expect(scenes.at(-1)!.end).toBe(5760);
+  });
+
+  it("lifeSceneTarget: v1 = số cảnh cũ clamp(round(giây/75), 6, 80); v2 chừa chỗ cho ảnh nhịp dày", () => {
+    for (const seconds of [300, 1500, 3600, 5760, 9000]) {
+      expect(lifeSceneTarget({ seconds, version: 1 })).toBe(Math.min(80, Math.max(6, Math.round(seconds / 75))));
+    }
+    expect(lifeSceneTarget({ seconds: 600, version: 2 })).toBe(8);
+    expect(lifeSceneTarget({ seconds: 3600, version: 2 })).toBeGreaterThan(lifeSceneTarget({ seconds: 1500, version: 2 }));
+    expect(lifeSceneTarget({ seconds: 9000, version: 2 })).toBeLessThan(80);
   });
 
   it("densifyByPacing nhận bảng nhịp: v2 cắt khoảng 0–300 giây thành ảnh ≤ 15 giây rồi ≤ 25 giây", () => {
