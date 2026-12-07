@@ -1,0 +1,46 @@
+task: ANALYST-LEARN
+sha: 951f5570293ee867da856d82e35ba9fe44648457
+cmd: pnpm exec vitest run src/lib/crew/analyst.test.ts
+exit: 1
+at: 2026-12-07T17:27:49Z
+---
+- Expected
++ Received
+
+- Dòng số 148 
++ Dòng số 0 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 1 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 2 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 3 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 4 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 5 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 6 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 7 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 8 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 9 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 10 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 11 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 12 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 13 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 14 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 15 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 16 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 17 lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể lời kể 
++ Dòng số 18 lời kể lời kể lời kể lờ
+
+ ❯ src/lib/crew/analyst.test.ts:158:18
+    156|     const singleNewlineContent = Array.from({ length: 200 }, (_, i) =>…
+    157|     const text = estimate(4000, singleNewlineContent, 5400)?.text ?? "…
+    158|     expect(text).toContain("Dòng số 148 ");
+       |                  ^
+    159|     expect(text).not.toContain("Dòng số 0 ");
+    160|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 33 passed (34)
+   Start at  00:27:48
+   Duration  574ms (import 71%, transform 14%, tests 12%, worker 3%)
+

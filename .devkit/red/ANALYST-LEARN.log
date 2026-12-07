@@ -1,0 +1,46 @@
+task: ANALYST-LEARN
+sha: c69d03c33c0b9902c953e8717b07d1c4dde025a7
+cmd: pnpm exec vitest run pipeline/crew/analyst-job.test.ts src/lib/crew/analyst.test.ts
+exit: 1
+at: 2026-12-07T16:56:56Z
+---
+ ❯ src/lib/crew/analyst.test.ts:214:12
+    212|
+    213|   it("đã ghi narrationSource (kể cả null) → xong, không xét lại lần nữ…
+    214|     expect(isAnalysisSettled({ youtubeId: "a", drops: drops(0.2), narr…
+       |            ^
+    215|     expect(isAnalysisSettled({ youtubeId: "a", drops: drops(0.2), narr…
+    216|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/23]⎯
+
+ FAIL  src/lib/crew/analyst.test.ts > isAnalysisSettled — video đã phân tích xong chưa > điểm rơi dưới ngưỡng → xong
+TypeError: isAnalysisSettled is not a function
+ ❯ src/lib/crew/analyst.test.ts:219:12
+    217|
+    218|   it("điểm rơi dưới ngưỡng → xong", () => {
+    219|     expect(isAnalysisSettled({ youtubeId: "a", belowThreshold: true, d…
+       |            ^
+    220|   });
+    221|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/23]⎯
+
+ FAIL  src/lib/crew/analyst.test.ts > isAnalysisSettled — video đã phân tích xong chưa > output không có mảng điểm rơi → xong
+TypeError: isAnalysisSettled is not a function
+ ❯ src/lib/crew/analyst.test.ts:223:12
+    221|
+    222|   it("output không có mảng điểm rơi → xong", () => {
+    223|     expect(isAnalysisSettled(null)).toBe(true);
+       |            ^
+    224|     expect(isAnalysisSettled({ youtubeId: "a" })).toBe(true);
+    225|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/23]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  23 failed | 28 passed (51)
+   Start at  23:56:54
+   Duration  1.10s (import 63%, transform 27%, tests 8%, worker 2%)
+
