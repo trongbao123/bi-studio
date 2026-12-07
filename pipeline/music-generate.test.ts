@@ -1,14 +1,17 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ffmpeg, ffmpegLog } from "./ffmpeg";
 import { masterMusicTrack, musicTrackPasses, warmMusicLibrary } from "./music-generate";
+import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 
 const mocks = vi.hoisted(() => ({
   addPendingTracks: vi.fn(),
   command: vi.fn(),
   createDataset: vi.fn(),
+  deleteDataset: vi.fn(),
+  recordGpuUsage: vi.fn(),
   gpuQueueAvailable: vi.fn(),
   gpuQuota: vi.fn(),
   kernelOutput: vi.fn(),
@@ -36,6 +39,8 @@ vi.mock("node:child_process", async (load) => {
 vi.mock("./kaggle", async (load) => ({
   ...(await load<typeof import("./kaggle")>()),
   createDataset: mocks.createDataset,
+  deleteDataset: mocks.deleteDataset,
+  recordGpuUsage: mocks.recordGpuUsage,
   gpuQuota: mocks.gpuQuota,
   gpuQueueAvailable: mocks.gpuQueueAvailable,
   kernelOutput: mocks.kernelOutput,
@@ -219,6 +224,116 @@ describe("warmMusicLibrary — điều kiện chạy (AC-1; case 7)", () => {
 
   it("kernel lỗi → không ghi bài pending nào", async () => {
     await run();
+    expect(mocks.addPendingTracks).not.toHaveBeenCalled();
+  });
+});
+
+type JobsFile = { budget_seconds: number; items: { key: string; channel: string; mood: string; prompt: string; seconds: number }[] };
+
+describe("warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3)", () => {
+  const KERNEL_TIMEOUT_SECONDS = 40 * 60;
+  let wavBytes: Buffer;
+  let wavDir: string;
+  let jobs: JobsFile;
+
+  beforeAll(async () => {
+    wavDir = await mkdtemp(path.join(tmpdir(), "music-wav-test-"));
+    const wav = path.join(wavDir, "raw.wav");
+    await ffmpeg(["-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=45", "-af", "volume=0.9", wav]);
+    wavBytes = await readFile(wav);
+  }, 60_000);
+  afterAll(() => rm(wavDir, { recursive: true, force: true }));
+
+  beforeEach(() => {
+    vi.stubEnv("AI_MUSIC", "1");
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    vi.stubEnv("GH_TOKEN", "test");
+    vi.stubEnv("GITHUB_REPOSITORY", "example/example");
+    vi.stubEnv("KAGGLE_USERNAME", "tester");
+    vi.stubEnv("KAGGLE_API_TOKEN", "key");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(wavBytes), { status: 200 })));
+    mocks.command.mockResolvedValue("");
+    mocks.gpuQuota.mockResolvedValue({ usedSeconds: 0, totalSeconds: 100 });
+    mocks.gpuQueueAvailable.mockReturnValue(true);
+    mocks.readMusicLibrary.mockResolvedValue([]);
+    mocks.addPendingTracks.mockResolvedValue(undefined);
+    mocks.deleteDataset.mockResolvedValue(undefined);
+    mocks.recordGpuUsage.mockResolvedValue(undefined);
+    mocks.pushKernel.mockResolvedValue("https://kaggle.test/kernel");
+    mocks.waitKernel.mockResolvedValue({ phase: "complete", message: "" });
+    mocks.createDataset.mockImplementation(async (_auth: unknown, options: { files: { path: string }[] }) => {
+      jobs = JSON.parse(await readFile(options.files[0].path, "utf8")) as JobsFile;
+    });
+    mocks.kernelOutput.mockImplementation(async () => ({ log: "", files: jobs.items.map(({ key }) => ({ fileName: `music-${key}.wav`, url: `https://kaggle.test/music-${key}.wav` })) }));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+  });
+
+  function recorded() {
+    return mocks.addPendingTracks.mock.calls.flatMap(([, tracks]) => tracks as { asset: string; status: string; id: string }[]);
+  }
+
+  it("thư viện trống (24 bài thiếu) chỉ đẩy tối đa 6 bài/lượt, mỗi bài ≥ 40 giây, có trần ngân sách kernel", async () => {
+    mocks.waitKernel.mockResolvedValue({ phase: "failed", message: "dừng" });
+    mocks.kernelOutput.mockResolvedValue({ log: "", files: [] });
+    await warmMusicLibrary();
+    expect(jobs.items).toHaveLength(6);
+    for (const item of jobs.items) expect(item.seconds).toBeGreaterThanOrEqual(40);
+    expect(jobs.budget_seconds).toBeGreaterThan(0);
+    expect(jobs.budget_seconds).toBeLessThan(KERNEL_TIMEOUT_SECONDS);
+    expect(new Set(jobs.items.map(({ key }) => key)).size).toBe(6);
+    expect(mocks.pushKernel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ timeoutMinutes: 40 }));
+  });
+
+  it("ưu tiên mood thiếu nhiều nhất khi vượt trần", async () => {
+    const waiting = (mood: string, count: number) => Array.from({ length: count }, (_, i) => ({ id: `${mood}${i}`, channel: "chuyen-doi", mood, status: "pending" }));
+    const fullHistory = ["calm", "march", "battle", "elegy"].flatMap((mood) =>
+      Array.from({ length: 3 }, (_, i) => ({ id: `ls${mood}${i}`, channel: "lich-su", mood, status: "approved" })),
+    );
+    mocks.readMusicLibrary.mockImplementation(async (channel: string) => (channel === "chuyen-doi" ? [...waiting("tension", 2), ...waiting("calm", 2)] : fullHistory));
+    mocks.kernelOutput.mockResolvedValue({ log: "", files: [] });
+    mocks.waitKernel.mockResolvedValue({ phase: "failed", message: "dừng" });
+    await warmMusicLibrary();
+    const moods = jobs.items.map(({ mood }) => mood).sort();
+    expect(moods).toEqual(["elegy", "elegy", "elegy", "hope", "hope", "hope"]);
+  });
+
+  it("kernel quá hạn nhưng đã ra một phần bài: lấy phần đã sinh, hậu kỳ, upload, ghi pending đúng số đó", async () => {
+    mocks.waitKernel.mockResolvedValue({ phase: "timeout", message: "" });
+    mocks.kernelOutput.mockImplementation(async () => ({
+      log: "",
+      files: jobs.items.slice(0, 2).map(({ key }) => ({ fileName: `music-${key}.wav`, url: `https://kaggle.test/music-${key}.wav` })),
+    }));
+    await warmMusicLibrary();
+    const tracks = recorded();
+    expect(tracks).toHaveLength(2);
+    for (const track of tracks) {
+      expect(track.status).toBe("pending");
+      expect(track.asset.startsWith(AI_MUSIC_ASSET_PREFIX)).toBe(true);
+    }
+    expect(tracks.map(({ id }) => id).sort()).toEqual(jobs.items.slice(0, 2).map(({ key }) => key).sort());
+  }, 120_000);
+
+  it("upload lỗi giữa mẻ: chỉ bài upload xong được ghi pending, bài sau vẫn được thử", async () => {
+    mocks.kernelOutput.mockImplementation(async () => ({
+      log: "",
+      files: jobs.items.slice(0, 3).map(({ key }) => ({ fileName: `music-${key}.wav`, url: `https://kaggle.test/music-${key}.wav` })),
+    }));
+    mocks.command.mockImplementation(async (_file: string, args: string[]) => {
+      if (args.includes("upload") && args.some((arg) => arg.includes(jobs.items[1].key))) throw new Error("gh upload lỗi");
+      return "";
+    });
+    await warmMusicLibrary();
+    expect(recorded().map(({ id }) => id).sort()).toEqual([jobs.items[0].key, jobs.items[2].key].sort());
+  }, 120_000);
+
+  it("quá hạn và không lấy được output thì không ghi gì, không ném", async () => {
+    mocks.waitKernel.mockResolvedValue({ phase: "timeout", message: "" });
+    mocks.kernelOutput.mockRejectedValue(new Error("Kaggle 404"));
+    await expect(warmMusicLibrary()).resolves.toBeUndefined();
     expect(mocks.addPendingTracks).not.toHaveBeenCalled();
   });
 });
