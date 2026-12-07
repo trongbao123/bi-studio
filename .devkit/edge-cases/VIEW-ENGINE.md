@@ -41,6 +41,10 @@
 | 24 | Dựng tại chỗ trong job daily đã chạy 230 phút trước khi claim video | Ngân sách tính từ ĐẦU JOB → dừng ngay, không bị cắt ở phút 355 | time | P1 | life-budget.test |
 | 25 | Video từng bị dừng vì ngân sách (renderAttempt=3), sau đó xong / bị QC trả / dựng lại tay | Bộ đếm lượt về 0 khi video vào đường dựng KHÁC lượt-kế-vì-ngân-sách; không failed oan | state | P1 | life-budget.test |
 | 26 | Bước 'images' treo 2 giờ nhưng nhịp tim vẫn ghi updatedAt mỗi phút | 'chưa nhích' tính từ log cuối của bước đang chạy → 120 phút, không phải 0 | state | P2 | render-progress.test |
+| 27 | Video lịch sử bước 'images' chỉ tick không chữ, tick gần nhất 1 phút trước, log cuối 'Bắt đầu' 3 giờ trước | 'chưa nhích' = 1 phút (mốc mới nhất giữa log cuối và tick cuối), KHÔNG cảnh báo | state | P1 | render-progress.test / progress.test |
+| 28 | Dựng tại chỗ trong daily: renderQueue lần 2 gọi renderVideo khi ngân sách tiến trình đã cạn | KHÔNG claim video chuyện đời (để queued), không chạy lại TTS/đạo diễn, không tăng attempt | time/state | P1 | life-budget.test |
+| 29 | Lượt 1 không tiến bộ (attempt 2), lượt 2 CÓ tiến bộ, lượt 3 không tiến bộ | Tiến bộ đưa attempt về 1 → lượt 3 thành attempt 2, chưa giveUp (đếm lượt LIÊN TIẾP không tiến bộ) | boundary | P1 | life-budget.test |
+| 30 | Giành được khoá Codex, đọc lại auth từ DB thì DB lỗi | KHÔNG dùng token trong env; nhả khoá, ném lỗi rõ ràng (bỏ lượt vẽ) | external/failure | P1 | codex-lease-retry.test |
 
 <!-- P1 = sai là hỏng data/security/tiền · P2 = bug thấy được · P3 = hiếm, ghi nhận không ép test.
      Mỗi case phải viết được thành test NGAY: "items=[] → 200 với total=0" đạt; "cần handle null" KHÔNG đạt. -->
