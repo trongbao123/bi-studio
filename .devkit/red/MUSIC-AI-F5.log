@@ -1,0 +1,46 @@
+task: MUSIC-AI
+sha: b47df80933598b350e220441e996a9ef54d9c120
+cmd: pnpm exec vitest run pipeline/music-generate.test.ts
+exit: 1
+at: 2026-12-07T17:41:01Z
+---
+    "hope",
+    "hope",
++   "tension",
+  ]
+
+ ❯ pipeline/music-generate.test.ts:301:19
+    299|     await warmMusicLibrary();
+    300|     const moods = jobs.items.map(({ mood }) => mood).sort();
+    301|     expect(moods).toEqual(["elegy", "elegy", "elegy", "hope", "hope", …
+       |                   ^
+    302|   });
+    303|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  pipeline/music-generate.test.ts > warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3) > kernel quá hạn nhưng đã ra một phần bài: lấy phần đã sinh, hậu kỳ, upload, ghi pending đúng số đó
+AssertionError: expected [] to have a length of 2 but got +0
+
+- Expected
++ Received
+
+- 2
++ 0
+
+ ❯ pipeline/music-generate.test.ts:312:20
+    310|     await warmMusicLibrary();
+    311|     const tracks = recorded();
+    312|     expect(tracks).toHaveLength(2);
+       |                    ^
+    313|     for (const track of tracks) {
+    314|       expect(track.status).toBe("pending");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 32 passed (35)
+   Start at  00:40:50
+   Duration  11.31s (tests 95%, import 4%, transform 1%)
+
