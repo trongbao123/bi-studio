@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { geminiCliConfigured } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
 import { defaultGeminiCli, qcWindows, QcShapeError, reviewVideoWindow, RouteUnavailableError } from "./gemini-video";
 
@@ -106,6 +107,7 @@ describe("reviewVideoWindow", () => {
     delete process.env.GEMINI_OAUTH_CREDS;
     delete process.env.DATABASE_URL;
     delete process.env.DB_URL;
+    expect(geminiCliConfigured(), "test phải cô lập khỏi Antigravity/Gemini CLI thật của máy chạy").toBe(false);
     await expect(reviewVideoWindow({ ...BASE_INPUT, window: { from: 0, to: 600 } }, defaultGeminiCli))
       .rejects.toBeInstanceOf(RouteUnavailableError);
   });
