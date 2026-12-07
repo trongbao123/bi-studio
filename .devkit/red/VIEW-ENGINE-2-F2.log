@@ -1,0 +1,46 @@
+task: VIEW-ENGINE-2
+sha: 8bb01a7be637e72987768f08052a46d3eee9ed7d
+cmd: pnpm exec vitest run pipeline/release.test.ts pipeline/life-image-plan.test.ts
+exit: 1
+at: 2026-12-07T17:30:33Z
+---
+    |     property 'id' -> object with constructor 'PgSerial'
+    --- property 'table' closes the circle
+ ❯ pipeline/release.test.ts:66:49
+     64|     expect(deletedAssetIds()).not.toContain(15);
+     65|     expect(deletedAssetIds()).not.toContain(16);
+     66|     const written = assetWrites.map((w) => JSON.stringify(w)).join(" "…
+       |                                                 ^
+     67|     expect(written).toContain("long.mp4");
+     68|     expect(written).not.toContain("long-img-0.jpg");
+ ❯ pipeline/release.test.ts:66:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  pipeline/release.test.ts > savePlanCache — release giữ ảnh cũ khi kế hoạch đổi (VIEW-ENGINE-2 review major 1) > xoá asset lỗi → không đẩy nhãn mới lên release (ảnh cũ + nhãn mới sẽ khớp nhầm)
+AssertionError: promise resolved "undefined" instead of rejecting
+
+- Expected:
+Error {
+  "message": "rejected promise",
+}
+
++ Received:
+undefined
+
+ ❯ pipeline/release.test.ts:73:82
+     71|   it("xoá asset lỗi → không đẩy nhãn mới lên release (ảnh cũ + nhãn mớ…
+     72|     stubGithub(true);
+     73|     await expect(savePlanCache(VIDEO_ID, RELEASE_ID, dir, { planChange…
+       |                                                                                  ^
+     74|     expect(uploadIndex()).toBe(-1);
+     75|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  7 failed | 8 passed (15)
+   Start at  00:30:30
+   Duration  3.36s (tests 75%, import 22%, transform 3%, worker 1%)
+
