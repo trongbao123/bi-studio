@@ -152,6 +152,13 @@ describe("narrationAround — ước lượng theo tỉ lệ từ nội dung ch�
     expect(estimate(DURATION * 2)?.text).toBe(estimate(DURATION)?.text);
   });
 
+  it("chương chỉ xuống dòng đơn (AI viết) → vẫn chọn đoạn quanh vị trí 74%, không trả phần mở đầu", () => {
+    const singleNewlineContent = Array.from({ length: 200 }, (_, i) => `Dòng số ${i} ${"lời kể ".repeat(10)}`).join("\n");
+    const text = estimate(4000, singleNewlineContent, 5400)?.text ?? "";
+    expect(text).toContain("Dòng số 148 ");
+    expect(text).not.toContain("Dòng số 0 ");
+  });
+
   it("nội dung chỉ 1 đoạn đủ dài → trả đúng đoạn đó", () => {
     expect(estimate(300, PARAGRAPHS[0])?.text).toBe(PARAGRAPHS[0]);
   });
