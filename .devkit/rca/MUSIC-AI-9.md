@@ -40,6 +40,34 @@ Gốc: pipeline/music-generate.ts:165
 - src/lib/kaggle-quota.ts: ok — chỉ import/dùng symbol khác của kaggle.ts; `deleteTimedOutKernel` chỉ được thêm `export`, chữ ký và hành vi không đổi
 - pipeline/music-generate.ts: fixed — mốc hạn sau `pushKernel`, thêm dư, xoá kernel khi `timeout`
 
+- pipeline/crew/analyst-job.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- pipeline/crew/director-shots.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- pipeline/hero.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- pipeline/history-script.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- pipeline/render.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- pipeline/scene-art.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/app/studio/analytics/publication-insights.tsx: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/app/studio/room/[dept]/page.tsx: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/components/crew/role-profile.tsx: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/components/flow/inspector.tsx: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/components/flow/panels.tsx: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/ai/gemini-video.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/ai/routing.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/crew/analyst.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/crew/prompts/film-editor.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/flow/progress.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/flow/subnodes.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/music-library.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/editor.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/fact-check.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/history.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/life-anti-template.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/life-thumb.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/life-title.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/life.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/service.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+- src/lib/story/storyboard.ts: ok — được kéo vào do merge main (nhánh ANALYST-LEARN đã review riêng), không gọi symbol đã sửa trong RCA này
+
 ## Cùng lớp lỗi
 
 Pattern: `grep -rn "deadline:" pipeline --include=*.ts | grep -v test`
