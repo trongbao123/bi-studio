@@ -9,6 +9,8 @@ import { setWorkflowRole } from "./actions";
 
 type StaffDirectoryProps = { overrides: CrewOverrides; search: string; videoId?: number };
 
+const ALL_CHANNELS = 2;
+
 function fallbackLabel(route: Route): string {
   const provider = PROVIDERS.find(({ id }) => id === route.provider)?.label ?? route.provider;
   return route.model ? `${provider} · ${route.model}` : provider;
@@ -18,46 +20,53 @@ function searchKey(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("đ", "d").trim();
 }
 
+/** Nhân sự AI dạng bảng cột theo phòng ban; mỗi vai một thẻ: model chính, số dự phòng, bật/tắt. */
 export function StaffDirectory({ overrides, search, videoId }: StaffDirectoryProps) {
   const query = searchKey(search);
   const rows = ROSTER.map((role) => {
     const [first, ...fallbacks] = crewRoutes(role.id, overrides);
     const primary = first ? primaryRouteLabel(role.id, overrides) : "Công cụ chuyên dụng";
     const fallback = fallbacks.map(fallbackLabel).join(" → ");
-    return { role, primary, fallback, enabled: roleEnabled(role.id, overrides) };
+    return { role, primary, fallback, fallbackCount: fallbacks.length, enabled: roleEnabled(role.id, overrides) };
   }).filter(({ role, primary, fallback }) =>
     [role.id, role.title, DEPARTMENT_LABEL[role.department], primary, fallback].some((value) => searchKey(value).includes(query))
   );
+  const departments = Object.entries(DEPARTMENT_LABEL)
+    .map(([department, label]) => ({ department, label, staff: rows.filter(({ role }) => role.department === department) }))
+    .filter(({ staff }) => staff.length > 0);
 
-  return <section aria-label="Danh sách nhân sự" className="staff-directory">
-    <Form action="/studio/workflow" role="search" className="staff-search">
+  return <section aria-label="Danh sách nhân sự" className="space-y-3">
+    <Form action="/studio/workflow" role="search" className="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="tab" value="staff" />
       {videoId && <input type="hidden" name="video" value={videoId} />}
-      <label htmlFor="staff-query">Tìm nhân sự</label>
-      <input id="staff-query" name="q" type="search" defaultValue={search} placeholder="Vai trò, phòng ban hoặc model" />
+      <label htmlFor="staff-query" className="sr-only">Tìm nhân sự</label>
+      <input id="staff-query" name="q" type="search" defaultValue={search} placeholder="Tìm vai trò, phòng ban hoặc model" className="min-w-0 flex-1 basis-60 rounded-md border border-white/10 bg-black/30 px-3 py-1.5 text-sm" />
       <button type="submit" className="btn-secondary">Tìm</button>
-      {search && <Link href={videoId ? `/studio/workflow?video=${videoId}` : "/studio/workflow"}>Xóa lọc</Link>}
-      <span role="status">{rows.length} / {ROSTER.length} vai trò</span>
+      {search && <Link href={`/studio/workflow?tab=staff${videoId ? `&video=${videoId}` : ""}`} className="text-xs text-gold hover:underline">Xóa lọc</Link>}
+      <span role="status" className="text-xs text-muted">{rows.length} / {ROSTER.length} vai trò</span>
     </Form>
-    {!rows.length && <p className="p-4">Không tìm thấy nhân sự phù hợp.</p>}
-    {Object.entries(DEPARTMENT_LABEL).map(([department, label]) => {
-      const staff = rows.filter(({ role }) => role.department === department);
-      if (!staff.length) return null;
-      return <section key={department} aria-label={label}>
-        <h2>{label}<span>{staff.length}</span></h2>
-        <ul>{staff.map(({ role, primary, fallback, enabled }) => <li key={role.id}>
-          <Link href={inspectorHref(new URLSearchParams(), { role: role.id, tab: "configuration" })} aria-label={`Cấu hình ${role.title}`} className="staff-role">
-            {role.title}<span aria-hidden="true">↗</span>
-          </Link>
-          <div><small>AI chính</small>{primary}</div>
-          <div><small>Dự phòng</small>{fallback || "—"}</div>
-          <div><small>Phạm vi</small>{role.channels.map((id) => id === "lich-su" ? "Sử Ký Kể Chuyện" : "Chuyện Đời Lắng Đọng").join(" · ")}</div>
-          {role.optional ? <div><small>{enabled ? "Đang bật" : "Đang tắt"} · toàn studio</small>
-            <ActionForm action={setWorkflowRole} submitLabel={enabled ? "Tắt vai" : "Bật vai"} variant="secondary">
-              <input type="hidden" name="role" value={role.id} />
-              <input type="hidden" name="enabled" value={String(!enabled)} />
-            </ActionForm></div> : <div className="text-muted">Luôn bật</div>}
-        </li>)}</ul>
-      </section>;
-    })}
+    {!rows.length && <p className="p-4 text-sm text-muted">Không tìm thấy nhân sự phù hợp.</p>}
+    <div className="staff-board">
+      {departments.map(({ department, label, staff }) => (
+        <section key={department} aria-label={label} className="staff-column">
+          <h2>{label}<span>{staff.length}</span></h2>
+          <ul>{staff.map(({ role, primary, fallback, fallbackCount, enabled }) => (
+            <li key={role.id} className={enabled ? "" : "staff-off"}>
+              <div className="flex items-start gap-2">
+                <Link href={inspectorHref(new URLSearchParams(), { role: role.id, tab: "configuration" })} aria-label={`Cấu hình ${role.title}`} className="staff-role">{role.title}</Link>
+                {role.channels.length < ALL_CHANNELS && <span className="staff-scope">{role.channels.map((id) => id === "lich-su" ? "Sử ký" : "Chuyện đời").join(", ")}</span>}
+              </div>
+              <p className="staff-model" title={fallback ? `Dự phòng: ${fallback}` : "Không có dự phòng"}>
+                {primary}{fallbackCount > 0 && <span> +{fallbackCount}</span>}
+              </p>
+              {role.optional && <ActionForm action={setWorkflowRole} submitLabel={enabled ? "Tắt vai" : "Bật vai"} variant="secondary" className="staff-toggle">
+                <input type="hidden" name="role" value={role.id} />
+                <input type="hidden" name="enabled" value={String(!enabled)} />
+              </ActionForm>}
+            </li>
+          ))}</ul>
+        </section>
+      ))}
+    </div>
   </section>;
 }

@@ -1,4 +1,5 @@
 import "./workflow.css";
+import Link from "next/link";
 import { Suspense } from "react";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 import { CrewWorkflow } from "../crew/crew-workflow";
@@ -24,67 +25,105 @@ const THRESHOLD_FIELDS = [
   { key: "revise", label: "Sửa lại" },
 ] as const;
 
-async function WorkflowGraph({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
-  const { video, q } = await searchParams;
-  const videoId = parseStudioTaskId(video);
-  if (video !== undefined && videoId === undefined) return <p role="status">Mã bản dựng không hợp lệ.</p>;
-  return <CrewWorkflow videoId={videoId} pathname="/studio/workflow" search={typeof q === "string" ? q : undefined} />;
+const TABS = [
+  { id: "run", label: "Sơ đồ chạy" },
+  { id: "staff", label: "Nhân sự AI" },
+  { id: "rules", label: "Quy tắc duyệt" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+const POLICY_OPTIONS = [
+  { value: "auto", label: "Tự động", hint: "Đăng ngay khi dựng xong" },
+  { value: "hybrid", label: "Theo điểm QC", hint: "Đạt ngưỡng thì đăng, không thì chờ duyệt" },
+  { value: "approve", label: "Chờ duyệt", hint: "Luôn chờ chủ kênh bấm duyệt" },
+] as const;
+
+type Params = Awaited<PageProps<"/studio/workflow">["searchParams"]>;
+const pickTab = (tab: Params["tab"]): TabId => TABS.find(({ id }) => id === tab)?.id ?? "run";
+const text = (value: Params[string]) => (typeof value === "string" ? value : undefined);
+
+function tabHref(tab: TabId, params: Params) {
+  const query = new URLSearchParams();
+  if (tab !== "run") query.set("tab", tab);
+  const video = text(params.video);
+  if (video) query.set("video", video);
+  const search = query.toString();
+  return search ? `/studio/workflow?${search}` : "/studio/workflow";
 }
 
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
-  return <div className="space-y-4">
-    <header><h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
-      <p className="text-sm text-muted">Sơ đồ chạy, ngưỡng QC và nhân sự AI.</p></header>
-    <Suspense fallback={<p role="status">Đang tải sơ đồ chạy…</p>}><WorkflowGraph searchParams={searchParams} /></Suspense>
-    <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình nhân sự…</p>}>
-      <WorkflowConfiguration searchParams={searchParams} />
+  return <div className="space-y-3">
+    <Suspense fallback={<header><h1 className="text-xl font-semibold">Quy trình sản xuất</h1></header>}>
+      <WorkflowBody searchParams={searchParams} />
     </Suspense>
   </div>;
 }
 
-async function WorkflowConfiguration({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
+async function WorkflowBody({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
+  const params = await searchParams;
+  const tab = pickTab(params.tab);
+  return <>
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div><h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
+        <p className="text-sm text-muted">Video chạy qua đoàn phim AI thế nào, ai làm gì, khi nào được đăng.</p></div>
+      <nav aria-label="Phần quy trình" className="workflow-tabs">
+        {TABS.map(({ id, label }) => <Link key={id} href={tabHref(id, params)} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
+      </nav>
+    </header>
+    {tab === "run" && <WorkflowGraph params={params} />}
+    {tab !== "run" && <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình…</p>}><WorkflowConfiguration tab={tab} params={params} /></Suspense>}
+  </>;
+}
+
+function WorkflowGraph({ params }: { params: Params }) {
+  const videoId = parseStudioTaskId(params.video);
+  if (params.video !== undefined && videoId === undefined) return <p role="status">Mã bản dựng không hợp lệ.</p>;
+  return <Suspense fallback={<p role="status">Đang tải sơ đồ chạy…</p>}><CrewWorkflow videoId={videoId} pathname="/studio/workflow" search={text(params.q)} /></Suspense>;
+}
+
+async function WorkflowConfiguration({ tab, params }: { tab: Exclude<TabId, "run">; params: Params }) {
   await connection();
-  const [overrides, thresholds, settings, params] = await Promise.all([
-    readWorkforceOverrides(),
+  if (tab === "staff") {
+    const overrides = await readWorkforceOverrides();
+    return <StaffDirectory videoId={parseStudioTaskId(params.video)} overrides={overrides} search={text(params.q) ?? ""} />;
+  }
+  const [thresholds, settings] = await Promise.all([
     loadQcThresholds(true),
     db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, PUBLISH_POLICY_KEY)),
-    searchParams,
   ]);
   const policies = normalizePublishPolicies(settings[0]?.value);
-
   return (
-    <>
-      <details className="workflow-settings">
-        <summary>Quy trình · Kiểm duyệt và chính sách đăng</summary>
-        <ActionForm action={saveWorkflowSettings} submitLabel="Lưu quy trình" className="space-y-4 p-4">
-          <fieldset className="flex flex-wrap gap-4">
-            <legend className="mb-2 font-medium">Ngưỡng QC</legend>
-            {THRESHOLD_FIELDS.map(({ key, label }) => (
-              <label key={key} className="grid gap-1 text-sm">
-                {label}
-                <input required name={key} type="number" min="0" max="100" step="any" defaultValue={thresholds[key]} />
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="flex flex-wrap gap-4">
-            <legend className="mb-2 font-medium">Chính sách đăng</legend>
-            {CHANNELS.map(({ id, label, field }) => {
-              const policy = policies[id] ?? DEFAULT_PUBLISH_POLICY;
-              return (
-                <label key={id} className="grid gap-1 text-sm">
-                  {label}
-                  <select name={field} aria-label={label} defaultValue={policy}>
-                    <option value="auto">Tự động</option>
-                    <option value="hybrid">Theo điểm QC</option>
-                    <option value="approve">Chờ chủ kênh duyệt</option>
-                  </select>
-                </label>
-              );
-            })}
-          </fieldset>
-        </ActionForm>
-      </details>
-      <StaffDirectory videoId={parseStudioTaskId(params.video)} overrides={overrides} search={typeof params.q === "string" ? params.q : ""} />
-    </>
+    <ActionForm action={saveWorkflowSettings} submitLabel="Lưu quy tắc" className="workflow-rules">
+      <fieldset>
+        <legend>Khi nào video được đăng</legend>
+        <div className="grid gap-3 md:grid-cols-2">
+          {CHANNELS.map(({ id, label, field }) => {
+            const policy = policies[id] ?? DEFAULT_PUBLISH_POLICY;
+            return (
+              <div key={id} role="radiogroup" aria-label={label} className="rule-card">
+                <p className="font-medium">{label}</p>
+                {POLICY_OPTIONS.map((option) => (
+                  <label key={option.value} className="rule-option">
+                    <input type="radio" name={field} value={option.value} defaultChecked={policy === option.value} />
+                    <span><b>{option.label}</b><small>{option.hint}</small></span>
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Ngưỡng điểm QC <small>(0–100, dùng khi chọn “Theo điểm QC”)</small></legend>
+        <div className="flex flex-wrap gap-3">
+          {THRESHOLD_FIELDS.map(({ key, label }) => (
+            <label key={key} className="rule-card grid w-40 gap-1 text-sm">
+              <span className="text-muted">{label} từ</span>
+              <input required name={key} type="number" min="0" max="100" step="any" defaultValue={thresholds[key]} className="rule-number" />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </ActionForm>
   );
 }

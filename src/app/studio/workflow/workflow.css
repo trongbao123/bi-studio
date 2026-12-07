@@ -1,16 +1,32 @@
-.staff-directory, .workflow-settings { border:1px solid var(--border); border-radius:6px; background:var(--surface-1); }
-.staff-search { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; padding:.75rem; }
-.staff-search input { min-width:0; flex:1 1 14rem; border:1px solid var(--border); border-radius:4px; padding:.4rem .6rem; }
-.staff-search span, .staff-directory small { color:var(--muted); font-size:.8rem; }
-.staff-directory h2 { display:flex; align-items:baseline; gap:.5rem; padding:.45rem .8rem; background:var(--surface-2); font-size:.95rem; font-weight:600; }
-.staff-directory h2 span { color:var(--muted); font-size:.8rem; }
-.staff-directory li { display:grid; grid-template-columns:minmax(9rem,1fr) minmax(8rem,1fr) minmax(9rem,1.2fr) minmax(8rem,1fr) minmax(7rem,.7fr); align-items:center; gap:.75rem; padding:.6rem .8rem; border-top:1px solid var(--border); font-size:.9rem; overflow-wrap:anywhere; }
-.staff-directory small { display:block; }
-.staff-role { font-weight:600; }
-.staff-role span { color:var(--accent-2); margin-inline-start:.4rem; }
-.staff-role:hover, .staff-search a:hover { text-decoration:underline; }
-.workflow-settings summary { cursor:pointer; padding:.8rem 1rem; font-weight:600; }
-@media (max-width:1050px) {
-  .staff-directory li { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .staff-role { grid-column:1/-1; }
-}
+.workflow-tabs { display:flex; gap:.25rem; padding:.2rem; border:1px solid var(--border); border-radius:8px; background:var(--surface-1); }
+.workflow-tabs a { padding:.35rem .8rem; border-radius:6px; font-size:.85rem; color:var(--muted); }
+.workflow-tabs a:hover { color:inherit; }
+.workflow-tabs a[aria-current="page"] { background:var(--surface-2); color:inherit; font-weight:600; }
+
+.staff-board { display:grid; grid-template-columns:repeat(auto-fit,minmax(11rem,1fr)); gap:.6rem; align-items:start; }
+@media (min-width:1200px) { .staff-board { grid-template-columns:repeat(6,minmax(0,1fr)); } }
+.staff-column { border:1px solid var(--border); border-radius:8px; background:var(--surface-1); }
+.staff-column h2 { display:flex; justify-content:space-between; padding:.5rem .7rem; border-bottom:1px solid var(--border); font-size:.85rem; font-weight:600; }
+.staff-column h2 span { color:var(--muted); font-weight:400; }
+.staff-column ul { display:grid; gap:.3rem; padding:.4rem; }
+.staff-column li { min-width:0; padding:.35rem .5rem; border:1px solid var(--border); border-radius:6px; background:var(--surface-2); }
+.staff-column li.staff-off { opacity:.55; }
+.staff-role { font-size:.85rem; font-weight:600; }
+.staff-role:hover { text-decoration:underline; }
+.staff-scope { margin-inline-start:auto; padding:0 .35rem; border-radius:4px; background:rgba(251,191,36,.12); color:rgb(252,211,77); font-size:.7rem; white-space:nowrap; }
+.staff-model { margin-top:.1rem; font-size:.75rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.staff-model span { color:var(--accent-2); }
+.staff-toggle { margin-top:.35rem; }
+.staff-toggle button { padding:.15rem .5rem; font-size:.75rem; }
+
+.workflow-rules { display:grid; gap:1.25rem; max-width:56rem; }
+.workflow-rules fieldset { display:grid; gap:.6rem; }
+.workflow-rules legend { margin-bottom:.5rem; font-weight:600; }
+.workflow-rules legend small { color:var(--muted); font-weight:400; }
+.rule-card { padding:.75rem; border:1px solid var(--border); border-radius:8px; background:var(--surface-1); }
+.rule-option { display:flex; gap:.6rem; align-items:flex-start; margin-top:.5rem; padding:.45rem .55rem; border:1px solid var(--border); border-radius:6px; cursor:pointer; }
+.rule-option:has(input:checked) { border-color:var(--accent-2); background:var(--surface-2); }
+.rule-option input { margin-top:.2rem; }
+.rule-option span { display:grid; font-size:.85rem; }
+.rule-option small { color:var(--muted); font-size:.75rem; }
+.rule-number { width:100%; min-width:0; border:1px solid var(--border); border-radius:4px; padding:.35rem .5rem; font-size:1.1rem; font-variant-numeric:tabular-nums; background:transparent; }
