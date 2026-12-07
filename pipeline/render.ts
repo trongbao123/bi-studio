@@ -1815,8 +1815,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
     track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
     const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
-    const planChanged = await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
-    await savePlanCache(videoId, releaseId, dir, { planChanged }).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
+    await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
+    await savePlanCache(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
     track.tick("agent", "long", `${longScenes.length} prompt cảnh video dài${directedPlan ? " (đạo diễn AI)" : ""}`);
     track.model("agent", textProvider().lastModel);
     track.finish("agent");
