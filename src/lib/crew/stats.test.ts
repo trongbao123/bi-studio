@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CrewJob, CrewJobStatus } from "@/db/schema";
-import { crewStats } from "./stats";
+import { aiQcSkipWarning, crewStats } from "./stats";
 import type { CrewRoleId } from "./roster";
 
 const NOW = new Date("2026-12-02T00:00:00Z");
@@ -16,6 +16,7 @@ function job(o: {
   durationMinutes?: number;
   score?: number | null;
   videoId?: number;
+  output?: unknown;
 }): CrewJob {
   const startedAt = o.startedHoursAgo === undefined ? null : new Date(NOW.getTime() - o.startedHoursAgo * HOUR_MS);
   const finishedAt = startedAt && o.durationMinutes !== undefined ? new Date(startedAt.getTime() + o.durationMinutes * 60_000) : null;
@@ -31,7 +32,7 @@ function job(o: {
     startedAt,
     finishedAt,
     summary: null,
-    output: null,
+    output: o.output ?? null,
     score: o.score ?? null,
     runUrl: null,
   };
@@ -118,6 +119,36 @@ describe("crewStats", () => {
     vi.setSystemTime(NOW);
     const jobs = [job({ role: "qc", status: "skipped", startedHoursAgo: 1 }), job({ role: "qc", status: "done", startedHoursAgo: 2, durationMinutes: 5, score: 92 })];
     expect(crewStats(jobs).aiQcSkipRate).toBeCloseTo(1 / 2, 6);
+  });
+
+  it("aiQcSkipRate: lượt qc `returned` có output.aiCoverage được tính (QC AI không soát → video bị trả về); returned cũ không có aiCoverage thì loại", () => {
+    vi.setSystemTime(NOW);
+    const jobs = [
+      job({ role: "qc", status: "returned", startedHoursAgo: 1, durationMinutes: 5, output: { aiCoverage: 0, windowFailures: [{ from: 0, to: 600, reason: "hết hạn mức QC" }] } }),
+      job({ role: "qc", status: "returned", startedHoursAgo: 2, durationMinutes: 5, output: { aiCoverage: 1, score: 70 } }),
+      job({ role: "qc", status: "returned", startedHoursAgo: 3, durationMinutes: 5 }),
+      job({ role: "qc", status: "done", startedHoursAgo: 4, durationMinutes: 5, score: 93, output: { aiCoverage: 1 } }),
+    ];
+    const stats = crewStats(jobs);
+    expect(stats.aiQcSampled).toBe(3);
+    expect(stats.aiQcSkipped).toBe(1);
+    expect(stats.aiQcSkipRate).toBeCloseTo(1 / 3, 6);
+    expect(stats.aiQcTopReason).toBe("hết hạn mức QC");
+  });
+
+  it("aiQcSkipRate: lượt done score null nhưng aiCoverage > 0 (chỉ thiếu một phần) không tính là skip hoàn toàn", () => {
+    vi.setSystemTime(NOW);
+    const jobs = [job({ role: "qc", status: "done", startedHoursAgo: 1, durationMinutes: 5, score: null, output: { aiCoverage: 0.5 } })];
+    expect(crewStats(jobs).aiQcSkipRate).toBe(0);
+  });
+
+  it("aiQcSkipWarning nêu số lượt và lý do thật, không mặc định đổ cho quota Gemini", () => {
+    vi.setSystemTime(NOW);
+    const withReason = crewStats([job({ role: "qc", status: "returned", startedHoursAgo: 1, durationMinutes: 5, output: { aiCoverage: 0, windowFailures: [{ reason: "xác thực Gemini thất bại" }] } })]);
+    expect(aiQcSkipWarning(withReason, 7)).toBe("QC AI không soát được 1/1 lượt QC (100%) trong 7 ngày qua. Lý do hay gặp: xác thực Gemini thất bại.");
+    const noReason = crewStats([job({ role: "qc", status: "skipped", startedHoursAgo: 1 })]);
+    expect(aiQcSkipWarning(noReason, 7)).toContain("1/1 lượt QC");
+    expect(aiQcSkipWarning(noReason, 7)).not.toContain("kiểm tra quota Gemini");
   });
 
   it("không có lượt qc nào → aiQcSkipRate 0", () => {

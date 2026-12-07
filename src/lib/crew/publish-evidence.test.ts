@@ -30,4 +30,28 @@ describe("publication evidence for the selected release asset", () => {
     expect(passesPublicationReview({ ...request, qc })).toBe(false);
     expect(passesPublicationReview({ ...request, qc, humanApproval: true })).toBe(true);
   });
+
+  describe("QC AI thiếu vì hạ tầng (decision approval, aiCoverage < 1)", () => {
+    const unreviewed: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0 };
+
+    it("chỉ đăng được khi chủ kênh duyệt; đường tự động vẫn bị chặn", () => {
+      expect(passesPublicationReview({ ...request, qc: unreviewed, humanApproval: true })).toBe(true);
+      expect(passesPublicationReview({ ...request, qc: unreviewed, humanApproval: false })).toBe(false);
+      expect(passesPublicationReview({ ...request, qc: unreviewed })).toBe(false);
+    });
+
+    it("vẫn đòi QC máy đạt, đúng bản xuất, không lỗi nghiêm trọng, điểm phần đã chấm ≥ ngưỡng", () => {
+      for (const patch of [{ machinePass: false }, { sourceAssetId: 72 }, { issues: [{ severity: "major" }] }, { score: 70, aiCoverage: 0.5 }]) {
+        const qc = { ...unreviewed, ...patch } as VideoQc;
+        expect(passesPublicationReview({ ...request, qc, humanApproval: true })).toBe(false);
+      }
+      expect(passesPublicationReview({ ...request, qc: { ...unreviewed, score: 95, aiCoverage: 0.5 }, humanApproval: true })).toBe(true);
+    });
+
+    it("decision khác approval (held/publish) thiếu coverage vẫn bị chặn", () => {
+      for (const decision of ["held", "publish", "reject"] as const) {
+        expect(passesPublicationReview({ ...request, qc: { ...unreviewed, decision }, humanApproval: true })).toBe(false);
+      }
+    });
+  });
 });

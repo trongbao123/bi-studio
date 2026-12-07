@@ -109,7 +109,7 @@ describe("dailyBrief", () => {
     await dailyBrief({ provider, recorder, deps });
     const text = (deps.notify as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
     expect(text.split("\n")[0]).toContain("⚠️");
-    expect(text.split("\n")[0]).toContain("QC AI bị skip");
+    expect(text.split("\n")[0]).toContain("QC AI không soát được 2/2 lượt QC");
     vi.useRealTimers();
   });
 
