@@ -9,7 +9,7 @@ import { appSettings, chapters, crewJobs, videos, series, type CrewJob } from "@
 import { DAILY_BRIEF_KEY, recentJobsWithLeadTimeHistory } from "@/../pipeline/crew/daily-brief";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
 import { CREW_ROLE_IDS, type CrewRoleId } from "./roster";
-import { crewStats, type CrewRoleStats, type CrewStats } from "./stats";
+import { aiQcSkipWarning, crewStats, type CrewRoleStats, type CrewStats } from "./stats";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -89,7 +89,7 @@ export function latestRunningByRole(jobs: CrewJob[]): CrewJob[] {
 export function quotaWarningsOf(stats: CrewStats, kaggleUsedRatio: number | null): string[] {
   const warnings: string[] = [];
   if (stats.aiQcSkipRate > AI_QC_SKIP_WARNING_RATIO) {
-    warnings.push(`QC AI bị skip ${(stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0)}% trong ${STATS_WINDOW_DAYS} ngày qua — kiểm tra quota Gemini.`);
+    warnings.push(aiQcSkipWarning(stats, STATS_WINDOW_DAYS));
   }
   if (kaggleUsedRatio !== null && kaggleUsedRatio > KAGGLE_GPU_WARNING_RATIO) {
     warnings.push(`Kaggle GPU tuần này đã dùng ${(kaggleUsedRatio * PERCENT_SCALE).toFixed(0)}% — sắp hết, kiểm tra kernel đang chạy.`);

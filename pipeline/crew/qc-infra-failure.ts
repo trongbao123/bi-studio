@@ -1,0 +1,38 @@
+// Phân loại lý do cửa sổ QC AI bị skip: HẠ TẦNG (hết quota, đăng nhập, mạng…) hay lỗi nội dung/dựng.
+// Tách khỏi `revision.ts` — chuỗi `reason` là kết quả `windowFailureReason` ở đó.
+
+/** Giai đoạn "Gemini đọc và chấm video" trong `WindowStageError` (`revision.ts`). */
+export const GEMINI_STAGE = "Gemini đọc và chấm video";
+
+/** Một cửa sổ QC không chấm được và lý do (đã chuẩn hoá bởi `windowFailureReason`). */
+type WindowFailure = { from: number; to: number; reason: string };
+
+/**
+ * Lý do cửa sổ QC bị skip thuộc HẠ TẦNG (không phải nội dung bản dựng) — chuỗi do `windowFailureReason` trả ra.
+ * Thiếu QC AI vì những lý do này không đủ cơ sở giữ video lại (`held`): video vào Chờ duyệt cho chủ kênh xem.
+ * Lỗi định dạng biên bản, proxy/FFmpeg, "chưa nhận diện được" cố ý KHÔNG nằm đây — vẫn giữ lại để xem.
+ */
+const INFRASTRUCTURE_FAILURE_REASONS: ReadonlySet<string> = new Set([
+  "hết hạn mức QC",
+  "chưa có route QC khả dụng",
+  "xác thực Gemini thất bại",
+  "thiếu hoặc sai cấu hình dự án Google",
+  "hết thời gian xử lý",
+  "mất kết nối tạm thời",
+]);
+
+const STAGE_SEPARATOR = " · ";
+
+/** `reason` dạng "<giai đoạn> · <nguyên nhân>" (`WindowStageError`) hoặc nguyên nhân trần; chỉ lỗi ở giai đoạn Gemini mới là hạ tầng QC AI (lỗi FFmpeg tạo proxy là lỗi dựng, không phải AI hết lượt). */
+function isInfrastructureFailure({ reason }: WindowFailure): boolean {
+  const separatorAt = reason.indexOf(STAGE_SEPARATOR);
+  if (separatorAt === -1) return INFRASTRUCTURE_FAILURE_REASONS.has(reason);
+  const stage = reason.slice(0, separatorAt);
+  return stage === GEMINI_STAGE && INFRASTRUCTURE_FAILURE_REASONS.has(reason.slice(separatorAt + STAGE_SEPARATOR.length));
+}
+
+/** Mọi cửa sổ bị skip đều do hạ tầng (và có ít nhất một cửa sổ bị skip). */
+export function onlyInfrastructureFailures(failures: WindowFailure[]): boolean {
+  return failures.length > 0 && failures.every(isInfrastructureFailure);
+}
+

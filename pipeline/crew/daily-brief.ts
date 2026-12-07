@@ -9,7 +9,7 @@ import { appSettings, chapters, crewJobs, crewLessons, series, videos, type Crew
 import type { Route } from "@/lib/ai/routing";
 import type { TextProvider } from "@/lib/ai/types";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
-import { crewStats, type CrewStats } from "@/lib/crew/stats";
+import { aiQcSkipWarning, crewStats, type CrewStats } from "@/lib/crew/stats";
 import { escapeHtml, notify as defaultNotify } from "@/lib/notify";
 import { CrewRecorder } from "../crew";
 import { vnDay, VN_OFFSET_MS } from "../episode-plan";
@@ -67,7 +67,7 @@ function statsLines(stats: CrewStats): string[] {
   const lead = stats.leadTimeHours === null ? "chưa đủ dữ liệu" : `${stats.leadTimeHours.toFixed(1)}h`;
   return [
     `Nút thắt tuần (vai tổng thời gian lớn nhất): ${stats.bottleneck ?? "không rõ"}.`,
-    `QC AI bị skip 7 ngày: ${(stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0)}%.`,
+    `QC AI bị skip 7 ngày: ${stats.aiQcSkipped}/${stats.aiQcSampled} lượt (${(stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0)}%).`,
     `Lead time duyệt chương → đăng: ${lead}.`,
   ];
 }
@@ -85,7 +85,7 @@ function digestLines(stats: CrewStats, published: PublishedVideoRow[], jobs: Cre
 /** Dòng cảnh báo đứng đầu bản tin khi QC AI bị skip quá ngưỡng (spec §9) — `null` khi dưới ngưỡng. */
 function skipWarningLine(stats: CrewStats): string | null {
   if (stats.aiQcSkipRate <= AI_QC_SKIP_WARNING_RATIO) return null;
-  return `⚠️ QC AI bị skip ${(stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0)}% trong ${STATS_WINDOW_DAYS} ngày qua — kiểm tra quota Gemini.`;
+  return `⚠️ ${aiQcSkipWarning(stats, STATS_WINDOW_DAYS)}`;
 }
 
 /** Cảnh báo (nếu có) luôn ở dòng đầu, tổng không vượt `BRIEF_MAX_LINES`. */

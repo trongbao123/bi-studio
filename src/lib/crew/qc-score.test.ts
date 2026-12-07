@@ -87,6 +87,25 @@ describe("decide", () => {
     expect(decide({ ...base, policy, hasMajorIssue: true })).toBe("revise");
   });
 
+  it.each(["hybrid", "auto", "approve"] as const)("QC AI thiếu vì hạ tầng, QC máy đạt → vào Chờ duyệt, không tự đăng, không giữ lại (%s)", (policy) => {
+    expect(decide({ ...base, policy, score: null, aiCoverage: 0, aiUnavailable: true, editorialStatus: "review" })).toBe("approval");
+    expect(decide({ ...base, policy, score: 93, aiCoverage: 0.5, aiUnavailable: true, editorialStatus: "review" })).toBe("approval");
+  });
+
+  it("hạ tầng thiếu QC AI KHÔNG nới các cổng khác: QC máy trượt / lỗi nghiêm trọng / cần sửa / điểm phần đã chấm dưới ngưỡng đạt", () => {
+    const infra = { ...base, score: null, aiCoverage: 0, aiUnavailable: true, editorialStatus: "review" as const };
+    expect(decide({ ...infra, machinePass: false })).toBe("revise");
+    expect(decide({ ...infra, hasMajorIssue: true })).toBe("revise");
+    expect(decide({ ...infra, editorialStatus: "repair" })).toBe("revise");
+    expect(decide({ ...base, score: 85, aiCoverage: 0.5, aiUnavailable: true, editorialStatus: "review" })).toBe("held");
+    expect(decide({ ...base, score: 70, aiCoverage: 0.5, aiUnavailable: true, round: 2 })).toBe("held");
+  });
+
+  it("thiếu QC AI không phải do hạ tầng (aiUnavailable vắng/false) vẫn held", () => {
+    expect(decide({ ...base, score: null, aiCoverage: 0, editorialStatus: "review" })).toBe("held");
+    expect(decide({ ...base, score: null, aiCoverage: 0, aiUnavailable: false })).toBe("held");
+  });
+
   it("policy auto, 93 điểm → publish", () => {
     expect(decide({ ...base, policy: "auto", score: 93, round: 0 })).toBe("publish");
   });

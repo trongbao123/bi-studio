@@ -103,7 +103,7 @@ describe("quotaWarningsOf", () => {
     const stats = crewStats(jobs);
     const warnings = quotaWarningsOf(stats, null);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("QC AI bị skip");
+    expect(warnings[0]).toContain("QC AI không soát được 2/2 lượt QC");
   });
 
   it("Kaggle GPU dùng trên 70% → 1 dòng cảnh báo GPU", () => {

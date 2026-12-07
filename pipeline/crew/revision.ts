@@ -2,6 +2,7 @@ import path from "node:path";
 import { rm, stat } from "node:fs/promises";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
+import { GEMINI_STAGE, onlyInfrastructureFailures } from "./qc-infra-failure";
 import { QcShapeError, RouteUnavailableError, qcWindows, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
 import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
@@ -159,7 +160,7 @@ const MAX_CONCURRENT_QC_WINDOWS = 2;
 // Gemini CLI 0.65 reads MP4 inline as base64; reserve space within a 20 MiB request.
 const MAX_INLINE_PROXY_BYTES = 14 * 1024 * 1024;
 
-type WindowStage = "FFmpeg tạo proxy" | "Gemini đọc và chấm video";
+type WindowStage = "FFmpeg tạo proxy" | typeof GEMINI_STAGE;
 type WindowFailure = QcWindow & { reason: string };
 
 class OversizedProxyError extends Error {}
@@ -256,7 +257,7 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
     }
   } catch (error) {
     if (error instanceof WindowStageError || error instanceof OversizedProxyError) throw error;
-    throw new WindowStageError("Gemini đọc và chấm video", error);
+    throw new WindowStageError(GEMINI_STAGE, error);
   } finally {
     await rm(proxy, { force: true }).catch(() => {});
   }
@@ -336,7 +337,8 @@ async function qcRound(o: QcRoundInput) {
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
-  const decision = decide({ score, aiCoverage, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
+  const aiUnavailable = !editorial.missingObservation && onlyInfrastructureFailures(failures);
+  const decision = decide({ score, aiCoverage, aiUnavailable, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
   const failedWindow = failures[0];
   const missingObservation = editorial.missingObservation ?? (failedWindow && `QC chưa chấm ${failedWindow.from.toFixed(2)}–${failedWindow.to.toFixed(2)}s: ${failedWindow.reason}.`);
   return { windowFailures: failures, issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
@@ -358,7 +360,8 @@ async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, 
   const { score, decision, issues, aiCoverage, machinePass, machineProblems } = outcome;
   const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
   if (meetsQualityGate(decision)) {
-    await job.done({ summary: `QC đạt ${score}/100`, score: score ?? undefined, output: details });
+    const summary = score === null ? "QC AI chưa chấm được do hạ tầng — chỉ có QC máy, chờ chủ kênh duyệt" : `QC đạt ${score}/100`;
+    await job.done({ summary, score: score ?? undefined, output: details });
     return;
   }
   const issue = issues.find(({ severity }) => severity === "major") ?? issues[0];

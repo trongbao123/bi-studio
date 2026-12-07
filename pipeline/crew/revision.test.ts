@@ -2,6 +2,7 @@ import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { QuotaExhaustedError } from "@/lib/ai";
 import type { TextProvider } from "@/lib/ai/types";
 import { defaultEdl, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { DEFAULT_QC_THRESHOLDS } from "@/lib/crew/qc-score";
@@ -82,6 +83,64 @@ describe("issuesToShots", () => {
     const located = issue(0, 1, { shotIds: ["s20"] });
     const byShot = issuesToShots([located], shots, true);
     expect([...byShot.keys()]).toEqual(["s20"]);
+  });
+});
+
+describe("runQcAndRevise — QC AI thiếu vì hạ tầng", () => {
+  /** Recorder ghi lại cách đóng lượt `qc` để kiểm tra cả trạng thái lẫn điểm lưu vào crew_jobs. */
+  function recordingRecorder() {
+    const done = vi.fn(async () => {});
+    const returned = vi.fn(async () => {});
+    const recorder = { start: vi.fn(async () => ({ done, returned, fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) })) } as unknown as CrewRecorder;
+    return { recorder, done, returned };
+  }
+
+  it("Gemini hết quota ở mọi cửa sổ, QC máy đạt → approval (Chờ duyệt), lượt qc `done` không điểm — không held", async () => {
+    const { recorder, done, returned } = recordingRecorder();
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: async () => machine(95), patchEdl: vi.fn(),
+      reviewWindow: async () => { throw new QuotaExhaustedError("hết lượt"); } };
+
+    const result = await runQcAndRevise(baseInput({ deps, recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("approval");
+    expect(result.score).toBeNull();
+    expect(result.aiCoverage).toBe(0);
+    expect(returned).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("chưa chấm được"), score: undefined,
+      output: expect.objectContaining({ aiCoverage: 0, windowFailures: [expect.objectContaining({ reason: "hết hạn mức QC" })] }) }));
+  });
+
+  it("QC máy trượt thì hạ tầng thiếu QC AI không cứu được: vẫn vào vòng sửa/giữ như thường", async () => {
+    const { recorder } = recordingRecorder();
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: async () => machine(40, false), patchEdl: vi.fn(),
+      reviewWindow: async () => { throw new QuotaExhaustedError("hết lượt"); } };
+
+    const result = await runQcAndRevise(baseInput({ deps, recorder, thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("held");
+  });
+
+  it("cửa sổ skip vì lỗi KHÔNG phải hạ tầng (biên bản sai định dạng) → vẫn held, không cho qua", async () => {
+    const { recorder, returned } = recordingRecorder();
+    const { QcShapeError } = await import("@/lib/ai/gemini-video");
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: async () => machine(95), patchEdl: vi.fn(),
+      reviewWindow: async () => { throw new QcShapeError("sai"); } };
+
+    const result = await runQcAndRevise(baseInput({ deps, recorder, thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("held");
+    expect(returned).toHaveBeenCalled();
+  });
+
+  it("một cửa sổ hạ tầng + một cửa sổ lỗi định dạng → held (chỉ qua khi MỌI cửa sổ thiếu đều do hạ tầng)", async () => {
+    const { recorder } = recordingRecorder();
+    const { QcShapeError } = await import("@/lib/ai/gemini-video");
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: async () => machine(95), patchEdl: vi.fn(),
+      reviewWindow: async (window) => { throw window.from === 0 ? new QuotaExhaustedError("hết lượt") : new QcShapeError("sai"); } };
+
+    const result = await runQcAndRevise(baseInput({ deps, recorder, seconds: 1200, thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("held");
   });
 });
 

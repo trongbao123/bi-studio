@@ -3,15 +3,13 @@
  * thành số liệu Command Center/Nhân sự dùng (thời gian mỗi vai, tỉ lệ bị trả về, nút thắt). `pipeline/crew/
  * daily-brief.ts` đọc `crew_jobs` thật rồi gọi hàm này; file này không chạm DB.
  *
- * `aiQcSkipRate` — vai `qc` (`pipeline/crew/revision.ts`) chỉ ghi `score`/`summary` vào mỗi lượt, KHÔNG ghi
- * `output.aiCoverage`: khi `scoreVideo` (`src/lib/crew/qc-score.ts`) không có cửa sổ nào được QC AI xem
- * (`aiCoverage === 0`) thì `score` luôn `null` (xem TSDoc `scoreVideo`) — đây là dấu hiệu DUY NHẤT hiện có
- * trong `crew_jobs` cho "QC AI bị skip hoàn toàn một lượt". Hàm chỉ xét lượt `done` (`score === null` → skip)
- * và `skipped` (luôn skip) làm mẫu số/tử số; lượt `failed` là QC MÁY/hạ tầng sập giữa chừng (lỗi `patch`/
- * `rerender`/mạng — xem `pipeline/crew/revision.ts`), KHÔNG nói lên gì về việc QC AI có soát hay không nên bị
- * LOẠI HẲN khỏi cả tử số và mẫu số (review round 1: tính `failed` là skip làm lẫn "AI không soát" với "hạ tầng
- * sập"). Không phân biệt được "skip MỘT PHẦN" (vài cửa sổ trong lượt vẫn được QC AI xem, `aiCoverage` 0 < x < 1)
- * vì giá trị đó không được lưu lại ở tầng `crew_jobs`.
+ * `aiQcSkipRate` — lượt `qc` (`pipeline/crew/revision.ts`, `recordQcOutcome`) ghi `output.aiCoverage` (tỉ lệ cửa sổ
+ * QC AI đã xem) và `output.windowFailures` (lý do từng cửa sổ bị skip). Lượt skip hoàn toàn = `aiCoverage === 0`;
+ * lượt cũ chưa có `aiCoverage` thì suy từ `done` + `score === null` (hoặc `skipped`). Mẫu số gồm `done`/`skipped`
+ * và `returned` CÓ `aiCoverage`: QC không soát được AI thì video bị trả về/giữ lại nên lượt kết thúc ở `returned` —
+ * loại `returned` khỏi mẫu (như trước) làm tỉ lệ chỉ còn phản ánh dữ liệu cũ, báo 100% dù đang không có lượt QC
+ * nào mới. `failed` là QC MÁY/hạ tầng sập giữa chừng (lỗi `patch`/`rerender`/mạng) — KHÔNG nói lên việc QC AI có
+ * soát hay không nên bị LOẠI khỏi cả tử số và mẫu số. Không phân biệt "skip MỘT PHẦN" (0 < `aiCoverage` < 1).
  */
 import type { CrewJob } from "@/db/schema";
 import { CREW_ROLE_IDS, type CrewRoleId } from "./roster";
@@ -19,6 +17,7 @@ import { CREW_ROLE_IDS, type CrewRoleId } from "./roster";
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
+const PERCENT_SCALE = 100;
 
 /** Số liệu tốc độ một vai trong khoảng ngày đang xét. */
 export type CrewRoleStats = { jobs: number; avgMinutes: number; returnRate: number; avgScore: number | null };
@@ -29,6 +28,12 @@ export type CrewStats = {
   bottleneck: CrewRoleId | null;
   /** Tỉ lệ lượt `qc` đã xong mà QC AI không soát được gì (xem ghi chú đầu file) — `0` khi không có lượt `qc` nào đã xong. */
   aiQcSkipRate: number;
+  /** Số lượt `qc` đủ điều kiện làm mẫu số của `aiQcSkipRate` — để cảnh báo nói rõ "x/y lượt" thay vì chỉ một con số %. */
+  aiQcSampled: number;
+  /** Số lượt `qc` trong mẫu mà QC AI không soát được gì. */
+  aiQcSkipped: number;
+  /** Lý do hay gặp nhất trong `output.windowFailures` của các lượt bị skip — `null` khi lượt cũ không lưu lý do. */
+  aiQcTopReason: string | null;
   /** Giờ trung bình từ lượt việc đầu tiên của video tới lượt `channel-manager` đăng xong — `null` khi không có video nào đủ cả hai mốc. */
   leadTimeHours: number | null;
 };
@@ -82,19 +87,65 @@ function bottleneckOf(aggregates: Record<CrewRoleId, RoleAggregate>): CrewRoleId
 
 const QC_ROLE: CrewRoleId = "qc";
 
-/** Trạng thái `qc` nói lên được việc QC AI có soát hay không — `failed` (hạ tầng sập) bị loại, xem ghi chú đầu file. */
-const QC_SKIP_ELIGIBLE_STATUSES: ReadonlySet<CrewJob["status"]> = new Set(["done", "skipped"]);
+/** Trạng thái `qc` có thể nói lên việc QC AI có soát hay không — `failed` (hạ tầng sập) bị loại, xem ghi chú đầu file. */
+const QC_SKIP_ELIGIBLE_STATUSES: ReadonlySet<CrewJob["status"]> = new Set(["done", "returned", "skipped"]);
 
-/** Lượt `qc` ĐÃ XONG (loại `failed`) mà QC AI không soát được gì (xem ghi chú đầu file). */
+/** `output` của lượt `qc` (`recordQcOutcome` ở `pipeline/crew/revision.ts`) — chỉ đọc 2 trường stats cần. */
+type QcJobOutput = { aiCoverage?: unknown; windowFailures?: unknown };
+
+function qcOutputOf(job: CrewJob): QcJobOutput {
+  return typeof job.output === "object" && job.output !== null ? (job.output as QcJobOutput) : {};
+}
+
+/**
+ * Lượt `qc` có nằm trong mẫu không. `done`/`skipped` luôn có (dữ liệu cũ + lượt đạt chuẩn). `returned` chỉ
+ * có khi `output.aiCoverage` đã được ghi: từ khi QC trả video về sản xuất/giữ lại bằng `returned`, lượt QC
+ * không soát được AI nằm ở trạng thái này — nếu loại hẳn thì mẫu chỉ còn dữ liệu cũ và tỉ lệ sai sự thật.
+ */
+function isQcSkipSample(job: CrewJob): boolean {
+  if (job.role !== QC_ROLE || !QC_SKIP_ELIGIBLE_STATUSES.has(job.status)) return false;
+  return job.status !== "returned" || typeof qcOutputOf(job).aiCoverage === "number";
+}
+
+/** Lượt `qc` trong mẫu mà QC AI không soát được gì (xem ghi chú đầu file). */
 function qcAiSkipped(job: CrewJob): boolean {
   if (job.status === "skipped") return true;
+  const { aiCoverage } = qcOutputOf(job);
+  if (typeof aiCoverage === "number") return aiCoverage === 0;
   return job.status === "done" && job.score == null;
 }
 
-function aiQcSkipRateOf(jobs: CrewJob[]): number {
-  const eligible = jobs.filter((job) => job.role === QC_ROLE && QC_SKIP_ELIGIBLE_STATUSES.has(job.status));
-  if (eligible.length === 0) return 0;
-  return eligible.filter(qcAiSkipped).length / eligible.length;
+/** Lý do cửa sổ QC bị skip hay gặp nhất qua các lượt bị skip — `null` khi không lượt nào lưu `windowFailures`. */
+function topSkipReason(skipped: CrewJob[]): string | null {
+  const counts = new Map<string, number>();
+  for (const job of skipped) {
+    const { windowFailures } = qcOutputOf(job);
+    if (!Array.isArray(windowFailures)) continue;
+    for (const failure of windowFailures) {
+      const reason = (failure as { reason?: unknown } | null)?.reason;
+      if (typeof reason === "string") counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    }
+  }
+  const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return top ? top[0] : null;
+}
+
+type AiQcSkipSummary = Pick<CrewStats, "aiQcSkipRate" | "aiQcSampled" | "aiQcSkipped" | "aiQcTopReason">;
+
+function aiQcSkipSummaryOf(jobs: CrewJob[]): AiQcSkipSummary {
+  const sample = jobs.filter(isQcSkipSample);
+  const skipped = sample.filter(qcAiSkipped);
+  return { aiQcSkipRate: sample.length === 0 ? 0 : skipped.length / sample.length, aiQcSampled: sample.length, aiQcSkipped: skipped.length, aiQcTopReason: topSkipReason(skipped) };
+}
+
+/**
+ * Câu cảnh báo QC AI bị skip — nói đúng số lượt và (nếu biết) lý do thật, không mặc định đổ cho quota Gemini
+ * (skip còn do hết hạn đăng nhập, lỗi proxy…). Dùng chung cho Command Center và bản tin ngày.
+ */
+export function aiQcSkipWarning(stats: CrewStats, windowDays: number): string {
+  const percent = (stats.aiQcSkipRate * PERCENT_SCALE).toFixed(0);
+  const reason = stats.aiQcTopReason ? ` Lý do hay gặp: ${stats.aiQcTopReason}.` : " Mở lượt QC để xem lý do (quota Gemini, đăng nhập hết hạn, lỗi proxy…).";
+  return `QC AI không soát được ${stats.aiQcSkipped}/${stats.aiQcSampled} lượt QC (${percent}%) trong ${windowDays} ngày qua.${reason}`;
 }
 
 const CHANNEL_MANAGER_ROLE: CrewRoleId = "channel-manager";
@@ -136,5 +187,5 @@ export function crewStats(jobs: CrewJob[], days = 7): CrewStats {
   const byRole = {} as Record<CrewRoleId, CrewRoleStats>;
   for (const role of CREW_ROLE_IDS) byRole[role] = aggregates[role].stats;
 
-  return { byRole, bottleneck: bottleneckOf(aggregates), aiQcSkipRate: aiQcSkipRateOf(windowed), leadTimeHours: leadTimeHoursOf(windowed, jobs) };
+  return { byRole, bottleneck: bottleneckOf(aggregates), ...aiQcSkipSummaryOf(windowed), leadTimeHours: leadTimeHoursOf(windowed, jobs) };
 }

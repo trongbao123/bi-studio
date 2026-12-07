@@ -135,16 +135,32 @@ export type QcDecisionInput = {
   machinePass: boolean;
   hasMajorIssue?: boolean;
   editorialStatus?: "passed" | "repair" | "review";
+  /**
+   * QC AI không soát đủ vì hạ tầng (hết quota, chưa đăng nhập, mất kết nối…) — KHÔNG phải vì nội dung bản dựng.
+   * Người gọi chỉ đặt `true` khi mọi cửa sổ thiếu đều do hạ tầng và không có ghi chú "cần xem lại" nào khác.
+   */
+  aiUnavailable?: boolean;
   round: number;
   policy: PublishPolicy;
   thresholds?: QcThresholds;
 };
+
+/**
+ * QC máy đạt, không lỗi nghiêm trọng, nhưng QC AI không chấm đủ vì hạ tầng → vào Chờ duyệt cho chủ kênh xem
+ * (roster `qc.fallback`), KHÔNG tự đăng và KHÔNG giữ vô hạn. Phần cửa sổ đã chấm (nếu có) vẫn phải đạt `pass`:
+ * điểm thấp là lỗi nội dung thật, đi tiếp theo đường sửa/giữ như thường.
+ */
+function isInfrastructureUnreviewed(qc: QcDecisionInput, thresholds: QcThresholds): boolean {
+  if (!qc.aiUnavailable) return false;
+  return qc.score === null || (Number.isFinite(qc.score) && qc.score >= thresholds.pass);
+}
 
 /** Chỉ bản dựng đã được xem đủ và đạt chuẩn mới chuyển sang bước xuất bản. */
 export function decide(qc: QcDecisionInput): QcDecision {
   const thresholds = qc.thresholds ?? DEFAULT_QC_THRESHOLDS;
   const repair = qc.round >= MAX_REVISION_ROUNDS ? "held" : "revise";
   if (!qc.machinePass || qc.hasMajorIssue || qc.editorialStatus === "repair") return repair;
+  if (isInfrastructureUnreviewed(qc, thresholds)) return "approval";
   if (qc.editorialStatus === "review") return "held";
   if (qc.aiCoverage !== FULL_AI_COVERAGE || qc.score === null || !Number.isFinite(qc.score)) return "held";
   if (qc.score >= thresholds.pass) return qc.policy === "approve" ? "approval" : "publish";
