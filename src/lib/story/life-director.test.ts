@@ -137,8 +137,8 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
   const MAX_IMAGES = 80;
   /** Đạo diễn chia truyện thành `count` cảnh đều nhau theo số câu. */
   const evenScenes = (count: number) => {
-    const per = Math.floor(sentenceCount / count);
-    return Array.from({ length: count }, (_, k) => ({ from: k * per, to: k === count - 1 ? sentenceCount - 1 : (k + 1) * per - 1 }));
+    const edge = (k: number) => Math.round((k * sentenceCount) / count);
+    return Array.from({ length: count }, (_, k) => ({ from: edge(k), to: edge(k + 1) - 1 }));
   };
   const plan = (o: { seconds: number; scenes: number; version: 1 | 2; maxImages?: number }) =>
     lifeScenesFromDirection({
