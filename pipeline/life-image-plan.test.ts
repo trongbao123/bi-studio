@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -78,11 +78,27 @@ describe("K1 — khôi phục kế hoạch cùng ảnh (VIEW-ENGINE-2 AC-1/AC-2)
     expect(await packPlanCache(machineB)).toBeNull();
   });
 
-  it("gói tar KHÔNG ghi đè nhãn đã có trong thư mục (bản cache Actions mới hơn)", async () => {
+  it("khôi phục GHI ĐÈ nhãn local cũ (máy không có ảnh → file kế hoạch local là rác của truyện khác)", async () => {
     await ship(v1Plan);
     await writeFile(path.join(machineB, "long-plan.tag"), v2Plan);
     await unpackPlanCache(machineB);
-    expect(await readFile(path.join(machineB, "long-plan.tag"), "utf8")).toBe(v2Plan);
+    expect(await readFile(path.join(machineB, "long-plan.tag"), "utf8")).toBe(v1Plan);
+  });
+
+  it("gói kế hoạch mang cả long-scenes-*.json (nhánh chia đều khi đạo diễn lỗi)", async () => {
+    await writeFile(path.join(machineA, "long-scenes-50-abc.json"), "[]");
+    await writeFile(path.join(machineA, "long-plan.tag"), v1Plan);
+    await packPlanCache(machineA);
+    await writeFile(path.join(machineB, PLAN_CACHE_TAR), await readFile(path.join(machineA, PLAN_CACHE_TAR)));
+    await unpackPlanCache(machineB);
+    expect(await readdir(machineB)).toContain("long-scenes-50-abc.json");
+  });
+
+  it("matchImagesToPlan báo có đổi kế hoạch hay không", async () => {
+    const { matchImagesToPlan } = await import("./render");
+    await writeFile(path.join(machineA, "long-plan.tag"), v1Plan);
+    expect(await matchImagesToPlan(machineA, v1Plan, noLog)).toBe(false);
+    expect(await matchImagesToPlan(machineA, v2Plan, noLog)).toBe(true);
   });
 });
 
@@ -104,6 +120,24 @@ describe("giải nén gói kế hoạch an toàn", () => {
     expect(await unpackPlanCache(target)).toBe(1);
     expect((await readdir(target)).sort()).toEqual([PLAN_CACHE_TAR, "long-plan.tag"].sort());
     expect(await readdir(sandbox)).not.toContain("escape.txt");
+    await rm(sandbox, { recursive: true, force: true });
+  });
+});
+
+describe("giải nén gói kế hoạch — chỉ file thường", () => {
+  it("member là hardlink/symlink tên đúng loại kế hoạch bị bỏ (không ghi xuyên ra ngoài thư mục)", async () => {
+    const sandbox = await mkdtemp(path.join(os.tmpdir(), "plan-link-"));
+    const source = path.join(sandbox, "src");
+    const target = path.join(sandbox, "dest");
+    await Promise.all([mkdir(source), mkdir(target)]);
+    await writeFile(path.join(source, "long-plan.tag"), v1Plan);
+    await link(path.join(source, "long-plan.tag"), path.join(source, "life-director-link.json"));
+    const linked = ["long-plan.tag", "life-director-link.json"];
+    await symlink(path.join(sandbox, "outside.txt"), path.join(source, "hook-line-sym.json")).then(() => linked.push("hook-line-sym.json"), () => undefined);
+    await run("tar", ["-cf", path.join("..", "links.tar"), ...linked], { cwd: source });
+    await writeFile(path.join(target, PLAN_CACHE_TAR), await readFile(path.join(sandbox, "links.tar")));
+    expect(await unpackPlanCache(target)).toBe(1);
+    expect((await readdir(target)).sort()).toEqual([PLAN_CACHE_TAR, "long-plan.tag"].sort());
     await rm(sandbox, { recursive: true, force: true });
   });
 });
