@@ -24,6 +24,31 @@ Gốc: pipeline/render-liveness.ts:67 (`stillDeadAtWrite`, nhánh `runTerminated
 
 - pipeline/daily.ts: ok — chỉ gọi `requeueStuck()` (:160), chữ ký không đổi.
 - pipeline/history-script.ts: ok — chỉ nhắc `requeueStuck` trong comment (:196), không phụ thuộc điều kiện SQL.
+- pipeline/crew/analyst-job.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- pipeline/crew/director-shots.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- pipeline/hero.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- pipeline/render.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- pipeline/scene-art.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/app/studio/analytics/publication-insights.tsx: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/app/studio/room/[dept]/page.tsx: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/components/crew/role-profile.tsx: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/components/flow/inspector.tsx: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/components/flow/panels.tsx: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/ai/gemini-video.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/ai/routing.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/crew/analyst.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/crew/prompts/film-editor.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/flow/progress.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/flow/subnodes.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/editor.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/fact-check.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/history.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/life-anti-template.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/life-thumb.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/life-title.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/life.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/service.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
+- src/lib/story/storyboard.ts: ok — caller của symbol đổi ở RCA-2 (tách đoạn chương), không thuộc phạm vi sửa liveness; xem ANALYST-LEARN-2.
 
 ## Cùng lớp lỗi
 
