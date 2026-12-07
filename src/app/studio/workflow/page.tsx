@@ -32,8 +32,9 @@ async function WorkflowGraph({ searchParams }: Pick<PageProps<"/studio/workflow"
 }
 
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
-  return <div className="space-y-6">
-    <h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
+  return <div className="space-y-4">
+    <header><h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
+      <p className="text-sm text-muted">Sơ đồ chạy, ngưỡng QC và nhân sự AI.</p></header>
     <Suspense fallback={<p role="status">Đang tải sơ đồ chạy…</p>}><WorkflowGraph searchParams={searchParams} /></Suspense>
     <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình nhân sự…</p>}>
       <WorkflowConfiguration searchParams={searchParams} />
