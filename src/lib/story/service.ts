@@ -22,7 +22,8 @@ import {
   type OpeningCheck,
   type Prompt,
 } from "./editor";
-import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
+import { isLifeStory, LIFE_OPENING_CHECK, LIFE_SCRIPT_RULES, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
+import { loadLifeAudience } from "./life-audience-data";
 import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
@@ -77,7 +78,7 @@ export async function planChapters(seriesId: number, count: number): Promise<num
   const s = await getSeries(seriesId);
   const previous = await listChapters(seriesId);
   const { chapters: drafts } = await textProvider().generateJson({
-    ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, await loadLifeAvoid(seriesId)) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends(s.channel))))),
+    ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, { avoid: await loadLifeAvoid(seriesId), audience: await loadLifeAudience(seriesId) }) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends(s.channel))))),
     schema: outlineSchema,
     temperature: 0.9,
     task: "story",
@@ -245,7 +246,8 @@ async function applyCriticGate(o: CriticGateInput): Promise<{ content: string; o
     recorder: o.recorder,
     ctx: o.ctx,
     channel: o.history ? "lich-su" : "chuyen-doi",
-    rules: openingCheckFor(o.s, o.history).rules,
+    // Critic chấm CẢ kịch bản → chuyện đời dùng luật cả truyện, không chỉ luật 450 từ đầu.
+    rules: o.history ? openingCheckFor(o.s, o.history).rules : LIFE_SCRIPT_RULES,
     content: o.content,
     dossierText: o.history ? dossierText(o.chapter.dossier!) : undefined,
   });

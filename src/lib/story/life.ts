@@ -93,6 +93,19 @@ export const LIFE_OPENING_RULES = [
   "Trong 450 từ đầu có ít nhất 3 câu thoại ngắn, rõ ai nói với ai; không quá 2 câu tả cảnh / kể nền liền nhau; không chào hỏi, không nhắc tên kênh, không 'hôm nay tôi kể các bạn nghe'.",
 ];
 
+/**
+ * Luật Critic chấm CẢ kịch bản chuyện đời (~17.000 từ): luật mở đầu chỉ áp cho ~450 từ đầu, cộng luật thân truyện
+ * — trước đây Critic chỉ có luật mở đầu nên đoạn giữa lê thê, lặp ý, kết hụt không bị bắt.
+ */
+export const LIFE_SCRIPT_RULES = [
+  ...LIFE_OPENING_RULES.map((rule) => `[Chỉ áp cho ~${LIFE_OPENING_WORDS} từ đầu] ${rule}`),
+  "Thân truyện: mỗi ~1.500 từ (khoảng 8 phút nghe) phải có một sự việc MỚI làm tình thế đổi (lộ bí mật, quyết định, mất mát, người mới xuất hiện) — đoạn nào chỉ kể lể cảm xúc, nhắc lại điều người nghe đã biết hoặc tả cảnh kéo dài là lỗi pacing.",
+  "Không lặp ý / lặp câu / lặp hình ảnh đã dùng (vd khóc, run tay, nắm tay, nhìn xa xăm lặp nhiều lần); mỗi đoạn cảm xúc phải gắn với một chi tiết cụ thể mới.",
+  "Mỗi hồi kết bằng một câu móc (câu hỏi chưa trả lời, lời hé lộ nửa chừng) khiến người nghe muốn nghe tiếp; không kết hồi bằng câu triết lý chung chung.",
+  "Cú bước ngoặt / bí mật trung tâm phải được gieo bằng chi tiết cụ thể từ trước (đồ vật, câu nói) và lộ ra bằng một CẢNH có thoại — không tóm tắt bằng lời kể.",
+  "Kết truyện trả lời đúng lời hứa của tiêu đề và mở đầu, có một khoảnh khắc cảm xúc cao điểm diễn bằng cảnh; bài học (nếu có) tối đa 2 câu, không giảng đạo.",
+];
+
 /** Biên tập viên AI cho chuyện đời: chấm 450 từ đầu theo LIFE_OPENING_RULES. */
 export const LIFE_OPENING_CHECK: OpeningCheck = {
   rules: LIFE_OPENING_RULES,
@@ -188,7 +201,10 @@ export function lifeContinueTask(written: number, target = LIFE_TARGET_WORDS) {
 }
 
 /** Hết cốt truyện đã lên sẵn: nghĩ thêm truyện mới cùng tinh thần, không trùng các truyện đã có. */
-export function lifeOutlinePrompt(s: Series, previous: Pick<Chapter, "number" | "title">[], count: number, avoid?: LifeAvoid) {
+/** Tín hiệu đưa vào prompt nghĩ đề tài: truyện cần tránh lặp + khối số liệu khán giả (`lifeAudienceBlock`). */
+export type LifeOutlineSignals = { avoid?: LifeAvoid; audience?: string };
+
+export function lifeOutlinePrompt(s: Series, previous: Pick<Chapter, "number" | "title">[], count: number, { avoid, audience = "" }: LifeOutlineSignals = {}) {
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
   const avoidBlock = lifeAvoidBlock(avoid);
   return {
@@ -199,7 +215,7 @@ ${s.bible.slice(0, 2000)}
 
 Các truyện đã có (KHÔNG lặp lại cốt truyện hay tình huống chính):
 ${previous.map((c) => `- ${c.title}`).join("\n") || "(chưa có)"}
-${avoidBlock ? `\n${avoidBlock}\n` : ""}
+${avoidBlock ? `\n${avoidBlock}\n` : ""}${audience ? `\n${audience}\n` : ""}
 ${LIFE_ANTI_TEMPLATE_RULE}
 
 Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện một xung đột gia đình/đời thường rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem 35–60 tuổi; xen kẽ cảm xúc (xót xa, ấm lòng, hối hận, hy vọng).

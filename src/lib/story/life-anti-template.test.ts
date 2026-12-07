@@ -109,7 +109,7 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
 
   it("prompt dàn ý có danh sách tránh lặp, đuôi cảm xúc xoay vòng và yêu cầu ghi người kể / đồ vật", () => {
     const avoid = { stories: [{ title: "T", objects: ["lá thư"], opening: "Cánh cổng sập lại sau lưng tôi." }] };
-    const p = lifeOutlinePrompt(series, [{ number: 1, title: "Truyện 1" }], 2, avoid).prompt;
+    const p = lifeOutlinePrompt(series, [{ number: 1, title: "Truyện 1" }], 2, { avoid }).prompt;
     expect(p).toContain("Cánh cổng sập lại sau lưng tôi.");
     expect(p).toContain("Người kể:");
     expect(p).toContain("truyện 2:");
