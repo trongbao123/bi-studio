@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   websub: vi.fn(),
   publicComment: vi.fn(),
   creditComment: vi.fn(),
+  companionComment: vi.fn(),
   rotate: vi.fn(),
 }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
@@ -18,6 +19,7 @@ vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
 vi.mock("@/lib/crew/stale-jobs", () => ({ closeStaleCrewJobs: vi.fn(async () => 0) }));
 vi.mock("@/lib/websub", () => ({ ensureWebsub: mocks.websub }));
 vi.mock("./comment", () => ({ commentOnPublished: mocks.publicComment, postPendingCreditComments: mocks.creditComment }));
+vi.mock("./companion-comment", () => ({ commentOnLegacyCompanionShorts: mocks.companionComment }));
 vi.mock("./schedule", () => ({ rotateSchedule: mocks.rotate }));
 
 beforeEach(() => {
@@ -25,6 +27,7 @@ beforeEach(() => {
   mocks.websub.mockResolvedValue("ok");
   mocks.publicComment.mockResolvedValue(undefined);
   mocks.creditComment.mockResolvedValue(undefined);
+  mocks.companionComment.mockResolvedValue(undefined);
   mocks.rotate.mockResolvedValue(undefined);
 });
 
@@ -46,6 +49,7 @@ describe("daily AI admission", () => {
     expect(mocks.websub).toHaveBeenCalledOnce();
     expect(mocks.publicComment).toHaveBeenCalledOnce();
     expect(mocks.creditComment).toHaveBeenCalledOnce();
+    expect(mocks.companionComment).toHaveBeenCalledOnce();
     expect(mocks.rotate).toHaveBeenCalledOnce();
   });
 });

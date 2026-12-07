@@ -481,6 +481,8 @@ export async function runDaily(maintenanceOnly = false) {
   }
   // Bình luận kêu gọi thích/chia sẻ/đăng ký cho video ĐÃ tới giờ phát (video lên lịch còn private thì YouTube không nhận bình luận).
   await commentOnPublished().catch((e) => console.warn("⚠ Bình luận kêu gọi:", e instanceof Error ? e.message : e));
+  // Short bù của video dài cũ: bình luận link bản dài khi Short đã công khai (API không ghim được).
+  await import("./companion-comment").then((x) => x.commentOnLegacyCompanionShorts()).catch((e) => console.warn("⚠ Bình luận Short bù:", e instanceof Error ? e.message : e));
   // Lịch sử: ảnh ghi công không vừa mô tả (meta.overflowCredits) đăng bù thành bình luận khi video đã công khai.
   await postPendingCreditComments().catch((e) => console.warn("⚠ Bình luận ghi công ảnh dư:", e instanceof Error ? e.message : e));
   if (!maintenanceOnly && !(await automaticAiPaused())) {

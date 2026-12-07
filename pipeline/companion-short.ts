@@ -8,6 +8,7 @@ import { videos, type VideoMeta } from "@/db/schema";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionPublishAt } from "@/lib/companion-schedule";
+import { skipsParentReview } from "@/lib/companion-legacy";
 import { pageAccessToken, publishReelAs } from "@/lib/facebook";
 import { duration } from "./ffmpeg";
 import { BACKFILL_PER_RUN } from "@/lib/short-backfill";
@@ -64,10 +65,12 @@ async function publishHighlight(work: BatchWork, clip: Clip, index: number): Pro
     script: clip.cues.map((cue) => cue.text).join(" "),
     upload: async (file) => {
       const bearer = await accessToken(work.refreshToken);
+      const publishAt = companionPublishAt(video.publishAt, index, new Date());
       clip.status = "uploading";
+      clip.publishAt = publishAt.toISOString();
       await save();
       return uploadVideo(bearer, { file, title: noAngle(metadata.title), description: noAngle(metadata.description),
-        tags: companion.tags ?? parent.tags, publishAt: companionPublishAt(video.publishAt, index, new Date()) });
+        tags: companion.tags ?? parent.tags, publishAt });
     },
   });
   clip.youtubeId = shortId;
@@ -119,7 +122,8 @@ export async function publishCompanionShort(videoId: number): Promise<{ total: n
   }
   let dir: string | undefined;
   try {
-    if (!passesPublicationReview({ qc: video.qc, assetId: companion.sourceAssetId, passScore: (await loadQcThresholds()).pass })) {
+    const legacyPublic = skipsParentReview(companion, video);
+    if (!legacyPublic && !passesPublicationReview({ qc: video.qc, assetId: companion.sourceAssetId, passScore: (await loadQcThresholds()).pass })) {
       throw new ShortReviewHeld(PUBLICATION_REVIEW_REQUIRED);
     }
     const channel = await channelOfVideo(videoId);

@@ -1,0 +1,39 @@
+name: life-short-backfill
+# Chạy tay một lần: dựng phụ đề theo dòng thời gian long.mp4 cho các video chuyện đời cũ đã công khai rồi xếp hàng Short highlight.
+# Việc chọn đoạn (AI), dựng, QC Short và đăng do lượt daily làm (resumeCompanionShorts, tối đa BACKFILL_PER_RUN video gốc mỗi lượt).
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chỉ in offset + cue mẫu, không ghi DB"
+        type: boolean
+        default: true
+      ids:
+        description: "Mã video (cách nhau dấu phẩy); trống = danh sách ưu tiên mặc định"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: life-short-backfill
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - name: Dựng phụ đề + xếp hàng Short
+        run: |
+          args=()
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          [ -n "$IDS" ] && args+=("--ids=$IDS")
+          pnpm exec tsx pipeline/life-short-backfill.ts "${args[@]}"
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          IDS: ${{ inputs.ids }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}

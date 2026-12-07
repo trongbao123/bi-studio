@@ -132,12 +132,18 @@ export type VideoMeta = {
   exportCaptions?: { assetId: number; cues: { start: number; end: number; text: string }[] };
   companionShort?: {
     tags?: string[];
+    /** Video dài cũ đã công khai trước khi có QC bản xuất (pipeline/life-short-backfill.ts): bỏ cổng QC bản dài, Short vẫn QC riêng và có bình luận link bản dài. */
+    legacyPublic?: boolean;
     sourceAssetId: number; youtubeId: string; claim?: string; startedAt?: string; retryAt?: string; error?: string;
     status: "queued" | "preparing" | "published" | "held" | "reconcile";
     clips?: {
       start: number; end: number; title: string; cues: { start: number; end: number; text: string }[];
       status: "queued" | "uploading" | "published" | "held" | "reconcile";
       assetId?: number; youtubeId?: string; error?: string;
+      /** Giờ công khai đã hẹn khi tải lên (ISO); bản bù Short video cũ dùng để biết lúc nào đăng bình luận được. */
+      publishAt?: string;
+      /** Đã đăng bình luận link bản dài dưới Short này (chỉ bản bù video cũ). */
+      commentedAt?: string;
       facebookReel?: { status: "queued" | "reconcile" | "scheduled"; id?: string; error?: string };
     }[];
   };

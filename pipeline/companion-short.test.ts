@@ -71,6 +71,34 @@ describe("Shorts đi cùng video dài", () => {
     expect(mock.plan).not.toHaveBeenCalled();
   });
 
+  describe("video dài cũ đã công khai (legacyPublic)", () => {
+    const legacy = (overrides: Record<string, unknown>) => ({
+      ...structuredClone(video), qc: null, youtubeVideoId: "parent",
+      meta: { ...video.meta, yt: { thumb: null, privacy: "public" }, companionShort: { ...parent, legacyPublic: true } },
+      ...overrides,
+    });
+
+    it("bỏ cổng QC bản dài nhưng Short vẫn đi QC riêng và ghi giờ hẹn đăng", async () => {
+      claimed(legacy({}));
+      const result = await publishCompanionShort(10000);
+      expect(result.youtubeIds).toEqual(["yt1", "yt2", "yt3"]);
+      expect(mock.thresholds).not.toHaveBeenCalled();
+      expect(mock.review).toHaveBeenCalledTimes(3);
+    });
+
+    it("chưa công khai trên YouTube thì vẫn bị cổng QC chặn", async () => {
+      claimed(legacy({ meta: { ...video.meta, yt: { thumb: null, privacy: "private" }, companionShort: { ...parent, legacyPublic: true } } }));
+      await expect(publishCompanionShort(10000)).rejects.toThrow();
+      expect(mock.plan).not.toHaveBeenCalled();
+    });
+
+    it("video mới không có QC vẫn bị chặn dù đã công khai", async () => {
+      claimed(legacy({ meta: { ...video.meta, yt: { thumb: null, privacy: "public" }, companionShort: parent } }));
+      await expect(publishCompanionShort(10000)).rejects.toThrow();
+      expect(mock.plan).not.toHaveBeenCalled();
+    });
+  });
+
   it("giữ riêng clip bị QC loại, vẫn có thể lên lịch clip đạt", async () => {
     claimed(structuredClone(video));
     mock.review.mockRejectedValueOnce(new ShortReviewHeld("Thiếu phụ đề"));
