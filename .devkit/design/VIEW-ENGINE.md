@@ -84,6 +84,8 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - pipeline/life-budget.test.ts
 - pipeline/render.ts
 - pipeline/render-liveness.ts
+- pipeline/render-liveness.test.ts
+- pipeline/video-meta.ts
 - .github/workflows/daily.yml
 - .github/workflows/render.yml
 - src/lib/ai/codex-lease-retry.test.ts
@@ -110,6 +112,8 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 
 <!-- File THÊM MỚI trong branch phải khai ở đây (verify.sh đối chiếu git): 1 dòng/file hoặc glob, đủ 2 phần sau dấu —. -->
 File mới:
+- pipeline/video-meta.ts — dựng SQL vá/xoá khoá trong cột jsonb `videos.meta` mà không đọc-rồi-ghi-đè; không gộp vào pipeline/render-dispatch.ts vì cả render.ts lẫn render-dispatch.ts đều dùng, không thuộc riêng việc dispatch
+- pipeline/render-liveness.test.ts — kiểm ân hạn 5 phút khi run cũ kết thúc nhưng nhịp tim còn mới (cửa sổ claim lại video); không gộp vào pipeline/daily.test.ts vì code tương ứng đã tách sang render-liveness.ts
 - .devkit/failures/VIEW-ENGINE.log — nhật ký lần verify đỏ, nguồn của gate root-cause; không gộp vào .devkit/rca/VIEW-ENGINE-1.md vì verify.sh tự ghi đúng đường dẫn này
 - .devkit/rca/VIEW-ENGINE-1.md — RCA lần verify đỏ F1 (2 test đỏ có sẵn trên main / chậm do tải); không gộp vào .devkit/design/VIEW-ENGINE.md vì rca.py kiểm đúng đường dẫn này
 - .devkit/red/VIEW-ENGINE.log — bằng chứng test đỏ trước code (neo commit test-only 9c1b9f4) cho cổng test-first; không gộp vào .devkit/design/VIEW-ENGINE.md vì test-first.sh ghi và đọc đúng đường dẫn này

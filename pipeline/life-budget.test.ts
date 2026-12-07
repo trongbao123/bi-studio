@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lifeBudgetExceeded, nextRenderAttempt, LIFE_RENDER_BUDGET_MINUTES, MAX_RENDER_ATTEMPTS } from "./life-budget";
+import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, nextRenderAttempt, LIFE_RENDER_BUDGET_MINUTES, MAX_RENDER_ATTEMPTS } from "./life-budget";
 
 const MS_PER_MINUTE = 60_000;
 
@@ -72,5 +72,59 @@ describe("lifeBudgetExceeded (VIEW-ENGINE AC-6)", () => {
     expect(budget.LIFE_RENDER_BUDGET_MINUTES).toBe(120);
     expect(budget.lifeBudgetExceeded(0, 121 * MS_PER_MINUTE)).toBe(true);
     expect(budget.lifeBudgetExceeded(0, 119 * MS_PER_MINUTE)).toBe(false);
+  });
+});
+
+describe("mốc ngân sách là ĐẦU TIẾN TRÌNH (VIEW-ENGINE AC-6, case 24)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("case 24: job daily đã chạy 230 phút trước khi claim video → hết ngân sách ngay, không chờ thêm", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-07T00:00:00Z"));
+    vi.resetModules();
+    const budget = await import("./life-budget");
+    vi.setSystemTime(new Date("2026-12-07T03:50:30Z"));
+    expect(budget.lifeBudgetExceeded(budget.RENDER_PROCESS_STARTED_AT, Date.now())).toBe(true);
+  });
+
+  it("job vừa chạy 100 phút vẫn còn ngân sách", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-07T00:00:00Z"));
+    vi.resetModules();
+    const budget = await import("./life-budget");
+    vi.setSystemTime(new Date("2026-12-07T01:40:00Z"));
+    expect(budget.lifeBudgetExceeded(budget.RENDER_PROCESS_STARTED_AT, Date.now())).toBe(false);
+  });
+});
+
+describe("lifeRenderStateOf — bộ đếm lượt chỉ có nghĩa giữa các lượt-kế-vì-ngân-sách (VIEW-ENGINE AC-6, case 25)", () => {
+  it("case 25: meta còn renderAttempt=3 nhưng KHÔNG có dấu dừng vì ngân sách (đã xong/QC trả/dựng tay) → về lượt 1, 0 cảnh", () => {
+    expect(lifeRenderStateOf({ renderAttempt: 3, renderDoneScenes: 300 })).toEqual({ attempt: 1, doneBefore: 0 });
+    expect(lifeRenderStateOf({ renderAttempt: 3, renderDoneScenes: 300, renderPauseKind: null })).toEqual({ attempt: 1, doneBefore: 0 });
+  });
+
+  it("dấu 'budget' còn thì giữ bộ đếm của lượt trước", () => {
+    expect(lifeRenderStateOf({ renderAttempt: 3, renderDoneScenes: 300, renderPauseKind: "budget" })).toEqual({ attempt: 3, doneBefore: 300 });
+  });
+
+  it("meta null / sai kiểu → lượt 1", () => {
+    expect(lifeRenderStateOf(null)).toEqual({ attempt: 1, doneBefore: 0 });
+    expect(lifeRenderStateOf("x")).toEqual({ attempt: 1, doneBefore: 0 });
+  });
+});
+
+describe("lifePassVerdict (case 25)", () => {
+  it("dừng vì ngân sách còn tiến bộ → ghi dấu 'budget' + bộ đếm để lượt kế đọc", () => {
+    expect(lifePassVerdict({ done: 400, before: { attempt: 2, doneBefore: 300 } })).toEqual({
+      giveUp: false, metaPatch: { renderPauseKind: "budget", renderAttempt: 2, renderDoneScenes: 400 },
+    });
+  });
+
+  it("bỏ cuộc → xoá dấu để dựng tay sau đó bắt đầu lượt 1, không failed oan lần nữa", () => {
+    expect(lifePassVerdict({ done: 300, before: { attempt: 3, doneBefore: 300 } })).toEqual({
+      giveUp: true, metaPatch: { renderPauseKind: null, renderAttempt: 4, renderDoneScenes: 300 },
+    });
   });
 });

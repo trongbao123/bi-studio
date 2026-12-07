@@ -17,6 +17,13 @@ export const LIFE_RENDER_BUDGET_MINUTES = configuredBudgetMinutes(process.env.LI
 /** Số lượt liên tiếp không dựng thêm được cảnh nào trước khi bỏ cuộc và đánh `failed`. */
 export const MAX_RENDER_ATTEMPTS = 3;
 
+/**
+ * Mốc ms của đầu tiến trình (lúc nạp module — rất sớm, trước mọi việc tốn giờ). Ngân sách đo từ đây, không từ lúc
+ * claim video: job daily dựng tại chỗ video thứ 3 có thể đã chạy ~230 phút, nếu đo từ lúc claim thì video đó bị
+ * cắt ở phút 355 của job.
+ */
+export const RENDER_PROCESS_STARTED_AT = Date.now();
+
 /** Lượt dựng đã chạy quá ngân sách phút kể từ `startedAt` (mốc ms) chưa. */
 export function lifeBudgetExceeded(startedAt: number, now: number, budgetMinutes = LIFE_RENDER_BUDGET_MINUTES): boolean {
   return now - startedAt >= budgetMinutes * MS_PER_MINUTE;
@@ -35,18 +42,38 @@ export function nextRenderAttempt({ attempt, doneNow, doneBefore }: RenderProgre
   return { attempt: nextAttempt, giveUp: nextAttempt > MAX_RENDER_ATTEMPTS };
 }
 
-/** Số lượt và số cảnh đã dựng xong lưu trên `videos.meta` sau lượt dựng trước (`renderAttempt`/`renderDoneScenes`). */
+/** Số lượt và số cảnh đã dựng xong lưu trên `videos.meta` sau lượt dừng vì ngân sách (`renderAttempt`/`renderDoneScenes`). */
 export type LifeRenderState = { attempt: number; doneBefore: number };
 
-/** Đọc trạng thái nhiều lượt từ `videos.meta`; chưa có hoặc sai kiểu thì coi như lượt 1, chưa dựng cảnh nào. */
+/** Giá trị `meta.renderPauseKind` đánh dấu video đang chờ lượt kế do hết ngân sách (chỉ lúc đó bộ đếm lượt mới có nghĩa). */
+const BUDGET_PAUSE_KIND = "budget";
+
+/**
+ * Đọc bộ đếm nhiều lượt từ `videos.meta`. Bộ đếm chỉ tính khi video vừa dừng vì ngân sách (`renderPauseKind`);
+ * mọi đường vào dựng khác (đã xong rồi QC trả, dựng tay, requeue vì chết, bỏ cuộc rồi dựng lại) không có dấu đó
+ * nên về lượt 1, 0 cảnh — không bị đánh `failed` oan vì bộ đếm cũ.
+ */
 export function lifeRenderStateOf(meta: unknown): LifeRenderState {
   const stored = typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>) : {};
+  if (stored.renderPauseKind !== BUDGET_PAUSE_KIND) return { attempt: 1, doneBefore: 0 };
   const attempt = Number(stored.renderAttempt);
   const doneBefore = Number(stored.renderDoneScenes);
   return {
     attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1,
     doneBefore: Number.isInteger(doneBefore) && doneBefore >= 0 ? doneBefore : 0,
   };
+}
+
+/** Lượt dừng vì ngân sách: số cảnh đã dựng xong và bộ đếm đọc từ lượt trước. */
+export type LifePassInput = { done: number; before: LifeRenderState };
+
+/** Kết luận lượt dừng: có bỏ cuộc không và phần ghi vào `videos.meta` (dấu `budget` chỉ còn khi video còn lượt kế). */
+export type LifePassVerdict = { giveUp: boolean; metaPatch: { renderPauseKind: string | null; renderAttempt: number; renderDoneScenes: number } };
+
+/** Chấm lượt vừa dừng (`nextRenderAttempt`); bỏ cuộc thì xoá dấu để dựng lại sau này bắt đầu từ lượt 1. */
+export function lifePassVerdict({ done, before }: LifePassInput): LifePassVerdict {
+  const { attempt, giveUp } = nextRenderAttempt({ attempt: before.attempt, doneNow: done, doneBefore: before.doneBefore });
+  return { giveUp, metaPatch: { renderPauseKind: giveUp ? null : BUDGET_PAUSE_KIND, renderAttempt: attempt, renderDoneScenes: done } };
 }
 
 /**

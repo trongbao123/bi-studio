@@ -17,7 +17,7 @@
 |---|---------------------------|-----------------|-------|---------|-------------|
 | 1 | Hai job gọi `acquireCodexRefreshLease` cùng lúc, lease trống | Đúng 1 lần trả `true`, lần kia `false` | concurrency | P1 | codex-lease.test |
 | 2 | Job giữ lease rồi chết, `expiresAt` đã qua 1ms | `leaseIsFree` = true, job khác giành được | state/time | P1 | codex-lease.test |
-| 3 | Job không giành được lease, chờ hết `CODEX_LEASE_MS` mà token vẫn cũ | Đọc lại secrets rồi vẫn gọi tiếp bằng bản mới nhất, không tự refresh song song | external/timeout | P1 | codex-lease.test |
+| 3 | Job không giành được lease, token trong DB vẫn cũ | Chờ tới khi DB có token mới hoặc khoá trống rồi giành; quá trần 25 phút thì ném lỗi, KHÔNG gọi bằng token cũ | external/timeout | P1 | codex-lease-retry.test |
 | 4 | Video `rendering`, `run_url` trỏ run `completed`, nhịp tim 1 phút trước | Về `queued` ngay | state | P1 | daily.test |
 | 5 | Video `rendering`, `run_url` rỗng (máy nhà), nhịp tim 1 phút trước | Giữ `rendering` | null/trust | P1 | daily.test |
 | 6 | `run_url` trỏ repo KHÁC repo cấu hình | Không gửi `GH_TOKEN` tới đó; coi như không biết trạng thái | trust boundary | P1 | đã có ở confirmedTerminalManualRun — daily.test gọi qua |

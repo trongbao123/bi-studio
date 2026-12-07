@@ -1,16 +1,44 @@
 // Đẩy mỗi video thành một job render.yml riêng (trần 355 phút/job) thay vì nhồi nhiều video vào một job daily.
 // Khuôn theo `history-dispatch.ts`; không import `render.ts` (tránh vòng import) nên dựng tại chỗ nhận qua tham số.
-import { eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { chapters, series, videos } from "@/db/schema";
+import { metaPatchSql } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
+import { HISTORY_GENRE } from "@/lib/story/history";
 
-/** Số job render.yml tối đa một lượt daily đẩy đi — mỗi job dựng 1 video, chừa phút Actions cho việc khác. */
-export const MAX_RENDER_JOBS = 3;
+const DEFAULT_MAX_RENDER_JOBS = 3;
+/** Quá ngần này mili giây GitHub chưa trả lời thì bỏ dispatch (rơi về dựng tại chỗ) thay vì treo daily. */
+const DISPATCH_TIMEOUT_MS = 15_000;
+
+/** Số job từ biến môi trường: số nguyên ≥ 0 (0 = tắt dispatch); trống/rác/âm/lẻ → mặc định. */
+function configuredMaxJobs(raw: string | undefined): number {
+  const jobs = Number(raw);
+  if (!raw?.trim() || !Number.isInteger(jobs) || jobs < 0) return DEFAULT_MAX_RENDER_JOBS;
+  return jobs;
+}
+
+/**
+ * Trần số job render.yml (video thường) chạy cùng lúc — mỗi job dựng 1 video, chừa phút Actions cho việc khác.
+ * Đổi bằng biến `RENDER_MAX_JOBS`; `0` = rollback về dựng tất cả trong job daily.
+ */
+export const MAX_RENDER_JOBS = configuredMaxJobs(process.env.RENDER_MAX_JOBS);
 
 /** Video đứng đầu hàng đợi (đã sắp thứ tự) được đẩy job riêng ở lượt này, tối đa `maxJobs`; phần còn lại giữ `queued` cho lượt sau. */
 export function renderDispatchPlan(queue: readonly { id: number }[], maxJobs = MAX_RENDER_JOBS): number[] {
   return queue.slice(0, maxJobs).map((video) => video.id);
+}
+
+/** Input của `renderJobsToStart`. */
+export type RenderJobsInput = { queue: readonly { id: number }[]; inFlight: number; maxJobs?: number };
+
+/**
+ * Video nào được bắt đầu ở lần gọi này: trần tính trên TỔNG job đang bay (không phải mỗi lần gọi — daily gọi
+ * hàng đợi 3 lần/lượt). `maxJobs = 0` là rollback: không dispatch, mọi video trong hàng đợi dựng tại chỗ.
+ */
+export function renderJobsToStart({ queue, inFlight, maxJobs = MAX_RENDER_JOBS }: RenderJobsInput): number[] {
+  if (maxJobs === 0) return queue.map((video) => video.id);
+  return renderDispatchPlan(queue, Math.max(0, maxJobs - inFlight));
 }
 
 /**
@@ -22,7 +50,7 @@ export async function dispatchRenderJob(videoId: number): Promise<boolean> {
     console.warn("⚠ Không đọc được trạng thái tạm ngưng AI:", error instanceof Error ? error.message : error);
     return true;
   });
-  if (paused) return false;
+  if (paused || MAX_RENDER_JOBS === 0) return false;
   const token = process.env.GH_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO;
   if (!token || !repo) {
@@ -33,6 +61,7 @@ export async function dispatchRenderJob(videoId: number): Promise<boolean> {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
     body: JSON.stringify({ ref: "main", inputs: { video_id: String(videoId) } }),
+    signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
   }).catch((error) => ({ ok: false, status: String(error) }) as const);
   if (!res.ok) {
     console.log(`  Video #${videoId}: dispatch lỗi ${res.status} — dựng tại chỗ`);
@@ -46,11 +75,6 @@ export async function renderOrDispatch(videoId: number, renderLocally: (videoId:
   if (await dispatchRenderJob(videoId)) return "dispatched";
   await renderLocally(videoId);
   return "rendered";
-}
-
-/** Giá trị cột `videos.meta` sau khi gộp thêm `patch` (nguyên tử trong SQL — không đọc rồi ghi đè, không mất trường của job khác). */
-export function metaPatchSql(patch: Record<string, unknown>) {
-  return sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`;
 }
 
 /** Video vừa được đẩy job riêng chưa tới ngần này phút thì chưa đẩy lại — job cần thời gian chạy lên và nhận video. */
@@ -72,4 +96,27 @@ export async function markRenderDispatched(videoId: number): Promise<void> {
 export function notDispatchedRecently(now: Date) {
   const cutoff = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE).toISOString();
   return sql`coalesce((${videos.meta}->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < ${cutoff}::timestamptz`;
+}
+
+/**
+ * Số job render thường đang bay: video thường đang `rendering` + video `queued` vừa được đẩy job riêng chưa nhận
+ * (cùng cửa sổ với `notDispatchedRecently`). Video lịch sử có job `historyauto` riêng nên không tính.
+ */
+export async function countRenderJobsInFlight(now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE).toISOString();
+  const [row] = await db()
+    .select({ count: sql<number>`count(*)::int` })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(and(
+      sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
+      sql`${videos.meta}->'compilation' is null`,
+      sql`${videos.meta}->'manualEditLease' is null`,
+      or(
+        eq(videos.status, "rendering"),
+        and(eq(videos.status, "queued"), sql`(${videos.meta}->>'renderDispatchedAt')::timestamptz >= ${cutoff}::timestamptz`),
+      ),
+    ));
+  return row?.count ?? 0;
 }

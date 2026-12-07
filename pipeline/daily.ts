@@ -30,7 +30,7 @@ import { LifeScenesPendingError } from "./life-budget";
 import { requeueStuck } from "./render-liveness";
 
 export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liveness";
-import { markRenderDispatched, notDispatchedRecently, renderDispatchPlan, renderDoneStepsSql, renderOrDispatch } from "./render-dispatch";
+import { countRenderJobsInFlight, markRenderDispatched, notDispatchedRecently, renderDoneStepsSql, renderJobsToStart, renderOrDispatch } from "./render-dispatch";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 import { warmSfxRelease } from "./sfx-release";
@@ -170,9 +170,11 @@ async function renderQueue(failures: string[]) {
     focusChannel(),
   );
   let quota: string | null = null;
+  // Trần tính trên tổng job đang bay: daily gọi hàm này nhiều lần/lượt nên không thể tính riêng từng lần.
+  const toStart = renderJobsToStart({ queue, inFlight: await countRenderJobsInFlight(new Date()) });
   // Mỗi video trong kế hoạch một job render.yml riêng (không nhồi vào job daily); đẩy không được thì dựng tại chỗ.
   // Hết quota thì không bắt đầu video mới (video đang dựng tại chỗ tự dừng ở quota). Video ngoài kế hoạch giữ `queued`.
-  await pool(renderDispatchPlan(queue), RENDER_PARALLEL, async (videoId) => {
+  await pool(toStart, RENDER_PARALLEL, async (videoId) => {
     if (quota || await automaticAiPaused()) return;
     try {
       const outcome = await renderOrDispatch(videoId, renderVideo);

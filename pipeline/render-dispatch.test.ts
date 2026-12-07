@@ -119,3 +119,74 @@ describe("renderOrDispatch (VIEW-ENGINE AC-5, case 11) — dispatch thất bại
     await expect(renderOrDispatch(77, renderLocally)).rejects.toThrow("hết quota");
   });
 });
+
+describe("renderJobsToStart (VIEW-ENGINE AC-5, case 23) — trần 3 job tính trên TỔNG job đang bay, không theo từng lần gọi renderQueue", () => {
+  const queue = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+
+  it("case 23: 2 job đang bay thì lượt này chỉ đẩy thêm 1", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 2 })).toEqual([1]);
+  });
+
+  it("case 23: đã đủ 3 job đang bay (hoặc hơn) thì không đẩy gì", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 3 })).toEqual([]);
+    expect(renderJobsToStart({ queue, inFlight: 5 })).toEqual([]);
+  });
+
+  it("không có job nào đang bay thì đẩy tối đa 3", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 0 })).toEqual([1, 2, 3]);
+  });
+
+  it("rollback RENDER_MAX_JOBS=0: tắt dispatch, mọi video trong hàng đợi dựng tại chỗ như trước", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 0, maxJobs: 0 })).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe("RENDER_MAX_JOBS (rollback trong brief §7)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([["abc"], [""], ["-2"], ["1.5"]])("giá trị rác %j → mặc định 3", async (raw) => {
+    vi.stubEnv("RENDER_MAX_JOBS", raw);
+    vi.resetModules();
+    const dispatch = await import("./render-dispatch");
+    expect(dispatch.MAX_RENDER_JOBS).toBe(3);
+  });
+
+  it("'5' → 5; '0' → 0 (tắt dispatch)", async () => {
+    vi.stubEnv("RENDER_MAX_JOBS", "5");
+    vi.resetModules();
+    expect((await import("./render-dispatch")).MAX_RENDER_JOBS).toBe(5);
+    vi.stubEnv("RENDER_MAX_JOBS", "0");
+    vi.resetModules();
+    expect((await import("./render-dispatch")).MAX_RENDER_JOBS).toBe(0);
+  });
+
+  it("RENDER_MAX_JOBS=0: dispatchRenderJob trả false và không gọi GitHub", async () => {
+    vi.stubEnv("RENDER_MAX_JOBS", "0");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
+    studioAiPaused.mockResolvedValue(false);
+    const fetchDispatch = vi.fn();
+    vi.stubGlobal("fetch", fetchDispatch);
+    vi.resetModules();
+    const dispatch = await import("./render-dispatch");
+    expect(await dispatch.dispatchRenderJob(1)).toBe(false);
+    expect(fetchDispatch).not.toHaveBeenCalled();
+  });
+
+  it("fetch dispatch có AbortSignal.timeout để GitHub treo không làm treo daily", async () => {
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
+    studioAiPaused.mockResolvedValue(false);
+    const fetchDispatch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchDispatch);
+    await dispatchRenderJob(9);
+    expect(fetchDispatch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+});

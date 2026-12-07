@@ -31,9 +31,10 @@ import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
 import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
-import { lifeBudgetExceeded, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, nextRenderAttempt, type LifeRenderState } from "./life-budget";
+import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
-import { dispatchRenderJob, markRenderDispatched, metaPatchSql } from "./render-dispatch";
+import { dispatchRenderJob, markRenderDispatched } from "./render-dispatch";
+import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
 import { generatedSfxTrack } from "./sfx-release";
 import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
 import { cleanupParallax, prepareParallax } from "./parallax";
@@ -1486,15 +1487,6 @@ export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
   return o.eligible;
 }
 
-/** Lượt dựng chuyện đời dừng vì hết ngân sách: số lượt mới, có bỏ cuộc không, và phần ghi vào `videos.meta`. */
-type LifePassVerdict = { giveUp: boolean; metaPatch: Record<string, number> };
-
-/** Chấm lượt vừa dừng: nhích thêm cảnh thì giữ số lượt, không nhích/lùi thì tính thêm 1 (`nextRenderAttempt`). */
-function lifePassVerdict(stop: LifeScenesPendingError, before: LifeRenderState): LifePassVerdict {
-  const { attempt, giveUp } = nextRenderAttempt({ attempt: before.attempt, doneNow: stop.done, doneBefore: before.doneBefore });
-  return { giveUp, metaPatch: { renderAttempt: attempt, renderDoneScenes: stop.done } };
-}
-
 /** Việc làm tiếp sau khi lượt chuyện đời dừng: video nào, có bỏ cuộc không, và thông tin để nhắc Telegram. */
 type LifePassFollowUp = { videoId: number; giveUp: boolean; chapterNumber: number; runUrl: string | null };
 
@@ -1540,6 +1532,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     .update(videos)
     .set({
       status: "rendering", error: null, runUrl, progress: { steps: {} }, updatedAt: new Date(),
+      // Dấu "dừng vì ngân sách" chỉ sống tới lượt kế: bỏ ở đây để nếu job này chết, lần dựng sau bắt đầu lại từ lượt 1.
+      meta: metaWithoutKeysSql(["renderPauseKind"]),
       ...(v.youtubeVideoId ? {} : { uploadStatus: "none" as const, uploadError: null }),
     })
     // Nhận: hàng đợi; "failed" (lỗi mạng… — chạy render là chủ ý render lại); kẹt "rendering" quá 30 phút (job trước bị huỷ).
@@ -1550,7 +1544,6 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     return;
   }
 
-  const attemptStartedAt = Date.now();
   const track = new Tracker(videoId);
   // Giữ thư mục giữa các lần chạy (được cache trên Actions) để không tốn lại quota TTS/ảnh đã làm.
   const dir = path.resolve(`.render/video-${videoId}`);
@@ -1867,7 +1860,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
-      music, sfx: generatedSfx?.file, noMusic: life && !music, ...(life ? { musicGain: 1, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl, pauseWhen: () => lifeBudgetExceeded(attemptStartedAt, Date.now()) } : {}),
+      music, sfx: generatedSfx?.file, noMusic: life && !music, ...(life ? { musicGain: 1, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl, pauseWhen: () => lifeBudgetExceeded(RENDER_PROCESS_STARTED_AT, Date.now()) } : {}),
       on: { ...hooks("long"), imageFailure: (index, error) => {
         const indices = failedLongImages.get(error) ?? new Set<number>();
         indices.add(index);
@@ -2031,7 +2024,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Hết quota thì trả về hàng đợi — job 3 tiếng/lần sẽ làm tiếp từ phần đã cache.
     // Lỗi giữa chừng (hết credit/lượt, mạng…) → giữ phần giọng đã trả tiền trên release.
     await saveTts(videoId, ttsRelease, dir).catch(() => {});
-    const lifePass = e instanceof LifeScenesPendingError ? lifePassVerdict(e, lifeRenderStateOf(v.meta)) : null;
+    const lifePass = e instanceof LifeScenesPendingError ? lifePassVerdict({ done: e.done, before: lifeRenderStateOf(v.meta) }) : null;
     const retryable = (e instanceof QuotaExhaustedError || lifePass) && !lifePass?.giveUp;
     const status = retryable ? "queued" : "failed";
     await (status === "queued" ? track.pause(msg) : track.fail(msg));
@@ -2040,7 +2033,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     else if (status === "failed") {
       await notify(`❌ <b>Render lỗi</b> video #${videoId} — chương ${c.number}\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
     }
-    throw e;
+    // Bỏ cuộc là lỗi thật: ném lỗi thường (không phải LifeScenesPendingError) để CLI thoát mã khác 0, job Actions hiện đỏ.
+    throw lifePass?.giveUp ? new Error(`Video #${videoId} bỏ cuộc sau ${MAX_RENDER_ATTEMPTS} lượt không dựng thêm được cảnh nào`, { cause: e }) : e;
   }
 }
 
