@@ -23,6 +23,7 @@ Gốc: pipeline/crew/analyst-job.ts:219 (nhánh `!biggest.shot && !narration` g�
 ## Impact
 
 - pipeline/daily.ts: ok — chỉ gọi `runAnalyst`; chữ ký không đổi, chỉ khác trạng thái ghi cho video thiếu nguồn.
+- src/app/studio/analytics/publication-insights.tsx: ok — đọc nhận định qua `readPublicationDiagnosis`; ảnh hưởng của lượt done mới xử lý ở ANALYST-LEARN-4.
 
 ## Cùng lớp lỗi
 
