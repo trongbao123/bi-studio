@@ -3,6 +3,7 @@
 // đã chạy đủ (hay chưa đủ) mẫu. File không I/O (không DB/AI/fetch) — `pipeline/crew/analyst-job.ts` gọi các
 // hàm này để quyết định, phần đọc/ghi DB và gọi AI sống ở đó.
 import type { DirectorShot, Edl, EdlShot } from "./edl";
+import { splitParagraphs } from "@/lib/story/paragraphs";
 import type { RetentionPoint } from "@/lib/youtube-analytics";
 
 /** Một điểm rơi trên đường giữ chân: `at` là giây tuyệt đối của video, `drop` là tỉ lệ người xem mất trong cửa sổ đó. */
@@ -95,7 +96,6 @@ export type NarrationAroundInput = {
 const NARRATION_EXCERPT_MAX_CHARS = 1_500;
 /** Nội dung ngắn hơn ngưỡng này không đủ để ước lượng theo tỉ lệ (quá ít đoạn để chia). */
 const MIN_ESTIMATABLE_CONTENT_CHARS = 100;
-const PARAGRAPH_SEPARATOR = /\n\s*\n/;
 const PARAGRAPH_JOINER = "\n\n";
 
 function edlNarration(o: NarrationAroundInput): NarrationExcerpt | null {
@@ -122,7 +122,7 @@ function paragraphIndexAt(paragraphs: string[], position: number): number {
 
 function estimatedNarration(o: NarrationAroundInput): NarrationExcerpt | null {
   if (o.durationSec <= 0 || o.chapterContent.trim().length < MIN_ESTIMATABLE_CONTENT_CHARS) return null;
-  const paragraphs = o.chapterContent.split(PARAGRAPH_SEPARATOR).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);
+  const paragraphs = splitParagraphs(o.chapterContent).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);
   const totalChars = paragraphs.reduce((sum, paragraph) => sum + paragraph.length, 0);
   const ratio = Math.min(1, Math.max(0, o.at / o.durationSec));
   const center = paragraphIndexAt(paragraphs, ratio * totalChars);

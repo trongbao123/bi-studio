@@ -9,6 +9,7 @@ import type { Route } from "@/lib/ai/routing";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { OpeningGateState } from "@/db/schema";
 import { factCheckScript } from "./fact-check";
+import { splitParagraphs } from "./paragraphs";
 import { OPENING_RULES, wordCount } from "./prompts";
 
 export const OPENING_WORDS = 300;
@@ -40,15 +41,9 @@ export type Ai = {
   generateJson<T>(req: JsonRequest<T>): Promise<T>;
 };
 
-/** Đoạn văn: ngăn bằng dòng trống; chương AI viết chỉ xuống dòng đơn thì tính mỗi dòng là một đoạn. */
-const paragraphs = (content: string) => {
-  const byBlank = content.split(/\n{2,}/);
-  return byBlank.length > 1 ? byBlank : content.split(/\n/);
-};
-
 /** Gom các đoạn đầu tới khi đủ `words` từ; phần còn lại là thân chương (có thể rỗng). */
 export function splitOpening(content: string, words = OPENING_WORDS) {
-  const paras = paragraphs(content);
+  const paras = splitParagraphs(content);
   let n = 0;
   let i = 0;
   while (i < paras.length && n < words) n += wordCount(paras[i++]);
@@ -214,7 +209,7 @@ const CRITIC_MAX_OUTPUT_TOKENS = 4000;
 
 /** Critic chấm cả kịch bản: điểm tổng + góp ý theo đoạn (rỗng = đạt, Script Editor không cần sửa gì). */
 export async function critiqueScript(ai: Ai, o: CritiqueScriptInput): Promise<ScriptCritique> {
-  const paras = paragraphs(o.text);
+  const paras = splitParagraphs(o.text);
   return ai.generateJson({
     ...critiqueScriptPrompt(o, paras),
     schema: scriptCritiqueSchema,
@@ -253,7 +248,7 @@ export function reviseScriptPrompt(channel: ChannelId, flagged: readonly { para:
 }
 
 /** Đoạn nối bằng dòng trống trong văn bản gốc → giữ nguyên "\n\n" khi ghép lại; văn bản xuống dòng đơn (không
- * dòng trống, xem `paragraphs()`) → ghép lại bằng "\n", không áp "\n\n" làm lệch định dạng gốc. */
+ * dòng trống, xem `splitParagraphs()`) → ghép lại bằng "\n", không áp "\n\n" làm lệch định dạng gốc. */
 function paragraphSeparator(content: string): string {
   return content.split(/\n{2,}/).length > 1 ? "\n\n" : "\n";
 }
@@ -264,7 +259,7 @@ function paragraphSeparator(content: string): string {
  * dòng đơn bên trong 1 đoạn vẫn hợp lệ (xem test Alignment của `factCheckRevisedParagraphs`), chỉ gộp dòng
  * trống (`\n{2,}`) thành 1 dòng; văn bản gốc "mỗi dòng 1 đoạn" (`sep === "\n"`, không có dòng trống nào) thì
  * MỌI xuống dòng bên trong đoạn sửa đều phải xoá (đổi thành khoảng trắng) — còn giữ `\n` nào, khi ghép đoạn
- * này vào cả kịch bản bằng `sep` rồi phân đoạn lại (`paragraphs()`), nó sẽ vỡ thành NHIỀU đoạn, lệch số đoạn
+ * này vào cả kịch bản bằng `sep` rồi phân đoạn lại (`splitParagraphs()`), nó sẽ vỡ thành NHIỀU đoạn, lệch số đoạn
  * và lệch chỉ số (`factCheckRevisedParagraphs` dò theo index sẽ phục hồi NHẦM đoạn).
  */
 function normalizeRevisedParagraph(text: string, sep: string): string {
@@ -280,7 +275,7 @@ function orOriginalIfEmpty(candidate: string, original: string): string {
 
 /** Script Editor chỉ sửa đoạn Critic chỉ ra, giữ nguyên số đoạn và nội dung các đoạn không bị góp ý. */
 export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string> {
-  const paras = paragraphs(o.text);
+  const paras = splitParagraphs(o.text);
   const byPara = issuesByParagraph(o.issues, paras.length);
   if (!byPara.size) return o.text;
   const flaggedParas = [...byPara.keys()].sort((a, b) => a - b);
@@ -309,13 +304,13 @@ type FactCheckRevisionResult = { text: string; warning: string | null };
 /**
  * Lịch sử: mỗi đoạn Script Editor vừa sửa được soát sự thật RIÊNG từng đoạn một (KHÔNG gộp nhiều đoạn vào 1
  * lượt rồi tách lại theo dòng trống) — gộp rồi tách dễ lệch ranh giới đoạn khi soát xoá/gộp câu, và một đoạn
- * có xuống dòng đơn bên trong (không phải dòng trống) khi tách lại theo `paragraphs()` sẽ vỡ thành nhiều dòng,
+ * có xuống dòng đơn bên trong (không phải dòng trống) khi tách lại theo `splitParagraphs()` sẽ vỡ thành nhiều dòng,
  * lấy nhầm đúng dòng đầu. Đoạn nào soát xong CÒN lỗi chưa giải được (`factCheckScript` không định vị được câu
  * sửa) → phục hồi ĐÚNG đoạn gốc (không lưu câu chưa qua soát) và báo cảnh báo, không chặn lưu các đoạn khác.
  */
 async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: string, dossierText: string): Promise<FactCheckRevisionResult> {
-  const originalParas = paragraphs(original);
-  const revisedParas = paragraphs(revised);
+  const originalParas = splitParagraphs(original);
+  const revisedParas = splitParagraphs(revised);
   const changed = revisedParas.map((p, i) => i).filter((i) => revisedParas[i] !== originalParas[i]);
   if (!changed.length) return { text: revised, warning: null };
   // `factCheckScript` nhận TextProvider đủ (có `name`/`lastModel`); `Ai` ở đây chỉ cần generateText/generateJson

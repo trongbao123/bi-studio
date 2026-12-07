@@ -212,7 +212,9 @@ async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: An
     const biggest = dropShotPairs[0];
 
     if (biggest && biggest.drop.drop >= SINGLE_VIDEO_DROP_EVIDENCE) {
-      const narration = narrationAround({ at: biggest.drop.at, durationSec: video.durationSec, edlShot: biggest.shot, director: directorData, chapterContent: await deps.chapterContent(video.id) });
+      const narrationInput = { at: biggest.drop.at, durationSec: video.durationSec, edlShot: biggest.shot, director: directorData };
+      const recordedNarration = narrationAround({ ...narrationInput, chapterContent: "" });
+      const narration = recordedNarration ?? narrationAround({ ...narrationInput, chapterContent: await deps.chapterContent(video.id) });
       if (!biggest.shot && !narration) {
         await job.skip(SKIP_NO_NARRATION_REASON);
         return "ok";

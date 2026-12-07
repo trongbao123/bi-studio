@@ -56,6 +56,8 @@ Một truy vấn `chapters.content` mỗi video phân tích (đã có join video
 - pipeline/crew/analyst-job.test.ts
 - src/lib/crew/analyst.ts
 - src/lib/crew/analyst.test.ts
+- src/lib/story/editor.ts
+- src/lib/story/paragraphs.ts
 - pipeline/render-liveness.ts
 - pipeline/render-liveness.test.ts
 - src/lib/ai/gemini-video.test.ts
@@ -69,6 +71,7 @@ Một truy vấn `chapters.content` mỗi video phân tích (đã có join video
 - .devkit/failures/ANALYST-LEARN.log
 
 File mới:
+- src/lib/story/paragraphs.ts — cách tách đoạn chương dùng chung với editor; không gộp vào src/lib/story/editor.ts vì file đó kéo runtime AI (gemini), analyst phải thuần
 - .devkit/design/ANALYST-LEARN.md — design brief; không gộp vào docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md vì gate máy đọc đúng đường dẫn này
 - .devkit/edge-cases/ANALYST-LEARN.md — edge case; không gộp vào .devkit/design/ANALYST-LEARN.md vì verify.sh đọc file riêng
 - .devkit/reviews/ANALYST-LEARN.md — review evidence; không gộp vào .devkit/design/ANALYST-LEARN.md vì verify.sh đọc file riêng
