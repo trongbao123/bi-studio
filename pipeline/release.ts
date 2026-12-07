@@ -176,12 +176,20 @@ export async function restoreTts(videoId: number, dir: string): Promise<number> 
 export const PLAN_CACHE_TAR = "plan-cache.tar";
 const TAR_OUTPUT_MAX_BYTES = 67_108_864;
 const TAR_LISTING_MAX_BYTES = 16_777_216;
+const HTTP_NOT_FOUND = 404;
 
 /**
  * File kế hoạch cảnh của video dài: nhãn kế hoạch ảnh (`long-plan.tag`), nhãn nội dung truyện (`content.tag`), cảnh do AI đạo diễn
  * chia và câu thoại mở đầu đã chọn. Tên phẳng, không thư mục con — cũng là bộ lọc khi giải nén.
  */
-const isPlanCacheFile = (f: string) => /^(long-plan\.tag|content\.tag|life-director[\w.-]*\.json|hook-line-[\w.-]*\.json)$/.test(f);
+const isPlanCacheFile = (f: string) => /^(long-plan\.tag|content\.tag|(life-director|hook-line-|long-scenes-)[\w.-]*\.json)$/.test(f);
+
+/** Ảnh/đoạn dựng của kế hoạch cảnh cũ trên release (không gồm `long.mp4` — bản video đã dựng/đăng). */
+const isStalePlanAsset = (name: string) => /^long-(img-\d+\.jpg|seg|shot|group|silent|clip|i2v)/.test(name);
+
+/** Tên các member là FILE THƯỜNG trong kết quả `tar -tv` (dòng bắt đầu bằng "-"); loại symlink/hardlink/thư mục. */
+const regularMembers = (verboseListing: string) =>
+  verboseListing.split(/\r?\n/).filter((line) => line.startsWith("-")).map((line) => line.trim().split(/\s+/).at(-1) ?? "");
 
 /** Đóng `plan-cache.tar` trong `dir` từ các file kế hoạch cảnh đang có; không có file nào thì null. */
 export async function packPlanCache(dir: string): Promise<string | null> {
@@ -195,25 +203,51 @@ export async function packPlanCache(dir: string): Promise<string | null> {
 
 /**
  * Giải `plan-cache.tar` nằm trong `dir` ra chính `dir`. Chỉ lấy file phẳng đúng loại kế hoạch (bỏ đường dẫn tuyệt đối, `..`,
- * thư mục con), không ghi đè file đã có. Trả số file kế hoạch đã chép ra (0 nếu không có tar).
+ * thư mục con, symlink/hardlink) và GHI ĐÈ file đã có: bước khôi phục chỉ chạy khi máy không có ảnh nên file kế hoạch local
+ * còn lại là của lượt khác. Trả số file kế hoạch đã giải (0 nếu không có tar).
  */
 export async function unpackPlanCache(dir: string): Promise<number> {
-  const { readdir } = await import("node:fs/promises");
-  const listing = await run("tar", ["-tf", PLAN_CACHE_TAR], { cwd: dir, maxBuffer: TAR_LISTING_MAX_BYTES }).catch(() => null);
+  const listing = await run("tar", ["-tvf", PLAN_CACHE_TAR], { cwd: dir, maxBuffer: TAR_LISTING_MAX_BYTES }).catch(() => null);
   if (!listing) return 0;
-  const safeMembers = listing.stdout.split(/\r?\n/).filter(isPlanCacheFile);
+  const safeMembers = regularMembers(listing.stdout).filter(isPlanCacheFile);
   if (!safeMembers.length) return 0;
-  const before = new Set(await readdir(dir));
-  // -k: không ghi đè file đã có (bản trong cache Actions mới hơn hoặc bằng).
-  await run("tar", ["-xkf", PLAN_CACHE_TAR, ...safeMembers], { cwd: dir }).catch(() => null);
-  return (await readdir(dir)).filter((f) => !before.has(f)).length;
+  const extracted = await run("tar", ["-xf", PLAN_CACHE_TAR, ...safeMembers], { cwd: dir }).catch(() => null);
+  return extracted ? safeMembers.length : 0;
 }
 
-/** Lưu kế hoạch cảnh lên release: mất cache Actions thì lượt sau vẫn biết ảnh đã vẽ thuộc kế hoạch nào (không xoá oan, không vẽ lại). */
-export async function savePlanCache(videoId: number, releaseId: number | null, dir: string) {
+/**
+ * Xoá khỏi release (và `videos.assets`) ảnh/đoạn dựng của kế hoạch cũ. Lỗi xoá bất kỳ asset nào thì ném: nhãn mới không được lên
+ * release khi release còn ảnh của kế hoạch cũ (lượt sau khôi phục sẽ thấy nhãn khớp và giữ ảnh sai cảnh).
+ */
+async function purgeStalePlanAssets(videoId: number): Promise<void> {
+  const g = gh();
+  if (!g) return;
+  const headers = { Authorization: `Bearer ${g.token}`, Accept: "application/vnd.github+json" };
+  const [v] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
+  const assets = v?.assets ?? {};
+  const stale = Object.entries(assets).filter(([name]) => isStalePlanAsset(name));
+  if (!stale.length) return;
+  await Promise.all(stale.map(async ([name, assetId]) => {
+    const res = await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${assetId}`, { method: "DELETE", headers });
+    if (!res.ok && res.status !== HTTP_NOT_FOUND) throw new Error(`Xoá ${name} khỏi release lỗi: ${res.status}`);
+  }));
+  const remaining = Object.fromEntries(Object.entries(assets).filter(([name]) => !isStalePlanAsset(name)));
+  await db().update(videos).set({ assets: remaining }).where(eq(videos.id, videoId));
+  console.log(`  Kế hoạch cảnh đổi — đã xoá ${stale.length} ảnh/đoạn cũ khỏi release`);
+}
+
+/** Tuỳ chọn của `savePlanCache`: `planChanged` = lượt này vừa đổi kế hoạch thật (ảnh local đã bị xoá để vẽ lại). */
+export type SavePlanCacheOptions = { planChanged: boolean };
+
+/**
+ * Lưu kế hoạch cảnh lên release: mất cache Actions thì lượt sau vẫn biết ảnh đã vẽ thuộc kế hoạch nào (không xoá oan, không vẽ lại).
+ * Kế hoạch vừa đổi thì xoá ảnh của kế hoạch cũ trên release TRƯỚC khi đẩy nhãn mới.
+ */
+export async function savePlanCache(videoId: number, releaseId: number | null, dir: string, { planChanged }: SavePlanCacheOptions) {
   if (!gh() || !releaseId) return;
   const tar = await packPlanCache(dir);
   if (!tar) return;
+  if (planChanged) await purgeStalePlanAssets(videoId);
   await uploadAsset(videoId, releaseId, tar);
   console.log("  Đã lưu kế hoạch cảnh vào release (cache mất vẫn giữ được ảnh đã vẽ)");
 }

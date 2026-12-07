@@ -375,17 +375,20 @@ async function choosePacingVersion(o: PacingChoiceInput): Promise<LifePacingVers
 /**
  * Ảnh video dài đặt tên theo SỐ THỨ TỰ cảnh (`long-img-<i>.jpg`): đổi cách chia cảnh (chia đều ↔ đạo diễn) thì ảnh cũ số i
  * không còn là cảnh i → xoá để vẽ lại cho khớp. Cùng cách chia thì giữ (truyện sửa nhẹ vẫn dùng lại ảnh như chủ kênh chốt).
+ * Trả `true` khi vừa đổi kế hoạch (ảnh local đã bị xoá) — người gọi phải dọn nốt ảnh cũ trên release.
  */
-export async function matchImagesToPlan(dir: string, plan: string, log: (msg: string) => void) {
+export async function matchImagesToPlan(dir: string, plan: string, log: (msg: string) => void): Promise<boolean> {
   const markFile = path.join(dir, "long-plan.tag");
   const previous = await readFile(markFile, "utf8").catch(() => null);
   // Chưa có nhãn = ảnh từ trước khi có nhãn này (luôn là chia đều) → sang đạo diễn cũng phải vẽ lại.
-  if (previous !== plan && (previous !== null || plan !== "split")) {
+  const planChanged = previous !== plan && (previous !== null || plan !== "split");
+  if (planChanged) {
     const stale = (await readdir(dir).catch(() => [] as string[])).filter((f) => /^long-(img-\d+\.jpg|seg|shot|group|silent|clip|i2v)/.test(f) || f === "long.mp4");
     await Promise.all(stale.map((f) => rm(path.join(dir, f), { force: true })));
     log(`Đổi cách chia cảnh (${previous ?? "split"} → ${plan}) — xoá ${stale.length} file ảnh/đoạn cũ để vẽ lại cho khớp cảnh`);
   }
   await writeFile(markFile, plan);
+  return planChanged;
 }
 
 const NORMAL_RENDER_STALE_MS = 1_800_000;
@@ -1812,8 +1815,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
     track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
     const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
-    await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
-    await savePlanCache(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
+    const planChanged = await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
+    await savePlanCache(videoId, releaseId, dir, { planChanged }).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
     track.tick("agent", "long", `${longScenes.length} prompt cảnh video dài${directedPlan ? " (đạo diễn AI)" : ""}`);
     track.model("agent", textProvider().lastModel);
     track.finish("agent");
