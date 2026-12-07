@@ -189,4 +189,18 @@ describe("syncVideoInsightsSnapshot với đường cong giữ chân (VIEW-ENGIN
     await syncVideoInsightsSnapshot();
     expect(retentionWrites()).toHaveLength(0);
   });
+
+  it("saveRetentionCurve ném lỗi ở một video thì vẫn lưu snapshot video đó và đi tiếp các video còn lại", async () => {
+    retentionCurve.mockResolvedValue(CURVE);
+    videoStats.mockResolvedValue(STATS);
+    insertValues.mockImplementation((row: SavedRow) => {
+      if (row.key?.startsWith("yt_retention:")) throw new Error("db đứt");
+    });
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    const result = await syncVideoInsightsSnapshot();
+    insertValues.mockReset();
+    expect(result).toContain("3/3");
+    const last = savedSnapshots.at(-1) as Record<string, unknown>;
+    expect(Object.keys(last)).toEqual(["v-ok", "v-throws", "v-ok-2"]);
+  });
 });

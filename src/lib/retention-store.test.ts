@@ -84,4 +84,12 @@ describe("saveRetentionCurve / readRetentionCurve (VIEW-ENGINE AC-7)", () => {
   it("chưa có bản lưu thì trả null", async () => {
     expect(await readRetentionCurve("chuyen-doi", "chưa-có")).toBeNull();
   });
+
+  it("bản ghi sai hình (thiếu curve / curve không phải mảng / thiếu durationSec) thì trả null, không ném", async () => {
+    for (const value of [{}, { durationSec: 100, at: 1 }, { curve: "x", durationSec: 100, at: 1 }, { curve: [], at: 1 }, "hỏng", 5]) {
+      storedRows.length = 0;
+      storedRows.push({ value });
+      expect(await readRetentionCurve("chuyen-doi", "x")).toBeNull();
+    }
+  });
 });

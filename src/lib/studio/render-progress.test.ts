@@ -37,4 +37,22 @@ describe("renderStage (VIEW-ENGINE AC-9, case 19)", () => {
     const at = new Date("2026-12-07T13:00:00Z");
     expect(renderStage({ progress: { steps: { tts: { state: "run" } } }, updatedAt: at, now: at })).toEqual({ step: "tts", idleMinutes: 0 });
   });
+
+  it("case 26: nhịp tim ghi updatedAt mỗi phút nhưng log cuối của bước run cách 2 giờ → chưa nhích 120 phút", () => {
+    const progress = { steps: { images: { state: "run", log: [{ at: "2026-12-07T11:00:00Z", text: "cũ" }, { at: "2026-12-07T11:05:00Z", text: "ảnh 22 xong" }] } } };
+    const now = new Date("2026-12-07T13:05:00Z");
+    expect(renderStage({ progress, updatedAt: now, now })).toEqual({ step: "images", idleMinutes: 120 });
+  });
+
+  it("case 26: bước run chưa có log thì lùi về updatedAt", () => {
+    const progress = { steps: { images: { state: "run", log: [] } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T13:00:00Z"), now: new Date("2026-12-07T13:07:00Z") }))
+      .toEqual({ step: "images", idleMinutes: 7 });
+  });
+
+  it("case 26: log cuối có thời điểm hỏng thì lùi về updatedAt, không ra NaN", () => {
+    const progress = { steps: { images: { state: "run", log: [{ at: "không phải ngày", text: "x" }] } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T13:00:00Z"), now: new Date("2026-12-07T13:07:00Z") }))
+      .toEqual({ step: "images", idleMinutes: 7 });
+  });
 });

@@ -99,7 +99,8 @@ export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<st
       const durationSec = durationForYoutubeId(durationRows, video.id);
       const curve = await retentionCurve(video.channel, video.id).catch(() => null);
       // Đường cong rỗng/null (thiếu quyền, video quá mới) không được ghi đè bản đã lưu của lượt trước.
-      if (curve?.length && durationSec) await saveRetentionCurve(video.channel, video.id, { curve, durationSec, at });
+      // Lỗi ghi đường cong của MỘT video không được chặn snapshot video đó lẫn các video sau (giống `.catch` của retentionCurve/videoStats).
+      if (curve?.length && durationSec) await saveRetentionCurve(video.channel, video.id, { curve, durationSec, at }).catch(() => {});
       const stats = CTR_SOURCE_CHANNELS.has(video.channel) ? await videoStats(video.channel, video.id, CTR_WINDOW_DAYS).catch(() => null) : null;
       if (!curve?.length && !stats) continue;
       snapshot[video.id] = {

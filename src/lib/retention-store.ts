@@ -33,8 +33,14 @@ export async function saveRetentionCurve(channel: string, youtubeId: string, rec
   await db().insert(appSettings).values({ key, value: record }).onConflictDoUpdate({ target: appSettings.key, set: { value: record, updatedAt: new Date() } });
 }
 
-/** Đường cong đã lưu của video, hoặc `null` khi chưa từng lưu. */
+function isRetentionRecord(value: unknown): value is RetentionRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const { curve, durationSec } = value as Partial<RetentionRecord>;
+  return Array.isArray(curve) && curve.length > 0 && typeof durationSec === "number" && durationSec > 0;
+}
+
+/** Đường cong đã lưu của video, hoặc `null` khi chưa lưu hay bản ghi sai hình (dữ liệu cũ/ghi tay). */
 export async function readRetentionCurve(channel: string, youtubeId: string): Promise<RetentionRecord | null> {
   const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, retentionKey(channel, youtubeId)));
-  return (row?.value as RetentionRecord | undefined) ?? null;
+  return isRetentionRecord(row?.value) ? row.value : null;
 }
