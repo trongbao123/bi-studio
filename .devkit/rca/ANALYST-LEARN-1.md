@@ -1,6 +1,6 @@
 # RCA ANALYST-LEARN-1
 
-- failure: fix:7baca1a
+- failure: fix:7af1a09
 - investigator: self
 <!-- lần fail: fix-commit @ 6b2d96395f — fix(render-liveness): so updated_at ở độ chính xác mili giây để nhánh run đã kết thúc khớp cột có micro giây. Lần vá thứ 2 cho cùng lỗi: investigator phải là dk-debugger. -->
 
