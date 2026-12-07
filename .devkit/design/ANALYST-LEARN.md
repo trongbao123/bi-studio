@@ -15,7 +15,7 @@ behavior HIỆN CÓ giữ nguyên: ngưỡng 0,15 (`:81`), 4 cửa ra quy tắc 
 
 - AC-1: Given điểm rơi ≥ 0,15 và có shot director nhưng KHÔNG có EDL, When analyst phân tích, Then prompt có lời đọc tại thời điểm rơi lấy từ shot director.
 - AC-2: Given không có cả EDL lẫn shot director, When analyst phân tích, Then lấy đoạn lời đọc ước lượng từ `chapters.content` theo tỉ lệ thời điểm/thời lượng (±1 đoạn), ghi rõ "ước lượng theo tỉ lệ" trong prompt và output.
-- AC-3: Given không có nguồn lời đọc nào, When analyst kết thúc, Then KHÔNG ghi `done` "chưa đủ bằng chứng" mà ghi trạng thái để lượt sau xét lại (không bị `defaultAnalyzedVideoIds` loại vĩnh viễn).
+- AC-3: Given không có nguồn lời đọc nào, When analyst kết thúc, Then KHÔNG ghi `done` "chưa đủ bằng chứng" mà ghi `done` MỘT lần với summary riêng "Không có nội dung gốc để phân tích" và output `narrationSource: null` (quyết định 8/12 sau live test DB: 5 video cũ có `chapters.content` chỉ là 30 ký tự giữ chỗ, video đã đăng không bao giờ có thêm nguồn nên skip sẽ lặp mãi mỗi lượt daily; chọn `done` vì `defaultAnalyzedVideoIds` chỉ đếm `done`, `isAnalysisSettled` coi là xong).
 - AC-4: Given video đã bị ghi `done` "chưa đủ bằng chứng" trước bản sửa VÀ có điểm rơi ≥ 0,15, When daily chạy, Then video được phân tích lại một lần với nguồn lời đọc mới.
 - AC-5: Summary phân biệt "dưới ngưỡng" với "AI không đề xuất".
 - AC-6 (minor đợt 1): `pipeline/render-liveness.ts:67` so `updated_at` với mốc quét ở độ chính xác mili giây — không được hỏng khi `updated_at` có micro giây.
@@ -86,6 +86,6 @@ Non-goals: đổi ngưỡng 0,15; đổi prompt để ép AI ra quy tắc; nâng
 
 invariant: không quy tắc nào sinh ra từ dữ liệu ước lượng mà không ghi rõ nguồn; video thiếu dữ liệu không bị đóng vĩnh viễn; không phân tích lại vô hạn (AC-4 đúng một lần).
 trust boundary: lời đọc từ DB của chính hệ thống đưa vào prompt — giới hạn độ dài đoạn trích (hằng có tên) để không phình prompt.
-failure mode: không có chapter content → AC-3; content rỗng/quá ngắn → coi như không có nguồn; video không có thời lượng → không ước lượng.
+failure mode: không có chapter content (kể cả chuỗi giữ chỗ 30 ký tự) → AC-3 kết thúc một lần; content rỗng/quá ngắn → coi như không có nguồn; video không có thời lượng → không ước lượng.
 test strategy: `narrationAround` bảng biên (giây 0, giữa, cuối, vượt thời lượng; content 1 đoạn/nhiều đoạn; có/không director); analyst-job: thiếu EDL có director → prompt có lời kể (đỏ trước sửa); không nguồn → không `done`; video done cũ được xét lại đúng một lần; liveness micro giây; gemini test với `MATON_AGY_BIN` đặt sẵn.
 UX/vận hành: summary tiếng Việt phân biệt 3 trường hợp; output ghi `narrationSource`.

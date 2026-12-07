@@ -19,11 +19,12 @@
 | 3 | Có EDL đủ shot | Nguồn `edl`, giữ hành vi cũ | state | P1 | analyst.test |
 | 4 | Không EDL, có shot director | Nguồn `director`, prompt có lời kể | state | P1 | analyst-job.test |
 | 5 | Không EDL, không director, có content | Nguồn `estimated`, prompt ghi 'ước lượng theo tỉ lệ', evidence ghi nguồn | state | P1 | analyst-job.test |
-| 6 | Không nguồn nào (content < 100 ký tự hoặc thời lượng 0) | skip lý do riêng, không `done` | null | P1 | analyst-job.test |
+| 6 | Không nguồn nào (content < 100 ký tự hoặc thời lượng 0) | `done` một lần, summary "Không có nội dung gốc", `narrationSource: null` | null | P1 | analyst-job.test |
 | 7 | Video done cũ 'chưa đủ bằng chứng', điểm rơi 0,19 | Được xét lại đúng MỘT lần (lượt mới ghi narrationSource) | state | P1 | analyst.test / analyst-job.test |
 | 8 | Điểm rơi 0,10 (dưới ngưỡng) | Summary 'dưới ngưỡng', khác 'AI không đề xuất' | output | P2 | analyst-job.test |
 | 9 | updated_at có micro giây, mốc quét cùng mili giây | Nhánh run-đã-kết-thúc vẫn khớp | precision | P1 | render-liveness.test |
 | 10 | Máy có MATON_AGY_BIN đặt sẵn | gemini-video.test xanh | environment | P2 | gemini-video.test |
+| 11 | Content giữ chỗ 30 ký tự ("(Đã làm ở DB cũ — xem YouTube)"), video đã đăng | Kết thúc một lần (`done`), lượt sau không gọi lại `retentionCurve` | state | P1 | analyst-job.test / analyst.test |
 
 <!-- P1 = sai là hỏng data/security/tiền · P2 = bug thấy được · P3 = hiếm, ghi nhận không ép test.
      Mỗi case phải viết được thành test NGAY: "items=[] → 200 với total=0" đạt; "cần handle null" KHÔNG đạt. -->

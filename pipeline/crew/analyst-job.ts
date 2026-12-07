@@ -115,7 +115,7 @@ async function retentionSamples(channel: ChannelId, rows: AnalystVideoRow[], dep
 
 /** Nhãn gắn vào lời đọc ước lượng — AI phải biết đoạn này chỉ là suy theo tỉ lệ, có thể lệch ±1 đoạn. */
 const ESTIMATED_NARRATION_LABEL = "lời đọc ước lượng theo tỉ lệ thời điểm/thời lượng, có thể lệch ±1 đoạn";
-const SKIP_NO_NARRATION_REASON = "Chưa có lời đọc nào tại điểm rơi (không EDL, không shot director, không nội dung chương để ước lượng) — thử lại lượt sau.";
+const SUMMARY_NO_SOURCE_MATERIAL = "Không có nội dung gốc để phân tích (không EDL, không shot director, không nội dung chương — vd truyện làm ở DB cũ)";
 const SUMMARY_BELOW_THRESHOLD = "dưới ngưỡng bằng chứng, không đề xuất quy tắc";
 const SUMMARY_AI_DECLINED = "AI không đề xuất quy tắc mới";
 
@@ -216,7 +216,8 @@ async function analyzeVideo(channel: ChannelId, video: AnalystVideoRow, deps: An
       const recordedNarration = narrationAround({ ...narrationInput, chapterContent: "" });
       const narration = recordedNarration ?? narrationAround({ ...narrationInput, chapterContent: await deps.chapterContent(video.id) });
       if (!biggest.shot && !narration) {
-        await job.skip(SKIP_NO_NARRATION_REASON);
+        // Video đã đăng không bao giờ có thêm EDL/director/nội dung → trạng thái vĩnh viễn: `done` một lần, `narrationSource: null` để `isAnalysisSettled` coi là xong.
+        await job.done({ summary: `${drops.length} điểm rơi — ${SUMMARY_NO_SOURCE_MATERIAL}`, output: { youtubeId: video.youtubeVideoId, channel, narrationSource: null, drops: outputDrops } });
         return "ok";
       }
       await recordStrongDrop({ channel, video, strongest: { drop: biggest.drop, shot: biggest.shot, narration }, outputDrops, job, deps });
