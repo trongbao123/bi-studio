@@ -92,12 +92,27 @@ Kernel ACE-Step: một kernel/lượt daily, tối đa 6 bài/lượt (mood thi�
 - .devkit/red/MUSIC-AI.log
 - .devkit/red/MUSIC-AI-F1.log
 - .devkit/rca/MUSIC-AI-1.md
+- .devkit/rca/MUSIC-AI-2.md
+- .devkit/rca/MUSIC-AI-3.md
+- .devkit/rca/MUSIC-AI-4.md
+- .devkit/red/MUSIC-AI-F2.log
+- .devkit/red/MUSIC-AI-F3.log
+- .devkit/red/MUSIC-AI-F4.log
+- .devkit/red/MUSIC-AI-F5.log
+- src/lib/ai/gemini-video.test.ts
 - .devkit/failures/MUSIC-AI.log
 - .devkit/metrics/events.jsonl
 
 File mới:
 - .devkit/red/MUSIC-AI-F1.log — red log test hồi quy lỗi build trang Nhạc AI; không gộp vào .devkit/red/MUSIC-AI.log vì rca.py đòi một log riêng mỗi lần sửa
 - .devkit/rca/MUSIC-AI-1.md — RCA lỗi build /studio/music (thiếu connection trước khi đọc DB); không gộp vào .devkit/design/MUSIC-AI.md vì rca.py kiểm đúng đường dẫn này
+- .devkit/rca/MUSIC-AI-2.md — RCA mẻ nhạc quá lớn (trần 6 bài, lấy phần đã sinh); không gộp vào .devkit/rca/MUSIC-AI-1.md vì rca.py đòi một RCA riêng mỗi lần sửa
+- .devkit/rca/MUSIC-AI-3.md — RCA dựng tay mất nhạc AI; không gộp vào .devkit/rca/MUSIC-AI-2.md vì gốc ở file khác
+- .devkit/rca/MUSIC-AI-4.md — RCA nhận diện bài AI theo thư mục làm việc; không gộp vào .devkit/rca/MUSIC-AI-3.md vì gốc ở file khác
+- .devkit/red/MUSIC-AI-F2.log — red log tiền điều kiện cô lập Antigravity của test QC; không gộp vào .devkit/red/MUSIC-AI-F1.log vì rca.py đòi một log riêng mỗi lần sửa
+- .devkit/red/MUSIC-AI-F3.log — red log test nhận bài AI theo tên file; không gộp vào .devkit/red/MUSIC-AI-F2.log vì rca.py đòi một log riêng mỗi lần sửa
+- .devkit/red/MUSIC-AI-F4.log — red log test dựng tay giữ bài AI; không gộp vào .devkit/red/MUSIC-AI-F3.log vì rca.py đòi một log riêng mỗi lần sửa
+- .devkit/red/MUSIC-AI-F5.log — red log test mẻ nhạc nhỏ và kết quả một phần; không gộp vào .devkit/red/MUSIC-AI-F4.log vì rca.py đòi một log riêng mỗi lần sửa
 - .devkit/failures/MUSIC-AI.log — nhật ký verify đỏ; không gộp vào .devkit/rca/MUSIC-AI-1.md vì verify.sh tự ghi đúng đường dẫn này
 - .devkit/metrics/events.jsonl — bằng chứng đã giao dk-debugger (chép nguyên văn từ repo chính); không gộp vào .devkit/rca/MUSIC-AI-1.md vì rca.py đọc đúng đường dẫn này
 - src/lib/music-library.ts — lưu/đọc/duyệt bài nhạc AI và chọn mood cần sinh; không gộp vào pipeline/sfx-library.ts vì Studio (Vercel) phải import được mà không kéo ffmpeg/Kaggle
