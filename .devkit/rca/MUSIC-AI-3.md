@@ -22,6 +22,8 @@ Gốc: pipeline/manual-history-render.ts:75
 
 ## Impact
 
+Sweep: `git diff --name-only main` rồi `grep -rn` import/gọi symbol đã sửa — kernel Python mới thêm tên chung (`main`, `log`, `run`) kéo hơn 130 file vào danh sách tự động, nhưng chỉ các dòng liệt kê bên dưới thật sự import/gọi file đã sửa; phần còn lại chỉ khớp chữ.
+
 - pipeline/daily.ts: ok — không gọi các hàm dựng tay
 - pipeline/history-revision.ts: ok — đã nhận `aiTracksByMood` tuỳ chọn từ lượt trước, chỉ cần nơi gọi truyền
 - pipeline/history-script.ts: ok — chỉ đọc `musicFiles` đã lưu; nay nhận diện bài AI theo tên file nên khớp (fix F3)

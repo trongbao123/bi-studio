@@ -22,6 +22,8 @@ Gốc: pipeline/music-generate.ts:173
 
 ## Impact
 
+Sweep: `git diff --name-only main` rồi `grep -rn` import/gọi symbol đã sửa — kernel Python mới thêm tên chung (`main`, `log`, `run`) kéo hơn 130 file vào danh sách tự động, nhưng chỉ các dòng liệt kê bên dưới thật sự import/gọi file đã sửa; phần còn lại chỉ khớp chữ.
+
 - pipeline/daily.ts: ok — chỉ gọi `warmMusicLibrary()` không đối số, chữ ký không đổi
 
 ## Cùng lớp lỗi

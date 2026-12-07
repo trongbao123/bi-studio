@@ -22,6 +22,8 @@ Gốc: pipeline/music-tracks.ts:16
 
 ## Impact
 
+Sweep: `git diff --name-only main` rồi `grep -rn` import/gọi symbol đã sửa — kernel Python mới thêm tên chung (`main`, `log`, `run`) kéo hơn 130 file vào danh sách tự động, nhưng chỉ các dòng liệt kê bên dưới thật sự import/gọi file đã sửa; phần còn lại chỉ khớp chữ.
+
 - pipeline/daily.ts: ok — không dùng `isAiMusicFile`
 - pipeline/history-audio.ts: ok — chỉ nhận bảng bài, không nhận diện bài AI
 - pipeline/history-render.ts: ok — chỉ truyền bảng từ `approvedTracksByMood`, chữ ký không đổi

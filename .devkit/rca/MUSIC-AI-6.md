@@ -22,6 +22,8 @@ Gốc: src/lib/music-library.ts:63
 
 ## Impact
 
+Sweep: `git diff --name-only main` rồi `grep -rn` import/gọi symbol đã sửa — kernel Python mới thêm tên chung (`main`, `log`, `run`) kéo hơn 130 file vào danh sách tự động, nhưng chỉ các dòng liệt kê bên dưới thật sự import/gọi file đã sửa; phần còn lại chỉ khớp chữ.
+
 - pipeline/music-generate.ts: ok — chỉ dùng `readMusicLibrary`, `moodsNeedingTracks`, `addPendingTracks`, không gọi `isPlayableMusicUrl`
 - pipeline/music-tracks.ts: ok — tự kiểm `typeof track.url` ở `cachedTrackFile`, không dùng hàm đã sửa
 - pipeline/daily.ts: ok — chỉ gọi `warmMusicLibrary()`, không dùng `isPlayableMusicUrl`
