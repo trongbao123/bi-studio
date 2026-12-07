@@ -27,7 +27,7 @@
 | 10 | Hàng đợi 4 video | Dispatch đúng 3, video thứ 4 giữ `queued` | boundary | P2 | render-dispatch.test |
 | 11 | Dispatch trả 403 (thiếu actions:write) | `renderVideo` chạy tại chỗ cho đúng video đó | external/failure | P1 | render-dispatch.test |
 | 12 | Studio đang tạm ngưng AI | Không dispatch, trả `false` | state | P2 | render-dispatch.test |
-| 13 | Lượt 3, cảnh dựng tăng 300→400 | Không `failed`, attempt giữ 2 | boundary | P1 | life-budget.test |
+| 13 | Lượt 3, cảnh dựng tăng 300→400 | Không `failed`, attempt về 1 (đếm lượt LIÊN TIẾP không tiến bộ) | boundary | P1 | life-budget.test |
 | 14 | Lượt 3, cảnh dựng 300→300 | `giveUp` = true | boundary | P1 | life-budget.test |
 | 15 | `LIFE_RENDER_BUDGET_MINUTES` = 'abc' / '' / '-5' | Dùng mặc định 230 | invalid input | P2 | life-budget.test |
 | 16 | Hai bản ghi cùng id YouTube: null và 4654 | Thời lượng = 4654 | null/duplicate | P1 | retention-store.test |
