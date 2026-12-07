@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ffmpeg, ffmpegLog } from "./ffmpeg";
+import { queueTimeoutMinutes } from "./kaggle";
 import { masterMusicTrack, musicTrackPasses, warmMusicLibrary } from "./music-generate";
 import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 
@@ -328,6 +329,25 @@ describe("warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3)", ()
     });
     await warmMusicLibrary();
     expect(recorded().map(({ id }) => id).sort()).toEqual([jobs.items[0].key, jobs.items[2].key].sort());
+  }, 120_000);
+
+  it("MINOR 2: hạn chờ phía TS = giới hạn hàng chờ Kaggle + hạn cứng của kernel, không thôi chờ trước khi kernel xong", async () => {
+    const before = Date.now();
+    await warmMusicLibrary().catch(() => undefined);
+    const { deadline } = mocks.waitKernel.mock.calls[0][2] as { deadline: number };
+    const kernelHardLimitMs = 40 * 60_000;
+    expect(deadline - before).toBeGreaterThanOrEqual(queueTimeoutMinutes() * 60_000 + kernelHardLimitMs);
+    expect(mocks.pushKernel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ timeoutMinutes: 40 }));
+  }, 120_000);
+
+  it("ghi giờ GPU lỗi (DB) không làm mất bài kernel đã sinh", async () => {
+    mocks.recordGpuUsage.mockRejectedValue(new Error("Thiếu DATABASE_URL"));
+    mocks.kernelOutput.mockImplementation(async () => ({
+      log: "",
+      files: jobs.items.slice(0, 1).map(({ key }) => ({ fileName: `music-${key}.wav`, url: `https://kaggle.test/music-${key}.wav` })),
+    }));
+    await warmMusicLibrary();
+    expect(recorded()).toHaveLength(1);
   }, 120_000);
 
   it("quá hạn và không lấy được output thì không ghi gì, không ném", async () => {
