@@ -1,6 +1,6 @@
 # RCA VIEW-ENGINE-2-1
 
-- failure: fix:56b96fb
+- failure: fix:9d7a895
 - investigator: self
 
 ## Triệu chứng
