@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { channelName } from "@/lib/channel-filter";
-import { MUSIC_MOODS, MUSIC_TRACK_CAPS, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
+import { isPlayableMusicUrl, MUSIC_MOODS, MUSIC_TRACK_CAPS, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
 import { DecideForm } from "./decide-form";
 
 export const metadata: Metadata = { title: "Nhạc AI" };
@@ -14,12 +14,31 @@ const TILE = "rounded-lg border border-white/10 bg-black/25 p-3";
 
 type ChannelLibrary = { channel: string; tracks: MusicTrack[] };
 
-function TrackPlayer({ track }: { track: MusicTrack }) {
+type PlayerProps = { track: MusicTrack; label: string };
+
+function TrackPlayer({ track, label }: PlayerProps) {
   return (
     <div className="space-y-1.5">
-      <audio controls preload="none" src={track.url} className="w-full" />
+      {isPlayableMusicUrl(track.url)
+        ? <audio controls preload="none" src={track.url} aria-label={label} className="w-full" />
+        : <p className="text-sm text-amber-300">Không nghe thử được — đường dẫn bài nhạc không hợp lệ.</p>}
       <p className="text-xs text-muted">{Math.round(track.durationSec)} giây · {track.lufs.toFixed(1)} LUFS</p>
     </div>
+  );
+}
+
+type TrackListProps = { channel: string; mood: string; tracks: MusicTrack[]; mode: "pending" | "approved" };
+
+function TrackList({ channel, mood, tracks, mode }: TrackListProps) {
+  return (
+    <ul className="space-y-3">
+      {tracks.map((track, index) => (
+        <li key={track.id} className="space-y-2">
+          <TrackPlayer track={track} label={`${channelName(channel)} · ${MOOD_LABELS[mood] ?? mood} · bài ${index + 1}`} />
+          <DecideForm channel={channel} id={track.id} mode={mode} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -32,22 +51,11 @@ function MoodSection({ channel, mood, tracks }: { channel: string; mood: string;
         <span>{MOOD_LABELS[mood] ?? mood}</span>
         <span className="text-xs text-muted">{approved.length}/{MUSIC_TRACK_CAPS.approved} đã duyệt</span>
       </h3>
-      {pending.length > 0 && (
-        <ul className="space-y-3">
-          {pending.map((track) => (
-            <li key={track.id} className="space-y-2">
-              <TrackPlayer track={track} />
-              <DecideForm channel={channel} id={track.id} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {pending.length > 0 && <TrackList channel={channel} mood={mood} tracks={pending} mode="pending" />}
       {approved.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer text-muted">Đã duyệt ({approved.length})</summary>
-          <ul className="mt-2 space-y-3">
-            {approved.map((track) => <li key={track.id}><TrackPlayer track={track} /></li>)}
-          </ul>
+          <div className="mt-2"><TrackList channel={channel} mood={mood} tracks={approved} mode="approved" /></div>
         </details>
       )}
     </section>

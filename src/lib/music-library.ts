@@ -56,6 +56,14 @@ export const MUSIC_PROMPTS: Record<string, Record<string, string>> = {
   },
 };
 
+/** Asset nhạc nằm trên Release GitHub; trang Studio chỉ phát URL có tiền tố này (dữ liệu DB không được tự nhúng nguồn lạ vào `<audio>`). */
+const PLAYABLE_URL_PREFIX = "https://github.com/";
+
+/** URL bài nhạc có an toàn để đưa vào trình nghe không. */
+export function isPlayableMusicUrl(url: string): boolean {
+  return url.startsWith(PLAYABLE_URL_PREFIX);
+}
+
 /** Khoá `app_settings` của thư viện nhạc một kênh: `music_library:<kênh>`. */
 export function musicLibraryKey(channel: string): string {
   return `music_library:${channel}`;
