@@ -55,4 +55,20 @@ describe("renderStage (VIEW-ENGINE AC-9, case 19)", () => {
     expect(renderStage({ progress, updatedAt: new Date("2026-12-07T13:00:00Z"), now: new Date("2026-12-07T13:07:00Z") }))
       .toEqual({ step: "images", idleMinutes: 7 });
   });
+
+  it("case 27: tick không chữ 1 phút trước, log cuối 3 giờ trước → chưa nhích 1 phút", () => {
+    const progress = { steps: { images: { state: "run", tickAt: "2026-12-07T15:59:00Z", log: [{ at: "2026-12-07T13:00:00Z", text: "Bắt đầu" }] } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T16:00:00Z"), now: new Date("2026-12-07T16:00:00Z") }))
+      .toEqual({ step: "images", idleMinutes: 1 });
+  });
+
+  it("case 27: log cuối mới hơn tick thì lấy log", () => {
+    const progress = { steps: { images: { state: "run", tickAt: "2026-12-07T13:00:00Z", log: [{ at: "2026-12-07T15:50:00Z", text: "x" }] } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T16:00:00Z"), now: new Date("2026-12-07T16:00:00Z") })?.idleMinutes).toBe(10);
+  });
+
+  it("case 27: tickAt hỏng thì bỏ qua, progress cũ không có tickAt vẫn chạy", () => {
+    const progress = { steps: { images: { state: "run", tickAt: "hỏng", log: [{ at: "2026-12-07T15:50:00Z", text: "x" }] } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T16:00:00Z"), now: new Date("2026-12-07T16:00:00Z") })?.idleMinutes).toBe(10);
+  });
 });

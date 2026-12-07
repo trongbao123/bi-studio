@@ -88,6 +88,7 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - pipeline/video-meta.ts
 - pipeline/progress.ts
 - pipeline/progress.test.ts
+- src/lib/flow/progress.ts
 - .github/workflows/daily.yml
 - .github/workflows/render.yml
 - src/lib/ai/codex-lease-retry.test.ts
@@ -115,6 +116,7 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 
 <!-- File THÊM MỚI trong branch phải khai ở đây (verify.sh đối chiếu git): 1 dòng/file hoặc glob, đủ 2 phần sau dấu —. -->
 File mới:
+- pipeline/progress.test.ts — kiểm Tracker ghi mốc tickAt cả khi tick không kèm chữ (edge case 27); không gộp vào src/lib/studio/render-progress.test.ts vì Tracker nằm ở pipeline/progress.ts
 - .devkit/rca/VIEW-ENGINE-2.md — RCA lần verify đỏ F4 (shell.test chập chờn theo tải, có từ trước); không gộp vào .devkit/rca/VIEW-ENGINE-1.md vì new-rca.sh/rca.py đánh số một file cho mỗi lần fail
 - pipeline/video-meta.ts — dựng SQL vá/xoá khoá trong cột jsonb `videos.meta` mà không đọc-rồi-ghi-đè; không gộp vào pipeline/render-dispatch.ts vì cả render.ts lẫn render-dispatch.ts đều dùng, không thuộc riêng việc dispatch
 - pipeline/render-liveness.test.ts — kiểm ân hạn 5 phút khi run cũ kết thúc nhưng nhịp tim còn mới (cửa sổ claim lại video); không gộp vào pipeline/daily.test.ts vì code tương ứng đã tách sang render-liveness.ts

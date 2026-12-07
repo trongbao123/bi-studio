@@ -7,6 +7,8 @@ export type StepProgress = {
   state: StepState;
   startedAt?: string;
   finishedAt?: string;
+  /** Lần `tick` gần nhất (ISO) — tick không chữ không ghi log nên cần mốc riêng để biết bước còn nhích. Progress cũ không có trường này. */
+  tickAt?: string;
   long?: Part;
   short?: Part;
   model?: string;

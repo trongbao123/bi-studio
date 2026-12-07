@@ -62,8 +62,11 @@ export class Tracker {
   }
 
   tick(id: NodeId, which: "long" | "short", text?: string) {
-    const part = this.step(id)[which];
+    const step = this.step(id);
+    const part = step[which];
     if (part) part.done = Math.min(part.done + 1, part.total);
+    // Mốc riêng thay cho dòng log: tick ảnh dày mà ghi log sẽ đẩy mất log thật (LOG_KEEP).
+    step.tickAt = new Date().toISOString();
     if (text) this.log(id, text);
     else this.schedule();
   }

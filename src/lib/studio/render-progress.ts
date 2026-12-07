@@ -1,4 +1,4 @@
-import { normalizeProgress } from "@/lib/flow/progress";
+import { normalizeProgress, type StepProgress } from "@/lib/flow/progress";
 
 const MS_PER_MINUTE = 60_000;
 /** Pipeline ghi tiến độ ~2 giây/lần nên quá ngần này phút không nhích là nghi kẹt — dải "đang dựng" tô giọng cảnh báo. */
@@ -10,12 +10,13 @@ export type RenderStage = { step: string; idleMinutes: number };
 type RenderStageInput = { progress: unknown; updatedAt: Date; now: Date };
 
 /**
- * Mốc "lần nhích cuối" của một bước: dòng log cuối. KHÔNG dùng `updatedAt` làm mốc chính vì nhịp tim của render
- * ghi lại `updatedAt` mỗi phút — bước treo 2 giờ vẫn hiện 0 phút. Chưa có log (hoặc `at` hỏng) thì mới lùi về `updatedAt`.
+ * Mốc "lần nhích cuối" của một bước: thời điểm MỚI NHẤT giữa dòng log cuối và lần `tick` cuối (tick không chữ
+ * không ghi log nên log cuối có thể cũ hàng giờ dù ảnh vẫn ra đều). KHÔNG dùng `updatedAt` làm mốc chính vì nhịp tim
+ * ghi lại nó mỗi phút. Không có mốc hợp lệ nào thì mới lùi về `updatedAt`.
  */
-function lastMovementAt(log: { at: string }[], updatedAt: Date): number {
-  const lastLogAt = Date.parse(log.at(-1)?.at ?? "");
-  return Number.isNaN(lastLogAt) ? updatedAt.getTime() : lastLogAt;
+function lastMovementAt(step: Pick<StepProgress, "log" | "tickAt">, updatedAt: Date): number {
+  const moments = [step.log.at(-1)?.at, step.tickAt].map((text) => Date.parse(text ?? "")).filter((time) => !Number.isNaN(time));
+  return moments.length ? Math.max(...moments) : updatedAt.getTime();
 }
 
 /**
@@ -26,6 +27,6 @@ export function renderStage({ progress, updatedAt, now }: RenderStageInput): Ren
   const running = Object.entries(normalizeProgress(progress).steps).find(([, step]) => step?.state === "run");
   if (!running) return null;
   const [step, stepProgress] = running;
-  const idleMinutes = Math.max(0, Math.floor((now.getTime() - lastMovementAt(stepProgress!.log, updatedAt)) / MS_PER_MINUTE));
+  const idleMinutes = Math.max(0, Math.floor((now.getTime() - lastMovementAt(stepProgress!, updatedAt)) / MS_PER_MINUTE));
   return { step, idleMinutes };
 }
