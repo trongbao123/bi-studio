@@ -9,10 +9,12 @@ const mocks = vi.hoisted(() => ({
   decideMusicTrack: vi.fn(),
   readMusicLibrary: vi.fn(),
   revalidatePath: vi.fn(),
+  connection: vi.fn(async () => {}),
 }));
 
 vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: mocks.authorized }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath, updateTag: vi.fn() }));
+vi.mock("next/server", () => ({ connection: mocks.connection }));
 vi.mock("@/lib/music-library", async (load) => ({
   ...(await load<typeof import("@/lib/music-library")>()),
   decideMusicTrack: mocks.decideMusicTrack,
@@ -95,6 +97,16 @@ describe("decideMusicTrackAction (AC-4; case 13, 14)", () => {
 });
 
 describe("trang /studio/music (AC-4)", () => {
+  // RCA MUSIC-AI-1: cacheComponents prerender mọi route lúc build — đọc DB trước connection() làm `next build` chết khi thiếu DATABASE_URL.
+  it("chờ request (connection) TRƯỚC khi đọc thư viện nhạc từ DB", async () => {
+    mocks.readMusicLibrary.mockResolvedValue([]);
+    mocks.connection.mockClear();
+    mocks.readMusicLibrary.mockClear();
+    await MusicLibraryPage();
+    expect(mocks.connection).toHaveBeenCalled();
+    expect(mocks.connection.mock.invocationCallOrder[0]).toBeLessThan(mocks.readMusicLibrary.mock.invocationCallOrder[0]);
+  });
+
   it("chưa có bài nào → hiện đúng câu trạng thái rỗng", async () => {
     const html = renderToStaticMarkup(await MusicLibraryPage());
     expect(html).toContain(EMPTY_SENTENCE);
