@@ -6,7 +6,7 @@ on:
         description: "ID video cần render"
         required: true
 permissions:
-  actions: read
+  actions: write # lịch sử dựng nhiều lượt tự gọi lượt kế (history-dispatch) — read thì 403
   contents: write
 concurrency:
   group: render-${{ inputs.video_id }}
