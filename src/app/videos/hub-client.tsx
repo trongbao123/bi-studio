@@ -1,0 +1,235 @@
+"use client";
+
+import { CheckCheck, Loader2, RotateCcw, Send, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
+import type { ActionState } from "@/app/actions";
+import { rerenderAction, retryPublishAction } from "@/app/actions";
+import { approveVideo, returnVideo } from "@/app/studio/actions";
+
+type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[]) => void };
+
+const SelectionContext = createContext<Selection | null>(null);
+
+function useSelection() {
+  const selection = useContext(SelectionContext);
+  if (!selection) throw new Error("Thiếu VideoHub bao ngoài.");
+  return selection;
+}
+
+/** Ô nhập đang có focus → phím tắt không được nuốt chữ người dùng gõ. */
+function isTyping(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  return Boolean(el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)));
+}
+
+/** Bấm nút panel theo `data-hotkey` — phím tắt và chuột đi chung một đường, không viết thao tác thứ hai. */
+function pressHotkeyButton(key: string) {
+  const button = document.querySelector<HTMLButtonElement>(`[data-hotkey="${key}"]:not(:disabled)`);
+  button?.click();
+  return Boolean(button);
+}
+
+/**
+ * Vỏ client của trang Video: giữ tập video đang chọn (bulk) và phím tắt J/K (lên/xuống), X (chọn),
+ * A (duyệt), R (trả về), Enter (mở tiến trình), Esc (bỏ chọn). Danh sách vẫn render ở server.
+ * `filterQuery`: query string bộ lọc hiện tại (không có `v`) — để J/K đổi video mà giữ bộ lọc.
+ */
+export function VideoHub({ order, active, filterQuery, children }: { order: number[]; active: number | null; filterQuery: string; children: React.ReactNode }) {
+  const [picked, setIds] = useState<Set<number>>(new Set());
+  const router = useRouter();
+  // Chỉ tính những video còn trên trang (đổi tab/trang) để thanh bulk không đếm sai.
+  const ids = useMemo(() => new Set(order.filter((id) => picked.has(id))), [order, picked]);
+
+  const open = useCallback((id: number) => {
+    const params = new URLSearchParams(filterQuery);
+    params.set("v", String(id));
+    router.replace(`/videos?${params.toString()}`, { scroll: false });
+  }, [filterQuery, router]);
+  const toggle = useCallback((id: number) => setIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  }), []);
+  const clear = useCallback(() => setIds(new Set()), []);
+  const selectMany = useCallback((many: number[]) => setIds(new Set(many)), []);
+  const selection = useMemo(() => ({ ids, toggle, clear, selectMany }), [ids, toggle, clear, selectMany]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      const index = active === null ? -1 : order.indexOf(active);
+      const key = event.key.toLowerCase();
+      if ((key === "j" || key === "arrowdown") && order.length) {
+        event.preventDefault();
+        open(order[Math.min(order.length - 1, index + 1)]);
+      } else if ((key === "k" || key === "arrowup") && order.length) {
+        event.preventDefault();
+        open(order[Math.max(0, index - 1)]);
+      } else if (key === "x" && active !== null) {
+        event.preventDefault();
+        toggle(active);
+      } else if (key === "a" || key === "r") {
+        if (pressHotkeyButton(key === "a" ? "approve" : "return")) event.preventDefault();
+      } else if (key === "enter" && active !== null) {
+        event.preventDefault();
+        router.push(`/videos/${active}`);
+      } else if (key === "escape" && ids.size) {
+        clear();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, order, open, toggle, clear, ids.size, router]);
+
+  // Dòng đang mở luôn nằm trong khung nhìn khi đi bằng J/K.
+  useEffect(() => {
+    if (active === null) return;
+    document.querySelector(`[data-video-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  return <SelectionContext.Provider value={selection}>{children}<BulkBar /></SelectionContext.Provider>;
+}
+
+/** Ô chọn của một dòng/thẻ. */
+export function RowCheck({ id, label }: { id: number; label: string }) {
+  const { ids, toggle } = useSelection();
+  return (
+    <input type="checkbox" checked={ids.has(id)} onChange={() => toggle(id)} aria-label={`Chọn ${label}`}
+      className="relative z-10 size-4 shrink-0 cursor-pointer accent-[var(--accent-2)]" onClick={(event) => event.stopPropagation()} />
+  );
+}
+
+/** Ô chọn tất cả video đang hiện. */
+export function SelectAll({ ids: visible }: { ids: number[] }) {
+  const { ids, selectMany, clear } = useSelection();
+  const checked = visible.length > 0 && visible.every((id) => ids.has(id));
+  return (
+    <input type="checkbox" checked={checked} aria-label="Chọn tất cả video đang hiện"
+      onChange={() => (checked ? clear() : selectMany(visible))} className="size-4 cursor-pointer accent-[var(--accent-2)]" />
+  );
+}
+
+/** Chạy cùng một action cho nhiều video, tuần tự (mỗi lượt render/đăng là một workflow, không dồn song song). */
+async function runEach(ids: number[], run: (id: number) => Promise<ActionState>) {
+  let ok = 0;
+  const errors: string[] = [];
+  for (const id of ids) {
+    const result = await run(id);
+    if (result.error) errors.push(`#${id}: ${result.error}`); else ok += 1;
+  }
+  return { ok, errors };
+}
+
+/** Thanh nổi khi chọn ≥1 video: render lại / đăng lại hàng loạt. Duyệt KHÔNG làm hàng loạt — duyệt cần xem bản xuất. */
+function BulkBar() {
+  const { ids, clear } = useSelection();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const count = ids.size;
+  if (!count && !message) return null;
+
+  const run = (label: string, action: (id: number) => Promise<ActionState>) => {
+    if (!window.confirm(`${label} ${count} video?`)) return;
+    startTransition(async () => {
+      const { ok, errors } = await runEach([...ids], action);
+      setMessage(`${label}: ${ok}/${count} video.${errors.length ? ` Lỗi — ${errors.slice(0, 3).join("; ")}` : ""}`);
+      clear();
+      router.refresh();
+    });
+  };
+
+  return (
+    <div role="toolbar" aria-label="Thao tác hàng loạt"
+      className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
+      {count ? (
+        <>
+          <span className="font-semibold tabular-nums">{count} đã chọn</span>
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+          <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs">
+            {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />} Render lại
+          </button>
+          <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs">
+            <Send className="size-3.5" aria-hidden="true" /> Đăng lại
+          </button>
+          <button type="button" onClick={clear} className="icon-btn ml-auto !size-7 text-muted" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </>
+      ) : (
+        <>
+          <CheckCheck className="size-4 shrink-0 text-jade" aria-hidden="true" />
+          <span role="status" className="min-w-0 flex-1 text-xs">{message}</span>
+          <button type="button" onClick={() => setMessage(null)} className="icon-btn !size-7 text-muted" aria-label="Đóng"><X className="size-4" aria-hidden="true" /></button>
+        </>
+      )}
+    </div>
+  );
+}
+
+type PanelActionProps = {
+  videoId: number;
+  canApprove: boolean;
+  assetId: number | null;
+  canRerender: boolean;
+  canRepublish: boolean;
+};
+
+/** Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form. */
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish }: PanelActionProps) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<ActionState>({});
+  const [returning, setReturning] = useState(false);
+
+  const act = (run: () => Promise<ActionState>) => startTransition(async () => {
+    const next = await run();
+    setResult(next);
+    if (next.ok) router.refresh();
+  });
+
+  if (!canApprove && !canRerender && !canRepublish) return null;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {canApprove && (
+          <>
+            <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => act(() => approveVideo(videoId, assetId))}
+              title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className="btn-primary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
+              Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-[10px]">A</kbd>
+            </button>
+            <button type="button" data-hotkey="return" disabled={pending} aria-expanded={returning} onClick={() => setReturning((v) => !v)}
+              className="btn-secondary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
+              Trả về <kbd className="rounded bg-white/10 px-1 text-[10px]">R</kbd>
+            </button>
+          </>
+        )}
+        {canRerender && (
+          <button type="button" disabled={pending} onClick={() => window.confirm("Render lại video này?") && act(() => rerenderAction(videoId))}
+            className="btn-secondary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
+            <RotateCcw className="size-3.5" aria-hidden="true" /> Render lại
+          </button>
+        )}
+        {canRepublish && (
+          <button type="button" disabled={pending} onClick={() => act(() => retryPublishAction(videoId))}
+            className="btn-secondary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
+            <Send className="size-3.5" aria-hidden="true" /> Đăng lại
+          </button>
+        )}
+        {pending && <Loader2 className="size-4 self-center animate-spin text-muted" aria-label="Đang xử lý" />}
+      </div>
+      {returning && (
+        <form className="flex gap-2" action={(form) => {
+          const note = String(form.get("note") ?? "");
+          act(() => returnVideo(videoId, note, assetId));
+        }}>
+          <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại" required autoFocus disabled={pending} />
+          <button type="submit" className="btn-secondary shrink-0 !px-3 text-sm" disabled={pending}>Gửi</button>
+        </form>
+      )}
+      {result.ok && <p role="status" className="text-sm text-jade">{result.ok}</p>}
+      {result.error && <p role="alert" className="text-sm text-danger">{result.error}</p>}
+    </div>
+  );
+}

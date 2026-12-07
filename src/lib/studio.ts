@@ -114,7 +114,7 @@ export function coverOf(assets: Record<string, number>): { file: string; version
 }
 
 /** `channel`: chỉ video của kênh đó (null/undefined = mọi kênh trừ kênh ẩn). */
-type VideoFilter = { statuses?: Video["status"][]; kind?: VideoKind; q?: string; channel?: string | null };
+type VideoFilter = { statuses?: Video["status"][]; kind?: VideoKind; q?: string; channel?: string | null; seriesId?: number | null };
 
 /** Điều kiện lọc dùng chung cho danh sách và đếm tổng (phân trang). */
 function videoWhere(opts: VideoFilter) {
@@ -132,11 +132,58 @@ function videoWhere(opts: VideoFilter) {
   const where = and(
     search,
     visibleChannelFilter(opts.channel ?? null),
+    opts.seriesId ? eq(series.id, opts.seriesId) : undefined,
     opts.statuses ? inArray(videos.status, opts.statuses) : undefined,
     opts.kind === "episode" ? isEpisode : opts.kind === "internal" ? isInternal : opts.kind === "short" ? isShortClip : undefined,
   );
   return where;
 }
+
+/** Bộ truyện có video khớp bộ lọc (bỏ qua lọc truyện) — làm chip lọc, nhiều video nhất trước. */
+export async function videoSeriesFacets(opts: Omit<VideoFilter, "seriesId">, limit = 8) {
+  const n = count(videos.id);
+  return db()
+    .select({ id: series.id, title: series.title, n })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(videoWhere(opts))
+    .groupBy(series.id)
+    .orderBy(desc(n))
+    .limit(limit);
+}
+
+/** Thẻ video + những gì panel duyệt cần: bản xuất đang duyệt (asset long.mp4), điểm QC, lỗi upload. */
+export async function videoPanel(id: number) {
+  const [row] = await db()
+    .select({
+      id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error,
+      durationSec: videos.durationSec, publishAt: videos.publishAt, assets: videos.assets,
+      youtubeVideoId: videos.youtubeVideoId, youtubeShortId: videos.youtubeShortId,
+      meta: sql<VideoCardMeta | null>`case when ${videos.meta} is null then null else jsonb_build_object(
+        'title', ${videos.meta}->'title', 'shortTitle', ${videos.meta}->'shortTitle',
+        'yt', ${videos.meta}->'yt', 'compilation', ${videos.meta}->'compilation', 'shortClip', ${videos.meta}->'shortClip') end`,
+      progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
+      chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
+      seriesId: series.id, chapterId: chapters.id,
+      qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
+      uploadError: videos.uploadError, updatedAt: videos.updatedAt,
+    })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(eq(videos.id, id))
+    .limit(1);
+  if (!row) return null;
+  const { seriesId, chapterId, qcScore, uploadError, updatedAt, ...card } = row;
+  return {
+    card: toVideoCard(card),
+    seriesId, chapterId, qcScore, uploadError, updatedAt: updatedAt.toISOString(),
+    longAssetId: card.assets["long.mp4"] ?? null,
+  };
+}
+
+export type VideoPanelData = NonNullable<Awaited<ReturnType<typeof videoPanel>>>;
 
 /** Tổng số video khớp bộ lọc — để hiện số trang. */
 export async function videoCount(opts: VideoFilter = {}) {

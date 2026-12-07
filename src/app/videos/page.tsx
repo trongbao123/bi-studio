@@ -1,20 +1,20 @@
-import { AlertTriangle, Clapperboard, Plus, SearchX } from "lucide-react";
+import { AlertTriangle, Clapperboard, Columns3, List, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
-import { LiveRefresh } from "@/components/live-refresh";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
 import { Bone } from "@/components/skeletons";
 import { VideoSearch } from "@/components/video-search";
-import { VideoRow } from "./video-row";
-import { groupVideoErrors } from "./video-error";
 import type { Video } from "@/db/schema";
+import { viewChannel } from "@/lib/channel-filter";
 import { pageList } from "@/lib/paging";
-import { videoCards, videoCount, type VideoKind } from "@/lib/studio";
+import { type VideoKind, videoCards, videoCount, videoSeriesFacets } from "@/lib/studio";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
-import { channelName, viewChannel } from "@/lib/channel-filter";
-import { ApprovalRow } from "@/components/crew/approval-row";
-import { STUDIO_PAGE_SIZE, studioApprovalQueue } from "@/lib/studio-command";
+import { SelectAll, VideoHub } from "./hub-client";
+import { groupVideoErrors } from "./video-error";
+import { VideoPanel } from "./video-panel";
+import { VideoBoardCard, VideoRow } from "./video-row";
 
 /** Cỡ icon cảnh báo trong banner gom lỗi. */
 const BANNER_ICON_SIZE = 16;
@@ -33,24 +33,33 @@ const STATUS_TABS: { id: string; label: string; statuses?: Video["status"][] }[]
 ];
 
 const ALL_TAB = STATUS_TABS[STATUS_TABS.length - 1];
+/** Cột Kanban = các tab trạng thái trừ "Tất cả", theo thứ tự luồng việc. */
+const BOARD_COLUMNS = ["running", "review", "failed", "ready", "published"].map((id) => STATUS_TABS.find((t) => t.id === id)!);
 /** Tab cần người xử lý — số lượng tô màu để thấy ngay. */
 const URGENT_TONE: Record<string, string> = { review: "bg-amber-500/20 text-amber-300", failed: "bg-red-500/20 text-red-300" };
-const URGENT_TABS = new Set(Object.keys(URGENT_TONE));
 
 const KIND_TABS: { id: string; label: string; kind?: VideoKind }[] = [
   { id: "all", label: "Mọi loại" },
   { id: "episode", label: "Tập" },
   { id: "short", label: "Short" },
-  { id: "internal", label: "Chương (nội bộ)" },
+  { id: "internal", label: "Chương nội bộ" },
 ];
+
+const PAGE_SIZE = 20;
+const BOARD_COLUMN_SIZE = 12;
+/** Đủ lớn để gom nguyên nhân lỗi trên toàn bộ tab Lỗi, không chỉ trang đang xem; vẫn là 1 truy vấn bị chặn trần. */
+const ERROR_SAMPLE_SIZE = 300;
+
+type SearchParams = PageProps<"/videos">["searchParams"];
+type Query = Awaited<ReturnType<typeof query>>;
 
 export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <PageHeader
         compact
         title="Video"
-        description="Mọi video ở một chỗ — tab đỏ/vàng là việc cần bạn xử lý."
+        description="Chọn một dòng để xem ở panel phải · J/K chuyển · A duyệt · R trả về · X chọn nhiều."
         actions={
           <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
             <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
@@ -60,32 +69,26 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
       <Suspense fallback={null}>
         <YoutubeNotice searchParams={searchParams} />
       </Suspense>
-      <Suspense fallback={<Bone className="h-20 w-full" />}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-          <Tabs searchParams={searchParams} />
-          <VideoSearch />
-        </div>
-      </Suspense>
-      <Suspense fallback={<VideoListSkeleton />}>
-        <VideoList searchParams={searchParams} />
+      <Suspense fallback={<HubSkeleton />}>
+        <Hub searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
-function VideoListSkeleton() {
+function HubSkeleton() {
   return (
-    <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1" aria-busy="true" aria-label="Đang tải video">
-      {Array.from({ length: 5 }, (_, index) => (
-        <li key={index} className="flex items-center gap-3 px-3 py-3 sm:px-4">
-          <Bone className="h-10 w-14 shrink-0 sm:h-12 sm:w-20" />
-          <div className="flex-1 space-y-2">
-            <Bone className="h-4 w-3/5" />
-            <Bone className="h-3 w-1/3" />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-3" aria-busy="true" aria-label="Đang tải video">
+      <Bone className="h-9 w-full" />
+      <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1">
+        {Array.from({ length: 6 }, (_, index) => (
+          <li key={index} className="flex items-center gap-3 px-3 py-3 sm:px-4">
+            <Bone className="h-12 w-20 shrink-0" />
+            <div className="flex-1 space-y-2"><Bone className="h-4 w-3/5" /><Bone className="h-3 w-1/3" /></div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -99,23 +102,114 @@ const YT_NOTICE: Record<string, { tone: string; text: string }> = {
 };
 
 /** Kết quả quay về từ /api/youtube/callback (?youtube=…). */
-async function YoutubeNotice({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
+async function YoutubeNotice({ searchParams }: { searchParams: SearchParams }) {
   const v = (await searchParams).youtube;
   const n = YT_NOTICE[Array.isArray(v) ? v[0] : (v ?? "")];
   return n ? <p role="status" className={`rounded-lg border border-border bg-surface-1 px-3 py-2 text-sm ${n.tone}`}>{n.text}</p> : null;
 }
 
-const PAGE_SIZE = 8;
-/** Đủ lớn để gom nguyên nhân lỗi trên toàn bộ tab Kẹt/Lỗi, không chỉ trang đang xem; vẫn là 1 truy vấn bị chặn trần. */
-const ERROR_SAMPLE_SIZE = 300;
+/** Đọc bộ lọc từ URL: `loc` (trạng thái), `kind`, `series`, `q`, `page`, `view` (list/board), `v` (video mở ở panel). */
+async function query(searchParams: SearchParams) {
+  const sp = await searchParams;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const positive = (v: string) => { const n = Math.floor(Number(v)); return Number.isSafeInteger(n) && n > 0 ? n : null; };
+  return {
+    status: STATUS_TABS.find((t) => t.id === one(sp.loc)) ?? ALL_TAB,
+    kind: KIND_TABS.find((t) => t.id === one(sp.kind)) ?? KIND_TABS[0],
+    seriesId: positive(one(sp.series)),
+    q: one(sp.q).slice(0, 80),
+    page: positive(one(sp.page)) ?? 1,
+    board: one(sp.view) === "board",
+    open: positive(one(sp.v)),
+  };
+}
 
-/**
- * Banner gom lỗi cùng nguyên nhân phía trên danh sách — chỉ hiện ở tab Kẹt/Lỗi, đọc toàn bộ tab (không
- * chỉ trang hiện tại) nhưng TÔN TRỌNG đúng bộ lọc loại + tìm kiếm đang áp dụng, để số trên banner khớp
- * đúng những video đang hiện trong danh sách bên dưới.
- */
-async function FailedErrorBanner({ channel, kind, q }: { channel: string | null; kind?: VideoKind; q: string }) {
-  const rows = await videoCards({ statuses: ["failed"], channel, kind, q, limit: ERROR_SAMPLE_SIZE });
+/** URL giữ mọi bộ lọc, chỉ đổi phần truyền vào. `v` mặc định bị bỏ (đổi bộ lọc = đóng panel). */
+function href(base: Query, change: Partial<{ loc: string; kind: string; series: number | null; page: number; board: boolean; v: number | null }> = {}) {
+  const loc = change.loc ?? base.status.id;
+  const kind = change.kind ?? base.kind.id;
+  const series = change.series === undefined ? base.seriesId : change.series;
+  const board = change.board ?? base.board;
+  const p = new URLSearchParams();
+  if (loc !== "all") p.set("loc", loc);
+  if (kind !== "all") p.set("kind", kind);
+  if (series) p.set("series", String(series));
+  if (base.q) p.set("q", base.q);
+  if (board) p.set("view", "board");
+  if ((change.page ?? 1) > 1) p.set("page", String(change.page));
+  if (change.v) p.set("v", String(change.v));
+  const s = p.toString();
+  return s ? `/videos?${s}` : "/videos";
+}
+
+async function Hub({ searchParams }: { searchParams: SearchParams }) {
+  await connection();
+  const [q, channel] = await Promise.all([query(searchParams), viewChannel()]);
+  const base = { kind: q.kind.kind, q: q.q, channel };
+  const [counts, facets] = await Promise.all([
+    Promise.all(STATUS_TABS.map((t) => videoCount({ ...base, seriesId: q.seriesId, statuses: t.statuses }))),
+    videoSeriesFacets({ ...base, statuses: q.status.statuses }),
+  ]);
+  const countOf = (id: string) => counts[STATUS_TABS.findIndex((t) => t.id === id)];
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+        <nav className="flex flex-wrap gap-1" aria-label="Lọc theo trạng thái">
+          {(q.board ? [ALL_TAB] : STATUS_TABS).map((t) => {
+            const active = t.id === q.status.id;
+            const n = countOf(t.id);
+            const tone = URGENT_TONE[t.id] && n > 0 ? URGENT_TONE[t.id] : "text-muted";
+            return (
+              <Link key={t.id} href={href(q, { loc: t.id })} aria-current={active ? "page" : undefined}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${active ? "bg-white/10 font-semibold text-white" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"}`}>
+                {t.label}
+                <span className={`rounded px-1.5 text-xs tabular-nums ${tone}`}>{n}</span>
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="flex items-center gap-2">
+          <VideoSearch />
+          <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Kiểu xem">
+            <Link href={href(q, { board: false })} aria-current={!q.board ? "true" : undefined} title="Danh sách"
+              className={`icon-btn !size-7 ${!q.board ? "bg-white/10 text-white" : "text-muted"}`}><List className="size-4" aria-hidden="true" /><span className="sr-only">Danh sách</span></Link>
+            <Link href={href(q, { board: true, loc: "all" })} aria-current={q.board ? "true" : undefined} title="Kanban"
+              className={`icon-btn !size-7 ${q.board ? "bg-white/10 text-white" : "text-muted"}`}><Columns3 className="size-4" aria-hidden="true" /><span className="sr-only">Kanban</span></Link>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Lọc theo loại và truyện">
+        {KIND_TABS.map((t) => (
+          <Chip key={t.id} to={href(q, { kind: t.id })} on={t.id === q.kind.id}>{t.label}</Chip>
+        ))}
+        {facets.length > 1 && <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />}
+        {facets.length > 1 && <Chip to={href(q, { series: null })} on={!q.seriesId}>Mọi truyện</Chip>}
+        {facets.length > 1 && facets.map((f) => (
+          <Chip key={f.id} to={href(q, { series: f.id })} on={f.id === q.seriesId} title={f.title}>
+            <span className="max-w-40 truncate">{f.title}</span><span className="tabular-nums text-muted">{f.n}</span>
+          </Chip>
+        ))}
+      </div>
+
+      {q.board ? <Board q={q} channel={channel} /> : <ListView q={q} channel={channel} total={countOf(q.status.id)} />}
+    </>
+  );
+}
+
+function Chip({ to, on, title, children }: { to: string; on: boolean; title?: string; children: React.ReactNode }) {
+  return (
+    <Link href={to} title={title} aria-current={on ? "true" : undefined}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${on ? "border-accent-2/50 bg-accent-2/10 text-foreground" : "border-border text-muted hover:text-foreground"}`}>
+      {children}
+    </Link>
+  );
+}
+
+/** Banner gom lỗi cùng nguyên nhân — chỉ ở tab Lỗi, đọc toàn tab nhưng theo đúng bộ lọc đang áp. */
+async function FailedErrorBanner({ q, channel }: { q: Query; channel: string | null }) {
+  const rows = await videoCards({ statuses: ["failed"], channel, kind: q.kind.kind, q: q.q, seriesId: q.seriesId, limit: ERROR_SAMPLE_SIZE });
   const groups = groupVideoErrors(rows.flatMap((row) => (row.error ? [row.error] : [])));
   if (!groups.length) return null;
   return (
@@ -130,138 +224,111 @@ async function FailedErrorBanner({ channel, kind, q }: { channel: string | null;
   );
 }
 
-/** Đọc `loc` (trạng thái), `kind` (loại), `q` (tìm kiếm) và `page` từ URL. */
-async function query(searchParams: PageProps<"/videos">["searchParams"]) {
-  const sp = await searchParams;
-  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const status = STATUS_TABS.find((t) => t.id === one(sp.loc)) ?? ALL_TAB;
-  const kind = KIND_TABS.find((t) => t.id === one(sp.kind)) ?? KIND_TABS[0];
-  const q = one(sp.q).slice(0, 80);
-  const page = Math.max(1, Math.floor(Number(one(sp.page)) || 1));
-  return { status, kind, q, page };
-}
-
-/** URL giữ bộ lọc + tìm kiếm, đổi trạng thái/loại/trang. */
-function href({ loc, kind, q, page = 1 }: { loc: string; kind: string; q: string; page?: number }) {
-  const p = new URLSearchParams();
-  if (loc !== "all") p.set("loc", loc);
-  if (kind !== "all") p.set("kind", kind);
-  if (q) p.set("q", q);
-  if (page > 1) p.set("page", String(page));
-  const s = p.toString();
-  return s ? `/videos?${s}` : "/videos";
-}
-
-async function Tabs({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
-  await connection();
-  const [{ status, kind, q }, channel] = await Promise.all([query(searchParams), viewChannel()]);
-  const counts = await Promise.all(STATUS_TABS.map((t) => videoCount({ statuses: t.statuses, kind: kind.kind, channel, q: "" })));
+async function ListView({ q, channel, total }: { q: Query; channel: string | null; total: number }) {
+  const [list, stats] = await Promise.all([
+    videoCards({ statuses: q.status.statuses, kind: q.kind.kind, q: q.q, seriesId: q.seriesId, channel, limit: PAGE_SIZE, offset: (q.page - 1) * PAGE_SIZE }),
+    readStatsSnapshot(),
+  ]);
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (!list.length) return <Empty q={q} />;
+  // Mở sẵn video đầu khi chưa chọn — vào tab Cần duyệt là duyệt được ngay bằng phím.
+  const active = q.open ?? list[0].id;
+  const order = list.map((v) => v.id);
+  const filterQuery = href(q, { page: q.page }).split("?")[1] ?? "";
   return (
-    <nav className="flex flex-wrap gap-1" aria-label="Lọc theo trạng thái">
-      {STATUS_TABS.map((t, i) => {
-        const active = t.id === status.id;
-        const countTone = URGENT_TABS.has(t.id) && counts[i] > 0 ? URGENT_TONE[t.id] : "text-muted";
-        return (
-          <Link key={t.id} href={href({ loc: t.id, kind: kind.id, q })} aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${active ? "bg-white/10 font-semibold text-white" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"}`}>
-            {t.label}
-            <span className={`rounded px-1.5 text-xs tabular-nums ${countTone}`}>{counts[i]}</span>
-          </Link>
-        );
-      })}
+    <VideoHub order={order} active={active} filterQuery={filterQuery}>
+      <LiveRefresh initial={stats.metaAt} />
+      {q.status.id === "failed" && <Suspense fallback={null}><FailedErrorBanner q={q} channel={channel} /></Suspense>}
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] 2xl:grid-cols-[minmax(0,1fr)_480px]">
+        <section aria-label="Danh sách video" className="min-w-0 rounded-lg border border-border bg-surface-1">
+          <div className="flex items-center gap-3 border-b border-border px-3 py-2 text-xs text-muted sm:px-4">
+            <SelectAll ids={order} />
+            <span className="tabular-nums">{total} video</span>
+            <span className="ml-auto hidden gap-6 pr-1 md:flex"><span>Tiến độ</span><span className="w-12 text-right">Dài</span></span>
+          </div>
+          <ul className="divide-y divide-border">
+            {list.map((video) => (
+              <VideoRow key={video.id} video={video} snapshot={stats.videos} active={video.id === active} openHref={href(q, { page: q.page, v: video.id })} />
+            ))}
+          </ul>
+          {pages > 1 && <Pager q={q} pages={pages} />}
+        </section>
+        <aside aria-label="Chi tiết video" className="hidden lg:sticky lg:top-[calc(var(--bar-h,56px)+12px)] lg:block">
+          <Suspense key={active} fallback={<Bone className="h-[520px] w-full" />}>
+            <VideoPanel id={active} />
+          </Suspense>
+        </aside>
+      </div>
+    </VideoHub>
+  );
+}
+
+function Pager({ q, pages }: { q: Query; pages: number }) {
+  return (
+    <nav className="flex flex-wrap items-center justify-center gap-1.5 border-t border-border px-3 py-2.5 text-sm" aria-label="Phân trang">
+      <PageLink to={href(q, { page: q.page - 1 })} off={q.page <= 1} label="Trang trước">←</PageLink>
+      {pageList(q.page, pages).map((p, i) =>
+        p === null ? <span key={`gap${i}`} className="px-1 text-muted">…</span> : <PageLink key={p} to={href(q, { page: p })} on={p === q.page}>{p}</PageLink>,
+      )}
+      <PageLink to={href(q, { page: q.page + 1 })} off={q.page >= pages} label="Trang sau">→</PageLink>
     </nav>
   );
 }
 
-/** Tab "Cần duyệt": duyệt/trả về ngay trên dòng (cùng hàng chờ với hộp thư cũ). */
-async function ReviewList({ page }: { page: number }) {
-  const channel = await viewChannel();
-  const rows = await studioApprovalQueue(channel, page);
-  const queue = rows.slice(0, STUDIO_PAGE_SIZE);
-  if (!queue.length) return <p className="rounded-lg border border-border bg-surface-1 px-5 py-10 text-center text-sm text-muted">Không có video nào chờ duyệt.</p>;
+async function Board({ q, channel }: { q: Query; channel: string | null }) {
+  const filter = { kind: q.kind.kind, q: q.q, seriesId: q.seriesId, channel };
+  const columns = await Promise.all(BOARD_COLUMNS.map(async (col) => ({
+    col,
+    total: await videoCount({ ...filter, statuses: col.statuses }),
+    list: await videoCards({ ...filter, statuses: col.statuses, limit: BOARD_COLUMN_SIZE }),
+  })));
+  const order = columns.flatMap((c) => c.list.map((v) => v.id));
   return (
-    <>
-      <ul aria-label="Video chờ duyệt" className="divide-y divide-border rounded-lg border border-border bg-surface-1">
-        {queue.map((video) => <ApprovalRow key={video.id} video={video} context={{ projectTitle: video.projectTitle, channelLabel: channelName(video.channel), waiting: video.waiting }} />)}
-      </ul>
-      {(page > 1 || rows.length > STUDIO_PAGE_SIZE) && (
-        <nav aria-label="Phân trang" className="flex items-center justify-center gap-3 text-sm">
-          {page > 1 && <Link className="btn-secondary" href={`/videos?loc=review&page=${page - 1}`}>Trang trước</Link>}
-          <span className="text-muted">Trang {page}</span>
-          {rows.length > STUDIO_PAGE_SIZE && <Link className="btn-secondary" href={`/videos?loc=review&page=${page + 1}`}>Trang sau</Link>}
-        </nav>
-      )}
-    </>
+    <VideoHub order={order} active={null} filterQuery="">
+      <div className="grid snap-x auto-cols-[minmax(240px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
+        {columns.map(({ col, total, list }) => (
+          <section key={col.id} aria-label={col.label} className="flex min-h-40 snap-start flex-col rounded-lg border border-border bg-surface-1/60">
+            <header className="flex items-center justify-between border-b border-border px-3 py-2 text-sm">
+              <span className="font-semibold">{col.label}</span>
+              <span className={`rounded px-1.5 text-xs tabular-nums ${URGENT_TONE[col.id] && total ? URGENT_TONE[col.id] : "text-muted"}`}>{total}</span>
+            </header>
+            <ul className="flex-1 space-y-2 p-2">
+              {list.map((video) => <VideoBoardCard key={video.id} video={video} openHref={href({ ...q, board: false }, { loc: col.id, v: video.id, board: false })} />)}
+              {!list.length && <li className="px-1 py-6 text-center text-xs text-muted">Trống</li>}
+            </ul>
+            {total > list.length && (
+              <Link href={href(q, { loc: col.id, board: false })} className="border-t border-border px-3 py-2 text-center text-xs text-accent-2 hover:underline">
+                Xem cả {total} video
+              </Link>
+            )}
+          </section>
+        ))}
+      </div>
+    </VideoHub>
   );
 }
 
-async function VideoList({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
-  await connection();
-  const [{ status, kind, q, page }, channel] = await Promise.all([query(searchParams), viewChannel()]);
-  if (status.id === "review" && !q) return <ReviewList page={page} />;
-  const filter = { statuses: status.statuses, kind: kind.kind, q, channel };
-  const [list, total, stats] = await Promise.all([
-    videoCards({ ...filter, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
-    videoCount(filter),
-    readStatsSnapshot(),
-  ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  if (!list.length) {
-    const EmptyIcon = q ? SearchX : Clapperboard;
-    const emptyHeading = status.id === "all" && kind.id === "all" ? "Chưa có video nào" : "Mục này đang trống";
-    const showAllVideos = Boolean(q) || status.id !== "all" || kind.id !== "all";
-    return (
-      <div className="rounded-lg border border-border bg-surface-1 px-5 py-10 text-center">
-        <EmptyIcon aria-hidden="true" className="mx-auto mb-3 size-5 text-muted" />
-        <h2 className="break-words text-base font-semibold">{q ? `Không thấy video nào cho “${q}”` : emptyHeading}</h2>
-        <Link href={showAllVideos ? "/videos" : "/series"} className="mt-3 inline-block text-sm text-accent-2 hover:underline">
-          {showAllVideos ? "Xem tất cả video" : "Mở danh sách truyện"}
-        </Link>
-      </div>
-    );
-  }
+function emptyHeading(search: string, filtered: boolean) {
+  if (search) return `Không thấy video nào cho “${search}”`;
+  return filtered ? "Mục này đang trống" : "Chưa có video nào";
+}
+
+function Empty({ q }: { q: Query }) {
+  const EmptyIcon = q.q ? SearchX : Clapperboard;
+  const filtered = Boolean(q.q) || q.status.id !== "all" || q.kind.id !== "all" || Boolean(q.seriesId);
   return (
-    <>
-      <LiveRefresh initial={stats.metaAt} />
-      {status.id === "failed" && (
-        <Suspense fallback={null}>
-          <FailedErrorBanner channel={channel} kind={kind.kind} q={q} />
-        </Suspense>
-      )}
-      <section aria-label="Danh sách video" className="rounded-lg border border-border bg-surface-1">
-        <p className="border-b border-border px-3 py-2.5 text-xs tabular-nums text-muted sm:px-4">{total} video</p>
-        <ul className="divide-y divide-border">
-          {list.map((video) => <VideoRow key={video.id} video={video} snapshot={stats.videos} />)}
-        </ul>
-      </section>
-      {pages > 1 && (
-        <nav className="flex flex-wrap items-center justify-center gap-1.5 pt-2 text-sm" aria-label="Phân trang">
-          <PageLink to={href({ loc: status.id, kind: kind.id, q, page: page - 1 })} off={page <= 1} label="Trang trước">
-            ←
-          </PageLink>
-          {pageList(page, pages).map((p, i) =>
-            p === null ? (
-              <span key={`gap${i}`} className="px-1 text-muted">
-                …
-              </span>
-            ) : (
-              <PageLink key={p} to={href({ loc: status.id, kind: kind.id, q, page: p })} on={p === page}>
-                {p}
-              </PageLink>
-            ),
-          )}
-          <PageLink to={href({ loc: status.id, kind: kind.id, q, page: page + 1 })} off={page >= pages} label="Trang sau">
-            →
-          </PageLink>
-          <span className="ml-2 text-xs text-muted">Trang {page}/{pages}</span>
-        </nav>
-      )}
-    </>
+    <div className="rounded-lg border border-border bg-surface-1 px-5 py-10 text-center">
+      <EmptyIcon aria-hidden="true" className="mx-auto mb-3 size-5 text-muted" />
+      <h2 className="break-words text-base font-semibold">{emptyHeading(q.q, filtered)}</h2>
+      <Link href={filtered ? "/videos" : "/series"} className="mt-3 inline-block text-sm text-accent-2 hover:underline">
+        {filtered ? "Xem tất cả video" : "Mở danh sách truyện"}
+      </Link>
+    </div>
   );
 }
 
 function PageLink({ to, on, off, label, children }: { to: string; on?: boolean; off?: boolean; label?: string; children: React.ReactNode }) {
-  const cls = "grid h-9 min-w-9 place-items-center rounded border px-2 tabular-nums";
+  const cls = "grid h-8 min-w-8 place-items-center rounded border px-2 tabular-nums";
   if (off) return <span className={`${cls} border-border opacity-30`}>{children}</span>;
   return (
     <Link href={to} aria-label={label} aria-current={on ? "page" : undefined} className={`${cls} ${on ? "border-border bg-surface-3 font-semibold" : "border-border bg-surface-1 text-muted hover:bg-surface-2 hover:text-foreground"}`}>
@@ -269,3 +336,4 @@ function PageLink({ to, on, off, label, children }: { to: string; on?: boolean; 
     </Link>
   );
 }
+
