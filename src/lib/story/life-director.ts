@@ -19,7 +19,7 @@ export const LIFE_SCENE_MIN_SECONDS = 15;
  */
 export const LIFE_OPENING_DENSE_SECONDS = 120;
 export const LIFE_OPENING_IMAGE_SECONDS = 15;
-/** Nhịp v2: khán giả vẫn rơi quanh phút 2–3 → ảnh ≤ 25 giây tới giây 600 (phần sau giãn ra để không tăng tổng số ảnh). */
+/** Nhịp v2: khán giả vẫn rơi quanh phút 2–3 → ảnh ≤ 25 giây tới giây 600 (phần sau chỉ giãn khi chạm trần `LIFE_MAX_IMAGES`). */
 export const LIFE_MID_DENSE_SECONDS = 600;
 export const LIFE_MID_IMAGE_SECONDS = 25;
 
@@ -55,7 +55,7 @@ export function lifePacingVersion({ previousTag, legacyTag, hasImages }: LifePac
   return previousTag === legacyTag && hasImages ? 1 : 2;
 }
 
-/** Số ảnh nhịp dày của một phiên bản (mọi bậc), để trần ảnh không bao giờ thấp hơn mức này. */
+/** Số ảnh nhịp dày của một phiên bản (mọi bậc), để biết còn bao nhiêu ảnh cho phần đuôi dưới trần. */
 function denseImageCount(version: LifePacingVersion): number {
   let previousUntil = 0;
   return LIFE_IMAGE_PACING[version].reduce((total, tier) => {
@@ -65,16 +65,24 @@ function denseImageCount(version: LifePacingVersion): number {
   }, 0);
 }
 
-export type LifeImageCapInput = { seconds: number; version: LifePacingVersion };
+export type LifeSceneTargetInput = { seconds: number; version: LifePacingVersion };
+
+/** Ít nhất ngần này cảnh cho mọi video, dù ngắn. */
+const LIFE_MIN_SCENES = 6;
+/** Mỗi ranh giới cảnh trong vùng nhịp dày có thể sinh thêm tối đa 1 ảnh lẻ — chừa chỗ để tổng không đụng trần. */
+const LIFE_DENSE_BOUNDARY_ALLOWANCE = 8;
 
 /**
- * Trần số ảnh của video: v1 giữ `LIFE_MAX_IMAGES`; v2 theo thời lượng (~1 ảnh/`LIFE_IMAGE_SECONDS` giây, như số cảnh đạo diễn nhắm)
- * nhưng không thấp hơn số ảnh nhịp dày + 1 — video ngắn không bị gộp mất mở đầu, video dài không tăng tổng ảnh.
+ * Số cảnh đạo diễn nên chia. v1: ~1 cảnh/`LIFE_IMAGE_SECONDS` giây như cũ. v2: vùng nhịp dày giữ ~1 cảnh/`LIFE_IMAGE_SECONDS`
+ * giây; phần đuôi cũng vậy nhưng không quá phần trần ảnh còn lại sau ảnh nhịp dày — chạm trần thì đuôi dài ra (cảnh ít hơn),
+ * không bao giờ giãn đoạn đầu.
  */
-export function lifeImageCap({ seconds, version }: LifeImageCapInput): number {
-  if (version === 1) return LIFE_MAX_IMAGES;
-  const byDuration = Math.round(seconds / LIFE_IMAGE_SECONDS);
-  return Math.min(LIFE_MAX_IMAGES, Math.max(denseImageCount(version) + 1, byDuration));
+export function lifeSceneTarget({ seconds, version }: LifeSceneTargetInput): number {
+  const scenesIn = (span: number) => Math.round(span / LIFE_IMAGE_SECONDS);
+  if (version === 1) return Math.min(LIFE_MAX_IMAGES, Math.max(LIFE_MIN_SCENES, scenesIn(seconds)));
+  const denseSpan = Math.min(seconds, LIFE_IMAGE_PACING[version].at(-1)!.until);
+  const tailBudget = LIFE_MAX_IMAGES - denseImageCount(version) - LIFE_DENSE_BOUNDARY_ALLOWANCE;
+  return Math.max(LIFE_MIN_SCENES, scenesIn(denseSpan) + Math.min(scenesIn(seconds - denseSpan), tailBudget));
 }
 
 export const lifeDirectorSchema = z.object({
