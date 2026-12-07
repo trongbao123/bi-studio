@@ -5,11 +5,11 @@ import { ApprovalRow } from "@/components/crew/approval-row";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { STUDIO_PAGE_SIZE, studioApprovalQueue, studioInboxFailures, studioPage } from "@/lib/studio-command";
 
-export const metadata: Metadata = { title: "Hộp thư điều hành" };
+export const metadata: Metadata = { title: "Cần xử lý" };
 
 export default function StudioInboxPage({ searchParams }: PageProps<"/studio/inbox">) {
   return <section className="space-y-4">
-    <h1 className="text-xl font-semibold">Hộp thư điều hành</h1>
+    <h1 className="text-xl font-semibold">Cần xử lý</h1>
     <Suspense fallback={<p role="status" className="p-3 text-sm text-muted">Đang mở hộp thư…</p>}><InboxContents searchParams={searchParams} /></Suspense>
   </section>;
 }

@@ -102,7 +102,7 @@ function DashboardMetrics({ totals }: { totals: StudioSnapshot["totals"] }) {
   const metrics = [
     { label: "Phim trong sản xuất", count: totals.films, icon: Clapperboard, href: "#production", tone: "neutral", detail: `${totals.projects} dự án` },
     { label: "Đang dựng", count: totals.rendering, icon: Activity, href: "/studio/monitor", tone: "active" },
-    { label: "Chờ duyệt", count: totals.approving, icon: CircleCheck, href: "/studio/approvals", tone: "waiting" },
+    { label: "Chờ duyệt", count: totals.approving, icon: CircleCheck, href: "/studio/inbox?view=approvals", tone: "waiting" },
     { label: "Cần xử lý", count: totals.attention, icon: AlertCircle, href: "/studio/tasks", tone: "danger" },
   ];
   return (
@@ -196,7 +196,7 @@ function ActionQueue({ films, truncated }: FilmPreview) {
 
 function QueueRow({ film }: { film: StudioFilm }) {
   const needsReview = film.waiting || film.status === "held";
-  const href = needsReview ? "/studio/approvals" : `/videos/${film.id}`;
+  const href = needsReview ? "/studio/inbox?view=approvals" : `/videos/${film.id}`;
   const problem = film.uploadError ?? film.error;
   return (
     <li className="px-4 py-3">

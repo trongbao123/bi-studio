@@ -115,7 +115,7 @@ export function Workforce({ rows, runningTotal, blockedVideoCount, bottleneck, l
         <Metric label="Đang chạy" value={runningTotal} icon={Activity} tone="text-cyan-300" />
         <Metric label="Chờ việc" value={rows.reduce((sum, { queued }) => sum + (queued ?? 0), 0)} icon={Clock3} tone="text-amber-300" />
         <Metric label="Lỗi · 7 ngày" icon={CircleAlert} value={rows.reduce((sum, { failed7d }) => sum + (failed7d ?? 0), 0)} tone="text-red-400"
-          detail={blockedVideoCount > 0 ? <Link href="/studio/approvals" className="hover:underline">{blockedVideoCount} video chờ xử lý</Link> : undefined} />
+          detail={blockedVideoCount > 0 ? <Link href="/studio/inbox?view=approvals" className="hover:underline">{blockedVideoCount} video chờ xử lý</Link> : undefined} />
       </div>
       {bottleneck && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-400/25 bg-amber-400/8 px-3 py-2.5 text-xs">
         <TriangleAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />

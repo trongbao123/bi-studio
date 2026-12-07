@@ -28,7 +28,7 @@ const STAGE: Record<VideoCard["status"], { label: string; chip: string }> = {
 /** Nút hành động DUY NHẤT của dòng — luôn trỏ tới nơi đã có sẵn thao tác đó, không viết thao tác mới. */
 function RowAction({ video }: { video: VideoCard }) {
   if (video.status === "awaiting_approval" || video.status === "held")
-    return <Link href="/studio/approvals" className="btn-primary inline-flex shrink-0 items-center gap-1.5 !px-3 !py-1.5 text-xs">
+    return <Link href="/studio/inbox?view=approvals" className="btn-primary inline-flex shrink-0 items-center gap-1.5 !px-3 !py-1.5 text-xs">
       <ClipboardCheck size={ACTION_ICON_SIZE} aria-hidden="true" /> Duyệt
     </Link>;
   if (video.status === "failed" || video.uploadStatus === "failed")

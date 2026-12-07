@@ -11,10 +11,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("Studio sidebar navigation", () => {
-  it("shows the crew flow once and keeps secondary groups closed before routing", () => {
+  it("keeps the menu at 5 primary + 5 advanced links and keeps secondary groups closed before routing", () => {
     const markup = renderToStaticMarkup(createElement(StudioNavigation, { pending: true }));
     expect(markup).not.toMatch(/<details[^>]* open/);
-    expect(markup.match(/href="\/studio\/crew"/g)).toHaveLength(1);
+    expect(markup.match(/<a /g)).toHaveLength(10);
     expect(markup).not.toContain("?view=org");
     expect(markup).toContain('href="/studio/inbox"');
     expect(markup).toContain('href="/studio/edit"');
@@ -23,11 +23,14 @@ describe("Studio sidebar navigation", () => {
 
   it.each([
     // Menu đã gộp (Tổng quan/Video/Truyện/Phân tích/Cài đặt phẳng; mọi trang chuyên sâu của đoàn phim vào MỘT mục "Nâng cao").
-    ["/studio/crew", "Luồng đoàn phim", 1],
-    ["/studio/assets", "Kho tài nguyên", 1],
+    ["/studio/crew", "Sản xuất", 1],
+    ["/studio/tasks", "Sản xuất", 1],
+    ["/studio/assets", "Xưởng dựng", 1],
+    ["/studio/approvals", "Cần xử lý", 1],
     ["/lich-su", "Truyện", 0],
     ["/chapters/42", "Truyện", 0],
-    ["/usage", "Chi phí &amp; hạn mức", 1],
+    ["/trends", "Phân tích", 0],
+    ["/usage", "Chi phí &amp; GPU", 1],
   ])("opens the containing section for %s", (path, label, openGroups) => {
     route.pathname = String(path);
     const markup = renderToStaticMarkup(createElement(StudioNavigation));

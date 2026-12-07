@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Command, LogOut, Plus, Search } from "lucide-react";
 import Link from "next/link";
+import { SectionTabs } from "@/components/studio/section-tabs";
 import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
@@ -125,7 +126,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
                 <form action={logoutAction}><button type="submit" aria-label="Đăng xuất"><LogOut size={16} /><span>Đăng xuất</span></button></form>
               </div>
             </StudioSidebar>
-            <main id="main" className={shellMode === "studio" ? "studio-shell-content" : "workspace-page"}>{children}</main>
+            <main id="main" className={shellMode === "studio" ? "studio-shell-content" : "workspace-page"}><SectionTabs />{children}</main>
           </div>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}

@@ -27,11 +27,12 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/lich-su/, () => ["Truyện", "Đề tài lịch sử"]],
   [/^\/studio\/analytics/, () => ["Phân tích"]],
   [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Nâng cao", "Ma trận phân cảnh", `#${m[1]}`]],
-  [/^\/studio$/, () => ["Nâng cao", "Điều phối sản xuất"]],
-  [/^\/studio\/crew$/, () => ["Nâng cao", "Nhân sự AI"]],
-  [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Nâng cao", "Nhân sự AI", m[1]]],
-  [/^\/trends/, () => ["Nâng cao", "Xu hướng"]],
-  [/^\/usage/, () => ["Nâng cao", "Hạn mức AI"]],
+  [/^\/studio$/, () => ["Nâng cao", "Sản xuất"]],
+  [/^\/studio\/inbox/, () => ["Nâng cao", "Cần xử lý"]],
+  [/^\/studio\/crew$/, () => ["Nâng cao", "Đoàn phim AI"]],
+  [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Nâng cao", "Đoàn phim AI", m[1]]],
+  [/^\/trends/, () => ["Phân tích", "Xu hướng"]],
+  [/^\/usage/, () => ["Nâng cao", "Chi phí & hạn mức"]],
   [/^\/settings\/ai/, () => ["Cài đặt", "AI"]],
 ];
 

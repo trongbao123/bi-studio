@@ -2,12 +2,12 @@ import { expect, it } from "vitest";
 import { crumbsOf } from "./nav";
 
 it.each([
-  ["/studio/inbox", ["Nâng cao", "Hộp thư điều hành"]],
+  ["/studio/inbox", ["Nâng cao", "Cần xử lý"]],
   ["/studio/edit", ["Nâng cao", "Xưởng dựng phim"]],
   ["/studio/edit/81", ["Nâng cao", "Xưởng dựng phim", "#81"]],
   ["/studio/pipeline/14", ["Nâng cao", "Ma trận phân cảnh", "#14"]],
-  ["/studio/gpu", ["Nâng cao", "Hạ tầng"]],
-  ["/studio/monitor", ["Nâng cao", "Live Monitor"]],
+  ["/studio/gpu", ["Nâng cao", "Hạ tầng GPU"]],
+  ["/studio/monitor", ["Nâng cao", "Đang chạy"]],
 ])("names the open workspace at %s", (path, expected) => {
   expect(crumbsOf(path as string)).toEqual(expected);
 });

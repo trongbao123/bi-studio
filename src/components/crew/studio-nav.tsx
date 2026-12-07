@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Menu } from "lucide-react";
-import { WORKSPACE_GROUPS, WORKSPACE_PRIMARY, studioHref, type StudioDestination, type StudioGroup } from "@/lib/studio/navigation";
+import { WORKSPACE_GROUPS, WORKSPACE_PRIMARY, sectionOf, studioHref, type StudioDestination, type StudioGroup } from "@/lib/studio/navigation";
 import Link, { useLinkStatus } from "next/link";
 import { useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -57,10 +57,10 @@ function StudioGroupMenu({ group, route, onNavigate }: { group: StudioGroup; rou
 
 function studioDestinationActive(destination: StudioDestination, route: CurrentStudioRoute): boolean {
   const { path } = destination;
-  if (path === "/series" && (route.pathname === "/lich-su" || route.pathname.startsWith("/chapters/"))) return true;
-  if (path === "/studio/resources" && route.pathname === "/usage") return true;
-  if (path === "/" || path === "/studio") return route.pathname === path;
-  return route.pathname === path || route.pathname.startsWith(`${path}/`);
+  if (!route.pathname) return false;
+  if (path === "/series") return ["/series", "/lich-su", "/chapters"].some(prefix => route.pathname === prefix || route.pathname.startsWith(`${prefix}/`));
+  if (path === "/" || path === "/videos" || path === "/settings/ai") return path === "/" ? route.pathname === "/" : route.pathname.startsWith(path);
+  return sectionOf(route.pathname)?.path === path;
 }
 
 function StudioLink({ destination, route, onNavigate, active = studioDestinationActive(destination, route) }: { active?: boolean; destination: StudioDestination; route: CurrentStudioRoute; onNavigate: () => void }) {
