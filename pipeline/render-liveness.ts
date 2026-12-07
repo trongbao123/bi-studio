@@ -60,11 +60,11 @@ export function runEndCountsAsDead({ runTerminated, updatedAt, now }: RunEndEvid
 
 /**
  * Điều kiện ghi lại lúc requeue: video chết vì run kết thúc thì phải còn đúng run đó VÀ chưa có nhịp tim mới hơn mốc
- * lúc quét (video lịch sử vừa được claim giữ run_url cũ); chết vì im lặng thì nhịp tim vẫn cũ.
+ * lúc quét (video lịch sử vừa được claim giữ run_url cũ; so ở độ chính xác mili giây vì `Date` JS không giữ micro giây của cột); chết vì im lặng thì nhịp tim vẫn cũ.
  */
 export function stillDeadAtWrite(video: DeadCandidate, now: Date) {
   // Worker mới nhận video ghi run_url khác và đổi updatedAt → bản ghi đã được nhận lại thì không bị requeue nhầm.
-  if (video.runTerminated && video.runUrl) return and(eq(videos.id, video.id), eq(videos.runUrl, video.runUrl), lte(videos.updatedAt, video.updatedAt));
+  if (video.runTerminated && video.runUrl) return and(eq(videos.id, video.id), eq(videos.runUrl, video.runUrl), sql`date_trunc('milliseconds', ${videos.updatedAt}) <= ${video.updatedAt.toISOString()}`);
   const minutes = video.history ? HISTORY_STUCK_MINUTES : STUCK_MINUTES;
   return and(eq(videos.id, video.id), lte(videos.updatedAt, new Date(now.getTime() - minutes * MS_PER_MINUTE)));
 }
