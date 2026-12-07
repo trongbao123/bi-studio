@@ -75,13 +75,13 @@ Thêm 1 file tar vài KB/video trên Release; khôi phục 1 lần/lượt. Số
 
 File mới:
 - pipeline/life-image-plan.test.ts — kiểm AC-1/AC-2/AC-5 (khôi phục ảnh + kế hoạch, đổi tag thật vẫn xoá, video cũ giữ nhịp cũ); không gộp vào pipeline/render.test.ts vì file đó đã lớn và chủ đề khác
-- .devkit/design/VIEW-ENGINE-2.md — design brief; không gộp vì gate máy đọc đúng đường dẫn này
-- .devkit/edge-cases/VIEW-ENGINE-2.md — edge case; không gộp vì verify.sh đọc file riêng
-- .devkit/reviews/VIEW-ENGINE-2.md — review evidence; không gộp vì verify.sh đọc file riêng
-- .devkit/red/VIEW-ENGINE-2.log — red log test-first; không gộp vì test-first.sh ghi đúng đường dẫn này
-- .devkit/red/VIEW-ENGINE-2-*.log — red log từng lần sửa cho RCA; không gộp vì rca.py đòi một log mỗi lần
-- .devkit/rca/VIEW-ENGINE-2-*.md — RCA từng commit sửa; không gộp vì rca.py đánh số một file mỗi lần
-- .devkit/failures/VIEW-ENGINE-2.log — nhật ký verify đỏ; không gộp vì verify.sh tự ghi
+- .devkit/design/VIEW-ENGINE-2.md — design brief; không gộp vào docs/superpowers/specs/2026-12-07-pipeline-view-engine-design.md vì gate máy đọc đúng đường dẫn này
+- .devkit/edge-cases/VIEW-ENGINE-2.md — edge case; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì verify.sh đọc file riêng
+- .devkit/reviews/VIEW-ENGINE-2.md — review evidence; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì verify.sh đọc file riêng
+- .devkit/red/VIEW-ENGINE-2.log — red log test-first; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì test-first.sh ghi đúng đường dẫn này
+- .devkit/red/VIEW-ENGINE-2-*.log — red log từng lần sửa cho RCA; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì rca.py đòi một log mỗi lần
+- .devkit/rca/VIEW-ENGINE-2-*.md — RCA từng commit sửa; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì rca.py đánh số một file mỗi lần
+- .devkit/failures/VIEW-ENGINE-2.log — nhật ký verify đỏ; không gộp vào .devkit/design/VIEW-ENGINE-2.md vì verify.sh tự ghi
 
 Non-goals: đổi độ dài video; đổi đạo diễn AI/prompt ảnh; video lịch sử; xoá ảnh trên Release.
 
