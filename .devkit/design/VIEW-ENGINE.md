@@ -113,6 +113,7 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - .devkit/failures/VIEW-ENGINE.log
 - .devkit/rca/VIEW-ENGINE-1.md
 - .devkit/rca/VIEW-ENGINE-2.md
+- .devkit/handoff.md
 
 <!-- File THÊM MỚI trong branch phải khai ở đây (verify.sh đối chiếu git): 1 dòng/file hoặc glob, đủ 2 phần sau dấu —. -->
 File mới:
