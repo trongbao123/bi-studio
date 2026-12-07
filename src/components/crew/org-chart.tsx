@@ -262,13 +262,31 @@ function FlowCanvas(props: CanvasProps) {
     if (!viewport.current || !canvas.current) return;
     setZoom(clampZoom(Math.min(1, (viewport.current.clientWidth - FIT_MARGIN_PX) / canvas.current.scrollWidth)));
   };
+  // `scale` không đổi kích thước chiếm chỗ → tự đặt khung bọc bằng kích thước canvas × zoom, khỏi khoảng trống thừa.
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const root = canvas.current;
+    if (!root) return;
+    const measure = () => setSize({ w: root.scrollWidth, h: root.scrollHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+  // Mở trang: sơ đồ rộng hơn khung (màn ≤1440px) thì tự thu vừa, không để phòng bên phải bị cắt.
+  useLayoutEffect(() => {
+    if (!viewport.current || !canvas.current) return;
+    const ratio = (viewport.current.clientWidth - FIT_MARGIN_PX) / canvas.current.scrollWidth;
+    if (ratio < 1) setZoom(Math.max(ZOOM.min, Math.floor(ratio / ZOOM.step) * ZOOM.step));
+  }, []);
   const node = (department: Department) => <DepartmentNode {...props} department={department} roles={inDepartment(department)} live={busy(department)} />;
 
   return (
     <div className="relative flex-1">
     <div ref={viewport} className="h-full overflow-x-auto bg-[radial-gradient(rgba(255,255,255,.07)_1px,transparent_1px)] [background-size:22px_22px]">
+      <div style={size ? { width: size.w * zoom, height: size.h * zoom } : undefined}>
       <div className="origin-top-left transition-transform duration-200" style={{ transform: `scale(${zoom})` }}>
-        <div ref={canvas} className="relative w-max p-10">
+        <div ref={canvas} className="relative w-max px-10 pb-10 pt-16">
           <FlowEdges edges={edges} ports={ports} />
           <div className="relative grid grid-cols-[270px_270px_270px] items-start gap-x-20 gap-y-24">
             <div className="pt-16">{node("management")}</div>
@@ -279,6 +297,7 @@ function FlowCanvas(props: CanvasProps) {
             {hasSupport && <div className="col-span-2 col-start-2 flex justify-center">{node("engineering")}</div>}
           </div>
         </div>
+      </div>
       </div>
     </div>
       <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#12151c]/95 p-0.5 shadow-lg">
@@ -308,9 +327,9 @@ function DepartmentNode({ department, roles, states, status, matches, selected, 
         </span>
         <span className="shrink-0 rounded-md bg-white/[.06] px-1.5 py-0.5 text-[11px] tabular-nums text-muted">{roles.length}</span>
       </header>
-      <ul className={`grid gap-1 p-2 ${wide ? "grid-cols-2" : ""}`}>
+      <ul className={`grid gap-1 p-2 ${wide ? "grid-cols-[repeat(2,minmax(0,1fr))]" : "grid-cols-[minmax(0,1fr)]"}`}>
         {roles.map((role) => (
-          <li key={role.id}>
+          <li key={role.id} className="min-w-0">
             <RoleRow role={role} ai={states[role.id]?.ai} status={status.get(role.id)!} tone={tone.avatar}
               dimmed={!matches(role)} active={selected === role.id} onPick={() => onPick(role.id)} />
           </li>
@@ -325,8 +344,8 @@ function RoleRow({ role, ai, status, tone, dimmed, active, onPick }: {
 }) {
   const style = STATUS_STYLE[status.kind];
   return (
-    <button type="button" onClick={onPick} aria-pressed={active} title={role.responsibilities[0]}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition duration-150 hover:bg-white/[.06] ${active ? "bg-white/10 ring-1 ring-white/30" : ""} ${dimmed ? "opacity-25" : ""}`}>
+    <button type="button" onClick={onPick} aria-pressed={active}
+      className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition duration-150 hover:bg-white/[.06] ${active ? "bg-white/10 ring-1 ring-white/30" : ""} ${dimmed ? "opacity-25" : ""}`}>
       <span className={`relative grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-semibold ring-1 ${tone}`}>
         {initials(role.title)}
         <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-[#10131a] ${style.dot}`} />
@@ -338,7 +357,7 @@ function RoleRow({ role, ai, status, tone, dimmed, active, onPick }: {
           <span className="truncate">{ai ?? "—"}</span>
         </span>
       </span>
-      {status.kind !== "idle" && <span className={`shrink-0 rounded-full bg-white/[.04] px-1.5 py-0.5 text-[10px] ${style.text}`}>{status.label}</span>}
+      {status.kind !== "idle" && <span className={`max-w-[45%] shrink-0 truncate rounded-full bg-white/[.04] px-1.5 py-0.5 text-[10px] ${style.text}`}>{status.label}</span>}
     </button>
   );
 }
