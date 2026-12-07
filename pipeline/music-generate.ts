@@ -9,8 +9,9 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
-import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, KERNEL_TIMEOUT_MINUTES, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { createDataset, deleteDataset, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
 import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
+import { GPU_WARNING_RATIO, releaseRepoFor } from "./release-gate";
 import { parseIntegratedLufs } from "./still";
 
 const run = promisify(execFile);
@@ -19,8 +20,13 @@ const ACESTEP_SCRIPT = path.join(process.cwd(), "kaggle/acestep/run.py");
 const COMMAND_TIMEOUT_MS = 30_000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
-/** Tuần dùng GPU từ mức này trở lên thì nhường giọng/ảnh/SFX, không sinh nhạc. */
-const GPU_WARNING_RATIO = 0.7;
+/** Trần số bài mỗi lượt daily: mẻ nhỏ để kernel xong trong hạn, thư viện đầy dần qua các ngày thay vì một lần 24 bài. */
+const MAX_TRACKS_PER_RUN = 6;
+/** Hạn cứng của kernel (gồm cả xếp hàng GPU); hết hạn mà kernel chưa xong thì không chờ thêm. */
+const MUSIC_KERNEL_TIMEOUT_MINUTES = 40;
+/** Ngân sách sinh trong kernel: hết ngân sách kernel không nhận bài mới và kết thúc bình thường, nên phần đã sinh vẫn lấy được. */
+const MUSIC_KERNEL_BUDGET_MINUTES = 25;
+const SECONDS_PER_MINUTE = 60;
 
 /** Độ dài mỗi bài kernel sinh: độ dài mặc định ACE-Step (60 giây), dư so với 30 giây tối thiểu để còn chỗ cho đoạn crossfade nối vòng. */
 const GENERATED_SECONDS = 60;
@@ -38,6 +44,7 @@ const CROSSFADE_SECONDS = 2;
 const CROSSFADE_BODY_SHARE = 3;
 const ID_BYTES = 4;
 
+type MusicShortage = { channel: string; mood: string; count: number };
 type MusicJob = { key: string; channel: string; mood: string; prompt: string; seconds: number };
 type MasterRequest = { src: string; out: string };
 type KernelRun = { auth: KaggleAuth; dir: string; jobs: readonly MusicJob[] };
@@ -102,8 +109,7 @@ export async function masterMusicTrack({ src, out }: MasterRequest): Promise<Mas
 
 /** Repo GitHub chứa Release `music-library`; null khi tính năng tắt hoặc không chạy trên Actions với token. */
 function releaseRepo(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.AI_MUSIC !== "1" || !env.GITHUB_ACTIONS || !env.GH_TOKEN) return null;
-  return env.GITHUB_REPOSITORY ?? null;
+  return releaseRepoFor("AI_MUSIC", env);
 }
 
 /** GPU tuần còn dư địa cho nhạc (ưu tiên giọng > ảnh > SFX > nhạc): quota đọc được, dưới 70% và hàng chờ chưa tắt. */
@@ -114,48 +120,64 @@ async function gpuHasHeadroom(): Promise<boolean> {
   return gpuQueueAvailable();
 }
 
-/** Mỗi mood còn thiếu của mỗi kênh thành `count` việc sinh; thư viện đọc lỗi thì kênh đó bị bỏ qua lượt này. */
-async function planMusicJobs(): Promise<MusicJob[]> {
-  const jobs: MusicJob[] = [];
+/** Mood còn thiếu bài của mọi kênh; thư viện đọc lỗi thì kênh đó bị bỏ qua lượt này. */
+async function readShortages(): Promise<MusicShortage[]> {
+  const shortages: MusicShortage[] = [];
   for (const channel of Object.keys(MUSIC_MOODS)) {
     const tracks = await readMusicLibrary(channel).catch(() => null);
     if (!tracks) continue;
-    for (const { mood, count } of moodsNeedingTracks({ channel, tracks })) {
-      for (let index = 0; index < count; index++) {
-        jobs.push({ key: randomBytes(ID_BYTES).toString("hex"), channel, mood, prompt: MUSIC_PROMPTS[channel][mood], seconds: GENERATED_SECONDS });
-      }
+    shortages.push(...moodsNeedingTracks({ channel, tracks }).map(({ mood, count }) => ({ channel, mood, count })));
+  }
+  return shortages;
+}
+
+/** Việc sinh của lượt này: mood thiếu nhiều nhất trước, tổng không quá `MAX_TRACKS_PER_RUN`. */
+async function planMusicJobs(): Promise<MusicJob[]> {
+  const jobs: MusicJob[] = [];
+  const byShortage = (await readShortages()).sort((a, b) => b.count - a.count);
+  for (const { channel, mood, count } of byShortage) {
+    for (let index = 0; index < count && jobs.length < MAX_TRACKS_PER_RUN; index++) {
+      jobs.push({ key: randomBytes(ID_BYTES).toString("hex"), channel, mood, prompt: MUSIC_PROMPTS[channel][mood], seconds: GENERATED_SECONDS });
     }
   }
   return jobs;
 }
 
-/** Chạy một kernel cho cả `jobs`, tải các `music-<key>.wav` sinh được về `dir`; trả key → file. Lỗi/quá hạn → bảng rỗng. */
+/** Tải các `music-<key>.wav` kernel đã ra về `dir` — bài nào có thì lấy, bài thiếu hay tải lỗi thì bỏ; lỗi lấy output thì không bài nào. */
+async function collectKernelWavs({ auth, dir, kernelSlug, jobs }: KernelRun & { kernelSlug: string }): Promise<Map<string, string>> {
+  const wavs = new Map<string, string>();
+  const kernelFiles = await kernelOutput(auth, kernelSlug).catch(() => null);
+  if (!kernelFiles) return wavs;
+  for (const job of jobs) {
+    const remote = kernelFiles.files.find((file) => file.fileName === `music-${job.key}.wav`);
+    if (!remote) continue;
+    const wav = path.join(dir, `music-${job.key}.wav`);
+    await downloadTo(remote.url, wav).then(() => wavs.set(job.key, wav), () => undefined);
+  }
+  return wavs;
+}
+
+/**
+ * Chạy một kernel cho cả `jobs`, trả key → file wav sinh được. Kernel tự dừng nhận bài mới khi hết ngân sách,
+ * nên quá hạn hay lỗi giữa chừng vẫn lấy được phần đã sinh; hàng chờ GPU quá hạn thì không có gì để lấy.
+ */
 async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Map<string, string>> {
   const stamp = Date.now();
   const datasetSlug = `mts-music-data-${stamp.toString(36)}`;
   const kernelSlug = `mts-music-run-${stamp.toString(36)}`;
   const jobsFile = path.join(dir, "jobs.json");
-  const wavs = new Map<string, string>();
   try {
-    await writeFile(jobsFile, JSON.stringify({ items: jobs }));
+    await writeFile(jobsFile, JSON.stringify({ budget_seconds: MUSIC_KERNEL_BUDGET_MINUTES * SECONDS_PER_MINUTE, items: jobs }));
     await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }] });
-    await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: ACESTEP_SCRIPT });
-    const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
-    // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU.
+    await pushKernel(auth, { slug: kernelSlug, title: kernelSlug, datasetSlug, scriptPath: ACESTEP_SCRIPT, timeoutMinutes: MUSIC_KERNEL_TIMEOUT_MINUTES });
+    const waited = await waitKernel(auth, kernelSlug, { deadline: stamp + MUSIC_KERNEL_TIMEOUT_MINUTES * MS_PER_MINUTE });
+    // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU và không có output.
     if (waited.phase === "queue-timeout") {
       console.warn(`⚠ Nhạc AI: ${queueTimeoutNotice(waited.queueMinutes ?? 0, "thử lại lượt sau")}`);
-      return wavs;
+      return new Map();
     }
     await recordGpuUsage(Math.round((Date.now() - stamp) / MS_PER_SECOND));
-    if (waited.phase === "timeout") return wavs;
-    const output = await kernelOutput(auth, kernelSlug);
-    for (const job of jobs) {
-      const remote = output.files.find((file) => file.fileName === `music-${job.key}.wav`);
-      if (!remote) continue;
-      const wav = path.join(dir, `music-${job.key}.wav`);
-      await downloadTo(remote.url, wav).then(() => wavs.set(job.key, wav), () => undefined);
-    }
-    return wavs;
+    return await collectKernelWavs({ auth, dir, kernelSlug, jobs });
   } finally {
     await deleteDataset(auth, datasetSlug).catch(() => undefined);
   }

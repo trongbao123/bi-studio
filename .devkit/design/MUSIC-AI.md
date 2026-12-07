@@ -15,7 +15,7 @@ QUYẾT ĐỊNH 8/12/2026 (chủ kênh): đổi model từ MusicGen sang **ACE-S
 
 behavior HIỆN CÓ giữ nguyên: chuyện đời chọn bài theo mood trong `LIFE_TRACKS` (`pipeline/life-score.ts:7`, mood calm/tension/elegy/hope); lịch sử chọn theo mood trong `HISTORY_MUSIC_MOODS` (`src/lib/crew/history-defaults.ts:10`, calm/march/battle/elegy) rồi xoay vòng theo thứ tự đoạn (`pipeline/history-audio.ts:pickHistoryTrack`); ghi công CC BY (`render.ts:musicCredit`, `lifeMusicCredit`); khuôn SFX AI (`pipeline/sfx-library.ts`, `pipeline/sfx-release.ts`, `kaggle/audioldm/run.py`).
 
-- AC-1: Given mood M của kênh K có < 3 bài đã duyệt và < 3 bài chờ duyệt, When `daily` chạy với `AI_MUSIC=1` và GPU tuần dùng < 70%, Then sinh tối đa 3 bài mới cho M (gom mọi mood thiếu vào MỘT kernel), hậu kỳ, đẩy lên Release `music-library`, ghi trạng thái `pending`.
+- AC-1: Given mood M của kênh K có < 3 bài đã duyệt và < 3 bài chờ duyệt, When `daily` chạy với `AI_MUSIC=1` và GPU tuần dùng < 70%, Then sinh tối đa 3 bài mới cho M (gom mood thiếu vào MỘT kernel, tối đa 6 bài mỗi lượt, mood thiếu nhiều nhất trước), hậu kỳ, đẩy lên Release `music-library`, ghi trạng thái `pending`.
 - AC-2: Given bài vừa sinh, When hậu kỳ, Then bài dài ≥ 30 giây, độ ồn tích hợp chuẩn hoá về −18 LUFS (±1), đỉnh thật ≤ −1 dBTP, nối vòng không cộp (đuôi crossfade vào đầu); bài không đạt bị loại, không đưa ra duyệt.
 - AC-3: Given mood M đã sinh tổng 12 bài (mọi trạng thái), When `daily` chạy, Then không sinh thêm cho M (chặn đốt GPU khi chủ kênh bỏ liên tục).
 - AC-4: Given có bài `pending`, When chủ kênh mở Studio › Nhạc AI, Then thấy bài theo kênh › mood, nghe được ngay trên trang, bấm Duyệt hoặc Bỏ; quyết định lưu ngay và trang cập nhật.
@@ -51,7 +51,7 @@ Symbol mới: `MusicTrack`/`MusicTrackStatus` (kiểu bài trong thư viện —
 
 ## 5. Performance & scale
 
-Kernel ACE-Step: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood × 3 bài = 24 đoạn × ~1–2 phút GPU); chỉ chạy khi GPU tuần < 70% và `gpuQueueAvailable()`, đặt SAU `warmSfxRelease` (giọng/ảnh/SFX trước). Kernel có trần thời gian theo `KERNEL_TIMEOUT_MINUTES` như SFX. Render: tải tối đa vài bài đã duyệt/mood, cache theo tên asset trong `.cache/music`, không tải lại. Studio đọc 2 khoá `app_settings`, không gọi GitHub lúc mở trang.
+Kernel ACE-Step: một kernel/lượt daily, tối đa 6 bài/lượt (mood thiếu nhiều nhất trước; thư viện đầy dần qua các ngày), hạn cứng 40 phút gồm xếp hàng, kernel tự dừng nhận bài mới sau 25 phút và ghi từng bài ngay khi xong nên quá hạn vẫn lấy được phần đã sinh; chỉ chạy khi GPU tuần < 70% và `gpuQueueAvailable()`, đặt SAU `warmSfxRelease` (giọng/ảnh/SFX trước). Render: tải tối đa vài bài đã duyệt/mood, cache theo tên asset trong `.cache/music`, không tải lại. Studio đọc 2 khoá `app_settings`, không gọi GitHub lúc mở trang.
 
 ## 6. Scope
 
@@ -74,6 +74,13 @@ Kernel ACE-Step: một kernel/lượt daily cho mọi mood thiếu (≤ 8 mood �
 - src/app/studio/music/actions.ts
 - src/app/studio/music/decide-form.tsx
 - pipeline/history-revision.ts
+- pipeline/manual-history-render.ts
+- pipeline/manual-history-render.test.ts
+- pipeline/manual-life-render.ts
+- pipeline/manual-life-render.test.ts
+- pipeline/manual-render.ts
+- pipeline/release-gate.ts
+- pipeline/sfx-release.ts
 - src/app/studio/music/music.test.ts
 - src/lib/studio/navigation.ts
 - src/lib/studio/navigation.test.ts
@@ -99,6 +106,7 @@ File mới:
 - pipeline/music-generate.test.ts — kiểm AC-2 (musicTrackPasses) và điều kiện chạy producer; không gộp vào pipeline/sfx-release.test.ts vì repo đặt test cạnh code của chính module
 - pipeline/music-tracks.ts — tải bài đã duyệt về cache cho render, lỗi thì lùi kho cũ; không gộp vào pipeline/music-generate.ts vì render không được kéo theo code sinh nhạc/Kaggle
 - pipeline/music-tracks.test.ts — kiểm AC-5, AC-6, AC-7; không gộp vào pipeline/music-generate.test.ts vì render không kéo theo code sinh nhạc
+- pipeline/release-gate.ts — ngưỡng GPU tuần và điều kiện chạy trên Actions có token dùng chung cho producer SFX và nhạc; không gộp vào pipeline/kaggle.ts vì đó là về Release GitHub, không phải Kaggle
 - kaggle/acestep/run.py — kernel Kaggle sinh nhạc ACE-Step theo jobs.json; không gộp vào kaggle/audioldm/run.py vì khác model và tham số
 - src/app/studio/music/page.tsx — trang Studio duyệt nhạc; không gộp vào src/app/studio/assets/page.tsx vì Kho tài nguyên đọc theo video, thư viện nhạc không gắn video
 - src/app/studio/music/actions.ts — server action duyệt/bỏ; không gộp vào src/app/studio/actions.ts vì file đó đã lớn và action này chỉ thuộc trang nhạc
