@@ -103,9 +103,13 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - .devkit/edge-cases/VIEW-ENGINE.md
 - .devkit/reviews/VIEW-ENGINE.md
 - .devkit/red/VIEW-ENGINE.log
+- .devkit/failures/VIEW-ENGINE.log
+- .devkit/rca/VIEW-ENGINE-1.md
 
 <!-- File THÊM MỚI trong branch phải khai ở đây (verify.sh đối chiếu git): 1 dòng/file hoặc glob, đủ 2 phần sau dấu —. -->
 File mới:
+- .devkit/failures/VIEW-ENGINE.log — nhật ký lần verify đỏ, nguồn của gate root-cause; không gộp vào .devkit/rca/VIEW-ENGINE-1.md vì verify.sh tự ghi đúng đường dẫn này
+- .devkit/rca/VIEW-ENGINE-1.md — RCA lần verify đỏ F1 (2 test đỏ có sẵn trên main / chậm do tải); không gộp vào .devkit/design/VIEW-ENGINE.md vì rca.py kiểm đúng đường dẫn này
 - .devkit/red/VIEW-ENGINE.log — bằng chứng test đỏ trước code (neo commit test-only 9c1b9f4) cho cổng test-first; không gộp vào .devkit/design/VIEW-ENGINE.md vì test-first.sh ghi và đọc đúng đường dẫn này
 - pipeline/render-liveness.ts — nhận video `rendering` đã chết (run GitHub kết thúc hoặc im lặng quá ngưỡng) và trả về hàng đợi; không gộp vào pipeline/daily.ts vì thêm logic mới làm daily.ts vượt 400 dòng logic (clean-scan chặn), tách đúng một trách nhiệm ra
 - src/lib/ai/codex-lease-retry.test.ts — kiểm job chờ xong mà token vẫn cũ thì xin lại khoá chứ không gọi bằng token cũ; không gộp vào src/lib/ai/codex-lease.test.ts vì file đó đã commit trong commit test-only làm mốc red log
