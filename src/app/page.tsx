@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { LiveRefresh } from "@/components/live-refresh";
-import { ArrowRight, CheckCircle2, CircleAlert, Clapperboard, FileClock, Gauge, Plus, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clapperboard, Gauge, Plus, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -147,40 +147,37 @@ async function Todo() {
       </section>
     );
   return (
-    <section className="space-y-4" aria-label="Việc cần làm">
-      <div className="flex items-baseline gap-3">
+    <section className="space-y-2" aria-label="Việc cần làm">
+      <div className="flex items-center gap-3">
         <h2 className="text-base font-semibold">Việc cần làm</h2>
         <span className="chip chip-warn">{total}</span>
+        {broken.length > 0 && <Link href="/videos?loc=failed" className="ml-auto text-xs text-gold hover:underline">Tất cả video lỗi →</Link>}
       </div>
-      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {drafts.map((d, i) => (
-          <li key={`d${d.id}`} className="reveal" style={{ "--i": i } as React.CSSProperties}>
-            <ActionCard
-              tone="warn"
-              icon={<FileClock size={20} />}
-              kicker={`${d.seriesTitle} · chương ${d.number}`}
-              title={d.title}
-              hint="Chương mới viết xong, đang chờ bạn đọc và duyệt."
-              href={`/chapters/${d.id}`}
-              cta="Duyệt chương"
-            />
-          </li>
+      <ul className="divide-y divide-border rounded-xl border border-white/10 bg-black/25">
+        {drafts.map((d) => (
+          <TodoRow key={`d${d.id}`} tone="warn" label="Chờ duyệt" title={d.title} meta={`${d.seriesTitle} · chương ${d.number}`} hint="Chương mới viết xong" href={`/chapters/${d.id}`} cta="Duyệt chương" />
         ))}
-        {broken.map((b, i) => (
-          <li key={`b${b.id}`} className="reveal" style={{ "--i": drafts.length + i } as React.CSSProperties}>
-            <ActionCard
-              tone="bad"
-              icon={<CircleAlert size={20} />}
-              kicker={`${b.seriesTitle} · chương ${b.chapterNo}`}
-              title={b.status === "failed" ? "Render bị lỗi" : "Upload YouTube bị lỗi"}
-              hint={brokenVideoHint(b)}
-              href={`/videos/${b.id}`}
-              cta="Xem và sửa"
-            />
-          </li>
+        {broken.map((b) => (
+          <TodoRow key={`b${b.id}`} tone="bad" label={b.status === "failed" ? "Lỗi dựng" : "Lỗi đăng"} title={b.chapterTitle} meta={`${b.seriesTitle} · chương ${b.chapterNo} · #${b.id}`} hint={brokenVideoHint(b)} href={`/videos/${b.id}`} cta="Xem lỗi" />
         ))}
       </ul>
     </section>
+  );
+}
+
+const TODO_TONE = { warn: "bg-amber-500/15 text-amber-300", bad: "bg-red-500/15 text-red-300" } as const;
+
+/** Một việc = một dòng: nhãn trạng thái · tên · lý do ngắn · một nút. */
+function TodoRow({ tone, label, title, meta, hint, href, cta }: { tone: keyof typeof TODO_TONE; label: string; title: string; meta: string; hint: string; href: string; cta: string }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+      <span className={`w-24 shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-center text-xs font-medium ${TODO_TONE[tone]}`}>{label}</span>
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="truncate font-medium" title={title}>{title}</p>
+        <p className="truncate text-xs text-muted" title={`${meta} — ${hint}`}>{meta} · <span className={tone === "bad" ? "text-red-300/90" : ""}>{hint}</span></p>
+      </div>
+      <Link href={href} className="btn-secondary inline-flex shrink-0 items-center gap-1 !px-2.5 !py-1 text-xs">{cta} <ArrowRight size={13} aria-hidden="true" /></Link>
+    </li>
   );
 }
 
@@ -190,25 +187,6 @@ function brokenVideoHint(video: { status: string; error: string | null; uploadEr
   return raw ? shortReason(raw) : "Mở video để xem chi tiết.";
 }
 
-function ActionCard({ tone, icon, kicker, title, hint, href, cta }: { tone: "warn" | "bad"; icon: React.ReactNode; kicker: string; title: string; hint: string; href: string; cta: string }) {
-  const edge = tone === "warn" ? "border-amber-400/25 hover:border-amber-400/50" : "border-rose-400/30 hover:border-rose-400/60";
-  const badge = tone === "warn" ? "bg-amber-400/15 text-amber-300" : "bg-rose-500/20 text-rose-300";
-  return (
-    <div className={`lift glass flex h-full flex-col gap-3 rounded-xl p-4 ${edge}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 190px" }}>
-      <div className="flex items-start gap-3">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${badge}`}>{icon}</span>
-        <div className="min-w-0">
-          <p className="truncate text-xs text-muted">{kicker}</p>
-          <h3 className="line-clamp-2 font-semibold leading-snug">{title}</h3>
-        </div>
-      </div>
-      <p className="line-clamp-2 flex-1 text-sm text-muted">{hint}</p>
-      <Link href={href} className="btn-primary flex items-center justify-center gap-2 text-center">
-        {cta} <ArrowRight size={15} />
-      </Link>
-    </div>
-  );
-}
 
 const HIGHLIGHTS_SAMPLE_SIZE = 30;
 /** Cỡ icon tiêu đề mục (Video đáng chú ý / Tiến độ kiếm tiền). */

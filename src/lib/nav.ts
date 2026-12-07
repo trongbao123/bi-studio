@@ -1,20 +1,13 @@
-import { STUDIO_GROUPS, studioHref } from "./studio/navigation";
-import { BookOpen, Clapperboard, GitFork, LayoutDashboard, Sparkles, TvMinimal, type LucideIcon } from "lucide-react";
+import { STUDIO_GROUPS, WORKSPACE_PRIMARY, sectionOf } from "./studio/navigation";
+import type { LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; short: string; icon: LucideIcon; match: (path: string) => boolean };
 
-/**
- * Một menu duy nhất — khớp với `WORKSPACE_PRIMARY`/`WORKSPACE_GROUPS` trong `studio/navigation.ts`
- * (nav thật đang hiện trên màn hình). Dùng cho ⌘K ("Đi tới") và tính breadcrumb.
- */
-export const NAV: NavItem[] = [
-  { href: "/", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, match: (p) => p === "/" },
-  { href: "/videos", label: "Video", short: "Video", icon: Clapperboard, match: (p) => p.startsWith("/videos") },
-  { href: "/series", label: "Truyện", short: "Truyện", icon: BookOpen, match: (p) => p.startsWith("/series") || p.startsWith("/chapters") || p.startsWith("/lich-su") },
-  { href: "/studio/analytics", label: "Phân tích", short: "Phân tích", icon: TvMinimal, match: (p) => p.startsWith("/studio/analytics") },
-  { href: "/studio", label: "Nâng cao", short: "Nâng cao", icon: GitFork, match: (p) => p.startsWith("/studio") && !p.startsWith("/studio/analytics") },
-  { href: "/settings/ai", label: "Cài đặt", short: "Cài đặt", icon: Sparkles, match: (p) => p.startsWith("/settings") },
-];
+/** Một menu duy nhất — sinh từ `WORKSPACE_PRIMARY` (menu thật trên màn hình). Dùng cho ⌘K ("Đi tới"). */
+export const NAV: NavItem[] = WORKSPACE_PRIMARY.map((item) => ({
+  href: item.path, label: item.label, short: item.label, icon: item.icon,
+  match: (p: string) => (item.path === "/" ? p === "/" : sectionOf(p)?.path === item.path || p.startsWith(item.path)),
+}));
 
 const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/$/, () => ["Tổng quan"]],
@@ -25,34 +18,27 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/videos$/, () => ["Video"]],
   [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
   [/^\/lich-su/, () => ["Truyện", "Đề tài lịch sử"]],
-  [/^\/studio\/analytics/, () => ["Phân tích"]],
-  [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Nâng cao", "Ma trận phân cảnh", `#${m[1]}`]],
-  [/^\/studio$/, () => ["Nâng cao", "Sản xuất"]],
-  [/^\/studio\/inbox/, () => ["Nâng cao", "Cần xử lý"]],
-  [/^\/studio\/crew$/, () => ["Nâng cao", "Đoàn phim AI"]],
-  [/^\/studio\/crew\/([a-z-]+)/, (m) => ["Nâng cao", "Đoàn phim AI", m[1]]],
-  [/^\/trends/, () => ["Phân tích", "Xu hướng"]],
-  [/^\/usage/, () => ["Nâng cao", "Chi phí & hạn mức"]],
-  [/^\/settings\/ai/, () => ["Cài đặt", "AI"]],
+  [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Video", "Ma trận phân cảnh", `#${m[1]}`]],
+  [/^\/studio\/edit\/(\d+)/, (m) => ["Video", "Dựng phim", `#${m[1]}`]],
+  [/^\/usage/, () => ["Hệ thống", "Chi phí & hạn mức"]],
 ];
 
 /** Đường dẫn → các đoạn breadcrumb (không gọi dữ liệu: layout phải rẻ). */
 export function crumbsOf(path: string, assetKind?: string | null): string[] {
   if (path === "/studio/assets" && assetKind) {
     const library = STUDIO_GROUPS.flatMap(group => group.links).find(item => item.path === path && item.kind === assetKind);
-    if (library) return ["Nâng cao", library.label];
+    if (library) return ["Thư viện", library.label];
   }
   for (const [re, f] of CRUMBS) {
     const m = path.match(re);
     if (m) return f(m);
   }
-  const sectionPath = path.split("/").slice(0, 3).join("/");
-  if (sectionPath.startsWith("/studio/")) {
-    const destination = STUDIO_GROUPS.flatMap(group => group.links).find(item => studioHref(item) === sectionPath);
-    if (destination) {
-      const detail = path.slice(sectionPath.length + 1);
-      return detail ? ["Nâng cao", destination.label, `#${detail}`] : ["Nâng cao", destination.label];
-    }
+  const section = sectionOf(path);
+  if (section) {
+    const tab = [...section.tabs].sort((a, b) => b.path.length - a.path.length).find(item => path === item.path || path.startsWith(`${item.path}/`));
+    const detail = tab && path.length > tab.path.length ? path.slice(tab.path.length + 1) : "";
+    const trail = [section.label, ...(tab ? [tab.label] : [])];
+    return detail ? [...trail, `#${detail}`] : trail;
   }
   return ["Bi-Studio"];
 }

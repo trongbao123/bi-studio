@@ -97,7 +97,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
             <div className="flex min-w-0 items-center gap-2 empty:hidden sm:max-w-[24%]">
               {shellMode === "studio" && <PathAware render={path => {
                 if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
-                return <WorkspaceBackLink fallbackHref={path === "/studio" ? "/" : "/studio"} className="icon-btn" aria-label="Quay lại"><ArrowLeft size={16} /></WorkspaceBackLink>;
+                return <WorkspaceBackLink fallbackHref="/" className="icon-btn" aria-label="Quay lại"><ArrowLeft size={16} /></WorkspaceBackLink>;
               }} />}
               <Breadcrumb />
             </div>

@@ -229,7 +229,7 @@ export async function todo(channel: string | null = null) {
       .orderBy(desc(chapters.updatedAt))
       .limit(8),
     db()
-      .select({ id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error, uploadError: videos.uploadError, chapterNo: chapters.number, seriesTitle: series.title })
+      .select({ id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error, uploadError: videos.uploadError, chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))

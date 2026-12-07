@@ -28,7 +28,6 @@ vi.mock("@/db", () => ({
 }));
 
 import AnalyticsPage from "./analytics/page";
-import PipelinePage from "./pipeline/page";
 import ResourcesPage from "./resources/page";
 
 beforeEach(() => {
@@ -42,16 +41,10 @@ async function renderRoute(page: ReactNode) {
   await html.allReady;
 }
 
-const pipelineProps = {
-  searchParams: Promise.resolve({ q: " tập 2 ", page: "2" }),
-  params: Promise.resolve({}),
-};
-
 describe("Studio route streaming", () => {
   it.each([
     { boundaries: 1, route: "Analytics", open: () => AnalyticsPage() },
     { boundaries: 1, route: "Resources", open: () => ResourcesPage() },
-    { boundaries: 1, route: "Pipeline", open: () => PipelinePage(pipelineProps) },
   ])("defers $route request data until rendering the page", async ({ open, boundaries }) => {
     const page = await open();
     expect(connection).not.toHaveBeenCalled();
@@ -70,12 +63,6 @@ describe("Studio route streaming", () => {
 });
 
 describe("Studio channel scope", () => {
-  it.each(["lich-su", "chuyen-doi"])("passes selected channel %s to the production episode query", async (channel) => {
-    cookie.mockReturnValue({ value: channel });
-    await renderRoute(await PipelinePage(pipelineProps));
-    expect(videoCards).toHaveBeenCalledWith({ channel, q: "tập 2", offset: 30, limit: 31 });
-  });
-
   it.each(["lich-su", "chuyen-doi"])("applies selected channel %s alongside publication conditions in Analytics", async (channel) => {
     cookie.mockReturnValue({ value: channel });
     await renderRoute(await AnalyticsPage());

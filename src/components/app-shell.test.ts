@@ -39,8 +39,8 @@ it.each(["series", "studio", "videos"])("shows one shared destination menu on %s
   const html = renderToStaticMarkup(React.createElement(AppShell, null, "Nội dung"));
   expect(html.match(/<nav aria-label="Điều hướng chính"/g)).toHaveLength(1);
   expect(html).not.toContain("data-global-tabs");
-  expect(html).toContain('href="/studio/inbox"');
-  expect(html).not.toContain('href="/studio/approvals"');
+  expect(html).toContain('href="/studio/monitor"');
+  expect(html).not.toContain('href="/studio/inbox"');
 });
 
 it.each(["login", "about", "privacy"])("omits search and workspace controls on /%s", segment => {

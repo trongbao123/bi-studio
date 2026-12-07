@@ -53,7 +53,7 @@ async function VideoCrew({ id }: { id: number }) {
     <section className="space-y-4">
       <nav className="flex flex-wrap gap-3 text-sm">
         <Link href={`/videos/${id}`} className="btn-secondary">Tiến trình</Link>
-        <Link href="/studio" className="btn-secondary">Command Center</Link>
+        <Link href="/videos" className="btn-secondary">Tất cả video</Link>
       </nav>
       <h1 className="text-xl font-semibold">Đoàn phim · Video #{id}</h1>
       <Swimlane jobs={jobs} />

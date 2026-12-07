@@ -48,7 +48,7 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
       issue ? <details><summary className="cursor-pointer text-amber-300">Cần xem</summary>{issue.note}</details> : UNKNOWN] };
   }) ?? [];
   return <section className="space-y-4">
-    <WorkspaceBackLink fallbackHref="/studio/pipeline" className="text-sm text-muted">← Quay lại</WorkspaceBackLink>
+    <WorkspaceBackLink fallbackHref="/videos" className="text-sm text-muted">← Quay lại</WorkspaceBackLink>
     <header><h1 className="text-xl font-semibold">Ma trận phân cảnh</h1><p className="text-sm text-muted">{video.title}</p></header>
     {[{ title: "Tiến trình sản xuất", records: rows }, { title: `Bản dựng #${source?.assetId}`, records: exportedRows }].map(({ title, records }) => {
       if (!records.length) return null;

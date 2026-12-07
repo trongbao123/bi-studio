@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowRight, CircleAlert, Clapperboard, ClipboardCheck, Clock3, Loader2, Smartphone } from "lucide-react";
+import { AlertCircle, ArrowRight, CircleAlert, Clapperboard, ClipboardCheck, Clock3, Film, Grid2x2, Loader2, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { assetUrl } from "@/lib/asset-url";
 import { channelName } from "@/lib/channel-filter";
@@ -28,7 +28,7 @@ const STAGE: Record<VideoCard["status"], { label: string; chip: string }> = {
 /** Nút hành động DUY NHẤT của dòng — luôn trỏ tới nơi đã có sẵn thao tác đó, không viết thao tác mới. */
 function RowAction({ video }: { video: VideoCard }) {
   if (video.status === "awaiting_approval" || video.status === "held")
-    return <Link href="/studio/inbox?view=approvals" className="btn-primary inline-flex shrink-0 items-center gap-1.5 !px-2.5 !py-1 text-xs">
+    return <Link href="/videos?loc=review" className="btn-primary inline-flex shrink-0 items-center gap-1.5 !px-2.5 !py-1 text-xs">
       <ClipboardCheck size={ACTION_ICON_SIZE} aria-hidden="true" /> Duyệt
     </Link>;
   if (video.status === "failed" || video.uploadStatus === "failed")
@@ -86,6 +86,10 @@ export function VideoRow({ video, snapshot }: { video: VideoCard; snapshot: YtSt
           {stage.label}{video.status === "rendering" && video.pct != null ? ` ${Math.round(video.pct * PERCENT_SCALE)}%` : ""}
         </span>
         <RowAction video={video} />
+        <span className="hidden items-center gap-0.5 sm:flex">
+          <Link href={`/studio/pipeline/${video.id}`} title="Ma trận phân cảnh" aria-label="Ma trận phân cảnh" className="icon-btn !size-8 text-muted hover:text-foreground"><Grid2x2 size={ACTION_ICON_SIZE + 2} aria-hidden="true" /></Link>
+          <Link href={`/studio/edit/${video.id}`} title="Dựng phim" aria-label="Dựng phim" className="icon-btn !size-8 text-muted hover:text-foreground"><Film size={ACTION_ICON_SIZE + 2} aria-hidden="true" /></Link>
+        </span>
       </div>
     </li>
   );

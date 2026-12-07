@@ -12,7 +12,9 @@ import type { Video } from "@/db/schema";
 import { pageList } from "@/lib/paging";
 import { videoCards, videoCount, type VideoKind } from "@/lib/studio";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
-import { viewChannel } from "@/lib/channel-filter";
+import { channelName, viewChannel } from "@/lib/channel-filter";
+import { ApprovalRow } from "@/components/crew/approval-row";
+import { STUDIO_PAGE_SIZE, studioApprovalQueue } from "@/lib/studio-command";
 
 /** Cỡ icon cảnh báo trong banner gom lỗi. */
 const BANNER_ICON_SIZE = 16;
@@ -22,13 +24,18 @@ const BANNER_ICON_SIZE = 16;
  * Giữ nguyên các `id` đã dùng ở nơi khác (⌘K, trang chủ): running/ready/failed/published.
  */
 const STATUS_TABS: { id: string; label: string; statuses?: Video["status"][] }[] = [
-  { id: "all", label: "Tất cả" },
-  { id: "review", label: "Chờ duyệt", statuses: ["awaiting_approval", "held"] },
-  { id: "failed", label: "Kẹt / Lỗi", statuses: ["failed"] },
+  { id: "review", label: "Cần duyệt", statuses: ["awaiting_approval", "held"] },
+  { id: "failed", label: "Lỗi", statuses: ["failed"] },
   { id: "running", label: "Đang làm", statuses: ["queued", "rendering"] },
   { id: "ready", label: "Chờ đăng", statuses: ["ready"] },
   { id: "published", label: "Đã đăng", statuses: ["published"] },
+  { id: "all", label: "Tất cả" },
 ];
+
+const ALL_TAB = STATUS_TABS[STATUS_TABS.length - 1];
+/** Tab cần người xử lý — số lượng tô màu để thấy ngay. */
+const URGENT_TONE: Record<string, string> = { review: "bg-amber-500/20 text-amber-300", failed: "bg-red-500/20 text-red-300" };
+const URGENT_TABS = new Set(Object.keys(URGENT_TONE));
 
 const KIND_TABS: { id: string; label: string; kind?: VideoKind }[] = [
   { id: "all", label: "Mọi loại" },
@@ -43,7 +50,7 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
       <PageHeader
         compact
         title="Video"
-        description="Lọc theo việc cần làm: chờ duyệt, lỗi, đang làm, chờ đăng, đã đăng."
+        description="Mọi video ở một chỗ — tab đỏ/vàng là việc cần bạn xử lý."
         actions={
           <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
             <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
@@ -54,9 +61,9 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
         <YoutubeNotice searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={<Bone className="h-20 w-full" />}>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-1 p-2">
-          <VideoSearch />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
           <Tabs searchParams={searchParams} />
+          <VideoSearch />
         </div>
       </Suspense>
       <Suspense fallback={<VideoListSkeleton />}>
@@ -127,7 +134,7 @@ async function FailedErrorBanner({ channel, kind, q }: { channel: string | null;
 async function query(searchParams: PageProps<"/videos">["searchParams"]) {
   const sp = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const status = STATUS_TABS.find((t) => t.id === one(sp.loc)) ?? STATUS_TABS[0];
+  const status = STATUS_TABS.find((t) => t.id === one(sp.loc)) ?? ALL_TAB;
   const kind = KIND_TABS.find((t) => t.id === one(sp.kind)) ?? KIND_TABS[0];
   const q = one(sp.q).slice(0, 80);
   const page = Math.max(1, Math.floor(Number(one(sp.page)) || 1));
@@ -146,28 +153,44 @@ function href({ loc, kind, q, page = 1 }: { loc: string; kind: string; q: string
 }
 
 async function Tabs({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
-  const { status, kind, q } = await query(searchParams);
+  await connection();
+  const [{ status, kind, q }, channel] = await Promise.all([query(searchParams), viewChannel()]);
+  const counts = await Promise.all(STATUS_TABS.map((t) => videoCount({ statuses: t.statuses, kind: kind.kind, channel, q: "" })));
+  return (
+    <nav className="flex flex-wrap gap-1" aria-label="Lọc theo trạng thái">
+      {STATUS_TABS.map((t, i) => {
+        const active = t.id === status.id;
+        const countTone = URGENT_TABS.has(t.id) && counts[i] > 0 ? URGENT_TONE[t.id] : "text-muted";
+        return (
+          <Link key={t.id} href={href({ loc: t.id, kind: kind.id, q })} aria-current={active ? "page" : undefined}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${active ? "bg-white/10 font-semibold text-white" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"}`}>
+            {t.label}
+            <span className={`rounded px-1.5 text-xs tabular-nums ${countTone}`}>{counts[i]}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Tab "Cần duyệt": duyệt/trả về ngay trên dòng (cùng hàng chờ với hộp thư cũ). */
+async function ReviewList({ page }: { page: number }) {
+  const channel = await viewChannel();
+  const rows = await studioApprovalQueue(channel, page);
+  const queue = rows.slice(0, STUDIO_PAGE_SIZE);
+  if (!queue.length) return <p className="rounded-lg border border-border bg-surface-1 px-5 py-10 text-center text-sm text-muted">Không có video nào chờ duyệt.</p>;
   return (
     <>
-      <nav className="seg" aria-label="Lọc theo trạng thái">
-        {STATUS_TABS.map((t) => (
-          <Link key={t.id} href={href({ loc: t.id, kind: kind.id, q })} aria-current={t.id === status.id ? "page" : undefined} className="seg-item">
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-      <nav className="flex flex-wrap gap-1" aria-label="Lọc theo loại">
-        {KIND_TABS.map((t) => (
-          <Link
-            key={t.id}
-            href={href({ loc: status.id, kind: t.id, q })}
-            aria-current={t.id === kind.id ? "page" : undefined}
-            className="rounded border border-transparent px-2.5 py-1.5 text-xs text-muted hover:bg-surface-2 hover:text-foreground aria-current:border-border aria-current:bg-surface-3 aria-current:font-medium aria-current:text-foreground"
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
+      <ul aria-label="Video chờ duyệt" className="divide-y divide-border rounded-lg border border-border bg-surface-1">
+        {queue.map((video) => <ApprovalRow key={video.id} video={video} context={{ projectTitle: video.projectTitle, channelLabel: channelName(video.channel), waiting: video.waiting }} />)}
+      </ul>
+      {(page > 1 || rows.length > STUDIO_PAGE_SIZE) && (
+        <nav aria-label="Phân trang" className="flex items-center justify-center gap-3 text-sm">
+          {page > 1 && <Link className="btn-secondary" href={`/videos?loc=review&page=${page - 1}`}>Trang trước</Link>}
+          <span className="text-muted">Trang {page}</span>
+          {rows.length > STUDIO_PAGE_SIZE && <Link className="btn-secondary" href={`/videos?loc=review&page=${page + 1}`}>Trang sau</Link>}
+        </nav>
+      )}
     </>
   );
 }
@@ -175,6 +198,7 @@ async function Tabs({ searchParams }: { searchParams: PageProps<"/videos">["sear
 async function VideoList({ searchParams }: { searchParams: PageProps<"/videos">["searchParams"] }) {
   await connection();
   const [{ status, kind, q, page }, channel] = await Promise.all([query(searchParams), viewChannel()]);
+  if (status.id === "review" && !q) return <ReviewList page={page} />;
   const filter = { statuses: status.statuses, kind: kind.kind, q, channel };
   const [list, total, stats] = await Promise.all([
     videoCards({ ...filter, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),

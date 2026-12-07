@@ -59,7 +59,8 @@ function studioDestinationActive(destination: StudioDestination, route: CurrentS
   const { path } = destination;
   if (!route.pathname) return false;
   if (path === "/series") return ["/series", "/lich-su", "/chapters"].some(prefix => route.pathname === prefix || route.pathname.startsWith(`${prefix}/`));
-  if (path === "/" || path === "/videos" || path === "/settings/ai") return path === "/" ? route.pathname === "/" : route.pathname.startsWith(path);
+  if (path === "/") return route.pathname === "/";
+  if (path === "/videos") return route.pathname.startsWith("/videos");
   return sectionOf(route.pathname)?.path === path;
 }
 

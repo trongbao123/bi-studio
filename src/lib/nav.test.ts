@@ -1,25 +1,26 @@
 import { expect, it } from "vitest";
-import { crumbsOf } from "./nav";
+import { crumbsOf, NAV } from "./nav";
 
 it.each([
-  ["/studio/inbox", ["Nâng cao", "Cần xử lý"]],
-  ["/studio/edit", ["Nâng cao", "Xưởng dựng phim"]],
-  ["/studio/edit/81", ["Nâng cao", "Xưởng dựng phim", "#81"]],
-  ["/studio/pipeline/14", ["Nâng cao", "Ma trận phân cảnh", "#14"]],
-  ["/studio/gpu", ["Nâng cao", "Hạ tầng GPU"]],
-  ["/studio/monitor", ["Nâng cao", "Đang chạy"]],
+  ["/videos", ["Video"]],
+  ["/studio/edit", ["Thư viện", "Bản xuất"]],
+  ["/studio/edit/81", ["Video", "Dựng phim", "#81"]],
+  ["/studio/pipeline/14", ["Video", "Ma trận phân cảnh", "#14"]],
+  ["/studio/gpu", ["Hệ thống", "GPU"]],
+  ["/studio/monitor", ["Hệ thống", "Đang chạy"]],
+  ["/studio/crew/director", ["Hệ thống", "Đoàn phim AI", "#director"]],
+  ["/studio/workflow", ["Cài đặt", "Quy trình"]],
+  ["/trends", ["Phân tích", "Xu hướng"]],
 ])("names the open workspace at %s", (path, expected) => {
   expect(crumbsOf(path as string)).toEqual(expected);
 });
 
 it.each([["scripts", "Kịch bản"], ["audio", "Âm thanh"], ["media", "Hình ảnh & Video"]])(
   "names the selected asset library %s",
-  (kind, label) => expect(crumbsOf("/studio/assets", kind)).toEqual(["Nâng cao", label]),
+  (kind, label) => expect(crumbsOf("/studio/assets", kind)).toEqual(["Thư viện", label]),
 );
 
-it("keeps one menu: NAV has exactly one entry per top-level destination, no duplicate labels or hrefs", async () => {
-  const { NAV } = await import("./nav");
-  expect(NAV.map((item) => item.href)).toEqual(["/", "/videos", "/series", "/studio/analytics", "/studio", "/settings/ai"]);
-  const labels = NAV.map((item) => item.label);
-  expect(new Set(labels).size).toBe(labels.length);
+it("keeps one flat menu of 7 destinations", () => {
+  expect(NAV.map((item) => item.href)).toEqual(["/", "/videos", "/series", "/studio/analytics", "/studio/edit", "/studio/monitor", "/settings/ai"]);
+  expect(NAV.map((item) => item.label)).toEqual(["Tổng quan", "Video", "Truyện", "Phân tích", "Thư viện", "Hệ thống", "Cài đặt"]);
 });

@@ -19,7 +19,7 @@ export function RenderPicker({ choices, selectedId, pathname, filter }: PickerPr
       className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-surface-3">
       <span className="truncate">{selected ? "#" + selected.id + " · " + selected.title : "Chọn bản dựng"}</span><span aria-hidden="true">⌄</span>
     </button>
-    <Link className="shrink-0 text-sm text-accent-2 hover:underline" href="/studio/pipeline">Tất cả bản dựng</Link>
+    <Link className="shrink-0 text-sm text-accent-2 hover:underline" href="/videos">Tất cả video</Link>
     <dialog ref={dialog} aria-labelledby="render-picker-title" className="fixed inset-0 m-auto w-[min(38rem,94vw)] rounded-xl border border-border bg-surface-1 p-4 text-foreground shadow-xl backdrop:bg-black/60">
       <div className="mb-3 flex items-center justify-between"><h2 id="render-picker-title" className="font-semibold">Chọn bản dựng</h2>
         <button type="button" onClick={() => dialog.current?.close()} className="px-2 py-1 text-sm">Đóng</button></div>
