@@ -31,7 +31,7 @@ import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
 import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
-import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT } from "./life-budget";
+import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT, shouldDeferLifeClaim } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
 import { dispatchRenderJob, markRenderDispatched } from "./render-dispatch";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
@@ -1526,6 +1526,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     return;
   }
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
+  if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
+    console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
+    return;
+  }
   const runUrl = crewRunUrl() ?? null;
   // Giữ chỗ nguyên tử: job render.yml và job daily có thể cùng nhặt 1 video → chỉ một job được render (tránh đăng trùng YouTube).
   const claimed = await db()

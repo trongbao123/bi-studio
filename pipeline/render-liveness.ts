@@ -41,7 +41,7 @@ export async function renderRunTerminated(runUrl: string | null | undefined): Pr
 }
 
 /** Video "rendering" đã bị xét chết: dữ liệu cần để dựng điều kiện ghi lại. */
-type DeadCandidate = { id: number; history: boolean; runUrl: string | null; runTerminated: boolean };
+export type DeadCandidate = { id: number; history: boolean; runUrl: string | null; runTerminated: boolean; updatedAt: Date };
 
 /** Run cũ đã kết thúc mà nhịp tim mới hơn ngần này phút thì video có thể vừa được nhận lại, chưa kịp ghi run_url mới. */
 const RUN_END_GRACE_MINUTES = 5;
@@ -58,10 +58,13 @@ export function runEndCountsAsDead({ runTerminated, updatedAt, now }: RunEndEvid
   return (now.getTime() - updatedAt.getTime()) / MS_PER_MINUTE >= RUN_END_GRACE_MINUTES;
 }
 
-/** Điều kiện ghi lại lúc requeue: video chết vì run kết thúc thì phải còn đúng run đó; chết vì im lặng thì nhịp tim vẫn cũ. */
-function stillDeadAtWrite(video: DeadCandidate, now: Date) {
-  // Worker mới nhận video sẽ ghi run_url khác → bản ghi đổi run thì không bị requeue nhầm dù nhịp tim mới.
-  if (video.runTerminated && video.runUrl) return and(eq(videos.id, video.id), eq(videos.runUrl, video.runUrl));
+/**
+ * Điều kiện ghi lại lúc requeue: video chết vì run kết thúc thì phải còn đúng run đó VÀ chưa có nhịp tim mới hơn mốc
+ * lúc quét (video lịch sử vừa được claim giữ run_url cũ); chết vì im lặng thì nhịp tim vẫn cũ.
+ */
+export function stillDeadAtWrite(video: DeadCandidate, now: Date) {
+  // Worker mới nhận video ghi run_url khác và đổi updatedAt → bản ghi đã được nhận lại thì không bị requeue nhầm.
+  if (video.runTerminated && video.runUrl) return and(eq(videos.id, video.id), eq(videos.runUrl, video.runUrl), lte(videos.updatedAt, video.updatedAt));
   const minutes = video.history ? HISTORY_STUCK_MINUTES : STUCK_MINUTES;
   return and(eq(videos.id, video.id), lte(videos.updatedAt, new Date(now.getTime() - minutes * MS_PER_MINUTE)));
 }

@@ -33,13 +33,25 @@ export function lifeBudgetExceeded(startedAt: number, now: number, budgetMinutes
 export type RenderProgress = { attempt: number; doneNow: number; doneBefore: number };
 
 /**
- * Lượt kế của video dựng nhiều lượt: lượt nhích thêm cảnh thì giữ nguyên số lượt (video 650 cảnh cần nhiều lượt vẫn
- * đi tiếp); lượt không nhích hoặc lùi (cache mất) tính thêm 1, quá `MAX_RENDER_ATTEMPTS` thì bỏ cuộc để không đốt giờ máy vô hạn.
+ * Lượt kế của video dựng nhiều lượt, đếm số lượt LIÊN TIẾP không tiến bộ: lượt nhích thêm cảnh đưa bộ đếm về 1 (video
+ * 650 cảnh cần nhiều lượt vẫn đi tiếp); lượt không nhích hoặc lùi (cache mất) tính thêm 1, quá `MAX_RENDER_ATTEMPTS`
+ * thì bỏ cuộc để không đốt giờ máy vô hạn.
  */
 export function nextRenderAttempt({ attempt, doneNow, doneBefore }: RenderProgress): { attempt: number; giveUp: boolean } {
-  if (doneNow > doneBefore) return { attempt, giveUp: false };
+  if (doneNow > doneBefore) return { attempt: 1, giveUp: false };
   const nextAttempt = attempt + 1;
   return { attempt: nextAttempt, giveUp: nextAttempt > MAX_RENDER_ATTEMPTS };
+}
+
+/** Input của `shouldDeferLifeClaim`. */
+export type LifeClaimCheck = { life: boolean; startedAt: number; now: number };
+
+/**
+ * Có nên hoãn claim video này không: chuyện đời mà ngân sách tiến trình đã cạn thì để video giữ `queued` — claim rồi
+ * mới dừng sẽ chạy lại TTS/đạo diễn vô ích và bị tính "không tiến bộ". Kênh khác có ngân sách riêng nên không hoãn.
+ */
+export function shouldDeferLifeClaim({ life, startedAt, now }: LifeClaimCheck): boolean {
+  return life && lifeBudgetExceeded(startedAt, now);
 }
 
 /** Số lượt và số cảnh đã dựng xong lưu trên `videos.meta` sau lượt dừng vì ngân sách (`renderAttempt`/`renderDoneScenes`). */

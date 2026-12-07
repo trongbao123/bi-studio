@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, nextRenderAttempt, LIFE_RENDER_BUDGET_MINUTES, MAX_RENDER_ATTEMPTS } from "./life-budget";
+import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, nextRenderAttempt, shouldDeferLifeClaim, LIFE_RENDER_BUDGET_MINUTES, MAX_RENDER_ATTEMPTS } from "./life-budget";
 
 const MS_PER_MINUTE = 60_000;
 
@@ -10,11 +10,11 @@ describe("nextRenderAttempt (VIEW-ENGINE AC-6, case 13/14)", () => {
   });
 
   it("case 13: lượt có tiến bộ (300→400 cảnh) không tính vào hạn 3 lượt, không bỏ", () => {
-    expect(nextRenderAttempt({ attempt: 2, doneNow: 400, doneBefore: 300 })).toEqual({ attempt: 2, giveUp: false });
+    expect(nextRenderAttempt({ attempt: 2, doneNow: 400, doneBefore: 300 })).toEqual({ attempt: 1, giveUp: false });
   });
 
   it("case 13: video đã ở lượt 3 mà vẫn nhích thêm cảnh thì không bị đánh failed", () => {
-    expect(nextRenderAttempt({ attempt: 3, doneNow: 400, doneBefore: 300 })).toEqual({ attempt: 3, giveUp: false });
+    expect(nextRenderAttempt({ attempt: 3, doneNow: 400, doneBefore: 300 })).toEqual({ attempt: 1, giveUp: false });
   });
 
   it("lượt không nhích thêm cảnh nào thì tăng số lượt, chưa bỏ", () => {
@@ -118,7 +118,7 @@ describe("lifeRenderStateOf — bộ đếm lượt chỉ có nghĩa giữa các
 describe("lifePassVerdict (case 25)", () => {
   it("dừng vì ngân sách còn tiến bộ → ghi dấu 'budget' + bộ đếm để lượt kế đọc", () => {
     expect(lifePassVerdict({ done: 400, before: { attempt: 2, doneBefore: 300 } })).toEqual({
-      giveUp: false, metaPatch: { renderPauseKind: "budget", renderAttempt: 2, renderDoneScenes: 400 },
+      giveUp: false, metaPatch: { renderPauseKind: "budget", renderAttempt: 1, renderDoneScenes: 400 },
     });
   });
 
@@ -126,5 +126,33 @@ describe("lifePassVerdict (case 25)", () => {
     expect(lifePassVerdict({ done: 300, before: { attempt: 3, doneBefore: 300 } })).toEqual({
       giveUp: true, metaPatch: { renderPauseKind: null, renderAttempt: 4, renderDoneScenes: 300 },
     });
+  });
+});
+
+describe("nextRenderAttempt đếm lượt LIÊN TIẾP không tiến bộ (VIEW-ENGINE AC-6, case 29)", () => {
+  it("case 29: không tiến bộ → tiến bộ → không tiến bộ ⇒ attempt 2, chưa giveUp", () => {
+    const first = nextRenderAttempt({ attempt: 1, doneNow: 0, doneBefore: 0 });
+    expect(first).toEqual({ attempt: 2, giveUp: false });
+    const second = nextRenderAttempt({ attempt: first.attempt, doneNow: 100, doneBefore: 0 });
+    expect(second).toEqual({ attempt: 1, giveUp: false });
+    expect(nextRenderAttempt({ attempt: second.attempt, doneNow: 100, doneBefore: 100 })).toEqual({ attempt: 2, giveUp: false });
+  });
+});
+
+describe("shouldDeferLifeClaim (VIEW-ENGINE AC-6, case 28) — không claim video chuyện đời khi ngân sách tiến trình đã cạn", () => {
+  const startedAt = 1_000_000;
+  const spent = startedAt + 231 * MS_PER_MINUTE;
+  const fresh = startedAt + 10 * MS_PER_MINUTE;
+
+  it("case 28: chuyện đời + ngân sách đã cạn → hoãn, để video giữ queued (không TTS/đạo diễn, không tăng attempt)", () => {
+    expect(shouldDeferLifeClaim({ life: true, startedAt, now: spent })).toBe(true);
+  });
+
+  it("chuyện đời còn ngân sách → claim bình thường", () => {
+    expect(shouldDeferLifeClaim({ life: true, startedAt, now: fresh })).toBe(false);
+  });
+
+  it("không phải chuyện đời (lịch sử/kênh khác có ngân sách riêng) → không bao giờ hoãn", () => {
+    expect(shouldDeferLifeClaim({ life: false, startedAt, now: spent })).toBe(false);
   });
 });
