@@ -15,6 +15,7 @@ import { isLifeStory } from "@/lib/story/life";
 import { HISTORY_GENRE, isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
+import { closeStaleCrewJobs } from "@/lib/crew/stale-jobs";
 import { ensureWebsub } from "@/lib/websub";
 import { regradeOpeningGateBacklog } from "./opening-gate-sweep";
 import { commentOnPublished, postPendingCreditComments } from "./comment";
@@ -450,6 +451,10 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
 /** Run scheduled maintenance, and production when the current pause allows new work. */
 export async function runDaily(maintenanceOnly = false) {
   await loadSecrets(true);
+  // Lượt crew bị ngắt (job huỷ/hết giờ) không tự đóng → đóng ở đây, không thì sơ đồ Đoàn phim báo "đang làm" mãi.
+  await closeStaleCrewJobs()
+    .then((n) => n && console.log(`Đóng ${n} lượt crew bị ngắt`))
+    .catch((e) => console.warn("⚠ Đóng lượt crew bị ngắt:", e instanceof Error ? e.message : e));
   // Webhook YouTube (đổi tiêu đề/mô tả → app kéo về ngay): gia hạn khi sắp hết hạn. Lỗi không chặn daily.
   await ensureWebsub()
     .then((r) => console.log(`WebSub: ${r}`))

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, or, sql } from "drizzle-orm";
+import { staleRunningCutoff } from "@/lib/crew/stale-jobs";
 import { db } from "@/db";
 import { chapters, crewJobs, series, videos, type Video } from "@/db/schema";
 import { visibleChannelFilter } from "@/lib/channel-filter";
@@ -145,7 +146,7 @@ export async function studioProduction(channel: string | null) {
   const films = [...productionFilmsShown, ...attentionFilmsShown];
   const running = films.length ? await db().select({
     id: crewJobs.id, filmId: crewJobs.videoId, role: crewJobs.role, model: crewJobs.model, summary: crewJobs.summary,
-  }).from(crewJobs).where(and(eq(crewJobs.status, "running"), inArray(crewJobs.videoId, films.map(({ id }) => id))))
+  }).from(crewJobs).where(and(eq(crewJobs.status, "running"), gte(crewJobs.startedAt, staleRunningCutoff()), inArray(crewJobs.videoId, films.map(({ id }) => id))))
     .orderBy(desc(crewJobs.id)) : [];
   const jobsByFilm = new Map<number, typeof running>();
   for (const job of running) {

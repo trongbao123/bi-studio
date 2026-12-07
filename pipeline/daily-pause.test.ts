@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
 vi.mock("@/db", () => ({ db: mocks.dataStore }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
+vi.mock("@/lib/crew/stale-jobs", () => ({ closeStaleCrewJobs: vi.fn(async () => 0) }));
 vi.mock("@/lib/websub", () => ({ ensureWebsub: mocks.websub }));
 vi.mock("./comment", () => ({ commentOnPublished: mocks.publicComment, postPendingCreditComments: mocks.creditComment }));
 vi.mock("./schedule", () => ({ rotateSchedule: mocks.rotate }));

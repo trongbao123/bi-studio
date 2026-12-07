@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { staleRunningCutoff } from "@/lib/crew/stale-jobs";
 import { db } from "@/db";
 import { chapters, crewJobs, series, videos } from "@/db/schema";
 import type { CrewRoleId } from "./roster";
@@ -26,7 +27,7 @@ type WorkforceRunQuery = { role: CrewRoleId; runId?: number };
 
 /** Resolve an attempt only within its owning role, including a possibly deleted video reference. */
 export async function readWorkforceRun({ role, runId }: WorkforceRunQuery) {
-  const selector = runId === undefined ? eq(crewJobs.status, "running") : eq(crewJobs.id, runId);
+  const selector = runId === undefined ? and(eq(crewJobs.status, "running"), gte(crewJobs.startedAt, staleRunningCutoff())) : eq(crewJobs.id, runId);
   const [run] = await db().select({
     ...attemptFields, output: crewJobs.output,
     video: { id: videos.id, assets: videos.assets },

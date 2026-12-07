@@ -4,6 +4,7 @@
  * riêng để test được (`queries.test.ts`); phần còn lại gọi DB qua Drizzle, theo đúng khuôn `pipeline/crew.ts`.
  */
 import { and, count, desc, eq, gte, like, or, sql } from "drizzle-orm";
+import { staleRunningCutoff } from "./stale-jobs";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, videos, series, type CrewJob } from "@/db/schema";
 import { DAILY_BRIEF_KEY, recentJobsWithLeadTimeHistory } from "@/../pipeline/crew/daily-brief";
@@ -104,7 +105,7 @@ async function kaggleGpuUsedRatio(): Promise<number | null> {
 }
 
 async function runningCrewJobs(): Promise<CrewJob[]> {
-  return db().select().from(crewJobs).where(eq(crewJobs.status, "running"));
+  return db().select().from(crewJobs).where(and(eq(crewJobs.status, "running"), gte(crewJobs.startedAt, staleRunningCutoff())));
 }
 
 async function queuedVideoCount(): Promise<number> {

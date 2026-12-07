@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { staleRunningCutoff } from "./stale-jobs";
 import { observedImageRunPercent, type WorkforceLiveRun } from "@/components/crew/workforce-model";
 import { db } from "@/db";
 import { chapters, crewJobs, series, videos } from "@/db/schema";
@@ -42,7 +43,7 @@ export async function workforceExecutionOverview() {
     }).from(crewJobs)
       .leftJoin(videos, eq(videos.id, crewJobs.videoId))
       .leftJoin(chapters, eq(chapters.id, videos.chapterId))
-      .where(eq(crewJobs.status, "running"))
+      .where(and(eq(crewJobs.status, "running"), gte(crewJobs.startedAt, staleRunningCutoff())))
       .orderBy(crewJobs.role, sql`${crewJobs.startedAt} desc nulls last`, desc(crewJobs.id)),
     database.select({
       role: crewJobs.role,
