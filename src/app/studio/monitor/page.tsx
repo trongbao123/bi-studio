@@ -3,16 +3,16 @@ import { Suspense } from "react";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
-import { MetricChart } from "@/components/crew/metric-chart";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { PROVIDERS } from "@/lib/ai/routing";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { formatTime, STATUS_LABEL } from "@/lib/flow/model";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
-import { pressureAttemptHref } from "@/lib/studio/metric-series";
 import { BADGE_BASE, TONE_DONE, TONE_ERROR, TONE_NEUTRAL, TONE_RUN, TONE_WAIT } from "@/lib/studio/ops-status-tone";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
-import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
+import { loadStudioMonitor, loadTaskBoard, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
+import { cachedLimits } from "@/lib/cached";
+import { quotaBalance } from "@/lib/limits";
 
 const pipelineStatusLabels = { ...STATUS_LABEL, uploading: ["Đang đăng"], upload_failed: ["Đăng lỗi"] };
 const SECONDS_PER_HOUR = 3600;
@@ -36,7 +36,6 @@ async function KaggleQuota() {
     <section className={`${CARD} space-y-1.5`}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Hạn mức GPU · Kaggle</h2>
-        <Link href="/studio/gpu" className={LINK}>Mở GPU Center</Link>
       </div>
       {quota ? (
         <p className="text-sm">
@@ -158,75 +157,103 @@ function PipelineEvents({ monitor }: { monitor: MonitorSnapshot }) {
   );
 }
 
-function RolePressure({ monitor }: { monitor: MonitorSnapshot }) {
-  if (!monitor.pressure.length) return null;
-  const peak = Math.max(1, ...monitor.pressure.map(row => row.issues + row.queued + row.running));
-  return <section className={`${CARD} space-y-3`}>
-    <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Tải công việc theo vai trò</h2>
-      <span className="text-xs text-muted">Sự cố trong 24 giờ · tối đa 6 vai</span></header>
-    <ul className="space-y-2">
-      {monitor.pressure.map(row => {
-        const href = pressureAttemptHref(row);
-        const title = isCrewRoleId(row.role) ? roleById(row.role).title : row.role;
-        return <li key={row.role} className="grid items-center gap-x-3 gap-y-1 text-xs sm:grid-cols-[9rem_1fr_13rem]">
-          {href ? <Link href={href} className="truncate text-gold hover:underline">{title}</Link> : <span className="truncate">{title}</span>}
-          <div className="flex h-1.5 overflow-hidden rounded bg-white/5" aria-hidden="true">
-            <span className="bg-red-400" style={{width: `${row.issues / peak * 100}%`}} />
-            <span className="bg-amber-300" style={{width: `${row.queued / peak * 100}%`}} />
-            <span className="bg-cyan-400" style={{width: `${row.running / peak * 100}%`}} />
-          </div>
-          <span className="tabular-nums text-muted">{row.issues} sự cố · {row.queued} chờ · {row.running} chạy</span>
-        </li>;
-      })}
-    </ul>
-  </section>;
-}
 
 async function MonitorContent() {
   await connection();
   const monitor = await loadStudioMonitor();
-  const peakStatus = Math.max(1, ...monitor.renderCounts.map(row => row.total));
   return (
-    <div className="operations-metrics space-y-4">
-      <PageHeader title="Đang chạy" description="Render, đăng và nhà cung cấp AI theo thời gian thực." actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
-      <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        <section className={`${CARD} space-y-3`}>
-          <header className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Lượt gọi AI</h2><p className="text-xs text-muted">7 ngày · kỳ Pacific</p></header>
-          <MetricChart series={monitor.dailyCalls} unit="lượt" />
-        </section>
-        <section className={`${CARD} space-y-2`}>
-          <h2 className="text-sm font-semibold">Trạng thái dây chuyền</h2>
-          {monitor.renderCounts.length === 0 && <p className="text-sm text-muted">Không có video trong hàng đợi, đang chạy hoặc cần xử lý.</p>}
-          {monitor.renderCounts.map(({ status, total }) => (
-            <div key={status} className="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-2 text-xs">
-              <span className="truncate">{pipelineStatusLabels[status][0]}</span>
-              <div className="h-1.5 overflow-hidden rounded bg-white/5" role="img" aria-label={`${pipelineStatusLabels[status][0]}: ${total}`}>
-                <div className={`h-full ${STATUS_BAR[status] ?? "bg-white/30"}`} style={{ width: `${total / peakStatus * 100}%` }} />
-              </div>
-              <span className="text-right tabular-nums">{total}</span>
-            </div>
-          ))}
-        </section>
-      </div>
-      <RolePressure monitor={monitor} />
-      <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
+    <div className="space-y-4">
+      <PageHeader title="Tình trạng" description="Đang chạy gì, hỏng gì, còn bao nhiêu lượt AI và GPU." actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
           <ObservedRuns monitor={monitor} />
           <PipelineEvents monitor={monitor} />
+          <Suspense fallback={<p className="text-sm text-muted">Đang tải việc gần đây…</p>}><RecentJobs /></Suspense>
         </div>
         <div className="min-w-0 space-y-4">
-          <ProviderStatus monitor={monitor} />
+          <PipelineCounts monitor={monitor} />
           <Suspense fallback={<p className="text-sm text-muted">Đang đọc hạn mức Kaggle…</p>}><KaggleQuota /></Suspense>
+          <Suspense fallback={<p className="text-sm text-muted">Đang đọc hạn mức AI…</p>}><AiQuota /></Suspense>
+          <ProviderStatus monitor={monitor} />
         </div>
       </div>
     </div>
   );
 }
 
+/** Hàng đợi theo trạng thái — bấm sang đúng tab trang Video. */
+function PipelineCounts({ monitor }: { monitor: MonitorSnapshot }) {
+  const peak = Math.max(1, ...monitor.renderCounts.map(row => row.total));
+  return (
+    <section className={`${CARD} space-y-2`}>
+      <header className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Hàng đợi video</h2><Link href="/videos" className={LINK}>Mở Video</Link></header>
+      {monitor.renderCounts.length === 0 && <p className="text-sm text-muted">Không có video đang chờ, đang chạy hay lỗi.</p>}
+      {monitor.renderCounts.map(({ status, total }) => (
+        <div key={status} className="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-2 text-xs">
+          <span className="truncate">{pipelineStatusLabels[status][0]}</span>
+          <div className="h-1.5 overflow-hidden rounded bg-white/5" role="img" aria-label={`${pipelineStatusLabels[status][0]}: ${total}`}>
+            <div className={`h-full ${STATUS_BAR[status] ?? "bg-white/30"}`} style={{ width: `${total / peak * 100}%` }} />
+          </div>
+          <span className="text-right tabular-nums">{total}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Hạn mức AI gói: một dòng mỗi nhà cung cấp, chỉ số đã đo/xác minh; phần chưa đo gom một dòng. */
+async function AiQuota() {
+  const providers = await cachedLimits();
+  const known = providers.filter((p) => p.source === "api" || p.source === "measured");
+  const unknown = providers.filter((p) => !known.includes(p));
+  return (
+    <section className={CARD}>
+      <h2 className="text-sm font-semibold">Hạn mức AI</h2>
+      <ul className="mt-1 divide-y divide-white/10 text-xs">
+        {known.map((p) => (
+          <li key={p.id} className="flex items-baseline justify-between gap-3 py-1.5" title={p.note ?? undefined}>
+            <span className="min-w-0 truncate text-zinc-200">{p.name}</span>
+            <span className="shrink-0 text-right text-muted">{p.windows.map((w) => `${w.label} · ${quotaBalance(p.source, w) ?? "chưa đo"}`).join(" · ")}</span>
+          </li>
+        ))}
+      </ul>
+      {unknown.length > 0 && <p className="mt-1 text-xs text-muted">Chưa đo được: {unknown.map((p) => p.name).join(", ")}</p>}
+    </section>
+  );
+}
+
+/** 12 lượt việc gần nhất của đoàn phim; bấm sang lịch sử đầy đủ. */
+async function RecentJobs() {
+  const board = await loadTaskBoard({});
+  return (
+    <section className={CARD}>
+      <header className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Việc gần đây</h2><Link href="/studio/tasks" className={LINK}>Xem tất cả</Link></header>
+      <ul className="mt-1 divide-y divide-white/10">
+        {board.jobs.slice(0, 12).map((job) => {
+          const bad = job.status === "failed" || job.status === "returned";
+          return (
+            <li key={job.id} className="py-2 text-sm">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className={`${BADGE_BASE} w-20 shrink-0 text-center ${JOB_TONE[job.status] ?? TONE_NEUTRAL}`}>{ATTEMPT_STATE_LABELS[job.status] ?? job.status}</span>
+                <span className="w-28 shrink-0 truncate font-medium">{isCrewRoleId(job.role) ? roleById(job.role).title : job.role}</span>
+                <span className="min-w-0 flex-1 truncate text-zinc-300">{job.episode ?? job.project ?? ""}</span>
+                {job.startedAt && <time className="w-24 shrink-0 text-right text-xs tabular-nums text-muted" dateTime={job.startedAt.toISOString()}>{formatTime(job.startedAt.toISOString())}</time>}
+              </div>
+              {job.summary && <p title={job.summary} className={`mt-0.5 line-clamp-1 pl-[calc(5rem+0.75rem)] text-xs ${bad ? "text-red-300/90" : "text-muted"}`}>{job.summary}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+const JOB_TONE: Partial<Record<string, string>> = { failed: TONE_ERROR, returned: TONE_WAIT, running: TONE_RUN, done: TONE_DONE };
+
 /** Persisted runner and provider health, recent failures, and measured Kaggle capacity. */
 export default function MonitorPage() {
   return (
-    <Suspense fallback={<PageHeader title="Đang chạy" description="Đang đọc dữ liệu vận hành…" />}>
+    <Suspense fallback={<PageHeader title="Tình trạng" description="Đang đọc dữ liệu vận hành…" />}>
       <MonitorContent />
     </Suspense>
   );

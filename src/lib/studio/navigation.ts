@@ -1,4 +1,4 @@
-import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, Cpu, FileText, FolderOpen, Gauge, GitFork, Inbox, LayoutDashboard, ListTodo, Network, NotebookPen, Settings2, Sparkles, TrendingUp, TvMinimal, AudioLines, type LucideIcon } from "lucide-react";
+import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, FileText, FolderOpen, GitFork, Inbox, LayoutDashboard, Network, NotebookPen, Settings2, Sparkles, TrendingUp, TvMinimal, AudioLines, type LucideIcon } from "lucide-react";
 
 export type StudioDestination = { path: string; label: string; icon: LucideIcon; view?: string; kind?: string; hash?: string };
 export type StudioGroup = { label: string; icon: LucideIcon; links: StudioDestination[] };
@@ -32,12 +32,9 @@ export const STUDIO_SECTIONS: StudioSection[] = [
     { path: "/studio/edit", label: "Bản xuất", icon: Clapperboard },
     { path: "/studio/assets", label: "Tài nguyên", icon: Archive },
   ] },
-  { path: "/studio/monitor", label: "Hệ thống", icon: Activity, also: ["/usage"], tabs: [
-    { path: "/studio/monitor", label: "Đang chạy", icon: Activity },
-    { path: "/studio/tasks", label: "Lịch sử việc", icon: ListTodo },
+  { path: "/studio/monitor", label: "Hệ thống", icon: Activity, also: ["/usage", "/studio/tasks", "/studio/resources", "/studio/gpu"], tabs: [
+    { path: "/studio/monitor", label: "Tình trạng", icon: Activity },
     { path: "/studio/crew", label: "Đoàn phim AI", icon: GitFork },
-    { path: "/studio/resources", label: "Chi phí & hạn mức", icon: Gauge },
-    { path: "/studio/gpu", label: "GPU", icon: Cpu },
   ] },
   { path: "/settings/ai", label: "Cài đặt", icon: Sparkles, tabs: [
     { path: "/settings/ai", label: "AI & giọng", icon: Sparkles },

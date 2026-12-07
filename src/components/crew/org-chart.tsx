@@ -99,7 +99,7 @@ function DepartmentHeading({ department, count }: { department: Department; coun
 function RoleNode({ role, state, department }: { role: CrewRole; state?: OrgRoleState; department: Department }) {
   const status = roleStatus(state);
   return (
-    <Link href={`/studio/crew?view=roles&role=${role.id}`}
+    <Link href={`/studio/crew/${role.id}`}
       className={`block rounded-lg border bg-white/[.03] px-3 py-2 transition-colors hover:bg-white/[.07] ${status.border}`}
       title={role.responsibilities.join(" · ")} data-department={department}>
       <div className="flex items-center gap-2">

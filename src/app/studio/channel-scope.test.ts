@@ -28,7 +28,6 @@ vi.mock("@/db", () => ({
 }));
 
 import AnalyticsPage from "./analytics/page";
-import ResourcesPage from "./resources/page";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -44,7 +43,6 @@ async function renderRoute(page: ReactNode) {
 describe("Studio route streaming", () => {
   it.each([
     { boundaries: 1, route: "Analytics", open: () => AnalyticsPage() },
-    { boundaries: 1, route: "Resources", open: () => ResourcesPage() },
   ])("defers $route request data until rendering the page", async ({ open, boundaries }) => {
     const page = await open();
     expect(connection).not.toHaveBeenCalled();
