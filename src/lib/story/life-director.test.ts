@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "@/../pipeline/text";
-import { composeLifePrompt, densifyOpening, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeScenesFromDirection, type LifeDirection } from "./life-director";
+import { composeLifePrompt, densifyOpening, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
 
 // 10 câu dài bằng nhau → giọng 100 giây thì mỗi câu ~10 giây (sentenceTimes quy theo tỉ lệ ký tự).
 const story = Array.from({ length: 10 }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
@@ -125,5 +125,108 @@ describe("lifeDirectorPrompt", () => {
     expect(p).toMatch(/CẮT CẢNH ĐÚNG CHỖ TRUYỆN ĐỔI CẢNH/);
     expect(p).toMatch(/KHÔNG cắt giữa một cuộc đối thoại/);
     expect(p).toContain("khoảng 50 cảnh");
+  });
+});
+
+describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
+  const sentenceCount = 400;
+  const longStory = Array.from({ length: sentenceCount }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
+  const EPS = 1e-6;
+  const MAX_V1_SECONDS = 15;
+  const MAX_V2_MID_SECONDS = 25;
+  /** Đạo diễn chia truyện thành `count` cảnh đều nhau theo số câu. */
+  const evenScenes = (count: number) => {
+    const per = Math.floor(sentenceCount / count);
+    return Array.from({ length: count }, (_, k) => ({ from: k * per, to: k === count - 1 ? sentenceCount - 1 : (k + 1) * per - 1 }));
+  };
+  const plan = (o: { seconds: number; scenes: number; version: 1 | 2; maxImages?: number }) =>
+    lifeScenesFromDirection({
+      direction: direction(evenScenes(o.scenes)), story: longStory, cues: [{ start: 0, end: o.seconds, text: longStory }],
+      seconds: o.seconds, maxImages: o.maxImages ?? lifeImageCap({ seconds: o.seconds, version: o.version }), pacingVersion: o.version,
+    }).scenes;
+
+  it("bảng LIFE_PACING: v1 = nhịp cũ (chỉ 120 giây đầu), v2 thêm bậc 120–600 giây ≤ 25 giây/ảnh", () => {
+    expect(LIFE_PACING[1]).toEqual([{ until: 120, imageSeconds: 15 }]);
+    expect(LIFE_PACING[2]).toEqual([{ until: 120, imageSeconds: 15 }, { until: 600, imageSeconds: 25 }]);
+  });
+
+  it.each([119, 120, 121])("biên 120 giây (%i s): mọi ảnh trong 120 giây đầu ≤ 15 giây, không sinh ảnh chớp nhoáng", (seconds) => {
+    const scenes = plan({ seconds, scenes: 1, version: 2 });
+    for (const sc of scenes) {
+      expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
+      expect(sc.end - sc.start).toBeGreaterThanOrEqual(10);
+    }
+    expect(scenes.at(-1)!.end).toBe(seconds);
+  });
+
+  it.each([599, 600, 601])("biên 600 giây (%i s): ảnh 120–600 giây ≤ 25 giây, phần dư quá ngắn nuốt vào nhịp dày", (seconds) => {
+    const scenes = plan({ seconds, scenes: 8, version: 2 });
+    for (const sc of scenes) {
+      expect(sc.end - sc.start).toBeGreaterThanOrEqual(10);
+      if (sc.end <= LIFE_PACING[2][0].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V1_SECONDS + EPS);
+      else if (sc.end <= seconds && sc.start < LIFE_PACING[2][1].until) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
+    }
+  });
+
+  it("v2: ảnh từ giây 120 tới 600 dày hơn v1 (cùng cảnh đạo diễn) nhưng v1 giữ nguyên như cũ", () => {
+    const countBefore600 = (version: 1 | 2) => plan({ seconds: 1800, scenes: 12, version, maxImages: 80 }).filter((sc) => sc.end <= 600 + EPS).length;
+    expect(countBefore600(2)).toBeGreaterThan(countBefore600(1));
+    const v1 = plan({ seconds: 300, scenes: 1, version: 1, maxImages: 80 });
+    expect(v1.filter((sc) => sc.start >= LIFE_OPENING_DENSE_SECONDS).length).toBeLessThanOrEqual(2);
+  });
+
+  it.each([3730, 5760])("tổng số ảnh video %i giây không vượt trần cũ n = clamp(round(giây/75), 6, 80)", (seconds) => {
+    const cap = Math.min(80, Math.max(6, Math.round(seconds / 75)));
+    expect(lifeImageCap({ seconds, version: 2 })).toBe(cap);
+    const scenes = plan({ seconds, scenes: cap, version: 2 });
+    expect(scenes.length).toBeLessThanOrEqual(cap);
+    // Vẫn dày ở 10 phút đầu dù phải giãn phần sau.
+    for (const sc of scenes.filter((x) => x.end <= 600 + EPS)) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
+    expect(scenes.at(-1)!.end).toBe(seconds);
+  });
+
+  it("lifeImageCap: v1 giữ trần 80; v2 không thấp hơn số ảnh nhịp dày để video ngắn không bị gộp mất mở đầu", () => {
+    expect(lifeImageCap({ seconds: 600, version: 1 })).toBe(80);
+    expect(lifeImageCap({ seconds: 600, version: 2 })).toBeGreaterThanOrEqual(29);
+    expect(lifeImageCap({ seconds: 100_000, version: 2 })).toBe(80);
+  });
+
+  it("densifyOpening nhận bảng nhịp: v2 cắt khoảng 0–300 giây thành ảnh ≤ 15 giây rồi ≤ 25 giây", () => {
+    const pieces = densifyOpening({ start: 0, end: 300, closeUp: false }, LIFE_PACING[2]);
+    for (const sc of pieces) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
+    expect(pieces.filter((sc) => sc.end <= 120 + EPS).every((sc) => sc.end - sc.start <= MAX_V1_SECONDS + EPS)).toBe(true);
+    expect(pieces[0].start).toBe(0);
+    expect(pieces.at(-1)!.end).toBe(300);
+  });
+});
+
+describe("lifePacingVersion / lifePlanTag (AC-5) — video đang dựng dở không đổi nhịp", () => {
+  const editTag = "-6210f0c7-hook-77bea775898b";
+  const legacyTag = lifePlanTag({ version: 1, editTag });
+
+  it("lifePlanTag mang phiên bản nhịp, tag cũ giữ đúng dạng đã lưu", () => {
+    expect(legacyTag).toBe("director-v1-6210f0c7-hook-77bea775898b");
+    expect(lifePlanTag({ version: 2, editTag })).toBe("director-v2-6210f0c7-hook-77bea775898b");
+  });
+
+  it("đã có tag kiểu cũ + có ảnh → v1", () => {
+    expect(lifePacingVersion({ previousTag: legacyTag, legacyTag, hasImages: true })).toBe(1);
+  });
+
+  it("tag kiểu cũ nhưng chưa có ảnh nào → v2 (chưa vẽ gì để giữ)", () => {
+    expect(lifePacingVersion({ previousTag: legacyTag, legacyTag, hasImages: false })).toBe(2);
+  });
+
+  it("chưa có tag (video mới) → v2, dù thư mục có ảnh lạc", () => {
+    expect(lifePacingVersion({ previousTag: null, legacyTag, hasImages: false })).toBe(2);
+    expect(lifePacingVersion({ previousTag: null, legacyTag, hasImages: true })).toBe(2);
+  });
+
+  it("tag đã là v2 → v2", () => {
+    expect(lifePacingVersion({ previousTag: lifePlanTag({ version: 2, editTag }), legacyTag, hasImages: true })).toBe(2);
+  });
+
+  it("truyện sửa (tag v1 của bản khác) → v2, ảnh sẽ bị xoá theo cách đổi kế hoạch thật", () => {
+    expect(lifePacingVersion({ previousTag: "director-v1-deadbeef", legacyTag, hasImages: true })).toBe(2);
   });
 });
