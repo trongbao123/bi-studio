@@ -30,6 +30,36 @@ Gốc: pipeline/manual-history-render.ts:75
 - pipeline/render.ts: ok — đường dựng đầu đã truyền bảng ở lượt trước
 - pipeline/sfx-release.ts: ok — không liên quan
 
+- kaggle/render/run.py: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- kaggle/vieneu/run.py: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/companion-short.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/history-scene-store.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/i2v-plan.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/i2v-sweep.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/music-tracks.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/scene-art.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- pipeline/tts.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/about/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/layout.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/login/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/privacy/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/studio/assets/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/studio/crew/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/studio/music/actions.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/studio/music/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/studio/pipeline/[videoId]/scene-player.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/trends/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/app/usage/page.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/components/crew/export-review-workspace.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/components/crew/timeline-editor.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/components/flow/panels.tsx: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/db/schema.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/lib/ai/anthropic.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/lib/ai/types.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+- src/lib/seo-optimize.ts: ok — chỉ đổi/được tính do commit khác cùng nhánh (tính năng Studio, kernel ACE-Step, đường dựng tay), không gọi symbol đã sửa trong RCA này
+
+- pipeline/history-render.ts: ok — gọi `approvedTracksByMood` một lần mỗi video như trước; lần sửa này chỉ thêm đường dựng tay truyền bảng bài AI, không đổi hành vi dựng tự động
+
 ## Cùng lớp lỗi
 
 Pattern: `grep -rn "musicPlanFromEdl\|lifeMusicPlan\|pickHistoryTrack" pipeline --include=*.ts | grep -v test`
