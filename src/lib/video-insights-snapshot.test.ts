@@ -83,8 +83,10 @@ describe("syncVideoInsightsSnapshot", () => {
     const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
     const result = await syncVideoInsightsSnapshot();
     expect(result).toContain("2/3");
-    // Lưu dần: 2 video đọc thành công → save() gọi 2 lần (không phải 1 lần duy nhất ở cuối).
-    expect(insertValues).toHaveBeenCalledTimes(2);
+    // Lưu dần: 2 video đọc thành công → snapshot lưu 2 lần (không phải 1 lần duy nhất ở cuối).
+    // Không đếm các lần ghi đường cong `yt_retention:*` (VIEW-ENGINE AC-7) — đó là khoá riêng, không phải snapshot.
+    const snapshotWrites = insertValues.mock.calls.filter(([row]) => !String((row as { key: unknown }).key).startsWith("yt_retention:"));
+    expect(snapshotWrites).toHaveLength(2);
     const last = savedSnapshots.at(-1) as Record<string, unknown>;
     expect(Object.keys(last)).toEqual(["v-ok", "v-ok-2"]);
   });

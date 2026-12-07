@@ -10,6 +10,7 @@ import { TREE_EDGES } from "@/lib/flow/edges";
 import { kaggleNow, normalizeProgress } from "@/lib/flow/progress";
 import { stableJson } from "@/lib/live/events";
 import { readMetricSeries, readRolePressure, pipelineStatusCounts } from "./metric-series";
+import { renderStage } from "./render-progress";
 import { taskStateOf } from "./task-state";
 
 const BOARD_LIMIT = 80;
@@ -124,11 +125,12 @@ export async function loadStudioMonitor() {
     readMetricSeries("aiCalls"),
     readRolePressure(),
   ]);
+  const now = new Date();
   const active = workers.map(({ progress, ...worker }) => {
     const snapshot = normalizeProgress(progress);
     const errors = Object.entries(snapshot.steps).flatMap(([node, step]) =>
       step.state === "error" && step.error ? [{ step: TITLES[node as NodeId] ?? node, error: step.error }] : []);
-    return { ...worker, errors, kaggle: kaggleNow(snapshot) };
+    return { ...worker, errors, kaggle: kaggleNow(snapshot), stage: renderStage({ progress, updatedAt: worker.updatedAt, now }) };
   });
   return { active, attempts, renderCounts: pipelineStatusCounts(renderCounts), usage, cli, failures, dailyCalls, pressure, limit: MONITOR_LIMIT };
 }

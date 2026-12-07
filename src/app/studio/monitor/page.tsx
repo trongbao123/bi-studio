@@ -6,9 +6,10 @@ import { PageHeader } from "@/components/page-header";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { PROVIDERS } from "@/lib/ai/routing";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
-import { formatTime, STATUS_LABEL } from "@/lib/flow/model";
+import { formatTime, STATUS_LABEL, TITLES, type NodeId } from "@/lib/flow/model";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
 import { BADGE_BASE, TONE_ERROR, TONE_RUN, TONE_WAIT } from "@/lib/studio/ops-status-tone";
+import { RENDER_IDLE_WARN_MINUTES } from "@/lib/studio/render-progress";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 import { cachedLimits } from "@/lib/cached";
@@ -77,6 +78,19 @@ async function GpuStat() {
   );
 }
 
+type ActiveWorker = MonitorSnapshot["active"][number];
+
+/** Dòng "đang ở bước nào, bao lâu chưa nhích" của video đang dựng; quá ngưỡng thì tô giọng cảnh báo. Không có bước chạy thì không hiện. */
+function RenderStageLine({ worker }: { worker: ActiveWorker }) {
+  if (worker.uploadStatus === "uploading" || !worker.stage) return null;
+  const { step, idleMinutes } = worker.stage;
+  const stalled = idleMinutes >= RENDER_IDLE_WARN_MINUTES;
+  const tone = stalled ? "text-amber-300" : "text-muted";
+  return <p className={`truncate pl-[5.5rem] text-xs ${tone}`} role={stalled ? "status" : undefined}>
+    {stalled && "Nghi kẹt · "}Bước {TITLES[step as NodeId] ?? step} · chưa nhích {idleMinutes} phút
+  </p>;
+}
+
 /** Video đang dựng/đăng và lượt đoàn phim đang chạy, gộp một danh sách. */
 function RunningList({ monitor }: { monitor: MonitorSnapshot }) {
   const running = monitor.attempts.filter((attempt) => attempt.status === "running");
@@ -97,6 +111,7 @@ function RunningList({ monitor }: { monitor: MonitorSnapshot }) {
               {worker.runUrl && GITHUB_RUN_URL.test(worker.runUrl) && <a href={worker.runUrl} className={`${LINK} shrink-0`}>GitHub</a>}
               <time className="w-24 shrink-0 text-right text-xs tabular-nums text-muted" title="Lần ghi DB gần nhất" dateTime={worker.updatedAt.toISOString()}>{formatTime(worker.updatedAt.toISOString())}</time>
             </div>
+            <RenderStageLine worker={worker} />
             {worker.kaggle && <p className="truncate pl-[5.5rem] text-xs text-muted">Kaggle · {GPU_STAGES[worker.kaggle.stage]} · {worker.kaggle.done}/{worker.kaggle.total} clip</p>}
             {worker.errors.map(({ step, error }) => <p key={step} className="line-clamp-1 pl-[5.5rem] text-xs text-red-300/90" title={`${step} · ${error}`}>{step} · {error}</p>)}
           </li>

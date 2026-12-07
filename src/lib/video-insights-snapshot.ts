@@ -5,9 +5,10 @@
 // CTR/% xem TB của vidIQ (vidiq-stats.ts) chỉ phủ kênh `series.channel == "main"` (đã dừng từ 21/11) — 2 kênh
 // đang chạy (lich-su, chuyen-doi) không có nguồn đó, nên đọc trực tiếp `videoStats()` (YouTube Analytics + Reporting
 // của CHÍNH kênh) cho 2 kênh này thay vì phụ thuộc vidIQ.
-import { desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
+import { durationForYoutubeId, saveRetentionCurve } from "./retention-store";
 import { retentionCurve, videoStats, type RetentionPoint } from "./youtube-analytics";
 
 export const INSIGHTS_SNAPSHOT_KEY = "yt_video_insights";
@@ -42,6 +43,28 @@ async function save(snapshot: VideoInsightsSnapshot) {
   await db().insert(appSettings).values({ key: INSIGHTS_SNAPSHOT_KEY, value: snapshot }).onConflictDoUpdate({ target: appSettings.key, set: { value: snapshot, updatedAt: new Date() } });
 }
 
+type SyncedVideo = { id: string; channel: string };
+
+/** Một video YouTube có nhiều bản ghi `videos`; mỗi id chỉ đọc Analytics một lần trong lượt chạy. */
+function uniqueByYoutubeId(rows: readonly { id: string | null; channel: string }[]): SyncedVideo[] {
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    if (!row.id || seen.has(row.id)) return [];
+    seen.add(row.id);
+    return [{ id: row.id, channel: row.channel }];
+  });
+}
+
+/**
+ * Thời lượng lấy bằng truy vấn riêng theo đúng các id trong lô, KHÔNG dựa vào 30 dòng `recent`: bản ghi có
+ * `duration_sec` có thể nằm ngoài 30 dòng mới nhất còn các dòng đó thì toàn null.
+ */
+async function readKnownDurations(youtubeIds: string[]) {
+  if (!youtubeIds.length) return [];
+  return db().select({ id: videos.youtubeVideoId, durationSec: videos.durationSec }).from(videos)
+    .where(and(inArray(videos.youtubeVideoId, youtubeIds), isNotNull(videos.durationSec)));
+}
+
 /**
  * Đọc CTR/% xem TB/giữ chân 30s-1p cho các video đăng gần nhất và lưu vào snapshot — LƯU DẦN sau mỗi
  * video (không chờ hết lô) để một lượt cron chạm `maxDuration` vẫn giữ được phần đã đọc. Lỗi từng video
@@ -55,29 +78,33 @@ async function save(snapshot: VideoInsightsSnapshot) {
 export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<string> {
   try {
     const recent = await db()
-      .select({ id: videos.youtubeVideoId, channel: series.channel, durationSec: videos.durationSec })
+      .select({ id: videos.youtubeVideoId, channel: series.channel })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(isNotNull(videos.youtubeVideoId))
       .orderBy(desc(videos.id))
       .limit(SYNCED_VIDEO_COUNT);
+    const synced = uniqueByYoutubeId(recent);
+    const durationRows = await readKnownDurations(synced.map((video) => video.id));
     const snapshot = await readVideoInsightsSnapshot();
     let updated = 0;
     let stoppedEarlyAt = -1;
-    for (const [index, video] of recent.entries()) {
+    for (const [index, video] of synced.entries()) {
       if (deadlineAt !== undefined && Date.now() >= deadlineAt) {
         stoppedEarlyAt = index;
         break;
       }
-      if (!video.id) continue;
       const at = Date.now();
-      const curve = video.durationSec ? await retentionCurve(video.channel, video.id).catch(() => null) : null;
+      const durationSec = durationForYoutubeId(durationRows, video.id);
+      const curve = await retentionCurve(video.channel, video.id).catch(() => null);
+      // Đường cong rỗng/null (thiếu quyền, video quá mới) không được ghi đè bản đã lưu của lượt trước.
+      if (curve?.length && durationSec) await saveRetentionCurve(video.channel, video.id, { curve, durationSec, at });
       const stats = CTR_SOURCE_CHANNELS.has(video.channel) ? await videoStats(video.channel, video.id, CTR_WINDOW_DAYS).catch(() => null) : null;
       if (!curve?.length && !stats) continue;
       snapshot[video.id] = {
-        sec30: curve?.length && video.durationSec ? watchPercentAt(curve, SECONDS_EARLY_RETENTION, video.durationSec) : null,
-        sec60: curve?.length && video.durationSec ? watchPercentAt(curve, SECONDS_ONE_MINUTE, video.durationSec) : null,
+        sec30: curve?.length && durationSec ? watchPercentAt(curve, SECONDS_EARLY_RETENTION, durationSec) : null,
+        sec60: curve?.length && durationSec ? watchPercentAt(curve, SECONDS_ONE_MINUTE, durationSec) : null,
         ctr: stats?.impressionsCtr ?? null,
         avgViewPct: stats?.avgViewPercentage ?? null,
         at,
@@ -86,9 +113,9 @@ export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<st
       // Lưu dần — 1 video treo/quá giờ giữa chừng không làm mất số đã đọc của các video trước trong CÙNG lượt chạy.
       await save(snapshot);
     }
-    const remaining = stoppedEarlyAt === -1 ? 0 : recent.length - stoppedEarlyAt;
+    const remaining = stoppedEarlyAt === -1 ? 0 : synced.length - stoppedEarlyAt;
     const deadlineNote = remaining > 0 ? ` — dừng sớm vì hết hạn chót, còn ${remaining} video chưa làm (lượt sau tiếp tục)` : "";
-    return `video insights: đã cập nhật ${updated}/${recent.length} video${deadlineNote}`;
+    return `video insights: đã cập nhật ${updated}/${synced.length} video${deadlineNote}`;
   } catch (error) {
     return `video insights: lỗi — ${error instanceof Error ? error.message : error}`;
   }

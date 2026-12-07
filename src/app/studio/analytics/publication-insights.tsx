@@ -2,6 +2,8 @@ import { DailyViews, RetentionCursor } from "./daily-views";
 import { readPublicationDiagnosis } from "./analyst-report";
 import Link from "next/link";
 import { readHistoricalReach } from "@/lib/reach-history";
+import { readRetentionCurve, type RetentionRecord } from "@/lib/retention-store";
+import { RetentionCurve } from "./retention-curve";
 import { ReachControl } from "./reach-control";
 import { findDrops } from "@/lib/crew/analyst";
 import { publicationTraffic, publicationDailyMetrics, publishedThumbnailReach, retentionCurve, viewerDemographics } from "@/lib/youtube-analytics";
@@ -35,8 +37,9 @@ export async function PublicationInsights({ publication, range }: { publication:
   const { channel, id, duration } = publication;
   const periods = new Map<string, 7 | 28>([["7", 7], ["28", 28]]);
   const days = range === "all" ? null : periods.get(range ?? "") ?? 28;
-  const [retention, demographics, reach, historical, daily, diagnosis, traffic] = await Promise.all([
+  const [retention, storedRetention, demographics, reach, historical, daily, diagnosis, traffic] = await Promise.all([
     readReport(retentionCurve(channel, id)),
+    readReport(readRetentionCurve(channel, id)),
     readReport(viewerDemographics(channel, id)),
     readReport(publishedThumbnailReach(channel, id)),
     readReport(readHistoricalReach(channel, id)),
@@ -76,6 +79,9 @@ export async function PublicationInsights({ publication, range }: { publication:
       {traffic.data?.length ? <BarSeries rows={traffic.data.map(row => ({ key: row.source, label: trafficLabels[row.source] ?? ("Nguồn khác (" + row.source + ")"), value: row.views, display: row.views.toLocaleString("vi-VN") + " lượt xem" }))} /> : <p>{traffic.error ?? "Chưa có số liệu nguồn truy cập trong kỳ này."}</p>}
     </section>
     </div>
+    <section className={panel}><h3 className="font-semibold">Giữ chân theo phút</h3>
+      <StoredRetention record={storedRetention.data} />
+    </section>
     <section className={panel}><h3 className="font-semibold">Nhận định của AI Analyst</h3>
       <p>{diagnosis.data?.insight ?? diagnosis.error ?? (diagnosis.data?.belowThreshold ? "Đã kiểm tra đường giữ chân. Mức giảm chưa đạt ngưỡng để yêu cầu AI phân tích." : "Chưa có nhận định AI được lưu cho bản đăng này.")}</p>
       {diagnosis.data?.recommendation && <p>Đề xuất thử nghiệm · {diagnosis.data.recommendation}</p>}
@@ -112,6 +118,11 @@ export async function PublicationInsights({ publication, range }: { publication:
       {(reach.reconnect || retention.data === null || demographics.data === null) && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`}>Kết nối lại kênh</a>}
     </div>
   </section>;
+}
+
+function StoredRetention({ record }: { record: RetentionRecord | null }) {
+  if (!record?.curve.length) return <p>Chưa có số giữ chân cho bản đăng này.</p>;
+  return <RetentionCurve curve={record.curve} durationSec={record.durationSec} />;
 }
 
 function BarSeries({ rows }: { rows: { key: string; label: string; value: number; display: string }[] }) {
