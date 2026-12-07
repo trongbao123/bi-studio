@@ -35,6 +35,12 @@
 | 18 | Trang Phân tích, bản đăng chưa có đường cong | Hiện câu 'Chưa có số giữ chân cho bản đăng này.' | empty UI | P2 | retention-curve.test |
 | 19 | `progress` null hoặc không có bước `run` | `renderStage` trả null, dải không hiện video đó | null | P2 | render-progress.test |
 | 20 | Lượt 2 dựng 250 cảnh, lượt trước 300 (cache `.render` mất) | Tính như không tiến bộ: attempt+1, hết 3 lượt thì `giveUp` | boundary | P2 | life-budget.test |
+| 21 | Job A giữ khoá, một lượt vẽ kéo dài 6 phút (> CODEX_LEASE_MS) | Khoá được gia hạn suốt lượt vẽ; job B KHÔNG giành được khoá cho tới khi A lưu token mới và nhả | concurrency/time | P1 | codex-lease.test |
+| 22 | Job A làm mới xong và nhả khoá; job B (env nạp từ trước, token cũ) giành khoá trống | B đọc lại DB, thấy token đã mới → dùng bản mới, KHÔNG refresh | concurrency/stale | P1 | codex-lease.test |
+| 23 | daily gọi renderQueue 3 lần/lượt, 2 job render đang chạy | Tổng job đang chạy sau lượt ≤ MAX_RENDER_JOBS (3), không phải 9 | boundary | P1 | render-dispatch.test / daily.test |
+| 24 | Dựng tại chỗ trong job daily đã chạy 230 phút trước khi claim video | Ngân sách tính từ ĐẦU JOB → dừng ngay, không bị cắt ở phút 355 | time | P1 | life-budget.test |
+| 25 | Video từng bị dừng vì ngân sách (renderAttempt=3), sau đó xong / bị QC trả / dựng lại tay | Bộ đếm lượt về 0 khi video vào đường dựng KHÁC lượt-kế-vì-ngân-sách; không failed oan | state | P1 | life-budget.test |
+| 26 | Bước 'images' treo 2 giờ nhưng nhịp tim vẫn ghi updatedAt mỗi phút | 'chưa nhích' tính từ log cuối của bước đang chạy → 120 phút, không phải 0 | state | P2 | render-progress.test |
 
 <!-- P1 = sai là hỏng data/security/tiền · P2 = bug thấy được · P3 = hiếm, ghi nhận không ép test.
      Mỗi case phải viết được thành test NGAY: "items=[] → 200 với total=0" đạt; "cần handle null" KHÔNG đạt. -->

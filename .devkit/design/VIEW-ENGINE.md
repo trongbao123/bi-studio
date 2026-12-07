@@ -84,6 +84,8 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - pipeline/life-budget.test.ts
 - pipeline/render.ts
 - pipeline/render-liveness.ts
+- .github/workflows/daily.yml
+- .github/workflows/render.yml
 - src/lib/ai/codex-lease-retry.test.ts
 - src/lib/retention-store.ts
 - src/lib/retention-store.test.ts
