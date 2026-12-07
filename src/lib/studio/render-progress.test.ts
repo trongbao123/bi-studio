@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { renderStage } from "./render-progress";
+
+describe("renderStage (VIEW-ENGINE AC-9, case 19)", () => {
+  it("đọc bước đang chạy và số phút chưa nhích", () => {
+    const progress = { steps: { tts: { state: "done", log: [] }, images: { state: "run", log: [{ at: "2026-12-07T13:00:00Z", text: "ảnh 22 xong" }] } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T13:00:00Z"), now: new Date("2026-12-07T13:25:00Z") }))
+      .toEqual({ step: "images", idleMinutes: 25 });
+  });
+
+  it("case 19: không có bước nào đang chạy thì trả null", () => {
+    expect(renderStage({ progress: { steps: { tts: { state: "done" } } }, updatedAt: new Date(), now: new Date() })).toBe(null);
+  });
+
+  it("case 19: progress null/undefined thì trả null", () => {
+    const updatedAt = new Date("2026-12-07T13:00:00Z");
+    const now = new Date("2026-12-07T13:25:00Z");
+    expect(renderStage({ progress: null, updatedAt, now })).toBe(null);
+    expect(renderStage({ progress: undefined, updatedAt, now })).toBe(null);
+  });
+
+  it("case 19: progress sai dạng (chuỗi, thiếu steps, steps rỗng) thì trả null, không ném", () => {
+    const updatedAt = new Date("2026-12-07T13:00:00Z");
+    const now = new Date("2026-12-07T13:25:00Z");
+    expect(renderStage({ progress: "hỏng", updatedAt, now })).toBe(null);
+    expect(renderStage({ progress: {}, updatedAt, now })).toBe(null);
+    expect(renderStage({ progress: { steps: {} }, updatedAt, now })).toBe(null);
+    expect(renderStage({ progress: { steps: null }, updatedAt, now })).toBe(null);
+  });
+
+  it("chọn bước ĐẦU TIÊN có state run khi có nhiều bước", () => {
+    const progress = { steps: { tts: { state: "done" }, images: { state: "run" }, render: { state: "run" } } };
+    expect(renderStage({ progress, updatedAt: new Date("2026-12-07T13:00:00Z"), now: new Date("2026-12-07T13:10:00Z") })?.step).toBe("images");
+  });
+
+  it("vừa cập nhật thì chưa nhích 0 phút", () => {
+    const at = new Date("2026-12-07T13:00:00Z");
+    expect(renderStage({ progress: { steps: { tts: { state: "run" } } }, updatedAt: at, now: at })).toEqual({ step: "tts", idleMinutes: 0 });
+  });
+});

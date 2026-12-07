@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import { hasUnresolvedOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
-import { isRenderStuck, renderQueueOrder, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
+import { isRenderDead, isRenderStuck, renderQueueOrder, renderRunTerminated, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
 
 const row = (o: Partial<RenderQueueRow>): RenderQueueRow => ({ id: 1, channel: "main", genre: "Tiên hiệp", ...o });
 
@@ -119,5 +119,106 @@ describe("unnotifiedUnresolvedOpeningGate (review round 2, minor) — báo Teleg
 
   it("openingGate null (đạt cổng) → không có trong danh sách", () => {
     expect(unnotifiedUnresolvedOpeningGate([{ id: 1, openingGate: null }])).toEqual([]);
+  });
+});
+
+describe("isRenderDead (VIEW-ENGINE AC-2/AC-3, case 4/5/8) — nhận video chết bằng run GitHub đã kết thúc", () => {
+  const now = new Date("2026-12-07T13:00:00Z");
+
+  it("case 4: run GitHub đã kết thúc mà video còn rendering thì chết ngay, không chờ ngưỡng (nhịp tim 1 phút trước)", () => {
+    expect(isRenderDead({ history: false, updatedAt: new Date("2026-12-07T12:59:00Z"), now, runTerminated: true })).toBe(true);
+  });
+
+  it("case 5: không biết trạng thái run (run_url rỗng/máy nhà) thì giữ ngưỡng im lặng 30 phút", () => {
+    expect(isRenderDead({ history: false, updatedAt: new Date("2026-12-07T12:59:00Z"), now, runTerminated: false })).toBe(false);
+    expect(isRenderDead({ history: false, updatedAt: new Date("2026-12-07T12:25:00Z"), now, runTerminated: false })).toBe(true);
+  });
+
+  it("case 8: video lịch sử im lặng 6 giờ, không rõ run thì giữ rendering (ngưỡng 7 giờ)", () => {
+    expect(isRenderDead({ history: true, updatedAt: new Date("2026-12-07T07:00:00Z"), now, runTerminated: false })).toBe(false);
+    expect(isRenderDead({ history: true, updatedAt: new Date("2026-12-07T08:00:00Z"), now, runTerminated: false })).toBe(false);
+  });
+
+  it("case 8: video lịch sử im lặng quá 7 giờ vẫn requeue dù không rõ run", () => {
+    expect(isRenderDead({ history: true, updatedAt: new Date("2026-12-07T05:59:00Z"), now, runTerminated: false })).toBe(true);
+  });
+});
+
+describe("renderRunTerminated (VIEW-ENGINE AC-2/AC-3, case 4/5/6/7) — tra run qua confirmedTerminalManualRun, không tự dựng URL", () => {
+  const runUrl = "https://github.com/example/studio/actions/runs/123";
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function stubGithub(fetchRun: ReturnType<typeof vi.fn>) {
+    vi.stubEnv("GITHUB_REPOSITORY", "example/studio");
+    vi.stubEnv("GH_REPO", "example/studio");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    vi.stubGlobal("fetch", fetchRun);
+  }
+
+  it("case 4: run đã completed đúng repo cấu hình → true", async () => {
+    const fetchRun = vi.fn().mockResolvedValue(Response.json({ id: 123, status: "completed" }));
+    stubGithub(fetchRun);
+    expect(await renderRunTerminated(runUrl)).toBe(true);
+  });
+
+  it("run còn in_progress → false (video đang dựng thật, không requeue)", async () => {
+    stubGithub(vi.fn().mockResolvedValue(Response.json({ id: 123, status: "in_progress" })));
+    expect(await renderRunTerminated(runUrl)).toBe(false);
+  });
+
+  it("case 5: run_url rỗng/null (dựng ở máy nhà) → false và không gọi GitHub", async () => {
+    const fetchRun = vi.fn();
+    stubGithub(fetchRun);
+    expect(await renderRunTerminated(null)).toBe(false);
+    expect(await renderRunTerminated("")).toBe(false);
+    expect(fetchRun).not.toHaveBeenCalled();
+  });
+
+  it("case 6: run_url trỏ repo KHÁC → false và không gửi GH_TOKEN tới đó", async () => {
+    const fetchRun = vi.fn();
+    stubGithub(fetchRun);
+    expect(await renderRunTerminated(runUrl.replace("example/studio", "other/studio"))).toBe(false);
+    expect(fetchRun).not.toHaveBeenCalled();
+  });
+
+  it("case 7: GitHub API timeout/lỗi mạng → false (rơi về ngưỡng im lặng, không requeue bừa)", async () => {
+    stubGithub(vi.fn().mockRejectedValue(new DOMException("timeout", "TimeoutError")));
+    expect(await renderRunTerminated(runUrl)).toBe(false);
+  });
+
+  it("thiếu GH_TOKEN → false và không gọi GitHub", async () => {
+    const fetchRun = vi.fn();
+    stubGithub(fetchRun);
+    vi.stubEnv("GH_TOKEN", "");
+    expect(await renderRunTerminated(runUrl)).toBe(false);
+    expect(fetchRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("renderQueueOrder với doneSteps (VIEW-ENGINE AC-4, case 9) — video dở nhiều nhất dựng trước video mới", () => {
+  const lifeRow = (o: Partial<RenderQueueRow>): RenderQueueRow => row({ channel: "chuyen-doi", genre: "life", ...o });
+
+  it("case 9: thứ tự rank → dở → mới (id nhỏ là video mới, id lớn là video dở)", () => {
+    const rows = [lifeRow({ id: 30, doneSteps: 0 }), lifeRow({ id: 31, doneSteps: 2 }), lifeRow({ id: 32, doneSteps: 0, rank: 1 })];
+    expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([32, 31, 30]);
+  });
+
+  it("nhiều doneSteps hơn đứng trước; bằng nhau thì id nhỏ trước", () => {
+    const rows = [lifeRow({ id: 5, doneSteps: 1 }), lifeRow({ id: 6, doneSteps: 3 }), lifeRow({ id: 4, doneSteps: 1 })];
+    expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([6, 4, 5]);
+  });
+
+  it("doneSteps null/thiếu coi như 0", () => {
+    const rows = [lifeRow({ id: 1, doneSteps: null }), lifeRow({ id: 2 }), lifeRow({ id: 3, doneSteps: 1 })];
+    expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([3, 1, 2]);
+  });
+
+  it("kênh main vẫn đứng sau cùng, dù dở nhiều bước hơn", () => {
+    const rows = [row({ id: 1, channel: "main", doneSteps: 5 }), lifeRow({ id: 2, doneSteps: 0 })];
+    expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([2, 1]);
   });
 });

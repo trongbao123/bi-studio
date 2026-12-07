@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const CURVE = [
   { ratio: 0.1, watch: 0.9, relative: 0.5 },
@@ -120,5 +120,71 @@ describe("syncVideoInsightsSnapshot", () => {
     const result = await syncVideoInsightsSnapshot(deadlineAt);
     expect(result).toContain("1/3");
     expect(result).toContain("còn 2 video chưa làm");
+  });
+});
+
+describe("syncVideoInsightsSnapshot với đường cong giữ chân (VIEW-ENGINE AC-7, case 16/17)", () => {
+  const STATS = { views: 10, avgViewPercentage: 40, avgViewDuration: 50, impressions: 100, impressionsCtr: 4.2 };
+  const originalRows = [...recentRows];
+
+  type SavedRow = { key?: string; value?: { curve?: unknown[]; durationSec?: number } };
+  const retentionWrites = () => (insertValues.mock.calls as [SavedRow][]).map(([row]) => row).filter((row) => row.key?.startsWith("yt_retention:"));
+
+  beforeEach(() => {
+    retentionCurve.mockReset();
+    videoStats.mockReset();
+    insertValues.mockReset();
+    savedSnapshots.length = 0;
+  });
+
+  afterEach(() => {
+    recentRows.splice(0, recentRows.length, ...originalRows);
+  });
+
+  it("case 16: video có bản ghi duration_sec null + bản ghi 4654 → vẫn gọi retentionCurve và sec30 có số", async () => {
+    recentRows.splice(0, recentRows.length,
+      { id: "dup", channel: "lich-su", durationSec: null as unknown as number },
+      { id: "dup", channel: "lich-su", durationSec: 4654 },
+    );
+    retentionCurve.mockResolvedValue(CURVE);
+    videoStats.mockResolvedValue(STATS);
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    await syncVideoInsightsSnapshot();
+    expect(retentionCurve).toHaveBeenCalledWith("lich-su", "dup");
+    const last = savedSnapshots.at(-1) as Record<string, { sec30: number | null }>;
+    expect(last.dup.sec30).not.toBeNull();
+  });
+
+  it("case 16: đường cong được lưu theo khoá yt_retention:<kênh>:<id> kèm thời lượng 4654", async () => {
+    recentRows.splice(0, recentRows.length,
+      { id: "dup", channel: "lich-su", durationSec: null as unknown as number },
+      { id: "dup", channel: "lich-su", durationSec: 4654 },
+    );
+    retentionCurve.mockResolvedValue(CURVE);
+    videoStats.mockResolvedValue(STATS);
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    await syncVideoInsightsSnapshot();
+    const writes = retentionWrites();
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes[0].key).toBe("yt_retention:lich-su:dup");
+    expect(writes[0].value?.durationSec).toBe(4654);
+    expect(writes[0].value?.curve).toEqual(CURVE);
+  });
+
+  it("case 17: retentionCurve trả mảng rỗng thì KHÔNG ghi đè khoá yt_retention bằng rỗng", async () => {
+    retentionCurve.mockResolvedValue([]);
+    videoStats.mockResolvedValue(STATS);
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    await syncVideoInsightsSnapshot();
+    expect(retentionCurve).toHaveBeenCalled();
+    expect(retentionWrites()).toHaveLength(0);
+  });
+
+  it("case 17: retentionCurve trả null (thiếu quyền) cũng không ghi khoá yt_retention", async () => {
+    retentionCurve.mockResolvedValue(null);
+    videoStats.mockResolvedValue(STATS);
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    await syncVideoInsightsSnapshot();
+    expect(retentionWrites()).toHaveLength(0);
   });
 });
