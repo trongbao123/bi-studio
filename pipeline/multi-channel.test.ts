@@ -54,8 +54,8 @@ describe("pickSpacedSlot", () => {
     const taken = [new Date("2026-11-17T08:00:00Z")];
     expect(pickSpacedSlot(taken, 8, 1, now)).toEqual(pickPublishSlot(taken, 8, now));
   });
-  it("hồ sơ kênh: chuyện đời 3 ngày, kênh gốc mỗi ngày", () => {
-    expect(channelProfile("chuyen-doi").publishEveryDays).toBe(3);
+  it("hồ sơ kênh: chuyện đời mỗi ngày (chủ kênh 7/12/2026), kênh gốc mỗi ngày", () => {
+    expect(channelProfile("chuyen-doi").publishEveryDays).toBe(1);
     expect(channelProfile("main").publishEveryDays).toBe(1);
     expect(channelProfile("la").publishEveryDays).toBe(1);
   });

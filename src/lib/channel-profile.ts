@@ -34,11 +34,11 @@ const PROFILES: Record<string, ChannelProfile> = {
     playlistLabel: "Chuyện Đời Audio",
     hashtags: ["#ChuyenDoi", "#CauChuyenCuocSong", "#TruyenAudio"],
     shortHashtags: ["#shorts", "#chuyendoi", "#cauchuyencuocsong"],
-    // Chủ kênh 20/11/2026: 3 ngày một video là được (truyện ~1 tiếng 30, ~75 nghìn token ivoi mỗi video).
-    publishEveryDays: 3,
+    // Chủ kênh 7/12/2026: 1 video/ngày — thử nhiều đề tài nhanh hơn để số liệu view chọn hướng (giọng VieNeu miễn phí).
+    publishEveryDays: 1,
     // 1/12/2026: video tốt nhất đăng 21h30, các kênh cùng ngách đăng 18–19h30 → 19h giờ Việt Nam (12h UTC) thay vì 15h.
     publishHourUtc: 12,
-    cadence: "chuyện mới 3 ngày một lần",
+    cadence: "chuyện mới mỗi ngày",
     youtubeTitle: "Chuyện Đời Lắng Đọng",
   },
   // Kênh 3 (21/11/2026): lịch sử VN + thế giới, tài liệu không hư cấu, ~45 phút, 3 ngày một video.

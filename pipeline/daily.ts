@@ -164,7 +164,7 @@ const RENDER_PARALLEL = Math.max(1, Number(process.env.RENDER_PARALLEL ?? 2));
 const run = { rendered: 0, written: 0, quotaHit: false };
 
 /** Một video chờ render trong hàng đợi chung (không gồm lịch sử — `historyauto` lo trọn vòng riêng). */
-export type RenderQueueRow = { id: number; channel: string; genre: string };
+export type RenderQueueRow = { id: number; channel: string; genre: string; rank?: number | null };
 
 /**
  * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo thứ tự id; video lịch sử
@@ -172,10 +172,15 @@ export type RenderQueueRow = { id: number; channel: string; genre: string };
  * chia ngày làm ngày lịch sử lỗi = cả ngày không video nào lên; ảnh giờ vẽ bằng acc Codex Pro dư lượt).
  * `focus` giữ chữ ký để daily không đổi.
  */
+/** `meta.renderRank` (chủ kênh/AI xếp theo số liệu view): nhỏ dựng trước, video không có hạng đứng sau mọi video có hạng. */
+function byRank(a: RenderQueueRow, b: RenderQueueRow) {
+  return (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER);
+}
+
 export function renderQueueOrder(rows: RenderQueueRow[], _focus: FocusChannel): RenderQueueRow[] {
   return rows
     .filter((v) => !isHistoryStory(v))
-    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || a.id - b.id);
+    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || a.id - b.id);
 }
 
 async function renderQueue(failures: string[]) {
@@ -184,7 +189,7 @@ async function renderQueue(failures: string[]) {
   // Bộ truyện tắt autopilot (kênh gốc tạm dừng 18/11/2026) không render tự động — dồn giọng/ảnh cho kênh đang chạy; render tay vẫn được.
   const queue = renderQueueOrder(
     await db()
-      .select({ id: videos.id, channel: series.channel, genre: series.genre })
+      .select({ id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int` })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))

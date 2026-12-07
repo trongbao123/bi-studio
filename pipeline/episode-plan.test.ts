@@ -264,7 +264,7 @@ describe("giờ đăng theo kênh", () => {
     const { channelProfile } = await import("@/lib/channel-profile");
     const p = channelProfile("chuyen-doi");
     const taken = [new Date("2026-12-07T08:00:00Z")];
-    expect(pickSpacedSlot(taken, p.publishHourUtc, p.publishEveryDays, new Date("2026-12-01T00:00:00Z")).toISOString()).toBe("2026-12-10T12:00:00.000Z");
+    expect(pickSpacedSlot(taken, p.publishHourUtc, 3, new Date("2026-12-01T00:00:00Z")).toISOString()).toBe("2026-12-10T12:00:00.000Z");
     expect(taken[0].toISOString()).toBe("2026-12-07T08:00:00.000Z");
   });
 

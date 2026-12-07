@@ -12,6 +12,11 @@ describe("lọc video lịch sử khỏi hàng đợi render chung (historyauto 
     expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([2]);
   });
 
+  it("renderRank nhỏ dựng trước; video không có hạng xếp sau, giữ thứ tự id", () => {
+    const rows = [row({ id: 1, channel: "chuyen-doi" }), row({ id: 2, channel: "chuyen-doi", rank: 2 }), row({ id: 3, channel: "chuyen-doi", rank: 1 }), row({ id: 4, channel: "chuyen-doi" })];
+    expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([3, 2, 1, 4]);
+  });
+
   it("kênh phụ (không phải main) render trước kênh gốc", () => {
     const rows = [row({ id: 1, channel: "main" }), row({ id: 2, channel: "chuyen-doi" })];
     expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([2, 1]);
