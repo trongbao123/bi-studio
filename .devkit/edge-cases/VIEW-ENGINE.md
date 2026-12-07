@@ -1,0 +1,43 @@
+# Edge Cases — VIEW-ENGINE
+
+- branch: feat-VIEW-ENGINE
+- created_at: 2026-12-07T14:47:31Z
+- taxonomy: docs/quality/edge-cases.md (10 class)
+
+## Inputs / Outputs / State transitions / External calls
+
+- Input: `CODEX_AUTH_JSON` (env + bản mã hoá trong `app_settings`), `videos.run_url`, `videos.progress`, `videos.duration_sec` (nhiều bản ghi/1 id YouTube), đường cong `retentionCurve` (0–100 điểm), biến `LIFE_RENDER_BUDGET_MINUTES`.
+- State: video `queued → rendering → queued|failed|published`; lease `codex_refresh_lease` trống/đang giữ/hết hạn.
+- External: GitHub Actions API (tra run, dispatch workflow), YouTube Analytics, OpenAI refresh token.
+- Output: dòng `videos` cập nhật, khoá `yt_retention:*`, biểu đồ Studio.
+
+## Cases
+
+| # | Case (input/state cụ thể) | Hành vi kỳ vọng | Class | Ưu tiên | Đã có test? |
+|---|---------------------------|-----------------|-------|---------|-------------|
+| 1 | Hai job gọi `acquireCodexRefreshLease` cùng lúc, lease trống | Đúng 1 lần trả `true`, lần kia `false` | concurrency | P1 | codex-lease.test |
+| 2 | Job giữ lease rồi chết, `expiresAt` đã qua 1ms | `leaseIsFree` = true, job khác giành được | state/time | P1 | codex-lease.test |
+| 3 | Job không giành được lease, chờ hết `CODEX_LEASE_MS` mà token vẫn cũ | Đọc lại secrets rồi vẫn gọi tiếp bằng bản mới nhất, không tự refresh song song | external/timeout | P1 | codex-lease.test |
+| 4 | Video `rendering`, `run_url` trỏ run `completed`, nhịp tim 1 phút trước | Về `queued` ngay | state | P1 | daily.test |
+| 5 | Video `rendering`, `run_url` rỗng (máy nhà), nhịp tim 1 phút trước | Giữ `rendering` | null/trust | P1 | daily.test |
+| 6 | `run_url` trỏ repo KHÁC repo cấu hình | Không gửi `GH_TOKEN` tới đó; coi như không biết trạng thái | trust boundary | P1 | đã có ở confirmedTerminalManualRun — daily.test gọi qua |
+| 7 | GitHub API timeout khi tra run | Rơi về ngưỡng im lặng, không requeue bừa | external/timeout | P2 | daily.test |
+| 8 | Video lịch sử im lặng 6 giờ, run không rõ | Giữ `rendering` (ngưỡng 7 giờ) | boundary | P2 | daily.test |
+| 9 | Hàng đợi: video mới id nhỏ, video dở id lớn, video có `renderRank`=1 | Thứ tự: rank → dở → mới | ordering | P2 | daily.test |
+| 10 | Hàng đợi 4 video | Dispatch đúng 3, video thứ 4 giữ `queued` | boundary | P2 | render-dispatch.test |
+| 11 | Dispatch trả 403 (thiếu actions:write) | `renderVideo` chạy tại chỗ cho đúng video đó | external/failure | P1 | render-dispatch.test |
+| 12 | Studio đang tạm ngưng AI | Không dispatch, trả `false` | state | P2 | render-dispatch.test |
+| 13 | Lượt 3, cảnh dựng tăng 300→400 | Không `failed`, attempt giữ 2 | boundary | P1 | life-budget.test |
+| 14 | Lượt 3, cảnh dựng 300→300 | `giveUp` = true | boundary | P1 | life-budget.test |
+| 15 | `LIFE_RENDER_BUDGET_MINUTES` = 'abc' / '' / '-5' | Dùng mặc định 230 | invalid input | P2 | life-budget.test |
+| 16 | Hai bản ghi cùng id YouTube: null và 4654 | Thời lượng = 4654 | null/duplicate | P1 | retention-store.test |
+| 17 | `retentionCurve` trả mảng rỗng | Không ghi đè bản đã lưu bằng rỗng | empty | P2 | video-insights-snapshot.test |
+| 18 | Trang Phân tích, bản đăng chưa có đường cong | Hiện câu 'Chưa có số giữ chân cho bản đăng này.' | empty UI | P2 | retention-curve.test |
+| 19 | `progress` null hoặc không có bước `run` | `renderStage` trả null, dải không hiện video đó | null | P2 | render-progress.test |
+
+<!-- P1 = sai là hỏng data/security/tiền · P2 = bug thấy được · P3 = hiếm, ghi nhận không ép test.
+     Mỗi case phải viết được thành test NGAY: "items=[] → 200 với total=0" đạt; "cần handle null" KHÔNG đạt. -->
+
+## Verification plan
+
+Mọi case P1/P2 có test ở file ghi trong cột cuối; reviewer đối chiếu diff với bảng. Case 6 đã có test sẵn trong repo cho `confirmedTerminalManualRun`, task 2 chỉ phải gọi qua nó, không tự dựng URL.
