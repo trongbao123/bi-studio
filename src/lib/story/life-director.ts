@@ -170,7 +170,7 @@ export function lifeScenesFromDirection(o: LifeScenesInput): { scenes: LifeScene
     const middle = (slot.start + slot.end) / 2;
     return [{ ...slot, end: middle }, { ...slot, start: middle, closeUp: true }];
   });
-  if (denseOpening) slots = slots.flatMap((slot) => densifyOpening(slot, LIFE_IMAGE_PACING[pacingVersion]));
+  if (denseOpening) slots = slots.flatMap((slot) => densifyByPacing(slot, LIFE_IMAGE_PACING[pacingVersion]));
   while (slots.length > maxImages) {
     // Gộp cặp liền nhau ngắn nhất (ưu tiên nửa cận cảnh vào nửa chính của cùng cảnh); nhịp dày ở mở đầu chỉ bị gộp khi hết cách khác.
     const loose = (i: number) => !slots[i].dense && !slots[i - 1].dense;
@@ -216,7 +216,7 @@ function pacingRegions({ start, denseEnd, pacing }: PacingRegionsInput): PacingR
  * Phần của khoảng nằm trong các bậc nhịp `pacing` (mặc định v1: 120 giây đầu) được cắt đều thành các ảnh ≤ imageSeconds của bậc
  * (luân phiên shot / closeUp); phần sau bậc cuối giữ nguyên một ảnh như cũ. Khoảng đã ngắn sẵn hoặc nằm ngoài mốc thì không đổi.
  */
-export function densifyOpening<T extends { start: number; end: number; closeUp: boolean; dense?: boolean }>(slot: T, pacing: readonly PacingTier[] = LIFE_IMAGE_PACING[1]): T[] {
+export function densifyByPacing<T extends { start: number; end: number; closeUp: boolean; dense?: boolean }>(slot: T, pacing: readonly PacingTier[] = LIFE_IMAGE_PACING[1]): T[] {
   const lastUntil = pacing.at(-1)!.until;
   // Phần dư sau mốc cuối ngắn hơn một cảnh tối thiểu thì kéo nhịp dày tới hết khoảng (không để lại ảnh chớp nhoáng).
   const rest = slot.end - lastUntil;

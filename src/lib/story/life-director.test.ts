@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "@/../pipeline/text";
-import { composeLifePrompt, densifyOpening, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
+import { composeLifePrompt, densifyByPacing, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifeImageCap, lifePacingVersion, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
 
 // 10 câu dài bằng nhau → giọng 100 giây thì mỗi câu ~10 giây (sentenceTimes quy theo tỉ lệ ký tự).
 const story = Array.from({ length: 10 }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
@@ -89,11 +89,11 @@ describe("lifeScenesFromDirection — mở đầu dày ảnh (120 giây đầu)"
     for (const sc of dense) expect(sc.end - sc.start).toBeLessThanOrEqual(LIFE_OPENING_IMAGE_SECONDS + 1e-6);
   });
 
-  it("densifyOpening: khoảng ngắn hoặc nằm sau mốc không đổi; dư sau mốc quá ngắn thì nuốt vào nhịp dày", () => {
+  it("densifyByPacing: khoảng ngắn hoặc nằm sau mốc không đổi; dư sau mốc quá ngắn thì nuốt vào nhịp dày", () => {
     const base = { closeUp: false };
-    expect(densifyOpening({ start: 0, end: 14, ...base })).toHaveLength(1);
-    expect(densifyOpening({ start: 130, end: 400, ...base })).toHaveLength(1);
-    const tail = densifyOpening({ start: 0, end: 125, ...base });
+    expect(densifyByPacing({ start: 0, end: 14, ...base })).toHaveLength(1);
+    expect(densifyByPacing({ start: 130, end: 400, ...base })).toHaveLength(1);
+    const tail = densifyByPacing({ start: 0, end: 125, ...base });
     expect(tail.at(-1)!.end).toBe(125);
     expect(tail.every((x) => x.end - x.start <= LIFE_OPENING_IMAGE_SECONDS + 1e-6)).toBe(true);
   });
@@ -192,8 +192,8 @@ describe("nhịp ảnh theo phiên bản (VIEW-ENGINE-2 AC-4/AC-5)", () => {
     expect(lifeImageCap({ seconds: 100_000, version: 2 })).toBe(80);
   });
 
-  it("densifyOpening nhận bảng nhịp: v2 cắt khoảng 0–300 giây thành ảnh ≤ 15 giây rồi ≤ 25 giây", () => {
-    const pieces = densifyOpening({ start: 0, end: 300, closeUp: false }, LIFE_IMAGE_PACING[2]);
+  it("densifyByPacing nhận bảng nhịp: v2 cắt khoảng 0–300 giây thành ảnh ≤ 15 giây rồi ≤ 25 giây", () => {
+    const pieces = densifyByPacing({ start: 0, end: 300, closeUp: false }, LIFE_IMAGE_PACING[2]);
     for (const sc of pieces) expect(sc.end - sc.start).toBeLessThanOrEqual(MAX_V2_MID_SECONDS + EPS);
     expect(pieces.filter((sc) => sc.end <= 120 + EPS).every((sc) => sc.end - sc.start <= MAX_V1_SECONDS + EPS)).toBe(true);
     expect(pieces[0].start).toBe(0);
