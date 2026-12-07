@@ -36,7 +36,7 @@ function track(overrides: Partial<MusicTrack>): MusicTrack {
     mood: "calm",
     prompt: "p",
     asset: "a1.mp3",
-    url: "https://example.test/a1.mp3",
+    url: "https://github.com/o/r/releases/download/music-library/a1.mp3",
     durationSec: 40,
     lufs: -18,
     status: "pending",
@@ -121,13 +121,13 @@ describe("trang /studio/music (AC-4)", () => {
 
   it("bài chờ duyệt: có trình nghe preload=none, nút Duyệt và Bỏ qua, và không còn câu trạng thái rỗng", async () => {
     mocks.readMusicLibrary.mockImplementation(async (channel: string) =>
-      channel === "chuyen-doi" ? [track({ id: "t1", url: "https://example.test/cho-duyet.mp3" })] : [],
+      channel === "chuyen-doi" ? [track({ id: "t1", url: "https://github.com/o/r/releases/download/music-library/cho-duyet.mp3" })] : [],
     );
     const html = renderToStaticMarkup(await MusicLibraryPage());
     expect(html).toContain("<audio");
     expect(html).toContain('preload="none"');
     expect(html).toContain("controls");
-    expect(html).toContain("https://example.test/cho-duyet.mp3");
+    expect(html).toContain("https://github.com/o/r/releases/download/music-library/cho-duyet.mp3");
     expect(html).toContain("Duyệt");
     expect(html).toContain("Bỏ qua");
     expect(html).not.toContain(EMPTY_SENTENCE);
@@ -141,5 +141,35 @@ describe("trang /studio/music (AC-4)", () => {
     );
     const html = renderToStaticMarkup(await MusicLibraryPage());
     expect(html).toContain("2/3");
+  });
+
+  it("bài đã duyệt có trình nghe và nút Bỏ duyệt gửi status=rejected", async () => {
+    mocks.readMusicLibrary.mockImplementation(async (channel: string) =>
+      channel === "chuyen-doi" ? [track({ id: "ok1", status: "approved" })] : [],
+    );
+    const html = renderToStaticMarkup(await MusicLibraryPage());
+    expect(html).toContain("Bỏ duyệt");
+    expect(html).toContain('name="id" value="ok1"');
+    expect(html).toMatch(/name="status"[^>]*value="rejected"[^>]*>Bỏ duyệt/);
+    expect(html).toContain("<audio");
+  });
+
+  it("trình nghe có aria-label theo kênh, mood và thứ tự", async () => {
+    mocks.readMusicLibrary.mockImplementation(async (channel: string) =>
+      channel === "chuyen-doi" ? [track({ id: "p1" }), track({ id: "p2" })] : [],
+    );
+    const html = renderToStaticMarkup(await MusicLibraryPage());
+    expect(html).toMatch(/<audio[^>]*aria-label="[^"]*Êm dịu[^"]*1"/);
+    expect(html).toMatch(/<audio[^>]*aria-label="[^"]*Êm dịu[^"]*2"/);
+  });
+
+  it("URL không phải github.com thì không render <audio>, hiện chữ báo", async () => {
+    mocks.readMusicLibrary.mockImplementation(async (channel: string) =>
+      channel === "chuyen-doi" ? [track({ id: "x", url: "https://evil.test/a.mp3" })] : [],
+    );
+    const html = renderToStaticMarkup(await MusicLibraryPage());
+    expect(html).not.toContain("<audio");
+    expect(html).not.toContain("evil.test");
+    expect(html).toContain("Không nghe thử được");
   });
 });
