@@ -12,29 +12,28 @@ export async function researchTerrainPlace(name: string): Promise<GeoPoint | nul
     // TT 05/2014/TT-BTNMT, Việt Yên: thôn Tam Tầng, xã Quang Châu, 21°13′21″N 106°05′47″E.
     return { lat: 21.2225, lon: 106.096388888889 };
   }
-  if (!name.includes(",") || name.includes("|")) return null;
-  const params = new URLSearchParams({ format: "json", action: "query", titles: name, prop: "coordinates", coprimary: "primary" });
+  const title = name.replace(/\s*\([^)]*\)/g, "").trim();
+  if (!title.includes(",") || title.includes("|")) return null;
+  const params = new URLSearchParams({ format: "json", action: "query", titles: title, prop: "coordinates", coprimary: "primary" });
   const response = await fetch(`https://vi.wikipedia.org/w/api.php?${params}`, {
     headers: { "User-Agent": WIKI_USER_AGENT }, signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) return null;
   const result: GeoResponse = await response.json();
-  const page = Object.values(result.query?.pages ?? {}).find(article => article.title.toLocaleLowerCase("vi") === name.toLocaleLowerCase("vi"));
+  const page = Object.values(result.query?.pages ?? {}).find(article => article.title.toLocaleLowerCase("vi") === title.toLocaleLowerCase("vi"));
   const point = page?.coordinates?.[0];
   if (!point || point.globe !== "earth" || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return null;
   return { lat: point.lat, lon: point.lon };
-}
-
-export class TerrainResearchError extends Error {
-  constructor(readonly routes: string[]) {
-    super(`Cần đối chiếu ${routes.length} cảnh 3D: ${routes.join("; ")}`);
-  }
 }
 
 type TerrainLandmark = { label: string; point: GeoPoint; sources: string[] };
 const riverMouth: TerrainLandmark = {
   label: "Đầu sông Lục Đầu (ngã ba Nhạn)", point: { lat: 21 + 11 / 60 + 40 / 3600, lon: 106 + 18 / 60 + 41 / 3600 },
   sources: ["Lịch sử Hải Dương, tập I, đoạn ngã ba Nhạn đến Lâu Khê", "05/2014/TT-BTNMT, sông Lục Nam, xã Trí Yên, điểm cuối, F-48-69-D-a"],
+};
+const gianKhauLandmark: TerrainLandmark = {
+  label: "Khu vực Gián Khẩu", point: { lat: 20 + 19 / 60 + 41 / 3600, lon: 105 + 55 / 60 + 58 / 3600 },
+  sources: ["06/2019/TT-BTNMT, cầu Gián Khẩu, Gia Trấn, F-48-92-B-d"],
 };
 const historicalLandmarks = new Map<string, TerrainLandmark>([
   ["Lục Đầu, Hải Dương", riverMouth],
@@ -44,10 +43,8 @@ const historicalLandmarks = new Map<string, TerrainLandmark>([
     label: "Khu vực làng Nhật Tảo (Nhật Tựu)", point: { lat: 20 + 38 / 60 + 13 / 3600, lon: 105 + 53 / 60 + 52 / 3600 },
     sources: ["Thư viện tỉnh Quảng Ngãi, chương VIII, mục đồn Nhật Tảo", "06/2018/TT-BTNMT, thôn Nhật Tựu, Kim Bảng, F-48-80-D-b"],
   }],
-  ["Gián Khẩu, Gia Viễn, Ninh Bình", {
-    label: "Khu vực Gián Khẩu", point: { lat: 20 + 19 / 60 + 41 / 3600, lon: 105 + 55 / 60 + 58 / 3600 },
-    sources: ["06/2019/TT-BTNMT, cầu Gián Khẩu, Gia Trấn, F-48-92-B-d"],
-  }],
+  ["Gián Khẩu, Gia Viễn, Ninh Bình", gianKhauLandmark],
+  ["Gián Khẩu, Ninh Bình", gianKhauLandmark],
 ]);
 
 /** Stage individually sourced landmarks without implying a route or the position of a historical battle. */
@@ -101,7 +98,6 @@ export async function repairTerrainShots({ shots, places, log, revise }: Researc
     await dbPlaceStore.write(name, point);
     log(`Đã đối chiếu địa danh ${name}: ${point.lat}, ${point.lon}`);
   }
-  const pending: string[] = [];
   const revisedShots = shots.map(shot => {
     if (shot.kind !== "terrain") return shot;
     const route = shot.route ?? shot.places ?? [];
@@ -112,15 +108,15 @@ export async function repairTerrainShots({ shots, places, log, revise }: Researc
     if (!revised.length) {
       const overview = revise?.(shot, evidence);
       if (overview) return overview;
+      // Đường lui: cảnh 3D thiếu điểm không được làm chết cả video — hạ xuống "map", renderer tự lùi tiếp về thẻ chữ nếu <2 địa danh có toạ độ.
       const issue = `${shot.start.toFixed(1)}s chưa có hai điểm liên tiếp: ${route.join(" → ")}`;
-      log(issue);
-      pending.push(issue);
-      return shot;
+      console.warn(`Hạ cảnh 3D xuống bản đồ 2D: ${issue}`);
+      log(`Hạ cảnh 3D xuống bản đồ 2D: ${issue}`);
+      return { ...shot, kind: "map" as const };
     }
     log(`Director sửa cảnh 3D ${shot.start.toFixed(1)}s: ${route.join(" → ")}; đoạn đã xác minh: ${revised.join(" → ")}.`);
     return { ...shot, route: revised, places: revised, title: revised.join(" → ") };
   });
-  if (pending.length) throw new TerrainResearchError(pending);
   return revisedShots;
 }
 
@@ -144,7 +140,7 @@ export async function researchStoryboardTerrain({ recorder, ctx, ...plan }: Reco
     await job.done({ output: { revisions }, summary: `Đã kiểm tra ${shots.filter(shot => shot.kind === "terrain").length} cảnh địa hình.` });
     return shots;
   } catch (error) {
-    await job.fail(error, { revisions, routes: error instanceof TerrainResearchError ? error.routes : [] });
+    await job.fail(error, { revisions });
     throw error;
   }
 }
