@@ -1,7 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
-import { loadSecrets } from "@/lib/secrets";
+import { decrypt } from "@/lib/crypto";
+import { SECRETS_KEY } from "@/lib/secret-keys";
 
 export const CODEX_LEASE_KEY = "codex_refresh_lease";
 /** Đủ cho một lượt làm mới token (vài giây) cộng dư; job giữ lease rồi chết thì sau chừng này job khác tự giành lại. */
@@ -65,10 +66,24 @@ export async function releaseCodexLeaseQuietly(holder: string): Promise<void> {
   );
 }
 
-/** Nạp lại secret từ DB rồi đọc token Codex mà job khác vừa lưu. */
+const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
+
+/**
+ * Đọc thẳng token Codex đã lưu trong DB và ném lỗi khi DB hỏng — `loadSecrets` nuốt lỗi DB rồi giữ nguyên `process.env`,
+ * nên "đọc lại" lúc DB chập chờn sẽ trả về token có thể đã bị job khác xoay. Chưa có token lưu trên web thì dùng
+ * token từ môi trường (đọc DB vẫn thành công). Token đọc được cũng đưa vào `process.env` cho các lượt vẽ sau trong tiến trình.
+ */
 export async function readCodexAuthFromDb(): Promise<string | undefined> {
-  await loadSecrets(true);
-  return process.env.CODEX_AUTH_JSON;
+  try {
+    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SECRETS_KEY));
+    const encrypted = (row?.value as Record<string, string> | undefined)?.[CODEX_AUTH_ENV];
+    if (!encrypted) return process.env[CODEX_AUTH_ENV];
+    const auth = decrypt(encrypted);
+    process.env[CODEX_AUTH_ENV] = auth;
+    return auth;
+  } catch (error) {
+    throw new Error(`Không đọc được token Codex từ DB (${error instanceof Error ? error.message : error}) — bỏ lượt vẽ này`);
+  }
 }
 
 /**

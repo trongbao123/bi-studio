@@ -7,15 +7,25 @@ const { script } = vi.hoisted(() => ({
     fallbackAcquire: false,
     written: [] as Array<{ holder: string; expiresAt: number }>,
     lease: null as { holder: string; expiresAt: number } | null,
+    secretsRow: null as Record<string, string> | null,
+    selectError: null as Error | null,
     released: 0,
     acquireCalls: 0,
   },
 }));
 
-vi.mock("@/lib/secrets", () => ({ loadSecrets: async () => {} }));
+vi.mock("@/lib/crypto", () => ({ decrypt: (stored: string) => stored.replace("mã-hoá:", "") }));
 vi.mock("@/db", () => ({
   db: () => ({
-    select: () => ({ from: () => ({ where: async () => (script.lease ? [{ value: script.lease }] : []) }) }),
+    select: () => ({
+      from: () => ({
+        where: async () => {
+          if (script.selectError) throw script.selectError;
+          if (script.secretsRow) return [{ value: script.secretsRow }];
+          return script.lease ? [{ value: script.lease }] : [];
+        },
+      }),
+    }),
     insert: () => ({
       values: (row: { value: Written }) => ({
         onConflictDoUpdate: () => ({
@@ -47,16 +57,17 @@ const OTHER_JOB_LEASE = () => ({ holder: "run-khác", expiresAt: Date.now() + LE
 type Overrides = Partial<{
   fn: (auth: string) => Promise<unknown>;
   readAuth: () => Promise<string | undefined>;
+  useDbAuth: boolean;
   readLease: () => Promise<{ holder: string; expiresAt: number } | null>;
 }>;
 
 async function run(overrides: Overrides = {}) {
-  const { runCodexRefreshUnderLease, readCodexLease } = await import("./codex-lease");
+  const { runCodexRefreshUnderLease, readCodexLease, readCodexAuthFromDb } = await import("./codex-lease");
   return runCodexRefreshUnderLease({
     holder: "run-2",
     fn: overrides.fn ?? (async (auth: string) => auth),
     currentAuth: () => STALE,
-    readAuth: overrides.readAuth ?? (async () => STALE),
+    readAuth: overrides.useDbAuth ? readCodexAuthFromDb : (overrides.readAuth ?? (async () => STALE)),
     readLease: overrides.readLease ?? readCodexLease,
     needsRefresh,
     sleep: noSleep,
@@ -69,6 +80,8 @@ describe("runCodexRefreshUnderLease (VIEW-ENGINE AC-1, case 21/22)", () => {
     script.fallbackAcquire = false;
     script.written = [];
     script.lease = null;
+    script.secretsRow = null;
+    script.selectError = null;
     script.released = 0;
     script.acquireCalls = 0;
   });
@@ -163,5 +176,35 @@ describe("runCodexRefreshUnderLease (VIEW-ENGINE AC-1, case 21/22)", () => {
       }),
     ).rejects.toThrow("vẽ hỏng");
     expect(script.released).toBe(1);
+  });
+
+  it("case 30: giành khoá rồi đọc lại DB lỗi → nhả khoá, ném lỗi tiếng Việt, KHÔNG gọi fn bằng token trong env", async () => {
+    script.acquires = [true];
+    script.selectError = new Error("db chập chờn");
+    const fn = vi.fn(async (auth: string) => auth);
+    await expect(run({ fn, useDbAuth: true })).rejects.toThrow(/Không đọc được token Codex từ DB/);
+    expect(fn).not.toHaveBeenCalled();
+    expect(script.released).toBe(1);
+  });
+
+  it("case 30: job busy đọc DB lỗi trong lúc chờ → ném lỗi, không gọi fn", async () => {
+    script.acquires = [false];
+    script.selectError = new Error("db chập chờn");
+    const fn = vi.fn(async (auth: string) => auth);
+    await expect(run({ fn, useDbAuth: true })).rejects.toThrow(/Không đọc được token Codex từ DB/);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("đọc DB thành công → trả token đã giải mã và cập nhật process.env cho các lượt sau trong tiến trình", async () => {
+    const { readCodexAuthFromDb } = await import("./codex-lease");
+    const before = process.env.CODEX_AUTH_JSON;
+    script.secretsRow = { CODEX_AUTH_JSON: `mã-hoá:${FRESH}` };
+    try {
+      expect(await readCodexAuthFromDb()).toBe(FRESH);
+      expect(process.env.CODEX_AUTH_JSON).toBe(FRESH);
+    } finally {
+      if (before === undefined) delete process.env.CODEX_AUTH_JSON;
+      else process.env.CODEX_AUTH_JSON = before;
+    }
   });
 });
