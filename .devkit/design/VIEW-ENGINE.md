@@ -83,6 +83,8 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 - pipeline/life-budget.ts
 - pipeline/life-budget.test.ts
 - pipeline/render.ts
+- pipeline/render-liveness.ts
+- src/lib/ai/codex-lease-retry.test.ts
 - src/lib/retention-store.ts
 - src/lib/retention-store.test.ts
 - src/lib/video-insights-snapshot.ts
@@ -103,6 +105,8 @@ Symbol mới: `leaseIsFree` (lease có trống không — src/lib/ai/codex-lease
 
 <!-- File THÊM MỚI trong branch phải khai ở đây (verify.sh đối chiếu git): 1 dòng/file hoặc glob, đủ 2 phần sau dấu —. -->
 File mới:
+- pipeline/render-liveness.ts — nhận video `rendering` đã chết (run GitHub kết thúc hoặc im lặng quá ngưỡng) và trả về hàng đợi; không gộp vào pipeline/daily.ts vì thêm logic mới làm daily.ts vượt 400 dòng logic (clean-scan chặn), tách đúng một trách nhiệm ra
+- src/lib/ai/codex-lease-retry.test.ts — kiểm job chờ xong mà token vẫn cũ thì xin lại khoá chứ không gọi bằng token cũ; không gộp vào src/lib/ai/codex-lease.test.ts vì file đó đã commit trong commit test-only làm mốc red log
 - src/lib/ai/codex-lease.ts — giành/nhả quyền làm mới token Codex giữa nhiều job; không gộp vào pipeline/images.ts vì mọi nơi gọi Codex (ảnh, text, ai-check) đều cần, images.ts không nên thành nơi chứa hạ tầng khoá
 - src/lib/ai/codex-lease.test.ts — kiểm AC-1 (một job giành lease, lease hết hạn thì trống); không gộp vào src/lib/ai/codex-lease.ts vì repo đặt test cạnh code
 - pipeline/render-dispatch.ts — đẩy job render.yml cho một video thường; không gộp vào pipeline/daily.ts vì render.ts cũng gọi khi tự đẩy lượt kế, đúng lý do history-dispatch.ts đã tách

@@ -31,7 +31,9 @@ import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
 import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
+import { lifeBudgetExceeded, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, nextRenderAttempt, type LifeRenderState } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
+import { dispatchRenderJob, markRenderDispatched, metaPatchSql } from "./render-dispatch";
 import { generatedSfxTrack } from "./sfx-release";
 import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
 import { cleanupParallax, prepareParallax } from "./parallax";
@@ -735,6 +737,8 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   /** Bản dựng Film Editor (spec §7.1, chuyện đời) — có thì máy quay/chuyển cảnh của shot đầu mỗi ảnh theo EDL thay `MOTIONS`/`FADE`. */
   edl?: Edl;
   prepareCrew?: (frames: CrewFrame[]) => Promise<{ edl: Edl; clips: Map<number, string> }>;
+  /** Trả `true` khi lượt dựng đã hết ngân sách thời gian: dừng êm trước cảnh kế (ném `LifeScenesPendingError`), cảnh đã dựng nằm trong cache. */
+  pauseWhen?: () => boolean;
   imageLessons?: string;
   /** Âm lượng nhạc (mặc định 0,28). `duck`: nhạc tự hạ khi có giọng đọc, lên lại ở khoảng lặng (kể chuyện cảm xúc). */
   musicGain?: number;
@@ -803,6 +807,11 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   const shotsStart = Date.now();
   const appliedCrewClips = new Map<number, string>();
   const appliedClipDigests = new Map<number, string>();
+  let shotsDone = 0;
+  // Chỉ gọi ngay trước việc ffmpeg thật của một cảnh chưa dựng — cảnh đã có trong cache không bị tính là điểm dừng.
+  const pauseIfOverBudget = () => {
+    if (opts.pauseWhen?.()) throw new LifeScenesPendingError(shotsDone, shots.length);
+  };
   const files = await pool(shots, VIDEO_SHOT_POOL_SIZE, async (sh, j) => {
     const img = path.join(dir, `${name}-img-${sh.image}.jpg`);
     await draw(sh.image, img);
@@ -820,7 +829,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
       try {
         const digest = opts.prepareCrew ? createHash("sha256").update(await readFile(clip)).digest("hex") : "";
         const motionFile = digest ? path.join(dir, `${shotName}-${digest}.mp4`) : stillFile;
-        await once(motionFile, (out) => clipShot({ clip, out, seconds, w, h, quality: q, grade: sh.grade }));
+        await once(motionFile, (out) => { pauseIfOverBudget(); return clipShot({ clip, out, seconds, w, h, quality: q, grade: sh.grade }); });
         file = motionFile;
         if (digest) {
           appliedCrewClips.set(sh.image, clip);
@@ -832,9 +841,10 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
       }
     }
     if (!clip || (opts.prepareCrew && file === stillFile)) {
-      await once(stillFile, (out) => shot(img, out, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom, sh.grade));
+      await once(stillFile, (out) => { pauseIfOverBudget(); return shot(img, out, seconds, w, h, sh.motion, q, parallaxArg, sh.frame, sh.zoom, sh.grade); });
     }
     if (j % 10 === 0) console.log(`  ${name} cảnh ${j + 1}/${shots.length}`);
+    shotsDone++;
     on?.shot?.();
     return { file, seconds, fade: sh.fade, fx: xfadeNameOf(sh.fx) };
   });
@@ -1476,6 +1486,34 @@ export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
   return o.eligible;
 }
 
+/** Lượt dựng chuyện đời dừng vì hết ngân sách: số lượt mới, có bỏ cuộc không, và phần ghi vào `videos.meta`. */
+type LifePassVerdict = { giveUp: boolean; metaPatch: Record<string, number> };
+
+/** Chấm lượt vừa dừng: nhích thêm cảnh thì giữ số lượt, không nhích/lùi thì tính thêm 1 (`nextRenderAttempt`). */
+function lifePassVerdict(stop: LifeScenesPendingError, before: LifeRenderState): LifePassVerdict {
+  const { attempt, giveUp } = nextRenderAttempt({ attempt: before.attempt, doneNow: stop.done, doneBefore: before.doneBefore });
+  return { giveUp, metaPatch: { renderAttempt: attempt, renderDoneScenes: stop.done } };
+}
+
+/** Việc làm tiếp sau khi lượt chuyện đời dừng: video nào, có bỏ cuộc không, và thông tin để nhắc Telegram. */
+type LifePassFollowUp = { videoId: number; giveUp: boolean; chapterNumber: number; runUrl: string | null };
+
+/** Sau khi video đã về `queued`/`failed`: bỏ cuộc thì nhắc Telegram, còn lại đẩy ngay job riêng cho lượt kế (không chờ daily). */
+async function afterLifePass(pass: LifePassFollowUp) {
+  if (pass.giveUp) {
+    await notify(`❌ <b>Render bỏ cuộc</b> video #${pass.videoId} — chương ${pass.chapterNumber}: ${MAX_RENDER_ATTEMPTS} lượt liên tiếp không dựng thêm được cảnh nào.
+${pass.runUrl ?? ""}
+👉 ${WEB_URL}/videos/${pass.videoId}`);
+    return;
+  }
+  const dispatched = await dispatchRenderJob(pass.videoId).catch(() => false);
+  if (!dispatched) {
+    console.log(`  Video #${pass.videoId}: chưa đẩy được lượt kế — chờ daily nhặt lại từ hàng đợi`);
+    return;
+  }
+  await markRenderDispatched(pass.videoId);
+}
+
 export type RenderAdmission = { waitIfPaused?: boolean };
 
 export async function renderVideo(videoId: number, admission: RenderAdmission = {}) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
@@ -1512,6 +1550,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     return;
   }
 
+  const attemptStartedAt = Date.now();
   const track = new Tracker(videoId);
   // Giữ thư mục giữa các lần chạy (được cache trên Actions) để không tốn lại quota TTS/ảnh đã làm.
   const dir = path.resolve(`.render/video-${videoId}`);
@@ -1828,7 +1867,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
-      music, sfx: generatedSfx?.file, noMusic: life && !music, ...(life ? { musicGain: 1, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl } : {}),
+      music, sfx: generatedSfx?.file, noMusic: life && !music, ...(life ? { musicGain: 1, duck: true, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES, edl: longEdl, pauseWhen: () => lifeBudgetExceeded(attemptStartedAt, Date.now()) } : {}),
       on: { ...hooks("long"), imageFailure: (index, error) => {
         const indices = failedLongImages.get(error) ?? new Set<number>();
         indices.add(index);
@@ -1992,10 +2031,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Hết quota thì trả về hàng đợi — job 3 tiếng/lần sẽ làm tiếp từ phần đã cache.
     // Lỗi giữa chừng (hết credit/lượt, mạng…) → giữ phần giọng đã trả tiền trên release.
     await saveTts(videoId, ttsRelease, dir).catch(() => {});
-    const status = e instanceof QuotaExhaustedError ? "queued" : "failed";
+    const lifePass = e instanceof LifeScenesPendingError ? lifePassVerdict(e, lifeRenderStateOf(v.meta)) : null;
+    const retryable = (e instanceof QuotaExhaustedError || lifePass) && !lifePass?.giveUp;
+    const status = retryable ? "queued" : "failed";
     await (status === "queued" ? track.pause(msg) : track.fail(msg));
-    await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date() }).where(eq(videos.id, videoId));
-    if (status === "failed") {
+    await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(lifePass ? { meta: metaPatchSql(lifePass.metaPatch) } : {}) }).where(eq(videos.id, videoId));
+    if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
+    else if (status === "failed") {
       await notify(`❌ <b>Render lỗi</b> video #${videoId} — chương ${c.number}\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
     }
     throw e;
@@ -2089,7 +2131,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     () => process.exit(0),
     (e) => {
       console.error(e);
-      process.exit(e instanceof QuotaExhaustedError ? 0 : 1);
+      process.exit(e instanceof QuotaExhaustedError || e instanceof LifeScenesPendingError ? 0 : 1);
     },
   );
 }

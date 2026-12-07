@@ -1,6 +1,6 @@
 import { TREND_CHANNELS } from "@/lib/trends";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { and, asc, eq, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
@@ -26,6 +26,11 @@ import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./co
 import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay, writtenMarker } from "./episode-plan";
 import { dispatchHistoryAuto } from "./history-dispatch";
 import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, pickHistoryVideoToRebuild, HISTORY_BUFFER } from "./history-script";
+import { LifeScenesPendingError } from "./life-budget";
+import { requeueStuck } from "./render-liveness";
+
+export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liveness";
+import { markRenderDispatched, notDispatchedRecently, renderDispatchPlan, renderDoneStepsSql, renderOrDispatch } from "./render-dispatch";
 import { renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 import { warmSfxRelease } from "./sfx-release";
@@ -115,48 +120,6 @@ async function notifyQuotaOnce(message: string) {
   if (mark) await notify(`⏸ Hết lượt AI free hôm nay — tự chạy tiếp khi quota reset (~14–15h).\n${escapeHtml(message.slice(0, 200))}`);
 }
 
-const MINUTES_PER_HOUR = 60;
-const MS_PER_MINUTE = 60_000;
-/** Video kẹt "đang render" im lặng quá ngần này phút coi là chắc chắn kẹt (job bị huỷ/hết giờ giữa chừng). */
-const STUCK_MINUTES = 30;
-/** Video lịch sử dựng tới 4,5 giờ máy — ngưỡng kẹt phải dài hơn hẳn, không thì video đang dựng dở bị requeue giữa chừng. */
-const HISTORY_STUCK_HOURS = 7;
-const HISTORY_STUCK_MINUTES = HISTORY_STUCK_HOURS * MINUTES_PER_HOUR;
-
-/** Video "đang render" im lặng quá ngưỡng (thường/lịch sử) thì coi là kẹt, cần xếp lại hàng đợi. */
-export function isRenderStuck(history: boolean, updatedAt: Date, now = new Date()): boolean {
-  const minutes = (now.getTime() - updatedAt.getTime()) / MS_PER_MINUTE;
-  return minutes >= (history ? HISTORY_STUCK_MINUTES : STUCK_MINUTES);
-}
-
-/**
- * Video kẹt "đang render" (job bị huỷ/hết giờ giữa chừng): render đang chạy có nhịp tim mỗi phút, nên im lặng
- * quá ngưỡng là chắc chắn kẹt → trả về hàng đợi để render lại (phần đã làm nằm trong cache .render). Video lịch
- * sử dựng tới 4,5 giờ nên chờ lâu hơn hẳn trước khi coi là kẹt (xem `isRenderStuck`).
- */
-async function requeueStuck() {
-  const rendering = await db()
-    .select({ id: videos.id, updatedAt: videos.updatedAt, genre: series.genre })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()));
-  const now = new Date();
-  const staleRows = rendering.filter((video) => isRenderStuck(isHistoryStory(video), video.updatedAt, now));
-  if (!staleRows.length) return;
-  // Recheck the heartbeat at write time in case an active worker renewed it after the scan.
-  const staleHeartbeats = staleRows.map((video) => {
-    const minutes = isHistoryStory(video) ? HISTORY_STUCK_MINUTES : STUCK_MINUTES;
-    return and(eq(videos.id, video.id), lte(videos.updatedAt, new Date(now.getTime() - minutes * MS_PER_MINUTE)));
-  });
-  const stuck = await db()
-    .update(videos)
-    .set({ status: "queued", updatedAt: now })
-    .where(and(or(...staleHeartbeats), eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()))
-    .returning({ id: videos.id });
-  for (const v of stuck) console.log(`↻ Video #${v.id} kẹt "đang render" — xếp hàng render lại`);
-}
-
 /** Số chương render song song (runner trên Mac: 10 nhân/8GB Docker; mỗi chương đã chạy 3 luồng ffmpeg). */
 const RENDER_PARALLEL = Math.max(1, Number(process.env.RENDER_PARALLEL ?? 2));
 
@@ -164,23 +127,32 @@ const RENDER_PARALLEL = Math.max(1, Number(process.env.RENDER_PARALLEL ?? 2));
 const run = { rendered: 0, written: 0, quotaHit: false };
 
 /** Một video chờ render trong hàng đợi chung (không gồm lịch sử — `historyauto` lo trọn vòng riêng). */
-export type RenderQueueRow = { id: number; channel: string; genre: string; rank?: number | null };
+export type RenderQueueRow = {
+  id: number; channel: string; genre: string; rank?: number | null;
+  /** Số bước tiến độ đã `done` của lượt dựng trước — video dở nhiều nhất dựng tiếp trước video mới. */
+  doneSteps?: number | null;
+};
 
-/**
- * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo thứ tự id; video lịch sử
- * không vào đây (dựng bằng `renderVideo` chung là sai pipeline). Chuyện đời dựng MỌI ngày (7/12/2026: luật
- * chia ngày làm ngày lịch sử lỗi = cả ngày không video nào lên; ảnh giờ vẽ bằng acc Codex Pro dư lượt).
- * `focus` giữ chữ ký để daily không đổi.
- */
 /** `meta.renderRank` (chủ kênh/AI xếp theo số liệu view): nhỏ dựng trước, video không có hạng đứng sau mọi video có hạng. */
 function byRank(a: RenderQueueRow, b: RenderQueueRow) {
   return (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER);
 }
 
+/** Video đã làm dở nhiều bước hơn thì đứng trước (hoàn thành cái đang dở trước khi bốc cái mới); không có số = chưa làm bước nào. */
+function byDoneSteps(a: RenderQueueRow, b: RenderQueueRow) {
+  return (b.doneSteps ?? 0) - (a.doneSteps ?? 0);
+}
+
+/**
+ * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo thứ tự id; video lịch sử
+ * không vào đây (dựng bằng `renderVideo` chung là sai pipeline). Chuyện đời dựng MỌI ngày (7/12/2026: luật
+ * chia ngày làm ngày lịch sử lỗi = cả ngày không video nào lên; ảnh giờ vẽ bằng acc Codex Pro dư lượt).
+ * Cùng hạng thì video dở nhiều bước nhất dựng trước (`byDoneSteps`). `focus` giữ chữ ký để daily không đổi.
+ */
 export function renderQueueOrder(rows: RenderQueueRow[], _focus: FocusChannel): RenderQueueRow[] {
   return rows
     .filter((v) => !isHistoryStory(v))
-    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || a.id - b.id);
+    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
 }
 
 async function renderQueue(failures: string[]) {
@@ -189,28 +161,31 @@ async function renderQueue(failures: string[]) {
   // Bộ truyện tắt autopilot (kênh gốc tạm dừng 18/11/2026) không render tự động — dồn giọng/ảnh cho kênh đang chạy; render tay vẫn được.
   const queue = renderQueueOrder(
     await db()
-      .select({ id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int` })
+      .select({ id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`, doneSteps: renderDoneStepsSql })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true), withoutRunningLegacyEdit()))
+      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true), withoutRunningLegacyEdit(), notDispatchedRecently(new Date())))
       .orderBy(asc(videos.id)),
     focusChannel(),
   );
   let quota: string | null = null;
-  // Nhiều luồng: RENDER_PARALLEL chương cùng lúc; hết quota thì không bắt đầu chương mới (chương đang chạy tự dừng ở quota).
-  await pool(queue, RENDER_PARALLEL, async (v) => {
+  // Mỗi video trong kế hoạch một job render.yml riêng (không nhồi vào job daily); đẩy không được thì dựng tại chỗ.
+  // Hết quota thì không bắt đầu video mới (video đang dựng tại chỗ tự dừng ở quota). Video ngoài kế hoạch giữ `queued`.
+  await pool(renderDispatchPlan(queue), RENDER_PARALLEL, async (videoId) => {
     if (quota || await automaticAiPaused()) return;
     try {
-      await renderVideo(v.id);
-      run.rendered++;
+      const outcome = await renderOrDispatch(videoId, renderVideo);
+      if (outcome === "dispatched") await markRenderDispatched(videoId);
+      else run.rendered++;
     } catch (e) {
+      if (e instanceof LifeScenesPendingError) return console.log(`⏱ Video #${videoId}: ${e.message}`);
       if (e instanceof QuotaExhaustedError) {
         quota = e.message;
         run.quotaHit = true;
         return;
       }
-      failures.push(`video #${v.id}: ${e instanceof Error ? e.message : e}`);
+      failures.push(`video #${videoId}: ${e instanceof Error ? e.message : e}`);
     }
   });
   if (quota) {
