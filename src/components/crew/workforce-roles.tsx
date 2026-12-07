@@ -31,11 +31,12 @@ export function WorkforceRoles({ groups, collapsed, selectedRole, onToggle, role
           {!collapsed.has(department) && <ul className="divide-y divide-border">
             {roles.map((row) => <li key={row.id} className={`grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 border-l-2 pl-2 ${compactRoleTone(row, selectedRole)}`}>
               {selectionBox(row)}
-              <Link href={roleLink(row)} aria-current={selectedRole === row.id ? "true" : undefined} prefetch={false} scroll={false} className="flex min-w-0 items-center gap-2 py-2.5 pr-2.5">
+              <Link href={roleLink(row)} aria-current={selectedRole === row.id ? "true" : undefined} prefetch={false} scroll={false} className="flex min-w-0 items-center gap-2 py-2 pr-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 text-sm font-semibold"><RoleDot row={row} />{row.title}</p>
-                  {row.currentJob && <p className="mt-0.5 truncate text-xs text-muted">{row.currentJob.summary ?? row.currentJob.title ?? "Đang thực thi"}</p>}
-                  <p className="mt-0.5 truncate text-xs text-muted">{row.currentWorker ?? row.primaryAi}</p>
+                  <p className="truncate text-xs text-muted" title={row.currentJob?.title ?? undefined}>
+                    {row.currentJob ? row.currentJob.summary ?? row.currentJob.title ?? "Đang thực thi" : row.primaryAi}
+                  </p>
                 </div>
                 <RoleSignal row={row} />
                 <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted" aria-label={`${row.queued ?? 0} lượt chờ`}>{row.queued ?? 0}</span>

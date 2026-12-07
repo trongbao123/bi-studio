@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
-import { Activity, AlertCircle, ArrowRight, ArrowUpRight, CircleCheck, Clapperboard, Clock3, Cpu } from "lucide-react";
+import { Activity, AlertCircle, ArrowUpRight, CircleCheck, Clapperboard, Clock3, Cpu } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { roleById } from "@/lib/crew/roster";
 import { LIMIT_SOURCE_TEXT, quotaBalance } from "@/lib/limits";
 import { loadLimits } from "@/lib/limits-data";
 import { studioBottleneck, studioProduction } from "@/lib/studio-command";
+import { BADGE_BASE, TONE_RUN, TONE_WAIT, TONE_ERROR, TONE_NEUTRAL } from "@/lib/studio/ops-status-tone";
 import { needsReconnect } from "@/lib/youtube";
 
 export const metadata: Metadata = { title: "Điều phối sản xuất" };
@@ -22,15 +23,15 @@ type StudioFilm = FilmPreview["films"][number];
 
 /** Hộp số liệu dùng chung cho tấm thẻ và dòng danh sách; đổi màu theo `tone`, chữ đủ lớn để chủ kênh đọc nhanh trên điện thoại. */
 const TONE_TEXT: Record<string, string> = { neutral: "text-foreground", active: "text-accent-2", waiting: "text-gold", danger: "text-danger" };
-const PANEL = "card !p-0 overflow-hidden";
-const PANEL_HEAD = "flex min-h-11 items-center justify-between gap-3 border-b border-border px-4";
-const ROW_LINK = "flex items-center gap-1.5 text-xs text-muted hover:text-foreground";
-const EMPTY = "px-4 py-8 text-center text-sm text-muted";
+const PANEL = "overflow-hidden rounded-xl border border-white/10 bg-black/25";
+const PANEL_HEAD = "flex min-h-10 items-center justify-between gap-3 border-b border-white/10 px-4";
+const ROW_LINK = "flex items-center gap-1 text-xs text-gold hover:underline";
+const EMPTY = "px-4 py-5 text-center text-sm text-muted";
 
 export default function StudioCommandCenterPage() {
   return (
-    <div className="space-y-5 pb-8">
-      <PageHeader title="Điều phối sản xuất" description="Cái gì đang chạy, cái gì kẹt, cái gì cần mình duyệt." />
+    <div className="space-y-4 pb-8">
+      <PageHeader title="Điều phối sản xuất" description="Việc đang chạy, đang kẹt và cần duyệt." />
       <Suspense fallback={null}>
         <Reconnect />
       </Suspense>
@@ -101,12 +102,12 @@ function DashboardMetrics({ totals }: { totals: StudioSnapshot["totals"] }) {
       {metrics.map(({ label, count, icon: Icon, href, tone, detail }, index) => {
         const active = count > 0 ? tone : "neutral";
         return (
-          <Link key={label} href={href} className="lift reveal card !p-4" style={{ "--i": index } as React.CSSProperties}>
+          <Link key={label} href={href} className="lift reveal rounded-xl border border-white/10 bg-black/25 p-3 hover:border-white/20" style={{ "--i": index } as React.CSSProperties}>
             <span className="flex items-center gap-1.5 text-xs font-medium text-muted">
               <Icon size={SMALL_ICON_SIZE} aria-hidden="true" className={TONE_TEXT[active]} /> {label}
             </span>
-            <span className="mt-2 flex items-baseline gap-2">
-              <b className={`tabular text-3xl font-extrabold tracking-tight ${TONE_TEXT[active]}`}>{count}</b>
+            <span className="mt-1 flex items-baseline gap-2">
+              <b className={`tabular text-2xl font-bold tracking-tight ${TONE_TEXT[active]}`}>{count}</b>
               {detail && <small className="text-xs text-muted">{detail}</small>}
             </span>
           </Link>
@@ -116,11 +117,11 @@ function DashboardMetrics({ totals }: { totals: StudioSnapshot["totals"] }) {
   );
 }
 
-function PanelHeading({ id, title, href, link }: { id: string; title: string; href: string; link: string }) {
+function PanelHeading({ id, title, href, link }: { id: string; title: string; href?: string; link?: string }) {
   return (
     <header className={PANEL_HEAD}>
       <h2 id={id} className="text-sm font-semibold">{title}</h2>
-      <Link href={href} className={ROW_LINK}>{link} <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>
+      {href && link && <Link href={href} className={ROW_LINK}>{link} <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>}
     </header>
   );
 }
@@ -135,7 +136,7 @@ function ProductionTable({ films, truncated }: FilmPreview) {
         </ul>
       ) : <p className={EMPTY}>Chưa có phim đang dựng hoặc xếp lịch dựng.</p>}
       {truncated && (
-        <Link href="/videos" className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-xs text-muted hover:text-foreground">
+        <Link href="/videos" className={`${ROW_LINK} border-t border-white/10 px-4 py-2.5`}>
           Còn phim khác · Xem tất cả video <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
         </Link>
       )}
@@ -146,25 +147,20 @@ function ProductionTable({ films, truncated }: FilmPreview) {
 function FilmRow({ film }: { film: StudioFilm }) {
   const { progress, label } = film.stage;
   const active = isActive(film);
+  const project = film.projectTitle !== channelName(film.channel) ? `${film.projectTitle} · ${channelName(film.channel)}` : film.projectTitle;
   return (
-    <li data-active={active} className="flex flex-wrap items-center gap-3 px-4 py-3 data-[active=true]:bg-accent-2/5 sm:gap-4">
-      <div className="min-w-0 flex-1 basis-40">
-        <Link href={`/videos/${film.id}`} className="block truncate text-sm font-semibold hover:underline">{film.title}</Link>
-        <p className="mt-0.5 truncate text-xs text-muted">
-          <Link href={`/series/${film.projectId}`} className="hover:underline">{film.projectTitle}</Link>
-          {film.projectTitle !== channelName(film.channel) && <> · {channelName(film.channel)}</>}
-        </p>
+    <li data-active={active} className="flex items-center gap-3 px-4 py-2.5 data-[active=true]:bg-accent-2/5">
+      <div className="min-w-0 flex-1">
+        <Link href={`/videos/${film.id}`} title={film.title} className="block truncate text-sm font-medium hover:underline">{film.title}</Link>
+        <p className="truncate text-xs text-muted" title={project}>{project}</p>
       </div>
-      <span className={`chip ${active ? "chip-run" : "chip-idle"} shrink-0`}>{label}</span>
-      {progress ? (
-        <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-accent-2">
+      {progress && (
+        <div className="hidden shrink-0 items-center gap-2 text-xs tabular-nums text-accent-2 sm:flex">
           <progress max={progress.total} value={progress.done} aria-label={label} className="h-1.5 w-14 overflow-hidden rounded-full [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent-2" />
           <span>{progress.done}/{progress.total}</span>
         </div>
-      ) : <span className="shrink-0 text-xs text-muted" title="Chưa có tiến độ đo được">—</span>}
-      <Link href={`/videos/${film.id}`} aria-label={`Mở tiến trình ${film.title}`} className="icon-btn shrink-0 !h-8 !w-8">
-        <ArrowUpRight size={ICON_SIZE} aria-hidden="true" />
-      </Link>
+      )}
+      <span className={`${BADGE_BASE} shrink-0 ${active ? TONE_RUN : TONE_NEUTRAL}`}>{label}</span>
     </li>
   );
 }
@@ -177,7 +173,7 @@ function ActionQueue({ films, truncated }: FilmPreview) {
         <ul className="divide-y divide-border">{films.map((film) => <QueueRow key={film.id} film={film} />)}</ul>
       ) : <p className={EMPTY}>Chưa có bản dựng cần quyết định.</p>}
       {truncated && (
-        <Link href="/studio/inbox" className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-xs text-muted hover:text-foreground">
+        <Link href="/studio/inbox" className={`${ROW_LINK} border-t border-white/10 px-4 py-2.5`}>
           Còn mục cần xử lý · Mở hộp thư <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
         </Link>
       )}
@@ -190,16 +186,14 @@ function QueueRow({ film }: { film: StudioFilm }) {
   const href = needsReview ? "/studio/inbox?view=approvals" : `/videos/${film.id}`;
   const problem = film.uploadError ?? film.error;
   return (
-    <li className="px-4 py-3">
+    <li className="px-4 py-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className={`chip ${needsReview ? "chip-warn" : "chip-bad"}`}>{film.stage.label}</span>
-        <Link href={href} aria-label={`${needsReview ? "Mở hàng duyệt cho" : "Xem lỗi của"} ${film.title}`} className="icon-btn !h-8 !w-8">
-          <ArrowRight size={ICON_SIZE} aria-hidden="true" />
-        </Link>
+        <span className={`${BADGE_BASE} ${needsReview ? TONE_WAIT : TONE_ERROR}`}>{film.stage.label}</span>
+        <Link href={href} aria-label={`${needsReview ? "Mở hàng duyệt cho" : "Xem lỗi của"} ${film.title}`} className="text-xs text-gold hover:underline">{needsReview ? "Duyệt" : "Xem lỗi"}</Link>
       </div>
-      <Link href={`/videos/${film.id}`} className="mt-1.5 block truncate text-sm font-semibold hover:underline">{film.title}</Link>
-      <p className="truncate text-xs text-muted"><Link href={`/series/${film.projectId}`} className="hover:underline">{film.projectTitle}</Link></p>
-      {problem && <p className="mt-1 line-clamp-2 text-xs text-danger">{problem}</p>}
+      <Link href={`/videos/${film.id}`} title={film.title} className="mt-1.5 block truncate text-sm font-medium hover:underline">{film.title}</Link>
+      <p className="truncate text-xs text-muted">{film.projectTitle}</p>
+      {problem && <p className="mt-0.5 line-clamp-1 text-xs text-red-300/90" title={problem}>{problem}</p>}
     </li>
   );
 }
@@ -211,20 +205,17 @@ function CrewActivity({ films }: { films: StudioFilm[] }) {
     .sort((first, second) => second.id - first.id);
   return (
     <section aria-labelledby="activity-title" className={PANEL}>
-      <PanelHeading id="activity-title" title="Hoạt động đang chạy" href="/studio/tasks" link="Lịch sử việc" />
+      <PanelHeading id="activity-title" title="Hoạt động đang chạy" />
       {jobs.length ? (
         <ul className="divide-y divide-border">
           {jobs.map((job) => (
-            <li key={job.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
-              <span className="grid size-6 shrink-0 place-items-center rounded-md bg-jade/15 text-jade"><Activity size={SMALL_ICON_SIZE} aria-hidden="true" /></span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline gap-x-1.5">
-                  <Link href={`/studio/crew/${job.role}`} className="text-sm font-semibold hover:underline">{roleById(job.role).title}</Link>
-                  {job.model && <span className="text-xs text-muted">{job.model}</span>}
-                </div>
-                {job.summary && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{job.summary}</p>}
+            <li key={job.id} className="px-4 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Link href={`/studio/crew/${job.role}`} className="shrink-0 text-sm font-medium hover:underline">{roleById(job.role).title}</Link>
+                {job.model && <span className="min-w-0 truncate text-xs text-muted">{job.model}</span>}
+                <Link href={`/videos/${job.filmId}`} title={job.filmTitle} className={`${ROW_LINK} ml-auto min-w-0 max-w-[45%] shrink`}><span className="truncate">{job.filmTitle}</span></Link>
               </div>
-              <Link href={`/videos/${job.filmId}`} className={`${ROW_LINK} shrink-0`}>{job.filmTitle} <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" /></Link>
+              {job.summary && <p className="line-clamp-1 text-xs text-muted" title={job.summary}>{job.summary}</p>}
             </li>
           ))}
         </ul>
@@ -236,19 +227,18 @@ function CrewActivity({ films }: { films: StudioFilm[] }) {
 async function Bottleneck() {
   await connection();
   const measured = await studioBottleneck(await viewChannel());
+  if (!measured) return null;
   return (
     <section aria-labelledby="bottleneck" className={PANEL}>
-      <h2 id="bottleneck" className="flex items-center gap-2 text-sm font-semibold px-4 py-3 border-b border-border">
+      <h2 id="bottleneck" className="flex items-center gap-2 border-b border-white/10 px-4 py-2.5 text-sm font-semibold">
         <Clock3 size={ICON_SIZE} aria-hidden="true" className="text-muted" /> Nút thắt 7 ngày
       </h2>
-      {measured ? (
-        <div className="px-4 py-3">
-          <Link href={`/studio/crew/${measured.role}`} className="flex items-center gap-1.5 text-sm font-semibold hover:underline">
-            {roleById(measured.role).title} <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
-          </Link>
-          <p className="mt-1 text-xs text-muted">{measured.measuredJobs} lượt đã đo · {measured.meanMinutes.toFixed(1)} phút/lượt</p>
-        </div>
-      ) : <p className={EMPTY}>Chưa có số liệu thời gian.</p>}
+      <div className="px-4 py-2.5">
+        <Link href={`/studio/crew/${measured.role}`} className="flex items-center gap-1 text-sm font-medium hover:underline">
+          {roleById(measured.role).title} <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
+        </Link>
+        <p className="text-xs text-muted">{measured.measuredJobs} lượt đã đo · {measured.meanMinutes.toFixed(1)} phút/lượt</p>
+      </div>
     </section>
   );
 }
@@ -262,32 +252,29 @@ const DASHBOARD_LIMITS = [
 async function Resources() {
   await connection();
   const limits = await loadLimits().catch(() => []);
+  const rows = DASHBOARD_LIMITS.flatMap(({ id, label }) => {
+    const limit = limits.find((row) => row.id === id);
+    const window = limit?.windows[0];
+    const remaining = limit ? quotaBalance(limit.source, window) : null;
+    if (!remaining || !limit || !window) return [];
+    return [{ id, label, remaining, detail: `${window.label} · ${LIMIT_SOURCE_TEXT[limit.source]}` }];
+  });
   return (
     <section aria-labelledby="resources" className={PANEL}>
-      <h2 id="resources" className="flex items-center gap-2 text-sm font-semibold px-4 py-3 border-b border-border">
+      <h2 id="resources" className="flex items-center gap-2 border-b border-white/10 px-4 py-2.5 text-sm font-semibold">
         <Cpu size={ICON_SIZE} aria-hidden="true" className="text-muted" /> GPU & hạn mức AI
       </h2>
-      <dl className="divide-y divide-border px-4">
-        {DASHBOARD_LIMITS.map(({ id, label }) => {
-          const limit = limits.find((row) => row.id === id);
-          const window = limit?.windows[0];
-          const remaining = limit ? quotaBalance(limit.source, window) : null;
-          return (
-            <div key={id} className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 py-2.5 text-sm">
-              <dt>{label}</dt>
-              <dd className={`text-right tabular-nums ${remaining ? "font-semibold text-foreground" : "text-muted"}`}>{remaining ?? "Chưa có số liệu"}</dd>
-              {remaining && limit && window && (
-                <dd className="col-span-2 text-xs text-muted">
-                  {window.label} · {LIMIT_SOURCE_TEXT[limit.source]}
-                  {limit.asOf && <> · <time dateTime={limit.asOf}>{new Date(limit.asOf).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time></>}
-                </dd>
-              )}
+      {rows.length > 0 && (
+        <dl className="divide-y divide-white/10 px-4">
+          {rows.map(({ id, label, remaining, detail }) => (
+            <div key={id} className="py-2 text-sm" title={detail}>
+              <div className="flex justify-between gap-2"><dt>{label}</dt><dd className="font-medium tabular-nums">{remaining}</dd></div>
+              <p className="truncate text-xs text-muted">{detail}</p>
             </div>
-          );
-        })}
-        <div className="grid grid-cols-[1fr_auto] py-2.5 text-sm"><dt>Gemini CLI</dt><dd className="text-right text-muted">Chưa có số liệu</dd></div>
-      </dl>
-      <Link href="/studio/resources" className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-xs text-muted hover:text-foreground">
+          ))}
+        </dl>
+      )}
+      <Link href="/studio/resources" className={`${ROW_LINK} border-t border-white/10 px-4 py-2.5`}>
         Chi phí & hạn mức <ArrowUpRight size={SMALL_ICON_SIZE} aria-hidden="true" />
       </Link>
     </section>
