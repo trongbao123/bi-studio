@@ -5,6 +5,7 @@ import { channelName } from "@/lib/channel-filter";
 import { videoPanel } from "@/lib/studio";
 import { videoTitle } from "@/components/studio-cards";
 import { PanelActions } from "./hub-client";
+import { PanelShorts } from "./panel-shorts";
 import { STAGE, formatDuration } from "./video-row";
 
 const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
@@ -16,7 +17,7 @@ const RERENDERABLE = new Set(["failed", "ready", "held", "awaiting_approval", "q
 export async function VideoPanel({ id }: { id: number }) {
   const panel = await videoPanel(id);
   if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
-  const { card: video, longAssetId, qcScore, uploadError, updatedAt } = panel;
+  const { card: video, longAssetId, qcScore, uploadError, updatedAt, shorts } = panel;
   const stage = STAGE[video.status];
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
@@ -64,6 +65,8 @@ export async function VideoPanel({ id }: { id: number }) {
           canRerender={RERENDERABLE.has(video.status) && !published && video.uploadStatus !== "uploading"}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
         />
+
+        <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
 
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
           {facts.map(([k, v]) => (

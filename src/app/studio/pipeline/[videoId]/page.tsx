@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { crewJobs, videos } from "@/db/schema";
 import { shotIdOf } from "@/lib/crew/edl";
 import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope, sceneNarration, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
-import { PlaySceneButton, ScenePlayer } from "./scene-player";
+import { PlaySceneButton, ScenePlayer, SceneRow } from "./scene-player";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { normalizeProgress } from "@/lib/flow/progress";
 
@@ -47,10 +47,11 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
     const issue = issuesByShot.get(shot.id);
     const editor = `/studio/edit/${id}?asset=${source.assetId}&shot=${encodeURIComponent(shot.id)}`;
     const narration = sceneNarration(source.cues, shot.start, shot.end);
-    return { id: shot.id, cells: [
+    const segment = { from: source.bodyOffset + shot.start, to: source.bodyOffset + shot.end, narration };
+    return { id: shot.id, segment, cells: [
       narration ? <p className="line-clamp-2 max-w-md text-left text-xs" title={narration}>{narration}</p> : UNKNOWN,
       <span key="kind" className="text-xs text-muted">{SHOT_KIND_LABEL[shot.kind ?? "art"]}</span>,
-      <PlaySceneButton key="play" shotId={shot.id} from={source.bodyOffset + shot.start} to={source.bodyOffset + shot.end} />,
+      <PlaySceneButton key="play" shotId={shot.id} from={segment.from} to={segment.to} />,
       narration ? DONE : UNKNOWN,
       <Link key="edit" className="text-cyan-300 hover:underline" href={editor} aria-label={`Mở timeline cảnh ${shot.id}`}>Timeline ↗</Link>,
       issue ? <details><summary className="cursor-pointer text-amber-300">Cần xem</summary>{issue.note}</details> : UNKNOWN] };
@@ -59,7 +60,7 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
       if (!records.length) return null;
       return <section key={title} className="overflow-x-auto rounded-lg border border-border bg-surface-1"><h2 className="p-3 text-sm font-semibold">{title} · {records.length} cảnh</h2>
         <table className="w-full text-center text-sm"><thead className="bg-white/5 text-muted"><tr>{COLUMNS.map(col => <th key={col} className="px-3 py-2">{col}</th>)}</tr></thead>
-          <tbody>{records.map(row => <tr key={row.id} className="border-t border-border"><th className="p-2">{row.id}</th>{row.cells.map((cell, index) => <td key={COLUMNS[index+1]} className="px-2 py-1.5">{cell}</td>)}</tr>)}</tbody>
+          <tbody>{records.map(row => <MatrixRow key={row.id} row={row} />)}</tbody>
         </table></section>;
     });
   return <section className="space-y-4">
@@ -71,6 +72,15 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
   </section>;
 }
 
+
+type MatrixRecord = { id: string; cells: React.ReactNode[]; segment?: { from: number; to: number; narration: string } };
+
+/** Dòng ma trận; dòng bản dựng (có `segment`) mở được video đúng cảnh ngay bên dưới. */
+function MatrixRow({ row }: { row: MatrixRecord }) {
+  const cells = <><th className="p-2">{row.id}</th>{row.cells.map((cell, index) => <td key={COLUMNS[index + 1]} className="px-2 py-1.5">{cell}</td>)}</>;
+  if (!row.segment) return <tr className="border-t border-border">{cells}</tr>;
+  return <SceneRow shotId={row.id} {...row.segment} colSpan={COLUMNS.length}>{cells}</SceneRow>;
+}
 
 async function sceneMatrixAttempts(scope: SceneMatrixScope) {
   const { videoId, runUrl, directorJobId, imageJobId } = scope;

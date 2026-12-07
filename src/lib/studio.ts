@@ -168,6 +168,10 @@ export async function videoPanel(id: number) {
       seriesId: series.id, chapterId: chapters.id,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
       uploadError: videos.uploadError, updatedAt: videos.updatedAt,
+      // Short đi kèm: bỏ `cues` của từng clip (nặng, panel không dùng).
+      shorts: sql<CompanionShorts | null>`case when ${videos.meta} ? 'companionShort' then jsonb_build_object(
+        'status', ${videos.meta}->'companionShort'->'status', 'error', ${videos.meta}->'companionShort'->'error',
+        'clips', (select coalesce(jsonb_agg(c - 'cues'), '[]'::jsonb) from jsonb_array_elements(coalesce(${videos.meta}->'companionShort'->'clips', '[]'::jsonb)) c)) end`,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -175,13 +179,17 @@ export async function videoPanel(id: number) {
     .where(eq(videos.id, id))
     .limit(1);
   if (!row) return null;
-  const { seriesId, chapterId, qcScore, uploadError, updatedAt, ...card } = row;
+  const { seriesId, chapterId, qcScore, uploadError, updatedAt, shorts, ...card } = row;
   return {
     card: toVideoCard(card),
-    seriesId, chapterId, qcScore, uploadError, updatedAt: updatedAt.toISOString(),
+    seriesId, chapterId, qcScore, uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };
 }
+
+type CompanionState = NonNullable<VideoMeta["companionShort"]>;
+/** Trạng thái Short đi kèm cho panel (không có cues của clip). */
+export type CompanionShorts = Pick<CompanionState, "status" | "error"> & { clips: Omit<NonNullable<CompanionState["clips"]>[number], "cues">[] };
 
 export type VideoPanelData = NonNullable<Awaited<ReturnType<typeof videoPanel>>>;
 
