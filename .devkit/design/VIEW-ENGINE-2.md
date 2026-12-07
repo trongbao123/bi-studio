@@ -15,12 +15,12 @@ actor: render video dài chuyện đời (job `render.yml`/`daily`), chủ kênh
 - K3 (chưa xác nhận): `life-director<editTag>.json`, `hook-line-*.json` cũng chỉ trong cache; mất thì AI chia cảnh/chọn câu mở đầu lại có thể ra khác.
 - Khán giả thật rơi mạnh nhất quanh phút 2 ở cả 4 video đủ mẫu (−18,9% @1:47, −19,8% @2:00, −13,9% @2:20, −10,5% @2:42); nhịp ảnh dày hiện chỉ kéo tới `LIFE_OPENING_DENSE_SECONDS = 120` (`src/lib/story/life-director.ts:20`), sau đó ~75 giây/ảnh (`LIFE_IMAGE_SECONDS`, `src/lib/story/life.ts:308`).
 
-behavior HIỆN CÓ giữ nguyên: đổi cách chia cảnh THẬT (tag khác) vẫn xoá ảnh cũ; short không bị ảnh hưởng; video lịch sử không đổi; tổng số ảnh/video không tăng.
+behavior HIỆN CÓ giữ nguyên: đổi cách chia cảnh THẬT (tag khác) vẫn xoá ảnh cũ; short không bị ảnh hưởng; video lịch sử không đổi; tổng số ảnh/video ≤ 80 (biến thể 60 phút tăng ~14 ảnh, chủ kênh chấp nhận — xem AC-4).
 
 - AC-1: Given ảnh `long-img-*` + kế hoạch cảnh đã lưu trên Release `video-<id>`, When lượt render khác máy (không cache) khôi phục, Then tag + file kế hoạch được khôi phục cùng ảnh, cùng kế hoạch → giữ 100% ảnh, không vẽ lại.
 - AC-2: Given tag kế hoạch thật sự đổi, When render, Then vẫn xoá ảnh cũ như hiện nay.
 - AC-3: Given job `daily` khôi phục cache `.render`, When có cache `render-historyauto:*`, Then không lấy nhầm (khoá cache daily tách biệt).
-- AC-4: Given video chuyện đời CHƯA có ảnh, When chia cảnh, Then nhịp ảnh: ≤ 15 giây/ảnh tới giây 120 (như cũ), ≤ 25 giây/ảnh từ 120 tới 600, phần sau giãn ra để tổng số ảnh ≤ trần hiện tại (`render.ts:~1789` n = clamp(round(giây/75), 6, 80)).
+- AC-4: Given video chuyện đời CHƯA có ảnh, When chia cảnh, Then nhịp ảnh: ≤ 15 giây/ảnh tới giây 120 (như cũ), ≤ 25 giây/ảnh từ 120 tới 600, phần đuôi (sau giây 600) vẫn ≤ 120 giây/ảnh (`LIFE_SCENE_MAX_SECONDS`); tổng ảnh kẹp trần cứng 80 (`LIFE_MAX_IMAGES`) — chạm trần thì giãn đuôi, không bao giờ giãn đoạn 0–600. Chủ kênh chấp nhận tổng ảnh TĂNG so với n cũ = clamp(round(giây/75), 6, 80): đo thật của reviewer, biến thể 60 phút tăng ~14 ảnh (56 → 70, ~+25% lượt gpt-image/video), biến thể 90 phút chạm trần 80 nên không tăng. Lý do giữ: mức tăng nhỏ so với ~75% lượt vẽ lại được chặn (K1), và khán giả rời mạnh nhất quanh phút 2.
 - AC-5: Given video ĐÃ có ảnh theo kế hoạch cũ (tag không mang phiên bản nhịp mới), When render tiếp, Then giữ kế hoạch cũ, không xoá ảnh (chỉ video mới dùng nhịp mới).
 - AC-6: Given `renderVideo` hoãn claim vì ngân sách tiến trình cạn, When `renderQueue` đếm, Then không cộng vào `run.rendered` (minor review đợt 1, `render.ts:~1529`, `daily.ts:~182`).
 
@@ -51,7 +51,7 @@ Symbol mới: `savePlanCache`/`restorePlanCache` (gói kế hoạch cảnh lên/
 
 ## 5. Performance & scale
 
-Thêm 1 file tar vài KB/video trên Release; khôi phục 1 lần/lượt. Số ảnh/video không tăng (AC-4 kẹp theo trần hiện có). Giảm ước tính ~75% lượt gpt-image chuyện đời nhờ hết vẽ lại.
+Thêm 1 file tar vài KB/video trên Release; khôi phục 1 lần/lượt. Số ảnh/video: biến thể 60 phút tăng ~14 ảnh (56 → 70, ~+25% lượt gpt-image/video), biến thể 90 phút không tăng (chạm trần 80) — AC-4 kẹp theo `LIFE_MAX_IMAGES`. Giảm ước tính ~75% lượt gpt-image chuyện đời nhờ hết vẽ lại.
 
 ## 6. Scope
 
@@ -88,8 +88,8 @@ Non-goals: đổi độ dài video; đổi đạo diễn AI/prompt ảnh; video 
 
 ## 7. Risk & verification
 
-invariant: cùng kế hoạch cảnh thì không bao giờ xoá ảnh đã vẽ (AC-1); đổi kế hoạch thật thì xoá (AC-2); video đang dựng dở không đổi nhịp (AC-5); tổng ảnh không tăng (AC-4).
+invariant: cùng kế hoạch cảnh thì không bao giờ xoá ảnh đã vẽ (AC-1); đổi kế hoạch thật thì xoá (AC-2); video đang dựng dở không đổi nhịp (AC-5); tổng ảnh ≤ 80 và đuôi ≤ 120 giây/ảnh (AC-4).
 trust boundary: n/a — không có input ngoài; tar chỉ chứa file do pipeline tự ghi, giải nén vào thư mục render của chính video (không theo đường dẫn tuyệt đối/`..`).
 failure mode: upload `plan-cache.tar` lỗi → log cảnh báo, render tiếp (lượt sau vẫn có cache Actions); Release thiếu tar (video cũ) → hành vi như hiện nay; `ensureRelease(fresh)` xoá Release trước khi khôi phục → phải khôi phục TRƯỚC bước đó như ảnh.
-test strategy: tái hiện K1 bằng thư mục tạm (phép thử B của debugger) → đỏ trước sửa; bảng biên nhịp ảnh 119/120/121, 599/600/601 giây; tổng ảnh với 3.730 và 5.760 giây ≤ trần cũ; `lifePacingVersion` có/không ảnh, tag v1/v2; AC-6 bằng test `renderQueue`/`renderVideo` trả kết quả hoãn.
+test strategy: tái hiện K1 bằng thư mục tạm (phép thử B của debugger) → đỏ trước sửa; bảng biên nhịp ảnh 119/120/121, 599/600/601 giây; video 1.500/3.600/5.760 giây: không ảnh nào > 120 giây, ≤ 80 ảnh, 0–600 giây giữ nhịp; `lifePacingVersion` có/không ảnh, tag v1/v2; AC-6 bằng test `renderQueue`/`renderVideo` trả kết quả hoãn.
 UX/vận hành: log tiếng Việt "Khôi phục kế hoạch cảnh từ release" / "Giữ nhịp ảnh cũ cho video đang dựng dở"; rollback = revert commit (không đổi DB).
