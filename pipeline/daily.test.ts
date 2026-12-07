@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Tạm ngưng AI → dispatchRenderJob trả false, renderOrDispatch dựng tại chỗ (không gọi mạng thật).
+vi.mock("@/lib/ai/studio-pause", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/ai/studio-pause")>()), studioAiPaused: vi.fn().mockResolvedValue(true) }));
 import { HISTORY_GENRE } from "@/lib/story/history";
 import { hasUnresolvedOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
-import { isRenderDead, isRenderStuck, renderQueueOrder, renderRunTerminated, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
+import { isRenderDead, isRenderStuck, renderQueueOrder, renderQueuedVideo, renderRunTerminated, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
+import { LIFE_CLAIM_DEFERRED } from "./render";
 
 const row = (o: Partial<RenderQueueRow>): RenderQueueRow => ({ id: 1, channel: "main", genre: "Tiên hiệp", ...o });
 
@@ -220,5 +224,21 @@ describe("renderQueueOrder với doneSteps (VIEW-ENGINE AC-4, case 9) — video 
   it("kênh main vẫn đứng sau cùng, dù dở nhiều bước hơn", () => {
     const rows = [row({ id: 1, channel: "main", doneSteps: 5 }), lifeRow({ id: 2, doneSteps: 0 })];
     expect(renderQueueOrder(rows, "chuyen-doi").map((r) => r.id)).toEqual([2, 1]);
+  });
+});
+
+describe("renderQueuedVideo (VIEW-ENGINE-2 AC-6) — lượt hoãn claim vì ngân sách không tính là đã render", () => {
+  it("renderVideo trả LIFE_CLAIM_DEFERRED (hoãn claim) → 'deferred', renderQueue không cộng run.rendered", async () => {
+    const renderLocally = vi.fn().mockResolvedValue(LIFE_CLAIM_DEFERRED);
+    expect(await renderQueuedVideo(77, renderLocally)).toBe("deferred");
+    expect(renderLocally).toHaveBeenCalledWith(77);
+  });
+
+  it("renderVideo dựng xong (không trả gì) → 'rendered' như cũ", async () => {
+    expect(await renderQueuedVideo(77, vi.fn().mockResolvedValue(undefined))).toBe("rendered");
+  });
+
+  it("lỗi của renderVideo vẫn ném nguyên vẹn lên renderQueue", async () => {
+    await expect(renderQueuedVideo(77, vi.fn().mockRejectedValue(new Error("hết quota")))).rejects.toThrow("hết quota");
   });
 });
