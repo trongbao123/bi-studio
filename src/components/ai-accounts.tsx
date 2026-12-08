@@ -56,7 +56,7 @@ export function AiAccounts({ cli, secrets }: { cli: CliStatus; secrets: SecretSt
     { id: "gemini", name: "Gemini · Antigravity", brand: "gemini", work: "Viết truyện (chính), QC, phân tích, nhạc", health: fromCheck(cli["gemini-cli"]), login: { kind: "cmd", cmd: "node scripts/ai-login.mjs gemini" } },
     { id: "codex-text", name: "ChatGPT · gói Plus", brand: "openai", work: "Chấm truyện, SEO, dự phòng việc chữ", health: fromCheck(cli["codex-cli"]), login: { kind: "cmd", cmd: "node scripts/ai-login.mjs codex-text" } },
     { id: "codex-image", name: "ChatGPT · gói Pro", brand: "openai", work: "Vẽ ảnh (chính) — chỉ vẽ", health: fromCheck(cli["codex-image"]), login: { kind: "cmd", cmd: "node scripts/ai-login.mjs codex" } },
-    { id: "grok", name: "Grok · SuperGrok", work: "Vẽ ảnh dự phòng, tìm lý do video nổi", health: fromSecret(secret("GROK_AUTH_JSON")), login: { kind: "web", env: "GROK_AUTH_JSON" } },
+    { id: "grok", name: "Grok · SuperGrok", work: "Tìm lý do video nổi (không vẽ ảnh)", health: fromSecret(secret("GROK_AUTH_JSON")), login: { kind: "web", env: "GROK_AUTH_JSON" } },
     { id: "gemini-api", name: "Gemini API", brand: "gemini", work: "Giọng đọc cảm xúc (dự phòng)", health: fromSecret(secret("GEMINI_API_KEY")), login: { kind: "web", env: "GEMINI_API_KEY" } },
     { id: "openrouter", name: "OpenRouter · free", brand: "gemini", work: "Viết truyện dự phòng cuối", health: fromSecret(secret("OPENROUTER_API_KEY")), login: { kind: "web", env: "OPENROUTER_API_KEY" } },
   ];

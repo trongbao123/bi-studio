@@ -90,8 +90,7 @@ export async function imageRouting(): Promise<ImageRoute[]> {
   const list = normalizeImageRouting(raw).filter((r) => hasKey(r.provider) && (allowFlux || !isFlux(r.provider)));
   // Có gói ChatGPT Plus (Codex) mà chưa xếp → đưa lên đầu: ảnh đẹp nhất, không tốn tiền; hết lượt gói thì sang AI sau.
   if (hasKey("codex") && !list.some((r) => r.provider === "codex")) list.unshift({ provider: "codex", model: "" });
-  // Có gói SuperGrok mà chưa xếp → đứng ngay sau Codex: GPT hết lượt thì Grok vẽ thay, không phải lùi về thẻ chữ.
-  if (hasKey("grok") && !list.some((r) => r.provider === "grok")) list.splice(list.findIndex((r) => r.provider === "codex") + 1, 0, { provider: "grok", model: "" });
+  // Grok KHÔNG tự chèn (8/12/2026 chủ kênh chốt: chỉ Codex Pro vẽ, hết lượt thì video chờ). Muốn dùng: xếp Grok trong Cài đặt AI.
   // Có key DeepInfra mà chưa xếp vào danh sách → tự thêm cuối làm dự phòng (Cloudflare free hết quota thì vẽ tiếp, khỏi chờ 7h sáng).
   if (allowFlux && hasKey("deepinfra") && !list.some((r) => r.provider === "deepinfra")) list.push({ provider: "deepinfra", model: "" });
   routes = list.length ? list : [{ provider: allowFlux ? "cloudflare" : "codex", model: "" }];
