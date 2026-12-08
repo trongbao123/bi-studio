@@ -105,6 +105,10 @@ export const chapters = pgTable(
 );
 
 export type VideoMeta = {
+  /** liferewrite đang viết lại truyện (chương tạm trống) — render hoãn nhận video. */
+  slimRewriting?: boolean;
+  /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */
+  slimRewriteAt?: string;
   manualEditLease?: ManualEditLease;
   title: string;
   description: string;

@@ -1567,6 +1567,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
     return LIFE_CLAIM_DEFERRED;
   }
+  if (v.meta?.slimRewriting) {
+    console.log(`⏸ Video #${videoId}: truyện đang được viết lại (liferewrite) — chưa dựng.`);
+    return LIFE_CLAIM_DEFERRED;
+  }
   // Mỗi kênh dựng 1 video một lúc (kể cả lệnh dựng tay): kênh đang bận thì giữ hàng đợi, video kia xong sẽ đẩy video kế.
   const busyWith = await otherRenderInChannel(s.channel, videoId);
   if (busyWith) {
@@ -2171,6 +2175,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
+    // liferewrite:<id,id> = viết lại truyện chuyện đời đang chờ (chưa dựng gì) bằng prompt gọn + Gemini Neon.
+    if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(",").map(Number)));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
