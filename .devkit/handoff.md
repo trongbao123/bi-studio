@@ -18,10 +18,10 @@
 - 10013/10002 đang render bằng code cũ (e4b890b) — nếu fail cùng lỗi thì `gh workflow run render.yml -f video_id=<id>`.
 - Kaggle vẫn tắc 8/12: TTS chờ 15' rồi lùi về local mỗi job. Chưa ghép tới bước cuối nên chưa biết có chạm 355' không — xem 2 run mới.
 
-## Task kế: feat-MODAL-GPU (chưa bắt đầu)
-- 8/12: Kaggle tắc (hàng chờ ~365, quota mới dùng 0,45h/30h) → đã XOÁ biến RENDER_ENGINE, TTS_HOST (= local, ghép + đọc giọng trên runner GitHub).
-- Modal Starter: chưa thêm thẻ → chỉ $1 credit (thêm thẻ mới mở $30/tháng; khi thêm phải đặt spend limit $0). Secret MODAL_TOKEN_ID/MODAL_TOKEN_SECRET đã có trên GitHub + .env.local; token đã thử bằng `uvx --from modal modal app list` OK.
-- Việc: Modal chạy VieNeu TTS + ghép NVENC (giống phần Kaggle: pipeline/tts-kaggle.ts, render-kaggle.ts), thứ tự Modal → Kaggle → runner; spend-limit/hết credit → lùi tự động; đo $/video bằng 1 job thật trong $1 trước khi bật cho daily; báo $ đã dùng qua Telegram.
+## GPU 8/12
+- Kaggle tắc → đã XOÁ biến RENDER_ENGINE, TTS_HOST: ghép + đọc giọng trên runner GitHub (repo public, free).
+- Modal: KHÔNG dùng — GPU bắt thêm thẻ (lỗi "add a payment method to use T4"), chủ kênh từ chối. Secret MODAL_* trên GitHub/.env.local để thừa, xoá được.
+- Khi Kaggle hết tắc: `gh variable set RENDER_ENGINE --body kaggle` + `gh variable set TTS_HOST --body kaggle`.
 
 ## Việc chủ kênh
 - Kaggle KHÔNG cấp GPU cho tài khoản từ 6/12 (3 kernel ACE-Step nằm queued 15–40', quota còn 1607/108000 s). Kiểm tài khoản Kaggle. Chưa chạy được kernel thật → CHƯA bật AI_MUSIC. Khi Kaggle ổn: chạy `pnpm exec tsx --tsconfig tsconfig.json C:/Users/admin/view-engine-livetest/acestep-live.mts` (trong worktree nhạc hoặc main), nghe file mẫu, rồi `gh variable set AI_MUSIC --body 1`.
