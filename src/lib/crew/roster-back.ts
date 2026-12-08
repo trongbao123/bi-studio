@@ -31,6 +31,7 @@ export const ROSTER_BACK: CrewRole[] = [
     models: [
       { provider: "claude-cli", model: "opus" },
       { provider: "gemini-cli", model: "" },
+      { provider: "codex-cli", model: "" },
     ],
     tools: ["src/lib/crew/edl.ts", "renderer (history/chuyen-doi)"],
     memory: ["film-editor"],
