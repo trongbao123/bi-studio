@@ -7,6 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { enrichDescription, segmentsFromCues } from "./description";
 import { playlistUrl, seriesPlaylist } from "./playlist";
 import { access, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { and, eq, lt, or, sql } from "drizzle-orm";
@@ -878,12 +879,10 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   const mediaHash = selectedClipKeys.length ? createHash("sha256").update(JSON.stringify(selectedClipKeys)).digest("hex") : "";
   const renderedTag = mediaHash ? `${vtag}-clips${mediaHash}` : vtag;
   const crossfadeStart = Date.now();
-  const groups: string[] = [];
-  for (let g = 0; g * GROUP < files.length; g++) {
-    const out = path.join(dir, `${name}-group${q.tag}${renderedTag}-${g}.mp4`);
-    await once(out, (tmp) => crossfadeGroup(files.slice(g * GROUP, (g + 1) * GROUP), tmp));
-    groups.push(out);
-  }
+  // Các nhóm crossfade độc lập (xfade chạy 1 luồng) → dựng song song theo số nhân CPU, giữ đúng thứ tự nhóm khi nối.
+  const groupIndexes = Array.from({ length: Math.ceil(files.length / GROUP) }, (_, g) => g);
+  const groups = groupIndexes.map((g) => path.join(dir, `${name}-group${q.tag}${renderedTag}-${g}.mp4`));
+  await pool(groupIndexes, availableParallelism(), (g) => once(groups[g], (tmp) => crossfadeGroup(files.slice(g * GROUP, (g + 1) * GROUP), tmp)));
   console.log(`⏱ crossfade (${groups.length} nhóm) ${secondsSince(crossfadeStart)}s`);
   const list = path.join(dir, `${name}-groups.txt`);
   await writeFile(list, groups.map((c) => `file '${c}'`).join("\n"));
@@ -956,6 +955,58 @@ async function finalVideoAlreadyBuilt(out: string, expectedSeconds: number, cach
   return (await readFile(`${out}.key`, "utf8").catch(() => null)) === cacheKey;
 }
 
+/** Mã hoá hình pass cuối: hạt phim làm bitrate phình → chặn ~5Mbps, đủ nét cho YouTube 1080p. */
+const finalVideoCodec = (crf: number) => ["-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-maxrate", "5M", "-bufsize", "10M"];
+
+/** Video ngắn hơn ngần này giây thì encode 1 lệnh như cũ (chia đoạn không đáng). */
+const SEGMENTED_MIN_SECONDS = 600;
+
+/** Trần số đoạn song song — quá thì mỗi đoạn quá ngắn, chi phí mở/seek file lấn phần lợi. */
+const MAX_FINAL_PASS_SEGMENTS = 8;
+
+/** Số đoạn encode song song của pass cuối: `FINAL_PASS_SEGMENTS` (1 = tắt), mặc định = số nhân CPU, tối đa MAX_FINAL_PASS_SEGMENTS. */
+export function finalPassSegmentCount(seconds: number, env: Record<string, string | undefined> = process.env, cpus = availableParallelism()): number {
+  if (seconds < SEGMENTED_MIN_SECONDS) return 1;
+  const configured = Number(env.FINAL_PASS_SEGMENTS);
+  const wanted = Number.isInteger(configured) && configured > 0 ? configured : cpus;
+  return Math.max(1, Math.min(wanted, MAX_FINAL_PASS_SEGMENTS));
+}
+
+/** Mốc cắt đoạn: số giây nguyên (khớp khung với mọi fps nguyên), đoạn cuối lấy phần còn lại. */
+export function finalPassRanges(seconds: number, segments: number): { start: number; length: number }[] {
+  const step = Math.ceil(seconds / segments);
+  const ranges: { start: number; length: number }[] = [];
+  for (let start = 0; start < seconds; start += step) ranges.push({ start, length: Math.min(step, seconds - start) });
+  return ranges;
+}
+
+type SegmentedFinalPass = { silent: string; audio: string; vf: string; crf: number; seconds: number; segments: number; out: string };
+
+/**
+ * Pass cuối chia đoạn: mỗi đoạn tự cắt từ `silent` (giữ mốc thời gian gốc bằng -copyts để phụ đề/thanh tiến độ đúng giây),
+ * lọc + encode song song, rồi nối copy và ghép tiếng đã trộn sẵn (copy) — không encode lại lần hai.
+ */
+export async function segmentedFinalPass(o: SegmentedFinalPass): Promise<void> {
+  const ranges = finalPassRanges(o.seconds, o.segments);
+  const threads = String(Math.max(1, Math.floor(availableParallelism() / ranges.length)));
+  const parts = ranges.map((_, i) => `${o.out}.part${i}.mp4`);
+  try {
+    await pool(ranges, ranges.length, ({ start, length }, i) =>
+      ffmpeg([
+        "-ss", String(start), "-copyts", "-i", o.silent, "-t", String(length),
+        "-vf", `${o.vf},setpts=PTS-STARTPTS,format=yuv420p`,
+        "-an", ...finalVideoCodec(o.crf), "-threads", threads, parts[i],
+      ]),
+    );
+    const partsList = `${o.out}.parts.txt`;
+    await writeFile(partsList, parts.map((p) => `file '${p}'`).join("\n"));
+    await ffmpeg(["-f", "concat", "-safe", "0", "-i", partsList, "-i", o.audio, "-map", "0:v", "-map", "1:a", "-c", "copy", "-shortest", "-movflags", "+faststart", o.out]);
+    await rm(partsList, { force: true });
+  } finally {
+    await Promise.all(parts.map((p) => rm(p, { force: true })));
+  }
+}
+
 /**
  * Bước cuối dựng video chuyện đời (CPU): grade màu điện ảnh + đốt phụ đề (+ title card/hook/thanh tiến độ nếu
  * có) + trộn giọng đọc/nhạc nền/hiệu ứng vào `silent` (video câm đã ghép crossfade). Tách khỏi `buildVideo` để
@@ -981,20 +1032,30 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
   // Thanh tiến độ vàng mảnh trên đỉnh Short: người xem thấy còn bao lâu nên ít lướt qua.
   const progressBarFilter = o.progressBar ? `,drawbox=x=0:y=0:w='iw*t/${o.narration.seconds.toFixed(2)}':h=12:color=0xFFD23F@0.95:t=fill` : "";
   o.log?.(`Trộn giọng đọc${o.noMusic ? "" : ", nhạc nền"}${o.sfx ? ", tiếng hiệu ứng" : ""}, phụ đề`);
-  const { inputs, filter, label } = await soundtrackGraph({ dir: o.dir, noMusic: o.noMusic, music: o.music, musicGain: o.musicGain, duck: o.duck, sfx: o.sfx });
-  const audio = [...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", "0:v", "-map", label];
+  const sound = { dir: o.dir, noMusic: o.noMusic, music: o.music, musicGain: o.musicGain, duck: o.duck, sfx: o.sfx };
+  const vf = `${grade}${text}${progressBarFilter}`;
   const finalPassStart = Date.now();
-  await once(o.out, (partialOut) =>
-    ffmpeg([
-      "-i", o.silent, "-i", o.narration.audio, ...audio,
-      "-vf", `${grade}${text}${progressBarFilter},format=yuv420p`,
-      // Hạt phim làm bitrate phình (12 phút ≈ 256MB) → chặn ~5Mbps, đủ nét cho YouTube 1080p.
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", String(q.crf), "-maxrate", "5M", "-bufsize", "10M",
-      "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", partialOut,
-    ]),
-  );
+  const segments = finalPassSegmentCount(o.narration.seconds);
+  if (segments > 1) {
+    // Video dài: tiếng trộn 1 lần (rẻ), hình chia đoạn encode SONG SONG (đốt phụ đề chạy 1 luồng — 1 lệnh cho cả video bỏ phí nhân CPU).
+    const mixed = o.out.replace(/\.mp4$/, "-mix.m4a");
+    await mixSoundtrack({ ...sound, voiceFile: o.narration.audio, out: mixed });
+    await once(o.out, (partialOut) => segmentedFinalPass({ silent: o.silent, audio: mixed, vf, crf: q.crf, seconds: o.narration.seconds, segments, out: partialOut }));
+  } else {
+    const { inputs, filter, label } = await soundtrackGraph(sound);
+    const audio = [...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", "0:v", "-map", label];
+    await once(o.out, (partialOut) =>
+      ffmpeg([
+        "-i", o.silent, "-i", o.narration.audio, ...audio,
+        "-vf", `${vf},format=yuv420p`,
+        // Hạt phim làm bitrate phình (12 phút ≈ 256MB) → chặn ~5Mbps, đủ nét cho YouTube 1080p.
+        ...finalVideoCodec(q.crf),
+        "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", partialOut,
+      ]),
+    );
+  }
   if (o.cacheKey !== undefined) await writeFile(`${o.out}.key`, o.cacheKey);
-  console.log(`⏱ pass cuối (grade+phụ đề+trộn âm) ${secondsSince(finalPassStart)}s`);
+  console.log(`⏱ pass cuối (grade+phụ đề+trộn âm${segments > 1 ? `, ${segments} đoạn song song` : ""}) ${secondsSince(finalPassStart)}s`);
   return o.out;
 }
 
