@@ -200,7 +200,10 @@ async function reviewAllWindows(
   windows: QcWindow[], file: string, context: string, reviewWindow: RunQcAndReviseDeps["reviewWindow"],
 ) {
   type ReviewedWindow = { window: QcWindow; verdict: QcWindowVerdict | "skipped"; failure?: WindowFailure };
+  // Hết hạn mức ở một đoạn thì các đoạn sau cũng hết — bỏ qua luôn, khỏi tạo proxy ~1 phút/đoạn rồi mới biết (#10013 cháy giờ job).
+  let quotaHit = false;
   async function reviewPart(window: QcWindow): Promise<ReviewedWindow[]> {
+    if (quotaHit) return [{ window, verdict: "skipped", failure: { ...window, reason: windowFailureReason(new QuotaExhaustedError("")) } }];
     try {
       return [{ window, verdict: await reviewWindow(window, file, context) }];
     } catch (error) {
@@ -210,6 +213,7 @@ async function reviewAllWindows(
         const second = await reviewPart({ from: midpoint, to: window.to });
         return [...first, ...second];
       }
+      if (error instanceof QuotaExhaustedError || (error instanceof WindowStageError && error.cause instanceof QuotaExhaustedError)) quotaHit = true;
       const reason = windowFailureReason(error);
       console.warn(`QC chưa chấm ${Number(window.from.toFixed(2))}–${Number(window.to.toFixed(2))}s: ${reason}.`);
       return [{ window, verdict: "skipped", failure: { ...window, reason } }];

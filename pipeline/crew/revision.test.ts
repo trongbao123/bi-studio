@@ -110,6 +110,17 @@ describe("runQcAndRevise — QC AI thiếu vì hạ tầng", () => {
       output: expect.objectContaining({ aiCoverage: 0, windowFailures: [expect.objectContaining({ reason: "hết hạn mức QC" })] }) }));
   });
 
+  it("hết quota ở cửa sổ đầu → các cửa sổ sau bỏ qua luôn, không gọi Gemini/tạo proxy tiếp (video 1 tiếng)", async () => {
+    const { recorder } = recordingRecorder();
+    const reviewWindow = vi.fn(async () => { throw new QuotaExhaustedError("hết lượt"); });
+    const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: async () => machine(95), patchEdl: vi.fn(), reviewWindow };
+
+    const result = await runQcAndRevise(baseInput({ deps, recorder, seconds: 3600, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("approval");
+    expect(reviewWindow.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
   it("QC máy trượt thì hạ tầng thiếu QC AI không cứu được: vẫn vào vòng sửa/giữ như thường", async () => {
     const { recorder } = recordingRecorder();
     const deps: RunQcAndReviseDeps = { lockStillArt: (edl) => edl, machineQc: async () => machine(40, false), patchEdl: vi.fn(),
