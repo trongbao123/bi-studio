@@ -97,7 +97,8 @@ const PARALLAX_ENABLED = process.env.PARALLAX === "1";
 
 /** Mức chất lượng dựng của video chương thường và Short (chương nội bộ của chế độ tập dùng `buildStillVideo`, xem still.ts). */
 export type Quality = { scale: number; sharpen: boolean; fps: number; vignette: boolean; crf: number; tag: string };
-export const NORMAL: Quality = { scale: 2, sharpen: true, fps: FPS, vignette: true, crf: 22, tag: "2" };
+// tag "2e" (8/12/2026): đổi easing máy ảo → cảnh dựng sẵn với easing cũ không được dùng lại.
+export const NORMAL: Quality = { scale: 2, sharpen: true, fps: FPS, vignette: true, crf: 22, tag: "2e" };
 
 export type Narration = { audio: string; cues: Cue[]; seconds: number };
 
@@ -442,8 +443,15 @@ async function drawSceneSafe(o: { i: number; total: number; prompt: string; imgO
 }
 
 /** Biểu thức zoompan cho một kiểu máy quay; `e` là tiến độ có easing (chậm–nhanh–chậm). `zoom`: lượng zoom tối đa của CHÍNH cảnh này (`PlannedShot.zoom`) — mặc định hằng `ZOOM`, EDL `hold` = 0 (đứng yên, không zoom/lia). */
+/**
+ * Easing chuyển động máy ảo: 85% tuyến tính + 15% cosine. Cosine thuần có tốc độ ≈ 0 ở hai đầu cảnh → zoompan (toạ độ
+ * làm tròn theo pixel) đứng vài khung rồi nhích = "khựng hình" QC bắt (#19: 49 chỗ). Đo 6 giây/1080p: cosine 11/179 khung
+ * đứng, pha này 0/179 — vẫn êm ở đầu/cuối.
+ */
+export const shotEase = (frames: number) => `(0.85*on/${frames}+0.15*(0.5-0.5*cos(PI*on/${frames})))`;
+
 function motionExpr(m: Motion, frames: number, zoom: number = ZOOM) {
-  const e = `(0.5-0.5*cos(PI*on/${frames}))`;
+  const e = shotEase(frames);
   const cx = "iw/2-(iw/zoom/2)";
   const cy = "ih/2-(ih/zoom/2)";
   switch (m) {
