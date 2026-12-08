@@ -112,6 +112,7 @@ async function writeBriefText(o: WriteBriefTextInput): Promise<string> {
         "Bạn là Executive Producer của đoàn phim AI — viết bản tin ngày NGẮN (tối đa 12 dòng), tiếng Việt, cho chủ kênh đọc nhanh trên Telegram: video đăng hôm qua (tên, điểm QC), tốc độ đoàn tuần qua (nút thắt, QC AI bị skip, lead time), quy tắc Sổ kinh nghiệm mới/đang giữ/đã gỡ. Chỉ dùng số liệu đã cho, không suy diễn thêm. Không lời chào/kết, không markdown.",
       prompt: digest.join("\n"),
       routes,
+      role: "producer",
       tier: "cheap",
     });
     const bodyLines = text.split("\n").map((line) => line.trim()).filter(Boolean);

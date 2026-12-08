@@ -17,6 +17,7 @@ import {
   filmEditorWindowPrompt,
 } from "@/lib/crew/prompts/film-editor";
 import type { QcIssue } from "@/lib/crew/qc-types";
+import { routesForWindow } from "@/lib/crew/window-routes";
 import type { CrewJobHandle } from "../crew";
 import type { Cue } from "../text";
 
@@ -147,6 +148,7 @@ async function runWindow(
   cues: Cue[],
   fallback: Edl,
   routes: ReturnType<typeof crewRoutes>,
+  isOpening: boolean,
 ): Promise<WindowResult> {
   const windowIds = new Set(window.shotIds);
   const windowShots = shots.filter((shot) => windowIds.has(shot.id));
@@ -156,7 +158,9 @@ async function runWindow(
     const fragment = await input.provider.generateJson({
       ...filmEditorWindowPrompt({ channel: input.channel, lessons: input.lessons, cues: windowCues, from: window.from, to: window.to, windowShots, contextShots }),
       schema: filmEditorFragmentSchema,
-      routes,
+      // Cửa sổ đầu giữ Opus; các cửa sổ sau dùng Sonnet (tiết kiệm lượt Opus, xem routesForWindow).
+      routes: routesForWindow(routes, isOpening),
+      role: "film-editor",
       tier: "quality",
     });
     const fallbackById = new Map(fallback.shots.map((shot) => [shot.shotId, shot]));
@@ -206,13 +210,13 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
   // Cửa sổ KHÔNG có `fixNote` = AI trả được bình thường (fixNote chỉ gắn khi lỗi/bỏ qua quota) — đếm để
   // bên gọi biết EDL này có phải "toàn bộ dựng mặc định" không (xem TSDoc `RunFilmEditorResult.aiWindows`).
   let aiWindows = 0;
-  for (const window of windows) {
+  for (const [windowIndex, window] of windows.entries()) {
     const windowOutcome: WindowResult = quotaExhausted
       ? {
           ...defaultsForWindow(window, fallback),
           fixNote: `Film Editor bỏ qua AI ở cửa sổ ${window.from}-${window.to}s (đã hết quota ở cửa sổ trước), dùng dựng mặc định`,
         }
-      : await runWindow(window, { channel, lessons, provider }, shots, cues, fallback, routes);
+      : await runWindow(window, { channel, lessons, provider }, shots, cues, fallback, routes, windowIndex === 0);
     rawShots.push(...windowOutcome.shots);
     rawMusic.push(...windowOutcome.music);
     rawSfx.push(...windowOutcome.sfx);
@@ -230,6 +234,7 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
         ...filmEditorColdOpenPrompt({ channel, lessons, shots, cues }),
         schema: filmEditorFinalSchema,
         routes,
+        role: "film-editor",
         tier: "quality",
       });
       coldOpen = final.coldOpen;
@@ -342,6 +347,7 @@ export async function patchEdl(o: PatchEdlInput): Promise<PatchEdlResult> {
       ...filmEditorPatchPrompt({ channel, lessons, issues, shots: affectedShots, cues: patchCues }),
       schema: filmEditorPatchSchema,
       routes,
+      role: "film-editor",
       tier: "quality",
     });
     for (const shot of patch.shots) {

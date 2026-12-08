@@ -134,6 +134,7 @@ export async function directLifeStory(ai: TextProvider, story: string, character
     schema: lifeDirectorSchema,
     temperature: 0.4,
     task: "story",
+    role: "director",
     maxOutputTokens: 32_000,
   });
   return { ...direction, scenes: [...direction.scenes].sort((a, b) => a.from - b.from) };

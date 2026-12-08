@@ -1,6 +1,7 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
 import { z } from "zod";
-import { directLifeOpening, measuredHookSeconds } from "./life-dialogue-hook";
+import { directLifeOpening, measuredHookSeconds, openingVariantScripts } from "./life-dialogue-hook";
+import { directionForStory, directorCacheName, legacyDirectorPrefix, legacyHookHash, remapDirection, storyForHookHash, type CachedDirection } from "@/lib/story/life-director-cache";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { studioAiPaused, waitForStudioAi } from "@/lib/ai/studio-pause";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,7 +11,7 @@ import { access, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } fro
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and, eq, like, lt, or, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
@@ -21,7 +22,7 @@ import { saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
-import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifePacingVersion } from "@/lib/story/life-director";
+import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
 import { clampLifeThumbText, LIFE_THUMB_STYLE, lifeThumbPrompts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
@@ -109,21 +110,32 @@ export type Narration = { audio: string; cues: Cue[]; seconds: number };
  * viết lại (~30 lượt Opus/video, 7/12/2026 đốt cạn quota). Bản DB giữ qua mọi lượt chạy.
  */
 async function cached<T>(file: string, make: () => Promise<T>): Promise<T> {
-  if (await access(file).then(() => true, () => false)) return JSON.parse(await readFile(file, "utf8"));
-  const key = `render_cache:${path.relative(process.cwd(), file)}`;
-  const stored = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key)).then(([row]) => row?.value, () => undefined);
-  if (stored !== undefined && stored !== null) {
-    await writeFile(file, JSON.stringify(stored));
-    return stored as T;
-  }
+  const stored = await readCached<T>(file);
+  if (stored !== undefined) return stored;
   const value = await make();
+  await writeCached(file, value);
+  return value;
+}
+
+const cacheKeyOf = (file: string) => `render_cache:${path.relative(process.cwd(), file)}`;
+
+/** Đọc kết quả đã lưu (đĩa trước, DB sau); `undefined` khi chưa có. Tìm thấy ở DB thì ghi lại xuống đĩa. */
+async function readCached<T>(file: string): Promise<T | undefined> {
+  if (await access(file).then(() => true, () => false)) return JSON.parse(await readFile(file, "utf8"));
+  const stored = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, cacheKeyOf(file))).then(([row]) => row?.value, () => undefined);
+  if (stored === undefined || stored === null) return undefined;
+  await writeFile(file, JSON.stringify(stored));
+  return stored as T;
+}
+
+/** Ghi kết quả xuống đĩa + DB (lỗi DB chỉ cảnh báo). */
+async function writeCached<T>(file: string, value: T): Promise<void> {
+  const key = cacheKeyOf(file);
   await writeFile(file, JSON.stringify(value));
   await db().insert(appSettings).values({ key, value: value as object })
     .onConflictDoUpdate({ target: appSettings.key, set: { value: value as object, updatedAt: new Date() } })
     .catch((e) => console.warn(`⚠ Không lưu được ${key} vào DB:`, e instanceof Error ? e.message : e));
-  return value;
 }
-
 
 /** Đọc toàn bộ văn bản thành 1 file WAV + cue phụ đề. File cache có tên giọng: đổi giọng thì đọc lại. */
 /** Hệ số tốc độ đọc (1 = giữ nguyên giọng TTS). Đo chương 19: 195 âm tiết/phút → ×1,2 ≈ 234. */
@@ -342,7 +354,50 @@ async function speakPrefixed(text: string, file: string, voice: string): Promise
   else return false;
   return true;
 }
-type PlanLifeScenesInput = { dir: string; tag: string; story: string; characterLook: string; narration: Narration; targetScenes: number; pacingVersion: LifePacingVersion; track: Tracker };
+/**
+ * Kịch bản cảnh của Đạo diễn (Opus ~30–45k ký tự) KHÔNG phụ thuộc câu mở: lưu theo nội dung truyện kèm chuỗi truyện đã đọc
+ * (`directorCacheName`); câu mở đổi → ánh xạ số câu sang chuỗi mới (`remapDirection`), không gọi AI. Khoá cũ
+ * `life-director<tag>-hook-<hash>.json` (đĩa + DB) vẫn dùng được: trùng hook hiện tại → dùng nguyên; hook khác → dựng lại chuỗi
+ * truyện cũ từ các câu mở khả dĩ (khớp `hash`) rồi ánh xạ. Không ánh xạ nổi → gọi AI như trước.
+ */
+async function lifeDirection(o: PlanLifeScenesInput): Promise<LifeDirection> {
+  const file = path.join(o.dir, directorCacheName(o.contentTag));
+  const stored = await readCached<CachedDirection>(file);
+  const fromStored = stored && directionForStory(stored, o.story);
+  if (fromStored) {
+    if (stored.story !== o.story) console.log("  Đạo diễn: câu mở đổi → ánh xạ kịch bản cảnh đã có, không gọi AI");
+    return fromStored;
+  }
+  const legacy = await legacyDirection(o);
+  if (legacy) {
+    await writeCached<CachedDirection>(file, { story: o.story, direction: legacy });
+    return legacy;
+  }
+  const direction = await directLifeStory(textProvider(), o.story, o.characterLook, o.targetScenes);
+  await writeCached<CachedDirection>(file, { story: o.story, direction });
+  return direction;
+}
+
+/** Kịch bản cảnh từ khoá cũ có hậu tố `-hook-<hash>` (cùng nội dung truyện) — null nếu không có hoặc không ánh xạ nổi. */
+async function legacyDirection(o: PlanLifeScenesInput): Promise<LifeDirection | null> {
+  const exact = await readCached<LifeDirection>(path.join(o.dir, `life-director${o.tag}.json`));
+  if (exact) return exact;
+  const prefix = legacyDirectorPrefix(o.contentTag);
+  const dirKey = cacheKeyOf(path.join(o.dir, prefix));
+  const local = (await readdir(o.dir).catch(() => [] as string[])).filter((f) => f.startsWith(prefix)).map((f) => cacheKeyOf(path.join(o.dir, f)));
+  const remote = await db().select({ key: appSettings.key }).from(appSettings).where(like(appSettings.key, `${dirKey.replace(/[\\%_]/g, "\\$&")}%`)).then((rows) => rows.map((r) => r.key), () => [] as string[]);
+  for (const key of new Set([...local, ...remote])) {
+    const hash = legacyHookHash(key, o.contentTag);
+    const previousStory = hash ? storyForHookHash(o.legacyStories(), hash) : null;
+    if (!previousStory) continue;
+    const old = await readCached<LifeDirection>(path.join(process.cwd(), key.slice("render_cache:".length)));
+    const mapped = old && remapDirection(old, previousStory, o.story);
+    if (mapped) return mapped;
+  }
+  return null;
+}
+
+type PlanLifeScenesInput = { dir: string; tag: string; contentTag: string; legacyStories: () => string[]; story: string; characterLook: string; narration: Narration; targetScenes: number; pacingVersion: LifePacingVersion; track: Tracker };
 
 /**
  * Kế hoạch cảnh của đạo diễn chuyện đời (cache theo nội dung truyện — chạy lại không gọi AI lại). Lỗi (trừ hết quota) → null để
@@ -350,7 +405,7 @@ type PlanLifeScenesInput = { dir: string; tag: string; story: string; characterL
  */
 async function planLifeScenes(o: PlanLifeScenesInput) {
   try {
-    const direction = await cached(path.join(o.dir, `life-director${o.tag}.json`), () => directLifeStory(textProvider(), o.story, o.characterLook, o.targetScenes));
+    const direction = await lifeDirection(o);
     const plan = lifeScenesFromDirection({ direction, story: o.story, cues: o.narration.cues, seconds: o.narration.seconds, maxImages: LIFE_MAX_IMAGES, pacingVersion: o.pacingVersion });
     o.track.log("agent", `Đạo diễn AI: ${plan.scenes.length} cảnh theo diễn biến, ${direction.cast.length} nhân vật, ${direction.places.length} bối cảnh cố định`);
     return plan;
@@ -1906,7 +1961,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const n = life ? Math.min(LIFE_MAX_IMAGES, Math.max(6, Math.round(long.seconds / LIFE_IMAGE_SECONDS))) : imageCount(long.seconds, false);
     // Chuyện đời: đạo diễn AI chia cảnh theo diễn biến truyện; lỗi → cách cũ (chia đều theo thời gian + prompt từng lô).
     const pacingVersion = life ? await choosePacingVersion({ dir, editTag, log: (msg) => track.log("agent", msg) }) : 2;
-    const directedPlan = life ? await planLifeScenes({ dir, tag: editTag, story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: lifeSceneTarget({ seconds: long.seconds, version: pacingVersion }), pacingVersion, track }) : null;
+    const directedPlan = life ? await planLifeScenes({ dir, tag: editTag, contentTag: tag, legacyStories: () => sourceScript && openingVariantScripts(sourceScript, longText).map((variant) => variant.turns.map((turn) => stripTags(turn.text)).join("\n")) || [], story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: lifeSceneTarget({ seconds: long.seconds, version: pacingVersion }), pacingVersion, track }) : null;
     const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
     track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
     const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));

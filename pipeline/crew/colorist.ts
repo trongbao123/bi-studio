@@ -1,3 +1,4 @@
+import { withUsageRole } from "@/lib/ai/usage";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -66,12 +67,12 @@ export async function runColorist({ frames, edl, channel, routes }: ColoristInpu
       const shotIndex = available.map(({ shotId }, index) => `media-${index}.jpg: ${shotId} (${gradeByShot.get(shotId)})`);
       for (const route of imageRoutes) {
         try {
-          const { suggestions } = await new CliProvider("gemini", credentials, route.model).generateJson({
+          const { suggestions } = await withUsageRole("colorist", () => new CliProvider("gemini", credentials, route.model).generateJson({
             system: `Bạn là Colorist kênh ${channel}. Chỉ đề xuất đổi tông cho ảnh lệch phong cách. Preset: ${CHANNEL_STYLE[channel].grades.join(", ")}.`,
             prompt: `Đối chiếu mỗi ảnh với đúng shotId trong danh sách sau. Phải đọc ảnh trước khi đề xuất, trả danh sách rỗng nếu không có ảnh đọc được.\n${shotIndex.join("\n")}`,
             schema: suggestionsSchema,
             tier: "quality",
-          }, available.map(({ file }) => file));
+          }, available.map(({ file }) => file)));
           graded = applyColoristGrades({ edl: graded, channel, sampledShotIds: new Set(available.map(({ shotId }) => shotId)), suggestions });
           break;
         } catch (error) {

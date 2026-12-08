@@ -222,7 +222,7 @@ export async function proposeTopics(o: ProposeTopicsInput): Promise<ResearchProp
     }
   }
   const routes = crewRoutes("researcher", await loadCrewOverrides().catch(() => ({})));
-  return o.textProvider.generateJson({ system: RESEARCH_SYSTEM_PROMPT, prompt, schema: proposalSchema, routes, tier: "cheap" });
+  return o.textProvider.generateJson({ system: RESEARCH_SYSTEM_PROMPT, prompt, schema: proposalSchema, routes, role: "researcher", tier: "cheap" });
 }
 
 async function readAppSetting<T>(key: string): Promise<T | undefined> {

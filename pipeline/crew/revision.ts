@@ -14,6 +14,10 @@ import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
 import { makeProxy } from "../qc-proxy";
+import { qcWindowKey } from "@/lib/crew/qc-cache";
+import { withUsageRole } from "@/lib/ai/usage";
+import { cachedReviewer, dbVerdictCache } from "./qc-cache-store";
+import { redrawVisualMatchIssues } from "./redraw-issues";
 import type { Cue } from "../text";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
 
@@ -224,15 +228,6 @@ async function reviewAllWindows(
     failures: parts.flatMap(part => part.failure ? [part.failure] : []) };
 }
 
-/** Ảnh lại shot có lỗi `visualMatch` (Image Artist vẽ lại theo ghi chú lỗi) — không có `redraw` thì bỏ qua, chỉ vá EDL. */
-async function redrawVisualMatchIssues(byShot: Map<string, QcIssue[]>, redraw: RedrawFn | undefined): Promise<void> {
-  if (!redraw) return;
-  for (const [shotId, issues] of byShot) {
-    const visual = issues.find((issue) => issue.criterion === "visualMatch");
-    if (visual) await redraw(shotId, visual.note);
-  }
-}
-
 /** Dựng proxy mặc định cho QC AI (Files API/CLI thật) — vai `qc` trong sổ nhân sự, dọn proxy sau khi chấm xong dù lỗi. */
 async function defaultReviewWindow(window: QcWindow, file: string, context: string): Promise<QcWindowVerdict> {
   const proxy = path.join(path.dirname(file), `qc-proxy-${window.from}-${window.to}.mp4`);
@@ -252,12 +247,12 @@ async function defaultReviewWindow(window: QcWindow, file: string, context: stri
     const routes = crewRoutes("qc", await loadCrewOverrides().catch(() => ({})));
     const request = { proxy, window, context, routes };
     try {
-      return await reviewVideoWindow(request);
+      return await withUsageRole("qc", () => reviewVideoWindow(request));
     } catch (error) {
       const reason = windowFailureReason(error);
       if (!["mất kết nối tạm thời", "hết thời gian xử lý", "biên bản QC sai định dạng", "Gemini không trả biên bản JSON"].includes(reason)) throw error;
       console.warn(`QC ${window.from}s · ${reason}, thử lại đoạn này một lần.`);
-      return await reviewVideoWindow(request);
+      return await withUsageRole("qc", () => reviewVideoWindow(request));
     }
   } catch (error) {
     if (error instanceof WindowStageError || error instanceof OversizedProxyError) throw error;
@@ -432,6 +427,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   const thresholds = o.thresholds ?? await loadQcThresholds();
   let round = 0;
   let best: BestRound | null = null;
+  const redrawn = new Map<string, string>();
   let decision: QcDecision = "held";
   let errorReason: string | undefined;
 
@@ -440,7 +436,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     let outcome: Awaited<ReturnType<typeof qcRound>>;
     try {
       qcJob = await recorder.start("qc", ctx, round + 1);
-      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps });
+      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: { ...deps, reviewWindow: cachedReviewer(deps.reviewWindow, dbVerdictCache, (window, context) => qcWindowKey({ videoId: o.videoId, window, context, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, redrawn })) } });
     } catch (e) {
       await qcJob?.fail(e);
       errorReason = e instanceof Error ? e.message : String(e);
@@ -484,7 +480,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     }
 
     try {
-      await redrawVisualMatchIssues(byShot, o.redraw);
+      await redrawVisualMatchIssues(byShot, o.redraw, redrawn);
       const filmEditorJob = await recorder.start("film-editor", ctx, round + 1);
       let patched: PatchEdlResult;
       try {

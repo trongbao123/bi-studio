@@ -216,6 +216,7 @@ export async function critiqueScript(ai: Ai, o: CritiqueScriptInput): Promise<Sc
     temperature: 0.2,
     tier: "quality",
     task: "story",
+    role: "critic",
     routes: o.routes,
     maxOutputTokens: CRITIC_MAX_OUTPUT_TOKENS,
   });
@@ -285,6 +286,7 @@ export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string
     schema: reviseScriptSchema,
     temperature: 0.6,
     task: "story",
+    role: "script-editor",
     routes: o.routes,
   });
   const sep = paragraphSeparator(o.text);

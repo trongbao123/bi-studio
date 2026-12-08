@@ -12,6 +12,8 @@ export interface TextRequest {
   task?: AiTask;
   /** Chuỗi AI theo vai (sổ nhân sự đoàn phim) — có thì `RouterProvider` dùng chuỗi này thay `task`. */
   routes?: Route[];
+  /** Nhãn vai (film-editor, qc, writer…) để đếm lượt dùng theo vai trong ai_usage; bỏ trống thì dùng `task`. */
+  role?: string;
 }
 
 export interface JsonRequest<T> extends TextRequest {

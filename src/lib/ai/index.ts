@@ -9,6 +9,7 @@ import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
 import { accountGeminiRoutes, DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PLAN_MODEL, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
+import { withUsageRole } from "./usage";
 
 export type { TextProvider } from "./types";
 export { QuotaExhaustedError } from "./gemini";
@@ -121,11 +122,11 @@ class RouterProvider implements TextProvider {
   }
 
   generateText(req: TextRequest) {
-    return this.run(req, (p) => p.generateText(req));
+    return withUsageRole(req.role ?? req.task ?? req.tier, () => this.run(req, (p) => p.generateText(req)));
   }
 
   generateJson<T>(req: JsonRequest<T>) {
-    return this.run(req, (p) => p.generateJson(req));
+    return withUsageRole(req.role ?? req.task ?? req.tier, () => this.run(req, (p) => p.generateJson(req)));
   }
 }
 

@@ -154,6 +154,7 @@ async function proposeLesson(o: ProposeLessonInput): Promise<{ insight: string; 
     prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.${reachContext}`,
     schema: analystResultSchema,
     routes,
+    role: "analyst",
     tier: "cheap",
   });
   const proposedRole = aiResult.rule?.role as CrewRoleId | undefined;

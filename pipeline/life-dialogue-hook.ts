@@ -29,6 +29,19 @@ function dialogueCandidates(script: Script, original: string): DialogueCandidate
   return candidates;
 }
 
+function openingFor(script: Script, line: DialogueCandidate): { quote: string; script: Script } {
+  const quote = line.quote;
+  const turn = script.turns[line.turnIndex];
+  const text = stripTags(turn.text).normalize("NFC");
+  const remainder = [text.slice(0, line.start), text.slice(line.start + quote.length)]
+    .map(part => part.replace(/^[\s“”"–—-]+|[\s“”"–—-]+$/gu, ""))
+    .filter(part => spokenWords(part))
+    .map(part => ({ ...turn, text: part }));
+  const opening: Turn = { ...turn, text: `${quote} <long pause>` };
+  const turns = [opening, ...script.turns.slice(0, line.turnIndex), ...remainder, ...script.turns.slice(line.turnIndex + 1)];
+  return { quote, script: { ...script, turns } };
+}
+
 /** Move one source utterance into the opening. The rest of the recording follows its original order. */
 export async function directLifeOpening(script: Script, original: string, choose: ChooseDialogue): Promise<{ quote: string; script: Script }> {
   const candidates = dialogueCandidates(script, original);
@@ -38,15 +51,13 @@ export async function directLifeOpening(script: Script, original: string, choose
   const quote = quotes.length === 1 ? first.quote : await choose(quotes);
   const line = candidates.find((candidate) => candidate.quote === quote);
   if (!line) throw new Error("Lời thoại đạo diễn chọn không khớp nguyên văn chương.");
-  const turn = script.turns[line.turnIndex];
-  const text = stripTags(turn.text).normalize("NFC");
-  const remainder = [text.slice(0, line.start), text.slice(line.start + line.quote.length)]
-    .map(part => part.replace(/^[\s“”"–—-]+|[\s“”"–—-]+$/gu, ""))
-    .filter(part => spokenWords(part))
-    .map(part => ({ ...turn, text: part }));
-  const opening: Turn = { ...turn, text: `${quote} <long pause>` };
-  const turns = [opening, ...script.turns.slice(0, line.turnIndex), ...remainder, ...script.turns.slice(line.turnIndex + 1)];
-  return { quote, script: { ...script, turns } };
+  return openingFor(script, line);
+}
+
+/** Mọi bản truyện-đã-rút-câu-mở khả dĩ (một bản cho mỗi câu thoại ứng viên) — để nhận ra khoá cache Đạo diễn cũ đã sinh từ câu mở nào, không cần gọi AI. */
+export function openingVariantScripts(script: Script, original: string): Script[] {
+  const seen = new Set<string>();
+  return dialogueCandidates(script, original).filter((line) => !seen.has(line.quote) && seen.add(line.quote)).map((line) => openingFor(script, line).script);
 }
 
 /** Mốc kết nhạc mở đầu lấy từ cue của chính bản giọng đã dựng, tối đa 30 giây. */

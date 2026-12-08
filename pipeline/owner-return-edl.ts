@@ -29,6 +29,7 @@ export async function prepareOwnerReturnEdl({ source, note }: OwnerReturnEdlInpu
     prompt: JSON.stringify({ note, shots, cues }),
     schema: ownerShotSchema,
     routes,
+    role: "film-editor",
     tier: "quality",
   });
   const selectedIds = new Set(shotIds);

@@ -22,6 +22,7 @@ export async function runRetentionEditor({ edl, script, lessons, routes }: Reten
     prompt: `${lessons}\n\nKỊCH BẢN\n${script}\n\nEDL\n${JSON.stringify(edl)}`,
     schema: risksSchema,
     routes,
+    role: "retention",
     tier: "quality",
   });
 }

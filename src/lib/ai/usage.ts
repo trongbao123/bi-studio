@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
@@ -7,17 +8,37 @@ export function quotaDay(now = new Date()) {
   return now.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
 }
 
+/** Tiền tố dòng đếm theo vai: bắt đầu bằng "_" nên mọi trang đọc ai_usage (classifyModel, notLike "\\_%") tự bỏ qua — không đụng UI, không cần migration. */
+export const ROLE_USAGE_PREFIX = "_role:";
+
+/** Vai/task đang gọi AI — `RouterProvider` đặt quanh mỗi lần gọi, `recordUsage` đọc ra mà không phải đổi chữ ký các provider. */
+const usageRole = new AsyncLocalStorage<string>();
+
+/** Chạy `fn` với nhãn vai: mọi `recordUsage` bên trong ghi thêm dòng đếm theo vai. `role` rỗng thì chạy thẳng. */
+export function withUsageRole<T>(role: string | undefined, fn: () => Promise<T>): Promise<T> {
+  return role ? usageRole.run(role, fn) : fn();
+}
+
+/** Khoá dòng đếm theo vai: `_role:film-editor:claude-opus-5-5 (gói)`. */
+export function roleUsageKey(role: string, model: string): string {
+  return `${ROLE_USAGE_PREFIX}${role}:${model}`;
+}
+
 /** Ghi nhận 1 lượt gọi (hoặc 1 lần bị chặn vì hết quota). Lỗi ghi log không được làm hỏng việc chính. */
 export async function recordUsage(model: string, limited: boolean) {
   if (!process.env.DATABASE_URL) return;
+  const role = usageRole.getStore();
   try {
-    await db()
-      .insert(aiUsage)
-      .values({ day: quotaDay(), model, calls: limited ? 0 : 1, limited })
-      .onConflictDoUpdate({
-        target: [aiUsage.day, aiUsage.model],
-        set: limited ? { limited: true } : { calls: sql`${aiUsage.calls} + 1` },
-      });
+    const bump = (key: string, isLimited: boolean) =>
+      db()
+        .insert(aiUsage)
+        .values({ day: quotaDay(), model: key, calls: isLimited ? 0 : 1, limited: isLimited })
+        .onConflictDoUpdate({
+          target: [aiUsage.day, aiUsage.model],
+          set: isLimited ? { limited: true } : { calls: sql`${aiUsage.calls} + 1` },
+        });
+    await bump(model, limited);
+    if (role && !limited) await bump(roleUsageKey(role, model), false);
   } catch (e) {
     console.warn("Không ghi được usage:", e);
   }
