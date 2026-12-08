@@ -30,7 +30,8 @@ import { LifeScenesPendingError } from "./life-budget";
 import { requeueStuck } from "./render-liveness";
 
 export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liveness";
-import { countRenderJobsInFlight, markRenderDispatched, notDispatchedRecently, renderDoneStepsSql, renderJobsToStart, renderOrDispatch } from "./render-dispatch";
+import { markRenderDispatched, notDispatchedRecently, renderDoneStepsSql, renderJobsInFlight, renderJobsToStart, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
+export type { RenderQueueRow };
 import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
 import { pool } from "./ffmpeg";
 import { warmMusicLibrary } from "./music-generate";
@@ -127,33 +128,9 @@ const RENDER_PARALLEL = Math.max(1, Number(process.env.RENDER_PARALLEL ?? 2));
 /** Tiến độ của lượt này: có làm được gì và có đụng trần quota không — quyết định có tự gọi lượt kế tiếp (chainNextRun). */
 const run = { rendered: 0, written: 0, quotaHit: false };
 
-/** Một video chờ render trong hàng đợi chung (không gồm lịch sử — `historyauto` lo trọn vòng riêng). */
-export type RenderQueueRow = {
-  id: number; channel: string; genre: string; rank?: number | null;
-  /** Số bước tiến độ đã `done` của lượt dựng trước — video dở nhiều nhất dựng tiếp trước video mới. */
-  doneSteps?: number | null;
-};
-
-/** `meta.renderRank` (chủ kênh/AI xếp theo số liệu view): nhỏ dựng trước, video không có hạng đứng sau mọi video có hạng. */
-function byRank(a: RenderQueueRow, b: RenderQueueRow) {
-  return (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER);
-}
-
-/** Video đã làm dở nhiều bước hơn thì đứng trước (hoàn thành cái đang dở trước khi bốc cái mới); không có số = chưa làm bước nào. */
-function byDoneSteps(a: RenderQueueRow, b: RenderQueueRow) {
-  return (b.doneSteps ?? 0) - (a.doneSteps ?? 0);
-}
-
-/**
- * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo thứ tự id; video lịch sử
- * không vào đây (dựng bằng `renderVideo` chung là sai pipeline). Chuyện đời dựng MỌI ngày (7/12/2026: luật
- * chia ngày làm ngày lịch sử lỗi = cả ngày không video nào lên; ảnh giờ vẽ bằng acc Codex Pro dư lượt).
- * Cùng hạng thì video dở nhiều bước nhất dựng trước (`byDoneSteps`). `focus` giữ chữ ký để daily không đổi.
- */
+/** Thứ tự hàng đợi render của daily (luật sắp ở `sortRenderQueue`); `focus` giữ chữ ký để daily không đổi. */
 export function renderQueueOrder(rows: RenderQueueRow[], _focus: FocusChannel): RenderQueueRow[] {
-  return rows
-    .filter((v) => !isHistoryStory(v))
-    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
+  return sortRenderQueue(rows);
 }
 
 /**
@@ -184,7 +161,9 @@ async function renderQueue(failures: string[]) {
   );
   let quota: string | null = null;
   // Trần tính trên tổng job đang bay: daily gọi hàm này nhiều lần/lượt nên không thể tính riêng từng lần.
-  const toStart = renderJobsToStart({ queue, inFlight: await countRenderJobsInFlight(new Date()) });
+  // Mỗi kênh 1 video cùng lúc: kênh đang có video dựng/đã đẩy job thì chờ video đó xong (render.ts tự đẩy video kế).
+  const flight = await renderJobsInFlight(new Date());
+  const toStart = renderJobsToStart({ queue, inFlight: flight.count, busyChannels: flight.channels });
   // Mỗi video trong kế hoạch một job render.yml riêng (không nhồi vào job daily); đẩy không được thì dựng tại chỗ.
   // Hết quota thì không bắt đầu video mới (video đang dựng tại chỗ tự dừng ở quota). Video ngoài kế hoạch giữ `queued`.
   await pool(toStart, RENDER_PARALLEL, async (videoId) => {

@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { metaPatchSql } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { HISTORY_GENRE } from "@/lib/story/history";
+import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 
 const DEFAULT_MAX_RENDER_JOBS = 3;
 /** Quá ngần này mili giây GitHub chưa trả lời thì bỏ dispatch (rơi về dựng tại chỗ) thay vì treo daily. */
@@ -29,16 +29,51 @@ export function renderDispatchPlan(queue: readonly { id: number }[], maxJobs = M
   return queue.slice(0, maxJobs).map((video) => video.id);
 }
 
-/** Input của `renderJobsToStart`. */
-export type RenderJobsInput = { queue: readonly { id: number }[]; inFlight: number; maxJobs?: number };
+/** Input của `renderJobsToStart`. `busyChannels`: kênh đang có video dựng/đã đẩy job — không đẩy thêm video của kênh đó. */
+export type RenderJobsInput = { queue: readonly { id: number; channel?: string }[]; inFlight: number; maxJobs?: number; busyChannels?: ReadonlySet<string> };
 
 /**
- * Video nào được bắt đầu ở lần gọi này: trần tính trên TỔNG job đang bay (không phải mỗi lần gọi — daily gọi
- * hàng đợi 3 lần/lượt). `maxJobs = 0` là rollback: không dispatch, mọi video trong hàng đợi dựng tại chỗ.
+ * Video nào được bắt đầu ở lần gọi này: mỗi kênh tối đa 1 video (dựng tuần tự — nhiều job cùng vẽ một acc Codex
+ * làm lượt vẽ chập chờn), trần tính trên TỔNG job đang bay (daily gọi hàng đợi 3 lần/lượt).
+ * `maxJobs = 0` là rollback: không dispatch, mọi video dựng tại chỗ lần lượt trong job daily.
  */
-export function renderJobsToStart({ queue, inFlight, maxJobs = MAX_RENDER_JOBS }: RenderJobsInput): number[] {
+export function renderJobsToStart({ queue, inFlight, maxJobs = MAX_RENDER_JOBS, busyChannels = new Set() }: RenderJobsInput): number[] {
   if (maxJobs === 0) return queue.map((video) => video.id);
-  return renderDispatchPlan(queue, Math.max(0, maxJobs - inFlight));
+  const taken = new Set(busyChannels);
+  const oneEach = queue.filter((video) => {
+    if (!video.channel) return true;
+    if (taken.has(video.channel)) return false;
+    taken.add(video.channel);
+    return true;
+  });
+  return renderDispatchPlan(oneEach, Math.max(0, maxJobs - inFlight));
+}
+
+/** Một video chờ render trong hàng đợi chung (không gồm lịch sử — `historyauto` lo trọn vòng riêng). */
+export type RenderQueueRow = {
+  id: number; channel: string; genre: string; rank?: number | null;
+  /** Số bước tiến độ đã `done` của lượt dựng trước — video dở nhiều nhất dựng tiếp trước video mới. */
+  doneSteps?: number | null;
+};
+
+/** `meta.renderRank` (chủ kênh/AI xếp theo số liệu view): nhỏ dựng trước, video không có hạng đứng sau mọi video có hạng. */
+function byRank(a: RenderQueueRow, b: RenderQueueRow) {
+  return (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER);
+}
+
+/** Video đã làm dở nhiều bước hơn thì đứng trước (hoàn thành cái đang dở trước khi bốc cái mới); không có số = chưa làm bước nào. */
+function byDoneSteps(a: RenderQueueRow, b: RenderQueueRow) {
+  return (b.doneSteps ?? 0) - (a.doneSteps ?? 0);
+}
+
+/**
+ * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo hạng → video dở nhiều bước → id.
+ * Video lịch sử không vào đây (dựng bằng `renderVideo` chung là sai pipeline).
+ */
+export function sortRenderQueue(rows: RenderQueueRow[]): RenderQueueRow[] {
+  return rows
+    .filter((v) => !isHistoryStory(v))
+    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
 }
 
 /**
@@ -98,25 +133,64 @@ export function notDispatchedRecently(now: Date) {
   return sql`coalesce((${videos.meta}->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < ${cutoff}::timestamptz`;
 }
 
+/** Video thường (không lịch sử, không tập hợp, không đang sửa tay) — điều kiện chung của hàng đợi render job riêng. */
+const regularVideo = () => and(
+  sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
+  sql`${videos.meta}->'compilation' is null`,
+  sql`${videos.meta}->'manualEditLease' is null`,
+);
+
 /**
- * Số job render thường đang bay: video thường đang `rendering` + video `queued` vừa được đẩy job riêng chưa nhận
- * (cùng cửa sổ với `notDispatchedRecently`). Video lịch sử có job `historyauto` riêng nên không tính.
+ * Job render thường đang bay: video `rendering` + video `queued` vừa được đẩy job riêng chưa nhận (cùng cửa sổ với
+ * `notDispatchedRecently`). Trả số job và các kênh đang bận. Video lịch sử có job `historyauto` riêng nên không tính.
  */
-export async function countRenderJobsInFlight(now: Date): Promise<number> {
+export async function renderJobsInFlight(now: Date): Promise<{ count: number; channels: Set<string> }> {
   const cutoff = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE).toISOString();
-  const [row] = await db()
-    .select({ count: sql<number>`count(*)::int` })
+  const rows = await db()
+    .select({ channel: series.channel })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(and(
-      sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
-      sql`${videos.meta}->'compilation' is null`,
-      sql`${videos.meta}->'manualEditLease' is null`,
+      regularVideo(),
       or(
         eq(videos.status, "rendering"),
         and(eq(videos.status, "queued"), sql`(${videos.meta}->>'renderDispatchedAt')::timestamptz >= ${cutoff}::timestamptz`),
       ),
     ));
-  return row?.count ?? 0;
+  return { count: rows.length, channels: new Set(rows.map((row) => row.channel)) };
+}
+
+/** Video "rendering" có nhịp tim (Tracker cập nhật mỗi phút) trong ngần này thì coi là đang dựng thật. */
+const RENDER_ALIVE_MS = 30 * MS_PER_MINUTE;
+
+/** Video khác của cùng kênh đang dựng thật (không tính video kẹt quá `RENDER_ALIVE_MS`) — có thì trả id, không thì null. */
+export async function otherRenderInChannel(channel: string, videoId: number, now = new Date()): Promise<number | null> {
+  const [row] = await db()
+    .select({ id: videos.id })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(and(regularVideo(), eq(series.channel, channel), eq(videos.status, "rendering"), sql`${videos.id} <> ${videoId}`, sql`${videos.updatedAt} > ${new Date(now.getTime() - RENDER_ALIVE_MS)}`))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * Dựng xong (hoặc dừng) một video: đẩy ngay job cho video kế của cùng kênh thay vì chờ lượt daily (3 tiếng).
+ * Kênh vẫn bận (vd video vừa rồi đã tự đẩy lượt kế của chính nó) thì thôi.
+ */
+export async function dispatchNextInChannel(channel: string): Promise<number | null> {
+  const now = new Date();
+  if ((await renderJobsInFlight(now)).channels.has(channel)) return null;
+  const rows = await db()
+    .select({ id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`, doneSteps: renderDoneStepsSql })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(and(regularVideo(), eq(series.channel, channel), eq(series.autopilot, true), eq(videos.status, "queued"), notDispatchedRecently(now)));
+  const next = sortRenderQueue(rows)[0];
+  if (!next || !(await dispatchRenderJob(next.id))) return null;
+  await markRenderDispatched(next.id);
+  return next.id;
 }

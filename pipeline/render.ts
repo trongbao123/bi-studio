@@ -34,7 +34,7 @@ import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
 import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT, shouldDeferLifeClaim } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
 import { approvedTracksByMood, isAiMusicFile } from "./music-tracks";
-import { dispatchRenderJob, markRenderDispatched } from "./render-dispatch";
+import { dispatchNextInChannel, dispatchRenderJob, markRenderDispatched, otherRenderInChannel } from "./render-dispatch";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
 import { generatedSfxTrack } from "./sfx-release";
 import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
@@ -1533,6 +1533,18 @@ export type RenderAdmission = { waitIfPaused?: boolean };
 /** Kết quả `renderVideo` khi hoãn claim vì ngân sách tiến trình đã cạn: video giữ `queued`, chưa dựng gì. */
 export const LIFE_CLAIM_DEFERRED = "deferred";
 
+/** Job render.yml dựng xong/dừng một video → đẩy video kế của cùng kênh (dựng tuần tự, không chờ daily). Lỗi chỉ log. */
+async function startNextInChannel(videoId: number): Promise<void> {
+  try {
+    const [row] = await db().select({ channel: series.channel }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
+    if (!row || await studioAiPaused()) return;
+    const next = await dispatchNextInChannel(row.channel);
+    if (next) console.log(`▶ Đã đẩy job dựng video kế của kênh ${row.channel}: #${next}`);
+  } catch (e) {
+    console.warn("⚠ Không đẩy được video kế của kênh:", e instanceof Error ? e.message : e);
+  }
+}
+
 export async function renderVideo(videoId: number, admission: RenderAdmission = {}) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
@@ -1553,6 +1565,14 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
+    return LIFE_CLAIM_DEFERRED;
+  }
+  // Mỗi kênh dựng 1 video một lúc (kể cả lệnh dựng tay): kênh đang bận thì giữ hàng đợi, video kia xong sẽ đẩy video kế.
+  const busyWith = await otherRenderInChannel(s.channel, videoId);
+  if (busyWith) {
+    console.log(`⏸ Video #${videoId}: kênh ${s.channel} đang dựng video #${busyWith} — giữ hàng đợi, dựng tuần tự.`);
+    // Bỏ dấu "vừa đẩy job": không thì video này bị tính là job đang bay, video kia xong sẽ không đẩy nó lên.
+    await db().update(videos).set({ meta: metaWithoutKeysSql(["renderDispatchedAt"]) }).where(eq(videos.id, videoId));
     return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
@@ -2152,7 +2172,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
-    return renderVideo(Number(arg));
+    return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
   runJob().then(
     () => process.exit(0),
