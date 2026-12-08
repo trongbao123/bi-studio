@@ -1,0 +1,33 @@
+# Hẹn giờ phát lệnh render.yml (vd chờ quota Claude reset). Runner chỉ ngủ rồi gọi gh — repo public nên không tốn phút trả phí.
+name: delayed-render
+on:
+  workflow_dispatch:
+    inputs:
+      at_utc:
+        description: "Giờ UTC phát lệnh, dạng HH:MM (trong 6 tiếng tới)"
+        required: true
+      video_id:
+        description: "Tham số cho render.yml (id hoặc lệnh như liferewrite:!19)"
+        required: true
+permissions:
+  actions: write
+jobs:
+  wait-and-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 370
+    steps:
+      - name: Chờ tới giờ hẹn
+        env:
+          AT_UTC: ${{ inputs.at_utc }}
+        run: |
+          target=$(date -u -d "today $AT_UTC" +%s)
+          now=$(date -u +%s)
+          [ "$target" -le "$now" ] && target=$((target + 86400))
+          wait=$((target - now))
+          [ "$wait" -gt 21600 ] && { echo "Giờ hẹn quá 6 tiếng"; exit 1; }
+          echo "Ngủ ${wait}s tới $AT_UTC UTC"; sleep "$wait"
+      - name: Phát lệnh render
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: gh workflow run render.yml -R "$GITHUB_REPOSITORY" -f video_id="$VIDEO_ID"
