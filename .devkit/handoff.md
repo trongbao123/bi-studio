@@ -19,9 +19,8 @@
 - Kaggle vẫn tắc 8/12: TTS chờ 15' rồi lùi về local mỗi job. Chưa ghép tới bước cuối nên chưa biết có chạm 355' không — xem 2 run mới.
 
 ## GPU 8/12
-- Kaggle tắc → đã XOÁ biến RENDER_ENGINE, TTS_HOST: ghép + đọc giọng trên runner GitHub (repo public, free).
+- Kaggle BẬT lại, chờ hàng tối đa 5' (biến KAGGLE_QUEUE_TIMEOUT_MINUTES=5, 0f61d50 truyền vào daily/render) → quá hạn thì cầu dao tắt Kaggle cả job, ghép + đọc giọng trên runner GitHub.
 - Modal: KHÔNG dùng — GPU bắt thêm thẻ (lỗi "add a payment method to use T4"), chủ kênh từ chối. Secret MODAL_* trên GitHub/.env.local để thừa, xoá được.
-- Khi Kaggle hết tắc: `gh variable set RENDER_ENGINE --body kaggle` + `gh variable set TTS_HOST --body kaggle`.
 
 ## Việc chủ kênh
 - Kaggle KHÔNG cấp GPU cho tài khoản từ 6/12 (3 kernel ACE-Step nằm queued 15–40', quota còn 1607/108000 s). Kiểm tài khoản Kaggle. Chưa chạy được kernel thật → CHƯA bật AI_MUSIC. Khi Kaggle ổn: chạy `pnpm exec tsx --tsconfig tsconfig.json C:/Users/admin/view-engine-livetest/acestep-live.mts` (trong worktree nhạc hoặc main), nghe file mẫu, rồi `gh variable set AI_MUSIC --body 1`.
