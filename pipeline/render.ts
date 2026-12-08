@@ -2243,9 +2243,9 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
-    // liferewrite:<id+id> = viết lại truyện chuyện đời đang chờ (chưa dựng gì) bằng prompt gọn + Gemini Neon.
+    // liferewrite:<id+!id> ("!" = ép cả video đã dựng dở) = viết lại truyện chuyện đời đang chờ (chưa dựng gì) bằng prompt gọn + Gemini Neon.
     // Ngăn cách bằng "+" (khoá cache Actions dựng từ tham số, không cho dấu phẩy); vẫn nhận "," khi chạy tay.
-    if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/).map(Number)));
+    if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
