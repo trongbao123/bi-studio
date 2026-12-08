@@ -1,6 +1,6 @@
 // Đẩy mỗi video thành một job render.yml riêng (trần 355 phút/job) thay vì nhồi nhiều video vào một job daily.
 // Khuôn theo `history-dispatch.ts`; không import `render.ts` (tránh vòng import) nên dựng tại chỗ nhận qua tham số.
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, gt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { metaPatchSql } from "./video-meta";
@@ -171,7 +171,7 @@ export async function otherRenderInChannel(channel: string, videoId: number, now
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(regularVideo(), eq(series.channel, channel), eq(videos.status, "rendering"), sql`${videos.id} <> ${videoId}`, sql`${videos.updatedAt} > ${new Date(now.getTime() - RENDER_ALIVE_MS)}`))
+    .where(and(regularVideo(), eq(series.channel, channel), eq(videos.status, "rendering"), sql`${videos.id} <> ${videoId}`, gt(videos.updatedAt, new Date(now.getTime() - RENDER_ALIVE_MS))))
     .limit(1);
   return row?.id ?? null;
 }
