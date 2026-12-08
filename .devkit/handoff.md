@@ -22,6 +22,16 @@
 - Kaggle BẬT lại, chờ hàng tối đa 5' (biến KAGGLE_QUEUE_TIMEOUT_MINUTES=5, 0f61d50 truyền vào daily/render) → quá hạn thì cầu dao tắt Kaggle cả job, ghép + đọc giọng trên runner GitHub.
 - Modal: KHÔNG dùng — GPU bắt thêm thẻ (lỗi "add a payment method to use T4"), chủ kênh từ chối. Secret MODAL_* trên GitHub/.env.local để thừa, xoá được.
 
+## Cập nhật 8/12 tối — dồn ra 1 video nội dung tốt
+- Hết lượt AI chữ: Claude 2 acc (reset 18:30 UTC 8/12), ChatGPT Plus (tuần, 12/12 04:12 UTC), Antigravity (tuần, ~13/12). Codex Pro vẽ còn.
+- Hẹn giờ: run delayed-render 48093269151 phát render #10013 (truyện Opus viết lại) lúc 18:35 UTC.
+- Đã viết lại (prompt gọn, Opus): 10014 10012 13 15 17 10013 8 9 12 14 18 — backup life_rewrite_backup:<chapterId>.
+- Đang GIỮ (meta.slimRewriting, render hoãn) chờ viết lại: 19 20 10002 10004 10007 10009 10010 10011 7 11 10008 10 10005 10003 16 10006.
+  Release + cache của 19, 7, 11, 10008, 10, 10005, 10003, 16, 10006 đã xoá (ảnh truyện cũ). Viết lại: `gh workflow run render.yml -f 'video_id=liferewrite:!19'` (mỗi lần 1 job, khi Claude còn lượt).
+  Muốn bỏ giữ mà không viết lại: xoá meta.slimRewriting.
+- Lệnh mới: liferewrite:<id+!id>, delayed-render.yml (at_utc, video_id). Pass cuối song song (FINAL_PASS_SEGMENTS), easing máy ảo 85% tuyến tính (tag 2e), mỗi kênh 1 video, QC dừng sớm khi hết quota.
+- Chưa rõ: vì sao #19 mất 80 ảnh ở run 48073879424 (đã có fix 9ae7bff luôn bù ảnh từ release) — xem log run đó.
+
 ## Việc chủ kênh
 - Kaggle KHÔNG cấp GPU cho tài khoản từ 6/12 (3 kernel ACE-Step nằm queued 15–40', quota còn 1607/108000 s). Kiểm tài khoản Kaggle. Chưa chạy được kernel thật → CHƯA bật AI_MUSIC. Khi Kaggle ổn: chạy `pnpm exec tsx --tsconfig tsconfig.json C:/Users/admin/view-engine-livetest/acestep-live.mts` (trong worktree nhạc hoặc main), nghe file mẫu, rồi `gh variable set AI_MUSIC --body 1`.
 - Merge PR devkit https://github.com/trongbao123/bi-devkit/pull/5 (rca.py bash WSL + review_findings CRLF). Bản cài devkit-global đang đứng ở nhánh fix-rca-windows-bash.
