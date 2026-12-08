@@ -2,7 +2,8 @@
 // để trang Cài đặt AI hiện "đã kết nối". Chạy bởi workflow ai-check (scripts/ai-login.mjs tự kích hoạt sau khi lưu đăng nhập).
 import { z } from "zod";
 import { availableProviders, canRun, providerFor } from "@/lib/ai";
-import { cliReady, codexImage } from "@/lib/ai/cli";
+import { claudeCredentials, CliProvider, cliReady, codexImage } from "@/lib/ai/cli";
+import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { callVidiq, closeVidiq, vidiqSchema } from "./vidiq";
 import { saveCliStatus, type CliStatus } from "@/lib/ai/cli-status";
 import { defaultRouting, isCli, PROVIDERS } from "@/lib/ai/routing";
@@ -45,15 +46,32 @@ async function main() {
       status[p.id] = { ok: false, error: error.slice(0, 300), at };
     }
   }
+  // Thử riêng từng acc Claude (job thật tự chuyển acc nên lượt thử chung ở trên không cho biết acc nào còn sống).
+  const claudeCred = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  if (claudeCred && status["claude-cli"] && canRun("claude-cli")) {
+    const accounts: { ok: boolean; error?: string }[] = [];
+    for (const [index, cred] of claudeCredentials(claudeCred).entries()) {
+      try {
+        await new CliProvider("claude", cred, "haiku").probe({ system: "Trả lời 1 từ.", prompt: "Viết: ok" });
+        accounts.push({ ok: true });
+      } catch (e) {
+        accounts.push({ ok: false, error: e instanceof QuotaExhaustedError ? "hết lượt" : (e instanceof Error ? e.message : String(e)).slice(0, 120) });
+      }
+      console.log(`  Claude acc ${index + 1}: ${accounts[index].ok ? "✓" : `✗ ${accounts[index].error}`}`);
+    }
+    status["claude-cli"].accounts = accounts;
+  }
   // Thử vẽ 1 ảnh bằng Codex (gói Pro — acc chỉ dùng vẽ) — xác nhận công cụ vẽ chạy được trên máy này.
   if (process.env.CODEX_AUTH_JSON && cliReady("codex")) {
     const started = Date.now();
     try {
       const img = await codexImage(process.env.CODEX_AUTH_JSON, "a small red lotus on dark water, 3D render", "1:1");
       console.log(`✓ Codex vẽ ảnh: ${img.length} bytes (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+      status["codex-image"] = { ok: true, model: "gpt-image (gói Pro)", at };
     } catch (e) {
       failed++;
       console.log(`✗ Codex vẽ ảnh: ${e instanceof Error ? e.message : e}`);
+      status["codex-image"] = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), at };
     }
   }
   // Chẩn đoán vidIQ: tool đang mở + kết quả thật cho từ khóa thể loại (in ra log, không ảnh hưởng exit code).

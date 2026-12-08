@@ -289,6 +289,11 @@ export class CliProvider implements TextProvider {
     throw last;
   }
 
+  /** Gọi đúng tài khoản `cred`, không chuyển acc — ai-check dùng để thử riêng từng acc Claude. */
+  probe(req: TextRequest): Promise<string> {
+    return this.generateTextWith(this.cred, req);
+  }
+
   private async generateTextWith(cred: string, req: TextRequest, files?: CliMediaFiles): Promise<string> {
     const antigravity = this.kind === "gemini" ? antigravityBinary() : undefined;
     const home = await prepareHome(this.kind, cred, req.system, Boolean(antigravity));

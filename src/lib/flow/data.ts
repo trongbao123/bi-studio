@@ -110,7 +110,8 @@ export async function loadFlowPage(
   const routing = normalizeRouting(setting[ROUTING_KEY] ?? null);
   const cli = (setting[CLI_STATUS_KEY] ?? {}) as CliStatus;
   // Kênh của bộ truyện này (kênh phụ: "youtube:<khoá>").
-  const yt = parseYoutubeAuth(setting[ytKey(s.channel)]);
+  // Trang chỉ cần biết đã nối kênh chưa — token hỏng/không giải mã được (SECRETS_KEY khác) không được làm sập cả trang.
+  const yt = (() => { try { return parseYoutubeAuth(setting[ytKey(s.channel)]); } catch { return null; } })();
   const trends = (setting[TRENDS_KEY] as TrendsData | undefined) ?? null;
   const compiledInto = compilationOf(v.id, compRows);
   const content = c.content.trim();
