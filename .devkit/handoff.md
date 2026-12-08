@@ -13,6 +13,11 @@
 - Kernel thử `mts-probe-cpu/gpu-mxdyuowh` và notebook tay trên Kaggle: chủ kênh tự Cancel (API xoá trả 404).
 - Muốn bỏ Kaggle hẳn khi nó còn tắc: `gh variable set RENDER_ENGINE --body ""` (luôn ghép trên runner, khỏi chờ 15').
 
+## Cập nhật 8/12 10:00 VN
+- Daily 08:17 xong (44'). Render #19 (47964909785) chết sau 75' ở life-score: anullsrc d=2.7e-12 (sai số float giữa 2 đoạn nhạc) — #16 chết cùng lỗi từ 7/12. Fix 13017c7 (bỏ đoạn <1ms, số toFixed(3)), test tái hiện trong life-score.test.ts. Đã dispatch lại #19 (47975390170), #16 (47975396413).
+- 10013/10002 đang render bằng code cũ (e4b890b) — nếu fail cùng lỗi thì `gh workflow run render.yml -f video_id=<id>`.
+- Kaggle vẫn tắc 8/12: TTS chờ 15' rồi lùi về local mỗi job. Chưa ghép tới bước cuối nên chưa biết có chạm 355' không — xem 2 run mới.
+
 ## Việc chủ kênh
 - Kaggle KHÔNG cấp GPU cho tài khoản từ 6/12 (3 kernel ACE-Step nằm queued 15–40', quota còn 1607/108000 s). Kiểm tài khoản Kaggle. Chưa chạy được kernel thật → CHƯA bật AI_MUSIC. Khi Kaggle ổn: chạy `pnpm exec tsx --tsconfig tsconfig.json C:/Users/admin/view-engine-livetest/acestep-live.mts` (trong worktree nhạc hoặc main), nghe file mẫu, rồi `gh variable set AI_MUSIC --body 1`.
 - Merge PR devkit https://github.com/trongbao123/bi-devkit/pull/5 (rca.py bash WSL + review_findings CRLF). Bản cài devkit-global đang đứng ở nhánh fix-rca-windows-bash.
