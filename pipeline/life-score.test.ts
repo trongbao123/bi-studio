@@ -85,3 +85,18 @@ it("MUSIC-AI: bảng bài AI không làm đổi khoảng thời gian đoạn nh�
   const plan = lifeMusicPlan(music, 4, { calm: [aiCalm], tension: aiTension });
   expect(plan.map(({ start, end }) => [start, end])).toEqual([[0.5, 1.5], [2, 3.5]]);
 });
+
+it("ignores floating-point slivers between music segments instead of passing them to ffmpeg", async () => {
+  const sliver = 2.7284841053187847e-12;
+  const drift = [
+    { from: 0, to: 1.5, mood: "calm", gain: 0.3, swellAt: [], dropAt: [] },
+    { from: 1.5 + sliver, to: 3, mood: "tension", gain: 0.4, swellAt: [], dropAt: [] },
+  ];
+  const dir = await mkdtemp(path.join(tmpdir(), "life-score-"));
+  try {
+    const file = await renderLifeScore({ dir, music: drift, seconds: 3 + sliver });
+    expect(await duration(file!)).toBeCloseTo(3, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
