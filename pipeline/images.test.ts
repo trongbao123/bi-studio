@@ -20,6 +20,11 @@ describe("ảnh bị chặn kiểm duyệt", () => {
     expect(isModerationBlock(new Error('codex (gói) lỗi: ... safety_violations=[self-harm, violence]. "code": "moderation_blocked"'))).toBe(true);
     expect(isModerationBlock(new Error("rate limit reached"))).toBe(false);
   });
+  it("nhận ra lượt Codex không được cấp công cụ vẽ (lỗi chập chờn, vẽ lại được)", async () => {
+    const { isCodexToolMissing } = await import("./images");
+    expect(isCodexToolMissing(new Error("codex (gói) lỗi: graded, no text codex I can’t generate the image in this turn because the image generation tool isn’t available in my active tools. tokens use"))).toBe(true);
+    expect(isCodexToolMissing(new Error("Grok hết lượt vẽ"))).toBe(false);
+  });
   it("prompt dịu: bỏ từ máu me, giữ bố cục, thêm ràng buộc an toàn", async () => {
     const { softenPrompt } = await import("./images");
     const p = softenPrompt("Lin Yuan stabbing the giant toad, blood spraying, corpses of hunters around, glowing green poison mist, low angle");

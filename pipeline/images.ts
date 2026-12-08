@@ -124,6 +124,11 @@ export function drawImage(prompt: string, outFile: string, opts: DrawOpts): Prom
 }
 
 /** OpenAI chặn prompt vì kiểm duyệt (bạo lực, máu me…) — khác hết lượt: sửa prompt là vẽ được. */
+/** Codex đôi khi trả lời "image generation tool isn't available" dù cờ vẽ đã bật — chập chờn từng lượt, vẽ lại thường được. */
+export const isCodexToolMissing = (e: unknown) => /image generation tool isn.t available|can.t generate the image in this turn/i.test(e instanceof Error ? e.message : String(e));
+const TOOL_MISSING_RETRIES = 2;
+const TOOL_MISSING_WAIT_MS = 20_000;
+
 export const isModerationBlock = (e: unknown) => /moderation_blocked|safety_violations|content_policy/i.test(e instanceof Error ? e.message : String(e));
 
 /** Từ ngữ hay làm prompt cảnh đánh nhau bị chặn — bỏ đi, giữ không khí căng thẳng mà không máu me. */
@@ -176,8 +181,20 @@ async function withCodexAuth<T>(fn: (auth: string) => Promise<T>): Promise<T> {
 }
 
 async function codexDraw(prompt: string, outFile: string, model: string, opts: DrawOpts) {
-  const draw = (p: string) =>
+  const drawOnceCodex = (p: string) =>
     withCodexAuth((auth) => codexImage(auth, p, aspect(opts), (fresh) => saveSecret("CODEX_AUTH_JSON", fresh), opts.refs ?? []));
+  // Lượt không có công cụ vẽ: thử lại Codex vài lần trước khi bỏ sang AI vẽ dự phòng (Grok tốn credit, có thể đã hết).
+  const draw = async (p: string): Promise<Buffer> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await drawOnceCodex(p);
+      } catch (e) {
+        if (!isCodexToolMissing(e) || attempt >= TOOL_MISSING_RETRIES) throw e;
+        console.warn(`⚠ Codex chưa có công cụ vẽ ở lượt này — vẽ lại (${attempt + 1}/${TOOL_MISSING_RETRIES})`);
+        await new Promise((r) => setTimeout(r, TOOL_MISSING_WAIT_MS));
+      }
+    }
+  };
   try {
     let buf: Buffer;
     try {
