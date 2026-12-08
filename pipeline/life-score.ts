@@ -55,6 +55,10 @@ export function scoreLifeHook(music: EdlMusicSegment[], hookSeconds: number, sec
   return [...lifeOpeningMusic(openingEnd, hookSeconds), ...tail];
 }
 
+/** Đoạn ngắn hơn 1 frame âm thanh coi như sai số làm tròn; ffmpeg cũng không nhận số dạng mũ (2.7e-12). */
+const MIN_CLIP_SECONDS = 0.001;
+const sec = (value: number) => value.toFixed(3);
+
 type LifeScore = { dir: string; music: readonly EdlMusicSegment[]; seconds: number; aiTracksByMood?: AiTracksByMood };
 
 /** Nhạc nền dài đúng timeline, kể cả khi có khoảng trống ở hai đầu. */
@@ -67,20 +71,23 @@ export async function renderLifeScore({ dir, music, seconds, aiTracksByMood }: L
   const filters: string[] = [];
   const clips: string[] = [];
   let cursor = 0;
+  let musicInputs = 0;
   function appendSilence(length: number) {
-    if (length <= 0) return;
+    if (length < MIN_CLIP_SECONDS) return;
     const label = `[gap${clips.length}]`;
-    filters.push(`anullsrc=r=44100:cl=mono:d=${length}${label}`);
+    filters.push(`anullsrc=r=44100:cl=mono:d=${sec(length)}${label}`);
     clips.push(label);
   }
   for (const [index, segment] of plan.entries()) {
-    appendSilence(segment.start - cursor);
-    inputs.push("-stream_loop", "-1", "-i", segment.file);
     const length = segment.end - segment.start;
+    if (length < MIN_CLIP_SECONDS) continue;
+    appendSilence(segment.start - cursor);
+    const input = musicInputs++;
+    inputs.push("-stream_loop", "-1", "-i", segment.file);
     const fade = Math.min(2, length / 3);
     const fadeIn = segment.start === 0 && segment.mood === "tension" ? Math.min(fade, 0.08) : fade;
     const label = `[music${index}]`;
-    filters.push(`[${index}:a]atrim=duration=${length},asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=mono,afade=in:d=${fadeIn},afade=out:st=${length - fade}:d=${fade},${musicVolume(segment)}${label}`);
+    filters.push(`[${input}:a]atrim=duration=${sec(length)},asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=mono,afade=in:d=${sec(fadeIn)},afade=out:st=${sec(length - fade)}:d=${sec(fade)},${musicVolume(segment)}${label}`);
     clips.push(label);
     cursor = segment.end;
   }
