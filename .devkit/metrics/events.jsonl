@@ -50,3 +50,4 @@
 {"at": "2026-12-07T20:49:27Z", "event": "verify-pass", "task": "MUSIC-AI", "agent": "unknown", "model": "", "tier": "large"}
 {"at": "2026-12-07T20:59:09Z", "event": "verify-fail", "task": "VIEW-ENGINE-2", "agent": "unknown", "model": "", "tier": "large", "gate": "review"}
 {"at": "2026-12-07T21:04:59Z", "event": "verify-pass", "task": "VIEW-ENGINE-2", "agent": "unknown", "model": "", "tier": "large"}
+{"at": "2026-12-08T13:32:52Z", "event": "clean-scan-block", "task": "IMAGE-RESTORE-MERGE", "agent": "unknown", "model": ""}

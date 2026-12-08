@@ -1693,13 +1693,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     console.log(`▶ Video #${videoId}: ${s.title} — chương ${c.number}`);
     // Hết quota ảnh đẹp thì chờ 7h sáng (lần chạy 00:17 UTC) thay vì ra video ảnh mờ Pollinations.
     // Video đã vẽ dở (ảnh nằm trong cache) thì cứ chạy: ảnh có sẵn không tốn quota, thiếu ảnh thì drawImage tự báo hết quota.
-    let hasImages = (await readdir(dir).catch(() => [] as string[])).some((f) => /-img-\d+\.jpg$/.test(f));
-    // Cache mất ảnh nhưng release cũ còn → tải về TRƯỚC khi ensureRelease xoá release (không vẽ lại ảnh đã có).
-    if (!hasImages) {
-      const n = await restoreImages(videoId, dir, shortDir);
-      if (n) console.log(`  Lấy lại ${n} ảnh có sẵn từ release — không vẽ lại`);
-      hasImages = n > 0;
-    }
+    const localImages = (await readdir(dir).catch(() => [] as string[])).filter((f) => /-img-\d+\.jpg$/.test(f)).length;
+    // LUÔN bù ảnh còn thiếu từ release (--skip-existing) TRƯỚC khi ensureRelease xoá release: cache Actions có thể cũ hơn
+    // release (job bị cắt giờ không kịp lưu cache), chỉ tin cache thì mất các ảnh vẽ sau lần lưu cache cuối.
+    const totalImages = await restoreImages(videoId, dir, shortDir);
+    if (totalImages > localImages) console.log(`  Lấy lại ${totalImages - localImages} ảnh có sẵn từ release — không vẽ lại`);
+    let hasImages = totalImages > 0 || localImages > 0;
     if (!hasImages && !(await imagesReady())) throw new QuotaExhaustedError("Hết lượt vẽ ảnh (GPT gói Plus) — chờ lượt sau.");
     // Giọng đã trả tiền nằm trên release (saveTts) mà cache mất → tải về trước khi ensureRelease xoá release.
     const restoredTts = await restoreTts(videoId, dir);
