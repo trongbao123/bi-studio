@@ -114,6 +114,7 @@ jobs:
           AI_MUSIC: ${{ vars.AI_MUSIC }}
           # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
           RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
+          KAGGLE_QUEUE_TIMEOUT_MINUTES: ${{ vars.KAGGLE_QUEUE_TIMEOUT_MINUTES }}
           RENDER_FALLBACK: ${{ vars.RENDER_FALLBACK }}
           # Ngân sách dựng video dài chuyện đời (phút) — trống/rác → mặc định 230 (đã gác chắn ở life-budget.ts).
           LIFE_RENDER_BUDGET_MINUTES: ${{ vars.LIFE_RENDER_BUDGET_MINUTES }}
