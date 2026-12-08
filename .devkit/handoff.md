@@ -1,0 +1,32 @@
+# Handoff — VIEW-ENGINE (đợt 1 → 3), cập nhật 8/12/2026
+
+## Đã lên main (origin/main @ aecf496)
+- Đợt 1 VIEW-ENGINE (373ac80): khoá token Codex dùng chung, mỗi video một job render.yml (RENDER_MAX_JOBS, mặc định 3), ngân sách phút chuyện đời, lưu đường cong giữ chân, UI theo dõi. Cổng root-cause đợt 1 KHÔNG ĐẠT (gộp test+code chung commit) — ghi công khai.
+- ANALYST-LEARN: analyst lấy lời đọc khi thiếu EDL (director → ước lượng từ chapters.content), video đã đăng không nguồn → done một lần, Studio giữ nhận định AI cũ. VERIFY xanh toàn bộ.
+- MUSIC-AI: nhạc ACE-Step (Apache 2.0; bỏ MusicGen vì CC-BY-NC cấm thương mại) + Studio /studio/music (duyệt/bỏ duyệt). Sau cờ AI_MUSIC — ĐANG TẮT. VERIFY xanh toàn bộ.
+- VIEW-ENGINE-2: plan-cache.tar lên Release (hết xoá-vẽ lại ảnh + giọng khi mất cache), khoá cache daily render-daily-*, nhịp ảnh v2 (≤15 s tới 2', ≤25 s tới 10', đuôi ≤120 s; 60' +~14 ảnh), dọn ảnh cũ trên Release theo tag Release vs local. LIVE THẬT ĐẠT: run 47911805383 "Lấy lại 8 ảnh có sẵn từ release — không vẽ lại", "Lấy lại 1206 file giọng". VERIFY xanh toàn bộ.
+
+## Cập nhật 8/12 sáng (trước lượt daily 08:17 VN)
+- Kaggle KHÔNG khoá tài khoản — Kaggle QUÁ TẢI: notebook chạy tay trên web báo "Your position in the queue is 365"; kernel thử CPU-only (không GPU, không internet) cũng nằm Queued > 35'. Quota còn 29h33/30h, không có cảnh báo tài khoản. Kéo dài từ 6/12.
+- Đã đặt biến repo `RENDER_FALLBACK=local` (8/12 01:11 UTC): Kaggle không cấp máy (~15' chờ) thì ghép video dài bằng ffmpeg trên máy GitHub thay vì trả video về queued. Comment `pipeline/render-kaggle.ts:38` nói runner 2 vCPU ghép 90' ~400' > timeout, nhưng trước 2/12 video 75–90' (10091/10092/10093) đều ghép trên runner và lên YouTube; repo public dùng runner 4 vCPU. CẦN XEM lượt daily 08:17 8/12 và các job render.yml sau đó: bước ghép có bị cắt 355' không. Bị cắt → xem lại ngân sách thời gian (LIFE_RENDER_BUDGET_MINUTES) cho bước ghép.
+- TTS_HOST=kaggle vẫn để nguyên: live test 7/12 cho thấy Kaggle không có máy thì giọng đọc tự đọc trên runner.
+- Kernel thử `mts-probe-cpu/gpu-mxdyuowh` và notebook tay trên Kaggle: chủ kênh tự Cancel (API xoá trả 404).
+- Muốn bỏ Kaggle hẳn khi nó còn tắc: `gh variable set RENDER_ENGINE --body ""` (luôn ghép trên runner, khỏi chờ 15').
+
+## Việc chủ kênh
+- Kaggle KHÔNG cấp GPU cho tài khoản từ 6/12 (3 kernel ACE-Step nằm queued 15–40', quota còn 1607/108000 s). Kiểm tài khoản Kaggle. Chưa chạy được kernel thật → CHƯA bật AI_MUSIC. Khi Kaggle ổn: chạy `pnpm exec tsx --tsconfig tsconfig.json C:/Users/admin/view-engine-livetest/acestep-live.mts` (trong worktree nhạc hoặc main), nghe file mẫu, rồi `gh variable set AI_MUSIC --body 1`.
+- Merge PR devkit https://github.com/trongbao123/bi-devkit/pull/5 (rca.py bash WSL + review_findings CRLF). Bản cài devkit-global đang đứng ở nhánh fix-rca-windows-bash.
+
+## Hệ quả rollout đã biết
+- Video dở từ trước VIEW-ENGINE-2 (Release có ảnh, chưa có plan-cache.tar: 19, 20, 10, 11, 10003, 10008…) bị vẽ lại MỘT lần (~250 ảnh) — cố ý (không biết ảnh cũ có khớp kế hoạch).
+- 3 video cũ có điểm rơi lớn (10073/10089/10090) làm ở DB cũ, không còn toàn văn → không ra bài học; bài học sẽ đến từ video mới sau 48 h đăng.
+- Khán giả rơi mạnh nhất quanh phút 2 ở 4/4 video đủ mẫu → nhịp v2 nhắm đúng chỗ đó; đo lại bằng Studio › Phân tích.
+
+## Nợ còn mở (minor, có ghi trong review)
+- pipeline/release.ts:269 asset có trên Release mà videos.assets không biết thì không được dọn (nếu thành lỗi thật: ghi danh sách ảnh hợp lệ vào plan-cache.tar).
+- pipeline/music-generate.ts:180 comment nhánh timeout sai (luôn 0 bài, vô hại).
+- src/lib/ai/gemini-video.test.ts:111-112 dòng delete MATON_AGY_BIN lặp sau merge.
+- pipeline/sfx-library.ts:177 cùng lỗi hạn chờ stamp + timeout; pipeline/kaggle.ts:262 404 liên tục chờ tới hết hạn; pipeline/kaggle.ts:284 kiểm DATABASE_URL trong khi db() dùng DB_URL ?? DATABASE_URL.
+- pipeline/reach-sync.ts: lỗi tải báo cáo Reach của 1 ngày làm fail cả lượt kênh.
+- Video bị hoãn claim vẫn cộng run.rendered (chain thừa 1 lượt).
+- Worktree ma-ton-studio-feat-ANALYST-LEARN chưa xoá được (Windows khoá file); các worktree feat-* khác giữ lại (--keep-branch).
