@@ -1,27 +1,37 @@
 import { describe, expect, it, vi } from "vitest";
 import { polishOpening, reviewPrompt, rewriteOpeningPrompt, type Ai } from "./editor";
-import { LIFE_EXEMPLAR, LIFE_OPENING_CHECK, LIFE_OPENING_RULES, LIFE_OPENING_WORDS, LIFE_OPENINGS, LIFE_PACING } from "./life";
+import { lifeChapterPrompt, LIFE_OPENING_CHECK, LIFE_OPENING_RULES, LIFE_OPENING_WORDS, LIFE_PACING, LIFE_SCRIPT_RULES } from "./life";
+import type { Chapter, Series } from "@/db/schema";
 
-// 28/11/2026: video chuyện đời mở "Tôi năm nay năm mươi tám tuổi" mất ~60% người xem trong 1–2 phút đầu (giữ chân 12,8%).
-const AGE_OPENER = /^Tôi năm nay|^Tôi tên/;
-
-describe("mở đầu chuyện đời không kéo AI về kiểu tự giới thiệu", () => {
-  it("không kiểu mở đầu nào bảo mở bằng tuổi", () => {
-    for (const o of LIFE_OPENINGS) expect(o).not.toMatch(/Tôi năm nay/);
+// 8/12/2026 chủ kênh chốt "prompt gọn + giữ 1 luật mở đầu": bộ ~20 luật móc câu làm văn gồng kể cả với Gemini Neon (A/B #10013).
+describe("prompt viết chuyện đời gọn (8/12/2026)", () => {
+  it("giữ đúng MỘT luật mở đầu: 40 giây đầu ở trong cảnh tiêu đề hứa, không lý lịch, không mẹo câu sốc", () => {
+    expect(LIFE_OPENING_RULES).toHaveLength(1);
+    expect(LIFE_OPENING_RULES[0]).toMatch(/cảnh biến cố mà tiêu đề hứa/);
+    expect(LIFE_OPENING_RULES[0]).toMatch(/không mở bằng lý lịch/);
+    expect(LIFE_OPENING_RULES[0]).toMatch(/không mẹo câu thoại sốc/);
   });
 
-  it("đoạn văn mẫu (AI hay chép câu đầu) không mở bằng tuổi", () => {
-    expect(LIFE_EXEMPLAR).not.toMatch(AGE_OPENER);
+  it("không còn luật nhịp từng giây / câu sốc giây 0 / bậc thang tổn thương", () => {
+    const all = [...LIFE_PACING, ...LIFE_SCRIPT_RULES].join("\n");
+    expect(all).not.toMatch(/0–10 giây|10–30 giây|câu THOẠI nguyên văn|Bậc thang tổn thương|700–900 từ/);
+    expect(LIFE_PACING.length).toBeLessThanOrEqual(6);
   });
 
-  it("nhịp 20 giây đầu cấm rõ câu đầu là tuổi/tên", () => {
-    expect(LIFE_PACING[0]).toMatch(/CẤM câu đầu là tuổi/);
-  });
-
-  it("có đúng một lời mời đăng ký giữa truyện, không ở đầu", () => {
+  it("có đúng một lời mời đăng ký, không ở đầu", () => {
     const cta = LIFE_PACING.filter((r) => /đăng ký kênh/.test(r));
     expect(cta).toHaveLength(1);
-    expect(cta[0]).toMatch(/cuối HỒI 2/);
+    expect(cta[0]).toMatch(/cuối phần đầu truyện/);
+  });
+
+  it("prompt viết không ép ngôi 'tôi', không giọng mẫu, không kiểu mở đầu xoay vòng — ngôi kể theo dàn ý", () => {
+    const s = { title: "Kênh", bible: "b", style: "", targetWords: 17000 } as unknown as Series;
+    const ch = { number: 33, title: "T", outline: "Người kể: ngôi thứ ba" } as unknown as Chapter;
+    const p = lifeChapterPrompt(s, ch);
+    expect(p.system).not.toMatch(/Kể NGÔI THỨ NHẤT|GIỌNG MẪU/);
+    expect(p.system).toMatch(/theo dòng "Người kể" của dàn ý/);
+    expect(p.prompt).not.toMatch(/KIỂU MỞ ĐẦU|câu sốc/);
+    expect(p.prompt).toMatch(/mở thẳng vào cảnh biến cố mà tiêu đề hứa/);
   });
 });
 
@@ -35,10 +45,9 @@ describe("biên tập viên AI chấm mở đầu chuyện đời", () => {
     expect(p.prompt).not.toMatch(/bàn tay vàng/);
   });
 
-  it("viết lại chỉ nêu luật chuyện đời bị hỏng", () => {
+  it("viết lại nêu luật chuyện đời bị hỏng", () => {
     const p = rewriteOpeningPrompt(base, "Tôi năm nay năm mươi tám tuổi.", [0], LIFE_OPENING_CHECK);
     expect(p.prompt).toContain(LIFE_OPENING_RULES[0]);
-    expect(p.prompt).not.toContain(LIFE_OPENING_RULES[1]);
   });
 
   it("mở bằng tuổi bị trượt → viết lại phần mở, giữ thân truyện", async () => {
@@ -54,32 +63,11 @@ describe("biên tập viên AI chấm mở đầu chuyện đời", () => {
   });
 });
 
-describe("cấu trúc hook 1/12/2026: câu sốc → thế đặt cược + thoại hiện tại → ở lại cảnh hiện tại", () => {
-  it("biên tập viên chấm 450 từ đầu (không phải 300)", () => {
+describe("biên tập viên chấm đoạn mở", () => {
+  it("chấm 450 từ đầu, không đòi mẹo câu sốc", () => {
     expect(LIFE_OPENING_CHECK.openingWords).toBe(LIFE_OPENING_WORDS);
     expect(LIFE_OPENING_WORDS).toBe(450);
-  });
-
-  it("luật cấm khối tiểu sử và hồi tưởng trước ~từ 350, hồi tưởng đầu ≤ 2 câu, sự việc thứ hai ~phút 2", () => {
-    const rules = LIFE_OPENING_RULES.join("\n");
-    expect(rules).toMatch(/khối tiểu sử/);
-    expect(rules).toMatch(/trước từ ~350/);
-    expect(rules).toMatch(/tối đa 2 câu/);
-    expect(rules).toMatch(/THỨ HAI/);
-    expect(rules).toMatch(/THOẠI Ở THÌ HIỆN TẠI/);
-  });
-
-  it("nhịp dựng: 0–10s / 10–30s / 30s–2 phút, và cứ ~700–900 từ một sự việc mới trong 10 phút đầu", () => {
-    const pacing = LIFE_PACING.join("\n");
-    expect(LIFE_PACING[0]).toMatch(/^0–10 giây/);
-    expect(LIFE_PACING[1]).toMatch(/^10–30 giây/);
-    expect(LIFE_PACING[2]).toMatch(/^30 giây/);
-    expect(pacing).toMatch(/700–900 từ/);
-    expect(pacing).not.toMatch(/cứ khoảng 1\.500 từ phải có một sự việc mới làm tình thế đổi hẳn \(/);
-  });
-
-  it("kiểu mở đầu nào cũng ở lại cảnh hiện tại, không bảo lùi về đầu chuyện", () => {
-    for (const o of LIFE_OPENINGS) expect(o).not.toMatch(/rồi lùi về|quay về …|phải quay về/);
+    expect(LIFE_OPENING_CHECK.editor).toMatch(/KHÔNG đòi mẹo câu sốc/);
   });
 });
 

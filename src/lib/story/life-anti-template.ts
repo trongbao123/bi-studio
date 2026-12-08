@@ -129,7 +129,10 @@ export const LIFE_ANTI_TEMPLATE_RULE = [
   "Mọi mô tả kiểu mở đầu chỉ là HƯỚNG — tự nghĩ câu chữ, hình ảnh, thời điểm riêng của truyện này, không chép cấu trúc câu từ bất kỳ ví dụ nào.",
 ].join("\n");
 
-/** Người kể phải đúng vai chính của tiêu đề (audit: tiêu đề nói về con trai/cha nhưng người kể là người vợ). */
+/**
+ * Ngôi kể: dàn ý chọn theo truyện (8/12/2026 chủ kênh: "để AI chọn") — "tôi" hoặc ngôi thứ ba. Xưng "tôi" thì người kể phải đúng
+ * nhân vật chính tiêu đề nói tới (audit: tiêu đề về con trai/cha nhưng người kể là người vợ).
+ */
 export const LIFE_NARRATOR_ROLE_RULE =
-  "NGƯỜI KỂ (xưng 'tôi') PHẢI chính là nhân vật chính mà tiêu đề nói tới (tiêu đề về người con trai / người cha thì 'tôi' là người con trai / người cha, " +
-  "không phải người vợ hay người ngoài); nếu cốt truyện cần góc nhìn khác thì đổi tiêu đề cho khớp, không để tiêu đề và người kể lệch vai.";
+  "NGƯỜI KỂ: chọn ngôi hợp truyện này — xưng 'tôi' (tâm sự, day dứt) hoặc ngôi thứ ba (kể về 'bà Năm', 'ông Tư'… khi cần nhìn nhiều phía). " +
+  "Xưng 'tôi' thì 'tôi' PHẢI chính là nhân vật chính tiêu đề nói tới, không phải người vợ hay người ngoài; không để tiêu đề và người kể lệch vai.";
