@@ -145,6 +145,31 @@ describe("renderJobsToStart (VIEW-ENGINE AC-5, case 23) — trần 3 job tính t
   });
 });
 
+describe("renderJobsToStart — mỗi kênh chỉ dựng 1 video cùng lúc, tuần tự", () => {
+  const queue = [
+    { id: 1, channel: "chuyen-doi" },
+    { id: 2, channel: "chuyen-doi" },
+    { id: 3, channel: "main" },
+    { id: 4, channel: "main" },
+  ];
+
+  it("mỗi kênh chỉ lấy video đầu hàng của kênh đó", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 0 })).toEqual([1, 3]);
+  });
+
+  it("kênh đang có video dựng thì không đẩy thêm video nào của kênh đó", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 1, busyChannels: new Set(["chuyen-doi"]) })).toEqual([3]);
+    expect(renderJobsToStart({ queue, inFlight: 2, busyChannels: new Set(["chuyen-doi", "main"]) })).toEqual([]);
+  });
+
+  it("rollback RENDER_MAX_JOBS=0 vẫn dựng tại chỗ từng video theo thứ tự (job daily tuần tự sẵn)", async () => {
+    const { renderJobsToStart } = await import("./render-dispatch");
+    expect(renderJobsToStart({ queue, inFlight: 0, maxJobs: 0 })).toEqual([1, 2, 3, 4]);
+  });
+});
+
 describe("RENDER_MAX_JOBS (rollback trong brief §7)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
