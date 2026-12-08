@@ -106,11 +106,8 @@ export default function FlowCanvas(props: CanvasProps) {
   );
 }
 
-function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCount, orientation, onPick }: CanvasProps) {
-  const [nodes, setNodes, onNodesChange] = useNodesState(buildNodes(cards, subs, layout, subLayout, selected, orientation));
-  const edges = useMemo(() => buildEdges(cards, subs, selected), [cards, subs, selected]);
-  const { setCenter, getNode, getNodes, getZoom, fitView } = useReactFlow();
-  const [, startTransition] = useTransition();
+/** Đẩy dữ liệu mới từ server vào node (giữ vị trí) và ẩn thẻ bỏ qua / chip của thẻ không được chọn. */
+function useSyncNodeData(cards: Record<CardId, CardView>, subs: SubView[], selected: CardId, setNodes: ReturnType<typeof useNodesState>[1]) {
   // useNodesState chỉ lấy giá trị đầu — dữ liệu mới từ server (render lại, đã đăng, polling) phải đẩy vào node, giữ nguyên vị trí.
   useEffect(() => {
     setNodes((ns) =>
@@ -129,6 +126,31 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
       return n.hidden === hidden ? n : { ...n, hidden };
     }));
   }, [cards, subs, selected, setNodes]);
+}
+
+/** Ôm cả cây vào khung; nếu thế thì thẻ quá nhỏ để đọc (< READABLE_ZOOM) → phóng vào thẻ đang chọn. Tự chạy khi đổi cỡ cửa sổ; trả hàm fit cho lúc mở canvas / đóng-mở bảng. */
+function useReadableFit(selected: CardId) {
+  const { setCenter, getNode, getZoom, fitView } = useReactFlow();
+  const fit = useCallback(() => {
+    void Promise.resolve(fitView(FIT)).then(() => {
+      if (getZoom() >= READABLE_ZOOM) return;
+      const n = getNode(selected);
+      if (n) void setCenter(n.position.x + CARD_WIDTH / 2, n.position.y + (n.measured?.height ?? CARD_HEIGHT) / 2, { zoom: OPEN_ZOOM });
+    });
+  }, [fitView, getZoom, getNode, setCenter, selected]);
+  useEffect(() => {
+    addEventListener("resize", fit);
+    return () => removeEventListener("resize", fit);
+  }, [fit]);
+  return fit;
+}
+
+function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCount, orientation, onPick }: CanvasProps) {
+  const [nodes, setNodes, onNodesChange] = useNodesState(buildNodes(cards, subs, layout, subLayout, selected, orientation));
+  const edges = useMemo(() => buildEdges(cards, subs, selected), [cards, subs, selected]);
+  const { setCenter, getNode, getNodes, getZoom, fitView } = useReactFlow();
+  const [, startTransition] = useTransition();
+  useSyncNodeData(cards, subs, selected, setNodes);
 
   // Chọn thẻ: camera trượt mượt tới thẻ, giữ zoom hiện tại nhưng không nhỏ hơn FOCUS_MIN_ZOOM.
   const lastFocusAt = useRef(0);
@@ -152,11 +174,7 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
     else focusOn(selected);
   }, [selected, setNodes, focusOn]);
 
-  useEffect(() => {
-    const onResize = () => fitAll();
-    addEventListener("resize", onResize);
-    return () => removeEventListener("resize", onResize);
-  }, [fitAll]);
+  const fitReadable = useReadableFit(selected);
 
   // Đóng/mở bảng chi tiết đổi bề rộng canvas → ôm lại cả cây sau khi layout xong.
   const firstPanel = useRef(true);
@@ -165,7 +183,7 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
     const t = setTimeout(() => {
       // Bảng vừa mở do chọn thẻ → canh lại theo thẻ đó thay vì ôm cả cây.
       if (Date.now() - lastFocusAt.current < FOCUS_RECENT_MS) focusOn(selected);
-      else fitAll(CAMERA_MS);
+      else fitReadable();
     }, 60);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ chạy khi bảng đóng/mở, không phải mỗi lần đổi thẻ chọn
@@ -208,13 +226,7 @@ function Canvas({ cards, subs, layout, subLayout, selected, panelOpen, resetCoun
         onPick(id);
         focusOn(id);
       }}
-      onInit={(inst) => {
-        void Promise.resolve(inst.fitView(FIT)).then(() => {
-          if (inst.getZoom() >= READABLE_ZOOM) return;
-          const n = inst.getNode(selected);
-          if (n) void inst.setCenter(n.position.x + CARD_WIDTH / 2, n.position.y + (n.measured?.height ?? CARD_HEIGHT) / 2, { zoom: OPEN_ZOOM });
-        });
-      }}
+      onInit={fitReadable}
       nodesConnectable={false}
       minZoom={0.3}
       maxZoom={1.5}

@@ -1,8 +1,8 @@
 import "./workflow.css";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
-import { CrewWorkflow } from "../crew/crew-workflow";
 import { StaffDirectory } from "./staff-directory";
 import { connection } from "next/server";
 import { eq } from "drizzle-orm";
@@ -25,8 +25,8 @@ const THRESHOLD_FIELDS = [
   { key: "revise", label: "Sửa lại" },
 ] as const;
 
+// Sơ đồ chạy của từng video nằm ở /videos/[id] (cùng FlowStudio) — trang này chỉ còn phần cấu hình.
 const TABS = [
-  { id: "run", label: "Sơ đồ chạy" },
   { id: "staff", label: "Nhân sự AI" },
   { id: "rules", label: "Quy tắc duyệt" },
 ] as const;
@@ -39,12 +39,12 @@ const POLICY_OPTIONS = [
 ] as const;
 
 type Params = Awaited<PageProps<"/studio/workflow">["searchParams"]>;
-const pickTab = (tab: Params["tab"]): TabId => TABS.find(({ id }) => id === tab)?.id ?? "run";
+const pickTab = (tab: Params["tab"]): TabId => TABS.find(({ id }) => id === tab)?.id ?? "staff";
 const text = (value: Params[string]) => (typeof value === "string" ? value : undefined);
 
 function tabHref(tab: TabId, params: Params) {
   const query = new URLSearchParams();
-  if (tab !== "run") query.set("tab", tab);
+  if (tab !== "staff") query.set("tab", tab);
   const video = text(params.video);
   if (video) query.set("video", video);
   const search = query.toString();
@@ -61,25 +61,22 @@ export default function WorkflowPage({ searchParams }: PageProps<"/studio/workfl
 
 async function WorkflowBody({ searchParams }: Pick<PageProps<"/studio/workflow">, "searchParams">) {
   const params = await searchParams;
+  // Link cũ "Sơ đồ chạy" (?video=… hoặc tab=run) → trang chi tiết video, nơi duy nhất xem/điều khiển một video.
+  const video = parseStudioTaskId(params.video);
+  if (params.tab === "run" || (!params.tab && video)) redirect(video ? `/videos/${video}` : "/videos");
   const tab = pickTab(params.tab);
   return <>
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
-        <p className="text-sm text-muted">Video chạy qua đoàn phim AI thế nào, ai làm gì, khi nào được đăng.</p></div>
+        <p className="text-sm text-muted">Ai trong đoàn phim AI làm gì, dùng model nào, khi nào video được đăng.</p></div>
       <nav aria-label="Phần quy trình" className="workflow-tabs">
         {TABS.map(({ id, label }) => <Link key={id} href={tabHref(id, params)} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
       </nav>
     </header>
-    {tab === "run" && <WorkflowGraph params={params} />}
-    {tab !== "run" && <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình…</p>}><WorkflowConfiguration tab={tab} params={params} /></Suspense>}
+    {<Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình…</p>}><WorkflowConfiguration tab={tab} params={params} /></Suspense>}
   </>;
 }
 
-function WorkflowGraph({ params }: { params: Params }) {
-  const videoId = parseStudioTaskId(params.video);
-  if (params.video !== undefined && videoId === undefined) return <p role="status">Mã bản dựng không hợp lệ.</p>;
-  return <Suspense fallback={<p role="status">Đang tải sơ đồ chạy…</p>}><CrewWorkflow videoId={videoId} pathname="/studio/workflow" search={text(params.q)} /></Suspense>;
-}
 
 async function WorkflowConfiguration({ tab, params }: { tab: Exclude<TabId, "run">; params: Params }) {
   await connection();
