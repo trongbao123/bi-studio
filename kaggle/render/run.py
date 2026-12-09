@@ -52,6 +52,47 @@ def die(mark: str, message: str, code: int) -> None:
     sys.exit(code)
 
 
+# ───────────────────────── Tông màu EDL (grade) ─────────────────────────
+# Ánh xạ từ pipeline/scene-grade.ts (GRADE_FILTERS) sang phép toán tensor; xấp xỉ, không bit-exact.
+# mixer = ma trận 3×3 của colorchannelmixer (hàng R,G,B); contrast/brightness/saturation = eq; balance = rs/gs/bs của colorbalance (chỉ bóng tối).
+GRADES = {
+    "sepia_warm": {"mixer": [[.393, .769, .189], [.349, .686, .168], [.272, .534, .131]], "contrast": 1.08, "brightness": -0.03},
+    "sepia_cold": {"mixer": [[.393, .669, .289], [.349, .586, .268], [.372, .434, .231]], "contrast": 1.05, "brightness": -0.02, "saturation": 0.9},
+    "night": {"contrast": 1.1, "brightness": -0.12, "saturation": 0.75, "balance": [-0.05, 0.02, 0.08]},
+    "fire": {"contrast": 1.1, "brightness": 0.0, "saturation": 1.15, "balance": [0.12, 0.02, -0.08]},
+}
+# colorbalance (vf_colorbalance.c): trọng số vùng bóng = clip((1/3 − l)·4 + 0,5)·0,7 với l = (max+min)/2 của RGB.
+LUMA_CODE_MIN, LUMA_CODE_SPAN = 16.0, 219.0
+BALANCE_SHADOW_PIVOT, BALANCE_SLOPE, BALANCE_SCALE = 0.333, 4.0, 0.7
+
+
+def apply_grade(rgb, grade: Optional[str], torch):
+    """RGB 0..1 (N,3,H,W) → RGB đã đổi tông theo preset `grade`; grade lạ/None/neutral → trả nguyên."""
+    spec = GRADES.get(grade or "")
+    if not spec:
+        return rgb
+    if "mixer" in spec:
+        m = torch.tensor(spec["mixer"], dtype=rgb.dtype, device=rgb.device)
+        rgb = torch.einsum("ij,njhw->nihw", m, rgb).clamp(0, 1)
+    if "contrast" in spec or "brightness" in spec:
+        luma = (0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2]).unsqueeze(1)
+        # ffmpeg eq chạy trên mã Y dải hẹp (16..235), không phải luma 0..1: đổi sang mã → áp contrast/brightness → đổi lại.
+        code = (LUMA_CODE_MIN + LUMA_CODE_SPAN * luma) / 255
+        code = (code - 0.5) * spec.get("contrast", 1.0) + 0.5 + spec.get("brightness", 0.0)
+        new_luma = ((code * 255 - LUMA_CODE_MIN) / LUMA_CODE_SPAN).clamp(0, 1)
+        sat = spec.get("saturation", 1.0)
+        rgb = (new_luma + (rgb - luma) * sat).clamp(0, 1)
+    elif "saturation" in spec:
+        luma = (0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2]).unsqueeze(1)
+        rgb = (luma + (rgb - luma) * spec["saturation"]).clamp(0, 1)
+    if "balance" in spec:
+        light = (rgb.amax(dim=1, keepdim=True) + rgb.amin(dim=1, keepdim=True)) / 2
+        weight = ((BALANCE_SHADOW_PIVOT - light) * BALANCE_SLOPE + 0.5).clamp(0, 1) * BALANCE_SCALE
+        shift = torch.tensor(spec["balance"], dtype=rgb.dtype, device=rgb.device).view(1, 3, 1, 1)
+        rgb = (rgb + shift * weight).clamp(0, 1)
+    return rgb
+
+
 # ───────────────────────── Dựng khung bằng torch ─────────────────────────
 
 
@@ -89,7 +130,7 @@ class Renderer:
     def _source(self, shot: dict):
         """Ảnh → crop logo → crop khung máy ảo → phóng phủ kín khung 2× → cắt (iw-ow)/2, (ih-oh)*0.3 → làm nét (unsharp 5×5 trên luma)."""
         torch, F = self.torch, self.torch.nn.functional
-        key = (shot["image"], json.dumps(shot["frame"]))
+        key = (shot["image"], json.dumps(shot["frame"]), shot.get("grade"))
         if key in self.sources:
             self.sources.move_to_end(key)
             return self.sources[key]
@@ -112,6 +153,8 @@ class Renderer:
             luma = (0.299 * img[:, 0] + 0.587 * img[:, 1] + 0.114 * img[:, 2]).unsqueeze(1)
             delta = luma - F.avg_pool2d(luma, 5, stride=1, padding=2, count_include_pad=False)
             img = (img + delta).clamp_(0, 1)
+        # Grade EDL áp lên ảnh nguồn của TỪNG cảnh (sau làm nét, như CPU: grade nằm trong file cảnh) → crossfade trộn hai cảnh đã đổi màu riêng.
+        img = apply_grade(img, shot.get("grade"), torch)
         self.sources[key] = img.contiguous()
         while len(self.sources) > SOURCE_CACHE:
             self.sources.popitem(last=False)

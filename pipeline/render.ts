@@ -882,7 +882,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   // EDL đổi (vòng sửa, Film Editor chạy lại) phải đổi tên file dựng, không `once()` sẽ dùng lại clip CPU cũ (máy quay/chuyển cảnh của EDL trước) — xem `edlCacheTag`.
   const vtag = `${opts.frames ? `-f${opts.shotSeconds ?? SHOT_SECONDS}` : ""}${edlCacheTag(opts.edl)}`;
   const GROUP = GROUP_SIZE;
-  const kaggleGate = { engine: shots.some(({ grade }) => grade) ? "local" as const : renderEngine(), parallax: PARALLAX_ENABLED, hasClips: Boolean(opts.clips?.size), seconds: narration.seconds, hook: Boolean(opts.hook), progressBar: Boolean(opts.progressBar) };
+  const kaggleGate = { engine: renderEngine(), parallax: PARALLAX_ENABLED, hasClips: Boolean(opts.clips?.size), seconds: narration.seconds, hook: Boolean(opts.hook), progressBar: Boolean(opts.progressBar) };
   if (shouldRenderOnKaggle(kaggleGate)) {
     try {
       return await buildOnKaggle({ opts, q, shots, draw });

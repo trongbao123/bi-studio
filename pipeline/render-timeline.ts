@@ -143,6 +143,8 @@ export type TimelineShot = {
   zoom: number;
   /** Kiểu hoà cảnh của phần `fadeInFrames` nói trên (`PlannedShot.fx`) — `dip_black` kernel/ffmpeg CPU qua đen thay crossfade thẳng. */
   transition: ShotFx;
+  /** Tông màu EDL của cảnh (`PlannedShot.grade`, khác "neutral") — kernel áp lên ảnh nguồn của cảnh TRƯỚC khi crossfade (CPU: grade nằm trong file cảnh). Không có field = không đổi màu. */
+  grade?: NonNullable<EdlShot["grade"]>;
 };
 
 export type Timeline = { shots: TimelineShot[]; totalFrames: number };
@@ -167,6 +169,7 @@ export function buildTimeline(shots: PlannedShot[], fps = FPS): Timeline {
       fadeInFrames: fadeIn(j),
       zoom: sh.zoom,
       transition: sh.fx,
+      ...(sh.grade ? { grade: sh.grade } : {}),
     })),
   };
 }

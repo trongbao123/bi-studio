@@ -119,6 +119,29 @@ describe("buildRenderManifest", () => {
     expect(m.timeline.shots[0].zoom).toBeCloseTo(0.08);
   });
 
+  it("grade EDL → timeline.shots[].grade (mọi shot của ảnh); neutral/không EDL → không có field", () => {
+    const scenes = [{ start: 0, end: 16 }, { start: 16, end: 32 }];
+    const directorShots: DirectorShot[] = scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
+    const edl = defaultEdl(directorShots, "chuyen-doi");
+    edl.shots[0] = { ...edl.shots[0], grade: "night" };
+    edl.shots[1] = { ...edl.shots[1], grade: "neutral" };
+    const m = buildRenderManifest({ ...base, timeline: buildTimeline(planLongShots({ scenes, actions: [false, false], shotSeconds: 8, edl })) });
+    expect(m.timeline.shots.map((sh) => sh.grade)).toEqual(["night", "night", undefined, undefined]);
+    expect("grade" in m.timeline.shots[2]).toBe(false);
+  });
+
+  it("chuyển cảnh cắt (fade=0) → fadeInFrames 0, các cảnh nối khít không mất khung", () => {
+    const scenes = [{ start: 0, end: 8 }, { start: 8, end: 16 }];
+    const directorShots: DirectorShot[] = scenes.map((sc, i) => ({ id: shotIdOf(i), start: sc.start, end: sc.end }));
+    const edl = defaultEdl(directorShots, "chuyen-doi");
+    edl.shots[1] = { ...edl.shots[1], transitionIn: { type: "cut", seconds: 0 } };
+    const m = buildRenderManifest({ ...base, timeline: buildTimeline(planLongShots({ scenes, actions: [false, false], shotSeconds: 8, edl })) });
+    const [a, b] = m.timeline.shots;
+    expect(b.fadeInFrames).toBe(0);
+    expect(a.frames).toBe(b.startFrame - a.startFrame);
+    expect(b.startFrame + b.frames).toBe(m.timeline.totalFrames);
+  });
+
   // Fix round 1 (review 9d90709): EDL mặc định ("Film Editor lỗi/không chạy") phải ra manifest GIỐNG HỆT
   // manifest không-EDL — nếu không, mọi video chuyện đời bị đứng hình khi runFilmEditor lùi về defaultEdl.
   it("EDL mặc định ('chuyen-doi') → manifest y hệt manifest không EDL", () => {
