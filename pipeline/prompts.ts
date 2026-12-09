@@ -7,7 +7,7 @@ import { HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules
 import {
   isLifeStory, LIFE_ART_STYLE, LIFE_LOOK_RULE, LIFE_META_SYSTEM, LIFE_SCENES_SYSTEM, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE,
 } from "@/lib/story/life";
-import { LIFE_THUMB_PROMPT_A, LIFE_THUMB_PROMPT_B, LIFE_THUMB_PROMPT_C } from "@/lib/story/life-thumb";
+import { fixMetaThumbNumbers, LIFE_THUMB_CAST_FIELD, LIFE_THUMB_CAST_RULE, LIFE_THUMB_PROMPT_A, LIFE_THUMB_PROMPT_B, LIFE_THUMB_PROMPT_C, thumbNumbersOk, type LifeThumbFacts } from "@/lib/story/life-thumb";
 
 // Phong cách donghua 3D (hoạt hình tiên hiệp 3D Trung Quốc) — kiểu khán giả kênh tu tiên quen mắt.
 const ART_STYLE =
@@ -27,13 +27,16 @@ export const metaSchema = z.object({
 });
 
 /** Chuyện đời: cùng các trường nhưng luật tiêu đề / chữ thumbnail / ảnh thumbnail theo kênh trung niên. */
-export const lifeMetaSchema = metaSchema.extend({
+export const lifeMetaSchema = metaSchema.omit({ thumbnailText: true, thumbnailPrompt: true, characterLook: true }).extend({
   title: z.string().describe(`Tiêu đề YouTube: giữ gần nguyên tiêu đề truyện nếu đã đúng khuôn, chỉ sửa cho hút hơn; ${LIFE_TITLE_RULE}`),
   titleAlternatives: z.array(z.string()).describe(`ĐÚNG 2 phương án tiêu đề khác (tiêu đề truyện là phương án 1): đổi góc tò mò và đuôi cảm xúc, cùng khuôn, TRUNG THÀNH với dàn ý — chỉ dùng chi tiết có trong truyện, không bịa; ${LIFE_TITLE_RULE}`),
   tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU như người xem gõ tìm (vd 'chuyện đời', 'truyện audio cảm động', 'câu chuyện gia đình'); ít nhất 5 tag lấy nguyên văn từ danh sách từ khóa vidIQ nếu có; tổng 300–480 ký tự; không trùng"),
   shortTitle: z.string().describe(`Tiêu đề Short ≤ 60 ký tự, có #shorts; ${LIFE_TITLE_RULE}`),
   shortScript: z.string().describe("Lời đọc Short 30–50 giây (70–110 từ) — cũng là đoạn mở đầu 0–40 giây của video dài: câu đầu (dưới 20 từ) là biến cố đau nhất, KHÔNG mở bằng tuổi/tên/quê/nghề ('Tôi năm nay … tuổi'), kể tình huống hấp dẫn nhất, dừng ngay trước sự thật, câu cuối mời nghe trọn câu chuyện trên kênh"),
-  thumbnailText: z.string().describe(`Chữ trên thumbnail: ${LIFE_THUMB_TEXT_RULE}`),
+  thumbnailCast: z.string().describe(LIFE_THUMB_CAST_FIELD),
+  thumbnailText: z.string().describe(`Chữ trên thumbnail phương án B: ${LIFE_THUMB_TEXT_RULE}`),
+  thumbnailTextConfront: z.string().describe(`Chữ thumbnail phương án A (khác chữ B, mặt khác của chuyện): ${LIFE_THUMB_TEXT_RULE}`),
+  thumbnailTextReversal: z.string().describe(`Chữ thumbnail phương án C (khác chữ A và B, mặt khác của chuyện): ${LIFE_THUMB_TEXT_RULE}`),
   thumbnailPrompt: z.string().describe(LIFE_THUMB_PROMPT_B),
   thumbnailPromptConfront: z.string().describe(LIFE_THUMB_PROMPT_A),
   thumbnailPromptReversal: z.string().describe(LIFE_THUMB_PROMPT_C),
@@ -52,7 +55,7 @@ export function metaRequest(s: Series, c: Chapter, seo?: string | null, trends?:
   if (isLifeStory(s)) {
     return {
       system: LIFE_META_SYSTEM,
-      prompt: `Kênh: ${s.title}\nĐây là MỘT câu chuyện độc lập (không phải chương của bộ dài — mô tả không nhắc "chương"; câu đầu mô tả chứa tiêu đề truyện).\n\nTruyện: ${c.title}\nDàn ý (nguồn sự thật cho các phương án tiêu đề — không thêm chi tiết ngoài dàn ý và truyện):\n${c.outline}\n\nNội dung:\n${c.content}${keywords}${trendNote}`,
+      prompt: `Kênh: ${s.title}\nĐây là MỘT câu chuyện độc lập (không phải chương của bộ dài — mô tả không nhắc "chương"; câu đầu mô tả chứa tiêu đề truyện).\n\nTruyện: ${c.title}\nDàn ý (nguồn sự thật cho các phương án tiêu đề — không thêm chi tiết ngoài dàn ý và truyện):\n${c.outline}\n\nNội dung:\n${c.content}${keywords}${trendNote}\n\n${LIFE_THUMB_CAST_RULE}`,
     };
   }
   return {
@@ -64,15 +67,26 @@ export function metaRequest(s: Series, c: Chapter, seo?: string | null, trends?:
 export async function videoMeta(s: Series, c: Chapter, seo?: string | null, trends?: SeoTrendHints | null) {
   const request = metaRequest(s, c, seo, trends);
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
-  return textProvider().generateJson({
-    ...request,
-    system: withCrewLessons({ text: request.system, lessons }),
-    schema: isLifeStory(s) ? lifeMetaSchema : metaSchema,
-    temperature: 0.8,
-    // Tiêu đề/mô tả quyết định lượt bấm → dùng model tốt (Gemini: danh sách quality, không phải flash-lite).
-    tier: "quality",
-    task: "meta",
-  });
+  const life = isLifeStory(s);
+  const generate = (prompt: string) =>
+    textProvider().generateJson({
+      ...request,
+      prompt,
+      system: withCrewLessons({ text: request.system, lessons }),
+      schema: life ? lifeMetaSchema : metaSchema,
+      temperature: 0.8,
+      // Tiêu đề/mô tả quyết định lượt bấm → dùng model tốt (Gemini: danh sách quality, không phải flash-lite).
+      tier: "quality",
+      task: "meta",
+    });
+  let m = await generate(request.prompt);
+  if (!life) return m;
+  // Chữ thumbnail chuyện đời có con số không có ở tiêu đề/dàn ý (#10013: "21 NĂM" trong khi truyện 28 năm) → sinh lại 1 lần, vẫn sai thì thay bằng số của tiêu đề.
+  const facts = (title: string): LifeThumbFacts => ({ title, chapterTitle: c.title, outline: c.outline });
+  if (!thumbNumbersOk(m, facts(m.title))) {
+    m = await generate(`${request.prompt}\n\nLƯU Ý: lần trước chữ thumbnail có con số không khớp tiêu đề/dàn ý. Chỉ dùng con số CÓ trong tiêu đề hoặc dàn ý, hoặc không dùng số.`);
+  }
+  return fixMetaThumbNumbers(m, facts(m.title));
 }
 
 export function scenesRequest(characterLook: string, scenes: string[], life = false) {

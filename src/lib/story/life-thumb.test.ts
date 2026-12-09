@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clampLifeThumbText, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_STYLE, lifeThumbPrompts, thumbRepeatsTitle } from "./life-thumb";
+import {
+  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbRequest, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
+} from "./life-thumb";
 import { THUMB_IDS } from "../../../pipeline/thumb-plan";
 
 describe("chữ thumbnail ≤ 4 từ, ≤ 16 ký tự", () => {
@@ -28,17 +30,61 @@ describe("chữ thumbnail không lặp ý tiêu đề", () => {
 
 describe("3 phương án khung hình", () => {
   it("a đối đầu cả hai người, b cận mặt cầm đồ vật, c mặt kẻ sai sững sờ không lộ", () => {
-    expect(LIFE_THUMB_STYLE.a).toMatch(/BOTH clearly visible/);
-    expect(LIFE_THUMB_STYLE.a).toMatch(/pointing/);
+    expect(LIFE_THUMB_STYLE.a).toMatch(/turning-point/);
     expect(LIFE_THUMB_STYLE.b).toMatch(/50%/);
     expect(LIFE_THUMB_STYLE.b).toMatch(/key object/);
-    expect(LIFE_THUMB_STYLE.c).toMatch(/wrongdoer/);
-    expect(LIFE_THUMB_STYLE.c).toMatch(/NO reveal/);
+    expect(LIFE_THUMB_STYLE.c).toMatch(/TWO main characters/);
     expect(Object.keys(LIFE_THUMB_STYLE).sort()).toEqual([...THUMB_IDS]);
   });
 
   it("prompt theo phương án; thiếu thì dùng prompt chính", () => {
     expect(lifeThumbPrompts({ thumbnailPrompt: "B", thumbnailPromptConfront: "A", thumbnailPromptReversal: "C" })).toEqual({ a: "A", b: "B", c: "C" });
     expect(lifeThumbPrompts({ thumbnailPrompt: "B" })).toEqual({ a: "B", b: "B", c: "B" });
+  });
+});
+
+describe("con số trên thumbnail phải khớp tiêu đề/dàn ý", () => {
+  const facts = { title: "Con Bị Bỏ Ở Bến Đò, 28 Năm Sau Tôi Đi Tìm Mẹ Ruột", chapterTitle: "Mẹ Nuôi Nhặt Đứa Bé 28 Năm Trước", outline: "Bà Năm 70 tuổi bán bánh lá dừa" };
+  it("số có trong tiêu đề/dàn ý → hợp lệ", () => {
+    expect(unknownThumbNumbers("MẸ GIẤU 28 NĂM", facts)).toEqual([]);
+    expect(unknownThumbNumbers("BÀ 70 TUỔI", facts)).toEqual([]);
+  });
+  it("số lạ (21) → bị phát hiện", () => expect(unknownThumbNumbers("MẸ GIẤU 21 NĂM", facts)).toEqual(["21"]));
+  it("sửa số lạ bằng số của tiêu đề video", () => expect(fixThumbNumbers("MẸ GIẤU 21 NĂM", facts)).toBe("MẸ GIẤU 28 NĂM"));
+  it("không có số nào để thay thì bỏ số", () => {
+    expect(fixThumbNumbers("MẸ GIẤU 21 NĂM", { title: "Tiêu đề", chapterTitle: "Chương", outline: "" })).toBe("MẸ GIẤU NĂM");
+  });
+  it("chữ không số hoặc số đúng giữ nguyên", () => expect(fixThumbNumbers("MẸ GIẤU 28 NĂM", facts)).toBe("MẸ GIẤU 28 NĂM"));
+  it("kiểm tra cả 3 chữ; sửa cả 3 chữ", () => {
+    const m = { thumbnailText: "MẸ GIẤU 21 NĂM", thumbnailTextConfront: "HỘP BÁNH QUY", thumbnailTextReversal: "SAU 99 NĂM" };
+    expect(thumbNumbersOk(m, facts)).toBe(false);
+    const fixed = fixMetaThumbNumbers(m, facts);
+    expect(thumbNumbersOk(fixed, facts)).toBe(true);
+    expect(fixed).toEqual({ thumbnailText: "MẸ GIẤU 28 NĂM", thumbnailTextConfront: "HỘP BÁNH QUY", thumbnailTextReversal: "SAU 28 NĂM" });
+  });
+});
+
+describe("chữ thumbnail từng phương án", () => {
+  it("thiếu chữ riêng thì dùng chữ chính; có thì ép luật", () => {
+    expect(lifeThumbTexts({ thumbnailText: "Mẹ bán nhà" })).toEqual({ a: "MẸ BÁN NHÀ", b: "MẸ BÁN NHÀ", c: "MẸ BÁN NHÀ" });
+    expect(lifeThumbTexts({ thumbnailText: "b", thumbnailTextConfront: "con dâu đuổi mẹ chồng ra khỏi nhà", thumbnailTextReversal: "c" })).toEqual({ a: "CON DÂU ĐUỔI MẸ", b: "B", c: "C" });
+  });
+});
+
+describe("prompt lifethumbs", () => {
+  const req = lifeThumbRequest({ channel: "Kênh", videoTitle: "Tiêu đề 28 năm", chapterTitle: "Truyện", outline: "Bà Năm bán bánh; Bình thợ điện", summary: "tóm tắt", content: "nội dung", characterLook: "man, 28, electrician", textRule: "RULE" });
+  it("có luật danh sách nhân vật, cấm thêm người mới, nêu rõ A/B/C", () => {
+    expect(req.prompt).toMatch(/CHỈ được dùng nhân vật trong danh sách/);
+    expect(req.prompt).toMatch(/CẤM thêm nhân vật mới/);
+    expect(req.prompt).toMatch(/A = khoảnh khắc biến cố chính/);
+    expect(req.prompt).toMatch(/C = hai nhân vật chính/);
+  });
+  it("đưa dàn ý và ngoại hình nhân vật chính vào prompt", () => {
+    expect(req.prompt).toContain("Bà Năm bán bánh");
+    expect(req.prompt).toContain("man, 28, electrician");
+  });
+  it("khung hình C là hai nhân vật chính, A là biến cố chính", () => {
+    expect(LIFE_THUMB_STYLE.c).toMatch(/TWO main characters/);
+    expect(LIFE_THUMB_STYLE.a).toMatch(/turning-point/);
   });
 });

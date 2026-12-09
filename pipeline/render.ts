@@ -1,6 +1,7 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
 import { exportPeakGuard } from "./audio-limits";
 import { parseRemasterArg } from "./remaster-arg";
+import { parseLifeThumbsArg } from "./life-rethumb-arg";
 import { z } from "zod";
 import { directLifeOpening, measuredHookSeconds, openingVariantScripts } from "./life-dialogue-hook";
 import { directionForStory, directorCacheName, legacyDirectorPrefix, legacyHookHash, remapDirection, storyForHookHash, type CachedDirection } from "@/lib/story/life-director-cache";
@@ -26,7 +27,7 @@ import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
-import { clampLifeThumbText, LIFE_THUMB_STYLE, lifeThumbPrompts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
+import { clampLifeThumbText, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
 import { blastFilter, blastPaletteFor, type BlastLayout, type BlastPalette } from "./thumb-blast";
@@ -1490,17 +1491,23 @@ export async function thumbnail(dir: string, prompt: string, text: string, varia
 const LIFE_THUMB_SEED = 55;
 const THUMB_SEED_STEP = 101;
 
-type LifeThumbnailsInput = { dir: string; m: Awaited<ReturnType<typeof videoMeta>>; number: number; title: string; log: (t: string) => void };
+export type LifeThumbnailsInput = {
+  dir: string;
+  m: Pick<Awaited<ReturnType<typeof videoMeta>>, "thumbnailText" | "thumbnailPrompt" | "characterLook"> & { thumbnailPromptConfront?: string; thumbnailPromptReversal?: string; thumbnailTextConfront?: string; thumbnailTextReversal?: string };
+  number: number;
+  title: string;
+  log: (t: string) => void;
+};
 
-async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string }[]> {
-  const text = clampLifeThumbText(o.m.thumbnailText);
-  if (thumbRepeatsTitle(text, o.title)) o.log(`Chữ thumbnail "${text}" lặp ý tiêu đề — nên đổi sang mặt khác của chuyện`);
+export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string }[]> {
+  const texts = lifeThumbTexts(o.m);
+  for (const id of THUMB_IDS) if (thumbRepeatsTitle(texts[id], o.title)) o.log(`Chữ thumbnail ${id.toUpperCase()} "${texts[id]}" lặp ý tiêu đề — nên đổi sang mặt khác của chuyện`);
   const prompts = lifeThumbPrompts(o.m as Parameters<typeof lifeThumbPrompts>[0]);
   const palette = blastPaletteFor(o.number);
   const out: { id: ThumbId; file: string }[] = [];
   for (const [i, id] of THUMB_IDS.entries()) {
     try {
-      const file = await thumbnail(o.dir, `${prompts[id]}, ${LIFE_THUMB_STYLE[id]}, ${o.m.characterLook}`, text, { name: thumbFile(id).replace(/\.jpg$/, ""), seed: LIFE_THUMB_SEED + i * THUMB_SEED_STEP, layout: THUMB_LAYOUT[id], palette });
+      const file = await thumbnail(o.dir, `${prompts[id]}, ${LIFE_THUMB_STYLE[id]}, ${o.m.characterLook}`, texts[id], { name: thumbFile(id).replace(/\.jpg$/, ""), seed: LIFE_THUMB_SEED + i * THUMB_SEED_STEP, layout: THUMB_LAYOUT[id], palette });
       out.push({ id, file });
     } catch (e) {
       if (e instanceof QuotaExhaustedError) throw e;
@@ -2311,6 +2318,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // vidiq-stats = lấy ngay số thật từ vidIQ (CTR, lượt xem, % xem) như cron Vercel, bỏ qua hạn 3 ngày.
     if (arg === "vidiq-stats") return import("@/lib/vidiq-stats").then((x) => x.syncVidiqStats(Date.now(), true)).then(console.log);
     if (arg.startsWith("thumbs:")) return import("./rethumb").then((x) => x.rethumb(Number(arg.slice(7))));
+    // lifethumbs:<id> = chuyện đời: AI viết lại chữ + 3 prompt ảnh thumbnail từ truyện, vẽ lại, thay thumb-a/b/c + thumbnail.jpg (đã lên YouTube thì đặt luôn).
+    if (arg.startsWith("lifethumbs:")) return import("./life-rethumb").then((x) => x.lifeRethumb(parseLifeThumbsArg(arg)));
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));

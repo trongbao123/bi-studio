@@ -18,18 +18,28 @@ export const LIFE_THUMB_TEXT_RULE =
 
 /** Gợi ý khung hình của từng phương án chuyện đời, nối sau prompt AI viết. */
 export const LIFE_THUMB_STYLE: Record<ThumbId, string> = {
-  a: "confrontation: the victim and the wrongdoer BOTH clearly visible and facing each other, one refusing or pointing a finger, the other hurt or defensive, both faces readable and emotional, figures in the upper two-thirds, darker bottom third, realistic cinematic photo, high contrast",
+  a: "the story's main turning-point moment: the main character's face clearly readable and emotional at the decisive event, the story's key object or the other main character in frame, real setting of THIS story, figures in the upper two-thirds, darker bottom third, realistic cinematic photo, high contrast",
   b: "close-up of the main character's face filling about 50% of the frame, looking straight into the camera, holding the story's key object which is lit up clearly, strong emotion, face on the LEFT, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
-  c: "reversal moment: the wrongdoer's stunned, frozen face in close-up (eyes wide, mouth slightly open) as if just hearing something unexpected, NO reveal of what it is, face on the LEFT, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
+  c: "the TWO main characters of the story facing each other or embracing in the story's real setting, both faces readable and emotional, both on the LEFT 60% of the frame, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
 };
 
+/** Luật chọn nhân vật cho 3 prompt ảnh — chặn AI bịa người không có trong truyện (#10013: ông già, đám đông hàng xóm). */
+export const LIFE_THUMB_CAST_RULE =
+  "Trước khi viết 3 prompt ảnh, liệt kê nhân vật CÓ trong truyện (vai + ngoại hình tiếng Anh: tuổi, mặt, tóc, quần áo) rút từ dàn ý và truyện, kèm đồ vật then chốt và bối cảnh thật. " +
+  "Prompt ảnh CHỈ được dùng nhân vật trong danh sách; CẤM thêm nhân vật mới (hàng xóm, đám đông, ông già, người lạ…) nếu truyện không có. " +
+  "Mỗi prompt nêu rõ AI xuất hiện, đồ vật then chốt và bối cảnh thật của truyện. " +
+  "A = khoảnh khắc biến cố chính, nhân vật chính rõ mặt; B = cận mặt cảm xúc cầm đồ vật then chốt; C = hai nhân vật chính đối diện hoặc ôm nhau ở bối cảnh truyện. " +
+  "Chữ thumbnail của 3 phương án có thể khác nhau, đều đúng sự thật truyện, gợi tò mò, không lặp nguyên tiêu đề; mọi con số phải khớp tiêu đề/dàn ý.";
+
 /** Mô tả mỗi phương án cho schema meta (tiếng Anh, cho model ảnh). */
+export const LIFE_THUMB_CAST_FIELD =
+  "English: list of characters that really exist in THIS story (role + age, face, hair, clothes), the key object, and the real setting; the 3 image prompts may use ONLY these characters";
 export const LIFE_THUMB_PROMPT_A =
-  "English image prompt, thumbnail A (confrontation): the victim and the wrongdoer of THIS story both clearly visible, one refusing / pointing a finger, the other hurt, realistic Vietnamese middle-aged faces with strong emotion; must match what really happens in the story";
+  "English image prompt, thumbnail A (main turning point): the story's decisive moment with the main character's face clearly visible and emotional, the key object or other main character in frame, in the story's real setting; ONLY characters from the cast list, no invented people";
 export const LIFE_THUMB_PROMPT_B =
-  "English image prompt, thumbnail B: close-up of the main character's face (~50% of the frame) looking straight at the camera, holding the story's KEY OBJECT which is clearly lit, strong emotion, face on the LEFT half, darker simpler RIGHT 40% for text";
+  "English image prompt, thumbnail B: close-up of the main character's face (~50% of the frame) looking straight at the camera, holding the story's KEY OBJECT which is clearly lit, strong emotion, face on the LEFT half, darker simpler RIGHT 40% for text; ONLY characters from the cast list";
 export const LIFE_THUMB_PROMPT_C =
-  "English image prompt, thumbnail C (reversal): the WRONGDOER's stunned frozen face in close-up, eyes wide, as if hearing something unexpected; do NOT reveal what; face on the LEFT half, darker simpler RIGHT 40% for text";
+  "English image prompt, thumbnail C: the TWO main characters of the story facing each other or embracing in the story's real setting, both faces readable and emotional, on the LEFT 60%, darker simpler RIGHT 40% for text; ONLY characters from the cast list";
 
 const normalizeWords = (text: string) =>
   text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
@@ -55,4 +65,80 @@ export type LifeThumbMeta = { thumbnailPrompt: string; thumbnailPromptConfront?:
 /** Prompt 3 phương án từ meta AI; thiếu phương án nào thì dùng prompt chính (b) — LIFE_THUMB_STYLE vẫn làm ba khung hình khác nhau. */
 export function lifeThumbPrompts(m: LifeThumbMeta): Record<ThumbId, string> {
   return { a: m.thumbnailPromptConfront || m.thumbnailPrompt, b: m.thumbnailPrompt, c: m.thumbnailPromptReversal || m.thumbnailPrompt };
+}
+
+const NUMBER_PATTERN = /\d+/g;
+
+const numbersIn = (text: string) => text.match(NUMBER_PATTERN) ?? [];
+
+/** Nguồn sự thật để đối chiếu con số trên thumbnail: tiêu đề video, tiêu đề + dàn ý chương. */
+export type LifeThumbFacts = { title: string; chapterTitle: string; outline: string };
+
+/** Các con số trong chữ thumbnail KHÔNG xuất hiện ở tiêu đề video / tiêu đề chương / dàn ý. */
+export function unknownThumbNumbers(text: string, facts: LifeThumbFacts): string[] {
+  const known = new Set([facts.title, facts.chapterTitle, facts.outline].flatMap(numbersIn));
+  return numbersIn(text).filter((n) => !known.has(n));
+}
+
+/**
+ * Sửa số sai trong chữ thumbnail: thay bằng số đầu tiên của tiêu đề video (rồi tiêu đề chương); không có số nào để thay thì bỏ số đi.
+ * Chữ không có số sai giữ nguyên.
+ */
+export function fixThumbNumbers(text: string, facts: LifeThumbFacts): string {
+  const bad = new Set(unknownThumbNumbers(text, facts));
+  if (!bad.size) return text;
+  const replacement = numbersIn(facts.title)[0] ?? numbersIn(facts.chapterTitle)[0] ?? "";
+  return text.replace(NUMBER_PATTERN, (n) => (bad.has(n) ? replacement : n)).replace(/\s+/g, " ").trim();
+}
+
+/** Chữ thumbnail từng phương án: thiếu chữ riêng thì dùng chữ chính; luôn ép về luật độ dài. */
+export type LifeThumbTextMeta = { thumbnailText: string; thumbnailTextConfront?: string; thumbnailTextReversal?: string };
+
+export function lifeThumbTexts(m: LifeThumbTextMeta): Record<ThumbId, string> {
+  return {
+    a: clampLifeThumbText(m.thumbnailTextConfront || m.thumbnailText),
+    b: clampLifeThumbText(m.thumbnailText),
+    c: clampLifeThumbText(m.thumbnailTextReversal || m.thumbnailText),
+  };
+}
+
+/** Mọi chữ thumbnail của meta đã khớp số với tiêu đề/dàn ý chưa. */
+export function thumbNumbersOk(m: LifeThumbTextMeta, facts: LifeThumbFacts): boolean {
+  return Object.values(lifeThumbTexts(m)).every((t) => unknownThumbNumbers(t, facts).length === 0);
+}
+
+/** Sửa số sai ở cả 3 chữ thumbnail của meta. */
+export function fixMetaThumbNumbers<T extends LifeThumbTextMeta>(m: T, facts: LifeThumbFacts): T {
+  return {
+    ...m,
+    thumbnailText: fixThumbNumbers(m.thumbnailText, facts),
+    ...(m.thumbnailTextConfront ? { thumbnailTextConfront: fixThumbNumbers(m.thumbnailTextConfront, facts) } : {}),
+    ...(m.thumbnailTextReversal ? { thumbnailTextReversal: fixThumbNumbers(m.thumbnailTextReversal, facts) } : {}),
+  };
+}
+
+/** Prompt gửi AI cho lệnh lifethumbs: chương + tiêu đề video + ngoại hình nhân vật chính; luật nhân vật/chữ ở LIFE_THUMB_CAST_RULE. */
+export function lifeThumbRequest(o: { channel: string; videoTitle: string; chapterTitle: string; outline: string; summary: string; content: string; characterLook?: string; textRule: string }) {
+  return {
+    system: "Bạn là chuyên gia thumbnail YouTube kênh truyện audio chuyện đời Việt Nam, tối ưu tỉ lệ bấm nhưng TRUNG THÀNH với truyện: không bịa nhân vật, không bịa con số.",
+    prompt: `Kênh: ${o.channel}
+Tiêu đề video: ${o.videoTitle}
+Truyện: ${o.chapterTitle}
+${o.characterLook ? `Ngoại hình nhân vật chính (nếu có): ${o.characterLook}
+` : ""}
+Dàn ý (nguồn sự thật):
+${o.outline}
+
+Tóm tắt:
+${o.summary}
+
+Trích đoạn truyện:
+${o.content.slice(0, 6000)}
+
+Luật chữ thumbnail: ${o.textRule}
+
+${LIFE_THUMB_CAST_RULE}
+
+Viết chữ thumbnail cho 3 phương án và 3 prompt ảnh.`,
+  };
 }
