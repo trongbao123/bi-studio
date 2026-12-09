@@ -190,6 +190,22 @@ describe("buildTimeline", () => {
     }
   });
 
+  it("crossfadeGroup: chuyển cảnh cắt thẳng (fade=0) nối bằng concat, không sinh xfade duration=0 (#10013 hụt 22 phút)", async () => {
+    const { crossfadeGroup } = await import("./render");
+    ffmpegCalls.length = 0;
+    await crossfadeGroup([
+      { file: "a.mp4", seconds: 8.8, fade: 0, fx: "fade" },
+      { file: "b.mp4", seconds: 8, fade: 0.8, fx: "fade" },
+      { file: "c.mp4", seconds: 8, fade: 0, fx: "fade" },
+      { file: "d.mp4", seconds: 8, fade: 0, fx: "fade" },
+    ], "out.mp4");
+    const graph = ffmpegCalls[0][ffmpegCalls[0].indexOf("-filter_complex") + 1];
+    expect(graph).not.toMatch(/duration=0(?![.\d])/);
+    expect(graph.match(/concat=n=2/g)).toHaveLength(2);
+    expect(graph).toContain("xfade=transition=fade:duration=0.8:offset=8.000");
+    for (let i = 0; i < 4; i++) expect(graph).toContain(`[${i}]settb=AVTB[i${i}]`);
+  });
+
   it("713 cảnh lẻ giây: tổng khung không trôi so với tổng giây", () => {
     const plan = planLongShots({ scenes: scenesOf(120, 45.37), actions: Array(120).fill(false), shotSeconds: 8, frames: FRAMES });
     const tl = buildTimeline(plan);

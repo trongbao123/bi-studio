@@ -1,4 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
+import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
 import { z } from "zod";
 import { directLifeOpening, measuredHookSeconds, openingVariantScripts } from "./life-dialogue-hook";
 import { directionForStory, directorCacheName, legacyDirectorPrefix, legacyHookHash, remapDirection, storyForHookHash, type CachedDirection } from "@/lib/story/life-director-cache";
@@ -619,18 +620,28 @@ export function xfadeNameOf(fx: ShotFx): string {
 export async function crossfadeGroup(clips: { file: string; seconds: number; fade: number; fx: string }[], out: string) {
   if (clips.length === 1) return ffmpeg(["-i", clips[0].file, "-c", "copy", out]);
   const inputs = clips.flatMap((c) => ["-i", c.file]);
-  let graph = "";
+  // Cắt thẳng (EDL `cut`, fade=0): `xfade=duration=0` làm ffmpeg dừng luồng ra tại offset, bỏ mọi cảnh còn lại của
+  // nhóm (#10013 hụt 22 phút) → nối bằng concat. concat/xfade đòi 2 đầu cùng timebase → nhóm có cắt thì đưa mọi
+  // đầu vào + đầu ra concat về AVTB.
+  const hasCut = clips.slice(1).some((c) => !(c.fade > 0));
+  const src = (i: number) => (hasCut ? `[i${i}]` : `[${i}]`);
+  let graph = hasCut ? clips.map((_, i) => `[${i}]settb=AVTB[i${i}];`).join("") : "";
   let offset = 0;
-  let prev = "[0]";
+  let prev = src(0);
   clips.slice(0, -1).forEach((c, i) => {
     const next = clips[i + 1];
     offset += c.seconds - next.fade;
     const label = i === clips.length - 2 ? "[v]" : `[x${i}]`;
-    graph += `${prev}[${i + 1}]xfade=transition=${next.fx}:duration=${next.fade}:offset=${offset.toFixed(3)}${label};`;
+    graph += next.fade > 0
+      ? `${prev}${src(i + 1)}xfade=transition=${next.fx}:duration=${next.fade}:offset=${offset.toFixed(3)}${label};`
+      : `${prev}${src(i + 1)}concat=n=2:v=1:a=0,settb=AVTB${label};`;
     prev = label;
   });
   await ffmpeg([...inputs, "-filter_complex", graph.slice(0, -1), "-map", "[v]", "-c:v", "libx264", "-preset", "superfast", "-crf", "18", out]);
 }
+
+/** Độ to đích của tiếng đã trộn (giữa khoảng QC máy [-20, -11] LUFS, mức YouTube chuẩn hoá về). */
+const MASTER_LUFS = -14;
 
 /** Âm lượng nhạc nền mặc định: bài nhạc / nền ambient tự tạo. */
 const MUSIC_GAIN = 0.28;
@@ -658,7 +669,11 @@ async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ input
     ? `[${voice + 1}:a]volume=${gain}[m0];[m0][vs]sidechaincompress=threshold=0.02:ratio=4:attack=80:release=900[m];`
     : `[${voice + 1}:a]volume=${gain}[m];`;
   const v = o.duck ? "[v]" : `[${voice}:a]`;
-  const mix = o.sfx ? `[${voice + 2}:a]volume=${SFX_GAIN}[sx];${v}[m][sx]amix=inputs=3:duration=first:normalize=0[a]` : `${v}[m]amix=inputs=2:duration=first:normalize=0[a]`;
+  // Chuẩn hoá độ to + chặn đỉnh sau amix (normalize=0 cộng thẳng → #10013 đỉnh 0.1 dBTP, -20.2 LUFS trượt QC máy [-20,-11], ≤ -1 dBTP).
+  const master = `loudnorm=I=${MASTER_LUFS}:TP=-1.5:LRA=11,alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false`;
+  const mix = o.sfx
+    ? `[${voice + 2}:a]volume=${SFX_GAIN}[sx];${v}[m][sx]amix=inputs=3:duration=first:normalize=0,${master}[a]`
+    : `${v}[m]amix=inputs=2:duration=first:normalize=0,${master}[a]`;
   return { inputs: ["-stream_loop", "-1", "-i", music, ...(o.sfx ? ["-i", o.sfx] : [])], filter: split + bed + mix, label: "[a]" };
 }
 
