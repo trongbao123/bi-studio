@@ -44,6 +44,8 @@ export type VideoQc = {
   decision: QcDecision;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
+  /** QC AI không chấm được vì hạ tầng, không phải vì nội dung: "quota" = hết hạn mức; "infrastructure" = lý do hạ tầng khác (đăng nhập, mạng…). Vắng = AI đã chấm (hoặc chấm thiếu do nội dung). */
+  aiUnavailable?: "quota" | "infrastructure";
   rounds: number;
   issues: QcIssue[];
 };

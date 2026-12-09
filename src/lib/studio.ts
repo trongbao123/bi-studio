@@ -167,6 +167,7 @@ export async function videoPanel(id: number) {
       chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
       seriesId: series.id, chapterId: chapters.id,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
+      qcAiUnavailable: sql<string | null>`${videos.qc}->>'aiUnavailable'`,
       uploadError: videos.uploadError, updatedAt: videos.updatedAt,
       // Short đi kèm: bỏ `cues` của từng clip (nặng, panel không dùng).
       shorts: sql<CompanionShorts | null>`case when ${videos.meta} ? 'companionShort' then jsonb_build_object(
@@ -179,10 +180,10 @@ export async function videoPanel(id: number) {
     .where(eq(videos.id, id))
     .limit(1);
   if (!row) return null;
-  const { seriesId, chapterId, qcScore, uploadError, updatedAt, shorts, ...card } = row;
+  const { seriesId, chapterId, qcScore, qcAiUnavailable, uploadError, updatedAt, shorts, ...card } = row;
   return {
     card: toVideoCard(card),
-    seriesId, chapterId, qcScore, uploadError, updatedAt: updatedAt.toISOString(), shorts,
+    seriesId, chapterId, qcScore, aiQcQuotaGap: qcAiUnavailable === "quota", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };
 }

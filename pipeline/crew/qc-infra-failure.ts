@@ -31,6 +31,14 @@ function isInfrastructureFailure({ reason }: WindowFailure): boolean {
   return stage === GEMINI_STAGE && INFRASTRUCTURE_FAILURE_REASONS.has(reason.slice(separatorAt + STAGE_SEPARATOR.length));
 }
 
+const QUOTA_REASON = "hết hạn mức QC";
+
+/** Loại thiếu QC AI do hạ tầng: "quota" khi MỌI cửa sổ bị skip vì hết hạn mức, "infrastructure" khi lẫn lý do hạ tầng khác, `undefined` nếu không phải thuần hạ tầng. */
+export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "infrastructure" | undefined {
+  if (!onlyInfrastructureFailures(failures)) return undefined;
+  return failures.every(({ reason }) => reason === QUOTA_REASON || reason.endsWith(`${STAGE_SEPARATOR}${QUOTA_REASON}`)) ? "quota" : "infrastructure";
+}
+
 /** Mọi cửa sổ bị skip đều do hạ tầng (và có ít nhất một cửa sổ bị skip). */
 export function onlyInfrastructureFailures(failures: WindowFailure[]): boolean {
   return failures.length > 0 && failures.every(isInfrastructureFailure);

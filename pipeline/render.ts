@@ -1,5 +1,6 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
-import { TRUE_PEAK_SAFE_LIMIT } from "./audio-limits";
+import { exportPeakGuard } from "./audio-limits";
+import { parseRemasterArg } from "./remaster-arg";
 import { z } from "zod";
 import { directLifeOpening, measuredHookSeconds, openingVariantScripts } from "./life-dialogue-hook";
 import { directionForStory, directorCacheName, legacyDirectorPrefix, legacyHookHash, remapDirection, storyForHookHash, type CachedDirection } from "@/lib/story/life-director-cache";
@@ -670,7 +671,7 @@ async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ input
     : `[${voice + 1}:a]volume=${gain}[m];`;
   const v = o.duck ? "[v]" : `[${voice}:a]`;
   // Chuẩn hoá độ to + chặn đỉnh sau amix (normalize=0 cộng thẳng → #10013 đỉnh 0.1 dBTP, -20.2 LUFS trượt QC máy [-20,-11], ≤ -1 dBTP).
-  const master = `loudnorm=I=${MASTER_LUFS}:TP=-1.5:LRA=11,alimiter=limit=${TRUE_PEAK_SAFE_LIMIT}:level=false`;
+  const master = `loudnorm=I=${MASTER_LUFS}:TP=-1.5:LRA=11,${exportPeakGuard()}`;
   const mix = o.sfx
     ? `[${voice + 2}:a]volume=${SFX_GAIN}[sx];${v}[m][sx]amix=inputs=3:duration=first:normalize=0,${master}[a]`
     : `${v}[m]amix=inputs=2:duration=first:normalize=0,${master}[a]`;
@@ -2316,6 +2317,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // liferewrite:<id+!id> ("!" = ép cả video đã dựng dở) = viết lại truyện chuyện đời đang chờ (chưa dựng gì) bằng prompt gọn + Gemini Neon.
     // Ngăn cách bằng "+" (khoá cache Actions dựng từ tham số, không cho dấu phẩy); vẫn nhận "," khi chạy tay.
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
+    // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
+    if (arg.startsWith("remaster:")) return import("./remaster").then((x) => x.remasterVideo(parseRemasterArg(arg)));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };

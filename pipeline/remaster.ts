@@ -1,0 +1,70 @@
+// remaster:<id> — chặn đỉnh tiếng của video ĐÃ dựng mà không dựng lại hình (#10013: đỉnh +2,5 dBTP trượt QC máy).
+// Tải long.mp4 từ release → hạ 48 kHz + alimiter + mờ vào (đã chuẩn hoá độ to nên KHÔNG loudnorm lại) → remux `-c:v copy`
+// → thay asset → gắn QC mới vào đúng asset mới → chạy lại QC → ghi trạng thái theo quyết định QC. CLI: render.ts "remaster:<id>".
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { chapters, series, videos } from "@/db/schema";
+import { publishPolicy } from "@/lib/crew/publish-policy";
+import { bindExportQc } from "@/lib/crew/qc-provenance";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { loadSecrets } from "@/lib/secrets";
+import { exportPeakGuard } from "./audio-limits";
+import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
+import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
+import { duration, ffmpeg } from "./ffmpeg";
+import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
+
+const LONG_ASSET = "long.mp4";
+const DURATION_TOLERANCE_SECONDS = 0.5;
+const AUDIO_BITRATE = "160k";
+
+/** Đối số ffmpeg remux: giữ nguyên hình (`-c:v copy`), chỉ mã hoá lại tiếng qua chuỗi chặn đỉnh. */
+export function remasterArgs(input: string, out: string): string[] {
+  return ["-i", input, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-af", exportPeakGuard(), "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-movflags", "+faststart", out];
+}
+
+/** Remaster tiếng video chưa đăng: thay `long.mp4` bằng bản chặn đỉnh, QC lại và ghi trạng thái theo quyết định QC. Ném lỗi nếu video đã lên YouTube, thiếu asset hoặc remaster lệch độ dài. */
+export async function remasterVideo(videoId: number): Promise<void> {
+  await loadSecrets(true);
+  const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
+  if (!v) throw new Error(`Không có video #${videoId}.`);
+  if (v.youtubeVideoId) throw new Error(`Video #${videoId} đã có trên YouTube — remaster chỉ cho bản chưa đăng.`);
+  const assetId = v.assets[LONG_ASSET];
+  if (!assetId) throw new Error(`Video #${videoId} chưa có ${LONG_ASSET} trên release.`);
+  const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
+  const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  const channel = s.channel === "lich-su" ? "lich-su" : "chuyen-doi";
+
+  const dir = await mkdtemp(path.join(tmpdir(), `remaster-${videoId}-`));
+  try {
+    const source = path.join(dir, "source.mp4");
+    const out = path.join(dir, LONG_ASSET);
+    await downloadReleaseAsset(assetId, source);
+    const before = await duration(source);
+    await ffmpeg(remasterArgs(source, out));
+    const seconds = await duration(out);
+    if (Math.abs(seconds - before) > DURATION_TOLERANCE_SECONDS) throw new Error(`Remaster làm lệch độ dài: ${before.toFixed(1)}s → ${seconds.toFixed(1)}s.`);
+
+    const review = await reviewFinalExport({
+      videoId, file: out, channel, cues: [], seconds,
+      context: `Kiểm tra lại bản xuất "${v.meta?.title ?? c.title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`,
+      policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
+    });
+    const releaseId = await ensureRelease(videoId, false);
+    const newAssetId = await uploadAsset(videoId, releaseId, out, LONG_ASSET);
+    if (!newAssetId) throw new Error("Chưa lưu được bản remaster lên release.");
+    const qc = bindExportQc({ qc: videoQcFromRevision(review), assetId: newAssetId, timing: { kind: "export" } });
+    const problems = qcKeptProblems(review);
+    await db().update(videos).set({
+      status: qcDecisionStatus(review.decision), qc, durationSec: Math.round(seconds), error: problems.length ? problems.join("\n").slice(0, 2000) : null, updatedAt: new Date(),
+    }).where(eq(videos.id, videoId));
+    console.log(`✔ Remaster #${videoId}: asset ${assetId} → ${newAssetId}, QC ${review.decision}, máy ${review.machinePass ? "đạt" : "TRƯỢT"}`);
+    await notify(`🔊 <b>Remaster tiếng #${videoId}</b> · QC ${review.decision}\n${escapeHtml(v.meta?.title ?? c.title)}\n👉 ${WEB_URL}/videos/${videoId}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

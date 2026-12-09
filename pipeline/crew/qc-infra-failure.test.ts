@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GEMINI_STAGE, onlyInfrastructureFailures } from "./qc-infra-failure";
+import { aiUnavailableKind, GEMINI_STAGE, onlyInfrastructureFailures } from "./qc-infra-failure";
 
 const failure = (reason: string) => ({ from: 0, to: 600, reason });
 
@@ -20,5 +20,20 @@ describe("onlyInfrastructureFailures", () => {
 
   it("một cửa sổ không phải hạ tầng làm cả lượt không được cho qua", () => {
     expect(onlyInfrastructureFailures([failure("hết hạn mức QC"), failure("biên bản QC sai định dạng")])).toBe(false);
+  });
+});
+
+describe("aiUnavailableKind", () => {
+  it("mọi cửa sổ hết hạn mức (trần hoặc bọc giai đoạn Gemini) → quota", () => {
+    expect(aiUnavailableKind([failure("hết hạn mức QC"), failure(`${GEMINI_STAGE} · hết hạn mức QC`)])).toBe("quota");
+  });
+
+  it("lẫn lý do hạ tầng khác → infrastructure", () => {
+    expect(aiUnavailableKind([failure("hết hạn mức QC"), failure("mất kết nối tạm thời")])).toBe("infrastructure");
+  });
+
+  it("lỗi nội dung/dựng, hoặc không có cửa sổ lỗi → undefined (không phải AI hết quota)", () => {
+    expect(aiUnavailableKind([failure("hết hạn mức QC"), failure("biên bản QC sai định dạng")])).toBeUndefined();
+    expect(aiUnavailableKind([])).toBeUndefined();
   });
 });

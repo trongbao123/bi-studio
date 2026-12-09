@@ -54,4 +54,26 @@ describe("publication evidence for the selected release asset", () => {
       }
     });
   });
+
+  describe("AI chưa chấm vì HẾT QUOTA (aiUnavailable: quota) — chủ kênh duyệt thay", () => {
+    const quota: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0, aiUnavailable: "quota", rounds: 0 };
+
+    it("approval chỉ đăng được khi chủ kênh duyệt; không tự đăng", () => {
+      expect(passesPublicationReview({ ...request, qc: quota, humanApproval: true })).toBe(true);
+      expect(passesPublicationReview({ ...request, qc: quota, humanApproval: false })).toBe(false);
+      expect(passesPublicationReview({ ...request, qc: quota })).toBe(false);
+    });
+
+    it("sau khi duyệt (decision publish, giữ cờ quota) đường đăng không cần humanApproval", () => {
+      expect(passesPublicationReview({ ...request, qc: { ...quota, decision: "publish" } })).toBe(true);
+    });
+
+    it.each([
+      { machinePass: false }, { machinePass: undefined }, { sourceAssetId: 72 }, { issues: [{ severity: "major" }] },
+      { score: 70, aiCoverage: 0.5 }, { decision: "held" }, { decision: "revise" },
+    ])("không nới luật khi %o", (patch) => {
+      const qc = { ...quota, ...patch } as VideoQc;
+      for (const humanApproval of [false, true]) expect(passesPublicationReview({ ...request, qc, humanApproval })).toBe(false);
+    });
+  });
 });

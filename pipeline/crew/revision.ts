@@ -2,7 +2,7 @@ import path from "node:path";
 import { rm, stat } from "node:fs/promises";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
-import { GEMINI_STAGE, onlyInfrastructureFailures } from "./qc-infra-failure";
+import { aiUnavailableKind, GEMINI_STAGE } from "./qc-infra-failure";
 import { QcShapeError, RouteUnavailableError, qcWindows, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
 import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
@@ -107,6 +107,8 @@ export type QcRevisionResult = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
+  /** Xem `VideoQc.aiUnavailable`. */
+  aiUnavailable?: "quota" | "infrastructure";
   rounds: number;
   issues: QcIssue[];
   /** Lỗi QC MÁY của bản đang trả về (`file`) — rỗng khi QC máy đạt; dùng để ghép vào thông báo/Telegram như `historyQc` cũ. */
@@ -139,6 +141,7 @@ type BestRound = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
+  aiUnavailable?: "quota" | "infrastructure";
   issues: QcIssue[];
   machinePass: boolean;
   machineProblems: MachineQcProblem[];
@@ -336,11 +339,11 @@ async function qcRound(o: QcRoundInput) {
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
-  const aiUnavailable = !editorial.missingObservation && onlyInfrastructureFailures(failures);
-  const decision = decide({ score, aiCoverage, aiUnavailable, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
+  const aiUnavailableReason = editorial.missingObservation ? undefined : aiUnavailableKind(failures);
+  const decision = decide({ score, aiCoverage, aiUnavailable: aiUnavailableReason !== undefined, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
   const failedWindow = failures[0];
   const missingObservation = editorial.missingObservation ?? (failedWindow && `QC chưa chấm ${failedWindow.from.toFixed(2)}–${failedWindow.to.toFixed(2)}s: ${failedWindow.reason}.`);
-  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
+  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, aiUnavailable: aiUnavailableReason, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
 }
 
 /** Bản vòng 0 chưa kịp chấm (QC máy ném lỗi ngay ở vòng đầu) — vẫn phải trả về được MỘT bản (spec: "không bao giờ mất video"), coi như chưa qua QC nên `held` chờ xem tay. */
@@ -351,13 +354,13 @@ function fallbackBestRound(file: string): BestRound {
 
 /** Persist only the verdict and findings of the retained export. */
 export function videoQcFromRevision(revision: QcRevisionResult): VideoQc {
-  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, rounds, issues } = revision;
-  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, rounds, issues };
+  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues } = revision;
+  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
 }
 
 async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, outcome: Awaited<ReturnType<typeof qcRound>>) {
   const { score, decision, issues, aiCoverage, machinePass, machineProblems } = outcome;
-  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
+  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, aiUnavailable: outcome.aiUnavailable, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
   if (meetsQualityGate(decision)) {
     const summary = score === null ? "QC AI chưa chấm được do hạ tầng — chỉ có QC máy, chờ chủ kênh duyệt" : `QC đạt ${score}/100`;
     await job.done({ summary, score: score ?? undefined, output: details });
@@ -449,7 +452,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
 
     const previousBestFile = best?.file;
     if (isBetter(outcome, best)) {
-      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
+      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, aiUnavailable: outcome.aiUnavailable, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
       // Vòng cũ vừa bị bản này vượt qua → không còn cần giữ trên đĩa nữa (bản vòng 0 do bên gọi tạo, không xoá).
       if (previousBestFile !== undefined && previousBestFile !== o.file) await discardLosingRound(o.discardRound, previousBestFile);
     } else if (file !== o.file) {
@@ -513,5 +516,5 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   }
 
   const kept = best ?? fallbackBestRound(o.file);
-  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
+  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
 }

@@ -20,6 +20,19 @@ function isInfrastructureUnreviewedApproval(qc: VideoQc, humanApproval: boolean 
   return Boolean(humanApproval) && qc.decision === "approval" && qc.aiCoverage < 1;
 }
 
+/**
+ * QC máy đạt, AI chưa chấm VÌ HẾT QUOTA (cờ `aiUnavailable: "quota"` do pipeline ghi) và chủ kênh đã duyệt tay.
+ * Trước duyệt: chỉ `approval` + `humanApproval`. Sau duyệt (`approveVideo` đổi `decision` → `publish`, giữ cờ quota) đường
+ * đăng không truyền `humanApproval` nên nhận `publish` — pipeline không bao giờ tự ghi `publish` kèm cờ này (`decide` trả `approval`).
+ * AI chấm thấp / lỗi nội dung / QC máy trượt không vào đây.
+ */
+function isOwnerApprovedQuotaGap(qc: VideoQc, humanApproval: boolean | undefined, passScore: number): boolean {
+  if (qc.machinePass !== true || qc.aiUnavailable !== "quota") return false;
+  const approved = qc.decision === "publish" || (humanApproval === true && qc.decision === "approval");
+  if (!approved) return false;
+  return qc.score === null || (Number.isFinite(qc.score) && qc.score >= passScore && qc.score <= MAX_QC_SCORE);
+}
+
 /** An approval applies only to the immutable asset inspected by QC. */
 export function passesPublicationReview({ qc, assetId, passScore, humanApproval }: PublicationReview): boolean {
   if (!qc || !assetId || !Number.isSafeInteger(assetId) || assetId < 1 || qc.sourceAssetId !== assetId) return false;
@@ -28,6 +41,7 @@ export function passesPublicationReview({ qc, assetId, passScore, humanApproval 
     const scoreOk = qc.score === null || (Number.isFinite(qc.score) && qc.score >= passScore && qc.score <= MAX_QC_SCORE);
     return scoreOk && Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
   }
+  if (isOwnerApprovedQuotaGap(qc, humanApproval, passScore)) return Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
   if (qc.aiCoverage !== 1) return false;
   if (typeof qc.score !== "number" || !Number.isFinite(qc.score) || !Number.isFinite(passScore) || qc.score < passScore || qc.score > MAX_QC_SCORE) return false;
   if (typeof qc.editorialFloor !== "number" || !Number.isFinite(qc.editorialFloor) || qc.editorialFloor < passScore || qc.editorialFloor > MAX_QC_SCORE) return false;

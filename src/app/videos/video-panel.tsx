@@ -1,4 +1,4 @@
-import { CircleAlert, ExternalLink, Film, Grid2x2, Workflow } from "lucide-react";
+import { CircleAlert, ExternalLink, Film, Grid2x2, TriangleAlert, Workflow } from "lucide-react";
 import Link from "next/link";
 import { assetUrl } from "@/lib/asset-url";
 import { channelName } from "@/lib/channel-filter";
@@ -17,7 +17,7 @@ const RERENDERABLE = new Set(["failed", "ready", "held", "awaiting_approval", "q
 export async function VideoPanel({ id }: { id: number }) {
   const panel = await videoPanel(id);
   if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
-  const { card: video, longAssetId, qcScore, uploadError, updatedAt, shorts } = panel;
+  const { card: video, longAssetId, qcScore, aiQcQuotaGap, uploadError, updatedAt, shorts } = panel;
   const stage = STAGE[video.status];
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
@@ -54,6 +54,12 @@ export async function VideoPanel({ id }: { id: number }) {
         {error && (
           <p className="flex items-start gap-2 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-red-200">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span className="line-clamp-4 break-words">{error}</span>
+          </p>
+        )}
+
+        {aiQcQuotaGap && video.status === "awaiting_approval" && (
+          <p role="status" className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>AI chưa chấm (hết quota) — chủ kênh xem rồi duyệt. QC máy đã đạt.</span>
           </p>
         )}
 
