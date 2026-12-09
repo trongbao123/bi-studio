@@ -39,8 +39,14 @@ export async function GET(request: Request, ctx: RouteContext<"/api/videos/[id]/
     return new Response(res.body, { headers: { "Content-Type": imageType, "Cache-Control": versioned ? IMMUTABLE_CACHE : "private, max-age=60" } });
   }
 
-  const res = await fetch(assetUrl, { headers, redirect: "manual" });
-  const location = res.headers.get("location");
+  let res = await fetch(assetUrl, { headers, redirect: "manual" });
+  let location = res.headers.get("location");
+  // Repo đổi tên (ma-ton-studio → bi-studio): GitHub trả 301 về chính API (cần token), không phải link tải ký sẵn →
+  // trình duyệt theo 301 không có token nên video không phát. Theo tiếp 1 lần ở server để lấy link tải thật.
+  if (location?.startsWith("https://api.github.com/")) {
+    res = await fetch(location, { headers, redirect: "manual" });
+    location = res.headers.get("location");
+  }
   if (!location) return new Response(`GitHub trả ${res.status}`, { status: 502 });
   return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": REDIRECT_CACHE } });
 }
