@@ -104,6 +104,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - .devkit/**
 
 File mới:
+- .devkit/failures/LIFE-STORY-ARCHITECT.log — nhật ký verify FAIL của task (gate lint đỏ vì lỗi prefer-const có sẵn ở pipeline/render.ts, đã sửa ở commit chore(render)); không gộp vào .devkit/metrics/events.jsonl vì verify ghi failure log riêng theo task.
 - .devkit/reviews/LIFE-STORY-ARCHITECT.md — review evidence của task (dk-reviewer ghi); không gộp vào file review khác vì mỗi task một file evidence.
 - src/components/crew/story-architect-output.tsx — khung Studio hiển thị 5 hướng + Story Bible + bảng điểm Script Doctor (chủ kênh yêu cầu 11/12 xem trên web); không gộp vào src/app/studio/room/[dept]/page.tsx vì trang đó đã dài và chỉ ghép các khung theo vai.
 - src/components/crew/story-architect-output.test.ts — test render khung Studio của Architect/Doctor; không gộp vào src/lib/story/life-doctor.test.ts vì test theo file nguồn mới.
