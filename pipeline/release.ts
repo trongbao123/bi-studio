@@ -84,9 +84,11 @@ export async function uploadAsset(videoId: number, releaseId: number | null, fil
     .where(eq(videos.id, videoId));
   if (old) {
     await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${old}`, { method: "DELETE", headers }).catch(() => null);
-    await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${id}`, {
+    const renamed = await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${id}`, {
       method: "PATCH", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name }),
     }).catch(() => null);
+    // fetch không ném với 4xx/5xx — tên còn là tên tạm thì chỗ tải theo TÊN trên release sẽ hụt → phải thấy trong log.
+    if (!renamed?.ok) console.warn(`⚠ Release #${videoId}: chưa đổi được ${uploadName} → ${name} (${renamed?.status ?? "mạng"}) — DB vẫn trỏ đúng id ${id}`);
   }
   return id;
 }
