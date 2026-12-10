@@ -334,6 +334,12 @@ async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: str
   return { text: next.join(separator), warning };
 }
 
+/**
+ * Người chấm thay cho Critic mặc định (vd Script Doctor chuyện đời): nhận kịch bản và tuyến AI của vai critic, trả điểm + góp ý
+ * theo đoạn. Có thể trả thêm trường riêng (bảng điểm, lý do) — `editScript` giữ nguyên để nơi gọi ghi vào `crew_jobs`.
+ */
+export type ScriptCritiqueFn = (ai: Ai, o: { text: string; routes: Route[] }) => Promise<ScriptCritique>;
+
 /** Chuỗi AI riêng cho Critic và Script Editor (sổ nhân sự: Critic khác người viết) + hồ sơ tư liệu lịch sử. */
 export type EditScriptInput = {
   text: string;
@@ -343,6 +349,8 @@ export type EditScriptInput = {
   scriptEditor: Route[];
   /** Chỉ lịch sử: có thì đoạn Script Editor vừa sửa được soát lại sự thật trước khi trả về. */
   dossierText?: string;
+  /** Có thì chấm bằng hàm này thay `critiqueScript` (chuyện đời dùng Script Doctor); `rules` khi đó do hàm tự quản. */
+  critique?: ScriptCritiqueFn;
 };
 
 /** Kết quả một vòng `editScript` — `critique` null khi Critic chưa kịp chấm (lỗi/hết quota ngay lượt đầu), nơi gọi dùng để ghi `crew_jobs` (score, số issue). */
@@ -354,6 +362,11 @@ export type EditScriptResult = {
   scriptEditorModel?: string;
 };
 
+/** Người chấm của một vòng: hàm tiêm vào (`critique`) hoặc Critic mặc định chấm theo `rules`. */
+function resolveCritique(o: EditScriptInput): ScriptCritiqueFn {
+  return o.critique ?? ((ai, input) => critiqueScript(ai, { text: input.text, channel: o.channel, rules: o.rules, routes: input.routes }));
+}
+
 /**
  * Vòng Critic → Script Editor cho cả kịch bản (tối đa 1 lần, khác `polishOpening` chỉ chấm 300 từ đầu và có
  * thể lặp lại). Không góp ý → giữ nguyên. Lịch sử có hồ sơ tư liệu → soát sự thật đoạn vừa sửa. AI lỗi/hết
@@ -363,7 +376,7 @@ export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScript
   let critique: ScriptCritique | null = null;
   let criticModel: string | undefined;
   try {
-    critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
+    critique = await resolveCritique(o)(ai, { text: o.text, routes: o.critic });
     criticModel = ai.lastModel;
     if (!critique.issues.length) return { text: o.text, warning: null, critique, criticModel };
     let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });

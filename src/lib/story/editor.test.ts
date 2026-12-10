@@ -274,6 +274,26 @@ describe("editScript", () => {
     expect(r).toEqual({ text: script3, warning: null, critique: { score: 95, issues: [] } });
     expect(ai.generateJson).toHaveBeenCalledTimes(1);
   });
+  it("[AC-7] critique tiêm vào: dùng thay Critic mặc định (không gọi critiqueScript), tuyến critic và văn bản được truyền đúng, kết quả tiêm trả nguyên vẹn kể cả trường thêm", async () => {
+    const ai = queueAi([{ paragraphs: [{ para: 2, text: "Đoạn 2 đã sửa." }] }]);
+    const critique = vi.fn(async () => ({ score: 72, issues: [{ para: 2, kind: "emotion" as const, note: "nhạt" }], breakdown: { plot: 10 } }));
+    const critic: Route[] = [{ provider: "claude-cli", model: "x" }];
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic, scriptEditor: [], critique });
+    expect(critique).toHaveBeenCalledWith(ai, { text: script3, routes: critic });
+    expect(ai.generateJson).toHaveBeenCalledTimes(1);
+    expect(r.text).toBe("Đoạn 0 kể chuyện.\n\nĐoạn 1 kể chuyện.\n\nĐoạn 2 đã sửa.");
+    expect(r.critique).toMatchObject({ score: 72, breakdown: { plot: 10 } });
+  });
+  it("[AC-7] critique tiêm vào ném lỗi thường → giữ kịch bản gốc kèm warning (như Critic mặc định)", async () => {
+    const ai = queueAi([]);
+    const critique = vi.fn(async () => {
+      throw new Error("JSON hỏng");
+    });
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [], critique });
+    expect(r.text).toBe(script3);
+    expect(r.critique).toBeNull();
+    expect(r.warning).toMatch(/JSON hỏng/);
+  });
   it("có góp ý: Script Editor chỉ sửa đoạn bị chê, không chạy fact-check khi không phải lịch sử", async () => {
     const ai = queueAi([
       { score: 60, issues: [{ para: 1, kind: "emotion", note: "nhạt" }] },

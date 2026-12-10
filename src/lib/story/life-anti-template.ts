@@ -11,6 +11,17 @@ export const LIFE_BANNED_PHRASES = [
   "Chuyện dài",
 ] as const;
 
+/** Cụm sến/sáo trong thân truyện: Script Doctor bắt bằng máy và gửi Script Editor sửa (khác LIFE_BANNED_PHRASES — cụm bị AI chép nguyên văn từ prompt). */
+export const LIFE_CLICHE_PHRASES = [
+  "nước mắt tuôn như mưa",
+  "nước mắt lăn dài trên gò má",
+  "trái tim như vỡ vụn",
+  "như có ai bóp nghẹt trái tim",
+  "thời gian như ngừng trôi",
+  "bầu trời như sụp đổ",
+  "đau thắt từng khúc ruột",
+] as const;
+
 /** Chỉ cấm ở phần mở đầu: tự giới thiệu tuổi/tên là khối tiểu sử làm rơi người xem (28/11/2026). */
 export const LIFE_OPENING_BANNED_PHRASES = ["Tôi năm nay", "Tôi tên là", "Tên tôi là"] as const;
 
