@@ -32,7 +32,8 @@ export const FIXED_TAGS = [
 export const LIFE_FIXED_TAGS = ["audio truyện", "truyện audio", "truyện đêm khuya", "truyen audio", "audio truyện full", "chuyện đời"];
 
 /** Tag lạc thể loại với chuyện đời (AI/vidIQ hay kéo sang từ kênh gốc). */
-const OFF_LIFE = /tu tiên|tiên hiệp|tien hiep|tu tien|huyền huyễn|huyen huyen|xuyên không|xuyen khong|ma đạo|đô thị|kiếm hiệp/i;
+// "có thật"/"true story": truyện chuyện đời là HƯ CẤU — gắn tag "truyện có thật" là metadata gây hiểu lầm (chính sách YouTube).
+const OFF_LIFE = /tu tiên|tiên hiệp|tien hiep|tu tien|huyền huyễn|huyen huyen|xuyên không|xuyen khong|ma đạo|đô thị|kiếm hiệp|có thật|co that|true story|người thật việc thật/i;
 
 /** YouTube đếm tag có dấu cách như có thêm 2 dấu ngoặc kép. */
 export const tagCost = (t: string) => t.length + (t.includes(" ") ? 2 : 0);

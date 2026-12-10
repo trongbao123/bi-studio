@@ -17,6 +17,12 @@ describe("cleanTags", () => {
     expect(out.at(-1)).toBe("Lâm Uyên");
   });
 
+  it("chuyện đời: bỏ tag 'có thật' (truyện hư cấu)", () => {
+    const out = cleanTags(["truyện có thật cảm động", "người thật việc thật", "chồng bỏ vợ nghèo"], true);
+    expect(out).toContain("chồng bỏ vợ nghèo");
+    expect(out.some((t) => /có thật|người thật/.test(t))).toBe(false);
+  });
+
   it("không vượt 500 ký tự theo cách YouTube đếm", () => {
     const many = Array.from({ length: 60 }, (_, i) => `tag dài số ${i} cho truyện`);
     expect(total(cleanTags(many))).toBeLessThanOrEqual(500);
