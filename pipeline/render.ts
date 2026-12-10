@@ -2327,6 +2327,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
     // liferewrite:<id+!id> ("!" = ép cả video đã dựng dở) = viết lại truyện chuyện đời đang chờ (chưa dựng gì) bằng prompt gọn + Gemini Neon.
     // Ngăn cách bằng "+" (khoá cache Actions dựng từ tham số, không cho dấu phẩy); vẫn nhận "," khi chạy tay.
+    // architectdry:<chapterId|latest> = chạy thử thật Story Architect + Script Doctor trên truyện có sẵn, chỉ đọc DB.
+    if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
     if (arg.startsWith("remaster:")) return import("./remaster").then((x) => x.remasterVideo(parseRemasterArg(arg)));

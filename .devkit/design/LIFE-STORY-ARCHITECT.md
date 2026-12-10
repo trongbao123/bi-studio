@@ -95,6 +95,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - src/lib/crew/roster-front.ts
 - src/lib/story/life-anti-template.ts
 - pipeline/life-rewrite.ts
+- pipeline/render.ts
 - .github/workflows/daily.yml
 - .github/workflows/render.yml
 - src/lib/story/*.test.ts
@@ -102,6 +103,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - .devkit/**
 
 File mới:
+- pipeline/architect-dryrun.ts — lệnh architectdry:<id> chạy thử thật Architect + Doctor chỉ đọc DB (live test); không gộp vào render.ts vì render.ts đã quá dài và chỉ điều phối lệnh.
 - src/lib/story/life-bible.ts — schema/kiểu/prompt Architect/policy chọn hướng/dựng chữ hồ sơ (thuần); không gộp vào life.ts vì life.ts là prompt Writer giữ gọn có chủ đích.
 - src/lib/story/life-architect.ts — điều phối Architect (AI+DB+crew_jobs, reuse, chống ghi đè song song); không gộp vào service.ts vì file đó 390/400 dòng logic.
 - src/lib/story/life-doctor.ts — rubric/prompt/chấm/lint Script Doctor; không gộp vào editor.ts vì editor là khung chung mọi thể loại.
