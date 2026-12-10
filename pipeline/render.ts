@@ -51,7 +51,7 @@ import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
 import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
-import { imageCount, isEpisodeOpener, planChapterScenes, planShots, shortSceneCount } from "./episode-plan";
+import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
@@ -1776,7 +1776,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // release (job bị cắt giờ không kịp lưu cache), chỉ tin cache thì mất các ảnh vẽ sau lần lưu cache cuối.
     const totalImages = await restoreImages(videoId, dir, shortDir);
     if (totalImages > localImages) console.log(`  Lấy lại ${totalImages - localImages} ảnh có sẵn từ release — không vẽ lại`);
-    let hasImages = totalImages > 0 || localImages > 0;
+    const hasImages = totalImages > 0 || localImages > 0;
     if (!hasImages && !(await imagesReady())) throw new QuotaExhaustedError("Hết lượt vẽ ảnh (GPT gói Plus) — chờ lượt sau.");
     // Giọng đã trả tiền nằm trên release (saveTts) mà cache mất → tải về trước khi ensureRelease xoá release.
     const restoredTts = await restoreTts(videoId, dir);
