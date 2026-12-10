@@ -1,0 +1,282 @@
+import { describe, expect, it } from "vitest";
+import type { Chapter, Series } from "@/db/schema";
+import { chapterPrompt } from "./prompts";
+import { LIFE_ACTS, lifeChapterPrompt, lifeEnding } from "./life";
+import { lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
+import {
+  currentLifeBible,
+  lifeBiblePrompt,
+  lifeBibleSourceKey,
+  lifeBibleText,
+  lifeDirectionsPrompt,
+  lifeDirectionsSchema,
+  lifeStoryBibleSchema,
+  LIFE_BIBLE_TEXT_MAX_CHARS,
+  LIFE_FORBIDDEN_TROPES,
+  pickLifeDirection,
+  type LifeStoryBible,
+  type LifeStoryBibleDraft,
+  type LifeStoryDirection,
+} from "./life-bible";
+
+const TITLE = "Bà Mẹ Chồng Lặng Lẽ Rời Đi";
+const OUTLINE = "Người kể: tôi — người con dâu\nĐồ vật / bí mật trung tâm: cuốn sổ nợ\n- Bà bị đuổi khỏi nhà.";
+
+function direction(over: Partial<LifeStoryDirection> = {}): LifeStoryDirection {
+  return {
+    logline: "Bà mẹ chồng rời đi mang theo khoản nợ của chồng con dâu.",
+    centralSecret: "Cuốn sổ ghi khoản nợ bà gánh thay con.",
+    turningPoint: "Con dâu tìm thấy cuốn sổ ở nhà trọ của bà.",
+    ending: "Con dâu đón bà về, trả nợ cùng bà.",
+    tropes: [],
+    scores: { logic: 7, depth: 7, emotion: 7, surprise: 7 },
+    ...over,
+  };
+}
+
+function directionWithScores(logic: number, depth: number, emotion: number, surprise: number, over: Partial<LifeStoryDirection> = {}) {
+  return direction({ scores: { logic, depth, emotion, surprise }, ...over });
+}
+
+function validDraft(): LifeStoryBibleDraft {
+  const character = (name: string) => ({
+    name,
+    role: "nhân vật",
+    want: "được tôn trọng",
+    need: "được tha thứ",
+    fear: "bị bỏ rơi",
+    flaw: "sĩ diện",
+    past: "nghèo khó",
+    hidden: "một khoản nợ",
+    moralLimit: "không lừa người nghèo",
+    hardChoice: "chọn giữa mẹ và vợ",
+  });
+  return {
+    characters: [character("Bà Năm"), character("Lan")],
+    relationships: [{ a: "Bà Năm", b: "Lan", nature: "mẹ chồng - con dâu" }],
+    timeline: [{ when: "20 năm trước", event: "Ông Tư vay nợ" }],
+    facts: ["Khoản nợ là có thật"],
+    whoKnowsWhat: [{ character: "Bà Năm", knows: "toàn bộ khoản nợ" }],
+    secrets: [{ secret: "Khoản nợ của chồng", holder: "Bà Năm", revealAct: 4 }],
+    clues: [{ clue: "Tờ giấy ố vàng", plantAct: 2, revealAct: 4 }],
+    twists: [
+      { twist: "Nợ là của ông Tư", setupAct: 1, revealAct: 4 },
+      { twist: "Bà tự nguyện gánh", setupAct: 2, revealAct: 4 },
+      { twist: "Người cho vay đã mất", setupAct: 3, revealAct: 5 },
+    ],
+    acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: `mục tiêu hồi ${act}`, events: [`sự việc hồi ${act}`] })),
+  };
+}
+
+describe("lifeStoryBibleSchema — ràng buộc refine (AC-3)", () => {
+  it("bible đúng 5 hồi, 3 bước ngoặt cài trước, 8 nhân vật có điểm yếu → parse OK", () => {
+    const draft = validDraft();
+    draft.characters = Array.from({ length: 8 }, (_, i) => ({ ...draft.characters[0], name: `Người ${i}` }));
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(true);
+  });
+
+  it("chỉ 4 hồi → lỗi", () => {
+    const draft = validDraft();
+    draft.acts = draft.acts.slice(0, 4);
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("chỉ 2 bước ngoặt → lỗi", () => {
+    const draft = validDraft();
+    draft.twists = draft.twists.slice(0, 2);
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("bước ngoặt cài cùng hồi với hồi lộ (setupAct = revealAct) → lỗi", () => {
+    const draft = validDraft();
+    draft.twists[0] = { twist: "x", setupAct: 4, revealAct: 4 };
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("9 nhân vật → lỗi", () => {
+    const draft = validDraft();
+    draft.characters = Array.from({ length: 9 }, (_, i) => ({ ...draft.characters[0], name: `Người ${i}` }));
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("chỉ 1 nhân vật → lỗi", () => {
+    const draft = validDraft();
+    draft.characters = draft.characters.slice(0, 1);
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("nhân vật không có điểm yếu → lỗi", () => {
+    const draft = validDraft();
+    draft.characters[1] = { ...draft.characters[1], flaw: "" };
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("manh mối gieo SAU hồi lộ (plantAct > revealAct) → lỗi", () => {
+    const draft = validDraft();
+    draft.clues[0] = { clue: "x", plantAct: 5, revealAct: 3 };
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("manh mối gieo đúng hồi lộ (plantAct = revealAct) vẫn hợp lệ", () => {
+    const draft = validDraft();
+    draft.clues[0] = { clue: "x", plantAct: 4, revealAct: 4 };
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(true);
+  });
+
+  it("chuỗi vượt trần ký tự → lỗi (output AI không tin cậy)", () => {
+    const draft = validDraft();
+    draft.facts = ["x".repeat(5000)];
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+});
+
+describe("lifeDirectionsSchema", () => {
+  it("đúng 5 hướng, điểm 1–10 → OK; 4 hướng hoặc điểm 11 → lỗi", () => {
+    const five = Array.from({ length: 5 }, () => direction());
+    expect(lifeDirectionsSchema.safeParse({ directions: five }).success).toBe(true);
+    expect(lifeDirectionsSchema.safeParse({ directions: five.slice(0, 4) }).success).toBe(false);
+    expect(lifeDirectionsSchema.safeParse({ directions: [directionWithScores(11, 7, 7, 7), ...five.slice(1)] }).success).toBe(false);
+  });
+});
+
+describe("pickLifeDirection (AC-2)", () => {
+  it("lấy hướng có tổng 4 trục cao nhất", () => {
+    const picked = pickLifeDirection([directionWithScores(5, 5, 5, 5), directionWithScores(9, 8, 7, 6), directionWithScores(6, 6, 6, 6)]);
+    expect(picked.index).toBe(1);
+    expect(picked.total).toBe(30);
+  });
+
+  it("hoà tổng: ưu tiên logic cao hơn, rồi chiều sâu, rồi số thứ tự nhỏ", () => {
+    expect(pickLifeDirection([directionWithScores(6, 8, 8, 8), directionWithScores(8, 8, 8, 6)]).index).toBe(1);
+    expect(pickLifeDirection([directionWithScores(8, 6, 8, 8), directionWithScores(8, 8, 8, 6)]).index).toBe(1);
+    expect(pickLifeDirection([directionWithScores(7, 7, 7, 7), directionWithScores(7, 7, 7, 7), directionWithScores(7, 7, 7, 7)]).index).toBe(0);
+  });
+
+  it("loại hướng tự khai mô-típ cấm dù điểm cao hơn", () => {
+    const dirty = directionWithScores(10, 10, 10, 10, { tropes: [LIFE_FORBIDDEN_TROPES[0].id] });
+    const clean = directionWithScores(5, 5, 5, 5);
+    expect(pickLifeDirection([dirty, clean]).index).toBe(1);
+  });
+
+  it("loại hướng có từ khoá mô-típ cấm trong chính nội dung", () => {
+    const dirty = directionWithScores(10, 10, 10, 10, { logline: "Bà mất trí nhớ rồi mới nhớ ra con dâu." });
+    const clean = directionWithScores(5, 5, 5, 5);
+    expect(pickLifeDirection([dirty, clean]).index).toBe(1);
+  });
+
+  it("cả 5 hướng dính mô-típ cấm → vẫn chọn hướng tổng cao nhất", () => {
+    const tropes = [LIFE_FORBIDDEN_TROPES[0].id];
+    const five = [4, 9, 5, 6, 7].map((n) => directionWithScores(n, n, n, n, { tropes }));
+    expect(pickLifeDirection(five).index).toBe(1);
+  });
+
+  it("danh sách rỗng → ném lỗi rõ ràng", () => {
+    expect(() => pickLifeDirection([])).toThrow();
+  });
+});
+
+describe("lifeBibleSourceKey / currentLifeBible (AC-12)", () => {
+  it("ổn định, khác nhau khi đổi tiêu đề hoặc dàn ý, không phân biệt NFC/NFD", () => {
+    expect(lifeBibleSourceKey(TITLE, OUTLINE)).toBe(lifeBibleSourceKey(TITLE, OUTLINE));
+    expect(lifeBibleSourceKey(TITLE, OUTLINE)).not.toBe(lifeBibleSourceKey(`${TITLE} 2`, OUTLINE));
+    expect(lifeBibleSourceKey(TITLE, OUTLINE)).not.toBe(lifeBibleSourceKey(TITLE, `${OUTLINE}\n- thêm`));
+    expect(lifeBibleSourceKey(TITLE.normalize("NFD"), OUTLINE.normalize("NFD"))).toBe(lifeBibleSourceKey(TITLE, OUTLINE));
+  });
+
+  const stored = (key: string): LifeStoryBible => ({ ...validDraft(), sourceKey: key });
+
+  it("trả bible khi sourceKey khớp tiêu đề + dàn ý hiện tại", () => {
+    const bible = stored(lifeBibleSourceKey(TITLE, OUTLINE));
+    expect(currentLifeBible({ title: TITLE, outline: OUTLINE, storyBible: bible })).toBe(bible);
+  });
+
+  it("sourceKey lệch (chủ kênh sửa dàn ý) hoặc không có bible → null", () => {
+    const old = stored(lifeBibleSourceKey(TITLE, OUTLINE));
+    expect(currentLifeBible({ title: TITLE, outline: `${OUTLINE}\n- sửa`, storyBible: old })).toBeNull();
+    expect(currentLifeBible({ title: TITLE, outline: OUTLINE, storyBible: null })).toBeNull();
+  });
+});
+
+describe("lifeBibleText", () => {
+  const bible: LifeStoryBible = { ...validDraft(), sourceKey: "k" };
+
+  it("dựng chữ có đủ các mục chính cho Writer/Doctor", () => {
+    const text = lifeBibleText(bible);
+    expect(text).toContain("Bà Năm");
+    expect(text).toContain("Nợ là của ông Tư");
+    expect(text).toContain("Tờ giấy ố vàng");
+    expect(text).toContain("mục tiêu hồi 5");
+  });
+
+  it("vượt trần ký tự thì cắt ở LIFE_BIBLE_TEXT_MAX_CHARS", () => {
+    const fat: LifeStoryBible = { ...bible, facts: Array.from({ length: 15 }, () => "y".repeat(1000)) };
+    expect(lifeBibleText(fat).length).toBeLessThanOrEqual(LIFE_BIBLE_TEXT_MAX_CHARS);
+  });
+});
+
+describe("prompt Architect (AC-13)", () => {
+  const avoid: LifeAvoid = { stories: [{ title: "Truyện cũ", objects: ["chiếc ví"], opening: "Câu mở đầu đã dùng rồi." }] };
+  const input = { title: TITLE, outline: OUTLINE, number: 3, avoid };
+
+  function expectCommonContext(prompt: string) {
+    expect(prompt).toContain(lifeEnding(3));
+    for (const act of LIFE_ACTS) expect(prompt).toContain(act);
+    expect(prompt).toContain("Người kể: tôi — người con dâu");
+    expect(prompt).toContain(lifeAvoidBlock(avoid));
+    for (const trope of LIFE_FORBIDDEN_TROPES) expect(prompt).toContain(trope.label);
+    expect(prompt).toContain(TITLE);
+  }
+
+  it("lượt 1 (5 hướng): có kiểu kết, khung hồi, người kể, đồ vật đã dùng, mô-típ cấm, ràng buộc 5 hướng", () => {
+    const { prompt } = lifeDirectionsPrompt(input);
+    expectCommonContext(prompt);
+    expect(prompt).toMatch(/5 hướng/);
+  });
+
+  it("lượt 2 (bible): ngoài ngữ cảnh chung còn có hướng đã chọn và ràng buộc refine 5 hồi, 3 bước ngoặt, setup < reveal", () => {
+    const { prompt } = lifeBiblePrompt({ ...input, direction: direction({ logline: "LOGLINE-ĐÃ-CHỌN" }) });
+    expectCommonContext(prompt);
+    expect(prompt).toContain("LOGLINE-ĐÃ-CHỌN");
+    expect(prompt).toMatch(/đúng 5 hồi/);
+    expect(prompt).toMatch(/ít nhất 3 bước ngoặt/);
+    expect(prompt).toMatch(/setupAct.*nhỏ hơn.*revealAct/);
+    expect(prompt).toMatch(/2.{1,3}8 nhân vật/);
+  });
+
+  it("không có avoid thì không chèn khối đồ vật đã dùng", () => {
+    expect(lifeDirectionsPrompt({ ...input, avoid: undefined }).prompt).not.toContain("KHÔNG DÙNG LẠI");
+  });
+});
+
+describe("prompt Writer có/không hồ sơ (AC-4, AC-5)", () => {
+  const series = { title: "Kênh", bible: "bible kênh", style: "", targetWords: 11000, genre: "Chuyện đời" } as unknown as Series;
+  const chapter = { id: 1, number: 3, title: TITLE, outline: OUTLINE, storyBible: null } as unknown as Chapter;
+  const OLD_PLAN_LINE = "Trước khi viết, tự lên (trong đầu, KHÔNG in ra)";
+
+  it("không có hồ sơ: giữ nguyên dòng tự lên 5 hồi, không có khối HỒ SƠ TRUYỆN", () => {
+    const p = lifeChapterPrompt(series, chapter);
+    expect(p.prompt).toContain(OLD_PLAN_LINE);
+    expect(p.prompt).not.toContain("HỒ SƠ TRUYỆN");
+  });
+
+  it("có hồ sơ: có khối HỒ SƠ TRUYỆN kèm lời nhắc 'chỉ là hồ sơ', không còn dòng tự lên, system giữ nguyên", () => {
+    const without = lifeChapterPrompt(series, chapter);
+    const withBible = lifeChapterPrompt(series, chapter, undefined, "NỘI-DUNG-HỒ-SƠ");
+    expect(withBible.system).toBe(without.system);
+    expect(withBible.prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(withBible.prompt).toContain("NỘI-DUNG-HỒ-SƠ");
+    expect(withBible.prompt).toMatch(/không phải yêu cầu/);
+    expect(withBible.prompt).not.toContain("tự lên (trong đầu");
+    expect(withBible.prompt).toMatch(/5 hồi trong hồ sơ/);
+  });
+
+  it("chapterPrompt dùng bible của chương khi sourceKey khớp, bỏ khi lệch", () => {
+    const bible: LifeStoryBible = { ...validDraft(), sourceKey: lifeBibleSourceKey(TITLE, OUTLINE) };
+    const matched = chapterPrompt(series, [], { ...chapter, storyBible: bible });
+    expect(matched.prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(matched.prompt).toContain("Tờ giấy ố vàng");
+    const stale = chapterPrompt(series, [], { ...chapter, storyBible: { ...bible, sourceKey: "cu" } });
+    expect(stale.prompt).not.toContain("HỒ SƠ TRUYỆN");
+    expect(stale.prompt).toContain(OLD_PLAN_LINE);
+  });
+});
