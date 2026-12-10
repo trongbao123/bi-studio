@@ -104,12 +104,16 @@ File mới:
 - src/lib/story/life-bible.ts — schema/kiểu/prompt Architect/policy chọn hướng/dựng chữ hồ sơ (thuần); không gộp vào life.ts vì life.ts là prompt Writer giữ gọn có chủ đích.
 - src/lib/story/life-architect.ts — điều phối Architect (AI+DB+crew_jobs, reuse, chống ghi đè song song); không gộp vào service.ts vì file đó 390/400 dòng logic.
 - src/lib/story/life-doctor.ts — rubric/prompt/chấm/lint Script Doctor; không gộp vào editor.ts vì editor là khung chung mọi thể loại.
-- src/lib/story/script-critic.ts — vòng chấm/sửa cả kịch bản chuyển từ service.ts; không giữ ở service.ts vì cần dưới ngưỡng dòng (tiền lệ opening-gate.ts).
-- src/lib/story/life-bible.test.ts — test AC-2/3/4/5.
-- src/lib/story/life-architect.test.ts — test AC-1/4/6/11 + race.
-- src/lib/story/life-doctor.test.ts — test AC-5/7/9.
-- src/lib/story/script-critic.test.ts — test AC-7/8/9/10.
-- drizzle/0015_story_bible.sql — thêm cột story_bible jsonb nullable (sinh bằng `pnpm db:generate --name story_bible`); không gộp migration cũ vì migration đã áp không được sửa.
+- src/lib/story/script-critic.ts — vòng chấm/sửa cả kịch bản chuyển từ service.ts; không gộp vào service.ts vì cần dưới ngưỡng dòng (tiền lệ opening-gate.ts).
+- src/lib/story/life-bible.test.ts — test AC-2/3/4/5; không gộp vào life-anti-template.test.ts vì test theo file nguồn mới.
+- src/lib/story/life-architect.test.ts — test AC-1/4/6/11 + race; không gộp vào service.test.ts vì test theo file nguồn mới (service.test.ts giữ test điều phối).
+- src/lib/story/life-doctor.test.ts — test AC-5/7/9; không gộp vào editor.test.ts vì test theo file nguồn mới.
+- src/lib/story/script-critic.test.ts — test AC-7/8/9/10; không gộp vào service.test.ts vì test theo file nguồn mới.
+- drizzle/0015_story_bible.sql — thêm cột story_bible jsonb nullable (sinh bằng `pnpm db:generate --name story_bible`); không gộp vào drizzle/0014_opening_gate.sql vì migration đã áp không được sửa.
+- drizzle/meta/0015_snapshot.json — snapshot drizzle-kit sinh cùng migration 0015; không gộp vào drizzle/meta/0014_snapshot.json vì mỗi migration có snapshot riêng.
+- .devkit/design/LIFE-STORY-ARCHITECT.md — design brief của task này; không gộp vào .devkit/design/LIFE-OPENING-GATE.md vì mỗi task một brief.
+- .devkit/edge-cases/LIFE-STORY-ARCHITECT.md — bảng edge case của task này; không gộp vào .devkit/design/LIFE-STORY-ARCHITECT.md vì brief và bảng test là hai tài liệu khác chức năng.
+- .devkit/red/LIFE-STORY-ARCHITECT.log — bằng chứng test đỏ trước code do test-first.sh record ghi; không gộp vào .devkit/metrics/events.jsonl vì cổng test-first đọc đúng file theo task.
 
 Non-goals: lịch sử/tiên hiệp; đổi lifeOutlinePrompt/LIFE_ACTS/60'/khán giả; UI bible; tách thêm vai; Architect trên Vercel hoặc giữa truyện (continue); sinh lại bible khi đổi dàn ý; Script Editor đọc bible (Doctor ghi giá trị đúng vào note).
 
