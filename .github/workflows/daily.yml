@@ -77,6 +77,10 @@ jobs:
           path: .render
           key: render-daily-${{ github.run_id }}
           restore-keys: render-daily-
+      # Áp migration (idempotent) trước khi chạy code mới: job này có thể chạy trước khi Vercel deploy kịp áp cột mới (vd chapters.story_bible).
+      - run: node scripts/migrate.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: pnpm exec tsx pipeline/daily.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

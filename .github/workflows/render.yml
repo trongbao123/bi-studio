@@ -80,6 +80,10 @@ jobs:
             for (const key of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_SERVICE_V2', 'ACTIONS_CACHE_URL']) {
               if (process.env[key]) core.exportVariable(key, process.env[key]);
             }
+      # Áp migration (idempotent) trước khi chạy code mới: job này có thể chạy trước khi Vercel deploy kịp áp cột mới (vd chapters.story_bible).
+      - run: node scripts/migrate.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       # Dừng SỚM hơn trần job (355) để bước lưu cache .render còn ~55 phút: cache 4,4 GB không kịp lưu khi job bị huỷ
       # ở phút 355 → lượt dựng #10095 mất trắng 5,6 giờ cảnh đã dựng (run 47528017403).
       - timeout-minutes: 300
