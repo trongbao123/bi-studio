@@ -4,6 +4,8 @@ on:
     # 2 lượt/ngày (8h17 và 20h17 VN): mỗi lượt tốn ~3–4 phút setup (apt, pnpm, cache) nên ít lượt hơn = đỡ phút Actions repo private (free 2.000 phút/tháng).
     # Lượt 8h17 viết + render + dựng tập kịp lịch đăng 15h; lượt 20h17 làm tiếp phần dang dở (hết quota, lỗi) và dựng tập nếu còn thiếu.
     - cron: "17 1,13 * * *"
+    # 1h41 VN: ngay sau khi lượt Claude mở lại (~18:30 UTC) — video dựng CPU ~9,5 giờ nên phải bắt đầu sớm mới kịp lịch 19h VN cùng ngày.
+    - cron: "41 18 * * *"
   workflow_dispatch:
     inputs:
       maintenance_only:
