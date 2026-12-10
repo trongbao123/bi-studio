@@ -127,6 +127,12 @@ export async function markRenderDispatched(videoId: number): Promise<void> {
   await db().update(videos).set({ meta: metaPatchSql({ renderDispatchedAt: new Date().toISOString() }) }).where(eq(videos.id, videoId));
 }
 
+/**
+ * Video không đang được viết lại truyện (`meta.slimRewriting`, xem life-rewrite.ts). `renderVideo` hoãn nhận video đó, nên nếu nó
+ * đứng đầu hàng thì chiếm "1 video/kênh" mỗi lượt mà không dựng được gì, chặn cả hàng phía sau — loại khỏi hàng đợi ngay từ đầu.
+ */
+export const notSlimRewriting = () => sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`;
+
 /** Video chưa được đẩy job riêng trong `RENDER_REDISPATCH_MINUTES` phút qua (quá hạn mà job không chạy thì tự đủ điều kiện đẩy lại). */
 export function notDispatchedRecently(now: Date) {
   const cutoff = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE).toISOString();
@@ -188,7 +194,7 @@ export async function dispatchNextInChannel(channel: string): Promise<number | n
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(regularVideo(), eq(series.channel, channel), eq(series.autopilot, true), eq(videos.status, "queued"), notDispatchedRecently(now)));
+    .where(and(regularVideo(), eq(series.channel, channel), eq(series.autopilot, true), eq(videos.status, "queued"), notSlimRewriting(), notDispatchedRecently(now)));
   const next = sortRenderQueue(rows)[0];
   if (!next || !(await dispatchRenderJob(next.id))) return null;
   await markRenderDispatched(next.id);

@@ -11,6 +11,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { accessToken, channelOfVideo, cleanTags, getYoutubeAuth, noAngle, YoutubeAuthError } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
+import { aiDisclosedStatus } from "@/lib/youtube-status";
 import { CrewRecorder, runUrl } from "./crew";
 import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
@@ -40,13 +41,9 @@ export async function uploadVideo(token: string, u: Upload) {
     body: JSON.stringify({
       // 24 = Entertainment.
       snippet: { title: u.title.slice(0, 100), description: u.description.slice(0, 5000), tags: u.tags, categoryId: "24", defaultLanguage: "vi" },
-      status: {
-        // Lên lịch: để riêng tư tới đúng giờ thì YouTube tự công khai; không có lịch thì công khai ngay.
-        ...(u.publishAt ? { privacyStatus: "private", publishAt: u.publishAt.toISOString() } : { privacyStatus: "public" }),
-        selfDeclaredMadeForKids: false,
-        // Nhãn "nội dung đã chỉnh sửa/tổng hợp" bắt buộc với giọng đọc + ảnh AI.
-        containsSyntheticMedia: true,
-      },
+      // Lên lịch: để riêng tư tới đúng giờ thì YouTube tự công khai; không có lịch thì công khai ngay.
+      // Nhãn "nội dung đã chỉnh sửa/tổng hợp" bắt buộc với giọng đọc + ảnh AI (aiDisclosedStatus).
+      status: aiDisclosedStatus(u.publishAt ? { privacyStatus: "private", publishAt: u.publishAt.toISOString() } : { privacyStatus: "public" }),
     }),
   });
   if (init.ok) await recordYoutubeUnits("videoUpload");

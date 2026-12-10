@@ -189,22 +189,55 @@ function newestPerDay(reports: ReportingReportFile[]): ReportingReportFile[] {
 /** Nhớ trong tiến trình theo `report.id` (nội dung 1 report không đổi) — nhiều video/lượt gọi cùng tiến trình không tải lại CSV. */
 const csvByReportId = new Map<string, string | null>();
 
-/** Tải nội dung CSV của 1 report (lỗi/thiếu scope → `null`, không chặn các report khác); nhớ theo id để khỏi tải lại. */
+/** Số lần thử lại tối đa khi tải CSV gặp lỗi tạm thời (429/5xx/mạng/quá hạn). */
+const CSV_MAX_RETRIES = 2;
+/** Chờ trước lần thử lại thứ n = n × giá trị này (Reporting API hay 429/5xx khi tải liền nhiều report). */
+const CSV_RETRY_BACKOFF_MS = 2_000;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR = 500;
+const BODY_LOG_CHARS = 200;
+
+/** Lỗi tạm thời đáng thử lại: 429, 5xx (không thử lại 4xx khác — URL hết hạn/không có quyền thì thử lại cũng vậy). */
+const isRetryableStatus = (status: number) => status === HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Một lần GET `downloadUrl`; lỗi mạng/quá hạn trả `null` để bên gọi thử lại như lỗi tạm thời. */
+async function fetchReportFile(token: string, url: string): Promise<Response | null> {
+  try {
+    return await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  } catch (error) {
+    console.warn(`⚠ Reporting tải CSV lỗi mạng/quá hạn: ${error instanceof Error ? error.message : error}`);
+    return null;
+  }
+}
+
+/**
+ * Tải nội dung CSV của 1 report (thiếu scope → ném `YoutubeAuthError`; lỗi khác → `null`, không chặn các report khác);
+ * nhớ theo id để khỏi tải lại. Lỗi tạm thời (429/5xx/mạng) thử lại tối đa `CSV_MAX_RETRIES` lần; mọi lỗi cuối cùng đều
+ * log status + đầu body để biết gốc (trước đây chỉ có "tải lỗi" không rõ vì sao).
+ */
 async function downloadReportCsv(channel: string, token: string, report: ReportingReportFile): Promise<string | null> {
   const cached = csvByReportId.get(report.id);
   if (cached !== undefined) return cached;
-  const csvResponse = await fetch(report.downloadUrl, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  let csv: string | null;
-  if (csvResponse.ok) {
-    await clearNeedsReconnect(channel);
-    csv = await csvResponse.text();
-  } else {
-    const body = (await csvResponse.json().catch(() => ({}))) as { error?: unknown };
+  let csv: string | null = null;
+  for (let attempt = 0; attempt <= CSV_MAX_RETRIES; attempt++) {
+    if (attempt > 0) await sleep(attempt * CSV_RETRY_BACKOFF_MS);
+    const csvResponse = await fetchReportFile(token, report.downloadUrl);
+    if (!csvResponse) continue;
+    if (csvResponse.ok) {
+      await clearNeedsReconnect(channel);
+      csv = await csvResponse.text();
+      break;
+    }
+    const raw = await csvResponse.text().catch(() => "");
+    const body = (() => { try { return JSON.parse(raw) as { error?: unknown }; } catch { return {} as { error?: unknown }; } })();
     if (csvResponse.status === HTTP_FORBIDDEN && isInsufficientScopeError(body)) {
       await markNeedsReconnect(channel);
       throw new YoutubeAuthError("YouTube Reporting requires authorization.");
     }
-    csv = null;
+    console.warn(`⚠ ${channel}: tải CSV report ${report.id} (${report.startTime}) → HTTP ${csvResponse.status} ${raw.slice(0, BODY_LOG_CHARS)}`);
+    if (!isRetryableStatus(csvResponse.status)) break;
   }
   if (csv !== null) csvByReportId.set(report.id, csv);
   return csv;

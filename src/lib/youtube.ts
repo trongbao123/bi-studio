@@ -5,6 +5,7 @@ import { CHANNEL_URL } from "./channel";
 import { decrypt, encrypt } from "./crypto";
 import { recordYoutubeUnits } from "./yt-units";
 import { cleanTags } from "./youtube-tags";
+import { aiDisclosedStatus } from "./youtube-status";
 
 export const YT_KEY = "youtube";
 /** Kênh gốc (Thôn Phệ Audio) — token ở app_settings "youtube"; kênh khác ở "youtube:<khoá>". Mỗi bộ truyện gắn 1 kênh (series.channel). */
@@ -267,7 +268,7 @@ export async function holdYoutubeVideo(youtubeId: string) {
   const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status", {
     method: "PUT",
     headers: { Authorization: `Bearer ${await accessToken(auth.refreshToken)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ id: youtubeId, status: { privacyStatus: "private", selfDeclaredMadeForKids: false } }),
+    body: JSON.stringify({ id: youtubeId, status: aiDisclosedStatus({ privacyStatus: "private" }) }),
   });
   if (!res.ok) throw new Error(`YouTube từ chối giữ riêng tư: ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
@@ -279,7 +280,7 @@ export async function updateYoutubePublishAt(youtubeId: string, publishAt: Date)
   const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status", {
     method: "PUT",
     headers: { Authorization: `Bearer ${await accessToken(auth.refreshToken)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ id: youtubeId, status: { privacyStatus: "private", publishAt: publishAt.toISOString(), selfDeclaredMadeForKids: false } }),
+    body: JSON.stringify({ id: youtubeId, status: aiDisclosedStatus({ privacyStatus: "private", publishAt: publishAt.toISOString() }) }),
   });
   if (!res.ok) throw new Error(`YouTube từ chối đổi lịch: ${res.status} ${(await res.text()).slice(0, 200)}`);
 }

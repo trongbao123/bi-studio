@@ -328,3 +328,38 @@ it("reuses the actual job another operator created during setup", async () => {
   expect(await enableThumbnailReports("lich-su")).toBe("other-operator");
   expect(read).toHaveBeenCalledTimes(3);
 });
+
+describe("tải CSV report Reach lỗi", () => {
+  const oneReport = (id: string) => json({ reports: [{ id, startTime: "2026-12-01", createTime: "2026-12-02T00:00:00Z", downloadUrl: `https://dl/${id}` }] });
+  const statsBody = { columnHeaders: [{ name: "views" }, { name: "averageViewPercentage" }, { name: "averageViewDuration" }], rows: [[1, 2, 3]] };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("503 rồi 200 → thử lại và dùng CSV (không bỏ ngày)", async () => {
+    vi.useFakeTimers();
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-retry");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchSpy = vi.fn()
+      .mockResolvedValueOnce(json(statsBody)).mockResolvedValueOnce(oneReport("retry-ok"))
+      .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+      .mockResolvedValueOnce(csvResponse(reachCsvRows([{ videoId: "v-r", impressions: 70, ctr: 0.1 }])));
+    vi.stubGlobal("fetch", fetchSpy);
+    const pending = videoStats("chuyen-doi", "v-r", 1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await pending)!.impressions).toBe(70);
+    expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === "https://dl/retry-ok")).toHaveLength(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("HTTP 503"));
+  });
+
+  it("404 → không thử lại, log status + đầu body, không có số reach", async () => {
+    reportingJobs.set("chuyen-doi:channel_reach_basic_a1", "job-404");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchSpy = vi.fn()
+      .mockResolvedValueOnce(json(statsBody)).mockResolvedValueOnce(oneReport("gone"))
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    expect((await videoStats("chuyen-doi", "v-g", 1))!.impressions).toBeNull();
+    expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === "https://dl/gone")).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/HTTP 404 not found/));
+  });
+});

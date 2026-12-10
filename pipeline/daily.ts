@@ -30,7 +30,7 @@ import { LifeScenesPendingError } from "./life-budget";
 import { requeueStuck } from "./render-liveness";
 
 export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liveness";
-import { markRenderDispatched, notDispatchedRecently, renderDoneStepsSql, renderJobsInFlight, renderJobsToStart, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
+import { markRenderDispatched, notDispatchedRecently, notSlimRewriting, renderDoneStepsSql, renderJobsInFlight, renderJobsToStart, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
 export type { RenderQueueRow };
 import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
 import { pool } from "./ffmpeg";
@@ -155,7 +155,7 @@ async function renderQueue(failures: string[]) {
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true), withoutRunningLegacyEdit(), notDispatchedRecently(new Date())))
+      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true), withoutRunningLegacyEdit(), notSlimRewriting(), notDispatchedRecently(new Date())))
       .orderBy(asc(videos.id)),
     focusChannel(),
   );
