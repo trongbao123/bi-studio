@@ -268,7 +268,7 @@ export async function holdYoutubeVideo(youtubeId: string) {
   const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status", {
     method: "PUT",
     headers: { Authorization: `Bearer ${await accessToken(auth.refreshToken)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ id: youtubeId, status: aiDisclosedStatus({ privacyStatus: "private" }) }),
+    body: JSON.stringify({ id: youtubeId, status: aiDisclosedStatus({ privacyStatus: "private", embeddable: true, publicStatsViewable: true }) }),
   });
   if (!res.ok) throw new Error(`YouTube từ chối giữ riêng tư: ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
@@ -280,7 +280,7 @@ export async function updateYoutubePublishAt(youtubeId: string, publishAt: Date)
   const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status", {
     method: "PUT",
     headers: { Authorization: `Bearer ${await accessToken(auth.refreshToken)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ id: youtubeId, status: aiDisclosedStatus({ privacyStatus: "private", publishAt: publishAt.toISOString() }) }),
+    body: JSON.stringify({ id: youtubeId, status: aiDisclosedStatus({ privacyStatus: "private", publishAt: publishAt.toISOString(), embeddable: true, publicStatsViewable: true }) }),
   });
   if (!res.ok) throw new Error(`YouTube từ chối đổi lịch: ${res.status} ${(await res.text()).slice(0, 200)}`);
 }

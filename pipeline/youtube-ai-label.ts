@@ -27,7 +27,7 @@ async function applyLabel(token: string, youtubeId: string, status: ReturnType<t
   if (!res.ok) throw new Error(`videos.update ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
 
-async function main(apply: boolean) {
+export async function main(apply: boolean) {
   await loadSecrets(true);
   const rows = await db()
     .select({ long: videos.youtubeVideoId, short: videos.youtubeShortId, meta: videos.meta, channel: series.channel })
@@ -53,4 +53,5 @@ async function main(apply: boolean) {
   }
 }
 
-main(process.argv.includes("--apply")).then(() => process.exit(0));
+// Chạy trực tiếp bằng tsx; trên Actions gọi qua render.ts "ailabel" / "ailabel:apply" (token YouTube chỉ giải mã được ở runner).
+if (process.argv[1]?.endsWith("youtube-ai-label.ts")) main(process.argv.includes("--apply")).then(() => process.exit(0));

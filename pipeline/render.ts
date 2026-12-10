@@ -2305,6 +2305,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // stats:<kênh> = in view/like/bình luận video dài + Short của kênh (chỉ đọc).
     // retitle:66,86,… = chuyện đời: trả tiêu đề về đúng tiêu đề truyện (DB + YouTube).
     if (arg.startsWith("retitle:")) return import("./seo-redo").then(async (x) => { for (const id of arg.slice(8).split(",").map(Number)) await x.retitleLife(id); });
+    // ailabel = liệt kê video chưa chắc có nhãn AI; ailabel:apply = gắn nhãn containsSyntheticMedia, giữ nguyên status khác.
+    if (arg === "ailabel" || arg === "ailabel:apply") return import("./youtube-ai-label").then((x) => x.main(arg === "ailabel:apply"));
     if (arg.startsWith("stats:")) return import("./yt-stats").then((x) => x.printStats(arg.slice(6)));
     // replace:<id> = thay bản đã hẹn giờ (chưa công chiếu) trên YouTube bằng bản render mới trên release.
     if (arg.startsWith("replace:")) return import("./replace-youtube").then((x) => x.replaceOnYoutube(Number(arg.slice(8))));
