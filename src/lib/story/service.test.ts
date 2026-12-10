@@ -96,6 +96,7 @@ function multiPassLifeChapter(content: string, openingGate: Chapter["openingGate
     dossier,
     factIssues: null,
     openingGate,
+    storyBible: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

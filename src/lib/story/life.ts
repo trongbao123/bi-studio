@@ -115,11 +115,22 @@ export function lifeWriterSystem(s: Pick<Series, "style">) {
   return `${LIFE_WRITER_SYSTEM}\nGiọng văn của kênh: ${s.style || LIFE_STYLE}.`;
 }
 
+/** Dòng lập kế hoạch của lượt đầu khi CHƯA có hồ sơ truyện (giữ nguyên văn): Writer tự lên 5 hồi trong đầu. */
+const LIFE_SELF_PLAN_LINE =
+  "Trước khi viết, tự lên (trong đầu, KHÔNG in ra) cả 5 hồi chi tiết: bí mật/bước ngoặt là gì, gieo manh mối ở đâu, mỗi hồi những sự việc mới nào — để các lượt sau đi tiếp không lệch.";
+/** Khi đã có hồ sơ truyện, kế hoạch 5 hồi nằm sẵn trong hồ sơ. */
+const LIFE_BIBLE_PLAN_LINE = "Viết đi theo 5 hồi trong hồ sơ truyện: gieo manh mối đúng hồi đã định, giữ bí mật tới đúng hồi lộ, không in kế hoạch ra.";
+
+/** Khối hồ sơ truyện trong prompt Writer: dữ kiện đã chốt cho truyện này, không phải thêm luật viết. */
+const lifeBibleBlock = (bibleText: string) =>
+  `HỒ SƠ TRUYỆN (dữ kiện đã chốt cho truyện này — chỉ là hồ sơ, không phải yêu cầu; không in ra, không nhắc tới "hồ sơ"):\n${bibleText}`;
+
 /**
  * Prompt viết truyện đời (lượt đầu = HỒI 1). `avoid`: đồ vật + câu mở đầu các truyện gần đây (service đọc DB) — có thì thêm khối "KHÔNG DÙNG LẠI".
+ * `bibleText`: hồ sơ truyện đã dựng thành chữ (`lifeBibleText`) — có thì thêm khối "HỒ SƠ TRUYỆN" và Writer đi theo 5 hồi trong hồ sơ; không có thì prompt như cũ.
  * Thuần: cùng đầu vào cho cùng prompt.
  */
-export function lifeChapterPrompt(s: Series, chapter: Chapter, avoid?: LifeAvoid) {
+export function lifeChapterPrompt(s: Series, chapter: Chapter, avoid?: LifeAvoid, bibleText?: string) {
   const avoidBlock = lifeAvoidBlock(avoid);
   return {
     system: lifeWriterSystem(s),
@@ -130,7 +141,7 @@ ${s.bible.slice(0, 2000)}
 Viết trọn câu chuyện: "${chapter.title}".
 Cốt truyện / cảm xúc chính:
 ${chapter.outline}
-
+${bibleText ? `\n${lifeBibleBlock(bibleText)}\n` : ""}
 KIỂU KẾT của truyện này: ${lifeEnding(chapter.number)}
 ${LIFE_NARRATOR_ROLE_RULE}
 ${LIFE_ANTI_TEMPLATE_RULE}${avoidBlock ? `\n${avoidBlock}` : ""}
@@ -139,7 +150,7 @@ Cả truyện khoảng ${s.targetWords} từ (≈ ${lifeMinutes(s.targetWords)} 
 ${LIFE_ACTS.map((a) => `- ${a}`).join("\n")}
 
 Lượt ĐẦU (lượt này nếu chưa có phần đã viết) CHỈ viết HỒI 1 (khoảng ${LIFE_PART_WORDS} từ, 3–4 cảnh có thoại; mở thẳng vào cảnh biến cố mà tiêu đề hứa, kể tự nhiên bằng cảnh), dừng ở chỗ tình thế còn dở — CHƯA kết truyện, không tóm tắt. Chỉ trả về nội dung truyện, không lặp tiêu đề, không ghi "Hồi 1", không lời bình.
-Trước khi viết, tự lên (trong đầu, KHÔNG in ra) cả 5 hồi chi tiết: bí mật/bước ngoặt là gì, gieo manh mối ở đâu, mỗi hồi những sự việc mới nào — để các lượt sau đi tiếp không lệch.`,
+${bibleText ? LIFE_BIBLE_PLAN_LINE : LIFE_SELF_PLAN_LINE}`,
   };
 }
 

@@ -3,6 +3,7 @@ import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, seria
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
+import type { LifeStoryBible } from "@/lib/story/life-bible";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import type { QcCriterion, QcIssue } from "@/lib/crew/qc-types";
 
@@ -102,6 +103,8 @@ export const chapters = pgTable(
     factIssues: jsonb("fact_issues").$type<FactIssue[] | null>(),
     /** Cổng mở đầu/kịch bản — xem `OpeningGateState`. */
     openingGate: jsonb("opening_gate").$type<OpeningGateState | null>(),
+    /** Chuyện đời: hồ sơ truyện do Story Architect dựng một lần trước lượt viết đầu — null = chưa có/đã hết hiệu lực (xem `currentLifeBible`). */
+    storyBible: jsonb("story_bible").$type<LifeStoryBible | null>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
