@@ -248,7 +248,11 @@ export async function historicalChannelReach(channel: string) {
   const totals = new Map<string, ReachAggregate & { firstDay: string; lastDay: string }>();
   for (const report of reports) {
     const csv = await downloadReportCsv(channel, token, report);
-    if (csv === null) throw new Error("Không tải được báo cáo Reach ngày " + report.startTime);
+    // Một ngày tải lỗi (Google hay trả hỏng report cũ) không được làm mất số của mọi ngày khác — bỏ ngày đó, báo log.
+    if (csv === null) {
+      console.warn(`⚠ ${channel}: bỏ qua báo cáo Reach ngày ${report.startTime} (tải lỗi)`);
+      continue;
+    }
     const day = report.startTime.slice(0, 10);
     for (const [id, measured] of parseReachDay(csv)) {
       const prior = totals.get(id) ?? { impressions: 0, weightedCtr: 0, firstDay: day, lastDay: day };
