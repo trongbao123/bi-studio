@@ -146,25 +146,41 @@ export function queueTimeoutNotice(minutes: number, fallback: string): string {
   return `Kaggle chưa cấp GPU sau ${minutes} phút — lùi về ${fallback}`;
 }
 
-/** Cầu dao theo PROCESS: hàng chờ GPU quá hạn MỘT lần trong job là `pushKernel` chặn mọi kernel GPU mới cho phần còn lại (AC-3). */
-let gpuQueueTripped = false;
+/** Cầu dao nghỉ bao lâu rồi mới cho thử GPU lại (`KAGGLE_BREAKER_COOLDOWN_MINUTES`, mặc định 30): một lần hàng chờ quá hạn ở bước
+ * đầu job (đọc giọng) không được chặn bước ghép video chạy sau vài giờ, nhưng cũng không thử dồn mỗi 5 phút khi Kaggle đang tắc. */
+const DEFAULT_BREAKER_COOLDOWN_MINUTES = 30;
+const MS_PER_MINUTE_BREAKER = 60_000;
 
-function tripGpuQueueBreaker(minutes: number): void {
-  if (gpuQueueTripped) return;
-  gpuQueueTripped = true;
-  console.warn(`⚠ ${queueTimeoutNotice(minutes, "dự phòng")} — tắt Kaggle GPU cho phần còn lại của job`);
+export function breakerCooldownMs(env: NodeJS.ProcessEnv = process.env): number {
+  const minutes = Number(env.KAGGLE_BREAKER_COOLDOWN_MINUTES);
+  return (Number.isFinite(minutes) && minutes >= 0 ? minutes : DEFAULT_BREAKER_COOLDOWN_MINUTES) * MS_PER_MINUTE_BREAKER;
 }
 
-/** Cầu dao GPU (AC-3) chưa bật — caller kiểm TRƯỚC khi upload dataset, tránh tốn công upload rồi mới bị `pushKernel` chặn. */
+
+/** Cầu dao theo PROCESS: hàng chờ GPU quá hạn thì `pushKernel` chặn kernel GPU mới cho tới khi hết thời gian nghỉ (AC-3). */
+let gpuQueueTrippedAt: number | null = null;
+
+/** Cầu dao còn đóng (đang chặn) tại `now` không — hàm thuần, test bằng đồng hồ giả. */
+export function breakerOpen(trippedAt: number | null, now: number, cooldownMs: number): boolean {
+  return trippedAt !== null && now - trippedAt < cooldownMs;
+}
+
+function tripGpuQueueBreaker(minutes: number): void {
+  if (breakerOpen(gpuQueueTrippedAt, Date.now(), breakerCooldownMs())) return;
+  gpuQueueTrippedAt = Date.now();
+  console.warn(`⚠ ${queueTimeoutNotice(minutes, "dự phòng")} — tạm tắt Kaggle GPU ${breakerCooldownMs() / MS_PER_MINUTE_BREAKER} phút`);
+}
+
+/** Cầu dao GPU (AC-3) không chặn — caller kiểm TRƯỚC khi upload dataset, tránh tốn công upload rồi mới bị `pushKernel` chặn. */
 export function gpuQueueAvailable(): boolean {
-  return !gpuQueueTripped;
+  return !breakerOpen(gpuQueueTrippedAt, Date.now(), breakerCooldownMs());
 }
 
 export type PushKernelOptions = { slug: string; title: string; datasetSlug: string; scriptPath?: string; gpu?: boolean; timeoutMinutes?: number; retry?: LimitRetry };
 
 /** Push script lên Kaggle làm kernel riêng tư (GPU theo `gpu`, mặc định bật); vướng giới hạn đồng thời thì thử lại. Trả URL kernel. */
 export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promise<string> {
-  if ((o.gpu ?? true) && gpuQueueTripped) throw new Error("Kaggle GPU đã tắt cho job này (hàng chờ GPU quá hạn trước đó) — dùng đường dự phòng");
+  if ((o.gpu ?? true) && !gpuQueueAvailable()) throw new Error("Kaggle GPU đang tạm tắt (hàng chờ GPU quá hạn gần đây) — dùng đường dự phòng");
   await reapOrphanKernels(auth);
   const script = await readFile(o.scriptPath ?? SCRIPT_PATH, "utf8");
   const body = kernelPushBody({ username: auth.username, slug: o.slug, title: o.title, script, datasetSlug: o.datasetSlug, timeoutSeconds: (o.timeoutMinutes ?? KERNEL_TIMEOUT_MINUTES) * SECONDS_PER_MINUTE, gpu: o.gpu });
