@@ -9,7 +9,7 @@ const LIFE_TRACKS = {
   calm: ["At Rest", "Fireflies and Stardust", "Touching Moments Four - Melody"],
   tension: ["Long Note Four", "Heart of Nowhere"],
   elegy: ["Sad Trio", "Heartbreaking", "Bittersweet"],
-  hope: ["Lasting Hope", "Healing", "Touching Moments Two - Higher"],
+  hope: ["Lasting Hope", "Touching Moments Two - Higher"],
 };
 
 const FALLBACK_LIFE_MOOD = "calm";
