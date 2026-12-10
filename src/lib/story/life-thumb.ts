@@ -13,7 +13,7 @@ const REPEAT_MIN_WORD_CHARS = 3;
 /** Luật chữ thumbnail chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI hay chép). */
 export const LIFE_THUMB_TEXT_RULE =
   `2–${LIFE_THUMB_MAX_WORDS} từ IN HOA, tối đa ${LIFE_THUMB_MAX_CHARS} ký tự, tối đa 2 dòng: vai vế (MẸ / CON / CHỒNG / VỢ / DÂU…) + hành động phũ, hoặc vai vế + một con số; ` +
-  "người lướt đọc 1 giây là hiểu ai làm gì ai. KHÔNG lặp ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
+  "người lướt đọc 1 giây là hiểu ai làm gì ai (thumbnail CTR cao nhất của kênh: 3 từ nêu đúng cặp quan hệ + hành động, hai nhân vật đối đầu cùng thấy rõ mặt). Chữ vàng/trắng cỡ lớn trên nền tối, một màu chủ đạo, tối đa 2 nhân vật trong khung, mặt người trung niên/lớn tuổi rõ cảm xúc; không nhồi thêm nhãn phụ hay mũi tên. KHÔNG lặp nguyên văn ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
   "KHÔNG hình ảnh ẩn dụ văn vẻ, KHÔNG tên nhân vật, KHÔNG nói kết quả, và phải đúng với truyện (đừng gán tội / hành động trái với diễn biến thật)";
 
 /** Gợi ý khung hình của từng phương án chuyện đời, nối sau prompt AI viết. */

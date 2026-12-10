@@ -104,7 +104,7 @@ export type LifeDirection = z.infer<typeof lifeDirectorSchema>;
 
 export function lifeDirectorPrompt(story: string, characterLook: string, targetScenes: number) {
   return {
-    system: `Bạn là đạo diễn kiêm biên tập hình ảnh cho kênh truyện audio "chuyện đời" (Việt Nam hiện đại, khán giả 35–60 tuổi). Bạn KHÔNG viết lại lời kể — bạn quyết mỗi đoạn lời kể lên hình bằng khung hình nào, sao cho hình luôn khớp đúng điều người nghe đang nghe. ${LIFE_LOOK_RULE}`,
+    system: `Bạn là đạo diễn kiêm biên tập hình ảnh cho kênh truyện audio "chuyện đời" (Việt Nam hiện đại, khán giả chủ yếu nữ 25–45 tuổi). Bạn KHÔNG viết lại lời kể — bạn quyết mỗi đoạn lời kể lên hình bằng khung hình nào, sao cho hình luôn khớp đúng điều người nghe đang nghe. ${LIFE_LOOK_RULE}`,
     prompt: `TRUYỆN (mỗi câu có số thứ tự trong ngoặc vuông — dùng đúng số đó cho "from"/"to"):
 <truyen>
 ${numberSentences(story)}

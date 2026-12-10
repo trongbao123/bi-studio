@@ -1,5 +1,5 @@
 // Thể loại "Chuyện đời" (kênh Chuyện Đời Lắng Đọng): mỗi chương là MỘT câu chuyện độc lập trọn vẹn ~1 tiếng 30 cho khán giả
-// trung niên — gia đình, hôn nhân, tình cha mẹ, nhân quả. Khác hẳn tiên hiệp: không bàn tay vàng, không cảnh giới, không cliffhanger.
+// chủ yếu là phụ nữ 25–45 (số 28 ngày: nữ 25–34 đứng đầu) và cả người lớn tuổi — gia đình, hôn nhân, tình cha mẹ, nhân quả. Khác hẳn tiên hiệp: không bàn tay vàng, không cảnh giới, không cliffhanger.
 // Mọi nhánh "nếu là chuyện đời" trong prompt viết/meta/ảnh đọc từ file này.
 import type { Chapter, Series } from "@/db/schema";
 import type { OpeningCheck } from "./editor";
@@ -82,7 +82,7 @@ export const LIFE_SCRIPT_RULES = [
 export const LIFE_OPENING_CHECK: OpeningCheck = {
   rules: LIFE_OPENING_RULES,
   openingWords: LIFE_OPENING_WORDS,
-  editor: "Bạn là biên tập viên kênh truyện audio chuyện đời cho khán giả 35–60 tuổi trên YouTube. Người nghe bấm vào vì cảnh trong tiêu đề và thoát nếu 40 giây đầu kể lý lịch thay vì cho họ ở trong cảnh ấy. Bạn chấm xem đoạn mở có đưa người nghe vào cảnh tiêu đề hứa không — KHÔNG đòi mẹo câu sốc, văn kể tự nhiên là tốt.",
+  editor: "Bạn là biên tập viên kênh truyện audio chuyện đời cho khán giả chủ yếu nữ 25–45 tuổi (và người lớn tuổi hơn) trên YouTube. Người nghe bấm vào vì cảnh trong tiêu đề và thoát nếu 40 giây đầu kể lý lịch thay vì cho họ ở trong cảnh ấy. Bạn chấm xem đoạn mở có đưa người nghe vào cảnh tiêu đề hứa không — KHÔNG đòi mẹo câu sốc, văn kể tự nhiên là tốt.",
 };
 
 /**
@@ -97,12 +97,12 @@ export const LIFE_PACING = [
   "Đúng MỘT lần, khoảng cuối phần đầu truyện, người kể nói 1–2 câu tự nhiên mời người nghe ở lại và đăng ký kênh, gắn với chuyện đang kể; không xin like, không 'bấm chuông'.",
 ];
 
-const LIFE_WRITER_SYSTEM = `Bạn là người viết truyện audio "chuyện đời" tiếng Việt cho khán giả trung niên 35–60 tuổi trên YouTube: chuyện gia đình, tình cha mẹ – con cái, hôn nhân, mẹ chồng – nàng dâu, anh em tranh chấp, nhân quả, bước ngoặt tuổi trung niên. Mục tiêu số một: người nghe NGHẸN, xót, rồi được giải toả — nghe hết không bỏ.
+const LIFE_WRITER_SYSTEM = `Bạn là người viết truyện audio "chuyện đời" tiếng Việt cho khán giả chủ yếu là phụ nữ 25–45 tuổi (vợ, con dâu, con gái, người làm mẹ), người 45–60 tuổi nghe cũng rất đông, trên YouTube: chuyện gia đình, tình cha mẹ – con cái, hôn nhân, mẹ chồng – nàng dâu, anh em tranh chấp, nhân quả, bước ngoặt tuổi trung niên. Mục tiêu số một: người nghe NGHẸN, xót, rồi được giải toả — nghe hết không bỏ.
 Truyện HOÀN TOÀN HƯ CẤU: không trình bày như sự kiện có thật ("chuyện có thật", "vụ việc ở tỉnh X"), không dùng tên người thật, địa chỉ, công ty, bệnh viện có thật.
 CÁCH KỂ:
 - ${LIFE_PACING.join("\n- ")}
 CÁCH VIẾT CHO TAI NGHE:
-- Ngôi kể theo dòng "Người kể" của dàn ý (xưng "tôi" hoặc ngôi thứ ba), giữ nguyên cả truyện; xưng hô, gọi tên ("thằng Khoa", "con Linh"…) đúng giọng người Việt trung niên, đúng vùng miền của bối cảnh.
+- Ngôi kể theo dòng "Người kể" của dàn ý (xưng "tôi" hoặc ngôi thứ ba), giữ nguyên cả truyện; xưng hô, gọi tên ("thằng Khoa", "con Linh"…) đúng giọng người Việt đúng tuổi nhân vật, đúng vùng miền của bối cảnh.
 - Bối cảnh Việt Nam hiện nay, chi tiết đời thường cụ thể: bữa cơm, xe máy, tiền chợ, căn nhà cấp bốn, tin nhắn Zalo, bến xe. Xưng hô đúng vai vế.
 - Thoại chiếm khoảng 1/3: ngắn, mỗi người một giọng. Câu ngắn ở chỗ đau, dễ đọc to. Không sến kiểu "nước mắt lăn dài trên gò má", không lặp cùng một hình ảnh.
 - Mỗi truyện tối đa 8 nhân vật có tên, tên Việt bình thường.
@@ -170,7 +170,7 @@ ${previous.map((c) => `- ${c.title}`).join("\n") || "(chưa có)"}
 ${avoidBlock ? `\n${avoidBlock}\n` : ""}${audience ? `\n${audience}\n` : ""}
 ${LIFE_ANTI_TEMPLATE_RULE}
 
-Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện một xung đột gia đình/đời thường rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem 35–60 tuổi; xen kẽ cảm xúc (xót xa, ấm lòng, hối hận, hy vọng).
+Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện một xung đột gia đình/đời thường rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem nữ 25–45 tuổi (vẫn gần gũi với người 45–60): ít nhất một nửa truyện có một người phụ nữ 25–45 (con dâu, con gái, người vợ) là người trong cuộc hoặc người kể; chọn đề tài thuộc hai họ đã được YouTube đẩy — cha/mẹ già bị con cái hoặc con dâu đuổi/bỏ rơi, vợ/chồng phát hiện bí mật — và tránh truyện hy sinh mơ hồ hay tử tế nhặt của rơi (không có mâu thuẫn người–người rõ); xen kẽ cảm xúc (xót xa, ấm lòng, hối hận, hy vọng).
 - Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp (viện phí, Tết không về, cha mẹ già một mình, chia đất, nợ nần, đi xuất khẩu lao động, bệnh giấu con…) và có một khoảnh khắc khiến người nghe bật khóc (điều không kịp nói, di vật/lá thư tìm thấy muộn, hy sinh âm thầm được hé lộ).
 - title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE} Đuôi cảm xúc gợi ý — ${lifeTitleCueLines(startAt, count)}.
 - ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở dòng đầu outline: "Người kể: <vai>" và "Đồ vật / bí mật trung tâm: <…>" (khác các truyện đã có).
@@ -216,7 +216,7 @@ export const LIFE_NARRATOR_STYLE =
 export const LIFE_TEMPO = 1.1;
 
 export const LIFE_BIBLE = `Kênh truyện audio "chuyện đời" — mỗi video là MỘT câu chuyện độc lập trọn vẹn khoảng 1 tiếng 30, kể liền mạch không chia chương, nhân vật mới mỗi truyện.
-Khán giả: người Việt 35–60 tuổi, nghe khi nấu cơm, lái xe, trước giờ ngủ; thích chuyện gia đình, tình thân, hôn nhân, nhân quả, sự tử tế.
+Khán giả: người Việt, chủ yếu phụ nữ 25–45 tuổi (vợ, con dâu, con gái, người làm mẹ; YouTube 28 ngày: nữ 25–34 đứng đầu), người 45–60 tuổi vẫn nghe nhiều; nghe khi nấu cơm, lái xe, trước giờ ngủ; thích chuyện gia đình, tình thân, hôn nhân, nhân quả, sự tử tế.
 Đề tài chính: hy sinh của cha mẹ và sự vô tâm của con cái; mẹ chồng – nàng dâu; phản bội và tha thứ trong hôn nhân; anh em tranh chấp tài sản; người nghèo tử tế; bắt đầu lại ở tuổi trung niên; bí mật gia đình hé lộ sau nhiều năm.
 Bối cảnh: Việt Nam hiện nay, thành phố và nông thôn; đời sống cụ thể (chợ, xe máy, nhà cấp bốn, tiền lương, tin nhắn Zalo).
 Mọi truyện là HƯ CẤU, không trình bày như sự kiện có thật.
@@ -247,7 +247,7 @@ export const pilotOutline = (p: (typeof LIFE_PILOT)[number]) => `- ${p.plot}\n- 
 export const LIFE_ART_STYLE =
   "cinematic film still, realistic photography style, contemporary Vietnam everyday life, Vietnamese people, expressive middle-aged faces with natural skin texture, modest homes, markets, alleys, rural villages, warm soft natural light, gentle melancholic mood, shallow depth of field, 35mm lens, color graded, ultra detailed, no text, no watermark, no nudity";
 
-export const LIFE_META_SYSTEM = "Bạn là chuyên gia YouTube kênh truyện audio chuyện đời / gia đình Việt Nam cho khán giả trung niên, tối ưu CTR và retention.";
+export const LIFE_META_SYSTEM = "Bạn là chuyên gia YouTube kênh truyện audio chuyện đời / gia đình Việt Nam cho khán giả nữ 25–45 tuổi là chính, tối ưu CTR và retention.";
 
 export const LIFE_THUMB_PROMPT = LIFE_THUMB_PROMPT_B;
 

@@ -1,7 +1,8 @@
 // Tiêu đề chuyện đời (audit 1/12/2026): tiêu đề tốt nhất có đuôi cảm xúc ở cuối ("cái kết đẫm nước mắt", "Bàng Hoàng… Đáng Sợ"),
-// tiêu đề tệ nhất lộ kết quả. Điện thoại cắt ở ~45 ký tự → hook phải nằm đầu. Phần thuần: luật, đuôi xoay vòng, kiểm tra, chọn phương án.
+// tiêu đề tệ nhất lộ kết quả. Số liệu 28 ngày (10/12/2026, n=8 video dài): reach tập trung ở 2 họ đề tài — cha/mẹ già bị con cái/con dâu đuổi
+// hoặc bỏ rơi, và vợ/chồng phát hiện bí mật — còn truyện hy sinh mơ hồ / tử tế nhặt của rơi gần như không được đẩy. Điện thoại cắt ở ~45 ký tự → hook phải nằm đầu. Phần thuần: luật, đuôi xoay vòng, kiểm tra, chọn phương án.
 
-export const LIFE_TITLE_MAX_CHARS = 70;
+export const LIFE_TITLE_MAX_CHARS = 75;
 /** Điện thoại cắt tiêu đề quanh ngần này ký tự: vai + con số + hành động phải nằm trong đó. */
 export const LIFE_TITLE_HOOK_CHARS = 45;
 /** Số phương án tiêu đề mỗi truyện (tiêu đề truyện + 2 phương án AI). */
@@ -22,11 +23,16 @@ export const lifeTitleCue = (n: number) => LIFE_TITLE_CUES[((n % LIFE_TITLE_CUES
 
 /** Khuôn tiêu đề kênh chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI chép ví dụ sang nhiều truyện). */
 export const LIFE_TITLE_RULE =
-  "CÔNG THỨC: [vai vế đời thường + hoàn cảnh có CON SỐ cụ thể (tuổi, số năm, số tiền, số con)] + [hành động phũ hoặc khoảnh khắc đau] + [đuôi cảm xúc ở cuối, KHÔNG nói kết quả]. " +
-  `Tối đa ${LIFE_TITLE_MAX_CHARS} ký tự; HOOK (vai + con số + hành động) nằm trong ${LIFE_TITLE_HOOK_CHARS} ký tự đầu vì điện thoại cắt tiêu đề ở đó. ` +
+  "CÔNG THỨC: [vai vế đời thường: một CẶP quan hệ cụ thể (mẹ–con dâu, cha–con gái, vợ–chồng, mẹ–các con)] + [mâu thuẫn hoặc bí mật bằng hành động nhìn thấy được: bị đuổi, bị chặn cửa, bị bỏ rơi, giấu, phát hiện] + [đuôi cảm xúc ở cuối, KHÔNG nói kết quả]. " +
+  "Con số (tuổi, số năm, số con) chỉ thêm khi nó là điểm đau thật của truyện, KHÔNG bắt buộc. " +
+  `Dài khoảng 65–${LIFE_TITLE_MAX_CHARS} ký tự (tối đa ${LIFE_TITLE_MAX_CHARS}), chia 2 vế bằng dấu phẩy hoặc hai chấm; HOOK (vai + hành động) nằm trong ${LIFE_TITLE_HOOK_CHARS} ký tự đầu vì điện thoại cắt tiêu đề ở đó. ` +
+  "NGÔN NGỮ CỦA NGÁCH: YouTube chỉ đẩy video của kênh này cạnh các video lớn cùng ngách, nên tiêu đề phải 'nói cùng tiếng' với hai họ đã được đẩy: " +
+  "(1) cha/mẹ già bị con cái hoặc con dâu đuổi khỏi nhà / bỏ rơi / chặn ngoài cổng; (2) vợ hoặc chồng phát hiện bí mật (sau khi người kia mất, trong đồ vật cũ, trong điện thoại). Dùng đúng từ gọi quan hệ phổ thông (mẹ, con trai, con dâu, vợ, chồng, người cha) và động từ cụ thể, KHÔNG từ văn vẻ. " +
+  "Đuôi cảm xúc ưu tiên loại đã chạy tốt (Bàng Hoàng / Cái Kết Không Ai Ngờ Tới / Cái Kết Đẫm Nước Mắt), ngôi 'tôi' hoặc người kể gọi theo vai đều được. " +
   `Đuôi cảm xúc xoay vòng giữa: ${LIFE_TITLE_CUES.join(" / ")} — KHÔNG luôn kết bằng câu hỏi về đồ vật ('…Có Gì?', '…Là Của Ai?'). ` +
-  "CẤM: tiết lộ kết quả / bước ngoặt (ai thắng, ai bị trừng phạt, sự thật là gì, được tha thứ chưa); lấy bệnh tật, viện phí, tên bệnh làm vế đầu (bệnh chỉ là bối cảnh); tên nhân vật; 'có thật'; số tập. " +
-  "Vẫn phải gây tò mò: giữ lại đúng sự thật ở cuối truyện. Đúng với nội dung truyện, KHÔNG bịa chi tiết. VIẾT HOA chữ cái đầu mỗi từ. Vai vế trong tiêu đề là vai của người kể 'tôi'.";
+  "CẤM: tiết lộ kết quả / bước ngoặt (ai thắng, ai bị trừng phạt, sự thật là gì, được tha thứ chưa, 'vẫn bị…'); lấy bệnh tật, viện phí, tên bệnh làm vế đầu (bệnh chỉ là bối cảnh); " +
+  "vế mơ hồ không có hình ảnh ('đánh đổi tất cả vì mình', 'mới biết sự thật') thay cho sự việc cụ thể; tên nhân vật; 'có thật'; số tập. " +
+  "Vẫn phải gây tò mò: giữ lại đúng sự thật ở cuối truyện. Đúng với nội dung truyện, KHÔNG bịa chi tiết. VIẾT HOA chữ cái đầu mỗi từ. Truyện kể ngôi 'tôi' thì vai vế trong tiêu đề là vai của người kể.";
 
 /** Phần tiêu đề còn hiển thị khi bị cắt ở HOOK_CHARS (cắt ở ranh giới từ). */
 export function titleHook(title: string, limit = LIFE_TITLE_HOOK_CHARS): string {

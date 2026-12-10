@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIFE_TITLE_CUES, LIFE_TITLE_MAX_CHARS, lifeTitleCue, lifeTitleOptions, lifeTitleProblems, pickLifeTitle, titleHook } from "./life-title";
+import { LIFE_TITLE_CUES, LIFE_TITLE_RULE, LIFE_TITLE_MAX_CHARS, lifeTitleCue, lifeTitleOptions, lifeTitleProblems, pickLifeTitle, titleHook } from "./life-title";
 
 describe("đuôi cảm xúc xoay vòng", () => {
   it("lần lượt theo số truyện, không đứng yên một đuôi, an toàn với số âm", () => {
@@ -26,7 +26,7 @@ describe("lifeTitleProblems", () => {
   it("tiêu đề đúng công thức không lỗi", () => {
     expect(lifeTitleProblems("Bà Mẹ 62 Tuổi Bị Con Dâu Đuổi Khỏi Nhà Giữa Đêm, Cái Kết Đẫm Nước Mắt")).toEqual([]);
   });
-  it("quá 70 ký tự", () => {
+  it("quá giới hạn ký tự", () => {
     expect(lifeTitleProblems("A".repeat(LIFE_TITLE_MAX_CHARS + 1))).toEqual([expect.stringContaining("dài")]);
   });
   it("lộ kết quả bị bắt (ví dụ audit: trả lại rồi vẫn bị vu oan)", () => {
@@ -76,5 +76,16 @@ describe("pickLifeTitle", () => {
   });
   it("một phương án duy nhất → giữ nguyên dù có lỗi", () => {
     expect(pickLifeTitle([{ title: bad, score: null }])).toBe(bad);
+  });
+});
+
+describe("luật tiêu đề theo số liệu kênh 28 ngày (10/12/2026)", () => {
+  it("tiêu đề top kênh (71 ký tự) không bị coi là quá dài", () => {
+    expect(lifeTitleProblems("Chồng Vừa Mất, Tôi Bàng Hoàng Phát Hiện Bí Mật Đáng Sợ Trong Hộp Sắt Cũ")).toEqual([]);
+  });
+  it("luật nêu hai họ đề tài được đẩy và cấm vế mơ hồ", () => {
+    expect(LIFE_TITLE_RULE).toContain("bị con cái hoặc con dâu đuổi");
+    expect(LIFE_TITLE_RULE).toContain("phát hiện bí mật");
+    expect(LIFE_TITLE_RULE).toContain("vế mơ hồ");
   });
 });
