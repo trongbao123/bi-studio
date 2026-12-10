@@ -34,7 +34,7 @@ function direction(over: Partial<LifeStoryDirection> = {}): LifeStoryDirection {
   };
 }
 
-function directionWithScores(logic: number, depth: number, emotion: number, surprise: number, over: Partial<LifeStoryDirection> = {}) {
+function scoredLifeDirection(logic: number, depth: number, emotion: number, surprise: number, over: Partial<LifeStoryDirection> = {}) {
   return direction({ scores: { logic, depth, emotion, surprise }, ...over });
 }
 
@@ -135,38 +135,38 @@ describe("lifeDirectionsSchema", () => {
     const five = Array.from({ length: 5 }, () => direction());
     expect(lifeDirectionsSchema.safeParse({ directions: five }).success).toBe(true);
     expect(lifeDirectionsSchema.safeParse({ directions: five.slice(0, 4) }).success).toBe(false);
-    expect(lifeDirectionsSchema.safeParse({ directions: [directionWithScores(11, 7, 7, 7), ...five.slice(1)] }).success).toBe(false);
+    expect(lifeDirectionsSchema.safeParse({ directions: [scoredLifeDirection(11, 7, 7, 7), ...five.slice(1)] }).success).toBe(false);
   });
 });
 
 describe("pickLifeDirection (AC-2)", () => {
   it("lấy hướng có tổng 4 trục cao nhất", () => {
-    const picked = pickLifeDirection([directionWithScores(5, 5, 5, 5), directionWithScores(9, 8, 7, 6), directionWithScores(6, 6, 6, 6)]);
+    const picked = pickLifeDirection([scoredLifeDirection(5, 5, 5, 5), scoredLifeDirection(9, 8, 7, 6), scoredLifeDirection(6, 6, 6, 6)]);
     expect(picked.index).toBe(1);
     expect(picked.total).toBe(30);
   });
 
   it("hoà tổng: ưu tiên logic cao hơn, rồi chiều sâu, rồi số thứ tự nhỏ", () => {
-    expect(pickLifeDirection([directionWithScores(6, 8, 8, 8), directionWithScores(8, 8, 8, 6)]).index).toBe(1);
-    expect(pickLifeDirection([directionWithScores(8, 6, 8, 8), directionWithScores(8, 8, 8, 6)]).index).toBe(1);
-    expect(pickLifeDirection([directionWithScores(7, 7, 7, 7), directionWithScores(7, 7, 7, 7), directionWithScores(7, 7, 7, 7)]).index).toBe(0);
+    expect(pickLifeDirection([scoredLifeDirection(6, 8, 8, 8), scoredLifeDirection(8, 8, 8, 6)]).index).toBe(1);
+    expect(pickLifeDirection([scoredLifeDirection(8, 6, 8, 8), scoredLifeDirection(8, 8, 8, 6)]).index).toBe(1);
+    expect(pickLifeDirection([scoredLifeDirection(7, 7, 7, 7), scoredLifeDirection(7, 7, 7, 7), scoredLifeDirection(7, 7, 7, 7)]).index).toBe(0);
   });
 
   it("loại hướng tự khai mô-típ cấm dù điểm cao hơn", () => {
-    const dirty = directionWithScores(10, 10, 10, 10, { tropes: [LIFE_FORBIDDEN_TROPES[0].id] });
-    const clean = directionWithScores(5, 5, 5, 5);
+    const dirty = scoredLifeDirection(10, 10, 10, 10, { tropes: [LIFE_FORBIDDEN_TROPES[0].id] });
+    const clean = scoredLifeDirection(5, 5, 5, 5);
     expect(pickLifeDirection([dirty, clean]).index).toBe(1);
   });
 
   it("loại hướng có từ khoá mô-típ cấm trong chính nội dung", () => {
-    const dirty = directionWithScores(10, 10, 10, 10, { logline: "Bà mất trí nhớ rồi mới nhớ ra con dâu." });
-    const clean = directionWithScores(5, 5, 5, 5);
+    const dirty = scoredLifeDirection(10, 10, 10, 10, { logline: "Bà mất trí nhớ rồi mới nhớ ra con dâu." });
+    const clean = scoredLifeDirection(5, 5, 5, 5);
     expect(pickLifeDirection([dirty, clean]).index).toBe(1);
   });
 
   it("cả 5 hướng dính mô-típ cấm → vẫn chọn hướng tổng cao nhất", () => {
     const tropes = [LIFE_FORBIDDEN_TROPES[0].id];
-    const five = [4, 9, 5, 6, 7].map((n) => directionWithScores(n, n, n, n, { tropes }));
+    const five = [4, 9, 5, 6, 7].map((n) => scoredLifeDirection(n, n, n, n, { tropes }));
     expect(pickLifeDirection(five).index).toBe(1);
   });
 
