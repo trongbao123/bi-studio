@@ -360,6 +360,6 @@ describe("cầu dao GPU có thời gian nghỉ", () => {
   it("thời gian nghỉ đọc từ biến repo, mặc định 30 phút", async () => {
     const { breakerCooldownMs } = await import("./kaggle");
     expect(breakerCooldownMs({} as NodeJS.ProcessEnv)).toBe(30 * 60_000);
-    expect(breakerCooldownMs({ KAGGLE_BREAKER_COOLDOWN_MINUTES: "10" } as NodeJS.ProcessEnv)).toBe(10 * 60_000);
+    expect(breakerCooldownMs({ KAGGLE_BREAKER_COOLDOWN_MINUTES: "10" } as unknown as NodeJS.ProcessEnv)).toBe(10 * 60_000);
   });
 });
