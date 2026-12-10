@@ -77,7 +77,7 @@ type SettleRewriteInput = { videoId: number; chapter: Pick<Chapter, "id" | "numb
 
 /**
  * Chốt sau khi viết lại xong. Cổng mở đầu/kịch bản chưa qua (blocked/pending) thì GIỮ chương ở "draft" — không tự duyệt —
- * và giữ cờ `slimRewriting` để render không nhận video, báo Telegram chờ chủ kênh xem; qua cổng thì duyệt và nhả video như thường.
+ * và giữ cờ `slimRewriting` để render không nhận video, báo Telegram chờ chủ kênh xem (duyệt tay → `queueVideo` nhả đúng video này); qua cổng thì duyệt và nhả video như thường.
  */
 export async function settleRewrittenChapter({ videoId, chapter, done }: SettleRewriteInput): Promise<string> {
   if (hasUnresolvedOpeningGate([done])) {

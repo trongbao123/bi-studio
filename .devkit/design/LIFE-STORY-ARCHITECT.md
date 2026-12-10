@@ -32,7 +32,7 @@ CÒN THIẾU: UI xem/sửa bible (ngoài phạm vi).
 - AC-11: Given chạy trên Vercel. Then không gọi Architect, cổng pending như hiện nay.
 - AC-12: Given storyBible.sourceKey ≠ `lifeBibleSourceKey(title, outline)` (chủ kênh sửa tiêu đề/dàn ý, hoặc liferewrite khôi phục bản cũ). Then coi như không có bible: start sinh lại (ghi đè), continue/finish/Doctor bỏ hồ sơ. (Plan review M2.)
 - AC-13: Given prompt Architect (cả 2 lượt). Then chứa KIỂU KẾT `lifeEnding(n)`, khung `LIFE_ACTS`, dòng "Người kể" từ outline, khối `lifeAvoidBlock` (đồ vật/câu mở đã dùng), `LIFE_FORBIDDEN_TROPES`; ràng buộc refine (5 hồi, ≥3 twist setup<reveal…) ghi trong prompt vì refine không xuất ra JSON Schema. (Plan review M5.)
-- AC-14: Given liferewrite viết xong mà `hasUnresolvedOpeningGate([chapter])`. Then chương giữ `draft` (không auto `approved`) và báo Telegram. (Plan review M3: pipeline/life-rewrite.ts:72 đang duyệt cả chương blocked.)
+- AC-14: Given liferewrite viết xong mà `hasUnresolvedOpeningGate([chapter])`. Then chương giữ `draft` (không auto `approved`), giữ cờ slimRewriting, báo Telegram; chủ kênh duyệt tay → `queueVideo` nhả đúng video đó (không tạo video trùng). (Plan review M3: pipeline/life-rewrite.ts:72 đang duyệt cả chương blocked.)
 - AC-15: Given job daily/render chạy code mới trước khi Vercel deploy. Then bước `node scripts/migrate.mjs` trong workflow áp cột story_bible trước (idempotent). (Plan review M6.)
 - AC-16: Given chương pending cũ được `regradeOpeningGate` chấm bù. Then dùng Doctor + ngưỡng AC-8 (hành vi chủ đích).
 - repolishLifeOpening/manualPrompt tự nhận bible qua chapterPrompt (hành vi chủ đích, không gọi Architect).
@@ -91,6 +91,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - src/lib/story/service.ts
 - src/lib/story/editor.ts
 - src/lib/story/prompts.ts
+- src/lib/story/videos.ts
 - src/lib/crew/roster-front.ts
 - src/lib/story/life-anti-template.ts
 - pipeline/life-rewrite.ts
