@@ -42,6 +42,7 @@ export function passesPublicationReview({ qc, assetId, passScore, humanApproval 
     return scoreOk && Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
   }
   if (isOwnerApprovedQuotaGap(qc, humanApproval, passScore)) return Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
+  // `aiCoverage` là tỷ lệ trên tập cửa sổ đã chọn (`qc.sampledWindows`), nên 1 nghĩa là mọi cửa sổ mẫu đều đã chấm.
   if (qc.aiCoverage !== 1) return false;
   if (typeof qc.score !== "number" || !Number.isFinite(qc.score) || !Number.isFinite(passScore) || qc.score < passScore || qc.score > MAX_QC_SCORE) return false;
   if (typeof qc.editorialFloor !== "number" || !Number.isFinite(qc.editorialFloor) || qc.editorialFloor < passScore || qc.editorialFloor > MAX_QC_SCORE) return false;

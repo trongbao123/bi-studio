@@ -44,6 +44,8 @@ export type VideoQc = {
   decision: QcDecision;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
+  /** Phạm vi QC AI đã chọn chấm, [từ giây, đến giây] theo bản xuất: `aiCoverage` tính trên tập này (video dài chỉ chấm 10 phút đầu + mẫu giữa/cuối), không phải toàn video. Vắng = chấm toàn bộ. */
+  sampledWindows?: [number, number][];
   /** QC AI không chấm được vì hạ tầng, không phải vì nội dung: "quota" = hết hạn mức; "infrastructure" = lý do hạ tầng khác (đăng nhập, mạng…). Vắng = AI đã chấm (hoặc chấm thiếu do nội dung). */
   aiUnavailable?: "quota" | "infrastructure";
   rounds: number;

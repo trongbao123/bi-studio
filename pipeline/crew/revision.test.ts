@@ -177,7 +177,7 @@ describe("runQcAndRevise", () => {
 
     const result = await runQcAndRevise(baseInput({ deps, rerender, recorder }));
 
-    expect(result).toEqual({ file: "v1.mp4", decision: "publish", score: 92, editorialFloor: 92, byCriterion: expect.any(Object), machinePass: true, aiCoverage: 1, rounds: 1, issues: [], machineProblems: [] });
+    expect(result).toEqual({ file: "v1.mp4", decision: "publish", score: 92, editorialFloor: 92, byCriterion: expect.any(Object), machinePass: true, aiCoverage: 1, sampledWindows: expect.any(Array), rounds: 1, issues: [], machineProblems: [] });
     expect(rerender).toHaveBeenCalledTimes(1);
     expect(started.filter((s) => s.role === "qc").map((s) => s.attempt)).toEqual([1, 2]);
     expect(started.filter((s) => s.role === "film-editor").map((s) => s.attempt)).toEqual([1]);

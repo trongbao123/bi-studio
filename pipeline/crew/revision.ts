@@ -3,7 +3,7 @@ import { rm, stat } from "node:fs/promises";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { aiUnavailableKind, GEMINI_STAGE } from "./qc-infra-failure";
-import { QcShapeError, RouteUnavailableError, qcWindows, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
+import { QcShapeError, RouteUnavailableError, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
 import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
@@ -15,6 +15,7 @@ import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } 
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
 import { makeProxy } from "../qc-proxy";
 import { withUsageRole } from "@/lib/ai/usage";
+import { sampledQcWindows, windowsAsRanges } from "@/lib/crew/qc-sampling";
 import { qcKeyForWindow } from "./media-digest";
 import { discardLosingRound } from "./round-cleanup";
 import { cachedReviewer, dbVerdictCache } from "./qc-cache-store";
@@ -75,7 +76,7 @@ export type RunQcAndReviseInput = {
   shots: DirectorShot[];
   edl: Edl;
   cues: Cue[];
-  /** Độ dài TOÀN BỘ `file` (giây) — gồm cả cold open nếu có; QC máy so lệch thời lượng, `qcWindows` chia cửa sổ QC AI. */
+  /** Độ dài TOÀN BỘ `file` (giây) — gồm cả cold open nếu có; QC máy so lệch thời lượng, `sampledQcWindows` chọn cửa sổ QC AI. */
   seconds: number;
   lessons: string;
   provider: TextProvider;
@@ -111,6 +112,8 @@ export type QcRevisionResult = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
+  /** Xem `VideoQc.sampledWindows`. */
+  sampledWindows?: [number, number][];
   /** Xem `VideoQc.aiUnavailable`. */
   aiUnavailable?: "quota" | "infrastructure";
   rounds: number;
@@ -358,8 +361,8 @@ function fallbackBestRound(file: string): BestRound {
 
 /** Persist only the verdict and findings of the retained export. */
 export function videoQcFromRevision(revision: QcRevisionResult): VideoQc {
-  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues } = revision;
-  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
+  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues, sampledWindows } = revision;
+  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(sampledWindows ? { sampledWindows } : {}), ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
 }
 
 async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, outcome: Awaited<ReturnType<typeof qcRound>>) {
@@ -383,13 +386,14 @@ type FinalExportReview = Pick<RunQcAndReviseInput, "file" | "videoId" | "channel
 export async function reviewFinalExport(exportReview: FinalExportReview): Promise<QcRevisionResult> {
   const job = await new CrewRecorder().start("qc", { videoId: exportReview.videoId });
   try {
+    const windows = sampledQcWindows(exportReview.seconds);
     const checked = await qcRound({
       ...exportReview, policy: exportReview.policy ?? DEFAULT_POLICY, thresholds: exportReview.thresholds ?? await loadQcThresholds(),
-      windows: qcWindows(exportReview.seconds), round: 0, deps: DEFAULT_DEPS,
+      windows, round: 0, deps: DEFAULT_DEPS,
     });
     const decision = terminalDecisionOf(checked.decision);
     await recordQcOutcome(job, checked);
-    return { ...checked, file: exportReview.file, rounds: 0, decision, errorReason: checked.missingObservation };
+    return { ...checked, file: exportReview.file, rounds: 0, decision, sampledWindows: windowsAsRanges(windows), errorReason: checked.missingObservation };
   } catch (error) {
     await job.fail(error);
     return { ...fallbackBestRound(exportReview.file), rounds: 0, errorReason: error instanceof Error ? error.message : String(error) };
@@ -417,7 +421,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   const policy = o.policy ?? DEFAULT_POLICY;
   const recorder = o.recorder ?? new CrewRecorder();
   const ctx: CrewJobCtx = { videoId: o.videoId };
-  const windows = qcWindows(o.seconds);
+  const windows = sampledQcWindows(o.seconds);
 
   let file = o.file;
   let edl = o.edl;
@@ -510,5 +514,5 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   }
 
   const kept = best ?? fallbackBestRound(o.file);
-  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, rounds: round, issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
+  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, rounds: round, sampledWindows: windowsAsRanges(windows), issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
 }
