@@ -62,7 +62,8 @@ export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).exten
 /** Kết quả chấm của Script Doctor: `score` là tổng do code tính, kèm toàn bộ bảng điểm để ghi vào `crew_jobs.output`. */
 export type LifeDoctorCritique = ScriptCritique & Pick<z.infer<typeof lifeDoctorSchema>, "breakdown" | "reasons" | "bibleConflicts">;
 
-const clampAxisScore = (value: number, max: number) => (Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : 0);
+/** Điểm một trục làm tròn rồi kẹp vào [0, trần] — dùng chung cho tổng điểm và bảng điểm trên Studio. */
+export const clampAxisScore = (value: number, max: number) => (Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : 0);
 
 /** Tổng điểm 0–100: mỗi trục làm tròn rồi kẹp vào [0, trần] (model hay cho điểm lẻ hoặc vượt trần), sau đó cộng. */
 export function lifeDoctorScore(breakdown: LifeDoctorBreakdown): number {
@@ -83,7 +84,7 @@ export function lifeDoctorPrompt({ paras, bibleText }: LifeDoctorPromptInput): P
   return {
     system:
       "Bạn là Script Doctor khó tính của kênh truyện audio chuyện đời, đọc phê bình kịch bản khách quan, khác người viết. Chấm điểm từng trục thật, không nương tay; chỉ góp ý theo đoạn khi lỗi sửa được bằng viết lại đúng đoạn đó.",
-    prompt: `Chấm toàn bộ kịch bản chuyện đời theo thang 100 gồm 8 trục (mỗi trục cho điểm nguyên từ 0 tới trần):\n${rubric}\n\nLuật của kênh (vi phạm thì trừ vào trục liên quan):\n${rules}\n\nMÔ-TÍP CẤM (dính thì trừ ở trục plot):\n${tropes}\n\n${bibleSection}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả về:\n- breakdown: đúng 8 khoá như trên, điểm nguyên, không vượt trần.\n- reasons: lý do trừ điểm; lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic, lệch tiêu đề) ghi ở đây, không biến thành góp ý đoạn.\n- bibleConflicts: chỗ kịch bản mâu thuẫn hồ sơ (tên, tuổi, dữ kiện, thứ tự lộ bí mật).\n- issues: CHỈ lỗi sửa được bằng viết lại một đoạn — para đúng số đã đánh, kind (logic|pacing|emotion|hook|clarity), note 1 câu. Không góp ý chung chung, không góp ý đoạn ổn.`,
+    prompt: `Chấm toàn bộ kịch bản chuyện đời theo thang 100 gồm 8 trục (mỗi trục cho điểm nguyên từ 0 tới trần):\n${rubric}\n\nLuật của kênh (vi phạm thì trừ vào trục liên quan):\n${rules}\n\nMÔ-TÍP CẤM (dính thì trừ ở trục originality, không trừ lại ở trục khác):\n${tropes}\n\n${bibleSection}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả về:\n- breakdown: đúng 8 khoá như trên, điểm nguyên, không vượt trần.\n- reasons: lý do trừ điểm; lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic, lệch tiêu đề) ghi ở đây, không biến thành góp ý đoạn.\n- bibleConflicts: chỗ kịch bản mâu thuẫn hồ sơ (tên, tuổi, dữ kiện, thứ tự lộ bí mật).\n- issues: CHỈ lỗi sửa được bằng viết lại một đoạn — para đúng số đã đánh, kind (logic|pacing|emotion|hook|clarity), note 1 câu. Không góp ý chung chung, không góp ý đoạn ổn.`,
   };
 }
 

@@ -47,5 +47,8 @@ describe("DoctorScoreSheet", () => {
     expect(html).toContain("<strong>16</strong>/20");
     expect(html).toContain("bí mật lộ sớm ở hồi 2");
     expect(renderToStaticMarkup(createElement(DoctorScoreSheet, { output: { score: 70, issues: [] } }))).toBe("");
+    // Model cho vượt trần → Studio hiện điểm đã kẹp, khớp tổng code tính.
+    const over = renderToStaticMarkup(createElement(DoctorScoreSheet, { output: { breakdown: { ...breakdown, plot: 25 }, reasons: [], bibleConflicts: [] } }));
+    expect(over).toContain("<strong>20</strong>/20");
   });
 });

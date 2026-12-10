@@ -64,8 +64,11 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
   }
 }
 
-/** Hai lượt AI của Architect: 5 hướng → code chọn hướng → hồ sơ theo hướng đã chọn. */
-async function draftLifeStoryBible(o: EnsureLifeStoryBibleInput) {
+/** Đầu vào `draftLifeStoryBible`: tiêu đề/dàn ý/số truyện của chương, AI và truyện cần tránh lặp. */
+export type DraftLifeStoryBibleInput = { chapter: Pick<Chapter, "title" | "outline" | "number">; ai: TextProvider; avoid?: LifeAvoid };
+
+/** Hai lượt AI của Architect: 5 hướng → code chọn hướng → hồ sơ theo hướng đã chọn (chưa lưu; lệnh architectdry dùng lại). */
+export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
   const routes = crewRoutes("story-architect", await loadCrewOverrides());
   const architectInput = { title: o.chapter.title, outline: o.chapter.outline, number: o.chapter.number, avoid: o.avoid };
   const common = { routes, role: "story-architect", tier: "quality", task: "story" } as const;

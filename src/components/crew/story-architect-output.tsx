@@ -1,5 +1,5 @@
 import { lifeArchitectJobOutputSchema, lifeBibleText, lifeStoryBibleSchema } from "@/lib/story/life-bible";
-import { LIFE_DOCTOR_RUBRIC, lifeDoctorSchema } from "@/lib/story/life-doctor";
+import { clampAxisScore, LIFE_DOCTOR_RUBRIC, lifeDoctorSchema } from "@/lib/story/life-doctor";
 
 /** Phần Script Doctor của `crew_jobs.output` mà Studio hiển thị (job Critic cũ không có các khoá này). */
 const doctorSheetSchema = lifeDoctorSchema.pick({ breakdown: true, reasons: true, bibleConflicts: true });
@@ -48,7 +48,7 @@ export function DoctorScoreSheet({ output }: { output: unknown }) {
       <ul className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
         {LIFE_DOCTOR_RUBRIC.map((axis) => (
           <li key={axis.id} title={axis.criterion}>
-            {axis.id} <strong>{Math.round(breakdown[axis.id])}</strong>/{axis.max}
+            {axis.id} <strong>{clampAxisScore(breakdown[axis.id], axis.max)}</strong>/{axis.max}
           </li>
         ))}
       </ul>

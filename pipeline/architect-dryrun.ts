@@ -7,16 +7,8 @@ import { textProvider } from "@/lib/ai";
 import type { TextProvider } from "@/lib/ai/types";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { LIFE_GENRE } from "@/lib/story/life";
-import {
-  lifeArchitectJobOutput,
-  lifeBiblePrompt,
-  lifeBibleSourceKey,
-  lifeBibleText,
-  lifeDirectionsPrompt,
-  lifeDirectionsSchema,
-  lifeStoryBibleSchema,
-  pickLifeDirection,
-} from "@/lib/story/life-bible";
+import { draftLifeStoryBible } from "@/lib/story/life-architect";
+import { lifeArchitectJobOutput, lifeBibleSourceKey, lifeBibleText } from "@/lib/story/life-bible";
 import { critiqueLifeScript } from "@/lib/story/life-doctor";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 
@@ -54,17 +46,13 @@ type DryRunStep = { chapter: DryRunChapter; ai: TextProvider; recorder: CrewReco
 async function runArchitect({ chapter, ai, recorder, ctx }: DryRunStep): Promise<void> {
   const job = await recorder.start("story-architect", ctx);
   try {
-    const routes = crewRoutes("story-architect", await loadCrewOverrides());
-    const architectInput = { title: chapter.title, outline: chapter.outline, number: chapter.number };
-    const common = { routes, role: "story-architect", tier: "quality", task: "story" } as const;
-    let startedAt = Date.now();
-    const { directions } = await ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: 0.9, maxOutputTokens: 6000 });
-    const picked = pickLifeDirection(directions);
-    console.log(`[Architect lượt 1] ${seconds(startedAt)} model=${ai.lastModel} → chọn hướng ${picked.index + 1} (tổng ${picked.total})`);
-    startedAt = Date.now();
-    const draft = await ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: 0.6, maxOutputTokens: 12000 });
+    const startedAt = Date.now();
+    const { directions, picked, draft } = await draftLifeStoryBible({ chapter, ai });
     const bible = { ...draft, sourceKey: lifeBibleSourceKey(chapter.title, chapter.outline) };
-    console.log(`[Architect lượt 2] ${seconds(startedAt)} model=${ai.lastModel}\n===== HỒ SƠ TRUYỆN =====\n${lifeBibleText(bible)}\n========================`);
+    console.log(`[Architect 2 lượt] ${seconds(startedAt)} model=${ai.lastModel} → chọn hướng ${picked.index + 1} (tổng ${picked.total})
+===== HỒ SƠ TRUYỆN =====
+${lifeBibleText(bible)}
+========================`);
     await job.done({
       summary: `${DRY_RUN_TAG} Chọn hướng ${picked.index + 1}/${directions.length} (tổng ${picked.total}); hồ sơ ${draft.acts.length} hồi, ${draft.twists.length} bước ngoặt, ${draft.characters.length} nhân vật — KHÔNG lưu vào chương`,
       output: lifeArchitectJobOutput({ directions, picked, bible }),

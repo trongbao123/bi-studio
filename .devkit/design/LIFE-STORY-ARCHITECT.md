@@ -104,6 +104,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - .devkit/**
 
 File mới:
+- .devkit/reviews/LIFE-STORY-ARCHITECT.md — review evidence của task (dk-reviewer ghi); không gộp vào file review khác vì mỗi task một file evidence.
 - src/components/crew/story-architect-output.tsx — khung Studio hiển thị 5 hướng + Story Bible + bảng điểm Script Doctor (chủ kênh yêu cầu 11/12 xem trên web); không gộp vào src/app/studio/room/[dept]/page.tsx vì trang đó đã dài và chỉ ghép các khung theo vai.
 - src/components/crew/story-architect-output.test.ts — test render khung trên.
 - pipeline/architect-dryrun.ts — lệnh architectdry:<id> chạy thử thật Architect + Doctor chỉ đọc DB (live test); không gộp vào render.ts vì render.ts đã quá dài và chỉ điều phối lệnh.
