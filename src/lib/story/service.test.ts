@@ -459,6 +459,27 @@ describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'd
     expect(state.chapter.openingGate).toBeNull();
   });
 
+  it("[AC-16] chuyện đời 'pending' ngoài Vercel: chấm bù dùng Script Doctor — điểm 70–79 qua kèm cảnh báo, gỡ cổng", async () => {
+    state = { chapter: multiPassLifeChapter("Mở đầu rất ngắn.", { status: "pending", reason: null }), series: lifeSeries(), updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    const complaint = [{ para: 0, kind: "pacing", note: "chậm" }];
+    generateJson
+      .mockResolvedValueOnce({ pass: true, failed: [], note: "" }) // chấm mở đầu
+      .mockResolvedValueOnce(doctorVerdict(76, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "đoạn 0 sửa 1" }] })
+      .mockResolvedValueOnce(doctorVerdict(76, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "đoạn 0 sửa 2" }] })
+      .mockResolvedValueOnce(doctorVerdict(76, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "đoạn 0 sửa 3" }] });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r).toEqual({ ran: true, blocked: false });
+    expect(state.chapter.openingGate).toBeNull();
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("Script Doctor chấm 76/100"));
+  });
+
   it("'pending' ngoài Vercel: chấm bù vẫn trượt → BLOCKED", async () => {
     state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
     vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
