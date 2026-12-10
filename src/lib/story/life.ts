@@ -18,11 +18,12 @@ export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.g
  */
 export const LIFE_TARGET_WORDS = 17000;
 /**
- * Thử độ dài A/B (chủ kênh chọn 1/12/2026): truyện số LẺ ~90 phút (17.000 từ), số CHẴN ~60 phút (11.000 từ).
- * So thời gian xem trung bình (phút) + view/ngày D7 sau 6–8 video; bên nào hơn >20% thì chốt. Ghi nhánh vào meta.lengthVariant.
+ * Độ dài truyện chuyện đời. A/B 60/90 (1/12/2026) đã CHỐT 60 phút (10/12/2026): xem TB kẹt ~8,5 phút dù 60 hay 90
+ * → bản 90 chỉ kéo tỷ lệ giữ chân xuống; 60 phút vẫn đủ dài cho quảng cáo giữa video. Ghi vào meta.lengthVariant.
  */
 export const LIFE_AB_WORDS = { 90: 17000, 60: 11000 } as const;
-export const lifeLengthVariant = (chapterNumber: number): 60 | 90 => (Math.abs(chapterNumber) % 2 === 0 ? 60 : 90);
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- giữ chữ ký cũ cho nơi gọi (meta.lengthVariant)
+export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
 export const lifeTargetWords = (chapterNumber: number) => LIFE_AB_WORDS[lifeLengthVariant(chapterNumber)];
 /** Số phút nghe ước tính để ghi vào prompt (~177 từ/phút). */
 export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
