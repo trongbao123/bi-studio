@@ -49,3 +49,10 @@
 - pipeline/reach-sync.ts: lỗi tải báo cáo Reach của 1 ngày làm fail cả lượt kênh.
 - Video bị hoãn claim vẫn cộng run.rendered (chain thừa 1 lượt).
 - Worktree ma-ton-studio-feat-ANALYST-LEARN chưa xoá được (Windows khoá file); các worktree feat-* khác giữ lại (--keep-branch).
+
+## Cập nhật 10/12 (tập trung kênh chuyện đời)
+- Đã lên main: 297f88d giảm token (usage theo vai `_role:` trong ai_usage) · 261c32b cắt thẳng/crossfade (#10013 hụt 22') · 24a0718 Kaggle áp grade (chưa live-test GPU) · 93e0ebd remaster:<id> + chủ kênh duyệt khi AI QC hết quota · aee5574 lifethumbs:<id> · db39601/629145e sửa 7 finding review (uploadAsset tên tạm→đổi tên, khoá QC sha256, master noMusic) · 643f559 luật tiêu đề/thumbnail/khán giả theo số liệu · 0012010 chốt 60' · dffdf18/705cb4b nhãn AI + giữ embeddable khi đổi lịch, Reach retry+log, hàng render bỏ video slimRewriting · f0f2123 daily thêm cron 18:41 UTC.
+- Số liệu kênh (Studio 28 ngày): 85,7% Video đề xuất, 0% quay lại, 18 sub, xem TB 8:36, CTR 3%, nữ 25–34 đứng đầu; impressions ~0 từ ~3/12 → lỗi nội dung + cấp kênh.
+- Hàng render: 8→18→13→17→14→12→10014→10012→9→15, rồi các truyện giữ chờ viết lại 10008→10003→10005→16→19→7→10006. #13 (~107') và #17 (~99') cần viết lại 60': `gh workflow run render.yml -f video_id=liferewrite:13` (rồi 17) khi Claude còn lượt, SAU lượt dựng #8.
+- Lệnh mới: `remaster:<id>`, `lifethumbs:<id>`, `ailabel` / `ailabel:apply` (đã chạy dry-run 10/12: video chuyện đời embeddable=true; kênh main nhiều video embeddable=false do lỗi cũ; video chuyện đời đang license creativeCommon — chủ kênh chưa quyết).
+- Việc chờ: duyệt #8 trên Studio trước 19h 11/12 (AI QC hết quota) · đo 48h #8 tối 13/12 (chụp Thông tin chi tiết) · Reach: xem log lượt tới có `HTTP <status>` để biết gốc tải lỗi.
