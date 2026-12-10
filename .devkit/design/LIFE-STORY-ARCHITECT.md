@@ -16,7 +16,7 @@ Actor: job daily (GitHub Actions, ngoài Vercel), nút viết web (`src/app/acti
 
 HIỆN CÓ giữ nguyên: `LIFE_WRITER_SYSTEM`, `LIFE_PACING`, `lifeContinueTask`, `lifeOutlinePrompt`, chấm mở đầu (`gradeOpening`/`polishOpening`), trạng thái cổng pending/blocked/null, `hasUnresolvedOpeningGate`; lịch sử + tiên hiệp không đổi.
 
-GIẢ ĐỊNH: (G1) Architect lỗi không phải quota → viết kiểu cũ, Doctor vẫn chặn. (G2) Sửa tiêu đề/dàn ý không tự sinh lại bible (đặt null để sinh lại). (G3) Lý do Doctor xem qua `crew_jobs.output` vai critic, không làm UI mới. (G4) Hoà điểm hướng: logic → chiều sâu → số thứ tự nhỏ.
+GIẢ ĐỊNH: (G1) Architect lỗi không phải quota → viết kiểu cũ, Doctor vẫn chặn. (G2) Sửa tiêu đề/dàn ý không tự sinh lại bible (đặt null để sinh lại). (G3, đổi 11/12 theo chủ kênh) Studio → Phát triển nội dung hiển thị 5 hướng + Story Bible (job story-architect) và bảng điểm 8 trục (job critic). (G4) Hoà điểm hướng: logic → chiều sâu → số thứ tự nhỏ.
 CÒN THIẾU: UI xem/sửa bible (ngoài phạm vi).
 
 - AC-1: Given chuyện đời, storyBible null, ngoài Vercel. When writeChapterStep(id,"start"). Then đúng 2 lượt generateJson tuyến `story-architect` (5 hướng, rồi bible), lưu story_bible TRƯỚC lượt Writer, 1 crew_job vai story-architect có điểm 5 hướng + hướng chọn.
@@ -96,6 +96,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - src/lib/story/life-anti-template.ts
 - pipeline/life-rewrite.ts
 - pipeline/render.ts
+- src/app/studio/room/**
 - .github/workflows/daily.yml
 - .github/workflows/render.yml
 - src/lib/story/*.test.ts
@@ -103,6 +104,8 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - .devkit/**
 
 File mới:
+- src/components/crew/story-architect-output.tsx — khung Studio hiển thị 5 hướng + Story Bible + bảng điểm Script Doctor (chủ kênh yêu cầu 11/12 xem trên web); không gộp vào src/app/studio/room/[dept]/page.tsx vì trang đó đã dài và chỉ ghép các khung theo vai.
+- src/components/crew/story-architect-output.test.ts — test render khung trên.
 - pipeline/architect-dryrun.ts — lệnh architectdry:<id> chạy thử thật Architect + Doctor chỉ đọc DB (live test); không gộp vào render.ts vì render.ts đã quá dài và chỉ điều phối lệnh.
 - src/lib/story/life-bible.ts — schema/kiểu/prompt Architect/policy chọn hướng/dựng chữ hồ sơ (thuần); không gộp vào life.ts vì life.ts là prompt Writer giữ gọn có chủ đích.
 - src/lib/story/life-architect.ts — điều phối Architect (AI+DB+crew_jobs, reuse, chống ghi đè song song); không gộp vào service.ts vì file đó 390/400 dòng logic.
@@ -118,7 +121,7 @@ File mới:
 - .devkit/edge-cases/LIFE-STORY-ARCHITECT.md — bảng edge case của task này; không gộp vào .devkit/design/LIFE-STORY-ARCHITECT.md vì brief và bảng test là hai tài liệu khác chức năng.
 - .devkit/red/LIFE-STORY-ARCHITECT.log — bằng chứng test đỏ trước code do test-first.sh record ghi; không gộp vào .devkit/metrics/events.jsonl vì cổng test-first đọc đúng file theo task.
 
-Non-goals: lịch sử/tiên hiệp; đổi lifeOutlinePrompt/LIFE_ACTS/60'/khán giả; UI bible; tách thêm vai; Architect trên Vercel hoặc giữa truyện (continue); sinh lại bible khi đổi dàn ý; Script Editor đọc bible (Doctor ghi giá trị đúng vào note).
+Non-goals: lịch sử/tiên hiệp; đổi lifeOutlinePrompt/LIFE_ACTS/60'/khán giả; UI SỬA bible; tách thêm vai; Architect trên Vercel hoặc giữa truyện (continue); sinh lại bible khi đổi dàn ý; Script Editor đọc bible (Doctor ghi giá trị đúng vào note).
 
 ## 7. Risk & verification
 

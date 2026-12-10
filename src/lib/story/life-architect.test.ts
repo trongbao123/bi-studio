@@ -104,9 +104,11 @@ describe("ensureLifeStoryBible", () => {
     expect(sets[0].storyBible).toEqual(bible);
     expect(jobs.map((j) => j.role)).toEqual(["story-architect"]);
     expect(jobs[0].done).toHaveBeenCalledTimes(1);
-    const outcome = jobs[0].done.mock.calls[0][0] as { output: { pickedIndex: number; directions: unknown[] }; model: string };
+    const outcome = jobs[0].done.mock.calls[0][0] as { output: { pickedIndex: number; directions: unknown[]; bible: unknown }; model: string };
     expect(outcome.output.pickedIndex).toBe(1);
     expect(outcome.output.directions).toHaveLength(5);
+    // Studio hiển thị toàn văn hồ sơ từ crew_jobs.output.
+    expect(outcome.output.bible).toEqual(bible);
     expect(outcome.model).toBe("opus-giả");
   });
 

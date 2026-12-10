@@ -7,6 +7,7 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { PageHeader } from "@/components/page-header";
 import { EdlTimeline } from "@/components/crew/edl-timeline";
 import { QcSheet } from "@/components/crew/qc-sheet";
+import { DoctorScoreSheet, StoryArchitectOutput } from "@/components/crew/story-architect-output";
 import { db } from "@/db";
 import { chapters, crewJobs, videos, type CrewJob, type VideoMeta, type VideoQc } from "@/db/schema";
 import { compactDirectorShotsSchema, expandDirectorShots } from "@/../pipeline/crew/director-shots";
@@ -89,15 +90,19 @@ function AnalystOutput({ output }: StoredJobOutput) {
   ))}</ul>;
 }
 
+/** Critic: góp ý theo đoạn; chuyện đời (Script Doctor) thêm bảng điểm 8 trục + lý do ở trên. */
 function CriticOutput({ output }: StoredJobOutput) {
   const critique = scriptCritiqueSchema.safeParse(output);
-  if (!critique.success || !critique.data.issues.length) return null;
+  if (!critique.success) return null;
   return (
-    <ul className="space-y-1 text-sm">
-      {critique.data.issues.map(({ para, kind, note }, index) => (
-        <li key={index}>Đoạn {para + 1} · {kind} · {note}</li>
-      ))}
-    </ul>
+    <div className="space-y-2">
+      <DoctorScoreSheet output={output} />
+      {critique.data.issues.length > 0 && <ul className="space-y-1 text-sm">
+        {critique.data.issues.map(({ para, kind, note }, index) => (
+          <li key={index}>Đoạn {para + 1} · {kind} · {note}</li>
+        ))}
+      </ul>}
+    </div>
   );
 }
 
@@ -107,6 +112,7 @@ const OUTPUT_BY_ROLE = {
   director: DirectorOutput,
   analyst: AnalystOutput,
   critic: CriticOutput,
+  "story-architect": StoryArchitectOutput,
 } satisfies Partial<Record<CrewJob["role"], (props: StoredJobOutput) => React.ReactNode>>;
 
 const SCRIPT_ROLES = new Set<CrewJob["role"]>(["writer", "script-editor", "critic"]);

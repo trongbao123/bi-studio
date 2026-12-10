@@ -15,11 +15,10 @@ import {
   lifeBibleSourceKey,
   lifeDirectionsPrompt,
   lifeDirectionsSchema,
-  lifeDirectionTropeHits,
+  lifeArchitectJobOutput,
   lifeStoryBibleSchema,
   pickLifeDirection,
   type LifeStoryBible,
-  type LifeStoryDirection,
   type PickedLifeDirection,
 } from "./life-bible";
 
@@ -54,7 +53,7 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
     const stored = await persistLifeStoryBible(o.chapter, { ...draft, sourceKey: lifeBibleSourceKey(o.chapter.title, o.chapter.outline) });
     await job.done({
       summary: `Chọn hướng ${picked.index + 1}/${directions.length} (tổng ${picked.total} điểm); hồ sơ ${draft.acts.length} hồi, ${draft.twists.length} bước ngoặt, ${draft.characters.length} nhân vật`,
-      output: { pickedIndex: picked.index, directions: directions.map(summarizeDirection) },
+      output: lifeArchitectJobOutput({ directions, picked, bible: stored }),
       model: o.ai.lastModel,
     });
     return stored;
@@ -63,11 +62,6 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
     await job.fail(e);
     return null;
   }
-}
-
-/** Dòng gọn của một hướng để ghi vào `crew_jobs.output` (chủ kênh xem lại vì sao hướng này thắng). */
-function summarizeDirection(direction: LifeStoryDirection, index: number) {
-  return { index, logline: direction.logline, scores: direction.scores, tropeHits: lifeDirectionTropeHits(direction) };
 }
 
 /** Hai lượt AI của Architect: 5 hướng → code chọn hướng → hồ sơ theo hướng đã chọn. */

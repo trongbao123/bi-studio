@@ -87,9 +87,11 @@ export const ROSTER_FRONT: CrewRole[] = [
       "Chuyện đời: đóng vai Script Doctor — chấm thang 100 theo 8 trục (src/lib/story/life-doctor.ts), đối chiếu hồ sơ truyện, ngưỡng qua 80",
     ],
     skills: ["Đọc phê bình kịch bản khách quan"],
+    // Claude cuối cùng: 11/12/2026 chạy thử thật Codex + Gemini cùng hết lượt → Script Doctor không chấm được, chương nào cũng kẹt "pending".
     models: [
       { provider: "codex-cli", model: "" },
       { provider: "gemini-cli", model: "" },
+      { provider: "claude-cli", model: "" },
     ],
     tools: ["pipeline/editor.ts"],
     memory: [],

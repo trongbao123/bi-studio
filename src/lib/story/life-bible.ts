@@ -10,7 +10,8 @@ import { LIFE_ACTS, lifeEnding } from "./life";
 import { bannedPhraseHits, lifeAvoidBlock, LIFE_OVERUSED_OBJECTS, type LifeAvoid } from "./life-anti-template";
 
 /** Trần ký tự của hồ sơ khi đưa vào prompt (~2.000 token) — hồ sơ là dữ kiện, không được làm prompt Writer phình. */
-export const LIFE_BIBLE_TEXT_MAX_CHARS = 8000;
+// 12.000 ký tự (~3k token): chạy thật 11/12/2026 hồ sơ Opus chạm trần 8.000 và mất mục "sự thật cố định"/quan hệ ở cuối.
+export const LIFE_BIBLE_TEXT_MAX_CHARS = 12000;
 
 const ACT_COUNT = LIFE_ACTS.length;
 const DIRECTION_COUNT = 5;
@@ -152,6 +153,26 @@ export function pickLifeDirection(directions: readonly LifeStoryDirection[]): Pi
   const pool = cleanCandidates.length ? cleanCandidates : candidates;
   const best = pool.reduce((leader, c) => (outranks(c, leader) ? c : leader));
   return { index: best.index, direction: best.direction, total: best.total };
+}
+
+/** Đầu vào `lifeArchitectJobOutput`: 5 hướng, hướng code đã chọn và hồ sơ dựng theo hướng đó. */
+export type LifeArchitectJobInput = { directions: readonly LifeStoryDirection[]; picked: PickedLifeDirection; bible: LifeStoryBible };
+
+/** Dữ liệu Studio đọc lại từ `crew_jobs.output` của vai story-architect — schema lỏng vì job cũ có thể thiếu `bible`. */
+export const lifeArchitectJobOutputSchema = z.object({
+  pickedIndex: z.number(),
+  directions: z.array(z.object({ index: z.number(), logline: z.string(), scores: z.record(z.string(), z.number()), tropeHits: z.array(z.string()) })),
+  bible: z.unknown().optional(),
+});
+export type LifeArchitectJobOutput = z.infer<typeof lifeArchitectJobOutputSchema>;
+
+/** Gói kết quả Architect để ghi `crew_jobs.output`: chủ kênh xem trên Studio vì sao hướng này thắng và toàn văn hồ sơ. */
+export function lifeArchitectJobOutput({ directions, picked, bible }: LifeArchitectJobInput): LifeArchitectJobOutput {
+  return {
+    pickedIndex: picked.index,
+    directions: directions.map((direction, index) => ({ index, logline: direction.logline, scores: direction.scores, tropeHits: lifeDirectionTropeHits(direction) })),
+    bible,
+  };
 }
 
 type RankedDirection = { direction: LifeStoryDirection; total: number };
