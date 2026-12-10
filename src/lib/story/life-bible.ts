@@ -96,6 +96,7 @@ type LifeBibleBody = z.infer<typeof bibleBodySchema>;
 export function lifeBibleViolations(bible: LifeBibleBody): string[] {
   const violations: string[] = [];
   if (bible.acts.length !== ACT_COUNT) violations.push(`Cần đúng ${ACT_COUNT} hồi, có ${bible.acts.length}.`);
+  else if (new Set(bible.acts.map((a) => a.act)).size !== ACT_COUNT) violations.push(`Các hồi phải đánh số 1–${ACT_COUNT}, mỗi số một lần.`);
   if (bible.twists.length < MIN_TWISTS) violations.push(`Cần ít nhất ${MIN_TWISTS} bước ngoặt, có ${bible.twists.length}.`);
   if (bible.twists.some((t) => t.setupAct >= t.revealAct)) violations.push("Mỗi bước ngoặt phải cài (setupAct) ở hồi nhỏ hơn hồi lộ (revealAct).");
   if (bible.clues.some((c) => c.plantAct > c.revealAct)) violations.push("Mỗi manh mối phải gieo (plantAct) không muộn hơn hồi lộ (revealAct).");

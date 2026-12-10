@@ -81,7 +81,8 @@ jobs:
               if (process.env[key]) core.exportVariable(key, process.env[key]);
             }
       # Áp migration (idempotent) trước khi chạy code mới: job này có thể chạy trước khi Vercel deploy kịp áp cột mới (vd chapters.story_bible).
-      - run: node scripts/migrate.mjs
+      # Thử lại 1 lần: daily và render chạy migrate cùng lúc thì bên sau có thể vấp "already exists" khi bên kia đang áp.
+      - run: node scripts/migrate.mjs || (sleep 15 && node scripts/migrate.mjs)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       # Dừng SỚM hơn trần job (355) để bước lưu cache .render còn ~55 phút: cache 4,4 GB không kịp lưu khi job bị huỷ

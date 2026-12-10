@@ -93,6 +93,12 @@ describe("lifeStoryBibleSchema — ràng buộc refine (AC-3)", () => {
     expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
   });
 
+  it("đủ 5 hồi nhưng số hồi trùng (1,1,2,2,3) → lỗi", () => {
+    const draft = validDraft();
+    draft.acts = [1, 1, 2, 2, 3].map((act, i) => ({ ...draft.acts[i], act }));
+    expect(lifeStoryBibleSchema.safeParse(draft).success).toBe(false);
+  });
+
   it("9 nhân vật → lỗi", () => {
     const draft = validDraft();
     draft.characters = Array.from({ length: 9 }, (_, i) => ({ ...draft.characters[0], name: `Người ${i}` }));

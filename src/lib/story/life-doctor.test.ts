@@ -5,8 +5,8 @@ import { LIFE_SCRIPT_RULES } from "./life";
 import { LIFE_FORBIDDEN_TROPES } from "./life-bible";
 import { critiqueLifeScript, LIFE_DOCTOR_RUBRIC, lifeDoctorLintIssues, lifeDoctorPrompt, lifeDoctorSchema, lifeDoctorScore, type LifeDoctorBreakdown } from "./life-doctor";
 
-const FULL: LifeDoctorBreakdown = { plot: 20, emotion: 15, character: 15, pacing: 15, ending: 15, opening: 10, voice: 5, consistency: 5 };
-const SEVENTY_TWO: LifeDoctorBreakdown = { plot: 14, emotion: 11, character: 11, pacing: 11, ending: 11, opening: 7, voice: 3, consistency: 4 };
+const FULL: LifeDoctorBreakdown = { plot: 20, character: 15, causality: 15, retention: 15, emotion: 15, originality: 10, dialogue: 5, ending: 5 };
+const SEVENTY_TWO: LifeDoctorBreakdown = { plot: 14, character: 11, causality: 11, retention: 11, emotion: 11, originality: 7, dialogue: 3, ending: 4 };
 
 describe("rubric 8 trục", () => {
   it("tổng trần đúng 100 theo 20/15/15/15/15/10/5/5 và khớp khoá breakdown của schema", () => {
@@ -25,12 +25,12 @@ describe("lifeDoctorScore (case 7, 8)", () => {
   it("kẹp trục vượt trần và trục âm vào [0, trần]; tổng không quá 100", () => {
     expect(lifeDoctorScore({ ...FULL, plot: 25 })).toBe(100);
     expect(lifeDoctorScore({ ...FULL, plot: -4 })).toBe(80);
-    expect(lifeDoctorScore({ plot: 99, emotion: 99, character: 99, pacing: 99, ending: 99, opening: 99, voice: 99, consistency: 99 })).toBe(100);
+    expect(lifeDoctorScore({ plot: 99, character: 99, causality: 99, retention: 99, emotion: 99, originality: 99, dialogue: 99, ending: 99 })).toBe(100);
   });
 
   it("điểm lẻ làm tròn rồi kẹp; giá trị không hợp lệ tính 0", () => {
     expect(lifeDoctorScore({ ...SEVENTY_TWO, plot: 14.6 })).toBe(73);
-    expect(lifeDoctorScore({ ...FULL, voice: Number.NaN })).toBe(95);
+    expect(lifeDoctorScore({ ...FULL, dialogue: Number.NaN })).toBe(95);
   });
 });
 

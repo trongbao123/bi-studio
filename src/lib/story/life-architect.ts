@@ -27,7 +27,7 @@ const DIRECTIONS_TEMPERATURE = 0.9;
 const BIBLE_TEMPERATURE = 0.6;
 const DIRECTIONS_MAX_OUTPUT_TOKENS = 6000;
 const BIBLE_MAX_OUTPUT_TOKENS = 12000;
-/** Tên cột jsonb chứa khoá nguồn của hồ sơ — dùng trong điều kiện SQL "hồ sơ đã lưu vẫn đúng truyện này". */
+/** Khoá (trong cột jsonb story_bible) chứa khoá nguồn của hồ sơ — dùng trong điều kiện SQL "hồ sơ đã lưu vẫn đúng truyện này". */
 const SOURCE_KEY_PATH = "sourceKey";
 
 /** Đầu vào `ensureLifeStoryBible`. `avoid`: đồ vật + câu mở đầu các truyện gần đây (service đọc DB) để Architect không chọn lại. */

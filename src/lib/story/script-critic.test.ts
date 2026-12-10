@@ -194,7 +194,7 @@ describe("cấu hình vòng chấm theo thể loại", () => {
   });
 
   it("chuyện đời: Script Doctor ngưỡng 80/70, 3 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
-    const generateJson = vi.fn(async () => ({ breakdown: { plot: 20, emotion: 15, character: 15, pacing: 15, ending: 15, opening: 10, voice: 5, consistency: 5 }, reasons: [], bibleConflicts: [], issues: [] }));
+    const generateJson = vi.fn(async () => ({ breakdown: { plot: 20, character: 15, causality: 15, retention: 15, emotion: 15, originality: 10, dialogue: 5, ending: 5 }, reasons: [], bibleConflicts: [], issues: [] }));
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const settings = lifeDoctorSettings(null);
     expect(settings).toMatchObject({ passScore: 80, blockScore: 70, rounds: 3, reviewer: DOCTOR_REVIEWER });

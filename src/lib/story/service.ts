@@ -246,8 +246,10 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
   const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter));
   const revised = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel: o.history ? "lich-su" : "chuyen-doi", content: o.content, ...settings });
-  if (revised.warning) await notify(`⚠️ <b>${escapeHtml(o.s.title)}</b> — "${escapeHtml(o.chapter.title)}": ${escapeHtml(revised.warning)}`);
-  return { content: revised.text, openingGate: combineOpeningGate(o.openingGate, revised.gate), warning: revised.warning };
+  const openingGate = combineOpeningGate(o.openingGate, revised.gate);
+  // Cổng vẫn chặn (vd mở đầu trượt) thì không báo "đã cho qua" — tránh 2 tin Telegram mâu thuẫn.
+  if (revised.warning && openingGate?.status !== "blocked") await notify(`⚠️ <b>${escapeHtml(o.s.title)}</b> — "${escapeHtml(o.chapter.title)}": ${escapeHtml(revised.warning)}`);
+  return { content: revised.text, openingGate, warning: revised.warning };
 }
 
 /** Đầu vào `finishChapterGate` — áp cổng mở đầu/kịch bản ở lượt KẾT, tách khỏi `writeChapterStep` để hàm

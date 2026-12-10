@@ -12,7 +12,7 @@ Actor: job daily (GitHub Actions, ngoài Vercel), nút viết web (`src/app/acti
 ĐÃ XÁC NHẬN (chủ kênh 10/12/2026 chọn "làm đủ 3 phần"):
 - Story Architect: 5 hướng cốt truyện cho cùng tiêu đề → tự chấm 4 trục → chọn tổng thể tốt nhất (không phải sốc nhất) → Story Bible (nhân vật: muốn/cần/sợ/điểm yếu/quá khứ/điều giấu/giới hạn đạo đức/lựa chọn khó; quan hệ; timeline; sự thật; ai biết gì; bí mật; manh mối + hồi lộ; ≥3 bước ngoặt cài cắm trước; dàn ý 5 hồi) + danh sách mô-típ cấm.
 - Bible lưu `chapters.story_bible` (kèm `sourceKey`), gửi kèm mọi lượt viết. Prompt Writer giữ gọn (bài học 8/12: luật làm văn gồng).
-- Script Doctor thang 100 (20/15/15/15/15/10/5/5), <80 sửa (giới hạn vòng), ≥80 qua; lưu điểm + lý do.
+- Script Doctor thang 100 (cốt truyện 20, nhân vật 15, logic nhân quả 15, giữ chân 15, cảm xúc 15, nguyên bản 10, hội thoại 5, kết 5), <80 sửa (giới hạn vòng), ≥80 qua; lưu điểm + lý do.
 
 HIỆN CÓ giữ nguyên: `LIFE_WRITER_SYSTEM`, `LIFE_PACING`, `lifeContinueTask`, `lifeOutlinePrompt`, chấm mở đầu (`gradeOpening`/`polishOpening`), trạng thái cổng pending/blocked/null, `hasUnresolvedOpeningGate`; lịch sử + tiên hiệp không đổi.
 
@@ -80,7 +80,7 @@ Symbol mới (service → script-critic → editor; service → life-architect �
 - Thêm 2 lượt Opus/truyện (cli.ts hỏi lại tối đa 2 lần/tuyến → worst 6 lượt Opus, 12 lượt tổng nếu rơi cả tuyến codex; hiếm). Doctor THAY Critic: số lượt không đổi (≤2 × Doctor+Editor). Writer không đổi.
 - Bible trần ~8.000 ký tự (~2k token) qua `lifeBibleText` + `.max` từng trường; lượt continue đã kèm cả phần đã viết (~15–18k token) → +~10%. Prompt Doctor ≈ kịch bản + bible ~20k token, ngang Critic; Doctor maxOutputTokens 6000 (output có breakdown/reasons/bibleConflicts).
 - Architect claude-cli ~1–3 phút/lượt (TIMEOUT 20 phút); chỉ chạy ngoài Vercel (daily timeout 355'); Vercel bỏ qua qua `shouldPolishOpening()`.
-- Biên: Architect 1 lần/chương; Doctor ≤ MAX_CRITIC_ROUNDS=2; không N+1; +1 update/chương.
+- Biên: Architect 1 lần/chương; Doctor ≤ LIFE_DOCTOR_ROUNDS=3 lượt chấm (lịch sử giữ MAX_CRITIC_ROUNDS=2); không N+1; +1 update/chương.
 
 ## 6. Scope
 

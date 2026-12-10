@@ -246,6 +246,26 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("đã cho qua"));
   });
 
+  it("mở đầu đã trượt (blocked) mà Doctor chấm 75 → vẫn blocked, KHÔNG báo 'đã cho qua' (tránh 2 tin mâu thuẫn)", async () => {
+    state.chapter.openingGate = { status: "blocked", reason: "mở đầu kể lý lịch" };
+    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
+    generateJson
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] })
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] })
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 3." }] });
+    vi.mocked(notify).mockClear();
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(r.blocked).toBe(true);
+    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining("đã cho qua"));
+  });
+
   it("[AC-7, case 3] chương chưa có hồ sơ: Doctor chấm bỏ phần đối chiếu hồ sơ; có hồ sơ còn hiệu lực thì prompt Doctor mang hồ sơ", async () => {
     generateJson.mockResolvedValue(doctorVerdict(90));
     const { writeChapterStep } = await import("./service");

@@ -20,16 +20,19 @@ const DOCTOR_TEMPERATURE = 0.2;
 const REASON_MAX_CHARS = 300;
 const LIST_MAX_ITEMS = 12;
 
-/** 8 trục chấm, tổng trần 100. Thêm/đổi tiêu chí chỉ sửa ở đây (và khoá tương ứng trong `lifeDoctorSchema`). */
+/**
+ * 8 trục chấm, tổng trần 100 — đúng thang chủ kênh duyệt 10/12/2026 (cốt truyện 20, nhân vật 15, logic nhân quả 15, giữ chân 15,
+ * cảm xúc 15, nguyên bản 10, hội thoại 5, kết 5). Thêm/đổi tiêu chí chỉ sửa ở đây (và khoá tương ứng trong `lifeDoctorSchema`).
+ */
 export const LIFE_DOCTOR_RUBRIC = [
-  { id: "plot", max: 20, criterion: "Cốt truyện và logic nhân quả: mạch chặt, không lỗ hổng, bí mật/bước ngoặt được cài trước khi lộ, không lộ sớm, không cảnh thừa" },
-  { id: "emotion", max: 15, criterion: "Cảm xúc: có khoảnh khắc nghẹn/xót dựng bằng chi tiết nhỏ cụ thể, không sến, không giảng đạo" },
-  { id: "character", max: 15, criterion: "Nhân vật: động cơ rõ, mỗi người một giọng, hành động nhất quán với tính cách và điểm yếu" },
-  { id: "pacing", max: 15, criterion: "Nhịp: cứ ~1.500 từ có sự việc mới làm tình thế đổi, không lê thê, không lặp ý/lặp hình ảnh" },
-  { id: "ending", max: 15, criterion: "Kết: trả lời đúng lời hứa của tiêu đề, cao điểm cảm xúc diễn bằng cảnh, số phận từng người được khép" },
-  { id: "opening", max: 10, criterion: "Mở đầu: ~120 từ đầu đã ở trong cảnh biến cố tiêu đề hứa, không lý lịch/chào hỏi" },
-  { id: "voice", max: 5, criterion: "Giọng văn: văn nói dễ nghe, câu ngắn ở chỗ đau, đúng vùng miền/tuổi nhân vật, ít cụm sáo" },
-  { id: "consistency", max: 5, criterion: "Nhất quán: một ngôi kể, tên/tuổi/dữ kiện không đổi, bám hồ sơ truyện" },
+  { id: "plot", max: 20, criterion: "Cốt truyện: tiền đề và xung đột trung tâm đủ lớn, mỗi hồi có diễn biến làm tình thế đổi, ≥3 bước ngoặt có nghĩa, không dựa vào một cú twist cuối" },
+  { id: "character", max: 15, criterion: "Chiều sâu nhân vật: mong muốn/nỗi sợ/điểm yếu rõ, không ai hoàn toàn tốt hay xấu, nhân vật chính được sai và trả giá, hành động đúng tính cách" },
+  { id: "causality", max: 15, criterion: "Logic và nhân quả: mâu thuẫn phát triển từ lựa chọn của nhân vật chứ không từ trùng hợp, bí mật/bước ngoặt được cài trước, không lộ sớm, không lỗ hổng" },
+  { id: "retention", max: 15, criterion: "Giữ chân: mở đầu vào thẳng cảnh tiêu đề hứa, luôn có câu hỏi lớn/trung hạn/ngắn hạn, ~1.500 từ có sự việc mới, không cảnh thừa, không câu giờ" },
+  { id: "emotion", max: 15, criterion: "Chiều sâu cảm xúc: cảm xúc qua hành động, khoảng lặng, chi tiết nhỏ cụ thể; không sến, không lặp một cảm xúc bằng nhiều lời" },
+  { id: "originality", max: 10, criterion: "Tính nguyên bản: không mô-típ rẻ (đại gia giả nghèo, ADN, di chúc đúng lúc…), không đoán trước được mà vẫn hợp lý" },
+  { id: "dialogue", max: 5, criterion: "Hội thoại: tự nhiên như người Việt ngoài đời, đúng tuổi/vai vế/vùng miền, có ẩn ý, không diễn văn hay giảng đạo" },
+  { id: "ending", max: 5, criterion: "Kết: trả lời lời hứa của tiêu đề, là kết quả của các lựa chọn trước đó, khép bằng hành động/hình ảnh giản dị, không tổng kết đạo lý" },
 ] as const;
 
 export type LifeDoctorAxisId = (typeof LIFE_DOCTOR_RUBRIC)[number]["id"];
@@ -43,16 +46,17 @@ const axisScore = z.number();
 export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).extend({
   breakdown: z.object({
     plot: axisScore.describe("0–20"),
-    emotion: axisScore.describe("0–15"),
     character: axisScore.describe("0–15"),
-    pacing: axisScore.describe("0–15"),
-    ending: axisScore.describe("0–15"),
-    opening: axisScore.describe("0–10"),
-    voice: axisScore.describe("0–5"),
-    consistency: axisScore.describe("0–5"),
+    causality: axisScore.describe("0–15"),
+    retention: axisScore.describe("0–15"),
+    emotion: axisScore.describe("0–15"),
+    originality: axisScore.describe("0–10"),
+    dialogue: axisScore.describe("0–5"),
+    ending: axisScore.describe("0–5"),
   }),
-  reasons: z.array(z.string().max(REASON_MAX_CHARS)).max(LIST_MAX_ITEMS).describe("Lý do trừ điểm, kể cả lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic)"),
-  bibleConflicts: z.array(z.string().max(REASON_MAX_CHARS)).max(LIST_MAX_ITEMS).describe("Chỗ kịch bản mâu thuẫn hồ sơ truyện; rỗng nếu không có hồ sơ hoặc không lệch"),
+  // Không đặt .max ở schema: một lý do dài quá sẽ bắt model chấm lại CẢ kịch bản (~20k token) chỉ vì định dạng — code cắt ở `trimNotes`.
+  reasons: z.array(z.string()).describe(`Lý do trừ điểm (tối đa ${LIST_MAX_ITEMS} ý, mỗi ý ≤ ${REASON_MAX_CHARS} ký tự), kể cả lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic)`),
+  bibleConflicts: z.array(z.string()).describe(`Chỗ kịch bản mâu thuẫn hồ sơ truyện (tối đa ${LIST_MAX_ITEMS} ý); rỗng nếu không có hồ sơ hoặc không lệch`),
 });
 
 /** Kết quả chấm của Script Doctor: `score` là tổng do code tính, kèm toàn bộ bảng điểm để ghi vào `crew_jobs.output`. */
@@ -122,5 +126,16 @@ export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Pr
     routes: o.routes,
     maxOutputTokens: DOCTOR_MAX_OUTPUT_TOKENS,
   });
-  return { ...verdict, score: lifeDoctorScore(verdict.breakdown), issues: mergeDoctorIssues(verdict.issues, lifeDoctorLintIssues(paras), paras.length) };
+  return {
+    ...verdict,
+    reasons: trimNotes(verdict.reasons),
+    bibleConflicts: trimNotes(verdict.bibleConflicts),
+    score: lifeDoctorScore(verdict.breakdown),
+    issues: mergeDoctorIssues(verdict.issues, lifeDoctorLintIssues(paras), paras.length),
+  };
+}
+
+/** Giữ tối đa LIST_MAX_ITEMS ý, mỗi ý cắt ở REASON_MAX_CHARS ký tự (ghi vào crew_jobs.output cho chủ kênh đọc). */
+function trimNotes(notes: readonly string[]): string[] {
+  return notes.slice(0, LIST_MAX_ITEMS).map((note) => note.slice(0, REASON_MAX_CHARS));
 }
