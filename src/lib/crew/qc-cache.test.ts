@@ -33,8 +33,13 @@ describe("qcWindowKey", () => {
   });
 
   it("shot vẽ lại ảnh làm đổi khoá dù EDL không đổi", () => {
-    expect(qcWindowKey({ ...base, redrawn: new Map([["a", "0"]]) })).not.toBe(qcWindowKey(base));
-    expect(qcWindowKey({ ...base, redrawn: new Map([["b", "0"]]) })).toBe(qcWindowKey(base));
+    expect(qcWindowKey({ ...base, media: new Map([["a", "sha-1"]]) })).not.toBe(qcWindowKey(base));
+    expect(qcWindowKey({ ...base, media: new Map([["b", "sha-1"]]) })).toBe(qcWindowKey(base));
+  });
+
+  it("hash nội dung khác (vẽ lại 2 lần liên tiếp) → khoá khác; đổi tiếng → khoá khác", () => {
+    expect(qcWindowKey({ ...base, media: new Map([["a", "sha-1"]]) })).not.toBe(qcWindowKey({ ...base, media: new Map([["a", "sha-2"]]) }));
+    expect(qcWindowKey({ ...base, audio: "v1" })).not.toBe(qcWindowKey({ ...base, audio: "v2" }));
   });
 
   it("cold open dịch mốc: cửa sổ trùng cold open chỉ gồm shot theo giây narration", () => {

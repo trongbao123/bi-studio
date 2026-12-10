@@ -8,6 +8,6 @@ export async function redrawVisualMatchIssues(byShot: Map<string, QcIssue[]>, re
     const visual = issues.find((issue) => issue.criterion === "visualMatch");
     if (!visual) continue;
     await redraw(shotId, visual.note);
-    redrawn.set(shotId, `${redrawn.size}`);
+    redrawn.set(shotId, visual.note);
   }
 }

@@ -50,9 +50,15 @@ describe("con số trên thumbnail phải khớp tiêu đề/dàn ý", () => {
     expect(unknownThumbNumbers("BÀ 70 TUỔI", facts)).toEqual([]);
   });
   it("số lạ (21) → bị phát hiện", () => expect(unknownThumbNumbers("MẸ GIẤU 21 NĂM", facts)).toEqual(["21"]));
-  it("sửa số lạ bằng số của tiêu đề video", () => expect(fixThumbNumbers("MẸ GIẤU 21 NĂM", facts)).toBe("MẸ GIẤU 28 NĂM"));
+  it("số lạ bị bỏ cùng đơn vị, không thay bằng số tiêu đề (tránh \"60 tuổi\")", () => {
+    expect(fixThumbNumbers("MẸ GIẤU 21 NĂM", facts)).toBe("MẸ GIẤU");
+    expect(fixThumbNumbers("BÀ 60 TUỔI VẪN BÁN BÁNH", facts)).toBe("BÀ VẪN BÁN BÁNH");
+  });
+  it("chỉ bỏ số lạ, giữ số đúng", () => {
+    expect(fixThumbNumbers("21 NĂM RỒI 28 NĂM", facts)).toBe("RỒI 28 NĂM");
+  });
   it("không có số nào để thay thì bỏ số", () => {
-    expect(fixThumbNumbers("MẸ GIẤU 21 NĂM", { title: "Tiêu đề", chapterTitle: "Chương", outline: "" })).toBe("MẸ GIẤU NĂM");
+    expect(fixThumbNumbers("MẸ GIẤU 21 NĂM", { title: "Tiêu đề", chapterTitle: "Chương", outline: "" })).toBe("MẸ GIẤU");
   });
   it("chữ không số hoặc số đúng giữ nguyên", () => expect(fixThumbNumbers("MẸ GIẤU 28 NĂM", facts)).toBe("MẸ GIẤU 28 NĂM"));
   it("kiểm tra cả 3 chữ; sửa cả 3 chữ", () => {
@@ -60,7 +66,7 @@ describe("con số trên thumbnail phải khớp tiêu đề/dàn ý", () => {
     expect(thumbNumbersOk(m, facts)).toBe(false);
     const fixed = fixMetaThumbNumbers(m, facts);
     expect(thumbNumbersOk(fixed, facts)).toBe(true);
-    expect(fixed).toEqual({ thumbnailText: "MẸ GIẤU 28 NĂM", thumbnailTextConfront: "HỘP BÁNH QUY", thumbnailTextReversal: "SAU 28 NĂM" });
+    expect(fixed).toEqual({ thumbnailText: "MẸ GIẤU", thumbnailTextConfront: "HỘP BÁNH QUY", thumbnailTextReversal: "SAU" });
   });
 });
 

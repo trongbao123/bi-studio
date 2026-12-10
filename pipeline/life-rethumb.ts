@@ -1,6 +1,6 @@
 // Làm lại thumbnail chuyện đời (chưa hoặc đã lên YouTube): AI viết lại chữ + 3 prompt ảnh từ truyện thật, vẽ lại, thay thumb-a/b/c + thumbnail.jpg.
 // CLI: render.ts "lifethumbs:<videoId>". Không đụng video; vẽ ảnh bằng drawImage (Codex trên runner).
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -38,6 +38,8 @@ export async function lifeRethumb(videoId: number) {
   if (!isLifeStory(s)) throw new Error(`Video #${videoId} không phải chuyện đời.`);
   const dir = path.resolve(`.render/lifethumbs-${videoId}`);
   await mkdir(dir, { recursive: true });
+  // drawOnce bỏ qua ảnh nguồn đã có → xoá ảnh cũ để lượt này vẽ lại thật.
+  await Promise.all((await readdir(dir)).filter((f) => /^thumb-.*\.jpg$/.test(f)).map((f) => rm(path.join(dir, f), { force: true })));
 
   const request = lifeThumbRequest({ channel: s.title, videoTitle: v.meta.title, chapterTitle: c.title, outline: c.outline, summary: c.summary, content: c.content, characterLook: v.meta.characterLook, textRule: LIFE_THUMB_TEXT_RULE });
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });

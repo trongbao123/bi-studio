@@ -50,28 +50,44 @@ export async function ensureRelease(videoId: number, fresh: boolean): Promise<nu
   return Number(stdout.trim());
 }
 
-/** Upload 1 file vào release (thay file trùng tên) rồi ghép `{tên: asset id}` vào `videos.assets`. */
+/** Tên tạm để upload bản mới khi tên đích còn asset cũ (GitHub trả 422 nếu trùng tên). */
+export function stagingAssetName(name: string, stamp = Date.now()): string {
+  const ext = path.extname(name);
+  return `${name.slice(0, name.length - ext.length)}.new-${stamp}${ext}`;
+}
+
+/**
+ * Upload 1 file vào release rồi ghép `{tên: asset id}` vào `videos.assets`.
+ * Có asset cũ cùng tên: upload bản mới dưới tên tạm, ghi DB theo id mới, chỉ SAU ĐÓ xoá bản cũ và đổi tên bản mới
+ * (upload lỗi thì asset cũ còn nguyên; đổi tên lỗi thì id vẫn đúng, chỉ tên trên release còn tên tạm).
+ */
 export async function uploadAsset(videoId: number, releaseId: number | null, file: string, name = path.basename(file)) {
   const g = gh();
   if (!g || !releaseId) return;
   const headers = { Authorization: `Bearer ${g.token}`, Accept: "application/vnd.github+json" };
   const [v] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
   const old = v?.assets[name];
-  if (old) await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${old}`, { method: "DELETE", headers });
+  const uploadName = old ? stagingAssetName(name) : name;
 
   const size = (await stat(file)).size;
-  const res = await fetch(`https://uploads.github.com/repos/${g.repo}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`, {
+  const uploadResponse = await fetch(`https://uploads.github.com/repos/${g.repo}/releases/${releaseId}/assets?name=${encodeURIComponent(uploadName)}`, {
     method: "POST",
     headers: { ...headers, "Content-Type": TYPES[path.extname(name)] ?? "application/octet-stream", "Content-Length": String(size) },
     body: Readable.toWeb(createReadStream(file)) as ReadableStream,
     duplex: "half",
   } as RequestInit);
-  if (!res.ok) throw new Error(`Upload ${name} lỗi: ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const { id } = (await res.json()) as { id: number };
+  if (!uploadResponse.ok) throw new Error(`Upload ${name} lỗi: ${uploadResponse.status} ${(await uploadResponse.text()).slice(0, 200)}`);
+  const { id } = (await uploadResponse.json()) as { id: number };
   await db()
     .update(videos)
     .set({ assets: sql`${videos.assets} || ${JSON.stringify({ [name]: id })}::jsonb` })
     .where(eq(videos.id, videoId));
+  if (old) {
+    await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${old}`, { method: "DELETE", headers }).catch(() => null);
+    await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${id}`, {
+      method: "PATCH", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    }).catch(() => null);
+  }
   return id;
 }
 

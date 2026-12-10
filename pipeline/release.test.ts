@@ -12,7 +12,7 @@ vi.mock("@/db", () => ({
   }),
 }));
 
-import { packPlanCache, savePlanCache } from "./release";
+import { packPlanCache, savePlanCache, stagingAssetName, uploadAsset } from "./release";
 
 const RELEASE_ID = 900;
 const VIDEO_ID = 7;
@@ -38,10 +38,11 @@ async function planTarBytes(tag: string): Promise<Buffer> {
 }
 
 /** fetch giả của GitHub: ghi "METHOD đường-dẫn" theo thứ tự gọi; `failDelete` làm lệnh xoá asset lỗi 500. */
-function stubGithub(failDelete = false) {
+function stubGithub({ failDelete = false, failUpload = false } = {}) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const method = init.method ?? "GET";
     calls.push(`${method} ${new URL(url).pathname}${new URL(url).search}`);
+    if (method === "POST" && failUpload) return new Response("boom", { status: 500 });
     if (method === "DELETE") return new Response(null, { status: failDelete ? 500 : 204 });
     if (method === "GET") return remoteTar ? new Response(new Uint8Array(remoteTar), { status: 200 }) : new Response(null, { status: 404 });
     return new Response(JSON.stringify({ id: 99 }), { status: 201 });
@@ -66,7 +67,7 @@ afterEach(async () => {
 });
 
 const deletedAssetIds = () => calls.filter((c) => c.startsWith("DELETE")).map((c) => Number(c.split("/").at(-1)));
-const uploadIndex = () => calls.findIndex((c) => c.startsWith("POST") && c.includes("name=plan-cache.tar"));
+const uploadIndex = () => calls.findIndex((c) => c.startsWith("POST") && c.includes("name=plan-cache"));
 const firstStaleDeleteIndex = () => calls.findIndex((c) => c.startsWith("DELETE") && !c.endsWith(`/${PLAN_TAR_ASSET_ID}`));
 const SQL_DIALECT = new PgDialect();
 
@@ -82,16 +83,16 @@ describe("savePlanCache — release giữ ảnh của kế hoạch cũ (VIEW-ENG
   });
 
   it("xoá asset lỗi → không đẩy nhãn mới (release giữ nhãn cũ ⇒ lần khôi phục sau xoá ảnh local như hành vi cũ)", async () => {
-    stubGithub(true);
+    stubGithub({ failDelete: true });
     await expect(savePlanCache(VIDEO_ID, RELEASE_ID, dir)).rejects.toThrow();
     expect(uploadIndex()).toBe(-1);
   });
 
   it("hai lượt: lượt 1 xoá lỗi (500), lượt 2 còn cache cùng nhãn local → lượt 2 vẫn dọn rồi mới đẩy nhãn", async () => {
-    stubGithub(true);
+    stubGithub({ failDelete: true });
     await expect(savePlanCache(VIDEO_ID, RELEASE_ID, dir)).rejects.toThrow();
     calls.length = 0;
-    stubGithub(false);
+    stubGithub();
     await savePlanCache(VIDEO_ID, RELEASE_ID, dir);
     expect(deletedAssetIds()).toEqual(expect.arrayContaining([11, 12, 13]));
     expect(uploadIndex()).toBeGreaterThan(firstStaleDeleteIndex());
@@ -122,4 +123,31 @@ describe("savePlanCache — release giữ ảnh của kế hoạch cũ (VIEW-ENG
     expect(removal.params).toEqual(expect.arrayContaining(["long-img-0.jpg", "long-img-1.jpg", "long-seg-0.mp4"]));
     expect(removal.params).not.toContain("long.mp4");
   });
+});
+
+describe("uploadAsset — không mất asset cũ khi upload lỗi", () => {
+  it("upload lỗi: asset cũ không bị xoá, DB không đổi", async () => {
+    storedAssets.current = { "long.mp4": 15 };
+    stubGithub({ failUpload: true });
+    const file = path.join(dir, "long.mp4");
+    await writeFile(file, "x");
+    await expect(uploadAsset(VIDEO_ID, RELEASE_ID, file, "long.mp4")).rejects.toThrow(/Upload long.mp4 lỗi/);
+    expect(deletedAssetIds()).toEqual([]);
+    expect(assetWrites).toEqual([]);
+  });
+
+  it("upload thành công: đẩy tên tạm → ghi DB id mới → xoá bản cũ → đổi tên về tên đích", async () => {
+    storedAssets.current = { "long.mp4": 15 };
+    stubGithub();
+    const file = path.join(dir, "long.mp4");
+    await writeFile(file, "x");
+    await expect(uploadAsset(VIDEO_ID, RELEASE_ID, file, "long.mp4")).resolves.toBe(99);
+    const post = calls.findIndex((c) => c.startsWith("POST") && /name=long\.new-\d+\.mp4/.test(c));
+    expect(post).toBe(0);
+    expect(calls[1]).toBe("DELETE /repos/example/studio/releases/assets/15");
+    expect(calls[2]).toBe("PATCH /repos/example/studio/releases/assets/99");
+    expect(assetWrites).toHaveLength(1);
+  });
+
+  it("tên tạm giữ đuôi file", () => expect(stagingAssetName("edit-export-3.mp4", 5)).toBe("edit-export-3.new-5.mp4"));
 });

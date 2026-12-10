@@ -194,6 +194,8 @@ export async function renderManualLife({ videoId, title, dir, source, ops, owner
     seconds: source.seconds + source.bodyOffset,
     coldOpen: intro ? { seconds: source.bodyOffset, shotIds: [] } : undefined,
     manualReview: "whole",
+    mediaFilesOf: (shotId) => [images[Number(shotId.slice(1))] ?? ""],
+    audioFiles: [voice, ...(music ? [music] : [])],
     context: ownerNote ? `Rà soát bản sửa tự động của "${title}" theo ghi chú chủ kênh: ${ownerNote}` : `Bản chỉnh tay của video chuyện đời: ${title}.`,
     lessons, policy, thresholds, provider: textProvider(), recorder: new CrewRecorder(),
     rerender: async () => { throw new Error("QC thủ công không tự đổi bản dựng."); },

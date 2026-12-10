@@ -19,3 +19,9 @@ export const STARTUP_FADE_SECONDS = 0.25;
 export function exportPeakGuard(): string {
   return `aresample=${EXPORT_SAMPLE_RATE},alimiter=limit=${EXPORT_PEAK_LIMIT}:level=false,afade=t=in:d=${STARTUP_FADE_SECONDS}`;
 }
+
+/**
+ * Phiên bản chuỗi tiếng xuất (loudnorm + chặn đỉnh + 48 kHz + mờ vào). TĂNG khi đổi chuỗi này — tên file `-mix` và khoá cache bản
+ * cuối chứa số này nên lượt dựng tiếp từ `.render` cũ không giữ tiếng chưa chuẩn hoá.
+ */
+export const AUDIO_CHAIN_VERSION = 2;

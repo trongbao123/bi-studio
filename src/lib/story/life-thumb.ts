@@ -80,15 +80,18 @@ export function unknownThumbNumbers(text: string, facts: LifeThumbFacts): string
   return numbersIn(text).filter((n) => !known.has(n));
 }
 
+/** Đơn vị đi liền sau số ("21 năm", "60 tuổi") — bỏ cùng số sai để chữ không còn dính đơn vị mồ côi. */
+const UNIT_AFTER_NUMBER = "năm|tuổi|tháng|ngày|giờ|phút|giây|lần|đồng|triệu|nghìn|ngàn|tỷ|tỉ|người|đứa|con|cái|mẹ|cha|bà|ông";
+
 /**
- * Sửa số sai trong chữ thumbnail: thay bằng số đầu tiên của tiêu đề video (rồi tiêu đề chương); không có số nào để thay thì bỏ số đi.
- * Chữ không có số sai giữ nguyên.
+ * Sửa số sai trong chữ thumbnail: BỎ số sai (kèm đơn vị đi liền sau) — không thay bằng số khác vì số tiêu đề không cùng đại lượng
+ * (vd "21 năm" ≠ "60 tuổi"). Chữ không có số sai giữ nguyên.
  */
 export function fixThumbNumbers(text: string, facts: LifeThumbFacts): string {
   const bad = new Set(unknownThumbNumbers(text, facts));
   if (!bad.size) return text;
-  const replacement = numbersIn(facts.title)[0] ?? numbersIn(facts.chapterTitle)[0] ?? "";
-  return text.replace(NUMBER_PATTERN, (n) => (bad.has(n) ? replacement : n)).replace(/\s+/g, " ").trim();
+  const withUnit = new RegExp(`\\d+(?:\\s+(?:${UNIT_AFTER_NUMBER})(?![\\p{L}]))?`, "giu");
+  return text.replace(withUnit, (token) => (bad.has(token.match(/\d+/)?.[0] ?? "") ? "" : token)).replace(/\s+/g, " ").trim();
 }
 
 /** Chữ thumbnail từng phương án: thiếu chữ riêng thì dùng chữ chính; luôn ép về luật độ dài. */

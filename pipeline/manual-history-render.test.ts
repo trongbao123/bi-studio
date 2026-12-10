@@ -28,6 +28,7 @@ vi.mock("./manual-source", () => ({ restoreManualInput: workers.restore }));
 vi.mock("./history-render", () => ({ realRenderers: vi.fn() }));
 vi.mock("./history-revision", () => ({
   makeHistoryRedraw: vi.fn(),
+  historyShotMediaFiles: () => () => [],
   makeHistoryRerender: (input: { sceneFiles: string[] }) => {
     workers.rerenderInput(input);
     return { rerender: workers.rerender, currentSceneFiles: () => input.sceneFiles, currentMotion: () => new Map() };

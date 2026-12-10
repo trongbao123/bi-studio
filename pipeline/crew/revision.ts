@@ -14,8 +14,9 @@ import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
 import { makeProxy } from "../qc-proxy";
-import { qcWindowKey } from "@/lib/crew/qc-cache";
 import { withUsageRole } from "@/lib/ai/usage";
+import { qcKeyForWindow } from "./media-digest";
+import { discardLosingRound } from "./round-cleanup";
 import { cachedReviewer, dbVerdictCache } from "./qc-cache-store";
 import { redrawVisualMatchIssues } from "./redraw-issues";
 import type { Cue } from "../text";
@@ -88,6 +89,9 @@ export type RunQcAndReviseInput = {
    * để "giữ bản điểm cao nhất" (xem TSDoc đầu file) còn trỏ đúng NỘI DUNG của vòng đó, không bị vòng sau đè mất. */
   rerender: RerenderFn;
   redraw?: RedrawFn;
+  /** File ảnh/clip HIỆN TẠI của shot + file tiếng: băm nội dung vào khoá cache QC. */
+  mediaFilesOf?: (shotId: string) => readonly string[];
+  audioFiles?: readonly string[];
   /** Xoá file của MỘT vòng (do `rerender` tạo ra) vừa bị loại — gọi NGAY khi vòng đó thua so sánh "tốt nhất",
    * để không chất file mỗi vòng trên đĩa máy runner (review round 2: runner ~14 GB). KHÔNG BAO GIỜ gọi cho
    * `file` gốc (vòng 0, bên gọi tạo ra trước khi vào vòng sửa) — chỉ cho file do `rerender` trả về. Lỗi xoá
@@ -400,16 +404,6 @@ function terminalDecisionOf(candidate: QcDecision | undefined): QcDecision {
   return candidate;
 }
 
-/** Xoá (best-effort) file một vòng vừa bị loại — không bao giờ ném, lỗi xoá chỉ cảnh báo (xem TSDoc `RunQcAndReviseInput.discardRound`). */
-async function discardLosingRound(discardRound: RunQcAndReviseInput["discardRound"], file: string): Promise<void> {
-  if (!discardRound) return;
-  try {
-    await discardRound(file);
-  } catch (e) {
-    console.warn(`⚠ Không xoá được file vòng sửa bị loại (${file}): ${e instanceof Error ? e.message : e}`);
-  }
-}
-
 /**
  * Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, xem TSDoc đầu file). Trả bản dựng tốt nhất đã
  * thấy (`file`/`score`/`byCriterion`/`aiCoverage`/`issues`/`machineProblems` đi cùng bản đó) và quyết định CUỐI
@@ -439,7 +433,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     let outcome: Awaited<ReturnType<typeof qcRound>>;
     try {
       qcJob = await recorder.start("qc", ctx, round + 1);
-      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: { ...deps, reviewWindow: cachedReviewer(deps.reviewWindow, dbVerdictCache, (window, context) => qcWindowKey({ videoId: o.videoId, window, context, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, redrawn })) } });
+      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: { ...deps, reviewWindow: cachedReviewer(deps.reviewWindow, dbVerdictCache, (window, context) => qcKeyForWindow({ videoId: o.videoId, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, mediaFilesOf: o.mediaFilesOf, audioFiles: o.audioFiles }, window, context)) } });
     } catch (e) {
       await qcJob?.fail(e);
       errorReason = e instanceof Error ? e.message : String(e);

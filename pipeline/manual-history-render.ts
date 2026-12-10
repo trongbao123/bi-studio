@@ -10,7 +10,7 @@ import { applyEdlOperations, changedEdlShots, type EdlEditOp } from "@/lib/crew/
 import { CrewRecorder, runUrl } from "./crew";
 import { runQcAndRevise } from "./crew/revision";
 import { realRenderers } from "./history-render";
-import { makeHistoryRedraw, makeHistoryRerender } from "./history-revision";
+import { historyShotMediaFiles, makeHistoryRedraw, makeHistoryRerender } from "./history-revision";
 import { historyEditInputSchema, historyEditSceneName, historyEditVoiceName } from "./manual-history-input";
 import { restoreManualInput } from "./manual-source";
 import { approvedTracksByMood } from "./music-tracks";
@@ -86,6 +86,8 @@ export async function renderManualHistory({ videoId, title, dir, source, ops, ow
     cues: source.cues, seconds: source.seconds + source.bodyOffset,
     coldOpen: source.bodyOffset > 0 ? { seconds: source.bodyOffset, shotIds: edl.coldOpen.shotIds } : undefined,
     manualReview: "whole",
+    mediaFilesOf: historyShotMediaFiles({ directorShots: source.shots, redrawnArt, sourceMedia, currentSceneFiles }),
+    audioFiles: [narration.audio],
     context: ownerNote ? `Rà soát bản sửa tự động của "${title}" theo ghi chú chủ kênh: ${ownerNote}` : `Bản chỉnh tay của video lịch sử: ${title}.`,
     lessons: await lessonsFor({ role: "film-editor", channel: "lich-su" }), provider: textProvider(), rerender, recorder,
     policy: await publishPolicy("lich-su"), thresholds: await loadQcThresholds(),

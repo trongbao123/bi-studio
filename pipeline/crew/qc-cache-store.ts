@@ -33,9 +33,9 @@ export type ReviewWindowFn = (window: QcWindow, file: string, context: string) =
  * không chấm lại từ đầu). Lỗi/hết quota từ `review` ném lên nguyên vẹn nên không bao giờ bị lưu; kết quả không đáng lưu
  * (`worthCaching`) cũng bỏ qua. `context` đã chứa ngưỡng đạt + tiêu chí nên đổi chúng là đổi khoá.
  */
-export function cachedReviewer(review: ReviewWindowFn, store: QcVerdictCache, keyOf: (window: QcWindow, context: string) => string): ReviewWindowFn {
+export function cachedReviewer(review: ReviewWindowFn, store: QcVerdictCache, keyOf: (window: QcWindow, context: string) => string | Promise<string>): ReviewWindowFn {
   return async (window, file, context) => {
-    const key = keyOf(window, context);
+    const key = await keyOf(window, context);
     const hit = await store.get(key).catch(() => undefined);
     if (hit) {
       console.log(`QC ${window.from}–${window.to}s: dùng kết quả đã chấm (cửa sổ không đổi)`);

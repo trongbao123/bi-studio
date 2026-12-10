@@ -344,6 +344,11 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
       lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }),
       provider: o.provider, context, policy: await publishPolicy("chuyen-doi"),
       rerender, discardRound, recorder: o.recorder,
+      mediaFilesOf: (shotId) => {
+        const image = imageIndexOfShotId(shotId);
+        return [o.imgOf(image), o.motionClips?.get(image) ?? ""];
+      },
+      audioFiles: [o.narration.audio],
     });
     const summary: QcSummaryInput = { decision: revision.decision, score: revision.score, issues: revision.issues, machineProblems: revision.machineProblems, errorReason: revision.errorReason };
     const problems = qcKeptProblems(summary);

@@ -1,5 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
-import { exportPeakGuard } from "./audio-limits";
+import { AUDIO_CHAIN_VERSION, exportPeakGuard } from "./audio-limits";
 import { parseRemasterArg } from "./remaster-arg";
 import { parseLifeThumbsArg } from "./life-rethumb-arg";
 import { z } from "zod";
@@ -658,10 +658,12 @@ type SoundtrackOptions = { dir: string; noMusic?: boolean; music?: string | null
  * đồ thị lọc (không có khi chỉ giọng) và nhãn luồng tiếng ra. Dùng chung pass cuối ffmpeg và bước trộn m4a cho Kaggle.
  */
 async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ inputs: string[]; filter: string | null; label: string }> {
+  // Chuẩn hoá độ to + chặn đỉnh sau amix (normalize=0 cộng thẳng → #10013 đỉnh 0.1 dBTP, -20.2 LUFS trượt QC máy [-20,-11], ≤ -1 dBTP).
+  const master = `loudnorm=I=${MASTER_LUFS}:TP=-1.5:LRA=11,${exportPeakGuard()}`;
   if (o.noMusic) {
-    // Tiếng hiệu ứng (intro): trộn thẳng ở SFX_GAIN như bên chương tĩnh.
-    if (!o.sfx) return { inputs: [], filter: null, label: `${voice}:a` };
-    return { inputs: ["-i", o.sfx], filter: `[${voice + 1}:a]volume=${SFX_GAIN}[sx];[${voice}:a][sx]amix=inputs=2:duration=first:normalize=0[a]`, label: "[a]" };
+    // Không nhạc vẫn qua master chain (chỉ giọng / giọng + tiếng hiệu ứng ở SFX_GAIN).
+    if (!o.sfx) return { inputs: [], filter: `[${voice}:a]${master}[a]`, label: "[a]" };
+    return { inputs: ["-i", o.sfx], filter: `[${voice + 1}:a]volume=${SFX_GAIN}[sx];[${voice}:a][sx]amix=inputs=2:duration=first:normalize=0,${master}[a]`, label: "[a]" };
   }
   const music = o.music ?? (await ambientBed(o.dir));
   const gain = o.musicGain ?? (music.endsWith("ambient.wav") ? AMBIENT_MUSIC_GAIN : MUSIC_GAIN);
@@ -671,8 +673,6 @@ async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ input
     ? `[${voice + 1}:a]volume=${gain}[m0];[m0][vs]sidechaincompress=threshold=0.02:ratio=4:attack=80:release=900[m];`
     : `[${voice + 1}:a]volume=${gain}[m];`;
   const v = o.duck ? "[v]" : `[${voice}:a]`;
-  // Chuẩn hoá độ to + chặn đỉnh sau amix (normalize=0 cộng thẳng → #10013 đỉnh 0.1 dBTP, -20.2 LUFS trượt QC máy [-20,-11], ≤ -1 dBTP).
-  const master = `loudnorm=I=${MASTER_LUFS}:TP=-1.5:LRA=11,${exportPeakGuard()}`;
   const mix = o.sfx
     ? `[${voice + 2}:a]volume=${SFX_GAIN}[sx];${v}[m][sx]amix=inputs=3:duration=first:normalize=0,${master}[a]`
     : `${v}[m]amix=inputs=2:duration=first:normalize=0,${master}[a]`;
@@ -791,7 +791,7 @@ async function buildOnKaggle(o: KaggleBuildRequest): Promise<{ out: string }> {
 
   on?.log?.("Trộn giọng đọc, nhạc nền (m4a) để đẩy Kaggle");
   const mixStart = Date.now();
-  const audioFile = path.join(dir, `${name}-mix.m4a`);
+  const audioFile = path.join(dir, `${name}-mix-a${AUDIO_CHAIN_VERSION}.m4a`);
   await rm(audioFile, { force: true });
   await mixSoundtrack({ dir, voiceFile: narration.audio, out: audioFile, noMusic: opts.noMusic, music: opts.music, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx });
   console.log(`⏱ trộn âm m4a ${secondsSince(mixStart)}s`);
@@ -975,7 +975,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
   // `cacheKey` = đúng hậu tố đổi theo nội dung dựng (`q.tag`+`vtag`, cũng dùng đặt tên các file trung gian ở
   // trên) — `${name}.mp4` không mang hậu tố này, nên chỉ so độ dài (hành vi cũ) không phân biệt được bản dựng
   // lại với EDL/khung máy khác nhưng TRÙNG số giây (review Task 11b round 1 minor).
-  return { appliedCrewClips, out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `${q.tag}${renderedTag}${opts.music ? path.basename(opts.music) : ""}${opts.sfx ? path.basename(opts.sfx) : ""}`, log: on?.log }) };
+  return { appliedCrewClips, out: await muxFinalVideo({ dir, out, narration, w, h, fontSize: opts.fontSize, marginV: opts.marginV, titleCard: opts.titleCard, titleCardStart: opts.titleCardStart, hook: opts.hook, progressBar: opts.progressBar, music: opts.music, noMusic: opts.noMusic, musicGain: opts.musicGain, duck: opts.duck, sfx: opts.sfx, quality: q, silent, cacheKey: `a${AUDIO_CHAIN_VERSION}${q.tag}${renderedTag}${opts.music ? path.basename(opts.music) : ""}${opts.sfx ? path.basename(opts.sfx) : ""}`, log: on?.log }) };
 }
 
 /** Đầu vào `muxFinalVideo` — đủ để lặp lại ĐÚNG bước cuối (grade màu điện ảnh + đốt phụ đề + trộn giọng/nhạc/hiệu ứng) của `buildVideo` trên một bản `silent` khác (vòng sửa chuyện đời, `pipeline/life-revision.ts`). */
@@ -1118,7 +1118,7 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
   const segments = finalPassSegmentCount(o.narration.seconds);
   if (segments > 1) {
     // Video dài: tiếng trộn 1 lần (rẻ), hình chia đoạn encode SONG SONG (đốt phụ đề chạy 1 luồng — 1 lệnh cho cả video bỏ phí nhân CPU).
-    const mixed = o.out.replace(/\.mp4$/, "-mix.m4a");
+    const mixed = o.out.replace(/\.mp4$/, `-mix-a${AUDIO_CHAIN_VERSION}.m4a`);
     await mixSoundtrack({ ...sound, voiceFile: o.narration.audio, out: mixed });
     await once(o.out, (partialOut) => segmentedFinalPass({ silent: o.silent, audio: mixed, vf, crf: q.crf, seconds: o.narration.seconds, segments, out: partialOut }));
   } else {

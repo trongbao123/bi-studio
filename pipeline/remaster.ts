@@ -4,7 +4,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { publishPolicy } from "@/lib/crew/publish-policy";
@@ -16,7 +16,7 @@ import { exportPeakGuard } from "./audio-limits";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { duration, ffmpeg } from "./ffmpeg";
-import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
+import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 
 const LONG_ASSET = "long.mp4";
 const DURATION_TOLERANCE_SECONDS = 0.5;
@@ -55,8 +55,11 @@ export async function remasterVideo(videoId: number): Promise<void> {
       policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
     });
     const releaseId = await ensureRelease(videoId, false);
-    const newAssetId = await uploadAsset(videoId, releaseId, out, LONG_ASSET);
+    // Bản dài có thể đang cất dưới tên edit-export-*/owner-revision-* (cùng id với long.mp4): thay đúng khoá đó, rồi trỏ long.mp4 sang id mới.
+    const assetName = canonicalLongAssetName(v.assets);
+    const newAssetId = await uploadAsset(videoId, releaseId, out, assetName);
     if (!newAssetId) throw new Error("Chưa lưu được bản remaster lên release.");
+    if (assetName !== LONG_ASSET) await db().update(videos).set({ assets: sql`${videos.assets} || ${JSON.stringify({ [LONG_ASSET]: newAssetId })}::jsonb` }).where(eq(videos.id, videoId));
     const qc = bindExportQc({ qc: videoQcFromRevision(review), assetId: newAssetId, timing: { kind: "export" } });
     const problems = qcKeptProblems(review);
     await db().update(videos).set({

@@ -184,6 +184,21 @@ export type HistoryRerenderInput = {
 /** `rerender` (xem TSDoc dưới) + `discardRound` — truyền cả hai vào `runQcAndRevise` (`rerender`/`discardRound`). */
 export type HistoryRerender = { openingDurationFor: (file: string) => number | undefined; rerender: RerenderFn; discardRound: (file: string) => Promise<void>; currentSceneFiles: () => string[]; currentMotion: () => ReadonlyMap<string, string> };
 
+export type HistoryShotMediaInput = { directorShots: DirectorShot[]; redrawnArt: ReadonlyMap<string, ArtImage>; sourceMedia?: HistorySourceMedia; currentSceneFiles: () => string[] };
+
+/**
+ * File media HIỆN TẠI của shot để băm vào khoá cache QC: ảnh (vẽ lại thì ảnh mới) + clip chuyển động; shot không có ảnh gốc
+ * (bản dựng mới, cảnh bản đồ…) thì lấy file cảnh đã dựng — an toàn hơn là bỏ sót.
+ */
+export function historyShotMediaFiles(o: HistoryShotMediaInput): (shotId: string) => string[] {
+  return (shotId) => {
+    const art = o.redrawnArt.get(shotId) ?? o.sourceMedia?.art.get(shotId);
+    if (!art) return [o.currentSceneFiles()[o.directorShots.findIndex((shot) => shot.id === shotId)] ?? ""];
+    const clip = o.redrawnArt.has(shotId) ? undefined : o.sourceMedia?.motion.get(shotId);
+    return clip ? [art.file, clip] : [art.file];
+  };
+}
+
 /**
  * Dựng lại CHỈ các shot Film Editor vừa vá (vòng sửa §8.3): shot có ảnh vẽ lại (`redrawnArt`) dùng thẳng ảnh đó,
  * còn lại dựng theo `pickSceneRenderer` bình thường (camera/grade đổi theo EDL mới) — rồi ghép lại toàn bộ hậu
@@ -286,7 +301,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
     log(`⏱ Ghép + phụ đề + trộn tiếng + mở đầu: ${((performance.now() - postStarted) / MS_PER_MINUTE).toFixed(1)} phút`);
 
     const redrawnArt = new Map<string, ArtImage>();
-    const { rerender, discardRound, openingDurationFor } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia, aiTracksByMood });
+    const { rerender, discardRound, openingDurationFor, currentSceneFiles } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia, aiTracksByMood });
     const context = `${HISTORY_QC_CONTEXT} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId,
@@ -307,6 +322,8 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
       rerender,
       discardRound,
       redraw: makeHistoryRedraw({ dir, shots, directorShots, renderers, redrawnArt }),
+      mediaFilesOf: historyShotMediaFiles({ directorShots, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia, currentSceneFiles }),
+      audioFiles: [narration.audio],
       recorder,
       // Review vòng 2 AC-2: patchEdl (Film Editor AI) có thể đặt lại push_in/pan_right cho một phần trong
       // nhóm cùng tranh — `shots` ở đây là Shot[] RENDER THỜI GIAN THỰC (có artQuery/artPrompt), đúng thứ
