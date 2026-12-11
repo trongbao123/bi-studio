@@ -38,7 +38,7 @@ import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
 import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
 import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT, shouldDeferLifeClaim } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
-import { approvedTracksByMood, isAiMusicFile } from "./music-tracks";
+import { approvedTracksByMood, isAiMusicFile, musicSourcesForFiles } from "./music-tracks";
 import { settleRenderPublications } from "./render-publication";
 import { claimRenderJob, dispatchNextRender } from "./render-dispatch";
 import { metaPatchSql } from "./video-meta";
@@ -1004,8 +1004,7 @@ export type MuxFinalVideoInput = {
   /** Khoá nội dung (vd hash EDL/round) đi kèm `out` trong file `.key` cạnh nó — "đã xuất đủ dài" (dùng lại,
    * khỏi trộn lại) CHỈ tin khi khoá này CŨNG khớp, không chỉ tin độ dài (review Task 11b round 1 I-minor: hai
    * video khác nội dung nhưng trùng số giây — vd chạy lại cùng `dir` với EDL khác — không được lầm là "đã xuất
-   * đủ", kẻo dùng nhầm bản cũ). Không truyền thì giữ hành vi cũ (chỉ so độ dài — `buildVideo` gọi không có khoá
-   * vì mỗi `name`/`vtag` đã là tên file riêng theo nội dung, xem `edlCacheTag`).
+   * đủ", kẻo dùng nhầm bản cũ). Mọi caller đều kiểm thêm khóa soundtrack theo nguồn nhạc/giọng/hiệu ứng.
    */
   cacheKey?: string;
   log?: (text: string) => void;
@@ -1094,7 +1093,12 @@ export async function segmentedFinalPass(o: SegmentedFinalPass): Promise<void> {
  */
 export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
   const q = o.quality ?? NORMAL;
-  if (await finalVideoAlreadyBuilt(o.out, o.narration.seconds, o.cacheKey)) {
+  const soundtrackKey = createHash("sha256").update(JSON.stringify({
+    version: AUDIO_CHAIN_VERSION, voice: o.narration.audio, music: o.music,
+    noMusic: o.noMusic, gain: o.musicGain, duck: o.duck, sfx: o.sfx,
+  })).digest("hex");
+  const cacheKey = JSON.stringify({ render: o.cacheKey, soundtrack: soundtrackKey });
+  if (await finalVideoAlreadyBuilt(o.out, o.narration.seconds, cacheKey)) {
     o.log?.("Dùng lại video đã xuất ở lần chạy trước");
     return o.out;
   }
@@ -1117,7 +1121,7 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
   const segments = finalPassSegmentCount(o.narration.seconds);
   if (segments > 1) {
     // Video dài: tiếng trộn 1 lần (rẻ), hình chia đoạn encode SONG SONG (đốt phụ đề chạy 1 luồng — 1 lệnh cho cả video bỏ phí nhân CPU).
-    const mixed = o.out.replace(/\.mp4$/, `-mix-a${AUDIO_CHAIN_VERSION}.m4a`);
+    const mixed = o.out.replace(/\.mp4$/, `-mix-a${AUDIO_CHAIN_VERSION}-${soundtrackKey}.m4a`);
     await mixSoundtrack({ ...sound, voiceFile: o.narration.audio, out: mixed });
     await once(o.out, (partialOut) => segmentedFinalPass({ silent: o.silent, audio: mixed, vf, crf: q.crf, seconds: o.narration.seconds, segments, out: partialOut }));
   } else {
@@ -1133,7 +1137,7 @@ export async function muxFinalVideo(o: MuxFinalVideoInput): Promise<string> {
       ]),
     );
   }
-  if (o.cacheKey !== undefined) await writeFile(`${o.out}.key`, o.cacheKey);
+  await writeFile(`${o.out}.key`, cacheKey);
   console.log(`⏱ pass cuối (grade+phụ đề+trộn âm${segments > 1 ? `, ${segments} đoạn song song` : ""}) ${secondsSince(finalPassStart)}s`);
   return o.out;
 }
@@ -2108,9 +2112,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     });
     if (longEdl) {
       const musicFiles = lifeMusicPlan(longEdl.music, long.seconds, aiTracksByMood).map(({ file }) => file);
+      meta.musicSources = music ? musicSourcesForFiles(musicFiles) : [];
       const attribution = lifeMusicCredit([...new Set(musicFiles)]);
       if (attribution) meta = { ...meta, description: `${meta.description}\n\n${attribution}` };
     }
+    if (!longEdl) meta.musicSources = music ? musicSourcesForFiles([music]) : [];
     const metaFile = path.join(dir, "youtube.txt");
     await writeFile(metaFile, `${meta.title}\n\n${meta.description}\n\nTags: ${meta.tags.join(", ")}\n\n--- SHORT ---\n${meta.shortTitle}\n\n${meta.shortDescription}\n`);
 

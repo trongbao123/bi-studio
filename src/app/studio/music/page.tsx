@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { channelName } from "@/lib/channel-filter";
-import { isPlayableMusicUrl, MUSIC_MOODS, MUSIC_TRACK_CAPS, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
+import { isPlayableMusicUrl, MUSIC_MOODS, MUSIC_TRACK_CAPS, readMusicLibrary, readMusicGeneration, type MusicTrack } from "@/lib/music-library";
 import { DecideForm } from "./decide-form";
 
 export const metadata: Metadata = { title: "Nhạc AI" };
@@ -22,7 +22,7 @@ function TrackPlayer({ track, label }: PlayerProps) {
       {isPlayableMusicUrl(track.url)
         ? <audio controls preload="none" src={track.url} aria-label={label} className="w-full" />
         : <p className="text-sm text-amber-300">Không nghe thử được — đường dẫn bài nhạc không hợp lệ.</p>}
-      <p className="text-xs text-muted">{Math.round(track.durationSec)} giây · {track.lufs.toFixed(1)} LUFS</p>
+      <p className="text-xs text-muted">{track.engine ?? "kaggle"} · {Math.round(track.durationSec)} giây · {track.lufs.toFixed(1)} LUFS</p>
     </div>
   );
 }
@@ -83,6 +83,7 @@ export default async function MusicLibraryPage() {
   const libraries: ChannelLibrary[] = await Promise.all(
     Object.keys(MUSIC_MOODS).map(async (channel) => ({ channel, tracks: await readMusicLibrary(channel) })),
   );
+  const generation = await readMusicGeneration().catch(() => null);
   const hasPending = libraries.some(({ tracks }) => tracks.some((track) => track.status === "pending"));
   return (
     <div className="space-y-5">
@@ -90,6 +91,7 @@ export default async function MusicLibraryPage() {
         <h1 className="text-lg font-semibold">Nhạc AI</h1>
         <p className="text-sm text-muted">Nghe thử rồi duyệt hoặc bỏ qua. Mỗi mood cần {MUSIC_TRACK_CAPS.approved} bài đã duyệt; thiếu thì video dùng kho nhạc cũ.</p>
       </header>
+      {generation && <p className="text-sm text-muted">Lượt sinh gần nhất: {[...generation.engines, ...(generation.libraryFallback ? ["library"] : [])].join(" · ")}</p>}
       {!hasPending && <p role="status" className="text-sm text-muted">{EMPTY_PENDING_TEXT}</p>}
       {libraries.map((library) => <ChannelSection key={library.channel} {...library} />)}
     </div>

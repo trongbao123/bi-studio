@@ -1,0 +1,16 @@
+CPU fallback uses ACE-Step v1, with Apache-2.0 code and weights. The pinned pipeline selects `torch.device("cpu")` without CUDA. Bfloat16 keeps the 3.5B transformer near 6.6 GB on disk and 7 GB in memory; float32 would consume almost the whole 16 GB runner before loading the text encoder and decoder.
+
+Configuration: four PyTorch/OMP threads, bfloat16, no CPU offload or compilation, 16 inference steps, 60-second instrumental track. Estimated generation time is 10–30 minutes per track on 4 vCPU, with roughly 9–12 GB RAM; these are estimates, not measured benchmarks. CPU bfloat16 support and quality depend on runner hardware. Errors, OOM, setup/download delays and budget exhaustion retain the existing approved/music library behavior without blocking daily. Tracks still require the normal mastering checks and owner approval. GPU tracks keep their existing 60-step configuration.
+
+`MUSIC_CPU_BUDGET_MINUTES` defaults to 30; zero disables CPU. One GNU timeout covers the full subprocess group, including pip, cache restore, model download and every track. CPU writes to its own directory and atomically renames a partial WAV only after generation succeeds; only those completed WAVs are retained after timeout. Partial Kaggle downloads cannot enter CPU output. Kaggle partial output is kept; only missing jobs use CPU. New tracks record their actual `engine` and engine-prefixed asset name; `videos.meta.musicSources` records the actual assets selected for rendering. The last producer outcome separately records library fallback, which never creates a fake generated track.
+
+Dependencies and model are installed only after Kaggle queue timeout/error, quota exhaustion, breaker or unavailable credentials. Actions cache restores lazily and saves the CPU venv and Hugging Face cache after daily only after the full pinned snapshot is downloaded. Dependency readiness includes the setup script hash on persistent runners; an interrupted setup cannot poison the immutable cache. The pinned snapshot totals 8.276 GB and stays in HF cache without a second checkpoint copy. Cache keys include setup/worker hashes; bump them when dependencies change.
+
+Sources checked with GitHub API and curl on 2026-12-11:
+
+- [ACE-Step code](https://github.com/ace-step/ACE-Step/tree/1bee4c9f5b43e30995f8d4d33b3919197ce1bd68): pipeline constructor and CPU device selection, dtype, upstream requirements and Apache-2.0 license.
+- [Model revision and license](https://huggingface.co/ACE-Step/ACE-Step-v1-3.5B/tree/82cd0d7b6322bd28cd4e830fe675ddb6180ce36c): Apache-2.0 model card, 8.276 GB snapshot.
+- [torch 2.7.1](https://pypi.org/pypi/torch/2.7.1/json), [torchaudio 2.7.1](https://pypi.org/pypi/torchaudio/2.7.1/json), [torchvision 0.22.1](https://pypi.org/pypi/torchvision/0.22.1/json): CPU wheel family.
+- [diffusers 0.33.1](https://pypi.org/pypi/diffusers/0.33.1/json), [peft 0.15.2](https://pypi.org/pypi/peft/0.15.2/json): exact compatible-era versions; [gradio 5.25.2](https://pypi.org/pypi/gradio/5.25.2/json), [huggingface-hub 0.30.2](https://pypi.org/pypi/huggingface-hub/0.30.2/json), [numpy 1.26.4](https://pypi.org/pypi/numpy/1.26.4/json), [safetensors 0.5.3](https://pypi.org/pypi/safetensors/0.5.3/json); remaining dependencies follow upstream requirements.
+
+No live Kaggle run or model download was performed for this change.

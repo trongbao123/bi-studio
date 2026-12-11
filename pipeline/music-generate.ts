@@ -7,9 +7,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack } from "@/lib/music-library";
+import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack, recordMusicGeneration } from "@/lib/music-library";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { createDataset, deleteDataset, deleteTimedOutKernel, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutMinutes, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
+import { runMusicOnCpu, type MusicJob } from "./music-cpu";
 import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 import { GPU_WARNING_RATIO, releaseRepoFor } from "./release-gate";
 import { parseIntegratedLufs } from "./still";
@@ -47,10 +48,9 @@ const CROSSFADE_BODY_SHARE = 3;
 const ID_BYTES = 4;
 
 type MusicShortage = { channel: string; mood: string; count: number };
-type MusicJob = { key: string; channel: string; mood: string; prompt: string; seconds: number };
 type MasterRequest = { src: string; out: string };
 type KernelRun = { auth: KaggleAuth; dir: string; jobs: readonly MusicJob[] };
-type TrackPublish = { job: MusicJob; wav: string; dir: string; repo: string };
+type TrackPublish = { job: MusicJob; wav: string; dir: string; repo: string; engine: "kaggle" | "cpu" };
 type MasterMeasure = { durationSec: number; lufs: number; truePeak: number };
 type LoudnormReading = { input_i: string; input_tp: string; input_lra: string; input_thresh: string; target_offset: string };
 
@@ -180,7 +180,7 @@ export async function runMusicKernel({ auth, dir, jobs }: KernelRun): Promise<Ma
     if (waited.phase === "timeout") await deleteTimedOutKernel(auth, kernelSlug);
     // Quá hạn hàng chờ = kernel chưa từng chạy, không tính giờ GPU và không có output.
     if (waited.phase === "queue-timeout") {
-      console.warn(`⚠ Nhạc AI: ${queueTimeoutNotice(waited.queueMinutes ?? 0, "thử lại lượt sau")}`);
+      console.warn(`⚠ Nhạc AI: ${queueTimeoutNotice(waited.queueMinutes ?? 0, "sinh bằng CPU")}`);
       return new Map();
     }
     // Sổ giờ GPU lỗi (vd DB) chỉ là mất số liệu; không được làm mất bài kernel đã sinh.
@@ -199,15 +199,15 @@ async function ensureRelease(repo: string): Promise<void> {
 }
 
 /** Hậu kỳ + kiểm AC-2 + upload một bài; null khi bài hỏng, không đạt hoặc upload lỗi (chỉ bài upload xong mới được ghi pending). */
-async function publishTrack({ job, wav, dir, repo }: TrackPublish): Promise<MusicTrack | null> {
-  const asset = `${AI_MUSIC_ASSET_PREFIX}${job.channel}-${job.mood}-${job.key}.mp3`;
+async function publishTrack({ job, wav, dir, repo, engine }: TrackPublish): Promise<MusicTrack | null> {
+  const asset = `${AI_MUSIC_ASSET_PREFIX}${engine}-${job.channel}-${job.mood}-${job.key}.mp3`;
   const file = path.join(dir, asset);
   try {
     const measured = await masterMusicTrack({ src: wav, out: file });
     if (!musicTrackPasses(measured)) return null;
     await run("gh", ["release", "upload", RELEASE_TAG, file, "--repo", repo], { timeout: COMMAND_TIMEOUT_MS });
     return {
-      id: job.key, channel: job.channel, mood: job.mood, prompt: job.prompt, asset,
+      id: job.key, engine, channel: job.channel, mood: job.mood, prompt: job.prompt, asset,
       url: `https://github.com/${repo}/releases/download/${RELEASE_TAG}/${asset}`,
       durationSec: measured.durationSec, lufs: measured.lufs, status: "pending", createdAt: new Date().toISOString(),
     };
@@ -224,31 +224,44 @@ async function recordPending(tracks: readonly MusicTrack[]): Promise<void> {
   }
 }
 
-/**
- * Producer chạy trong `daily` sau SFX: bật bằng `AI_MUSIC=1`, chỉ khi GPU tuần còn dưới 70% và hàng chờ GPU chưa tắt.
- * Kernel lỗi hay quá hạn thì không ghi gì, lượt sau thử lại (trần pending/tổng của thư viện chặn sinh vô hạn).
- */
+/** Kaggle → CPU for missing tracks → existing approved/library audio. Generation never blocks daily. */
 export async function warmMusicLibrary(): Promise<void> {
   const repo = releaseRepo();
-  const auth = repo ? kaggleAuth() : null;
-  if (!repo || !auth) return;
-  if (!(await gpuHasHeadroom())) return;
+  if (!repo) return;
   const jobs = await planMusicJobs();
   if (!jobs.length) return;
-
   const dir = await mkdtemp(path.join(tmpdir(), "mts-music-"));
   try {
-    const wavs = await runMusicKernel({ auth, dir, jobs });
-    if (!wavs.size) return;
-    await ensureRelease(repo);
-    const published: MusicTrack[] = [];
-    for (const job of jobs) {
-      const wav = wavs.get(job.key);
-      const track = wav ? await publishTrack({ job, wav, dir, repo }) : null;
-      if (track) published.push(track);
+    const auth = kaggleAuth();
+    let wavs = new Map<string, string>();
+    if (auth && await gpuHasHeadroom().catch(() => false)) {
+      wavs = await runMusicKernel({ auth, dir, jobs }).catch(() => new Map<string, string>());
     }
-    await recordPending(published);
-    console.log(`🎼 Nhạc AI: kernel sinh ${wavs.size}/${jobs.length} bài, đạt hậu kỳ ${published.length}, loại ${wavs.size - published.length}`);
+    const engines = new Map([...wavs.keys()].map(key => [key, "kaggle" as "kaggle" | "cpu"]));
+    const missing = jobs.filter(job => !wavs.has(job.key));
+    if (missing.length) {
+      const cpuWavs = await runMusicOnCpu({ dir, jobs: missing }).catch(() => new Map<string, string>());
+      for (const [key, file] of cpuWavs) {
+        wavs.set(key, file);
+        engines.set(key, "cpu");
+      }
+    }
+    const published: MusicTrack[] = [];
+    if (wavs.size) {
+      await ensureRelease(repo);
+      for (const job of jobs) {
+        const wav = wavs.get(job.key);
+        const engine = engines.get(job.key);
+        if (!wav || !engine) continue;
+        const track = await publishTrack({ job, wav, dir, repo, engine });
+        if (track) published.push(track);
+      }
+      await recordPending(published);
+    }
+    await recordMusicGeneration({ engines: [...new Set(published.map(track => track.engine!))], libraryFallback: published.length < jobs.length, createdAt: new Date().toISOString() });
+    console.log(`🎼 Nhạc AI: ${published.length}/${jobs.length} bài mới; còn thiếu dùng thư viện hiện có`);
+  } catch (error) {
+    console.warn(`⚠ Nhạc AI: dùng thư viện hiện có: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -38,10 +38,11 @@ function RoomMediaPreview({ video, department }: { video: RoomVideo; department:
     if (department === "growth") return /^thumb(?:nail)?(?:-[a-z])?\.(?:jpg|jpeg|png)$/.test(name);
     return /^(?:long|short)-img-\d+\.(?:jpg|jpeg|png)$/.test(name);
   }).slice(0, MEDIA_PREVIEW_LIMIT);
-  if (!files.length && department === "production") return null;
+  if (!files.length && department === "production" && !meta?.musicSources?.length) return null;
   return (
     <article className="glass space-y-2 rounded-xl p-4">
       <Link href={`/videos/${videoId}`} className="font-medium text-gold">Video #{videoId}</Link>
+      {meta?.musicSources && <p className="text-xs text-muted">Nhạc: {[...new Set(meta.musicSources.map(source => source.engine))].join(" · ") || "Không có"}</p>}
       {department === "growth" && meta?.title && <p className="text-sm">{meta.title}</p>}
       {department === "growth" && typeof meta?.seo?.titleScore === "number" && <p className="text-xs text-muted">Điểm tiêu đề · {meta.seo.titleScore}</p>}
       {files.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

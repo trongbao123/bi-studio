@@ -25,7 +25,7 @@ import { dedupeArtImages } from "./history-meta";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { snapshotHistoryInput, type HistoryRendererContext } from "./manual-history-input";
 import { historyAudioArgs } from "./history-audio";
-import type { AiTracksByMood } from "./music-tracks";
+import { musicSourcesForFiles, type AiTracksByMood } from "./music-tracks";
 import { renderColdOpen } from "./history-coldopen";
 import { coldOpenFromEdl, joinWithTransitions, musicPlanFromEdl, planTransitions } from "./history-transitions";
 import type { NarrationWithEngine } from "./history-render";
@@ -69,7 +69,7 @@ async function keepVideo({ videoId, file, seconds, problems, decision, qc, credi
   if (!assetId) throw new Error("Chưa lưu được long.mp4 lên release.");
   const status = qcDecisionStatus(decision);
   const pending = status !== "held";
-  const finishMeta = { historyCredits: credits, historyFinishPending: pending, ...(repairedCues && { exportCaptions: { assetId, cues: repairedCues } }) };
+  const finishMeta = { musicSources: musicSourcesForFiles(credits.musicFiles), historyCredits: credits, historyFinishPending: pending, ...(repairedCues && { exportCaptions: { assetId, cues: repairedCues } }) };
   const [promoted] = await db()
     .update(videos)
     .set({

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   authorized: vi.fn(),
   decideMusicTrack: vi.fn(),
   readMusicLibrary: vi.fn(),
+  readMusicGeneration: vi.fn(),
   revalidatePath: vi.fn(),
   connection: vi.fn(async () => {}),
 }));
@@ -19,6 +20,7 @@ vi.mock("@/lib/music-library", async (load) => ({
   ...(await load<typeof import("@/lib/music-library")>()),
   decideMusicTrack: mocks.decideMusicTrack,
   readMusicLibrary: mocks.readMusicLibrary,
+  readMusicGeneration: mocks.readMusicGeneration,
 }));
 
 const EMPTY_SENTENCE = "Chưa có bài nào chờ duyệt — nhạc được sinh tự động mỗi ngày";
@@ -50,6 +52,7 @@ beforeEach(() => {
   mocks.authorized.mockResolvedValue(true);
   mocks.decideMusicTrack.mockResolvedValue(true);
   mocks.readMusicLibrary.mockResolvedValue([]);
+  mocks.readMusicGeneration.mockResolvedValue(null);
 });
 
 describe("decideMusicTrackAction (AC-4; case 13, 14)", () => {
@@ -100,6 +103,7 @@ describe("trang /studio/music (AC-4)", () => {
   // RCA MUSIC-AI-1: cacheComponents prerender mọi route lúc build — đọc DB trước connection() làm `next build` chết khi thiếu DATABASE_URL.
   it("chờ request (connection) TRƯỚC khi đọc thư viện nhạc từ DB", async () => {
     mocks.readMusicLibrary.mockResolvedValue([]);
+  mocks.readMusicGeneration.mockResolvedValue(null);
     mocks.connection.mockClear();
     mocks.readMusicLibrary.mockClear();
     await MusicLibraryPage();
@@ -181,4 +185,13 @@ describe("trang /studio/music (AC-4)", () => {
     expect(html).not.toContain("<audio");
     expect(html).toContain("Không nghe thử được");
   });
+});
+
+
+it("shows actual CPU track provenance and library fallback outcome", async () => {
+  mocks.readMusicLibrary.mockResolvedValue([track({ engine: "cpu", asset: "ai-music-cpu-calm.mp3" })]);
+  mocks.readMusicGeneration.mockResolvedValue({ engines: ["cpu"], libraryFallback: true, createdAt: "2026-12-11" });
+  const html = renderToStaticMarkup(await MusicLibraryPage());
+  expect(html).toContain("cpu");
+  expect(html).toContain("library");
 });

@@ -49,3 +49,16 @@ export async function approvedTracksByMood(channel: string): Promise<AiTracksByM
   });
   return table;
 }
+
+/** Asset names retain engine provenance after downloading or moving to another runner. */
+export function musicEngineForFile(file: string): "kaggle" | "cpu" | "library" {
+  const name = file.split(/[\\/]/).at(-1) ?? "";
+  if (name.startsWith(`${AI_MUSIC_ASSET_PREFIX}cpu-`)) return "cpu";
+  if (isAiMusicFile(file)) return "kaggle";
+  return "library";
+}
+
+/** Persist unique selected asset names with their actual generation engine. */
+export function musicSourcesForFiles(files: readonly string[]) {
+  return [...new Set(files)].map(file => ({ asset: file.split(/[\\/]/).at(-1) ?? file, engine: musicEngineForFile(file) }));
+}
