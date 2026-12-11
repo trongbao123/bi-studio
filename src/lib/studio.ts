@@ -183,7 +183,7 @@ export async function videoPanel(id: number) {
   const { seriesId, chapterId, qcScore, qcAiUnavailable, uploadError, updatedAt, shorts, ...card } = row;
   return {
     card: toVideoCard(card),
-    seriesId, chapterId, qcScore, aiQcQuotaGap: qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle", uploadError, updatedAt: updatedAt.toISOString(), shorts,
+    seriesId, chapterId, qcScore, aiQcQuotaGap: qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };
 }

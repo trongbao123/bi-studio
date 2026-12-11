@@ -84,7 +84,7 @@ def transcribe_windows(jobs: dict, scoring) -> dict[str, dict]:
             log(f"MTS_QC asr id={window['id']} device={device} words={len(words)} sec={time.time() - t0:.1f}")
         except Exception as error:  # noqa: BLE001
             log(f"MTS_QC asr_failed id={window['id']} {type(error).__name__}: {str(error)[:200]}")
-            results[window["id"]] = {"words": None, "seconds": round(time.time() - t0, 1)}
+            raise
     log(f"MTS_QC asr_total sec={time.time() - started:.1f}")
     del model
     return results
@@ -191,7 +191,7 @@ def review_window(window: dict, step: int, chunk_size: int, vlm_state: dict, sco
         if scoring.looks_like_fp16_garbage(text) and not vlm_state.get("reloaded"):
             raise RuntimeError("fp16_garbage")
         parsed = scoring.extract_json_object(text)
-        if parsed is None:
+        if parsed is None or not isinstance(parsed.get("defects"), list) or any(type(parsed.get(key)) is not bool for key in ("has_people", "has_subtitles")):
             bad_chunks += 1
             log(f"MTS_QC vlm_bad_json id={window['id']} chunk={begin // chunk_size} head={text[:80]!r}")
             continue
@@ -208,7 +208,7 @@ def review_window(window: dict, step: int, chunk_size: int, vlm_state: dict, sco
         die("MTS_VLM_FAILED", f"id={window['id']} bad={bad_chunks}/{chunks_total}", 5)
     merged = scoring.merge_chunk_scores(chunk_scores)
     for stat_issue in [i for i in issues if i["criterion"] == "technical" and i["note"].startswith("Khung hình gần như đen")]:
-        merged["technical"] = scoring.clamp_score((merged["technical"] or 100) - scoring.PENALTY_MAJOR)
+        merged["technical"] = scoring.clamp_score(merged["technical"] - scoring.PENALTY_MAJOR)
     return {"scores": finish_scores(merged, window, asr, issues, scoring), "issues": issues,
             "stats": {"frames": len(paths), "chunks": chunks_total, "badChunks": bad_chunks, "vlmSeconds": round(time.time() - started, 1)}}
 

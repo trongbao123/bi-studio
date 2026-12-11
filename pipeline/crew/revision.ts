@@ -1,20 +1,15 @@
-import path from "node:path";
-import { rm, stat } from "node:fs/promises";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
-import { aiUnavailableKind, GEMINI_STAGE } from "./qc-infra-failure";
-import { QcShapeError, RouteUnavailableError, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
+import { aiUnavailableKind, QC_DISABLED_REASON } from "./qc-infra-failure";
+import { QcShapeError, RouteUnavailableError, type QcWindow } from "@/lib/ai/gemini-video";
 import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, loadQcThresholds, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
 import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
-import { makeProxy } from "../qc-proxy";
-import { withUsageRole } from "@/lib/ai/usage";
 import { sampledQcWindows, windowsAsRanges } from "@/lib/crew/qc-sampling";
 import { qcKeyForWindow } from "./media-digest";
 import { discardLosingRound } from "./round-cleanup";
@@ -114,7 +109,7 @@ export type QcRevisionResult = {
   /** Xem `VideoQc.sampledWindows`. */
   sampledWindows?: [number, number][];
   /** Xem `VideoQc.aiUnavailable`. */
-  aiUnavailable?: "quota" | "kaggle" | "infrastructure";
+  aiUnavailable?: "quota" | "kaggle" | "infrastructure" | "disabled";
   rounds: number;
   issues: QcIssue[];
   /** Lỗi QC MÁY của bản đang trả về (`file`) — rỗng khi QC máy đạt; dùng để ghép vào thông báo/Telegram như `historyQc` cũ. */
@@ -135,7 +130,7 @@ type BestRound = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
-  aiUnavailable?: "quota" | "kaggle" | "infrastructure";
+  aiUnavailable?: "quota" | "kaggle" | "infrastructure" | "disabled";
   issues: QcIssue[];
   machinePass: boolean;
   machineProblems: MachineQcProblem[];
@@ -158,22 +153,10 @@ function isBetter(candidate: RoundOutcome, best: BestRound | null): boolean {
 }
 
 const MAX_CONCURRENT_QC_WINDOWS = 2;
-// Gemini CLI 0.65 reads MP4 inline as base64; reserve space within a 20 MiB request.
-const MAX_INLINE_PROXY_BYTES = 14 * 1024 * 1024;
-
-type WindowStage = "FFmpeg tạo proxy" | typeof GEMINI_STAGE;
 type WindowFailure = QcWindow & { reason: string };
 
-class OversizedProxyError extends Error {}
-
-class WindowStageError extends Error {
-  constructor(stage: WindowStage, cause: unknown) {
-    super(stage + " · " + windowFailureReason(cause), { cause });
-  }
-}
-
 function windowFailureReason(error: unknown): string {
-  if (error instanceof WindowStageError) return error.message;
+  if (error instanceof Error && error.message === QC_DISABLED_REASON) return QC_DISABLED_REASON;
   if (error instanceof QuotaExhaustedError) return "hết hạn mức QC";
   if (error instanceof RouteUnavailableError) return "chưa có route QC khả dụng";
   if (error instanceof QcShapeError || error instanceof SyntaxError) return "biên bản QC sai định dạng";
@@ -208,13 +191,7 @@ async function reviewAllWindows(
     try {
       return [{ window, verdict: await reviewWindow(window, file, context) }];
     } catch (error) {
-      if (error instanceof OversizedProxyError) {
-        const midpoint = (window.from + window.to) / 2;
-        const first = await reviewPart({ from: window.from, to: midpoint });
-        const second = await reviewPart({ from: midpoint, to: window.to });
-        return [...first, ...second];
-      }
-      if (error instanceof QuotaExhaustedError || (error instanceof WindowStageError && error.cause instanceof QuotaExhaustedError)) quotaHit = true;
+      if (error instanceof QuotaExhaustedError) quotaHit = true;
       const reason = windowFailureReason(error);
       console.warn(`QC chưa chấm ${Number(window.from.toFixed(2))}–${Number(window.to.toFixed(2))}s: ${reason}.`);
       return [{ window, verdict: "skipped", failure: { ...window, reason } }];
@@ -225,41 +202,11 @@ async function reviewAllWindows(
     failures: parts.flatMap(part => part.failure ? [part.failure] : []) };
 }
 
-/** Dựng proxy mặc định cho QC AI (Files API/CLI thật) — vai `qc` trong sổ nhân sự, dọn proxy sau khi chấm xong dù lỗi. */
-async function defaultReviewWindow(window: QcWindow, file: string, context: string): Promise<QcWindowVerdict> {
-  const proxy = path.join(path.dirname(file), `qc-proxy-${window.from}-${window.to}.mp4`);
-  try {
-    let bytes: number;
-    try {
-      await makeProxy(file, proxy, window);
-      bytes = (await stat(proxy)).size;
-    } catch (error) {
-      throw new WindowStageError("FFmpeg tạo proxy", error);
-    }
-    if (bytes > MAX_INLINE_PROXY_BYTES) {
-      if (window.to - window.from <= 1) throw new WindowStageError("FFmpeg tạo proxy", new Error("proxy exceeds inline limit"));
-      console.info(`QC · proxy ${bytes} byte vượt ngân sách gửi, chia đôi đoạn ${window.from}–${window.to}s.`);
-      throw new OversizedProxyError();
-    }
-    const routes = crewRoutes("qc", await loadCrewOverrides().catch(() => ({})));
-    const request = { proxy, window, context, routes };
-    try {
-      return await withUsageRole("qc", () => reviewVideoWindow(request));
-    } catch (error) {
-      const reason = windowFailureReason(error);
-      if (!["mất kết nối tạm thời", "hết thời gian xử lý", "biên bản QC sai định dạng", "Gemini không trả biên bản JSON"].includes(reason)) throw error;
-      console.warn(`QC ${window.from}s · ${reason}, thử lại đoạn này một lần.`);
-      return await withUsageRole("qc", () => reviewVideoWindow(request));
-    }
-  } catch (error) {
-    if (error instanceof WindowStageError || error instanceof OversizedProxyError) throw error;
-    throw new WindowStageError(GEMINI_STAGE, error);
-  } finally {
-    await rm(proxy, { force: true }).catch(() => {});
-  }
+async function disabledReviewWindow(): Promise<never> {
+  throw new Error(QC_DISABLED_REASON);
 }
 
-const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: defaultReviewWindow, patchEdl: defaultPatchEdl, lockStillArt: (edl) => edl };
+const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: disabledReviewWindow, patchEdl: defaultPatchEdl, lockStillArt: (edl) => edl };
 
 /** Đầu vào một vòng QC (`qcRound`) — ảnh của trạng thái vòng sửa tại thời điểm chấm, không phải vòng sửa trọn vẹn. */
 type QcRoundInput = {
@@ -421,7 +368,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     try {
       qcJob = await recorder.start("qc", ctx, round + 1);
       const windowKey = (window: QcWindow, context: string) => qcKeyForWindow({ videoId: o.videoId, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, mediaFilesOf: o.mediaFilesOf, audioFiles: o.audioFiles }, window, context);
-      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: withVerdictCache(deps, dbVerdictCache, windowKey) });
+      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: deps.reviewBatch || deps.reviewWindow !== disabledReviewWindow ? withVerdictCache(deps, dbVerdictCache, windowKey) : deps });
     } catch (e) {
       await qcJob?.fail(e);
       errorReason = e instanceof Error ? e.message : String(e);

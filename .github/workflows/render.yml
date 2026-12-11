@@ -123,6 +123,9 @@ jobs:
           AUDIOLDM_SFX: ${{ vars.AUDIOLDM_SFX }}
           # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
           RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
+          QC_ENGINE: ${{ vars.QC_ENGINE }}
+          QC_FULL_SECONDS: ${{ vars.QC_FULL_SECONDS }}
+          QC_SAMPLE_WINDOWS: ${{ vars.QC_SAMPLE_WINDOWS }}
           KAGGLE_QUEUE_TIMEOUT_MINUTES: ${{ vars.KAGGLE_QUEUE_TIMEOUT_MINUTES }}
           RENDER_FALLBACK: ${{ vars.RENDER_FALLBACK }}
           # Ngân sách dựng cảnh kênh lịch sử (phút) — trống/rác → mặc định 230 (đã gác chắn ở history-scene-store.ts).

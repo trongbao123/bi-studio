@@ -26,7 +26,10 @@ type WindowFailure = { from: number; to: number; reason: string };
  * Thiếu QC AI vì những lý do này không đủ cơ sở giữ video lại (`held`): video vào Chờ duyệt cho chủ kênh xem.
  * Lỗi định dạng biên bản, proxy/FFmpeg, "chưa nhận diện được" cố ý KHÔNG nằm đây — vẫn giữ lại để xem.
  */
+export const QC_DISABLED_REASON = "QC AI đang tắt";
+
 const INFRASTRUCTURE_FAILURE_REASONS: ReadonlySet<string> = new Set([
+  QC_DISABLED_REASON,
   "hết hạn mức QC",
   "chưa có route QC khả dụng",
   "xác thực Gemini thất bại",
@@ -52,8 +55,9 @@ const QUOTA_REASON = "hết hạn mức QC";
 const isKaggleFailure = ({ reason }: WindowFailure) => reason.startsWith(`${KAGGLE_STAGE}${STAGE_SEPARATOR}`);
 
 /** Loại thiếu QC AI do hạ tầng: "kaggle" khi MỌI cửa sổ skip vì engine Kaggle, "quota" khi MỌI cửa sổ skip vì hết hạn mức, "infrastructure" khi lẫn lý do hạ tầng khác, `undefined` nếu không phải thuần hạ tầng. */
-export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "kaggle" | "infrastructure" | undefined {
+export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "kaggle" | "infrastructure" | "disabled" | undefined {
   if (!onlyInfrastructureFailures(failures)) return undefined;
+  if (failures.every(({ reason }) => reason === QC_DISABLED_REASON)) return "disabled";
   if (failures.every(isKaggleFailure)) return "kaggle";
   return failures.every(({ reason }) => reason === QUOTA_REASON || reason.endsWith(`${STAGE_SEPARATOR}${QUOTA_REASON}`)) ? "quota" : "infrastructure";
 }

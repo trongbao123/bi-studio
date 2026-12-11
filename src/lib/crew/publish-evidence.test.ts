@@ -77,8 +77,8 @@ describe("publication evidence for the selected release asset", () => {
     });
   });
 
-  describe("AI chưa chấm vì Kaggle không chạy được (aiUnavailable: kaggle) — chủ kênh duyệt thay như quota", () => {
-    const kaggle: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0, aiUnavailable: "kaggle", rounds: 0 };
+  describe.each(["kaggle", "disabled"] as const)("Chủ kênh duyệt tay khi aiUnavailable=%s", (aiUnavailable) => {
+    const kaggle: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0, aiUnavailable, rounds: 0 };
 
     it("approval chỉ đăng được khi chủ kênh duyệt; sau duyệt giữ cờ vẫn đăng được; không tự đăng", () => {
       expect(passesPublicationReview({ ...request, qc: kaggle, humanApproval: true })).toBe(true);

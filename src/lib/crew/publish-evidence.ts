@@ -20,7 +20,7 @@ function isInfrastructureUnreviewedApproval(qc: VideoQc, humanApproval: boolean 
   return Boolean(humanApproval) && qc.decision === "approval" && qc.aiCoverage < 1;
 }
 
-const OWNER_APPROVABLE_AI_GAPS: ReadonlySet<string> = new Set(["quota", "kaggle"]);
+const OWNER_APPROVABLE_AI_GAPS: ReadonlySet<string> = new Set(["quota", "kaggle", "disabled"]);
 
 /**
  * QC máy đạt, AI chưa chấm VÌ HẾT QUOTA hoặc Kaggle không chạy được (cờ `aiUnavailable: "quota" | "kaggle"` do pipeline ghi) và chủ kênh đã duyệt tay.

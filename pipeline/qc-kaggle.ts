@@ -107,12 +107,17 @@ export async function reviewWindowsOnKaggle(job: RunQcInput): Promise<Map<QcWind
     await copyFile(path.join(SCRIPT_DIR, "qc_scoring.py"), scoring);
     const bytes = (await Promise.all(files.map((file) => stat(file.path)))).reduce((sum, item) => sum + item.size, 0);
     console.log(`● QC Kaggle: ${job.windows.length} cửa sổ, proxy ${(bytes / BYTES_PER_MB).toFixed(1)} MB, ước ~${minutes} phút GPU`);
-    await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }, { name: "qc_scoring.py", path: scoring }, ...files] });
-    const { results, gpuSeconds } = await runKernel({ auth, stamp, minutes });
-    await recordGpuUsage(gpuSeconds);
-    console.log(`  QC Kaggle: xong sau ${gpuMinutes(gpuSeconds)} phút kernel`);
-    const byId = verdictsFromResults(results, new Map(jobs.map((job) => [job.id, { from: job.from, to: job.to }])));
-    return new Map(jobs.flatMap((sent, index) => (byId.has(sent.id) ? [[job.windows[index], byId.get(sent.id)!] as const] : [])));
+    try {
+      await createDataset(auth, { slug: datasetSlug, title: datasetSlug, files: [{ name: "jobs.json", path: jobsFile }, { name: "qc_scoring.py", path: scoring }, ...files] });
+      const { results, gpuSeconds } = await runKernel({ auth, stamp, minutes });
+      await recordGpuUsage(gpuSeconds);
+      console.log(`  QC Kaggle: xong sau ${gpuMinutes(gpuSeconds)} phút kernel`);
+      const byId = verdictsFromResults(results, new Map(jobs.map((job) => [job.id, { from: job.from, to: job.to }])));
+      return new Map(jobs.flatMap((sent, index) => (byId.has(sent.id) ? [[job.windows[index], byId.get(sent.id)!] as const] : [])));
+    } catch (error) {
+      if (error instanceof QcKaggleError) throw error;
+      throw new QcKaggleError("kernelFailed");
+    }
   } finally {
     await deleteDataset(auth, datasetSlug).catch(() => {});
     await rm(dir, { recursive: true, force: true });
