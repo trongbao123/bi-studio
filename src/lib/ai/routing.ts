@@ -53,6 +53,15 @@ export const DEFAULT_MODEL: Record<ProviderId, string> = {
 
 export const isCli = (p: ProviderId) => Boolean(PROVIDERS.find((x) => x.id === p)?.cli);
 
+/** An empty route list asks RouterProvider to use the default chain, which may include metered APIs. */
+export function noChargeRoutes(routes: readonly Route[]): Route[] {
+  const allowed = routes.filter(({ provider, model }) =>
+    isCli(provider) || (provider === "openrouter" && (model || DEFAULT_MODEL.openrouter).endsWith(":free"))
+  );
+  if (!allowed.length) throw new Error("Vai AI chưa có tuyến CLI theo gói hoặc model miễn phí.");
+  return allowed;
+}
+
 const ALL = PROVIDERS.map((p) => p.id);
 const r = (provider: ProviderId, model = ""): Route => ({ provider, model });
 

@@ -6,9 +6,10 @@ import type { ChannelId } from "@/lib/crew/channel-style";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { CRITIC_PASS_SCORE, editScript, MAX_CRITIC_ROUNDS, type Ai, type ScriptCritiqueFn } from "./editor";
+import { runLifeDoctorRounds } from "./life-doctor-rounds";
 import { LIFE_SCRIPT_RULES } from "./life";
 import { lifeBibleText, type LifeStoryBible } from "./life-bible";
-import { critiqueLifeScript, LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS } from "./life-doctor";
+import { critiqueLifeScript, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS } from "./life-doctor";
 
 /** Tên người chấm trong lý do/cảnh báo và danh từ đếm lượt ("vòng sửa" của Critic, "lượt chấm" của Script Doctor). */
 export type ScriptReviewer = { name: string; roundNoun: string };
@@ -24,6 +25,7 @@ export type ScriptCriticRoundInput = {
   channel: ChannelId;
   rules: readonly string[];
   content: string;
+  storyBibleText?: string;
   /** Chỉ lịch sử: hồ sơ tư liệu để soát lại sự thật đoạn Script Editor vừa sửa. */
   dossierText?: string;
   /** Từ điểm này trở lên là đạt, dừng ngay. */
@@ -46,12 +48,11 @@ type RoundVerdict = { settled: false } | { settled: true; gate: OpeningGateState
 
 /**
  * Quyết định sau một lượt chấm theo điểm: đạt `passScore` thì qua; còn dưới mà còn lượt và văn bản vừa đổi thì chấm
- * lại; hết lượt hoặc Script Editor không đổi chữ thì chốt — từ `blockScore` trở lên cho qua kèm cảnh báo, dưới đó chặn.
+ * lại; hết lượt hoặc Script Editor không đổi chữ thì chốt — giữ bản dưới ngưỡng chờ chủ kênh duyệt.
  */
 export function resolveRoundVerdict(o: RoundVerdictInput): RoundVerdict {
   if (o.score >= o.passScore) return { settled: true, gate: null, warning: null };
   if (o.changed && o.round < o.rounds) return { settled: false };
-  if (o.score >= o.blockScore) return { settled: true, gate: null, warning: `${o.reviewer.name} chấm ${o.score}/100 — dưới ${o.passScore}, đã cho qua` };
   return { settled: true, gate: { status: "blocked", reason: `${o.reviewer.name} chấm ${o.score}/100 (dưới ${o.blockScore}) sau ${o.round} ${o.reviewer.roundNoun}` }, warning: null };
 }
 
@@ -64,6 +65,7 @@ export function resolveRoundVerdict(o: RoundVerdictInput): RoundVerdict {
  * `script-editor`: tóm tắt sửa/giữ nguyên).
  */
 export async function runScriptCriticRounds(o: ScriptCriticRoundInput): Promise<ScriptCriticOutcome> {
+  if (o.channel === "chuyen-doi") return runLifeDoctorRounds(o);
   const overrides = await loadCrewOverrides().catch((e) => {
     console.warn("⚠ Không đọc được crew_overrides, dùng mặc định sổ nhân sự:", e instanceof Error ? e.message : e);
     return {};
@@ -104,7 +106,7 @@ export async function runScriptCriticRounds(o: ScriptCriticRoundInput): Promise<
 }
 
 /** Phần cấu hình vòng chấm phụ thuộc thể loại — nơi gọi trải vào `runScriptCriticRounds`. */
-export type ScriptCriticSettings = Pick<ScriptCriticRoundInput, "rules" | "passScore" | "blockScore" | "rounds" | "reviewer" | "dossierText" | "critique">;
+export type ScriptCriticSettings = Pick<ScriptCriticRoundInput, "rules" | "passScore" | "blockScore" | "rounds" | "reviewer" | "dossierText" | "critique" | "storyBibleText">;
 
 /** Đầu vào `historyCriticSettings`: luật chấm và hồ sơ tư liệu của đề tài. */
 export type HistoryCriticInput = { rules: readonly string[]; dossierText: string };
@@ -114,13 +116,14 @@ export function historyCriticSettings(o: HistoryCriticInput): ScriptCriticSettin
   return { rules: o.rules, dossierText: o.dossierText, passScore: CRITIC_PASS_SCORE, blockScore: CRITIC_PASS_SCORE, rounds: MAX_CRITIC_ROUNDS, reviewer: CRITIC_REVIEWER };
 }
 
-/** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có), qua từ 80, chặn dưới 70, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
+/** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có), qua từ 80, dưới ngưỡng thì chờ duyệt, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
 export function lifeDoctorSettings(bible: LifeStoryBible | null): ScriptCriticSettings {
   const bibleText = bible ? lifeBibleText(bible) : undefined;
   return {
     rules: LIFE_SCRIPT_RULES,
+    storyBibleText: bibleText,
     passScore: LIFE_DOCTOR_PASS_SCORE,
-    blockScore: LIFE_DOCTOR_BLOCK_SCORE,
+    blockScore: LIFE_DOCTOR_PASS_SCORE,
     rounds: LIFE_DOCTOR_ROUNDS,
     reviewer: DOCTOR_REVIEWER,
     critique: (ai, doctorInput) => critiqueLifeScript(ai, { ...doctorInput, bibleText }),

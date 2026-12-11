@@ -53,7 +53,7 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   if (video.status !== "queued") return `⏭ Video #${videoId}: đang ${video.status}, không viết lại`;
   if (!force && !untouchedByRender(video)) return `⏭ Video #${videoId}: đã có ảnh/giọng theo truyện cũ — không viết lại`;
   if (force) await db().update(videos).set({ progress: { steps: {} }, assets: {}, error: null }).where(eq(videos.id, videoId));
-  const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate };
+  const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate, status: chapter.status };
   await db().insert(appSettings).values({ key: rewriteBackupKey(chapter.id), value: { ...backup, at: new Date().toISOString() } }).onConflictDoNothing();
   // Cờ slimRewriting: render hoãn nhận video này trong lúc chương đang trống/đang viết.
   await db().update(videos).set({ meta: metaPatchSql({ slimRewriting: true }) }).where(eq(videos.id, videoId));
@@ -65,8 +65,8 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
     done = await writeChapterStep(chapter.id, "finish");
   } catch (e) {
     // Viết hỏng giữa chừng (hết lượt…) → trả bản cũ, video dựng như trước.
-    await db().update(chapters).set({ ...backup, status: "approved", updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
-    await db().update(videos).set({ meta: metaWithoutKeysSql(["slimRewriting"]) }).where(eq(videos.id, videoId));
+    await db().update(chapters).set({ ...backup, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
+    if (!video.meta?.slimRewriting) await db().update(videos).set({ meta: metaWithoutKeysSql(["slimRewriting"]) }).where(eq(videos.id, videoId));
     throw new Error(`đã khôi phục bản cũ — ${e instanceof Error ? e.message : String(e)}`);
   }
   return settleRewrittenChapter({ videoId, chapter, done });

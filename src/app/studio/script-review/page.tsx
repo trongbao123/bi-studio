@@ -1,3 +1,4 @@
+import { StructureReferences } from "./structure-references";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -26,6 +27,7 @@ async function ReviewList({ searchParams }: PageProps<"/studio/script-review">) 
   }
 
   return <>
+    <StructureReferences />
     <ReviewFilters fields={[
       { name: "channel", label: "Kênh", options: [{ value: "", label: "Tất cả kênh" }, ...channels.map(({ channel }) => ({ value: channel, label: channelName(channel) }))] },
       { name: "score", label: "Khoảng điểm", options: [{ value: "", label: "Tất cả điểm" }, { value: "below", label: `Dưới ${LIFE_DOCTOR_PASS_SCORE}` }, { value: "pass", label: `Đạt (≥ ${LIFE_DOCTOR_PASS_SCORE})` }] },

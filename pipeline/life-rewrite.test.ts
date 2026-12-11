@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
+import { writeChapterStep } from "@/lib/story/service";
 import { notify } from "@/lib/notify";
-import { settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
+import { rewriteLifeStories, settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
 
+vi.mock("@/lib/story/service", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/story/service")>()), writeChapterStep: vi.fn() }));
 vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 
@@ -40,14 +42,14 @@ describe("settleRewrittenChapter — liferewrite với cổng kịch bản (AC-1
   });
 
   it("gate blocked: giữ draft (không set approved), giữ cờ slimRewriting, báo Telegram kèm lý do", async () => {
-    const done = { ...writeResult, blocked: true, warning: "Script Doctor chấm 60/100 (dưới 70) sau 3 lượt chấm", openingGate: { status: "blocked" as const, reason: "x" } };
+    const done = { ...writeResult, blocked: true, warning: "Script Doctor chấm 76/100 (dưới 80) sau 3 lượt chấm", openingGate: { status: "blocked" as const, reason: "x" } };
 
     const line = await settleRewrittenChapter({ videoId: 11, chapter, done });
 
     expect(updates).toHaveLength(0);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(line).toContain("GIỮ bản nháp");
-    expect(line).toContain("Script Doctor chấm 60/100");
+    expect(line).toContain("Script Doctor chấm 76/100");
     expect(line).toContain("/chapters/7");
   });
 
@@ -63,5 +65,28 @@ describe("settleRewrittenChapter — liferewrite với cổng kịch bản (AC-1
     expect(updates.filter((u) => u.table === videos)).toHaveLength(2);
     expect(line).toContain("11000 từ");
     expect(notify).toHaveBeenCalledWith(line);
+  });
+});
+
+
+describe("liferewrite rollback preserves original owner review state", () => {
+  it("a failed retry restores the held draft status and keeps its existing render hold", async () => {
+    const patches: { table: unknown; patch: Record<string, unknown> }[] = [];
+    const originalGate = { status: "blocked", reason: "Doctor 76/100" };
+    const chapter = { id: 7, number: 3, content: "Bản đã chấm", summary: "tóm tắt cũ", status: "draft", openingGate: originalGate };
+    const video = { id: 11, status: "queued", progress: null, assets: null, meta: { slimRewriting: true } };
+    const selectedRow = { video, chapter, series: { genre: "Chuyện đời" } };
+    vi.mocked(db).mockImplementation(() => ({
+      select: () => ({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: async () => [selectedRow] }) }) }) }),
+      insert: () => ({ values: () => ({ onConflictDoNothing: async () => undefined }) }),
+      update: (table: unknown) => ({ set: (patch: Record<string, unknown>) => {
+        patches.push({ table, patch });
+        return { where: async () => undefined };
+      } }),
+    }) as never);
+    vi.mocked(writeChapterStep).mockRejectedValueOnce(new Error("quota"));
+    await rewriteLifeStories(["11"]);
+    expect(patches.filter(entry => entry.table === chapters).at(-1)?.patch).toMatchObject({ content: "Bản đã chấm", status: "draft", openingGate: originalGate });
+    expect(patches.filter(entry => entry.table === videos)).toHaveLength(1);
   });
 });

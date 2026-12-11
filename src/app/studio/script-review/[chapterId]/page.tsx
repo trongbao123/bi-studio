@@ -78,7 +78,8 @@ async function ReviewDetail({ params }: PageProps<"/studio/script-review/[chapte
     <section className={panel}><h2 className="text-xl font-semibold">Lịch sử chấm</h2>
       <ol className="divide-y divide-border">{history.map(item => <li key={item.jobId} className="flex flex-wrap items-center justify-between gap-2 py-3">
         <span className="text-sm text-muted"><ReviewTime date={item.finishedAt} /></span>
-        <strong className={reviewScoreTone(item.score)}>{item.score}/100</strong>
+        <strong className={reviewScoreTone(item.score)}>{item.scoreHistory.length > 0 && "Bản giữ lại · "}{item.score}/100</strong>
+        {item.scoreHistory.length > 0 && <p className="w-full text-sm text-muted">Điểm từng lượt: {item.scoreHistory.join(" → ")}</p>}
       </li>)}</ol>
     </section>
   </div>;

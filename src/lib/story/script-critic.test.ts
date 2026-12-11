@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { CrewRecorder } from "../../../pipeline/crew";
 import { CRITIC_PASS_SCORE, MAX_CRITIC_ROUNDS, type Ai, type ScriptCritiqueFn } from "./editor";
-import { LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS } from "./life-doctor";
+import { LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS } from "./life-doctor";
 import { CRITIC_REVIEWER, DOCTOR_REVIEWER, historyCriticSettings, lifeDoctorSettings, resolveRoundVerdict, runScriptCriticRounds, type ScriptCriticRoundInput } from "./script-critic";
+
+vi.mock("./life-reference", () => ({ getLifeReference: async () => null }));
 
 vi.mock("@/lib/crew/overrides", () => ({
   loadCrewOverrides: vi.fn(async () => ({})),
@@ -36,15 +38,9 @@ function queueAi(responses: ReadonlyArray<unknown | Error>) {
   return { ai: { generateJson, generateText: vi.fn(), lastModel: "m" } as unknown as Ai, generateJson };
 }
 
-/** Người chấm tiêm vào: lần lượt trả từng điểm kèm góp ý để Script Editor luôn có việc sửa. */
-function scoredCritique(scores: readonly number[], issues = [issue()]): ScriptCritiqueFn {
-  let i = 0;
-  return async () => ({ score: scores[Math.min(i++, scores.length - 1)], issues });
-}
-
 const REVISION = (n: number) => ({ paragraphs: [{ para: 1, text: `Đoạn 1 bản sửa ${n}.` }] });
 
-const lifePolicy = { passScore: LIFE_DOCTOR_PASS_SCORE, blockScore: LIFE_DOCTOR_BLOCK_SCORE, rounds: LIFE_DOCTOR_ROUNDS, reviewer: DOCTOR_REVIEWER } as const;
+const lifePolicy = { passScore: LIFE_DOCTOR_PASS_SCORE, blockScore: LIFE_DOCTOR_PASS_SCORE, rounds: LIFE_DOCTOR_ROUNDS, reviewer: DOCTOR_REVIEWER } as const;
 const historyPolicy = { passScore: CRITIC_PASS_SCORE, blockScore: CRITIC_PASS_SCORE, rounds: MAX_CRITIC_ROUNDS, reviewer: CRITIC_REVIEWER } as const;
 
 function lifeRun(ai: Ai, critique: ScriptCritiqueFn, over: Partial<ScriptCriticRoundInput> = {}) {
@@ -53,107 +49,98 @@ function lifeRun(ai: Ai, critique: ScriptCritiqueFn, over: Partial<ScriptCriticR
   return { outcome, jobs };
 }
 
-describe("resolveRoundVerdict — ngưỡng 80/70 chuyện đời (case 6)", () => {
-  const base = { ...lifePolicy, round: LIFE_DOCTOR_ROUNDS, changed: true };
+describe("resolveRoundVerdict", () => {
+  const base = { ...historyPolicy, round: MAX_CRITIC_ROUNDS, changed: true };
 
-  it("80 qua; 79 và 70 qua kèm cảnh báo; 69 bị chặn — ở lượt chấm cuối", () => {
-    expect(resolveRoundVerdict({ ...base, score: 80 })).toEqual({ settled: true, gate: null, warning: null });
-    expect(resolveRoundVerdict({ ...base, score: 79 })).toEqual({ settled: true, gate: null, warning: "Script Doctor chấm 79/100 — dưới 80, đã cho qua" });
-    expect(resolveRoundVerdict({ ...base, score: 70 })).toEqual({ settled: true, gate: null, warning: "Script Doctor chấm 70/100 — dưới 80, đã cho qua" });
-    expect(resolveRoundVerdict({ ...base, score: 69 })).toEqual({ settled: true, gate: { status: "blocked", reason: "Script Doctor chấm 69/100 (dưới 70) sau 3 lượt chấm" }, warning: null });
+  it("duyệt ở ngưỡng và giữ bản dưới ngưỡng sau lượt cuối", () => {
+    expect(resolveRoundVerdict({ ...base, score: CRITIC_PASS_SCORE })).toMatchObject({ settled: true, gate: null });
+    expect(resolveRoundVerdict({ ...base, score: CRITIC_PASS_SCORE - 1 })).toMatchObject({ settled: true, gate: { status: "blocked" } });
   });
 
-  it("dưới 80 mà còn lượt và văn bản vừa đổi → chưa chốt, chấm lại", () => {
+  it("chấm lại khi còn lượt và có sửa, giữ khi văn bản không đổi", () => {
     expect(resolveRoundVerdict({ ...base, round: 1, score: 50 })).toEqual({ settled: false });
-  });
-
-  it("Script Editor không đổi chữ: <70 chặn ngay, 70–79 cho qua kèm cảnh báo", () => {
-    expect(resolveRoundVerdict({ ...base, round: 1, changed: false, score: 69 })).toMatchObject({ settled: true, gate: { status: "blocked" } });
-    expect(resolveRoundVerdict({ ...base, round: 1, changed: false, score: 75 })).toMatchObject({ settled: true, gate: null, warning: expect.stringContaining("75/100") });
+    expect(resolveRoundVerdict({ ...base, round: 1, score: 50, changed: false })).toMatchObject({ settled: true, gate: { status: "blocked" } });
   });
 });
 
-describe("runScriptCriticRounds — Script Doctor chuyện đời (AC-7, AC-8, AC-9)", () => {
-  it("[case 29] 75 → 78 → 82: lượt 3 vẫn được chấm và qua; 2 bản sửa đều được chấm lại", async () => {
-    const { ai, generateJson } = queueAi([REVISION(1), REVISION(2), REVISION(3)]);
-    const { outcome, jobs } = lifeRun(ai, scoredCritique([75, 78, 82]));
-    const result = await outcome;
-    expect(result.gate).toBeNull();
-    expect(result.warning).toBeNull();
-    expect(jobs.filter((j) => j.role === "critic")).toHaveLength(3);
-    expect(generateJson).toHaveBeenCalledTimes(3);
-  });
-
-  it("78 → vòng 2 chấm bản sửa 82 → qua, dừng (không vòng 3)", async () => {
-    const { ai } = queueAi([REVISION(1), REVISION(2)]);
-    const { outcome, jobs } = lifeRun(ai, scoredCritique([78, 82]));
-    const result = await outcome;
-    expect(result.gate).toBeNull();
-    expect(jobs.filter((j) => j.role === "critic")).toHaveLength(2);
-    expect(result.text).toContain("bản sửa 2");
-  });
-
-  it("[AC-9] điểm 85 nhưng còn góp ý (câu sáo) → vẫn gửi Script Editor sửa, qua cổng", async () => {
-    const { ai, generateJson } = queueAi([REVISION(1)]);
-    const result = await lifeRun(ai, scoredCritique([85])).outcome;
-    expect(generateJson).toHaveBeenCalledTimes(1);
-    expect(result.text).toContain("bản sửa 1");
-    expect(result.gate).toBeNull();
-    expect(result.warning).toBeNull();
-  });
-
-  it("[AC-8] cuối cùng 79 → gate null + warning, không chặn", async () => {
-    const { ai } = queueAi([REVISION(1), REVISION(2), REVISION(3)]);
-    const result = await lifeRun(ai, scoredCritique([60, 70, 79])).outcome;
-    expect(result.gate).toBeNull();
-    expect(result.warning).toBe("Script Doctor chấm 79/100 — dưới 80, đã cho qua");
-  });
-
-  it("[AC-8] cuối cùng 69 → blocked, lý do ghi số lượt chấm", async () => {
-    const { ai } = queueAi([REVISION(1), REVISION(2), REVISION(3)]);
-    const result = await lifeRun(ai, scoredCritique([60, 65, 69])).outcome;
-    expect(result.gate).toEqual({ status: "blocked", reason: "Script Doctor chấm 69/100 (dưới 70) sau 3 lượt chấm" });
-  });
-
-  it("[AC-8] <70 và Script Editor không đổi chữ → blocked ngay lượt 1, không chấm thêm", async () => {
-    const { ai } = queueAi([{ paragraphs: [] }]);
-    const { outcome, jobs } = lifeRun(ai, scoredCritique([55]));
-    const result = await outcome;
-    expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("sau 1 lượt chấm") });
-    expect(jobs.filter((j) => j.role === "critic")).toHaveLength(1);
-  });
-
-  it("[case 17] hết quota giữa vòng → pending, không blocked", async () => {
-    const { ai } = queueAi([new QuotaExhaustedError("hết lượt")]);
-    const critique: ScriptCritiqueFn = async () => {
-      throw new QuotaExhaustedError("hết lượt");
-    };
+describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
+  function doctor(scores: readonly number[]) {
+    let index = 0;
+    return vi.fn(async (_ai: Ai, _input: { text: string }) => {
+      void _ai;
+      void _input;
+      return { score: scores[Math.min(index++, scores.length - 1)], issues: [issue()], weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ problem: "thiếu đối đầu", fix: "nhân vật tự lựa chọn" }], reasons: ["xung đột yếu"] };
+    });
+  }
+  function writer(responses: ReadonlyArray<string | Error>) {
+    let index = 0;
+    const generateText = vi.fn(async (_request: unknown) => {
+      void _request;
+      const response = responses[index++];
+      if (response instanceof Error) throw response;
+      return response;
+    });
+    return { ai: { generateText, generateJson: vi.fn(), lastModel: "writer-model" } as unknown as Ai, generateText };
+  }
+  it("72 → 84: rewrites only act 2 using Writer and grades the assembled script", async () => {
+    const { ai, generateText } = writer(["Hồi hai mới."]);
+    const critique = doctor([72, 84]);
     const { outcome, jobs } = lifeRun(ai, critique);
     const result = await outcome;
-    expect(result.gate).toEqual({ status: "pending", reason: null });
-    expect(jobs.every((j) => j.fail.mock.calls.length === 1)).toBe(true);
+    expect(result).toEqual({ text: "Đoạn 0 kể chuyện.\n\nHồi hai mới.\n\nĐoạn 2 kể chuyện.", gate: null, warning: null });
+    expect(critique.mock.calls[1][1].text).toBe(result.text);
+    expect(generateText).toHaveBeenCalledTimes(1);
+    expect(generateText.mock.calls[0][0]).toMatchObject({ role: "writer", routes: [{ provider: "codex-cli", model: "writer" }], prompt: expect.stringContaining("thiếu đối đầu") });
+    expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 84, output: expect.objectContaining({ scoreHistory: [72, 84] }) }));
   });
-
-  it("[case 18] người chấm lỗi khác (JSON hỏng) → blocked kèm cảnh báo, critic job failed", async () => {
-    const { ai } = queueAi([]);
-    const critique: ScriptCritiqueFn = async () => {
-      throw new Error("JSON hỏng");
-    };
-    const { outcome, jobs } = lifeRun(ai, critique);
+  it("72 → 75 → 76: exactly two rewrites then holds the best graded draft for owner review", async () => {
+    const { ai, generateText } = writer(["Bản 75.", "Bản 76."]);
+    const result = await lifeRun(ai, doctor([72, 75, 76])).outcome;
+    expect(generateText).toHaveBeenCalledTimes(2);
+    expect(result.text).toContain("Bản 76.");
+    expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("72 → 75 → 76") });
+  });
+  it("keeps the highest scored draft and its matching verdict if a rewrite regresses", async () => {
+    const { ai } = writer(["Bản 75.", "Bản 70."]);
+    const { outcome, jobs } = lifeRun(ai, doctor([72, 75, 70]));
     const result = await outcome;
-    expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("JSON hỏng") });
-    expect(jobs.find((j) => j.role === "critic")?.fail).toHaveBeenCalledTimes(1);
+    expect(result.text).toContain("Bản 75.");
+    expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("75/100") });
+    expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 75, output: expect.objectContaining({ score: 75, scoreHistory: [72, 75, 70] }) }));
   });
-
-  it("job critic ghi toàn bộ output người chấm trả (bảng điểm, lý do) và điểm", async () => {
-    const { ai } = queueAi([REVISION(1)]);
-    const critique: ScriptCritiqueFn = async () => ({ score: 90, issues: [issue()], ...{ breakdown: { plot: 18 }, reasons: ["lý do"] } });
+  it("quota after rewriting preserves the last graded draft for owner review", async () => {
+    const { ai } = writer(["Bản chưa chấm."]);
+    const critique = doctor([72]);
+    critique.mockImplementationOnce(async () => ({ score: 72, issues: [issue()], weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [], reasons: [] }));
+    critique.mockRejectedValueOnce(new QuotaExhaustedError("quota"));
     const { outcome, jobs } = lifeRun(ai, critique);
-    await outcome;
-    const criticJob = jobs.find((j) => j.role === "critic")!;
-    const doneArg = criticJob.done.mock.calls[0][0] as { score: number; output: Record<string, unknown> };
-    expect(doneArg.score).toBe(90);
-    expect(doneArg.output).toMatchObject({ breakdown: { plot: 18 }, reasons: ["lý do"] });
+    expect(await outcome).toEqual({ text: SCRIPT, gate: { status: "blocked", reason: expect.stringContaining("72/100") }, warning: null });
+    expect(jobs.filter(job => job.role === "critic")[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 72, output: expect.objectContaining({ scoreHistory: [72] }) }));
+  });
+  it("quota before any grade keeps pending without a score or rewrite", async () => {
+    const { ai, generateText } = writer([]);
+    const critique: ScriptCritiqueFn = async () => { throw new QuotaExhaustedError("quota"); };
+    expect(await lifeRun(ai, critique).outcome).toEqual({ text: SCRIPT, gate: { status: "pending", reason: null }, warning: null });
+    expect(generateText).not.toHaveBeenCalled();
+  });
+  it("Writer quota holds the original graded draft and records score history", async () => {
+    const { ai } = writer([new QuotaExhaustedError("quota")]);
+    const result = await lifeRun(ai, doctor([72])).outcome;
+    expect(result.text).toBe(SCRIPT);
+    expect(result.gate).toEqual({ status: "blocked", reason: expect.stringContaining("lịch sử điểm: 72") });
+  });
+  it("a passing script is kept unchanged without an ungraded edit", async () => {
+    const { ai, generateText } = writer([]);
+    expect((await lifeRun(ai, doctor([85])).outcome).text).toBe(SCRIPT);
+    expect(generateText).not.toHaveBeenCalled();
+  });
+  it("invalid original paragraph bounds hold the graded draft without calling Writer", async () => {
+    const { ai, generateText } = writer([]);
+    const critique: ScriptCritiqueFn = async () => ({ score: 72, issues: [], ...{ weakestAct: { act: 2, startPara: 9, endPara: 20 } } });
+    const result = await lifeRun(ai, critique).outcome;
+    expect(result.text).toBe(SCRIPT);
+    expect(result.gate?.status).toBe("blocked");
+    expect(generateText).not.toHaveBeenCalled();
   });
 });
 
@@ -193,11 +180,11 @@ describe("cấu hình vòng chấm theo thể loại", () => {
     expect(settings.critique).toBeUndefined();
   });
 
-  it("chuyện đời: Script Doctor ngưỡng 80/70, 3 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
+  it("chuyện đời: Script Doctor ngưỡng 80, 3 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
     const generateJson = vi.fn(async () => ({ breakdown: { plot: 20, escalation: 20, causality: 15, agency: 15, originality: 10, retention: 10, climax: 10 }, findings: [], disqualifiers: [], bibleConflicts: [], issues: [] }));
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const settings = lifeDoctorSettings(null);
-    expect(settings).toMatchObject({ passScore: 80, blockScore: 70, rounds: 3, reviewer: DOCTOR_REVIEWER });
+    expect(settings).toMatchObject({ passScore: 80, blockScore: 80, rounds: 3, reviewer: DOCTOR_REVIEWER });
     await settings.critique!(ai, { text: SCRIPT, routes: [] });
     expect((generateJson.mock.calls[0] as unknown as [{ prompt: string }])[0].prompt).not.toContain("HỒ SƠ TRUYỆN");
     const bible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-X"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: "k" };
