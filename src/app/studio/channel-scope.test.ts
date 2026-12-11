@@ -17,6 +17,8 @@ vi.mock("@/lib/cached", () => ({ cachedLimits: async () => [] }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("@/lib/studio", () => ({ videoCards }));
 vi.mock("@/lib/youtube-stats", () => ({ currentPublicationMeta: null, currentLegacyShort: null, RECENT_PUBLISHED_EPISODES_PER_CHANNEL: 50, readStatsSnapshot: async () => ({ videos: {} }) }));
+vi.mock("@/lib/vidiq-stats", () => ({ readVidiqStats: async () => ({ videos: {} }) }));
+vi.mock("@/lib/video-insights-snapshot", () => ({ readVideoInsightsSnapshot: async () => ({}) }));
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({

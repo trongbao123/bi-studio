@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, afterEach, it, vi } from "vitest";
+import { describe, expect, beforeEach, afterEach, it, vi } from "vitest";
 import type { ArtImage } from "./scene-art";
 import { scenesToShots, type Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "./crew";
@@ -21,6 +21,10 @@ import { prepareCrewMedia, shouldPrepareCrewMedia } from "./crew/pre-render";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { outOfBudget, sceneArtifactPaths, sceneFingerprint, writeSceneResult } from "./history-scene-store";
 import { HistoryScenesPendingError } from "./history-render";
+
+// Mặc định giữ artifact để kiểm tra sau khi dựng. Ca dọn cache tự bật GITHUB_ACTIONS.
+beforeEach(() => vi.stubEnv("GITHUB_ACTIONS", undefined));
+afterEach(() => vi.unstubAllEnvs());
 
 vi.mock("./crew/pre-render", async (load) => ({
   ...await load<typeof import("./crew/pre-render")>(),

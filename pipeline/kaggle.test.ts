@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kernelPushBody } from "./i2v-plan";
 import { downloadTimeoutMs, downloadTo, finishI2v, isKernelLimitError, pushKernel, putTimeoutMs, queueExpired, queueTimeoutNotice, retryOnKernelLimit, startI2v } from "./kaggle";
 
+vi.mock("@/lib/ai/studio-pause", () => ({ waitForStudioAi: async () => {} }));
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
