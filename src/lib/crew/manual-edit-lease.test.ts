@@ -33,6 +33,7 @@ describe("legacy job ownership", () => {
   });
 
   it("only accepts completion of the exact configured repository and run", async () => {
+    vi.stubEnv("GITHUB_REPOSITORY", undefined);
     vi.stubEnv("GH_REPO", "example/studio");
     vi.stubEnv("GH_TOKEN", "fixture-token");
     const fetchRun = vi.fn().mockResolvedValueOnce(Response.json({ id: 123, status: "in_progress" }))

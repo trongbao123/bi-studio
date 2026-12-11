@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "./gemini";
 import { grokChat, grokNeedsRefresh, parseGrokAuth, type GrokAuth } from "./grok";
 
+vi.mock("@/lib/ai/studio-pause", () => ({ waitForStudioAi: async () => {} }));
+
 const auth = (last_refresh: string | undefined, expires_in: number | undefined): GrokAuth => ({
   tokens: { access_token: "a", refresh_token: "r", expires_in },
   last_refresh,
