@@ -30,7 +30,7 @@ export const LIFE_DOCTOR_RUBRIC = [
   { id: "causality", max: 15, criterion: "Logic và nhân quả: mâu thuẫn phát triển từ lựa chọn của nhân vật chứ không từ trùng hợp, bí mật/bước ngoặt được cài trước, không lộ sớm, không lỗ hổng" },
   { id: "retention", max: 15, criterion: "Giữ chân: mở đầu vào thẳng cảnh tiêu đề hứa, luôn có câu hỏi lớn/trung hạn/ngắn hạn, ~1.500 từ có sự việc mới, không cảnh thừa, không câu giờ" },
   { id: "emotion", max: 15, criterion: "Chiều sâu cảm xúc: cảm xúc qua hành động, khoảng lặng, chi tiết nhỏ cụ thể; không sến, không lặp một cảm xúc bằng nhiều lời" },
-  { id: "originality", max: 10, criterion: "Tính nguyên bản: không mô-típ rẻ (đại gia giả nghèo, ADN, di chúc đúng lúc…), không đoán trước được mà vẫn hợp lý" },
+  { id: "originality", max: 10, criterion: "Tính nguyên bản: không mô-típ rẻ (đại gia giả nghèo, ADN, di chúc đúng lúc, bí mật hé lộ qua di vật/lá thư/sổ tiết kiệm sau tang, hy sinh âm thầm, bệnh giấu con…), không đoán trước được mà vẫn hợp lý" },
   { id: "dialogue", max: 5, criterion: "Hội thoại: tự nhiên như người Việt ngoài đời, đúng tuổi/vai vế/vùng miền, có ẩn ý, không diễn văn hay giảng đạo" },
   { id: "ending", max: 5, criterion: "Kết: trả lời lời hứa của tiêu đề, là kết quả của các lựa chọn trước đó, khép bằng hành động/hình ảnh giản dị, không tổng kết đạo lý" },
 ] as const;

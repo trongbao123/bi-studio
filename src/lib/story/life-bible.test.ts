@@ -8,6 +8,7 @@ import {
   lifeBiblePrompt,
   lifeBibleSourceKey,
   lifeBibleText,
+  lifeDirectionTropeHits,
   lifeDirectionsPrompt,
   lifeDirectionsSchema,
   lifeStoryBibleSchema,
@@ -168,6 +169,16 @@ describe("pickLifeDirection (AC-2)", () => {
     const dirty = scoredLifeDirection(10, 10, 10, 10, { logline: "Bà mất trí nhớ rồi mới nhớ ra con dâu." });
     const clean = scoredLifeDirection(5, 5, 5, 5);
     expect(pickLifeDirection([dirty, clean]).index).toBe(1);
+  });
+
+  it("loại hướng bí mật hé lộ qua di vật/lá thư sau tang và hướng hy sinh âm thầm; hướng đối đầu trực tiếp không bị loại", () => {
+    const relic = scoredLifeDirection(10, 10, 10, 10, { logline: "Sau đám tang, con dâu tìm thấy lá thư để lại trong sổ tiết kiệm của mẹ." });
+    const silent = scoredLifeDirection(10, 10, 10, 10, { logline: "Người cha hy sinh âm thầm suốt ba chục năm." });
+    const confront = scoredLifeDirection(5, 5, 5, 5, { logline: "Bà mẹ bị con dâu đuổi, bà đứng ra đòi lại căn nhà trước cả họ." });
+    expect(lifeDirectionTropeHits(relic)).toContain("bi-mat-sau-tang");
+    expect(lifeDirectionTropeHits(silent)).toContain("hy-sinh-am-tham");
+    expect(lifeDirectionTropeHits(confront)).toEqual([]);
+    expect(pickLifeDirection([relic, silent, confront]).index).toBe(2);
   });
 
   it("cả 5 hướng dính mô-típ cấm → vẫn chọn hướng tổng cao nhất", () => {

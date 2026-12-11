@@ -37,6 +37,8 @@ export const LIFE_FORBIDDEN_TROPES = [
   { id: "tom-bi-trao-con", label: "con bị tráo / bế nhầm từ bệnh viện", cues: ["bị tráo", "bế nhầm"] },
   { id: "dai-gia-an-danh", label: "người nghèo hoá ra là đại gia / chủ tịch ẩn danh", cues: ["đại gia ẩn danh", "chủ tịch ẩn danh", "hoá ra là chủ", "hóa ra là chủ"] },
   { id: "do-vat-hop-cu", label: "hộp thiếc / hộp bánh quy chứa bí mật", cues: LIFE_OVERUSED_OBJECTS },
+  { id: "bi-mat-sau-tang", label: "bí mật hé lộ qua di vật / lá thư / sổ tiết kiệm sau khi người thân chết hoặc bệnh", cues: ["di vật", "lá thư để lại", "thư để lại", "sổ tiết kiệm", "sau đám tang", "sau khi mất"] },
+  { id: "hy-sinh-am-tham", label: "người thân hy sinh âm thầm, đến cuối con cái mới biết", cues: ["hy sinh âm thầm", "âm thầm hy sinh", "âm thầm giúp đỡ"] },
 ] as const;
 
 const requiredText = (max: number) => z.string().min(1).max(max);
@@ -46,7 +48,7 @@ const score = z.number().int().min(SCORE_MIN).max(SCORE_MAX);
 /** Một trong 5 hướng cốt truyện cho cùng tiêu đề, kèm điểm tự chấm 4 trục (1–10) và mô-típ cấm tự khai. */
 export const lifeDirectionSchema = z.object({
   logline: requiredText(PARAGRAPH_MAX_CHARS).describe("Cốt truyện 2–3 câu"),
-  centralSecret: requiredText(SENTENCE_MAX_CHARS).describe("Bí mật / sự thật bị giấu làm trục truyện"),
+  centralSecret: requiredText(SENTENCE_MAX_CHARS).describe("Trục xung đột: người gây hại và điều họ làm (hoặc bí mật / sự thật bị giấu nếu truyện thuộc họ bí mật)"),
   turningPoint: requiredText(SENTENCE_MAX_CHARS).describe("Bước ngoặt chính làm cán cân đảo chiều"),
   ending: requiredText(SENTENCE_MAX_CHARS).describe("Cách kết (theo KIỂU KẾT được giao)"),
   tropes: z.array(z.string().max(NAME_MAX_CHARS)).max(LIST_HARD_CAP).describe("id các mô-típ cấm mà hướng này dính; mảng rỗng nếu không dính"),
@@ -216,7 +218,7 @@ export function lifeDirectionsPrompt(o: LifeArchitectInput): Prompt {
     system: ARCHITECT_SYSTEM,
     prompt: `${architectContext(o)}
 
-Nghĩ ĐÚNG 5 hướng cốt truyện KHÁC NHAU cho tiêu đề trên (cùng bám dàn ý chủ kênh nhưng khác bí mật trung tâm, bước ngoặt và cách kết). Mỗi hướng ghi: logline, bí mật trung tâm, bước ngoặt chính, cách kết.
+Nghĩ ĐÚNG 5 hướng cốt truyện KHÁC NHAU cho tiêu đề trên (cùng bám dàn ý chủ kênh nhưng khác người gây xung đột, các lần đối đầu, bước ngoặt và cách kết). Mỗi hướng xoay quanh MỘT người gây xung đột và các lần đối đầu leo thang có sự việc mới; nhân vật chính hành động/quyết định, không chỉ khám phá bí mật. Không quá 1 trong 5 hướng dùng kiểu bí mật hé lộ qua đồ vật/di vật/lá thư sau khi người thân chết hoặc bệnh. Mỗi hướng ghi: logline, trục xung đột (centralSecret), bước ngoặt chính, cách kết.
 Tự chấm mỗi hướng 4 trục, điểm nguyên ${SCORE_MIN}–${SCORE_MAX}: logic (mọi biến cố có lý do, không trùng hợp vô cớ), depth (chiều sâu nhân vật và động cơ), emotion (cảm xúc người nghe nhận được), surprise (bất ngờ nhưng hợp lý). Chấm thật, không cho điểm tối đa mọi trục; hướng tốt là hướng chặt chẽ và thấm, không phải hướng sốc nhất.
 Mảng tropes của mỗi hướng: ghi id các MÔ-TÍP CẤM mà hướng đó dính (mảng rỗng nếu không dính).`,
   };
@@ -231,7 +233,7 @@ export function lifeBiblePrompt(o: LifeBiblePromptInput): Prompt {
 
 HƯỚNG ĐÃ CHỌN:
 - Cốt truyện: ${direction.logline}
-- Bí mật trung tâm: ${direction.centralSecret}
+- Trục xung đột / bí mật trung tâm: ${direction.centralSecret}
 - Bước ngoặt chính: ${direction.turningPoint}
 - Cách kết: ${direction.ending}
 
@@ -240,7 +242,7 @@ Dựng hồ sơ truyện (Story Bible) theo hướng này: nhân vật, quan h�
 - ${MIN_CHARACTERS}–${MAX_CHARACTERS} nhân vật, mỗi người đủ muốn / cần / sợ / điểm yếu (flaw, không để trống) / quá khứ / điều giấu / giới hạn đạo đức / lựa chọn khó;
 - ít nhất ${MIN_TWISTS} bước ngoặt (twists), mỗi cái có setupAct nhỏ hơn revealAct (gieo trước khi lộ ít nhất một hồi);
 - mỗi manh mối có plantAct nhỏ hơn hoặc bằng revealAct;
-- không dính MÔ-TÍP CẤM; đồ vật/bí mật khác hẳn danh sách KHÔNG DÙNG LẠI.
+- không dính MÔ-TÍP CẤM; xung đột/đồ vật/bí mật khác hẳn danh sách KHÔNG DÙNG LẠI.
 Hồ sơ là dữ kiện cho người viết, không viết lời kể.`,
   };
 }

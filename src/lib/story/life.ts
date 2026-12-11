@@ -1,4 +1,4 @@
-// Thể loại "Chuyện đời" (kênh Chuyện Đời Lắng Đọng): mỗi chương là MỘT câu chuyện độc lập trọn vẹn ~1 tiếng 30 cho khán giả
+// Thể loại "Chuyện đời" (kênh Chuyện Đời Lắng Đọng): mỗi chương là MỘT câu chuyện độc lập trọn vẹn ~1 tiếng (~11.000 từ) cho khán giả
 // chủ yếu là phụ nữ 25–45 (số 28 ngày: nữ 25–34 đứng đầu) và cả người lớn tuổi — gia đình, hôn nhân, tình cha mẹ, nhân quả. Khác hẳn tiên hiệp: không bàn tay vàng, không cảnh giới, không cliffhanger.
 // Mọi nhánh "nếu là chuyện đời" trong prompt viết/meta/ảnh đọc từ file này.
 import type { Chapter, Series } from "@/db/schema";
@@ -14,7 +14,7 @@ export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.g
 
 /**
  * Chủ kênh 18/11/2026: bản 10–14 phút "ngắn quá không ăn thua" → một truyện liền mạch ≥ 1 tiếng, không chia chương.
- * Đo #68/#69 (ivoi, tốc độ gốc): ~177 từ/phút. 19/11/2026 chủ kênh muốn 1 tiếng 30: 17.000 từ ≈ 96 phút (lượt KẾT luôn ≥ 3.000 từ nên tối thiểu ~15.800 từ ≈ 89 phút).
+ * Đo #68/#69 (ivoi, tốc độ gốc): ~177 từ/phút. 17.000 từ ≈ 96 phút (lượt KẾT luôn ≥ 3.000 từ nên tối thiểu ~15.800 từ ≈ 89 phút); bản đang dùng là LIFE_AB_WORDS[60].
  */
 export const LIFE_TARGET_WORDS = 17000;
 /**
@@ -31,16 +31,16 @@ export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
 export const LIFE_PART_WORDS = 3000;
 
 /**
- * 5 hồi của truyện ~1 tiếng 30 (mỗi hồi ≈ 1–2 lượt viết). Truyện dài giữ người nghe bằng bậc thang biến cố + móc giữ chân cuối mỗi hồi,
+ * 5 hồi của truyện ~1 tiếng (mỗi hồi ≈ 1–2 lượt viết). Truyện dài giữ người nghe bằng bậc thang biến cố + móc giữ chân cuối mỗi hồi,
  * không phải bằng kể chậm — mỗi hồi phải có ít nhất một sự việc MỚI làm tình thế đổi hẳn.
  */
 // Chủ kênh 18/11/2026: "viết truyện 1 mẫu quá, mở đầu nào cũng y chang" → hồi chỉ là KHUNG NHỊP, nội dung đi theo cốt truyện
 // riêng (không phải truyện nào cũng bị đuổi khỏi nhà rồi gặp người dưng); kết xoay vòng theo số truyện (LIFE_ENDINGS).
 export const LIFE_ACTS = [
   "HỒI 1 — mở đầu và biến cố: mở thẳng vào cảnh biến cố mà tiêu đề hứa; qua cảnh và thoại người nghe hiểu nhân vật chính quý gì / đã đánh đổi gì, và biến cố đẩy họ vào thế có nguy cơ mất điều đó.",
-  "HỒI 2 — leo thang: xung đột của CHÍNH cốt truyện này tăng 2–3 nấc (bị làm đau, nghi ngờ lớn dần, bị dồn ép, bí mật phình to… tuỳ truyện), mỗi nấc một sự việc mới và một câu nói/khoảnh khắc khó quên; một tia hy vọng rồi vụt tắt.",
-  "HỒI 3 — chạm đáy: tình thế tồi tệ nhất CỦA TRUYỆN NÀY (mất chỗ dựa, mất niềm tin, một quyết định đau đớn, một cuộc chia ly…), không lặp lại kiểu chạm đáy của truyện khác; gieo rõ manh mối của sự thật sẽ lật ngược câu chuyện.",
-  "HỒI 4 — bước ngoặt: sự thật bị giấu hé lộ dần qua một chi tiết cụ thể đã gieo từ trước, cán cân đảo chiều; người có lỗi (có thể là chính nhân vật chính) phải đối diện.",
+  "HỒI 2 — leo thang: xung đột của CHÍNH cốt truyện này tăng 2–3 nấc qua các LẦN ĐỐI ĐẦU với người gây hại (bị làm đau, bị dồn ép rồi phản ứng, kẻ sai lấn tới, nghi ngờ lớn dần… tuỳ truyện), mỗi nấc một sự việc mới và một câu nói/khoảnh khắc khó quên; một tia hy vọng rồi vụt tắt.",
+  "HỒI 3 — chạm đáy: tình thế tồi tệ nhất CỦA TRUYỆN NÀY (mất chỗ dựa, mất niềm tin, một quyết định đau đớn, một cuộc chia ly…), không lặp lại kiểu chạm đáy của truyện khác; gieo rõ điều sẽ lật ngược thế cờ (manh mối, bằng chứng, đồng minh hoặc quyết định nhân vật chính sắp đưa ra).",
+  "HỒI 4 — bước ngoặt, nhân vật chính CHỦ ĐỘNG ra tay: tuỳ truyện là đối mặt trực tiếp người gây hại, nhân quả khiến kẻ sai trả giá, một quyết định dứt khoát lấy lại phẩm giá, hoặc sự thật lộ qua chi tiết đã gieo từ trước (không mặc định là bí mật hé lộ); cán cân đảo chiều, người có lỗi (có thể là chính nhân vật chính) phải đối diện.",
   "HỒI 5 — KẾT theo KIỂU KẾT được giao cho truyện này (không vội): màn đối mặt có chi tiết khiến người ta chết lặng, lời nói bình thản mà thấm, số phận từng người được khép rõ, rồi lời cuối với người nghe.",
 ];
 
@@ -93,12 +93,12 @@ export const LIFE_OPENING_CHECK: OpeningCheck = {
 export const LIFE_PACING = [
   LIFE_OPENING_RULES[0],
   "Kể bằng CẢNH: hành động, thoại tự nhiên, chi tiết đời thường có mùi vị, âm thanh; suy nghĩ thật của nhân vật. Không tóm tắt kiểu 'bà hiểu, chỉ gật đầu'.",
-  "Mỗi ~1.500 từ có một sự việc mới làm tình thế đổi (lộ bí mật, quyết định, mất mát, người mới); không lặp lại nỗi đau cũ bằng lời khác.",
+  "Mỗi ~1.500 từ có một sự việc mới làm tình thế đổi (lần đối đầu leo thang, quyết định, lộ sự thật, mất mát, người mới); không lặp lại nỗi đau cũ bằng lời khác.",
   "Kết trả lời lời hứa của tiêu đề, khoảnh khắc vỡ òa dựng bằng chi tiết nhỏ cụ thể; không giảng đạo kiểu 'câu chuyện cho ta thấy'.",
   "Đúng MỘT lần, khoảng cuối phần đầu truyện, người kể nói 1–2 câu tự nhiên mời người nghe ở lại và đăng ký kênh, gắn với chuyện đang kể; không xin like, không 'bấm chuông'.",
 ];
 
-const LIFE_WRITER_SYSTEM = `Bạn là người viết truyện audio "chuyện đời" tiếng Việt cho khán giả chủ yếu là phụ nữ 25–45 tuổi (vợ, con dâu, con gái, người làm mẹ), người 45–60 tuổi nghe cũng rất đông, trên YouTube: chuyện gia đình, tình cha mẹ – con cái, hôn nhân, mẹ chồng – nàng dâu, anh em tranh chấp, nhân quả, bước ngoặt tuổi trung niên. Mục tiêu số một: người nghe NGHẸN, xót, rồi được giải toả — nghe hết không bỏ.
+const LIFE_WRITER_SYSTEM = `Bạn là người viết truyện audio "chuyện đời" tiếng Việt cho khán giả chủ yếu là phụ nữ 25–45 tuổi (vợ, con dâu, con gái, người làm mẹ), người 45–60 tuổi nghe cũng rất đông, trên YouTube: chuyện gia đình, tình cha mẹ – con cái, hôn nhân, mẹ chồng – nàng dâu, anh em tranh chấp, nhân quả, bước ngoặt tuổi trung niên. Mục tiêu số một: người nghe thấy bất công thì TỨC, muốn biết kẻ sai trả giá thế nào hoặc nhân vật chính lấy lại phẩm giá ra sao, rồi được giải toả — nghe hết không bỏ. Vẫn có xót thương nhưng không bi luỵ, không kể lể chậm; nhân vật chính hành động, đối đầu, quyết định, không chỉ chịu đựng hay đi khám phá bí mật.
 Truyện HOÀN TOÀN HƯ CẤU: không trình bày như sự kiện có thật ("chuyện có thật", "vụ việc ở tỉnh X"), không dùng tên người thật, địa chỉ, công ty, bệnh viện có thật.
 CÁCH KỂ:
 - ${LIFE_PACING.join("\n- ")}
@@ -117,7 +117,7 @@ export function lifeWriterSystem(s: Pick<Series, "style">) {
 
 /** Dòng lập kế hoạch của lượt đầu khi CHƯA có hồ sơ truyện (giữ nguyên văn): Writer tự lên 5 hồi trong đầu. */
 const LIFE_SELF_PLAN_LINE =
-  "Trước khi viết, tự lên (trong đầu, KHÔNG in ra) cả 5 hồi chi tiết: bí mật/bước ngoặt là gì, gieo manh mối ở đâu, mỗi hồi những sự việc mới nào — để các lượt sau đi tiếp không lệch.";
+  "Trước khi viết, tự lên (trong đầu, KHÔNG in ra) cả 5 hồi chi tiết: xung đột chính và người gây hại là ai, các lần đối đầu leo thang ra sao, bước ngoặt là gì, gieo điều gì ở đâu, mỗi hồi những sự việc mới nào — để các lượt sau đi tiếp không lệch.";
 /** Khi đã có hồ sơ truyện, kế hoạch 5 hồi nằm sẵn trong hồ sơ. */
 const LIFE_BIBLE_PLAN_LINE = "Viết đi theo 5 hồi trong hồ sơ truyện: gieo manh mối đúng hồi đã định, giữ bí mật tới đúng hồi lộ, không in kế hoạch ra.";
 
@@ -182,11 +182,11 @@ ${previous.map((c) => `- ${c.title}`).join("\n") || "(chưa có)"}
 ${avoidBlock ? `\n${avoidBlock}\n` : ""}${audience ? `\n${audience}\n` : ""}
 ${LIFE_ANTI_TEMPLATE_RULE}
 
-Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện một xung đột gia đình/đời thường rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem nữ 25–45 tuổi (vẫn gần gũi với người 45–60): ít nhất một nửa truyện có một người phụ nữ 25–45 (con dâu, con gái, người vợ) là người trong cuộc hoặc người kể; chọn đề tài thuộc hai họ đã được YouTube đẩy — cha/mẹ già bị con cái hoặc con dâu đuổi/bỏ rơi, vợ/chồng phát hiện bí mật — và tránh truyện hy sinh mơ hồ hay tử tế nhặt của rơi (không có mâu thuẫn người–người rõ); xen kẽ cảm xúc (xót xa, ấm lòng, hối hận, hy vọng).
-- Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp (viện phí, Tết không về, cha mẹ già một mình, chia đất, nợ nần, đi xuất khẩu lao động, bệnh giấu con…) và có một khoảnh khắc khiến người nghe bật khóc (điều không kịp nói, di vật/lá thư tìm thấy muộn, hy sinh âm thầm được hé lộ).
+Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện xoay quanh MỘT người gây xung đột rõ ràng (con bất hiếu, con dâu, chồng/vợ phản bội, anh em tranh đất, nhà chồng…), dễ minh hoạ bằng ảnh, hợp người xem nữ 25–45 tuổi (vẫn gần gũi với người 45–60): ít nhất một nửa truyện có một người phụ nữ 25–45 (con dâu, con gái, người vợ) là người trong cuộc hoặc người kể; ưu tiên hai họ đề tài YouTube đã đẩy — cha/mẹ già bị con cái hoặc con dâu đuổi/bỏ rơi/đối xử tệ, vợ/chồng phát hiện phản bội/bí mật trong hôn nhân — và tránh truyện hy sinh âm thầm hay người tử tế nhặt của rơi (không có kẻ gây hại rõ); xen kẽ cảm xúc (xót xa, ấm lòng, hối hận, hy vọng).
+- Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp (viện phí, Tết không về, cha mẹ già bị đẩy đi, chia đất, nợ nần, nhà chồng, đi xuất khẩu lao động…) và có một khoảnh khắc khiến người nghe bật khóc hoặc hả dạ (lần đối đầu, điều không kịp nói, kẻ sai trả giá, nhân vật chính lấy lại phẩm giá). Kiểu bí mật hé lộ qua đồ vật/di vật/lá thư sau khi người thân chết hoặc bệnh chỉ là MỘT lựa chọn: không quá 1/3 số truyện trong lứa này (làm tròn xuống), còn lại là xung đột chủ động có người gây hại.
 - title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE} Đuôi cảm xúc gợi ý — ${lifeTitleCueLines(startAt, count)}.
-- ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở dòng đầu outline: "Người kể: <vai>" và "Đồ vật / bí mật trung tâm: <…>" (khác các truyện đã có).
-- outline: 7–9 gạch đầu dòng cho truyện dài ~1 tiếng 30: biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại để mở truyện, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 diễn biến leo thang (mỗi cái một sự việc mới; trong ~1.800 từ đầu có ít nhất 2 sự việc), bí mật/bước ngoặt, kết; dòng cuối "Cảm xúc chính: …".`,
+- ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở dòng đầu outline: "Người kể: <vai>" và "Người gây xung đột: <ai, làm gì>" (khác các truyện đã có).
+- outline: 7–9 gạch đầu dòng cho truyện ~1 tiếng (~11.000 từ): biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại để mở truyện, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 lần đối đầu/diễn biến leo thang (mỗi cái một sự việc mới, nhân vật chính hành động hoặc quyết định; trong ~1.800 từ đầu có ít nhất 2 sự việc), bước ngoặt nhân vật chính chủ động tạo ra, kết; dòng cuối "Cảm xúc chính: …".`,
   };
 }
 
@@ -227,15 +227,15 @@ export const LIFE_NARRATOR_STYLE =
 /** Tăng nhẹ tốc độ (giữ cao độ) — đo #66: ~150 âm tiết/phút ở tốc độ gốc, ×1,1 ≈ 165–170, vẫn chậm rãi kể chuyện. */
 export const LIFE_TEMPO = 1.1;
 
-export const LIFE_BIBLE = `Kênh truyện audio "chuyện đời" — mỗi video là MỘT câu chuyện độc lập trọn vẹn khoảng 1 tiếng 30, kể liền mạch không chia chương, nhân vật mới mỗi truyện.
+export const LIFE_BIBLE = `Kênh truyện audio "chuyện đời" — mỗi video là MỘT câu chuyện độc lập trọn vẹn khoảng 1 tiếng (~11.000 từ), kể liền mạch không chia chương, nhân vật mới mỗi truyện.
 Khán giả: người Việt, chủ yếu phụ nữ 25–45 tuổi (vợ, con dâu, con gái, người làm mẹ; YouTube 28 ngày: nữ 25–34 đứng đầu), người 45–60 tuổi vẫn nghe nhiều; nghe khi nấu cơm, lái xe, trước giờ ngủ; thích chuyện gia đình, tình thân, hôn nhân, nhân quả, sự tử tế.
-Đề tài chính: hy sinh của cha mẹ và sự vô tâm của con cái; mẹ chồng – nàng dâu; phản bội và tha thứ trong hôn nhân; anh em tranh chấp tài sản; người nghèo tử tế; bắt đầu lại ở tuổi trung niên; bí mật gia đình hé lộ sau nhiều năm.
+Đề tài chính: cha mẹ già bị con cái/con dâu đối xử tệ; mẹ chồng – nàng dâu; phản bội và bí mật trong hôn nhân; anh em tranh chấp tài sản; bắt đầu lại ở tuổi trung niên; thỉnh thoảng bí mật gia đình hé lộ sau nhiều năm.
 Bối cảnh: Việt Nam hiện nay, thành phố và nông thôn; đời sống cụ thể (chợ, xe máy, nhà cấp bốn, tiền lương, tin nhắn Zalo).
 Mọi truyện là HƯ CẤU, không trình bày như sự kiện có thật.
-Tông giọng: lắng đọng, ấm, chân thật; có xót xa nhưng luôn để lại hy vọng hoặc sự thức tỉnh; không giảng đạo lý.`;
+Tông giọng: chân thật, có xung đột và nhân quả, người nghe tức rồi hả dạ; có xót thương nhưng không bi luỵ, luôn để lại hy vọng hoặc sự thức tỉnh; không giảng đạo lý.`;
 
 export const LIFE_PREMISE =
-  "Những câu chuyện đời độc lập về tình cha mẹ, con cái, hôn nhân và những biến cố tuổi trung niên — mỗi video một truyện dài ~1 tiếng 30 trọn vẹn, mở bằng biến cố, kết bằng cảm xúc.";
+  "Những câu chuyện đời độc lập về tình cha mẹ, con cái, hôn nhân và những biến cố tuổi trung niên — mỗi video một truyện dài ~1 tiếng trọn vẹn, mở bằng biến cố, kết bằng cảm xúc.";
 
 /** 10 truyện thử nghiệm đầu tiên (chủ kênh lên kế hoạch 17/11/2026) — thứ tự đăng = thứ tự ở đây, truyện 1 làm trước. */
 export const LIFE_PILOT: { title: string; emotion: string; plot: string }[] = [
@@ -251,7 +251,7 @@ export const LIFE_PILOT: { title: string; emotion: string; plot: string }[] = [
   { title: "Tuổi 48 Bị Chồng Bỏ Rơi, Người Phụ Nữ Quyết Định Bắt Đầu Lại", emotion: "Hy vọng, truyền cảm hứng", plot: "Bị chồng bỏ ở tuổi 48, tay trắng và bị chê già, người phụ nữ học lại từ đầu và dựng lại cuộc đời mình." },
 ];
 
-export const pilotOutline = (p: (typeof LIFE_PILOT)[number]) => `- ${p.plot}\n- Phát triển thành truyện dài ~1 tiếng 30 trọn vẹn theo 5 hồi của kênh: biến cố mở đầu → tổn thương leo thang → chạm đáy và con đường mới → bước ngoặt → kết lắng đọng.\nCảm xúc chính: ${p.emotion}`;
+export const pilotOutline = (p: (typeof LIFE_PILOT)[number]) => `- ${p.plot}\n- Phát triển thành truyện dài ~1 tiếng trọn vẹn theo 5 hồi của kênh: biến cố mở đầu → tổn thương leo thang → chạm đáy và con đường mới → bước ngoặt → kết lắng đọng.\nCảm xúc chính: ${p.emotion}`;
 
 // ── Ảnh / meta cho render ──────────────────────────────────────────────────────────────────────────────
 

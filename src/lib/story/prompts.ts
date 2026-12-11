@@ -219,7 +219,7 @@ export function historyContinuePrompt(base: PromptPair, written: string, targetW
 
 export function continuePrompt(base: { system: string; prompt: string }, written: string, targetWords: number, life = false) {
   const remaining = Math.max(targetWords - wordCount(written), 500);
-  // Chuyện đời (~1 tiếng 30): viết từng hồi, lượt cuối đi tới kết trọn vẹn, không cliffhanger.
+  // Chuyện đời (~1 tiếng): viết từng hồi, lượt cuối đi tới kết trọn vẹn, không cliffhanger.
   if (life) {
     return {
       system: base.system,
