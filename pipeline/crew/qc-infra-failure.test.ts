@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiUnavailableKind, GEMINI_STAGE, onlyInfrastructureFailures } from "./qc-infra-failure";
+import { aiUnavailableKind, GEMINI_STAGE, KAGGLE_FAILURE_REASONS, KAGGLE_STAGE, onlyInfrastructureFailures } from "./qc-infra-failure";
 
 const failure = (reason: string) => ({ from: 0, to: 600, reason });
 
@@ -35,5 +35,19 @@ describe("aiUnavailableKind", () => {
   it("lỗi nội dung/dựng, hoặc không có cửa sổ lỗi → undefined (không phải AI hết quota)", () => {
     expect(aiUnavailableKind([failure("hết hạn mức QC"), failure("biên bản QC sai định dạng")])).toBeUndefined();
     expect(aiUnavailableKind([])).toBeUndefined();
+  });
+});
+
+describe("engine Kaggle", () => {
+  const kaggle = (cause: string) => failure(`${KAGGLE_STAGE} · ${cause}`);
+
+  it.each(Object.values(KAGGLE_FAILURE_REASONS))("%s là hạ tầng, không phải lỗi nội dung → aiUnavailable kaggle", (cause) => {
+    expect(onlyInfrastructureFailures([kaggle(cause)])).toBe(true);
+    expect(aiUnavailableKind([kaggle(cause), kaggle(KAGGLE_FAILURE_REASONS.queueTimeout)])).toBe("kaggle");
+  });
+
+  it("lẫn Kaggle và lý do hạ tầng khác → infrastructure; lý do lạ ở giai đoạn Kaggle → không phải hạ tầng", () => {
+    expect(aiUnavailableKind([kaggle(KAGGLE_FAILURE_REASONS.kernelFailed), failure("hết hạn mức QC")])).toBe("infrastructure");
+    expect(onlyInfrastructureFailures([kaggle("biên bản QC sai định dạng")])).toBe(false);
   });
 });

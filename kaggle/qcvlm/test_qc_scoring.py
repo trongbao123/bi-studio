@@ -1,0 +1,83 @@
+import unittest
+
+from qc_scoring import (chunk_scores_from_defects, cue_offset, extract_json_object, looks_like_fp16_garbage, merge_chunk_scores,
+                        normalize_words, offset_to_score, score_voice_and_subtitles, wer_to_score, word_error_rate)
+
+
+def words(text, start=0.0, step=0.4):
+    return [{"word": w, "start": start + i * step, "end": start + i * step + 0.3} for i, w in enumerate(text.split())]
+
+
+class WerToScore(unittest.TestCase):
+    def test_gioi_han(self):
+        self.assertEqual(wer_to_score(0.0), 100)
+        self.assertEqual(wer_to_score(0.10), 100)
+        self.assertEqual(wer_to_score(0.35), 50)
+        self.assertEqual(wer_to_score(0.60), 0)
+        self.assertEqual(wer_to_score(1.5), 0)
+
+    def test_wer_bo_dau_cau_va_hoa_thuong(self):
+        self.assertEqual(word_error_rate(normalize_words("Mẹ tôi, đã về."), normalize_words("mẹ tôi đã về")), 0.0)
+        self.assertEqual(word_error_rate(normalize_words("a b c d"), normalize_words("a b")), 0.5)
+        self.assertEqual(word_error_rate([], ["x"]), 0.0)
+
+
+class OffsetScore(unittest.TestCase):
+    def test_gioi_han(self):
+        self.assertEqual(offset_to_score(0.2), 100)
+        self.assertEqual(offset_to_score(-3.5), 0)
+        self.assertEqual(offset_to_score(1.7), 50)
+
+
+class VoiceAndSubtitles(unittest.TestCase):
+    cues = [{"start": 0.0, "end": 3.0, "text": "Ngày thứ hai mươi mốt bác sĩ cho xuất viện"},
+            {"start": 5.0, "end": 8.0, "text": "Mẹ có chút tiền tiết kiệm trong phong bì"}]
+
+    def test_khop_hoan_toan(self):
+        asr = words("ngày thứ hai mươi mốt bác sĩ cho xuất viện") + words("mẹ có chút tiền tiết kiệm trong phong bì", start=5.0)
+        result = score_voice_and_subtitles(self.cues, asr)
+        self.assertEqual(result["voice"], 100)
+        self.assertEqual(result["subtitleTiming"], 100)
+        self.assertEqual(result["badCues"], [])
+
+    def test_cat_mat_cau_dau_va_lech_gio(self):
+        asr = words("mẹ có chút tiền tiết kiệm trong phong bì", start=7.0)
+        result = score_voice_and_subtitles(self.cues, asr)
+        self.assertLess(result["voice"], 60)
+        self.assertEqual(result["medianOffset"], 2.0)
+        self.assertEqual(len(result["badCues"]), 2)
+
+    def test_khong_co_asr_la_none(self):
+        self.assertIsNone(score_voice_and_subtitles(self.cues, [])["voice"])
+        self.assertIsNone(score_voice_and_subtitles([], words("a b c"))["voice"])
+
+    def test_cue_ngan_khong_do_duoc_offset(self):
+        self.assertIsNone(cue_offset({"start": 0, "end": 1, "text": "dạ vâng"}, words("dạ vâng")))
+
+
+class ChunkScores(unittest.TestCase):
+    def test_tru_theo_loi(self):
+        scores = chunk_scores_from_defects([{"criterion": "visualMatch", "severity": "major"}, {"criterion": "visualMatch", "severity": "minor"}, {"criterion": "lạ", "severity": "major"}])
+        self.assertEqual(scores["visualMatch"], 65)
+        self.assertEqual(scores["technical"], 100)
+
+    def test_gop_keo_ve_cum_te_nhat_va_bo_none(self):
+        merged = merge_chunk_scores([{"visualMatch": 100, "musicSfx": None}, {"visualMatch": 50, "musicSfx": None}])
+        self.assertEqual(merged["visualMatch"], 62)
+        self.assertIsNone(merged["musicSfx"])
+
+
+class VlmOutput(unittest.TestCase):
+    def test_json_trong_rao_code(self):
+        self.assertEqual(extract_json_object('ok ```json\n{"a": {"b": 1}}\n``` xong'), {"a": {"b": 1}})
+        self.assertIsNone(extract_json_object("không có"))
+        self.assertIsNone(extract_json_object('{"a": '))
+
+    def test_fp16_rac(self):
+        self.assertTrue(looks_like_fp16_garbage("!!!!!!!!"))
+        self.assertTrue(looks_like_fp16_garbage("  "))
+        self.assertFalse(looks_like_fp16_garbage('{"defects": []}'))
+
+
+if __name__ == "__main__":
+    unittest.main()

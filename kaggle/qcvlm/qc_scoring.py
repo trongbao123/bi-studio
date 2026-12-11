@@ -1,0 +1,158 @@
+"""Chấm điểm thuần (không GPU, không I/O) cho kernel QC AI trên Kaggle — chạy và test được ở máy local.
+
+Kernel `run.py` import file này từ dataset đính kèm. Mọi điểm 0–100; tiêu chí không đo được trả None (không bịa).
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from statistics import median
+
+WER_PERFECT = 0.10  # Whisper tiếng Việt lệch ~10% so với kịch bản dù đọc đúng — dưới ngưỡng này vẫn tính 100.
+WER_FAILED = 0.60
+OFFSET_OK_SECONDS = 0.4
+OFFSET_BAD_SECONDS = 3.0
+CUE_MATCH_WORDS = 3
+CUE_SEARCH_SECONDS = 6.0
+PENALTY_MAJOR = 25
+PENALTY_MINOR = 10
+SCORE_MAX = 100
+CRITERIA = ("visualMatch", "pacing", "characterConsistency", "voice", "musicSfx", "retentionRisk", "subtitles", "technical")
+
+
+def clamp_score(value: float) -> int:
+    return int(round(max(0.0, min(float(SCORE_MAX), value))))
+
+
+def normalize_words(text: str) -> list[str]:
+    """NFC, thường hoá, bỏ dấu câu (giữ dấu thanh tiếng Việt), tách từ."""
+    folded = unicodedata.normalize("NFC", text).lower()
+    return re.findall(r"[\w]+", folded, flags=re.UNICODE)
+
+
+def word_error_rate(reference: list[str], hypothesis: list[str]) -> float:
+    """Levenshtein trên từ / số từ tham chiếu; tham chiếu rỗng → 0 (không có gì để sai)."""
+    if not reference:
+        return 0.0
+    previous = list(range(len(hypothesis) + 1))
+    for i, ref_word in enumerate(reference, start=1):
+        current = [i]
+        for j, hyp_word in enumerate(hypothesis, start=1):
+            cost = 0 if ref_word == hyp_word else 1
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost))
+        previous = current
+    return previous[-1] / len(reference)
+
+
+def wer_to_score(wer: float) -> int:
+    """≤ WER_PERFECT → 100, ≥ WER_FAILED → 0, tuyến tính ở giữa."""
+    if wer <= WER_PERFECT:
+        return SCORE_MAX
+    if wer >= WER_FAILED:
+        return 0
+    return clamp_score(SCORE_MAX * (WER_FAILED - wer) / (WER_FAILED - WER_PERFECT))
+
+
+def offset_to_score(offset_seconds: float) -> int:
+    """Độ lệch tuyệt đối phụ đề so với tiếng: ≤ OFFSET_OK → 100, ≥ OFFSET_BAD → 0."""
+    magnitude = abs(offset_seconds)
+    if magnitude <= OFFSET_OK_SECONDS:
+        return SCORE_MAX
+    if magnitude >= OFFSET_BAD_SECONDS:
+        return 0
+    return clamp_score(SCORE_MAX * (OFFSET_BAD_SECONDS - magnitude) / (OFFSET_BAD_SECONDS - OFFSET_OK_SECONDS))
+
+
+def asr_text_between(asr_words: list[dict], start: float, end: float) -> list[str]:
+    """Từ ASR có điểm giữa nằm trong [start, end]."""
+    return [word["word"] for word in asr_words if start <= (word["start"] + word["end"]) / 2 <= end]
+
+
+def cue_offset(cue: dict, asr_words: list[dict]) -> float | None:
+    """Giây ASR bắt đầu nói câu này trừ giây phụ đề hiện — tìm n từ đầu của cue gần cue.start nhất; không thấy → None."""
+    head = normalize_words(cue["text"])[:CUE_MATCH_WORDS]
+    if len(head) < CUE_MATCH_WORDS:
+        return None
+    spoken = [(word["start"], normalize_words(word["word"])) for word in asr_words]
+    flat = [(start, token) for start, tokens in spoken for token in tokens]
+    best: float | None = None
+    for index in range(len(flat) - CUE_MATCH_WORDS + 1):
+        if [token for _, token in flat[index:index + CUE_MATCH_WORDS]] != head:
+            continue
+        offset = flat[index][0] - cue["start"]
+        if abs(offset) <= CUE_SEARCH_SECONDS and (best is None or abs(offset) < abs(best)):
+            best = offset
+    return best
+
+
+def score_voice_and_subtitles(cues: list[dict], asr_words: list[dict]) -> dict:
+    """voice = ASR nghe được có khớp lời kể kịch bản không (WER toàn đoạn); subtitles = độ lệch giờ cue↔tiếng.
+
+    Trả {"voice", "subtitleTiming", "wer", "medianOffset", "badCues"} — `badCues` là cue có WER cục bộ ≥ 0.5 hoặc lệch ≥ 1,5 s,
+    để kernel ghi issue có mốc giây."""
+    if not cues or not asr_words:
+        return {"voice": None, "subtitleTiming": None, "wer": None, "medianOffset": None, "badCues": []}
+    reference = [word for cue in cues for word in normalize_words(cue["text"])]
+    hypothesis = [word for item in asr_words for word in normalize_words(item["word"])]
+    wer = word_error_rate(reference, hypothesis)
+    offsets, bad = [], []
+    for cue in cues:
+        local = [word for item in asr_text_between(asr_words, cue["start"] - 1.0, cue["end"] + 1.0) for word in normalize_words(item)]
+        local_wer = word_error_rate(normalize_words(cue["text"]), local)
+        offset = cue_offset(cue, asr_words)
+        if offset is not None:
+            offsets.append(offset)
+        if local_wer >= 0.5 or (offset is not None and abs(offset) >= 1.5):
+            bad.append({"cue": cue, "wer": round(local_wer, 2), "offset": offset, "heard": " ".join(local)})
+    typical = median(offsets) if offsets else None
+    return {
+        "voice": wer_to_score(wer),
+        "subtitleTiming": offset_to_score(typical) if typical is not None else None,
+        "wer": round(wer, 3),
+        "medianOffset": None if typical is None else round(typical, 2),
+        "badCues": bad,
+    }
+
+
+def chunk_scores_from_defects(defects: list[dict]) -> dict:
+    """Điểm từng tiêu chí của MỘT cụm khung hình: 100 trừ mỗi lỗi major/minor mà VLM nêu (không tin điểm số VLM tự cho — luôn cao)."""
+    scores = {criterion: SCORE_MAX for criterion in CRITERIA}
+    for defect in defects:
+        criterion = defect.get("criterion")
+        if criterion not in scores:
+            continue
+        scores[criterion] -= PENALTY_MAJOR if defect.get("severity") == "major" else PENALTY_MINOR
+    return {criterion: clamp_score(value) for criterion, value in scores.items()}
+
+
+def merge_chunk_scores(chunks: list[dict]) -> dict:
+    """Trung bình điểm cụm theo tiêu chí; kéo xuống theo cụm tệ nhất (50/50) để một đoạn hỏng nặng không bị pha loãng."""
+    merged = {}
+    for criterion in CRITERIA:
+        values = [chunk[criterion] for chunk in chunks if chunk.get(criterion) is not None]
+        merged[criterion] = clamp_score(0.5 * sum(values) / len(values) + 0.5 * min(values)) if values else None
+    return merged
+
+
+def extract_json_object(text: str) -> dict | None:
+    """Lấy object JSON đầu tiên trong đầu ra của VLM (có thể kèm rào ```json); hỏng → None."""
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    for index in range(start, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[index], 0)
+        if depth == 0:
+            try:
+                parsed = json.loads(text[start:index + 1])
+            except json.JSONDecodeError:
+                return None
+            return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def looks_like_fp16_garbage(text: str) -> bool:
+    """fp16 tràn số trên T4 thường ra chuỗi rỗng hoặc toàn '!' — đầu ra như vậy không dùng được."""
+    stripped = text.strip()
+    return not stripped or re.fullmatch(r"[!\s]+", stripped) is not None

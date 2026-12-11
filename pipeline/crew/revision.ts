@@ -18,7 +18,10 @@ import { withUsageRole } from "@/lib/ai/usage";
 import { sampledQcWindows, windowsAsRanges } from "@/lib/crew/qc-sampling";
 import { qcKeyForWindow } from "./media-digest";
 import { discardLosingRound } from "./round-cleanup";
-import { cachedReviewer, dbVerdictCache } from "./qc-cache-store";
+import { dbVerdictCache } from "./qc-cache-store";
+import { cuesInFileTime, toNarrationIssue, type ColdOpenInfo } from "./qc-cold-open";
+export type { ColdOpenInfo };
+import { kaggleEngineDeps, withVerdictCache, type ReviewBatchFn } from "./qc-kaggle-review";
 import { redrawVisualMatchIssues } from "./redraw-issues";
 import type { Cue } from "../text";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
@@ -60,13 +63,9 @@ export type RunQcAndReviseDeps = {
    * này nên có thể đặt lại push_in/pan_right cho một phần trong nhóm cùng tranh. Kênh chuyện đời (không có
    * khoá nội dung tranh) hoặc bên gọi chưa cần chính sách này để nguyên mặc định (giữ `edl` như cũ). */
   lockStillArt: (edl: Edl) => Edl;
+  /** Chấm CẢ lô cửa sổ một lần (engine Kaggle: một kernel/video). Có thì thay `reviewWindow` từng cửa sổ; thiếu = chấm từng cửa sổ như cũ. */
+  reviewBatch?: ReviewBatchFn;
 };
-
-/** Đoạn mở đầu trailer (cold open, chỉ kênh lịch sử) đứng TRƯỚC narration trong `file` — trailer dựng lại từ
- * nhiều shot rút ngắn, KHÔNG giữ tỉ lệ thời gian của `shots`, nên mốc QC rơi trong đoạn này không suy được
- * đúng shot theo giây (phải gắn thẳng vào `shotIds`); mốc SAU đoạn này trừ `seconds` mới về đúng giây của
- * `shots` (xem `toNarrationIssue`). Không có cold open (chuyện đời) thì bỏ trống. */
-export type ColdOpenInfo = { seconds: number; shotIds: string[] };
 
 export type RunQcAndReviseInput = {
   videoId: number;
@@ -115,7 +114,7 @@ export type QcRevisionResult = {
   /** Xem `VideoQc.sampledWindows`. */
   sampledWindows?: [number, number][];
   /** Xem `VideoQc.aiUnavailable`. */
-  aiUnavailable?: "quota" | "infrastructure";
+  aiUnavailable?: "quota" | "kaggle" | "infrastructure";
   rounds: number;
   issues: QcIssue[];
   /** Lỗi QC MÁY của bản đang trả về (`file`) — rỗng khi QC máy đạt; dùng để ghép vào thông báo/Telegram như `historyQc` cũ. */
@@ -128,18 +127,6 @@ export type QcRevisionResult = {
 
 const DEFAULT_POLICY: PublishPolicy = "hybrid";
 
-/**
- * Lỗi QC ở giây CỦA `file` → lỗi ở hệ quy chiếu `shots` (giây narration) để `issuesToShots`/`patchEdl` dùng
- * đúng. Lỗi rơi trong cold open (`at < coldOpen.seconds`) không suy được shot theo giây (trailer rút ngắn,
- * không giữ tỉ lệ) → gắn thẳng `shotIds` vào các shot cold open dùng, giữ `at`/`until` nguyên (không dùng để
- * suy shot nữa khi đã có `shotIds`). Lỗi sau cold open → trừ `coldOpen.seconds`, về đúng giây narration.
- */
-function toNarrationIssue(issue: QcIssue, coldOpen: ColdOpenInfo | undefined): QcIssue {
-  if (!coldOpen || coldOpen.seconds <= 0) return issue;
-  if (issue.at < coldOpen.seconds) return { ...issue, at: 0, until: Math.max(0, issue.until - coldOpen.seconds), shotIds: issue.shotIds?.length ? issue.shotIds : coldOpen.shotIds };
-  return { ...issue, at: issue.at - coldOpen.seconds, until: issue.until - coldOpen.seconds };
-}
-
 /** Bản dựng tốt nhất đã thấy qua các vòng — để `runQcAndRevise` không bao giờ trả về bản tệ hơn bản đã có. */
 type BestRound = {
   editorialFloor?: number;
@@ -148,7 +135,7 @@ type BestRound = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
-  aiUnavailable?: "quota" | "infrastructure";
+  aiUnavailable?: "quota" | "kaggle" | "infrastructure";
   issues: QcIssue[];
   machinePass: boolean;
   machineProblems: MachineQcProblem[];
@@ -326,12 +313,6 @@ function assessEditorialWindows({ windows, verdicts, passScore }: EditorialRevie
   return { status: "passed" as const, editorialFloor };
 }
 
-/** Mốc `cues` (narration) quy về giây CỦA `file` (cộng cold open đứng trước) — để QC máy so đúng với mốc thật trên file đang đo. */
-function cuesInFileTime(cues: Cue[], coldOpen: ColdOpenInfo | undefined): Cue[] {
-  const offset = coldOpen?.seconds ?? 0;
-  return offset > 0 ? cues.map((cue) => ({ ...cue, start: cue.start + offset, end: cue.end + offset })) : cues;
-}
-
 /**
  * Một vòng QC (máy toàn bộ + AI theo cửa sổ) → chấm điểm → quyết định. Tách khỏi `runQcAndRevise` để hàm
  * chính không vượt ngưỡng độ dài; không đụng trạng thái vòng sửa (round/edl/file), chỉ đọc. Lỗi `machineQc`
@@ -341,7 +322,9 @@ async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const { reviewedWindows, verdicts, failures } = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
+  const { reviewedWindows, verdicts, failures } = o.deps.reviewBatch
+    ? await o.deps.reviewBatch({ windows: o.windows, file: o.file, context: reviewContext, cues: cuesInFileTime(o.cues, o.coldOpen) })
+    : await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
   const editorial = assessEditorialWindows({ windows: reviewedWindows, verdicts, passScore });
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
@@ -389,7 +372,7 @@ export async function reviewFinalExport(exportReview: FinalExportReview): Promis
     const windows = sampledQcWindows(exportReview.seconds);
     const checked = await qcRound({
       ...exportReview, policy: exportReview.policy ?? DEFAULT_POLICY, thresholds: exportReview.thresholds ?? await loadQcThresholds(),
-      windows, round: 0, deps: DEFAULT_DEPS,
+      windows, round: 0, deps: { ...DEFAULT_DEPS, ...kaggleEngineDeps(undefined) },
     });
     const decision = terminalDecisionOf(checked.decision);
     await recordQcOutcome(job, checked);
@@ -417,7 +400,7 @@ function terminalDecisionOf(candidate: QcDecision | undefined): QcDecision {
  * dựng lại) đều dừng vòng sửa NGAY, giữ bản tốt nhất đã có — không bao giờ ném lỗi làm mất video đã dựng.
  */
 export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevisionResult> { // clean-scan-allow: tên hàm do brief chốt verbatim (task-11-brief.md)
-  const deps: RunQcAndReviseDeps = { ...DEFAULT_DEPS, ...o.deps };
+  const deps: RunQcAndReviseDeps = { ...DEFAULT_DEPS, ...kaggleEngineDeps(o.deps), ...o.deps };
   const policy = o.policy ?? DEFAULT_POLICY;
   const recorder = o.recorder ?? new CrewRecorder();
   const ctx: CrewJobCtx = { videoId: o.videoId };
@@ -437,7 +420,8 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     let outcome: Awaited<ReturnType<typeof qcRound>>;
     try {
       qcJob = await recorder.start("qc", ctx, round + 1);
-      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: { ...deps, reviewWindow: cachedReviewer(deps.reviewWindow, dbVerdictCache, (window, context) => qcKeyForWindow({ videoId: o.videoId, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, mediaFilesOf: o.mediaFilesOf, audioFiles: o.audioFiles }, window, context)) } });
+      const windowKey = (window: QcWindow, context: string) => qcKeyForWindow({ videoId: o.videoId, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, mediaFilesOf: o.mediaFilesOf, audioFiles: o.audioFiles }, window, context);
+      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: withVerdictCache(deps, dbVerdictCache, windowKey) });
     } catch (e) {
       await qcJob?.fail(e);
       errorReason = e instanceof Error ? e.message : String(e);

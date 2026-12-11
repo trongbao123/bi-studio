@@ -4,6 +4,20 @@
 /** Giai đoạn "Gemini đọc và chấm video" trong `WindowStageError` (`revision.ts`). */
 export const GEMINI_STAGE = "Gemini đọc và chấm video";
 
+/** Giai đoạn "Kaggle VLM chấm video" (engine `QC_ENGINE=kaggle`) trong lý do cửa sổ bị skip. */
+export const KAGGLE_STAGE = "Kaggle VLM chấm video";
+
+/** Lý do engine Kaggle không chạy được — mọi lý do đều là hạ tầng (không phải nội dung bản dựng): video vào Chờ duyệt, không `held`. */
+export const KAGGLE_FAILURE_REASONS = {
+  queueTimeout: "hết hạn chờ GPU Kaggle",
+  gpuQuota: "hết quota GPU Kaggle",
+  runTimeout: "kernel Kaggle quá hạn chạy",
+  kernelFailed: "kernel Kaggle lỗi",
+  notConfigured: "chưa cấu hình Kaggle",
+} as const;
+
+const KAGGLE_REASON_SET: ReadonlySet<string> = new Set(Object.values(KAGGLE_FAILURE_REASONS));
+
 /** Một cửa sổ QC không chấm được và lý do (đã chuẩn hoá bởi `windowFailureReason`). */
 type WindowFailure = { from: number; to: number; reason: string };
 
@@ -28,14 +42,19 @@ function isInfrastructureFailure({ reason }: WindowFailure): boolean {
   const separatorAt = reason.indexOf(STAGE_SEPARATOR);
   if (separatorAt === -1) return INFRASTRUCTURE_FAILURE_REASONS.has(reason);
   const stage = reason.slice(0, separatorAt);
-  return stage === GEMINI_STAGE && INFRASTRUCTURE_FAILURE_REASONS.has(reason.slice(separatorAt + STAGE_SEPARATOR.length));
+  const cause = reason.slice(separatorAt + STAGE_SEPARATOR.length);
+  if (stage === KAGGLE_STAGE) return KAGGLE_REASON_SET.has(cause);
+  return stage === GEMINI_STAGE && INFRASTRUCTURE_FAILURE_REASONS.has(cause);
 }
 
 const QUOTA_REASON = "hết hạn mức QC";
 
-/** Loại thiếu QC AI do hạ tầng: "quota" khi MỌI cửa sổ bị skip vì hết hạn mức, "infrastructure" khi lẫn lý do hạ tầng khác, `undefined` nếu không phải thuần hạ tầng. */
-export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "infrastructure" | undefined {
+const isKaggleFailure = ({ reason }: WindowFailure) => reason.startsWith(`${KAGGLE_STAGE}${STAGE_SEPARATOR}`);
+
+/** Loại thiếu QC AI do hạ tầng: "kaggle" khi MỌI cửa sổ skip vì engine Kaggle, "quota" khi MỌI cửa sổ skip vì hết hạn mức, "infrastructure" khi lẫn lý do hạ tầng khác, `undefined` nếu không phải thuần hạ tầng. */
+export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "kaggle" | "infrastructure" | undefined {
   if (!onlyInfrastructureFailures(failures)) return undefined;
+  if (failures.every(isKaggleFailure)) return "kaggle";
   return failures.every(({ reason }) => reason === QUOTA_REASON || reason.endsWith(`${STAGE_SEPARATOR}${QUOTA_REASON}`)) ? "quota" : "infrastructure";
 }
 

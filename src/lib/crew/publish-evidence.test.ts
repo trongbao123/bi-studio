@@ -76,4 +76,20 @@ describe("publication evidence for the selected release asset", () => {
       for (const humanApproval of [false, true]) expect(passesPublicationReview({ ...request, qc, humanApproval })).toBe(false);
     });
   });
+
+  describe("AI chưa chấm vì Kaggle không chạy được (aiUnavailable: kaggle) — chủ kênh duyệt thay như quota", () => {
+    const kaggle: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0, aiUnavailable: "kaggle", rounds: 0 };
+
+    it("approval chỉ đăng được khi chủ kênh duyệt; sau duyệt giữ cờ vẫn đăng được; không tự đăng", () => {
+      expect(passesPublicationReview({ ...request, qc: kaggle, humanApproval: true })).toBe(true);
+      expect(passesPublicationReview({ ...request, qc: kaggle, humanApproval: false })).toBe(false);
+      expect(passesPublicationReview({ ...request, qc: kaggle })).toBe(false);
+      expect(passesPublicationReview({ ...request, qc: { ...kaggle, decision: "publish" } })).toBe(true);
+    });
+
+    it.each([{ machinePass: false }, { issues: [{ severity: "major" }] }, { decision: "held" }, { score: 70, aiCoverage: 0.5 }])("không nới luật khi %o", (patch) => {
+      const qc = { ...kaggle, ...patch } as VideoQc;
+      for (const humanApproval of [false, true]) expect(passesPublicationReview({ ...request, qc, humanApproval })).toBe(false);
+    });
+  });
 });

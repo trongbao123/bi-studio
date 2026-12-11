@@ -24,9 +24,8 @@ describe("ROSTER", () => {
     expect(roleById("video-artist").optional).toBe(true);
   });
 
-  it("film-editor, qc, critic có models[0]", () => {
+  it("film-editor, critic có models[0]", () => {
     expect(roleById("film-editor").models[0]).toBeDefined();
-    expect(roleById("qc").models[0]).toBeDefined();
     expect(roleById("critic").models[0]).toBeDefined();
   });
 
@@ -43,9 +42,8 @@ describe("ROSTER", () => {
     expect(roleById("critic").models[0].provider).toBe("codex-cli");
   });
 
-  it("qc: chỉ dùng Gemini CLI", () => {
-    const qc = roleById("qc");
-    expect(qc.models).toEqual([{ provider: "gemini-cli", model: "" }]);
+  it("qc: không có route Gemini/AI văn bản — QC AI chạy bằng engine Kaggle", () => {
+    expect(roleById("qc").models).toEqual([]);
   });
 
   it("video-artist không dùng Grok (tốn credit, chủ kênh cấm)", () => {
