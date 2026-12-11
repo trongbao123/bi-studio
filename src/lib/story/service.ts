@@ -17,6 +17,7 @@ import {
   type OpeningCheck,
   type Prompt,
 } from "./editor";
+import { lifeOutlineDirectionIssues } from "./life-rotation";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
 import { currentLifeBible } from "./life-bible";
@@ -82,6 +83,7 @@ export async function planChapters(seriesId: number, count: number): Promise<num
     task: "story",
   });
 
+  if (isLifeStory(s)) for (const issue of lifeOutlineDirectionIssues(drafts, previous.map((c) => c.outline))) console.warn(`⚠ Dàn ý lệch định hướng: ${issue}`);
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
   // Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" trước khi lưu (chủ kênh: "cái gì nhạy cảm quá thì né").
   const kept = isHistoryStory(s) ? drafts.filter((d) => !isSensitiveTopic(`${d.title}\n${d.outline}`) && wikiTitleOf(d.outline) != null) : drafts;

@@ -1,15 +1,20 @@
-import { lifeArchitectJobOutputSchema, lifeBibleText, lifeStoryBibleSchema } from "@/lib/story/life-bible";
-import { clampAxisScore, LIFE_DOCTOR_RUBRIC, lifeDoctorSchema } from "@/lib/story/life-doctor";
+import { z } from "zod";
+import { lifeArchitectJobOutputSchema, lifeBibleText, storedLifeBibleSchema } from "@/lib/story/life-bible";
+import { clampAxisScore, lifeDoctorRubricFor } from "@/lib/story/life-doctor";
 
-/** Phần Script Doctor của `crew_jobs.output` mà Studio hiển thị (job Critic cũ không có các khoá này). */
-const doctorSheetSchema = lifeDoctorSchema.pick({ breakdown: true, reasons: true, bibleConflicts: true });
+/** Phần Script Doctor của `crew_jobs.output` mà Studio hiển thị: điểm 7 trục hoặc 8 trục cũ (job Critic cũ không có các khoá này). */
+const doctorSheetSchema = z.object({
+  breakdown: z.record(z.string(), z.number()),
+  reasons: z.array(z.string()),
+  bibleConflicts: z.array(z.string()).default([]),
+});
 
 /** Kết quả Story Architect trên Studio: 5 hướng kèm điểm tự chấm (đánh dấu hướng được chọn) và toàn văn hồ sơ truyện. */
 export function StoryArchitectOutput({ output }: { output: unknown }) {
   const parsed = lifeArchitectJobOutputSchema.safeParse(output);
   if (!parsed.success) return null;
   const { pickedIndex, directions, bible } = parsed.data;
-  const storyBible = lifeStoryBibleSchema.safeParse(bible);
+  const storyBible = storedLifeBibleSchema.safeParse(bible);
   return (
     <div className="space-y-3 text-sm">
       <ol className="space-y-2">
@@ -22,7 +27,14 @@ export function StoryArchitectOutput({ output }: { output: unknown }) {
               {Object.entries(direction.scores).map(([axis, value]) => `${axis} ${value}`).join(" · ")}
               {direction.tropeHits.length > 0 && <span className="ml-2 text-red-400">mô-típ cấm: {direction.tropeHits.join(", ")}</span>}
             </p>
+            {direction.title && <p className="font-medium">{direction.title}</p>}
             <p className="break-words">{direction.logline}</p>
+            {direction.details && (
+              <details>
+                <summary className="cursor-pointer text-xs">Chi tiết 11 mục</summary>
+                <ul className="list-disc space-y-1 pl-5">{direction.details.map((line, i) => <li key={i} className="break-words">{line}</li>)}</ul>
+              </details>
+            )}
           </li>
         ))}
       </ol>
@@ -43,11 +55,13 @@ export function DoctorScoreSheet({ output }: { output: unknown }) {
   const parsed = doctorSheetSchema.safeParse(output);
   if (!parsed.success) return null;
   const { breakdown, reasons, bibleConflicts } = parsed.data;
+  const rubric = lifeDoctorRubricFor(breakdown);
+  if (!rubric) return null;
   return (
     <div className="space-y-2 text-sm">
       <ul className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
-        {LIFE_DOCTOR_RUBRIC.map((axis) => (
-          <li key={axis.id} title={axis.criterion}>
+        {rubric.map((axis) => (
+          <li key={axis.id} title={"criterion" in axis ? String(axis.criterion) : undefined}>
             {axis.id} <strong>{clampAxisScore(breakdown[axis.id], axis.max)}</strong>/{axis.max}
           </li>
         ))}

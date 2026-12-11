@@ -120,7 +120,7 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
     expect(p).not.toContain("Đồ vật / bí mật trung tâm");
     expect(p).not.toContain("1 tiếng 30");
     expect(p).toContain("Người gây xung đột:");
-    expect(p).toContain("không quá 1/3 số truyện");
+    expect(p).toMatch(/không quá 1\/3 truyện/);
     expect(p).toContain("~1 tiếng (~11.000 từ)");
   });
 

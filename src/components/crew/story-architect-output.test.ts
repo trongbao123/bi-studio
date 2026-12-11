@@ -51,4 +51,17 @@ describe("DoctorScoreSheet", () => {
     const over = renderToStaticMarkup(createElement(DoctorScoreSheet, { output: { breakdown: { ...breakdown, plot: 25 }, reasons: [], bibleConflicts: [] } }));
     expect(over).toContain("<strong>20</strong>/20");
   });
+
+  it("điểm thang 7 trục mới: vẽ đủ 7 trục kèm tên trục mới", () => {
+    const breakdown = { plot: 15, escalation: 16, causality: 12, agency: 11, originality: 6, retention: 8, climax: 7 };
+    const html = renderToStaticMarkup(createElement(DoctorScoreSheet, { output: { breakdown, reasons: ["[critical] toàn truyện — kết bằng bài giảng → kết bằng hành động"], bibleConflicts: [] } }));
+    expect(html).toContain("escalation <strong>16</strong>/20");
+    expect(html).toContain("climax <strong>7</strong>/10");
+    expect(html.match(/<li/g)).toHaveLength(8);
+    expect(html).toContain("kết bằng bài giảng");
+  });
+
+  it("khoá không khớp thang nào → không vẽ, không crash", () => {
+    expect(renderToStaticMarkup(createElement(DoctorScoreSheet, { output: { breakdown: { plot: 3 }, reasons: [] } }))).toBe("");
+  });
 });

@@ -118,7 +118,7 @@ function doctorVerdict(total: number, issues: { para: number; kind: string; note
     breakdown[axis.id] = Math.min(axis.max, remaining);
     remaining -= breakdown[axis.id];
   }
-  return { breakdown, reasons: [`tổng ${total}`], bibleConflicts: [], issues };
+  return { breakdown, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
 }
 
 describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản chuyện đời chạy ở lượt finish (AC-7, AC-8)", () => {
@@ -198,7 +198,7 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
 
     const roles = jobs.map((j) => j.role);
     expect(roles).toEqual(["critic", "script-editor", "critic", "script-editor"]);
-    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 78, output: expect.objectContaining({ breakdown: expect.any(Object), reasons: ["tổng 78"] }) }));
+    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 78, output: expect.objectContaining({ breakdown: expect.any(Object), reasons: ["[major] toàn truyện — tổng 78 → sửa"] }) }));
     expect(jobs[2].done).toHaveBeenCalledWith(expect.objectContaining({ score: 85 }));
   });
 

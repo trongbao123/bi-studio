@@ -25,10 +25,19 @@ const OUTLINE = "Người kể: tôi — người con dâu\nĐồ vật / bí m�
 
 function direction(over: Partial<LifeStoryDirection> = {}): LifeStoryDirection {
   return {
-    logline: "Bà mẹ chồng rời đi mang theo khoản nợ của chồng con dâu.",
-    centralSecret: "Cuốn sổ ghi khoản nợ bà gánh thay con.",
-    turningPoint: "Con dâu tìm thấy cuốn sổ ở nhà trọ của bà.",
-    ending: "Con dâu đón bà về, trả nợ cùng bà.",
+    title: "Bà Mẹ Chồng Dám Đòi Lại Căn Nhà",
+    logline: "Bà mẹ chồng bị con dâu đuổi, bà thuê luật sư đòi lại phần nhà đứng tên mình.",
+    conflictAgent: "Con dâu Lan cắt điện nước, ép bà dọn đi để bán nhà.",
+    motives: "Lan cần tiền trả nợ làm ăn; bà cần giữ nơi ở và phẩm giá.",
+    protagonistGoal: "Giữ lại căn nhà và được con trai đứng về phía mình.",
+    confrontations: ["Bữa cơm bị cắt phần", "Lan khoá cổng", "Bà báo tổ dân phố", "Họp gia đình"],
+    protagonistAction: "Bà ghi âm lời Lan và nộp cho tổ hoà giải.",
+    climax: "Họp gia đình: bà đưa bản ghi âm, Lan mất sự ủng hộ của chồng.",
+    consequences: "Lan phải xin lỗi và trả tiền thuê phần nhà đã chiếm.",
+    ending: "Bà ở lại nhà, bữa cơm lặng lẽ cuối truyện.",
+    difference: "Không dùng di vật, xung đột xoay quanh bằng chứng và tổ hoà giải.",
+    climaxMechanism: "mat-ung-ho",
+    contentGroup: "me-chong-nang-dau",
     tropes: [],
     scores: { logic: 7, depth: 7, emotion: 7, surprise: 7 },
     ...over,
@@ -66,6 +75,9 @@ function validDraft(): LifeStoryBibleDraft {
       { twist: "Người cho vay đã mất", setupAct: 3, revealAct: 5 },
     ],
     acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: `mục tiêu hồi ${act}`, events: [`sự việc hồi ${act}`] })),
+    conflict: { agent: "Lan, con dâu", action: "cắt điện nước", motive: "sợ nợ", benefit: "bán nhà", weakness: "phụ thuộc chồng", consequence: "bà mất chỗ ở", response: "bà ghi âm và đi hoà giải" },
+    climaxMechanism: "mat-ung-ho",
+    contentGroup: "me-chong-nang-dau",
   };
 }
 
@@ -137,9 +149,11 @@ describe("lifeStoryBibleSchema — ràng buộc refine (AC-3)", () => {
   });
 });
 
+const FIVE_MECHANISMS = ["phan-khang", "tu-thua", "tu-bo-loi-ich", "vi-the-moi", "mat-ung-ho"];
+
 describe("lifeDirectionsSchema", () => {
   it("đúng 5 hướng, điểm 1–10 → OK; 4 hướng hoặc điểm 11 → lỗi", () => {
-    const five = Array.from({ length: 5 }, () => direction());
+    const five = FIVE_MECHANISMS.map((climaxMechanism) => direction({ climaxMechanism }));
     expect(lifeDirectionsSchema.safeParse({ directions: five }).success).toBe(true);
     expect(lifeDirectionsSchema.safeParse({ directions: five.slice(0, 4) }).success).toBe(false);
     expect(lifeDirectionsSchema.safeParse({ directions: [scoredLifeDirection(11, 7, 7, 7), ...five.slice(1)] }).success).toBe(false);
@@ -247,13 +261,14 @@ describe("prompt Architect (AC-13)", () => {
   it("lượt 1 (5 hướng): có kiểu kết, khung hồi, người kể, đồ vật đã dùng, mô-típ cấm, ràng buộc 5 hướng", () => {
     const { prompt } = lifeDirectionsPrompt(input);
     expectCommonContext(prompt);
-    expect(prompt).toMatch(/5 hướng/);
+    expect(prompt).toMatch(/5 phương án/);
   });
 
   it("lượt 2 (bible): ngoài ngữ cảnh chung còn có hướng đã chọn và ràng buộc refine 5 hồi, 3 bước ngoặt, setup < reveal", () => {
     const { prompt } = lifeBiblePrompt({ ...input, direction: direction({ logline: "LOGLINE-ĐÃ-CHỌN" }) });
     expectCommonContext(prompt);
     expect(prompt).toContain("LOGLINE-ĐÃ-CHỌN");
+    expect(prompt).toContain("conflict đủ 7 trường");
     expect(prompt).toMatch(/đúng 5 hồi/);
     expect(prompt).toMatch(/ít nhất 3 bước ngoặt/);
     expect(prompt).toMatch(/setupAct.*nhỏ hơn.*revealAct/);

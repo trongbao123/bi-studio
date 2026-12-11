@@ -1,22 +1,33 @@
-// Hồ sơ truyện (Story Bible) của chuyện đời — phần THUẦN của Story Architect: schema zod, prompt 2 lượt, chọn hướng cốt truyện
-// và dựng chữ hồ sơ cho Writer/Script Doctor. Gọi AI + ghi DB nằm ở life-architect.ts.
+// Hồ sơ truyện (Story Bible) của chuyện đời — phần THUẦN của Story Architect lượt 2: schema zod, prompt, dựng chữ hồ sơ cho
+// Writer/Script Doctor. Lượt 1 (5 phương án + chọn) ở life-plot-options.ts; gọi AI + ghi DB ở life-architect.ts.
 // Zod ở đây KHÔNG dùng .transform (z.toJSONSchema trong ai/cli.ts ném lỗi); refine chỉ chạy sau khi parse nên
 // mọi ràng buộc refine đều được nhắc lại trong prompt.
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Chapter } from "@/db/schema";
 import type { Prompt } from "./editor";
-import { LIFE_ACTS, lifeEnding } from "./life";
-import { bannedPhraseHits, lifeAvoidBlock, LIFE_OVERUSED_OBJECTS, type LifeAvoid } from "./life-anti-template";
+import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS } from "./life-direction";
+import {
+  architectContext,
+  ARCHITECT_SYSTEM,
+  lifeDirectionsPrompt,
+  lifeDirectionsSchema,
+  lifeDirectionSchema,
+  lifeDirectionTropeHits,
+  LIFE_FORBIDDEN_TROPES,
+  pickLifeDirection,
+  type LifeArchitectInput,
+  type LifeStoryDirection,
+  type PickedLifeDirection,
+} from "./life-plot-options";
 
-/** Trần ký tự của hồ sơ khi đưa vào prompt (~2.000 token) — hồ sơ là dữ kiện, không được làm prompt Writer phình. */
-// 12.000 ký tự (~3k token): chạy thật 11/12/2026 hồ sơ Opus chạm trần 8.000 và mất mục "sự thật cố định"/quan hệ ở cuối.
+export { lifeDirectionsPrompt, lifeDirectionsSchema, lifeDirectionSchema, lifeDirectionTropeHits, LIFE_FORBIDDEN_TROPES, pickLifeDirection };
+export type { LifeArchitectInput, LifeStoryDirection, PickedLifeDirection };
+
+/** Trần ký tự của hồ sơ khi đưa vào prompt (~3.000 token) — hồ sơ là dữ kiện, không được làm prompt Writer phình. */
 export const LIFE_BIBLE_TEXT_MAX_CHARS = 12000;
 
 const ACT_COUNT = LIFE_ACTS.length;
-const DIRECTION_COUNT = 5;
-const SCORE_MIN = 1;
-const SCORE_MAX = 10;
 const MIN_CHARACTERS = 2;
 const MAX_CHARACTERS = 8;
 const MIN_TWISTS = 3;
@@ -27,42 +38,11 @@ const ELLIPSIS = "…";
 const NAME_MAX_CHARS = 60;
 const PHRASE_MAX_CHARS = 200;
 const SENTENCE_MAX_CHARS = 300;
-const PARAGRAPH_MAX_CHARS = 500;
-
-/** Mô-típ chuyện đời đã quá quen: Architect tự khai hướng nào dính, `pickLifeDirection` loại hướng dính (trừ khi cả 5 đều dính). */
-export const LIFE_FORBIDDEN_TROPES = [
-  { id: "benh-nan-giau-con", label: "bệnh nan y giấu con cái đến phút chót", cues: ["ung thư giai đoạn cuối", "bệnh nan y", "giấu bệnh"] },
-  { id: "thu-long-gia-ngheo", label: "giả nghèo / giả bệnh để thử lòng con cái", cues: ["giả nghèo", "giả bệnh", "thử lòng"] },
-  { id: "mat-tri-nho", label: "mất trí nhớ rồi nhớ lại", cues: ["mất trí nhớ"] },
-  { id: "tom-bi-trao-con", label: "con bị tráo / bế nhầm từ bệnh viện", cues: ["bị tráo", "bế nhầm"] },
-  { id: "dai-gia-an-danh", label: "người nghèo hoá ra là đại gia / chủ tịch ẩn danh", cues: ["đại gia ẩn danh", "chủ tịch ẩn danh", "hoá ra là chủ", "hóa ra là chủ"] },
-  { id: "do-vat-hop-cu", label: "hộp thiếc / hộp bánh quy chứa bí mật", cues: LIFE_OVERUSED_OBJECTS },
-  { id: "bi-mat-sau-tang", label: "bí mật hé lộ qua di vật / lá thư / sổ tiết kiệm sau khi người thân chết hoặc bệnh", cues: ["di vật", "lá thư để lại", "thư để lại", "sổ tiết kiệm", "sau đám tang", "sau khi mất"] },
-  { id: "hy-sinh-am-tham", label: "người thân hy sinh âm thầm, đến cuối con cái mới biết", cues: ["hy sinh âm thầm", "âm thầm hy sinh", "âm thầm giúp đỡ"] },
-] as const;
 
 const requiredText = (max: number) => z.string().min(1).max(max);
 const actNumber = z.number().int().min(1).max(ACT_COUNT);
-const score = z.number().int().min(SCORE_MIN).max(SCORE_MAX);
-
-/** Một trong 5 hướng cốt truyện cho cùng tiêu đề, kèm điểm tự chấm 4 trục (1–10) và mô-típ cấm tự khai. */
-export const lifeDirectionSchema = z.object({
-  logline: requiredText(PARAGRAPH_MAX_CHARS).describe("Cốt truyện 2–3 câu"),
-  centralSecret: requiredText(SENTENCE_MAX_CHARS).describe("Trục xung đột: người gây hại và điều họ làm (hoặc bí mật / sự thật bị giấu nếu truyện thuộc họ bí mật)"),
-  turningPoint: requiredText(SENTENCE_MAX_CHARS).describe("Bước ngoặt chính làm cán cân đảo chiều"),
-  ending: requiredText(SENTENCE_MAX_CHARS).describe("Cách kết (theo KIỂU KẾT được giao)"),
-  tropes: z.array(z.string().max(NAME_MAX_CHARS)).max(LIST_HARD_CAP).describe("id các mô-típ cấm mà hướng này dính; mảng rỗng nếu không dính"),
-  scores: z.object({
-    logic: score.describe("Mọi biến cố có lý do, không trùng hợp vô cớ"),
-    depth: score.describe("Chiều sâu nhân vật và động cơ"),
-    emotion: score.describe("Cảm xúc người nghe nhận được"),
-    surprise: score.describe("Bất ngờ nhưng hợp lý"),
-  }),
-});
-export type LifeStoryDirection = z.infer<typeof lifeDirectionSchema>;
-
-/** Lượt 1 của Architect: đúng 5 hướng. */
-export const lifeDirectionsSchema = z.object({ directions: z.array(lifeDirectionSchema).length(DIRECTION_COUNT) });
+const mechanismIds = LIFE_CLIMAX_MECHANISMS.map((m) => m.id) as [string, ...string[]];
+const groupIds = LIFE_CONTENT_GROUPS.map((g) => g.id) as [string, ...string[]];
 
 const characterSchema = z.object({
   name: requiredText(NAME_MAX_CHARS),
@@ -109,14 +89,33 @@ export function lifeBibleViolations(bible: LifeBibleBody): string[] {
   return violations;
 }
 
-/** Lượt 2 của Architect: hồ sơ truyện theo hướng đã chọn (chưa có `sourceKey` — code gắn khi lưu). */
-export const lifeStoryBibleSchema = bibleBodySchema.superRefine((bible, ctx) => {
+const conflictSchema = z.object({
+  agent: requiredText(SENTENCE_MAX_CHARS).describe("Người gây xung đột: ai, quan hệ gì với nhân vật chính"),
+  action: requiredText(SENTENCE_MAX_CHARS).describe("Hành động gây xung đột"),
+  motive: requiredText(SENTENCE_MAX_CHARS).describe("Động cơ"),
+  benefit: requiredText(SENTENCE_MAX_CHARS).describe("Lợi ích: họ muốn đạt gì"),
+  weakness: requiredText(SENTENCE_MAX_CHARS).describe("Điểm yếu: điều khiến họ có thể thất bại"),
+  consequence: requiredText(SENTENCE_MAX_CHARS).describe("Hậu quả ảnh hưởng tới nhân vật chính"),
+  response: requiredText(SENTENCE_MAX_CHARS).describe("Phản ứng: nhân vật chính làm gì để đổi tình thế"),
+});
+
+const directionFieldsSchema = z.object({
+  conflict: conflictSchema,
+  climaxMechanism: z.enum(mechanismIds).describe("Cơ chế cao trào"),
+  contentGroup: z.enum(groupIds).describe("Nhóm nội dung"),
+});
+
+/** Lượt 2 của Architect: hồ sơ truyện theo hướng đã chọn (chưa có `sourceKey` — code gắn khi lưu), đủ người gây xung đột, cơ chế cao trào, nhóm nội dung. */
+export const lifeStoryBibleSchema = bibleBodySchema.extend(directionFieldsSchema.shape).superRefine((bible, ctx) => {
   for (const message of lifeBibleViolations(bible)) ctx.addIssue({ code: "custom", message });
 });
 export type LifeStoryBibleDraft = z.infer<typeof lifeStoryBibleSchema>;
 
+/** Hồ sơ đọc lại từ DB: hồ sơ lưu trước định hướng mới không có `conflict`/`climaxMechanism`/`contentGroup` nên các khoá này tuỳ chọn. */
+export const storedLifeBibleSchema = bibleBodySchema.extend(directionFieldsSchema.partial().shape);
+
 /** Hồ sơ đã lưu ở `chapters.story_bible`: `sourceKey` gắn với tiêu đề + dàn ý lúc dựng (xem `lifeBibleSourceKey`). */
-export type LifeStoryBible = LifeStoryBibleDraft & { sourceKey: string };
+export type LifeStoryBible = z.infer<typeof storedLifeBibleSchema> & { sourceKey: string };
 
 /** Khoá nhận biết hồ sơ được dựng từ đúng tiêu đề + dàn ý nào (NFC, bỏ khoảng trắng đầu/cuối). */
 export function lifeBibleSourceKey(title: string, outline: string): string {
@@ -133,96 +132,62 @@ export function currentLifeBible(chapter: Pick<Chapter, "title" | "outline" | "s
   return bible.sourceKey === lifeBibleSourceKey(chapter.title, chapter.outline) ? bible : null;
 }
 
-/** Id các mô-típ cấm mà hướng này dính: tự khai trong `tropes` hoặc nội dung chứa từ khoá của mô-típ. */
-export function lifeDirectionTropeHits(direction: LifeStoryDirection): string[] {
-  const text = [direction.logline, direction.centralSecret, direction.turningPoint, direction.ending].join("\n");
-  return LIFE_FORBIDDEN_TROPES.filter((trope) => direction.tropes.includes(trope.id) || bannedPhraseHits(text, trope.cues).length > 0).map((trope) => trope.id);
-}
-
-const directionTotal = ({ scores }: LifeStoryDirection) => scores.logic + scores.depth + scores.emotion + scores.surprise;
-
-/** Hướng được chọn: vị trí trong danh sách gốc, chính hướng đó và tổng 4 trục. */
-export type PickedLifeDirection = { index: number; direction: LifeStoryDirection; total: number };
-
-/**
- * Chọn hướng cốt truyện tốt nhất TỔNG THỂ (không phải sốc nhất): bỏ hướng dính mô-típ cấm (trừ khi cả danh sách đều dính),
- * rồi lấy tổng 4 trục cao nhất; hoà thì logic cao hơn, rồi chiều sâu cao hơn, rồi số thứ tự nhỏ hơn. Thuần và tất định.
- */
-export function pickLifeDirection(directions: readonly LifeStoryDirection[]): PickedLifeDirection {
-  if (!directions.length) throw new Error("Không có hướng cốt truyện nào để chọn.");
-  const candidates = directions.map((direction, index) => ({ direction, index, total: directionTotal(direction), isClean: lifeDirectionTropeHits(direction).length === 0 }));
-  const cleanCandidates = candidates.filter((c) => c.isClean);
-  const pool = cleanCandidates.length ? cleanCandidates : candidates;
-  const best = pool.reduce((leader, c) => (outranks(c, leader) ? c : leader));
-  return { index: best.index, direction: best.direction, total: best.total };
-}
-
 /** Đầu vào `lifeArchitectJobOutput`: 5 hướng, hướng code đã chọn và hồ sơ dựng theo hướng đó. */
 export type LifeArchitectJobInput = { directions: readonly LifeStoryDirection[]; picked: PickedLifeDirection; bible: LifeStoryBible };
 
-/** Dữ liệu Studio đọc lại từ `crew_jobs.output` của vai story-architect — schema lỏng vì job cũ có thể thiếu `bible`. */
+/** Dữ liệu Studio đọc lại từ `crew_jobs.output` của vai story-architect — schema lỏng vì job cũ thiếu `bible`, `title`, `details`. */
 export const lifeArchitectJobOutputSchema = z.object({
   pickedIndex: z.number(),
-  directions: z.array(z.object({ index: z.number(), logline: z.string(), scores: z.record(z.string(), z.number()), tropeHits: z.array(z.string()) })),
+  directions: z.array(
+    z.object({
+      index: z.number(),
+      logline: z.string(),
+      scores: z.record(z.string(), z.number()),
+      tropeHits: z.array(z.string()),
+      title: z.string().optional(),
+      details: z.array(z.string()).optional(),
+    }),
+  ),
   bible: z.unknown().optional(),
 });
 export type LifeArchitectJobOutput = z.infer<typeof lifeArchitectJobOutputSchema>;
+
+const DIRECTION_DETAIL_LABELS: readonly (readonly [keyof LifeStoryDirection, string])[] = [
+  ["conflictAgent", "Người gây xung đột"],
+  ["motives", "Động cơ"],
+  ["protagonistGoal", "Mục tiêu nhân vật chính"],
+  ["protagonistAction", "Hành động tạo bước ngoặt"],
+  ["climax", "Cao trào"],
+  ["consequences", "Hệ quả"],
+  ["ending", "Kết và giải toả"],
+  ["difference", "Khác truyện đã có"],
+];
+
+/** Các mục 3–11 của một phương án thành dòng "nhãn: nội dung" (kèm chuỗi đối đầu) để Studio hiển thị. */
+function directionDetails(direction: LifeStoryDirection): string[] {
+  const lines = DIRECTION_DETAIL_LABELS.map(([key, label]) => `${label}: ${String(direction[key])}`);
+  lines.splice(4, 0, ...direction.confrontations.map((c, i) => `Đối đầu ${i + 1}: ${c}`));
+  return lines;
+}
 
 /** Gói kết quả Architect để ghi `crew_jobs.output`: chủ kênh xem trên Studio vì sao hướng này thắng và toàn văn hồ sơ. */
 export function lifeArchitectJobOutput({ directions, picked, bible }: LifeArchitectJobInput): LifeArchitectJobOutput {
   return {
     pickedIndex: picked.index,
-    directions: directions.map((direction, index) => ({ index, logline: direction.logline, scores: direction.scores, tropeHits: lifeDirectionTropeHits(direction) })),
+    directions: directions.map((direction, index) => ({
+      index,
+      title: direction.title,
+      logline: direction.logline,
+      scores: direction.scores,
+      tropeHits: lifeDirectionTropeHits(direction),
+      details: directionDetails(direction),
+    })),
     bible,
   };
 }
 
-type RankedDirection = { direction: LifeStoryDirection; total: number };
-
-function outranks(a: RankedDirection, b: RankedDirection): boolean {
-  if (a.total !== b.total) return a.total > b.total;
-  if (a.direction.scores.logic !== b.direction.scores.logic) return a.direction.scores.logic > b.direction.scores.logic;
-  return a.direction.scores.depth > b.direction.scores.depth;
-}
-
-/** Đầu vào prompt Architect: tiêu đề + dàn ý chủ kênh đã chốt, số truyện (chọn kiểu kết) và đồ vật/câu mở đã dùng gần đây. */
-export type LifeArchitectInput = { title: string; outline: string; number: number; avoid?: LifeAvoid };
-
 /** Hướng đã chọn ở lượt 1, đầu vào lượt 2. */
 export type LifeBiblePromptInput = LifeArchitectInput & { direction: LifeStoryDirection };
-
-const ARCHITECT_SYSTEM =
-  "Bạn là Story Architect của kênh truyện audio chuyện đời tiếng Việt: dựng khung cốt truyện chặt chẽ (động cơ, bí mật, manh mối, bước ngoặt cài trước) cho người viết. Bạn không viết lời kể. Truyện hoàn toàn hư cấu, bối cảnh Việt Nam hiện nay.";
-
-const NARRATOR_LINE = /^.*Người kể\s*:.*$/m;
-
-function architectContext(o: LifeArchitectInput): string {
-  const narrator = o.outline.match(NARRATOR_LINE)?.[0].trim();
-  const tropes = LIFE_FORBIDDEN_TROPES.map((t) => `- ${t.id}: ${t.label}`).join("\n");
-  return [
-    `Truyện: "${o.title}"`,
-    `Dàn ý chủ kênh đã chốt:\n${o.outline}`,
-    `KIỂU KẾT của truyện này: ${lifeEnding(o.number)}`,
-    narrator ? `NGƯỜI KỂ (chốt ở dàn ý, giữ nguyên cả truyện): ${narrator}` : "",
-    `Khung 5 hồi (chỉ là khung nhịp, nội dung đi theo cốt truyện riêng):\n${LIFE_ACTS.map((act) => `- ${act}`).join("\n")}`,
-    lifeAvoidBlock(o.avoid),
-    `MÔ-TÍP CẤM (người xem đã quá quen, chê rập khuôn):\n${tropes}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-/** Prompt lượt 1: nghĩ 5 hướng cốt truyện khác nhau cho cùng tiêu đề và tự chấm 4 trục. */
-export function lifeDirectionsPrompt(o: LifeArchitectInput): Prompt {
-  return {
-    system: ARCHITECT_SYSTEM,
-    prompt: `${architectContext(o)}
-
-Nghĩ ĐÚNG 5 hướng cốt truyện KHÁC NHAU cho tiêu đề trên (cùng bám dàn ý chủ kênh nhưng khác người gây xung đột, các lần đối đầu, bước ngoặt và cách kết). Mỗi hướng xoay quanh MỘT người gây xung đột và các lần đối đầu leo thang có sự việc mới; nhân vật chính hành động/quyết định, không chỉ khám phá bí mật. Không quá 1 trong 5 hướng dùng kiểu bí mật hé lộ qua đồ vật/di vật/lá thư sau khi người thân chết hoặc bệnh. Mỗi hướng ghi: logline, trục xung đột (centralSecret), bước ngoặt chính, cách kết.
-Tự chấm mỗi hướng 4 trục, điểm nguyên ${SCORE_MIN}–${SCORE_MAX}: logic (mọi biến cố có lý do, không trùng hợp vô cớ), depth (chiều sâu nhân vật và động cơ), emotion (cảm xúc người nghe nhận được), surprise (bất ngờ nhưng hợp lý). Chấm thật, không cho điểm tối đa mọi trục; hướng tốt là hướng chặt chẽ và thấm, không phải hướng sốc nhất.
-Mảng tropes của mỗi hướng: ghi id các MÔ-TÍP CẤM mà hướng đó dính (mảng rỗng nếu không dính).`,
-  };
-}
 
 /** Prompt lượt 2: dựng hồ sơ truyện đầy đủ theo hướng đã chọn, nhắc lại mọi ràng buộc mà refine sẽ kiểm. */
 export function lifeBiblePrompt(o: LifeBiblePromptInput): Prompt {
@@ -232,13 +197,21 @@ export function lifeBiblePrompt(o: LifeBiblePromptInput): Prompt {
     prompt: `${architectContext(o)}
 
 HƯỚNG ĐÃ CHỌN:
-- Cốt truyện: ${direction.logline}
-- Trục xung đột / bí mật trung tâm: ${direction.centralSecret}
-- Bước ngoặt chính: ${direction.turningPoint}
-- Cách kết: ${direction.ending}
+- Tiêu đề dự kiến: ${direction.title}
+- Tiền đề: ${direction.logline}
+- Người gây xung đột và hành động: ${direction.conflictAgent}
+- Động cơ các bên: ${direction.motives}
+- Mục tiêu nhân vật chính: ${direction.protagonistGoal}
+- Các lần đối đầu: ${direction.confrontations.join(" → ")}
+- Hành động tạo bước ngoặt của nhân vật chính: ${direction.protagonistAction}
+- Cao trào (cơ chế ${direction.climaxMechanism}): ${direction.climax}
+- Hệ quả: ${direction.consequences}
+- Kết và giải toả: ${direction.ending}
+- Nhóm nội dung: ${direction.contentGroup}
 
-Dựng hồ sơ truyện (Story Bible) theo hướng này: nhân vật, quan hệ, dòng thời gian, sự thật cố định, ai biết gì, bí mật, manh mối kèm hồi gieo và hồi lộ, bước ngoặt cài trước, dàn ý 5 hồi. Ràng buộc (máy kiểm, sai sẽ bị hỏi lại):
+Dựng hồ sơ truyện (Story Bible) theo hướng này: người gây xung đột (conflict: ${LIFE_CONFLICT_FIELDS.map((f) => f.label).join(", ")}), cơ chế cao trào, nhóm nội dung, nhân vật, quan hệ, dòng thời gian, sự thật cố định, ai biết gì, bí mật, manh mối kèm hồi gieo và hồi lộ, bước ngoặt cài trước, dàn ý 5 hồi (đúng tỷ lệ độ dài của khung 5 hồi; bước ngoặt lớn nhất nằm ở HỒI 4 và do chính nhân vật chính hành động). Ràng buộc (máy kiểm, sai sẽ bị hỏi lại):
 - đúng ${ACT_COUNT} hồi trong acts (act 1 tới ${ACT_COUNT}), khớp khung 5 hồi ở trên;
+- conflict đủ 7 trường; climaxMechanism và contentGroup là id hợp lệ (lấy từ hướng đã chọn);
 - ${MIN_CHARACTERS}–${MAX_CHARACTERS} nhân vật, mỗi người đủ muốn / cần / sợ / điểm yếu (flaw, không để trống) / quá khứ / điều giấu / giới hạn đạo đức / lựa chọn khó;
 - ít nhất ${MIN_TWISTS} bước ngoặt (twists), mỗi cái có setupAct nhỏ hơn revealAct (gieo trước khi lộ ít nhất một hồi);
 - mỗi manh mối có plantAct nhỏ hơn hoặc bằng revealAct;
@@ -247,10 +220,24 @@ Hồ sơ là dữ kiện cho người viết, không viết lời kể.`,
   };
 }
 
+const labelOf = (items: readonly { id: string; label: string }[], id: string | undefined) => items.find((item) => item.id === id)?.label;
+
+function conflictSections(bible: LifeStoryBible): string[] {
+  if (!bible.conflict) return [];
+  const conflict = bible.conflict;
+  const lines = LIFE_CONFLICT_FIELDS.map((f) => `- ${f.label}: ${conflict[f.id]}`);
+  const climax = labelOf(LIFE_CLIMAX_MECHANISMS, bible.climaxMechanism);
+  const group = labelOf(LIFE_CONTENT_GROUPS, bible.contentGroup);
+  if (climax) lines.push(`- Cơ chế cao trào: ${climax}`);
+  if (group) lines.push(`- Nhóm nội dung: ${group}`);
+  return [`Người gây xung đột và cao trào:\n${lines.join("\n")}`];
+}
+
 function bibleSections(bible: LifeStoryBible): string[] {
   const characterLine = (c: LifeStoryBible["characters"][number]) =>
     `- ${c.name} (${c.role}): muốn ${c.want}; cần ${c.need}; sợ ${c.fear}; điểm yếu ${c.flaw}; quá khứ ${c.past}; giấu ${c.hidden}; giới hạn đạo đức ${c.moralLimit}; lựa chọn khó ${c.hardChoice}`;
   return [
+    ...conflictSections(bible),
     `Dàn ý 5 hồi:\n${bible.acts.map((a) => `- Hồi ${a.act}: ${a.goal} — ${a.events.join("; ")}`).join("\n")}`,
     `Bước ngoặt (cài trước khi lộ):\n${bible.twists.map((t) => `- ${t.twist} (cài hồi ${t.setupAct}, lộ hồi ${t.revealAct})`).join("\n")}`,
     `Manh mối:\n${bible.clues.map((c) => `- ${c.clue} (gieo hồi ${c.plantAct}, lộ hồi ${c.revealAct})`).join("\n")}`,
@@ -265,7 +252,7 @@ function bibleSections(bible: LifeStoryBible): string[] {
 
 /**
  * Hồ sơ dạng chữ cho prompt Writer và Script Doctor, cắt ở LIFE_BIBLE_TEXT_MAX_CHARS. Mục quan trọng cho mạch truyện
- * (5 hồi, bước ngoặt, manh mối, bí mật) đứng đầu nên nếu phải cắt thì mất phần cuối (quan hệ, dòng thời gian).
+ * (người gây xung đột, 5 hồi, bước ngoặt, manh mối, bí mật) đứng đầu nên nếu phải cắt thì mất phần cuối (quan hệ, dòng thời gian).
  */
 export function lifeBibleText(bible: LifeStoryBible): string {
   const text = bibleSections(bible).join("\n\n");

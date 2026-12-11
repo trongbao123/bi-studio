@@ -23,7 +23,7 @@ function chapterOf(over: Partial<Chapter> = {}): Chapter {
 }
 
 function scoredDirection(logline: string, score: number): LifeStoryDirection {
-  return { logline, centralSecret: "bí mật", turningPoint: "bước ngoặt", ending: "kết", tropes: [], scores: { logic: score, depth: score, emotion: score, surprise: score } };
+  return { title: "T", logline, conflictAgent: "ai đó", motives: "m", protagonistGoal: "g", confrontations: ["1", "2", "3", "4"], protagonistAction: "a", climax: "c", consequences: "h", ending: "kết", difference: "d", climaxMechanism: "phan-khang", contentGroup: "gia-dinh", tropes: [], scores: { logic: score, depth: score, emotion: score, surprise: score } };
 }
 
 const directions = { directions: [scoredDirection("A-thấp", 4), scoredDirection("B-CAO-NHẤT", 9), scoredDirection("C", 5), scoredDirection("D", 6), scoredDirection("E", 7)] };
@@ -40,6 +40,9 @@ function draftBible(): LifeStoryBibleDraft {
     clues: [],
     twists: [1, 2, 3].map((n) => ({ twist: `t${n}`, setupAct: 1, revealAct: 4 })),
     acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: "g", events: ["e"] })),
+    conflict: { agent: "a", action: "b", motive: "c", benefit: "d", weakness: "e", consequence: "f", response: "g" },
+    climaxMechanism: "phan-khang",
+    contentGroup: "gia-dinh",
   };
 }
 
