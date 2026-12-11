@@ -1,0 +1,37 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+    paths: &test-paths
+      - 'pipeline/**'
+      - 'src/**'
+      - 'package.json'
+      - '.github/workflows/test.yml'
+  pull_request:
+    branches: [main]
+    paths: *test-paths
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  ffmpeg-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -filters | grep drawtext
+      - run: pnpm test:ffmpeg

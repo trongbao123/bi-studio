@@ -36,7 +36,7 @@ export const STUDIO_SECTIONS: StudioSection[] = [
   { path: "/studio/monitor", label: "Hệ thống", icon: Activity, also: ["/usage", "/studio/tasks", "/studio/resources", "/studio/gpu"], tabs: [
     { path: "/studio/monitor", label: "Tình trạng", icon: Activity },
     { path: "/studio/crew", label: "Đoàn phim AI", icon: GitFork },
-    { path: "/studio/room/development", label: "Kiểm kịch bản", icon: FileText },
+    { path: "/studio/script-review", label: "Kiểm kịch bản", icon: FileText },
     { path: "/studio/room/post", label: "QC video", icon: ClipboardCheck },
   ] },
   { path: "/settings/ai", label: "Cài đặt", icon: Sparkles, tabs: [

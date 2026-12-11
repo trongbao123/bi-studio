@@ -166,10 +166,11 @@ describe("critiqueLifeScript (AC-7)", () => {
         { para: 2, kind: "pacing", note: "chậm" },
         { para: 9, kind: "logic", note: "ngoài biên" },
         { para: -1, kind: "logic", note: "âm" },
-        { para: 0, kind: "hook", note: "mở yếu" },
+        { para: 0, kind: "hook", note: "mở yếu", act: 1 },
       ],
     });
     const { issues } = await critiqueLifeScript(ai, { text, routes });
+    expect(issues[0]).toMatchObject({ act: 1, excerpt: "Đoạn 0 sạch." });
     expect(issues.map((i) => [i.para, i.note.startsWith("[sáo]") ? "sáo" : i.note])).toEqual([
       [0, "mở yếu"],
       [2, "chậm"],

@@ -1,0 +1,22 @@
+import { expect, it } from "vitest";
+import { LIFE_DOCTOR_RUBRIC } from "@/lib/story/life-doctor";
+import { reviewScoreTone, scriptReviewFromJob } from "./script-review";
+
+const breakdown = Object.fromEntries(LIFE_DOCTOR_RUBRIC.map(axis => [axis.id, axis.max]));
+const output = { score: 69, issues: [], breakdown, disqualifiers: ["ket-bai-giang"] };
+const row = { jobId: 3, chapterId: 1, number: 2, title: "Cánh cửa", channel: "doi", videoId: null, status: null, finishedAt: new Date(), model: "model", output };
+
+it("AC-1 chỉ nhận bảng Doctor hợp lệ và giữ tổng đã chặn", () => {
+  expect(scriptReviewFromJob({ ...row, output: { score: 90, issues: [] } })).toBeNull();
+  expect(scriptReviewFromJob(row)).toMatchObject({ score: 69, axes: { length: 7 } });
+});
+
+it("AC-2 màu đổi đúng hai ngưỡng", () => {
+  expect([69, 70, 79, 80].map(reviewScoreTone)).toEqual(["text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400"]);
+});
+
+it("tô màu thanh theo tỷ lệ điểm trên trần của trục", () => {
+  expect([13, 14, 15, 16].map(points => reviewScoreTone({ points, max: 20 }))).toEqual([
+    "text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400",
+  ]);
+});
