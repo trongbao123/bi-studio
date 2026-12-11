@@ -6,7 +6,7 @@ import { DEFAULT_QC_THRESHOLDS } from "@/lib/crew/qc-score";
 import { QC_CRITERIA, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { CrewJobCtx, CrewRecorder } from "../crew";
 import type { MachineQc } from "../qc-machine";
-import { issuesToShots, runQcAndRevise, type RunQcAndReviseDeps, type RunQcAndReviseInput } from "./revision";
+import { issuesToShots, runQcAndRevise, videoQcFromRevision, type RunQcAndReviseDeps, type RunQcAndReviseInput } from "./revision";
 import { KAGGLE_FAILURE_REASONS, KAGGLE_STAGE } from "./qc-infra-failure";
 import type { ReviewBatchFn } from "./qc-kaggle-review";
 
@@ -600,6 +600,18 @@ describe("runQcAndRevise — engine Kaggle (reviewBatch)", () => {
     expect(result.score).toBeNull();
     expect(returned).not.toHaveBeenCalled();
     expect(deps.reviewWindow).not.toHaveBeenCalled();
+  });
+
+  it("CPU hết ngân sách giữ điểm đã chấm và đưa bản xuất vào Chờ duyệt", async () => {
+    const reviewBatch: ReviewBatchFn = async ({ windows }) => ({
+      engine: "cpu", reviewedWindows: windows, verdicts: windows.map((_, index) => index === 0 ? verdict(95) : "skipped"),
+      failures: windows.slice(1).map(window => ({ ...window, reason: "Hết ngân sách QC CPU" })),
+    });
+    const result = await runQcAndRevise(baseInput({ seconds: 1200, deps: depsWith(reviewBatch),
+      recorder: recordingRecorder().recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+    const saved = videoQcFromRevision(result);
+    expect(saved).toMatchObject({ engine: "cpu", aiCoverage: 0.5, decision: "approval", score: 95 });
+    expect(saved.aiUnavailable).toBeUndefined();
   });
 
   it("musicSfx/characterConsistency null (không đo được) không làm giảm coverage hay held oan: điểm đạt → publish", async () => {

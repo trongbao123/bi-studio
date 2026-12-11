@@ -4,7 +4,7 @@ import { QC_CRITERIA } from "@/lib/crew/qc-types";
 import { QcKaggleError, qcEngine, reviewWindowsOnKaggle } from "../qc-kaggle";
 import { aiUnavailableKind } from "./qc-infra-failure";
 import type { QcVerdictCache } from "./qc-cache-store";
-import { cachedBatchReviewer, kaggleBatchReviewer, kaggleCacheKey } from "./qc-kaggle-review";
+import { cachedBatchReviewer, kaggleBatchReviewer, kaggleCacheKey, configuredBatchReviewer } from "./qc-kaggle-review";
 
 vi.mock("../qc-kaggle", async (importOriginal) => ({ ...(await importOriginal<typeof import("../qc-kaggle")>()), reviewWindowsOnKaggle: vi.fn() }));
 
@@ -86,5 +86,28 @@ describe("cachedBatchReviewer", () => {
     const out = await cachedBatchReviewer(batch, store, key)(input);
     expect(store.map.size).toBe(0);
     expect(out.failures).toHaveLength(2);
+  });
+});
+
+describe("configuredBatchReviewer", () => {
+  it.each(["kaggle", "cpu"] as const)("ghi engine thực tế khi chọn %s", async (engine) => {
+    const gpu = vi.fn().mockResolvedValue({ reviewedWindows: windows, verdicts: windows.map(() => verdict), failures: [], engine: "kaggle" });
+    const cpu = vi.fn().mockResolvedValue({ reviewedWindows: windows, verdicts: windows.map(() => verdict), failures: [], engine: "cpu" });
+    const out = await configuredBatchReviewer({ engine, kaggle: gpu, cpu })(input);
+    expect(out.engine).toBe(engine);
+    expect(gpu).toHaveBeenCalledTimes(engine === "kaggle" ? 1 : 0);
+    expect(cpu).toHaveBeenCalledTimes(engine === "cpu" ? 1 : 0);
+  });
+
+  it.each([true, false])("Kaggle lỗi → CPU (CPU thành công: %s)", async (success) => {
+    kaggle.mockRejectedValueOnce(new QcKaggleError("queueTimeout"));
+    const cpu = vi.fn().mockResolvedValue({
+      engine: "cpu", reviewedWindows: windows, verdicts: windows.map(() => success ? verdict : "skipped"),
+      failures: success ? [] : windows.map(window => ({ ...window, reason: "CPU QC không chạy được" })),
+    });
+    const out = await configuredBatchReviewer({ engine: "kaggle", kaggle: kaggleBatchReviewer, cpu })(input);
+    expect(cpu).toHaveBeenCalledOnce();
+    expect(out.engine).toBe("cpu");
+    expect(aiUnavailableKind(out.failures)).toBe(success ? undefined : "infrastructure");
   });
 });
