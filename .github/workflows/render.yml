@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       video_id:
-        description: "ID video hoặc lifereference[:n] (mặc định 15 truyện tham khảo)"
+        description: "ID video hoặc lifereference:analyze (sau khi chạy fetch trên máy local)"
         required: true
 permissions:
   actions: write # lịch sử dựng nhiều lượt tự gọi lượt kế (history-dispatch) — read thì 403

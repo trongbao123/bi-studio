@@ -103,11 +103,11 @@ export async function getLifeReference(): Promise<LifeReference | null> {
   }
 }
 
-type ReferenceCopyCheckInput = { derived: string; cues: readonly TimedReferenceCue[] };
+type ReferenceCopyCheckInput = { derived: string; sourceText: string };
 /** Reject copying any eight consecutive source words into a derived record. */
 export function copiesReferenceTranscript(copyCheck: ReferenceCopyCheckInput): boolean {
   const normalizeWords = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
-  const source = ` ${normalizeWords(copyCheck.cues.map((cue) => cue.text).join(" ")).join(" ")} `;
+  const source = ` ${normalizeWords(copyCheck.sourceText).join(" ")} `;
   const words = normalizeWords(copyCheck.derived);
   for (let index = 0; index + SOURCE_COPY_WORD_COUNT <= words.length; index++) {
     if (source.includes(` ${words.slice(index, index + SOURCE_COPY_WORD_COUNT).join(" ")} `)) return true;

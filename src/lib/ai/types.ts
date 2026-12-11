@@ -4,6 +4,8 @@ import type { AiTask, Route } from "./routing";
 export interface TextRequest {
   system: string;
   prompt: string;
+  /** Provider errors may echo private source material. */
+  sensitivePrompt?: boolean;
   maxOutputTokens?: number;
   temperature?: number;
   /** "quality" cho văn truyện, "cheap" cho việc phụ (tóm tắt, prompt ảnh, metadata) — để dành quota model tốt. */

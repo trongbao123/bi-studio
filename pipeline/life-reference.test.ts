@@ -27,7 +27,7 @@ vi.mock("@/db", () => {
     select: (fields: Record<string, unknown>) => ({ from: () => ({ where: async () => {
       if ("channelId" in fields) return mocks.channels;
       if (!mocks.rows.has(rawKey)) return [];
-      return [{ value: mocks.rows.get(rawKey) }];
+      return [{ value: mocks.rows.get(rawKey), version: "1" }];
     } }) }),
     insert: () => ({ values: (row: {key: string; value: unknown}) => ({
       onConflictDoNothing: () => ({ returning: async () => {
@@ -95,7 +95,7 @@ describe("lifereference", () => {
     mocks.execute.mockClear();
     await collectLifeReferences("lifereference:analyze");
     expect(mocks.execute).not.toHaveBeenCalled();
-    expect(mocks.generate.mock.calls[0][0].prompt).toContain(sentence);
+    expect(mocks.generate.mock.calls[0][0]).toMatchObject({ sensitivePrompt: true, prompt: expect.stringContaining(sentence) });
     expect(mocks.rows.has(rawKey)).toBe(false);
     expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), videos: [{ id: candidate.id }] });
     expect(JSON.stringify(mocks.rows.get(derivedKey))).not.toContain(sentence);
@@ -104,6 +104,80 @@ describe("lifereference", () => {
     await collectLifeReferences("lifereference:1");
     expect(mocks.generate).toHaveBeenCalledOnce();
     expect(mocks.rows.has(derivedKey)).toBe(true);
+    expect(mocks.rows.has(rawKey)).toBe(false);
+  });
+  it("spaces downloads by 2–5 seconds", async () => {
+    searchResults([candidate, { ...candidate, id: "external123" }]);
+    await collectLifeReferences("lifereference:fetch:2");
+    const downloads = mocks.execute.mock.calls.flatMap(([, args], i) => args.includes("--skip-download") ? [mocks.execute.mock.invocationCallOrder[i]] : []);
+    expect(downloads).toHaveLength(2);
+    expect(mocks.delay.mock.calls.some(([ms], i) => ms >= 2000 && ms <= 5000 &&
+      mocks.delay.mock.invocationCallOrder[i] > downloads[0] && mocks.delay.mock.invocationCallOrder[i] < downloads[1])).toBe(true);
+  });
+  it("preserves a pending batch when another fetch runs first", async () => {
+    await collectLifeReferences("lifereference:fetch:1");
+    const original = mocks.rows.get(rawKey);
+    mocks.execute.mockClear();
+    searchResults([{ ...candidate, id: "external123" }]);
+    await expect(collectLifeReferences("lifereference:fetch:1")).rejects.toThrow();
+    expect(mocks.rows.get(rawKey)).toEqual(original);
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+  it("can exclude the owner's channel using env when DB has no channel IDs", async () => {
+    mocks.channels = [];
+    vi.stubEnv("LIFE_REFERENCE_CHANNEL_IDS", "mine");
+    searchResults([{ ...candidate, id: "ownvideo123", channel_id: "mine", view_count: 9999 }, candidate]);
+    await collectLifeReferences("lifereference:fetch:1");
+    expect(mocks.rows.get(rawKey)).toMatchObject([{ id: candidate.id }]);
+  });
+  it("retains raw after a provider failure and keeps transcripts out of diagnostics", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mocks.generate.mockRejectedValue(new Error(sentence));
+      await expect(collectLifeReferences("lifereference:1")).rejects.toThrow();
+      expect(mocks.rows.has(rawKey)).toBe(true);
+      expect(mocks.rows.has(derivedKey)).toBe(false);
+      for (const calls of [warn.mock.calls, error.mock.calls, mocks.fail.mock.calls]) {
+        expect(calls.flat().map(String).join(" ")).not.toContain(sentence);
+        expect(JSON.stringify(calls)).not.toContain(sentence);
+      }
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+  it.each([
+    { files: [], text: caption, reason: "không có phụ đề vi" },
+    { files: ["reference.vi.vtt"], text: "WEBVTT", reason: "parse VTT" },
+  ])("reports unusable subtitles ($reason) and cleans the temporary directory", async ({ files, text, reason }) => {
+    mocks.files = files;
+    mocks.readFile.mockResolvedValue(text);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(collectLifeReferences("lifereference:fetch:1")).rejects.toThrow();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(reason));
+      expect(mocks.rows.has(rawKey)).toBe(false);
+      expect(mocks.rm).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it("legacy reports the missing analysis secret after saving raw", async () => {
+    vi.stubEnv("SECRETS_KEY", "");
+    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow(/analyze.*SECRETS_KEY/i);
+    expect(mocks.rows.has(rawKey)).toBe(true);
+    expect(mocks.rows.has(derivedKey)).toBe(false);
+    expect(mocks.loadSecrets).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+  it.each(["--flat-playlist", "--skip-download"])("stops on a bot-check warning from a successful %s process", async flag => {
+    mocks.execute.mockImplementation(async (_file, args: string[]) => {
+      const stdout = args.includes("--flat-playlist") ? JSON.stringify(candidate) : "";
+      return { stdout, stderr: args.includes(flag) ? "WARNING: HTTP Error 429" : "" };
+    });
+    await expect(collectLifeReferences("lifereference:fetch:2")).rejects.toThrow(/429|bot/i);
+    expect(mocks.execute.mock.calls.filter(([, args]) => args.includes(flag))).toHaveLength(1);
     expect(mocks.rows.has(rawKey)).toBe(false);
   });
   it.each(["HTTP Error 429: Too Many Requests", "Sign in to confirm you’re not a bot"])("stops downloads on %s", async reason => {
@@ -120,5 +194,6 @@ describe("lifereference", () => {
     mocks.generate.mockResolvedValue(invalid);
     await expect(collectLifeReferences("lifereference:1")).rejects.toThrow();
     expect(mocks.rows.get(derivedKey)).toEqual({ lesson: "trước" });
+    if (!invalid.isLifeStory) expect(mocks.rows.has(rawKey)).toBe(false);
   });
 });

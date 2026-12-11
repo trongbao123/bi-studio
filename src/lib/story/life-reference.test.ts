@@ -41,9 +41,9 @@ describe("reference evidence boundaries", () => {
     expect(parseTimedVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA B\n\n00:00:02.000 --> 00:00:03.000\nB C").map((cue) => cue.text)).toEqual(["A B", "C"]);
   });
   it("rejects source copying after case and punctuation normalization", () => {
-    const cues = [{ startSeconds: 0, endSeconds: 2, text: "Một hai ba bốn năm sáu bảy tám chín" }];
-    expect(copiesReferenceTranscript({ derived: "MỘT, HAI ba bốn năm sáu bảy tám", cues })).toBe(true);
-    expect(copiesReferenceTranscript({ derived: "Đặt xung đột sớm", cues })).toBe(false);
+    const sourceText = "Một hai ba bốn năm sáu bảy tám chín";
+    expect(copiesReferenceTranscript({ derived: "MỘT, HAI ba bốn năm sáu bảy tám", sourceText })).toBe(true);
+    expect(copiesReferenceTranscript({ derived: "Đặt xung đột sớm", sourceText })).toBe(false);
   });
   it("returns null when no database is configured", async () => {
     const oldDatabase = process.env.DATABASE_URL;

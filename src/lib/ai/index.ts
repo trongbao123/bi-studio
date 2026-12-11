@@ -113,7 +113,7 @@ class RouterProvider implements TextProvider {
             chain.push({ provider: "codex-cli", model: PLAN_MODEL.codex });
           }
         }
-        console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, e instanceof Error ? e.message.slice(0, 200) : e);
+        console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
     }
     const detail = last instanceof Error ? last.message : String(last);
