@@ -33,6 +33,7 @@ const ch = (number: number, summary = `tóm tắt ${number}`): Chapter => ({
   dossier: null,
   factIssues: null,
   openingGate: null,
+  storyBible: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
 });

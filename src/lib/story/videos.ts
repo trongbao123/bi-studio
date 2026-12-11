@@ -1,11 +1,34 @@
+import { and, eq, sql } from "drizzle-orm";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
+import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
 
-/** Tạo bản ghi video `queued` và báo GitHub Actions render. Không có GH_TOKEN thì job hằng ngày sẽ nhặt. */
+/**
+ * Bỏ cờ `slimRewriting` của video đang giữ vì liferewrite viết xong mà chưa qua cổng kịch bản (life-rewrite.ts:settleRewrittenChapter).
+ * Trả id video được nhả, hoặc null khi chương không có video nào đang giữ.
+ */
+async function releaseHeldRewrite(chapterId: number): Promise<number | null> {
+  const released = await db()
+    .update(videos)
+    .set({ meta: metaWithoutKeysSql(["slimRewriting"]) })
+    .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->>'slimRewriting' = 'true'`))
+    .returning({ id: videos.id });
+  return released[0]?.id ?? null;
+}
+
+/**
+ * Đưa video của chương vào hàng dựng và báo GitHub Actions render (không có GH_TOKEN thì job hằng ngày sẽ nhặt).
+ * Chương có video đang giữ vì liferewrite thì nhả đúng video đó; còn lại tạo bản ghi `queued` mới.
+ */
 export async function queueVideo(chapterId: number) {
+  const videoId = (await releaseHeldRewrite(chapterId)) ?? (await insertQueuedVideo(chapterId));
+  if (!(await studioAiPaused().catch(() => true))) await dispatchRender(videoId);
+  return videoId;
+}
+
+async function insertQueuedVideo(chapterId: number): Promise<number> {
   const [v] = await db().insert(videos).values({ chapterId }).returning({ id: videos.id });
-  if (!(await studioAiPaused().catch(() => true))) await dispatchRender(v.id);
   return v.id;
 }
 

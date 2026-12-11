@@ -3,7 +3,7 @@ import {
   bannedPhraseHits, centralObjects, firstSentences, LIFE_BANNED_PHRASES, lifeAvoidBlock, lifeAvoidFromStories, lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams,
   splitSentences,
 } from "./life-anti-template";
-import { lifeChapterPrompt, lifeOutlinePrompt, LIFE_PACING, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
+import { LIFE_ACTS, lifeChapterPrompt, lifeOutlinePrompt, LIFE_PACING, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
 import type { Chapter, Series } from "@/db/schema";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
@@ -113,6 +113,24 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
     expect(p).toContain("Người kể:");
     expect(p).toContain("truyện 2:");
     expect(p).toContain("truyện 3:");
+  });
+
+  it("dàn ý xoay quanh người gây xung đột: không ép đồ vật/bí mật trung tâm, giới hạn kiểu di vật, độ dài ~1 tiếng", () => {
+    const p = lifeOutlinePrompt(series, [], 3).prompt;
+    expect(p).not.toContain("Đồ vật / bí mật trung tâm");
+    expect(p).not.toContain("1 tiếng 30");
+    expect(p).toContain("Người gây xung đột:");
+    expect(p).toMatch(/không quá 1\/3 truyện/);
+    expect(p).toContain("~1 tiếng (~11.000 từ)");
+  });
+
+  it("mục tiêu cảm xúc của Writer là tức rồi giải toả, không còn 'NGHẸN'; HỒI 4 không mặc định bí mật hé lộ", () => {
+    const { system, prompt } = lifeChapterPrompt(series, chapter);
+    expect(system).toContain("TỨC");
+    expect(system).not.toContain("NGHẸN");
+    expect(prompt).not.toContain("1 tiếng 30");
+    expect(LIFE_ACTS[3]).toContain("đối mặt trực tiếp");
+    expect(LIFE_ACTS[3]).not.toMatch(/^HỒI 4 — bước ngoặt: sự thật bị giấu/);
   });
 
   it("không có avoid thì prompt vẫn dựng được (bản thủ công ở trang chương)", () => {

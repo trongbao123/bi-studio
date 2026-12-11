@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { untouchedByRender } from "./life-rewrite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/db";
+import { chapters, videos } from "@/db/schema";
+import { notify } from "@/lib/notify";
+import { settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
+
+vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 
 describe("untouchedByRender — chỉ viết lại truyện của video chưa dựng gì", () => {
   it("chưa có bước xong, chưa có tài sản → được viết lại", () => {
@@ -9,5 +15,53 @@ describe("untouchedByRender — chỉ viết lại truyện của video chưa d�
   it("đã có bước xong hoặc đã có ảnh/giọng → không viết lại (phí lượt vẽ/đọc)", () => {
     expect(untouchedByRender({ progress: { steps: { tts: { state: "done" } } }, assets: null })).toBe(false);
     expect(untouchedByRender({ progress: null, assets: { long: "x" } })).toBe(false);
+  });
+});
+
+describe("settleRewrittenChapter — liferewrite với cổng kịch bản (AC-14, case 26)", () => {
+  const updates: { table: unknown; patch: Record<string, unknown> }[] = [];
+  const chapter = { id: 7, number: 3 };
+  const writeResult = { words: 11000, enough: true, warning: null as string | null, blocked: false, openingGate: null as { status: "blocked" | "pending"; reason: string | null } | null };
+
+  beforeEach(() => {
+    updates.length = 0;
+    vi.mocked(notify).mockClear();
+    vi.mocked(db).mockImplementation(
+      () =>
+        ({
+          update: (table: unknown) => ({
+            set: (patch: Record<string, unknown>) => {
+              updates.push({ table, patch });
+              return { where: async () => undefined };
+            },
+          }),
+        }) as never,
+    );
+  });
+
+  it("gate blocked: giữ draft (không set approved), giữ cờ slimRewriting, báo Telegram kèm lý do", async () => {
+    const done = { ...writeResult, blocked: true, warning: "Script Doctor chấm 60/100 (dưới 70) sau 3 lượt chấm", openingGate: { status: "blocked" as const, reason: "x" } };
+
+    const line = await settleRewrittenChapter({ videoId: 11, chapter, done });
+
+    expect(updates).toHaveLength(0);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(line).toContain("GIỮ bản nháp");
+    expect(line).toContain("Script Doctor chấm 60/100");
+    expect(line).toContain("/chapters/7");
+  });
+
+  it("gate pending cũng được giữ, không duyệt", async () => {
+    await settleRewrittenChapter({ videoId: 11, chapter, done: { ...writeResult, openingGate: { status: "pending", reason: null } } });
+    expect(updates).toHaveLength(0);
+  });
+
+  it("gate null: duyệt chương, ghi mốc viết lại, nhả cờ slimRewriting, báo kết quả", async () => {
+    const line = await settleRewrittenChapter({ videoId: 11, chapter, done: writeResult });
+
+    expect(updates.find((u) => u.table === chapters)?.patch).toMatchObject({ status: "approved" });
+    expect(updates.filter((u) => u.table === videos)).toHaveLength(2);
+    expect(line).toContain("11000 từ");
+    expect(notify).toHaveBeenCalledWith(line);
   });
 });

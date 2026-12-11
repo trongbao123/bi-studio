@@ -2,11 +2,11 @@
 // (không ảnh, không bước nào xong) — video đã vẽ/đọc theo truyện cũ mà viết lại thì phí lượt vẽ.
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, chapters, series, videos } from "@/db/schema";
-import { notify } from "@/lib/notify";
+import { appSettings, chapters, series, videos, type Chapter } from "@/db/schema";
+import { notify, WEB_URL } from "@/lib/notify";
 import { isLifeStory, lifeTargetWords } from "@/lib/story/life";
 import { maxContinues } from "@/lib/story/prompts";
-import { writeChapterStep } from "@/lib/story/service";
+import { hasUnresolvedOpeningGate, writeChapterStep } from "@/lib/story/service";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
 
 /** Khoá app_settings giữ bản truyện cũ trước khi viết lại — khôi phục bằng tay nếu bản mới tệ hơn. */
@@ -68,6 +68,22 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
     await db().update(chapters).set({ ...backup, status: "approved", updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
     await db().update(videos).set({ meta: metaWithoutKeysSql(["slimRewriting"]) }).where(eq(videos.id, videoId));
     throw new Error(`đã khôi phục bản cũ — ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return settleRewrittenChapter({ videoId, chapter, done });
+}
+
+/** Đầu vào `settleRewrittenChapter`: chương vừa viết lại xong và kết quả lượt KẾT của nó. */
+type SettleRewriteInput = { videoId: number; chapter: Pick<Chapter, "id" | "number">; done: Awaited<ReturnType<typeof writeChapterStep>> };
+
+/**
+ * Chốt sau khi viết lại xong. Cổng mở đầu/kịch bản chưa qua (blocked/pending) thì GIỮ chương ở "draft" — không tự duyệt —
+ * và giữ cờ `slimRewriting` để render không nhận video, báo Telegram chờ chủ kênh xem (duyệt tay → `queueVideo` nhả đúng video này); qua cổng thì duyệt và nhả video như thường.
+ */
+export async function settleRewrittenChapter({ videoId, chapter, done }: SettleRewriteInput): Promise<string> {
+  if (hasUnresolvedOpeningGate([done])) {
+    const held = `⏸️ Viết lại truyện video #${videoId} (chương ${chapter.number}) chưa qua cổng kịch bản${done.warning ? ` — ${done.warning}` : ""} — GIỮ bản nháp, chưa dựng, chờ chủ kênh xem 👉 ${WEB_URL}/chapters/${chapter.id}`;
+    await notify(held);
+    return held;
   }
   await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
   await db().update(videos).set({ meta: metaPatchSql({ slimRewriteAt: new Date().toISOString() }) }).where(eq(videos.id, videoId));

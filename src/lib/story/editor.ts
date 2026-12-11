@@ -9,6 +9,7 @@ import type { Route } from "@/lib/ai/routing";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { OpeningGateState } from "@/db/schema";
 import { factCheckScript } from "./fact-check";
+import { LIFE_STYLE_MASTER } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
 import { OPENING_RULES, wordCount } from "./prompts";
 
@@ -25,7 +26,7 @@ export type OpeningLint = (opening: string) => string[];
  * `openingWords` = số từ đầu bị chấm (mặc định OPENING_WORDS); `lint` = kiểm tra máy chạy cùng lượt chấm của AI (không đạt = viết lại).
  */
 /** `title`: tiêu đề video — có thì biên tập viên chấm cả luật "mở đầu diễn đúng cảnh tiêu đề hứa". */
-export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; lint?: OpeningLint; title?: string };
+export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; revisionStyle?: string; lint?: OpeningLint; title?: string };
 
 /** Lỗi cần sửa của đoạn mở đầu: số thứ tự luật AI chấm trượt + lỗi kiểm tra máy. */
 export type OpeningFailures = { rules: number[]; lint: readonly string[] };
@@ -73,7 +74,7 @@ export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: numb
   const { rules: failedRules, lint } = Array.isArray(failed) ? { rules: failed, lint: [] } : failed;
   const rules = [...failedRules.filter((i) => check.rules[i]).map((i) => `- ${check.rules[i]}`), ...lint.map((x) => `- ${x}`)];
   return {
-    system: base.system,
+    system: check.revisionStyle ? `${base.system}\nChuẩn văn phong khi sửa đoạn:\n${check.revisionStyle}` : base.system,
     prompt: `${base.prompt}\n\n# Đoạn mở đầu đã viết\n${opening}\n\nĐoạn mở đầu trên CHƯA đạt các luật sau:\n${rules.join("\n")}\n\nViết lại CHỈ đoạn mở đầu này: giữ nguyên diễn biến, nhân vật và chỗ dừng để nối tiếp được phần sau, độ dài tương đương (~${wordCount(opening)} từ), sửa đúng các lỗi trên. Chỉ trả về đoạn mở đầu mới, không viết tiếp, không lời bình.`,
   };
 }
@@ -242,7 +243,7 @@ function issuesByParagraph(issues: readonly ScriptIssue[], paraCount: number): M
 export function reviseScriptPrompt(channel: ChannelId, flagged: readonly { para: number; text: string; issues: ScriptIssue[] }[]): Prompt {
   return {
     system: `Bạn là Script Editor của kênh "${channel}": chỉ viết lại ĐÚNG các đoạn Critic chỉ ra, giữ nguyên dữ kiện/diễn biến/độ dài tương đương, KHÔNG viết thêm/bớt đoạn, không đổi đoạn khác.`,
-    prompt: `Sửa các đoạn sau theo đúng góp ý, trả lại đúng số para của từng đoạn:\n\n${flagged
+    prompt: `${channel === "chuyen-doi" ? `Chuẩn văn phong khi sửa đoạn:\n${LIFE_STYLE_MASTER}\n\n` : ""}Sửa các đoạn sau theo đúng góp ý, trả lại đúng số para của từng đoạn:\n\n${flagged
       .map((f) => `[${f.para}] ${f.text}\nGóp ý: ${f.issues.map((i) => `(${i.kind}) ${i.note}`).join("; ")}`)
       .join("\n\n")}\n\nChỉ trả về đúng ${flagged.length} đoạn đã sửa (giữ nguyên para), không viết lại đoạn nào khác.`,
   };
@@ -334,6 +335,12 @@ async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: str
   return { text: next.join(separator), warning };
 }
 
+/**
+ * Người chấm thay cho Critic mặc định (vd Script Doctor chuyện đời): nhận kịch bản và tuyến AI của vai critic, trả điểm + góp ý
+ * theo đoạn. Có thể trả thêm trường riêng (bảng điểm, lý do) — `editScript` giữ nguyên để nơi gọi ghi vào `crew_jobs`.
+ */
+export type ScriptCritiqueFn = (ai: Ai, o: { text: string; routes: Route[] }) => Promise<ScriptCritique>;
+
 /** Chuỗi AI riêng cho Critic và Script Editor (sổ nhân sự: Critic khác người viết) + hồ sơ tư liệu lịch sử. */
 export type EditScriptInput = {
   text: string;
@@ -343,6 +350,8 @@ export type EditScriptInput = {
   scriptEditor: Route[];
   /** Chỉ lịch sử: có thì đoạn Script Editor vừa sửa được soát lại sự thật trước khi trả về. */
   dossierText?: string;
+  /** Có thì chấm bằng hàm này thay `critiqueScript` (chuyện đời dùng Script Doctor); `rules` khi đó do hàm tự quản. */
+  critique?: ScriptCritiqueFn;
 };
 
 /** Kết quả một vòng `editScript` — `critique` null khi Critic chưa kịp chấm (lỗi/hết quota ngay lượt đầu), nơi gọi dùng để ghi `crew_jobs` (score, số issue). */
@@ -354,6 +363,11 @@ export type EditScriptResult = {
   scriptEditorModel?: string;
 };
 
+/** Người chấm của một vòng: hàm tiêm vào (`critique`) hoặc Critic mặc định chấm theo `rules`. */
+function resolveCritique(o: EditScriptInput): ScriptCritiqueFn {
+  return o.critique ?? ((ai, input) => critiqueScript(ai, { text: input.text, channel: o.channel, rules: o.rules, routes: input.routes }));
+}
+
 /**
  * Vòng Critic → Script Editor cho cả kịch bản (tối đa 1 lần, khác `polishOpening` chỉ chấm 300 từ đầu và có
  * thể lặp lại). Không góp ý → giữ nguyên. Lịch sử có hồ sơ tư liệu → soát sự thật đoạn vừa sửa. AI lỗi/hết
@@ -363,7 +377,7 @@ export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScript
   let critique: ScriptCritique | null = null;
   let criticModel: string | undefined;
   try {
-    critique = await critiqueScript(ai, { text: o.text, channel: o.channel, rules: o.rules, routes: o.critic });
+    critique = await resolveCritique(o)(ai, { text: o.text, routes: o.critic });
     criticModel = ai.lastModel;
     if (!critique.issues.length) return { text: o.text, warning: null, critique, criticModel };
     let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });

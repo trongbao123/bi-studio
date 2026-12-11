@@ -5,11 +5,17 @@ import { textProvider } from "@/lib/ai";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
+import { notify } from "@/lib/notify";
+import { ensureLifeStoryBible } from "./life-architect";
+import { LIFE_DOCTOR_RUBRIC } from "./life-doctor";
+import { lifeBibleSourceKey, type LifeStoryBible } from "./life-bible";
 
 // `writeChapterStep` gọi `db()` nhiều kiểu truy vấn khác nhau (getChapter, getSeries, update) — giả `@/db`
 // bằng 1 object chain tối giản, phân biệt theo bảng (`.from(table)`).
 vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
+vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
+vi.mock("./life-architect", () => ({ ensureLifeStoryBible: vi.fn(async () => null) }));
 
 type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[] };
 
@@ -96,6 +102,7 @@ function multiPassLifeChapter(content: string, openingGate: Chapter["openingGate
     dossier,
     factIssues: null,
     openingGate,
+    storyBible: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -103,7 +110,18 @@ function multiPassLifeChapter(content: string, openingGate: Chapter["openingGate
 
 const fullText = "Đoạn 0 kể chuyện đời.\n\nĐoạn 1 kể chuyện đời.\n\nĐoạn 2 kể chuyện đời.";
 
-describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản chạy ở lượt finish (Task 17)", () => {
+/** Kết quả Script Doctor có bảng điểm cộng đúng `total` (đổ dần vào các trục theo trần), kèm góp ý theo đoạn. */
+function doctorVerdict(total: number, issues: { para: number; kind: string; note: string }[] = []) {
+  let remaining = total;
+  const breakdown: Record<string, number> = {};
+  for (const axis of LIFE_DOCTOR_RUBRIC) {
+    breakdown[axis.id] = Math.min(axis.max, remaining);
+    remaining -= breakdown[axis.id];
+  }
+  return { breakdown, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
+}
+
+describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản chuyện đời chạy ở lượt finish (AC-7, AC-8)", () => {
   let state: DbState;
   const generateText = vi.fn();
   const generateJson = vi.fn();
@@ -118,11 +136,11 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
   });
 
-  it("chương nhiều lượt viết tiếp: Critic đạt ngưỡng ngay vòng 1 ở finish, trên CẢ kịch bản (không chấm từng lượt continue), không chặn dựng", async () => {
+  it("chương nhiều lượt viết tiếp: Doctor đạt ngưỡng 80 ngay lượt 1 ở finish, trên CẢ kịch bản (không chấm từng lượt continue), không chặn dựng", async () => {
     generateJson
       .mockImplementationOnce(async () => {
         provider.lastModel = "critic-model";
-        return { score: 80, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] };
+        return doctorVerdict(80, [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }]);
       })
       .mockImplementationOnce(async () => {
         provider.lastModel = "editor-model";
@@ -152,11 +170,11 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
     expect(jobs[1].returned).not.toHaveBeenCalled();
   });
 
-  it("[AC-4] Critic dưới ngưỡng vòng 1, Script Editor sửa rồi Critic chấm lại đạt ngưỡng vòng 2 → không chặn dựng", async () => {
+  it("[AC-7] Doctor dưới 80 ở lượt 1, Script Editor sửa rồi Doctor chấm lại bản đã sửa đạt ở lượt 2 → không chặn dựng, job ghi bảng điểm", async () => {
     generateJson
       .mockImplementationOnce(async () => {
         provider.lastModel = "critic-model";
-        return { score: 55, issues: [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }] };
+        return doctorVerdict(78, [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }]);
       })
       .mockImplementationOnce(async () => {
         provider.lastModel = "editor-model";
@@ -164,7 +182,7 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
       })
       .mockImplementationOnce(async () => {
         provider.lastModel = "critic-model-2";
-        return { score: 85, issues: [] };
+        return doctorVerdict(85);
       });
 
     const { recorder, jobs } = fakeRecorder();
@@ -180,27 +198,86 @@ describe("writeChapterStep — vòng Critic + Script Editor toàn kịch bản c
 
     const roles = jobs.map((j) => j.role);
     expect(roles).toEqual(["critic", "script-editor", "critic", "script-editor"]);
-    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 55 }));
+    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 78, output: expect.objectContaining({ breakdown: expect.any(Object), reasons: ["[major] toàn truyện — tổng 78 → sửa"] }) }));
     expect(jobs[2].done).toHaveBeenCalledWith(expect.objectContaining({ score: 85 }));
   });
 
-  it("[AC-4] Critic vẫn dưới ngưỡng sau MAX_CRITIC_ROUNDS (2) vòng sửa → BLOCKED, không tự dựng", async () => {
+  it("[AC-8] Doctor vẫn dưới 70 sau 3 lượt chấm → BLOCKED, không tự dựng", async () => {
+    const fix = (n: number) => ({ paragraphs: [{ para: 1, text: `Đoạn 1 sửa lần ${n}.` }] });
+    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
     generateJson
-      .mockImplementationOnce(async () => ({ score: 50, issues: [{ para: 1, kind: "pacing", note: "chậm" }] }))
-      .mockImplementationOnce(async () => ({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] }))
-      .mockImplementationOnce(async () => ({ score: 60, issues: [{ para: 1, kind: "pacing", note: "vẫn chậm" }] }))
-      .mockImplementationOnce(async () => ({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] }));
+      .mockResolvedValueOnce(doctorVerdict(50, complaint))
+      .mockResolvedValueOnce(fix(1))
+      .mockResolvedValueOnce(doctorVerdict(60, complaint))
+      .mockResolvedValueOnce(fix(2))
+      .mockResolvedValueOnce(doctorVerdict(65, complaint))
+      .mockResolvedValueOnce(fix(3));
 
     const { recorder } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
     const r = await writeChapterStep(10, "finish", recorder);
 
     expect(r.blocked).toBe(true);
-    expect(r.warning).toMatch(/60.*dưới 75.*2 vòng/);
-    // Đúng 2 vòng (4 lượt generateJson): không lặp vòng 3.
-    expect(generateJson).toHaveBeenCalledTimes(4);
+    expect(r.warning).toBe("Script Doctor chấm 65/100 (dưới 70) sau 3 lượt chấm");
+    expect(generateJson).toHaveBeenCalledTimes(6);
     expect(state.chapter.status).toBe("draft");
-    expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("60") });
+    expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("65") });
+  });
+
+  it("[AC-8] điểm cuối 75 (70–79) → gate null, trả warning 'đã cho qua' và báo Telegram, không blocked", async () => {
+    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
+    generateJson
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] })
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] })
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 3." }] });
+    vi.mocked(notify).mockClear();
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(r.blocked).toBe(false);
+    expect(r.openingGate).toBeNull();
+    expect(state.chapter.openingGate).toBeNull();
+    expect(r.warning).toBe("Script Doctor chấm 75/100 — dưới 80, đã cho qua");
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("đã cho qua"));
+  });
+
+  it("mở đầu đã trượt (blocked) mà Doctor chấm 75 → vẫn blocked, KHÔNG báo 'đã cho qua' (tránh 2 tin mâu thuẫn)", async () => {
+    state.chapter.openingGate = { status: "blocked", reason: "mở đầu kể lý lịch" };
+    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
+    generateJson
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] })
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] })
+      .mockResolvedValueOnce(doctorVerdict(75, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 3." }] });
+    vi.mocked(notify).mockClear();
+
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(r.blocked).toBe(true);
+    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining("đã cho qua"));
+  });
+
+  it("[AC-7, case 3] chương chưa có hồ sơ: Doctor chấm bỏ phần đối chiếu hồ sơ; có hồ sơ còn hiệu lực thì prompt Doctor mang hồ sơ", async () => {
+    generateJson.mockResolvedValue(doctorVerdict(90));
+    const { writeChapterStep } = await import("./service");
+    await writeChapterStep(10, "finish", fakeRecorder().recorder);
+    const withoutBible = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
+    expect(withoutBible).toContain("bỏ phần đối chiếu hồ sơ");
+
+    generateJson.mockClear();
+    const bible: LifeStoryBible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-HỒ-SƠ"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: lifeBibleSourceKey("Chương test", "dàn ý") };
+    state.chapter = { ...state.chapter, storyBible: bible };
+    await writeChapterStep(10, "finish", fakeRecorder().recorder);
+    expect((generateJson.mock.calls[0][0] as { prompt: string }).prompt).toContain("SỰ-THẬT-HỒ-SƠ");
   });
 
   it("Critic lỗi (AI hỏng) ở finish → giữ nguyên kịch bản đầy đủ, vẫn chốt sang draft, critic job ghi failed, BLOCKED (AC-2/AC-4: không im lặng cho qua)", async () => {
@@ -402,6 +479,27 @@ describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'd
     expect(state.chapter.openingGate).toBeNull();
   });
 
+  it("[AC-16] chuyện đời 'pending' ngoài Vercel: chấm bù dùng Script Doctor — điểm 70–79 qua kèm cảnh báo, gỡ cổng", async () => {
+    state = { chapter: multiPassLifeChapter("Mở đầu rất ngắn.", { status: "pending", reason: null }), series: lifeSeries(), updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    const complaint = [{ para: 0, kind: "pacing", note: "chậm" }];
+    generateJson
+      .mockResolvedValueOnce({ pass: true, failed: [], note: "" }) // chấm mở đầu
+      .mockResolvedValueOnce(doctorVerdict(76, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "đoạn 0 sửa 1" }] })
+      .mockResolvedValueOnce(doctorVerdict(76, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "đoạn 0 sửa 2" }] })
+      .mockResolvedValueOnce(doctorVerdict(76, complaint))
+      .mockResolvedValueOnce({ paragraphs: [{ para: 0, text: "đoạn 0 sửa 3" }] });
+
+    const { regradeOpeningGate } = await import("./service");
+    const r = await regradeOpeningGate(10);
+
+    expect(r).toEqual({ ran: true, blocked: false });
+    expect(state.chapter.openingGate).toBeNull();
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("Script Doctor chấm 76/100"));
+  });
+
   it("'pending' ngoài Vercel: chấm bù vẫn trượt → BLOCKED", async () => {
     state = { chapter: multiPassLifeChapter(openingDraft, { status: "pending", reason: null }), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
     vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
@@ -465,5 +563,155 @@ describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'd
     expect(state.chapter.openingGate?.status).toBe("blocked");
     // Không gọi factCheckScript cho bản "ít lỗi nhất" (chỉ 3 lượt review + 2 lượt viết lại + 1 lượt Critic = 4 generateJson).
     expect(generateJson).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("writeChapterStep — Story Architect ở lượt start chuyện đời (AC-1, AC-4, AC-5, AC-6)", () => {
+  let state: DbState;
+  const generateText = vi.fn();
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
+  const originalVercel = process.env.VERCEL;
+  const bible: LifeStoryBible = {
+    characters: [],
+    relationships: [],
+    timeline: [],
+    facts: ["SỰ-THẬT-HỒ-SƠ"],
+    whoKnowsWhat: [],
+    secrets: [],
+    clues: [],
+    twists: [],
+    acts: [],
+    sourceKey: lifeBibleSourceKey("Chương test", "dàn ý"),
+  };
+  const OLD_PLAN_LINE = "tự lên (trong đầu";
+
+  beforeEach(() => {
+    state = { chapter: multiPassLifeChapter(""), series: lifeSeries(), updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockReset().mockResolvedValue(openingDraft);
+    generateJson.mockReset().mockResolvedValue({ pass: true, failed: [], note: "" });
+    provider.lastModel = "";
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+    vi.mocked(ensureLifeStoryBible).mockReset().mockResolvedValue(null);
+    delete process.env.VERCEL;
+  });
+
+  afterEach(() => {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  });
+
+  it("[AC-1] start: Architect chạy TRƯỚC lượt Writer; prompt Writer có hồ sơ, không còn dòng tự lên 5 hồi", async () => {
+    const order: string[] = [];
+    vi.mocked(ensureLifeStoryBible).mockImplementation(async () => {
+      order.push("architect");
+      return bible;
+    });
+    generateText.mockImplementation(async () => {
+      order.push("writer");
+      return openingDraft;
+    });
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+
+    await writeChapterStep(10, "start", recorder);
+
+    expect(order).toEqual(["architect", "writer"]);
+    expect(ensureLifeStoryBible).toHaveBeenCalledWith(expect.objectContaining({ recorder, ctx: { chapterId: 10, seriesId: 1 } }));
+    const writerRequest = generateText.mock.calls[0][0] as { prompt: string };
+    expect(writerRequest.prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(writerRequest.prompt).toContain("SỰ-THẬT-HỒ-SƠ");
+    expect(writerRequest.prompt).not.toContain(OLD_PLAN_LINE);
+  });
+
+  it("[AC-4] có hồ sơ hay không, `system` của Writer giống hệt nhau", async () => {
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+    await writeChapterStep(10, "start", recorder);
+    const systemWithout = (generateText.mock.calls[0][0] as { system: string }).system;
+
+    state.chapter = multiPassLifeChapter("");
+    generateText.mockClear();
+    vi.mocked(ensureLifeStoryBible).mockResolvedValue(bible);
+    await writeChapterStep(10, "start", recorder);
+    expect((generateText.mock.calls[0][0] as { system: string }).system).toBe(systemWithout);
+  });
+
+  it("[AC-5, AC-6] Architect không có hồ sơ (lỗi/Vercel) → Writer viết kiểu cũ, không ném lỗi", async () => {
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+
+    await expect(writeChapterStep(10, "start", recorder)).resolves.toMatchObject({ blocked: false });
+
+    const writerRequest = generateText.mock.calls[0][0] as { prompt: string };
+    expect(writerRequest.prompt).toContain(OLD_PLAN_LINE);
+    expect(writerRequest.prompt).not.toContain("HỒ SƠ TRUYỆN");
+  });
+
+  it("[AC-4] continue: không gọi Architect, nhưng prompt vẫn mang hồ sơ đã lưu của chương", async () => {
+    state.chapter = { ...multiPassLifeChapter(fullText), storyBible: bible };
+    generateText.mockResolvedValue("Đoạn tiếp theo hoàn toàn mới, không trùng đoạn nào.");
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+
+    await writeChapterStep(10, "continue", recorder);
+
+    expect(ensureLifeStoryBible).not.toHaveBeenCalled();
+    const writerRequest = generateText.mock.calls[0][0] as { prompt: string };
+    expect(writerRequest.prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(writerRequest.prompt).toContain("SỰ-THẬT-HỒ-SƠ");
+  });
+
+  it("không phải chuyện đời → không gọi Architect", async () => {
+    state.series = { ...lifeSeries(), genre: "Tiên hiệp" };
+    const { recorder } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+
+    await writeChapterStep(10, "start", recorder);
+
+    expect(ensureLifeStoryBible).not.toHaveBeenCalled();
+  });
+});
+
+describe("writeChapterStep — lịch sử vẫn dùng Critic ngưỡng 75 với câu lý do cũ (AC-10, case 21)", () => {
+  const generateText = vi.fn();
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
+  const originalVercel = process.env.VERCEL;
+
+  beforeEach(() => {
+    const dossier = { topic: "Quang Trung", sources: [], fetchedAt: new Date().toISOString() };
+    const state: DbState = { chapter: multiPassLifeChapter(fullText, null, dossier), series: { ...lifeSeries(), genre: HISTORY_GENRE }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockReset().mockResolvedValue("tóm tắt giả");
+    generateJson.mockReset();
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+    delete process.env.VERCEL;
+  });
+
+  afterEach(() => {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  });
+
+  it("Critic 74 sau 2 vòng sửa → blocked đúng câu lý do cũ; không có Script Doctor", async () => {
+    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
+    generateJson
+      .mockResolvedValueOnce({ issues: [] }) // soát sự thật
+      .mockResolvedValueOnce({ score: 74, issues: complaint })
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] })
+      .mockResolvedValueOnce({ score: 74, issues: complaint })
+      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] })
+      .mockResolvedValueOnce({ issues: [] }) // soát lại đoạn Script Editor sửa (vòng 1)
+      .mockResolvedValueOnce({ issues: [] }); // soát lại đoạn Script Editor sửa (vòng 2)
+    const { recorder, jobs } = fakeRecorder();
+    const { writeChapterStep } = await import("./service");
+
+    const r = await writeChapterStep(10, "finish", recorder);
+
+    expect(r.blocked).toBe(true);
+    expect(r.warning).toBe("Critic chấm 74/100 (dưới 75) sau 2 vòng sửa");
+    expect(jobs.filter((j) => j.role === "critic")).toHaveLength(2);
   });
 });

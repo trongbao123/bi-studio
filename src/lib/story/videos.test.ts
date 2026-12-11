@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queueVideo } from "./videos";
 
-const mocks = vi.hoisted(() => ({ paused: vi.fn(), insert: vi.fn(), values: vi.fn(), returning: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  paused: vi.fn(), insert: vi.fn(), values: vi.fn(), returning: vi.fn(),
+  update: vi.fn(), set: vi.fn(), where: vi.fn(), heldReturning: vi.fn(),
+}));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
-vi.mock("@/db", () => ({ db: () => ({ insert: mocks.insert }) }));
+vi.mock("@/db", () => ({ db: () => ({ insert: mocks.insert, update: mocks.update }) }));
+
+/** Bản ghi video đang giữ vì liferewrite chưa qua cổng (`heldIds` rỗng = không có). */
+function stubHeldRewrite(heldIds: number[]) {
+  mocks.update.mockReturnValue({ set: mocks.set });
+  mocks.set.mockReturnValue({ where: mocks.where });
+  mocks.where.mockReturnValue({ returning: mocks.heldReturning });
+  mocks.heldReturning.mockResolvedValue(heldIds.map((id) => ({ id })));
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -16,6 +27,7 @@ describe("automatic render dispatch", () => {
     vi.stubEnv("GITHUB_ACTIONS", "");
     vi.stubEnv("GH_REPO", "test/repo");
     vi.stubEnv("GH_TOKEN", "fixture-token");
+    stubHeldRewrite([]);
     if (paused === "unavailable") mocks.paused.mockRejectedValue(new Error("settings unavailable"));
     else mocks.paused.mockResolvedValue(paused);
     mocks.insert.mockReturnValue({ values: mocks.values });
@@ -26,5 +38,20 @@ describe("automatic render dispatch", () => {
     expect(await queueVideo(10)).toBe(41);
     expect(mocks.values).toHaveBeenCalledWith({ chapterId: 10 });
     expect(dispatch).toHaveBeenCalledTimes(paused ? 0 : 1);
+  });
+});
+
+describe("duyệt tay chương liferewrite đang giữ", () => {
+  it("nhả đúng video đang giữ (bỏ cờ slimRewriting) thay vì tạo video trùng", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", "");
+    vi.stubEnv("GH_REPO", "test/repo");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    mocks.paused.mockResolvedValue(false);
+    stubHeldRewrite([77]);
+    const dispatch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", dispatch);
+    expect(await queueVideo(10)).toBe(77);
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 });
