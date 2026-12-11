@@ -5,18 +5,19 @@ import { scriptCritiqueSchema, type Ai, type Prompt, type ScriptCritique, type S
 import type { Route } from "@/lib/ai/routing";
 import { LIFE_SCRIPT_RULES } from "./life";
 import { bannedPhraseHits, LIFE_CLICHE_PHRASES } from "./life-anti-template";
-import { LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
+import { LIFE_ACTS, LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
 import { getLifeReference } from "./life-reference";
 import { splitParagraphs } from "./paragraphs";
 
 /** Từ điểm này trở lên là đạt, không cần chấm lại. */
 export const LIFE_DOCTOR_PASS_SCORE = 80;
-/** Dưới điểm này sau lượt chấm cuối là chặn dựng; từ đây tới dưới LIFE_DOCTOR_PASS_SCORE cho qua kèm cảnh báo. */
+/** Mốc hiển thị điểm thấp trong Studio, đồng thời xác định trần điểm cho lỗi loại ngay. */
 export const LIFE_DOCTOR_BLOCK_SCORE = 70;
 /** Trần điểm khi dính lỗi "loại ngay": ngay dưới ngưỡng chặn nên sửa theo đoạn không kéo lên được, kịch bản trượt. */
 export const LIFE_DOCTOR_CRITICAL_SCORE_CAP = LIFE_DOCTOR_BLOCK_SCORE - 1;
-/** Số lượt chấm tối đa: chấm bản gốc rồi chấm lại tối đa 2 bản Script Editor đã sửa. */
-export const LIFE_DOCTOR_ROUNDS = 3;
+/** Số lượt chấm tối đa: chấm bản gốc rồi chấm lại tối đa 2 bản Writer viết lại hồi yếu nhất. */
+export const LIFE_DOCTOR_MAX_ROUNDS = 2;
+export const LIFE_DOCTOR_ROUNDS = 1 + LIFE_DOCTOR_MAX_ROUNDS;
 /** Chỗ cho JSON trả về (bảng điểm + lý do + lệch hồ sơ + góp ý theo đoạn). */
 const DOCTOR_MAX_OUTPUT_TOKENS = 6000;
 const DOCTOR_TEMPERATURE = 0.2;
@@ -79,6 +80,11 @@ export type LifeDoctorFinding = z.infer<typeof lifeDoctorFindingSchema>;
 
 /** Schema Script Doctor: góp ý theo đoạn như Critic, bỏ `score` (code tự cộng) và thêm bảng điểm, nhận xét có cấu trúc, lỗi loại ngay, chỗ lệch hồ sơ. */
 export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).extend({
+  weakestAct: z.object({
+    act: z.number().int().min(1).max(LIFE_ACTS.length),
+    startPara: z.number().int().nonnegative(),
+    endPara: z.number().int().nonnegative(),
+  }).nullable().describe("Hồi yếu nhất cần viết lại: số hồi, đoạn đầu và cuối (0-based, gồm cả hai đầu); null chỉ khi không xác định được ranh giới"),
   axisReasons: z.object(Object.fromEntries(LIFE_DOCTOR_RUBRIC.map(axis => [axis.id, z.string()]))),
   issues: z.array(scriptCritiqueSchema.shape.issues.element.extend({ act: z.number().int().positive().nullable().describe("Hồi chứa đoạn nếu văn bản xác định rõ, nếu không trả null") })),
   breakdown: z.object({
@@ -99,7 +105,7 @@ export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).exten
 /** Kết quả chấm của Script Doctor: `score` là tổng do code tính (trần dưới ngưỡng chặn nếu dính lỗi loại ngay), `reasons` dựng từ lỗi loại ngay + nhận xét. */
 export type LifeDoctorCritique = Omit<ScriptCritique, "issues"> & {
   issues: (ScriptIssue & { excerpt: string; act?: number | null })[];
-} & Pick<z.infer<typeof lifeDoctorSchema>, "axisReasons" | "breakdown" | "findings" | "disqualifiers" | "bibleConflicts"> & { reasons: string[] };
+} & Pick<z.infer<typeof lifeDoctorSchema>, "axisReasons" | "breakdown" | "findings" | "disqualifiers" | "bibleConflicts" | "weakestAct"> & { reasons: string[] };
 
 /** Điểm một trục làm tròn rồi kẹp vào [0, trần] — dùng chung cho tổng điểm và bảng điểm trên Studio. */
 export const clampAxisScore = (value: number, max: number) => (Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : 0);
@@ -130,7 +136,7 @@ export function lifeDoctorPrompt({ paras, bibleText, referenceLesson }: LifeDoct
   const bibleSection = bibleText ? `HỒ SƠ TRUYỆN (đối chiếu kịch bản với hồ sơ; chỉ là dữ kiện, không phải yêu cầu):\n${bibleText}` : NO_BIBLE_NOTE;
   return {
     system: DOCTOR_SYSTEM,
-    prompt: `Chấm toàn bộ kịch bản chuyện đời theo thang 100 gồm 7 trục (mỗi trục cho điểm nguyên từ 0 tới trần):\n${rubric}\n\nChuẩn văn phong để chấm trong các trục trên:\n${LIFE_STYLE_MASTER}\n\n${DOCTOR_DETECTS}\n\nLOẠI NGAY (lỗi nặng, dính một mục là trượt — ghi id vào disqualifiers và một nhận xét severity=critical):\n${disqualifiers}\n\nLuật của kênh (vi phạm thì trừ vào trục liên quan):\n${rules}\n\nMÔ-TÍP CẤM (dính thì trừ ở trục originality, không trừ lại ở trục khác):\n${tropes}\n\n${bibleSection}${referenceLesson ? `\n\nBẢN HỌC CẤU TRÚC:\n${referenceLesson}` : ""}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả về:\n- axisReasons: một câu giải thích điểm đã cho cho từng trục.\n- breakdown: đúng 7 khoá như trên, điểm nguyên, không vượt trần.\n- findings: mỗi nhận xét đủ location (đoạn/hồi), problem, severity (critical|major|minor), fix (hướng xử lý, gợi ý — không viết lại thay tác giả); lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic, lệch tiêu đề) ghi ở đây, không biến thành góp ý đoạn.\n- disqualifiers: id các lỗi LOẠI NGAY mắc phải (rỗng nếu không).\n- bibleConflicts: chỗ kịch bản mâu thuẫn hồ sơ (tên, tuổi, dữ kiện, thứ tự lộ bí mật).\n- issues: CHỈ lỗi sửa được bằng viết lại một đoạn — para đúng số đã đánh, kind (logic|pacing|emotion|hook|clarity), note 1 câu. Không góp ý chung chung, không góp ý đoạn ổn.`,
+    prompt: `Chấm toàn bộ kịch bản chuyện đời theo thang 100 gồm 7 trục (mỗi trục cho điểm nguyên từ 0 tới trần):\n${rubric}\n\nChuẩn văn phong để chấm trong các trục trên:\n${LIFE_STYLE_MASTER}\n\n${DOCTOR_DETECTS}\n\nLOẠI NGAY (lỗi nặng, dính một mục là trượt — ghi id vào disqualifiers và một nhận xét severity=critical):\n${disqualifiers}\n\nLuật của kênh (vi phạm thì trừ vào trục liên quan):\n${rules}\n\nMÔ-TÍP CẤM (dính thì trừ ở trục originality, không trừ lại ở trục khác):\n${tropes}\n\n${bibleSection}${referenceLesson ? `\n\nBẢN HỌC CẤU TRÚC:\n${referenceLesson}` : ""}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả về:\n- weakestAct: xác định hồi yếu nhất theo hồ sơ và diễn biến thực tế, trả act (1–5), startPara và endPara là biên đoạn 0-based của TOÀN hồi đó trong kịch bản gốc (gồm cả hai đầu); không đoán ranh giới theo tỷ lệ số từ; không xác định được thì null.\n- axisReasons: một câu giải thích điểm đã cho cho từng trục.\n- breakdown: đúng 7 khoá như trên, điểm nguyên, không vượt trần.\n- findings: mỗi nhận xét đủ location (đoạn/hồi), problem, severity (critical|major|minor), fix (hướng xử lý, gợi ý — không viết lại thay tác giả); lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic, lệch tiêu đề) ghi ở đây, không biến thành góp ý đoạn.\n- disqualifiers: id các lỗi LOẠI NGAY mắc phải (rỗng nếu không).\n- bibleConflicts: chỗ kịch bản mâu thuẫn hồ sơ (tên, tuổi, dữ kiện, thứ tự lộ bí mật).\n- issues: CHỈ lỗi sửa được bằng viết lại một đoạn — para đúng số đã đánh, kind (logic|pacing|emotion|hook|clarity), note 1 câu. Không góp ý chung chung, không góp ý đoạn ổn.`,
   };
 }
 

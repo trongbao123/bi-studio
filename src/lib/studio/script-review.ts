@@ -5,6 +5,7 @@ import { LIFE_DISQUALIFIERS } from "@/lib/story/life-direction";
 import { clampAxisScore, LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, lifeDoctorRubricFor } from "@/lib/story/life-doctor";
 
 const savedReview = scriptCritiqueSchema.extend({
+  scoreHistory: z.array(z.number().int().min(0).max(100)).default([]),
   breakdown: z.record(z.string(), z.number()),
   axisReasons: z.record(z.string(), z.string()).optional(),
   issues: z.array(scriptCritiqueSchema.shape.issues.element.extend({
@@ -36,7 +37,7 @@ export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
     label: axisLabels[id], max, points: clampAxisScore(verdict.breakdown[id], max), reason: verdict.axisReasons?.[id],
   }));
   return {
-    ...chapter, axes, score: verdict.score, issues: verdict.issues,
+    ...chapter, axes, score: verdict.score, scoreHistory: verdict.scoreHistory, issues: verdict.issues,
     reasons: verdict.reasons, conflicts: verdict.bibleConflicts,
     disqualifiers: verdict.disqualifiers.map(id => LIFE_DISQUALIFIERS.find(rule => rule.id === id)?.label ?? id),
   };

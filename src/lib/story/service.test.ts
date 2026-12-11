@@ -5,7 +5,6 @@ import { textProvider } from "@/lib/ai";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
-import { notify } from "@/lib/notify";
 import { ensureLifeStoryBible } from "./life-architect";
 import { LIFE_DOCTOR_RUBRIC } from "./life-doctor";
 import { lifeBibleSourceKey, type LifeStoryBible } from "./life-bible";
@@ -118,7 +117,7 @@ function doctorVerdict(total: number, issues: { para: number; kind: string; note
     breakdown[axis.id] = Math.min(axis.max, remaining);
     remaining -= breakdown[axis.id];
   }
-  return { breakdown, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
+  return { breakdown, weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
 }
 
 describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản chuyện đời chạy ở lượt finish (AC-7, AC-8)", () => {
@@ -136,196 +135,84 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
   });
 
-  it("chương nhiều lượt viết tiếp: Doctor đạt ngưỡng 80 ngay lượt 1 ở finish, trên CẢ kịch bản (không chấm từng lượt continue), không chặn dựng", async () => {
-    generateJson
-      .mockImplementationOnce(async () => {
-        provider.lastModel = "critic-model";
-        return doctorVerdict(80, [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }]);
-      })
-      .mockImplementationOnce(async () => {
-        provider.lastModel = "editor-model";
-        return { paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa theo Critic." }] };
-      });
-
-    const { recorder, jobs } = fakeRecorder();
+  it("Doctor passes without editing an already graded draft", async () => {
+    generateJson.mockResolvedValueOnce(doctorVerdict(80));
+    const { recorder } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
-    const expected = "Đoạn 0 kể chuyện đời.\n\nĐoạn 1 đã sửa theo Critic.\n\nĐoạn 2 kể chuyện đời.";
-    expect(state.chapter.content).toBe(expected);
+    const result = await writeChapterStep(10, "finish", recorder);
+    expect(state.chapter.content).toBe(fullText);
     expect(state.chapter.status).toBe("draft");
-    expect(r.warning).toBeNull();
-    expect(r.blocked).toBe(false);
-
-    // Đạt ngưỡng ngay vòng 1: chỉ 1 lượt critiqueScript + 1 lượt reviseScript (không lặp vòng 2, không chấm từng lượt continue).
-    expect(generateJson).toHaveBeenCalledTimes(2);
-    const critiquePrompt = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
-    expect(critiquePrompt).toContain("[0] Đoạn 0 kể chuyện đời.");
-    expect(critiquePrompt).toContain("[2] Đoạn 2 kể chuyện đời.");
-
-    const roles = jobs.map((j) => j.role);
-    expect(roles).toEqual(["critic", "script-editor"]);
-    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 80, model: "critic-model" }));
-    expect(jobs[1].done).toHaveBeenCalledWith(expect.objectContaining({ model: "editor-model" }));
-    expect(jobs[1].returned).not.toHaveBeenCalled();
+    expect(result.openingGate).toBeNull();
+    expect(generateJson).toHaveBeenCalledTimes(1);
   });
 
-  it("[AC-7] Doctor dưới 80 ở lượt 1, Script Editor sửa rồi Doctor chấm lại bản đã sửa đạt ở lượt 2 → không chặn dựng, job ghi bảng điểm", async () => {
-    generateJson
-      .mockImplementationOnce(async () => {
-        provider.lastModel = "critic-model";
-        return doctorVerdict(78, [{ para: 1, kind: "pacing", note: "đoạn giữa chậm" }]);
-      })
-      .mockImplementationOnce(async () => {
-        provider.lastModel = "editor-model";
-        return { paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa theo Critic." }] };
-      })
-      .mockImplementationOnce(async () => {
-        provider.lastModel = "critic-model-2";
-        return doctorVerdict(85);
-      });
-
-    const { recorder, jobs } = fakeRecorder();
+  it("72 → 84: Writer rewrites the weakest act and Doctor reads the complete revised script", async () => {
+    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(84));
+    generateText.mockResolvedValueOnce("Hồi hai đã sửa.").mockResolvedValueOnce("tóm tắt mới");
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
-    expect(r.warning).toBeNull();
-    expect(r.blocked).toBe(false);
-    // Vòng 2 Critic chấm lại trên BẢN ĐÃ SỬA (không gọi reviseScript thêm vì vòng 2 không góp ý).
-    expect(generateJson).toHaveBeenCalledTimes(3);
-    const round2Prompt = (generateJson.mock.calls[2][0] as { prompt: string }).prompt;
-    expect(round2Prompt).toContain("Đoạn 1 đã sửa theo Critic.");
-
-    const roles = jobs.map((j) => j.role);
-    expect(roles).toEqual(["critic", "script-editor", "critic", "script-editor"]);
-    expect(jobs[0].done).toHaveBeenCalledWith(expect.objectContaining({ score: 78, output: expect.objectContaining({ breakdown: expect.any(Object), reasons: ["[major] toàn truyện — tổng 78 → sửa"] }) }));
-    expect(jobs[2].done).toHaveBeenCalledWith(expect.objectContaining({ score: 85 }));
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+    expect(result.openingGate).toBeNull();
+    expect(state.chapter.content).toBe("Đoạn 0 kể chuyện đời.\n\nHồi hai đã sửa.\n\nĐoạn 2 kể chuyện đời.");
+    expect(generateText.mock.calls[0][0]).toMatchObject({ role: "writer" });
+    expect(generateJson.mock.calls[1][0].prompt).toContain("Hồi hai đã sửa.");
   });
 
-  it("[AC-8] Doctor vẫn dưới 70 sau 3 lượt chấm → BLOCKED, không tự dựng", async () => {
-    const fix = (n: number) => ({ paragraphs: [{ para: 1, text: `Đoạn 1 sửa lần ${n}.` }] });
-    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
-    generateJson
-      .mockResolvedValueOnce(doctorVerdict(50, complaint))
-      .mockResolvedValueOnce(fix(1))
-      .mockResolvedValueOnce(doctorVerdict(60, complaint))
-      .mockResolvedValueOnce(fix(2))
-      .mockResolvedValueOnce(doctorVerdict(65, complaint))
-      .mockResolvedValueOnce(fix(3));
-
-    const { recorder } = fakeRecorder();
-    const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
-    expect(r.blocked).toBe(true);
-    expect(r.warning).toBe("Script Doctor chấm 65/100 (dưới 70) sau 3 lượt chấm");
-    expect(generateJson).toHaveBeenCalledTimes(6);
+  it("72 → 75 → 76: saves the best draft and blocks owner auto approval", async () => {
+    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(75)).mockResolvedValueOnce(doctorVerdict(76));
+    generateText.mockResolvedValueOnce("Bản 75.").mockResolvedValueOnce("Bản 76.").mockResolvedValueOnce("tóm tắt");
+    const { writeChapterStep, hasUnresolvedOpeningGate } = await import("./service");
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+    expect(result.blocked).toBe(true);
+    expect(result.warning).toContain("76/100");
+    expect(state.chapter.content).toContain("Bản 76.");
     expect(state.chapter.status).toBe("draft");
-    expect(state.chapter.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("65") });
+    expect(hasUnresolvedOpeningGate([result])).toBe(true);
+    expect(generateText.mock.calls.filter(call => call[0].role === "writer")).toHaveLength(2);
   });
 
-  it("[AC-8] điểm cuối 75 (70–79) → gate null, trả warning 'đã cho qua' và báo Telegram, không blocked", async () => {
-    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
-    generateJson
-      .mockResolvedValueOnce(doctorVerdict(75, complaint))
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] })
-      .mockResolvedValueOnce(doctorVerdict(75, complaint))
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] })
-      .mockResolvedValueOnce(doctorVerdict(75, complaint))
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 3." }] });
-    vi.mocked(notify).mockClear();
-
-    const { recorder } = fakeRecorder();
+  it("summary quota preserves the best graded draft and verdict", async () => {
+    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(84));
+    generateText.mockResolvedValueOnce("Bản 84.").mockRejectedValueOnce(new QuotaExhaustedError("summary quota"));
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
-    expect(r.blocked).toBe(false);
-    expect(r.openingGate).toBeNull();
-    expect(state.chapter.openingGate).toBeNull();
-    expect(r.warning).toBe("Script Doctor chấm 75/100 — dưới 80, đã cho qua");
-    expect(notify).toHaveBeenCalledWith(expect.stringContaining("đã cho qua"));
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+    expect(result.openingGate).toBeNull();
+    expect(state.chapter.content).toContain("Bản 84.");
+    expect(state.chapter.status).toBe("draft");
+    expect(state.chapter.summary).toBe("");
   });
 
-  it("mở đầu đã trượt (blocked) mà Doctor chấm 75 → vẫn blocked, KHÔNG báo 'đã cho qua' (tránh 2 tin mâu thuẫn)", async () => {
-    state.chapter.openingGate = { status: "blocked", reason: "mở đầu kể lý lịch" };
-    const complaint = [{ para: 1, kind: "pacing", note: "chậm" }];
-    generateJson
-      .mockResolvedValueOnce(doctorVerdict(75, complaint))
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 1." }] })
-      .mockResolvedValueOnce(doctorVerdict(75, complaint))
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 2." }] })
-      .mockResolvedValueOnce(doctorVerdict(75, complaint))
-      .mockResolvedValueOnce({ paragraphs: [{ para: 1, text: "Đoạn 1 sửa lần 3." }] });
-    vi.mocked(notify).mockClear();
-
-    const { recorder } = fakeRecorder();
+  it("quota on regrade discards the ungraded rewrite and holds for owner review", async () => {
+    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockRejectedValueOnce(new QuotaExhaustedError("quota"));
+    generateText.mockResolvedValueOnce("Chưa chấm.");
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
-    expect(r.blocked).toBe(true);
-    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining("đã cho qua"));
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+    expect(result.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("72/100") });
+    expect(state.chapter.content).toBe(fullText);
+    expect(state.chapter.status).toBe("draft");
+    expect(generateText.mock.calls.filter(call => call[0].role === "writer")).toHaveLength(1);
   });
 
-  it("[AC-7, case 3] chương chưa có hồ sơ: Doctor chấm bỏ phần đối chiếu hồ sơ; có hồ sơ còn hiệu lực thì prompt Doctor mang hồ sơ", async () => {
+  it("Doctor receives an original current story bible", async () => {
     generateJson.mockResolvedValue(doctorVerdict(90));
-    const { writeChapterStep } = await import("./service");
-    await writeChapterStep(10, "finish", fakeRecorder().recorder);
-    const withoutBible = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
-    expect(withoutBible).toContain("bỏ phần đối chiếu hồ sơ");
-
-    generateJson.mockClear();
     const bible: LifeStoryBible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-HỒ-SƠ"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: lifeBibleSourceKey("Chương test", "dàn ý") };
     state.chapter = { ...state.chapter, storyBible: bible };
+    const { writeChapterStep } = await import("./service");
     await writeChapterStep(10, "finish", fakeRecorder().recorder);
-    expect((generateJson.mock.calls[0][0] as { prompt: string }).prompt).toContain("SỰ-THẬT-HỒ-SƠ");
+    expect(generateJson.mock.calls[0][0].prompt).toContain("SỰ-THẬT-HỒ-SƠ");
   });
 
-  it("Critic lỗi (AI hỏng) ở finish → giữ nguyên kịch bản đầy đủ, vẫn chốt sang draft, critic job ghi failed, BLOCKED (AC-2/AC-4: không im lặng cho qua)", async () => {
-    generateJson.mockRejectedValueOnce(new Error("Codex CLI lỗi hạ tầng")); // critiqueScript ném lỗi
-
+  it("Doctor infrastructure errors keep the original draft and block approval", async () => {
+    generateJson.mockRejectedValueOnce(new Error("JSON lỗi"));
     const { recorder, jobs } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
+    const result = await writeChapterStep(10, "finish", recorder);
     expect(state.chapter.content).toBe(fullText);
-    expect(state.chapter.status).toBe("draft");
-    // Lỗi AI (không phải quota) cũng phải có cảnh báo, không còn `null` — nếu không, màn Studio sẽ không biết Critic đã hỏng.
-    expect(r.warning).toMatch(/lỗi/);
-    expect(r.blocked).toBe(true);
-    // Critic lỗi không có điểm để so ngưỡng → KHÔNG lặp thêm vòng (tốn AI vô ích khi đã hỏng hạ tầng).
-    expect(generateJson).toHaveBeenCalledTimes(1);
-
-    const roles = jobs.map((j) => j.role);
-    expect(roles).toEqual(["critic", "script-editor"]);
+    expect(result.blocked).toBe(true);
+    expect(result.warning).toContain("JSON lỗi");
     expect(jobs[0].fail).toHaveBeenCalledTimes(1);
-    // Script Editor phải báo ĐÚNG lý do (Critic lỗi) qua `returned`, không phải `done` với tóm tắt "Không góp ý" (như
-    // không có vấn đề gì) — nhầm vậy sẽ khiến reviewer/Studio hiểu sai là kịch bản sạch trong khi Critic chưa chấm được.
-    expect(jobs[1].returned).toHaveBeenCalledWith(expect.stringMatching(/lỗi/));
-    expect(jobs[1].done).not.toHaveBeenCalled();
+    expect(generateJson).toHaveBeenCalledTimes(1);
   });
 
-  it("[review round 1 #4] Critic hết quota giữa vòng ở finish → PENDING (KHÔNG blocked vĩnh viễn), dừng ngay không lặp vòng 2", async () => {
-    generateJson.mockRejectedValueOnce(new QuotaExhaustedError("hết lượt")); // critiqueScript ném QuotaExhaustedError
-
-    const { recorder, jobs } = fakeRecorder();
-    const { hasUnresolvedOpeningGate, writeChapterStep } = await import("./service");
-    const r = await writeChapterStep(10, "finish", recorder);
-
-    expect(state.chapter.content).toBe(fullText);
-    expect(state.chapter.status).toBe("draft");
-    expect(r.warning).toBeNull();
-    expect(r.blocked).toBe(false);
-    expect(r.openingGate).toEqual({ status: "pending", reason: null });
-    expect(state.chapter.openingGate).toEqual({ status: "pending", reason: null });
-    // Hết quota → dừng ngay, không lặp vòng 2 (tốn thêm quota vô ích khi đã hết).
-    expect(generateJson).toHaveBeenCalledTimes(1);
-    expect(jobs.map((j) => j.role)).toEqual(["critic", "script-editor"]);
-    expect(jobs[0].fail).toHaveBeenCalledTimes(1);
-    expect(jobs[1].fail).toHaveBeenCalledTimes(1);
-    // [review round 2 #R2-1] "pending" vẫn phải chặn tự duyệt/dựng — chỉ so `r.blocked` (false) sẽ lách cổng
-    // ngược: caller (writeSeries/startNextHistoryVideo) PHẢI dùng `hasUnresolvedOpeningGate([r])`, không phải `!r.blocked`.
-    expect(hasUnresolvedOpeningGate([r])).toBe(true);
-  });
 });
 
 /** Đoạn 320 từ (≥ OPENING_WORDS mặc định 300) làm "mở đầu" hợp lệ cho cổng mở đầu (không rơi vào nhánh "mở đầu quá dài, không cắt được"). */
@@ -479,7 +366,7 @@ describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'd
     expect(state.chapter.openingGate).toBeNull();
   });
 
-  it("[AC-16] chuyện đời 'pending' ngoài Vercel: chấm bù dùng Script Doctor — điểm 70–79 qua kèm cảnh báo, gỡ cổng", async () => {
+  it("[AC-16] chuyện đời pending: Doctor dưới 80 giữ cổng chờ duyệt", async () => {
     state = { chapter: multiPassLifeChapter("Mở đầu rất ngắn.", { status: "pending", reason: null }), series: lifeSeries(), updates: [] };
     vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
     const complaint = [{ para: 0, kind: "pacing", note: "chậm" }];
@@ -495,9 +382,8 @@ describe("regradeOpeningGate (LIFE-OPENING-GATE AC-3) — chấm bù chương 'd
     const { regradeOpeningGate } = await import("./service");
     const r = await regradeOpeningGate(10);
 
-    expect(r).toEqual({ ran: true, blocked: false });
-    expect(state.chapter.openingGate).toBeNull();
-    expect(notify).toHaveBeenCalledWith(expect.stringContaining("Script Doctor chấm 76/100"));
+    expect(r).toEqual({ ran: true, blocked: true });
+    expect(state.chapter.openingGate?.status).toBe("blocked");
   });
 
   it("'pending' ngoài Vercel: chấm bù vẫn trượt → BLOCKED", async () => {

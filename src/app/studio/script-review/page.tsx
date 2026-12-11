@@ -55,6 +55,7 @@ function ReviewCard({ review }: { review: ChapterReview }) {
       </div>
     </header>
     <p className="break-words text-xs text-muted">{review.finishedAt?.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) ?? "Chưa rõ thời điểm chấm"} · {review.model ?? "Chưa ghi model"}</p>
+    {review.scoreHistory.length > 0 && <p className="text-sm">Điểm từng lượt: {review.scoreHistory.join(" → ")} · Bản giữ lại: {review.score}/100</p>}
     <details className="border-t border-border pt-3 text-sm">
       <summary className="cursor-pointer font-medium text-gold">Bảng điểm và góp ý</summary>
       <div className="mt-4 space-y-5 break-words">

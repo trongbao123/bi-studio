@@ -21,6 +21,7 @@ import { lifeOutlineDirectionIssues } from "./life-rotation";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
 import { currentLifeBible } from "./life-bible";
+import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
 import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
@@ -318,8 +319,20 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     content = gated.content;
     openingGate = gated.openingGate;
     warning = openingGate?.status === "blocked" ? openingGate.reason : gated.warning;
-    const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
-    await db().update(chapters).set({ content, summary, status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    if (isLifeStory(s)) {
+      await db().update(chapters).set({ content, summary: "", status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+      if (!openingGate) {
+        try {
+          const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
+          await db().update(chapters).set({ summary, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+        } catch (error) {
+          if (!(error instanceof QuotaExhaustedError)) throw error;
+        }
+      }
+    } else {
+      const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
+      await db().update(chapters).set({ content, summary, status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    }
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
     // Chuyện đời: hồ sơ truyện được dựng và LƯU trước lượt Writer đầu; lỗi/Vercel thì không có hồ sơ, Writer viết kiểu cũ.
