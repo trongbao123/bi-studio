@@ -1,3 +1,4 @@
+import { CPU_FAILURE_REASON } from "../qc-cpu";
 // Phân loại lý do cửa sổ QC AI bị skip: HẠ TẦNG (hết quota, đăng nhập, mạng…) hay lỗi nội dung/dựng.
 // Tách khỏi `revision.ts` — chuỗi `reason` là kết quả `windowFailureReason` ở đó.
 
@@ -30,6 +31,7 @@ export const QC_DISABLED_REASON = "QC AI đang tắt";
 
 const INFRASTRUCTURE_FAILURE_REASONS: ReadonlySet<string> = new Set([
   QC_DISABLED_REASON,
+  CPU_FAILURE_REASON,
   "hết hạn mức QC",
   "chưa có route QC khả dụng",
   "xác thực Gemini thất bại",
@@ -55,9 +57,10 @@ const QUOTA_REASON = "hết hạn mức QC";
 const isKaggleFailure = ({ reason }: WindowFailure) => reason.startsWith(`${KAGGLE_STAGE}${STAGE_SEPARATOR}`);
 
 /** Loại thiếu QC AI do hạ tầng: "kaggle" khi MỌI cửa sổ skip vì engine Kaggle, "quota" khi MỌI cửa sổ skip vì hết hạn mức, "infrastructure" khi lẫn lý do hạ tầng khác, `undefined` nếu không phải thuần hạ tầng. */
-export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "kaggle" | "infrastructure" | "disabled" | undefined {
+export function aiUnavailableKind(failures: WindowFailure[]): "quota" | "kaggle" | "cpu" | "infrastructure" | "disabled" | undefined {
   if (!onlyInfrastructureFailures(failures)) return undefined;
   if (failures.every(({ reason }) => reason === QC_DISABLED_REASON)) return "disabled";
+  if (failures.every(({ reason }) => reason === CPU_FAILURE_REASON)) return "cpu";
   if (failures.every(isKaggleFailure)) return "kaggle";
   return failures.every(({ reason }) => reason === QUOTA_REASON || reason.endsWith(`${STAGE_SEPARATOR}${QUOTA_REASON}`)) ? "quota" : "infrastructure";
 }

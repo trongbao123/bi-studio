@@ -1,5 +1,5 @@
 // QC AI trên Kaggle (QC_ENGINE=kaggle): gom các cửa sổ mẫu của MỘT video thành MỘT kernel GPU (Qwen3-VL xem khung hình + Whisper nghe tiếng)
-// → results.json theo schema QcWindowVerdict. Không dùng Gemini. Lỗi/quá hạn chờ GPU → QcKaggleError; caller coi cửa sổ là "AI không chấm được".
+// → results.json theo schema QcWindowVerdict. Không dùng Gemini. Lỗi/quá hạn chờ GPU → QcKaggleError; runner tiếp tục chấm các cửa sổ còn thiếu bằng CPU.
 // Kernel không chứa secret; dataset private, xoá sau khi xong.
 import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,11 +14,12 @@ import { quotaAllows } from "./tts-kaggle";
 import type { QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { Cue } from "./text";
 
-export type QcEngine = "kaggle" | "default";
+export type QcEngine = "kaggle" | "cpu" | "default";
 
-/** `QC_ENGINE` (biến repo): kaggle | (mặc định) không đặt. Giá trị lạ → mặc định. */
+/** `QC_ENGINE` (biến repo): kaggle | cpu | (mặc định) không đặt. Giá trị lạ → mặc định. */
 export function qcEngine(env: Record<string, string | undefined> = process.env): QcEngine {
-  return env.QC_ENGINE?.trim().toLowerCase() === "kaggle" ? "kaggle" : "default";
+  const engine = env.QC_ENGINE?.trim().toLowerCase();
+  return engine === "kaggle" || engine === "cpu" ? engine : "default";
 }
 
 export type QcKaggleFailure = keyof typeof KAGGLE_FAILURE_REASONS;

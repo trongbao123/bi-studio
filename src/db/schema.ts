@@ -47,8 +47,12 @@ export type VideoQc = {
   aiCoverage: number;
   /** Phạm vi QC AI đã chọn chấm, [từ giây, đến giây] theo bản xuất: `aiCoverage` tính trên tập này (video dài chỉ chấm 10 phút đầu + mẫu giữa/cuối), không phải toàn video. Vắng = chấm toàn bộ. */
   sampledWindows?: [number, number][];
-  /** QC AI không chấm được vì hạ tầng, không phải vì nội dung: "quota" = hết hạn mức; "kaggle" = engine Kaggle không chạy được (quá hạn chờ GPU, hết quota GPU, kernel lỗi); "infrastructure" = lý do hạ tầng khác (đăng nhập, mạng…). Vắng = AI đã chấm (hoặc chấm thiếu do nội dung). */
-  aiUnavailable?: "quota" | "kaggle" | "infrastructure" | "disabled";
+  /** Engine cuối cùng xử lý lô cửa sổ của bản xuất được giữ lại. */
+  engine?: "cpu" | "kaggle";
+  /** Có cửa sổ chưa được chấm vì hết ngân sách CPU. */
+  cpuBudgetExhausted?: true;
+  /** Nguyên nhân hạ tầng khi QC AI không chấm đủ cửa sổ. */
+  aiUnavailable?: "quota" | "cpu" | "kaggle" | "infrastructure" | "disabled";
   rounds: number;
   issues: QcIssue[];
 };

@@ -20,16 +20,17 @@ function isInfrastructureUnreviewedApproval(qc: VideoQc, humanApproval: boolean 
   return Boolean(humanApproval) && qc.decision === "approval" && qc.aiCoverage < 1;
 }
 
-const OWNER_APPROVABLE_AI_GAPS: ReadonlySet<string> = new Set(["quota", "kaggle", "disabled"]);
+const OWNER_APPROVABLE_AI_GAPS: ReadonlySet<string> = new Set(["quota", "kaggle", "cpu", "disabled"]);
 
 /**
- * QC máy đạt, AI chưa chấm VÌ HẾT QUOTA hoặc Kaggle không chạy được (cờ `aiUnavailable: "quota" | "kaggle"` do pipeline ghi) và chủ kênh đã duyệt tay.
+ * QC máy đạt và phần AI còn thiếu được phép duyệt tay (hạ tầng đã phân loại hoặc hết ngân sách CPU).
  * Trước duyệt: chỉ `approval` + `humanApproval`. Sau duyệt (`approveVideo` đổi `decision` → `publish`, giữ cờ quota) đường
  * đăng không truyền `humanApproval` nên nhận `publish` — pipeline không bao giờ tự ghi `publish` kèm cờ này (`decide` trả `approval`).
  * AI chấm thấp / lỗi nội dung / QC máy trượt không vào đây.
  */
-function isOwnerApprovedQuotaGap(qc: VideoQc, humanApproval: boolean | undefined, passScore: number): boolean {
-  if (!qc.machinePass || !OWNER_APPROVABLE_AI_GAPS.has(qc.aiUnavailable ?? "")) return false;
+function isOwnerApprovedAiGap(qc: VideoQc, humanApproval: boolean | undefined, passScore: number): boolean {
+  const budgetGap = qc.cpuBudgetExhausted && qc.aiCoverage < 1;
+  if (!qc.machinePass || !(budgetGap || OWNER_APPROVABLE_AI_GAPS.has(qc.aiUnavailable ?? ""))) return false;
   const approved = qc.decision === "publish" || (humanApproval === true && qc.decision === "approval");
   if (!approved) return false;
   return qc.score === null || (Number.isFinite(qc.score) && qc.score >= passScore && qc.score <= MAX_QC_SCORE);
@@ -43,7 +44,7 @@ export function passesPublicationReview({ qc, assetId, passScore, humanApproval 
     const scoreOk = qc.score === null || (Number.isFinite(qc.score) && qc.score >= passScore && qc.score <= MAX_QC_SCORE);
     return scoreOk && Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
   }
-  if (isOwnerApprovedQuotaGap(qc, humanApproval, passScore)) return Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
+  if (isOwnerApprovedAiGap(qc, humanApproval, passScore)) return Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
   // `aiCoverage` là tỷ lệ trên tập cửa sổ đã chọn (`qc.sampledWindows`), nên 1 nghĩa là mọi cửa sổ mẫu đều đã chấm.
   if (qc.aiCoverage !== 1) return false;
   if (typeof qc.score !== "number" || !Number.isFinite(qc.score) || !Number.isFinite(passScore) || qc.score < passScore || qc.score > MAX_QC_SCORE) return false;

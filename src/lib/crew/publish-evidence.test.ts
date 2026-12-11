@@ -77,7 +77,14 @@ describe("publication evidence for the selected release asset", () => {
     });
   });
 
-  describe.each(["kaggle", "disabled"] as const)("Chủ kênh duyệt tay khi aiUnavailable=%s", (aiUnavailable) => {
+  it("hết ngân sách CPU chỉ cho đăng sau khi chủ kênh duyệt bản xuất", () => {
+    const partial: VideoQc = { ...evidence, decision: "approval", engine: "cpu", cpuBudgetExhausted: true, aiCoverage: 0.5 };
+    expect(passesPublicationReview({ ...request, qc: partial })).toBe(false);
+    expect(passesPublicationReview({ ...request, qc: partial, humanApproval: true })).toBe(true);
+    expect(passesPublicationReview({ ...request, qc: { ...partial, decision: "publish" } })).toBe(true);
+  });
+
+  describe.each(["kaggle", "cpu", "disabled"] as const)("Chủ kênh duyệt tay khi aiUnavailable=%s", (aiUnavailable) => {
     const kaggle: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0, aiUnavailable, rounds: 0 };
 
     it("approval chỉ đăng được khi chủ kênh duyệt; sau duyệt giữ cờ vẫn đăng được; không tự đăng", () => {

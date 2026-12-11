@@ -4,7 +4,7 @@ import { QC_CRITERIA } from "@/lib/crew/qc-types";
 import { QcKaggleError, qcEngine, reviewWindowsOnKaggle } from "../qc-kaggle";
 import { aiUnavailableKind } from "./qc-infra-failure";
 import type { QcVerdictCache } from "./qc-cache-store";
-import { cachedBatchReviewer, kaggleBatchReviewer, kaggleCacheKey, configuredBatchReviewer } from "./qc-kaggle-review";
+import { cachedBatchReviewer, kaggleBatchReviewer, kaggleCacheKey, configuredBatchReviewer, type ReviewBatchInput } from "./qc-kaggle-review";
 
 vi.mock("../qc-kaggle", async (importOriginal) => ({ ...(await importOriginal<typeof import("../qc-kaggle")>()), reviewWindowsOnKaggle: vi.fn() }));
 
@@ -12,17 +12,18 @@ const kaggle = vi.mocked(reviewWindowsOnKaggle);
 const scores = Object.fromEntries(QC_CRITERIA.map((criterion) => [criterion, 90])) as QcWindowVerdict["scores"];
 const verdict: QcWindowVerdict = { scores, issues: [] };
 const windows = [{ from: 0, to: 600 }, { from: 600, to: 1200 }];
-const input = { windows, file: "f.mp4", context: "c", cues: [] };
+const input: ReviewBatchInput = { windows, file: "f.mp4", context: "c", cues: [] };
 const memory = (): QcVerdictCache & { map: Map<string, QcWindowVerdict> } => {
   const map = new Map<string, QcWindowVerdict>();
   return { map, get: async (key) => map.get(key), put: async (key, value) => void map.set(key, value) };
 };
 
 describe("qcEngine", () => {
-  it("mặc định tắt; chỉ 'kaggle' (không phân biệt hoa thường) bật", () => {
+  it("mặc định tắt; chấp nhận kaggle và cpu không phân biệt hoa thường", () => {
     expect(qcEngine({})).toBe("default");
     expect(qcEngine({ QC_ENGINE: "gemini" })).toBe("default");
     expect(qcEngine({ QC_ENGINE: " Kaggle " })).toBe("kaggle");
+    expect(qcEngine({ QC_ENGINE: " Cpu " })).toBe("cpu");
   });
 });
 
@@ -93,7 +94,7 @@ describe("configuredBatchReviewer", () => {
   it.each(["kaggle", "cpu"] as const)("ghi engine thực tế khi chọn %s", async (engine) => {
     const gpu = vi.fn().mockResolvedValue({ reviewedWindows: windows, verdicts: windows.map(() => verdict), failures: [], engine: "kaggle" });
     const cpu = vi.fn().mockResolvedValue({ reviewedWindows: windows, verdicts: windows.map(() => verdict), failures: [], engine: "cpu" });
-    const out = await configuredBatchReviewer({ engine, kaggle: gpu, cpu })(input);
+    const out = await configuredBatchReviewer({ frameStep: 30, engine, kaggle: gpu, cpu })(input);
     expect(out.engine).toBe(engine);
     expect(gpu).toHaveBeenCalledTimes(engine === "kaggle" ? 1 : 0);
     expect(cpu).toHaveBeenCalledTimes(engine === "cpu" ? 1 : 0);
@@ -105,9 +106,42 @@ describe("configuredBatchReviewer", () => {
       engine: "cpu", reviewedWindows: windows, verdicts: windows.map(() => success ? verdict : "skipped"),
       failures: success ? [] : windows.map(window => ({ ...window, reason: "CPU QC không chạy được" })),
     });
-    const out = await configuredBatchReviewer({ engine: "kaggle", kaggle: kaggleBatchReviewer, cpu })(input);
+    const out = await configuredBatchReviewer({ frameStep: 30, engine: "kaggle", kaggle: kaggleBatchReviewer, cpu })(input);
     expect(cpu).toHaveBeenCalledOnce();
     expect(out.engine).toBe("cpu");
-    expect(aiUnavailableKind(out.failures)).toBe(success ? undefined : "infrastructure");
+    expect(aiUnavailableKind(out.failures)).toBe(success ? undefined : "cpu");
   });
+});
+
+it("cache giữ đúng engine và mật độ khung khi CPU bù phần Kaggle còn thiếu", async () => {
+  const store = memory();
+  const cache = { store, keyOf: (window: { from: number }) => String(window.from) };
+  store.map.set(kaggleCacheKey("0"), verdict);
+  const gpu = vi.fn().mockResolvedValue({
+    engine: "kaggle", reviewedWindows: [windows[1]], verdicts: ["skipped"], failures: [],
+  });
+  const cpu = vi.fn(async ({ windows: missing }: typeof input) => ({
+    engine: "cpu" as const, reviewedWindows: missing, verdicts: missing.map(() => verdict), failures: [],
+  }));
+  const reviewers = { frameStep: 30, kaggle: gpu, cpu };
+  const out = await configuredBatchReviewer({ ...reviewers, engine: "kaggle" })({ ...input, cache });
+  expect(cpu).toHaveBeenCalledWith(expect.objectContaining({ windows: [windows[1]] }));
+  expect(out).toMatchObject({ engine: "cpu", verdicts: [verdict, verdict], failures: [] });
+  expect(store.map.has(kaggleCacheKey("600"))).toBe(false);
+  const cachedInput = { ...input, cache, windows: [windows[1]] };
+  const hits = await configuredBatchReviewer({ ...reviewers, engine: "cpu" })(cachedInput);
+  expect(hits.engine).toBe("cpu");
+  expect(cpu).toHaveBeenCalledTimes(1);
+  await configuredBatchReviewer({ ...reviewers, frameStep: 60, engine: "cpu" })(cachedInput);
+  expect(cpu).toHaveBeenCalledTimes(2);
+});
+
+it("Kaggle chấm một phần rồi CPU hết giờ ngay: giữ điểm Kaggle và ghi engine cuối là CPU", async () => {
+  const kagglePartial = vi.fn().mockResolvedValue({
+    engine: "kaggle", reviewedWindows: windows, verdicts: [verdict, "skipped"], failures: [],
+  });
+  const failures = [{ ...windows[1], reason: "Hết ngân sách QC CPU" }];
+  const cpu = vi.fn().mockResolvedValue({ engine: "cpu", reviewedWindows: [windows[1]], verdicts: ["skipped"], failures });
+  const out = await configuredBatchReviewer({ engine: "kaggle", kaggle: kagglePartial, cpu, frameStep: 30 })(input);
+  expect(out).toMatchObject({ engine: "cpu", failures, verdicts: [verdict, "skipped"] });
 });

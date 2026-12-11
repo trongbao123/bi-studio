@@ -610,7 +610,7 @@ describe("runQcAndRevise — engine Kaggle (reviewBatch)", () => {
     const result = await runQcAndRevise(baseInput({ seconds: 1200, deps: depsWith(reviewBatch),
       recorder: recordingRecorder().recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
     const saved = videoQcFromRevision(result);
-    expect(saved).toMatchObject({ engine: "cpu", aiCoverage: 0.5, decision: "approval", score: 95 });
+    expect(saved).toMatchObject({ engine: "cpu", cpuBudgetExhausted: true, aiCoverage: 0.5, decision: "approval", score: 95 });
     expect(saved.aiUnavailable).toBeUndefined();
   });
 

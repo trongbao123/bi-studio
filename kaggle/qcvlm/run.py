@@ -20,11 +20,7 @@ import time
 WORK = "/kaggle/working"
 FRAMES_DIR = "/tmp/qc-frames"
 FRAME_WIDTH = 640
-BLACK_LUMA = 10.0
-BLACK_STDDEV = 6.0
 MAX_NEW_TOKENS = 450
-MAX_BAD_CHUNK_RATIO = 0.5
-VLM_NOTE_LIMIT = 300
 
 
 def log(text: str) -> None:
@@ -60,6 +56,12 @@ def extract_frames(video: str, out_dir: str, step: int) -> list[str]:
     return sorted(glob.glob(f"{out_dir}/*.jpg"))
 
 
+def transcribe_words(model, wav: str) -> list[dict]:
+    segments, _ = model.transcribe(wav, language="vi", word_timestamps=True, vad_filter=False, beam_size=1)
+    return [{"word": word.word.strip(), "start": float(word.start), "end": float(word.end)}
+            for segment in segments for word in (segment.words or [])]
+
+
 def transcribe_windows(jobs: dict, scoring) -> dict[str, dict]:
     """Whisper từng cửa sổ → từ có mốc giây. Lỗi môi trường (cuDNN…) → thử CPU int8; vẫn lỗi → asr=None cho cửa sổ đó (voice/subtitles = null)."""
     from faster_whisper import WhisperModel
@@ -78,8 +80,7 @@ def transcribe_windows(jobs: dict, scoring) -> dict[str, dict]:
         t0 = time.time()
         try:
             extract_audio(window["file_path"], wav)
-            segments, info = model.transcribe(wav, language="vi", word_timestamps=True, vad_filter=False, beam_size=1)
-            words = [{"word": w.word.strip(), "start": float(w.start), "end": float(w.end)} for seg in segments for w in (seg.words or [])]
+            words = transcribe_words(model, wav)
             results[window["id"]] = {"words": words, "seconds": round(time.time() - t0, 1)}
             log(f"MTS_QC asr id={window['id']} device={device} words={len(words)} sec={time.time() - t0:.1f}")
         except Exception as error:  # noqa: BLE001
@@ -114,21 +115,6 @@ def frame_stats(paths: list[str]) -> list[dict]:
     return stats
 
 
-def chunk_prompt(o: dict) -> str:
-    return (
-        f"Bạn là QC video của kênh YouTube kể chuyện. Đây là {o['count']} khung hình liên tiếp, cách nhau {o['step']} giây, "
-        f"từ giây {o['t0']:.0f} đến {o['t1']:.0f} của một đoạn video.\n"
-        f"Lời kể (giọng đọc) trong đoạn này: «{o['narration'] or '(không có lời kể)'}»\n"
-        f"Bối cảnh kênh: {o['context'][:500]}\n"
-        "Liệt kê LỖI NHÌN THẤY được, không bịa; không có lỗi thì defects rỗng. criterion thuộc: "
-        "visualMatch (hình không khớp lời kể, lạc cảnh/bối cảnh), characterConsistency (nhân vật đổi diện mạo, biến dạng mặt/tay), "
-        "technical (khung đen, méo, vỡ hình, nhoè, chồng lớp lạ), subtitles (phụ đề chồng nhau, cắt cụt, khó đọc, sai chính tả rõ), "
-        "pacing (nhiều khung giống hệt nhau, cảnh lặp lại). severity: major|minor. first_frame/last_frame là số thứ tự khung (từ 1).\n"
-        'Trả CHỈ một JSON: {"has_people": bool, "has_subtitles": bool, "defects": [{"criterion": str, "severity": str, '
-        '"first_frame": int, "last_frame": int, "note": str, "suggestion": str}]}'
-    )
-
-
 def run_chunk(model, processor, images, prompt: str, labels: list[str]) -> str:
     content = []
     for image, label in zip(images, labels):
@@ -141,109 +127,27 @@ def run_chunk(model, processor, images, prompt: str, labels: list[str]) -> str:
     return processor.decode(trimmed, skip_special_tokens=True)
 
 
-def narration_between(cues: list[dict], start: float, end: float) -> str:
-    return " ".join(cue["text"] for cue in cues if cue["end"] > start and cue["start"] < end)
-
-
-def defects_to_issues(defects: list[dict], t0: float, step: int, duration: float) -> list[dict]:
-    issues = []
-    for defect in defects:
-        try:
-            first, last = int(defect["first_frame"]), int(defect["last_frame"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        at = min(max(t0 + (first - 1) * step, 0.0), max(duration - 1.0, 0.0))
-        until = min(max(t0 + max(last, first) * step, at + 1.0), duration)
-        note = str(defect.get("note", "")).strip()[:VLM_NOTE_LIMIT]
-        if not note or until <= at:
-            continue
-        issues.append({"at": round(at, 2), "until": round(until, 2), "criterion": defect.get("criterion"), "severity": "major" if defect.get("severity") == "major" else "minor",
-                       "note": note, "suggestion": str(defect.get("suggestion", "")).strip()[:VLM_NOTE_LIMIT] or "Xem lại đoạn này và dựng lại cho khớp lời kể."})
-    return issues
-
-
-def black_frame_issues(stats: list[dict], step: int, duration: float) -> list[dict]:
-    issues = []
-    for index, stat in enumerate(stats):
-        if stat["luma"] < BLACK_LUMA and stat["std"] < BLACK_STDDEV:
-            at = index * step
-            issues.append({"at": float(at), "until": float(min(at + step, duration)), "criterion": "technical", "severity": "major",
-                           "note": f"Khung hình gần như đen hoàn toàn quanh giây {at} (luma {stat['luma']:.1f}).", "suggestion": "Kiểm tra ảnh/clip của cảnh này, thay hoặc cắt đoạn đen."})
-    return issues
-
-
 def review_window(window: dict, step: int, chunk_size: int, vlm_state: dict, scoring, asr: dict) -> dict:
     from PIL import Image
 
-    started = time.time()
-    duration = float(window["to"] - window["from"])
-    paths = extract_frames(window["file_path"], f"{FRAMES_DIR}/{window['id']}", step)
-    stats = frame_stats(paths)
-    issues = black_frame_issues(stats, step, duration)
-    chunk_scores, bad_chunks = [], 0
-    for begin in range(0, len(paths), chunk_size):
-        batch = paths[begin:begin + chunk_size]
-        t0 = begin * step
-        images = [Image.open(path).convert("RGB") for path in batch]
-        labels = [f"Khung {i + 1} (giây {t0 + i * step}):" for i in range(len(batch))]
-        prompt = chunk_prompt({"count": len(batch), "step": step, "t0": t0, "t1": t0 + len(batch) * step, "narration": narration_between(window["cues"], t0, t0 + len(batch) * step), "context": window["context"]})
+    def infer(batch, prompt, labels):
+        images = []
+        for path in batch:
+            with Image.open(path) as image:
+                images.append(image.convert("RGB"))
         text = run_chunk(vlm_state["model"], vlm_state["processor"], images, prompt, labels)
         if scoring.looks_like_fp16_garbage(text) and not vlm_state.get("reloaded"):
             raise RuntimeError("fp16_garbage")
-        parsed = scoring.extract_json_object(text)
-        if parsed is None or not isinstance(parsed.get("defects"), list) or any(type(parsed.get(key)) is not bool for key in ("has_people", "has_subtitles")):
-            bad_chunks += 1
-            log(f"MTS_QC vlm_bad_json id={window['id']} chunk={begin // chunk_size} head={text[:80]!r}")
-            continue
-        defects = [d for d in parsed.get("defects", []) if isinstance(d, dict)]
-        issues += defects_to_issues(defects, t0, step, duration)
-        scores = scoring.chunk_scores_from_defects(defects)
-        if not parsed.get("has_people"):
-            scores["characterConsistency"] = None
-        if not parsed.get("has_subtitles"):
-            scores["subtitles"] = None
-        chunk_scores.append(scores)
-    chunks_total = (len(paths) + chunk_size - 1) // chunk_size
-    if chunks_total == 0 or bad_chunks / chunks_total > MAX_BAD_CHUNK_RATIO or not chunk_scores:
-        die("MTS_VLM_FAILED", f"id={window['id']} bad={bad_chunks}/{chunks_total}", 5)
-    merged = scoring.merge_chunk_scores(chunk_scores)
-    for stat_issue in [i for i in issues if i["criterion"] == "technical" and i["note"].startswith("Khung hình gần như đen")]:
-        merged["technical"] = scoring.clamp_score(merged["technical"] - scoring.PENALTY_MAJOR)
-    return {"scores": finish_scores(merged, window, asr, issues, scoring), "issues": issues,
-            "stats": {"frames": len(paths), "chunks": chunks_total, "badChunks": bad_chunks, "vlmSeconds": round(time.time() - started, 1)}}
+        return text
 
-
-def finish_scores(merged: dict, window: dict, asr: dict, issues: list[dict], scoring) -> dict:
-    """Ghép điểm VLM với điểm ASR; musicSfx để null; retentionRisk suy từ pacing + visualMatch (ghi rõ trong báo cáo, không phải số đo riêng)."""
-    scores = dict(merged)
-    scores["musicSfx"] = None
-    speech = scoring.score_voice_and_subtitles(window["cues"], asr["words"]) if asr["words"] else None
-    scores["voice"] = speech["voice"] if speech else None
-    timing = speech["subtitleTiming"] if speech else None
-    vlm_subtitles = scores["subtitles"]
-    parts = [value for value in (timing, vlm_subtitles) if value is not None]
-    scores["subtitles"] = scoring.clamp_score(sum(parts) / len(parts)) if parts else None
-    if speech:
-        issues += speech_issues(speech, window)
-    base = [value for value in (scores["pacing"], scores["visualMatch"]) if value is not None]
-    scores["retentionRisk"] = scoring.clamp_score(sum(base) / len(base)) if base else None
-    return scores
-
-
-def speech_issues(speech: dict, window: dict) -> list[dict]:
-    duration = float(window["to"] - window["from"])
-    found = []
-    for bad in speech["badCues"]:
-        cue = bad["cue"]
-        misread = bad["wer"] >= 0.5
-        found.append({
-            "at": round(max(cue["start"], 0.0), 2), "until": round(min(max(cue["end"], cue["start"] + 1.0), duration), 2),
-            "criterion": "voice" if misread else "subtitles", "severity": "major" if misread else "minor",
-            "note": (f"Giọng đọc không khớp lời kể (WER cục bộ {bad['wer']}); ASR nghe: «{bad['heard'][:160]}»" if misread
-                     else f"Phụ đề lệch tiếng {bad['offset']:+.1f} giây ở câu «{cue['text'][:80]}»"),
-            "suggestion": "Đọc lại/ghép lại đoạn tiếng này." if misread else "Căn lại mốc phụ đề theo giọng đọc.",
-        })
-    return found
+    started = time.time()
+    paths = extract_frames(window["file_path"], f"{FRAMES_DIR}/{window['id']}", step)
+    try:
+        result = scoring.review_frames(window, step, chunk_size, paths, frame_stats(paths), infer, asr)
+    except ValueError as error:
+        die("MTS_VLM_FAILED", str(error), 5)
+    result["stats"]["vlmSeconds"] = round(time.time() - started, 1)
+    return result
 
 
 def load_vlm_checked(jobs: dict, dtype_name: str):

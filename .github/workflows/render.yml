@@ -124,6 +124,9 @@ jobs:
           # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
           RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
           QC_ENGINE: ${{ vars.QC_ENGINE }}
+          QC_CPU_FRAME_EVERY_SECONDS: ${{ vars.QC_CPU_FRAME_EVERY_SECONDS }}
+          QC_CPU_BUDGET_MINUTES: ${{ vars.QC_CPU_BUDGET_MINUTES }}
+          QC_CPU_CACHE_KEY: qc-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/qc-cpu.sh') }}
           QC_FULL_SECONDS: ${{ vars.QC_FULL_SECONDS }}
           QC_SAMPLE_WINDOWS: ${{ vars.QC_SAMPLE_WINDOWS }}
           KAGGLE_QUEUE_TIMEOUT_MINUTES: ${{ vars.KAGGLE_QUEUE_TIMEOUT_MINUTES }}
@@ -140,3 +143,9 @@ jobs:
         with:
           path: .render
           key: render-${{ inputs.video_id }}-${{ github.run_id }}
+      - name: Save CPU QC models and llama.cpp
+        if: always() && env.QC_CPU_ASSETS_READY == 'true' && env.QC_CPU_CACHE_HIT != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/mts-qc-cpu
+          key: qc-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/qc-cpu.sh') }}

@@ -1,3 +1,4 @@
+import { CPU_BUDGET_REASON } from "../qc-cpu";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { aiUnavailableKind, QC_DISABLED_REASON } from "./qc-infra-failure";
@@ -16,7 +17,7 @@ import { discardLosingRound } from "./round-cleanup";
 import { dbVerdictCache } from "./qc-cache-store";
 import { cuesInFileTime, toNarrationIssue, type ColdOpenInfo } from "./qc-cold-open";
 export type { ColdOpenInfo };
-import { kaggleEngineDeps, withVerdictCache, type ReviewBatchFn } from "./qc-kaggle-review";
+import { configuredEngineDeps, withVerdictCache, type ReviewBatchFn, type WindowReviews } from "./qc-kaggle-review";
 import { redrawVisualMatchIssues } from "./redraw-issues";
 import type { Cue } from "../text";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
@@ -108,8 +109,9 @@ export type QcRevisionResult = {
   aiCoverage: number;
   /** Xem `VideoQc.sampledWindows`. */
   sampledWindows?: [number, number][];
-  /** Xem `VideoQc.aiUnavailable`. */
-  aiUnavailable?: "quota" | "kaggle" | "infrastructure" | "disabled";
+  engine?: VideoQc["engine"];
+  cpuBudgetExhausted?: VideoQc["cpuBudgetExhausted"];
+  aiUnavailable?: VideoQc["aiUnavailable"];
   rounds: number;
   issues: QcIssue[];
   /** Lỗi QC MÁY của bản đang trả về (`file`) — rỗng khi QC máy đạt; dùng để ghép vào thông báo/Telegram như `historyQc` cũ. */
@@ -130,7 +132,9 @@ type BestRound = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
-  aiUnavailable?: "quota" | "kaggle" | "infrastructure" | "disabled";
+  engine?: VideoQc["engine"];
+  cpuBudgetExhausted?: VideoQc["cpuBudgetExhausted"];
+  aiUnavailable?: VideoQc["aiUnavailable"];
   issues: QcIssue[];
   machinePass: boolean;
   machineProblems: MachineQcProblem[];
@@ -269,7 +273,7 @@ async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const { reviewedWindows, verdicts, failures } = o.deps.reviewBatch
+  const { reviewedWindows, verdicts, failures, engine }: WindowReviews = o.deps.reviewBatch
     ? await o.deps.reviewBatch({ windows: o.windows, file: o.file, context: reviewContext, cues: cuesInFileTime(o.cues, o.coldOpen) })
     : await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
   const editorial = assessEditorialWindows({ windows: reviewedWindows, verdicts, passScore });
@@ -277,10 +281,11 @@ async function qcRound(o: QcRoundInput) {
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
   const aiUnavailableReason = editorial.missingObservation ? undefined : aiUnavailableKind(failures);
-  const decision = decide({ score, aiCoverage, aiUnavailable: aiUnavailableReason !== undefined, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
+  const cpuBudgetExhausted = failures.length > 0 && failures.every(({ reason }) => reason === CPU_BUDGET_REASON) ? true as const : undefined;
+  const decision = decide({ score, aiCoverage, aiUnavailable: aiUnavailableReason !== undefined || (cpuBudgetExhausted && !editorial.missingObservation), machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
   const failedWindow = failures[0];
   const missingObservation = editorial.missingObservation ?? (failedWindow && `QC chưa chấm ${failedWindow.from.toFixed(2)}–${failedWindow.to.toFixed(2)}s: ${failedWindow.reason}.`);
-  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, aiUnavailable: aiUnavailableReason, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
+  return { engine, cpuBudgetExhausted, windowFailures: failures, issues, score, byCriterion, aiCoverage, aiUnavailable: aiUnavailableReason, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
 }
 
 /** Bản vòng 0 chưa kịp chấm (QC máy ném lỗi ngay ở vòng đầu) — vẫn phải trả về được MỘT bản (spec: "không bao giờ mất video"), coi như chưa qua QC nên `held` chờ xem tay. */
@@ -291,13 +296,13 @@ function fallbackBestRound(file: string): BestRound {
 
 /** Persist only the verdict and findings of the retained export. */
 export function videoQcFromRevision(revision: QcRevisionResult): VideoQc {
-  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues, sampledWindows } = revision;
-  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(sampledWindows ? { sampledWindows } : {}), ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
+  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues, sampledWindows, engine, cpuBudgetExhausted } = revision;
+  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(engine && { engine }), ...(cpuBudgetExhausted && { cpuBudgetExhausted }), ...(sampledWindows ? { sampledWindows } : {}), ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
 }
 
 async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, outcome: Awaited<ReturnType<typeof qcRound>>) {
   const { score, decision, issues, aiCoverage, machinePass, machineProblems } = outcome;
-  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, aiUnavailable: outcome.aiUnavailable, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
+  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, aiUnavailable: outcome.aiUnavailable, engine: outcome.engine, cpuBudgetExhausted: outcome.cpuBudgetExhausted, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
   if (meetsQualityGate(decision)) {
     const summary = score === null ? "QC AI chưa chấm được do hạ tầng — chỉ có QC máy, chờ chủ kênh duyệt" : `QC đạt ${score}/100`;
     await job.done({ summary, score: score ?? undefined, output: details });
@@ -319,7 +324,7 @@ export async function reviewFinalExport(exportReview: FinalExportReview): Promis
     const windows = sampledQcWindows(exportReview.seconds);
     const checked = await qcRound({
       ...exportReview, policy: exportReview.policy ?? DEFAULT_POLICY, thresholds: exportReview.thresholds ?? await loadQcThresholds(),
-      windows, round: 0, deps: { ...DEFAULT_DEPS, ...kaggleEngineDeps(undefined) },
+      windows, round: 0, deps: { ...DEFAULT_DEPS, ...configuredEngineDeps(undefined) },
     });
     const decision = terminalDecisionOf(checked.decision);
     await recordQcOutcome(job, checked);
@@ -347,7 +352,7 @@ function terminalDecisionOf(candidate: QcDecision | undefined): QcDecision {
  * dựng lại) đều dừng vòng sửa NGAY, giữ bản tốt nhất đã có — không bao giờ ném lỗi làm mất video đã dựng.
  */
 export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevisionResult> { // clean-scan-allow: tên hàm do brief chốt verbatim (task-11-brief.md)
-  const deps: RunQcAndReviseDeps = { ...DEFAULT_DEPS, ...kaggleEngineDeps(o.deps), ...o.deps };
+  const deps: RunQcAndReviseDeps = { ...DEFAULT_DEPS, ...configuredEngineDeps(o.deps), ...o.deps };
   const policy = o.policy ?? DEFAULT_POLICY;
   const recorder = o.recorder ?? new CrewRecorder();
   const ctx: CrewJobCtx = { videoId: o.videoId };
@@ -381,7 +386,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
 
     const previousBestFile = best?.file;
     if (isBetter(outcome, best)) {
-      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, aiUnavailable: outcome.aiUnavailable, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
+      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, aiUnavailable: outcome.aiUnavailable, engine: outcome.engine, cpuBudgetExhausted: outcome.cpuBudgetExhausted, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
       // Vòng cũ vừa bị bản này vượt qua → không còn cần giữ trên đĩa nữa (bản vòng 0 do bên gọi tạo, không xoá).
       if (previousBestFile !== undefined && previousBestFile !== o.file) await discardLosingRound(o.discardRound, previousBestFile);
     } else if (file !== o.file) {
@@ -445,5 +450,5 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   }
 
   const kept = best ?? fallbackBestRound(o.file);
-  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, rounds: round, sampledWindows: windowsAsRanges(windows), issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
+  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, engine: kept.engine, cpuBudgetExhausted: kept.cpuBudgetExhausted, rounds: round, sampledWindows: windowsAsRanges(windows), issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
 }
