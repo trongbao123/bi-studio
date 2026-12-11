@@ -160,8 +160,8 @@ describe("renderJobsToStart — mỗi kênh chỉ dựng 1 video cùng lúc, tu�
 
   it("kênh đang có video dựng thì không đẩy thêm video nào của kênh đó", async () => {
     const { renderJobsToStart } = await import("./render-dispatch");
-    expect(renderJobsToStart({ queue, inFlight: 1, busyChannels: new Set(["chuyen-doi"]) })).toEqual([3]);
-    expect(renderJobsToStart({ queue, inFlight: 2, busyChannels: new Set(["chuyen-doi", "main"]) })).toEqual([]);
+    expect(renderJobsToStart({ queue, inFlight: 1, busyChannels: new Map([["chuyen-doi", 1]]) })).toEqual([3]);
+    expect(renderJobsToStart({ queue, inFlight: 2, busyChannels: new Map([["chuyen-doi", 1], ["main", 1]]) })).toEqual([]);
   });
 
   it("rollback RENDER_MAX_JOBS=0 vẫn dựng tại chỗ từng video theo thứ tự (job daily tuần tự sẵn)", async () => {
@@ -214,4 +214,44 @@ describe("RENDER_MAX_JOBS (rollback trong brief §7)", () => {
     await dispatchRenderJob(9);
     expect(fetchDispatch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
+});
+
+it("nhận ba video cùng kênh theo thứ tự, trừ số job đã bay của kênh", async () => {
+  const { renderJobsToStart } = await import("./render-dispatch");
+  const queue = [8, 17, 2, 3].map(id => ({ id, channel: "chuyen-doi" }));
+  expect(renderJobsToStart({ queue, inFlight: 0, maxJobs: 4, perChannel: 3 })).toEqual([8, 17, 2]);
+  expect(renderJobsToStart({ queue, inFlight: 2, maxJobs: 4, perChannel: 3, busyChannels: new Map([["chuyen-doi", 2]]) })).toEqual([8]);
+});
+
+it("job hoàn tất ngược vẫn lấy đúng lịch của video, kể cả khi video đầu có lịch từ trước", async () => {
+  const { planRenderPublishSlots } = await import("./render-dispatch");
+  const calendar = {
+    queue: [{ id: 17, publishAt: new Date("2026-12-15T12:00Z") }, { id: 8, publishAt: null }, { id: 2, publishAt: null }],
+    now: new Date("2026-12-11T00:00Z"), taken: [new Date("2026-12-16T12:00Z")], hourUtc: 12, spacing: 1,
+  };
+  const slots = planRenderPublishSlots(calendar);
+  expect([2, 8, 17].map(id => slots.get(id)?.toISOString().slice(0, 10))).toEqual(["2026-12-18", "2026-12-17", "2026-12-15"]);
+});
+
+it("chain sau một mẻ không dùng lịch cũ đứng trước các video đã được giữ chỗ", async () => {
+  const { planRenderPublishSlots } = await import("./render-dispatch");
+  const tail = new Date("2026-12-21T12:00Z");
+  const slots = planRenderPublishSlots({
+    queue: [{ id: 8, publishAt: new Date("2026-12-15T12:00Z") }], taken: [tail], reservedThrough: tail.getTime(),
+    now: new Date("2026-12-11T00:00Z"), hourUtc: 12, spacing: 1,
+  });
+  expect(slots.get(8)?.toISOString()).toBe("2026-12-22T12:00:00.000Z");
+});
+
+it("video xong trước chờ video đầu qua nhiều lượt dựng, sau đó cả hai nhận lịch tương lai theo hạng", async () => {
+  const { finishedRenderPrefix } = await import("./render-publication");
+  const { planRenderPublishSlots } = await import("./render-dispatch");
+  const late = { id: 17, status: "queued", publishAt: new Date("2026-12-12T12:00Z") };
+  const ready = { id: 8, status: "ready", publishAt: new Date("2026-12-13T12:00Z") };
+  expect(finishedRenderPrefix([late, ready])).toEqual([]);
+  const queue = finishedRenderPrefix([{ ...late, status: "ready" }, ready]);
+  const now = new Date("2026-12-15T01:00Z");
+  const dates = [...planRenderPublishSlots({ queue, taken: [], hourUtc: 12, spacing: 1, now }).values()];
+  expect(dates[0].getTime()).toBeGreaterThan(now.getTime());
+  expect(dates[1].getTime()).toBeGreaterThan(dates[0].getTime());
 });

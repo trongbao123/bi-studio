@@ -14,7 +14,7 @@ import { access, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } fro
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { and, eq, like, lt, or, sql } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
@@ -39,8 +39,9 @@ import { sfxEvents, sfxImpactEvents, sfxTrackArgs } from "./sfx";
 import { lifeBudgetExceeded, lifePassVerdict, lifeRenderStateOf, LifeScenesPendingError, MAX_RENDER_ATTEMPTS, RENDER_PROCESS_STARTED_AT, shouldDeferLifeClaim } from "./life-budget";
 import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
 import { approvedTracksByMood, isAiMusicFile } from "./music-tracks";
-import { dispatchNextInChannel, dispatchRenderJob, markRenderDispatched, otherRenderInChannel } from "./render-dispatch";
-import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
+import { settleRenderPublications } from "./render-publication";
+import { claimRenderJob, dispatchNextRender } from "./render-dispatch";
+import { metaPatchSql } from "./video-meta";
 import { generatedSfxTrack } from "./sfx-release";
 import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
 import { cleanupParallax, prepareParallax } from "./parallax";
@@ -451,8 +452,6 @@ export async function matchImagesToPlan(dir: string, plan: string, log: (msg: st
   await writeFile(markFile, plan);
   return planChanged;
 }
-
-const NORMAL_RENDER_STALE_MS = 1_800_000;
 
 /** CLI `rerender:<id>`: chỉ video chưa lên YouTube / không đang upload (giống `rerenderAction` của Studio). */
 async function rerenderNow(videoId: number) {
@@ -1667,12 +1666,11 @@ ${pass.runUrl ?? ""}
 👉 ${WEB_URL}/videos/${pass.videoId}`);
     return;
   }
-  const dispatched = await dispatchRenderJob(pass.videoId).catch(() => false);
+  const dispatched = await dispatchNextRender({ resumeId: pass.videoId }).catch(() => false);
   if (!dispatched) {
     console.log(`  Video #${pass.videoId}: chưa đẩy được lượt kế — chờ daily nhặt lại từ hàng đợi`);
     return;
   }
-  await markRenderDispatched(pass.videoId);
 }
 
 export type RenderAdmission = { waitIfPaused?: boolean };
@@ -1680,12 +1678,12 @@ export type RenderAdmission = { waitIfPaused?: boolean };
 /** Kết quả `renderVideo` khi hoãn claim vì ngân sách tiến trình đã cạn: video giữ `queued`, chưa dựng gì. */
 export const LIFE_CLAIM_DEFERRED = "deferred";
 
-/** Job render.yml dựng xong/dừng một video → đẩy video kế của cùng kênh (dựng tuần tự, không chờ daily). Lỗi chỉ log. */
+/** Job render.yml dựng xong/dừng một video → đẩy video kế của cùng kênh khi còn dung lượng. Lỗi chỉ log. */
 async function startNextInChannel(videoId: number): Promise<void> {
   try {
     const [row] = await db().select({ channel: series.channel }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
     if (!row || await studioAiPaused()) return;
-    const next = await dispatchNextInChannel(row.channel);
+    const next = await dispatchNextRender({ channel: row.channel });
     if (next) console.log(`▶ Đã đẩy job dựng video kế của kênh ${row.channel}: #${next}`);
   } catch (e) {
     console.warn("⚠ Không đẩy được video kế của kênh:", e instanceof Error ? e.message : e);
@@ -1718,28 +1716,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     console.log(`⏸ Video #${videoId}: truyện đang được viết lại (liferewrite) — chưa dựng.`);
     return LIFE_CLAIM_DEFERRED;
   }
-  // Mỗi kênh dựng 1 video một lúc (kể cả lệnh dựng tay): kênh đang bận thì giữ hàng đợi, video kia xong sẽ đẩy video kế.
-  const busyWith = await otherRenderInChannel(s.channel, videoId);
-  if (busyWith) {
-    console.log(`⏸ Video #${videoId}: kênh ${s.channel} đang dựng video #${busyWith} — giữ hàng đợi, dựng tuần tự.`);
-    // Bỏ dấu "vừa đẩy job": không thì video này bị tính là job đang bay, video kia xong sẽ không đẩy nó lên.
-    await db().update(videos).set({ meta: metaWithoutKeysSql(["renderDispatchedAt"]) }).where(eq(videos.id, videoId));
+  const runUrl = crewRunUrl() ?? null;
+  const claimed = await claimRenderJob({ videoId, seriesId: s.id, channel: s.channel, episodeChapters: s.episodeChapters, runUrl });
+  if (claimed.state === "full") {
+    console.log(`⏸ Video #${videoId}: đã đủ số job đang dựng — giữ hàng đợi.`);
     return LIFE_CLAIM_DEFERRED;
   }
-  const runUrl = crewRunUrl() ?? null;
-  // Giữ chỗ nguyên tử: job render.yml và job daily có thể cùng nhặt 1 video → chỉ một job được render (tránh đăng trùng YouTube).
-  const claimed = await db()
-    .update(videos)
-    .set({
-      status: "rendering", error: null, runUrl, progress: { steps: {} }, updatedAt: new Date(),
-      // Dấu "dừng vì ngân sách" chỉ sống tới lượt kế: bỏ ở đây để nếu job này chết, lần dựng sau bắt đầu lại từ lượt 1.
-      meta: metaWithoutKeysSql(["renderPauseKind"]),
-      ...(v.youtubeVideoId ? {} : { uploadStatus: "none" as const, uploadError: null }),
-    })
-    // Nhận: hàng đợi; "failed" (lỗi mạng… — chạy render là chủ ý render lại); kẹt "rendering" quá 30 phút (job trước bị huỷ).
-    .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(), or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, new Date(Date.now() - NORMAL_RENDER_STALE_MS))))))
-    .returning({ id: videos.id });
-  if (!claimed.length) {
+  if (claimed.state === "unavailable") {
     console.log(`⏭ Video #${videoId} không ở hàng đợi (đang được job khác render hoặc đã xong) — bỏ qua.`);
     return;
   }
@@ -2182,8 +2165,14 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const onYoutube = Boolean(v.youtubeVideoId);
     if (onYoutube) track.log("video", "Video đã có trên YouTube — YouTube giữ bản cũ, bản mới chỉ để tải về");
     // Lịch cũ đã qua (render lại muộn) thì lấy khung giờ mới.
-    const publishAt = onYoutube && v.publishAt ? v.publishAt : await keepOrNextSlot(v.publishAt, s.channel);
+    const ordered = !onYoutube && claimed.publishAt && claimed.reservedSlot === claimed.publishAt.toISOString();
+    const publishAt = (onYoutube || ordered) && claimed.publishAt ? claimed.publishAt : await keepOrNextSlot(claimed.publishAt, s.channel);
     const publish = shouldAutoPublish({ onYoutube, decision: qcDecision, eligible: Boolean(exportQc) && await autoPublishEligible(videoId, exportQc) });
+    if (ordered) {
+      meta.renderQueuePublishAt = publishAt.toISOString();
+      meta.renderPublicationPending = true;
+      if (publish && assetId) meta.renderAutoPublishAsset = assetId;
+    }
     // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
     await db()
       .update(videos)
@@ -2192,7 +2181,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
         qc: exportQc,
         error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
-        ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
+        ...(publish && !ordered ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
       })
       .where(eq(videos.id, videoId));
     // QC giữ lại (held/reject/approval) đã có cảnh báo riêng từ `runLifeRevision` (`qcHeldOrRejectWarning`) —
@@ -2201,16 +2190,18 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       await notify(
         `🎬 <b>Video sẵn sàng</b>\n${escapeHtml(meta.title)}\n` +
           `⏱ ${Math.round(fullSeconds / 60)} phút\n` +
-          `📅 Lịch đăng: ${publishAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}\n` +
+          `📅 Lịch đăng${ordered ? " dự kiến" : ""}: ${publishAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}\n` +
           `👉 ${WEB_URL}/videos/${videoId}`,
       );
     }
     // Lỗi đăng không làm hỏng video đã render (publishToYoutube tự bắt lỗi → failed).
-    if (publish && assetId) {
-      const publishStart = Date.now();
-      await publishToYoutube(videoId, { long: exportFile, longAssetId: assetId, thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}) });
-      console.log(`⏱ publish YouTube ${secondsSince(publishStart)}s`);
-    }
+    const upload = assetId ? () => publishToYoutube(videoId, {
+      long: exportFile, longAssetId: assetId, thumb, ...(lifeThumbs.length > 1 ? { thumbs: lifeThumbs } : {}),
+    }) : undefined;
+    if (ordered) {
+      await settleRenderPublications(s.channel, upload ? { id: videoId, upload } : undefined)
+        .catch(error => console.warn("⚠ Chưa chốt lịch đăng theo hàng đợi:", error));
+    } else if (publish && upload) await upload();
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
   } catch (e) {

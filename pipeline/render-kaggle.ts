@@ -7,6 +7,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { duration } from "./ffmpeg";
+import { channelRenderLimit } from "./render-limits";
 import { gpuMinutes } from "./i2v-plan";
 import { createDataset, deleteDataset, downloadTo, gpuQuota, kaggleAuth, kernelOutput, pushKernel, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
 import { shrinkBitrate } from "./release";
@@ -38,7 +39,7 @@ export function shouldRenderOnKaggle(gate: KaggleRenderGate): boolean {
  * RENDER_FALLBACK=local. Runner GitHub (2 vCPU) dựng 90 phút ~400 phút > timeout → trả false để video về `queued`.
  */
 export function renderFallbackLocal(env: Record<string, string | undefined> = process.env): boolean {
-  if (env.RENDER_FALLBACK?.trim().toLowerCase() === "local") return true;
+  if (channelRenderLimit(env.RENDER_PER_CHANNEL ?? "") > 1 || env.RENDER_FALLBACK?.trim().toLowerCase() === "local") return true;
   return env.GITHUB_ACTIONS !== "true" || env.RUNNER_ENVIRONMENT === "self-hosted";
 }
 

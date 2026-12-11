@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kernelPushBody } from "./i2v-plan";
-import { downloadTimeoutMs, downloadTo, finishI2v, isKernelLimitError, putTimeoutMs, queueExpired, queueTimeoutNotice, retryOnKernelLimit, startI2v } from "./kaggle";
+import { downloadTimeoutMs, downloadTo, finishI2v, isKernelLimitError, pushKernel, putTimeoutMs, queueExpired, queueTimeoutNotice, retryOnKernelLimit, startI2v } from "./kaggle";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -50,6 +50,18 @@ describe("retryOnKernelLimit", () => {
     await expect(retryOnKernelLimit(other, { sleep, waitMs: 1 })).rejects.toThrow("dataset");
     expect(other).toHaveBeenCalledTimes(1);
   });
+});
+
+it("render song song gặp giới hạn phiên GPU thì trả lỗi ngay cho nhánh CPU", async () => {
+  vi.stubEnv("RENDER_PER_CHANNEL", "3");
+  const sleep = vi.fn(async () => {});
+  const fetch = vi.fn(async (url: string) => url.endsWith("/kernels/push")
+    ? new Response("maximum concurrent sessions", { status: 429 }) : Response.json([]));
+  vi.stubGlobal("fetch", fetch);
+  await expect(pushKernel({ username: "owner", token: "fixture" }, {
+    slug: "test", title: "test", datasetSlug: "test", retry: { sleep, tries: 3 },
+  })).rejects.toThrow(/429|concurrent/i);
+  expect(sleep).not.toHaveBeenCalled();
 });
 
 describe("downloadTo", () => {

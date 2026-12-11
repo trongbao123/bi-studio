@@ -2,6 +2,7 @@
 // Lỗi / timeout / không có GPU thì KHÔNG ném: trả `clips` rỗng + lý do để render dùng ảnh tĩnh như thường.
 // clean-scan-allow: file-length — design brief KAGGLE-QUEUE-TIMEOUT §4 chọn tập trung hạn hàng chờ GPU + cầu dao
 // MỘT chỗ ở đây (waitKernel/finishI2v/pushKernel) để mọi bên gọi dùng chung, thay vì lặp lại ở 5+ file caller.
+import { channelRenderLimit } from "./render-limits";
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
@@ -188,7 +189,7 @@ export async function pushKernel(auth: KaggleAuth, o: PushKernelOptions): Promis
     await waitForStudioAi();
     const res = await api<{ error?: string; ref?: string; invalidDatasetSources?: string[] }>(auth, "kernels/push", { method: "POST", body: JSON.stringify(body) });
     if (res.error || res.invalidDatasetSources?.length) throw new Error(`Push kernel lỗi: ${res.error ?? `dataset không hợp lệ ${res.invalidDatasetSources}`}`);
-  }, o.retry);
+  }, (o.gpu ?? true) && channelRenderLimit() > 1 ? { ...o.retry, tries: 1 } : o.retry);
   return `https://www.kaggle.com/code/${auth.username}/${o.slug}`;
 }
 
