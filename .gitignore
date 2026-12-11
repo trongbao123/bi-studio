@@ -49,3 +49,5 @@ AUTO_HANDOFF.md
 .env*
 .cache/
 /.terrain-checkpoints/
+
+cookies.txt

@@ -29,7 +29,7 @@ function setup(ids = ["abcdefghijk"]) {
   mocks.fetch.mockImplementation((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes("/search?") ? { items: ids.map(videoId => ({ id: { videoId } })) } : { items: ids.map(id => ({ id, snippet: { title: "Chuyện đời gia đình", channelTitle: "Ngoài", channelId: "other" }, statistics: { viewCount: "1000" }, contentDetails: { duration: "PT1H" } })) }) }));
   vi.stubGlobal("fetch", mocks.fetch);
 }
-afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("lifereference command", () => {
   it("searches, analyzes one deduplicated video and saves only derived data", async () => {
@@ -79,6 +79,19 @@ describe("lifereference command", () => {
     await expect(collectLifeReferences("lifereference:1")).rejects.toThrow("giữ nguyên bài học cũ");
     expect(mocks.save).not.toHaveBeenCalled();
     expect(mocks.fail.mock.calls[0][0].message).toMatch(/validate.*Mốc phân tích/);
+  });
+  it("uses uv's interpreter when PATH has only an old system Python and passes the cookie path verbatim", async () => {
+    setup();
+    vi.stubEnv("YTDLP_COOKIES_FILE", "/tmp/private folder/cookies.txt");
+    mocks.execute.mockImplementation(async (file: string, args: string[]) => {
+      if (args.includes("-c")) throw new Error("missing or older than 3.10");
+      return { stdout: file === "uv" ? "/installed/python3.12\n" : "", stderr: "" };
+    });
+    await collectLifeReferences("lifereference:1");
+    expect(mocks.execute).toHaveBeenCalledWith("/installed/python3.12",
+      expect.arrayContaining(["venv"]), expect.anything());
+    const download = mocks.execute.mock.calls.find(([, args]) => args.includes("--skip-download"));
+    expect(download?.[1].slice(2, 4)).toEqual(["--cookies", "/tmp/private folder/cookies.txt"]);
   });
   it("records the AI failure reason", async () => {
     setup();
