@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Route } from "@/lib/ai/routing";
 import type { Ai } from "./editor";
 import { LIFE_SCRIPT_RULES } from "./life";
-import { LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES } from "./life-direction";
+import { LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
 import {
   critiqueLifeScript,
   LIFE_DOCTOR_BLOCK_SCORE,
@@ -73,6 +73,7 @@ describe("lifeDoctorPrompt (AC-5)", () => {
 
   it("không có hồ sơ: bỏ phần đối chiếu, không ném lỗi", () => {
     const { prompt } = lifeDoctorPrompt({ paras });
+    expect(prompt).toContain(LIFE_STYLE_MASTER);
     expect(prompt).not.toContain("HỒ SƠ TRUYỆN");
     expect(prompt).toContain("bỏ phần đối chiếu hồ sơ");
   });

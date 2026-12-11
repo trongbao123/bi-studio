@@ -12,6 +12,8 @@ import {
   type LifeStoryDirection,
 } from "./life-bible";
 import {
+  LIFE_STYLE_COMPACT,
+  LIFE_STYLE_MASTER,
   LIFE_ACT_SHARES,
   LIFE_ACTS,
   LIFE_CLIMAX_MECHANISMS,
@@ -238,12 +240,17 @@ describe("hồ sơ: schema mới và tương thích hồ sơ cũ", () => {
   });
 });
 
-describe("Writer: định hướng chung, không đụng văn phong", () => {
+describe("Writer: định hướng và văn phong chuyện đời", () => {
   it("system có hành trình cảm xúc và nhân vật chính chủ động, giữ nguyên khối văn phong", () => {
     const system = lifeWriterSystem(series);
     expect(system).toContain("TỨC GIẬN");
     expect(system).toContain("KHÔNG chỉ chịu đựng");
-    expect(system).toContain("CÁCH VIẾT CHO TAI NGHE");
+    expect(system).toContain(`VĂN PHONG:\n${LIFE_STYLE_COMPACT}`);
+    expect(system).not.toContain(LIFE_STYLE_MASTER);
+    expect(LIFE_STYLE_COMPACT.length).toBeLessThanOrEqual(1600);
+    expect(LIFE_STYLE_COMPACT).toContain("(TRÁNH):\nBà Lan đứng chết lặng.");
+    expect(LIFE_STYLE_COMPACT).toContain("(HƯỚNG TỚI):\n— Mẹ xuống bếp ăn trước đi.");
+    expect(LIFE_STYLE_COMPACT).toContain("Đồ của mẹ, chắc chúng mày cũng không tiện dùng.");
     expect(system).toContain("Thoại chiếm khoảng 1/3");
     expect(system).not.toContain("NGHẸN");
   });

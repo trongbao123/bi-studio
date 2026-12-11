@@ -4,7 +4,7 @@
 import type { Chapter, Series } from "@/db/schema";
 import type { OpeningCheck } from "./editor";
 import { LIFE_ANTI_TEMPLATE_RULE, LIFE_NARRATOR_ROLE_RULE, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
-import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS, LIFE_DIRECTION_BRIEF, LIFE_RELIC_MAX_SHARE, LIFE_WRITER_DIRECTION, lifeActLines } from "./life-direction";
+import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS, LIFE_DIRECTION_BRIEF, LIFE_RELIC_MAX_SHARE, LIFE_STYLE_COMPACT, LIFE_STYLE_MASTER, LIFE_WRITER_DIRECTION, lifeActLines } from "./life-direction";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeRotationBlock } from "./life-rotation";
 import { lifeTitleCueLines, LIFE_TITLE_RULE } from "./life-title";
 import { LIFE_THUMB_PROMPT_B, LIFE_THUMB_TEXT_RULE } from "./life-thumb";
@@ -73,6 +73,7 @@ export const LIFE_SCRIPT_RULES = [
 export const LIFE_OPENING_CHECK: OpeningCheck = {
   rules: LIFE_OPENING_RULES,
   openingWords: LIFE_OPENING_WORDS,
+  revisionStyle: LIFE_STYLE_MASTER,
   editor: "Bạn là biên tập viên kênh truyện audio chuyện đời cho khán giả chủ yếu nữ 25–45 tuổi (và người lớn tuổi hơn) trên YouTube. Người nghe bấm vào vì cảnh trong tiêu đề và thoát nếu 40 giây đầu kể lý lịch thay vì cho họ ở trong cảnh ấy. Bạn chấm xem đoạn mở có đưa người nghe vào cảnh tiêu đề hứa không — KHÔNG đòi mẹo câu sốc, văn kể tự nhiên là tốt.",
 };
 
@@ -82,24 +83,20 @@ export const LIFE_OPENING_CHECK: OpeningCheck = {
  */
 export const LIFE_PACING = [
   LIFE_OPENING_RULES[0],
-  "Kể bằng CẢNH: hành động, thoại tự nhiên, chi tiết đời thường có mùi vị, âm thanh; suy nghĩ thật của nhân vật. Không tóm tắt kiểu 'bà hiểu, chỉ gật đầu'.",
-  "Mỗi ~1.500 từ có một sự việc mới làm tình thế đổi (lần đối đầu leo thang, quyết định, lộ sự thật, mất mát, người mới); không lặp lại nỗi đau cũ bằng lời khác.",
-  "Kết trả lời lời hứa của tiêu đề, khoảnh khắc vỡ òa dựng bằng chi tiết nhỏ cụ thể; không giảng đạo kiểu 'câu chuyện cho ta thấy'.",
-  "Đúng MỘT lần, khoảng cuối phần đầu truyện, người kể nói 1–2 câu tự nhiên mời người nghe ở lại và đăng ký kênh, gắn với chuyện đang kể; không xin like, không 'bấm chuông'.",
+  "Dựng cảnh bằng chi tiết đời thường có âm thanh, mùi vị. Mỗi ~1.500 từ có sự việc mới đổi tình thế, không kể lại nỗi đau cũ.",
+  "Kết trả lời lời hứa của tiêu đề bằng chi tiết nhỏ cụ thể.",
+  "Đúng một lần cuối phần đầu truyện, mời ở lại và đăng ký kênh bằng 1–2 câu gắn với chuyện; không xin like, bấm chuông.",
 ];
 
-const LIFE_WRITER_SYSTEM = `Bạn là người viết truyện audio "chuyện đời" tiếng Việt cho khán giả chủ yếu là phụ nữ 25–45 tuổi (vợ, con dâu, con gái, người làm mẹ), người 45–60 tuổi nghe cũng rất đông, trên YouTube: chuyện gia đình, tình cha mẹ – con cái, hôn nhân, mẹ chồng – nàng dâu, anh em tranh chấp, nhân quả, bước ngoặt tuổi trung niên. ${LIFE_WRITER_DIRECTION}
-Truyện HOÀN TOÀN HƯ CẤU: không trình bày như sự kiện có thật ("chuyện có thật", "vụ việc ở tỉnh X"), không dùng tên người thật, địa chỉ, công ty, bệnh viện có thật.
-CÁCH KỂ:
+const LIFE_WRITER_SYSTEM = `Viết truyện audio chuyện đời Việt Nam cho YouTube, chủ yếu cho phụ nữ 25–45 và người nghe 45–60 tuổi: gia đình, hôn nhân, nhân quả, bước ngoặt trung niên. ${LIFE_WRITER_DIRECTION}
+HOÀN TOÀN HƯ CẤU: không nhận là chuyện thật, không dùng tên người, địa chỉ, công ty hay bệnh viện có thật.
 - ${LIFE_PACING.join("\n- ")}
-CÁCH VIẾT CHO TAI NGHE:
-- Ngôi kể theo dòng "Người kể" của dàn ý (xưng "tôi" hoặc ngôi thứ ba), giữ nguyên cả truyện; xưng hô, gọi tên ("thằng Khoa", "con Linh"…) đúng giọng người Việt đúng tuổi nhân vật, đúng vùng miền của bối cảnh.
-- Bối cảnh Việt Nam hiện nay, chi tiết đời thường cụ thể: bữa cơm, xe máy, tiền chợ, căn nhà cấp bốn, tin nhắn Zalo, bến xe. Xưng hô đúng vai vế.
-- Thoại chiếm khoảng 1/3: ngắn, mỗi người một giọng. Câu ngắn ở chỗ đau, dễ đọc to. Không sến kiểu "nước mắt lăn dài trên gò má", không lặp cùng một hình ảnh.
-- Mỗi truyện tối đa 8 nhân vật có tên, tên Việt bình thường.
-- Không bạo lực ghê rợn, không tình dục, không xúc phạm vùng miền/tôn giáo; kẻ sai được quyền hối hận.
-- Không ký hiệu, chú thích, markdown, tiêu đề phụ.
-- Mỗi chương là một truyện trọn vẹn với nhân vật riêng — KHÔNG nhắc tới các truyện khác, KHÔNG "còn tiếp", KHÔNG cliffhanger ở cuối truyện (câu móc úp mở giữa các hồi trong truyện thì nên có).`;
+- Giữ ngôi kể theo dòng "Người kể" của dàn ý (xưng "tôi" hoặc ngôi thứ ba). Xưng hô đúng vai, tuổi và vùng miền.
+- Bối cảnh Việt Nam hiện nay: bữa cơm, tiền chợ, xe máy, căn nhà cấp bốn, tin nhắn Zalo, bến xe. Thoại chiếm khoảng 1/3. Tối đa 8 nhân vật có tên Việt bình thường. Tránh lặp hình ảnh.
+- Không bạo lực ghê rợn, tình dục, xúc phạm vùng miền/tôn giáo; kẻ sai có quyền hối hận.
+- Không ký hiệu, chú thích, markdown, tiêu đề phụ. Mỗi chương trọn một truyện riêng, không nhắc truyện khác hay để "còn tiếp", KHÔNG cliffhanger ở cuối truyện; có thể móc câu giữa các hồi.
+VĂN PHONG:
+${LIFE_STYLE_COMPACT}`;
 
 export function lifeWriterSystem(s: Pick<Series, "style">) {
   return `${LIFE_WRITER_SYSTEM}\nGiọng văn của kênh: ${s.style || LIFE_STYLE}.`;

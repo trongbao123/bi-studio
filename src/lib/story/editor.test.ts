@@ -9,10 +9,13 @@ import {
   replaceOpening,
   reviewPrompt,
   reviseScript,
+  reviseScriptPrompt,
   rewriteOpeningPrompt,
   type ScriptIssue,
   splitOpening,
 } from "./editor";
+import { LIFE_OPENING_CHECK } from "./life";
+import { LIFE_STYLE_MASTER } from "./life-direction";
 import { OPENING_RULES, wordCount } from "./prompts";
 
 const para = (n: number) => Array(n).fill("từ").join(" ");
@@ -388,4 +391,11 @@ describe("chấm mở đầu theo lời hứa của tiêu đề", () => {
     expect(reviewPrompt("mở đầu", { ...XIANXIA_OPENING_CHECK, title: "Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà" }).prompt).toContain("Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà");
     expect(reviewPrompt("mở đầu", XIANXIA_OPENING_CHECK).prompt).not.toContain("Tiêu đề video");
   });
+});
+
+it("chỉ đưa chuẩn văn phong chuyện đời vào lượt sửa của kênh này", () => {
+  expect(reviseScriptPrompt("chuyen-doi", []).prompt).toContain(LIFE_STYLE_MASTER);
+  expect(reviseScriptPrompt("lich-su", []).prompt).not.toContain(LIFE_STYLE_MASTER);
+  expect(rewriteOpeningPrompt(base, chapter, [0], LIFE_OPENING_CHECK).system).toContain(LIFE_STYLE_MASTER);
+  expect(rewriteOpeningPrompt(base, chapter, [0]).system).toBe(base.system);
 });

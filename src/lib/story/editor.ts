@@ -9,6 +9,7 @@ import type { Route } from "@/lib/ai/routing";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { OpeningGateState } from "@/db/schema";
 import { factCheckScript } from "./fact-check";
+import { LIFE_STYLE_MASTER } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
 import { OPENING_RULES, wordCount } from "./prompts";
 
@@ -25,7 +26,7 @@ export type OpeningLint = (opening: string) => string[];
  * `openingWords` = số từ đầu bị chấm (mặc định OPENING_WORDS); `lint` = kiểm tra máy chạy cùng lượt chấm của AI (không đạt = viết lại).
  */
 /** `title`: tiêu đề video — có thì biên tập viên chấm cả luật "mở đầu diễn đúng cảnh tiêu đề hứa". */
-export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; lint?: OpeningLint; title?: string };
+export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; revisionStyle?: string; lint?: OpeningLint; title?: string };
 
 /** Lỗi cần sửa của đoạn mở đầu: số thứ tự luật AI chấm trượt + lỗi kiểm tra máy. */
 export type OpeningFailures = { rules: number[]; lint: readonly string[] };
@@ -73,7 +74,7 @@ export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: numb
   const { rules: failedRules, lint } = Array.isArray(failed) ? { rules: failed, lint: [] } : failed;
   const rules = [...failedRules.filter((i) => check.rules[i]).map((i) => `- ${check.rules[i]}`), ...lint.map((x) => `- ${x}`)];
   return {
-    system: base.system,
+    system: check.revisionStyle ? `${base.system}\nChuẩn văn phong khi sửa đoạn:\n${check.revisionStyle}` : base.system,
     prompt: `${base.prompt}\n\n# Đoạn mở đầu đã viết\n${opening}\n\nĐoạn mở đầu trên CHƯA đạt các luật sau:\n${rules.join("\n")}\n\nViết lại CHỈ đoạn mở đầu này: giữ nguyên diễn biến, nhân vật và chỗ dừng để nối tiếp được phần sau, độ dài tương đương (~${wordCount(opening)} từ), sửa đúng các lỗi trên. Chỉ trả về đoạn mở đầu mới, không viết tiếp, không lời bình.`,
   };
 }
@@ -242,7 +243,7 @@ function issuesByParagraph(issues: readonly ScriptIssue[], paraCount: number): M
 export function reviseScriptPrompt(channel: ChannelId, flagged: readonly { para: number; text: string; issues: ScriptIssue[] }[]): Prompt {
   return {
     system: `Bạn là Script Editor của kênh "${channel}": chỉ viết lại ĐÚNG các đoạn Critic chỉ ra, giữ nguyên dữ kiện/diễn biến/độ dài tương đương, KHÔNG viết thêm/bớt đoạn, không đổi đoạn khác.`,
-    prompt: `Sửa các đoạn sau theo đúng góp ý, trả lại đúng số para của từng đoạn:\n\n${flagged
+    prompt: `${channel === "chuyen-doi" ? `Chuẩn văn phong khi sửa đoạn:\n${LIFE_STYLE_MASTER}\n\n` : ""}Sửa các đoạn sau theo đúng góp ý, trả lại đúng số para của từng đoạn:\n\n${flagged
       .map((f) => `[${f.para}] ${f.text}\nGóp ý: ${f.issues.map((i) => `(${i.kind}) ${i.note}`).join("; ")}`)
       .join("\n\n")}\n\nChỉ trả về đúng ${flagged.length} đoạn đã sửa (giữ nguyên para), không viết lại đoạn nào khác.`,
   };
