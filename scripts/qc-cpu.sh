@@ -3,7 +3,7 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
 assets="$HOME/.cache/mts-qc-cpu"
-release=v1.0.0
+release=b12793
 repo=unsloth/Qwen3-VL-2B-Instruct-GGUF
 model=Qwen3-VL-2B-Instruct-Q4_K_M.gguf
 projector=mmproj-F16.gguf
@@ -17,13 +17,14 @@ trap 'rm -r -- "$work"' EXIT
 binary_dir="$assets/llama-$release"
 if [[ ! -d "$binary_dir" ]]; then
   asset_url=$(curl -fsSL --retry 3 "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$release" |
-    jq -er '[.assets[] | select(.name | test("cuda|rocm|hip|vulkan|sycl|opencl"; "i") | not) | select(.name | test("(ubuntu|linux)(-cpu)?-(x64|x86[_-]64|amd64)\\.(zip|tar\\.gz)$")) | .browser_download_url] | first')
+    jq -r --arg release "$release" 'first(.assets[] | select(.name | test("^llama-" + $release + "-bin-ubuntu-x64\\.tar\\.gz$")) | .browser_download_url) // empty')
+  if [[ -z "$asset_url" || "$asset_url" == null ]]; then
+    echo "Missing Ubuntu x64 CPU archive URL for llama.cpp tag $release" >&2
+    exit 1
+  fi
   curl -fLsS --retry 3 "$asset_url" -o "$work/archive"
   mkdir "$work/binary"
-  case "$asset_url" in
-    *.zip) unzip -q "$work/archive" -d "$work/binary" ;;
-    *.tar.gz) tar -xzf "$work/archive" -C "$work/binary" ;;
-  esac
+  tar -xzf "$work/archive" -C "$work/binary"
   rm -- "$work/archive"
   server=$(find "$work/binary" -type f -name llama-server -print -quit)
   test -x "$server"
