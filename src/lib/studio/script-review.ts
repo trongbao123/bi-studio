@@ -34,7 +34,7 @@ export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
   const rubric = lifeDoctorRubricFor(verdict.breakdown);
   if (!rubric) return null;
   const axes = rubric.map(({ id, max }) => ({
-    label: axisLabels[id], max, points: clampAxisScore(verdict.breakdown[id], max), reason: verdict.axisReasons?.[id],
+    label: axisLabels[id], max, points: clampAxisScore(verdict.breakdown[id], max), reason: verdict.axisReasons?.[id]?.trim(),
   }));
   return {
     ...chapter, axes, score: verdict.score, scoreHistory: verdict.scoreHistory, issues: verdict.issues,
@@ -46,27 +46,11 @@ export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
 export type ChapterReview = NonNullable<ReturnType<typeof scriptReviewFromJob>>;
 export type ReviewFilters = { channel?: string; score?: string; sort?: string };
 
-export function reviewScoreTone(score: number) {
+type AxisScore = { points: number; max: number };
+
+export function reviewScoreTone(value: number | AxisScore) {
+  const score = typeof value === "number" ? value : value.points * 100 / value.max;
   if (score >= LIFE_DOCTOR_PASS_SCORE) return "text-emerald-400";
   if (score >= LIFE_DOCTOR_BLOCK_SCORE) return "text-amber-300";
   return "text-red-400";
-}
-
-function newestFirst(a: ChapterReview, b: ChapterReview) {
-  return (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0) || b.jobId - a.jobId;
-}
-
-/** Chọn lượt hợp lệ mới nhất của từng chương trước khi xét khoảng điểm. */
-export function selectReviews(reviews: readonly ChapterReview[], filters: ReviewFilters) {
-  const latest = new Map<number, ChapterReview>();
-  for (const review of reviews) {
-    const previous = latest.get(review.chapterId);
-    if (!previous || newestFirst(review, previous) < 0) latest.set(review.chapterId, review);
-  }
-  return [...latest.values()].filter(review => {
-    if (filters.channel && filters.channel !== review.channel) return false;
-    if (filters.score === "below") return review.score < LIFE_DOCTOR_PASS_SCORE;
-    if (filters.score === "pass") return review.score >= LIFE_DOCTOR_PASS_SCORE;
-    return true;
-  }).sort((a, b) => (filters.sort === "lowest" && a.score - b.score) || newestFirst(a, b));
 }
