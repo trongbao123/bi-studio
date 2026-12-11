@@ -23,3 +23,9 @@ it("AC-2 chọn lượt mới nhất trước khi lọc kênh, điểm và xếp
 it("AC-2 màu đổi đúng hai ngưỡng", () => {
   expect([69, 70, 79, 80].map(reviewScoreTone)).toEqual(["text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400"]);
 });
+
+it("tô màu thanh theo tỷ lệ điểm trên trần của trục", () => {
+  expect([13, 14, 15, 16].map(points => reviewScoreTone({ points, max: 20 }))).toEqual([
+    "text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400",
+  ]);
+});
