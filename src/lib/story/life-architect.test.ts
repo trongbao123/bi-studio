@@ -8,6 +8,8 @@ import { lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import { lifeBibleSourceKey, type LifeStoryBible, type LifeStoryBibleDraft, type LifeStoryDirection } from "./life-bible";
 import { ensureLifeStoryBible } from "./life-architect";
 
+vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "Nhóm mẫu có 5/8 móc đối thoại." }) }));
+
 vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/crew/overrides", () => ({
   loadCrewOverrides: vi.fn(async () => ({})),
@@ -101,6 +103,7 @@ describe("ensureLifeStoryBible", () => {
     for (const [request] of generateJson.mock.calls) {
       expect(request.routes).toEqual([{ provider: "claude-cli", model: "route-of-story-architect" }]);
       expect(request.role).toBe("story-architect");
+      expect(request.prompt).toContain("Nhóm mẫu có 5/8 móc đối thoại.");
     }
     expect(bible?.sourceKey).toBe(lifeBibleSourceKey(TITLE, OUTLINE));
     expect(sets).toHaveLength(1);

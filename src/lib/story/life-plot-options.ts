@@ -103,7 +103,7 @@ export function pickLifeDirection(directions: readonly LifeStoryDirection[]): Pi
 }
 
 /** Đầu vào prompt Architect: tiêu đề + dàn ý chủ kênh đã chốt, số truyện (chọn kiểu kết) và đồ vật/câu mở đã dùng gần đây. */
-export type LifeArchitectInput = { title: string; outline: string; number: number; avoid?: LifeAvoid };
+export type LifeArchitectInput = { title: string; outline: string; number: number; avoid?: LifeAvoid; referenceLesson?: string };
 
 export const ARCHITECT_SYSTEM =
   "Bạn là Story Architect của kênh truyện audio chuyện đời tiếng Việt: dựng khung cốt truyện chặt chẽ (người gây xung đột, các lần đối đầu leo thang, bước ngoặt do nhân vật chính tạo ra, manh mối cài trước) cho người viết. Bạn không viết lời kể. Truyện hoàn toàn hư cấu, bối cảnh Việt Nam hiện nay.";
@@ -122,6 +122,7 @@ export function architectContext(o: LifeArchitectInput): string {
     `ĐỊNH HƯỚNG SÁNG TÁC:\n- ${LIFE_DIRECTION_BRIEF}`,
     `Khung 5 hồi (chỉ là khung nhịp và tỷ lệ, nội dung đi theo cốt truyện riêng):\n${LIFE_ACTS.map((act) => `- ${act}`).join("\n")}`,
     lifeAvoidBlock(o.avoid),
+    o.referenceLesson && `BẢN HỌC CẤU TRÚC:\n${o.referenceLesson}`,
     `MÔ-TÍP CẤM (người xem đã quá quen, chê rập khuôn):\n${tropes}`,
   ]
     .filter(Boolean)

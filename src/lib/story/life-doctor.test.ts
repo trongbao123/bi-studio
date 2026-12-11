@@ -17,6 +17,8 @@ import {
   type LifeDoctorBreakdown,
 } from "./life-doctor";
 
+vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "Nhóm mẫu có 5/8 móc đối thoại." }) }));
+
 const FULL: LifeDoctorBreakdown = { plot: 20, escalation: 20, causality: 15, agency: 15, originality: 10, retention: 10, climax: 10 };
 const SEVENTY_TWO: LifeDoctorBreakdown = { plot: 14, escalation: 14, causality: 11, agency: 11, originality: 7, retention: 7, climax: 8 };
 
@@ -154,6 +156,7 @@ describe("critiqueLifeScript (AC-7)", () => {
     expect(request[0].maxOutputTokens).toBe(6000);
     expect(request[0].prompt).toContain("HỒ-SƠ-X");
     expect(request[0].schema).toBe(lifeDoctorSchema);
+    expect(request[0].prompt).toContain("Nhóm mẫu có 5/8 móc đối thoại.");
   });
 
   it("[case 23] bỏ góp ý ngoài biên / trùng, gộp góp ý model với lỗi sáo cùng đoạn, sắp theo đoạn", async () => {

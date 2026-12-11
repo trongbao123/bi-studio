@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MODEL, defaultRouting, normalizeRouteList, normalizeRouting, PROVIDERS, promote } from "./routing";
+import { DEFAULT_MODEL, defaultRouting, noChargeRoutes, normalizeRouteList, normalizeRouting, PROVIDERS, promote } from "./routing";
 
 describe("defaultRouting", () => {
   it("gói Pro/Plus (CLI) đứng trước API: truyện Claude, meta ChatGPT, việc nhẹ Gemini CLI", () => {
@@ -46,4 +46,13 @@ describe("promote", () => {
     expect(out.meta).toHaveLength(defaultRouting().meta.length);
     expect(out.story).toEqual(defaultRouting().story);
   });
+});
+
+it("giữ thứ tự tuyến gói sẵn có và model miễn phí, chặn fallback khi chỉ có API tính phí", () => {
+  const routes = [
+    { provider: "anthropic", model: "" }, { provider: "openrouter", model: "vendor/paid" },
+    { provider: "openrouter", model: "vendor/model:free" }, { provider: "codex-cli", model: "" },
+  ] as const;
+  expect(noChargeRoutes(routes)).toEqual(routes.slice(2));
+  expect(() => noChargeRoutes(routes.slice(0, 2))).toThrow();
 });

@@ -5,6 +5,8 @@ import { CRITIC_PASS_SCORE, MAX_CRITIC_ROUNDS, type Ai, type ScriptCritiqueFn } 
 import { LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS } from "./life-doctor";
 import { CRITIC_REVIEWER, DOCTOR_REVIEWER, historyCriticSettings, lifeDoctorSettings, resolveRoundVerdict, runScriptCriticRounds, type ScriptCriticRoundInput } from "./script-critic";
 
+vi.mock("./life-reference", () => ({ getLifeReference: async () => null }));
+
 vi.mock("@/lib/crew/overrides", () => ({
   loadCrewOverrides: vi.fn(async () => ({})),
   crewRoutes: vi.fn((id: string) => [{ provider: "codex-cli", model: id }]),

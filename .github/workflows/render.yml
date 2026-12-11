@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       video_id:
-        description: "ID video cần render"
+        description: "ID video hoặc lifereference[:n] (mặc định 15 truyện tham khảo)"
         required: true
 permissions:
   actions: write # lịch sử dựng nhiều lượt tự gọi lượt kế (history-dispatch) — read thì 403

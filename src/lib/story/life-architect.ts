@@ -7,6 +7,7 @@ import { chapters, type Chapter } from "@/db/schema";
 import type { TextProvider } from "@/lib/ai/types";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
+import { getLifeReference } from "./life-reference";
 import { shouldPolishOpening } from "./editor";
 import type { LifeAvoid } from "./life-anti-template";
 import {
@@ -70,7 +71,8 @@ export type DraftLifeStoryBibleInput = { chapter: Pick<Chapter, "title" | "outli
 /** Hai lượt AI của Architect: 5 hướng → code chọn hướng → hồ sơ theo hướng đã chọn (chưa lưu; lệnh architectdry dùng lại). */
 export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
   const routes = crewRoutes("story-architect", await loadCrewOverrides());
-  const architectInput = { title: o.chapter.title, outline: o.chapter.outline, number: o.chapter.number, avoid: o.avoid };
+  const referenceLesson = (await getLifeReference())?.lesson;
+  const architectInput = { title: o.chapter.title, outline: o.chapter.outline, number: o.chapter.number, avoid: o.avoid, referenceLesson };
   const common = { routes, role: "story-architect", tier: "quality", task: "story" } as const;
   const { directions } = await o.ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: DIRECTIONS_TEMPERATURE, maxOutputTokens: DIRECTIONS_MAX_OUTPUT_TOKENS });
   const picked: PickedLifeDirection = pickLifeDirection(directions);

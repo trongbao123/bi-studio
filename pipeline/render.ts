@@ -2322,6 +2322,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("thumbs:")) return import("./rethumb").then((x) => x.rethumb(Number(arg.slice(7))));
     // lifethumbs:<id> = chuyện đời: AI viết lại chữ + 3 prompt ảnh thumbnail từ truyện, vẽ lại, thay thumb-a/b/c + thumbnail.jpg (đã lên YouTube thì đặt luôn).
     if (arg.startsWith("lifethumbs:")) return import("./life-rethumb").then((x) => x.lifeRethumb(parseLifeThumbsArg(arg)));
+    if (arg === "lifereference" || arg.startsWith("lifereference:")) return import("./life-reference").then((x) => x.collectLifeReferences(arg));
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));

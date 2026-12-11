@@ -1,3 +1,4 @@
+import { StructureReferences } from "./structure-references";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -92,6 +93,7 @@ async function ReviewList({ searchParams }: PageProps<"/studio/script-review">) 
   const channels = [...new Set(reviews.map(review => review.channel))].sort();
   const selected = selectReviews(reviews, filters);
   return <>
+    <StructureReferences />
     <form action={path} className="grid items-end gap-3 rounded-xl border border-border p-4 sm:grid-cols-4">
       <label className="text-xs text-muted">Kênh<select name="channel" defaultValue={filters.channel} className={selectStyle}>
         <option value="">Tất cả kênh</option>{channels.map(channel => <option key={channel} value={channel}>{channelName(channel)}</option>)}</select></label>
