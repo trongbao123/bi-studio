@@ -76,4 +76,27 @@ describe("publication evidence for the selected release asset", () => {
       for (const humanApproval of [false, true]) expect(passesPublicationReview({ ...request, qc, humanApproval })).toBe(false);
     });
   });
+
+  it("hết ngân sách CPU chỉ cho đăng sau khi chủ kênh duyệt bản xuất", () => {
+    const partial: VideoQc = { ...evidence, decision: "approval", engine: "cpu", cpuBudgetExhausted: true, aiCoverage: 0.5 };
+    expect(passesPublicationReview({ ...request, qc: partial })).toBe(false);
+    expect(passesPublicationReview({ ...request, qc: partial, humanApproval: true })).toBe(true);
+    expect(passesPublicationReview({ ...request, qc: { ...partial, decision: "publish" } })).toBe(true);
+  });
+
+  describe.each(["kaggle", "cpu", "disabled"] as const)("Chủ kênh duyệt tay khi aiUnavailable=%s", (aiUnavailable) => {
+    const kaggle: VideoQc = { ...evidence, decision: "approval", score: null, editorialFloor: undefined, aiCoverage: 0, aiUnavailable, rounds: 0 };
+
+    it("approval chỉ đăng được khi chủ kênh duyệt; sau duyệt giữ cờ vẫn đăng được; không tự đăng", () => {
+      expect(passesPublicationReview({ ...request, qc: kaggle, humanApproval: true })).toBe(true);
+      expect(passesPublicationReview({ ...request, qc: kaggle, humanApproval: false })).toBe(false);
+      expect(passesPublicationReview({ ...request, qc: kaggle })).toBe(false);
+      expect(passesPublicationReview({ ...request, qc: { ...kaggle, decision: "publish" } })).toBe(true);
+    });
+
+    it.each([{ machinePass: false }, { issues: [{ severity: "major" }] }, { decision: "held" }, { score: 70, aiCoverage: 0.5 }])("không nới luật khi %o", (patch) => {
+      const qc = { ...kaggle, ...patch } as VideoQc;
+      for (const humanApproval of [false, true]) expect(passesPublicationReview({ ...request, qc, humanApproval })).toBe(false);
+    });
+  });
 });

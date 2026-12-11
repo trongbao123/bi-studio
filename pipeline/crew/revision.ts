@@ -1,24 +1,23 @@
-import path from "node:path";
-import { rm, stat } from "node:fs/promises";
+import { CPU_BUDGET_REASON } from "../qc-cpu";
 import { pool } from "../ffmpeg";
 import { QuotaExhaustedError } from "@/lib/ai";
-import { aiUnavailableKind, GEMINI_STAGE } from "./qc-infra-failure";
-import { QcShapeError, RouteUnavailableError, reviewVideoWindow, type QcWindow } from "@/lib/ai/gemini-video";
+import { aiUnavailableKind, QC_DISABLED_REASON } from "./qc-infra-failure";
+import { QcShapeError, RouteUnavailableError, type QcWindow } from "@/lib/ai/gemini-video";
 import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { decide, scoreVideo, loadQcThresholds, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
 import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
 import { machineQc as defaultMachineQc, type MachineQc, type MachineQcInput, type MachineQcProblem } from "../qc-machine";
-import { makeProxy } from "../qc-proxy";
-import { withUsageRole } from "@/lib/ai/usage";
 import { sampledQcWindows, windowsAsRanges } from "@/lib/crew/qc-sampling";
 import { qcKeyForWindow } from "./media-digest";
 import { discardLosingRound } from "./round-cleanup";
-import { cachedReviewer, dbVerdictCache } from "./qc-cache-store";
+import { dbVerdictCache } from "./qc-cache-store";
+import { cuesInFileTime, toNarrationIssue, type ColdOpenInfo } from "./qc-cold-open";
+export type { ColdOpenInfo };
+import { configuredEngineDeps, withVerdictCache, type ReviewBatchFn, type WindowReviews } from "./qc-kaggle-review";
 import { redrawVisualMatchIssues } from "./redraw-issues";
 import type { Cue } from "../text";
 import { CrewRecorder, type CrewJobCtx } from "../crew";
@@ -60,13 +59,9 @@ export type RunQcAndReviseDeps = {
    * này nên có thể đặt lại push_in/pan_right cho một phần trong nhóm cùng tranh. Kênh chuyện đời (không có
    * khoá nội dung tranh) hoặc bên gọi chưa cần chính sách này để nguyên mặc định (giữ `edl` như cũ). */
   lockStillArt: (edl: Edl) => Edl;
+  /** Chấm CẢ lô cửa sổ một lần (engine Kaggle: một kernel/video). Có thì thay `reviewWindow` từng cửa sổ; thiếu = chấm từng cửa sổ như cũ. */
+  reviewBatch?: ReviewBatchFn;
 };
-
-/** Đoạn mở đầu trailer (cold open, chỉ kênh lịch sử) đứng TRƯỚC narration trong `file` — trailer dựng lại từ
- * nhiều shot rút ngắn, KHÔNG giữ tỉ lệ thời gian của `shots`, nên mốc QC rơi trong đoạn này không suy được
- * đúng shot theo giây (phải gắn thẳng vào `shotIds`); mốc SAU đoạn này trừ `seconds` mới về đúng giây của
- * `shots` (xem `toNarrationIssue`). Không có cold open (chuyện đời) thì bỏ trống. */
-export type ColdOpenInfo = { seconds: number; shotIds: string[] };
 
 export type RunQcAndReviseInput = {
   videoId: number;
@@ -114,8 +109,9 @@ export type QcRevisionResult = {
   aiCoverage: number;
   /** Xem `VideoQc.sampledWindows`. */
   sampledWindows?: [number, number][];
-  /** Xem `VideoQc.aiUnavailable`. */
-  aiUnavailable?: "quota" | "infrastructure";
+  engine?: VideoQc["engine"];
+  cpuBudgetExhausted?: VideoQc["cpuBudgetExhausted"];
+  aiUnavailable?: VideoQc["aiUnavailable"];
   rounds: number;
   issues: QcIssue[];
   /** Lỗi QC MÁY của bản đang trả về (`file`) — rỗng khi QC máy đạt; dùng để ghép vào thông báo/Telegram như `historyQc` cũ. */
@@ -128,18 +124,6 @@ export type QcRevisionResult = {
 
 const DEFAULT_POLICY: PublishPolicy = "hybrid";
 
-/**
- * Lỗi QC ở giây CỦA `file` → lỗi ở hệ quy chiếu `shots` (giây narration) để `issuesToShots`/`patchEdl` dùng
- * đúng. Lỗi rơi trong cold open (`at < coldOpen.seconds`) không suy được shot theo giây (trailer rút ngắn,
- * không giữ tỉ lệ) → gắn thẳng `shotIds` vào các shot cold open dùng, giữ `at`/`until` nguyên (không dùng để
- * suy shot nữa khi đã có `shotIds`). Lỗi sau cold open → trừ `coldOpen.seconds`, về đúng giây narration.
- */
-function toNarrationIssue(issue: QcIssue, coldOpen: ColdOpenInfo | undefined): QcIssue {
-  if (!coldOpen || coldOpen.seconds <= 0) return issue;
-  if (issue.at < coldOpen.seconds) return { ...issue, at: 0, until: Math.max(0, issue.until - coldOpen.seconds), shotIds: issue.shotIds?.length ? issue.shotIds : coldOpen.shotIds };
-  return { ...issue, at: issue.at - coldOpen.seconds, until: issue.until - coldOpen.seconds };
-}
-
 /** Bản dựng tốt nhất đã thấy qua các vòng — để `runQcAndRevise` không bao giờ trả về bản tệ hơn bản đã có. */
 type BestRound = {
   editorialFloor?: number;
@@ -148,7 +132,9 @@ type BestRound = {
   score: number | null;
   byCriterion: Record<QcCriterion, number | null>;
   aiCoverage: number;
-  aiUnavailable?: "quota" | "infrastructure";
+  engine?: VideoQc["engine"];
+  cpuBudgetExhausted?: VideoQc["cpuBudgetExhausted"];
+  aiUnavailable?: VideoQc["aiUnavailable"];
   issues: QcIssue[];
   machinePass: boolean;
   machineProblems: MachineQcProblem[];
@@ -171,22 +157,10 @@ function isBetter(candidate: RoundOutcome, best: BestRound | null): boolean {
 }
 
 const MAX_CONCURRENT_QC_WINDOWS = 2;
-// Gemini CLI 0.65 reads MP4 inline as base64; reserve space within a 20 MiB request.
-const MAX_INLINE_PROXY_BYTES = 14 * 1024 * 1024;
-
-type WindowStage = "FFmpeg tạo proxy" | typeof GEMINI_STAGE;
 type WindowFailure = QcWindow & { reason: string };
 
-class OversizedProxyError extends Error {}
-
-class WindowStageError extends Error {
-  constructor(stage: WindowStage, cause: unknown) {
-    super(stage + " · " + windowFailureReason(cause), { cause });
-  }
-}
-
 function windowFailureReason(error: unknown): string {
-  if (error instanceof WindowStageError) return error.message;
+  if (error instanceof Error && error.message === QC_DISABLED_REASON) return QC_DISABLED_REASON;
   if (error instanceof QuotaExhaustedError) return "hết hạn mức QC";
   if (error instanceof RouteUnavailableError) return "chưa có route QC khả dụng";
   if (error instanceof QcShapeError || error instanceof SyntaxError) return "biên bản QC sai định dạng";
@@ -221,13 +195,7 @@ async function reviewAllWindows(
     try {
       return [{ window, verdict: await reviewWindow(window, file, context) }];
     } catch (error) {
-      if (error instanceof OversizedProxyError) {
-        const midpoint = (window.from + window.to) / 2;
-        const first = await reviewPart({ from: window.from, to: midpoint });
-        const second = await reviewPart({ from: midpoint, to: window.to });
-        return [...first, ...second];
-      }
-      if (error instanceof QuotaExhaustedError || (error instanceof WindowStageError && error.cause instanceof QuotaExhaustedError)) quotaHit = true;
+      if (error instanceof QuotaExhaustedError) quotaHit = true;
       const reason = windowFailureReason(error);
       console.warn(`QC chưa chấm ${Number(window.from.toFixed(2))}–${Number(window.to.toFixed(2))}s: ${reason}.`);
       return [{ window, verdict: "skipped", failure: { ...window, reason } }];
@@ -238,41 +206,11 @@ async function reviewAllWindows(
     failures: parts.flatMap(part => part.failure ? [part.failure] : []) };
 }
 
-/** Dựng proxy mặc định cho QC AI (Files API/CLI thật) — vai `qc` trong sổ nhân sự, dọn proxy sau khi chấm xong dù lỗi. */
-async function defaultReviewWindow(window: QcWindow, file: string, context: string): Promise<QcWindowVerdict> {
-  const proxy = path.join(path.dirname(file), `qc-proxy-${window.from}-${window.to}.mp4`);
-  try {
-    let bytes: number;
-    try {
-      await makeProxy(file, proxy, window);
-      bytes = (await stat(proxy)).size;
-    } catch (error) {
-      throw new WindowStageError("FFmpeg tạo proxy", error);
-    }
-    if (bytes > MAX_INLINE_PROXY_BYTES) {
-      if (window.to - window.from <= 1) throw new WindowStageError("FFmpeg tạo proxy", new Error("proxy exceeds inline limit"));
-      console.info(`QC · proxy ${bytes} byte vượt ngân sách gửi, chia đôi đoạn ${window.from}–${window.to}s.`);
-      throw new OversizedProxyError();
-    }
-    const routes = crewRoutes("qc", await loadCrewOverrides().catch(() => ({})));
-    const request = { proxy, window, context, routes };
-    try {
-      return await withUsageRole("qc", () => reviewVideoWindow(request));
-    } catch (error) {
-      const reason = windowFailureReason(error);
-      if (!["mất kết nối tạm thời", "hết thời gian xử lý", "biên bản QC sai định dạng", "Gemini không trả biên bản JSON"].includes(reason)) throw error;
-      console.warn(`QC ${window.from}s · ${reason}, thử lại đoạn này một lần.`);
-      return await withUsageRole("qc", () => reviewVideoWindow(request));
-    }
-  } catch (error) {
-    if (error instanceof WindowStageError || error instanceof OversizedProxyError) throw error;
-    throw new WindowStageError(GEMINI_STAGE, error);
-  } finally {
-    await rm(proxy, { force: true }).catch(() => {});
-  }
+async function disabledReviewWindow(): Promise<never> {
+  throw new Error(QC_DISABLED_REASON);
 }
 
-const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: defaultReviewWindow, patchEdl: defaultPatchEdl, lockStillArt: (edl) => edl };
+const DEFAULT_DEPS: RunQcAndReviseDeps = { machineQc: defaultMachineQc, reviewWindow: disabledReviewWindow, patchEdl: defaultPatchEdl, lockStillArt: (edl) => edl };
 
 /** Đầu vào một vòng QC (`qcRound`) — ảnh của trạng thái vòng sửa tại thời điểm chấm, không phải vòng sửa trọn vẹn. */
 type QcRoundInput = {
@@ -326,12 +264,6 @@ function assessEditorialWindows({ windows, verdicts, passScore }: EditorialRevie
   return { status: "passed" as const, editorialFloor };
 }
 
-/** Mốc `cues` (narration) quy về giây CỦA `file` (cộng cold open đứng trước) — để QC máy so đúng với mốc thật trên file đang đo. */
-function cuesInFileTime(cues: Cue[], coldOpen: ColdOpenInfo | undefined): Cue[] {
-  const offset = coldOpen?.seconds ?? 0;
-  return offset > 0 ? cues.map((cue) => ({ ...cue, start: cue.start + offset, end: cue.end + offset })) : cues;
-}
-
 /**
  * Một vòng QC (máy toàn bộ + AI theo cửa sổ) → chấm điểm → quyết định. Tách khỏi `runQcAndRevise` để hàm
  * chính không vượt ngưỡng độ dài; không đụng trạng thái vòng sửa (round/edl/file), chỉ đọc. Lỗi `machineQc`
@@ -341,16 +273,19 @@ async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const { reviewedWindows, verdicts, failures } = await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
+  const { reviewedWindows, verdicts, failures, engine }: WindowReviews = o.deps.reviewBatch
+    ? await o.deps.reviewBatch({ windows: o.windows, file: o.file, context: reviewContext, cues: cuesInFileTime(o.cues, o.coldOpen) })
+    : await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
   const editorial = assessEditorialWindows({ windows: reviewedWindows, verdicts, passScore });
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
   const aiUnavailableReason = editorial.missingObservation ? undefined : aiUnavailableKind(failures);
-  const decision = decide({ score, aiCoverage, aiUnavailable: aiUnavailableReason !== undefined, machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
+  const cpuBudgetExhausted = failures.length > 0 && failures.every(({ reason }) => reason === CPU_BUDGET_REASON) ? true as const : undefined;
+  const decision = decide({ score, aiCoverage, aiUnavailable: aiUnavailableReason !== undefined || (cpuBudgetExhausted && !editorial.missingObservation), machinePass: machine.pass, editorialStatus: editorial.status, hasMajorIssue: issues.some((issue) => issue.severity === "major"), round: o.round, policy: o.policy, thresholds: o.thresholds });
   const failedWindow = failures[0];
   const missingObservation = editorial.missingObservation ?? (failedWindow && `QC chưa chấm ${failedWindow.from.toFixed(2)}–${failedWindow.to.toFixed(2)}s: ${failedWindow.reason}.`);
-  return { windowFailures: failures, issues, score, byCriterion, aiCoverage, aiUnavailable: aiUnavailableReason, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
+  return { engine, cpuBudgetExhausted, windowFailures: failures, issues, score, byCriterion, aiCoverage, aiUnavailable: aiUnavailableReason, decision, editorialFloor: editorial.editorialFloor, missingObservation, machinePass: machine.pass, machineProblems: machine.problems };
 }
 
 /** Bản vòng 0 chưa kịp chấm (QC máy ném lỗi ngay ở vòng đầu) — vẫn phải trả về được MỘT bản (spec: "không bao giờ mất video"), coi như chưa qua QC nên `held` chờ xem tay. */
@@ -361,13 +296,13 @@ function fallbackBestRound(file: string): BestRound {
 
 /** Persist only the verdict and findings of the retained export. */
 export function videoQcFromRevision(revision: QcRevisionResult): VideoQc {
-  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues, sampledWindows } = revision;
-  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(sampledWindows ? { sampledWindows } : {}), ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
+  const { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, aiUnavailable, rounds, issues, sampledWindows, engine, cpuBudgetExhausted } = revision;
+  return { machinePass, editorialFloor, decision, score, byCriterion, aiCoverage, ...(engine && { engine }), ...(cpuBudgetExhausted && { cpuBudgetExhausted }), ...(sampledWindows ? { sampledWindows } : {}), ...(aiUnavailable ? { aiUnavailable } : {}), rounds, issues };
 }
 
 async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, outcome: Awaited<ReturnType<typeof qcRound>>) {
   const { score, decision, issues, aiCoverage, machinePass, machineProblems } = outcome;
-  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, aiUnavailable: outcome.aiUnavailable, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
+  const details = { windowFailures: outcome.windowFailures, score, issues, machineProblems, aiCoverage, aiUnavailable: outcome.aiUnavailable, engine: outcome.engine, cpuBudgetExhausted: outcome.cpuBudgetExhausted, machinePass, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation };
   if (meetsQualityGate(decision)) {
     const summary = score === null ? "QC AI chưa chấm được do hạ tầng — chỉ có QC máy, chờ chủ kênh duyệt" : `QC đạt ${score}/100`;
     await job.done({ summary, score: score ?? undefined, output: details });
@@ -389,7 +324,7 @@ export async function reviewFinalExport(exportReview: FinalExportReview): Promis
     const windows = sampledQcWindows(exportReview.seconds);
     const checked = await qcRound({
       ...exportReview, policy: exportReview.policy ?? DEFAULT_POLICY, thresholds: exportReview.thresholds ?? await loadQcThresholds(),
-      windows, round: 0, deps: DEFAULT_DEPS,
+      windows, round: 0, deps: { ...DEFAULT_DEPS, ...configuredEngineDeps(undefined) },
     });
     const decision = terminalDecisionOf(checked.decision);
     await recordQcOutcome(job, checked);
@@ -417,7 +352,7 @@ function terminalDecisionOf(candidate: QcDecision | undefined): QcDecision {
  * dựng lại) đều dừng vòng sửa NGAY, giữ bản tốt nhất đã có — không bao giờ ném lỗi làm mất video đã dựng.
  */
 export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevisionResult> { // clean-scan-allow: tên hàm do brief chốt verbatim (task-11-brief.md)
-  const deps: RunQcAndReviseDeps = { ...DEFAULT_DEPS, ...o.deps };
+  const deps: RunQcAndReviseDeps = { ...DEFAULT_DEPS, ...configuredEngineDeps(o.deps), ...o.deps };
   const policy = o.policy ?? DEFAULT_POLICY;
   const recorder = o.recorder ?? new CrewRecorder();
   const ctx: CrewJobCtx = { videoId: o.videoId };
@@ -437,7 +372,8 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
     let outcome: Awaited<ReturnType<typeof qcRound>>;
     try {
       qcJob = await recorder.start("qc", ctx, round + 1);
-      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: { ...deps, reviewWindow: cachedReviewer(deps.reviewWindow, dbVerdictCache, (window, context) => qcKeyForWindow({ videoId: o.videoId, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, mediaFilesOf: o.mediaFilesOf, audioFiles: o.audioFiles }, window, context)) } });
+      const windowKey = (window: QcWindow, context: string) => qcKeyForWindow({ videoId: o.videoId, edl, shots: o.shots, cues: o.cues, coldSeconds: o.coldOpen?.seconds ?? 0, mediaFilesOf: o.mediaFilesOf, audioFiles: o.audioFiles }, window, context);
+      outcome = await qcRound({ file, seconds: o.seconds, cues: o.cues, context: o.context, round, policy, thresholds, coldOpen: o.coldOpen, windows, deps: deps.reviewBatch || deps.reviewWindow !== disabledReviewWindow ? withVerdictCache(deps, dbVerdictCache, windowKey) : deps });
     } catch (e) {
       await qcJob?.fail(e);
       errorReason = e instanceof Error ? e.message : String(e);
@@ -450,7 +386,7 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
 
     const previousBestFile = best?.file;
     if (isBetter(outcome, best)) {
-      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, aiUnavailable: outcome.aiUnavailable, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
+      best = { file, editorialFloor: outcome.editorialFloor, missingObservation: outcome.missingObservation, score: outcome.score, byCriterion: outcome.byCriterion, aiCoverage: outcome.aiCoverage, aiUnavailable: outcome.aiUnavailable, engine: outcome.engine, cpuBudgetExhausted: outcome.cpuBudgetExhausted, issues: outcome.issues, machinePass: outcome.machinePass, machineProblems: outcome.machineProblems, decision };
       // Vòng cũ vừa bị bản này vượt qua → không còn cần giữ trên đĩa nữa (bản vòng 0 do bên gọi tạo, không xoá).
       if (previousBestFile !== undefined && previousBestFile !== o.file) await discardLosingRound(o.discardRound, previousBestFile);
     } else if (file !== o.file) {
@@ -514,5 +450,5 @@ export async function runQcAndRevise(o: RunQcAndReviseInput): Promise<QcRevision
   }
 
   const kept = best ?? fallbackBestRound(o.file);
-  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, rounds: round, sampledWindows: windowsAsRanges(windows), issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
+  return { file: kept.file, editorialFloor: kept.editorialFloor, machinePass: kept.machinePass, decision, score: kept.score, byCriterion: kept.byCriterion, aiCoverage: kept.aiCoverage, aiUnavailable: kept.aiUnavailable, engine: kept.engine, cpuBudgetExhausted: kept.cpuBudgetExhausted, rounds: round, sampledWindows: windowsAsRanges(windows), issues: kept.issues, machineProblems: kept.machineProblems, errorReason: errorReason ?? kept.missingObservation };
 }

@@ -1,6 +1,3 @@
-import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "@/lib/ai";
 import type { TextProvider } from "@/lib/ai/types";
@@ -9,7 +6,9 @@ import { DEFAULT_QC_THRESHOLDS } from "@/lib/crew/qc-score";
 import { QC_CRITERIA, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { CrewJobCtx, CrewRecorder } from "../crew";
 import type { MachineQc } from "../qc-machine";
-import { issuesToShots, runQcAndRevise, type RunQcAndReviseDeps, type RunQcAndReviseInput } from "./revision";
+import { issuesToShots, runQcAndRevise, videoQcFromRevision, type RunQcAndReviseDeps, type RunQcAndReviseInput } from "./revision";
+import { KAGGLE_FAILURE_REASONS, KAGGLE_STAGE } from "./qc-infra-failure";
+import type { ReviewBatchFn } from "./qc-kaggle-review";
 
 /** Verdict với mọi tiêu chí cùng một điểm (khuôn giống `src/lib/crew/qc-score.test.ts`). */
 function verdict(score: number, issues: QcIssue[] = []): QcWindowVerdict {
@@ -567,36 +566,73 @@ describe("runQcAndRevise", () => {
   });
 });
 
-it("retries only the failed Gemini window and records proxy failures without raw stderr", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "qc-window-"));
-  const proxyApi = await import("../qc-proxy");
-  const gemini = await import("@/lib/ai/gemini-video");
-  const overrides = await import("@/lib/crew/overrides");
-  const proxy = vi.spyOn(proxyApi, "makeProxy").mockImplementation(async (_file, out, window) => {
-    if (window.from === 0 && window.to === 300) throw new Error("ENOSPC secret-in-stderr");
-    await writeFile(out, "proxy");
-    if (window.to - window.from === 600) await truncate(out, 21 * 1024 * 1024);
-    return out;
-  });
-  const review = vi.spyOn(gemini, "reviewVideoWindow").mockRejectedValueOnce(new Error("ECONNRESET")).mockResolvedValue(verdict(98));
-  const config = vi.spyOn(overrides, "loadCrewOverrides").mockResolvedValue({});
-  const returned = vi.fn();
-  const recorder = { start: async () => ({ returned }) } as unknown as CrewRecorder;
+it("QC tắt mặc định → giữ QC máy và chuyển chủ kênh duyệt", async () => {
+  vi.stubEnv("QC_ENGINE", "");
   try {
-    const result = await runQcAndRevise(baseInput({ seconds: 1200, file: path.join(directory, "sample.mp4"), recorder, thresholds: DEFAULT_QC_THRESHOLDS,
+    const result = await runQcAndRevise(baseInput({ recorder: fakeRecorder().recorder, thresholds: DEFAULT_QC_THRESHOLDS,
       deps: { machineQc: async () => machine(98) } }));
-    expect(proxy).toHaveBeenCalledTimes(6);
-    expect(review).toHaveBeenCalledTimes(4);
-    expect(new Set(review.mock.calls.map(([request]) => request.window.from))).toEqual(new Set([300, 600, 900]));
-    expect(result.aiCoverage).toBeLessThan(1);
-    expect(result.decision).not.toBe("publish");
-    expect(returned).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
-      windowFailures: [{ from: 0, to: 300, reason: "FFmpeg tạo proxy · runner hết dung lượng đĩa" }],
-    }));
+    expect(result).toMatchObject({ decision: "approval", aiUnavailable: "disabled", score: null, aiCoverage: 0 });
   } finally {
-    proxy.mockRestore();
-    review.mockRestore();
-    config.mockRestore();
-    await rm(directory, { recursive: true, force: true });
+    vi.unstubAllEnvs();
   }
+});
+
+describe("runQcAndRevise — engine Kaggle (reviewBatch)", () => {
+  const recordingRecorder = () => {
+    const done = vi.fn(async () => {});
+    const returned = vi.fn(async () => {});
+    return { done, returned, recorder: { start: vi.fn(async () => ({ done, returned, fail: vi.fn(async () => {}), skip: vi.fn(async () => {}) })) } as unknown as CrewRecorder };
+  };
+  const depsWith = (reviewBatch: ReviewBatchFn): RunQcAndReviseDeps => ({ lockStillArt: (edl) => edl, machineQc: async () => machine(95), patchEdl: vi.fn(), reviewWindow: vi.fn(), reviewBatch });
+
+  it("Kaggle quá hạn chờ GPU → approval + aiUnavailable kaggle, không held, không gọi reviewWindow/Gemini", async () => {
+    const { recorder, returned } = recordingRecorder();
+    const reviewBatch: ReviewBatchFn = async ({ windows }) => ({
+      reviewedWindows: windows, verdicts: windows.map(() => "skipped" as const),
+      failures: windows.map((window) => ({ ...window, reason: `${KAGGLE_STAGE} · ${KAGGLE_FAILURE_REASONS.queueTimeout}` })),
+    });
+    const deps = depsWith(reviewBatch);
+
+    const result = await runQcAndRevise(baseInput({ deps, recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("approval");
+    expect(result.aiUnavailable).toBe("kaggle");
+    expect(result.score).toBeNull();
+    expect(returned).not.toHaveBeenCalled();
+    expect(deps.reviewWindow).not.toHaveBeenCalled();
+  });
+
+  it("CPU hết ngân sách giữ điểm đã chấm và đưa bản xuất vào Chờ duyệt", async () => {
+    const reviewBatch: ReviewBatchFn = async ({ windows }) => ({
+      engine: "cpu", reviewedWindows: windows, verdicts: windows.map((_, index) => index === 0 ? verdict(95) : "skipped"),
+      failures: windows.slice(1).map(window => ({ ...window, reason: "Hết ngân sách QC CPU" })),
+    });
+    const result = await runQcAndRevise(baseInput({ seconds: 1200, deps: depsWith(reviewBatch),
+      recorder: recordingRecorder().recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+    const saved = videoQcFromRevision(result);
+    expect(saved).toMatchObject({ engine: "cpu", cpuBudgetExhausted: true, aiCoverage: 0.5, decision: "approval", score: 95 });
+    expect(saved.aiUnavailable).toBeUndefined();
+  });
+
+  it("musicSfx/characterConsistency null (không đo được) không làm giảm coverage hay held oan: điểm đạt → publish", async () => {
+    const { recorder } = recordingRecorder();
+    const good = { ...verdict(95), scores: { ...verdict(95).scores, musicSfx: null, characterConsistency: null } };
+    const reviewBatch: ReviewBatchFn = async ({ windows }) => ({ reviewedWindows: windows, verdicts: windows.map(() => good), failures: [] });
+
+    const result = await runQcAndRevise(baseInput({ deps: depsWith(reviewBatch), recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.aiCoverage).toBe(1);
+    expect(result.byCriterion.musicSfx).toBeNull();
+    expect(result.decision).toBe("publish");
+  });
+
+  it("pacing null (tiêu chí bắt buộc) thì giữ lại xem — kernel phải luôn trả pacing/retentionRisk/visualMatch", async () => {
+    const { recorder } = recordingRecorder();
+    const missing = { ...verdict(95), scores: { ...verdict(95).scores, pacing: null } };
+    const reviewBatch: ReviewBatchFn = async ({ windows }) => ({ reviewedWindows: windows, verdicts: windows.map(() => missing), failures: [] });
+
+    const result = await runQcAndRevise(baseInput({ deps: depsWith(reviewBatch), recorder, policy: "auto", thresholds: DEFAULT_QC_THRESHOLDS }));
+
+    expect(result.decision).toBe("held");
+  });
 });

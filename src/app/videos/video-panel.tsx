@@ -17,7 +17,7 @@ const RERENDERABLE = new Set(["failed", "ready", "held", "awaiting_approval", "q
 export async function VideoPanel({ id }: { id: number }) {
   const panel = await videoPanel(id);
   if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
-  const { card: video, longAssetId, qcScore, aiQcQuotaGap, uploadError, updatedAt, shorts } = panel;
+  const { card: video, longAssetId, qcScore, qcEngine, aiQcGap, uploadError, updatedAt, shorts } = panel;
   const stage = STAGE[video.status];
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
@@ -28,6 +28,7 @@ export async function VideoPanel({ id }: { id: number }) {
     ["Kênh", channelName(video.channel)],
     ["Chương", video.compilation ? `${video.compilation.from}–${video.compilation.to}` : `${video.chapterNo} · ${video.chapterTitle}`],
     ["Thời lượng", formatDuration(video.durationSec) ?? "—"],
+    ...(qcEngine ? [["Máy chấm QC", qcEngine === "cpu" ? "CPU runner" : "Kaggle"]] as [string, string][] : []),
     ...(qcScore !== null ? [["Điểm QC", String(Math.round(qcScore * 10) / 10)] as [string, string]] : []),
     ...(video.publishAt ? [[published ? "Đăng lúc" : "Hẹn đăng", new Date(video.publishAt).toLocaleString("vi-VN", VN_TIME)] as [string, string]] : []),
     ["Cập nhật", new Date(updatedAt).toLocaleString("vi-VN", VN_TIME)],
@@ -57,9 +58,9 @@ export async function VideoPanel({ id }: { id: number }) {
           </p>
         )}
 
-        {aiQcQuotaGap && video.status === "awaiting_approval" && (
+        {aiQcGap && video.status === "awaiting_approval" && (
           <p role="status" className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>AI chưa chấm (hết quota) — chủ kênh xem rồi duyệt. QC máy đã đạt.</span>
+            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>QC máy đã đạt. AI chưa chấm đủ các cửa sổ mẫu. Chủ kênh cần xem bản xuất trước khi duyệt.</span>
           </p>
         )}
 

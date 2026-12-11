@@ -28,3 +28,23 @@ export async function makeProxy(file: string, out: string, window: QcWindow): Pr
   ]);
   return out;
 }
+
+/** Nhịp khung hình của proxy cho VLM: chỉ cần vài khung/giây-chục vì kernel lấy mẫu 1 khung mỗi vài giây. */
+const VLM_PROXY_FPS = 0.5;
+const VLM_PROXY_CRF = 30;
+const VLM_AUDIO_BITRATE = "32k";
+const VLM_AUDIO_RATE = 16000;
+
+/** Proxy cho QC bằng VLM (Kaggle): như {@link makeProxy} nhưng 0,5 khung/giây + tiếng mono 16 kHz — vài MB mỗi cửa sổ 10 phút, vừa đường tải lên chậm của Kaggle. */
+export async function makeVlmProxy(file: string, out: string, window: QcWindow): Promise<string> {
+  await ffmpeg([
+    "-ss", window.from.toFixed(3),
+    "-i", file,
+    "-t", (window.to - window.from).toFixed(3),
+    "-vf", `scale=-2:${PROXY_HEIGHT},fps=${VLM_PROXY_FPS}`,
+    "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", String(VLM_PROXY_CRF),
+    "-c:a", "aac", "-b:a", VLM_AUDIO_BITRATE, "-ac", "1", "-ar", String(VLM_AUDIO_RATE),
+    out,
+  ]);
+  return out;
+}

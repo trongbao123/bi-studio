@@ -77,6 +77,15 @@ jobs:
           path: .render
           key: render-daily-${{ github.run_id }}
           restore-keys: render-daily-
+      - name: Enable lazy CPU QC cache
+        if: vars.QC_ENGINE == 'cpu' || vars.QC_ENGINE == 'kaggle'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.setSecret(process.env.ACTIONS_RUNTIME_TOKEN);
+            for (const key of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_SERVICE_V2', 'ACTIONS_CACHE_URL']) {
+              if (process.env[key]) core.exportVariable(key, process.env[key]);
+            }
       # Áp migration (idempotent) trước khi chạy code mới: job này có thể chạy trước khi Vercel deploy kịp áp cột mới (vd chapters.story_bible).
       # Thử lại 1 lần: daily và render chạy migrate cùng lúc thì bên sau có thể vấp "already exists" khi bên kia đang áp.
       - run: node scripts/migrate.mjs || (sleep 15 && node scripts/migrate.mjs)
@@ -121,6 +130,12 @@ jobs:
           AI_MUSIC: ${{ vars.AI_MUSIC }}
           # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
           RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
+          QC_ENGINE: ${{ vars.QC_ENGINE }}
+          QC_CPU_FRAME_EVERY_SECONDS: ${{ vars.QC_CPU_FRAME_EVERY_SECONDS }}
+          QC_CPU_BUDGET_MINUTES: ${{ vars.QC_CPU_BUDGET_MINUTES }}
+          QC_CPU_CACHE_KEY: qc-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/qc-cpu.sh') }}
+          QC_FULL_SECONDS: ${{ vars.QC_FULL_SECONDS }}
+          QC_SAMPLE_WINDOWS: ${{ vars.QC_SAMPLE_WINDOWS }}
           KAGGLE_QUEUE_TIMEOUT_MINUTES: ${{ vars.KAGGLE_QUEUE_TIMEOUT_MINUTES }}
           RENDER_FALLBACK: ${{ vars.RENDER_FALLBACK }}
           # Ngân sách dựng video dài chuyện đời (phút) — trống/rác → mặc định 230 (đã gác chắn ở life-budget.ts).
@@ -133,3 +148,9 @@ jobs:
         with:
           path: .render
           key: render-daily-${{ github.run_id }}
+      - name: Save CPU QC models and llama.cpp
+        if: always() && env.QC_CPU_ASSETS_READY == 'true' && env.QC_CPU_CACHE_HIT != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/mts-qc-cpu
+          key: qc-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/qc-cpu.sh') }}
