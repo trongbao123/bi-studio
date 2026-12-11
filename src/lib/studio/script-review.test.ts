@@ -1,0 +1,25 @@
+import { expect, it } from "vitest";
+import { LIFE_DOCTOR_RUBRIC } from "@/lib/story/life-doctor";
+import { reviewScoreTone, scriptReviewFromJob, selectReviews } from "./script-review";
+
+const breakdown = Object.fromEntries(LIFE_DOCTOR_RUBRIC.map(axis => [axis.id, axis.max]));
+const output = { score: 69, issues: [], breakdown, disqualifiers: ["ket-bai-giang"] };
+const row = { jobId: 3, chapterId: 1, number: 2, title: "Cánh cửa", channel: "doi", videoId: null, status: null, finishedAt: new Date(), model: "model", output };
+
+it("AC-1 chỉ nhận bảng Doctor hợp lệ và giữ tổng đã chặn", () => {
+  expect(scriptReviewFromJob({ ...row, output: { score: 90, issues: [] } })).toBeNull();
+  expect(scriptReviewFromJob(row)).toMatchObject({ score: 69, axes: { length: 7 } });
+});
+
+it("AC-2 chọn lượt mới nhất trước khi lọc kênh, điểm và xếp điểm thấp", () => {
+  const first = scriptReviewFromJob(row)!;
+  const latest = { ...first, jobId: 4, score: 80 };
+  const second = { ...first, chapterId: 2, score: 70 };
+  const reviews = [first, latest, second, { ...first, chapterId: 3, channel: "khac" }];
+  expect(selectReviews(reviews, { channel: "doi", score: "below" })).toEqual([second]);
+  expect(selectReviews(reviews, { channel: "doi", sort: "lowest" })).toEqual([second, latest]);
+});
+
+it("AC-2 màu đổi đúng hai ngưỡng", () => {
+  expect([69, 70, 79, 80].map(reviewScoreTone)).toEqual(["text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400"]);
+});
