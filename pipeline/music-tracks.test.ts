@@ -201,3 +201,16 @@ describe("ghi công nhạc (AC-6; case 12)", () => {
     expect(musicCredit(KEVIN_FILE)).toContain("Kevin MacLeod");
   });
 });
+
+
+describe("actual music source engine", () => {
+  it("retains CPU/Kaggle/library provenance in asset basenames", async () => {
+    const { musicSourcesForFiles } = await import("./music-tracks");
+    expect(musicSourcesForFiles(["/cache/ai-music-cpu-life-calm.mp3", "C:\\cache\\ai-music-kaggle-history.mp3", "/cache/ai-music-old.mp3", "pipeline/music/Rites.mp3"])).toEqual([
+      { asset: "ai-music-cpu-life-calm.mp3", engine: "cpu" },
+      { asset: "ai-music-kaggle-history.mp3", engine: "kaggle" },
+      { asset: "ai-music-old.mp3", engine: "kaggle" },
+      { asset: "Rites.mp3", engine: "library" },
+    ]);
+  });
+});

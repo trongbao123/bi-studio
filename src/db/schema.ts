@@ -116,6 +116,11 @@ export const chapters = pgTable(
 );
 
 export type VideoMeta = {
+  /** Khung đăng đã đặt theo thứ tự hàng render song song. */
+  renderQueuePublishAt?: string;
+  renderPublicationPending?: boolean;
+  renderAutoPublishAsset?: number;
+  musicSources?: { asset: string; engine: "kaggle" | "cpu" | "library" }[];
   /** liferewrite đang viết lại truyện (chương tạm trống) — render hoãn nhận video. */
   slimRewriting?: boolean;
   /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */

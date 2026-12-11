@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
+    "test:ffmpeg": "vitest run --project ffmpeg",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

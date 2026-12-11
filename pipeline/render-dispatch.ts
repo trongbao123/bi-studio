@@ -1,9 +1,14 @@
 // Đẩy mỗi video thành một job render.yml riêng (trần 355 phút/job) thay vì nhồi nhiều video vào một job daily.
 // Khuôn theo `history-dispatch.ts`; không import `render.ts` (tránh vòng import) nên dựng tại chỗ nhận qua tham số.
-import { and, eq, gt, or, sql } from "drizzle-orm";
+import { and, eq, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { withReservedTransaction } from "@/db/transaction";
 import { chapters, series, videos } from "@/db/schema";
-import { metaPatchSql } from "./video-meta";
+import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
+import { readChannelCalendar } from "./schedule";
+import { pickSpacedSlot } from "./episode-plan";
+import { channelRenderLimit } from "./render-limits";
+import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 
@@ -29,24 +34,29 @@ export function renderDispatchPlan(queue: readonly { id: number }[], maxJobs = M
   return queue.slice(0, maxJobs).map((video) => video.id);
 }
 
-/** Input của `renderJobsToStart`. `busyChannels`: kênh đang có video dựng/đã đẩy job — không đẩy thêm video của kênh đó. */
-export type RenderJobsInput = { queue: readonly { id: number; channel?: string }[]; inFlight: number; maxJobs?: number; busyChannels?: ReadonlySet<string> };
+export type RenderJobsInput = {
+  queue: readonly { id: number; channel?: string }[];
+  inFlight: number;
+  maxJobs?: number;
+  perChannel?: number;
+  busyChannels?: ReadonlyMap<string, number>;
+};
 
-/**
- * Video nào được bắt đầu ở lần gọi này: mỗi kênh tối đa 1 video (dựng tuần tự — nhiều job cùng vẽ một acc Codex
- * làm lượt vẽ chập chờn), trần tính trên TỔNG job đang bay (daily gọi hàng đợi 3 lần/lượt).
- * `maxJobs = 0` là rollback: không dispatch, mọi video dựng tại chỗ lần lượt trong job daily.
- */
-export function renderJobsToStart({ queue, inFlight, maxJobs = MAX_RENDER_JOBS, busyChannels = new Set() }: RenderJobsInput): number[] {
+/** Lấy theo thứ tự đã xếp, trừ cả job đã gửi nhưng runner chưa nhận. */
+export function renderJobsToStart({ queue, inFlight, maxJobs = MAX_RENDER_JOBS, perChannel = channelRenderLimit(), busyChannels }: RenderJobsInput): number[] {
   if (maxJobs === 0) return queue.map((video) => video.id);
-  const taken = new Set(busyChannels);
-  const oneEach = queue.filter((video) => {
-    if (!video.channel) return true;
-    if (taken.has(video.channel)) return false;
-    taken.add(video.channel);
-    return true;
-  });
-  return renderDispatchPlan(oneEach, Math.max(0, maxJobs - inFlight));
+  const counts = new Map(busyChannels);
+  const selected: number[] = [];
+  for (const video of queue) {
+    if (selected.length + inFlight >= maxJobs) break;
+    if (video.channel) {
+      const busy = counts.get(video.channel) ?? 0;
+      if (busy >= perChannel) continue;
+      counts.set(video.channel, busy + 1);
+    }
+    selected.push(video.id);
+  }
+  return selected;
 }
 
 /** Một video chờ render trong hàng đợi chung (không gồm lịch sử — `historyauto` lo trọn vòng riêng). */
@@ -70,7 +80,7 @@ function byDoneSteps(a: RenderQueueRow, b: RenderQueueRow) {
  * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo hạng → video dở nhiều bước → id.
  * Video lịch sử không vào đây (dựng bằng `renderVideo` chung là sai pipeline).
  */
-export function sortRenderQueue(rows: RenderQueueRow[]): RenderQueueRow[] {
+export function sortRenderQueue<Row extends RenderQueueRow>(rows: Row[]): Row[] {
   return rows
     .filter((v) => !isHistoryStory(v))
     .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
@@ -120,14 +130,6 @@ const MS_PER_MINUTE = 60_000;
 export const renderDoneStepsSql = sql<number>`(select count(*)::int from jsonb_each(coalesce(${videos.progress}->'steps', '{}'::jsonb)) as step(key, value) where step.value->>'state' = 'done')`;
 
 /**
- * Ghi dấu "đã đẩy job riêng lúc này" vào `meta.renderDispatchedAt`. Video vẫn `queued` tới khi job nhận nó
- * (`renderVideo` đổi sang `rendering`), nên không có dấu này lượt daily kế sẽ đẩy trùng.
- */
-export async function markRenderDispatched(videoId: number): Promise<void> {
-  await db().update(videos).set({ meta: metaPatchSql({ renderDispatchedAt: new Date().toISOString() }) }).where(eq(videos.id, videoId));
-}
-
-/**
  * Video không đang được viết lại truyện (`meta.slimRewriting`, xem life-rewrite.ts). `renderVideo` hoãn nhận video đó, nên nếu nó
  * đứng đầu hàng thì chiếm "1 video/kênh" mỗi lượt mà không dựng được gì, chặn cả hàng phía sau — loại khỏi hàng đợi ngay từ đầu.
  */
@@ -140,63 +142,164 @@ export function notDispatchedRecently(now: Date) {
 }
 
 /** Video thường (không lịch sử, không tập hợp, không đang sửa tay) — điều kiện chung của hàng đợi render job riêng. */
-const regularVideo = () => and(
+const regularVideo = (includeCompilations = false) => and(
   sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
-  sql`${videos.meta}->'compilation' is null`,
+  includeCompilations ? undefined : sql`${videos.meta}->'compilation' is null`,
   sql`${videos.meta}->'manualEditLease' is null`,
 );
 
-/**
- * Job render thường đang bay: video `rendering` + video `queued` vừa được đẩy job riêng chưa nhận (cùng cửa sổ với
- * `notDispatchedRecently`). Trả số job và các kênh đang bận. Video lịch sử có job `historyauto` riêng nên không tính.
- */
-export async function renderJobsInFlight(now: Date): Promise<{ count: number; channels: Set<string> }> {
-  const cutoff = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE).toISOString();
-  const rows = await db()
-    .select({ channel: series.channel })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(
-      regularVideo(),
-      or(
-        eq(videos.status, "rendering"),
-        and(eq(videos.status, "queued"), sql`(${videos.meta}->>'renderDispatchedAt')::timestamptz >= ${cutoff}::timestamptz`),
-      ),
-    ));
-  return { count: rows.length, channels: new Set(rows.map((row) => row.channel)) };
+type RenderTransaction = ReturnType<typeof db>;
+
+/** Claim tay, daily và chain dùng chung khóa vì cả ba cùng tiêu thụ trần toàn cục. */
+export async function lockRenderCapacity(tx: RenderTransaction) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mts-render-capacity'))`);
 }
 
-/** Video "rendering" có nhịp tim (Tracker cập nhật mỗi phút) trong ngần này thì coi là đang dựng thật. */
-const RENDER_ALIVE_MS = 30 * MS_PER_MINUTE;
-
-/** Video khác của cùng kênh đang dựng thật (không tính video kẹt quá `RENDER_ALIVE_MS`) — có thì trả id, không thì null. */
-export async function otherRenderInChannel(channel: string, videoId: number, now = new Date()): Promise<number | null> {
-  const [row] = await db()
-    .select({ id: videos.id })
-    .from(videos)
+async function renderJobsInFlight(tx: RenderTransaction, now: Date, excludeId?: number) {
+  const rows = await tx.select({ channel: series.channel }).from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(regularVideo(), eq(series.channel, channel), eq(videos.status, "rendering"), sql`${videos.id} <> ${videoId}`, gt(videos.updatedAt, new Date(now.getTime() - RENDER_ALIVE_MS))))
-    .limit(1);
-  return row?.id ?? null;
+    .where(and(regularVideo(true), excludeId === undefined ? undefined : ne(videos.id, excludeId), or(
+      and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`),
+      and(eq(videos.status, "queued"), sql`not (${notDispatchedRecently(now)})`),
+    )));
+  const channels = new Map<string, number>();
+  for (const row of rows) channels.set(row.channel, (channels.get(row.channel) ?? 0) + 1);
+  return { count: rows.length, channels };
 }
 
-/**
- * Dựng xong (hoặc dừng) một video: đẩy ngay job cho video kế của cùng kênh thay vì chờ lượt daily (3 tiếng).
- * Kênh vẫn bận (vd video vừa rồi đã tự đẩy lượt kế của chính nó) thì thôi.
- */
-export async function dispatchNextInChannel(channel: string): Promise<number | null> {
-  const now = new Date();
-  if ((await renderJobsInFlight(now)).channels.has(channel)) return null;
-  const rows = await db()
-    .select({ id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`, doneSteps: renderDoneStepsSql })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(regularVideo(), eq(series.channel, channel), eq(series.autopilot, true), eq(videos.status, "queued"), notSlimRewriting(), notDispatchedRecently(now)));
-  const next = sortRenderQueue(rows)[0];
-  if (!next || !(await dispatchRenderJob(next.id))) return null;
-  await markRenderDispatched(next.id);
-  return next.id;
+type RenderReservation = { channel?: string; resumeId?: number };
+
+type QueueRead = { tx: RenderTransaction; now: Date; channel?: string; id?: number; includeCompilations?: boolean; manualSeriesId?: number };
+
+function queuedRenderRows({ tx, now, channel, id, includeCompilations, manualSeriesId }: QueueRead) {
+  return tx.select({
+      id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`,
+      compilation: sql<boolean>`${videos.meta}->'compilation' is not null`,
+      reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'`, doneSteps: renderDoneStepsSql, episodeChapters: series.episodeChapters, publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId,
+    }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId))
+      .where(and(regularVideo(includeCompilations), id ? undefined : or(eq(series.autopilot, true), manualSeriesId ? eq(series.id, manualSeriesId) : undefined), channel ? eq(series.channel, channel) : undefined,
+        eq(videos.status, "queued"), withoutRunningLegacyEdit(), notSlimRewriting(),
+        id ? eq(videos.id, id) : undefined, notDispatchedRecently(now)));
+}
+
+/** Đặt lịch và giữ dung lượng trước khi gửi workflow. Không giữ transaction trong lúc gọi GitHub. */
+export async function reserveRenderJobs({ channel, resumeId }: RenderReservation = {}): Promise<number[]> {
+  return withReservedTransaction(async tx => {
+    await lockRenderCapacity(tx);
+    const now = new Date();
+    // Daily chuyển bản gộp chờ sửa qua holdCompilationForRework; bản gộp không giữ lịch video chương.
+    const rows = await queuedRenderRows({ tx, now, channel, id: resumeId, includeCompilations: !channel && !resumeId });
+    const flight = await renderJobsInFlight(tx, now, resumeId);
+    const queue = sortRenderQueue(rows);
+    const selected = renderJobsToStart({ queue, inFlight: flight.count, busyChannels: flight.channels });
+    const ids = channel || resumeId ? selected.slice(0, 1) : selected;
+    if (MAX_RENDER_JOBS === 0) return channel || resumeId ? [] : ids;
+    const selectedIds = new Set(ids);
+    const slots = await scheduleParallelRenders(tx, queue.filter(row => selectedIds.has(row.id)), now);
+    for (const id of ids) {
+      const publishAt = slots.get(id);
+      const meta = metaPatchSql({ renderDispatchedAt: now.toISOString(), renderQueuePublishAt: publishAt?.toISOString() });
+      await tx.update(videos).set({ publishAt, meta }).where(eq(videos.id, id));
+    }
+    return ids;
+  });
+}
+
+/** Giữ chỗ cho một lượt tiếp theo; GitHub từ chối thì trả lại dung lượng cho daily. */
+export async function dispatchNextRender(request: RenderReservation): Promise<number | null> {
+  const [id] = await reserveRenderJobs(request);
+  if (id === undefined) return null;
+  if (await dispatchRenderJob(id)) return id;
+  await db().update(videos).set({ meta: metaWithoutKeysSql(["renderDispatchedAt"]) }).where(and(eq(videos.id, id), eq(videos.status, "queued")));
+  return null;
+}
+
+type PublishableRender = { compilation?: boolean; reservedSlot?: string | null; id: number; channel: string; episodeChapters: number; youtubeId: string | null; publishAt: Date | null };
+type RenderCalendar = {
+  queue: readonly Pick<PublishableRender, "id" | "publishAt" | "reservedSlot">[];
+  reservedThrough?: number;
+  taken: readonly Date[];
+  hourUtc: number;
+  spacing: number;
+  now: Date;
+};
+const RENDER_JOB_MINUTES = 355;
+
+/** Gán ngày theo thứ tự hàng đợi, giữ lịch cũ nếu còn hợp lệ và đúng thứ tự. */
+export function planRenderPublishSlots({ queue, taken, hourUtc, spacing, now, reservedThrough = 0 }: RenderCalendar) {
+  const slots = new Map<number, Date>();
+  const occupied = [...taken];
+  const renderDeadline = now.getTime() + RENDER_JOB_MINUTES * MS_PER_MINUTE;
+  let previous = 0;
+  for (const row of queue) {
+    const current = row.publishAt?.getTime() ?? 0;
+    const earliest = new Date(Math.max(renderDeadline, previous));
+    // Một lượt chain sau phải nối sau các suất đã giữ, kể cả khi giữa lịch cũ còn ngày trống.
+    const tail = occupied.reduce((latest, at) => Math.max(latest, at.getTime()), earliest.getTime());
+    const alreadyReserved = row.reservedSlot != null && row.reservedSlot === row.publishAt?.toISOString();
+    const keepCurrent = (alreadyReserved || (current > earliest.getTime() && current > reservedThrough)) && current > previous
+      && !occupied.some(at => at.toISOString().slice(0, 10) === row.publishAt?.toISOString().slice(0, 10));
+    const slot = keepCurrent ? new Date(current) : pickSpacedSlot(occupied, hourUtc, spacing, new Date(tail));
+    slots.set(row.id, slot);
+    occupied.push(slot);
+    previous = slot.getTime();
+  }
+  return slots;
+}
+
+async function scheduleParallelRenders(tx: RenderTransaction, queue: PublishableRender[], now: Date) {
+  const slots = new Map<number, Date>();
+  if (channelRenderLimit() === 1) return slots;
+  const publishable = queue.filter(row => !row.compilation && !row.episodeChapters && !row.youtubeId);
+  for (const channel of new Set(publishable.map(row => row.channel))) {
+    const rows = publishable.filter(row => row.channel === channel);
+    const ids = new Set(rows.map(row => row.id));
+    const calendar = await readChannelCalendar({ channel, now, connection: tx });
+    const otherSlots = calendar.taken.filter(row => !ids.has(row.id));
+    const reservedThrough = otherSlots.reduce((last, row) => row.meta?.renderQueuePublishAt === row.at?.toISOString() ? Math.max(last, row.at!.getTime()) : last, 0);
+    const taken = otherSlots.map(row => row.at!);
+    for (const [id, at] of planRenderPublishSlots({ ...calendar, queue: rows, taken, now, reservedThrough })) slots.set(id, at);
+  }
+  return slots;
+}
+
+type RenderClaim = { videoId: number; seriesId: number; channel: string; episodeChapters: number; runUrl: string | null };
+
+/** Chỉ chủ claim được nhận mới có quyền khởi tạo lại tiến độ của video. */
+export async function claimRenderJob({ videoId, seriesId, channel, episodeChapters, runUrl }: RenderClaim) {
+  return withReservedTransaction(async tx => {
+    await lockRenderCapacity(tx);
+    const now = new Date();
+    const flight = await renderJobsInFlight(tx, now, videoId);
+    if ((flight.channels.get(channel) ?? 0) >= channelRenderLimit() || (MAX_RENDER_JOBS > 0 && flight.count >= MAX_RENDER_JOBS)) {
+      await tx.update(videos).set({ meta: metaWithoutKeysSql(["renderDispatchedAt"]) }).where(and(eq(videos.id, videoId), eq(videos.status, "queued")));
+      return { state: "full" } as const;
+    }
+    const staleBefore = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE);
+    const manualQueue = channelRenderLimit() > 1 && !episodeChapters ? await queuedRenderRows({ tx, now, channel, manualSeriesId: seriesId }) : [];
+    const [row] = await tx.update(videos).set({
+      status: "rendering", error: null, runUrl, progress: { steps: {} }, updatedAt: now,
+      meta: metaWithoutKeysSql(["renderPauseKind", "renderDispatchedAt"]),
+      uploadStatus: sql`case when ${videos.youtubeVideoId} is null then 'none' else ${videos.uploadStatus} end`,
+      uploadError: sql`case when ${videos.youtubeVideoId} is not null then ${videos.uploadError} end`,
+    }).where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(),
+      or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, staleBefore)))))
+      .returning({ publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId, reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'` });
+    if (!row) return { state: "unavailable" } as const;
+    // Lệnh render tay cũng cần giữ chỗ; job đã nhận lịch của dispatcher phải dùng lại lịch đó.
+    const hasReservation = row.publishAt && row.reservedSlot === row.publishAt.toISOString();
+    if (hasReservation || row.youtubeId || episodeChapters || channelRenderLimit() === 1) {
+      return { state: "claimed", publishAt: row.publishAt, reservedSlot: row.reservedSlot } as const;
+    }
+    const ordered = sortRenderQueue(manualQueue);
+    const index = ordered.findIndex(video => video.id === videoId);
+    const predecessors = index < 0 ? [] : ordered.slice(0, index);
+    const slots = await scheduleParallelRenders(tx, [...predecessors, { ...row, id: videoId, channel, episodeChapters }], now);
+    for (const [id, publishAt] of slots) {
+      await tx.update(videos).set({ publishAt, meta: metaPatchSql({ renderQueuePublishAt: publishAt.toISOString() }) }).where(eq(videos.id, id));
+    }
+    const publishAt = slots.get(videoId) ?? null;
+    return { state: "claimed", publishAt, reservedSlot: publishAt?.toISOString() } as const;
+  });
 }

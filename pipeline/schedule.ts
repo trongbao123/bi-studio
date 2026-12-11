@@ -10,8 +10,16 @@ import { occupiesDailySlot, pickPublishSlot, pickSpacedSlot } from "./episode-pl
  * bắt đầu từ hôm nay (hoặc mai nếu còn < 2 tiếng). Các kênh không chiếm ngày của nhau.
  */
 export async function nextPublishSlot(channel = "main", now = new Date()) {
-  const taken = await db()
-    .select({ at: videos.publishAt, meta: videos.meta })
+  const { taken, hourUtc, spacing } = await readChannelCalendar({ channel, now, connection: db() });
+  return pickSpacedSlot(taken.map(row => row.at!), hourUtc, spacing, now);
+}
+
+type CalendarRequest = { channel: string; now: Date; connection: Pick<ReturnType<typeof db>, "select"> };
+
+/** Bản gộp cũ có khung riêng; video chương và tập ngày dùng chung lịch của kênh. */
+export async function readChannelCalendar({ channel, now, connection }: CalendarRequest) {
+  const taken = await connection
+    .select({ id: videos.id, at: videos.publishAt, meta: videos.meta })
     .from(videos)
     .innerJoin(chapters, eqOp(chapters.id, videos.chapterId))
     .innerJoin(seriesT, eqOp(seriesT.id, chapters.seriesId))
@@ -19,13 +27,13 @@ export async function nextPublishSlot(channel = "main", now = new Date()) {
   // Bản gộp 5 chương cũ có khung riêng (12h VN) — không chiếm ngày; tập ngày thì chiếm.
   // Kênh đăng thưa (chuyện đời: 3 ngày/truyện) thì giãn cách theo hồ sơ kênh.
   const profile = channelProfile(channel);
-  const spacing = publishSpacingDays(profile, profile.backlogEveryDays ? await rankedBacklog(channel) : 0);
-  return pickSpacedSlot(taken.filter((t) => occupiesDailySlot(t.meta)).map((t) => t.at!), profile.publishHourUtc, spacing, now);
+  const spacing = publishSpacingDays(profile, profile.backlogEveryDays ? await rankedBacklog(channel, connection) : 0);
+  return { taken: taken.filter(row => occupiesDailySlot(row.meta)), hourUtc: profile.publishHourUtc, spacing };
 }
 
 /** Video tồn được xếp hạng (`meta.renderRank`) của kênh chưa lên YouTube — gồm cả video đang được xếp lịch. */
-async function rankedBacklog(channel: string) {
-  const [row] = await db()
+async function rankedBacklog(channel: string, connection: Pick<ReturnType<typeof db>, "select"> = db()) {
+  const [row] = await connection
     .select({ n: count() })
     .from(videos)
     .innerJoin(chapters, eqOp(chapters.id, videos.chapterId))

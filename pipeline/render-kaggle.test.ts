@@ -69,6 +69,7 @@ describe("renderFallbackLocal", () => {
     expect(renderFallbackLocal({ GITHUB_ACTIONS: "true", RENDER_FALLBACK: "local" })).toBe(true);
     expect(renderFallbackLocal({ GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" })).toBe(true);
     expect(renderFallbackLocal({})).toBe(true);
+    expect(renderFallbackLocal({ GITHUB_ACTIONS: "true", RENDER_PER_CHANNEL: "3" })).toBe(true);
   });
 });
 

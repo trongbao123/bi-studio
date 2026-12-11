@@ -78,7 +78,7 @@ jobs:
           key: render-daily-${{ github.run_id }}
           restore-keys: render-daily-
       - name: Enable lazy CPU QC cache
-        if: vars.QC_ENGINE == 'cpu' || vars.QC_ENGINE == 'kaggle'
+        if: vars.QC_ENGINE == 'cpu' || vars.QC_ENGINE == 'kaggle' || vars.AI_MUSIC == '1'
         uses: actions/github-script@v7
         with:
           script: |
@@ -128,6 +128,8 @@ jobs:
           WHISPER_ALIGN: ${{ vars.WHISPER_ALIGN }}
           AUDIOLDM_SFX: ${{ vars.AUDIOLDM_SFX }}
           AI_MUSIC: ${{ vars.AI_MUSIC }}
+          MUSIC_CPU_BUDGET_MINUTES: ${{ vars.MUSIC_CPU_BUDGET_MINUTES }}
+          MUSIC_CPU_CACHE_KEY: music-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/music-cpu.sh', 'kaggle/acestep/cpu.py') }}
           # Nơi dựng video dài: kaggle (GPU, NVENC) | trống = ffmpeg tại runner. Kaggle lỗi: RENDER_FALLBACK=local → dựng CPU, trống → video về queued.
           RENDER_ENGINE: ${{ vars.RENDER_ENGINE }}
           QC_ENGINE: ${{ vars.QC_ENGINE }}
@@ -141,6 +143,7 @@ jobs:
           # Ngân sách dựng video dài chuyện đời (phút) — trống/rác → mặc định 230 (đã gác chắn ở life-budget.ts).
           LIFE_RENDER_BUDGET_MINUTES: ${{ vars.LIFE_RENDER_BUDGET_MINUTES }}
           # Trần job render.yml chạy cùng lúc — trống/rác → 3; 0 = tắt dispatch, dựng cả trong job daily (rollback).
+          RENDER_PER_CHANNEL: ${{ vars.RENDER_PER_CHANNEL }}
           RENDER_MAX_JOBS: ${{ vars.RENDER_MAX_JOBS }}
       # Lưu cả khi lỗi/hết quota để lần sau không tốn lại lượt TTS và ảnh đã làm.
       - if: always()
@@ -154,3 +157,9 @@ jobs:
         with:
           path: ~/.cache/mts-qc-cpu
           key: qc-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/qc-cpu.sh') }}
+      - name: Save lazy CPU music environment and weights
+        if: always() && env.MUSIC_CPU_ASSETS_READY == 'true' && env.MUSIC_CPU_CACHE_HIT != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/mts-music-cpu
+          key: music-cpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/music-cpu.sh', 'kaggle/acestep/cpu.py') }}

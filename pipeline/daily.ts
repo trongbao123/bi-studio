@@ -27,10 +27,11 @@ import { chaptersToWrite, episodeBacklog, focusChannel, type FocusChannel, vnDay
 import { dispatchHistoryAuto } from "./history-dispatch";
 import { awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, pickHistoryVideoToRebuild, HISTORY_BUFFER } from "./history-script";
 import { LifeScenesPendingError } from "./life-budget";
+import { settlePendingRenderChannels } from "./render-publication";
 import { requeueStuck } from "./render-liveness";
 
 export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liveness";
-import { markRenderDispatched, notDispatchedRecently, notSlimRewriting, renderDoneStepsSql, renderJobsInFlight, renderJobsToStart, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
+import { MAX_RENDER_JOBS, reserveRenderJobs, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
 export type { RenderQueueRow };
 import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
 import { pool } from "./ffmpeg";
@@ -149,29 +150,15 @@ async function renderQueue(failures: string[]) {
   if (await automaticAiPaused()) return;
   await requeueStuck();
   // Bộ truyện tắt autopilot (kênh gốc tạm dừng 18/11/2026) không render tự động — dồn giọng/ảnh cho kênh đang chạy; render tay vẫn được.
-  const queue = renderQueueOrder(
-    await db()
-      .select({ id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`, doneSteps: renderDoneStepsSql })
-      .from(videos)
-      .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-      .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(eq(videos.status, "queued"), eq(series.autopilot, true), withoutRunningLegacyEdit(), notSlimRewriting(), notDispatchedRecently(new Date())))
-      .orderBy(asc(videos.id)),
-    focusChannel(),
-  );
+  const toStart = await reserveRenderJobs();
   let quota: string | null = null;
-  // Trần tính trên tổng job đang bay: daily gọi hàm này nhiều lần/lượt nên không thể tính riêng từng lần.
-  // Mỗi kênh 1 video cùng lúc: kênh đang có video dựng/đã đẩy job thì chờ video đó xong (render.ts tự đẩy video kế).
-  const flight = await renderJobsInFlight(new Date());
-  const toStart = renderJobsToStart({ queue, inFlight: flight.count, busyChannels: flight.channels });
   // Mỗi video trong kế hoạch một job render.yml riêng (không nhồi vào job daily); đẩy không được thì dựng tại chỗ.
   // Hết quota thì không bắt đầu video mới (video đang dựng tại chỗ tự dừng ở quota). Video ngoài kế hoạch giữ `queued`.
-  await pool(toStart, RENDER_PARALLEL, async (videoId) => {
+  await pool(toStart, MAX_RENDER_JOBS === 0 ? 1 : RENDER_PARALLEL, async (videoId) => {
     if (quota || await automaticAiPaused()) return;
     try {
       const outcome = await renderQueuedVideo(videoId);
-      if (outcome === "dispatched") await markRenderDispatched(videoId);
-      else if (outcome === "rendered") run.rendered++;
+      if (outcome === "rendered") run.rendered++;
     } catch (e) {
       if (e instanceof LifeScenesPendingError) return console.log(`⏱ Video #${videoId}: ${e.message}`);
       if (e instanceof QuotaExhaustedError) {
@@ -439,6 +426,7 @@ export async function runDaily(maintenanceOnly = false) {
   if (!maintenanceOnly && !(await automaticAiPaused())) {
     // LIFE-OPENING-GATE AC-3: chạy TRƯỚC khi viết chương mới — chương "draft" cũ còn "pending" phải được chấm bù
     // sớm nhất có thể, không chờ đợi quota của lượt viết mới.
+    await settlePendingRenderChannels().catch(e => failures.push(`lịch đăng render: ${e instanceof Error ? e.message : e}`));
     await regradeOpeningGateBacklog().catch((e) => failures.push(`chấm bù mở đầu/kịch bản: ${e instanceof Error ? e.message : e}`));
     autopilot = (await db().select().from(series).where(eq(series.autopilot, true)))
       .filter((project) => !isHistoryStory(project)).sort((a, b) => a.id - b.id);

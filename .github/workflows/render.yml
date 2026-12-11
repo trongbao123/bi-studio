@@ -136,6 +136,7 @@ jobs:
           # Ngân sách dựng video dài chuyện đời (phút) — trống/rác → mặc định 230 (đã gác chắn ở life-budget.ts).
           LIFE_RENDER_BUDGET_MINUTES: ${{ vars.LIFE_RENDER_BUDGET_MINUTES }}
           # Trần job render.yml chạy cùng lúc — trống/rác → 3; 0 = tắt dispatch, dựng cả trong job daily (rollback).
+          RENDER_PER_CHANNEL: ${{ vars.RENDER_PER_CHANNEL }}
           RENDER_MAX_JOBS: ${{ vars.RENDER_MAX_JOBS }}
       # Lưu cả khi lỗi/hết quota để lần sau không tốn lại lượt TTS và ảnh đã làm.
       - if: always()

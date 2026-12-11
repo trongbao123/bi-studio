@@ -9,6 +9,8 @@ import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 
 const mocks = vi.hoisted(() => ({
   addPendingTracks: vi.fn(),
+  recordMusicGeneration: vi.fn(),
+  runMusicOnCpu: vi.fn(),
   command: vi.fn(),
   createDataset: vi.fn(),
   deleteDataset: vi.fn(),
@@ -38,6 +40,7 @@ vi.mock("node:child_process", async (load) => {
     },
   };
 });
+vi.mock("./music-cpu", () => ({ runMusicOnCpu: mocks.runMusicOnCpu }));
 vi.mock("./kaggle", async (load) => ({
   ...(await load<typeof import("./kaggle")>()),
   createDataset: mocks.createDataset,
@@ -53,6 +56,7 @@ vi.mock("./kaggle", async (load) => ({
 vi.mock("@/lib/music-library", async (load) => ({
   ...(await load<typeof import("@/lib/music-library")>()),
   addPendingTracks: mocks.addPendingTracks,
+  recordMusicGeneration: mocks.recordMusicGeneration,
   readMusicLibrary: mocks.readMusicLibrary,
 }));
 
@@ -147,6 +151,8 @@ describe("warmMusicLibrary — điều kiện chạy (AC-1; case 7)", () => {
     vi.stubEnv("KAGGLE_USERNAME", "tester");
     vi.stubEnv("KAGGLE_KEY", "key");
     vi.stubEnv("KAGGLE_API_TOKEN", "key");
+    mocks.runMusicOnCpu.mockResolvedValue(new Map());
+    mocks.recordMusicGeneration.mockResolvedValue(undefined);
     mocks.command.mockResolvedValue("");
     mocks.gpuQuota.mockResolvedValue({ usedSeconds: 0, totalSeconds: 100 });
     mocks.gpuQueueAvailable.mockReturnValue(true);
@@ -225,6 +231,19 @@ describe("warmMusicLibrary — điều kiện chạy (AC-1; case 7)", () => {
     expect(mocks.pushKernel).not.toHaveBeenCalled();
   });
 
+  it.each(["quota", "breaker", "error", "queue-timeout"])("%s → CPU → library on empty CPU", async (failure) => {
+    if (failure === "quota") mocks.gpuQuota.mockResolvedValue(null);
+    if (failure === "breaker") mocks.gpuQueueAvailable.mockReturnValue(false);
+    if (failure === "queue-timeout") {
+      mocks.pushKernel.mockResolvedValue("");
+      mocks.waitKernel.mockResolvedValue({ phase: "queue-timeout", queueMinutes: 16 });
+      mocks.deleteDataset.mockResolvedValue(undefined);
+    }
+    await warmMusicLibrary();
+    expect(mocks.runMusicOnCpu).toHaveBeenCalledOnce();
+    expect(mocks.recordMusicGeneration).toHaveBeenCalledWith(expect.objectContaining({ engines: [], libraryFallback: true }));
+  });
+
   it("kernel lỗi → không ghi bài pending nào", async () => {
     await run();
     expect(mocks.addPendingTracks).not.toHaveBeenCalled();
@@ -255,6 +274,8 @@ describe("warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3)", ()
     vi.stubEnv("KAGGLE_USERNAME", "tester");
     vi.stubEnv("KAGGLE_API_TOKEN", "key");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(wavBytes), { status: 200 })));
+    mocks.runMusicOnCpu.mockResolvedValue(new Map());
+    mocks.recordMusicGeneration.mockResolvedValue(undefined);
     mocks.command.mockResolvedValue("");
     mocks.gpuQuota.mockResolvedValue({ usedSeconds: 0, totalSeconds: 100 });
     mocks.gpuQueueAvailable.mockReturnValue(true);
@@ -396,6 +417,19 @@ describe("warmMusicLibrary — mẻ nhỏ, kernel ra một phần (MAJOR 3)", ()
       expect(recorded()).toHaveLength(1);
     }, 120_000);
   });
+
+  it("Kaggle output missing → CPU publishes with actual engine and distinct asset", async () => {
+    mocks.kernelOutput.mockResolvedValue({ log: "", files: [] });
+    mocks.runMusicOnCpu.mockImplementation(async ({ dir, jobs: cpuJobs }) => {
+      const { writeFile } = await import("node:fs/promises");
+      const file = path.join(dir, `music-${cpuJobs[0].key}.wav`);
+      await writeFile(file, wavBytes);
+      return new Map([[cpuJobs[0].key, file]]);
+    });
+    await warmMusicLibrary();
+    expect(recorded()).toEqual([expect.objectContaining({ engine: "cpu", asset: expect.stringContaining("ai-music-cpu-") })]);
+    expect(mocks.recordMusicGeneration).toHaveBeenCalledWith(expect.objectContaining({ engines: ["cpu"], libraryFallback: true }));
+  }, 120_000);
 
   it("ghi giờ GPU lỗi (DB) không làm mất bài kernel đã sinh", async () => {
     mocks.recordGpuUsage.mockRejectedValue(new Error("Thiếu DATABASE_URL"));

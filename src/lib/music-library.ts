@@ -6,9 +6,13 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { HISTORY_MUSIC_MOODS } from "@/lib/crew/history-defaults";
 
+export type MusicEngine = "kaggle" | "cpu" | "library";
+export type MusicGeneration = { engines: MusicEngine[]; libraryFallback: boolean; createdAt: string };
+
 export type MusicTrackStatus = "pending" | "approved" | "rejected";
 
 export type MusicTrack = {
+  engine?: MusicEngine;
   id: string;
   channel: string;
   mood: string;
@@ -132,4 +136,16 @@ export async function decideMusicTrack({ channel, id, status }: MusicDecision): 
     .where(and(eq(appSettings.key, musicLibraryKey(channel)), hasTrack))
     .returning({ key: appSettings.key });
   return updated.length > 0;
+}
+
+/** Producer outcome is separate from track provenance: library fallback creates no new track. */
+export async function recordMusicGeneration(result: MusicGeneration): Promise<void> {
+  await db().insert(appSettings).values({ key: "music_generation", value: result })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: result, updatedAt: new Date() } });
+}
+
+/** Last producer outcome; null before the first enabled generation run. */
+export async function readMusicGeneration(): Promise<MusicGeneration | null> {
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, "music_generation"));
+  return row?.value as MusicGeneration ?? null;
 }
