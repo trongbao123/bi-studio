@@ -6,6 +6,7 @@ const sentence = "Mẹ bước vào cửa rồi nhìn xuống chiếc đồng h�
 const caption = `WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n${sentence}\n\n00:00:10.000 --> 00:00:20.000\n${sentence}\nBà ngồi xuống.`;
 
 const mocks = vi.hoisted(() => ({
+  withReservedTransaction: vi.fn(),
   execute: vi.fn(), generate: vi.fn(), loadSecrets: vi.fn(), delay: vi.fn(),
   done: vi.fn(), skip: vi.fn(), fail: vi.fn(),
   rows: new Map<string, unknown>(),
@@ -35,13 +36,11 @@ vi.mock("@/db", () => {
         mocks.rows.set(row.key, row.value);
         return [{ key: row.key }];
       } }),
-      onConflictDoUpdate: async () => { mocks.rows.set(row.key, row.value); },
     }) }),
-    delete: () => ({ where: () => ({ returning: async () => mocks.rows.delete(rawKey) ? [{ key: rawKey }] : [] }) }),
-    transaction: async (work: (tx: unknown) => Promise<void>) => work(database),
   };
   return { db: () => database };
 });
+vi.mock("@/db/transaction", () => ({ withReservedTransaction: mocks.withReservedTransaction }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: mocks.loadSecrets }));
 vi.mock("@/lib/ai", () => ({ textProvider: () => ({ generateJson: mocks.generate, lastModel: "test" }) }));
 vi.mock("@/lib/crew/overrides", () => ({ crewRoutes: () => [{ provider: "codex-cli", model: "test" }], loadCrewOverrides: vi.fn() }));
@@ -62,6 +61,12 @@ beforeEach(() => {
   vi.stubEnv("SECRETS_KEY", "unit-test-key");
   vi.stubEnv("LIFE_REFERENCE_CHANNEL_IDS", "");
   mocks.rows.clear();
+  mocks.withReservedTransaction.mockImplementation(work => work({
+    delete: () => ({ where: () => ({ returning: async () => mocks.rows.delete(rawKey) ? [{ key: rawKey }] : [] }) }),
+    insert: () => ({ values: (row: { key: string; value: unknown }) => ({
+      onConflictDoUpdate: async () => { mocks.rows.set(row.key, row.value); },
+    }) }),
+  }));
   mocks.channels = [{ channelId: "mine" }];
   mocks.files = ["reference.vi.vtt"];
   mocks.readFile.mockResolvedValue(caption);
@@ -95,6 +100,7 @@ describe("lifereference", () => {
     mocks.execute.mockClear();
     await collectLifeReferences("lifereference:analyze");
     expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.withReservedTransaction).toHaveBeenCalledOnce();
     expect(mocks.generate.mock.calls[0][0]).toMatchObject({ sensitivePrompt: true, prompt: expect.stringContaining(sentence) });
     expect(mocks.rows.has(rawKey)).toBe(false);
     expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), videos: [{ id: candidate.id }] });
