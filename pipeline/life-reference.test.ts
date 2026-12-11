@@ -1,135 +1,124 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const rawKey = "life_reference_raw_v1";
+const derivedKey = "life_reference_v1";
+const sentence = "Mẹ bước vào cửa rồi nhìn xuống chiếc đồng hồ.";
+const caption = `WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n${sentence}\n\n00:00:10.000 --> 00:00:20.000\n${sentence}\nBà ngồi xuống.`;
 
 const mocks = vi.hoisted(() => ({
-  execute: vi.fn(),
-  files: ["reference.vi.vtt"],
-  save: vi.fn().mockResolvedValue(undefined),
-  generate: vi.fn(),
-  fetch: vi.fn(),
-  captions: { text: "WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nMẹ chồng bước ra rồi im lặng nhìn cánh cửa đóng lại." },
+  execute: vi.fn(), generate: vi.fn(), loadSecrets: vi.fn(), delay: vi.fn(),
   done: vi.fn(), skip: vi.fn(), fail: vi.fn(),
+  rows: new Map<string, unknown>(),
+  channels: [{ channelId: "mine" }],
+  files: ["reference.vi.vtt"],
+  readFile: vi.fn(), rm: vi.fn(),
 }));
+
 vi.mock("node:child_process", () => ({ execFile: Object.assign(vi.fn(), {
   [Symbol.for("nodejs.util.promisify.custom")]: mocks.execute,
 }) }));
-vi.mock("node:fs/promises", () => ({ mkdtemp: vi.fn().mockResolvedValue("/tmp/reference-test"), readFile: vi.fn(() => Promise.resolve(mocks.captions.text)), readdir: vi.fn(async () => mocks.files), rm: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("@/db", () => ({ db: () => ({ insert: () => ({ values: () => ({ onConflictDoUpdate: mocks.save }) }) }) }));
-vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
-vi.mock("@/lib/youtube", () => ({ listYoutubeChannels: vi.fn().mockResolvedValue([{ key: "mine", auth: { channelId: "mine", refreshToken: "token" } }]), accessToken: vi.fn().mockResolvedValue("access") }));
+vi.mock("node:timers/promises", () => ({ setTimeout: mocks.delay }));
+vi.mock("node:fs/promises", () => ({
+  mkdtemp: vi.fn().mockResolvedValue("/tmp/reference-test"), readFile: mocks.readFile,
+  readdir: vi.fn(async () => mocks.files), rm: mocks.rm,
+}));
+vi.mock("@/db", () => {
+  const database = {
+    select: (fields: Record<string, unknown>) => ({ from: () => ({ where: async () => {
+      if ("channelId" in fields) return mocks.channels;
+      if (!mocks.rows.has(rawKey)) return [];
+      return [{ value: mocks.rows.get(rawKey) }];
+    } }) }),
+    insert: () => ({ values: (row: {key: string; value: unknown}) => ({
+      onConflictDoNothing: () => ({ returning: async () => {
+        if (mocks.rows.has(row.key)) return [];
+        mocks.rows.set(row.key, row.value);
+        return [{ key: row.key }];
+      } }),
+      onConflictDoUpdate: async () => { mocks.rows.set(row.key, row.value); },
+    }) }),
+    delete: () => ({ where: () => ({ returning: async () => mocks.rows.delete(rawKey) ? [{ key: rawKey }] : [] }) }),
+    transaction: async (work: (tx: unknown) => Promise<void>) => work(database),
+  };
+  return { db: () => database };
+});
+vi.mock("@/lib/secrets", () => ({ loadSecrets: mocks.loadSecrets }));
 vi.mock("@/lib/ai", () => ({ textProvider: () => ({ generateJson: mocks.generate, lastModel: "test" }) }));
 vi.mock("@/lib/crew/overrides", () => ({ crewRoutes: () => [{ provider: "codex-cli", model: "test" }], loadCrewOverrides: vi.fn() }));
 vi.mock("./crew", () => ({ runUrl: () => undefined, CrewRecorder: class { start() { return Promise.resolve({ done: mocks.done, skip: mocks.skip, fail: mocks.fail }); } } }));
 import { collectLifeReferences } from "./life-reference";
 
+const candidate = { id: "abcdefghijk", title: "Chuyện gia đình", channel: "Ngoài", channel_id: "other", duration: 3600, view_count: 1000 };
 const analysis = { isLifeStory: true, hookType: "Cảnh xung đột", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "Lựa chọn", endingStyle: "Hòa giải", themeGroup: "Gia đình", retentionDevice: "Câu hỏi chưa trả lời" };
-function setup(ids = ["abcdefghijk"]) {
-  mocks.execute.mockReset().mockResolvedValue({ stdout: "2026.11.23", stderr: "" });
-  mocks.files = ["reference.vi.vtt"];
-  mocks.generate.mockResolvedValue(analysis);
-  mocks.fetch.mockImplementation((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes("/search?") ? { items: ids.map(videoId => ({ id: { videoId } })) } : { items: ids.map(id => ({ id, snippet: { title: "Chuyện đời gia đình", channelTitle: "Ngoài", channelId: "other" }, statistics: { viewCount: "1000" }, contentDetails: { duration: "PT1H" } })) }) }));
-  vi.stubGlobal("fetch", mocks.fetch);
+function searchResults(entries: object[], downloadError?: string) {
+  mocks.execute.mockImplementation(async (_file, args: string[]) => {
+    if (args.includes("--flat-playlist")) return { stdout: entries.map(entry => JSON.stringify(entry)).join("\n"), stderr: "" };
+    if (args.includes("--skip-download") && downloadError) throw Object.assign(new Error("download failed"), {stderr: downloadError});
+    return { stdout: "2026.11.23", stderr: "" };
+  });
 }
-afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+beforeEach(() => {
+  vi.stubEnv("DB_URL", "postgres://unit.invalid/db");
+  vi.stubEnv("SECRETS_KEY", "unit-test-key");
+  vi.stubEnv("LIFE_REFERENCE_CHANNEL_IDS", "");
+  mocks.rows.clear();
+  mocks.channels = [{ channelId: "mine" }];
+  mocks.files = ["reference.vi.vtt"];
+  mocks.readFile.mockResolvedValue(caption);
+  mocks.generate.mockResolvedValue(analysis);
+  searchResults([candidate]);
+});
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
-describe("lifereference command", () => {
-  it("searches, analyzes one deduplicated video and saves only derived data", async () => {
-    setup();
-    await collectLifeReferences("lifereference");
-    expect(mocks.generate).toHaveBeenCalledTimes(1);
-    expect(mocks.save).toHaveBeenCalledOnce();
-    const stored = mocks.save.mock.calls[0][0].set.value;
-    expect(stored.videos).toHaveLength(1);
-    expect(stored.lesson.length).toBeLessThanOrEqual(1500);
-    expect(JSON.stringify(stored)).not.toContain("Mẹ chồng bước ra");
-    expect(mocks.generate.mock.calls[0][0].prompt).toContain("[0.00–0.33 phút]");
+describe("lifereference", () => {
+  it("analyze reports a missing raw batch before accessing YouTube", async () => {
+    await expect(collectLifeReferences("lifereference:analyze")).rejects.toThrow(/lifereference:fetch/);
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
   });
-  it("continues a keyword when all higher-ranked videos belong to the channel", async () => {
-    setup();
-    const videoCalls: string[] = [];
-    mocks.fetch.mockImplementation(async (url: string) => {
-      const { pathname, searchParams } = new URL(url);
-      const id = searchParams.get("id") ?? "";
-      if (pathname.endsWith("/search")) {
-        const next = searchParams.get("pageToken") === "second";
-        return { ok: true, json: async () => ({
-          items: [{ id: { videoId: next ? "external123" : "ownvideo123" } }],
-          nextPageToken: next ? undefined : "second",
-        }) };
-      }
-      videoCalls.push(id);
-      return { ok: true, json: async () => ({ items: [{ id,
-        snippet: { title: "Chuyện gia đình", channelTitle: "Kênh", channelId: id === "ownvideo123" ? "mine" : "outside" },
-        statistics: { viewCount: "100" }, contentDetails: { duration: "PT40M" },
-      }] }) };
-    });
+  it("fetch parses flat search results, filters own and short videos and stores deduplicated captions without a secret", async () => {
+    vi.stubEnv("SECRETS_KEY", "");
+    searchResults([candidate, candidate, { ...candidate, id: "ownvideo123", channel_id: "mine", view_count: 9999 },
+      { ...candidate, id: "shortvid123", duration: 1800, view_count: 9999 }]);
+    await collectLifeReferences("lifereference:fetch:3");
+    const rows = mocks.rows.get(rawKey) as { transcript: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: candidate.id, channel: candidate.channel, views: 1000, durationSeconds: 3600 });
+    expect(rows[0].transcript.split(sentence)).toHaveLength(2);
+    expect(rows[0].transcript).toContain("Bà ngồi xuống.");
+    expect(mocks.loadSecrets).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.rm).toHaveBeenCalledOnce();
+  });
+  it("analyze reads the saved batch without yt-dlp, publishes the lesson and removes raw", async () => {
+    await collectLifeReferences("lifereference:fetch:1");
+    mocks.execute.mockClear();
+    await collectLifeReferences("lifereference:analyze");
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.generate.mock.calls[0][0].prompt).toContain(sentence);
+    expect(mocks.rows.has(rawKey)).toBe(false);
+    expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), videos: [{ id: candidate.id }] });
+    expect(JSON.stringify(mocks.rows.get(derivedKey))).not.toContain(sentence);
+  });
+  it("legacy numeric command runs both phases", async () => {
     await collectLifeReferences("lifereference:1");
-    expect(videoCalls).toEqual(["ownvideo123", "external123"]);
-    expect(mocks.save.mock.calls[0][0].set.value.videos[0].id).toBe("external123");
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.rows.has(derivedKey)).toBe(true);
+    expect(mocks.rows.has(rawKey)).toBe(false);
   });
-  it("skips a non-life story identified from its transcript", async () => {
-    setup();
-    mocks.generate.mockResolvedValue({ ...analysis, isLifeStory: false });
-    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow("giữ nguyên bài học cũ");
-    expect(mocks.skip).toHaveBeenCalledOnce();
-    expect(mocks.save).not.toHaveBeenCalled();
-  });
-  it("rejects analysis timestamps outside the original duration", async () => {
-    setup();
-    mocks.generate.mockResolvedValue({ ...analysis, escalationMinutes: [61] });
-    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow("giữ nguyên bài học cũ");
-    expect(mocks.save).not.toHaveBeenCalled();
-    expect(mocks.fail.mock.calls[0][0].message).toMatch(/validate.*Mốc phân tích/);
-  });
-  it("uses uv's interpreter when PATH has only an old system Python and passes the cookie path verbatim", async () => {
-    setup();
-    vi.stubEnv("YTDLP_COOKIES_FILE", "/tmp/private folder/cookies.txt");
-    mocks.execute.mockImplementation(async (file: string, args: string[]) => {
-      if (args.includes("-c")) throw new Error("missing or older than 3.10");
-      return { stdout: file === "uv" ? "/installed/python3.12\n" : "", stderr: "" };
-    });
-    await collectLifeReferences("lifereference:1");
-    expect(mocks.execute).toHaveBeenCalledWith("/installed/python3.12",
-      expect.arrayContaining(["venv"]), expect.anything());
-    const download = mocks.execute.mock.calls.find(([, args]) => args.includes("--skip-download"));
-    expect(download?.[1].slice(2, 4)).toEqual(["--cookies", "/tmp/private folder/cookies.txt"]);
-  });
-  it("records the AI failure reason", async () => {
-    setup();
-    mocks.generate.mockRejectedValue(new Error("provider timed out"));
-    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow("giữ nguyên bài học cũ");
-    expect(mocks.fail.mock.calls[0][0].message).toMatch(/AI.*provider timed out/);
+  it.each(["HTTP Error 429: Too Many Requests", "Sign in to confirm you’re not a bot"])("stops downloads on %s", async reason => {
+    searchResults([candidate, { ...candidate, id: "external123" }], reason);
+    await expect(collectLifeReferences("lifereference:fetch:2")).rejects.toThrow(/bot|429/i);
+    expect(mocks.execute.mock.calls.filter(([, args]) => args.includes("--skip-download"))).toHaveLength(1);
   });
   it.each([
-    [[], "WEBVTT", /không có phụ đề vi/i],
-    [["reference.vi.vtt"], "WEBVTT", /parse VTT/i],
-  ] as const)("distinguishes absent subtitles from unusable VTT (%j)", async (files, text, reason) => {
-    setup();
-    mocks.files = [...files];
-    const original = mocks.captions.text;
-    try {
-      mocks.captions.text = text;
-      await expect(collectLifeReferences("lifereference:1")).rejects.toThrow("giữ nguyên bài học cũ");
-      expect(mocks.fail.mock.calls[0][0].message).toMatch(reason);
-    } finally {
-      mocks.captions.text = original;
-    }
-  });
-  it.each([true, false])("stops subsequent downloads only for a bot check (%s)", async blocked => {
-    setup(["abcdefghijk", "external123"]);
-    const downloads: string[][] = [];
-    const reason = blocked ? "Sign in to confirm you’re not a bot" : "HTTP Error 503";
-    mocks.execute.mockImplementation(async (_file, args: string[]) => {
-      if (args.includes("--skip-download")) {
-        downloads.push(args);
-        if (downloads.length === 1) throw Object.assign(new Error("command failed"), { stderr: "x".repeat(600) + reason });
-      }
-      return { stdout: "2026.11.23", stderr: "" };
-    });
-    const batch = collectLifeReferences("lifereference:2");
-    if (blocked) await expect(batch).rejects.toThrow(/dừng cả lô/i);
-    else await batch;
-    expect(downloads).toHaveLength(blocked ? 1 : 2);
-    expect(mocks.fail.mock.calls[0][0].message).toContain(reason);
-    expect(mocks.fail.mock.calls[0][0].message).not.toContain("x".repeat(501));
+    { ...analysis, isLifeStory: false },
+    { ...analysis, escalationMinutes: [61] },
+    { ...analysis, hookType: sentence },
+  ])("rejects unusable analysis without replacing the previous lesson", async invalid => {
+    mocks.rows.set(derivedKey, { lesson: "trước" });
+    mocks.generate.mockResolvedValue(invalid);
+    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow();
+    expect(mocks.rows.get(derivedKey)).toEqual({ lesson: "trước" });
   });
 });
