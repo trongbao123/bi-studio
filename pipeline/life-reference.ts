@@ -8,6 +8,7 @@ import path from "node:path";
 import { z } from "zod";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
+import { withReservedTransaction } from "@/db/transaction";
 import { noChargeRoutes } from "@/lib/ai/routing";
 import { textProvider } from "@/lib/ai";
 import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
@@ -185,7 +186,7 @@ async function analyzeLifeReferences(): Promise<void> {
     }
   }
   if (!videos.length && skipped !== batch.data.length) throw new Error("Không phân tích được phụ đề nào; giữ nguyên bài học cũ.");
-  await db().transaction(async tx => {
+  await withReservedTransaction(async tx => {
     const consumed = await tx.delete(appSettings).where(and(eq(appSettings.key, RAW_KEY), sql`xmin::text = ${raw.version}`))
       .returning({ key: appSettings.key });
     if (!consumed.length) throw new Error("Lô phụ đề đã thay đổi trong khi phân tích.");
