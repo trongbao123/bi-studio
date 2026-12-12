@@ -113,7 +113,7 @@ export const ROSTER_FRONT: CrewRole[] = [
       "Điểm dưới ngưỡng thì giao Story Architect sửa hồ sơ theo mọi lỗi critical/major rồi chấm lại, tối đa 4 lượt chấm",
     ],
     skills: ["Đọc phê bình kế hoạch truyện (cốt truyện, leo thang, nhân quả, cao trào)"],
-    // Tuyến chấm dùng chuỗi AI của vai Critic (cùng thước với Script Doctor); mục này để job hiện đúng vai trên Studio.
+    // Mặc định cùng chuỗi AI với Critic (cùng thước với Script Doctor); chủ kênh chỉnh riêng chuỗi này trên Studio thì vòng chấm dàn ý dùng chuỗi đó.
     models: CRITIC_MODELS,
     tools: ["src/lib/story/life-outline-doctor.ts", "src/lib/story/life-outline-rounds.ts"],
     memory: [],

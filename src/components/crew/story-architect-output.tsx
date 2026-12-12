@@ -13,10 +13,15 @@ const doctorSheetSchema = z.object({
 export function StoryArchitectOutput({ output }: { output: unknown }) {
   const parsed = lifeArchitectJobOutputSchema.safeParse(output);
   if (!parsed.success) return null;
-  const { pickedIndex, directions, bible } = parsed.data;
+  const { pickedIndex, directions, bible, outline } = parsed.data;
   const storyBible = storedLifeBibleSchema.safeParse(bible);
   return (
     <div className="space-y-3 text-sm">
+      {outline?.revised && (
+        <p className="rounded-lg border border-gold/40 p-2 text-xs">
+          Hồ sơ dưới đây đã được Outline Doctor sửa (dàn ý {outline.score ?? "—"}/100, lượt chấm {outline.scoreHistory.join(" → ")}); các hướng ở trên là bản đầu tiên Architect nghĩ ra.
+        </p>
+      )}
       <ol className="space-y-2">
         {directions.map((direction) => (
           <li key={direction.index} className={direction.index === pickedIndex ? "rounded-lg border border-gold/60 p-2" : "p-2 text-muted"}>

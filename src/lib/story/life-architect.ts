@@ -51,12 +51,12 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
   if (!shouldPolishOpening()) return null;
   const job = await o.recorder.start("story-architect", o.ctx);
   try {
-    const { directions, picked, draft } = await draftLifeStoryBible(o);
-    const outline = await runLifeOutlineDoctorRounds({ draft, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
+    const { directions, picked, draft, story } = await draftLifeStoryBible(o);
+    const outline = await runLifeOutlineDoctorRounds({ draft, story, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
     const stored = await persistLifeStoryBible(o.chapter, { ...outline.bible, sourceKey: lifeBibleSourceKey(o.chapter.title, o.chapter.outline) });
     await job.done({
       summary: `Chọn hướng ${picked.index + 1}/${directions.length} (tổng ${picked.total} điểm); hồ sơ ${outline.bible.acts.length} hồi, ${outline.bible.twists.length} bước ngoặt, ${outline.bible.characters.length} nhân vật${describeOutlineScore(outline)}`,
-      output: lifeArchitectJobOutput({ directions, picked, bible: stored }),
+      output: lifeArchitectJobOutput({ directions, picked, bible: stored, outline: { revised: outline.bible !== draft, score: outline.score, scoreHistory: outline.scoreHistory, ending: outline.ending } }),
       model: o.ai.lastModel,
     });
     return stored;
@@ -67,10 +67,19 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
   }
 }
 
-/** Đoạn cuối summary job story-architect: điểm dàn ý của bản được lưu và lịch sử điểm; rỗng khi Outline Doctor chưa chấm được lượt nào. */
-function describeOutlineScore({ score, scoreHistory }: LifeOutlineOutcome): string {
-  if (score === null) return "";
-  return `; Dàn ý ${score}/100 (lượt chấm: ${scoreHistory.join(" → ")})`;
+const OUTLINE_ENDING_NOTE: Record<LifeOutlineOutcome["ending"], string> = {
+  passed: "",
+  "round-limit": ", hết lượt vẫn dưới ngưỡng",
+  error: ", dừng vì lỗi AI",
+  "no-fixable-findings": ", dừng vì không còn lỗi để sửa",
+  disabled: "",
+};
+
+/** Đoạn cuối summary job story-architect: điểm dàn ý của bản được lưu, lịch sử điểm và lý do dừng; rỗng khi Outline Doctor tắt, và nói rõ khi chưa chấm được lượt nào. */
+function describeOutlineScore({ score, scoreHistory, ending }: LifeOutlineOutcome): string {
+  if (ending === "disabled") return "";
+  if (score === null) return `; Dàn ý chưa chấm được${OUTLINE_ENDING_NOTE[ending]}`;
+  return `; Dàn ý ${score}/100 (lượt chấm: ${scoreHistory.join(" → ")}${OUTLINE_ENDING_NOTE[ending]})`;
 }
 
 /** Đầu vào `draftLifeStoryBible`: tiêu đề/dàn ý/số truyện của chương, AI và truyện cần tránh lặp. */
@@ -85,7 +94,7 @@ export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
   const { directions } = await o.ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: DIRECTIONS_TEMPERATURE, maxOutputTokens: DIRECTIONS_MAX_OUTPUT_TOKENS });
   const picked: PickedLifeDirection = pickLifeDirection(directions, lifeAvoidOverusedMotifs(o.avoid));
   const draft = await o.ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: BIBLE_TEMPERATURE, maxOutputTokens: BIBLE_MAX_OUTPUT_TOKENS });
-  return { directions, picked, draft };
+  return { directions, picked, draft, story: architectInput };
 }
 
 /**

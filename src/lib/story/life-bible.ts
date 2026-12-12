@@ -144,7 +144,7 @@ export const lifeBibleNeeded = (mode: "start" | "continue" | "finish", chapter: 
   mode === "start" || currentLifeBible(chapter) === null;
 
 /** Đầu vào `lifeArchitectJobOutput`: 5 hướng, hướng code đã chọn và hồ sơ dựng theo hướng đó. */
-export type LifeArchitectJobInput = { directions: readonly LifeStoryDirection[]; picked: PickedLifeDirection; bible: LifeStoryBible };
+export type LifeArchitectJobInput = { directions: readonly LifeStoryDirection[]; picked: PickedLifeDirection; bible: LifeStoryBible; outline?: LifeArchitectJobOutput["outline"] };
 
 /** Dữ liệu Studio đọc lại từ `crew_jobs.output` của vai story-architect — schema lỏng vì job cũ thiếu `bible`, `title`, `details`. */
 export const lifeArchitectJobOutputSchema = z.object({
@@ -160,6 +160,8 @@ export const lifeArchitectJobOutputSchema = z.object({
     }),
   ),
   bible: z.unknown().optional(),
+  /** Kết quả vòng Outline Doctor (job cũ không có): hồ sơ trong `bible` có thể đã được sửa khác bản dựng theo hướng đã chọn. */
+  outline: z.object({ revised: z.boolean(), score: z.number().nullable(), scoreHistory: z.array(z.number()), ending: z.string() }).optional(),
 });
 export type LifeArchitectJobOutput = z.infer<typeof lifeArchitectJobOutputSchema>;
 
@@ -182,7 +184,7 @@ function directionDetails(direction: LifeStoryDirection): string[] {
 }
 
 /** Gói kết quả Architect để ghi `crew_jobs.output`: chủ kênh xem trên Studio vì sao hướng này thắng và toàn văn hồ sơ. */
-export function lifeArchitectJobOutput({ directions, picked, bible }: LifeArchitectJobInput): LifeArchitectJobOutput {
+export function lifeArchitectJobOutput({ directions, picked, bible, outline }: LifeArchitectJobInput): LifeArchitectJobOutput {
   return {
     pickedIndex: picked.index,
     directions: directions.map((direction, index) => ({
@@ -194,6 +196,7 @@ export function lifeArchitectJobOutput({ directions, picked, bible }: LifeArchit
       details: directionDetails(direction),
     })),
     bible,
+    outline,
   };
 }
 
@@ -265,8 +268,8 @@ function bibleSections(bible: LifeStoryBibleContent): string[] {
  * Hồ sơ dạng chữ cho prompt Writer và Script Doctor, cắt ở LIFE_BIBLE_TEXT_MAX_CHARS. Mục quan trọng cho mạch truyện
  * (người gây xung đột, 5 hồi, bước ngoặt, manh mối, bí mật) đứng đầu nên nếu phải cắt thì mất phần cuối (quan hệ, dòng thời gian).
  */
-export function lifeBibleText(bible: LifeStoryBibleContent & { sourceKey?: string }): string {
+export function lifeBibleText(bible: LifeStoryBibleContent & { sourceKey?: string }, maxChars = LIFE_BIBLE_TEXT_MAX_CHARS): string {
   const text = bibleSections(bible).join("\n\n");
-  if (text.length <= LIFE_BIBLE_TEXT_MAX_CHARS) return text;
-  return `${text.slice(0, LIFE_BIBLE_TEXT_MAX_CHARS - ELLIPSIS.length).trimEnd()}${ELLIPSIS}`;
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars - ELLIPSIS.length).trimEnd()}${ELLIPSIS}`;
 }

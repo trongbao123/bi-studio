@@ -107,12 +107,18 @@ function CriticOutput({ output }: StoredJobOutput) {
   );
 }
 
+/** Outline Doctor: chấm dàn ý bằng đúng bảng điểm 7 trục của Script Doctor (không có góp ý theo đoạn). */
+function OutlineDoctorOutput({ output }: StoredJobOutput) {
+  return <DoctorScoreSheet output={output} />;
+}
+
 const OUTPUT_BY_ROLE = {
   "film-editor": FilmEditorOutput,
   researcher: ResearchOutput,
   director: DirectorOutput,
   analyst: AnalystOutput,
   critic: CriticOutput,
+  "outline-doctor": OutlineDoctorOutput,
   "story-architect": StoryArchitectOutput,
 } satisfies Partial<Record<CrewJob["role"], (props: StoredJobOutput) => React.ReactNode>>;
 
