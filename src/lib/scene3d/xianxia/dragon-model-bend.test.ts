@@ -44,12 +44,11 @@ function modelPoints(): Float32Array {
 
 describe("bendPoint", () => {
   const original = modelPoints();
-  const axis = analyzeBodyAxis(original);
+  const axis = analyzeBodyAxis(original, "max");
   const baked = toBodyCoordinates(original, axis, (SAMPLES - 1) * SPACING / axis.length);
 
   it("xương sống thẳng: đỉnh sau uốn trùng vị trí gốc (sai số nhỏ)", () => {
-    const headOnAxis: Vec3 = [axis.headProjection, axis.upCentre, -axis.sideCentre];
-    const { spine, frames } = buildSpine(headOnAxis, 0);
+    const { spine, frames } = buildSpine(axis.origin, 0);
     const table = createSpineTable(SAMPLES);
     writeSpineTable(table, spine, frames, { count: SAMPLES, spacing: SPACING });
     const out: Vec3 = [0, 0, 0];
