@@ -1,6 +1,7 @@
 import { Mesh, type BufferGeometry, type Material, type Object3D, type Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
-import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
+import { createPathTrack, flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
+import { makeTrailGeometry } from "@/lib/scene3d/xianxia/phoenix-geometry";
 import { blendHeading, createPhoenix, phoenixPose, PHOENIX_TRAIL, TRAIL_STEP_SEC } from "@/lib/scene3d/xianxia/phoenix";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 
@@ -196,5 +197,57 @@ describe("createPhoenix", () => {
     expect(spies.length).toBeGreaterThan(0);
     phoenix.dispose();
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("createPhoenix — hỗn hợp đường và cấp phát", () => {
+  it("PathMix nhiều phần tử: position là tổng có trọng số, heading qua blendHeading", () => {
+    const phoenix = createPhoenix({ path: PATH_A });
+    const mirror = createPathTrack(PATH_A);
+    phoenix.update(10);
+    mirror.sample(10);
+    phoenix.setPath(PATH_B, 1.2);
+    mirror.set(PATH_B, 1.2);
+    phoenix.update(10.6);
+    mirror.sample(10.6);
+    phoenix.update(11);
+    const mix = mirror.sample(11);
+    expect(mix.length).toBeGreaterThan(1);
+    const leaves = mix.map((entry) => ({ path: (entry as { path: FlightPath }).path, weight: entry.weight }));
+    const expected: Vec3 = [0, 0, 0];
+    for (const leaf of leaves) {
+      const point = flightPoint(leaf.path, 11);
+      for (let axis = 0; axis < 3; axis++) expected[axis] += point[axis] * leaf.weight;
+    }
+    expect(distance(phoenix.headPosition(), expected)).toBeLessThan(1e-9);
+    const heading = blendHeading(leaves.map((leaf) => ({ heading: phoenixPose(leaf.path, 11).heading, weight: leaf.weight })));
+    expect(angleGap(phoenix.object.getObjectByName("phoenix-body")!.rotation.y, heading)).toBeLessThan(1e-9);
+    phoenix.dispose();
+  });
+
+  it("update không cấp phát mảng mới (push) qua 100 khung, kể cả khi đang trộn đường", () => {
+    const phoenix = createPhoenix({ path: PATH_A });
+    phoenix.update(10);
+    phoenix.setPath(PATH_B, 5);
+    phoenix.update(10.1);
+    const originalPush = Array.prototype.push;
+    let calls = 0;
+    Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
+      calls++;
+      return originalPush.apply(this, items);
+    };
+    try {
+      for (let frame = 0; frame < 100; frame++) phoenix.update(10.2 + frame * FRAME_SEC);
+    } finally {
+      Array.prototype.push = originalPush;
+    }
+    expect(calls).toBe(0);
+    phoenix.dispose();
+  });
+
+  it("trailLength sai (không nguyên hoặc < 2) ném lỗi rõ", () => {
+    expect(() => createPhoenix({ path: PATH_A, trailLength: 1 })).toThrow(/trailLength/);
+    expect(() => createPhoenix({ path: PATH_A, trailLength: 2.5 })).toThrow(/trailLength/);
+    expect(() => makeTrailGeometry(1)).toThrow(/capacity/);
   });
 });
