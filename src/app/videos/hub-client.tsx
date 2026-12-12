@@ -95,8 +95,10 @@ export function VideoHub({ order, active, filterQuery, children }: { order: numb
 export function RowCheck({ id, label }: { id: number; label: string }) {
   const { ids, toggle } = useSelection();
   return (
-    <input type="checkbox" checked={ids.has(id)} onChange={() => toggle(id)} aria-label={`Chọn ${label}`}
-      className="relative z-10 size-4 shrink-0 cursor-pointer accent-[var(--accent-2)]" onClick={(event) => event.stopPropagation()} />
+    <label className="relative z-10 grid shrink-0 cursor-pointer place-items-center max-lg:-mx-2 max-lg:size-11" onClick={(event) => event.stopPropagation()}>
+      <input type="checkbox" checked={ids.has(id)} onChange={() => toggle(id)} aria-label={`Chọn ${label}`}
+        className="size-4 cursor-pointer accent-[var(--accent-2)] max-lg:size-5" />
+    </label>
   );
 }
 
@@ -105,8 +107,10 @@ export function SelectAll({ ids: visible }: { ids: number[] }) {
   const { ids, selectMany, clear } = useSelection();
   const checked = visible.length > 0 && visible.every((id) => ids.has(id));
   return (
-    <input type="checkbox" checked={checked} aria-label="Chọn tất cả video đang hiện"
-      onChange={() => (checked ? clear() : selectMany(visible))} className="size-4 cursor-pointer accent-[var(--accent-2)]" />
+    <label className="grid cursor-pointer place-items-center max-lg:-m-2 max-lg:size-11">
+      <input type="checkbox" checked={checked} aria-label="Chọn tất cả video đang hiện"
+        onChange={() => (checked ? clear() : selectMany(visible))} className="size-4 cursor-pointer accent-[var(--accent-2)] max-lg:size-5" />
+    </label>
   );
 }
 
@@ -147,13 +151,13 @@ function BulkBar() {
         <>
           <span className="font-semibold tabular-nums">{count} đã chọn</span>
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
-          <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs">
+          <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
             {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />} Render lại
           </button>
-          <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs">
+          <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
           </button>
-          <button type="button" onClick={clear} className="icon-btn ml-auto !size-7 text-muted" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
+          <button type="button" onClick={clear} className="icon-btn ml-auto !size-7 text-muted max-lg:!size-11" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
             <X className="size-4" aria-hidden="true" />
           </button>
         </>
@@ -161,12 +165,16 @@ function BulkBar() {
         <>
           <CheckCheck className="size-4 shrink-0 text-jade" aria-hidden="true" />
           <span role="status" className="min-w-0 flex-1 text-xs">{message}</span>
-          <button type="button" onClick={() => setMessage(null)} className="icon-btn !size-7 text-muted" aria-label="Đóng"><X className="size-4" aria-hidden="true" /></button>
+          <button type="button" onClick={() => setMessage(null)} className="icon-btn !size-7 text-muted max-lg:!size-11" aria-label="Đóng"><X className="size-4" aria-hidden="true" /></button>
         </>
       )}
     </div>
   );
 }
+
+/** Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm. */
+const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]";
+const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 !px-3 !py-1.5 text-sm max-lg:!min-h-11 max-lg:flex-1";
 
 type PanelActionProps = {
   videoId: number;
@@ -191,29 +199,29 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
 
   if (!canApprove && !canRerender && !canRepublish) return null;
   return (
-    <div className="space-y-2">
+    <div className={ACTIONS_BAR}>
       <div className="flex flex-wrap gap-2">
         {canApprove && (
           <>
             <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => act(() => approveVideo(videoId, assetId))}
-              title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className="btn-primary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
-              Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-[10px]">A</kbd>
+              title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
+              Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-xs max-lg:hidden">A</kbd>
             </button>
             <button type="button" data-hotkey="return" disabled={pending} aria-expanded={returning} onClick={() => setReturning((v) => !v)}
-              className="btn-secondary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
-              Trả về <kbd className="rounded bg-white/10 px-1 text-[10px]">R</kbd>
+              className={`btn-secondary ${ACTION_BUTTON}`}>
+              Trả về <kbd className="rounded bg-white/10 px-1 text-xs max-lg:hidden">R</kbd>
             </button>
           </>
         )}
         {canRerender && (
           <button type="button" disabled={pending} onClick={() => window.confirm("Render lại video này?") && act(() => rerenderAction(videoId))}
-            className="btn-secondary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
+            className={`btn-secondary ${ACTION_BUTTON}`}>
             <RotateCcw className="size-3.5" aria-hidden="true" /> Render lại
           </button>
         )}
         {canRepublish && (
           <button type="button" disabled={pending} onClick={() => act(() => retryPublishAction(videoId))}
-            className="btn-secondary inline-flex items-center gap-1.5 !px-3 !py-1.5 text-sm">
+            className={`btn-secondary ${ACTION_BUTTON}`}>
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
           </button>
         )}
@@ -225,7 +233,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
           act(() => returnVideo(videoId, note, assetId));
         }}>
           <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại" required autoFocus disabled={pending} />
-          <button type="submit" className="btn-secondary shrink-0 !px-3 text-sm" disabled={pending}>Gửi</button>
+          <button type="submit" className="btn-secondary shrink-0 !px-3 text-sm max-lg:!min-h-11" disabled={pending}>Gửi</button>
         </form>
       )}
       {result.ok && <p role="status" className="text-sm text-jade">{result.ok}</p>}

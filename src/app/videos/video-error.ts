@@ -4,6 +4,8 @@
  * nhân của nguồn này cho nguồn khác, vd quota YouTube ≠ quota AI), rồi theo nội dung lỗi trong nguồn đó.
  * Chưa khớp nguồn/mẫu nào → "Lỗi khác", không suy đoán.
  */
+import { QC_REVIEW_ERROR } from "@/lib/video-review";
+
 export type ErrorClass = { id: string; label: string; fix: string };
 
 const UNKNOWN: ErrorClass = { id: "unknown", label: "Lỗi khác", fix: "Mở video để xem chi tiết lỗi gốc" };
@@ -29,6 +31,8 @@ const AI_WRAPPER = /^([a-z][\w.-]*) \(gói\) (hết lượt|đăng nhập hết 
 const TOKEN_RACE = /refresh token was already used/i;
 
 const CONTENT_RULES: { id: string; label: string; fix: string; match: RegExp }[] = [
+  // Pipeline dừng video chờ chủ kênh xem bằng lỗi "QC: approval…/held…" — không phải hỏng, nên neo đầu chuỗi và đứng đầu bảng.
+  { id: "qc-review", label: "QC chờ bạn xem", fix: "Mở video, xem bản xuất rồi Duyệt đăng hoặc Trả về", match: QC_REVIEW_ERROR },
   // Kaggle đứng TRƯỚC TTS: tên kernel Kaggle có thể chứa "vieneu" (vd "bi-vieneu-tts") dù lỗi thật là hạ tầng Kaggle.
   { id: "kaggle", label: "Lỗi hạ tầng Kaggle/GPU", fix: "Kiểm tra GPU/Kaggle rồi dựng lại", match: /kaggle lỗi|đẩy kernel lỗi|tạo dataset lỗi|push kernel lỗi/i },
   // quotaExceeded của YouTube Data/Analytics API — KHÔNG phải hạn mức AI (yêu cầu nằm cùng cụm "upload/kết nối youtube").

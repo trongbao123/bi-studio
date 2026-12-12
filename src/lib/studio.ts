@@ -1,9 +1,11 @@
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series, videos, type Video, type VideoMeta } from "@/db/schema";
+import { chapters, series, videos, type Video, type VideoMeta, type VideoQc } from "@/db/schema";
 import { visibleChannelFilter } from "@/lib/channel-filter";
+import type { QcIssue } from "@/lib/crew/qc-types";
 import { TITLES, type NodeId } from "@/lib/flow/model";
 import type { VideoProgress } from "@/lib/flow/progress";
+import { splitTodoVideos } from "@/lib/video-review";
 
 export type SeriesCard = {
   id: number;
@@ -169,7 +171,8 @@ export async function videoPanel(id: number) {
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
       qcEngine: sql<"cpu" | "kaggle" | null>`${videos.qc}->>'engine'`,
       cpuBudgetExhausted: sql<boolean>`(${videos.qc}->>'cpuBudgetExhausted') = 'true'`,
-      qcAiUnavailable: sql<string | null>`${videos.qc}->>'aiUnavailable'`,
+      qcAiUnavailable: sql<NonNullable<VideoQc["aiUnavailable"]> | null>`${videos.qc}->>'aiUnavailable'`,
+      qcIssues: sql<QcIssue[] | null>`case when jsonb_typeof(${videos.qc}->'issues') = 'array' then ${videos.qc}->'issues' end`,
       uploadError: videos.uploadError, updatedAt: videos.updatedAt,
       // Short đi kèm: bỏ `cues` của từng clip (nặng, panel không dùng).
       shorts: sql<CompanionShorts | null>`case when ${videos.meta} ? 'companionShort' then jsonb_build_object(
@@ -182,10 +185,10 @@ export async function videoPanel(id: number) {
     .where(eq(videos.id, id))
     .limit(1);
   if (!row) return null;
-  const { seriesId, chapterId, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, uploadError, updatedAt, shorts, ...card } = row;
+  const { seriesId, chapterId, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
   return {
     card: toVideoCard(card),
-    seriesId, chapterId, qcScore, qcEngine, aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
+    seriesId, chapterId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };
 }
@@ -274,28 +277,35 @@ export function toVideoCard({ episodeChapters, meta, progress, assets, ...v }: V
   };
 }
 
-/** Việc đang chờ người dùng: chương chờ duyệt, video lỗi/upload lỗi. */
+/** Số video chờ duyệt / lỗi mỗi nhóm hiện ở "Việc cần làm". */
+const TODO_GROUP_LIMIT = 8;
+/** Lấy dư để sau khi tách nhóm (`splitTodoVideos`) mỗi nhóm vẫn đủ `TODO_GROUP_LIMIT`. */
+const TODO_FETCH_HEADROOM = 4;
+const TODO_VIDEO_FETCH = TODO_GROUP_LIMIT * TODO_FETCH_HEADROOM;
+
+/** Việc đang chờ người dùng: chương chờ duyệt, video chờ duyệt/giữ lại, video lỗi/upload lỗi. */
 export async function todo(channel: string | null = null) {
   // Lọc theo kênh đang xem; "Tất cả" bỏ kênh ẩn (tu tiên) — trước đây hiện cả lỗi truyện tu tiên đã ẩn.
   const own = visibleChannelFilter(channel);
-  const [drafts, broken] = await Promise.all([
+  const [drafts, attention] = await Promise.all([
     db()
       .select({ id: chapters.id, number: chapters.number, title: chapters.title, seriesTitle: series.title })
       .from(chapters)
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(eq(chapters.status, "draft"), own))
       .orderBy(desc(chapters.updatedAt))
-      .limit(8),
+      .limit(TODO_GROUP_LIMIT),
     db()
-      .select({ id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error, uploadError: videos.uploadError, chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title })
+      .select({ id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error, uploadError: videos.uploadError, youtubeVideoId: videos.youtubeVideoId, chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(sql`(${videos.status} = 'failed' or ${videos.uploadStatus} = 'failed')`, own))
+      .where(and(sql`(${videos.status} in ('failed', 'awaiting_approval', 'held') or ${videos.uploadStatus} = 'failed')`, own))
       .orderBy(desc(videos.id))
-      .limit(8),
+      .limit(TODO_VIDEO_FETCH),
   ]);
-  return { drafts, broken };
+  const { review, broken } = splitTodoVideos(attention, TODO_GROUP_LIMIT);
+  return { drafts, review, broken };
 }
 
 /** Đếm nhanh cho dòng số liệu đầu trang. */
@@ -305,6 +315,7 @@ export async function counters(channel: string | null = null) {
     db()
       .select({
         rendering: sql<number>`count(*) filter (where ${videos.status} in ('queued','rendering'))`.mapWith(Number),
+        review: sql<number>`count(*) filter (where ${videos.status} in ('awaiting_approval','held'))`.mapWith(Number),
         ready: sql<number>`count(*) filter (where ${videos.status} = 'ready')`.mapWith(Number),
         scheduled: sql<number>`count(*) filter (where ${videos.uploadStatus} = 'scheduled' and ${videos.publishAt} > now())`.mapWith(Number),
         published: sql<number>`count(*) filter (where ${videos.status} = 'published')`.mapWith(Number),

@@ -20,6 +20,7 @@ import { readMonetizationSnapshot, type ChannelMonetization } from "@/lib/moneti
 import { counters, todo, videoCards } from "@/lib/studio";
 import { pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
 import { shortReason } from "@/app/videos/video-error";
+import { videoHubHref } from "@/lib/video-review";
 
 export default function HomePage() {
   return (
@@ -87,6 +88,7 @@ async function Hero() {
   const c = await counters(await viewChannel());
   const items = [
     { n: c.drafts, label: "chương chờ duyệt", tone: "text-gold", href: "/series" },
+    { n: c.review, label: "video chờ duyệt", tone: "text-gold", href: "/videos?loc=review" },
     { n: c.rendering, label: "video đang làm", tone: "text-accent-2", href: "/videos?loc=running" },
     { n: c.ready, label: "chờ đăng", tone: "text-foreground", href: "/videos?loc=ready" },
     { n: c.scheduled, label: "đã lên lịch", tone: "text-jade", href: "/videos?loc=published" },
@@ -107,7 +109,7 @@ async function Hero() {
           </Link>
         </>}
       />
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {items.map((it, idx) => (
           <li key={it.label} className="reveal" style={{ "--i": idx + 1 } as React.CSSProperties}>
             <Link href={it.href} className="lift glass block rounded-xl p-3">
@@ -127,8 +129,8 @@ async function Hero() {
 /** Việc cần người dùng: mỗi việc là một thẻ với MỘT nút chính. Không có việc thì báo "ổn" + gợi ý bước tiếp. */
 async function Todo() {
   await connection();
-  const { drafts, broken } = await todo(await viewChannel());
-  const total = drafts.length + broken.length;
+  const { drafts, review, broken } = await todo(await viewChannel());
+  const total = drafts.length + review.length + broken.length;
   if (!total)
     return (
       <section className="glass reveal flex flex-wrap items-center justify-between gap-4 rounded-xl p-4" aria-label="Việc cần làm">
@@ -138,7 +140,7 @@ async function Todo() {
           </span>
           <div>
             <h2 className="text-lg font-bold">Không có việc nào cần bạn xử lý</h2>
-            <p className="text-sm text-muted">Mọi chương đã duyệt, không video nào lỗi.</p>
+            <p className="text-sm text-muted">Mọi chương đã duyệt, không video nào chờ duyệt hay lỗi.</p>
           </div>
         </div>
         <Link href="/series" className="btn-secondary">
@@ -151,20 +153,28 @@ async function Todo() {
       <div className="flex items-center gap-3">
         <h2 className="text-base font-semibold">Việc cần làm</h2>
         <span className="chip chip-warn">{total}</span>
-        {broken.length > 0 && <Link href="/videos?loc=failed" className="ml-auto text-xs text-gold hover:underline">Tất cả video lỗi →</Link>}
+        <span className="ml-auto flex gap-4 text-xs text-gold">
+          {review.length > 0 && <Link href="/videos?loc=review" className="py-2 hover:underline">Video chờ duyệt →</Link>}
+          {broken.length > 0 && <Link href="/videos?loc=failed" className="py-2 hover:underline">Tất cả video lỗi →</Link>}
+        </span>
       </div>
       <ul className="divide-y divide-border rounded-xl border border-white/10 bg-black/25">
         {drafts.map((d) => (
           <TodoRow key={`d${d.id}`} tone="warn" label="Chờ duyệt" title={d.title} meta={`${d.seriesTitle} · chương ${d.number}`} hint="Chương mới viết xong" href={`/chapters/${d.id}`} cta="Duyệt chương" />
         ))}
+        {review.map((r) => (
+          <TodoRow key={`r${r.id}`} tone="warn" label="Chờ duyệt" title={r.chapterTitle} meta={`${r.seriesTitle} · chương ${r.chapterNo} · #${r.id}`} hint={reviewVideoHint(r)} href={videoHubHref(r.status, r.id)} cta="Xem & duyệt" />
+        ))}
         {broken.map((b) => (
-          <TodoRow key={`b${b.id}`} tone="bad" label={b.status === "failed" ? "Lỗi dựng" : "Lỗi đăng"} title={b.chapterTitle} meta={`${b.seriesTitle} · chương ${b.chapterNo} · #${b.id}`} hint={brokenVideoHint(b)} href={`/videos/${b.id}`} cta="Xem lỗi" />
+          <TodoRow key={`b${b.id}`} tone="bad" label={b.status === "failed" ? "Lỗi dựng" : "Lỗi đăng"} title={b.chapterTitle} meta={`${b.seriesTitle} · chương ${b.chapterNo} · #${b.id}`} hint={brokenVideoHint(b)} href={videoHubHref(b.status, b.id)} cta="Xem lỗi" />
         ))}
       </ul>
     </section>
   );
 }
 
+/** Cỡ mũi tên trên nút của dòng việc. */
+const TODO_ARROW_SIZE = 13;
 const TODO_TONE = { warn: "bg-amber-500/15 text-amber-300", bad: "bg-red-500/15 text-red-300" } as const;
 
 /** Một việc = một dòng: nhãn trạng thái · tên · lý do ngắn · một nút. */
@@ -176,9 +186,15 @@ function TodoRow({ tone, label, title, meta, hint, href, cta }: { tone: keyof ty
         <p className="truncate font-medium" title={title}>{title}</p>
         <p className="truncate text-xs text-muted" title={`${meta} — ${hint}`}>{meta} · <span className={tone === "bad" ? "text-red-300/90" : ""}>{hint}</span></p>
       </div>
-      <Link href={href} className="btn-secondary inline-flex shrink-0 items-center gap-1 !px-2.5 !py-1 text-xs">{cta} <ArrowRight size={13} aria-hidden="true" /></Link>
+      <Link href={href} className="btn-secondary inline-flex shrink-0 items-center gap-1 !px-2.5 !py-1 text-xs max-lg:!min-h-11">{cta} <ArrowRight size={TODO_ARROW_SIZE} aria-hidden="true" /></Link>
     </li>
   );
+}
+
+/** Lý do ngắn vì sao video đang chờ chủ kênh — video `failed` mang lỗi "QC: approval" đọc nhãn phân loại, không in lỗi thô. */
+function reviewVideoHint(video: { status: string; error: string | null }): string {
+  if (video.status === "failed" && video.error) return shortReason(video.error);
+  return video.status === "held" ? "QC giữ lại — xem lý do rồi quyết định" : "Xem bản xuất rồi duyệt đăng";
 }
 
 /** Nhãn phân loại tiếng Việt (bộ dùng chung với tab Kẹt/Lỗi của `/videos`) — không in nguyên chuỗi lỗi kỹ thuật gốc. */

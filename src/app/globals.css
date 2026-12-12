@@ -8,7 +8,8 @@
   --surface-2: rgba(26, 28, 42, 0.92);
   --surface-3: #1c1f2e;
   --foreground: #eceaf6;
-  --muted: #8d8ca3;
+  /* #a9a8bd: >=7.9:1 trên nền/bề mặt tối, >=5.0:1 trên chip nền trắng 10-20% (WCAG AA cần 4.5). Cũ #8d8ca3 chỉ 3.6-4.2 trên chip sáng. */
+  --muted: #a9a8bd;
   --border: rgba(148, 163, 255, 0.12);
   --card: var(--surface-2);
   --sidebar: var(--surface-1);

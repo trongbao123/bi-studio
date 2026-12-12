@@ -12,6 +12,7 @@ import { pageList } from "@/lib/paging";
 import { type VideoKind, videoCards, videoCount, videoSeriesFacets } from "@/lib/studio";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { SelectAll, VideoHub } from "./hub-client";
+import { PanelSheet } from "./panel-sheet";
 import { groupVideoErrors } from "./video-error";
 import { VideoPanel } from "./video-panel";
 import { VideoBoardCard, VideoRow } from "./video-row";
@@ -59,7 +60,7 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
       <PageHeader
         compact
         title="Video"
-        description="Chọn một dòng để xem ở panel phải · J/K chuyển · A duyệt · R trả về · X chọn nhiều."
+        description={<><span className="max-lg:hidden">Chọn một dòng để xem ở panel phải · J/K chuyển · A duyệt · R trả về · X chọn nhiều.</span><span className="lg:hidden">Chạm một video để duyệt.</span></>}
         actions={
           <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
             <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
@@ -162,7 +163,7 @@ async function Hub({ searchParams }: { searchParams: SearchParams }) {
             const tone = URGENT_TONE[t.id] && n > 0 ? URGENT_TONE[t.id] : "text-muted";
             return (
               <Link key={t.id} href={href(q, { loc: t.id })} aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${active ? "bg-white/10 font-semibold text-white" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"}`}>
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors max-lg:min-h-11 ${active ? "bg-white/10 font-semibold text-white" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"}`}>
                 {t.label}
                 <span className={`rounded px-1.5 text-xs tabular-nums ${tone}`}>{n}</span>
               </Link>
@@ -173,9 +174,9 @@ async function Hub({ searchParams }: { searchParams: SearchParams }) {
           <VideoSearch />
           <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Kiểu xem">
             <Link href={href(q, { board: false })} aria-current={!q.board ? "true" : undefined} title="Danh sách"
-              className={`icon-btn !size-7 ${!q.board ? "bg-white/10 text-white" : "text-muted"}`}><List className="size-4" aria-hidden="true" /><span className="sr-only">Danh sách</span></Link>
+              className={`icon-btn !size-7 max-lg:!size-11 ${!q.board ? "bg-white/10 text-white" : "text-muted"}`}><List className="size-4" aria-hidden="true" /><span className="sr-only">Danh sách</span></Link>
             <Link href={href(q, { board: true, loc: "all" })} aria-current={q.board ? "true" : undefined} title="Kanban"
-              className={`icon-btn !size-7 ${q.board ? "bg-white/10 text-white" : "text-muted"}`}><Columns3 className="size-4" aria-hidden="true" /><span className="sr-only">Kanban</span></Link>
+              className={`icon-btn !size-7 max-lg:!size-11 ${q.board ? "bg-white/10 text-white" : "text-muted"}`}><Columns3 className="size-4" aria-hidden="true" /><span className="sr-only">Kanban</span></Link>
           </div>
         </div>
       </div>
@@ -201,7 +202,7 @@ async function Hub({ searchParams }: { searchParams: SearchParams }) {
 function Chip({ to, on, title, children }: { to: string; on: boolean; title?: string; children: React.ReactNode }) {
   return (
     <Link href={to} title={title} aria-current={on ? "true" : undefined}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${on ? "border-accent-2/50 bg-accent-2/10 text-foreground" : "border-border text-muted hover:text-foreground"}`}>
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors max-lg:min-h-11 ${on ? "border-accent-2/50 bg-accent-2/10 text-foreground" : "border-border text-muted hover:text-foreground"}`}>
       {children}
     </Link>
   );
@@ -253,11 +254,11 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
           </ul>
           {pages > 1 && <Pager q={q} pages={pages} />}
         </section>
-        <aside aria-label="Chi tiết video" className="hidden lg:sticky lg:top-[calc(var(--bar-h,56px)+12px)] lg:block">
+        <PanelSheet open={q.open !== null} closeHref={href(q, { page: q.page })}>
           <Suspense key={active} fallback={<Bone className="h-[520px] w-full" />}>
             <VideoPanel id={active} />
           </Suspense>
-        </aside>
+        </PanelSheet>
       </div>
     </VideoHub>
   );
@@ -328,7 +329,7 @@ function Empty({ q }: { q: Query }) {
 }
 
 function PageLink({ to, on, off, label, children }: { to: string; on?: boolean; off?: boolean; label?: string; children: React.ReactNode }) {
-  const cls = "grid h-8 min-w-8 place-items-center rounded border px-2 tabular-nums";
+  const cls = "grid h-8 min-w-8 place-items-center max-lg:h-11 max-lg:min-w-11 rounded border px-2 tabular-nums";
   if (off) return <span className={`${cls} border-border opacity-30`}>{children}</span>;
   return (
     <Link href={to} aria-label={label} aria-current={on ? "page" : undefined} className={`${cls} ${on ? "border-border bg-surface-3 font-semibold" : "border-border bg-surface-1 text-muted hover:bg-surface-2 hover:text-foreground"}`}>
