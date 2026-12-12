@@ -9,8 +9,8 @@ import { LIFE_ACTS, LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER
 import { getLifeReference } from "./life-reference";
 import { splitParagraphs } from "./paragraphs";
 
-/** Từ điểm này trở lên là đạt, không cần chấm lại — chủ kênh chốt 85 tối 12/12/2026 (95 kẹt trần 83 sau 4 lượt sửa; trước đó 80). */
-export const LIFE_DOCTOR_PASS_SCORE = 85;
+/** Từ điểm này trở lên là đạt, không cần chấm lại — chủ kênh chốt 83 tối 12/12/2026 (95 rồi 85 kẹt trần 82–83 sau 4 lượt sửa; Codex chấm được chủ kênh xác nhận chuẩn). */
+export const LIFE_DOCTOR_PASS_SCORE = 83;
 /** Mốc hiển thị điểm thấp trong Studio, đồng thời xác định trần điểm cho lỗi loại ngay. */
 export const LIFE_DOCTOR_BLOCK_SCORE = 70;
 /** Trần điểm khi dính lỗi "loại ngay": ngay dưới ngưỡng chặn nên sửa theo đoạn không kéo lên được, kịch bản trượt. */

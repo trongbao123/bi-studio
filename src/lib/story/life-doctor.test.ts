@@ -194,8 +194,8 @@ describe("critiqueLifeScript (AC-7)", () => {
 });
 
 describe("ngưỡng đạt Script Doctor", () => {
-  it("chủ kênh chốt 12/12/2026: truyện từ 85/100 trở lên là qua (95 kẹt trần 83)", async () => {
+  it("chủ kênh chốt 12/12/2026: chủ kênh chốt tối 12/12 hạ tiếp về 83 — truyện từ 83/100 trở lên là qua", async () => {
     const { LIFE_DOCTOR_PASS_SCORE } = await import("./life-doctor");
-    expect(LIFE_DOCTOR_PASS_SCORE).toBe(85);
+    expect(LIFE_DOCTOR_PASS_SCORE).toBe(83);
   });
 });
