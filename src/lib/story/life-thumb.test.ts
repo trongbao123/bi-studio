@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbRequest, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
+  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbRequest, LIFE_THUMB_TEXT_RULE, lifeThumbTextProblems, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
 } from "./life-thumb";
 import { THUMB_IDS } from "../../../pipeline/thumb-plan";
 
@@ -19,6 +19,28 @@ describe("chữ thumbnail ≤ 4 từ, ≤ 16 ký tự", () => {
   });
   it("một từ dài quá 16 ký tự vẫn giữ (không cắt giữa từ)", () => {
     expect(clampLifeThumbText("Nghiêmtrọngquámức!!")).toBe("NGHIÊMTRỌNGQUÁMỨC!!");
+  });
+  it("chỉ một khối chữ: nhiều dòng / nhiều khối chỉ giữ khối đầu (#10013 có 3 khối)", () => {
+    expect(clampLifeThumbText("Mẹ bị đuổi\nCON DÂU ĐỘC ÁC\nSAU 20 NĂM")).toBe("MẸ BỊ ĐUỔI");
+    expect(clampLifeThumbText("Mẹ bán nhà | con khóc")).toBe("MẸ BÁN NHÀ");
+    expect(clampLifeThumbText("  \nMẹ bán nhà")).toBe("MẸ BÁN NHÀ");
+  });
+});
+
+describe("lifeThumbTextProblems: 1 khối, 2–4 từ", () => {
+  it("chữ đúng luật → không lỗi", () => {
+    expect(lifeThumbTextProblems("MẸ BÁN NHÀ")).toEqual([]);
+    expect(lifeThumbTextProblems("CON DÂU ĐUỔI MẸ")).toEqual([]);
+  });
+  it("một từ, quá 4 từ, nhiều khối → báo đúng lỗi", () => {
+    expect(lifeThumbTextProblems("NHÀ")).toEqual(["ít hơn 2 từ"]);
+    expect(lifeThumbTextProblems("MẸ BỊ CON DÂU ĐUỔI RA")).toEqual(["quá 4 từ"]);
+    expect(lifeThumbTextProblems("MẸ BỊ ĐUỔI\nSAU 20 NĂM")).toContain("nhiều hơn 1 khối chữ");
+  });
+  it("luật prompt đòi MỘT khối chữ 2–3 từ bên phải, mặt bên trái", () => {
+    expect(LIFE_THUMB_TEXT_RULE).toContain("MỘT khối chữ");
+    expect(LIFE_THUMB_TEXT_RULE).toContain("bên phải");
+    expect(LIFE_THUMB_TEXT_RULE).toContain("bên trái");
   });
 });
 
@@ -73,7 +95,14 @@ describe("con số trên thumbnail phải khớp tiêu đề/dàn ý", () => {
 describe("chữ thumbnail từng phương án", () => {
   it("thiếu chữ riêng thì dùng chữ chính; có thì ép luật", () => {
     expect(lifeThumbTexts({ thumbnailText: "Mẹ bán nhà" })).toEqual({ a: "MẸ BÁN NHÀ", b: "MẸ BÁN NHÀ", c: "MẸ BÁN NHÀ" });
-    expect(lifeThumbTexts({ thumbnailText: "b", thumbnailTextConfront: "con dâu đuổi mẹ chồng ra khỏi nhà", thumbnailTextReversal: "c" })).toEqual({ a: "CON DÂU ĐUỔI MẸ", b: "B", c: "C" });
+    expect(lifeThumbTexts({ thumbnailText: "mẹ im lặng", thumbnailTextConfront: "con dâu đuổi mẹ chồng ra khỏi nhà", thumbnailTextReversal: "chồng giấu vợ" })).toEqual({ a: "CON DÂU ĐUỔI MẸ", b: "MẸ IM LẶNG", c: "CHỒNG GIẤU VỢ" });
+  });
+  it("phương án vi phạm (một từ) bị loại: dùng chữ hợp lệ của phương án chính", () => {
+    expect(lifeThumbTexts({ thumbnailText: "mẹ im lặng", thumbnailTextConfront: "Sốc", thumbnailTextReversal: "chồng giấu vợ" })).toEqual({ a: "MẸ IM LẶNG", b: "MẸ IM LẶNG", c: "CHỒNG GIẤU VỢ" });
+  });
+  it("phương án chính vi phạm thì lấy phương án hợp lệ đầu tiên; không phương án nào hợp lệ thì giữ nguyên", () => {
+    expect(lifeThumbTexts({ thumbnailText: "Sốc", thumbnailTextConfront: "mẹ bị đuổi", thumbnailTextReversal: "x" })).toEqual({ a: "MẸ BỊ ĐUỔI", b: "MẸ BỊ ĐUỔI", c: "MẸ BỊ ĐUỔI" });
+    expect(lifeThumbTexts({ thumbnailText: "Sốc" })).toEqual({ a: "SỐC", b: "SỐC", c: "SỐC" });
   });
 });
 
