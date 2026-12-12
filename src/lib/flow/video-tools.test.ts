@@ -5,7 +5,7 @@ const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none"
 
 describe("availableVideoTools", () => {
   it("video chờ duyệt chuyện đời: đủ chấm QC lại, dựng lại, thumbnail, tiêu đề", () => {
-    expect(availableVideoTools(base)).toEqual(["requc", "rerender", "lifethumbs", "retitle"]);
+    expect(availableVideoTools(base)).toEqual(["requc", "rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite"]);
   });
 
   it("video đang bị khoá hàng chỉ còn nút bỏ khoá", () => {
@@ -18,7 +18,7 @@ describe("availableVideoTools", () => {
 
   it("video đã đăng không chấm QC lại và không dựng lại, vẫn làm lại thumbnail/tiêu đề", () => {
     const published = { ...base, status: "published" as const, youtubeVideoId: "abc" };
-    expect(availableVideoTools(published)).toEqual(["lifethumbs", "retitle"]);
+    expect(availableVideoTools(published)).toEqual(["lifethumbs", "retitle", "doctorscore"]);
   });
 
   it("đang dựng thì không có công cụ nào", () => {
@@ -30,7 +30,7 @@ describe("availableVideoTools", () => {
   });
 
   it("video chờ render chỉ dựng lại + làm thumbnail/tiêu đề, không chấm QC", () => {
-    expect(availableVideoTools({ ...base, status: "queued" })).toEqual(["rerender", "lifethumbs", "retitle"]);
+    expect(availableVideoTools({ ...base, status: "queued" })).toEqual(["rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite"]);
   });
 });
 
@@ -43,7 +43,12 @@ describe("videoToolCommand", () => {
   });
 
   it("bỏ khoá không có lệnh pipeline", () => {
-    expect(videoToolCommand("unlock", 12)).toBeNull();
+    expect(videoToolCommand("unlock", 12, 7)).toBeNull();
+  });
+
+  it("chấm lại kịch bản dùng id chương, viết lại truyện ép cả video đã dựng dở (!id video)", () => {
+    expect(videoToolCommand("doctorscore", 12, 7)).toBe("doctorscore:7");
+    expect(videoToolCommand("liferewrite", 12, 7)).toBe("liferewrite:!12");
   });
 });
 
