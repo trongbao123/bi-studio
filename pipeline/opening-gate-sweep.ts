@@ -38,3 +38,31 @@ export async function regradeOpeningGateBacklog(): Promise<void> {
     }
   }
 }
+
+/**
+ * Lệnh `doctorfix:<chương>[+…]`: đưa bản nháp chuyện đời về "chờ chấm" rồi chạy lại cổng mở đầu + vòng Script Doctor
+ * (chấm → sửa toàn truyện) như lượt chấm bù, lưu bản tốt nhất và cổng mới.
+ *
+ * @remarks
+ * Chỉ nhận chương còn `draft` — chương đã duyệt/đã dựng không bị viết đè. Hết quota thì dừng, chương chưa tới giữ nguyên cổng cũ.
+ */
+export async function redoLifeDoctorRounds(chapterIds: readonly number[]): Promise<void> {
+  for (const chapterId of chapterIds) {
+    const [chapter] = await db().select({ status: chapters.status, title: chapters.title }).from(chapters).where(eq(chapters.id, chapterId));
+    if (chapter?.status !== "draft") {
+      console.warn(`⚠ Bỏ qua chương #${chapterId}: ${chapter ? `trạng thái ${chapter.status}, chỉ sửa bản nháp` : "không có"}`);
+      continue;
+    }
+    await db().update(chapters).set({ openingGate: { status: "pending", reason: null } }).where(eq(chapters.id, chapterId));
+    try {
+      const regraded = await regradeOpeningGate(chapterId);
+      console.log(`🩺 Chương #${chapterId} ${chapter.title}: ${regraded.blocked ? "vẫn dưới ngưỡng — chờ chủ kênh duyệt" : "ĐẠT cổng kịch bản"}`);
+    } catch (e) {
+      if (e instanceof QuotaExhaustedError) {
+        console.warn(`⚠ Hết quota ở chương #${chapterId} — dừng; lượt daily sau chấm bù chương đang chờ.`);
+        return;
+      }
+      throw e;
+    }
+  }
+}
