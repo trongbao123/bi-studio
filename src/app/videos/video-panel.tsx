@@ -76,6 +76,7 @@ export async function VideoPanel({ id }: { id: number }) {
           canApprove={canApprove}
           canRerender={RERENDERABLE.has(video.status) && !published && video.uploadStatus !== "uploading"}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
+          canRequc={!published && (video.status === "awaiting_approval" || video.status === "held")}
         />
 
         <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />

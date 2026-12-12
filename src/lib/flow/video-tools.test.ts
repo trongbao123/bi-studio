@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { actionsRunsUrl, availableVideoTools, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
+
+const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
+
+describe("availableVideoTools", () => {
+  it("video chờ duyệt chuyện đời: đủ chấm QC lại, dựng lại, thumbnail, tiêu đề", () => {
+    expect(availableVideoTools(base)).toEqual(["requc", "rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite"]);
+  });
+
+  it("video đang bị khoá hàng chỉ còn nút bỏ khoá", () => {
+    expect(availableVideoTools({ ...base, slimRewriting: true, status: "queued" })).toEqual(["unlock"]);
+  });
+
+  it("kênh khác chuyện đời không có thumbnail/tiêu đề chuyện đời", () => {
+    expect(availableVideoTools({ ...base, life: false })).toEqual(["requc", "rerender"]);
+  });
+
+  it("video đã đăng không chấm QC lại và không dựng lại, vẫn làm lại thumbnail/tiêu đề", () => {
+    const published = { ...base, status: "published" as const, youtubeVideoId: "abc" };
+    expect(availableVideoTools(published)).toEqual(["lifethumbs", "retitle", "doctorscore"]);
+  });
+
+  it("đang dựng thì không có công cụ nào", () => {
+    expect(availableVideoTools({ ...base, status: "rendering" })).toEqual([]);
+  });
+
+  it("đang upload YouTube thì không dựng lại", () => {
+    expect(availableVideoTools({ ...base, status: "ready", uploadStatus: "uploading" })).not.toContain("rerender");
+  });
+
+  it("video chờ render chỉ dựng lại + làm thumbnail/tiêu đề, không chấm QC", () => {
+    expect(availableVideoTools({ ...base, status: "queued" })).toEqual(["rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite"]);
+  });
+});
+
+describe("videoToolCommand", () => {
+  it("tạo đúng lệnh pipeline cho từng công cụ", () => {
+    expect(videoToolCommand("requc", 12, 7)).toBe("requc:12");
+    expect(videoToolCommand("lifethumbs", 12, 7)).toBe("lifethumbs:12");
+    expect(videoToolCommand("retitle", 12, 7)).toBe("retitle:12");
+    expect(videoToolCommand("rerender", 12, 7)).toBe("rerender:12");
+  });
+
+  it("bỏ khoá không có lệnh pipeline", () => {
+    expect(videoToolCommand("unlock", 12, 7)).toBeNull();
+  });
+
+  it("chấm lại kịch bản dùng id chương, viết lại truyện ép cả video đã dựng dở (!id video)", () => {
+    expect(videoToolCommand("doctorscore", 12, 7)).toBe("doctorscore:7");
+    expect(videoToolCommand("liferewrite", 12, 7)).toBe("liferewrite:!12");
+  });
+});
+
+describe("actionsRunsUrl", () => {
+  it("ghép link Actions từ GH_REPO", () => {
+    expect(actionsRunsUrl("owner/repo")).toBe("https://github.com/owner/repo/actions");
+  });
+
+  it("thiếu hoặc sai định dạng repo thì không có link", () => {
+    expect(actionsRunsUrl(undefined)).toBeNull();
+    expect(actionsRunsUrl("owner/repo/../x")).toBeNull();
+  });
+});
+
+describe("scoreVerdict", () => {
+  it("điểm đạt ngưỡng thì đạt, thấp hơn thì chưa đạt", () => {
+    expect(scoreVerdict(95, 95)).toBe("ok");
+    expect(scoreVerdict(94.9, 95)).toBe("bad");
+  });
+
+  it("chưa có điểm hoặc không có ngưỡng thì không kết luận", () => {
+    expect(scoreVerdict(null, 95)).toBe("none");
+    expect(scoreVerdict(80, null)).toBe("none");
+  });
+});

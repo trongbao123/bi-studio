@@ -15,9 +15,10 @@ import { useLive, useLiveVideo } from "@/lib/live/store";
 import { buildSubs } from "@/lib/flow/subnodes";
 import { Inspector } from "./inspector";
 import { PipelineView } from "./pipeline-view";
-import { MobileSummary } from "./mobile-summary";
 import { summarizeFlow } from "@/lib/flow/summary";
 import { STATE_COLOR } from "./nodes";
+import { ReviewStickyAction, VideoOverviewBottom, VideoOverviewTop, type VideoScores } from "./video-overview";
+import { DesktopTools } from "./desktop-tools";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
 const FlowCanvas = dynamic(() => import("./flow-canvas"), {
@@ -37,6 +38,8 @@ type Props = {
   /** Vị trí node con đã lưu (khoá `sub:<id>`), theo từng hướng. */
   subLayout: Record<string, Pos>;
   subLayoutH: Record<string, Pos>;
+  /** Điểm QC / kịch bản + ngưỡng đạt; có thì màn hẹp dùng bố cục tổng quan mới. */
+  scores?: VideoScores;
 };
 
 export function FlowStudio(props: Props) {
@@ -222,7 +225,7 @@ function useLiveFlow(initial: FlowData) {
   return { data, live, conn };
 }
 
-function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
+function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH, scores }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
   const { data, live, conn } = useLiveFlow(initial);
   const { cards, issues: baseIssues } = useMemo(() => buildFlow(data), [data]);
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
@@ -247,6 +250,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
     ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
     : baseIssues;
   const summary = summarizeFlow(cards, issues);
+  const overview = !embedded && scores !== undefined;
 
   // Thu gọn bảng chi tiết / nhật ký để canvas rộng hơn; nhớ theo trình duyệt.
   const [panelOpen, setPanelOpen] = usePref("flow:panel", true);
@@ -292,7 +296,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
 
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
-      <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
+      <header className={`glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5 ${overview ? "max-lg:hidden" : ""}`}>
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
           {!embedded && <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại danh sách video" data-tip="Quay lại" className="flow-hdr-btn tip !h-12 !w-12 bg-white/[.05] max-lg:!flex max-lg:!h-12 max-lg:!w-auto max-lg:flex-row max-lg:items-center max-lg:gap-2 max-lg:px-4 max-lg:text-base max-lg:font-semibold">
             <ArrowLeft size={BACK_ICON_SIZE} /><span className="lg:hidden">Video</span>
@@ -373,6 +377,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
             </a>
           )}
         </div>
+        {overview && <DesktopTools data={data} scores={scores} />}
         {(v.status === "failed" || v.status === "ready" || v.status === "queued" || stale) && (
           <ActionForm action={rerenderAction.bind(null, v.id)} submitLabel="↻ Render lại" variant="primary" />
         )}
@@ -384,7 +389,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
         <Link className="ml-auto hover:underline" href="/studio/analytics">Thống kê phát hành →</Link>
       </nav>
       <div className="max-lg:hidden"><IssueStrip issues={issues} onPick={select} /></div>
-      <MobileSummary summary={summary} selected={selected} onPick={select} />
+      {overview && <VideoOverviewTop data={data} scores={scores} summary={summary} selected={selected} onPick={select} />}
 
       {/* Dưới 1024px trang cuộn dọc: canvas → chi tiết → nhật ký. Từ 1024px: canvas + nhật ký bên trái, chi tiết cố định bên phải (cuộn riêng). */}
       <div
@@ -440,7 +445,8 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
             </button>
           )}
         </div>
-        <section className={`area-log relative min-w-0 px-5 text-sm text-muted ${logOpen ? "py-4 lg:overflow-y-auto" : "py-2"}`}>
+        {overview && <VideoOverviewBottom data={data} />}
+        <section className={`area-log relative max-lg:order-2 min-w-0 px-5 text-sm text-muted ${logOpen ? "py-4 lg:overflow-y-auto" : "py-2"}`}>
           {logOpen && (
             <div
               role="separator"
@@ -455,22 +461,23 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
             <button
               type="button"
               onClick={() => setLogOpen(!logOpen)}
-              className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 hover:text-foreground"
+              className="flex min-h-11 items-center gap-1.5 text-sm font-semibold text-zinc-400 hover:text-foreground"
             >
               Nhật ký {logOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
             </button>
             <button
               type="button"
               onClick={() => setLogFull(true)}
-              className="ml-auto flex items-center gap-1.5 text-xs text-zinc-500 hover:text-foreground"
+              className="ml-auto flex min-h-11 items-center gap-1.5 text-sm text-zinc-400 hover:text-foreground"
             >
               <Maximize2 size={13} /> Xem đầy đủ
             </button>
           </div>
-          <LogList lines={logLines} className={logOpen ? "" : "hidden"} />
+          <LogList lines={logLines} className={logOpen ? "max-lg:max-h-72 max-lg:overflow-y-auto max-lg:text-base" : "hidden"} />
           <LogDialog open={logFull} onClose={() => setLogFull(false)} lines={logLines} />
         </section>
       </div>
+      {overview && <ReviewStickyAction data={data} />}
     </div>
   );
 }

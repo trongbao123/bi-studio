@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PageHeader } from "@/components/flow/ui-local";
 import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -8,7 +8,10 @@ import { crewJobs, videos } from "@/db/schema";
 import { Swimlane } from "@/components/crew/swimlane";
 import { FlowSkeleton } from "@/components/skeletons";
 import { FlowStudio } from "@/components/flow/flow-studio";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { loadFlowPage } from "@/lib/flow/data";
+import { reviewScores } from "@/lib/home-queries";
+import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
 import { parseId } from "@/lib/params";
 
 export default function VideoFlowPage({ params, searchParams }: PageProps<"/videos/[id]">) {
@@ -25,8 +28,8 @@ async function VideoView({ params, searchParams }: Pick<PageProps<"/videos/[id]"
 
 
   return (
-    // Phủ toàn màn hình (che cả menu site) — màn flow có thanh trên riêng, giống app n8n.
-    <div className="flow-dark fixed inset-0 z-30 bg-[#07080d] [background-image:radial-gradient(ellipse_70%_50%_at_15%_0%,rgba(124,92,255,.16),transparent_70%),radial-gradient(ellipse_60%_45%_at_90%_100%,rgba(34,211,238,.1),transparent_70%)] text-foreground">
+    // Desktop: phủ toàn màn hình (che cả menu site) — màn flow có thanh trên riêng, giống app n8n. Điện thoại: trang cuộn thường, nằm trong khung ứng dụng.
+    <div className="flow-dark text-foreground lg:fixed lg:inset-0 lg:z-30 lg:bg-[#07080d] lg:[background-image:radial-gradient(ellipse_70%_50%_at_15%_0%,rgba(124,92,255,.16),transparent_70%),radial-gradient(ellipse_60%_45%_at_90%_100%,rgba(34,211,238,.1),transparent_70%)]">
       <VideoFlow id={parseId(id)} />
     </div>
   );
@@ -36,7 +39,10 @@ async function VideoFlow({ id }: { id: number }) {
   await connection();
   const page = await loadFlowPage(id);
   if (!page) notFound();
-  return <FlowStudio data={page.data} layout={page.layout} layoutH={page.layoutH} subLayout={page.subLayout} subLayoutH={page.subLayoutH} />;
+  const [scores, thresholds] = await Promise.all([reviewScores([id]), loadQcThresholds()]);
+  const doctorPass = page.data.series.narratorKind === "life" ? LIFE_DOCTOR_PASS_SCORE : null;
+  const videoScores = { qc: scores.get(id)?.qc ?? null, doctor: scores.get(id)?.doctor ?? null, qcPass: thresholds.pass, doctorPass };
+  return <FlowStudio data={page.data} layout={page.layout} layoutH={page.layoutH} subLayout={page.subLayout} subLayoutH={page.subLayoutH} scores={videoScores} />;
 }
 
 async function VideoCrew({ id }: { id: number }) {
@@ -50,12 +56,9 @@ async function VideoCrew({ id }: { id: number }) {
   }).from(crewJobs).where(eq(crewJobs.videoId, id)).orderBy(asc(crewJobs.id));
 
   return (
-    <section className="space-y-4">
-      <nav className="flex flex-wrap gap-3 text-sm">
-        <Link href={`/videos/${id}`} className="btn-secondary">Tiến trình</Link>
-        <Link href="/videos" className="btn-secondary">Tất cả video</Link>
-      </nav>
-      <h1 className="text-xl font-semibold">Đoàn phim · Video #{id}</h1>
+    <section className="mx-auto w-full max-w-5xl space-y-4 px-4 py-3">
+      <PageHeader title={`Đoàn phim · Video #${id}`} back={`/videos/${id}`} />
+      <p className="text-base text-muted">Từng vai trong đoàn phim AI đã làm gì cho video này, theo thứ tự thời gian.</p>
       <Swimlane jobs={jobs} />
     </section>
   );

@@ -1,0 +1,78 @@
+import type { Video } from "@/db/schema";
+
+export type VideoToolId = "requc" | "rerender" | "lifethumbs" | "retitle" | "doctorscore" | "liferewrite" | "unlock";
+
+/** Phần của một video mà quyết định hiện nút công cụ cần xét. */
+export type VideoToolInput = {
+  status: Video["status"];
+  uploadStatus: Video["uploadStatus"];
+  youtubeVideoId: string | null;
+  /** `meta.slimRewriting`: truyện đang được viết lại, render hoãn nhận video. */
+  slimRewriting: boolean;
+  /** Truyện thuộc kênh chuyện đời (chỉ kênh này có lệnh làm lại thumbnail/tiêu đề). */
+  life: boolean;
+};
+
+const QC_RERUN_STATUSES: readonly Video["status"][] = ["awaiting_approval", "held"];
+const RERENDER_STATUSES: readonly Video["status"][] = ["queued", "ready", "failed", "held", "awaiting_approval"];
+const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
+
+const COMMAND_BUILDERS: Record<Exclude<VideoToolId, "unlock">, (ids: { videoId: number; chapterId: number }) => string> = {
+  requc: ({ videoId }) => `requc:${videoId}`,
+  rerender: ({ videoId }) => `rerender:${videoId}`,
+  lifethumbs: ({ videoId }) => `lifethumbs:${videoId}`,
+  retitle: ({ videoId }) => `retitle:${videoId}`,
+  doctorscore: ({ chapterId }) => `doctorscore:${chapterId}`,
+  /** "!" ép viết lại cả video đã dựng dở (pipeline/render.ts, nhánh liferewrite). */
+  liferewrite: ({ videoId }) => `liferewrite:!${videoId}`,
+};
+
+function canRerunQc({ status, youtubeVideoId }: VideoToolInput): boolean {
+  return !youtubeVideoId && QC_RERUN_STATUSES.includes(status);
+}
+
+function canRerender({ status, uploadStatus, youtubeVideoId }: VideoToolInput): boolean {
+  return !youtubeVideoId && uploadStatus !== "uploading" && RERENDER_STATUSES.includes(status);
+}
+
+function canRedoLifeAssets({ status, life }: VideoToolInput): boolean {
+  return life && status !== "rendering";
+}
+
+function canRewriteLife(video: VideoToolInput): boolean {
+  return !video.youtubeVideoId && canRedoLifeAssets(video);
+}
+
+/** Công cụ hợp lệ với trạng thái hiện tại của video, theo thứ tự hiện nút. Video bị khoá hàng chỉ còn "bỏ khoá". */
+export function availableVideoTools(video: VideoToolInput): VideoToolId[] {
+  if (video.slimRewriting) return ["unlock"];
+  const tools: [VideoToolId, boolean][] = [
+    ["requc", canRerunQc(video)],
+    ["rerender", canRerender(video)],
+    ["lifethumbs", canRedoLifeAssets(video)],
+    ["retitle", canRedoLifeAssets(video)],
+    ["doctorscore", canRedoLifeAssets(video)],
+    ["liferewrite", canRewriteLife(video)],
+  ];
+  return tools.filter(([, allowed]) => allowed).map(([tool]) => tool);
+}
+
+/** Lệnh `render.yml` (JOB_ARG) của công cụ; "bỏ khoá" chỉ sửa DB nên không có lệnh. */
+export function videoToolCommand(tool: VideoToolId, videoId: number, chapterId: number): string | null {
+  if (tool === "unlock") return null;
+  return COMMAND_BUILDERS[tool]({ videoId, chapterId });
+}
+
+/** Link danh sách lượt chạy GitHub Actions để chủ kênh theo dõi lệnh vừa gửi; repo thiếu/sai định dạng thì không có link. */
+export function actionsRunsUrl(repo: string | undefined): string | null {
+  if (!repo || !REPO_PATTERN.test(repo)) return null;
+  return `https://github.com/${repo}/actions`;
+}
+
+export type ScoreVerdict = "ok" | "bad" | "none";
+
+/** Điểm so với ngưỡng đạt: "none" khi chưa có điểm hoặc kênh không có ngưỡng (không in "chưa đạt" oan). */
+export function scoreVerdict(value: number | null, passScore: number | null): ScoreVerdict {
+  if (value === null || passScore === null) return "none";
+  return value >= passScore ? "ok" : "bad";
+}

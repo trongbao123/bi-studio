@@ -63,7 +63,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-4">
       {optional && (
-        <label className="flex items-center gap-2.5 text-sm">
+        <label className="flex min-h-12 items-center gap-2.5 text-base">
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-4 w-4 accent-accent-2" />
           Bật vai này trên trang Quy trình
         </label>
@@ -82,7 +82,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
           <ol className="space-y-2.5">
             {routes.map((route, index) => (
               <li key={index} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface-1 p-2.5">
-                <span className="basis-full text-xs font-medium text-muted">{index === 0 ? "AI chính" : `Dự phòng ${index}`}</span>
+                <span className="basis-full text-sm font-medium text-muted">{index === 0 ? "AI chính" : `Dự phòng ${index}`}</span>
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
                   <BrandIcon id={BRAND_BY_PROVIDER[route.provider]} size={18} />
                 </span>
@@ -92,17 +92,17 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
                   aria-label="Hãng AI"
                   onChange={(provider) => updateRoute(index, { provider: provider as ProviderId, model: "" })}
                   options={PROVIDER_OPTIONS}
-                  className="!w-44 shrink-0"
+                  className="!w-full sm:!w-44 sm:shrink-0"
                 />
                 <RoleRouteSelect native={inDrawer} value={route.model} aria-label="Model" onChange={(model) => updateRoute(index, { model })} options={modelOptions(route.provider)} className="min-w-0 flex-1 basis-40" />
                 <div className="ml-auto flex shrink-0 gap-1">
-                  <button type="button" onClick={() => setRoutes(moveRoute(routes, index, -1))} disabled={index === 0} className="btn-secondary !p-1.5" aria-label="Đưa lên">
+                  <button type="button" onClick={() => setRoutes(moveRoute(routes, index, -1))} disabled={index === 0} className="btn-secondary grid !size-11 place-items-center !p-0" aria-label="Đưa lên">
                     <ArrowUp size={15} />
                   </button>
-                  <button type="button" onClick={() => setRoutes(moveRoute(routes, index, 1))} disabled={index === routes.length - 1} className="btn-secondary !p-1.5" aria-label="Đưa xuống">
+                  <button type="button" onClick={() => setRoutes(moveRoute(routes, index, 1))} disabled={index === routes.length - 1} className="btn-secondary grid !size-11 place-items-center !p-0" aria-label="Đưa xuống">
                     <ArrowDown size={15} />
                   </button>
-                  <button type="button" disabled={routes.length <= 1} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} className="btn-secondary !p-1.5" aria-label="Xoá">
+                  <button type="button" disabled={routes.length <= 1} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} className="btn-secondary grid !size-11 place-items-center !p-0" aria-label="Xoá">
                     <X size={15} />
                   </button>
                 </div>
@@ -110,7 +110,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
             ))}
           </ol>
           {routes.length < MAX_ROUTES && (
-            <button type="button" onClick={() => setRoutes([...routes, { provider: "gemini-cli", model: "" }])} className="flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
+            <button type="button" onClick={() => setRoutes([...routes, { provider: "gemini-cli", model: "" }])} className="flex min-h-12 items-center gap-1.5 text-base text-muted hover:text-foreground">
               <Plus size={15} /> Thêm AI dự phòng
             </button>
           )}
@@ -118,7 +118,7 @@ export function RoleAiEditor({ role, initialRoutes, hasTextChain, optional, init
       )}
       <div className="flex flex-wrap items-center gap-3 pt-2">
         {stale && <div role="status">Cấu hình đã đổi trong khi bạn chỉnh sửa. <button type="button" onClick={() => setDraft(null)} className="underline">Dùng cấu hình mới</button></div>}
-        <button type="button" onClick={save} disabled={saving || stale} className="btn-primary">
+        <button type="button" onClick={save} disabled={saving || stale} className="btn-primary min-h-12 max-sm:w-full">
           {saving ? "Đang lưu…" : "Lưu"}
         </button>
         {!saving && result.error && (

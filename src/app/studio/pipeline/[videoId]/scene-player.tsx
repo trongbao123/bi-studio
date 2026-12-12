@@ -31,8 +31,8 @@ export function PlaySceneButton({ shotId, from, to }: Segment) {
   return (
     <button type="button" onClick={() => toggle(shotId)} aria-expanded={open}
       aria-label={open ? `Đóng video cảnh ${shotId}` : `Xem video cảnh ${shotId}`}
-      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs tabular-nums ${open ? "bg-accent-2/20 text-cyan-200" : "text-cyan-300 hover:bg-white/5"}`}>
-      {open ? <Pause className="size-3" aria-hidden="true" /> : <Play className="size-3" aria-hidden="true" />}
+      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-base tabular-nums ${open ? "bg-accent-2/20 text-cyan-200" : "bg-white/[.06] text-cyan-300 hover:bg-white/10"}`}>
+      {open ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
       {(to - from).toFixed(1)}s
     </button>
   );
@@ -42,26 +42,22 @@ export function PlaySceneButton({ shotId, from, to }: Segment) {
  * Một dòng của ma trận; cảnh đang mở thì chèn ngay dưới nó một dòng chứa video ĐÚNG đoạn của cảnh
  * (tự phát từ đầu cảnh, tự dừng ở cuối cảnh) kèm toàn văn lời đọc.
  */
-export function SceneRow({ shotId, from, to, narration, colSpan, children }: Segment & { narration: string; colSpan: number; children: React.ReactNode }) {
+export function SceneRow({ shotId, from, to, narration, children }: Segment & { narration: string; children: React.ReactNode }) {
   const { openId } = usePlayback();
   const open = openId === shotId;
   return (
-    <>
-      <tr className={`border-t border-border ${open ? "bg-accent-2/[.06]" : ""}`}>{children}</tr>
+    <li className={`rounded-xl p-3 ${open ? "bg-accent-2/[.08]" : "bg-white/[.04]"}`}>
+      {children}
       {open && (
-        <tr className="bg-black/30">
-          <td colSpan={colSpan} className="p-3">
-            <div className="flex flex-col gap-3 text-left md:flex-row">
-              <SceneClip from={from} to={to} />
-              <div className="min-w-0 flex-1 space-y-1 text-sm">
-                <p className="text-xs text-muted">{shotId} · {from.toFixed(1)}–{to.toFixed(1)}s trong bản xuất</p>
-                <p className="leading-relaxed">{narration || "Cảnh không có lời đọc."}</p>
-              </div>
-            </div>
-          </td>
-        </tr>
+        <div className="mt-3 flex flex-col gap-3 border-t border-white/10 pt-3 text-left md:flex-row">
+          <SceneClip from={from} to={to} />
+          <div className="min-w-0 flex-1 space-y-1 text-base">
+            <p className="text-sm text-muted">{shotId} · {from.toFixed(1)}–{to.toFixed(1)}s trong bản xuất</p>
+            <p className="leading-relaxed">{narration || "Cảnh không có lời đọc."}</p>
+          </div>
+        </div>
       )}
-    </>
+    </li>
   );
 }
 
@@ -108,7 +104,7 @@ function SceneClip({ from, to }: { from: number; to: number }) {
         <track kind="captions" />
       </video>
       {ended && (
-        <button type="button" onClick={replay} className="btn-secondary absolute left-1/2 top-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 !px-3 !py-1.5 text-sm">
+        <button type="button" onClick={replay} className="btn-secondary absolute left-1/2 top-1/2 inline-flex min-h-11 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 !px-3 text-base">
           <RotateCcw className="size-4" aria-hidden="true" /> Xem lại cảnh
         </button>
       )}
