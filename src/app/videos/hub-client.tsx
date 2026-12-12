@@ -6,7 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
-import { useVideoTool, VideoToolResultNote } from "@/components/flow/video-tools";
+import { useVideoTool, VideoToolResultNote, VIDEO_TOOL_COPY } from "@/components/flow/video-tools";
+import type { VideoToolId } from "@/lib/flow/video-tools";
 
 type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[]) => void };
 
@@ -253,5 +254,34 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
       {result.error && <p role="alert" className="text-sm text-danger">{result.error}</p>}
       <VideoToolResultNote result={requc.result} />
     </div>
+  );
+}
+
+/** Công cụ đã có nút riêng trong thanh thao tác (Duyệt/Trả về/Render lại/Chấm QC lại) nên không lặp ở khối "Công cụ khác". */
+const TOOLS_IN_ACTION_BAR: readonly VideoToolId[] = ["requc", "rerender"];
+
+/** Khối "Công cụ khác" của panel: làm lại thumbnail/tiêu đề, chấm lại kịch bản, viết lại truyện, bỏ khoá; mỗi nút có xác nhận và một dòng nói rõ việc nó làm. */
+export function PanelTools({ videoId, tools }: { videoId: number; tools: VideoToolId[] }) {
+  const { run, pending, result } = useVideoTool(videoId);
+  const extra = tools.filter((tool) => !TOOLS_IN_ACTION_BAR.includes(tool));
+  if (!extra.length) return null;
+  return (
+    <section aria-label="Công cụ khác" className="space-y-2">
+      <h3 className="text-base font-bold lg:text-sm">Công cụ khác</h3>
+      <ul className="grid grid-cols-2 gap-2">
+        {extra.map((tool) => {
+          const { label, icon: Icon, hint } = VIDEO_TOOL_COPY[tool];
+          return (
+            <li key={tool}>
+              <button type="button" disabled={pending} title={hint} onClick={() => run(tool)}
+                className="btn-secondary flex w-full items-center justify-center gap-1.5 !px-2.5 !py-1.5 text-sm max-lg:!min-h-12 max-lg:!text-base">
+                <Icon className="size-4 shrink-0" aria-hidden="true" /> <span className="min-w-0">{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <VideoToolResultNote result={result} />
+    </section>
   );
 }

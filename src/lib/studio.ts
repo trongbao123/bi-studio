@@ -5,6 +5,7 @@ import { visibleChannelFilter } from "@/lib/channel-filter";
 import type { QcIssue } from "@/lib/crew/qc-types";
 import { TITLES, type NodeId } from "@/lib/flow/model";
 import type { VideoProgress } from "@/lib/flow/progress";
+import { isLifeStory } from "@/lib/story/life";
 import { splitTodoVideos } from "@/lib/video-review";
 
 export type SeriesCard = {
@@ -169,7 +170,8 @@ export async function videoPanel(id: number) {
         'yt', ${videos.meta}->'yt', 'compilation', ${videos.meta}->'compilation', 'shortClip', ${videos.meta}->'shortClip') end`,
       progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
       chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
-      seriesId: series.id, chapterId: chapters.id,
+      seriesId: series.id, chapterId: chapters.id, genre: series.genre,
+      slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting', '') = 'true'`,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
       qcEngine: sql<"cpu" | "kaggle" | null>`${videos.qc}->>'engine'`,
       cpuBudgetExhausted: sql<boolean>`(${videos.qc}->>'cpuBudgetExhausted') = 'true'`,
@@ -187,10 +189,10 @@ export async function videoPanel(id: number) {
     .where(eq(videos.id, id))
     .limit(1);
   if (!row) return null;
-  const { seriesId, chapterId, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
+  const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
   return {
     card: toVideoCard(card),
-    seriesId, chapterId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
+    seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };
 }
