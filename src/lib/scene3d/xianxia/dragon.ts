@@ -316,7 +316,7 @@ type DragonRig = {
   headPoint: Vec3;
 };
 
-const scratch = { basis: new Matrix4(), scale: new Vector3(), side: new Vector3(), up: new Vector3(), forward: new Vector3() };
+const scratch = { basis: new Matrix4(), scale: new Vector3(), side: new Vector3(), up: new Vector3(), fallbackUp: new Vector3(), forward: new Vector3() };
 
 function visibleSpacing(rig: DragonRig): number {
   return (rig.baseSpacing * (rig.capacity - 1)) / Math.max(1, rig.visible - 1);
@@ -358,7 +358,7 @@ function placeHead(rig: DragonRig, spine: Float64Array, tSec: number): void {
   const forward = scratch.forward.set(spine[0] - spine[9], spine[1] - spine[10], spine[2] - spine[11]);
   if (forward.lengthSq() > EPSILON) forward.normalize();
   else forward.fromArray(rig.frames.forward, 0);
-  const up = resolveUp(forward, scratch.up.fromArray(rig.frames.up, 0), scratch.up);
+  const up = resolveUp(forward, scratch.fallbackUp.fromArray(rig.frames.up, 0), scratch.up);
   scratch.side.crossVectors(up, forward);
   scratch.basis.makeBasis(scratch.side, up, forward);
   head.group.quaternion.setFromRotationMatrix(scratch.basis);

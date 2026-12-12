@@ -2350,6 +2350,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // requc:<id>[+<id>…] = chạy lại RIÊNG QC AI trên bản xuất đã có (video chờ duyệt/giữ vì QC AI chết) — xem requc.ts.
     if (arg.startsWith("requc:")) return import("./requc").then((x) => x.requcVideos(arg));
     if (arg.startsWith("remaster:")) return import("./remaster").then((x) => x.remasterVideo(parseRemasterArg(arg)));
+    if (arg.startsWith("xianxia")) return import("./xianxia-command").then((x) => x.xianxiaRun(arg));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
