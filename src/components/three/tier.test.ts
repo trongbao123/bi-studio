@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downgradeProfile, pickProfile, resolveScene, type DeviceSignals } from "./tier";
+import { downgradeProfile, needsSceneRebuild, pickProfile, resolveScene, type DeviceSignals } from "./tier";
 
 const DESKTOP: DeviceSignals = {
   reducedMotion: false,
@@ -86,5 +86,20 @@ describe("resolveScene", () => {
   it("poster thắng tất cả", () => {
     expect(resolveScene("hero", "poster")).toBe("poster");
     expect(resolveScene("off", "poster")).toBe("poster");
+  });
+});
+
+describe("needsSceneRebuild", () => {
+  it("bậc chỉ đổi detail trong cinematic thì không dựng lại cảnh", () => {
+    const full = pick({ viewportWidth: 1920 });
+    const medium = downgradeProfile(full);
+    expect(needsSceneRebuild(full, medium)).toBe(false);
+    expect(needsSceneRebuild(medium, downgradeProfile(medium))).toBe(false);
+  });
+  it("đổi tier thì dựng lại cảnh", () => {
+    const low = downgradeProfile(downgradeProfile(pick({ viewportWidth: 1920 })));
+    const hero = downgradeProfile(low);
+    expect(needsSceneRebuild(low, hero)).toBe(true);
+    expect(needsSceneRebuild(hero, downgradeProfile(hero))).toBe(true);
   });
 });
