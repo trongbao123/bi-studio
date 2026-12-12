@@ -172,6 +172,7 @@ export async function videoPanel(id: number) {
       chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
       seriesId: series.id, chapterId: chapters.id, genre: series.genre,
       slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting', '') = 'true'`,
+      pendingAssetCleanup: sql<boolean>`coalesce(${videos.meta}->>'pendingAssetCleanup', '') = 'true'`,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
       qcEngine: sql<"cpu" | "kaggle" | null>`${videos.qc}->>'engine'`,
       cpuBudgetExhausted: sql<boolean>`(${videos.qc}->>'cpuBudgetExhausted') = 'true'`,
@@ -189,10 +190,10 @@ export async function videoPanel(id: number) {
     .where(eq(videos.id, id))
     .limit(1);
   if (!row) return null;
-  const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
+  const { seriesId, chapterId, genre, slimRewriting, pendingAssetCleanup, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
   return {
     card: toVideoCard(card),
-    seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
+    seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, pendingAssetCleanup, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };
 }

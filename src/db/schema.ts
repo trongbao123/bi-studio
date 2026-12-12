@@ -123,6 +123,8 @@ export type VideoMeta = {
   musicSources?: { asset: string; engine: "kaggle" | "cpu" | "library" }[];
   /** liferewrite đang viết lại truyện (chương tạm trống) — render hoãn nhận video. */
   slimRewriting?: boolean;
+  /** liferewrite ép (!) đã viết truyện mới nhưng chưa xoá xong release/cache/tiến độ của truyện cũ — render không nhận video, không bỏ khoá được; `lifecleanup:<id>` dọn nốt. */
+  pendingAssetCleanup?: boolean;
   /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */
   slimRewriteAt?: string;
   manualEditLease?: ManualEditLease;

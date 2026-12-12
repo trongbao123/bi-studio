@@ -7,6 +7,7 @@ const WRITING_ROLES = ["writer", "critic"] as const;
 const CREW_JOB_FRESH_MINUTES = 30;
 const MS_PER_MINUTE = 60_000;
 const CREW_JOB_FRESH_MS = CREW_JOB_FRESH_MINUTES * MS_PER_MINUTE;
+const PENDING_CLEANUP_REASON = "Chưa xoá xong ảnh truyện cũ — bấm Dọn ảnh cũ.";
 const UNFINISHED_REASON = "Truyện đang viết dở — chờ viết xong, hoặc chạy lại Viết lại truyện.";
 
 /** Đầu vào `rewriteLockReleaseVerdict`: tín hiệu "chương đã viết xong chưa" của một video đang bị khoá viết lại. */
@@ -16,12 +17,15 @@ export type RewriteLockInput = {
   chapterStatus: string;
   /** Có lượt writer/critic của chương đang chạy. */
   writerBusy: boolean;
+  /** `meta.pendingAssetCleanup`: ảnh truyện cũ chưa xoá xong. */
+  pendingCleanup: boolean;
 };
 
 export type RewriteLockVerdict = { allowed: true } | { allowed: false; reason: string };
 
 /** Bỏ khoá chỉ khi chương đã viết xong (`draft`, có nội dung) và không có lượt viết/chấm nào đang chạy — bỏ sớm thì render dựng truyện dở. */
-export function rewriteLockReleaseVerdict({ content, chapterStatus, writerBusy }: RewriteLockInput): RewriteLockVerdict {
+export function rewriteLockReleaseVerdict({ content, chapterStatus, writerBusy, pendingCleanup }: RewriteLockInput): RewriteLockVerdict {
+  if (pendingCleanup) return { allowed: false, reason: PENDING_CLEANUP_REASON };
   if (!content.trim() || chapterStatus !== "draft") return { allowed: false, reason: UNFINISHED_REASON };
   if (writerBusy) return { allowed: false, reason: "Đang có lượt viết/chấm kịch bản của chương này — chờ xong rồi bỏ khoá." };
   return { allowed: true };
@@ -29,7 +33,7 @@ export function rewriteLockReleaseVerdict({ content, chapterStatus, writerBusy }
 
 async function loadLockState(videoId: number) {
   const [row] = await db()
-    .select({ chapterId: chapters.id, content: chapters.content, status: chapters.status, locked: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` })
+    .select({ chapterId: chapters.id, content: chapters.content, status: chapters.status, locked: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)`, pendingCleanup: sql<boolean>`coalesce(${videos.meta}->>'pendingAssetCleanup' = 'true', false)` })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .where(eq(videos.id, videoId));
@@ -57,6 +61,7 @@ export async function releaseRewriteLock(videoId: number): Promise<void> {
   const verdict = rewriteLockReleaseVerdict({
     content: state.content,
     chapterStatus: state.status,
+    pendingCleanup: state.pendingCleanup,
     writerBusy: await hasRunningWriter(state.chapterId, now),
   });
   if (!verdict.allowed) throw new Error(verdict.reason);

@@ -1,7 +1,7 @@
 import type { Video } from "@/db/schema";
 import type { StatusView } from "@/lib/settings-status";
 
-export type VideoToolId = "requc" | "rerender" | "lifethumbs" | "retitle" | "doctorscore" | "liferewrite" | "unlock";
+export type VideoToolId = "requc" | "rerender" | "lifethumbs" | "retitle" | "doctorscore" | "liferewrite" | "lifecleanup" | "unlock";
 
 /** Phần của một video mà quyết định hiện nút công cụ cần xét. */
 export type VideoToolInput = {
@@ -10,6 +10,8 @@ export type VideoToolInput = {
   youtubeVideoId: string | null;
   /** `meta.slimRewriting`: truyện đang được viết lại, render hoãn nhận video. */
   slimRewriting: boolean;
+  /** `meta.pendingAssetCleanup`: truyện mới đã viết nhưng ảnh/giọng truyện cũ chưa xoá xong. */
+  pendingAssetCleanup: boolean;
   /** Truyện thuộc kênh chuyện đời (chỉ kênh này có lệnh làm lại thumbnail/tiêu đề). */
   life: boolean;
 };
@@ -25,6 +27,8 @@ const COMMAND_BUILDERS: Record<Exclude<VideoToolId, "unlock" | "rerender">, (ids
   doctorscore: ({ chapterId }) => `doctorscore:${chapterId}`,
   /** "!" ép viết lại cả video đã dựng dở (pipeline/render.ts, nhánh liferewrite). */
   liferewrite: ({ videoId }) => `liferewrite:!${videoId}`,
+  /** Chạy lại riêng bước dọn ảnh cũ sau liferewrite (pipeline/life-rewrite.ts:cleanupLifeAssets). */
+  lifecleanup: ({ videoId }) => `lifecleanup:${videoId}`,
 };
 
 function canRerunQc({ status, youtubeVideoId }: VideoToolInput): boolean {
@@ -46,12 +50,13 @@ export const REWRITE_UNAVAILABLE_MESSAGE = "Chỉ viết lại được khi vide
  * Một nơi quyết định "Viết lại truyện" có dùng được không — trang video, tờ duyệt, trang chương và server action cùng gọi.
  * Khớp pipeline/life-rewrite.ts: chỉ video chuyện đời đang `queued`, chưa lên YouTube, chưa bị khoá viết lại.
  */
-export function canRewriteLifeStory({ status, youtubeVideoId, slimRewriting, life }: Pick<VideoToolInput, "status" | "youtubeVideoId" | "slimRewriting" | "life">): boolean {
-  return life && status === "queued" && !youtubeVideoId && !slimRewriting;
+export function canRewriteLifeStory({ status, youtubeVideoId, slimRewriting, pendingAssetCleanup, life }: Pick<VideoToolInput, "status" | "youtubeVideoId" | "slimRewriting" | "pendingAssetCleanup" | "life">): boolean {
+  return life && status === "queued" && !youtubeVideoId && !slimRewriting && !pendingAssetCleanup;
 }
 
-/** Công cụ hợp lệ với trạng thái hiện tại của video, theo thứ tự hiện nút. Video bị khoá hàng chỉ còn "bỏ khoá". */
+/** Công cụ hợp lệ với trạng thái hiện tại của video, theo thứ tự hiện nút. Video còn ảnh cũ chưa dọn chỉ còn "dọn ảnh cũ"; video bị khoá hàng chỉ còn "bỏ khoá". */
 export function availableVideoTools(video: VideoToolInput): VideoToolId[] {
+  if (video.pendingAssetCleanup) return ["lifecleanup"];
   if (video.slimRewriting) return ["unlock"];
   const tools: [VideoToolId, boolean][] = [
     ["requc", canRerunQc(video)],

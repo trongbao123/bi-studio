@@ -23,7 +23,7 @@ const RERENDERABLE = new Set(["failed", "ready", "held", "awaiting_approval", "q
 export async function VideoPanel({ id }: { id: number }) {
   const panel = await videoPanel(id);
   if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
-  const { card: video, life, slimRewriting, longAssetId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, updatedAt, shorts } = panel;
+  const { card: video, life, slimRewriting, pendingAssetCleanup, longAssetId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, updatedAt, shorts } = panel;
   const scores = (await reviewScores([video.id])).get(video.id);
   const stage = STAGE[video.status];
   const title = videoTitle(video);
@@ -31,7 +31,7 @@ export async function VideoPanel({ id }: { id: number }) {
   const published = Boolean(video.youtubeVideoId);
   const canApprove = canOwnerApprove(video);
   const hold = canApprove ? describeQcHold({ score: qcScore, passScore: (await loadQcThresholds()).pass, aiUnavailable: qcAiUnavailable, cpuBudgetExhausted, issues: qcIssues }) : null;
-  const tools = availableVideoTools({ status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
+  const tools = availableVideoTools({ status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, pendingAssetCleanup, life });
   const error = video.error || (video.uploadStatus === "failed" ? uploadError : null);
   const facts: [string, string][] = [
     ["Truyện", video.seriesTitle],

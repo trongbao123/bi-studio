@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { appSettings, chapters, series, videos, type Chapter } from "@/db/schema";
 import { notify, WEB_URL } from "@/lib/notify";
 import { isLifeStory, lifeTargetWords } from "@/lib/story/life";
-import { maxContinues } from "@/lib/story/prompts";
+import { maxContinues, wordCount } from "@/lib/story/prompts";
 import { hasUnresolvedOpeningGate, writeChapterStep } from "@/lib/story/service";
 import { discardRenderLeftovers } from "./render-leftovers";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
@@ -56,8 +56,8 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   if (!force && !untouchedByRender(video)) return `⏭ Video #${videoId}: đã có ảnh/giọng theo truyện cũ — không viết lại`;
   const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate, status: chapter.status };
   await db().insert(appSettings).values({ key: rewriteBackupKey(chapter.id), value: { ...backup, at: new Date().toISOString() } }).onConflictDoNothing();
-  // Cờ slimRewriting: render hoãn nhận video này trong lúc chương đang trống/đang viết.
-  await db().update(videos).set({ meta: metaPatchSql({ slimRewriting: true }) }).where(eq(videos.id, videoId));
+  // Cờ slimRewriting: render hoãn nhận video này trong lúc chương đang trống/đang viết; bản ép bật thêm pendingAssetCleanup từ đầu để không có khoảng hở trước khi dọn xong.
+  await db().update(videos).set({ meta: metaPatchSql(rewriteStartMeta(force)) }).where(eq(videos.id, videoId));
   await db().update(chapters).set({ content: "", summary: "", status: "draft", openingGate: null, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
   let done: Awaited<ReturnType<typeof writeChapterStep>>;
   try {
@@ -67,7 +67,8 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   } catch (e) {
     // Viết hỏng giữa chừng (hết lượt…) → trả bản cũ, video dựng như trước.
     await db().update(chapters).set({ ...backup, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
-    if (!video.meta?.slimRewriting) await db().update(videos).set({ meta: metaWithoutKeysSql(["slimRewriting"]) }).where(eq(videos.id, videoId));
+    const flagsToDrop = [...(video.meta?.slimRewriting ? [] : ["slimRewriting"]), ...(force ? ["pendingAssetCleanup"] : [])];
+    if (flagsToDrop.length) await db().update(videos).set({ meta: metaWithoutKeysSql(flagsToDrop) }).where(eq(videos.id, videoId));
     throw new Error(`đã khôi phục bản cũ — ${e instanceof Error ? e.message : String(e)}`);
   }
   if (force) {
@@ -77,24 +78,60 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   return settleRewrittenChapter({ videoId, chapter, done });
 }
 
+/** Meta bật lúc bắt đầu viết lại: khoá hàng, và với bản ép thêm cờ "ảnh truyện cũ chưa dọn" đóng cửa sổ giữa lúc viết xong và lúc dọn xong. */
+export function rewriteStartMeta(force: boolean): { slimRewriting: true; pendingAssetCleanup?: true } {
+  return force ? { slimRewriting: true, pendingAssetCleanup: true } : { slimRewriting: true };
+}
+
 /**
- * Sau khi viết xong bản ép (khoá `slimRewriting` còn bật): xoá release + cache Actions rồi tiến độ/tài sản trong DB.
- * Xoá lỗi thì giữ khoá, báo chủ kênh chạy lại và trả dòng báo (không chốt chương); xoá xong trả null.
+ * Xoá release + cache Actions rồi tiến độ/tài sản trong DB, sau đó hạ cờ `pendingAssetCleanup`.
+ * Xoá lỗi thì giữ cờ, báo chủ kênh chạy `lifecleanup:<id>` và trả dòng báo (không chốt chương); xong trả null.
  */
 async function clearOldRenderState(videoId: number): Promise<string | null> {
   try {
     await discardRenderLeftovers(videoId);
   } catch (e) {
-    const line = `⚠️ Viết lại truyện video #${videoId}: chưa xoá được ảnh cũ (${(e instanceof Error ? e.message : String(e)).slice(0, 200)}) — giữ khoá, chạy lại liferewrite:!${videoId}`;
+    const line = `⚠️ Viết lại truyện video #${videoId}: chưa xoá được ảnh cũ (${(e instanceof Error ? e.message : String(e)).slice(0, 200)}) — giữ khoá, chạy lại lifecleanup:${videoId}`;
     await notify(line);
     return line;
   }
   await db().update(videos).set({ progress: { steps: {} }, assets: {}, error: null }).where(eq(videos.id, videoId));
+  await db().update(videos).set({ meta: metaWithoutKeysSql(["pendingAssetCleanup"]) }).where(eq(videos.id, videoId));
   return null;
 }
 
+/** Chạy lại RIÊNG bước dọn ảnh cũ cho video còn cờ `pendingAssetCleanup` (lệnh `lifecleanup:`), rồi chốt chương như sau khi viết lại; không viết lại truyện. */
+export async function cleanupLifeAssets(targets: string[]): Promise<void> {
+  for (const target of targets) {
+    const videoId = Number(target);
+    try {
+      console.log(await cleanupOne(videoId));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error(`✗ Video #${videoId}: ${msg}`);
+      await notify(`⚠️ Dọn ảnh cũ video #${videoId} lỗi: ${msg.slice(0, 300)}`);
+    }
+  }
+}
+
+async function cleanupOne(videoId: number): Promise<string> {
+  const [row] = await db()
+    .select({ video: videos, chapter: chapters, series })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(eq(videos.id, videoId));
+  if (!row) return `⏭ Video #${videoId}: không có`;
+  const { video, chapter } = row;
+  if (!isLifeStory(row.series) || video.status !== "queued" || video.youtubeVideoId) return `⏭ Video #${videoId}: không ở trạng thái chờ dọn ảnh cũ`;
+  if (!video.meta?.pendingAssetCleanup) return `⏭ Video #${videoId}: không còn ảnh cũ chờ dọn`;
+  const cleared = await clearOldRenderState(videoId);
+  if (cleared) return cleared;
+  return settleRewrittenChapter({ videoId, chapter, done: { words: wordCount(chapter.content), warning: null, openingGate: chapter.openingGate } });
+}
+
 /** Đầu vào `settleRewrittenChapter`: chương vừa viết lại xong và kết quả lượt KẾT của nó. */
-type SettleRewriteInput = { videoId: number; chapter: Pick<Chapter, "id" | "number">; done: Awaited<ReturnType<typeof writeChapterStep>> };
+type SettleRewriteInput = { videoId: number; chapter: Pick<Chapter, "id" | "number">; done: Pick<Awaited<ReturnType<typeof writeChapterStep>>, "words" | "warning" | "openingGate"> };
 
 /**
  * Chốt sau khi viết lại xong. Cổng mở đầu/kịch bản chưa qua (blocked/pending) thì GIỮ chương ở "draft" — không tự duyệt —

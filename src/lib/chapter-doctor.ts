@@ -15,18 +15,11 @@ export function doctorVerdict(score: number): StatusView {
   return { tone: "bad", label: "Chưa đạt" };
 }
 
-/** Ngưỡng đạt điểm kịch bản theo thể loại: chuyện đời chấm bằng Script Doctor, lịch sử bằng Critic; thể loại khác không có ngưỡng. */
-export function scriptPassScore(kind: NarratorKind): number | null {
-  if (kind === "life") return LIFE_DOCTOR_PASS_SCORE;
-  return kind === "history" ? CRITIC_PASS_SCORE : null;
-}
-
 /** Nhãn điểm kịch bản theo thể loại, dùng chung trang truyện và trang video: chuyện đời ba mức Doctor, lịch sử hai mức; null = thể loại không có ngưỡng. */
 export function scriptScoreVerdict(score: number, kind: NarratorKind): StatusView | null {
   if (kind === "life") return doctorVerdict(score);
-  const passScore = scriptPassScore(kind);
-  if (passScore === null) return null;
-  return score >= passScore ? { tone: "ok", label: "Đạt" } : { tone: "bad", label: "Chưa đạt" };
+  if (kind !== "history") return null;
+  return score >= CRITIC_PASS_SCORE ? { tone: "ok", label: "Đạt" } : { tone: "bad", label: "Chưa đạt" };
 }
 
 const SHORT_AXIS_LABEL: Record<string, string> = {

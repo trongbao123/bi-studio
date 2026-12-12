@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardCheck, ExternalLink, Image as ImageIcon, LockOpen, Loader2, PenLine, RotateCcw, ScanSearch, Type, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, Eraser, ExternalLink, Image as ImageIcon, LockOpen, Loader2, PenLine, RotateCcw, ScanSearch, Type, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { runVideoToolAction, type VideoToolResult } from "@/app/videos/[id]/tool-actions";
@@ -19,6 +19,7 @@ export const VIDEO_TOOL_COPY: Record<VideoToolId, ToolCopy> = {
   retitle: { label: "Đặt lại tiêu đề", icon: Type, hint: "Trả tiêu đề về đúng tiêu đề truyện, cả trong Studio và trên YouTube.", confirm: "Đặt lại tiêu đề về đúng tiêu đề truyện? Video đã đăng sẽ đổi tiêu đề trên YouTube." },
   doctorscore: { label: "Chấm lại kịch bản", icon: ClipboardCheck, hint: "Cho Script Doctor chấm lại điểm kịch bản, không sửa truyện.", confirm: "Chấm lại điểm kịch bản của truyện này? Chỉ chấm điểm, không sửa truyện." },
   liferewrite: { label: "Viết lại truyện", icon: PenLine, hint: "Viết lại cả truyện; ảnh và giọng đã làm sẽ bị xoá.", confirm: "Viết lại truyện này từ đầu? Ảnh và giọng đọc đã làm sẽ bị XOÁ và video phải dựng lại. Không hoàn tác được." },
+  lifecleanup: { label: "Dọn ảnh cũ", icon: Eraser, hint: "Xoá nốt ảnh và giọng của truyện cũ rồi cho video vào hàng dựng; không viết lại truyện.", confirm: "Dọn ảnh và giọng của truyện cũ? Chúng sẽ bị XOÁ và video phải dựng lại. Không hoàn tác được." },
   unlock: { label: "Bỏ khoá hàng", icon: LockOpen, hint: "Cho video được dựng dù truyện chưa viết lại xong.", confirm: "Bỏ khoá? Video sẽ được dựng ngay cả khi truyện chưa viết lại xong." },
 };
 

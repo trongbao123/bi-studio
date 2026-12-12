@@ -112,7 +112,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
                 </Link>
                 <div className="flex flex-wrap items-center gap-2">
                   <Chip tone={step.tone}>{step.label}</Chip>
-                  {score !== null && <Chip tone={scoreVerdict?.tone ?? "idle"}>Kịch bản {Math.round(score)}/100</Chip>}
+                  {score !== null && <Chip tone={scoreVerdict?.tone ?? "idle"}>Kịch bản {Math.round(score)}/100{scoreVerdict && ` · ${scoreVerdict.label}`}</Chip>}
                   <span className="ml-auto flex [&_a]:min-h-11 [&_button]:min-h-11 [&_a]:!text-base [&_button]:!text-base">
                     {c.status === "outline" && !videoByChapter.has(c.id)
                       ? <WriteButton chapterId={c.id} label="Viết" />

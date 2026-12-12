@@ -13,7 +13,7 @@ import { dispatchCommand } from "@/lib/story/videos";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 
 const PAUSED_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
-const KNOWN_TOOLS: readonly VideoToolId[] = ["requc", "rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite", "unlock"];
+const KNOWN_TOOLS: readonly VideoToolId[] = ["requc", "rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite", "lifecleanup", "unlock"];
 
 export type VideoToolResult = ActionState & { runsUrl?: string };
 
@@ -25,7 +25,7 @@ async function loadToolInput(videoId: number) {
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   if (!row) return null;
-  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), life: isLifeStory({ genre: row.genre }) };
+  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), pendingAssetCleanup: Boolean(row.meta?.pendingAssetCleanup), life: isLifeStory({ genre: row.genre }) };
 }
 
 async function unlockVideo(videoId: number): Promise<string> {

@@ -98,10 +98,11 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
 /** "Việc cần làm": khoá hàng (nếu có), lỗi/cảnh báo của flow, hoặc báo gọn rằng không có gì cần làm. */
 function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary" | "onPick">) {
   const locked = Boolean(data.video.meta?.slimRewriting);
+  const pendingCleanup = Boolean(data.video.meta?.pendingAssetCleanup);
   const { run, pending, result } = useVideoTool(data.video.id);
   const { status, error } = data.video;
   const needsReview = REVIEW_STATUSES.includes(status);
-  const empty = !locked && !needsReview && !error && summary.issues.length === 0;
+  const empty = !locked && !pendingCleanup && !needsReview && !error && summary.issues.length === 0;
   return (
     <Section title="Việc cần làm">
       {empty && <p className="flex items-center gap-2 text-base text-muted"><CheckCircle2 size={ICON_SIZE} className="shrink-0 text-emerald-300" aria-hidden="true" /> Không có việc nào cần xử lý. {summary.headline}.</p>}
@@ -112,7 +113,15 @@ function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary
           <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
         </Link>
       )}
-      {locked && (
+      {pendingCleanup && (
+        <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-400/[.08] p-3">
+          <p className="flex items-start gap-2 text-base font-semibold"><Lock size={ICON_SIZE} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" /> Chưa xoá xong ảnh truyện cũ — chưa dựng</p>
+          <p className="text-base text-muted">Truyện mới đã viết xong nhưng ảnh và giọng của truyện cũ chưa dọn hết. Dọn xong video mới vào hàng dựng.</p>
+          <button type="button" disabled={pending} onClick={() => run("lifecleanup")} className="btn-secondary min-h-12 w-full !text-base">{VIDEO_TOOL_COPY.lifecleanup.label}</button>
+          <VideoToolResultNote result={result} />
+        </div>
+      )}
+      {locked && !pendingCleanup && (
         <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-400/[.08] p-3">
           <p className="flex items-start gap-2 text-base font-semibold"><Lock size={ICON_SIZE} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" /> Đang chờ viết lại — chưa dựng</p>
           <p className="text-base text-muted">Truyện đang được viết lại nên video bị giữ. Xong truyện, video tự vào hàng dựng. Muốn dựng ngay thì bỏ khoá.</p>
@@ -194,7 +203,7 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
   const tools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
+    slimRewriting: Boolean(video.meta?.slimRewriting), pendingAssetCleanup: Boolean(video.meta?.pendingAssetCleanup), life: series.narratorKind === "life",
   });
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">
