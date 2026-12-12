@@ -34,16 +34,23 @@ export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
 /** Mỗi lượt gọi AI viết ~1/4 truyện 11.000 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): ranh lượt rơi vào giữa hồi 2, 3, 4 và hết ở hồi 5 — lệch ranh hồi (10/25/25/25/15%) không quá ~1.000 từ. */
 export const LIFE_PART_WORDS = 2750;
 
-/** Kiểu kết — xoay vòng (lệch nhịp với kiểu mở) để truyện không cùng một khuôn "một năm sau + câu hỏi". */
+/**
+ * Kiểu kết — xoay vòng (lệch nhịp với kiểu mở). 12/12/2026: 22/28 truyện kết cùng đoạn "các bạn đã từng ở vị trí của ai… kể ở phần bình luận"
+ * → không kiểu kết nào ép câu mời bình luận; `LIFE_ENDING_CTA_RULE` cho phép CTA nếu gắn với tình huống riêng của truyện.
+ */
 export const LIFE_ENDINGS = [
-  "KẾT NHÂN QUẢ: '… năm sau' khép số phận từng người theo nhân quả bằng hành động cụ thể (người sai thay đổi hoặc trả giá), không bỏ lửng ai; câu cuối là câu hỏi mời người nghe kể chuyện của mình ở phần bình luận.",
-  "KẾT VÒNG TRÒN: quay lại đúng hình ảnh/đồ vật/câu nói ở mở đầu nhưng giờ mang nghĩa ngược lại; vài câu tôi nói với người nghe; lời mời bình luận nhẹ nhàng, hỏi một điều cụ thể liên quan đồ vật/khoảnh khắc ấy.",
-  "KẾT LÁ THƯ / LỜI NHẮN: khép bằng một lá thư, tin nhắn hay lời dặn (của tôi hoặc của người trong truyện) đọc nguyên văn, rồi một câu ngắn của tôi; lời mời người nghe để lại một câu muốn nói với người thân của họ.",
-  "KẾT LẶNG: không tổng kết; dừng ở một cảnh nhỏ đời thường sau tất cả (bữa cơm, ấm trà, đứa cháu gọi), để người nghe tự thấm; một câu cuối hỏi người nghe đã từng ở vị trí của ai trong truyện.",
+  "KẾT NHÂN QUẢ: '… năm sau' khép số phận từng người theo nhân quả bằng hành động cụ thể (người sai thay đổi hoặc trả giá), không bỏ lửng ai; dừng ở một hành động, không cần câu hỏi chốt.",
+  "KẾT VÒNG TRÒN: quay lại đúng hình ảnh/đồ vật/câu nói ở mở đầu nhưng giờ mang nghĩa ngược lại; vài câu của tôi nói với người nghe.",
+  "KẾT LÁ THƯ / LỜI NHẮN: khép bằng một lá thư, tin nhắn hay lời dặn (của tôi hoặc của người trong truyện) đọc nguyên văn, rồi một câu ngắn của tôi.",
+  "KẾT LẶNG: không tổng kết; dừng ở một cảnh nhỏ đời thường sau tất cả (bữa cơm, ấm trà, đứa cháu gọi), để người nghe tự thấm.",
 ];
 
-/** Kiểu kết của truyện số `n` (xoay vòng). */
-export const lifeEnding = (n: number) => LIFE_ENDINGS[(((n + 1) % LIFE_ENDINGS.length) + LIFE_ENDINGS.length) % LIFE_ENDINGS.length];
+/** Luật CTA cuối truyện, nối sau kiểu kết: không bắt buộc, nếu có thì riêng của truyện này. */
+export const LIFE_ENDING_CTA_RULE =
+  "Lời mời bình luận không bắt buộc: kết bằng một cảnh nhỏ cũng được. Nếu có mời thì phải gắn với tình huống riêng của truyện này (một hành động, đồ vật, câu nói trong truyện); CẤM câu mời chung dùng được cho mọi truyện (kiểu 'các bạn đã từng ở vị trí của ai…').";
+
+/** Kiểu kết của truyện số `n` (xoay vòng) kèm luật CTA. */
+export const lifeEnding = (n: number) => `${LIFE_ENDINGS[(((n + 1) % LIFE_ENDINGS.length) + LIFE_ENDINGS.length) % LIFE_ENDINGS.length]} ${LIFE_ENDING_CTA_RULE}`;
 
 /** Hệ số trên LIFE_PART_WORDS: phần còn thiếu không quá ngần này lượt thì lượt viết tiếp là lượt kết. */
 const LIFE_FINAL_PART_MARGIN = 1.4;

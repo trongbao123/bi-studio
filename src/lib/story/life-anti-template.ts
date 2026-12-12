@@ -53,6 +53,8 @@ const CENTRAL_MIN_MENTIONS = 3;
 const MOTIF_MIN_MENTIONS = 3;
 /** Số ký tự cuối truyện nạp từ DB để dựng đoạn kết (nội dung đầy đủ ~100KB, chỉ cần phần cuối). */
 export const LIFE_CLOSING_TAIL_CHARS = 1500;
+/** Số truyện gần nhất đem đoạn kết ra so trùng. */
+export const LIFE_CLOSING_WINDOW = 5;
 /** Số câu cuối của truyện làm "đoạn kết" để so trùng. */
 const CLOSING_SENTENCES = 3;
 

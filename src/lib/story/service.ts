@@ -26,7 +26,7 @@ import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
-import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
+import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
 import { factCheckScript, FactCheckFailedError } from "./fact-check";
@@ -65,6 +65,12 @@ export async function loadLifeAvoid(seriesId: number, beforeNumber?: number): Pr
     .limit(LIFE_AVOID_STORIES);
   rows.reverse();
   return lifeAvoidFromStories(rows);
+}
+
+/** Đoạn kết các truyện chuyện đời gần đây (trước truyện số `beforeNumber`) để Doctor bắt kết lặp. */
+async function loadLifeClosings(seriesId: number, beforeNumber: number): Promise<string[]> {
+  const { stories } = await loadLifeAvoid(seriesId, beforeNumber);
+  return stories.slice(-LIFE_CLOSING_WINDOW).flatMap((story) => (story.closing ? [story.closing] : []));
 }
 
 /** Bộ luật chấm mở đầu theo thể loại của bộ truyện. */
@@ -269,7 +275,7 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
     return { content: o.content, openingGate: combineOpeningGate(o.openingGate, { status: "pending", reason: null }), warning: null };
   }
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
-  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter));
+  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number));
   const revised = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel: o.history ? "lich-su" : "chuyen-doi", content: o.content, ...settings });
   const openingGate = combineOpeningGate(o.openingGate, revised.gate);
   // Cổng vẫn chặn (vd mở đầu trượt) thì không báo "đã cho qua" — tránh 2 tin Telegram mâu thuẫn.
