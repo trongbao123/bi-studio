@@ -23,7 +23,7 @@ type Query = Promise<{ video?: string | string[]; range?: string; reel?: string 
 
 export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       <Suspense fallback={<><ListHeader /><p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang tải số liệu YouTube…</p></>}>
         <PublishedEpisodeAnalytics searchParams={searchParams} />
       </Suspense>
@@ -155,7 +155,7 @@ function ChannelOverview({ publications }: { publications: Publication[] }) {
         <p className="tabular text-5xl font-extrabold">{totalViews.toLocaleString("vi-VN")}</p>
         <p className="mt-1 text-base text-muted">{measured.length} bản đăng có số liệu, trong 50 tập gần nhất</p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
         {best && (
           <a href={`?video=${encodeURIComponent(best.id)}`} className="lift glass block space-y-1 rounded-2xl p-4">
             <span className="chip chip-ok !text-sm">Kéo kênh lên nhiều nhất</span>

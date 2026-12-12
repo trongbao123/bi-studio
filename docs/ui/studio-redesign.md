@@ -15,7 +15,9 @@ Trang chủ "Hôm nay" (`src/app/page.tsx`, commit a781f05) là mẫu đầu ti�
 ## 2. Khuôn trang
 
 Mọi trang con có **thanh đầu trang**: nút ← quay lại (khi không phải tab gốc), tiêu đề 1 dòng (cắt …), tối đa 1 hành động chính bên phải.
-Nội dung là các **thẻ section** (`glass rounded-2xl p-4`, tiêu đề section `text-xl font-bold`), xếp 1 cột trên mobile, lưới 2–3 cột trên desktop.
+Nội dung là các **thẻ section** (`glass rounded-2xl p-4`, tiêu đề section `text-xl font-bold`), xếp 1 cột trên mobile, lưới 2–3 cột trên desktop và thêm cột ở `2xl:` (≥1536px): 4 cột cho thẻ vừa, 5–6 cột cho thẻ nhỏ (danh mục "Thêm", cột nhân sự Quy trình).
+**Bề rộng trang có đúng một nguồn** trong `src/app/studio/shell.css`: `.page-wrap` (tối đa 105rem = 1680px, đệm ngang do `.workspace-page` lo). Trang không tự đặt `max-w-*xl`. Chủ kênh dùng máy tính 1080p–4K là chính, nên nội dung phải lấp màn.
+Ngoại lệ có chủ đích: `.page-wrap-reading` (52rem) cho trang chữ dài hoặc biểu mẫu ngắn (trang chương, duyệt kịch bản từng chương, tạo truyện mới); `.reading-measure` (72ch) cho thân truyện để dòng không quá dài. Thanh nổi cố định đáy (duyệt chương, lưu cấu hình AI, nút hành động chính) và hộp thoại giữ hẹp riêng.
 Mỗi trang **một trọng tâm**: điều chủ kênh cần làm/biết nhất nằm trên cùng. Thông tin phụ thu vào `<details>` hoặc trang con.
 Hành động chính của trang (Duyệt, Chạy lại, Lưu…) là **nút to cố định đáy** trên mobile (trên thanh tab), nút thường trên desktop.
 

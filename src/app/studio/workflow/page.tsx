@@ -53,7 +53,7 @@ function tabHref(tab: TabId, params: Params) {
 }
 
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
-  return <div className="mx-auto w-full max-w-5xl space-y-4">
+  return <div className="page-wrap space-y-4">
     <Suspense fallback={<PageHeader title="Quy trình sản xuất" backHref="/studio" />}>
       <WorkflowBody searchParams={searchParams} />
     </Suspense>

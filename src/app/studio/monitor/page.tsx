@@ -277,7 +277,7 @@ async function MonitorContent() {
   const todayCalls = monitor.dailyCalls.at(-1)?.value ?? 0;
   const limitedModels = monitor.usage.filter((usage) => usage.limited).length;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Tình trạng" backHref="/studio" action={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
       <p className="text-base text-muted">Đang chạy gì, hỏng gì, còn bao nhiêu lượt.</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -292,7 +292,7 @@ async function MonitorContent() {
         <RunningList monitor={monitor} />
         <ProblemList groups={problemGroups} total={problemTotal} />
       </div>
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3 2xl:grid-cols-4">
         <QueueBar monitor={monitor} />
         <Providers monitor={monitor} />
         <Suspense fallback={<section className={`${PANEL} p-4 text-sm text-muted`}>Đang đọc hạn mức AI…</section>}><AiQuota /></Suspense>

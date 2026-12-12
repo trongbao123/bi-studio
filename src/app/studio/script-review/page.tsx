@@ -64,7 +64,7 @@ async function ReviewList({ searchParams }: PageProps<"/studio/script-review">) 
 
 /** Bảng điểm Script Doctor: chương nào cần xem nằm ngay trên đầu, mỗi chương một thẻ có điểm + chip đạt/chưa. */
 export default function ScriptReviewPage(props: PageProps<"/studio/script-review">) {
-  return <div className="mx-auto w-full max-w-3xl space-y-4">
+  return <div className="page-wrap space-y-4">
     <PageHeader title="Kiểm kịch bản" backHref="/studio" action={<Link href="/studio/room/development" className="inline-flex min-h-12 items-center text-base text-gold">Phòng phát triển</Link>} />
     <p className="text-base text-muted">Điểm Script Doctor gần nhất của mỗi chương chuyện đời. Từ {LIFE_DOCTOR_PASS_SCORE} điểm là đạt.</p>
     <Suspense fallback={<Bone className="h-64 w-full rounded-2xl" />}>

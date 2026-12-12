@@ -35,7 +35,7 @@ const FILE_ICON_SIZE = 14;
 /** Kho tài nguyên theo loại: lưới ảnh bìa cho video, trình nghe cho âm thanh, thẻ cho kịch bản. */
 export default function StudioAssetsPage({ searchParams }: PageProps<"/studio/assets">) {
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="page-wrap space-y-4">
       <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải thư viện…</p>}>
         <AssetLibrary searchParams={searchParams} />
       </Suspense>

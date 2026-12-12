@@ -64,7 +64,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
   const paragraphs = c.content.split(/\n+/).filter((line) => line.trim());
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-5 pb-36 lg:pb-28">
+    <div className="page-wrap-reading space-y-5 pb-36 lg:pb-28">
       <header className="space-y-2">
         <Link href={`/series/${s.id}`} className="inline-flex min-h-11 items-center text-base text-muted hover:text-accent-2">
           ← {s.title}
@@ -96,7 +96,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
       {isHistoryStory(s) && <HistoryDossier chapterId={c.id} dossier={c.dossier} issues={c.factIssues} approved={approved} />}
 
       {paragraphs.length > 0 ? (
-        <article className="reveal glass rounded-2xl px-5 py-6 font-serif text-[17px] leading-[1.9] sm:px-8 sm:text-lg">
+        <article className="reveal glass reading-measure rounded-2xl px-5 py-6 font-serif text-[17px] leading-[1.9] sm:px-8 sm:text-lg">
           {paragraphs.map((line, i) => (
             <p key={i} className="mb-5 last:mb-0">{line}</p>
           ))}

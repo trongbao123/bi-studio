@@ -34,7 +34,7 @@ function stateLabel(episode: Export): { text: string; tone: ChipTone } | null {
 
 /** Studio entry point: lưới bản xuất có ảnh bìa; bản đang có nháp timeline lên đầu. */
 export default function FilmEditingLibrary({ searchParams }: PageProps<"/studio/edit">) {
-  return <section className="mx-auto w-full max-w-6xl space-y-4">
+  return <section className="page-wrap space-y-4">
     <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải bản dựng…</p>}><FilmExports searchParams={searchParams} /></Suspense>
   </section>;
 }

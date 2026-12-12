@@ -12,7 +12,7 @@ const EMPTY_ICON_SIZE = 24;
 
 export default function SeriesListPage() {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6">
+    <div className="page-wrap space-y-6">
       <header className="flex items-end justify-between gap-3">
         <h1 className="display text-4xl sm:text-5xl">Truyện</h1>
         <Link href="/series/new" className="btn-primary inline-flex min-h-12 shrink-0 items-center gap-1.5 whitespace-nowrap !text-base">
@@ -47,7 +47,7 @@ async function SeriesList() {
             {channelName(group.channel)}
             <span className="text-base font-normal text-muted">{group.items.length} bộ</span>
           </h2>
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
             {group.items.map((story) => <li key={story.id}><SeriesCardLink story={story} /></li>)}
           </ul>
         </section>

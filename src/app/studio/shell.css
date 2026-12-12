@@ -170,3 +170,10 @@
   .studio-shell-sidebar { display:none; }
   .studio-shell-workspace { padding-bottom:calc(var(--tabbar-h) + 12px); }
 }
+
+/* Khung trang dùng chung: một nguồn bề rộng cho mọi trang (docs/ui/studio-redesign.md mục 2). Đệm ngang do .workspace-page lo. */
+.page-wrap { width:100%; max-width:105rem; margin-inline:auto; min-width:0; }
+/* Trang chủ yếu là chữ dài hoặc biểu mẫu ngắn: giữ khung hẹp để dòng không quá dài. */
+.page-wrap-reading { width:100%; max-width:52rem; margin-inline:auto; min-width:0; }
+/* Thân truyện: 72 ký tự mỗi dòng cho dễ đọc. */
+.reading-measure { max-width:72ch; margin-inline:auto; }

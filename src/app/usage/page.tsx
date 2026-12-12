@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Chi phí AI" };
 
 export default function UsagePage() {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Chi phí AI" />
       <ChannelTabs />
       <Suspense fallback={<p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang tải số lượt đã dùng…</p>}>
