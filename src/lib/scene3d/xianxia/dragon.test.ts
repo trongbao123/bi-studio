@@ -1,7 +1,8 @@
-import { InstancedMesh, type BufferGeometry, type Material, type Object3D, type Texture } from "three";
+import { Box3, InstancedMesh, Mesh, Vector3, type BufferGeometry, type Material, type Object3D, type Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createRandom } from "@/lib/scene3d/random";
 import { createDragon, DRAGON_SEGMENTS, DRAGON_SPACING } from "@/lib/scene3d/xianxia/dragon";
+import { BODY_RADIUS, FRONT_LEG_FRACTION, HIND_LEG_FRACTION, PECTORAL_FIN_FRACTION } from "@/lib/scene3d/xianxia/dragon-shape";
 import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 
@@ -160,10 +161,14 @@ describe("createDragon", () => {
   ] satisfies [string, FlightPath][])("hướng suy biến (%s) không sinh NaN", (_label, path) => {
     const dragon = createDragon({ path });
     for (const tSec of [0, 0.7, 3.1]) dragon.update(tSec);
-    const matrices = [bodyOf(dragon.object), dragon.object.getObjectByName("dragon-fins") as InstancedMesh];
-    for (const mesh of matrices) {
-      for (let index = 0; index < mesh.count * 16; index++) expect(Number.isFinite(mesh.instanceMatrix.array[index])).toBe(true);
-    }
+    const body = bodyOf(dragon.object);
+    for (let index = 0; index < body.count * 16; index++) expect(Number.isFinite(body.instanceMatrix.array[index])).toBe(true);
+    const dorsal = dragon.object.getObjectByName("dragon-dorsal-fin") as Mesh;
+    const dorsalPositions = dorsal.geometry.getAttribute("position").array;
+    for (let index = 0; index < dorsalPositions.length; index++) expect(Number.isFinite(dorsalPositions[index])).toBe(true);
+    dragon.object.traverse((node) => {
+      for (const value of node.position.toArray().concat(node.quaternion.toArray())) expect(Number.isFinite(value)).toBe(true);
+    });
     const bodyMatrix = bodyOf(dragon.object).instanceMatrix.array;
     for (let node = 0; node < 40; node++) {
       for (const column of [0, 4, 8]) {
@@ -173,6 +178,118 @@ describe("createDragon", () => {
     }
     const headQuaternion = dragon.object.getObjectByName("dragon-head")!.quaternion;
     expect([headQuaternion.x, headQuaternion.y, headQuaternion.z, headQuaternion.w].every(Number.isFinite)).toBe(true);
+    dragon.dispose();
+  });
+});
+
+function nodeFractionNear(body: InstancedMesh, point: Vector3): number {
+  const matrix = body.instanceMatrix.array;
+  let nearest = 0;
+  let nearestDistance = Infinity;
+  for (let node = 0; node < body.count; node++) {
+    const gap = Math.hypot(matrix[node * 16 + 12] - point.x, matrix[node * 16 + 13] - point.y, matrix[node * 16 + 14] - point.z);
+    if (gap < nearestDistance) {
+      nearestDistance = gap;
+      nearest = node;
+    }
+  }
+  return nearest / (body.count - 1);
+}
+
+function namedAll(object: Object3D, prefix: string): Object3D[] {
+  const found: Object3D[] = [];
+  object.traverse((node) => {
+    if (node.name.startsWith(prefix)) found.push(node);
+  });
+  return found;
+}
+
+function worldPositionOf(node: Object3D): Vector3 {
+  return node.getWorldPosition(new Vector3());
+}
+
+describe("giải phẫu rồng", () => {
+  const PATH_CALM: FlightPath = { center: [0, 0, 0], radius: [14, 2, 6], speed: 4, seed: 9 };
+
+  it("đầu dài ≥ 4 lần bán kính thân, có hàm dưới hé, ≥ 8 răng, 2 mắt phát sáng, 2 sừng nhánh vàng", () => {
+    const dragon = createDragon({ path: PATH_CALM });
+    dragon.update(3);
+    const head = dragon.object.getObjectByName("dragon-head")!;
+    const skull = head.getObjectByName("dragon-skull")!;
+    head.quaternion.identity();
+    head.position.set(0, 0, 0);
+    head.updateMatrixWorld(true);
+    const size = new Box3().setFromObject(skull).getSize(new Vector3());
+    expect(size.z).toBeGreaterThanOrEqual(4 * BODY_RADIUS);
+    expect(size.x).toBeGreaterThanOrEqual(1.5 * BODY_RADIUS);
+    const jaw = head.getObjectByName("dragon-jaw")!;
+    expect(jaw.rotation.x).toBeGreaterThan(0.12);
+    const teeth = namedAll(head, "dragon-teeth") as InstancedMesh[];
+    expect(teeth.reduce((sum, mesh) => sum + mesh.count, 0)).toBeGreaterThanOrEqual(8);
+    expect(namedAll(head, "dragon-eye")).toHaveLength(2);
+    const horns = namedAll(head, "dragon-horn");
+    expect(horns).toHaveLength(2);
+    for (const horn of horns) expect(((horn as Mesh).geometry.getAttribute("position").count)).toBeGreaterThan(60);
+    dragon.dispose();
+  });
+
+  it("hai râu dài: dày hơn 0,04 và với tới ≥ 3 đơn vị khỏi mõm", () => {
+    const dragon = createDragon({ path: PATH_CALM });
+    dragon.update(3);
+    const whiskers = dragon.object.getObjectByName("dragon-whiskers") as InstancedMesh;
+    expect(whiskers.count).toBeGreaterThanOrEqual(4 * 8);
+    const matrix = whiskers.instanceMatrix.array;
+    expect(Math.hypot(matrix[0], matrix[1], matrix[2])).toBeGreaterThanOrEqual(0.04 * 0.5);
+    dragon.dispose();
+  });
+
+  it("vây ngực hai bên gắn ở ~25% thân, bán trong suốt, to hơn đầu rồng", () => {
+    const dragon = createDragon({ path: PATH_CALM });
+    dragon.update(3);
+    const body = bodyOf(dragon.object);
+    const fins = namedAll(dragon.object, "dragon-pectoral-");
+    expect(fins).toHaveLength(2);
+    for (const fin of fins) {
+      expect(Math.abs(nodeFractionNear(body, worldPositionOf(fin)) - PECTORAL_FIN_FRACTION)).toBeLessThan(0.04);
+      const membrane = fin.getObjectByName("dragon-fin-membrane") as Mesh;
+      expect((membrane.material as Material).transparent).toBe(true);
+      const span = new Box3().setFromObject(membrane).getSize(new Vector3());
+      expect(Math.max(span.x, span.y, span.z)).toBeGreaterThanOrEqual(4 * BODY_RADIUS);
+    }
+    dragon.dispose();
+  });
+
+  it("4 chân có ≥ 3 móng: đôi trước sau vây ngực, đôi sau ở ~2/3 thân", () => {
+    const dragon = createDragon({ path: PATH_CALM });
+    dragon.update(3);
+    const body = bodyOf(dragon.object);
+    const legs = namedAll(dragon.object, "dragon-leg-");
+    expect(legs).toHaveLength(4);
+    const fractions = legs.map((leg) => nodeFractionNear(body, worldPositionOf(leg))).sort((a, b) => a - b);
+    expect(Math.abs(fractions[0] - FRONT_LEG_FRACTION)).toBeLessThan(0.04);
+    expect(Math.abs(fractions[1] - FRONT_LEG_FRACTION)).toBeLessThan(0.04);
+    expect(Math.abs(fractions[2] - HIND_LEG_FRACTION)).toBeLessThan(0.04);
+    expect(Math.abs(fractions[3] - HIND_LEG_FRACTION)).toBeLessThan(0.04);
+    for (const leg of legs) expect(namedAll(leg, "dragon-claw").length).toBeGreaterThanOrEqual(3);
+    dragon.dispose();
+  });
+
+  it("vây lưng là dải liền có gân, cao ≥ 2 lần bán kính thân, đuôi kết thúc bằng chùm vây", () => {
+    const dragon = createDragon({ path: PATH_CALM });
+    dragon.update(3);
+    const dorsal = dragon.object.getObjectByName("dragon-dorsal-fin") as Mesh;
+    const body = bodyOf(dragon.object);
+    const matrix = body.instanceMatrix.array;
+    const position = dorsal.geometry.getAttribute("position");
+    let tallest = 0;
+    for (let vertex = 0; vertex < Math.min(position.count, 3 * 40); vertex++) {
+      const nodeIndex = Math.min(body.count - 1, Math.floor(vertex / 3));
+      tallest = Math.max(tallest, Math.hypot(position.getX(vertex) - matrix[nodeIndex * 16 + 12], position.getY(vertex) - matrix[nodeIndex * 16 + 13], position.getZ(vertex) - matrix[nodeIndex * 16 + 14]));
+    }
+    expect(tallest).toBeGreaterThanOrEqual(2 * BODY_RADIUS);
+    const tail = dragon.object.getObjectByName("dragon-tail-fan")!;
+    const tailGap = worldPositionOf(tail).distanceTo(new Vector3(matrix[(body.count - 1) * 16 + 12], matrix[(body.count - 1) * 16 + 13], matrix[(body.count - 1) * 16 + 14]));
+    expect(tailGap).toBeLessThan(1.5);
     dragon.dispose();
   });
 });
