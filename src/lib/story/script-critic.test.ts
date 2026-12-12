@@ -69,18 +69,23 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     return vi.fn(async (_ai: Ai, _input: { text: string }) => {
       void _ai;
       void _input;
-      return { score: scores[Math.min(index++, scores.length - 1)], issues: [issue()], weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ problem: "thiếu đối đầu", fix: "nhân vật tự lựa chọn" }], reasons: ["xung đột yếu"] };
+      return { score: scores[Math.min(index++, scores.length - 1)], issues: [issue()], weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ location: "hồi 2", problem: "thiếu đối đầu", severity: "major" as const, fix: "nhân vật tự lựa chọn" }], reasons: ["xung đột yếu"] };
     });
   }
-  function writer(responses: ReadonlyArray<string | Error>) {
+  function writer(responses: ReadonlyArray<string | Error>, wholeScriptEdits: unknown = { paragraphs: [] }) {
     let index = 0;
+    const generateJson = vi.fn(async (_request: unknown) => {
+      void _request;
+      if (wholeScriptEdits instanceof Error) throw wholeScriptEdits;
+      return wholeScriptEdits;
+    });
     const generateText = vi.fn(async (_request: unknown) => {
       void _request;
       const response = responses[index++];
       if (response instanceof Error) throw response;
       return response;
     });
-    return { ai: { generateText, generateJson: vi.fn(), lastModel: "writer-model" } as unknown as Ai, generateText };
+    return { ai: { generateText, generateJson, lastModel: "writer-model" } as unknown as Ai, generateText, generateJson };
   }
   it("72 → 96: rewrites only act 2 using Writer and grades the assembled script", async () => {
     const { ai, generateText } = writer(["Hồi hai mới."]);
@@ -93,20 +98,42 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(generateText.mock.calls[0][0]).toMatchObject({ role: "writer", routes: [{ provider: "codex-cli", model: "writer" }], prompt: expect.stringContaining("thiếu đối đầu") });
     expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 96, output: expect.objectContaining({ scoreHistory: [72, 96] }) }));
   });
-  it("72 → 75 → 76: exactly two rewrites then holds the best graded draft for owner review", async () => {
-    const { ai, generateText } = writer(["Bản 75.", "Bản 76."]);
-    const result = await lifeRun(ai, doctor([72, 75, 76])).outcome;
-    expect(generateText).toHaveBeenCalledTimes(2);
-    expect(result.text).toContain("Bản 76.");
-    expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("72 → 75 → 76") });
+  it("72 → 75 → 76 → 78: exactly three rewrites then holds the best graded draft for owner review", async () => {
+    const { ai, generateText } = writer(["Bản 75.", "Bản 76.", "Bản 78."]);
+    const result = await lifeRun(ai, doctor([72, 75, 76, 78])).outcome;
+    expect(LIFE_DOCTOR_ROUNDS).toBe(4);
+    expect(generateText).toHaveBeenCalledTimes(3);
+    expect(result.text).toContain("Bản 78.");
+    expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("72 → 75 → 76 → 78") });
+  });
+  it("sửa toàn truyện theo mọi lỗi major (Architect trước, Writer dự phòng) rồi chấm lại, không viết lại hồi", async () => {
+    const edits = { paragraphs: [{ para: 0, text: "Đoạn 0 sửa mốc ngày." }, { para: 2, text: "Đoạn 2 sửa mốc ngày." }] };
+    const { ai, generateText, generateJson } = writer([], edits);
+    const critique = doctor([72, 96]);
+    const result = await lifeRun(ai, critique).outcome;
+    expect(result).toEqual({ text: "Đoạn 0 sửa mốc ngày.\n\nĐoạn 1 kể chuyện.\n\nĐoạn 2 sửa mốc ngày.", gate: null, warning: null });
+    expect(critique.mock.calls[1][1].text).toBe(result.text);
+    expect(generateText).not.toHaveBeenCalled();
+    expect(generateJson.mock.calls[0][0]).toMatchObject({
+      role: "writer",
+      routes: [{ provider: "codex-cli", model: "story-architect" }, { provider: "codex-cli", model: "writer" }],
+      prompt: expect.stringContaining("thiếu đối đầu"),
+    });
+  });
+  it("Writer hết quota khi sửa toàn truyện thì giữ bản đã chấm, không viết lại hồi", async () => {
+    const { ai, generateText } = writer([], new QuotaExhaustedError("quota"));
+    const result = await lifeRun(ai, doctor([72])).outcome;
+    expect(result.text).toBe(SCRIPT);
+    expect(result.gate).toEqual({ status: "blocked", reason: expect.stringContaining("lịch sử điểm: 72") });
+    expect(generateText).not.toHaveBeenCalled();
   });
   it("keeps the highest scored draft and its matching verdict if a rewrite regresses", async () => {
-    const { ai } = writer(["Bản 75.", "Bản 70."]);
-    const { outcome, jobs } = lifeRun(ai, doctor([72, 75, 70]));
+    const { ai } = writer(["Bản 75.", "Bản 70.", "Bản 71."]);
+    const { outcome, jobs } = lifeRun(ai, doctor([72, 75, 70, 71]));
     const result = await outcome;
     expect(result.text).toContain("Bản 75.");
     expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("75/100") });
-    expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 75, output: expect.objectContaining({ score: 75, scoreHistory: [72, 75, 70] }) }));
+    expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 75, output: expect.objectContaining({ score: 75, scoreHistory: [72, 75, 70, 71] }) }));
   });
   it("quota after rewriting preserves the last graded draft for owner review", async () => {
     const { ai } = writer(["Bản chưa chấm."]);
