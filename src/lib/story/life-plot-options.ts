@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Prompt } from "./editor";
 import { lifeEnding } from "./life";
 import { bannedPhraseHits, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
+import { lifeMotifsIn } from "./life-motif";
 import {
   LIFE_ACTS,
   LIFE_CLIMAX_MECHANISMS,
@@ -76,6 +77,10 @@ export function lifeDirectionTropeHits(direction: LifeStoryDirection): string[] 
   return LIFE_FORBIDDEN_TROPES.filter((trope) => direction.tropes.includes(trope.id) || bannedPhraseHits(text, trope.cues).length > 0).map((trope) => trope.id);
 }
 
+/** Id mô-típ quá tay (xem life-motif.ts) mà nội dung phương án dính. */
+const directionMotifHits = (direction: LifeStoryDirection, overusedMotifs: readonly string[]): string[] =>
+  lifeMotifsIn([direction.title, direction.logline, direction.conflictAgent, direction.protagonistAction, direction.climax, direction.ending].join("\n")).filter((id) => overusedMotifs.includes(id));
+
 const directionTotal = ({ scores }: LifeStoryDirection) => scores.logic + scores.depth + scores.emotion + scores.surprise;
 
 /** Phương án được chọn: vị trí trong danh sách gốc, chính phương án đó và tổng 4 trục. */
@@ -90,14 +95,20 @@ function outranks(a: RankedDirection, b: RankedDirection): boolean {
 }
 
 /**
- * Chọn phương án tốt nhất TỔNG THỂ (không phải sốc nhất): bỏ phương án dính mô-típ cấm (trừ khi cả danh sách đều dính),
- * rồi lấy tổng 4 trục cao nhất; hoà thì logic cao hơn, rồi chiều sâu cao hơn, rồi số thứ tự nhỏ hơn. Thuần và tất định.
+ * Chọn phương án tốt nhất TỔNG THỂ (không phải sốc nhất): bỏ phương án dính mô-típ cấm và mô-típ đã lặp quá tay gần đây
+ * (`overusedMotifs`), nới dần khi cả danh sách đều dính; rồi lấy tổng 4 trục cao nhất; hoà thì logic cao hơn, rồi chiều sâu
+ * cao hơn, rồi số thứ tự nhỏ hơn. Thuần và tất định.
  */
-export function pickLifeDirection(directions: readonly LifeStoryDirection[]): PickedLifeDirection {
+export function pickLifeDirection(directions: readonly LifeStoryDirection[], overusedMotifs: readonly string[] = []): PickedLifeDirection {
   if (!directions.length) throw new Error("Không có hướng cốt truyện nào để chọn.");
-  const candidates = directions.map((direction, index) => ({ direction, index, total: directionTotal(direction), isClean: lifeDirectionTropeHits(direction).length === 0 }));
-  const cleanCandidates = candidates.filter((c) => c.isClean);
-  const pool = cleanCandidates.length ? cleanCandidates : candidates;
+  const candidates = directions.map((direction, index) => ({
+    direction,
+    index,
+    total: directionTotal(direction),
+    isTropeFree: lifeDirectionTropeHits(direction).length === 0,
+    isFresh: directionMotifHits(direction, overusedMotifs).length === 0,
+  }));
+  const pool = [candidates.filter((c) => c.isTropeFree && c.isFresh), candidates.filter((c) => c.isTropeFree), candidates].find((tier) => tier.length) ?? candidates;
   const best = pool.reduce((leader, c) => (outranks(c, leader) ? c : leader));
   return { index: best.index, direction: best.direction, total: best.total };
 }

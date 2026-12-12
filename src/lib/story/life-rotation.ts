@@ -1,6 +1,7 @@
 // Luân phiên cơ chế cao trào và nhóm nội dung giữa các truyện chuyện đời: đọc hai dòng thẻ trong dàn ý các truyện gần nhất,
 // dựng khối "đã dùng gần đây" cho prompt dàn ý và kiểm tra một lứa dàn ý mới. Toàn hàm thuần.
 import { bannedPhraseHits } from "./life-anti-template";
+import { lifeMotifLabels, lifeOutlineMotifHits } from "./life-motif";
 import {
   LIFE_CLIMAX_MECHANISMS,
   LIFE_CONFLICT_FIELDS,
@@ -78,7 +79,7 @@ const CHECKED_LINE_LABELS = [...LIFE_CONFLICT_FIELDS.map((f) => f.label), CLIMAX
 
 /**
  * Lỗi của một lứa dàn ý: thiếu dòng 7 trường người gây xung đột / cơ chế cao trào / nhóm nội dung, hai truyện liền nhau (kể cả truyện
- * liền trước của series) trùng cơ chế hoặc nhóm, quá 1/3 truyện dùng bí mật di vật, nhóm ưu tiên lệch quá xa 50%. Rỗng = hợp lệ.
+ * liền trước của series) trùng cơ chế hoặc nhóm, dính mô-típ lặp quá tay, quá 1/3 truyện dùng bí mật di vật, nhóm ưu tiên lệch quá xa 50%. Rỗng = hợp lệ.
  */
 export function lifeOutlineDirectionIssues(drafts: readonly LifeOutlineDraft[], previousOutlines: readonly string[]): string[] {
   const issues: string[] = [];
@@ -92,6 +93,9 @@ export function lifeOutlineDirectionIssues(drafts: readonly LifeOutlineDraft[], 
     const title = drafts[i - firstDraft].title;
     if (tags[i].climax && tags[i].climax === tags[i - 1].climax) issues.push(`"${title}" trùng cơ chế cao trào với truyện liền trước.`);
     if (tags[i].group && tags[i].group === tags[i - 1].group) issues.push(`"${title}" trùng nhóm nội dung với truyện liền trước.`);
+  }
+  for (const { draft, motifs } of lifeOutlineMotifHits(drafts, previousOutlines)) {
+    issues.push(`"${draft.title}" trùng mô-típ đã có ở hơn 2/5 truyện gần nhất: ${lifeMotifLabels(motifs).join("; ")}.`);
   }
   const relicCount = drafts.filter((d) => bannedPhraseHits(d.outline, LIFE_RELIC_CUES).length > 0).length;
   if (relicCount > Math.floor(drafts.length * LIFE_RELIC_MAX_SHARE)) issues.push(`${relicCount}/${drafts.length} truyện dùng bí mật qua di vật/lá thư/nhật ký, vượt 1/3.`);

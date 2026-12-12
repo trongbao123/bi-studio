@@ -103,14 +103,14 @@ describe("khối 'không dùng lại' nêu mô-típ lặp", () => {
 
 describe("Architect chọn hướng: bỏ hướng dính mô-típ quá tay", () => {
   it("hướng điểm cao nhưng dính mô-típ lặp bị bỏ khi còn hướng khác", () => {
-    const boxy = direction({ logline: "Bà mở chiếc hộp thiếc cũ.", scores: { logic: 9, depth: 9, emotion: 9, surprise: 9 } });
+    const boxy = direction({ logline: "Bà đưa phong bì tiền cho con.", scores: { logic: 9, depth: 9, emotion: 9, surprise: 9 } });
     const fresh = direction({ scores: { logic: 6, depth: 6, emotion: 6, surprise: 6 } });
-    expect(pickLifeDirection([boxy, fresh], ["hop"]).index).toBe(1);
+    expect(pickLifeDirection([boxy, fresh], ["phong-bi"]).index).toBe(1);
     expect(pickLifeDirection([boxy, fresh]).index).toBe(0);
   });
 
   it("mọi hướng đều dính thì vẫn chọn được", () => {
-    const boxy = direction({ logline: "Bà mở chiếc hộp thiếc cũ." });
-    expect(pickLifeDirection([boxy, boxy], ["hop"]).index).toBe(0);
+    const boxy = direction({ logline: "Bà đưa phong bì tiền cho con." });
+    expect(pickLifeDirection([boxy, boxy], ["phong-bi"]).index).toBe(0);
   });
 });

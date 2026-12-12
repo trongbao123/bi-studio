@@ -136,6 +136,10 @@ export function currentLifeBible(chapter: Pick<Chapter, "title" | "outline" | "s
   return bible.sourceKey === lifeBibleSourceKey(chapter.title, chapter.outline) ? bible : null;
 }
 
+/** Lượt viết này cần qua cổng dựng hồ sơ: lượt đầu luôn qua; lượt sau chỉ khi chương chưa có hồ sơ còn hiệu lực (lượt đầu chạy trên Vercel bị bỏ qua). */
+export const lifeBibleNeeded = (mode: "start" | "continue" | "finish", chapter: Pick<Chapter, "title" | "outline" | "storyBible">): boolean =>
+  mode === "start" || currentLifeBible(chapter) === null;
+
 /** Đầu vào `lifeArchitectJobOutput`: 5 hướng, hướng code đã chọn và hồ sơ dựng theo hướng đó. */
 export type LifeArchitectJobInput = { directions: readonly LifeStoryDirection[]; picked: PickedLifeDirection; bible: LifeStoryBible };
 
