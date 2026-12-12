@@ -102,7 +102,7 @@ void main() {
   color = mix(color, uCyan * 0.85, freeEdge * 0.45 + vAlong * 0.1);
   float belly = smoothstep(-0.55, -0.92, vLocal.y);
   float bellyBands = 0.62 + 0.38 * step(0.5, fract(row * 1.6));
-  color = mix(color, mix(uIce, uGold, 0.3) * 0.8 * bellyBands, belly * 0.9);
+  color = mix(color, mix(uIce, uGold, 0.5) * 0.95 * bellyBands, belly * 0.9);
   float spineRidge = smoothstep(0.78, 0.97, vLocal.y);
   float goldRim = rim * step(0.35, cellTone) * (1.0 - belly);
   color = mix(color, uGold * 0.9, max(goldRim * 0.7, spineRidge * 0.6));

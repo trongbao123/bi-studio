@@ -33,9 +33,9 @@ const WHISKER_SPECS = [
   { side: 1, reach: 0.6, phase: 3.1 },
   { side: -1, reach: 0.6, phase: 4.4 },
 ] as const;
-const EYE_BOOST = 2.4;
+const EYE_BOOST = 1.25;
 const JAW_OPEN_BASE = 0.42;
-const HEAD_SCALE = 1.3;
+const HEAD_SCALE = 1.55;
 const JAW_OPEN_SWING = 0.08;
 const HORN_SIDES = 10;
 const HORN_RINGS = 14;
@@ -111,7 +111,7 @@ function addHorns(parent: Object3D, kit: { material: Material; registry: Registr
 function addEyes(parent: Object3D, registry: Registry): MeshBasicMaterial {
   const sphere = new SphereGeometry(1, 16, 12);
   const core = new MeshBasicMaterial({ color: new Color(DRAGON_PALETTE.cyan).multiplyScalar(EYE_BOOST) });
-  const halo = new MeshBasicMaterial({ color: DRAGON_PALETTE.cyan, transparent: true, opacity: 0.4, blending: AdditiveBlending, depthWrite: false });
+  const halo = new MeshBasicMaterial({ color: DRAGON_PALETTE.cyan, transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false });
   registry.geometries.push(sphere);
   registry.materials.push(core, halo);
   for (const side of [1, -1]) {
@@ -259,6 +259,6 @@ function updateWhiskers(whiskers: InstancedMesh, tSec: number): void {
 /** Cử động đầu ở khung t: hàm dưới đóng mở, quầng mắt thở, râu uốn. */
 export function animateHead(head: HeadParts, tSec: number): void {
   head.jaw.rotation.x = JAW_OPEN_BASE + JAW_OPEN_SWING * Math.sin(tSec * 1.6);
-  head.eyeGlow.opacity = 0.35 + 0.15 * Math.sin(tSec * 2.2);
+  head.eyeGlow.opacity = 0.5 + 0.15 * Math.sin(tSec * 2.2);
   updateWhiskers(head.whiskers, tSec);
 }

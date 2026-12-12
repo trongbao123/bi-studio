@@ -69,7 +69,7 @@ function buildLegs(registry: Registry): Limb[] {
     for (const [sideName, side] of [["left", 1], ["right", -1]] as const) {
       const group = new Group();
       group.name = `dragon-leg-${placement}-${sideName}`;
-      const geometry = taperedTubeGeometry({ points: smoothPath(legPoints(side), LEG_RINGS), radii: [0.5, 0.36, 0.26, 0.2, 0.26], sides: LEG_SIDES });
+      const geometry = taperedTubeGeometry({ points: smoothPath(legPoints(side), LEG_RINGS), radii: [0.6, 0.42, 0.3, 0.26, 0.42], sides: LEG_SIDES });
       registry.geometries.push(geometry);
       group.add(new Mesh(geometry, limb));
       addClaws(group, side, { claw, material: clawMaterial });
