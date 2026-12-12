@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildSkyPixels, SKY_HEIGHT, SKY_WIDTH } from "@/lib/scene3d/xianxia/stage";
+import { dragonSpine, flightPoint } from "@/lib/scene3d/xianxia/flight-path";
+import { buildSkyPixels, SKY_HEIGHT, SKY_WIDTH, STAGE_DRAGON_PATH, STAGE_PHOENIX_PATH } from "@/lib/scene3d/xianxia/stage";
+import { DRAGON_MODEL_BODY_LENGTH, DRAGON_MODEL_SAMPLES } from "@/lib/scene3d/xianxia/dragon-model";
 
 function luminanceAt(pixels: Uint8Array, column: number, row: number): number {
   const base = (row * SKY_WIDTH + column) * 4;
@@ -46,5 +48,22 @@ describe("nền trời sân khấu", () => {
 describe("dựng nền trời", () => {
   it("ghi thẳng từng kênh, không cấp phát mảng cho mỗi điểm ảnh", () => {
     expect(buildSkyPixels.toString()).not.toMatch(/pixels\.set\(\[/);
+  });
+});
+
+describe("đường bay rồng và phượng trên sân khấu", () => {
+  const MIN_CLEARANCE = 5;
+  const SAMPLE_STEP_SEC = 0.25;
+  const SPAN_SEC = 60;
+
+  it("phượng không bao giờ chui vào thân rồng: cách xương sống rồng ≥ MIN_CLEARANCE", () => {
+    const spacing = DRAGON_MODEL_BODY_LENGTH / (DRAGON_MODEL_SAMPLES - 1);
+    let nearest = Infinity;
+    for (let tSec = 0; tSec <= SPAN_SEC; tSec += SAMPLE_STEP_SEC) {
+      const [px, py, pz] = flightPoint(STAGE_PHOENIX_PATH, tSec);
+      const spine = dragonSpine(STAGE_DRAGON_PATH, tSec, DRAGON_MODEL_SAMPLES, spacing);
+      for (let node = 0; node < DRAGON_MODEL_SAMPLES; node++) nearest = Math.min(nearest, Math.hypot(spine[3 * node] - px, spine[3 * node + 1] - py, spine[3 * node + 2] - pz));
+    }
+    expect(nearest).toBeGreaterThanOrEqual(MIN_CLEARANCE);
   });
 });
