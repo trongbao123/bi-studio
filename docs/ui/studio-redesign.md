@@ -35,14 +35,14 @@ Hiện nhiều việc chỉ chạy được bằng `gh workflow run render.yml -
 | Lệnh | Đặt ở | Nút |
 |---|---|---|
 | `doctorscore:<chapterId>` | trang chương, tờ duyệt video | "Chấm lại kịch bản" |
-| `liferewrite:!<videoId>` | trang chương (chuyện đời), tờ duyệt | "Viết lại truyện" (cảnh báo: xoá ảnh/giọng cũ) |
+| `liferewrite:!<videoId>` | — | Hoãn sang task REWRITE-STATE (cần tín hiệu "đang có lượt viết lại chạy" ở pipeline); chưa có nút trên web |
 | `requc:<videoId>` | tờ duyệt video (awaiting_approval/held) | "Chấm QC lại" |
 | `rerender:<videoId>` | tờ duyệt, trang chi tiết video | "Dựng lại" (đã có — giữ) |
 | `lifethumbs:<videoId>` | trang chi tiết video | "Làm lại thumbnail" |
 | `retitle:<videoId>` | trang chi tiết video | "Đặt lại tiêu đề" |
 | `architectdry:<chapterId>` | trang chương | "Chạy thử Story Architect" |
 
-Video bị khoá hàng (`meta.slimRewriting`) phải hiện rõ "Đang chờ viết lại — chưa dựng" kèm nút bỏ khoá.
+Video bị khoá hàng (`meta.slimRewriting`) chỉ đọc: hiện rõ "Đang chờ viết lại — chưa dựng", không có nút nào (kể cả Render lại); nút "Bỏ khoá" và "Dọn ảnh cũ" hoãn sang task REWRITE-STATE.
 
 ## 5. Tự kiểm
 

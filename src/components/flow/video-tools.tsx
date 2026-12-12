@@ -49,9 +49,9 @@ export function VideoToolResultNote({ result }: { result: VideoToolResult }) {
 }
 
 /** Lưới nút công cụ (≥48px) của trang chi tiết video; mỗi nút có một dòng nói rõ nó làm gì. */
-export function VideoToolButtons({ videoId, tools }: { videoId: number; tools: VideoToolId[] }) {
+export function VideoToolButtons({ videoId, tools, locked = false }: { videoId: number; tools: VideoToolId[]; locked?: boolean }) {
   const { run, pending, result } = useVideoTool(videoId);
-  if (!tools.length) return <p className="text-base text-muted">Video đang chạy hoặc đã đăng — chưa có công cụ nào dùng được lúc này.</p>;
+  if (!tools.length) return <p className="text-base text-muted">{locked ? "Video đang chờ viết lại — chưa có công cụ nào cho tới khi truyện viết xong." : "Video đang chạy hoặc đã đăng — chưa có công cụ nào dùng được lúc này."}</p>;
   return (
     <div className="space-y-3">
       <ul className="grid gap-2 sm:grid-cols-2">

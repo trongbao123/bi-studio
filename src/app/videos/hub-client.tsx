@@ -263,7 +263,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
 /** Công cụ đã có nút riêng trong thanh thao tác (Duyệt/Trả về/Render lại/Chấm QC lại) nên không lặp ở khối "Công cụ khác". */
 const TOOLS_IN_ACTION_BAR: readonly VideoToolId[] = ["requc", "rerender"];
 
-/** Khối "Công cụ khác" của panel: làm lại thumbnail/tiêu đề, chấm lại kịch bản, viết lại truyện, bỏ khoá; mỗi nút có xác nhận và một dòng nói rõ việc nó làm. */
+/** Khối "Công cụ khác" của panel: làm lại thumbnail/tiêu đề, chấm lại kịch bản; mỗi nút có xác nhận và một dòng nói rõ việc nó làm. */
 export function PanelTools({ videoId, tools }: { videoId: number; tools: VideoToolId[] }) {
   const { run, pending, result } = useVideoTool(videoId);
   const extra = tools.filter((tool) => !TOOLS_IN_ACTION_BAR.includes(tool));

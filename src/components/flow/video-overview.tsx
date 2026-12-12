@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Film, Grid2x2, History, Lock, OctagonExclamationPoint, TriangleExclamationPoint, Users } from "lucide-react";
+import { CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Film, Grid2x2, History, OctagonExclamationPoint, TriangleExclamationPoint, Users } from "lucide-react";
 import Link from "next/link";
 import { formatSlot, type CardId, type FlowData, type Issue } from "@/lib/flow/model";
 import type { FlowSummary } from "@/lib/flow/summary";
@@ -8,10 +8,11 @@ import { STATUS_LABEL } from "@/lib/flow/video-status";
 import { availableVideoTools, passVerdictView } from "@/lib/flow/video-tools";
 import type { StatusView } from "@/lib/settings-status";
 import { videoHubHref } from "@/lib/video-review";
-import { StepList } from "./mobile-summary";
+import { StepList } from "./step-list";
 import { Chip, type ChipTone } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
+import { RewriteHoldNotice } from "./rewrite-hold-notice";
 import { VideoToolButtons } from "./video-tools";
 
 const SCORE_MAX = 100;
@@ -84,7 +85,7 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
         <h2 className="text-xl font-bold leading-snug">{title}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <Chip tone={STATUS_TONE[video.status]}>{STATUS_TEXT[video.status]}</Chip>
-          <Link href={`/series/${data.series.id}`} className="min-w-0 truncate text-base text-muted underline-offset-4 hover:underline">{data.series.title}</Link>
+          <Link href={`/series/${data.series.id}`} className="min-w-0 truncate text-base text-muted underline-offset-4 hover:underline">{data.series.title} · Chương {chapter.number}</Link>
         </div>
         <div className="flex gap-3">
           <ScoreCard label="Điểm QC" value={scores.qc} verdict={passVerdictView(scores.qc, scores.qcPass)} />
@@ -111,12 +112,7 @@ function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary
           <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
         </Link>
       )}
-      {locked && (
-        <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-400/[.08] p-3">
-          <p className="flex items-start gap-2 text-base font-semibold"><Lock size={ICON_SIZE} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" /> Đang chờ viết lại — chưa dựng</p>
-          <p className="text-base text-muted">Truyện đang được viết lại nên video bị giữ. Xong truyện, video tự vào hàng dựng.</p>
-        </div>
-      )}
+      {locked && <RewriteHoldNotice />}
       {error && (
         <details className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-base">
           <summary className="min-h-10 cursor-pointer py-1.5 font-semibold">Lỗi gần nhất — bấm để xem chi tiết</summary>
@@ -145,10 +141,10 @@ function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary
 
 /** Phần đầu trang chi tiết video trên điện thoại: ← quay lại, ảnh bìa + điểm, việc cần làm, các bước. */
 export function VideoOverviewTop({ data, scores, summary, selected, onPick }: TopProps) {
-  const { video, chapter } = data;
+  const { video } = data;
   return (
     <div className="space-y-4 px-4 pt-3 lg:hidden">
-      <PageHeader title={`Video #${video.id} · Chương ${chapter.number}`} backHref="/videos" />
+      <PageHeader title={`Video #${video.id}`} backHref="/videos" />
       <Hero data={data} scores={scores} />
       <TodoSection data={data} summary={summary} onPick={onPick} />
       <Section title="Các bước" aside={<span className="text-base text-muted">{summary.headline}</span>}>
@@ -196,7 +192,7 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">
       <YoutubeSection data={data} />
-      <Section title="Công cụ"><VideoToolButtons videoId={video.id} tools={tools} /></Section>
+      <Section title="Công cụ"><VideoToolButtons videoId={video.id} tools={tools} locked={Boolean(video.meta?.slimRewriting)} /></Section>
       <Section title="Mở thêm">
         <ul className="divide-y divide-white/[.06]">
           {MORE_LINKS(video.id).map(({ href, label, icon: Icon }) => (

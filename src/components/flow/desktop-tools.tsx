@@ -17,13 +17,14 @@ function ScoreChip({ label, value, verdict }: { label: string; value: number | n
   return <Chip tone={verdict?.tone ?? "idle"}>{label} {Math.round(value)}/{SCORE_MAX}{verdict && ` · ${verdict.label}`}</Chip>;
 }
 
-/** Thanh trên desktop: hai điểm + menu "Công cụ" (chấm QC lại, dựng lại, thumbnail, tiêu đề). */
-export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoScores }) {
+/** Thanh trên desktop: hai điểm + menu "Công cụ" (chấm QC lại, dựng lại nếu chưa có nút Render lại, thumbnail, tiêu đề). */
+export function DesktopTools({ data, scores, rerenderButtonShown }: { data: FlowData; scores: VideoScores; rerenderButtonShown: boolean }) {
   const { video, series } = data;
-  const tools = availableVideoTools({
+  const allTools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
     slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
   });
+  const tools = allTools.filter((tool) => !(rerenderButtonShown && tool === "rerender"));
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 max-lg:hidden">
@@ -35,7 +36,7 @@ export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoSc
           <Wrench size={INLINE_ICON_SIZE} aria-hidden="true" /> Công cụ <ChevronDown size={INLINE_ICON_SIZE} className="transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
         <div className="glass-strong absolute right-0 top-full z-50 mt-2 w-[26rem] rounded-2xl p-3">
-          <VideoToolButtons videoId={video.id} tools={tools} />
+          <VideoToolButtons videoId={video.id} tools={tools} locked={Boolean(video.meta?.slimRewriting)} />
         </div>
       </details>
     </>

@@ -105,7 +105,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
         <p className="glass rounded-2xl p-5 text-base text-muted">Chưa viết. Bấm “AI viết chương” để bắt đầu.</p>
       )}
 
-      {isLifeStory(s) && (
+      {isLifeStory(s) && paragraphs.length > 0 && (
         <details className="group glass rounded-2xl">
           <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 text-lg font-bold [&::-webkit-details-marker]:hidden">
             Công cụ kịch bản

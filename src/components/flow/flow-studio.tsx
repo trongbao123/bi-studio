@@ -17,6 +17,8 @@ import { Inspector } from "./inspector";
 import { PipelineView } from "./pipeline-view";
 import { summarizeFlow } from "@/lib/flow/summary";
 import { STATE_COLOR } from "./nodes";
+import { canQuickRerender } from "@/lib/flow/video-tools";
+import { RewriteHoldNotice } from "./rewrite-hold-notice";
 import { ReviewStickyAction, VideoOverviewBottom, VideoOverviewTop, type VideoScores } from "./video-overview";
 import { DesktopTools } from "./desktop-tools";
 
@@ -246,6 +248,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
   const onClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const stale = onClient && isStale(v);
   const thumb = v.meta?.yt?.thumb ?? v.files["thumbnail.jpg"] ?? null;
+  const rerenderShown = canQuickRerender({ status: v.status, slimRewriting: Boolean(v.meta?.slimRewriting) }, stale);
   const issues: Issue[] = stale
     ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
     : baseIssues;
@@ -297,7 +300,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
       <header className={`glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5 ${overview ? "max-lg:hidden" : ""}`}>
-        <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
+        <div className={`flex min-w-0 basis-full items-center gap-3 ${overview ? "" : "sm:basis-0 sm:flex-1"}`}>
           {!embedded && <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại danh sách video" data-tip="Quay lại" className="flow-hdr-btn tip !h-12 !w-12 bg-white/[.05] max-lg:!flex max-lg:!h-12 max-lg:!w-auto max-lg:flex-row max-lg:items-center max-lg:gap-2 max-lg:px-4 max-lg:text-base max-lg:font-semibold">
             <ArrowLeft size={BACK_ICON_SIZE} /><span className="lg:hidden">Video</span>
           </WorkspaceBackLink>}
@@ -321,7 +324,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
               <span className="opacity-40">/</span>
               <span className="tabular-nums">#{v.id}</span>
             </p>
-            <h1 className="truncate text-[17px] font-bold leading-6 tracking-tight max-lg:line-clamp-2 max-lg:whitespace-normal max-lg:text-lg">
+            <h1 className="line-clamp-2 text-[17px] font-bold leading-6 tracking-tight max-lg:text-lg">
               {/* Bấm tiêu đề → về trang truyện. */}
               <Link
                 href={`/series/${data.series.id}`}
@@ -377,8 +380,8 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
             </a>
           )}
         </div>
-        {overview && <DesktopTools data={data} scores={scores} />}
-        {(v.status === "failed" || v.status === "ready" || v.status === "queued" || stale) && (
+        {overview && <DesktopTools data={data} scores={scores} rerenderButtonShown={rerenderShown} />}
+        {rerenderShown && (
           <ActionForm action={rerenderAction.bind(null, v.id)} submitLabel="↻ Render lại" variant="primary" />
         )}
       </header>
@@ -388,6 +391,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
         <span className="text-muted">{distributionStatus}</span>
         <Link className="ml-auto hover:underline" href="/studio/analytics">Thống kê phát hành →</Link>
       </nav>
+      {overview && Boolean(v.meta?.slimRewriting) && <RewriteHoldNotice className="mx-4 mt-3 max-lg:hidden" />}
       <div className="max-lg:hidden"><IssueStrip issues={issues} onPick={select} /></div>
       {overview && <VideoOverviewTop data={data} scores={scores} summary={summary} selected={selected} onPick={select} />}
 

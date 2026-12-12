@@ -37,6 +37,17 @@ function canRedoLifeAssets({ status, life }: VideoToolInput): boolean {
   return life && status !== "rendering";
 }
 
+/** Lý do không dựng lại được video đang bị khoá viết lại (`meta.slimRewriting`); dùng cho cả nút và server action. */
+export const REWRITE_HOLD_MESSAGE = "Video đang chờ viết lại — chưa dựng lại được. Chờ truyện viết xong.";
+
+const QUICK_RERENDER_STATUSES: readonly Video["status"][] = ["failed", "ready", "queued"];
+
+/** Nút "Render lại" ở thanh trên màn flow: video lỗi/sẵn sàng/chờ dựng, hoặc đang dựng nhưng treo; video đang khoá viết lại thì chỉ đọc. */
+export function canQuickRerender({ status, slimRewriting }: Pick<VideoToolInput, "status" | "slimRewriting">, stale: boolean): boolean {
+  if (slimRewriting) return false;
+  return QUICK_RERENDER_STATUSES.includes(status) || stale;
+}
+
 /** Công cụ hợp lệ với trạng thái hiện tại của video, theo thứ tự hiện nút. Video đang bị khoá viết lại (`slimRewriting`) không có công cụ nào. */
 export function availableVideoTools(video: VideoToolInput): VideoToolId[] {
   if (video.slimRewriting) return [];

@@ -8,6 +8,7 @@ import { reviewScores } from "@/lib/home-queries";
 import { videoPanel } from "@/lib/studio";
 import { videoTitle } from "@/components/studio-cards";
 import { canOwnerApprove, describeQcHold } from "@/lib/video-review";
+import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
 import { PanelActions, PanelTools } from "./hub-client";
 import { QcJumpButton } from "./panel-sheet";
 import { PanelShorts } from "./panel-shorts";
@@ -17,7 +18,6 @@ import { STAGE, formatDuration } from "./video-row";
 
 const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
 const PERCENT_SCALE = 100;
-const RERENDERABLE = new Set(["failed", "ready", "held", "awaiting_approval", "queued"]);
 
 /** Panel phải của trang Video: xem bản xuất + thông tin + đúng các thao tác hợp lệ với trạng thái hiện tại. */
 export async function VideoPanel({ id }: { id: number }) {
@@ -62,6 +62,8 @@ export async function VideoPanel({ id }: { id: number }) {
           {video.live && <p className="text-xs text-cyan-300">{video.live}</p>}
         </header>
 
+        {slimRewriting && <RewriteHoldNotice />}
+
         {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
 
         {error && !(hold && classifyVideoError(error).id === "qc-review") && <ErrorNotice message={error} />}
@@ -76,7 +78,7 @@ export async function VideoPanel({ id }: { id: number }) {
           videoId={video.id}
           assetId={longAssetId}
           canApprove={canApprove}
-          canRerender={RERENDERABLE.has(video.status) && !published && video.uploadStatus !== "uploading"}
+          canRerender={tools.includes("rerender")}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
           canRequc={tools.includes("requc")}
         />

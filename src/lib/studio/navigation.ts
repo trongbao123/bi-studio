@@ -17,8 +17,7 @@ export function studioHref({ path, view, kind, hash }: StudioDestination): strin
  * "Nâng cao" — các trang chuyên sâu của đoàn phim AI vẫn còn nguyên, chỉ không chiếm chỗ ở cấp 1.
  */
 /**
- * Một nhóm trên menu: mục menu trỏ về tab đầu, các trang cùng nhóm hiện thành thanh tab ở đầu trang
- * (`SectionTabs`). Video là chỗ DUY NHẤT quản lý video (tab theo trạng thái) — không còn trang danh sách trùng.
+ * Một nhóm trên menu: mục menu trỏ về tab đầu, các trang cùng nhóm là các tab của nhóm. Video là chỗ DUY NHẤT quản lý video (tab theo trạng thái) — không còn trang danh sách trùng.
  */
 export type StudioSection = StudioDestination & { tabs: StudioDestination[]; also?: string[] };
 

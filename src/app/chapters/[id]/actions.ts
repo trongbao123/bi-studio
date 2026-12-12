@@ -17,9 +17,10 @@ const NOT_LIFE_MESSAGE = "Công cụ này chỉ dành cho truyện chuyện đ�
 const NO_GITHUB_MESSAGE = "Chưa cấu hình GitHub (GH_TOKEN/GH_REPO) — không gọi được Actions.";
 
 async function assertLifeChapter(chapterId: number): Promise<void> {
-  const [row] = await db().select({ genre: series.genre }).from(chapters).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(chapters.id, chapterId));
+  const [row] = await db().select({ genre: series.genre, content: chapters.content }).from(chapters).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(chapters.id, chapterId));
   if (!row) throw new Error("Không tìm thấy chương.");
   if (!isLifeStory(row)) throw new Error(NOT_LIFE_MESSAGE);
+  if (!row.content.trim()) throw new Error("Chương chưa có nội dung — viết chương trước rồi mới dùng công cụ kịch bản.");
 }
 
 async function sendCommand(request: ChapterToolRequest): Promise<void> {
