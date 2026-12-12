@@ -82,16 +82,16 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     });
     return { ai: { generateText, generateJson: vi.fn(), lastModel: "writer-model" } as unknown as Ai, generateText };
   }
-  it("72 → 84: rewrites only act 2 using Writer and grades the assembled script", async () => {
+  it("72 → 96: rewrites only act 2 using Writer and grades the assembled script", async () => {
     const { ai, generateText } = writer(["Hồi hai mới."]);
-    const critique = doctor([72, 84]);
+    const critique = doctor([72, 96]);
     const { outcome, jobs } = lifeRun(ai, critique);
     const result = await outcome;
     expect(result).toEqual({ text: "Đoạn 0 kể chuyện.\n\nHồi hai mới.\n\nĐoạn 2 kể chuyện.", gate: null, warning: null });
     expect(critique.mock.calls[1][1].text).toBe(result.text);
     expect(generateText).toHaveBeenCalledTimes(1);
     expect(generateText.mock.calls[0][0]).toMatchObject({ role: "writer", routes: [{ provider: "codex-cli", model: "writer" }], prompt: expect.stringContaining("thiếu đối đầu") });
-    expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 84, output: expect.objectContaining({ scoreHistory: [72, 84] }) }));
+    expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 96, output: expect.objectContaining({ scoreHistory: [72, 96] }) }));
   });
   it("72 → 75 → 76: exactly two rewrites then holds the best graded draft for owner review", async () => {
     const { ai, generateText } = writer(["Bản 75.", "Bản 76."]);
@@ -131,7 +131,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
   });
   it("a passing script is kept unchanged without an ungraded edit", async () => {
     const { ai, generateText } = writer([]);
-    expect((await lifeRun(ai, doctor([85])).outcome).text).toBe(SCRIPT);
+    expect((await lifeRun(ai, doctor([96])).outcome).text).toBe(SCRIPT);
     expect(generateText).not.toHaveBeenCalled();
   });
   it("invalid original paragraph bounds hold the graded draft without calling Writer", async () => {
@@ -180,11 +180,11 @@ describe("cấu hình vòng chấm theo thể loại", () => {
     expect(settings.critique).toBeUndefined();
   });
 
-  it("chuyện đời: Script Doctor ngưỡng 80, 3 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
+  it("chuyện đời: Script Doctor ngưỡng 95, 3 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
     const generateJson = vi.fn(async () => ({ breakdown: { plot: 20, escalation: 20, causality: 15, agency: 15, originality: 10, retention: 10, climax: 10 }, findings: [], disqualifiers: [], bibleConflicts: [], issues: [] }));
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const settings = lifeDoctorSettings(null);
-    expect(settings).toMatchObject({ passScore: 80, blockScore: 80, rounds: 3, reviewer: DOCTOR_REVIEWER });
+    expect(settings).toMatchObject({ passScore: 95, blockScore: 95, rounds: 3, reviewer: DOCTOR_REVIEWER });
     await settings.critique!(ai, { text: SCRIPT, routes: [] });
     expect((generateJson.mock.calls[0] as unknown as [{ prompt: string }])[0].prompt).not.toContain("HỒ SƠ TRUYỆN");
     const bible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-X"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: "k" };

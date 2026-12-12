@@ -136,7 +136,7 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
   });
 
   it("Doctor passes without editing an already graded draft", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(80));
+    generateJson.mockResolvedValueOnce(doctorVerdict(95));
     const { recorder } = fakeRecorder();
     const { writeChapterStep } = await import("./service");
     const result = await writeChapterStep(10, "finish", recorder);
@@ -146,8 +146,8 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     expect(generateJson).toHaveBeenCalledTimes(1);
   });
 
-  it("72 → 84: Writer rewrites the weakest act and Doctor reads the complete revised script", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(84));
+  it("72 → 96: Writer rewrites the weakest act and Doctor reads the complete revised script", async () => {
+    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(96));
     generateText.mockResolvedValueOnce("Hồi hai đã sửa.").mockResolvedValueOnce("tóm tắt mới");
     const { writeChapterStep } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
@@ -171,12 +171,12 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
   });
 
   it("summary quota preserves the best graded draft and verdict", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(84));
-    generateText.mockResolvedValueOnce("Bản 84.").mockRejectedValueOnce(new QuotaExhaustedError("summary quota"));
+    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(doctorVerdict(96));
+    generateText.mockResolvedValueOnce("Bản 96.").mockRejectedValueOnce(new QuotaExhaustedError("summary quota"));
     const { writeChapterStep } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
     expect(result.openingGate).toBeNull();
-    expect(state.chapter.content).toContain("Bản 84.");
+    expect(state.chapter.content).toContain("Bản 96.");
     expect(state.chapter.status).toBe("draft");
     expect(state.chapter.summary).toBe("");
   });
