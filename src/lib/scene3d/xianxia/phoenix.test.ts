@@ -229,7 +229,11 @@ describe("createPhoenix — hỗn hợp đường và cấp phát", () => {
     const phoenix = createPhoenix({ path: PATH_A });
     phoenix.update(10);
     phoenix.setPath(PATH_B, 5);
-    phoenix.update(10.1);
+    for (const next of [PATH_C, PATH_D]) {
+      phoenix.update(10.1);
+      phoenix.setPath(next, 5);
+    }
+    for (let frame = 0; frame < 30; frame++) phoenix.update(10.2 + frame * FRAME_SEC);
     const originalPush = Array.prototype.push;
     let calls = 0;
     Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
@@ -237,7 +241,7 @@ describe("createPhoenix — hỗn hợp đường và cấp phát", () => {
       return originalPush.apply(this, items);
     };
     try {
-      for (let frame = 0; frame < 100; frame++) phoenix.update(10.2 + frame * FRAME_SEC);
+      for (let frame = 0; frame < 100; frame++) phoenix.update(11 + frame * FRAME_SEC);
     } finally {
       Array.prototype.push = originalPush;
     }

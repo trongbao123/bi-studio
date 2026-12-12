@@ -150,6 +150,7 @@ export function makeBodyGeometry(): BufferGeometry {
   return mergeTubes([body, head, beak, ...CREST_CURVES.map(crestGeometry)]);
 }
 
+export const MIN_TRAIL_POINTS = 2;
 const VERTICES_PER_POINT = 2;
 const INDICES_PER_SEGMENT = 6;
 
@@ -158,6 +159,7 @@ const INDICES_PER_SEGMENT = 6;
  * `position`/`aTangent` ghi lại mỗi khung, số đoạn vẽ chỉnh bằng `drawRange`.
  */
 export function makeTrailGeometry(capacity: number): BufferGeometry {
+  if (!Number.isInteger(capacity) || capacity < MIN_TRAIL_POINTS) throw new Error(`makeTrailGeometry: capacity cần là số nguyên >= ${MIN_TRAIL_POINTS}, nhận ${capacity}`);
   const vertices = VERTICES_PER_POINT * capacity;
   const sides = new Float32Array(vertices);
   const indexOfPoint = new Float32Array(vertices);
