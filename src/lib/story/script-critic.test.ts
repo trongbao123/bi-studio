@@ -207,11 +207,11 @@ describe("cấu hình vòng chấm theo thể loại", () => {
     expect(settings.critique).toBeUndefined();
   });
 
-  it("chuyện đời: Script Doctor ngưỡng 95, 3 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
+  it("chuyện đời: Script Doctor ngưỡng 95, 4 lượt chấm; người chấm tiêm vào mang theo hồ sơ khi có, bỏ khi không", async () => {
     const generateJson = vi.fn(async () => ({ breakdown: { plot: 20, escalation: 20, causality: 15, agency: 15, originality: 10, retention: 10, climax: 10 }, findings: [], disqualifiers: [], bibleConflicts: [], issues: [] }));
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const settings = lifeDoctorSettings(null);
-    expect(settings).toMatchObject({ passScore: 95, blockScore: 95, rounds: 3, reviewer: DOCTOR_REVIEWER });
+    expect(settings).toMatchObject({ passScore: 95, blockScore: 95, rounds: 4, reviewer: DOCTOR_REVIEWER });
     await settings.critique!(ai, { text: SCRIPT, routes: [] });
     expect((generateJson.mock.calls[0] as unknown as [{ prompt: string }])[0].prompt).not.toContain("HỒ SƠ TRUYỆN");
     const bible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-X"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: "k" };
