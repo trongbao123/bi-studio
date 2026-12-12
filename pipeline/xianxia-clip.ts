@@ -80,6 +80,12 @@ export async function routeResponse(pathname: string, deps: RouteDeps): Promise<
 /** `station` (tuỳ chọn): trạm camera của cõi (một `RealmId`) thay cho trạm mặc định của cảnh. */
 export type ShotOptions = { outDir: string; gpu: boolean; station?: RealmId; log: (text: string) => void };
 
+/** Tên file ảnh chụp: `<cảnh>[@<trạm>]-t<giây>.jpg`; có trạm thì gắn vào tên để các góc không đè nhau. */
+export function shotFileName(parts: { scene: string; atSec: number; station?: string }): string {
+  const station = parts.station ? `@${parts.station}` : "";
+  return `${parts.scene}${station}-t${parts.atSec}.jpg`;
+}
+
 /** Chụp đúng một khung ở `cfg.atSec` ra `<outDir>/<scene>-t<giây>.jpg`; đòi GPU mà ra bộ vẽ phần mềm thì ném lỗi. */
 export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promise<{ file: string; renderer: string }> {
   const script = await bundleBrowserEntry(ENTRY);
@@ -106,7 +112,7 @@ export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promis
     opts.log(`Vẽ ${timing.render.toFixed(0)} ms, mã hoá ${timing.encode.toFixed(0)} ms`);
     if (!jpeg) throw new Error("Trang không đẩy khung nào ra");
     await mkdir(opts.outDir, { recursive: true });
-    const file = path.join(opts.outDir, `${cfg.scene}-t${cfg.atSec}.jpg`);
+    const file = path.join(opts.outDir, shotFileName({ scene: cfg.scene, atSec: cfg.atSec, station: opts.station }));
     await writeFile(file, jpeg);
     return { file, renderer: info.renderer };
   } finally {

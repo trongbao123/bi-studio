@@ -49,6 +49,8 @@ const WATER_RENDER_ORDER = 1;
 const SKY_RENDER_ORDER = -10;
 const MOON_RENDER_ORDER = -9;
 const FOG = { color: "#2a2466", density: 0.0022 };
+const MOON_LIGHT_AIM_HEIGHT = 20;
+const MOON_LIGHT_DISTANCE = 100;
 const MOON_LIGHT = { color: "#9db4ff", intensity: 1.0 };
 const HEMISPHERE = { sky: "#5560c8", ground: "#1d1236", intensity: 0.55 };
 const AMBIENT = { color: "#2b2a66", intensity: 0.35 };
@@ -121,8 +123,9 @@ function makeWater(moon: IUniform<Vector3>, time: IUniform<number>): WaterRig {
 
 function addLights(scene: Scene, direction: Vector3): void {
   const moonLight = new DirectionalLight(MOON_LIGHT.color, MOON_LIGHT.intensity);
-  moonLight.position.copy(direction).multiplyScalar(-1).setY(0.6).multiplyScalar(-100);
-  scene.add(moonLight, new HemisphereLight(HEMISPHERE.sky, HEMISPHERE.ground, HEMISPHERE.intensity), new AmbientLight(AMBIENT.color, AMBIENT.intensity));
+  moonLight.target.position.set(PAGODA_ORIGIN[0], MOON_LIGHT_AIM_HEIGHT, PAGODA_ORIGIN[2]);
+  moonLight.position.copy(moonLight.target.position).addScaledVector(direction, MOON_LIGHT_DISTANCE);
+  scene.add(moonLight, moonLight.target, new HemisphereLight(HEMISPHERE.sky, HEMISPHERE.ground, HEMISPHERE.intensity), new AmbientLight(AMBIENT.color, AMBIENT.intensity));
   for (const lamp of WARM_LIGHTS) {
     const light = new PointLight(WARM_LIGHT.color, lamp.intensity, WARM_LIGHT.distance, 2);
     light.position.set(PAGODA_ORIGIN[0], lamp.height, PAGODA_ORIGIN[2] + WARM_LIGHT.forward);
@@ -139,10 +142,15 @@ function materialsOf(material: Material | Material[] | undefined): Material[] {
   return Array.isArray(material) ? material : [material];
 }
 
-/** Giải phóng mọi geometry, material và texture trong cây, mỗi đối tượng đúng một lần (kể cả khi bản lật dùng chung geometry). */
-function disposeTree(root: Object3D): void {
+/** Giải phóng mọi geometry, material và texture trong các cây `roots`, mỗi đối tượng đúng một lần (kể cả khi bản lật dùng chung geometry). */
+function disposeTrees(roots: readonly Object3D[]): void {
   const disposables = new Set<{ dispose(): void }>();
-  root.traverse((node) => {
+  roots.forEach((root) => root.traverse(collectDisposables(disposables)));
+  disposables.forEach((item) => item.dispose());
+}
+
+function collectDisposables(disposables: Set<{ dispose(): void }>): (node: Object3D) => void {
+  return (node) => {
     const holder = node as { geometry?: BufferGeometry; material?: Material | Material[] };
     if (holder.geometry) disposables.add(holder.geometry);
     for (const material of materialsOf(holder.material)) {
@@ -152,8 +160,7 @@ function disposeTree(root: Object3D): void {
       }
     }
     if ((node as InstancedMesh).isInstancedMesh) disposables.add(node as InstancedMesh);
-  });
-  disposables.forEach((item) => item.dispose());
+  };
 }
 
 function makeMountains(): Mesh[] {
@@ -192,7 +199,9 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
   mirrorRoot.scale.y = -1;
   mirrorRoot.add(createMirror(pagoda, time), createMirror(island, time, ["rock"]), lanternGlow.clone());
 
-  scene.add(makeSky(moonUniform), makeMoon(direction), ...makeMountains(), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow);
+  ambientGlow.name = "ambient-glow";
+  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), ...makeMountains(), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
+  scene.add(...owned);
   addLights(scene, direction);
 
   return {
@@ -208,7 +217,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
       water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.actorDetail * (1 - WATER_DETAIL_FLOOR));
     },
     dispose() {
-      disposeTree(scene);
+      disposeTrees(owned);
     },
   };
 }

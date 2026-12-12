@@ -4,7 +4,7 @@ import { ACESFilmicToneMapping, WebGLRenderer, type Object3D } from "three";
 import type { FrameTiming } from "@/lib/scene3d/frame-contract";
 import { frameTimeSec, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { DRAGON_MODEL_URL, loadDragonModel, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
-import type { RealmId } from "@/lib/scene3d/xianxia/realm";
+import { resolveImplementedRealm, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createPostChain, postChainPlan, type PostChain } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createRealmShot } from "@/lib/scene3d/xianxia/realms/realm-shot";
@@ -56,6 +56,16 @@ async function tryLoadDragonModel(): Promise<LoadedDragon> {
   }
 }
 
+/** Sân khấu rồng trần cho `stage`; còn lại dựng cõi Tiên cảnh (cõi chưa làm dùng tạm Tiên cảnh, có cảnh báo trong log trang). */
+function buildStage(options: XianxiaInitOptions, aspect: number, dragonModel?: Object3D): ActorStage {
+  if (options.scene === "stage") {
+    if (options.station) throw new Error(`Cảnh stage không có trạm camera (nhận "${options.station}")`);
+    return createActorStage({ seed: STAGE_SEED, aspect, dragonModel });
+  }
+  if (resolveImplementedRealm(options.scene) !== options.scene) console.warn(`Cõi ${options.scene} chưa dựng, dùng cõi Tiên cảnh`);
+  return createRealmShot({ realmId: options.station ?? options.scene, seed: STAGE_SEED, aspect, dragonModel });
+}
+
 async function initXianxia(options: XianxiaInitOptions) {
   const { width, height, supersample } = options;
   const canvas = document.createElement("canvas");
@@ -64,8 +74,7 @@ async function initXianxia(options: XianxiaInitOptions) {
   renderer.setSize(width * supersample, height * supersample, false);
   renderer.toneMapping = ACESFilmicToneMapping;
   const dragon = await tryLoadDragonModel();
-  const aspect = width / height;
-  const stage = options.scene === "stage" ? createActorStage({ seed: STAGE_SEED, aspect, dragonModel: dragon.model }) : createRealmShot({ realmId: options.station ?? options.scene, seed: STAGE_SEED, aspect, dragonModel: dragon.model });
+  const stage = buildStage(options, width / height, dragon.model);
   const chain = createPostChain(renderer, postChainPlan(FILM_QUALITY, supersample), { width: width * supersample, height: height * supersample });
   const frameCanvas = Object.assign(document.createElement("canvas"), { width, height });
   const copy = frameCanvas.getContext("2d")!;

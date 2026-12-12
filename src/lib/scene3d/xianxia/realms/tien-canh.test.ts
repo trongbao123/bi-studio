@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, MeshBasicMaterial, PerspectiveCamera, Vector3, type DirectionalLight, type InstancedMesh, type BufferGeometry, type Material, type Mesh, type ShaderMaterial, type Texture } from "three";
+import { Box3, BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3, type DirectionalLight, type InstancedMesh, type BufferGeometry, type Material, type ShaderMaterial, type Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm, TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh";
