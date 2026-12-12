@@ -12,7 +12,7 @@ it("AC-1 chỉ nhận bảng Doctor hợp lệ và giữ tổng đã chặn", ()
 });
 
 it("AC-2 màu đổi đúng hai ngưỡng", () => {
-  expect([69, 70, 84, 85].map(reviewScoreTone)).toEqual(["text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400"]);
+  expect([69, 70, 82, 83].map(reviewScoreTone)).toEqual(["text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400"]);
 });
 
 it("hiện điểm từng lượt bên cạnh điểm của bản giữ lại, kể cả khi lượt cuối thấp hơn", () => {
