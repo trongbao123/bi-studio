@@ -40,7 +40,7 @@ vi.mock("node:child_process", async (load) => {
     },
   };
 });
-vi.mock("./music-cpu", () => ({ runMusicOnCpu: mocks.runMusicOnCpu }));
+vi.mock("./music-cpu", async (importOriginal) => ({ ...await importOriginal<typeof import("./music-cpu")>(), runMusicOnCpu: mocks.runMusicOnCpu }));
 vi.mock("./kaggle", async (load) => ({
   ...(await load<typeof import("./kaggle")>()),
   createDataset: mocks.createDataset,
@@ -242,6 +242,17 @@ describe("warmMusicLibrary — điều kiện chạy (AC-1; case 7)", () => {
     await warmMusicLibrary();
     expect(mocks.runMusicOnCpu).toHaveBeenCalledOnce();
     expect(mocks.recordMusicGeneration).toHaveBeenCalledWith(expect.objectContaining({ engines: [], libraryFallback: true }));
+  });
+
+  it("MUSIC_ENGINE=cpu → bỏ Kaggle hẳn (không đo quota, không đẩy kernel), sinh thẳng bằng CPU, bài dài 90 giây", async () => {
+    vi.stubEnv("MUSIC_ENGINE", "cpu");
+    await warmMusicLibrary();
+    expect(mocks.gpuQuota).not.toHaveBeenCalled();
+    expect(mocks.pushKernel).not.toHaveBeenCalled();
+    expect(mocks.runMusicOnCpu).toHaveBeenCalledOnce();
+    const { jobs: cpuJobs } = mocks.runMusicOnCpu.mock.calls[0][0] as { jobs: { seconds: number }[] };
+    expect(cpuJobs.length).toBeGreaterThan(0);
+    for (const job of cpuJobs) expect(job.seconds).toBe(90);
   });
 
   it("kernel lỗi → không ghi bài pending nào", async () => {
