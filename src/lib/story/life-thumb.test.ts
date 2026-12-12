@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbRequest, LIFE_THUMB_TEXT_RULE, lifeThumbTextProblems, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
+  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_LAYOUT, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbRequest, LIFE_THUMB_TEXT_RULE, lifeThumbTextProblems, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
 } from "./life-thumb";
 import { THUMB_IDS } from "../../../pipeline/thumb-plan";
 
@@ -121,5 +121,14 @@ describe("prompt lifethumbs", () => {
   it("khung hình C là hai nhân vật chính, A là biến cố chính", () => {
     expect(LIFE_THUMB_STYLE.c).toMatch(/TWO main characters/);
     expect(LIFE_THUMB_STYLE.a).toMatch(/turning-point/);
+  });
+});
+
+describe("bố cục thumbnail chuyện đời", () => {
+  it("chữ luôn nằm bên phải, mặt người bên trái (chủ kênh chốt 12/12/2026)", () => {
+    for (const id of THUMB_IDS) {
+      expect(LIFE_THUMB_LAYOUT[id]).toBe("right");
+      expect(LIFE_THUMB_STYLE[id]).toMatch(/LEFT/);
+    }
   });
 });
