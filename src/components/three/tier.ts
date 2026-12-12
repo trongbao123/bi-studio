@@ -1,7 +1,7 @@
 import type { RouteScene } from "./route-scene";
 
-/** Mức chất lượng của thiết bị: hero (đầy đủ) > ambient (nền nhẹ) > poster (CSS tĩnh, không WebGL). */
-export type Tier = "hero" | "ambient" | "poster";
+/** Mức chất lượng của thiết bị: cinematic (hậu kỳ đầy đủ) > hero > ambient (nền nhẹ) > poster (CSS tĩnh, không WebGL). */
+export type Tier = "cinematic" | "hero" | "ambient" | "poster";
 
 /** Tín hiệu thiết bị đã đọc sẵn — tách khỏi `window` để `pickProfile` thuần và test được. */
 export interface DeviceSignals {
@@ -22,16 +22,36 @@ export interface QualityProfile {
   dprCap: number;
   /** Trần khung hình/giây (>= 60 = theo tần số quét). */
   fps: number;
+  /** Bật chuỗi hậu kỳ (bloom, grade...). */
+  postFx: boolean;
+  /** Mật độ chi tiết 1 | 0.6 | 0.35: hạt + độ phân giải bloom; ở 0.35 giảm cả đốt rồng/chi tiết phụ. DPR không đổi theo detail. */
+  detail: number;
 }
 
 const MIN_MEMORY_GB = 2;
 const MOBILE_WIDTH = 768;
 const LOW_CORES = 4;
 
-const POSTER: QualityProfile = { tier: "poster", dprCap: 1, fps: 0 };
-const HERO: QualityProfile = { tier: "hero", dprCap: 1.5, fps: 60 };
-const AMBIENT: QualityProfile = { tier: "ambient", dprCap: 1, fps: 30 };
-const AMBIENT_LOW_END: QualityProfile = { tier: "ambient", dprCap: 1, fps: 24 };
+const FULL_DETAIL = 1;
+const MEDIUM_DETAIL = 0.6;
+const LOW_DETAIL = 0.35;
+
+const POSTER: QualityProfile = { tier: "poster", dprCap: 1, fps: 0, postFx: false, detail: FULL_DETAIL };
+const CINEMATIC: QualityProfile = { tier: "cinematic", dprCap: 2, fps: 60, postFx: true, detail: FULL_DETAIL };
+const CINEMATIC_MEDIUM: QualityProfile = { ...CINEMATIC, detail: MEDIUM_DETAIL };
+const CINEMATIC_LOW: QualityProfile = { ...CINEMATIC, detail: LOW_DETAIL };
+const HERO: QualityProfile = { tier: "hero", dprCap: 1.5, fps: 60, postFx: false, detail: FULL_DETAIL };
+const AMBIENT: QualityProfile = { tier: "ambient", dprCap: 1, fps: 30, postFx: false, detail: FULL_DETAIL };
+const AMBIENT_LOW_END: QualityProfile = { ...AMBIENT, fps: 24 };
+
+/** Bậc hạ kế tiếp của từng tier; hạ trong cinematic đi qua detail trước khi bỏ hậu kỳ. */
+function nextLowerProfile(p: QualityProfile): QualityProfile {
+  if (p.tier === "cinematic" && p.detail > MEDIUM_DETAIL) return CINEMATIC_MEDIUM;
+  if (p.tier === "cinematic" && p.detail > LOW_DETAIL) return CINEMATIC_LOW;
+  if (p.tier === "cinematic") return HERO;
+  if (p.tier === "hero") return AMBIENT;
+  return POSTER;
+}
 
 function mustUsePoster(s: DeviceSignals): boolean {
   if (s.ambientOff || s.reducedMotion || !s.webgl2 || s.saveData) return true;
@@ -46,13 +66,12 @@ function isLowEnd(s: DeviceSignals): boolean {
 /** Chọn profile ban đầu. `poster` nghĩa là KHÔNG tải chunk three. */
 export function pickProfile(s: DeviceSignals): QualityProfile {
   if (mustUsePoster(s)) return POSTER;
-  return isLowEnd(s) ? AMBIENT_LOW_END : HERO;
+  return isLowEnd(s) ? AMBIENT_LOW_END : CINEMATIC;
 }
 
-/** Hạ một bậc khi governor thấy frame chậm: hero → ambient → poster. */
+/** Hạ một bậc khi governor thấy frame chậm: cinematic (detail 1 → 0.6 → 0.35) → hero → ambient → poster. */
 export function downgradeProfile(p: QualityProfile): QualityProfile {
-  if (p.tier === "hero") return AMBIENT;
-  return POSTER;
+  return nextLowerProfile(p);
 }
 
 export type ResolvedScene = RouteScene | "poster";
