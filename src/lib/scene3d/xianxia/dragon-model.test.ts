@@ -64,7 +64,8 @@ describe("createModelDragon", () => {
   it("giữ nguyên texture và màu gốc của mô hình, không có núm đổi màu", () => {
     const { dragon, map, material } = create();
     const used = bodyMesh(dragon.object).material as MeshBasicMaterial;
-    expect(used.map).toBe(map);
+    expect(used.map).not.toBe(map);
+    expect(used.map?.source).toBe(map.source);
     expect(used.color.getHex()).toBe(material.color.getHex());
     const uniformNames = Object.keys(used.userData.bendUniforms as Record<string, unknown>);
     expect(uniformNames.filter((name) => /color|tint|palette/i.test(name))).toEqual([]);
@@ -114,9 +115,12 @@ describe("createModelDragon", () => {
     const mesh = bodyMesh(dragon.object);
     const material = mesh.material as MeshBasicMaterial;
     const bendTexture = (material.userData.bendUniforms as { uSpine: { value: Texture } }).uSpine.value;
-    const spies = [mesh.geometry, material, map, bendTexture].map((item) => vi.spyOn(item, "dispose"));
+    const ownMap = material.map as Texture;
+    const spies = [mesh.geometry, material, ownMap, bendTexture].map((item) => vi.spyOn(item, "dispose"));
+    const sourceSpy = vi.spyOn(map, "dispose");
     dragon.dispose();
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+    expect(sourceSpy).not.toHaveBeenCalled();
   });
 
   it("update không cấp phát: bảng xương sống giữ nguyên bộ đệm và không dựng lại pha quỹ đạo", () => {
@@ -128,6 +132,18 @@ describe("createModelDragon", () => {
     expect(tableOf(dragon.object).data).toBe(buffer);
     expect(vi.mocked(createRandom).mock.calls.length).toBe(calls);
     dragon.dispose();
+  });
+
+  it("không đổi texture của mô hình gốc (anisotropy giữ nguyên)", () => {
+    const { dragon, map } = create();
+    expect(map.anisotropy).toBe(1);
+    dragon.dispose();
+  });
+
+  it("mesh thiếu pháp tuyến thì ném lỗi nêu rõ normal", () => {
+    const { model } = fakeModel();
+    (model.children[0] as Mesh).geometry.deleteAttribute("normal");
+    expect(() => createModelDragon({ model, path: PATH_A })).toThrow(/normal/i);
   });
 
   it("mô hình không có mesh thì ném lỗi rõ ràng", () => {

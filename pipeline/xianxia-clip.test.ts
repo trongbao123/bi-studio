@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseXianxiaShotArg } from "./xianxia-clip";
+import { describeDragonSource, formatPageConsole, parseXianxiaShotArg, routeResponse } from "./xianxia-clip";
 import { bundleBrowserEntry } from "./three-browser";
 
 const BUNDLE_TIMEOUT_MS = 60_000;
@@ -29,4 +29,34 @@ describe("gói trình duyệt xianxia", () => {
     expect(bundle.length).toBeGreaterThan(MIN_BUNDLE_BYTES);
     expect(bundle).toContain("initXianxia");
   }, BUNDLE_TIMEOUT_MS);
+});
+
+describe("nguồn rồng và console trang", () => {
+  it("rồng mô hình: log ngắn; rồng thủ tục: nêu rõ dự phòng kèm lý do", () => {
+    expect(describeDragonSource({ kind: "model" })).toMatch(/mô hình/);
+    const fallback = describeDragonSource({ kind: "procedural", reason: "404 Not Found" });
+    expect(fallback).toMatch(/dự phòng/);
+    expect(fallback).toContain("404 Not Found");
+  });
+
+  it("chỉ chuyển tiếp console error/warn của trang", () => {
+    expect(formatPageConsole("error", "boom")).toBe("[trang:error] boom");
+    expect(formatPageConsole("warning", "hmm")).toBe("[trang:warn] hmm");
+    expect(formatPageConsole("log", "noise")).toBeNull();
+  });
+});
+
+describe("route phục vụ trang chụp", () => {
+  const deps = { script: "S", html: "H", readAsset: async (name: string) => Buffer.from(name) };
+
+  it("trả GLB từ đĩa, bundle và html theo đường dẫn", async () => {
+    expect((await routeResponse("/models/dragon-khyoocumber.glb", deps)).status).toBe(200);
+    expect((await routeResponse("/bundle.js", deps)).body).toBe("S");
+    expect((await routeResponse("/index.html", deps)).body).toBe("H");
+  });
+
+  it("đọc GLB lỗi thì trả 404 thay vì treo", async () => {
+    const failing = { ...deps, readAsset: async () => Promise.reject(new Error("ENOENT")) };
+    expect((await routeResponse("/models/dragon-khyoocumber.glb", failing)).status).toBe(404);
+  });
 });
