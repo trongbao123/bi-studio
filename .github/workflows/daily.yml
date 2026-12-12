@@ -150,6 +150,7 @@ jobs:
           RENDER_FALLBACK: ${{ vars.RENDER_FALLBACK }}
           # Ngân sách dựng video dài chuyện đời (phút) — trống/rác → mặc định 230 (đã gác chắn ở life-budget.ts).
           LIFE_RENDER_BUDGET_MINUTES: ${{ vars.LIFE_RENDER_BUDGET_MINUTES }}
+          LIFE_OUTLINE_DOCTOR_ROUNDS: ${{ vars.LIFE_OUTLINE_DOCTOR_ROUNDS }}
           # Trần job render.yml chạy cùng lúc — trống/rác → 3; 0 = tắt dispatch, dựng cả trong job daily (rollback).
           RENDER_PER_CHANNEL: ${{ vars.RENDER_PER_CHANNEL }}
           RENDER_MAX_JOBS: ${{ vars.RENDER_MAX_JOBS }}

@@ -69,7 +69,7 @@ export async function critiqueLifeOutline(ai: Ai, { bible, story, routes }: Crit
     temperature: OUTLINE_DOCTOR_TEMPERATURE,
     tier: "quality",
     task: "story",
-    role: "critic",
+    role: "outline-doctor",
     routes,
     maxOutputTokens: OUTLINE_DOCTOR_MAX_OUTPUT_TOKENS,
   });
