@@ -1,11 +1,12 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Hourglass } from "lucide-react";
 import { Suspense } from "react";
 import { saveChapterAction, setApprovedAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { ChapterToolForm } from "@/components/chapter-tool-form";
 import { CopyButton } from "@/components/copy-button";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusChip } from "@/components/settings-group";
@@ -14,10 +15,13 @@ import { isHistoryStory } from "@/lib/story/history";
 import { WriteButton } from "@/components/write-button";
 import { manualPromptOf, previousChapters } from "@/lib/story/service";
 import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, series } from "@/db/schema";
 import { doctorVerdict, loadChapterDoctor, shortAxisLabel, type ChapterDoctor } from "@/lib/chapter-doctor";
 import { parseId } from "@/lib/params";
+import { isLifeStory } from "@/lib/story/life";
+import { chapterMainVideo } from "@/lib/story/series-view";
 import { reviewScoreTone } from "@/lib/studio/script-review";
+import { architectDryAction, releaseRewriteHoldAction, rescoreChapterAction, rewriteChapterAction } from "./actions";
 
 export const maxDuration = 300;
 
@@ -41,24 +45,25 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
   if (!c) notFound();
   const approved = c.status === "approved";
   // Một vòng song song: truyện, chương kề, video, và (chương chưa duyệt) các chương trước cho prompt thủ công.
-  const [[s], neighbours, [video], previous, doctor] = await Promise.all([
+  const [[s], neighbours, video, previous, doctor] = await Promise.all([
     db().select().from(series).where(eq(series.id, c.seriesId)),
     db()
       .select({ id: chapters.id, number: chapters.number })
       .from(chapters)
       .where(and(eq(chapters.seriesId, c.seriesId), inArray(chapters.number, [c.number - 1, c.number + 1]))),
-    db().select({ id: videos.id }).from(videos).where(and(eq(videos.chapterId, c.id), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`)).orderBy(desc(videos.id)).limit(1),
+    chapterMainVideo(c.id),
     approved ? [] : previousChapters(c),
     loadChapterDoctor(c.id),
   ]);
   const prev = neighbours.find((n) => n.number === c.number - 1);
   const next = neighbours.find((n) => n.number === c.number + 1);
+  const actionsUrl = process.env.GH_REPO ? `https://github.com/${process.env.GH_REPO}/actions/workflows/render.yml` : null;
   const prompt = approved ? null : manualPromptOf(s, previous, c);
   const words = c.content.trim() ? c.content.trim().split(/\s+/).length : 0;
   const paragraphs = c.content.split(/\n+/).filter((line) => line.trim());
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-5 pb-44 lg:pb-28">
+    <div className="mx-auto w-full max-w-2xl space-y-5 pb-36 lg:pb-28">
       <header className="space-y-2">
         <Link href={`/series/${s.id}`} className="inline-flex min-h-11 items-center text-base text-muted hover:text-accent-2">
           ← {s.title}
@@ -70,6 +75,14 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
           <StatusBadge status={c.status} /> <span className="tabular">{words.toLocaleString("vi-VN")}</span> từ
         </p>
       </header>
+
+      {video?.rewriteHeld && (
+        <section aria-label="Đang chờ viết lại" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.06] p-4">
+          <p className="flex items-center gap-2 text-lg font-bold text-amber-200"><Hourglass size={ICON_SIZE} aria-hidden="true" /> Đang chờ viết lại — chưa dựng</p>
+          <p className="text-base text-muted">Video của chương này bị giữ lại vì truyện đang được viết lại hoặc chưa qua cổng kịch bản. Bỏ khoá nếu bạn muốn dựng ngay bản hiện tại.</p>
+          <ActionForm action={releaseRewriteHoldAction.bind(null, c.id)} submitLabel="Bỏ khoá, cho dựng" pendingLabel="Đang bỏ khoá…" variant="secondary" buttonClassName="min-h-12 w-full !text-base sm:w-auto" />
+        </section>
+      )}
 
       {doctor && <DoctorPanel doctor={doctor} />}
 
@@ -90,6 +103,36 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
         </article>
       ) : (
         <p className="glass rounded-2xl p-5 text-base text-muted">Chưa viết. Bấm “AI viết chương” để bắt đầu.</p>
+      )}
+
+      {isLifeStory(s) && (
+        <details className="group glass rounded-2xl">
+          <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 text-lg font-bold [&::-webkit-details-marker]:hidden">
+            Công cụ kịch bản
+            <ChevronDown size={ICON_SIZE} aria-hidden="true" className="text-muted transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-5 border-t border-border p-4">
+            <ChapterToolForm
+              action={rescoreChapterAction.bind(null, c.id)}
+              label="Chấm lại kịch bản" pendingLabel="Đang gửi lệnh…" actionsUrl={actionsUrl}
+              hint="Script Doctor chấm lại bản hiện tại, không sửa truyện."
+              confirmText="Chấm lại kịch bản của chương này bằng Script Doctor?"
+            />
+            <ChapterToolForm
+              action={architectDryAction.bind(null, c.id)}
+              label="Chạy thử Story Architect" pendingLabel="Đang gửi lệnh…" actionsUrl={actionsUrl}
+              hint="Xem Architect sẽ chọn hướng nào cho chương; không lưu gì vào truyện."
+              confirmText="Chạy thử Story Architect cho chương này? Chỉ xem kết quả, không lưu."
+            />
+            <ChapterToolForm
+              action={rewriteChapterAction.bind(null, c.id)}
+              label="Viết lại truyện" pendingLabel="Đang gửi lệnh…" actionsUrl={actionsUrl} destructive
+              hint="Cảnh báo: chương tạm trống và ảnh, giọng cũ của video bị xoá để làm lại."
+              disabledReason={video ? undefined : "Chương chưa có video — dùng “AI viết lại” ở đầu trang."}
+              confirmText="Viết lại toàn bộ truyện? Ảnh và giọng cũ của video sẽ bị xoá và làm lại. Không hoàn tác được."
+            />
+          </div>
+        </details>
       )}
 
       {!approved && (
