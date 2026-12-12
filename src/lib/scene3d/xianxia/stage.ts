@@ -3,6 +3,7 @@ import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { createRandom } from "@/lib/scene3d/random";
 import { createDragon } from "@/lib/scene3d/xianxia/dragon";
 import type { FlightPath } from "@/lib/scene3d/xianxia/flight-path";
+import { createPhoenix } from "@/lib/scene3d/xianxia/phoenix";
 
 export type ActorStage = {
   scene: Scene;
@@ -27,6 +28,7 @@ const KEY_LIGHT = { color: "#ffc98a", intensity: 2.4, position: [8, 10, 12] as c
 const RIM_LIGHT = { color: "#7fb4ff", intensity: 1.6, position: [-10, 4, -8] as const };
 const AMBIENT_LIGHT = { color: "#3a4a78", intensity: 0.8 };
 const DRAGON_PATH: FlightPath = { center: [0, 1, 0], radius: [11, 4.5, 5], speed: 4.2, seed: 7 };
+const PHOENIX_PATH: FlightPath = { center: [0, 2, 3], radius: [9, 3.2, 4], speed: -4.6, seed: 11 };
 
 function hexToRgb(hex: string): [number, number, number] {
   const color = new Color(hex).convertLinearToSRGB();
@@ -110,7 +112,7 @@ function buildSkyTexture(seed: number): DataTexture {
   return texture;
 }
 
-/** Sân khấu tối thiểu: nền trời đục, đèn chính ấm + đèn viền lạnh, rồng bay trước camera. */
+/** Sân khấu tối thiểu: nền trời đục, đèn chính ấm + đèn viền lạnh, rồng và phượng bay trước camera. */
 export function createActorStage(opts: { seed: number; aspect: number }): ActorStage {
   const scene = new Scene();
   const sky = buildSkyTexture(opts.seed);
@@ -131,6 +133,7 @@ export function createActorStage(opts: { seed: number; aspect: number }): ActorS
     scene.add(actor.object);
   };
   addActor(createDragon({ path: { ...DRAGON_PATH, seed: DRAGON_PATH.seed + opts.seed } }));
+  addActor(createPhoenix({ path: { ...PHOENIX_PATH, seed: PHOENIX_PATH.seed + opts.seed } }));
 
   return {
     scene,
