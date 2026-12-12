@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rewriteLockReleaseVerdict } from "./rewrite-lock";
 
-const finished = { content: "Truyện đã viết", chapterStatus: "draft", writerBusy: false } as const;
+const finished = { content: "Truyện đã viết", chapterStatus: "draft", writerBusy: false, pendingCleanup: false } as const;
 
 describe("rewriteLockReleaseVerdict — chỉ bỏ khoá khi chương ĐÃ viết xong (status draft)", () => {
   it("draft, có nội dung, không lượt nào chạy → bỏ khoá được", () => {
@@ -21,5 +21,12 @@ describe("rewriteLockReleaseVerdict — chỉ bỏ khoá khi chương ĐÃ viế
 
   it("có lượt writer/critic đang chạy → từ chối", () => {
     expect(rewriteLockReleaseVerdict({ ...finished, writerBusy: true })).toMatchObject({ allowed: false });
+  });
+
+  it("còn cờ dọn ảnh cũ → từ chối, chỉ đường bấm Dọn ảnh cũ", () => {
+    expect(rewriteLockReleaseVerdict({ ...finished, pendingCleanup: true })).toEqual({
+      allowed: false,
+      reason: "Chưa xoá xong ảnh truyện cũ — bấm Dọn ảnh cũ.",
+    });
   });
 });

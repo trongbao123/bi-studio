@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { actionsRunsUrl, availableVideoTools, canRewriteLifeStory, passVerdictView, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
 
-const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
+const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, pendingAssetCleanup: false, life: true };
 
 describe("availableVideoTools", () => {
   it("video chờ duyệt chuyện đời: đủ chấm QC lại, dựng lại, thumbnail, tiêu đề", () => {
@@ -10,6 +10,11 @@ describe("availableVideoTools", () => {
 
   it("video đang bị khoá hàng chỉ còn nút bỏ khoá", () => {
     expect(availableVideoTools({ ...base, slimRewriting: true, status: "queued" })).toEqual(["unlock"]);
+  });
+
+  it("còn cờ dọn ảnh cũ thì chỉ có nút Dọn ảnh cũ (không bỏ khoá, không dựng)", () => {
+    expect(availableVideoTools({ ...base, status: "queued", slimRewriting: true, pendingAssetCleanup: true })).toEqual(["lifecleanup"]);
+    expect(availableVideoTools({ ...base, status: "queued", slimRewriting: false, pendingAssetCleanup: true })).toEqual(["lifecleanup"]);
   });
 
   it("kênh khác chuyện đời không có thumbnail/tiêu đề chuyện đời", () => {
@@ -35,7 +40,7 @@ describe("availableVideoTools", () => {
 });
 
 describe("canRewriteLifeStory — khớp đúng điều kiện pipeline/life-rewrite.ts", () => {
-  const queued = { status: "queued", youtubeVideoId: null, slimRewriting: false, life: true } as const;
+  const queued = { status: "queued", youtubeVideoId: null, slimRewriting: false, pendingAssetCleanup: false, life: true } as const;
 
   it("chuyện đời, video chờ dựng, chưa đăng, không bị khoá → được viết lại", () => {
     expect(canRewriteLifeStory(queued)).toBe(true);
@@ -49,6 +54,7 @@ describe("canRewriteLifeStory — khớp đúng điều kiện pipeline/life-rew
     expect(canRewriteLifeStory({ ...queued, youtubeVideoId: "abc" })).toBe(false);
     expect(canRewriteLifeStory({ ...queued, slimRewriting: true })).toBe(false);
     expect(canRewriteLifeStory({ ...queued, life: false })).toBe(false);
+    expect(canRewriteLifeStory({ ...queued, pendingAssetCleanup: true })).toBe(false);
   });
 });
 
@@ -67,6 +73,7 @@ describe("videoToolCommand", () => {
   it("chấm lại kịch bản dùng id chương, viết lại truyện ép cả video đã dựng dở (!id video)", () => {
     expect(videoToolCommand("doctorscore", 12, 7)).toBe("doctorscore:7");
     expect(videoToolCommand("liferewrite", 12, 7)).toBe("liferewrite:!12");
+    expect(videoToolCommand("lifecleanup", 12, 7)).toBe("lifecleanup:12");
   });
 });
 

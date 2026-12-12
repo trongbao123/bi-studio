@@ -4,10 +4,11 @@ import { chapters, videos } from "@/db/schema";
 import { writeChapterStep } from "@/lib/story/service";
 import { notify } from "@/lib/notify";
 import { discardRenderLeftovers } from "./render-leftovers";
-import { rewriteLifeStories, settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
+import { cleanupLifeAssets, rewriteLifeStories, rewriteStartMeta, settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
 
 vi.mock("@/lib/story/service", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/story/service")>()), writeChapterStep: vi.fn() }));
 vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("./video-meta", () => ({ metaPatchSql: (patch: unknown) => ({ patch }), metaWithoutKeysSql: (keys: unknown) => ({ without: keys }) }));
 vi.mock("./render-leftovers", () => ({ discardRenderLeftovers: vi.fn(async () => undefined) }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 
@@ -157,5 +158,83 @@ describe("liferewrite ép (!): khoá trước, viết xong mới xoá release/ca
     await rewriteLifeStories(["!11"]);
     expect(discardRenderLeftovers).not.toHaveBeenCalled();
     expect(order).toEqual([]);
+  });
+});
+
+describe("rewriteStartMeta — khoá và cờ dọn ảnh bật CÙNG LÚC", () => {
+  it("ép (!) bật cả slimRewriting và pendingAssetCleanup; không ép chỉ bật khoá", () => {
+    expect(rewriteStartMeta(true)).toEqual({ slimRewriting: true, pendingAssetCleanup: true });
+    expect(rewriteStartMeta(false)).toEqual({ slimRewriting: true });
+  });
+});
+
+describe("cờ pendingAssetCleanup trong vòng đời liferewrite/lifecleanup", () => {
+  const written = { words: 11000, enough: true, warning: null, blocked: false, openingGate: null };
+  let metaOps: unknown[];
+  let chapterPatches: Record<string, unknown>[];
+
+  function mockVideo(meta: Record<string, unknown> | null) {
+    metaOps = [];
+    chapterPatches = [];
+    const video = { id: 11, status: "queued", youtubeVideoId: null, progress: { steps: { tts: { state: "done" } } }, assets: { long: "x" }, meta };
+    const chapter = { id: 7, number: 3, content: "Truyện mới viết xong", summary: "", status: "draft", openingGate: null };
+    vi.mocked(db).mockImplementation(() => ({
+      select: () => ({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: async () => [{ video, chapter, series: { genre: "Chuyện đời" } }] }) }) }) }),
+      insert: () => ({ values: () => ({ onConflictDoNothing: async () => undefined }) }),
+      update: (table: unknown) => ({ set: (patch: Record<string, unknown>) => {
+        if (table === videos && "meta" in patch) metaOps.push(patch.meta);
+        if (table === chapters) chapterPatches.push(patch);
+        return { where: async () => undefined };
+      } }),
+    }) as never);
+    vi.mocked(discardRenderLeftovers).mockReset().mockResolvedValue(undefined);
+    vi.mocked(notify).mockClear();
+    vi.mocked(writeChapterStep).mockReset().mockResolvedValue(written);
+  }
+
+  it("ép + viết xong + dọn xong: cờ bật trước khi viết, chỉ xoá sau khi dọn", async () => {
+    mockVideo(null);
+    await rewriteLifeStories(["!11"]);
+    expect(metaOps[0]).toEqual({ patch: { slimRewriting: true, pendingAssetCleanup: true } });
+    expect(metaOps).toContainEqual({ without: ["pendingAssetCleanup"] });
+  });
+
+  it("ép + viết hỏng: khôi phục và xoá luôn cờ dọn ảnh", async () => {
+    mockVideo(null);
+    vi.mocked(writeChapterStep).mockRejectedValue(new Error("hết quota"));
+    await rewriteLifeStories(["!11"]);
+    expect(metaOps).toContainEqual({ without: ["slimRewriting", "pendingAssetCleanup"] });
+  });
+
+  it("ép + dọn lỗi: giữ cờ, gợi ý lệnh lifecleanup", async () => {
+    mockVideo(null);
+    vi.mocked(discardRenderLeftovers).mockRejectedValue(new Error("gh 503"));
+    await rewriteLifeStories(["!11"]);
+    expect(metaOps).not.toContainEqual({ without: ["pendingAssetCleanup"] });
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("lifecleanup:11"));
+  });
+
+  it("lifecleanup: dọn xong thì xoá cờ và chốt chương, không viết lại truyện", async () => {
+    mockVideo({ slimRewriting: true, pendingAssetCleanup: true });
+    await cleanupLifeAssets(["11"]);
+    expect(discardRenderLeftovers).toHaveBeenCalledWith(11);
+    expect(writeChapterStep).not.toHaveBeenCalled();
+    expect(metaOps).toContainEqual({ without: ["pendingAssetCleanup"] });
+    expect(chapterPatches.some((patch) => patch.status === "approved")).toBe(true);
+  });
+
+  it("lifecleanup: dọn lỗi thì giữ cờ, không chốt chương", async () => {
+    mockVideo({ slimRewriting: true, pendingAssetCleanup: true });
+    vi.mocked(discardRenderLeftovers).mockRejectedValue(new Error("gh 503"));
+    await cleanupLifeAssets(["11"]);
+    expect(metaOps).toEqual([]);
+    expect(chapterPatches).toEqual([]);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("lifecleanup:11"));
+  });
+
+  it("lifecleanup: video không có cờ thì bỏ qua", async () => {
+    mockVideo({ slimRewriting: true });
+    await cleanupLifeAssets(["11"]);
+    expect(discardRenderLeftovers).not.toHaveBeenCalled();
   });
 });
