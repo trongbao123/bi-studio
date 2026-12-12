@@ -18,9 +18,12 @@ export const LIFE_THUMB_TEXT_RULE =
   "người lướt đọc 1 giây là hiểu ai làm gì ai (thumbnail CTR cao nhất của kênh: 3 từ nêu đúng cặp quan hệ + hành động, hai nhân vật đối đầu cùng thấy rõ mặt). Chữ vàng/trắng cỡ lớn trên nền tối, một màu chủ đạo, tối đa 2 nhân vật trong khung, mặt người trung niên/lớn tuổi rõ cảm xúc; không nhồi thêm nhãn phụ, khối chữ thứ hai hay mũi tên. KHÔNG lặp nguyên văn ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
   "KHÔNG hình ảnh ẩn dụ văn vẻ, KHÔNG tên nhân vật, KHÔNG nói kết quả, và phải đúng với truyện (đừng gán tội / hành động trái với diễn biến thật)";
 
+/** Chỗ đặt chữ của cả 3 phương án chuyện đời: chữ to bên phải, mặt người bên trái (khác kênh tu tiên — phương án a để chữ dưới). */
+export const LIFE_THUMB_LAYOUT: Record<ThumbId, "right" | "bottom"> = { a: "right", b: "right", c: "right" };
+
 /** Gợi ý khung hình của từng phương án chuyện đời, nối sau prompt AI viết. */
 export const LIFE_THUMB_STYLE: Record<ThumbId, string> = {
-  a: "the story's main turning-point moment: the main character's face clearly readable and emotional at the decisive event, the story's key object or the other main character in frame, real setting of THIS story, figures in the upper two-thirds, darker bottom third, realistic cinematic photo, high contrast",
+  a: "the story's main turning-point moment: the main character's face clearly readable and emotional at the decisive event, the story's key object or the other main character in frame, real setting of THIS story, figures on the LEFT 60% of the frame, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
   b: "close-up of the main character's face filling about 50% of the frame, looking straight into the camera, holding the story's key object which is lit up clearly, strong emotion, face on the LEFT, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
   c: "the TWO main characters of the story facing each other or embracing in the story's real setting, both faces readable and emotional, both on the LEFT 60% of the frame, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
 };

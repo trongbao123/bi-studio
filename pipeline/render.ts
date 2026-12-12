@@ -27,11 +27,11 @@ import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
-import { clampLifeThumbText, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
+import { clampLifeThumbText, LIFE_THUMB_LAYOUT, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
 import { blastFilter, blastPaletteFor, type BlastLayout, type BlastPalette } from "./thumb-blast";
-import { DEFAULT_THUMB, THUMB_IDS, THUMB_LAYOUT, thumbFile, type ThumbId } from "./thumb-plan";
+import { DEFAULT_THUMB, THUMB_IDS, thumbFile, type ThumbId } from "./thumb-plan";
 import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
@@ -1510,7 +1510,7 @@ export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: Thum
   const out: { id: ThumbId; file: string }[] = [];
   for (const [i, id] of THUMB_IDS.entries()) {
     try {
-      const file = await thumbnail(o.dir, `${prompts[id]}, ${LIFE_THUMB_STYLE[id]}, ${o.m.characterLook}`, texts[id], { name: thumbFile(id).replace(/\.jpg$/, ""), seed: LIFE_THUMB_SEED + i * THUMB_SEED_STEP, layout: THUMB_LAYOUT[id], palette });
+      const file = await thumbnail(o.dir, `${prompts[id]}, ${LIFE_THUMB_STYLE[id]}, ${o.m.characterLook}`, texts[id], { name: thumbFile(id).replace(/\.jpg$/, ""), seed: LIFE_THUMB_SEED + i * THUMB_SEED_STEP, layout: LIFE_THUMB_LAYOUT[id], palette });
       out.push({ id, file });
     } catch (e) {
       if (e instanceof QuotaExhaustedError) throw e;
@@ -1653,6 +1653,18 @@ export type AutoPublishGateInput = { onYoutube: boolean; decision: QcDecision; e
 
 /** Vòng sửa QC (spec §8.3) chỉ cho tự đăng khi quyết định là `publish` — video ĐÃ lên YouTube thì không tự
  * đăng lại (tránh đăng trùng), tách riêng để test không cần dựng cả `renderVideo`. */
+/** Số tiêu đề video gần nhất của bộ truyện đưa vào kiểm trùng khung/đuôi (life-title.ts xét 6 cái cuối). */
+const RECENT_TITLE_LIMIT = 6;
+
+/** Tiêu đề đã đặt của các video khác cùng bộ truyện, cũ → mới — để `pickLifeTitle` tránh lặp khung/đuôi với video gần nhất. */
+async function recentLifeTitles(seriesId: number, videoId: number): Promise<string[]> {
+  const rows = await db().select({ title: sql<string | null>`${videos.meta}->>'title'` }).from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .where(and(eq(chapters.seriesId, seriesId), sql`${videos.id} <> ${videoId}`, sql`${videos.meta}->>'title' IS NOT NULL`))
+    .orderBy(sql`${videos.createdAt} DESC`).limit(RECENT_TITLE_LIMIT);
+  return rows.map((row) => row.title ?? "").filter(Boolean).reverse();
+}
+
 export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
   if (o.onYoutube) return false;
   if (o.decision !== "publish") return false;
@@ -1850,12 +1862,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     let title = life ? c.title : m.title;
     let seoInfo: VideoMeta["seo"];
     const options = life ? lifeTitleOptions(c.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
-    if (life && options.length > 1) title = pickLifeTitle(options.map((t) => ({ title: t, score: null })));
+    const recentTitles = life ? await recentLifeTitles(s.id, videoId) : [];
+    if (life && options.length > 1) title = pickLifeTitle(options.map((t) => ({ title: t, score: null })), recentTitles);
     if (process.env.VIDIQ_API_KEY && options.length > 1) {
       const scores = await cached(path.join(dir, "vidiq-titles-v2.json"), () => scoreTitles(options));
       const all = options.map((t, i) => ({ title: t, score: scores?.[i] ?? null }));
       if (all.some((x) => x.score != null)) {
-        const lifePick = life ? pickLifeTitle(all) : null;
+        const lifePick = life ? pickLifeTitle(all, recentTitles) : null;
         const best = lifePick ? { title: lifePick, score: all.find((x) => x.title === lifePick)?.score ?? null } : chooseTitle(all);
         title = best.title;
         seoInfo = { titleScore: best.score, titleOptions: all, keywords: searchKeywords };
