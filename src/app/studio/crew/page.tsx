@@ -29,7 +29,7 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
   const video = parseStudioTaskId(params.video);
   if (video !== undefined) redirect(`/videos/${video}`);
   if (params.view === "flow") redirect("/videos");
-  return <section className="mx-auto min-w-0 max-w-6xl space-y-4">
+  return <section className="mx-auto w-full min-w-0 max-w-6xl space-y-4">
     <PageHeader title="Đoàn phim AI" back="/studio" />
     <p className="text-base text-muted">Mỗi phòng nhận khâu nào, ai đang làm, ai đang kẹt — bấm một vai để xem hồ sơ và lượt chạy.</p>
     <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải danh sách vai…</p>}><OrgView /></Suspense>

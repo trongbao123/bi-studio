@@ -288,11 +288,11 @@ async function MonitorContent() {
           <Spark series={monitor.dailyCalls} />
         </Stat>
       </div>
-      <div className="grid items-start gap-3 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
         <RunningList monitor={monitor} />
         <ProblemList groups={problemGroups} total={problemTotal} />
       </div>
-      <div className="grid items-start gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <QueueBar monitor={monitor} />
         <Providers monitor={monitor} />
         <Suspense fallback={<section className={`${PANEL} p-4 text-sm text-muted`}>Đang đọc hạn mức AI…</section>}><AiQuota /></Suspense>
