@@ -15,8 +15,8 @@ export const LIFE_DOCTOR_PASS_SCORE = 95;
 export const LIFE_DOCTOR_BLOCK_SCORE = 70;
 /** Trần điểm khi dính lỗi "loại ngay": ngay dưới ngưỡng chặn nên sửa theo đoạn không kéo lên được, kịch bản trượt. */
 export const LIFE_DOCTOR_CRITICAL_SCORE_CAP = LIFE_DOCTOR_BLOCK_SCORE - 1;
-/** Số lượt chấm tối đa: chấm bản gốc rồi chấm lại tối đa 2 bản Writer viết lại hồi yếu nhất. */
-export const LIFE_DOCTOR_MAX_ROUNDS = 2;
+/** Số lượt sửa tối đa sau lượt chấm bản gốc: mỗi lượt sửa toàn truyện theo lỗi critical/major (hoặc viết lại hồi yếu nhất) rồi chấm lại. */
+export const LIFE_DOCTOR_MAX_ROUNDS = 3;
 export const LIFE_DOCTOR_ROUNDS = 1 + LIFE_DOCTOR_MAX_ROUNDS;
 /** Chỗ cho JSON trả về (bảng điểm + lý do + lệch hồ sơ + góp ý theo đoạn). */
 const DOCTOR_MAX_OUTPUT_TOKENS = 6000;

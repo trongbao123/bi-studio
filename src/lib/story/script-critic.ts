@@ -116,7 +116,7 @@ export function historyCriticSettings(o: HistoryCriticInput): ScriptCriticSettin
   return { rules: o.rules, dossierText: o.dossierText, passScore: CRITIC_PASS_SCORE, blockScore: CRITIC_PASS_SCORE, rounds: MAX_CRITIC_ROUNDS, reviewer: CRITIC_REVIEWER };
 }
 
-/** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có, bắt kết lặp với `previousClosings`), qua từ 80, dưới ngưỡng thì chờ duyệt, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
+/** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có, bắt kết lặp với `previousClosings`), qua từ LIFE_DOCTOR_PASS_SCORE, dưới ngưỡng thì chờ duyệt, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
 export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosings: readonly string[] = []): ScriptCriticSettings {
   const bibleText = bible ? lifeBibleText(bible) : undefined;
   return {

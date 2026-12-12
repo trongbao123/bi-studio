@@ -2,6 +2,7 @@
 import { AUDIO_CHAIN_VERSION, exportPeakGuard } from "./audio-limits";
 import { parseRemasterArg } from "./remaster-arg";
 import { parseLifeNewCount } from "./life-new-arg";
+import { parseDoctorFixArg } from "./doctor-score-arg";
 import { parseLifeThumbsArg } from "./life-rethumb-arg";
 import { z } from "zod";
 import { directLifeOpening, measuredHookSeconds, openingVariantScripts } from "./life-dialogue-hook";
@@ -2342,6 +2343,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // architectdry:<chapterId|latest> = chạy thử thật Story Architect + Script Doctor trên truyện có sẵn, chỉ đọc DB.
     if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
     if (arg.startsWith("doctorscore:")) return import("./architect-dryrun").then((x) => x.doctorScore(arg));
+    if (arg.startsWith("doctorfix:")) return import("./opening-gate-sweep").then((x) => x.redoLifeDoctorRounds(parseDoctorFixArg(arg)));
     if (arg.startsWith("lifenew:")) return import("./daily").then((x) => x.writeFreshLifeStories(parseLifeNewCount(arg)));
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
