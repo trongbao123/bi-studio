@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { DRAGON_MODEL_URL, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
+import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { assertRendererMatches, bundleBrowserEntry, chromeLaunchOptions, findChrome, FRAME_TIMEOUT_MS, withTimeout } from "./three-browser";
 
@@ -76,7 +77,8 @@ export async function routeResponse(pathname: string, deps: RouteDeps): Promise<
   return { status: 200, contentType: isBundle ? "text/javascript" : "text/html", body: isBundle ? deps.script : deps.html };
 }
 
-export type ShotOptions = { outDir: string; gpu: boolean; log: (text: string) => void };
+/** `station` (tuỳ chọn): trạm camera của cõi (một `RealmId`) thay cho trạm mặc định của cảnh. */
+export type ShotOptions = { outDir: string; gpu: boolean; station?: RealmId; log: (text: string) => void };
 
 /** Chụp đúng một khung ở `cfg.atSec` ra `<outDir>/<scene>-t<giây>.jpg`; đòi GPU mà ra bộ vẽ phần mềm thì ném lỗi. */
 export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promise<{ file: string; renderer: string }> {
@@ -95,7 +97,7 @@ export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promis
     const deps: RouteDeps = { script, html, readAsset: (name) => readFile(path.join(PUBLIC_DIR, name)) };
     await page.route(`${ORIGIN}/**`, async (route) => route.fulfill(await routeResponse(new URL(route.request().url()).pathname, deps)));
     await page.goto(`${ORIGIN}/index.html`);
-    const initOptions = { scene: cfg.scene, width: cfg.width, height: cfg.height, supersample: cfg.supersample, fps: XIANXIA_FPS, seconds: 1 / XIANXIA_FPS, startSec: cfg.atSec };
+    const initOptions = { scene: cfg.scene, station: opts.station, width: cfg.width, height: cfg.height, supersample: cfg.supersample, fps: XIANXIA_FPS, seconds: 1 / XIANXIA_FPS, startSec: cfg.atSec };
     const info = await withTimeout(page.evaluate((o) => window.initXianxia(o), initOptions), FRAME_TIMEOUT_MS * INIT_TIMEOUT_FRAMES, "Khởi tạo cảnh tu tiên");
     opts.log(`Bộ vẽ: ${info.renderer}`);
     opts.log(describeDragonSource(info.dragon));
