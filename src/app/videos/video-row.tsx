@@ -70,7 +70,7 @@ function Thumb({ video, className }: { video: VideoCard; className: string }) {
         <img src={preview} alt="" width={THUMBNAIL_WIDTH} height={THUMBNAIL_HEIGHT} loading="lazy" decoding="async" className="size-full object-cover" />
       ) : <TypeIcon className="size-4" aria-hidden="true" />}
       {formatDuration(video.durationSec) && (
-        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 text-[10px] tabular-nums text-white">{formatDuration(video.durationSec)}</span>
+        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 text-xs tabular-nums text-white">{formatDuration(video.durationSec)}</span>
       )}
     </div>
   );
@@ -127,8 +127,8 @@ export function VideoBoardCard({ video, openHref }: { video: VideoCard; openHref
         <RowCheck id={video.id} label={title} />
         <Link href={openHref} title={title} className="line-clamp-2 text-xs font-semibold leading-snug after:absolute after:inset-0">{title}</Link>
       </div>
-      <p className="mt-1 truncate text-[11px] text-muted">{video.seriesTitle}</p>
-      <div className="mt-1.5 text-[11px]"><Reason video={video} /></div>
+      <p className="mt-1 truncate text-xs text-muted">{video.seriesTitle}</p>
+      <div className="mt-1.5 text-xs"><Reason video={video} /></div>
       <div className="mt-1.5"><ProgressBar video={video} /></div>
     </li>
   );

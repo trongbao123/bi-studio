@@ -2,26 +2,31 @@ import { CircleAlert, ExternalLink, Film, Grid2x2, TriangleAlert, Workflow } fro
 import Link from "next/link";
 import { assetUrl } from "@/lib/asset-url";
 import { channelName } from "@/lib/channel-filter";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { videoPanel } from "@/lib/studio";
 import { videoTitle } from "@/components/studio-cards";
+import { canOwnerApprove, describeQcHold } from "@/lib/video-review";
 import { PanelActions } from "./hub-client";
+import { QcJumpButton } from "./panel-sheet";
 import { PanelShorts } from "./panel-shorts";
+import { classifyVideoError } from "./video-error";
 import { STAGE, formatDuration } from "./video-row";
 
 const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
 const PERCENT_SCALE = 100;
-const APPROVABLE = new Set(["awaiting_approval", "held"]);
 const RERENDERABLE = new Set(["failed", "ready", "held", "awaiting_approval", "queued"]);
 
 /** Panel phải của trang Video: xem bản xuất + thông tin + đúng các thao tác hợp lệ với trạng thái hiện tại. */
 export async function VideoPanel({ id }: { id: number }) {
   const panel = await videoPanel(id);
   if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
-  const { card: video, longAssetId, qcScore, qcEngine, aiQcGap, uploadError, updatedAt, shorts } = panel;
+  const { card: video, longAssetId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, updatedAt, shorts } = panel;
   const stage = STAGE[video.status];
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
   const published = Boolean(video.youtubeVideoId);
+  const canApprove = canOwnerApprove(video);
+  const hold = canApprove ? describeQcHold({ score: qcScore, passScore: (await loadQcThresholds()).pass, aiUnavailable: qcAiUnavailable, cpuBudgetExhausted, issues: qcIssues }) : null;
   const error = video.error || (video.uploadStatus === "failed" ? uploadError : null);
   const facts: [string, string][] = [
     ["Truyện", video.seriesTitle],
@@ -39,7 +44,7 @@ export async function VideoPanel({ id }: { id: number }) {
       <div className="aspect-video bg-black">
         <Media videoId={video.id} assetId={longAssetId} poster={poster} />
       </div>
-      <div className="space-y-4 p-4">
+      <div className="space-y-4 p-4 max-lg:pb-32">
         <header className="space-y-1.5">
           <div className="flex items-center gap-2 text-xs">
             <span className={`rounded px-1.5 py-0.5 font-medium ${stage.chip}`}>
@@ -52,23 +57,15 @@ export async function VideoPanel({ id }: { id: number }) {
           {video.live && <p className="text-xs text-cyan-300">{video.live}</p>}
         </header>
 
-        {error && (
-          <p className="flex items-start gap-2 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-red-200">
-            <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span className="line-clamp-4 break-words">{error}</span>
-          </p>
-        )}
+        {error && <ErrorNotice message={error} />}
 
-        {aiQcGap && video.status === "awaiting_approval" && (
-          <p role="status" className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>QC máy đã đạt. AI chưa chấm đủ các cửa sổ mẫu. Chủ kênh cần xem bản xuất trước khi duyệt.</span>
-          </p>
-        )}
+        {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
 
         <PanelActions
           key={video.id}
           videoId={video.id}
           assetId={longAssetId}
-          canApprove={APPROVABLE.has(video.status) && !published}
+          canApprove={canApprove}
           canRerender={RERENDERABLE.has(video.status) && !published && video.uploadStatus !== "uploading"}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
         />
@@ -82,11 +79,11 @@ export async function VideoPanel({ id }: { id: number }) {
         </dl>
 
         <nav className="flex flex-wrap gap-1.5 border-t border-border pt-3 text-xs" aria-label="Mở công cụ">
-          <Link href={`/videos/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1"><Workflow className="size-3.5" aria-hidden="true" /> Tiến trình</Link>
-          <Link href={`/studio/pipeline/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1"><Grid2x2 className="size-3.5" aria-hidden="true" /> Phân cảnh</Link>
-          <Link href={`/studio/edit/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
+          <Link href={`/videos/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11"><Workflow className="size-3.5" aria-hidden="true" /> Tiến trình</Link>
+          <Link href={`/studio/pipeline/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11"><Grid2x2 className="size-3.5" aria-hidden="true" /> Phân cảnh</Link>
+          <Link href={`/studio/edit/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
           {video.youtubeVideoId && (
-            <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1">
+            <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11">
               <ExternalLink className="size-3.5" aria-hidden="true" /> YouTube Studio
             </a>
           )}
@@ -96,10 +93,59 @@ export async function VideoPanel({ id }: { id: number }) {
   );
 }
 
+/** Lỗi: nhãn + cách sửa tiếng Việt là dòng chính; chuỗi gốc kỹ thuật gập trong "Chi tiết lỗi gốc". */
+function ErrorNotice({ message }: { message: string }) {
+  const cls = classifyVideoError(message);
+  const review = cls.id === "qc-review";
+  const Icon = review ? TriangleAlert : CircleAlert;
+  const tone = review ? "border-amber-400/30 bg-amber-500/10 text-amber-100" : "border-danger/30 bg-danger/10 text-red-200";
+  return (
+    <div role={review ? "status" : "alert"} className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm ${tone}`}>
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold">{cls.label}</p>
+        <p className="text-xs">{cls.fix}.</p>
+        <details className="text-xs opacity-90">
+          <summary className="cursor-pointer py-1">Chi tiết lỗi gốc</summary>
+          <p className="mt-1 whitespace-pre-wrap break-words">{message}</p>
+        </details>
+      </div>
+    </div>
+  );
+}
+
+/** "Vì sao bị giữ": điểm so với ngưỡng, nguyên nhân AI chưa chấm, vài lỗi đầu (bấm để player nhảy tới giây đó). */
+function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof describeQcHold>; canJump: boolean }) {
+  const hiddenIssues = hold.totalIssues - hold.issues.length;
+  const hasReason = hold.belowThreshold || hold.aiNote || hold.issues.length > 0;
+  return (
+    <section aria-label="Vì sao bị giữ" className="space-y-1.5 rounded-md border border-amber-400/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-100">
+      <h3 className="font-semibold">Vì sao bị giữ</h3>
+      <p className="text-xs">{hold.scoreLine}{hold.belowThreshold ? " — thấp hơn ngưỡng" : ""}</p>
+      {hold.aiNote && <p className="text-xs">{hold.aiNote}. Chủ kênh cần xem bản xuất trước khi duyệt.</p>}
+      {!hasReason && <p className="text-xs">QC không ghi lý do cụ thể — xem bản xuất rồi quyết định.</p>}
+      {hold.issues.length > 0 && (
+        <ul className="divide-y divide-amber-400/15 text-xs">
+          {hold.issues.map((issue) => {
+            const body = (
+              <>
+                <span className="shrink-0 rounded bg-black/25 px-1.5 py-0.5 tabular-nums">{issue.time}</span>
+                <span className="min-w-0 break-words">{issue.major ? <b className="font-semibold">Nghiêm trọng · </b> : null}{issue.note}</span>
+              </>
+            );
+            return <li key={`${issue.at}-${issue.note}`}>{canJump ? <QcJumpButton at={issue.at}>{body}</QcJumpButton> : <div className="flex items-start gap-2 py-2">{body}</div>}</li>;
+          })}
+        </ul>
+      )}
+      {hiddenIssues > 0 && <p className="text-xs">…và {hiddenIssues} lỗi khác.</p>}
+    </section>
+  );
+}
+
 /** Player bản xuất long.mp4; chưa có thì ảnh bìa; chưa có cả bìa thì chữ báo. */
 function Media({ videoId, assetId, poster }: { videoId: number; assetId: number | null; poster: string | undefined }) {
   if (assetId) return (
-    <video key={assetId} controls preload="none" poster={poster} className="size-full" src={`/api/videos/${videoId}/long.mp4?v=${assetId}`}>
+    <video key={assetId} data-qc-player controls preload="none" poster={poster} className="size-full" src={`/api/videos/${videoId}/long.mp4?v=${assetId}`}>
       <track kind="captions" />
     </video>
   );
