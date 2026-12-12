@@ -9,6 +9,9 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
 import { MORE_DESTINATIONS } from "@/lib/studio/tab-bar";
 
+const TILE_ICON_SIZE = 22;
+const ROW_ICON_SIZE = 20;
+
 export const metadata: Metadata = { title: "Thêm" };
 
 const ACCOUNT_ROW = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-base hover:bg-white/[.05]";
@@ -23,7 +26,7 @@ export default function MorePage() {
           <li key={href}>
             <Link href={href} className="glass flex h-full min-h-32 flex-col gap-2 rounded-2xl p-4 transition-colors hover:bg-white/[.06] active:bg-white/[.08]">
               <span className="grid size-11 place-items-center rounded-xl bg-indigo-400/15 text-indigo-200">
-                <Icon size={22} aria-hidden="true" />
+                <Icon size={TILE_ICON_SIZE} aria-hidden="true" />
               </span>
               <span className="text-base font-semibold leading-snug">{label}</span>
               <span className="text-sm leading-snug text-muted">{description}</span>
@@ -35,9 +38,9 @@ export default function MorePage() {
         <div className="space-y-2">
           <Suspense fallback={null}><ChannelSwitch /></Suspense>
           <Suspense fallback={null}><StudioPauseHeader /></Suspense>
-          <Link href="/series/new" className={ACCOUNT_ROW}><Plus size={20} aria-hidden="true" />Truyện mới</Link>
+          <Link href="/series/new" className={ACCOUNT_ROW}><Plus size={ROW_ICON_SIZE} aria-hidden="true" />Truyện mới</Link>
           <form action={logoutAction}>
-            <button type="submit" className={ACCOUNT_ROW}><LogOut size={20} aria-hidden="true" />Đăng xuất</button>
+            <button type="submit" className={ACCOUNT_ROW}><LogOut size={ROW_ICON_SIZE} aria-hidden="true" />Đăng xuất</button>
           </form>
         </div>
       </Section>

@@ -6,6 +6,10 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
 
+const MIN_TARGET_WORDS = 1000;
+const MAX_TARGET_WORDS = 8000;
+const TARGET_WORDS_STEP = 500;
+
 const IDEA_ROWS = 6;
 const DEFAULT_TARGET_WORDS = 4000;
 
@@ -45,7 +49,7 @@ export default function NewSeriesPage() {
             </div>
             <div>
               <label className="label" htmlFor="targetWords">Số từ mỗi chương</label>
-              <input id="targetWords" name="targetWords" type="number" min={1000} max={8000} step={500} className={FIELD_CLASS} defaultValue={DEFAULT_TARGET_WORDS} />
+              <input id="targetWords" name="targetWords" type="number" min={MIN_TARGET_WORDS} max={MAX_TARGET_WORDS} step={TARGET_WORDS_STEP} className={FIELD_CLASS} defaultValue={DEFAULT_TARGET_WORDS} />
             </div>
           </div>
         </details>

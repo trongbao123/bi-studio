@@ -4,6 +4,8 @@ import { ExternalLink } from "lucide-react";
 import { useActionState } from "react";
 import type { ActionState } from "@/app/actions";
 
+const LINK_ICON_SIZE = 14;
+
 type Props = {
   action: (state: ActionState) => Promise<ActionState>;
   label: string;
@@ -36,7 +38,7 @@ export function ChapterToolForm({ action, label, pendingLabel, hint, confirmText
       {!pending && state.ok && (
         <p role="status" className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">
           {state.ok}
-          {actionsUrl && <a href={actionsUrl} target="_blank" rel="noreferrer" className="mt-1 flex min-h-11 items-center gap-1 font-medium underline">Xem lượt chạy trên GitHub Actions <ExternalLink size={14} aria-hidden="true" /></a>}
+          {actionsUrl && <a href={actionsUrl} target="_blank" rel="noreferrer" className="mt-1 flex min-h-11 items-center gap-1 font-medium underline">Xem lượt chạy trên GitHub Actions <ExternalLink size={LINK_ICON_SIZE} aria-hidden="true" /></a>}
         </p>
       )}
     </form>

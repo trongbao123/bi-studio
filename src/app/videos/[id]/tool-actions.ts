@@ -25,7 +25,7 @@ async function loadToolInput(videoId: number) {
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   if (!row) return null;
-  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: row.meta?.slimRewriting === true, life: isLifeStory({ genre: row.genre }) };
+  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), life: isLifeStory({ genre: row.genre }) };
 }
 
 async function releaseRewriteLock(videoId: number): Promise<string> {

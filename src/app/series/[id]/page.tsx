@@ -24,6 +24,10 @@ import { HISTORY_GENRE } from "@/lib/story/history";
 import { latestCriticScores, seriesCover } from "@/lib/story/series-view";
 import { listChapterRows } from "@/lib/story/service";
 
+const BADGE_ICON_SIZE = 14;
+const MAX_PLAN_COUNT = 30;
+const MAX_CHAPTERS_PER_DAY = 10;
+
 export const maxDuration = 300;
 
 const COVER_SIZE = { width: 320, height: 180 };
@@ -78,7 +82,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
             {countOf("Đã đăng") > 0 && <Chip tone="ok">{countOf("Đã đăng")} đã đăng</Chip>}
             {pendingChapters > 0 && <Chip tone="warn">{pendingChapters} chờ duyệt</Chip>}
             {failed > 0 && <Chip tone="bad">{failed} lỗi</Chip>}
-            {s.autopilot && <Chip tone="ok"><Radio size={14} className="mr-1 inline" aria-hidden="true" />Tự viết {s.chaptersPerDay}/ngày</Chip>}
+            {s.autopilot && <Chip tone="ok"><Radio size={BADGE_ICON_SIZE} className="mr-1 inline" aria-hidden="true" />Tự viết {s.chaptersPerDay}/ngày</Chip>}
           </div>
           {s.genre === HISTORY_GENRE && <Link className="inline-flex min-h-11 items-center text-base text-gold" href={`/lich-su?series=${id}`}>Kho đề tài lịch sử</Link>}
         </div>
@@ -89,7 +93,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
           <summary className="flex min-h-12 cursor-pointer list-none items-center px-3 text-base font-medium [&::-webkit-details-marker]:hidden">Lên dàn ý thêm chương</summary>
           <ActionForm action={planChaptersAction.bind(null, id)} submitLabel="Lên dàn ý tiếp" pendingLabel="AI đang lên dàn ý…" className="space-y-3 p-3" buttonClassName={BUTTON_CLASS}>
             <label className="label" htmlFor="plan-count">Số chương cần dàn ý</label>
-            <input id="plan-count" name="count" type="number" min={1} max={30} defaultValue={DEFAULT_PLAN_COUNT} className={FIELD_CLASS} />
+            <input id="plan-count" name="count" type="number" min={1} max={MAX_PLAN_COUNT} defaultValue={DEFAULT_PLAN_COUNT} className={FIELD_CLASS} />
           </ActionForm>
         </details>
         {list.length === 0 ? (
@@ -134,7 +138,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
             <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="autopilot" defaultChecked={s.autopilot} className="size-5" /> Tự chạy: mỗi ngày tự viết chương mới</label>
             <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="autoApprove" defaultChecked={s.autoApprove} className="size-5" /> Tự duyệt và dựng (không cần đọc)</label>
             <label className="flex min-h-11 flex-wrap items-center gap-2">Tối đa
-              <input name="chaptersPerDay" type="number" min={1} max={10} defaultValue={s.chaptersPerDay} className={`${FIELD_CLASS} !w-20`} aria-label="Số chương mỗi ngày" /> chương mỗi ngày</label>
+              <input name="chaptersPerDay" type="number" min={1} max={MAX_CHAPTERS_PER_DAY} defaultValue={s.chaptersPerDay} className={`${FIELD_CLASS} !w-20`} aria-label="Số chương mỗi ngày" /> chương mỗi ngày</label>
           </div>
           <Field name="premise" label="Cốt truyện" rows={3} value={s.premise} />
           <Field name="style" label="Giọng văn" rows={2} value={s.style} />

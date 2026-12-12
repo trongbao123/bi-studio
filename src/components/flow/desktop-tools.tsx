@@ -20,7 +20,7 @@ export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoSc
   const { video, series } = data;
   const tools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: video.meta?.slimRewriting === true, life: series.narratorKind === "life",
+    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
   });
   return (
     <>

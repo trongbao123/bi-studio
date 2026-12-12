@@ -8,6 +8,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { STUDIO_PAGE_SIZE, studioMediaAssets, studioPage, studioScriptAssets } from "@/lib/studio-command";
 
+const NOTE_ICON_SIZE = 18;
+
 export const metadata: Metadata = { title: "Thư viện sản xuất" };
 
 type Kind = "media" | "audio" | "scripts";
@@ -104,7 +106,7 @@ function ScriptCard({ asset }: { asset: ScriptAsset }) {
   return (
     <li className={`${TILE} flex flex-col gap-2 p-4`}>
       <div className="flex items-start gap-2">
-        <FileText size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+        <FileText size={NOTE_ICON_SIZE} className="mt-0.5 shrink-0 text-muted" aria-hidden />
         <Link href={`/chapters/${asset.id}`} className="line-clamp-2 flex-1 text-base font-medium leading-snug hover:underline" title={asset.title}>{asset.title}</Link>
       </div>
       <ProjectLine asset={asset} />

@@ -93,7 +93,7 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
 
 /** "Việc cần làm": khoá hàng (nếu có), lỗi/cảnh báo của flow, hoặc báo gọn rằng không có gì cần làm. */
 function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary" | "onPick">) {
-  const locked = data.video.meta?.slimRewriting === true;
+  const locked = Boolean(data.video.meta?.slimRewriting);
   const { run, pending, result } = useVideoTool(data.video.id);
   const { status, error } = data.video;
   const needsReview = REVIEW_STATUSES.includes(status);
@@ -190,7 +190,7 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
   const tools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: video.meta?.slimRewriting === true, life: series.narratorKind === "life",
+    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
   });
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">
