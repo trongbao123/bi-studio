@@ -70,10 +70,9 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
 type RevisedDraft = { text: string; summary: string };
 type ReviseGradedDraftInput = { input: ScriptCriticRoundInput; overrides: CrewOverrides; draft: GradedDraft };
 
-/** Chuỗi AI sửa truyện: Story Architect (model mạnh dựng dàn ý) trước, Writer dự phòng; bỏ tuyến trùng. */
+/** Chuỗi AI sửa truyện: đúng chuỗi của Writer (chủ kênh 13/12/2026: không dùng Opus để viết/sửa truyện). */
 function revisionRoutes(overrides: CrewOverrides) {
-  const routes = noChargeRoutes([...crewRoutes("story-architect", overrides), ...crewRoutes("writer", overrides)]);
-  return routes.filter((route, index) => routes.findIndex((other) => JSON.stringify(other) === JSON.stringify(route)) === index);
+  return noChargeRoutes(crewRoutes("writer", overrides));
 }
 
 /**
