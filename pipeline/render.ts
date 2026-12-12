@@ -2239,7 +2239,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 }
 
 // CLI: tsx pipeline/render.ts <videoId>  |  "seo:<videoId>" = chỉ làm lại SEO + cập nhật YouTube (không render)
-// |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
+// |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
 if (process.argv[1]?.endsWith("render.ts")) {
   const arg = process.argv[2] ?? "";
   const runJob = () => {
@@ -2329,6 +2329,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
+    // requc:<id>[+<id>…] = chạy lại RIÊNG QC AI trên bản xuất đã có (video chờ duyệt/giữ vì QC AI chết) — xem requc.ts.
+    if (arg.startsWith("requc:")) return import("./requc").then((x) => x.requcVideos(arg));
     if (arg.startsWith("remaster:")) return import("./remaster").then((x) => x.remasterVideo(parseRemasterArg(arg)));
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));

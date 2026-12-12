@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       video_id:
-        description: "ID video hoặc lifereference:analyze (sau khi chạy fetch trên máy local)"
+        description: "ID video, lifereference:analyze (sau khi chạy fetch trên máy local) hoặc requc:<id>[+<id>…] (chạy lại QC AI bản đã xuất)"
         required: true
 permissions:
   actions: write # lịch sử dựng nhiều lượt tự gọi lượt kế (history-dispatch) — read thì 403
