@@ -2,7 +2,8 @@
 
 import { ChevronDown, Wrench } from "lucide-react";
 import type { FlowData } from "@/lib/flow/model";
-import { availableVideoTools, scoreVerdict } from "@/lib/flow/video-tools";
+import { availableVideoTools, passVerdictView } from "@/lib/flow/video-tools";
+import type { StatusView } from "@/lib/settings-status";
 import { Chip } from "@/components/ui/chip";
 import type { VideoScores } from "./video-overview";
 import { VideoToolButtons } from "./video-tools";
@@ -11,10 +12,9 @@ const SCORE_MAX = 100;
 
 const INLINE_ICON_SIZE = 16;
 
-function ScoreChip({ label, value, passScore }: { label: string; value: number | null; passScore: number | null }) {
+function ScoreChip({ label, value, verdict }: { label: string; value: number | null; verdict: StatusView | null }) {
   if (value === null) return null;
-  const verdict = scoreVerdict(value, passScore);
-  return <Chip tone={verdict === "none" ? "idle" : verdict}>{label} {Math.round(value)}/{SCORE_MAX}{verdict === "ok" && " · Đạt"}{verdict === "bad" && " · Chưa đạt"}</Chip>;
+  return <Chip tone={verdict?.tone ?? "idle"}>{label} {Math.round(value)}/{SCORE_MAX}{verdict && ` · ${verdict.label}`}</Chip>;
 }
 
 /** Thanh trên desktop: hai điểm + menu "Công cụ" (chấm QC lại, dựng lại, thumbnail, tiêu đề, bỏ khoá). */
@@ -27,8 +27,8 @@ export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoSc
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 max-lg:hidden">
-        <ScoreChip label="QC" value={scores.qc} passScore={scores.qcPass} />
-        <ScoreChip label="Kịch bản" value={scores.doctor} passScore={scores.doctorPass} />
+        <ScoreChip label="QC" value={scores.qc} verdict={passVerdictView(scores.qc, scores.qcPass)} />
+        <ScoreChip label="Kịch bản" value={scores.doctor} verdict={scores.doctorVerdict} />
       </div>
       <details className="group relative shrink-0 max-lg:hidden">
         <summary className="btn-secondary inline-flex cursor-pointer list-none items-center gap-2 whitespace-nowrap">

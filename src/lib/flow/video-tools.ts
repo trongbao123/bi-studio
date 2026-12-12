@@ -1,4 +1,5 @@
 import type { Video } from "@/db/schema";
+import type { StatusView } from "@/lib/settings-status";
 
 export type VideoToolId = "requc" | "rerender" | "lifethumbs" | "retitle" | "doctorscore" | "liferewrite" | "unlock";
 
@@ -81,4 +82,11 @@ export type ScoreVerdict = "ok" | "bad" | "none";
 export function scoreVerdict(value: number | null, passScore: number | null): ScoreVerdict {
   if (value === null || passScore === null) return "none";
   return value >= passScore ? "ok" : "bad";
+}
+
+/** Nhãn đạt/chưa đạt theo ngưỡng; null khi chưa có điểm hoặc kênh không có ngưỡng. */
+export function passVerdictView(value: number | null, passScore: number | null): StatusView | null {
+  const verdict = scoreVerdict(value, passScore);
+  if (verdict === "none") return null;
+  return verdict === "ok" ? { tone: "ok", label: "Đạt" } : { tone: "bad", label: "Chưa đạt" };
 }

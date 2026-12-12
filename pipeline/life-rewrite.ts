@@ -25,7 +25,7 @@ export function untouchedByRender(video: { progress: unknown; assets: unknown })
 /**
  * Viết lại từng video (tuần tự); video không hợp lệ thì bỏ qua kèm lý do. Lỗi một truyện không chặn truyện sau.
  * Id có tiền tố "!" = ép viết lại cả video đã dựng dở (chủ kênh chọn): xoá tiến độ/tài sản cũ để lần dựng sau làm lại
- * từ đầu theo truyện mới, và tự xoá release + cache Actions của video (render.ts khôi phục ảnh/giọng từ đó; để lại thì truyện mới bị dựng bằng ảnh truyện cũ).
+ * từ đầu theo truyện mới: sau khi viết xong, tự xoá release + cache Actions của video (render.ts khôi phục ảnh/giọng từ đó; để lại thì truyện mới bị dựng bằng ảnh truyện cũ). Viết hỏng thì không xoá gì.
  */
 export async function rewriteLifeStories(targets: string[]): Promise<void> {
   for (const target of targets) {
@@ -52,9 +52,8 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   const { video, chapter } = row;
   if (!isLifeStory(row.series)) return `⏭ Video #${videoId}: không phải chuyện đời`;
   if (video.status !== "queued") return `⏭ Video #${videoId}: đang ${video.status}, không viết lại`;
+  if (video.youtubeVideoId) return `⏭ Video #${videoId}: đã đăng YouTube, không viết lại`;
   if (!force && !untouchedByRender(video)) return `⏭ Video #${videoId}: đã có ảnh/giọng theo truyện cũ — không viết lại`;
-  if (force) await discardRenderLeftovers(videoId);
-  if (force) await db().update(videos).set({ progress: { steps: {} }, assets: {}, error: null }).where(eq(videos.id, videoId));
   const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate, status: chapter.status };
   await db().insert(appSettings).values({ key: rewriteBackupKey(chapter.id), value: { ...backup, at: new Date().toISOString() } }).onConflictDoNothing();
   // Cờ slimRewriting: render hoãn nhận video này trong lúc chương đang trống/đang viết.
@@ -71,7 +70,27 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
     if (!video.meta?.slimRewriting) await db().update(videos).set({ meta: metaWithoutKeysSql(["slimRewriting"]) }).where(eq(videos.id, videoId));
     throw new Error(`đã khôi phục bản cũ — ${e instanceof Error ? e.message : String(e)}`);
   }
+  if (force) {
+    const cleared = await clearOldRenderState(videoId);
+    if (cleared) return cleared;
+  }
   return settleRewrittenChapter({ videoId, chapter, done });
+}
+
+/**
+ * Sau khi viết xong bản ép (khoá `slimRewriting` còn bật): xoá release + cache Actions rồi tiến độ/tài sản trong DB.
+ * Xoá lỗi thì giữ khoá, báo chủ kênh chạy lại và trả dòng báo (không chốt chương); xoá xong trả null.
+ */
+async function clearOldRenderState(videoId: number): Promise<string | null> {
+  try {
+    await discardRenderLeftovers(videoId);
+  } catch (e) {
+    const line = `⚠️ Viết lại truyện video #${videoId}: chưa xoá được ảnh cũ (${(e instanceof Error ? e.message : String(e)).slice(0, 200)}) — giữ khoá, chạy lại liferewrite:!${videoId}`;
+    await notify(line);
+    return line;
+  }
+  await db().update(videos).set({ progress: { steps: {} }, assets: {}, error: null }).where(eq(videos.id, videoId));
+  return null;
 }
 
 /** Đầu vào `settleRewrittenChapter`: chương vừa viết lại xong và kết quả lượt KẾT của nó. */

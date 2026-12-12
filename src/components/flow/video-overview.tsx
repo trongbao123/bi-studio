@@ -5,7 +5,8 @@ import Link from "next/link";
 import { formatSlot, type CardId, type FlowData, type Issue } from "@/lib/flow/model";
 import type { FlowSummary } from "@/lib/flow/summary";
 import { STATUS_LABEL } from "@/lib/flow/video-status";
-import { availableVideoTools, scoreVerdict } from "@/lib/flow/video-tools";
+import { availableVideoTools, passVerdictView } from "@/lib/flow/video-tools";
+import type { StatusView } from "@/lib/settings-status";
 import { videoHubHref } from "@/lib/video-review";
 import { StepList } from "./mobile-summary";
 import { Chip, type ChipTone } from "@/components/ui/chip";
@@ -23,8 +24,8 @@ const ICON_SIZE = 20;
 const ERROR_PREVIEW_CHARS = 800;
 const FIXED_BOTTOM = "calc(var(--tabbar-h, 0px) + 12px)";
 
-/** Điểm của video và ngưỡng đạt; kênh không có ngưỡng điểm kịch bản thì `doctorPass` là null. */
-export type VideoScores = { qc: number | null; doctor: number | null; qcPass: number; doctorPass: number | null };
+/** Điểm của video, ngưỡng đạt QC và nhãn điểm kịch bản (null khi kênh không có ngưỡng hoặc chưa có điểm). */
+export type VideoScores = { qc: number | null; doctor: number | null; qcPass: number; doctorVerdict: StatusView | null };
 
 const STATUS_TONE: Record<FlowData["video"]["status"], ChipTone> = {
   queued: "idle", rendering: "run", ready: "warn", failed: "bad", published: "ok", awaiting_approval: "warn", held: "warn",
@@ -52,15 +53,14 @@ function videoThumb(data: FlowData) {
   return data.video.meta?.yt?.thumb ?? data.video.files["thumbnail.jpg"] ?? null;
 }
 
-function ScoreCard({ label, value, passScore }: { label: string; value: number | null; passScore: number | null }) {
-  const verdict = scoreVerdict(value, passScore);
+function ScoreCard({ label, value, verdict }: { label: string; value: number | null; verdict: StatusView | null }) {
   return (
     <div className="min-w-0 flex-1 rounded-xl bg-white/[.04] px-3 py-2.5">
       <p className="text-sm text-muted">{label}</p>
       {value === null ? <p className="text-base text-muted">Chưa có</p> : (
         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="tabular text-2xl font-extrabold">{Math.round(value * SCORE_DECIMALS) / SCORE_DECIMALS}<span className="text-base font-semibold text-muted">/{SCORE_MAX}</span></span>
-          {verdict !== "none" && <Chip tone={verdict}>{verdict === "ok" ? "Đạt" : "Chưa đạt"}</Chip>}
+          {verdict && <Chip tone={verdict.tone}>{verdict.label}</Chip>}
         </p>
       )}
     </div>
@@ -87,8 +87,8 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
           <Link href={`/series/${data.series.id}`} className="min-w-0 truncate text-base text-muted underline-offset-4 hover:underline">{data.series.title}</Link>
         </div>
         <div className="flex gap-3">
-          <ScoreCard label="Điểm QC" value={scores.qc} passScore={scores.qcPass} />
-          <ScoreCard label="Điểm kịch bản" value={scores.doctor} passScore={scores.doctorPass} />
+          <ScoreCard label="Điểm QC" value={scores.qc} verdict={passVerdictView(scores.qc, scores.qcPass)} />
+          <ScoreCard label="Điểm kịch bản" value={scores.doctor} verdict={scores.doctorVerdict} />
         </div>
       </div>
     </div>

@@ -16,7 +16,7 @@ import { WriteButton } from "@/components/write-button";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { assetUrl } from "@/lib/asset-url";
-import { scriptScoreTone } from "@/lib/chapter-doctor";
+import { scriptScoreVerdict } from "@/lib/chapter-doctor";
 import { channelName } from "@/lib/channel-filter";
 import { narratorKindOf } from "@/lib/flow/tts-used";
 import { parseId } from "@/lib/params";
@@ -62,7 +62,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
   // Chương có nhiều bản (dựng lại) → lấy bản mới nhất.
   const videoByChapter = new Map<number, ChapterVideoState>(videoRows.map(({ chapterId, ...v }) => [chapterId, v]));
   const steps = list.map((c) => ({ chapter: c, step: chapterStep(c, videoByChapter.get(c.id)), score: scores.get(c.id) ?? null }))
-    .map((row) => ({ ...row, scoreTone: row.score === null ? null : scriptScoreTone(row.score, narratorKind) }));
+    .map((row) => ({ ...row, scoreVerdict: row.score === null ? null : scriptScoreVerdict(row.score, narratorKind) }));
   const countOf = (label: string) => steps.filter((x) => x.step.label === label).length;
   const pendingChapters = countOf("Chờ duyệt chương");
   const failed = countOf("Video lỗi");
@@ -104,7 +104,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
           <EmptyNote title="Chưa có chương nào" hint="Mở “Lên dàn ý thêm chương” để AI lên dàn ý các chương đầu." />
         ) : (
           <ul className="space-y-2">
-            {steps.map(({ chapter: c, step, score, scoreTone }) => (
+            {steps.map(({ chapter: c, step, score, scoreVerdict }) => (
               <li key={c.id} className="space-y-2 rounded-xl border border-border bg-white/[.03] p-3">
                 <Link href={`/chapters/${c.id}`} className="flex min-h-11 items-start gap-2 text-base font-semibold leading-snug hover:text-accent-2">
                   <span className="shrink-0 tabular-nums text-muted">#{c.number}</span>
@@ -112,7 +112,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
                 </Link>
                 <div className="flex flex-wrap items-center gap-2">
                   <Chip tone={step.tone}>{step.label}</Chip>
-                  {score !== null && scoreTone && <Chip tone={scoreTone}>Kịch bản {Math.round(score)}/100</Chip>}
+                  {score !== null && <Chip tone={scoreVerdict?.tone ?? "idle"}>Kịch bản {Math.round(score)}/100</Chip>}
                   <span className="ml-auto flex [&_a]:min-h-11 [&_button]:min-h-11 [&_a]:!text-base [&_button]:!text-base">
                     {c.status === "outline" && !videoByChapter.has(c.id)
                       ? <WriteButton chapterId={c.id} label="Viết" />

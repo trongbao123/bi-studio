@@ -19,6 +19,13 @@ export function parseCacheIds(json: string): number[] {
   }
 }
 
+const RELEASE_NOT_FOUND_PATTERN = /release not found|HTTP 404/i;
+
+/** Thông báo lỗi (stderr) của `gh release view` có nghĩa "release không tồn tại" — mọi lỗi khác (mạng, 5xx, quyền) không phải. */
+export function isReleaseNotFound(stderr: string): boolean {
+  return RELEASE_NOT_FOUND_PATTERN.test(stderr);
+}
+
 function ghCredentials(): { repo: string } | null {
   const repo = process.env.GITHUB_REPOSITORY;
   return process.env.GITHUB_ACTIONS && repo && process.env.GH_TOKEN ? { repo } : null;
@@ -27,7 +34,7 @@ function ghCredentials(): { repo: string } | null {
 /**
  * Xoá release `video-<id>` (ảnh, giọng `tts-cache.tar`) và cache Actions `render-<id>-*` của video. Dùng khi viết lại truyện:
  * render.ts khôi phục ảnh/giọng từ hai nơi này nên để lại thì truyện mới bị dựng bằng ảnh của truyện cũ.
- * Không chạy trên Actions (thiếu GH_TOKEN) thì bỏ qua; lỗi gh khác "không có release" được ném ra để không viết lại nửa vời.
+ * Không chạy trên Actions (thiếu GH_TOKEN) thì bỏ qua. Release không tồn tại thì bỏ qua bước xoá release; mọi lỗi gh khác ném ra để bên gọi không coi là đã dọn sạch.
  */
 export async function discardRenderLeftovers(videoId: number): Promise<void> {
   const credentials = ghCredentials();
@@ -37,7 +44,10 @@ export async function discardRenderLeftovers(videoId: number): Promise<void> {
   }
   const { repo } = credentials;
   const tag = `video-${videoId}`;
-  const hasRelease = await run("gh", ["release", "view", tag, "--repo", repo], { timeout: GH_TIMEOUT_MS }).then(() => true, () => false);
+  const hasRelease = await run("gh", ["release", "view", tag, "--repo", repo], { timeout: GH_TIMEOUT_MS }).then(() => true, (error: { stderr?: string }) => {
+    if (isReleaseNotFound(String(error.stderr ?? ""))) return false;
+    throw error;
+  });
   if (hasRelease) await run("gh", ["release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"], { timeout: GH_TIMEOUT_MS });
   const listed = await run("gh", ["cache", "list", "--repo", repo, "--key", renderCachePrefix(videoId), "--limit", String(CACHE_LIST_LIMIT), "--json", "id"], { timeout: GH_TIMEOUT_MS });
   for (const cacheId of parseCacheIds(listed.stdout)) await run("gh", ["cache", "delete", String(cacheId), "--repo", repo], { timeout: GH_TIMEOUT_MS });

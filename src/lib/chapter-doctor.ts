@@ -21,12 +21,12 @@ export function scriptPassScore(kind: NarratorKind): number | null {
   return kind === "history" ? CRITIC_PASS_SCORE : null;
 }
 
-/** Màu chip điểm kịch bản theo thể loại: chuyện đời ba mức Doctor, lịch sử hai mức (đạt/chưa đạt); null = không tô. */
-export function scriptScoreTone(score: number, kind: NarratorKind): StatusView["tone"] | null {
-  if (kind === "life") return doctorVerdict(score).tone;
+/** Nhãn điểm kịch bản theo thể loại, dùng chung trang truyện và trang video: chuyện đời ba mức Doctor, lịch sử hai mức; null = thể loại không có ngưỡng. */
+export function scriptScoreVerdict(score: number, kind: NarratorKind): StatusView | null {
+  if (kind === "life") return doctorVerdict(score);
   const passScore = scriptPassScore(kind);
   if (passScore === null) return null;
-  return score >= passScore ? "ok" : "bad";
+  return score >= passScore ? { tone: "ok", label: "Đạt" } : { tone: "bad", label: "Chưa đạt" };
 }
 
 const SHORT_AXIS_LABEL: Record<string, string> = {

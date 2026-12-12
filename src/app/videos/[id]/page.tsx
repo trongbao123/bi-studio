@@ -11,7 +11,7 @@ import { FlowStudio } from "@/components/flow/flow-studio";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { loadFlowPage } from "@/lib/flow/data";
 import { reviewScores } from "@/lib/home-queries";
-import { scriptPassScore } from "@/lib/chapter-doctor";
+import { scriptScoreVerdict } from "@/lib/chapter-doctor";
 import { parseId } from "@/lib/params";
 
 export default function VideoFlowPage({ params, searchParams }: PageProps<"/videos/[id]">) {
@@ -40,8 +40,8 @@ async function VideoFlow({ id }: { id: number }) {
   const page = await loadFlowPage(id);
   if (!page) notFound();
   const [scores, thresholds] = await Promise.all([reviewScores([id]), loadQcThresholds()]);
-  const doctorPass = scriptPassScore(page.data.series.narratorKind);
-  const videoScores = { qc: scores.get(id)?.qc ?? null, doctor: scores.get(id)?.doctor ?? null, qcPass: thresholds.pass, doctorPass };
+  const doctor = scores.get(id)?.doctor ?? null;
+  const videoScores = { qc: scores.get(id)?.qc ?? null, doctor, qcPass: thresholds.pass, doctorVerdict: doctor === null ? null : scriptScoreVerdict(doctor, page.data.series.narratorKind) };
   return <FlowStudio data={page.data} layout={page.layout} layoutH={page.layoutH} subLayout={page.subLayout} subLayoutH={page.subLayoutH} scores={videoScores} />;
 }
 
