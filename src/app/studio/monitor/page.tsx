@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
-import { PageHeader } from "@/components/flow/ui-local";
+import { PageHeader } from "@/components/ui/page-header";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { PROVIDERS } from "@/lib/ai/routing";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
@@ -278,7 +278,7 @@ async function MonitorContent() {
   const limitedModels = monitor.usage.filter((usage) => usage.limited).length;
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
-      <PageHeader title="Tình trạng" back="/studio" action={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
+      <PageHeader title="Tình trạng" backHref="/studio" action={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
       <p className="text-base text-muted">Đang chạy gì, hỏng gì, còn bao nhiêu lượt.</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Đang chạy" value={String(monitor.active.length + runningCrew)} hint={`${rendering} dựng · ${monitor.active.length - rendering} đăng · ${runningCrew} đoàn phim`} />
@@ -304,7 +304,7 @@ async function MonitorContent() {
 /** Một màn hình: số tổng trên cùng, việc đang chạy + lỗi ở giữa, hàng đợi và hạn mức ở dưới. */
 export default function MonitorPage() {
   return (
-    <Suspense fallback={<PageHeader title="Tình trạng" back="/studio" />}>
+    <Suspense fallback={<PageHeader title="Tình trạng" backHref="/studio" />}>
       <MonitorContent />
     </Suspense>
   );

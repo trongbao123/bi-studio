@@ -8,7 +8,9 @@ import { STATUS_LABEL } from "@/lib/flow/video-status";
 import { availableVideoTools, scoreVerdict } from "@/lib/flow/video-tools";
 import { videoHubHref } from "@/lib/video-review";
 import { StepList } from "./mobile-summary";
-import { Chip, PageHeader, Section, type ChipTone } from "./ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import { VideoToolButtons, useVideoTool, VIDEO_TOOL_COPY, VideoToolResultNote } from "./video-tools";
 
 const SCORE_MAX = 100;
@@ -21,7 +23,7 @@ const FIXED_BOTTOM = "calc(var(--tabbar-h, 0px) + 12px)";
 export type VideoScores = { qc: number | null; doctor: number | null; qcPass: number; doctorPass: number | null };
 
 const STATUS_TONE: Record<FlowData["video"]["status"], ChipTone> = {
-  queued: "idle", rendering: "run", ready: "wait", failed: "bad", published: "ok", awaiting_approval: "wait", held: "wait",
+  queued: "idle", rendering: "run", ready: "warn", failed: "bad", published: "ok", awaiting_approval: "warn", held: "warn",
 };
 const STATUS_TEXT: Record<FlowData["video"]["status"], string> = {
   queued: "Chờ dựng", rendering: "Đang dựng", ready: "Chờ đăng", failed: "Lỗi dựng", published: "Đã đăng", awaiting_approval: "Chờ duyệt", held: "Đang giữ lại",
@@ -145,10 +147,10 @@ export function VideoOverviewTop({ data, scores, summary, selected, onPick }: To
   const { video, chapter } = data;
   return (
     <div className="space-y-4 px-4 pt-3 lg:hidden">
-      <PageHeader title={`Video #${video.id} · Chương ${chapter.number}`} back="/videos" />
+      <PageHeader title={`Video #${video.id} · Chương ${chapter.number}`} backHref="/videos" />
       <Hero data={data} scores={scores} />
       <TodoSection data={data} summary={summary} onPick={onPick} />
-      <Section title="Các bước" action={<span className="text-base text-muted">{summary.headline}</span>}>
+      <Section title="Các bước" aside={<span className="text-base text-muted">{summary.headline}</span>}>
         <StepList steps={summary.steps} selected={selected} onPick={onPick} />
       </Section>
     </div>

@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { z } from "zod";
 import { desc, eq, inArray } from "drizzle-orm";
-import { Chip, PageHeader, Section, type ChipTone } from "@/components/flow/ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import { EdlTimeline } from "@/components/crew/edl-timeline";
 import { QcSheet } from "@/components/crew/qc-sheet";
 import { DoctorScoreSheet, StoryArchitectOutput } from "@/components/crew/story-architect-output";
@@ -20,7 +22,7 @@ import { scriptCritiqueSchema } from "@/lib/story/editor";
 const ROOM_JOB_LIMIT = 30;
 const JOB_STATUS: Record<CrewJob["status"], { label: string; tone: ChipTone }> = {
   queued: { label: "Chờ", tone: "idle" }, running: { label: "Đang làm", tone: "run" }, done: { label: "Xong", tone: "ok" },
-  returned: { label: "Bị trả về", tone: "wait" }, failed: { label: "Lỗi", tone: "bad" }, skipped: { label: "Bỏ qua", tone: "idle" },
+  returned: { label: "Bị trả về", tone: "warn" }, failed: { label: "Lỗi", tone: "bad" }, skipped: { label: "Bỏ qua", tone: "idle" },
 };
 const ROLE_PREVIEW_LIMIT = 30;
 const MEDIA_PREVIEW_LIMIT = 8;
@@ -157,7 +159,7 @@ export default async function RoomPage({ params }: PageProps<"/studio/room/[dept
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4">
-      <PageHeader title={DEPARTMENT_LABEL[dept as Department]} back="/studio/crew" />
+      <PageHeader title={DEPARTMENT_LABEL[dept as Department]} backHref="/studio/crew" />
       <p className="text-base text-muted">Các lượt làm việc gần nhất của phòng, mới nhất trước.</p>
       {jobs.length === 0 && <p className="glass rounded-2xl p-4 text-base text-muted">Phòng chưa có lượt làm việc nào. Khi video chạy qua phòng này, kết quả sẽ hiện ở đây.</p>}
       {jobs.map(({ job, chapterId }) => {

@@ -8,7 +8,11 @@ import { addHistoryTopicAction, writeHistoryScriptAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { HistoryTabs, historyTabOf, type HistoryTab } from "@/components/history-tabs";
 import { Bone } from "@/components/skeletons";
-import { BUTTON_CLASS, Chip, EmptyNote, FIELD_CLASS, PageHeader, Section, type ChipTone } from "@/components/story-ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { BUTTON_CLASS, FIELD_CLASS } from "@/components/ui/field-classes";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import { db } from "@/db";
 import { chapters, series, videos, type Chapter } from "@/db/schema";
 import { HISTORY_GENRE, HISTORY_STATUS_LABEL, historyTopicStatus, wikiTitleOf, type HistoryTopicStatus } from "@/lib/story/history";
@@ -48,7 +52,7 @@ async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
-      <PageHeader title={s.title} back="/series" />
+      <PageHeader title={s.title} backHref="/series" />
       <Section title="Viết kịch bản đề tài kế">
         <p className="text-base text-muted">Lịch sử Việt Nam và thế giới, không hư cấu: kịch bản chỉ dựa vào hồ sơ tư liệu. Viết và soát mất khoảng 15–30 phút trên GitHub Actions.</p>
         <ActionForm action={writeHistoryScriptAction.bind(null, s.id)} submitLabel="Viết kịch bản đề tài kế" pendingLabel="Đang gửi lệnh…" buttonClassName={`${BUTTON_CLASS} w-full sm:w-auto`} />
@@ -124,7 +128,7 @@ function TopicsTab({ seriesId, rows }: { seriesId: number; rows: TopicRow[] }) {
 function NoHistorySeries() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
-      <PageHeader title="Kênh lịch sử" back="/series" />
+      <PageHeader title="Kênh lịch sử" backHref="/series" />
       <EmptyNote title="Chưa có kênh lịch sử" hint="Tạo bộ Sử Ký Kể Chuyện: GitHub, mục Actions, workflow render, Run workflow với lệnh newhistory:lich-su." />
     </div>
   );

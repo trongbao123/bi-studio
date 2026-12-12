@@ -1,7 +1,7 @@
 import { CheckCircle2, CircleAlert, Clock3, Loader2, MinusCircle } from "lucide-react";
 import type { CardId, CardState } from "@/lib/flow/model";
 import type { FlowSummary } from "@/lib/flow/summary";
-import { Chip } from "./ui-local";
+import { Chip } from "@/components/ui/chip";
 
 const ICON_SIZE = 22;
 
@@ -18,7 +18,7 @@ function stepTone(state: CardState) {
   if (state === "run") return "run";
   if (state === "error") return "bad";
   if (state === "skip") return "idle";
-  return "wait";
+  return "warn";
 }
 
 type Props = { steps: FlowSummary["steps"]; selected: CardId; onPick: (id: CardId) => void };

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Loader2 } from "lucide-react";
-import { Chip, PageHeader, type ChipTone } from "@/components/flow/ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { PageHeader } from "@/components/ui/page-header";
 import type { CrewJob } from "@/db/schema";
 import { crewRoutes, loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
 import { recentJobsForRole, roleWeekStats } from "@/lib/crew/queries";
@@ -27,7 +28,7 @@ export async function RoleProfile({ roleId, compact = false }: { roleId: CrewRol
         <p className="text-base text-muted">{DEPARTMENT_LABEL[role.department]} · {enabled ? "Đang bật" : "Đang tắt"}</p>
       ) : (
         <>
-          <PageHeader title={role.title} back="/studio/crew" />
+          <PageHeader title={role.title} backHref="/studio/crew" />
           <p className="flex flex-wrap items-center gap-2 text-base text-muted">{DEPARTMENT_LABEL[role.department]} <Chip tone={enabled ? "ok" : "idle"}>{enabled ? "Đang bật" : "Đang tắt"}</Chip></p>
         </>
       )}
@@ -107,7 +108,7 @@ function TextField({ label, value }: { label: string; value: string }) {
 }
 
 const JOB_STATUS_LABEL: Record<CrewJob["status"], string> = { queued: "Chờ", running: "Đang làm", done: "Xong", returned: "Bị trả về", failed: "Lỗi", skipped: "Bỏ qua" };
-const JOB_STATUS_TONE: Record<CrewJob["status"], ChipTone> = { queued: "idle", running: "run", done: "ok", returned: "wait", failed: "bad", skipped: "idle" };
+const JOB_STATUS_TONE: Record<CrewJob["status"], ChipTone> = { queued: "idle", running: "run", done: "ok", returned: "warn", failed: "bad", skipped: "idle" };
 
 function RecentJobs({ jobs }: { jobs: CrewJob[] }) {
   return (

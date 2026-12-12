@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
-import { BUTTON_CLASS, FIELD_CLASS, PageHeader } from "@/components/story-ui-local";
+import { BUTTON_CLASS, FIELD_CLASS } from "@/components/ui/field-classes";
+import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
 
@@ -22,7 +23,7 @@ export const maxDuration = 300;
 export default function NewSeriesPage() {
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4">
-      <PageHeader title="Truyện mới" back="/series" />
+      <PageHeader title="Truyện mới" backHref="/series" />
       <p className="text-base text-muted">Gõ vài câu ý tưởng, AI dựng sẵn nhân vật, bối cảnh và tuyến truyện. Mọi thứ sửa lại được sau.</p>
       <ActionForm action={createSeriesAction} submitLabel="Tạo bộ truyện" pendingLabel="AI đang thiết kế truyện…" className="glass space-y-4 rounded-2xl p-4" buttonClassName={`${BUTTON_CLASS} w-full sm:w-auto`}>
         <div>

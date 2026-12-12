@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
-import { BUTTON_CLASS, Chip, EmptyNote, PageHeader, type ChipTone } from "@/components/story-ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { BUTTON_CLASS } from "@/components/ui/field-classes";
+import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/db";
 import { crewLessons } from "@/db/schema";
 import { isCrewRoleId, roleById, ROSTER } from "@/lib/crew/roster";
@@ -26,7 +29,7 @@ export default async function LessonsPage({ searchParams }: PageProps<"/studio/l
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
-      <PageHeader title="Sổ kinh nghiệm" back="/studio" />
+      <PageHeader title="Sổ kinh nghiệm" backHref="/studio" />
       <p className="text-base text-muted">Bài học AI rút ra từ các video đã làm, theo vai và trạng thái.</p>
       <form className="glass grid gap-3 rounded-2xl p-4 sm:grid-cols-[1fr_1fr_auto]">
         <select name="role" aria-label="Vai" defaultValue={roleFilter ?? ""} className={SELECT_CLASS}>

@@ -1,4 +1,4 @@
-import { Chip, type ChipTone } from "@/components/flow/ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
 import { roleById } from "@/lib/crew/roster";
 import { timelineBounds, timelineSpan, toLanes, type CrewTimelineJob } from "@/lib/crew/swimlane";
 
@@ -13,7 +13,7 @@ const STATUS_STYLE: Record<CrewTimelineJob["status"], string> = {
 
 const STATUS_TEXT: Record<CrewTimelineJob["status"], { label: string; tone: ChipTone }> = {
   queued: { label: "Chờ", tone: "idle" }, running: { label: "Đang làm", tone: "run" }, done: { label: "Xong", tone: "ok" },
-  returned: { label: "Bị trả về", tone: "wait" }, failed: { label: "Lỗi", tone: "bad" }, skipped: { label: "Bỏ qua", tone: "idle" },
+  returned: { label: "Bị trả về", tone: "warn" }, failed: { label: "Lỗi", tone: "bad" }, skipped: { label: "Bỏ qua", tone: "idle" },
 };
 
 const TIME_FORMAT = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });

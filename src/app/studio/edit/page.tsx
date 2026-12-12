@@ -2,7 +2,10 @@ import { Clapperboard, Search } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BUTTON_CLASS, Chip, EmptyNote, FIELD_CLASS, PageHeader, type ChipTone } from "@/components/story-ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { BUTTON_CLASS, FIELD_CLASS } from "@/components/ui/field-classes";
+import { PageHeader } from "@/components/ui/page-header";
 import { assetUrl } from "@/lib/asset-url";
 import { viewChannel } from "@/lib/channel-filter";
 import { EDITOR_PAGE_SIZE, exportsForChannel } from "@/lib/crew/editor-library";
@@ -71,7 +74,7 @@ async function FilmExports({ searchParams }: Pick<PageProps<"/studio/edit">, "se
   const drafts = shown.filter((episode) => episode.hasDraft).length;
   const nextPageHref = (number: number) => `/studio/edit?${new URLSearchParams({ q: query, page: String(number) })}`;
   return <>
-    <PageHeader title="Xưởng dựng phim" back="/studio" />
+    <PageHeader title="Xưởng dựng phim" backHref="/studio" />
     <p className="text-base text-muted">{shown.length} bản xuất{drafts > 0 && ` · ${drafts} đang có nháp`}. Bấm một thẻ để mở trình dựng.</p>
     <form action="/studio/edit" className="flex gap-2">
       <input name="q" type="search" aria-label="Tìm bản dựng" defaultValue={query} maxLength={MAX_SEARCH_LENGTH} placeholder="Tìm theo tập hoặc truyện" className={`${FIELD_CLASS} min-w-0 flex-1`} />

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { inspectorHref, workflowRunLink } from "@/components/crew/workforce-inspector-model";
-import { PageHeader } from "@/components/flow/ui-local";
+import { PageHeader } from "@/components/ui/page-header";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { formatTime, STATUS_LABEL } from "@/lib/flow/model";
@@ -148,13 +148,13 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
   const beforeJobId = parseStudioTaskId(before);
   const board = await loadTaskBoard({ taskId, beforeJobId });
   if (taskId !== undefined) return <div className="mx-auto w-full max-w-5xl space-y-4">
-    <PageHeader title={`Lịch sử video #${taskId}`} back="/studio/tasks"
+    <PageHeader title={`Lịch sử video #${taskId}`} backHref="/studio/tasks"
       action={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
     {board.detail ? <TaskDetails detail={board.detail} older={beforeJobId !== undefined} /> : <p className="glass rounded-2xl p-4 text-base text-muted">Không tìm thấy video #{taskId}. Kiểm tra lại mã hoặc mở danh sách video.</p>}
   </div>;
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4">
-      <PageHeader title="Lịch sử việc" back="/studio"
+      <PageHeader title="Lịch sử việc" backHref="/studio"
         action={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
       <p className="text-base text-muted">Mỗi lượt AI đã chạy, mới nhất trước.</p>
       <CrewJobPage jobs={board.jobs} nextJobCursor={board.nextJobCursor} isLatest={beforeJobId === undefined} />
@@ -175,7 +175,7 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
 /** Recent production tasks with drill-down to persisted attempts and progress dependencies. */
 export default function TaskManagerPage({ searchParams }: PageProps<"/studio/tasks">) {
   return (
-    <Suspense fallback={<PageHeader title="Lịch sử việc" back="/studio" />}>
+    <Suspense fallback={<PageHeader title="Lịch sử việc" backHref="/studio" />}>
       <TaskBoardContent searchParams={searchParams} />
     </Suspense>
   );

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { Chip, PageHeader } from "@/components/story-ui-local";
+import { Chip } from "@/components/ui/chip";
+import { PageHeader } from "@/components/ui/page-header";
 import { doctorVerdict } from "@/lib/chapter-doctor";
 import { channelName } from "@/lib/channel-filter";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
@@ -59,7 +60,7 @@ async function ReviewDetail({ params }: PageProps<"/studio/script-review/[chapte
   const comments = [...review.reasons, ...review.conflicts.map(conflict => `Lệch hồ sơ: ${conflict}`)];
   const verdict = doctorVerdict(review.score);
   return <div className="mx-auto w-full max-w-3xl space-y-4 break-words">
-    <PageHeader title={`Chương ${review.number}: ${review.title}`} back="/studio/script-review" />
+    <PageHeader title={`Chương ${review.number}: ${review.title}`} backHref="/studio/script-review" />
     <header className={panel}>
       <p className="text-base text-muted">{channelName(review.channel)}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

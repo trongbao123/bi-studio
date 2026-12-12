@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { FileText, Film, Image as ImageIcon, Mic, Smartphone, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Chip, EmptyNote, PageHeader, type ChipTone } from "@/components/story-ui-local";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { PageHeader } from "@/components/ui/page-header";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { STUDIO_PAGE_SIZE, studioMediaAssets, studioPage, studioScriptAssets } from "@/lib/studio-command";
 
@@ -124,7 +126,7 @@ async function AssetLibrary({ searchParams }: Pick<PageProps<"/studio/assets">, 
   const total = kind === "scripts" ? scripts.length : media.length;
   return (
     <>
-      <PageHeader title="Thư viện sản xuất" back="/studio" />
+      <PageHeader title="Thư viện sản xuất" backHref="/studio" />
       <nav aria-label="Loại tài nguyên" className="grid grid-cols-3 gap-1 rounded-2xl bg-white/[.05] p-1 text-base">
         {KINDS.map(({ id, label, href }) => (
           <Link key={id} href={href} aria-current={kind === id ? "page" : undefined}

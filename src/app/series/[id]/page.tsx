@@ -7,7 +7,11 @@ import { Suspense } from "react";
 import { planChaptersAction, updateSeriesAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Bone } from "@/components/skeletons";
-import { BUTTON_CLASS, Chip, EmptyNote, FIELD_CLASS, PageHeader, Section } from "@/components/story-ui-local";
+import { Chip } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { BUTTON_CLASS, FIELD_CLASS } from "@/components/ui/field-classes";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import { WriteButton } from "@/components/write-button";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
@@ -57,7 +61,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
-      <PageHeader title={s.title} back="/series" />
+      <PageHeader title={s.title} backHref="/series" />
       <section aria-label="Giới thiệu bộ truyện" className="glass flex items-center gap-3 rounded-2xl p-3 sm:gap-4 sm:p-4">
         <div className="grid aspect-video w-28 shrink-0 place-items-center overflow-hidden rounded-xl bg-surface-3 text-muted sm:w-48">
           {cover ? (

@@ -1,4 +1,4 @@
-import { PageHeader } from "@/components/flow/ui-local";
+import { PageHeader } from "@/components/ui/page-header";
 import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -57,7 +57,7 @@ async function VideoCrew({ id }: { id: number }) {
 
   return (
     <section className="mx-auto w-full max-w-5xl space-y-4 px-4 py-3">
-      <PageHeader title={`Đoàn phim · Video #${id}`} back={`/videos/${id}`} />
+      <PageHeader title={`Đoàn phim · Video #${id}`} backHref={`/videos/${id}`} />
       <p className="text-base text-muted">Từng vai trong đoàn phim AI đã làm gì cho video này, theo thứ tự thời gian.</p>
       <Swimlane jobs={jobs} />
     </section>

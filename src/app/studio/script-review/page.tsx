@@ -2,7 +2,9 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { Bone } from "@/components/skeletons";
-import { Chip, EmptyNote, PageHeader } from "@/components/story-ui-local";
+import { Chip } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { PageHeader } from "@/components/ui/page-header";
 import { doctorVerdict } from "@/lib/chapter-doctor";
 import { channelName } from "@/lib/channel-filter";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
@@ -63,7 +65,7 @@ async function ReviewList({ searchParams }: PageProps<"/studio/script-review">) 
 /** Bảng điểm Script Doctor: chương nào cần xem nằm ngay trên đầu, mỗi chương một thẻ có điểm + chip đạt/chưa. */
 export default function ScriptReviewPage(props: PageProps<"/studio/script-review">) {
   return <div className="mx-auto w-full max-w-3xl space-y-4">
-    <PageHeader title="Kiểm kịch bản" back="/studio" action={<Link href="/studio/room/development" className="inline-flex min-h-12 items-center text-base text-gold">Phòng phát triển</Link>} />
+    <PageHeader title="Kiểm kịch bản" backHref="/studio" action={<Link href="/studio/room/development" className="inline-flex min-h-12 items-center text-base text-gold">Phòng phát triển</Link>} />
     <p className="text-base text-muted">Điểm Script Doctor gần nhất của mỗi chương chuyện đời. Từ {LIFE_DOCTOR_PASS_SCORE} điểm là đạt.</p>
     <Suspense fallback={<Bone className="h-64 w-full rounded-2xl" />}>
       <StructureReferences />

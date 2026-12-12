@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { CheckCircle2 } from "lucide-react";
 import { connection } from "next/server";
-import { Chip, PageHeader, Section } from "@/components/story-ui-local";
+import { Chip } from "@/components/ui/chip";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import { channelName } from "@/lib/channel-filter";
 import { isPlayableMusicUrl, MUSIC_MOODS, MUSIC_TRACK_CAPS, readMusicLibrary, readMusicGeneration, type MusicTrack } from "@/lib/music-library";
 import { DecideForm } from "./decide-form";
@@ -112,7 +114,7 @@ export default async function MusicLibraryPage() {
   const generation = await readMusicGeneration().catch(() => null);
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
-      <PageHeader title="Nhạc AI" back="/studio" />
+      <PageHeader title="Nhạc AI" backHref="/studio" />
       <p className="text-base text-muted">Nghe thử rồi duyệt hoặc bỏ qua. Mỗi mood cần {MUSIC_TRACK_CAPS.approved} bài đã duyệt; thiếu thì video dùng kho nhạc cũ.</p>
       <PendingSection libraries={libraries} />
       {generation && <p className="text-base text-muted">Lượt sinh gần nhất: {[...generation.engines, ...(generation.libraryFallback ? ["library"] : [])].join(" · ")}</p>}

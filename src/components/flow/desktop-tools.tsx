@@ -3,7 +3,7 @@
 import { ChevronDown, Wrench } from "lucide-react";
 import type { FlowData } from "@/lib/flow/model";
 import { availableVideoTools, scoreVerdict } from "@/lib/flow/video-tools";
-import { Chip } from "./ui-local";
+import { Chip } from "@/components/ui/chip";
 import type { VideoScores } from "./video-overview";
 import { VideoToolButtons } from "./video-tools";
 

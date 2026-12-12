@@ -12,7 +12,7 @@ import { appSettings } from "@/db/schema";
 import { readWorkforceOverrides } from "@/lib/crew/overrides";
 import { DEFAULT_PUBLISH_POLICY, normalizePublishPolicies, PUBLISH_POLICY_KEY } from "@/lib/crew/publish-policy";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
-import { PageHeader } from "@/components/flow/ui-local";
+import { PageHeader } from "@/components/ui/page-header";
 import { saveWorkflowSettings } from "./actions";
 
 const CHANNELS = [
@@ -54,7 +54,7 @@ function tabHref(tab: TabId, params: Params) {
 
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
   return <div className="mx-auto w-full max-w-5xl space-y-4">
-    <Suspense fallback={<PageHeader title="Quy trình sản xuất" back="/studio" />}>
+    <Suspense fallback={<PageHeader title="Quy trình sản xuất" backHref="/studio" />}>
       <WorkflowBody searchParams={searchParams} />
     </Suspense>
   </div>;
@@ -67,7 +67,7 @@ async function WorkflowBody({ searchParams }: Pick<PageProps<"/studio/workflow">
   if (params.tab === "run" || (!params.tab && video)) redirect(video ? `/videos/${video}` : "/videos");
   const tab = pickTab(params.tab);
   return <>
-    <PageHeader title="Quy trình sản xuất" back="/studio" />
+    <PageHeader title="Quy trình sản xuất" backHref="/studio" />
     <p className="text-base text-muted">Ai trong đoàn phim AI làm gì, dùng model nào, khi nào video được đăng.</p>
     <nav aria-label="Phần quy trình" className="workflow-tabs">
       {TABS.map(({ id, label }) => <Link key={id} href={tabHref(id, params)} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}

@@ -1,4 +1,5 @@
-import { PageHeader, Section } from "@/components/flow/ui-local";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
@@ -63,7 +64,7 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
       </Section>;
     });
   return <section className="mx-auto w-full max-w-5xl space-y-4">
-    <PageHeader title="Phân cảnh" back={`/videos/${id}`} />
+    <PageHeader title="Phân cảnh" backHref={`/videos/${id}`} />
     <p className="text-base text-muted">{video.title}</p>
     {source ? <ScenePlayer src={`/api/videos/${id}/long.mp4?v=${source.assetId}`}><div className="space-y-4">{tables}</div></ScenePlayer> : tables}
     {!rows.length && !exportedRows.length && <p className="glass rounded-2xl p-4 text-base text-muted">Chưa ghi nhận dữ liệu theo từng cảnh cho bản dựng này. Dữ liệu sẽ có sau khi video được dựng.</p>}
