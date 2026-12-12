@@ -120,11 +120,23 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
       prompt: expect.stringContaining("thiếu đối đầu"),
     });
   });
+  it("lỗi AI không phải quota khi sửa toàn truyện thì lùi về viết lại hồi yếu nhất", async () => {
+    const { ai, generateText } = writer(["Hồi hai mới."], new Error("JSON sai schema"));
+    const result = await lifeRun(ai, doctor([72, 96])).outcome;
+    expect(result.text).toBe("Đoạn 0 kể chuyện.\n\nHồi hai mới.\n\nĐoạn 2 kể chuyện.");
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
+  it("tác giả không trả đoạn hợp lệ trên bản ngăn đoạn bằng 3 dòng trống thì vẫn lùi về viết lại hồi", async () => {
+    const { ai, generateText } = writer(["Hồi hai mới."], { paragraphs: [{ para: 99, text: "ngoài biên" }] });
+    await lifeRun(ai, doctor([72, 96]), { content: "Đoạn 0.\n\n\nĐoạn 1.\n\n\nĐoạn 2." }).outcome;
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
   it("Writer hết quota khi sửa toàn truyện thì giữ bản đã chấm, không viết lại hồi", async () => {
     const { ai, generateText } = writer([], new QuotaExhaustedError("quota"));
     const result = await lifeRun(ai, doctor([72])).outcome;
     expect(result.text).toBe(SCRIPT);
     expect(result.gate).toEqual({ status: "blocked", reason: expect.stringContaining("lịch sử điểm: 72") });
+    expect(result.gate?.reason).toContain("hết quota");
     expect(generateText).not.toHaveBeenCalled();
   });
   it("keeps the highest scored draft and its matching verdict if a rewrite regresses", async () => {
