@@ -34,17 +34,7 @@ export interface BackdropScene {
 
 export const PARALLAX_RAD = (3 * Math.PI) / 180;
 
-/** PRNG tất định (mulberry32) để cảnh dựng lại giống hệt, không phụ thuộc Math.random. */
-export function createRandom(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { createRandom } from "@/lib/scene3d/random";
 
 /** Xấp xỉ Gauss (tổng 3 số đều) trong khoảng [-1, 1]. */
 export function gaussish(rand: () => number): number {
