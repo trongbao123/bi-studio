@@ -27,6 +27,7 @@ vi.mock("@/db", () => {
   const database = {
     select: (fields: Record<string, unknown>) => ({ from: () => ({ where: async () => {
       if ("channelId" in fields) return mocks.channels;
+      if ("value" in fields && !("version" in fields)) return [{ value: mocks.rows.get(derivedKey) }];
       if (!mocks.rows.has(rawKey)) return [];
       return [{ value: mocks.rows.get(rawKey), version: "1" }];
     } }) }),
@@ -45,10 +46,14 @@ vi.mock("@/lib/secrets", () => ({ loadSecrets: mocks.loadSecrets }));
 vi.mock("@/lib/ai", () => ({ textProvider: () => ({ generateJson: mocks.generate, lastModel: "test" }) }));
 vi.mock("@/lib/crew/overrides", () => ({ crewRoutes: () => [{ provider: "codex-cli", model: "test" }], loadCrewOverrides: vi.fn() }));
 vi.mock("./crew", () => ({ runUrl: () => undefined, CrewRecorder: class { start() { return Promise.resolve({ done: mocks.done, skip: mocks.skip, fail: mocks.fail }); } } }));
+import { getLifeReference } from "@/lib/story/life-reference";
 import { collectLifeReferences } from "./life-reference";
 
 const candidate = { id: "abcdefghijk", title: "Chuyện gia đình", channel: "Ngoài", channel_id: "other", duration: 3600, view_count: 1000 };
-const analysis = { isLifeStory: true, hookType: "Cảnh xung đột", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "Lựa chọn", endingStyle: "Hòa giải", themeGroup: "Gia đình", retentionDevice: "Câu hỏi chưa trả lời" };
+const analysis = { hookType: "Mở giữa xung đột", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "phản kháng trực diện", endingStyle: "Hoà giải", themeGroup: "Gia đình", narrativeVoice: "Ngôi thứ nhất" };
+const tenSources = Array.from({ length: 10 }, (_, index) => ({
+  ...candidate, id: `reference0${index}`, channel_id: `channel${index}`,
+}));
 function searchResults(entries: object[], downloadError?: string) {
   mocks.execute.mockImplementation(async (_file, args: string[]) => {
     if (args.includes("--flat-playlist")) return { stdout: entries.map(entry => JSON.stringify(entry)).join("\n"), stderr: "" };
@@ -70,7 +75,8 @@ beforeEach(() => {
   mocks.channels = [{ channelId: "mine" }];
   mocks.files = ["reference.vi.vtt"];
   mocks.readFile.mockResolvedValue(caption);
-  mocks.generate.mockResolvedValue(analysis);
+  mocks.generate.mockImplementation(async ({ schema }) => schema.parse(schema.shape.format
+    ? { format: "narration", isLifeStory: true } : analysis));
   searchResults([candidate]);
 });
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
@@ -84,7 +90,7 @@ describe("lifereference", () => {
   it("fetch parses flat search results, filters own and short videos and stores deduplicated captions without a secret", async () => {
     vi.stubEnv("SECRETS_KEY", "");
     searchResults([candidate, candidate, { ...candidate, id: "ownvideo123", channel_id: "mine", view_count: 9999 },
-      { ...candidate, id: "shortvid123", duration: 1800, view_count: 9999 }]);
+      { ...candidate, id: "shortvid123", duration: 1199, view_count: 9999 }]);
     await collectLifeReferences("lifereference:fetch:3");
     const rows = mocks.rows.get(rawKey) as { transcript: string }[];
     expect(rows).toHaveLength(1);
@@ -96,20 +102,37 @@ describe("lifereference", () => {
     expect(mocks.rm).toHaveBeenCalledOnce();
   });
   it("analyze reads the saved batch without yt-dlp, publishes the lesson and removes raw", async () => {
-    await collectLifeReferences("lifereference:fetch:1");
+    searchResults(tenSources);
+    await collectLifeReferences("lifereference:fetch:10");
     mocks.execute.mockClear();
     await collectLifeReferences("lifereference:analyze");
     expect(mocks.execute).not.toHaveBeenCalled();
     expect(mocks.withReservedTransaction).toHaveBeenCalledOnce();
     expect(mocks.generate.mock.calls[0][0]).toMatchObject({ sensitivePrompt: true, prompt: expect.stringContaining(sentence) });
     expect(mocks.rows.has(rawKey)).toBe(false);
-    expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), videos: [{ id: candidate.id }] });
+    expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), version: 2, videos: expect.arrayContaining([expect.objectContaining({ id: "reference00" })]) });
     expect(JSON.stringify(mocks.rows.get(derivedKey))).not.toContain(sentence);
   });
+  it("keeps a readable legacy lesson when one film leaves nine confirmed stories", async () => {
+    const legacy = { scannedAt: new Date().toISOString(), lesson: "Bản học trước", videos: [{
+      id: candidate.id, channel: candidate.channel, channelId: candidate.channel_id, title: candidate.title,
+      views: 1000, durationSeconds: 3600, analysis: { hookType: "Nhãn cũ", climaxMechanism: "Lựa chọn",
+        endingStyle: "Mở", themeGroup: "Gia đình", retentionDevice: "Tò mò",
+        mainConflictMinute: null, escalationMinutes: [], dialoguePercent: 72 },
+    }] };
+    mocks.rows.set(derivedKey, legacy);
+    searchResults(tenSources);
+    mocks.generate.mockResolvedValueOnce({ format: "multi_role", isLifeStory: true });
+    await expect(collectLifeReferences("lifereference:10")).rejects.toThrow(/9 video hợp lệ.*10/);
+    expect(mocks.rows.get(derivedKey)).toEqual(legacy);
+    expect(await getLifeReference()).toEqual(legacy);
+    expect(mocks.rows.has(rawKey)).toBe(false);
+  });
   it("legacy numeric command runs both phases", async () => {
-    await collectLifeReferences("lifereference:1");
-    expect(mocks.generate).toHaveBeenCalledOnce();
-    expect(mocks.rows.has(derivedKey)).toBe(true);
+    mocks.rows.set(derivedKey, { lesson: "trước" });
+    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow(/1 video hợp lệ.*10/);
+    expect(mocks.generate).toHaveBeenCalledTimes(2);
+    expect(mocks.rows.get(derivedKey)).toEqual({ lesson: "trước" });
     expect(mocks.rows.has(rawKey)).toBe(false);
   });
   it("spaces downloads by 2–5 seconds", async () => {
@@ -191,15 +214,25 @@ describe("lifereference", () => {
     await expect(collectLifeReferences("lifereference:fetch:2")).rejects.toThrow(/bot|429/i);
     expect(mocks.execute.mock.calls.filter(([, args]) => args.includes("--skip-download"))).toHaveLength(1);
   });
-  it.each([
-    { ...analysis, isLifeStory: false },
-    { ...analysis, escalationMinutes: [61] },
-    { ...analysis, hookType: sentence },
-  ])("rejects unusable analysis without replacing the previous lesson", async invalid => {
+  it.each(["multi_role", "uncertain"])("excludes %s before structural analysis", async format => {
+    mocks.generate.mockResolvedValueOnce({ format, isLifeStory: true });
     mocks.rows.set(derivedKey, { lesson: "trước" });
-    mocks.generate.mockResolvedValue(invalid);
-    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow();
+    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow(/0 video hợp lệ/);
+    expect(mocks.generate).toHaveBeenCalledOnce();
     expect(mocks.rows.get(derivedKey)).toEqual({ lesson: "trước" });
-    if (!invalid.isLifeStory) expect(mocks.rows.has(rawKey)).toBe(false);
+    expect(mocks.rows.has(rawKey)).toBe(false);
+  });
+  it("backfills a missing caption before stopping at the requested count", async () => {
+    searchResults([candidate, { ...candidate, id: "external123" }, { ...candidate, id: "external456" }]);
+    mocks.readFile.mockResolvedValueOnce("WEBVTT");
+    await collectLifeReferences("lifereference:fetch:2");
+    expect(mocks.rows.get(rawKey)).toMatchObject([{ id: "external123" }, { id: "external456" }]);
+  });
+  it("keeps the pending batch if conflict or escalation times exceed the duration", async () => {
+    mocks.generate.mockResolvedValueOnce({ format: "narration", isLifeStory: true })
+      .mockResolvedValueOnce({ ...analysis, escalationMinutes: [61] });
+    await expect(collectLifeReferences("lifereference:1")).rejects.toThrow(/thử lại/);
+    expect(mocks.rows.has(rawKey)).toBe(true);
+    expect(mocks.rows.has(derivedKey)).toBe(false);
   });
 });
