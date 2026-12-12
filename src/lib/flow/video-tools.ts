@@ -1,5 +1,6 @@
 import type { Video } from "@/db/schema";
 import type { StatusView } from "@/lib/settings-status";
+import type { RewriteProgress } from "@/lib/story/rewrite-state";
 
 export type VideoToolId = "requc" | "rerender" | "lifethumbs" | "retitle" | "doctorscore" | "liferewrite" | "lifecleanup" | "unlock";
 
@@ -12,6 +13,8 @@ export type VideoToolInput = {
   slimRewriting: boolean;
   /** `meta.pendingAssetCleanup`: truyện mới đã viết nhưng ảnh/giọng truyện cũ chưa xoá xong. */
   pendingAssetCleanup: boolean;
+  /** Tiến độ viết lại truyện (chỉ cần khi còn `pendingAssetCleanup`); null = chưa biết, coi như đang chạy. */
+  rewriteProgress: RewriteProgress | null;
   /** Truyện thuộc kênh chuyện đời (chỉ kênh này có lệnh làm lại thumbnail/tiêu đề). */
   life: boolean;
 };
@@ -48,15 +51,33 @@ export const REWRITE_UNAVAILABLE_MESSAGE = "Chỉ viết lại được khi vide
 
 /**
  * Một nơi quyết định "Viết lại truyện" có dùng được không — trang video, tờ duyệt, trang chương và server action cùng gọi.
- * Khớp pipeline/life-rewrite.ts: chỉ video chuyện đời đang `queued`, chưa lên YouTube, chưa bị khoá viết lại.
+ * Khớp pipeline/life-rewrite.ts: chỉ video chuyện đời đang `queued`, chưa lên YouTube, chưa bị khoá viết lại. Riêng ca còn cờ dọn ảnh cũ mà lượt viết đã chết (`stalled`) vẫn cho viết lại để thoát kẹt.
  */
-export function canRewriteLifeStory({ status, youtubeVideoId, slimRewriting, pendingAssetCleanup, life }: Pick<VideoToolInput, "status" | "youtubeVideoId" | "slimRewriting" | "pendingAssetCleanup" | "life">): boolean {
-  return life && status === "queued" && !youtubeVideoId && !slimRewriting && !pendingAssetCleanup;
+export function canRewriteLifeStory({ status, youtubeVideoId, slimRewriting, pendingAssetCleanup, rewriteProgress, life }: Pick<VideoToolInput, "status" | "youtubeVideoId" | "slimRewriting" | "pendingAssetCleanup" | "rewriteProgress" | "life">): boolean {
+  if (!life || status !== "queued" || youtubeVideoId) return false;
+  if (pendingAssetCleanup) return rewriteProgress === "stalled";
+  return !slimRewriting;
+}
+
+/** Trạng thái video còn cờ dọn ảnh cũ: theo tiến độ viết khi video còn dùng được; `orphan` = cờ treo trên video không queued/đã đăng/không phải chuyện đời. */
+export type PendingCleanupView = "none" | RewriteProgress | "orphan";
+
+/** Quyết định MỘT chỗ cho nút Dọn ảnh cũ, nút Viết lại truyện (ca kẹt), khối "Đang viết lại" và ghi chú cờ treo. */
+export function pendingCleanupView({ pendingAssetCleanup, status, youtubeVideoId, life, rewriteProgress }: Pick<VideoToolInput, "pendingAssetCleanup" | "status" | "youtubeVideoId" | "life" | "rewriteProgress">): PendingCleanupView {
+  if (!pendingAssetCleanup) return "none";
+  if (!life || status !== "queued" || youtubeVideoId) return "orphan";
+  return rewriteProgress ?? "running";
+}
+
+function pendingCleanupTools(video: VideoToolInput): VideoToolId[] {
+  const view = pendingCleanupView(video);
+  if (view === "finished") return ["lifecleanup"];
+  return view === "stalled" ? ["liferewrite"] : [];
 }
 
 /** Công cụ hợp lệ với trạng thái hiện tại của video, theo thứ tự hiện nút. Video còn ảnh cũ chưa dọn chỉ còn "dọn ảnh cũ"; video bị khoá hàng chỉ còn "bỏ khoá". */
 export function availableVideoTools(video: VideoToolInput): VideoToolId[] {
-  if (video.pendingAssetCleanup) return ["lifecleanup"];
+  if (video.pendingAssetCleanup) return pendingCleanupTools(video);
   if (video.slimRewriting) return ["unlock"];
   const tools: [VideoToolId, boolean][] = [
     ["requc", canRerunQc(video)],
@@ -67,6 +88,11 @@ export function availableVideoTools(video: VideoToolInput): VideoToolId[] {
     ["liferewrite", canRewriteLifeStory(video)],
   ];
   return tools.filter(([, allowed]) => allowed).map(([tool]) => tool);
+}
+
+/** Công cụ chạy AI (bị chặn khi studio tạm dừng AI); bỏ khoá và dọn ảnh cũ chỉ sửa DB/xoá file. */
+export function toolNeedsAi(tool: VideoToolId): boolean {
+  return tool !== "unlock" && tool !== "lifecleanup";
 }
 
 /** Lệnh `render.yml` (JOB_ARG) của công cụ; "bỏ khoá" chỉ sửa DB và "dựng lại" đi qua `rerenderAction` nên không có lệnh. */

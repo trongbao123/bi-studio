@@ -42,7 +42,7 @@ export default function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
 /** Lý do tắt nút "Viết lại truyện" (cùng điều kiện với server action); undefined = dùng được. */
 function rewriteDisabledReason(video: ChapterMainVideo | null): string | undefined {
   if (!video) return "Chương chưa có video — dùng “AI viết lại” ở đầu trang.";
-  const allowed = canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, pendingAssetCleanup: video.pendingAssetCleanup, life: true });
+  const allowed = canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, pendingAssetCleanup: video.pendingAssetCleanup, rewriteProgress: video.rewriteProgress, life: true });
   return allowed ? undefined : REWRITE_UNAVAILABLE_MESSAGE;
 }
 

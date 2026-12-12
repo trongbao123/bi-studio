@@ -6,6 +6,7 @@ import type { QcIssue } from "@/lib/crew/qc-types";
 import { TITLES, type NodeId } from "@/lib/flow/model";
 import type { VideoProgress } from "@/lib/flow/progress";
 import { isLifeStory } from "@/lib/story/life";
+import { rewriteProgressIfPending } from "@/lib/story/rewrite-lock";
 import { splitTodoVideos } from "@/lib/video-review";
 
 export type SeriesCard = {
@@ -192,6 +193,7 @@ export async function videoPanel(id: number) {
   if (!row) return null;
   const { seriesId, chapterId, genre, slimRewriting, pendingAssetCleanup, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
   return {
+    rewriteProgress: await rewriteProgressIfPending(id, pendingAssetCleanup),
     card: toVideoCard(card),
     seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, pendingAssetCleanup, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,

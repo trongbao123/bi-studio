@@ -6,6 +6,7 @@ import { appSettings, chapters, series, videos, type Chapter } from "@/db/schema
 import { notify, WEB_URL } from "@/lib/notify";
 import { isLifeStory, lifeTargetWords } from "@/lib/story/life";
 import { maxContinues, wordCount } from "@/lib/story/prompts";
+import { loadRewriteProgress } from "@/lib/story/rewrite-lock";
 import { hasUnresolvedOpeningGate, writeChapterStep } from "@/lib/story/service";
 import { discardRenderLeftovers } from "./render-leftovers";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
@@ -67,7 +68,7 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   } catch (e) {
     // Viết hỏng giữa chừng (hết lượt…) → trả bản cũ, video dựng như trước.
     await db().update(chapters).set({ ...backup, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
-    const flagsToDrop = [...(video.meta?.slimRewriting ? [] : ["slimRewriting"]), ...(force ? ["pendingAssetCleanup"] : [])];
+    const flagsToDrop = [...(video.meta?.slimRewriting ? [] : ["slimRewriting"]), ...(force && !video.meta?.pendingAssetCleanup ? ["pendingAssetCleanup"] : [])];
     if (flagsToDrop.length) await db().update(videos).set({ meta: metaWithoutKeysSql(flagsToDrop) }).where(eq(videos.id, videoId));
     throw new Error(`đã khôi phục bản cũ — ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -100,7 +101,11 @@ async function clearOldRenderState(videoId: number): Promise<string | null> {
   return null;
 }
 
-/** Chạy lại RIÊNG bước dọn ảnh cũ cho video còn cờ `pendingAssetCleanup` (lệnh `lifecleanup:`), rồi chốt chương như sau khi viết lại; không viết lại truyện. */
+/**
+ * Chạy lại RIÊNG bước dọn ảnh cũ cho video còn cờ `pendingAssetCleanup` (lệnh `lifecleanup:`); không viết lại truyện.
+ * Chỉ dọn khi truyện đã viết xong (`rewriteProgressOf`). Video còn khoá thì chốt chương như sau khi viết lại; video đã được duyệt tay
+ * vào hàng dựng (`queueVideo` chỉ gỡ khoá, giữ nguyên cổng mở đầu) thì chỉ báo dọn xong, không báo "GIỮ bản nháp".
+ */
 export async function cleanupLifeAssets(targets: string[]): Promise<void> {
   for (const target of targets) {
     const videoId = Number(target);
@@ -125,8 +130,15 @@ async function cleanupOne(videoId: number): Promise<string> {
   const { video, chapter } = row;
   if (!isLifeStory(row.series) || video.status !== "queued" || video.youtubeVideoId) return `⏭ Video #${videoId}: không ở trạng thái chờ dọn ảnh cũ`;
   if (!video.meta?.pendingAssetCleanup) return `⏭ Video #${videoId}: không còn ảnh cũ chờ dọn`;
+  const progress = await loadRewriteProgress(videoId);
+  if (progress !== "finished") return `⏭ Video #${videoId}: truyện chưa viết xong (${progress}) — không dọn ảnh cũ; chạy liferewrite:!${videoId} nếu lượt viết đã chết`;
   const cleared = await clearOldRenderState(videoId);
   if (cleared) return cleared;
+  if (!video.meta?.slimRewriting) {
+    const released = `🧹 Dọn ảnh cũ video #${videoId} xong — video đã được duyệt tay vào hàng dựng, không chốt lại chương`;
+    await notify(released);
+    return released;
+  }
   return settleRewrittenChapter({ videoId, chapter, done: { words: wordCount(chapter.content), warning: null, openingGate: chapter.openingGate } });
 }
 

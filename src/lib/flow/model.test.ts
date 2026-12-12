@@ -22,6 +22,7 @@ function data(v: VideoOverrides = {}, extra: Partial<Omit<FlowData, "video">> = 
       uploadError: null,
       youtubeVideoId: null,
       youtubeShortId: null,
+      rewriteProgress: null,
       ...v,
     },
     chapter: { id: 7, number: 12, title: "Huyết Ma Điện", words: 5840, content: "Gió tanh…", outline: "dàn ý", approvedAt: "2026-11-09T07:00:00.000Z" },

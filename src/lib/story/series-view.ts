@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, crewJobs, videos, type Video } from "@/db/schema";
+import { rewriteProgressIfPending } from "./rewrite-lock";
+import type { RewriteProgress } from "./rewrite-state";
 
 export type SeriesCover = { videoId: number; version: number | null };
 
@@ -27,7 +29,7 @@ export async function latestCriticScores(chapterIds: number[]): Promise<Map<numb
   return new Map(rows.flatMap((row) => (row.chapterId === null || row.score === null ? [] : [[row.chapterId, row.score] as const])));
 }
 
-export type ChapterMainVideo = { id: number; status: Video["status"]; youtubeVideoId: string | null; rewriteHeld: boolean; pendingAssetCleanup: boolean };
+export type ChapterMainVideo = { id: number; status: Video["status"]; youtubeVideoId: string | null; rewriteHeld: boolean; pendingAssetCleanup: boolean; rewriteProgress: RewriteProgress | null };
 
 /** Video dài mới nhất của chương (bỏ bản gộp và Short) + cờ đang chờ viết lại truyện (`meta.slimRewriting`); null = chương chưa có video. */
 export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVideo | null> {
@@ -37,5 +39,6 @@ export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVi
     .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`))
     .orderBy(desc(videos.id))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  return { ...row, rewriteProgress: await rewriteProgressIfPending(row.id, row.pendingAssetCleanup) };
 }

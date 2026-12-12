@@ -22,7 +22,7 @@ export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoSc
   const { video, series } = data;
   const tools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: Boolean(video.meta?.slimRewriting), pendingAssetCleanup: Boolean(video.meta?.pendingAssetCleanup), life: series.narratorKind === "life",
+    slimRewriting: Boolean(video.meta?.slimRewriting), pendingAssetCleanup: Boolean(video.meta?.pendingAssetCleanup), rewriteProgress: video.rewriteProgress, life: series.narratorKind === "life",
   });
   return (
     <>

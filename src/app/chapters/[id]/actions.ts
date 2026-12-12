@@ -59,7 +59,7 @@ export async function rewriteChapterAction(chapterId: number): Promise<ActionSta
     await assertLifeChapter(chapterId);
     const video = await chapterMainVideo(chapterId);
     if (!video) throw new Error(NO_VIDEO_MESSAGE);
-    if (!canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, pendingAssetCleanup: video.pendingAssetCleanup, life: true })) throw new Error(REWRITE_UNAVAILABLE_MESSAGE);
+    if (!canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, pendingAssetCleanup: video.pendingAssetCleanup, rewriteProgress: video.rewriteProgress, life: true })) throw new Error(REWRITE_UNAVAILABLE_MESSAGE);
     await sendCommand({ tool: "liferewrite", videoId: video.id });
     revalidatePath(`/chapters/${chapterId}`);
     return "Đã gửi lệnh viết lại truyện — video của chương chờ viết lại xong mới dựng.";

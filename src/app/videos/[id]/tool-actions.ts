@@ -6,9 +6,9 @@ import { attempt, rerenderAction, type ActionState } from "@/app/actions";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { actionsRunsUrl, availableVideoTools, videoToolCommand, type VideoToolId } from "@/lib/flow/video-tools";
+import { actionsRunsUrl, availableVideoTools, toolNeedsAi, videoToolCommand, type VideoToolId } from "@/lib/flow/video-tools";
 import { isLifeStory } from "@/lib/story/life";
-import { releaseRewriteLock } from "@/lib/story/rewrite-lock";
+import { releaseRewriteLock, rewriteProgressIfPending } from "@/lib/story/rewrite-lock";
 import { dispatchCommand } from "@/lib/story/videos";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 
@@ -25,7 +25,8 @@ async function loadToolInput(videoId: number) {
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   if (!row) return null;
-  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), pendingAssetCleanup: Boolean(row.meta?.pendingAssetCleanup), life: isLifeStory({ genre: row.genre }) };
+  const pendingAssetCleanup = Boolean(row.meta?.pendingAssetCleanup);
+  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), pendingAssetCleanup, rewriteProgress: await rewriteProgressIfPending(videoId, pendingAssetCleanup), life: isLifeStory({ genre: row.genre }) };
 }
 
 async function unlockVideo(videoId: number): Promise<string> {
@@ -34,7 +35,7 @@ async function unlockVideo(videoId: number): Promise<string> {
 }
 
 async function dispatchTool(tool: Exclude<VideoToolId, "unlock">, videoId: number, chapterId: number): Promise<string> {
-  if (await studioAiPaused()) throw new Error(PAUSED_MESSAGE);
+  if (toolNeedsAi(tool) && await studioAiPaused()) throw new Error(PAUSED_MESSAGE);
   if (tool === "rerender") {
     const result = await rerenderAction(videoId);
     if (result.error) throw new Error(result.error);
