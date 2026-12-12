@@ -31,6 +31,11 @@ describe("analyzeBodyAxis", () => {
     expect(found.length).toBeCloseTo(BODY_LENGTH, 5);
   });
 
+  it.each([1 as const, -1 as const])("không chỉ định đầu: tự nhận đầu là phía đỉnh dày (phía %i)", (headSide) => {
+    const found = analyzeBodyAxis(fakeBody(0, headSide));
+    expect(found.forward).toEqual([headSide, 0, 0]);
+  });
+
   it("hệ trục thuận: side = up × forward, ba trục trực chuẩn", () => {
     const { forward, up, side } = analyzeBodyAxis(fakeBody(0, 1), "max");
     expect(forward).toEqual([1, 0, 0]);
