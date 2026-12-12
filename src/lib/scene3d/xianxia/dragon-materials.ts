@@ -2,7 +2,7 @@ import { Color, DoubleSide, ShaderMaterial } from "three";
 import { DRAGON_PALETTE } from "@/lib/scene3d/xianxia/dragon-shape";
 import { DRAGON_FIN_FRAGMENT, DRAGON_METAL_FRAGMENT, DRAGON_PLAIN_VERTEX, DRAGON_SCALE_FRAGMENT, DRAGON_SCALE_VERTEX } from "@/lib/scene3d/xianxia/shaders/dragon-scales.glsl";
 
-/** Vật liệu vảy dùng chung cho thân, đầu và chân. */
+/** Vật liệu vảy dùng chung cho thân và đầu. */
 export function makeScaleMaterial(capacity: number, spacing: number): ShaderMaterial {
   return new ShaderMaterial({
     vertexShader: DRAGON_SCALE_VERTEX,

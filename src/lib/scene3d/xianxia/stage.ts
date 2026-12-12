@@ -84,7 +84,13 @@ export function buildSkyPixels(seed: number): Uint8Array {
   const pixels = new Uint8Array(SKY_WIDTH * SKY_HEIGHT * 4);
   for (let row = 0; row < SKY_HEIGHT; row++) {
     const [red, green, blue] = sampleSkyColor(row / (SKY_HEIGHT - 1));
-    for (let column = 0; column < SKY_WIDTH; column++) pixels.set([Math.round(red), Math.round(green), Math.round(blue), 255], (row * SKY_WIDTH + column) * 4);
+    for (let column = 0; column < SKY_WIDTH; column++) {
+      const slot = (row * SKY_WIDTH + column) * 4;
+      pixels[slot] = Math.round(red);
+      pixels[slot + 1] = Math.round(green);
+      pixels[slot + 2] = Math.round(blue);
+      pixels[slot + 3] = 255;
+    }
   }
   addMoon(pixels);
   addStars(pixels, seed);

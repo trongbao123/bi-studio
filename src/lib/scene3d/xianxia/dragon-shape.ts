@@ -41,30 +41,29 @@ const spineLow = new Vector3();
 const spineHigh = new Vector3();
 const axisLow = new Vector3();
 
-type NodeSpan = { lower: number; upper: number; blend: number };
-
-function lerpAxis(source: Float64Array, span: NodeSpan, out: Vector3): Vector3 {
+function lerpAxis(source: Float64Array, out: Vector3): Vector3 {
   out.fromArray(source, VEC3_STRIDE * span.lower);
   axisLow.fromArray(source, VEC3_STRIDE * span.upper);
   return out.lerp(axisLow, span.blend);
 }
+
+const span = { lower: 0, upper: 0, blend: 0 };
 
 /**
  * Đặt `target` tại vị trí `node` (số thực, nội suy giữa hai nút kề) theo hệ trục của xương sống, lệch `offset` (đơn vị thế giới)
  * dọc các trục đó.
  */
 export function anchorToNode(target: Object3D, pose: SpinePose, node: number, offset: NodeOffset): void {
-  const lower = Math.min(pose.visible - 1, Math.max(0, Math.floor(node)));
-  const upper = Math.min(pose.visible - 1, lower + 1);
-  const blend = Math.min(1, Math.max(0, node - lower));
-  const span: NodeSpan = { lower, upper, blend };
-  lerpAxis(pose.frames.forward, span, axisForward).normalize();
-  lerpAxis(pose.frames.up, span, axisUp);
+  span.lower = Math.min(pose.visible - 1, Math.max(0, Math.floor(node)));
+  span.upper = Math.min(pose.visible - 1, span.lower + 1);
+  span.blend = Math.min(1, Math.max(0, node - span.lower));
+  lerpAxis(pose.frames.forward, axisForward).normalize();
+  lerpAxis(pose.frames.up, axisUp);
   axisUp.addScaledVector(axisForward, -axisUp.dot(axisForward)).normalize();
   axisSide.crossVectors(axisUp, axisForward);
-  spineLow.fromArray(pose.spine, VEC3_STRIDE * lower);
-  spineHigh.fromArray(pose.spine, VEC3_STRIDE * upper);
-  target.position.copy(spineLow.lerp(spineHigh, blend));
+  spineLow.fromArray(pose.spine, VEC3_STRIDE * span.lower);
+  spineHigh.fromArray(pose.spine, VEC3_STRIDE * span.upper);
+  target.position.copy(spineLow.lerp(spineHigh, span.blend));
   target.position.addScaledVector(axisSide, offset.side).addScaledVector(axisUp, offset.up).addScaledVector(axisForward, offset.forward);
   basis.makeBasis(axisSide, axisUp, axisForward);
   target.quaternion.setFromRotationMatrix(basis);
