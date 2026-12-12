@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { LIFE_TITLE_CUES, LIFE_TITLE_RULE, LIFE_TITLE_MAX_CHARS, lifeTitleCue, lifeTitleOptions, lifeTitleProblems, pickLifeTitle, titleHook } from "./life-title";
-
-describe("đuôi cảm xúc xoay vòng", () => {
-  it("lần lượt theo số truyện, không đứng yên một đuôi, an toàn với số âm", () => {
-    expect(lifeTitleCue(0)).toBe(LIFE_TITLE_CUES[0]);
-    expect(lifeTitleCue(1)).toBe(LIFE_TITLE_CUES[1]);
-    expect(lifeTitleCue(LIFE_TITLE_CUES.length)).toBe(LIFE_TITLE_CUES[0]);
-    expect(lifeTitleCue(-1)).toBe(LIFE_TITLE_CUES.at(-1));
-    expect(new Set(LIFE_TITLE_CUES.map((_, i) => lifeTitleCue(i))).size).toBe(LIFE_TITLE_CUES.length);
-  });
-});
+import type { Series } from "@/db/schema";
+import { lifeOutlinePrompt } from "./life";
+import { LIFE_TITLE_RECENT_WINDOW, LIFE_TITLE_RULE, LIFE_TITLE_MAX_CHARS, lifeTitleOptions, lifeTitleProblems, pickLifeTitle, titleHook } from "./life-title";
 
 describe("hook trong 45 ký tự đầu", () => {
   it("cắt ở ranh giới từ", () => {
@@ -87,5 +79,61 @@ describe("luật tiêu đề theo số liệu kênh 28 ngày (10/12/2026)", () =
     expect(LIFE_TITLE_RULE).toContain("bị con cái hoặc con dâu đuổi");
     expect(LIFE_TITLE_RULE).toContain("phát hiện bí mật");
     expect(LIFE_TITLE_RULE).toContain("vế mơ hồ");
+  });
+});
+
+describe("tiêu đề không còn đuôi cảm xúc cố định", () => {
+  const series = { title: "Kênh", bible: "bible", style: "", targetWords: 11000, genre: "Chuyện đời" } as unknown as Series;
+
+  it("luật tiêu đề không liệt kê đuôi để AI xoay vòng, yêu cầu bỏ lửng và giấu chi tiết", () => {
+    for (const cue of ["Đẫm Nước Mắt", "Bàng Hoàng", "Ai Nghe Cũng Rơi Nước Mắt"]) expect(LIFE_TITLE_RULE).not.toContain(cue);
+    expect(LIFE_TITLE_RULE).toContain("bỏ lửng");
+    expect(LIFE_TITLE_RULE).toContain("GIẤU");
+  });
+
+  it("prompt dàn ý không gán đuôi cảm xúc cho từng truyện", () => {
+    expect(lifeOutlinePrompt(series, [], 3).prompt).not.toContain('đuôi "');
+  });
+});
+
+describe("tiêu đề so với các tiêu đề gần nhất của kênh (số mẫu và ngày đo ở comment đầu life-title.ts)", () => {
+  const recent = [
+    "Bà Mẹ 62 Tuổi Bị Con Dâu Đuổi Khỏi Nhà Giữa Đêm, Cái Kết Đẫm Nước Mắt",
+    "Chồng Vừa Mất, Vợ Mở Hộp Sắt Sau 30 Năm, Bàng Hoàng",
+  ];
+
+  it("trùng đuôi với tiêu đề gần đây bị bắt", () => {
+    expect(lifeTitleProblems("Người Cha Bị Chặn Ngoài Cổng Đám Cưới, Cái Kết Đẫm Nước Mắt", recent)).toContain("trùng đuôi với tiêu đề gần đây");
+    expect(lifeTitleProblems("Vợ Đọc Tin Nhắn Lạ Trong Máy Chồng, Bàng Hoàng", recent)).toContain("trùng đuôi với tiêu đề gần đây");
+  });
+
+  it("trùng khung mở đầu (vai + con số) với tiêu đề gần đây bị bắt, khác số vẫn là cùng khung", () => {
+    expect(lifeTitleProblems("Bà Mẹ 70 Tuổi Bị Con Trai Chặn Cửa, Nghẹn Ngào", recent)).toContain("trùng khung mở đầu với tiêu đề gần đây");
+  });
+
+  it("tiêu đề mới hẳn → không lỗi; không truyền tiêu đề gần đây → hành vi cũ", () => {
+    expect(lifeTitleProblems("Con Dâu Khóa Cửa Phòng Mẹ Chồng, Bà Lặng Lẽ Thu Dọn Một Thứ", recent)).toEqual([]);
+    expect(lifeTitleProblems("Bà Mẹ 70 Tuổi Bị Con Trai Chặn Cửa, Cái Kết Đẫm Nước Mắt")).toEqual([]);
+  });
+
+  it(`chỉ xét ${LIFE_TITLE_RECENT_WINDOW} tiêu đề cuối`, () => {
+    const filler = Array.from({ length: LIFE_TITLE_RECENT_WINDOW }, (_, i) => `Truyện Số ${i} Hoàn Toàn Khác, Kết Thúc Riêng ${i}`);
+    expect(lifeTitleProblems("Người Cha Bị Chặn Ngoài Cổng Đám Cưới, Cái Kết Đẫm Nước Mắt", [...recent, ...filler])).toEqual([]);
+  });
+
+  it("tiêu đề lộ đáp án bí mật / lý do bị bắt", () => {
+    expect(lifeTitleProblems("Bà Mẹ Âm Thầm Bán Nhà, Thì Ra Để Lo Cho Con")).toContain("lộ kết quả");
+    expect(lifeTitleProblems("Mới Biết Cha Giấu Bệnh Vì Thương Con")).toContain("lộ kết quả");
+    expect(lifeTitleProblems("Sự Thật Là Chồng Đã Có Con Riêng")).toContain("lộ kết quả");
+  });
+
+  it("tiêu đề có số tập bị bắt", () => {
+    expect(lifeTitleProblems("Mẹ Chồng Bị Đuổi Khỏi Nhà (Tập 3)")).toContain("có số tập");
+  });
+
+  it("pickLifeTitle bỏ phương án trùng đuôi khi còn phương án sạch", () => {
+    const dup = "Người Cha Bị Chặn Ngoài Cổng Đám Cưới, Cái Kết Đẫm Nước Mắt";
+    const fresh = "Con Dâu Khóa Cửa Phòng Mẹ Chồng, Bà Lặng Lẽ Thu Dọn Một Thứ";
+    expect(pickLifeTitle([{ title: dup, score: 90 }, { title: fresh, score: 10 }], recent)).toBe(fresh);
   });
 });
