@@ -20,8 +20,8 @@ describe("parseRequcArg", () => {
     expect(parseRequcArg("requc:18")).toEqual([18]);
   });
 
-  it.each([["requc:18+13+8"], ["requc:18,13,8"]])("tách danh sách %s (+ vì khoá cache Actions cấm dấu phẩy)", (arg) => {
-    expect(parseRequcArg(arg)).toEqual(arg.includes("+") ? [18, 13, 8] : [18, 13, 8]);
+  it.each(["requc:18+13+8", "requc:18,13,8"])("tách danh sách %s (+ vì khoá cache Actions cấm dấu phẩy)", (arg) => {
+    expect(parseRequcArg(arg)).toEqual([18, 13, 8]);
   });
 
   it("bỏ id trùng, giữ thứ tự", () => {
