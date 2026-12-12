@@ -1,5 +1,5 @@
 import { assetUrl } from "@/lib/asset-url";
-import { BookOpen, ChevronRight, CircleAlert, Clock3, Loader2, Radio, Upload } from "lucide-react";
+import { CircleAlert, Clock3, Loader2, Radio, Upload } from "lucide-react";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { BrandIcon } from "@/components/brand-icons";
@@ -189,36 +189,5 @@ export function videoTitle(video: VideoCard): string {
   const { from, to, episodeNo } = video.compilation;
   if (episodeNo) return `Tập ${episodeNo} (Chương ${from}–${to})`;
   return `Bản gộp chương ${from}–${to}`;
-}
-
-const LIBRARY_ROW = "group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-3 hover:bg-surface-2 focus-visible:outline-offset-[-2px] sm:gap-4 sm:px-4";
-const LIBRARY_PREVIEW = "grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded border border-border bg-surface-2 text-muted sm:h-12 sm:w-20";
-const LIBRARY_THUMBNAIL = { width: 160, height: 90 };
-const LIBRARY_TAG = "rounded border border-border px-1.5 py-0.5 text-xs leading-tight";
-
-/** Link to a story with the persisted chapter review counts and latest recorded cover. */
-export function SeriesLibraryRow({ story }: { story: SeriesCard }) {
-  return (
-    <Link href={`/series/${story.id}`} className={LIBRARY_ROW}>
-      <div className={LIBRARY_PREVIEW}>
-        {story.coverVideoId ? (
-          // eslint-disable-next-line @next/next/no-img-element -- GitHub Release thumbnails are served through an asset redirect.
-          <img src={assetUrl(story.coverVideoId, "thumbnail.jpg", story.coverVersion)} alt="" {...LIBRARY_THUMBNAIL} loading="lazy" decoding="async" className="size-full object-cover" />
-        ) : <BookOpen className="size-4" aria-hidden="true" />}
-      </div>
-      <div className="grid min-w-0 gap-x-6 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div className="min-w-0">
-          <h2 className="break-words text-sm font-semibold leading-snug">{story.title}</h2>
-          <p className="mt-1 text-xs text-muted">{story.genre}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted">
-          <span className="tabular-nums">{story.approved}/{story.total} chương đã duyệt</span>
-          {story.pending > 0 && <span className={`${LIBRARY_TAG} text-gold`}>{story.pending} chờ duyệt</span>}
-          {story.autopilot && <span className={`${LIBRARY_TAG} inline-flex items-center gap-1 text-jade`}><Radio className="size-3" aria-hidden="true" /> Tự viết</span>}
-        </div>
-      </div>
-      <ChevronRight aria-hidden="true" className="size-4 text-muted group-hover:text-foreground" />
-    </Link>
-  );
 }
 

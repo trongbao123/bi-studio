@@ -1,9 +1,14 @@
 "use client";
 
+import { BellRing } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { SettingsGroup } from "@/components/settings-group";
+import { pushStatusView } from "@/lib/settings-status";
 import { detectPushSupport, urlBase64ToBytes, type PushSupport } from "@/lib/push/support";
 
 const SW_PATH = "/sw.js";
+const ICON_SIZE = 22;
+const BTN = "flex min-h-12 items-center justify-center !text-base";
 
 type Status = "loading" | "off" | "on" | "busy";
 
@@ -19,6 +24,26 @@ function readSupport(): PushSupport {
 
 async function postJson(url: string, body?: unknown): Promise<Response> {
   return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+type PushControlsProps = { status: Status; onEnable: () => void; onDisable: () => void; onTest: () => void };
+
+/** Nút to bấm bằng ngón tay: chưa bật → Bật; đã bật → Gửi thử và Tắt. */
+function PushControls({ status, onEnable, onDisable, onTest }: PushControlsProps) {
+  const busy = status === "loading" || status === "busy";
+  if (status !== "on") {
+    return (
+      <button type="button" className={`${BTN} btn-primary`} disabled={busy} onClick={onEnable}>
+        {status === "busy" ? "Đang bật…" : "Bật thông báo trên máy này"}
+      </button>
+    );
+  }
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <button type="button" className={`${BTN} btn-primary`} disabled={busy} onClick={onTest}>Gửi thử</button>
+      <button type="button" className={`${BTN} btn-secondary`} disabled={busy} onClick={onDisable}>Tắt trên máy này</button>
+    </div>
+  );
 }
 
 /** Bật/tắt Web Push trên máy đang dùng. iOS chỉ cho phép khi Studio đã được thêm vào màn hình chính. */
@@ -90,36 +115,24 @@ export function PushSettings({ publicKey, subscribedCount }: { publicKey: string
     }
   }
 
+  const view = pushStatusView({ hasPublicKey: Boolean(publicKey), support, status });
   return (
-    <section className="glass reveal space-y-3 rounded-2xl p-5">
-      <div>
-        <h2 className="font-semibold">Thông báo trên điện thoại</h2>
-        <p className="text-xs text-muted">
-          Nhận thông báo đẩy từ Studio (thêm vào Telegram). Hiện có {subscribedCount} máy đã đăng ký.
-        </p>
-      </div>
-      {!publicKey && <p className="text-sm text-muted">Chưa có khoá VAPID — đặt VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT ở ô key bên dưới rồi tải lại trang.</p>}
+    <SettingsGroup
+      title="Thông báo điện thoại"
+      icon={<BellRing size={ICON_SIZE} aria-hidden="true" />}
+      status={view}
+      defaultOpen
+      hint={`Studio báo thẳng lên máy khi có video chờ duyệt hoặc lỗi. Hiện có ${subscribedCount} máy đã đăng ký.`}
+    >
+      {!publicKey && <p className="text-base">Chưa có khoá VAPID. Đặt VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT ở mục Key và dịch vụ rồi tải lại trang.</p>}
       {publicKey && support === "ios-install" && (
-        <p className="text-sm">
-          Trên iPhone, hãy mở Studio bằng Safari → bấm <b>Chia sẻ</b> → <b>Thêm vào MH chính</b> → mở Studio từ biểu tượng mới trên màn hình chính, rồi quay lại đây để bật thông báo (cần iOS 16.4 trở lên).
+        <p className="text-base leading-relaxed">
+          Trên iPhone: mở Studio bằng Safari, bấm <b>Chia sẻ</b>, chọn <b>Thêm vào MH chính</b>, rồi mở Studio từ biểu tượng mới và quay lại đây để bật (cần iOS 16.4 trở lên).
         </p>
       )}
-      {publicKey && support === "unsupported" && <p className="text-sm text-muted">Trình duyệt này không hỗ trợ thông báo đẩy.</p>}
-      {publicKey && support === "ready" && (
-        <div className="flex flex-wrap items-center gap-2">
-          {status !== "on" ? (
-            <button type="button" className="btn-secondary" disabled={status === "loading" || status === "busy"} onClick={enable}>
-              Bật thông báo trên máy này
-            </button>
-          ) : (
-            <>
-              <button type="button" className="btn-secondary" onClick={sendTest}>Gửi thử</button>
-              <button type="button" className="btn-secondary" onClick={disable}>Tắt trên máy này</button>
-            </>
-          )}
-        </div>
-      )}
-      {message && <p role="status" className="text-sm text-muted">{message}</p>}
-    </section>
+      {publicKey && support === "unsupported" && <p className="text-base">Trình duyệt này không hỗ trợ thông báo đẩy.</p>}
+      {publicKey && support === "ready" && <PushControls status={status} onEnable={enable} onDisable={disable} onTest={sendTest} />}
+      {message && <p role="status" className="text-base text-muted">{message}</p>}
+    </SettingsGroup>
   );
 }

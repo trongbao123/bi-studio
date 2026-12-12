@@ -1,20 +1,25 @@
 import { BookOpen, Plus } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { SeriesLibraryRow } from "@/components/studio-cards";
+import { SeriesCardLink } from "@/components/series-card";
+import { Bone } from "@/components/skeletons";
 import { cachedSeriesCards } from "@/lib/cached";
-import { viewChannel } from "@/lib/channel-filter";
+import { channelName, viewChannel } from "@/lib/channel-filter";
+import { groupSeriesByChannel } from "@/lib/series-groups";
+
+const ICON_SIZE = 20;
+const EMPTY_ICON_SIZE = 24;
 
 export default function SeriesListPage() {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
-      <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
-        <h1 className="text-xl font-semibold tracking-tight">Truyện</h1>
-        <Link href="/series/new" className="btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-2 text-sm">
-          <Plus className="size-4" aria-hidden="true" /> Truyện mới
+    <div className="mx-auto w-full max-w-5xl space-y-6">
+      <header className="flex items-end justify-between gap-3">
+        <h1 className="display text-4xl sm:text-5xl">Truyện</h1>
+        <Link href="/series/new" className="btn-primary inline-flex min-h-12 shrink-0 items-center gap-1.5 whitespace-nowrap !text-base">
+          <Plus size={ICON_SIZE} aria-hidden="true" /> Truyện mới
         </Link>
       </header>
-      <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải truyện…</p>}>
+      <Suspense fallback={<Bone className="h-64 w-full rounded-2xl" />}>
         <SeriesList />
       </Suspense>
     </div>
@@ -25,21 +30,28 @@ async function SeriesList() {
   const series = await cachedSeriesCards(await viewChannel());
   if (!series.length) {
     return (
-      <div className="rounded-lg border border-border bg-surface-1 px-5 py-10 text-center">
-        <BookOpen className="mx-auto mb-3 size-5 text-muted" aria-hidden="true" />
-        <h2 className="text-base font-semibold">Chưa có bộ truyện nào</h2>
-        <Link href="/series/new" className="mt-3 inline-block text-sm text-accent-2 hover:underline">
+      <div className="glass rounded-2xl px-5 py-10 text-center">
+        <BookOpen size={EMPTY_ICON_SIZE} className="mx-auto mb-3 text-muted" aria-hidden="true" />
+        <h2 className="text-lg font-semibold">Chưa có bộ truyện nào</h2>
+        <Link href="/series/new" className="btn-primary mt-4 inline-flex min-h-12 items-center !text-base">
           Tạo truyện đầu tiên
         </Link>
       </div>
     );
   }
   return (
-    <section aria-label="Danh sách truyện" className="rounded-lg border border-border bg-surface-1">
-      <p className="border-b border-border px-3 py-2.5 text-xs tabular-nums text-muted sm:px-4">{series.length} bộ truyện</p>
-      <ul className="divide-y divide-border">
-        {series.map((story) => <li key={story.id}><SeriesLibraryRow story={story} /></li>)}
-      </ul>
-    </section>
+    <div className="space-y-6">
+      {groupSeriesByChannel(series).map((group) => (
+        <section key={group.channel} aria-label={channelName(group.channel)} className="space-y-3">
+          <h2 className="flex items-baseline gap-2 text-xl font-bold">
+            {channelName(group.channel)}
+            <span className="text-base font-normal text-muted">{group.items.length} bộ</span>
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {group.items.map((story) => <li key={story.id}><SeriesCardLink story={story} /></li>)}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }

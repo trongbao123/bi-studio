@@ -1,35 +1,49 @@
 "use client";
 
+import { Share2 } from "lucide-react";
 import { connectFacebookAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { SettingsGroup } from "@/components/settings-group";
 
 export type FacebookPageStatus = { channel: string; pageName: string; pageId: string };
 
+const ICON_SIZE = 22;
+const FIELD = "field min-h-12 !text-base";
+
 /** Kết nối Page Facebook cho kênh: dán user token từ Graph API Explorer, server đổi ra token Page không hết hạn. */
 export function FacebookConnect({ connected }: { connected: FacebookPageStatus[] }) {
+  const status = connected.length ? { tone: "ok" as const, label: `Đã nối ${connected.length} Page` } : { tone: "warn" as const, label: "Chưa kết nối" };
   return (
-    <section className="glass reveal space-y-3 rounded-2xl p-5">
-      <div>
-        <h2 className="font-semibold">Facebook Page</h2>
-        <p className="text-xs text-muted">
-          Cần FB_APP_ID / FB_APP_SECRET (ô key bên dưới). Graph API Explorer → chọn app → User Token với quyền pages_show_list,
-          pages_read_engagement, pages_manage_posts, publish_video → dán vào đây (token này chỉ dùng một lần, không lưu).
-        </p>
-      </div>
+    <SettingsGroup
+      title="Facebook Page"
+      icon={<Share2 size={ICON_SIZE} aria-hidden="true" />}
+      status={status}
+      hint="Cần FB_APP_ID và FB_APP_SECRET ở mục Key và dịch vụ. Vào Graph API Explorer, chọn app, lấy User Token với quyền pages_show_list, pages_read_engagement, pages_manage_posts, publish_video rồi dán vào ô cuối. Token này chỉ dùng một lần, không được lưu."
+    >
       {connected.length > 0 && (
-        <ul className="text-sm">
+        <ul className="space-y-2">
           {connected.map((c) => (
-            <li key={c.channel}>
-              <span className="text-jade">Đã kết nối</span> {c.channel} → {c.pageName} ({c.pageId})
+            <li key={c.channel} className="rounded-xl bg-emerald-400/10 px-3 py-2.5 text-base">
+              <span className="font-semibold text-emerald-200">Đã kết nối</span> · {c.channel} → {c.pageName}
+              <span className="block break-all text-sm text-muted">{c.pageId}</span>
             </li>
           ))}
         </ul>
       )}
-      <ActionForm action={connectFacebookAction} submitLabel="Kết nối" pendingLabel="Đang kết nối…" className="flex flex-wrap items-center gap-2">
-        <input name="channel" defaultValue="lich-su" className="field w-28" aria-label="Khoá kênh" />
-        <input name="pageId" defaultValue="1514543635066059" className="field w-44" aria-label="Page ID" />
-        <input name="userToken" type="password" autoComplete="off" spellCheck={false} placeholder="User token" className="field min-w-0 flex-1 basis-40" />
+      <ActionForm action={connectFacebookAction} submitLabel="Kết nối" pendingLabel="Đang kết nối…" className="space-y-3" buttonClassName="min-h-12 w-full !text-base sm:w-auto">
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium text-muted">Khoá kênh</span>
+          <input name="channel" defaultValue="lich-su" className={FIELD} />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium text-muted">Page ID</span>
+          <input name="pageId" defaultValue="1514543635066059" inputMode="numeric" className={FIELD} />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium text-muted">User token</span>
+          <input name="userToken" type="password" autoComplete="off" spellCheck={false} placeholder="Dán token vào đây" className={FIELD} />
+        </label>
       </ActionForm>
-    </section>
+    </SettingsGroup>
   );
 }

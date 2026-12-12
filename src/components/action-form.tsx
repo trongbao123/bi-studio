@@ -9,18 +9,20 @@ type Props = {
   pendingLabel?: string;
   variant?: "primary" | "secondary";
   className?: string;
+  /** Lớp thêm cho nút gửi (vd cao ≥48px, rộng hết hàng trên điện thoại). */
+  buttonClassName?: string;
   children?: ReactNode;
 };
 
 /** Form gọi server action, hiện trạng thái chờ và kết quả. Việc gọi AI có thể mất 1–3 phút. */
-export function ActionForm({ action, submitLabel, pendingLabel, variant = "primary", className, children }: Props) {
+export function ActionForm({ action, submitLabel, pendingLabel, variant = "primary", className, buttonClassName = "", children }: Props) {
   const [state, formAction, pending] = useActionState(action, {});
 
   return (
     <form action={formAction} className={className}>
       {children}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={pending} className={variant === "primary" ? "btn-primary" : "btn-secondary"}>
+        <button type="submit" disabled={pending} className={`${variant === "primary" ? "btn-primary" : "btn-secondary"} ${buttonClassName}`}>
           {pending ? (pendingLabel ?? "Đang xử lý…") : submitLabel}
         </button>
         {!pending && state.error && (
