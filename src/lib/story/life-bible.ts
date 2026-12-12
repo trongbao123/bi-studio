@@ -2,6 +2,7 @@
 // Writer/Script Doctor. Lượt 1 (5 phương án + chọn) ở life-plot-options.ts; gọi AI + ghi DB ở life-architect.ts.
 // Zod ở đây KHÔNG dùng .transform (z.toJSONSchema trong ai/cli.ts ném lỗi); refine chỉ chạy sau khi parse nên
 // mọi ràng buộc refine đều được nhắc lại trong prompt.
+import { LIFE_TURNS_TARGET } from "./life";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Chapter } from "@/db/schema";
@@ -80,6 +81,9 @@ export function lifeBibleViolations(bible: LifeBibleBody): string[] {
   const violations: string[] = [];
   if (bible.acts.length !== ACT_COUNT) violations.push(`Cần đúng ${ACT_COUNT} hồi, có ${bible.acts.length}.`);
   else if (new Set(bible.acts.map((a) => a.act)).size !== ACT_COUNT) violations.push(`Các hồi phải đánh số 1–${ACT_COUNT}, mỗi số một lần.`);
+  const turnCount = bible.acts.reduce((sum, act) => sum + act.events.length, 0);
+  if (Math.abs(turnCount - LIFE_TURNS_TARGET) > 3) violations.push(`Cần khoảng ${LIFE_TURNS_TARGET} nhịp đổi tình thế (±3), có ${turnCount}.`);
+  if ((bible.acts.find(act => act.act === 1)?.events.length ?? 0) < 2) violations.push("Hồi 1 cần ít nhất 2 nhịp đổi tình thế.");
   if (bible.twists.length < MIN_TWISTS) violations.push(`Cần ít nhất ${MIN_TWISTS} bước ngoặt, có ${bible.twists.length}.`);
   if (bible.twists.some((t) => t.setupAct >= t.revealAct)) violations.push("Mỗi bước ngoặt phải cài (setupAct) ở hồi nhỏ hơn hồi lộ (revealAct).");
   if (bible.clues.some((c) => c.plantAct > c.revealAct)) violations.push("Mỗi manh mối phải gieo (plantAct) không muộn hơn hồi lộ (revealAct).");
@@ -210,7 +214,7 @@ HƯỚNG ĐÃ CHỌN:
 - Nhóm nội dung: ${direction.contentGroup}
 
 Dựng hồ sơ truyện (Story Bible) theo hướng này: người gây xung đột (conflict: ${LIFE_CONFLICT_FIELDS.map((f) => f.label).join(", ")}), cơ chế cao trào, nhóm nội dung, nhân vật, quan hệ, dòng thời gian, sự thật cố định, ai biết gì, bí mật, manh mối kèm hồi gieo và hồi lộ, bước ngoặt cài trước, dàn ý 5 hồi (đúng tỷ lệ độ dài của khung 5 hồi; bước ngoặt lớn nhất nằm ở HỒI 4 và do chính nhân vật chính hành động). Ràng buộc (máy kiểm, sai sẽ bị hỏi lại):
-- đúng ${ACT_COUNT} hồi trong acts (act 1 tới ${ACT_COUNT}), khớp khung 5 hồi ở trên;
+- đúng ${ACT_COUNT} hồi trong acts (act 1 tới ${ACT_COUNT}), khớp khung 5 hồi ở trên; liệt kê trong events từng sự việc làm tình thế đổi, mỗi mục một nhịp, tổng khoảng ${LIFE_TURNS_TARGET} nhịp (±3); hồi 1 có ít nhất 2 nhịp trong 10% đầu truyện;
 - conflict đủ 7 trường; climaxMechanism và contentGroup là id hợp lệ (lấy từ hướng đã chọn);
 - ${MIN_CHARACTERS}–${MAX_CHARACTERS} nhân vật, mỗi người đủ muốn / cần / sợ / điểm yếu (flaw, không để trống) / quá khứ / điều giấu / giới hạn đạo đức / lựa chọn khó;
 - ít nhất ${MIN_TWISTS} bước ngoặt (twists), mỗi cái có setupAct nhỏ hơn revealAct (gieo trước khi lộ ít nhất một hồi);

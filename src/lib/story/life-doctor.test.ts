@@ -26,6 +26,9 @@ describe("rubric 7 trục", () => {
   it("tổng trần đúng 100 theo 20/20/15/15/10/10/10 và khớp khoá breakdown của schema", () => {
     expect(LIFE_DOCTOR_RUBRIC.map((axis) => axis.max)).toEqual([20, 20, 15, 15, 10, 10, 10]);
     expect(LIFE_DOCTOR_RUBRIC.reduce((sum, axis) => sum + axis.max, 0)).toBe(100);
+    expect(lifeDoctorSchema.shape.turnCount.safeParse(0).success).toBe(true);
+    expect(lifeDoctorSchema.shape.turnCount.safeParse(-1).success).toBe(false);
+    expect(lifeDoctorSchema.shape.turnCount.safeParse(1.5).success).toBe(false);
     expect(Object.keys(lifeDoctorSchema.shape.breakdown.shape).sort()).toEqual(LIFE_DOCTOR_RUBRIC.map((axis) => axis.id).sort());
   });
 

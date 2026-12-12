@@ -211,7 +211,7 @@ describe("hồ sơ: schema mới và tương thích hồ sơ cũ", () => {
       secrets: [],
       clues: [],
       twists: [1, 2, 3].map((n) => ({ twist: `t${n}`, setupAct: 1, revealAct: 4 })),
-      acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: "g", events: ["e"] })),
+      acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: "g", events: ["a", "b", "c"] })),
     };
   };
   const conflict = { agent: "Lan", action: "khoá cổng", motive: "sợ nợ", benefit: "bán nhà", weakness: "phụ thuộc chồng", consequence: "mất chỗ ở", response: "ghi âm" };

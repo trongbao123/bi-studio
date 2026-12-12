@@ -3,7 +3,7 @@ import {
   bannedPhraseHits, centralObjects, firstSentences, LIFE_BANNED_PHRASES, lifeAvoidBlock, lifeAvoidFromStories, lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams,
   splitSentences,
 } from "./life-anti-template";
-import { LIFE_ACTS, lifeChapterPrompt, lifeOutlinePrompt, LIFE_PACING, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
+import { LIFE_ACTS, lifeChapterPrompt, lifeOutlinePrompt, lifePacing, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
 import type { Chapter, Series } from "@/db/schema";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
@@ -88,10 +88,10 @@ describe("danh sách 'không dùng lại' từ truyện cũ", () => {
 });
 
 describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có luật chống rập khuôn", () => {
-  const corpus = [...LIFE_PACING, LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE].join("\n");
+  const corpus = [...lifePacing(11000), LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE].join("\n");
 
   it("không câu ví dụ nào trong danh sách cấm xuất hiện trong khuôn mở đầu / nhịp / tiêu đề / thumbnail (trừ chỗ liệt kê để CẤM)", () => {
-    expect(bannedPhraseHits(LIFE_PACING.join("\n"))).toEqual([]);
+    expect(bannedPhraseHits(lifePacing(11000).join("\n"))).toEqual([]);
     expect(corpus).not.toMatch(/Ba giờ sáng, tôi ngồi dưới bếp/);
     expect(corpus).not.toMatch(/chưa một lần được ngồi mâm trên/);
     expect(corpus).not.toMatch(/Hộp Sắt Có Ảnh Người Đàn Bà Lạ/);

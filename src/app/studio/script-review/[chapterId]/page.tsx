@@ -14,7 +14,7 @@ function AxisScores({ axes }: Pick<ChapterReview, "axes">) {
     <h2 className="text-xl font-semibold">Điểm từng trục</h2>
     {axes.some(axis => !axis.reason) && <p className="text-xs text-muted">Lượt chấm thiếu lý do riêng cho một số trục.</p>}
     <ul className="grid gap-x-8 gap-y-5 sm:grid-cols-2">{axes.map(axis => <li key={axis.label} className="space-y-2">
-      <div className="flex justify-between gap-3"><strong>{axis.label}</strong><span className={reviewScoreTone(axis)}>{axis.points}/{axis.max}</span></div>
+      <div className="flex justify-between gap-3"><span><strong>{axis.label}</strong>{axis.turnCount !== undefined && <small className="ml-2 text-muted">{axis.turnCount} nhịp đổi tình thế</small>}</span><span className={reviewScoreTone(axis)}>{axis.points}/{axis.max}</span></div>
       <div role="meter" aria-label={axis.label} aria-valuemin={0} aria-valuemax={axis.max} aria-valuenow={axis.points}
         className={`h-2 overflow-hidden rounded-full bg-surface-1 ${reviewScoreTone(axis)}`}>
         <div className="h-full rounded-full bg-current" style={{ width: `${100 * axis.points / axis.max}%` }} />

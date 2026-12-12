@@ -74,7 +74,7 @@ function validDraft(): LifeStoryBibleDraft {
       { twist: "Bà tự nguyện gánh", setupAct: 2, revealAct: 4 },
       { twist: "Người cho vay đã mất", setupAct: 3, revealAct: 5 },
     ],
-    acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: `mục tiêu hồi ${act}`, events: [`sự việc hồi ${act}`] })),
+    acts: [1, 2, 3, 4, 5].map((act) => ({ act, goal: `mục tiêu hồi ${act}`, events: [1, 2, 3].map(n => `sự việc ${n} hồi ${act}`) })),
     conflict: { agent: "Lan, con dâu", action: "cắt điện nước", motive: "sợ nợ", benefit: "bán nhà", weakness: "phụ thuộc chồng", consequence: "bà mất chỗ ở", response: "bà ghi âm và đi hoà giải" },
     climaxMechanism: "mat-ung-ho",
     contentGroup: "me-chong-nang-dau",
@@ -268,6 +268,8 @@ describe("prompt Architect (AC-13)", () => {
     const { prompt } = lifeBiblePrompt({ ...input, direction: direction({ logline: "LOGLINE-ĐÃ-CHỌN" }) });
     expectCommonContext(prompt);
     expect(prompt).toContain("LOGLINE-ĐÃ-CHỌN");
+    expect(prompt).toContain("16 nhịp");
+    expect(prompt).toContain("10% đầu");
     expect(prompt).toContain("conflict đủ 7 trường");
     expect(prompt).toMatch(/đúng 5 hồi/);
     expect(prompt).toMatch(/ít nhất 3 bước ngoặt/);

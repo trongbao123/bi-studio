@@ -26,3 +26,9 @@ it("tô màu thanh theo tỷ lệ điểm trên trần của trục", () => {
     "text-red-400", "text-amber-300", "text-amber-300", "text-emerald-400",
   ]);
 });
+
+it("hiện cả 0 nhịp cạnh trục giữ chân và để trống cho lượt cũ", () => {
+  const review = scriptReviewFromJob({ ...row, output: { ...output, turnCount: 0 } });
+  expect(review?.axes.filter(axis => axis.turnCount !== undefined)).toMatchObject([{ label: "Khả năng giữ chân", turnCount: 0 }]);
+  expect(scriptReviewFromJob(row)?.axes.every(axis => axis.turnCount === undefined)).toBe(true);
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { polishOpening, reviewPrompt, rewriteOpeningPrompt, type Ai } from "./editor";
-import { lifeChapterPrompt, LIFE_OPENING_CHECK, LIFE_OPENING_RULES, LIFE_OPENING_WORDS, LIFE_PACING, LIFE_SCRIPT_RULES } from "./life";
+import { lifeChapterPrompt, LIFE_OPENING_CHECK, LIFE_OPENING_RULES, LIFE_OPENING_WORDS, lifePacing, LIFE_SCRIPT_RULES } from "./life";
 import type { Chapter, Series } from "@/db/schema";
 
 // 8/12/2026 chủ kênh chốt "prompt gọn + giữ 1 luật mở đầu": bộ ~20 luật móc câu làm văn gồng kể cả với Gemini Neon (A/B #10013).
@@ -13,13 +13,13 @@ describe("prompt viết chuyện đời gọn (8/12/2026)", () => {
   });
 
   it("không còn luật nhịp từng giây / câu sốc giây 0 / bậc thang tổn thương", () => {
-    const all = [...LIFE_PACING, ...LIFE_SCRIPT_RULES].join("\n");
+    const all = [...lifePacing(11000), ...LIFE_SCRIPT_RULES].join("\n");
     expect(all).not.toMatch(/0–10 giây|10–30 giây|câu THOẠI nguyên văn|Bậc thang tổn thương|700–900 từ/);
-    expect(LIFE_PACING.length).toBeLessThanOrEqual(6);
+    expect(lifePacing(11000).length).toBeLessThanOrEqual(6);
   });
 
   it("có đúng một lời mời đăng ký, không ở đầu", () => {
-    const cta = LIFE_PACING.filter((r) => /đăng ký kênh/.test(r));
+    const cta = lifePacing(11000).filter((r) => /đăng ký kênh/.test(r));
     expect(cta).toHaveLength(1);
     expect(cta[0]).toMatch(/cuối phần đầu truyện/);
   });
@@ -28,6 +28,8 @@ describe("prompt viết chuyện đời gọn (8/12/2026)", () => {
     const s = { title: "Kênh", bible: "b", style: "", targetWords: 17000 } as unknown as Series;
     const ch = { number: 33, title: "T", outline: "Người kể: ngôi thứ ba" } as unknown as Chapter;
     const p = lifeChapterPrompt(s, ch);
+    expect(p.system).toContain("~1063 từ");
+    expect(lifeChapterPrompt({ ...s, targetWords: 11000 }, ch).system).toContain("~688 từ");
     expect(p.system).not.toMatch(/Kể NGÔI THỨ NHẤT|GIỌNG MẪU/);
     expect(p.system).toMatch(/theo dòng "Người kể" của dàn ý/);
     expect(p.prompt).not.toMatch(/KIỂU MỞ ĐẦU|câu sốc/);

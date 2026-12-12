@@ -7,6 +7,7 @@ import { clampAxisScore, LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, lifeDo
 const savedReview = scriptCritiqueSchema.extend({
   scoreHistory: z.array(z.number().int().min(0).max(100)).default([]),
   breakdown: z.record(z.string(), z.number()),
+  turnCount: z.number().int().nonnegative().optional(),
   axisReasons: z.record(z.string(), z.string()).optional(),
   issues: z.array(scriptCritiqueSchema.shape.issues.element.extend({
     excerpt: z.string().optional(), act: z.number().int().positive().nullish(),
@@ -34,6 +35,7 @@ export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
   const rubric = lifeDoctorRubricFor(verdict.breakdown);
   if (!rubric) return null;
   const axes = rubric.map(({ id, max }) => ({
+    turnCount: id === "retention" ? verdict.turnCount : undefined,
     label: axisLabels[id], max, points: clampAxisScore(verdict.breakdown[id], max), reason: verdict.axisReasons?.[id]?.trim(),
   }));
   return {

@@ -27,6 +27,8 @@ export const LIFE_AB_WORDS = { 90: 17000, 60: 11000 } as const;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- giữ chữ ký cũ cho nơi gọi (meta.lengthVariant)
 export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
 export const lifeTargetWords = (chapterNumber: number) => LIFE_AB_WORDS[lifeLengthVariant(chapterNumber)];
+export const LIFE_TURNS_TARGET = 16;
+
 /** Số phút nghe ước tính để ghi vào prompt (~177 từ/phút). */
 export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
 /** Mỗi lượt gọi AI viết ~1/4 truyện 11.000 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): ranh lượt rơi vào giữa hồi 2, 3, 4 và hết ở hồi 5 — lệch ranh hồi (10/25/25/25/15%) không quá ~1.000 từ. */
@@ -64,7 +66,7 @@ export const LIFE_OPENING_RULES = [
  */
 export const LIFE_SCRIPT_RULES = [
   ...LIFE_OPENING_RULES.map((rule) => `[Chỉ áp cho ~${LIFE_OPENING_WORDS} từ đầu] ${rule}`),
-  "Thân truyện: mỗi ~1.500 từ (khoảng 8 phút nghe) có một sự việc MỚI làm tình thế đổi; không kể lể lặp ý, lặp câu, lặp hình ảnh.",
+  `Thân truyện có khoảng ${LIFE_TURNS_TARGET} sự việc mới làm tình thế đổi; không kể lể lặp ý, lặp câu, lặp hình ảnh.`,
   "Kết truyện trả lời đúng lời hứa của tiêu đề, có khoảnh khắc cảm xúc cao điểm diễn bằng cảnh; không giảng đạo.",
   "Giữ đúng một ngôi kể (theo dòng 'Người kể' của dàn ý) từ đầu tới cuối.",
 ];
@@ -81,25 +83,24 @@ export const LIFE_OPENING_CHECK: OpeningCheck = {
  * Yêu cầu viết của kênh — GỌN có chủ đích (8/12/2026): bộ ~20 luật công thức giữ chân làm văn gồng; model viết (Gemini Neon)
  * tự kể hay khi chỉ có dàn ý + vài yêu cầu cốt lõi. Đừng nhồi lại luật nhịp từng giây ở đây.
  */
-export const LIFE_PACING = [
+export const lifePacing = (targetWords: number) => [
   LIFE_OPENING_RULES[0],
-  "Dựng cảnh bằng chi tiết đời thường có âm thanh, mùi vị. Mỗi ~1.500 từ có sự việc mới đổi tình thế, không kể lại nỗi đau cũ.",
+  `Dựng cảnh bằng chi tiết đời thường có âm thanh, mùi vị. Mỗi ~${Math.round(targetWords / LIFE_TURNS_TARGET)} từ có một sự việc làm tình thế đổi (leo thang, quyết định, lộ sự thật, mất mát, người mới hoặc đảo chiều), không lặp lại nỗi đau cũ bằng lời khác.`,
   "Kết trả lời lời hứa của tiêu đề bằng chi tiết nhỏ cụ thể.",
   "Đúng một lần cuối phần đầu truyện, mời ở lại và đăng ký kênh bằng 1–2 câu gắn với chuyện; không xin like, bấm chuông.",
 ];
 
-const LIFE_WRITER_SYSTEM = `Viết truyện audio chuyện đời Việt Nam cho YouTube, chủ yếu cho phụ nữ 25–45 và người nghe 45–60 tuổi: gia đình, hôn nhân, nhân quả, bước ngoặt trung niên. ${LIFE_WRITER_DIRECTION}
+export function lifeWriterSystem(s: Pick<Series, "style" | "targetWords">) {
+  return `Viết truyện audio chuyện đời Việt Nam cho YouTube, chủ yếu cho phụ nữ 25–45 và người nghe 45–60 tuổi: gia đình, hôn nhân, nhân quả, bước ngoặt trung niên. ${LIFE_WRITER_DIRECTION}
 HOÀN TOÀN HƯ CẤU: không nhận là chuyện thật, không dùng tên người, địa chỉ, công ty hay bệnh viện có thật.
-- ${LIFE_PACING.join("\n- ")}
+- ${lifePacing(s.targetWords).join("\n- ")}
 - Giữ ngôi kể theo dòng "Người kể" của dàn ý (xưng "tôi" hoặc ngôi thứ ba). Xưng hô đúng vai, tuổi và vùng miền.
 - Bối cảnh Việt Nam hiện nay: bữa cơm, tiền chợ, xe máy, căn nhà cấp bốn, tin nhắn Zalo, bến xe. Thoại chiếm khoảng 1/3. Tối đa 8 nhân vật có tên Việt bình thường. Tránh lặp hình ảnh.
 - Không bạo lực ghê rợn, tình dục, xúc phạm vùng miền/tôn giáo; kẻ sai có quyền hối hận.
 - Không ký hiệu, chú thích, markdown, tiêu đề phụ. Mỗi chương trọn một truyện riêng, không nhắc truyện khác hay để "còn tiếp", KHÔNG cliffhanger ở cuối truyện; có thể móc câu giữa các hồi.
 VĂN PHONG:
-${LIFE_STYLE_COMPACT}`;
-
-export function lifeWriterSystem(s: Pick<Series, "style">) {
-  return `${LIFE_WRITER_SYSTEM}\nGiọng văn của kênh: ${s.style || LIFE_STYLE}.`;
+${LIFE_STYLE_COMPACT}
+Giọng văn của kênh: ${s.style || LIFE_STYLE}.`;
 }
 
 /** Dòng lập kế hoạch của lượt đầu khi CHƯA có hồ sơ truyện (giữ nguyên văn): Writer tự lên 5 hồi trong đầu. */

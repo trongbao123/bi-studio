@@ -35,7 +35,7 @@ export const LIFE_DOCTOR_RUBRIC = [
   { id: "causality", max: 15, criterion: "Logic và nhân quả: mâu thuẫn phát triển từ lựa chọn của nhân vật chứ không từ trùng hợp, không gượng ép, tình tiết ức chế đều có giá trị, không lỗ hổng, không lộ sớm" },
   { id: "agency", max: 15, criterion: "Tính chủ động của nhân vật chính: quan sát, suy nghĩ, lựa chọn, phản kháng; bước ngoặt lớn nhất xuất phát từ hành động của họ, không chỉ chịu đựng / nhẫn nhịn / chờ giải cứu / chờ bí mật lộ ra" },
   { id: "originality", max: 10, criterion: "Tính nguyên bản: không trùng cốt truyện tác phẩm trước; TRỪ ĐIỂM mô-típ bí mật sau đám tang, di vật, lá thư, sổ tiết kiệm, hy sinh âm thầm nếu dùng theo công thức quen thuộc; khó đoán mà vẫn hợp lý" },
-  { id: "retention", max: 10, criterion: "Khả năng giữ chân: mở đầu vào thẳng cảnh tiêu đề hứa, luôn có câu hỏi muốn biết tiếp, ~1.500 từ có sự việc mới, không cảnh thừa, không câu giờ, không lặp thông tin/cảm xúc/lời thoại" },
+  { id: "retention", max: 10, criterion: "Khả năng giữ chân: mở đầu vào thẳng cảnh tiêu đề hứa, luôn có câu hỏi muốn biết tiếp, đếm các sự việc thực sự làm tình thế đổi trong kịch bản và ghi vào turnCount (mỗi sự việc tính một lần); dưới 10 nhịp thì trừ ít nhất 2 điểm trục retention và nêu rõ trong axisReasons.retention, không cảnh thừa, không câu giờ, không lặp thông tin/cảm xúc/lời thoại" },
   { id: "climax", max: 10, criterion: "Cao trào và sự giải toả: cao trào tương xứng với xung đột, do nhân vật chính tạo ra; hậu quả thực tế cho người gây xung đột; kết giải toả tương xứng, dư âm tự nhiên, không giảng đạo" },
 ] as const;
 
@@ -80,6 +80,7 @@ export type LifeDoctorFinding = z.infer<typeof lifeDoctorFindingSchema>;
 
 /** Schema Script Doctor: góp ý theo đoạn như Critic, bỏ `score` (code tự cộng) và thêm bảng điểm, nhận xét có cấu trúc, lỗi loại ngay, chỗ lệch hồ sơ. */
 export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).extend({
+  turnCount: z.number().int().nonnegative().describe("Số sự việc thực sự làm tình thế đổi trong kịch bản"),
   weakestAct: z.object({
     act: z.number().int().min(1).max(LIFE_ACTS.length),
     startPara: z.number().int().nonnegative(),
@@ -105,7 +106,7 @@ export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).exten
 /** Kết quả chấm của Script Doctor: `score` là tổng do code tính (trần dưới ngưỡng chặn nếu dính lỗi loại ngay), `reasons` dựng từ lỗi loại ngay + nhận xét. */
 export type LifeDoctorCritique = Omit<ScriptCritique, "issues"> & {
   issues: (ScriptIssue & { excerpt: string; act?: number | null })[];
-} & Pick<z.infer<typeof lifeDoctorSchema>, "axisReasons" | "breakdown" | "findings" | "disqualifiers" | "bibleConflicts" | "weakestAct"> & { reasons: string[] };
+} & Pick<z.infer<typeof lifeDoctorSchema>, "turnCount" | "axisReasons" | "breakdown" | "findings" | "disqualifiers" | "bibleConflicts" | "weakestAct"> & { reasons: string[] };
 
 /** Điểm một trục làm tròn rồi kẹp vào [0, trần] — dùng chung cho tổng điểm và bảng điểm trên Studio. */
 export const clampAxisScore = (value: number, max: number) => (Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : 0);
