@@ -7,8 +7,11 @@ import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import { lifeBibleSourceKey, type LifeStoryBible, type LifeStoryBibleDraft, type LifeStoryDirection } from "./life-bible";
 import { ensureLifeStoryBible } from "./life-architect";
+import { runLifeOutlineDoctorRounds } from "./life-outline-rounds";
 
 vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "Nhóm mẫu có 5/8 móc đối thoại." }) }));
+
+vi.mock("./life-outline-rounds", () => ({ runLifeOutlineDoctorRounds: vi.fn() }));
 
 vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/crew/overrides", () => ({
@@ -73,6 +76,8 @@ describe("ensureLifeStoryBible", () => {
     returningRows = [{ id: 10 }];
     readBack = [];
     generateJson.mockReset();
+    vi.mocked(runLifeOutlineDoctorRounds).mockReset();
+    vi.mocked(runLifeOutlineDoctorRounds).mockImplementation(async ({ draft }) => ({ bible: draft, score: null, scoreHistory: [], ending: "stopped" }));
     delete process.env.VERCEL;
     vi.mocked(db).mockImplementation(
       () =>
@@ -192,4 +197,30 @@ describe("ensureLifeStoryBible", () => {
     expect(bible).toBe(theirs);
     expect(sets).toHaveLength(1);
   });
+
+  it("[AC-1, AC-4] sau khi dựng hồ sơ nháp: chấm dàn ý với đúng bản nháp, ai, recorder, ctx; lưu bản vòng chấm trả về, summary job story-architect có điểm dàn ý cuối", async () => {
+    const improved = { ...draftBible(), facts: ["bản đã sửa dàn ý"] };
+    vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: improved, score: 88, scoreHistory: [70, 88], ending: "round-limit" });
+    generateJson.mockResolvedValueOnce(directions).mockResolvedValueOnce(draftBible());
+    const { recorder, jobs } = fakeRecorder();
+
+    const bible = await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder, ctx });
+
+    expect(runLifeOutlineDoctorRounds).toHaveBeenCalledWith(expect.objectContaining({ draft: draftBible(), ai, recorder, ctx }));
+    expect(bible?.facts).toEqual(["bản đã sửa dàn ý"]);
+    expect(sets[0].storyBible).toEqual(bible);
+    const outcome = jobs[0].done.mock.calls[0][0] as { summary: string };
+    expect(outcome.summary).toContain("Dàn ý 88/100");
+  });
+
+  it("[AC-3] vòng chấm không ra điểm (lỗi AI): vẫn lưu bản nháp gốc, summary không bịa điểm", async () => {
+    generateJson.mockResolvedValueOnce(directions).mockResolvedValueOnce(draftBible());
+    const { recorder, jobs } = fakeRecorder();
+
+    const bible = await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder, ctx });
+
+    expect(bible?.sourceKey).toBe(lifeBibleSourceKey(TITLE, OUTLINE));
+    expect((jobs[0].done.mock.calls[0][0] as { summary: string }).summary).not.toContain("Dàn ý");
+  });
 });
+
