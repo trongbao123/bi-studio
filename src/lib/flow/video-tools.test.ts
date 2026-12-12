@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsRunsUrl, availableVideoTools, passVerdictView, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
+import { actionsRunsUrl, availableVideoTools, canQuickRerender, passVerdictView, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
 
 const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
 
@@ -82,3 +82,25 @@ describe("passVerdictView", () => {
   });
 });
 
+
+describe("canQuickRerender — nút Render lại ở thanh trên màn flow", () => {
+  it("hiện cho video lỗi/sẵn sàng/chờ dựng, hoặc đang dựng nhưng treo (stale)", () => {
+    expect(canQuickRerender({ status: "failed", slimRewriting: false }, false)).toBe(true);
+    expect(canQuickRerender({ status: "ready", slimRewriting: false }, false)).toBe(true);
+    expect(canQuickRerender({ status: "queued", slimRewriting: false }, false)).toBe(true);
+    expect(canQuickRerender({ status: "rendering", slimRewriting: false }, true)).toBe(true);
+    expect(canQuickRerender({ status: "rendering", slimRewriting: false }, false)).toBe(false);
+    expect(canQuickRerender({ status: "published", slimRewriting: false }, false)).toBe(false);
+  });
+
+  it("video đang bị khoá viết lại thì chỉ đọc: không bao giờ hiện, kể cả khi treo", () => {
+    expect(canQuickRerender({ status: "queued", slimRewriting: true }, false)).toBe(false);
+    expect(canQuickRerender({ status: "failed", slimRewriting: true }, true)).toBe(false);
+  });
+});
+
+describe("video đang bị khoá viết lại chỉ đọc ở mọi công cụ", () => {
+  it.each(["queued", "ready", "failed", "held", "awaiting_approval"] as const)("%s + khoá → không có công cụ nào, kể cả dựng lại", (status) => {
+    expect(availableVideoTools({ ...base, status, slimRewriting: true })).toEqual([]);
+  });
+});
