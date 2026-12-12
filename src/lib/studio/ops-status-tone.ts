@@ -1,7 +1,7 @@
 import type { Video } from "@/db/schema";
 
 /** Badge trạng thái dùng chung cho các trang vận hành: một kiểu, màu theo mức độ. */
-export const BADGE_BASE = "rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap";
+export const BADGE_BASE = "rounded-full px-2.5 py-1 text-sm font-semibold whitespace-nowrap";
 export const TONE_ERROR = "bg-red-500/15 text-red-300";
 export const TONE_WAIT = "bg-amber-500/15 text-amber-300";
 export const TONE_RUN = "bg-cyan-500/15 text-cyan-300";

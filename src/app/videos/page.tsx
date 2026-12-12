@@ -3,7 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { LiveRefresh } from "@/components/live-refresh";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader } from "@/components/ui/page-header";
 import { Bone } from "@/components/skeletons";
 import { VideoSearch } from "@/components/video-search";
 import type { Video } from "@/db/schema";
@@ -59,15 +59,14 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
   return (
     <div className="space-y-3">
       <PageHeader
-        compact
         title="Video"
-        description={<><span className="max-lg:hidden">Chọn một dòng để xem ở panel phải · J/K chuyển · A duyệt · R trả về · X chọn nhiều.</span><span className="lg:hidden">Chạm một video để duyệt.</span></>}
-        actions={
+        action={
           <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
             <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
           </Link>
         }
       />
+      <p className="text-sm text-muted max-lg:hidden">Chọn một dòng để xem ở panel phải · J/K chuyển · A duyệt · R trả về · X chọn nhiều.</p>
       <Suspense fallback={null}>
         <YoutubeNotice searchParams={searchParams} />
       </Suspense>

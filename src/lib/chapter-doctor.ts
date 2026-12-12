@@ -1,6 +1,8 @@
 import { desc, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { crewJobs } from "@/db/schema";
+import type { NarratorKind } from "@/lib/flow/tts-used";
+import { CRITIC_PASS_SCORE } from "@/lib/story/editor";
 import { LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
 import type { StatusView } from "@/lib/settings-status";
 import type { ChapterReview } from "@/lib/studio/script-review";
@@ -11,6 +13,13 @@ export function doctorVerdict(score: number): StatusView {
   if (score >= LIFE_DOCTOR_PASS_SCORE) return { tone: "ok", label: "Đạt" };
   if (score >= LIFE_DOCTOR_BLOCK_SCORE) return { tone: "warn", label: "Cần xem" };
   return { tone: "bad", label: "Chưa đạt" };
+}
+
+/** Nhãn điểm kịch bản theo thể loại, dùng chung trang truyện và trang video: chuyện đời ba mức Doctor, lịch sử hai mức; null = thể loại không có ngưỡng. */
+export function scriptScoreVerdict(score: number, kind: NarratorKind): StatusView | null {
+  if (kind === "life") return doctorVerdict(score);
+  if (kind !== "history") return null;
+  return score >= CRITIC_PASS_SCORE ? { tone: "ok", label: "Đạt" } : { tone: "bad", label: "Chưa đạt" };
 }
 
 const SHORT_AXIS_LABEL: Record<string, string> = {

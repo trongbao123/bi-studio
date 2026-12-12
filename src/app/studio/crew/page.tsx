@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { PageHeader } from "@/components/ui/page-header";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 import { crewRoutes, readWorkforceOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Đoàn phim AI" };
 
 /** Danh sách vai của đoàn phim và hồ sơ được chọn trong URL. */
 export default function CrewRosterPage({ searchParams }: PageProps<"/studio/crew">) {
-  return <Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải đoàn phim…</p>}>
+  return <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải đoàn phim…</p>}>
     <CrewWorkspace searchParams={searchParams} />
   </Suspense>;
 }
@@ -28,12 +29,10 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
   const video = parseStudioTaskId(params.video);
   if (video !== undefined) redirect(`/videos/${video}`);
   if (params.view === "flow") redirect("/videos");
-  return <section className="min-w-0 space-y-4">
-    <header>
-      <h1 className="text-xl font-semibold">Đoàn phim AI</h1>
-      <p className="text-sm text-muted">Mỗi phòng nhận khâu nào, ai đang làm, ai đang kẹt — bấm một vai để xem hồ sơ và lượt chạy.</p>
-    </header>
-    <Suspense fallback={<p role="status" className="text-sm text-muted">Đang vẽ sơ đồ…</p>}><OrgView /></Suspense>
+  return <section className="mx-auto w-full min-w-0 max-w-6xl space-y-4">
+    <PageHeader title="Đoàn phim AI" backHref="/studio" />
+    <p className="text-base text-muted">Mỗi phòng nhận khâu nào, ai đang làm, ai đang kẹt — bấm một vai để xem hồ sơ và lượt chạy.</p>
+    <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải danh sách vai…</p>}><OrgView /></Suspense>
   </section>;
 }
 

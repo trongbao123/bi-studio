@@ -58,9 +58,23 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
   }, [publications, stats, sort]);
   const peak = Math.max(1, ...rows.map((row) => row.sample?.views ?? 0));
   const toggleSort = (key: SortKey) => setSort((prev) => ({ key, desc: prev.key === key ? !prev.desc : true }));
-  return <div className="card !p-0 overflow-hidden overflow-x-auto">
+  return <>
+    <ul className="divide-y divide-border sm:hidden">{rows.map(row => <li key={row.episodeId + ":" + row.id}>
+      <Link prefetch={false} href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} className="flex min-h-16 items-center gap-3 py-3">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-muted">{row.project} · {row.format}</span>
+          <span className="line-clamp-2 text-base font-medium leading-snug">{row.title}</span>
+          {row.insight.ctr != null && <span className="block text-sm text-muted">CTR {row.insight.ctr.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</span>}
+        </span>
+        <span className="shrink-0 text-right">
+          {row.sample ? <span className="tabular block text-xl font-bold">{row.sample.views.toLocaleString("vi-VN")}</span> : <span className="block text-base text-muted">Chưa đo</span>}
+          {row.sample && <span className="text-sm text-muted">lượt xem</span>}
+        </span>
+      </Link>
+    </li>)}</ul>
+    <div className="relative hidden overflow-x-auto sm:block">
     <table className="w-full text-left text-sm">
-      <thead className="bg-white/[.04] text-xs font-semibold text-muted">
+      <thead className="bg-white/[.04] text-sm font-semibold text-muted">
         <tr>
           <th scope="col" className="px-3 py-2 whitespace-nowrap">Dự án / tập</th>
           <th scope="col" className={`px-3 py-2 whitespace-nowrap ${SECONDARY_COL}`}>Định dạng</th>
@@ -76,10 +90,8 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
       </thead>
       <tbody>{rows.map(row => <tr key={row.episodeId + ":" + row.id} className="border-t border-border hover:bg-white/[.03]">
         <td className="min-w-56 max-w-sm px-3 py-2">
-          <small className="block truncate text-muted">{row.project}</small>
+          <small className="block truncate text-sm text-muted">{row.project}</small>
           <Link prefetch={false} href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} title={row.title} className="line-clamp-1 font-medium hover:underline">{row.title}</Link>
-          {/* Định dạng/CTR/%xem/giữ chân đi kèm trên điện thoại vì cột tương ứng đã ẩn — vẫn xem đủ mà không cần cuộn ngang. */}
-          <p className="mt-0.5 truncate text-xs text-muted sm:hidden">{row.format}{row.insight.ctr != null && <> · CTR {row.insight.ctr.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</>}</p>
         </td>
         <td className={`whitespace-nowrap px-3 py-2 text-muted ${SECONDARY_COL}`}>{row.format}</td>
         <td className="min-w-32 whitespace-nowrap px-3 py-2 tabular-nums">{row.sample ? <>
@@ -90,10 +102,11 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
         <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.avgViewPct)}</td>
         <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec30)}</td>
         <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec60)}</td>
-        <td className={`whitespace-nowrap px-3 py-2 text-xs text-muted ${SECONDARY_COL}`}>{row.publishAt ? <time dateTime={row.publishAt}>{new Date(row.publishAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time> : "—"}</td>
-        <td className={`whitespace-nowrap px-3 py-2 text-xs text-muted ${SECONDARY_COL}`}>{row.sample ? <time dateTime={new Date(row.sample.at).toISOString()}>{new Date(row.sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time> : "—"}</td>
-        <td className="whitespace-nowrap px-3 py-2"><Link href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} prefetch={false} className="text-xs text-gold hover:underline">Chi tiết</Link></td>
+        <td className={`whitespace-nowrap px-3 py-2 text-sm text-muted ${SECONDARY_COL}`}>{row.publishAt ? <time dateTime={row.publishAt}>{new Date(row.publishAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time> : "—"}</td>
+        <td className={`whitespace-nowrap px-3 py-2 text-sm text-muted ${SECONDARY_COL}`}>{row.sample ? <time dateTime={new Date(row.sample.at).toISOString()}>{new Date(row.sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time> : "—"}</td>
+        <td className="whitespace-nowrap px-3 py-2"><Link href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} prefetch={false} className="text-sm text-gold hover:underline">Chi tiết</Link></td>
       </tr>)}</tbody>
     </table>
-  </div>;
+    </div>
+  </>;
 }

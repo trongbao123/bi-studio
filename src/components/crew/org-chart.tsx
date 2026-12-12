@@ -192,7 +192,8 @@ export function OrgChart({ roles, states, activity }: { roles: OrgRole[]; states
   return (
     <div className="space-y-3">
       <style>{"@keyframes crew-flow{to{stroke-dashoffset:-24}}"}</style>
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0a0c11]/95 lg:flex-row">
+      <MobileRoster roles={roles} states={states} status={status} matches={matches} counts={counts} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} />
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0a0c11]/95 max-lg:hidden lg:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Toolbar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} counts={counts} />
           <FlowCanvas roles={roles} states={states} status={status} matches={matches} selected={selected} onPick={pick} />
@@ -209,7 +210,66 @@ export function OrgChart({ roles, states, activity }: { roles: OrgRole[]; states
           {tab === "detail" && !picked && <p className="p-5 text-sm text-muted">Bấm một vai trên sơ đồ để xem AI đang giao, việc đang làm và trách nhiệm.</p>}
         </aside>
       </div>
-      <StatusTiles counts={counts} total={roles.length} filter={filter} onFilter={setFilter} />
+      <div className="max-lg:hidden"><StatusTiles counts={counts} total={roles.length} filter={filter} onFilter={setFilter} /></div>
+    </div>
+  );
+}
+
+const STATUS_CHIP: Record<StatusKind, { tone: string; label: string }> = {
+  running: { tone: "chip-run", label: "Đang làm" },
+  issue: { tone: "chip-bad", label: "Kẹt" },
+  queued: { tone: "chip-warn", label: "Chờ việc" },
+  idle: { tone: "chip-idle", label: "Rảnh" },
+};
+
+type MobileRosterProps = Omit<CanvasProps, "selected" | "onPick"> & {
+  counts: Record<StatusKind, number>; query: string; onQuery: (q: string) => void; filter: StatusFilter; onFilter: (f: StatusFilter) => void;
+};
+
+/** Điện thoại: thay sơ đồ kéo-thả bằng danh sách phòng; mỗi vai là một dòng chạm được dẫn tới hồ sơ vai. */
+function MobileRoster({ roles, states, status, matches, counts, query, onQuery, filter, onFilter }: MobileRosterProps) {
+  const departments = (Object.keys(DEPARTMENT_LABEL) as Department[])
+    .map((department) => ({ department, staff: roles.filter((role) => role.department === department && matches(role)) }))
+    .filter(({ staff }) => staff.length > 0);
+  return (
+    <div className="space-y-4 lg:hidden">
+      <StatusTiles counts={counts} total={roles.length} filter={filter} onFilter={onFilter} />
+      <div className="glass overflow-hidden rounded-2xl"><Toolbar query={query} onQuery={onQuery} filter={filter} onFilter={onFilter} counts={counts} /></div>
+      {departments.length === 0 && <p className="glass rounded-2xl p-4 text-base text-muted">Không có vai nào khớp. Xoá bộ lọc hoặc đổi từ khoá tìm.</p>}
+      {departments.map(({ department, staff }) => {
+        const tone = DEPARTMENT_TONE[department];
+        const Icon = tone.icon;
+        return (
+          <details key={department} open className="glass overflow-hidden rounded-2xl">
+            <summary className="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-2">
+              <span className={`grid size-10 shrink-0 place-items-center rounded-xl ring-1 ${tone.avatar}`}><Icon aria-hidden="true" className="size-5" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xl font-bold">{DEPARTMENT_LABEL[department]}</span>
+                <span className="block truncate text-sm text-muted">{DEPARTMENT_DUTY[department]}</span>
+              </span>
+              <span className="shrink-0 text-base tabular-nums text-muted">{staff.length}</span>
+            </summary>
+            <ul className="divide-y divide-white/[.06] border-t border-white/[.06]">
+              {staff.map((role) => {
+                const roleState = status.get(role.id)!;
+                const chip = STATUS_CHIP[roleState.kind];
+                return (
+                  <li key={role.id}>
+                    <Link href={`/studio/crew/${role.id}`} className="flex min-h-14 items-center gap-3 px-4 py-2">
+                      <span className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold ring-1 ${tone.avatar}`}>{initials(role.title)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-base font-medium">{role.title}</span>
+                        <span className="block truncate text-sm text-muted">{roleState.kind === "idle" ? states[role.id]?.ai ?? "—" : roleState.label}</span>
+                      </span>
+                      <span className={`chip ${chip.tone} !text-sm`}>{chip.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        );
+      })}
     </div>
   );
 }
@@ -219,14 +279,14 @@ function Toolbar({ query, onQuery, filter, onFilter, counts }: {
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-4 py-3">
-      <label className="flex h-9 min-w-52 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-3 text-sm focus-within:border-white/25 sm:flex-none">
+      <label className="flex h-11 min-w-52 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-3 text-base focus-within:border-white/25 sm:flex-none">
         <Search aria-hidden="true" className="size-4 text-muted" />
         <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Tìm vai, việc, AI…" className="w-full bg-transparent outline-none placeholder:text-muted" />
       </label>
-      <div role="group" aria-label="Lọc theo trạng thái" className="flex gap-1">
+      <div role="group" aria-label="Lọc theo trạng thái" className="flex flex-wrap gap-1">
         {STATUS_FILTERS.map(({ kind, label }) => (
           <button key={kind} type="button" onClick={() => onFilter(kind)} aria-pressed={filter === kind}
-            className={`h-9 rounded-lg px-3 text-xs transition-colors ${filter === kind ? "bg-white/15 text-white" : "text-muted hover:bg-white/[.06]"}`}>
+            className={`h-11 rounded-lg px-3 text-sm transition-colors ${filter === kind ? "bg-white/15 text-white" : "text-muted hover:bg-white/[.06]"}`}>
             {label}{kind !== "all" && <span className="ml-1.5 tabular-nums opacity-70">{counts[kind]}</span>}
           </button>
         ))}
@@ -323,9 +383,9 @@ function DepartmentNode({ department, roles, states, status, matches, selected, 
         <span className={`grid size-9 place-items-center rounded-xl ring-1 ${tone.avatar}`}><Icon aria-hidden="true" className="size-4" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{DEPARTMENT_LABEL[department]}</span>
-          <span className="block truncate text-[11px] text-muted">{DEPARTMENT_DUTY[department]}</span>
+          <span className="block truncate text-xs text-muted">{DEPARTMENT_DUTY[department]}</span>
         </span>
-        <span className="shrink-0 rounded-md bg-white/[.06] px-1.5 py-0.5 text-[11px] tabular-nums text-muted">{roles.length}</span>
+        <span className="shrink-0 rounded-md bg-white/[.06] px-1.5 py-0.5 text-xs tabular-nums text-muted">{roles.length}</span>
       </header>
       <ul className={`grid gap-1 p-2 ${wide ? "grid-cols-[repeat(2,minmax(0,1fr))]" : "grid-cols-[minmax(0,1fr)]"}`}>
         {roles.map((role) => (
@@ -346,30 +406,30 @@ function RoleRow({ role, ai, status, tone, dimmed, active, onPick }: {
   return (
     <button type="button" onClick={onPick} aria-pressed={active}
       className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition duration-150 hover:bg-white/[.06] ${active ? "bg-white/10 ring-1 ring-white/30" : ""} ${dimmed ? "opacity-25" : ""}`}>
-      <span className={`relative grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-semibold ring-1 ${tone}`}>
+      <span className={`relative grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1 ${tone}`}>
         {initials(role.title)}
         <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-[#10131a] ${style.dot}`} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-zinc-100">{role.title}</span>
-        <span className="flex items-center gap-1 truncate text-[10.5px] text-muted">
+        <span className="flex items-center gap-1 truncate text-xs text-muted">
           {ai && ai !== NOT_AI && <Sparkles aria-hidden="true" className="size-2.5 shrink-0" />}
           <span className="truncate">{ai ?? "—"}</span>
         </span>
       </span>
-      {status.kind !== "idle" && <span className={`max-w-[45%] shrink-0 truncate rounded-full bg-white/[.04] px-1.5 py-0.5 text-[10px] ${style.text}`}>{status.label}</span>}
+      {status.kind !== "idle" && <span className={`max-w-[45%] shrink-0 truncate rounded-full bg-white/[.04] px-1.5 py-0.5 text-xs ${style.text}`}>{status.label}</span>}
     </button>
   );
 }
 
 function StatusTiles({ counts, total, filter, onFilter }: { counts: Record<StatusKind, number>; total: number; filter: StatusFilter; onFilter: (f: StatusFilter) => void }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {(["running", "issue", "queued", "idle"] as const).map((kind) => (
         <button key={kind} type="button" onClick={() => onFilter(filter === kind ? "all" : kind)} aria-pressed={filter === kind}
           className={`rounded-xl border bg-white/[.03] p-4 text-left transition-colors hover:bg-white/[.06] ${filter === kind ? "border-white/40" : "border-white/10"}`}>
-          <p className="flex items-center gap-2 text-xs text-muted"><span className={`size-2 rounded-full ${STATUS_STYLE[kind].dot}`} />{STATUS_TILE_LABEL[kind]}</p>
-          <p className={`mt-1 text-2xl font-semibold tabular-nums ${STATUS_STYLE[kind].text}`}>{counts[kind]}<span className="ml-1 text-sm font-normal text-muted">/ {total} vai</span></p>
+          <p className="flex items-center gap-2 text-sm text-muted"><span className={`size-2 rounded-full ${STATUS_STYLE[kind].dot}`} />{STATUS_TILE_LABEL[kind]}</p>
+          <p className={`mt-1 text-2xl font-semibold tabular-nums ${STATUS_STYLE[kind].text}`}>{counts[kind]}<span className="ml-1 text-sm font-normal text-muted">/ {total}</span></p>
         </button>
       ))}
     </div>
@@ -419,7 +479,7 @@ function ActivityLog({ activity, titleOf, onPick }: { activity: CrewActivity[]; 
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center justify-between px-4 py-3">
         <h2 className="text-sm font-semibold">Lượt chạy mới nhất</h2>
-        <span className="flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] text-emerald-300"><span className="size-1.5 rounded-full bg-emerald-300 motion-safe:animate-pulse" />Trực tiếp</span>
+        <span className="flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs text-emerald-300"><span className="size-1.5 rounded-full bg-emerald-300 motion-safe:animate-pulse" />Trực tiếp</span>
       </header>
       {activity.length === 0 && <p className="px-4 text-sm text-muted">Chưa có lượt chạy nào.</p>}
       <ol className="flex-1 space-y-2 overflow-y-auto px-3 pb-3">
@@ -429,10 +489,10 @@ function ActivityLog({ activity, titleOf, onPick }: { activity: CrewActivity[]; 
             <li key={item.id} className="rounded-xl border border-white/10 bg-white/[.03] p-3 transition-colors hover:bg-white/[.06]">
               <div className="flex items-center justify-between gap-2">
                 <button type="button" onClick={() => onPick(item.role)} className="truncate text-left text-sm font-medium hover:underline">{titleOf.get(item.role) ?? item.role}</button>
-                <span className="shrink-0 text-[11px] text-muted">{timeAgo(item.at, now)}</span>
+                <span className="shrink-0 text-xs text-muted">{timeAgo(item.at, now)}</span>
               </div>
               <p className="mt-1 line-clamp-2 text-xs text-zinc-400">{item.summary ?? "—"}</p>
-              <div className="mt-2 flex items-center gap-2 text-[11px]">
+              <div className="mt-2 flex items-center gap-2 text-xs">
                 <span className={`rounded-full px-2 py-0.5 ${badge.tone}`}>{badge.label}</span>
                 {item.videoId && <Link href={`/videos/${item.videoId}`} className="text-muted hover:text-white">video #{item.videoId}</Link>}
               </div>

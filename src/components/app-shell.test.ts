@@ -34,12 +34,14 @@ it("provides a loading shell while the dynamic segment is unresolved", () => {
 });
 
 
-it.each(["series", "studio", "videos"])("shows one shared destination menu on %s", segment => {
+it.each(["series", "studio", "videos"])("shows the five main destinations once in the side menu and once in the bottom tab bar on %s", segment => {
   route.segment = segment;
   const html = renderToStaticMarkup(React.createElement(AppShell, null, "Nội dung"));
   expect(html.match(/<nav aria-label="Điều hướng chính"/g)).toHaveLength(1);
+  expect(html.match(/<nav aria-label="Thanh tab"/g)).toHaveLength(1);
   expect(html).not.toContain("data-global-tabs");
-  expect(html).toContain('href="/studio/monitor"');
+  for (const label of ["Hôm nay", "Video", "Truyện", "Kênh", "Thêm"]) expect(html).toContain(`>${label}</span>`);
+  expect(html).not.toContain("workspace-menu-trigger");
   expect(html).not.toContain('href="/studio/inbox"');
 });
 

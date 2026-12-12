@@ -534,42 +534,22 @@ nav.app-chrome.glass-strong { background: rgba(10, 11, 18, 0.92); }
   to { opacity: 1; transform: none; }
 }
 
-/* Đầu trang gọn: tự áp khi <main> có thanh tab SectionTabs, hoặc khi PageHeader có prop compact. */
-:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) {
-  align-items: center;
-  gap: 8px 16px;
-  padding-bottom: 12px;
-  border-bottom: 0;
+/* Thanh tab đáy trên điện thoại. --tabbar-h = chiều cao thanh + vùng an toàn iPhone; = 0 từ lg trở lên.
+   Nút cố định đáy của trang khác đặt `bottom: var(--tabbar-h)` (cộng khoảng đệm nếu cần) để nằm trên thanh này. */
+:root { --tabbar-h: 0px; }
+@media (max-width: 1023px) {
+  :root { --tabbar-h: calc(4rem + env(safe-area-inset-bottom)); }
 }
-:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) .eyebrow { display: none; }
-:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) .display {
-  margin: 0;
-  background: none;
-  color: var(--foreground);
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.75rem;
-  letter-spacing: -0.01em;
+.app-tabbar {
+  display: none;
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 40;
+  height: var(--tabbar-h);
+  padding: 4px 4px env(safe-area-inset-bottom);
+  background: #111318;
+  border-top: 1px solid #30333a;
 }
-:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) h1 + p {
-  margin-top: 2px;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
+@media (max-width: 1023px) {
+  .app-tabbar { display: flex; }
 }
-:is(main:has(> .section-tabs) .page-heading, .page-heading[data-compact]) .page-heading-text { max-width: 48rem; }
-
-/* Thanh tab nhóm: căn thẳng lề nội dung, dính dưới thanh trên. */
-.section-tabs { background: #111318; }
-.studio-shell-content > .section-tabs {
-  position: sticky;
-  top: var(--bar-h);
-  z-index: 15;
-  margin-bottom: 0;
-  padding-inline: max(4px, calc(var(--studio-gutter, 16px) - 0.75rem));
-}
-/* Trang ngoài khu studio (vd /trends): tab nằm trong lề trang, kéo ra để chữ tab thẳng lề nội dung. */
-.workspace-page > .section-tabs { margin-left: -0.75rem; }

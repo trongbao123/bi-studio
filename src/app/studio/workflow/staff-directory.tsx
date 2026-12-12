@@ -40,16 +40,16 @@ export function StaffDirectory({ overrides, search, videoId }: StaffDirectoryPro
       <input type="hidden" name="tab" value="staff" />
       {videoId && <input type="hidden" name="video" value={videoId} />}
       <label htmlFor="staff-query" className="sr-only">Tìm nhân sự</label>
-      <input id="staff-query" name="q" type="search" defaultValue={search} placeholder="Tìm vai trò, phòng ban hoặc model" className="min-w-0 flex-1 basis-60 rounded-md border border-white/10 bg-black/30 px-3 py-1.5 text-sm" />
-      <button type="submit" className="btn-secondary">Tìm</button>
-      {search && <Link href={`/studio/workflow?tab=staff${videoId ? `&video=${videoId}` : ""}`} className="text-xs text-gold hover:underline">Xóa lọc</Link>}
-      <span role="status" className="text-xs text-muted">{rows.length} / {ROSTER.length} vai trò</span>
+      <input id="staff-query" name="q" type="search" defaultValue={search} placeholder="Tìm vai trò, phòng ban hoặc model" className="min-h-12 min-w-0 flex-1 basis-60 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base" />
+      <button type="submit" className="btn-secondary min-h-12">Tìm</button>
+      {search && <Link href={`/studio/workflow?tab=staff${videoId ? `&video=${videoId}` : ""}`} className="inline-flex min-h-11 items-center text-sm text-gold hover:underline">Xóa lọc</Link>}
+      <span role="status" className="text-sm text-muted">{rows.length} / {ROSTER.length} vai trò</span>
     </Form>
-    {!rows.length && <p className="p-4 text-sm text-muted">Không tìm thấy nhân sự phù hợp.</p>}
+    {!rows.length && <p className="glass rounded-2xl p-4 text-base text-muted">Không tìm thấy nhân sự phù hợp. Xoá từ khoá để xem lại toàn bộ.</p>}
     <div className="staff-board">
       {departments.map(({ department, label, staff }) => (
-        <section key={department} aria-label={label} className="staff-column">
-          <h2>{label}<span>{staff.length}</span></h2>
+        <details key={department} open aria-label={label} className="staff-column">
+          <summary><h2>{label}<span>{staff.length}</span></h2></summary>
           <ul>{staff.map(({ role, primary, fallback, fallbackCount, enabled }) => (
             <li key={role.id} className={enabled ? "" : "staff-off"}>
               <div className="flex items-start gap-2">
@@ -65,7 +65,7 @@ export function StaffDirectory({ overrides, search, videoId }: StaffDirectoryPro
               </ActionForm>}
             </li>
           ))}</ul>
-        </section>
+        </details>
       ))}
     </div>
   </section>;

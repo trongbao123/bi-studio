@@ -1,14 +1,18 @@
-import { StructureReferences } from "./structure-references";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { PageHeader } from "@/components/page-header";
+import { Bone } from "@/components/skeletons";
+import { Chip } from "@/components/ui/chip";
+import { EmptyNote } from "@/components/ui/empty-note";
+import { PageHeader } from "@/components/ui/page-header";
+import { doctorVerdict } from "@/lib/chapter-doctor";
 import { channelName } from "@/lib/channel-filter";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
 import { reviewScoreTone } from "@/lib/studio/script-review";
 import { loadReviewPage, reviewChannels } from "@/lib/studio/script-review-query";
 import { ReviewFilters } from "./review-filters";
 import { DisqualifierChip, ReviewTime } from "./review-meta";
+import { StructureReferences } from "./structure-references";
 
 const path = "/studio/script-review";
 
@@ -27,39 +31,45 @@ async function ReviewList({ searchParams }: PageProps<"/studio/script-review">) 
   }
 
   return <>
-    <StructureReferences />
     <ReviewFilters fields={[
       { name: "channel", label: "Kênh", options: [{ value: "", label: "Tất cả kênh" }, ...channels.map(({ channel }) => ({ value: channel, label: channelName(channel) }))] },
-      { name: "score", label: "Khoảng điểm", options: [{ value: "", label: "Tất cả điểm" }, { value: "below", label: `Dưới ${LIFE_DOCTOR_PASS_SCORE}` }, { value: "pass", label: `Đạt (≥ ${LIFE_DOCTOR_PASS_SCORE})` }] },
+      { name: "score", label: "Khoảng điểm", options: [{ value: "", label: "Tất cả điểm" }, { value: "below", label: `Dưới ${LIFE_DOCTOR_PASS_SCORE}` }, { value: "pass", label: `Đạt (từ ${LIFE_DOCTOR_PASS_SCORE})` }] },
       { name: "sort", label: "Sắp xếp", options: [{ value: "newest", label: "Mới nhất" }, { value: "lowest", label: "Điểm thấp nhất" }] },
     ]} />
-    <div className="space-y-3">{reviews.map(review => <Link key={review.chapterId} href={`${path}/${review.chapterId}`}
-      className="glass grid gap-3 rounded-xl border border-border p-5 hover:border-gold/50 sm:grid-cols-[1fr_auto]">
-      <div className="min-w-0 space-y-2">
-        <p className="text-xs text-muted">{channelName(review.channel)} · Chương {review.number}</p>
-        <h2 className="break-words text-lg font-semibold">{review.title}</h2>
-        <p className="text-xs text-muted"><ReviewTime date={review.finishedAt ? new Date(review.finishedAt + "Z") : null} /> · {review.model ?? "Chưa ghi model"}</p>
-      </div>
-      <div className="flex items-center gap-3">
-        {review.disqualified && <DisqualifierChip label="Loại ngay" />}
-        <span><strong className={`text-3xl tabular-nums ${reviewScoreTone(review.score)}`}>{review.score}</strong><span className="text-xs text-muted">/100</span></span>
-      </div>
-    </Link>)}</div>
-    {!reviews.length && <div className="glass space-y-2 rounded-xl p-6">
-      <p>{channels.length ? "Không có chương ở trang này." : "Chưa có chương được chấm."}</p>
-      {channels.length > 0 && <Link className="text-sm text-gold" href={path}>Xem tất cả chương</Link>}
-    </div>}
-    {(page > 1 || hasNext) && <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-center gap-5 text-sm">
-      {page > 1 && <Link href={pageHref(page - 1)} className="text-gold">← Trang trước</Link>}
+    <ul className="space-y-3">{reviews.map(review => {
+      const verdict = doctorVerdict(review.score);
+      return <li key={review.chapterId}><Link href={`${path}/${review.chapterId}`} className="glass grid min-h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl p-4 active:bg-surface-3">
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-sm text-muted">{channelName(review.channel)} · Chương {review.number}</p>
+          <h2 className="line-clamp-2 break-words text-base font-semibold leading-snug">{review.title}</h2>
+          <p className="text-sm text-muted"><ReviewTime date={review.finishedAt ? new Date(review.finishedAt + "Z") : null} /></p>
+        </div>
+        <div className="flex flex-col items-end gap-1.5">
+          <span><strong className={`text-3xl tabular-nums ${reviewScoreTone(review.score)}`}>{Math.round(review.score)}</strong><span className="text-sm text-muted">/100</span></span>
+          <Chip tone={verdict.tone}>{verdict.label}</Chip>
+          {review.disqualified && <DisqualifierChip label="Loại ngay" />}
+        </div>
+      </Link></li>;
+    })}</ul>
+    {!reviews.length && <EmptyNote title={channels.length ? "Không có chương ở trang này" : "Chưa có chương nào được chấm"} hint={channels.length ? undefined : "Điểm hiện sau khi Script Doctor chấm chương chuyện đời đầu tiên."}>
+      {channels.length > 0 && <Link className="inline-flex min-h-12 items-center text-base text-gold" href={path}>Xem tất cả chương</Link>}
+    </EmptyNote>}
+    {(page > 1 || hasNext) && <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-center gap-3 text-base">
+      {page > 1 && <Link href={pageHref(page - 1)} className="btn-secondary inline-flex min-h-12 items-center !text-base">Trang trước</Link>}
       <span className="text-muted">Trang {page}</span>
-      {hasNext && <Link href={pageHref(page + 1)} className="text-gold">Trang sau →</Link>}
+      {hasNext && <Link href={pageHref(page + 1)} className="btn-secondary inline-flex min-h-12 items-center !text-base">Trang sau</Link>}
     </nav>}
   </>;
 }
 
+/** Bảng điểm Script Doctor: chương nào cần xem nằm ngay trên đầu, mỗi chương một thẻ có điểm + chip đạt/chưa. */
 export default function ScriptReviewPage(props: PageProps<"/studio/script-review">) {
-  return <section className="space-y-5"><PageHeader compact title="Kiểm kịch bản"
-    description="Điểm và góp ý từ lượt chấm Script Doctor gần nhất của mỗi chương chuyện đời."
-    actions={<Link href="/studio/room/development" className="text-sm text-gold">Phòng phát triển →</Link>} />
-    <Suspense fallback={<p role="status">Đang tải bảng điểm…</p>}><ReviewList {...props} /></Suspense></section>;
+  return <div className="mx-auto w-full max-w-3xl space-y-4">
+    <PageHeader title="Kiểm kịch bản" backHref="/studio" action={<Link href="/studio/room/development" className="inline-flex min-h-12 items-center text-base text-gold">Phòng phát triển</Link>} />
+    <p className="text-base text-muted">Điểm Script Doctor gần nhất của mỗi chương chuyện đời. Từ {LIFE_DOCTOR_PASS_SCORE} điểm là đạt.</p>
+    <Suspense fallback={<Bone className="h-64 w-full rounded-2xl" />}>
+      <StructureReferences />
+      <ReviewList {...props} />
+    </Suspense>
+  </div>;
 }

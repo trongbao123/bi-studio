@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doctorVerdict, shortAxisLabel } from "./chapter-doctor";
+import { doctorVerdict, scriptScoreVerdict, shortAxisLabel } from "./chapter-doctor";
 
 describe("doctorVerdict", () => {
   it("từ ngưỡng đạt trở lên → Đạt", () => expect(doctorVerdict(95)).toEqual({ tone: "ok", label: "Đạt" }));
@@ -15,5 +15,20 @@ describe("shortAxisLabel", () => {
   it("tên đã ngắn hoặc chưa biết thì giữ nguyên", () => {
     expect(shortAxisLabel("Cốt truyện")).toBe("Cốt truyện");
     expect(shortAxisLabel("Trục lạ")).toBe("Trục lạ");
+  });
+});
+
+describe("scriptScoreVerdict — một nhãn điểm kịch bản cho trang truyện và trang video", () => {
+  it("lịch sử 85 đã qua ngưỡng 75 → Đạt, 74 → Chưa đạt", () => {
+    expect(scriptScoreVerdict(85, "history")).toEqual({ tone: "ok", label: "Đạt" });
+    expect(scriptScoreVerdict(74, "history")).toEqual({ tone: "bad", label: "Chưa đạt" });
+  });
+  it("chuyện đời giữ ba mức Doctor (82 là Cần xem, không phải Chưa đạt)", () => {
+    expect(scriptScoreVerdict(96, "life")).toEqual({ tone: "ok", label: "Đạt" });
+    expect(scriptScoreVerdict(82, "life")).toEqual({ tone: "warn", label: "Cần xem" });
+    expect(scriptScoreVerdict(60, "life")).toEqual({ tone: "bad", label: "Chưa đạt" });
+  });
+  it("kênh không có ngưỡng thì không có nhãn", () => {
+    expect(scriptScoreVerdict(90, null)).toBeNull();
   });
 });

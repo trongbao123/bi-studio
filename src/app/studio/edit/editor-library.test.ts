@@ -4,6 +4,7 @@ import { createElement, type ReactNode } from "react";
 import FilmEditingLibrary from "./page";
 
 const { exportsForChannel } = vi.hoisted(() => ({ exportsForChannel: vi.fn() }));
+vi.mock("@/components/workspace-back-link", () => ({ WorkspaceBackLink: ({ fallbackHref, children }: { fallbackHref: string; children: ReactNode }) => createElement("a", { href: fallbackHref }, children) }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
 vi.mock("@/lib/channel-filter", () => ({ viewChannel: async () => "lich-su" }));

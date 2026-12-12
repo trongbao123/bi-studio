@@ -1,7 +1,7 @@
 "use server";
 
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -9,6 +9,7 @@ import { SERIES_TAG, TRENDS_TAG } from "@/lib/cache-tags";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } from "@/lib/flow/layout";
 import { draftBible, planChapters, writeChapterStep, type WriteMode } from "@/lib/story/service";
+import { REWRITE_HOLD_MESSAGE } from "@/lib/flow/video-tools";
 import { dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
 import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
@@ -155,13 +156,14 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
 export async function rerenderAction(videoId: number): Promise<ActionState> {
   return attempt(async () => {
     if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
-    const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus }).from(videos).where(eq(videos.id, videoId));
+    const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error("Không có video.");
+    if (v.slimRewriting) throw new Error(REWRITE_HOLD_MESSAGE);
     if (v.status === "published") throw new Error("Video đã đăng — không render lại.");
     if (v.uploadStatus === "uploading") throw new Error("Đang upload YouTube — chờ xong rồi hãy render lại.");
     const [queued] = await db().update(videos)
       .set({ status: "queued", error: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), ne(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId),
+      .where(and(eq(videos.id, videoId), ne(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId), sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
         inArray(videos.status, ["queued", "ready", "failed", "held", "awaiting_approval"])))
       .returning({ id: videos.id });
     if (!queued) throw new Error("Video đang được xử lý. Chờ lượt hiện tại hoàn tất.");

@@ -10,28 +10,35 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => route.params,
 }));
 
+function currentLabel(markup: string): string {
+  const link = markup.match(/<a [^>]*aria-current="page"[^>]*>(.*?)<\/a>/)?.[1] ?? "";
+  return link.replace(/<[^>]+>/g, "");
+}
+
 describe("Studio sidebar navigation", () => {
-  it("renders 7 flat links and no collapsible group", () => {
+  it("renders the five main groups with no collapsible group and no sub-items before the route is known", () => {
     const markup = renderToStaticMarkup(createElement(StudioNavigation, { pending: true }));
     expect(markup).not.toContain("<details");
-    expect(markup.match(/<a /g)).toHaveLength(7);
+    expect(markup.match(/<a /g)).toHaveLength(5);
     expect(markup).toContain('href="/videos"');
+    expect(markup).not.toContain("aria-current");
   });
 
   it.each([
-    ["/studio/crew", "Hệ thống"],
-    ["/studio/tasks", "Hệ thống"],
-    ["/usage", "Hệ thống"],
-    ["/studio/assets", "Thư viện"],
-    ["/studio/lessons", "Cài đặt"],
+    ["/", "Hôm nay"],
+    ["/studio/crew", "Đoàn phim AI"],
+    ["/studio/tasks", "Thêm"],
+    ["/usage", "Chi phí AI"],
+    ["/studio/assets", "Thư viện ảnh"],
+    ["/studio/lessons", "Kinh nghiệm AI"],
     ["/lich-su", "Truyện"],
     ["/chapters/42", "Truyện"],
-    ["/trends", "Phân tích"],
+    ["/trends", "Xu hướng"],
     ["/videos/12", "Video"],
-  ])("highlights the containing section for %s", (path, label) => {
+  ])("marks exactly one current destination for %s", (path, label) => {
     route.pathname = String(path);
     const markup = renderToStaticMarkup(createElement(StudioNavigation));
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(markup).toContain(`title="${label}" aria-current="page"`);
+    expect(currentLabel(markup)).toBe(label);
   });
 });

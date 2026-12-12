@@ -34,7 +34,7 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
       <section className="glass space-y-3 rounded-xl p-4">
         <WorkspaceBackLink fallbackHref="/studio/edit" className="btn-secondary inline-flex">← Quay lại</WorkspaceBackLink>
         <h1 className="text-lg font-semibold">Bản xuất được chọn không còn là bản hiện tại</h1>
-        <p className="text-sm text-muted">Mở lại bản xuất hiện tại trước khi chỉnh timeline.</p>
+        <p className="text-base text-muted">Mở lại bản xuất hiện tại trước khi chỉnh timeline.</p>
         <Link href={`/studio/edit/${videoId}`} className="btn-secondary inline-flex">Mở bản xuất hiện tại</Link>
       </section>
     );
@@ -59,11 +59,11 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
           <WorkspaceBackLink fallbackHref="/studio/edit" className="btn-secondary">← Quay lại</WorkspaceBackLink>
           <Clapperboard size={19} className="shrink-0 text-accent-2" aria-hidden />
           <div className="min-w-0">
-            <Link href="/studio/edit" className="text-xs text-muted hover:underline">Xưởng dựng phim</Link>
-            <h1 className="truncate text-base font-semibold">{video.title}</h1>
+            <Link href="/studio/edit" className="text-sm text-muted hover:underline">Xưởng dựng phim</Link>
+            <h1 className="truncate text-lg font-semibold">{video.title}</h1>
           </div>
         </div>
-        {video.assetId && <div className="flex items-center gap-3"><span className="text-xs text-muted">Bản xuất #{video.assetId}</span>
+        {video.assetId && <div className="flex items-center gap-3"><span className="text-sm text-muted">Bản xuất #{video.assetId}</span>
           <a href={url} download="long.mp4" className="btn-secondary inline-flex items-center gap-2"><Download size={15} />Tải video</a></div>}
       </header>
       {source && (
@@ -74,7 +74,7 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
         />
       )}
       {!source && video.assetId && <ExportReviewWorkspace key={video.assetId} url={url} assetId={video.assetId} media={media} />}
-      {!source && !video.assetId && <p className="rounded border border-border p-4 text-sm text-muted">Video chưa có bản dựng để xem.</p>}
+      {!source && !video.assetId && <p className="glass rounded-2xl p-4 text-base text-muted">Video chưa có bản dựng để xem. Quay lại sau khi video dựng xong.</p>}
     </div>
   );
 }

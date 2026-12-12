@@ -1,77 +1,57 @@
 "use client";
 
-import { ChevronDown, Menu } from "lucide-react";
-import { WORKSPACE_GROUPS, WORKSPACE_PRIMARY, sectionOf, studioHref, type StudioDestination, type StudioGroup } from "@/lib/studio/navigation";
 import Link, { useLinkStatus } from "next/link";
-import { useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { MAIN_TABS, activeTabKey, type MainTab, type TabLink } from "@/lib/studio/tab-bar";
 
-type CurrentStudioRoute = { pathname: string };
-
-/** Group the actual Studio destinations and select a link by route and view. */
+/** Menu trái trên máy tính: 5 nhóm như thanh tab đáy, mục con hiện dưới nhóm đang mở. */
 export function StudioNavigation({ pending = false }: { pending?: boolean }) {
   return pending ? <StudioLinks pathname="" /> : <CurrentStudioLinks />;
 }
 
 function CurrentStudioLinks() {
-  const pathname = usePathname();
-  return <StudioLinks pathname={pathname} />;
+  return <StudioLinks pathname={usePathname()} />;
 }
 
-function StudioLinks(route: CurrentStudioRoute) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  function closeMenu() { setOpen(false); }
-  return <div className="workspace-destinations" onKeyDown={event => {
-    if (event.key === "Escape" && open) { closeMenu(); trigger.current?.focus(); }
-  }}>
-    <button ref={trigger} type="button" className="workspace-menu-trigger" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
-      <Menu size={18} />Menu
-    </button>
-    <nav aria-label="Điều hướng chính" id={menuId} className="workspace-menu" data-open={open}>
-      <div className="workspace-primary">
-        {WORKSPACE_PRIMARY.map(destination => <StudioLink key={destination.path} destination={destination} route={route} onNavigate={closeMenu} />)}
-      </div>
-      {WORKSPACE_GROUPS.map(group => <StudioGroupMenu key={group.label + route.pathname}
-        group={group} route={route} onNavigate={closeMenu} />)}
-    </nav>
-  </div>;
-}
-
-function StudioGroupMenu({ group, route, onNavigate }: { group: StudioGroup; route: CurrentStudioRoute; onNavigate: () => void }) {
-  const { icon: GroupIcon, label, links } = group;
+function StudioLinks({ pathname }: { pathname: string }) {
+  const current = activeTabKey(pathname);
   return (
-    <details open={links.some(destination => studioDestinationActive(destination, route))} className="group/menu">
-      <summary aria-label={label} title={label} className="flex min-h-8 cursor-pointer list-none items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] font-semibold text-zinc-200 hover:bg-white/5 lg:[[data-collapsed=true]_&]:justify-center lg:[[data-collapsed=true]_&]:px-0">
-        <GroupIcon className="size-4 shrink-0 text-indigo-300" aria-hidden="true" />
-        <span className="flex-1 lg:[[data-collapsed=true]_&]:hidden">{label}</span>
-        <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted group-open/menu:rotate-0 lg:[[data-collapsed=true]_&]:hidden" aria-hidden="true" />
-      </summary>
-      <div className="flex flex-col gap-0.5">
-        {links.map((destination) => <StudioLink key={studioHref(destination)} destination={destination} route={route} onNavigate={onNavigate} />)}
-      </div>
-    </details>
+    <nav aria-label="Điều hướng chính" className="workspace-menu">
+      {MAIN_TABS.map(tab => <TabGroup key={tab.key} tab={tab} active={tab.key === current} pathname={pathname} />)}
+    </nav>
   );
 }
 
-function studioDestinationActive(destination: StudioDestination, route: CurrentStudioRoute): boolean {
-  const { path } = destination;
-  if (!route.pathname) return false;
-  if (path === "/series") return ["/series", "/lich-su", "/chapters"].some(prefix => route.pathname === prefix || route.pathname.startsWith(`${prefix}/`));
-  if (path === "/") return route.pathname === "/";
-  if (path === "/videos") return route.pathname.startsWith("/videos");
-  return sectionOf(route.pathname)?.path === path;
+function TabGroup({ tab, active, pathname }: { tab: MainTab; active: boolean; pathname: string }) {
+  const { icon: Icon, label, href, children } = tab;
+  const childCurrent = children.some(child => isChildCurrent(child, pathname));
+  return (
+    <div className="grid gap-0.5">
+      <Link href={href} aria-label={label} title={label} aria-current={active && !childCurrent ? "page" : undefined}
+        className={`flex min-h-10 items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-[15px] font-semibold transition-colors lg:[[data-collapsed=true]_&]:justify-center lg:[[data-collapsed=true]_&]:px-0
+          ${active ? "border-indigo-300/20 bg-indigo-400/15 text-white" : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
+        <Icon aria-hidden="true" className="size-[18px] shrink-0 text-indigo-300" />
+        <span>{label}</span><LinkPending />
+      </Link>
+      {active && children.length > 0 && (
+        <div className="grid gap-0.5 pb-1 lg:[[data-collapsed=true]_&]:hidden">
+          {children.map(child => <ChildLink key={child.href} child={child} pathname={pathname} />)}
+        </div>
+      )}
+    </div>
+  );
 }
 
-function StudioLink({ destination, route, onNavigate, active = studioDestinationActive(destination, route) }: { active?: boolean; destination: StudioDestination; route: CurrentStudioRoute; onNavigate: () => void }) {
-  const { label, icon: Icon } = destination;
+function isChildCurrent(child: TabLink, pathname: string): boolean {
+  return !child.href.includes("?") && child.href !== "/studio" && (pathname === child.href || pathname.startsWith(`${child.href}/`));
+}
+
+function ChildLink({ child, pathname }: { child: TabLink; pathname: string }) {
+  const here = isChildCurrent(child, pathname);
   return (
-    <Link href={studioHref(destination)} onNavigate={onNavigate} aria-label={label} title={label} aria-current={active ? "page" : undefined}
-      className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-1.5 pl-7 text-[13px] font-medium transition-colors lg:min-h-8
-        ${active ? "border-indigo-300/20 bg-indigo-400/15 text-white" : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
-      <Icon aria-hidden="true" className="hidden size-4 shrink-0 text-indigo-300 lg:[[data-collapsed=true]_&]:block" />
-      <span>{label}</span><LinkPending />
+    <Link href={child.href} aria-current={here ? "page" : undefined}
+      className={`flex min-h-9 items-center rounded-md py-1.5 pl-9 pr-2.5 text-[14px] transition-colors ${here ? "bg-white/[.07] font-medium text-white" : "text-zinc-400 hover:bg-white/5 hover:text-foreground"}`}>
+      <span>{child.label}</span><LinkPending />
     </Link>
   );
 }

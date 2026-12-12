@@ -1,4 +1,5 @@
-import { WorkspaceBackLink } from "@/components/workspace-back-link";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
@@ -12,16 +13,16 @@ import { PlaySceneButton, ScenePlayer, SceneRow } from "./scene-player";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { normalizeProgress } from "@/lib/flow/progress";
 
-const COLUMNS = ["Cảnh", "Script", "Ảnh", "Video", "Voice", "Edit", "QC"];
-const DONE = <span className="text-emerald-400" title="Đã ghi nhận" aria-label="Đã ghi nhận">✓</span>;
-const UNKNOWN = <span className="text-zinc-500" title="Chưa có dữ liệu" aria-label="Chưa có dữ liệu">—</span>;
+const LABELS = ["Kịch bản", "Ảnh", "Clip", "Giọng", "Dựng", "QC"];
+const DONE = <span className="text-emerald-300" title="Đã ghi nhận">✓ Có</span>;
+const UNKNOWN = <span className="text-muted" title="Chưa có dữ liệu">— Chưa có</span>;
 /** Loại hình của cảnh trong bản dựng (cột Ảnh). */
 const SHOT_KIND_LABEL: Record<string, string> = { art: "Ảnh vẽ", map: "Bản đồ", terrain: "Địa hình 3D", card: "Thẻ chữ" };
 
 function clipStatus(ok: boolean | undefined) {
   if (ok === undefined) return UNKNOWN;
   if (ok) return DONE;
-  return <span title="Clip lỗi" className="text-red-400">Lỗi</span>;
+  return <span title="Clip lỗi" className="text-rose-300">✕ Lỗi</span>;
 }
 
 /** Mỗi hàng thuộc một lần sản xuất hoặc một bản xuất xác định. */
@@ -49,37 +50,45 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
     const narration = sceneNarration(source.cues, shot.start, shot.end);
     const segment = { from: source.bodyOffset + shot.start, to: source.bodyOffset + shot.end, narration };
     return { id: shot.id, segment, cells: [
-      narration ? <p className="line-clamp-2 max-w-md text-left text-xs" title={narration}>{narration}</p> : UNKNOWN,
-      <span key="kind" className="text-xs text-muted">{SHOT_KIND_LABEL[shot.kind ?? "art"]}</span>,
+      narration ? <p className="line-clamp-3 text-left text-base" title={narration}>{narration}</p> : UNKNOWN,
+      <span key="kind" className="text-base text-muted">{SHOT_KIND_LABEL[shot.kind ?? "art"]}</span>,
       <PlaySceneButton key="play" shotId={shot.id} from={segment.from} to={segment.to} />,
       narration ? DONE : UNKNOWN,
-      <Link key="edit" className="text-cyan-300 hover:underline" href={editor} aria-label={`Mở timeline cảnh ${shot.id}`}>Timeline ↗</Link>,
-      issue ? <details><summary className="cursor-pointer text-amber-300">Cần xem</summary>{issue.note}</details> : UNKNOWN] };
+      <Link key="edit" className="inline-flex min-h-11 items-center text-cyan-300 hover:underline" href={editor} aria-label={`Mở timeline cảnh ${shot.id}`}>Mở timeline</Link>,
+      issue ? <details><summary className="min-h-11 cursor-pointer py-2 text-amber-300">Cần xem</summary><p className="text-sm">{issue.note}</p></details> : UNKNOWN] };
   }) ?? [];
   const tables = [{ title: "Tiến trình sản xuất", records: rows }, { title: `Bản dựng #${source?.assetId}`, records: exportedRows }].map(({ title, records }) => {
       if (!records.length) return null;
-      return <section key={title} className="overflow-x-auto rounded-lg border border-border bg-surface-1"><h2 className="p-3 text-sm font-semibold">{title} · {records.length} cảnh</h2>
-        <table className="w-full text-center text-sm"><thead className="bg-white/5 text-muted"><tr>{COLUMNS.map(col => <th key={col} className="px-3 py-2">{col}</th>)}</tr></thead>
-          <tbody>{records.map(row => <MatrixRow key={row.id} row={row} />)}</tbody>
-        </table></section>;
+      return <Section key={title} title={`${title} · ${records.length} cảnh`}>
+        <ul className="space-y-3">{records.map(row => <MatrixRow key={row.id} row={row} />)}</ul>
+      </Section>;
     });
-  return <section className="space-y-4">
-    <WorkspaceBackLink fallbackHref="/videos" className="text-sm text-muted">← Quay lại</WorkspaceBackLink>
-    <header><h1 className="text-xl font-semibold">Ma trận phân cảnh</h1><p className="text-sm text-muted">{video.title}</p></header>
+  return <section className="mx-auto w-full max-w-5xl space-y-4">
+    <PageHeader title="Phân cảnh" backHref={`/videos/${id}`} />
+    <p className="text-base text-muted">{video.title}</p>
     {source ? <ScenePlayer src={`/api/videos/${id}/long.mp4?v=${source.assetId}`}><div className="space-y-4">{tables}</div></ScenePlayer> : tables}
-    {!rows.length && !exportedRows.length && <p>Chưa ghi nhận dữ liệu theo từng cảnh cho bản dựng này.</p>}
-    <p className="text-xs text-muted">✓ Đã ghi nhận · — Chưa có dữ liệu theo cảnh</p>
+    {!rows.length && !exportedRows.length && <p className="glass rounded-2xl p-4 text-base text-muted">Chưa ghi nhận dữ liệu theo từng cảnh cho bản dựng này. Dữ liệu sẽ có sau khi video được dựng.</p>}
+    <p className="text-sm text-muted">✓ Có = đã ghi nhận · — Chưa có = chưa có dữ liệu theo cảnh</p>
   </section>;
 }
 
 
 type MatrixRecord = { id: string; cells: React.ReactNode[]; segment?: { from: number; to: number; narration: string } };
 
-/** Dòng ma trận; dòng bản dựng (có `segment`) mở được video đúng cảnh ngay bên dưới. */
+/** Một cảnh là một thẻ: mã cảnh + lưới nhãn/giá trị; cảnh của bản dựng (có `segment`) mở được video đúng đoạn ngay trong thẻ. */
 function MatrixRow({ row }: { row: MatrixRecord }) {
-  const cells = <><th className="p-2">{row.id}</th>{row.cells.map((cell, index) => <td key={COLUMNS[index + 1]} className="px-2 py-1.5">{cell}</td>)}</>;
-  if (!row.segment) return <tr className="border-t border-border">{cells}</tr>;
-  return <SceneRow shotId={row.id} {...row.segment} colSpan={COLUMNS.length}>{cells}</SceneRow>;
+  const body = <>
+    <p className="text-lg font-bold">{row.id}</p>
+    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 text-base sm:grid-cols-3">
+      {row.cells.map((cell, index) => (
+        <div key={LABELS[index]} className={`min-w-0 ${index === 0 && row.segment ? "col-span-full" : ""}`}>
+          <dt className="text-sm text-muted">{LABELS[index]}</dt><dd>{cell}</dd>
+        </div>
+      ))}
+    </dl>
+  </>;
+  if (!row.segment) return <li className="rounded-xl bg-white/[.04] p-3">{body}</li>;
+  return <SceneRow shotId={row.id} {...row.segment}>{body}</SceneRow>;
 }
 
 async function sceneMatrixAttempts(scope: SceneMatrixScope) {

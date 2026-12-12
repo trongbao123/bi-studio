@@ -1,11 +1,13 @@
 "use client";
 
-import { CheckCheck, Loader2, RotateCcw, Send, X } from "lucide-react";
+import { CheckCheck, Loader2, RotateCcw, ScanSearch, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
+import { useVideoTool, VideoToolResultNote, VIDEO_TOOL_COPY } from "@/components/flow/video-tools";
+import type { VideoToolId } from "@/lib/flow/video-tools";
 
 type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[]) => void };
 
@@ -146,7 +148,7 @@ function BulkBar() {
 
   return (
     <div role="toolbar" aria-label="Thao tác hàng loạt"
-      className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
+      className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+1rem)] z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
       {count ? (
         <>
           <span className="font-semibold tabular-nums">{count} đã chọn</span>
@@ -172,8 +174,11 @@ function BulkBar() {
   );
 }
 
-/** Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm. */
-const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]";
+/**
+ * Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm.
+ * `!mb-0`: cha có `space-y-*` cộng margin-bottom vào phần tử fixed, đẩy thanh lên khỏi đáy và để lộ chữ giữa thanh và tab bar.
+ */
+const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:!mb-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
 const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm max-lg:!min-h-12 max-lg:flex-1 max-lg:!text-base";
 
 /** Khi đã có Duyệt/Trả về, nút phụ thu thành ô vuông trên điện thoại để hai nút chính đủ chỗ. */
@@ -185,14 +190,17 @@ type PanelActionProps = {
   assetId: number | null;
   canRerender: boolean;
   canRepublish: boolean;
+  /** Video chờ duyệt/giữ lại và chưa đăng: chạy lại riêng bước chấm QC. */
+  canRequc?: boolean;
 };
 
 /** Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form. */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish }: PanelActionProps) {
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
   const [returning, setReturning] = useState(false);
+  const requc = useVideoTool(videoId);
 
   const act = (run: () => Promise<ActionState>) => startTransition(async () => {
     const next = await run();
@@ -200,7 +208,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
     if (next.ok) router.refresh();
   });
 
-  if (!canApprove && !canRerender && !canRepublish) return null;
+  if (!canApprove && !canRerender && !canRepublish && !canRequc) return null;
   return (
     <div className={ACTIONS_BAR}>
       <div className="flex gap-2 lg:flex-wrap">
@@ -222,6 +230,12 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
             <RotateCcw className="size-3.5" aria-hidden="true" /> <span className={canApprove ? "max-lg:sr-only" : ""}>Render lại</span>
           </button>
         )}
+        {canRequc && (
+          <button type="button" disabled={pending || requc.pending} onClick={() => requc.run("requc")}
+            aria-label="Chấm QC lại" title="Chấm QC lại" className={`btn-secondary ${ACTION_BUTTON} ${canApprove ? ICON_ONLY_MOBILE : ""}`}>
+            {requc.pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ScanSearch className="size-3.5" aria-hidden="true" />} <span className={canApprove ? "max-lg:sr-only" : ""}>Chấm QC lại</span>
+          </button>
+        )}
         {canRepublish && (
           <button type="button" disabled={pending} onClick={() => act(() => retryPublishAction(videoId))}
             className={`btn-secondary ${ACTION_BUTTON}`}>
@@ -241,6 +255,36 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
       )}
       {result.ok && <p role="status" className="text-sm text-jade">{result.ok}</p>}
       {result.error && <p role="alert" className="text-sm text-danger">{result.error}</p>}
+      <VideoToolResultNote result={requc.result} />
     </div>
+  );
+}
+
+/** Công cụ đã có nút riêng trong thanh thao tác (Duyệt/Trả về/Render lại/Chấm QC lại) nên không lặp ở khối "Công cụ khác". */
+const TOOLS_IN_ACTION_BAR: readonly VideoToolId[] = ["requc", "rerender"];
+
+/** Khối "Công cụ khác" của panel: làm lại thumbnail/tiêu đề, chấm lại kịch bản; mỗi nút có xác nhận và một dòng nói rõ việc nó làm. */
+export function PanelTools({ videoId, tools }: { videoId: number; tools: VideoToolId[] }) {
+  const { run, pending, result } = useVideoTool(videoId);
+  const extra = tools.filter((tool) => !TOOLS_IN_ACTION_BAR.includes(tool));
+  if (!extra.length) return null;
+  return (
+    <section aria-label="Công cụ khác" className="space-y-2">
+      <h3 className="text-base font-bold lg:text-sm">Công cụ khác</h3>
+      <ul className="grid grid-cols-2 gap-2">
+        {extra.map((tool) => {
+          const { label, icon: Icon, hint } = VIDEO_TOOL_COPY[tool];
+          return (
+            <li key={tool}>
+              <button type="button" disabled={pending} title={hint} onClick={() => run(tool)}
+                className="btn-secondary flex w-full items-center justify-center gap-1.5 !px-2.5 !py-1.5 text-sm max-lg:!min-h-12 max-lg:!text-base">
+                <Icon className="size-4 shrink-0" aria-hidden="true" /> <span className="min-w-0">{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <VideoToolResultNote result={result} />
+    </section>
   );
 }
