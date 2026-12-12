@@ -174,8 +174,11 @@ function BulkBar() {
   );
 }
 
-/** Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm. */
-const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
+/**
+ * Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm.
+ * `!mb-0`: cha có `space-y-*` cộng margin-bottom vào phần tử fixed, đẩy thanh lên khỏi đáy và để lộ chữ giữa thanh và tab bar.
+ */
+const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:!mb-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
 const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm max-lg:!min-h-12 max-lg:flex-1 max-lg:!text-base";
 
 /** Khi đã có Duyệt/Trả về, nút phụ thu thành ô vuông trên điện thoại để hai nút chính đủ chỗ. */
