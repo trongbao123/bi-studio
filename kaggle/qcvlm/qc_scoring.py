@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import unicodedata
 from statistics import median
 
@@ -21,6 +22,7 @@ BLACK_LUMA = 10.0
 BLACK_STDDEV = 6.0
 MAX_BAD_CHUNK_RATIO = 0.5
 VLM_NOTE_LIMIT = 300
+BAD_OUTPUT_LOG_CHARS = 300
 SCORE_MAX = 100
 CRITERIA = ("visualMatch", "pacing", "characterConsistency", "voice", "musicSfx", "retentionRisk", "subtitles", "technical")
 
@@ -222,6 +224,7 @@ def review_frames(window: dict, step: int, chunk_size: int, paths: list[str], st
         parsed = extract_json_object(text)
         if parsed is None or not isinstance(parsed.get("defects"), list) or any(type(parsed.get(key)) is not bool for key in ("has_people", "has_subtitles")):
             bad_chunks += 1
+            print(f"MTS_VLM_BAD id={window['id']} t0={t0} raw={text[:BAD_OUTPUT_LOG_CHARS]!r}", file=sys.stderr)
             continue
         defects = [d for d in parsed.get("defects", []) if isinstance(d, dict)]
         issues += defects_to_issues(defects, t0, step, duration)

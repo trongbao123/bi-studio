@@ -16,6 +16,35 @@ import time
 import qc_scoring
 from run import FRAME_WIDTH, MAX_NEW_TOKENS, frame_stats, transcribe_words
 
+# Qwen3-VL-2B trên CPU từng trả JSON lệch khuôn hoặc cụt giữa chừng (ghi chú tiếng Việt tốn token, trần MAX_NEW_TOKENS)
+# → 3/5 cụm hỏng, cả cửa sổ QC bị loại. Grammar của llama-server ép đúng khuôn; giới hạn số lỗi và độ dài để vừa trần token.
+MAX_CHUNK_DEFECTS = 4
+DEFECT_TEXT_LIMIT = 120
+CHUNK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "has_people": {"type": "boolean"},
+        "has_subtitles": {"type": "boolean"},
+        "defects": {
+            "type": "array",
+            "maxItems": MAX_CHUNK_DEFECTS,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "criterion": {"type": "string", "enum": ["visualMatch", "characterConsistency", "technical", "subtitles", "pacing"]},
+                    "severity": {"type": "string", "enum": ["major", "minor"]},
+                    "first_frame": {"type": "integer"},
+                    "last_frame": {"type": "integer"},
+                    "note": {"type": "string", "maxLength": DEFECT_TEXT_LIMIT},
+                    "suggestion": {"type": "string", "maxLength": DEFECT_TEXT_LIMIT},
+                },
+                "required": ["criterion", "severity", "first_frame", "last_frame", "note", "suggestion"],
+            },
+        },
+    },
+    "required": ["has_people", "has_subtitles", "defects"],
+}
+
 
 @contextmanager
 def llama_server(binary: str, model: str, projector: str):
@@ -55,7 +84,8 @@ def review_chunk(port: int, paths: list[str], prompt: str, labels: list[str]) ->
         content.extend([{"type": "text", "text": label},
                         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}])
     content.append({"type": "text", "text": prompt})
-    request = {"messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": MAX_NEW_TOKENS}
+    request = {"messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": MAX_NEW_TOKENS,
+               "response_format": {"type": "json_schema", "json_schema": {"name": "qc_chunk", "schema": CHUNK_SCHEMA}}}
     connection = HTTPConnection("127.0.0.1", port)
     try:
         connection.request("POST", "/v1/chat/completions", json.dumps(request), {"Content-Type": "application/json"})
