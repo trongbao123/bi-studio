@@ -65,18 +65,23 @@ describe("toBodyCoordinates", () => {
     for (let rank = 1; rank < order.length; rank++) expect(baked[3 * order[rank]]).toBeGreaterThanOrEqual(baked[3 * order[rank - 1]] - 1e-6);
   });
 
-  it("toạ độ ngang căn giữa: chiều lên và chiều ngang đối xứng quanh 0", () => {
-    for (const offset of [1, 2]) {
-      const values = Array.from({ length: baked.length / 3 }, (_, vertex) => baked[3 * vertex + offset]);
-      expect(Math.min(...values) + Math.max(...values)).toBeCloseTo(0, 5);
+  it("tâm tiết diện: trung vị chiều lên ở giữa thân = 0, chiều ngang đối xứng quanh 0", () => {
+    const middleRises: number[] = [];
+    for (let vertex = 0; vertex < baked.length / 3; vertex++) {
+      const along = baked[3 * vertex] / TARGET_LENGTH;
+      if (along > 0.35 && along < 0.65) middleRises.push(baked[3 * vertex + 2]);
     }
+    const sorted = middleRises.sort((left, right) => left - right);
+    expect(Math.abs(sorted[Math.floor(sorted.length / 2)])).toBeLessThan(1e-6);
+    const sides = Array.from({ length: baked.length / 3 }, (_, vertex) => baked[3 * vertex + 1]);
+    expect(Math.min(...sides) + Math.max(...sides)).toBeCloseTo(0, 5);
   });
 });
 
 describe("toBodyNormals", () => {
-  it("đổi pháp tuyến sang (ngang, lên, hướng đầu) và giữ độ dài", () => {
+  it("đổi pháp tuyến sang (hướng đầu, ngang, lên) và giữ độ dài", () => {
     const axis = analyzeBodyAxis(fakeBody(0, 1), "max");
     const baked = toBodyNormals(new Float32Array([-1, 0, 0, 0, 1, 0, 0, 0, 1]), axis);
-    expect(Array.from(baked)).toEqual([0, 0, -1, 0, 1, 0, -1, 0, 0]);
+    expect(Array.from(baked)).toEqual([-1, 0, 0, 0, 0, 1, 0, -1, 0]);
   });
 });

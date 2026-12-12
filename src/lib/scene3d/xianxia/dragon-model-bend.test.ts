@@ -67,8 +67,8 @@ describe("bendPoint", () => {
     const step = 0.37;
     for (const offset of [0, 0.3, -0.3]) {
       for (let along = 0; along + step <= MODEL_LENGTH; along += step) {
-        bendPoint(table, [along, 0, offset], from);
-        bendPoint(table, [along + step, 0, offset], to);
+        bendPoint(table, [along, offset, 0], from);
+        bendPoint(table, [along + step, offset, 0], to);
         expect(Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) / step).toBeGreaterThan(0.95);
         expect(Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) / step).toBeLessThan(1.05);
       }

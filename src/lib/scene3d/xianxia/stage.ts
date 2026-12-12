@@ -1,7 +1,8 @@
-import { AmbientLight, Color, DataTexture, DirectionalLight, LinearFilter, PerspectiveCamera, RGBAFormat, Scene, SRGBColorSpace, UnsignedByteType } from "three";
+import { AmbientLight, Color, DataTexture, DirectionalLight, LinearFilter, PerspectiveCamera, RGBAFormat, Scene, SRGBColorSpace, UnsignedByteType, type Object3D } from "three";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { createRandom } from "@/lib/scene3d/random";
 import { createDragon } from "@/lib/scene3d/xianxia/dragon";
+import { createModelDragon } from "@/lib/scene3d/xianxia/dragon-model";
 import type { FlightPath } from "@/lib/scene3d/xianxia/flight-path";
 import { createPhoenix } from "@/lib/scene3d/xianxia/phoenix";
 
@@ -27,8 +28,9 @@ const STAR_REGION = 0.75;
 const KEY_LIGHT = { color: "#ffc98a", intensity: 2.4, position: [8, 10, 12] as const };
 const RIM_LIGHT = { color: "#7fb4ff", intensity: 1.6, position: [-10, 4, -8] as const };
 const AMBIENT_LIGHT = { color: "#3a4a78", intensity: 0.8 };
-const DRAGON_PATH: FlightPath = { center: [0, 1, 0], radius: [11, 4.5, 5], speed: 4.2, seed: 7 };
-const PHOENIX_PATH: FlightPath = { center: [0, 2, 3], radius: [9, 3.2, 4], speed: -4.6, seed: 11 };
+/** Rồng bay vòng lớn phía sau, phượng vòng nhỏ phía trước: hai đường không bao giờ cắt nhau trong khung hình. */
+export const STAGE_DRAGON_PATH: FlightPath = { center: [0, -1.5, -4], radius: [15, 5, 3], speed: 4.2, seed: 7 };
+export const STAGE_PHOENIX_PATH: FlightPath = { center: [-2, 6.3, 5], radius: [7, 1.4, 3], speed: -4.6, seed: 11 };
 
 function hexToRgb(hex: string): [number, number, number] {
   const color = new Color(hex).convertLinearToSRGB();
@@ -112,8 +114,14 @@ function buildSkyTexture(seed: number): DataTexture {
   return texture;
 }
 
-/** Sân khấu tối thiểu: nền trời đục, đèn chính ấm + đèn viền lạnh, rồng và phượng bay trước camera. */
-export function createActorStage(opts: { seed: number; aspect: number }): ActorStage {
+export type ActorStageOptions = { seed: number; aspect: number; dragonModel?: Object3D };
+
+/**
+ * Sân khấu tối thiểu: nền trời đục, đèn chính ấm + đèn viền lạnh, rồng và phượng bay trước camera.
+ *
+ * @param opts.dragonModel Mô hình GLB đã nạp cho rồng chính; bỏ trống thì dùng rồng thủ tục dự phòng.
+ */
+export function createActorStage(opts: ActorStageOptions): ActorStage {
   const scene = new Scene();
   const sky = buildSkyTexture(opts.seed);
   scene.background = sky;
@@ -132,8 +140,9 @@ export function createActorStage(opts: { seed: number; aspect: number }): ActorS
     actors.push(actor);
     scene.add(actor.object);
   };
-  addActor(createDragon({ path: { ...DRAGON_PATH, seed: DRAGON_PATH.seed + opts.seed } }));
-  addActor(createPhoenix({ path: { ...PHOENIX_PATH, seed: PHOENIX_PATH.seed + opts.seed } }));
+  const dragonPath = { ...STAGE_DRAGON_PATH, seed: STAGE_DRAGON_PATH.seed + opts.seed };
+  addActor(opts.dragonModel ? createModelDragon({ model: opts.dragonModel, path: dragonPath }) : createDragon({ path: dragonPath }));
+  addActor(createPhoenix({ path: { ...STAGE_PHOENIX_PATH, seed: STAGE_PHOENIX_PATH.seed + opts.seed } }));
 
   return {
     scene,

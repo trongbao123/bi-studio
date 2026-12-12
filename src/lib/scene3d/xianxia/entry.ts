@@ -1,8 +1,9 @@
 // Điểm vào gói trình duyệt cho phim tu tiên (esbuild đóng thành 1 file): dựng sân khấu một lần, `window.renderFrame(i)` vẽ khung ở t tuyệt đối
 // rồi đẩy JPEG (base64) ra `window.__pushFrame` — cùng hợp đồng với terrain/entry.ts.
-import { ACESFilmicToneMapping, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, WebGLRenderer, type Object3D } from "three";
 import type { FrameTiming } from "@/lib/scene3d/frame-contract";
 import { frameTimeSec, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
+import { DRAGON_MODEL_URL, loadDragonModel } from "@/lib/scene3d/xianxia/dragon-model";
 import { createPostChain, postChainPlan, type PostChain } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createActorStage, type ActorStage } from "@/lib/scene3d/xianxia/stage";
@@ -38,6 +39,16 @@ function describeRenderer(renderer: WebGLRenderer): string {
   return String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "unknown");
 }
 
+/** Nạp rồng GLB; lỗi thì ghi log và trả `undefined` để sân khấu dùng rồng thủ tục dự phòng. */
+async function tryLoadDragonModel(): Promise<Object3D | undefined> {
+  try {
+    return await loadDragonModel(DRAGON_MODEL_URL);
+  } catch (error) {
+    console.error(`Không nạp được rồng mô hình ${DRAGON_MODEL_URL}, dùng rồng thủ tục:`, error);
+    return undefined;
+  }
+}
+
 async function initXianxia(options: XianxiaInitOptions) {
   if (options.scene !== "stage") throw new Error(`Cõi ${options.scene} chưa có trong entry`);
   const { width, height, supersample } = options;
@@ -46,7 +57,7 @@ async function initXianxia(options: XianxiaInitOptions) {
   renderer.setPixelRatio(1);
   renderer.setSize(width * supersample, height * supersample, false);
   renderer.toneMapping = ACESFilmicToneMapping;
-  const stage = createActorStage({ seed: STAGE_SEED, aspect: width / height });
+  const stage = createActorStage({ seed: STAGE_SEED, aspect: width / height, dragonModel: await tryLoadDragonModel() });
   const chain = createPostChain(renderer, postChainPlan(FILM_QUALITY, supersample), { width: width * supersample, height: height * supersample });
   const frameCanvas = Object.assign(document.createElement("canvas"), { width, height });
   const copy = frameCanvas.getContext("2d")!;

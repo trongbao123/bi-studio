@@ -1,12 +1,14 @@
 // Chụp khung phim tu tiên bằng Chrome headless: gói trình duyệt `src/lib/scene3d/xianxia/entry.ts` vẽ khung ở giây `atSec`, Node ghi ra JPEG.
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { DRAGON_MODEL_URL } from "@/lib/scene3d/xianxia/dragon-model";
 import { XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { assertRendererMatches, bundleBrowserEntry, chromeLaunchOptions, findChrome, FRAME_TIMEOUT_MS, withTimeout } from "./three-browser";
 
 const ENTRY = "src/lib/scene3d/xianxia/entry.ts";
 const ORIGIN = "http://xianxia.local";
+const PUBLIC_DIR = "public";
 const SHOT_SYNTAX = "xianxiashot:<scene>:<giây>[:<W>x<H>]";
 const DEFAULT_WIDTH = 1920;
 const DEFAULT_HEIGHT = 1080;
@@ -57,8 +59,10 @@ export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promis
     page.on("pageerror", (error) => opts.log(`[trang] ${error.message}`));
     let jpeg: Buffer | undefined;
     await page.exposeFunction("__pushFrame", (base64: string) => void (jpeg = Buffer.from(base64, "base64")));
-    await page.route(`${ORIGIN}/**`, (route) => {
-      const isBundle = new URL(route.request().url()).pathname === "/bundle.js";
+    await page.route(`${ORIGIN}/**`, async (route) => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === DRAGON_MODEL_URL) return route.fulfill({ status: 200, contentType: "model/gltf-binary", body: await readFile(path.join(PUBLIC_DIR, pathname)) });
+      const isBundle = pathname === "/bundle.js";
       return route.fulfill({ status: 200, contentType: isBundle ? "text/javascript" : "text/html", body: isBundle ? script : html });
     });
     await page.goto(`${ORIGIN}/index.html`);
