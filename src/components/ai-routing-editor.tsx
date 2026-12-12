@@ -4,13 +4,15 @@ import {
   ArrowDown,
   Image as ImageIcon,
   ArrowUp,
+  Brush,
   KeyRound,
-  Lock,
   Plus,
+  Route as RouteIcon,
   TrendingUp,
+  UserRound,
   X,
 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import {
   saveAiRoutingAction,
   saveSecretAction,
@@ -37,10 +39,15 @@ import {
   type SecretStatus,
 } from "@/lib/secret-keys";
 import type { CliStatus } from "@/lib/ai/cli-status";
-import { AiAccounts, SecretKeyList } from "@/components/ai-accounts";
+import { AiAccounts, aiAccountsHealth, keysHealth, SecretKeyList } from "@/components/ai-accounts";
+import { SettingsGroup } from "@/components/settings-group";
 
 /** Key AI trả phí / ít dùng — gom vào mục đóng; các tài khoản đang chạy pipeline nằm trong bảng AiAccounts. */
 const UNUSED_AI_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"];
+
+const ROUTE_ICON_SIZE = 20;
+const GROUP_ICON_SIZE = 22;
+const SERVICE_KEYS = SECRET_KEYS.filter((k) => k.group === "service");
 
 const BRAND: Record<string, BrandId> = {
   ...Object.fromEntries(PROVIDERS.map((p) => [p.id, p.brand])),
@@ -98,24 +105,32 @@ function RouteList({
 }) {
   return (
     <>
-      <ol className="space-y-2.5">
+      <ol className="space-y-3">
         {rows.map((r, i) => {
           const opt = options.find((o) => o.id === r.provider)!;
           return (
             <li
               key={i}
-              className={`flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface-1 p-2.5 md:flex-nowrap ${missing?.(r.provider) ? "opacity-60" : ""}`}
+              className={`space-y-2.5 rounded-xl border border-border bg-surface-1 p-3 ${missing?.(r.provider) ? "opacity-70" : ""}`}
             >
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.04]">
-                {BRAND[r.provider] ? <BrandIcon id={BRAND[r.provider]} size={18} /> : <ImageIcon size={17} className="text-accent-2" />}
-              </span>
-              <Select
-                value={r.provider}
-                aria-label="Hãng AI"
-                onChange={(provider) => onChange(rows.map((x, k) => (k === i ? { provider, model: "" } : x)))}
-                options={options.map((o) => ({ value: o.id, label: o.label }))}
-                className="!w-44 shrink-0"
-              />
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/[.05]">
+                  {BRAND[r.provider] ? <BrandIcon id={BRAND[r.provider]} size={ROUTE_ICON_SIZE} /> : <ImageIcon size={ROUTE_ICON_SIZE} className="text-accent-2" />}
+                </span>
+                <Select
+                  value={r.provider}
+                  aria-label="Hãng AI"
+                  onChange={(provider) => onChange(rows.map((x, k) => (k === i ? { provider, model: "" } : x)))}
+                  options={options.map((o) => ({ value: o.id, label: o.label }))}
+                  className="!min-h-12 !w-full min-w-0 flex-1 !text-base"
+                />
+              </div>
+              {(missing?.(r.provider) || opt.note) && (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                  {missing?.(r.provider) && <span className="chip chip-warn !text-sm">Chưa có key</span>}
+                  {opt.note}
+                </p>
+              )}
               <input
                 list={`${listId}-${opt.id}`}
                 value={r.model}
@@ -128,45 +143,17 @@ function RouteList({
                     ),
                   )
                 }
-                className="field min-w-0 flex-1 basis-40"
+                className="field min-h-12 min-w-0 !text-base"
               />
-              {missing?.(r.provider) && (
-                <span className="shrink-0 whitespace-nowrap rounded-full bg-gold/15 px-2 py-0.5 text-[11px] text-gold">
-                  chưa có key
-                </span>
-              )}
-              {opt.note && (
-                <span className="shrink-0 whitespace-nowrap text-xs text-muted">
-                  {opt.note}
-                </span>
-              )}
-              <div className="ml-auto flex shrink-0 gap-1">
-                <button
-                  type="button"
-                  onClick={() => onChange(move(rows, i, -1))}
-                  disabled={i === 0}
-                  className="btn-secondary !p-1.5"
-                  aria-label="Đưa lên"
-                >
-                  <ArrowUp size={15} />
+              <div className="grid grid-cols-3 gap-2">
+                <button type="button" onClick={() => onChange(move(rows, i, -1))} disabled={i === 0} className="btn-secondary flex min-h-11 items-center justify-center" aria-label="Đưa lên">
+                  <ArrowUp size={ROUTE_ICON_SIZE} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onChange(move(rows, i, 1))}
-                  disabled={i === rows.length - 1}
-                  className="btn-secondary !p-1.5"
-                  aria-label="Đưa xuống"
-                >
-                  <ArrowDown size={15} />
+                <button type="button" onClick={() => onChange(move(rows, i, 1))} disabled={i === rows.length - 1} className="btn-secondary flex min-h-11 items-center justify-center" aria-label="Đưa xuống">
+                  <ArrowDown size={ROUTE_ICON_SIZE} />
                 </button>
-                <button
-                  type="button"
-                  disabled={rows.length <= 1}
-                  onClick={() => onChange(rows.filter((_, k) => k !== i))}
-                  className="btn-secondary !p-1.5"
-                  aria-label="Xoá"
-                >
-                  <X size={15} />
+                <button type="button" disabled={rows.length <= 1} onClick={() => onChange(rows.filter((_, k) => k !== i))} className="btn-secondary flex min-h-11 items-center justify-center" aria-label="Xoá">
+                  <X size={ROUTE_ICON_SIZE} />
                 </button>
               </div>
             </li>
@@ -187,9 +174,9 @@ function RouteList({
               },
             ])
           }
-          className="flex items-center gap-1.5 text-sm text-muted hover:text-foreground"
+          className="btn-secondary flex min-h-12 w-full items-center justify-center gap-1.5 !text-base"
         >
-          <Plus size={15} /> Thêm AI dự phòng
+          <Plus size={ROUTE_ICON_SIZE} /> Thêm AI dự phòng
         </button>
       )}
       {options.map((o) => (
@@ -203,13 +190,34 @@ function RouteList({
   );
 }
 
+type SaveBarProps = { dirty: boolean; saving: boolean; result: ActionState; onSave: () => void };
+
+/** Thanh "Lưu cài đặt" cố định đáy màn hình — chỉ hiện khi có thay đổi hoặc có kết quả lưu. */
+function SaveBar({ dirty, saving, result, onSave }: SaveBarProps) {
+  if (!dirty && !saving && !result.ok && !result.error) return null;
+  return (
+    <div className="glass-strong fixed inset-x-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-3xl items-center gap-3 rounded-xl p-3 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]">
+      <button type="button" disabled={!dirty || saving} onClick={onSave} className="btn-primary min-h-12 shrink-0 !text-base">
+        {saving ? "Đang lưu…" : "Lưu cài đặt"}
+      </button>
+      {result.error && <span className="text-sm text-danger">{result.error}</span>}
+      {result.ok && <span className="text-sm text-jade">{result.ok}</span>}
+      {!result.ok && !result.error && <span className="text-sm text-muted">Có thay đổi chưa lưu</span>}
+    </div>
+  );
+}
+
 export function AiRoutingEditor({
   initial,
   initialImages,
   available,
   secrets,
   cli,
+  push,
+  facebook,
 }: {
+  push: ReactNode;
+  facebook: ReactNode;
   initial: Routing;
   initialImages: ImageRoute[];
   available: ProviderId[];
@@ -227,36 +235,37 @@ export function AiRoutingEditor({
   };
 
   return (
-    <div className="space-y-10 pb-24">
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">Kết nối</h2>
-        <p className="flex max-w-3xl items-start gap-2 text-sm text-muted">
-          <Lock size={15} className="mt-0.5 shrink-0 text-jade" />
-          Dán key một lần ở đây là web và job render trên GitHub đều dùng được
-          ngay, không cần deploy lại. Key được mã hoá trước khi lưu và không bao
-          giờ hiện lại đầy đủ, chỉ 4 ký tự cuối.
-        </p>
-        <h3 className="pt-2 font-semibold">Tài khoản AI</h3>
+    <div className="space-y-4 pb-28">
+      {push}
+      <SettingsGroup
+        title="Tài khoản AI"
+        icon={<UserRound size={GROUP_ICON_SIZE} aria-hidden="true" />}
+        status={aiAccountsHealth(cli, secrets)}
+        hint="Các tài khoản đang chạy dây chuyền. Thẻ nào báo lỗi hoặc hết lượt thì bấm nút dưới thẻ để đăng nhập lại."
+      >
         <AiAccounts cli={cli} secrets={secrets} />
         <UnusedApiKeys secrets={secrets} routing={routing} />
-        <h3 className="pt-2 font-semibold">Dịch vụ khác</h3>
-        <SecretKeyList keys={SECRET_KEYS.filter((k) => k.group === "service")} secrets={secrets} />
-      </section>
-
-      <section className="space-y-6">
-        <div>
-          <h2 className="text-lg font-semibold">AI cho từng việc</h2>
-          <p className="mt-1 text-sm text-muted">
-            Thứ tự từ trên xuống. AI đầu lỗi, hết tiền hoặc từ chối viết thì tự
-            chuyển AI kế tiếp.
-          </p>
-        </div>
+      </SettingsGroup>
+      <SettingsGroup
+        title="Key và dịch vụ"
+        icon={<KeyRound size={GROUP_ICON_SIZE} aria-hidden="true" />}
+        status={keysHealth(SERVICE_KEYS, secrets)}
+        hint="Dán key một lần là web và job render trên GitHub dùng được ngay, không cần deploy lại. Key được mã hoá khi lưu và chỉ hiện lại 4 ký tự cuối."
+      >
+        <SecretKeyList keys={SERVICE_KEYS} secrets={secrets} />
+      </SettingsGroup>
+      {facebook}
+      <SettingsGroup
+        title="AI cho từng việc"
+        icon={<RouteIcon size={GROUP_ICON_SIZE} aria-hidden="true" />}
+        hint="Thứ tự từ trên xuống. AI đầu lỗi, hết tiền hoặc từ chối viết thì tự chuyển AI kế tiếp."
+      >
         <div className="grid gap-8 xl:grid-cols-2">
           {TASKS.map((t) => (
             <div key={t.id} className="space-y-3">
               <div>
-                <h3 className="font-semibold">{t.label}</h3>
-                <p className="text-xs text-muted">{t.note}</p>
+                <h3 className="text-base font-semibold">{t.label}</h3>
+                <p className="text-sm text-muted">{t.note}</p>
               </div>
               <RouteList
                 listId={`m-${t.id}`}
@@ -274,18 +283,12 @@ export function AiRoutingEditor({
             </div>
           ))}
         </div>
-      </section>
-
-      <section className="max-w-4xl space-y-3">
-        <div>
-          <h2 className="text-lg font-semibold">Vẽ ảnh cảnh và thumbnail</h2>
-          <p className="mt-1 text-sm text-muted">
-            Chạy trong job render trên GitHub nên dùng key ở GitHub Secrets. Chỉ
-            có Cloudflare thì hết quota video chờ hôm sau. Thêm Gemini hoặc GPT
-            Image làm dự phòng thì video không phải chờ, nhưng tính tiền theo
-            ảnh và nét vẽ có thể lệch giữa các cảnh.
-          </p>
-        </div>
+      </SettingsGroup>
+      <SettingsGroup
+        title="Vẽ ảnh cảnh và thumbnail"
+        icon={<Brush size={GROUP_ICON_SIZE} aria-hidden="true" />}
+        hint="Chạy trong job render trên GitHub nên dùng key ở GitHub Secrets. Chỉ có Cloudflare thì hết quota video chờ hôm sau. Thêm Gemini hoặc GPT Image làm dự phòng thì video không phải chờ, nhưng tính tiền theo ảnh và nét vẽ có thể lệch giữa các cảnh."
+      >
         <RouteList
           listId="img"
           rows={images}
@@ -295,33 +298,20 @@ export function AiRoutingEditor({
             touch();
           }}
         />
-      </section>
+      </SettingsGroup>
 
-      <div className="glass-strong fixed inset-x-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-3xl items-center gap-3 rounded-xl p-3 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]">
-        <button
-          type="button"
-          disabled={!dirty || saving}
-          onClick={() =>
-            start(async () => {
-              const r = await saveAiRoutingAction(routing, images);
-              setResult(r);
-              if (!r.error) setDirty(false);
-            })
-          }
-          className="btn-primary"
-        >
-          {saving ? "Đang lưu…" : "Lưu cài đặt"}
-        </button>
-        {result.error && (
-          <span className="text-sm text-danger">{result.error}</span>
-        )}
-        {result.ok && <span className="text-sm text-jade">{result.ok}</span>}
-        {!result.ok && !result.error && (
-          <span className="text-sm text-muted">
-            {dirty ? "Có thay đổi chưa lưu" : "Không có thay đổi"}
-          </span>
-        )}
-      </div>
+      <SaveBar
+        dirty={dirty}
+        saving={saving}
+        result={result}
+        onSave={() =>
+          start(async () => {
+            const r = await saveAiRoutingAction(routing, images);
+            setResult(r);
+            if (!r.error) setDirty(false);
+          })
+        }
+      />
     </div>
   );
 }
@@ -333,10 +323,10 @@ const providerOf = (env: string) => PROVIDERS.find((p) => p.env === env)?.id;
 function UnusedApiKeys({ secrets, routing }: { secrets: SecretStatus[]; routing: Routing }) {
   return (
     <details>
-      <summary className="cursor-pointer text-sm text-muted hover:text-foreground">
+      <summary className="flex min-h-12 cursor-pointer items-center text-base text-muted hover:text-foreground">
         API trả theo lượng dùng — đang tắt ({UNUSED_AI_KEYS.length})
       </summary>
-      <ul className="mt-3 grid gap-3 md:grid-cols-3">
+      <ul className="mt-3 grid gap-3">
         {SECRET_KEYS.filter((k) => UNUSED_AI_KEYS.includes(k.env)).map((k) => (
           <SecretCard
             key={k.env}
@@ -355,6 +345,13 @@ const SOURCE: Record<string, [string, string]> = {
   env: ["Từ biến môi trường", "bg-accent-2/10 text-accent-2"],
 };
 
+/** Biểu tượng của ô key: logo hãng nếu có, vidIQ dùng biểu tượng xu hướng, còn lại hình chìa khoá. */
+function SecretIcon({ k }: { k: SecretKey }) {
+  if (k.brand) return <BrandIcon id={k.brand} size={GROUP_ICON_SIZE} />;
+  if (k.env.startsWith("VIDIQ")) return <TrendingUp size={ROUTE_ICON_SIZE} className="text-jade" />;
+  return <KeyRound size={ROUTE_ICON_SIZE} />;
+}
+
 /** Một ô key: trạng thái (không lộ key), dán key mới, xoá key đã lưu, gọi thử với AI. */
 function SecretCard({
   k,
@@ -370,20 +367,14 @@ function SecretCard({
   const provider = providerOf(k.env);
   const tag = status.source ? SOURCE[status.source] : null;
   return (
-    <li className="space-y-3 glass rounded-2xl p-4">
+    <li className="space-y-3 rounded-2xl border border-border bg-surface-1 p-3">
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.04]">
-          {k.brand ? (
-            <BrandIcon id={k.brand} size={22} />
-          ) : k.env.startsWith("VIDIQ") ? (
-            <TrendingUp size={20} className="text-jade" />
-          ) : (
-            <KeyRound size={20} />
-          )}
+          <SecretIcon k={k} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{k.label}</p>
-          <p className="truncate text-xs text-muted">{k.help}</p>
+          <p className="break-words text-base font-semibold">{k.label}</p>
+          <p className="break-words text-sm text-muted">{k.help}</p>
         </div>
         {tag ? (
           <span
@@ -399,9 +390,10 @@ function SecretCard({
       </div>
       <ActionForm
         action={saveSecretAction.bind(null, k.env)}
-        submitLabel="Lưu"
+        submitLabel="Lưu key"
         variant="secondary"
-        className="flex flex-wrap items-center gap-2"
+        className="space-y-3"
+        buttonClassName="min-h-12 w-full !text-base"
       >
         <input
           name="value"
@@ -411,7 +403,7 @@ function SecretCard({
           placeholder={
             status.source ? "Dán key mới để thay" : "Dán key vào đây"
           }
-          className="field min-w-0 flex-1 basis-40"
+          className="field min-h-12 min-w-0 !text-base"
         />
       </ActionForm>
       <div className="flex flex-wrap gap-2">
@@ -430,7 +422,7 @@ function SecretCard({
                 setRes(await testAiAction(provider, testModel ?? "")),
               )
             }
-            className="btn-secondary !px-3 !py-1.5 text-xs"
+            className="btn-secondary min-h-11 !text-base"
           >
             {pending ? "Đang gọi thử…" : "Gọi thử"}
           </button>

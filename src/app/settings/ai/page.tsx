@@ -1,4 +1,3 @@
-import { PageHeader } from "@/components/page-header";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AiRoutingEditor } from "@/components/ai-routing-editor";
@@ -12,13 +11,12 @@ import { countPushSubscriptions } from "@/lib/push/send";
 
 export default function AiSettingsPage() {
   return (
-    <div className="space-y-4">
-      <PageHeader
-        compact
-        title="Cài đặt AI"
-        description="Mỗi việc có danh sách AI theo ưu tiên; AI đầu lỗi thì chuyển sang AI kế tiếp."
-      />
-      <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      <header className="space-y-1">
+        <h1 className="display text-4xl sm:text-5xl">Cài đặt</h1>
+        <p className="text-base text-muted">Thông báo, tài khoản AI và kết nối của Studio.</p>
+      </header>
+      <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải…</p>}>
         <Editor />
       </Suspense>
     </div>
@@ -32,11 +30,14 @@ async function Editor() {
   const pages = await listFacebookPages().catch(() => []);
   const pushCount = await countPushSubscriptions().catch(() => 0);
   return (
-    <>
-      {/* Đặt TRƯỚC trình chỉnh AI: trình chỉnh có thanh "Lưu cài đặt" cố định ở đáy màn hình và chỉ chừa chỗ ở cuối chính nó. */}
-      <PushSettings publicKey={process.env.VAPID_PUBLIC_KEY ?? null} subscribedCount={pushCount} />
-      <FacebookConnect connected={pages} />
-      <AiRoutingEditor initial={routing} initialImages={images} available={withCliStatus(availableProviders(), cli)} secrets={secrets} cli={cli} />
-    </>
+    <AiRoutingEditor
+      initial={routing}
+      initialImages={images}
+      available={withCliStatus(availableProviders(), cli)}
+      secrets={secrets}
+      cli={cli}
+      push={<PushSettings publicKey={process.env.VAPID_PUBLIC_KEY ?? null} subscribedCount={pushCount} />}
+      facebook={<FacebookConnect connected={pages} />}
+    />
   );
 }

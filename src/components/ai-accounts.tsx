@@ -6,6 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { BrandIcon, type BrandId } from "@/components/brand-icons";
 import { CopyButton } from "@/components/copy-button";
 import type { CliCheck, CliStatus } from "@/lib/ai/cli-status";
+import { summarizeHealth } from "@/lib/settings-status";
 import type { SecretKey, SecretStatus } from "@/lib/secret-keys";
 
 /** Trạng thái một tài khoản: lấy từ lần gọi thử thật (ai-check) hoặc từ key đã lưu trên web. */
@@ -15,6 +16,10 @@ type Health = { tone: "ok" | "warn" | "bad" | "idle"; label: string; detail: str
 type Login = { kind: "web"; env: string } | { kind: "cmd"; cmd: string };
 
 type Account = { id: string; name: string; brand?: BrandId; work: string; health: Health; login: Login };
+
+const ROW_ICON_SIZE = 22;
+const KEY_ICON_SIZE = 20;
+const CHEVRON_SIZE = 18;
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
@@ -40,17 +45,16 @@ function fromSecret(status: SecretStatus | undefined): Health {
   return { tone: "ok", label: "Đã có key", detail: `${status.source === "web" ? "lưu trên web" : "biến môi trường"} · …${status.hint ?? ""}` };
 }
 
-const TONE: Record<Health["tone"], string> = {
-  ok: "bg-jade/15 text-jade",
-  warn: "bg-amber-400/15 text-amber-300",
-  bad: "bg-danger/15 text-danger",
-  idle: "bg-white/[.05] text-muted",
-};
+const CHIP: Record<Health["tone"], string> = { ok: "chip-ok", warn: "chip-warn", bad: "chip-bad", idle: "chip-idle" };
 
-/** Danh sách tài khoản AI đang chạy pipeline — mỗi dòng: làm việc gì, còn chạy không, nạp lại thế nào. */
-export function AiAccounts({ cli, secrets }: { cli: CliStatus; secrets: SecretStatus[] }) {
+/** Tình trạng gộp của các tài khoản AI đang chạy pipeline — hiện ngay trên tiêu đề nhóm. */
+export function aiAccountsHealth(cli: CliStatus, secrets: SecretStatus[]) {
+  return summarizeHealth(buildAccounts(cli, secrets).map((a) => a.health.tone));
+}
+
+function buildAccounts(cli: CliStatus, secrets: SecretStatus[]): Account[] {
   const secret = (env: string) => secrets.find((s) => s.env === env);
-  const accounts: Account[] = [
+  return [
     { id: "claude-1", name: "Claude · acc 1", brand: "claude", work: "Dàn ý, đạo diễn, dựng phim, viết dự phòng", health: claudeAccount(cli["claude-cli"], 0), login: { kind: "cmd", cmd: "node scripts/ai-login.mjs claude" } },
     { id: "claude-2", name: "Claude · acc 2", brand: "claude", work: "Tự thay acc 1 khi acc 1 hết lượt", health: claudeAccount(cli["claude-cli"], 1), login: { kind: "cmd", cmd: "npx @anthropic-ai/claude-code@2.1.311 setup-token && gh secret set CLAUDE_CODE_OAUTH_TOKEN_2" } },
     { id: "gemini", name: "Gemini · Antigravity", brand: "gemini", work: "Viết truyện (chính), QC, phân tích, nhạc", health: fromCheck(cli["gemini-cli"]), login: { kind: "cmd", cmd: "node scripts/ai-login.mjs gemini" } },
@@ -60,9 +64,13 @@ export function AiAccounts({ cli, secrets }: { cli: CliStatus; secrets: SecretSt
     { id: "gemini-api", name: "Gemini API", brand: "gemini", work: "Giọng đọc cảm xúc (dự phòng)", health: fromSecret(secret("GEMINI_API_KEY")), login: { kind: "web", env: "GEMINI_API_KEY" } },
     { id: "openrouter", name: "OpenRouter · free", brand: "gemini", work: "Viết truyện dự phòng cuối", health: fromSecret(secret("OPENROUTER_API_KEY")), login: { kind: "web", env: "OPENROUTER_API_KEY" } },
   ];
+}
+
+/** Danh sách tài khoản AI đang chạy pipeline — mỗi thẻ: làm việc gì, còn chạy không, nạp lại thế nào. */
+export function AiAccounts({ cli, secrets }: { cli: CliStatus; secrets: SecretStatus[] }) {
   return (
-    <ul className="glass divide-y divide-white/[.06] overflow-hidden rounded-2xl">
-      {accounts.map((a) => (
+    <ul className="space-y-3">
+      {buildAccounts(cli, secrets).map((a) => (
         <AccountRow key={a.id} account={a} />
       ))}
     </ul>
@@ -72,7 +80,7 @@ export function AiAccounts({ cli, secrets }: { cli: CliStatus; secrets: SecretSt
 /** Key dịch vụ (vidIQ, Cloudflare, YouTube…) cùng kiểu dòng gọn với bảng tài khoản. */
 export function SecretKeyList({ keys, secrets }: { keys: SecretKey[]; secrets: SecretStatus[] }) {
   return (
-    <ul className="glass divide-y divide-white/[.06] overflow-hidden rounded-2xl">
+    <ul className="space-y-3">
       {keys.map((k) => (
         <AccountRow
           key={k.env}
@@ -83,40 +91,42 @@ export function SecretKeyList({ keys, secrets }: { keys: SecretKey[]; secrets: S
   );
 }
 
+/** Tình trạng gộp của một nhóm key: key nào đã có thì tính là chạy được. */
+export function keysHealth(keys: SecretKey[], secrets: SecretStatus[]) {
+  return summarizeHealth(keys.map((k) => fromSecret(secrets.find((s) => s.env === k.env)).tone));
+}
+
 function AccountRow({ account: a }: { account: Account }) {
   const [open, setOpen] = useState(false);
   return (
-    <li>
-      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 md:grid-cols-[2.25rem_minmax(0,14rem)_minmax(0,1fr)_7rem_auto]">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/[.04]">
-          {a.brand ? <BrandIcon id={a.brand} size={20} /> : <KeyRound size={18} />}
+    <li className="rounded-2xl border border-border bg-surface-1">
+      <div className="flex items-center gap-3 px-3 pt-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/[.05]">
+          {a.brand ? <BrandIcon id={a.brand} size={ROW_ICON_SIZE} /> : <KeyRound size={KEY_ICON_SIZE} />}
         </span>
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{a.name}</p>
-          <p className="truncate text-xs text-muted md:hidden">{a.work}</p>
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-base font-semibold leading-snug">{a.name}</p>
+          <span className={`chip ${CHIP[a.health.tone]} mt-1 !text-sm`}>{a.health.label}</span>
         </div>
-        <div className="hidden min-w-0 md:block">
-          <p className="truncate text-sm">{a.work}</p>
-          <p className="truncate text-xs text-muted" title={a.health.detail}>{a.health.detail}</p>
-        </div>
-        <span className={`justify-self-start rounded-full px-2.5 py-1 text-xs ${TONE[a.health.tone]}`}>{a.health.label}</span>
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="btn-secondary inline-flex items-center gap-1 whitespace-nowrap col-start-3 row-start-1 !px-2.5 !py-1.5 text-xs md:col-start-auto md:row-start-auto">
-          {a.login.kind === "web" ? "Đổi key" : "Đăng nhập lại"}
-          <ChevronDown size={14} className={`transition ${open ? "rotate-180" : ""}`} />
-        </button>
       </div>
+      <p className="px-3 pt-2 text-base leading-snug">{a.work}</p>
+      <p className="break-words px-3 text-sm text-muted">{a.health.detail}</p>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="btn-secondary m-3 mt-2 flex min-h-12 w-[calc(100%-1.5rem)] items-center justify-center gap-1.5 !text-base">
+        {a.login.kind === "web" ? "Đổi key" : "Đăng nhập lại"}
+        <ChevronDown size={CHEVRON_SIZE} aria-hidden="true" className={`transition ${open ? "rotate-180" : ""}`} />
+      </button>
       {open && (
-        <div className="border-t border-white/[.04] bg-white/[.02] px-4 py-3 md:pl-16">
+        <div className="border-t border-border px-3 py-3">
           {a.login.kind === "web" ? (
-            <ActionForm action={saveSecretAction.bind(null, a.login.env)} submitLabel="Lưu" variant="secondary" className="flex flex-wrap items-center gap-2">
-              <input name="value" type="password" autoComplete="off" spellCheck={false} placeholder="Dán key mới" className="field min-w-0 flex-1 basis-48" />
+            <ActionForm action={saveSecretAction.bind(null, a.login.env)} submitLabel="Lưu key" variant="secondary" className="space-y-3" buttonClassName="min-h-12 w-full !text-base">
+              <input name="value" type="password" autoComplete="off" spellCheck={false} placeholder="Dán key mới" aria-label={`Key mới cho ${a.name}`} className="field min-h-12 w-full min-w-0 !text-base" />
             </ActionForm>
           ) : (
-            <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              Chạy trên máy bạn (token lưu ở GitHub Secrets, web không đọc được):
-              <code className="rounded bg-white/[.06] px-1.5 py-0.5 text-foreground">{a.login.cmd}</code>
-              <CopyButton text={a.login.cmd} label="Copy" />
-            </p>
+            <div className="space-y-2 text-sm text-muted">
+              <p>Chạy lệnh này trên máy bạn (token lưu ở GitHub Secrets, web không đọc được):</p>
+              <code className="block break-all rounded-lg bg-white/[.06] p-2.5 text-foreground">{a.login.cmd}</code>
+              <CopyButton text={a.login.cmd} label="Copy lệnh" />
+            </div>
           )}
         </div>
       )}

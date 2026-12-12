@@ -10,6 +10,7 @@ import { splitTodoVideos } from "@/lib/video-review";
 export type SeriesCard = {
   id: number;
   title: string;
+  channel: string;
   genre: string;
   autopilot: boolean;
   total: number;
@@ -27,6 +28,7 @@ export async function seriesCards(channel: string | null = null): Promise<Series
     .select({
       id: series.id,
       title: series.title,
+      channel: series.channel,
       genre: series.genre,
       autopilot: series.autopilot,
       total: count(chapters.id),
