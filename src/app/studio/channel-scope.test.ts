@@ -1,7 +1,6 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { createElement, type ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
-import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { connection, cookie, videoCards, analyticsWhere } = vi.hoisted(() => ({
@@ -72,11 +71,11 @@ describe("Studio channel scope", () => {
     expect(statement.params).toEqual([channel]);
   });
 
-  it("excludes the hidden legacy channel when Analytics is set to all channels", async () => {
+  it("Analytics ở chế độ tất cả kênh không loại kênh nào (kênh gốc hiện lại)", async () => {
     cookie.mockReturnValue({ value: "all" });
     await renderRoute(await AnalyticsPage());
     const statement = new PgDialect().sqlToQuery(analyticsWhere.mock.calls[0][0]);
-    expect(statement.sql).toContain('"series"."channel" not in ($1)');
-    expect(statement.params).toEqual([...HIDDEN_CHANNELS]);
+    expect(statement.sql).not.toContain("not in");
+    expect(statement.params).toEqual([]);
   });
 });

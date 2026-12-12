@@ -10,8 +10,12 @@ import { isChannelKey, listYoutubeChannels, MAIN_CHANNEL } from "./youtube";
 export const CHANNEL_COOKIE = "view_channel";
 export const ALL_CHANNELS = "all";
 
-/** Kênh giữ code nhưng ẩn khỏi giao diện (bộ chọn, "Tất cả"). Vẫn mở trực tiếp /videos/<id>, /series/<id>. */
-export const HIDDEN_CHANNELS: ReadonlySet<string> = new Set([MAIN_CHANNEL]);
+/**
+ * Kênh giữ code nhưng ẩn khỏi giao diện (bộ chọn, "Tất cả"). Vẫn mở trực tiếp /videos/<id>, /series/<id>.
+ *
+ * @remarks Rỗng từ 12/12/2026: kênh gốc hiện lại để làm kênh phim tu tiên.
+ */
+export const HIDDEN_CHANNELS: ReadonlySet<string> = new Set<string>();
 
 /** Giá trị cookie → kênh đang chọn; rỗng / "all" / sai khoá / kênh ẩn → null (tất cả). */
 export function parseViewChannel(value: string | undefined): string | null {
@@ -26,14 +30,15 @@ export async function viewChannel(): Promise<string | null> {
 
 /** Điều kiện lọc kênh cho truy vấn: chọn 1 kênh → đúng kênh đó; null → mọi kênh trừ kênh ẩn. */
 export function visibleChannelFilter(channel: string | null): SQL {
-  return channel ? sql`${series.channel} = ${channel}` : notInArray(series.channel, [...HIDDEN_CHANNELS]);
+  if (channel) return sql`${series.channel} = ${channel}`;
+  return HIDDEN_CHANNELS.size ? notInArray(series.channel, [...HIDDEN_CHANNELS]) : sql`true`;
 }
 
 export type ChannelOption = { key: string; name: string; youtubeId: string | null };
 
-/** Tên hiển thị: kênh gốc dùng tên thương hiệu; kênh phụ dùng tên trong hồ sơ / tên YouTube lúc kết nối. */
+/** Tên hiển thị: kênh gốc dùng tên YouTube lúc kết nối (đổi tên trên YouTube thì web theo), chưa có thì tên thương hiệu; kênh phụ dùng tên trong hồ sơ / tên YouTube. */
 export function channelName(key: string, ytTitle?: string | null) {
-  if (key === MAIN_CHANNEL) return CHANNEL_NAME;
+  if (key === MAIN_CHANNEL) return ytTitle ?? CHANNEL_NAME;
   return channelProfile(key).youtubeTitle ?? ytTitle ?? key;
 }
 

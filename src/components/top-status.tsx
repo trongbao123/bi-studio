@@ -16,7 +16,7 @@ import type { MoneyChip } from "@/components/top-status-live";
 async function moneyChips(view: string | null): Promise<MoneyChip[]> {
   const snapshot = await readMonetizationSnapshot().then(withSubscribers).catch(() => null);
   if (!snapshot) return [];
-  const keys = view && view !== "main" ? [view] : ["chuyen-doi", "lich-su"];
+  const keys = view ? [view] : ["chuyen-doi", "lich-su"];
   return keys.flatMap((key) => {
     const entry = snapshot.channels[key];
     if (!entry) return [];
