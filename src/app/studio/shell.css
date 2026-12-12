@@ -165,12 +165,8 @@
   .studio-shell-workspace { grid-template-columns:232px minmax(0,1fr); }
   .studio-shell-sidebar[data-collapsed=true] .workspace-account span { display:none; }
 }
+/* Dưới lg: menu trái nhường chỗ cho thanh tab đáy (.app-tabbar); nội dung chừa đệm đáy bằng --tabbar-h. */
 @media(max-width:1023px) {
-  .workspace-menu-trigger { display:flex; gap:8px; align-items:center; padding:8px 12px; border:1px solid var(--border); border-radius:6px; }
-  .workspace-menu { display:none; }
-  .workspace-menu[data-open=true] { display:grid; }
-  .studio-shell-sidebar:has(.workspace-menu[data-open=true]) { display:grid; grid-template-columns:1fr auto; max-height:75dvh; overflow:auto; }
-  .studio-shell-sidebar:has(.workspace-menu[data-open=true]) .workspace-destinations { display:contents; }
-  .workspace-menu, .workspace-account { grid-column:1/-1; }
-  .studio-shell-sidebar:not(:has(.workspace-menu[data-open=true])) .workspace-account { display:none; }
+  .studio-shell-sidebar { display:none; }
+  .studio-shell-workspace { padding-bottom:calc(var(--tabbar-h) + 12px); }
 }

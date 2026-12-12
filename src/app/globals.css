@@ -573,3 +573,23 @@ nav.app-chrome.glass-strong { background: rgba(10, 11, 18, 0.92); }
 }
 /* Trang ngoài khu studio (vd /trends): tab nằm trong lề trang, kéo ra để chữ tab thẳng lề nội dung. */
 .workspace-page > .section-tabs { margin-left: -0.75rem; }
+
+/* Thanh tab đáy trên điện thoại. --tabbar-h = chiều cao thanh + vùng an toàn iPhone; = 0 từ lg trở lên.
+   Nút cố định đáy của trang khác đặt `bottom: var(--tabbar-h)` (cộng khoảng đệm nếu cần) để nằm trên thanh này. */
+:root { --tabbar-h: 0px; }
+@media (max-width: 1023px) {
+  :root { --tabbar-h: calc(4rem + env(safe-area-inset-bottom)); }
+}
+.app-tabbar {
+  display: none;
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 40;
+  height: var(--tabbar-h);
+  padding: 4px 4px env(safe-area-inset-bottom);
+  background: rgba(17, 19, 24, 0.97);
+  border-top: 1px solid #30333a;
+}
+@media (max-width: 1023px) {
+  .app-tabbar { display: flex; }
+}

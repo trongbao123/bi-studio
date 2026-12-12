@@ -1,12 +1,11 @@
 "use client";
 
-import { ArrowLeft, Command, LogOut, Plus, Search } from "lucide-react";
+import { Command, LogOut, Plus, Search } from "lucide-react";
 import Link from "next/link";
-import { SectionTabs } from "@/components/studio/section-tabs";
+import { TabBar } from "@/components/studio/tab-bar";
 import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
-import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import { CommandPalette } from "@/components/command-palette";
 import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/components/crew/studio-sidebar";
 import { StudioNavigation } from "@/components/crew/studio-nav";
@@ -15,19 +14,6 @@ import { crumbsOf } from "@/lib/nav";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
 export { BrandMark as Seal } from "@/components/brand-mark";
-
-function WithPath({ render }: { render: (path: string) => ReactNode }) {
-  return render(usePathname());
-}
-
-/** Đường dẫn hiện tại là dữ liệu URL → phải nằm trong Suspense (cacheComponents); lúc chờ vẽ bản không tô mục nào. */
-function PathAware({ render }: { render: (path: string) => ReactNode }) {
-  return (
-    <Suspense fallback={render("")}>
-      <WithPath render={render} />
-    </Suspense>
-  );
-}
 
 function Breadcrumb() {
   return <Suspense fallback={null}><CurrentBreadcrumb /></Suspense>;
@@ -94,11 +80,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
               <BrandMark size={32} />
             </Link>
             <StudioSidebarToggle {...sidebar} />
-            <div className="flex min-w-0 items-center gap-2 empty:hidden sm:max-w-[24%]">
-              {shellMode === "studio" && <PathAware render={path => {
-                if (!path || /^\/studio\/(edit|pipeline)\/[^/]+/.test(path)) return null;
-                return <WorkspaceBackLink fallbackHref="/" className="icon-btn" aria-label="Quay lại"><ArrowLeft size={16} /></WorkspaceBackLink>;
-              }} />}
+            <div className="hidden min-w-0 items-center gap-2 empty:hidden lg:flex lg:max-w-[24%]">
               <Breadcrumb />
             </div>
             <div className="min-w-0 flex-1">{status}</div>
@@ -121,14 +103,14 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
             <StudioSidebar collapsed={sidebar.collapsed} pause={shellMode === "studio" ? pause : null}>
               <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
               <div className="workspace-account">
-                <div className="md:hidden">{channelSwitch}</div>
                 <Link href="/series/new" aria-label="Truyện mới"><Plus size={16} /><span>Truyện mới</span></Link>
                 <form action={logoutAction}><button type="submit" aria-label="Đăng xuất"><LogOut size={16} /><span>Đăng xuất</span></button></form>
               </div>
             </StudioSidebar>
-            <main id="main" className={shellMode === "studio" ? "studio-shell-content" : "workspace-page"}><SectionTabs />{children}</main>
+            <main id="main" className={shellMode === "studio" ? "studio-shell-content" : "workspace-page"}>{children}</main>
           </div>
       </div>
+      <TabBar />
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </div>
   );

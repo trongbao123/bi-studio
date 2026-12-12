@@ -146,7 +146,7 @@ function BulkBar() {
 
   return (
     <div role="toolbar" aria-label="Thao tác hàng loạt"
-      className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
+      className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+1rem)] z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
       {count ? (
         <>
           <span className="font-semibold tabular-nums">{count} đã chọn</span>
@@ -173,7 +173,7 @@ function BulkBar() {
 }
 
 /** Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm. */
-const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]";
+const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
 const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm max-lg:!min-h-12 max-lg:flex-1 max-lg:!text-base";
 
 /** Khi đã có Duyệt/Trả về, nút phụ thu thành ô vuông trên điện thoại để hai nút chính đủ chỗ. */
