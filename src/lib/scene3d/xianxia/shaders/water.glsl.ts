@@ -73,12 +73,14 @@ export const MIRROR_VERTEX = /* glsl */ `
 varying vec3 vWorldMirror;
 varying vec3 vTint;
 uniform vec3 uTint;
+uniform float uTime;
 void main() {
   vec4 local = vec4(position, 1.0);
   #ifdef USE_INSTANCING
     local = instanceMatrix * local;
   #endif
   vec4 world = modelMatrix * local;
+  world.x += 0.45 * sin(world.y * 1.9 + uTime * 1.5) + 0.2 * sin(world.y * 4.3 - uTime * 2.3);
   vWorldMirror = world.xyz;
   vTint = uTint;
   #ifdef USE_COLOR
@@ -114,7 +116,8 @@ void main() {
   float fade = exp(-depth * 0.012);
   float streak = rippleNoise(vec2(vWorldMirror.x * 0.55 + sin(vWorldMirror.y * 1.7 + uTime * 0.8) * 0.4, vWorldMirror.y * 3.2 + uTime * 0.5));
   float breakup = smoothstep(0.05, 0.55, streak);
-  float amount = fade * breakup * uStrength;
+  float bands = 0.72 + 0.28 * sin(vWorldMirror.y * 7.0 - uTime * 2.2 + vWorldMirror.x * 0.9);
+  float amount = fade * breakup * bands * uStrength;
   gl_FragColor = vec4(vTint, amount);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

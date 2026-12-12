@@ -40,8 +40,8 @@ describe("số hạt", () => {
 
   it("setQuality đặt count của đèn lồng, quầng đèn và hoa đào theo particleDensity", () => {
     const atmosphere = createTienCanhAtmosphere({ seed: SEED });
-    const lanterns = atmosphere.group.getObjectByName("lanterns") as InstancedMesh;
-    const halos = atmosphere.group.getObjectByName("lantern-glow") as InstancedMesh;
+    const lanterns = atmosphere.group.getObjectByName("sky-lanterns") as InstancedMesh;
+    const halos = atmosphere.group.getObjectByName("sky-lantern-glow") as InstancedMesh;
     const petals = atmosphere.group.getObjectByName("petals") as InstancedMesh;
     atmosphere.setQuality({ ...FILM_QUALITY, particleDensity: 0.5 });
     expect([lanterns.count, halos.count, petals.count]).toEqual([120, 120, 300]);
@@ -87,7 +87,7 @@ describe("createTienCanhAtmosphere", () => {
 
   it("đèn lồng trong cảnh nằm đúng lanternPosition", () => {
     const atmosphere = createTienCanhAtmosphere({ seed: SEED });
-    const lanterns = atmosphere.group.getObjectByName("lanterns") as InstancedMesh;
+    const lanterns = atmosphere.group.getObjectByName("sky-lanterns") as InstancedMesh;
     atmosphere.update(21.4);
     const placed = instancePosition(lanterns, 11).toArray();
     placed.forEach((value, axis) => expect(value).toBeCloseTo(lanternPosition(SEED, 11, 21.4)[axis], 3));
@@ -105,7 +105,7 @@ describe("createTienCanhAtmosphere", () => {
     const second = createTienCanhAtmosphere({ seed: SEED });
     first.update(5.5);
     second.update(5.5);
-    for (const name of ["lanterns", "petals"]) {
+    for (const name of ["sky-lanterns", "petals"]) {
       const left = first.group.getObjectByName(name) as InstancedMesh;
       const right = second.group.getObjectByName(name) as InstancedMesh;
       expect(instancePosition(left, 0).toArray()).toEqual(instancePosition(right, 0).toArray());

@@ -43,6 +43,7 @@ const LANTERN_STRETCH = 1.3;
 const LANTERN_HANG = 0.85;
 const LANTERN_SEGMENTS = { width: 10, height: 8 };
 const FINIAL = { stemHeight: 5.2, stemRadius: 0.3, ringCount: 5, ringRadius: 1.0, orbRadius: 0.75 };
+const BRACKET = { perFace: 6, width: 0.5, height: 0.5, depth: 0.9 } as const;
 const FACE_ANGLES = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const;
 const WALL_COLOR = "#4a0f0c";
 const STONE_COLOR = "#2a3045";
@@ -174,6 +175,21 @@ function buildPlinth(): BufferGeometry {
   return mergeOrThrow(parts);
 }
 
+/** Hàng đấu củng dưới hiên: khối nhỏ nhô ra đỡ mái, bốn mặt mỗi tầng, tạo nhịp bóng ở chân mái. */
+function bracketRow(tier: number): BufferGeometry[] {
+  const wall = eaveHalfWidth(tier) * BODY_FRACTION;
+  const spacing = (wall * 2) / BRACKET.perFace;
+  const y = tierBaseY(tier) + BODY_HEIGHT - BEAM_HEIGHT - BRACKET.height / 2;
+  const reach = wall + BEAM_FLARE;
+  return FACE_ANGLES.flatMap((angle) =>
+    Array.from({ length: BRACKET.perFace }, (_, slot) =>
+      new BoxGeometry(BRACKET.width, BRACKET.height, BRACKET.depth)
+        .translate((slot + 0.5 - BRACKET.perFace / 2) * spacing, y, reach + BRACKET.depth / 2 - 0.1)
+        .rotateY(angle),
+    ),
+  );
+}
+
 function buildTierBodies(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   for (let tier = 0; tier < PAGODA_TIERS; tier++) {
@@ -183,6 +199,7 @@ function buildTierBodies(): BufferGeometry {
     parts.push(box(wall, BODY_HEIGHT, wall, base + BODY_HEIGHT / 2));
     parts.push(box(wall + BEAM_FLARE, BEAM_HEIGHT, wall + BEAM_FLARE, base + BODY_HEIGHT - BEAM_HEIGHT / 2));
     parts.push(box(wall + BEAM_FLARE * 0.6, BEAM_HEIGHT, wall + BEAM_FLARE * 0.6, base + BEAM_HEIGHT / 2));
+    parts.push(...bracketRow(tier));
   }
   return mergeOrThrow(parts);
 }

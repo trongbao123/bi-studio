@@ -127,6 +127,16 @@ describe("cõi Tiên cảnh", () => {
     expect(detail()).toBeCloseTo(0.44, 6);
   });
 
+  it("update và setQuality của cõi chuyển xuống khí quyển (cực quang, đèn lồng)", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    const aurora = realm.scene.getObjectByName("aurora") as Mesh;
+    const lanterns = realm.scene.getObjectByName("sky-lanterns") as InstancedMesh;
+    realm.update(4.5);
+    expect((aurora.material as ShaderMaterial).uniforms.uTime.value).toBe(4.5);
+    realm.setQuality({ ...FILM_QUALITY, particleDensity: 0.25 });
+    expect(lanterns.count).toBe(60);
+  });
+
   it("đèn trăng đặt phía trăng, trên mặt hồ, chiếu về tháp", () => {
     const realm = createTienCanhRealm({ seed: SEED });
     const light = realm.scene.children.find((node) => (node as DirectionalLight).isDirectionalLight) as DirectionalLight;

@@ -32,7 +32,7 @@ const TRUNK_COLOR = new Color("#2a1a18");
 const STEP_COLOR = new Color("#39405c");
 const LANTERN_ORANGE: [number, number, number] = [2.0, 0.75, 0.18];
 
-function paint(geometry: BufferGeometry, colorAt: (x: number, y: number, z: number) => Color): BufferGeometry {
+export function paint(geometry: BufferGeometry, colorAt: (x: number, y: number, z: number) => Color): BufferGeometry {
   const flat = geometry.index ? geometry.toNonIndexed() : geometry;
   flat.computeVertexNormals();
   const positions = flat.getAttribute("position");
@@ -46,7 +46,7 @@ function paint(geometry: BufferGeometry, colorAt: (x: number, y: number, z: numb
   return flat;
 }
 
-function jitter(geometry: BufferGeometry, rand: () => number, amount: number): void {
+export function jitter(geometry: BufferGeometry, rand: () => number, amount: number): void {
   const positions = geometry.getAttribute("position");
   const seen = new Map<string, number>();
   const point = new Vector3();
@@ -130,7 +130,7 @@ export function createIsland(seed: number): Group {
 
 export type MountainRing = { radius: number; baseY: number; peakHeight: number; haze: Color; peak: Color; rim: Color; seed: number; valleyAzimuth: number };
 
-const RING_COLUMNS = 220;
+const RING_COLUMNS = 360;
 const VALLEY_WIDTH = 0.42;
 const VALLEY_DEPTH = 0.65;
 

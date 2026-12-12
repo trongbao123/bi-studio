@@ -15,18 +15,18 @@ import {
   ShaderMaterial,
   SphereGeometry,
   Vector3,
-  type BufferGeometry,
   type IUniform,
-  type Material,
   type Object3D,
-  type Texture,
 } from "three";
 import type { FlightPath } from "@/lib/scene3d/xianxia/flight-path";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
+import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createMirror } from "@/lib/scene3d/xianxia/realms/mirror";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
+import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
+import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 import type { CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createIsland, createMountainRing, ISLAND_TOP_Y, lakeLamps, villageLights } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
@@ -52,6 +52,7 @@ const FOG = { color: "#2a2466", density: 0.0022 };
 const MOON_LIGHT_AIM_HEIGHT = 20;
 const MOON_LIGHT_DISTANCE = 100;
 const MOON_LIGHT = { color: "#9db4ff", intensity: 1.0 };
+const ROOF_FILL = { color: "#8fa6ff", intensity: 0.9, offset: [-20, 55, 85] } as const;
 const HEMISPHERE = { sky: "#5560c8", ground: "#1d1236", intensity: 0.55 };
 const AMBIENT = { color: "#2b2a66", intensity: 0.35 };
 const WARM_LIGHTS = [{ height: 8, intensity: 90 }, { height: 22, intensity: 80 }, { height: 36, intensity: 60 }] as const;
@@ -59,6 +60,7 @@ const WARM_LIGHT = { color: "#ff9440", distance: 70, forward: 14 };
 const LANTERN_HALO = { size: 1.1, color: [2.0, 0.75, 0.16] } as const;
 const WATER_GLOW = { strength: 0.55, radius: 30 };
 const NEAR_MOUNTAINS = { radius: 285, baseY: -2, peakHeight: 46, haze: "#3a2e70", peak: "#0d0f30", rim: "#1a2250", seed: 31 };
+const MID_MOUNTAINS = { radius: 315, baseY: -2, peakHeight: 62, haze: "#47397c", peak: "#141542", rim: "#25306b", seed: 23 };
 const FAR_MOUNTAINS = { radius: 345, baseY: -2, peakHeight: 78, haze: "#54428a", peak: "#1b1c55", rim: "#303c80", seed: 17 };
 const MOON_AZIMUTH = Math.atan2(MOON_DIRECTION[0], -MOON_DIRECTION[2]);
 const WATER_DETAIL_FLOOR = 0.3;
@@ -126,6 +128,10 @@ function addLights(scene: Scene, direction: Vector3): void {
   moonLight.target.position.set(PAGODA_ORIGIN[0], MOON_LIGHT_AIM_HEIGHT, PAGODA_ORIGIN[2]);
   moonLight.position.copy(moonLight.target.position).addScaledVector(direction, MOON_LIGHT_DISTANCE);
   scene.add(moonLight, moonLight.target, new HemisphereLight(HEMISPHERE.sky, HEMISPHERE.ground, HEMISPHERE.intensity), new AmbientLight(AMBIENT.color, AMBIENT.intensity));
+  const fill = new DirectionalLight(ROOF_FILL.color, ROOF_FILL.intensity);
+  fill.target.position.set(PAGODA_ORIGIN[0], MOON_LIGHT_AIM_HEIGHT, PAGODA_ORIGIN[2]);
+  fill.position.set(PAGODA_ORIGIN[0] + ROOF_FILL.offset[0], MOON_LIGHT_AIM_HEIGHT + ROOF_FILL.offset[1], PAGODA_ORIGIN[2] + ROOF_FILL.offset[2]);
+  scene.add(fill, fill.target);
   for (const lamp of WARM_LIGHTS) {
     const light = new PointLight(WARM_LIGHT.color, lamp.intensity, WARM_LIGHT.distance, 2);
     light.position.set(PAGODA_ORIGIN[0], lamp.height, PAGODA_ORIGIN[2] + WARM_LIGHT.forward);
@@ -137,34 +143,8 @@ function cloneStation(station: CameraStation): CameraStation {
   return { position: [...station.position], target: [...station.target], fov: station.fov };
 }
 
-function materialsOf(material: Material | Material[] | undefined): Material[] {
-  if (!material) return [];
-  return Array.isArray(material) ? material : [material];
-}
-
-/** Giải phóng mọi geometry, material và texture trong các cây `roots`, mỗi đối tượng đúng một lần (kể cả khi bản lật dùng chung geometry). */
-function disposeTrees(roots: readonly Object3D[]): void {
-  const disposables = new Set<{ dispose(): void }>();
-  roots.forEach((root) => root.traverse(collectDisposables(disposables)));
-  disposables.forEach((item) => item.dispose());
-}
-
-function collectDisposables(disposables: Set<{ dispose(): void }>): (node: Object3D) => void {
-  return (node) => {
-    const holder = node as { geometry?: BufferGeometry; material?: Material | Material[] };
-    if (holder.geometry) disposables.add(holder.geometry);
-    for (const material of materialsOf(holder.material)) {
-      disposables.add(material);
-      for (const uniform of Object.values((material as ShaderMaterial).uniforms ?? {})) {
-        if ((uniform.value as Texture | null)?.isTexture) disposables.add(uniform.value as Texture);
-      }
-    }
-    if ((node as InstancedMesh).isInstancedMesh) disposables.add(node as InstancedMesh);
-  };
-}
-
 function makeMountains(): Mesh[] {
-  return [FAR_MOUNTAINS, NEAR_MOUNTAINS].map((ring) =>
+  return [FAR_MOUNTAINS, MID_MOUNTAINS, NEAR_MOUNTAINS].map((ring) =>
     createMountainRing({ ...ring, haze: new Color(ring.haze), peak: new Color(ring.peak), rim: new Color(ring.rim), valleyAzimuth: MOON_AZIMUTH }),
   );
 }
@@ -200,8 +180,9 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
   mirrorRoot.add(createMirror(pagoda, time), createMirror(island, time, ["rock"]), lanternGlow.clone());
 
   ambientGlow.name = "ambient-glow";
-  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), ...makeMountains(), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
-  scene.add(...owned);
+  const atmosphere = createTienCanhAtmosphere({ seed: opts.seed });
+  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), ...makeMountains(), createMistBands(time), createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
+  scene.add(...owned, atmosphere.group);
   addLights(scene, direction);
 
   return {
@@ -211,13 +192,16 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
     actorPaths: { dragon: { ...TIEN_CANH_DRAGON_PATH, seed: TIEN_CANH_DRAGON_PATH.seed + opts.seed } satisfies FlightPath, phoenix: { ...TIEN_CANH_PHOENIX_PATH, seed: TIEN_CANH_PHOENIX_PATH.seed + opts.seed } satisfies FlightPath },
     update(tSec) {
       time.value = tSec;
+      atmosphere.update(tSec);
     },
     setQuality(q: RenderQuality) {
       setVisibleFraction(ambientGlow, q.particleDensity);
+      atmosphere.setQuality(q);
       water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.actorDetail * (1 - WATER_DETAIL_FLOOR));
     },
     dispose() {
       disposeTrees(owned);
+      atmosphere.dispose();
     },
   };
 }

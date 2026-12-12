@@ -121,3 +121,34 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+export const STAR_VERTEX = /* glsl */ `
+attribute vec3 aStar;
+uniform float uPixelScale;
+varying float vPhase;
+varying float vBright;
+void main() {
+  vPhase = aStar.y;
+  vBright = aStar.z;
+  gl_PointSize = aStar.x * uPixelScale;
+  vec4 clip = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0);
+  gl_Position = clip.xyww;
+}
+`;
+
+/** Sao lớn toả quầng: chấm mềm, nhấp nháy theo pha riêng, độ sáng HDR để sao sáng nhất chạm bloom. */
+export const STAR_FRAGMENT = /* glsl */ `
+uniform float uTime;
+varying float vPhase;
+varying float vBright;
+void main() {
+  float radius = length(gl_PointCoord - 0.5) * 2.0;
+  if (radius > 1.0) discard;
+  float twinkle = 0.65 + 0.35 * sin(uTime * (0.8 + vPhase * 2.2) + vPhase * 60.0);
+  float core = exp(-radius * radius * 9.0);
+  vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.92, 0.8), fract(vPhase * 7.0));
+  gl_FragColor = vec4(tint * core * twinkle * vBright, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
