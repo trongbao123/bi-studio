@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { addPendingTracks, MUSIC_MOODS, MUSIC_PROMPTS, moodsNeedingTracks, readMusicLibrary, type MusicTrack, recordMusicGeneration } from "@/lib/music-library";
 import { duration, ffmpeg, ffmpegLog } from "./ffmpeg";
 import { createDataset, deleteDataset, deleteTimedOutKernel, downloadTo, gpuQuota, gpuQueueAvailable, kaggleAuth, kernelOutput, pushKernel, queueTimeoutMinutes, queueTimeoutNotice, recordGpuUsage, waitKernel, type KaggleAuth } from "./kaggle";
-import { runMusicOnCpu, type MusicJob } from "./music-cpu";
+import { musicEngine, runMusicOnCpu, type MusicJob } from "./music-cpu";
 import { AI_MUSIC_ASSET_PREFIX } from "./music-tracks";
 import { GPU_WARNING_RATIO, releaseRepoFor } from "./release-gate";
 import { parseIntegratedLufs } from "./still";
@@ -31,8 +31,8 @@ const SECONDS_PER_MINUTE = 60;
 /** Dư cho hạn chờ: hơn một chu kỳ poll (20 giây) của `waitKernel` và độ trễ Kaggle đổi trạng thái sau khi kernel xong. */
 const WAIT_SLACK_MINUTES = 2;
 
-/** Độ dài mỗi bài kernel sinh: độ dài mặc định ACE-Step (60 giây), dư so với 30 giây tối thiểu để còn chỗ cho đoạn crossfade nối vòng. */
-const GENERATED_SECONDS = 60;
+/** Độ dài mỗi bài sinh: 90 giây (trần của run.py) để life-score ít phải lặp; hậu kỳ đã crossfade đuôi vào đầu nên bài lặp vẫn liền mạch. */
+const GENERATED_SECONDS = 90;
 const MIN_DURATION_SECONDS = 30;
 const TARGET_LUFS = -18;
 const LUFS_TOLERANCE = 1;
@@ -224,7 +224,7 @@ async function recordPending(tracks: readonly MusicTrack[]): Promise<void> {
   }
 }
 
-/** Kaggle → CPU for missing tracks → existing approved/library audio. Generation never blocks daily. */
+/** Kaggle (trừ khi `MUSIC_ENGINE=cpu`) → CPU for missing tracks → existing approved/library audio. Generation never blocks daily. */
 export async function warmMusicLibrary(): Promise<void> {
   const repo = releaseRepo();
   if (!repo) return;
@@ -234,7 +234,7 @@ export async function warmMusicLibrary(): Promise<void> {
   try {
     const auth = kaggleAuth();
     let wavs = new Map<string, string>();
-    if (auth && await gpuHasHeadroom().catch(() => false)) {
+    if (musicEngine() !== "cpu" && auth && await gpuHasHeadroom().catch(() => false)) {
       wavs = await runMusicKernel({ auth, dir, jobs }).catch(() => new Map<string, string>());
     }
     const engines = new Map([...wavs.keys()].map(key => [key, "kaggle" as "kaggle" | "cpu"]));

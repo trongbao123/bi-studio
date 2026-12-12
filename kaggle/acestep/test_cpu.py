@@ -31,7 +31,7 @@ class CpuBudgetTests(unittest.TestCase):
             generate.assert_not_called()
 
     def test_track_not_started_when_it_cannot_finish_before_deadline(self):
-        clock = iter([0, 0, 600, 600, 700])
+        clock = iter([0, 600, 600])
         with patch.object(cpu.time, "time", side_effect=lambda: next(clock)), patch.object(cpu.music, "run_item", return_value={"ok": True}) as generate, patch.object(cpu.os, "replace"):
             cpu.run_jobs(None, {"deadline_epoch": 1100, "items": [{"key": "a"}, {"key": "b"}]})
             self.assertEqual(generate.call_count, 1)
