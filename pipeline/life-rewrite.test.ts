@@ -3,10 +3,12 @@ import { db } from "@/db";
 import { chapters, videos } from "@/db/schema";
 import { writeChapterStep } from "@/lib/story/service";
 import { notify } from "@/lib/notify";
+import { discardRenderLeftovers } from "./render-leftovers";
 import { rewriteLifeStories, settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
 
 vi.mock("@/lib/story/service", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/story/service")>()), writeChapterStep: vi.fn() }));
 vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("./render-leftovers", () => ({ discardRenderLeftovers: vi.fn(async () => undefined) }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 
 describe("untouchedByRender — chỉ viết lại truyện của video chưa dựng gì", () => {
@@ -88,5 +90,37 @@ describe("liferewrite rollback preserves original owner review state", () => {
     await rewriteLifeStories(["11"]);
     expect(patches.filter(entry => entry.table === chapters).at(-1)?.patch).toMatchObject({ content: "Bản đã chấm", status: "draft", openingGate: originalGate });
     expect(patches.filter(entry => entry.table === videos)).toHaveLength(1);
+  });
+});
+
+describe("liferewrite ép (!) tự xoá release + cache Actions của video", () => {
+  function mockQueuedVideo(order: string[]) {
+    const video = { id: 11, status: "queued", progress: { steps: { tts: { state: "done" } } }, assets: { long: "x" }, meta: null };
+    const chapter = { id: 7, number: 3, content: "Bản cũ", summary: "", status: "approved", openingGate: null };
+    vi.mocked(db).mockImplementation(() => ({
+      select: () => ({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: async () => [{ video, chapter, series: { genre: "Chuyện đời" } }] }) }) }) }),
+      insert: () => ({ values: () => ({ onConflictDoNothing: async () => undefined }) }),
+      update: (table: unknown) => ({ set: (patch: Record<string, unknown>) => {
+        if (table === videos && "assets" in patch) order.push("wipe-db");
+        return { where: async () => undefined };
+      } }),
+    }) as never);
+    vi.mocked(writeChapterStep).mockRejectedValue(new Error("dừng ở đây"));
+  }
+
+  it("force: xoá release/cache trước khi xoá tiến độ trong DB", async () => {
+    const order: string[] = [];
+    mockQueuedVideo(order);
+    vi.mocked(discardRenderLeftovers).mockImplementationOnce(async () => { order.push("discard"); });
+    await rewriteLifeStories(["!11"]);
+    expect(discardRenderLeftovers).toHaveBeenCalledWith(11);
+    expect(order).toEqual(["discard", "wipe-db"]);
+  });
+
+  it("không force: video đã dựng dở bị bỏ qua, không đụng release/cache", async () => {
+    vi.mocked(discardRenderLeftovers).mockClear();
+    mockQueuedVideo([]);
+    await rewriteLifeStories(["11"]);
+    expect(discardRenderLeftovers).not.toHaveBeenCalled();
   });
 });

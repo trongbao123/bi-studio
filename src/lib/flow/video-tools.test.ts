@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { actionsRunsUrl, availableVideoTools, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
+import { actionsRunsUrl, availableVideoTools, canRewriteLifeStory, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
 
 const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
 
 describe("availableVideoTools", () => {
   it("video chờ duyệt chuyện đời: đủ chấm QC lại, dựng lại, thumbnail, tiêu đề", () => {
-    expect(availableVideoTools(base)).toEqual(["requc", "rerender", "lifethumbs", "retitle", "doctorscore", "liferewrite"]);
+    expect(availableVideoTools(base)).toEqual(["requc", "rerender", "lifethumbs", "retitle", "doctorscore"]);
   });
 
   it("video đang bị khoá hàng chỉ còn nút bỏ khoá", () => {
@@ -34,16 +34,34 @@ describe("availableVideoTools", () => {
   });
 });
 
+describe("canRewriteLifeStory — khớp đúng điều kiện pipeline/life-rewrite.ts", () => {
+  const queued = { status: "queued", youtubeVideoId: null, slimRewriting: false, life: true } as const;
+
+  it("chuyện đời, video chờ dựng, chưa đăng, không bị khoá → được viết lại", () => {
+    expect(canRewriteLifeStory(queued)).toBe(true);
+  });
+
+  it.each(["held", "awaiting_approval", "ready", "failed", "rendering", "published"] as const)("video %s → không viết lại (pipeline chỉ nhận queued)", (status) => {
+    expect(canRewriteLifeStory({ ...queued, status })).toBe(false);
+  });
+
+  it("đã đăng YouTube, đang bị khoá viết lại, hoặc không phải chuyện đời → không viết lại", () => {
+    expect(canRewriteLifeStory({ ...queued, youtubeVideoId: "abc" })).toBe(false);
+    expect(canRewriteLifeStory({ ...queued, slimRewriting: true })).toBe(false);
+    expect(canRewriteLifeStory({ ...queued, life: false })).toBe(false);
+  });
+});
+
 describe("videoToolCommand", () => {
   it("tạo đúng lệnh pipeline cho từng công cụ", () => {
     expect(videoToolCommand("requc", 12, 7)).toBe("requc:12");
     expect(videoToolCommand("lifethumbs", 12, 7)).toBe("lifethumbs:12");
     expect(videoToolCommand("retitle", 12, 7)).toBe("retitle:12");
-    expect(videoToolCommand("rerender", 12, 7)).toBe("rerender:12");
   });
 
-  it("bỏ khoá không có lệnh pipeline", () => {
+  it("bỏ khoá và dựng lại không có lệnh pipeline (đi đường riêng)", () => {
     expect(videoToolCommand("unlock", 12, 7)).toBeNull();
+    expect(videoToolCommand("rerender", 12, 7)).toBeNull();
   });
 
   it("chấm lại kịch bản dùng id chương, viết lại truyện ép cả video đã dựng dở (!id video)", () => {
