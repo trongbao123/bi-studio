@@ -5,14 +5,23 @@ const video = (id: string, patch: Partial<LifeReferenceCandidate> = {}): LifeRef
 
 describe("life reference AC-1", () => {
   it("deduplicates, excludes owned/short/non-Vietnamese, sorts by views", () => {
-    const videos = [video("a"), video("a"), video("b", { views: 500 }), video("own", { channelId: "mine" }), video("short", { durationSeconds: 1800 }), video("en", { language: "en" })];
+    const videos = [video("a"), video("a"), video("b", { views: 500 }), video("own", { channelId: "mine" }), video("short", { durationSeconds: 1199 }), video("en", { language: "en" })];
     expect(selectLifeReferenceVideos({ candidates: videos, ownChannelIds: ["mine"], count: 15 }).map((v) => v.id)).toEqual(["b", "a"]);
   });
   it("excludes unrelated story genres", () => {
     expect(selectLifeReferenceVideos({ candidates: [video("horror", { title: "Truyện ma đêm khuya" }), video("fantasy", { title: "Truyện tu tiên dài tập" })], ownChannelIds: [], count: 15 })).toEqual([]);
   });
+  it.each(["phim", "VTV", "HTV", "tập 8", "full HD", "trailer", "review"])("excludes %s in title or channel", term => {
+    const candidates = [video("a", { title: `Truyện audio ${term}` }), video("b", { channel: `Kênh ${term}` })];
+    expect(selectLifeReferenceVideos({ candidates, ownChannelIds: [], count: 30 })).toEqual([]);
+  });
+  it("prefers distinct channels, caps at two and accepts both duration limits", () => {
+    const candidates = [video("a"), video("b"), video("c"), video("d", { channelId: "two", durationSeconds: 1200, views: 1 }),
+      video("e", { channelId: "three", durationSeconds: 9000, views: 2 }), video("f", { channelId: "four", durationSeconds: 9001 })];
+    expect(selectLifeReferenceVideos({ candidates, ownChannelIds: [], count: 30 }).map(v => v.id)).toEqual(["a", "e", "d", "b"]);
+  });
   it("rejects malformed command counts", () => {
-    expect(parseLifeReferenceArg("lifereference")).toBe(15);
+    expect(parseLifeReferenceArg("lifereference")).toBe(30);
     expect(parseLifeReferenceArg("lifereference:3")).toBe(3);
     expect(parseLifeReferenceArg("lifereference:51")).toBe(51);
     for (const arg of ["lifereference:", "lifereference:0", "lifereference:1.5", "other"]) expect(() => parseLifeReferenceArg(arg)).toThrow();
