@@ -4,6 +4,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
+import { LIFE_GENRE } from "@/lib/story/life";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
@@ -386,27 +387,51 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
         }
         const ch = await writeNext(s.id, s.targetWords);
         if (!ch) break;
-        run.written++;
-        // Marker ngay sau khi viết xong (không đếm theo chapters.updatedAt vì sửa SEO/duyệt cũng đổi nó).
-        await db()
-          .insert(aiUsage)
-          .values({ day: vnDay(), model: writtenMarker(s.id), calls: 1 })
-          .onConflictDoUpdate({ target: [aiUsage.day, aiUsage.model], set: { calls: sql`${aiUsage.calls} + 1` } });
-        // LIFE-OPENING-GATE AC-1 (review round 2 #R2-1): chặn khi `openingGate` KHÁC null, không chỉ `blocked` —
-        // "pending" (vd Critic hết quota giữa lượt KẾT, review round 1 #4) cũng CHƯA đủ điều kiện tự dựng, chỉ so
-        // `!ch.blocked` sẽ lách cổng ngược (tự duyệt một chương chưa chấm xong). Giữ ở "draft", chủ kênh xem cảnh
-        // báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
-        if (s.autoApprove && !hasUnresolvedOpeningGate([ch])) {
-          await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, ch.id));
-          await db().insert(videos).values({ chapterId: ch.id });
-        }
-        await notify(`📝 <b>${escapeHtml(s.title)}</b> — chương ${ch.number}: ${escapeHtml(ch.title)} (${ch.words} từ)\n${writeOutcomeNote({ chapter: ch, autoApprove: s.autoApprove })}`);
+        await settleWrittenChapter(s, ch);
       }
     } catch (e) {
       if (await reportWriteError(e, s.title, failures)) quotaLeft = false;
     }
   }
   return quotaLeft;
+}
+
+type WrittenChapter = NonNullable<Awaited<ReturnType<typeof writeNext>>>;
+
+/** Sau khi viết xong một chương: đếm, đánh dấu đã viết hôm nay, tự duyệt + xếp video khi qua cổng kịch bản, báo Telegram. */
+async function settleWrittenChapter(s: Series, ch: WrittenChapter): Promise<void> {
+  run.written++;
+  // Marker ngay sau khi viết xong (không đếm theo chapters.updatedAt vì sửa SEO/duyệt cũng đổi nó).
+  await db()
+    .insert(aiUsage)
+    .values({ day: vnDay(), model: writtenMarker(s.id), calls: 1 })
+    .onConflictDoUpdate({ target: [aiUsage.day, aiUsage.model], set: { calls: sql`${aiUsage.calls} + 1` } });
+  // LIFE-OPENING-GATE AC-1 (review round 2 #R2-1): chặn khi `openingGate` KHÁC null, không chỉ `blocked` —
+  // "pending" (vd Critic hết quota giữa lượt KẾT, review round 1 #4) cũng CHƯA đủ điều kiện tự dựng, chỉ so
+  // `!ch.blocked` sẽ lách cổng ngược (tự duyệt một chương chưa chấm xong). Giữ ở "draft", chủ kênh xem cảnh
+  // báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
+  if (s.autoApprove && !hasUnresolvedOpeningGate([ch])) {
+    await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, ch.id));
+    await db().insert(videos).values({ chapterId: ch.id });
+  }
+  await notify(`📝 <b>${escapeHtml(s.title)}</b> — chương ${ch.number}: ${escapeHtml(ch.title)} (${ch.words} từ)\n${writeOutcomeNote({ chapter: ch, autoApprove: s.autoApprove })}`);
+}
+
+/**
+ * `lifenew:<n>` — chủ kênh yêu cầu viết ngay n truyện chuyện đời MỚI (dàn ý mới lọc mô-típ → Architect → Doctor ngưỡng 95),
+ * không chờ daily và không dừng vì các chương nháp cũ đang bị cổng kịch bản giữ. Truyện dưới ngưỡng vẫn bị giữ nháp như thường.
+ */
+export async function writeFreshLifeStories(count: number): Promise<void> {
+  await loadSecrets(true);
+  const lifeSeries = await db().select().from(series).where(and(eq(series.autopilot, true), eq(series.genre, LIFE_GENRE)));
+  for (const s of lifeSeries) {
+    for (let i = 0; i < count; i++) {
+      const ch = await writeNext(s.id, s.targetWords);
+      if (!ch) break;
+      await settleWrittenChapter(s, ch);
+      console.log(`✍️ ${s.title} — chương ${ch.number}: ${ch.title} (${ch.words} từ) — cổng: ${ch.openingGate?.status ?? "qua"}${ch.warning ? ` — ${ch.warning}` : ""}`);
+    }
+  }
 }
 
 /** Run scheduled maintenance, and production when the current pause allows new work. */
