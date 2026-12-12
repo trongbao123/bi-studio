@@ -1,3 +1,5 @@
+const SCORE_DECIMALS = 10;
+
 /** Chip điểm gọn trên dòng video; không có điểm thì không hiện gì (không in "null"). */
 export function ScoreChip({ label, value }: { label: string; value: number | null }) {
   if (value === null) return null;
@@ -9,7 +11,7 @@ export function ScoreTile({ label, value }: { label: string; value: number | nul
   return (
     <div className="glass min-w-0 flex-1 rounded-2xl px-4 py-3">
       <p className="text-sm text-muted">{label}</p>
-      {value === null ? <p className="text-base text-muted">Chưa có</p> : <p className="tabular text-3xl font-extrabold">{Math.round(value * 10) / 10}</p>}
+      {value === null ? <p className="text-base text-muted">Chưa có</p> : <p className="tabular text-3xl font-extrabold">{Math.round(value * SCORE_DECIMALS) / SCORE_DECIMALS}</p>}
     </div>
   );
 }

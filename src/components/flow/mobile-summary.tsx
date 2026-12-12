@@ -3,6 +3,7 @@ import type { CardId, CardState } from "@/lib/flow/model";
 import { summarizeFlow, type FlowSummary, type FlowSummaryTone } from "@/lib/flow/summary";
 
 const ICON_SIZE = 22;
+const CHEVRON_SIZE = 18;
 
 const TONE_BOX: Record<FlowSummaryTone, string> = {
   ok: "border-emerald-400/35 bg-emerald-400/[.07]",
@@ -32,7 +33,7 @@ export function MobileSummary({ summary, selected, onPick }: Props) {
             <li key={issue.text}>
               <button type="button" onClick={() => onPick(issue.card)} className="flex min-h-12 w-full items-start gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/[.07] px-4 py-3 text-left text-base">
                 <span className="line-clamp-3 min-w-0 flex-1">{issue.text}</span>
-                <ChevronRight size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+                <ChevronRight size={CHEVRON_SIZE} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
               </button>
             </li>
           ))}

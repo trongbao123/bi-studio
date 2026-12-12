@@ -91,6 +91,7 @@ function IssueStrip({ issues, onPick }: { issues: Issue[]; onPick: (id: CardId) 
 }
 
 const POLL_MS = 2000;
+const BACK_ICON_SIZE = 20;
 /** Dưới lg màn flow đổi từ sơ đồ sang tóm tắt dọc (cùng mốc `lg` của Tailwind). */
 const MOBILE_QUERY = "(max-width: 1023px)";
 const noopSubscribe = () => () => {};
@@ -294,7 +295,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
       <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
           {!embedded && <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại danh sách video" data-tip="Quay lại" className="flow-hdr-btn tip !h-12 !w-12 bg-white/[.05] max-lg:!flex max-lg:!h-12 max-lg:!w-auto max-lg:flex-row max-lg:items-center max-lg:gap-2 max-lg:px-4 max-lg:text-base max-lg:font-semibold">
-            <ArrowLeft size={20} /><span className="lg:hidden">Video</span>
+            <ArrowLeft size={BACK_ICON_SIZE} /><span className="lg:hidden">Video</span>
           </WorkspaceBackLink>}
           {!embedded && (thumb ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect

@@ -13,6 +13,7 @@ import type { VideoCard } from "@/lib/studio";
 import type { YtStatsMap } from "@/lib/live/types";
 
 const REASON_ICON_SIZE = 12;
+const CLOCK_ICON_SIZE = 14;
 const THUMBNAIL_WIDTH = 160;
 const THUMBNAIL_HEIGHT = 90;
 const PERCENT_SCALE = 100;
@@ -102,7 +103,7 @@ const SCHEDULED_STATUSES: readonly VideoCard["status"][] = ["awaiting_approval",
 /** Giờ đăng hiện cho video chưa lên: chờ duyệt/chờ đăng hiện giờ hẹn hoặc "Chưa hẹn giờ". */
 function PublishLabel({ video, now }: { video: VideoCard; now: Date }) {
   if (!SCHEDULED_STATUSES.includes(video.status)) return null;
-  return <span className="inline-flex items-center gap-1 text-sm text-muted"><Clock3 size={14} aria-hidden="true" /> {describePublishAt(video.publishAt ? new Date(video.publishAt) : null, now)}</span>;
+  return <span className="inline-flex items-center gap-1 text-sm text-muted"><Clock3 size={CLOCK_ICON_SIZE} aria-hidden="true" /> {describePublishAt(video.publishAt ? new Date(video.publishAt) : null, now)}</span>;
 }
 
 type RowProps = { video: VideoCard; snapshot: YtStatsMap; active: boolean; opened: boolean; openHref: string; scores: ReviewScores | undefined; now: Date };
