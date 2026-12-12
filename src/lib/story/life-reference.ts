@@ -1,3 +1,4 @@
+import { buildLifeReferenceLesson, LIFE_REFERENCE_MIN_SAMPLE } from "./life-reference-lesson";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -7,7 +8,7 @@ import { LIFE_CLIMAX_MECHANISMS, LIFE_CONTENT_GROUPS } from "./life-direction";
 export const LIFE_REFERENCE_KEY = "life_reference_v1";
 export const LIFE_REFERENCE_LESSON_MAX = 1500;
 export const LIFE_REFERENCE_DEFAULT_COUNT = 30;
-export const LIFE_REFERENCE_MIN_SAMPLE = 10;
+export { LIFE_REFERENCE_MIN_SAMPLE } from "./life-reference-lesson";
 const MIN_STORY_MINUTES = 20;
 const MAX_STORY_MINUTES = 150;
 export const LIFE_REFERENCE_CHANNEL_LIMIT = 2;
@@ -29,7 +30,8 @@ const legacyAnalysisSchema = z.object({
   retentionDevice: z.string().max(ANALYSIS_LABEL_MAX_CHARS),
 }).refine((analysis) => [analysis.hookType, analysis.climaxMechanism, analysis.endingStyle, analysis.themeGroup, analysis.retentionDevice].join("").length <= ANALYSIS_LABEL_MAX_CHARS, "Nhãn phân tích tổng cộng không quá 300 ký tự.");
 export const lifeReferenceAnalysisSchema = z.object({
-  hookType: z.enum(["Mở giữa xung đột", "Câu nói gây sốc", "Kết quả trước nguyên nhân", "Câu hỏi cho người nghe", "Cảnh đời thường bình yên trước biến cố", "Khác"]),
+  hookType: z.enum(["Mở giữa xung đột", "Câu nói gây sốc", "Kết quả trước nguyên nhân", "Câu hỏi cho người nghe", "Cảnh đời thường bình yên trước biến cố", "Tự giới thiệu hoàn cảnh và hứa kể chuyện", "Câu thoại đối đầu", "Tóm tắt bất công sắp kể", "Khác"]).describe("Chọn theo cách mở: cảnh cuối rồi quay lại thuộc Kết quả trước nguyên nhân; lời thoại gay gắt trực tiếp giữa các nhân vật thuộc Câu thoại đối đầu."),
+  hookNote: z.string().trim().min(1).max(120).describe("Mô tả ngắn móc thực tế trong 30 giây đầu bằng lời riêng, kể cả khi chọn Khác; ghi chưa rõ nếu thiếu bằng chứng."),
   climaxMechanism: z.enum([...LIFE_CLIMAX_MECHANISMS.map(option => option.label), "Khác"] as const),
   endingStyle: z.enum(["Công lý/quả báo", "Lấy lại phẩm giá", "Hoà giải", "Kết mở", "Bi kịch", "Khác"]),
   narrativeVoice: z.enum(["Ngôi thứ nhất", "Ngôi thứ hai", "Ngôi thứ ba", "Đổi ngôi", "Khác"]),
@@ -52,9 +54,12 @@ const legacyReferenceSchema = lifeReferenceSchema.extend({
   version: z.undefined().optional(),
   videos: z.array(lifeReferenceVideoSchema.extend({ analysis: legacyAnalysisSchema })),
 });
-const storedReferenceSchema = z.union([lifeReferenceSchema, legacyReferenceSchema]);
+const storedAnalysisSchema = lifeReferenceAnalysisSchema.partial({ hookNote: true });
+const storedReferenceSchema = z.union([lifeReferenceSchema.extend({
+  videos: z.array(lifeReferenceVideoSchema.extend({ analysis: storedAnalysisSchema })).min(LIFE_REFERENCE_MIN_SAMPLE),
+}), legacyReferenceSchema]);
 export type LifeReference = z.infer<typeof storedReferenceSchema>;
-export type LifeReferenceAnalysis = z.infer<typeof lifeReferenceAnalysisSchema>;
+export type LifeReferenceAnalysis = z.infer<typeof storedAnalysisSchema>;
 export type LifeReferenceVideo = z.infer<typeof lifeReferenceVideoSchema>;
 type ReferenceSource = Omit<LifeReferenceVideo, "analysis"> & { language?: string };
 export type LifeReferenceCandidate = ReferenceSource & { language: string };
@@ -145,7 +150,10 @@ export async function getLifeReference(): Promise<LifeReference | null> {
   try {
     const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, LIFE_REFERENCE_KEY));
     const parsed = storedReferenceSchema.safeParse(row?.value);
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success) return null;
+    const reference = parsed.data;
+    if (reference.version !== 2) return reference;
+    return { ...reference, lesson: buildLifeReferenceLesson(reference.videos.map(video => video.analysis)) };
   } catch {
     return null;
   }

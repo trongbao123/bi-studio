@@ -1,4 +1,4 @@
-import { LIFE_REFERENCE_MIN_SAMPLE, type LifeReferenceAnalysis } from "./life-reference";
+import type { LifeReferenceAnalysis } from "./life-reference";
 
 const CATEGORY_LABELS = {
   hookType: "Móc 30 giây",
@@ -7,6 +7,7 @@ const CATEGORY_LABELS = {
   narrativeVoice: "Ngôi kể",
   themeGroup: "Nhóm đề tài",
 } as const;
+export const LIFE_REFERENCE_MIN_SAMPLE = 10;
 const MIN_RULE_SHARE = 0.3;
 
 /** Count each accepted video once per category, including infrequent labels for Studio. */
@@ -34,7 +35,13 @@ export function buildLifeReferenceLesson(analyses: readonly LifeReferenceAnalysi
   const n = analyses.length;
   if (n < LIFE_REFERENCE_MIN_SAMPLE) return "";
   const conflicts = analyses.flatMap(a => a.mainConflictMinute ?? []);
-  const rules = referenceFrequencies(analyses).filter(row => row.count / n >= MIN_RULE_SHARE);
+  const frequencies = referenceFrequencies(analyses);
+  const rules = Object.values(CATEGORY_LABELS).flatMap(category => {
+    const rows = frequencies.filter(row => row.category === category);
+    const uncertain = rows.find(row => /^(khác|uncertain)$/iu.test(row.label));
+    if (uncertain && uncertain.count === rows[0].count) return [];
+    return rows.filter(row => row !== uncertain && row.count / n >= MIN_RULE_SHARE);
+  });
   return [
     `Mẫu n=${n} truyện audio một người kể.`,
     ...rules.map(row => `${row.category}: ${row.label} ${row.count}/${n}.`),

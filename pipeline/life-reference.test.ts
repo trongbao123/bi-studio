@@ -50,7 +50,7 @@ import { getLifeReference } from "@/lib/story/life-reference";
 import { collectLifeReferences } from "./life-reference";
 
 const candidate = { id: "abcdefghijk", title: "Chuyện gia đình", channel: "Ngoài", channel_id: "other", duration: 3600, view_count: 1000 };
-const analysis = { hookType: "Mở giữa xung đột", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "phản kháng trực diện", endingStyle: "Hoà giải", themeGroup: "Gia đình", narrativeVoice: "Ngôi thứ nhất" };
+const analysis = { hookNote: "Người kể bắt gặp một cuộc cãi vã.", hookType: "Mở giữa xung đột", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "phản kháng trực diện", endingStyle: "Hoà giải", themeGroup: "Gia đình", narrativeVoice: "Ngôi thứ nhất" };
 const tenSources = Array.from({ length: 10 }, (_, index) => ({
   ...candidate, id: `reference0${index}`, channel_id: `channel${index}`,
 }));
@@ -112,6 +112,18 @@ describe("lifereference", () => {
     expect(mocks.rows.has(rawKey)).toBe(false);
     expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), version: 2, videos: expect.arrayContaining([expect.objectContaining({ id: "reference00" })]) });
     expect(JSON.stringify(mocks.rows.get(derivedKey))).not.toContain(sentence);
+  });
+  it("dựng lại bản học từ nhãn đã lưu trước khi có hookNote", async () => {
+    const { hookNote, ...oldAnalysis } = analysis;
+    const videos = tenSources.map(source => ({
+      id: source.id, channelId: source.channel_id, channel: source.channel, title: source.title,
+      views: source.view_count, durationSeconds: source.duration, analysis: { ...oldAnalysis, hookType: "Khác" },
+    }));
+    mocks.rows.set(derivedKey, { version: 2, scannedAt: new Date().toISOString(), lesson: "Móc 30 giây: Khác 10/10.", videos });
+    const reference = await getLifeReference();
+    expect(reference?.lesson).toContain("Ngôi thứ nhất 10/10");
+    expect(reference?.lesson).not.toContain("Khác");
+    expect(reference?.videos[0].analysis).not.toHaveProperty("hookNote", hookNote);
   });
   it("keeps a readable legacy lesson when one film leaves nine confirmed stories", async () => {
     const legacy = { scannedAt: new Date().toISOString(), lesson: "Bản học trước", videos: [{
