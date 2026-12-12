@@ -1,383 +1,273 @@
-import { desc, eq } from "drizzle-orm";
-import { LiveRefresh } from "@/components/live-refresh";
-import { ArrowRight, CheckCircle2, Clapperboard, Gauge, Plus, TrendingDown, TrendingUp } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleAlert, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BrandIcon, brandOfModel } from "@/components/brand-icons";
-import { CountUp } from "@/components/count-up";
-import { PageHeader } from "@/components/page-header";
-import { PipelineLane } from "@/components/pipeline-lane";
+import { LiveRefresh } from "@/components/live-refresh";
 import { Bone } from "@/components/skeletons";
-import { SeriesCover, videoTitle, VideoTile } from "@/components/studio-cards";
-import { db } from "@/db";
-import { aiUsage } from "@/db/schema";
-import { quotaDay } from "@/lib/ai/usage";
-import { readStatsSnapshot } from "@/lib/youtube-stats";
-import { cachedSeriesCards } from "@/lib/cached";
-import { channelOptions, viewChannel } from "@/lib/channel-filter";
-import { readMonetizationSnapshot, type ChannelMonetization } from "@/lib/monetization-snapshot";
-import { counters, todo, videoCards } from "@/lib/studio";
-import { pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
+import { videoTitle } from "@/components/studio-cards";
 import { shortReason } from "@/app/videos/video-error";
+import { assetUrl } from "@/lib/asset-url";
+import { channelOptions, viewChannel } from "@/lib/channel-filter";
+import { describePublishAt, scheduleStrip, SCHEDULE_DAYS, type ScheduleDay } from "@/lib/home-schedule";
+import { reviewScores, scheduledPublishAts } from "@/lib/home-queries";
+import { readMonetizationSnapshot } from "@/lib/monetization-snapshot";
+import { counters, todo, videoCards, type VideoCard } from "@/lib/studio";
 import { videoHubHref } from "@/lib/video-review";
+import { readStatsSnapshot } from "@/lib/youtube-stats";
+
+/** Số video chờ duyệt hiện thẳng trên màn hình đầu. */
+const REVIEW_SHOWN = 3;
+const MS_PER_HOUR = 3_600_000;
+const THUMB_WIDTH = 640;
+const THUMB_HEIGHT = 360;
+const ICON_SIZE = 20;
+const CHEVRON_SIZE = 18;
+const STATUS_ICON_SIZE = 24;
+const HOURS_PER_DAY = 24;
+const MONETIZED_CHANNELS = ["lich-su", "chuyen-doi"];
+const TOUCH_TARGET = "min-h-12";
 
 export default function HomePage() {
   return (
-    <div className="space-y-8">
-      <Suspense fallback={<HeroSkeleton />}>
-        <Hero />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <Todo />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <Highlights />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <Monetization />
-      </Suspense>
-
-      <section className="space-y-3">
-        <SectionTitle title="Truyện của kênh" href="/series" action="Xem tất cả" />
-        <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
-          <Covers />
+    <div className="mx-auto w-full max-w-5xl space-y-6 sm:space-y-8">
+      <header className="space-y-1">
+        <h1 className="display text-4xl sm:text-5xl">Hôm nay</h1>
+        <Suspense fallback={<p className="h-6" />}>
+          <TodayDate />
         </Suspense>
-      </section>
-
-      <section className="space-y-3">
-        <SectionTitle title="Video gần đây" href="/videos" action="Xem tất cả video" />
-        <Suspense fallback={<p className="text-muted">Đang tải…</p>}>
-          <RecentVideos />
-        </Suspense>
-      </section>
-
-      <Suspense fallback={null}>
-        <UsageToday />
+      </header>
+      <Suspense fallback={<Bone className="h-72 w-full rounded-2xl" />}>
+        <ReviewSection />
       </Suspense>
+      <Suspense fallback={<Bone className="h-24 w-full rounded-2xl" />}>
+        <LineSection />
+      </Suspense>
+      <Suspense fallback={<Bone className="h-40 w-full rounded-2xl" />}>
+        <ChannelSection />
+      </Suspense>
+      <Suspense fallback={<Bone className="h-36 w-full rounded-2xl" />}>
+        <ScheduleSection />
+      </Suspense>
+      <MoreLinks />
     </div>
   );
 }
 
-function SectionTitle({ title, href, action }: { title: string; href: string; action: string }) {
-  return (
-    <div className="flex items-end justify-between gap-4">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <Link href={href} className="flex items-center gap-1 text-sm text-muted transition-colors hover:text-foreground">
-        {action} <ArrowRight size={14} />
-      </Link>
-    </div>
-  );
-}
-
-function HeroSkeleton() {
-  return (
-    <div className="space-y-6" aria-busy>
-      <Bone className="h-16 w-80 max-w-full" />
-      <Bone className="h-36 w-full rounded-3xl" />
-    </div>
-  );
-}
-
-/** Đầu trang: chữ lớn + số liệu chính (đếm lên) + đường ống 5 trạm. Một truy vấn đếm duy nhất. */
-async function Hero() {
+async function TodayDate() {
   await connection();
-  const c = await counters(await viewChannel());
-  const items = [
-    { n: c.drafts, label: "chương chờ duyệt", tone: "text-gold", href: "/series" },
-    { n: c.review, label: "video chờ duyệt", tone: "text-gold", href: "/videos?loc=review" },
-    { n: c.rendering, label: "video đang làm", tone: "text-accent-2", href: "/videos?loc=running" },
-    { n: c.ready, label: "chờ đăng", tone: "text-foreground", href: "/videos?loc=ready" },
-    { n: c.scheduled, label: "đã lên lịch", tone: "text-jade", href: "/videos?loc=published" },
-    { n: c.published, label: "đã đăng", tone: "text-foreground", href: "/videos?loc=published" },
-  ];
+  return <p className="text-base text-muted">{new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric", timeZone: "Asia/Ho_Chi_Minh" })}</p>;
+}
+
+function SectionHeading({ title, aside }: { title: string; aside?: React.ReactNode }) {
   return (
-    <div className="space-y-5">
-      <PageHeader
-        compact
-        title="Tổng quan"
-        description={c.rendering > 0 ? `${c.rendering} video đang được dựng — xử lý việc cần làm bên dưới.` : "Viết ý tưởng, duyệt chương, video tự dựng và đăng."}
-        actions={<>
-          <Link href="/series/new" className="btn-primary flex items-center gap-2 !px-4 !py-2 !text-sm">
-            <Plus size={16} strokeWidth={2.4} /> Truyện mới
-          </Link>
-          <Link href="/videos" className="btn-secondary flex items-center gap-2 !px-4 !py-2 !text-sm">
-            <Clapperboard size={16} /> Xem video
-          </Link>
-        </>}
-      />
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {items.map((it, idx) => (
-          <li key={it.label} className="reveal" style={{ "--i": idx + 1 } as React.CSSProperties}>
-            <Link href={it.href} className="lift glass block rounded-xl p-3">
-              <b className={`display block text-3xl sm:text-4xl ${it.tone === "text-foreground" ? "" : ""}`}>
-                <CountUp value={it.n} className={it.tone === "text-foreground" ? "" : it.tone} />
-              </b>
-              <span className="mt-1 block text-sm text-muted">{it.label}</span>
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="text-xl font-bold">{title}</h2>
+      {aside}
+    </div>
+  );
+}
+
+/** Thumbnail video: ảnh YouTube nếu có, không thì ảnh app dựng; chưa có ảnh thì khung trống cùng tỉ lệ. */
+function Thumb({ video, className }: { video: VideoCard; className: string }) {
+  const src = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : null);
+  return (
+    <div className={`relative aspect-video overflow-hidden rounded-xl bg-surface-3 ${className}`}>
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube (i.ytimg.com) hoặc GitHub Release qua redirect
+        <img src={src} alt="" width={THUMB_WIDTH} height={THUMB_HEIGHT} decoding="async" className="size-full object-cover" />
+      )}
+    </div>
+  );
+}
+
+function ScoreChip({ label, value }: { label: string; value: number | null }) {
+  if (value === null) return null;
+  return <span className="chip chip-idle !text-sm">{label} <b className="tabular">{Math.round(value)}</b></span>;
+}
+
+async function ReviewSection() {
+  await connection();
+  const channel = await viewChannel();
+  const [counts, cards] = await Promise.all([counters(channel), videoCards({ statuses: ["awaiting_approval", "held"], limit: REVIEW_SHOWN, channel })]);
+  const scores = await reviewScores(cards.map((card) => card.id));
+  const now = new Date();
+  if (!cards.length)
+    return (
+      <section aria-label="Cần bạn duyệt" className="glass flex items-center gap-3 rounded-2xl p-4">
+        <CheckCircle2 size={STATUS_ICON_SIZE} className="shrink-0 text-ok" aria-hidden="true" />
+        <p className="text-base font-medium">Không có video chờ duyệt ✓</p>
+      </section>
+    );
+  const hidden = counts.review - cards.length;
+  return (
+    <section aria-label="Cần bạn duyệt" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.05] p-3 sm:p-5">
+      <SectionHeading title="Cần bạn duyệt" aside={<span className="chip chip-warn !text-sm">{counts.review} video</span>} />
+      <ul className="grid gap-3 lg:grid-cols-3">
+        {cards.map((card) => {
+          const score = scores.get(card.id);
+          return (
+            <li key={card.id} className="glass grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-3 rounded-xl p-3 lg:grid-cols-1">
+              <Thumb video={card} className="w-full" />
+              <div className="min-w-0 space-y-1.5">
+                <p className="line-clamp-2 text-base font-semibold leading-snug">{videoTitle(card)}</p>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-sm text-muted">{describePublishAt(card.publishAt ? new Date(card.publishAt) : null, now)}</span>
+                  <ScoreChip label="QC" value={score?.qc ?? null} />
+                  <ScoreChip label="Kịch bản" value={score?.doctor ?? null} />
+                </div>
+              </div>
+              <Link href={videoHubHref(card.status, card.id)} className={`btn-primary col-span-2 flex items-center justify-center !text-base ${TOUCH_TARGET} lg:col-span-1`}>
+                Xem &amp; duyệt
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {hidden > 0 && (
+        <Link href="/videos?loc=review" className={`flex items-center justify-between gap-2 px-1 text-base font-medium text-gold ${TOUCH_TARGET}`}>
+          Còn {hidden} video nữa chờ duyệt <ChevronRight size={CHEVRON_SIZE} aria-hidden="true" />
+        </Link>
+      )}
+    </section>
+  );
+}
+
+async function LineSection() {
+  await connection();
+  const channel = await viewChannel();
+  const [counts, running, pending] = await Promise.all([counters(channel), videoCards({ statuses: ["rendering"], limit: 1, channel }), todo(channel)]);
+  const current = running[0] ?? null;
+  const failure = pending.broken[0] ?? null;
+  return (
+    <section aria-label="Dây chuyền" className="glass space-y-1 rounded-2xl p-2">
+      <h2 className="px-3 pt-2 text-xl font-bold">Dây chuyền</h2>
+      <Link href="/videos?loc=running" className={`flex items-center gap-3 rounded-xl px-3 py-2 ${TOUCH_TARGET} hover:bg-white/[.04]`}>
+        {counts.rendering > 0 ? <Loader2 size={ICON_SIZE} className="shrink-0 animate-spin text-accent-2" aria-hidden="true" /> : <CheckCircle2 size={ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />}
+        <span className="min-w-0 flex-1 text-base">
+          {counts.rendering > 0 ? (
+            <>Đang dựng {current ? `chương ${current.chapterNo}` : `${counts.rendering} video`}{current?.live ? ` — ${current.live}` : ""}{counts.rendering > 1 ? ` (+${counts.rendering - 1} video nữa)` : ""}</>
+          ) : (
+            <span className="text-muted">Không có video nào đang dựng</span>
+          )}
+        </span>
+        <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
+      </Link>
+      {failure && (
+        <Link href={videoHubHref(failure.status, failure.id)} className={`flex items-center gap-3 rounded-xl bg-rose-500/10 px-3 py-2 ${TOUCH_TARGET}`}>
+          <CircleAlert size={ICON_SIZE} className="shrink-0 text-bad" aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-base">
+            <span className="font-medium text-rose-200">{failure.status === "failed" ? "Lỗi dựng" : "Lỗi đăng"}</span> chương {failure.chapterNo} — {shortReason((failure.status === "failed" ? failure.error : failure.uploadError) ?? "")}
+          </span>
+          <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
+        </Link>
+      )}
+    </section>
+  );
+}
+
+function sinceLabel(from: Date, now: Date): string {
+  const hours = Math.max(1, Math.round((now.getTime() - from.getTime()) / MS_PER_HOUR));
+  return hours < HOURS_PER_DAY ? `sau ${hours} giờ` : `sau ${Math.round(hours / HOURS_PER_DAY)} ngày`;
+}
+
+async function ChannelSection() {
+  await connection();
+  const channel = await viewChannel();
+  const [options, snapshot, stats, latest] = await Promise.all([
+    channelOptions(MONETIZED_CHANNELS),
+    readMonetizationSnapshot(),
+    readStatsSnapshot(),
+    videoCards({ statuses: ["published"], kind: "episode", limit: 1, channel }),
+  ]);
+  const shown = channel ? options.filter((option) => option.key === channel) : options;
+  const video = latest[0] ?? null;
+  const views = video?.youtubeVideoId ? stats.videos[video.youtubeVideoId]?.views : undefined;
+  const now = new Date();
+  return (
+    <section aria-label="Kênh" className="glass space-y-4 rounded-2xl p-4">
+      <LiveRefresh initial={stats.metaAt} />
+      <SectionHeading title={channel ? (shown[0]?.name ?? "Kênh") : "Tất cả kênh"} aside={<Link href="/studio/analytics" className={`flex items-center text-base text-accent-2 ${TOUCH_TARGET}`}>Phân tích</Link>} />
+      {video && views !== undefined ? (
+        <Link href={`/videos/${video.id}`} className="block space-y-0.5">
+          <p className="text-sm text-muted">Video mới nhất {video.publishAt ? sinceLabel(new Date(video.publishAt), now) : ""}</p>
+          <p className="tabular text-4xl font-extrabold">{views.toLocaleString("vi-VN")} <span className="text-base font-medium text-muted">lượt xem</span></p>
+          <p className="truncate text-base text-muted">{videoTitle(video)}</p>
+        </Link>
+      ) : (
+        <p className="text-base text-muted">Chưa có số liệu lượt xem của video mới nhất.</p>
+      )}
+      <ul className="space-y-3">
+        {shown.map((option) => {
+          const monetization = snapshot.channels[option.key];
+          const progress = monetization?.progress;
+          return (
+            <li key={option.key} className="space-y-1.5">
+              <div className="flex items-baseline justify-between gap-3 text-base">
+                <span className="font-medium">{shown.length > 1 ? option.name : "Giờ xem kiếm tiền"}</span>
+                <span className="tabular text-muted">{progress ? `${Math.round(progress.hours).toLocaleString("vi-VN")} / ${progress.goalHours.toLocaleString("vi-VN")} giờ` : (monetization?.error ?? "Chưa có số liệu")}</span>
+              </div>
+              {progress && (
+                <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-white/10">
+                  <div className={`h-full rounded-full ${progress.reached ? "bg-jade" : "bg-gradient-to-r from-accent to-accent-2"}`} style={{ width: `${progress.percent}%` }} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Một câu tóm tắt ngày trống trong dải lịch. */
+function gapSummary(gaps: ScheduleDay[], totalDays: number): string {
+  if (gaps.length === totalDays) return `Chưa có video nào hẹn đăng trong ${totalDays} ngày tới.`;
+  if (!gaps.length) return `Đủ video cho cả ${totalDays} ngày.`;
+  return `Thiếu video ngày ${gaps.map((day) => `${day.dayOfMonth}/${Number(day.dayKey.slice(5, 7))}`).join(", ")}.`;
+}
+
+async function ScheduleSection() {
+  await connection();
+  const now = new Date();
+  const strip = scheduleStrip(await scheduledPublishAts(await viewChannel(), now), now);
+  const gaps = strip.filter((day) => day.empty);
+  return (
+    <section aria-label={`Lịch đăng ${SCHEDULE_DAYS} ngày tới`} className="glass space-y-3 rounded-2xl p-4">
+      <SectionHeading title={`Lịch đăng ${SCHEDULE_DAYS} ngày tới`} />
+      <ol className="grid grid-cols-7 gap-1.5">
+        {strip.map((day) => (
+          <li key={day.dayKey} className={`flex min-h-16 flex-col items-center justify-center rounded-xl border px-0.5 py-1.5 text-center ${day.empty ? "border-rose-400/50 bg-rose-500/15 text-rose-200" : "border-jade/40 bg-jade/10"} ${day.isToday ? "ring-2 ring-white/40" : ""}`}>
+            <span className="text-xs text-muted">{day.weekday}</span>
+            <span className="text-lg font-bold leading-tight">{day.dayOfMonth}</span>
+            <span className="text-xs font-semibold">{day.empty ? "Trống" : `${day.count} video`}</span>
+          </li>
+        ))}
+      </ol>
+      <p className={`text-base ${gaps.length ? "text-rose-200" : "text-muted"}`}>{gapSummary(gaps, strip.length)}</p>
+    </section>
+  );
+}
+
+const MORE_LINKS = [
+  { href: "/series", label: "Truyện của kênh" },
+  { href: "/videos", label: "Tất cả video" },
+  { href: "/series", label: "Chương chờ duyệt" },
+  { href: "/usage", label: "AI đã dùng hôm nay" },
+];
+
+function MoreLinks() {
+  return (
+    <nav aria-label="Xem thêm" className="space-y-2">
+      <h2 className="text-xl font-bold">Xem thêm</h2>
+      <ul className="grid grid-cols-2 gap-2">
+        {MORE_LINKS.map((link) => (
+          <li key={link.href}>
+            <Link href={link.href} className={`glass flex h-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-base leading-snug ${TOUCH_TARGET} hover:bg-white/[.04]`}>
+              {link.label} <ChevronRight size={CHEVRON_SIZE} className="text-muted" aria-hidden="true" />
             </Link>
           </li>
         ))}
       </ul>
-      <PipelineLane counts={c} />
-    </div>
-  );
-}
-
-/** Việc cần người dùng: mỗi việc là một thẻ với MỘT nút chính. Không có việc thì báo "ổn" + gợi ý bước tiếp. */
-async function Todo() {
-  await connection();
-  const { drafts, review, broken } = await todo(await viewChannel());
-  const total = drafts.length + review.length + broken.length;
-  if (!total)
-    return (
-      <section className="glass reveal flex flex-wrap items-center justify-between gap-4 rounded-xl p-4" aria-label="Việc cần làm">
-        <div className="flex items-center gap-4">
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-400/15 text-emerald-300">
-            <CheckCircle2 size={24} />
-          </span>
-          <div>
-            <h2 className="text-lg font-bold">Không có việc nào cần bạn xử lý</h2>
-            <p className="text-sm text-muted">Mọi chương đã duyệt, không video nào chờ duyệt hay lỗi.</p>
-          </div>
-        </div>
-        <Link href="/series" className="btn-secondary">
-          Viết chương tiếp theo
-        </Link>
-      </section>
-    );
-  return (
-    <section className="space-y-2" aria-label="Việc cần làm">
-      <div className="flex items-center gap-3">
-        <h2 className="text-base font-semibold">Việc cần làm</h2>
-        <span className="chip chip-warn">{total}</span>
-        <span className="ml-auto flex gap-4 text-xs text-gold">
-          {review.length > 0 && <Link href="/videos?loc=review" className="py-2 hover:underline">Video chờ duyệt →</Link>}
-          {broken.length > 0 && <Link href="/videos?loc=failed" className="py-2 hover:underline">Tất cả video lỗi →</Link>}
-        </span>
-      </div>
-      <ul className="divide-y divide-border rounded-xl border border-white/10 bg-black/25">
-        {drafts.map((d) => (
-          <TodoRow key={`d${d.id}`} tone="warn" label="Chờ duyệt" title={d.title} meta={`${d.seriesTitle} · chương ${d.number}`} hint="Chương mới viết xong" href={`/chapters/${d.id}`} cta="Duyệt chương" />
-        ))}
-        {review.map((r) => (
-          <TodoRow key={`r${r.id}`} tone="warn" label="Chờ duyệt" title={r.chapterTitle} meta={`${r.seriesTitle} · chương ${r.chapterNo} · #${r.id}`} hint={reviewVideoHint(r)} href={videoHubHref(r.status, r.id)} cta="Xem & duyệt" />
-        ))}
-        {broken.map((b) => (
-          <TodoRow key={`b${b.id}`} tone="bad" label={b.status === "failed" ? "Lỗi dựng" : "Lỗi đăng"} title={b.chapterTitle} meta={`${b.seriesTitle} · chương ${b.chapterNo} · #${b.id}`} hint={brokenVideoHint(b)} href={videoHubHref(b.status, b.id)} cta="Xem lỗi" />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Cỡ mũi tên trên nút của dòng việc. */
-const TODO_ARROW_SIZE = 13;
-const TODO_TONE = { warn: "bg-amber-500/15 text-amber-300", bad: "bg-red-500/15 text-red-300" } as const;
-
-/** Một việc = một dòng: nhãn trạng thái · tên · lý do ngắn · một nút. */
-function TodoRow({ tone, label, title, meta, hint, href, cta }: { tone: keyof typeof TODO_TONE; label: string; title: string; meta: string; hint: string; href: string; cta: string }) {
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-      <span className={`w-24 shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-center text-xs font-medium ${TODO_TONE[tone]}`}>{label}</span>
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="truncate font-medium" title={title}>{title}</p>
-        <p className="truncate text-xs text-muted" title={`${meta} — ${hint}`}>{meta} · <span className={tone === "bad" ? "text-red-300/90" : ""}>{hint}</span></p>
-      </div>
-      <Link href={href} className="btn-secondary inline-flex shrink-0 items-center gap-1 !px-2.5 !py-1 text-xs max-lg:!min-h-11">{cta} <ArrowRight size={TODO_ARROW_SIZE} aria-hidden="true" /></Link>
-    </li>
-  );
-}
-
-/** Lý do ngắn vì sao video đang chờ chủ kênh — video `failed` mang lỗi "QC: approval" đọc nhãn phân loại, không in lỗi thô. */
-function reviewVideoHint(video: { status: string; error: string | null }): string {
-  if (video.status === "failed" && video.error) return shortReason(video.error);
-  return video.status === "held" ? "QC giữ lại — xem lý do rồi quyết định" : "Xem bản xuất rồi duyệt đăng";
-}
-
-/** Nhãn phân loại tiếng Việt (bộ dùng chung với tab Kẹt/Lỗi của `/videos`) — không in nguyên chuỗi lỗi kỹ thuật gốc. */
-function brokenVideoHint(video: { status: string; error: string | null; uploadError: string | null }): string {
-  const raw = video.status === "failed" ? video.error : video.uploadError;
-  return raw ? shortReason(raw) : "Mở video để xem chi tiết.";
-}
-
-
-const HIGHLIGHTS_SAMPLE_SIZE = 30;
-/** Cỡ icon tiêu đề mục (Video đáng chú ý / Tiến độ kiếm tiền). */
-const SECTION_ICON_SIZE = 20;
-
-/**
- * Video đang kéo kênh lên (nhiều view nhất) và video yếu nhất trong các tập đã đăng gần đây —
- * trả lời thẳng "video nào kéo/giết kênh" mà không gọi thêm API ngoài (chỉ dùng số liệu đã đồng bộ sẵn).
- * Quy tắc chọn (loại Short, "yếu nhất" bỏ qua video mới đăng) dùng CHUNG với `/studio/analytics` —
- * xem `src/lib/video-highlights.ts`.
- */
-async function Highlights() {
-  await connection();
-  const [list, stats] = await Promise.all([
-    videoCards({ statuses: ["published"], limit: HIGHLIGHTS_SAMPLE_SIZE, channel: await viewChannel() }),
-    readStatsSnapshot(),
-  ]);
-  const now = new Date().getTime();
-  const measured = list.flatMap((v) => {
-    if (!v.youtubeVideoId) return [];
-    const views = stats.videos[v.youtubeVideoId]?.views;
-    return views != null ? [{ v, views, isShort: Boolean(v.shortClip), publishAt: v.publishAt }] : [];
-  });
-  if (measured.length < 2) return null;
-  const best = pickBestVideo(measured);
-  const worst = pickWorstVideo(measured, now);
-  if (!best || !worst || best.v.id === worst.v.id) return null;
-  return (
-    <section className="space-y-4" aria-label="Video đáng chú ý">
-      <h2 className="text-base font-semibold">Video đáng chú ý</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <HighlightCard tone="up" label="Kéo kênh lên nhiều nhất" title={videoTitle(best.v)} views={best.views} href={`/videos/${best.v.id}`} />
-        <HighlightCard tone="down" label="Yếu nhất — nên xem lại" title={videoTitle(worst.v)} views={worst.views} href={`/videos/${worst.v.id}`} />
-      </div>
-      <p className="text-xs text-muted">So video dài trong {measured.length} tập đã đăng gần nhất có số liệu (bỏ qua video mới đăng dưới 3 ngày). Muốn biết vì sao (CTR, giữ chân) → mở <Link href="/studio/analytics" className="text-accent-2 hover:underline">Phân tích</Link>.</p>
-    </section>
-  );
-}
-
-function HighlightCard({ tone, label, title, views, href }: { tone: "up" | "down"; label: string; title: string; views: number; href: string }) {
-  const Icon = tone === "up" ? TrendingUp : TrendingDown;
-  const edge = tone === "up" ? "border-jade/30 hover:border-jade/55" : "border-rose-400/30 hover:border-rose-400/55";
-  const badge = tone === "up" ? "bg-jade/15 text-jade" : "bg-rose-500/20 text-rose-300";
-  return (
-    <Link href={href} className={`lift glass flex items-center gap-4 rounded-xl p-4 ${edge}`}>
-      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${badge}`}><Icon size={SECTION_ICON_SIZE} aria-hidden="true" /></span>
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-muted">{label}</p>
-        <h3 className="truncate text-sm font-semibold leading-snug">{title}</h3>
-        <p className={`tabular mt-0.5 text-lg font-bold ${tone === "up" ? "text-jade" : "text-rose-300"}`}>{views.toLocaleString("vi-VN")} lượt xem</p>
-      </div>
-    </Link>
-  );
-}
-
-/**
- * Tiến độ giờ xem 12 tháng tới mốc kiếm tiền của từng kênh — ĐỌC SNAPSHOT đã tính sẵn trong cron
- * `/api/cron/daily` (xem `monetization-snapshot.ts`), không gọi Analytics lúc mở trang: "use cache" mặc
- * định là in-memory, trên Vercel serverless KHÔNG giữ qua request nên không phù hợp cho dữ liệu cần sống
- * nhiều giờ. Thiếu quyền/lỗi → hiện trạng thái tiếng Việt gọn + link kết nối lại.
- */
-async function Monetization() {
-  await connection();
-  const [channels, snapshot] = await Promise.all([channelOptions(["lich-su", "chuyen-doi"]), readMonetizationSnapshot()]);
-  if (!channels.length) return null;
-  return (
-    <section id="monetization" className="scroll-mt-24 space-y-4" aria-label="Tiến độ kiếm tiền">
-      <h2 className="flex items-center gap-2 text-base font-semibold"><Gauge size={SECTION_ICON_SIZE} aria-hidden="true" className="text-gold" /> Tiến độ kiếm tiền</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {channels.map(({ key, name }) => <MonetizationCard key={key} channel={key} name={name} result={snapshot.channels[key]} />)}
-      </div>
-      {snapshot.at && <p className="text-xs text-muted">Cập nhật lúc {new Date(snapshot.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (đồng bộ 1 lần/ngày).</p>}
-    </section>
-  );
-}
-
-function MonetizationCard({ channel, name, result }: { channel: string; name: string; result: ChannelMonetization | undefined }) {
-  if (!result?.progress) {
-    return (
-      <div className="glass space-y-2 rounded-xl p-4">
-        <p className="text-sm font-semibold">{name}</p>
-        <p className="text-sm text-muted">{result?.error ?? "Chưa có số liệu — chờ lượt đồng bộ đầu tiên."}</p>
-        {result?.reconnect && <a href={`/api/youtube/connect?channel=${encodeURIComponent(channel)}`} className="text-sm text-accent-2 hover:underline">Kết nối lại YouTube</a>}
-      </div>
-    );
-  }
-  const { hours, goalHours, percent, reached } = result.progress;
-  return (
-    <div className="glass space-y-3 rounded-xl p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-sm font-semibold">{name}</p>
-        <p className="tabular text-xs text-muted">{Math.round(hours).toLocaleString("vi-VN")} / {goalHours.toLocaleString("vi-VN")} giờ</p>
-      </div>
-      <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-white/10">
-        <div className={`h-full rounded-full ${reached ? "bg-jade" : "bg-gradient-to-r from-accent to-accent-2"}`} style={{ width: `${percent}%` }} />
-      </div>
-      <p className="text-xs text-muted">
-        {reached ? "Đã đạt mốc giờ xem 12 tháng." : `Còn ${Math.max(0, Math.round(goalHours - hours)).toLocaleString("vi-VN")} giờ nữa tới mốc hiện tại (4.000 giờ — YouTube có thể nâng lên 8.000 giờ).`}
-      </p>
-    </div>
-  );
-}
-
-async function Covers() {
-  const list = await cachedSeriesCards(await viewChannel());
-  if (!list.length)
-    return (
-      <div className="glass rounded-2xl !border-dashed p-10 text-center">
-        <p className="mb-4 text-muted">Chưa có truyện nào. Viết một ý tưởng, AI dựng story bible cho bạn.</p>
-        <Link href="/series/new" className="btn-primary">
-          Tạo truyện đầu tiên
-        </Link>
-      </div>
-    );
-  return (
-    <ul className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-      {list.map((s, i) => (
-        <li key={s.id}>
-          <SeriesCover s={s} index={i} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-async function RecentVideos() {
-  await connection();
-  const [list, stats] = await Promise.all([videoCards({ limit: 8, channel: await viewChannel() }), readStatsSnapshot()]);
-  if (!list.length) return <p className="text-sm text-muted">Chưa có video. Duyệt một chương là video tự render.</p>;
-  return (
-    <>
-      <LiveRefresh initial={stats.metaAt} />
-      <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-        {list.map((v, i) => (
-          <li key={v.id}>
-            <VideoTile v={v} snapshot={stats.videos} index={i} />
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-/** Lượt gọi AI trong ngày quota (reset ~14–15h giờ Việt Nam). */
-async function UsageToday() {
-  await connection();
-  const rows = (await db().select().from(aiUsage).where(eq(aiUsage.day, quotaDay())).orderBy(desc(aiUsage.calls))).filter((r) => !r.model.startsWith("_"));
-  return (
-    <section className="glass reveal space-y-4 rounded-xl p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold">AI đã dùng hôm nay</h2>
-        <Link href="/usage" className="text-sm text-muted hover:text-foreground">
-          Xem hạn mức
-        </Link>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted">Chưa gọi AI lần nào trong ngày. Quota Gemini free reset khoảng 14–15h.</p>
-      ) : (
-        <ul className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 xl:grid-cols-3">
-          {rows.map((r) => {
-            const brand = brandOfModel(r.model);
-            return (
-              <li key={r.model} className="flex items-center justify-between gap-4 border-b border-border/60 py-2">
-                <span className="flex min-w-0 items-center gap-2.5">
-                  {brand ? <BrandIcon id={brand} size={16} /> : <span className="h-4 w-4" />}
-                  <span className="truncate">{r.model}</span>
-                </span>
-                <span className={`tabular ${r.limited ? "text-danger" : "text-muted"}`}>
-                  {r.calls} lượt{r.limited ? ", hết quota" : ""}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    </nav>
   );
 }
