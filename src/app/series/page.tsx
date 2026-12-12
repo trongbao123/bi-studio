@@ -9,6 +9,8 @@ import { groupSeriesByChannel } from "@/lib/series-groups";
 
 const ICON_SIZE = 20;
 const EMPTY_ICON_SIZE = 24;
+/** Kênh có tối đa chừng này bộ thì chia sẻ một hàng với kênh kế bên, kênh nhiều bộ chiếm cả hàng. */
+const SHARED_ROW_MAX_ITEMS = 2;
 
 export default function SeriesListPage() {
   return (
@@ -40,9 +42,9 @@ async function SeriesList() {
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="grid items-start gap-x-6 gap-y-6 xl:grid-cols-2">
       {groupSeriesByChannel(series).map((group) => (
-        <section key={group.channel} aria-label={channelName(group.channel)} className="space-y-3">
+        <section key={group.channel} aria-label={channelName(group.channel)} className={`space-y-3 ${group.items.length > SHARED_ROW_MAX_ITEMS ? "col-span-full" : ""}`}>
           <h2 className="flex items-baseline gap-2 text-xl font-bold">
             {channelName(group.channel)}
             <span className="text-base font-normal text-muted">{group.items.length} bộ</span>
