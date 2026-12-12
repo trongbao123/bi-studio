@@ -117,6 +117,9 @@ export function lifeDoctorScore(breakdown: LifeDoctorBreakdown, disqualifiers: r
   return disqualifiers.length ? Math.min(total, LIFE_DOCTOR_CRITICAL_SCORE_CAP) : total;
 }
 
+/** Bảng 7 trục dạng chữ cho prompt chấm: mỗi dòng "- id (tối đa N): tiêu chí" — dùng chung bởi Script Doctor và Outline Doctor để cùng một thước. */
+export const lifeDoctorRubricText = () => LIFE_DOCTOR_RUBRIC.map((axis) => `- ${axis.id} (tối đa ${axis.max}): ${axis.criterion}`).join("\n");
+
 /** Đầu vào prompt Script Doctor: các đoạn kịch bản (đánh số 0-based) và hồ sơ truyện dạng chữ nếu chương có. */
 export type LifeDoctorPromptInput = { paras: readonly string[]; bibleText?: string; referenceLesson?: string };
 
@@ -130,7 +133,7 @@ const DOCTOR_DETECTS =
 
 /** Prompt Script Doctor: rubric 7 trục, điều cần phát hiện, lỗi loại ngay, luật kênh, mô-típ cấm, hồ sơ (hoặc lời bỏ đối chiếu) và kịch bản đánh số đoạn. */
 export function lifeDoctorPrompt({ paras, bibleText, referenceLesson }: LifeDoctorPromptInput): Prompt {
-  const rubric = LIFE_DOCTOR_RUBRIC.map((axis) => `- ${axis.id} (tối đa ${axis.max}): ${axis.criterion}`).join("\n");
+  const rubric = lifeDoctorRubricText();
   const rules = LIFE_SCRIPT_RULES.map((rule, i) => `${i}. ${rule}`).join("\n");
   const tropes = LIFE_FORBIDDEN_TROPES.map((trope) => `- ${trope.label}`).join("\n");
   const disqualifiers = LIFE_DISQUALIFIERS.map((d) => `- ${d.id}: ${d.label}`).join("\n");
@@ -200,7 +203,7 @@ export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Pr
 const SEVERITY_ORDER: Record<LifeDoctorFinding["severity"], number> = { critical: 0, major: 1, minor: 2 };
 
 /** Lý do trừ điểm dạng chữ cho `crew_jobs.output`/Studio: lỗi loại ngay trước, rồi nhận xét từ nặng tới nhẹ ("[mức] vị trí — vấn đề → hướng xử lý"). */
-function doctorReasons(disqualifiers: readonly string[], findings: readonly LifeDoctorFinding[]): string[] {
+export function doctorReasons(disqualifiers: readonly string[], findings: readonly LifeDoctorFinding[]): string[] {
   const disqualified = disqualifiers.map((id) => `[LOẠI NGAY] ${LIFE_DISQUALIFIERS.find((d) => d.id === id)?.label ?? id}`);
   const sorted = [...findings].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   return trimNotes([...disqualified, ...sorted.map((f) => `[${f.severity}] ${f.location} — ${f.problem} → ${f.fix}`)]);

@@ -4,13 +4,14 @@ import type { Route } from "@/lib/ai/routing";
 import { ROSTER_BACK } from "./roster-back";
 import { ROSTER_FRONT } from "./roster-front";
 
-/** 28 vai của đoàn phim AI, theo bảng đội hình §5.2 spec. */
+/** 29 vai của đoàn phim AI, theo bảng đội hình §5.2 spec. */
 export type CrewRoleId =
   | "producer"
   | "researcher"
   | "story-architect"
   | "writer"
   | "critic"
+  | "outline-doctor"
   | "script-editor"
   | "fact-checker"
   | "director"

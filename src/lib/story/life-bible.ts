@@ -118,8 +118,11 @@ export type LifeStoryBibleDraft = z.infer<typeof lifeStoryBibleSchema>;
 /** Hồ sơ đọc lại từ DB: hồ sơ lưu trước định hướng mới không có `conflict`/`climaxMechanism`/`contentGroup` nên các khoá này tuỳ chọn. */
 export const storedLifeBibleSchema = bibleBodySchema.extend(directionFieldsSchema.partial().shape);
 
+/** Nội dung hồ sơ (chưa gắn `sourceKey`): hồ sơ nháp của Architect và hồ sơ đã lưu đều gán được vào đây. */
+export type LifeStoryBibleContent = z.infer<typeof storedLifeBibleSchema>;
+
 /** Hồ sơ đã lưu ở `chapters.story_bible`: `sourceKey` gắn với tiêu đề + dàn ý lúc dựng (xem `lifeBibleSourceKey`). */
-export type LifeStoryBible = z.infer<typeof storedLifeBibleSchema> & { sourceKey: string };
+export type LifeStoryBible = LifeStoryBibleContent & { sourceKey: string };
 
 /** Khoá nhận biết hồ sơ được dựng từ đúng tiêu đề + dàn ý nào (NFC, bỏ khoảng trắng đầu/cuối). */
 export function lifeBibleSourceKey(title: string, outline: string): string {
@@ -230,7 +233,7 @@ Hồ sơ là dữ kiện cho người viết, không viết lời kể.`,
 
 const labelOf = (items: readonly { id: string; label: string }[], id: string | undefined) => items.find((item) => item.id === id)?.label;
 
-function conflictSections(bible: LifeStoryBible): string[] {
+function conflictSections(bible: LifeStoryBibleContent): string[] {
   if (!bible.conflict) return [];
   const conflict = bible.conflict;
   const lines = LIFE_CONFLICT_FIELDS.map((f) => `- ${f.label}: ${conflict[f.id]}`);
@@ -241,8 +244,8 @@ function conflictSections(bible: LifeStoryBible): string[] {
   return [`Người gây xung đột và cao trào:\n${lines.join("\n")}`];
 }
 
-function bibleSections(bible: LifeStoryBible): string[] {
-  const characterLine = (c: LifeStoryBible["characters"][number]) =>
+function bibleSections(bible: LifeStoryBibleContent): string[] {
+  const characterLine = (c: LifeStoryBibleContent["characters"][number]) =>
     `- ${c.name} (${c.role}): muốn ${c.want}; cần ${c.need}; sợ ${c.fear}; điểm yếu ${c.flaw}; quá khứ ${c.past}; giấu ${c.hidden}; giới hạn đạo đức ${c.moralLimit}; lựa chọn khó ${c.hardChoice}`;
   return [
     ...conflictSections(bible),
@@ -262,7 +265,7 @@ function bibleSections(bible: LifeStoryBible): string[] {
  * Hồ sơ dạng chữ cho prompt Writer và Script Doctor, cắt ở LIFE_BIBLE_TEXT_MAX_CHARS. Mục quan trọng cho mạch truyện
  * (người gây xung đột, 5 hồi, bước ngoặt, manh mối, bí mật) đứng đầu nên nếu phải cắt thì mất phần cuối (quan hệ, dòng thời gian).
  */
-export function lifeBibleText(bible: LifeStoryBible): string {
+export function lifeBibleText(bible: LifeStoryBibleContent & { sourceKey?: string }): string {
   const text = bibleSections(bible).join("\n\n");
   if (text.length <= LIFE_BIBLE_TEXT_MAX_CHARS) return text;
   return `${text.slice(0, LIFE_BIBLE_TEXT_MAX_CHARS - ELLIPSIS.length).trimEnd()}${ELLIPSIS}`;
