@@ -36,10 +36,10 @@ describe("availableVideoTools", () => {
 
 describe("videoToolCommand", () => {
   it("tạo đúng lệnh pipeline cho từng công cụ", () => {
-    expect(videoToolCommand("requc", 12)).toBe("requc:12");
-    expect(videoToolCommand("lifethumbs", 12)).toBe("lifethumbs:12");
-    expect(videoToolCommand("retitle", 12)).toBe("retitle:12");
-    expect(videoToolCommand("rerender", 12)).toBe("rerender:12");
+    expect(videoToolCommand("requc", 12, 7)).toBe("requc:12");
+    expect(videoToolCommand("lifethumbs", 12, 7)).toBe("lifethumbs:12");
+    expect(videoToolCommand("retitle", 12, 7)).toBe("retitle:12");
+    expect(videoToolCommand("rerender", 12, 7)).toBe("rerender:12");
   });
 
   it("bỏ khoá không có lệnh pipeline", () => {

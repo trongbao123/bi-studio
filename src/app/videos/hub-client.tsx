@@ -1,11 +1,12 @@
 "use client";
 
-import { CheckCheck, Loader2, RotateCcw, Send, X } from "lucide-react";
+import { CheckCheck, Loader2, RotateCcw, ScanSearch, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
+import { useVideoTool, VideoToolResultNote } from "@/components/flow/video-tools";
 
 type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[]) => void };
 
@@ -185,14 +186,17 @@ type PanelActionProps = {
   assetId: number | null;
   canRerender: boolean;
   canRepublish: boolean;
+  /** Video chờ duyệt/giữ lại và chưa đăng: chạy lại riêng bước chấm QC. */
+  canRequc?: boolean;
 };
 
 /** Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form. */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish }: PanelActionProps) {
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
   const [returning, setReturning] = useState(false);
+  const requc = useVideoTool(videoId);
 
   const act = (run: () => Promise<ActionState>) => startTransition(async () => {
     const next = await run();
@@ -200,7 +204,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
     if (next.ok) router.refresh();
   });
 
-  if (!canApprove && !canRerender && !canRepublish) return null;
+  if (!canApprove && !canRerender && !canRepublish && !canRequc) return null;
   return (
     <div className={ACTIONS_BAR}>
       <div className="flex gap-2 lg:flex-wrap">
@@ -222,6 +226,12 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
             <RotateCcw className="size-3.5" aria-hidden="true" /> <span className={canApprove ? "max-lg:sr-only" : ""}>Render lại</span>
           </button>
         )}
+        {canRequc && (
+          <button type="button" disabled={pending || requc.pending} onClick={() => requc.run("requc")}
+            aria-label="Chấm QC lại" title="Chấm QC lại" className={`btn-secondary ${ACTION_BUTTON} ${canApprove ? ICON_ONLY_MOBILE : ""}`}>
+            {requc.pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ScanSearch className="size-3.5" aria-hidden="true" />} <span className={canApprove ? "max-lg:sr-only" : ""}>Chấm QC lại</span>
+          </button>
+        )}
         {canRepublish && (
           <button type="button" disabled={pending} onClick={() => act(() => retryPublishAction(videoId))}
             className={`btn-secondary ${ACTION_BUTTON}`}>
@@ -241,6 +251,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
       )}
       {result.ok && <p role="status" className="text-sm text-jade">{result.ok}</p>}
       {result.error && <p role="alert" className="text-sm text-danger">{result.error}</p>}
+      <VideoToolResultNote result={requc.result} />
     </div>
   );
 }

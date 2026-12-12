@@ -12,6 +12,7 @@ import { appSettings } from "@/db/schema";
 import { readWorkforceOverrides } from "@/lib/crew/overrides";
 import { DEFAULT_PUBLISH_POLICY, normalizePublishPolicies, PUBLISH_POLICY_KEY } from "@/lib/crew/publish-policy";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { PageHeader } from "@/components/flow/ui-local";
 import { saveWorkflowSettings } from "./actions";
 
 const CHANNELS = [
@@ -52,8 +53,8 @@ function tabHref(tab: TabId, params: Params) {
 }
 
 export default function WorkflowPage({ searchParams }: PageProps<"/studio/workflow">) {
-  return <div className="space-y-3">
-    <Suspense fallback={<header><h1 className="text-xl font-semibold">Quy trình sản xuất</h1></header>}>
+  return <div className="mx-auto w-full max-w-5xl space-y-4">
+    <Suspense fallback={<PageHeader title="Quy trình sản xuất" back="/studio" />}>
       <WorkflowBody searchParams={searchParams} />
     </Suspense>
   </div>;
@@ -66,14 +67,12 @@ async function WorkflowBody({ searchParams }: Pick<PageProps<"/studio/workflow">
   if (params.tab === "run" || (!params.tab && video)) redirect(video ? `/videos/${video}` : "/videos");
   const tab = pickTab(params.tab);
   return <>
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 className="text-xl font-semibold">Quy trình sản xuất</h1>
-        <p className="text-sm text-muted">Ai trong đoàn phim AI làm gì, dùng model nào, khi nào video được đăng.</p></div>
-      <nav aria-label="Phần quy trình" className="workflow-tabs">
-        {TABS.map(({ id, label }) => <Link key={id} href={tabHref(id, params)} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
-      </nav>
-    </header>
-    {<Suspense fallback={<p role="status" className="text-sm text-muted">Đang tải cấu hình…</p>}><WorkflowConfiguration tab={tab} params={params} /></Suspense>}
+    <PageHeader title="Quy trình sản xuất" back="/studio" />
+    <p className="text-base text-muted">Ai trong đoàn phim AI làm gì, dùng model nào, khi nào video được đăng.</p>
+    <nav aria-label="Phần quy trình" className="workflow-tabs">
+      {TABS.map(({ id, label }) => <Link key={id} href={tabHref(id, params)} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
+    </nav>
+    {<Suspense fallback={<p role="status" className="text-base text-muted">Đang tải cấu hình…</p>}><WorkflowConfiguration tab={tab} params={params} /></Suspense>}
   </>;
 }
 
@@ -90,7 +89,7 @@ async function WorkflowConfiguration({ tab, params }: { tab: Exclude<TabId, "run
   ]);
   const policies = normalizePublishPolicies(settings[0]?.value);
   return (
-    <ActionForm action={saveWorkflowSettings} submitLabel="Lưu quy tắc" className="workflow-rules">
+    <ActionForm action={saveWorkflowSettings} submitLabel="Lưu quy tắc" className="workflow-rules" buttonClassName="min-h-12 w-full sm:w-auto">
       <fieldset>
         <legend>Khi nào video được đăng</legend>
         <div className="grid gap-3 md:grid-cols-2">
@@ -114,7 +113,7 @@ async function WorkflowConfiguration({ tab, params }: { tab: Exclude<TabId, "run
         <legend>Ngưỡng điểm QC <small>(0–100, dùng khi chọn “Theo điểm QC”)</small></legend>
         <div className="flex flex-wrap gap-3">
           {THRESHOLD_FIELDS.map(({ key, label }) => (
-            <label key={key} className="rule-card grid w-40 gap-1 text-sm">
+            <label key={key} className="rule-card grid min-w-0 flex-1 basis-28 gap-1 text-base">
               <span className="text-muted">{label} từ</span>
               <input required name={key} type="number" min="0" max="100" step="any" defaultValue={thresholds[key]} className="rule-number" />
             </label>

@@ -6,7 +6,7 @@ import { isCrewRoleId } from "@/lib/crew/roster";
 
 export default function CrewRolePage({ params }: PageProps<"/studio/crew/[role]">) {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Đang tải hồ sơ…</p>}>
+    <Suspense fallback={<p className="text-base text-muted">Đang tải hồ sơ…</p>}>
       <RolePermalink params={params} />
     </Suspense>
   );

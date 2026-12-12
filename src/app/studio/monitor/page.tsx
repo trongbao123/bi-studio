@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader } from "@/components/flow/ui-local";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { PROVIDERS } from "@/lib/ai/routing";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
@@ -22,8 +22,8 @@ const STATUS_BAR: Partial<Record<string, string>> = {
   failed: "bg-red-400", upload_failed: "bg-red-400", queued: "bg-white/40", rendering: "bg-cyan-400", uploading: "bg-cyan-400",
   awaiting_approval: "bg-amber-300", held: "bg-amber-300", ready: "bg-emerald-400", published: "bg-emerald-400",
 };
-const PANEL = "rounded-xl border border-white/10 bg-black/25";
-const LINK = "text-xs text-gold hover:underline";
+const PANEL = "glass rounded-2xl";
+const LINK = "inline-flex min-h-11 items-center text-sm text-gold hover:underline";
 const GITHUB_RUN_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/;
 
 type Attempt = MonitorSnapshot["attempts"][number];
@@ -43,9 +43,9 @@ const attemptHref = (attempt: Attempt) => (isCrewRoleId(attempt.role) ? `/studio
 function Stat({ label, value, hint, alert, children }: { label: string; value: string; hint?: string; alert?: boolean; children?: React.ReactNode }) {
   return (
     <div className={`${PANEL} min-w-0 px-4 py-3 ${alert ? "border-red-400/40 bg-red-500/[0.06]" : ""}`}>
-      <p className="text-xs text-muted">{label}</p>
+      <p className="text-sm text-muted">{label}</p>
       <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${alert ? "text-red-300" : ""}`}>{value}</p>
-      {hint && <p className="truncate text-xs text-muted" title={hint}>{hint}</p>}
+      {hint && <p className="truncate text-sm text-muted" title={hint}>{hint}</p>}
       {children}
     </div>
   );
@@ -86,7 +86,7 @@ function RenderStageLine({ worker }: { worker: ActiveWorker }) {
   const { step, idleMinutes } = worker.stage;
   const stalled = idleMinutes >= RENDER_IDLE_WARN_MINUTES;
   const tone = stalled ? "text-amber-300" : "text-muted";
-  return <p className={`truncate pl-[5.5rem] text-xs ${tone}`} role={stalled ? "status" : undefined}>
+  return <p className={`truncate text-sm ${tone}`} role={stalled ? "status" : undefined}>
     {stalled && "Nghi kẹt · "}Bước {TITLES[step as NodeId] ?? step} · chưa nhích {idleMinutes} phút
   </p>;
 }
@@ -98,22 +98,22 @@ function RunningList({ monitor }: { monitor: MonitorSnapshot }) {
   return (
     <section className={`${PANEL} flex min-h-0 flex-col`}>
       <header className="flex items-baseline justify-between border-b border-white/10 px-4 py-2.5">
-        <h2 className="text-sm font-semibold">Đang chạy <span className="text-muted">{monitor.active.length + running.length}</span></h2>
+        <h2 className="text-xl font-bold">Đang chạy <span className="text-muted">{monitor.active.length + running.length}</span></h2>
         <Link href="/studio/tasks" className={LINK}>Lịch sử việc</Link>
       </header>
-      {empty && <p className="px-4 py-6 text-sm text-muted">Không có việc nào đang chạy.</p>}
+      {empty && <p className="px-4 py-6 text-base text-muted">Không có việc nào đang chạy.</p>}
       <ul className="max-h-[18rem] divide-y divide-white/5 overflow-y-auto">
         {monitor.active.map((worker) => (
-          <li key={`v${worker.id}`} className="px-4 py-2 text-sm">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className={`${BADGE_BASE} w-20 shrink-0 text-center ${worker.uploadStatus === "uploading" ? TONE_WAIT : TONE_RUN}`}>{worker.uploadStatus === "uploading" ? "Đang đăng" : "Đang dựng"}</span>
-              <Link href={taskHref(worker.id)} title={worker.title} className="min-w-0 flex-1 truncate font-medium hover:underline">{worker.title}</Link>
+          <li key={`v${worker.id}`} className="px-4 py-3 text-base">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className={`${BADGE_BASE} shrink-0 text-center ${worker.uploadStatus === "uploading" ? TONE_WAIT : TONE_RUN}`}>{worker.uploadStatus === "uploading" ? "Đang đăng" : "Đang dựng"}</span>
+              <Link href={taskHref(worker.id)} title={worker.title} className="min-w-0 flex-1 basis-40 truncate font-medium hover:underline">{worker.title}</Link>
               {worker.runUrl && GITHUB_RUN_URL.test(worker.runUrl) && <a href={worker.runUrl} className={`${LINK} shrink-0`}>GitHub</a>}
-              <time className="w-24 shrink-0 text-right text-xs tabular-nums text-muted" title="Lần ghi DB gần nhất" dateTime={worker.updatedAt.toISOString()}>{formatTime(worker.updatedAt.toISOString())}</time>
+              <time className="shrink-0 text-right text-sm tabular-nums text-muted" title="Lần ghi DB gần nhất" dateTime={worker.updatedAt.toISOString()}>{formatTime(worker.updatedAt.toISOString())}</time>
             </div>
             <RenderStageLine worker={worker} />
-            {worker.kaggle && <p className="truncate pl-[5.5rem] text-xs text-muted">Kaggle · {GPU_STAGES[worker.kaggle.stage]} · {worker.kaggle.done}/{worker.kaggle.total} clip</p>}
-            {worker.errors.map(({ step, error }) => <p key={step} className="line-clamp-1 pl-[5.5rem] text-xs text-red-300/90" title={`${step} · ${error}`}>{step} · {error}</p>)}
+            {worker.kaggle && <p className="truncate text-sm text-muted">Kaggle · {GPU_STAGES[worker.kaggle.stage]} · {worker.kaggle.done}/{worker.kaggle.total} clip</p>}
+            {worker.errors.map(({ step, error }) => <p key={step} className="line-clamp-1 text-sm text-red-300/90" title={`${step} · ${error}`}>{step} · {error}</p>)}
           </li>
         ))}
         {groupByRole(running).map(({ role, attempts }) => {
@@ -121,14 +121,14 @@ function RunningList({ monitor }: { monitor: MonitorSnapshot }) {
           const href = attemptHref(latest);
           const videoIds = [...new Set(attempts.flatMap((attempt) => attempt.videoId ?? []))];
           return (
-            <li key={`r${role}`} className="px-4 py-2 text-sm">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={`${BADGE_BASE} w-20 shrink-0 text-center ${TONE_RUN}`}>Đoàn phim</span>
-                <span className="min-w-0 flex-1 truncate font-medium">{roleTitle(role)}{attempts.length > 1 && <span className="text-muted"> × {attempts.length} lượt</span>}</span>
+            <li key={`r${role}`} className="px-4 py-3 text-base">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className={`${BADGE_BASE} shrink-0 text-center ${TONE_RUN}`}>Đoàn phim</span>
+                <span className="min-w-0 flex-1 basis-40 truncate font-medium">{roleTitle(role)}{attempts.length > 1 && <span className="text-muted"> × {attempts.length} lượt</span>}</span>
                 {href && <Link href={href} className={`${LINK} shrink-0`}>Xem</Link>}
-                {latest.startedAt && <time className="w-24 shrink-0 text-right text-xs tabular-nums text-muted" title="Lượt mới nhất bắt đầu" dateTime={latest.startedAt.toISOString()}>{formatTime(latest.startedAt.toISOString())}</time>}
+                {latest.startedAt && <time className="shrink-0 text-right text-sm tabular-nums text-muted" title="Lượt mới nhất bắt đầu" dateTime={latest.startedAt.toISOString()}>{formatTime(latest.startedAt.toISOString())}</time>}
               </div>
-              {videoIds.length > 0 && <p className="truncate pl-[5.5rem] text-xs text-muted">Video {videoIds.map((id, index) => <span key={id}>{index > 0 && ", "}<Link href={taskHref(id)} className="hover:underline">#{id}</Link></span>)}</p>}
+              {videoIds.length > 0 && <p className="truncate text-sm text-muted">Video {videoIds.map((id, index) => <span key={id}>{index > 0 && ", "}<Link href={taskHref(id)} className="hover:underline">#{id}</Link></span>)}</p>}
             </li>
           );
         })}
@@ -166,20 +166,20 @@ function ProblemList({ groups, total }: { groups: ProblemGroup[]; total: number 
   return (
     <section className={`${PANEL} flex min-h-0 flex-col ${total ? "border-red-400/30" : ""}`}>
       <header className="flex items-baseline justify-between border-b border-white/10 px-4 py-2.5">
-        <h2 className="text-sm font-semibold">Lỗi cần xử lý <span className={total ? "text-red-300" : "text-muted"}>{total}</span></h2>
-        {groups.length > 0 && <span className="text-xs text-muted">{groups.length} lý do</span>}
+        <h2 className="text-xl font-bold">Lỗi cần xử lý <span className={total ? "text-red-300" : "text-muted"}>{total}</span></h2>
+        {groups.length > 0 && <span className="text-sm text-muted">{groups.length} lý do</span>}
       </header>
-      {!total && <p className="px-4 py-6 text-sm text-muted">Không có lỗi.</p>}
+      {!total && <p className="px-4 py-6 text-base text-muted">Không có lỗi.</p>}
       <ul className="max-h-[18rem] divide-y divide-white/5 overflow-y-auto">
         {groups.map((group) => (
-          <li key={group.key} className="px-4 py-2 text-sm">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className={`${BADGE_BASE} w-20 shrink-0 truncate text-center ${group.tone}`} title={group.kind}>{group.kind}</span>
-              <span className="min-w-0 flex-1 truncate text-red-200/90" title={group.reason}>{group.reason}</span>
-              <span className="shrink-0 text-xs tabular-nums text-muted">×{group.items.length}</span>
-              {group.at && <time className="w-24 shrink-0 text-right text-xs tabular-nums text-muted" dateTime={group.at.toISOString()}>{formatTime(group.at.toISOString())}</time>}
+          <li key={group.key} className="px-4 py-3 text-base">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className={`${BADGE_BASE} max-w-full shrink-0 truncate text-center ${group.tone}`} title={group.kind}>{group.kind}</span>
+              <span className="min-w-0 flex-1 basis-40 truncate text-red-200/90" title={group.reason}>{group.reason}</span>
+              <span className="shrink-0 text-sm tabular-nums text-muted">×{group.items.length}</span>
+              {group.at && <time className="shrink-0 text-right text-sm tabular-nums text-muted" dateTime={group.at.toISOString()}>{formatTime(group.at.toISOString())}</time>}
             </div>
-            <p className="truncate pl-[5.5rem] text-xs text-muted">
+            <p className="truncate text-sm text-muted">
               {group.items.map((item, index) => (
                 <span key={item.key}>{index > 0 && " · "}{item.href ? <Link href={item.href} className="hover:text-zinc-200 hover:underline" title={item.label}>{item.label}</Link> : item.label}</span>
               ))}
@@ -196,13 +196,13 @@ function QueueBar({ monitor }: { monitor: MonitorSnapshot }) {
   const total = monitor.renderCounts.reduce((sum, row) => sum + row.total, 0);
   return (
     <section className={`${PANEL} space-y-2 p-4`}>
-      <header className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Hàng đợi video <span className="text-muted">{total}</span></h2><Link href="/videos" className={LINK}>Mở Video</Link></header>
-      {total === 0 ? <p className="text-xs text-muted">Trống.</p> : (
+      <header className="flex items-baseline justify-between"><h2 className="text-xl font-bold">Hàng đợi video <span className="text-muted">{total}</span></h2><Link href="/videos" className={LINK}>Mở Video</Link></header>
+      {total === 0 ? <p className="text-sm text-muted">Trống.</p> : (
         <>
           <div className="flex h-2 overflow-hidden rounded bg-white/5">
             {monitor.renderCounts.map(({ status, total: n }) => <div key={status} title={`${pipelineStatusLabels[status][0]}: ${n}`} className={STATUS_BAR[status] ?? "bg-white/30"} style={{ width: `${(n / total) * 100}%` }} />)}
           </div>
-          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
             {monitor.renderCounts.map(({ status, total: n }) => (
               <li key={status} className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${STATUS_BAR[status] ?? "bg-white/30"}`} />{pipelineStatusLabels[status][0]} <span className="tabular-nums text-muted">{n}</span></li>
             ))}
@@ -219,8 +219,8 @@ function Providers({ monitor }: { monitor: MonitorSnapshot }) {
   const limited = monitor.usage.filter((usage) => usage.limited);
   return (
     <section className={`${PANEL} space-y-2 p-4`}>
-      <h2 className="text-sm font-semibold">Nhà cung cấp AI</h2>
-      {!measured.length && <p className="text-xs text-muted">Chưa đo CLI nào.</p>}
+      <h2 className="text-xl font-bold">Nhà cung cấp AI</h2>
+      {!measured.length && <p className="text-sm text-muted">Chưa đo CLI nào.</p>}
       <ul className="flex flex-wrap gap-1.5">
         {measured.map(({ id, label }) => {
           const result = monitor.cli[id]!;
@@ -231,9 +231,9 @@ function Providers({ monitor }: { monitor: MonitorSnapshot }) {
           );
         })}
       </ul>
-      {limited.length > 0 && <p className="text-xs text-red-300">Chạm giới hạn: {limited.map((usage) => usage.model).join(", ")}</p>}
+      {limited.length > 0 && <p className="text-sm text-red-300">Chạm giới hạn: {limited.map((usage) => usage.model).join(", ")}</p>}
       {monitor.usage.length > 0 && (
-        <details className="text-xs">
+        <details className="text-sm">
           <summary className="cursor-pointer text-muted hover:text-zinc-200">Lượt gọi theo model ({monitor.usage.length})</summary>
           <ul className="mt-1 max-h-32 divide-y divide-white/5 overflow-y-auto">
             {monitor.usage.map((usage) => (
@@ -253,8 +253,8 @@ async function AiQuota() {
   const unknown = providers.filter((p) => !known.includes(p));
   return (
     <section className={`${PANEL} p-4`}>
-      <h2 className="text-sm font-semibold">Hạn mức AI</h2>
-      <ul className="mt-1 max-h-32 divide-y divide-white/5 overflow-y-auto text-xs">
+      <h2 className="text-xl font-bold">Hạn mức AI</h2>
+      <ul className="mt-1 max-h-32 divide-y divide-white/5 overflow-y-auto text-sm">
         {known.map((p) => (
           <li key={p.id} className="flex items-baseline justify-between gap-3 py-1" title={p.note ?? undefined}>
             <span className="min-w-0 truncate text-zinc-200">{p.name}</span>
@@ -262,7 +262,7 @@ async function AiQuota() {
           </li>
         ))}
       </ul>
-      {unknown.length > 0 && <p className="mt-1 truncate text-xs text-muted" title={unknown.map((p) => p.name).join(", ")}>Chưa đo: {unknown.map((p) => p.name).join(", ")}</p>}
+      {unknown.length > 0 && <p className="mt-1 truncate text-sm text-muted" title={unknown.map((p) => p.name).join(", ")}>Chưa đo: {unknown.map((p) => p.name).join(", ")}</p>}
     </section>
   );
 }
@@ -277,8 +277,9 @@ async function MonitorContent() {
   const todayCalls = monitor.dailyCalls.at(-1)?.value ?? 0;
   const limitedModels = monitor.usage.filter((usage) => usage.limited).length;
   return (
-    <div className="space-y-3">
-      <PageHeader title="Tình trạng" description="Đang chạy gì, hỏng gì, còn bao nhiêu lượt." actions={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
+    <div className="mx-auto w-full max-w-6xl space-y-4">
+      <PageHeader title="Tình trạng" back="/studio" action={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
+      <p className="text-base text-muted">Đang chạy gì, hỏng gì, còn bao nhiêu lượt.</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Đang chạy" value={String(monitor.active.length + runningCrew)} hint={`${rendering} dựng · ${monitor.active.length - rendering} đăng · ${runningCrew} đoàn phim`} />
         <Stat label="Lỗi cần xử lý" value={String(problemTotal)} hint={`${monitor.failures.length} video · ${problemTotal - monitor.failures.length} lượt đoàn phim · ${problemGroups.length} lý do`} alert={problemTotal > 0} />
@@ -303,7 +304,7 @@ async function MonitorContent() {
 /** Một màn hình: số tổng trên cùng, việc đang chạy + lỗi ở giữa, hàng đợi và hạn mức ở dưới. */
 export default function MonitorPage() {
   return (
-    <Suspense fallback={<PageHeader title="Tình trạng" description="Đang đọc dữ liệu vận hành…" />}>
+    <Suspense fallback={<PageHeader title="Tình trạng" back="/studio" />}>
       <MonitorContent />
     </Suspense>
   );
