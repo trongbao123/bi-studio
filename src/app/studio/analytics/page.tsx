@@ -155,7 +155,7 @@ function ChannelOverview({ publications }: { publications: Publication[] }) {
         <p className="tabular text-5xl font-extrabold">{totalViews.toLocaleString("vi-VN")}</p>
         <p className="mt-1 text-base text-muted">{measured.length} bản đăng có số liệu, trong 50 tập gần nhất</p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         {best && (
           <a href={`?video=${encodeURIComponent(best.id)}`} className="lift glass block space-y-1 rounded-2xl p-4">
             <span className="chip chip-ok !text-sm">Kéo kênh lên nhiều nhất</span>

@@ -33,7 +33,7 @@ export async function RoleProfile({ roleId, compact = false }: { roleId: CrewRol
         </>
       )}
 
-      <section className="glass grid grid-cols-2 gap-4 rounded-2xl p-4 text-base sm:grid-cols-4 2xl:grid-cols-6">
+      <section className="glass grid grid-cols-2 gap-4 rounded-2xl p-4 text-base sm:grid-cols-4">
         <Stat label="Việc / 7 ngày" value={String(weekStats.jobs)} />
         <Stat label="Thời gian TB" value={weekStats.avgMinutes ? `${weekStats.avgMinutes.toFixed(0)} phút` : "—"} />
         <Stat label="Tỉ lệ bị trả về" value={PERCENT.format(weekStats.returnRate)} />

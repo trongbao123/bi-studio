@@ -47,7 +47,7 @@ async function SeriesList() {
             {channelName(group.channel)}
             <span className="text-base font-normal text-muted">{group.items.length} bộ</span>
           </h2>
-          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
             {group.items.map((story) => <li key={story.id}><SeriesCardLink story={story} /></li>)}
           </ul>
         </section>

@@ -165,7 +165,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
         </details>
       )}
 
-      <nav className="glass-strong fixed inset-x-3 bottom-[calc(var(--tabbar-h)+0.75rem)] z-10 mx-auto flex max-w-2xl items-center gap-2 rounded-2xl p-2 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]" aria-label="Duyệt và chuyển chương">
+      <nav className="glass-strong fixed inset-x-3 bottom-[calc(var(--tabbar-h)+0.75rem)] z-10 mx-auto flex max-w-[52rem] items-center gap-2 rounded-2xl p-2 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]" aria-label="Duyệt và chuyển chương">
         {prev ? <Link href={`/chapters/${prev.id}`} aria-label={`Chương ${prev.number}`} className="btn-secondary grid min-h-12 min-w-12 place-items-center"><ChevronLeft size={NAV_ICON_SIZE} /></Link> : <span className="min-w-12" />}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {approved && video && (

@@ -292,7 +292,7 @@ async function MonitorContent() {
         <RunningList monitor={monitor} />
         <ProblemList groups={problemGroups} total={problemTotal} />
       </div>
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3 2xl:grid-cols-4">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <QueueBar monitor={monitor} />
         <Providers monitor={monitor} />
         <Suspense fallback={<section className={`${PANEL} p-4 text-sm text-muted`}>Đang đọc hạn mức AI…</section>}><AiQuota /></Suspense>
