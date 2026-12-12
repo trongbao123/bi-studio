@@ -19,6 +19,7 @@ import {
 } from "./editor";
 import { lifeOutlineDirectionIssues } from "./life-rotation";
 import { lifeOutlineMotifSplit } from "./life-motif";
+import { lifeTitleProblems } from "./life-title";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
 import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
@@ -78,9 +79,15 @@ export async function draftBible(idea: string, genre: string) {
 /** Lọc lứa dàn ý trước khi lưu. Chuyện đời: loại dàn ý trùng mô-típ gần đây. Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" (chủ kênh: "cái gì nhạy cảm quá thì né"). */
 type PlannedDraft = OutlineDraft["chapters"][number];
 
-function keepPlannedDrafts(s: Series, drafts: PlannedDraft[], previousOutlines: string[]): PlannedDraft[] {
+function keepPlannedDrafts(s: Series, drafts: PlannedDraft[], previous: Pick<Chapter, "title" | "outline">[]): PlannedDraft[] {
+  const previousOutlines = previous.map((c) => c.outline);
   if (isLifeStory(s)) {
     for (const issue of lifeOutlineDirectionIssues(drafts, previousOutlines)) console.warn(`⚠ Dàn ý lệch định hướng: ${issue}`);
+    const previousTitles = previous.map((c) => c.title);
+    for (const d of drafts) {
+      const problems = lifeTitleProblems(d.title, previousTitles);
+      if (problems.length) console.warn(`⚠ Tiêu đề "${d.title}": ${problems.join("; ")}`);
+    }
     const { kept, rejected } = lifeOutlineMotifSplit(drafts, previousOutlines);
     if (rejected.length) console.log(`  loại ${rejected.length} dàn ý trùng mô-típ gần đây`);
     return kept;
@@ -103,7 +110,7 @@ export async function planChapters(seriesId: number, count: number): Promise<num
   });
 
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
-  const kept = keepPlannedDrafts(s, drafts, previous.map((c) => c.outline));
+  const kept = keepPlannedDrafts(s, drafts, previous);
   if (!kept.length) return 0;
   await db()
     .insert(chapters)

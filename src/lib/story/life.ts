@@ -6,7 +6,7 @@ import type { OpeningCheck } from "./editor";
 import { LIFE_ANTI_TEMPLATE_RULE, LIFE_NARRATOR_ROLE_RULE, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS, LIFE_DIRECTION_BRIEF, LIFE_RELIC_MAX_SHARE, LIFE_STYLE_COMPACT, LIFE_STYLE_MASTER, LIFE_WRITER_DIRECTION, lifeActLines } from "./life-direction";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeRotationBlock } from "./life-rotation";
-import { lifeTitleCueLines, LIFE_TITLE_RULE } from "./life-title";
+import { LIFE_TITLE_RULE } from "./life-title";
 import { LIFE_THUMB_PROMPT_B, LIFE_THUMB_TEXT_RULE } from "./life-thumb";
 
 export { LIFE_ACTS, LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE };
@@ -183,7 +183,7 @@ ${LIFE_ANTI_TEMPLATE_RULE}
 
 Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện xoay quanh MỘT người gây xung đột rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem nữ 25–45 tuổi (vẫn gần gũi với người 45–60): ít nhất một nửa truyện có một người phụ nữ 25–45 (con dâu, con gái, người vợ) là người trong cuộc hoặc người kể; xen kẽ cảm xúc nhưng luôn có tức giận → giải toả. Mô-típ bí mật qua đồ vật/di vật/lá thư/nhật ký không quá ${Math.floor(count * LIFE_RELIC_MAX_SHARE)}/${count} truyện của lứa này (làm tròn xuống).
 - Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp và có một khoảnh khắc khiến người nghe tức rồi hả dạ (lần đối đầu, nhân vật chính ra tay, kẻ sai chịu hậu quả, lấy lại phẩm giá).
-- title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE} Đuôi cảm xúc gợi ý — ${lifeTitleCueLines(startAt, count)}.
+- title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE}
 - ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở đầu outline, MỖI ý một dòng: "Người kể: <vai>", ${CONFLICT_LINES}, "${CLIMAX_LINE_LABEL}: <một trong: ${LIFE_CLIMAX_MECHANISMS.map((m) => m.label).join(" | ")}>", "${GROUP_LINE_LABEL}: <một trong: ${LIFE_CONTENT_GROUPS.map((g) => g.label).join(" | ")}>" (khác các truyện đã có, theo khối LUÂN PHIÊN).
 - outline: sau các dòng trên là 7–9 gạch đầu dòng cho truyện ~1 tiếng (~11.000 từ): biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 lần đối đầu leo thang (mỗi lần đổi ít nhất một yếu tố; trong ~1.800 từ đầu có ít nhất 2 sự việc), hành động của nhân vật chính tạo bước ngoặt, cao trào theo cơ chế đã ghi, nhân quả và giải toả; dòng cuối "Cảm xúc chính: …".`,
   };
