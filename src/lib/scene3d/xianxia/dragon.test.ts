@@ -118,6 +118,36 @@ describe("createDragon", () => {
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it("mọi InstancedMesh trong cây (thân, răng, bờm, râu) được dispose đúng 1 lần", () => {
+    const dragon = createDragon({ path: PATH_A });
+    const instanced = new Set<InstancedMesh>();
+    dragon.object.traverse((node) => {
+      if ((node as InstancedMesh).isInstancedMesh) instanced.add(node as InstancedMesh);
+    });
+    const disposed: unknown[] = [];
+    const spy = vi.spyOn(InstancedMesh.prototype, "dispose").mockImplementation(function (this: InstancedMesh) {
+      disposed.push(this);
+    });
+    dragon.dispose();
+    spy.mockRestore();
+    expect(instanced.size).toBeGreaterThanOrEqual(5);
+    for (const mesh of instanced) expect(disposed.filter((item) => item === mesh)).toHaveLength(1);
+  });
+
+  it("vị trí chân/vây không lệch giữa actorDetail 1 và 0,25", () => {
+    const legPositions = (detail: number): Vector3[] => {
+      const dragon = createDragon({ path: PATH_A });
+      dragon.setQuality({ ...FILM_QUALITY, actorDetail: detail });
+      dragon.update(10);
+      const positions = ["dragon-leg-front-left", "dragon-leg-hind-right", "dragon-pectoral-left"].map((name) => dragon.object.getObjectByName(name)!.getWorldPosition(new Vector3()));
+      dragon.dispose();
+      return positions;
+    };
+    const full = legPositions(1);
+    const coarse = legPositions(0.25);
+    full.forEach((position, index) => expect(position.distanceTo(coarse[index])).toBeLessThan(0.25));
+  });
+
   it("hình dạng thân theo đơn vị thế giới: preview và film trùng nhau ở cùng t", () => {
     const sampleAt = (detail: number, distance: number): Vec3 => {
       const dragon = createDragon({ path: PATH_A });
@@ -239,11 +269,19 @@ describe("giải phẫu rồng", () => {
     const whiskers = dragon.object.getObjectByName("dragon-whiskers") as InstancedMesh;
     expect(whiskers.count).toBeGreaterThanOrEqual(4 * 8);
     const matrix = whiskers.instanceMatrix.array;
-    expect(Math.hypot(matrix[0], matrix[1], matrix[2])).toBeGreaterThanOrEqual(0.04 * 0.5);
+    const muzzle = new Vector3(0, 0, 3);
+    let thickest = 0;
+    let farthest = 0;
+    for (let index = 0; index < whiskers.count; index++) {
+      thickest = Math.max(thickest, Math.hypot(matrix[index * 16], matrix[index * 16 + 1], matrix[index * 16 + 2]));
+      farthest = Math.max(farthest, muzzle.distanceTo(new Vector3(matrix[index * 16 + 12], matrix[index * 16 + 13], matrix[index * 16 + 14])));
+    }
+    expect(thickest).toBeGreaterThan(0.04);
+    expect(farthest).toBeGreaterThanOrEqual(3);
     dragon.dispose();
   });
 
-  it("vây ngực hai bên gắn ở ~25% thân, bán trong suốt, to hơn đầu rồng", () => {
+  it("vây ngực hai bên gắn ở ~25% thân, bán trong suốt, sải ≥ 4 lần bán kính thân", () => {
     const dragon = createDragon({ path: PATH_CALM });
     dragon.update(3);
     const body = bodyOf(dragon.object);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeFanGeometry, taperedTubeGeometry } from "@/lib/scene3d/xianxia/dragon-geometry";
+import { makeFanGeometry, mergeTubes, taperedTubeGeometry } from "@/lib/scene3d/xianxia/dragon-geometry";
 
 const TUBE_POINTS: [number, number, number][] = [
   [0, 0, 0],
@@ -47,5 +47,14 @@ describe("makeFanGeometry", () => {
     expect(maxRadius).toBeLessThanOrEqual(1 + 1e-6);
     expect(valleyTip).toBeLessThan(ribTip * 0.9);
     geometry.dispose();
+  });
+});
+
+describe("kiểm tra đầu vào", () => {
+  it("ống cần ≥ 2 bán kính và ≥ 2 điểm; quạt cần ≥ 2 gân; ghép rỗng ném lỗi rõ", () => {
+    expect(() => taperedTubeGeometry({ points: TUBE_POINTS, radii: [0.4], sides: TUBE_SIDES })).toThrow(/radii/);
+    expect(() => taperedTubeGeometry({ points: [[0, 0, 0]], radii: [0.4, 0.1], sides: TUBE_SIDES })).toThrow(/points/);
+    expect(() => makeFanGeometry({ ribs: 1, spread: 1 })).toThrow(/ribs/);
+    expect(() => mergeTubes([])).toThrow(/mergeTubes/);
   });
 });
