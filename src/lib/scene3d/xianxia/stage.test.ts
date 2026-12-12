@@ -42,3 +42,9 @@ describe("nền trời sân khấu", () => {
     expect(brightest).toBeGreaterThan(farAway + 25);
   });
 });
+
+describe("dựng nền trời", () => {
+  it("ghi thẳng từng kênh, không cấp phát mảng cho mỗi điểm ảnh", () => {
+    expect(buildSkyPixels.toString()).not.toMatch(/pixels\.set\(\[/);
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BODY_RADIUS,
+  anchorToNode,
   bodyRadiusAt,
   FRONT_LEG_FRACTION,
   HIND_LEG_FRACTION,
@@ -40,5 +41,11 @@ describe("độ sáng thân so với bloom", () => {
     expect(DRAGON_SCALE_FRAGMENT).toContain("min(color, vec3(BODY_MAX_LEVEL))");
     expect(BLOOM_SETTINGS.threshold).toBeGreaterThan(DRAGON_BODY_MAX_LEVEL);
     expect(BLOOM_SETTINGS.strength).toBeLessThanOrEqual(0.5);
+  });
+});
+
+describe("không cấp phát mỗi khung", () => {
+  it("anchorToNode không dựng đối tượng/mảng literal mới trong thân hàm", () => {
+    expect(anchorToNode.toString()).not.toMatch(/=\s*[{[]/);
   });
 });
