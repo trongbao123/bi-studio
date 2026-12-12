@@ -253,6 +253,16 @@ export const appSettings = pgTable("app_settings", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/** Máy đã bật nhận Web Push (mỗi trình duyệt/PWA một dòng); `endpoint` duy nhất — đăng ký lại cùng máy thì ghi đè khoá. */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: serial("id").primaryKey(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 /** Ghi nhận mỗi lượt làm việc của một vai đoàn phim — "ai làm gì, tới đâu" (spec §6), CrewRecorder (`pipeline/crew.ts`) ghi. */
 export const crewJobs = pgTable(
   "crew_jobs",

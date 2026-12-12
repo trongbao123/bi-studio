@@ -22,7 +22,7 @@ describe("PUBLIC_PATHS", () => {
 
   it("mỗi đường dẫn miễn đều phải tự kiểm quyền — danh sách đóng, thêm là phải sửa test này", () => {
     expect([...PUBLIC_PATHS].sort()).toEqual(
-      ["/about", "/api/cron/daily", "/api/i2v/progress", "/api/youtube/websub", "/apple-icon.png", "/brand-mark.png", "/icon.png", "/login", "/manifest.webmanifest", "/privacy"].sort(),
+      ["/about", "/api/cron/daily", "/api/i2v/progress", "/api/youtube/websub", "/apple-icon.png", "/brand-mark.png", "/icon-512.png", "/icon-maskable-512.png", "/icon.png", "/login", "/manifest.webmanifest", "/privacy", "/sw.js"].sort(),
     );
   });
 });

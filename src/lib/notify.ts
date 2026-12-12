@@ -1,10 +1,19 @@
+import { toPushMessage } from "@/lib/push/message";
+import { sendWebPush } from "@/lib/push/send";
+
 /**
- * Gửi tin Telegram tới điện thoại người dùng. Thiếu TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID thì bỏ qua;
- * lỗi gửi chỉ log, không làm hỏng việc chính. Trả `true` khi Telegram đã NHẬN tin (API trả `ok`), `false`
- * ở mọi trường hợp khác (thiếu cấu hình, lỗi mạng, Telegram từ chối) — gọi nơi cần biết chắc tin đã gửi
- * trước khi đánh dấu một việc là "đã báo" (vd `pipeline/crew/daily-brief.ts` chỉ lưu `daily_brief` sau khi gửi được).
+ * Gửi tin tới điện thoại người dùng: Telegram + Web Push (PWA trên màn hình chính) song song. Thiếu cấu hình
+ * kênh nào thì kênh đó bỏ qua; lỗi gửi chỉ log, không làm hỏng việc chính. Trả `true` khi Telegram đã NHẬN tin
+ * (API trả `ok`), `false` ở mọi trường hợp khác (thiếu cấu hình, lỗi mạng, Telegram từ chối) — gọi nơi cần biết
+ * chắc tin đã gửi trước khi đánh dấu một việc là "đã báo" (vd `pipeline/crew/daily-brief.ts` chỉ lưu `daily_brief`
+ * sau khi gửi được). Kết quả Web Push không ảnh hưởng giá trị trả về.
  */
 export async function notify(text: string): Promise<boolean> {
+  const [telegramOk] = await Promise.all([sendTelegram(text), sendWebPush(toPushMessage(text, WEB_URL))]);
+  return telegramOk;
+}
+
+async function sendTelegram(text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) return false;

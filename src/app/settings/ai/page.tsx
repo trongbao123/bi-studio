@@ -7,6 +7,8 @@ import { secretStatus } from "@/lib/secrets";
 import { loadCliStatus, withCliStatus } from "@/lib/ai/cli-status";
 import { FacebookConnect } from "@/components/facebook-connect";
 import { listFacebookPages } from "@/lib/facebook";
+import { PushSettings } from "@/components/push-settings";
+import { countPushSubscriptions } from "@/lib/push/send";
 
 export default function AiSettingsPage() {
   return (
@@ -28,9 +30,11 @@ async function Editor() {
   // Bốn truy vấn độc lập → một vòng song song (trước: secretStatus rồi mới tới ba cái còn lại).
   const [secrets, routing, images, cli] = await Promise.all([secretStatus(), loadRouting(true), loadImageRouting(), loadCliStatus()]);
   const pages = await listFacebookPages().catch(() => []);
+  const pushCount = await countPushSubscriptions().catch(() => 0);
   return (
     <>
       {/* Đặt TRƯỚC trình chỉnh AI: trình chỉnh có thanh "Lưu cài đặt" cố định ở đáy màn hình và chỉ chừa chỗ ở cuối chính nó. */}
+      <PushSettings publicKey={process.env.VAPID_PUBLIC_KEY ?? null} subscribedCount={pushCount} />
       <FacebookConnect connected={pages} />
       <AiRoutingEditor initial={routing} initialImages={images} available={withCliStatus(availableProviders(), cli)} secrets={secrets} cli={cli} />
     </>
