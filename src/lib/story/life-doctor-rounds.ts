@@ -1,9 +1,10 @@
 import type { OpeningGateState } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { noChargeRoutes } from "@/lib/ai/routing";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
+import { crewRoutes, loadCrewOverrides, type CrewOverrides } from "@/lib/crew/overrides";
 import type { ScriptCritique } from "./editor";
 import { critiqueLifeScript, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS, type LifeDoctorCritique } from "./life-doctor";
+import { reviseWholeLifeScript } from "./life-doctor-revision";
 import { LIFE_ACTS, LIFE_STYLE_MASTER } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
 import type { ScriptCriticOutcome, ScriptCriticRoundInput } from "./script-critic";
@@ -48,32 +49,62 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     if (verdict.score >= LIFE_DOCTOR_PASS_SCORE) return finish(null);
     const held: OpeningGateState = { status: "blocked", reason: `Script Doctor chấm ${best.verdict.score}/100 (dưới ${LIFE_DOCTOR_PASS_SCORE}) sau ${round} lượt chấm — chờ chủ kênh duyệt` };
     if (round === LIFE_DOCTOR_ROUNDS) return finish(held);
-    const paras = splitParagraphs(candidate);
-    const act = verdict.weakestAct;
-    if (!act) return finish(held);
-    const hasValidActNumber = Number.isInteger(act.act) && act.act >= 1 && act.act <= LIFE_ACTS.length;
-    const hasValidParagraphRange = Number.isInteger(act.startPara) && Number.isInteger(act.endPara)
-      && act.startPara >= 0 && act.endPara >= act.startPara && act.endPara < paras.length;
-    if (!hasValidActNumber || !hasValidParagraphRange) return finish(held);
     const writerJob = await o.recorder.start("writer", o.ctx);
     try {
-      const rewritten = await o.ai.generateText({
-        system: `Bạn là tác giả chuyện đời. ${LIFE_STYLE_MASTER}`,
-        prompt: `Viết lại TOÀN hồi ${act.act}, từ đoạn [${act.startPara}] tới [${act.endPara}] theo phản biện Script Doctor. Chỉ trả nội dung hồi thay thế, không tiêu đề, không sửa các hồi khác. Giữ dữ kiện, nhân vật và nối nhân quả với phần trước/sau.\nHồ sơ truyện: ${o.storyBibleText ?? "Chưa có hồ sơ"}\nLuật: ${o.rules.join("\n")}\nPhản biện: ${JSON.stringify(verdict)}\nKịch bản đã chấm:\n${paras.map((para, index) => `[${index}] ${para}`).join("\n\n")}`,
-        routes: noChargeRoutes(crewRoutes("writer", overrides)), role: "writer", task: "story", tier: "quality", maxOutputTokens: 16000,
-      });
-      if (!rewritten.trim()) {
-        await writerJob.returned("Writer trả hồi rỗng — giữ bản đã chấm");
+      const revised = await reviseGradedDraft({ input: o, overrides, draft: graded });
+      if (!revised) {
+        await writerJob.returned("Writer không sửa được — giữ bản đã chấm");
         return finish(held);
       }
-      candidate = [...paras.slice(0, act.startPara), rewritten.trim(), ...paras.slice(act.endPara + 1)].join("\n\n");
-      await writerJob.done({ summary: `Đã viết lại hồi ${act.act}; chờ Doctor chấm cả truyện`, model: o.ai.lastModel });
-      if (candidate === graded.text) return finish(held);
+      candidate = revised.text;
+      await writerJob.done({ summary: `${revised.summary}; chờ Doctor chấm cả truyện`, model: o.ai.lastModel });
     } catch (error) {
       await writerJob.fail(error);
-      if (error instanceof QuotaExhaustedError) return finish({ status: "pending", reason: null });
       return finish(held);
     }
   }
   throw new Error("Doctor rounds must settle within their grading limit");
+}
+
+type RevisedDraft = { text: string; summary: string };
+type ReviseGradedDraftInput = { input: ScriptCriticRoundInput; overrides: CrewOverrides; draft: GradedDraft };
+
+/** Chuỗi AI sửa truyện: Story Architect (model mạnh dựng dàn ý) trước, Writer dự phòng; bỏ tuyến trùng. */
+function revisionRoutes(overrides: CrewOverrides) {
+  const routes = noChargeRoutes([...crewRoutes("story-architect", overrides), ...crewRoutes("writer", overrides)]);
+  return routes.filter((route, index) => routes.findIndex((other) => JSON.stringify(other) === JSON.stringify(route)) === index);
+}
+
+/**
+ * Sửa bản đã chấm cho lượt chấm sau: ưu tiên sửa toàn truyện theo mọi lỗi critical/major; chỉ khi không đổi được chữ nào mới viết lại hồi yếu nhất.
+ *
+ * @returns `null` khi cả hai cách đều không cho ra bản khác bản đã chấm.
+ * @throws Lỗi AI (kể cả hết quota) — nơi gọi giữ bản đã chấm.
+ */
+async function reviseGradedDraft({ input, overrides, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
+  const wholeScript = await reviseWholeLifeScript(input.ai, {
+    text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules, routes: revisionRoutes(overrides),
+  });
+  if (wholeScript !== draft.text) return { text: wholeScript, summary: "Đã sửa toàn truyện theo mọi lỗi Doctor chỉ ra" };
+  return rewriteWeakestAct({ input, overrides, draft });
+}
+
+/** Viết lại TOÀN hồi Doctor chấm yếu nhất; `null` khi Doctor không xác định được ranh giới hồi hợp lệ hoặc Writer trả rỗng/không đổi. */
+async function rewriteWeakestAct({ input, overrides, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
+  const paras = splitParagraphs(draft.text);
+  const act = draft.verdict.weakestAct;
+  if (!act) return null;
+  const hasValidActNumber = Number.isInteger(act.act) && act.act >= 1 && act.act <= LIFE_ACTS.length;
+  const hasValidParagraphRange = Number.isInteger(act.startPara) && Number.isInteger(act.endPara)
+    && act.startPara >= 0 && act.endPara >= act.startPara && act.endPara < paras.length;
+  if (!hasValidActNumber || !hasValidParagraphRange) return null;
+  const rewritten = await input.ai.generateText({
+    system: `Bạn là tác giả chuyện đời. ${LIFE_STYLE_MASTER}`,
+    prompt: `Viết lại TOÀN hồi ${act.act}, từ đoạn [${act.startPara}] tới [${act.endPara}] theo phản biện Script Doctor. Chỉ trả nội dung hồi thay thế, không tiêu đề, không sửa các hồi khác. Giữ dữ kiện, nhân vật và nối nhân quả với phần trước/sau.\nHồ sơ truyện: ${input.storyBibleText ?? "Chưa có hồ sơ"}\nLuật: ${input.rules.join("\n")}\nPhản biện: ${JSON.stringify(draft.verdict)}\nKịch bản đã chấm:\n${paras.map((para, index) => `[${index}] ${para}`).join("\n\n")}`,
+    routes: noChargeRoutes(crewRoutes("writer", overrides)), role: "writer", task: "story", tier: "quality", maxOutputTokens: 16000,
+  });
+  if (!rewritten?.trim()) return null;
+  const text = [...paras.slice(0, act.startPara), rewritten.trim(), ...paras.slice(act.endPara + 1)].join("\n\n");
+  if (text === draft.text) return null;
+  return { text, summary: `Đã viết lại hồi ${act.act}` };
 }
