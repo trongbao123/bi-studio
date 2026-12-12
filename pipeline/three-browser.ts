@@ -87,6 +87,7 @@ export function encoderArgs(out: string, fps: number): string[] {
 
 export type Encoder = { write(jpeg: Buffer): Promise<void>; finish(): Promise<void>; abort(): void };
 
+/** Mở ffmpeg nhận JPEG qua stdin, ra mp4 `fps` khung/giây ở `out`; `finish` ném lỗi nếu ffmpeg thoát khác 0. */
 export function startEncoder(out: string, fps: number): Encoder {
   const child = spawn(FFMPEG, encoderArgs(out, fps), { stdio: ["pipe", "ignore", "pipe"] });
   let stderr = "";
@@ -132,8 +133,10 @@ export async function attachEncoder(page: Page, encoder: Encoder): Promise<Frame
   };
 }
 
+export type CaptureOptions = { frames: number; timeoutMs: number };
+
 /** Gọi `window.renderFrame(i)` lần lượt cho mọi khung, mỗi khung có hạn `timeoutMs`; trả ms từng pha để tóm tắt. */
-export async function captureFrames(page: Page, sink: FrameSink, opts: { frames: number; timeoutMs: number }): Promise<PhaseSamples> {
+export async function captureFrames(page: Page, sink: FrameSink, opts: CaptureOptions): Promise<PhaseSamples> {
   const samples: PhaseSamples = { render: [], encode: [], transfer: [], ffmpeg: [] };
   sink.takeWaitMs();
   for (let index = 0; index < opts.frames; index++) {
@@ -149,14 +152,15 @@ export async function captureFrames(page: Page, sink: FrameSink, opts: { frames:
   return samples;
 }
 
+/** Ném lỗi "<what> quá N giây" nếu `work` chưa xong sau `ms`. */
 export const withTimeout = <T>(work: Promise<T>, ms: number, what: string) => {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} quá ${ms / MS_PER_SECOND} giây`)), ms)));
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 };
 
-/** Dựng từng cảnh một dù bên gọi chạy song song (SwiftShader ngốn mọi nhân CPU, GPU cũng chỉ một phiên). */
 let queue: Promise<unknown> = Promise.resolve();
+/** Dựng từng cảnh một dù bên gọi chạy song song (SwiftShader ngốn mọi nhân CPU, GPU cũng chỉ một phiên). */
 export function exclusive<T>(work: () => Promise<T>): Promise<T> {
   const run = queue.then(work, work);
   queue = run.catch(() => {});
