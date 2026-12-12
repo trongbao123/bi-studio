@@ -306,6 +306,7 @@ export type MergeRevisedParagraphsInput = {
  *
  * @remarks
  * Đoạn sửa trỏ ra ngoài biên hoặc ngoài `editableParas` bị bỏ; đoạn sửa rỗng giữ đoạn gốc — để chỉ số các đoạn phía sau không lệch.
+ * Không còn đoạn sửa hợp lệ nào thì trả nguyên chuỗi gốc, kể cả khi bản gốc ngăn đoạn bằng nhiều dòng trống.
  */
 export function mergeRevisedParagraphs({ text, revisions, editableParas }: MergeRevisedParagraphsInput): string {
   const paras = splitParagraphs(text);
@@ -315,6 +316,7 @@ export function mergeRevisedParagraphs({ text, revisions, editableParas }: Merge
       .filter((p) => p.para >= 0 && p.para < paras.length && (!editableParas || editableParas.has(p.para)))
       .map((p) => [p.para, normalizeRevisedParagraph(p.text, sep)]),
   );
+  if (!revisedByPara.size) return text;
   return paras.map((p, i) => orOriginalIfEmpty(revisedByPara.get(i) ?? p, p)).join(sep);
 }
 

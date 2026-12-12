@@ -15,7 +15,6 @@ export type LifeDoctorRevisionNotes = {
   findings?: readonly Partial<LifeDoctorFinding>[];
   issues?: readonly ScriptIssue[];
   bibleConflicts?: readonly string[];
-  reasons?: readonly string[];
 };
 
 /** Đầu vào sửa toàn truyện: kịch bản đã chấm, phản biện, hồ sơ truyện, luật kênh và chuỗi AI được dùng. */

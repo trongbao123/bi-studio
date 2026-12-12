@@ -60,6 +60,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
       await writerJob.done({ summary: `${revised.summary}; chờ Doctor chấm cả truyện`, model: o.ai.lastModel });
     } catch (error) {
       await writerJob.fail(error);
+      if (error instanceof QuotaExhaustedError) return finish({ ...held, reason: `${held.reason} — hết quota AI sửa truyện` });
       return finish(held);
     }
   }
@@ -76,16 +77,22 @@ function revisionRoutes(overrides: CrewOverrides) {
 }
 
 /**
- * Sửa bản đã chấm cho lượt chấm sau: ưu tiên sửa toàn truyện theo mọi lỗi critical/major; chỉ khi không đổi được chữ nào mới viết lại hồi yếu nhất.
+ * Sửa bản đã chấm cho lượt chấm sau: ưu tiên sửa toàn truyện theo mọi lỗi critical/major; không đổi được chữ nào hoặc lỗi AI (trừ hết quota) thì viết lại hồi yếu nhất.
  *
  * @returns `null` khi cả hai cách đều không cho ra bản khác bản đã chấm.
- * @throws Lỗi AI (kể cả hết quota) — nơi gọi giữ bản đã chấm.
+ * @throws `QuotaExhaustedError` khi hết quota, và lỗi AI của bước viết lại hồi — nơi gọi giữ bản đã chấm.
  */
 async function reviseGradedDraft({ input, overrides, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
-  const wholeScript = await reviseWholeLifeScript(input.ai, {
-    text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules, routes: revisionRoutes(overrides),
-  });
-  if (wholeScript !== draft.text) return { text: wholeScript, summary: "Đã sửa toàn truyện theo mọi lỗi Doctor chỉ ra" };
+  try {
+    const wholeScript = await reviseWholeLifeScript(input.ai, {
+      text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules, routes: revisionRoutes(overrides),
+    });
+    if (wholeScript !== draft.text) return { text: wholeScript, summary: "Đã sửa toàn truyện theo mọi lỗi Doctor chỉ ra" };
+  } catch (error) {
+    // Hết quota thì tuyến viết lại hồi (cùng gói) cũng hết — dừng; lỗi khác (JSON sai, bị cắt) vẫn còn cách viết lại hồi.
+    if (error instanceof QuotaExhaustedError) throw error;
+    console.warn("⚠ Sửa toàn truyện lỗi, lùi về viết lại hồi yếu nhất:", error instanceof Error ? error.message : error);
+  }
   return rewriteWeakestAct({ input, overrides, draft });
 }
 
