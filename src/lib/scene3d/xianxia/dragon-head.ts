@@ -21,7 +21,7 @@ import { DRAGON_PALETTE } from "@/lib/scene3d/xianxia/dragon-shape";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 
 /** Nơi gom geometry/material để `dispose` đúng một lần. */
-export type Registry = { geometries: BufferGeometry[]; materials: Material[] };
+export type Registry = { geometries: BufferGeometry[]; materials: Material[]; instanced: InstancedMesh[] };
 
 export type HeadParts = { group: Group; whiskers: InstancedMesh; eyeGlow: MeshBasicMaterial; jaw: Group };
 
@@ -59,6 +59,7 @@ function addTeeth(parent: Object3D, teeth: readonly Tooth[], pointsDown: boolean
   kit.registry.geometries.push(geometry);
   const mesh = new InstancedMesh(geometry, kit.material, teeth.length);
   mesh.name = "dragon-teeth";
+  kit.registry.instanced.push(mesh);
   const placement = new Object3D();
   teeth.forEach((tooth, index) => {
     placement.position.set(...tooth.at);
@@ -157,6 +158,7 @@ function addMane(parent: Object3D, kit: { material: Material; registry: Registry
   kit.registry.geometries.push(geometry);
   const mane = new InstancedMesh(geometry, kit.material, 9);
   mane.name = "dragon-mane";
+  kit.registry.instanced.push(mane);
   const placement = new Object3D();
   for (let index = 0; index < 9; index++) {
     const along = index / 8;
@@ -220,6 +222,7 @@ export function buildHead(skin: ShaderMaterial, registry: Registry): HeadParts {
   const eyeGlow = addEyes(group, registry);
   const whiskers = new InstancedMesh(whiskerGeometry, whiskerMaterial, WHISKER_SPECS.length * WHISKER_SEGMENTS);
   whiskers.name = "dragon-whiskers";
+  registry.instanced.push(whiskers);
   whiskers.frustumCulled = false;
   whiskers.instanceMatrix.setUsage(DynamicDrawUsage);
   group.add(whiskers);

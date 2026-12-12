@@ -127,6 +127,7 @@ function makeInstanced(geometry: BufferGeometry, material: Material, capacity: n
 function disposeAll(registry: Registry): void {
   new Set(registry.geometries).forEach((geometry) => geometry.dispose());
   new Set(registry.materials).forEach((material) => material.dispose());
+  registry.instanced.forEach((mesh) => mesh.dispose());
 }
 
 type DragonRig = {
@@ -204,6 +205,8 @@ function buildRig(capacity: number, baseSpacing: number, registry: Registry): Dr
   const dorsalMaterial = makeFinMaterial(1);
   registry.geometries.push(segmentGeometry);
   registry.materials.push(scaleMaterial, dorsalMaterial);
+  const body = makeInstanced(segmentGeometry, scaleMaterial, capacity, "dragon-body");
+  registry.instanced.push(body);
   const frames: Frames = { forward: new Float64Array(VEC3_STRIDE * capacity), up: new Float64Array(VEC3_STRIDE * capacity), side: new Float64Array(VEC3_STRIDE * capacity) };
   const built = buildLimbs(registry);
   const spine: SpineBuffers = { total: new Float64Array(VEC3_STRIDE * capacity), part: new Float32Array(VEC3_STRIDE * capacity) };
@@ -211,7 +214,7 @@ function buildRig(capacity: number, baseSpacing: number, registry: Registry): Dr
     capacity,
     baseSpacing,
     visible: capacity,
-    body: makeInstanced(segmentGeometry, scaleMaterial, capacity, "dragon-body"),
+    body,
     dorsal: createDorsalFin(capacity, dorsalMaterial, registry),
     head: buildHead(scaleMaterial, registry),
     limbs: built.limbs,
@@ -230,7 +233,7 @@ function buildRig(capacity: number, baseSpacing: number, registry: Registry): Dr
  * `setQuality` chỉ đổi số đốt hiển thị, giữ nguyên chiều dài thân.
  */
 export function createDragon(opts: DragonOptions): XianxiaActor {
-  const registry: Registry = { geometries: [], materials: [] };
+  const registry: Registry = { geometries: [], materials: [], instanced: [] };
   const rig = buildRig(opts.segments ?? DRAGON_SEGMENTS, opts.spacing ?? DRAGON_SPACING, registry);
   const object = new Group();
   object.name = "dragon";
@@ -254,8 +257,6 @@ export function createDragon(opts: DragonOptions): XianxiaActor {
     headPosition: () => [...rig.headPoint],
     dispose() {
       disposeAll(registry);
-      rig.body.dispose();
-      rig.head.whiskers.dispose();
     },
   };
 }

@@ -119,7 +119,7 @@ void main() {
 }
 `;
 
-/** Đỉnh dùng cho vật liệu kim loại/răng/sừng và vây: không instancing, có `uv`. */
+/** Đỉnh dùng cho vật liệu kim loại/răng/sừng và vây: hỗ trợ instancing (răng, bờm), có `uv`. */
 export const DRAGON_PLAIN_VERTEX = /* glsl */ `
 varying vec3 vNormalView;
 varying vec3 vViewPosition;

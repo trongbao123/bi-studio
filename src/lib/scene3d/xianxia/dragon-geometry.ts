@@ -43,6 +43,8 @@ function seedNormal(forward: Vector3): void {
 /** Ống có bán kính đổi dần dọc đường tâm: đỉnh xếp theo vòng, mỗi vòng `sides + 1` đỉnh (đỉnh đầu và cuối vòng trùng vị trí). */
 export function taperedTubeGeometry(spec: TubeSpec): BufferGeometry {
   const { points, radii, sides } = spec;
+  if (points.length < 2) throw new Error("taperedTubeGeometry: points cần ≥ 2 điểm");
+  if (radii.length < 2) throw new Error("taperedTubeGeometry: radii cần ≥ 2 phần tử");
   const flatten = spec.flatten ?? 1;
   const rings = points.length;
   const ringSize = sides + 1;
@@ -86,7 +88,9 @@ export function taperedTubeGeometry(spec: TubeSpec): BufferGeometry {
 
 /** Gộp nhiều ống thành một geometry (sừng + nhánh sừng). */
 export function mergeTubes(parts: readonly BufferGeometry[]): BufferGeometry {
+  if (parts.length === 0) throw new Error("mergeTubes: danh sách ống rỗng");
   const merged = mergeGeometries(parts as BufferGeometry[]);
+  if (!merged) throw new Error("mergeTubes: không ghép được (rỗng hoặc thuộc tính lệch nhau)");
   parts.forEach((part) => part.dispose());
   return merged;
 }
@@ -108,6 +112,7 @@ function columnReach(phase: number, ribs: number): number {
  * `uv.x` chạy 0..ribs-1 (số nguyên đúng tại gân), `uv.y` = 0 ở gốc quạt, 1 ở mép; mép ngoài lõm giữa hai gân.
  */
 export function makeFanGeometry(spec: FanSpec): BufferGeometry {
+  if (spec.ribs < 2) throw new Error("makeFanGeometry: ribs cần ≥ 2");
   const columns = FAN_COLUMNS_PER_RIB * (spec.ribs - 1) + 1;
   const stride = FAN_ROWS + 1;
   const positions = new Float32Array(columns * stride * 3);

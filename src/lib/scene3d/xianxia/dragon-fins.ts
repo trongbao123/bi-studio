@@ -48,9 +48,14 @@ export function createDorsalFin(capacity: number, material: ShaderMaterial, regi
   mesh.name = "dragon-dorsal-fin";
   mesh.frustumCulled = false;
 
+  let uvSpacing = Number.NaN;
+  const uvAttribute = geometry.getAttribute("uv");
+
   return {
     mesh,
     update(pose, spacing, tSec) {
+      const writeUv = spacing !== uvSpacing;
+      uvSpacing = spacing;
       const { spine, frames, visible } = pose;
       for (let node = 0; node < visible; node++) {
         const fraction = node / Math.max(1, visible - 1);
@@ -69,13 +74,15 @@ export function createDorsalFin(capacity: number, material: ShaderMaterial, regi
             const sway = frames.side[at + axis] * flutter * along;
             positions[slot * VERTEX_STRIDE + axis] = root + lift + sweep + sway;
           }
-          uvs[slot * 2] = ribPhase;
-          uvs[slot * 2 + 1] = along;
+          if (writeUv) {
+            uvs[slot * 2] = ribPhase;
+            uvs[slot * 2 + 1] = along;
+          }
         }
       }
       geometry.setDrawRange(0, (visible - 1) * (ROWS_PER_NODE - 1) * 6);
       positionAttribute.needsUpdate = true;
-      geometry.getAttribute("uv").needsUpdate = true;
+      if (writeUv) uvAttribute.needsUpdate = true;
     },
   };
 }

@@ -25,9 +25,9 @@ export function bodyRadiusAt(fraction: number): number {
   return BODY_RADIUS * (TAIL_RADIUS_RATIO + (1 - TAIL_RADIUS_RATIO) * Math.pow(1 - clamped, TAPER_EXPONENT));
 }
 
-/** Chỉ số nút gần nhất với vị trí `fraction` dọc thân đang hiển thị. */
+/** Vị trí nút (số thực) ứng với `fraction` dọc thân đang hiển thị; nội suy giữa hai nút nên cùng một điểm trên thân với mọi số đốt. */
 export function nodeAtFraction(fraction: number, visible: number): number {
-  return Math.round(fraction * (visible - 1));
+  return fraction * (visible - 1);
 }
 
 export type NodeOffset = { side: number; up: number; forward: number };
@@ -37,13 +37,34 @@ const axisSide = new Vector3();
 const axisUp = new Vector3();
 const axisForward = new Vector3();
 
-/** Đặt `target` tại nút `node` theo hệ trục của nút, lệch `offset` (đơn vị thế giới) dọc các trục đó. */
+const spineLow = new Vector3();
+const spineHigh = new Vector3();
+const axisLow = new Vector3();
+
+type NodeSpan = { lower: number; upper: number; blend: number };
+
+function lerpAxis(source: Float64Array, span: NodeSpan, out: Vector3): Vector3 {
+  out.fromArray(source, VEC3_STRIDE * span.lower);
+  axisLow.fromArray(source, VEC3_STRIDE * span.upper);
+  return out.lerp(axisLow, span.blend);
+}
+
+/**
+ * Đặt `target` tại vị trí `node` (số thực, nội suy giữa hai nút kề) theo hệ trục của xương sống, lệch `offset` (đơn vị thế giới)
+ * dọc các trục đó.
+ */
 export function anchorToNode(target: Object3D, pose: SpinePose, node: number, offset: NodeOffset): void {
-  const at = VEC3_STRIDE * node;
-  axisSide.fromArray(pose.frames.side, at);
-  axisUp.fromArray(pose.frames.up, at);
-  axisForward.fromArray(pose.frames.forward, at);
-  target.position.fromArray(pose.spine, at);
+  const lower = Math.min(pose.visible - 1, Math.max(0, Math.floor(node)));
+  const upper = Math.min(pose.visible - 1, lower + 1);
+  const blend = Math.min(1, Math.max(0, node - lower));
+  const span: NodeSpan = { lower, upper, blend };
+  lerpAxis(pose.frames.forward, span, axisForward).normalize();
+  lerpAxis(pose.frames.up, span, axisUp);
+  axisUp.addScaledVector(axisForward, -axisUp.dot(axisForward)).normalize();
+  axisSide.crossVectors(axisUp, axisForward);
+  spineLow.fromArray(pose.spine, VEC3_STRIDE * lower);
+  spineHigh.fromArray(pose.spine, VEC3_STRIDE * upper);
+  target.position.copy(spineLow.lerp(spineHigh, blend));
   target.position.addScaledVector(axisSide, offset.side).addScaledVector(axisUp, offset.up).addScaledVector(axisForward, offset.forward);
   basis.makeBasis(axisSide, axisUp, axisForward);
   target.quaternion.setFromRotationMatrix(basis);
