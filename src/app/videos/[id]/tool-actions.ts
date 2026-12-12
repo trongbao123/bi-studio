@@ -5,10 +5,10 @@ import { revalidatePath } from "next/cache";
 import { attempt, rerenderAction, type ActionState } from "@/app/actions";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
-import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { actionsRunsUrl, availableVideoTools, videoToolCommand, type VideoToolId } from "@/lib/flow/video-tools";
 import { isLifeStory } from "@/lib/story/life";
+import { releaseRewriteLock } from "@/lib/story/rewrite-lock";
 import { dispatchCommand } from "@/lib/story/videos";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 
@@ -28,8 +28,8 @@ async function loadToolInput(videoId: number) {
   return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), life: isLifeStory({ genre: row.genre }) };
 }
 
-async function releaseRewriteLock(videoId: number): Promise<string> {
-  await db().update(videos).set({ meta: metaWithoutKeysSql(["slimRewriting"]) }).where(eq(videos.id, videoId));
+async function unlockVideo(videoId: number): Promise<string> {
+  await releaseRewriteLock(videoId);
   return "Đã bỏ khoá — video sẽ được nhận dựng ở lượt kế tiếp.";
 }
 
@@ -56,7 +56,7 @@ export async function runVideoToolAction(videoId: number, tool: VideoToolId): Pr
     const input = await loadToolInput(videoId);
     if (!input) throw new Error("Không tìm thấy video.");
     if (!availableVideoTools(input).includes(tool)) throw new Error("Video đang ở trạng thái không dùng được công cụ này. Tải lại trang để xem việc hợp lệ.");
-    const message = tool === "unlock" ? await releaseRewriteLock(videoId) : await dispatchTool(tool, videoId, input.chapterId);
+    const message = tool === "unlock" ? await unlockVideo(videoId) : await dispatchTool(tool, videoId, input.chapterId);
     revalidatePath("/videos", "layout");
     return message;
   });

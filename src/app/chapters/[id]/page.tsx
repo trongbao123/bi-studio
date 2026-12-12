@@ -17,9 +17,10 @@ import { manualPromptOf, previousChapters } from "@/lib/story/service";
 import { db } from "@/db";
 import { chapters, series } from "@/db/schema";
 import { doctorVerdict, loadChapterDoctor, shortAxisLabel, type ChapterDoctor } from "@/lib/chapter-doctor";
+import { actionsRunsUrl, canRewriteLifeStory, REWRITE_UNAVAILABLE_MESSAGE } from "@/lib/flow/video-tools";
 import { parseId } from "@/lib/params";
 import { isLifeStory } from "@/lib/story/life";
-import { chapterMainVideo } from "@/lib/story/series-view";
+import { chapterMainVideo, type ChapterMainVideo } from "@/lib/story/series-view";
 import { reviewScoreTone } from "@/lib/studio/script-review";
 import { architectDryAction, releaseRewriteHoldAction, rescoreChapterAction, rewriteChapterAction } from "./actions";
 
@@ -36,6 +37,13 @@ export default function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
       <ChapterDetail params={params} />
     </Suspense>
   );
+}
+
+/** Lý do tắt nút "Viết lại truyện" (cùng điều kiện với server action); undefined = dùng được. */
+function rewriteDisabledReason(video: ChapterMainVideo | null): string | undefined {
+  if (!video) return "Chương chưa có video — dùng “AI viết lại” ở đầu trang.";
+  const allowed = canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, life: true });
+  return allowed ? undefined : REWRITE_UNAVAILABLE_MESSAGE;
 }
 
 async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -57,7 +65,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
   ]);
   const prev = neighbours.find((n) => n.number === c.number - 1);
   const next = neighbours.find((n) => n.number === c.number + 1);
-  const actionsUrl = process.env.GH_REPO ? `https://github.com/${process.env.GH_REPO}/actions/workflows/render.yml` : null;
+  const actionsUrl = actionsRunsUrl(process.env.GH_REPO);
   const prompt = approved ? null : manualPromptOf(s, previous, c);
   const words = c.content.trim() ? c.content.trim().split(/\s+/).length : 0;
   const paragraphs = c.content.split(/\n+/).filter((line) => line.trim());
@@ -128,7 +136,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
               action={rewriteChapterAction.bind(null, c.id)}
               label="Viết lại truyện" pendingLabel="Đang gửi lệnh…" actionsUrl={actionsUrl} destructive
               hint="Cảnh báo: chương tạm trống và ảnh, giọng cũ của video bị xoá để làm lại."
-              disabledReason={video ? undefined : "Chương chưa có video — dùng “AI viết lại” ở đầu trang."}
+              disabledReason={rewriteDisabledReason(video)}
               confirmText="Viết lại toàn bộ truyện? Ảnh và giọng cũ của video sẽ bị xoá và làm lại. Không hoàn tác được."
             />
           </div>

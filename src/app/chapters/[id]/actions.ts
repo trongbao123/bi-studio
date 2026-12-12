@@ -1,17 +1,18 @@
 "use server";
 
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, series } from "@/db/schema";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
+import { canRewriteLifeStory, REWRITE_UNAVAILABLE_MESSAGE } from "@/lib/flow/video-tools";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { chapterToolCommand, type ChapterToolRequest } from "@/lib/story/chapter-commands";
 import { isLifeStory } from "@/lib/story/life";
+import { releaseRewriteLock } from "@/lib/story/rewrite-lock";
 import { chapterMainVideo } from "@/lib/story/series-view";
 import { dispatchCommand } from "@/lib/story/videos";
-import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
 
 const PAUSED_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 const UNAUTHORIZED_MESSAGE = "Cần đăng nhập.";
@@ -58,6 +59,7 @@ export async function rewriteChapterAction(chapterId: number): Promise<ActionSta
     await assertLifeChapter(chapterId);
     const video = await chapterMainVideo(chapterId);
     if (!video) throw new Error(NO_VIDEO_MESSAGE);
+    if (!canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, life: true })) throw new Error(REWRITE_UNAVAILABLE_MESSAGE);
     await sendCommand({ tool: "liferewrite", videoId: video.id });
     revalidatePath(`/chapters/${chapterId}`);
     return "Đã gửi lệnh viết lại truyện — video của chương chờ viết lại xong mới dựng.";
@@ -68,12 +70,9 @@ export async function rewriteChapterAction(chapterId: number): Promise<ActionSta
 export async function releaseRewriteHoldAction(chapterId: number): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: UNAUTHORIZED_MESSAGE };
   return attempt(async () => {
-    const released = await db()
-      .update(videos)
-      .set({ meta: metaWithoutKeysSql(["slimRewriting"]) })
-      .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->>'slimRewriting' = 'true'`))
-      .returning({ id: videos.id });
-    if (!released.length) throw new Error("Video của chương không còn bị khoá — tải lại trang.");
+    const video = await chapterMainVideo(chapterId);
+    if (!video) throw new Error(NO_VIDEO_MESSAGE);
+    await releaseRewriteLock(video.id);
     revalidatePath(`/chapters/${chapterId}`);
     return "Đã bỏ khoá — video sẽ được dựng ở lượt chạy tới.";
   });

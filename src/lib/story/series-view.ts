@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, crewJobs, videos } from "@/db/schema";
+import { chapters, crewJobs, videos, type Video } from "@/db/schema";
 
 export type SeriesCover = { videoId: number; version: number | null };
 
@@ -27,12 +27,12 @@ export async function latestCriticScores(chapterIds: number[]): Promise<Map<numb
   return new Map(rows.flatMap((row) => (row.chapterId === null || row.score === null ? [] : [[row.chapterId, row.score] as const])));
 }
 
-export type ChapterMainVideo = { id: number; status: string; rewriteHeld: boolean };
+export type ChapterMainVideo = { id: number; status: Video["status"]; youtubeVideoId: string | null; rewriteHeld: boolean };
 
 /** Video dài mới nhất của chương (bỏ bản gộp và Short) + cờ đang chờ viết lại truyện (`meta.slimRewriting`); null = chương chưa có video. */
 export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVideo | null> {
   const [row] = await db()
-    .select({ id: videos.id, status: videos.status, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` })
+    .select({ id: videos.id, status: videos.status, youtubeVideoId: videos.youtubeVideoId, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` })
     .from(videos)
     .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`))
     .orderBy(desc(videos.id))

@@ -7,6 +7,7 @@ import { notify, WEB_URL } from "@/lib/notify";
 import { isLifeStory, lifeTargetWords } from "@/lib/story/life";
 import { maxContinues } from "@/lib/story/prompts";
 import { hasUnresolvedOpeningGate, writeChapterStep } from "@/lib/story/service";
+import { discardRenderLeftovers } from "./render-leftovers";
 import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
 
 /** Khoá app_settings giữ bản truyện cũ trước khi viết lại — khôi phục bằng tay nếu bản mới tệ hơn. */
@@ -24,7 +25,7 @@ export function untouchedByRender(video: { progress: unknown; assets: unknown })
 /**
  * Viết lại từng video (tuần tự); video không hợp lệ thì bỏ qua kèm lý do. Lỗi một truyện không chặn truyện sau.
  * Id có tiền tố "!" = ép viết lại cả video đã dựng dở (chủ kênh chọn): xoá tiến độ/tài sản cũ để lần dựng sau làm lại
- * từ đầu theo truyện mới — bên gọi tự xoá release + cache Actions của video (ảnh truyện cũ không khớp truyện mới).
+ * từ đầu theo truyện mới, và tự xoá release + cache Actions của video (render.ts khôi phục ảnh/giọng từ đó; để lại thì truyện mới bị dựng bằng ảnh truyện cũ).
  */
 export async function rewriteLifeStories(targets: string[]): Promise<void> {
   for (const target of targets) {
@@ -52,6 +53,7 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   if (!isLifeStory(row.series)) return `⏭ Video #${videoId}: không phải chuyện đời`;
   if (video.status !== "queued") return `⏭ Video #${videoId}: đang ${video.status}, không viết lại`;
   if (!force && !untouchedByRender(video)) return `⏭ Video #${videoId}: đã có ảnh/giọng theo truyện cũ — không viết lại`;
+  if (force) await discardRenderLeftovers(videoId);
   if (force) await db().update(videos).set({ progress: { steps: {} }, assets: {}, error: null }).where(eq(videos.id, videoId));
   const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate, status: chapter.status };
   await db().insert(appSettings).values({ key: rewriteBackupKey(chapter.id), value: { ...backup, at: new Date().toISOString() } }).onConflictDoNothing();

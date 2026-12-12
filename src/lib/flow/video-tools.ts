@@ -17,9 +17,8 @@ const QC_RERUN_STATUSES: readonly Video["status"][] = ["awaiting_approval", "hel
 const RERENDER_STATUSES: readonly Video["status"][] = ["queued", "ready", "failed", "held", "awaiting_approval"];
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 
-const COMMAND_BUILDERS: Record<Exclude<VideoToolId, "unlock">, (ids: { videoId: number; chapterId: number }) => string> = {
+const COMMAND_BUILDERS: Record<Exclude<VideoToolId, "unlock" | "rerender">, (ids: { videoId: number; chapterId: number }) => string> = {
   requc: ({ videoId }) => `requc:${videoId}`,
-  rerender: ({ videoId }) => `rerender:${videoId}`,
   lifethumbs: ({ videoId }) => `lifethumbs:${videoId}`,
   retitle: ({ videoId }) => `retitle:${videoId}`,
   doctorscore: ({ chapterId }) => `doctorscore:${chapterId}`,
@@ -39,8 +38,15 @@ function canRedoLifeAssets({ status, life }: VideoToolInput): boolean {
   return life && status !== "rendering";
 }
 
-function canRewriteLife(video: VideoToolInput): boolean {
-  return !video.youtubeVideoId && canRedoLifeAssets(video);
+/** Lý do hiển thị/ném lỗi khi `canRewriteLifeStory` trả false. */
+export const REWRITE_UNAVAILABLE_MESSAGE = "Chỉ viết lại được khi video đang chờ dựng (chưa dựng, chưa đăng YouTube, chưa bị khoá viết lại).";
+
+/**
+ * Một nơi quyết định "Viết lại truyện" có dùng được không — trang video, tờ duyệt, trang chương và server action cùng gọi.
+ * Khớp pipeline/life-rewrite.ts: chỉ video chuyện đời đang `queued`, chưa lên YouTube, chưa bị khoá viết lại.
+ */
+export function canRewriteLifeStory({ status, youtubeVideoId, slimRewriting, life }: Pick<VideoToolInput, "status" | "youtubeVideoId" | "slimRewriting" | "life">): boolean {
+  return life && status === "queued" && !youtubeVideoId && !slimRewriting;
 }
 
 /** Công cụ hợp lệ với trạng thái hiện tại của video, theo thứ tự hiện nút. Video bị khoá hàng chỉ còn "bỏ khoá". */
@@ -52,14 +58,14 @@ export function availableVideoTools(video: VideoToolInput): VideoToolId[] {
     ["lifethumbs", canRedoLifeAssets(video)],
     ["retitle", canRedoLifeAssets(video)],
     ["doctorscore", canRedoLifeAssets(video)],
-    ["liferewrite", canRewriteLife(video)],
+    ["liferewrite", canRewriteLifeStory(video)],
   ];
   return tools.filter(([, allowed]) => allowed).map(([tool]) => tool);
 }
 
-/** Lệnh `render.yml` (JOB_ARG) của công cụ; "bỏ khoá" chỉ sửa DB nên không có lệnh. */
+/** Lệnh `render.yml` (JOB_ARG) của công cụ; "bỏ khoá" chỉ sửa DB và "dựng lại" đi qua `rerenderAction` nên không có lệnh. */
 export function videoToolCommand(tool: VideoToolId, videoId: number, chapterId: number): string | null {
-  if (tool === "unlock") return null;
+  if (tool === "unlock" || tool === "rerender") return null;
   return COMMAND_BUILDERS[tool]({ videoId, chapterId });
 }
 

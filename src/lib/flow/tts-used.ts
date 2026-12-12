@@ -3,8 +3,10 @@ import type { FlowData } from "./model";
 
 type TtsSource = Pick<FlowData, "series" | "video">;
 
+export type NarratorKind = "life" | "history" | null;
+
 /** Bộ truyện đọc bằng VieNeu (chuyện đời / lịch sử) hay Gemini (các thể loại khác). */
-export const narratorKindOf = (flags: { life: boolean; history: boolean }): "life" | "history" | null => {
+export const narratorKindOf = (flags: { life: boolean; history: boolean }): NarratorKind => {
   if (flags.life) return "life";
   return flags.history ? "history" : null;
 };
