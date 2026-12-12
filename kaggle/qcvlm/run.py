@@ -42,7 +42,7 @@ def shell(args: list[str]) -> None:
 
 
 def install_dependencies() -> None:
-    packages = ["transformers>=4.57.0", "accelerate", "faster-whisper>=1.1.0", "pillow"]
+    packages = ["transformers>=4.57.0", "accelerate", "faster-whisper>=1.1.0", "av<19", "pillow"]
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", *packages], check=True)
 
 

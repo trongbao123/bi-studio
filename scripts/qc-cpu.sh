@@ -39,10 +39,10 @@ for file in "$model" "$projector"; do
 done
 
 venv="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/mts-qc-python"
-if [[ ! -f "$venv/qc-deps-v1" ]]; then
+if [[ ! -f "$venv/qc-deps-v2" ]]; then
   python3 -m venv "$venv"
-  "$venv/bin/python" -m pip install --disable-pip-version-check 'faster-whisper==1.2.1' 'pillow==11.3.0'
-  touch "$venv/qc-deps-v1"
+  "$venv/bin/python" -m pip install --disable-pip-version-check 'faster-whisper==1.2.1' 'av==18.0.0' 'pillow==11.3.0'
+  touch "$venv/qc-deps-v2"
 fi
 server=$(find "$binary_dir" -type f -name llama-server -print -quit)
 lib_dirs=$(find "$binary_dir" -name '*.so*' -printf '%h\n' | sort -u | paste -sd: -)
