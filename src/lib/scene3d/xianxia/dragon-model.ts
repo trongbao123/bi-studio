@@ -15,6 +15,9 @@ export const DRAGON_MODEL_URL = "/models/dragon-khyoocumber.glb";
 export const DRAGON_MODEL_BODY_LENGTH = 26;
 export const DRAGON_MODEL_SAMPLES = 64;
 
+/** Rồng chính đang dùng: mô hình GLB hay rồng thủ tục dự phòng (kèm lý do nạp lỗi). */
+export type DragonSource = { kind: "model" } | { kind: "procedural"; reason: string };
+
 const MIN_VISIBLE_SAMPLES = 16;
 const VEC3_STRIDE = 3;
 const SPINE_ROWS = 3;
@@ -50,6 +53,7 @@ function firstMesh(model: Object3D): Mesh {
 
 /** Geometry đã nướng phép biến đổi node, đổi sang toạ độ thân (`aBody`) và pháp tuyến theo hệ thân. */
 function bakeBodyGeometry(mesh: Mesh, bodyLength: number): BufferGeometry {
+  if (!mesh.geometry.getAttribute("normal")) throw new Error("createModelDragon: mesh thiếu thuộc tính normal");
   mesh.updateWorldMatrix(true, false);
   const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
   const positions = geometry.getAttribute("position").array;
@@ -72,7 +76,8 @@ function patchBodyShader(shader: Pick<WebGLProgramParametersWithUniforms, "unifo
 
 /** Vật liệu không đổ bóng như bản GLB (màu gốc nguyên vẹn), dùng đúng texture gốc; uốn thân và viền sáng chèn qua `onBeforeCompile`. */
 function makeBodyMaterial(source: Material, uniforms: BendUniforms): MeshBasicMaterial {
-  const { map = null, color } = source as { map?: Texture | null; color?: Color };
+  const { map: sourceMap = null, color } = source as { map?: Texture | null; color?: Color };
+  const map = sourceMap ? sourceMap.clone() : null;
   if (map) map.anisotropy = MAP_ANISOTROPY;
   const material = new MeshBasicMaterial({ map, side: DoubleSide });
   if (color) material.color.copy(color);
@@ -138,7 +143,7 @@ type ModelDragonOptions = { model: Object3D; path: FlightPath; bodyLength?: numb
  * giữ texture và màu gốc, thêm viền sáng fresnel nhẹ.
  *
  * @remarks `setQuality` chỉ đổi số nút xương sống lấy mẫu; chiều dài thân và vị trí đầu giữ nguyên.
- * Actor sở hữu geometry đã nướng, vật liệu và texture màu của `model`: `dispose` giải phóng cả ba.
+ * Actor chỉ dispose geometry đã nướng, vật liệu, bản sao texture màu và bảng xương sống của chính nó; `model` gốc không bị đổi hay giải phóng.
  */
 export function createModelDragon(opts: ModelDragonOptions): XianxiaActor {
   const bodyLength = opts.bodyLength ?? DRAGON_MODEL_BODY_LENGTH;

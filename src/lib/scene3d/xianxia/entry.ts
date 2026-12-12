@@ -3,7 +3,7 @@
 import { ACESFilmicToneMapping, WebGLRenderer, type Object3D } from "three";
 import type { FrameTiming } from "@/lib/scene3d/frame-contract";
 import { frameTimeSec, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
-import { DRAGON_MODEL_URL, loadDragonModel } from "@/lib/scene3d/xianxia/dragon-model";
+import { DRAGON_MODEL_URL, loadDragonModel, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
 import { createPostChain, postChainPlan, type PostChain } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createActorStage, type ActorStage } from "@/lib/scene3d/xianxia/stage";
@@ -25,7 +25,7 @@ export type XianxiaInitOptions = {
 
 declare global {
   interface Window {
-    initXianxia(options: XianxiaInitOptions): Promise<{ totalFrames: number; renderer: string }>;
+    initXianxia(options: XianxiaInitOptions): Promise<{ totalFrames: number; renderer: string; dragon: DragonSource }>;
   }
 }
 
@@ -39,13 +39,16 @@ function describeRenderer(renderer: WebGLRenderer): string {
   return String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "unknown");
 }
 
-/** Nạp rồng GLB; lỗi thì ghi log và trả `undefined` để sân khấu dùng rồng thủ tục dự phòng. */
-async function tryLoadDragonModel(): Promise<Object3D | undefined> {
+type LoadedDragon = { model?: Object3D; source: DragonSource };
+
+/** Nạp rồng GLB; lỗi thì ghi log và báo `procedural` kèm lý do để sân khấu dùng rồng thủ tục dự phòng. */
+async function tryLoadDragonModel(): Promise<LoadedDragon> {
   try {
-    return await loadDragonModel(DRAGON_MODEL_URL);
+    return { model: await loadDragonModel(DRAGON_MODEL_URL), source: { kind: "model" } };
   } catch (error) {
-    console.error(`Không nạp được rồng mô hình ${DRAGON_MODEL_URL}, dùng rồng thủ tục:`, error);
-    return undefined;
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`Không nạp được rồng mô hình ${DRAGON_MODEL_URL}, dùng rồng thủ tục: ${reason}`);
+    return { source: { kind: "procedural", reason } };
   }
 }
 
@@ -57,13 +60,14 @@ async function initXianxia(options: XianxiaInitOptions) {
   renderer.setPixelRatio(1);
   renderer.setSize(width * supersample, height * supersample, false);
   renderer.toneMapping = ACESFilmicToneMapping;
-  const stage = createActorStage({ seed: STAGE_SEED, aspect: width / height, dragonModel: await tryLoadDragonModel() });
+  const dragon = await tryLoadDragonModel();
+  const stage = createActorStage({ seed: STAGE_SEED, aspect: width / height, dragonModel: dragon.model });
   const chain = createPostChain(renderer, postChainPlan(FILM_QUALITY, supersample), { width: width * supersample, height: height * supersample });
   const frameCanvas = Object.assign(document.createElement("canvas"), { width, height });
   const copy = frameCanvas.getContext("2d")!;
   copy.imageSmoothingQuality = "high";
   session = { stage, chain, renderer, frameCanvas, copy, options };
-  return { totalFrames: Math.round(options.seconds * options.fps), renderer: describeRenderer(renderer) };
+  return { totalFrames: Math.round(options.seconds * options.fps), renderer: describeRenderer(renderer), dragon: dragon.source };
 }
 
 const blobToBase64 = (blob: Blob) =>

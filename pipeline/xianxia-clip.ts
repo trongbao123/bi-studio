@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { DRAGON_MODEL_URL } from "@/lib/scene3d/xianxia/dragon-model";
+import { DRAGON_MODEL_URL, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
 import { XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { assertRendererMatches, bundleBrowserEntry, chromeLaunchOptions, findChrome, FRAME_TIMEOUT_MS, withTimeout } from "./three-browser";
 
@@ -47,6 +47,35 @@ export function parseXianxiaShotArg(arg: string): ShotConfig {
   return { scene, atSec, width, height, supersample: 1 };
 }
 
+/** Dòng log nói rõ rồng nào được dựng; rồng thủ tục kèm lý do để batch không im lặng dùng dự phòng. */
+export function describeDragonSource(source: DragonSource): string {
+  return source.kind === "model" ? "Rồng: mô hình GLB" : `Rồng: thủ tục (dự phòng, GLB nạp lỗi: ${source.reason})`;
+}
+
+const CONSOLE_LABELS: Record<string, string> = { error: "error", warning: "warn" };
+
+/** Dòng log cho console của trang; chỉ error/warning được chuyển tiếp, loại khác trả `null`. */
+export function formatPageConsole(type: string, text: string): string | null {
+  const label = CONSOLE_LABELS[type];
+  return label ? `[trang:${label}] ${text}` : null;
+}
+
+export type RouteDeps = { script: string; html: string; readAsset(name: string): Promise<Buffer> };
+export type RouteReply = { status: number; contentType: string; body: string | Buffer };
+
+/** Trả lời một request của trang chụp: GLB từ đĩa (lỗi đọc → 404 để fetch không treo), bundle, hoặc html. */
+export async function routeResponse(pathname: string, deps: RouteDeps): Promise<RouteReply> {
+  if (pathname === DRAGON_MODEL_URL) {
+    try {
+      return { status: 200, contentType: "model/gltf-binary", body: await deps.readAsset(pathname) };
+    } catch {
+      return { status: 404, contentType: "text/plain", body: `Không đọc được ${pathname}` };
+    }
+  }
+  const isBundle = pathname === "/bundle.js";
+  return { status: 200, contentType: isBundle ? "text/javascript" : "text/html", body: isBundle ? deps.script : deps.html };
+}
+
 export type ShotOptions = { outDir: string; gpu: boolean; log: (text: string) => void };
 
 /** Chụp đúng một khung ở `cfg.atSec` ra `<outDir>/<scene>-t<giây>.jpg`; đòi GPU mà ra bộ vẽ phần mềm thì ném lỗi. */
@@ -57,18 +86,19 @@ export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promis
   try {
     const page = await browser.newPage({ viewport: { width: cfg.width, height: cfg.height } });
     page.on("pageerror", (error) => opts.log(`[trang] ${error.message}`));
+    page.on("console", (message) => {
+      const line = formatPageConsole(message.type(), message.text());
+      if (line) opts.log(line);
+    });
     let jpeg: Buffer | undefined;
     await page.exposeFunction("__pushFrame", (base64: string) => void (jpeg = Buffer.from(base64, "base64")));
-    await page.route(`${ORIGIN}/**`, async (route) => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname === DRAGON_MODEL_URL) return route.fulfill({ status: 200, contentType: "model/gltf-binary", body: await readFile(path.join(PUBLIC_DIR, pathname)) });
-      const isBundle = pathname === "/bundle.js";
-      return route.fulfill({ status: 200, contentType: isBundle ? "text/javascript" : "text/html", body: isBundle ? script : html });
-    });
+    const deps: RouteDeps = { script, html, readAsset: (name) => readFile(path.join(PUBLIC_DIR, name)) };
+    await page.route(`${ORIGIN}/**`, async (route) => route.fulfill(await routeResponse(new URL(route.request().url()).pathname, deps)));
     await page.goto(`${ORIGIN}/index.html`);
     const initOptions = { scene: cfg.scene, width: cfg.width, height: cfg.height, supersample: cfg.supersample, fps: XIANXIA_FPS, seconds: 1 / XIANXIA_FPS, startSec: cfg.atSec };
     const info = await withTimeout(page.evaluate((o) => window.initXianxia(o), initOptions), FRAME_TIMEOUT_MS * INIT_TIMEOUT_FRAMES, "Khởi tạo cảnh tu tiên");
     opts.log(`Bộ vẽ: ${info.renderer}`);
+    opts.log(describeDragonSource(info.dragon));
     assertRendererMatches(info.renderer, { gpu: opts.gpu });
     const timing = await withTimeout(page.evaluate(() => window.renderFrame(0)), FRAME_TIMEOUT_MS * INIT_TIMEOUT_FRAMES, "Khung chụp");
     opts.log(`Vẽ ${timing.render.toFixed(0)} ms, mã hoá ${timing.encode.toFixed(0)} ms`);
