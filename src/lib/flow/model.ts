@@ -84,9 +84,8 @@ export type FlowData = {
     progress: VideoProgress;
     uploadStatus: Video["uploadStatus"];
     uploadError: string | null;
-    youtubeVideoId: string | null; youtubeShortId: string | null;
-    /** Tiến độ viết lại truyện; chỉ có khi video còn cờ `pendingAssetCleanup`, còn lại null. */
-    rewriteProgress: import("@/lib/story/rewrite-state").RewriteProgress | null;
+    youtubeVideoId: string | null;
+    youtubeShortId: string | null;
   };
   /** `content`: toàn bộ chương để đọc ngay trên màn flow; `outline`: dàn ý (đầu vào của AI viết). */
   chapter: { id: number; number: number; title: string; words: number; content: string; outline: string; approvedAt: string };

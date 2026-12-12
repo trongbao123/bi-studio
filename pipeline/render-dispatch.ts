@@ -130,10 +130,10 @@ const MS_PER_MINUTE = 60_000;
 export const renderDoneStepsSql = sql<number>`(select count(*)::int from jsonb_each(coalesce(${videos.progress}->'steps', '{}'::jsonb)) as step(key, value) where step.value->>'state' = 'done')`;
 
 /**
- * Video không đang được viết lại truyện (`meta.slimRewriting`) và không còn ảnh truyện cũ chờ dọn (`meta.pendingAssetCleanup`), xem life-rewrite.ts. `renderVideo` hoãn nhận video đó, nên nếu nó
+ * Video không đang được viết lại truyện (`meta.slimRewriting`, xem life-rewrite.ts). `renderVideo` hoãn nhận video đó, nên nếu nó
  * đứng đầu hàng thì chiếm "1 video/kênh" mỗi lượt mà không dựng được gì, chặn cả hàng phía sau — loại khỏi hàng đợi ngay từ đầu.
  */
-export const notSlimRewriting = () => sql`${videos.meta}->>'slimRewriting' is distinct from 'true' and ${videos.meta}->>'pendingAssetCleanup' is distinct from 'true'`;
+export const notSlimRewriting = () => sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`;
 
 /** Video chưa được đẩy job riêng trong `RENDER_REDISPATCH_MINUTES` phút qua (quá hạn mà job không chạy thì tự đủ điều kiện đẩy lại). */
 export function notDispatchedRecently(now: Date) {

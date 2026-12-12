@@ -17,12 +17,12 @@ import { manualPromptOf, previousChapters } from "@/lib/story/service";
 import { db } from "@/db";
 import { chapters, series } from "@/db/schema";
 import { doctorVerdict, loadChapterDoctor, shortAxisLabel, type ChapterDoctor } from "@/lib/chapter-doctor";
-import { actionsRunsUrl, canRewriteLifeStory, REWRITE_UNAVAILABLE_MESSAGE } from "@/lib/flow/video-tools";
+import { actionsRunsUrl } from "@/lib/flow/video-tools";
 import { parseId } from "@/lib/params";
 import { isLifeStory } from "@/lib/story/life";
-import { chapterMainVideo, type ChapterMainVideo } from "@/lib/story/series-view";
+import { chapterMainVideo } from "@/lib/story/series-view";
 import { reviewScoreTone } from "@/lib/studio/script-review";
-import { architectDryAction, releaseRewriteHoldAction, rescoreChapterAction, rewriteChapterAction } from "./actions";
+import { architectDryAction, rescoreChapterAction } from "./actions";
 
 export const maxDuration = 300;
 
@@ -37,13 +37,6 @@ export default function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
       <ChapterDetail params={params} />
     </Suspense>
   );
-}
-
-/** Lý do tắt nút "Viết lại truyện" (cùng điều kiện với server action); undefined = dùng được. */
-function rewriteDisabledReason(video: ChapterMainVideo | null): string | undefined {
-  if (!video) return "Chương chưa có video — dùng “AI viết lại” ở đầu trang.";
-  const allowed = canRewriteLifeStory({ status: video.status, youtubeVideoId: video.youtubeVideoId, slimRewriting: video.rewriteHeld, pendingAssetCleanup: video.pendingAssetCleanup, rewriteProgress: video.rewriteProgress, life: true });
-  return allowed ? undefined : REWRITE_UNAVAILABLE_MESSAGE;
 }
 
 async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -87,8 +80,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
       {video?.rewriteHeld && (
         <section aria-label="Đang chờ viết lại" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.06] p-4">
           <p className="flex items-center gap-2 text-lg font-bold text-amber-200"><Hourglass size={ICON_SIZE} aria-hidden="true" /> Đang chờ viết lại — chưa dựng</p>
-          <p className="text-base text-muted">Video của chương này bị giữ lại vì truyện đang được viết lại hoặc chưa qua cổng kịch bản. Bỏ khoá nếu bạn muốn dựng ngay bản hiện tại.</p>
-          <ActionForm action={releaseRewriteHoldAction.bind(null, c.id)} submitLabel="Bỏ khoá, cho dựng" pendingLabel="Đang bỏ khoá…" variant="secondary" buttonClassName="min-h-12 w-full !text-base sm:w-auto" />
+          <p className="text-base text-muted">Video của chương này bị giữ lại vì truyện đang được viết lại hoặc chưa qua cổng kịch bản. Video tự vào hàng dựng khi truyện qua cổng kịch bản.</p>
         </section>
       )}
 
@@ -131,13 +123,6 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
               label="Chạy thử Story Architect" pendingLabel="Đang gửi lệnh…" actionsUrl={actionsUrl}
               hint="Xem Architect sẽ chọn hướng nào cho chương; không lưu gì vào truyện."
               confirmText="Chạy thử Story Architect cho chương này? Chỉ xem kết quả, không lưu."
-            />
-            <ChapterToolForm
-              action={rewriteChapterAction.bind(null, c.id)}
-              label="Viết lại truyện" pendingLabel="Đang gửi lệnh…" actionsUrl={actionsUrl} destructive
-              hint="Cảnh báo: chương tạm trống và ảnh, giọng cũ của video bị xoá để làm lại."
-              disabledReason={rewriteDisabledReason(video)}
-              confirmText="Viết lại toàn bộ truyện? Ảnh và giọng cũ của video sẽ bị xoá và làm lại. Không hoàn tác được."
             />
           </div>
         </details>

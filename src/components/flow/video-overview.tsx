@@ -5,14 +5,14 @@ import Link from "next/link";
 import { formatSlot, type CardId, type FlowData, type Issue } from "@/lib/flow/model";
 import type { FlowSummary } from "@/lib/flow/summary";
 import { STATUS_LABEL } from "@/lib/flow/video-status";
-import { availableVideoTools, passVerdictView, pendingCleanupView, type PendingCleanupView } from "@/lib/flow/video-tools";
+import { availableVideoTools, passVerdictView } from "@/lib/flow/video-tools";
 import type { StatusView } from "@/lib/settings-status";
 import { videoHubHref } from "@/lib/video-review";
 import { StepList } from "./mobile-summary";
 import { Chip, type ChipTone } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
-import { VideoToolButtons, useVideoTool, VIDEO_TOOL_COPY, VideoToolResultNote } from "./video-tools";
+import { VideoToolButtons } from "./video-tools";
 
 const SCORE_MAX = 100;
 const SCORE_DECIMALS = 10;
@@ -95,48 +95,12 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
   );
 }
 
-type PendingCleanupCopy = { title: string; body: string; tool: "lifecleanup" | "liferewrite" | null };
-
-const PENDING_CLEANUP_COPY: Record<Exclude<PendingCleanupView, "none" | "orphan">, PendingCleanupCopy> = {
-  finished: { title: "Chưa xoá xong ảnh truyện cũ — chưa dựng", body: "Truyện mới đã viết xong nhưng ảnh và giọng của truyện cũ chưa dọn hết. Dọn xong video mới vào hàng dựng.", tool: "lifecleanup" },
-  running: { title: "Đang viết lại — chưa dựng", body: "Truyện đang được viết lại. Chờ viết xong rồi dọn ảnh cũ; chưa có việc nào để bấm lúc này.", tool: null },
-  stalled: { title: "Viết lại bị gián đoạn — chưa dựng", body: "Lượt viết lại truyện đã dừng giữa chừng (bị huỷ hoặc hết giờ) nên truyện chưa hoàn chỉnh. Viết lại truyện để chạy lại từ đầu.", tool: "liferewrite" },
-};
-
-type PendingCleanupBlockProps = { view: PendingCleanupView; status: FlowData["video"]["status"]; run: (tool: "lifecleanup" | "liferewrite") => void; pending: boolean; result: Parameters<typeof VideoToolResultNote>[0]["result"] };
-
-/** Khối "ảnh truyện cũ chưa dọn": nút chỉ hiện khi bước tiếp theo thật sự chạy được; cờ treo trên video không dựng được chỉ là ghi chú. */
-function PendingCleanupBlock({ view, status, run, pending, result }: PendingCleanupBlockProps) {
-  if (view === "none") return null;
-  if (view === "orphan") return (
-    <details className="rounded-xl border border-border px-3 py-2 text-base text-muted">
-      <summary className="min-h-10 cursor-pointer py-1.5">Ghi chú kỹ thuật</summary>
-      <p className="pb-1">Cờ dọn ảnh còn treo — trạng thái {STATUS_TEXT[status]}</p>
-    </details>
-  );
-  const copy = PENDING_CLEANUP_COPY[view];
-  return (
-    <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-400/[.08] p-3">
-      <p className="flex items-start gap-2 text-base font-semibold"><Lock size={ICON_SIZE} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" /> {copy.title}</p>
-      <p className="text-base text-muted">{copy.body}</p>
-      {copy.tool && <button type="button" disabled={pending} onClick={() => run(copy.tool!)} className="btn-secondary min-h-12 w-full !text-base">{VIDEO_TOOL_COPY[copy.tool].label}</button>}
-      <VideoToolResultNote result={result} />
-    </div>
-  );
-}
-
 /** "Việc cần làm": khoá hàng (nếu có), lỗi/cảnh báo của flow, hoặc báo gọn rằng không có gì cần làm. */
 function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary" | "onPick">) {
   const locked = Boolean(data.video.meta?.slimRewriting);
-  const cleanupView = pendingCleanupView({
-    pendingAssetCleanup: Boolean(data.video.meta?.pendingAssetCleanup), status: data.video.status, youtubeVideoId: data.video.youtubeVideoId,
-    life: data.series.narratorKind === "life", rewriteProgress: data.video.rewriteProgress,
-  });
-  const pendingCleanup = cleanupView !== "none";
-  const { run, pending, result } = useVideoTool(data.video.id);
   const { status, error } = data.video;
   const needsReview = REVIEW_STATUSES.includes(status);
-  const empty = !locked && !pendingCleanup && !needsReview && !error && summary.issues.length === 0;
+  const empty = !locked && !needsReview && !error && summary.issues.length === 0;
   return (
     <Section title="Việc cần làm">
       {empty && <p className="flex items-center gap-2 text-base text-muted"><CheckCircle2 size={ICON_SIZE} className="shrink-0 text-emerald-300" aria-hidden="true" /> Không có việc nào cần xử lý. {summary.headline}.</p>}
@@ -147,13 +111,10 @@ function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary
           <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
         </Link>
       )}
-      <PendingCleanupBlock view={cleanupView} status={status} run={run} pending={pending} result={result} />
-      {locked && !pendingCleanup && (
+      {locked && (
         <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-400/[.08] p-3">
           <p className="flex items-start gap-2 text-base font-semibold"><Lock size={ICON_SIZE} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" /> Đang chờ viết lại — chưa dựng</p>
-          <p className="text-base text-muted">Truyện đang được viết lại nên video bị giữ. Xong truyện, video tự vào hàng dựng. Muốn dựng ngay thì bỏ khoá.</p>
-          <button type="button" disabled={pending} onClick={() => run("unlock")} className="btn-secondary min-h-12 w-full !text-base">{VIDEO_TOOL_COPY.unlock.label}</button>
-          <VideoToolResultNote result={result} />
+          <p className="text-base text-muted">Truyện đang được viết lại nên video bị giữ. Xong truyện, video tự vào hàng dựng.</p>
         </div>
       )}
       {error && (
@@ -230,7 +191,7 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
   const tools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: Boolean(video.meta?.slimRewriting), pendingAssetCleanup: Boolean(video.meta?.pendingAssetCleanup), rewriteProgress: video.rewriteProgress, life: series.narratorKind === "life",
+    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
   });
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">

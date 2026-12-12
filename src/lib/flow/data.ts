@@ -1,4 +1,3 @@
-import { rewriteProgressIfPending } from "@/lib/story/rewrite-lock";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
@@ -136,7 +135,6 @@ export async function loadFlowPage(
       uploadError: v.uploadError,
       youtubeVideoId: v.youtubeVideoId,
       youtubeShortId: v.youtubeShortId,
-      rewriteProgress: await rewriteProgressIfPending(v.id, Boolean(v.meta?.pendingAssetCleanup)),
     },
     chapter: {
       id: c.id,

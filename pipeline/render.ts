@@ -1730,8 +1730,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
     return LIFE_CLAIM_DEFERRED;
   }
-  if (v.meta?.slimRewriting || v.meta?.pendingAssetCleanup) {
-    console.log(`⏸ Video #${videoId}: truyện đang được viết lại hoặc còn ảnh cũ chờ dọn (liferewrite/lifecleanup) — chưa dựng.`);
+  if (v.meta?.slimRewriting) {
+    console.log(`⏸ Video #${videoId}: truyện đang được viết lại (liferewrite) — chưa dựng.`);
     return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
@@ -2346,8 +2346,6 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("doctorfix:")) return import("./opening-gate-sweep").then((x) => x.redoLifeDoctorRounds(parseDoctorFixArg(arg)));
     if (arg.startsWith("lifenew:")) return import("./daily").then((x) => x.writeFreshLifeStories(parseLifeNewCount(arg)));
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
-    // lifecleanup:<id> = chạy lại RIÊNG bước dọn ảnh/giọng cũ sau liferewrite ép (không viết lại truyện).
-    if (arg.startsWith("lifecleanup:")) return import("./life-rewrite").then((x) => x.cleanupLifeAssets(arg.slice(12).split(/[+,]/)));
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
     // requc:<id>[+<id>…] = chạy lại RIÊNG QC AI trên bản xuất đã có (video chờ duyệt/giữ vì QC AI chết) — xem requc.ts.
     if (arg.startsWith("requc:")) return import("./requc").then((x) => x.requcVideos(arg));

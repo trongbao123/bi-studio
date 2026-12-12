@@ -17,12 +17,12 @@ function ScoreChip({ label, value, verdict }: { label: string; value: number | n
   return <Chip tone={verdict?.tone ?? "idle"}>{label} {Math.round(value)}/{SCORE_MAX}{verdict && ` · ${verdict.label}`}</Chip>;
 }
 
-/** Thanh trên desktop: hai điểm + menu "Công cụ" (chấm QC lại, dựng lại, thumbnail, tiêu đề, bỏ khoá). */
+/** Thanh trên desktop: hai điểm + menu "Công cụ" (chấm QC lại, dựng lại, thumbnail, tiêu đề). */
 export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoScores }) {
   const { video, series } = data;
   const tools = availableVideoTools({
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: Boolean(video.meta?.slimRewriting), pendingAssetCleanup: Boolean(video.meta?.pendingAssetCleanup), rewriteProgress: video.rewriteProgress, life: series.narratorKind === "life",
+    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
   });
   return (
     <>
