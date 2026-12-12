@@ -1,4 +1,6 @@
-import { PageHeader } from "@/components/page-header";
+import { ChannelTabs } from "@/components/studio/channel-tabs";
+import { PageHeader } from "@/components/ui/page-header";
+import { Section } from "@/components/ui/section";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -11,21 +13,18 @@ import { LIMIT_SOURCE_TEXT, levelOf, type LimitBrand, type LimitLevel, type Limi
 import { cachedLimits, usageHistory } from "@/lib/cached";
 import { configuredSources, lastQuotaDays, recentAiWork } from "@/lib/usage-data";
 
-export const metadata: Metadata = { title: "Hạn mức AI" };
+export const metadata: Metadata = { title: "Chi phí AI" };
 
 export default function UsagePage() {
   return (
-    <div className="space-y-12">
-      <PageHeader
-        eyebrow="Theo dõi"
-        title="Hạn mức AI"
-        description="Hôm nay mỗi AI đã làm bao nhiêu, còn lượt không, khi nào được làm mới — và AI nào đã làm video nào."
-      />
-      <Suspense fallback={<p className="text-sm text-muted">Đang hỏi hạn mức các nguồn…</p>}>
-        <Limits />
-      </Suspense>
-      <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
+    <div className="mx-auto w-full max-w-5xl space-y-4">
+      <PageHeader title="Chi phí AI" />
+      <ChannelTabs />
+      <Suspense fallback={<p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang tải số lượt đã dùng…</p>}>
         <Ledger />
+      </Suspense>
+      <Suspense fallback={<p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang hỏi hạn mức các nguồn AI…</p>}>
+        <Limits />
       </Suspense>
       <Suspense fallback={null}>
         <Work />
@@ -38,6 +37,27 @@ const vnTime = (d: Date) => d.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_C
 const dayLabel = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 const unit = (s: Source) => (["cloudflare", "deepinfra", "image-paid", "chatgpt-image"].includes(s.id) ? "ảnh" : s.id === "voice" ? "đoạn" : "lượt");
 const usd = (n: number) => `$${n < 0.1 ? n.toFixed(3) : n.toFixed(2)}`;
+
+type DayCell = { limited?: boolean; partial?: boolean; calls?: number } | undefined;
+
+function cellTitle(cell: DayCell): string | undefined {
+  if (cell?.limited) return "Hết lượt hẳn ngày này";
+  if (cell?.partial) return "Có model hết lượt, chạy bằng dự phòng";
+  return undefined;
+}
+
+function cellTone(cell: DayCell): string {
+  if (cell?.limited) return "font-semibold text-danger";
+  if (cell?.partial) return "text-gold";
+  return cell?.calls ? "" : "text-muted/40";
+}
+
+const LIMIT_SOURCE_TONE: Record<LimitRow["source"], string> = {
+  api: "border-jade/40 text-jade",
+  none: "border-border text-muted",
+  estimate: "border-gold/40 text-gold",
+  measured: "border-gold/40 text-gold",
+};
 
 function SourceMark({ s }: { s: Source }) {
   return (
@@ -59,57 +79,54 @@ async function Ledger() {
 
   return (
     <>
-      <section aria-labelledby="today" className="space-y-4">
-        <h2 id="today" className="text-lg font-semibold">
-          Hôm nay
-        </h2>
-        <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
+      <Section title="Hôm nay">
+        <ul className="divide-y divide-border">
           {shown.map((s) => (
             <SourceRow key={s.id} s={s} day={today[s.id]} configured={Boolean(configured[s.id])} now={now} />
           ))}
         </ul>
-      </section>
+      </Section>
 
-      <section aria-labelledby="week" className="space-y-4">
-        <h2 id="week" className="text-lg font-semibold">
-          7 ngày qua
-        </h2>
-        <div className="glass reveal overflow-x-auto rounded-2xl">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted">
-                <th className="px-4 py-3 font-medium">Nguồn</th>
-                {days.map((d, i) => (
-                  <th key={d} className={`px-3 py-3 text-right font-medium tabular-nums ${i === 0 ? "text-foreground" : ""}`}>
-                    {i === 0 ? "Hôm nay" : dayLabel(d)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {shown.map((s) => (
-                <tr key={s.id}>
-                  <td className="whitespace-nowrap px-4 py-2.5">{s.name}</td>
-                  {days.map((d) => {
-                    const c = usage[d][s.id];
-                    return (
-                      <td
-                        key={d}
-                        title={c?.limited ? "Hết lượt hẳn ngày này" : c?.partial ? "Có model hết lượt, chạy bằng dự phòng" : undefined}
-                        className={`px-3 py-2.5 text-right tabular-nums ${c?.limited ? "font-semibold text-danger" : c?.partial ? "text-gold" : c?.calls ? "" : "text-muted/40"}`}
-                      >
-                        {c?.calls ?? "·"}
-                        {(c?.limited || c?.partial) && <span className={`ml-1 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full ${c.limited ? "bg-danger" : "bg-gold"}`} />}
-                      </td>
-                    );
-                  })}
+      <details className="glass rounded-2xl p-4">
+        <summary className="flex min-h-11 cursor-pointer items-center text-xl font-bold">7 ngày qua</summary>
+        <div className="mt-2 space-y-3">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-base">
+              <thead>
+                <tr className="border-b border-border text-left text-sm text-muted">
+                  <th className="py-2 pr-3 font-medium">Nguồn</th>
+                  {days.map((d, i) => (
+                    <th key={d} className={`px-2 py-2 text-right font-medium tabular-nums ${i === 0 ? "text-foreground" : ""}`}>
+                      {i === 0 ? "Nay" : dayLabel(d)}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {shown.map((s) => (
+                  <tr key={s.id}>
+                    <td className="whitespace-nowrap py-2.5 pr-3">{s.name}</td>
+                    {days.map((d) => {
+                      const c = usage[d][s.id];
+                      return (
+                        <td
+                          key={d}
+                          title={cellTitle(c)}
+                          className={`px-2 py-2.5 text-right tabular-nums ${cellTone(c)}`}
+                        >
+                          {c?.calls ?? "·"}
+                          {(c?.limited || c?.partial) && <span className={`ml-1 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full ${c.limited ? "bg-danger" : "bg-gold"}`} />}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-sm text-muted">Ngày tính theo giờ Mỹ như Google (sang ngày mới lúc 15:00 giờ Việt Nam). Số vàng: có model hết lượt, app chạy bằng model dự phòng. Số đỏ: hết lượt hẳn.</p>
         </div>
-        <p className="text-xs text-muted">Ngày tính theo giờ Mỹ như Google (sang ngày mới lúc 15:00 giờ Việt Nam). Số vàng: có model hết lượt, app chạy bằng model dự phòng. Số đỏ: hết lượt hẳn.</p>
-      </section>
+      </details>
     </>
   );
 }
@@ -121,26 +138,26 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
   return (
     <li>
       <details className="group">
-        <summary className="grid cursor-pointer list-none grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-4 hover:bg-white/[.02] sm:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_7rem_auto] sm:px-5 [&::-webkit-details-marker]:hidden">
+        <summary className="grid cursor-pointer list-none grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-1 py-3 hover:bg-white/[.02] sm:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_7rem_auto] [&::-webkit-details-marker]:hidden">
           <SourceMark s={s} />
           <span className="min-w-0">
-            <span className="block truncate font-medium">{s.name}</span>
-            <span className="block truncate text-xs text-muted">{s.job}</span>
+            <span className="block truncate text-base font-medium">{s.name}</span>
+            <span className="block truncate text-sm text-muted">{s.job}</span>
           </span>
-          <span className="col-span-3 col-start-2 row-start-2 flex items-center gap-2 text-xs sm:col-span-1 sm:col-start-auto sm:row-start-auto">
+          <span className="col-span-3 col-start-2 row-start-2 flex items-center gap-2 text-sm sm:col-span-1 sm:col-start-auto sm:row-start-auto">
             <Lamp lamp={lamp} />
             <span className={lamp === "limited" ? "text-danger" : lamp === "partial" ? "text-gold" : lamp === "active" ? "text-jade" : "text-muted"}>{LAMP_TEXT[lamp]}</span>
           </span>
           <span className="text-right">
             <span className="block text-xl font-semibold tabular-nums leading-none">{calls}</span>
-            <span className="text-[11px] text-muted">
+            <span className="text-sm text-muted">
               {unit(s)}
               {s.unitUsd && calls ? ` · ≈ ${usd(calls * s.unitUsd)}` : ""}
             </span>
           </span>
           <ChevronDown size={16} className="hidden text-muted transition group-open:rotate-180 sm:block" />
         </summary>
-        <div className="space-y-3 border-t border-border/60 bg-black/10 px-5 py-4 text-sm sm:pl-[4.25rem]">
+        <div className="space-y-3 rounded-xl bg-black/10 px-4 py-3 text-base sm:ml-[3.25rem]">
           <p className="text-muted">
             {reset
               ? `${lamp === "limited" ? "Mở lại" : "Làm mới"} lúc ${vnTime(reset)} — ${untilText(reset, now)}.`
@@ -152,7 +169,7 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
             <ul className="space-y-1.5">
               {day.models.map((m) => (
                 <li key={m.model} className="flex items-baseline justify-between gap-4">
-                  <span className="truncate font-mono text-xs text-foreground/80">{m.model}</span>
+                  <span className="truncate font-mono text-sm text-foreground/80">{m.model}</span>
                   <span className={`shrink-0 tabular-nums ${m.limited ? "text-danger" : ""}`}>
                     {m.calls} {m.limited && "· hết lượt"}
                   </span>
@@ -160,7 +177,7 @@ function SourceRow({ s, day, configured, now }: { s: Source; day?: SourceDay; co
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted">{configured ? "Chưa có lượt nào hôm nay." : "Chưa kết nối — vào Cài đặt AI để thêm."}</p>
+            <p className="text-sm text-muted">{configured ? "Chưa có lượt nào hôm nay." : "Chưa kết nối — vào Cài đặt AI để thêm."}</p>
           )}
         </div>
       </details>
@@ -179,39 +196,24 @@ async function Work() {
   const list = await recentAiWork(8);
   if (!list.length) return null;
   return (
-    <section aria-labelledby="work" className="space-y-4">
-      <h2 id="work" className="text-lg font-semibold">
-        AI nào làm video nào
-      </h2>
-      <div className="glass reveal overflow-x-auto rounded-2xl">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-xs text-muted">
-              <th className="px-4 py-3 font-medium">Video</th>
-              <th className="px-4 py-3 font-medium">Viết tiêu đề, mô tả</th>
-              <th className="px-4 py-3 font-medium">Vẽ ảnh</th>
-              <th className="px-4 py-3 text-right font-medium">Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/60">
-            {list.map((v) => (
-              <tr key={v.id}>
-                <td className="px-4 py-2.5">
-                  <Link href={`/videos/${v.id}`} className="hover:text-gold hover:underline">
-                    Chương {v.number}
-                  </Link>
-                  <span className="block truncate text-xs text-muted">{v.seriesTitle}</span>
-                </td>
-                <td className="px-4 py-2.5 font-mono text-xs text-foreground/80">{short(v.agent)}</td>
-                <td className="px-4 py-2.5 font-mono text-xs text-foreground/80">{short(v.images)}</td>
-                <td className="px-4 py-2.5 text-right text-xs text-muted">{STATUS[v.status] ?? v.status}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-muted">Video render trước khi có ghi nhận sẽ hiện “—”.</p>
-    </section>
+    <details className="glass rounded-2xl p-4">
+      <summary className="flex min-h-11 cursor-pointer items-center text-xl font-bold">AI nào làm video nào</summary>
+      <ul className="mt-2 divide-y divide-border/60">
+        {list.map((v) => (
+          <li key={v.id} className="space-y-1 py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <Link href={`/videos/${v.id}`} className="min-w-0 truncate text-base font-medium hover:text-gold hover:underline">
+                Chương {v.number} · {v.seriesTitle}
+              </Link>
+              <span className="shrink-0 text-sm text-muted">{STATUS[v.status] ?? v.status}</span>
+            </div>
+            <p className="text-sm text-muted">Viết tiêu đề, mô tả: <span className="font-mono text-foreground/80">{short(v.agent)}</span></p>
+            <p className="text-sm text-muted">Vẽ ảnh: <span className="font-mono text-foreground/80">{short(v.images)}</span></p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-sm text-muted">Video dựng trước khi có ghi nhận sẽ hiện “—”.</p>
+    </details>
   );
 }
 
@@ -238,7 +240,7 @@ function WindowBar({ w, now }: { w: LimitWindow; now: Date }) {
     w.used != null && w.total != null ? `${fmt(w.used)} / ${fmt(w.total)} ${w.unit}` : w.used != null ? `${fmt(w.used)} ${w.unit} (chưa rõ mốc)` : w.percent != null ? `${w.percent}%` : "—";
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
         <span className="truncate font-mono text-foreground/80">{w.label}</span>
         <span className="tabular-nums">
           {amount}
@@ -248,18 +250,18 @@ function WindowBar({ w, now }: { w: LimitWindow; now: Date }) {
       <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={w.percent ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label={w.label}>
         {w.percent != null && <div className={`h-full rounded-full ${BAR[level]}`} style={{ width: `${w.percent}%` }} />}
       </div>
-      {reset && <p className="text-[11px] text-muted">Làm mới {vnDateTime(w.resetsAt!)} · {untilText(reset, now)}</p>}
+      {reset && <p className="text-sm text-muted">Làm mới {vnDateTime(w.resetsAt!)} · {untilText(reset, now)}</p>}
     </div>
   );
 }
 
 function LimitCard({ row, now }: { row: LimitRow; now: Date }) {
   return (
-    <li className="space-y-3 px-4 py-4 sm:px-5">
+    <li className="space-y-3 py-4">
       <div className="flex items-center gap-3">
         <LimitMark brand={row.brand} />
-        <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
-        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] ${row.source === "api" ? "border-jade/40 text-jade" : row.source === "none" ? "border-border text-muted" : "border-gold/40 text-gold"}`}>
+        <span className="min-w-0 flex-1 truncate text-base font-medium">{row.name}</span>
+        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-sm ${LIMIT_SOURCE_TONE[row.source]}`}>
           {LIMIT_SOURCE_TEXT[row.source]}
         </span>
       </div>
@@ -271,7 +273,7 @@ function LimitCard({ row, now }: { row: LimitRow; now: Date }) {
         </div>
       )}
       {(row.note || row.asOf) && (
-        <p className="text-xs text-muted sm:pl-12">
+        <p className="text-sm text-muted sm:pl-12">
           {row.note}
           {row.asOf && ` Đo lúc ${vnDateTime(row.asOf)}.`}
         </p>
@@ -285,16 +287,13 @@ async function Limits() {
   const rows = await cachedLimits();
   const now = new Date();
   return (
-    <section aria-labelledby="limits" className="space-y-4">
-      <h2 id="limits" className="text-lg font-semibold">
-        Hạn mức
-      </h2>
-      <ul className="glass reveal divide-y divide-border overflow-hidden rounded-2xl">
+    <Section title="Hạn mức còn lại">
+      <ul className="divide-y divide-border">
         {rows.map((r) => (
           <LimitCard key={r.id} row={r} now={now} />
         ))}
       </ul>
-      <p className="text-xs text-muted">Số đọc từ nhà cung cấp được nhớ 5 phút. Neon và Vercel chưa có token đọc hạn mức nên chưa hiện.</p>
-    </section>
+      <p className="text-sm text-muted">Số đọc từ nhà cung cấp được nhớ 5 phút. Neon và Vercel chưa có token đọc hạn mức nên chưa hiện.</p>
+    </Section>
   );
 }

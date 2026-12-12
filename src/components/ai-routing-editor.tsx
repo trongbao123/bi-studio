@@ -196,7 +196,7 @@ type SaveBarProps = { dirty: boolean; saving: boolean; result: ActionState; onSa
 function SaveBar({ dirty, saving, result, onSave }: SaveBarProps) {
   if (!dirty && !saving && !result.ok && !result.error) return null;
   return (
-    <div className="glass-strong fixed inset-x-4 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-3xl items-center gap-3 rounded-xl p-3 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]">
+    <div className="glass-strong fixed inset-x-4 bottom-[calc(var(--tabbar-h)+0.75rem)] z-10 mx-auto flex max-w-3xl items-center gap-3 rounded-xl p-3 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]">
       <button type="button" disabled={!dirty || saving} onClick={onSave} className="btn-primary min-h-12 shrink-0 !text-base">
         {saving ? "Đang lưu…" : "Lưu cài đặt"}
       </button>

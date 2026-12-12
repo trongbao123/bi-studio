@@ -7,7 +7,7 @@ import { useEffect } from "react";
 
 const MOBILE_QUERY = "(max-width: 1023px)";
 const DESKTOP_CLASS = "lg:sticky lg:top-[calc(var(--bar-h,56px)+12px)] lg:block";
-const SHEET_OPEN_CLASS = "max-lg:fixed max-lg:inset-0 max-lg:z-50 max-lg:flex max-lg:flex-col max-lg:bg-background max-lg:pt-[env(safe-area-inset-top)]";
+const SHEET_OPEN_CLASS = "max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[var(--tabbar-h)] max-lg:z-50 max-lg:flex max-lg:flex-col max-lg:bg-background max-lg:pt-[env(safe-area-inset-top)]";
 
 /**
  * Vỏ panel chi tiết video: từ lg trở lên là cột phải như cũ; dưới lg là tờ phủ toàn màn hình, chỉ hiện khi URL có `?v=`
