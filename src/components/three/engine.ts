@@ -4,7 +4,7 @@ import { createAmbientScene } from "./scenes/ambient";
 import { createHeroScene } from "./scenes/hero";
 import { createHeroLiteScene } from "./scenes/hero-lite";
 import type { BackdropScene, Pointer, SceneSize } from "./scenes/shared";
-import { downgradeProfile, resolveScene, type QualityProfile, type ResolvedScene } from "./tier";
+import { downgradeProfile, needsSceneRebuild, resolveScene, type QualityProfile, type ResolvedScene } from "./tier";
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -185,9 +185,10 @@ class BackdropEngine implements Engine {
   }
 
   private downgrade(): void {
-    this.profile = downgradeProfile(this.profile);
+    const before = this.profile;
+    this.profile = downgradeProfile(before);
     if (this.profile.tier === "poster") this.goPoster();
-    else this.build(this.routeKind);
+    else if (needsSceneRebuild(before, this.profile)) this.build(this.routeKind);
   }
 
   private readonly onVisibility = (): void => {

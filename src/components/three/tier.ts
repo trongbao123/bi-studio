@@ -74,6 +74,11 @@ export function downgradeProfile(p: QualityProfile): QualityProfile {
   return nextLowerProfile(p);
 }
 
+/** Cảnh chỉ cần dựng lại khi tier đổi; bậc chỉ đổi detail thì giữ nguyên cảnh đang chạy. */
+export function needsSceneRebuild(before: QualityProfile, after: QualityProfile): boolean {
+  return before.tier !== after.tier;
+}
+
 export type ResolvedScene = RouteScene | "poster";
 
 /** Ghép cảnh theo route với tier: tier ambient ép mọi cảnh hero về ambient; poster thắng tất cả. */
