@@ -1,26 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { REWRITE_STALL_MS, rewriteLockReleaseVerdict } from "./rewrite-lock";
+import { rewriteLockReleaseVerdict } from "./rewrite-lock";
 
-const held = { content: "Truyện đã viết", gateUnresolved: true, writerBusy: false, idleMs: 0 };
+const finished = { content: "Truyện đã viết", chapterStatus: "draft", writerBusy: false } as const;
 
-describe("rewriteLockReleaseVerdict — chỉ bỏ khoá khi chương không ở giữa lượt viết", () => {
-  it("chương trống → không bỏ khoá (render sẽ dựng truyện rỗng)", () => {
-    expect(rewriteLockReleaseVerdict({ ...held, content: "  \n" })).toMatchObject({ allowed: false });
+describe("rewriteLockReleaseVerdict — chỉ bỏ khoá khi chương ĐÃ viết xong (status draft)", () => {
+  it("draft, có nội dung, không lượt nào chạy → bỏ khoá được", () => {
+    expect(rewriteLockReleaseVerdict(finished)).toEqual({ allowed: true });
   });
 
-  it("có lượt writer/critic đang chạy → không bỏ khoá", () => {
-    expect(rewriteLockReleaseVerdict({ ...held, writerBusy: true })).toMatchObject({ allowed: false });
+  it("chương còn outline (đang viết hoặc runner chết giữa chừng) → từ chối, dù đã có nội dung", () => {
+    expect(rewriteLockReleaseVerdict({ ...finished, chapterStatus: "outline" })).toEqual({
+      allowed: false,
+      reason: "Truyện đang viết dở — chờ viết xong, hoặc chạy lại Viết lại truyện.",
+    });
   });
 
-  it("viết xong nhưng kẹt cổng kịch bản → bỏ khoá được ngay", () => {
-    expect(rewriteLockReleaseVerdict(held)).toEqual({ allowed: true });
+  it("chương trống → từ chối", () => {
+    expect(rewriteLockReleaseVerdict({ ...finished, content: "  \n" })).toMatchObject({ allowed: false });
   });
 
-  it("chưa có cổng, vừa ghi nội dung gần đây (đang viết dở) → không bỏ khoá", () => {
-    expect(rewriteLockReleaseVerdict({ ...held, gateUnresolved: false, idleMs: REWRITE_STALL_MS - 1 })).toMatchObject({ allowed: false });
-  });
-
-  it("chưa có cổng và đã im quá ngưỡng (runner chết giữa chừng) → bỏ khoá được", () => {
-    expect(rewriteLockReleaseVerdict({ ...held, gateUnresolved: false, idleMs: REWRITE_STALL_MS })).toEqual({ allowed: true });
+  it("có lượt writer/critic đang chạy → từ chối", () => {
+    expect(rewriteLockReleaseVerdict({ ...finished, writerBusy: true })).toMatchObject({ allowed: false });
   });
 });

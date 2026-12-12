@@ -93,34 +93,69 @@ describe("liferewrite rollback preserves original owner review state", () => {
   });
 });
 
-describe("liferewrite ép (!) tự xoá release + cache Actions của video", () => {
-  function mockQueuedVideo(order: string[]) {
-    const video = { id: 11, status: "queued", progress: { steps: { tts: { state: "done" } } }, assets: { long: "x" }, meta: null };
+describe("liferewrite ép (!): khoá trước, viết xong mới xoá release/cache và tiến độ", () => {
+  const written = { words: 11000, enough: true, warning: null, blocked: false, openingGate: null };
+  let order: string[];
+  let chapterPatches: Record<string, unknown>[];
+
+  function mockQueuedVideo(videoOverrides: Record<string, unknown> = {}) {
+    order = [];
+    chapterPatches = [];
+    const video = { id: 11, status: "queued", youtubeVideoId: null, progress: { steps: { tts: { state: "done" } } }, assets: { long: "x" }, meta: null, ...videoOverrides };
     const chapter = { id: 7, number: 3, content: "Bản cũ", summary: "", status: "approved", openingGate: null };
     vi.mocked(db).mockImplementation(() => ({
       select: () => ({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: async () => [{ video, chapter, series: { genre: "Chuyện đời" } }] }) }) }) }),
       insert: () => ({ values: () => ({ onConflictDoNothing: async () => undefined }) }),
       update: (table: unknown) => ({ set: (patch: Record<string, unknown>) => {
         if (table === videos && "assets" in patch) order.push("wipe-db");
+        if (table === videos && "meta" in patch) order.push("meta");
+        if (table === chapters) chapterPatches.push(patch);
         return { where: async () => undefined };
       } }),
     }) as never);
-    vi.mocked(writeChapterStep).mockRejectedValue(new Error("dừng ở đây"));
+    vi.mocked(discardRenderLeftovers).mockReset().mockImplementation(async () => { order.push("discard"); });
+    vi.mocked(notify).mockClear();
+    vi.mocked(writeChapterStep).mockReset().mockImplementation(async () => { order.push("write"); return written; });
   }
 
-  it("force: xoá release/cache trước khi xoá tiến độ trong DB", async () => {
-    const order: string[] = [];
-    mockQueuedVideo(order);
-    vi.mocked(discardRenderLeftovers).mockImplementationOnce(async () => { order.push("discard"); });
+  it("force: bật khoá, viết, rồi mới xoá release/cache và tiến độ", async () => {
+    mockQueuedVideo();
     await rewriteLifeStories(["!11"]);
     expect(discardRenderLeftovers).toHaveBeenCalledWith(11);
-    expect(order).toEqual(["discard", "wipe-db"]);
+    expect(order.indexOf("meta")).toBeLessThan(order.indexOf("write"));
+    expect(order.indexOf("write")).toBeLessThan(order.indexOf("discard"));
+    expect(order.indexOf("discard")).toBeLessThan(order.indexOf("wipe-db"));
+  });
+
+  it("viết hỏng: khôi phục bản cũ, KHÔNG xoá release/cache/tiến độ", async () => {
+    mockQueuedVideo();
+    vi.mocked(writeChapterStep).mockRejectedValue(new Error("hết quota"));
+    await rewriteLifeStories(["!11"]);
+    expect(discardRenderLeftovers).not.toHaveBeenCalled();
+    expect(order).not.toContain("wipe-db");
+    expect(chapterPatches.at(-1)).toMatchObject({ content: "Bản cũ", status: "approved" });
+  });
+
+  it("xoá release/cache lỗi: giữ khoá, báo chủ kênh chạy lại, không duyệt chương", async () => {
+    mockQueuedVideo();
+    vi.mocked(discardRenderLeftovers).mockRejectedValue(new Error("gh 503"));
+    await rewriteLifeStories(["!11"]);
+    expect(order).not.toContain("wipe-db");
+    expect(chapterPatches.some((patch) => patch.status === "approved")).toBe(false);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("chưa xoá được ảnh cũ"));
   });
 
   it("không force: video đã dựng dở bị bỏ qua, không đụng release/cache", async () => {
-    vi.mocked(discardRenderLeftovers).mockClear();
-    mockQueuedVideo([]);
+    mockQueuedVideo();
     await rewriteLifeStories(["11"]);
     expect(discardRenderLeftovers).not.toHaveBeenCalled();
+    expect(order).toEqual([]);
+  });
+
+  it("video đã đăng YouTube: bỏ qua dù ép, không ghi gì", async () => {
+    mockQueuedVideo({ youtubeVideoId: "abc" });
+    await rewriteLifeStories(["!11"]);
+    expect(discardRenderLeftovers).not.toHaveBeenCalled();
+    expect(order).toEqual([]);
   });
 });

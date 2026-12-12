@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsRunsUrl, availableVideoTools, canRewriteLifeStory, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
+import { actionsRunsUrl, availableVideoTools, canRewriteLifeStory, passVerdictView, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
 
 const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
 
@@ -90,5 +90,14 @@ describe("scoreVerdict", () => {
   it("chưa có điểm hoặc không có ngưỡng thì không kết luận", () => {
     expect(scoreVerdict(null, 95)).toBe("none");
     expect(scoreVerdict(80, null)).toBe("none");
+  });
+});
+
+describe("passVerdictView", () => {
+  it("đạt/chưa đạt theo ngưỡng, không ngưỡng hoặc chưa có điểm thì không có nhãn", () => {
+    expect(passVerdictView(90, 90)).toEqual({ tone: "ok", label: "Đạt" });
+    expect(passVerdictView(89, 90)).toEqual({ tone: "bad", label: "Chưa đạt" });
+    expect(passVerdictView(90, null)).toBeNull();
+    expect(passVerdictView(null, 90)).toBeNull();
   });
 });

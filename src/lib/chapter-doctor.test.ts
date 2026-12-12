@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CRITIC_PASS_SCORE } from "@/lib/story/editor";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
-import { doctorVerdict, scriptPassScore, scriptScoreTone, shortAxisLabel } from "./chapter-doctor";
+import { doctorVerdict, scriptPassScore, scriptScoreVerdict, shortAxisLabel } from "./chapter-doctor";
 
 describe("doctorVerdict", () => {
   it("từ ngưỡng đạt trở lên → Đạt", () => expect(doctorVerdict(95)).toEqual({ tone: "ok", label: "Đạt" }));
@@ -28,17 +28,17 @@ describe("scriptPassScore — ngưỡng điểm kịch bản theo thể loại, 
   });
 });
 
-describe("scriptScoreTone", () => {
-  it("lịch sử 85 đã qua ngưỡng 75 → xanh, không vàng theo ngưỡng Doctor", () => {
-    expect(scriptScoreTone(85, "history")).toBe("ok");
-    expect(scriptScoreTone(74, "history")).toBe("bad");
+describe("scriptScoreVerdict — một nhãn điểm kịch bản cho trang truyện và trang video", () => {
+  it("lịch sử 85 đã qua ngưỡng 75 → Đạt, 74 → Chưa đạt", () => {
+    expect(scriptScoreVerdict(85, "history")).toEqual({ tone: "ok", label: "Đạt" });
+    expect(scriptScoreVerdict(74, "history")).toEqual({ tone: "bad", label: "Chưa đạt" });
   });
-  it("chuyện đời giữ ba mức Doctor", () => {
-    expect(scriptScoreTone(96, "life")).toBe("ok");
-    expect(scriptScoreTone(80, "life")).toBe("warn");
-    expect(scriptScoreTone(60, "life")).toBe("bad");
+  it("chuyện đời giữ ba mức Doctor (82 là Cần xem, không phải Chưa đạt)", () => {
+    expect(scriptScoreVerdict(96, "life")).toEqual({ tone: "ok", label: "Đạt" });
+    expect(scriptScoreVerdict(82, "life")).toEqual({ tone: "warn", label: "Cần xem" });
+    expect(scriptScoreVerdict(60, "life")).toEqual({ tone: "bad", label: "Chưa đạt" });
   });
-  it("kênh không có ngưỡng thì không tô màu", () => {
-    expect(scriptScoreTone(90, null)).toBeNull();
+  it("kênh không có ngưỡng thì không có nhãn", () => {
+    expect(scriptScoreVerdict(90, null)).toBeNull();
   });
 });
