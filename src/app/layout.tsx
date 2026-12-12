@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, Noto_Serif } from "next/font/google";
 import { Suspense } from "react";
 import { WorkspaceNavigationHistory } from "@/components/workspace-back-link";
@@ -32,7 +32,10 @@ const serif = Noto_Serif({
 export const metadata: Metadata = {
   title: { default: "Bi-Studio", template: "%s · Bi-Studio" },
   description: "Bi-Studio — studio video tự động: viết truyện, dựng video và đăng lên các kênh YouTube của chủ sở hữu.",
+  appleWebApp: { capable: true, title: "Bi-Studio", statusBarStyle: "black" },
 };
+
+export const viewport: Viewport = { themeColor: "#06070b" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

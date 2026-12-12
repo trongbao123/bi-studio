@@ -113,6 +113,13 @@
       "when": 1796923100441,
       "tag": "0015_story_bible",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797061231976,
+      "tag": "0016_slim_the_anarchist",
+      "breakpoints": true
     }
   ]
 }
