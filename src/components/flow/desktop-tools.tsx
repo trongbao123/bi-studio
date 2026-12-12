@@ -9,6 +9,8 @@ import { VideoToolButtons } from "./video-tools";
 
 const SCORE_MAX = 100;
 
+const INLINE_ICON_SIZE = 16;
+
 function ScoreChip({ label, value, passScore }: { label: string; value: number | null; passScore: number | null }) {
   if (value === null) return null;
   const verdict = scoreVerdict(value, passScore);
@@ -30,7 +32,7 @@ export function DesktopTools({ data, scores }: { data: FlowData; scores: VideoSc
       </div>
       <details className="group relative shrink-0 max-lg:hidden">
         <summary className="btn-secondary inline-flex cursor-pointer list-none items-center gap-2 whitespace-nowrap">
-          <Wrench size={16} aria-hidden="true" /> Công cụ <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden="true" />
+          <Wrench size={INLINE_ICON_SIZE} aria-hidden="true" /> Công cụ <ChevronDown size={INLINE_ICON_SIZE} className="transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
         <div className="glass-strong absolute right-0 top-full z-50 mt-2 w-[26rem] rounded-2xl p-3">
           <VideoToolButtons videoId={video.id} tools={tools} />

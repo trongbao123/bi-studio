@@ -1,3 +1,4 @@
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicTrack } from "@/lib/music-library";
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   connection: vi.fn(async () => {}),
 }));
 
+vi.mock("@/components/workspace-back-link", () => ({ WorkspaceBackLink: ({ fallbackHref, children }: { fallbackHref: string; children: ReactNode }) => createElement("a", { href: fallbackHref }, children) }));
 vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: mocks.authorized }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath, updateTag: vi.fn() }));
 vi.mock("next/server", () => ({ connection: mocks.connection }));

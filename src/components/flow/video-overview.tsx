@@ -15,6 +15,10 @@ import { VideoToolButtons, useVideoTool, VIDEO_TOOL_COPY, VideoToolResultNote } 
 
 const SCORE_MAX = 100;
 const SCORE_DECIMALS = 10;
+const INLINE_ICON_SIZE = 16;
+const CHEVRON_SIZE = 18;
+const THUMB_WIDTH = 640;
+const THUMB_HEIGHT = 360;
 const ICON_SIZE = 20;
 const ERROR_PREVIEW_CHARS = 800;
 const FIXED_BOTTOM = "calc(var(--tabbar-h, 0px) + 12px)";
@@ -73,7 +77,7 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
       <div className="aspect-video bg-black/50">
         {thumb ? (
           // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
-          <img src={thumb} alt="" width={640} height={360} decoding="async" className="size-full object-cover" />
+          <img src={thumb} alt="" width={THUMB_WIDTH} height={THUMB_HEIGHT} decoding="async" className="size-full object-cover" />
         ) : <div className="grid size-full place-items-center text-base text-muted">Chưa có thumbnail</div>}
       </div>
       <div className="space-y-3 p-4">
@@ -105,7 +109,7 @@ function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary
         <Link href={videoHubHref(status, data.video.id)} className="flex min-h-12 items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/[.07] px-3 py-3 text-base">
           <TriangleExclamationPoint size={ICON_SIZE} className="shrink-0 text-amber-300" aria-hidden="true" />
           <span className="min-w-0 flex-1">{status === "held" ? "QC giữ video lại — cần bạn xem rồi quyết định" : "Video chờ bạn xem và duyệt"}</span>
-          <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" />
+          <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
         </Link>
       )}
       {locked && (
@@ -131,7 +135,7 @@ function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary
                 <button type="button" onClick={() => onPick(issue.card)} className={`flex min-h-12 w-full items-start gap-2 rounded-xl border px-3 py-3 text-left text-base ${ISSUE_BOX[issue.tone]}`}>
                   <Icon size={ICON_SIZE} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span className="line-clamp-3 min-w-0 flex-1">{issue.text}</span>
-                  <ChevronRight size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+                  <ChevronRight size={CHEVRON_SIZE} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
                 </button>
               </li>
             );
@@ -166,12 +170,12 @@ function YoutubeSection({ data }: { data: FlowData }) {
         <dt className="text-muted">Kênh</dt><dd className="min-w-0 truncate">{youtube.channel ?? "Chưa nối YouTube"}</dd>
         <dt className="text-muted">Trạng thái</dt><dd>{STATUS_LABEL[video.status][0]}</dd>
         {privacy && <><dt className="text-muted">Chế độ</dt><dd>{privacy}</dd></>}
-        {video.publishAt && <><dt className="text-muted">{video.youtubeVideoId ? "Đăng lúc" : "Hẹn đăng"}</dt><dd className="flex items-center gap-1.5"><CalendarClock size={16} className="shrink-0 text-muted" aria-hidden="true" />{formatSlot(video.publishAt)}</dd></>}
+        {video.publishAt && <><dt className="text-muted">{video.youtubeVideoId ? "Đăng lúc" : "Hẹn đăng"}</dt><dd className="flex items-center gap-1.5"><CalendarClock size={INLINE_ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />{formatSlot(video.publishAt)}</dd></>}
       </dl>
       {video.youtubeVideoId ? (
         <div className="grid grid-cols-2 gap-2">
-          <a href={video.youtubeUrl ?? `https://www.youtube.com/watch?v=${video.youtubeVideoId}`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex min-h-12 items-center justify-center gap-2 !text-base">Xem video <ExternalLink size={16} aria-hidden="true" /></a>
-          <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex min-h-12 items-center justify-center gap-2 !text-base">YouTube Studio <ExternalLink size={16} aria-hidden="true" /></a>
+          <a href={video.youtubeUrl ?? `https://www.youtube.com/watch?v=${video.youtubeVideoId}`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex min-h-12 items-center justify-center gap-2 !text-base">Xem video <ExternalLink size={INLINE_ICON_SIZE} aria-hidden="true" /></a>
+          <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex min-h-12 items-center justify-center gap-2 !text-base">YouTube Studio <ExternalLink size={INLINE_ICON_SIZE} aria-hidden="true" /></a>
         </div>
       ) : <p className="text-base text-muted">Video chưa lên YouTube.</p>}
     </Section>
@@ -200,7 +204,7 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
         <ul className="divide-y divide-white/[.06]">
           {MORE_LINKS(video.id).map(({ href, label, icon: Icon }) => (
             <li key={href}>
-              <Link href={href} className="flex min-h-12 items-center gap-3 text-base"><Icon size={ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{label}</span><ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" /></Link>
+              <Link href={href} className="flex min-h-12 items-center gap-3 text-base"><Icon size={ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{label}</span><ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" /></Link>
             </li>
           ))}
         </ul>

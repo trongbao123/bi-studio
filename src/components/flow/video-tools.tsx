@@ -8,6 +8,8 @@ import type { VideoToolId } from "@/lib/flow/video-tools";
 
 const ICON_SIZE = 20;
 
+const LINK_ICON_SIZE = 16;
+
 type ToolCopy = { label: string; icon: LucideIcon; hint: string; confirm: string };
 
 export const VIDEO_TOOL_COPY: Record<VideoToolId, ToolCopy> = {
@@ -41,7 +43,7 @@ export function VideoToolResultNote({ result }: { result: VideoToolResult }) {
   if (result.ok) return (
     <p role="status" className="text-base text-jade">
       {result.ok}{" "}
-      {result.runsUrl && <a href={result.runsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">Xem tiến trình <ExternalLink size={16} aria-hidden="true" /></a>}
+      {result.runsUrl && <a href={result.runsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">Xem tiến trình <ExternalLink size={LINK_ICON_SIZE} aria-hidden="true" /></a>}
     </p>
   );
   if (result.error) return <p role="alert" className="text-base text-danger">{result.error}</p>;
