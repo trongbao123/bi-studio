@@ -107,3 +107,17 @@ describe("groupVideoErrors", () => {
     expect(groupVideoErrors([])).toEqual([]);
   });
 });
+
+describe("lỗi 'QC: approval/held' (video chờ chủ kênh xem, không phải hỏng)", () => {
+  it("gán nhãn 'QC chờ bạn xem' thay vì Lỗi khác", () => {
+    for (const message of ["QC: approval — AI chưa chấm đủ cửa sổ", "QC: held — điểm 80 < 90"]) {
+      const cls = classifyVideoError(message);
+      expect(cls.id).toBe("qc-review");
+      expect(cls.label).toBe("QC chờ bạn xem");
+    }
+  });
+
+  it("chỉ khớp khi 'QC:' đứng đầu chuỗi", () => {
+    expect(classifyVideoError("ffmpeg lỗi trong bước QC: approval").id).toBe("ffmpeg");
+  });
+});
