@@ -68,7 +68,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
   const failed = countOf("Video lỗi");
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
+    <div className="page-wrap space-y-4 pb-6">
       <PageHeader title={s.title} backHref="/series" />
       <section aria-label="Giới thiệu bộ truyện" className="glass flex items-center gap-3 rounded-2xl p-3 sm:gap-4 sm:p-4">
         <div className="grid aspect-video w-28 shrink-0 place-items-center overflow-hidden rounded-xl bg-surface-3 text-muted sm:w-48">

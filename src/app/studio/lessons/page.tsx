@@ -28,7 +28,7 @@ export default async function LessonsPage({ searchParams }: PageProps<"/studio/l
   )).orderBy(desc(crewLessons.id)).limit(LESSON_LIMIT);
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Sổ kinh nghiệm" backHref="/studio" />
       <p className="text-base text-muted">Bài học AI rút ra từ các video đã làm, theo vai và trạng thái.</p>
       <form className="glass grid gap-3 rounded-2xl p-4 sm:grid-cols-[1fr_1fr_auto]">

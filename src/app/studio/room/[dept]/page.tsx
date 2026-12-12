@@ -164,7 +164,7 @@ export default async function RoomPage({ params }: PageProps<"/studio/room/[dept
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title={DEPARTMENT_LABEL[dept as Department]} backHref="/studio/crew" />
       <p className="text-base text-muted">Các lượt làm việc gần nhất của phòng, mới nhất trước.</p>
       {jobs.length === 0 && <p className="glass rounded-2xl p-4 text-base text-muted">Phòng chưa có lượt làm việc nào. Khi video chạy qua phòng này, kết quả sẽ hiện ở đây.</p>}

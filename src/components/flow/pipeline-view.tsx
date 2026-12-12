@@ -107,7 +107,7 @@ export function PipelineView({ cards, selected, onPick }: Props) {
   const { steps, skipped } = buildPipeline(cards);
   const { ref, cols } = useColumns();
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-5 py-6 sm:px-8 sm:py-8">
+    <div className="page-wrap px-5 py-6 sm:px-8 sm:py-8">
       <ol ref={ref} className="grid grid-cols-1 gap-x-4 gap-y-4 md:gap-y-7 md:[grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
         {steps.map((view, i) => {
           const last = i === steps.length - 1;

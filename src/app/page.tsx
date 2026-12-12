@@ -16,7 +16,9 @@ import { videoHubHref } from "@/lib/video-review";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 
 /** Số video chờ duyệt hiện thẳng trên màn hình đầu. */
-const REVIEW_SHOWN = 3;
+const REVIEW_SHOWN = 4;
+/** Điện thoại chỉ hiện 3 thẻ đầu để trang không dài thêm; thẻ thứ 4 dành cho lưới 2 và 4 cột. */
+const REVIEW_SHOWN_MOBILE = 3;
 const MS_PER_HOUR = 3_600_000;
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 360;
@@ -29,7 +31,7 @@ const TOUCH_TARGET = "min-h-12";
 
 export default function HomePage() {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 sm:space-y-8">
+    <div className="page-wrap space-y-6 sm:space-y-8">
       <header className="space-y-1">
         <h1 className="display text-4xl sm:text-5xl">Hôm nay</h1>
         <Suspense fallback={<p className="h-6" />}>
@@ -99,14 +101,15 @@ async function ReviewSection() {
       </section>
     );
   const hidden = counts.review - cards.length;
+  const hiddenOnMobile = hidden + Math.max(0, cards.length - REVIEW_SHOWN_MOBILE);
   return (
     <section aria-label="Cần bạn duyệt" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.05] p-3 sm:p-5">
       <SectionHeading title="Cần bạn duyệt" aside={<span className="chip chip-warn !text-sm">{counts.review} video</span>} />
-      <ul className="grid gap-3 lg:grid-cols-3">
-        {cards.map((card) => {
+      <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
+        {cards.map((card, index) => {
           const score = scores.get(card.id);
           return (
-            <li key={card.id} className="glass grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-3 rounded-xl p-3 lg:grid-cols-1">
+            <li key={card.id} className={`glass grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-3 rounded-xl p-3 lg:grid-cols-1 ${index >= REVIEW_SHOWN_MOBILE ? "max-lg:hidden" : ""}`}>
               <Thumb video={card} className="w-full" />
               <div className="min-w-0 space-y-1.5">
                 <p className="line-clamp-2 text-base font-semibold leading-snug">{videoTitle(card)}</p>
@@ -123,9 +126,9 @@ async function ReviewSection() {
           );
         })}
       </ul>
-      {hidden > 0 && (
-        <Link href="/videos?loc=review" className={`flex items-center justify-between gap-2 px-1 text-base font-medium text-gold ${TOUCH_TARGET}`}>
-          Còn {hidden} video nữa chờ duyệt <ChevronRight size={CHEVRON_SIZE} aria-hidden="true" />
+      {hiddenOnMobile > 0 && (
+        <Link href="/videos?loc=review" className={`flex items-center justify-between gap-2 px-1 text-base font-medium text-gold ${TOUCH_TARGET} ${hidden > 0 ? "" : "lg:hidden"}`}>
+          <span>Còn <span className="lg:hidden">{hiddenOnMobile}</span><span className="max-lg:hidden">{hidden}</span> video nữa chờ duyệt</span> <ChevronRight size={CHEVRON_SIZE} aria-hidden="true" />
         </Link>
       )}
     </section>
@@ -260,7 +263,7 @@ function MoreLinks() {
   return (
     <nav aria-label="Xem thêm" className="space-y-2">
       <h2 className="text-xl font-bold">Xem thêm</h2>
-      <ul className="grid grid-cols-2 gap-2">
+      <ul className="grid grid-cols-2 gap-2 md:grid-cols-4 2xl:grid-cols-6">
         {MORE_LINKS.map((link) => (
           <li key={link.href}>
             <Link href={link.href} className={`glass flex h-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-base leading-snug ${TOUCH_TARGET} hover:bg-white/[.04]`}>

@@ -23,7 +23,7 @@ export async function RoleProfile({ roleId, compact = false }: { roleId: CrewRol
   const success = recentSuccessRatio(jobs.map(({ status }) => status));
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       {compact ? (
         <p className="text-base text-muted">{DEPARTMENT_LABEL[role.department]} · {enabled ? "Đang bật" : "Đang tắt"}</p>
       ) : (
@@ -50,7 +50,7 @@ export async function RoleProfile({ roleId, compact = false }: { roleId: CrewRol
         <StatusField label="Chạy đồng thời" value="Chưa có giới hạn cấu hình theo vai." />
         <StatusField label="Tỉ lệ thành công gần đây" value={success ? `${PERCENT.format(success.successful / success.attempts)} · ${success.successful}/${success.attempts} lượt có kết quả` : "Chưa có lượt có kết quả."} />
       </section>
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3">
         <Field label="Trách nhiệm" items={role.responsibilities} />
         <Field label="Kỹ năng" items={role.skills} />
         <Field label="Công cụ" items={role.tools} />

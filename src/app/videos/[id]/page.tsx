@@ -56,7 +56,7 @@ async function VideoCrew({ id }: { id: number }) {
   }).from(crewJobs).where(eq(crewJobs.videoId, id)).orderBy(asc(crewJobs.id));
 
   return (
-    <section className="mx-auto w-full max-w-5xl space-y-4 px-4 py-3">
+    <section className="page-wrap space-y-4 px-4 py-3">
       <PageHeader title={`Đoàn phim · Video #${id}`} backHref={`/videos/${id}`} />
       <p className="text-base text-muted">Từng vai trong đoàn phim AI đã làm gì cho video này, theo thứ tự thời gian.</p>
       <Swimlane jobs={jobs} />

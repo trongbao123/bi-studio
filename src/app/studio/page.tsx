@@ -19,9 +19,9 @@ const ACCOUNT_ROW = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 tex
 /** Tab "Thêm": mọi trang phụ của Studio gom thành lưới thẻ, kèm chọn kênh, tạm dừng AI và đăng xuất. */
 export default function MorePage() {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6">
+    <div className="page-wrap space-y-6">
       <PageHeader title="Thêm" />
-      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-5">
         {MORE_DESTINATIONS.map(({ href, label, description, icon: Icon }) => (
           <li key={href}>
             <Link href={href} className="glass flex h-full min-h-32 flex-col gap-2 rounded-2xl p-4 transition-colors hover:bg-white/[.06] active:bg-white/[.08]">

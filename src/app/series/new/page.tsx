@@ -26,7 +26,7 @@ export const maxDuration = 300;
 /** Tạo truyện mới: một ô ý tưởng là đủ, AI dựng bộ khung; kênh, thể loại, số từ nằm sẵn mặc định. */
 export default function NewSeriesPage() {
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4">
+    <div className="page-wrap-reading space-y-4">
       <PageHeader title="Truyện mới" backHref="/series" />
       <p className="text-base text-muted">Gõ vài câu ý tưởng, AI dựng sẵn nhân vật, bối cảnh và tuyến truyện. Mọi thứ sửa lại được sau.</p>
       <ActionForm action={createSeriesAction} submitLabel="Tạo bộ truyện" pendingLabel="AI đang thiết kế truyện…" className="glass space-y-4 rounded-2xl p-4" buttonClassName={`${BUTTON_CLASS} w-full sm:w-auto`}>

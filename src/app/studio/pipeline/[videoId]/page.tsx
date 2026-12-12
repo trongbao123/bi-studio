@@ -63,7 +63,7 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
         <ul className="space-y-3">{records.map(row => <MatrixRow key={row.id} row={row} />)}</ul>
       </Section>;
     });
-  return <section className="mx-auto w-full max-w-5xl space-y-4">
+  return <section className="page-wrap space-y-4">
     <PageHeader title="Phân cảnh" backHref={`/videos/${id}`} />
     <p className="text-base text-muted">{video.title}</p>
     {source ? <ScenePlayer src={`/api/videos/${id}/long.mp4?v=${source.assetId}`}><div className="space-y-4">{tables}</div></ScenePlayer> : tables}

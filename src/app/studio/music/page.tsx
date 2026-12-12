@@ -66,7 +66,7 @@ function PendingSection({ libraries }: { libraries: ChannelLibrary[] }) {
         <h2 className="text-xl font-bold">Chờ bạn nghe và duyệt</h2>
         <Chip tone="warn">{total} bài</Chip>
       </div>
-      <ul className="grid gap-3 md:grid-cols-2">
+      <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
         {groups.flatMap(({ channel, mood, pending }) => pending.map((track, index) => (
           <TrackCard key={`${channel}-${track.id}`} channel={channel} mood={mood} track={track} index={index} mode="pending" />
         )))}
@@ -113,7 +113,7 @@ export default async function MusicLibraryPage() {
   );
   const generation = await readMusicGeneration().catch(() => null);
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Nhạc AI" backHref="/studio" />
       <p className="text-base text-muted">Nghe thử rồi duyệt hoặc bỏ qua. Mỗi mood cần {MUSIC_TRACK_CAPS.approved} bài đã duyệt; thiếu thì video dùng kho nhạc cũ.</p>
       <PendingSection libraries={libraries} />

@@ -17,7 +17,7 @@ const CHANNEL_LABEL: Record<TrendChannel, string> = { "chuyen-doi": "Chuyện Đ
 /** Báo cáo xu hướng của kênh đang chọn (mỗi kênh một bản quét riêng). */
 export default function TrendsPage({ searchParams }: PageProps<"/trends">) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Xu hướng" />
       <ChannelTabs />
       <Suspense fallback={<p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang tải báo cáo xu hướng…</p>}>
@@ -60,7 +60,7 @@ async function Report({ channel }: { channel: TrendChannel }) {
             <p className="text-base leading-relaxed">{i.summary}</p>
           </Section>
           <Section title="Chủ đề nóng">
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {i.hotTopics.map((t) => (
                 <li key={t.topic} className="space-y-1 rounded-xl bg-white/[.04] p-3 text-base">
                   <b>{t.topic}</b>

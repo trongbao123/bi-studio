@@ -64,7 +64,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
   const paragraphs = c.content.split(/\n+/).filter((line) => line.trim());
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-5 pb-36 lg:pb-28">
+    <div className="page-wrap-reading space-y-5 pb-36 lg:pb-28">
       <header className="space-y-2">
         <Link href={`/series/${s.id}`} className="inline-flex min-h-11 items-center text-base text-muted hover:text-accent-2">
           ← {s.title}
@@ -96,7 +96,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
       {isHistoryStory(s) && <HistoryDossier chapterId={c.id} dossier={c.dossier} issues={c.factIssues} approved={approved} />}
 
       {paragraphs.length > 0 ? (
-        <article className="reveal glass rounded-2xl px-5 py-6 font-serif text-[17px] leading-[1.9] sm:px-8 sm:text-lg">
+        <article className="reveal glass reading-measure rounded-2xl px-5 py-6 font-serif text-[17px] leading-[1.9] sm:px-8 sm:text-lg">
           {paragraphs.map((line, i) => (
             <p key={i} className="mb-5 last:mb-0">{line}</p>
           ))}
@@ -165,7 +165,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
         </details>
       )}
 
-      <nav className="glass-strong fixed inset-x-3 bottom-[calc(var(--tabbar-h)+0.75rem)] z-10 mx-auto flex max-w-2xl items-center gap-2 rounded-2xl p-2 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]" aria-label="Duyệt và chuyển chương">
+      <nav className="glass-strong fixed inset-x-3 bottom-[calc(var(--tabbar-h)+0.75rem)] z-10 mx-auto flex max-w-[52rem] items-center gap-2 rounded-2xl p-2 lg:bottom-4 lg:left-[calc(var(--rail-w)+2.5rem)]" aria-label="Duyệt và chuyển chương">
         {prev ? <Link href={`/chapters/${prev.id}`} aria-label={`Chương ${prev.number}`} className="btn-secondary grid min-h-12 min-w-12 place-items-center"><ChevronLeft size={NAV_ICON_SIZE} /></Link> : <span className="min-w-12" />}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {approved && video && (

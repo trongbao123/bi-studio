@@ -11,7 +11,7 @@ import { countPushSubscriptions } from "@/lib/push/send";
 
 export default function AiSettingsPage() {
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5">
+    <div className="page-wrap space-y-5">
       <header className="space-y-1">
         <h1 className="display text-4xl sm:text-5xl">Cài đặt</h1>
         <p className="text-base text-muted">Thông báo, tài khoản AI và kết nối của Studio.</p>
