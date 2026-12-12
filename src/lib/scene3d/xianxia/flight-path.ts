@@ -23,7 +23,7 @@ const VERTICAL_HARMONICS = [
   { frequency: 3, amplitude: 0.35 },
 ] as const;
 
-type ArcTable = { thetas: Float64Array; lengths: Float64Array; total: number };
+type ArcTable = { thetas: Float64Array; lengths: Float64Array; total: number; phases: readonly number[] };
 
 const arcTableByPath = new WeakMap<FlightPath, ArcTable>();
 
@@ -54,7 +54,7 @@ function buildArcTable(path: FlightPath): ArcTable {
     lengths[index] = lengths[index - 1] + Math.hypot(point[0] - previous[0], point[1] - previous[1], point[2] - previous[2]);
     previous = point;
   }
-  return { thetas, lengths, total: lengths[ARC_TABLE_SAMPLES] };
+  return { thetas, lengths, total: lengths[ARC_TABLE_SAMPLES], phases };
 }
 
 function arcTableOf(path: FlightPath): ArcTable {
@@ -78,14 +78,14 @@ function segmentIndexAt(lengths: Float64Array, arc: number): number {
 
 /** Điểm trên quỹ đạo tại độ dài cung `arc` (quấn vòng, âm được). */
 function pointAtArc(path: FlightPath, arc: number): Vec3 {
-  const { thetas, lengths, total } = arcTableOf(path);
+  const { thetas, lengths, total, phases } = arcTableOf(path);
   if (total < 1e-9) return [...path.center];
   const wrapped = ((arc % total) + total) % total;
   const index = segmentIndexAt(lengths, wrapped);
   const span = lengths[index + 1] - lengths[index];
   const fraction = span > 0 ? (wrapped - lengths[index]) / span : 0;
   const theta = thetas[index] + fraction * (thetas[index + 1] - thetas[index]);
-  return curvePoint(path, theta, phasesOf(path));
+  return curvePoint(path, theta, phases);
 }
 
 /** Vị trí trên quỹ đạo tại thời điểm tuyệt đối `tSec`; tất định, vận tốc dọc cung ≈ `speed`. */
@@ -96,12 +96,13 @@ export function flightPoint(path: FlightPath, tSec: number): Vec3 {
 /**
  * Xương sống rồng: đốt 0 là đầu, các đốt kế tiếp lùi dọc quỹ đạo, cách đều `spacing` theo độ dài cung.
  *
+ * @param segments Số đốt, hoặc bộ đệm dựng sẵn (số đốt = `length / 3`) để khỏi cấp phát mỗi khung.
  * @returns `3 * segments` số, xếp `x y z` theo từng đốt.
  */
-export function dragonSpine(path: FlightPath, tSec: number, segments: number, spacing: number): Float32Array {
-  const spine = new Float32Array(3 * segments);
+export function dragonSpine(path: FlightPath, tSec: number, segments: number | Float32Array, spacing: number): Float32Array {
+  const spine = typeof segments === "number" ? new Float32Array(3 * segments) : segments;
   const headArc = path.speed * tSec;
-  for (let node = 0; node < segments; node++) {
+  for (let node = 0; node < spine.length / 3; node++) {
     const point = pointAtArc(path, headArc - node * spacing);
     spine.set(point, 3 * node);
   }

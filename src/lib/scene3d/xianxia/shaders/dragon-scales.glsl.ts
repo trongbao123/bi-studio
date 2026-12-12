@@ -1,5 +1,6 @@
 /**
- * Vảy rồng pha lê: thân là InstancedMesh nên `uCount` cho biết số đốt hiển thị để tính vị trí dọc thân.
+ * Vảy rồng pha lê: thân là InstancedMesh nên `uCount` cho biết số đốt hiển thị; `uSpacing` (đơn vị thế giới) giữ độ dài vảy
+ * không đổi khi đổi số đốt.
  * Phần đầu dùng chung chương trình này không qua instancing (vị trí dọc thân = 0).
  */
 export const DRAGON_SCALE_VERTEX = /* glsl */ `
@@ -34,6 +35,7 @@ void main() {
 /** Vảy xếp so le, viền vàng kim, mép sáng fresnel xanh lam–cyan, lấp lánh pha lê theo thời gian. */
 export const DRAGON_SCALE_FRAGMENT = /* glsl */ `
 uniform float uTime;
+uniform float uSpacing;
 uniform vec3 uDeep;
 uniform vec3 uMid;
 uniform vec3 uCyan;
@@ -46,7 +48,7 @@ varying float vNodeIndex;
 varying float vAlong;
 
 const float SCALE_COLUMNS = 14.0;
-const float ROWS_PER_NODE = 1.6;
+const float ROWS_PER_UNIT = 4.6;
 const vec3 LIGHT_VIEW = vec3(-0.35, 0.8, 0.5);
 
 float hash21(vec2 cell) {
@@ -60,7 +62,7 @@ void main() {
   float lit = 0.5 + 0.5 * dot(normal, normalize(LIGHT_VIEW));
 
   float angle = atan(vLocal.y, vLocal.x) / 6.2831853 * SCALE_COLUMNS;
-  float row = vLocal.z * ROWS_PER_NODE * 0.5 + vNodeIndex * ROWS_PER_NODE;
+  float row = (vNodeIndex + vLocal.z * 0.5) * uSpacing * ROWS_PER_UNIT;
   float rowIndex = floor(row);
   vec2 cellId = vec2(floor(angle + 0.5 * mod(rowIndex, 2.0)), rowIndex);
   vec2 inCell = vec2(fract(angle + 0.5 * mod(rowIndex, 2.0)), fract(row));
