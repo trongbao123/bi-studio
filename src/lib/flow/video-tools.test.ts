@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsRunsUrl, availableVideoTools, videoToolCommand, type VideoToolInput } from "./video-tools";
+import { actionsRunsUrl, availableVideoTools, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
 
 const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
 
@@ -55,5 +55,17 @@ describe("actionsRunsUrl", () => {
   it("thiếu hoặc sai định dạng repo thì không có link", () => {
     expect(actionsRunsUrl(undefined)).toBeNull();
     expect(actionsRunsUrl("owner/repo/../x")).toBeNull();
+  });
+});
+
+describe("scoreVerdict", () => {
+  it("điểm đạt ngưỡng thì đạt, thấp hơn thì chưa đạt", () => {
+    expect(scoreVerdict(95, 95)).toBe("ok");
+    expect(scoreVerdict(94.9, 95)).toBe("bad");
+  });
+
+  it("chưa có điểm hoặc không có ngưỡng thì không kết luận", () => {
+    expect(scoreVerdict(null, 95)).toBe("none");
+    expect(scoreVerdict(80, null)).toBe("none");
   });
 });
