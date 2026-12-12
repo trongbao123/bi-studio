@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { xianxiaCommand, xianxiaRun } from "./xianxia-command";
+import { parseShotStation, xianxiaCommand, xianxiaRun } from "./xianxia-command";
 
 describe("lệnh xianxia", () => {
   it("arg không phải lệnh xianxia trả null", () => {
@@ -16,5 +16,28 @@ describe("lệnh xianxia", () => {
 
   it("lệnh lạ bắt đầu bằng xianxia reject", async () => {
     await expect(xianxiaRun("xianxiafoo")).rejects.toThrow(/chưa hỗ trợ/);
+  });
+});
+
+describe("parseShotStation", () => {
+  it("bỏ trống thì không chọn trạm", () => {
+    expect(parseShotStation(undefined)).toBeUndefined();
+  });
+
+  it("trạm hợp lệ được giữ nguyên", () => {
+    expect(parseShotStation("day-bien")).toBe("day-bien");
+  });
+
+  it("trạm lạ báo lỗi kèm danh sách hợp lệ", () => {
+    expect(() => parseShotStation("la")).toThrow(/XIANXIA_STATION.*"la".*day-bien/);
+  });
+
+  it("lệnh chụp với trạm lạ reject trước khi mở Chrome", async () => {
+    process.env.XIANXIA_STATION = "la";
+    try {
+      await expect(xianxiaCommand("xianxiashot:tien-canh:6")).rejects.toThrow(/XIANXIA_STATION/);
+    } finally {
+      delete process.env.XIANXIA_STATION;
+    }
   });
 });

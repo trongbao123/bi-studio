@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeDragonSource, formatPageConsole, parseXianxiaShotArg, routeResponse } from "./xianxia-clip";
+import { describeDragonSource, formatPageConsole, parseXianxiaShotArg, routeResponse, shotFileName } from "./xianxia-clip";
 import { bundleBrowserEntry } from "./three-browser";
 
 const BUNDLE_TIMEOUT_MS = 60_000;
@@ -58,5 +58,15 @@ describe("route phục vụ trang chụp", () => {
   it("đọc GLB lỗi thì trả 404 thay vì treo", async () => {
     const failing = { ...deps, readAsset: async () => Promise.reject(new Error("ENOENT")) };
     expect((await routeResponse("/models/dragon-khyoocumber.glb", failing)).status).toBe(404);
+  });
+});
+
+describe("shotFileName", () => {
+  it("không trạm: <cảnh>-t<giây>.jpg", () => {
+    expect(shotFileName({ scene: "tien-canh", atSec: 6 })).toBe("tien-canh-t6.jpg");
+  });
+
+  it("có trạm: tên gồm trạm để các góc không đè nhau", () => {
+    expect(shotFileName({ scene: "tien-canh", atSec: 6, station: "day-bien" })).toBe("tien-canh@day-bien-t6.jpg");
   });
 });

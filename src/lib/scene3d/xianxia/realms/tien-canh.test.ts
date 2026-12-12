@@ -1,4 +1,4 @@
-import { Box3, PerspectiveCamera, Vector3, type BufferGeometry, type Material, type Mesh, type ShaderMaterial, type Texture } from "three";
+import { Box3, BoxGeometry, MeshBasicMaterial, PerspectiveCamera, Vector3, type DirectionalLight, type InstancedMesh, type BufferGeometry, type Material, type Mesh, type ShaderMaterial, type Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm, TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh";
@@ -114,12 +114,39 @@ describe("cõi Tiên cảnh", () => {
     for (const path of [dragon, phoenix]) expect([...path.center, ...path.radius, path.speed].every(Number.isFinite)).toBe(true);
   });
 
-  it("setQuality không ném lỗi ở mọi bậc", () => {
+  it("setQuality đổi số quầng sáng hiện và độ sâu sóng nước", () => {
     const realm = createTienCanhRealm({ seed: SEED });
-    expect(() => {
-      realm.setQuality(FILM_QUALITY);
-      realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2, particleDensity: 0.1, postFx: false });
-    }).not.toThrow();
+    const glow = realm.scene.getObjectByName("ambient-glow") as InstancedMesh;
+    const total = glow.userData.total as number;
+    const detail = () => ((realm.scene.getObjectByName("water") as Mesh).material as ShaderMaterial).uniforms.uDetail.value as number;
+    realm.setQuality(FILM_QUALITY);
+    expect(glow.count).toBe(total);
+    expect(detail()).toBeCloseTo(1, 6);
+    realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2, particleDensity: 0.5 });
+    expect(glow.count).toBe(Math.round(total * 0.5));
+    expect(detail()).toBeCloseTo(0.44, 6);
+  });
+
+  it("đèn trăng đặt phía trăng, trên mặt hồ, chiếu về tháp", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    const light = realm.scene.children.find((node) => (node as DirectionalLight).isDirectionalLight) as DirectionalLight;
+    const moon = realm.scene.getObjectByName("moon")!.getWorldPosition(new Vector3()).normalize();
+    const pagoda = pagodaBox(realm).getCenter(new Vector3());
+    expect(light.position.y).toBeGreaterThan(0);
+    expect(light.target.getWorldPosition(new Vector3()).distanceTo(pagoda)).toBeLessThan(pagodaBox(realm).getSize(new Vector3()).y);
+    const fromTarget = light.position.clone().sub(light.target.position).normalize();
+    expect(fromTarget.dot(moon)).toBeGreaterThan(0.95);
+  });
+
+  it("dispose chỉ huỷ đồ realm tự dựng, không huỷ mesh ngoại trong scene", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    const foreign = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+    realm.scene.add(foreign);
+    const geometrySpy = vi.spyOn(foreign.geometry, "dispose");
+    const materialSpy = vi.spyOn(foreign.material, "dispose");
+    realm.dispose();
+    expect(geometrySpy).not.toHaveBeenCalled();
+    expect(materialSpy).not.toHaveBeenCalled();
   });
 
   it("dispose giải phóng mỗi geometry/material/texture đúng 1 lần", () => {
