@@ -106,7 +106,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(result.text).toContain("Bản 78.");
     expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("72 → 75 → 76 → 78") });
   });
-  it("sửa toàn truyện theo mọi lỗi major (Architect trước, Writer dự phòng) rồi chấm lại, không viết lại hồi", async () => {
+  it("sửa toàn truyện theo mọi lỗi major bằng đúng chuỗi AI của Writer (không Opus/Architect) rồi chấm lại, không viết lại hồi", async () => {
     const edits = { paragraphs: [{ para: 0, text: "Đoạn 0 sửa mốc ngày." }, { para: 2, text: "Đoạn 2 sửa mốc ngày." }] };
     const { ai, generateText, generateJson } = writer([], edits);
     const critique = doctor([72, 96]);
@@ -116,7 +116,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(generateText).not.toHaveBeenCalled();
     expect(generateJson.mock.calls[0][0]).toMatchObject({
       role: "writer",
-      routes: [{ provider: "codex-cli", model: "story-architect" }, { provider: "codex-cli", model: "writer" }],
+      routes: [{ provider: "codex-cli", model: "writer" }],
       prompt: expect.stringContaining("thiếu đối đầu"),
     });
   });
