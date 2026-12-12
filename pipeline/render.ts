@@ -2340,6 +2340,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     // Ngăn cách bằng "+" (khoá cache Actions dựng từ tham số, không cho dấu phẩy); vẫn nhận "," khi chạy tay.
     // architectdry:<chapterId|latest> = chạy thử thật Story Architect + Script Doctor trên truyện có sẵn, chỉ đọc DB.
     if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
+    if (arg.startsWith("doctorscore:")) return import("./architect-dryrun").then((x) => x.doctorScore(arg));
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
     // requc:<id>[+<id>…] = chạy lại RIÊNG QC AI trên bản xuất đã có (video chờ duyệt/giữ vì QC AI chết) — xem requc.ts.

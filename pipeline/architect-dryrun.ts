@@ -11,6 +11,7 @@ import { draftLifeStoryBible } from "@/lib/story/life-architect";
 import { lifeArchitectJobOutput, lifeBibleSourceKey, lifeBibleText } from "@/lib/story/life-bible";
 import { critiqueLifeScript } from "@/lib/story/life-doctor";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
+import { parseDoctorScoreArg } from "./doctor-score-arg";
 
 const MS_PER_SECOND = 1000;
 const DRY_RUN_TAG = "[Chạy thử]";
@@ -86,4 +87,16 @@ export async function architectDryRun(arg: string): Promise<void> {
   const step: DryRunStep = { chapter, ai: textProvider(), recorder: new CrewRecorder(), ctx };
   await runArchitect(step);
   await runDoctor(step);
+}
+
+/** `doctorscore:<id>[+<id>…]` — chỉ chấm Script Doctor từng truyện (ghi job critic để xem trên Studio), không chạy Architect, không sửa truyện. */
+export async function doctorScore(arg: string): Promise<void> {
+  const ai = textProvider();
+  const recorder = new CrewRecorder();
+  for (const id of parseDoctorScoreArg(arg)) {
+    const chapter = await pickChapter(String(id));
+    const ctx: CrewJobCtx = { chapterId: chapter.id, videoId: await latestVideoId(chapter.id), runUrl: runUrl() };
+    console.log(`Chương #${chapter.id}: ${chapter.title} (${chapter.content.split(/\s+/).length} từ), video #${ctx.videoId ?? "—"}`);
+    await runDoctor({ chapter, ai, recorder, ctx });
+  }
 }
