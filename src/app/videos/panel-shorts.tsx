@@ -20,18 +20,18 @@ const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day:
  */
 export function PanelShorts({ shorts, legacyShortId }: { shorts: CompanionShorts | null; legacyShortId: string | null }) {
   if (!shorts && !legacyShortId) {
-    return <section className="text-xs text-muted"><Heading /> Chưa có Short. Short được cắt tự động sau khi bản dài lên YouTube.</section>;
+    return <section className="text-sm text-muted lg:text-xs"><Heading /> Chưa có Short. Short được cắt tự động sau khi bản dài lên YouTube.</section>;
   }
   if (!shorts) {
     return (
-      <section className="space-y-1 text-xs"><Heading />
+      <section className="space-y-1 text-sm lg:text-xs"><Heading />
         <a href={`https://youtube.com/shorts/${legacyShortId}`} target="_blank" rel="noreferrer" className="text-accent-2 hover:underline">youtube.com/shorts/{legacyShortId}</a>
       </section>
     );
   }
   const batch = SHORT_STATUS[shorts.status];
   return (
-    <section className="space-y-2 text-xs">
+    <section className="space-y-2 text-sm lg:text-xs">
       <p className="flex items-center gap-2"><Heading /><span className={batch.tone}>{batch.label}</span>
         {shorts.clips.length > 0 && <span className="text-muted">· {shorts.clips.filter((c) => c.status === "published").length}/{shorts.clips.length} clip đã lên</span>}
       </p>

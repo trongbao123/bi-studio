@@ -174,7 +174,10 @@ function BulkBar() {
 
 /** Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm. */
 const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]";
-const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 !px-3 !py-1.5 text-sm max-lg:!min-h-11 max-lg:flex-1";
+const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm max-lg:!min-h-12 max-lg:flex-1 max-lg:!text-base";
+
+/** Khi đã có Duyệt/Trả về, nút phụ thu thành ô vuông trên điện thoại để hai nút chính đủ chỗ. */
+const ICON_ONLY_MOBILE = "max-lg:!w-12 max-lg:!flex-none max-lg:!px-0";
 
 type PanelActionProps = {
   videoId: number;
@@ -200,7 +203,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
   if (!canApprove && !canRerender && !canRepublish) return null;
   return (
     <div className={ACTIONS_BAR}>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2 lg:flex-wrap">
         {canApprove && (
           <>
             <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => act(() => approveVideo(videoId, assetId))}
@@ -215,8 +218,8 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
         )}
         {canRerender && (
           <button type="button" disabled={pending} onClick={() => window.confirm("Render lại video này?") && act(() => rerenderAction(videoId))}
-            className={`btn-secondary ${ACTION_BUTTON}`}>
-            <RotateCcw className="size-3.5" aria-hidden="true" /> Render lại
+            aria-label="Render lại" title="Render lại" className={`btn-secondary ${ACTION_BUTTON} ${canApprove ? ICON_ONLY_MOBILE : ""}`}>
+            <RotateCcw className="size-3.5" aria-hidden="true" /> <span className={canApprove ? "max-lg:sr-only" : ""}>Render lại</span>
           </button>
         )}
         {canRepublish && (

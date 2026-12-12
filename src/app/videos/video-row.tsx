@@ -6,6 +6,9 @@ import { videoTitle } from "@/components/studio-cards";
 import { YtStats } from "@/components/yt-stats";
 import { shortReason } from "./video-error";
 import { RowCheck } from "./hub-client";
+import { ScoreChip } from "./score-chips";
+import { describePublishAt } from "@/lib/home-schedule";
+import type { ReviewScores } from "@/lib/home-queries";
 import type { VideoCard } from "@/lib/studio";
 import type { YtStatsMap } from "@/lib/live/types";
 
@@ -85,34 +88,62 @@ function ProgressBar({ video }: { video: VideoCard }) {
   );
 }
 
-/** Một dòng danh sách: chọn, ảnh, tiêu đề, truyện·kênh + lý do, tiến độ, lượt xem, trạng thái. Bấm dòng = mở panel phải. */
-export function VideoRow({ video, snapshot, active, openHref }: { video: VideoCard; snapshot: YtStatsMap; active: boolean; openHref: string }) {
+function StageChip({ video, className }: { video: VideoCard; className: string }) {
   const stage = STAGE[video.status];
+  return (
+    <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-center text-sm font-medium lg:rounded lg:px-1.5 lg:text-xs ${stage.chip} ${className}`}>
+      {stage.label}{video.status === "rendering" && video.pct != null ? ` ${Math.round(video.pct * PERCENT_SCALE)}%` : ""}
+    </span>
+  );
+}
+
+const SCHEDULED_STATUSES: readonly VideoCard["status"][] = ["awaiting_approval", "held", "ready"];
+
+/** Giờ đăng hiện cho video chưa lên: chờ duyệt/chờ đăng hiện giờ hẹn hoặc "Chưa hẹn giờ". */
+function PublishLabel({ video, now }: { video: VideoCard; now: Date }) {
+  if (!SCHEDULED_STATUSES.includes(video.status)) return null;
+  return <span className="inline-flex items-center gap-1 text-sm text-muted"><Clock3 size={14} aria-hidden="true" /> {describePublishAt(video.publishAt ? new Date(video.publishAt) : null, now)}</span>;
+}
+
+type RowProps = { video: VideoCard; snapshot: YtStatsMap; active: boolean; opened: boolean; openHref: string; scores: ReviewScores | undefined; now: Date };
+
+/**
+ * Một dòng danh sách. Điện thoại: ảnh + tiêu đề 2 dòng + trạng thái, giờ đăng, điểm QC/Kịch bản; chạm cả dòng mở tờ duyệt.
+ * Desktop giữ dòng gọn một hàng (ô chọn, tiến độ, lượt xem). `active` tô dòng mở sẵn ở panel phải; `opened` chỉ khi URL có `?v=`.
+ */
+export function VideoRow({ video, snapshot, active, opened, openHref, scores, now }: RowProps) {
   const title = videoTitle(video);
   const channel = channelName(video.channel);
   const origin = channel === video.seriesTitle ? video.seriesTitle : `${video.seriesTitle} · ${channel}`;
+  const highlight = active ? "lg:bg-accent-2/[.07] lg:shadow-[inset_2px_0_0_var(--accent-2)]" : "";
   return (
     <li data-video-row={video.id} aria-current={active ? "true" : undefined}
-      className={`group relative flex items-center gap-3 px-3 py-2 sm:px-4 ${active ? "bg-accent-2/[.07] shadow-[inset_2px_0_0_var(--accent-2)]" : "hover:bg-white/[.03]"}`}>
-      <RowCheck id={video.id} label={title} />
-      <Thumb video={video} className="h-[50px] w-[88px]" />
-      <div className="min-w-40 flex-1">
+      className={`group relative flex items-start gap-3 px-3 py-3 active:bg-white/[.06] sm:px-4 lg:items-center lg:py-2 ${opened ? "max-lg:bg-accent-2/[.07]" : ""} ${highlight} ${active ? "" : "hover:bg-white/[.03]"}`}>
+      <span className="max-lg:hidden"><RowCheck id={video.id} label={title} /></span>
+      <Thumb video={video} className="aspect-video w-28 lg:aspect-auto lg:h-[50px] lg:w-[88px]" />
+      <div className="min-w-0 flex-1 space-y-1 lg:min-w-40 lg:space-y-0">
         {/* Link phủ cả dòng (after:inset-0) — checkbox nằm trên nhờ z-index. */}
-        <Link href={openHref} scroll={false} title={title} className="block truncate text-sm font-semibold after:absolute after:inset-0 hover:underline">{title}</Link>
-        <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted">
+        <Link href={openHref} scroll={false} title={title} className="line-clamp-2 text-base font-semibold leading-snug after:absolute after:inset-0 hover:underline lg:block lg:truncate lg:text-sm">{title}</Link>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 lg:hidden">
+          <StageChip video={video} className="" />
+          <PublishLabel video={video} now={now} />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 lg:hidden">
+          <ScoreChip label="QC" value={scores?.qc ?? null} />
+          <ScoreChip label="Kịch bản" value={scores?.doctor ?? null} />
+        </div>
+        <div className="mt-0.5 flex min-w-0 items-center gap-2 text-sm text-muted lg:text-xs">
           <span className="truncate" title={origin}>{origin}</span>
           <Reason video={video} />
         </div>
       </div>
-      <div className="hidden w-28 shrink-0 md:block"><ProgressBar video={video} /></div>
+      <div className="hidden w-28 shrink-0 lg:block"><ProgressBar video={video} /></div>
       {(video.youtubeVideoId || video.youtubeShortId) && (
         <span className="relative z-10 hidden 2xl:inline">
           <YtStats longId={video.youtubeVideoId} shortId={video.youtubeShortId} initial={{ long: video.youtubeVideoId ? snapshot[video.youtubeVideoId] : undefined, short: video.youtubeShortId ? snapshot[video.youtubeShortId] : undefined }} />
         </span>
       )}
-      <span className={`w-[92px] shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-center text-xs font-medium ${stage.chip}`}>
-        {stage.label}{video.status === "rendering" && video.pct != null ? ` ${Math.round(video.pct * PERCENT_SCALE)}%` : ""}
-      </span>
+      <StageChip video={video} className="hidden w-[92px] shrink-0 lg:block" />
     </li>
   );
 }

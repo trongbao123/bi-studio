@@ -8,6 +8,7 @@ import { Bone } from "@/components/skeletons";
 import { VideoSearch } from "@/components/video-search";
 import type { Video } from "@/db/schema";
 import { viewChannel } from "@/lib/channel-filter";
+import { reviewScores } from "@/lib/home-queries";
 import { pageList } from "@/lib/paging";
 import { type VideoKind, videoCards, videoCount, videoSeriesFacets } from "@/lib/studio";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
@@ -155,37 +156,37 @@ async function Hub({ searchParams }: { searchParams: SearchParams }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-        <nav className="flex flex-wrap gap-1" aria-label="Lọc theo trạng thái">
+      <div className="space-y-2 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-2 lg:space-y-0 lg:border-b lg:border-border lg:pb-2">
+        <nav className="flex gap-2 overflow-x-auto max-lg:-mx-4 max-lg:px-4 max-lg:pb-1 [scrollbar-width:none] lg:flex-wrap lg:gap-1" aria-label="Lọc theo trạng thái">
           {(q.board ? [ALL_TAB] : STATUS_TABS).map((t) => {
             const active = t.id === q.status.id;
             const n = countOf(t.id);
             const tone = URGENT_TONE[t.id] && n > 0 ? URGENT_TONE[t.id] : "text-muted";
             return (
               <Link key={t.id} href={href(q, { loc: t.id })} aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors max-lg:min-h-11 ${active ? "bg-white/10 font-semibold text-white" : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"}`}>
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-4 py-1.5 text-base transition-colors max-lg:min-h-11 lg:rounded-md lg:border-transparent lg:px-3 lg:text-sm ${active ? "border-white/25 bg-white/10 font-semibold text-white" : "border-border text-zinc-300 hover:bg-white/5 hover:text-zinc-100 lg:text-zinc-400"}`}>
                 {t.label}
-                <span className={`rounded px-1.5 text-xs tabular-nums ${tone}`}>{n}</span>
+                <span className={`rounded px-1.5 text-sm tabular-nums lg:text-xs ${tone}`}>{n}</span>
               </Link>
             );
           })}
         </nav>
         <div className="flex items-center gap-2">
           <VideoSearch />
-          <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Kiểu xem">
+          <div className="flex rounded-md border border-border p-0.5 max-lg:hidden" role="group" aria-label="Kiểu xem">
             <Link href={href(q, { board: false })} aria-current={!q.board ? "true" : undefined} title="Danh sách"
-              className={`icon-btn !size-7 max-lg:!size-11 ${!q.board ? "bg-white/10 text-white" : "text-muted"}`}><List className="size-4" aria-hidden="true" /><span className="sr-only">Danh sách</span></Link>
+              className={`icon-btn !size-7 ${!q.board ? "bg-white/10 text-white" : "text-muted"}`}><List className="size-4" aria-hidden="true" /><span className="sr-only">Danh sách</span></Link>
             <Link href={href(q, { board: true, loc: "all" })} aria-current={q.board ? "true" : undefined} title="Kanban"
-              className={`icon-btn !size-7 max-lg:!size-11 ${q.board ? "bg-white/10 text-white" : "text-muted"}`}><Columns3 className="size-4" aria-hidden="true" /><span className="sr-only">Kanban</span></Link>
+              className={`icon-btn !size-7 ${q.board ? "bg-white/10 text-white" : "text-muted"}`}><Columns3 className="size-4" aria-hidden="true" /><span className="sr-only">Kanban</span></Link>
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Lọc theo loại và truyện">
+      <div className="flex items-center gap-1.5 overflow-x-auto text-sm max-lg:-mx-4 max-lg:px-4 [scrollbar-width:none] lg:flex-wrap lg:text-xs" aria-label="Lọc theo loại và truyện">
         {KIND_TABS.map((t) => (
           <Chip key={t.id} to={href(q, { kind: t.id })} on={t.id === q.kind.id}>{t.label}</Chip>
         ))}
-        {facets.length > 1 && <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />}
+        {facets.length > 1 && <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />}
         {facets.length > 1 && <Chip to={href(q, { series: null })} on={!q.seriesId}>Mọi truyện</Chip>}
         {facets.length > 1 && facets.map((f) => (
           <Chip key={f.id} to={href(q, { series: f.id })} on={f.id === q.seriesId} title={f.title}>
@@ -202,7 +203,7 @@ async function Hub({ searchParams }: { searchParams: SearchParams }) {
 function Chip({ to, on, title, children }: { to: string; on: boolean; title?: string; children: React.ReactNode }) {
   return (
     <Link href={to} title={title} aria-current={on ? "true" : undefined}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors max-lg:min-h-11 ${on ? "border-accent-2/50 bg-accent-2/10 text-foreground" : "border-border text-muted hover:text-foreground"}`}>
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 transition-colors max-lg:min-h-11 ${on ? "border-accent-2/50 bg-accent-2/10 text-foreground" : "border-border text-muted hover:text-foreground"}`}>
       {children}
     </Link>
   );
@@ -235,21 +236,23 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
   // Mở sẵn video đầu khi chưa chọn — vào tab Cần duyệt là duyệt được ngay bằng phím.
   const active = q.open ?? list[0].id;
   const order = list.map((v) => v.id);
+  const scores = await reviewScores(order);
+  const now = new Date();
   const filterQuery = href(q, { page: q.page }).split("?")[1] ?? "";
   return (
     <VideoHub order={order} active={active} filterQuery={filterQuery}>
       <LiveRefresh initial={stats.metaAt} />
       {q.status.id === "failed" && <Suspense fallback={null}><FailedErrorBanner q={q} channel={channel} /></Suspense>}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] 2xl:grid-cols-[minmax(0,1fr)_480px]">
-        <section aria-label="Danh sách video" className="min-w-0 rounded-lg border border-border bg-surface-1">
+        <section aria-label="Danh sách video" className="min-w-0 rounded-2xl border border-border bg-surface-1 max-lg:overflow-hidden lg:rounded-lg">
           <div className="flex items-center gap-3 border-b border-border px-3 py-2 text-xs text-muted sm:px-4">
-            <SelectAll ids={order} />
-            <span className="tabular-nums">{total} video</span>
+            <span className="max-lg:hidden"><SelectAll ids={order} /></span>
+            <span className="text-sm tabular-nums lg:text-xs">{total} video</span>
             <span className="ml-auto hidden gap-6 pr-1 md:flex"><span>Tiến độ</span><span className="w-12 text-right">Dài</span></span>
           </div>
           <ul className="divide-y divide-border">
             {list.map((video) => (
-              <VideoRow key={video.id} video={video} snapshot={stats.videos} active={video.id === active} openHref={href(q, { page: q.page, v: video.id })} />
+              <VideoRow key={video.id} video={video} snapshot={stats.videos} active={video.id === active} opened={video.id === q.open} scores={scores.get(video.id)} now={now} openHref={href(q, { page: q.page, v: video.id })} />
             ))}
           </ul>
           {pages > 1 && <Pager q={q} pages={pages} />}

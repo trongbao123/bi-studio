@@ -15,6 +15,8 @@ import { useLive, useLiveVideo } from "@/lib/live/store";
 import { buildSubs } from "@/lib/flow/subnodes";
 import { Inspector } from "./inspector";
 import { PipelineView } from "./pipeline-view";
+import { MobileSummary } from "./mobile-summary";
+import { summarizeFlow } from "@/lib/flow/summary";
 import { STATE_COLOR } from "./nodes";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
@@ -89,6 +91,8 @@ function IssueStrip({ issues, onPick }: { issues: Issue[]; onPick: (id: CardId) 
 }
 
 const POLL_MS = 2000;
+/** Dưới lg màn flow đổi từ sơ đồ sang tóm tắt dọc (cùng mốc `lg` của Tailwind). */
+const MOBILE_QUERY = "(max-width: 1023px)";
 const noopSubscribe = () => () => {};
 
 /** 6 dòng nhật ký mới nhất của mọi bước, mới nhất trước — chạy ở thanh dưới cùng. */
@@ -241,6 +245,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
   const issues: Issue[] = stale
     ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
     : baseIssues;
+  const summary = summarizeFlow(cards, issues);
 
   // Thu gọn bảng chi tiết / nhật ký để canvas rộng hơn; nhớ theo trình duyệt.
   const [panelOpen, setPanelOpen] = usePref("flow:panel", true);
@@ -279,6 +284,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
     (id: CardId) => {
       setSelected(id);
       setPanelOpen(true);
+      if (window.matchMedia(MOBILE_QUERY).matches) requestAnimationFrame(() => document.querySelector(".area-insp")?.scrollIntoView({ behavior: "smooth", block: "start" }));
     },
     [setPanelOpen],
   );
@@ -287,8 +293,8 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
       <header className="glass-strong z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 !rounded-none !border-x-0 !border-t-0 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5">
         <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-0 sm:flex-1">
-          {!embedded && <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại" data-tip="Quay lại" className="flow-hdr-btn tip !h-10 !w-10 bg-white/[.05]">
-            <ArrowLeft size={18} />
+          {!embedded && <WorkspaceBackLink fallbackHref="/videos" aria-label="Quay lại danh sách video" data-tip="Quay lại" className="flow-hdr-btn tip !h-12 !w-12 bg-white/[.05] max-lg:!flex max-lg:!h-12 max-lg:!w-auto max-lg:flex-row max-lg:items-center max-lg:gap-2 max-lg:px-4 max-lg:text-base max-lg:font-semibold">
+            <ArrowLeft size={20} /><span className="lg:hidden">Video</span>
           </WorkspaceBackLink>}
           {!embedded && (thumb ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
@@ -299,7 +305,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
             </Link>
           ))}
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 truncate text-xs text-muted">
+            <p className="flex items-center gap-1.5 truncate text-xs text-muted max-lg:hidden">
               <Link href="/videos" className="hover:text-foreground">
                 Video
               </Link>
@@ -310,7 +316,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
               <span className="opacity-40">/</span>
               <span className="tabular-nums">#{v.id}</span>
             </p>
-            <h1 className="truncate text-[17px] font-bold leading-6 tracking-tight">
+            <h1 className="truncate text-[17px] font-bold leading-6 tracking-tight max-lg:line-clamp-2 max-lg:whitespace-normal max-lg:text-lg">
               {/* Bấm tiêu đề → về trang truyện. */}
               <Link
                 href={`/series/${data.series.id}`}
@@ -339,10 +345,10 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
         <Link href={embedded ? `/studio/tasks?task=${v.id}` : `/videos/${v.id}?tab=crew`}
-          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-surface-2 px-3 py-2 text-sm font-medium hover:bg-surface-3">
+          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-surface-2 px-3 py-2 text-sm font-medium hover:bg-surface-3 max-lg:hidden">
           {embedded ? "Lịch sử thực thi" : "Đoàn phim"}
         </Link>
-        <div role="group" aria-label="Chế độ hiển thị sơ đồ" className="flex items-center gap-1 border-l border-border pl-2">
+        <div role="group" aria-label="Chế độ hiển thị sơ đồ" className="flex items-center gap-1 border-l border-border pl-2 max-lg:hidden">
           <button type="button" aria-pressed={graph} aria-label="Sơ đồ chi tiết" data-tip="Sơ đồ chi tiết" onClick={() => setGraph(!graph)} className="flow-hdr-btn tip">
             <Network size={17} />
           </button>
@@ -371,12 +377,13 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
         )}
       </header>
 
-      <nav aria-label="Phát hành clip dọc" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-4 py-2 text-sm">
+      <nav aria-label="Phát hành clip dọc" className="max-lg:hidden flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-4 py-2 text-sm">
         <button className="font-semibold text-accent-2 hover:underline" onClick={() => select("youtube")}>YouTube Shorts{data.youtube.channelKey === "lich-su" && " · Facebook Reels"} ↗</button>
         <span className="text-muted">{distributionStatus}</span>
         <Link className="ml-auto hover:underline" href="/studio/analytics">Thống kê phát hành →</Link>
       </nav>
-      <IssueStrip issues={issues} onPick={select} />
+      <div className="max-lg:hidden"><IssueStrip issues={issues} onPick={select} /></div>
+      <MobileSummary summary={summary} selected={selected} onPick={select} />
 
       {/* Dưới 1024px trang cuộn dọc: canvas → chi tiết → nhật ký. Từ 1024px: canvas + nhật ký bên trái, chi tiết cố định bên phải (cuộn riêng). */}
       <div
@@ -385,7 +392,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
       >
         <div
           style={{ "--log-h": `${logH}px` } as React.CSSProperties}
-          className={`area-canvas relative min-w-0 border-b border-border ${graph ? "h-[640px]" : "lg:overflow-y-auto"} ${logOpen ? "lg:h-[calc(100dvh-120px-var(--log-h))] lg:min-h-[240px]" : "lg:h-full"}`}
+          className={`area-canvas relative min-w-0 border-b border-border max-lg:hidden ${graph ? "h-[640px]" : "lg:overflow-y-auto"} ${logOpen ? "lg:h-[calc(100dvh-120px-var(--log-h))] lg:min-h-[240px]" : "lg:h-full"}`}
         >
           {graph ? (
             <>

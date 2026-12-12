@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -26,9 +26,10 @@ export function PanelSheet({ open, closeHref, children }: { open: boolean; close
 
   return (
     <aside aria-label="Chi tiết video" className={`${DESKTOP_CLASS} ${open ? SHEET_OPEN_CLASS : "max-lg:hidden"}`}>
-      <div className="flex items-center justify-between border-b border-border px-4 py-1 lg:hidden">
-        <span className="text-sm font-semibold">Chi tiết video</span>
-        <Link href={closeHref} scroll={false} className="icon-btn !size-11" aria-label="Đóng chi tiết video"><X className="size-5" aria-hidden="true" /></Link>
+      <div className="flex items-center gap-1 border-b border-border px-2 py-1 lg:hidden">
+        <Link href={closeHref} scroll={false} className="flex min-h-12 items-center gap-2 rounded-xl px-3 text-base font-semibold active:bg-white/10" aria-label="Quay lại danh sách video">
+          <ArrowLeft className="size-5" aria-hidden="true" /> Danh sách
+        </Link>
       </div>
       <div className="max-lg:min-h-0 max-lg:flex-1 max-lg:overflow-y-auto max-lg:overscroll-contain">{children}</div>
     </aside>
@@ -45,7 +46,7 @@ export function QcJumpButton({ at, children }: { at: number; children: React.Rea
     void player.play().catch(() => undefined);
   };
   return (
-    <button type="button" onClick={jump} className="flex w-full items-start gap-2 rounded-md px-1 py-2 text-left hover:bg-white/5 max-lg:min-h-11">
+    <button type="button" onClick={jump} className="flex w-full items-start gap-2 rounded-md px-1 py-2.5 text-left hover:bg-white/5 max-lg:min-h-12">
       {children}
     </button>
   );

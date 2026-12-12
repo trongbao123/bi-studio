@@ -3,12 +3,14 @@ import Link from "next/link";
 import { assetUrl } from "@/lib/asset-url";
 import { channelName } from "@/lib/channel-filter";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { reviewScores } from "@/lib/home-queries";
 import { videoPanel } from "@/lib/studio";
 import { videoTitle } from "@/components/studio-cards";
 import { canOwnerApprove, describeQcHold } from "@/lib/video-review";
 import { PanelActions } from "./hub-client";
 import { QcJumpButton } from "./panel-sheet";
 import { PanelShorts } from "./panel-shorts";
+import { ScoreTile } from "./score-chips";
 import { classifyVideoError } from "./video-error";
 import { STAGE, formatDuration } from "./video-row";
 
@@ -21,6 +23,7 @@ export async function VideoPanel({ id }: { id: number }) {
   const panel = await videoPanel(id);
   if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
   const { card: video, longAssetId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, updatedAt, shorts } = panel;
+  const scores = (await reviewScores([video.id])).get(video.id);
   const stage = STAGE[video.status];
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
@@ -40,26 +43,31 @@ export async function VideoPanel({ id }: { id: number }) {
   ];
 
   return (
-    <article className="overflow-hidden rounded-lg border border-border bg-surface-1">
+    <article className="overflow-hidden border-border bg-surface-1 lg:rounded-lg lg:border">
       <div className="aspect-video bg-black">
         <Media videoId={video.id} assetId={longAssetId} poster={poster} />
       </div>
-      <div className="space-y-4 p-4 max-lg:pb-32">
+      <div className="space-y-4 p-4 max-lg:space-y-5 max-lg:pb-36">
         <header className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs">
-            <span className={`rounded px-1.5 py-0.5 font-medium ${stage.chip}`}>
+          <div className="flex items-center gap-2 text-sm lg:text-xs">
+            <span className={`rounded-full px-2.5 py-0.5 font-medium lg:rounded lg:px-1.5 ${stage.chip}`}>
               {stage.label}{video.pct != null ? ` ${Math.round(video.pct * PERCENT_SCALE)}%` : ""}
             </span>
             <span className="text-muted">#{video.id}</span>
             {video.ytPrivacy && <span className="text-muted">· {video.ytPrivacy}</span>}
           </div>
-          <h2 className="text-base font-semibold leading-snug">{title}</h2>
+          <h2 className="text-xl font-bold leading-snug lg:text-base lg:font-semibold">{title}</h2>
           {video.live && <p className="text-xs text-cyan-300">{video.live}</p>}
         </header>
 
-        {error && <ErrorNotice message={error} />}
-
         {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
+
+        {error && !(hold && classifyVideoError(error).id === "qc-review") && <ErrorNotice message={error} />}
+
+        <div className="flex gap-3">
+          <ScoreTile label="Điểm QC" value={scores?.qc ?? null} />
+          <ScoreTile label="Điểm kịch bản" value={scores?.doctor ?? null} />
+        </div>
 
         <PanelActions
           key={video.id}
@@ -72,18 +80,18 @@ export async function VideoPanel({ id }: { id: number }) {
 
         <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
 
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm lg:gap-y-1.5 lg:text-xs">
           {facts.map(([k, v]) => (
             <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="min-w-0 truncate" title={v}>{v}</dd></div>
           ))}
         </dl>
 
-        <nav className="flex flex-wrap gap-1.5 border-t border-border pt-3 text-xs" aria-label="Mở công cụ">
-          <Link href={`/videos/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11"><Workflow className="size-3.5" aria-hidden="true" /> Tiến trình</Link>
-          <Link href={`/studio/pipeline/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11"><Grid2x2 className="size-3.5" aria-hidden="true" /> Phân cảnh</Link>
-          <Link href={`/studio/edit/${video.id}`} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
+        <nav className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-sm lg:flex lg:flex-wrap lg:gap-1.5 lg:text-xs" aria-label="Mở công cụ">
+          <Link href={`/videos/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Workflow className="size-3.5" aria-hidden="true" /> Tiến trình</Link>
+          <Link href={`/studio/pipeline/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Grid2x2 className="size-3.5" aria-hidden="true" /> Phân cảnh</Link>
+          <Link href={`/studio/edit/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
           {video.youtubeVideoId && (
-            <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-11">
+            <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start">
               <ExternalLink className="size-3.5" aria-hidden="true" /> YouTube Studio
             </a>
           )}
@@ -119,13 +127,13 @@ function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof describeQcHol
   const hiddenIssues = hold.totalIssues - hold.issues.length;
   const hasReason = hold.belowThreshold || hold.aiNote || hold.issues.length > 0;
   return (
-    <section aria-label="Vì sao bị giữ" className="space-y-1.5 rounded-md border border-amber-400/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-100">
-      <h3 className="font-semibold">Vì sao bị giữ</h3>
-      <p className="text-xs">{hold.scoreLine}{hold.belowThreshold ? " — thấp hơn ngưỡng" : ""}</p>
-      {hold.aiNote && <p className="text-xs">{hold.aiNote}. Chủ kênh cần xem bản xuất trước khi duyệt.</p>}
-      {!hasReason && <p className="text-xs">QC không ghi lý do cụ thể — xem bản xuất rồi quyết định.</p>}
+    <section aria-label="Vì sao bị giữ" className="space-y-1.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-base text-amber-100">
+      <h3 className="text-lg font-bold">Vì sao bị giữ</h3>
+      <p className="text-sm">{hold.scoreLine}{hold.belowThreshold ? " — thấp hơn ngưỡng" : ""}</p>
+      {hold.aiNote && <p className="text-sm">{hold.aiNote}. Chủ kênh cần xem bản xuất trước khi duyệt.</p>}
+      {!hasReason && <p className="text-sm">QC không ghi lý do cụ thể — xem bản xuất rồi quyết định.</p>}
       {hold.issues.length > 0 && (
-        <ul className="divide-y divide-amber-400/15 text-xs">
+        <ul className="divide-y divide-amber-400/15 text-sm">
           {hold.issues.map((issue) => {
             const body = (
               <>
@@ -137,7 +145,7 @@ function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof describeQcHol
           })}
         </ul>
       )}
-      {hiddenIssues > 0 && <p className="text-xs">…và {hiddenIssues} lỗi khác.</p>}
+      {hiddenIssues > 0 && <p className="text-sm">…và {hiddenIssues} lỗi khác.</p>}
     </section>
   );
 }
