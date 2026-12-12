@@ -2,9 +2,10 @@
 // ngưỡng dòng; chạy ĐẦU mỗi lượt runDaily, trước khi viết chương mới.
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters } from "@/db/schema";
+import { chapters, series } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { isLifeStory } from "@/lib/story/life";
 import { markOpeningGateNotifiedStuck, regradeOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
 
 /**
@@ -35,6 +36,39 @@ export async function regradeOpeningGateBacklog(): Promise<void> {
         await notify(`⚠️ Chương ${c.number} — ${escapeHtml(c.title)}: chấm bù mở đầu/kịch bản LỖI (${e instanceof Error ? e.message.slice(0, 160) : String(e)}) — sẽ thử lại lượt daily sau, báo 1 lần 👉 ${WEB_URL}/chapters/${c.id}`);
         await markOpeningGateNotifiedStuck(c.id, c.openingGate);
       }
+    }
+  }
+}
+
+/**
+ * Lệnh `doctorfix:<chương>[+…]`: đưa bản nháp chuyện đời về "chờ chấm" rồi chạy lại cổng mở đầu + vòng Script Doctor
+ * (chấm → sửa toàn truyện) như lượt chấm bù, lưu bản tốt nhất và cổng mới.
+ *
+ * @remarks
+ * Chỉ nhận chương còn `draft` — chương đã duyệt/đã dựng không bị viết đè. Hết quota thì dừng, chương chưa tới giữ nguyên cổng cũ.
+ */
+export async function redoLifeDoctorRounds(chapterIds: readonly number[]): Promise<void> {
+  for (const chapterId of chapterIds) {
+    const [chapter] = await db().select({ status: chapters.status, title: chapters.title, series }).from(chapters)
+      .innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(chapters.id, chapterId));
+    if (!chapter || chapter.status !== "draft" || !isLifeStory(chapter.series)) {
+      console.warn(`⚠ Bỏ qua chương #${chapterId}: chỉ sửa bản nháp chuyện đời (${chapter ? `trạng thái ${chapter.status}` : "không có chương"})`);
+      continue;
+    }
+    await db().update(chapters).set({ openingGate: { status: "pending", reason: null } }).where(eq(chapters.id, chapterId));
+    try {
+      const regraded = await regradeOpeningGate(chapterId);
+      if (!regraded.ran) {
+        console.warn(`⚠ Chương #${chapterId}: môi trường này tắt chấm kịch bản — để "chờ chấm", lượt daily sau chấm bù.`);
+        continue;
+      }
+      console.log(`🩺 Chương #${chapterId} ${chapter.title}: ${regraded.blocked ? "vẫn dưới ngưỡng — chờ chủ kênh duyệt" : "ĐẠT cổng kịch bản"}`);
+    } catch (e) {
+      if (e instanceof QuotaExhaustedError) {
+        console.warn(`⚠ Hết quota ở chương #${chapterId} — dừng; lượt daily sau chấm bù chương đang chờ.`);
+        return;
+      }
+      throw e;
     }
   }
 }
