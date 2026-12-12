@@ -80,14 +80,14 @@ describe("runLifeOutlineDoctorRounds", () => {
   });
 
   it("[AC-2, AC-3] hết 4 lượt chấm mà vẫn dưới ngưỡng: không ném, trả bản điểm cao nhất kèm điểm của nó", async () => {
-    const { outcome, revise, critique } = run([70, 85, 72, 74]);
+    const { outcome, revise, critique } = run([70, 82, 72, 74]);
 
     const result = await outcome;
 
     expect(LIFE_OUTLINE_ROUNDS).toBe(4);
     expect(critique).toHaveBeenCalledTimes(4);
     expect(revise).toHaveBeenCalledTimes(3);
-    expect(result).toMatchObject({ bible: bibleNamed("bản 2"), score: 85, scoreHistory: [70, 85, 72, 74], ending: "round-limit" });
+    expect(result).toMatchObject({ bible: bibleNamed("bản 2"), score: 82, scoreHistory: [70, 82, 72, 74], ending: "round-limit" });
   });
 
   it("[AC-2] điểm hoà thì giữ bản sớm hơn", async () => {
