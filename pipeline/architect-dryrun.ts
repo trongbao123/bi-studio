@@ -10,6 +10,7 @@ import { LIFE_GENRE } from "@/lib/story/life";
 import { draftLifeStoryBible } from "@/lib/story/life-architect";
 import { lifeArchitectJobOutput, lifeBibleSourceKey, lifeBibleText } from "@/lib/story/life-bible";
 import { critiqueLifeScript } from "@/lib/story/life-doctor";
+import { runLifeOutlineDoctorRounds } from "@/lib/story/life-outline-rounds";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { parseDoctorScoreArg } from "./doctor-score-arg";
 
@@ -43,20 +44,22 @@ const seconds = (since: number) => `${((Date.now() - since) / MS_PER_SECOND).toF
 /** Đầu vào một lượt chạy thử: chương, AI, nơi ghi job và ngữ cảnh job. */
 type DryRunStep = { chapter: DryRunChapter; ai: TextProvider; recorder: CrewRecorder; ctx: CrewJobCtx };
 
-/** Architect 2 lượt thật → ghi job story-architect (5 hướng + hồ sơ). Lỗi thì ghi job thất bại và ném lại. */
+/** Architect 2 lượt thật + vòng chấm/sửa dàn ý (in điểm từng lượt, ghi job outline-doctor) → ghi job story-architect (5 hướng + hồ sơ tốt nhất). Lỗi Architect thì ghi job thất bại và ném lại. */
 async function runArchitect({ chapter, ai, recorder, ctx }: DryRunStep): Promise<void> {
   const job = await recorder.start("story-architect", ctx);
   try {
     const startedAt = Date.now();
-    const { directions, picked, draft } = await draftLifeStoryBible({ chapter, ai });
-    const bible = { ...draft, sourceKey: lifeBibleSourceKey(chapter.title, chapter.outline) };
+    const { directions, picked, draft, story } = await draftLifeStoryBible({ chapter, ai });
+    const outline = await runLifeOutlineDoctorRounds({ draft, story, ai, recorder, ctx, summaryTag: DRY_RUN_TAG });
+    console.log(`[Outline Doctor] điểm từng lượt chấm: ${outline.scoreHistory.join(" → ") || "—"} · giữ bản ${outline.score ?? "chưa chấm"}/100 · ${outline.ending}`);
+    const bible = { ...outline.bible, sourceKey: lifeBibleSourceKey(chapter.title, chapter.outline) };
     console.log(`[Architect 2 lượt] ${seconds(startedAt)} model=${ai.lastModel} → chọn hướng ${picked.index + 1} (tổng ${picked.total})
 ===== HỒ SƠ TRUYỆN =====
 ${lifeBibleText(bible)}
 ========================`);
     await job.done({
-      summary: `${DRY_RUN_TAG} Chọn hướng ${picked.index + 1}/${directions.length} (tổng ${picked.total}); hồ sơ ${draft.acts.length} hồi, ${draft.twists.length} bước ngoặt, ${draft.characters.length} nhân vật — KHÔNG lưu vào chương`,
-      output: lifeArchitectJobOutput({ directions, picked, bible }),
+      summary: `${DRY_RUN_TAG} Chọn hướng ${picked.index + 1}/${directions.length} (tổng ${picked.total}); hồ sơ ${bible.acts.length} hồi, ${bible.twists.length} bước ngoặt, ${bible.characters.length} nhân vật; dàn ý ${outline.score ?? "chưa chấm"}/100 — KHÔNG lưu vào chương`,
+      output: lifeArchitectJobOutput({ directions, picked, bible, outline: { revised: outline.bible !== draft, score: outline.score, scoreHistory: outline.scoreHistory, ending: outline.ending } }),
       model: ai.lastModel,
     });
   } catch (e) {

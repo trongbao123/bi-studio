@@ -4,6 +4,13 @@ import type { CrewRole } from "./roster";
 
 const BOTH_CHANNELS: ("lich-su" | "chuyen-doi")[] = ["lich-su", "chuyen-doi"];
 
+// Claude cuối cùng: 11/12/2026 chạy thử thật Codex + Gemini cùng hết lượt → Script Doctor không chấm được, chương nào cũng kẹt "pending".
+const CRITIC_MODELS: CrewRole["models"] = [
+  { provider: "codex-cli", model: "" },
+  { provider: "gemini-cli", model: "" },
+  { provider: "claude-cli", model: "" },
+];
+
 /** Vai thuộc phòng Quản lý / Phát triển nội dung / Sản xuất (bảng §5.2 spec). */
 export const ROSTER_FRONT: CrewRole[] = [
   {
@@ -87,12 +94,7 @@ export const ROSTER_FRONT: CrewRole[] = [
       "Chuyện đời: đóng vai Script Doctor — chấm thang 100 theo 8 trục (src/lib/story/life-doctor.ts), đối chiếu hồ sơ truyện, ngưỡng qua 80",
     ],
     skills: ["Đọc phê bình kịch bản khách quan"],
-    // Claude cuối cùng: 11/12/2026 chạy thử thật Codex + Gemini cùng hết lượt → Script Doctor không chấm được, chương nào cũng kẹt "pending".
-    models: [
-      { provider: "codex-cli", model: "" },
-      { provider: "gemini-cli", model: "" },
-      { provider: "claude-cli", model: "" },
-    ],
+    models: CRITIC_MODELS,
     tools: ["pipeline/editor.ts"],
     memory: [],
     permissions: ["chấm điểm + góp ý kịch bản", "KHÔNG sửa lời kể"],
@@ -101,6 +103,26 @@ export const ROSTER_FRONT: CrewRole[] = [
     qualityGate: "góp ý cụ thể, chỉ rõ đoạn/câu, không chung chung",
     fallback: "AI chính lỗi/hết quota → Gemini; AI lỗi hết cả chuỗi → Script Editor làm theo kịch bản gốc không góp ý",
     channels: BOTH_CHANNELS,
+  },
+  {
+    id: "outline-doctor",
+    title: "Outline Doctor",
+    department: "development",
+    responsibilities: [
+      "Chuyện đời: chấm hồ sơ truyện (dàn ý) của Story Architect theo CÙNG thang 100 / 7 trục với Script Doctor, trước khi viết",
+      "Điểm dưới ngưỡng thì giao Story Architect sửa hồ sơ theo mọi lỗi critical/major rồi chấm lại, tối đa 4 lượt chấm",
+    ],
+    skills: ["Đọc phê bình kế hoạch truyện (cốt truyện, leo thang, nhân quả, cao trào)"],
+    // Mặc định cùng chuỗi AI với Critic (cùng thước với Script Doctor); chủ kênh chỉnh riêng chuỗi này trên Studio thì vòng chấm dàn ý dùng chuỗi đó.
+    models: CRITIC_MODELS,
+    tools: ["src/lib/story/life-outline-doctor.ts", "src/lib/story/life-outline-rounds.ts"],
+    memory: [],
+    permissions: ["chấm điểm + góp ý hồ sơ truyện", "KHÔNG viết lời kể, KHÔNG tự sửa hồ sơ (Story Architect sửa)"],
+    input: "hồ sơ truyện nháp của Story Architect (chuyện đời)",
+    output: "điểm 0–100 theo 7 trục + nhận xét critical/major/minor, lưu ở crew_jobs",
+    qualityGate: "tổng điểm do code cộng từ bảng điểm đã kẹp trần; dưới ngưỡng Script Doctor thì sửa dàn ý",
+    fallback: "lỗi AI hoặc hết quota → dùng bản hồ sơ tốt nhất đã chấm (hoặc bản nháp gốc), vẫn viết truyện, không dừng daily",
+    channels: ["chuyen-doi"],
   },
   {
     id: "script-editor",

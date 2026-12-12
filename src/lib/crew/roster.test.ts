@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { CREW_ROLE_IDS, ROSTER, roleById } from "./roster";
 
 describe("ROSTER", () => {
-  it("có đúng 28 vai, id duy nhất", () => {
-    expect(ROSTER).toHaveLength(28);
-    expect(new Set(ROSTER.map((r) => r.id)).size).toBe(28);
-    expect(CREW_ROLE_IDS).toHaveLength(28);
+  it("có đúng 29 vai, id duy nhất", () => {
+    expect(ROSTER).toHaveLength(29);
+    expect(new Set(ROSTER.map((r) => r.id)).size).toBe(29);
+    expect(CREW_ROLE_IDS).toHaveLength(29);
   });
 
   it("mọi vai có đủ các trường không rỗng", () => {
@@ -36,6 +36,12 @@ describe("ROSTER", () => {
   it("Claude lập dàn ý, Gemini viết chương", () => {
     expect(roleById("story-architect").models[0].provider).toBe("claude-cli");
     expect(roleById("writer").models[0].provider).toBe("gemini-cli");
+  });
+
+  it("[AC-4] outline-doctor thuộc phòng phát triển nội dung, chuỗi AI mặc định trùng critic", () => {
+    const outlineDoctor = roleById("outline-doctor");
+    expect(outlineDoctor.department).toBe("development");
+    expect(outlineDoctor.models).toEqual(roleById("critic").models);
   });
 
   it("critic dùng codex-cli làm AI chính", () => {

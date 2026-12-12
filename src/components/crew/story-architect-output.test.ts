@@ -26,6 +26,14 @@ const bible = {
 const directions = [0, 1].map((index) => ({ index, logline: `Hướng truyện số ${index}`, scores: { logic: 8, depth: 7 }, tropeHits: index ? ["adn"] : [] }));
 
 describe("StoryArchitectOutput", () => {
+  it("[vòng 2] hồ sơ đã được Outline Doctor sửa thì ghi rõ điểm dàn ý để hướng đã chọn không bị hiểu là hồ sơ gốc", () => {
+    const outline = { revised: true, score: 88, scoreHistory: [70, 88], ending: "round-limit" };
+    const html = renderToStaticMarkup(createElement(StoryArchitectOutput, { output: { pickedIndex: 0, directions, bible, outline } }));
+
+    expect(html).toContain("đã được Outline Doctor sửa");
+    expect(html).toContain("88/100");
+  });
+
   it("đánh dấu hướng được chọn, hiện mô-típ cấm và toàn văn hồ sơ", () => {
     const html = renderToStaticMarkup(createElement(StoryArchitectOutput, { output: { pickedIndex: 0, directions, bible } }));
     expect(html).toContain("✓ được chọn");
