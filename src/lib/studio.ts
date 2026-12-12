@@ -315,6 +315,8 @@ export async function counters(channel: string | null = null) {
     db()
       .select({
         rendering: sql<number>`count(*) filter (where ${videos.status} in ('queued','rendering'))`.mapWith(Number),
+        building: sql<number>`count(*) filter (where ${videos.status} = 'rendering')`.mapWith(Number),
+        waiting: sql<number>`count(*) filter (where ${videos.status} = 'queued')`.mapWith(Number),
         review: sql<number>`count(*) filter (where ${videos.status} in ('awaiting_approval','held'))`.mapWith(Number),
         ready: sql<number>`count(*) filter (where ${videos.status} = 'ready')`.mapWith(Number),
         scheduled: sql<number>`count(*) filter (where ${videos.uploadStatus} = 'scheduled' and ${videos.publishAt} > now())`.mapWith(Number),

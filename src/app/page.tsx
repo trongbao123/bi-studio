@@ -142,13 +142,14 @@ async function LineSection() {
     <section aria-label="Dây chuyền" className="glass space-y-1 rounded-2xl p-2">
       <h2 className="px-3 pt-2 text-xl font-bold">Dây chuyền</h2>
       <Link href="/videos?loc=running" className={`flex items-center gap-3 rounded-xl px-3 py-2 ${TOUCH_TARGET} hover:bg-white/[.04]`}>
-        {counts.rendering > 0 ? <Loader2 size={ICON_SIZE} className="shrink-0 animate-spin text-accent-2" aria-hidden="true" /> : <CheckCircle2 size={ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />}
+        {counts.building > 0 ? <Loader2 size={ICON_SIZE} className="shrink-0 animate-spin text-accent-2" aria-hidden="true" /> : <CheckCircle2 size={ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />}
         <span className="min-w-0 flex-1 text-base">
-          {counts.rendering > 0 ? (
-            <>Đang dựng {current ? `chương ${current.chapterNo}` : `${counts.rendering} video`}{current?.live ? ` — ${current.live}` : ""}{counts.rendering > 1 ? ` (+${counts.rendering - 1} video nữa)` : ""}</>
+          {counts.building > 0 ? (
+            <>Đang dựng {current ? `chương ${current.chapterNo}` : `${counts.building} video`}{current?.live ? ` — ${current.live}` : ""}{counts.building > 1 ? ` (+${counts.building - 1} video nữa)` : ""}</>
           ) : (
             <span className="text-muted">Không có video nào đang dựng</span>
           )}
+          {counts.waiting > 0 && <span className="block text-sm text-muted">{counts.waiting} video đang chờ tới lượt dựng</span>}
         </span>
         <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
       </Link>
@@ -239,7 +240,7 @@ async function ScheduleSection() {
           <li key={day.dayKey} className={`flex min-h-16 flex-col items-center justify-center rounded-xl border px-0.5 py-1.5 text-center ${day.empty ? "border-rose-400/50 bg-rose-500/15 text-rose-200" : "border-jade/40 bg-jade/10"} ${day.isToday ? "ring-2 ring-white/40" : ""}`}>
             <span className="text-xs text-muted">{day.weekday}</span>
             <span className="text-lg font-bold leading-tight">{day.dayOfMonth}</span>
-            <span className="text-xs font-semibold">{day.empty ? "Trống" : `${day.count} video`}</span>
+            <span className="text-xs font-semibold" aria-label={day.empty ? "Trống" : `${day.count} video`}>{day.empty ? "—" : `${day.count}▶`}</span>
           </li>
         ))}
       </ol>

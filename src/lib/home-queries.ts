@@ -12,7 +12,7 @@ export type ReviewScores = { qc: number | null; doctor: number | null };
  */
 export async function reviewScores(videoIds: number[]): Promise<Map<number, ReviewScores>> {
   if (!videoIds.length) return new Map();
-  const doctorScore = sql<number | null>`(select ${crewJobs.score} from ${crewJobs} where ${crewJobs.chapterId} = ${videos.chapterId} and ${crewJobs.role} = 'critic' and ${crewJobs.score} is not null order by ${crewJobs.id} desc limit 1)`;
+  const doctorScore = sql<number | null>`(select ${crewJobs.score} from ${crewJobs} where "crew_jobs"."chapter_id" = "videos"."chapter_id" and ${crewJobs.role} = 'critic' and ${crewJobs.score} is not null order by ${crewJobs.id} desc limit 1)`;
   const qcScore = sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`;
   const rows = await db().select({ id: videos.id, qc: qcScore, doctor: doctorScore }).from(videos).where(inArray(videos.id, videoIds));
   return new Map(rows.map((row) => [row.id, { qc: row.qc, doctor: row.doctor }]));
