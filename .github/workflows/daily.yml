@@ -73,7 +73,7 @@ jobs:
           echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"
       # Nhạc CPU cần ~11 GB đĩa (venv + model 8 GB) — dọn phần mềm có sẵn trên máy GitHub (đĩa ~14 GB trống).
       - name: Free disk for CPU music
-        if: vars.MUSIC_ENGINE == 'cpu' && vars.RUNNER_LABEL == ''
+        if: vars.MUSIC_ENGINE == 'cpu' && (vars.RUNNER_LABEL == '' || vars.RUNNER_LABEL == 'ubuntu-latest')
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       # Giữ phần đã làm (giọng đọc, ảnh) khi lần trước dừng vì hết quota.
       - uses: actions/cache/restore@v4
