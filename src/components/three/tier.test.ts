@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { downgradeProfile, needsSceneRebuild, pickProfile, resolveScene, type DeviceSignals } from "./tier";
+import {
+  downgradeProfile,
+  needsSceneRebuild,
+  pickProfile,
+  resolveScene,
+  toRenderQuality,
+  type DeviceSignals,
+  type QualityProfile,
+} from "./tier";
 
 const DESKTOP: DeviceSignals = {
   reducedMotion: false,
@@ -13,9 +21,24 @@ const DESKTOP: DeviceSignals = {
 };
 const pick = (o: Partial<DeviceSignals> = {}) => pickProfile({ ...DESKTOP, ...o });
 
+const C0: QualityProfile = { tier: "cinematic", dprCap: 2, fps: 60, postFx: true, particleDensity: 1, bloomScale: 0.5, actorDetail: 1 };
+const C1: QualityProfile = { ...C0, particleDensity: 0.5 };
+const C2: QualityProfile = { ...C1, bloomScale: 0.25 };
+const C3: QualityProfile = { ...C2, actorDetail: 0.5 };
+const H: QualityProfile = { ...C3, tier: "hero", dprCap: 1.5 };
+const A: QualityProfile = { ...H, tier: "ambient", dprCap: 1, fps: 30, postFx: false, bloomScale: 0 };
+const P: QualityProfile = { tier: "poster", dprCap: 1, fps: 0, postFx: false, particleDensity: 0, bloomScale: 0, actorDetail: 0 };
+const LADDER = [C0, C1, C2, C3, H, A, P];
+
+function ladderFromPick(): QualityProfile[] {
+  const steps = [pick({ viewportWidth: 1920 })];
+  for (let i = 0; i < LADDER.length - 1; i += 1) steps.push(downgradeProfile(steps[i]));
+  return steps;
+}
+
 describe("pickProfile", () => {
-  it("máy khỏe → cinematic, DPR 2, hậu kỳ bật, detail đủ", () => {
-    expect(pick({ viewportWidth: 1920 })).toEqual({ tier: "cinematic", dprCap: 2, fps: 60, postFx: true, detail: 1 });
+  it("máy khỏe → đúng bậc C0", () => {
+    expect(pick({ viewportWidth: 1920 })).toEqual(C0);
   });
   it.each([
     ["reduced motion", { reducedMotion: true }],
@@ -25,14 +48,15 @@ describe("pickProfile", () => {
     ["deviceMemory 1", { deviceMemory: 1 }],
     ["NEXT_PUBLIC_AMBIENT=off", { ambientOff: true }],
   ] as const)("%s → poster", (_n, o) => {
-    expect(pick(o).tier).toBe("poster");
+    expect(pick(o)).toEqual(P);
   });
   it.each([
     ["pointer coarse", { coarsePointer: true }],
     ["viewport 767px", { viewportWidth: 767 }],
     ["4 nhân", { hardwareConcurrency: 4 }],
-  ] as const)("%s → ambient DPR1 24fps", (_n, o) => {
-    expect(pick(o)).toEqual({ tier: "ambient", dprCap: 1, fps: 24, postFx: false, detail: 1 });
+    ["điện thoại coarse 390px", { coarsePointer: true, viewportWidth: 390 }],
+  ] as const)("%s → bậc A (30 fps)", (_n, o) => {
+    expect(pick(o)).toEqual(A);
   });
   it("biên: 768px, 5 nhân, 4GB vẫn cinematic", () => {
     expect(pick({ viewportWidth: 768, hardwareConcurrency: 5, deviceMemory: 4 }).tier).toBe("cinematic");
@@ -40,32 +64,35 @@ describe("pickProfile", () => {
   it("thiếu deviceMemory/hardwareConcurrency (Safari/Firefox) không bị phạt", () => {
     expect(pick({ deviceMemory: undefined, hardwareConcurrency: undefined }).tier).toBe("cinematic");
   });
-  it("điện thoại (coarse, 390px) → ambient không hậu kỳ", () => {
-    const phone = pick({ coarsePointer: true, viewportWidth: 390 });
-    expect(phone.tier).toBe("ambient");
-    expect(phone.postFx).toBe(false);
-  });
   it("reduced motion thắng cả máy yếu (vẫn poster, không ambient)", () => {
     expect(pick({ reducedMotion: true, coarsePointer: true }).tier).toBe("poster");
   });
 });
 
 describe("downgradeProfile", () => {
-  it("đúng 6 bậc: cinematic 1 → 0.6 → 0.35 → hero → ambient → poster, DPR chỉ giảm ở bậc hero", () => {
-    const steps = [pick({ viewportWidth: 1920 })];
-    for (let i = 0; i < 5; i += 1) steps.push(downgradeProfile(steps[i]));
-    expect(steps).toEqual([
-      { tier: "cinematic", dprCap: 2, fps: 60, postFx: true, detail: 1 },
-      { tier: "cinematic", dprCap: 2, fps: 60, postFx: true, detail: 0.6 },
-      { tier: "cinematic", dprCap: 2, fps: 60, postFx: true, detail: 0.35 },
-      { tier: "hero", dprCap: 1.5, fps: 60, postFx: false, detail: 1 },
-      { tier: "ambient", dprCap: 1, fps: 30, postFx: false, detail: 1 },
-      { tier: "poster", dprCap: 1, fps: 0, postFx: false, detail: 1 },
-    ]);
+  it("đúng 7 bậc C0 → C1 → C2 → C3 → H → A → P", () => {
+    expect(ladderFromPick()).toEqual(LADDER);
   });
   it("poster là đáy", () => {
-    const poster = pick({ reducedMotion: true });
-    expect(downgradeProfile(poster)).toEqual(poster);
+    expect(downgradeProfile(P)).toEqual(P);
+  });
+  it("giữa hai bậc liền kề chỉ một nhóm núm giảm, theo thứ tự hạt → bloom → actor → dpr (trừ H→A, A→P)", () => {
+    const steps = LADDER.slice(0, 5);
+    const order = ["particleDensity", "bloomScale", "actorDetail", "dprCap"] as const;
+    steps.slice(1).forEach((next, i) => {
+      const prev = steps[i];
+      const dropped = order.filter((k) => next[k] < prev[k]);
+      expect(dropped).toEqual([order[i]]);
+    });
+  });
+  it("postFx bật ở mọi bậc trước A", () => {
+    expect(LADDER.slice(0, 5).every((p) => p.postFx)).toBe(true);
+  });
+});
+
+describe("toRenderQuality", () => {
+  it("C2 → núm render tương ứng", () => {
+    expect(toRenderQuality(C2)).toEqual({ postFx: true, particleDensity: 0.5, bloomScale: 0.25, actorDetail: 1 });
   });
 });
 
@@ -90,16 +117,12 @@ describe("resolveScene", () => {
 });
 
 describe("needsSceneRebuild", () => {
-  it("bậc chỉ đổi detail trong cinematic thì không dựng lại cảnh", () => {
-    const full = pick({ viewportWidth: 1920 });
-    const medium = downgradeProfile(full);
-    expect(needsSceneRebuild(full, medium)).toBe(false);
-    expect(needsSceneRebuild(medium, downgradeProfile(medium))).toBe(false);
+  it("bậc chỉ đổi núm trong cinematic thì không dựng lại cảnh", () => {
+    expect(needsSceneRebuild(C0, C1)).toBe(false);
+    expect(needsSceneRebuild(C1, C2)).toBe(false);
   });
   it("đổi tier thì dựng lại cảnh", () => {
-    const low = downgradeProfile(downgradeProfile(pick({ viewportWidth: 1920 })));
-    const hero = downgradeProfile(low);
-    expect(needsSceneRebuild(low, hero)).toBe(true);
-    expect(needsSceneRebuild(hero, downgradeProfile(hero))).toBe(true);
+    expect(needsSceneRebuild(C3, H)).toBe(true);
+    expect(needsSceneRebuild(H, A)).toBe(true);
   });
 });
