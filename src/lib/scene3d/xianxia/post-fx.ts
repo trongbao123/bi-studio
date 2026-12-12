@@ -9,9 +9,8 @@ import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 /** Từ tỉ lệ điểm ảnh này trở lên, độ phân giải đã đủ mịn nên bỏ SMAA (3 pass toàn khung). */
 export const SMAA_MAX_PIXEL_RATIO = 1.5;
 
-const BLOOM_STRENGTH = 0.9;
-const BLOOM_RADIUS = 0.6;
-const BLOOM_THRESHOLD = 0.72;
+/** Bloom chỉ bắt phần phát sáng (mắt, râu, viền vảy): ngưỡng nằm trên mức sáng tối đa của thân rồng. */
+export const BLOOM_SETTINGS = { strength: 0.42, radius: 0.5, threshold: 0.92 } as const;
 
 export type PostChainPlan = { bloomScale: number | null; smaa: boolean };
 
@@ -47,7 +46,7 @@ export const createPostChain: PostChainFactory = (renderer, plan, size) => {
   const bloomScale = plan.bloomScale;
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(null as unknown as Scene, null as unknown as Camera);
-  const bloomPass = new UnrealBloomPass(new Vector2(size.width, size.height), BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD);
+  const bloomPass = new UnrealBloomPass(new Vector2(size.width, size.height), BLOOM_SETTINGS.strength, BLOOM_SETTINGS.radius, BLOOM_SETTINGS.threshold);
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
   if (plan.smaa) composer.addPass(new SMAAPass());
