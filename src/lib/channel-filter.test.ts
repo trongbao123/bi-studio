@@ -10,23 +10,29 @@ vi.mock("./youtube", () => ({
   ],
 }));
 
-import { channelOptions, HIDDEN_CHANNELS, parseViewChannel } from "./channel-filter";
+import { channelName, channelOptions, HIDDEN_CHANNELS, parseViewChannel } from "./channel-filter";
 
-describe("kênh ẩn", () => {
-  it("main nằm trong HIDDEN_CHANNELS", () => {
-    expect(HIDDEN_CHANNELS.has("main")).toBe(true);
+describe("kênh gốc hiện lại trên web (chủ kênh 12/12/2026 — làm kênh phim tu tiên)", () => {
+  it("không còn kênh nào bị ẩn", () => {
+    expect(HIDDEN_CHANNELS.size).toBe(0);
   });
 
-  it("bộ chọn không có main dù đã kết nối hoặc có bộ truyện", async () => {
-    const keys = (await channelOptions(["main", "lich-su"])).map((o) => o.key);
-    expect(keys).toEqual(["lich-su"]);
+  it("bộ chọn có kênh gốc, tên lấy theo YouTube", async () => {
+    const options = await channelOptions(["main", "lich-su"]);
+    expect(options.map((o) => o.key)).toEqual(["main", "lich-su"]);
+    expect(options[0].name).toBe("Thôn Phệ Audio");
   });
 
-  it("cookie main → null (tất cả); kênh khác giữ nguyên", () => {
-    expect(parseViewChannel("main")).toBeNull();
+  it("cookie main → chọn kênh gốc; all/rỗng/sai khoá → null", () => {
+    expect(parseViewChannel("main")).toBe("main");
     expect(parseViewChannel("lich-su")).toBe("lich-su");
     expect(parseViewChannel("all")).toBeNull();
     expect(parseViewChannel(undefined)).toBeNull();
     expect(parseViewChannel("Bad Key!")).toBeNull();
+  });
+
+  it("kênh gốc đổi tên trên YouTube thì web hiện tên mới", () => {
+    expect(channelName("main", "Thôn Phệ Studio")).toBe("Thôn Phệ Studio");
+    expect(channelName("main")).toBe("Thôn Phệ Audio");
   });
 });
