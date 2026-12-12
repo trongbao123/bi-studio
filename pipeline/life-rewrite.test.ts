@@ -4,10 +4,12 @@ import { chapters, videos } from "@/db/schema";
 import { writeChapterStep } from "@/lib/story/service";
 import { notify } from "@/lib/notify";
 import { discardRenderLeftovers } from "./render-leftovers";
+import { loadRewriteProgress } from "@/lib/story/rewrite-lock";
 import { cleanupLifeAssets, rewriteLifeStories, rewriteStartMeta, settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
 
 vi.mock("@/lib/story/service", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/story/service")>()), writeChapterStep: vi.fn() }));
 vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("@/lib/story/rewrite-lock", () => ({ loadRewriteProgress: vi.fn(async () => "finished") }));
 vi.mock("./video-meta", () => ({ metaPatchSql: (patch: unknown) => ({ patch }), metaWithoutKeysSql: (keys: unknown) => ({ without: keys }) }));
 vi.mock("./render-leftovers", () => ({ discardRenderLeftovers: vi.fn(async () => undefined) }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
@@ -188,6 +190,7 @@ describe("cờ pendingAssetCleanup trong vòng đời liferewrite/lifecleanup", 
       } }),
     }) as never);
     vi.mocked(discardRenderLeftovers).mockReset().mockResolvedValue(undefined);
+    vi.mocked(loadRewriteProgress).mockReset().mockResolvedValue("finished");
     vi.mocked(notify).mockClear();
     vi.mocked(writeChapterStep).mockReset().mockResolvedValue(written);
   }
@@ -236,5 +239,31 @@ describe("cờ pendingAssetCleanup trong vòng đời liferewrite/lifecleanup", 
     mockVideo({ slimRewriting: true });
     await cleanupLifeAssets(["11"]);
     expect(discardRenderLeftovers).not.toHaveBeenCalled();
+  });
+
+  it("lifecleanup: truyện chưa viết xong (đang chạy hoặc gián đoạn) → từ chối, không dọn, không chốt", async () => {
+    for (const progress of ["running", "stalled"] as const) {
+      mockVideo({ slimRewriting: true, pendingAssetCleanup: true });
+      vi.mocked(loadRewriteProgress).mockResolvedValue(progress);
+      await cleanupLifeAssets(["11"]);
+      expect(discardRenderLeftovers).not.toHaveBeenCalled();
+      expect(chapterPatches).toEqual([]);
+      expect(metaOps).toEqual([]);
+    }
+  });
+
+  it("lifecleanup: video đã được duyệt tay vào hàng dựng (không còn khoá) → không báo 'GIỮ bản nháp', không chốt lại chương", async () => {
+    mockVideo({ pendingAssetCleanup: true });
+    await cleanupLifeAssets(["11"]);
+    expect(notify).toHaveBeenCalledWith(expect.not.stringContaining("GIỮ"));
+    expect(chapterPatches).toEqual([]);
+    expect(metaOps).toContainEqual({ without: ["pendingAssetCleanup"] });
+  });
+
+  it("ép viết lại ca kẹt (đã có cờ từ lần trước) mà viết hỏng → giữ cờ pendingAssetCleanup", async () => {
+    mockVideo({ slimRewriting: true, pendingAssetCleanup: true });
+    vi.mocked(writeChapterStep).mockRejectedValue(new Error("hết quota"));
+    await rewriteLifeStories(["!11"]);
+    expect(metaOps).not.toContainEqual(expect.objectContaining({ without: expect.arrayContaining(["pendingAssetCleanup"]) }));
   });
 });

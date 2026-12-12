@@ -15,6 +15,10 @@ describe("rewriteLockReleaseVerdict — chỉ bỏ khoá khi chương ĐÃ viế
     });
   });
 
+  it("có lượt viết đang chạy → thông báo đang chạy, không phải 'viết dở'", () => {
+    expect(rewriteLockReleaseVerdict({ ...finished, writerBusy: true })).toEqual({ allowed: false, reason: "Đang có lượt viết/chấm kịch bản của chương này — chờ xong rồi bỏ khoá." });
+  });
+
   it("chương trống → từ chối", () => {
     expect(rewriteLockReleaseVerdict({ ...finished, content: "  \n" })).toMatchObject({ allowed: false });
   });

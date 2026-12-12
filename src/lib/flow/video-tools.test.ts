@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { actionsRunsUrl, availableVideoTools, canRewriteLifeStory, passVerdictView, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
+import { actionsRunsUrl, availableVideoTools, canRewriteLifeStory, passVerdictView, pendingCleanupView, scoreVerdict, toolNeedsAi, videoToolCommand, type VideoToolInput } from "./video-tools";
 
-const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, pendingAssetCleanup: false, life: true };
+const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, pendingAssetCleanup: false, rewriteProgress: null, life: true };
 
 describe("availableVideoTools", () => {
   it("video chờ duyệt chuyện đời: đủ chấm QC lại, dựng lại, thumbnail, tiêu đề", () => {
@@ -13,8 +13,22 @@ describe("availableVideoTools", () => {
   });
 
   it("còn cờ dọn ảnh cũ thì chỉ có nút Dọn ảnh cũ (không bỏ khoá, không dựng)", () => {
-    expect(availableVideoTools({ ...base, status: "queued", slimRewriting: true, pendingAssetCleanup: true })).toEqual(["lifecleanup"]);
-    expect(availableVideoTools({ ...base, status: "queued", slimRewriting: false, pendingAssetCleanup: true })).toEqual(["lifecleanup"]);
+    const pending = { ...base, status: "queued", slimRewriting: true, pendingAssetCleanup: true } as const;
+    expect(availableVideoTools({ ...pending, rewriteProgress: "finished" })).toEqual(["lifecleanup"]);
+    expect(availableVideoTools({ ...pending, slimRewriting: false, rewriteProgress: "finished" })).toEqual(["lifecleanup"]);
+  });
+
+  it("còn cờ mà truyện đang viết → không có nút nào; viết bị gián đoạn → chỉ Viết lại truyện", () => {
+    const pending = { ...base, status: "queued", slimRewriting: true, pendingAssetCleanup: true } as const;
+    expect(availableVideoTools({ ...pending, rewriteProgress: "running" })).toEqual([]);
+    expect(availableVideoTools({ ...pending, rewriteProgress: null })).toEqual([]);
+    expect(availableVideoTools({ ...pending, rewriteProgress: "stalled" })).toEqual(["liferewrite"]);
+  });
+
+  it("còn cờ nhưng video không queued hoặc đã đăng → không có nút chết", () => {
+    const pending = { ...base, slimRewriting: true, pendingAssetCleanup: true, rewriteProgress: "finished" } as const;
+    expect(availableVideoTools({ ...pending, status: "ready" })).toEqual([]);
+    expect(availableVideoTools({ ...pending, status: "queued", youtubeVideoId: "abc" })).toEqual([]);
   });
 
   it("kênh khác chuyện đời không có thumbnail/tiêu đề chuyện đời", () => {
@@ -40,7 +54,7 @@ describe("availableVideoTools", () => {
 });
 
 describe("canRewriteLifeStory — khớp đúng điều kiện pipeline/life-rewrite.ts", () => {
-  const queued = { status: "queued", youtubeVideoId: null, slimRewriting: false, pendingAssetCleanup: false, life: true } as const;
+  const queued = { status: "queued", youtubeVideoId: null, slimRewriting: false, pendingAssetCleanup: false, rewriteProgress: null, life: true } as const;
 
   it("chuyện đời, video chờ dựng, chưa đăng, không bị khoá → được viết lại", () => {
     expect(canRewriteLifeStory(queued)).toBe(true);
@@ -54,7 +68,12 @@ describe("canRewriteLifeStory — khớp đúng điều kiện pipeline/life-rew
     expect(canRewriteLifeStory({ ...queued, youtubeVideoId: "abc" })).toBe(false);
     expect(canRewriteLifeStory({ ...queued, slimRewriting: true })).toBe(false);
     expect(canRewriteLifeStory({ ...queued, life: false })).toBe(false);
-    expect(canRewriteLifeStory({ ...queued, pendingAssetCleanup: true })).toBe(false);
+    expect(canRewriteLifeStory({ ...queued, slimRewriting: true, pendingAssetCleanup: true, rewriteProgress: "finished" })).toBe(false);
+    expect(canRewriteLifeStory({ ...queued, slimRewriting: true, pendingAssetCleanup: true, rewriteProgress: "running" })).toBe(false);
+  });
+
+  it("còn cờ nhưng lượt viết đã chết (stalled) → cho viết lại để thoát ca kẹt", () => {
+    expect(canRewriteLifeStory({ ...queued, slimRewriting: true, pendingAssetCleanup: true, rewriteProgress: "stalled" })).toBe(true);
   });
 });
 
@@ -106,5 +125,33 @@ describe("passVerdictView", () => {
     expect(passVerdictView(89, 90)).toEqual({ tone: "bad", label: "Chưa đạt" });
     expect(passVerdictView(90, null)).toBeNull();
     expect(passVerdictView(null, 90)).toBeNull();
+  });
+});
+
+describe("pendingCleanupView — trạng thái video còn cờ dọn ảnh cũ", () => {
+  const pending = { status: "queued", youtubeVideoId: null, pendingAssetCleanup: true, life: true } as const;
+
+  it("không cờ → none", () => {
+    expect(pendingCleanupView({ ...pending, pendingAssetCleanup: false, rewriteProgress: "finished" })).toBe("none");
+  });
+  it("queued chuyện đời chưa đăng → theo tiến độ viết; không rõ tiến độ coi là đang chạy", () => {
+    expect(pendingCleanupView({ ...pending, rewriteProgress: "finished" })).toBe("finished");
+    expect(pendingCleanupView({ ...pending, rewriteProgress: "stalled" })).toBe("stalled");
+    expect(pendingCleanupView({ ...pending, rewriteProgress: "running" })).toBe("running");
+    expect(pendingCleanupView({ ...pending, rewriteProgress: null })).toBe("running");
+  });
+  it("không queued hoặc đã đăng hoặc không phải chuyện đời → orphan (cờ treo)", () => {
+    expect(pendingCleanupView({ ...pending, status: "ready", rewriteProgress: "finished" })).toBe("orphan");
+    expect(pendingCleanupView({ ...pending, youtubeVideoId: "abc", rewriteProgress: "finished" })).toBe("orphan");
+    expect(pendingCleanupView({ ...pending, life: false, rewriteProgress: "finished" })).toBe("orphan");
+  });
+});
+
+describe("toolNeedsAi — dọn ảnh cũ và bỏ khoá không dùng AI nên không bị chặn khi AI tạm dừng", () => {
+  it("chỉ lifecleanup và unlock không cần AI", () => {
+    expect(toolNeedsAi("lifecleanup")).toBe(false);
+    expect(toolNeedsAi("unlock")).toBe(false);
+    expect(toolNeedsAi("liferewrite")).toBe(true);
+    expect(toolNeedsAi("requc")).toBe(true);
   });
 });
