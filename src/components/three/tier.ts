@@ -1,3 +1,4 @@
+import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RouteScene } from "./route-scene";
 
 /** Mức chất lượng của thiết bị: cinematic (hậu kỳ đầy đủ) > hero > ambient (nền nhẹ) > poster (CSS tĩnh, không WebGL). */
@@ -16,41 +17,80 @@ export interface DeviceSignals {
   ambientOff: boolean;
 }
 
-export interface QualityProfile {
+/**
+ * Một bậc chất lượng. Bảng 7 bậc, mỗi bước hạ chỉ giảm một nhóm núm theo thứ tự
+ * hạt → bloomScale → actorDetail → dprCap (H→A tắt postFx cùng fps/dpr, A→P về 0):
+ *
+ * | bậc | tier      | dprCap | fps | postFx | particleDensity | bloomScale | actorDetail |
+ * | C0  | cinematic | 2      | 60  | true   | 1               | 0.5        | 1           |
+ * | C1  | cinematic | 2      | 60  | true   | 0.5             | 0.5        | 1           |
+ * | C2  | cinematic | 2      | 60  | true   | 0.5             | 0.25       | 1           |
+ * | C3  | cinematic | 2      | 60  | true   | 0.5             | 0.25       | 0.5         |
+ * | H   | hero      | 1.5    | 60  | true   | 0.5             | 0.25       | 0.5         |
+ * | A   | ambient   | 1      | 30  | false  | 0.5             | 0          | 0.5         |
+ * | P   | poster    | 1      | 0   | false  | 0               | 0          | 0           |
+ */
+export interface QualityProfile extends RenderQuality {
   tier: Tier;
   /** Trần devicePixelRatio. */
   dprCap: number;
   /** Trần khung hình/giây (>= 60 = theo tần số quét). */
   fps: number;
-  /** Bật chuỗi hậu kỳ (bloom, grade...). */
-  postFx: boolean;
-  /** Mật độ chi tiết 1 | 0.6 | 0.35: hạt + độ phân giải bloom; ở 0.35 giảm cả đốt rồng/chi tiết phụ. DPR không đổi theo detail. */
-  detail: number;
 }
 
 const MIN_MEMORY_GB = 2;
 const MOBILE_WIDTH = 768;
 const LOW_CORES = 4;
 
-const FULL_DETAIL = 1;
-const MEDIUM_DETAIL = 0.6;
-const LOW_DETAIL = 0.35;
+const CINEMATIC: QualityProfile = {
+  tier: "cinematic",
+  dprCap: 2,
+  fps: 60,
+  postFx: true,
+  particleDensity: 1,
+  bloomScale: 0.5,
+  actorDetail: 1,
+};
+const CINEMATIC_HALF_PARTICLES: QualityProfile = { ...CINEMATIC, particleDensity: 0.5 };
+const CINEMATIC_SMALL_BLOOM: QualityProfile = { ...CINEMATIC_HALF_PARTICLES, bloomScale: 0.25 };
+const CINEMATIC_HALF_ACTOR: QualityProfile = { ...CINEMATIC_SMALL_BLOOM, actorDetail: 0.5 };
+const HERO: QualityProfile = { ...CINEMATIC_HALF_ACTOR, tier: "hero", dprCap: 1.5 };
+const AMBIENT: QualityProfile = { ...HERO, tier: "ambient", dprCap: 1, fps: 30, postFx: false, bloomScale: 0 };
+const POSTER: QualityProfile = {
+  tier: "poster",
+  dprCap: 1,
+  fps: 0,
+  postFx: false,
+  particleDensity: 0,
+  bloomScale: 0,
+  actorDetail: 0,
+};
 
-const POSTER: QualityProfile = { tier: "poster", dprCap: 1, fps: 0, postFx: false, detail: FULL_DETAIL };
-const CINEMATIC: QualityProfile = { tier: "cinematic", dprCap: 2, fps: 60, postFx: true, detail: FULL_DETAIL };
-const CINEMATIC_MEDIUM: QualityProfile = { ...CINEMATIC, detail: MEDIUM_DETAIL };
-const CINEMATIC_LOW: QualityProfile = { ...CINEMATIC, detail: LOW_DETAIL };
-const HERO: QualityProfile = { tier: "hero", dprCap: 1.5, fps: 60, postFx: false, detail: FULL_DETAIL };
-const AMBIENT: QualityProfile = { tier: "ambient", dprCap: 1, fps: 30, postFx: false, detail: FULL_DETAIL };
-const AMBIENT_LOW_END: QualityProfile = { ...AMBIENT, fps: 24 };
+const LADDER: readonly QualityProfile[] = [
+  CINEMATIC,
+  CINEMATIC_HALF_PARTICLES,
+  CINEMATIC_SMALL_BLOOM,
+  CINEMATIC_HALF_ACTOR,
+  HERO,
+  AMBIENT,
+  POSTER,
+];
 
-/** Bậc hạ kế tiếp của từng tier; hạ trong cinematic đi qua detail trước khi bỏ hậu kỳ. */
-function nextLowerProfile(p: QualityProfile): QualityProfile {
-  if (p.tier === "cinematic" && p.detail > MEDIUM_DETAIL) return CINEMATIC_MEDIUM;
-  if (p.tier === "cinematic" && p.detail > LOW_DETAIL) return CINEMATIC_LOW;
-  if (p.tier === "cinematic") return HERO;
-  if (p.tier === "hero") return AMBIENT;
-  return POSTER;
+function sameProfile(a: QualityProfile, b: QualityProfile): boolean {
+  return (
+    a.tier === b.tier &&
+    a.dprCap === b.dprCap &&
+    a.fps === b.fps &&
+    a.postFx === b.postFx &&
+    a.particleDensity === b.particleDensity &&
+    a.bloomScale === b.bloomScale &&
+    a.actorDetail === b.actorDetail
+  );
+}
+
+/** Núm render mà lib scene3d hiểu được, bỏ phần thuộc thiết bị (tier, dpr, fps). */
+export function toRenderQuality(p: QualityProfile): RenderQuality {
+  return { postFx: p.postFx, particleDensity: p.particleDensity, bloomScale: p.bloomScale, actorDetail: p.actorDetail };
 }
 
 function mustUsePoster(s: DeviceSignals): boolean {
@@ -66,15 +106,17 @@ function isLowEnd(s: DeviceSignals): boolean {
 /** Chọn profile ban đầu. `poster` nghĩa là KHÔNG tải chunk three. */
 export function pickProfile(s: DeviceSignals): QualityProfile {
   if (mustUsePoster(s)) return POSTER;
-  return isLowEnd(s) ? AMBIENT_LOW_END : CINEMATIC;
+  return isLowEnd(s) ? AMBIENT : CINEMATIC;
 }
 
-/** Hạ một bậc khi governor thấy frame chậm: cinematic (detail 1 → 0.6 → 0.35) → hero → ambient → poster. */
+/** Hạ một bậc khi governor thấy frame chậm, theo bảng 7 bậc ở `QualityProfile`; poster là đáy. */
 export function downgradeProfile(p: QualityProfile): QualityProfile {
-  return nextLowerProfile(p);
+  const index = LADDER.findIndex((step) => sameProfile(step, p));
+  if (index < 0) return POSTER;
+  return LADDER[Math.min(index + 1, LADDER.length - 1)];
 }
 
-/** Cảnh chỉ cần dựng lại khi tier đổi; bậc chỉ đổi detail thì giữ nguyên cảnh đang chạy. */
+/** Cảnh chỉ cần dựng lại khi tier đổi; bậc chỉ đổi núm chất lượng thì giữ nguyên cảnh đang chạy. */
 export function needsSceneRebuild(before: QualityProfile, after: QualityProfile): boolean {
   return before.tier !== after.tier;
 }
