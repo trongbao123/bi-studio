@@ -62,7 +62,7 @@ describe("lifeOutlineDoctorPrompt", () => {
 });
 
 describe("critiqueLifeOutline", () => {
-  it("[AC-1] một lượt generateJson role critic theo routes truyền vào; điểm do code cộng, kẹp từng trục về trần, không tin điểm model", async () => {
+  it("[AC-1] một lượt generateJson role outline-doctor theo routes truyền vào; điểm do code cộng, kẹp từng trục về trần, không tin điểm model", async () => {
     const { ai, generateJson } = aiReturning({
       score: 3,
       turnCount: 12,
@@ -76,7 +76,7 @@ describe("critiqueLifeOutline", () => {
 
     expect(generateJson).toHaveBeenCalledTimes(1);
     const [request] = generateJson.mock.calls[0] as unknown as [{ role: string; routes: unknown; prompt: string }];
-    expect(request.role).toBe("critic");
+    expect(request.role).toBe("outline-doctor");
     expect(request.routes).toEqual(ROUTES);
     expect(request.prompt).toContain("sự việc 3");
     // 20 (plot kẹp từ 25) + 20 + 15 + 15 + 10 + 6 (retention 6.4 làm tròn) + 0 (climax kẹp từ -3)
