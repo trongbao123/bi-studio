@@ -77,7 +77,7 @@ describe("ensureLifeStoryBible", () => {
     readBack = [];
     generateJson.mockReset();
     vi.mocked(runLifeOutlineDoctorRounds).mockReset();
-    vi.mocked(runLifeOutlineDoctorRounds).mockImplementation(async ({ draft }) => ({ bible: draft, score: null, scoreHistory: [], ending: "stopped" }));
+    vi.mocked(runLifeOutlineDoctorRounds).mockImplementation(async ({ draft }) => ({ bible: draft, score: null, scoreHistory: [], ending: "error" }));
     delete process.env.VERCEL;
     vi.mocked(db).mockImplementation(
       () =>
@@ -206,7 +206,7 @@ describe("ensureLifeStoryBible", () => {
 
     const bible = await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder, ctx });
 
-    expect(runLifeOutlineDoctorRounds).toHaveBeenCalledWith(expect.objectContaining({ draft: draftBible(), ai, recorder, ctx }));
+    expect(runLifeOutlineDoctorRounds).toHaveBeenCalledWith(expect.objectContaining({ draft: draftBible(), ai, recorder, ctx, story: expect.objectContaining({ title: TITLE, outline: OUTLINE, number: 3 }) }));
     expect(bible?.facts).toEqual(["bản đã sửa dàn ý"]);
     expect(sets[0].storyBible).toEqual(bible);
     const outcome = jobs[0].done.mock.calls[0][0] as { summary: string };
@@ -220,7 +220,20 @@ describe("ensureLifeStoryBible", () => {
     const bible = await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder, ctx });
 
     expect(bible?.sourceKey).toBe(lifeBibleSourceKey(TITLE, OUTLINE));
-    expect((jobs[0].done.mock.calls[0][0] as { summary: string }).summary).not.toContain("Dàn ý");
+    expect((jobs[0].done.mock.calls[0][0] as { summary: string }).summary).not.toContain("/100");
+  });
+
+  it("[vòng 2] truyền avoid vào vòng chấm dàn ý; output job ghi hồ sơ đã sửa và trạng thái Outline Doctor", async () => {
+    const avoid: LifeAvoid = { stories: [{ title: "cũ", objects: ["chiếc ví"], opening: "Câu mở đã dùng." }] };
+    vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: { ...draftBible(), facts: ["đã sửa"] }, score: 88, scoreHistory: [70, 88], ending: "round-limit" });
+    generateJson.mockResolvedValueOnce(directions).mockResolvedValueOnce(draftBible());
+    const { recorder, jobs } = fakeRecorder();
+
+    await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder, ctx, avoid });
+
+    expect(vi.mocked(runLifeOutlineDoctorRounds).mock.calls[0][0].story.avoid).toBe(avoid);
+    const outcome = jobs[0].done.mock.calls[0][0] as { output: { outline: unknown } };
+    expect(outcome.output.outline).toEqual({ revised: true, score: 88, scoreHistory: [70, 88], ending: "round-limit" });
   });
 });
 

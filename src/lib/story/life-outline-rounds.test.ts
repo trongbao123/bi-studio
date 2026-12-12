@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { TextProvider } from "@/lib/ai/types";
 import type { CrewRecorder } from "../../../pipeline/crew";
@@ -13,6 +13,7 @@ vi.mock("@/lib/crew/overrides", () => ({
 
 const ai = { name: "fake", lastModel: "m-giả", generateText: vi.fn(), generateJson: vi.fn() } as unknown as TextProvider;
 const ctx = { chapterId: 10 };
+const story = { title: "Tiêu đề", outline: "Dàn ý", number: 3 };
 const bibleNamed = (name: string) => ({ name }) as unknown as LifeStoryBibleDraft;
 const verdictOf = (score: number): OutlineVerdict => ({ score, breakdown: { plot: score }, findings: [], disqualifiers: [], reasons: [`điểm ${score}`] }) as unknown as OutlineVerdict;
 
@@ -45,11 +46,13 @@ function run(scores: readonly (number | Error)[], over: Partial<Parameters<typeo
   const { recorder, jobs } = fakeRecorder();
   const fns = scripted(scores);
   const draft = bibleNamed("bản 1");
-  const outcome = runLifeOutlineDoctorRounds({ draft, ai, recorder, ctx, ...fns, ...over });
+  const outcome = runLifeOutlineDoctorRounds({ draft, story, ai, recorder, ctx, ...fns, ...over });
   return { outcome, jobs, draft, ...fns };
 }
 
 describe("runLifeOutlineDoctorRounds", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("[AC-1] đạt ngưỡng ngay lượt 1: không sửa, 1 job outline-doctor kèm điểm và lịch sử điểm", async () => {
     const { outcome, jobs, draft, revise } = run([LIFE_DOCTOR_PASS_SCORE]);
 
@@ -104,13 +107,15 @@ describe("runLifeOutlineDoctorRounds", () => {
     expect(secondRevision).toMatchObject({ bible: bibleNamed("bản 2"), verdict: { score: 75 } });
   });
 
-  it("[AC-1] chấm bằng tuyến critic", async () => {
-    const { outcome, critique } = run([96]);
+  it("[vòng 2] chấm bằng tuyến outline-doctor (mặc định = chuỗi critic) và truyền ngữ cảnh truyện cho cả chấm lẫn sửa", async () => {
+    const { outcome, critique, revise } = run([70, 96]);
 
     await outcome;
 
-    const [, request] = critique.mock.calls[0] as unknown as [unknown, { routes: unknown }];
-    expect(request.routes).toEqual([{ provider: "claude-cli", model: "route-of-critic" }]);
+    const [, request] = critique.mock.calls[0] as unknown as [unknown, { routes: unknown; story: unknown }];
+    expect(request.routes).toEqual([{ provider: "claude-cli", model: "route-of-outline-doctor" }]);
+    expect(request.story).toBe(story);
+    expect((revise.mock.calls[0] as unknown as [unknown, { story: unknown }])[1].story).toBe(story);
   });
 
   it("[AC-3] lỗi chấm ở lượt 1: dùng bản nháp gốc, job failed, không ném", async () => {
@@ -118,30 +123,62 @@ describe("runLifeOutlineDoctorRounds", () => {
 
     const result = await outcome;
 
-    expect(result).toMatchObject({ bible: draft, score: null, scoreHistory: [], ending: "stopped" });
+    expect(result).toMatchObject({ bible: draft, score: null, scoreHistory: [], ending: "error" });
     expect(jobs[0].fail).toHaveBeenCalledTimes(1);
     expect(jobs[0].done).not.toHaveBeenCalled();
     expect(revise).not.toHaveBeenCalled();
   });
 
+  it("[vòng 2] hết quota khi chấm: dừng ngay, không chạy lượt sửa", async () => {
+    const { outcome, revise } = run([70, new QuotaExhaustedError("hết lượt")]);
+
+    await outcome;
+
+    expect(revise).toHaveBeenCalledTimes(1);
+  });
+
+  it("[vòng 2] LIFE_OUTLINE_DOCTOR_ROUNDS=2 giới hạn còn 2 lượt chấm", async () => {
+    vi.stubEnv("LIFE_OUTLINE_DOCTOR_ROUNDS", "2");
+    const { outcome, critique } = run([70, 71, 72, 73]);
+
+    expect(await outcome).toMatchObject({ scoreHistory: [70, 71], ending: "round-limit" });
+    expect(critique).toHaveBeenCalledTimes(2);
+  });
+
+  it("[vòng 2] LIFE_OUTLINE_DOCTOR_ROUNDS=0 tắt Outline Doctor: không gọi AI, không ghi job, trả bản nháp", async () => {
+    vi.stubEnv("LIFE_OUTLINE_DOCTOR_ROUNDS", "0");
+    const { outcome, jobs, draft, critique } = run([96]);
+
+    expect(await outcome).toEqual({ bible: draft, score: null, scoreHistory: [], ending: "disabled" });
+    expect(critique).not.toHaveBeenCalled();
+    expect(jobs).toHaveLength(0);
+  });
+
+  it("[vòng 2] LIFE_OUTLINE_DOCTOR_ROUNDS không hợp lệ hoặc lớn hơn 4 thì dùng mặc định 4", async () => {
+    vi.stubEnv("LIFE_OUTLINE_DOCTOR_ROUNDS", "abc");
+    expect((await run([70, 71, 72, 73]).outcome).scoreHistory).toHaveLength(4);
+    vi.stubEnv("LIFE_OUTLINE_DOCTOR_ROUNDS", "9");
+    expect((await run([70, 71, 72, 73, 74]).outcome).scoreHistory).toHaveLength(4);
+  });
+
   it("[AC-3] hết quota ở lượt chấm 2: giữ bản đã chấm tốt nhất, không ném", async () => {
     const { outcome, jobs } = run([70, new QuotaExhaustedError("hết lượt")]);
 
-    expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 70, scoreHistory: [70], ending: "stopped" });
+    expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 70, scoreHistory: [70], ending: "error" });
     expect(jobs.map((j) => j.fail.mock.calls.length)).toEqual([0, 1]);
   });
 
   it("[AC-3] lỗi khi sửa dàn ý: dừng, giữ bản đã chấm, không chấm lại", async () => {
     const { outcome, critique } = run([70, 99], { revise: vi.fn(async () => { throw new QuotaExhaustedError("hết lượt"); }) });
 
-    expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 70, scoreHistory: [70], ending: "stopped" });
+    expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 70, scoreHistory: [70], ending: "error" });
     expect(critique).toHaveBeenCalledTimes(1);
   });
 
-  it("[AC-3] không còn lỗi nào để sửa (revise trả null): dừng, giữ bản đã chấm", async () => {
+  it("[vòng 2] không còn lỗi nào để sửa (revise trả null): dừng với ending no-fixable-findings, giữ bản đã chấm", async () => {
     const { outcome, critique } = run([70, 99], { revise: vi.fn(async () => null) });
 
-    expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 70, scoreHistory: [70], ending: "stopped" });
+    expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 70, scoreHistory: [70], ending: "no-fixable-findings" });
     expect(critique).toHaveBeenCalledTimes(1);
   });
 
