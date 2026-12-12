@@ -24,7 +24,7 @@ Hành động chính của trang (Duyệt, Chạy lại, Lưu…) là **nút to 
 - Cỡ chữ tối thiểu 14px (phụ), nội dung 16px, đọc truyện 17px. Không dùng `text-[10px]/[11px]`.
 - Vùng chạm ≥ 44px. Ô nhập 16px (iPhone không zoom).
 - Trạng thái luôn có **màu + chữ** (chip): xanh = ổn/đạt, vàng = chờ/cần xem, đỏ = lỗi/thiếu, xám = bỏ qua.
-- Điểm Script Doctor hiện dạng `85/100` + chip; ngưỡng đạt `LIFE_DOCTOR_PASS_SCORE` (85). Subquery điểm critic phải ghi rõ bảng: `"crew_jobs"."chapter_id" = "videos"."chapter_id"`.
+- Điểm Script Doctor hiện dạng `85/100` + chip; ngưỡng đạt `LIFE_DOCTOR_PASS_SCORE` (83). Subquery điểm critic phải ghi rõ bảng: `"crew_jobs"."chapter_id" = "videos"."chapter_id"`.
 - Trạng thái rỗng / đang tải / lỗi: luôn có câu tiếng Việt rõ + việc nên làm tiếp. Không in lỗi thô ra màn hình chính (để trong `<details>`).
 - Không chữ tiếng Anh lẫn trong giao diện (trừ tên riêng model/dịch vụ).
 
