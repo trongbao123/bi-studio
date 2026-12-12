@@ -1,7 +1,9 @@
 // Thumbnail chuyện đời (audit 1/12/2026): cả 6 ảnh cùng một khuôn mặt buồn bên trái, chữ 3–6 từ quá dài, đôi khi ảnh nói ngược truyện
-// (mặt như kẻ trộm trong khi người đó trả ví). Giờ 3 phương án khác bố cục; chữ 2–4 từ, ≤ 16 ký tự, không lặp ý tiêu đề.
+// (mặt như kẻ trộm trong khi người đó trả ví). Giờ 3 phương án khác bố cục; MỘT khối chữ 2–4 từ, ≤ 16 ký tự, không lặp ý tiêu đề
+// (#10013 có 3 khối chữ, trái luật; chủ kênh chốt 12/12/2026: 2–3 từ to bên phải, mặt bên trái).
 import type { ThumbId } from "@/../pipeline/thumb-plan";
 
+export const LIFE_THUMB_MIN_WORDS = 2;
 export const LIFE_THUMB_MAX_WORDS = 4;
 export const LIFE_THUMB_MAX_CHARS = 16;
 /** Chữ thumbnail bị coi là lặp tiêu đề khi có ít nhất ngần này từ chung và đạt tỉ lệ dưới đây. */
@@ -12,8 +14,8 @@ const REPEAT_MIN_WORD_CHARS = 3;
 
 /** Luật chữ thumbnail chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI hay chép). */
 export const LIFE_THUMB_TEXT_RULE =
-  `2–${LIFE_THUMB_MAX_WORDS} từ IN HOA, tối đa ${LIFE_THUMB_MAX_CHARS} ký tự, tối đa 2 dòng: vai vế (MẸ / CON / CHỒNG / VỢ / DÂU…) + hành động phũ, hoặc vai vế + một con số; ` +
-  "người lướt đọc 1 giây là hiểu ai làm gì ai (thumbnail CTR cao nhất của kênh: 3 từ nêu đúng cặp quan hệ + hành động, hai nhân vật đối đầu cùng thấy rõ mặt). Chữ vàng/trắng cỡ lớn trên nền tối, một màu chủ đạo, tối đa 2 nhân vật trong khung, mặt người trung niên/lớn tuổi rõ cảm xúc; không nhồi thêm nhãn phụ hay mũi tên. KHÔNG lặp nguyên văn ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
+  `MỘT khối chữ duy nhất, 2–3 từ IN HOA (tối đa ${LIFE_THUMB_MAX_WORDS} từ), tối đa ${LIFE_THUMB_MAX_CHARS} ký tự, đặt to bên phải, mặt người bên trái: vai vế (MẸ / CON / CHỒNG / VỢ / DÂU…) + hành động phũ, hoặc vai vế + một con số; ` +
+  "người lướt đọc 1 giây là hiểu ai làm gì ai (thumbnail CTR cao nhất của kênh: 3 từ nêu đúng cặp quan hệ + hành động, hai nhân vật đối đầu cùng thấy rõ mặt). Chữ vàng/trắng cỡ lớn trên nền tối, một màu chủ đạo, tối đa 2 nhân vật trong khung, mặt người trung niên/lớn tuổi rõ cảm xúc; không nhồi thêm nhãn phụ, khối chữ thứ hai hay mũi tên. KHÔNG lặp nguyên văn ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
   "KHÔNG hình ảnh ẩn dụ văn vẻ, KHÔNG tên nhân vật, KHÔNG nói kết quả, và phải đúng với truyện (đừng gán tội / hành động trái với diễn biến thật)";
 
 /** Gợi ý khung hình của từng phương án chuyện đời, nối sau prompt AI viết. */
@@ -44,11 +46,28 @@ export const LIFE_THUMB_PROMPT_C =
 const normalizeWords = (text: string) =>
   text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 
-/** Ép chữ thumbnail về luật: IN HOA, tối đa 4 từ và 16 ký tự (bỏ bớt từ cuối). Một từ dài hơn 16 ký tự giữ nguyên. */
+/** Dấu ngăn khối chữ: xuống dòng, gạch đứng, chấm phẩy. */
+const BLOCK_SEPARATOR = /[\r\n|;]+/;
+
+/** Khối chữ đầu tiên không rỗng. */
+const firstBlock = (text: string) => text.split(BLOCK_SEPARATOR).map((block) => block.trim()).find(Boolean) ?? "";
+
+/** Ép chữ thumbnail về luật: một khối chữ (khối đầu), IN HOA, tối đa 4 từ và 16 ký tự (bỏ bớt từ cuối). Một từ dài hơn 16 ký tự giữ nguyên. */
 export function clampLifeThumbText(text: string): string {
-  const words = text.trim().toUpperCase().replace(/["“”'.]/g, "").split(/\s+/).filter(Boolean).slice(0, LIFE_THUMB_MAX_WORDS);
+  const words = firstBlock(text).toUpperCase().replace(/["“”'.]/g, "").split(/\s+/).filter(Boolean).slice(0, LIFE_THUMB_MAX_WORDS);
   while (words.length > 1 && words.join(" ").length > LIFE_THUMB_MAX_CHARS) words.pop();
   return words.join(" ");
+}
+
+/** Lỗi của chữ thumbnail so với luật một khối 2–4 từ. Rỗng = đạt. */
+export function lifeThumbTextProblems(text: string): string[] {
+  const problems: string[] = [];
+  const blocks = text.split(BLOCK_SEPARATOR).filter((block) => block.trim());
+  if (blocks.length > 1) problems.push("nhiều hơn 1 khối chữ");
+  const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
+  if (wordCount < LIFE_THUMB_MIN_WORDS) problems.push(`ít hơn ${LIFE_THUMB_MIN_WORDS} từ`);
+  if (wordCount > LIFE_THUMB_MAX_WORDS) problems.push(`quá ${LIFE_THUMB_MAX_WORDS} từ`);
+  return problems;
 }
 
 /** Chữ thumbnail lặp ý tiêu đề: từ ≥ 3 ký tự của chữ nằm trong tiêu đề từ 60% trở lên (và có ≥ 2 từ như vậy). */
@@ -97,12 +116,19 @@ export function fixThumbNumbers(text: string, facts: LifeThumbFacts): string {
 /** Chữ thumbnail từng phương án: thiếu chữ riêng thì dùng chữ chính; luôn ép về luật độ dài. */
 export type LifeThumbTextMeta = { thumbnailText: string; thumbnailTextConfront?: string; thumbnailTextReversal?: string };
 
+/**
+ * Chữ từng phương án sau khi ép về một khối ≤ 4 từ. Phương án vi phạm luật (vd một từ) bị loại: dùng chữ hợp lệ của phương án chính,
+ * không có thì của phương án hợp lệ đầu tiên; không phương án nào hợp lệ thì giữ chữ đã ép.
+ */
 export function lifeThumbTexts(m: LifeThumbTextMeta): Record<ThumbId, string> {
-  return {
+  const clamped: Record<ThumbId, string> = {
     a: clampLifeThumbText(m.thumbnailTextConfront || m.thumbnailText),
     b: clampLifeThumbText(m.thumbnailText),
     c: clampLifeThumbText(m.thumbnailTextReversal || m.thumbnailText),
   };
+  const fallback = [clamped.b, clamped.a, clamped.c].find((text) => !lifeThumbTextProblems(text).length);
+  const pick = (text: string) => (lifeThumbTextProblems(text).length && fallback ? fallback : text);
+  return { a: pick(clamped.a), b: pick(clamped.b), c: pick(clamped.c) };
 }
 
 /** Mọi chữ thumbnail của meta đã khớp số với tiêu đề/dàn ý chưa. */

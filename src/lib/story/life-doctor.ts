@@ -4,7 +4,7 @@ import { z } from "zod";
 import { scriptCritiqueSchema, type Ai, type Prompt, type ScriptCritique, type ScriptIssue } from "./editor";
 import type { Route } from "@/lib/ai/routing";
 import { LIFE_SCRIPT_RULES } from "./life";
-import { bannedPhraseHits, LIFE_CLICHE_PHRASES } from "./life-anti-template";
+import { bannedPhraseHits, LIFE_CLICHE_PHRASES, lifeClosingIssues } from "./life-anti-template";
 import { LIFE_ACTS, LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
 import { getLifeReference } from "./life-reference";
 import { splitParagraphs } from "./paragraphs";
@@ -141,13 +141,18 @@ export function lifeDoctorPrompt({ paras, bibleText, referenceLesson }: LifeDoct
   };
 }
 
-/** Kiểm tra máy: mỗi đoạn chứa cụm sáo trong LIFE_CLICHE_PHRASES thành một góp ý "[sáo]" của đoạn đó (không phân biệt hoa thường/NFC-NFD). */
-export function lifeDoctorLintIssues(paras: readonly string[]): ScriptIssue[] {
+/**
+ * Kiểm tra máy: mỗi đoạn chứa cụm sáo trong LIFE_CLICHE_PHRASES thành một góp ý "[sáo]" của đoạn đó (không phân biệt hoa thường/NFC-NFD);
+ * đoạn kết trùng cụm kết của `previousClosings` (các truyện gần đây) thành một góp ý "[kết lặp]" ở đoạn cuối.
+ */
+export function lifeDoctorLintIssues(paras: readonly string[], previousClosings: readonly string[] = []): ScriptIssue[] {
   const issues: ScriptIssue[] = [];
   paras.forEach((para, index) => {
     const hits = bannedPhraseHits(para, LIFE_CLICHE_PHRASES);
     if (hits.length) issues.push({ para: index, kind: "emotion", note: `[sáo] ${hits.map((h) => `"${h}"`).join(", ")} — thay bằng chi tiết cụ thể, không dùng cụm quen thuộc` });
   });
+  const [closingIssue] = lifeClosingIssues(paras.join("\n\n"), previousClosings);
+  if (closingIssue && paras.length) issues.push({ para: paras.length - 1, kind: "hook", note: `[kết lặp] ${closingIssue}` });
   return issues;
 }
 
@@ -164,8 +169,8 @@ function mergeDoctorIssues(modelIssues: readonly ScriptIssue[], lintIssues: read
   return merged.sort((a, b) => a.para - b.para);
 }
 
-/** Đầu vào `critiqueLifeScript`. `bibleText` có thì Doctor đối chiếu hồ sơ, không có thì bỏ phần đó. */
-export type CritiqueLifeScriptInput = { text: string; routes: Route[]; bibleText?: string };
+/** Đầu vào `critiqueLifeScript`. `bibleText` có thì Doctor đối chiếu hồ sơ, không có thì bỏ phần đó; `previousClosings`: đoạn kết các truyện gần đây để bắt kết lặp. */
+export type CritiqueLifeScriptInput = { text: string; routes: Route[]; bibleText?: string; previousClosings?: readonly string[] };
 
 /** Script Doctor chấm cả kịch bản: điểm tổng do code cộng từ bảng điểm (ghi đè `score` model tự tính), góp ý model + lỗi câu sáo. */
 export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Promise<LifeDoctorCritique> {
@@ -186,7 +191,7 @@ export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Pr
     reasons: doctorReasons(verdict.disqualifiers, verdict.findings),
     bibleConflicts: trimNotes(verdict.bibleConflicts),
     score: lifeDoctorScore(verdict.breakdown, verdict.disqualifiers),
-    issues: mergeDoctorIssues(verdict.issues, lifeDoctorLintIssues(paras), paras.length).map(issue => ({
+    issues: mergeDoctorIssues(verdict.issues, lifeDoctorLintIssues(paras, o.previousClosings), paras.length).map(issue => ({
       ...issue, excerpt: paras[issue.para].slice(0, REASON_MAX_CHARS),
     })),
   };

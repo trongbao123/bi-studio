@@ -18,13 +18,15 @@ import {
   type Prompt,
 } from "./editor";
 import { lifeOutlineDirectionIssues } from "./life-rotation";
+import { lifeOutlineMotifSplit } from "./life-motif";
+import { lifeTitleProblems } from "./life-title";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
-import { currentLifeBible } from "./life-bible";
+import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
-import { LIFE_AVOID_STORIES, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
+import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
 import { factCheckScript, FactCheckFailedError } from "./fact-check";
@@ -37,6 +39,7 @@ import {
   chapterPrompt,
   outlinePrompt,
   outlineSchema,
+  type OutlineDraft,
   type RecalledChapter,
   continuePrompt,
   historyContinuePrompt,
@@ -55,13 +58,19 @@ export async function loadLifeAvoid(seriesId: number, beforeNumber?: number): Pr
   // Chỉ nạp ~10 truyện gần nhất và 30.000 ký tự đầu mỗi truyện (nội dung đầy đủ ~100KB/truyện không cần cho việc này).
   const recent = and(eq(chapters.seriesId, seriesId), ne(chapters.content, ""), ...(beforeNumber === undefined ? [] : [lt(chapters.number, beforeNumber)]));
   const rows = await db()
-    .select({ title: chapters.title, content: sql<string>`left(${chapters.content}, 30000)` })
+    .select({ title: chapters.title, content: sql<string>`left(${chapters.content}, 30000)`, tail: sql<string>`right(${chapters.content}, ${LIFE_CLOSING_TAIL_CHARS})` })
     .from(chapters)
     .where(recent)
     .orderBy(desc(chapters.number))
     .limit(LIFE_AVOID_STORIES);
   rows.reverse();
   return lifeAvoidFromStories(rows);
+}
+
+/** Đoạn kết các truyện chuyện đời gần đây (trước truyện số `beforeNumber`) để Doctor bắt kết lặp. */
+async function loadLifeClosings(seriesId: number, beforeNumber: number): Promise<string[]> {
+  const { stories } = await loadLifeAvoid(seriesId, beforeNumber);
+  return stories.slice(-LIFE_CLOSING_WINDOW).flatMap((story) => (story.closing ? [story.closing] : []));
 }
 
 /** Bộ luật chấm mở đầu theo thể loại của bộ truyện. */
@@ -71,6 +80,28 @@ export function openingCheckFor(s: Pick<Series, "genre">, history: boolean): Ope
 }
 export async function draftBible(idea: string, genre: string) {
   return textProvider().generateJson({ ...biblePrompt(idea, genre), schema: bibleSchema, temperature: 1, task: "story" });
+}
+
+/** Lọc lứa dàn ý trước khi lưu. Chuyện đời: loại dàn ý trùng mô-típ gần đây. Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" (chủ kênh: "cái gì nhạy cảm quá thì né"). */
+type PlannedDraft = OutlineDraft["chapters"][number];
+
+function keepPlannedDrafts(s: Series, drafts: PlannedDraft[], previous: Pick<Chapter, "title" | "outline">[]): PlannedDraft[] {
+  const previousOutlines = previous.map((c) => c.outline);
+  if (isLifeStory(s)) {
+    for (const issue of lifeOutlineDirectionIssues(drafts, previousOutlines)) console.warn(`⚠ Dàn ý lệch định hướng: ${issue}`);
+    const previousTitles = previous.map((c) => c.title);
+    for (const d of drafts) {
+      const problems = lifeTitleProblems(d.title, previousTitles);
+      if (problems.length) console.warn(`⚠ Tiêu đề "${d.title}": ${problems.join("; ")}`);
+    }
+    const { kept, rejected } = lifeOutlineMotifSplit(drafts, previousOutlines);
+    if (rejected.length) console.log(`  loại ${rejected.length} dàn ý trùng mô-típ gần đây`);
+    return kept;
+  }
+  if (!isHistoryStory(s)) return drafts;
+  const kept = drafts.filter((d) => !isSensitiveTopic(`${d.title}\n${d.outline}`) && wikiTitleOf(d.outline) != null);
+  if (kept.length < drafts.length) console.log(`  loại ${drafts.length - kept.length} đề tài nhạy cảm/thiếu Wikipedia`);
+  return kept;
 }
 
 /** Thêm `count` chương ở trạng thái `outline` nối tiếp chương cuối hiện có; trả số chương thực sự đã thêm (lịch sử có thể loại bớt). */
@@ -84,11 +115,8 @@ export async function planChapters(seriesId: number, count: number): Promise<num
     task: "story",
   });
 
-  if (isLifeStory(s)) for (const issue of lifeOutlineDirectionIssues(drafts, previous.map((c) => c.outline))) console.warn(`⚠ Dàn ý lệch định hướng: ${issue}`);
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
-  // Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" trước khi lưu (chủ kênh: "cái gì nhạy cảm quá thì né").
-  const kept = isHistoryStory(s) ? drafts.filter((d) => !isSensitiveTopic(`${d.title}\n${d.outline}`) && wikiTitleOf(d.outline) != null) : drafts;
-  if (kept.length < drafts.length) console.log(`  loại ${drafts.length - kept.length} đề tài nhạy cảm/thiếu Wikipedia`);
+  const kept = keepPlannedDrafts(s, drafts, previous);
   if (!kept.length) return 0;
   await db()
     .insert(chapters)
@@ -247,7 +275,7 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
     return { content: o.content, openingGate: combineOpeningGate(o.openingGate, { status: "pending", reason: null }), warning: null };
   }
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
-  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter));
+  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number));
   const revised = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel: o.history ? "lich-su" : "chuyen-doi", content: o.content, ...settings });
   const openingGate = combineOpeningGate(o.openingGate, revised.gate);
   // Cổng vẫn chặn (vd mở đầu trượt) thì không báo "đã cho qua" — tránh 2 tin Telegram mâu thuẫn.
@@ -336,7 +364,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
     // Chuyện đời: hồ sơ truyện được dựng và LƯU trước lượt Writer đầu; lỗi/Vercel thì không có hồ sơ, Writer viết kiểu cũ.
-    if (mode === "start" && isLifeStory(s)) chapter = { ...chapter, storyBible: await ensureLifeStoryBible({ chapter, ai, recorder, ctx, avoid: lifeAvoid }) };
+    if (isLifeStory(s) && lifeBibleNeeded(mode, chapter)) chapter = { ...chapter, storyBible: await ensureLifeStoryBible({ chapter, ai, recorder, ctx, avoid: lifeAvoid }) };
     const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
     const request = partPrompt({ mode, base, content, s });
     const lessons = await lessonsFor({ role: "writer", channel: s.channel });

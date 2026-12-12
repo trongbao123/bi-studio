@@ -9,7 +9,7 @@ import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { getLifeReference } from "./life-reference";
 import { shouldPolishOpening } from "./editor";
-import type { LifeAvoid } from "./life-anti-template";
+import { lifeAvoidOverusedMotifs, type LifeAvoid } from "./life-anti-template";
 import {
   currentLifeBible,
   lifeBiblePrompt,
@@ -75,7 +75,7 @@ export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
   const architectInput = { title: o.chapter.title, outline: o.chapter.outline, number: o.chapter.number, avoid: o.avoid, referenceLesson };
   const common = { routes, role: "story-architect", tier: "quality", task: "story" } as const;
   const { directions } = await o.ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: DIRECTIONS_TEMPERATURE, maxOutputTokens: DIRECTIONS_MAX_OUTPUT_TOKENS });
-  const picked: PickedLifeDirection = pickLifeDirection(directions);
+  const picked: PickedLifeDirection = pickLifeDirection(directions, lifeAvoidOverusedMotifs(o.avoid));
   const draft = await o.ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: BIBLE_TEMPERATURE, maxOutputTokens: BIBLE_MAX_OUTPUT_TOKENS });
   return { directions, picked, draft };
 }

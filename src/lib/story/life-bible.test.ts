@@ -5,6 +5,7 @@ import { LIFE_ACTS, lifeChapterPrompt, lifeEnding } from "./life";
 import { lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import {
   currentLifeBible,
+  lifeBibleNeeded,
   lifeBiblePrompt,
   lifeBibleSourceKey,
   lifeBibleText,
@@ -225,6 +226,20 @@ describe("lifeBibleSourceKey / currentLifeBible (AC-12)", () => {
     const old = stored(lifeBibleSourceKey(TITLE, OUTLINE));
     expect(currentLifeBible({ title: TITLE, outline: `${OUTLINE}\n- sửa`, storyBible: old })).toBeNull();
     expect(currentLifeBible({ title: TITLE, outline: OUTLINE, storyBible: null })).toBeNull();
+  });
+});
+
+describe("lifeBibleNeeded: truyện mới luôn qua Architect", () => {
+  const stored = (key: string): LifeStoryBible => ({ ...validDraft(), sourceKey: key });
+
+  it("lượt start luôn qua cổng dựng hồ sơ; lượt continue/finish dựng bù khi chương chưa có hồ sơ còn hiệu lực", () => {
+    const withBible = { title: TITLE, outline: OUTLINE, storyBible: stored(lifeBibleSourceKey(TITLE, OUTLINE)) };
+    const withoutBible = { title: TITLE, outline: OUTLINE, storyBible: null };
+    expect(lifeBibleNeeded("start", withBible)).toBe(true);
+    expect(lifeBibleNeeded("continue", withoutBible)).toBe(true);
+    expect(lifeBibleNeeded("finish", withoutBible)).toBe(true);
+    expect(lifeBibleNeeded("continue", withBible)).toBe(false);
+    expect(lifeBibleNeeded("continue", { ...withBible, outline: `${OUTLINE}\n- sửa` })).toBe(true);
   });
 });
 

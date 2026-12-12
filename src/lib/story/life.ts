@@ -6,7 +6,7 @@ import type { OpeningCheck } from "./editor";
 import { LIFE_ANTI_TEMPLATE_RULE, LIFE_NARRATOR_ROLE_RULE, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS, LIFE_DIRECTION_BRIEF, LIFE_RELIC_MAX_SHARE, LIFE_STYLE_COMPACT, LIFE_STYLE_MASTER, LIFE_WRITER_DIRECTION, lifeActLines } from "./life-direction";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeRotationBlock } from "./life-rotation";
-import { lifeTitleCueLines, LIFE_TITLE_RULE } from "./life-title";
+import { LIFE_TITLE_RULE } from "./life-title";
 import { LIFE_THUMB_PROMPT_B, LIFE_THUMB_TEXT_RULE } from "./life-thumb";
 
 export { LIFE_ACTS, LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE };
@@ -34,16 +34,23 @@ export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
 /** Mỗi lượt gọi AI viết ~1/4 truyện 11.000 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): ranh lượt rơi vào giữa hồi 2, 3, 4 và hết ở hồi 5 — lệch ranh hồi (10/25/25/25/15%) không quá ~1.000 từ. */
 export const LIFE_PART_WORDS = 2750;
 
-/** Kiểu kết — xoay vòng (lệch nhịp với kiểu mở) để truyện không cùng một khuôn "một năm sau + câu hỏi". */
+/**
+ * Kiểu kết — xoay vòng (lệch nhịp với kiểu mở). 12/12/2026: 22/28 truyện kết cùng đoạn "các bạn đã từng ở vị trí của ai… kể ở phần bình luận"
+ * → không kiểu kết nào ép câu mời bình luận; `LIFE_ENDING_CTA_RULE` cho phép CTA nếu gắn với tình huống riêng của truyện.
+ */
 export const LIFE_ENDINGS = [
-  "KẾT NHÂN QUẢ: '… năm sau' khép số phận từng người theo nhân quả bằng hành động cụ thể (người sai thay đổi hoặc trả giá), không bỏ lửng ai; câu cuối là câu hỏi mời người nghe kể chuyện của mình ở phần bình luận.",
-  "KẾT VÒNG TRÒN: quay lại đúng hình ảnh/đồ vật/câu nói ở mở đầu nhưng giờ mang nghĩa ngược lại; vài câu tôi nói với người nghe; lời mời bình luận nhẹ nhàng, hỏi một điều cụ thể liên quan đồ vật/khoảnh khắc ấy.",
-  "KẾT LÁ THƯ / LỜI NHẮN: khép bằng một lá thư, tin nhắn hay lời dặn (của tôi hoặc của người trong truyện) đọc nguyên văn, rồi một câu ngắn của tôi; lời mời người nghe để lại một câu muốn nói với người thân của họ.",
-  "KẾT LẶNG: không tổng kết; dừng ở một cảnh nhỏ đời thường sau tất cả (bữa cơm, ấm trà, đứa cháu gọi), để người nghe tự thấm; một câu cuối hỏi người nghe đã từng ở vị trí của ai trong truyện.",
+  "KẾT NHÂN QUẢ: '… năm sau' khép số phận từng người theo nhân quả bằng hành động cụ thể (người sai thay đổi hoặc trả giá), không bỏ lửng ai; dừng ở một hành động, không cần câu hỏi chốt.",
+  "KẾT VÒNG TRÒN: quay lại đúng hình ảnh/đồ vật/câu nói ở mở đầu nhưng giờ mang nghĩa ngược lại; vài câu của tôi nói với người nghe.",
+  "KẾT LÁ THƯ / LỜI NHẮN: khép bằng một lá thư, tin nhắn hay lời dặn (của tôi hoặc của người trong truyện) đọc nguyên văn, rồi một câu ngắn của tôi.",
+  "KẾT LẶNG: không tổng kết; dừng ở một cảnh nhỏ đời thường sau tất cả (bữa cơm, ấm trà, đứa cháu gọi), để người nghe tự thấm.",
 ];
 
-/** Kiểu kết của truyện số `n` (xoay vòng). */
-export const lifeEnding = (n: number) => LIFE_ENDINGS[(((n + 1) % LIFE_ENDINGS.length) + LIFE_ENDINGS.length) % LIFE_ENDINGS.length];
+/** Luật CTA cuối truyện, nối sau kiểu kết: không bắt buộc, nếu có thì riêng của truyện này. */
+export const LIFE_ENDING_CTA_RULE =
+  "Lời mời bình luận không bắt buộc: kết bằng một cảnh nhỏ cũng được. Nếu có mời thì phải gắn với tình huống riêng của truyện này (một hành động, đồ vật, câu nói trong truyện); CẤM câu mời chung dùng được cho mọi truyện (kiểu 'các bạn đã từng ở vị trí của ai…').";
+
+/** Kiểu kết của truyện số `n` (xoay vòng) kèm luật CTA. */
+export const lifeEnding = (n: number) => `${LIFE_ENDINGS[(((n + 1) % LIFE_ENDINGS.length) + LIFE_ENDINGS.length) % LIFE_ENDINGS.length]} ${LIFE_ENDING_CTA_RULE}`;
 
 /** Hệ số trên LIFE_PART_WORDS: phần còn thiếu không quá ngần này lượt thì lượt viết tiếp là lượt kết. */
 const LIFE_FINAL_PART_MARGIN = 1.4;
@@ -183,7 +190,7 @@ ${LIFE_ANTI_TEMPLATE_RULE}
 
 Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện xoay quanh MỘT người gây xung đột rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem nữ 25–45 tuổi (vẫn gần gũi với người 45–60): ít nhất một nửa truyện có một người phụ nữ 25–45 (con dâu, con gái, người vợ) là người trong cuộc hoặc người kể; xen kẽ cảm xúc nhưng luôn có tức giận → giải toả. Mô-típ bí mật qua đồ vật/di vật/lá thư/nhật ký không quá ${Math.floor(count * LIFE_RELIC_MAX_SHARE)}/${count} truyện của lứa này (làm tròn xuống).
 - Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp và có một khoảnh khắc khiến người nghe tức rồi hả dạ (lần đối đầu, nhân vật chính ra tay, kẻ sai chịu hậu quả, lấy lại phẩm giá).
-- title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE} Đuôi cảm xúc gợi ý — ${lifeTitleCueLines(startAt, count)}.
+- title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE}
 - ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở đầu outline, MỖI ý một dòng: "Người kể: <vai>", ${CONFLICT_LINES}, "${CLIMAX_LINE_LABEL}: <một trong: ${LIFE_CLIMAX_MECHANISMS.map((m) => m.label).join(" | ")}>", "${GROUP_LINE_LABEL}: <một trong: ${LIFE_CONTENT_GROUPS.map((g) => g.label).join(" | ")}>" (khác các truyện đã có, theo khối LUÂN PHIÊN).
 - outline: sau các dòng trên là 7–9 gạch đầu dòng cho truyện ~1 tiếng (~11.000 từ): biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 lần đối đầu leo thang (mỗi lần đổi ít nhất một yếu tố; trong ~1.800 từ đầu có ít nhất 2 sự việc), hành động của nhân vật chính tạo bước ngoặt, cao trào theo cơ chế đã ghi, nhân quả và giải toả; dòng cuối "Cảm xúc chính: …".`,
   };
