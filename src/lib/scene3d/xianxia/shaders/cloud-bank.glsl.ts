@@ -92,8 +92,8 @@ void main() {
   float fine = texture2D(uPuff, vec2(sphere.x * 6.0 - uTime * 0.02, sphere.y * 3.0 + 0.37)).r;
   float density = 0.6 * broad + 0.4 * fine;
   float towardLight = dot(direction, uKeyLight);
-  vec3 color = mix(uVeil * 0.55, uVeil * 1.3, smoothstep(0.3, 0.7, density));
-  color += uVeilRim * smoothstep(0.35, 1.0, towardLight) * (0.35 + 0.9 * density);
+  vec3 color = mix(uVeil * 0.3, uVeil * 1.1, smoothstep(0.3, 0.7, density));
+  color += uVeilRim * smoothstep(0.75, 1.0, towardLight) * smoothstep(0.4, 0.75, density) * 0.55;
   gl_FragColor = vec4(min(color, vec3(CLOUD_COLOR_CEILING)), uCoreOpacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
