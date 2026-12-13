@@ -17,8 +17,14 @@ describe("sổ cõi", () => {
     realm.dispose();
   });
 
+  it("dựng được Thư các với đúng mã cõi", () => {
+    const realm = createRealm("thu-cac", 3);
+    expect(realm.id).toBe("thu-cac");
+    realm.dispose();
+  });
+
   it("cõi chưa đăng ký thì ném lỗi nêu mã cõi", () => {
-    expect(() => createRealm("thu-cac", 0)).toThrow("Cõi chưa dựng: thu-cac");
+    expect(() => createRealm("bien-may", 0)).toThrow("Cõi chưa dựng: bien-may");
   });
 
   it("tập cõi có factory đúng bằng FILM_READY_REALMS", () => {

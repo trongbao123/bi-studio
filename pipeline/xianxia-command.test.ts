@@ -32,7 +32,7 @@ describe("lệnh xianxia", () => {
   });
 
   it("xianxiaclip cõi chưa dựng reject vì lỗi cú pháp", async () => {
-    await expect(xianxiaCommand("xianxiaclip:thu-cac:5")).rejects.toThrow(/xianxiaclip:<realm>\[~<realm>\]:<giây>/);
+    await expect(xianxiaCommand("xianxiaclip:bien-may:5")).rejects.toThrow(/xianxiaclip:<realm>\[~<realm>\]:<giây>/);
   });
 
   it("lệnh lạ bắt đầu bằng xianxia reject", async () => {
