@@ -7,7 +7,21 @@ const TIERS = 9;
 const MIN_STAIR_STEPS = 6;
 const PLINTH_STEPS = 3;
 
+const HORN_PROBE_RADIUS = 0.45;
+const BELL_PROBE_RADIUS = 0.32;
+const MIN_VERTICES_PER_PART = 8;
+
 const pagoda = createPagoda();
+
+function vertexPositions(target: Mesh): Vector3[] {
+  const positions = target.geometry.getAttribute("position");
+  return Array.from({ length: positions.count }, (_, index) => new Vector3().fromBufferAttribute(positions, index));
+}
+
+function verticesNear(vertices: readonly Vector3[], center: readonly number[], radius: number): number {
+  const point = new Vector3(...center);
+  return vertices.filter((vertex) => vertex.distanceTo(point) <= radius).length;
+}
 const mesh = (name: string): Mesh => {
   const found = pagoda.getObjectByName(name) as Mesh | undefined;
   if (!found) throw new Error(`Thiếu ${name}`);
@@ -39,29 +53,26 @@ describe("tháp chùa chi tiết (8v)", () => {
     expect(rail.getSize(new Vector3()).x).toBeLessThanOrEqual(whole.getSize(new Vector3()).x);
   });
 
-  it("đầu đao vàng kim đúng 4 góc × 9 tầng, bóng kim loại, nằm ở góc hiên", () => {
+  it("đầu đao vàng kim đúng 4 góc × 9 tầng, bóng kim loại, và mesh có đỉnh quanh từng gốc đầu đao", () => {
     expect(standard("eave-horns").metalness).toBeGreaterThanOrEqual(0.7);
     const bases = hornBases();
     expect(bases).toHaveLength(TIERS * 4);
-    const corners = new Set(bases.map(([x, , z]) => `${Math.sign(x)},${Math.sign(z)}`));
-    expect(corners.size).toBe(4);
-    const box = new Box3().setFromObject(mesh("eave-horns"));
-    for (const [x, y, z] of bases) expect(box.containsPoint(new Vector3(x, y, z))).toBe(true);
+    expect(new Set(bases.map(([x, , z]) => `${Math.sign(x)},${Math.sign(z)}`)).size).toBe(4);
+    const vertices = vertexPositions(mesh("eave-horns"));
+    for (const base of bases) expect(verticesNear(vertices, base, HORN_PROBE_RADIUS), `đầu đao ${base}`).toBeGreaterThanOrEqual(MIN_VERTICES_PER_PART);
   });
 
-  it("đúng 36 chuông, mỗi chuông treo sát đầu đao của nó và nằm trong mesh vàng", () => {
+  it("đúng 36 chuông, mỗi chuông có đỉnh mesh vàng bao quanh tâm trong bán kính quả chuông", () => {
     const bells = bellCenters();
-    const bases = hornBases();
     expect(bells).toHaveLength(TIERS * 4);
-    const box = new Box3().setFromObject(mesh("eave-horns"));
+    const vertices = vertexPositions(mesh("eave-horns"));
+    const bases = hornBases();
     bells.forEach((bell, index) => {
       const base = new Vector3(...bases[index]);
       const position = new Vector3(...bell);
       expect(position.distanceTo(base)).toBeLessThan(HORN_LENGTH);
       expect(position.y).toBeGreaterThan(base.y);
-      expect(Math.sign(position.x)).toBe(Math.sign(base.x));
-      expect(Math.sign(position.z)).toBe(Math.sign(base.z));
-      expect(box.containsPoint(position)).toBe(true);
+      expect(verticesNear(vertices, bell, BELL_PROBE_RADIUS), `chuông ${bell}`).toBeGreaterThanOrEqual(MIN_VERTICES_PER_PART);
     });
   });
 
