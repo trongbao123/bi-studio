@@ -22,8 +22,8 @@ export const PUFF_PEAK_ALPHA = 0.8;
 /** Puff mờ dần khi cách camera trong khoảng `near..far`; dưới `near` quad thu về 0 (không raster). */
 export const PUFF_FADE_DISTANCE = { near: 2, far: 6 } as const;
 
-/** Khối mây hiện dần khi camera lại gần: ẩn hẳn từ khoảng cách `hidden`, hiện hẳn trong `visible`. */
-export const BANK_APPROACH_DISTANCE = { visible: 8.5, hidden: 13.8 } as const;
+/** Khối mây hiện hẳn khi camera đã lại gần tới bấy nhiêu phần khoảng cách lúc bắt đầu chuyến. */
+export const BANK_APPROACH_RATIO = 0.6;
 
 /** Cạnh quad của puff trên màn không quá bấy nhiêu lần khoảng cách tới camera, để puff sát camera không phủ cả màn nhiều lớp. */
 export const PUFF_MAX_VIEW_RATIO = 0.4;
@@ -88,9 +88,20 @@ export function coreOpacity(distance: number): number {
   return smoothstep(CLOUD_CORE_RADIUS, CORE_FULL_RATIO * CLOUD_CORE_RADIUS, distance);
 }
 
-/** Độ đục chung của puff theo khoảng cách camera–tâm khối: 0 khi còn xa, 1 khi camera đã lại gần, để khối mây không bật ra ở đầu chuyến bay. */
-export function bankApproachOpacity(distance: number): number {
-  return smoothstep(BANK_APPROACH_DISTANCE.hidden, BANK_APPROACH_DISTANCE.visible, distance);
+/**
+ * Độ hiện dần của khối mây theo khoảng cách camera–tâm tính tương đối với khoảng cách lúc bắt đầu chuyến (`startDistance`): 0 ở đầu chuyến,
+ * 1 khi camera đã lại gần còn `BANK_APPROACH_RATIO` khoảng cách đó; nên khối mây không bật ra ở khung đầu dù trạm nào.
+ *
+ * @remarks Camera bắt đầu trong bán kính lõi (khối đặt quanh camera hoặc được giữ tại chỗ) thì hiện đủ ngay.
+ */
+export function bankApproachOpacity(distance: number, startDistance: number): number {
+  if (startDistance <= CLOUD_CORE_RADIUS) return 1;
+  return smoothstep(startDistance, startDistance * BANK_APPROACH_RATIO, distance);
+}
+
+/** Độ đục puff gửi shader: phần của độ hiện dần vượt ngưỡng `PUFF_MIN_APPROACH_OPACITY` co về [0, 1], nên puff vào vẽ từ 0, không bậc. */
+export function puffBankOpacity(approach: number): number {
+  return Math.max(0, (approach - PUFF_MIN_APPROACH_OPACITY) / (1 - PUFF_MIN_APPROACH_OPACITY));
 }
 
 function corridorOffset(random: () => number, halfLength: number): Vector3 {
@@ -139,6 +150,8 @@ export type CloudBankStyle = Pick<RealmLook, "veil" | "veilRim" | "keyLight">;
 export type CloudBank = {
   readonly object: Group;
   place(center: Vec3, axis: Vec3): void;
+  /** Đặt khoảng cách camera–tâm lúc bắt đầu chuyến cho độ hiện dần (mặc định: khoảng cách ở lần `setCamera` đầu sau `place`). */
+  setStartDistance(distance: number): void;
   setStyle(style: CloudBankStyle): void;
   setCamera(position: Vec3): void;
   /** Độ đục lõi đã đặt ở lần `setCamera` gần nhất (0 khi camera ngoài lõi hoặc khối ẩn). */
@@ -214,19 +227,21 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
   object.add(puffs, core);
   const center = new Vector3();
   const cameraPosition = new Vector3();
+  let startDistance: number | null = null;
   let isShown = false;
   let isDisposed = false;
 
   /** Lõi hiện khi camera trong bán kính lõi; puff chỉ vẽ khi khối đã hiện dần (không còn xa) và lõi chưa che kín (lõi vẽ sau nên puff phía sau là vô ích). */
   const refreshVisibility = (): void => {
     core.visible = isShown && coreOpacityUniform.value > 0;
-    puffs.visible = isShown && shared.uBankOpacity.value >= PUFF_MIN_APPROACH_OPACITY && coreOpacityUniform.value < SEALED_OPACITY;
+    puffs.visible = isShown && shared.uBankOpacity.value > 0 && coreOpacityUniform.value < SEALED_OPACITY;
   };
 
   return {
     object,
     place(newCenter, axis) {
       center.fromArray(newCenter);
+      startDistance = null;
       shared.uBankCenter.value.copy(center);
       object.position.copy(center);
       object.quaternion.setFromUnitVectors(BANK_FORWARD, new Vector3(...axis).normalize());
@@ -238,9 +253,13 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     },
     setCamera(position) {
       const distance = center.distanceTo(cameraPosition.fromArray(position));
-      shared.uBankOpacity.value = bankApproachOpacity(distance);
+      startDistance ??= distance;
+      shared.uBankOpacity.value = puffBankOpacity(bankApproachOpacity(distance, startDistance));
       coreOpacityUniform.value = coreOpacity(distance);
       refreshVisibility();
+    },
+    setStartDistance(distance) {
+      startDistance = distance;
     },
     coreLevel: () => (isShown ? coreOpacityUniform.value : 0),
     setTime(tSec) {

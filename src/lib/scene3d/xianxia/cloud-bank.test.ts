@@ -292,7 +292,7 @@ describe("fill-rate: không vẽ puff khi vô ích, thu nhỏ puff gần camera"
   it.each(SEEDS)("seed %i: tổng diện tích quad trên màn ≤ 18 lần màn hình trên suốt quãng bay vào (cách tâm 13,8 → 2,4)", (seed) => {
     const table = createCloudBankTable(seed);
     for (let distance = 13.8; distance >= 2.4; distance -= 0.2) {
-      expect(screenAreaRatio(table, bankAtOrigin, stationLookingAtCenter(distance)), `cách tâm ${distance.toFixed(1)}`).toBeLessThanOrEqual(MAX_SCREEN_AREA);
+      expect(screenAreaRatio(table, bankAtOrigin, stationLookingAtCenter(distance), 13.8), `cách tâm ${distance.toFixed(1)}`).toBeLessThanOrEqual(MAX_SCREEN_AREA);
     }
   });
 });

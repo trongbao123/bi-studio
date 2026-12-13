@@ -7,7 +7,7 @@ import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/rea
 import { releaseSharedAssets, retainSharedAssets } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
-import { apexCloudSpot, createTransitionClouds, entryCloudSpot, exitCloudSpot, type CloudSlot, type CloudSpot, type TransitionClouds } from "@/lib/scene3d/xianxia/world-clouds";
+import { createTransitionClouds, type TransitionClouds } from "@/lib/scene3d/xianxia/world-clouds";
 import { createLookMixer, type LookMixer } from "@/lib/scene3d/xianxia/world-look";
 import { blankStation, copyStation, makeRequest, progressOf, toDisplayed, type Displayed, type Flight, type FlightKind, type Request } from "@/lib/scene3d/xianxia/world-flight";
 import { createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
@@ -266,20 +266,8 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.looks.start(request.realm.look);
   }
 
-  /** Đặt khối mây vào cảnh với màu của look đang áp. */
-  private showCloud(slot: CloudSlot, scene: Scene, spot: CloudSpot): void {
-    this.clouds.show(slot, { ...spot, scene, style: this.looks.applied() });
-  }
-
-  /** Chuyến cùng cõi: khối mây ở đỉnh đường bay; chuyến khác cõi: khối mây cõi cũ ở `exitStation`. */
   private showExitCloud(flight: Flight): void {
-    const spot = flight.kind === "cross" ? exitCloudSpot(flight.from) : apexCloudSpot(flight.from, flight.to);
-    this.showCloud("exit", this.displayed!.realm.scene, spot);
-  }
-
-  /** Khối mây cõi mới ở `entryStation` của trạm đích, gắn vào cảnh đích. */
-  private showEntryCloud(flight: Flight): void {
-    this.showCloud("entry", flight.request.realm.scene, entryCloudSpot(flight.to));
+    this.clouds.showExit({ kind: flight.kind, from: flight.from, to: flight.to, scene: this.displayed!.realm.scene, style: this.looks.applied() });
   }
 
   /**
@@ -297,7 +285,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
       return;
     }
     this.releaseAbandonedFlight(previous, request);
-    this.adoptCoveringCloud();
+    this.clouds.adoptCovering();
     const from = previous ? copyStation(this.pose, blankStation()) : copyStation(cameraDrift(displayed.station, tSec, displayed.still, this.driftScratch), blankStation());
     const to = copyStation(cameraDrift(request.station, tSec + TRANSITION_SEC, request.choice.still, this.driftScratch), blankStation());
     this.looks.snapshot();
@@ -326,17 +314,6 @@ class XianxiaWorldImpl implements XianxiaWorld {
   }
 
   /**
-   * Chuyến mới bắt đầu khi camera còn trong lõi một khối mây (gọi dồn): khối đó nằm yên tại chỗ ở vai `entry` cho tới khi camera tự ra khỏi lõi
-   * nên độ phủ giảm dần theo chuyển động camera thay vì đứt; vai `exit` dành cho khối của chuyến mới. Không khối nào bao camera thì gỡ khối `entry` cũ.
-   */
-  private adoptCoveringCloud(): void {
-    const exitCovers = this.clouds.coreLevel("exit") > 0;
-    const entryCovers = this.clouds.coreLevel("entry") > 0;
-    if (exitCovers && !entryCovers) this.clouds.swapSlots();
-    else if (!entryCovers) this.clouds.hide("entry");
-  }
-
-  /**
    * Đổi cảnh hiện sang cõi đích. Chuyến khác cõi: gỡ khối mây cõi cũ khỏi cảnh, chuyển nhân vật + lớp tối sang cảnh mới, nhân vật đi theo đường cõi mới
    * (`flyTo(…, 0)`) và theo `cast` của cõi mới, dispose cõi cũ, đặt khối mây cõi mới quanh camera. Mọi chuyến áp chất lượng theo `still` của đích.
    */
@@ -344,13 +321,13 @@ class XianxiaWorldImpl implements XianxiaWorld {
     const previous = this.displayed!;
     const { request } = flight;
     if (flight.kind === "cross") {
-      this.clouds.hide("exit");
+      this.clouds.hideExit();
       this.actors?.mountOn(request.realm.scene);
       this.mountOverlays(request.realm.scene);
       this.actors?.flyTo(this.actorPathsOf(request), 0);
       this.actors?.setCast(request.realm.look.cast);
+      this.clouds.showEntry(flight.to, request.realm.scene, this.looks.applied());
       previous.realm.dispose();
-      this.showEntryCloud(flight);
     }
     this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);

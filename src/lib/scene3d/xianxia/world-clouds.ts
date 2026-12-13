@@ -5,13 +5,16 @@ import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 
 /** Vai của hai khối mây: `exit` ở cõi đang rời (hoặc ở đỉnh đường bay cùng cõi), `entry` ở cõi đang tới. */
-export type CloudSlot = "exit" | "entry";
+type CloudSlot = "exit" | "entry";
 
 /** Tâm và trục bay của một khối mây trong toạ độ thế giới. */
 export type CloudSpot = { center: Vec3; axis: Vec3 };
 
 /** Nơi đặt khối mây: cảnh chứa nó, vị trí và màu theo look đang áp. */
-export type CloudPlacement = CloudSpot & { scene: Scene; style: CloudBankStyle };
+type CloudPlacement = CloudSpot & { scene: Scene; style: CloudBankStyle };
+
+/** Chuyến bay mà khối mây `exit` phục vụ: `cross` đặt ở `exitStation(from)`, `local` ở đỉnh đường bay `from` → `to`. */
+export type ExitCloudRequest = { kind: "cross" | "local"; from: CameraStation; to: CameraStation; scene: Scene; style: CloudBankStyle };
 
 const APEX_PROGRESS = 0.5;
 const SLOTS: readonly CloudSlot[] = ["exit", "entry"];
@@ -46,21 +49,22 @@ export function apexCloudSpot(from: CameraStation, to: CameraStation): CloudSpot
 /**
  * Hai khối mây chuyển cảnh của một world.
  *
- * @remarks Khối mây luôn được gỡ khỏi cảnh (`hide`) trước khi cõi chứa nó dispose để realm không dispose nhầm geometry/material của khối.
+ * @remarks Khối mây luôn được gỡ khỏi cảnh trước khi cõi chứa nó dispose để realm không dispose nhầm geometry/material của khối
+ * (`showEntry` chuyển khối sang cảnh đích, `hide`/`hideAll` gỡ hẳn).
  */
 export type TransitionClouds = {
   /** Đối tượng 3D của cả hai khối, để biên dịch trước shader. */
   objects(): readonly Object3D[];
-  /** Đặt khối mây vào `placement.scene` (rời cảnh cũ), tô màu và hiện. */
-  show(slot: CloudSlot, placement: CloudPlacement): void;
-  hide(slot: CloudSlot): void;
+  /** Đặt khối `exit` cho chuyến mới vào cảnh đang hiện, tô màu theo look đang áp. */
+  showExit(request: ExitCloudRequest): void;
+  /** Đặt khối `entry` quanh `entryStation(to)` trong `scene` của cõi đích (rời cảnh cũ nếu đang ở đó). */
+  showEntry(to: CameraStation, scene: Scene, style: CloudBankStyle): void;
+  /** Chuyến mới bắt đầu lúc camera còn trong lõi một khối: khối đó nằm yên tại chỗ làm khối `entry` cho tới khi camera tự ra khỏi lõi (độ phủ giảm dần theo chuyển động camera thay vì đứt); không khối nào bao camera thì gỡ khối `entry` cũ. */
+  adoptCovering(): void;
+  hideExit(): void;
   hideAll(): void;
   /** Đặt độ đục lõi theo vị trí camera và nhịp trôi theo `tSec` cho mọi khối đang hiện, tô lại màu theo `style` nếu có. */
   follow(cameraPosition: Vec3, tSec: number, style?: CloudBankStyle): void;
-  /** Độ đục lõi hiện tại của khối ở vai `slot`: > 0 nghĩa là camera đang trong lõi khối đó. */
-  coreLevel(slot: CloudSlot): number;
-  /** Đổi vai hai khối: khối đang bao camera ở vai `exit` chuyển sang `entry` và nằm yên tại chỗ, nhường vai `exit` cho chuyến mới. */
-  swapSlots(): void;
   setDensity(particleDensity: number): void;
   dispose(): void;
 };
@@ -78,18 +82,32 @@ export function createTransitionClouds(opts: TransitionCloudsOptions): Transitio
     banks[slot].setVisible(false);
     banks[slot].object.removeFromParent();
   };
+  const show = (slot: CloudSlot, placement: CloudPlacement): void => {
+    const bank = banks[slot];
+    bank.object.removeFromParent();
+    placement.scene.add(bank.object);
+    bank.place(placement.center, placement.axis);
+    bank.setStyle(placement.style);
+    bank.setVisible(true);
+    shown[slot] = true;
+  };
   return {
     objects: () => allBanks.map((bank) => bank.object),
-    show(slot, placement) {
-      const bank = banks[slot];
-      bank.object.removeFromParent();
-      placement.scene.add(bank.object);
-      bank.place(placement.center, placement.axis);
-      bank.setStyle(placement.style);
-      bank.setVisible(true);
-      shown[slot] = true;
+    showExit({ kind, from, to, scene, style }) {
+      show("exit", { ...(kind === "cross" ? exitCloudSpot(from) : apexCloudSpot(from, to)), scene, style });
     },
-    hide,
+    showEntry: (to, scene, style) => show("entry", { ...entryCloudSpot(to), scene, style }),
+    adoptCovering() {
+      const exitCovers = shown.exit && banks.exit.coreLevel() > 0;
+      const entryCovers = shown.entry && banks.entry.coreLevel() > 0;
+      if (exitCovers && !entryCovers) {
+        [banks.exit, banks.entry] = [banks.entry, banks.exit];
+        [shown.exit, shown.entry] = [shown.entry, shown.exit];
+      } else if (!entryCovers) {
+        hide("entry");
+      }
+    },
+    hideExit: () => hide("exit"),
     hideAll() {
       hide("exit");
       hide("entry");
@@ -101,11 +119,6 @@ export function createTransitionClouds(opts: TransitionCloudsOptions): Transitio
         banks[slot].setCamera(cameraPosition);
         banks[slot].setTime(tSec);
       }
-    },
-    coreLevel: (slot) => (shown[slot] ? banks[slot].coreLevel() : 0),
-    swapSlots() {
-      [banks.exit, banks.entry] = [banks.entry, banks.exit];
-      [shown.exit, shown.entry] = [shown.entry, shown.exit];
     },
     setDensity: (particleDensity) => allBanks.forEach((bank) => bank.setDensity(particleDensity)),
     dispose: () => allBanks.forEach((bank) => bank.dispose()),
