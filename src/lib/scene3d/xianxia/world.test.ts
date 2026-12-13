@@ -1268,8 +1268,8 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
   }
 
   function expectFadesOut(frames: ViewFrame[]): void {
-    const lastWithBank = frames.findLastIndex((frame) => frame.hasBank);
-    if (lastWithBank >= 0) expect(frames[lastWithBank].alpha, `khung cuối còn khối mây (${lastWithBank})`).toBeLessThanOrEqual(MAX_LAST_VIEW_ALPHA);
+    const lastBankFrame = frames.findLastIndex((frame) => frame.hasBank);
+    if (lastBankFrame >= 0) expect(frames[lastBankFrame].alpha, `khung cuối còn khối mây (${lastBankFrame})`).toBeLessThanOrEqual(MAX_LAST_VIEW_ALPHA);
     frames.forEach((frame, index) => {
       const previous = index > 0 ? frames[index - 1].alpha : frame.alpha;
       const limit = index >= frames.length - ENDING_FRAMES ? MAX_ENDING_STEP : MAX_VIEW_ALPHA_STEP;
