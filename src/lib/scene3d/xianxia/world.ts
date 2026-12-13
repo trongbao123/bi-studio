@@ -6,7 +6,7 @@ import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/s
 import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
-import { CLOUD_PALETTE } from "@/lib/scene3d/xianxia/cloud-shading";
+import { CLOUD_PALETTE, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { cloudDrift, createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
 import { createPostController, type PostController } from "@/lib/scene3d/xianxia/world-post";
 
@@ -167,6 +167,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     if (this.disposed) return;
     this.advance(tSec);
     this.flushQuality();
+    this.post.setTime(tSec);
     this.poseCamera(tSec);
     this.cloud.setTime(tSec);
     if (!this.displayed) {
@@ -296,6 +297,12 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.actors = actors;
     this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);
+    this.applyLook(request.realm.look);
+  }
+
+  private applyLook(look: RealmLook): void {
+    this.renderer.toneMappingExposure = look.exposure;
+    this.post.setLook(look);
   }
 
   /**
@@ -327,6 +334,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);
     request.realm.setQuality(this.effectiveQuality(request.choice.still));
+    this.applyLook(request.realm.look);
     target.committed = true;
   }
 

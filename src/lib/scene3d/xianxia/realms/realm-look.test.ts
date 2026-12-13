@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CLOUD_PALETTE } from "@/lib/scene3d/xianxia/cloud-shading";
 import { GRADE } from "@/lib/scene3d/xianxia/grade";
 import { BLOOM_SETTINGS } from "@/lib/scene3d/xianxia/post-fx";
-import { isValidLook, mixLook, TIEN_CANH_LOOK, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { CLOUD_PALETTE, isValidLook, mixLook, TIEN_CANH_LOOK, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { MOON_DIRECTION } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
 const NUMERIC_TOLERANCE = 1e-9;
@@ -50,8 +49,8 @@ describe("isValidLook", () => {
   });
 
   it.each<[string, (look: RealmLook) => void]>([
-    ["màu mây ngoài [0,1]", (look) => void ((look.veil as number[])[0] = 1.2)],
-    ["màu viền mây âm", (look) => void ((look.veilRim as number[])[2] = -0.1)],
+    ["màu mây ngoài [0,1]", (look) => void ((look.veil as unknown as number[])[0] = 1.2)],
+    ["màu viền mây âm", (look) => void ((look.veilRim as unknown as number[])[2] = -0.1)],
     ["hướng đèn không đơn vị", (look) => void (look.keyLight[1] = 3)],
     ["exposure quá thấp", (look) => void (look.exposure = 0.3)],
     ["exposure quá cao", (look) => void (look.exposure = 2.5)],

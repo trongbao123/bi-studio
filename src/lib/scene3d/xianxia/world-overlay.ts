@@ -1,6 +1,7 @@
 import { Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, type IUniform, type Object3D } from "three";
 import { createCloudNoiseTexture } from "@/lib/scene3d/xianxia/cloud-noise";
-import { CLOUD_PALETTE, CLOUD_SHADING_GLSL, NOISE_SCALE } from "@/lib/scene3d/xianxia/cloud-shading";
+import { CLOUD_SHADING_GLSL, NOISE_SCALE } from "@/lib/scene3d/xianxia/cloud-shading";
+import { CLOUD_PALETTE } from "@/lib/scene3d/xianxia/realms/realm-look";
 
 export { cloudAlpha } from "@/lib/scene3d/xianxia/cloud-shading";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";

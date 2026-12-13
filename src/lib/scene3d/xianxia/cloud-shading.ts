@@ -1,4 +1,4 @@
-export type Rgb = readonly [number, number, number];
+import { CLOUD_PALETTE, type Rgb } from "@/lib/scene3d/xianxia/realms/realm-look";
 
 /** Độ phủ mây: ngưỡng mật độ lúc thưa/lúc kín (nằm giữa dải mật độ fbm 0,3–0,72 để đỉnh phủ vẫn có chỗ dày chỗ mỏng), độ mềm mép, độ đục tối thiểu khi gần đỉnh, và đoạn `sealFrom..sealTo` mà độ đục tối thiểu nâng dần lên 1 để khung đổi cõi (opacity >= `sealTo`) kín hẳn. */
 export const COVERAGE = { thresholdSparse: 0.98, thresholdFull: 0.42, softness: 0.18, curve: 0.85, fillFrom: 0.7, peakFloor: 0.9, sealFrom: 0.85, sealTo: 0.98 } as const;
@@ -20,9 +20,6 @@ const BASE_MIX = { floor: 0.25, span: 0.5 } as const;
 const RIM_LEVEL = { base: 0.5, bright: 0.7 } as const;
 const HOLLOW = [0.1, 0.18, 0.34] as const;
 const FAR_HAZE = { tint: [0.7, 0.9, 1.0], strength: 0.3 } as const;
-
-/** Màu thân mây (lõi chàm-xám đêm) và màu mép sáng bạc-xanh ngọc phía trăng. */
-export const CLOUD_PALETTE = { body: [0.06, 0.09, 0.18], rim: [0.2, 0.4, 0.44] } as const satisfies Record<string, Rgb>;
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 

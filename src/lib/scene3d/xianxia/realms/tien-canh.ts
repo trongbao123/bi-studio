@@ -29,6 +29,7 @@ import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 import { createLakeMist, createMoonRays, setLakeMistDensity } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
 import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
+import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/realm-look";
 import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createIsland, createMountainRing, ISLAND_TOP_Y, lakeLamps, villageLights } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
@@ -208,6 +209,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
   return {
     id: "tien-canh",
     scene,
+    look: TIEN_CANH_LOOK,
     stationFor: (requested: RealmId) => cloneStation(TIEN_CANH_STATIONS[requested]),
     actorPathsFor: (requested: RealmId, layout: ActorLayout) => actorPathsOf(requested, layout, opts.seed),
     update(tSec) {
