@@ -11,6 +11,8 @@ export const SKY_PALETTE = {
   horizon: [0.025, 0.16, 0.25],
 } as const satisfies Record<string, SkyPaletteStep>;
 
+export type SkyPalette = Record<"zenith" | "mid" | "low" | "horizon", SkyPaletteStep>;
+
 /** Chuỗi GLSL `vec3(r, g, b)` cho một nấc màu, để dán vào hằng của shader. */
 export function glslVec3(step: SkyPaletteStep): string {
   return `vec3(${step.map((channel) => channel.toFixed(4)).join(", ")})`;

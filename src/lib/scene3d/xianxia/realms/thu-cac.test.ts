@@ -112,7 +112,7 @@ describe("biển mây và hạ tầng của cõi", () => {
     const realm = createThuCacRealm({ seed: SEED });
     realm.update(4.5);
     const layer = groupNamed(realm, "cloud-sea").children[0] as Mesh;
-    expect((layer.material as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value).toBe(4.5);
+    expect((layer.material as unknown as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value).toBe(4.5);
   });
 
   it("thân đảo và nhóm thư các dùng chung geometry giữa các lần dựng; seed khác cho đảo khác", () => {

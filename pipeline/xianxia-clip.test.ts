@@ -144,7 +144,7 @@ describe("parseXianxiaPosterArg", () => {
     expect(parseXianxiaPosterArg("xianxiaposter:tien-canh")).toEqual(["tien-canh"]);
   });
 
-  it.each(["xianxiaposter:la", "xianxiaposter:thu-cac", "xianxiaposter:", "xianxiaposter:tien-canh:6"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+  it.each(["xianxiaposter:la", "xianxiaposter:bien-may", "xianxiaposter:", "xianxiaposter:tien-canh:6"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
     expect(() => parseXianxiaPosterArg(arg)).toThrow(/xianxiaposter\[:<cõi>\]/);
   });
 });

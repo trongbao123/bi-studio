@@ -7,7 +7,7 @@ const MAX_DRAW_CALLS = 12;
 const EXPECTED_PARTS = ["plinth", "walls", "roofs", "pillars", "eave-horns", "windows", "lanterns"];
 
 function build(): Group {
-  return createLibraryPavilion({ seed: 4, time: { value: 0 } });
+  return createLibraryPavilion();
 }
 
 function meshesOf(group: Group): Mesh[] {
@@ -53,7 +53,7 @@ describe("createLibraryPavilion", () => {
 
   it("texture ngói là DataTexture dùng chung, không bị giải phóng cùng cõi", () => {
     const roofs = build().getObjectByName("roofs") as Mesh;
-    const map = (roofs.material as { map: { isDataTexture: boolean; userData: Record<string, unknown>; dispose(): void } }).map;
+    const map = (roofs.material as unknown as { map: { isDataTexture: boolean; userData: Record<string, unknown>; dispose(): void } }).map;
     expect(map.isDataTexture).toBe(true);
     expect(isShared(map)).toBe(true);
     const dispose = vi.spyOn(map, "dispose");

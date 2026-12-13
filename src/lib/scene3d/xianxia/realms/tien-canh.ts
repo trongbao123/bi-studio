@@ -2,7 +2,6 @@ import {
   AmbientLight,
   Color,
   DirectionalLight,
-  DoubleSide,
   FogExp2,
   Group,
   HemisphereLight,
@@ -13,7 +12,6 @@ import {
   PointLight,
   Scene,
   ShaderMaterial,
-  SphereGeometry,
   Vector3,
   type IUniform,
   type Object3D,
@@ -25,6 +23,7 @@ import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scen
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { markLayer } from "@/lib/scene3d/xianxia/realms/particles";
 import { createMirror } from "@/lib/scene3d/xianxia/realms/mirror";
+import { createMoon, createSkyDome } from "@/lib/scene3d/xianxia/realms/night-sky";
 import { setSakuraDensity } from "@/lib/scene3d/xianxia/realms/sakura-tree";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 import { createLakeMist, createMoonRays, setLakeMistDensity } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
@@ -37,8 +36,6 @@ import {
   FOG_SETTINGS,
   MOON_DIRECTION,
   MOUNTAIN_RINGS,
-  MOON_DISTANCE,
-  MOON_RADIUS,
   PAGODA_ORIGIN,
   TIEN_CANH_DRAGON_PATH,
   TIEN_CANH_PHOENIX_PATH,
@@ -48,15 +45,12 @@ import {
   type ActorPathPair,
   WATER_LEVEL,
 } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
-import { MOON_FRAGMENT, MOON_VERTEX, SKY_FRAGMENT, SKY_VERTEX } from "@/lib/scene3d/xianxia/shaders/sky.glsl";
 import { WATER_FRAGMENT, WATER_VERTEX } from "@/lib/scene3d/xianxia/shaders/water.glsl";
 
 export { TIEN_CANH_STATIONS };
 
 const WATER_SIZE = 4000;
 const WATER_RENDER_ORDER = 1;
-const SKY_RENDER_ORDER = -10;
-const MOON_RENDER_ORDER = -9;
 const MOON_LIGHT_AIM_HEIGHT = 20;
 const MOON_LIGHT_DISTANCE = 100;
 const MOON_LIGHT = { color: "#9db4ff", intensity: 1.0 };
@@ -83,29 +77,6 @@ function glowFromInstances(mesh: InstancedMesh, origin: readonly number[], halo:
     point.setFromMatrixPosition(matrix);
     return { position: [point.x + origin[0], point.y + origin[1], point.z + origin[2]], size: halo.size, color: [...halo.color] };
   });
-}
-
-function makeSky(moon: IUniform<Vector3>): Mesh {
-  const material = new ShaderMaterial({ vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, uniforms: { uMoonDir: moon }, side: DoubleSide, depthTest: false, depthWrite: false });
-  const sky = new Mesh(new SphereGeometry(1, 48, 32), material);
-  sky.name = "sky";
-  sky.frustumCulled = false;
-  sky.renderOrder = SKY_RENDER_ORDER;
-  return sky;
-}
-
-function makeMoon(direction: Vector3): Mesh {
-  const material = new ShaderMaterial({ vertexShader: MOON_VERTEX, fragmentShader: MOON_FRAGMENT, depthTest: false, depthWrite: false });
-  const moon = new Mesh(new SphereGeometry(MOON_RADIUS, 48, 32), material);
-  moon.name = "moon";
-  moon.position.copy(direction).multiplyScalar(MOON_DISTANCE);
-  moon.frustumCulled = false;
-  moon.renderOrder = MOON_RENDER_ORDER;
-  moon.onBeforeRender = (_renderer, _scene, camera) => {
-    moon.position.copy(camera.position).addScaledVector(direction, MOON_DISTANCE);
-    moon.updateMatrixWorld();
-  };
-  return moon;
 }
 
 /** Chi tiết sóng theo mật độ hạt của bậc động; ảnh tĩnh vẽ một lần nên giữ đầy đủ. */
@@ -209,7 +180,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
   ambientGlow.name = "ambient-glow";
   const atmosphere = createTienCanhAtmosphere({ seed: opts.seed });
   const lakeMist = markLayer(createLakeMist(time));
-  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), lakeMist, createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
+  const owned: Object3D[] = [createSkyDome(moonUniform), createMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), lakeMist, createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
   scene.add(...owned, atmosphere.group);
   addLights(scene, direction);
 

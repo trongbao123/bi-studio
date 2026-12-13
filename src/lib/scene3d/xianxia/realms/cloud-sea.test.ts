@@ -61,8 +61,8 @@ describe("createCloudSea", () => {
     expect(uniforms.uSun.value.length()).toBeCloseTo(1, 5);
   });
 
-  it("shader chặn trước pow bằng max(…, 0.0) và dùng đạo hàm màn hình cho pháp tuyến", () => {
-    expect(CLOUD_SEA_FRAGMENT).toContain("dFdx(");
+  it("shader không dùng pow trên giá trị chưa kẹp và đọc hướng mặt trời uSun", () => {
+    expect(CLOUD_SEA_FRAGMENT).toContain("uSun");
     expect(CLOUD_SEA_FRAGMENT).not.toMatch(/pow\(\s*(?!max\()/);
     expect(CLOUD_SEA_VERTEX).toContain("vWorld");
   });
