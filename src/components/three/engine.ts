@@ -2,9 +2,11 @@ import { WebGLRenderer, type Object3D } from "three";
 import { DRAGON_MODEL_URL, loadDragonModel } from "@/lib/scene3d/xianxia/dragon-model";
 import type { RealmChoice } from "@/lib/scene3d/xianxia/realm";
 import type { BackdropDebug } from "./debug-flags";
+import { dragonLoadTimeoutMs, loadDragonModelWithin } from "./dragon-load";
 import { watchPixelRatio } from "./dpr-watch";
 import { createHudReporter, type HudReporter } from "./engine-hud";
 import { createEnginePolicy, startupPlan, type EnginePolicy, type PolicyEffect } from "./engine-policy";
+import { releaseRenderer } from "./renderer-release";
 import { createXianxiaBackdrop, type XianxiaBackdrop } from "./scenes/xianxia";
 import type { SceneSize } from "./scenes/shared";
 import type { QualityProfile } from "./tier";
@@ -26,16 +28,6 @@ export interface Engine {
 const SCROLL_IDLE_MS = 180;
 const NO_OP_ENGINE: Engine = { setRealm() {}, dispose() {} };
 
-/** Nạp rồng GLB; lỗi thì để world dùng rồng thủ tục. */
-async function tryLoadDragonModel(): Promise<Object3D | undefined> {
-  try {
-    return await loadDragonModel(DRAGON_MODEL_URL);
-  } catch (error) {
-    console.error(`[ui3d] không nạp được rồng mô hình, dùng rồng thủ tục: ${error instanceof Error ? error.message : String(error)}`);
-    return undefined;
-  }
-}
-
 /** Một renderer duy nhất cho cả phiên; chuyển route chỉ đổi cõi trong world. */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
   const policy = createEnginePolicy({ initial: options.profile, debug: options.debug });
@@ -44,7 +36,11 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
     options.onPoster();
     return NO_OP_ENGINE;
   }
-  const dragonModel = await tryLoadDragonModel();
+  const dragonModel = await loadDragonModelWithin({
+    load: () => loadDragonModel(DRAGON_MODEL_URL),
+    timeoutMs: dragonLoadTimeoutMs(plan.profile.tier),
+    log: (message) => console.error(message),
+  });
   try {
     const renderer = new WebGLRenderer({ canvas: options.canvas, ...plan.renderer });
     return new BackdropEngine(renderer, policy, dragonModel, options);
@@ -114,7 +110,7 @@ class BackdropEngine implements Engine {
     this.options.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.hud?.dispose();
     this.backdrop.dispose();
-    this.renderer.dispose();
+    releaseRenderer(this.renderer);
   }
 
   private pixelRatioFor(dprCap: number): number {

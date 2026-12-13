@@ -3,10 +3,12 @@
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { usePathname } from "next/navigation";
 import { realmForPath } from "@/lib/scene3d/xianxia/realm";
+import { posterUrl } from "@/lib/scene3d/xianxia/poster";
 import { backdropView } from "./backdrop-state";
 import { parseBackdropDebug } from "./debug-flags";
+import { createDeviceTierMemo } from "./device-tier";
+import { launchEngine, type LaunchHandle } from "./engine-launch";
 import { pickProfile, readDeviceSignals, type Tier } from "./tier";
-import type { Engine } from "./engine";
 
 /** Nền dự phòng tối khi ảnh poster chưa tải xong; poster cõi nằm dưới canvas 3D. */
 const FALLBACK_COLOR = "#05060a";
@@ -43,22 +45,30 @@ function observeMotionPreference(listener: () => void) {
 const prefersReducedMotion = () => window.matchMedia(motionPreference).matches;
 const serverReducedMotion = () => true;
 
-/** Tier theo thiết bị, đo một lần cho cả phiên (đo cần tạo canvas thăm dò WebGL). */
-let measuredTier: Tier | null = null;
-function deviceTier(): Tier {
-  measuredTier ??= pickProfile(readDeviceSignals(process.env.NEXT_PUBLIC_AMBIENT === "off")).tier;
-  return measuredTier;
-}
-const observeNothing = () => () => {};
+const AMBIENT_OFF = process.env.NEXT_PUBLIC_AMBIENT === "off";
+
+/** Tier theo thiết bị, đo lại khi người dùng đổi giảm chuyển động (đo cần tạo canvas thăm dò WebGL). */
+const deviceTier = createDeviceTierMemo(() => pickProfile(readDeviceSignals(AMBIENT_OFF)).tier);
+const currentTier = (): Tier => deviceTier(prefersReducedMotion());
 const serverTier = (): Tier => "poster";
+
+const observeNothing = () => () => {};
+const serverPathname = () => "/";
+const clientPathname = () => window.location.pathname;
+
+/** Poster khi chunk nền chưa sẵn sàng: theo route đang mở (pathname chỉ biết ở client; server dùng trang chủ). */
+function FallbackPoster() {
+  const pathname = useSyncExternalStore(observeNothing, clientPathname, serverPathname);
+  return <Poster url={posterUrl(realmForPath(pathname).realm)} />;
+}
 
 function Backdrop() {
   const pathname = usePathname();
   const reduced = useSyncExternalStore(observeMotionPreference, prefersReducedMotion, serverReducedMotion);
-  const tier = useSyncExternalStore(observeNothing, deviceTier, serverTier);
+  const tier = useSyncExternalStore(observeMotionPreference, currentTier, serverTier);
   const [fellBack, setFellBack] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const engineRef = useRef<Engine | null>(null);
+  const engineRef = useRef<LaunchHandle | null>(null);
   const pathRef = useRef(pathname);
   const view = backdropView({ pathname, reducedMotion: reduced, fellBack, tier });
 
@@ -66,26 +76,21 @@ function Backdrop() {
     const canvas = canvasRef.current;
     // Poster (reduced motion, máy yếu, ...) thì dừng ở đây: chunk three không bao giờ được tải.
     if (!view.canvas || !canvas) return;
-    let cancelled = false;
-    const profile = pickProfile(readDeviceSignals(process.env.NEXT_PUBLIC_AMBIENT === "off"));
-    const debug = parseBackdropDebug(window.location.search);
-    void import("./engine")
-      .then(({ createEngine }) => createEngine({ canvas, profile, debug, onPoster: () => setFellBack(true) }))
-      .then((engine) => {
-        if (cancelled) {
-          engine.dispose();
-          return;
-        }
-        engineRef.current = engine;
-        engine.setRealm(realmForPath(pathRef.current));
-      })
-      .catch((error: unknown) => {
+    const launched = launchEngine({
+      canvas,
+      profile: pickProfile(readDeviceSignals(AMBIENT_OFF)),
+      debug: parseBackdropDebug(window.location.search),
+      importEngine: () => import("./engine"),
+      currentRealm: () => realmForPath(pathRef.current),
+      onPoster: () => setFellBack(true),
+      onFailure: (error) => {
         console.error("[ui3d] không khởi động được nền 3D", error);
-        if (!cancelled) setFellBack(true);
-      });
+        setFellBack(true);
+      },
+    });
+    engineRef.current = launched;
     return () => {
-      cancelled = true;
-      engineRef.current?.dispose();
+      launched.stop();
       engineRef.current = null;
     };
   }, [view.canvas]);
@@ -106,7 +111,7 @@ function Backdrop() {
 /** Nền 3D dùng chung (không prop). Mount một lần ở root layout. */
 export function AmbientBackground() {
   return (
-    <Suspense fallback={<Poster url={backdropView({ pathname: "/", reducedMotion: true, fellBack: false, tier: "poster" }).posterUrl} />}>
+    <Suspense fallback={<FallbackPoster />}>
       <Backdrop />
     </Suspense>
   );
