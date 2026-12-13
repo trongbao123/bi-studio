@@ -1,3 +1,5 @@
+import { glslVec3 } from "@/lib/scene3d/xianxia/shaders/sky-palette";
+
 const NOISE = /* glsl */ `
 float fogHash(vec2 cell) {
   return fract(sin(dot(cell, vec2(41.7, 289.3))) * 43758.5453);
@@ -57,8 +59,10 @@ void main() {
 }
 `;
 
-/** Tia sáng: tam giác mảnh, mờ về hai mép và về xa tâm trăng, lấp lánh chậm theo pha riêng. */
-export const MOON_RAYS_FRAGMENT = /* glsl */ `
+const MOON_RAYS_DEFAULT_TINT = "vec3(0.62, 0.74, 1.0)";
+
+function moonRaysFragment(tint: string): string {
+  return /* glsl */ `
 uniform float uTime;
 varying vec3 vRay;
 varying float vRadius;
@@ -67,8 +71,17 @@ void main() {
   float along = exp(-vRadius * 0.011);
   float shimmer = 0.7 + 0.3 * sin(uTime * 0.35 + vRay.z * 40.0);
   float level = across * across * along * vRay.y * shimmer * 0.7;
-  gl_FragColor = vec4(vec3(0.62, 0.74, 1.0) * level, level);
+  gl_FragColor = vec4(${tint} * level, level);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
+}
+
+/** Tia sáng: tam giác mảnh, mờ về hai mép và về xa tâm trăng, lấp lánh chậm theo pha riêng. */
+export const MOON_RAYS_FRAGMENT = moonRaysFragment(MOON_RAYS_DEFAULT_TINT);
+
+/** Tia sáng như `MOON_RAYS_FRAGMENT` nhưng tô màu `color` (không gian tuyến tính) thay vì xanh trăng. */
+export function moonRaysFragmentFor(color: readonly [number, number, number]): string {
+  return moonRaysFragment(glslVec3(color));
+}

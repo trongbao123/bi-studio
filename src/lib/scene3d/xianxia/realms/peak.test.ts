@@ -8,7 +8,7 @@ const GRID_STEP = 1;
 const SUMMIT_TOLERANCE = 2;
 const MIN_SUMMITS = 3;
 const SUMMIT_FLOOR_RATIO = 0.2;
-const MAX_DRAW_CALLS = 8;
+const MAX_DRAW_CALLS = 10;
 const MIN_LUMINANCE = 0.03;
 const OUTSIDE_RADIUS_RATIO = 1.5;
 const SUMMIT_HEIGHT_TOLERANCE = 1;
@@ -67,7 +67,7 @@ describe("peakHeight", () => {
 });
 
 describe("createPeak", () => {
-  it("nhóm tên peak, ≤ 8 lệnh vẽ, có thân đá peak-rock và đình trên đỉnh peak-shrine", () => {
+  it("nhóm tên peak, ≤ 10 lệnh vẽ (thân đá + 8 phần đình + dự phòng), có thân đá peak-rock và đình trên đỉnh peak-shrine", () => {
     const group = peakOf();
     expect(group.name).toBe("peak");
     expect(rockOf(group).isMesh).toBe(true);

@@ -4,8 +4,8 @@ import { markLayer } from "@/lib/scene3d/xianxia/realms/particles";
 import type { Rgb } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { CLOUD_SEA_FRAGMENT, CLOUD_SEA_VERTEX } from "@/lib/scene3d/xianxia/shaders/cloud-sea.glsl";
 
-/** Tuỳ chọn biển mây: tâm lớp thấp nhất ở `y`, cạnh vuông `size`, `layers` lớp cách nhau `layerGap`, màu thân (`bottom` → `top`), hướng mặt trời và uniform thời gian của cõi. */
-export type CloudSeaOptions = { seed: number; y: number; size: number; layers: number; layerGap: number; top: Rgb; bottom: Rgb; sunDirection: Vec3; time: IUniform<number> };
+/** Tuỳ chọn biển mây: tâm lớp thấp nhất ở `y`, cạnh vuông `size`, `layers` lớp cách nhau `layerGap`, màu thân (`bottom` → `top`), màu mép sáng `rim` và màu sương xa `haze` (mặc định xanh đêm), tần số nhiễu `scale` (mặc định 0,010 trên đơn vị thế giới), độ nổi khối `relief` (mặc định 6), hướng mặt trời và uniform thời gian của cõi. */
+export type CloudSeaOptions = { seed: number; y: number; size: number; layers: number; layerGap: number; top: Rgb; bottom: Rgb; rim?: Rgb; haze?: Rgb; scale?: number; relief?: number; sunDirection: Vec3; time: IUniform<number> };
 
 export type CloudSea = { readonly group: Group; setDensity(particleDensity: number): void };
 
@@ -13,10 +13,12 @@ const RENDER_ORDER_BASE = 1;
 const STRENGTH = { top: 0.92, step: 0.18, thinnest: 0.4 } as const;
 const BRIGHTNESS = { lowest: 0.7, highest: 1 } as const;
 const FADE_REACH = { near: 220, far: 1300 } as const;
+const DEFAULT_SCALE = 0.01;
+const DEFAULT_RELIEF = 6;
 const SEED_STRIDE = 13.7;
 const SEED_SCALE = 0.37;
-const RIM_COLOR: Rgb = [0.3, 0.42, 0.58];
-const HAZE_COLOR: Rgb = [0.03, 0.08, 0.2];
+const DEFAULT_RIM: Rgb = [0.3, 0.42, 0.58];
+const DEFAULT_HAZE: Rgb = [0.03, 0.08, 0.2];
 
 /** Số lớp biển mây còn hiện: `max(1, round(layers × particleDensity))`. */
 export function cloudLayersVisible(layers: number, particleDensity: number): number {
@@ -44,10 +46,12 @@ function layerMaterial(opts: CloudSeaOptions, index: number, sun: Vector2): Shad
       uBrightness: { value: layerBrightness(index, opts.layers) },
       uTop: { value: new Color(...opts.top) },
       uBottom: { value: new Color(...opts.bottom) },
-      uRim: { value: new Color(...RIM_COLOR) },
-      uHaze: { value: new Color(...HAZE_COLOR) },
+      uRim: { value: new Color(...(opts.rim ?? DEFAULT_RIM)) },
+      uHaze: { value: new Color(...(opts.haze ?? DEFAULT_HAZE)) },
       uSun: { value: sun },
       uFade: { value: new Vector2(FADE_REACH.near, FADE_REACH.far) },
+      uScale: { value: opts.scale ?? DEFAULT_SCALE },
+      uRelief: { value: opts.relief ?? DEFAULT_RELIEF },
     },
     transparent: true,
     depthWrite: false,

@@ -8,11 +8,13 @@ import {
   BIEN_MAY_PEAK,
   BIEN_MAY_PEAK_AT,
   BIEN_MAY_PHOENIX_PATH,
+  BIEN_MAY_RAY_STYLE,
   BIEN_MAY_SKY_PALETTE,
   BIEN_MAY_SUN_DIRECTION,
 } from "@/lib/scene3d/xianxia/realms/bien-may-layout";
 import { peakHeight } from "@/lib/scene3d/xianxia/realms/peak";
 import { describeRealmConformance } from "@/lib/scene3d/xianxia/realms/realm-conformance.test-util";
+import { glslVec3 } from "@/lib/scene3d/xianxia/shaders/sky-palette";
 import { DAWN_SKY_FRAGMENT } from "@/lib/scene3d/xianxia/shaders/dawn-sky.glsl";
 
 const SEED = 5;
@@ -110,7 +112,7 @@ describe("bình minh cam–hồng đào–vàng, không tím", () => {
     const realm = createBienMayRealm({ seed: SEED });
     const rays = realm.scene.getObjectByName("moon-rays") as Mesh;
     expect(rays).toBeDefined();
-    expect((rays.material as ShaderMaterial).fragmentShader).toContain("vec3(1.0000, 0.7200, 0.4000)");
+    expect((rays.material as ShaderMaterial).fragmentShader).toContain(glslVec3(BIEN_MAY_RAY_STYLE.color));
   });
 });
 

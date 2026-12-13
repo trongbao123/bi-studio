@@ -23,6 +23,8 @@ uniform vec3 uRim;
 uniform vec3 uHaze;
 uniform vec2 uSun;
 uniform vec2 uFade;
+uniform float uScale;
+uniform float uRelief;
 varying vec3 vWorld;
 
 float cloudHash(vec2 cell) {
@@ -51,13 +53,13 @@ float cloudFbm(vec2 point, int octaves) {
 }
 
 void main() {
-  vec2 point = vWorld.xz * 0.010 + vec2(uTime * 0.012, -uTime * 0.007);
+  vec2 point = vWorld.xz * uScale + vec2(uTime * 0.012, -uTime * 0.007);
   vec2 warp = vec2(cloudFbm(point * 0.6 + 3.1, 3), cloudFbm(point * 0.6 + 8.7, 3)) - 0.5;
   point += warp * 0.9;
   float height = cloudFbm(point, 5);
   float body = smoothstep(0.4, 0.72, height);
   float toward = cloudFbm(point + uSun * 0.08, 3);
-  float lit = clamp((height - toward) * 6.0 + 0.4, 0.0, 1.0);
+  float lit = clamp((height - toward) * uRelief + 0.4, 0.0, 1.0);
   float crest = smoothstep(0.52, 0.9, height);
   vec3 color = mix(uBottom, uTop, clamp(height * 1.35 - 0.15, 0.0, 1.0));
   color += uRim * lit * body * (0.3 + 0.7 * crest);

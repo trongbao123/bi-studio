@@ -48,11 +48,11 @@ export function rockTone(x: number, y: number, z: number): number {
   return GRAIN.base + GRAIN.spread * (0.75 * stripe + 0.25 * fine);
 }
 
-/** Thêm ánh viền (Fresnel) xanh trăng vào vật liệu đứng: sáng ở mép nhìn nghiêng, làm rõ khối đá trên nền trời tối. */
-export function withMoonRim(parameters: MeshStandardMaterialParameters): MeshStandardMaterial {
+/** Thêm ánh viền (Fresnel) vào vật liệu đứng: sáng ở mép nhìn nghiêng, làm rõ khối đá trên nền trời. Mặc định xanh trăng; `rimColor` đổi màu (vd ánh nắng sớm) mà vẫn dùng chung chương trình shader. */
+export function withMoonRim(parameters: MeshStandardMaterialParameters, rimColor: Color = RIM_COLOR): MeshStandardMaterial {
   const material = new MeshStandardMaterial(parameters);
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uRimColor = { value: RIM_COLOR };
+    shader.uniforms.uRimColor = { value: rimColor };
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform vec3 uRimColor;")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n  float rimFacing = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);\n  float rimSide = 1.0 - smoothstep(0.3, 0.75, inverseTransformDirection(normal, viewMatrix).y);\n  totalEmissiveRadiance += uRimColor * pow(1.0 - rimFacing, ${RIM_POWER.toFixed(1)}) * rimSide * ${RIM_STRENGTH.toFixed(2)};`);
