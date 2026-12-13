@@ -3,7 +3,7 @@ import { cameraDrift, cameraFlight, cloudOpacity, TRANSITION_SEC } from "@/lib/s
 import { createPostChain, type PostChainFactory } from "@/lib/scene3d/xianxia/post-fx";
 import { stillQuality, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/scene3d/xianxia/realm";
-import type { CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm } from "@/lib/scene3d/xianxia/realms/tien-canh";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
 import { cloudDrift, createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
@@ -37,6 +37,8 @@ export type XianxiaWorldOptions = {
   seed?: number;
   /** GLB rồng đã nạp; bỏ trống thì dùng rồng thủ tục. */
   dragonModel?: Object3D;
+  /** Bố cục đường bay nhân vật; bỏ trống = phim (điện ảnh). Nền trang truyền `web`. */
+  actorLayout?: ActorLayout;
   realmFactory?: RealmFactory;
   resolveRealm?: (id: RealmId) => RealmId;
   postChainFactory?: PostChainFactory;
@@ -278,8 +280,12 @@ class XianxiaWorldImpl implements XianxiaWorld {
     return done;
   }
 
+  private actorPathsOf(request: Request): ReturnType<Realm["actorPathsFor"]> {
+    return request.realm.actorPathsFor(request.choice.realm, this.opts.actorLayout ?? "film");
+  }
+
   private installFirst(request: Request): void {
-    const actors = createWorldActors({ paths: request.realm.actorPaths, dragonModel: this.opts.dragonModel, quality: this.appliedQuality });
+    const actors = createWorldActors({ paths: this.actorPathsOf(request), dragonModel: this.opts.dragonModel, quality: this.appliedQuality });
     actors.mountOn(request.realm.scene);
     this.mountOverlays(request.realm.scene);
     this.actors = actors;
@@ -299,7 +305,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     const durationSec = TRANSITION_SEC * (1 - cloudStart);
     const to = copyStation(cameraDrift(request.station, tSec + durationSec, request.choice.still, this.driftScratch), blankStation());
     this.cloud.setDrift(...cloudDrift(from, to));
-    if (previous || request.realm !== this.displayed!.realm) this.actors?.flyTo(request.realm.actorPaths, TRANSITION_SEC);
+    this.actors?.flyTo(this.actorPathsOf(request), TRANSITION_SEC);
     const toCommit = Math.max(0, FLIGHT_COMMIT_PROGRESS - cloudStart) / (1 - cloudStart);
     this.flight = { request, startSec: tSec, durationSec, cloudStart, commitSec: tSec + durationSec * toCommit, endSec: tSec + durationSec, from, to, committed: false };
   }

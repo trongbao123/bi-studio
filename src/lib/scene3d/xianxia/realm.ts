@@ -33,7 +33,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
   { prefix: "/trends", realm: "tran-phap" },
 ];
 
-const FALLBACK_CHOICE: RealmChoice = { realm: "tran-phap", still: false };
+const FALLBACK_REALM: RealmId = "tran-phap";
 
 /** Pha 1 mới dựng xong cõi Tiên cảnh. */
 export const IMPLEMENTED_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh"]);
@@ -60,7 +60,7 @@ export function realmForPath(pathname: string): RealmChoice {
     const isLongerMatch = !bestRule || rule.prefix.length > bestRule.prefix.length;
     if (isLongerMatch && matchesPrefix(path, rule.prefix)) bestRule = rule;
   }
-  if (!bestRule) return FALLBACK_CHOICE;
+  if (!bestRule) return { realm: FALLBACK_REALM, still: false };
   const isSubpath = path !== bestRule.prefix;
   return { realm: bestRule.realm, still: Boolean(bestRule.stillOnSubpath) && isSubpath };
 }

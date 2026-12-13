@@ -29,7 +29,7 @@ import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 import { createLakeMist, createMoonRays, setLakeMistDensity } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
 import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
-import type { CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createIsland, createMountainRing, ISLAND_TOP_Y, lakeLamps, villageLights } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
   FOG_SETTINGS,
@@ -41,6 +41,8 @@ import {
   TIEN_CANH_DRAGON_PATH,
   TIEN_CANH_PHOENIX_PATH,
   TIEN_CANH_STATIONS,
+  TIEN_CANH_WEB_ACTOR_PATHS,
+  type ActorPathPair,
   WATER_LEVEL,
 } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { MOON_FRAGMENT, MOON_VERTEX, SKY_FRAGMENT, SKY_VERTEX } from "@/lib/scene3d/xianxia/shaders/sky.glsl";
@@ -150,9 +152,18 @@ function makeMountains(): Mesh[] {
   );
 }
 
+/** Đường bay theo trạm và bố cục; seed của cõi cộng vào seed đường để pha dọc khác nhau giữa các cõi. */
+function actorPathsOf(requested: RealmId, layout: ActorLayout, seed: number): ActorPathPair {
+  const base = layout === "web" ? TIEN_CANH_WEB_ACTOR_PATHS[requested] : { dragon: TIEN_CANH_DRAGON_PATH, phoenix: TIEN_CANH_PHOENIX_PATH };
+  return {
+    dragon: { ...base.dragon, seed: base.dragon.seed + seed } satisfies FlightPath,
+    phoenix: { ...base.phoenix, seed: base.phoenix.seed + seed } satisfies FlightPath,
+  };
+}
+
 /**
  * Cõi Tiên cảnh phần 1: trời tím chàm có sao, trăng tròn lớn, hồ phản chiếu, đảo đá nâng tháp chùa 9 tầng đèn vàng,
- * núi xa và đèn dân cư. Nhân vật (rồng, phượng) không nằm trong cảnh: người dùng đặt chúng theo `actorPaths`.
+ * núi xa và đèn dân cư. Nhân vật (rồng, phượng) không nằm trong cảnh: người dùng đặt chúng theo `actorPathsFor`.
  *
  * @param opts.seed Hạt giống cho đá, núi, đèn; cùng seed cho cùng cảnh.
  */
@@ -191,7 +202,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
     id: "tien-canh",
     scene,
     stationFor: (requested: RealmId) => cloneStation(TIEN_CANH_STATIONS[requested]),
-    actorPaths: { dragon: { ...TIEN_CANH_DRAGON_PATH, seed: TIEN_CANH_DRAGON_PATH.seed + opts.seed } satisfies FlightPath, phoenix: { ...TIEN_CANH_PHOENIX_PATH, seed: TIEN_CANH_PHOENIX_PATH.seed + opts.seed } satisfies FlightPath },
+    actorPathsFor: (requested: RealmId, layout: ActorLayout) => actorPathsOf(requested, layout, opts.seed),
     update(tSec) {
       time.value = tSec;
       atmosphere.update(tSec);

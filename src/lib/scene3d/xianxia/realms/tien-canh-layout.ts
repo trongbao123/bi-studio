@@ -24,6 +24,32 @@ export const TIEN_CANH_STATIONS: Readonly<Record<RealmId, CameraStation>> = {
 export const TIEN_CANH_DRAGON_PATH: FlightPath = { center: [6, 17, -18], radius: [32, 8, 11], speed: 6, seed: 7 };
 export const TIEN_CANH_PHOENIX_PATH: FlightPath = { center: [-10, 28, -24], radius: [18, 4, 8], speed: -7.5, seed: 11 };
 
+/** Đường bay của rồng và phượng cho một trạm. */
+export type ActorPathPair = { dragon: FlightPath; phoenix: FlightPath };
+
+const WEB_DRAGON_RADIUS: Vec3 = [45, 1.5, 4];
+const WEB_PHOENIX_RADIUS: Vec3 = [24, 1.5, 3];
+
+function webPaths(dragonCenter: Vec3, phoenixCenter: Vec3): ActorPathPair {
+  return {
+    dragon: { center: dragonCenter, radius: WEB_DRAGON_RADIUS, speed: TIEN_CANH_DRAGON_PATH.speed, seed: TIEN_CANH_DRAGON_PATH.seed },
+    phoenix: { center: phoenixCenter, radius: WEB_PHOENIX_RADIUS, speed: TIEN_CANH_PHOENIX_PATH.speed, seed: TIEN_CANH_PHOENIX_PATH.seed },
+  };
+}
+
+/**
+ * Đường bay cho nền trang web, mỗi trạm một cặp: lướt ngang dải trống phía trên cột nội dung (dưới thanh trên, trên các thẻ)
+ * ở 1920×1080, nên rồng và phượng không bay sau thẻ. Số liệu dò theo camera của từng trạm; test chiếu lên màn hình để giữ.
+ */
+export const TIEN_CANH_WEB_ACTOR_PATHS: Readonly<Record<RealmId, ActorPathPair>> = {
+  "tien-canh": webPaths([-14, 70, -105], [3, 36, -32]),
+  "day-bien": webPaths([-35, 66, -116], [-9, 28, -34]),
+  "thu-cac": webPaths([-30, 52, -84], [-30, 50, -83]),
+  "bien-may": webPaths([3, 80, -117], [-3, 63, -78]),
+  "tran-phap": webPaths([-1, 62, -29], [-1, 47, -15]),
+  "dung-nham": webPaths([-13, 56, -79], [-47, 40, -15]),
+};
+
 /** Chỗ mọc một cây đào trên đảo chính: (x, z) so với tâm đảo, chiều cao thân và bán kính tán. */
 export type BlossomSpot = { x: number; z: number; height: number; crown: number };
 

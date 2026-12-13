@@ -60,6 +60,7 @@ export function createXianxiaBackdrop(opts: XianxiaBackdropOptions): XianxiaBack
         size,
         quality: opts.quality,
         dragonModel: opts.dragonModel,
+        actorLayout: "web",
         onError: (error) => log(`[ui3d] ${describeError(error)}`),
       });
     },

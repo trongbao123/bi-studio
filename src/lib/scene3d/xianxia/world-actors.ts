@@ -6,7 +6,7 @@ import { createPhoenix } from "@/lib/scene3d/xianxia/phoenix";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 
-type ActorPaths = Realm["actorPaths"];
+type ActorPaths = ReturnType<Realm["actorPathsFor"]>;
 
 export type WorldActors = {
   /** Chuyển rồng và phượng sang `scene` (rời cảnh cũ). */
