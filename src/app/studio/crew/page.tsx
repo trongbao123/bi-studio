@@ -5,7 +5,6 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 import { describeJobChain, loadJobOverrides } from "@/lib/ai/job-routing";
-import { readWorkforceOverrides } from "@/lib/crew/overrides";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
 import { recentCrewActivity } from "@/lib/crew/queries";
 import { isCrewRoleId, ROSTER } from "@/lib/crew/roster";

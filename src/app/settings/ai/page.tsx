@@ -1,9 +1,9 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AiRoutingEditor } from "@/components/ai-routing-editor";
-import { availableProviders, loadImageRouting } from "@/lib/ai";
+import { loadImageRouting } from "@/lib/ai";
 import { secretStatus } from "@/lib/secrets";
-import { loadCliStatus, withCliStatus } from "@/lib/ai/cli-status";
+import { loadCliStatus } from "@/lib/ai/cli-status";
 import { FacebookConnect } from "@/components/facebook-connect";
 import { listFacebookPages } from "@/lib/facebook";
 import { PushSettings } from "@/components/push-settings";
@@ -31,7 +31,6 @@ async function Editor() {
   return (
     <AiRoutingEditor
       initialImages={images}
-      available={withCliStatus(availableProviders(), cli)}
       secrets={secrets}
       cli={cli}
       push={<PushSettings publicKey={process.env.VAPID_PUBLIC_KEY ?? null} subscribedCount={pushCount} />}

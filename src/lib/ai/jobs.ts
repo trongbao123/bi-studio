@@ -76,10 +76,12 @@ export type AiJobId = keyof typeof AI_JOBS;
 
 export const AI_JOB_IDS = Object.keys(AI_JOBS) as AiJobId[];
 
+/** Type guard cho id đến từ biên không tin cậy (form, URL, JSON đã lưu); chỉ nhận khoá của `AI_JOBS`. */
 export function isAiJobId(value: unknown): value is AiJobId {
   return typeof value === "string" && Object.hasOwn(AI_JOBS, value);
 }
 
+/** Định nghĩa một việc theo id đã hợp lệ. */
 export function jobById(id: AiJobId): AiJobDef {
   return AI_JOBS[id];
 }

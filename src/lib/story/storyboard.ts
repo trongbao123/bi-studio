@@ -103,6 +103,7 @@ export async function directorRequest(script: string, dossier: string, topic?: s
   };
 }
 
+/** Đạo diễn AI (job film-director) chia kịch bản lịch sử thành các cảnh có loại, camera và sfx. */
 export async function generateStoryboard(ai: RoutedTextProvider, request: PromptPair): Promise<DirectedScene[]> {
   const { scenes } = await ai.generateJson({
     ...request,
@@ -114,6 +115,7 @@ export async function generateStoryboard(ai: RoutedTextProvider, request: Prompt
   return scenes.sort((a, b) => a.from - b.from);
 }
 
+/** Dựng yêu cầu đạo diễn từ kịch bản, hồ sơ tư liệu và đề tài rồi gọi `generateStoryboard`. */
 export async function directScript(ai: RoutedTextProvider, script: string, dossier: string, topic?: string) {
   return generateStoryboard(ai, await directorRequest(script, dossier, topic));
 }

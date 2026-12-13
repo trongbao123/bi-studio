@@ -24,12 +24,10 @@ import { ActionForm } from "@/components/action-form";
 import { Select } from "@/components/ui/select";
 import { BrandIcon, type BrandId } from "@/components/brand-icons";
 import {
-  DEFAULT_MODEL,
   IMAGE_PROVIDERS,
   isCli,
   PROVIDERS,
   type ImageRoute,
-  type ProviderId,
 } from "@/lib/ai/routing";
 import {
   SECRET_KEYS,
@@ -197,7 +195,6 @@ function SaveBar({ dirty, saving, result, onSave }: SaveBarProps) {
 
 export function AiRoutingEditor({
   initialImages,
-  available,
   secrets,
   cli,
   push,
@@ -206,7 +203,6 @@ export function AiRoutingEditor({
   push: ReactNode;
   facebook: ReactNode;
   initialImages: ImageRoute[];
-  available: ProviderId[];
   secrets: SecretStatus[];
   cli: CliStatus;
 }) {
