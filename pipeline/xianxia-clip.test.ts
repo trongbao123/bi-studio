@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
+import { bundleBrowserEntry } from "./three-browser";
+
+const BUNDLE_TIMEOUT_MS = 60_000;
+const MIN_BUNDLE_BYTES = 100_000;
+
+describe("parse lệnh xianxiashot", () => {
+  it("mặc định 1920x1080, supersample 1", () => {
+    expect(parseXianxiaShotArg("xianxiashot:stage:6")).toEqual({ scene: "stage", atSec: 6, width: 1920, height: 1080, supersample: 1 });
+  });
+
+  it("nhận 4K và cõi có sẵn", () => {
+    expect(parseXianxiaShotArg("xianxiashot:tien-canh:3:3840x2160")).toEqual({ scene: "tien-canh", atSec: 3, width: 3840, height: 2160, supersample: 1 });
+  });
+
+  it("giây là số thực", () => {
+    expect(parseXianxiaShotArg("xianxiashot:stage:2.5").atSec).toBe(2.5);
+  });
+
+  it.each(["xianxiashot:la:6", "xianxiashot:stage:-1", "xianxiashot:stage:601", "xianxiashot:stage:abc", "xianxiashot:stage:6:1921x1080", "xianxiashot:stage:6:100x100", "xianxiashot:stage:6:8000x1080", "xianxiashot:stage", "xianxiashot:stage:6:1920x1080:9", "xianxiashot:stage:0x10", "xianxiashot:stage:1e2"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>:<giây>\[:<W>x<H>\]/);
+  });
+});
+
+describe("gói trình duyệt xianxia", () => {
+  it("entry đóng gói được bằng esbuild (chặn hồi quy alias jsm)", async () => {
+    const bundle = await bundleBrowserEntry("src/lib/scene3d/xianxia/entry.ts");
+    expect(bundle.length).toBeGreaterThan(MIN_BUNDLE_BYTES);
+    expect(bundle).toContain("initXianxia");
+  }, BUNDLE_TIMEOUT_MS);
+});
+
+describe("nguồn rồng và console trang", () => {
+  it("rồng mô hình: log ngắn; rồng thủ tục: nêu rõ dự phòng kèm lý do", () => {
+    expect(describeDragonSource({ kind: "model" })).toMatch(/mô hình/);
+    const fallback = describeDragonSource({ kind: "procedural", reason: "404 Not Found" });
+    expect(fallback).toMatch(/dự phòng/);
+    expect(fallback).toContain("404 Not Found");
+  });
+
+  it("chỉ chuyển tiếp console error/warn của trang", () => {
+    expect(formatPageConsole("error", "boom")).toBe("[trang:error] boom");
+    expect(formatPageConsole("warning", "hmm")).toBe("[trang:warn] hmm");
+    expect(formatPageConsole("log", "noise")).toBeNull();
+  });
+});
+
+describe("route phục vụ trang chụp", () => {
+  const deps = { script: "S", html: "H", readAsset: async (name: string) => Buffer.from(name) };
+
+  it("trả GLB từ đĩa, bundle và html theo đường dẫn", async () => {
+    expect((await routeResponse("/models/dragon-khyoocumber.glb", deps)).status).toBe(200);
+    expect((await routeResponse("/bundle.js", deps)).body).toBe("S");
+    expect((await routeResponse("/index.html", deps)).body).toBe("H");
+  });
+
+  it("đọc GLB lỗi thì trả 404 thay vì treo", async () => {
+    const failing = { ...deps, readAsset: async () => Promise.reject(new Error("ENOENT")) };
+    expect((await routeResponse("/models/dragon-khyoocumber.glb", failing)).status).toBe(404);
+  });
+});
+
+describe("shotFileName", () => {
+  it("không trạm: <cảnh>-t<giây>.jpg", () => {
+    expect(shotFileName({ scene: "tien-canh", atSec: 6 })).toBe("tien-canh-t6.jpg");
+  });
+
+  it("có trạm: tên gồm trạm để các góc không đè nhau", () => {
+    expect(shotFileName({ scene: "tien-canh", atSec: 6, station: "day-bien" })).toBe("tien-canh@day-bien-t6.jpg");
+  });
+});
+
+const CLIP_SYNTAX = /xianxiaclip:<realm>:<giây>\[:<W>x<H>\]/;
+
+describe("parse lệnh xianxiaclip", () => {
+  it("mặc định 25 fps, 1920x1080, supersample 1,5", () => {
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh:5")).toEqual({ realm: "tien-canh", seconds: 5, fps: 25, width: 1920, height: 1080, supersample: 1.5 });
+  });
+
+  it("nhận 4K", () => {
+    const config = parseXianxiaClipArg("xianxiaclip:tien-canh:5:3840x2160");
+    expect([config.width, config.height]).toEqual([3840, 2160]);
+  });
+
+  it.each(["xianxiaclip:tien-canh:0", "xianxiaclip:tien-canh:61", "xianxiaclip:tien-canh:2.5", "xianxiaclip:tien-canh:0x10", "xianxiaclip:tien-canh:1e2", "xianxiaclip:day-bien:5", "xianxiaclip:la:5", "xianxiaclip:tien-canh:5:1921x1080", "xianxiaclip:tien-canh"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaClipArg(arg)).toThrow(CLIP_SYNTAX);
+  });
+
+  it("số khung = giây x fps", () => {
+    expect(clipFrameCount(parseXianxiaClipArg("xianxiaclip:tien-canh:5"))).toBe(125);
+  });
+
+  it("hạn mỗi khung 30 giây", () => {
+    expect(XIANXIA_FRAME_TIMEOUT_MS).toBe(30_000);
+  });
+});
+
+describe("posterWebpArgs", () => {
+  it("co về 1600x900, libwebp, chất lượng truyền vào", () => {
+    const args = posterWebpArgs("a.jpg", "b.webp", 78);
+    expect(args.join(" ")).toContain("scale=1600:900");
+    expect(args).toContain("libwebp");
+    expect(args.join(" ")).toContain("-quality 78");
+    expect(args[args.length - 1]).toBe("b.webp");
+  });
+});

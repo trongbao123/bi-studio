@@ -10,6 +10,7 @@
  * - `/brand-mark.png`, `/icon.png`, `/apple-icon.png`, `/manifest.webmanifest`: logo tĩnh — trang đăng nhập
  *   và icon tab/màn hình chính cần thấy khi chưa đăng nhập; không chứa dữ liệu.
  * - `/icon-512.png`, `/icon-maskable-512.png`: icon 512 trong manifest PWA (cài lên màn hình chính).
+ * - `/models/dragon-khyoocumber.glb`, `/realms/tien-canh.webp`: mô hình rồng và poster của nền 3D — trang đăng nhập cũng dựng nền, ảnh/GLB bị chuyển sang /login thì nền hỏng; chỉ là asset tĩnh.
  * - `/sw.js`: service worker Web Push — trình duyệt tải/cập nhật nó, nếu bị chuyển sang /login thì không cập nhật được; chỉ chứa mã xử lý push.
  *
  * Máy ngoài gọi thì KHÔNG có cookie phiên, nên thiếu ở đây là proxy trả 401 trước khi vào route — tính năng chết câm.
@@ -28,4 +29,6 @@ export const PUBLIC_PATHS = new Set([
   "/icon-512.png",
   "/icon-maskable-512.png",
   "/sw.js",
+  "/models/dragon-khyoocumber.glb",
+  "/realms/tien-canh.webp",
 ]);

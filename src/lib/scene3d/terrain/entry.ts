@@ -2,6 +2,7 @@
 // dựng cảnh một lần, rồi `window.renderFrame(i)` vẽ đúng khung i và đẩy JPEG (base64) ra `window.__pushFrame`.
 import * as THREE from "three";
 import { buildTerrainScene, DEFAULT_GRID, type TerrainScene } from "./build-scene";
+import type { FrameTiming } from "@/lib/scene3d/frame-contract";
 import type { TerrainConfig } from "./config";
 import { createHeightField, decodeTileHeights, expandBox, TERRAIN_ZOOM, tileKey, tilesCovering, TILE_SIZE } from "./heights";
 
@@ -18,14 +19,11 @@ export type TerrainInitOptions = {
   grid?: number;
 };
 
-/** Thời gian mỗi pha trong trang (ms) của một khung. */
-export type FrameTiming = { render: number; encode: number };
+export type { FrameTiming };
 
 declare global {
   interface Window {
     initTerrain(options: TerrainInitOptions): Promise<{ totalFrames: number; renderer: string }>;
-    renderFrame(index: number): Promise<FrameTiming>;
-    __pushFrame(base64Jpeg: string): Promise<void>;
   }
 }
 

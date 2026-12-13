@@ -1,0 +1,84 @@
+import { Box3, Vector3, type Mesh, type MeshStandardMaterial } from "three";
+import { describe, expect, it } from "vitest";
+import { bellCenters, HORN_LENGTH, hornBases } from "@/lib/scene3d/xianxia/realms/pagoda-details";
+import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
+
+const TIERS = 9;
+const MIN_STAIR_STEPS = 6;
+const PLINTH_STEPS = 3;
+
+const HORN_PROBE_RADIUS = 0.45;
+const BELL_PROBE_RADIUS = 0.32;
+const MIN_VERTICES_PER_PART = 8;
+
+const pagoda = createPagoda();
+
+function vertexPositions(target: Mesh): Vector3[] {
+  const positions = target.geometry.getAttribute("position");
+  return Array.from({ length: positions.count }, (_, index) => new Vector3().fromBufferAttribute(positions, index));
+}
+
+function verticesNear(vertices: readonly Vector3[], center: readonly number[], radius: number): number {
+  const point = new Vector3(...center);
+  return vertices.filter((vertex) => vertex.distanceTo(point) <= radius).length;
+}
+const mesh = (name: string): Mesh => {
+  const found = pagoda.getObjectByName(name) as Mesh | undefined;
+  if (!found) throw new Error(`Thiếu ${name}`);
+  return found;
+};
+const standard = (name: string): MeshStandardMaterial => mesh(name).material as MeshStandardMaterial;
+
+describe("tháp chùa chi tiết (8v)", () => {
+  it("mái ngói có hoạ tiết ngói (map + bump) và độ bóng khác tường", () => {
+    const roof = standard("roofs");
+    expect(roof.map).not.toBeNull();
+    expect(roof.bumpMap).not.toBeNull();
+    expect(roof.roughness).toBeLessThan(standard("walls").roughness);
+    expect(mesh("roofs").geometry.getAttribute("uv")).toBeDefined();
+  });
+
+  it("cột son đỏ ở mỗi tầng: màu đỏ, đủ cột", () => {
+    const pillars = mesh("pillars");
+    const color = standard("pillars").color;
+    expect(color.r).toBeGreaterThan(color.g * 2);
+    expect(pillars.geometry.getAttribute("position").count).toBeGreaterThanOrEqual(TIERS * 8 * 16);
+  });
+
+  it("lan can quanh mỗi tầng và nằm trong khối tháp", () => {
+    const rail = new Box3().setFromObject(mesh("railings"));
+    const whole = new Box3().setFromObject(pagoda);
+    expect(rail.min.y).toBeGreaterThan(whole.min.y);
+    expect(rail.max.y).toBeLessThan(whole.max.y);
+    expect(rail.getSize(new Vector3()).x).toBeLessThanOrEqual(whole.getSize(new Vector3()).x);
+  });
+
+  it("đầu đao vàng kim đúng 4 góc × 9 tầng, bóng kim loại, và mesh có đỉnh quanh từng gốc đầu đao", () => {
+    expect(standard("eave-horns").metalness).toBeGreaterThanOrEqual(0.7);
+    const bases = hornBases();
+    expect(bases).toHaveLength(TIERS * 4);
+    expect(new Set(bases.map(([x, , z]) => `${Math.sign(x)},${Math.sign(z)}`)).size).toBe(4);
+    const vertices = vertexPositions(mesh("eave-horns"));
+    for (const base of bases) expect(verticesNear(vertices, base, HORN_PROBE_RADIUS), `đầu đao ${base}`).toBeGreaterThanOrEqual(MIN_VERTICES_PER_PART);
+  });
+
+  it("đúng 36 chuông, mỗi chuông có đỉnh mesh vàng bao quanh tâm trong bán kính quả chuông", () => {
+    const bells = bellCenters();
+    expect(bells).toHaveLength(TIERS * 4);
+    const vertices = vertexPositions(mesh("eave-horns"));
+    const bases = hornBases();
+    bells.forEach((bell, index) => {
+      const base = new Vector3(...bases[index]);
+      const position = new Vector3(...bell);
+      expect(position.distanceTo(base)).toBeLessThan(HORN_LENGTH);
+      expect(position.y).toBeGreaterThan(base.y);
+      expect(verticesNear(vertices, bell, BELL_PROBE_RADIUS), `chuông ${bell}`).toBeGreaterThanOrEqual(MIN_VERTICES_PER_PART);
+    });
+  });
+
+  it("đế đá có bậc thềm và đá lát khác vật liệu tường/mái", () => {
+    expect(mesh("plinth").geometry.getAttribute("position").count).toBeGreaterThanOrEqual((PLINTH_STEPS + MIN_STAIR_STEPS) * 24);
+    const roughness = new Set([standard("plinth").roughness, standard("walls").roughness, standard("roofs").roughness, standard("eave-horns").roughness]);
+    expect(roughness.size).toBeGreaterThanOrEqual(4);
+  });
+});
