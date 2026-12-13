@@ -44,7 +44,6 @@ vi.mock("@/db", () => {
 vi.mock("@/db/transaction", () => ({ withReservedTransaction: mocks.withReservedTransaction }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: mocks.loadSecrets }));
 vi.mock("@/lib/ai", () => ({ textProvider: () => ({ generateJson: mocks.generate, lastModel: "test" }) }));
-vi.mock("@/lib/crew/overrides", () => ({ crewRoutes: () => [{ provider: "codex-cli", model: "test" }], loadCrewOverrides: vi.fn() }));
 vi.mock("./crew", () => ({ runUrl: () => undefined, CrewRecorder: class { start() { return Promise.resolve({ done: mocks.done, skip: mocks.skip, fail: mocks.fail }); } } }));
 import { getLifeReference } from "@/lib/story/life-reference";
 import { collectLifeReferences } from "./life-reference";
@@ -144,6 +143,7 @@ describe("lifereference", () => {
     mocks.rows.set(derivedKey, { lesson: "trước" });
     await expect(collectLifeReferences("lifereference:1")).rejects.toThrow(/1 video hợp lệ.*10/);
     expect(mocks.generate).toHaveBeenCalledTimes(2);
+    expect(mocks.generate.mock.calls.map(([request]) => request.job)).toEqual(["reference-analyst", "reference-analyst"]);
     expect(mocks.rows.get(derivedKey)).toEqual({ lesson: "trước" });
     expect(mocks.rows.has(rawKey)).toBe(false);
   });
