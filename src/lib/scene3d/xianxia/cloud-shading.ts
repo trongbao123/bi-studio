@@ -1,7 +1,7 @@
 export type Rgb = readonly [number, number, number];
 
-/** Độ phủ mây: ngưỡng mật độ lúc thưa/lúc kín (nằm giữa dải mật độ fbm 0,3–0,72 để đỉnh phủ vẫn có chỗ dày chỗ mỏng), độ mềm mép, độ đục tối thiểu ở đỉnh phủ. */
-export const COVERAGE = { thresholdSparse: 0.98, thresholdFull: 0.42, softness: 0.18, curve: 0.85, fillFrom: 0.7, peakFloor: 0.9 } as const;
+/** Độ phủ mây: ngưỡng mật độ lúc thưa/lúc kín (nằm giữa dải mật độ fbm 0,3–0,72 để đỉnh phủ vẫn có chỗ dày chỗ mỏng), độ mềm mép, độ đục tối thiểu khi gần đỉnh, và đoạn `sealFrom..sealTo` mà độ đục tối thiểu nâng dần lên 1 để khung đổi cõi (opacity >= `sealTo`) kín hẳn. */
+export const COVERAGE = { thresholdSparse: 0.98, thresholdFull: 0.42, softness: 0.18, curve: 0.85, fillFrom: 0.7, peakFloor: 0.9, sealFrom: 0.85, sealTo: 0.98 } as const;
 
 /** Ba lớp noise (xa, giữa, gần): tỉ lệ, hệ số trôi theo `uFlow`, độ lệch, trọng số vào mật độ. */
 export const LAYERS = {
@@ -36,14 +36,15 @@ export type CloudSample = { far: number; mid: number; near: number; litMid: numb
 
 /**
  * Độ đục của mây tại điểm có mật độ `density` (0..1) khi lớp phủ ở mức `opacity`: mây thưa thì chỗ mỏng trong suốt, chỗ dày đục;
- * ngưỡng dịch dần vào giữa dải mật độ thật nên ở đỉnh phủ vẫn có chỗ dày/mỏng, chỗ mỏng không dưới `peakFloor` để che kín chỗ đổi cõi.
+ * ngưỡng dịch dần vào giữa dải mật độ thật nên ở đỉnh phủ vẫn có chỗ dày/mỏng, chỗ mỏng không dưới `peakFloor`, rồi nâng lên 1 khi opacity tới `sealTo` để che kín chỗ đổi cõi (độ sáng tối vẫn do `shadeCloud` tô, không do alpha).
  * Công thức khớp `cloudAlpha` trong shader.
  */
 export function cloudAlpha(opacity: number, density: number): number {
   const threshold = COVERAGE.thresholdSparse + (COVERAGE.thresholdFull - COVERAGE.thresholdSparse) * opacity ** COVERAGE.curve;
   const shape = smoothstep(threshold, threshold + COVERAGE.softness, density);
-  const fill = smoothstep(COVERAGE.fillFrom, 1, opacity);
-  const filled = COVERAGE.peakFloor + (1 - COVERAGE.peakFloor) * shape;
+  const fill = smoothstep(COVERAGE.fillFrom, COVERAGE.sealTo, opacity);
+  const floor = COVERAGE.peakFloor + (1 - COVERAGE.peakFloor) * smoothstep(COVERAGE.sealFrom, COVERAGE.sealTo, opacity);
+  const filled = floor + (1 - floor) * shape;
   return shape + (filled - shape) * fill;
 }
 
@@ -78,8 +79,9 @@ const vec2 LIGHT_STEP = vec2(${LIGHT_STEP.map(f).join(", ")});
 float cloudAlpha(float opacity, float density) {
   float threshold = mix(${f(COVERAGE.thresholdSparse)}, ${f(COVERAGE.thresholdFull)}, pow(opacity, ${f(COVERAGE.curve)}));
   float shape = smoothstep(threshold, threshold + ${f(COVERAGE.softness)}, density);
-  float fill = smoothstep(${f(COVERAGE.fillFrom)}, 1.0, opacity);
-  float filled = ${f(COVERAGE.peakFloor)} + ${f(1 - COVERAGE.peakFloor)} * shape;
+  float fill = smoothstep(${f(COVERAGE.fillFrom)}, ${f(COVERAGE.sealTo)}, opacity);
+  float floorAlpha = ${f(COVERAGE.peakFloor)} + ${f(1 - COVERAGE.peakFloor)} * smoothstep(${f(COVERAGE.sealFrom)}, ${f(COVERAGE.sealTo)}, opacity);
+  float filled = floorAlpha + (1.0 - floorAlpha) * shape;
   return mix(shape, filled, fill);
 }
 
