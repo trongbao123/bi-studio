@@ -158,6 +158,11 @@ describe("crossRealmFlight: hai chặng, đổi chặng ở u = COMMIT_PROGRESS"
     }
   });
 
+  it.each(CROSS_PAIRS)("đổi chặng đúng ở u = 0,5: ngay dưới đó camera sát exitStation, đúng tại đó ở entryStation (trạm %s)", (_label, from, to) => {
+    expect(gap(crossRealmFlight(from, to, COMMIT_PROGRESS - 1e-9), exitStation(from))).toBeLessThan(1e-6);
+    expect(gap(crossRealmFlight(from, to, COMMIT_PROGRESS), entryStation(to))).toBeLessThan(1e-6);
+  });
+
   it.each(CROSS_PAIRS)("look chỉ đổi khi camera đã trong lõi mây: u trong [start; 0,5) gần exitStation, u trong [0,5; end] gần entryStation (trạm %s)", (_label, from, to) => {
     const exit = exitStation(from);
     const entry = entryStation(to);

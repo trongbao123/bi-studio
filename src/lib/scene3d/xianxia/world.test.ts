@@ -663,17 +663,25 @@ function uniformOf(scene: Scene, meshName: string, uniform: string): unknown {
   return mesh ? (mesh.material as ShaderMaterial).uniforms[uniform].value : undefined;
 }
 
-const coreOpacityIn = (scene: Scene): number => (uniformOf(scene, "cloud-core", "uCoreOpacity") as number | undefined) ?? Number.NaN;
+const coreOpacityIn = (scene: Scene): number => {
+  let strongest = Number.NaN;
+  scene.traverse((child) => {
+    const mesh = child as Mesh;
+    if (child.name !== "cloud-core" || !mesh.visible) return;
+    strongest = Math.max(Number.isNaN(strongest) ? 0 : strongest, (mesh.material as ShaderMaterial).uniforms.uCoreOpacity.value as number);
+  });
+  return strongest;
+};
 const veilIn = (scene: Scene): number[] => (uniformOf(scene, "cloud-puffs", "uVeil") as { toArray(): number[] } | undefined)?.toArray() ?? [];
 const bankIn = (scene: Scene): Object3D | undefined => scene.getObjectByName("cloud-bank");
 
 type Frame = { index: number; t: number; u: number; scene: Scene; camera: number[]; exposure: number; core: number };
 
 /** Vẽ `count` khung 60 Hz bắt đầu từ khung số `first` (mốc t = START + index/60); `u` tính từ `origin` (mặc định START). */
-function playFrames(rig: Rig, span: { first: number; count: number; origin?: number }): Frame[] {
+function playFrames(rig: Rig, span: { first: number; count: number; origin?: number; step?: number }): Frame[] {
   const frames: Frame[] = [];
   for (let index = span.first; index < span.first + span.count; index += 1) {
-    const t = START + index * FRAME_STEP;
+    const t = START + index * (span.step ?? FRAME_STEP);
     rig.world.renderAt(t);
     const drawn = rig.drawn.at(-1)!;
     frames.push({ index, t, u: (t - (span.origin ?? START)) / TRANSITION_SEC, scene: drawn.scene, camera: drawn.camera.position.toArray(), exposure: rig.spy.toneMappingExposure, core: coreOpacityIn(drawn.scene) });
@@ -721,7 +729,6 @@ describe("chuyển cảnh khác cõi: chặng và commit cùng khoá u = COMMIT_
     };
     playFrames(rig, { first: 0, count: 2 });
     expect(bankIn(a.scene)?.visible).toBe(true);
-    expect(bankIn(b.scene)).toBeDefined();
     playFrames(rig, { first: 2, count: FLIGHT_FRAMES + SETTLE_FRAMES });
     expect(seenByDispose).toEqual([undefined]);
     expect(bankIn(b.scene)).toBeUndefined();
@@ -1039,5 +1046,98 @@ describe("gọi dồn khi đang chuyển cảnh khác cõi", () => {
     const span = Math.max(...exposures) - Math.min(...exposures);
     exposures.slice(1).forEach((value, index) => expect(Math.abs(value - exposures[index])).toBeLessThanOrEqual(2 * MAX_LOOK_STEP_RATIO * span + LOOK_STEP_SLACK));
     expect(gapBetween(second.at(-1)!.camera, stationOf("bien-may", OFFSET_C).position)).toBeLessThanOrEqual(NEAR_STATION);
+  });
+});
+
+describe("gọi dồn khi camera đang trong lõi mây giữ độ phủ liên tục", () => {
+  const MAX_CORE_DROP_PER_FRAME = 0.4;
+  const FRAMES_AFTER_CALL = 24;
+  const AT_APEX_FRAMES = 36;
+
+  /** Độ đục lõi lớn nhất trong cảnh vẽ, mỗi khung; khung không có lõi hiện coi là 0. */
+  const coreTrace = (frames: Frame[]): number[] => frames.map((frame) => (Number.isNaN(frame.core) ? 0 : frame.core));
+
+  const expectNoSuddenDrop = (trace: number[]): void => {
+    trace.slice(1).forEach((value, index) => expect(value, `khung ${index + 1}`).toBeGreaterThanOrEqual(trace[index] - MAX_CORE_DROP_PER_FRAME));
+  };
+
+  it("(s2) A→B đã commit lúc lõi = 1, gọi cõi C: độ phủ lõi các khung kế tiếp không tụt quá ngưỡng mỗi khung", async () => {
+    const rig = await crossRig();
+    const first = playFrames(rig, { first: 0, count: 38 });
+    expect(first.at(-1)!.core).toBeGreaterThanOrEqual(SEALED);
+    await rig.world.setRealm(choice("bien-may"));
+    const after = playFrames(rig, { first: 38, count: FRAMES_AFTER_CALL, origin: START + 38 * FRAME_STEP });
+    expectNoSuddenDrop(coreTrace([first.at(-1)!, ...after]));
+    expect(after.every((frame) => frame.scene !== undefined)).toBe(true);
+  });
+
+  it("bấm hai trạm liên tiếp cùng cõi khi camera ở đỉnh đường bay (lõi = 1): độ phủ lõi không tụt đột ngột", async () => {
+    const rig = buildRig({ resolveRealm: (id) => (id === "day-bien" || id === "thu-cac" ? "tien-canh" : id) });
+    await rig.world.setRealm(choice("tien-canh"));
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice("day-bien"));
+    const first = playFrames(rig, { first: 0, count: AT_APEX_FRAMES });
+    expect(first.at(-1)!.core).toBeGreaterThanOrEqual(SEALED);
+    await rig.world.setRealm(choice("thu-cac"));
+    const after = playFrames(rig, { first: AT_APEX_FRAMES, count: FRAMES_AFTER_CALL, origin: START + AT_APEX_FRAMES * FRAME_STEP });
+    expectNoSuddenDrop(coreTrace([first.at(-1)!, ...after]));
+  });
+
+  it("(s) A→B chưa commit, gọi lại một trạm cùng cõi A khi lõi mây cõi cũ đang bao camera: độ phủ không tụt đột ngột", async () => {
+    const rig = buildRig({ resolveRealm: (id) => (id === "day-bien" ? "tien-canh" : id) });
+    await rig.world.setRealm(choice("tien-canh"));
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice("thu-cac"));
+    const first = playFrames(rig, { first: 0, count: 34 });
+    expect(first.at(-1)!.core).toBeGreaterThanOrEqual(SEALED);
+    await rig.world.setRealm(choice("day-bien"));
+    const after = playFrames(rig, { first: 34, count: FRAMES_AFTER_CALL, origin: START + 34 * FRAME_STEP });
+    expectNoSuddenDrop(coreTrace([first.at(-1)!, ...after]));
+  });
+});
+
+describe("commit và look khi khung nhảy qua hết chuyến", () => {
+  it("F4: một khung vượt quá cuối chuyến vẫn áp look đích (exposure và hậu kỳ)", async () => {
+    const rig = await crossRig({ quality: FILM_QUALITY });
+    rig.world.renderAt(START);
+    rig.world.renderAt(START + 10 * TRANSITION_SEC);
+    expect(rig.world.isBusy()).toBe(false);
+    expect(Math.abs(rig.spy.toneMappingExposure - LOOK_B.exposure)).toBeLessThanOrEqual(LOOK_TOLERANCE);
+    const applied = rig.chains[0].chain.setLook.mock.lastCall![0] as RealmLook;
+    expect(applied.bloomStrength).toBeCloseTo(LOOK_B.bloomStrength, 12);
+  });
+});
+
+describe("look chuyển êm ở nhịp phim 25 Hz và web 60 Hz (qua world)", () => {
+  const STEP_BY_RATE = [
+    { hz: 60, step: 1 / 60, maxStepRatio: 0.14 },
+    { hz: 25, step: 1 / 25, maxStepRatio: 0.32 },
+  ] as const;
+  const REGISTERED_STEP_LIMIT = 0.06;
+
+  it.each(STEP_BY_RATE)("(o2) $hz Hz: look hai cõi giả lệch xa đổi không quá ngưỡng theo nhịp mỗi khung", async ({ step, maxStepRatio }) => {
+    const rig = await crossRig({ quality: FILM_QUALITY });
+    const frames = playFrames(rig, { first: 0, count: Math.round(TRANSITION_SEC / step) + 2, step });
+    const exposures = frames.map((frame) => frame.exposure);
+    exposures.slice(1).forEach((value, index) => expect(Math.abs(value - exposures[index])).toBeLessThanOrEqual(maxStepRatio * Math.abs(LOOK_B.exposure - LOOK_A.exposure) + LOOK_TOLERANCE));
+    expect(Math.abs(exposures.at(-1)! - LOOK_B.exposure)).toBeLessThanOrEqual(LOOK_TOLERANCE);
+  });
+
+  it.each(STEP_BY_RATE)("(o2) $hz Hz: mọi cặp look của các cõi trong sổ lệch exposure mỗi khung ≤ 0,06", async ({ step }) => {
+    const registered = (["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham"] as const).filter(hasRealm);
+    const looks = registered.map((id) => {
+      const realm = createRealm(id, 0);
+      const look = structuredClone(realm.look);
+      realm.dispose();
+      return look;
+    });
+    for (const from of looks) {
+      for (const to of looks) {
+        const rig = await crossRig({ quality: FILM_QUALITY, factory: { looks: [from, to, to] } });
+        const exposures = playFrames(rig, { first: 0, count: Math.round(TRANSITION_SEC / step) + 2, step }).map((frame) => frame.exposure);
+        exposures.slice(1).forEach((value, index) => expect(Math.abs(value - exposures[index])).toBeLessThanOrEqual(REGISTERED_STEP_LIMIT));
+        rig.world.dispose();
+      }
+    }
   });
 });

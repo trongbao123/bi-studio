@@ -15,9 +15,11 @@ import {
   createCloudBank,
   createCloudBankTable,
   puffFade,
+  puffScreenSize,
+  PUFF_MAX_VIEW_RATIO,
   type CloudBank,
 } from "@/lib/scene3d/xianxia/cloud-bank";
-import { cloudCoverage } from "@/lib/scene3d/xianxia/cloud-coverage.test-util";
+import { cloudCoverage, screenAreaRatio } from "@/lib/scene3d/xianxia/cloud-coverage.test-util";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
 import { isShared, resetSharedAssetsForTest } from "@/lib/scene3d/xianxia/realms/shared-assets";
@@ -246,6 +248,42 @@ describe("cụm mây có khối dọc đường bay và lõi trôi theo camera",
     expect(shader).toMatch(/cameraPosition/);
     expect(shader).toMatch(/uTime/);
     expect(shader.match(/coreLayer\(direction/g)?.length ?? 0).toBeGreaterThanOrEqual(MIN_NOISE_LAYERS);
+  });
+});
+
+describe("fill-rate: không vẽ puff khi vô ích, thu nhỏ puff gần camera", () => {
+  const MAX_SCREEN_AREA = 8;
+  const SEEDS = [3, 5, 8, 11];
+
+  it("puff không được vẽ khi khối ở xa (độ đục hiện dần = 0) hoặc khi lõi đã che kín (≥ 0,99); vẫn vẽ ở khoảng giữa", () => {
+    const bank = createCloudBank({ seed: SEED });
+    bank.place(ORIGIN, FORWARD);
+    bank.setVisible(true);
+    bank.setCamera([0, 0, -3 * CLOUD_BANK_LENGTH]);
+    expect(puffsOf(bank).visible).toBe(false);
+    bank.setCamera([0, 0, -7]);
+    expect(puffsOf(bank).visible).toBe(true);
+    bank.setCamera([0, 0, -3]);
+    expect(puffsOf(bank).visible).toBe(true);
+    bank.setCamera(ORIGIN);
+    expect(puffsOf(bank).visible).toBe(false);
+    expect(coreOf(bank).visible).toBe(true);
+    bank.setVisible(false);
+    bank.setCamera([0, 0, -7]);
+    expect(puffsOf(bank).visible).toBe(false);
+  });
+
+  it("kích thước quad trên màn của một puff không quá PUFF_MAX_VIEW_RATIO lần khoảng cách tới camera", () => {
+    expect(puffScreenSize(10, 4)).toBeCloseTo(PUFF_MAX_VIEW_RATIO * 4, 9);
+    expect(puffScreenSize(1, 40)).toBe(1);
+    for (const distance of [0.5, 1, 2, 5, 20]) expect(puffScreenSize(8, distance)).toBeLessThanOrEqual(PUFF_MAX_VIEW_RATIO * distance + 1e-9);
+  });
+
+  it.each(SEEDS)("seed %i: tổng diện tích quad trên màn ≤ 8 lần màn hình trên suốt quãng bay vào (cách tâm 13,8 → 2,4)", (seed) => {
+    const table = createCloudBankTable(seed);
+    for (let distance = 13.8; distance >= 2.4; distance -= 0.2) {
+      expect(screenAreaRatio(table, bankAtOrigin, stationLookingAtCenter(distance)), `cách tâm ${distance.toFixed(1)}`).toBeLessThanOrEqual(MAX_SCREEN_AREA);
+    }
   });
 });
 
