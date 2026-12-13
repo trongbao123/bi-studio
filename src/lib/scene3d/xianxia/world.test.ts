@@ -1,12 +1,12 @@
 import { Group, PerspectiveCamera, Scene, type Camera, type ShaderMaterial, type WebGLRenderer } from "three";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
 import type { FlightPath } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
-import type { Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { createXianxiaWorld, STILL_DIM, type RealmSwitch } from "@/lib/scene3d/xianxia/world";
 
@@ -31,7 +31,12 @@ const FRAME_STEP = 1 / 60;
 const POSITION_TOLERANCE = 1e-6;
 const DRIFT_BOUND = 0.5;
 
-type FakeRealm = Realm & { disposeCount: () => number; setQualityCalls: RenderQuality[] };
+type ActorPaths = ReturnType<Realm["actorPathsFor"]>;
+type FakeRealm = Omit<Realm, "actorPathsFor"> & {
+  actorPathsFor: Mock<(requested: RealmId, layout: ActorLayout) => ActorPaths>;
+  disposeCount: () => number;
+  setQualityCalls: RenderQuality[];
+};
 
 function pathFor(index: number): FlightPath {
   return { center: [6 + index, 17, -18 + index], radius: [32, 8, 11], speed: 6, seed: 7 + index };
@@ -47,7 +52,7 @@ function makeRealmFactory() {
       id,
       scene: new Scene(),
       stationFor: (requested) => structuredClone(TIEN_CANH_STATIONS[requested]),
-      actorPaths: { dragon: pathFor(index), phoenix: pathFor(index + 4) },
+      actorPathsFor: vi.fn((_requested: RealmId, _layout: ActorLayout) => ({ dragon: pathFor(index), phoenix: pathFor(index + 4) })),
       update: vi.fn(),
       setQuality: (q) => setQualityCalls.push(q),
       dispose: () => {
@@ -105,7 +110,7 @@ function makeChainFactory() {
 
 type Rig = ReturnType<typeof buildRig>;
 
-function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId; dragonModel?: Group } = {}) {
+function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId; dragonModel?: Group; actorLayout?: ActorLayout } = {}) {
   const realmSet = makeRealmFactory();
   const rendererSet = makeRenderer();
   const chainSet = makeChainFactory();
@@ -115,6 +120,7 @@ function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) 
     size: SIZE,
     quality: over.quality ?? DIRECT,
     dragonModel: over.dragonModel,
+    actorLayout: over.actorLayout,
     realmFactory: realmSet.factory,
     resolveRealm: over.resolveRealm ?? IDENTITY,
     postChainFactory: chainSet.factory,
@@ -250,6 +256,32 @@ describe("cùng cõi, khác trạm", () => {
     const rig = await readyRig();
     await rig.world.setRealm(choice("tien-canh", true));
     expect(rig.world.isBusy()).toBe(true);
+  });
+});
+
+describe("đường bay theo trạm và bố cục", () => {
+  it("(m) mặc định bố cục phim, lấy đường bay theo đúng trạm được yêu cầu", async () => {
+    const rig = await readyRig();
+    expect(rig.realms[0].actorPathsFor).toHaveBeenCalledWith("tien-canh", "film");
+  });
+
+  it("(n) actorLayout web được chuyển tới cõi", async () => {
+    const rig = buildRig({ actorLayout: "web" });
+    await rig.world.setRealm(choice("day-bien"));
+    expect(rig.realms[0].actorPathsFor).toHaveBeenCalledWith("day-bien", "web");
+  });
+
+  it("(o) đổi trạm trong cùng một cõi thì rồng và phượng bay sang đường của trạm mới", async () => {
+    const rig = buildRig({ actorLayout: "web", resolveRealm: () => "tien-canh" });
+    await rig.world.setRealm(choice("tien-canh"));
+    const stationPaths = { dragon: pathFor(20), phoenix: pathFor(24) };
+    rig.realms[0].actorPathsFor.mockImplementation((requested) => (requested === "day-bien" ? stationPaths : { dragon: pathFor(0), phoenix: pathFor(4) }));
+    const dragonSetPath = vi.spyOn(made.dragons[0], "setPath");
+    rig.world.renderAt(3);
+    await rig.world.setRealm(choice("day-bien"));
+    rig.world.renderAt(4);
+    expect(rig.realms).toHaveLength(1);
+    expect(dragonSetPath).toHaveBeenCalledWith(stationPaths.dragon, TRANSITION_SEC);
   });
 });
 

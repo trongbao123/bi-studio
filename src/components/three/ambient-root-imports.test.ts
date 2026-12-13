@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { build } from "esbuild";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { threeResolvePlugin } from "../../../pipeline/three-browser";
 import { staticBundleInputs } from "./static-graph.test-util";
@@ -44,4 +45,12 @@ describe("ambient-root: three chỉ vào qua import động", () => {
     },
     BUNDLE_TIMEOUT_MS,
   );
+});
+
+describe("ambient-root: poster dự phòng của Suspense", () => {
+  it("lấy cõi theo route hiện tại, không cố định về trang chủ", () => {
+    const source = readFileSync(path.resolve(ENTRY), "utf8");
+    expect(source).not.toMatch(/pathname:\s*"\/"/);
+    expect(source).toMatch(/fallback=\{<FallbackPoster/);
+  });
 });

@@ -25,8 +25,19 @@ describe("realmForPath", () => {
     ["/privacy", "tien-canh", false],
     ["/videos/", "day-bien", false],
     ["/route-la-hoac", "tran-phap", false],
+    ["/videos-old", "tran-phap", false],
+    ["/series-archive", "tran-phap", false],
   ])("%s -> %s (still=%s)", (pathname, realm, still) => {
     expect(realmForPath(pathname)).toEqual({ realm, still });
+  });
+});
+
+describe("realmForPath: route lạ", () => {
+  it("mỗi lần trả một bản sao, sửa kết quả không làm hỏng lần sau", () => {
+    const first = realmForPath("/route-la-hoac");
+    first.realm = "bien-may";
+    first.still = true;
+    expect(realmForPath("/route-la-hoac")).toEqual({ realm: "tran-phap", still: false });
   });
 });
 

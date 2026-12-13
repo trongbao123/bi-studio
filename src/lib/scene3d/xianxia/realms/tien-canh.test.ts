@@ -110,7 +110,7 @@ describe("cõi Tiên cảnh", () => {
   });
 
   it("đường bay rồng và phượng hợp lệ và khác nhau", () => {
-    const { dragon, phoenix } = createTienCanhRealm({ seed: SEED }).actorPaths;
+    const { dragon, phoenix } = createTienCanhRealm({ seed: SEED }).actorPathsFor("tien-canh", "film");
     expect(dragon.center).not.toEqual(phoenix.center);
     expect(Math.sign(dragon.speed)).not.toBe(Math.sign(phoenix.speed));
     for (const path of [dragon, phoenix]) expect([...path.center, ...path.radius, path.speed].every(Number.isFinite)).toBe(true);
