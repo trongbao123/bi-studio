@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILM_READY_REALMS } from "@/lib/scene3d/xianxia/realm";
+import { FILM_READY_REALMS, IMPLEMENTED_REALMS } from "@/lib/scene3d/xianxia/realm";
 import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaPosterArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
 import { bundleBrowserEntry } from "./three-browser";
 
@@ -132,7 +132,7 @@ describe("posterWebpArgs", () => {
 
 describe("parseXianxiaPosterArg", () => {
   it("xianxiaposter: mọi cõi đã bật trên web", () => {
-    expect(parseXianxiaPosterArg("xianxiaposter")).toEqual(["tien-canh"]);
+    expect(parseXianxiaPosterArg("xianxiaposter")).toEqual([...IMPLEMENTED_REALMS]);
   });
 
   it("xianxiaposter:<cõi>: đúng một cõi", () => {

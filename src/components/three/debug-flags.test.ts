@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatHud, parseBackdropDebug, readDrawStats, type HudStats } from "./debug-flags";
+import { formatHud, parseBackdropDebug, busyFlag, readDrawStats, type HudStats } from "./debug-flags";
 import { rendererOptions } from "./renderer-options";
 
 const HUD_BASE: Omit<HudStats, "draw"> = { fps: 59.8, avgMs: 16.7, tier: "cinematic", gpu: "NVIDIA GeForce RTX 4060", dpr: 2 };
@@ -70,5 +70,12 @@ describe("rendererOptions", () => {
 
   it("ambient dùng low-power, alpha luôn false", () => {
     expect(rendererOptions("ambient")).toMatchObject({ powerPreference: "low-power", alpha: false });
+  });
+});
+
+describe("busyFlag", () => {
+  it("world đang bay hoặc biên dịch là 1, rảnh là 0", () => {
+    expect(busyFlag(true)).toBe("1");
+    expect(busyFlag(false)).toBe("0");
   });
 });
