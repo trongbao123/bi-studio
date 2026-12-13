@@ -1,4 +1,4 @@
-import { Group, PerspectiveCamera, Scene, type Camera, type ShaderMaterial, type WebGLRenderer } from "three";
+import { BoxGeometry, Group, PerspectiveCamera, Scene, type Camera, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
@@ -7,6 +7,7 @@ import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/x
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import { sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { TIEN_CANH_LOOK, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { createXianxiaWorld, STILL_DIM, type RealmSwitch } from "@/lib/scene3d/xianxia/world";
@@ -600,5 +601,15 @@ describe("look theo cõi áp vào hậu kỳ", () => {
     expect(rebuilt.render).not.toHaveBeenCalled();
     expect(rebuilt.setLook).toHaveBeenLastCalledWith(expect.objectContaining({ grade: FAKE_LOOK.grade, bloomStrength: FAKE_LOOK.bloomStrength, haze: FAKE_LOOK.haze }));
     expect(rebuilt.setTime).toHaveBeenLastCalledWith(6);
+  });
+});
+
+describe("tài sản dùng chung theo vòng đời world", () => {
+  it("world.dispose giải phóng tài sản dùng chung của module đúng 1 lần", async () => {
+    const rig = await readyRig();
+    const asset = sharedAsset("world-test", () => new BoxGeometry());
+    const disposeSpy = vi.spyOn(asset, "dispose");
+    rig.world.dispose();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
   });
 });

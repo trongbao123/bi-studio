@@ -12,8 +12,8 @@ import {
   PETAL_COUNT,
   petalAnchor,
   STAR_COUNT,
-  visibleCount,
 } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
+import { PARTICLE_BASE_KEY, visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
 import { ISLAND_TOP_Y } from "@/lib/scene3d/xianxia/realms/scenery";
 import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
@@ -208,5 +208,13 @@ describe("createTienCanhAtmosphere", () => {
     expect(spies.length).toBeGreaterThanOrEqual(5);
     atmosphere.dispose();
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("đèn lồng, quầng đèn lồng và hoa đào gắn markParticles với số hạt gốc", () => {
+    const atmosphere = createTienCanhAtmosphere({ seed: SEED });
+    const baseOf = (name: string) => atmosphere.group.getObjectByName(name)!.userData[PARTICLE_BASE_KEY];
+    expect(baseOf("sky-lanterns")).toBe(LANTERN_COUNT);
+    expect(baseOf("sky-lantern-glow")).toBe(LANTERN_COUNT);
+    expect(baseOf("petals")).toBe(PETAL_COUNT);
   });
 });

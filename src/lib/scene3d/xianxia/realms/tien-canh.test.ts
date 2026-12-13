@@ -116,7 +116,7 @@ describe("cõi Tiên cảnh", () => {
     for (const path of [dragon, phoenix]) expect([...path.center, ...path.radius, path.speed].every(Number.isFinite)).toBe(true);
   });
 
-  it("setQuality đổi số quầng sáng hiện và độ sâu sóng nước", () => {
+  it("setQuality đổi số quầng sáng hiện và độ sâu sóng nước theo particleDensity, không theo actorDetail", () => {
     const realm = createTienCanhRealm({ seed: SEED });
     const glow = realm.scene.getObjectByName("ambient-glow") as InstancedMesh;
     const total = glow.userData.total as number;
@@ -126,7 +126,9 @@ describe("cõi Tiên cảnh", () => {
     expect(detail()).toBeCloseTo(1, 6);
     realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2, particleDensity: 0.5 });
     expect(glow.count).toBe(Math.round(total * 0.5));
-    expect(detail()).toBeCloseTo(0.44, 6);
+    expect(detail()).toBeCloseTo(0.65, 6);
+    realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2 });
+    expect(detail()).toBeCloseTo(1, 6);
   });
 
   it("update và setQuality của cõi chuyển xuống khí quyển (cực quang, đèn lồng)", () => {

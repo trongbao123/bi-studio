@@ -1,0 +1,56 @@
+import { BoxGeometry, DataTexture, Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
+import { isShared, markShared, releaseSharedAssets, sharedAsset, SHARED_ASSET_KEY } from "@/lib/scene3d/xianxia/realms/shared-assets";
+
+afterEach(() => releaseSharedAssets());
+
+describe("sharedAsset", () => {
+  it("build chạy đúng 1 lần cho nhiều lần lấy cùng khoá, tài sản được đánh dấu shared", () => {
+    const build = vi.fn(() => new BoxGeometry(1, 1, 1));
+    const first = sharedAsset("hộp", build);
+    const second = sharedAsset("hộp", build);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(second).toBe(first);
+    expect(isShared(first)).toBe(true);
+    expect(first.userData[SHARED_ASSET_KEY]).toBe(true);
+  });
+
+  it("khoá khác nhau cho tài sản khác nhau", () => {
+    expect(sharedAsset("a", () => new BoxGeometry())).not.toBe(sharedAsset("b", () => new BoxGeometry()));
+  });
+
+  it("markShared đánh dấu và isShared đọc lại; tài sản chưa đánh dấu hoặc thiếu userData không shared", () => {
+    expect(isShared(new BoxGeometry())).toBe(false);
+    expect(isShared({})).toBe(false);
+    expect(isShared(markShared(new BoxGeometry()))).toBe(true);
+  });
+
+  it("releaseSharedAssets dispose đúng 1 lần mỗi tài sản rồi xoá cache; lấy lại thì dựng mới", () => {
+    const first = sharedAsset("hộp", () => new BoxGeometry());
+    const disposeSpy = vi.spyOn(first, "dispose");
+    releaseSharedAssets();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    releaseSharedAssets();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    const rebuilt = sharedAsset("hộp", () => new BoxGeometry());
+    expect(rebuilt).not.toBe(first);
+  });
+});
+
+describe("disposeTrees bỏ qua tài sản dùng chung", () => {
+  it("không dispose geometry, material, texture shared; vẫn dispose đồ riêng đúng 1 lần", () => {
+    const geometry = sharedAsset("geo", () => new BoxGeometry());
+    const material = sharedAsset("mat", () => new MeshBasicMaterial());
+    const texture = sharedAsset("tex", () => new DataTexture(new Uint8Array(4), 1, 1));
+    const ownGeometry = new BoxGeometry();
+    const ownMaterial = new ShaderMaterial({ uniforms: { uMap: { value: texture } } });
+    const root = new Mesh(geometry, material);
+    root.add(new Mesh(ownGeometry, ownMaterial));
+    const shared = [geometry, material, texture].map((asset) => vi.spyOn(asset, "dispose"));
+    const own = [ownGeometry, ownMaterial].map((asset) => vi.spyOn(asset, "dispose"));
+    disposeTrees([root]);
+    for (const spy of shared) expect(spy).not.toHaveBeenCalled();
+    for (const spy of own) expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
