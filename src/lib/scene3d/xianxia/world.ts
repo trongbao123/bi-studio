@@ -3,7 +3,7 @@ import { cameraDrift, cameraFlight, COMMIT_PROGRESS, crossRealmFlight, lookBlend
 import { createPostChain, type PostChainFactory } from "@/lib/scene3d/xianxia/post-fx";
 import { stillQuality, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/scene3d/xianxia/realm";
-import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { releaseSharedAssets, retainSharedAssets } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
