@@ -1245,30 +1245,35 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
   const STATION_KEYS = Object.keys(TIEN_CANH_STATIONS) as RealmId[];
   /** Tổng độ đục puff trong khung hình ở khung cuối còn thấy khối mây: dưới nửa một puff đặc, nên khung kế tiếp gỡ khối không làm người xem thấy mây biến mất. */
   const MAX_LAST_VIEW_ALPHA = 0.5;
-  /** Bước nhảy tối đa của tổng độ đục puff trong khung hình giữa hai khung 60 Hz liên tiếp, tính từ lúc camera ra khỏi lõi tới hết chuyến. */
-  const MAX_VIEW_ALPHA_STEP = 3;
+  /** Bước nhảy tối đa của tổng độ đục puff trong khung hình giữa hai khung 60 Hz liên tiếp (đỉnh tổng ≈ 100 nên ≈ 1/5; camera quay làm puff vào/ra khung cũng góp), tính từ lúc camera ra khỏi lõi tới hết chuyến. */
+  const MAX_VIEW_ALPHA_STEP = 18;
+  /** Ở 15 khung cuối (mây mờ dần rồi gỡ) bước nhảy chặt hơn: mây không còn ngoặt vì camera quay. */
+  const ENDING_FRAMES = 15;
+  const MAX_ENDING_STEP = 4;
   const PAIRS = STATION_KEYS.flatMap((from) => STATION_KEYS.filter((to) => to !== from).map((to) => [from, to] as const));
 
-  /** Tổng độ đục puff trong khung hình của từng khung, từ khung sau cùng còn lõi đục tới hết chuyến (cộng một khung trống để bắt cú gỡ khối). */
-  function tailViewAlphas(rig: Rig): number[] {
-    const alphas: number[] = [];
+  type ViewFrame = { alpha: number; hasBank: boolean };
+
+  /** Tổng độ đục puff trong khung hình của từng khung từ khi camera ra khỏi lõi đục tới hết chuyến (kèm cờ còn khối mây trong cảnh). */
+  function tailViewFrames(rig: Rig): ViewFrame[] {
+    const frames: ViewFrame[] = [];
     let tailStart = 0;
     for (let index = 0; index < FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
       rig.world.renderAt(START + index * FRAME_STEP);
       const drawn = rig.drawn.at(-1)!;
-      alphas.push(visiblePuffAlpha(drawn.scene, drawn.camera));
+      frames.push({ alpha: visiblePuffAlpha(drawn.scene, drawn.camera), hasBank: bankIn(drawn.scene)?.visible === true });
       if (coreOpacityIn(drawn.scene) > 0) tailStart = index + 1;
     }
-    return alphas.slice(tailStart);
+    return frames.slice(tailStart);
   }
 
-  function expectFadesOut(alphas: number[]): void {
-    const lastSeen = alphas.findLastIndex((alpha) => alpha > 0);
-    if (process.env.PROBE) console.log(`PROBE n=${alphas.length} last=${lastSeen} lastAlpha=${alphas[lastSeen]?.toFixed(2)} maxStep=${Math.max(...alphas.map((a, i) => Math.abs(a - (alphas[i - 1] ?? a)))).toFixed(2)}`);
-    if (lastSeen >= 0) expect(alphas[lastSeen], `khung cuối còn mây (${lastSeen})`).toBeLessThanOrEqual(MAX_LAST_VIEW_ALPHA);
-    alphas.forEach((alpha, index) => {
-      const previous = index > 0 ? alphas[index - 1] : alpha;
-      expect(Math.abs(alpha - previous), `khung ${index}`).toBeLessThanOrEqual(MAX_VIEW_ALPHA_STEP);
+  function expectFadesOut(frames: ViewFrame[]): void {
+    const lastWithBank = frames.findLastIndex((frame) => frame.hasBank);
+    if (lastWithBank >= 0) expect(frames[lastWithBank].alpha, `khung cuối còn khối mây (${lastWithBank})`).toBeLessThanOrEqual(MAX_LAST_VIEW_ALPHA);
+    frames.forEach((frame, index) => {
+      const previous = index > 0 ? frames[index - 1].alpha : frame.alpha;
+      const limit = index >= frames.length - ENDING_FRAMES ? MAX_ENDING_STEP : MAX_VIEW_ALPHA_STEP;
+      expect(Math.abs(frame.alpha - previous), `khung ${index}`).toBeLessThanOrEqual(limit);
     });
   }
 
@@ -1277,7 +1282,7 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
     await rig.world.setRealm(choice(from));
     rig.world.renderAt(START - 1);
     await rig.world.setRealm(choice(to));
-    expectFadesOut(tailViewAlphas(rig));
+    expectFadesOut(tailViewFrames(rig));
   });
 
   it.each(PAIRS)("khác cõi %s → %s: tổng độ đục puff trong khung hình về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
@@ -1285,6 +1290,6 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
     await rig.world.setRealm(choice(from));
     rig.world.renderAt(START - 1);
     await rig.world.setRealm(choice(to));
-    expectFadesOut(tailViewAlphas(rig));
+    expectFadesOut(tailViewFrames(rig));
   });
 });

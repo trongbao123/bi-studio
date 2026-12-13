@@ -25,6 +25,9 @@ export const PUFF_FADE_DISTANCE = { near: 2, far: 6 } as const;
 /** Khối mây hiện hẳn khi camera đã lại gần tới bấy nhiêu phần khoảng cách lúc bắt đầu chuyến. */
 export const BANK_APPROACH_RATIO = 0.6;
 
+/** Tiến độ chuyến (u) từ đó khối mây mờ dần về 0 ở cuối chuyến, để khối được gỡ khi đã trong suốt. */
+export const BANK_DEPARTURE_FROM = 0.6;
+
 /** Cạnh quad của puff trên màn không quá bấy nhiêu lần khoảng cách tới camera, để puff sát camera không phủ cả màn nhiều lớp. */
 export const PUFF_MAX_VIEW_RATIO = 0.4;
 
@@ -99,6 +102,15 @@ export function bankApproachOpacity(distance: number, startDistance: number): nu
   return smoothstep(startDistance, startDistance * BANK_APPROACH_RATIO, distance);
 }
 
+/**
+ * Độ hiện của khối mây khi camera rời đi: 1 tới tiến độ chuyến `BANK_DEPARTURE_FROM`, giảm êm về 0 ở cuối chuyến.
+ *
+ * @remarks Đối xứng với `bankApproachOpacity`: khối mây không bật ra ở đầu chuyến và không biến mất ở cuối chuyến.
+ */
+export function bankDepartureOpacity(progress: number): number {
+  return 1 - smoothstep(BANK_DEPARTURE_FROM, 1, progress);
+}
+
 /** Độ đục puff gửi shader: phần của độ hiện dần vượt ngưỡng `PUFF_MIN_APPROACH_OPACITY` co về [0, 1], nên puff vào vẽ từ 0, không bậc. */
 export function puffBankOpacity(approach: number): number {
   return Math.max(0, (approach - PUFF_MIN_APPROACH_OPACITY) / (1 - PUFF_MIN_APPROACH_OPACITY));
@@ -153,7 +165,8 @@ export type CloudBank = {
   /** Đặt khoảng cách camera–tâm lúc bắt đầu chuyến cho độ hiện dần (mặc định: khoảng cách ở lần `setCamera` đầu sau `place`). */
   setStartDistance(distance: number): void;
   setStyle(style: CloudBankStyle): void;
-  setCamera(position: Vec3): void;
+  /** `progress` là tiến độ u của chuyến (mặc định 0, chưa rời đi): từ `BANK_DEPARTURE_FROM` khối mờ dần về 0. */
+  setCamera(position: Vec3, progress?: number): void;
   /** Độ đục lõi đã đặt ở lần `setCamera` gần nhất (0 khi camera ngoài lõi hoặc khối ẩn). */
   coreLevel(): number;
   setTime(tSec: number): void;
@@ -251,10 +264,10 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
       shared.uVeilRim.value.fromArray(style.veilRim);
       shared.uKeyLight.value.fromArray(style.keyLight);
     },
-    setCamera(position) {
+    setCamera(position, progress = 0) {
       const distance = center.distanceTo(cameraPosition.fromArray(position));
       startDistance ??= distance;
-      shared.uBankOpacity.value = puffBankOpacity(bankApproachOpacity(distance, startDistance));
+      shared.uBankOpacity.value = puffBankOpacity(Math.min(bankApproachOpacity(distance, startDistance), bankDepartureOpacity(progress)));
       coreOpacityUniform.value = coreOpacity(distance);
       refreshVisibility();
     },

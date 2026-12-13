@@ -2,6 +2,7 @@ import { InstancedMesh, Mesh, type ShaderMaterial } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOOM_SETTINGS } from "@/lib/scene3d/xianxia/post-fx";
 import {
+  BANK_DEPARTURE_FROM,
   CLOUD_BANK_LENGTH,
   CLOUD_COLOR_CEILING,
   CLOUD_CORE_RADIUS,
@@ -10,6 +11,7 @@ import {
   PUFF_FADE_DISTANCE,
   PUFF_PEAK_ALPHA,
   bankApproachOpacity,
+  bankDepartureOpacity,
   coreOpacity,
   createCloudBank,
   createCloudBankTable,
@@ -94,6 +96,37 @@ describe("hiện dần tương đối theo chuyến, không có bậc", () => {
     }
     expect(firstVisibleOpacity).not.toBeNull();
     expect(firstVisibleOpacity!).toBeLessThanOrEqual(MAX_START_OPACITY);
+  });
+});
+
+describe("khối mây mờ dần khi rời đi", () => {
+  it("bankDepartureOpacity: 1 tới BANK_DEPARTURE_FROM, giảm đơn điệu êm về 0 ở u = 1", () => {
+    expect(bankDepartureOpacity(0)).toBe(1);
+    expect(bankDepartureOpacity(BANK_DEPARTURE_FROM)).toBe(1);
+    expect(bankDepartureOpacity(1)).toBe(0);
+    let previous = 1;
+    for (let progress = BANK_DEPARTURE_FROM; progress <= 1; progress += 0.01) {
+      const opacity = bankDepartureOpacity(progress);
+      expect(opacity).toBeLessThanOrEqual(previous);
+      expect(previous - opacity).toBeLessThanOrEqual(0.05);
+      previous = opacity;
+    }
+  });
+
+  it("setCamera(…, u → 1): độ đục puff về 0 và puff thôi vẽ dù camera còn gần khối", () => {
+    const bank = createCloudBank({ seed: SEED });
+    bank.place(ORIGIN, FORWARD);
+    bank.setVisible(true);
+    bank.setStartDistance(20);
+    bank.setCamera([0, 0, -8], 0.5);
+    const fullOpacity = uniformsOf(puffsOf(bank)).uBankOpacity.value as number;
+    bank.setCamera([0, 0, -8], 0.9);
+    const fadingOpacity = uniformsOf(puffsOf(bank)).uBankOpacity.value as number;
+    bank.setCamera([0, 0, -8], 1);
+    expect(fullOpacity).toBe(1);
+    expect(fadingOpacity).toBeLessThan(fullOpacity);
+    expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBe(0);
+    expect(puffsOf(bank).visible).toBe(false);
   });
 });
 

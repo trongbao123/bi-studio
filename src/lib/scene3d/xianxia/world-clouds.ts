@@ -63,8 +63,8 @@ export type TransitionClouds = {
   adoptCovering(): void;
   hideExit(): void;
   hideAll(): void;
-  /** Đặt độ đục lõi theo vị trí camera và nhịp trôi theo `tSec` cho mọi khối đang hiện, tô lại màu theo `style` nếu có. */
-  follow(cameraPosition: Vec3, tSec: number, style?: CloudBankStyle): void;
+  /** Đặt độ đục lõi theo vị trí camera, độ hiện theo tiến độ chuyến `progress` và nhịp trôi theo `tSec` cho mọi khối đang hiện, tô lại màu theo `style` nếu có. */
+  follow(cameraPosition: Vec3, tSec: number, progress: number, style?: CloudBankStyle): void;
   setDensity(particleDensity: number): void;
   dispose(): void;
 };
@@ -112,11 +112,11 @@ export function createTransitionClouds(opts: TransitionCloudsOptions): Transitio
       hide("exit");
       hide("entry");
     },
-    follow(cameraPosition, tSec, style) {
+    follow(cameraPosition, tSec, progress, style) {
       for (const slot of SLOTS) {
         if (!shown[slot]) continue;
         if (style) banks[slot].setStyle(style);
-        banks[slot].setCamera(cameraPosition);
+        banks[slot].setCamera(cameraPosition, progress);
         banks[slot].setTime(tSec);
       }
     },

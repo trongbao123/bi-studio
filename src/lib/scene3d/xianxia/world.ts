@@ -373,7 +373,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     if (flight.kind === "cross") crossRealmFlight(flight.from, flight.to, progress, this.pose);
     else cameraFlight(flight.from, flight.to, progress, this.pose);
     this.blendFlightLook(flight, progress);
-    this.clouds.follow(this.pose.position, tSec, flight.kind === "cross" ? this.looks.applied() : undefined);
+    this.clouds.follow(this.pose.position, tSec, progress, flight.kind === "cross" ? this.looks.applied() : undefined);
   }
 
   /** Nội suy look nền → look đích theo `lookBlend`, bắt đầu từ mức `blendFloor` đã chốt. */
