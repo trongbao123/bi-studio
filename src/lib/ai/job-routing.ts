@@ -113,6 +113,11 @@ export function describeJobChain(job: AiJobId, overrides: JobOverrides): string 
 
 let overridesCache: { at: number; value: JobOverrides } | null = null;
 
+/** Cập nhật cache ngay sau khi lưu (server action) để lần đọc kế tiếp không trả bản cũ trong 60 giây. */
+export function setJobOverridesCache(value: JobOverrides): void {
+  overridesCache = { at: Date.now(), value };
+}
+
 /** Nạp ghi đè từ DB, nhớ 60 giây. DB lỗi hoặc chưa cấu hình thì `{}` (dùng mặc định). */
 export async function loadJobOverrides(fresh = false): Promise<JobOverrides> {
   if (!fresh && overridesCache && Date.now() - overridesCache.at < CACHE_MS) return overridesCache.value;
