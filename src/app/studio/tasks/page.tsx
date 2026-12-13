@@ -147,13 +147,13 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
   const taskId = parseStudioTaskId(task);
   const beforeJobId = parseStudioTaskId(before);
   const board = await loadTaskBoard({ taskId, beforeJobId });
-  if (taskId !== undefined) return <div className="mx-auto w-full max-w-5xl space-y-4">
+  if (taskId !== undefined) return <div className="page-wrap space-y-4">
     <PageHeader title={`Lịch sử video #${taskId}`} backHref="/studio/tasks"
       action={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
     {board.detail ? <TaskDetails detail={board.detail} older={beforeJobId !== undefined} /> : <p className="glass rounded-2xl p-4 text-base text-muted">Không tìm thấy video #{taskId}. Kiểm tra lại mã hoặc mở danh sách video.</p>}
   </div>;
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Lịch sử việc" backHref="/studio"
         action={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
       <p className="text-base text-muted">Mỗi lượt AI đã chạy, mới nhất trước.</p>

@@ -23,7 +23,7 @@ type Query = Promise<{ video?: string | string[]; range?: string; reel?: string 
 
 export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Query } = {}) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="page-wrap space-y-4">
       <Suspense fallback={<><ListHeader /><p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang tải số liệu YouTube…</p></>}>
         <PublishedEpisodeAnalytics searchParams={searchParams} />
       </Suspense>

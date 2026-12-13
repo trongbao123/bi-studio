@@ -277,7 +277,7 @@ async function MonitorContent() {
   const todayCalls = monitor.dailyCalls.at(-1)?.value ?? 0;
   const limitedModels = monitor.usage.filter((usage) => usage.limited).length;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="page-wrap space-y-4">
       <PageHeader title="Tình trạng" backHref="/studio" action={<StudioTelemetry view="monitor" fingerprint={snapshotFingerprint(monitor)} />} />
       <p className="text-base text-muted">Đang chạy gì, hỏng gì, còn bao nhiêu lượt.</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
