@@ -1,8 +1,8 @@
-import { Group, PerspectiveCamera, Scene, type Camera, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
+import { Frustum, Group, Matrix4, PerspectiveCamera, Scene, Sphere, Vector3, type Camera, type InstancedMesh, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { cameraDrift, cameraFlight, COMMIT_PROGRESS, LOOK_BLEND, lookBlend, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
-import type { CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
+import { PUFF_PEAK_ALPHA, puffFade, puffScreenSize, type CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
 import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
@@ -1207,5 +1207,84 @@ describe("khối mây giữ tại chỗ không còn trong cảnh lúc cõi cũ d
     await rig.world.setRealm(choice("bien-may"));
     playFrames(rig, { first: 38, count: FLIGHT_FRAMES + SETTLE_FRAMES, origin: START + 38 * FRAME_STEP });
     expect(seenByDispose).toEqual([undefined]);
+  });
+});
+
+const HALF = 0.5;
+
+/**
+ * Tổng độ đục (`puffFade · uBankOpacity · PUFF_PEAK_ALPHA`, chưa nhân hình dạng puff) của các puff đang được vẽ mà hình cầu bao (đường kính `puffScreenSize`) cắt khung nhìn của `camera`,
+ * cộng mọi khối mây hiện trong `scene`. Khối ẩn, puff ẩn (lõi đã che kín) hoặc ngoài khung hình thì không tính.
+ */
+export function visiblePuffAlpha(scene: Scene, camera: PerspectiveCamera): number {
+  camera.updateMatrixWorld();
+  const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const eye = camera.getWorldPosition(new Vector3());
+  const sphere = new Sphere();
+  const point = new Vector3();
+  let total = 0;
+  scene.updateMatrixWorld(true);
+  scene.traverse((bank) => {
+    if (bank.name !== "cloud-bank" || !bank.visible) return;
+    const puffs = bank.getObjectByName("cloud-puffs") as InstancedMesh;
+    if (!puffs.visible) return;
+    const opacity = (puffs.material as ShaderMaterial).uniforms.uBankOpacity.value as number;
+    const offsets = puffs.geometry.getAttribute("aOffset");
+    const sizes = puffs.geometry.getAttribute("aSize");
+    for (let index = 0; index < puffs.count; index += 1) {
+      bank.localToWorld(point.set(offsets.getX(index), offsets.getY(index), offsets.getZ(index)));
+      const distance = point.distanceTo(eye);
+      sphere.set(point, puffScreenSize(sizes.getX(index), distance) * HALF);
+      if (frustum.intersectsSphere(sphere)) total += puffFade(distance) * opacity * PUFF_PEAK_ALPHA;
+    }
+  });
+  return total;
+}
+
+describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm của Tiên cảnh", () => {
+  const STATION_KEYS = Object.keys(TIEN_CANH_STATIONS) as RealmId[];
+  /** Tổng độ đục puff trong khung hình ở khung cuối còn thấy khối mây: dưới nửa một puff đặc, nên khung kế tiếp gỡ khối không làm người xem thấy mây biến mất. */
+  const MAX_LAST_VIEW_ALPHA = 0.5;
+  /** Bước nhảy tối đa của tổng độ đục puff trong khung hình giữa hai khung 60 Hz liên tiếp, tính từ lúc camera ra khỏi lõi tới hết chuyến. */
+  const MAX_VIEW_ALPHA_STEP = 3;
+  const PAIRS = STATION_KEYS.flatMap((from) => STATION_KEYS.filter((to) => to !== from).map((to) => [from, to] as const));
+
+  /** Tổng độ đục puff trong khung hình của từng khung, từ khung sau cùng còn lõi đục tới hết chuyến (cộng một khung trống để bắt cú gỡ khối). */
+  function tailViewAlphas(rig: Rig): number[] {
+    const alphas: number[] = [];
+    let tailStart = 0;
+    for (let index = 0; index < FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
+      rig.world.renderAt(START + index * FRAME_STEP);
+      const drawn = rig.drawn.at(-1)!;
+      alphas.push(visiblePuffAlpha(drawn.scene, drawn.camera));
+      if (coreOpacityIn(drawn.scene) > 0) tailStart = index + 1;
+    }
+    return alphas.slice(tailStart);
+  }
+
+  function expectFadesOut(alphas: number[]): void {
+    const lastSeen = alphas.findLastIndex((alpha) => alpha > 0);
+    if (process.env.PROBE) console.log(`PROBE n=${alphas.length} last=${lastSeen} lastAlpha=${alphas[lastSeen]?.toFixed(2)} maxStep=${Math.max(...alphas.map((a, i) => Math.abs(a - (alphas[i - 1] ?? a)))).toFixed(2)}`);
+    if (lastSeen >= 0) expect(alphas[lastSeen], `khung cuối còn mây (${lastSeen})`).toBeLessThanOrEqual(MAX_LAST_VIEW_ALPHA);
+    alphas.forEach((alpha, index) => {
+      const previous = index > 0 ? alphas[index - 1] : alpha;
+      expect(Math.abs(alpha - previous), `khung ${index}`).toBeLessThanOrEqual(MAX_VIEW_ALPHA_STEP);
+    });
+  }
+
+  it.each(PAIRS)("cùng cõi %s → %s: tổng độ đục puff trong khung hình về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
+    const rig = buildRig({ resolveRealm: () => "tien-canh" });
+    await rig.world.setRealm(choice(from));
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice(to));
+    expectFadesOut(tailViewAlphas(rig));
+  });
+
+  it.each(PAIRS)("khác cõi %s → %s: tổng độ đục puff trong khung hình về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
+    const rig = buildRig({ factory: { offsets: [NO_OFFSET, OFFSET_B] } });
+    await rig.world.setRealm(choice(from));
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice(to));
+    expectFadesOut(tailViewAlphas(rig));
   });
 });
