@@ -181,6 +181,8 @@ export type CloudBank = {
   visibleLevel(): number;
   /** Nghỉ hưu: lần gọi đầu chốt độ đục puff hiện tại (puff không còn theo camera, tới `place` kế tiếp), độ đục puff và lõi (lõi vẫn theo camera) nhân `level` (0..1) ở mọi `setCamera` sau đó. */
   retireFade(level: number): void;
+  /** Hệ số hiện dần (0..1, mặc định 1) nhân vào độ đục puff và lõi: khối đặt muộn lúc camera đã sát thì hiện dần thay vì bật. `place` đặt lại về 1. */
+  setPresence(level: number): void;
   setTime(tSec: number): void;
   setDensity(particleDensity: number): void;
   setVisible(visible: boolean): void;
@@ -258,6 +260,7 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
   const cameraPosition = new Vector3();
   let startDistance: number | null = null;
   let approachPeak = 0;
+  let presence = 1;
   let retirement: { frozenPuff: number; level: number } | null = null;
   let isShown = false;
   let isDisposed = false;
@@ -274,6 +277,7 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
       center.fromArray(newCenter);
       startDistance = null;
       approachPeak = 0;
+      presence = 1;
       retirement = null;
       shared.uBankOpacity.value = 0;
       coreOpacityUniform.value = 0;
@@ -290,8 +294,8 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
       const distance = center.distanceTo(cameraPosition.fromArray(position));
       startDistance ??= distance;
       approachPeak = Math.max(approachPeak, bankApproachOpacity(distance, startDistance));
-      shared.uBankOpacity.value = retirement ? retirement.frozenPuff * retirement.level : puffBankOpacity(Math.min(approachPeak, bankDepartureOpacity(progress)));
-      coreOpacityUniform.value = coreOpacity(distance) * (retirement?.level ?? 1);
+      shared.uBankOpacity.value = retirement ? retirement.frozenPuff * retirement.level : puffBankOpacity(Math.min(approachPeak, bankDepartureOpacity(progress))) * presence;
+      coreOpacityUniform.value = coreOpacity(distance) * presence * (retirement?.level ?? 1);
       refreshVisibility();
     },
     setStartDistance(distance) {
@@ -299,9 +303,11 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     },
     coreLevel: () => (isShown ? coreOpacityUniform.value : 0),
     visibleLevel: () => (isShown ? Math.max(shared.uBankOpacity.value, coreOpacityUniform.value) : 0),
+    setPresence(level) {
+      presence = level;
+    },
     retireFade(level) {
-      retirement ??= { frozenPuff: shared.uBankOpacity.value, level };
-      retirement.level = level;
+      retirement = { frozenPuff: retirement?.frozenPuff ?? shared.uBankOpacity.value, level };
     },
     setTime(tSec) {
       shared.uTime.value = tSec;

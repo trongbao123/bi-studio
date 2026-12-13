@@ -15,10 +15,13 @@ const BESIDE_CAMERA: Vec3 = [APEX[0], APEX[1], APEX[2] + 6];
 /** Lõi tăng tối đa mỗi khung 60 Hz khi khối được đặt muộn (hiện dần trong ≈ RETIRE_FADE_SEC). */
 const MAX_CORE_RISE_PER_FRAME = 0.2;
 const POSITION_TOLERANCE = 1e-6;
+/** Khối đặt muộn nằm xa các khối đã nghỉ hưu để lõi của chúng không lẫn vào số đo. */
+const LATE_OFFSET = 5000;
+const LATE_APEX: Vec3 = apexCloudSpot(station(LATE_OFFSET), station(LATE_OFFSET + 100)).center;
 const styleOf = { veil: [0.1, 0.1, 0.1], veilRim: [1, 1, 1], keyLight: [0, 1, 0] } as const;
 
-function requestIn(scene: Scene, kind: ExitCloudRequest["kind"] = "local"): ExitCloudRequest {
-  return { kind, from: station(0), to: station(100), scene, style: { veil: [...styleOf.veil], veilRim: [...styleOf.veilRim], keyLight: [...styleOf.keyLight] } };
+function requestIn(scene: Scene, kind: ExitCloudRequest["kind"] = "local", offset = 0): ExitCloudRequest {
+  return { kind, from: station(offset), to: station(offset + 100), scene, style: { veil: [...styleOf.veil], veilRim: [...styleOf.veilRim], keyLight: [...styleOf.keyLight] } };
 }
 
 const shownBanks = (scene: Scene): number => scene.children.filter((child) => child.name === "cloud-bank" && child.visible).length;
@@ -93,13 +96,13 @@ describe("pool khối mây cạn", () => {
     const scene = new Scene();
     const clouds = createTransitionClouds({ seed: 1, particleDensity: 1 });
     exhaustPool(clouds, scene);
-    clouds.showExit(requestIn(scene));
+    clouds.showExit(requestIn(scene, "local", LATE_OFFSET));
     let placedAt = Number.NaN;
     let previous = 0;
     let peak = 0;
     for (let frame = 1; frame < 120; frame += 1) {
       const t = frame * FRAME_SEC;
-      clouds.follow(APEX, t, 0.5);
+      clouds.follow(LATE_APEX, t, 0.5);
       const core = strongestCore(scene);
       if (Number.isNaN(placedAt) && core > 0) placedAt = frame;
       if (!Number.isNaN(placedAt)) {
