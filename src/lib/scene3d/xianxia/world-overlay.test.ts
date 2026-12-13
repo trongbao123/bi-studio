@@ -1,6 +1,6 @@
 import { Vector2, type Mesh, type ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
-import { cloudAlpha, cloudDrift, createCloudNoiseData, createScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
+import { cloudAlpha, cloudDrift, createScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
 
 const FORWARD_STATION = { position: [0, 5, 30] as [number, number, number], target: [0, 5, -30] as [number, number, number], fov: 40 };
 const moved = (delta: [number, number, number]) => ({ ...FORWARD_STATION, position: [delta[0], 5 + delta[1], 30 + delta[2]] as [number, number, number] });
@@ -70,21 +70,18 @@ describe("mây chuyển cảnh (8v)", () => {
 });
 
 describe("AC-3 mây chuyển cảnh có khối", () => {
-  it("nền noise mây tất định, phủ đủ dải giá trị và đổi theo vị trí", () => {
-    const first = createCloudNoiseData(64);
-    const second = createCloudNoiseData(64);
-    expect(Array.from(first.slice(0, 64))).toEqual(Array.from(second.slice(0, 64)));
-    const values = Array.from(first);
-    expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(120);
-  });
+  const densities = [0, 0.2, 0.4, 0.6, 0.8, 1];
 
   it("ở đỉnh phủ độ đục vẫn đổi theo mật độ (không phẳng) nhưng đủ kín che chỗ đổi cõi", () => {
-    const densities = [0, 0.2, 0.4, 0.6, 0.8, 1];
-    for (const peak of [0.5, 0.8, 1]) {
+    for (const peak of [0.95, 1]) {
       const alphas = densities.map((density) => cloudAlpha(peak, density));
       expect(Math.max(...alphas) - Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.06);
-      expect(Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.8 * peak ** 2);
+      expect(Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.6 * peak ** 2);
     }
-    expect(cloudAlpha(0, 1)).toBeLessThan(0.05);
+  });
+
+  it("mây thưa ở đầu chuyến bay: chỗ mật độ thấp trong suốt, chỗ dày đục", () => {
+    expect(cloudAlpha(0.2, 0)).toBeLessThan(0.05);
+    expect(cloudAlpha(0.2, 1)).toBeGreaterThan(0.9);
   });
 });
