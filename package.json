@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "node scripts/migrate.mjs && next build",
     "start": "next start",
+    "ai:migrate-routes": "tsx --env-file-if-exists=.env.local scripts/migrate-ai-job-routes.ts",
     "lifereference": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts",
     "lifereference:fetch": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts fetch",
     "lifereference:analyze": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts analyze",
