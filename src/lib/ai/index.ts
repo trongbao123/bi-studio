@@ -6,7 +6,9 @@ import { GeminiProvider, QuotaExhaustedError } from "./gemini";
 import { OpenAIProvider } from "./openai";
 import { OpenRouterProvider } from "./openrouter";
 import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
-import { isAiJobId, jobById } from "./jobs";
+import { collectCliUsage } from "./cli-usage";
+import { buildUsageDelta, recordJobUsage, type CliUsage } from "./job-usage";
+import { isAiJobId, jobById, type AiJobId } from "./jobs";
 import { loadJobOverrides, resolveJobChain } from "./job-routing";
 import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, PROVIDERS, type ImageRoute, type ProviderId, type Route } from "./routing";
 import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest, TextProvider } from "./types";
@@ -67,6 +69,9 @@ export async function loadImageRouting(): Promise<ImageRoute[]> {
   return normalizeImageRouting(row?.value ?? null);
 }
 
+/** Một lần thử một tuyến của chuỗi, đủ để ghi thống kê. */
+type RouteAttempt = { job: AiJobId; route: Route; ok: boolean; limited: boolean; startedAt: number; usage: CliUsage | null };
+
 /**
  * Gộp nhiều AI theo việc: thử lần lượt theo chuỗi hiệu lực của `job` (bỏ qua AI chưa có key).
  * AI nào lỗi / hết quota / từ chối thì sang AI kế tiếp; tất cả đều hết quota mới báo QuotaExhaustedError để job chờ lượt sau.
@@ -91,19 +96,28 @@ class RouterProvider implements RoutedTextProvider {
     let last: unknown;
     for (const route of chain) {
       const p = providerFor(route);
+      const startedAt = Date.now();
       try {
-        const out = await call(p);
+        const { result, usage } = await collectCliUsage(() => call(p));
+        this.recordRoute({ job: req.job, route, ok: true, limited: false, startedAt, usage });
         this.lastModel = p.lastModel;
-        return out;
+        return result;
       } catch (e) {
         last = e;
-        if (e instanceof QuotaExhaustedError) quota++;
+        const limited = e instanceof QuotaExhaustedError;
+        this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: (e as { usage?: CliUsage | null }).usage ?? null });
+        if (limited) quota++;
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
     }
     const detail = last instanceof Error ? last.message : String(last);
     if (quota === chain.length) throw new QuotaExhaustedError(`Hết lượt mọi AI cho việc này — chờ lượt sau. (${detail})`);
     throw last instanceof Error ? last : new Error(detail);
+  }
+
+  /** Ghi thống kê một tuyến đã thử (không chờ): lượt, lỗi/hết quota, thời gian, token nếu CLI trả. */
+  private recordRoute(o: RouteAttempt): void {
+    recordJobUsage(buildUsageDelta({ job: o.job, provider: o.route.provider, model: o.route.model, ok: o.ok, limited: o.limited, durationMs: Date.now() - o.startedAt, usage: o.usage }));
   }
 
   generateText(req: RoutedTextRequest) {
