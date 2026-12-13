@@ -29,6 +29,11 @@ export function parseBackdropDebug(search: string): BackdropDebug {
   return { hud: params.get("fps") === "1", governor: !governorOff, forceTier };
 }
 
+/** Giá trị `data-ui3d-busy` trên <html>: "1" khi world đang bay hoặc biên dịch cõi, "0" khi rảnh (script đo chờ về "0" để biết chuyển cảnh xong). */
+export function busyFlag(busy: boolean): "0" | "1" {
+  return busy ? "1" : "0";
+}
+
 /** Chụp số đếm lệnh vẽ, hình học, texture, program từ `renderer.info`. */
 export function readDrawStats(info: RendererInfoLike): DrawStats {
   return { calls: info.render.calls, triangles: info.render.triangles, geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length ?? 0 };

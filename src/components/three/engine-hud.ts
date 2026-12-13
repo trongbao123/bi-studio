@@ -1,5 +1,5 @@
 import type { WebGLRenderer } from "three";
-import { formatHud, readDrawStats } from "./debug-flags";
+import { busyFlag, formatHud, readDrawStats } from "./debug-flags";
 import type { Tier } from "./tier";
 
 const HUD_INTERVAL_MS = 2000;
@@ -7,9 +7,11 @@ const MS_PER_SEC = 1000;
 const UNKNOWN_GPU = "gpu không rõ";
 const HUD_STYLE =
   "position:fixed;right:8px;bottom:8px;z-index:2147483647;padding:4px 8px;border-radius:6px;" +
-  "font:12px/1.4 ui-monospace,monospace;color:#d6f5e6;background:rgba(5,6,10,.78);pointer-events:none;white-space:nowrap";
+  "font:12px/1.4 ui-monospace,monospace;color:#d6f5e6;background:rgba(5,6,10,.78);pointer-events:none;max-width:calc(100vw - 16px);text-align:right;overflow-wrap:anywhere";
 
 export type HudReporter = {
+  /** Ghi `data-ui3d-busy` trên <html> mỗi khi trạng thái bận của world đổi. */
+  markBusy(busy: boolean): void;
   /** Gọi trước khi vẽ một khung: xoá số đếm của khung trước để `renderer.info` chỉ giữ khung này. */
   beginFrame(): void;
   /** Gọi mỗi nhịp rAF; `rendered` = nhịp này có vẽ khung. Mỗi 2 s ghi HUD một lần. */
@@ -43,9 +45,15 @@ export function createHudReporter(opts: HudReporterOptions): HudReporter {
   const gpu = readGpuName(opts.renderer);
   opts.renderer.info.autoReset = false;
   let windowStartMs = -1;
+  let lastBusy: boolean | null = null;
   let frames = 0;
 
   return {
+    markBusy(busy) {
+      if (busy === lastBusy) return;
+      lastBusy = busy;
+      document.documentElement.dataset.ui3dBusy = busyFlag(busy);
+    },
     beginFrame() {
       opts.renderer.info.reset();
     },

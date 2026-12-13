@@ -155,7 +155,9 @@ class BackdropEngine implements Engine {
 
   private readonly tick = (nowMs: number): void => {
     this.rafId = requestAnimationFrame(this.tick);
-    const decision = this.policy.tick(nowMs, this.backdrop.isBusy());
+    const busy = this.backdrop.isBusy();
+    this.hud?.markBusy(busy);
+    const decision = this.policy.tick(nowMs, busy);
     this.applyEffect(decision.effect);
     if (decision.render) {
       this.hud?.beginFrame();

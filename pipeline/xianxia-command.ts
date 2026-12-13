@@ -1,4 +1,4 @@
-// Lệnh CLI cho phim tu tiên: mọi arg bắt đầu bằng `xianxia` (render.ts) đi qua đây: `xianxiashot:`, `xianxiaclip:`, `xianxiaposter`.
+// Lệnh CLI cho phim tu tiên: mọi arg bắt đầu bằng `xianxia` (render.ts) đi qua đây: `xianxiashot:`, `xianxiaclip:`, `xianxiaposter[:<cõi>]`.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { dragonCreditLine } from "@/lib/scene3d/xianxia/credits";
@@ -58,13 +58,13 @@ function runClipCommand(arg: string): Promise<unknown> {
 function runPosterCommand(arg: string): Promise<unknown> {
   try {
     const realms = parseXianxiaPosterArg(arg);
-    return runPosterFiles(realms);
+    return generatePosters(realms);
   } catch (error) {
     return Promise.reject(error);
   }
 }
 
-function runPosterFiles(realms: readonly RealmId[]): Promise<unknown> {
+function generatePosters(realms: readonly RealmId[]): Promise<unknown> {
   return runXianxiaPoster({ realms, outDir: process.env.XIANXIA_POSTER_DIR ?? DEFAULT_POSTER_DIR, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then((files) => {
     console.log(`Đã sinh ${files.join(", ")}`);
     return files;
