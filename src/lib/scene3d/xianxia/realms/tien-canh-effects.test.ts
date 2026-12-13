@@ -62,6 +62,7 @@ describe("tia sáng từ trăng (8v)", () => {
     expect(rays.geometry.getAttribute("position").count / 3).toBeGreaterThanOrEqual(MIN_RAYS);
     expect((rays.material as ShaderMaterial).blending).toBe(AdditiveBlending);
     expect((rays.material as ShaderMaterial).depthWrite).toBe(false);
+    expect((rays.material as ShaderMaterial).depthTest).toBe(true);
   });
 
   it("bám theo camera theo hướng trăng, không thị sai", () => {

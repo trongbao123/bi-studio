@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createGradePass, GRADE } from "@/lib/scene3d/xianxia/grade";
-import { postPassOrder } from "@/lib/scene3d/xianxia/post-fx";
+import { disposePasses, GRADE_MIN_BLOOM_SCALE, postPassOrder } from "@/lib/scene3d/xianxia/post-fx";
 
 describe("chỉnh màu điện ảnh (8v)", () => {
   it("vùng tối ngả xanh ngọc (xanh lá/lam trội đỏ), highlight ngả ấm (đỏ trội lam)", () => {
@@ -26,5 +26,16 @@ describe("chỉnh màu điện ảnh (8v)", () => {
   it("thứ tự pass: vẽ → bloom → chỉnh màu → (SMAA) → xuất", () => {
     expect(postPassOrder({ bloomScale: 0.5, smaa: false })).toEqual(["render", "bloom", "grade", "output"]);
     expect(postPassOrder({ bloomScale: 0.5, smaa: true })).toEqual(["render", "bloom", "grade", "smaa", "output"]);
+  });
+
+  it("chất lượng thấp (bloomScale dưới ngưỡng) bỏ pass chỉnh màu", () => {
+    expect(postPassOrder({ bloomScale: GRADE_MIN_BLOOM_SCALE - 0.05, smaa: false })).toEqual(["render", "bloom", "output"]);
+    expect(postPassOrder({ bloomScale: GRADE_MIN_BLOOM_SCALE, smaa: false })).toContain("grade");
+  });
+
+  it("disposePasses gọi dispose đúng một lần cho từng pass có dispose", () => {
+    const passes = [{ dispose: vi.fn() }, { dispose: vi.fn() }, {}, { dispose: vi.fn() }];
+    disposePasses(passes);
+    for (const pass of passes) if ("dispose" in pass) expect(pass.dispose).toHaveBeenCalledTimes(1);
   });
 });

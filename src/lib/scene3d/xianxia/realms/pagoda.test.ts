@@ -1,5 +1,6 @@
 import { Box3, Vector3, type Mesh, type MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
+import { bellCenters, HORN_LENGTH, hornBases } from "@/lib/scene3d/xianxia/realms/pagoda-details";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 
 const TIERS = 9;
@@ -38,15 +39,30 @@ describe("tháp chùa chi tiết (8v)", () => {
     expect(rail.getSize(new Vector3()).x).toBeLessThanOrEqual(whole.getSize(new Vector3()).x);
   });
 
-  it("đầu đao vàng kim ở bốn góc hiên mỗi tầng, bóng kim loại", () => {
-    const horns = mesh("eave-horns");
+  it("đầu đao vàng kim đúng 4 góc × 9 tầng, bóng kim loại, nằm ở góc hiên", () => {
     expect(standard("eave-horns").metalness).toBeGreaterThanOrEqual(0.7);
-    expect(horns.geometry.getAttribute("position").count).toBeGreaterThanOrEqual(TIERS * 4 * 6);
+    const bases = hornBases();
+    expect(bases).toHaveLength(TIERS * 4);
+    const corners = new Set(bases.map(([x, , z]) => `${Math.sign(x)},${Math.sign(z)}`));
+    expect(corners.size).toBe(4);
+    const box = new Box3().setFromObject(mesh("eave-horns"));
+    for (const [x, y, z] of bases) expect(box.containsPoint(new Vector3(x, y, z))).toBe(true);
   });
 
-  it("chuông gió treo ở đầu đao: mỗi góc mỗi tầng thêm một quả vào mesh vàng", () => {
-    const horns = mesh("eave-horns").geometry.getAttribute("position").count;
-    expect(horns).toBeGreaterThanOrEqual(TIERS * 4 * (6 + 30));
+  it("đúng 36 chuông, mỗi chuông treo sát đầu đao của nó và nằm trong mesh vàng", () => {
+    const bells = bellCenters();
+    const bases = hornBases();
+    expect(bells).toHaveLength(TIERS * 4);
+    const box = new Box3().setFromObject(mesh("eave-horns"));
+    bells.forEach((bell, index) => {
+      const base = new Vector3(...bases[index]);
+      const position = new Vector3(...bell);
+      expect(position.distanceTo(base)).toBeLessThan(HORN_LENGTH);
+      expect(position.y).toBeGreaterThan(base.y);
+      expect(Math.sign(position.x)).toBe(Math.sign(base.x));
+      expect(Math.sign(position.z)).toBe(Math.sign(base.z));
+      expect(box.containsPoint(position)).toBe(true);
+    });
   });
 
   it("đế đá có bậc thềm và đá lát khác vật liệu tường/mái", () => {

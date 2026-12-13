@@ -14,6 +14,7 @@ import {
   STAR_COUNT,
   visibleCount,
 } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
+import { ISLAND_TOP_Y } from "@/lib/scene3d/xianxia/realms/scenery";
 import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
 const SEED = 9;
@@ -92,6 +93,10 @@ describe("bố cục đèn lồng theo cụm (8v)", () => {
 });
 
 describe("hoa đào quanh cây (8v)", () => {
+  it("hộp hoa đào không chìm dưới mặt đảo", () => {
+    expect(PETAL_BOX.min[1]).toBeGreaterThanOrEqual(ISLAND_TOP_Y);
+  });
+
   const spots = BLOSSOM_SPOTS.map((spot) => [PAGODA_ORIGIN[0] + spot.x, PAGODA_ORIGIN[2] + spot.z]);
 
   it("mỗi cánh hoa neo quanh một gốc cây, không rải khắp trời", () => {

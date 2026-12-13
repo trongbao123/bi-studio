@@ -11,7 +11,7 @@ const MIN_STATION_GAP = 5;
 const SIDE_BAND = { min: 0.2, max: 0.45 };
 const VERTICAL_BAND = { min: -0.6, max: 0.4 };
 const SEED = 5;
-const DRAW_CALL_BUDGET = 145;
+const DRAW_CALL_BUDGET = 125;
 const TRIANGLE_BUDGET = 260_000;
 
 function cameraAt(station: CameraStation): PerspectiveCamera {
@@ -145,7 +145,7 @@ describe("cõi Tiên cảnh", () => {
     expect(realm.scene.children.filter((node) => node.name === "mountains")).toHaveLength(5);
   });
 
-  it("ngân sách vẽ: số lệnh vẽ không tăng và tam giác tăng không quá 15% so với đo trước 8v (145 lệnh, 229 nghìn tam giác)", () => {
+  it("ngân sách vẽ: số lệnh vẽ ≤ 125 (đo 119, trước 8v là 145) và tam giác ≤ 260 nghìn (đo 248 nghìn, trước 8v là 229 nghìn: chi tiết tháp thêm tam giác nhưng gộp mesh)", () => {
     const realm = createTienCanhRealm({ seed: SEED });
     realm.setQuality(FILM_QUALITY);
     let calls = 0;
@@ -160,6 +160,20 @@ describe("cõi Tiên cảnh", () => {
     });
     expect(calls).toBeLessThanOrEqual(DRAW_CALL_BUDGET);
     expect(triangles).toBeLessThanOrEqual(TRIANGLE_BUDGET);
+  });
+
+  it("sương hồ và hoa đào mỏng đi theo particleDensity", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    const blossoms = realm.scene.getObjectByName("sakura-blossoms") as InstancedMesh;
+    const mist = realm.scene.getObjectByName("lake-mist") as Mesh;
+    const strength = () => (mist.material as ShaderMaterial).uniforms.uStrength.value as number;
+    realm.setQuality(FILM_QUALITY);
+    const full = blossoms.count;
+    expect(strength()).toBeCloseTo(1, 6);
+    realm.setQuality({ ...FILM_QUALITY, particleDensity: 0.2 });
+    expect(blossoms.count).toBeLessThan(full);
+    expect(blossoms.count).toBeGreaterThan(full * 0.4);
+    expect(strength()).toBeLessThan(1);
   });
 
   it("đèn trăng đặt phía trăng, trên mặt hồ, chiếu về tháp", () => {
