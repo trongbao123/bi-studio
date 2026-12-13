@@ -45,4 +45,26 @@ describe("watchPixelRatio", () => {
     fire("(resolution: 1dppx)", 3);
     expect(seen).toEqual([1]);
   });
+
+  it("onChange gọi stop() ngay trong lúc báo thì không đăng ký lại", () => {
+    const { env, fire, active } = makeEnv(2);
+    let stop: () => void = () => undefined;
+    stop = watchPixelRatio(() => stop(), env);
+    fire("(resolution: 2dppx)", 1);
+    expect(active("(resolution: 1dppx)")).toBe(0);
+    expect(active("(resolution: 2dppx)")).toBe(0);
+  });
+
+  it("onChange ném lỗi thì vẫn đăng ký lại, watcher không chết", () => {
+    const { env, fire, active } = makeEnv(2);
+    const seen: number[] = [];
+    watchPixelRatio((d) => {
+      seen.push(d);
+      if (d === 1) throw new Error("boom");
+    }, env);
+    expect(() => fire("(resolution: 2dppx)", 1)).toThrow("boom");
+    expect(active("(resolution: 1dppx)")).toBe(1);
+    fire("(resolution: 1dppx)", 3);
+    expect(seen).toEqual([1, 3]);
+  });
 });

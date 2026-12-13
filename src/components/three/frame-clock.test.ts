@@ -57,4 +57,8 @@ describe("createFrameGate", () => {
     gate.reset();
     expect(gate.shouldRender(1)).toBe(true);
   });
+
+  it.each([0, -30, Number.NaN, Number.POSITIVE_INFINITY])("từ chối fps không hợp lệ %s", (fps) => {
+    expect(() => createFrameGate(fps)).toThrow(RangeError);
+  });
 });

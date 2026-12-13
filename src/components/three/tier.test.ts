@@ -3,6 +3,7 @@ import {
   downgradeProfile,
   needsSceneRebuild,
   pickProfile,
+  profileForTier,
   resolveScene,
   toRenderQuality,
   type DeviceSignals,
@@ -124,5 +125,14 @@ describe("needsSceneRebuild", () => {
   it("đổi tier thì dựng lại cảnh", () => {
     expect(needsSceneRebuild(C3, H)).toBe(true);
     expect(needsSceneRebuild(H, A)).toBe(true);
+  });
+});
+
+describe("profileForTier", () => {
+  it("trả bậc cao nhất của tier: cinematic → C0, hero → H, ambient → A, poster → P", () => {
+    expect(profileForTier("cinematic")).toEqual(C0);
+    expect(profileForTier("hero")).toEqual(H);
+    expect(profileForTier("ambient")).toEqual(A);
+    expect(profileForTier("poster")).toEqual(P);
   });
 });
