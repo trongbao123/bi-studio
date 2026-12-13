@@ -52,7 +52,7 @@ function makeRealmFactory() {
       id,
       scene: new Scene(),
       stationFor: (requested) => structuredClone(TIEN_CANH_STATIONS[requested]),
-      actorPathsFor: vi.fn((_requested: RealmId, _layout: ActorLayout) => ({ dragon: pathFor(index), phoenix: pathFor(index + 4) })),
+      actorPathsFor: vi.fn<(requested: RealmId, layout: ActorLayout) => ActorPaths>(() => ({ dragon: pathFor(index), phoenix: pathFor(index + 4) })),
       update: vi.fn(),
       setQuality: (q) => setQualityCalls.push(q),
       dispose: () => {
