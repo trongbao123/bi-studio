@@ -74,4 +74,9 @@ describe("chế độ Chrome", () => {
     expect(() => assertRendererMatches("ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)", { gpu: true })).not.toThrow();
     expect(() => assertRendererMatches("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))", { gpu: false })).not.toThrow();
   });
+
+  it("(i2) đòi GPU mà không biết bộ vẽ (thiếu WEBGL_debug_renderer_info) thì ném", () => {
+    expect(() => assertRendererMatches("unknown", { gpu: true })).toThrow(/Chrome không dùng GPU/);
+    expect(() => assertRendererMatches("unknown", { gpu: false })).not.toThrow();
+  });
 });

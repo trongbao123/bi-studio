@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("./xianxia-clip", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./xianxia-clip")>()),
+  runXianxiaClip: vi.fn(async () => ({ frames: 125, renderer: "gpu", totalMs: 1 })),
+  runXianxiaPoster: vi.fn(async () => ["public/realms/tien-canh.webp"]),
+}));
+
 import { parseShotStation, xianxiaCommand, xianxiaRun } from "./xianxia-command";
 
 describe("lệnh xianxia", () => {
@@ -10,8 +16,13 @@ describe("lệnh xianxia", () => {
     await expect(xianxiaCommand("xianxiashot:la:6")).rejects.toThrow(/xianxiashot:<scene>:<giây>/);
   });
 
-  it("lệnh chưa làm ở Task 5 reject với 'chưa hỗ trợ'", async () => {
-    await expect(xianxiaRun("xianxiaclip:tien-canh:5")).rejects.toThrow(/chưa hỗ trợ/);
+  it("xianxiaclip và xianxiaposter là lệnh đã hỗ trợ (không trả null)", async () => {
+    expect(xianxiaCommand("xianxiaclip:tien-canh:5")).not.toBeNull();
+    await expect(xianxiaRun("xianxiaposter")).resolves.toBeDefined();
+  });
+
+  it("xianxiaclip cõi chưa dựng reject vì lỗi cú pháp", async () => {
+    await expect(xianxiaCommand("xianxiaclip:day-bien:5")).rejects.toThrow(/xianxiaclip:<realm>:<giây>/);
   });
 
   it("lệnh lạ bắt đầu bằng xianxia reject", async () => {
