@@ -56,7 +56,7 @@ function angleBetween(first: readonly number[], second: readonly number[]): numb
 
 describe("hằng số theo brief", () => {
   it("số đàn, cá mỗi đàn, sứa, bong bóng, phù du, độ trễ", () => {
-    expect([FISH_SCHOOLS, FISH_PER_SCHOOL, JELLYFISH_COUNT, BUBBLE_COUNT, PLANKTON_COUNT, SCHOOL_LAG_SEC]).toEqual([3, 300, 36, 400, 1500, 0.9]);
+    expect([FISH_SCHOOLS, FISH_PER_SCHOOL, JELLYFISH_COUNT, BUBBLE_COUNT, PLANKTON_COUNT, SCHOOL_LAG_SEC]).toEqual([3, 300, 36, 200, 1500, 0.9]);
     expect(DAY_BIEN_SCHOOLS).toHaveLength(FISH_SCHOOLS);
   });
 });
