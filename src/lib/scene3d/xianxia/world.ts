@@ -4,7 +4,7 @@ import { createPostChain, type PostChainFactory } from "@/lib/scene3d/xianxia/po
 import { stillQuality, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
-import { createTienCanhRealm } from "@/lib/scene3d/xianxia/realms/tien-canh";
+import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
 import { CLOUD_PALETTE } from "@/lib/scene3d/xianxia/cloud-shading";
 import { cloudDrift, createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
@@ -129,7 +129,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
 
   constructor(private readonly opts: XianxiaWorldOptions) {
     this.renderer = opts.renderer;
-    this.realmFactory = opts.realmFactory ?? ((_id, seed) => createTienCanhRealm({ seed }));
+    this.realmFactory = opts.realmFactory ?? createRealm;
     this.resolveRealm = opts.resolveRealm ?? resolveImplementedRealm;
     this.appliedQuality = opts.quality;
     this.renderer.setClearColor(CLEAR_COLOR, 1);

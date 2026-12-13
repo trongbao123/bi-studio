@@ -6,7 +6,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import type { XianxiaInitOptions } from "@/lib/scene3d/xianxia/entry";
 import { DRAGON_MODEL_URL, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
 import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SIZE } from "@/lib/scene3d/xianxia/poster";
-import { IMPLEMENTED_REALMS, type RealmId } from "@/lib/scene3d/xianxia/realm";
+import { FILM_READY_REALMS, IMPLEMENTED_REALMS, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import { XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { assertRendererMatches, attachEncoder, bundleBrowserEntry, captureFrames, chromeLaunchOptions, findChrome, FRAME_TIMEOUT_MS, runFfmpeg, startEncoder, withTimeout, type PhaseSamples } from "./three-browser";
 
@@ -155,16 +155,16 @@ function clipSyntaxError(arg: string, reason: string): Error {
   return new Error(`Lệnh clip không hợp lệ "${arg}": ${reason}. Cú pháp: ${CLIP_SYNTAX}`);
 }
 
-function isImplementedRealm(value: string): value is RealmId {
-  return (IMPLEMENTED_REALMS as ReadonlySet<string>).has(value);
+function isFilmReadyRealm(value: string): value is RealmId {
+  return (FILM_READY_REALMS as ReadonlySet<string>).has(value);
 }
 
-/** Đọc `xianxiaclip:<realm>:<giây>[:<W>x<H>]`; mặc định 25 fps, 1920×1080, siêu lấy mẫu 1,5; giây nguyên 1–60, chỉ cõi đã dựng. */
+/** Đọc `xianxiaclip:<realm>:<giây>[:<W>x<H>]`; mặc định 25 fps, 1920×1080, siêu lấy mẫu 1,5; giây nguyên 1–60, chỉ cõi đăng ký trong `FILM_READY_REALMS`. */
 export function parseXianxiaClipArg(arg: string): ClipConfig {
   const match = CLIP_ARG.exec(arg);
   if (!match) throw clipSyntaxError(arg, "sai dạng");
   const [, realm, secondsText, widthText, heightText] = match;
-  if (!isImplementedRealm(realm)) throw clipSyntaxError(arg, `cõi "${realm}" chưa dựng hoặc không có`);
+  if (!isFilmReadyRealm(realm)) throw clipSyntaxError(arg, `cõi "${realm}" chưa dựng hoặc không có (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
   const seconds = WHOLE_SECONDS_TEXT.test(secondsText) ? Number(secondsText) : Number.NaN;
   if (!(seconds >= CLIP_MIN_SECONDS && seconds <= CLIP_MAX_SECONDS)) throw clipSyntaxError(arg, `giây phải là số nguyên ${CLIP_MIN_SECONDS}–${CLIP_MAX_SECONDS}`);
   const width = widthText ? Number(widthText) : DEFAULT_WIDTH;
