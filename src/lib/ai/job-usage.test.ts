@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
-  const onConflictDoUpdate = vi.fn(async (_config: unknown): Promise<void> => undefined);
-  const values = vi.fn((_row: unknown) => ({ onConflictDoUpdate }));
-  const insert = vi.fn((_table: unknown) => ({ values }));
+  const onConflictDoUpdate = vi.fn<(config: unknown) => Promise<void>>(async () => undefined);
+  const values = vi.fn<(row: unknown) => { onConflictDoUpdate: typeof onConflictDoUpdate }>(() => ({ onConflictDoUpdate }));
+  const insert = vi.fn<(table: unknown) => { values: typeof values }>(() => ({ values }));
   return { onConflictDoUpdate, values, insert, db: () => ({ insert }) };
 });
 vi.mock("@/db", () => ({ db: mocks.db }));
 
 import {
-  buildUsageDelta, drainPendingUsage, estimateCostUsd, jobUsageSummary, mergeDeltas, recordJobUsage, vnDay,
+  buildUsageDelta, drainPendingUsage, estimateCostUsd, exitWhenUsageSettled, jobUsageSummary, mergeDeltas, recordJobUsage, vnDay,
   type JobUsageRow, type PriceTable,
 } from "./job-usage";
 
@@ -130,5 +130,23 @@ describe("recordJobUsage / drainPendingUsage", () => {
     recordJobUsage(buildUsageDelta({ ...baseCall, usage: null }));
     await drainPendingUsage();
     expect(mocks.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe("exitWhenUsageSettled", () => {
+  it("chờ ghi thống kê xong rồi mới thoát với đúng mã", async () => {
+    const order: string[] = [];
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => { order.push("exit"); }) as never);
+    let release: () => void = () => {};
+    mocks.onConflictDoUpdate.mockImplementationOnce(() => new Promise<void>((resolve) => { release = () => { order.push("ghi xong"); resolve(); }; }));
+    recordJobUsage(buildUsageDelta({ ...baseCall, usage: null }));
+    const exiting = exitWhenUsageSettled(3);
+    await Promise.resolve();
+    expect(exit).not.toHaveBeenCalled();
+    release();
+    await exiting;
+    expect(order).toEqual(["ghi xong", "exit"]);
+    expect(exit).toHaveBeenCalledWith(3);
+    exit.mockRestore();
   });
 });

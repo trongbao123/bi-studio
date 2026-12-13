@@ -90,6 +90,7 @@ import { narratorFor, type NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { loadNarrators } from "./tts-narrators";
 import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, speakVieneu, vieneuEnabled, vieneuVoiceFor } from "./tts-vieneu";
 import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
+import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
 
@@ -2206,6 +2207,9 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 }
 
+/** Hết lượt AI, còn cảnh dựng dở hoặc thiếu giọng là việc chờ lượt sau (mã 0); lỗi khác thoát mã 1 để job Actions hiện đỏ. */
+const exitCodeAfterFailure = (e: unknown) => (e instanceof QuotaExhaustedError || e instanceof LifeScenesPendingError || e instanceof VoiceUnavailableError ? 0 : 1);
+
 // CLI: tsx pipeline/render.ts <videoId>  |  "seo:<videoId>" = chỉ làm lại SEO + cập nhật YouTube (không render)
 // |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
 if (process.argv[1]?.endsWith("render.ts")) {
@@ -2308,10 +2312,10 @@ if (process.argv[1]?.endsWith("render.ts")) {
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
   runJob().then(
-    () => process.exit(0),
+    () => exitWhenUsageSettled(0),
     (e) => {
       console.error(e);
-      process.exit(e instanceof QuotaExhaustedError || e instanceof LifeScenesPendingError || e instanceof VoiceUnavailableError ? 0 : 1);
+      void exitWhenUsageSettled(exitCodeAfterFailure(e));
     },
   );
 }

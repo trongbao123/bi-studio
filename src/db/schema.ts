@@ -1,5 +1,5 @@
 import type { ManualEditLease } from "@/lib/crew/manual-edit-lease";
-import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { bigint, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
@@ -328,6 +328,29 @@ export const aiUsage = pgTable(
     limited: boolean("limited").notNull().default(false),
   },
   (t) => [unique("ai_usage_day_model").on(t.day, t.model)],
+);
+
+/**
+ * Thống kê gọi AI theo việc, theo ngày giờ Việt Nam: lượt, lỗi, hết quota, token (null = CLI không trả), chi phí quy đổi
+ * (micro-USD, null khi thiếu token/giá), thời gian xử lý và giây GPU. `ai_usage` giữ nguyên cho quota.
+ */
+export const aiJobUsage = pgTable(
+  "ai_job_usage",
+  {
+    day: text("day").notNull(),
+    job: text("job").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    calls: integer("calls").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    quotaHits: integer("quota_hits").notNull().default(0),
+    tokensIn: bigint("tokens_in", { mode: "number" }),
+    tokensOut: bigint("tokens_out", { mode: "number" }),
+    costMicros: bigint("cost_micros", { mode: "number" }),
+    durationMs: bigint("duration_ms", { mode: "number" }).notNull().default(0),
+    gpuSeconds: doublePrecision("gpu_seconds").notNull().default(0),
+  },
+  (t) => [unique("ai_job_usage_day_job_provider_model").on(t.day, t.job, t.provider, t.model)],
 );
 
 /** Toạ độ địa danh đã tra (OpenStreetMap Nominatim) — lat/lon NULL nghĩa là đã tra và không tìm thấy. */

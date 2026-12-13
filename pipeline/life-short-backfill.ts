@@ -14,6 +14,7 @@ import { legacyCues, measureBodyOffset, type LegacyScene } from "./life-short-cu
 import { queueCompanion } from "./companion-short";
 import { downloadReleaseAsset, signedAssetUrl } from "./release";
 import { parseSilenceMids, type Cue } from "./text";
+import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 
 /**
  * Danh sách mặc định, theo thứ tự lượt xem (video đang có view đi trước). Không tự quét kênh vì các hàng chương cũ (#1–#6)
@@ -124,4 +125,4 @@ async function main(): Promise<void> {
 }
 
 // CLI: import module này (test) không tự chạy.
-if (process.argv[1]?.endsWith("life-short-backfill.ts")) main().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
+if (process.argv[1]?.endsWith("life-short-backfill.ts")) main().then(() => exitWhenUsageSettled(0), (error) => { console.error(error); return exitWhenUsageSettled(1); });

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const onConflictDoUpdate = vi.fn(async () => undefined);
-  const values = vi.fn((_row: unknown) => ({ onConflictDoUpdate }));
+  const values = vi.fn<(row: unknown) => { onConflictDoUpdate: typeof onConflictDoUpdate }>(() => ({ onConflictDoUpdate }));
   return { values, onConflictDoUpdate, db: () => ({ insert: () => ({ values }) }) };
 });
 vi.mock("@/db", () => ({ db: mocks.db }));
