@@ -11,7 +11,7 @@ export const ROOF_OVERLAP = 0.4;
 export const BEAM_HEIGHT = 0.4;
 export const BEAM_FLARE = 0.55;
 export const FACE_ANGLES = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const;
-export const GOLD_TRIM = new Color("#e0a838");
+export const GOLD_TRIM = new Color("#f2b232");
 /** Ba bậc đế đá thu dần lên thân tháp (nửa cạnh, độ cao). */
 export const PLINTH_STEPS = [{ half: 12.8, height: 0.9 }, { half: 11.9, height: 0.9 }, { half: 11.0, height: 1.0 }] as const;
 

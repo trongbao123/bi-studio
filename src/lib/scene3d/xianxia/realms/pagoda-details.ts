@@ -21,7 +21,8 @@ const PILLAR = { corner: 0.3, mid: 0.2, segments: 8, outset: 0.14, midSpread: 0.
 const RAILING = { distance: 0.95, height: 0.95, postSpacing: 2.0, postWidth: 0.16, railThickness: 0.14 };
 export const HORN_LENGTH = 1.9;
 const HORN = { length: HORN_LENGTH, radius: 0.3, segments: 6, tilt: 0.55, ballRadius: 0.34 };
-const BELL = { radius: 0.24, stretch: 1.25, drop: 0.5, segments: 6 };
+const BELL = { radius: 0.24, stretch: 1.25, hang: 0.3, stringRadius: 0.025, stringSegments: 3, segments: 6 };
+const HORN_ROOT_SINK = 0.1;
 const STAIR = { steps: 6, width: 4.6, run: 0.95 };
 export const FINIAL = { stemHeight: 5.2, stemRadius: 0.3, ringCount: 5, ringRadius: 1.0, orbRadius: 0.75 };
 
@@ -116,15 +117,27 @@ function hornBase(tier: number, sx: number, sz: number): Vector3 {
   return new Vector3(sx * half, tierBaseY(tier) + BODY_HEIGHT + cornerLift(half), sz * half);
 }
 
+const hornDirection = (sx: number, sz: number): Vector3 => new Vector3(sx * HORN.tilt, 1, sz * HORN.tilt).normalize();
+
+function hornTip(tier: number, sx: number, sz: number): Vector3 {
+  const reach = hornDirection(sx, sz).multiplyScalar(HORN.length);
+  return hornBase(tier, sx, sz).add(reach).setY(hornBase(tier, sx, sz).y - HORN_ROOT_SINK + reach.y);
+}
+
+/** Chuông treo thẳng dưới mũi đầu đao bằng sợi dây ngắn, không cắt qua trục đao. */
 function bellAt(tier: number, sx: number, sz: number): Vector3 {
-  const base = hornBase(tier, sx, sz);
-  const reach = HORN.length * HORN.tilt * 0.55;
-  return new Vector3(base.x + sx * reach, base.y + HORN.length * 0.9 - BELL.drop, base.z + sz * reach);
+  const tip = hornTip(tier, sx, sz);
+  return tip.setY(tip.y - BELL.hang - BELL.radius * BELL.stretch);
 }
 
 /** Gốc mọi đầu đao: 4 góc × `PAGODA_TIERS`, theo thứ tự tầng rồi góc. */
 export function hornBases(): [number, number, number][] {
   return Array.from({ length: PAGODA_TIERS }, (_, tier) => CORNERS.map(([sx, sz]) => hornBase(tier, sx, sz).toArray() as [number, number, number])).flat();
+}
+
+/** Mũi mọi đầu đao (cùng thứ tự `hornBases`). */
+export function hornTips(): [number, number, number][] {
+  return Array.from({ length: PAGODA_TIERS }, (_, tier) => CORNERS.map(([sx, sz]) => hornTip(tier, sx, sz).toArray() as [number, number, number])).flat();
 }
 
 /** Tâm mọi chuông gió (cùng thứ tự `hornBases`): mỗi đầu đao một chuông treo ở mũi. */
@@ -140,12 +153,13 @@ export function buildGoldTrim(): BufferGeometry {
   for (let tier = 0; tier < PAGODA_TIERS; tier++) {
     for (const [sx, sz] of CORNERS) {
       const base = hornBase(tier, sx, sz);
-      const direction = new Vector3(sx * HORN.tilt, 1, sz * HORN.tilt).normalize();
-      turn.setFromUnitVectors(up, direction);
-      parts.push(new ConeGeometry(HORN.radius, HORN.length, HORN.segments).translate(0, HORN.length / 2, 0).applyQuaternion(turn).translate(base.x, base.y - 0.1, base.z));
+      turn.setFromUnitVectors(up, hornDirection(sx, sz));
+      parts.push(new ConeGeometry(HORN.radius, HORN.length, HORN.segments).translate(0, HORN.length / 2, 0).applyQuaternion(turn).translate(base.x, base.y - HORN_ROOT_SINK, base.z));
       parts.push(new SphereGeometry(HORN.ballRadius, 6, 4).translate(base.x, base.y - 0.05, base.z));
       const bell = bellAt(tier, sx, sz);
       parts.push(new SphereGeometry(BELL.radius, BELL.segments, 4).scale(1, BELL.stretch, 1).translate(bell.x, bell.y, bell.z));
+      const tip = hornTip(tier, sx, sz);
+      parts.push(new CylinderGeometry(BELL.stringRadius, BELL.stringRadius, BELL.hang + BELL.radius, BELL.stringSegments).translate(tip.x, tip.y - (BELL.hang + BELL.radius) / 2, tip.z));
     }
   }
   const topY = tierBaseY(PAGODA_TIERS - 1) + BODY_HEIGHT + ROOF_RISE * 0.9;

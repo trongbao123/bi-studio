@@ -6,8 +6,9 @@ const ROOF_GRID = 20;
 const ROOF_COURSES = 9;
 const COURSE_RELIEF = 0.07;
 const FASCIA_HEIGHT = 0.7;
-const ROOF_TILE_DARK = new Color("#0b3460");
-const ROOF_TILE_LIGHT = new Color("#2a86c0");
+const HIP_RIDGE_WIDTH = 0.075;
+const ROOF_TILE_DARK = new Color("#0a3f78");
+const ROOF_TILE_LIGHT = new Color("#2a86cc");
 const TILES_PER_TEXTURE = 4;
 
 function smoothstep(edge0: number, edge1: number, value: number): number {
@@ -17,7 +18,7 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
 
 /** 1 trên đường bờ nóc chéo góc (|u| ≈ |v|), giảm dần ra hai bên. */
 function hipRidge(u: number, v: number): number {
-  return 1 - smoothstep(0.0, 0.045, Math.abs(Math.abs(u) - Math.abs(v)));
+  return 1 - smoothstep(0.0, HIP_RIDGE_WIDTH, Math.abs(Math.abs(u) - Math.abs(v)));
 }
 
 type RoofBuffers = { positions: Float32Array; colors: Float32Array; uvs: Float32Array; indices: number[] };
@@ -41,7 +42,7 @@ function addFascia(buffers: RoofBuffers): RoofBuffers {
   loop.forEach((source, index) => {
     const slot = (baseCount + index) * 3;
     nextPositions.set([positions[source * 3], positions[source * 3 + 1] - FASCIA_HEIGHT, positions[source * 3 + 2]], slot);
-    nextColors.set([GOLD_TRIM.r * 0.8, GOLD_TRIM.g * 0.8, GOLD_TRIM.b * 0.8], slot);
+    nextColors.set([GOLD_TRIM.r, GOLD_TRIM.g, GOLD_TRIM.b], slot);
     nextUvs.set([uvs[source * 2], uvs[source * 2 + 1]], (baseCount + index) * 2);
   });
   const nextIndices = [...indices];
@@ -82,7 +83,7 @@ export function roofGeometry(half: number): BufferGeometry {
       positions[slot + 1] = ROOF_RISE * sag + cornerLift(half) * corner + COURSE_RELIEF * course * (1 - smoothstep(0.9, 1, reach));
       positions[slot + 2] = v * half;
       const shade = 0.55 + 0.45 * course;
-      const trim = Math.max(smoothstep(0.95, 0.995, reach), hipRidge(u, v) * 0.7);
+      const trim = Math.max(smoothstep(0.9, 0.97, reach), hipRidge(u, v) * 0.85);
       colors[slot] = dark.r + (light.r - dark.r) * shade + (GOLD_TRIM.r - dark.r) * trim;
       colors[slot + 1] = dark.g + (light.g - dark.g) * shade + (GOLD_TRIM.g - dark.g) * trim;
       colors[slot + 2] = dark.b + (light.b - dark.b) * shade + (GOLD_TRIM.b - dark.b) * trim;

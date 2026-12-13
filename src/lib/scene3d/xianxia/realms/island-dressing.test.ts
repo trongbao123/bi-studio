@@ -1,12 +1,13 @@
 import { Matrix4, Vector3, type InstancedMesh } from "three";
 import { describe, expect, it } from "vitest";
-import { createIslandDressing, rockTone } from "@/lib/scene3d/xianxia/realms/island-dressing";
+import { createIslandDressing, mossWeight, rockTone } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { SKY_ISLANDS, type IslandSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 
 const SEED = 6;
 const GRASS_MIN = 10;
 const VINES_MIN = 6;
 const SPIKES_MIN = 8;
+const TREE_MIN_ABOVE_TOP = 0.2;
 
 const dressing = createIslandDressing(SKY_ISLANDS, SEED);
 const layer = (name: string): InstancedMesh => dressing.getObjectByName(name) as InstancedMesh;
@@ -65,6 +66,27 @@ describe("vân đá dọc (8v)", () => {
       const tone = rockTone(x, x * 0.5, -x);
       expect(tone).toBeGreaterThan(0.3);
       expect(tone).toBeLessThan(1.5);
+    }
+  });
+});
+
+describe("AC-2 rêu và cây trên đảo", () => {
+  it("rêu chỉ phủ mặt hướng lên: trọng số 0 ở mặt đứng/mặt dưới, gần 1 ở mặt trên, tăng đơn điệu", () => {
+    expect(mossWeight(-1)).toBe(0);
+    expect(mossWeight(0)).toBe(0);
+    expect(mossWeight(1)).toBeGreaterThan(0.9);
+    const samples = [0.2, 0.4, 0.6, 0.8, 1].map(mossWeight);
+    samples.slice(1).forEach((value, index) => expect(value).toBeGreaterThanOrEqual(samples[index]));
+  });
+
+  it("có lớp cây nhỏ mọc trên mặt đảo, mỗi đảo vài cây", () => {
+    const trees = dressing.getObjectByName("island-trees") as InstancedMesh | undefined;
+    expect(trees).toBeDefined();
+    expect(trees!.count).toBeGreaterThanOrEqual(SKY_ISLANDS.length * 3);
+    for (const point of positions(trees!)) {
+      const spec = owner(point)!;
+      expect(spec).toBeDefined();
+      expect(point.y).toBeGreaterThanOrEqual(spec.at[1] + TREE_MIN_ABOVE_TOP);
     }
   });
 });

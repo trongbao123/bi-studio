@@ -15,7 +15,7 @@ import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import { createGlowSprites, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
-import { createIslandDressing, islandDepth, rockTone, taperAt, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
+import { createIslandDressing, islandDepth, mossWeight, rockTone, taperAt, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { jitter, paint } from "@/lib/scene3d/xianxia/realms/scenery";
 import { MIST_FRAGMENT, MIST_VERTEX } from "@/lib/scene3d/xianxia/shaders/mist.glsl";
 import { WATERFALL_FRAGMENT, WATERFALL_VERTEX } from "@/lib/scene3d/xianxia/shaders/waterfall.glsl";
@@ -35,10 +35,14 @@ export const SKY_ISLANDS: readonly IslandSpec[] = [
 ];
 
 const ISLAND_THICKNESS = 0.8;
-const ISLAND_TOP = new Color("#35476e");
-const ISLAND_MOSS = new Color("#2f8a78");
-const ISLAND_BOTTOM = new Color("#0c0e22");
-const ISLAND_EMISSIVE = new Color("#202b5c");
+const ISLAND_TOP = new Color("#4a6a92");
+const ISLAND_STRATUM = new Color("#a3b0c0");
+const ISLAND_MOSS = new Color("#3fae8a");
+const ISLAND_MOSS_WARM = new Color("#8cbc58");
+const ISLAND_BOTTOM = new Color("#0e1a30");
+const ISLAND_EMISSIVE = new Color("#1d4468");
+const STRATA = { period: 1.25, wobble: 3.2, depth: 0.7 } as const;
+const DRIP = { reach: 0.2, floorNormal: -0.1, threshold: 0.42 } as const;
 const WATERFALL = { width: 0.3, edge: 0.82, mistColor: [1.2, 1.6, 2.0], mistSize: 0.55 } as const;
 const GLOW_WARM = [2.2, 0.85, 0.2] as const;
 const WATER_TOP = 0.6;
@@ -58,10 +62,15 @@ function islandBody(spec: IslandSpec, rand: () => number): BufferGeometry {
     const taper = y < 0 ? taperAt(spec, y) : 1;
     positions.setXYZ(index, positions.getX(index) * spec.radius * taper, y < 0 ? y * depth : y * ISLAND_THICKNESS, positions.getZ(index) * spec.radius * taper);
   }
-  return paint(rock, (x, y, z) => {
+  return paint(rock, (x, y, z, normalY) => {
     const facet = 0.8 + 0.4 * cellNoise(x, y, z);
-    const base = y >= 0 ? ISLAND_TOP.clone().lerp(ISLAND_MOSS, Math.min(1, y / ISLAND_THICKNESS + 0.45)) : ISLAND_TOP.clone().lerp(ISLAND_BOTTOM, Math.min(1, -y / (depth * 0.8)));
-    return base.multiplyScalar(facet * (y >= 0 ? 1 : rockTone(x, y, z)));
+    const fade = y >= 0 ? 0 : Math.min(1, -y / (depth * 0.8));
+    const band = 0.5 + 0.5 * Math.sin(y * STRATA.period + cellNoise(x * 0.4, 0, z * 0.4) * STRATA.wobble);
+    const rock = ISLAND_TOP.clone().lerp(ISLAND_STRATUM, band * STRATA.depth).lerp(ISLAND_BOTTOM, fade);
+    const drips = normalY > DRIP.floorNormal && y < 0 && -y < depth * DRIP.reach && cellNoise(x * 0.8, 3, z * 0.8) > DRIP.threshold ? 0.85 : 0;
+    const lushness = Math.max(mossWeight(normalY) * (y >= -0.2 ? 1 : 0), drips);
+    const moss = ISLAND_MOSS.clone().lerp(ISLAND_MOSS_WARM, cellNoise(x * 0.5, 1, z * 0.5));
+    return rock.lerp(moss, lushness).multiplyScalar(facet * (y >= 0 ? 1 : rockTone(x, y, z)));
   });
 }
 
@@ -98,7 +107,7 @@ export function createFloatingIslands(seed: number, time: IUniform<number>): Gro
   const rand = createRandom(seed + 909);
   const group = new Group();
   group.name = "sky-islands";
-  const material = withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, emissive: ISLAND_EMISSIVE, emissiveIntensity: 0.45 });
+  const material = withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, emissive: ISLAND_EMISSIVE, emissiveIntensity: 0.55 });
   const template = createPagoda({ detail: "far" });
   const glows: GlowItem[] = [];
   for (const spec of SKY_ISLANDS) {
@@ -129,10 +138,10 @@ export type MistBand = { radius: number; baseY: number; height: number; color: s
 
 /** Các dải sương xen giữa các lớp núi (xa → gần) và một dải sát mặt hồ; lớp xa dày và sáng hơn. */
 export const MIST_BANDS: readonly MistBand[] = [
-  { radius: 330, baseY: -4, height: 70, color: "#7b62b8", opacity: 0.2 },
-  { radius: 268, baseY: -4, height: 48, color: "#5d4aa0", opacity: 0.18 },
-  { radius: 205, baseY: -3, height: 32, color: "#4a3c90", opacity: 0.16 },
-  { radius: 130, baseY: -1, height: 18, color: "#6a58b0", opacity: 0.12 },
+  { radius: 330, baseY: -4, height: 70, color: "#3f9bb0", opacity: 0.2 },
+  { radius: 268, baseY: -4, height: 48, color: "#2f7fa6", opacity: 0.18 },
+  { radius: 205, baseY: -3, height: 32, color: "#2a6aa0", opacity: 0.16 },
+  { radius: 130, baseY: -1, height: 18, color: "#3a8cb4", opacity: 0.12 },
 ];
 
 /** Dải sương ngang quanh cảnh theo `MIST_BANDS`, chuyển động chậm; mỗi dải là ống hở trong suốt. */
