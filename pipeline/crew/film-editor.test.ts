@@ -5,13 +5,6 @@ import { defaultEdl, shotIdOf, type DirectorShot, type EdlShot } from "@/lib/cre
 import type { QcIssue } from "@/lib/crew/qc-types";
 import { editWindows, patchEdl, runFilmEditor } from "./film-editor";
 
-// `loadCrewOverrides` thật (gọi qua `vi.fn(actual…)`) — mock để 1 test ép nó ném (mất kết nối DB) mà các
-// test khác (patchEdl…) vẫn chạy bình thường qua implementation thật (chỉ "Once" bị ép ném, không toàn file).
-vi.mock("@/lib/crew/overrides", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/crew/overrides")>();
-  return { ...actual, loadCrewOverrides: vi.fn(actual.loadCrewOverrides) };
-});
-
 function shot(id: string, start: number, end: number): DirectorShot {
   return { id, start, end };
 }
@@ -148,19 +141,23 @@ describe("runFilmEditor", () => {
     expect(result.aiWindows).toBe(0);
   });
 
-  it("loadCrewOverrides lỗi (mất kết nối DB) → vẫn gọi AI bằng route mặc định của sổ nhân sự, không ném", async () => {
-    const { loadCrewOverrides } = await import("@/lib/crew/overrides");
-    vi.mocked(loadCrewOverrides).mockRejectedValueOnce(new Error("mất kết nối DB"));
+  it("mọi cửa sổ dùng cùng job film-editor, không phụ thuộc vị trí cửa sổ", async () => {
     const provider = fakeProvider([
       fragmentFor(["s0000", "s0001", "s0002"], 0, 600),
       fragmentFor(["s0003", "s0004", "s0005"], 600, 1200),
       fragmentFor(["s0006", "s0007", "s0008"], 1200, 1800),
     ]);
+    await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
+    const requests = provider.generateJson.mock.calls.map(([request]) => request);
+    expect(requests.map((request) => request.job)).toEqual(["film-editor", "film-editor", "film-editor"]);
+    expect(requests.every((request) => request.routes === undefined && request.role === undefined)).toBe(true);
+  });
 
-    const result = await runFilmEditor({ shots, cues: [], channel, seconds: 1800, lessons: "", provider });
-
-    expect(result.edl.shots.map((s) => s.shotId)).toEqual(shots.map((s) => s.id));
-    expect(provider.generateJson).toHaveBeenCalledTimes(3);
+  it("kênh lịch sử: lượt mở đầu trailer cũng dùng job film-editor", async () => {
+    const lichSuShots: DirectorShot[] = [shot(shotIdOf(0), 0, 15), shot(shotIdOf(1), 15, 30)];
+    const provider = fakeProvider([fragmentFor(["s0000", "s0001"], 0, 30), { coldOpen: null, notes: "" }]);
+    await runFilmEditor({ shots: lichSuShots, cues: [], channel: "lich-su", seconds: 30, lessons: "", provider });
+    expect(provider.generateJson.mock.calls.map(([request]) => request.job)).toEqual(["film-editor", "film-editor"]);
   });
 
   it("nhạc cửa sổ 1 lố hết video → bị cắt về đúng biên cửa sổ 1, nhạc các cửa sổ sau vẫn còn", async () => {
@@ -198,6 +195,7 @@ describe("patchEdl", () => {
     const provider = fakeProvider([{ shots: [fixedShot] }]);
 
     const patched = await patchEdl({ edl: oldEdl, issues, shots, cues: [], channel, seconds: 30, lessons: "", provider });
+    expect(provider.generateJson.mock.calls[0][0].job).toBe("technical-editor");
 
     expect(patched.failed).toBe(false);
     expect(patched.edl.shots.find((s) => s.shotId === "s0001")).toEqual(fixedShot);

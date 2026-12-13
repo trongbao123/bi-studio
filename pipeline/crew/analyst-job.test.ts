@@ -266,6 +266,7 @@ describe("runAnalyst", () => {
     expect(deps.insertLesson).toHaveBeenCalledTimes(1);
     const inserted = (deps.insertLesson as unknown as { mock: { calls: NewLessonInput[][] } }).mock.calls[0][0];
     expect(inserted.role).toBe("film-editor");
+    expect(generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "analyst" }));
     expect(inserted.channel).toBe("chuyen-doi");
     expect(closed).toEqual([{ role: "analyst", outcome: "done", summary: expect.stringContaining("đề xuất quy tắc mới") }]);
   });
