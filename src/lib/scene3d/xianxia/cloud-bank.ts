@@ -1,0 +1,225 @@
+import { BackSide, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, ShaderMaterial, SphereGeometry, UniformsLib, UniformsUtils, Vector3, type IUniform } from "three";
+import { createCloudNoiseTexture } from "@/lib/scene3d/xianxia/cloud-noise";
+import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
+import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
+import type { RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
+import { CLOUD_CORE_FRAGMENT, CLOUD_CORE_VERTEX, CLOUD_PUFF_FRAGMENT, CLOUD_PUFF_VERTEX } from "@/lib/scene3d/xianxia/shaders/cloud-bank.glsl";
+import { createRandom } from "@/lib/scene3d/random";
+
+/** Số puff ở mật độ hạt 1, số puff tối thiểu ở mật độ thấp. */
+export const CLOUD_PUFFS = 140;
+export const CLOUD_MIN_PUFFS = 60;
+/** Bán kính lõi cầu che kín; camera trong `0,6 × bán kính` thấy lõi đục hẳn. */
+export const CLOUD_CORE_RADIUS = 4;
+/** Chiều dài (theo trục bay) và bề rộng của khối mây. */
+export const CLOUD_BANK_LENGTH = 22;
+export const CLOUD_BANK_WIDTH = 14;
+/** Màu mây chặn ở mức này, dưới ngưỡng bloom (0,92) để mây không loé sáng. */
+export const CLOUD_COLOR_CEILING = 0.85;
+/** Độ đục tối đa của một puff ở giữa thân. */
+export const PUFF_PEAK_ALPHA = 0.62;
+/** Puff mờ dần khi cách camera trong khoảng `near..far`; dưới `near` quad thu về 0 (không raster). */
+export const PUFF_FADE_DISTANCE = { near: 1.5, far: 6 } as const;
+
+/** Khối mây hiện dần khi camera lại gần: ẩn hẳn từ khoảng cách `hidden`, hiện hẳn trong `visible`. */
+export const BANK_APPROACH_DISTANCE = { visible: 7, hidden: 12.5 } as const;
+
+const PUFF_SIZE = { min: 5.5, max: 10 } as const;
+const PUFF_DRIFT = 0.6;
+const OFFSET_STRIDE = 3;
+const BANK_HEIGHT_RATIO = 0.45;
+const CENTER_RADIUS_EXPONENT = 0.6;
+const HOLE_RATIO = 0.5;
+const MIN_DIRECTION_LENGTH_SQ = 1e-6;
+const CORE_FULL_RATIO = 0.6;
+const NOISE_SIZE = 128;
+const PUFF_TEXTURE_KEY = "cloud-puff";
+const PUFF_RENDER_ORDER = 900;
+const CORE_RENDER_ORDER = 910;
+const CORE_SEGMENTS = { width: 24, height: 16 } as const;
+const BANK_FORWARD = new Vector3(0, 0, 1);
+
+/** Dữ liệu từng puff dựng một lần: lệch khỏi tâm (x,y,z liền nhau), kích thước quad, pha trôi. */
+export type CloudBankTable = { readonly offsets: Float32Array; readonly sizes: Float32Array; readonly phases: Float32Array };
+
+const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const ratio = clamp01((value - edge0) / (edge1 - edge0));
+  return ratio * ratio * (3 - 2 * ratio);
+}
+
+/** Độ đục puff theo khoảng cách tới camera: 0 khi sát camera, 1 từ `PUFF_FADE_DISTANCE.far`; khớp vertex shader. */
+export function puffFade(distance: number): number {
+  return smoothstep(PUFF_FADE_DISTANCE.near, PUFF_FADE_DISTANCE.far, distance);
+}
+
+/**
+ * Độ đục của lõi cầu theo khoảng cách camera–tâm khối: 1 khi camera sâu trong lõi, 0 từ bán kính lõi trở ra.
+ *
+ * @remarks Chỉ phụ thuộc tư thế camera nên thuần theo t.
+ */
+export function coreOpacity(distance: number): number {
+  return smoothstep(CLOUD_CORE_RADIUS, CORE_FULL_RATIO * CLOUD_CORE_RADIUS, distance);
+}
+
+/** Độ đục chung của puff theo khoảng cách camera–tâm khối: 0 khi còn xa, 1 khi camera đã lại gần, để khối mây không bật ra ở đầu chuyến bay. */
+export function bankApproachOpacity(distance: number): number {
+  return smoothstep(BANK_APPROACH_DISTANCE.hidden, BANK_APPROACH_DISTANCE.visible, distance);
+}
+
+/**
+ * Bảng puff: elipxoit dẹt kéo dài theo trục bay (local +z), dày dần về lõi, không tâm puff nào trong `0,5 × CLOUD_CORE_RADIUS` quanh tâm
+ * nên camera bay dọc trục không đâm xuyên tâm puff. Tất định theo `seed`.
+ */
+export function createCloudBankTable(seed: number): CloudBankTable {
+  const random = createRandom(seed);
+  const semiAxes: Vec3 = [CLOUD_BANK_WIDTH / 2, (CLOUD_BANK_WIDTH / 2) * BANK_HEIGHT_RATIO, CLOUD_BANK_LENGTH / 2];
+  const holeRadius = HOLE_RATIO * CLOUD_CORE_RADIUS;
+  const offsets = new Float32Array(CLOUD_PUFFS * OFFSET_STRIDE);
+  const sizes = new Float32Array(CLOUD_PUFFS);
+  const phases = new Float32Array(CLOUD_PUFFS);
+  for (let index = 0; index < CLOUD_PUFFS; index += 1) {
+    const direction = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1);
+    if (direction.lengthSq() < MIN_DIRECTION_LENGTH_SQ) direction.set(0, 0, 1);
+    direction.normalize().multiplyScalar(random() ** CENTER_RADIUS_EXPONENT);
+    const offset = new Vector3(direction.x * semiAxes[0], direction.y * semiAxes[1], direction.z * semiAxes[2]);
+    if (offset.length() < holeRadius) offset.setLength(holeRadius * (1 + random()));
+    offset.toArray(offsets, index * OFFSET_STRIDE);
+    sizes[index] = PUFF_SIZE.min + random() * (PUFF_SIZE.max - PUFF_SIZE.min);
+    phases[index] = random();
+  }
+  return { offsets, sizes, phases };
+}
+
+/** Màu thân, màu viền sáng và hướng tới đèn chính của khối mây, lấy từ look của cõi. */
+export type CloudBankStyle = Pick<RealmLook, "veil" | "veilRim" | "keyLight">;
+
+/**
+ * Khối mây 3D trong toạ độ thế giới: puff instanced mềm (1 lệnh vẽ) + lõi cầu che kín (1 lệnh vẽ).
+ *
+ * @remarks Mới dựng thì ẩn; `place` đặt tâm và trục bay, `setCamera` đặt độ đục lõi theo tư thế camera.
+ * Texture noise dùng chung (`sharedAsset`) nên `dispose` không giải phóng nó.
+ */
+export type CloudBank = {
+  readonly object: Group;
+  place(center: Vec3, axis: Vec3): void;
+  setStyle(style: CloudBankStyle): void;
+  setCamera(position: Vec3): void;
+  setTime(tSec: number): void;
+  setDensity(particleDensity: number): void;
+  setVisible(visible: boolean): void;
+  dispose(): void;
+};
+
+type SharedUniforms = { uTime: IUniform<number>; uVeil: IUniform<Vector3>; uVeilRim: IUniform<Vector3>; uKeyLight: IUniform<Vector3>; uBankOpacity: IUniform<number>; uPuff: IUniform<unknown> };
+
+function createPuffMesh(table: CloudBankTable, shared: SharedUniforms): InstancedMesh {
+  const geometry = new PlaneGeometry(1, 1);
+  geometry.setAttribute("aOffset", new InstancedBufferAttribute(table.offsets, OFFSET_STRIDE));
+  geometry.setAttribute("aSize", new InstancedBufferAttribute(table.sizes, 1));
+  geometry.setAttribute("aPhase", new InstancedBufferAttribute(table.phases, 1));
+  const material = new ShaderMaterial({
+    vertexShader: CLOUD_PUFF_VERTEX,
+    fragmentShader: CLOUD_PUFF_FRAGMENT,
+    uniforms: { ...UniformsUtils.merge([UniformsLib.fog]), ...shared },
+    defines: { PUFF_FADE_NEAR: PUFF_FADE_DISTANCE.near.toFixed(3), PUFF_FADE_FAR: PUFF_FADE_DISTANCE.far.toFixed(3), PUFF_DRIFT: PUFF_DRIFT.toFixed(3), PUFF_PEAK_ALPHA: PUFF_PEAK_ALPHA.toFixed(3), CLOUD_COLOR_CEILING: CLOUD_COLOR_CEILING.toFixed(3) },
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    fog: true,
+  });
+  const mesh = new InstancedMesh(geometry, material, CLOUD_PUFFS);
+  mesh.name = "cloud-puffs";
+  mesh.frustumCulled = false;
+  mesh.renderOrder = PUFF_RENDER_ORDER;
+  return mesh;
+}
+
+function createCoreMesh(shared: SharedUniforms, coreOpacityUniform: IUniform<number>): Mesh {
+  const geometry = new SphereGeometry(CLOUD_CORE_RADIUS, CORE_SEGMENTS.width, CORE_SEGMENTS.height);
+  const material = new ShaderMaterial({
+    vertexShader: CLOUD_CORE_VERTEX,
+    fragmentShader: CLOUD_CORE_FRAGMENT,
+    uniforms: { ...shared, uCoreOpacity: coreOpacityUniform },
+    defines: { CLOUD_COLOR_CEILING: CLOUD_COLOR_CEILING.toFixed(3) },
+    side: BackSide,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+  });
+  const mesh = new Mesh(geometry, material);
+  mesh.name = "cloud-core";
+  mesh.frustumCulled = false;
+  mesh.renderOrder = CORE_RENDER_ORDER;
+  mesh.visible = false;
+  return mesh;
+}
+
+/** Dựng một khối mây; mỗi khối có bảng puff riêng theo `opts.seed`. */
+export function createCloudBank(opts: { seed: number }): CloudBank {
+  const shared: SharedUniforms = {
+    uTime: { value: 0 },
+    uVeil: { value: new Vector3() },
+    uVeilRim: { value: new Vector3() },
+    uKeyLight: { value: new Vector3(0, 1, 0) },
+    uBankOpacity: { value: 0 },
+    uPuff: { value: sharedAsset(PUFF_TEXTURE_KEY, () => createCloudNoiseTexture(NOISE_SIZE)) },
+  };
+  const coreOpacityUniform: IUniform<number> = { value: 0 };
+  const puffs = createPuffMesh(createCloudBankTable(opts.seed), shared);
+  const core = createCoreMesh(shared, coreOpacityUniform);
+  const object = new Group();
+  object.name = "cloud-bank";
+  object.visible = false;
+  object.add(puffs, core);
+  const center = new Vector3();
+  const cameraPosition = new Vector3();
+  let isShown = false;
+  let isDisposed = false;
+
+  const refreshCoreVisibility = (): void => {
+    core.visible = isShown && coreOpacityUniform.value > 0;
+  };
+
+  return {
+    object,
+    place(newCenter, axis) {
+      center.fromArray(newCenter);
+      object.position.copy(center);
+      object.quaternion.setFromUnitVectors(BANK_FORWARD, new Vector3(...axis).normalize());
+    },
+    setStyle(style) {
+      shared.uVeil.value.fromArray(style.veil);
+      shared.uVeilRim.value.fromArray(style.veilRim);
+      shared.uKeyLight.value.fromArray(style.keyLight);
+    },
+    setCamera(position) {
+      const distance = center.distanceTo(cameraPosition.fromArray(position));
+      shared.uBankOpacity.value = bankApproachOpacity(distance);
+      coreOpacityUniform.value = coreOpacity(distance);
+      refreshCoreVisibility();
+    },
+    setTime(tSec) {
+      shared.uTime.value = tSec;
+    },
+    setDensity(particleDensity) {
+      puffs.count = Math.min(CLOUD_PUFFS, Math.max(CLOUD_MIN_PUFFS, visibleCount(CLOUD_PUFFS, particleDensity)));
+    },
+    setVisible(visible) {
+      isShown = visible;
+      object.visible = visible;
+      refreshCoreVisibility();
+    },
+    dispose() {
+      if (isDisposed) return;
+      isDisposed = true;
+      for (const mesh of [puffs, core]) {
+        mesh.geometry.dispose();
+        (mesh.material as ShaderMaterial).dispose();
+      }
+    },
+  };
+}
