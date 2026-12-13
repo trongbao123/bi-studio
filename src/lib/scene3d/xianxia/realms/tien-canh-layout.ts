@@ -87,7 +87,7 @@ export const BLOSSOM_SPOTS: readonly BlossomSpot[] = [
 ];
 
 /** Sương mù mũ: `fogFactor(d) = 1 - exp(-(d·density)²)` khớp `FogExp2` của three để chỉnh trên một chỗ. */
-export const FOG_SETTINGS = { color: "#2a3a78", density: 0.0027 } as const;
+export const FOG_SETTINGS = { color: "#15335e", density: 0.0027 } as const;
 
 /** Phần sương che vật ở khoảng cách `distance` (0 = rõ hoàn toàn, 1 = tan vào màu sương). */
 export function fogFactor(distance: number, density: number = FOG_SETTINGS.density): number {
@@ -100,9 +100,9 @@ export type MountainSpec = { radius: number; baseY: number; peakHeight: number; 
 
 /** Năm lớp núi từ gần đến xa quanh cảnh; haze/đỉnh sáng dần về màu trời chân trời. */
 export const MOUNTAIN_RINGS: readonly MountainSpec[] = [
-  { radius: 255, baseY: -2, peakHeight: 36, haze: "#2c3a6e", peak: "#090e2a", rim: "#1c2e5e", seed: 41 },
-  { radius: 285, baseY: -2, peakHeight: 48, haze: "#36467c", peak: "#0f1838", rim: "#223768", seed: 31 },
-  { radius: 315, baseY: -2, peakHeight: 62, haze: "#43548a", peak: "#16224a", rim: "#2c4272", seed: 23 },
-  { radius: 345, baseY: -2, peakHeight: 78, haze: "#54659a", peak: "#1f2e5c", rim: "#38507f", seed: 17 },
-  { radius: 375, baseY: -2, peakHeight: 92, haze: "#6a7aac", peak: "#2b3c6c", rim: "#46608c", seed: 13 },
+  { radius: 255, baseY: -2, peakHeight: 36, haze: "#2a4570", peak: "#050c20", rim: "#1c3a5e", seed: 41 },
+  { radius: 285, baseY: -2, peakHeight: 48, haze: "#34527c", peak: "#091430", rim: "#224468", seed: 31 },
+  { radius: 315, baseY: -2, peakHeight: 62, haze: "#41608a", peak: "#0f1d40", rim: "#2c5072", seed: 23 },
+  { radius: 345, baseY: -2, peakHeight: 78, haze: "#52729a", peak: "#182a52", rim: "#38607f", seed: 17 },
+  { radius: 375, baseY: -2, peakHeight: 92, haze: "#6888ac", peak: "#233860", rim: "#46708c", seed: 13 },
 ];

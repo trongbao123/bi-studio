@@ -21,9 +21,9 @@ uniform float uGlowRadius;
 varying vec3 vWorld;
 ${SKY_COLOR_FUNCTION}
 
-const vec3 DEEP_WATER = vec3(0.004, 0.032, 0.058);
-const vec3 SHALLOW_WATER = vec3(0.012, 0.085, 0.12);
-const vec3 MOUNTAIN_REFLECTION = vec3(0.025, 0.03, 0.11);
+const vec3 DEEP_WATER = vec3(0.003, 0.034, 0.05);
+const vec3 SHALLOW_WATER = vec3(0.01, 0.11, 0.13);
+const vec3 MOUNTAIN_REFLECTION = vec3(0.01, 0.04, 0.10);
 const vec3 LANTERN_LIGHT = vec3(1.0, 0.50, 0.14);
 
 vec2 waveSlope(vec2 point, float time) {

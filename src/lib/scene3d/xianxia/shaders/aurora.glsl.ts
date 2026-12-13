@@ -17,8 +17,8 @@ varying vec2 vUv;
 
 const vec3 AURORA_GREEN = vec3(0.10, 1.00, 0.48);
 const vec3 AURORA_TEAL = vec3(0.06, 0.78, 0.86);
-const vec3 AURORA_VIOLET = vec3(0.55, 0.22, 1.00);
-const vec3 AURORA_PINK = vec3(0.95, 0.30, 0.80);
+const vec3 AURORA_VIOLET = vec3(0.16, 0.42, 1.00);
+const vec3 AURORA_PINK = vec3(0.40, 0.55, 1.00);
 
 float auroraHash(vec2 cell) {
   return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);

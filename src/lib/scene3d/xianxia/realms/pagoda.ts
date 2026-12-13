@@ -29,8 +29,9 @@ const WALL_COLOR = "#2c0907";
 const PILLAR_COLOR = "#b3241a";
 const RAILING_COLOR = "#8a1c14";
 const STONE_COLOR = "#3a4262";
-const ROOF_EMISSIVE = new Color("#0e3a68");
-const GOLD_COLOR = "#e0aa3c";
+const ROOF_EMISSIVE = new Color("#0f4f88");
+const GOLD_COLOR = "#ffc23c";
+const GOLD_EMISSIVE = "#8a5a10";
 /** HDR (trên ngưỡng bloom) để cửa sổ và đèn lồng toả quầng. */
 const WINDOW_GLOW = [2.0, 1.05, 0.35] as const;
 const LANTERN_GLOW = [2.6, 1.0, 0.22] as const;
@@ -151,7 +152,7 @@ function named<T extends Mesh>(mesh: T, name: string): T {
 
 function roofMaterial(): MeshStandardMaterial {
   const tiles = createTileTexture();
-  return new MeshStandardMaterial({ vertexColors: true, map: tiles, bumpMap: tiles, bumpScale: 2.2, roughness: 0.34, metalness: 0.3, side: DoubleSide, emissive: ROOF_EMISSIVE, emissiveIntensity: 0.32 });
+  return new MeshStandardMaterial({ vertexColors: true, map: tiles, bumpMap: tiles, bumpScale: 2.2, roughness: 0.3, metalness: 0.3, side: DoubleSide, emissive: ROOF_EMISSIVE, emissiveIntensity: 0.3 });
 }
 
 /**
@@ -171,7 +172,7 @@ export function createPagoda(opts: { detail?: PagodaDetail } = {}): Group {
     named(new Mesh(buildTierBodies(), new MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.78, metalness: 0.02 })), "walls"),
     named(new Mesh(buildRoofs(), roofMaterial()), "roofs"),
     named(new Mesh(buildPillars(), new MeshStandardMaterial({ color: PILLAR_COLOR, roughness: 0.5, metalness: 0.1 })), "pillars"),
-    named(new Mesh(buildGoldTrim(), new MeshStandardMaterial({ color: GOLD_COLOR, metalness: 0.85, roughness: 0.28 })), "eave-horns"),
+    named(new Mesh(buildGoldTrim(), new MeshStandardMaterial({ color: GOLD_COLOR, metalness: 0.85, roughness: 0.28, emissive: GOLD_EMISSIVE, emissiveIntensity: 0.6 })), "eave-horns"),
     buildWindows(),
     buildLanterns(),
     buildOrb(),

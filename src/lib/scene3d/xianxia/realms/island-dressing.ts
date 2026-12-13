@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, ConeGeometry, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, type MeshStandardMaterialParameters } from "three";
+import { BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, type MeshStandardMaterialParameters } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createRandom } from "@/lib/scene3d/random";
 import type { IslandSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
@@ -6,12 +6,18 @@ import type { IslandSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 const GRASS = { perRadius: 1.4, minCount: 12, inner: 0.38, outer: 0.93, height: [0.9, 1.9], thickness: 0.8 } as const;
 const VINES = { perRadius: 1.1, minCount: 8, length: [0.18, 0.55], radius: 0.16, rimInset: 0.96 } as const;
 const SPIKES = { perIsland: 10, length: [0.16, 0.42], radius: [0.07, 0.13], height: [-0.78, -0.28] } as const;
+const TREES = { perRadius: 0.32, minCount: 3, inner: 0.55, outer: 0.9, size: [0.09, 0.14], squash: 1.35, sink: 0.1, jitter: 0.8 } as const;
+const CONE_SIDES = 5;
+const TREE_TIERS = [{ radius: 1, height: 2, lift: 0 }, { radius: 0.7, height: 1.5, lift: 1.2 }] as const;
 const GRASS_COLOR = "#2fb59a";
+const TREE_FOLIAGE = new Color("#2f9a78");
+const TREE_TIP = new Color("#7fd0a0");
+const MOSS_FACING = { from: 0.35, to: 0.8 } as const;
 const VINE_COLOR = "#2c7a5c";
 const SPIKE_COLOR = "#2a3258";
-const RIM_COLOR = new Color("#8fb4ff");
+const RIM_COLOR = new Color("#9fd8ff");
 const RIM_POWER = 3.2;
-const RIM_STRENGTH = 0.55;
+const RIM_STRENGTH = 0.9;
 const GRAIN = { across: 1.9, depth: 0.7, along: 0.07, base: 0.45, spread: 0.9 };
 
 function hash(cell: number): number {
@@ -24,6 +30,12 @@ function valueNoise(position: number): number {
   const local = position - cell;
   const eased = local * local * (3 - 2 * local);
   return hash(cell) * (1 - eased) + hash(cell + 1) * eased;
+}
+
+/** Phần rêu phủ lên mặt có pháp tuyến hướng lên `normalY` (-1..1): 0 ở mặt đứng và mặt dưới, 1 ở mặt gần nằm ngang hướng lên. */
+export function mossWeight(normalY: number): number {
+  const ratio = Math.min(1, Math.max(0, (normalY - MOSS_FACING.from) / (MOSS_FACING.to - MOSS_FACING.from)));
+  return ratio * ratio * (3 - 2 * ratio);
 }
 
 /**
@@ -47,6 +59,25 @@ export function withMoonRim(parameters: MeshStandardMaterialParameters): MeshSta
   };
   material.customProgramCacheKey = () => "moon-rim";
   return material;
+}
+
+function tintedCone({ radius, height, lift, color }: { radius: number; height: number; lift: number; color: Color }): BufferGeometry {
+  const cone = new ConeGeometry(radius, height, CONE_SIDES).translate(0, lift + height / 2, 0);
+  const tinted = cone.toNonIndexed();
+  cone.dispose();
+  const count = tinted.getAttribute("position").count;
+  const colors = new Float32Array(count * 3);
+  for (let index = 0; index < count; index++) colors.set([color.r, color.g, color.b], index * 3);
+  tinted.setAttribute("color", new BufferAttribute(colors, 3));
+  tinted.deleteAttribute("uv");
+  return tinted;
+}
+
+/** Cây thông nhỏ hai tầng tán (cao ~3 đơn vị, gốc ở y = 0), tầng trên nhạt hơn như đọt non. */
+function treeGeometry(): BufferGeometry {
+  const merged = mergeGeometries([TREE_FOLIAGE, TREE_TIP].map((color, tier) => tintedCone({ ...TREE_TIERS[tier], color })));
+  if (!merged) throw new Error("Không gộp được cây nhỏ");
+  return merged;
 }
 
 function tuftGeometry(): BufferGeometry {
@@ -98,6 +129,17 @@ function grassOn(spec: IslandSpec, rand: () => number): Placement[] {
   });
 }
 
+function treesOn(spec: IslandSpec, rand: () => number): Placement[] {
+  const count = Math.max(TREES.minCount, Math.round(spec.radius * TREES.perRadius));
+  return Array.from({ length: count }, (_, slot) => {
+    const angle = ((slot + rand() * TREES.jitter) / count) * Math.PI * 2;
+    const rho = between([TREES.inner, TREES.outer], rand());
+    const rise = GRASS.thickness * Math.sqrt(Math.max(0, 1 - rho * rho));
+    const size = spec.radius * between(TREES.size, rand());
+    return { position: new Vector3(spec.at[0] + Math.cos(angle) * rho * spec.radius, spec.at[1] + rise - TREES.sink, spec.at[2] + Math.sin(angle) * rho * spec.radius), scale: new Vector3(size, size * TREES.squash, size) };
+  });
+}
+
 function vinesOn(spec: IslandSpec, rand: () => number): Placement[] {
   const count = Math.max(VINES.minCount, Math.round(spec.radius * VINES.perRadius));
   return Array.from({ length: count }, (_, slot) => {
@@ -123,7 +165,7 @@ function spikesUnder(spec: IslandSpec, rand: () => number): Placement[] {
 }
 
 /**
- * Lớp phủ cho các đảo xa, mỗi lớp là một `InstancedMesh` cho mọi đảo: `island-grass` (cụm cỏ ngọc phát sáng nhẹ trên mặt),
+ * Lớp phủ cho các đảo xa, mỗi lớp là một `InstancedMesh` cho mọi đảo: `island-grass` (cụm cỏ ngọc phát sáng nhẹ trên mặt), `island-trees` (thông nhỏ trên mặt),
  * `island-vines` (dây leo rủ từ mép) và `island-spikes` (măng đá nhọn ở đáy đảo lơ lửng).
  */
 export function createIslandDressing(specs: readonly IslandSpec[], seed: number): Group {
@@ -133,6 +175,7 @@ export function createIslandDressing(specs: readonly IslandSpec[], seed: number)
   const hanging = (radius: number) => new ConeGeometry(radius, 1, 5).rotateX(Math.PI).translate(0, -0.5, 0);
   group.add(
     instanced(tuftGeometry(), new MeshStandardMaterial({ color: GRASS_COLOR, emissive: GRASS_COLOR, emissiveIntensity: 0.18, roughness: 0.8 }), specs.flatMap((spec) => grassOn(spec, rand)), "island-grass"),
+    instanced(treeGeometry(), new MeshStandardMaterial({ vertexColors: true, emissive: TREE_FOLIAGE, emissiveIntensity: 0.22, roughness: 0.8 }), specs.flatMap((spec) => treesOn(spec, rand)), "island-trees"),
     instanced(hanging(VINES.radius), new MeshStandardMaterial({ color: VINE_COLOR, emissive: "#0c3a2c", emissiveIntensity: 0.4, roughness: 0.85 }), specs.flatMap((spec) => vinesOn(spec, rand)), "island-vines"),
     instanced(hanging(0.1), withMoonRim({ color: SPIKE_COLOR, roughness: 0.9 }), specs.flatMap((spec) => spikesUnder(spec, rand)), "island-spikes"),
   );

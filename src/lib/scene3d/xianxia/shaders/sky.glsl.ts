@@ -1,15 +1,17 @@
+import { glslVec3, SKY_PALETTE } from "@/lib/scene3d/xianxia/shaders/sky-palette";
+
 /**
- * Màu trời theo hướng nhìn, dùng chung cho vòm trời và mặt nước phản chiếu: gradient chàm → tím → hồng hơi ở chân trời,
+ * Màu trời theo hướng nhìn, dùng chung cho vòm trời và mặt nước phản chiếu: gradient chàm → lam ngọc → xanh ngọc ở chân trời (`SKY_PALETTE`),
  * quầng trăng, sao nhỏ. `discAmount` > 0 vẽ thêm đĩa trăng (nước phản chiếu đĩa; vòm trời dùng mô hình trăng thật).
  */
 export const SKY_COLOR_FUNCTION = /* glsl */ `
 uniform vec3 uMoonDir;
 
-const vec3 SKY_ZENITH = vec3(0.002, 0.004, 0.032);
-const vec3 SKY_MID = vec3(0.010, 0.014, 0.150);
-const vec3 SKY_LOW = vec3(0.075, 0.040, 0.250);
-const vec3 SKY_HORIZON = vec3(0.30, 0.12, 0.34);
-const vec3 MOON_TINT = vec3(0.62, 0.70, 1.0);
+const vec3 SKY_ZENITH = ${glslVec3(SKY_PALETTE.zenith)};
+const vec3 SKY_MID = ${glslVec3(SKY_PALETTE.mid)};
+const vec3 SKY_LOW = ${glslVec3(SKY_PALETTE.low)};
+const vec3 SKY_HORIZON = ${glslVec3(SKY_PALETTE.horizon)};
+const vec3 MOON_TINT = vec3(0.62, 0.78, 1.0);
 const float MOON_ANGULAR_COS = 0.99225;
 
 float skyHash(vec2 cell) {
