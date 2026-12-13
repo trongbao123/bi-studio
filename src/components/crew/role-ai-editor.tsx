@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { saveCrewOverrideAction } from "@/app/studio/actions";
@@ -46,6 +47,9 @@ export function RoleAiEditor({ role, jobs, optional, initialEnabled, initialClip
         }} />
       </label>}
       {jobs.length === 0 && <p className="text-sm text-muted">Vai này không dùng chuỗi AI văn bản — AI cụ thể nằm ở mục Công cụ.</p>}
+      {jobs.length > 0 && (
+        <p className="text-sm text-muted">Sửa chuỗi AI của từng việc ở <Link href="/studio/ai" className="inline-flex min-h-11 items-center underline underline-offset-2">trang AI theo việc</Link>.</p>
+      )}
       {jobs.length > 0 && (
         <ul className="space-y-2">
           {jobs.map(({ job, label, chain }) => (

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobOverrides } from "./job-routing";
 import { resolveJobChain } from "./job-routing";
 import type { AiJobId } from "./jobs";
+import type { Route } from "./routing";
 
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn(async () => undefined), saveSecret: vi.fn() }));
 
@@ -23,15 +24,15 @@ vi.mock("./cli", async (original) => ({
 }));
 
 const savedEnv = { ...process.env };
-const CODEX = { provider: "codex-cli", model: "" };
-const GEMINI = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
+const CODEX: Route = { provider: "codex-cli", model: "" };
+const GEMINI: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
 
 const OVERRIDE_SETS: JobOverrides[] = [
   {},
   { seo: [GEMINI, CODEX] },
   { writer: [CODEX] },
-  { "film-editor": [{ provider: "claude-cli", model: "opus" }, CODEX] },
-  { director: [{ provider: "openrouter", model: "x" }, CODEX], "script-doctor": [GEMINI] },
+  { "film-editor": [{ provider: "claude-cli", model: "opus" } satisfies Route, CODEX] },
+  { director: [{ provider: "openrouter", model: "x" } satisfies Route, CODEX], "script-doctor": [GEMINI] },
 ];
 const JOBS: AiJobId[] = ["seo", "writer", "film-editor", "director", "script-doctor", "producer", "colorist"];
 
