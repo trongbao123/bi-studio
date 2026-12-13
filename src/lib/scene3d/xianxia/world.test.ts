@@ -214,7 +214,6 @@ describe("gọi dồn và lỗi", () => {
 
   it("realmFactory ném thì failed và gọi onError", async () => {
     const rig = buildRig();
-    const realmSet = makeRealmFactory();
     const failing = createXianxiaWorld({
       renderer: rig.renderer,
       size: SIZE,
