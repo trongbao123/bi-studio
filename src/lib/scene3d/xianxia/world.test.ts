@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, type Camera, type ShaderMaterial, type WebGLRenderer } from "three";
+import { Group, PerspectiveCamera, Scene, type Camera, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
@@ -105,7 +105,7 @@ function makeChainFactory() {
 
 type Rig = ReturnType<typeof buildRig>;
 
-function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId } = {}) {
+function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId; dragonModel?: Group } = {}) {
   const realmSet = makeRealmFactory();
   const rendererSet = makeRenderer();
   const chainSet = makeChainFactory();
@@ -114,6 +114,7 @@ function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) 
     renderer: rendererSet.renderer,
     size: SIZE,
     quality: over.quality ?? DIRECT,
+    dragonModel: over.dragonModel,
     realmFactory: realmSet.factory,
     resolveRealm: over.resolveRealm ?? IDENTITY,
     postChainFactory: chainSet.factory,
@@ -414,4 +415,73 @@ describe("mây chuyển cảnh", () => {
 
 afterEach(() => {
   made.dragons.length = 0;
+});
+
+describe("đổi đích giữa chuyến bay", () => {
+  it("I-1: đổi đích ở u=0,3 giữ mây liên tục, không cắt cứng sang cõi trung gian", async () => {
+    const rig = await readyRig();
+    await rig.world.setRealm(choice("thu-cac"));
+    const cloudOf = () => (rig.drawn.at(-1)!.scene.getObjectByName("screen-cloud") as unknown as { material: ShaderMaterial }).material.uniforms.uOpacity.value as number;
+    const start = 10;
+    rig.world.renderAt(start);
+    rig.world.renderAt(start + 0.3 * TRANSITION_SEC);
+    const samples: Array<{ opacity: number; scene: Scene }> = [{ opacity: cloudOf(), scene: rig.drawn.at(-1)!.scene }];
+    await rig.world.setRealm(choice("bien-may"));
+    for (let t = start + 0.3 * TRANSITION_SEC + FRAME_STEP; t <= start + 0.3 * TRANSITION_SEC + TRANSITION_SEC + 0.1; t += FRAME_STEP) {
+      rig.world.renderAt(t);
+      samples.push({ opacity: cloudOf(), scene: rig.drawn.at(-1)!.scene });
+    }
+    samples.forEach((sample, index) => {
+      if (index === 0) return;
+      expect(Math.abs(sample.opacity - samples[index - 1].opacity)).toBeLessThanOrEqual(0.1);
+      if (sample.scene !== samples[index - 1].scene) expect(Math.min(sample.opacity, samples[index - 1].opacity)).toBeGreaterThanOrEqual(0.3);
+    });
+    expect(samples.some((sample) => sample.scene === rig.realms[1].scene)).toBe(false);
+    expect(samples.at(-1)!.scene).toBe(rig.realms[2].scene);
+    expect(rig.realms.map((realm) => realm.disposeCount())).toEqual([1, 1, 0]);
+    expect(rig.world.isBusy()).toBe(false);
+  });
+});
+
+describe("lỗi khi dựng cõi", () => {
+  it("I-2: createModelDragon ném lúc dựng cõi đầu thì failed, onError, dọn realm, không reject", async () => {
+    const rig = buildRig({ dragonModel: new Group() });
+    await expect(rig.world.setRealm(choice("tien-canh"))).resolves.toBe("failed");
+    expect(rig.onError).toHaveBeenCalledTimes(1);
+    expect(rig.realms[0].disposeCount()).toBe(1);
+    expect(rig.world.isBusy()).toBe(false);
+    expect(() => rig.world.renderAt(1)).not.toThrow();
+  });
+
+  it("M3: stationFor ném thì failed và dispose realm vừa dựng", async () => {
+    const rig = await readyRig();
+    const factory = rig.factory;
+    const broken = createXianxiaWorld({
+      renderer: rig.renderer,
+      size: SIZE,
+      quality: DIRECT,
+      realmFactory: (id, seed) => Object.assign(factory(id, seed), { stationFor: () => { throw new Error("không có trạm"); } }),
+      resolveRealm: IDENTITY,
+      postChainFactory: rig.factory,
+      onError: rig.onError,
+    });
+    await expect(broken.setRealm(choice("thu-cac"))).resolves.toBe("failed");
+    expect(rig.onError).toHaveBeenCalledTimes(1);
+    expect(rig.realms.at(-1)!.disposeCount()).toBe(1);
+  });
+
+  it("M4: realm.setQuality ném thì failed và dispose realm", async () => {
+    const rig = buildRig();
+    const failing = createXianxiaWorld({
+      renderer: rig.renderer,
+      size: SIZE,
+      quality: DIRECT,
+      realmFactory: (id, seed) => Object.assign(rig.factory(id, seed), { setQuality: () => { throw new Error("chất lượng hỏng"); } }),
+      resolveRealm: IDENTITY,
+      postChainFactory: rig.factory,
+      onError: rig.onError,
+    });
+    await expect(failing.setRealm(choice("tien-canh"))).resolves.toBe("failed");
+    expect(rig.realms[0].disposeCount()).toBe(1);
+  });
 });
