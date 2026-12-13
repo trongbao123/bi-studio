@@ -12,7 +12,6 @@ vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "N
 const AVOID = { stories: [{ title: "cũ", objects: ["chiếc ví-XYZ"], opening: "Câu mở đã dùng." }] };
 const STORY = { title: "Tiêu Đề Hứa Hẹn", outline: "Người kể: tôi — con dâu\n- Bà bị đuổi.", number: 3, avoid: AVOID };
 
-const ROUTES = [{ provider: "codex-cli", model: "" }] as const;
 
 function bibleOf(eventPrefix = "sự việc"): LifeStoryBibleDraft {
   const character = (name: string) => ({ name, role: "r", want: "w", need: "n", fear: "f", flaw: "flaw", past: "p", hidden: "h", moralLimit: "m", hardChoice: "c" });
@@ -62,7 +61,7 @@ describe("lifeOutlineDoctorPrompt", () => {
 });
 
 describe("critiqueLifeOutline", () => {
-  it("[AC-1] một lượt generateJson role outline-doctor theo routes truyền vào; điểm do code cộng, kẹp từng trục về trần, không tin điểm model", async () => {
+  it("[AC-1] một lượt generateJson job outline-doctor; điểm do code cộng, kẹp từng trục về trần, không tin điểm model", async () => {
     const { ai, generateJson } = aiReturning({
       score: 3,
       turnCount: 12,
@@ -72,12 +71,11 @@ describe("critiqueLifeOutline", () => {
       disqualifiers: [],
     });
 
-    const verdict = await critiqueLifeOutline(ai, { bible: bibleOf(), story: STORY, routes: [...ROUTES] });
+    const verdict = await critiqueLifeOutline(ai, { bible: bibleOf(), story: STORY });
 
     expect(generateJson).toHaveBeenCalledTimes(1);
-    const [request] = generateJson.mock.calls[0] as unknown as [{ role: string; routes: unknown; prompt: string }];
-    expect(request.role).toBe("outline-doctor");
-    expect(request.routes).toEqual(ROUTES);
+    const [request] = generateJson.mock.calls[0] as unknown as [{ job: string; prompt: string }];
+    expect(request.job).toBe("outline-doctor");
     expect(request.prompt).toContain("sự việc 3");
     // 20 (plot kẹp từ 25) + 20 + 15 + 15 + 10 + 6 (retention 6.4 làm tròn) + 0 (climax kẹp từ -3)
     expect(verdict.score).toBe(86);
@@ -88,7 +86,7 @@ describe("critiqueLifeOutline", () => {
   it("[AC-1] dính lỗi loại ngay thì điểm không vượt trần LIFE_DOCTOR_CRITICAL_SCORE_CAP", async () => {
     const { ai } = aiReturning({ turnCount: 12, breakdown: FULL_BREAKDOWN, axisReasons: {}, findings: [], disqualifiers: ["phu-thuoc-twist-cuoi"] });
 
-    const verdict = await critiqueLifeOutline(ai, { bible: bibleOf(), story: STORY, routes: [...ROUTES] });
+    const verdict = await critiqueLifeOutline(ai, { bible: bibleOf(), story: STORY });
 
     expect(verdict.score).toBe(LIFE_DOCTOR_CRITICAL_SCORE_CAP);
     expect(verdict.score).toBeLessThan(LIFE_DOCTOR_PASS_SCORE);
@@ -107,23 +105,22 @@ describe("reviseLifeStoryBible", () => {
     expect(prompt).toContain("sự-việc-gốc");
   });
 
-  it("[AC-2] gọi generateJson role story-architect với lifeStoryBibleSchema và routes truyền vào, trả đúng hồ sơ AI trả", async () => {
+  it("[AC-2] gọi generateJson job story-architect với lifeStoryBibleSchema, trả đúng hồ sơ AI trả", async () => {
     const revised = bibleOf("sự việc sửa");
     const { ai, generateJson } = aiReturning(revised);
 
-    const result = await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict, routes: [...ROUTES] });
+    const result = await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict });
 
     expect(result).toBe(revised);
-    const [request] = generateJson.mock.calls[0] as unknown as [{ role: string; routes: unknown; schema: unknown }];
-    expect(request.role).toBe("story-architect");
-    expect(request.routes).toEqual(ROUTES);
+    const [request] = generateJson.mock.calls[0] as unknown as [{ job: string; schema: unknown }];
+    expect(request.job).toBe("story-architect");
     expect(request.schema).toBe(lifeStoryBibleSchema);
   });
 
   it("[AC-2] không có finding critical/major thì không gọi AI và trả null", async () => {
     const { ai, generateJson } = aiReturning(bibleOf());
 
-    const result = await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict: { disqualifiers: [], findings: [finding("minor", "lặp từ")] }, routes: [...ROUTES] });
+    const result = await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict: { disqualifiers: [], findings: [finding("minor", "lặp từ")] } });
 
     expect(result).toBeNull();
     expect(generateJson).not.toHaveBeenCalled();
@@ -146,7 +143,7 @@ describe("reviseLifeStoryBible", () => {
     const { ai, generateJson } = aiReturning(revised);
     const disqualified = { disqualifiers: ["phu-thuoc-twist-cuoi"], findings: [finding("minor", "lặp từ")] };
 
-    expect(await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict: disqualified, routes: [...ROUTES] })).toBe(revised);
+    expect(await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict: disqualified })).toBe(revised);
     const [request] = generateJson.mock.calls[0] as unknown as [{ prompt: string }];
     expect(request.prompt).toContain("cả truyện phụ thuộc một twist cuối");
   });
@@ -155,7 +152,7 @@ describe("reviseLifeStoryBible", () => {
     const long = { ...bibleOf(), facts: Array.from({ length: 20 }, (_, i) => `sự thật ${i} ${"x".repeat(290)}`), timeline: [{ when: "CUỐI-CÙNG", event: "mốc cuối hồ sơ" }] };
     const { ai, generateJson } = aiReturning({ turnCount: 12, breakdown: FULL_BREAKDOWN, axisReasons: {}, findings: [], disqualifiers: [] });
 
-    await critiqueLifeOutline(ai, { bible: long, story: STORY, routes: [...ROUTES] });
+    await critiqueLifeOutline(ai, { bible: long, story: STORY });
 
     expect((generateJson.mock.calls[0] as unknown as [{ prompt: string }])[0].prompt).toContain("mốc cuối hồ sơ");
   });

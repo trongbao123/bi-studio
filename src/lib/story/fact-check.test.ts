@@ -27,6 +27,11 @@ describe("vá kịch bản theo lỗi sự thật", () => {
 });
 
 describe("soát sự thật nhiều vòng", () => {
+  it("gọi AI với job fact-check", async () => {
+    const { ai, generateJson } = fakeAi([]);
+    await factCheckScript(ai, "Năm 938.", "HỒ SƠ");
+    expect(generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "fact-check" }));
+  });
   it("lỗi được vá ở vòng 1, vòng 2 sạch → đạt", async () => {
     const { ai, generateJson } = fakeAi([issue("Năm 939", "Năm 938")], []);
     const r = await factCheckScript(ai, "Năm 939 Ngô Quyền thắng.", "HỒ SƠ");

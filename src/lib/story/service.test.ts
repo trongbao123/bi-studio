@@ -156,7 +156,8 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
     expect(result.openingGate).toBeNull();
     expect(state.chapter.content).toBe("Đoạn 0 kể chuyện đời.\n\nHồi hai đã sửa.\n\nĐoạn 2 kể chuyện đời.");
-    expect(generateText.mock.calls[0][0]).toMatchObject({ role: "writer" });
+    expect(generateText.mock.calls[0][0]).toMatchObject({ job: "script-doctor" });
+    expect(generateText.mock.calls[1][0]).toMatchObject({ job: "summary" });
     expect(generateJson.mock.calls[2][0].prompt).toContain("Hồi hai đã sửa.");
   });
 
@@ -171,7 +172,7 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     expect(state.chapter.content).toContain("Bản 76.");
     expect(state.chapter.status).toBe("draft");
     expect(hasUnresolvedOpeningGate([result])).toBe(true);
-    expect(generateText.mock.calls.filter(call => call[0].role === "writer")).toHaveLength(3);
+    expect(generateText.mock.calls.filter(call => call[0].job === "script-doctor")).toHaveLength(3);
   });
 
   it("summary quota preserves the best graded draft and verdict", async () => {
@@ -193,7 +194,7 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     expect(result.openingGate).toEqual({ status: "blocked", reason: expect.stringContaining("72/100") });
     expect(state.chapter.content).toBe(fullText);
     expect(state.chapter.status).toBe("draft");
-    expect(generateText.mock.calls.filter(call => call[0].role === "writer")).toHaveLength(1);
+    expect(generateText.mock.calls.filter(call => call[0].job === "script-doctor")).toHaveLength(1);
   });
 
   it("Doctor receives an original current story bible", async () => {
@@ -603,5 +604,48 @@ describe("writeChapterStep — lịch sử vẫn dùng Critic ngưỡng 75 với
     expect(r.blocked).toBe(true);
     expect(r.warning).toBe("Critic chấm 74/100 (dưới 75) sau 2 vòng sửa");
     expect(jobs.filter((j) => j.role === "critic")).toHaveLength(2);
+  });
+});
+
+describe("job AI của service (AI-ROLE-ROUTING)", () => {
+  let state: DbState;
+  const generateText = vi.fn();
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
+  const originalVercel = process.env.VERCEL;
+
+  beforeEach(() => {
+    state = { chapter: multiPassLifeChapter(""), series: { ...lifeSeries(), genre: "Tiên hiệp" }, updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockReset();
+    generateJson.mockReset();
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+    process.env.VERCEL = "1";
+  });
+
+  afterEach(() => {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  });
+
+  it("draftBible gọi job story-bible", async () => {
+    generateJson.mockResolvedValueOnce({});
+    const { draftBible } = await import("./service");
+    await draftBible("ý tưởng", "Tiên hiệp");
+    expect(generateJson.mock.calls[0][0]).toMatchObject({ job: "story-bible" });
+  });
+
+  it("planChapters gọi job outline", async () => {
+    generateJson.mockResolvedValueOnce({ chapters: [] });
+    const { planChapters } = await import("./service");
+    await planChapters(1, 1);
+    expect(generateJson.mock.calls[0][0]).toMatchObject({ job: "outline" });
+  });
+
+  it("lượt viết chương gọi job writer", async () => {
+    generateText.mockResolvedValueOnce("Thân chương mới.");
+    const { writeChapterStep } = await import("./service");
+    await writeChapterStep(10, "start", fakeRecorder().recorder).catch(() => undefined);
+    expect(generateText.mock.calls[0][0]).toMatchObject({ job: "writer" });
   });
 });
