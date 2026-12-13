@@ -20,6 +20,8 @@ export const PRICE_PER_MTOK: PriceTable = {};
 const TOKENS_PER_MTOK = 1_000_000;
 const MICROS_PER_USD = 1_000_000;
 const MS_PER_DAY = 86_400_000;
+/** Tên nhà cung cấp ghi cho việc chạy trên máy mình (CPU runner hoặc Kaggle GPU). */
+export const LOCAL_PROVIDER = "local";
 
 export type UsageDelta = {
   day: string;
@@ -137,6 +139,29 @@ export function recordJobUsage(delta: UsageDelta): void {
 /** Chờ mọi lượt ghi thống kê đang bay xong — gọi trước `process.exit`. */
 export async function drainPendingUsage(): Promise<void> {
   await Promise.all([...pending]);
+}
+
+export type LocalJobInput = { job: AiJobId; model: string };
+
+/**
+ * Chạy một việc local (giọng VieNeu, QC CPU…) và ghi thời gian: provider `local`, `gpuSeconds` 0 (giờ GPU Kaggle ghi riêng
+ * qua `recordGpuUsage`). Lỗi vẫn ném lại nguyên vẹn sau khi ghi một lượt thất bại.
+ */
+export async function recordLocalJob<T>(input: LocalJobInput, work: () => Promise<T>): Promise<T> {
+  const startedAt = Date.now();
+  try {
+    const result = await work();
+    recordLocalDuration(input, startedAt);
+    return result;
+  } catch (error) {
+    recordLocalDuration(input, startedAt, false);
+    throw error;
+  }
+}
+
+/** Ghi một lượt việc local đã chạy từ `startedAt` (ms) tới giờ — cho nơi không bọc được việc trong một hàm. */
+export function recordLocalDuration({ job, model }: LocalJobInput, startedAt: number, ok = true): void {
+  recordJobUsage(buildUsageDelta({ job, provider: LOCAL_PROVIDER, model, ok, limited: false, durationMs: Date.now() - startedAt }));
 }
 
 /** Thoát tiến trình sau khi mọi lượt ghi thống kê đã xong — dùng thay `process.exit` ở mọi điểm vào CLI có gọi AI. */

@@ -260,7 +260,7 @@ export async function renderOnKaggle(req: KaggleRenderRequest): Promise<KaggleRe
     throw new RenderKaggleError(queueTimeoutNotice(waited.queueMinutes ?? 0, "dựng tại chỗ (ffmpeg) hoặc xếp hàng"));
   }
   const gpuSeconds = Math.round((Date.now() - session.startedAt) / MS_PER_SECOND);
-  await recordGpuUsage(gpuSeconds);
+  await recordGpuUsage(gpuSeconds, undefined, "render");
   if (waited.phase === "failed") {
     await writeSession(req.dir, { ...session, state: "failed" });
     await deleteDataset(auth, session.datasetSlug);

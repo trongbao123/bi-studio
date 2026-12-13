@@ -90,7 +90,7 @@ import { narratorFor, type NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { loadNarrators } from "./tts-narrators";
 import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, speakVieneu, vieneuEnabled, vieneuVoiceFor } from "./tts-vieneu";
 import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
-import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
+import { exitWhenUsageSettled, recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
 import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
 
@@ -1699,6 +1699,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   if (v.meta?.compilation) return (await import("./compile")).holdCompilationForRework(videoId);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  const renderStartedAt = Date.now();
   // Video lịch sử có đường dựng riêng (bản đồ, địa hình 3D three.js, tranh tư liệu, giọng VieNeu Thanh Bình). Nút "Render lại"
   // và daily gọi renderVideo chung → trước đây #10000 bị dựng như truyện (ảnh AI tĩnh). Chuyển hẳn sang đường lịch sử.
   if (isHistoryStory(s)) {
@@ -1894,7 +1895,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const picked = await narrateUsingEngines({
       engines,
       onSkipped: (skipped, error) => track.warn("tts", `${skipped.name} không dùng được (${error.message}) — thử bộ máy kế tiếp`),
-      attempt: async (candidate) => {
+      attempt: (candidate) => recordLocalJob({ job: "voice", model: candidate.name }, async () => {
         const narratorVoice = `${candidate.prefix}${candidate.narrator}`;
         const groups = candidate === engines[0] ? primaryGroups : directedVoiceGroups(directed, candidate, narratorGender);
         let narration: Narration;
@@ -1909,7 +1910,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         // Màn Studio hiện đúng bộ máy + giọng đã đọc.
         track.model("tts", `${candidate.name} · ${candidate.narrator}`);
         return narration;
-      },
+      }),
     });
     const { engine } = picked;
     let long = picked.result;
@@ -2174,6 +2175,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     } else if (publish && upload) await upload();
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
+    recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
     // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
     // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.

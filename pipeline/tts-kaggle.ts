@@ -324,7 +324,7 @@ export async function finishKaggleTts(o: KaggleTtsRequest & { session: KaggleTts
     const chunks = chunksOf(o);
     const downloaded = await downloadChunks({ session, chunks, out });
     const alignmentDownloaded = Boolean(o.align && downloaded === chunks.length && await downloadAlignFile(out, o.dir));
-    if (session.gpu) await recordGpuUsage(gpuSeconds);
+    if (session.gpu) await recordGpuUsage(gpuSeconds, undefined, "voice");
     await writeSession(o.dir, { ...session, state: "done" });
     await deleteDataset(auth, session.datasetSlug);
     const missing = session.indices.length - downloaded;

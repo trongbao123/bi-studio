@@ -29,6 +29,7 @@ import { approvedTracksByMood } from "./music-tracks";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
+import { recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
 import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
 import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { metaPatchSql } from "./video-meta";
@@ -66,12 +67,12 @@ export async function narrateHistory(content: string, dir: string, narrators: Na
   const { engine, result } = await narrateUsingEngines({
     engines: narratorEngines({ life: false, history: true, voice: "", narrators }),
     onSkipped: (skipped, error) => console.warn(`  ⚠ ${skipped.name} không dùng được (${error.message}) — thử bộ máy kế tiếp`),
-    attempt: async (candidate) => {
+    attempt: (candidate) => recordLocalJob({ job: "voice", model: candidate.name }, async () => {
       const voice = `${candidate.prefix}${candidate.narrator}`;
       const narration = await narrate(content, dir, voice, undefined, CUE_CHARS, HISTORY_TEMPO);
       if (candidate.name !== "VieNeu") return narration;
       return withAlignedCues({ narration, dir, voice, text: content, tempo: HISTORY_TEMPO });
-    },
+    }),
   });
   console.log(`  Giọng ${engine.name} ${engine.narrator}`);
   return { ...result, engine: `${engine.name} ${engine.narrator}` };
@@ -450,6 +451,7 @@ async function planHistoryScenes({ directing, narration, renderersOverride, dire
 // — đây là bước dựng nội bộ của renderHistoryVideo (hàm này), có từ trước lúc chưa export; chỉ export để test tiêm renderers/recorder giả.
 export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder = new CrewRecorder(), renderers: renderersOverride, returnNote }: HistoryBuild) {
   const log = (text: string) => console.log(`  ${text}`);
+  const buildStartedAt = Date.now();
   const ctx: CrewJobCtx = { videoId, chapterId: chapter.id, seriesId: chapter.seriesId, runUrl: runUrl() };
   track.start("tts");
 
@@ -519,5 +521,6 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
   track.finish("video");
   await track.flush();
   const musicFiles = [...new Set(musicPlanFromEdl(edl, narration.seconds, aiTracksByMood).map((segment) => segment.file))];
+  recordLocalDuration({ job: "render", model: "ffmpeg+three" }, buildStartedAt);
   return { file, credits: artCredits(images), seconds: measured, images, musicFiles };
 }

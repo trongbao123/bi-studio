@@ -37,14 +37,15 @@ describe("recordGpuUsage có job (AC-9: GPU theo việc)", () => {
 describe("recordLocalJob — việc chạy local (CPU) ghi thời gian, gpuSeconds 0", () => {
   it("thành công: provider local, durationMs đo được, gpuSeconds 0", async () => {
     await expect(recordLocalJob({ job: "voice", model: "vieneu-cpu" }, async () => "xong")).resolves.toBe("xong");
-    expect(mocks.recordJobUsage.mock.calls[0][0]).toMatchObject({ job: "voice", provider: "local", model: "vieneu-cpu", failures: 0, gpuSeconds: 0 });
-    expect(mocks.recordJobUsage.mock.calls[0][0].durationMs).toBeGreaterThanOrEqual(0);
+    const row = mocks.values.mock.calls[0][0] as { durationMs: number };
+    expect(row).toMatchObject({ job: "voice", provider: "local", model: "vieneu-cpu", failures: 0, gpuSeconds: 0 });
+    expect(row.durationMs).toBeGreaterThanOrEqual(0);
   });
 
   it("lỗi: ghi failures 1 rồi ném lại đúng lỗi gốc", async () => {
     const boom = new Error("hỏng");
     await expect(recordLocalJob({ job: "video-qc", model: "qcvlm-cpu" }, async () => { throw boom; })).rejects.toBe(boom);
-    expect(mocks.recordJobUsage.mock.calls[0][0]).toMatchObject({ job: "video-qc", failures: 1, gpuSeconds: 0 });
+    expect(mocks.values.mock.calls[0][0]).toMatchObject({ job: "video-qc", failures: 1, gpuSeconds: 0 });
   });
 });
 
