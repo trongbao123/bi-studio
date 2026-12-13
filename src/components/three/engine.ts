@@ -157,7 +157,10 @@ class BackdropEngine implements Engine {
     this.rafId = requestAnimationFrame(this.tick);
     const decision = this.policy.tick(nowMs, this.backdrop.isBusy());
     this.applyEffect(decision.effect);
-    if (decision.render) this.backdrop.frame(nowMs);
+    if (decision.render) {
+      this.hud?.beginFrame();
+      this.backdrop.frame(nowMs);
+    }
     this.hud?.tick(nowMs, decision.render);
   };
 

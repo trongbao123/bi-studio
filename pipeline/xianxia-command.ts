@@ -4,12 +4,12 @@ import path from "node:path";
 import { dragonCreditLine } from "@/lib/scene3d/xianxia/credits";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
-import { parseXianxiaClipArg, parseXianxiaShotArg, runXianxiaClip, runXianxiaPoster, runXianxiaShot } from "./xianxia-clip";
+import { parseXianxiaClipArg, parseXianxiaPosterArg, parseXianxiaShotArg, runXianxiaClip, runXianxiaPoster, runXianxiaShot } from "./xianxia-clip";
 
 const DEFAULT_SHOT_DIR = ".devkit/shots";
 const DEFAULT_POSTER_DIR = "public/realms";
-const POSTER_COMMAND = "xianxiaposter";
-const SUPPORTED_SYNTAX = "xianxiashot:<scene>[~<realm>]:<giây>[:WxH] | xianxiaclip:<realm>[~<realm>]:<giây>[:WxH] | xianxiaposter";
+const POSTER_PREFIX = "xianxiaposter";
+const SUPPORTED_SYNTAX = "xianxiashot:<scene>[~<realm>]:<giây>[:WxH] | xianxiaclip:<realm>[~<realm>]:<giây>[:WxH] | xianxiaposter[:<cõi>]";
 
 /** Đọc `XIANXIA_STATION`: bỏ trống → `undefined`; không phải một `RealmId` có trạm thì ném lỗi kèm danh sách hợp lệ (trước khi mở Chrome). */
 export function parseShotStation(value: string | undefined): RealmId | undefined {
@@ -55,8 +55,17 @@ function runClipCommand(arg: string): Promise<unknown> {
   }
 }
 
-function runPosterCommand(): Promise<unknown> {
-  return runXianxiaPoster({ outDir: process.env.XIANXIA_POSTER_DIR ?? DEFAULT_POSTER_DIR, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then((files) => {
+function runPosterCommand(arg: string): Promise<unknown> {
+  try {
+    const realms = parseXianxiaPosterArg(arg);
+    return runPosterFiles(realms);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+function runPosterFiles(realms: readonly RealmId[]): Promise<unknown> {
+  return runXianxiaPoster({ realms, outDir: process.env.XIANXIA_POSTER_DIR ?? DEFAULT_POSTER_DIR, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then((files) => {
     console.log(`Đã sinh ${files.join(", ")}`);
     return files;
   });
@@ -66,7 +75,7 @@ function runPosterCommand(): Promise<unknown> {
 export function xianxiaCommand(arg: string): Promise<unknown> | null {
   if (arg.startsWith("xianxiashot:")) return runShotCommand(arg);
   if (arg.startsWith("xianxiaclip:")) return runClipCommand(arg);
-  if (arg === POSTER_COMMAND) return runPosterCommand();
+  if (arg === POSTER_PREFIX || arg.startsWith(`${POSTER_PREFIX}:`)) return runPosterCommand(arg);
   return null;
 }
 

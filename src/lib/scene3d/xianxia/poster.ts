@@ -3,6 +3,16 @@ import { resolveImplementedRealm, type RealmId } from "./realm";
 /** Kích thước ảnh poster mỗi cõi (px). */
 export const POSTER_SIZE = { width: 1600, height: 900 } as const;
 
+/** Giây chụp poster của từng cõi (mặc định 6; vòng chỉnh hình của cõi nào đổi giá trị của cõi đó). */
+export const POSTER_SHOT_SEC: Readonly<Record<RealmId, number>> = {
+  "tien-canh": 6,
+  "day-bien": 6,
+  "thu-cac": 6,
+  "bien-may": 6,
+  "tran-phap": 6,
+  "dung-nham": 6,
+};
+
 /** Trần dung lượng một poster webp (byte). */
 export const POSTER_MAX_BYTES = 150_000;
 

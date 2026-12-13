@@ -1,5 +1,5 @@
 import type { WebGLRenderer } from "three";
-import { formatHud } from "./debug-flags";
+import { formatHud, readDrawStats } from "./debug-flags";
 import type { Tier } from "./tier";
 
 const HUD_INTERVAL_MS = 2000;
@@ -10,6 +10,8 @@ const HUD_STYLE =
   "font:12px/1.4 ui-monospace,monospace;color:#d6f5e6;background:rgba(5,6,10,.78);pointer-events:none;white-space:nowrap";
 
 export type HudReporter = {
+  /** Gọi trước khi vẽ một khung: xoá số đếm của khung trước để `renderer.info` chỉ giữ khung này. */
+  beginFrame(): void;
   /** Gọi mỗi nhịp rAF; `rendered` = nhịp này có vẽ khung. Mỗi 2 s ghi HUD một lần. */
   tick(nowMs: number, rendered: boolean): void;
   dispose(): void;
@@ -39,10 +41,14 @@ export function createHudReporter(opts: HudReporterOptions): HudReporter {
   element.style.cssText = HUD_STYLE;
   document.body.appendChild(element);
   const gpu = readGpuName(opts.renderer);
+  opts.renderer.info.autoReset = false;
   let windowStartMs = -1;
   let frames = 0;
 
   return {
+    beginFrame() {
+      opts.renderer.info.reset();
+    },
     tick(nowMs, rendered) {
       if (windowStartMs < 0) windowStartMs = nowMs;
       if (rendered) frames += 1;
@@ -54,6 +60,7 @@ export function createHudReporter(opts: HudReporterOptions): HudReporter {
         tier: opts.tier(),
         gpu,
         dpr: opts.pixelRatio(),
+        draw: readDrawStats(opts.renderer.info),
       };
       element.textContent = formatHud(stats);
       document.documentElement.dataset.ui3d = JSON.stringify(stats);
@@ -62,6 +69,7 @@ export function createHudReporter(opts: HudReporterOptions): HudReporter {
       frames = 0;
     },
     dispose() {
+      opts.renderer.info.autoReset = true;
       element.remove();
     },
   };

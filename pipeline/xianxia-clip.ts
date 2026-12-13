@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { XianxiaInitOptions } from "@/lib/scene3d/xianxia/entry";
 import { DRAGON_MODEL_URL, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
-import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SIZE } from "@/lib/scene3d/xianxia/poster";
+import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SHOT_SEC, POSTER_SIZE } from "@/lib/scene3d/xianxia/poster";
 import { FILM_READY_REALMS, IMPLEMENTED_REALMS, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import { TRANSITION_AT_SEC, XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { assertRendererMatches, attachEncoder, bundleBrowserEntry, captureFrames, chromeLaunchOptions, findChrome, FRAME_TIMEOUT_MS, runFfmpeg, startEncoder, withTimeout, type PhaseSamples } from "./three-browser";
@@ -21,11 +21,12 @@ const MIN_SIDE = 320;
 const MAX_SIDE = 7680;
 /** Khởi tạo cảnh (nạp GLB, biên dịch shader) được chờ gấp bấy nhiêu lần hạn một khung. */
 const INIT_TIMEOUT_MULTIPLIER = 3;
+const POSTER_SYNTAX = "xianxiaposter[:<cõi>]";
+const POSTER_ARG = /^xianxiaposter(?::([^:]*))?$/;
 const CLIP_SYNTAX = "xianxiaclip:<realm>[~<realm>]:<giây>[:<W>x<H>]";
 const CLIP_SUPERSAMPLE = 1.5;
 const CLIP_MIN_SECONDS = 1;
 const CLIP_MAX_SECONDS = 60;
-const POSTER_SHOT_SEC = 6;
 const MS_PER_SECOND = 1000;
 /** Hạn một khung khi xuất clip (4K siêu lấy mẫu trên SwiftShader có thể chậm hơn hạn chụp ảnh). */
 export const XIANXIA_FRAME_TIMEOUT_MS = 30_000;
@@ -247,6 +248,20 @@ export function posterWebpArgs(input: string, output: string, quality: number): 
 
 export type PosterOptions = { outDir: string; gpu: boolean; log: (text: string) => void };
 
+function posterSyntaxError(arg: string, reason: string): Error {
+  return new Error(`Lệnh poster không hợp lệ "${arg}": ${reason}. Cú pháp: ${POSTER_SYNTAX}`);
+}
+
+/** Đọc `xianxiaposter[:<cõi>]`: không chỉ cõi → mọi cõi `IMPLEMENTED_REALMS`; có cõi → đúng cõi đó, phải thuộc `FILM_READY_REALMS`. */
+export function parseXianxiaPosterArg(arg: string): RealmId[] {
+  const match = POSTER_ARG.exec(arg);
+  if (!match) throw posterSyntaxError(arg, "sai dạng");
+  const realm = match[1];
+  if (realm === undefined) return [...IMPLEMENTED_REALMS];
+  if (!isFilmReadyRealm(realm)) throw posterSyntaxError(arg, unknownRealmReason(realm));
+  return [realm];
+}
+
 export type EncodePosterOptions = { input: string; output: string; workDir: string; log: (text: string) => void };
 
 /**
@@ -267,14 +282,14 @@ export async function encodePoster({ input, output, workDir, log }: EncodePoster
   throw new Error(`Poster ${output} vẫn quá ${POSTER_MAX_BYTES} byte ở chất lượng thấp nhất ${POSTER_QUALITY_STEPS[POSTER_QUALITY_STEPS.length - 1]}`);
 }
 
-/** Sinh poster webp cho mọi cõi đã dựng (chụp t=6) vào `opts.outDir`; trả danh sách file. */
-export async function runXianxiaPoster(opts: PosterOptions): Promise<string[]> {
+/** Sinh poster webp cho các cõi `opts.realms` (chụp ở `POSTER_SHOT_SEC` của từng cõi) vào `opts.outDir`; trả danh sách file. */
+export async function runXianxiaPoster(opts: PosterOptions & { realms: readonly RealmId[] }): Promise<string[]> {
   await mkdir(opts.outDir, { recursive: true });
   const workDir = await mkdtemp(path.join(os.tmpdir(), "xianxia-poster-"));
   try {
     const files: string[] = [];
-    for (const realm of IMPLEMENTED_REALMS) {
-      const shot = await runXianxiaShot({ scene: realm, atSec: POSTER_SHOT_SEC, width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, supersample: CLIP_SUPERSAMPLE }, { outDir: workDir, gpu: opts.gpu, log: opts.log });
+    for (const realm of opts.realms) {
+      const shot = await runXianxiaShot({ scene: realm, atSec: POSTER_SHOT_SEC[realm], width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, supersample: CLIP_SUPERSAMPLE }, { outDir: workDir, gpu: opts.gpu, log: opts.log });
       const output = path.join(opts.outDir, `${realm}.webp`);
       await encodePoster({ input: shot.file, output, workDir, log: opts.log });
       files.push(output);
