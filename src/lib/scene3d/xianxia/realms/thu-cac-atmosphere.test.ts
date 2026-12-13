@@ -10,6 +10,7 @@ import {
   GLYPH_BOX,
   GLYPH_COUNT,
   GLYPH_MOTION,
+  GLYPH_RING_RADII,
   glyphPosition,
   SCROLL_BOX,
   SCROLL_COUNT,
@@ -18,7 +19,7 @@ import {
 import { GLYPH_FRAGMENT, GLYPH_VERTEX } from "@/lib/scene3d/xianxia/shaders/glyph.glsl";
 
 const SEED = 9;
-const SAMPLE_INDEXES = [0, 1, 17, 59, 233, 899];
+const SAMPLE_INDEXES = [0, 1, 17, 59, 133, 239];
 const SAMPLE_TIMES = [0, 1.7, 8.25, 40, 123.4];
 const CYCLE_SAMPLES = 60;
 const FRAMES = 600;
@@ -31,8 +32,8 @@ function insideBox(point: readonly number[], box: { min: readonly number[]; max:
 }
 
 describe("hằng số theo brief", () => {
-  it("60 cuộn giấy, 900 chữ", () => {
-    expect([SCROLL_COUNT, GLYPH_COUNT]).toEqual([60, 900]);
+  it("24 cuộn giấy to rõ, 240 chữ tụ thành vài vòng", () => {
+    expect([SCROLL_COUNT, GLYPH_COUNT]).toEqual([24, 240]);
   });
 });
 
@@ -93,6 +94,20 @@ describe("glyphPosition", () => {
     expect(Math.hypot(first[0] - later[0], first[2] - later[2])).toBeGreaterThan(0.1);
   });
 
+  it("chữ tụ thành vài vòng: bán kính quanh trục luôn thuộc GLYPH_RING_RADII và đủ cả các vòng", () => {
+    const axis = [(GLYPH_BOX.min[0] + GLYPH_BOX.max[0]) / 2, (GLYPH_BOX.min[2] + GLYPH_BOX.max[2]) / 2];
+    const out: [number, number, number] = [0, 0, 0];
+    const seen = new Set<number>();
+    for (let index = 0; index < GLYPH_COUNT; index += 1) {
+      glyphPosition(table, index, 12.3, out);
+      const radius = Math.hypot(out[0] - axis[0], out[2] - axis[1]);
+      const ring = GLYPH_RING_RADII.findIndex((value) => Math.abs(value - radius) < 1e-4);
+      expect(ring, `chữ ${index}`).toBeGreaterThanOrEqual(0);
+      seen.add(ring);
+    }
+    expect(seen.size).toBe(GLYPH_RING_RADII.length);
+  });
+
   it("GLYPH_VERTEX dùng mod( và tên thuộc tính instance của bảng; fragment đọc atlas chữ", () => {
     for (const name of ["aStart", "aSpeed", "aPhase", "mod("]) expect(GLYPH_VERTEX).toContain(name);
     expect(GLYPH_VERTEX).toContain("fract(aPhase * 61.7)");
@@ -115,6 +130,12 @@ describe("createThuCacAtmosphere", () => {
     expect(glyphs.count).toBe(GLYPH_COUNT);
     const table = createDriftTable(SEED + GLYPH_COUNT, GLYPH_COUNT, GLYPH_BOX, GLYPH_MOTION);
     expect(Array.from(glyphs.geometry.getAttribute("aStart").array)).toEqual(Array.from(table.starts));
+  });
+
+  it("cuộn giấy gồm ba phần: thân cuộn, tờ giấy mở, trục hai đầu", () => {
+    const scrolls = build().atmosphere.group.getObjectByName("scrolls") as InstancedMesh;
+    const parts = new Set(Array.from(scrolls.geometry.getAttribute("aPart").array));
+    expect([...parts].sort()).toEqual([0, 1, 2]);
   });
 
   it("update(t) đặt uTime của cả hai lớp và ma trận cuộn giấy nằm trong hộp", () => {
