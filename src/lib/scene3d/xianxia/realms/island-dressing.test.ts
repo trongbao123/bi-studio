@@ -103,9 +103,12 @@ describe("lớp phủ đảo: vùng loại trừ (keepOut)", () => {
     "9:island-vines": "142:f16079022c28bb59",
     "9:island-spikes": "40:409ba3aeb6ddaabe",
   };
-  const TREE_CLEARANCE = 4;
   const fingerprint = (mesh: InstancedMesh): string => `${mesh.count}:${createHash("sha256").update(Buffer.from((mesh.instanceMatrix.array as Float32Array).buffer)).digest("hex").slice(0, 16)}`;
   const BOX: KeepOutBox = { island: 0, min: [SKY_ISLANDS[0].at[0] - 12, SKY_ISLANDS[0].at[2] - 12], max: [SKY_ISLANDS[0].at[0] + 12, SKY_ISLANDS[0].at[2] + 12] };
+  const canopyRadii = (mesh: InstancedMesh): number[] => {
+    const matrix = new Matrix4();
+    return Array.from({ length: mesh.count }, (_, index) => mesh.getMatrixAt(index, matrix) && new Vector3().setFromMatrixScale(matrix).x);
+  };
   const inside = (point: Vector3, box: KeepOutBox, margin: number): boolean => point.x >= box.min[0] - margin && point.x <= box.max[0] + margin && point.z >= box.min[1] - margin && point.z <= box.max[1] + margin;
 
   it("không có vùng loại trừ: mọi lớp giữ nguyên từng byte như trước khi thêm tham số (seed 6 và 9)", () => {
@@ -119,14 +122,14 @@ describe("lớp phủ đảo: vùng loại trừ (keepOut)", () => {
     const plain = createIslandDressing(SKY_ISLANDS, SEED);
     const cleared = createIslandDressing(SKY_ISLANDS, SEED, [BOX]);
     for (const name of ["island-trees", "island-grass"]) {
-      const margin = name === "island-trees" ? TREE_CLEARANCE : 0;
+      const canopies = name === "island-trees" ? canopyRadii(cleared.getObjectByName(name) as InstancedMesh) : [];
       const before = positions(plain.getObjectByName(name) as InstancedMesh);
       const after = positions(cleared.getObjectByName(name) as InstancedMesh);
-      expect(after.length, name).toBeLessThan(before.length);
-      for (const point of after) {
-        const ownerIsland = SKY_ISLANDS.indexOf(owner(point)!);
-        if (ownerIsland === 0) expect(inside(point, BOX, margin), name).toBe(false);
-      }
+      expect(after.length, name).toBeLessThanOrEqual(before.length);
+      expect(after.some((point, index) => before[index] === undefined || !point.equals(before[index])), name).toBe(true);
+      after.forEach((point, index) => {
+        if (SKY_ISLANDS.indexOf(owner(point)!) === 0) expect(inside(point, BOX, canopies[index] ?? 0), name).toBe(false);
+      });
       const keptElsewhere = before.filter((point) => SKY_ISLANDS.indexOf(owner(point)!) !== 0);
       expect(after.filter((point) => SKY_ISLANDS.indexOf(owner(point)!) !== 0).length).toBe(keptElsewhere.length);
     }

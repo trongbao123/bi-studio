@@ -111,7 +111,7 @@ describe("glyphPosition", () => {
 
   it("GLYPH_VERTEX dùng mod( và tên thuộc tính instance của bảng; fragment đọc atlas chữ", () => {
     for (const name of ["aStart", "aSpeed", "aPhase", "mod("]) expect(GLYPH_VERTEX).toContain(name);
-    expect(GLYPH_VERTEX).toContain("fract(aPhase * 61.7)");
+    expect(GLYPH_VERTEX).toContain(`fract(aPhase * ${glslFloat(GLYPH_SHADER.glyphStride)})`);
     expect(GLYPH_VERTEX).toContain("uCells");
     expect(GLYPH_FRAGMENT).toContain("uAtlas");
   });

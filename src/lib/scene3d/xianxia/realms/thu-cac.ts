@@ -15,7 +15,7 @@ import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/re
 import { createBridges } from "@/lib/scene3d/xianxia/realms/thu-cac-bridges";
 import {
   CLOUD_SEA_Y,
-  SPRAY_BOX,
+  SPRAY_BOXES,
   THU_CAC_BRIDGES,
   THU_CAC_CLOUD_SEA,
   THU_CAC_DRAGON_PATH,
@@ -42,7 +42,7 @@ const WARM_LIGHTS = [{ height: 6, intensity: 90 }, { height: 14, intensity: 70 }
 const WARM_LIGHT = { color: "#ff9440", distance: 80, forward: 18 };
 const LANTERN_HALO = { size: 1.3, color: [2.0, 0.75, 0.16] } as const;
 const WINDOW_HALO = { height: 8, size: 20, color: [0.9, 0.38, 0.1] } as const;
-const SPRAY = { name: "spray", color: [0.3, 0.42, 0.8], size: [0.25, 0.7], ring: 0, count: 220 } as const;
+const SPRAY = { name: "spray", color: [0.3, 0.42, 0.8], size: [0.25, 0.7], ring: 0, count: 30 } as const;
 const MOON_TARGET_AIM: readonly [number, number, number] = [THU_CAC_PAVILION_AT[0], 12, THU_CAC_PAVILION_AT[2]];
 
 function cloneStation(station: CameraStation): CameraStation {
@@ -108,9 +108,9 @@ export function createThuCacRealm(opts: { seed: number }): Realm {
     { position: [THU_CAC_PAVILION_AT[0], THU_CAC_PAVILION_AT[1] + WINDOW_HALO.height * PAVILION_SCALE, THU_CAC_PAVILION_AT[2]], size: WINDOW_HALO.size * PAVILION_SCALE, color: [...WINDOW_HALO.color] },
   ];
   const glow = createGlowSprites(glowItems, time);
-  const cloudSea = createCloudSea({ seed: opts.seed, y: CLOUD_SEA_Y, time, sunDirection: THU_CAC_MOON_DIRECTION, ...THU_CAC_CLOUD_SEA, top: THU_CAC_CLOUD_SEA.top, bottom: THU_CAC_CLOUD_SEA.bottom });
+  const cloudSea = createCloudSea({ seed: opts.seed, y: CLOUD_SEA_Y, time, sunDirection: THU_CAC_MOON_DIRECTION, ...THU_CAC_CLOUD_SEA });
   const atmosphere = createThuCacAtmosphere({ seed: opts.seed, time });
-  const spray = createDriftLayer(opts.seed, time, { ...SPRAY, box: SPRAY_BOX, motion: PLANKTON_MOTION }).mesh;
+  const sprays = SPRAY_BOXES.map((box, index) => createDriftLayer(opts.seed + index, time, { ...SPRAY, box, motion: PLANKTON_MOTION }).mesh);
   const owned: Object3D[] = [
     createSkyDome(moonUniform, THU_CAC_SKY_PALETTE),
     createMoon(moonUniform.value),
@@ -119,7 +119,7 @@ export function createThuCacRealm(opts: { seed: number }): Realm {
     createBridges(THU_CAC_BRIDGES),
     glow,
     cloudSea.group,
-    spray,
+    ...sprays,
     atmosphere.group,
   ];
   scene.add(...owned);
@@ -138,7 +138,7 @@ export function createThuCacRealm(opts: { seed: number }): Realm {
     setQuality(quality: RenderQuality) {
       cloudSea.setDensity(quality.particleDensity);
       setVisibleFraction(glow, quality.particleDensity);
-      spray.count = visibleCount(SPRAY.count, quality.particleDensity);
+      for (const spray of sprays) spray.count = visibleCount(SPRAY.count, quality.particleDensity);
       atmosphere.setQuality(quality);
     },
     dispose() {

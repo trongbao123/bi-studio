@@ -1,5 +1,4 @@
 import {
-  AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -26,7 +25,7 @@ import { createDriftTable, type DriftMotion, type DriftTable } from "@/lib/scene
 import { markParticles, visibleCount, type Atmosphere, type Box } from "@/lib/scene3d/xianxia/realms/particles";
 import { getRuneAtlas, RUNE_ATLAS } from "@/lib/scene3d/xianxia/realms/rune-atlas";
 import { THU_CAC_PAVILION_AT } from "@/lib/scene3d/xianxia/realms/thu-cac-layout";
-import { GLYPH_FRAGMENT, GLYPH_VERTEX } from "@/lib/scene3d/xianxia/shaders/glyph.glsl";
+import { GLYPH_FRAGMENT, GLYPH_SHADER, GLYPH_VERTEX } from "@/lib/scene3d/xianxia/shaders/glyph.glsl";
 
 export const SCROLL_COUNT = 24;
 export const GLYPH_COUNT = 240;
@@ -49,11 +48,8 @@ export const GLYPH_RING_RADII = [20, 28, 36] as const;
 export const GLYPH_MOTION: DriftMotion = { speed: { min: 0.6, max: 1.4 }, sway: 0 };
 
 const GLYPH_SPIN = 0.18;
-const GLYPH_SPIN_BASE = 0.6;
-const GLYPH_SPIN_SPREAD = 0.8;
-const GLYPH_COLOR = [0.75, 0.52, 0.16] as const;
+const GLYPH_COLOR = [1, 0.76, 0.28] as const;
 const GLYPH_SIZE = [0.42, 0.75] as const;
-const GLYPH_RING_PHASE_STRIDE = 13.37;
 const SCROLL_DRIFT: Vec3 = [5, 1.2, 3.5];
 const SCROLL_RATE = { min: 0.12, max: 0.3 } as const;
 const SCROLL_SIZE = { min: 2, max: 3 } as const;
@@ -116,8 +112,8 @@ export function glyphPosition(table: DriftTable, index: number, tSec: number, ou
   const rise = MathUtils.euclideanModulo(table.starts[index * 3 + 1] - GLYPH_BOX.min[1] + table.speeds[index] * tSec, height);
   const offsetX = table.starts[index * 3] - axisX;
   const offsetZ = table.starts[index * 3 + 2] - axisZ;
-  const radius = GLYPH_RING_RADII[Math.floor((table.phases[index] * GLYPH_RING_PHASE_STRIDE) % 1 * GLYPH_RING_RADII.length)];
-  const turn = Math.atan2(offsetZ, offsetX) + tSec * GLYPH_SPIN * (GLYPH_SPIN_BASE + GLYPH_SPIN_SPREAD * table.phases[index]);
+  const radius = GLYPH_RING_RADII[Math.floor(((table.phases[index] * GLYPH_SHADER.ringStride) % 1) * GLYPH_SHADER.ringCount)];
+  const turn = Math.atan2(offsetZ, offsetX) + tSec * GLYPH_SPIN * (GLYPH_SHADER.spinBase + GLYPH_SHADER.spinSpread * table.phases[index]);
   out[0] = axisX + radius * Math.cos(turn);
   out[1] = GLYPH_BOX.min[1] + rise;
   out[2] = axisZ + radius * Math.sin(turn);
@@ -263,7 +259,6 @@ function createGlyphs(seed: number, time: IUniform<number>): InstancedMesh {
       uAtlas: { value: getRuneAtlas() },
     },
     transparent: true,
-    blending: AdditiveBlending,
     depthWrite: false,
     fog: true,
   });
@@ -274,14 +269,17 @@ function createGlyphs(seed: number, time: IUniform<number>): InstancedMesh {
   return mesh;
 }
 
+/** Tham số dựng khí quyển Thư các: hạt giống và uniform thời gian dùng chung của cõi. */
+export type ThuCacAtmosphereOptions = { seed: number; time: IUniform<number> };
+
 /**
- * Khí quyển Thư các: 60 cuộn giấy trôi và mở/cuộn (đặt ma trận trên CPU bằng bảng dựng một lần, không cấp phát mỗi khung) và 900 ánh chữ vàng
- * xoắn ốc đi lên quanh điện (vị trí tính trong vertex shader, chữ lấy từ atlas phù văn dùng chung).
+ * Khí quyển Thư các: 24 cuộn giấy trôi và mở/cuộn (đặt ma trận trên CPU bằng bảng dựng một lần, không cấp phát mỗi khung) và 240 ánh chữ vàng
+ * tụ thành ba vòng xoay đi lên quanh điện (vị trí tính trong vertex shader, chữ lấy từ atlas phù văn dùng chung).
  *
  * @param opts.seed Hạt giống cho điểm neo cuộn giấy và điểm xuất phát ánh chữ.
  * @param opts.time Uniform thời gian dùng chung của cõi; `update` đặt lại bằng `tSec`.
  */
-export function createThuCacAtmosphere(opts: { seed: number; time: IUniform<number> }): Atmosphere {
+export function createThuCacAtmosphere(opts: ThuCacAtmosphereOptions): Atmosphere {
   const group = new Group();
   group.name = "thu-cac-atmosphere";
   const scrolls = createScrolls(opts.seed, opts.time);

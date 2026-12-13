@@ -4,7 +4,7 @@ import type { Box } from "@/lib/scene3d/xianxia/realms/particles";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { freezeLook, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import type { ActorPathPair } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
-import type { IslandSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
+import { waterfallAnchor, type IslandSpec, type MistSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 import type { SkyPalette } from "@/lib/scene3d/xianxia/shaders/sky-palette";
 
 /** Cao độ lớp biển mây thấp nhất; chân mọi thác chạm tới đây. */
@@ -29,11 +29,11 @@ export const THU_CAC_SKY_PALETTE: SkyPalette = {
 /** Sương mù tím chàm; khớp `FogExp2` của three. */
 export const THU_CAC_FOG = { color: "#17325f", density: 0.0024 } as const;
 
-/** Chân điện thư các trên đảo chính (tâm mặt đảo, nhấc lên cao đỉnh đảo). */
-export const THU_CAC_PAVILION_AT: Vec3 = [46, 4.6, -92];
+const PAVILION_AT_X = 46;
+const PAVILION_AT_Z = -92;
 
-/** Hộp bụi nước chân thác, sát mặt biển mây. */
-export const SPRAY_BOX: Box = { min: [-130, CLOUD_SEA_Y + 1, -200], max: [150, CLOUD_SEA_Y + 16, -60] };
+/** Chân điện thư các trên đảo chính (tâm mặt đảo, nhấc lên cao đỉnh đảo). */
+export const THU_CAC_PAVILION_AT: Vec3 = [PAVILION_AT_X, 4.6, PAVILION_AT_Z];
 
 /** Thông số biển mây: ba lớp cách nhau 6 đơn vị, thân tím lam sáng dần lên mặt trên. */
 export const THU_CAC_CLOUD_SEA = {
@@ -44,16 +44,23 @@ export const THU_CAC_CLOUD_SEA = {
   bottom: [0.02, 0.04, 0.1],
 } as const;
 
+const TOP_CLOUD_Y = CLOUD_SEA_Y + (THU_CAC_CLOUD_SEA.layers - 1) * THU_CAC_CLOUD_SEA.layerGap;
+const THU_CAC_MIST: MistSpec = { y: TOP_CLOUD_Y + 1.5, size: 0.26, strength: 0.4 };
+const SPRAY_REACH = 9;
+const SPRAY_HEIGHT = 10;
+
+/** Dấu chân điện thư các trên đảo chính (đế vuông, bậc thềm phía trước, mái hiên), đã chừa lề: cây và cỏ không mọc trong đó. */
+const PAVILION_KEEP_OUT = { side: 20.6, back: 20.6, front: 26.4 } as const;
 /**
  * Các đảo bay: đảo chính mang điện thư các ở bên phải, đảo thác ở giữa và bên trái, đảo xa trên cao.
  * Đảo lơ lửng (không trụ đá); thác cố định phía `facing` để ba thác rơi vào dải trước thư các.
  */
 export const THU_CAC_ISLANDS: readonly IslandSpec[] = [
-  { at: [46, 4, -92], radius: 28, pagodaScale: 0, waterfall: true, pillar: false, facing: 2.5 },
-  { at: [-45, 14, -120], radius: 20, pagodaScale: 0.55, waterfall: true, pillar: false, facing: 0.5 },
-  { at: [-110, 30, -190], radius: 22, pagodaScale: 0.6, waterfall: true, pillar: false, facing: 1.2 },
+  { at: [PAVILION_AT_X, 4, PAVILION_AT_Z], radius: 34, pagodaScale: 0, waterfall: true, pillar: false, facing: 2.5, mist: THU_CAC_MIST, keepOut: { min: [PAVILION_AT_X - PAVILION_KEEP_OUT.side, PAVILION_AT_Z - PAVILION_KEEP_OUT.back], max: [PAVILION_AT_X + PAVILION_KEEP_OUT.side, PAVILION_AT_Z + PAVILION_KEEP_OUT.front] } },
+  { at: [-45, 14, -120], radius: 20, pagodaScale: 0.55, waterfall: true, pillar: false, facing: 0.5, mist: THU_CAC_MIST },
+  { at: [-110, 30, -190], radius: 22, pagodaScale: 0.6, waterfall: true, pillar: false, facing: 1.2, mist: THU_CAC_MIST },
   { at: [95, 38, -170], radius: 18, pagodaScale: 0.45, waterfall: false, pillar: false },
-  { at: [-5, 56, -230], radius: 26, pagodaScale: 0.7, waterfall: true, pillar: false, facing: 1.6 },
+  { at: [-5, 56, -230], radius: 26, pagodaScale: 0.7, waterfall: true, pillar: false, facing: 1.6, mist: THU_CAC_MIST },
   { at: [-100, 2, -96], radius: 13, pagodaScale: 0, waterfall: false, pillar: false },
   { at: [136, 10, -124], radius: 12, pagodaScale: 0.3, waterfall: false, pillar: false },
 ];
@@ -77,6 +84,12 @@ function bridgeBetween(fromIndex: number, toIndex: number): Bridge {
   const to = THU_CAC_ISLANDS[toIndex];
   return { from: bridgeEnd(from, to), to: bridgeEnd(to, from), sag: BRIDGE_SAG };
 }
+
+/** Hộp bụi nước quanh chân từng thác (cùng thứ tự các đảo có thác): sát mặt lớp mây trên cùng. */
+export const SPRAY_BOXES: readonly Box[] = THU_CAC_ISLANDS.filter((spec) => spec.waterfall).map((spec) => {
+  const [x, z] = waterfallAnchor({ ...spec, facing: spec.facing ?? 0 });
+  return { min: [x - SPRAY_REACH, TOP_CLOUD_Y, z - SPRAY_REACH], max: [x + SPRAY_REACH, TOP_CLOUD_Y + SPRAY_HEIGHT, z + SPRAY_REACH] };
+});
 
 export const THU_CAC_BRIDGES: readonly Bridge[] = [bridgeBetween(0, 1), bridgeBetween(1, 5), bridgeBetween(0, 6)];
 

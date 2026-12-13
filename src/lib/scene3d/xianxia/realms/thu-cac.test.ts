@@ -174,7 +174,9 @@ describe("đảo chính và thư các: cây không xuyên đế, mái, bậc th�
   });
 
   it("đế thư các không chìa ra ngoài mép đảo: hai góc sau của đế nằm trong bán kính đảo", () => {
-    const plinth = new Box3().setFromObject(groupNamed(createThuCacRealm({ seed: SEED }), "library-pavilion").getObjectByName("plinth") as Mesh);
+    const realm = createThuCacRealm({ seed: SEED });
+    realm.scene.updateMatrixWorld(true);
+    const plinth = new Box3().setFromObject(groupNamed(realm, "library-pavilion").getObjectByName("plinth") as Mesh);
     for (const x of [plinth.min.x, plinth.max.x]) expect(Math.hypot(x - MAIN_ISLAND.at[0], plinth.min.z - MAIN_ISLAND.at[2])).toBeLessThanOrEqual(MAIN_ISLAND.radius);
   });
 });

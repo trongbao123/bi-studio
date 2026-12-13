@@ -118,26 +118,73 @@ export function taperAt(spec: IslandSpec, y: number): number {
   return Math.max(ISLAND_TAPER_FLOOR, 1 + y * 0.84);
 }
 
-function grassOn(spec: IslandSpec, rand: () => number): Placement[] {
-  const count = Math.max(GRASS.minCount, Math.round(spec.radius * GRASS.perRadius));
-  return Array.from({ length: count }, () => {
-    const angle = rand() * Math.PI * 2;
-    const rho = between([GRASS.inner, GRASS.outer], Math.sqrt(rand()));
-    const rise = GRASS.thickness * Math.sqrt(Math.max(0, 1 - rho * rho));
-    const height = between(GRASS.height, rand());
-    return { position: new Vector3(spec.at[0] + Math.cos(angle) * rho * spec.radius, spec.at[1] + rise - 0.05, spec.at[2] + Math.sin(angle) * rho * spec.radius), scale: new Vector3(1, height, 1) };
-  });
+/** Hình chữ nhật loại trừ (toạ độ thế giới, mặt phẳng ngang): cây và cỏ không mọc trong đó (cây còn chừa thêm bán kính tán). */
+export type KeepOutRect = { min: readonly [number, number]; max: readonly [number, number] };
+
+/** Hộp loại trừ gắn với đảo thứ `island` của bộ đảo. */
+export type KeepOutBox = KeepOutRect & { island: number };
+
+/** Nguồn ngẫu nhiên riêng cho việc gieo lại điểm bị loại trừ, để các lớp khác không đổi khi có hộp loại trừ. */
+type Reseed = { rand: () => number; boxes: readonly KeepOutBox[] };
+
+const RESEED_ATTEMPTS = 24;
+const RESEED_SEED_OFFSET = 7331;
+
+function isKeptOut(boxes: readonly KeepOutBox[], x: number, z: number, margin: number): boolean {
+  return boxes.some((box) => x >= box.min[0] - margin && x <= box.max[0] + margin && z >= box.min[1] - margin && z <= box.max[1] + margin);
 }
 
-function treesOn(spec: IslandSpec, rand: () => number): Placement[] {
+function grassOn(spec: IslandSpec, rand: () => number, reseed: Reseed): Placement[] {
+  const count = Math.max(GRASS.minCount, Math.round(spec.radius * GRASS.perRadius));
+  const placements: Placement[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
+    const angle = rand() * Math.PI * 2;
+    const rhoDraw = Math.sqrt(rand());
+    const height = between(GRASS.height, rand());
+    const placed = placeClear({ spec, reseed, margin: 0, first: { angle, draw: rhoDraw }, rhoOf: (draw) => between([GRASS.inner, GRASS.outer], draw), drawAgain: () => Math.sqrt(reseed.rand()) });
+    if (!placed) continue;
+    const rise = GRASS.thickness * Math.sqrt(Math.max(0, 1 - placed.rho * placed.rho));
+    placements.push({ position: new Vector3(spec.at[0] + Math.cos(placed.angle) * placed.rho * spec.radius, spec.at[1] + rise - 0.05, spec.at[2] + Math.sin(placed.angle) * placed.rho * spec.radius), scale: new Vector3(1, height, 1) });
+  }
+  return placements;
+}
+
+type PlaceRequest = {
+  spec: IslandSpec;
+  reseed: Reseed;
+  margin: number;
+  first: { angle: number; draw: number };
+  rhoOf: (draw: number) => number;
+  drawAgain: () => number;
+};
+
+/** Điểm (góc, bán kính tương đối) đầu tiên nếu nằm ngoài mọi hộp loại trừ của đảo; không thì gieo lại bán kính từ nguồn riêng, hết lượt thì bỏ (null). */
+function placeClear(request: PlaceRequest): { angle: number; rho: number } | null {
+  const { spec, reseed, margin, first } = request;
+  const boxes = reseed.boxes;
+  if (boxes.length === 0) return { angle: first.angle, rho: request.rhoOf(first.draw) };
+  const fits = (rho: number): boolean => !isKeptOut(boxes, spec.at[0] + Math.cos(first.angle) * rho * spec.radius, spec.at[2] + Math.sin(first.angle) * rho * spec.radius, margin);
+  let rho = request.rhoOf(first.draw);
+  for (let attempt = 0; attempt < RESEED_ATTEMPTS; attempt += 1) {
+    if (fits(rho)) return { angle: first.angle, rho };
+    rho = request.rhoOf(request.drawAgain());
+  }
+  return null;
+}
+
+function treesOn(spec: IslandSpec, rand: () => number, reseed: Reseed): Placement[] {
   const count = Math.max(TREES.minCount, Math.round(spec.radius * TREES.perRadius));
-  return Array.from({ length: count }, (_, slot) => {
+  const placements: Placement[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
     const angle = ((slot + rand() * TREES.jitter) / count) * Math.PI * 2;
-    const rho = between([TREES.inner, TREES.outer], rand());
-    const rise = GRASS.thickness * Math.sqrt(Math.max(0, 1 - rho * rho));
+    const rhoDraw = rand();
     const size = spec.radius * between(TREES.size, rand());
-    return { position: new Vector3(spec.at[0] + Math.cos(angle) * rho * spec.radius, spec.at[1] + rise - TREES.sink, spec.at[2] + Math.sin(angle) * rho * spec.radius), scale: new Vector3(size, size * TREES.squash, size) };
-  });
+    const placed = placeClear({ spec, reseed, margin: size, first: { angle, draw: rhoDraw }, rhoOf: (draw) => between([TREES.inner, TREES.outer], draw), drawAgain: reseed.rand });
+    if (!placed) continue;
+    const rise = GRASS.thickness * Math.sqrt(Math.max(0, 1 - placed.rho * placed.rho));
+    placements.push({ position: new Vector3(spec.at[0] + Math.cos(placed.angle) * placed.rho * spec.radius, spec.at[1] + rise - TREES.sink, spec.at[2] + Math.sin(placed.angle) * placed.rho * spec.radius), scale: new Vector3(size, size * TREES.squash, size) });
+  }
+  return placements;
 }
 
 function vinesOn(spec: IslandSpec, rand: () => number): Placement[] {
@@ -167,15 +214,19 @@ function spikesUnder(spec: IslandSpec, rand: () => number): Placement[] {
 /**
  * Lớp phủ cho các đảo xa, mỗi lớp là một `InstancedMesh` cho mọi đảo: `island-grass` (cụm cỏ ngọc phát sáng nhẹ trên mặt), `island-trees` (thông nhỏ trên mặt),
  * `island-vines` (dây leo rủ từ mép) và `island-spikes` (măng đá nhọn ở đáy đảo lơ lửng).
+ *
+ * @param keepOut Hộp loại trừ cho cây và cỏ (vd chân một công trình); bỏ trống thì rải y hệt như trước, các lớp dây leo và gai không bao giờ đổi.
  */
-export function createIslandDressing(specs: readonly IslandSpec[], seed: number): Group {
+export function createIslandDressing(specs: readonly IslandSpec[], seed: number, keepOut: readonly KeepOutBox[] = []): Group {
   const rand = createRandom(seed + 2024);
+  const reseedRand = createRandom(seed + RESEED_SEED_OFFSET);
+  const reseedFor = (index: number): Reseed => ({ rand: reseedRand, boxes: keepOut.filter((box) => box.island === index) });
   const group = new Group();
   group.name = "island-dressing";
   const hanging = (radius: number) => new ConeGeometry(radius, 1, 5).rotateX(Math.PI).translate(0, -0.5, 0);
   group.add(
-    instanced(tuftGeometry(), new MeshStandardMaterial({ color: GRASS_COLOR, emissive: GRASS_COLOR, emissiveIntensity: 0.18, roughness: 0.8 }), specs.flatMap((spec) => grassOn(spec, rand)), "island-grass"),
-    instanced(treeGeometry(), new MeshStandardMaterial({ vertexColors: true, emissive: TREE_FOLIAGE, emissiveIntensity: 0.22, roughness: 0.8 }), specs.flatMap((spec) => treesOn(spec, rand)), "island-trees"),
+    instanced(tuftGeometry(), new MeshStandardMaterial({ color: GRASS_COLOR, emissive: GRASS_COLOR, emissiveIntensity: 0.18, roughness: 0.8 }), specs.flatMap((spec, index) => grassOn(spec, rand, reseedFor(index))), "island-grass"),
+    instanced(treeGeometry(), new MeshStandardMaterial({ vertexColors: true, emissive: TREE_FOLIAGE, emissiveIntensity: 0.22, roughness: 0.8 }), specs.flatMap((spec, index) => treesOn(spec, rand, reseedFor(index))), "island-trees"),
     instanced(hanging(VINES.radius), new MeshStandardMaterial({ color: VINE_COLOR, emissive: "#0c3a2c", emissiveIntensity: 0.4, roughness: 0.85 }), specs.flatMap((spec) => vinesOn(spec, rand)), "island-vines"),
     instanced(hanging(0.1), withMoonRim({ color: SPIKE_COLOR, roughness: 0.9 }), specs.flatMap((spec) => spikesUnder(spec, rand)), "island-spikes"),
   );
