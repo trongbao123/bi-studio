@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FILM_READY_REALMS } from "@/lib/scene3d/xianxia/realm";
-import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
+import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaPosterArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
 import { bundleBrowserEntry } from "./three-browser";
 
 const BUNDLE_TIMEOUT_MS = 60_000;
@@ -127,5 +127,19 @@ describe("posterWebpArgs", () => {
     expect(args).toContain("libwebp");
     expect(args.join(" ")).toContain("-quality 78");
     expect(args[args.length - 1]).toBe("b.webp");
+  });
+});
+
+describe("parseXianxiaPosterArg", () => {
+  it("xianxiaposter: mọi cõi đã bật trên web", () => {
+    expect(parseXianxiaPosterArg("xianxiaposter")).toEqual(["tien-canh"]);
+  });
+
+  it("xianxiaposter:<cõi>: đúng một cõi", () => {
+    expect(parseXianxiaPosterArg("xianxiaposter:tien-canh")).toEqual(["tien-canh"]);
+  });
+
+  it.each(["xianxiaposter:la", "xianxiaposter:day-bien", "xianxiaposter:", "xianxiaposter:tien-canh:6"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaPosterArg(arg)).toThrow(/xianxiaposter\[:<cõi>\]/);
   });
 });

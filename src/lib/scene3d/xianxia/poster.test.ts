@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SIZE, posterUrl } from "./poster";
+import { FILM_READY_REALMS } from "./realm";
+import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SHOT_SEC, POSTER_SIZE, posterUrl } from "./poster";
 
 describe("posterUrl", () => {
   it("cõi chưa dựng dùng poster tien-canh", () => {
@@ -16,5 +17,11 @@ describe("hằng poster", () => {
     expect(POSTER_SIZE).toEqual({ width: 1600, height: 900 });
     expect(POSTER_MAX_BYTES).toBe(150_000);
     expect(POSTER_QUALITY_STEPS).toEqual([78, 70, 62, 55]);
+  });
+});
+
+describe("POSTER_SHOT_SEC", () => {
+  it("có giây chụp cho mọi cõi quay phim được, mặc định 6", () => {
+    for (const realm of FILM_READY_REALMS) expect(POSTER_SHOT_SEC[realm]).toBe(6);
   });
 });
