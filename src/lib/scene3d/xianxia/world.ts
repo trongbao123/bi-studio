@@ -4,6 +4,7 @@ import { createPostChain, type PostChainFactory } from "@/lib/scene3d/xianxia/po
 import { stillQuality, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import { releaseSharedAssets } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
 import { CLOUD_PALETTE, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
@@ -201,6 +202,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.actors?.dispose();
     this.displayed?.realm.dispose();
     this.post.dispose();
+    releaseSharedAssets();
     this.cloud.dispose();
     this.dim.dispose();
   }

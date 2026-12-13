@@ -14,9 +14,11 @@ import {
 import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import { createGlowSprites, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
+import { collectTreeAssets } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 import { createIslandDressing, islandDepth, mossWeight, rockTone, taperAt, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { jitter, paint } from "@/lib/scene3d/xianxia/realms/scenery";
+import { markShared, sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { MIST_FRAGMENT, MIST_VERTEX } from "@/lib/scene3d/xianxia/shaders/mist.glsl";
 import { WATERFALL_FRAGMENT, WATERFALL_VERTEX } from "@/lib/scene3d/xianxia/shaders/waterfall.glsl";
 
@@ -96,8 +98,22 @@ function sprayGlow(spec: IslandSpec, facing: Vec3): GlowItem {
   return { position: [facing[0], WATER_TOP + 1.5, facing[2]], size: spec.radius * WATERFALL.mistSize, color: [...WATERFALL.mistColor] };
 }
 
+const FAR_PAGODA_KEY = "tien-canh-far-pagoda";
+
+type FarPagodaTemplate = { root: Group; userData: Record<string, unknown>; dispose(): void };
+
+/** Tháp xa dựng một lần cho mọi cõi Tiên cảnh: geometry, material, texture đánh dấu dùng chung nên bản nhân bản không dispose chúng. */
+function sharedFarPagoda(): Group {
+  return sharedAsset<FarPagodaTemplate>(FAR_PAGODA_KEY, () => {
+    const root = createPagoda({ detail: "far" });
+    const assets = collectTreeAssets([root]);
+    assets.forEach(markShared);
+    return { root, userData: {}, dispose: () => assets.forEach((asset) => asset.dispose()) };
+  }).root;
+}
+
 /**
- * Đảo lơ lửng và trụ đá phía sau tháp chính: khối đá nhọn dần xuống, mặt rêu, tháp nhỏ nhân bản từ một tháp (dùng chung geometry),
+ * Đảo lơ lửng và trụ đá phía sau tháp chính: khối đá nhọn dần xuống, mặt rêu, tháp nhỏ nhân bản từ một tháp dùng chung giữa các cõi (dùng chung geometry),
  * thác nước rơi xuống hồ kèm hơi nước và quầng đèn ấm ở tháp.
  *
  * @param seed Hạt giống cho độ nhám đá và hướng thác.
@@ -108,7 +124,7 @@ export function createFloatingIslands(seed: number, time: IUniform<number>): Gro
   const group = new Group();
   group.name = "sky-islands";
   const material = withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, emissive: ISLAND_EMISSIVE, emissiveIntensity: 0.55 });
-  const template = createPagoda({ detail: "far" });
+  const template = sharedFarPagoda();
   const glows: GlowItem[] = [];
   for (const spec of SKY_ISLANDS) {
     const island = new Mesh(islandBody(spec, rand), material);

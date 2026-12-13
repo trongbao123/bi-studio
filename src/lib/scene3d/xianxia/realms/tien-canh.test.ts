@@ -4,6 +4,7 @@ import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract"
 import { createTienCanhRealm, TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
+import { isShared } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
 const ASPECT = 16 / 9;
 const WATER_NEAR_MARGIN = 3;
@@ -202,7 +203,7 @@ describe("cõi Tiên cảnh", () => {
 
   it("dispose giải phóng mỗi geometry/material/texture đúng 1 lần", () => {
     const realm = createTienCanhRealm({ seed: SEED });
-    const disposables = new Set<{ dispose(): void }>();
+    const disposables = new Set<{ dispose(): void; userData?: Record<string, unknown> }>();
     const collectTexture = (value: unknown) => {
       if ((value as Texture | null)?.isTexture) disposables.add(value as Texture);
     };
@@ -217,9 +218,9 @@ describe("cõi Tiên cảnh", () => {
       }
     });
     collectTexture(realm.scene.background);
-    const spies = [...disposables].map((item) => vi.spyOn(item, "dispose"));
+    const spies = [...disposables].map((item) => ({ item, spy: vi.spyOn(item, "dispose") }));
     expect(spies.length).toBeGreaterThan(5);
     realm.dispose();
-    for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+    for (const { item, spy } of spies) expect(spy).toHaveBeenCalledTimes(isShared(item) ? 0 : 1);
   });
 });

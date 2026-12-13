@@ -23,6 +23,7 @@ import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
+import { markLayer } from "@/lib/scene3d/xianxia/realms/particles";
 import { createMirror } from "@/lib/scene3d/xianxia/realms/mirror";
 import { setSakuraDensity } from "@/lib/scene3d/xianxia/realms/sakura-tree";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
@@ -201,7 +202,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
 
   ambientGlow.name = "ambient-glow";
   const atmosphere = createTienCanhAtmosphere({ seed: opts.seed });
-  const lakeMist = createLakeMist(time);
+  const lakeMist = markLayer(createLakeMist(time));
   const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), lakeMist, createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
   scene.add(...owned, atmosphere.group);
   addLights(scene, direction);
@@ -221,7 +222,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
       atmosphere.setQuality(q);
       setLakeMistDensity(lakeMist, q.particleDensity);
       setSakuraDensity(island.getObjectByName("sakura-grove") as Group, q.particleDensity);
-      water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.actorDetail * (1 - WATER_DETAIL_FLOOR));
+      water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.particleDensity * (1 - WATER_DETAIL_FLOOR));
     },
     dispose() {
       disposeTrees(owned);
