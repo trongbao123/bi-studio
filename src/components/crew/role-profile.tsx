@@ -4,7 +4,8 @@ import { Loader2 } from "lucide-react";
 import { Chip, type ChipTone } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import type { CrewJob } from "@/db/schema";
-import { crewRoutes, loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
+import { loadJobOverrides } from "@/lib/ai/job-routing";
+import { loadCrewOverrides, roleEnabled, roleJobViews } from "@/lib/crew/overrides";
 import { recentJobsForRole, roleWeekStats } from "@/lib/crew/queries";
 import { DEPARTMENT_LABEL, roleById, type CrewRoleId } from "@/lib/crew/roster";
 import { RoleAiEditor } from "./role-ai-editor";
@@ -15,9 +16,9 @@ const PERCENT = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFracti
 /** Hồ sơ vai dùng chung cho đường dẫn trực tiếp và ngăn bên trong danh sách. */
 export async function RoleProfile({ roleId, compact = false }: { roleId: CrewRoleId; compact?: boolean }) {
   await connection();
-  const [overrides, jobs, weekStats] = await Promise.all([loadCrewOverrides(), recentJobsForRole(roleId), roleWeekStats(roleId)]);
+  const [overrides, jobOverrides, jobs, weekStats] = await Promise.all([loadCrewOverrides(), loadJobOverrides(true), recentJobsForRole(roleId), roleWeekStats(roleId)]);
   const role = roleById(roleId);
-  const routes = crewRoutes(role.id, overrides);
+  const jobViews = roleJobViews(role.id, jobOverrides);
   const enabled = roleEnabled(role.id, overrides);
 
   const success = recentSuccessRatio(jobs.map(({ status }) => status));
@@ -42,11 +43,11 @@ export async function RoleProfile({ roleId, compact = false }: { roleId: CrewRol
 
       <section className="glass space-y-4 rounded-2xl p-4">
         <h2 className="text-xl font-bold">Chuỗi AI</h2>
-        <RoleAiEditor role={role.id} initialRoutes={routes} hasTextChain={role.models.length > 0} optional={Boolean(role.optional)} initialEnabled={enabled} initialClipLimit={overrides[role.id]?.limit} inDrawer={compact} />
+        <RoleAiEditor role={role.id} jobs={jobViews} optional={Boolean(role.optional)} initialEnabled={enabled} initialClipLimit={overrides[role.id]?.limit} />
       </section>
 
       <section aria-label="Thông tin thực thi" className="glass space-y-3 rounded-2xl p-4 text-base">
-        <StatusField label="Prompt hệ thống" value={role.models.length ? "Được dựng ở bước thực thi. Vai chưa có prompt cấu hình riêng." : "Vai không dùng chuỗi AI văn bản."} />
+        <StatusField label="Prompt hệ thống" value={jobViews.length ? "Được dựng ở bước thực thi. Vai chưa có prompt cấu hình riêng." : "Vai không dùng chuỗi AI văn bản."} />
         <StatusField label="Chạy đồng thời" value="Chưa có giới hạn cấu hình theo vai." />
         <StatusField label="Tỉ lệ thành công gần đây" value={success ? `${PERCENT.format(success.successful / success.attempts)} · ${success.successful}/${success.attempts} lượt có kết quả` : "Chưa có lượt có kết quả."} />
       </section>

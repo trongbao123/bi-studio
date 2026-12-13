@@ -52,8 +52,8 @@ const orDash = (s: string | null | undefined) => (s && s.trim() ? s : "—");
 type ModelTag = { label: string; brand: BrandId | null };
 
 /** AI đầu chuỗi (đã cấu hình) của một việc chữ; chưa cấu hình → null. */
-function textModel(d: FlowData, task: "meta" | "scenes"): ModelTag | null {
-  const route = firstUsableRoute(d.ai.text?.[task] ?? [], d.ai.available ?? []);
+function textModel(d: FlowData, job: "seo" | "scenePrompts" | "trendAnalyst"): ModelTag | null {
+  const route = firstUsableRoute(d.ai.text?.[job] ?? [], d.ai.available ?? []);
   return route ? describeRoute(route) : null;
 }
 
@@ -85,7 +85,7 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
   const scannedAt = d.trends?.scannedAt;
   subs.push(
     { id: "trends-vidiq", parent: "trends", label: "vidIQ", value: scannedAt ? formatTime(scannedAt) : "—", icon: "vidiq", ok: Boolean(scannedAt) },
-    modelSub("trends-model", "trends", "Chat model", textModel(d, "meta")),
+    modelSub("trends-model", "trends", "Chat model", textModel(d, "trendAnalyst")),
   );
 
   if (!reuse) {
@@ -102,7 +102,7 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
   const keywords = m?.seo?.keywords?.length ?? 0;
   const vidiq = titleScore != null ? `${titleScore}đ` : keywords ? `${keywords} từ khóa` : "—";
   subs.push(
-    modelSub("seo-model", "seo", "Chat model", cards.seo.ai ?? textModel(d, "meta")),
+    modelSub("seo-model", "seo", "Chat model", cards.seo.ai ?? textModel(d, "seo")),
     { id: "seo-vidiq", parent: "seo", label: "vidIQ", value: vidiq, icon: "vidiq", ok: titleScore != null || keywords > 0 },
   );
 
@@ -115,7 +115,7 @@ export function buildSubs(d: FlowData, cards: Record<CardId, CardView>): SubView
       { id: "tts-model", parent: "tts", label: "TTS model", value: used.engine, icon: "tts", brand: used.engine === "Gemini TTS" ? "gemini" : null, ok: Boolean(d.video.durationSec) },
       { id: "tts-voice", parent: "tts", label: voiceLabel, value: orDash(voice), icon: "voice", ok: Boolean(voice) },
       drawSub("images-model", "images", "AI vẽ ảnh", d),
-      modelSub("images-prompt", "images", "Prompt cảnh", textModel(d, "scenes")),
+      modelSub("images-prompt", "images", "Prompt cảnh", textModel(d, "scenePrompts")),
     );
   }
   if (!reuse) {

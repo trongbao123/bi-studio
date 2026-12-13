@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { crewRoutes, readWorkforceOverrides, roleEnabled } from "@/lib/crew/overrides";
+import { loadJobOverrides } from "@/lib/ai/job-routing";
+import { readWorkforceOverrides, roleEnabled, roleJobViews } from "@/lib/crew/overrides";
 import { roleWeekStats } from "@/lib/crew/queries";
 import { DEPARTMENT_LABEL, roleById, type CrewRole, type CrewRoleId } from "@/lib/crew/roster";
 import { readWorkforceRun, readWorkforceRuns, WORKFORCE_RUN_LIMIT, type WorkforceRun } from "@/lib/crew/workforce-inspector";
@@ -286,11 +287,11 @@ async function Performance({ roleId }: { roleId: CrewRoleId }) {
 }
 
 async function Configuration({ role }: { role: CrewRole }) {
-  const overrides = await readWorkforceOverrides();
+  const [overrides, jobOverrides] = await Promise.all([readWorkforceOverrides(), loadJobOverrides(true)]);
   return (
     <>
-      <RoleAiEditor role={role.id} initialRoutes={crewRoutes(role.id, overrides)} hasTextChain={role.models.length > 0}
-        optional={Boolean(role.optional)} initialEnabled={roleEnabled(role.id, overrides)} initialClipLimit={overrides[role.id]?.limit} inDrawer />
+      <RoleAiEditor role={role.id} jobs={roleJobViews(role.id, jobOverrides)}
+        optional={Boolean(role.optional)} initialEnabled={roleEnabled(role.id, overrides)} initialClipLimit={overrides[role.id]?.limit} />
       <p className="text-xs text-muted">Studio chưa có cấu hình prompt hệ thống hoặc giới hạn chạy đồng thời riêng cho vai.</p>
     </>
   );

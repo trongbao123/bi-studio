@@ -30,7 +30,7 @@ function data(v: VideoOverrides = {}, extra: Partial<Omit<FlowData, "video">> = 
     youtube: { connected: false, channel: null },
     trends: null,
     compiledInto: null,
-    ai: { image: { model: "gpt-image (gói)", source: "tracked" }, text: { writer: [{ provider: "claude-cli", model: "haiku" }], seo: [], scenePrompts: [] }, available: ["claude-cli"] },
+    ai: { image: { model: "gpt-image (gói)", source: "tracked" }, text: { writer: [{ provider: "claude-cli", model: "haiku" }], seo: [], scenePrompts: [], trendAnalyst: [] }, available: ["claude-cli"] },
     ...extra,
   };
 }

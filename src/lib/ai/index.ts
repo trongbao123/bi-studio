@@ -8,7 +8,7 @@ import { OpenRouterProvider } from "./openrouter";
 import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
 import { isAiJobId, jobById } from "./jobs";
 import { loadJobOverrides, resolveJobChain } from "./job-routing";
-import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
+import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, PROVIDERS, type ImageRoute, type ProviderId, type Route } from "./routing";
 import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest, TextProvider } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { withJob } from "./usage";
@@ -58,22 +58,6 @@ export function providerFor(route: Route): TextProvider {
     cache.set(id, p);
   }
   return p;
-}
-
-let routingCache: { at: number; value: Routing } | null = null;
-
-/**
- * @deprecated Chuỗi AI theo việc nằm ở `loadJobOverrides` (job-routing.ts); chỉ script migrate đọc khoá cũ này.
- * Cài đặt định tuyến (lưu trong DB), nhớ 60 giây để không truy vấn mỗi lần gọi AI. */
-export async function loadRouting(fresh = false): Promise<Routing> {
-  if (!fresh && routingCache && Date.now() - routingCache.at < 60_000) return routingCache.value;
-  let raw: unknown = null;
-  if (process.env.DATABASE_URL) {
-    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ROUTING_KEY)).catch(() => []);
-    raw = row?.value ?? null;
-  }
-  routingCache = { at: Date.now(), value: normalizeRouting(raw) };
-  return routingCache.value;
 }
 
 /** Thứ tự AI vẽ ảnh đã lưu (trang Cài đặt AI). */

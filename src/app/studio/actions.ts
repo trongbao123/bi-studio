@@ -8,7 +8,6 @@ import { revalidatePath } from "next/cache";
 import { attempt, type ActionState } from "@/app/actions";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type VideoQc } from "@/db/schema";
-import { accountGeminiRoutes, normalizeRouteList } from "@/lib/ai/routing";
 import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, setCrewOverridesCache, type CrewOverrideEntry, type DesiredCrewOverride } from "@/lib/crew/overrides";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
@@ -19,12 +18,12 @@ import { dispatchPublish } from "@/lib/story/videos";
  * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
  * giá trị qua JSON từ client, kiểu TypeScript phía gọi không chặn được giá trị sai lúc chạy thật, phải tự kiểm.
  */
-export type SaveCrewOverrideInput = { role: string; limit?: number } & Partial<DesiredCrewOverride>;
+export type SaveCrewOverrideInput = { role: string; limit?: number } & DesiredCrewOverride;
 
 /**
- * Lưu ghi đè chuỗi AI / bật-tắt một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
- * `app_settings["crew_overrides"]`. Chỉ ghi phần THỰC SỰ khác mặc định sổ nhân sự (`pruneOverrideToChanges`) —
- * gửi đúng mặc định không tạo ghi đè. `enabled` chỉ nhận cho vai `optional`; vai khác gửi `enabled` là lỗi
+ * Lưu ghi đè bật-tắt / trần clip của một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
+ * `app_settings["crew_overrides"]`. Chuỗi AI không còn lưu ở đây (xem `saveJobRoutesAction`). Chỉ ghi phần THỰC SỰ
+ * khác mặc định sổ nhân sự (`pruneOverrideToChanges`) — gửi đúng mặc định không tạo ghi đè. `enabled` chỉ nhận cho vai `optional`; vai khác gửi `enabled` là lỗi
  * input (không phải lỗi hạ tầng) nên trả trước khi vào `attempt`.
  */
 export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): Promise<ActionState> {
@@ -38,11 +37,9 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
   }
 
   return attempt(async () => {
-    const models = accountGeminiRoutes(normalizeRouteList(override.models));
-    const pruned = pruneOverrideToChanges(role.id, { models, enabled: override.enabled });
+    const pruned = pruneOverrideToChanges(role.id, { enabled: override.enabled });
     const patch: CrewOverrideEntry = { ...pruned, limit: override.limit || undefined };
     const removedFields: (keyof CrewOverrideEntry)[] = [];
-    if (override.models !== undefined && patch.models === undefined) removedFields.push("models");
     if (override.enabled !== undefined && patch.enabled === undefined) removedFields.push("enabled");
     if (override.limit === 0) removedFields.push("limit");
 

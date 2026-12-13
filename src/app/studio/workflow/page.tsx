@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
+import { loadJobOverrides } from "@/lib/ai/job-routing";
 import { readWorkforceOverrides } from "@/lib/crew/overrides";
 import { DEFAULT_PUBLISH_POLICY, normalizePublishPolicies, PUBLISH_POLICY_KEY } from "@/lib/crew/publish-policy";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
@@ -80,8 +81,8 @@ async function WorkflowBody({ searchParams }: Pick<PageProps<"/studio/workflow">
 async function WorkflowConfiguration({ tab, params }: { tab: Exclude<TabId, "run">; params: Params }) {
   await connection();
   if (tab === "staff") {
-    const overrides = await readWorkforceOverrides();
-    return <StaffDirectory videoId={parseStudioTaskId(params.video)} overrides={overrides} search={text(params.q) ?? ""} />;
+    const [overrides, jobOverrides] = await Promise.all([readWorkforceOverrides(), loadJobOverrides(true)]);
+    return <StaffDirectory videoId={parseStudioTaskId(params.video)} overrides={overrides} jobOverrides={jobOverrides} search={text(params.q) ?? ""} />;
   }
   const [thresholds, settings] = await Promise.all([
     loadQcThresholds(true),

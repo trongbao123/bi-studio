@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isAiJobId } from "./jobs";
@@ -64,5 +64,24 @@ describe("nơi gọi AI khai đúng job", () => {
   it.each(LEGACY_FREE_FILES)("%s không còn task/crewRoutes/noChargeRoutes/routesForWindow", (file) => {
     const source = readSource(file);
     for (const pattern of FORBIDDEN_IN_CALL_SITES) expect(source, `${file} còn khớp ${pattern}`).not.toMatch(pattern);
+  });
+});
+
+/** Khái niệm cũ (chuỗi theo task/vai/cửa sổ, chèn luna) đã bị xoá: không file production nào được nhắc lại. */
+const REMOVED_SYMBOLS = ["crewRoutes", "primaryRouteLabel", "defaultRouting", "normalizeRouting", "PLAN_MODEL", "setTaskAiAction", "loadRouting", "routesForWindow", "noChargeRoutes", "withUsageRole"];
+
+function listProductionSources(dir: string): string[] {
+  return readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const relative = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : listProductionSources(relative);
+    return /\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [relative] : [];
+  });
+}
+
+describe("không còn ký hiệu cũ trong code production", () => {
+  const sources = [...listProductionSources("src"), ...listProductionSources("pipeline")];
+  it.each(REMOVED_SYMBOLS)("%s", (symbol) => {
+    const offenders = sources.filter((file) => readSource(file).includes(symbol));
+    expect(offenders).toEqual([]);
   });
 });

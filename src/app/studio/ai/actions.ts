@@ -48,6 +48,7 @@ export async function saveJobRoutesAction(request: SaveJobRoutesInput): Promise<
     setJobOverridesCache(normalizeJobOverrides(saved?.value));
     revalidatePath("/studio/ai");
     revalidatePath("/settings/ai");
+    revalidatePath("/videos", "layout");
     return "Đã lưu.";
   });
 }

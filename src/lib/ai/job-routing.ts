@@ -97,7 +97,7 @@ function labelCodexModel(model: string): string {
 }
 
 /** Nhãn ngắn một route cho web: "Opus", "Astra", "Gemini carbon-medium", "Codex". */
-function labelRoute({ provider, model }: Route): string {
+export function describeJobRoute({ provider, model }: Route): string {
   if (provider === "claude-cli") return CLAUDE_LABEL(model);
   if (provider === "codex-cli") return labelCodexModel(model);
   if (provider === "gemini-cli") return model ? `Gemini ${model.replace(/^gemini-\d+(\.\d+)?-/, "")}` : "Gemini";
@@ -108,7 +108,7 @@ function labelRoute({ provider, model }: Route): string {
 export function describeJobChain(job: AiJobId, overrides: JobOverrides): string {
   const chain = resolveJobChain(job, overrides);
   if (chain.localEngine) return chain.localEngine;
-  return chain.routes.map(labelRoute).join(" → ");
+  return chain.routes.map(describeJobRoute).join(" → ");
 }
 
 let overridesCache: { at: number; value: JobOverrides } | null = null;

@@ -18,11 +18,11 @@ import { isLifeStory } from "@/lib/story/life";
 import { optimizeMeta, SEO_TARGET } from "@/lib/seo-optimize";
 import { VOICES } from "@/lib/flow/voices";
 import { isValidNarrator, NARRATORS_KEY, type NarratorSlot } from "@/lib/tts/vieneu-voices";
-import { availableProviders, canRun, loadRouting, providerFor } from "@/lib/ai";
+import { availableProviders, canRun, providerFor } from "@/lib/ai";
 import { reserveVideoPublish } from "@/lib/studio-publish";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
-import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, promote, ROUTING_KEY, type AiTask, type ImageRoute, type ProviderId, type Route, type Routing } from "@/lib/ai/routing";
+import { IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageRoute, type ProviderId } from "@/lib/ai/routing";
 
 const PAUSED_AI_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 
@@ -283,18 +283,14 @@ export async function disconnectYoutubeAction(channel: string = "main"): Promise
   });
 }
 
-/** Lưu thứ tự AI cho từng việc (trang Cài đặt AI). Job đang chạy nhận cấu hình mới trong ≤ 60 giây. */
-export async function saveAiRoutingAction(routing: Routing, images: ImageRoute[]): Promise<ActionState> {
+/** Lưu thứ tự AI vẽ ảnh (trang Cài đặt AI). Chuỗi AI văn bản theo việc lưu ở `saveJobRoutesAction`. Job đang chạy nhận cấu hình mới trong ≤ 60 giây. */
+export async function saveAiRoutingAction(images: ImageRoute[]): Promise<ActionState> {
   return attempt(async () => {
-    for (const [key, value] of [
-      [ROUTING_KEY, normalizeRouting(routing)],
-      [IMAGE_ROUTING_KEY, normalizeImageRouting(images)],
-    ] as const) {
-      await db()
-        .insert(appSettings)
-        .values({ key, value })
-        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
-    }
+    const imageRoutes = normalizeImageRouting(images);
+    await db()
+      .insert(appSettings)
+      .values({ key: IMAGE_ROUTING_KEY, value: imageRoutes })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value: imageRoutes, updatedAt: new Date() } });
     revalidatePath("/settings/ai");
     return "Đã lưu cài đặt AI.";
   });
@@ -335,20 +331,6 @@ export async function optimizeSeoAction(videoId: number): Promise<ActionState> {
     }
     revalidatePath("/videos", "layout");
     return `Điểm SEO ${r.from} → ${r.score}${r.score >= SEO_TARGET ? " ✓" : ""} sau ${r.rounds} lượt${notes.length ? ` — ${notes.join("; ")}` : ""}.`;
-  });
-}
-
-/** Đổi nhanh AI cho một việc ngay trên màn flow: đưa AI đã chọn lên đầu, các AI khác giữ làm dự phòng. */
-export async function setTaskAiAction(task: AiTask, route: Route): Promise<ActionState> {
-  return attempt(async () => {
-    const value = normalizeRouting(promote(await loadRouting(true), task, route));
-    await db()
-      .insert(appSettings)
-      .values({ key: ROUTING_KEY, value })
-      .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
-    revalidatePath("/videos", "layout");
-    revalidatePath("/settings/ai");
-    return "Đã đổi — áp dụng từ lần render sau.";
   });
 }
 
