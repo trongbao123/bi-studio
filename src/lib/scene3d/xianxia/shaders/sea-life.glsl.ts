@@ -173,7 +173,7 @@ ${FOG_VISIBILITY_CHUNK}
 void main() {
   float radius = length(vCorner);
   if (radius > 1.0) discard;
-  float ring = smoothstep(0.55, 0.88, radius) * (1.0 - smoothstep(0.88, 1.0, radius));
+  float ring = smoothstep(0.45, 0.85, radius) * (1.0 - smoothstep(0.7, 1.0, radius));
   float glint = smoothstep(0.38, 0.0, length(vCorner - vec2(-0.38, 0.4)));
   float dotLevel = exp(-radius * radius * 5.0) * (0.55 + 0.45 * sin(uTime * 1.4 + vSeed * 40.0));
   float level = mix(dotLevel, ring * 0.75 + glint * 0.9 + 0.06, uRing) * vFade * fogVisibility();

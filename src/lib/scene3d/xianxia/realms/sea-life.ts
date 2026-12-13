@@ -30,7 +30,7 @@ export { BUBBLE_MOTION, createDriftTable, PLANKTON_MOTION, type DriftMotion, typ
 export const FISH_SCHOOLS = 3;
 export const FISH_PER_SCHOOL = 300;
 export const JELLYFISH_COUNT = 36;
-export const BUBBLE_COUNT = 400;
+export const BUBBLE_COUNT = 200;
 export const PLANKTON_COUNT = 1500;
 /** Độ trễ lớn nhất (giây) của một con so với đầu đàn: con càng trễ càng bám đuôi quỹ đạo của đàn. */
 export const SCHOOL_LAG_SEC = 0.9;
@@ -265,7 +265,7 @@ export function bubblePosition(table: DriftTable, index: number, tSec: number, o
 const fogUniforms = (): Record<string, IUniform> => UniformsUtils.merge([UniformsLib.fog]);
 const FISH_COLORS = { back: [0.05, 0.3, 0.38], belly: [0.62, 0.9, 0.95], warm: [1.0, 0.72, 0.18] } as const;
 const JELLY_COLORS = { cyan: [0.25, 1.0, 1.3], gold: [1.5, 1.0, 0.3], glow: 0.95 } as const;
-const BUBBLE_STYLE = { color: [0.7, 1.0, 1.1], size: [0.14, 0.34], ring: 1 } as const;
+const BUBBLE_STYLE = { color: [0.7, 1.0, 1.1], size: [0.08, 0.19], ring: 1 } as const;
 const PLANKTON_STYLE = { color: [0.55, 1.0, 0.95], size: [0.07, 0.16], ring: 0 } as const;
 const JELLY_SQUEEZE = 0.22;
 const JELLY_STRETCH = 0.16;
