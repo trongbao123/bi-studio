@@ -1,0 +1,234 @@
+import { InstancedMesh, Mesh, type ShaderMaterial } from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BLOOM_SETTINGS } from "@/lib/scene3d/xianxia/post-fx";
+import {
+  CLOUD_BANK_LENGTH,
+  CLOUD_COLOR_CEILING,
+  CLOUD_CORE_RADIUS,
+  CLOUD_MIN_PUFFS,
+  CLOUD_PUFFS,
+  BANK_APPROACH_DISTANCE,
+  PUFF_FADE_DISTANCE,
+  PUFF_PEAK_ALPHA,
+  bankApproachOpacity,
+  coreOpacity,
+  createCloudBank,
+  createCloudBankTable,
+  puffFade,
+  type CloudBank,
+} from "@/lib/scene3d/xianxia/cloud-bank";
+import { cloudCoverage } from "@/lib/scene3d/xianxia/cloud-coverage.test-util";
+import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
+import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
+import { isShared, resetSharedAssetsForTest } from "@/lib/scene3d/xianxia/realms/shared-assets";
+
+const SEED = 5;
+const ORIGIN: Vec3 = [0, 0, 0];
+const FORWARD: Vec3 = [0, 0, 1];
+const GRID = { cols: 16, rows: 9 };
+const MIN_COVERAGE_INSIDE = 0.9;
+const MAX_COVERAGE_FAR = 0.2;
+const FAR_LENGTHS = 3;
+
+const stationLookingAtCenter = (distance: number) => ({ position: [0, 0, -distance] as Vec3, target: ORIGIN, fov: 40 });
+const bankAtOrigin = { center: ORIGIN, axis: FORWARD };
+
+function meshesOf(bank: CloudBank): Mesh[] {
+  const meshes: Mesh[] = [];
+  bank.object.traverse((child) => {
+    if ((child as Mesh).isMesh) meshes.push(child as Mesh);
+  });
+  return meshes;
+}
+
+const puffsOf = (bank: CloudBank): InstancedMesh => bank.object.getObjectByName("cloud-puffs") as InstancedMesh;
+const coreOf = (bank: CloudBank): Mesh => bank.object.getObjectByName("cloud-core") as Mesh;
+const uniformsOf = (mesh: Mesh): ShaderMaterial["uniforms"] => (mesh.material as ShaderMaterial).uniforms;
+
+afterEach(() => resetSharedAssetsForTest());
+
+describe("(c1) độ đục lõi theo khoảng cách camera", () => {
+  it("1 sâu trong lõi, 0 từ bán kính lõi ra, không tăng theo khoảng cách", () => {
+    expect(coreOpacity(0)).toBe(1);
+    expect(coreOpacity(0.6 * CLOUD_CORE_RADIUS)).toBe(1);
+    expect(coreOpacity(CLOUD_CORE_RADIUS)).toBe(0);
+    let previous = 1;
+    for (let distance = 0; distance <= 2 * CLOUD_CORE_RADIUS; distance += 0.05) {
+      const opacity = coreOpacity(distance);
+      expect(opacity).toBeLessThanOrEqual(previous + 1e-12);
+      previous = opacity;
+    }
+  });
+});
+
+describe("khối mây hiện dần khi camera lại gần, không bật ra", () => {
+  it("bankApproachOpacity: 1 khi camera trong khoảng hiện hẳn, 0 từ khoảng ẩn hẳn, không tăng theo khoảng cách", () => {
+    expect(bankApproachOpacity(0)).toBe(1);
+    expect(bankApproachOpacity(BANK_APPROACH_DISTANCE.visible)).toBe(1);
+    expect(bankApproachOpacity(BANK_APPROACH_DISTANCE.hidden)).toBe(0);
+    expect(bankApproachOpacity(10 * CLOUD_BANK_LENGTH)).toBe(0);
+    let previous = 1;
+    for (let distance = 0; distance <= 2 * BANK_APPROACH_DISTANCE.hidden; distance += 0.1) {
+      const opacity = bankApproachOpacity(distance);
+      expect(opacity).toBeLessThanOrEqual(previous + 1e-12);
+      previous = opacity;
+    }
+  });
+
+  it("đầu chuyến bay (camera cách tâm CROSS_REALM_REACH + nâng) mây gần như chưa hiện; setCamera ghi uBankOpacity theo khoảng cách", () => {
+    expect(bankApproachOpacity(13.4)).toBeLessThan(0.1);
+    const bank = createCloudBank({ seed: SEED });
+    bank.place(ORIGIN, FORWARD);
+    bank.setCamera([0, 0, -6]);
+    expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBe(1);
+    bank.setCamera([0, 0, -13.4]);
+    expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBeLessThan(0.1);
+  });
+});
+
+describe("(c2) độ phủ của khối mây theo tia từ camera", () => {
+  const table = createCloudBankTable(SEED);
+
+  it("camera cách tâm 2·R trên trục nhìn vào tâm: ≥ 90% tia bị mây che (đã thấy khối dày)", () => {
+    expect(cloudCoverage(table, bankAtOrigin, stationLookingAtCenter(2 * CLOUD_CORE_RADIUS), GRID)).toBeGreaterThanOrEqual(MIN_COVERAGE_INSIDE);
+  });
+
+  it("camera cách tâm 3 lần chiều dài khối: ≤ 20% tia (nhìn từ xa là khối có biên)", () => {
+    expect(cloudCoverage(table, bankAtOrigin, stationLookingAtCenter(FAR_LENGTHS * CLOUD_BANK_LENGTH), GRID)).toBeLessThanOrEqual(MAX_COVERAGE_FAR);
+  });
+});
+
+describe("(c3) bảng puff và khối mây", () => {
+  it("bảng tất định theo seed, đủ puff, không tâm puff nào trong 0,5·R quanh tâm, trong elipxoit", () => {
+    const first = createCloudBankTable(SEED);
+    const second = createCloudBankTable(SEED);
+    expect(Array.from(first.offsets)).toEqual(Array.from(second.offsets));
+    expect(Array.from(createCloudBankTable(SEED + 1).offsets)).not.toEqual(Array.from(first.offsets));
+    expect(first.sizes).toHaveLength(CLOUD_PUFFS);
+    expect(first.phases).toHaveLength(CLOUD_PUFFS);
+    for (let index = 0; index < CLOUD_PUFFS; index += 1) {
+      const [x, y, z] = [first.offsets[index * 3], first.offsets[index * 3 + 1], first.offsets[index * 3 + 2]];
+      expect(Math.hypot(x, y, z)).toBeGreaterThanOrEqual(0.5 * CLOUD_CORE_RADIUS - 1e-6);
+      expect(Math.abs(z)).toBeLessThanOrEqual(CLOUD_BANK_LENGTH / 2 + 4 * CLOUD_CORE_RADIUS);
+    }
+  });
+
+  it("setDensity: số puff = max(CLOUD_MIN_PUFFS, visibleCount(CLOUD_PUFFS, mật độ)); tối đa 3 mesh", () => {
+    const bank = createCloudBank({ seed: SEED });
+    expect(meshesOf(bank).length).toBeLessThanOrEqual(3);
+    for (const density of [0, 0.2, 0.5, 1]) {
+      bank.setDensity(density);
+      expect(puffsOf(bank).count).toBe(Math.max(CLOUD_MIN_PUFFS, visibleCount(CLOUD_PUFFS, density)));
+    }
+  });
+
+  it("setTime đặt uTime; setStyle ghi veil/veilRim/keyLight vào uniform", () => {
+    const bank = createCloudBank({ seed: SEED });
+    bank.setTime(6);
+    bank.setStyle({ veil: [0.1, 0.2, 0.3], veilRim: [0.4, 0.5, 0.6], keyLight: [0, 1, 0] });
+    for (const mesh of [puffsOf(bank), coreOf(bank)]) {
+      const uniforms = uniformsOf(mesh);
+      expect(uniforms.uTime.value).toBe(6);
+      expect(uniforms.uVeil.value.toArray()).toEqual([0.1, 0.2, 0.3]);
+      expect(uniforms.uVeilRim.value.toArray()).toEqual([0.4, 0.5, 0.6]);
+      expect(uniforms.uKeyLight.value.toArray()).toEqual([0, 1, 0]);
+    }
+  });
+
+  it("setCamera ở tâm khối: độ đục lõi 1; xa hơn bán kính lõi: 0 và lõi ẩn", () => {
+    const bank = createCloudBank({ seed: SEED });
+    bank.place([10, 20, 30], FORWARD);
+    bank.setVisible(true);
+    bank.setCamera([10, 20, 30]);
+    expect(uniformsOf(coreOf(bank)).uCoreOpacity.value).toBe(1);
+    expect(coreOf(bank).visible).toBe(true);
+    bank.setCamera([10, 20, 30 + 2 * CLOUD_CORE_RADIUS]);
+    expect(uniformsOf(coreOf(bank)).uCoreOpacity.value).toBe(0);
+    expect(coreOf(bank).visible).toBe(false);
+  });
+
+  it("mới dựng thì ẩn; setVisible(false) ẩn cả lõi", () => {
+    const bank = createCloudBank({ seed: SEED });
+    expect(bank.object.visible).toBe(false);
+    bank.place(ORIGIN, FORWARD);
+    bank.setVisible(true);
+    bank.setCamera(ORIGIN);
+    expect(bank.object.visible).toBe(true);
+    bank.setVisible(false);
+    expect(bank.object.visible).toBe(false);
+    expect(coreOf(bank).visible).toBe(false);
+  });
+
+  it("place đặt tâm và quay trục local +z về trục bay", () => {
+    const bank = createCloudBank({ seed: SEED });
+    bank.place([5, 6, 7], [1, 0, 0]);
+    expect(bank.object.position.toArray()).toEqual([5, 6, 7]);
+    const forward = [0, 0, 1] as const;
+    const rotated = bank.object.localToWorld(bank.object.worldToLocal(bank.object.position.clone()).set(...forward)).sub(bank.object.position);
+    expect(rotated.x).toBeCloseTo(1, 6);
+    expect(rotated.z).toBeCloseTo(0, 6);
+  });
+});
+
+describe("lõi che kín đè lên cảnh, màu dưới ngưỡng bloom", () => {
+  it("lõi: depthTest/depthWrite tắt, không chịu sương mù, vẽ sau puff và sau mọi vật thể của cảnh", () => {
+    const bank = createCloudBank({ seed: SEED });
+    const material = coreOf(bank).material as ShaderMaterial;
+    expect(material.depthTest).toBe(false);
+    expect(material.depthWrite).toBe(false);
+    expect(material.fog).toBe(false);
+    expect(material.transparent).toBe(true);
+    expect(coreOf(bank).renderOrder).toBeGreaterThan(puffsOf(bank).renderOrder);
+    expect(puffsOf(bank).renderOrder).toBeGreaterThan(0);
+  });
+
+  it("puff: thử độ sâu bật, không ghi độ sâu, chịu sương mù của cảnh", () => {
+    const material = puffsOf(createCloudBank({ seed: SEED })).material as ShaderMaterial;
+    expect(material.depthTest).toBe(true);
+    expect(material.depthWrite).toBe(false);
+    expect(material.fog).toBe(true);
+  });
+
+  it("màu mây chặn ở CLOUD_COLOR_CEILING < ngưỡng bloom, cả puff lẫn lõi", () => {
+    expect(CLOUD_COLOR_CEILING).toBeLessThan(BLOOM_SETTINGS.threshold);
+    const bank = createCloudBank({ seed: SEED });
+    for (const mesh of [puffsOf(bank), coreOf(bank)]) {
+      const material = mesh.material as ShaderMaterial;
+      expect(Number(material.defines.CLOUD_COLOR_CEILING)).toBeCloseTo(CLOUD_COLOR_CEILING, 6);
+      expect(material.fragmentShader).toMatch(/min\(color, vec3\(CLOUD_COLOR_CEILING\)\)/);
+    }
+  });
+});
+
+describe("puff sát camera thu về 0 trong vertex shader", () => {
+  it("puffFade: 0 từ khoảng cách near trở vào, 1 từ far trở ra, tăng dần", () => {
+    expect(puffFade(0)).toBe(0);
+    expect(puffFade(PUFF_FADE_DISTANCE.near)).toBe(0);
+    expect(puffFade(PUFF_FADE_DISTANCE.far)).toBe(1);
+    expect(puffFade((PUFF_FADE_DISTANCE.near + PUFF_FADE_DISTANCE.far) / 2)).toBeGreaterThan(0);
+    expect(puffFade((PUFF_FADE_DISTANCE.near + PUFF_FADE_DISTANCE.far) / 2)).toBeLessThan(1);
+    expect(PUFF_PEAK_ALPHA).toBeLessThan(1);
+  });
+
+  it("vertex shader nhân kích thước quad với cờ sống (0 khi fade = 0), define khớp hằng TS", () => {
+    const material = puffsOf(createCloudBank({ seed: SEED })).material as ShaderMaterial;
+    expect(material.vertexShader).toMatch(/aSize\s*\*\s*live/);
+    expect(material.vertexShader).toMatch(/live\s*=\s*step\(/);
+    expect(Number(material.defines.PUFF_FADE_NEAR)).toBeCloseTo(PUFF_FADE_DISTANCE.near, 6);
+    expect(Number(material.defines.PUFF_FADE_FAR)).toBeCloseTo(PUFF_FADE_DISTANCE.far, 6);
+  });
+});
+
+describe("(c4) dispose", () => {
+  it("dispose geometry và material của khối đúng 1 lần (gọi lại không thêm); texture puff dùng chung không bị dispose", () => {
+    const bank = createCloudBank({ seed: SEED });
+    const texture = uniformsOf(puffsOf(bank)).uPuff.value as { dispose(): void; userData: Record<string, unknown> };
+    expect(isShared(texture)).toBe(true);
+    const spies = meshesOf(bank).flatMap((mesh) => [vi.spyOn(mesh.geometry, "dispose"), vi.spyOn(mesh.material as ShaderMaterial, "dispose")]);
+    const textureDispose = vi.spyOn(texture, "dispose");
+    bank.dispose();
+    bank.dispose();
+    spies.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
+    expect(textureDispose).not.toHaveBeenCalled();
+  });
+});
