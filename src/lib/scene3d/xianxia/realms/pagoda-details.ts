@@ -19,7 +19,8 @@ export const TILE_SIZE = 1.1;
 const TILE_TEXTURE_SIZE = 64;
 const PILLAR = { corner: 0.3, mid: 0.2, segments: 8, outset: 0.14, midSpread: 0.28 };
 const RAILING = { distance: 0.95, height: 0.95, postSpacing: 2.0, postWidth: 0.16, railThickness: 0.14 };
-const HORN = { length: 1.9, radius: 0.3, segments: 6, tilt: 0.55, ballRadius: 0.34 };
+export const HORN_LENGTH = 1.9;
+const HORN = { length: HORN_LENGTH, radius: 0.3, segments: 6, tilt: 0.55, ballRadius: 0.34 };
 const BELL = { radius: 0.24, stretch: 1.25, drop: 0.5, segments: 6 };
 const STAIR = { steps: 6, width: 4.6, run: 0.95 };
 export const FINIAL = { stemHeight: 5.2, stemRadius: 0.3, ringCount: 5, ringRadius: 1.0, orbRadius: 0.75 };
@@ -107,26 +108,44 @@ export function buildRailings(): BufferGeometry {
   return mergeOrThrow(parts);
 }
 
+const CORNERS = [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
+
 /** Gốc của đầu đao ở góc mái (sx, sz ∈ ±1) tầng `tier`. */
 function hornBase(tier: number, sx: number, sz: number): Vector3 {
   const half = eaveHalfWidth(tier);
   return new Vector3(sx * half, tierBaseY(tier) + BODY_HEIGHT + cornerLift(half), sz * half);
 }
 
-/** Đầu đao vàng kim cong vểnh ra ngoài ở bốn góc mỗi tầng, kèm đỉnh vàng (cột + vòng) trên cùng. */
+function bellAt(tier: number, sx: number, sz: number): Vector3 {
+  const base = hornBase(tier, sx, sz);
+  const reach = HORN.length * HORN.tilt * 0.55;
+  return new Vector3(base.x + sx * reach, base.y + HORN.length * 0.9 - BELL.drop, base.z + sz * reach);
+}
+
+/** Gốc mọi đầu đao: 4 góc × `PAGODA_TIERS`, theo thứ tự tầng rồi góc. */
+export function hornBases(): [number, number, number][] {
+  return Array.from({ length: PAGODA_TIERS }, (_, tier) => CORNERS.map(([sx, sz]) => hornBase(tier, sx, sz).toArray() as [number, number, number])).flat();
+}
+
+/** Tâm mọi chuông gió (cùng thứ tự `hornBases`): mỗi đầu đao một chuông treo ở mũi. */
+export function bellCenters(): [number, number, number][] {
+  return Array.from({ length: PAGODA_TIERS }, (_, tier) => CORNERS.map(([sx, sz]) => bellAt(tier, sx, sz).toArray() as [number, number, number])).flat();
+}
+
+/** Đầu đao vàng kim cong vểnh ra ngoài ở bốn góc mỗi tầng, chuông gió, kèm đỉnh vàng (cột + vòng) trên cùng. */
 export function buildGoldTrim(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const up = new Vector3(0, 1, 0);
   const turn = new Quaternion();
   for (let tier = 0; tier < PAGODA_TIERS; tier++) {
-    for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    for (const [sx, sz] of CORNERS) {
       const base = hornBase(tier, sx, sz);
       const direction = new Vector3(sx * HORN.tilt, 1, sz * HORN.tilt).normalize();
       turn.setFromUnitVectors(up, direction);
       parts.push(new ConeGeometry(HORN.radius, HORN.length, HORN.segments).translate(0, HORN.length / 2, 0).applyQuaternion(turn).translate(base.x, base.y - 0.1, base.z));
       parts.push(new SphereGeometry(HORN.ballRadius, 6, 4).translate(base.x, base.y - 0.05, base.z));
-      const bellAt = base.clone().add(new Vector3(sx, 0, sz).multiplyScalar(HORN.length * HORN.tilt * 0.55)).setY(base.y + HORN.length * 0.9 - BELL.drop);
-      parts.push(new SphereGeometry(BELL.radius, BELL.segments, 4).scale(1, BELL.stretch, 1).translate(bellAt.x, bellAt.y, bellAt.z));
+      const bell = bellAt(tier, sx, sz);
+      parts.push(new SphereGeometry(BELL.radius, BELL.segments, 4).scale(1, BELL.stretch, 1).translate(bell.x, bell.y, bell.z));
     }
   }
   const topY = tierBaseY(PAGODA_TIERS - 1) + BODY_HEIGHT + ROOF_RISE * 0.9;
@@ -135,7 +154,11 @@ export function buildGoldTrim(): BufferGeometry {
     const scale = 1 - ring * 0.17;
     parts.push(new CylinderGeometry(FINIAL.ringRadius * scale, FINIAL.ringRadius * 0.8 * scale, 0.22, 16).translate(0, topY + 0.7 + ring * 0.8, 0));
   }
-  return mergeOrThrow(parts.map((part) => (part.index ? part.toNonIndexed() : part)));
+  const flat = parts.map((part) => (part.index ? part.toNonIndexed() : part));
+  parts.forEach((part, index) => {
+    if (flat[index] !== part) part.dispose();
+  });
+  return mergeOrThrow(flat);
 }
 
 /** Bậc thềm đá mặt trước tháp (hướng +z): các khối thấp dần ra phía ngoài đế. */

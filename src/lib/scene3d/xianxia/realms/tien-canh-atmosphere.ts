@@ -24,6 +24,7 @@ import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createGlowSprites } from "@/lib/scene3d/xianxia/realms/glow";
+import { ISLAND_TOP_Y } from "@/lib/scene3d/xianxia/realms/scenery";
 import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { AURORA_FRAGMENT, AURORA_VERTEX } from "@/lib/scene3d/xianxia/shaders/aurora.glsl";
 import { STAR_FRAGMENT, STAR_VERTEX } from "@/lib/scene3d/xianxia/shaders/sky.glsl";
@@ -37,7 +38,7 @@ type Box = { readonly min: Vec3; readonly max: Vec3 };
 /** Hộp đèn lồng trời trôi lên rồi quay về đáy; mọi vị trí (kể cả lắc ngang) nằm trong hộp. */
 export const LANTERN_BOX: Box = { min: [-240, 2, -320], max: [240, 130, -30] };
 /** Hộp hoa đào rơi quanh đảo tháp; mọi vị trí (kể cả lắc ngang) nằm trong hộp. */
-export const PETAL_BOX: Box = { min: [-70, 1.4, -90], max: [30, 13, -35] };
+export const PETAL_BOX: Box = { min: [-70, ISLAND_TOP_Y, -90], max: [30, 13, -35] };
 
 /** Một cụm đèn lồng trôi chung: tâm (x, z), bán kính, số đèn và cỡ (cụm gần to, cụm xa nhỏ mờ). */
 export type LanternCluster = { center: readonly [number, number]; radius: number; share: number; scale: number };

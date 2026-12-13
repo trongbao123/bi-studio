@@ -11,7 +11,7 @@ export function createLakeMist(time: IUniform<number>): Mesh {
   const material = new ShaderMaterial({
     vertexShader: LAKE_MIST_VERTEX,
     fragmentShader: LAKE_MIST_FRAGMENT,
-    uniforms: { uTime: time },
+    uniforms: { uTime: time, uStrength: { value: 1 } },
     transparent: true,
     depthWrite: false,
   });
@@ -24,7 +24,7 @@ export function createLakeMist(time: IUniform<number>): Mesh {
   return mist;
 }
 
-/** Bó tia sáng toả từ tâm trăng: mỗi tia là một tam giác mảnh với độ sáng riêng, vẽ cộng màu phía sau mọi vật. */
+/** Bó tia sáng toả từ tâm trăng: mỗi tia là một tam giác mảnh với độ sáng riêng, vẽ cộng màu, có kiểm độ sâu nên núi, đảo và tháp che được tia (không ghi độ sâu). */
 function moonRayGeometry(seed: number): BufferGeometry {
   const rand = createRandom(seed);
   const positions = new Float32Array(MOON_RAYS.count * 9);
@@ -58,7 +58,6 @@ export function createMoonRays(direction: Vector3, time: IUniform<number>): Mesh
     uniforms: { uTime: time },
     transparent: true,
     blending: AdditiveBlending,
-    depthTest: false,
     depthWrite: false,
     side: DoubleSide,
   });
@@ -73,4 +72,11 @@ export function createMoonRays(direction: Vector3, time: IUniform<number>): Mesh
     rays.updateMatrixWorld();
   };
   return rays;
+}
+
+const MIST_MIN_STRENGTH = 0.4;
+
+/** Sương hồ mỏng đi theo mật độ hạt (0..1) nhưng không biến mất hẳn. */
+export function setLakeMistDensity(mist: Mesh, particleDensity: number): void {
+  (mist.material as ShaderMaterial).uniforms.uStrength.value = MIST_MIN_STRENGTH + (1 - MIST_MIN_STRENGTH) * Math.min(1, Math.max(0, particleDensity));
 }

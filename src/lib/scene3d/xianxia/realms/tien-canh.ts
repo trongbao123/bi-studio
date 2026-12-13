@@ -24,8 +24,9 @@ import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createMirror } from "@/lib/scene3d/xianxia/realms/mirror";
+import { setSakuraDensity } from "@/lib/scene3d/xianxia/realms/sakura-tree";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
-import { createLakeMist, createMoonRays } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
+import { createLakeMist, createMoonRays, setLakeMistDensity } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
 import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 import type { CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
@@ -181,7 +182,8 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
 
   ambientGlow.name = "ambient-glow";
   const atmosphere = createTienCanhAtmosphere({ seed: opts.seed });
-  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), createLakeMist(time), createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
+  const lakeMist = createLakeMist(time);
+  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), lakeMist, createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
   scene.add(...owned, atmosphere.group);
   addLights(scene, direction);
 
@@ -197,6 +199,8 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
     setQuality(q: RenderQuality) {
       setVisibleFraction(ambientGlow, q.particleDensity);
       atmosphere.setQuality(q);
+      setLakeMistDensity(lakeMist, q.particleDensity);
+      setSakuraDensity(island.getObjectByName("sakura-grove") as Group, q.particleDensity);
       water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.actorDetail * (1 - WATER_DETAIL_FLOOR));
     },
     dispose() {

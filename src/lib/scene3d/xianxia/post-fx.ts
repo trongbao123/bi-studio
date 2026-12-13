@@ -22,11 +22,21 @@ export function postChainPlan(q: RenderQuality, pixelRatio: number): PostChainPl
   return { bloomScale: q.bloomScale, smaa: pixelRatio < SMAA_MAX_PIXEL_RATIO };
 }
 
+/** Từ ngưỡng bloomScale này trở lên mới chạy pass chỉnh màu; bậc chất lượng thấp (hoặc `postFx` tắt, vẽ thẳng) bỏ pass toàn khung này. */
+export const GRADE_MIN_BLOOM_SCALE = 0.35;
+
 export type PostPassName = "render" | "bloom" | "grade" | "smaa" | "output";
 
 /** Thứ tự pass của chuỗi hậu kỳ cho một kế hoạch có bloom. */
 export function postPassOrder(plan: PostChainPlan): PostPassName[] {
-  return plan.smaa ? ["render", "bloom", "grade", "smaa", "output"] : ["render", "bloom", "grade", "output"];
+  const grade: PostPassName[] = plan.bloomScale !== null && plan.bloomScale >= GRADE_MIN_BLOOM_SCALE ? ["grade"] : [];
+  const smaa: PostPassName[] = plan.smaa ? ["smaa"] : [];
+  return ["render", "bloom", ...grade, ...smaa, "output"];
+}
+
+/** Huỷ từng pass (`EffectComposer.dispose` chỉ huỷ render target của nó, không huỷ pass). */
+export function disposePasses(passes: readonly { dispose?: () => void }[]): void {
+  for (const pass of passes) pass.dispose?.();
 }
 
 export type PostChain = {
@@ -63,7 +73,8 @@ export const createPostChain: PostChainFactory = (renderer, plan, size) => {
     smaa: () => new SMAAPass(),
     output: () => new OutputPass(),
   };
-  for (const name of postPassOrder(plan)) composer.addPass(passes[name]());
+  const built = postPassOrder(plan).map((name) => passes[name]());
+  built.forEach((pass) => composer.addPass(pass));
 
   const chain: PostChain = {
     render(scene, camera) {
@@ -76,7 +87,10 @@ export const createPostChain: PostChainFactory = (renderer, plan, size) => {
       composer.setSize(width, height);
       bloomPass.setSize(Math.round(width * pixelRatio * bloomScale), Math.round(height * pixelRatio * bloomScale));
     },
-    dispose: () => composer.dispose(),
+    dispose() {
+      disposePasses(built);
+      composer.dispose();
+    },
   };
   chain.setSize(size.width, size.height, renderer.getPixelRatio());
   return chain;

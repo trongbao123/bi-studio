@@ -3,6 +3,8 @@ import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract"
 
 const OVERLAY_RENDER_ORDER = 1000;
 const CLOUD_SPEED = 0.35;
+/** Bước thời gian lớn hơn mức này (nhảy t) không cộng vào độ dời mây. */
+const MAX_FLOW_STEP_SEC = 0.5;
 const CLOUD_RIM = [0.55, 0.62, 0.8] as const;
 const WORLD_UP = new Vector3(0, 1, 0);
 
@@ -15,14 +17,14 @@ void main() {
 `;
 
 /**
- * Lớp phủ toàn màn: màu `uColor` với độ đục `uOpacity`; `uCloud` > 0 thì là mây thật: hai lớp noise fbm có thị sai trôi theo `uDrift`,
+ * Lớp phủ toàn màn: màu `uColor` với độ đục `uOpacity`; `uCloud` > 0 thì là mây thật: hai lớp noise fbm có thị sai trôi theo độ dời tích luỹ `uFlow` (tính trên CPU từ vận tốc `uDrift`, nên đổi hướng không làm vân nhảy),
  * độ phủ tăng theo `uOpacity` (kín hẳn khi gần 1), mép phía trăng sáng `uRimColor`, lõi mây xám xanh đậm nhạt theo mật độ.
  * Màu giữ dưới ngưỡng bloom để mây không loé sáng.
  */
 const OVERLAY_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
 uniform vec3 uRimColor;
-uniform vec2 uDrift;
+uniform vec2 uFlow;
 uniform float uOpacity;
 uniform float uCloud;
 uniform float uTime;
@@ -52,7 +54,7 @@ float cloudFbm(vec2 point) {
 
 void main() {
   vec2 point = (vUv - 0.5) * vec2(1.78, 1.0) * 2.4;
-  vec2 flow = uDrift * uTime;
+  vec2 flow = uFlow;
   float farLayer = cloudFbm(point * 1.1 + flow * 0.6 + 3.0);
   float nearLayer = cloudFbm(point * 2.1 + flow * 1.5);
   float density = 0.55 * farLayer + 0.45 * nearLayer;
@@ -110,6 +112,7 @@ export function createScreenOverlay(opts: ScreenOverlayOptions): ScreenOverlay {
     uCloud: { value: opts.cloud ? 1 : 0 },
     uTime: { value: 0 },
     uDrift: { value: new Vector2(0, -CLOUD_SPEED) },
+    uFlow: { value: new Vector2(0, 0) },
     uRimColor: { value: [...CLOUD_RIM] },
   };
   const geometry = new PlaneGeometry(2, 2);
@@ -119,17 +122,27 @@ export function createScreenOverlay(opts: ScreenOverlayOptions): ScreenOverlay {
   mesh.frustumCulled = false;
   mesh.renderOrder = OVERLAY_RENDER_ORDER;
   mesh.visible = false;
+  const flow = uniforms.uFlow.value as Vector2;
+  const drift = uniforms.uDrift.value as Vector2;
+  let lastSec: number | null = null;
   return {
     mesh,
     setOpacity(opacity) {
       uniforms.uOpacity.value = opacity;
       mesh.visible = opacity > 0;
+      if (opacity > 0) return;
+      flow.set(0, 0);
+      uniforms.uTime.value = 0;
     },
     setTime(tSec) {
-      uniforms.uTime.value = tSec;
+      const step = lastSec === null ? 0 : tSec - lastSec;
+      lastSec = tSec;
+      if (!mesh.visible || step < 0 || step > MAX_FLOW_STEP_SEC) return;
+      uniforms.uTime.value += step;
+      flow.addScaledVector(drift, step);
     },
     setDrift(x, y) {
-      (uniforms.uDrift.value as Vector2).set(x, y);
+      drift.set(x, y);
     },
     dispose() {
       geometry.dispose();

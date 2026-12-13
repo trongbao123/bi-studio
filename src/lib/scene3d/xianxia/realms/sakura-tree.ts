@@ -150,10 +150,20 @@ export function createSakuraGrove(seed: number, spots: readonly BlossomSpot[]): 
   const blossoms = new InstancedMesh(new PlaneGeometry(1, 1), blossomMaterial(), trees.reduce((sum, tree) => sum + tree.tips.length, 0) * CARDS_PER_TIP);
   const rand = createRandom(seed + 5150);
   placeCards(blossoms, trees, rand);
+  blossoms.userData.total = blossoms.count;
   blossoms.name = "sakura-blossoms";
   blossoms.frustumCulled = false;
   const group = new Group();
   group.name = "sakura-grove";
   group.add(trunks, blossoms);
   return group;
+}
+
+const SAKURA_MIN_FRACTION = 0.5;
+
+/** Số tấm hoa hiện theo mật độ hạt: giữ ít nhất nửa để tán cây không trơ cành. */
+export function setSakuraDensity(grove: Group, particleDensity: number): void {
+  const blossoms = grove.getObjectByName("sakura-blossoms") as InstancedMesh;
+  const total = blossoms.userData.total as number;
+  blossoms.count = Math.round(total * (SAKURA_MIN_FRACTION + (1 - SAKURA_MIN_FRACTION) * Math.min(1, Math.max(0, particleDensity))));
 }
