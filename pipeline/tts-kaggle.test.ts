@@ -186,6 +186,7 @@ describe("finishKaggleTts", () => {
       expect(await readFile(`${chunk.file}.txt`, "utf8")).toBe(chunk.text);
     }
     expect(kaggle.recordGpuUsage).toHaveBeenCalledTimes(1);
+    expect(kaggle.recordGpuUsage).toHaveBeenCalledWith(expect.any(Number), undefined, "voice");
     expect(kaggle.deleteDataset).toHaveBeenCalled();
     expect(JSON.parse(await readFile(path.join(dir, "kaggle-tts.json"), "utf8")).state).toBe("done");
   });
