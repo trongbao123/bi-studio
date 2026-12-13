@@ -258,8 +258,8 @@ describe("Tiên cảnh: dữ liệu thuần dùng chung giữa các lần dựng
     const [first] = meshesOf(createTienCanhRealm({ seed: SEED }), "sakura-blossoms") as InstancedMesh[];
     const realm = createTienCanhRealm({ seed: SEED });
     const [second] = meshesOf(realm, "sakura-blossoms") as InstancedMesh[];
-    const map = (second.material as { map: Texture }).map;
-    expect((first.material as { map: Texture }).map).toBe(map);
+    const map = (second.material as unknown as { map: Texture }).map;
+    expect((first.material as unknown as { map: Texture }).map).toBe(map);
     const disposed = vi.spyOn(map, "dispose");
     realm.dispose();
     expect(disposed).not.toHaveBeenCalled();
