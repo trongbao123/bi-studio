@@ -70,3 +70,35 @@ describe("createReef", () => {
     expect(seaweed.userData.particleBase).toBe(SEAWEED_COUNT);
   });
 });
+
+describe("san hô phát quang và đặc hơn (góp ý V Task 4)", () => {
+  const TRIANGLES_PER_PRISM = 10;
+  const MAX_FAN_RIBS = 16;
+  const GRADIENT_RATIO = 3;
+  const DECILE = 0.1;
+
+  const luminances = (mesh: Mesh): number[] => {
+    const colors = mesh.geometry.getAttribute("color");
+    return Array.from({ length: colors.count }, (_, index) => 0.3 * colors.getX(index) + 0.59 * colors.getY(index) + 0.11 * colors.getZ(index)).sort((first, second) => first - second);
+  };
+
+  it.each(KINDS)("%s: màu đỉnh sáng hơn màu gốc rõ rệt (gradient đầu ngọn)", (kind) => {
+    const mesh = createReef({ seed: SEED, time: { value: 0 } }).getObjectByName(`coral-${kind}`) as Mesh;
+    const sorted = luminances(mesh);
+    const edge = Math.max(1, Math.floor(sorted.length * DECILE));
+    const dark = sorted.slice(0, edge).reduce((sum, value) => sum + value, 0) / edge;
+    const bright = sorted.slice(-edge).reduce((sum, value) => sum + value, 0) / edge;
+    expect(bright).toBeGreaterThanOrEqual(dark * GRADIENT_RATIO);
+  });
+
+  it("quạt là màng liền trên ít xương, không phải lưới đan", () => {
+    const fans = REEF_CORALS.filter((spec) => spec.kind === "fan");
+    const ribTriangles = fans.reduce((sum, spec) => {
+      const ribs = coralBranches(SEED, spec).length;
+      expect(ribs).toBeLessThanOrEqual(MAX_FAN_RIBS);
+      return sum + ribs * TRIANGLES_PER_PRISM;
+    }, 0);
+    const mesh = createReef({ seed: SEED, time: { value: 0 } }).getObjectByName("coral-fan") as Mesh;
+    expect(mesh.geometry.getIndex()!.count / 3).toBeGreaterThan(ribTriangles * 2);
+  });
+});

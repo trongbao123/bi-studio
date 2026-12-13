@@ -1,11 +1,13 @@
-import { Box3, PerspectiveCamera, Vector3, type InstancedMesh, type Mesh, type ShaderMaterial } from "three";
+import { Box3, Matrix4, PerspectiveCamera, Vector3, type InstancedMesh, type Mesh, type MeshStandardMaterial, type ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { flightPoint } from "@/lib/scene3d/xianxia/flight-path";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createDayBienRealm } from "@/lib/scene3d/xianxia/realms/day-bien";
 import { SEABED_Y, SURFACE_Y } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
 import { LIGHT_SHAFT_COUNT, lightShaftsVisible } from "@/lib/scene3d/xianxia/realms/day-bien-terrain";
+import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
 import { describeRealmConformance } from "@/lib/scene3d/xianxia/realms/realm-conformance.test-util";
+import { DAY_BIEN_SCHOOLS, JELLY_BOX, SCHOOL_LAG_SEC } from "@/lib/scene3d/xianxia/realms/sea-life";
 
 const SEED = 5;
 const ASPECT = 16 / 9;
@@ -21,6 +23,7 @@ const MIN_SHAFTS = 2;
 const HALF_DENSITY = 0.5;
 const LOW_DENSITY = 0.1;
 const TIME_PROBE_SEC = 4.5;
+const FISH_REACH_SLACK = 0.4;
 
 describeRealmConformance({
   id: "day-bien",
@@ -116,5 +119,74 @@ describe("cõi day-bien: nhóm reef, hoạt họa, tia sáng", () => {
     expect(shafts.geometry.drawRange.count / INDICES_PER_SHAFT).toBe(lightShaftsVisible(HALF_DENSITY));
     realm.setQuality({ ...FILM_QUALITY, particleDensity: LOW_DENSITY });
     expect(shafts.geometry.drawRange.count / INDICES_PER_SHAFT).toBe(MIN_SHAFTS);
+  });
+});
+
+describe("cõi day-bien: sinh vật biển và caustics", () => {
+  const SEA_LAYERS = ["fish", "jellyfish", "bubbles", "plankton"];
+  const CORAL_MESHES = ["coral-branch", "coral-fan", "coral-brain", "coral-anemone"];
+  const PROBE_SHADER = { vertexShader: "#include <common>\n#include <begin_vertex>", fragmentShader: "#include <common>\n#include <emissivemap_fragment>" };
+
+  it("nhóm sea-life có đủ bốn lớp instanced", () => {
+    const realm = createDayBienRealm({ seed: SEED });
+    expect(realm.scene.getObjectByName("sea-life")).toBeDefined();
+    for (const name of SEA_LAYERS) expect((meshNamed(realm, name) as InstancedMesh).isInstancedMesh).toBe(true);
+  });
+
+  it("update(t) đặt uTime của cá, sứa, bong bóng, phù du bằng t", () => {
+    const realm = createDayBienRealm({ seed: SEED });
+    realm.update(TIME_PROBE_SEC);
+    for (const name of SEA_LAYERS) expect((meshNamed(realm, name).material as ShaderMaterial).uniforms.uTime.value).toBe(TIME_PROBE_SEC);
+  });
+
+  it("setQuality theo mật độ: mọi lớp sinh vật có count = visibleCount(base, mật độ)", () => {
+    const realm = createDayBienRealm({ seed: SEED });
+    realm.setQuality({ ...FILM_QUALITY, particleDensity: HALF_DENSITY });
+    for (const name of SEA_LAYERS) {
+      const layer = meshNamed(realm, name) as InstancedMesh;
+      expect(layer.count).toBe(visibleCount(layer.userData.particleBase as number, HALF_DENSITY));
+    }
+  });
+
+  it("san hô dùng caustics: shader chèn causticAt và dùng chung uniform thời gian của cõi", () => {
+    const realm = createDayBienRealm({ seed: SEED });
+    realm.update(TIME_PROBE_SEC);
+    for (const name of CORAL_MESHES) {
+      const material = meshNamed(realm, name).material as MeshStandardMaterial;
+      const shader = { ...PROBE_SHADER, uniforms: {} as Record<string, { value: unknown }> };
+      material.onBeforeCompile(shader as never, undefined as never);
+      expect(shader.fragmentShader).toContain("causticAt(");
+      expect(shader.uniforms.uTime.value).toBe(TIME_PROBE_SEC);
+    }
+  });
+
+  it("đàn cá nằm quanh đường bay của đàn trong mọi mốc t (cá xen kẽ theo đàn)", () => {
+    const realm = createDayBienRealm({ seed: SEED });
+    const fish = meshNamed(realm, "fish") as InstancedMesh;
+    const matrix = new Matrix4();
+    for (const t of [0, 4.5, 9]) {
+      realm.update(t);
+      for (const index of [0, 1, 2, 3, 400, 899]) {
+        fish.getMatrixAt(index, matrix);
+        const point = new Vector3().setFromMatrixPosition(matrix);
+        const school = DAY_BIEN_SCHOOLS[index % DAY_BIEN_SCHOOLS.length];
+        const leader = flightPoint(school.path, t);
+        const reach = Math.abs(school.path.speed) * SCHOOL_LAG_SEC + Math.max(...school.spread) + FISH_REACH_SLACK;
+        expect(point.distanceTo(new Vector3(...leader))).toBeLessThanOrEqual(reach);
+      }
+    }
+  });
+
+  it("sứa nằm trong JELLY_BOX sau update", () => {
+    const realm = createDayBienRealm({ seed: SEED });
+    const jellies = meshNamed(realm, "jellyfish") as InstancedMesh;
+    const matrix = new Matrix4();
+    for (const t of [0, 3, 8.2]) {
+      realm.update(t);
+      for (let index = 0; index < jellies.count; index += 1) {
+        jellies.getMatrixAt(index, matrix);
+        expect(new Vector3().setFromMatrixPosition(matrix).toArray().every((value, axis) => value >= JELLY_BOX.min[axis] && value <= JELLY_BOX.max[axis])).toBe(true);
+      }
+    }
   });
 });
