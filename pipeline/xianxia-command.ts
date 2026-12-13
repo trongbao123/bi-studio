@@ -1,10 +1,12 @@
-// Lệnh CLI cho phim tu tiên: mọi arg bắt đầu bằng `xianxia` (render.ts) đi qua đây. Pha này chỉ có `xianxiashot:`.
+// Lệnh CLI cho phim tu tiên: mọi arg bắt đầu bằng `xianxia` (render.ts) đi qua đây: `xianxiashot:`, `xianxiaclip:`, `xianxiaposter`.
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
-import { parseXianxiaShotArg, runXianxiaShot } from "./xianxia-clip";
+import { parseXianxiaClipArg, parseXianxiaShotArg, runXianxiaClip, runXianxiaPoster, runXianxiaShot } from "./xianxia-clip";
 
 const DEFAULT_SHOT_DIR = ".devkit/shots";
-const SUPPORTED_SYNTAX = "xianxiashot:<scene>:<giây>[:WxH]";
+const DEFAULT_POSTER_DIR = "public/realms";
+const POSTER_COMMAND = "xianxiaposter";
+const SUPPORTED_SYNTAX = "xianxiashot:<scene>:<giây>[:WxH] | xianxiaclip:<realm>:<giây>[:WxH] | xianxiaposter";
 
 /** Đọc `XIANXIA_STATION`: bỏ trống → `undefined`; không phải một `RealmId` có trạm thì ném lỗi kèm danh sách hợp lệ (trước khi mở Chrome). */
 export function parseShotStation(value: string | undefined): RealmId | undefined {
@@ -26,9 +28,31 @@ function runShotCommand(arg: string): Promise<unknown> {
   }
 }
 
+function runClipCommand(arg: string): Promise<unknown> {
+  try {
+    const config = parseXianxiaClipArg(arg);
+    const out = process.env.XIANXIA_CLIP_OUT ?? `${DEFAULT_SHOT_DIR}/xianxia-${config.realm}-${config.seconds}s.mp4`;
+    return runXianxiaClip(config, { out, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then((result) => {
+      console.log(`Đã xuất ${out} (${result.frames} khung)`);
+      return result;
+    });
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+function runPosterCommand(): Promise<unknown> {
+  return runXianxiaPoster({ outDir: process.env.XIANXIA_POSTER_DIR ?? DEFAULT_POSTER_DIR, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then((files) => {
+    console.log(`Đã sinh ${files.join(", ")}`);
+    return files;
+  });
+}
+
 /** Chạy lệnh xianxia nếu `arg` là lệnh đã hỗ trợ; ngược lại trả `null`. */
 export function xianxiaCommand(arg: string): Promise<unknown> | null {
   if (arg.startsWith("xianxiashot:")) return runShotCommand(arg);
+  if (arg.startsWith("xianxiaclip:")) return runClipCommand(arg);
+  if (arg === POSTER_COMMAND) return runPosterCommand();
   return null;
 }
 

@@ -15,6 +15,8 @@ const THREE_JSM_DIR = path.resolve("node_modules/three/examples/jsm");
 const SWIFTSHADER_ARGS = ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-sandbox"];
 const GPU_ARGS = ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"];
 const SOFTWARE_RENDERER = /SwiftShader|llvmpipe|Microsoft Basic Render/i;
+/** Trang báo tên này khi Chrome không cung cấp WEBGL_debug_renderer_info — không chứng minh được là GPU. */
+const UNKNOWN_RENDERER = "unknown";
 const CHROME_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome.exe"];
 const CHROME_APPS = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"];
 const WINDOWS_CHROME_DIRS = ["C:/Program Files/Google/Chrome/Application", "C:/Program Files (x86)/Google/Chrome/Application"];
@@ -75,14 +77,25 @@ export function chromeLaunchOptions(executablePath: string, mode: ChromeMode): L
   return { executablePath, headless: true, args: mode.gpu ? GPU_ARGS : SWIFTSHADER_ARGS };
 }
 
-/** Đòi GPU mà Chrome rơi về bộ vẽ phần mềm thì ném lỗi, để không dựng nhầm chậm mà tưởng nhanh. */
+/** Đòi GPU mà Chrome rơi về bộ vẽ phần mềm (hoặc không báo được bộ vẽ) thì ném lỗi, để không dựng nhầm chậm mà tưởng nhanh. */
 export function assertRendererMatches(renderer: string, mode: ChromeMode): void {
-  if (mode.gpu && SOFTWARE_RENDERER.test(renderer)) throw new Error(`Chrome không dùng GPU: ${renderer}`);
+  if (mode.gpu && (renderer === UNKNOWN_RENDERER || SOFTWARE_RENDERER.test(renderer))) throw new Error(`Chrome không dùng GPU: ${renderer}`);
 }
 
 /** Tham số ffmpeg ghép luồng JPEG thành mp4 — cùng mã hoá với đường Kaggle (concat -c copy cần đồng nhất codec/pix_fmt); out_range=tv để ra yuv420p thường, không phải yuvj420p của mjpeg. */
 export function encoderArgs(out: string, fps: number): string[] {
   return ["-hide_banner", "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", String(fps), "-i", "-", "-vf", "scale=out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", out];
+}
+
+/** Chạy ffmpeg một lần với `args`; thoát khác 0 thì ném lỗi kèm đuôi stderr. */
+export function runFfmpeg(args: string[]): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(FFMPEG, ["-hide_banner", "-v", "error", "-y", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d).slice(-LOG_TAIL)));
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg lỗi (${code}): ${stderr}`))));
+  });
 }
 
 export type Encoder = { write(jpeg: Buffer): Promise<void>; finish(): Promise<void>; abort(): void };

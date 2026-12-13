@@ -33,7 +33,8 @@ declare global {
   }
 }
 
-type Session = { drawAt(tSec: number): void; renderer: WebGLRenderer; frameCanvas: HTMLCanvasElement; copy: CanvasRenderingContext2D; options: XianxiaInitOptions };
+type Drawer = { drawAt(tSec: number): void; dispose(): void };
+type Session = { drawer: Drawer; renderer: WebGLRenderer; frameCanvas: HTMLCanvasElement; copy: CanvasRenderingContext2D; options: XianxiaInitOptions };
 let session: Session | undefined;
 const probe = new Uint8Array(4);
 
@@ -61,13 +62,19 @@ function failRealmSwitch(realm: string, outcome: string): never {
 }
 
 /** Sân khấu rồng trần cho `stage`: vẽ qua chuỗi hậu kỳ của phim, thời gian tuyệt đối. */
-function buildStageDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): (tSec: number) => void {
+function buildStageDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): Drawer {
   if (options.station) throw new Error(`Cảnh stage không có trạm camera (nhận "${options.station}")`);
   const stage = createActorStage({ seed: STAGE_SEED, aspect: options.width / options.height, dragonModel });
   const chain = createPostChain(renderer, postChainPlan(FILM_QUALITY, options.supersample), { width: options.width, height: options.height });
-  return (tSec) => {
-    stage.update(tSec);
-    chain.render(stage.scene, stage.camera);
+  return {
+    drawAt(tSec) {
+      stage.update(tSec);
+      chain.render(stage.scene, stage.camera);
+    },
+    dispose() {
+      chain.dispose();
+      stage.dispose();
+    },
   };
 }
 
@@ -76,27 +83,37 @@ function buildStageDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, 
  *
  * @remarks Lần dựng cõi đầu tiên không có cõi cũ nên không bay: khung `i` vẽ ở `startSec + i/fps` ngay từ trạm đích.
  */
-async function buildRealmDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): Promise<(tSec: number) => void> {
+async function buildRealmDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): Promise<Drawer> {
   if (resolveImplementedRealm(options.scene as RealmId) !== options.scene) console.warn(`Cõi ${options.scene} chưa dựng, dùng cõi Tiên cảnh`);
   const world = createXianxiaWorld({ renderer, size: { width: options.width, height: options.height }, quality: FILM_QUALITY, seed: STAGE_SEED, dragonModel });
   const switched = await world.setRealm({ realm: options.station ?? (options.scene as RealmId), still: false });
   if (switched !== "applied") failRealmSwitch(options.station ?? options.scene, switched);
-  return (tSec) => world.renderAt(tSec);
+  return { drawAt: (tSec) => world.renderAt(tSec), dispose: () => world.dispose() };
+}
+
+/** Huỷ phiên cũ (cảnh + bộ vẽ + ngữ cảnh WebGL) để gọi `initXianxia` lần nữa không rò ngữ cảnh. */
+function disposeSession(): void {
+  if (!session) return;
+  session.drawer.dispose();
+  session.renderer.dispose();
+  session.renderer.forceContextLoss();
+  session = undefined;
 }
 
 async function initXianxia(options: XianxiaInitOptions) {
   const { width, height, supersample } = options;
+  disposeSession();
   const canvas = document.createElement("canvas");
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(supersample);
   renderer.setSize(width, height, false);
   renderer.toneMapping = ACESFilmicToneMapping;
   const dragon = await tryLoadDragonModel();
-  const drawAt = options.scene === "stage" ? buildStageDrawer(options, renderer, dragon.model) : await buildRealmDrawer(options, renderer, dragon.model);
+  const drawer = options.scene === "stage" ? buildStageDrawer(options, renderer, dragon.model) : await buildRealmDrawer(options, renderer, dragon.model);
   const frameCanvas = Object.assign(document.createElement("canvas"), { width, height });
   const copy = frameCanvas.getContext("2d")!;
   copy.imageSmoothingQuality = "high";
-  session = { drawAt, renderer, frameCanvas, copy, options };
+  session = { drawer, renderer, frameCanvas, copy, options };
   return { totalFrames: Math.round(options.seconds * options.fps), renderer: describeRenderer(renderer), dragon: dragon.source };
 }
 
@@ -110,9 +127,9 @@ const blobToBase64 = (blob: Blob) =>
 
 async function renderFrame(index: number): Promise<FrameTiming> {
   if (!session) throw new Error("Chưa gọi initXianxia");
-  const { drawAt, renderer, frameCanvas, copy, options } = session;
+  const { drawer, renderer, frameCanvas, copy, options } = session;
   const t0 = performance.now();
-  drawAt(frameTimeSec(index, options.fps, options.startSec));
+  drawer.drawAt(frameTimeSec(index, options.fps, options.startSec));
   copy.drawImage(renderer.domElement, 0, 0, options.width, options.height);
   // Đọc 1 điểm ảnh buộc GPU vẽ xong để đo đúng pha vẽ (finish() không chặn trên SwiftShader).
   const gl = renderer.getContext();
