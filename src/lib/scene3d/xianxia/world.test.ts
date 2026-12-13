@@ -214,6 +214,7 @@ describe("gọi dồn và lỗi", () => {
 
   it("realmFactory ném thì failed và gọi onError", async () => {
     const rig = buildRig();
+    const realmSet = makeRealmFactory();
     const failing = createXianxiaWorld({
       renderer: rig.renderer,
       size: SIZE,
@@ -455,33 +456,34 @@ describe("lỗi khi dựng cõi", () => {
 
   it("M3: stationFor ném thì failed và dispose realm vừa dựng", async () => {
     const rig = await readyRig();
-    const factory = rig.factory;
+    const realmSet = makeRealmFactory();
     const broken = createXianxiaWorld({
       renderer: rig.renderer,
       size: SIZE,
       quality: DIRECT,
-      realmFactory: (id, seed) => Object.assign(factory(id, seed), { stationFor: () => { throw new Error("không có trạm"); } }),
+      realmFactory: (id, seed) => Object.assign(realmSet.factory(id, seed), { stationFor: () => { throw new Error("không có trạm"); } }),
       resolveRealm: IDENTITY,
       postChainFactory: rig.factory,
       onError: rig.onError,
     });
     await expect(broken.setRealm(choice("thu-cac"))).resolves.toBe("failed");
     expect(rig.onError).toHaveBeenCalledTimes(1);
-    expect(rig.realms.at(-1)!.disposeCount()).toBe(1);
+    expect(realmSet.realms.at(-1)!.disposeCount()).toBe(1);
   });
 
   it("M4: realm.setQuality ném thì failed và dispose realm", async () => {
     const rig = buildRig();
+    const realmSet = makeRealmFactory();
     const failing = createXianxiaWorld({
       renderer: rig.renderer,
       size: SIZE,
       quality: DIRECT,
-      realmFactory: (id, seed) => Object.assign(rig.factory(id, seed), { setQuality: () => { throw new Error("chất lượng hỏng"); } }),
+      realmFactory: (id, seed) => Object.assign(realmSet.factory(id, seed), { setQuality: () => { throw new Error("chất lượng hỏng"); } }),
       resolveRealm: IDENTITY,
       postChainFactory: rig.factory,
       onError: rig.onError,
     });
     await expect(failing.setRealm(choice("tien-canh"))).resolves.toBe("failed");
-    expect(rig.realms[0].disposeCount()).toBe(1);
+    expect(realmSet.realms[0].disposeCount()).toBe(1);
   });
 });

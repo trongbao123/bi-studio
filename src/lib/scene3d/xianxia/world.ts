@@ -65,7 +65,19 @@ type Request = {
 
 type Displayed = { realm: Realm; realmId: RealmId; stationKey: RealmId; still: boolean; station: CameraStation };
 
-type Flight = { request: Request; startSec: number; commitSec: number; endSec: number; from: CameraStation; to: CameraStation; committed: boolean };
+type Flight = {
+  request: Request;
+  startSec: number;
+  /** Thời lượng thật: chuyến nối tiếp lúc mây đã dày chỉ cần phần còn lại của đường lên. */
+  durationSec: number;
+  /** Tiến độ mây khi chuyến bắt đầu (0 với chuyến thường), để mây không tụt khi đổi đích giữa chừng. */
+  cloudStart: number;
+  commitSec: number;
+  endSec: number;
+  from: CameraStation;
+  to: CameraStation;
+  committed: boolean;
+};
 
 const blankStation = (): CameraStation => ({ position: [0, 0, 0], target: [0, 0, 0], fov: 0 });
 
@@ -110,6 +122,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private compiling: Request | null = null;
   private queued: Request | null = null;
   private flight: Flight | null = null;
+  private cloudLevel = 0;
   private disposed = false;
 
   constructor(private readonly opts: XianxiaWorldOptions) {
@@ -137,10 +150,15 @@ class XianxiaWorldImpl implements XianxiaWorld {
       this.flushQuality();
       return Promise.resolve("applied");
     }
-    const { request, done } = makeRequest(choice, realmId, live.realm, false);
-    this.queued = request;
-    request.settle("applied");
-    return done;
+    try {
+      const { request, done } = makeRequest(choice, realmId, live.realm, false);
+      this.queued = request;
+      request.settle("applied");
+      return done;
+    } catch (error) {
+      this.opts.onError?.(error);
+      return Promise.resolve("failed");
+    }
   }
 
   renderAt(tSec: number): void {
@@ -216,16 +234,18 @@ class XianxiaWorldImpl implements XianxiaWorld {
   }
 
   private buildRealm(choice: RealmChoice, realmId: RealmId): Promise<RealmSwitch> {
-    let realm: Realm;
+    let realm: Realm | undefined;
+    let made: ReturnType<typeof makeRequest>;
     try {
       realm = this.realmFactory(realmId, this.opts.seed ?? 0);
       realm.setQuality(this.effectiveQuality(choice.still));
+      made = makeRequest(choice, realmId, realm, true);
     } catch (error) {
+      realm?.dispose();
       this.opts.onError?.(error);
       return Promise.resolve("failed");
     }
-    const { request, done } = makeRequest(choice, realmId, realm, true);
-    return this.installAfterCompile(request, done);
+    return this.installAfterCompile(made.request, made.done);
   }
 
   private async installAfterCompile(request: Request, done: Promise<RealmSwitch>): Promise<RealmSwitch> {
@@ -241,28 +261,46 @@ class XianxiaWorldImpl implements XianxiaWorld {
     }
     if (this.compiling !== request) return done;
     this.compiling = null;
-    if (this.displayed) this.queued = request;
-    else this.installFirst(request);
+    if (this.displayed) {
+      this.queued = request;
+    } else {
+      try {
+        this.installFirst(request);
+      } catch (error) {
+        this.displayed = null;
+        this.actors = null;
+        request.realm.dispose();
+        this.opts.onError?.(error);
+        return "failed";
+      }
+    }
     request.settle("applied");
     return done;
   }
 
   private installFirst(request: Request): void {
-    this.displayed = toDisplayed(request);
-    this.actors = createWorldActors({ paths: request.realm.actorPaths, dragonModel: this.opts.dragonModel, quality: this.appliedQuality });
-    this.actors.mountOn(request.realm.scene);
+    const actors = createWorldActors({ paths: request.realm.actorPaths, dragonModel: this.opts.dragonModel, quality: this.appliedQuality });
+    actors.mountOn(request.realm.scene);
     this.mountOverlays(request.realm.scene);
+    this.actors = actors;
+    this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);
   }
 
-  /** Bắt đầu bay từ tư thế camera đang hiện tới trạm của `request`; đang bay dở thì chốt chuyến cũ trước. */
+  /**
+   * Bắt đầu bay từ tư thế camera đang hiện tới trạm của `request`. Đang bay dở thì bay tiếp từ tư thế hiện tại với mây
+   * tiếp nối độ đục hiện có; đích cũ chưa kịp hiện thì bị bỏ (dispose), không cắt cảnh.
+   */
   private startFlight(request: Request, tSec: number): void {
-    const from = this.flight ? copyStation(this.pose, blankStation()) : copyStation(cameraDrift(this.displayed!.station, tSec, this.displayed!.still, this.driftScratch), blankStation());
-    if (this.flight) this.commit(this.flight);
-    const to = copyStation(cameraDrift(request.station, tSec + TRANSITION_SEC, request.choice.still, this.driftScratch), blankStation());
-    if (request.realm !== this.displayed!.realm) this.actors?.flyTo(request.realm.actorPaths, TRANSITION_SEC);
-    const commitSec = tSec + TRANSITION_SEC * FLIGHT_COMMIT_PROGRESS;
-    this.flight = { request, startSec: tSec, commitSec, endSec: tSec + TRANSITION_SEC, from, to, committed: false };
+    const previous = this.flight;
+    const from = previous ? copyStation(this.pose, blankStation()) : copyStation(cameraDrift(this.displayed!.station, tSec, this.displayed!.still, this.driftScratch), blankStation());
+    if (previous && !previous.committed && previous.request.owned && previous.request.realm !== request.realm) previous.request.realm.dispose();
+    const cloudStart = previous ? Math.asin(Math.min(1, this.cloudLevel)) / Math.PI : 0;
+    const durationSec = TRANSITION_SEC * (1 - cloudStart);
+    const to = copyStation(cameraDrift(request.station, tSec + durationSec, request.choice.still, this.driftScratch), blankStation());
+    if (previous || request.realm !== this.displayed!.realm) this.actors?.flyTo(request.realm.actorPaths, TRANSITION_SEC);
+    const toCommit = Math.max(0, FLIGHT_COMMIT_PROGRESS - cloudStart) / (1 - cloudStart);
+    this.flight = { request, startSec: tSec, durationSec, cloudStart, commitSec: tSec + durationSec * toCommit, endSec: tSec + durationSec, from, to, committed: false };
   }
 
   /** Đổi cảnh hiện sang cõi đích: chuyển nhân vật + lớp phủ, dispose cõi cũ, áp chất lượng theo `still` của đích. */
@@ -294,10 +332,11 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private poseCamera(tSec: number): void {
     if (!this.displayed) return;
     const { flight, pose, camera } = this;
-    const progress = flight ? clamp01((tSec - flight.startSec) / TRANSITION_SEC) : 0;
+    const progress = flight ? clamp01((tSec - flight.startSec) / flight.durationSec) : 0;
     if (flight) cameraFlight(flight.from, flight.to, progress, pose);
     else cameraDrift(this.displayed.station, tSec, this.displayed.still, pose);
-    this.cloud.setOpacity(flight ? cloudOpacity(progress) : 0);
+    this.cloudLevel = flight ? cloudOpacity(flight.cloudStart + progress * (1 - flight.cloudStart)) : 0;
+    this.cloud.setOpacity(this.cloudLevel);
     camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
     camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
     if (camera.fov !== pose.fov) {
