@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatHud, parseBackdropDebug, busyFlag, readDrawStats, type HudStats } from "./debug-flags";
+import { busyFlag, formatHud, parseBackdropDebug, readDrawStats, type HudStats } from "./debug-flags";
 import { rendererOptions } from "./renderer-options";
 
 const HUD_BASE: Omit<HudStats, "draw"> = { fps: 59.8, avgMs: 16.7, tier: "cinematic", gpu: "NVIDIA GeForce RTX 4060", dpr: 2 };
