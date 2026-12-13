@@ -28,6 +28,9 @@ export const BANK_APPROACH_RATIO = 0.6;
 /** Tiến độ chuyến (u) từ đó khối mây mờ dần về 0 ở cuối chuyến, để khối được gỡ khi đã trong suốt. */
 export const BANK_DEPARTURE_FROM = 0.6;
 
+/** Thời gian khối mây nghỉ hưu (bị thay hoặc hết chuyến) mờ từ độ hiện lúc đó về 0 trước khi được gỡ. */
+export const RETIRE_FADE_SEC = 0.45;
+
 /** Cạnh quad của puff trên màn không quá bấy nhiêu lần khoảng cách tới camera, để puff sát camera không phủ cả màn nhiều lớp. */
 export const PUFF_MAX_VIEW_RATIO = 0.4;
 
@@ -111,6 +114,11 @@ export function bankDepartureOpacity(progress: number): number {
   return 1 - smoothstep(BANK_DEPARTURE_FROM, 1, progress);
 }
 
+/** Hệ số mờ của khối nghỉ hưu sau `elapsedSec` giây kể từ mốc nghỉ hưu: 1 ngay mốc, giảm êm về 0 sau `RETIRE_FADE_SEC`. Thuần theo thời gian. */
+export function bankRetireOpacity(elapsedSec: number): number {
+  return 1 - smoothstep(0, RETIRE_FADE_SEC, elapsedSec);
+}
+
 /** Độ đục puff gửi shader: phần của độ hiện dần vượt ngưỡng `PUFF_MIN_APPROACH_OPACITY` co về [0, 1], nên puff vào vẽ từ 0, không bậc. */
 export function puffBankOpacity(approach: number): number {
   return Math.max(0, (approach - PUFF_MIN_APPROACH_OPACITY) / (1 - PUFF_MIN_APPROACH_OPACITY));
@@ -169,6 +177,10 @@ export type CloudBank = {
   setCamera(position: Vec3, progress?: number): void;
   /** Độ đục lõi đã đặt ở lần `setCamera` gần nhất (0 khi camera ngoài lõi hoặc khối ẩn). */
   coreLevel(): number;
+  /** Độ hiện hiện tại: lớn nhất của độ đục puff và lõi (0 khi khối ẩn). */
+  visibleLevel(): number;
+  /** Nghỉ hưu: lần gọi đầu chốt độ đục puff hiện tại (puff không còn theo camera, tới `place` kế tiếp), độ đục puff và lõi (lõi vẫn theo camera) nhân `level` (0..1) ở mọi `setCamera` sau đó. */
+  retireFade(level: number): void;
   setTime(tSec: number): void;
   setDensity(particleDensity: number): void;
   setVisible(visible: boolean): void;
@@ -176,6 +188,18 @@ export type CloudBank = {
 };
 
 type SharedUniforms = { uTime: IUniform<number>; uVeil: IUniform<Vector3>; uVeilRim: IUniform<Vector3>; uKeyLight: IUniform<Vector3>; uBankOpacity: IUniform<number>; uBankCenter: IUniform<Vector3>; uPuff: IUniform<unknown> };
+
+function createSharedUniforms(): SharedUniforms {
+  return {
+    uTime: { value: 0 },
+    uVeil: { value: new Vector3() },
+    uVeilRim: { value: new Vector3() },
+    uKeyLight: { value: new Vector3(0, 1, 0) },
+    uBankOpacity: { value: 0 },
+    uBankCenter: { value: new Vector3() },
+    uPuff: { value: sharedAsset(PUFF_TEXTURE_KEY, () => createCloudNoiseTexture(NOISE_SIZE)) },
+  };
+}
 
 function createPuffMesh(table: CloudBankTable, shared: SharedUniforms): InstancedMesh {
   const geometry = new PlaneGeometry(1, 1);
@@ -222,15 +246,7 @@ function createCoreMesh(shared: SharedUniforms, coreOpacityUniform: IUniform<num
 
 /** Dựng một khối mây; mỗi khối có bảng puff riêng theo `opts.seed`. */
 export function createCloudBank(opts: { seed: number }): CloudBank {
-  const shared: SharedUniforms = {
-    uTime: { value: 0 },
-    uVeil: { value: new Vector3() },
-    uVeilRim: { value: new Vector3() },
-    uKeyLight: { value: new Vector3(0, 1, 0) },
-    uBankOpacity: { value: 0 },
-    uBankCenter: { value: new Vector3() },
-    uPuff: { value: sharedAsset(PUFF_TEXTURE_KEY, () => createCloudNoiseTexture(NOISE_SIZE)) },
-  };
+  const shared = createSharedUniforms();
   const coreOpacityUniform: IUniform<number> = { value: 0 };
   const puffs = createPuffMesh(createCloudBankTable(opts.seed), shared);
   const core = createCoreMesh(shared, coreOpacityUniform);
@@ -241,6 +257,8 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
   const center = new Vector3();
   const cameraPosition = new Vector3();
   let startDistance: number | null = null;
+  let approachPeak = 0;
+  let retirement: { frozenPuff: number; level: number } | null = null;
   let isShown = false;
   let isDisposed = false;
 
@@ -255,6 +273,10 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     place(newCenter, axis) {
       center.fromArray(newCenter);
       startDistance = null;
+      approachPeak = 0;
+      retirement = null;
+      shared.uBankOpacity.value = 0;
+      coreOpacityUniform.value = 0;
       shared.uBankCenter.value.copy(center);
       object.position.copy(center);
       object.quaternion.setFromUnitVectors(BANK_FORWARD, new Vector3(...axis).normalize());
@@ -267,14 +289,20 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     setCamera(position, progress = 0) {
       const distance = center.distanceTo(cameraPosition.fromArray(position));
       startDistance ??= distance;
-      shared.uBankOpacity.value = puffBankOpacity(Math.min(bankApproachOpacity(distance, startDistance), bankDepartureOpacity(progress)));
-      coreOpacityUniform.value = coreOpacity(distance);
+      approachPeak = Math.max(approachPeak, bankApproachOpacity(distance, startDistance));
+      shared.uBankOpacity.value = retirement ? retirement.frozenPuff * retirement.level : puffBankOpacity(Math.min(approachPeak, bankDepartureOpacity(progress)));
+      coreOpacityUniform.value = coreOpacity(distance) * (retirement?.level ?? 1);
       refreshVisibility();
     },
     setStartDistance(distance) {
       startDistance = distance;
     },
     coreLevel: () => (isShown ? coreOpacityUniform.value : 0),
+    visibleLevel: () => (isShown ? Math.max(shared.uBankOpacity.value, coreOpacityUniform.value) : 0),
+    retireFade(level) {
+      retirement ??= { frozenPuff: shared.uBankOpacity.value, level };
+      retirement.level = level;
+    },
     setTime(tSec) {
       shared.uTime.value = tSec;
     },

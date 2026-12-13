@@ -1,8 +1,8 @@
-import { Group, PerspectiveCamera, Scene, Vector3, type Camera, type InstancedMesh, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
+import { Group, PerspectiveCamera, Scene, type Camera, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { cameraDrift, cameraFlight, COMMIT_PROGRESS, LOOK_BLEND, lookBlend, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
-import { PUFF_PEAK_ALPHA, puffFade, puffScreenSize, type CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
+import type { CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
 import { createRandom } from "@/lib/scene3d/random";
 import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
@@ -173,6 +173,7 @@ function makeChainFactory(drawn: Array<{ scene: Scene; camera: PerspectiveCamera
 type Rig = ReturnType<typeof buildRig>;
 
 function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId; dragonModel?: Group; actorLayout?: ActorLayout; factory?: FactoryOptions } = {}) {
+  const banksBefore = made.banks.length;
   const realmSet = makeRealmFactory(over.factory);
   const rendererSet = makeRenderer();
   const chainSet = makeChainFactory(rendererSet.drawn);
@@ -188,8 +189,8 @@ function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) 
     postChainFactory: chainSet.factory,
     onError,
   });
-  const [exitBank, entryBank] = made.banks.slice(-2);
-  return { world, onError, exitBank, entryBank, ...realmSet, ...rendererSet, ...chainSet };
+  const banks = made.banks.slice(banksBefore);
+  return { world, onError, banks, ...realmSet, ...rendererSet, ...chainSet };
 }
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -461,7 +462,7 @@ describe("dispose", () => {
   it("(j) giải phóng realm, actor, chain mỗi thứ đúng 1 lần", async () => {
     const rig = await readyRig({ quality: FILM_QUALITY });
     const actorDispose = vi.spyOn(made.dragons[0], "dispose");
-    const bankDisposes = [rig.exitBank, rig.entryBank].map((bank) => vi.spyOn(bank, "dispose"));
+    const bankDisposes = rig.banks.map((bank) => vi.spyOn(bank, "dispose"));
     rig.world.dispose();
     expect(rig.realms[0].disposeCount()).toBe(1);
     expect(actorDispose).toHaveBeenCalledTimes(1);
@@ -472,7 +473,7 @@ describe("dispose", () => {
   it("releaseSharedAssets ném thì realm, actor, chain, hai khối mây vẫn được dispose đúng 1 lần", async () => {
     const rig = await readyRig({ quality: FILM_QUALITY });
     const actorDispose = vi.spyOn(made.dragons[0], "dispose");
-    const bankDisposes = [rig.exitBank, rig.entryBank].map((bank) => vi.spyOn(bank, "dispose"));
+    const bankDisposes = rig.banks.map((bank) => vi.spyOn(bank, "dispose"));
     vi.mocked(releaseSharedAssets).mockImplementationOnce(() => {
       throw new Error("release không cặp");
     });
@@ -766,7 +767,7 @@ describe("biên dịch trước theo render target của hậu kỳ", () => {
     const incoming = rig.realms[1].scene;
     const current = rig.realms[0].scene;
     const compiled = rig.compiles.map((call) => call.object);
-    expect(compiled).toEqual(expect.arrayContaining([incoming, current.getObjectByName("dragon"), current.getObjectByName("phoenix"), rig.exitBank.object, rig.entryBank.object]));
+    expect(compiled).toEqual(expect.arrayContaining([incoming, current.getObjectByName("dragon"), current.getObjectByName("phoenix"), ...rig.banks.map((bank) => bank.object)]));
     rig.compiles.forEach((call) => {
       expect(call.boundTarget).toBe(rig.chains[0].target);
       expect(call.targetScene).toBe(incoming);
@@ -961,7 +962,7 @@ describe("vòng cõi và dispose", () => {
     rig.realms.slice(0, 6).forEach((realm) => expect(realm.disposeCount()).toBe(1));
     expect(rig.realms[6].disposeCount()).toBe(0);
     const actorDispose = vi.spyOn(made.dragons[0], "dispose");
-    const bankDisposes = [rig.exitBank, rig.entryBank].map((bank) => vi.spyOn(bank, "dispose"));
+    const bankDisposes = rig.banks.map((bank) => vi.spyOn(bank, "dispose"));
     rig.world.dispose();
     rig.realms.forEach((realm) => expect(realm.disposeCount()).toBe(1));
     expect(actorDispose).toHaveBeenCalledTimes(1);
@@ -973,7 +974,7 @@ describe("vòng cõi và dispose", () => {
   it("setQuality áp mật độ hạt vào cả hai khối mây", async () => {
     const rig = await readyRig();
     rig.world.setQuality({ ...DIRECT, particleDensity: 0.5 });
-    [rig.exitBank, rig.entryBank].forEach((bank) => expect((bank.object.getObjectByName("cloud-puffs") as unknown as { count: number }).count).toBe(70));
+    rig.banks.forEach((bank) => expect((bank.object.getObjectByName("cloud-puffs") as unknown as { count: number }).count).toBe(70));
   });
 });
 
@@ -1211,97 +1212,56 @@ describe("khối mây giữ tại chỗ không còn trong cảnh lúc cõi cũ d
   });
 });
 
-const HALF = 0.5;
-const DEGREES_TO_HALF_RADIANS = Math.PI / 360;
+/** Độ hiện của một khối trong cảnh: cha, mức lớn nhất của puff/lõi đang vẽ, độ đục uniform của puff và vị trí. */
+type BankView = { parent: Object3D | null; level: number; puffUniform: number; position: Vec3 };
 
-/**
- * Độ phủ màn hình của các puff đang được vẽ trong `scene`: tổng (diện tích quad cắt theo khung hình / diện tích khung hình) × độ đục `puffFade · uBankOpacity · PUFF_PEAK_ALPHA`
- * của mọi khối hiện. Khối ẩn, puff ẩn (lõi đã che kín) hoặc puff sau camera thì không tính; các puff chồng nhau cộng dồn nên có thể > 1.
- */
-function puffCoverage(scene: Scene, camera: PerspectiveCamera): number {
-  camera.updateMatrixWorld();
-  scene.updateMatrixWorld(true);
-  const eye = camera.getWorldPosition(new Vector3());
-  const tanHalfVertical = Math.tan(camera.fov * DEGREES_TO_HALF_RADIANS);
-  const world = new Vector3();
-  const view = new Vector3();
-  let total = 0;
-  scene.traverse((bank) => {
-    if (bank.name !== "cloud-bank" || !bank.visible) return;
-    const puffs = bank.getObjectByName("cloud-puffs") as InstancedMesh;
-    if (!puffs.visible) return;
-    const opacity = (puffs.material as ShaderMaterial).uniforms.uBankOpacity.value as number;
-    const offsets = puffs.geometry.getAttribute("aOffset");
-    const sizes = puffs.geometry.getAttribute("aSize");
-    for (let index = 0; index < puffs.count; index += 1) {
-      bank.localToWorld(world.set(offsets.getX(index), offsets.getY(index), offsets.getZ(index)));
-      const distance = world.distanceTo(eye);
-      view.copy(world).applyMatrix4(camera.matrixWorldInverse);
-      const depth = -view.z;
-      if (depth <= 0) continue;
-      const half = puffScreenSize(sizes.getX(index), distance) * HALF;
-      const halfHeight = tanHalfVertical * depth;
-      const halfWidth = halfHeight * camera.aspect;
-      const clippedWidth = Math.max(0, Math.min(view.x + half, halfWidth) - Math.max(view.x - half, -halfWidth));
-      const clippedHeight = Math.max(0, Math.min(view.y + half, halfHeight) - Math.max(view.y - half, -halfHeight));
-      total += ((clippedWidth * clippedHeight) / (4 * halfWidth * halfHeight)) * puffFade(distance) * opacity * PUFF_PEAK_ALPHA;
-    }
-  });
-  return total;
-}
-
-/** Phần màn hình bị mây che trong khung vừa vẽ: lõi đục + puff (cộng dồn, kẹp 1) phần lõi không che. */
-function cloudCover(drawn: { scene: Scene; camera: PerspectiveCamera }): number {
-  const core = Math.max(0, coreOpacityIn(drawn.scene) || 0);
-  return core + (1 - core) * Math.min(1, puffCoverage(drawn.scene, drawn.camera));
+function viewOf(bank: CloudBank): BankView {
+  const { object } = bank;
+  const puffs = object.getObjectByName("cloud-puffs") as Mesh;
+  const core = object.getObjectByName("cloud-core") as Mesh;
+  const puffUniform = (puffs.material as ShaderMaterial).uniforms.uBankOpacity.value as number;
+  const puffLevel = puffs.visible ? puffUniform : 0;
+  const coreLevel = core.visible ? ((core.material as ShaderMaterial).uniforms.uCoreOpacity.value as number) : 0;
+  const isShown = object.visible && object.parent !== null;
+  return { parent: object.parent, level: isShown ? Math.max(puffLevel, coreLevel) : 0, puffUniform: isShown ? puffUniform : 0, position: object.position.toArray() };
 }
 
 describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm của Tiên cảnh", () => {
   const STATION_KEYS = Object.keys(TIEN_CANH_STATIONS) as RealmId[];
-  /** Độ phủ ở khung cuối còn khối mây trong cảnh: dưới 1% màn hình, nên khung kế tiếp gỡ khối không làm người xem thấy mây biến mất. */
-  const MAX_LAST_COVER = 0.01;
-  /** Bước nhảy tối đa của độ phủ giữa hai khung 60 Hz liên tiếp, tính từ lúc camera ra khỏi lõi tới hết chuyến. */
-  const MAX_COVER_STEP = 0.25;
+  /** Độ đục puff ở khung cuối còn khối mây trong cảnh: dưới 5% (mức coi là không thấy), nên khung kế tiếp gỡ khối không làm người xem thấy mây biến mất. */
+  const MAX_LAST_PUFF_LEVEL = 0.05;
+  /** Độ đục puff của một khối tụt tối đa mỗi khung 60 Hz (đo tự nhiên khi mờ cuối chuyến: ≈ 0,09; ngưỡng ≈ 2× số đo; đầu chuyến chỉ tăng). */
+  const MAX_PUFF_DROP = 0.2;
   const PAIRS = STATION_KEYS.flatMap((from) => STATION_KEYS.filter((to) => to !== from).map((to) => [from, to] as const));
 
-  type ViewFrame = { cover: number; hasBank: boolean };
-
-  /** Độ phủ của từng khung từ khi camera ra khỏi lõi đục tới hết chuyến (kèm cờ còn khối mây trong cảnh). */
-  function tailViewFrames(rig: Rig): ViewFrame[] {
-    const frames: ViewFrame[] = [];
-    let tailStart = 0;
+  function expectFadesOut(rig: Rig): void {
+    const { banks } = rig;
+    let previous = banks.map(viewOf);
+    let lastLevel = 0;
     for (let index = 0; index < FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
       rig.world.renderAt(START + index * FRAME_STEP);
-      const drawn = rig.drawn.at(-1)!;
-      frames.push({ cover: cloudCover(drawn), hasBank: bankIn(drawn.scene)?.visible === true });
-      if (coreOpacityIn(drawn.scene) > 0) tailStart = index + 1;
+      const views = banks.map(viewOf);
+      views.forEach((view, bank) => expect(previous[bank].puffUniform - view.puffUniform, `khung ${index}, khối ${bank}`).toBeLessThanOrEqual(MAX_PUFF_DROP));
+      if (views.some((view) => view.level > 0)) lastLevel = Math.max(...views.map((view) => view.level));
+      previous = views;
     }
-    return frames.slice(tailStart);
+    expect(lastLevel, "độ hiện ở khung cuối còn khối mây").toBeLessThanOrEqual(MAX_LAST_PUFF_LEVEL);
   }
 
-  function expectFadesOut(frames: ViewFrame[]): void {
-    const lastBankFrame = frames.findLastIndex((frame) => frame.hasBank);
-    if (lastBankFrame >= 0) expect(frames[lastBankFrame].cover, `khung cuối còn khối mây (${lastBankFrame})`).toBeLessThanOrEqual(MAX_LAST_COVER);
-    frames.forEach((frame, index) => {
-      const previous = index > 0 ? frames[index - 1].cover : frame.cover;
-      expect(Math.abs(frame.cover - previous), `khung ${index}`).toBeLessThanOrEqual(MAX_COVER_STEP);
-    });
-  }
-
-  it.each(PAIRS)("cùng cõi %s → %s: độ phủ về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
+  it.each(PAIRS)("cùng cõi %s → %s: mờ dần về 0 trước khi gỡ khối, không tụt đột ngột", async (from, to) => {
     const rig = buildRig({ resolveRealm: () => "tien-canh" });
     await rig.world.setRealm(choice(from));
     rig.world.renderAt(START - 1);
     await rig.world.setRealm(choice(to));
-    expectFadesOut(tailViewFrames(rig));
+    expectFadesOut(rig);
   });
 
-  it.each(PAIRS)("khác cõi %s → %s: độ phủ về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
+  it.each(PAIRS)("khác cõi %s → %s: mờ dần về 0 trước khi gỡ khối, không tụt đột ngột", async (from, to) => {
     const rig = buildRig({ factory: { offsets: [NO_OFFSET, OFFSET_B] } });
     await rig.world.setRealm(choice(from));
     rig.world.renderAt(START - 1);
     await rig.world.setRealm(choice(to));
-    expectFadesOut(tailViewFrames(rig));
+    expectFadesOut(rig);
   });
 });
 
@@ -1315,26 +1275,15 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
   const SETTLE_SEC = 1.4;
   /** Khối có độ hiện dưới mức này coi như không thấy (đủ nhỏ để gỡ không lộ). */
   const INVISIBLE = 0.05;
-  /** Lõi đục đổi theo tốc độ camera nên chỉ đo bước nhảy ở các khung hai bên đều không có lõi: ở đó chỉ puff đổi, mà puff chỉ được đổi êm. */
-  const MAX_COVER_STEP = 0.25;
+  /** Độ đục puff của một khối tụt tối đa mỗi khung (đo: nghỉ hưu 0,13 ở 25 Hz, 0,06 ở 60 Hz; ngưỡng ≈ 1,5× số đo; mức tăng đã có test đầu chuyến). */
+  const MAX_LEVEL_DROP = 0.2;
   const REALM_OF_STATION = (id: RealmId): RealmId => (STATION_KEYS.indexOf(id) < STATION_KEYS.length / 2 ? STATION_KEYS[0] : STATION_KEYS.at(-1)!);
-
-  type BankView = { parent: Object3D | null; level: number; position: Vec3 };
-
-  function viewOf(bank: CloudBank): BankView {
-    const { object } = bank;
-    const puffs = object.getObjectByName("cloud-puffs") as Mesh;
-    const core = object.getObjectByName("cloud-core") as Mesh;
-    const puffLevel = puffs.visible ? ((puffs.material as ShaderMaterial).uniforms.uBankOpacity.value as number) : 0;
-    const coreLevel = core.visible ? ((core.material as ShaderMaterial).uniforms.uCoreOpacity.value as number) : 0;
-    return { parent: object.parent, level: object.visible && object.parent ? Math.max(puffLevel, coreLevel) : 0, position: object.position.toArray() };
-  }
 
   async function runSequence(seed: number, rate: number): Promise<void> {
     const random = createRandom(seed);
     const step = 1 / rate;
     const rig = buildRig({ resolveRealm: REALM_OF_STATION, factory: { offsets: FAR_CLOUD_OFFSETS } });
-    const banks = [...made.banks];
+    const { banks } = rig;
     const pick = (): RealmId => STATION_KEYS[Math.floor(random() * STATION_KEYS.length)];
     await rig.world.setRealm(choice(pick()));
     rig.world.renderAt(START - 1);
@@ -1348,7 +1297,6 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
     const endSec = callTimes.at(-1)! + TRANSITION_SEC + SETTLE_SEC;
     let previousViews = banks.map(viewOf);
     let previousScene: Scene | null = null;
-    let previousCover = 0;
     let previousCore = 0;
     for (let frame = 0; START + frame * step <= endSec; frame += 1) {
       const t = START + frame * step;
@@ -1364,24 +1312,24 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
         `${where}: vẽ cảnh rỗng`,
       ).toBe(true);
       const views = banks.map(viewOf);
+      if (process.env.DBG && seed === 164 && rate === 25 && frame >= 26 && frame <= 34) console.log(`DBG f${frame} u=${((t - START)).toFixed(2)} calls=${callTimes.map((c) => (c - START).toFixed(2))} ` + views.map((v, i) => `${i}:${v.parent ? 'in' : 'out'}/${v.puffUniform.toFixed(2)}/${v.position.map((x) => Math.round(x)).join(',')}`).join(' '));
       views.forEach((view, index) => {
         const before = previousViews[index];
         if (!before.parent || before.level <= INVISIBLE || drawn.scene !== before.parent) return;
         expect(view.parent, `${where}: khối ${index} bị gỡ khi độ hiện ${before.level.toFixed(2)}`).toBe(before.parent);
         expect(view.position, `${where}: khối ${index} bị dời khi độ hiện ${before.level.toFixed(2)}`).toEqual(before.position);
       });
-      const cover = cloudCover(drawn);
       const core = Math.max(0, coreOpacityIn(drawn.scene) || 0);
-      if (core === 0 && previousCore === 0) {
-        expect(previousCover - cover, `${where}: độ phủ tụt ${previousCover.toFixed(2)} → ${cover.toFixed(2)}`).toBeLessThanOrEqual(MAX_COVER_STEP);
-      }
+      views.forEach((view, index) => {
+        if (!previousViews[index].parent || previousViews[index].parent !== drawn.scene || view.parent !== drawn.scene) return;
+            expect(previousViews[index].puffUniform - view.puffUniform, `${where}: độ đục puff khối ${index} tụt ${previousViews[index].puffUniform.toFixed(2)} → ${view.puffUniform.toFixed(2)}`).toBeLessThanOrEqual(MAX_LEVEL_DROP);
+      });
       if (previousScene && previousScene !== drawn.scene) {
         expect(core, `${where}: lõi ở khung commit`).toBeGreaterThanOrEqual(SEALED);
         expect(previousCore, `${where}: lõi ở khung trước commit`).toBeGreaterThanOrEqual(SEALED);
       }
       previousViews = views;
       previousScene = drawn.scene;
-      previousCover = cover;
       previousCore = core;
     }
     banks.forEach((bank, index) => {

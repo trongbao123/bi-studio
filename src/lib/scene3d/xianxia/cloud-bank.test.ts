@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOOM_SETTINGS } from "@/lib/scene3d/xianxia/post-fx";
 import {
   BANK_DEPARTURE_FROM,
+  RETIRE_FADE_SEC,
   CLOUD_BANK_LENGTH,
   CLOUD_COLOR_CEILING,
   CLOUD_CORE_RADIUS,
@@ -12,6 +13,7 @@ import {
   PUFF_PEAK_ALPHA,
   bankApproachOpacity,
   bankDepartureOpacity,
+  bankRetireOpacity,
   coreOpacity,
   createCloudBank,
   createCloudBankTable,
@@ -127,6 +129,39 @@ describe("khối mây mờ dần khi rời đi", () => {
     expect(fadingOpacity).toBeLessThan(fullOpacity);
     expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBe(0);
     expect(puffsOf(bank).visible).toBe(false);
+  });
+});
+
+describe("khối mây nghỉ hưu", () => {
+  it("bankRetireOpacity: 1 tại mốc, về 0 sau RETIRE_FADE_SEC, giảm êm", () => {
+    expect(bankRetireOpacity(0)).toBe(1);
+    expect(bankRetireOpacity(RETIRE_FADE_SEC)).toBe(0);
+    expect(bankRetireOpacity(-1)).toBe(1);
+    let previous = 1;
+    for (let elapsed = 0; elapsed <= RETIRE_FADE_SEC; elapsed += RETIRE_FADE_SEC / 60) {
+      const opacity = bankRetireOpacity(elapsed);
+      expect(previous - opacity).toBeLessThanOrEqual(0.06);
+      previous = opacity;
+    }
+  });
+
+  it("retireFade chốt độ đục puff hiện tại, setCamera không đổi nó ngoài hệ số; place trả về trạng thái mới", () => {
+    const bank = createCloudBank({ seed: SEED });
+    bank.place(ORIGIN, FORWARD);
+    bank.setVisible(true);
+    bank.setStartDistance(20);
+    bank.setCamera([0, 0, -8]);
+    const frozen = uniformsOf(puffsOf(bank)).uBankOpacity.value as number;
+    expect(frozen).toBeGreaterThan(0);
+    bank.retireFade(0.5);
+    bank.setCamera([0, 0, -300], 0.9);
+    expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBeCloseTo(frozen * 0.5, 10);
+    expect(bank.visibleLevel()).toBeCloseTo(frozen * 0.5, 10);
+    bank.retireFade(0);
+    bank.setCamera([0, 0, -300], 0.9);
+    expect(bank.visibleLevel()).toBe(0);
+    bank.place(ORIGIN, FORWARD);
+    expect(bank.visibleLevel()).toBe(0);
   });
 });
 

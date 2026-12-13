@@ -1,11 +1,11 @@
 import type { Object3D, Scene } from "three";
 import { cameraFlight, entryStation, exitStation } from "@/lib/scene3d/xianxia/camera-flight";
-import { createCloudBank, type CloudBank, type CloudBankStyle } from "@/lib/scene3d/xianxia/cloud-bank";
+import { bankRetireOpacity, createCloudBank, type CloudBank, type CloudBankStyle } from "@/lib/scene3d/xianxia/cloud-bank";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 
-/** Vai của hai khối mây: `exit` ở cõi đang rời (hoặc ở đỉnh đường bay cùng cõi), `entry` ở cõi đang tới. */
-type CloudSlot = "exit" | "entry";
+/** Vai của một khối trong pool: `exit` ở cõi đang rời (hoặc ở đỉnh đường bay cùng cõi), `entry` ở cõi đang tới, `retired` đang mờ dần tại chỗ trước khi trả về pool, `free` rảnh. */
+type CloudRole = "free" | "exit" | "entry" | "retired";
 
 /** Tâm và trục bay của một khối mây trong toạ độ thế giới. */
 export type CloudSpot = { center: Vec3; axis: Vec3 };
@@ -17,7 +17,10 @@ type CloudPlacement = CloudSpot & { scene: Scene; style: CloudBankStyle };
 export type ExitCloudRequest = { kind: "cross" | "local"; from: CameraStation; to: CameraStation; scene: Scene; style: CloudBankStyle };
 
 const APEX_PROGRESS = 0.5;
-const SLOTS: readonly CloudSlot[] = ["exit", "entry"];
+/** Số khối cấp sẵn: exit + entry + hai khối đang nghỉ hưu. */
+export const CLOUD_POOL_SIZE = 4;
+/** Khối nghỉ hưu có độ hiện dưới mức này coi như vô hình, được phép dùng lại ngay mà không lộ. */
+export const RETIRE_REUSE_EPSILON = 0.02;
 const MIN_AXIS_LENGTH = 1e-9;
 const FALLBACK_AXIS: Vec3 = [0, 0, -1];
 
@@ -46,24 +49,31 @@ export function apexCloudSpot(from: CameraStation, to: CameraStation): CloudSpot
   return { center: cameraFlight(from, to, APEX_PROGRESS).position, axis: unitBetween(from.position, to.position) };
 }
 
+/** Một khối trong pool; `retireStart` là `tSec` của khung đầu tiên sau khi nghỉ hưu (null: chưa tới khung đó). */
+type PoolEntry = { bank: CloudBank; role: CloudRole; retireStart: number | null; retireLevel: number };
+
 /**
- * Hai khối mây chuyển cảnh của một world.
+ * Pool khối mây chuyển cảnh của một world.
  *
- * @remarks Khối mây luôn được gỡ khỏi cảnh trước khi cõi chứa nó dispose để realm không dispose nhầm geometry/material của khối
- * (`showEntry` chuyển khối sang cảnh đích, `hide`/`hideAll` gỡ hẳn).
+ * @remarks Không khối nào bị gỡ, dời hay đặt lại khi còn nhìn thấy: khối cũ (chuyến bị thay hoặc hết chuyến) nghỉ hưu tại chỗ,
+ * mờ về 0 trong `RETIRE_FADE_SEC` theo `tSec` rồi mới về pool. Chuyến khác cõi: khối trong cảnh cũ được gỡ ở commit lúc lõi che kín
+ * và cảnh đổi (`showEntry`), trước khi cõi cũ dispose. Hết khối rảnh thì dùng lại khối nghỉ hưu có độ mờ thấp nhất nếu nó ≤ `RETIRE_REUSE_EPSILON`,
+ * nếu không thì mây của chuyến mới ẩn tới khi có khối (thử lại mỗi khung ở `follow`).
  */
 export type TransitionClouds = {
-  /** Đối tượng 3D của cả hai khối, để biên dịch trước shader. */
+  /** Đối tượng 3D của mọi khối trong pool, để biên dịch trước shader. */
   objects(): readonly Object3D[];
-  /** Đặt khối `exit` cho chuyến mới vào cảnh đang hiện, tô màu theo look đang áp. */
+  /** Đặt khối `exit` cho chuyến mới vào cảnh đang hiện, tô màu theo look đang áp; chưa có khối rảnh thì hoãn tới khung có khối. */
   showExit(request: ExitCloudRequest): void;
-  /** Đặt khối `entry` quanh `entryStation(to)` trong `scene` của cõi đích (rời cảnh cũ nếu đang ở đó). */
+  /** Chuyến khác cõi đã commit: gỡ mọi khối khỏi cảnh cũ rồi đặt khối `entry` quanh `entryStation(to)` trong `scene` của cõi đích. */
   showEntry(to: CameraStation, scene: Scene, style: CloudBankStyle): void;
-  /** Chuyến mới bắt đầu lúc camera còn trong lõi một khối: khối đó nằm yên tại chỗ làm khối `entry` cho tới khi camera tự ra khỏi lõi (độ phủ giảm dần theo chuyển động camera thay vì đứt); không khối nào bao camera thì gỡ khối `entry` cũ. */
+  /** Chuyến mới bắt đầu: khối đang bao camera (lõi > 0) nằm yên tại chỗ làm khối `entry` cho tới khi camera ra khỏi lõi, mọi khối `exit`/`entry` khác nghỉ hưu mờ dần tại chỗ. */
   adoptCovering(): void;
-  hideExit(): void;
+  /** Hết chuyến: mọi khối `exit`/`entry` nghỉ hưu (mờ dần, tự trả về pool). */
+  retireAll(): void;
+  /** Gỡ hẳn mọi khối ngay (dispose world). */
   hideAll(): void;
-  /** Đặt độ đục lõi theo vị trí camera, độ hiện theo tiến độ chuyến `progress` và nhịp trôi theo `tSec` cho mọi khối đang hiện, tô lại màu theo `style` nếu có. */
+  /** Đặt độ hiện theo camera, tiến độ chuyến `progress` và `tSec` cho mọi khối đang hiện (kể cả khối nghỉ hưu); tô lại màu khối `exit`/`entry` theo `style` nếu có. */
   follow(cameraPosition: Vec3, tSec: number, progress: number, style?: CloudBankStyle): void;
   setDensity(particleDensity: number): void;
   dispose(): void;
@@ -71,56 +81,137 @@ export type TransitionClouds = {
 
 export type TransitionCloudsOptions = { seed: number; particleDensity: number };
 
-/** Dựng hai khối mây (seed khác nhau); mật độ puff theo `particleDensity` ban đầu. */
-export function createTransitionClouds(opts: TransitionCloudsOptions): TransitionClouds {
-  const banks: Record<CloudSlot, CloudBank> = { exit: createCloudBank({ seed: opts.seed }), entry: createCloudBank({ seed: opts.seed + 1 }) };
-  const shown: Record<CloudSlot, boolean> = { exit: false, entry: false };
-  const allBanks = [banks.exit, banks.entry];
-  allBanks.forEach((bank) => bank.setDensity(opts.particleDensity));
-  const hide = (slot: CloudSlot): void => {
-    shown[slot] = false;
-    banks[slot].setVisible(false);
-    banks[slot].object.removeFromParent();
-  };
-  const show = (slot: CloudSlot, placement: CloudPlacement): void => {
-    const bank = banks[slot];
+class CloudPool implements TransitionClouds {
+  private readonly pool: PoolEntry[];
+  private pendingExit: ExitCloudRequest | null = null;
+
+  constructor(opts: TransitionCloudsOptions) {
+    this.pool = Array.from({ length: CLOUD_POOL_SIZE }, (_, index): PoolEntry => ({ bank: createCloudBank({ seed: opts.seed + index }), role: "free", retireStart: null, retireLevel: 1 }));
+    this.setDensity(opts.particleDensity);
+  }
+
+  objects(): readonly Object3D[] {
+    return this.pool.map((entry) => entry.bank.object);
+  }
+
+  showExit(request: ExitCloudRequest): void {
+    this.retire(this.holder("exit"));
+    this.pendingExit = this.placeExit(request) ? null : request;
+  }
+
+  showEntry(to: CameraStation, scene: Scene, style: CloudBankStyle): void {
+    this.hideAll();
+    this.show(this.pool[0], "entry", { ...entryCloudSpot(to), scene, style });
+  }
+
+  adoptCovering(): void {
+    this.pendingExit = null;
+    const exit = this.holder("exit");
+    const entry = this.holder("entry");
+    const exitCovers = exit !== undefined && exit.bank.coreLevel() > 0;
+    const entryCovers = entry !== undefined && entry.bank.coreLevel() > 0;
+    if (!entryCovers) this.retire(entry);
+    if (exitCovers && !entryCovers) exit.role = "entry";
+    else this.retire(exit);
+  }
+
+  retireAll(): void {
+    this.pendingExit = null;
+    for (const entry of this.pool) {
+      if (entry.role === "exit" || entry.role === "entry") this.retire(entry);
+    }
+  }
+
+  hideAll(): void {
+    this.pendingExit = null;
+    this.pool.forEach((entry) => this.release(entry));
+  }
+
+  follow(cameraPosition: Vec3, tSec: number, progress: number, style?: CloudBankStyle): void {
+    if (this.pendingExit && this.placeExit(this.pendingExit)) this.pendingExit = null;
+    for (const entry of this.pool) {
+      if (entry.role === "free") continue;
+      if (entry.role === "retired") {
+        this.followRetired(entry, cameraPosition, tSec);
+        continue;
+      }
+      if (style) entry.bank.setStyle(style);
+      entry.bank.setCamera(cameraPosition, progress);
+      entry.bank.setTime(tSec);
+    }
+  }
+
+  setDensity(particleDensity: number): void {
+    this.pool.forEach((entry) => entry.bank.setDensity(particleDensity));
+  }
+
+  dispose(): void {
+    this.pool.forEach((entry) => entry.bank.dispose());
+  }
+
+  private holder(role: CloudRole): PoolEntry | undefined {
+    return this.pool.find((entry) => entry.role === role);
+  }
+
+  private release(entry: PoolEntry): void {
+    entry.role = "free";
+    entry.bank.setVisible(false);
+    entry.bank.object.removeFromParent();
+  }
+
+  /** Khối còn thấy thì nghỉ hưu mờ dần tại chỗ; khối vô hình (≤ `RETIRE_REUSE_EPSILON`) về pool ngay. */
+  private retire(entry: PoolEntry | undefined): void {
+    if (!entry) return;
+    if (entry.bank.visibleLevel() <= RETIRE_REUSE_EPSILON) {
+      this.release(entry);
+      return;
+    }
+    entry.role = "retired";
+    entry.retireStart = null;
+    entry.retireLevel = 1;
+  }
+
+  /** Khối rảnh, hoặc khối nghỉ hưu mờ nhất nếu đã vô hình; không có thì null. */
+  private acquire(): PoolEntry | null {
+    const free = this.holder("free");
+    if (free) return free;
+    const dimmest = this.pool.filter((entry) => entry.role === "retired").sort((a, b) => a.bank.visibleLevel() - b.bank.visibleLevel())[0];
+    if (!dimmest || dimmest.bank.visibleLevel() > RETIRE_REUSE_EPSILON) return null;
+    this.release(dimmest);
+    return dimmest;
+  }
+
+  private show(entry: PoolEntry, role: CloudRole, placement: CloudPlacement): void {
+    const { bank } = entry;
+    entry.role = role;
     bank.object.removeFromParent();
     placement.scene.add(bank.object);
     bank.place(placement.center, placement.axis);
     bank.setStyle(placement.style);
     bank.setVisible(true);
-    shown[slot] = true;
-  };
-  return {
-    objects: () => allBanks.map((bank) => bank.object),
-    showExit({ kind, from, to, scene, style }) {
-      show("exit", { ...(kind === "cross" ? exitCloudSpot(from) : apexCloudSpot(from, to)), scene, style });
-    },
-    showEntry: (to, scene, style) => show("entry", { ...entryCloudSpot(to), scene, style }),
-    adoptCovering() {
-      const exitCovers = shown.exit && banks.exit.coreLevel() > 0;
-      const entryCovers = shown.entry && banks.entry.coreLevel() > 0;
-      if (exitCovers && !entryCovers) {
-        [banks.exit, banks.entry] = [banks.entry, banks.exit];
-        [shown.exit, shown.entry] = [shown.entry, shown.exit];
-      } else if (!entryCovers) {
-        hide("entry");
-      }
-    },
-    hideExit: () => hide("exit"),
-    hideAll() {
-      hide("exit");
-      hide("entry");
-    },
-    follow(cameraPosition, tSec, progress, style) {
-      for (const slot of SLOTS) {
-        if (!shown[slot]) continue;
-        if (style) banks[slot].setStyle(style);
-        banks[slot].setCamera(cameraPosition, progress);
-        banks[slot].setTime(tSec);
-      }
-    },
-    setDensity: (particleDensity) => allBanks.forEach((bank) => bank.setDensity(particleDensity)),
-    dispose: () => allBanks.forEach((bank) => bank.dispose()),
-  };
+  }
+
+  private placeExit({ kind, from, to, scene, style }: ExitCloudRequest): boolean {
+    const entry = this.acquire();
+    if (!entry) return false;
+    this.show(entry, "exit", { ...(kind === "cross" ? exitCloudSpot(from) : apexCloudSpot(from, to)), scene, style });
+    return true;
+  }
+
+  private followRetired(entry: PoolEntry, cameraPosition: Vec3, tSec: number): void {
+    entry.retireStart ??= tSec;
+    entry.retireLevel = bankRetireOpacity(Math.max(0, tSec - entry.retireStart));
+    if (entry.retireLevel <= 0) {
+      this.release(entry);
+      return;
+    }
+    entry.bank.retireFade(entry.retireLevel);
+    entry.bank.setCamera(cameraPosition);
+    entry.bank.setTime(tSec);
+  }
+}
+
+/** Dựng pool `CLOUD_POOL_SIZE` khối mây (seed khác nhau); mật độ puff theo `particleDensity` ban đầu. */
+export function createTransitionClouds(opts: TransitionCloudsOptions): TransitionClouds {
+  return new CloudPool(opts);
 }

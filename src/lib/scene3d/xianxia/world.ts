@@ -321,7 +321,6 @@ class XianxiaWorldImpl implements XianxiaWorld {
     const previous = this.displayed!;
     const { request } = flight;
     if (flight.kind === "cross") {
-      this.clouds.hideExit();
       this.actors?.mountOn(request.realm.scene);
       this.mountOverlays(request.realm.scene);
       this.actors?.flyTo(this.actorPathsOf(request), 0);
@@ -335,10 +334,10 @@ class XianxiaWorldImpl implements XianxiaWorld {
     flight.committed = true;
   }
 
-  /** Kết thúc chuyến: gỡ khối mây và áp look hằng của đích (kể cả khi khung nhảy qua hết cửa sổ nội suy). */
+  /** Kết thúc chuyến: cho khối mây nghỉ hưu (mờ dần rồi tự gỡ) và áp look hằng của đích (kể cả khi khung nhảy qua hết cửa sổ nội suy). */
   private finishFlight(flight: Flight): void {
     this.flight = null;
-    this.clouds.hideAll();
+    this.clouds.retireAll();
     if (flight.kind === "cross") this.looks.apply(flight.request.realm.look);
   }
 
@@ -358,7 +357,10 @@ class XianxiaWorldImpl implements XianxiaWorld {
     if (!this.displayed) return;
     const { flight, pose, camera } = this;
     if (flight) this.poseFlight(flight, tSec);
-    else cameraDrift(this.displayed.station, tSec, this.displayed.still, pose);
+    else {
+      cameraDrift(this.displayed.station, tSec, this.displayed.still, pose);
+      this.clouds.follow(pose.position, tSec, 1);
+    }
     camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
     camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
     if (camera.fov !== pose.fov) {
