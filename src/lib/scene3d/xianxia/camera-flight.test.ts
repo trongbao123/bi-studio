@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CLOUD_LIFT, TRANSITION_SEC, cameraDrift, cameraFlight, cloudOpacity } from "@/lib/scene3d/xianxia/camera-flight";
+import { CLOUD_LIFT, COMMIT_PROGRESS, CROSS_REALM_REACH, LOOK_BLEND, TRANSITION_SEC, cameraDrift, cameraFlight, crossRealmFlight, entryStation, exitStation, lookBlend } from "@/lib/scene3d/xianxia/camera-flight";
+import { CLOUD_CORE_RADIUS } from "@/lib/scene3d/xianxia/cloud-bank";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
@@ -74,15 +75,120 @@ describe("cameraFlight", () => {
 describe("NaN", () => {
   it("tiến độ NaN coi như 0", () => {
     expect(cameraFlight(FROM, TO, Number.NaN)).toEqual(FROM);
-    expect(cloudOpacity(Number.NaN)).toBe(0);
+    expect(crossRealmFlight(FROM, TO, Number.NaN)).toEqual(FROM);
+    expect(lookBlend(Number.NaN)).toBe(0);
   });
 });
 
-describe("cloudOpacity", () => {
-  it("0 ở đầu, 1 ở giữa, về ~0 ở cuối", () => {
-    expect(cloudOpacity(0)).toBe(0);
-    expect(cloudOpacity(0.5)).toBeCloseTo(1, 12);
-    expect(cloudOpacity(1)).toBeCloseTo(0, 12);
+const FAR_TO: CameraStation = { position: [5000, -300, 0], target: [5000, -280, -80], fov: 44 };
+const LOOKING_UP: CameraStation = TIEN_CANH_STATIONS["tran-phap"];
+const CROSS_PAIRS: Array<[string, CameraStation, CameraStation]> = [
+  ["gần", FROM, TO],
+  ["cách 5 000", FROM, FAR_TO],
+  ["nhìn thẳng lên", LOOKING_UP, FAR_TO],
+];
+const CHAPTER_SAMPLES = 200;
+const CORE_REACH = 0.6 * CLOUD_CORE_RADIUS;
+
+describe("hằng số chuyển cảnh khác cõi", () => {
+  it("giá trị hợp đồng", () => {
+    expect(CROSS_REALM_REACH).toBe(12);
+    expect(COMMIT_PROGRESS).toBe(0.5);
+    expect(LOOK_BLEND).toEqual({ start: 0.42, end: 0.58 });
+  });
+});
+
+describe("exitStation / entryStation", () => {
+  it("exitStation lao CROSS_REALM_REACH theo hướng nhìn rồi nâng CLOUD_LIFT; giữ điểm nhìn và fov", () => {
+    const exit = exitStation(FROM);
+    const forward = [FROM.target[0] - FROM.position[0], FROM.target[1] - FROM.position[1], FROM.target[2] - FROM.position[2]];
+    const length = Math.hypot(...forward);
+    forward.forEach((component, axis) => {
+      const lift = axis === 1 ? CLOUD_LIFT : 0;
+      expect(exit.position[axis]).toBeCloseTo(FROM.position[axis] + (component / length) * CROSS_REALM_REACH + lift, 9);
+    });
+    expect(exit.target).toEqual(FROM.target);
+    expect(exit.fov).toBe(FROM.fov);
+  });
+
+  it("entryStation lùi CROSS_REALM_REACH khỏi trạm đích rồi nâng CLOUD_LIFT; camera ở đó nhìn về phía trạm đích", () => {
+    const entry = entryStation(TO);
+    const forward = [TO.target[0] - TO.position[0], TO.target[1] - TO.position[1], TO.target[2] - TO.position[2]];
+    const length = Math.hypot(...forward);
+    forward.forEach((component, axis) => {
+      const lift = axis === 1 ? CLOUD_LIFT : 0;
+      expect(entry.position[axis]).toBeCloseTo(TO.position[axis] - (component / length) * CROSS_REALM_REACH + lift, 9);
+    });
+    expect(entry.target).toEqual(TO.target);
+  });
+
+  it("ghi vào out khi truyền và không đổi đầu vào", () => {
+    const snapshot = structuredClone(FROM);
+    const out: CameraStation = { position: [0, 0, 0], target: [0, 0, 0], fov: 0 };
+    expect(exitStation(FROM, out)).toBe(out);
+    expect(entryStation(FROM, out)).toBe(out);
+    expect(FROM).toEqual(snapshot);
+  });
+});
+
+describe("crossRealmFlight: hai chặng, đổi chặng ở u = COMMIT_PROGRESS", () => {
+  it.each(CROSS_PAIRS)("u=0 là from, u=1 là to (trạm %s)", (_label, from, to) => {
+    expect(gap(crossRealmFlight(from, to, 0), from)).toBeLessThan(1e-9);
+    expect(gap(crossRealmFlight(from, to, 1), to)).toBeLessThan(1e-9);
+  });
+
+  it.each(CROSS_PAIRS)("chặng 1 (u < 0,5) ở gần from, chặng 2 (u ≥ 0,5) ở gần to, dù to cách xa (trạm %s)", (_label, from, to) => {
+    const reach = CROSS_REALM_REACH + CLOUD_LIFT + 1;
+    for (let step = 0; step <= CHAPTER_SAMPLES; step += 1) {
+      const u = step / CHAPTER_SAMPLES;
+      const pose = crossRealmFlight(from, to, u);
+      if (u < COMMIT_PROGRESS) expect(gap(pose, from), `u=${u}`).toBeLessThanOrEqual(reach);
+      else expect(gap(pose, to), `u=${u}`).toBeLessThanOrEqual(reach);
+    }
+  });
+
+  it.each(CROSS_PAIRS)("liên tục trong từng chặng (trạm %s)", (_label, from, to) => {
+    const bound = (CROSS_REALM_REACH + 2 * CLOUD_LIFT) * 0.05;
+    for (let step = 0; step < CHAPTER_SAMPLES; step += 1) {
+      const u = step / CHAPTER_SAMPLES;
+      const next = (step + 1) / CHAPTER_SAMPLES;
+      const sameChapter = u < COMMIT_PROGRESS === next < COMMIT_PROGRESS || next === COMMIT_PROGRESS;
+      if (!sameChapter) continue;
+      expect(gap(crossRealmFlight(from, to, u), crossRealmFlight(from, to, next)), `u=${u}`).toBeLessThan(bound);
+    }
+  });
+
+  it.each(CROSS_PAIRS)("look chỉ đổi khi camera đã trong lõi mây: u trong [start; 0,5) gần exitStation, u trong [0,5; end] gần entryStation (trạm %s)", (_label, from, to) => {
+    const exit = exitStation(from);
+    const entry = entryStation(to);
+    for (let step = 0; step <= CHAPTER_SAMPLES; step += 1) {
+      const u = LOOK_BLEND.start + ((LOOK_BLEND.end - LOOK_BLEND.start) * step) / CHAPTER_SAMPLES;
+      const pose = crossRealmFlight(from, to, u);
+      const anchor = u < COMMIT_PROGRESS ? exit : entry;
+      expect(gap(pose, anchor), `u=${u}`).toBeLessThanOrEqual(CORE_REACH);
+    }
+  });
+
+  it("không đổi from/to", () => {
+    const snapshot = structuredClone([FROM, TO]);
+    crossRealmFlight(FROM, TO, 0.3);
+    expect([FROM, TO]).toEqual(snapshot);
+  });
+});
+
+describe("lookBlend", () => {
+  it("0 trước LOOK_BLEND.start, 1 sau LOOK_BLEND.end, 0,5 ở giữa, không giảm", () => {
+    expect(lookBlend(0)).toBe(0);
+    expect(lookBlend(LOOK_BLEND.start)).toBe(0);
+    expect(lookBlend(LOOK_BLEND.end)).toBe(1);
+    expect(lookBlend(1)).toBe(1);
+    expect(lookBlend(COMMIT_PROGRESS)).toBeCloseTo(0.5, 12);
+    let previous = 0;
+    for (let step = 0; step <= 100; step += 1) {
+      const weight = lookBlend(step / 100);
+      expect(weight).toBeGreaterThanOrEqual(previous - 1e-12);
+      previous = weight;
+    }
   });
 });
 

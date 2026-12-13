@@ -19,8 +19,17 @@ describe("parse lệnh xianxiashot", () => {
     expect(parseXianxiaShotArg("xianxiashot:stage:2.5").atSec).toBe(2.5);
   });
 
+  it("nhận <A>~<B>: chuyển cảnh sang cõi B quay phim được", () => {
+    expect(parseXianxiaShotArg("xianxiashot:tien-canh~tien-canh:2.5")).toEqual({ scene: "tien-canh", transitionTo: "tien-canh", atSec: 2.5, width: 1920, height: 1080, supersample: 1 });
+    expect(parseXianxiaShotArg("xianxiashot:tien-canh:2.5")).not.toHaveProperty("transitionTo");
+  });
+
+  it.each(["xianxiashot:stage~tien-canh:6", "xianxiashot:tien-canh~la:6", "xianxiashot:tien-canh~day-bien:6", "xianxiashot:tien-canh~stage:6"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>\[~<realm>\]/);
+  });
+
   it.each(["xianxiashot:la:6", "xianxiashot:stage:-1", "xianxiashot:stage:601", "xianxiashot:stage:abc", "xianxiashot:stage:6:1921x1080", "xianxiashot:stage:6:100x100", "xianxiashot:stage:6:8000x1080", "xianxiashot:stage", "xianxiashot:stage:6:1920x1080:9", "xianxiashot:stage:0x10", "xianxiashot:stage:1e2"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
-    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>:<giây>\[:<W>x<H>\]/);
+    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>\[~<realm>\]:<giây>\[:<W>x<H>\]/);
   });
 });
 
@@ -72,7 +81,7 @@ describe("shotFileName", () => {
   });
 });
 
-const CLIP_SYNTAX = /xianxiaclip:<realm>:<giây>\[:<W>x<H>\]/;
+const CLIP_SYNTAX = /xianxiaclip:<realm>\[~<realm>\]:<giây>\[:<W>x<H>\]/;
 
 describe("parse lệnh xianxiaclip", () => {
   it("mặc định 25 fps, 1920x1080, supersample 1,5", () => {
@@ -90,6 +99,16 @@ describe("parse lệnh xianxiaclip", () => {
 
   it("chỉ nhận cõi trong FILM_READY_REALMS và lỗi liệt kê đúng tập đó", () => {
     expect(() => parseXianxiaClipArg("xianxiaclip:day-bien:5")).toThrow(`chưa dựng hoặc không có (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+  });
+
+  it("nhận <A>~<B>: chuyển cảnh sang cõi B quay phim được, không có thì không có transitionTo", () => {
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh~tien-canh:5")).toEqual({ realm: "tien-canh", transitionTo: "tien-canh", seconds: 5, fps: 25, width: 1920, height: 1080, supersample: 1.5 });
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh~tien-canh:5:3840x2160").width).toBe(3840);
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh:5")).not.toHaveProperty("transitionTo");
+  });
+
+  it.each(["xianxiaclip:tien-canh~la:5", "xianxiaclip:tien-canh~day-bien:5", "xianxiaclip:tien-canh~:5", "xianxiaclip:tien-canh~tien-canh~tien-canh:5", "xianxiaclip:day-bien~tien-canh:5", "xianxiaclip:~tien-canh:5"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaClipArg(arg)).toThrow(CLIP_SYNTAX);
   });
 
   it("số khung = giây x fps", () => {

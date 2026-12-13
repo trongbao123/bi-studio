@@ -25,7 +25,7 @@ const fakeRealmFactory: RealmFactory = (id) =>
   }) as Realm;
 
 const fakeRenderer = (): WebGLRenderer =>
-  ({ render: () => {}, getPixelRatio: () => 1, compileAsync: () => Promise.resolve(), setClearColor: () => {}, toneMapping: 0, toneMappingExposure: 1 }) as unknown as WebGLRenderer;
+  ({ render: () => {}, getPixelRatio: () => 1, getRenderTarget: () => null, setRenderTarget: () => {}, compileAsync: () => Promise.resolve(), setClearColor: () => {}, toneMapping: 0, toneMappingExposure: 1 }) as unknown as WebGLRenderer;
 
 async function startWorld() {
   const world = createXianxiaWorld({ renderer: fakeRenderer(), size: SIZE, quality: DIRECT, realmFactory: fakeRealmFactory, resolveRealm: (id) => id, onError: () => {} });

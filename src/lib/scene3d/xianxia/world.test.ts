@@ -1,18 +1,50 @@
-import { Group, PerspectiveCamera, Scene, type Camera, type ShaderMaterial, type WebGLRenderer } from "three";
+import { Group, PerspectiveCamera, Scene, type Camera, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
-import { TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
-import type { FlightPath } from "@/lib/scene3d/xianxia/flight-path";
+import { cameraDrift, cameraFlight, COMMIT_PROGRESS, LOOK_BLEND, lookBlend, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
+import type { CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
+import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveFilmWorldRequest, type RealmId } from "@/lib/scene3d/xianxia/realm";
-import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
-import type { RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import { mixLook, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { createRealm, hasRealm } from "@/lib/scene3d/xianxia/realms/registry";
+import { releaseSharedAssets, resetSharedAssetsForTest } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/tien-canh-look";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { createXianxiaWorld, STILL_DIM, type RealmSwitch } from "@/lib/scene3d/xianxia/world";
 
-const made = vi.hoisted(() => ({ dragons: [] as XianxiaActor[], disposedDragons: 0 }));
+const made = vi.hoisted(() => ({ dragons: [] as XianxiaActor[], phoenixes: [] as XianxiaActor[], banks: [] as CloudBank[], disposedDragons: 0 }));
+
+vi.mock("@/lib/scene3d/xianxia/phoenix", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/scene3d/xianxia/phoenix")>();
+  return {
+    ...original,
+    createPhoenix: (options: Parameters<typeof original.createPhoenix>[0]) => {
+      const actor = original.createPhoenix(options);
+      made.phoenixes.push(actor);
+      return actor;
+    },
+  };
+});
+
+vi.mock("@/lib/scene3d/xianxia/realms/shared-assets", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/scene3d/xianxia/realms/shared-assets")>();
+  return { ...original, releaseSharedAssets: vi.fn(original.releaseSharedAssets) };
+});
+
+vi.mock("@/lib/scene3d/xianxia/cloud-bank", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/scene3d/xianxia/cloud-bank")>();
+  return {
+    ...original,
+    createCloudBank: (options: Parameters<typeof original.createCloudBank>[0]) => {
+      const bank = original.createCloudBank(options);
+      made.banks.push(bank);
+      return bank;
+    },
+  };
+});
 
 vi.mock("@/lib/scene3d/xianxia/dragon", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/scene3d/xianxia/dragon")>();
@@ -36,6 +68,7 @@ const DIRECT: RenderQuality = { ...FILM_QUALITY, postFx: false };
 const IDENTITY = (id: RealmId): RealmId => id;
 const FAKE_LOOK: RealmLook = { ...structuredClone(TIEN_CANH_LOOK), exposure: 0.8, haze: 0.004, bloomStrength: 0.5 };
 const FRAME_STEP = 1 / 60;
+const NO_OFFSET: Vec3 = [0, 0, 0];
 const POSITION_TOLERANCE = 1e-6;
 const DRIFT_BOUND = 0.5;
 
@@ -50,17 +83,26 @@ function pathFor(index: number): FlightPath {
   return { center: [6 + index, 17, -18 + index], radius: [32, 8, 11], speed: 6, seed: 7 + index };
 }
 
-function makeRealmFactory() {
+type FactoryOptions = { offsets?: readonly Vec3[]; looks?: readonly RealmLook[] };
+
+const shiftStation = (station: CameraStation, offset: Vec3): CameraStation => ({
+  position: [station.position[0] + offset[0], station.position[1] + offset[1], station.position[2] + offset[2]],
+  target: [station.target[0] + offset[0], station.target[1] + offset[1], station.target[2] + offset[2]],
+  fov: station.fov,
+});
+
+function makeRealmFactory(options: FactoryOptions = {}) {
   const realms: FakeRealm[] = [];
   const factory: RealmFactory = (id) => {
     const index = realms.length;
+    const offset = options.offsets?.[index] ?? NO_OFFSET;
     const setQualityCalls: RenderQuality[] = [];
     let disposed = 0;
     const realm: FakeRealm = {
       id,
       scene: new Scene(),
-      look: FAKE_LOOK,
-      stationFor: (requested) => structuredClone(TIEN_CANH_STATIONS[requested]),
+      look: options.looks?.[index] ?? FAKE_LOOK,
+      stationFor: (requested) => shiftStation(TIEN_CANH_STATIONS[requested], offset),
       actorPathsFor: vi.fn<(requested: RealmId, layout: ActorLayout) => ActorPaths>(() => ({ dragon: pathFor(index), phoenix: pathFor(index + 4) })),
       update: vi.fn(),
       setQuality: (q) => setQualityCalls.push(q),
@@ -78,15 +120,23 @@ function makeRealmFactory() {
 
 type CompileMode = "auto" | "manual" | "reject";
 
+type CompileCall = { object: Object3D; targetScene: Scene | undefined; boundTarget: unknown };
+
 function makeRenderer() {
   const drawn: Array<{ scene: Scene; camera: PerspectiveCamera }> = [];
   const gates: Array<() => void> = [];
+  const compiles: CompileCall[] = [];
   let pixelRatio = 2;
-  const state = { mode: "auto" as CompileMode, compileError: new Error("compile hỏng") };
+  const state = { mode: "auto" as CompileMode, compileError: new Error("compile hỏng"), renderTarget: null as unknown };
   const renderer = {
     render: vi.fn((scene: Scene, camera: PerspectiveCamera) => drawn.push({ scene, camera })),
     getPixelRatio: () => pixelRatio,
-    compileAsync: vi.fn(() => {
+    getRenderTarget: vi.fn(() => state.renderTarget),
+    setRenderTarget: vi.fn((target: unknown) => {
+      state.renderTarget = target;
+    }),
+    compileAsync: vi.fn((object: Object3D, _camera: Camera, targetScene?: Scene) => {
+      compiles.push({ object, targetScene, boundTarget: state.renderTarget });
       if (state.mode === "reject") return Promise.reject(state.compileError);
       if (state.mode === "auto") return Promise.resolve();
       return new Promise<void>((resolve) => gates.push(resolve));
@@ -99,6 +149,7 @@ function makeRenderer() {
     renderer: renderer as unknown as WebGLRenderer,
     spy: renderer,
     drawn,
+    compiles,
     state,
     setPixelRatio: (value: number) => {
       pixelRatio = value;
@@ -107,11 +158,12 @@ function makeRenderer() {
   };
 }
 
-function makeChainFactory() {
-  const chains: Array<{ plan: PostChainPlan; chain: PostChain & { render: ReturnType<typeof vi.fn>; setSize: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn>; setLook: ReturnType<typeof vi.fn>; setTime: ReturnType<typeof vi.fn> } }> = [];
+function makeChainFactory(drawn: Array<{ scene: Scene; camera: PerspectiveCamera }>) {
+  const chains: Array<{ plan: PostChainPlan; target: object; chain: PostChain & { render: ReturnType<typeof vi.fn>; setSize: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn>; setLook: ReturnType<typeof vi.fn>; setTime: ReturnType<typeof vi.fn> } }> = [];
   const factory = vi.fn<PostChainFactory>((_renderer, plan) => {
-    const chain = { render: vi.fn(), setSize: vi.fn(), dispose: vi.fn(), setLook: vi.fn(), setTime: vi.fn(), sceneTarget: vi.fn(() => null) };
-    chains.push({ plan, chain });
+    const target = { name: `scene-target-${chains.length}` };
+    const chain = { render: vi.fn((scene: Scene, camera: PerspectiveCamera) => drawn.push({ scene, camera })), setSize: vi.fn(), dispose: vi.fn(), setLook: vi.fn(), setTime: vi.fn(), sceneTarget: vi.fn(() => target as never) };
+    chains.push({ plan, target, chain });
     return chain as unknown as PostChain;
   });
   return { factory, chains };
@@ -119,10 +171,10 @@ function makeChainFactory() {
 
 type Rig = ReturnType<typeof buildRig>;
 
-function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId; dragonModel?: Group; actorLayout?: ActorLayout } = {}) {
-  const realmSet = makeRealmFactory();
+function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) => RealmId; dragonModel?: Group; actorLayout?: ActorLayout; factory?: FactoryOptions } = {}) {
+  const realmSet = makeRealmFactory(over.factory);
   const rendererSet = makeRenderer();
-  const chainSet = makeChainFactory();
+  const chainSet = makeChainFactory(rendererSet.drawn);
   const onError = vi.fn();
   const world = createXianxiaWorld({
     renderer: rendererSet.renderer,
@@ -135,7 +187,8 @@ function buildRig(over: { quality?: RenderQuality; resolveRealm?: (id: RealmId) 
     postChainFactory: chainSet.factory,
     onError,
   });
-  return { world, onError, ...realmSet, ...rendererSet, ...chainSet };
+  const [exitBank, entryBank] = made.banks.slice(-2);
+  return { world, onError, exitBank, entryBank, ...realmSet, ...rendererSet, ...chainSet };
 }
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -157,7 +210,11 @@ function dragonHead(index: number) {
 
 beforeEach(() => {
   made.dragons.length = 0;
+  made.phoenixes.length = 0;
+  made.banks.length = 0;
   made.disposedDragons = 0;
+  resetSharedAssetsForTest();
+  vi.mocked(releaseSharedAssets).mockClear();
 });
 
 describe("renderAt là hàm thuần của t tuyệt đối", () => {
@@ -295,26 +352,6 @@ describe("đường bay theo trạm và bố cục", () => {
   });
 });
 
-describe("nhân vật liên tục", () => {
-  it("(e) đổi cõi: đầu rồng giữa hai khung liên tiếp lệch dưới 2·speed/60 và actor sang cảnh mới", async () => {
-    const rig = await readyRig();
-    rig.world.renderAt(9);
-    await rig.world.setRealm(choice("thu-cac"));
-    const start = 10;
-    const maxSpeed = Math.max(pathFor(0).speed, pathFor(1).speed);
-    rig.world.renderAt(start - FRAME_STEP);
-    let previous = dragonHead(0);
-    for (let t = start; t <= start + TRANSITION_SEC + 0.2; t += FRAME_STEP) {
-      rig.world.renderAt(t);
-      const head = dragonHead(0);
-      expect(Math.hypot(head[0] - previous[0], head[1] - previous[1], head[2] - previous[2])).toBeLessThan((2 * maxSpeed) / 60);
-      previous = head;
-    }
-    expect(rig.realms[1].scene.children.some((child) => child.name === "dragon")).toBe(true);
-    expect(rig.realms[0].scene.children.some((child) => child.name === "dragon")).toBe(false);
-  });
-});
-
 describe("chất lượng", () => {
   it("(f) setQuality lúc đang bay bị hoãn tới hết bay", async () => {
     const rig = await readyRig();
@@ -423,10 +460,26 @@ describe("dispose", () => {
   it("(j) giải phóng realm, actor, chain mỗi thứ đúng 1 lần", async () => {
     const rig = await readyRig({ quality: FILM_QUALITY });
     const actorDispose = vi.spyOn(made.dragons[0], "dispose");
+    const bankDisposes = [rig.exitBank, rig.entryBank].map((bank) => vi.spyOn(bank, "dispose"));
     rig.world.dispose();
     expect(rig.realms[0].disposeCount()).toBe(1);
     expect(actorDispose).toHaveBeenCalledTimes(1);
     expect(rig.chains[0].chain.dispose).toHaveBeenCalledTimes(1);
+    bankDisposes.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
+  });
+
+  it("releaseSharedAssets ném thì realm, actor, chain, hai khối mây vẫn được dispose đúng 1 lần", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    const actorDispose = vi.spyOn(made.dragons[0], "dispose");
+    const bankDisposes = [rig.exitBank, rig.entryBank].map((bank) => vi.spyOn(bank, "dispose"));
+    vi.mocked(releaseSharedAssets).mockImplementationOnce(() => {
+      throw new Error("release không cặp");
+    });
+    expect(() => rig.world.dispose()).toThrow("release không cặp");
+    expect(rig.realms[0].disposeCount()).toBe(1);
+    expect(actorDispose).toHaveBeenCalledTimes(1);
+    expect(rig.chains[0].chain.dispose).toHaveBeenCalledTimes(1);
+    bankDisposes.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
   });
 
   it("dispose khi đang biên dịch: realm đang dựng được dispose, kết quả superseded", async () => {
@@ -441,48 +494,8 @@ describe("dispose", () => {
   });
 });
 
-describe("mây chuyển cảnh", () => {
-  it("lớp mây phủ kín giữa chuyến bay và tắt ở hai đầu", async () => {
-    const rig = await readyRig();
-    await rig.world.setRealm(choice("thu-cac"));
-    const cloudOf = (scene: Scene) => (scene.getObjectByName("screen-cloud") as unknown as { material: ShaderMaterial }).material.uniforms.uOpacity.value as number;
-    rig.world.renderAt(10);
-    expect(cloudOf(rig.realms[0].scene)).toBe(0);
-    rig.world.renderAt(10 + TRANSITION_SEC / 2);
-    expect(cloudOf(rig.realms[1].scene)).toBeCloseTo(1, 6);
-    rig.world.renderAt(10 + TRANSITION_SEC);
-    expect(cloudOf(rig.realms[1].scene)).toBeCloseTo(0, 6);
-  });
-});
-
 afterEach(() => {
   made.dragons.length = 0;
-});
-
-describe("đổi đích giữa chuyến bay", () => {
-  it("I-1: đổi đích ở u=0,3 giữ mây liên tục, không cắt cứng sang cõi trung gian", async () => {
-    const rig = await readyRig();
-    await rig.world.setRealm(choice("thu-cac"));
-    const cloudOf = () => (rig.drawn.at(-1)!.scene.getObjectByName("screen-cloud") as unknown as { material: ShaderMaterial }).material.uniforms.uOpacity.value as number;
-    const start = 10;
-    rig.world.renderAt(start);
-    rig.world.renderAt(start + 0.3 * TRANSITION_SEC);
-    const samples: Array<{ opacity: number; scene: Scene }> = [{ opacity: cloudOf(), scene: rig.drawn.at(-1)!.scene }];
-    await rig.world.setRealm(choice("bien-may"));
-    for (let t = start + 0.3 * TRANSITION_SEC + FRAME_STEP; t <= start + 0.3 * TRANSITION_SEC + TRANSITION_SEC + 0.1; t += FRAME_STEP) {
-      rig.world.renderAt(t);
-      samples.push({ opacity: cloudOf(), scene: rig.drawn.at(-1)!.scene });
-    }
-    samples.forEach((sample, index) => {
-      if (index === 0) return;
-      expect(Math.abs(sample.opacity - samples[index - 1].opacity)).toBeLessThanOrEqual(0.1);
-      if (sample.scene !== samples[index - 1].scene) expect(Math.min(sample.opacity, samples[index - 1].opacity)).toBeGreaterThanOrEqual(0.3);
-    });
-    expect(samples.some((sample) => sample.scene === rig.realms[1].scene)).toBe(false);
-    expect(samples.at(-1)!.scene).toBe(rig.realms[2].scene);
-    expect(rig.realms.map((realm) => realm.disposeCount())).toEqual([1, 1, 0]);
-    expect(rig.world.isBusy()).toBe(false);
-  });
 });
 
 describe("lỗi khi dựng cõi", () => {
@@ -559,7 +572,7 @@ describe("lỗi khi gắn nhân vật vào cõi đầu tiên", () => {
 describe("cõi mặc định theo sổ cõi", () => {
   function buildDefaultWorld() {
     const rendererSet = makeRenderer();
-    const chainSet = makeChainFactory();
+    const chainSet = makeChainFactory(rendererSet.drawn);
     const onError = vi.fn();
     const world = createXianxiaWorld({ renderer: rendererSet.renderer, size: SIZE, quality: DIRECT, resolveRealm: IDENTITY, postChainFactory: chainSet.factory, onError });
     return { world, onError };
@@ -607,7 +620,7 @@ describe("look theo cõi áp vào hậu kỳ", () => {
 describe("quay phim theo trạm của cõi", () => {
   it("scene tien-canh + trạm day-bien: dựng cõi tien-canh, camera ở trạm day-bien", async () => {
     const rendererSet = makeRenderer();
-    const chainSet = makeChainFactory();
+    const chainSet = makeChainFactory(rendererSet.drawn);
     const onError = vi.fn();
     const { realmId, choice: filmChoice } = resolveFilmWorldRequest("tien-canh", "day-bien");
     const world = createXianxiaWorld({ renderer: rendererSet.renderer, size: SIZE, quality: DIRECT, resolveRealm: () => realmId, postChainFactory: chainSet.factory, onError });
@@ -617,5 +630,414 @@ describe("quay phim theo trạm của cõi", () => {
     const camera = rendererSet.drawn.at(-1)!.camera;
     camera.position.toArray().forEach((value, axis) => expect(Math.abs(value - TIEN_CANH_STATIONS["day-bien"].position[axis])).toBeLessThan(DRIFT_BOUND * 2));
     world.dispose();
+  });
+});
+
+const START = 10.0083;
+const OFFSET_B: Vec3 = [5000, -300, 0];
+const OFFSET_C: Vec3 = [-4000, 120, 2500];
+const NEAR_STATION = 30;
+const SEALED = 0.99;
+const FLIGHT_FRAMES = Math.round(TRANSITION_SEC / FRAME_STEP);
+const SETTLE_FRAMES = 4;
+const MAX_LOOK_STEP_RATIO = 0.14;
+const LOOK_TOLERANCE = 1e-9;
+const LOOK_A: RealmLook = { ...structuredClone(TIEN_CANH_LOOK), veil: [0.06, 0.09, 0.18], exposure: 1, bloomStrength: 0.36, haze: 0 };
+const LOOK_B: RealmLook = {
+  veil: [0.55, 0.35, 0.2],
+  veilRim: [0.8, 0.6, 0.3],
+  keyLight: [0, 1, 0],
+  exposure: 0.7,
+  grade: { shadowTint: [0.1, 0.1, 0.3], highlightTint: [1, 0.9, 0.7], contrast: 1.2, saturation: 1.3, vignette: 0.5 },
+  bloomStrength: 0.8,
+  haze: 0.004,
+  cast: { dragon: true, phoenix: false },
+};
+const LOOK_C: RealmLook = { ...structuredClone(LOOK_B), veil: [0.1, 0.4, 0.5], exposure: 1.3, bloomStrength: 0.2, haze: 0, cast: { dragon: true, phoenix: true } };
+
+const gapBetween = (a: ArrayLike<number>, b: ArrayLike<number>): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const stationOf = (key: RealmId, offset: Vec3 = NO_OFFSET): CameraStation => shiftStation(TIEN_CANH_STATIONS[key], offset);
+
+function uniformOf(scene: Scene, meshName: string, uniform: string): unknown {
+  const mesh = scene.getObjectByName(meshName) as Mesh | undefined;
+  return mesh ? (mesh.material as ShaderMaterial).uniforms[uniform].value : undefined;
+}
+
+const coreOpacityIn = (scene: Scene): number => (uniformOf(scene, "cloud-core", "uCoreOpacity") as number | undefined) ?? Number.NaN;
+const veilIn = (scene: Scene): number[] => (uniformOf(scene, "cloud-puffs", "uVeil") as { toArray(): number[] } | undefined)?.toArray() ?? [];
+const bankIn = (scene: Scene): Object3D | undefined => scene.getObjectByName("cloud-bank");
+
+type Frame = { index: number; t: number; u: number; scene: Scene; camera: number[]; exposure: number };
+
+/** Vẽ `count` khung 60 Hz bắt đầu từ khung số `first` (mốc t = START + index/60); `u` tính từ `origin` (mặc định START). */
+function playFrames(rig: Rig, span: { first: number; count: number; origin?: number }): Frame[] {
+  const frames: Frame[] = [];
+  for (let index = span.first; index < span.first + span.count; index += 1) {
+    const t = START + index * FRAME_STEP;
+    rig.world.renderAt(t);
+    const drawn = rig.drawn.at(-1)!;
+    frames.push({ index, t, u: (t - (span.origin ?? START)) / TRANSITION_SEC, scene: drawn.scene, camera: drawn.camera.position.toArray(), exposure: rig.spy.toneMappingExposure });
+  }
+  return frames;
+}
+
+const firstFrameIn = (frames: Frame[], scene: Scene): number => frames.findIndex((frame) => frame.scene === scene);
+
+/** A ở gốc, B và C ở rất xa; gọi `setRealm` sang B nhưng chưa vẽ khung nào của chuyến (khung đầu tiên đặt mốc START). */
+async function crossRig(over: Parameters<typeof buildRig>[0] = {}): Promise<Rig> {
+  const rig = buildRig({ ...over, factory: { offsets: [NO_OFFSET, OFFSET_B, OFFSET_C], looks: [LOOK_A, LOOK_B, LOOK_C], ...over.factory } });
+  await rig.world.setRealm(choice("tien-canh"));
+  rig.world.renderAt(START - 1);
+  await rig.world.setRealm(choice("thu-cac"));
+  return rig;
+}
+
+describe("chuyển cảnh khác cõi: chặng và commit cùng khoá u = COMMIT_PROGRESS", () => {
+  it("(m) commit ở khung đầu tiên có u ≥ 0,5; camera ở trạm A trước commit, ở trạm B từ commit; lõi mây kín quanh commit", async () => {
+    const rig = await crossRig();
+    const [a, b] = rig.realms;
+    const frames = playFrames(rig, { first: 0, count: FLIGHT_FRAMES + 6 });
+    const commit = firstFrameIn(frames, b.scene);
+    expect(frames[commit].u).toBeGreaterThanOrEqual(COMMIT_PROGRESS);
+    expect(frames[commit - 1].u).toBeLessThan(COMMIT_PROGRESS);
+    frames.forEach((frame, index) => {
+      const before = index < commit;
+      expect(frame.scene).toBe(before ? a.scene : b.scene);
+      const station = before ? stationOf("tien-canh") : stationOf("thu-cac", OFFSET_B);
+      expect(gapBetween(frame.camera, station.position), `khung ${index}`).toBeLessThanOrEqual(NEAR_STATION);
+    });
+    expect(coreOpacityIn(frames[commit - 1].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(coreOpacityIn(frames[commit].scene)).toBeGreaterThanOrEqual(SEALED);
+  });
+
+  it("khối mây thoát cảnh cũ ngay khi cõi cũ dispose và thoát cảnh mới khi hết chuyến", async () => {
+    const rig = await crossRig();
+    const [a, b] = rig.realms;
+    const seenByDispose: Array<Object3D | undefined> = [];
+    const originalDispose = a.dispose;
+    a.dispose = () => {
+      seenByDispose.push(bankIn(a.scene));
+      originalDispose();
+    };
+    playFrames(rig, { first: 0, count: 2 });
+    expect(bankIn(a.scene)?.visible).toBe(true);
+    expect(bankIn(b.scene)).toBeDefined();
+    playFrames(rig, { first: 2, count: FLIGHT_FRAMES + SETTLE_FRAMES });
+    expect(seenByDispose).toEqual([undefined]);
+    expect(bankIn(b.scene)).toBeUndefined();
+    expect(rig.world.isBusy()).toBe(false);
+  });
+});
+
+describe("biên dịch trước theo render target của hậu kỳ", () => {
+  const previousTarget = { name: "target-cũ" };
+
+  it("(n) postFx bật: mọi lời gọi compileAsync thấy target của chain, target cũ được trả lại, đủ đối tượng, tham số 3 là cảnh mới", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    rig.state.renderTarget = previousTarget;
+    rig.compiles.length = 0;
+    await rig.world.setRealm(choice("thu-cac"));
+    const incoming = rig.realms[1].scene;
+    const current = rig.realms[0].scene;
+    const compiled = rig.compiles.map((call) => call.object);
+    expect(compiled).toEqual(expect.arrayContaining([incoming, current.getObjectByName("dragon"), current.getObjectByName("phoenix"), rig.exitBank.object, rig.entryBank.object]));
+    rig.compiles.forEach((call) => {
+      expect(call.boundTarget).toBe(rig.chains[0].target);
+      expect(call.targetScene).toBe(incoming);
+    });
+    expect(rig.state.renderTarget).toBe(previousTarget);
+  });
+
+  it("(n) postFx tắt: target bind là null, target cũ được trả lại", async () => {
+    const rig = await readyRig();
+    rig.state.renderTarget = previousTarget;
+    rig.compiles.length = 0;
+    await rig.world.setRealm(choice("thu-cac"));
+    expect(rig.compiles.length).toBeGreaterThan(0);
+    rig.compiles.forEach((call) => expect(call.boundTarget).toBeNull());
+    expect(rig.state.renderTarget).toBe(previousTarget);
+  });
+
+  it("(n) một lời gọi reject (khối mây) thì failed, onError 1 lần, cõi mới dispose 1 lần, vẫn vẽ cõi cũ, target được trả lại", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    const failure = new Error("mây không biên dịch được");
+    rig.spy.compileAsync.mockImplementation((object: Object3D, _camera: Camera, targetScene?: Scene) => {
+      rig.compiles.push({ object, targetScene, boundTarget: rig.state.renderTarget });
+      return object.name === "cloud-bank" ? Promise.reject(failure) : Promise.resolve();
+    });
+    rig.state.renderTarget = previousTarget;
+    await expect(rig.world.setRealm(choice("thu-cac"))).resolves.toBe("failed");
+    expect(rig.onError).toHaveBeenCalledTimes(1);
+    expect(rig.onError).toHaveBeenCalledWith(failure);
+    expect(rig.realms[1].disposeCount()).toBe(1);
+    expect(rig.state.renderTarget).toBe(previousTarget);
+    rig.world.renderAt(3);
+    expect(rig.drawn.at(-1)!.scene).toBe(rig.realms[0].scene);
+  });
+});
+
+describe("look nội suy trong lõi mây", () => {
+  type LookSample = { u: number; exposure: number; bloom: number; contrast: number; haze: number; veil: number[] };
+
+  function sampleLook(rig: Rig, frame: Frame): LookSample {
+    const applied = rig.chains[0].chain.setLook.mock.lastCall![0] as RealmLook;
+    return { u: frame.u, exposure: frame.exposure, bloom: applied.bloomStrength, contrast: applied.grade.contrast, haze: applied.haze, veil: veilIn(frame.scene) };
+  }
+
+  const stepBound = (from: number, to: number): number => MAX_LOOK_STEP_RATIO * Math.abs(to - from) + LOOK_TOLERANCE;
+  const isCloseTo = (actual: number, expected: number): boolean => Math.abs(actual - expected) <= LOOK_TOLERANCE;
+
+  it("(o) bằng look A trước LOOK_BLEND.start, bằng look B sau LOOK_BLEND.end, mỗi khung lệch ≤ 0,14·|B − A|", async () => {
+    const rig = await crossRig({ quality: FILM_QUALITY });
+    const samples: LookSample[] = [];
+    for (let index = 0; index < FLIGHT_FRAMES; index += 1) {
+      const [frame] = playFrames(rig, { first: index, count: 1 });
+      samples.push(sampleLook(rig, frame));
+    }
+    samples.filter((sample) => sample.u < LOOK_BLEND.start).forEach((sample) => {
+      expect(isCloseTo(sample.exposure, LOOK_A.exposure) && isCloseTo(sample.bloom, LOOK_A.bloomStrength)).toBe(true);
+      sample.veil.forEach((value, axis) => expect(isCloseTo(value, LOOK_A.veil[axis])).toBe(true));
+    });
+    samples.filter((sample) => sample.u > LOOK_BLEND.end).forEach((sample) => {
+      expect(isCloseTo(sample.exposure, LOOK_B.exposure) && isCloseTo(sample.bloom, LOOK_B.bloomStrength) && isCloseTo(sample.contrast, LOOK_B.grade.contrast)).toBe(true);
+      sample.veil.forEach((value, axis) => expect(isCloseTo(value, LOOK_B.veil[axis])).toBe(true));
+    });
+    samples.slice(1).forEach((sample, index) => {
+      const previous = samples[index];
+      expect(Math.abs(sample.exposure - previous.exposure)).toBeLessThanOrEqual(stepBound(LOOK_A.exposure, LOOK_B.exposure));
+      expect(Math.abs(sample.bloom - previous.bloom)).toBeLessThanOrEqual(stepBound(LOOK_A.bloomStrength, LOOK_B.bloomStrength));
+      expect(Math.abs(sample.contrast - previous.contrast)).toBeLessThanOrEqual(stepBound(LOOK_A.grade.contrast, LOOK_B.grade.contrast));
+      expect(Math.abs(sample.haze - previous.haze)).toBeLessThanOrEqual(stepBound(LOOK_A.haze, LOOK_B.haze));
+      sample.veil.forEach((value, axis) => expect(Math.abs(value - previous.veil[axis])).toBeLessThanOrEqual(stepBound(LOOK_A.veil[axis], LOOK_B.veil[axis])));
+    });
+    expect(samples.some((sample) => !isCloseTo(sample.exposure, LOOK_A.exposure) && !isCloseTo(sample.exposure, LOOK_B.exposure))).toBe(true);
+  });
+
+  it("(o) chain dựng lại giữa chuyến nhận look đang nội suy", async () => {
+    const rig = await crossRig({ quality: FILM_QUALITY });
+    const frames = playFrames(rig, { first: 0, count: 40 });
+    rig.setPixelRatio(1);
+    rig.world.resize({ width: 800, height: 400 });
+    const rebuilt = rig.chains[1].chain.setLook.mock.lastCall![0] as RealmLook;
+    const weight = lookBlend(frames.at(-1)!.u);
+    expect(weight).toBeGreaterThan(0);
+    expect(weight).toBeLessThan(1);
+    expect(rebuilt.bloomStrength).toBeCloseTo(LOOK_A.bloomStrength + (LOOK_B.bloomStrength - LOOK_A.bloomStrength) * weight, 9);
+  });
+
+  it("(o2) mọi cặp look của các cõi trong sổ: chuyến giả 60 Hz lệch exposure và màu veil mỗi khung ≤ 0,06", () => {
+    const registered = (["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham"] as const).filter(hasRealm);
+    const looks = registered.map((id) => {
+      const realm = createRealm(id, 0);
+      const look = structuredClone(realm.look);
+      realm.dispose();
+      return look;
+    });
+    const maxStep = 0.06;
+    for (const from of looks) {
+      for (const to of looks) {
+        const scratch = structuredClone(from);
+        let previous = structuredClone(from);
+        for (let frame = 1; frame <= FLIGHT_FRAMES; frame += 1) {
+          mixLook(from, to, lookBlend(frame / FLIGHT_FRAMES), scratch);
+          expect(Math.abs(scratch.exposure - previous.exposure)).toBeLessThanOrEqual(maxStep);
+          scratch.veil.forEach((value, axis) => expect(Math.abs(value - previous.veil[axis])).toBeLessThanOrEqual(maxStep));
+          previous = structuredClone(scratch);
+        }
+      }
+    }
+  });
+});
+
+describe("nhân vật theo chặng", () => {
+  const pathA = pathFor(0);
+  const pathB = pathFor(1);
+
+  it("(p) trước commit giữ đường cõi A, từ commit trên đường cõi B, liên tục trong từng chặng, actor sang cảnh B tại commit", async () => {
+    const rig = await crossRig();
+    const [a, b] = rig.realms;
+    const dragon = made.dragons[0];
+    const trace: Array<{ committed: boolean; head: number[] }> = [];
+    for (let index = 0; index < FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
+      const [frame] = playFrames(rig, { first: index, count: 1 });
+      const committed = frame.scene === b.scene;
+      if (!committed) expect(b.actorPathsFor).not.toHaveBeenCalled();
+      expect(gapBetween(dragon.headPosition(), flightPoint(committed ? pathB : pathA, frame.t))).toBeLessThan(POSITION_TOLERANCE);
+      expect(dragon.object.parent).toBe(committed ? b.scene : a.scene);
+      trace.push({ committed, head: dragon.headPosition() });
+    }
+    expect(b.actorPathsFor).toHaveBeenCalledTimes(1);
+    expect(b.actorPathsFor).toHaveBeenCalledWith("thu-cac", "film");
+    trace.slice(1).forEach((current, index) => {
+      if (current.committed === trace[index].committed) expect(gapBetween(current.head, trace[index].head)).toBeLessThan((2 * pathA.speed) / 60);
+    });
+  });
+
+  it("(p) cõi B không có phượng: ẩn từ commit mà vẫn update; sang cõi C có phượng thì hiện lại", async () => {
+    const rig = await crossRig();
+    const phoenix = made.phoenixes[0];
+    const update = vi.spyOn(phoenix, "update");
+    const visible: boolean[] = [];
+    for (let index = 0; index < FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
+      playFrames(rig, { first: index, count: 1 });
+      visible.push(phoenix.object.visible);
+    }
+    const commit = visible.indexOf(false);
+    expect(commit).toBeGreaterThan(0);
+    expect(visible.slice(0, commit).every(Boolean)).toBe(true);
+    expect(visible.slice(commit).every((value) => !value)).toBe(true);
+    expect(update).toHaveBeenCalledTimes(visible.length);
+    await rig.world.setRealm(choice("bien-may"));
+    const second = FLIGHT_FRAMES + SETTLE_FRAMES + 2;
+    const restored: boolean[] = [];
+    for (let index = second; index < second + FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
+      playFrames(rig, { first: index, count: 1, origin: START + second * FRAME_STEP });
+      restored.push(phoenix.object.visible);
+    }
+    expect(restored[0]).toBe(false);
+    expect(restored.at(-1)).toBe(true);
+  });
+});
+
+describe("cùng cõi, khác trạm: một khối mây ở đỉnh đường bay", () => {
+  it("(q) không đổi cảnh, đúng một khối mây ở đỉnh cameraFlight(from, to, 0,5), gỡ khi hết chuyến", async () => {
+    const rig = await readyRig({ resolveRealm: (id) => (id === "day-bien" ? "tien-canh" : id) });
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice("day-bien"));
+    rig.world.renderAt(START);
+    const scene = rig.realms[0].scene;
+    const banks: Object3D[] = [];
+    scene.traverse((child) => child.name === "cloud-bank" && banks.push(child));
+    expect(banks).toHaveLength(1);
+    expect(banks[0].visible).toBe(true);
+    const from = cameraDrift(stationOf("tien-canh"), START, false);
+    const to = cameraDrift(stationOf("day-bien"), START + TRANSITION_SEC, false);
+    expect(gapBetween(banks[0].position.toArray(), cameraFlight(from, to, 0.5).position)).toBeLessThan(POSITION_TOLERANCE);
+    rig.world.renderAt(START + TRANSITION_SEC);
+    expect(bankIn(scene)).toBeUndefined();
+    expect(rig.realms).toHaveLength(1);
+  });
+});
+
+describe("vòng cõi và dispose", () => {
+  it("(r) A→B→C→D→E→F→A: mỗi cõi cũ dispose đúng 1 lần; world.dispose giải phóng cõi cuối, actor, chain, hai khối mây, tài sản dùng chung mỗi thứ 1 lần", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    const cycle: RealmId[] = ["day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham", "tien-canh"];
+    let t = 1;
+    for (const id of cycle) {
+      await rig.world.setRealm(choice(id));
+      rig.world.renderAt(t);
+      rig.world.renderAt(t + TRANSITION_SEC + 0.01);
+      expect(rig.world.isBusy()).toBe(false);
+      t += 3;
+    }
+    expect(rig.realms).toHaveLength(7);
+    rig.realms.slice(0, 6).forEach((realm) => expect(realm.disposeCount()).toBe(1));
+    expect(rig.realms[6].disposeCount()).toBe(0);
+    const actorDispose = vi.spyOn(made.dragons[0], "dispose");
+    const bankDisposes = [rig.exitBank, rig.entryBank].map((bank) => vi.spyOn(bank, "dispose"));
+    rig.world.dispose();
+    rig.realms.forEach((realm) => expect(realm.disposeCount()).toBe(1));
+    expect(actorDispose).toHaveBeenCalledTimes(1);
+    expect(rig.chains[0].chain.dispose).toHaveBeenCalledTimes(1);
+    bankDisposes.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1));
+    expect(releaseSharedAssets).toHaveBeenCalledTimes(1);
+  });
+
+  it("setQuality áp mật độ hạt vào cả hai khối mây", async () => {
+    const rig = await readyRig();
+    rig.world.setQuality({ ...DIRECT, particleDensity: 0.5 });
+    [rig.exitBank, rig.entryBank].forEach((bank) => expect((bank.object.getObjectByName("cloud-puffs") as unknown as { count: number }).count).toBe(70));
+  });
+});
+
+describe("gọi dồn khi đang chuyển cảnh khác cõi", () => {
+  const LOOK_STEP_SLACK = 0.05;
+  const BEFORE_COMMIT_FRAMES = 22;
+  const ENTERED_BLEND_FRAMES = 33;
+  const JUST_AFTER_COMMIT_FRAMES = 38;
+
+  it("(s) A→B, tại u ≈ 0,3 gọi C: B dispose 1 lần và không bao giờ được vẽ, mốc không reset, commit sang C ở u ≥ 0,5 tính từ mốc cũ, lõi kín", async () => {
+    const rig = await crossRig();
+    const [a, b] = rig.realms;
+    playFrames(rig, { first: 0, count: BEFORE_COMMIT_FRAMES });
+    await rig.world.setRealm(choice("bien-may"));
+    const c = rig.realms[2];
+    const frames = playFrames(rig, { first: BEFORE_COMMIT_FRAMES, count: FLIGHT_FRAMES + SETTLE_FRAMES - BEFORE_COMMIT_FRAMES });
+    expect(rig.drawn.some((drawn) => drawn.scene === b.scene)).toBe(false);
+    expect(b.disposeCount()).toBe(1);
+    const commit = firstFrameIn(frames, c.scene);
+    expect(frames[commit].u).toBeGreaterThanOrEqual(COMMIT_PROGRESS);
+    expect(frames[commit - 1].u).toBeLessThan(COMMIT_PROGRESS);
+    expect(coreOpacityIn(frames[commit].scene)).toBeGreaterThanOrEqual(SEALED);
+    frames.slice(commit).forEach((frame) => expect(gapBetween(frame.camera, stationOf("bien-may", OFFSET_C).position)).toBeLessThanOrEqual(NEAR_STATION));
+    expect([a.disposeCount(), c.disposeCount()]).toEqual([1, 0]);
+    expect(rig.world.isBusy()).toBe(false);
+  });
+
+  it("(s) gọi dồn khi u ∈ [0,42; 0,5): look không nhảy rồi nội suy từ look đang áp tới look của C", async () => {
+    const rig = await crossRig({ quality: FILM_QUALITY });
+    const before = playFrames(rig, { first: 0, count: ENTERED_BLEND_FRAMES });
+    const applied = before.at(-1)!.exposure;
+    expect(before.at(-1)!.u).toBeGreaterThanOrEqual(LOOK_BLEND.start);
+    expect(before.at(-1)!.u).toBeLessThan(COMMIT_PROGRESS);
+    expect(applied).toBeLessThan(LOOK_A.exposure);
+    expect(applied).toBeGreaterThan(LOOK_B.exposure);
+    await rig.world.setRealm(choice("bien-may"));
+    const after = playFrames(rig, { first: ENTERED_BLEND_FRAMES, count: FLIGHT_FRAMES + SETTLE_FRAMES - ENTERED_BLEND_FRAMES });
+    const exposures = [applied, ...after.map((frame) => frame.exposure)];
+    const span = Math.max(Math.abs(LOOK_C.exposure - applied), Math.abs(LOOK_B.exposure - LOOK_A.exposure));
+    exposures.slice(1).forEach((value, index) => expect(Math.abs(value - exposures[index])).toBeLessThanOrEqual(2 * MAX_LOOK_STEP_RATIO * span + LOOK_STEP_SLACK));
+    expect(Math.abs(exposures.at(-1)! - LOOK_C.exposure)).toBeLessThanOrEqual(LOOK_TOLERANCE);
+  });
+
+  it("(s) đích mới là trạm khác của chính cõi B: cùng instance, không dispose B, commit sang B ở trạm mới", async () => {
+    const rig = await crossRig({ resolveRealm: (id) => (id === "bien-may" ? "thu-cac" : id) });
+    const [a, b] = rig.realms;
+    playFrames(rig, { first: 0, count: BEFORE_COMMIT_FRAMES });
+    await rig.world.setRealm(choice("bien-may"));
+    const frames = playFrames(rig, { first: BEFORE_COMMIT_FRAMES, count: FLIGHT_FRAMES + SETTLE_FRAMES - BEFORE_COMMIT_FRAMES });
+    expect(rig.realms).toHaveLength(2);
+    expect(b.disposeCount()).toBe(0);
+    expect(a.disposeCount()).toBe(1);
+    expect(frames.at(-1)!.scene).toBe(b.scene);
+    expect(coreOpacityIn(frames[firstFrameIn(frames, b.scene)].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(b.actorPathsFor).toHaveBeenLastCalledWith("bien-may", "film");
+    expect(gapBetween(frames.at(-1)!.camera, stationOf("bien-may", OFFSET_B).position)).toBeLessThanOrEqual(NEAR_STATION);
+  });
+
+  it("(s) dispose world giữa chuyến sau khi đổi sang trạm khác của B: A và B mỗi cõi dispose đúng 1 lần", async () => {
+    const rig = await crossRig({ resolveRealm: (id) => (id === "bien-may" ? "thu-cac" : id) });
+    const [a, b] = rig.realms;
+    playFrames(rig, { first: 0, count: BEFORE_COMMIT_FRAMES });
+    await rig.world.setRealm(choice("bien-may"));
+    playFrames(rig, { first: BEFORE_COMMIT_FRAMES, count: 2 });
+    rig.world.dispose();
+    expect([a.disposeCount(), b.disposeCount()]).toEqual([1, 1]);
+  });
+
+  it("(s2) A→B đã commit, gọi C (cõi khác): chuyến mới từ tư thế hiện tại, không khung nào vẽ cảnh rỗng, lõi kín ở commit mới, look không nhảy", async () => {
+    const rig = await crossRig({ quality: FILM_QUALITY });
+    const first = playFrames(rig, { first: 0, count: JUST_AFTER_COMMIT_FRAMES });
+    const [a, b] = rig.realms;
+    expect(first.at(-1)!.scene).toBe(b.scene);
+    expect(first.at(-1)!.u).toBeGreaterThan(COMMIT_PROGRESS);
+    expect(first.at(-1)!.u).toBeLessThan(LOOK_BLEND.end);
+    await rig.world.setRealm(choice("bien-may"));
+    const origin = START + JUST_AFTER_COMMIT_FRAMES * FRAME_STEP;
+    const second = playFrames(rig, { first: JUST_AFTER_COMMIT_FRAMES, count: FLIGHT_FRAMES + SETTLE_FRAMES, origin });
+    const c = rig.realms[2];
+    const all = [...first, ...second];
+    expect(all.every((frame) => [a.scene, b.scene, c.scene].includes(frame.scene))).toBe(true);
+    expect(second[0].scene).toBe(b.scene);
+    const commit = firstFrameIn(second, c.scene);
+    expect(second[commit].u).toBeGreaterThanOrEqual(COMMIT_PROGRESS);
+    expect(second[commit - 1].u).toBeLessThan(COMMIT_PROGRESS);
+    expect(coreOpacityIn(second[commit].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(b.disposeCount()).toBe(1);
+    const exposures = all.map((frame) => frame.exposure);
+    const span = Math.max(...exposures) - Math.min(...exposures);
+    exposures.slice(1).forEach((value, index) => expect(Math.abs(value - exposures[index])).toBeLessThanOrEqual(2 * MAX_LOOK_STEP_RATIO * span + LOOK_STEP_SLACK));
+    expect(gapBetween(second.at(-1)!.camera, stationOf("bien-may", OFFSET_C).position)).toBeLessThanOrEqual(NEAR_STATION);
   });
 });
