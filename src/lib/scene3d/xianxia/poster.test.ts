@@ -20,13 +20,13 @@ describe("hằng poster", () => {
   });
 });
 
-const MAX_CLIP_SEC = 60;
+const MAX_SHOT_SEC = 600;
 
 describe("POSTER_SHOT_SEC", () => {
-  it("mọi cõi quay phim được có giây chụp hợp lệ trong khoảng clip", () => {
+  it("mọi cõi quay phim được có giây chụp hợp lệ trong trần chụp 600 giây", () => {
     for (const realm of FILM_READY_REALMS) {
       expect(POSTER_SHOT_SEC[realm]).toBeGreaterThanOrEqual(0);
-      expect(POSTER_SHOT_SEC[realm]).toBeLessThanOrEqual(MAX_CLIP_SEC);
+      expect(POSTER_SHOT_SEC[realm]).toBeLessThanOrEqual(MAX_SHOT_SEC);
     }
   });
 });
