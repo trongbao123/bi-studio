@@ -76,6 +76,15 @@ describe("lanternPosition", () => {
 });
 
 describe("createTienCanhAtmosphere", () => {
+  it("vừa dựng đã đặt sẵn đèn lồng theo t=0, không chồng ở gốc toạ độ", () => {
+    const atmosphere = createTienCanhAtmosphere({ seed: SEED });
+    const lanterns = atmosphere.group.getObjectByName("sky-lanterns") as InstancedMesh;
+    const built = instancePosition(lanterns, 11).toArray();
+    atmosphere.update(0);
+    expect(built).toEqual(instancePosition(lanterns, 11).toArray());
+    expect(built).not.toEqual([0, 0, 0]);
+  });
+
   it("hoa đào luôn nằm trong hộp", () => {
     const atmosphere = createTienCanhAtmosphere({ seed: SEED });
     const petals = atmosphere.group.getObjectByName("petals") as InstancedMesh;

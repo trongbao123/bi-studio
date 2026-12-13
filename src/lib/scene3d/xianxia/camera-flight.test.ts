@@ -71,6 +71,13 @@ describe("cameraFlight", () => {
   });
 });
 
+describe("NaN", () => {
+  it("tiến độ NaN coi như 0", () => {
+    expect(cameraFlight(FROM, TO, Number.NaN)).toEqual(FROM);
+    expect(cloudOpacity(Number.NaN)).toBe(0);
+  });
+});
+
 describe("cloudOpacity", () => {
   it("0 ở đầu, 1 ở giữa, về ~0 ở cuối", () => {
     expect(cloudOpacity(0)).toBe(0);
