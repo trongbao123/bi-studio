@@ -1,4 +1,7 @@
 // Lệnh CLI cho phim tu tiên: mọi arg bắt đầu bằng `xianxia` (render.ts) đi qua đây: `xianxiashot:`, `xianxiaclip:`, `xianxiaposter`.
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { dragonCreditLine } from "@/lib/scene3d/xianxia/credits";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { parseXianxiaClipArg, parseXianxiaShotArg, runXianxiaClip, runXianxiaPoster, runXianxiaShot } from "./xianxia-clip";
@@ -28,12 +31,23 @@ function runShotCommand(arg: string): Promise<unknown> {
   }
 }
 
+/** In dòng ghi công CC-BY của rồng và ghi cạnh mp4 (`<out>.credits.txt`) để dán vào mô tả video. */
+async function publishClipCredits(out: string): Promise<void> {
+  const line = dragonCreditLine();
+  const file = `${out}.credits.txt`;
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, `${line}\n`);
+  console.log(`Ghi công (đặt vào mô tả video, đã ghi ${file}):`);
+  console.log(line);
+}
+
 function runClipCommand(arg: string): Promise<unknown> {
   try {
     const config = parseXianxiaClipArg(arg);
     const out = process.env.XIANXIA_CLIP_OUT ?? `${DEFAULT_SHOT_DIR}/xianxia-${config.realm}-${config.seconds}s.mp4`;
-    return runXianxiaClip(config, { out, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then((result) => {
+    return runXianxiaClip(config, { out, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then(async (result) => {
       console.log(`Đã xuất ${out} (${result.frames} khung)`);
+      await publishClipCredits(out);
       return result;
     });
   } catch (error) {

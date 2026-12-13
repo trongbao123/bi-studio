@@ -286,8 +286,13 @@ class XianxiaWorldImpl implements XianxiaWorld {
 
   private installFirst(request: Request): void {
     const actors = createWorldActors({ paths: this.actorPathsOf(request), dragonModel: this.opts.dragonModel, quality: this.appliedQuality });
-    actors.mountOn(request.realm.scene);
-    this.mountOverlays(request.realm.scene);
+    try {
+      actors.mountOn(request.realm.scene);
+      this.mountOverlays(request.realm.scene);
+    } catch (error) {
+      actors.dispose();
+      throw error;
+    }
     this.actors = actors;
     this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);

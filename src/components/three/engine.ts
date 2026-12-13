@@ -41,10 +41,12 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
     timeoutMs: dragonLoadTimeoutMs(plan.profile.tier),
     log: (message) => console.error(message),
   });
+  let renderer: WebGLRenderer | undefined;
   try {
-    const renderer = new WebGLRenderer({ canvas: options.canvas, ...plan.renderer });
+    renderer = new WebGLRenderer({ canvas: options.canvas, ...plan.renderer });
     return new BackdropEngine(renderer, policy, dragonModel, options);
   } catch {
+    if (renderer) releaseRenderer(renderer);
     options.onPoster();
     return NO_OP_ENGINE;
   }

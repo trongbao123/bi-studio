@@ -8,7 +8,7 @@ import { backdropView } from "./backdrop-state";
 import { parseBackdropDebug } from "./debug-flags";
 import { createDeviceTierMemo } from "./device-tier";
 import { launchEngine, type LaunchHandle } from "./engine-launch";
-import { pickProfile, readDeviceSignals, type Tier } from "./tier";
+import { pickProfile, profileForTier, readDeviceSignals, type Tier } from "./tier";
 
 /** Nền dự phòng tối khi ảnh poster chưa tải xong; poster cõi nằm dưới canvas 3D. */
 const FALLBACK_COLOR = "#05060a";
@@ -78,7 +78,7 @@ function Backdrop() {
     if (!view.canvas || !canvas) return;
     const launched = launchEngine({
       canvas,
-      profile: pickProfile(readDeviceSignals(AMBIENT_OFF)),
+      profile: profileForTier(tier),
       debug: parseBackdropDebug(window.location.search),
       importEngine: () => import("./engine"),
       currentRealm: () => realmForPath(pathRef.current),
@@ -93,7 +93,7 @@ function Backdrop() {
       launched.stop();
       engineRef.current = null;
     };
-  }, [view.canvas]);
+  }, [view.canvas, tier]);
 
   useEffect(() => {
     pathRef.current = pathname;

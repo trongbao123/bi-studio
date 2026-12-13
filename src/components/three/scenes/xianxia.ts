@@ -1,6 +1,7 @@
 import type { Object3D, WebGLRenderer } from "three";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmChoice } from "@/lib/scene3d/xianxia/realm";
+import type { ActorLayout } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createXianxiaWorld, type XianxiaWorld } from "@/lib/scene3d/xianxia/world";
 import { createFrameClock, type FrameClock } from "../frame-clock";
 import type { SceneSize } from "./shared";
@@ -29,6 +30,8 @@ export type XianxiaBackdropOptions = {
   dragonModel?: Object3D;
   worldFactory?: typeof createXianxiaWorld;
 };
+
+const actorLayoutFor = (size: SceneSize): ActorLayout => (size.height > size.width ? "web-portrait" : "web");
 
 const REALM_FAILED_MESSAGE = "[ui3d] dựng cõi lỗi";
 
@@ -60,7 +63,7 @@ export function createXianxiaBackdrop(opts: XianxiaBackdropOptions): XianxiaBack
         size,
         quality: opts.quality,
         dragonModel: opts.dragonModel,
-        actorLayout: "web",
+        actorLayout: actorLayoutFor(size),
         onError: (error) => log(`[ui3d] ${describeError(error)}`),
       });
     },

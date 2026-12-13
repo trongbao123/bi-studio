@@ -1,5 +1,5 @@
 // Chụp khung / xuất clip / poster phim tu tiên bằng Chrome headless: gói trình duyệt `src/lib/scene3d/xianxia/entry.ts` vẽ khung, Node ghi JPEG hoặc đẩy vào ffmpeg.
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -217,6 +217,7 @@ export async function runXianxiaClip(config: ClipConfig, opts: ClipOptions): Pro
     return { frames, renderer, totalMs };
   } catch (error) {
     encoder.abort();
+    await rm(opts.out, { force: true });
     throw error;
   } finally {
     await browser.close().catch(() => {});
@@ -230,13 +231,22 @@ export function posterWebpArgs(input: string, output: string, quality: number): 
 
 export type PosterOptions = { outDir: string; gpu: boolean; log: (text: string) => void };
 
-/** Thử lần lượt `POSTER_QUALITY_STEPS` tới khi file ≤ `POSTER_MAX_BYTES`; không mức nào đạt thì ném lỗi. */
-async function encodePoster(input: string, output: string, log: (text: string) => void): Promise<void> {
+export type EncodePosterOptions = { input: string; output: string; workDir: string; log: (text: string) => void };
+
+/**
+ * Thử lần lượt `POSTER_QUALITY_STEPS` trong `workDir` tới khi file ≤ `POSTER_MAX_BYTES` rồi mới chép sang `output`;
+ * không mức nào đạt thì ném lỗi và poster cũ ở `output` giữ nguyên.
+ */
+export async function encodePoster({ input, output, workDir, log }: EncodePosterOptions): Promise<void> {
+  const candidate = path.join(workDir, path.basename(output));
   for (const quality of POSTER_QUALITY_STEPS) {
-    await runFfmpeg(posterWebpArgs(input, output, quality));
-    const { size } = await stat(output);
+    await runFfmpeg(posterWebpArgs(input, candidate, quality));
+    const { size } = await stat(candidate);
     log(`Poster ${path.basename(output)} chất lượng ${quality}: ${size} byte`);
-    if (size <= POSTER_MAX_BYTES) return;
+    if (size <= POSTER_MAX_BYTES) {
+      await copyFile(candidate, output);
+      return;
+    }
   }
   throw new Error(`Poster ${output} vẫn quá ${POSTER_MAX_BYTES} byte ở chất lượng thấp nhất ${POSTER_QUALITY_STEPS[POSTER_QUALITY_STEPS.length - 1]}`);
 }
@@ -250,7 +260,7 @@ export async function runXianxiaPoster(opts: PosterOptions): Promise<string[]> {
     for (const realm of IMPLEMENTED_REALMS) {
       const shot = await runXianxiaShot({ scene: realm, atSec: POSTER_SHOT_SEC, width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, supersample: CLIP_SUPERSAMPLE }, { outDir: workDir, gpu: opts.gpu, log: opts.log });
       const output = path.join(opts.outDir, `${realm}.webp`);
-      await encodePoster(shot.file, output, opts.log);
+      await encodePoster({ input: shot.file, output, workDir, log: opts.log });
       files.push(output);
     }
     return files;

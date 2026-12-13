@@ -6,8 +6,8 @@ import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 /** Một trạm camera trong cõi: vị trí, điểm nhìn và góc mở dọc (độ). */
 export type CameraStation = { position: Vec3; target: Vec3; fov: number };
 
-/** Bố cục đường bay của nhân vật: `film` cho khung phim/poster (điện ảnh), `web` cho nền trang (tránh cột nội dung). */
-export type ActorLayout = "film" | "web";
+/** Bố cục đường bay của nhân vật: `film` cho khung phim/poster (điện ảnh), `web` cho nền trang ngang (tránh cột nội dung), `web-portrait` cho nền trang trên màn dọc (tránh cả tiêu đề trang). */
+export type ActorLayout = "film" | "web" | "web-portrait";
 
 /**
  * Hợp đồng chung của mọi cõi: cảnh đã dựng sẵn, bảng trạm camera, đường bay cho rồng/phượng và vòng đời.

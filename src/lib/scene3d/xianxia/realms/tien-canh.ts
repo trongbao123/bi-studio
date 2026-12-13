@@ -42,6 +42,7 @@ import {
   TIEN_CANH_PHOENIX_PATH,
   TIEN_CANH_STATIONS,
   TIEN_CANH_WEB_ACTOR_PATHS,
+  TIEN_CANH_WEB_PORTRAIT_ACTOR_PATHS,
   type ActorPathPair,
   WATER_LEVEL,
 } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
@@ -152,9 +153,15 @@ function makeMountains(): Mesh[] {
   );
 }
 
+function baseActorPaths(requested: RealmId, layout: ActorLayout): ActorPathPair {
+  if (layout === "web") return TIEN_CANH_WEB_ACTOR_PATHS[requested];
+  if (layout === "web-portrait") return TIEN_CANH_WEB_PORTRAIT_ACTOR_PATHS[requested];
+  return { dragon: TIEN_CANH_DRAGON_PATH, phoenix: TIEN_CANH_PHOENIX_PATH };
+}
+
 /** Đường bay theo trạm và bố cục; seed của cõi cộng vào seed đường để pha dọc khác nhau giữa các cõi. */
 function actorPathsOf(requested: RealmId, layout: ActorLayout, seed: number): ActorPathPair {
-  const base = layout === "web" ? TIEN_CANH_WEB_ACTOR_PATHS[requested] : { dragon: TIEN_CANH_DRAGON_PATH, phoenix: TIEN_CANH_PHOENIX_PATH };
+  const base = baseActorPaths(requested, layout);
   return {
     dragon: { ...base.dragon, seed: base.dragon.seed + seed } satisfies FlightPath,
     phoenix: { ...base.phoenix, seed: base.phoenix.seed + seed } satisfies FlightPath,

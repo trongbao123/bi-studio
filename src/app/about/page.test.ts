@@ -11,7 +11,7 @@ describe("trang công khai /about", () => {
     expect(html).toContain(DRAGON_MODEL_CREDIT.title);
     expect(html).toContain(DRAGON_MODEL_CREDIT.author);
     expect(html).toContain(DRAGON_MODEL_CREDIT.license);
-    expect(html.replaceAll("&amp;", "&")).toContain(dragonCreditLine());
+    expect(html.replaceAll("&quot;", "\"").replaceAll("&amp;", "&")).toContain(dragonCreditLine());
   });
 
   it("có liên kết bấm được tới nguồn và giấy phép", () => {

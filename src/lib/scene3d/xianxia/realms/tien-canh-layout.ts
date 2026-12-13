@@ -50,6 +50,31 @@ export const TIEN_CANH_WEB_ACTOR_PATHS: Readonly<Record<RealmId, ActorPathPair>>
   "dung-nham": webPaths([-13, 56, -79], [-47, 40, -15]),
 };
 
+const PORTRAIT_DRAGON_RADIUS_YZ = [1.5, 4] as const;
+const PORTRAIT_PHOENIX_RADIUS_YZ = [1.5, 3] as const;
+
+type PortraitActorFlight = { center: Vec3; radiusX: number };
+
+function portraitPaths(dragon: PortraitActorFlight, phoenix: PortraitActorFlight): ActorPathPair {
+  return {
+    dragon: { center: dragon.center, radius: [dragon.radiusX, ...PORTRAIT_DRAGON_RADIUS_YZ], speed: TIEN_CANH_DRAGON_PATH.speed, seed: TIEN_CANH_DRAGON_PATH.seed },
+    phoenix: { center: phoenix.center, radius: [phoenix.radiusX, ...PORTRAIT_PHOENIX_RADIUS_YZ], speed: TIEN_CANH_PHOENIX_PATH.speed, seed: TIEN_CANH_PHOENIX_PATH.seed },
+  };
+}
+
+/**
+ * Đường bay cho nền trang web trên màn dọc (390×844): rồng và phượng lướt ngang dải phía trên bên phải, trong khoảng từ mép phải
+ * của tiêu đề "Hôm nay" trở sang và trên thẻ đầu tiên, nên không bay sau chữ. Số liệu dò theo camera từng trạm ở khung dọc; test chiếu lên màn hình để giữ.
+ */
+export const TIEN_CANH_WEB_PORTRAIT_ACTOR_PATHS: Readonly<Record<RealmId, ActorPathPair>> = {
+  "tien-canh": portraitPaths({ center: [-3, 79, -106], radiusX: 13 }, { center: [8, 37, -33], radiusX: 5 }),
+  "day-bien": portraitPaths({ center: [-23, 74, -118], radiusX: 14 }, { center: [-5, 28, -35], radiusX: 5 }),
+  "thu-cac": portraitPaths({ center: [-24, 55, -88], radiusX: 8 }, { center: [-24, 51, -86], radiusX: 7 }),
+  "bien-may": portraitPaths({ center: [11, 85, -115], radiusX: 9 }, { center: [1, 64, -77], radiusX: 4 }),
+  "tran-phap": portraitPaths({ center: [7, 68, -26], radiusX: 9 }, { center: [5, 47, -15], radiusX: 6 }),
+  "dung-nham": portraitPaths({ center: [-3, 79, -106], radiusX: 13 }, { center: [8, 37, -33], radiusX: 5 }),
+};
+
 /** Chỗ mọc một cây đào trên đảo chính: (x, z) so với tâm đảo, chiều cao thân và bán kính tán. */
 export type BlossomSpot = { x: number; z: number; height: number; crown: number };
 
