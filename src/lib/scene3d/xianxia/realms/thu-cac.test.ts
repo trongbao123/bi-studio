@@ -2,7 +2,7 @@ import { Box3, Matrix4, PerspectiveCamera, Vector3, type Group, type InstancedMe
 import { describe, expect, it } from "vitest";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createThuCacRealm } from "@/lib/scene3d/xianxia/realms/thu-cac";
-import { CLOUD_SEA_Y, THU_CAC_BRIDGES, THU_CAC_ISLANDS } from "@/lib/scene3d/xianxia/realms/thu-cac-layout";
+import { CLOUD_SEA_Y, THU_CAC_BRIDGES, THU_CAC_CLOUD_SEA, THU_CAC_ISLANDS } from "@/lib/scene3d/xianxia/realms/thu-cac-layout";
 import { describeRealmConformance } from "@/lib/scene3d/xianxia/realms/realm-conformance.test-util";
 import { isShared } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
@@ -143,5 +143,83 @@ describe("biển mây và hạ tầng của cõi", () => {
     for (const name of ["scrolls", "glyphs"]) expect((realm.scene.getObjectByName(name) as InstancedMesh).isInstancedMesh).toBe(true);
     const glyphs = realm.scene.getObjectByName("glyphs") as InstancedMesh;
     expect((glyphs.material as unknown as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value).toBe(3.25);
+  });
+});
+
+describe("đảo chính và thư các: cây không xuyên đế, mái, bậc thềm", () => {
+  const SEEDS = [5, 6, 7, 8, 9];
+  const MAIN_ISLAND = THU_CAC_ISLANDS[0];
+
+  function treeRoots(realm: ReturnType<typeof createThuCacRealm>): Array<{ x: number; z: number; canopy: number }> {
+    const trees = realm.scene.getObjectByName("island-trees") as InstancedMesh;
+    const matrix = new Matrix4();
+    const position = new Vector3();
+    const scale = new Vector3();
+    return Array.from({ length: trees.count }, (_, index) => {
+      trees.getMatrixAt(index, matrix);
+      position.setFromMatrixPosition(matrix);
+      scale.setFromMatrixScale(matrix);
+      return { x: position.x, z: position.z, canopy: scale.x };
+    }).filter(({ x, z }) => Math.hypot(x - MAIN_ISLAND.at[0], z - MAIN_ISLAND.at[2]) <= MAIN_ISLAND.radius);
+  }
+
+  it.each(SEEDS)("seed %i: không gốc cây nào nằm trong dấu chân điện (đế, bậc thềm, mái hiên) và tán không chạm hộp đó", (seed) => {
+    const realm = createThuCacRealm({ seed });
+    const footprint = new Box3().setFromObject(groupNamed(realm, "library-pavilion"));
+    for (const tree of treeRoots(realm)) {
+      const nearestX = Math.min(Math.max(tree.x, footprint.min.x), footprint.max.x);
+      const nearestZ = Math.min(Math.max(tree.z, footprint.min.z), footprint.max.z);
+      expect(Math.hypot(tree.x - nearestX, tree.z - nearestZ)).toBeGreaterThan(tree.canopy);
+    }
+  });
+
+  it("đế thư các không chìa ra ngoài mép đảo: hai góc sau của đế nằm trong bán kính đảo", () => {
+    const plinth = new Box3().setFromObject(groupNamed(createThuCacRealm({ seed: SEED }), "library-pavilion").getObjectByName("plinth") as Mesh);
+    for (const x of [plinth.min.x, plinth.max.x]) expect(Math.hypot(x - MAIN_ISLAND.at[0], plinth.min.z - MAIN_ISLAND.at[2])).toBeLessThanOrEqual(MAIN_ISLAND.radius);
+  });
+});
+
+describe("bụi nước chân thác", () => {
+  const SPRAY_REACH = 12;
+  const TOP_LAYER_Y = CLOUD_SEA_Y + (THU_CAC_CLOUD_SEA.layers - 1) * THU_CAC_CLOUD_SEA.layerGap;
+
+  function fallFeet(realm: ReturnType<typeof createThuCacRealm>): Array<{ x: number; z: number }> {
+    const feet: Array<{ x: number; z: number }> = [];
+    realm.scene.traverse((node) => {
+      if (node.name === "waterfall") feet.push({ x: node.position.x, z: node.position.z });
+    });
+    return feet;
+  }
+
+  it("mọi hạt bụi nước nằm trong 12 đơn vị quanh chân một thác, và mỗi thác có ít nhất một hạt", () => {
+    const realm = createThuCacRealm({ seed: SEED });
+    const feet = fallFeet(realm);
+    const starts: number[] = [];
+    realm.scene.traverse((node) => {
+      if (node.name === "spray") starts.push(...Array.from(((node as InstancedMesh).userData.driftTable as { starts: Float32Array }).starts));
+    });
+    expect(starts.length).toBeGreaterThan(0);
+    const reached = new Set<number>();
+    for (let index = 0; index < starts.length; index += 3) {
+      const near = feet.findIndex((foot) => Math.hypot(starts[index] - foot.x, starts[index + 2] - foot.z) <= SPRAY_REACH);
+      expect(near, `hạt ${index / 3}`).toBeGreaterThanOrEqual(0);
+      reached.add(near);
+    }
+    expect(reached.size).toBe(feet.length);
+  });
+
+  it("quầng sáng bụi chân thác nằm ở mặt lớp mây trên cùng, không chìm dưới mây", () => {
+    const islands = createThuCacRealm({ seed: SEED }).scene.getObjectByName("sky-islands") as Group;
+    const glow = islands.children.find((child) => (child as InstancedMesh).isInstancedMesh && child.userData.total !== undefined) as InstancedMesh;
+    const matrix = new Matrix4();
+    let sprayItems = 0;
+    for (let index = 0; index < glow.count; index += 1) {
+      glow.getMatrixAt(index, matrix);
+      const y = new Vector3().setFromMatrixPosition(matrix).y;
+      if (y >= 0) continue;
+      sprayItems += 1;
+      expect(y).toBeGreaterThanOrEqual(TOP_LAYER_Y);
+    }
+    expect(sprayItems).toBeGreaterThanOrEqual(MIN_WATERFALLS);
   });
 });

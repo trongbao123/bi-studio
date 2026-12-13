@@ -16,7 +16,8 @@ import {
   SCROLL_COUNT,
   scrollPose,
 } from "@/lib/scene3d/xianxia/realms/thu-cac-atmosphere";
-import { GLYPH_FRAGMENT, GLYPH_VERTEX } from "@/lib/scene3d/xianxia/shaders/glyph.glsl";
+import { GLYPH_FRAGMENT, GLYPH_SHADER, GLYPH_VERTEX } from "@/lib/scene3d/xianxia/shaders/glyph.glsl";
+import { glslFloat } from "@/lib/scene3d/xianxia/shaders/underwater.glsl";
 
 const SEED = 9;
 const SAMPLE_INDEXES = [0, 1, 17, 59, 133, 239];
@@ -113,6 +114,36 @@ describe("glyphPosition", () => {
     expect(GLYPH_VERTEX).toContain("fract(aPhase * 61.7)");
     expect(GLYPH_VERTEX).toContain("uCells");
     expect(GLYPH_FRAGMENT).toContain("uAtlas");
+  });
+});
+
+describe("hằng số GLSL ánh chữ lấy từ hằng TS (m3)", () => {
+  it("GLYPH_VERTEX chứa từng hằng của GLYPH_SHADER dạng glslFloat, số vòng bằng độ dài GLYPH_RING_RADII", () => {
+    expect(GLYPH_SHADER.ringCount).toBe(GLYPH_RING_RADII.length);
+    for (const value of [GLYPH_SHADER.ringStride, GLYPH_SHADER.glyphStride, GLYPH_SHADER.sizeStride, GLYPH_SHADER.spinBase, GLYPH_SHADER.spinSpread]) expect(GLYPH_VERTEX).toContain(glslFloat(value));
+  });
+
+  it("glyphPosition dùng spinBase/spinSpread/ringStride của GLYPH_SHADER (đổi hằng đổi vị trí)", () => {
+    const table = createDriftTable(SEED + GLYPH_COUNT, GLYPH_COUNT, GLYPH_BOX, GLYPH_MOTION);
+    const baseline = glyphPosition(table, 17, 40, [0, 0, 0]).slice();
+    const original = { ...GLYPH_SHADER };
+    try {
+      (GLYPH_SHADER as { spinBase: number }).spinBase = original.spinBase + 0.5;
+      expect(glyphPosition(table, 17, 40, [0, 0, 0])).not.toEqual(baseline);
+    } finally {
+      (GLYPH_SHADER as { spinBase: number }).spinBase = original.spinBase;
+    }
+  });
+});
+
+describe("màu ánh chữ vàng ấm (m1)", () => {
+  it("uColor của ánh chữ: đỏ ≥ 0,9, đỏ > lục > lam, lam ≤ nửa đỏ", () => {
+    const glyphs = createThuCacAtmosphere({ seed: SEED, time: { value: 0 } }).group.getObjectByName("glyphs") as InstancedMesh;
+    const color = (glyphs.material as ShaderMaterial).uniforms.uColor.value as { r: number; g: number; b: number };
+    expect(color.r).toBeGreaterThanOrEqual(0.9);
+    expect(color.r).toBeGreaterThan(color.g);
+    expect(color.g).toBeGreaterThan(color.b);
+    expect(color.b).toBeLessThanOrEqual(color.r * 0.5);
   });
 });
 
