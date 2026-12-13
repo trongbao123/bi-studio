@@ -551,3 +551,27 @@ describe("lỗi khi gắn nhân vật vào cõi đầu tiên", () => {
     expect(realmSet.realms[0].disposeCount()).toBe(1);
   });
 });
+
+describe("cõi mặc định theo sổ cõi", () => {
+  function buildDefaultWorld() {
+    const rendererSet = makeRenderer();
+    const chainSet = makeChainFactory();
+    const onError = vi.fn();
+    const world = createXianxiaWorld({ renderer: rendererSet.renderer, size: SIZE, quality: DIRECT, resolveRealm: IDENTITY, postChainFactory: chainSet.factory, onError });
+    return { world, onError };
+  }
+
+  it("không truyền realmFactory: dựng được tien-canh qua sổ cõi", async () => {
+    const rig = buildDefaultWorld();
+    await expect(rig.world.setRealm(choice("tien-canh"))).resolves.toBe("applied");
+    expect(rig.onError).not.toHaveBeenCalled();
+    rig.world.dispose();
+  });
+
+  it("không truyền realmFactory: cõi chưa đăng ký thì failed kèm lỗi nêu mã cõi", async () => {
+    const rig = buildDefaultWorld();
+    await expect(rig.world.setRealm(choice("day-bien"))).resolves.toBe("failed");
+    expect(rig.onError).toHaveBeenCalledWith(expect.objectContaining({ message: "Cõi chưa dựng: day-bien" }));
+    rig.world.dispose();
+  });
+});

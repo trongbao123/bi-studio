@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { FILM_READY_REALMS, IMPLEMENTED_REALMS, type RealmId } from "@/lib/scene3d/xianxia/realm";
+import { createRealm, hasRealm } from "@/lib/scene3d/xianxia/realms/registry";
+
+const ALL_REALM_IDS: readonly RealmId[] = ["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham"];
+
+describe("sổ cõi", () => {
+  it("dựng đúng cõi đã đăng ký", () => {
+    const realm = createRealm("tien-canh", 3);
+    expect(realm.id).toBe("tien-canh");
+    realm.dispose();
+  });
+
+  it("cõi chưa đăng ký thì ném lỗi nêu mã cõi", () => {
+    expect(() => createRealm("day-bien", 0)).toThrow("Cõi chưa dựng: day-bien");
+  });
+
+  it("tập cõi có factory đúng bằng FILM_READY_REALMS", () => {
+    const registered = ALL_REALM_IDS.filter((id) => hasRealm(id));
+    expect(new Set(registered)).toEqual(new Set(FILM_READY_REALMS));
+  });
+
+  it("cõi bật trên web là tập con của cõi quay phim được", () => {
+    for (const id of IMPLEMENTED_REALMS) expect(FILM_READY_REALMS.has(id)).toBe(true);
+  });
+});

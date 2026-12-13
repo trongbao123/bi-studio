@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FILM_READY_REALMS } from "@/lib/scene3d/xianxia/realm";
 import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
 import { bundleBrowserEntry } from "./three-browser";
 
@@ -85,6 +86,10 @@ describe("parse lệnh xianxiaclip", () => {
 
   it.each(["xianxiaclip:tien-canh:0", "xianxiaclip:tien-canh:61", "xianxiaclip:tien-canh:2.5", "xianxiaclip:tien-canh:0x10", "xianxiaclip:tien-canh:1e2", "xianxiaclip:day-bien:5", "xianxiaclip:la:5", "xianxiaclip:tien-canh:5:1921x1080", "xianxiaclip:tien-canh"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
     expect(() => parseXianxiaClipArg(arg)).toThrow(CLIP_SYNTAX);
+  });
+
+  it("chỉ nhận cõi trong FILM_READY_REALMS và lỗi liệt kê đúng tập đó", () => {
+    expect(() => parseXianxiaClipArg("xianxiaclip:day-bien:5")).toThrow(`chưa dựng hoặc không có (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
   });
 
   it("số khung = giây x fps", () => {
