@@ -5,10 +5,10 @@ import type { FrameTiming } from "@/lib/scene3d/frame-contract";
 import { frameTimeSec, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { DRAGON_MODEL_URL, loadDragonModel, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
 import { resolveImplementedRealm, type RealmId } from "@/lib/scene3d/xianxia/realm";
-import { createPostChain, postChainPlan, type PostChain } from "@/lib/scene3d/xianxia/post-fx";
+import { createPostChain, postChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
-import { createRealmShot } from "@/lib/scene3d/xianxia/realms/realm-shot";
-import { createActorStage, type ActorStage } from "@/lib/scene3d/xianxia/stage";
+import { createActorStage } from "@/lib/scene3d/xianxia/stage";
+import { createXianxiaWorld } from "@/lib/scene3d/xianxia/world";
 
 export const JPEG_QUALITY = 0.92;
 const DATA_URL_PREFIX = "data:image/jpeg;base64,";
@@ -33,7 +33,7 @@ declare global {
   }
 }
 
-type Session = { stage: ActorStage; chain: PostChain; renderer: WebGLRenderer; frameCanvas: HTMLCanvasElement; copy: CanvasRenderingContext2D; options: XianxiaInitOptions };
+type Session = { drawAt(tSec: number): void; renderer: WebGLRenderer; frameCanvas: HTMLCanvasElement; copy: CanvasRenderingContext2D; options: XianxiaInitOptions };
 let session: Session | undefined;
 const probe = new Uint8Array(4);
 
@@ -56,30 +56,47 @@ async function tryLoadDragonModel(): Promise<LoadedDragon> {
   }
 }
 
-/** Sân khấu rồng trần cho `stage`; còn lại dựng cõi Tiên cảnh (cõi chưa làm dùng tạm Tiên cảnh, có cảnh báo trong log trang). */
-function buildStage(options: XianxiaInitOptions, aspect: number, dragonModel?: Object3D): ActorStage {
-  if (options.scene === "stage") {
-    if (options.station) throw new Error(`Cảnh stage không có trạm camera (nhận "${options.station}")`);
-    return createActorStage({ seed: STAGE_SEED, aspect, dragonModel });
-  }
-  if (resolveImplementedRealm(options.scene) !== options.scene) console.warn(`Cõi ${options.scene} chưa dựng, dùng cõi Tiên cảnh`);
-  return createRealmShot({ realmId: options.station ?? options.scene, seed: STAGE_SEED, aspect, dragonModel });
+function failRealmSwitch(realm: string, outcome: string): never {
+  throw new Error(`Không dựng được cõi "${realm}" qua thế giới tu tiên (${outcome})`);
+}
+
+/** Sân khấu rồng trần cho `stage`: vẽ qua chuỗi hậu kỳ của phim, thời gian tuyệt đối. */
+function buildStageDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): (tSec: number) => void {
+  if (options.station) throw new Error(`Cảnh stage không có trạm camera (nhận "${options.station}")`);
+  const stage = createActorStage({ seed: STAGE_SEED, aspect: options.width / options.height, dragonModel });
+  const chain = createPostChain(renderer, postChainPlan(FILM_QUALITY, options.supersample), { width: options.width, height: options.height });
+  return (tSec) => {
+    stage.update(tSec);
+    chain.render(stage.scene, stage.camera);
+  };
+}
+
+/**
+ * Cõi tu tiên qua `XianxiaWorld` (cõi chưa dựng dùng tạm Tiên cảnh, có cảnh báo trong log trang).
+ *
+ * @remarks Lần dựng cõi đầu tiên không có cõi cũ nên không bay: khung `i` vẽ ở `startSec + i/fps` ngay từ trạm đích.
+ */
+async function buildRealmDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): Promise<(tSec: number) => void> {
+  if (resolveImplementedRealm(options.scene as RealmId) !== options.scene) console.warn(`Cõi ${options.scene} chưa dựng, dùng cõi Tiên cảnh`);
+  const world = createXianxiaWorld({ renderer, size: { width: options.width, height: options.height }, quality: FILM_QUALITY, seed: STAGE_SEED, dragonModel });
+  const switched = await world.setRealm({ realm: options.station ?? (options.scene as RealmId), still: false });
+  if (switched !== "applied") failRealmSwitch(options.station ?? options.scene, switched);
+  return (tSec) => world.renderAt(tSec);
 }
 
 async function initXianxia(options: XianxiaInitOptions) {
   const { width, height, supersample } = options;
   const canvas = document.createElement("canvas");
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(1);
-  renderer.setSize(width * supersample, height * supersample, false);
+  renderer.setPixelRatio(supersample);
+  renderer.setSize(width, height, false);
   renderer.toneMapping = ACESFilmicToneMapping;
   const dragon = await tryLoadDragonModel();
-  const stage = buildStage(options, width / height, dragon.model);
-  const chain = createPostChain(renderer, postChainPlan(FILM_QUALITY, supersample), { width: width * supersample, height: height * supersample });
+  const drawAt = options.scene === "stage" ? buildStageDrawer(options, renderer, dragon.model) : await buildRealmDrawer(options, renderer, dragon.model);
   const frameCanvas = Object.assign(document.createElement("canvas"), { width, height });
   const copy = frameCanvas.getContext("2d")!;
   copy.imageSmoothingQuality = "high";
-  session = { stage, chain, renderer, frameCanvas, copy, options };
+  session = { drawAt, renderer, frameCanvas, copy, options };
   return { totalFrames: Math.round(options.seconds * options.fps), renderer: describeRenderer(renderer), dragon: dragon.source };
 }
 
@@ -93,10 +110,9 @@ const blobToBase64 = (blob: Blob) =>
 
 async function renderFrame(index: number): Promise<FrameTiming> {
   if (!session) throw new Error("Chưa gọi initXianxia");
-  const { stage, chain, renderer, frameCanvas, copy, options } = session;
+  const { drawAt, renderer, frameCanvas, copy, options } = session;
   const t0 = performance.now();
-  stage.update(frameTimeSec(index, options.fps, options.startSec));
-  chain.render(stage.scene, stage.camera);
+  drawAt(frameTimeSec(index, options.fps, options.startSec));
   copy.drawImage(renderer.domElement, 0, 0, options.width, options.height);
   // Đọc 1 điểm ảnh buộc GPU vẽ xong để đo đúng pha vẽ (finish() không chặn trên SwiftShader).
   const gl = renderer.getContext();

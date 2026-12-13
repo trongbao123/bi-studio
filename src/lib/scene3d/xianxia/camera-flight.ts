@@ -10,7 +10,8 @@ const DRIFT_AMPLITUDE = 0.25;
 const DRIFT_PERIOD_SEC = [11, 13, 17] as const;
 const HALF = 0.5;
 
-const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+/** Kẹp vào [0, 1]; NaN coi như 0. */
+const clamp01 = (value: number): number => Math.min(1, Math.max(0, value || 0));
 
 /** Làm mượt vào-ra bậc ba: 0 → 0, 1 → 1, đạo hàm 0 ở hai đầu. */
 function easeInOut(progress: number): number {

@@ -299,13 +299,15 @@ export function createTienCanhAtmosphere(opts: { seed: number }): Atmosphere {
   group.add(stars, createAurora(time), lanterns.body, lanterns.halo, petals.mesh);
   const pose: Pose = { placer: new Object3D(), scratch: [0, 0, 0], haloMatrix: new Matrix4() };
   const petalPlacer = new Object3D();
+  const update = (tSec: number): void => {
+    time.value = tSec;
+    updateLanterns(lanterns, tSec, pose);
+    updatePetals(petals, tSec, petalPlacer);
+  };
+  update(0);
   return {
     group,
-    update(tSec) {
-      time.value = tSec;
-      updateLanterns(lanterns, tSec, pose);
-      updatePetals(petals, tSec, petalPlacer);
-    },
+    update,
     setQuality(q) {
       lanterns.body.count = visibleCount(LANTERN_COUNT, q.particleDensity);
       lanterns.halo.count = lanterns.body.count;

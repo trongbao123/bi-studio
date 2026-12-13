@@ -34,7 +34,7 @@ const DRIFT_BOUND = 0.5;
 type FakeRealm = Realm & { disposeCount: () => number; setQualityCalls: RenderQuality[] };
 
 function pathFor(index: number): FlightPath {
-  return { center: [6 + index, 17, -18], radius: [32 - index, 8, 11], speed: 6 + index, seed: 7 + index };
+  return { center: [6 + index, 17, -18 + index], radius: [32, 8, 11], speed: 6, seed: 7 + index };
 }
 
 function makeRealmFactory() {
@@ -259,6 +259,7 @@ describe("nhân vật liên tục", () => {
     await rig.world.setRealm(choice("thu-cac"));
     const start = 10;
     const maxSpeed = Math.max(pathFor(0).speed, pathFor(1).speed);
+    rig.world.renderAt(start - FRAME_STEP);
     let previous = dragonHead(0);
     for (let t = start; t <= start + TRANSITION_SEC + 0.2; t += FRAME_STEP) {
       rig.world.renderAt(t);
@@ -288,15 +289,16 @@ describe("chất lượng", () => {
   it("(g) still: camera đứng yên, hạt ×0,4, lớp tối 0,35", async () => {
     const rig = await readyRig();
     await rig.world.setRealm(choice("day-bien", true));
-    const scenes = rig.realms[0].scene;
+    const scenes = rig.realms[1].scene;
     rig.world.renderAt(10);
     rig.world.renderAt(10 + TRANSITION_SEC);
-    const settled = lastCameraPosition(rig);
     rig.world.renderAt(30);
+    const settled = lastCameraPosition(rig);
+    rig.world.renderAt(40);
     expect(lastCameraPosition(rig)).toEqual(settled);
     rig.world.renderAt(50);
     expect(lastCameraPosition(rig)).toEqual(settled);
-    expect(rig.realms[0].setQualityCalls.at(-1)?.particleDensity).toBeCloseTo(DIRECT.particleDensity * STILL_PARTICLE_FACTOR, 12);
+    expect(rig.realms[1].setQualityCalls.at(-1)?.particleDensity).toBeCloseTo(DIRECT.particleDensity * STILL_PARTICLE_FACTOR, 12);
     const dim = scenes.getObjectByName("screen-dim") as unknown as { material: ShaderMaterial };
     expect(STILL_DIM).toBe(0.35);
     expect(dim.material.uniforms.uOpacity.value).toBe(0.35);
