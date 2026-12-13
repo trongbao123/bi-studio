@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  FILM_READY_REALMS,
   IMPLEMENTED_REALMS,
   realmForPath,
+  requireFilmReadyRealm,
+  resolveFilmWorldRequest,
   resolveImplementedRealm,
 } from "@/lib/scene3d/xianxia/realm";
 
@@ -43,11 +46,34 @@ describe("realmForPath: route lạ", () => {
 
 describe("resolveImplementedRealm", () => {
   it("cõi chưa làm quay về tiên cảnh", () => {
-    expect(resolveImplementedRealm("day-bien")).toBe("tien-canh");
+    expect(resolveImplementedRealm("thu-cac")).toBe("tien-canh");
   });
 
   it("cõi đã làm giữ nguyên", () => {
     expect(resolveImplementedRealm("tien-canh")).toBe("tien-canh");
+    expect(resolveImplementedRealm("day-bien")).toBe("day-bien");
     expect(IMPLEMENTED_REALMS.has("tien-canh")).toBe(true);
+    expect(IMPLEMENTED_REALMS.has("day-bien")).toBe(true);
+  });
+});
+
+describe("requireFilmReadyRealm", () => {
+  it("cõi quay phim được giữ nguyên", () => {
+    for (const realm of FILM_READY_REALMS) expect(requireFilmReadyRealm(realm)).toBe(realm);
+  });
+
+  it("cõi chưa đăng ký ném lỗi nêu mã cõi và danh sách cõi quay phim được, không rơi về Tiên cảnh", () => {
+    expect(() => requireFilmReadyRealm("thu-cac")).toThrow(`Cõi "thu-cac" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+  });
+});
+
+describe("resolveFilmWorldRequest", () => {
+  it("cõi quay phim được: cõi theo scene, trạm theo station (mặc định chính scene)", () => {
+    expect(resolveFilmWorldRequest("tien-canh")).toEqual({ realmId: "tien-canh", choice: { realm: "tien-canh", still: false } });
+    expect(resolveFilmWorldRequest("tien-canh", "day-bien")).toEqual({ realmId: "tien-canh", choice: { realm: "day-bien", still: false } });
+  });
+
+  it("scene chưa quay phim được thì ném lỗi dù station hợp lệ", () => {
+    expect(() => resolveFilmWorldRequest("thu-cac", "tien-canh")).toThrow("chưa quay phim được");
   });
 });

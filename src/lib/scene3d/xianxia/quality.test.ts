@@ -6,7 +6,8 @@ describe("stillQuality", () => {
     const still = stillQuality(FILM_QUALITY);
     expect(still.particleDensity).toBe(0.4);
     expect(STILL_PARTICLE_FACTOR).toBe(0.4);
-    expect(still).toEqual({ ...FILM_QUALITY, particleDensity: 0.4 });
+    expect(still).toEqual({ ...FILM_QUALITY, particleDensity: 0.4, still: true });
+    expect(FILM_QUALITY.still).toBeUndefined();
   });
   it("FILM_QUALITY là bậc đầy đủ", () => {
     expect(FILM_QUALITY).toEqual({ postFx: true, particleDensity: 1, bloomScale: 0.5, actorDetail: 1 });

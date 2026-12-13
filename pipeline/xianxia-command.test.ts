@@ -5,6 +5,7 @@ vi.mock("./xianxia-clip", async (importOriginal) => ({
   runXianxiaPoster: vi.fn(async () => ["public/realms/tien-canh.webp"]),
 }));
 
+import { runXianxiaPoster } from "./xianxia-clip";
 import { parseShotStation, xianxiaCommand, xianxiaRun } from "./xianxia-command";
 
 describe("lệnh xianxia", () => {
@@ -13,7 +14,7 @@ describe("lệnh xianxia", () => {
   });
 
   it("xianxiashot sai cõi reject vì lỗi cú pháp, không chạy Chrome", async () => {
-    await expect(xianxiaCommand("xianxiashot:la:6")).rejects.toThrow(/xianxiashot:<scene>:<giây>/);
+    await expect(xianxiaCommand("xianxiashot:la:6")).rejects.toThrow(/xianxiashot:<scene>\[~<realm>\]:<giây>/);
   });
 
   it("xianxiaclip và xianxiaposter là lệnh đã hỗ trợ (không trả null)", async () => {
@@ -21,8 +22,17 @@ describe("lệnh xianxia", () => {
     await expect(xianxiaRun("xianxiaposter")).resolves.toBeDefined();
   });
 
+  it("xianxiaposter:<cõi> chạy runXianxiaPoster đúng cõi", async () => {
+    await xianxiaRun("xianxiaposter:tien-canh");
+    expect(runXianxiaPoster).toHaveBeenLastCalledWith(expect.objectContaining({ realms: ["tien-canh"] }));
+  });
+
+  it("xianxiaposter:<cõi lạ> reject vì lỗi cú pháp", async () => {
+    await expect(xianxiaCommand("xianxiaposter:la")).rejects.toThrow(/xianxiaposter\[:<cõi>\]/);
+  });
+
   it("xianxiaclip cõi chưa dựng reject vì lỗi cú pháp", async () => {
-    await expect(xianxiaCommand("xianxiaclip:day-bien:5")).rejects.toThrow(/xianxiaclip:<realm>:<giây>/);
+    await expect(xianxiaCommand("xianxiaclip:thu-cac:5")).rejects.toThrow(/xianxiaclip:<realm>\[~<realm>\]:<giây>/);
   });
 
   it("lệnh lạ bắt đầu bằng xianxia reject", async () => {

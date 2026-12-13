@@ -2,8 +2,9 @@ import { Box3, BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3,
 import { describe, expect, it, vi } from "vitest";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm, TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh";
-import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
+import { FILM_QUALITY, stillQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
+import { isShared } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
 const ASPECT = 16 / 9;
 const WATER_NEAR_MARGIN = 3;
@@ -116,7 +117,7 @@ describe("cõi Tiên cảnh", () => {
     for (const path of [dragon, phoenix]) expect([...path.center, ...path.radius, path.speed].every(Number.isFinite)).toBe(true);
   });
 
-  it("setQuality đổi số quầng sáng hiện và độ sâu sóng nước", () => {
+  it("setQuality đổi số quầng sáng hiện và độ sâu sóng nước theo particleDensity, không theo actorDetail", () => {
     const realm = createTienCanhRealm({ seed: SEED });
     const glow = realm.scene.getObjectByName("ambient-glow") as InstancedMesh;
     const total = glow.userData.total as number;
@@ -126,7 +127,18 @@ describe("cõi Tiên cảnh", () => {
     expect(detail()).toBeCloseTo(1, 6);
     realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2, particleDensity: 0.5 });
     expect(glow.count).toBe(Math.round(total * 0.5));
-    expect(detail()).toBeCloseTo(0.44, 6);
+    expect(detail()).toBeCloseTo(0.65, 6);
+    realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2 });
+    expect(detail()).toBeCloseTo(1, 6);
+  });
+
+  it("ảnh tĩnh vẽ một lần nên giữ chi tiết sóng đầy đủ dù mật độ hạt bị hạ", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    const detail = () => ((realm.scene.getObjectByName("water") as Mesh).material as ShaderMaterial).uniforms.uDetail.value as number;
+    realm.setQuality(stillQuality(FILM_QUALITY));
+    expect(detail()).toBeCloseTo(1, 6);
+    realm.setQuality(stillQuality({ ...FILM_QUALITY, particleDensity: 0.5 }));
+    expect(detail()).toBeCloseTo(1, 6);
   });
 
   it("update và setQuality của cõi chuyển xuống khí quyển (cực quang, đèn lồng)", () => {
@@ -200,7 +212,7 @@ describe("cõi Tiên cảnh", () => {
 
   it("dispose giải phóng mỗi geometry/material/texture đúng 1 lần", () => {
     const realm = createTienCanhRealm({ seed: SEED });
-    const disposables = new Set<{ dispose(): void }>();
+    const disposables = new Set<{ dispose(): void; userData?: Record<string, unknown> }>();
     const collectTexture = (value: unknown) => {
       if ((value as Texture | null)?.isTexture) disposables.add(value as Texture);
     };
@@ -215,9 +227,41 @@ describe("cõi Tiên cảnh", () => {
       }
     });
     collectTexture(realm.scene.background);
-    const spies = [...disposables].map((item) => vi.spyOn(item, "dispose"));
+    const spies = [...disposables].map((item) => ({ item, spy: vi.spyOn(item, "dispose") }));
     expect(spies.length).toBeGreaterThan(5);
     realm.dispose();
-    for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+    for (const { item, spy } of spies) expect(spy).toHaveBeenCalledTimes(isShared(item) ? 0 : 1);
+  });
+});
+
+describe("Tiên cảnh: dữ liệu thuần dùng chung giữa các lần dựng (chuyển cảnh không dựng lại)", () => {
+  const meshesOf = (realm: ReturnType<typeof createTienCanhRealm>, name: string): Mesh[] => {
+    const found: Mesh[] = [];
+    realm.scene.traverse((node) => {
+      if (node.name === name) found.push(node as Mesh);
+    });
+    return found;
+  };
+
+  it.each(["rock", "sakura-trunks", "sky-island"])("%s: cùng seed dùng chung geometry đã đánh dấu, vật liệu riêng", (name) => {
+    const first = meshesOf(createTienCanhRealm({ seed: SEED }), name);
+    const second = meshesOf(createTienCanhRealm({ seed: SEED }), name);
+    expect(first.length).toBeGreaterThan(0);
+    first.forEach((mesh, index) => {
+      expect(second[index].geometry).toBe(mesh.geometry);
+      expect(isShared(mesh.geometry)).toBe(true);
+    });
+    expect(second[0].material).not.toBe(first[0].material);
+  });
+
+  it("texture hoa đào dùng chung và dispose cõi không giải phóng nó", () => {
+    const [first] = meshesOf(createTienCanhRealm({ seed: SEED }), "sakura-blossoms") as InstancedMesh[];
+    const realm = createTienCanhRealm({ seed: SEED });
+    const [second] = meshesOf(realm, "sakura-blossoms") as InstancedMesh[];
+    const map = (second.material as unknown as { map: Texture }).map;
+    expect((first.material as unknown as { map: Texture }).map).toBe(map);
+    const disposed = vi.spyOn(map, "dispose");
+    realm.dispose();
+    expect(disposed).not.toHaveBeenCalled();
   });
 });

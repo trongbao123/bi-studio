@@ -23,12 +23,14 @@ import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
+import { markLayer } from "@/lib/scene3d/xianxia/realms/particles";
 import { createMirror } from "@/lib/scene3d/xianxia/realms/mirror";
 import { setSakuraDensity } from "@/lib/scene3d/xianxia/realms/sakura-tree";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 import { createLakeMist, createMoonRays, setLakeMistDensity } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
 import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
+import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/tien-canh-look";
 import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createIsland, createMountainRing, ISLAND_TOP_Y, lakeLamps, villageLights } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
@@ -104,6 +106,12 @@ function makeMoon(direction: Vector3): Mesh {
     moon.updateMatrixWorld();
   };
   return moon;
+}
+
+/** Chi tiết sóng theo mật độ hạt của bậc động; ảnh tĩnh vẽ một lần nên giữ đầy đủ. */
+function waterDetailOf(q: RenderQuality): number {
+  if (q.still) return 1;
+  return Math.min(1, WATER_DETAIL_FLOOR + q.particleDensity * (1 - WATER_DETAIL_FLOOR));
 }
 
 type WaterRig = { mesh: Mesh; detail: IUniform<number> };
@@ -200,7 +208,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
 
   ambientGlow.name = "ambient-glow";
   const atmosphere = createTienCanhAtmosphere({ seed: opts.seed });
-  const lakeMist = createLakeMist(time);
+  const lakeMist = markLayer(createLakeMist(time));
   const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), lakeMist, createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
   scene.add(...owned, atmosphere.group);
   addLights(scene, direction);
@@ -208,6 +216,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
   return {
     id: "tien-canh",
     scene,
+    look: TIEN_CANH_LOOK,
     stationFor: (requested: RealmId) => cloneStation(TIEN_CANH_STATIONS[requested]),
     actorPathsFor: (requested: RealmId, layout: ActorLayout) => actorPathsOf(requested, layout, opts.seed),
     update(tSec) {
@@ -219,7 +228,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
       atmosphere.setQuality(q);
       setLakeMistDensity(lakeMist, q.particleDensity);
       setSakuraDensity(island.getObjectByName("sakura-grove") as Group, q.particleDensity);
-      water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.actorDetail * (1 - WATER_DETAIL_FLOOR));
+      water.detail.value = waterDetailOf(q);
     },
     dispose() {
       disposeTrees(owned);

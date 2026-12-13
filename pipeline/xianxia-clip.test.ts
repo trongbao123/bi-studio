@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
+import { FILM_READY_REALMS, IMPLEMENTED_REALMS } from "@/lib/scene3d/xianxia/realm";
+import { clipFrameCount, describeDragonSource, formatPageConsole, parseXianxiaClipArg, parseXianxiaPosterArg, parseXianxiaShotArg, posterWebpArgs, routeResponse, shotFileName, XIANXIA_FRAME_TIMEOUT_MS } from "./xianxia-clip";
 import { bundleBrowserEntry } from "./three-browser";
 
 const BUNDLE_TIMEOUT_MS = 60_000;
@@ -18,8 +19,17 @@ describe("parse lệnh xianxiashot", () => {
     expect(parseXianxiaShotArg("xianxiashot:stage:2.5").atSec).toBe(2.5);
   });
 
+  it("nhận <A>~<B>: chuyển cảnh sang cõi B quay phim được", () => {
+    expect(parseXianxiaShotArg("xianxiashot:tien-canh~tien-canh:2.5")).toEqual({ scene: "tien-canh", transitionTo: "tien-canh", atSec: 2.5, width: 1920, height: 1080, supersample: 1 });
+    expect(parseXianxiaShotArg("xianxiashot:tien-canh:2.5")).not.toHaveProperty("transitionTo");
+  });
+
+  it.each(["xianxiashot:stage~tien-canh:6", "xianxiashot:tien-canh~la:6", "xianxiashot:tien-canh~thu-cac:6", "xianxiashot:tien-canh~stage:6"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>\[~<realm>\]/);
+  });
+
   it.each(["xianxiashot:la:6", "xianxiashot:stage:-1", "xianxiashot:stage:601", "xianxiashot:stage:abc", "xianxiashot:stage:6:1921x1080", "xianxiashot:stage:6:100x100", "xianxiashot:stage:6:8000x1080", "xianxiashot:stage", "xianxiashot:stage:6:1920x1080:9", "xianxiashot:stage:0x10", "xianxiashot:stage:1e2"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
-    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>:<giây>\[:<W>x<H>\]/);
+    expect(() => parseXianxiaShotArg(arg)).toThrow(/xianxiashot:<scene>\[~<realm>\]:<giây>\[:<W>x<H>\]/);
   });
 });
 
@@ -71,7 +81,7 @@ describe("shotFileName", () => {
   });
 });
 
-const CLIP_SYNTAX = /xianxiaclip:<realm>:<giây>\[:<W>x<H>\]/;
+const CLIP_SYNTAX = /xianxiaclip:<realm>\[~<realm>\]:<giây>\[:<W>x<H>\]/;
 
 describe("parse lệnh xianxiaclip", () => {
   it("mặc định 25 fps, 1920x1080, supersample 1,5", () => {
@@ -83,7 +93,21 @@ describe("parse lệnh xianxiaclip", () => {
     expect([config.width, config.height]).toEqual([3840, 2160]);
   });
 
-  it.each(["xianxiaclip:tien-canh:0", "xianxiaclip:tien-canh:61", "xianxiaclip:tien-canh:2.5", "xianxiaclip:tien-canh:0x10", "xianxiaclip:tien-canh:1e2", "xianxiaclip:day-bien:5", "xianxiaclip:la:5", "xianxiaclip:tien-canh:5:1921x1080", "xianxiaclip:tien-canh"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+  it.each(["xianxiaclip:tien-canh:0", "xianxiaclip:tien-canh:61", "xianxiaclip:tien-canh:2.5", "xianxiaclip:tien-canh:0x10", "xianxiaclip:tien-canh:1e2", "xianxiaclip:thu-cac:5", "xianxiaclip:la:5", "xianxiaclip:tien-canh:5:1921x1080", "xianxiaclip:tien-canh"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaClipArg(arg)).toThrow(CLIP_SYNTAX);
+  });
+
+  it("chỉ nhận cõi trong FILM_READY_REALMS và lỗi liệt kê đúng tập đó", () => {
+    expect(() => parseXianxiaClipArg("xianxiaclip:thu-cac:5")).toThrow(`chưa dựng hoặc không có (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+  });
+
+  it("nhận <A>~<B>: chuyển cảnh sang cõi B quay phim được, không có thì không có transitionTo", () => {
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh~tien-canh:5")).toEqual({ realm: "tien-canh", transitionTo: "tien-canh", seconds: 5, fps: 25, width: 1920, height: 1080, supersample: 1.5 });
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh~tien-canh:5:3840x2160").width).toBe(3840);
+    expect(parseXianxiaClipArg("xianxiaclip:tien-canh:5")).not.toHaveProperty("transitionTo");
+  });
+
+  it.each(["xianxiaclip:tien-canh~la:5", "xianxiaclip:tien-canh~thu-cac:5", "xianxiaclip:tien-canh~:5", "xianxiaclip:tien-canh~tien-canh~tien-canh:5", "xianxiaclip:thu-cac~tien-canh:5", "xianxiaclip:~tien-canh:5"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
     expect(() => parseXianxiaClipArg(arg)).toThrow(CLIP_SYNTAX);
   });
 
@@ -103,5 +127,19 @@ describe("posterWebpArgs", () => {
     expect(args).toContain("libwebp");
     expect(args.join(" ")).toContain("-quality 78");
     expect(args[args.length - 1]).toBe("b.webp");
+  });
+});
+
+describe("parseXianxiaPosterArg", () => {
+  it("xianxiaposter: mọi cõi đã bật trên web", () => {
+    expect(parseXianxiaPosterArg("xianxiaposter")).toEqual([...IMPLEMENTED_REALMS]);
+  });
+
+  it("xianxiaposter:<cõi>: đúng một cõi", () => {
+    expect(parseXianxiaPosterArg("xianxiaposter:tien-canh")).toEqual(["tien-canh"]);
+  });
+
+  it.each(["xianxiaposter:la", "xianxiaposter:thu-cac", "xianxiaposter:", "xianxiaposter:tien-canh:6"])("%s ném lỗi kèm cú pháp đúng", (arg) => {
+    expect(() => parseXianxiaPosterArg(arg)).toThrow(/xianxiaposter\[:<cõi>\]/);
   });
 });

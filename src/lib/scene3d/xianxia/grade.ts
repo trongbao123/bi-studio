@@ -1,5 +1,6 @@
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
-import { Vector3 } from "three";
+import { Vector3, type IUniform } from "three";
+import type { PostLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { GRADE_FRAGMENT, GRADE_VERTEX } from "@/lib/scene3d/xianxia/shaders/grade.glsl";
 
 /**
@@ -14,8 +15,29 @@ export const GRADE = {
   vignette: 0.22,
 } as const;
 
+/** Uniform của pass chỉnh màu; `uHaze` = độ lệch UV tối đa của sóng nhiệt (0 = tắt), `uTime` = giây tuyệt đối. */
+export type GradeUniforms = {
+  uShadowTint: IUniform<Vector3>;
+  uHighlightTint: IUniform<Vector3>;
+  uContrast: IUniform<number>;
+  uSaturation: IUniform<number>;
+  uVignette: IUniform<number>;
+  uHaze: IUniform<number>;
+  uTime: IUniform<number>;
+};
+
+/** Ghi phần chỉnh màu + sóng nhiệt của look vào uniform của pass chỉnh màu. */
+export function applyPostLook(uniforms: GradeUniforms, look: PostLook): void {
+  uniforms.uShadowTint.value.fromArray(look.grade.shadowTint);
+  uniforms.uHighlightTint.value.fromArray(look.grade.highlightTint);
+  uniforms.uContrast.value = look.grade.contrast;
+  uniforms.uSaturation.value = look.grade.saturation;
+  uniforms.uVignette.value = look.grade.vignette;
+  uniforms.uHaze.value = look.haze;
+}
+
 /** Pass chỉnh màu của chuỗi hậu kỳ, đặt giữa bloom và đầu ra. */
-export function createGradePass(): ShaderPass {
+export function createGradePass(): ShaderPass & { uniforms: GradeUniforms } {
   return new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
@@ -24,8 +46,10 @@ export function createGradePass(): ShaderPass {
       uContrast: { value: GRADE.contrast },
       uSaturation: { value: GRADE.saturation },
       uVignette: { value: GRADE.vignette },
+      uHaze: { value: 0 },
+      uTime: { value: 0 },
     },
     vertexShader: GRADE_VERTEX,
     fragmentShader: GRADE_FRAGMENT,
-  });
+  }) as ShaderPass & { uniforms: GradeUniforms };
 }
