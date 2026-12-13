@@ -116,7 +116,7 @@ body {
 
 @layer components {
   .btn-primary {
-    @apply rounded-[10px] bg-linear-to-r from-accent to-[#9b7bff] px-4 py-2 text-sm font-semibold text-white shadow-[var(--glow)] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[.98] disabled:opacity-50;
+    @apply rounded-[10px] bg-linear-to-r from-[#6a45f5] to-[#7357f0] px-4 py-2 text-sm font-semibold text-white shadow-[var(--glow)] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[.98] disabled:opacity-50;
   }
   .btn-secondary {
     @apply rounded-[10px] border border-transparent bg-white/[.05] px-4 py-2 text-sm font-medium transition-colors duration-150 hover:border-accent/40 hover:bg-white/[.06] disabled:opacity-50;
