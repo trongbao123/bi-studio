@@ -3,12 +3,13 @@ import { FILM_READY_REALMS } from "./realm";
 import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SHOT_SEC, POSTER_SIZE, posterUrl } from "./poster";
 
 describe("posterUrl", () => {
-  it("cõi chưa dựng dùng poster tien-canh", () => {
-    expect(posterUrl("day-bien")).toBe("/realms/tien-canh.webp");
+  it("cõi chưa bật dùng poster tien-canh", () => {
+    expect(posterUrl("thu-cac")).toBe("/realms/tien-canh.webp");
   });
 
-  it("cõi đã dựng dùng poster của chính nó", () => {
+  it("cõi đã bật dùng poster của chính nó", () => {
     expect(posterUrl("tien-canh")).toBe("/realms/tien-canh.webp");
+    expect(posterUrl("day-bien")).toBe("/realms/day-bien.webp");
   });
 });
 
