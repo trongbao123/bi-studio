@@ -28,6 +28,7 @@ import {
 } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
 import { rockTone, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { markLayer } from "@/lib/scene3d/xianxia/realms/particles";
+import { sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import {
   glslFloat,
   LIGHT_SHAFT_FRAGMENT,
@@ -77,8 +78,8 @@ function fogUniforms(time: IUniform<number>, extra: Record<string, IUniform>): R
 
 const smoothstep = (from: number, to: number, value: number): number => MathUtils.smoothstep(value, from, to);
 
-/** Đáy cát lượn sóng: lưới phẳng nhấc theo `seabedHeight`, cát xanh ngọc xen vệt bùn tối. */
-export function createSeabed(time: IUniform<number>): Mesh {
+/** Lưới đáy cát: phẳng nhấc theo `seabedHeight`, tô cát xanh ngọc xen vệt bùn tối. Thuần dữ liệu, không phụ thuộc seed. */
+function seabedGeometry(): BufferGeometry {
   const geometry = new PlaneGeometry(SEABED.size, SEABED.size, SEABED.cells, SEABED.cells);
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, 0, SEABED.centerZ);
@@ -96,6 +97,14 @@ export function createSeabed(time: IUniform<number>): Mesh {
     colors.set([scratchColor.r, scratchColor.g, scratchColor.b], index * 3);
   }
   geometry.setAttribute("color", new BufferAttribute(colors, 3));
+  return geometry;
+}
+
+const SEABED_GEOMETRY_KEY = "day-bien-seabed-geometry";
+
+/** Đáy cát lượn sóng; lưới dùng chung giữa các lần dựng cõi (`sharedAsset`), vật liệu riêng từng lần. */
+export function createSeabed(time: IUniform<number>): Mesh {
+  const geometry = sharedAsset(SEABED_GEOMETRY_KEY, seabedGeometry);
   const material = new ShaderMaterial({
     vertexShader: SEABED_VERTEX,
     fragmentShader: SEABED_FRAGMENT,
@@ -235,7 +244,7 @@ const FAR_CLIFF_GRID = { columns: 48, rows: 22 } as const;
  * `facing` = +1 khi vách bên trái (mặt quay về +x), −1 khi bên phải.
  */
 function cliffWall(spec: CliffSpec): Mesh {
-  const mesh = new Mesh(cliffGeometry(spec), withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, side: DoubleSide }));
+  const mesh = new Mesh(sharedAsset(`day-bien-cliff:${spec.name}:${spec.seed}`, () => cliffGeometry(spec)), withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, side: DoubleSide }));
   mesh.name = spec.name;
   mesh.frustumCulled = false;
   return mesh;
