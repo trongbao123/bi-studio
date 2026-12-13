@@ -1,6 +1,7 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { access, rename, rm, writeFile } from "node:fs/promises";
 import { ffmpeg } from "./ffmpeg";
+import { VoiceUnavailableError } from "./voice-engines-policy";
 
 /** ivoi.io (TTS tiếng Việt, tính credit theo ký tự). Base URL có "/api/api" — đúng như trang API của họ. */
 const BASE = process.env.IVOI_BASE_URL ?? "https://ivoi.io/api/api/v1";
@@ -29,8 +30,8 @@ export const IVOI_MAX_CHARS = 5000;
 /** Tiền tố tên giọng trong pipeline (`narrate`): "ivoi-<voice_id>" → đọc bằng ivoi, tên file cache tách khỏi giọng Gemini. */
 export const IVOI_PREFIX = "ivoi-";
 
-/** Hết credit / key sai — người gọi quay về Gemini thay vì treo video. */
-export class IvoiUnavailableError extends Error {}
+/** Hết credit / key sai — video chờ lượt sau. */
+export class IvoiUnavailableError extends VoiceUnavailableError {}
 
 export const ivoiReady = () => Boolean(process.env.IVOI_API_KEY);
 

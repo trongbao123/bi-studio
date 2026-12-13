@@ -83,13 +83,13 @@ describe("buildSubs", () => {
     expect(byId(data())["trends-model"]).toMatchObject({ value: "—", ok: false });
   });
 
-  it("Giọng đọc: TTS model (mặc định Gemini TTS, hoặc model đã ghi) và giọng của bộ truyện", () => {
-    expect(byId(data())["tts-model"].value).toBe("Gemini TTS");
-    expect(byId(data())["tts-voice"]).toMatchObject({ value: "Rites", ok: true });
+  it("Giọng đọc: TTS model (mặc định VieNeu, hoặc model đã ghi) và giọng của bộ truyện", () => {
+    expect(byId(data())["tts-model"].value).toBe("VieNeu");
+    expect(byId(data())["tts-voice"]).toMatchObject({ value: "Đức Trí", ok: true });
     const tracked = data();
     tracked.video.progress = { steps: { tts: { state: "done", model: "gemini-3.8-flash-tts", log: [] } } };
     expect(byId(tracked)["tts-model"].value).toBe("gemini-3.8-flash-tts");
-    expect(byId(data({ series: { ...data().series, ttsVoice: "" } }))["tts-voice"]).toMatchObject({ value: "—", ok: false });
+    expect(byId(data({ series: { ...data().series, ttsVoice: "Gacrux" } }))["tts-voice"]).toMatchObject({ value: "Thục Đoan", ok: true });
   });
 
   it("Ảnh cảnh / Thumbnail / Short dùng model vẽ thật; Prompt cảnh theo chuỗi job scene-prompts", () => {

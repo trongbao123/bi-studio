@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import { VoiceUnavailableError } from "./voice-engines-policy";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, planChapters, writeChapterStep } from "@/lib/story/service";
@@ -162,6 +163,7 @@ async function renderQueue(failures: string[]) {
       if (outcome === "rendered") run.rendered++;
     } catch (e) {
       if (e instanceof LifeScenesPendingError) return console.log(`⏱ Video #${videoId}: ${e.message}`);
+      if (e instanceof VoiceUnavailableError) return console.log(`⏸ Video #${videoId}: giọng đọc chưa dùng được, chờ lượt sau — ${e.message}`);
       if (e instanceof QuotaExhaustedError) {
         quota = e.message;
         run.quotaHit = true;

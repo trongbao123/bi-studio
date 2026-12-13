@@ -28,7 +28,11 @@ import { musicPlanFromEdl, runHistoryFilmEditor } from "./history-transitions";
 import { approvedTracksByMood } from "./music-tracks";
 import { loadNarrators } from "./tts-narrators";
 import type { NarratorChoice } from "@/lib/tts/vieneu-voices";
-import { isEngineUnavailable, narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
+import { narrate, narratorEngines, prefetchNarration, type Narration } from "./render";
+import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
+import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
+import { metaPatchSql } from "./video-meta";
+import { escapeHtml, notify } from "@/lib/notify";
 import { withAlignedCues } from "./tts-kaggle";
 import { artBreakdown, artCredits, historyArtPrompt, pickArtwork, renderArtScene, type ArtImage } from "./scene-art";
 import { renderCardScene } from "./scene-card";
@@ -52,29 +56,25 @@ export { HistoryScenesPendingError } from "./history-scene-store";
 export type NarrationWithEngine = Narration & { engine: string };
 
 /**
- * Đọc kịch bản lịch sử: VieNeu giọng Thanh Bình (miễn phí) → ivoi giọng tài liệu (dự phòng) → Gemini.
+ * Đọc kịch bản lịch sử bằng VieNeu giọng Thanh Bình (miễn phí, local); hết bộ máy thì `VoiceUnavailableError`, KHÔNG rơi giọng cloud.
  * Luôn THỬ căn mốc WhisperX cho VieNeu (`withAlignedCues` tự đọc `dir/align.json`, tự bỏ qua nếu thiếu/lệch
  * vân tay) — KHÔNG gác bằng `alignmentDownloaded` của lượt NÀY (C2 review round 2): lượt resume mọi đoạn TTS
  * đã cache (`startKaggleTts` trả skip) → `alignmentDownloaded` sai thành false dù `align.json` của lượt TRƯỚC
  * vẫn còn nguyên trong `.render` → cues quay về mốc silencedetect → lệch vân tay cảnh 100% → mất cả cache dựng.
  */
-async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
-  for (const engine of narratorEngines({ life: false, history: true, voice: "", narrators })) {
-    try {
-      const voice = `${engine.prefix}${engine.narrator}`;
+export async function narrateHistory(content: string, dir: string, narrators: NarratorChoice): Promise<NarrationWithEngine> {
+  const { engine, result } = await narrateUsingEngines({
+    engines: narratorEngines({ life: false, history: true, voice: "", narrators }),
+    onSkipped: (skipped, error) => console.warn(`  ⚠ ${skipped.name} không dùng được (${error.message}) — thử bộ máy kế tiếp`),
+    attempt: async (candidate) => {
+      const voice = `${candidate.prefix}${candidate.narrator}`;
       const narration = await narrate(content, dir, voice, undefined, CUE_CHARS, HISTORY_TEMPO);
-      const aligned = engine.name === "VieNeu"
-        ? await withAlignedCues({ narration, dir, voice, text: content, tempo: HISTORY_TEMPO })
-        : narration;
-      console.log(`  Giọng ${engine.name} ${engine.narrator}`);
-      return { ...aligned, engine: `${engine.name} ${engine.narrator}` };
-    } catch (e) {
-      if (!isEngineUnavailable(e)) throw e;
-      console.warn(`  ⚠ ${engine.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
-    }
-  }
-  const narration = await narrate(content, dir, HISTORY_GEMINI_VOICE, undefined, CUE_CHARS, HISTORY_TEMPO);
-  return { ...narration, engine: `Gemini ${HISTORY_GEMINI_VOICE}` };
+      if (candidate.name !== "VieNeu") return narration;
+      return withAlignedCues({ narration, dir, voice, text: content, tempo: HISTORY_TEMPO });
+    },
+  });
+  console.log(`  Giọng ${engine.name} ${engine.narrator}`);
+  return { ...result, engine: `${engine.name} ${engine.narrator}` };
 }
 
 export type QcInput = {
@@ -106,8 +106,6 @@ const VIDEO_H = 1080;
  * 48 chữ ≈ 60% bề ngang, câu dài được chia cân ở dấu phẩy (xem `splitLong` ở text.ts).
  */
 const CUE_CHARS = 48;
-/** Giọng Gemini khi cả VieNeu lẫn ivoi đều không dùng được (trầm, hợp thuyết minh). */
-const HISTORY_GEMINI_VOICE = "Algenib";
 const PROGRESS_EVERY = 10;
 /** Runner GitHub có 4 nhân — dựng 3 cảnh cùng lúc, chừa một nhân cho ffmpeg ghép và hệ thống. */
 const SCENE_PARALLEL_DEFAULT = 3;
@@ -267,13 +265,16 @@ export async function renderHistoryVideo(videoId: number): Promise<{ file: strin
     // khác) → video về lại `queued`, KHÔNG `failed`. `historyAuto` (history-script.ts) bắt lại lỗi này: hết ngân
     // sách thì tự đẩy lượt kế NGAY qua `dispatchHistoryAuto` (I1 review), hết lượt AI thì chờ daily dispatch —
     // cả hai đều khôi phục `.render` từ cache rồi dựng tiếp từ cảnh còn thiếu, không mất cảnh đã dựng.
-    const requeue = e instanceof QuotaExhaustedError;
+    // Thiếu giọng VieNeu: chờ lượt sau tối đa MAX_VOICE_FAIL_STREAK lượt liên tiếp, quá thì `failed` + báo Telegram.
+    const voiceFail = e instanceof VoiceUnavailableError ? planVoiceFailure(before?.meta?.voiceFailStreak) : null;
+    const requeue = e instanceof QuotaExhaustedError || voiceFail?.status === "queued";
     await (requeue ? track.pause(reason) : track.fail(reason));
     if (!(e instanceof HistoryQcError)) {
-      await db().update(videos).set({ status: requeue ? "queued" : "failed", error: reason, updatedAt: new Date() })
+      await db().update(videos).set({ status: requeue ? "queued" : "failed", error: reason, updatedAt: new Date(), ...(voiceFail ? { meta: metaPatchSql(voiceFail.metaPatch) } : {}) })
         .where(and(eq(videos.id, videoId), eq(videos.status, "rendering"), sql`${videos.meta}->>'historyRenderAttempt' = ${renderAttempt}`));
     }
-    throw e;
+    if (voiceFail?.notifyOwner) await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video lịch sử #${videoId}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(reason.slice(0, 300))}`);
+    throw voiceFail ? voiceFailureError(voiceFail, e as Error, `Video lịch sử #${videoId}`) : e;
   }
 }
 
@@ -471,6 +472,7 @@ export async function buildHistoryVideo({ videoId, chapter, dir, track, recorder
     await directorJob.fail(e);
     throw e;
   }
+  await resetVoiceFailStreak(videoId);
   await voiceJob.done({ summary: `Đọc ${narration.seconds.toFixed(0)} giây`, model: narration.engine });
   log(`Giọng đọc ${narration.seconds.toFixed(0)} giây`);
   track.log("tts", `Giọng đọc ${narration.seconds.toFixed(0)} giây`);

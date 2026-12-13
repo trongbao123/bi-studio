@@ -159,7 +159,7 @@ describe("buildFlow", () => {
 
   it("Giọng đọc: giọng + thời lượng; Ảnh cảnh: model thật + x/y ảnh, ghi chú khi chỉ là dự kiến", () => {
     const base = buildFlow(data());
-    expect(base.cards.tts.metrics).toEqual(["Giọng sẽ dùng Algenib", "Thời lượng 18:40"]);
+    expect(base.cards.tts.metrics).toEqual(["Giọng sẽ dùng Đức Trí", "Thời lượng 18:40"]);
     expect(base.cards.images.ai).toEqual({ label: "gpt-image (gói)", brand: "openai" });
     const progress = { steps: { images: { state: "run" as const, long: { done: 18, total: 30 }, short: { done: 3, total: 5 }, log: [] } } };
     const guess = buildFlow(data({ status: "rendering", progress }, { ai: { image: { model: "flux-1-schnell", source: "configured" } } })).cards.images;

@@ -1,3 +1,4 @@
+import { LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
 import type { FlowData } from "./model";
 
@@ -5,7 +6,7 @@ type TtsSource = Pick<FlowData, "series" | "video">;
 
 export type NarratorKind = "life" | "history" | null;
 
-/** Bộ truyện đọc bằng VieNeu (chuyện đời / lịch sử) hay Gemini (các thể loại khác). */
+/** Thể loại quyết định người kể VieNeu: chuyện đời / lịch sử có người kể riêng, thể loại khác dùng người kể theo giọng cài đặt. */
 export const narratorKindOf = (flags: { life: boolean; history: boolean }): NarratorKind => {
   if (flags.life) return "life";
   return flags.history ? "history" : null;
@@ -32,5 +33,6 @@ export function ttsPlanned(d: Pick<FlowData, "series">): { engine: string; voice
   if (narratorKind === "life") {
     return { engine: "VieNeu", voice: `${narrators.male ?? DEFAULT_NARRATORS.male} (nam) · ${narrators.female ?? DEFAULT_NARRATORS.female} (nữ)` };
   }
-  return { engine: "Gemini TTS", voice: ttsVoice };
+  const slot = ttsVoice === LIFE_TTS_VOICE_FEMALE ? "female" : "male";
+  return { engine: "VieNeu", voice: narrators[slot] ?? DEFAULT_NARRATORS[slot] };
 }

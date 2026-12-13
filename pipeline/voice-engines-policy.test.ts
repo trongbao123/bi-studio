@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  MAX_VOICE_FAIL_STREAK, VoiceGiveUpError, VoiceUnavailableError, nextVoiceFailStreak, narrateWithEngines, voiceFailureOutcome,
+  MAX_VOICE_FAIL_STREAK, VoiceGiveUpError, VoiceUnavailableError, nextVoiceFailStreak, narrateUsingEngines, voiceFailureOutcome,
 } from "./voice-engines-policy";
 
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
@@ -31,14 +31,14 @@ describe("narratorEngines: mọi kênh chỉ VieNeu (AC-5)", { timeout: 30_000 }
   });
 });
 
-describe("narrateWithEngines: hết bộ máy thì ném VoiceUnavailableError, không rơi cloud", () => {
+describe("narrateUsingEngines: hết bộ máy thì ném VoiceUnavailableError, không rơi cloud", () => {
   it("mọi bộ máy không dùng được => VoiceUnavailableError", async () => {
     const attempt = vi.fn(async () => { throw new VoiceUnavailableError("VieNeu hỏng"); });
-    await expect(narrateWithEngines({ engines: [engine("VieNeu")], attempt })).rejects.toBeInstanceOf(VoiceUnavailableError);
+    await expect(narrateUsingEngines({ engines: [engine("VieNeu")], attempt })).rejects.toBeInstanceOf(VoiceUnavailableError);
   });
 
   it("không có bộ máy nào => VoiceUnavailableError", async () => {
-    await expect(narrateWithEngines({ engines: [], attempt: async () => 1 })).rejects.toBeInstanceOf(VoiceUnavailableError);
+    await expect(narrateUsingEngines({ engines: [], attempt: async () => 1 })).rejects.toBeInstanceOf(VoiceUnavailableError);
   });
 
   it("bộ máy đầu hỏng thì thử bộ kế tiếp và trả đúng bộ đã đọc", async () => {
@@ -46,21 +46,20 @@ describe("narrateWithEngines: hết bộ máy thì ném VoiceUnavailableError, k
       if (e.name === "VieNeu") throw new VoiceUnavailableError("hỏng");
       return `đọc bằng ${e.name}`;
     });
-    const picked = await narrateWithEngines({ engines: [engine("VieNeu"), engine("ivoi")], attempt });
+    const picked = await narrateUsingEngines({ engines: [engine("VieNeu"), engine("ivoi")], attempt });
     expect(picked).toEqual({ engine: engine("ivoi"), result: "đọc bằng ivoi" });
   });
 
   it("lỗi khác (không phải bộ máy không dùng được) ném nguyên, không thử bộ kế", async () => {
     const boom = new Error("ffmpeg chết");
     const attempt = vi.fn(async () => { throw boom; });
-    await expect(narrateWithEngines({ engines: [engine("a"), engine("b")], attempt })).rejects.toBe(boom);
+    await expect(narrateUsingEngines({ engines: [engine("a"), engine("b")], attempt })).rejects.toBe(boom);
     expect(attempt).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("narrateHistory: kênh lịch sử không rơi Gemini", { timeout: 30_000 }, () => {
   it("VieNeu không dùng được => VoiceUnavailableError, không gọi speak/speakTurns", async () => {
-    vi.resetModules();
     const speak = vi.fn(() => { throw new Error("không được gọi Gemini TTS"); });
     vi.doMock("./tts", () => ({ speak, speakTurns: speak }));
     vi.doMock("./render", () => ({
@@ -122,15 +121,15 @@ describe("VoiceUnavailableError nối đủ chỗ queued + thoát (khoá tĩnh)"
   it("render.ts: retryable, bộ đếm, thoát mã 0 khi queued; reset bộ đếm khi giọng xong", () => {
     const render = source("./render.ts");
     expect(render).toMatch(/retryable = [^;]*voiceFail/);
-    expect(render).toContain("voiceFailureOutcome");
+    expect(render).toContain("planVoiceFailure(");
     expect(render).toMatch(/e instanceof VoiceUnavailableError/);
-    expect(render).toContain("voiceFailStreak: 0");
+    expect(render).toContain("resetVoiceFailStreak(");
   });
 
   it("history-render.ts: requeue theo bộ đếm, reset khi giọng xong; không còn giọng Gemini", () => {
     const history = source("./history-render.ts");
-    expect(history).toContain("voiceFailureOutcome");
-    expect(history).toContain("voiceFailStreak: 0");
+    expect(history).toContain("planVoiceFailure(");
+    expect(history).toContain("resetVoiceFailStreak(");
     expect(history).not.toContain("HISTORY_GEMINI_VOICE");
   });
 

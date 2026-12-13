@@ -3,7 +3,9 @@ import { access, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
+import { LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { ffmpeg } from "./ffmpeg";
+import { VoiceUnavailableError } from "./voice-engines-policy";
 
 /**
  * VieNeu-TTS (mã nguồn mở, Apache 2.0, chạy CPU qua ONNX — không tốn tiền, không giới hạn ký tự). Chủ kênh chọn giọng
@@ -28,11 +30,19 @@ export const VIENEU_VOICES = {
   },
 } as const;
 
-/** VieNeu không chạy được (thiếu Python/gói, nạp model lỗi) — người gọi quay về ivoi/Gemini thay vì treo video. */
-export class VieneuUnavailableError extends Error {}
+/** VieNeu không chạy được (thiếu Python/gói, nạp model lỗi) — video chờ lượt sau, không rơi sang giọng cloud. */
+export class VieneuUnavailableError extends VoiceUnavailableError {}
 
-/** Tắt bằng `TTS_ENGINE=ivoi` (hoặc `gemini`) nếu cần quay về giọng cũ mà không sửa code. */
+/** Tắt bằng `TTS_ENGINE=ivoi` (trả tiền, chỉ khi chủ kênh chọn tường minh) hoặc `gemini` (không còn bộ máy nào). */
 export const vieneuEnabled = () => (process.env.TTS_ENGINE || "vieneu") === "vieneu";
+
+const PREFIXED_VOICE = /^(vieneu|ivoi)-/;
+
+/** Giọng có tiền tố bộ máy giữ nguyên; tên giọng Gemini cũ (Algenib/Gacrux…) quy về người kể VieNeu cùng giới. */
+export function vieneuVoiceFor(voice: string): string {
+  if (PREFIXED_VOICE.test(voice)) return voice;
+  return `${VIENEU_PREFIX}${voice === LIFE_TTS_VOICE_FEMALE ? VIENEU_VOICE_FEMALE : VIENEU_VOICE_MALE}`;
+}
 
 type Worker = { proc: ChildProcessWithoutNullStreams; next: () => Promise<string> };
 let worker: Promise<Worker> | null = null;

@@ -126,6 +126,8 @@ export type VideoMeta = {
   /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */
   slimRewriteAt?: string;
   manualEditLease?: ManualEditLease;
+  /** Số lượt dựng liên tiếp không có giọng đọc (VieNeu hỏng); về 0 khi đọc được. */
+  voiceFailStreak?: number;
   title: string;
   description: string;
   tags: string[];
