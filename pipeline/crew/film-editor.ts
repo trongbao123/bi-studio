@@ -1,13 +1,12 @@
 // Film Editor (spec §7.1): sinh bản dựng (EDL) theo cửa sổ ~10 phút rồi ghép lại — video dài không đọc hết
 // một lượt. AI chỉ quyết camera/chuyển cảnh/grade/nhạc/SFX; code (renderer) thực thi EDL sau. File gọi AI
-// (I/O qua `TextProvider`) — không phải policy/util thuần, nên được `await`/nhận provider qua tham số.
+// (I/O qua `RoutedTextProvider`) — không phải policy/util thuần, nên được `await`/nhận provider qua tham số.
 import { isDeepStrictEqual } from "node:util";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { clampEdl, defaultEdl, edlSchema, EDL_VERSION, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { isPlainObject } from "@/lib/crew/edl-clamp";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import {
   filmEditorColdOpenPrompt,
   filmEditorFinalSchema,
@@ -17,7 +16,6 @@ import {
   filmEditorWindowPrompt,
 } from "@/lib/crew/prompts/film-editor";
 import type { QcIssue } from "@/lib/crew/qc-types";
-import { routesForWindow } from "@/lib/crew/window-routes";
 import type { CrewJobHandle } from "../crew";
 import type { Cue } from "../text";
 
@@ -119,7 +117,7 @@ export type RunFilmEditorInput = {
   channel: ChannelId;
   seconds: number;
   lessons: string;
-  provider: TextProvider;
+  provider: RoutedTextProvider;
   recorder?: CrewJobHandle;
 };
 
@@ -147,8 +145,6 @@ async function runWindow(
   shots: DirectorShot[],
   cues: Cue[],
   fallback: Edl,
-  routes: ReturnType<typeof crewRoutes>,
-  isOpening: boolean,
 ): Promise<WindowResult> {
   const windowIds = new Set(window.shotIds);
   const windowShots = shots.filter((shot) => windowIds.has(shot.id));
@@ -158,9 +154,7 @@ async function runWindow(
     const fragment = await input.provider.generateJson({
       ...filmEditorWindowPrompt({ channel: input.channel, lessons: input.lessons, cues: windowCues, from: window.from, to: window.to, windowShots, contextShots }),
       schema: filmEditorFragmentSchema,
-      // Cửa sổ đầu giữ Opus; các cửa sổ sau dùng Sonnet (tiết kiệm lượt Opus, xem routesForWindow).
-      routes: routesForWindow(routes, isOpening),
-      role: "film-editor",
+      job: "film-editor",
       tier: "quality",
     });
     const fallbackById = new Map(fallback.shots.map((shot) => [shot.shotId, shot]));
@@ -196,9 +190,6 @@ async function runWindow(
  */
 export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEditorResult> {
   const { shots, cues, channel, seconds, lessons, provider } = o;
-  // Cấu hình routing (ghi đè AI theo vai) đọc từ DB — lỗi hạ tầng (mất kết nối…) không được làm `runFilmEditor`
-  // ném vì lý do không liên quan AI/quota; rơi về {} thì `crewRoutes` tự lấy mặc định của sổ nhân sự.
-  const routes = crewRoutes("film-editor", await loadCrewOverrides().catch(() => ({})));
   const windows = editWindows(shots);
   const fallback = defaultEdl(shots, channel);
 
@@ -210,13 +201,13 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
   // Cửa sổ KHÔNG có `fixNote` = AI trả được bình thường (fixNote chỉ gắn khi lỗi/bỏ qua quota) — đếm để
   // bên gọi biết EDL này có phải "toàn bộ dựng mặc định" không (xem TSDoc `RunFilmEditorResult.aiWindows`).
   let aiWindows = 0;
-  for (const [windowIndex, window] of windows.entries()) {
+  for (const window of windows) {
     const windowOutcome: WindowResult = quotaExhausted
       ? {
           ...defaultsForWindow(window, fallback),
           fixNote: `Film Editor bỏ qua AI ở cửa sổ ${window.from}-${window.to}s (đã hết quota ở cửa sổ trước), dùng dựng mặc định`,
         }
-      : await runWindow(window, { channel, lessons, provider }, shots, cues, fallback, routes, windowIndex === 0);
+      : await runWindow(window, { channel, lessons, provider }, shots, cues, fallback);
     rawShots.push(...windowOutcome.shots);
     rawMusic.push(...windowOutcome.music);
     rawSfx.push(...windowOutcome.sfx);
@@ -233,8 +224,7 @@ export async function runFilmEditor(o: RunFilmEditorInput): Promise<RunFilmEdito
       const final = await provider.generateJson({
         ...filmEditorColdOpenPrompt({ channel, lessons, shots, cues }),
         schema: filmEditorFinalSchema,
-        routes,
-        role: "film-editor",
+        job: "film-editor",
         tier: "quality",
       });
       coldOpen = final.coldOpen;
@@ -315,7 +305,7 @@ export type PatchEdlInput = {
   channel: ChannelId;
   seconds: number;
   lessons: string;
-  provider: TextProvider;
+  provider: RoutedTextProvider;
 };
 
 /** `failed: true` khi AI không trả được bản sửa (lỗi/quota) — EDL vẫn trả về (giữ bản cũ cho các shot bị nêu), nơi gọi (vòng sửa, Task 11) tự quyết thử lại hay dừng. */
@@ -342,12 +332,10 @@ export async function patchEdl(o: PatchEdlInput): Promise<PatchEdlResult> {
 
   const patchedById = new Map<string, unknown>();
   try {
-    const routes = crewRoutes("film-editor", await loadCrewOverrides());
     const patch = await provider.generateJson({
       ...filmEditorPatchPrompt({ channel, lessons, issues, shots: affectedShots, cues: patchCues }),
       schema: filmEditorPatchSchema,
-      routes,
-      role: "film-editor",
+      job: "technical-editor",
       tier: "quality",
     });
     for (const shot of patch.shots) {

@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { textProvider } from "@/lib/ai";
-import type { Route } from "@/lib/ai/routing";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import type { QcIssue } from "@/lib/crew/qc-types";
 
 type RetentionRisk = { shotId: string; reason: string };
-type RetentionInput = { edl: Edl; script: string; lessons: string; routes: Route[] };
+type RetentionInput = { edl: Edl; script: string; lessons: string };
 type RetentionIssuesInput = { shots: readonly DirectorShot[]; risks: readonly RetentionRisk[] };
 
 const MAX_RISKS = 8;
@@ -15,14 +14,13 @@ const risksSchema = z.object({
 });
 
 /** Predict where the current script and EDL may lose viewers, without writing edits. */
-export async function runRetentionEditor({ edl, script, lessons, routes }: RetentionInput): Promise<{ risks: RetentionRisk[] }> {
-  if (!edl.shots.length || !routes.length || !script.trim()) return { risks: [] };
+export async function runRetentionEditor({ edl, script, lessons }: RetentionInput): Promise<{ risks: RetentionRisk[] }> {
+  if (!edl.shots.length || !script.trim()) return { risks: [] };
   return textProvider().generateJson({
     system: `Dự báo tối đa ${MAX_RISKS} điểm rơi giữ chân có căn cứ. Chỉ dùng shotId trong EDL. Mỗi lý do nêu điểm yếu và gợi ý chỉnh nhịp, không đổi nội dung kể.`,
     prompt: `${lessons}\n\nKỊCH BẢN\n${script}\n\nEDL\n${JSON.stringify(edl)}`,
     schema: risksSchema,
-    routes,
-    role: "retention",
+    job: "retention",
     tier: "quality",
   });
 }

@@ -7,7 +7,8 @@ import { geminiCliConfigured } from "@/lib/ai/cli";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { lessonsFor } from "@/lib/crew/lessons";
-import { crewRoutes, loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
+import { loadJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
+import { loadCrewOverrides, roleEnabled } from "@/lib/crew/overrides";
 import type { Shot } from "@/lib/story/storyboard";
 import type { CrewJobCtx, CrewRecorder } from "../crew";
 import { ffmpeg, pool } from "../ffmpeg";
@@ -57,16 +58,15 @@ export async function refineEdlForRetention({ edl, script, shots, cues, seconds,
       await job.skip("Chưa có bài học giữ chân từ số liệu");
       return edl;
     }
-    const [overrides, canUseGemini] = await Promise.all([loadCrewOverrides(), qcUsedGeminiToday()]);
-    const routes = crewRoutes("retention", overrides).filter(({ provider }) => {
-      if (provider === "gemini") return false;
+    const [jobOverrides, canUseGemini] = await Promise.all([loadJobOverrides(), qcUsedGeminiToday()]);
+    const routes = resolveJobChain("retention", jobOverrides).routes.filter(({ provider }) => {
       return provider !== "gemini-cli" || canUseGemini;
     });
     if (!routes.length) {
       await job.skip("Chưa có route giữ chân dùng được trước QC");
       return edl;
     }
-    const { risks } = await runRetentionEditor({ edl, script, lessons, routes });
+    const { risks } = await runRetentionEditor({ edl, script, lessons });
     const issues = retentionIssues({ shots, risks });
     if (!issues.length) {
       await job.done({ summary: "Không phát hiện cảnh cần sửa nhịp", output: { risks: issues } });
@@ -97,7 +97,7 @@ export async function prepareCrewMedia({ edl, frames, artistFrames, dir, videoId
   if (geminiCliConfigured() && await qcUsedGeminiToday()) {
     const colorist = await recorder.start("colorist", ctx);
     try {
-      graded = await runColorist({ edl, frames, channel, routes: crewRoutes("colorist", overrides) });
+      graded = await runColorist({ edl, frames, channel, routes: resolveJobChain("colorist", await loadJobOverrides()).routes });
       const changed = graded.shots.filter((shot, index) => shot.grade !== edl.shots[index]?.grade).length;
       await colorist.done({ summary: `Đổi tông ${changed} cảnh`, output: graded });
     } catch (error) {
