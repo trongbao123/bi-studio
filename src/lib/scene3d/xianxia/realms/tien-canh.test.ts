@@ -233,3 +233,35 @@ describe("cõi Tiên cảnh", () => {
     for (const { item, spy } of spies) expect(spy).toHaveBeenCalledTimes(isShared(item) ? 0 : 1);
   });
 });
+
+describe("Tiên cảnh: dữ liệu thuần dùng chung giữa các lần dựng (chuyển cảnh không dựng lại)", () => {
+  const meshesOf = (realm: ReturnType<typeof createTienCanhRealm>, name: string): Mesh[] => {
+    const found: Mesh[] = [];
+    realm.scene.traverse((node) => {
+      if (node.name === name) found.push(node as Mesh);
+    });
+    return found;
+  };
+
+  it.each(["rock", "sakura-trunks", "sky-island"])("%s: cùng seed dùng chung geometry đã đánh dấu, vật liệu riêng", (name) => {
+    const first = meshesOf(createTienCanhRealm({ seed: SEED }), name);
+    const second = meshesOf(createTienCanhRealm({ seed: SEED }), name);
+    expect(first.length).toBeGreaterThan(0);
+    first.forEach((mesh, index) => {
+      expect(second[index].geometry).toBe(mesh.geometry);
+      expect(isShared(mesh.geometry)).toBe(true);
+    });
+    expect(second[0].material).not.toBe(first[0].material);
+  });
+
+  it("texture hoa đào dùng chung và dispose cõi không giải phóng nó", () => {
+    const [first] = meshesOf(createTienCanhRealm({ seed: SEED }), "sakura-blossoms") as InstancedMesh[];
+    const realm = createTienCanhRealm({ seed: SEED });
+    const [second] = meshesOf(realm, "sakura-blossoms") as InstancedMesh[];
+    const map = (second.material as { map: Texture }).map;
+    expect((first.material as { map: Texture }).map).toBe(map);
+    const disposed = vi.spyOn(map, "dispose");
+    realm.dispose();
+    expect(disposed).not.toHaveBeenCalled();
+  });
+});
