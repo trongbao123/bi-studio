@@ -285,6 +285,7 @@ export async function disconnectYoutubeAction(channel: string = "main"): Promise
 
 /** Lưu thứ tự AI vẽ ảnh (trang Cài đặt AI). Chuỗi AI văn bản theo việc lưu ở `saveJobRoutesAction`. Job đang chạy nhận cấu hình mới trong ≤ 60 giây. */
 export async function saveAiRoutingAction(images: ImageRoute[]): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
   return attempt(async () => {
     const imageRoutes = normalizeImageRouting(images);
     await db()
