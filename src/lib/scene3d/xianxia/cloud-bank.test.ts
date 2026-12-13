@@ -219,6 +219,36 @@ describe("puff sát camera thu về 0 trong vertex shader", () => {
   });
 });
 
+describe("cụm mây có khối dọc đường bay và lõi trôi theo camera", () => {
+  const CORRIDOR_RADIUS = 5.5;
+  const MIN_CORRIDOR_SHARE = 0.35;
+  const MIN_NOISE_LAYERS = 3;
+
+  it("ít nhất 35% puff nằm trong hành lang quanh trục bay (ngoài vùng lõi) để camera xuyên qua nhiều lớp cụm riêng biệt, ở cả hai phía trước và sau tâm", () => {
+    const table = createCloudBankTable(SEED);
+    let corridor = 0;
+    let before = 0;
+    let after = 0;
+    for (let index = 0; index < CLOUD_PUFFS; index += 1) {
+      const [x, y, z] = [table.offsets[index * 3], table.offsets[index * 3 + 1], table.offsets[index * 3 + 2]];
+      if (Math.hypot(x, y) > CORRIDOR_RADIUS || Math.abs(z) < CLOUD_CORE_RADIUS) continue;
+      corridor += 1;
+      if (z < 0) before += 1;
+      else after += 1;
+    }
+    expect(corridor / CLOUD_PUFFS).toBeGreaterThanOrEqual(MIN_CORRIDOR_SHARE);
+    expect(before).toBeGreaterThan(corridor * 0.3);
+    expect(after).toBeGreaterThan(corridor * 0.3);
+  });
+
+  it("lõi lấy mẫu noise nhiều lớp theo vị trí thế giới dọc đường nhìn (cameraPosition) và theo uTime, nên trôi khi camera di chuyển", () => {
+    const shader = (coreOf(createCloudBank({ seed: SEED })).material as ShaderMaterial).fragmentShader;
+    expect(shader).toMatch(/cameraPosition/);
+    expect(shader).toMatch(/uTime/);
+    expect(shader.match(/coreLayer\(direction/g)?.length ?? 0).toBeGreaterThanOrEqual(MIN_NOISE_LAYERS);
+  });
+});
+
 describe("(c4) dispose", () => {
   it("dispose geometry và material của khối đúng 1 lần (gọi lại không thêm); texture puff dùng chung không bị dispose", () => {
     const bank = createCloudBank({ seed: SEED });

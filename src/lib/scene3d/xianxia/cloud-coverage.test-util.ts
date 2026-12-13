@@ -7,8 +7,8 @@ const BANK_FORWARD = new Vector3(0, 0, 1);
 const WORLD_UP = new Vector3(0, 1, 0);
 /** Mật độ noise trung bình thay cho texture khi tính độ đục (cùng công thức `body * (0,5 + 0,9 * mật độ)` của shader). */
 const MEAN_DENSITY = 0.5;
-const ALPHA_RAMP = { from: 0.1, to: 0.8 } as const;
-const BODY_DENSITY = { floor: 0.5, gain: 0.9 } as const;
+const ALPHA_RAMP = { from: 0.28, to: 0.62 } as const;
+const BODY_DENSITY = { floor: 0.3, gain: 1.3 } as const;
 const OPAQUE_ALPHA = 0.9;
 const OFFSET_STRIDE = 3;
 const HALF = 0.5;

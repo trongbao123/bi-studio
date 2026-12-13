@@ -18,14 +18,17 @@ export const CLOUD_BANK_WIDTH = 14;
 /** Màu mây chặn ở mức này, dưới ngưỡng bloom (0,92) để mây không loé sáng. */
 export const CLOUD_COLOR_CEILING = 0.85;
 /** Độ đục tối đa của một puff ở giữa thân. */
-export const PUFF_PEAK_ALPHA = 0.62;
+export const PUFF_PEAK_ALPHA = 0.8;
 /** Puff mờ dần khi cách camera trong khoảng `near..far`; dưới `near` quad thu về 0 (không raster). */
-export const PUFF_FADE_DISTANCE = { near: 1.5, far: 6 } as const;
+export const PUFF_FADE_DISTANCE = { near: 1, far: 4 } as const;
 
 /** Khối mây hiện dần khi camera lại gần: ẩn hẳn từ khoảng cách `hidden`, hiện hẳn trong `visible`. */
-export const BANK_APPROACH_DISTANCE = { visible: 7, hidden: 12.5 } as const;
+export const BANK_APPROACH_DISTANCE = { visible: 8.5, hidden: 13.8 } as const;
 
-const PUFF_SIZE = { min: 5.5, max: 10 } as const;
+const PUFF_SIZE = { min: 3.5, max: 7 } as const;
+/** Một nửa số puff xếp thành hành lang quanh trục bay để camera xuyên qua nhiều cụm riêng biệt trước và sau lõi. */
+const CORRIDOR_SHARE = 0.5;
+const CORRIDOR_RADIUS = { across: 4.5, rise: 2.5 } as const;
 const PUFF_DRIFT = 0.6;
 const OFFSET_STRIDE = 3;
 const BANK_HEIGHT_RATIO = 0.45;
@@ -69,6 +72,19 @@ export function bankApproachOpacity(distance: number): number {
   return smoothstep(BANK_APPROACH_DISTANCE.hidden, BANK_APPROACH_DISTANCE.visible, distance);
 }
 
+function corridorOffset(random: () => number, halfLength: number): Vector3 {
+  const angle = random() * Math.PI * 2;
+  const spread = Math.sqrt(random());
+  return new Vector3(Math.cos(angle) * spread * CORRIDOR_RADIUS.across, Math.sin(angle) * spread * CORRIDOR_RADIUS.rise, (random() * 2 - 1) * halfLength);
+}
+
+function bodyOffset(random: () => number, semiAxes: Vec3): Vector3 {
+  const direction = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1);
+  if (direction.lengthSq() < MIN_DIRECTION_LENGTH_SQ) direction.set(0, 0, 1);
+  direction.normalize().multiplyScalar(random() ** CENTER_RADIUS_EXPONENT);
+  return new Vector3(direction.x * semiAxes[0], direction.y * semiAxes[1], direction.z * semiAxes[2]);
+}
+
 /**
  * Bảng puff: elipxoit dẹt kéo dài theo trục bay (local +z), dày dần về lõi, không tâm puff nào trong `0,5 × CLOUD_CORE_RADIUS` quanh tâm
  * nên camera bay dọc trục không đâm xuyên tâm puff. Tất định theo `seed`.
@@ -81,10 +97,7 @@ export function createCloudBankTable(seed: number): CloudBankTable {
   const sizes = new Float32Array(CLOUD_PUFFS);
   const phases = new Float32Array(CLOUD_PUFFS);
   for (let index = 0; index < CLOUD_PUFFS; index += 1) {
-    const direction = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1);
-    if (direction.lengthSq() < MIN_DIRECTION_LENGTH_SQ) direction.set(0, 0, 1);
-    direction.normalize().multiplyScalar(random() ** CENTER_RADIUS_EXPONENT);
-    const offset = new Vector3(direction.x * semiAxes[0], direction.y * semiAxes[1], direction.z * semiAxes[2]);
+    const offset = index < CLOUD_PUFFS * CORRIDOR_SHARE ? corridorOffset(random, semiAxes[2]) : bodyOffset(random, semiAxes);
     if (offset.length() < holeRadius) offset.setLength(holeRadius * (1 + random()));
     offset.toArray(offsets, index * OFFSET_STRIDE);
     sizes[index] = PUFF_SIZE.min + random() * (PUFF_SIZE.max - PUFF_SIZE.min);
@@ -113,7 +126,7 @@ export type CloudBank = {
   dispose(): void;
 };
 
-type SharedUniforms = { uTime: IUniform<number>; uVeil: IUniform<Vector3>; uVeilRim: IUniform<Vector3>; uKeyLight: IUniform<Vector3>; uBankOpacity: IUniform<number>; uPuff: IUniform<unknown> };
+type SharedUniforms = { uTime: IUniform<number>; uVeil: IUniform<Vector3>; uVeilRim: IUniform<Vector3>; uKeyLight: IUniform<Vector3>; uBankOpacity: IUniform<number>; uBankCenter: IUniform<Vector3>; uPuff: IUniform<unknown> };
 
 function createPuffMesh(table: CloudBankTable, shared: SharedUniforms): InstancedMesh {
   const geometry = new PlaneGeometry(1, 1);
@@ -166,6 +179,7 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     uVeilRim: { value: new Vector3() },
     uKeyLight: { value: new Vector3(0, 1, 0) },
     uBankOpacity: { value: 0 },
+    uBankCenter: { value: new Vector3() },
     uPuff: { value: sharedAsset(PUFF_TEXTURE_KEY, () => createCloudNoiseTexture(NOISE_SIZE)) },
   };
   const coreOpacityUniform: IUniform<number> = { value: 0 };
@@ -188,6 +202,7 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     object,
     place(newCenter, axis) {
       center.fromArray(newCenter);
+      shared.uBankCenter.value.copy(center);
       object.position.copy(center);
       object.quaternion.setFromUnitVectors(BANK_FORWARD, new Vector3(...axis).normalize());
     },
