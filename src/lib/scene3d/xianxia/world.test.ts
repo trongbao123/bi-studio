@@ -7,6 +7,7 @@ import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/x
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import { TIEN_CANH_LOOK, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { createXianxiaWorld, STILL_DIM, type RealmSwitch } from "@/lib/scene3d/xianxia/world";
 
@@ -32,6 +33,7 @@ vi.mock("@/lib/scene3d/xianxia/dragon", async (importOriginal) => {
 const SIZE = { width: 640, height: 360 };
 const DIRECT: RenderQuality = { ...FILM_QUALITY, postFx: false };
 const IDENTITY = (id: RealmId): RealmId => id;
+const FAKE_LOOK: RealmLook = { ...structuredClone(TIEN_CANH_LOOK), exposure: 0.8, haze: 0.004, bloomStrength: 0.5 };
 const FRAME_STEP = 1 / 60;
 const POSITION_TOLERANCE = 1e-6;
 const DRIFT_BOUND = 0.5;
@@ -56,6 +58,7 @@ function makeRealmFactory() {
     const realm: FakeRealm = {
       id,
       scene: new Scene(),
+      look: FAKE_LOOK,
       stationFor: (requested) => structuredClone(TIEN_CANH_STATIONS[requested]),
       actorPathsFor: vi.fn<(requested: RealmId, layout: ActorLayout) => ActorPaths>(() => ({ dragon: pathFor(index), phoenix: pathFor(index + 4) })),
       update: vi.fn(),
@@ -104,9 +107,9 @@ function makeRenderer() {
 }
 
 function makeChainFactory() {
-  const chains: Array<{ plan: PostChainPlan; chain: PostChain & { render: ReturnType<typeof vi.fn>; setSize: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> } }> = [];
+  const chains: Array<{ plan: PostChainPlan; chain: PostChain & { render: ReturnType<typeof vi.fn>; setSize: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn>; setLook: ReturnType<typeof vi.fn>; setTime: ReturnType<typeof vi.fn> } }> = [];
   const factory = vi.fn<PostChainFactory>((_renderer, plan) => {
-    const chain = { render: vi.fn(), setSize: vi.fn(), dispose: vi.fn() };
+    const chain = { render: vi.fn(), setSize: vi.fn(), dispose: vi.fn(), setLook: vi.fn(), setTime: vi.fn(), sceneTarget: vi.fn(() => null) };
     chains.push({ plan, chain });
     return chain as unknown as PostChain;
   });
@@ -573,5 +576,29 @@ describe("cõi mặc định theo sổ cõi", () => {
     await expect(rig.world.setRealm(choice("day-bien"))).resolves.toBe("failed");
     expect(rig.onError).toHaveBeenCalledWith(expect.objectContaining({ message: "Cõi chưa dựng: day-bien" }));
     rig.world.dispose();
+  });
+});
+
+describe("look theo cõi áp vào hậu kỳ", () => {
+  it("dựng cõi đầu: chain nhận look của cõi và exposure của renderer khớp look.exposure", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    expect(rig.chains[0].chain.setLook).toHaveBeenLastCalledWith(expect.objectContaining({ grade: FAKE_LOOK.grade, bloomStrength: FAKE_LOOK.bloomStrength, haze: FAKE_LOOK.haze }));
+    expect(rig.spy.toneMappingExposure).toBe(FAKE_LOOK.exposure);
+  });
+
+  it("renderAt(t) đẩy t tuyệt đối vào chain", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    rig.world.renderAt(6);
+    expect(rig.chains[0].chain.setTime).toHaveBeenLastCalledWith(6);
+  });
+
+  it("đổi bậc chất lượng dựng lại chain: chain mới nhận look và thời gian hiện tại trước khung đầu", async () => {
+    const rig = await readyRig({ quality: FILM_QUALITY });
+    rig.world.renderAt(6);
+    rig.world.setQuality({ ...FILM_QUALITY, bloomScale: 0.25 });
+    const rebuilt = rig.chains[1].chain;
+    expect(rebuilt.render).not.toHaveBeenCalled();
+    expect(rebuilt.setLook).toHaveBeenLastCalledWith(expect.objectContaining({ grade: FAKE_LOOK.grade, bloomStrength: FAKE_LOOK.bloomStrength, haze: FAKE_LOOK.haze }));
+    expect(rebuilt.setTime).toHaveBeenLastCalledWith(6);
   });
 });
