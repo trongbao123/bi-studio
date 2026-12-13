@@ -1,3 +1,4 @@
+import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 
 /** Thời gian một chuyến bay giữa hai trạm (giây). */
@@ -46,9 +47,89 @@ export function cameraFlight(from: CameraStation, to: CameraStation, u: number, 
   return out;
 }
 
-/** Độ mờ lớp mây phủ màn hình: 0 ở hai đầu chuyến bay, 1 ở giữa. */
-export function cloudOpacity(u: number): number {
-  return Math.sin(Math.PI * clamp01(u));
+/** Khoảng lao vào khối mây (rồi lùi ra khỏi nó ở cõi đích) của chuyến bay khác cõi. */
+export const CROSS_REALM_REACH = 12;
+
+/** Tiến độ tuyệt đối u của chuyến bay khác cõi mà tại đó chặng, cảnh và đường nhân vật cùng đổi. */
+export const COMMIT_PROGRESS = 0.5;
+
+/** Cửa sổ u mà look nội suy; nằm trọn lúc camera ở trong lõi mây (u ∈ [start, end] quanh `COMMIT_PROGRESS`). */
+export const LOOK_BLEND = { start: 0.42, end: 0.58 } as const;
+
+const FALLBACK_FORWARD: Vec3 = [0, 0, -1];
+const MIN_FORWARD_LENGTH = 1e-9;
+const exitScratch = createStation();
+const entryScratch = createStation();
+
+/** Hướng nhìn đơn vị của trạm; điểm nhìn trùng vị trí thì nhìn về -z. */
+function forwardOf(station: CameraStation): Vec3 {
+  const x = station.target[0] - station.position[0];
+  const y = station.target[1] - station.position[1];
+  const z = station.target[2] - station.position[2];
+  const length = Math.hypot(x, y, z);
+  return length < MIN_FORWARD_LENGTH ? FALLBACK_FORWARD : [x / length, y / length, z / length];
+}
+
+/**
+ * Trạm camera ở tâm khối mây phía cõi cũ: lao `CROSS_REALM_REACH` theo hướng nhìn của `from` và nâng `CLOUD_LIFT`; giữ điểm nhìn và fov.
+ *
+ * @param out nơi ghi kết quả; bỏ trống thì tạo mới.
+ */
+export function exitStation(from: CameraStation, out: CameraStation = createStation()): CameraStation {
+  const forward = forwardOf(from);
+  for (let axis = 0; axis < 3; axis += 1) {
+    out.position[axis] = from.position[axis] + forward[axis] * CROSS_REALM_REACH;
+    out.target[axis] = from.target[axis];
+  }
+  out.position[1] += CLOUD_LIFT;
+  out.fov = from.fov;
+  return out;
+}
+
+/**
+ * Trạm camera ở tâm khối mây phía cõi mới: lùi `CROSS_REALM_REACH` khỏi trạm đích `to` (ngược hướng nhìn) và nâng `CLOUD_LIFT`; nhìn về điểm nhìn của `to`.
+ *
+ * @param out nơi ghi kết quả; bỏ trống thì tạo mới.
+ */
+export function entryStation(to: CameraStation, out: CameraStation = createStation()): CameraStation {
+  const forward = forwardOf(to);
+  for (let axis = 0; axis < 3; axis += 1) {
+    out.position[axis] = to.position[axis] - forward[axis] * CROSS_REALM_REACH;
+    out.target[axis] = to.target[axis];
+  }
+  out.position[1] += CLOUD_LIFT;
+  out.fov = to.fov;
+  return out;
+}
+
+/** Bay thẳng `from` → `to` theo `easeInOut`, không nâng giữa đường (trạm vào/ra khối mây đã mang sẵn độ nâng `CLOUD_LIFT`). */
+function flyStraight(from: CameraStation, to: CameraStation, u: number, out: CameraStation): CameraStation {
+  const eased = easeInOut(clamp01(u));
+  for (let axis = 0; axis < 3; axis += 1) {
+    out.position[axis] = blend(from.position[axis], to.position[axis], eased);
+    out.target[axis] = blend(from.target[axis], to.target[axis], eased);
+  }
+  out.fov = blend(from.fov, to.fov, eased);
+  return out;
+}
+
+/**
+ * Camera của chuyến bay khác cõi hai chặng: u < `COMMIT_PROGRESS` bay `from` → `exitStation(from)` trong hệ cõi cũ,
+ * ngược lại bay `entryStation(to)` → `to` trong hệ cõi mới (hai hệ có thể cách nhau rất xa); mỗi chặng bay thẳng, không nâng thêm giữa đường.
+ *
+ * @param u tiến độ, kẹp vào [0, 1].
+ * @param out nơi ghi kết quả; bỏ trống thì tạo mới.
+ * @remarks Tại u = `COMMIT_PROGRESS` camera nhảy từ tâm khối mây cõi cũ sang tâm khối mây cõi mới; lúc đó cả hai bị lõi mây che kín.
+ */
+export function crossRealmFlight(from: CameraStation, to: CameraStation, u: number, out: CameraStation = createStation()): CameraStation {
+  const progress = clamp01(u);
+  if (progress < COMMIT_PROGRESS) return flyStraight(from, exitStation(from, exitScratch), progress / COMMIT_PROGRESS, out);
+  return flyStraight(entryStation(to, entryScratch), to, (progress - COMMIT_PROGRESS) / (1 - COMMIT_PROGRESS), out);
+}
+
+/** Trọng số nội suy look theo tiến độ chuyến bay: 0 trước `LOOK_BLEND.start`, 1 sau `LOOK_BLEND.end`, mượt ở giữa. */
+export function lookBlend(u: number): number {
+  return easeInOut(clamp01((clamp01(u) - LOOK_BLEND.start) / (LOOK_BLEND.end - LOOK_BLEND.start)));
 }
 
 /**

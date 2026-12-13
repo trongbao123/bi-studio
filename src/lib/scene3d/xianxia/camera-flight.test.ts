@@ -152,7 +152,7 @@ describe("crossRealmFlight: hai chặng, đổi chặng ở u = COMMIT_PROGRESS"
     for (let step = 0; step < CHAPTER_SAMPLES; step += 1) {
       const u = step / CHAPTER_SAMPLES;
       const next = (step + 1) / CHAPTER_SAMPLES;
-      const sameChapter = u < COMMIT_PROGRESS === next < COMMIT_PROGRESS || next === COMMIT_PROGRESS;
+      const sameChapter = u < COMMIT_PROGRESS === next < COMMIT_PROGRESS;
       if (!sameChapter) continue;
       expect(gap(crossRealmFlight(from, to, u), crossRealmFlight(from, to, next)), `u=${u}`).toBeLessThan(bound);
     }

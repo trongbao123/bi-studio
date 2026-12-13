@@ -9,7 +9,7 @@ import { parseXianxiaClipArg, parseXianxiaShotArg, runXianxiaClip, runXianxiaPos
 const DEFAULT_SHOT_DIR = ".devkit/shots";
 const DEFAULT_POSTER_DIR = "public/realms";
 const POSTER_COMMAND = "xianxiaposter";
-const SUPPORTED_SYNTAX = "xianxiashot:<scene>:<giây>[:WxH] | xianxiaclip:<realm>:<giây>[:WxH] | xianxiaposter";
+const SUPPORTED_SYNTAX = "xianxiashot:<scene>[~<realm>]:<giây>[:WxH] | xianxiaclip:<realm>[~<realm>]:<giây>[:WxH] | xianxiaposter";
 
 /** Đọc `XIANXIA_STATION`: bỏ trống → `undefined`; không phải một `RealmId` có trạm thì ném lỗi kèm danh sách hợp lệ (trước khi mở Chrome). */
 export function parseShotStation(value: string | undefined): RealmId | undefined {
@@ -45,7 +45,7 @@ function runClipCommand(arg: string): Promise<unknown> {
   try {
     const config = parseXianxiaClipArg(arg);
     const out = process.env.XIANXIA_CLIP_OUT ?? `${DEFAULT_SHOT_DIR}/xianxia-${config.realm}-${config.seconds}s.mp4`;
-    return runXianxiaClip(config, { out, gpu: process.env.XIANXIA_GPU === "1", log: console.log }).then(async (result) => {
+    return runXianxiaClip(config, { out, gpu: process.env.XIANXIA_GPU === "1", station: parseShotStation(process.env.XIANXIA_STATION), log: console.log }).then(async (result) => {
       console.log(`Đã xuất ${out} (${result.frames} khung)`);
       await publishClipCredits(out);
       return result;

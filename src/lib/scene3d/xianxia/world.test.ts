@@ -667,7 +667,7 @@ const coreOpacityIn = (scene: Scene): number => (uniformOf(scene, "cloud-core", 
 const veilIn = (scene: Scene): number[] => (uniformOf(scene, "cloud-puffs", "uVeil") as { toArray(): number[] } | undefined)?.toArray() ?? [];
 const bankIn = (scene: Scene): Object3D | undefined => scene.getObjectByName("cloud-bank");
 
-type Frame = { index: number; t: number; u: number; scene: Scene; camera: number[]; exposure: number };
+type Frame = { index: number; t: number; u: number; scene: Scene; camera: number[]; exposure: number; core: number };
 
 /** Vẽ `count` khung 60 Hz bắt đầu từ khung số `first` (mốc t = START + index/60); `u` tính từ `origin` (mặc định START). */
 function playFrames(rig: Rig, span: { first: number; count: number; origin?: number }): Frame[] {
@@ -676,7 +676,7 @@ function playFrames(rig: Rig, span: { first: number; count: number; origin?: num
     const t = START + index * FRAME_STEP;
     rig.world.renderAt(t);
     const drawn = rig.drawn.at(-1)!;
-    frames.push({ index, t, u: (t - (span.origin ?? START)) / TRANSITION_SEC, scene: drawn.scene, camera: drawn.camera.position.toArray(), exposure: rig.spy.toneMappingExposure });
+    frames.push({ index, t, u: (t - (span.origin ?? START)) / TRANSITION_SEC, scene: drawn.scene, camera: drawn.camera.position.toArray(), exposure: rig.spy.toneMappingExposure, core: coreOpacityIn(drawn.scene) });
   }
   return frames;
 }
@@ -706,8 +706,8 @@ describe("chuyển cảnh khác cõi: chặng và commit cùng khoá u = COMMIT_
       const station = before ? stationOf("tien-canh") : stationOf("thu-cac", OFFSET_B);
       expect(gapBetween(frame.camera, station.position), `khung ${index}`).toBeLessThanOrEqual(NEAR_STATION);
     });
-    expect(coreOpacityIn(frames[commit - 1].scene)).toBeGreaterThanOrEqual(SEALED);
-    expect(coreOpacityIn(frames[commit].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(frames[commit - 1].core).toBeGreaterThanOrEqual(SEALED);
+    expect(frames[commit].core).toBeGreaterThanOrEqual(SEALED);
   });
 
   it("khối mây thoát cảnh cũ ngay khi cõi cũ dispose và thoát cảnh mới khi hết chuyến", async () => {
@@ -969,7 +969,7 @@ describe("gọi dồn khi đang chuyển cảnh khác cõi", () => {
     const commit = firstFrameIn(frames, c.scene);
     expect(frames[commit].u).toBeGreaterThanOrEqual(COMMIT_PROGRESS);
     expect(frames[commit - 1].u).toBeLessThan(COMMIT_PROGRESS);
-    expect(coreOpacityIn(frames[commit].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(frames[commit].core).toBeGreaterThanOrEqual(SEALED);
     frames.slice(commit).forEach((frame) => expect(gapBetween(frame.camera, stationOf("bien-may", OFFSET_C).position)).toBeLessThanOrEqual(NEAR_STATION));
     expect([a.disposeCount(), c.disposeCount()]).toEqual([1, 0]);
     expect(rig.world.isBusy()).toBe(false);
@@ -1001,7 +1001,7 @@ describe("gọi dồn khi đang chuyển cảnh khác cõi", () => {
     expect(b.disposeCount()).toBe(0);
     expect(a.disposeCount()).toBe(1);
     expect(frames.at(-1)!.scene).toBe(b.scene);
-    expect(coreOpacityIn(frames[firstFrameIn(frames, b.scene)].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(frames[firstFrameIn(frames, b.scene)].core).toBeGreaterThanOrEqual(SEALED);
     expect(b.actorPathsFor).toHaveBeenLastCalledWith("bien-may", "film");
     expect(gapBetween(frames.at(-1)!.camera, stationOf("bien-may", OFFSET_B).position)).toBeLessThanOrEqual(NEAR_STATION);
   });
@@ -1033,7 +1033,7 @@ describe("gọi dồn khi đang chuyển cảnh khác cõi", () => {
     const commit = firstFrameIn(second, c.scene);
     expect(second[commit].u).toBeGreaterThanOrEqual(COMMIT_PROGRESS);
     expect(second[commit - 1].u).toBeLessThan(COMMIT_PROGRESS);
-    expect(coreOpacityIn(second[commit].scene)).toBeGreaterThanOrEqual(SEALED);
+    expect(second[commit].core).toBeGreaterThanOrEqual(SEALED);
     expect(b.disposeCount()).toBe(1);
     const exposures = all.map((frame) => frame.exposure);
     const span = Math.max(...exposures) - Math.min(...exposures);

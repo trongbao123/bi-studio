@@ -1,5 +1,5 @@
 import { ACESFilmicToneMapping, PerspectiveCamera, Scene, type Object3D, type WebGLRenderer } from "three";
-import { cameraDrift, cameraFlight, cloudOpacity, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
+import { cameraDrift, cameraFlight, COMMIT_PROGRESS, crossRealmFlight, lookBlend, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
 import { createPostChain, type PostChainFactory } from "@/lib/scene3d/xianxia/post-fx";
 import { stillQuality, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/scene3d/xianxia/realm";
@@ -7,8 +7,9 @@ import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scen
 import { releaseSharedAssets, retainSharedAssets } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
-import { CLOUD_PALETTE, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
-import { cloudDrift, createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
+import { apexCloudSpot, createTransitionClouds, entryCloudSpot, exitCloudSpot, type CloudSlot, type CloudSpot, type TransitionClouds } from "@/lib/scene3d/xianxia/world-clouds";
+import { cloneLook, mixLook, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
 import { createPostController, type PostController } from "@/lib/scene3d/xianxia/world-post";
 
 export type WorldSize = { width: number; height: number };
@@ -51,16 +52,15 @@ const CLEAR_COLOR = 0x05060a;
 const CAMERA_NEAR = 0.5;
 const CAMERA_FAR = 2500;
 const CAMERA_FOV_DEFAULT = 40;
-/** Cảnh đổi sang cõi mới đúng lúc mây phủ kín (giữa chuyến bay). */
-const FLIGHT_COMMIT_PROGRESS = 0.5;
 const DIM_COLOR = [0, 0, 0] as const;
+const BANK_SEED_OFFSET = 1;
 
 /** Một lời gọi `setRealm` đã dựng xong cõi hoặc dùng lại cõi đang hiện. */
 type Request = {
   choice: RealmChoice;
   realmId: RealmId;
   realm: Realm;
-  /** Cõi do request dựng thì request huỷ phải dispose; cõi đang hiện của world thì không. */
+  /** Cõi do request dựng thì request huỷ phải dispose; cõi đang hiện của world thì không. Request đổi trạm của cõi đang bay tới thừa hưởng quyền sở hữu của chuyến trước. */
   owned: boolean;
   station: CameraStation;
   settle(result: RealmSwitch): void;
@@ -68,18 +68,20 @@ type Request = {
 
 type Displayed = { realm: Realm; realmId: RealmId; stationKey: RealmId; still: boolean; station: CameraStation };
 
+/** `cross`: đổi sang cõi khác (hai chặng, đổi cảnh ở lõi mây); `local`: cùng cõi, khác trạm (một khối mây ở đỉnh đường bay). */
+type FlightKind = "cross" | "local";
+
 type Flight = {
   request: Request;
+  kind: FlightKind;
   startSec: number;
-  /** Thời lượng thật: chuyến nối tiếp lúc mây đã dày chỉ cần phần còn lại của đường lên. */
-  durationSec: number;
-  /** Tiến độ mây khi chuyến bắt đầu (0 với chuyến thường), để mây không tụt khi đổi đích giữa chừng. */
-  cloudStart: number;
-  commitSec: number;
-  endSec: number;
   from: CameraStation;
   to: CameraStation;
   committed: boolean;
+  /** `lookBlend` tại lúc chốt look nền (0 với chuyến mới); trọng số look = phần còn lại của `lookBlend` sau mốc này, để đổi đích giữa cửa sổ không làm look nhảy. */
+  blendFloor: number;
+  /** `lookBlend` của khung vừa vẽ gần nhất. */
+  shownBlend: number;
 };
 
 const blankStation = (): CameraStation => ({ position: [0, 0, 0], target: [0, 0, 0], fov: 0 });
@@ -113,8 +115,8 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private readonly resolveRealm: (id: RealmId) => RealmId;
   private readonly camera: PerspectiveCamera;
   private readonly post: PostController;
-  private readonly cloud: ScreenOverlay = createScreenOverlay({ name: "screen-cloud", color: CLOUD_PALETTE.body, cloud: true });
-  private readonly dim: ScreenOverlay = createScreenOverlay({ name: "screen-dim", color: DIM_COLOR, cloud: false });
+  private readonly dim: ScreenOverlay = createScreenOverlay({ name: "screen-dim", color: DIM_COLOR });
+  private readonly clouds: TransitionClouds;
   private readonly idleScene = new Scene();
   private readonly pose = blankStation();
   private readonly driftScratch = blankStation();
@@ -125,7 +127,8 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private compiling: Request | null = null;
   private queued: Request | null = null;
   private flight: Flight | null = null;
-  private cloudLevel = 0;
+  private looks: { base: RealmLook; mix: RealmLook } | null = null;
+  private appliedLook: RealmLook | null = null;
   private disposed = false;
 
   constructor(private readonly opts: XianxiaWorldOptions) {
@@ -138,6 +141,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.camera = new PerspectiveCamera(CAMERA_FOV_DEFAULT, opts.size.width / opts.size.height, CAMERA_NEAR, CAMERA_FAR);
     this.post = createPostController({ renderer: opts.renderer, factory: opts.postChainFactory ?? createPostChain, size: opts.size, quality: opts.quality });
     retainSharedAssets();
+    this.clouds = createTransitionClouds({ seed: (opts.seed ?? 0) + BANK_SEED_OFFSET, particleDensity: opts.quality.particleDensity });
   }
 
   isBusy(): boolean {
@@ -171,7 +175,6 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.flushQuality();
     this.post.setTime(tSec);
     this.poseCamera(tSec);
-    this.cloud.setTime(tSec);
     if (!this.displayed) {
       this.post.render(this.idleScene, this.camera);
       return;
@@ -197,15 +200,19 @@ class XianxiaWorldImpl implements XianxiaWorld {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.supersedePending();
-    if (this.flight && !this.flight.committed && this.flight.request.owned) this.flight.request.realm.dispose();
-    this.flight = null;
-    this.actors?.dispose();
-    this.displayed?.realm.dispose();
-    this.post.dispose();
-    releaseSharedAssets();
-    this.cloud.dispose();
-    this.dim.dispose();
+    try {
+      this.clouds.hideAll();
+      this.supersedePending();
+      if (this.flight && !this.flight.committed && this.flight.request.owned) this.flight.request.realm.dispose();
+      this.flight = null;
+      this.actors?.dispose();
+      this.displayed?.realm.dispose();
+      this.post.dispose();
+      this.dim.dispose();
+      this.clouds.dispose();
+    } finally {
+      releaseSharedAssets();
+    }
   }
 
   private effectiveQuality(still: boolean): RenderQuality {
@@ -217,6 +224,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.pendingQuality = null;
     if (this.displayed) this.displayed.realm.setQuality(this.effectiveQuality(this.displayed.still));
     this.actors?.setQuality(quality);
+    this.clouds.setDensity(quality.particleDensity);
     this.post.setQuality(quality);
   }
 
@@ -225,7 +233,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
   }
 
   private mountOverlays(scene: Scene): void {
-    scene.add(this.cloud.mesh, this.dim.mesh);
+    scene.add(this.dim.mesh);
   }
 
   private supersedePending(): void {
@@ -257,7 +265,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private async installAfterCompile(request: Request, done: Promise<RealmSwitch>): Promise<RealmSwitch> {
     this.compiling = request;
     try {
-      await this.renderer.compileAsync(request.realm.scene, this.camera);
+      await this.compileBeforeFlight(request.realm);
     } catch (error) {
       if (this.compiling !== request) return done;
       this.compiling = null;
@@ -284,6 +292,13 @@ class XianxiaWorldImpl implements XianxiaWorld {
     return done;
   }
 
+  /** Biên dịch trước cảnh đích, nhân vật và hai khối mây với render target của hậu kỳ đang bind, nên lần vẽ đầu không khựng vì shader. */
+  private compileBeforeFlight(realm: Realm): Promise<unknown> {
+    const { camera, post } = this;
+    const objects: Object3D[] = [realm.scene, ...(this.actors?.objects() ?? []), ...this.clouds.objects()];
+    return Promise.all(objects.map((object) => post.compileAsync(object, camera, realm.scene)));
+  }
+
   private actorPathsOf(request: Request): ReturnType<Realm["actorPathsFor"]> {
     return request.realm.actorPathsFor(request.choice.realm, this.opts.actorLayout ?? "film");
   }
@@ -300,45 +315,113 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.actors = actors;
     this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);
+    this.looks = { base: cloneLook(request.realm.look), mix: cloneLook(request.realm.look) };
+    this.actors.setCast(request.realm.look.cast);
     this.applyLook(request.realm.look);
   }
 
   private applyLook(look: RealmLook): void {
+    this.appliedLook = look;
     this.renderer.toneMappingExposure = look.exposure;
     this.post.setLook(look);
   }
 
-  /**
-   * Bắt đầu bay từ tư thế camera đang hiện tới trạm của `request`. Đang bay dở thì bay tiếp từ tư thế hiện tại với mây
-   * tiếp nối độ đục hiện có; đích cũ chưa kịp hiện thì bị bỏ (dispose), không cắt cảnh.
-   */
-  private startFlight(request: Request, tSec: number): void {
-    const previous = this.flight;
-    const from = previous ? copyStation(this.pose, blankStation()) : copyStation(cameraDrift(this.displayed!.station, tSec, this.displayed!.still, this.driftScratch), blankStation());
-    if (previous && !previous.committed && previous.request.owned && previous.request.realm !== request.realm) previous.request.realm.dispose();
-    const cloudStart = previous ? Math.asin(Math.min(1, this.cloudLevel)) / Math.PI : 0;
-    const durationSec = TRANSITION_SEC * (1 - cloudStart);
-    const to = copyStation(cameraDrift(request.station, tSec + durationSec, request.choice.still, this.driftScratch), blankStation());
-    this.cloud.setDrift(...cloudDrift(from, to));
-    this.actors?.flyTo(this.actorPathsOf(request), TRANSITION_SEC);
-    const toCommit = Math.max(0, FLIGHT_COMMIT_PROGRESS - cloudStart) / (1 - cloudStart);
-    this.flight = { request, startSec: tSec, durationSec, cloudStart, commitSec: tSec + durationSec * toCommit, endSec: tSec + durationSec, from, to, committed: false };
+  /** Giữ bản sao look đang áp làm điểm xuất phát của lần nội suy kế tiếp. */
+  private snapshotAppliedLook(): void {
+    const { base } = this.looks!;
+    mixLook(this.appliedLook!, this.appliedLook!, 0, base);
   }
 
-  /** Đổi cảnh hiện sang cõi đích: chuyển nhân vật + lớp phủ, dispose cõi cũ, áp chất lượng theo `still` của đích. */
-  private commit(target: Flight): void {
+  /** Đặt khối mây vào cảnh với màu của look đang áp. */
+  private showCloud(slot: CloudSlot, scene: Scene, spot: CloudSpot): void {
+    this.clouds.show(slot, { ...spot, scene, style: this.appliedLook! });
+  }
+
+  /** Chuyến cùng cõi: khối mây ở đỉnh đường bay; chuyến khác cõi: khối mây cõi cũ ở `exitStation`. */
+  private showExitCloud(flight: Flight): void {
+    const spot = flight.kind === "cross" ? exitCloudSpot(flight.from) : apexCloudSpot(flight.from, flight.to);
+    this.showCloud("exit", this.displayed!.realm.scene, spot);
+  }
+
+  /** Khối mây cõi mới ở `entryStation` của trạm đích, gắn vào cảnh đích. */
+  private showEntryCloud(flight: Flight): void {
+    this.showCloud("entry", flight.request.realm.scene, entryCloudSpot(flight.to));
+  }
+
+  /**
+   * Bắt đầu bay từ tư thế camera đang hiện tới trạm của `request`.
+   *
+   * @remarks Chuyến khác cõi chưa commit mà đích mới cũng khác cõi thì giữ nguyên mốc thời gian, chỉ đổi đích (đích cũ chưa hiện bị dispose);
+   * các trường hợp còn lại bay từ tư thế hiện tại với u = 0. Nhân vật chỉ đổi đường ở commit với chuyến khác cõi.
+   */
+  private startFlight(request: Request, tSec: number): void {
+    const displayed = this.displayed!;
+    const previous = this.flight;
+    const kind: FlightKind = request.realm === displayed.realm ? "local" : "cross";
+    if (previous && !previous.committed && previous.kind === "cross" && kind === "cross") {
+      this.retargetFlight(previous, request);
+      return;
+    }
+    this.releaseAbandonedFlight(previous, request);
+    const from = previous ? copyStation(this.pose, blankStation()) : copyStation(cameraDrift(displayed.station, tSec, displayed.still, this.driftScratch), blankStation());
+    const to = copyStation(cameraDrift(request.station, tSec + TRANSITION_SEC, request.choice.still, this.driftScratch), blankStation());
+    this.snapshotAppliedLook();
+    if (kind === "local") this.actors?.flyTo(this.actorPathsOf(request), TRANSITION_SEC);
+    const flight: Flight = { request, kind, startSec: tSec, from, to, committed: false, blendFloor: 0, shownBlend: 0 };
+    this.flight = flight;
+    this.showExitCloud(flight);
+    if (kind === "cross") this.showEntryCloud(flight);
+  }
+
+  /** Đổi đích của chuyến khác cõi chưa commit: mốc `startSec` giữ nguyên, look nền là look đang áp. */
+  private retargetFlight(flight: Flight, request: Request): void {
+    const abandoned = flight.request;
+    this.snapshotAppliedLook();
+    flight.blendFloor = flight.shownBlend;
+    flight.request = request;
+    flight.to = copyStation(cameraDrift(request.station, flight.startSec + TRANSITION_SEC, request.choice.still, this.driftScratch), blankStation());
+    this.showEntryCloud(flight);
+    if (request.realm === abandoned.realm) request.owned = abandoned.owned;
+    else if (abandoned.owned) abandoned.realm.dispose();
+  }
+
+  /** Chuyến trước bị thay: bỏ đích chưa hiện (nếu do chuyến đó dựng) và gỡ khối mây cõi mới đang còn trong cảnh. */
+  private releaseAbandonedFlight(previous: Flight | null, next: Request): void {
+    if (!previous) return;
+    const isUnshownTarget = !previous.committed && previous.request.owned && previous.request.realm !== next.realm;
+    if (isUnshownTarget) previous.request.realm.dispose();
+    if (previous.committed && previous.kind === "cross") this.clouds.hide("entry");
+  }
+
+  /**
+   * Đổi cảnh hiện sang cõi đích. Chuyến khác cõi: gỡ khối mây cõi cũ khỏi cảnh, chuyển nhân vật + lớp tối sang cảnh mới, nhân vật đi theo đường cõi mới
+   * (`flyTo(…, 0)`) và theo `cast` của cõi mới, dispose cõi cũ, đặt khối mây cõi mới quanh camera. Mọi chuyến áp chất lượng theo `still` của đích.
+   */
+  private commit(flight: Flight): void {
     const previous = this.displayed!;
-    const { request } = target;
-    if (request.realm !== previous.realm) {
+    const { request } = flight;
+    if (flight.kind === "cross") {
+      this.clouds.hide("exit");
       this.actors?.mountOn(request.realm.scene);
       this.mountOverlays(request.realm.scene);
+      this.actors?.flyTo(this.actorPathsOf(request), 0);
+      this.actors?.setCast(request.realm.look.cast);
       previous.realm.dispose();
     }
     this.displayed = toDisplayed(request);
     this.dim.setOpacity(request.choice.still ? STILL_DIM : 0);
     request.realm.setQuality(this.effectiveQuality(request.choice.still));
-    this.applyLook(request.realm.look);
-    target.committed = true;
+    flight.committed = true;
+  }
+
+  /** Tiến độ tuyệt đối u của chuyến tại `tSec`, kẹp vào [0, 1]; mọi quyết định theo u (chặng camera, commit, look) dùng đúng giá trị này. */
+  private progressOf(flight: Flight, tSec: number): number {
+    return clamp01((tSec - flight.startSec) / TRANSITION_SEC);
+  }
+
+  private finishFlight(): void {
+    this.flight = null;
+    this.clouds.hideAll();
   }
 
   private advance(tSec: number): void {
@@ -347,19 +430,17 @@ class XianxiaWorldImpl implements XianxiaWorld {
       this.queued = null;
       this.startFlight(request, tSec);
     }
-    if (!this.flight) return;
-    if (!this.flight.committed && tSec >= this.flight.commitSec) this.commit(this.flight);
-    if (tSec >= this.flight.endSec) this.flight = null;
+    const flight = this.flight;
+    if (!flight) return;
+    if (!flight.committed && this.progressOf(flight, tSec) >= COMMIT_PROGRESS) this.commit(flight);
+    if (tSec >= flight.startSec + TRANSITION_SEC) this.finishFlight();
   }
 
   private poseCamera(tSec: number): void {
     if (!this.displayed) return;
     const { flight, pose, camera } = this;
-    const progress = flight ? clamp01((tSec - flight.startSec) / flight.durationSec) : 0;
-    if (flight) cameraFlight(flight.from, flight.to, progress, pose);
+    if (flight) this.poseFlight(flight, tSec);
     else cameraDrift(this.displayed.station, tSec, this.displayed.still, pose);
-    this.cloudLevel = flight ? cloudOpacity(flight.cloudStart + progress * (1 - flight.cloudStart)) : 0;
-    this.cloud.setOpacity(this.cloudLevel);
     camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
     camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
     if (camera.fov !== pose.fov) {
@@ -367,15 +448,39 @@ class XianxiaWorldImpl implements XianxiaWorld {
       camera.updateProjectionMatrix();
     }
   }
+
+  /** Camera của chuyến, look nội suy (chuyến khác cõi) và khối mây đang hiện quanh camera. */
+  private poseFlight(flight: Flight, tSec: number): void {
+    const progress = this.progressOf(flight, tSec);
+    if (flight.kind === "cross") crossRealmFlight(flight.from, flight.to, progress, this.pose);
+    else cameraFlight(flight.from, flight.to, progress, this.pose);
+    this.applyFlightLook(flight, progress);
+    const slot: CloudSlot = flight.kind === "cross" && flight.committed ? "entry" : "exit";
+    this.clouds.follow(slot, { cameraPosition: this.pose.position, tSec, style: flight.kind === "cross" ? this.appliedLook! : undefined });
+  }
+
+  /** Nội suy look nền → look đích theo `lookBlend`; sau cửa sổ thì áp đúng look hằng của đích. */
+  private applyFlightLook(flight: Flight, progress: number): void {
+    const target = flight.request.realm.look;
+    flight.shownBlend = lookBlend(progress);
+    const weight = (flight.shownBlend - flight.blendFloor) / (1 - flight.blendFloor);
+    if (weight >= 1) {
+      this.applyLook(target);
+      return;
+    }
+    const { base, mix } = this.looks!;
+    this.applyLook(mixLook(base, target, weight, mix));
+  }
 }
 
 /**
  * Thế giới tu tiên: một cõi đang hiện, camera theo trạm (trôi nhẹ hoặc đứng yên khi `still`), rồng + phượng dùng chung qua các cõi,
- * hậu kỳ và chuyển cõi/trạm bằng chuyến bay xuyên mây `TRANSITION_SEC`.
+ * hậu kỳ và chuyển cõi/trạm bằng chuyến bay xuyên khối mây 3D `TRANSITION_SEC`.
  *
- * @remarks Lần dựng cõi đầu tiên không có cõi cũ nên không bay. Đổi cõi: dựng cõi mới, biên dịch xong mới bay; giữa chuyến bay
- * (mây phủ kín) cảnh đổi sang cõi mới và rồng/phượng được chuyển sang cảnh mới. Khi bay, camera đi từ tư thế đang hiện tới
- * trạm đích (tính cả độ trôi lúc tới) nên không giật. Mốc bắt đầu bay là `tSec` của `renderAt` đầu tiên sau khi sẵn sàng.
+ * @remarks Lần dựng cõi đầu tiên không có cõi cũ nên không bay. Đổi cõi: dựng cõi mới, biên dịch trước (cảnh, nhân vật, hai khối mây) xong mới bay;
+ * camera bay vào khối mây ở cõi cũ, đến u = `COMMIT_PROGRESS` cảnh, đường bay nhân vật và chặng camera cùng đổi sang cõi mới khi camera nằm trong lõi mây (che kín),
+ * look nội suy trong lõi mây rồi camera bay ra ở trạm đích. Cùng cõi khác trạm: camera bay xuyên một khối mây ở đỉnh đường bay, nhân vật trộn sang đường mới.
+ * Mốc bắt đầu bay là `tSec` của `renderAt` đầu tiên sau khi sẵn sàng.
  */
 export function createXianxiaWorld(opts: XianxiaWorldOptions): XianxiaWorld {
   return new XianxiaWorldImpl(opts);

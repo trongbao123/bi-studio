@@ -1,4 +1,4 @@
-import type { Camera, Scene, WebGLRenderer } from "three";
+import type { Camera, Object3D, Scene, WebGLRenderer } from "three";
 import { postChainPlan, type PostChain, type PostChainFactory, type PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import type { PostLook } from "@/lib/scene3d/xianxia/realms/realm-look";
@@ -13,6 +13,11 @@ export type PostController = {
   setLook(look: PostLook): void;
   /** Giữ giây tuyệt đối hiện tại cho sóng nhiệt, cùng cách với `setLook`. */
   setTime(tSec: number): void;
+  /**
+   * Biên dịch trước shader của `object` đúng biến thể sẽ dùng: bind render target của chuỗi hậu kỳ (tuyến tính, chưa tone mapping) hoặc màn hình khi vẽ thẳng,
+   * gọi `renderer.compileAsync`, rồi trả lại render target cũ ngay sau phần biên dịch đồng bộ.
+   */
+  compileAsync(object: Object3D, camera: Camera, targetScene: Scene): Promise<unknown>;
   /** Đọc lại tỉ lệ điểm ảnh của renderer, lập lại kế hoạch và đặt kích thước chuỗi. */
   resize(size: PostSize): void;
   dispose(): void;
@@ -59,6 +64,15 @@ export function createPostController(opts: PostControllerOptions): PostControlle
     setTime(tSec) {
       timeSec = tSec;
       chain?.setTime(tSec);
+    },
+    compileAsync(object, camera, targetScene) {
+      const previousTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(chain?.sceneTarget() ?? null);
+      try {
+        return renderer.compileAsync(object, camera, targetScene);
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+      }
     },
     setQuality(next) {
       quality = next;

@@ -326,14 +326,14 @@ export function describeRealmConformance(spec: ConformanceSpec): void {
 }
 
 /**
- * Nhóm đo thời gian dựng và cập nhật cõi: trung vị 5 lần sau 1 lần làm nóng, dung sai 1,25.
+ * Nhóm đo thời gian dựng và cập nhật cõi: trung vị 5 lần sau 3 lần làm nóng, dung sai 1,25.
  *
  * @remarks Phải chạy trong project vitest `timing` (tuần tự, sau các project khác) để không tranh CPU với test song song.
  */
 export function describeRealmTiming(spec: ConformanceSpec): void {
   const buildBudgetMs = spec.buildBudgetMs ?? BUILD_BUDGET_MS;
   describe(`thời gian cõi ${spec.id}`, () => {
-    it(`dựng cõi: trung vị ${BUILD_SAMPLES} lần ≤ ${buildBudgetMs} ms (dung sai ${TIMING_TOLERANCE}) sau 1 lần làm nóng`, () => {
+    it(`dựng cõi: trung vị ${BUILD_SAMPLES} lần ≤ ${buildBudgetMs} ms (dung sai ${TIMING_TOLERANCE}) sau ${WARMUP_RUNS} lần làm nóng`, () => {
       for (let warmup = 0; warmup < WARMUP_RUNS; warmup += 1) spec.create(SEED);
       expect(medianMs(BUILD_SAMPLES, () => spec.create(SEED))).toBeLessThanOrEqual(buildBudgetMs * TIMING_TOLERANCE);
     });

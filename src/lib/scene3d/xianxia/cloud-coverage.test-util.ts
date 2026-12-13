@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { bankApproachOpacity, puffFade, PUFF_PEAK_ALPHA, type CloudBankTable } from "@/lib/scene3d/xianxia/cloud-bank";
-import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
+import type { CloudSpot } from "@/lib/scene3d/xianxia/world-clouds";
 
 const BANK_FORWARD = new Vector3(0, 0, 1);
 const WORLD_UP = new Vector3(0, 1, 0);
@@ -19,14 +19,12 @@ const smoothstep = (edge0: number, edge1: number, value: number): number => {
   return ratio * ratio * (3 - 2 * ratio);
 };
 
-/** Tâm và trục bay của khối mây trong toạ độ thế giới. */
-export type CloudPlacement = { center: Vec3; axis: Vec3 };
 /** Lưới tia trên màn hình. */
 export type CoverageGrid = { cols: number; rows: number };
 
 type ViewPuff = { across: number; rise: number; depth: number; radius: number; fade: number };
 
-function toViewPuffs(table: CloudBankTable, bank: CloudPlacement, camera: CameraStation): ViewPuff[] {
+function toViewPuffs(table: CloudBankTable, bank: CloudSpot, camera: CameraStation): ViewPuff[] {
   const eye = new Vector3(...camera.position);
   const forward = new Vector3(...camera.target).sub(eye).normalize();
   const right = forward.clone().cross(WORLD_UP).normalize();
@@ -54,7 +52,7 @@ function puffAlphaAt(ratio: number, fade: number): number {
  * Tỉ lệ tia (lưới `cols × rows`, qua tâm từng ô trên màn hình 16:9) mà độ đục tích luỹ của các puff ≥ 0,9.
  * Mỗi puff là đĩa hướng về camera bán kính `size/2` ở độ sâu tâm puff; độ đục theo công thức của shader với mật độ noise trung bình.
  */
-export function cloudCoverage(table: CloudBankTable, bank: CloudPlacement, camera: CameraStation, grid: CoverageGrid): number {
+export function cloudCoverage(table: CloudBankTable, bank: CloudSpot, camera: CameraStation, grid: CoverageGrid): number {
   const puffs = toViewPuffs(table, bank, camera);
   const tanHalfVertical = Math.tan(camera.fov * DEGREES_TO_HALF_RADIANS);
   const aspect = grid.cols / grid.rows;

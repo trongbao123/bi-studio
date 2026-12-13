@@ -7,13 +7,13 @@ import type { XianxiaInitOptions } from "@/lib/scene3d/xianxia/entry";
 import { DRAGON_MODEL_URL, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
 import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SIZE } from "@/lib/scene3d/xianxia/poster";
 import { FILM_READY_REALMS, IMPLEMENTED_REALMS, type RealmId } from "@/lib/scene3d/xianxia/realm";
-import { XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
+import { TRANSITION_AT_SEC, XIANXIA_FPS, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { assertRendererMatches, attachEncoder, bundleBrowserEntry, captureFrames, chromeLaunchOptions, findChrome, FRAME_TIMEOUT_MS, runFfmpeg, startEncoder, withTimeout, type PhaseSamples } from "./three-browser";
 
 const ENTRY = "src/lib/scene3d/xianxia/entry.ts";
 const ORIGIN = "http://xianxia.local";
 const PUBLIC_DIR = "public";
-const SHOT_SYNTAX = "xianxiashot:<scene>:<giây>[:<W>x<H>]";
+const SHOT_SYNTAX = "xianxiashot:<scene>[~<realm>]:<giây>[:<W>x<H>]";
 const DEFAULT_WIDTH = 1920;
 const DEFAULT_HEIGHT = 1080;
 const MAX_SECONDS = 600;
@@ -21,7 +21,7 @@ const MIN_SIDE = 320;
 const MAX_SIDE = 7680;
 /** Khởi tạo cảnh (nạp GLB, biên dịch shader) được chờ gấp bấy nhiêu lần hạn một khung. */
 const INIT_TIMEOUT_MULTIPLIER = 3;
-const CLIP_SYNTAX = "xianxiaclip:<realm>:<giây>[:<W>x<H>]";
+const CLIP_SYNTAX = "xianxiaclip:<realm>[~<realm>]:<giây>[:<W>x<H>]";
 const CLIP_SUPERSAMPLE = 1.5;
 const CLIP_MIN_SECONDS = 1;
 const CLIP_MAX_SECONDS = 60;
@@ -32,10 +32,10 @@ export const XIANXIA_FRAME_TIMEOUT_MS = 30_000;
 const SCENE_KEYS = ["stage", "tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham"] as const satisfies readonly XianxiaSceneKey[];
 const SECONDS_TEXT = /^\d+(\.\d+)?$/;
 const WHOLE_SECONDS_TEXT = /^\d+$/;
-const CLIP_ARG = /^xianxiaclip:([^:]+):([^:]+)(?::(\d+)x(\d+))?$/;
-const SHOT_ARG = /^xianxiashot:([^:]+):([^:]+)(?::(\d+)x(\d+))?$/;
+const CLIP_ARG = /^xianxiaclip:([^:~]+)(?:~([^:~]+))?:([^:]+)(?::(\d+)x(\d+))?$/;
+const SHOT_ARG = /^xianxiashot:([^:~]+)(?:~([^:~]+))?:([^:]+)(?::(\d+)x(\d+))?$/;
 
-export type ShotConfig = { scene: XianxiaSceneKey; atSec: number; width: number; height: number; supersample: number };
+export type ShotConfig = { scene: XianxiaSceneKey; transitionTo?: RealmId; atSec: number; width: number; height: number; supersample: number };
 
 function syntaxError(arg: string, reason: string): Error {
   return new Error(`Lệnh chụp không hợp lệ "${arg}": ${reason}. Cú pháp: ${SHOT_SYNTAX}`);
@@ -49,18 +49,23 @@ function isSceneKey(value: string): value is XianxiaSceneKey {
   return (SCENE_KEYS as readonly string[]).includes(value);
 }
 
-/** Đọc `xianxiashot:<scene>:<giây>[:<W>x<H>]`; mặc định 1920×1080, không siêu lấy mẫu. */
+/**
+ * Đọc `xianxiashot:<scene>[~<realm>]:<giây>[:<W>x<H>]`; mặc định 1920×1080, không siêu lấy mẫu.
+ *
+ * @remarks `~<realm>` chuyển cảnh sang cõi đó ở giây `TRANSITION_AT_SEC`; cả hai cõi phải quay phim được.
+ */
 export function parseXianxiaShotArg(arg: string): ShotConfig {
   const match = SHOT_ARG.exec(arg);
   if (!match) throw syntaxError(arg, "sai dạng");
-  const [, scene, secondsText, widthText, heightText] = match;
+  const [, scene, transitionRealm, secondsText, widthText, heightText] = match;
   if (!isSceneKey(scene)) throw syntaxError(arg, `cõi lạ "${scene}"`);
+  if (transitionRealm !== undefined && !(isFilmReadyRealm(scene) && isFilmReadyRealm(transitionRealm))) throw syntaxError(arg, `chuyển cảnh chỉ giữa các cõi quay phim được (${[...FILM_READY_REALMS].join(", ")})`);
   const atSec = SECONDS_TEXT.test(secondsText) ? Number(secondsText) : Number.NaN;
   if (!Number.isFinite(atSec) || atSec > MAX_SECONDS) throw syntaxError(arg, `giây phải từ 0 đến ${MAX_SECONDS}`);
   const width = widthText ? Number(widthText) : DEFAULT_WIDTH;
   const height = heightText ? Number(heightText) : DEFAULT_HEIGHT;
   if (!isValidSide(width) || !isValidSide(height)) throw syntaxError(arg, `W/H phải chẵn trong ${MIN_SIDE}–${MAX_SIDE}`);
-  return { scene, atSec, width, height, supersample: 1 };
+  return { scene, ...(transitionRealm === undefined ? {} : { transitionTo: transitionRealm as RealmId }), atSec, width, height, supersample: 1 };
 }
 
 /** Dòng log nói rõ rồng nào được dựng; rồng thủ tục kèm lý do để batch không im lặng dùng dự phòng. */
@@ -94,6 +99,8 @@ export async function routeResponse(pathname: string, deps: RouteDeps): Promise<
 
 /** `station` (tuỳ chọn): trạm camera của cõi (một `RealmId`) thay cho trạm mặc định của cảnh. */
 export type ShotOptions = { outDir: string; gpu: boolean; station?: RealmId; log: (text: string) => void };
+
+const transitionOf = (to: RealmId | undefined): Pick<XianxiaInitOptions, "transition"> => (to ? { transition: { to, atSec: TRANSITION_AT_SEC } } : {});
 
 /** Tên file ảnh chụp: `<cảnh>[@<trạm>]-t<giây>.jpg`; có trạm thì gắn vào tên để các góc không đè nhau. */
 export function shotFileName(parts: { scene: string; atSec: number; station?: string }): string {
@@ -135,7 +142,7 @@ export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promis
     let jpeg: Buffer | undefined;
     await page.exposeFunction("__pushFrame", (base64: string) => void (jpeg = Buffer.from(base64, "base64")));
     await page.goto(`${ORIGIN}/index.html`);
-    const initOptions = { scene: cfg.scene, station: opts.station, width: cfg.width, height: cfg.height, supersample: cfg.supersample, fps: XIANXIA_FPS, seconds: 1 / XIANXIA_FPS, startSec: cfg.atSec };
+    const initOptions = { scene: cfg.scene, station: opts.station, width: cfg.width, height: cfg.height, supersample: cfg.supersample, fps: XIANXIA_FPS, seconds: 1 / XIANXIA_FPS, startSec: cfg.atSec, ...transitionOf(cfg.transitionTo) };
     const renderer = await initFilmScene(page, initOptions, opts);
     const timing = await withTimeout(page.evaluate(() => window.renderFrame(0)), FRAME_TIMEOUT_MS * INIT_TIMEOUT_MULTIPLIER, "Khung chụp");
     opts.log(`Vẽ ${timing.render.toFixed(0)} ms, mã hoá ${timing.encode.toFixed(0)} ms`);
@@ -149,7 +156,7 @@ export async function runXianxiaShot(cfg: ShotConfig, opts: ShotOptions): Promis
   }
 }
 
-export type ClipConfig = { realm: RealmId; seconds: number; fps: number; width: number; height: number; supersample: number };
+export type ClipConfig = { realm: RealmId; transitionTo?: RealmId; seconds: number; fps: number; width: number; height: number; supersample: number };
 
 function clipSyntaxError(arg: string, reason: string): Error {
   return new Error(`Lệnh clip không hợp lệ "${arg}": ${reason}. Cú pháp: ${CLIP_SYNTAX}`);
@@ -159,18 +166,27 @@ function isFilmReadyRealm(value: string): value is RealmId {
   return (FILM_READY_REALMS as ReadonlySet<string>).has(value);
 }
 
-/** Đọc `xianxiaclip:<realm>:<giây>[:<W>x<H>]`; mặc định 25 fps, 1920×1080, siêu lấy mẫu 1,5; giây nguyên 1–60, chỉ cõi đăng ký trong `FILM_READY_REALMS`. */
+function unknownRealmReason(realm: string): string {
+  return `cõi "${realm}" chưa dựng hoặc không có (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`;
+}
+
+/**
+ * Đọc `xianxiaclip:<realm>[~<realm>]:<giây>[:<W>x<H>]`; mặc định 25 fps, 1920×1080, siêu lấy mẫu 1,5; giây nguyên 1–60, chỉ cõi đăng ký trong `FILM_READY_REALMS`.
+ *
+ * @remarks `~<realm>` chuyển cảnh sang cõi đó ở giây `TRANSITION_AT_SEC`.
+ */
 export function parseXianxiaClipArg(arg: string): ClipConfig {
   const match = CLIP_ARG.exec(arg);
   if (!match) throw clipSyntaxError(arg, "sai dạng");
-  const [, realm, secondsText, widthText, heightText] = match;
-  if (!isFilmReadyRealm(realm)) throw clipSyntaxError(arg, `cõi "${realm}" chưa dựng hoặc không có (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+  const [, realm, transitionRealm, secondsText, widthText, heightText] = match;
+  if (!isFilmReadyRealm(realm)) throw clipSyntaxError(arg, unknownRealmReason(realm));
+  if (transitionRealm !== undefined && !isFilmReadyRealm(transitionRealm)) throw clipSyntaxError(arg, unknownRealmReason(transitionRealm));
   const seconds = WHOLE_SECONDS_TEXT.test(secondsText) ? Number(secondsText) : Number.NaN;
   if (!(seconds >= CLIP_MIN_SECONDS && seconds <= CLIP_MAX_SECONDS)) throw clipSyntaxError(arg, `giây phải là số nguyên ${CLIP_MIN_SECONDS}–${CLIP_MAX_SECONDS}`);
   const width = widthText ? Number(widthText) : DEFAULT_WIDTH;
   const height = heightText ? Number(heightText) : DEFAULT_HEIGHT;
   if (!isValidSide(width) || !isValidSide(height)) throw clipSyntaxError(arg, `W/H phải chẵn trong ${MIN_SIDE}–${MAX_SIDE}`);
-  return { realm, seconds, fps: XIANXIA_FPS, width, height, supersample: CLIP_SUPERSAMPLE };
+  return { realm, ...(transitionRealm === undefined ? {} : { transitionTo: transitionRealm }), seconds, fps: XIANXIA_FPS, width, height, supersample: CLIP_SUPERSAMPLE };
 }
 
 /** Số khung của clip: `round(giây × fps)`. */
@@ -178,7 +194,7 @@ export function clipFrameCount(config: ClipConfig): number {
   return Math.round(config.seconds * config.fps);
 }
 
-export type ClipOptions = { out: string; gpu: boolean; log: (text: string) => void };
+export type ClipOptions = { out: string; gpu: boolean; station?: RealmId; log: (text: string) => void };
 
 function meanMs(values: number[]): number {
   return values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
@@ -192,8 +208,8 @@ function describePhases(samples: PhaseSamples): string {
 /**
  * Xuất clip `config.seconds` giây ra mp4 `opts.out`, khung `i` vẽ ở t = i/fps.
  *
- * @remarks Phải vẽ tuần tự từ t=0: lớp mây chuyển cõi trong `world.renderAt` phụ thuộc lịch sử các lần vẽ khi đang bay,
- * nên nhảy cóc hay vẽ song song sẽ cho khung khác. Đòi GPU mà ra bộ vẽ phần mềm thì ném lỗi trước khi vẽ.
+ * @remarks Phải vẽ tuần tự từ t=0: chuyến bay chuyển cõi trong `world.renderAt` bắt đầu ở t của khung đầu tiên sau mốc chuyển và
+ * phụ thuộc lịch sử các lần vẽ khi đang bay, nên nhảy cóc hay vẽ song song sẽ cho khung khác. Đòi GPU mà ra bộ vẽ phần mềm thì ném lỗi trước khi vẽ.
  */
 export async function runXianxiaClip(config: ClipConfig, opts: ClipOptions): Promise<{ frames: number; renderer: string; totalMs: number }> {
   const startedAt = performance.now();
@@ -206,7 +222,7 @@ export async function runXianxiaClip(config: ClipConfig, opts: ClipOptions): Pro
     const page = await openFilmPage(browser, { script, width: config.width, height: config.height, log: opts.log });
     const sink = await attachEncoder(page, encoder);
     await page.goto(`${ORIGIN}/index.html`);
-    const initOptions = { scene: config.realm, width: config.width, height: config.height, supersample: config.supersample, fps: config.fps, seconds: config.seconds, startSec: 0 };
+    const initOptions = { scene: config.realm, station: opts.station, width: config.width, height: config.height, supersample: config.supersample, fps: config.fps, seconds: config.seconds, startSec: 0, ...transitionOf(config.transitionTo) };
     const renderer = await initFilmScene(page, initOptions, opts);
     const samples = await captureFrames(page, sink, { frames, timeoutMs: XIANXIA_FRAME_TIMEOUT_MS });
     await sink.drained();
