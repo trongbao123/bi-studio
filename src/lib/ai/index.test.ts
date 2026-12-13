@@ -13,6 +13,9 @@ vi.mock("./job-routing", async (original) => ({
   loadJobOverrides: async () => overridesStore.value,
 }));
 
+const recorded = vi.hoisted(() => vi.fn());
+vi.mock("./job-usage", async (original) => ({ ...(await original<typeof import("./job-usage")>()), recordJobUsage: recorded }));
+
 vi.mock("./cli", async (original) => ({
   ...(await original<typeof import("./cli")>()),
   cliReady: () => true,
@@ -32,6 +35,7 @@ beforeEach(() => {
   delete process.env.DATABASE_URL;
   delete process.env.MATON_AGY_BIN;
   overridesStore.value = {};
+  recorded.mockReset();
   subscriptionCall.mockReset().mockImplementation(async (kind: string) => kind);
 });
 
@@ -132,5 +136,38 @@ describe("provider trực tiếp", () => {
   it("providerFor gọi được không cần job (chẩn đoán kết nối)", async () => {
     const { providerFor } = await import("./index");
     await expect(providerFor({ provider: "codex-cli", model: "" }).generateText({ system: "s", prompt: "p" })).resolves.toBe("codex");
+  });
+});
+
+describe("RouterProvider ghi thống kê theo lượt (AC-9)", () => {
+  it("mỗi tuyến đã thử được ghi một dòng: lỗi thường tính failures, tuyến sau thành công ghi token đã thu", async () => {
+    const { reportCliUsage } = await import("./cli-usage");
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockImplementation(async (kind: string) => {
+      if (kind === "codex") throw new Error("lỗi tạm");
+      reportCliUsage({ tokensIn: 40, tokensOut: 8, costUsd: null });
+      return "G";
+    });
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    const rows = recorded.mock.calls.map(([delta]) => delta);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ job: "seo", provider: "codex-cli", calls: 1, failures: 1, quotaHits: 0, tokensIn: null });
+    expect(rows[1]).toMatchObject({ job: "seo", provider: "gemini-cli", calls: 1, failures: 0, tokensIn: 40, tokensOut: 8 });
+    expect(rows[1].durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("hết quota ghi quotaHits, không tính failures", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockRejectedValue(new QuotaExhaustedError("hết"));
+    await expect(textProvider().generateText({ job: "seo", system: "s", prompt: "p" })).rejects.toThrow(QuotaExhaustedError);
+    const rows = recorded.mock.calls.map(([delta]) => delta);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.quotaHits === 1 && row.failures === 0)).toBe(true);
+  });
+
+  it("CLI không trả token → tokens null, không 0", async () => {
+    const { textProvider } = await import("./index");
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    expect(recorded.mock.calls[0][0]).toMatchObject({ tokensIn: null, tokensOut: null, costMicros: null });
   });
 });

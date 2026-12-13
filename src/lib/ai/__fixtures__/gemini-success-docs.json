@@ -1,0 +1,1 @@
+{"response":"ok","stats":{"models":{"gemini-4-carbon-medium":{"api":{"totalRequests":1,"totalErrors":0,"totalLatencyMs":1200},"tokens":{"prompt":150,"candidates":30,"total":180,"cached":0,"thoughts":0,"tool":0}}}}}

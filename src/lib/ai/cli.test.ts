@@ -44,6 +44,28 @@ describe("buildCommand", () => {
   });
 });
 
+describe("buildCommand codex --json (cờ CODEX_JSON_USAGE, mặc định TẮT)", () => {
+  const input = { home: "/tmp/h", model: "", system: "s", prompt: "p", cheap: false };
+
+  it("mặc định không có --json", () => {
+    expect(buildCommand("codex", input).args).not.toContain("--json");
+  });
+
+  it("bật cờ → thêm --json nhưng vẫn lấy câu trả lời từ -o", () => {
+    const previous = process.env.CODEX_JSON_USAGE;
+    process.env.CODEX_JSON_USAGE = "1";
+    try {
+      const command = buildCommand("codex", input);
+      expect(command.args).toContain("--json");
+      expect(command.args).toContain("-o");
+      expect(command.outFile).toBeTruthy();
+    } finally {
+      if (previous === undefined) delete process.env.CODEX_JSON_USAGE;
+      else process.env.CODEX_JSON_USAGE = previous;
+    }
+  });
+});
+
 describe("attachFileReference", () => {
   it("gửi toàn bộ ảnh vào Gemini CLI theo đúng thứ tự", () => {
     const files = ["media-0.jpg", "media-1.jpg"];
