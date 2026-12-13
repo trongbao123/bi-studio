@@ -100,9 +100,9 @@ export type MountainSpec = { radius: number; baseY: number; peakHeight: number; 
 
 /** Năm lớp núi từ gần đến xa quanh cảnh; haze/đỉnh sáng dần về màu trời chân trời. */
 export const MOUNTAIN_RINGS: readonly MountainSpec[] = [
-  { radius: 255, baseY: -2, peakHeight: 36, haze: "#2a4570", peak: "#08122a", rim: "#1c3a5e", seed: 41 },
-  { radius: 285, baseY: -2, peakHeight: 48, haze: "#34527c", peak: "#0d1a38", rim: "#224468", seed: 31 },
-  { radius: 315, baseY: -2, peakHeight: 62, haze: "#41608a", peak: "#14244a", rim: "#2c5072", seed: 23 },
-  { radius: 345, baseY: -2, peakHeight: 78, haze: "#52729a", peak: "#1d325c", rim: "#38607f", seed: 17 },
-  { radius: 375, baseY: -2, peakHeight: 92, haze: "#6888ac", peak: "#2a406c", rim: "#46708c", seed: 13 },
+  { radius: 255, baseY: -2, peakHeight: 36, haze: "#2a4570", peak: "#050c20", rim: "#1c3a5e", seed: 41 },
+  { radius: 285, baseY: -2, peakHeight: 48, haze: "#34527c", peak: "#091430", rim: "#224468", seed: 31 },
+  { radius: 315, baseY: -2, peakHeight: 62, haze: "#41608a", peak: "#0f1d40", rim: "#2c5072", seed: 23 },
+  { radius: 345, baseY: -2, peakHeight: 78, haze: "#52729a", peak: "#182a52", rim: "#38607f", seed: 17 },
+  { radius: 375, baseY: -2, peakHeight: 92, haze: "#6888ac", peak: "#233860", rim: "#46708c", seed: 13 },
 ];

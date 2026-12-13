@@ -3,6 +3,7 @@ import { DataTexture, LinearFilter, RedFormat, RepeatWrapping, UnsignedByteType 
 const OCTAVES = 5;
 const BASE_CELLS = 4;
 const AMPLITUDE_DECAY = 0.5;
+const MAX_TEXEL = 255;
 const HASH_SALT = [127.1, 311.7, 43758.5453] as const;
 
 function latticeValue(cellX: number, cellY: number, period: number, octave: number): number {
@@ -37,7 +38,7 @@ export function createCloudNoiseData(size: number): Uint8Array {
     for (let column = 0; column < size; column++) {
       let sum = 0;
       for (let octave = 0, weight = 1; octave < OCTAVES; octave++, weight *= AMPLITUDE_DECAY) sum += weight * octaveValue(column / size, row / size, octave);
-      noiseTexels[row * size + column] = Math.round((sum / weightSum) * 255);
+      noiseTexels[row * size + column] = Math.round((sum / weightSum) * MAX_TEXEL);
     }
   }
   return noiseTexels;
@@ -52,4 +53,19 @@ export function createCloudNoiseTexture(size: number): DataTexture {
   texture.minFilter = LinearFilter;
   texture.needsUpdate = true;
   return texture;
+}
+
+/** Lấy mẫu song tuyến tính có lặp (giống `texture2D` với RepeatWrapping + LinearFilter) tại toạ độ texture `(u, v)`; trả 0..1. */
+export function sampleCloudNoise(texels: Uint8Array, size: number, u: number, v: number): number {
+  const x = u * size - 0.5;
+  const y = v * size - 0.5;
+  const cellX = Math.floor(x);
+  const cellY = Math.floor(y);
+  const fractionX = x - cellX;
+  const fractionY = y - cellY;
+  const wrap = (index: number): number => ((index % size) + size) % size;
+  const at = (column: number, row: number): number => texels[wrap(row) * size + wrap(column)];
+  const near = at(cellX, cellY) * (1 - fractionX) + at(cellX + 1, cellY) * fractionX;
+  const far = at(cellX, cellY + 1) * (1 - fractionX) + at(cellX + 1, cellY + 1) * fractionX;
+  return (near * (1 - fractionY) + far * fractionY) / MAX_TEXEL;
 }

@@ -6,6 +6,7 @@ import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/s
 import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm } from "@/lib/scene3d/xianxia/realms/tien-canh";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
+import { CLOUD_PALETTE } from "@/lib/scene3d/xianxia/cloud-shading";
 import { cloudDrift, createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
 import { createPostController, type PostController } from "@/lib/scene3d/xianxia/world-post";
 
@@ -51,7 +52,6 @@ const CAMERA_FAR = 2500;
 const CAMERA_FOV_DEFAULT = 40;
 /** Cảnh đổi sang cõi mới đúng lúc mây phủ kín (giữa chuyến bay). */
 const FLIGHT_COMMIT_PROGRESS = 0.5;
-const CLOUD_COLOR = [0.3, 0.46, 0.68] as const;
 const DIM_COLOR = [0, 0, 0] as const;
 
 /** Một lời gọi `setRealm` đã dựng xong cõi hoặc dùng lại cõi đang hiện. */
@@ -112,7 +112,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private readonly resolveRealm: (id: RealmId) => RealmId;
   private readonly camera: PerspectiveCamera;
   private readonly post: PostController;
-  private readonly cloud: ScreenOverlay = createScreenOverlay({ name: "screen-cloud", color: CLOUD_COLOR, cloud: true });
+  private readonly cloud: ScreenOverlay = createScreenOverlay({ name: "screen-cloud", color: CLOUD_PALETTE.body, cloud: true });
   private readonly dim: ScreenOverlay = createScreenOverlay({ name: "screen-dim", color: DIM_COLOR, cloud: false });
   private readonly idleScene = new Scene();
   private readonly pose = blankStation();
