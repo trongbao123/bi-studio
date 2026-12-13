@@ -11,6 +11,8 @@ const MIN_STATION_GAP = 5;
 const SIDE_BAND = { min: 0.2, max: 0.45 };
 const VERTICAL_BAND = { min: -0.6, max: 0.4 };
 const SEED = 5;
+const DRAW_CALL_BUDGET = 125;
+const TRIANGLE_BUDGET = 215_000;
 
 function cameraAt(station: CameraStation): PerspectiveCamera {
   const camera = new PerspectiveCamera(station.fov, ASPECT, 0.1, 1000);
@@ -134,7 +136,30 @@ describe("cõi Tiên cảnh", () => {
     realm.update(4.5);
     expect((aurora.material as ShaderMaterial).uniforms.uTime.value).toBe(4.5);
     realm.setQuality({ ...FILM_QUALITY, particleDensity: 0.25 });
-    expect(lanterns.count).toBe(60);
+    expect(lanterns.count).toBe(23);
+  });
+
+  it("có đủ lớp 8v: rừng đào, sương hồ, tia trăng, dải núi nhiều lớp, lớp phủ đảo", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    for (const name of ["sakura-grove", "lake-mist", "moon-rays", "island-dressing"]) expect(realm.scene.getObjectByName(name), name).toBeDefined();
+    expect(realm.scene.children.filter((node) => node.name === "mountains")).toHaveLength(5);
+  });
+
+  it("ngân sách vẽ: số lệnh vẽ và tam giác không vượt mức đã đo trước 8v", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    realm.setQuality(FILM_QUALITY);
+    let calls = 0;
+    let triangles = 0;
+    realm.scene.traverseVisible((node) => {
+      const mesh = node as Mesh;
+      if (!mesh.isMesh) return;
+      const { geometry } = mesh;
+      const vertices = geometry.index ? geometry.index.count : geometry.getAttribute("position").count;
+      calls += 1;
+      triangles += (vertices / 3) * ((node as InstancedMesh).isInstancedMesh ? (node as InstancedMesh).count : 1);
+    });
+    expect(calls).toBeLessThanOrEqual(DRAW_CALL_BUDGET);
+    expect(triangles).toBeLessThanOrEqual(TRIANGLE_BUDGET);
   });
 
   it("đèn trăng đặt phía trăng, trên mặt hồ, chiếu về tháp", () => {

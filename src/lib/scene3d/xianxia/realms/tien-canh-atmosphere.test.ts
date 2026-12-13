@@ -4,17 +4,23 @@ import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import {
   createTienCanhAtmosphere,
   LANTERN_BOX,
+  LANTERN_CLUSTERS,
   LANTERN_COUNT,
+  lanternAnchor,
   lanternPosition,
   PETAL_BOX,
   PETAL_COUNT,
+  petalAnchor,
   STAR_COUNT,
   visibleCount,
 } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
+import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
 const SEED = 9;
 const SAMPLE_TIMES = Array.from({ length: 40 }, (_, step) => step * 2.3);
-const LANTERN_SAMPLE_INDEXES = [0, 1, 17, 99, LANTERN_COUNT - 1];
+const LANTERN_SAMPLE_INDEXES = [0, 1, 17, 59, LANTERN_COUNT - 1];
+const NEAR_DEPTH = -100;
+const PETAL_TREE_REACH = 12;
 
 function inside(point: readonly number[], box: { min: readonly number[]; max: readonly number[] }): boolean {
   return point.every((value, axis) => value >= box.min[axis] && value <= box.max[axis]);
@@ -28,14 +34,14 @@ function instancePosition(mesh: InstancedMesh, index: number): Vector3 {
 
 describe("số hạt", () => {
   it("hằng số theo brief", () => {
-    expect([LANTERN_COUNT, PETAL_COUNT, STAR_COUNT]).toEqual([240, 600, 2000]);
+    expect([LANTERN_COUNT, PETAL_COUNT, STAR_COUNT]).toEqual([90, 180, 2000]);
   });
 
   it("visibleCount = round(base × density)", () => {
-    expect(visibleCount(240, 0.5)).toBe(120);
-    expect(visibleCount(600, 0.4)).toBe(240);
-    expect(visibleCount(240, 1)).toBe(240);
-    expect(visibleCount(240, 0)).toBe(0);
+    expect(visibleCount(90, 0.5)).toBe(45);
+    expect(visibleCount(180, 0.4)).toBe(72);
+    expect(visibleCount(90, 1)).toBe(90);
+    expect(visibleCount(90, 0)).toBe(0);
   });
 
   it("setQuality đặt count của đèn lồng, quầng đèn và hoa đào theo particleDensity", () => {
@@ -44,9 +50,69 @@ describe("số hạt", () => {
     const halos = atmosphere.group.getObjectByName("sky-lantern-glow") as InstancedMesh;
     const petals = atmosphere.group.getObjectByName("petals") as InstancedMesh;
     atmosphere.setQuality({ ...FILM_QUALITY, particleDensity: 0.5 });
-    expect([lanterns.count, halos.count, petals.count]).toEqual([120, 120, 300]);
+    expect([lanterns.count, halos.count, petals.count]).toEqual([45, 45, 90]);
     atmosphere.setQuality(FILM_QUALITY);
     expect([lanterns.count, halos.count, petals.count]).toEqual([LANTERN_COUNT, LANTERN_COUNT, PETAL_COUNT]);
+  });
+});
+
+describe("bố cục đèn lồng theo cụm (8v)", () => {
+  const anchors = Array.from({ length: LANTERN_COUNT }, (_, index) => lanternAnchor(SEED, index));
+
+  it("mỗi đèn nằm trong bán kính cụm của nó, cụm nằm trong hộp", () => {
+    for (const cluster of LANTERN_CLUSTERS) {
+      expect(cluster.center[0] - cluster.radius).toBeGreaterThanOrEqual(LANTERN_BOX.min[0]);
+      expect(cluster.center[0] + cluster.radius).toBeLessThanOrEqual(LANTERN_BOX.max[0]);
+      expect(cluster.center[1] - cluster.radius).toBeGreaterThanOrEqual(LANTERN_BOX.min[2]);
+      expect(cluster.center[1] + cluster.radius).toBeLessThanOrEqual(LANTERN_BOX.max[2]);
+    }
+    for (const anchor of anchors) {
+      const cluster = LANTERN_CLUSTERS[anchor.cluster];
+      expect(Math.hypot(anchor.x - cluster.center[0], anchor.z - cluster.center[1])).toBeLessThanOrEqual(cluster.radius + 1e-6);
+    }
+  });
+
+  it("đủ mọi cụm có đèn và tổng chia cụm bằng LANTERN_COUNT", () => {
+    const perCluster = LANTERN_CLUSTERS.map((_, id) => anchors.filter((anchor) => anchor.cluster === id).length);
+    expect(perCluster.every((count) => count > 0)).toBe(true);
+    expect(perCluster.reduce((sum, count) => sum + count, 0)).toBe(LANTERN_COUNT);
+  });
+
+  it("chỉ vài đèn gần camera (to, sáng), phần lớn ở xa", () => {
+    const near = anchors.filter((anchor) => anchor.z > NEAR_DEPTH).length;
+    expect(near).toBeGreaterThanOrEqual(3);
+    expect(near).toBeLessThanOrEqual(12);
+    expect(anchors.filter((anchor) => anchor.z < -150).length).toBeGreaterThan(LANTERN_COUNT * 0.5);
+  });
+
+  it("đèn trôi theo gió: cùng một đèn đổi x qua một chu kỳ", () => {
+    const xs = Array.from({ length: 200 }, (_, step) => lanternPosition(SEED, 20, step * 0.8)[0]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(8);
+  });
+});
+
+describe("hoa đào quanh cây (8v)", () => {
+  const spots = BLOSSOM_SPOTS.map((spot) => [PAGODA_ORIGIN[0] + spot.x, PAGODA_ORIGIN[2] + spot.z]);
+
+  it("mỗi cánh hoa neo quanh một gốc cây, không rải khắp trời", () => {
+    for (let index = 0; index < PETAL_COUNT; index++) {
+      const anchor = petalAnchor(SEED, index);
+      const reach = Math.min(...spots.map(([x, z]) => Math.hypot(anchor.x - x, anchor.z - z)));
+      expect(reach).toBeLessThanOrEqual(PETAL_TREE_REACH);
+    }
+  });
+
+  it("cánh hoa trôi theo gió: x đổi qua chu kỳ rơi, và vẫn trong hộp", () => {
+    const atmosphere = createTienCanhAtmosphere({ seed: SEED });
+    const petals = atmosphere.group.getObjectByName("petals") as InstancedMesh;
+    const xs: number[] = [];
+    for (let step = 0; step < 120; step++) {
+      atmosphere.update(step * 0.5);
+      const position = instancePosition(petals, 3);
+      xs.push(position.x);
+      expect(inside(position.toArray(), PETAL_BOX)).toBe(true);
+    }
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(4);
   });
 });
 
