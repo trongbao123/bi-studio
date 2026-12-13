@@ -29,7 +29,7 @@ export async function motionPrompts(scenes: { prompt: string; text: string }[]):
       schema: z.object({ motions: z.array(z.string()) }),
       temperature: 0.6,
       tier: "cheap",
-      task: "scenes",
+      job: "scene-prompts",
     });
     return scenes.map((_, i) => motionPrompt(motions[i] || fallback));
   } catch (e) {

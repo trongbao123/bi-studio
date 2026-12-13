@@ -197,7 +197,7 @@ ${content}`,
     maxOutputTokens: 32000,
     temperature: 0.3,
     tier: "quality",
-    task: "story",
+    job: "voice-cast",
   });
   const turns = script.turns.filter((t) => stripTags(t.text));
   if (!faithful(content, turns)) return null;

@@ -46,7 +46,7 @@ export async function rethumb(videoId: number) {
     schema: rethumbSchema,
     temperature: 0.8,
     tier: "cheap",
-    task: "meta",
+    job: "seo",
   });
   const releaseId = await ensureRelease(videoId, false);
   const thumbs: { id: ThumbId; file: string }[] = [];

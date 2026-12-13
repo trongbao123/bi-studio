@@ -79,7 +79,7 @@ export async function planCompanionHighlights(parent: HighlightPlanInput): Promi
   const lines = cues.map((cue, i) => `${i} [${cue.start.toFixed(1)}–${cue.end.toFixed(1)}] ${cue.text}`);
   if (seconds < 3 * MIN_CLIP_SECONDS) return [];
   const plan = await textProvider().generateJson({
-    task: "meta", tier: "quality", schema: selectionSchema,
+    job: "seo", tier: "quality", schema: selectionSchema,
     system: "Bạn là biên tập trailer. Chọn 3–4 đoạn độc lập, khác tình tiết, mỗi đoạn liên tục 8–59 giây. Mở thẳng bằng câu có sức nặng. Chọn xung đột, phát hiện hoặc bước ngoặt có thật; kết ở câu gợi tò mò. Với lịch sử, dùng bước ngoặt thật, không dựng drama. Trả chỉ số phụ đề đầu/cuối và tiêu đề tiếng Việt đúng sự kiện. Tránh tiết lộ kết cục.",
     prompt: [parent.title, ...lines].join("\n"),
   });

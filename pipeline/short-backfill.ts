@@ -41,7 +41,7 @@ async function draftShort(seriesRow: typeof series.$inferSelect, meta: VideoMeta
     schema: shortDraftSchema,
     temperature: 0.8,
     tier: "cheap",
-    task: "meta",
+    job: "seo",
   });
 }
 

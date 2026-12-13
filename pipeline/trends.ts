@@ -87,7 +87,7 @@ export async function scanTrends(channel: TrendChannel) {
       schema: insightsSchema,
       temperature: 0.4,
       tier: "cheap",
-      task: "meta",
+      job: "trend-analyst",
     });
   } catch (e) {
     console.warn("⚠ AI tóm tắt xu hướng lỗi:", e instanceof Error ? e.message : e);

@@ -47,7 +47,7 @@ type ClipDraft = z.infer<typeof clipDraftSchema>;
 
 const clip = (t: string, head: number, tail: number) => (t.length > head + tail ? `${t.slice(0, head)}\n[…lược…]\n${t.slice(-tail)}` : t);
 
-/** AI rẻ (task "meta") chọn đoạn kịch tính nhất của chương và viết kịch bản + tiêu đề + mô tả. */
+/** AI rẻ (job seo) chọn đoạn kịch tính nhất của chương và viết kịch bản + tiêu đề + mô tả. */
 async function draftClip(s: Series, ch: { number: number; title: string; summary: string; content: string }, keywords: string[]): Promise<ClipDraft> {
   return textProvider().generateJson({
     system: "Bạn là chuyên gia YouTube Shorts kênh truyện audio tiên hiệp Việt Nam, tối ưu giữ chân người xem và SEO tìm kiếm.",
@@ -58,7 +58,7 @@ async function draftClip(s: Series, ch: { number: number; title: string; summary
     schema: clipDraftSchema,
     temperature: 0.8,
     tier: "cheap",
-    task: "meta",
+    job: "seo",
   });
 }
 

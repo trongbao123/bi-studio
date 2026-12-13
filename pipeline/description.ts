@@ -52,7 +52,7 @@ export async function headings(segments: Segment[]): Promise<string[]> {
       .join("\n\n")}`,
     schema: z.object({ titles: z.array(z.string()) }),
     tier: "cheap",
-    task: "summary",
+    job: "summary",
   });
   return segments.map((_, i) => (i === 0 ? "Mở đầu" : (titles[i] ?? `Phần ${i + 1}`)).replace(/\s+/g, " ").trim());
 }

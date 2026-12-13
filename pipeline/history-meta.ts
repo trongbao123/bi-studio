@@ -123,7 +123,7 @@ export async function historyVideoMeta(video: HistoryMetaInput): Promise<History
     schema: historyMetaSchema,
     temperature: 0.7,
     tier: "quality",
-    task: "meta",
+    job: "seo",
   });
   const { description, overflowCredits } = buildHistoryDescription(draft.description, video);
   return {

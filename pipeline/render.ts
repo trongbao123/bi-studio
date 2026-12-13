@@ -1826,7 +1826,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
       return cached(path.join(dir, `hook-line-${selectionKey}.json`), async () => {
         const result = await textProvider().generateJson({
-          task: "meta", tier: "cheap",
+          job: "hook-line-picker", tier: "cheap",
           system: "Chọn đúng một câu thoại nguyên văn đủ sức mở phim ở giây đầu: có xung đột cụ thể, đúng lời hứa của tiêu đề, tự hiểu khi đứng riêng và giữ kín lời giải. Trả chỉ số trong danh sách.",
           prompt: JSON.stringify({ title: c.title, quotes }), schema: z.object({ index: z.number().int().min(0).max(quotes.length - 1) }),
         });
