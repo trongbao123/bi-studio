@@ -56,6 +56,11 @@ const CAMERA_FOV_DEFAULT = 40;
 const DIM_COLOR = [0, 0, 0] as const;
 const BANK_SEED_OFFSET = 1;
 
+/** Nhường luồng chính một nhịp để dựng cõi và biên dịch shader không dồn vào cùng một tác vụ dài (dưới ngưỡng long task 50 ms). */
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 class XianxiaWorldImpl implements XianxiaWorld {
   private readonly renderer: WebGLRenderer;
   private readonly realmFactory: RealmFactory;
@@ -212,7 +217,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
   private async installAfterCompile(request: Request, done: Promise<RealmSwitch>): Promise<RealmSwitch> {
     this.compiling = request;
     try {
-      await this.compileBeforeFlight(request.realm);
+      await this.compileBeforeFlight(request);
     } catch (error) {
       if (this.compiling !== request) return done;
       this.compiling = null;
@@ -239,11 +244,22 @@ class XianxiaWorldImpl implements XianxiaWorld {
     return done;
   }
 
-  /** Biên dịch trước cảnh đích, nhân vật và hai khối mây với render target của hậu kỳ đang bind, nên lần vẽ đầu không khựng vì shader. */
-  private compileBeforeFlight(realm: Realm): Promise<unknown> {
+  /**
+   * Biên dịch trước cảnh đích, nhân vật và hai khối mây với render target của hậu kỳ đang bind, nên lần vẽ đầu không khựng vì shader.
+   * Mỗi đối tượng được gửi biên dịch ở một tác vụ riêng (nhường luồng chính giữa các lần) để phần đồng bộ của từng lần không cộng dồn thành long task;
+   * dừng gửi tiếp khi yêu cầu đã bị thay thế.
+   */
+  private async compileBeforeFlight(request: Request): Promise<unknown> {
     const { camera, post } = this;
+    const { realm } = request;
     const objects: Object3D[] = [realm.scene, ...(this.actors?.objects() ?? []), ...this.clouds.objects()];
-    return Promise.all(objects.map((object) => post.compileAsync(object, camera, realm.scene)));
+    const jobs: Promise<unknown>[] = [];
+    for (const object of objects) {
+      await yieldToBrowser();
+      if (this.compiling !== request) break;
+      jobs.push(post.compileAsync(object, camera, realm.scene));
+    }
+    return Promise.all(jobs);
   }
 
   private actorPathsOf(request: Request): ReturnType<Realm["actorPathsFor"]> {
