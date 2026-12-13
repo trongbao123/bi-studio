@@ -51,7 +51,7 @@ const CAMERA_FAR = 2500;
 const CAMERA_FOV_DEFAULT = 40;
 /** Cảnh đổi sang cõi mới đúng lúc mây phủ kín (giữa chuyến bay). */
 const FLIGHT_COMMIT_PROGRESS = 0.5;
-const CLOUD_COLOR = [0.62, 0.68, 0.86] as const;
+const CLOUD_COLOR = [0.3, 0.46, 0.68] as const;
 const DIM_COLOR = [0, 0, 0] as const;
 
 /** Một lời gọi `setRealm` đã dựng xong cõi hoặc dùng lại cõi đang hiện. */

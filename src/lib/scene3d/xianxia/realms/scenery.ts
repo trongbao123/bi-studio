@@ -31,13 +31,15 @@ const MOSS_DEPTH = 0.9;
 const STEP_COLOR = new Color("#39405c");
 const LANTERN_ORANGE: [number, number, number] = [2.0, 0.75, 0.18];
 
-export function paint(geometry: BufferGeometry, colorAt: (x: number, y: number, z: number) => Color): BufferGeometry {
+/** Tô màu theo đỉnh; `colorAt` nhận thêm thành phần y của pháp tuyến mặt (1 = mặt hướng lên). */
+export function paint(geometry: BufferGeometry, colorAt: (x: number, y: number, z: number, normalY: number) => Color): BufferGeometry {
   const flat = geometry.index ? geometry.toNonIndexed() : geometry;
   flat.computeVertexNormals();
   const positions = flat.getAttribute("position");
+  const normals = flat.getAttribute("normal");
   const colors = new Float32Array(positions.count * 3);
   for (let index = 0; index < positions.count; index++) {
-    const color = colorAt(positions.getX(index), positions.getY(index), positions.getZ(index));
+    const color = colorAt(positions.getX(index), positions.getY(index), positions.getZ(index), normals.getY(index));
     colors.set([color.r, color.g, color.b], index * 3);
   }
   flat.setAttribute("color", new BufferAttribute(colors, 3));

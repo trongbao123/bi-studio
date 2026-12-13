@@ -7,8 +7,8 @@ import { GRADE_FRAGMENT, GRADE_VERTEX } from "@/lib/scene3d/xianxia/shaders/grad
  * `highlightTint` nhân vào vùng sáng (ấm), cộng tương phản/bão hoà mềm và tối rìa.
  */
 export const GRADE = {
-  shadowTint: [0.004, 0.034, 0.046],
-  highlightTint: [1.08, 1.02, 0.9],
+  shadowTint: [0.002, 0.038, 0.05],
+  highlightTint: [1.1, 1.02, 0.86],
   contrast: 1.08,
   saturation: 1.12,
   vignette: 0.22,
