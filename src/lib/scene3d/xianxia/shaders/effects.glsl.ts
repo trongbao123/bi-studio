@@ -37,7 +37,7 @@ void main() {
   float wisps = smoothstep(0.38, 0.78, shape);
   float nearFade = smoothstep(14.0, 70.0, distanceToCamera);
   float farFade = 1.0 - smoothstep(320.0, 620.0, distanceToCamera);
-  float alpha = wisps * nearFade * farFade * 0.24;
+  float alpha = wisps * nearFade * farFade * 0.32;
   vec3 color = mix(vec3(0.20, 0.34, 0.52), vec3(0.42, 0.62, 0.78), wisps);
   gl_FragColor = vec4(color, alpha);
   #include <tonemapping_fragment>
