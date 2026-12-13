@@ -6,10 +6,12 @@ import { GeminiProvider, QuotaExhaustedError } from "./gemini";
 import { OpenAIProvider } from "./openai";
 import { OpenRouterProvider } from "./openrouter";
 import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
-import { accountGeminiRoutes, DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PLAN_MODEL, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
-import type { JsonRequest, TextProvider, TextRequest } from "./types";
+import { isAiJobId, jobById } from "./jobs";
+import { loadJobOverrides, resolveJobChain } from "./job-routing";
+import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
+import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest, TextProvider } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
-import { withUsageRole } from "./usage";
+import { withJob } from "./usage";
 
 export type { TextProvider } from "./types";
 export { QuotaExhaustedError } from "./gemini";
@@ -60,7 +62,9 @@ export function providerFor(route: Route): TextProvider {
 
 let routingCache: { at: number; value: Routing } | null = null;
 
-/** Cài đặt định tuyến (lưu trong DB), nhớ 60 giây để không truy vấn mỗi lần gọi AI. */
+/**
+ * @deprecated Chuỗi AI theo việc nằm ở `loadJobOverrides` (job-routing.ts); chỉ script migrate đọc khoá cũ này.
+ * Cài đặt định tuyến (lưu trong DB), nhớ 60 giây để không truy vấn mỗi lần gọi AI. */
 export async function loadRouting(fresh = false): Promise<Routing> {
   if (!fresh && routingCache && Date.now() - routingCache.at < 60_000) return routingCache.value;
   let raw: unknown = null;
@@ -80,23 +84,25 @@ export async function loadImageRouting(): Promise<ImageRoute[]> {
 }
 
 /**
- * Gộp nhiều AI theo việc: thử lần lượt theo thứ tự trong cài đặt (bỏ qua AI chưa có key).
+ * Gộp nhiều AI theo việc: thử lần lượt theo chuỗi hiệu lực của `job` (bỏ qua AI chưa có key).
  * AI nào lỗi / hết quota / từ chối thì sang AI kế tiếp; tất cả đều hết quota mới báo QuotaExhaustedError để job chờ lượt sau.
+ * Không tự chèn route ngoài chuỗi.
  */
-class RouterProvider implements TextProvider {
+class RouterProvider implements RoutedTextProvider {
   readonly name = "router";
   lastModel?: string;
 
-  private async chainFor(req: TextRequest): Promise<Route[]> {
-    const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
-    const configured = req.routes?.length ? req.routes : (await loadRouting())[task];
-    return accountGeminiRoutes(configured).filter((route) => canRun(route.provider));
+  private async chainFor(job: unknown): Promise<Route[]> {
+    if (!isAiJobId(job)) throw new Error(`Thiếu hoặc sai job AI: "${String(job)}" — nơi gọi phải khai một id trong AI_JOBS.`);
+    if (jobById(job).kind === "local") throw new Error(`Việc "${job}" chạy engine local, không gọi AI văn bản qua router.`);
+    const { routes } = resolveJobChain(job, await loadJobOverrides());
+    return routes.filter((route) => canRun(route.provider));
   }
 
-  private async run<T>(req: TextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
+  private async run<T>(req: RoutedTextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
     await loadSecrets();
-    const chain = await this.chainFor(req);
-    if (!chain.length) throw new Error("Chưa có AI nào dùng được — thêm ít nhất một API key (Gemini, Claude hoặc ChatGPT).");
+    const chain = await this.chainFor(req.job);
+    if (!chain.length) throw new Error(`Chưa có AI nào dùng được cho việc "${req.job}" — kiểm tra đăng nhập gói (Claude, ChatGPT, Gemini) trên runner.`);
     let quota = 0;
     let last: unknown;
     for (const route of chain) {
@@ -107,12 +113,7 @@ class RouterProvider implements TextProvider {
         return out;
       } catch (e) {
         last = e;
-        if (e instanceof QuotaExhaustedError) {
-          quota++;
-          if (route.provider === "claude-cli" && !chain.some(candidate => candidate.provider === "codex-cli") && canRun("codex-cli")) {
-            chain.push({ provider: "codex-cli", model: PLAN_MODEL.codex });
-          }
-        }
+        if (e instanceof QuotaExhaustedError) quota++;
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
     }
@@ -121,18 +122,18 @@ class RouterProvider implements TextProvider {
     throw last instanceof Error ? last : new Error(detail);
   }
 
-  generateText(req: TextRequest) {
-    return withUsageRole(req.role ?? req.task ?? req.tier, () => this.run(req, (p) => p.generateText(req)));
+  generateText(req: RoutedTextRequest) {
+    return withJob(req.job, () => this.run(req, (p) => p.generateText(req)));
   }
 
-  generateJson<T>(req: JsonRequest<T>) {
-    return withUsageRole(req.role ?? req.task ?? req.tier, () => this.run(req, (p) => p.generateJson(req)));
+  generateJson<T>(req: RoutedJsonRequest<T>) {
+    return withJob(req.job, () => this.run(req, (p) => p.generateJson(req)));
   }
 }
 
 let router: RouterProvider | undefined;
 
-export function textProvider(): TextProvider {
+export function textProvider(): RoutedTextProvider {
   router ??= new RouterProvider();
   return router;
 }

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
+import type { AiJobId } from "./jobs";
 
 /** Ngày quota hiện tại theo giờ Pacific (Google reset free tier lúc nửa đêm Pacific ≈ 14–15h Việt Nam). */
 export function quotaDay(now = new Date()) {
@@ -11,12 +12,12 @@ export function quotaDay(now = new Date()) {
 /** Tiền tố dòng đếm theo vai: bắt đầu bằng "_" nên mọi trang đọc ai_usage (classifyModel, notLike "\\_%") tự bỏ qua — không đụng UI, không cần migration. */
 export const ROLE_USAGE_PREFIX = "_role:";
 
-/** Vai/task đang gọi AI — `RouterProvider` đặt quanh mỗi lần gọi, `recordUsage` đọc ra mà không phải đổi chữ ký các provider. */
-const usageRole = new AsyncLocalStorage<string>();
+/** Việc đang gọi AI — `RouterProvider` đặt quanh mỗi lần gọi, `recordUsage` đọc ra mà không phải đổi chữ ký các provider. */
+const currentJob = new AsyncLocalStorage<AiJobId>();
 
-/** Chạy `fn` với nhãn vai: mọi `recordUsage` bên trong ghi thêm dòng đếm theo vai. `role` rỗng thì chạy thẳng. */
-export function withUsageRole<T>(role: string | undefined, fn: () => Promise<T>): Promise<T> {
-  return role ? usageRole.run(role, fn) : fn();
+/** Chạy `fn` gắn nhãn việc: mọi `recordUsage` bên trong ghi thêm dòng đếm theo việc. `job` rỗng thì chạy thẳng. */
+export function withJob<T>(job: AiJobId | undefined, fn: () => Promise<T>): Promise<T> {
+  return job ? currentJob.run(job, fn) : fn();
 }
 
 /** Khoá dòng đếm theo vai: `_role:film-editor:claude-opus-5-5 (gói)`. */
@@ -27,7 +28,7 @@ export function roleUsageKey(role: string, model: string): string {
 /** Ghi nhận 1 lượt gọi (hoặc 1 lần bị chặn vì hết quota). Lỗi ghi log không được làm hỏng việc chính. */
 export async function recordUsage(model: string, limited: boolean) {
   if (!process.env.DATABASE_URL) return;
-  const role = usageRole.getStore();
+  const role = currentJob.getStore();
   try {
     const bump = (key: string, isLimited: boolean) =>
       db()

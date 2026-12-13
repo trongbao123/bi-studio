@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { AiTask, Route } from "./routing";
+import type { AiJobId } from "./jobs";
 
 export interface TextRequest {
   system: string;
@@ -10,17 +10,16 @@ export interface TextRequest {
   temperature?: number;
   /** "quality" cho văn truyện, "cheap" cho việc phụ (tóm tắt, prompt ảnh, metadata) — để dành quota model tốt. */
   tier?: "quality" | "cheap";
-  /** Việc gì — chọn chuỗi AI theo cài đặt. Bỏ trống: suy từ `tier` (quality → viết truyện, cheap → tóm tắt). */
-  task?: AiTask;
-  /** Chuỗi AI theo vai (sổ nhân sự đoàn phim) — có thì `RouterProvider` dùng chuỗi này thay `task`. */
-  routes?: Route[];
-  /** Nhãn vai (film-editor, qc, writer…) để đếm lượt dùng theo vai trong ai_usage; bỏ trống thì dùng `task`. */
-  role?: string;
 }
 
 export interface JsonRequest<T> extends TextRequest {
   schema: z.ZodType<T>;
 }
+
+/** Yêu cầu qua `textProvider()`: `job` chọn chuỗi AI hiệu lực (xem `resolveJobChain`) và nhãn thống kê. */
+export type RoutedTextRequest = TextRequest & { job: AiJobId };
+
+export type RoutedJsonRequest<T> = JsonRequest<T> & { job: AiJobId };
 
 /** Mọi nhà cung cấp LLM (và bộ định tuyến gộp chúng) đi qua interface này. */
 export interface TextProvider {
@@ -29,4 +28,12 @@ export interface TextProvider {
   readonly lastModel?: string;
   generateText(req: TextRequest): Promise<string>;
   generateJson<T>(req: JsonRequest<T>): Promise<T>;
+}
+
+/** Bộ định tuyến gộp các nhà cung cấp; mọi lời gọi phải khai `job`. */
+export interface RoutedTextProvider {
+  readonly name: string;
+  readonly lastModel?: string;
+  generateText(req: RoutedTextRequest): Promise<string>;
+  generateJson<T>(req: RoutedJsonRequest<T>): Promise<T>;
 }

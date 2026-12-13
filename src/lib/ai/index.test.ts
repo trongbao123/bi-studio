@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "./gemini";
 import type { JobOverrides } from "./job-routing";
+import type { ProviderId, Route } from "./routing";
 
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn(async () => undefined), saveSecret: vi.fn() }));
 
 const subscriptionCall = vi.hoisted(() => vi.fn());
-const overridesStore = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+const overridesStore = vi.hoisted(() => ({ value: {} as Record<string, unknown[]> }));
 
 vi.mock("./job-routing", async (original) => ({
   ...(await original<typeof import("./job-routing")>()),
@@ -38,7 +39,7 @@ afterEach(() => {
   process.env = { ...savedEnv };
 });
 
-const route = (provider: string, model = "") => ({ provider, model });
+const route = (provider: ProviderId, model = ""): Route => ({ provider, model });
 
 describe("RouterProvider theo job", () => {
   it("seo thử đúng thứ tự mặc định [codex, gemini], chuyển sang AI kế khi lỗi thường", async () => {
@@ -69,7 +70,7 @@ describe("RouterProvider theo job", () => {
 
   it("Claude hết lượt mà chuỗi không có Codex → KHÔNG tự chèn codex gpt-6-luna", async () => {
     const { textProvider } = await import("./index");
-    overridesStore.value = { hook: [route("claude-cli", "opus")] } satisfies Record<string, unknown>;
+    overridesStore.value = { hook: [route("claude-cli", "opus")] };
     subscriptionCall.mockRejectedValue(new QuotaExhaustedError("limit"));
     await expect(textProvider().generateText({ job: "hook", system: "s", prompt: "p" })).rejects.toThrow(QuotaExhaustedError);
     expect(kindsCalled()).toEqual(["claude"]);
