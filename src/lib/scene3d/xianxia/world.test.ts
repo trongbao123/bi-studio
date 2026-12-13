@@ -5,7 +5,7 @@ import { TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
 import type { FlightPath } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
-import type { RealmId } from "@/lib/scene3d/xianxia/realm";
+import { resolveFilmWorldRequest, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import type { RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
 import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/tien-canh-look";
@@ -601,5 +601,21 @@ describe("look theo cõi áp vào hậu kỳ", () => {
     expect(rebuilt.render).not.toHaveBeenCalled();
     expect(rebuilt.setLook).toHaveBeenLastCalledWith(expect.objectContaining({ grade: FAKE_LOOK.grade, bloomStrength: FAKE_LOOK.bloomStrength, haze: FAKE_LOOK.haze }));
     expect(rebuilt.setTime).toHaveBeenLastCalledWith(6);
+  });
+});
+
+describe("quay phim theo trạm của cõi", () => {
+  it("scene tien-canh + trạm day-bien: dựng cõi tien-canh, camera ở trạm day-bien", async () => {
+    const rendererSet = makeRenderer();
+    const chainSet = makeChainFactory();
+    const onError = vi.fn();
+    const { realmId, choice: filmChoice } = resolveFilmWorldRequest("tien-canh", "day-bien");
+    const world = createXianxiaWorld({ renderer: rendererSet.renderer, size: SIZE, quality: DIRECT, resolveRealm: () => realmId, postChainFactory: chainSet.factory, onError });
+    await expect(world.setRealm(filmChoice)).resolves.toBe("applied");
+    expect(onError).not.toHaveBeenCalled();
+    world.renderAt(0);
+    const camera = rendererSet.drawn.at(-1)!.camera;
+    camera.position.toArray().forEach((value, axis) => expect(Math.abs(value - TIEN_CANH_STATIONS["day-bien"].position[axis])).toBeLessThan(DRIFT_BOUND * 2));
+    world.dispose();
   });
 });

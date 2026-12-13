@@ -1,9 +1,9 @@
 import { BoxGeometry, DataTexture, Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
-import { isShared, markShared, releaseSharedAssets, retainSharedAssets, sharedAsset, SHARED_ASSET_KEY } from "@/lib/scene3d/xianxia/realms/shared-assets";
+import { isShared, markShared, releaseSharedAssets, resetSharedAssetsForTest, retainSharedAssets, sharedAsset, SHARED_ASSET_KEY } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
-afterEach(() => releaseSharedAssets());
+afterEach(() => resetSharedAssetsForTest());
 
 describe("sharedAsset", () => {
   it("build chạy đúng 1 lần cho nhiều lần lấy cùng khoá, tài sản được đánh dấu shared", () => {
@@ -27,14 +27,33 @@ describe("sharedAsset", () => {
   });
 
   it("releaseSharedAssets dispose đúng 1 lần mỗi tài sản rồi xoá cache; lấy lại thì dựng mới", () => {
+    retainSharedAssets();
     const first = sharedAsset("hộp", () => new BoxGeometry());
     const disposeSpy = vi.spyOn(first, "dispose");
     releaseSharedAssets();
     expect(disposeSpy).toHaveBeenCalledTimes(1);
-    releaseSharedAssets();
-    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    retainSharedAssets();
     const rebuilt = sharedAsset("hộp", () => new BoxGeometry());
     expect(rebuilt).not.toBe(first);
+  });
+
+  it("release khi chưa ai giữ ném lỗi và không xả tài sản của bên đang giữ", () => {
+    expect(() => releaseSharedAssets()).toThrow("chưa ai giữ");
+    retainSharedAssets();
+    const asset = sharedAsset("giữ", () => new BoxGeometry());
+    const disposeSpy = vi.spyOn(asset, "dispose");
+    releaseSharedAssets();
+    expect(() => releaseSharedAssets()).toThrow("chưa ai giữ");
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("resetSharedAssetsForTest xả tài sản dựng ngoài world và đưa số người giữ về 0", () => {
+    const asset = sharedAsset("ngoài world", () => new BoxGeometry());
+    const disposeSpy = vi.spyOn(asset, "dispose");
+    retainSharedAssets();
+    resetSharedAssetsForTest();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(() => releaseSharedAssets()).toThrow("chưa ai giữ");
   });
 });
 
