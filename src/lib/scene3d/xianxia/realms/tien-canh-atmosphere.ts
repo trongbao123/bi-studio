@@ -21,7 +21,6 @@ import {
 } from "three";
 import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
-import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createGlowSprites } from "@/lib/scene3d/xianxia/realms/glow";
 import { markParticles, visibleCount, type Atmosphere, type Box } from "@/lib/scene3d/xianxia/realms/particles";
