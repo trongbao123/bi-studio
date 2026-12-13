@@ -1160,3 +1160,52 @@ describe("look chuyển êm ở nhịp phim 25 Hz và web 60 Hz (qua world)", ()
     }
   });
 });
+
+describe("mây không bật ra ở khung đầu chuyến với mọi cặp trạm của Tiên cảnh", () => {
+  const STATION_KEYS = Object.keys(TIEN_CANH_STATIONS) as RealmId[];
+  const MAX_FIRST_FRAME_COVER = 0.05;
+  const MAX_COVER_STEP = 0.6;
+  const PAIRS = STATION_KEYS.flatMap((from) => STATION_KEYS.filter((to) => to !== from).map((to) => [from, to] as const));
+
+  function expectSmoothFromZero(frames: Frame[]): void {
+    expect(frames[0].cover).toBeLessThanOrEqual(MAX_FIRST_FRAME_COVER);
+    frames.slice(1).forEach((frame, index) => expect(Math.abs(frame.cover - frames[index].cover), `khung ${index + 1}`).toBeLessThanOrEqual(MAX_COVER_STEP));
+  }
+
+  it.each(PAIRS)("cùng cõi %s → %s: khung 0 không có mây, độ phủ không nhảy quá ngưỡng mỗi khung", async (from, to) => {
+    const rig = buildRig({ resolveRealm: () => "tien-canh" });
+    await rig.world.setRealm(choice(from));
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice(to));
+    expectSmoothFromZero(playFrames(rig, { first: 0, count: FLIGHT_FRAMES + SETTLE_FRAMES }));
+  });
+
+  it.each(PAIRS)("khác cõi %s → %s: khung 0 không có mây, độ phủ không nhảy, lõi kín ở commit", async (from, to) => {
+    const rig = buildRig({ factory: { offsets: [NO_OFFSET, OFFSET_B] } });
+    await rig.world.setRealm(choice(from));
+    rig.world.renderAt(START - 1);
+    await rig.world.setRealm(choice(to));
+    const frames = playFrames(rig, { first: 0, count: FLIGHT_FRAMES + SETTLE_FRAMES });
+    expectSmoothFromZero(frames);
+    const commit = firstFrameIn(frames, rig.realms[1].scene);
+    expect(frames[commit].core).toBeGreaterThanOrEqual(SEALED);
+    expect(frames[commit - 1].core).toBeGreaterThanOrEqual(SEALED);
+  });
+});
+
+describe("khối mây giữ tại chỗ không còn trong cảnh lúc cõi cũ dispose", () => {
+  it("(s2) A→B đã commit lúc lõi = 1, gọi C: khi B dispose, B.scene không còn cloud-bank nào", async () => {
+    const rig = await crossRig();
+    playFrames(rig, { first: 0, count: 38 });
+    const [, b] = rig.realms;
+    const seenByDispose: Array<Object3D | undefined> = [];
+    const originalDispose = b.dispose;
+    b.dispose = () => {
+      seenByDispose.push(bankIn(b.scene));
+      originalDispose();
+    };
+    await rig.world.setRealm(choice("bien-may"));
+    playFrames(rig, { first: 38, count: FLIGHT_FRAMES + SETTLE_FRAMES, origin: START + 38 * FRAME_STEP });
+    expect(seenByDispose).toEqual([undefined]);
+  });
+});

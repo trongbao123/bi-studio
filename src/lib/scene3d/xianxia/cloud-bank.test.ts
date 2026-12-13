@@ -7,7 +7,6 @@ import {
   CLOUD_CORE_RADIUS,
   CLOUD_MIN_PUFFS,
   CLOUD_PUFFS,
-  BANK_APPROACH_DISTANCE,
   PUFF_FADE_DISTANCE,
   PUFF_PEAK_ALPHA,
   bankApproachOpacity,
@@ -63,28 +62,38 @@ describe("(c1) độ đục lõi theo khoảng cách camera", () => {
   });
 });
 
-describe("khối mây hiện dần khi camera lại gần, không bật ra", () => {
-  it("bankApproachOpacity: 1 khi camera trong khoảng hiện hẳn, 0 từ khoảng ẩn hẳn, không tăng theo khoảng cách", () => {
-    expect(bankApproachOpacity(0)).toBe(1);
-    expect(bankApproachOpacity(BANK_APPROACH_DISTANCE.visible)).toBe(1);
-    expect(bankApproachOpacity(BANK_APPROACH_DISTANCE.hidden)).toBe(0);
-    expect(bankApproachOpacity(10 * CLOUD_BANK_LENGTH)).toBe(0);
-    let previous = 1;
-    for (let distance = 0; distance <= 2 * BANK_APPROACH_DISTANCE.hidden; distance += 0.1) {
-      const opacity = bankApproachOpacity(distance);
-      expect(opacity).toBeLessThanOrEqual(previous + 1e-12);
-      previous = opacity;
-    }
+describe("hiện dần tương đối theo chuyến, không có bậc", () => {
+  const START_DISTANCES = [4.5, 6, 7.3, 9, 13.4, 20, 60];
+  const MAX_START_OPACITY = 0.05;
+
+  it.each(START_DISTANCES)("camera bắt đầu cách tâm %d: độ hiện = 0 ngay khung đầu, 1 khi đã lại gần quá 60% khoảng cách đó (hoặc trong khoảng hiện hẳn tuyệt đối)", (start) => {
+    expect(bankApproachOpacity(start, start)).toBeLessThanOrEqual(MAX_START_OPACITY);
+    expect(bankApproachOpacity(0.5 * start, start)).toBe(1);
   });
 
-  it("đầu chuyến bay (camera cách tâm CROSS_REALM_REACH + nâng) mây gần như chưa hiện; setCamera ghi uBankOpacity theo khoảng cách", () => {
-    expect(bankApproachOpacity(13.4)).toBeLessThan(0.1);
+  it("camera đã trong lõi lúc bắt đầu (khối được giữ tại chỗ hoặc vừa đặt quanh camera): hiện đủ ngay", () => {
+    expect(bankApproachOpacity(0, 0)).toBe(1);
+    expect(bankApproachOpacity(5, CLOUD_CORE_RADIUS)).toBe(1);
+  });
+
+  it("setStartDistance: puff không vẽ ở khung đầu và độ đục puff tăng liên tục từ 0 khi vừa vượt ngưỡng vẽ (không bậc)", () => {
     const bank = createCloudBank({ seed: SEED });
     bank.place(ORIGIN, FORWARD);
-    bank.setCamera([0, 0, -6]);
-    expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBe(1);
-    bank.setCamera([0, 0, -13.4]);
-    expect(uniformsOf(puffsOf(bank)).uBankOpacity.value).toBeLessThan(0.1);
+    bank.setVisible(true);
+    bank.setStartDistance(7.3);
+    bank.setCamera([0, 0, -7.3]);
+    expect(puffsOf(bank).visible).toBe(false);
+    let firstVisibleOpacity: number | null = null;
+    let previous = 0;
+    for (let distance = 7.3; distance >= 0; distance -= 0.01) {
+      bank.setCamera([0, 0, -distance]);
+      const opacity = uniformsOf(puffsOf(bank)).uBankOpacity.value as number;
+      if (puffsOf(bank).visible && firstVisibleOpacity === null) firstVisibleOpacity = opacity;
+      if (puffsOf(bank).visible) expect(opacity - previous).toBeLessThanOrEqual(0.05);
+      previous = puffsOf(bank).visible ? opacity : 0;
+    }
+    expect(firstVisibleOpacity).not.toBeNull();
+    expect(firstVisibleOpacity!).toBeLessThanOrEqual(MAX_START_OPACITY);
   });
 });
 
