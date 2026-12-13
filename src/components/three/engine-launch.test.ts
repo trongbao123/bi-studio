@@ -23,7 +23,7 @@ function deferred<T>() {
 function rig() {
   const engine: Engine = { setRealm: vi.fn(), dispose: vi.fn() };
   const created = deferred<Engine>();
-  const createEngine = vi.fn((_options: EngineOptions) => created.promise);
+  const createEngine = vi.fn<(options: EngineOptions) => Promise<Engine>>(() => created.promise);
   const importing = deferred<{ createEngine: typeof createEngine }>();
   const onPoster = vi.fn();
   const onFailure = vi.fn();
