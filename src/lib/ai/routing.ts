@@ -53,6 +53,11 @@ export const DEFAULT_MODEL: Record<ProviderId, string> = {
 
 export const isCli = (p: ProviderId) => Boolean(PROVIDERS.find((x) => x.id === p)?.cli);
 
+const METERED_PROVIDERS: ReadonlySet<ProviderId> = new Set(["anthropic", "openai", "gemini", "openrouter"]);
+
+/** Nhà cung cấp tính tiền theo lượng dùng (API, OpenRouter) — bị loại khỏi mọi chuỗi AI theo việc. */
+export const isMeteredProvider = (provider: ProviderId) => METERED_PROVIDERS.has(provider);
+
 /** An empty route list asks RouterProvider to use the default chain, which may include metered APIs. */
 export function noChargeRoutes(routes: readonly Route[]): Route[] {
   const allowed = routes.filter(({ provider, model }) =>
