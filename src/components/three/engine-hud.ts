@@ -78,6 +78,7 @@ export function createHudReporter(opts: HudReporterOptions): HudReporter {
     },
     dispose() {
       opts.renderer.info.autoReset = true;
+      delete document.documentElement.dataset.ui3dBusy;
       element.remove();
     },
   };
