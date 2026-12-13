@@ -14,6 +14,10 @@ describe("PUBLIC_PATHS", () => {
     for (const p of ["/about", "/privacy", "/login"]) expect(PUBLIC_PATHS.has(p)).toBe(true);
   });
 
+  it("tài nguyên nền 3D (GLB rồng, poster Tiên cảnh) công khai để trang đăng nhập dựng được nền", () => {
+    for (const p of ["/models/dragon-khyoocumber.glb", "/realms/tien-canh.webp"]) expect(PUBLIC_PATHS.has(p), p).toBe(true);
+  });
+
   it("KHÔNG được hở trang có dữ liệu", () => {
     for (const p of ["/", "/videos", "/series", "/usage", "/settings/ai", "/api/flow/1", "/api/live"]) {
       expect(PUBLIC_PATHS.has(p), p).toBe(false);
@@ -22,7 +26,7 @@ describe("PUBLIC_PATHS", () => {
 
   it("mỗi đường dẫn miễn đều phải tự kiểm quyền — danh sách đóng, thêm là phải sửa test này", () => {
     expect([...PUBLIC_PATHS].sort()).toEqual(
-      ["/about", "/api/cron/daily", "/api/i2v/progress", "/api/youtube/websub", "/apple-icon.png", "/brand-mark.png", "/icon-512.png", "/icon-maskable-512.png", "/icon.png", "/login", "/manifest.webmanifest", "/privacy", "/sw.js"].sort(),
+      ["/about", "/api/cron/daily", "/api/i2v/progress", "/api/youtube/websub", "/apple-icon.png", "/brand-mark.png", "/icon-512.png", "/icon-maskable-512.png", "/icon.png", "/login", "/manifest.webmanifest", "/models/dragon-khyoocumber.glb", "/privacy", "/realms/tien-canh.webp", "/sw.js"].sort(),
     );
   });
 });
