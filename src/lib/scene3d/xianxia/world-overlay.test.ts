@@ -71,15 +71,17 @@ describe("mây chuyển cảnh (8v)", () => {
   });
 });
 
+const MIN_SWAP_ALPHA = 0.99;
+
 describe("AC-3 mây chuyển cảnh có khối", () => {
   const densities = [0, 0.2, 0.4, 0.6, 0.8, 1];
 
-  it("ở đỉnh phủ độ đục vẫn đổi theo mật độ (không phẳng) nhưng đủ kín che chỗ đổi cõi", () => {
-    for (const peak of [0.95, 1]) {
-      const alphas = densities.map((density) => cloudAlpha(peak, density));
-      expect(Math.max(...alphas) - Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.06);
-      expect(Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.6 * peak ** 2);
+  it("khi phủ dở độ đục đổi theo mật độ (không phẳng); ở đỉnh phủ kín hẳn", () => {
+    for (const level of [0.6, 0.8]) {
+      const alphas = densities.map((density) => cloudAlpha(level, density));
+      expect(Math.max(...alphas) - Math.min(...alphas), `opacity ${level}`).toBeGreaterThan(0.06);
     }
+    for (const density of densities) expect(cloudAlpha(1, density), `đỉnh phủ mật độ ${density}`).toBeGreaterThanOrEqual(MIN_SWAP_ALPHA);
   });
 
   it("mây thưa ở đầu chuyến bay: chỗ mật độ thấp trong suốt, chỗ dày đục", () => {
@@ -93,6 +95,7 @@ describe("AC-3 mây ở đỉnh phủ lấy mẫu bằng chính hàm tô màu c�
   const texels = createCloudNoiseData(NOISE);
   const GRID = { columns: 56, rows: 32 };
   const PEAKS = [0.95, 1] as const;
+  const SPATIAL_LEVELS = [0.6, 0.8] as const;
   const MIN_LUMA_STDDEV = 0.03;
   const MIN_ALPHA_STDDEV = 0.015;
   const luma = (color: readonly number[]): number => 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
@@ -138,12 +141,12 @@ describe("AC-3 mây ở đỉnh phủ lấy mẫu bằng chính hàm tô màu c�
     }
   });
 
-  it("độ đục đổi theo vị trí (vùng dày/mỏng) nhưng vẫn che kín chỗ đổi cõi", () => {
-    for (const peak of PEAKS) {
-      const { alphas } = grid(peak);
-      expect(stddev(alphas), `opacity ${peak}`).toBeGreaterThanOrEqual(MIN_ALPHA_STDDEV);
-      expect(Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.6 * peak ** 2);
+  it("độ đục đổi theo vị trí khi đang phủ dở, và kín >= 0,99 ở khung đổi cõi (opacity >= 0,98)", () => {
+    for (const level of SPATIAL_LEVELS) {
+      const { alphas } = grid(level);
+      expect(stddev(alphas), `opacity ${level}`).toBeGreaterThanOrEqual(MIN_ALPHA_STDDEV);
     }
+    for (const swap of [0.98, 1]) expect(Math.min(...grid(swap).alphas), `opacity ${swap}`).toBeGreaterThanOrEqual(MIN_SWAP_ALPHA);
   });
 
   it("màu mây là tông đêm: trung bình tối, mép sáng không loá, lõi chàm-xám (xanh lam trội đỏ)", () => {
