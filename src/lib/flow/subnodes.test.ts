@@ -29,7 +29,7 @@ function data(extra: Partial<FlowData> = {}, meta: Partial<NonNullable<FlowData[
     youtube: { connected: false, channel: null },
     trends: null,
     compiledInto: null,
-    ai: { image: { model: "gpt-image (gói Plus)", source: "tracked" }, text: { story: [{ provider: "claude-cli", model: "haiku" }], meta: [], scenes: [] }, available: ["claude-cli"] },
+    ai: { image: { model: "gpt-image (gói Plus)", source: "tracked" }, text: { writer: [{ provider: "claude-cli", model: "haiku" }], seo: [], scenePrompts: [] }, available: ["claude-cli"] },
     ...extra,
   };
 }
@@ -73,9 +73,9 @@ describe("buildSubs", () => {
     expect(subsOf(d).map((s) => s.parent)).toEqual(["trends", "trends", "seo", "seo", "thumbnail", "video", "video", "short", "short", "youtube", "youtube", "youtube"]);
   });
 
-  it("Xu hướng: vidIQ theo thời điểm quét, Chat model là AI đầu chuỗi meta", () => {
+  it("Xu hướng: vidIQ theo thời điểm quét, Chat model là AI đầu chuỗi job seo", () => {
     const meta = [{ provider: "claude-cli" as const, model: "gpt-6-luna" }];
-    const d = data({ ai: { ...data().ai, text: { story: [], meta, scenes: [] } }, trends: { scannedAt: "2026-11-10T02:00:00.000Z", fresh: true, summary: "", hotTopics: [], titlePatterns: [], risingKeywords: [] } });
+    const d = data({ ai: { ...data().ai, text: { writer: [], seo: meta, scenePrompts: [] } }, trends: { scannedAt: "2026-11-10T02:00:00.000Z", fresh: true, summary: "", hotTopics: [], titlePatterns: [], risingKeywords: [] } });
     const s = byId(d);
     expect(s["trends-vidiq"]).toMatchObject({ value: "09:00 10/11", ok: true });
     expect(s["trends-model"]).toMatchObject({ value: "gpt-6-luna", ok: true });
@@ -92,8 +92,8 @@ describe("buildSubs", () => {
     expect(byId(data({ series: { ...data().series, ttsVoice: "" } }))["tts-voice"]).toMatchObject({ value: "—", ok: false });
   });
 
-  it("Ảnh cảnh / Thumbnail / Short dùng model vẽ thật; Prompt cảnh theo chuỗi scenes", () => {
-    const d = data({ ai: { ...data().ai, text: { story: [], meta: [], scenes: [{ provider: "claude-cli", model: "haiku" }] } } });
+  it("Ảnh cảnh / Thumbnail / Short dùng model vẽ thật; Prompt cảnh theo chuỗi job scene-prompts", () => {
+    const d = data({ ai: { ...data().ai, text: { writer: [], seo: [], scenePrompts: [{ provider: "claude-cli", model: "haiku" }] } } });
     const s = byId(d);
     expect(s["thumbnail-model"].value).toBe("gpt-image (gói Plus)");
     expect(s["short-model"].value).toBe("gpt-image (gói Plus)");

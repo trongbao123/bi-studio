@@ -1,22 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { crewRoutes, loadCrewOverrides, normalizeCrewOverrides, primaryRouteLabel, pruneOverrideToChanges, roleEnabled, setCrewOverridesCache, type CrewOverrides } from "./overrides";
-import { roleById } from "./roster";
-
-describe("crewRoutes", () => {
-  it("không ghi đè → trả chuỗi mặc định của sổ nhân sự", () => {
-    expect(crewRoutes("film-editor", {})).toEqual(roleById("film-editor").models);
-  });
-
-  it("ghi đè models thắng mặc định", () => {
-    const overrides: CrewOverrides = { "film-editor": { models: [{ provider: "gemini", model: "" }] } };
-    expect(crewRoutes("film-editor", overrides)).toEqual([{ provider: "gemini-cli", model: "" }]);
-  });
-
-  it("ghi đè models rỗng → vẫn dùng mặc định", () => {
-    const overrides: CrewOverrides = { "film-editor": { models: [] } };
-    expect(crewRoutes("film-editor", overrides)).toEqual(roleById("film-editor").models);
-  });
-});
+import { resolveJobChain } from "@/lib/ai/job-routing";
+import { loadCrewOverrides, normalizeCrewOverrides, primaryTextJob, pruneOverrideToChanges, roleEnabled, roleJobChain, setCrewOverridesCache, type CrewOverrides } from "./overrides";
 
 describe("roleEnabled", () => {
   it("video-artist mặc định tắt", () => {
@@ -39,60 +23,48 @@ describe("roleEnabled", () => {
 });
 
 describe("normalizeCrewOverrides", () => {
-  it("cắt khoảng trắng thừa trong model của route ghi đè", () => {
-    const normalized = normalizeCrewOverrides({ "film-editor": { models: [{ provider: "gemini", model: " opus " }] } });
-    expect(normalized["film-editor"]?.models).toEqual([{ provider: "gemini", model: "opus" }]);
-  });
-
-  it("nhận provider mới thêm vào PROVIDERS (danh sách lấy từ routing.ts, không hard-code riêng)", () => {
-    const normalized = normalizeCrewOverrides({ "film-editor": { models: [{ provider: "openrouter", model: "" }] } });
-    expect(normalized["film-editor"]?.models).toEqual([{ provider: "openrouter", model: "" }]);
+  it("bỏ khoá models cũ (chuỗi AI nay nằm ở ai_job_routes), giữ enabled/limit", () => {
+    const normalized = normalizeCrewOverrides({
+      "film-editor": { models: [{ provider: "gemini", model: "x" }] },
+      "video-artist": { models: [{ provider: "gemini", model: "x" }], enabled: true, limit: 2 },
+    });
+    expect(normalized).toEqual({ "video-artist": { enabled: true, limit: 2 } });
   });
 });
 
-describe("primaryRouteLabel", () => {
-  it("vai không có chuỗi AI văn bản (models rỗng) → nhãn code/kho", () => {
-    expect(primaryRouteLabel("character", {})).toBe("code/kho");
+describe("primaryTextJob / roleJobChain", () => {
+  it("vai có việc văn bản → job đầu tiên kind text; vai chỉ local hoặc không AI → null", () => {
+    expect(primaryTextJob("writer")).toBe("writer");
+    expect(primaryTextJob("film-editor")).toBe("film-editor");
+    expect(primaryTextJob("qc")).toBeNull();
+    expect(primaryTextJob("character")).toBeNull();
   });
 
-  it("vai có chuỗi AI mặc định → nhãn tên hãng + model mặc định của sổ nhân sự", () => {
-    expect(primaryRouteLabel("writer", {})).toBe("Gemini (gói Google)");
-  });
-
-  it("có ghi đè models và model cụ thể → nhãn kèm tên model", () => {
-    const overrides: CrewOverrides = { writer: { models: [{ provider: "gemini", model: "gemini-3.8-flash" }] } };
-    expect(primaryRouteLabel("writer", overrides)).toBe("Gemini (gói Google) · gemini-3.8-flash");
+  it("chuỗi của vai = chuỗi resolver của job chính (web == backend)", () => {
+    const overrides = { "film-editor": [{ provider: "codex-cli" as const, model: "" }] };
+    expect(roleJobChain("film-editor", overrides)).toEqual(resolveJobChain("film-editor", overrides));
+    expect(roleJobChain("qc", {})).toBeNull();
   });
 });
 
 describe("pruneOverrideToChanges", () => {
-  it("models giống mặc định sổ nhân sự → bỏ (không ghi đè dù gửi lên)", () => {
-    const defaults = roleById("writer").models;
-    expect(pruneOverrideToChanges("writer", { models: defaults }).models).toBeUndefined();
-  });
-
-  it("models khác mặc định → giữ", () => {
-    const changed = [{ provider: "gemini" as const, model: "" }];
-    expect(pruneOverrideToChanges("writer", { models: changed }).models).toEqual(changed);
-  });
-
   it("vai tuỳ chọn, enabled true → giữ (cần ghi đè để bật)", () => {
-    expect(pruneOverrideToChanges("video-artist", { models: [], enabled: true }).enabled).toBe(true);
+    expect(pruneOverrideToChanges("video-artist", { enabled: true }).enabled).toBe(true);
   });
 
   it("vai tuỳ chọn, enabled false (đúng mặc định tắt) → bỏ", () => {
-    expect(pruneOverrideToChanges("video-artist", { models: [], enabled: false }).enabled).toBeUndefined();
+    expect(pruneOverrideToChanges("video-artist", { enabled: false }).enabled).toBeUndefined();
   });
 
   it("vai bắt buộc (không optional), có gửi enabled → vẫn bỏ (không áp dụng cho vai bắt buộc)", () => {
-    expect(pruneOverrideToChanges("qc", { models: roleById("qc").models, enabled: true }).enabled).toBeUndefined();
+    expect(pruneOverrideToChanges("qc", { enabled: true }).enabled).toBeUndefined();
   });
 });
 
 describe("setCrewOverridesCache", () => {
   it("cập nhật cache ngay — loadCrewOverrides(false) kế tiếp thấy giá trị mới, không đợi DB", async () => {
     await loadCrewOverrides(true);
-    const next: CrewOverrides = { qc: { models: [{ provider: "gemini", model: "" }] } };
+    const next: CrewOverrides = { qc: { enabled: true } };
     setCrewOverridesCache(next);
     expect(await loadCrewOverrides(false)).toEqual(next);
   });

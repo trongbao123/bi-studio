@@ -30,7 +30,7 @@ function data(v: VideoOverrides = {}, extra: Partial<Omit<FlowData, "video">> = 
     youtube: { connected: false, channel: null },
     trends: null,
     compiledInto: null,
-    ai: { image: { model: "gpt-image (gói)", source: "tracked" }, text: { story: [{ provider: "claude-cli", model: "haiku" }], meta: [], scenes: [] }, available: ["claude-cli"] },
+    ai: { image: { model: "gpt-image (gói)", source: "tracked" }, text: { writer: [{ provider: "claude-cli", model: "haiku" }], seo: [], scenePrompts: [] }, available: ["claude-cli"] },
     ...extra,
   };
 }
@@ -114,7 +114,7 @@ describe("buildFlow", () => {
     expect(buildFlow(data({}, { trends: { ...t, fresh: false } })).cards.trends.warning).toContain("7 ngày");
   });
 
-  it("Viết chương: model theo routing story, số từ, số chương, chip bible + tóm tắt", () => {
+  it("Viết chương: model theo chuỗi job writer, số từ, số chương, chip bible + tóm tắt", () => {
     const r = buildFlow(data({}, { prevSummary: "tóm tắt" })).cards.chapter;
     expect(r.ai).toEqual({ label: "haiku", brand: "claude" });
     expect(r.metrics).toEqual(["5.840 từ", "Chương 12"]);
