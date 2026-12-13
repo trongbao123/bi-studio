@@ -11,7 +11,17 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["src/**/*.test.ts", "pipeline/**/*.test.ts"],
-          exclude: ["**/*.ffmpeg.test.ts"],
+          exclude: ["**/*.ffmpeg.test.ts", "**/*.timing.test.ts"],
+        },
+      },
+      {
+        // Test đo thời gian: chạy một mình (sau mọi project khác, từng file một) để không tranh CPU với test song song.
+        extends: true,
+        test: {
+          name: "timing",
+          include: ["src/**/*.timing.test.ts"],
+          fileParallelism: false,
+          sequence: { groupOrder: 2 },
         },
       },
       {

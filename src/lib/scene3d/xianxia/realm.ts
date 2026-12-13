@@ -72,3 +72,9 @@ export function realmForPath(pathname: string): RealmChoice {
 export function resolveImplementedRealm(realmId: RealmId): RealmId {
   return IMPLEMENTED_REALMS.has(realmId) ? realmId : "tien-canh";
 }
+
+/** Cõi quay phim được giữ nguyên; cõi chưa đăng ký trong `FILM_READY_REALMS` ném lỗi (không rơi về Tiên cảnh để ảnh/clip không bị nhầm). */
+export function requireFilmReadyRealm(realmId: RealmId): RealmId {
+  if (!FILM_READY_REALMS.has(realmId)) throw new Error(`Cõi "${realmId}" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+  return realmId;
+}

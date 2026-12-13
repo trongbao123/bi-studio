@@ -4,7 +4,7 @@ import { createPostChain, type PostChainFactory } from "@/lib/scene3d/xianxia/po
 import { stillQuality, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import type { ActorLayout, CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
-import { releaseSharedAssets } from "@/lib/scene3d/xianxia/realms/shared-assets";
+import { releaseSharedAssets, retainSharedAssets } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { createRealm } from "@/lib/scene3d/xianxia/realms/registry";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
 import { CLOUD_PALETTE, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
@@ -137,6 +137,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.camera = new PerspectiveCamera(CAMERA_FOV_DEFAULT, opts.size.width / opts.size.height, CAMERA_NEAR, CAMERA_FAR);
     this.post = createPostController({ renderer: opts.renderer, factory: opts.postChainFactory ?? createPostChain, size: opts.size, quality: opts.quality });
+    retainSharedAssets();
   }
 
   isBusy(): boolean {

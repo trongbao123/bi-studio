@@ -25,9 +25,13 @@ export type ConformanceSpec = {
   create: (seed: number) => Realm;
   budget: { calls: number; triangles: number };
   webObstacles: readonly string[];
+  /** Ngân sách dựng riêng (ms) khi cõi không đạt 40 ms; phải < 50 ms (ngưỡng long task) và có Ruling kèm số đo. */
+  buildBudgetMs?: number;
 };
 
 const SEED = 5;
+/** Tối đa 3 lớp trong suốt phủ gần kín màn mỗi cõi (Global Constraints); đo độ phủ màn bằng hình chiếu không có nghĩa với lớp nhiễu nên đếm số lớp đánh dấu. */
+const MAX_FULLSCREEN_LAYERS = 3;
 const DIRECT_TIME_SEC = 6;
 const INTERMEDIATE_TIME_SEC = 3.3;
 /** Các trạm mà route web dùng (dung-nham không có route). */
@@ -36,10 +40,10 @@ const OBSTACLE_CLEARANCE = 4;
 const SNAPSHOT_TOLERANCE = 1e-9;
 const HALF_DENSITY = 0.5;
 const ACTOR_DETAIL_LOW = 0.5;
-/** Ngân sách nhàn rỗi (dưới ngưỡng long task 50 ms); chạy cả bộ test song song làm các cõi chậm gấp ~2 lần nên ngưỡng kiểm nhân thêm hệ số này. */
-const PARALLEL_LOAD_TOLERANCE = 3;
+/** Dung sai đo thời gian: nhóm đo chạy một mình trong project `timing` nên chỉ cần dư cho nhiễu lập lịch. */
+const TIMING_TOLERANCE = 1.25;
 const BUILD_BUDGET_MS = 40;
-const BUILD_SAMPLES = 7;
+const BUILD_SAMPLES = 5;
 const UPDATE_BUDGET_MS = 1;
 const UPDATE_FRAMES = 600;
 const UPDATE_ROUNDS = 5;
@@ -85,29 +89,38 @@ function collectDisposables(realm: Realm): Set<Disposable> {
   return found;
 }
 
-/** Ảnh chụp trạng thái phụ thuộc thời gian: mọi `uTime` và ma trận instance đầu tiên theo thứ tự duyệt cảnh. */
-function timeSnapshotOf(realm: Realm): number[] {
-  const values: number[] = [];
-  realm.scene.traverse((node) => {
-    for (const material of materialsOf(node)) {
-      const uTime = uniformsOf(material).uTime?.value;
-      if (typeof uTime === "number") values.push(uTime);
-    }
-    const instanced = node as InstancedMesh;
-    if (instanced.isInstancedMesh) values.push(...Array.from(instanced.instanceMatrix.array.slice(0, MATRIX_ELEMENTS)));
-  });
-  return values;
+function pushNumericUniforms(node: Object3D, into: Array<number | boolean>): void {
+  for (const material of materialsOf(node)) {
+    for (const uniform of Object.values(uniformsOf(material))) if (typeof uniform.value === "number") into.push(uniform.value);
+  }
 }
 
-/** Ảnh chụp mọi giá trị chất lượng nhìn thấy được: uniform số, số instance, cờ hiện. */
+function pushTransform(node: Object3D, into: Array<number | boolean>): void {
+  into.push(...node.position.toArray(), node.rotation.x, node.rotation.y, node.rotation.z, ...node.scale.toArray());
+}
+
+/** Ảnh chụp trạng thái phụ thuộc thời gian: mọi uniform số, transform mọi Object3D và mọi ma trận instance đang hiện. */
+function timeSnapshotOf(realm: Realm): number[] {
+  const values: Array<number | boolean> = [];
+  realm.scene.traverse((node) => {
+    pushNumericUniforms(node, values);
+    pushTransform(node, values);
+    const instanced = node as InstancedMesh;
+    if (instanced.isInstancedMesh) values.push(...Array.from(instanced.instanceMatrix.array.slice(0, instanced.count * MATRIX_ELEMENTS)));
+  });
+  return values.map(Number);
+}
+
+/** Ảnh chụp mọi giá trị chất lượng nhìn thấy được: uniform số, độ đục vật liệu, số instance, vùng vẽ, cờ hiện. */
 function qualitySnapshotOf(realm: Realm): Array<number | boolean> {
   const values: Array<number | boolean> = [];
   realm.scene.traverse((node) => {
     values.push(node.visible);
+    pushNumericUniforms(node, values);
+    for (const material of materialsOf(node)) values.push(material.opacity, material.visible);
+    const { geometry } = node as { geometry?: BufferGeometry & { instanceCount?: number } };
+    if (geometry) values.push(geometry.drawRange.start, geometry.drawRange.count, geometry.instanceCount ?? 0);
     if ((node as InstancedMesh).isInstancedMesh) values.push((node as InstancedMesh).count);
-    for (const material of materialsOf(node)) {
-      for (const uniform of Object.values(uniformsOf(material))) if (typeof uniform.value === "number") values.push(uniform.value);
-    }
   });
   return values;
 }
@@ -146,19 +159,14 @@ function effectiveOpacity(layer: Mesh): number {
   return typeof strength === "number" ? strength : material.opacity;
 }
 
-/**
- * Lần chạy nhanh nhất (ms) của `action` trong `samples` lần.
- *
- * @remarks Tranh CPU giữa các worker song song chỉ làm chậm chứ không làm nhanh, nên giá trị nhỏ nhất ít nhiễu nhất.
- */
-function fastestMs(samples: number, action: () => void): number {
-  return Math.min(
-    ...Array.from({ length: samples }, () => {
-      const start = performance.now();
-      action();
-      return performance.now() - start;
-    }),
-  );
+/** Trung vị thời gian chạy (ms) của `action` trong `samples` lần. */
+function medianMs(samples: number, action: () => void): number {
+  const durations = Array.from({ length: samples }, () => {
+    const start = performance.now();
+    action();
+    return performance.now() - start;
+  }).sort((first, second) => first - second);
+  return durations[Math.floor(durations.length / 2)];
 }
 
 function obstacleBox(realm: Realm, names: readonly string[]): Box3 {
@@ -199,7 +207,7 @@ function describeStructure(spec: ConformanceSpec): void {
 }
 
 function describeDeterminism(spec: ConformanceSpec): void {
-  it("(c) thuần theo t: update(6) trực tiếp bằng update(0), update(3,3), update(6); vừa dựng bằng sau update(0)", () => {
+  it("(c) thuần theo t: update(6) trực tiếp bằng đi tới; t chạy lùi 6 → 0 → 3,3 bằng realm mới update(3,3); vừa dựng bằng sau update(0)", () => {
     const direct = spec.create(SEED);
     const stepped = spec.create(SEED);
     direct.update(DIRECT_TIME_SEC);
@@ -207,6 +215,13 @@ function describeDeterminism(spec: ConformanceSpec): void {
     stepped.update(INTERMEDIATE_TIME_SEC);
     stepped.update(DIRECT_TIME_SEC);
     expectSameNumbers(timeSnapshotOf(direct), timeSnapshotOf(stepped));
+    const rewound = spec.create(SEED);
+    const freshAtIntermediate = spec.create(SEED);
+    rewound.update(DIRECT_TIME_SEC);
+    rewound.update(0);
+    rewound.update(INTERMEDIATE_TIME_SEC);
+    freshAtIntermediate.update(INTERMEDIATE_TIME_SEC);
+    expectSameNumbers(timeSnapshotOf(rewound), timeSnapshotOf(freshAtIntermediate));
     const fresh = spec.create(SEED);
     const zeroed = spec.create(SEED);
     zeroed.update(0);
@@ -236,6 +251,8 @@ function describeQualityKnobs(spec: ConformanceSpec): void {
   it("(k) lớp trong suốt markLayer mỏng đi khi mật độ hạt giảm", () => {
     const realm = spec.create(SEED);
     const layers = findMeshesMarkedBy(realm, LAYER_KEY);
+    expect(layers.length).toBeGreaterThanOrEqual(1);
+    expect(layers.length).toBeLessThanOrEqual(MAX_FULLSCREEN_LAYERS);
     realm.setQuality(FILM_QUALITY);
     const full = layers.map(effectiveOpacity);
     realm.setQuality({ ...FILM_QUALITY, particleDensity: HALF_DENSITY });
@@ -258,21 +275,6 @@ function describeBudgets(spec: ConformanceSpec): void {
     expect(spies.length).toBeGreaterThan(MIN_DISPOSABLES);
     realm.dispose();
     for (const { item, spy } of spies) expect(spy).toHaveBeenCalledTimes(isShared(item) ? 0 : 1);
-  });
-
-  it(`(l) dựng cõi: lần nhanh nhất trong ${BUILD_SAMPLES} lần ≤ ${BUILD_BUDGET_MS} ms (x${PARALLEL_LOAD_TOLERANCE} khi chạy song song) sau 1 lần làm nóng`, () => {
-    spec.create(SEED);
-    expect(fastestMs(BUILD_SAMPLES, () => spec.create(SEED))).toBeLessThanOrEqual(BUILD_BUDGET_MS * PARALLEL_LOAD_TOLERANCE);
-  });
-
-  it(`(m) update(t) trung bình ≤ ${UPDATE_BUDGET_MS} ms (x${PARALLEL_LOAD_TOLERANCE} khi chạy song song) trên ${UPDATE_FRAMES} khung`, () => {
-    const realm = spec.create(SEED);
-    realm.setQuality(FILM_QUALITY);
-    realm.update(0);
-    const roundMs = fastestMs(UPDATE_ROUNDS, () => {
-      for (let frame = 0; frame < UPDATE_FRAMES; frame += 1) realm.update(frame * FRAME_STEP_SEC);
-    });
-    expect(roundMs / UPDATE_FRAMES).toBeLessThanOrEqual(UPDATE_BUDGET_MS * PARALLEL_LOAD_TOLERANCE);
   });
 }
 
@@ -319,5 +321,30 @@ export function describeRealmConformance(spec: ConformanceSpec): void {
     describeQualityKnobs(spec);
     describeBudgets(spec);
     describe("đường bay nhân vật", () => describeActorPaths(spec));
+  });
+}
+
+/**
+ * Nhóm đo thời gian dựng và cập nhật cõi: trung vị 5 lần sau 1 lần làm nóng, dung sai 1,25.
+ *
+ * @remarks Phải chạy trong project vitest `timing` (tuần tự, sau các project khác) để không tranh CPU với test song song.
+ */
+export function describeRealmTiming(spec: ConformanceSpec): void {
+  const buildBudgetMs = spec.buildBudgetMs ?? BUILD_BUDGET_MS;
+  describe(`thời gian cõi ${spec.id}`, () => {
+    it(`dựng cõi: trung vị ${BUILD_SAMPLES} lần ≤ ${buildBudgetMs} ms (dung sai ${TIMING_TOLERANCE}) sau 1 lần làm nóng`, () => {
+      spec.create(SEED);
+      expect(medianMs(BUILD_SAMPLES, () => spec.create(SEED))).toBeLessThanOrEqual(buildBudgetMs * TIMING_TOLERANCE);
+    });
+
+    it(`update(t) trung bình ≤ ${UPDATE_BUDGET_MS} ms (dung sai ${TIMING_TOLERANCE}) trên ${UPDATE_FRAMES} khung, trung vị ${UPDATE_ROUNDS} vòng`, () => {
+      const realm = spec.create(SEED);
+      realm.setQuality(FILM_QUALITY);
+      realm.update(0);
+      const roundMs = medianMs(UPDATE_ROUNDS, () => {
+        for (let frame = 0; frame < UPDATE_FRAMES; frame += 1) realm.update(frame * FRAME_STEP_SEC);
+      });
+      expect(roundMs / UPDATE_FRAMES).toBeLessThanOrEqual(UPDATE_BUDGET_MS * TIMING_TOLERANCE);
+    });
   });
 }

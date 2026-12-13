@@ -4,7 +4,7 @@ import { ACESFilmicToneMapping, WebGLRenderer, type Object3D } from "three";
 import type { FrameTiming } from "@/lib/scene3d/frame-contract";
 import { frameTimeSec, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { DRAGON_MODEL_URL, loadDragonModel, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
-import { FILM_READY_REALMS, type RealmId } from "@/lib/scene3d/xianxia/realm";
+import { requireFilmReadyRealm, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createPostChain, postChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createActorStage } from "@/lib/scene3d/xianxia/stage";
@@ -78,18 +78,14 @@ function buildStageDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, 
   };
 }
 
-/** Cõi quay phim được giữ nguyên; cõi chưa đăng ký dùng tạm Tiên cảnh. */
-function resolveFilmRealm(realmId: RealmId): RealmId {
-  return FILM_READY_REALMS.has(realmId) ? realmId : "tien-canh";
-}
-
 /**
- * Cõi tu tiên qua `XianxiaWorld` (cõi chưa đăng ký dùng tạm Tiên cảnh).
+ * Cõi tu tiên qua `XianxiaWorld` (cõi chưa đăng ký quay phim được thì ném lỗi).
  *
  * @remarks Lần dựng cõi đầu tiên không có cõi cũ nên không bay: khung `i` vẽ ở `startSec + i/fps` ngay từ trạm đích.
  */
 async function buildRealmDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): Promise<Drawer> {
-  const world = createXianxiaWorld({ renderer, size: { width: options.width, height: options.height }, quality: FILM_QUALITY, seed: STAGE_SEED, dragonModel, resolveRealm: resolveFilmRealm });
+  requireFilmReadyRealm(options.scene as RealmId);
+  const world = createXianxiaWorld({ renderer, size: { width: options.width, height: options.height }, quality: FILM_QUALITY, seed: STAGE_SEED, dragonModel, resolveRealm: (realmId) => realmId });
   const switched = await world.setRealm({ realm: options.station ?? (options.scene as RealmId), still: false });
   if (switched !== "applied") failRealmSwitch(options.station ?? options.scene, switched);
   return { drawAt: (tSec) => world.renderAt(tSec), dispose: () => world.dispose() };

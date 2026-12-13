@@ -1,7 +1,4 @@
-import { GRADE } from "@/lib/scene3d/xianxia/grade";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
-import { BLOOM_SETTINGS } from "@/lib/scene3d/xianxia/post-fx";
-import { MOON_DIRECTION } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
 export type Rgb = readonly [number, number, number];
 
@@ -30,17 +27,20 @@ export type RealmLook = {
 /** Phần của look chạy trong chuỗi hậu kỳ. */
 export type PostLook = Pick<RealmLook, "grade" | "bloomStrength" | "haze">;
 
-/** Look Tiên cảnh: đúng giá trị đang chạy (grade, bloom toàn cục) và màu mây hiện có. */
-export const TIEN_CANH_LOOK: RealmLook = {
-  veil: CLOUD_PALETTE.body,
-  veilRim: CLOUD_PALETTE.rim,
-  keyLight: [...MOON_DIRECTION],
-  exposure: 1,
-  grade: { shadowTint: GRADE.shadowTint, highlightTint: GRADE.highlightTint, contrast: GRADE.contrast, saturation: GRADE.saturation, vignette: GRADE.vignette },
-  bloomStrength: BLOOM_SETTINGS.strength,
-  haze: 0,
-  cast: { dragon: true, phoenix: true },
-};
+/** Bản sao ghi được của `look` (dùng làm bộ đệm `out` của `mixLook`). */
+export function cloneLook(look: RealmLook): RealmLook {
+  return structuredClone(look);
+}
+
+function deepFreeze<T extends object>(value: T): T {
+  for (const child of Object.values(value)) if (typeof child === "object" && child !== null) deepFreeze(child);
+  return Object.freeze(value);
+}
+
+/** Look hằng của một cõi: chép mọi mảng rồi đóng băng sâu, nên không chung ô nhớ với hằng toàn cục và không ai ghi đè được. */
+export function freezeLook(look: RealmLook): RealmLook {
+  return deepFreeze(cloneLook(look));
+}
 
 const KEY_LIGHT_UNIT_TOLERANCE = 1e-2;
 const EXPOSURE_RANGE = { min: 0.5, max: 2 } as const;

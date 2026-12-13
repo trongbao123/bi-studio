@@ -4,6 +4,7 @@ export const SHARED_ASSET_KEY = "sharedAsset";
 type Disposable = { dispose(): void; userData: Record<string, unknown> };
 
 const cache = new Map<string, Disposable>();
+let holders = 0;
 
 /** Đánh dấu `asset` là tài sản dùng chung. */
 export function markShared<T extends { userData: Record<string, unknown> }>(asset: T): T {
@@ -19,7 +20,7 @@ export function isShared(asset: { userData?: Record<string, unknown> }): boolean
 /**
  * Tài sản dựng một lần theo khoá và dùng chung giữa các cõi (cache cấp module).
  *
- * @remarks Chủ sở hữu là module: realm không dispose, `releaseSharedAssets` (do world gọi khi dispose) giải phóng.
+ * @remarks Chủ sở hữu là module: realm không dispose, `retainSharedAssets`/`releaseSharedAssets` (world giữ lúc dựng, nhả lúc dispose) đếm tham chiếu và giải phóng khi bên cuối nhả.
  */
 export function sharedAsset<T extends Disposable>(key: string, build: () => T): T {
   const cached = cache.get(key);
@@ -29,8 +30,19 @@ export function sharedAsset<T extends Disposable>(key: string, build: () => T): 
   return asset;
 }
 
-/** Dispose mọi tài sản dùng chung đã cache đúng 1 lần rồi xoá cache; lần `sharedAsset` sau dựng mới. */
+/** Một bên dùng (world) báo đang giữ cache; mỗi `retainSharedAssets` phải có đúng một `releaseSharedAssets`. */
+export function retainSharedAssets(): void {
+  holders += 1;
+}
+
+/**
+ * Một bên dùng nhả cache; bên cuối cùng nhả thì dispose mọi tài sản đã cache đúng 1 lần rồi xoá cache (lần `sharedAsset` sau dựng mới).
+ *
+ * @remarks Nhả khi chưa ai giữ (dùng ngoài world) cũng xả ngay.
+ */
 export function releaseSharedAssets(): void {
+  holders = Math.max(0, holders - 1);
+  if (holders > 0) return;
   for (const asset of cache.values()) asset.dispose();
   cache.clear();
 }

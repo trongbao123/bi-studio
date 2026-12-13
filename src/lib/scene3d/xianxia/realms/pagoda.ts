@@ -13,6 +13,7 @@ import {
   wallHalfWidth,
 } from "@/lib/scene3d/xianxia/realms/pagoda-layout";
 import { buildGoldTrim, buildPillars, buildPlinth, buildRailings, createTileTexture, FINIAL } from "@/lib/scene3d/xianxia/realms/pagoda-details";
+import { sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { roofGeometry } from "@/lib/scene3d/xianxia/realms/pagoda-roof";
 import { WINDOW_FRAGMENT, WINDOW_VERTEX } from "@/lib/scene3d/xianxia/shaders/pagoda.glsl";
 
@@ -150,8 +151,10 @@ function named<T extends Mesh>(mesh: T, name: string): T {
   return mesh;
 }
 
+const SHARED_PART_KEYS = { plinth: "pagoda:plinth", walls: "pagoda:walls", roofs: "pagoda:roofs", pillars: "pagoda:pillars", horns: "pagoda:eave-horns", railings: "pagoda:railings", tiles: "pagoda:tiles" } as const;
+
 function roofMaterial(): MeshStandardMaterial {
-  const tiles = createTileTexture();
+  const tiles = sharedAsset(SHARED_PART_KEYS.tiles, createTileTexture);
   return new MeshStandardMaterial({ vertexColors: true, map: tiles, bumpMap: tiles, bumpScale: 2.2, roughness: 0.3, metalness: 0.3, side: DoubleSide, emissive: ROOF_EMISSIVE, emissiveIntensity: 0.3 });
 }
 
@@ -160,23 +163,24 @@ function roofMaterial(): MeshStandardMaterial {
  * đầu đao vàng, lan can, chuông gió treo đầu đao, cửa sổ và đèn lồng phát sáng, đỉnh vàng.
  *
  * @param opts.detail `full` mặc định; `far` bỏ lan can cho tháp nhỏ ở xa.
- * @remarks Ít lệnh vẽ: các phần cùng vật liệu được gộp, cửa sổ và đèn lồng là `InstancedMesh`. Các mesh dùng chung geometry/material
- * với bản lật mặt hồ nên người gọi dispose theo tập duy nhất.
+ * @remarks Ít lệnh vẽ: các phần cùng vật liệu được gộp, cửa sổ và đèn lồng là `InstancedMesh`. Geometry thân tháp và texture ngói dựng một lần
+ * (`sharedAsset`, tất định, không phụ thuộc seed) và dùng chung giữa mọi bản dựng; vật liệu có chiếu sáng luôn riêng từng bản.
+ * Các mesh dùng chung geometry/material với bản lật mặt hồ nên người gọi dispose theo tập duy nhất.
  */
 export function createPagoda(opts: { detail?: PagodaDetail } = {}): Group {
   const group = new Group();
   group.name = "pagoda";
   const full = (opts.detail ?? "full") === "full";
   group.add(
-    named(new Mesh(buildPlinth(), new MeshStandardMaterial({ color: STONE_COLOR, roughness: 0.88, metalness: 0.04 })), "plinth"),
-    named(new Mesh(buildTierBodies(), new MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.78, metalness: 0.02 })), "walls"),
-    named(new Mesh(buildRoofs(), roofMaterial()), "roofs"),
-    named(new Mesh(buildPillars(), new MeshStandardMaterial({ color: PILLAR_COLOR, roughness: 0.5, metalness: 0.1 })), "pillars"),
-    named(new Mesh(buildGoldTrim(), new MeshStandardMaterial({ color: GOLD_COLOR, metalness: 0.85, roughness: 0.28, emissive: GOLD_EMISSIVE, emissiveIntensity: 0.6 })), "eave-horns"),
+    named(new Mesh(sharedAsset(SHARED_PART_KEYS.plinth, buildPlinth), new MeshStandardMaterial({ color: STONE_COLOR, roughness: 0.88, metalness: 0.04 })), "plinth"),
+    named(new Mesh(sharedAsset(SHARED_PART_KEYS.walls, buildTierBodies), new MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.78, metalness: 0.02 })), "walls"),
+    named(new Mesh(sharedAsset(SHARED_PART_KEYS.roofs, buildRoofs), roofMaterial()), "roofs"),
+    named(new Mesh(sharedAsset(SHARED_PART_KEYS.pillars, buildPillars), new MeshStandardMaterial({ color: PILLAR_COLOR, roughness: 0.5, metalness: 0.1 })), "pillars"),
+    named(new Mesh(sharedAsset(SHARED_PART_KEYS.horns, buildGoldTrim), new MeshStandardMaterial({ color: GOLD_COLOR, metalness: 0.85, roughness: 0.28, emissive: GOLD_EMISSIVE, emissiveIntensity: 0.6 })), "eave-horns"),
     buildWindows(),
     buildLanterns(),
     buildOrb(),
   );
-  if (full) group.add(named(new Mesh(buildRailings(), new MeshStandardMaterial({ color: RAILING_COLOR, roughness: 0.55, metalness: 0.08 })), "railings"));
+  if (full) group.add(named(new Mesh(sharedAsset(SHARED_PART_KEYS.railings, buildRailings), new MeshStandardMaterial({ color: RAILING_COLOR, roughness: 0.55, metalness: 0.08 })), "railings"));
   return group;
 }

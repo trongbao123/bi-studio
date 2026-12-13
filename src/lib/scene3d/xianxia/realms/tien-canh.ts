@@ -30,7 +30,7 @@ import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 import { createLakeMist, createMoonRays, setLakeMistDensity } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
 import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
-import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/tien-canh-look";
 import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createIsland, createMountainRing, ISLAND_TOP_Y, lakeLamps, villageLights } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
@@ -106,6 +106,12 @@ function makeMoon(direction: Vector3): Mesh {
     moon.updateMatrixWorld();
   };
   return moon;
+}
+
+/** Chi tiết sóng theo mật độ hạt của bậc động; ảnh tĩnh vẽ một lần nên giữ đầy đủ. */
+function waterDetailOf(q: RenderQuality): number {
+  if (q.still) return 1;
+  return Math.min(1, WATER_DETAIL_FLOOR + q.particleDensity * (1 - WATER_DETAIL_FLOOR));
 }
 
 type WaterRig = { mesh: Mesh; detail: IUniform<number> };
@@ -222,7 +228,7 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
       atmosphere.setQuality(q);
       setLakeMistDensity(lakeMist, q.particleDensity);
       setSakuraDensity(island.getObjectByName("sakura-grove") as Group, q.particleDensity);
-      water.detail.value = Math.min(1, WATER_DETAIL_FLOOR + q.particleDensity * (1 - WATER_DETAIL_FLOOR));
+      water.detail.value = waterDetailOf(q);
     },
     dispose() {
       disposeTrees(owned);
