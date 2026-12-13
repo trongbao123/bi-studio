@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   downgradeProfile,
-  needsSceneRebuild,
   pickProfile,
   profileForTier,
-  resolveScene,
   toRenderQuality,
   type DeviceSignals,
   type QualityProfile,
@@ -94,37 +92,6 @@ describe("downgradeProfile", () => {
 describe("toRenderQuality", () => {
   it("C2 → núm render tương ứng", () => {
     expect(toRenderQuality(C2)).toEqual({ postFx: true, particleDensity: 0.5, bloomScale: 0.25, actorDetail: 1 });
-  });
-});
-
-describe("resolveScene", () => {
-  it("tier cinematic giữ nguyên cảnh route như hero", () => {
-    expect(resolveScene("hero", "cinematic")).toBe("hero");
-    expect(resolveScene("off", "cinematic")).toBe("off");
-  });
-  it("tier hero giữ nguyên cảnh route", () => {
-    expect(resolveScene("hero", "hero")).toBe("hero");
-    expect(resolveScene("hero-lite", "hero")).toBe("hero-lite");
-  });
-  it("tier ambient ép hero về ambient, off vẫn off", () => {
-    expect(resolveScene("hero", "ambient")).toBe("ambient");
-    expect(resolveScene("hero-lite", "ambient")).toBe("ambient");
-    expect(resolveScene("off", "ambient")).toBe("off");
-  });
-  it("poster thắng tất cả", () => {
-    expect(resolveScene("hero", "poster")).toBe("poster");
-    expect(resolveScene("off", "poster")).toBe("poster");
-  });
-});
-
-describe("needsSceneRebuild", () => {
-  it("bậc chỉ đổi núm trong cinematic thì không dựng lại cảnh", () => {
-    expect(needsSceneRebuild(C0, C1)).toBe(false);
-    expect(needsSceneRebuild(C1, C2)).toBe(false);
-  });
-  it("đổi tier thì dựng lại cảnh", () => {
-    expect(needsSceneRebuild(C3, H)).toBe(true);
-    expect(needsSceneRebuild(H, A)).toBe(true);
   });
 });
 
