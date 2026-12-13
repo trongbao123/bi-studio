@@ -8,6 +8,7 @@ import { PLANKTON_MOTION } from "@/lib/scene3d/xianxia/realms/drift-table";
 import { createDriftLayer } from "@/lib/scene3d/xianxia/realms/sea-life";
 import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
+import { createThuCacAtmosphere } from "@/lib/scene3d/xianxia/realms/thu-cac-atmosphere";
 import { createLibraryPavilion } from "@/lib/scene3d/xianxia/realms/library-pavilion";
 import { createMoon, createSkyDome } from "@/lib/scene3d/xianxia/realms/night-sky";
 import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
@@ -34,8 +35,8 @@ import { createFloatingIslands } from "@/lib/scene3d/xianxia/realms/tien-canh-vi
 
 const BACKGROUND_DIM = 0.3;
 const MOON_LIGHT = { color: "#9db4ff", intensity: 1.1, distance: 160 };
-const HEMISPHERE = { sky: "#5a5fb8", ground: "#1a1c44", intensity: 0.45 };
-const AMBIENT = { color: "#3a3c82", intensity: 0.3 };
+const HEMISPHERE = { sky: "#5a5fb8", ground: "#1a1c44", intensity: 0.36 };
+const AMBIENT = { color: "#3a3c82", intensity: 0.24 };
 const PAVILION_SCALE = 1.15;
 const WARM_LIGHTS = [{ height: 6, intensity: 90 }, { height: 14, intensity: 70 }] as const;
 const WARM_LIGHT = { color: "#ff9440", distance: 80, forward: 18 };
@@ -108,6 +109,7 @@ export function createThuCacRealm(opts: { seed: number }): Realm {
   ];
   const glow = createGlowSprites(glowItems, time);
   const cloudSea = createCloudSea({ seed: opts.seed, y: CLOUD_SEA_Y, time, sunDirection: THU_CAC_MOON_DIRECTION, ...THU_CAC_CLOUD_SEA, top: THU_CAC_CLOUD_SEA.top, bottom: THU_CAC_CLOUD_SEA.bottom });
+  const atmosphere = createThuCacAtmosphere({ seed: opts.seed, time });
   const spray = createDriftLayer(opts.seed, time, { ...SPRAY, box: SPRAY_BOX, motion: PLANKTON_MOTION }).mesh;
   const owned: Object3D[] = [
     createSkyDome(moonUniform, THU_CAC_SKY_PALETTE),
@@ -118,6 +120,7 @@ export function createThuCacRealm(opts: { seed: number }): Realm {
     glow,
     cloudSea.group,
     spray,
+    atmosphere.group,
   ];
   scene.add(...owned);
   addLights(scene);
@@ -130,11 +133,13 @@ export function createThuCacRealm(opts: { seed: number }): Realm {
     actorPathsFor: (_requested: RealmId, layout: ActorLayout) => actorPathsOf(layout, opts.seed),
     update(tSec) {
       time.value = tSec;
+      atmosphere.update(tSec);
     },
     setQuality(quality: RenderQuality) {
       cloudSea.setDensity(quality.particleDensity);
       setVisibleFraction(glow, quality.particleDensity);
       spray.count = visibleCount(SPRAY.count, quality.particleDensity);
+      atmosphere.setQuality(quality);
     },
     dispose() {
       disposeTrees(owned);
