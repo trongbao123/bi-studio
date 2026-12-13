@@ -2,7 +2,7 @@ import { Box3, BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3,
 import { describe, expect, it, vi } from "vitest";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm, TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh";
-import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
+import { FILM_QUALITY, stillQuality } from "@/lib/scene3d/xianxia/quality";
 import type { RealmId } from "@/lib/scene3d/xianxia/realm";
 import { isShared } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
@@ -129,6 +129,15 @@ describe("cõi Tiên cảnh", () => {
     expect(glow.count).toBe(Math.round(total * 0.5));
     expect(detail()).toBeCloseTo(0.65, 6);
     realm.setQuality({ ...FILM_QUALITY, actorDetail: 0.2 });
+    expect(detail()).toBeCloseTo(1, 6);
+  });
+
+  it("ảnh tĩnh vẽ một lần nên giữ chi tiết sóng đầy đủ dù mật độ hạt bị hạ", () => {
+    const realm = createTienCanhRealm({ seed: SEED });
+    const detail = () => ((realm.scene.getObjectByName("water") as Mesh).material as ShaderMaterial).uniforms.uDetail.value as number;
+    realm.setQuality(stillQuality(FILM_QUALITY));
+    expect(detail()).toBeCloseTo(1, 6);
+    realm.setQuality(stillQuality({ ...FILM_QUALITY, particleDensity: 0.5 }));
     expect(detail()).toBeCloseTo(1, 6);
   });
 

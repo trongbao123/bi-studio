@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { GRADE } from "@/lib/scene3d/xianxia/grade";
 import { BLOOM_SETTINGS } from "@/lib/scene3d/xianxia/post-fx";
-import { CLOUD_PALETTE, isValidLook, mixLook, TIEN_CANH_LOOK, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { CLOUD_PALETTE, cloneLook, freezeLook, isValidLook, mixLook, type RealmLook } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { TIEN_CANH_LOOK } from "@/lib/scene3d/xianxia/realms/tien-canh-look";
 import { MOON_DIRECTION } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
 const NUMERIC_TOLERANCE = 1e-9;
@@ -18,7 +19,6 @@ const lookB: RealmLook = {
   cast: { dragon: true, phoenix: false },
 };
 
-const cloneLook = (look: RealmLook): RealmLook => structuredClone(look);
 
 function flattenNumbers(look: RealmLook): number[] {
   return [...look.veil, ...look.veilRim, ...look.keyLight, look.exposure, ...look.grade.shadowTint, ...look.grade.highlightTint, look.grade.contrast, look.grade.saturation, look.grade.vignette, look.bloomStrength, look.haze];
@@ -122,5 +122,40 @@ describe("mixLook", () => {
   it("sai số số học nhỏ", () => {
     const mixed = mixLook(TIEN_CANH_LOOK, TIEN_CANH_LOOK, 0.37, cloneLook(lookB));
     expect(Math.abs(mixed.exposure - TIEN_CANH_LOOK.exposure)).toBeLessThan(NUMERIC_TOLERANCE);
+  });
+});
+
+describe("look hằng của cõi bị đóng băng sâu", () => {
+  it("TIEN_CANH_LOOK không chung mảng với GRADE hay CLOUD_PALETTE", () => {
+    expect(TIEN_CANH_LOOK.veil).not.toBe(CLOUD_PALETTE.body);
+    expect(TIEN_CANH_LOOK.veilRim).not.toBe(CLOUD_PALETTE.rim);
+    expect(TIEN_CANH_LOOK.grade.shadowTint).not.toBe(GRADE.shadowTint);
+    expect(TIEN_CANH_LOOK.grade.highlightTint).not.toBe(GRADE.highlightTint);
+  });
+
+  it("ghi vào bất kỳ tầng nào của TIEN_CANH_LOOK đều ném lỗi", () => {
+    expect(() => void (TIEN_CANH_LOOK.exposure = 2)).toThrow(TypeError);
+    expect(() => void (TIEN_CANH_LOOK.grade.contrast = 2)).toThrow(TypeError);
+    expect(() => void ((TIEN_CANH_LOOK.veil as unknown as number[])[0] = 0.9)).toThrow(TypeError);
+    expect(() => void (TIEN_CANH_LOOK.keyLight[0] = 0.9)).toThrow(TypeError);
+    expect(() => void (TIEN_CANH_LOOK.cast.dragon = false)).toThrow(TypeError);
+  });
+
+  it("mixLook ghi vào look hằng bị chặn, giá trị hằng giữ nguyên", () => {
+    const before = structuredClone(TIEN_CANH_LOOK);
+    expect(() => mixLook(TIEN_CANH_LOOK, lookB, 0.5, TIEN_CANH_LOOK)).toThrow(TypeError);
+    expect(TIEN_CANH_LOOK).toEqual(before);
+  });
+
+  it("cloneLook trả bản sao ghi được, không đụng bản gốc; freezeLook chép rồi đóng băng", () => {
+    const copy = cloneLook(TIEN_CANH_LOOK);
+    copy.exposure = 1.5;
+    expect(Object.isFrozen(copy)).toBe(false);
+    expect(TIEN_CANH_LOOK.exposure).toBe(1);
+    const source = cloneLook(lookB);
+    const frozen = freezeLook(source);
+    expect(Object.isFrozen(frozen.grade.shadowTint)).toBe(true);
+    source.grade.contrast = 9;
+    expect(frozen.grade.contrast).toBe(lookB.grade.contrast);
   });
 });

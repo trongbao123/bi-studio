@@ -1,7 +1,7 @@
 import { BoxGeometry, DataTexture, Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
-import { isShared, markShared, releaseSharedAssets, sharedAsset, SHARED_ASSET_KEY } from "@/lib/scene3d/xianxia/realms/shared-assets";
+import { isShared, markShared, releaseSharedAssets, retainSharedAssets, sharedAsset, SHARED_ASSET_KEY } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
 afterEach(() => releaseSharedAssets());
 
@@ -52,5 +52,28 @@ describe("disposeTrees bỏ qua tài sản dùng chung", () => {
     disposeTrees([root]);
     for (const spy of shared) expect(spy).not.toHaveBeenCalled();
     for (const spy of own) expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("đếm tham chiếu giữa các bên dùng", () => {
+  it("hai bên giữ: bên đầu nhả chưa dispose, bên cuối nhả mới dispose đúng 1 lần", () => {
+    retainSharedAssets();
+    retainSharedAssets();
+    const disposeSpy = vi.spyOn(sharedAsset("hộp", () => new BoxGeometry()), "dispose");
+    releaseSharedAssets();
+    expect(disposeSpy).not.toHaveBeenCalled();
+    releaseSharedAssets();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("tài sản dựng giữa hai lần nhả vẫn sống tới lần nhả cuối", () => {
+    retainSharedAssets();
+    retainSharedAssets();
+    releaseSharedAssets();
+    const late = sharedAsset("muộn", () => new BoxGeometry());
+    const disposeSpy = vi.spyOn(late, "dispose");
+    expect(sharedAsset("muộn", () => new BoxGeometry())).toBe(late);
+    releaseSharedAssets();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
   });
 });

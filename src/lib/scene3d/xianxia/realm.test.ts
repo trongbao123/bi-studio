@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  FILM_READY_REALMS,
   IMPLEMENTED_REALMS,
   realmForPath,
+  requireFilmReadyRealm,
   resolveImplementedRealm,
 } from "@/lib/scene3d/xianxia/realm";
 
@@ -49,5 +51,15 @@ describe("resolveImplementedRealm", () => {
   it("cõi đã làm giữ nguyên", () => {
     expect(resolveImplementedRealm("tien-canh")).toBe("tien-canh");
     expect(IMPLEMENTED_REALMS.has("tien-canh")).toBe(true);
+  });
+});
+
+describe("requireFilmReadyRealm", () => {
+  it("cõi quay phim được giữ nguyên", () => {
+    for (const realm of FILM_READY_REALMS) expect(requireFilmReadyRealm(realm)).toBe(realm);
+  });
+
+  it("cõi chưa đăng ký ném lỗi nêu mã cõi và danh sách cõi quay phim được, không rơi về Tiên cảnh", () => {
+    expect(() => requireFilmReadyRealm("day-bien")).toThrow(`Cõi "day-bien" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
   });
 });
