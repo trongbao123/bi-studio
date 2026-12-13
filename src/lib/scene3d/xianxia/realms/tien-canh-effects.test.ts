@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AdditiveBlending, Box3, Color, PerspectiveCamera, Vector3, type Material, type Mesh, type ShaderMaterial, type WebGLRenderer } from "three";
 import { describe, expect, it } from "vitest";
 import { createLakeMist, createMoonRays } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
@@ -71,5 +72,61 @@ describe("tia sáng từ trăng (8v)", () => {
     rays.onBeforeRender({} as WebGLRenderer, rays as never, camera, rays.geometry, rays.material as Material, null as never);
     const offset = rays.position.clone().sub(camera.position).normalize();
     expect(offset.dot(new Vector3(...MOON_DIRECTION).normalize())).toBeGreaterThan(0.999);
+  });
+});
+
+describe("tia sáng không kiểu: giữ nguyên như trước khi thêm RayStyle", () => {
+  const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+  const FROZEN = {
+    vertex: "cecd0fcc49e67662f7f9925442e162b9b1c347bb9d6af55ff300f12f7aba8785",
+    fragment: "59542e4721f60061e9c0c0e18a1f35060a3f2eebdb06ba9196d63888ebae69ef",
+    positions: "cfdcd9ff3f78ade6e6a5e835542569ed7cbca6c5229edcf13006a3caf3764970",
+    positionCount: 252,
+    uniformKeys: ["uTime"],
+  };
+  const direction = new Vector3(0, 0.3, -0.9).normalize();
+
+  it("shader, blending, transparent, khoá và giá trị uniform, hình học đúng như mốc chốt từ code cũ", () => {
+    const rays = createMoonRays(direction, { value: 0 });
+    const material = rays.material as ShaderMaterial;
+    expect(sha256(material.vertexShader)).toBe(FROZEN.vertex);
+    expect(sha256(material.fragmentShader)).toBe(FROZEN.fragment);
+    expect(material.blending).toBe(AdditiveBlending);
+    expect(material.transparent).toBe(true);
+    expect(Object.keys(material.uniforms)).toEqual(FROZEN.uniformKeys);
+    expect(material.uniforms.uTime.value).toBe(0);
+    const positions = rays.geometry.getAttribute("position").array as Float32Array;
+    expect(positions.length).toBe(FROZEN.positionCount);
+    expect(sha256(Array.from(positions).join(","))).toBe(FROZEN.positions);
+  });
+});
+
+describe("tia sáng có RayStyle", () => {
+  const direction = new Vector3(0, 0.3, -0.9).normalize();
+  const STYLE = { color: [1, 0.72, 0.4], spread: 0.12 } as const;
+  const angularWidths = (rays: Mesh): number[] => {
+    const positions = rays.geometry.getAttribute("position");
+    return Array.from({ length: positions.count / 3 }, (_, ray) => {
+      const left = Math.atan2(positions.getY(ray * 3 + 1), positions.getX(ray * 3 + 1));
+      const right = Math.atan2(positions.getY(ray * 3 + 2), positions.getX(ray * 3 + 2));
+      return Math.abs(Math.atan2(Math.sin(right - left), Math.cos(right - left)));
+    });
+  };
+
+  it("đổi màu tia trong shader, giữ nguyên khoá uniform và cách vẽ cộng màu", () => {
+    const base = createMoonRays(direction, { value: 0 }).material as ShaderMaterial;
+    const styled = createMoonRays(direction, { value: 0 }, STYLE).material as ShaderMaterial;
+    expect(styled.fragmentShader).not.toBe(base.fragmentShader);
+    expect(styled.fragmentShader).toContain("vec3(1.0000, 0.7200, 0.4000)");
+    expect(styled.fragmentShader).not.toContain("vec3(0.62, 0.74, 1.0)");
+    expect(Object.keys(styled.uniforms)).toEqual(Object.keys(base.uniforms));
+    expect(styled.blending).toBe(AdditiveBlending);
+  });
+
+  it("spread rộng hơn mở rộng góc mỗi tia, số tia không đổi", () => {
+    const base = createMoonRays(direction, { value: 0 });
+    const styled = createMoonRays(direction, { value: 0 }, STYLE);
+    expect(angularWidths(styled).length).toBe(angularWidths(base).length);
+    expect(Math.max(...angularWidths(styled))).toBeGreaterThan(Math.max(...angularWidths(base)) * 1.3);
   });
 });

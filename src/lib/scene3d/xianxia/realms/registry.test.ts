@@ -23,8 +23,14 @@ describe("sổ cõi", () => {
     realm.dispose();
   });
 
+  it("dựng được Biển mây với đúng mã cõi", () => {
+    const realm = createRealm("bien-may", 3);
+    expect(realm.id).toBe("bien-may");
+    realm.dispose();
+  });
+
   it("cõi chưa đăng ký thì ném lỗi nêu mã cõi", () => {
-    expect(() => createRealm("bien-may", 0)).toThrow("Cõi chưa dựng: bien-may");
+    expect(() => createRealm("tran-phap", 0)).toThrow("Cõi chưa dựng: tran-phap");
   });
 
   it("tập cõi có factory đúng bằng FILM_READY_REALMS", () => {
