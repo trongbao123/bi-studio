@@ -1,9 +1,10 @@
-import { Box3, Vector3, type InstancedMesh, type Mesh, type MeshStandardMaterial } from "three";
+import { Box3, Vector3, type Mesh, type MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
 
 const TIERS = 9;
 const MIN_STAIR_STEPS = 6;
+const PLINTH_STEPS = 3;
 
 const pagoda = createPagoda();
 const mesh = (name: string): Mesh => {
@@ -43,15 +44,13 @@ describe("tháp chùa chi tiết (8v)", () => {
     expect(horns.geometry.getAttribute("position").count).toBeGreaterThanOrEqual(TIERS * 4 * 6);
   });
 
-  it("chuông treo đầu đao là một InstancedMesh, mỗi góc mỗi tầng một chuông", () => {
-    const bells = pagoda.getObjectByName("bells") as InstancedMesh;
-    expect(bells.isInstancedMesh).toBe(true);
-    expect(bells.count).toBe(TIERS * 4);
+  it("chuông gió treo ở đầu đao: mỗi góc mỗi tầng thêm một quả vào mesh vàng", () => {
+    const horns = mesh("eave-horns").geometry.getAttribute("position").count;
+    expect(horns).toBeGreaterThanOrEqual(TIERS * 4 * (6 + 30));
   });
 
   it("đế đá có bậc thềm và đá lát khác vật liệu tường/mái", () => {
-    const stairs = mesh("stairs");
-    expect(stairs.geometry.getAttribute("position").count).toBeGreaterThanOrEqual(MIN_STAIR_STEPS * 24);
+    expect(mesh("plinth").geometry.getAttribute("position").count).toBeGreaterThanOrEqual((PLINTH_STEPS + MIN_STAIR_STEPS) * 24);
     const roughness = new Set([standard("plinth").roughness, standard("walls").roughness, standard("roofs").roughness, standard("eave-horns").roughness]);
     expect(roughness.size).toBeGreaterThanOrEqual(4);
   });

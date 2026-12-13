@@ -1,4 +1,4 @@
-import { AdditiveBlending, Box3, Color, PerspectiveCamera, Vector3, type Mesh, type ShaderMaterial, type WebGLRenderer } from "three";
+import { AdditiveBlending, Box3, Color, PerspectiveCamera, Vector3, type Material, type Mesh, type ShaderMaterial, type WebGLRenderer } from "three";
 import { describe, expect, it } from "vitest";
 import { createLakeMist, createMoonRays } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { fogFactor, FOG_SETTINGS, MOON_DIRECTION, MOUNTAIN_RINGS, WATER_LEVEL } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
@@ -67,7 +67,7 @@ describe("tia sáng từ trăng (8v)", () => {
   it("bám theo camera theo hướng trăng, không thị sai", () => {
     const camera = new PerspectiveCamera();
     camera.position.set(30, 9, 4);
-    rays.onBeforeRender({} as WebGLRenderer, rays as never, camera, rays.geometry, rays.material, null as never);
+    rays.onBeforeRender({} as WebGLRenderer, rays as never, camera, rays.geometry, rays.material as Material, null as never);
     const offset = rays.position.clone().sub(camera.position).normalize();
     expect(offset.dot(new Vector3(...MOON_DIRECTION).normalize())).toBeGreaterThan(0.999);
   });

@@ -1,5 +1,7 @@
 import type { BufferGeometry, InstancedMesh, Material, Object3D, ShaderMaterial, Texture } from "three";
 
+const TEXTURE_SLOTS = ["map", "bumpMap", "emissiveMap", "alphaMap", "normalMap"] as const;
+
 function materialsOf(material: Material | Material[] | undefined): Material[] {
   if (!material) return [];
   return Array.isArray(material) ? material : [material];
@@ -13,6 +15,10 @@ function collectDisposables(disposables: Set<{ dispose(): void }>): (node: Objec
       disposables.add(material);
       for (const uniform of Object.values((material as ShaderMaterial).uniforms ?? {})) {
         if ((uniform.value as Texture | null)?.isTexture) disposables.add(uniform.value as Texture);
+      }
+      for (const slot of TEXTURE_SLOTS) {
+        const texture = (material as unknown as Record<string, Texture | null | undefined>)[slot];
+        if (texture?.isTexture) disposables.add(texture);
       }
     }
     if ((node as InstancedMesh).isInstancedMesh) disposables.add(node as InstancedMesh);

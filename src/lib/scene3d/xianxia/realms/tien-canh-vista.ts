@@ -7,7 +7,6 @@ import {
   Group,
   IcosahedronGeometry,
   Mesh,
-  MeshStandardMaterial,
   PlaneGeometry,
   ShaderMaterial,
   type IUniform,
@@ -16,6 +15,7 @@ import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import { createGlowSprites, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
+import { createIslandDressing, islandDepth, rockTone, taperAt, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { jitter, paint } from "@/lib/scene3d/xianxia/realms/scenery";
 import { MIST_FRAGMENT, MIST_VERTEX } from "@/lib/scene3d/xianxia/shaders/mist.glsl";
 import { WATERFALL_FRAGMENT, WATERFALL_VERTEX } from "@/lib/scene3d/xianxia/shaders/waterfall.glsl";
@@ -35,14 +35,10 @@ export const SKY_ISLANDS: readonly IslandSpec[] = [
 ];
 
 const ISLAND_THICKNESS = 0.8;
-const ISLAND_TOP = new Color("#4a6288");
+const ISLAND_TOP = new Color("#35476e");
 const ISLAND_MOSS = new Color("#2f8a78");
 const ISLAND_BOTTOM = new Color("#0c0e22");
-const ISLAND_TAPER_FLOOR = 0.16;
-const PILLAR_ROOT_DEPTH = 10;
-const PILLAR_WAIST = 0.55;
 const ISLAND_EMISSIVE = new Color("#202b5c");
-const FLOAT_DEPTH_RATIO = 1.1;
 const WATERFALL = { width: 0.3, edge: 0.82, mistColor: [1.2, 1.6, 2.0], mistSize: 0.55 } as const;
 const GLOW_WARM = [2.2, 0.85, 0.2] as const;
 const WATER_TOP = 0.6;
@@ -52,13 +48,8 @@ function cellNoise(x: number, y: number, z: number): number {
   return raw - Math.floor(raw);
 }
 
-function taperAt(spec: IslandSpec, y: number): number {
-  if (spec.pillar) return PILLAR_WAIST + (1 - PILLAR_WAIST) * y * y;
-  return Math.max(ISLAND_TAPER_FLOOR, 1 + y * 0.84);
-}
-
 function islandBody(spec: IslandSpec, rand: () => number): BufferGeometry {
-  const depth = spec.pillar ? spec.at[1] + PILLAR_ROOT_DEPTH : spec.radius * FLOAT_DEPTH_RATIO;
+  const depth = islandDepth(spec);
   const rock = new IcosahedronGeometry(1, 3);
   jitter(rock, rand, 0.24);
   const positions = rock.getAttribute("position");
@@ -68,9 +59,9 @@ function islandBody(spec: IslandSpec, rand: () => number): BufferGeometry {
     positions.setXYZ(index, positions.getX(index) * spec.radius * taper, y < 0 ? y * depth : y * ISLAND_THICKNESS, positions.getZ(index) * spec.radius * taper);
   }
   return paint(rock, (x, y, z) => {
-    const facet = 0.5 + 1.0 * cellNoise(x, y, z);
-    const base = y >= 0 ? ISLAND_TOP.clone().lerp(ISLAND_MOSS, Math.min(1, y / ISLAND_THICKNESS + 0.3)) : ISLAND_TOP.clone().lerp(ISLAND_BOTTOM, Math.min(1, -y / (depth * 0.8)));
-    return base.multiplyScalar(facet);
+    const facet = 0.8 + 0.4 * cellNoise(x, y, z);
+    const base = y >= 0 ? ISLAND_TOP.clone().lerp(ISLAND_MOSS, Math.min(1, y / ISLAND_THICKNESS + 0.45)) : ISLAND_TOP.clone().lerp(ISLAND_BOTTOM, Math.min(1, -y / (depth * 0.8)));
+    return base.multiplyScalar(facet * (y >= 0 ? 1 : rockTone(x, y, z)));
   });
 }
 
@@ -107,8 +98,8 @@ export function createFloatingIslands(seed: number, time: IUniform<number>): Gro
   const rand = createRandom(seed + 909);
   const group = new Group();
   group.name = "sky-islands";
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02, emissive: ISLAND_EMISSIVE, emissiveIntensity: 0.45 });
-  const template = createPagoda();
+  const material = withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, emissive: ISLAND_EMISSIVE, emissiveIntensity: 0.45 });
+  const template = createPagoda({ detail: "far" });
   const glows: GlowItem[] = [];
   for (const spec of SKY_ISLANDS) {
     const island = new Mesh(islandBody(spec, rand), material);
@@ -129,6 +120,7 @@ export function createFloatingIslands(seed: number, time: IUniform<number>): Gro
       glows.push(sprayGlow(spec, [fall.position.x, 0, fall.position.z]));
     }
   }
+  group.add(createIslandDressing(SKY_ISLANDS, seed));
   if (glows.length > 0) group.add(createGlowSprites(glows, time));
   return group;
 }

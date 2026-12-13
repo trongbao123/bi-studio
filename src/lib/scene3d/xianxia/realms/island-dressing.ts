@@ -1,0 +1,140 @@
+import { BufferGeometry, Color, ConeGeometry, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, type MeshStandardMaterialParameters } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { createRandom } from "@/lib/scene3d/random";
+import type { IslandSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
+
+const GRASS = { perRadius: 1.4, minCount: 12, inner: 0.38, outer: 0.93, height: [0.9, 1.9], thickness: 0.8 } as const;
+const VINES = { perRadius: 1.1, minCount: 8, length: [0.18, 0.55], radius: 0.16, rimInset: 0.96 } as const;
+const SPIKES = { perIsland: 10, length: [0.16, 0.42], radius: [0.07, 0.13], height: [-0.78, -0.28] } as const;
+const GRASS_COLOR = "#2fb59a";
+const VINE_COLOR = "#2c7a5c";
+const SPIKE_COLOR = "#2a3258";
+const RIM_COLOR = new Color("#8fb4ff");
+const RIM_POWER = 3.2;
+const RIM_STRENGTH = 0.55;
+const GRAIN = { across: 1.9, depth: 0.7, along: 0.07, base: 0.45, spread: 0.9 };
+
+function hash(cell: number): number {
+  const raw = Math.sin(cell * 127.1 + 311.7) * 43758.5453;
+  return raw - Math.floor(raw);
+}
+
+function valueNoise(position: number): number {
+  const cell = Math.floor(position);
+  const local = position - cell;
+  const eased = local * local * (3 - 2 * local);
+  return hash(cell) * (1 - eased) + hash(cell + 1) * eased;
+}
+
+/**
+ * Độ sáng nền đá (~0.45–1.35) với vân dọc: đổi nhanh theo phương ngang (x, z), rất chậm theo độ cao y,
+ * nên mặt vách có sọc đứng như đá trụ.
+ */
+export function rockTone(x: number, y: number, z: number): number {
+  const stripe = valueNoise(x * GRAIN.across + z * GRAIN.depth + y * GRAIN.along);
+  const fine = valueNoise(x * GRAIN.across * 3.1 + z * GRAIN.depth * 2.3);
+  return GRAIN.base + GRAIN.spread * (0.75 * stripe + 0.25 * fine);
+}
+
+/** Thêm ánh viền (Fresnel) xanh trăng vào vật liệu đứng: sáng ở mép nhìn nghiêng, làm rõ khối đá trên nền trời tối. */
+export function withMoonRim(parameters: MeshStandardMaterialParameters): MeshStandardMaterial {
+  const material = new MeshStandardMaterial(parameters);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: RIM_COLOR };
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uRimColor;")
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n  float rimFacing = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);\n  float rimSide = 1.0 - smoothstep(0.3, 0.75, inverseTransformDirection(normal, viewMatrix).y);\n  totalEmissiveRadiance += uRimColor * pow(1.0 - rimFacing, ${RIM_POWER.toFixed(1)}) * rimSide * ${RIM_STRENGTH.toFixed(2)};`);
+  };
+  material.customProgramCacheKey = () => "moon-rim";
+  return material;
+}
+
+function tuftGeometry(): BufferGeometry {
+  const blades = [[0, 0], [0.18, 0.06], [-0.14, 0.12]].map(([x, z]) => new ConeGeometry(0.1, 1, 4).translate(x, 0.5, z));
+  const merged = mergeGeometries(blades);
+  blades.forEach((blade) => blade.dispose());
+  if (!merged) throw new Error("Không gộp được cụm cỏ");
+  return merged;
+}
+
+type Placement = { position: Vector3; scale: Vector3 };
+
+function instanced(geometry: BufferGeometry, material: MeshStandardMaterial, placements: readonly Placement[], name: string): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, placements.length);
+  const matrix = new Matrix4();
+  const still = new Quaternion();
+  placements.forEach((placement, index) => mesh.setMatrixAt(index, matrix.compose(placement.position, still, placement.scale)));
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+const between = (range: readonly [number, number] | readonly number[], amount: number): number => range[0] + (range[1] - range[0]) * amount;
+
+const PILLAR_ROOT_DEPTH = 10;
+const PILLAR_WAIST = 0.55;
+const ISLAND_TAPER_FLOOR = 0.16;
+const FLOAT_DEPTH_RATIO = 1.1;
+
+/** Độ sâu phần dưới mặt đảo: trụ đá cắm xuống hồ, đảo lơ lửng nhọn dần theo bán kính. */
+export function islandDepth(spec: IslandSpec): number {
+  return spec.pillar ? spec.at[1] + PILLAR_ROOT_DEPTH : spec.radius * FLOAT_DEPTH_RATIO;
+}
+
+/** Hệ số bán kính của đảo tại độ cao đơn vị `y` (≤ 0, phần dưới mặt): trụ thắt eo, đảo lơ lửng thu nhọn. */
+export function taperAt(spec: IslandSpec, y: number): number {
+  if (spec.pillar) return PILLAR_WAIST + (1 - PILLAR_WAIST) * y * y;
+  return Math.max(ISLAND_TAPER_FLOOR, 1 + y * 0.84);
+}
+
+function grassOn(spec: IslandSpec, rand: () => number): Placement[] {
+  const count = Math.max(GRASS.minCount, Math.round(spec.radius * GRASS.perRadius));
+  return Array.from({ length: count }, () => {
+    const angle = rand() * Math.PI * 2;
+    const rho = between([GRASS.inner, GRASS.outer], Math.sqrt(rand()));
+    const rise = GRASS.thickness * Math.sqrt(Math.max(0, 1 - rho * rho));
+    const height = between(GRASS.height, rand());
+    return { position: new Vector3(spec.at[0] + Math.cos(angle) * rho * spec.radius, spec.at[1] + rise - 0.05, spec.at[2] + Math.sin(angle) * rho * spec.radius), scale: new Vector3(1, height, 1) };
+  });
+}
+
+function vinesOn(spec: IslandSpec, rand: () => number): Placement[] {
+  const count = Math.max(VINES.minCount, Math.round(spec.radius * VINES.perRadius));
+  return Array.from({ length: count }, (_, slot) => {
+    const angle = ((slot + rand() * 0.8) / count) * Math.PI * 2;
+    const length = spec.radius * between(VINES.length, rand());
+    return { position: new Vector3(spec.at[0] + Math.cos(angle) * spec.radius * VINES.rimInset, spec.at[1] - 0.2, spec.at[2] + Math.sin(angle) * spec.radius * VINES.rimInset), scale: new Vector3(1, length, 1) };
+  });
+}
+
+function spikesUnder(spec: IslandSpec, rand: () => number): Placement[] {
+  if (spec.pillar) return [];
+  const depth = islandDepth(spec);
+  return Array.from({ length: SPIKES.perIsland }, (_, slot) => {
+    const angle = ((slot + rand() * 0.8) / SPIKES.perIsland) * Math.PI * 2;
+    const rise = between(SPIKES.height, rand());
+    const taper = taperAt(spec, rise) * Math.sqrt(1 - rise * rise);
+    const radius = spec.radius * between(SPIKES.radius, rand());
+    return {
+      position: new Vector3(spec.at[0] + Math.cos(angle) * spec.radius * taper * 0.9, spec.at[1] + rise * depth, spec.at[2] + Math.sin(angle) * spec.radius * taper * 0.9),
+      scale: new Vector3(radius * 10, spec.radius * between(SPIKES.length, rand()), radius * 10),
+    };
+  });
+}
+
+/**
+ * Lớp phủ cho các đảo xa, mỗi lớp là một `InstancedMesh` cho mọi đảo: `island-grass` (cụm cỏ ngọc phát sáng nhẹ trên mặt),
+ * `island-vines` (dây leo rủ từ mép) và `island-spikes` (măng đá nhọn ở đáy đảo lơ lửng).
+ */
+export function createIslandDressing(specs: readonly IslandSpec[], seed: number): Group {
+  const rand = createRandom(seed + 2024);
+  const group = new Group();
+  group.name = "island-dressing";
+  const hanging = (radius: number) => new ConeGeometry(radius, 1, 5).rotateX(Math.PI).translate(0, -0.5, 0);
+  group.add(
+    instanced(tuftGeometry(), new MeshStandardMaterial({ color: GRASS_COLOR, emissive: GRASS_COLOR, emissiveIntensity: 0.18, roughness: 0.8 }), specs.flatMap((spec) => grassOn(spec, rand)), "island-grass"),
+    instanced(hanging(VINES.radius), new MeshStandardMaterial({ color: VINE_COLOR, emissive: "#0c3a2c", emissiveIntensity: 0.4, roughness: 0.85 }), specs.flatMap((spec) => vinesOn(spec, rand)), "island-vines"),
+    instanced(hanging(0.1), withMoonRim({ color: SPIKE_COLOR, roughness: 0.9 }), specs.flatMap((spec) => spikesUnder(spec, rand)), "island-spikes"),
+  );
+  return group;
+}

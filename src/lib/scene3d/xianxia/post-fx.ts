@@ -1,16 +1,18 @@
 import { Vector2, type Camera, type Scene, type WebGLRenderer } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import type { Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { createGradePass } from "@/lib/scene3d/xianxia/grade";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 
 /** Từ tỉ lệ điểm ảnh này trở lên, độ phân giải đã đủ mịn nên bỏ SMAA (3 pass toàn khung). */
 export const SMAA_MAX_PIXEL_RATIO = 1.5;
 
 /** Bloom chỉ bắt phần phát sáng (mắt, râu, viền vảy): ngưỡng nằm trên mức sáng tối đa của thân rồng. */
-export const BLOOM_SETTINGS = { strength: 0.42, radius: 0.5, threshold: 0.92 } as const;
+export const BLOOM_SETTINGS = { strength: 0.36, radius: 0.6, threshold: 0.92 } as const;
 
 export type PostChainPlan = { bloomScale: number | null; smaa: boolean };
 
@@ -18,6 +20,13 @@ export type PostChainPlan = { bloomScale: number | null; smaa: boolean };
 export function postChainPlan(q: RenderQuality, pixelRatio: number): PostChainPlan {
   if (!q.postFx) return { bloomScale: null, smaa: false };
   return { bloomScale: q.bloomScale, smaa: pixelRatio < SMAA_MAX_PIXEL_RATIO };
+}
+
+export type PostPassName = "render" | "bloom" | "grade" | "smaa" | "output";
+
+/** Thứ tự pass của chuỗi hậu kỳ cho một kế hoạch có bloom. */
+export function postPassOrder(plan: PostChainPlan): PostPassName[] {
+  return plan.smaa ? ["render", "bloom", "grade", "smaa", "output"] : ["render", "bloom", "grade", "output"];
 }
 
 export type PostChain = {
@@ -37,7 +46,7 @@ function createDirectChain(renderer: WebGLRenderer): PostChain {
 }
 
 /**
- * Chuỗi RenderPass → UnrealBloomPass → [SMAAPass] → OutputPass (ACES + sRGB).
+ * Chuỗi RenderPass → UnrealBloomPass → chỉnh màu → [SMAAPass] → OutputPass (ACES + sRGB).
  *
  * @remarks `EffectComposer.setSize` đặt bloom về độ phân giải đầy đủ nên `setSize` hạ lại theo `bloomScale`.
  */
@@ -47,10 +56,14 @@ export const createPostChain: PostChainFactory = (renderer, plan, size) => {
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(null as unknown as Scene, null as unknown as Camera);
   const bloomPass = new UnrealBloomPass(new Vector2(size.width, size.height), BLOOM_SETTINGS.strength, BLOOM_SETTINGS.radius, BLOOM_SETTINGS.threshold);
-  composer.addPass(renderPass);
-  composer.addPass(bloomPass);
-  if (plan.smaa) composer.addPass(new SMAAPass());
-  composer.addPass(new OutputPass());
+  const passes: Record<PostPassName, () => Pass> = {
+    render: () => renderPass,
+    bloom: () => bloomPass,
+    grade: createGradePass,
+    smaa: () => new SMAAPass(),
+    output: () => new OutputPass(),
+  };
+  for (const name of postPassOrder(plan)) composer.addPass(passes[name]());
 
   const chain: PostChain = {
     render(scene, camera) {

@@ -3,7 +3,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  CylinderGeometry,
   DoubleSide,
   IcosahedronGeometry,
   Group,
@@ -14,6 +13,9 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createRandom } from "@/lib/scene3d/random";
+import { rockTone, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
+import { createSakuraGrove } from "@/lib/scene3d/xianxia/realms/sakura-tree";
+import { BLOSSOM_SPOTS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import type { GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { MOUNTAIN_FRAGMENT, MOUNTAIN_VERTEX } from "@/lib/scene3d/xianxia/shaders/scenery.glsl";
 
@@ -21,14 +23,11 @@ export const ISLAND_TOP_Y = 1.6;
 const ISLAND_RADIUS = 21;
 const ISLAND_DEPTH = 2.6;
 const ROCK_COUNT = 16;
-const BLOSSOM_COUNT = 6;
 const STEP_COUNT = 7;
 const ROCK_TOP = new Color("#2b3558");
 const ROCK_BOTTOM = new Color("#0e1024");
-const BLOSSOM_PINK = new Color("#ff8fc0");
-const BLOSSOM_EMISSIVE = new Color("#ff5f9e");
-const BLOSSOM_LIGHT = new Color("#ffd3e6");
-const TRUNK_COLOR = new Color("#2a1a18");
+const ROCK_MOSS = new Color("#3d7a62");
+const MOSS_DEPTH = 0.9;
 const STEP_COLOR = new Color("#39405c");
 const LANTERN_ORANGE: [number, number, number] = [2.0, 0.75, 0.18];
 
@@ -63,9 +62,10 @@ function rockMass(rand: () => number): BufferGeometry {
   const geometry = new IcosahedronGeometry(1, 3);
   jitter(geometry, rand, 0.06);
   geometry.scale(ISLAND_RADIUS, ISLAND_DEPTH, ISLAND_RADIUS).translate(0, ISLAND_TOP_Y - ISLAND_DEPTH, 0);
-  return paint(geometry, (_x, y) => {
+  return paint(geometry, (x, y, z) => {
     const blend = Math.min(1, Math.max(0, (y + ISLAND_DEPTH) / (ISLAND_DEPTH + ISLAND_TOP_Y)));
-    return ROCK_BOTTOM.clone().lerp(ROCK_TOP, blend);
+    const moss = Math.min(1, Math.max(0, (y - (ISLAND_TOP_Y - MOSS_DEPTH)) / MOSS_DEPTH));
+    return ROCK_BOTTOM.clone().lerp(ROCK_TOP, blend).multiplyScalar(rockTone(x, y, z)).lerp(ROCK_MOSS, moss * 0.8);
   });
 }
 
@@ -77,27 +77,8 @@ function boulders(rand: () => number): BufferGeometry[] {
     const rock = new IcosahedronGeometry(1, 1);
     jitter(rock, rand, 0.22);
     rock.scale(size, size * (0.7 + rand() * 0.4), size).translate(Math.cos(angle) * reach, 0.1 + rand() * 0.5, Math.sin(angle) * reach);
-    return paint(rock, (_x, y) => ROCK_BOTTOM.clone().lerp(ROCK_TOP, Math.min(1, Math.max(0, (y + 1) / 4))));
+    return paint(rock, (x, y, z) => ROCK_BOTTOM.clone().lerp(ROCK_TOP, Math.min(1, Math.max(0, (y + 1) / 4))).multiplyScalar(rockTone(x, y, z)));
   });
-}
-
-function blossomTrees(rand: () => number): BufferGeometry[] {
-  const parts: BufferGeometry[] = [];
-  for (let index = 0; index < BLOSSOM_COUNT; index++) {
-    const side = index % 2 === 0 ? 0 : Math.PI;
-    const angle = side + (rand() - 0.5) * 1.5 + (side === 0 ? -0.15 : 0.15);
-    const reach = ISLAND_RADIUS * (0.68 + rand() * 0.14);
-    const height = 3.2 + rand() * 1.8;
-    const x = Math.cos(angle) * reach;
-    const z = Math.sin(angle) * reach;
-    const trunk = new CylinderGeometry(0.22, 0.34, height, 6).translate(x, ISLAND_TOP_Y + height / 2, z);
-    parts.push(paint(trunk, () => TRUNK_COLOR));
-    const crown = new IcosahedronGeometry(2.1 + rand() * 0.9, 1);
-    jitter(crown, rand, 0.18);
-    crown.scale(1.25, 0.85, 1.25).translate(x, ISLAND_TOP_Y + height + 0.6, z);
-    parts.push(paint(crown, (_x, y) => BLOSSOM_PINK.clone().lerp(BLOSSOM_LIGHT, Math.min(1, Math.max(0, (y - ISLAND_TOP_Y - height) / 3)))));
-  }
-  return parts;
 }
 
 function stairs(): BufferGeometry[] {
@@ -117,14 +98,15 @@ function mergedMesh(parts: BufferGeometry[], material: MeshStandardMaterial, nam
   return mesh;
 }
 
-/** Đảo đá nâng tháp: khối đá lởm chởm, đá tảng ven bờ, bậc thang xuống hồ, và hai bên là vài cây hoa anh đào hồng tự phát sáng nhẹ. */
+/** Đảo đá nâng tháp: khối đá lởm chởm vân dọc phủ rêu, đá tảng ven bờ, bậc thang xuống hồ, và bốn cây anh đào có cành, chùm hoa. */
 export function createIsland(seed: number): Group {
   const rand = createRandom(seed + 101);
   const group = new Group();
   group.name = "island";
-  const rock = mergedMesh([rockMass(rand), ...boulders(rand), ...stairs()], new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.02 }), "rock");
-  const blossoms = mergedMesh(blossomTrees(rand), new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, emissive: BLOSSOM_EMISSIVE, emissiveIntensity: 0.3 }), "blossoms");
-  group.add(rock, blossoms);
+  const rock = mergedMesh([rockMass(rand), ...boulders(rand), ...stairs()], withMoonRim({ vertexColors: true, roughness: 0.9, metalness: 0.02 }), "rock");
+  const grove = createSakuraGrove(seed, BLOSSOM_SPOTS);
+  grove.position.y = ISLAND_TOP_Y;
+  group.add(rock, grove);
   return group;
 }
 

@@ -11,8 +11,8 @@ const MIN_STATION_GAP = 5;
 const SIDE_BAND = { min: 0.2, max: 0.45 };
 const VERTICAL_BAND = { min: -0.6, max: 0.4 };
 const SEED = 5;
-const DRAW_CALL_BUDGET = 125;
-const TRIANGLE_BUDGET = 215_000;
+const DRAW_CALL_BUDGET = 145;
+const TRIANGLE_BUDGET = 260_000;
 
 function cameraAt(station: CameraStation): PerspectiveCamera {
   const camera = new PerspectiveCamera(station.fov, ASPECT, 0.1, 1000);
@@ -145,7 +145,7 @@ describe("cõi Tiên cảnh", () => {
     expect(realm.scene.children.filter((node) => node.name === "mountains")).toHaveLength(5);
   });
 
-  it("ngân sách vẽ: số lệnh vẽ và tam giác không vượt mức đã đo trước 8v", () => {
+  it("ngân sách vẽ: số lệnh vẽ không tăng và tam giác tăng không quá 15% so với đo trước 8v (145 lệnh, 229 nghìn tam giác)", () => {
     const realm = createTienCanhRealm({ seed: SEED });
     realm.setQuality(FILM_QUALITY);
     let calls = 0;

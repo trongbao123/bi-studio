@@ -6,7 +6,7 @@ import { resolveImplementedRealm, type RealmChoice, type RealmId } from "@/lib/s
 import type { CameraStation, Realm, RealmFactory } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createTienCanhRealm } from "@/lib/scene3d/xianxia/realms/tien-canh";
 import { createWorldActors, type WorldActors } from "@/lib/scene3d/xianxia/world-actors";
-import { createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
+import { cloudDrift, createScreenOverlay, type ScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
 import { createPostController, type PostController } from "@/lib/scene3d/xianxia/world-post";
 
 export type WorldSize = { width: number; height: number };
@@ -298,6 +298,7 @@ class XianxiaWorldImpl implements XianxiaWorld {
     const cloudStart = previous ? Math.asin(Math.min(1, this.cloudLevel)) / Math.PI : 0;
     const durationSec = TRANSITION_SEC * (1 - cloudStart);
     const to = copyStation(cameraDrift(request.station, tSec + durationSec, request.choice.still, this.driftScratch), blankStation());
+    this.cloud.setDrift(...cloudDrift(from, to));
     if (previous || request.realm !== this.displayed!.realm) this.actors?.flyTo(request.realm.actorPaths, TRANSITION_SEC);
     const toCommit = Math.max(0, FLIGHT_COMMIT_PROGRESS - cloudStart) / (1 - cloudStart);
     this.flight = { request, startSec: tSec, durationSec, cloudStart, commitSec: tSec + durationSec * toCommit, endSec: tSec + durationSec, from, to, committed: false };

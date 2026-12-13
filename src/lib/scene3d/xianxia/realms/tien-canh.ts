@@ -25,12 +25,15 @@ import { createGlowSprites, setVisibleFraction, type GlowItem } from "@/lib/scen
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createMirror } from "@/lib/scene3d/xianxia/realms/mirror";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
+import { createLakeMist, createMoonRays } from "@/lib/scene3d/xianxia/realms/tien-canh-effects";
 import { createTienCanhAtmosphere } from "@/lib/scene3d/xianxia/realms/tien-canh-atmosphere";
 import { createFloatingIslands, createMistBands } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 import type { CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import { createIsland, createMountainRing, ISLAND_TOP_Y, lakeLamps, villageLights } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
+  FOG_SETTINGS,
   MOON_DIRECTION,
+  MOUNTAIN_RINGS,
   MOON_DISTANCE,
   MOON_RADIUS,
   PAGODA_ORIGIN,
@@ -48,7 +51,6 @@ const WATER_SIZE = 4000;
 const WATER_RENDER_ORDER = 1;
 const SKY_RENDER_ORDER = -10;
 const MOON_RENDER_ORDER = -9;
-const FOG = { color: "#2a2466", density: 0.0022 };
 const MOON_LIGHT_AIM_HEIGHT = 20;
 const MOON_LIGHT_DISTANCE = 100;
 const MOON_LIGHT = { color: "#9db4ff", intensity: 1.0 };
@@ -59,9 +61,7 @@ const WARM_LIGHTS = [{ height: 8, intensity: 90 }, { height: 22, intensity: 80 }
 const WARM_LIGHT = { color: "#ff9440", distance: 70, forward: 14 };
 const LANTERN_HALO = { size: 1.1, color: [2.0, 0.75, 0.16] } as const;
 const WATER_GLOW = { strength: 0.55, radius: 30 };
-const NEAR_MOUNTAINS = { radius: 285, baseY: -2, peakHeight: 46, haze: "#3a2e70", peak: "#0d0f30", rim: "#1a2250", seed: 31 };
-const MID_MOUNTAINS = { radius: 315, baseY: -2, peakHeight: 62, haze: "#47397c", peak: "#141542", rim: "#25306b", seed: 23 };
-const FAR_MOUNTAINS = { radius: 345, baseY: -2, peakHeight: 78, haze: "#54428a", peak: "#1b1c55", rim: "#303c80", seed: 17 };
+const VILLAGE_RING = MOUNTAIN_RINGS[1];
 const MOON_AZIMUTH = Math.atan2(MOON_DIRECTION[0], -MOON_DIRECTION[2]);
 const WATER_DETAIL_FLOOR = 0.3;
 
@@ -144,7 +144,7 @@ function cloneStation(station: CameraStation): CameraStation {
 }
 
 function makeMountains(): Mesh[] {
-  return [FAR_MOUNTAINS, MID_MOUNTAINS, NEAR_MOUNTAINS].map((ring) =>
+  return [...MOUNTAIN_RINGS].reverse().map((ring) =>
     createMountainRing({ ...ring, haze: new Color(ring.haze), peak: new Color(ring.peak), rim: new Color(ring.rim), valleyAzimuth: MOON_AZIMUTH }),
   );
 }
@@ -157,8 +157,8 @@ function makeMountains(): Mesh[] {
  */
 export function createTienCanhRealm(opts: { seed: number }): Realm {
   const scene = new Scene();
-  scene.background = new Color(FOG.color).multiplyScalar(0.3);
-  scene.fog = new FogExp2(FOG.color, FOG.density);
+  scene.background = new Color(FOG_SETTINGS.color).multiplyScalar(0.3);
+  scene.fog = new FogExp2(FOG_SETTINGS.color, FOG_SETTINGS.density);
   const time: IUniform<number> = { value: 0 };
   const direction = moonDirection();
   const moonUniform: IUniform<Vector3> = { value: direction };
@@ -172,16 +172,16 @@ export function createTienCanhRealm(opts: { seed: number }): Realm {
   const pagodaOrigin = [pagoda.position.x, pagoda.position.y, pagoda.position.z];
   const lanterns = pagoda.getObjectByName("lanterns") as InstancedMesh;
   const lanternGlow = createGlowSprites(glowFromInstances(lanterns, pagodaOrigin, LANTERN_HALO), time);
-  const ambientGlow = createGlowSprites([...lakeLamps(opts.seed, PAGODA_ORIGIN), ...villageLights(opts.seed, NEAR_MOUNTAINS.radius)], time);
+  const ambientGlow = createGlowSprites([...lakeLamps(opts.seed, PAGODA_ORIGIN), ...villageLights(opts.seed, VILLAGE_RING.radius)], time);
 
   const mirrorRoot = new Group();
   mirrorRoot.name = "mirror";
   mirrorRoot.scale.y = -1;
-  mirrorRoot.add(createMirror(pagoda, time), createMirror(island, time, ["rock"]), lanternGlow.clone());
+  mirrorRoot.add(createMirror(pagoda, time), createMirror(island, time, ["rock", "sakura-blossoms"]), lanternGlow.clone());
 
   ambientGlow.name = "ambient-glow";
   const atmosphere = createTienCanhAtmosphere({ seed: opts.seed });
-  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), ...makeMountains(), createMistBands(time), createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
+  const owned: Object3D[] = [makeSky(moonUniform), makeMoon(direction), createMoonRays(direction, time), ...makeMountains(), createMistBands(time), createLakeMist(time), createFloatingIslands(opts.seed, time), water.mesh, island, pagoda, mirrorRoot, lanternGlow, ambientGlow];
   scene.add(...owned, atmosphere.group);
   addLights(scene, direction);
 

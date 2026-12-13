@@ -23,3 +23,35 @@ export const TIEN_CANH_STATIONS: Readonly<Record<RealmId, CameraStation>> = {
 /** Rồng bay vòng rộng ở giữa hồ, phượng vòng nhỏ bên trên và ngược chiều; cả hai nằm trước tháp, không cắt tháp. */
 export const TIEN_CANH_DRAGON_PATH: FlightPath = { center: [6, 17, -18], radius: [32, 8, 11], speed: 6, seed: 7 };
 export const TIEN_CANH_PHOENIX_PATH: FlightPath = { center: [-10, 28, -24], radius: [18, 4, 8], speed: -7.5, seed: 11 };
+
+/** Chỗ mọc một cây đào trên đảo chính: (x, z) so với tâm đảo, chiều cao thân và bán kính tán. */
+export type BlossomSpot = { x: number; z: number; height: number; crown: number };
+
+/** Hai cây chính đứng hai bên bậc thềm trước tháp, hai cây phụ lùi về hai bên để lấp khoảng trống mà không che tháp. */
+export const BLOSSOM_SPOTS: readonly BlossomSpot[] = [
+  { x: -13.5, z: 9, height: 6.4, crown: 4.8 },
+  { x: 14, z: 8, height: 5.6, crown: 4.2 },
+  { x: -17.5, z: -3, height: 4.8, crown: 3.4 },
+  { x: 16.5, z: -2.5, height: 4.4, crown: 3.1 },
+];
+
+/** Sương mù mũ: `fogFactor(d) = 1 - exp(-(d·density)²)` khớp `FogExp2` của three để chỉnh trên một chỗ. */
+export const FOG_SETTINGS = { color: "#2a3a78", density: 0.0027 } as const;
+
+/** Phần sương che vật ở khoảng cách `distance` (0 = rõ hoàn toàn, 1 = tan vào màu sương). */
+export function fogFactor(distance: number, density: number = FOG_SETTINGS.density): number {
+  const reach = distance * density;
+  return 1 - Math.exp(-reach * reach);
+}
+
+/** Một lớp núi xa; lớp xa hơn sáng và nhạt hơn để tạo chiều sâu khí quyển. */
+export type MountainSpec = { radius: number; baseY: number; peakHeight: number; haze: string; peak: string; rim: string; seed: number };
+
+/** Năm lớp núi từ gần đến xa quanh cảnh; haze/đỉnh sáng dần về màu trời chân trời. */
+export const MOUNTAIN_RINGS: readonly MountainSpec[] = [
+  { radius: 255, baseY: -2, peakHeight: 36, haze: "#2c3a6e", peak: "#090e2a", rim: "#1c2e5e", seed: 41 },
+  { radius: 285, baseY: -2, peakHeight: 48, haze: "#36467c", peak: "#0f1838", rim: "#223768", seed: 31 },
+  { radius: 315, baseY: -2, peakHeight: 62, haze: "#43548a", peak: "#16224a", rim: "#2c4272", seed: 23 },
+  { radius: 345, baseY: -2, peakHeight: 78, haze: "#54659a", peak: "#1f2e5c", rim: "#38507f", seed: 17 },
+  { radius: 375, baseY: -2, peakHeight: 92, haze: "#6a7aac", peak: "#2b3c6c", rim: "#46608c", seed: 13 },
+];

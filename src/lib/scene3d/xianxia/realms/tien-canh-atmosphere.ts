@@ -24,11 +24,12 @@ import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createGlowSprites } from "@/lib/scene3d/xianxia/realms/glow";
+import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { AURORA_FRAGMENT, AURORA_VERTEX } from "@/lib/scene3d/xianxia/shaders/aurora.glsl";
 import { STAR_FRAGMENT, STAR_VERTEX } from "@/lib/scene3d/xianxia/shaders/sky.glsl";
 
-export const LANTERN_COUNT = 240;
-export const PETAL_COUNT = 600;
+export const LANTERN_COUNT = 90;
+export const PETAL_COUNT = 180;
 export const STAR_COUNT = 2000;
 
 type Box = { readonly min: Vec3; readonly max: Vec3 };
@@ -36,17 +37,33 @@ type Box = { readonly min: Vec3; readonly max: Vec3 };
 /** Hộp đèn lồng trời trôi lên rồi quay về đáy; mọi vị trí (kể cả lắc ngang) nằm trong hộp. */
 export const LANTERN_BOX: Box = { min: [-240, 2, -320], max: [240, 130, -30] };
 /** Hộp hoa đào rơi quanh đảo tháp; mọi vị trí (kể cả lắc ngang) nằm trong hộp. */
-export const PETAL_BOX: Box = { min: [-60, 0.5, -100], max: [24, 46, -28] };
+export const PETAL_BOX: Box = { min: [-70, 1.4, -90], max: [30, 13, -35] };
 
+/** Một cụm đèn lồng trôi chung: tâm (x, z), bán kính, số đèn và cỡ (cụm gần to, cụm xa nhỏ mờ). */
+export type LanternCluster = { center: readonly [number, number]; radius: number; share: number; scale: number };
+
+/** Vài cụm đèn lồng thay vì rải đều: một cụm gần phía phải, các cụm xa dần phía sau tháp và hai bên. */
+export const LANTERN_CLUSTERS: readonly LanternCluster[] = [
+  { center: [40, -85], radius: 14, share: 6, scale: 1.7 },
+  { center: [-70, -150], radius: 28, share: 18, scale: 1.4 },
+  { center: [60, -190], radius: 30, share: 22, scale: 1.7 },
+  { center: [-150, -230], radius: 34, share: 16, scale: 2.0 },
+  { center: [140, -260], radius: 36, share: 16, scale: 2.2 },
+  { center: [-10, -280], radius: 28, share: 12, scale: 2.4 },
+];
+
+const LANTERN_WIND = 22;
 const LANTERN_SWAY = 4;
 const LANTERN_RISE_SPEED = { min: 2.2, max: 3.8 };
 const LANTERN_FADE = { in: 0.05, out: 0.14 };
 const LANTERN_SIZE = { min: 0.9, max: 1.8 };
 const LANTERN_BODY = { color: [2.5, 0.95, 0.24], radiusTop: 0.5, radiusBottom: 0.36, height: 1.1 } as const;
 const LANTERN_HALO = { color: [2.2, 0.8, 0.18], size: 1.5 } as const;
-const PETAL_SWAY = 7;
+const PETAL_SWAY = 2.5;
+const PETAL_WIND = 16;
+const PETAL_CROWN_REACH = 1.2;
 const PETAL_FALL_SPEED = { min: 0.7, max: 1.6 };
-const PETAL_SIZE = { min: 0.3, max: 0.55 };
+const PETAL_SIZE = { min: 0.4, max: 0.7 };
 const PETAL_PINK = new Color("#ff7fb2");
 const PETAL_WHITE = new Color("#ffc4dc");
 const PETAL_GLOW = 1.3;
@@ -82,23 +99,57 @@ function rowSeed(seed: number, index: number, salt: number): number {
   return Math.imul(seed + 1, 7919) + Math.imul(index + 1, 104729) + salt;
 }
 
-function lanternColumn(seed: number, index: number): LaneColumn {
+const CLUSTER_STRIDE = 37;
+
+/** Chia đèn vào cụm theo số lượng `share`, xáo bằng bước nguyên tố cùng nhau với `LANTERN_COUNT` để bớt mật độ (cắt từ đuôi) vẫn giữ đủ mọi cụm. */
+function clusterOf(index: number): number {
+  const slot = (index * CLUSTER_STRIDE) % LANTERN_COUNT;
+  let boundary = 0;
+  for (const [id, cluster] of LANTERN_CLUSTERS.entries()) {
+    boundary += cluster.share;
+    if (slot < boundary) return id;
+  }
+  return LANTERN_CLUSTERS.length - 1;
+}
+
+/** Điểm xuất phát (x, z) của đèn lồng `index` và cụm chứa nó; thuần theo (seed, index). */
+export function lanternAnchor(seed: number, index: number): { x: number; z: number; cluster: number } {
   const rand = createRandom(rowSeed(seed, index, 11));
+  const cluster = clusterOf(index);
+  const { center, radius } = LANTERN_CLUSTERS[cluster];
+  const reach = radius * Math.sqrt(rand());
+  const angle = rand() * Math.PI * 2;
+  return { x: center[0] + Math.cos(angle) * reach, z: center[1] + Math.sin(angle) * reach, cluster };
+}
+
+/** Gốc rơi (x, z) của cánh hoa `index`: quanh tán một cây đào, cây chia đều theo chỉ số; thuần theo (seed, index). */
+export function petalAnchor(seed: number, index: number): { x: number; z: number } {
+  const rand = createRandom(rowSeed(seed, index, 23));
+  const spot = BLOSSOM_SPOTS[index % BLOSSOM_SPOTS.length];
+  const reach = spot.crown * PETAL_CROWN_REACH * Math.sqrt(rand());
+  const angle = rand() * Math.PI * 2;
+  return { x: PAGODA_ORIGIN[0] + spot.x + Math.cos(angle) * reach, z: PAGODA_ORIGIN[2] + spot.z + Math.sin(angle) * reach };
+}
+
+function lanternColumn(seed: number, index: number): LaneColumn {
+  const rand = createRandom(rowSeed(seed, index, 12));
+  const anchor = lanternAnchor(seed, index);
   return {
-    x: lerp(LANTERN_BOX.min[0] + LANTERN_SWAY, LANTERN_BOX.max[0] - LANTERN_SWAY, rand()),
-    z: lerp(LANTERN_BOX.min[2] + LANTERN_SWAY, LANTERN_BOX.max[2] - LANTERN_SWAY, rand()),
+    x: anchor.x,
+    z: anchor.z,
     phase: rand(),
     speed: lerp(LANTERN_RISE_SPEED.min, LANTERN_RISE_SPEED.max, rand()),
     sway: rand() * Math.PI * 2,
-    size: lerp(LANTERN_SIZE.min, LANTERN_SIZE.max, rand()),
+    size: lerp(LANTERN_SIZE.min, LANTERN_SIZE.max, rand()) * LANTERN_CLUSTERS[anchor.cluster].scale,
   };
 }
 
 function petalColumn(seed: number, index: number): LaneColumn {
-  const rand = createRandom(rowSeed(seed, index, 23));
+  const rand = createRandom(rowSeed(seed, index, 24));
+  const anchor = petalAnchor(seed, index);
   return {
-    x: lerp(PETAL_BOX.min[0] + PETAL_SWAY, PETAL_BOX.max[0] - PETAL_SWAY, rand()),
-    z: lerp(PETAL_BOX.min[2] + PETAL_SWAY, PETAL_BOX.max[2] - PETAL_SWAY, rand()),
+    x: anchor.x,
+    z: anchor.z,
     phase: rand(),
     speed: lerp(PETAL_FALL_SPEED.min, PETAL_FALL_SPEED.max, rand()),
     sway: rand() * Math.PI * 2,
@@ -129,7 +180,7 @@ function writeLantern(table: Float32Array, index: number, tSec: number, out: Flo
   const height = LANTERN_BOX.max[1] - LANTERN_BOX.min[1];
   const cycle = cycleOf(table, row, height, tSec);
   const sway = table[row + 4];
-  out[0] = table[row] + Math.sin(tSec * 0.35 + sway) * LANTERN_SWAY;
+  out[0] = table[row] + (cycle - 0.5) * LANTERN_WIND + Math.sin(tSec * 0.35 + sway) * LANTERN_SWAY;
   out[1] = LANTERN_BOX.min[1] + cycle * height;
   out[2] = table[row + 1] + Math.cos(tSec * 0.27 + sway) * LANTERN_SWAY;
   return cycle;
@@ -263,7 +314,7 @@ function updatePetals(rig: PetalRig, tSec: number, placer: Object3D): void {
     const cycle = cycleOf(rig.table, row, height, tSec);
     const sway = rig.table[row + 4];
     placer.position.set(
-      rig.table[row] + Math.sin(tSec * 0.5 + sway) * PETAL_SWAY,
+      rig.table[row] + cycle * PETAL_WIND + Math.sin(tSec * 0.5 + sway) * PETAL_SWAY,
       PETAL_BOX.max[1] - cycle * height,
       rig.table[row + 1] + Math.cos(tSec * 0.4 + sway * 1.7) * PETAL_SWAY,
     );
