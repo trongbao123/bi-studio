@@ -16,13 +16,14 @@ import {
 import { createCliffs, createLightShafts, createSeabed, createSurfaceBelow, createWaterGradient, setLightShaftDensity } from "@/lib/scene3d/xianxia/realms/day-bien-terrain";
 import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
 import { createReef, SEAWEED_COUNT } from "@/lib/scene3d/xianxia/realms/reef";
+import { createSeaLife } from "@/lib/scene3d/xianxia/realms/sea-life";
 import type { ActorLayout, CameraStation, Realm } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import type { ActorPathPair } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
 const BACKGROUND_DIM = 0.5;
-const HEMISPHERE = { sky: "#4fc3d6", ground: "#0a2c3c", intensity: 0.4 };
+const HEMISPHERE = { sky: "#4fc3d6", ground: "#0a2c3c", intensity: 0.3 };
 const AMBIENT = { color: "#1d6a7e", intensity: 0.15 };
-const SUN = { color: "#d4ffff", intensity: 1.7, distance: 120, aim: [0, 6, -30] } as const;
+const SUN = { color: "#d4ffff", intensity: 1.35, distance: 120, aim: [0, 6, -30] } as const;
 
 function cloneStation(station: CameraStation): CameraStation {
   return { position: [...station.position], target: [...station.target], fov: station.fov };
@@ -51,10 +52,10 @@ function addLights(scene: Scene): void {
 }
 
 /**
- * Cõi Đáy biển phần 1: nước xanh ngọc có sương, đáy cát, vách vực tối bên phải trạm, rạn san hô và rong,
- * mặt nước sáng gợn nhìn từ dưới và các tia sáng xiên. Nhân vật không nằm trong cảnh: người dùng đặt chúng theo `actorPathsFor`.
+ * Cõi Đáy biển: nước xanh ngọc có sương, đáy cát, vách vực tối bên phải trạm, rạn san hô và rong,
+ * mặt nước sáng gợn nhìn từ dưới, các tia sáng xiên, đàn cá, sứa phát sáng, bong bóng và phù du. Nhân vật không nằm trong cảnh: người dùng đặt chúng theo `actorPathsFor`.
  *
- * @param opts.seed Hạt giống cho vách, san hô, rong, tia sáng; cùng seed cho cùng cảnh.
+ * @param opts.seed Hạt giống cho vách, san hô, rong, tia sáng, sinh vật biển; cùng seed cho cùng cảnh.
  */
 export function createDayBienRealm(opts: { seed: number }): Realm {
   const scene = new Scene();
@@ -64,7 +65,8 @@ export function createDayBienRealm(opts: { seed: number }): Realm {
   const reef = createReef({ seed: opts.seed, time });
   const seaweed = reef.getObjectByName("seaweed") as InstancedMesh;
   const shafts: Mesh = createLightShafts(opts.seed, time);
-  const owned = [createWaterGradient(), createSurfaceBelow(time), createSeabed(time), ...createCliffs(opts.seed), reef, shafts];
+  const seaLife = createSeaLife({ seed: opts.seed, time });
+  const owned = [createWaterGradient(), createSurfaceBelow(time), createSeabed(time), ...createCliffs(opts.seed), reef, shafts, seaLife.group];
   scene.add(...owned);
   addLights(scene);
 
@@ -73,13 +75,15 @@ export function createDayBienRealm(opts: { seed: number }): Realm {
     scene,
     look: DAY_BIEN_LOOK,
     stationFor: () => cloneStation(DAY_BIEN_STATION),
-    actorPathsFor: (...[, layout]: [RealmId, ActorLayout]) => actorPathsOf(layout, opts.seed),
+    actorPathsFor: (_requested: RealmId, layout: ActorLayout) => actorPathsOf(layout, opts.seed),
     update(tSec) {
       time.value = tSec;
+      seaLife.update(tSec);
     },
     setQuality(quality: RenderQuality) {
       seaweed.count = visibleCount(SEAWEED_COUNT, quality.particleDensity);
       setLightShaftDensity(shafts, quality.particleDensity);
+      seaLife.setQuality(quality);
     },
     dispose() {
       disposeTrees(owned);

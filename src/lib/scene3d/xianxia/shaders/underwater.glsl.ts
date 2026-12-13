@@ -1,10 +1,17 @@
+const GLSL_FLOAT_DIGITS = 4;
+
+/** Số thực viết đúng dạng hằng GLSL (luôn có dấu chấm thập phân) để đưa vào `defines`. */
+export function glslFloat(value: number): string {
+  return value.toFixed(GLSL_FLOAT_DIGITS);
+}
+
 /**
  * Hoa văn caustics dưới nước: ba họ sóng sin cong vênh theo thời gian, lấy đỉnh sáng mảnh của từng họ rồi cộng thành mạng lưới.
  * `causticAt(xz, t)` trả độ sáng 0..1 theo toạ độ ngang thế giới.
  */
 export const CAUSTICS_CHUNK = /* glsl */ `
 float causticRidge(float wave) {
-  return pow(1.0 - abs(wave), 7.0);
+  return pow(max(1.0 - abs(wave), 0.0), 7.0);
 }
 
 float causticAt(vec2 xz, float t) {
@@ -115,7 +122,7 @@ void main() {
 
 /**
  * Tia sáng xiên từ mặt nước: `aShaft` = (ngang −1..1, dọc 0 trên..1 dưới, độ mạnh, pha). Sáng ở lõi tia, tắt dần xuống sâu và khi ra xa, lấp lánh chậm.
- * Vẽ cộng màu, không ghi độ sâu. Cần define: SHAFT_FAR.
+ * Vẽ cộng màu (alpha 1: cường độ chỉ là `level`), không ghi độ sâu. Cần define: SHAFT_FAR.
  */
 export const LIGHT_SHAFT_FRAGMENT = /* glsl */ `
 uniform float uTime;
@@ -126,17 +133,17 @@ varying vec3 vWorld;
 void main() {
   float across = 1.0 - abs(vShaft.x);
   float core = across * across;
-  float reach = pow(1.0 - vShaft.y, 1.4) * smoothstep(0.0, 0.14, vShaft.y);
+  float reach = pow(max(1.0 - vShaft.y, 0.0), 1.4) * smoothstep(0.0, 0.14, vShaft.y);
   float shimmer = 0.75 + 0.25 * sin(uTime * 0.6 + vShaft.w * 6.2832);
   float distanceFade = 1.0 - smoothstep(SHAFT_FAR * 0.5, SHAFT_FAR, length(vWorld - cameraPosition));
   float level = core * reach * vShaft.z * shimmer * distanceFade * uStrength;
-  gl_FragColor = vec4(uShaftColor * level, level);
+  gl_FragColor = vec4(uShaftColor * level, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
-/** Rong: dải thẳng đứng, lắc hoàn toàn trong shader theo pha riêng của từng cây (`aPhase`), lắc mạnh dần về ngọn. */
+/** Rong: cụm lá thuôn nhọn, lắc hoàn toàn trong shader theo pha riêng của từng cây (`aPhase`), lắc mạnh dần về ngọn theo đường cong chữ S. */
 export const SEAWEED_VERTEX = /* glsl */ `
 attribute float aPhase;
 uniform float uTime;
@@ -148,8 +155,9 @@ void main() {
   float height = position.y;
   vec3 bent = position;
   float strength = height * height;
-  bent.x += sin(uTime * 1.2 + aPhase * 6.2832 + height * 2.6) * SWAY_AMPLITUDE * strength;
-  bent.z += cos(uTime * 0.9 + aPhase * 12.566 + height * 2.1) * SWAY_AMPLITUDE * 0.6 * strength;
+  float sway = sin(uTime * 1.2 + aPhase * 6.2832 + height * 2.6) + 0.4 * sin(uTime * 2.1 + aPhase * 17.0 + height * 5.4);
+  bent.x += sway * SWAY_AMPLITUDE * strength;
+  bent.z += (cos(uTime * 0.9 + aPhase * 12.566 + height * 2.1) + 0.3 * sin(uTime * 1.7 + aPhase * 9.0 + height * 4.2)) * SWAY_AMPLITUDE * 0.6 * strength;
   vec4 world = modelMatrix * instanceMatrix * vec4(bent, 1.0);
   vHeight = height;
   vPhase = aPhase;
@@ -160,7 +168,7 @@ void main() {
 }
 `;
 
-/** Rong: từ lục chàm ở gốc sang lục ngọc sáng ở ngọn, tối đi theo độ sâu; mép dải mềm. Cần define: SURFACE_Y, LIGHT_FALLOFF. */
+/** Rong: từ lục chàm ở gốc sang lục ngọc phát sáng ở ngọn (HDR cho bloom), tối đi theo độ sâu. Cần define: SURFACE_Y, LIGHT_FALLOFF. */
 export const SEAWEED_FRAGMENT = /* glsl */ `
 uniform vec3 uRootColor;
 uniform vec3 uTipColor;
@@ -170,9 +178,12 @@ varying vec3 vWorld;
 #include <fog_pars_fragment>
 void main() {
   float depthLight = exp(-max(SURFACE_Y - vWorld.y, 0.0) * LIGHT_FALLOFF);
-  vec3 tint = mix(uRootColor, uTipColor, smoothstep(0.0, 1.0, vHeight));
+  float ramp = smoothstep(0.0, 1.0, vHeight);
+  vec3 tint = mix(uRootColor, uTipColor, ramp);
   tint *= 0.8 + 0.4 * fract(vPhase * 7.0);
-  gl_FragColor = vec4(tint * (0.45 + 0.9 * depthLight), 1.0);
+  vec3 lit = tint * (0.45 + 0.9 * depthLight);
+  lit += uTipColor * ramp * ramp * ramp * 0.55;
+  gl_FragColor = vec4(lit, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>

@@ -8,6 +8,9 @@ import type { ActorPathPair } from "@/lib/scene3d/xianxia/realms/tien-canh-layou
 export const SURFACE_Y = 40;
 export const SEABED_Y = 0;
 
+/** Hệ số tắt sáng theo mỗi đơn vị sâu dưới mặt nước (đáy biển, rong, cá). */
+export const LIGHT_FALLOFF = 0.028;
+
 /** Vách vực chính bên phải trạm (x của mặt vách) và vách xa bên trái. */
 export const RIGHT_CLIFF_X = 38;
 export const LEFT_CLIFF_X = -80;
@@ -50,8 +53,8 @@ export const DAY_BIEN_LOOK: RealmLook = freezeLook({
   veil: [0.1, 0.36, 0.46],
   veilRim: [0.55, 0.85, 0.9],
   keyLight: [...DAY_BIEN_LIGHT_DIRECTION],
-  exposure: 1,
-  grade: { shadowTint: [0, 0.03, 0.05], highlightTint: [0.95, 1.05, 1.08], contrast: 1.06, saturation: 1.15, vignette: 0.3 },
+  exposure: 0.82,
+  grade: { shadowTint: [0, 0.03, 0.05], highlightTint: [0.95, 1.05, 1.08], contrast: 1.1, saturation: 1.2, vignette: 0.4 },
   bloomStrength: 0.45,
   haze: 0,
   cast: { dragon: true, phoenix: false },

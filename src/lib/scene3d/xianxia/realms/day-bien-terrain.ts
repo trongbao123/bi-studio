@@ -20,6 +20,7 @@ import {
   DAY_BIEN_FOG,
   DAY_BIEN_LIGHT_DIRECTION,
   LEFT_CLIFF_X,
+  LIGHT_FALLOFF,
   RIGHT_CLIFF_X,
   SEABED_Y,
   seabedHeight,
@@ -27,8 +28,8 @@ import {
 } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
 import { rockTone, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { markLayer } from "@/lib/scene3d/xianxia/realms/particles";
-import { paint } from "@/lib/scene3d/xianxia/realms/scenery";
 import {
+  glslFloat,
   LIGHT_SHAFT_FRAGMENT,
   LIGHT_SHAFT_VERTEX,
   SEABED_FRAGMENT,
@@ -45,16 +46,13 @@ const MIN_LIGHT_SHAFTS = 2;
 const INDICES_PER_SHAFT = 6;
 const SHAFT_STRENGTH_FLOOR = 0.55;
 
-/** Hệ số tắt sáng theo mỗi đơn vị sâu dưới mặt nước (dùng chung đáy biển và rong). */
-export const LIGHT_FALLOFF = 0.028;
-
 const SEABED = { size: 360, cells: 80, centerZ: -90, sand: new Color("#5a9487"), silt: new Color("#2f6f72"), warm: new Color("#b88a6a") } as const;
 const WARM_NOISE = { scale: 0.05, offset: 40, from: 0.95, to: 1.25, share: 0.55 } as const;
-const SEABED_LIGHT = { sun: [0.7, 0.9, 0.9], ambient: [0.16, 0.28, 0.34] } as const;
+const SEABED_LIGHT = { sun: [0.55, 0.72, 0.72], ambient: [0.12, 0.22, 0.27] } as const;
 const SILT_NOISE_SCALE = 0.11;
 const SILT_START = 0.7;
 const SILT_END = 1.2;
-const CLIFF = { nearZ: 30, farZ: -200, floorY: -14, relief: 9, lean: 8, massScale: { z: 0.04, y: 0.06 }, cragScale: { z: 0.22, y: 0.3 }, cragDepth: 1.3, ledgeCount: 0.1, ledgeDepth: 4.2 } as const;
+const CLIFF = { nearZ: 30, farZ: -200, floorY: -14, relief: 9, lean: 6, massScale: { z: 0.04, y: 0.06 }, cragScale: { z: 0.22, y: 0.3 }, cragDepth: 1.3, ledgeCount: 0.1, ledgeDepth: 4.2 } as const;
 const CLIFF_FLOOR_COLOR = new Color("#03121b");
 const CLIFF_CREST_COLOR = new Color("#14516a");
 const CLIFF_ALGAE_COLOR = new Color("#1f7b66");
@@ -62,9 +60,9 @@ const ALGAE_BAND = 14;
 const ALGAE_MIN_FACING = 0.2;
 const SURFACE_SIZE = 1600;
 const SNELL_COS = { from: 0.3, to: 0.55 } as const;
-const SURFACE_COLORS = { window: [0.12, 0.42, 0.52], mirror: [0.015, 0.13, 0.19] } as const;
-const GRADIENT_COLORS = { zenith: [0.015, 0.16, 0.23], abyss: [0.004, 0.035, 0.07] } as const;
-const SHAFT = { far: 150, color: [0.45, 0.95, 1.0], topHalfWidth: [3.5, 7], bottomWiden: 2.2, yawSpread: 0.5, spanX: [-55, 40], spanZ: [-120, -24], goldenStep: 0.618034 } as const;
+const SURFACE_COLORS = { window: [0.08, 0.3, 0.4], mirror: [0.015, 0.13, 0.19] } as const;
+const GRADIENT_COLORS = { zenith: [0.012, 0.12, 0.18], abyss: [0.004, 0.03, 0.06] } as const;
+const SHAFT = { far: 150, color: [0.16, 0.38, 0.44], topHalfWidth: [3.5, 7], bottomWiden: 2.2, yawSpread: 0.5, spanX: [-55, 40], spanZ: [-120, -24], goldenStep: 0.618034 } as const;
 const SHAFT_FILL_VERTICES = 4;
 const RENDER_ORDER = { gradient: -10, surface: -5, shafts: 3 } as const;
 
@@ -75,10 +73,6 @@ const toVec3 = (color: Color): [number, number, number] => [color.r, color.g, co
 
 function fogUniforms(time: IUniform<number>, extra: Record<string, IUniform>): Record<string, IUniform> {
   return { ...UniformsUtils.merge([UniformsLib.fog]), uTime: time, ...extra };
-}
-
-function ratioToString(value: number): string {
-  return value.toFixed(4);
 }
 
 const smoothstep = (from: number, to: number, value: number): number => MathUtils.smoothstep(value, from, to);
@@ -110,7 +104,7 @@ export function createSeabed(time: IUniform<number>): Mesh {
       uSunColor: { value: new Vector3(...SEABED_LIGHT.sun) },
       uAmbientColor: { value: new Vector3(...SEABED_LIGHT.ambient) },
     }),
-    defines: { SURFACE_Y: SURFACE_Y.toFixed(1), LIGHT_FALLOFF: ratioToString(LIGHT_FALLOFF) },
+    defines: { SURFACE_Y: glslFloat(SURFACE_Y), LIGHT_FALLOFF: glslFloat(LIGHT_FALLOFF) },
     vertexColors: true,
     fog: true,
   });
@@ -141,11 +135,93 @@ function fbm2(x: number, y: number): number {
   return 0.65 * valueNoise2(x, y) + 0.35 * valueNoise2(x * 2.3 + 5.2, y * 2.3 + 1.7);
 }
 
-/** Màu vách tại độ cao `y` (tối ở chân, sáng dần về mặt nước) nhân vân đá, rêu lục ở dải thấp nơi mặt vách hướng lên. */
-function cliffColor(x: number, y: number, z: number, normalY: number): Color {
+const CLIFF_FLAT_VERTICES = 6;
+const CLIFF_FLOATS = 3;
+const ALGAE_STRENGTH = 0.6;
+const ALGAE_FACING_BIAS = 0.35;
+
+/** Màu gốc của vách tại (x, y, z): tối ở chân, sáng dần về mặt nước, nhân vân đá. Trả về bộ đệm dùng chung `scratchColor`. */
+function cliffBaseColor(x: number, y: number, z: number): Color {
   const height = smoothstep(CLIFF.floorY, SURFACE_Y, y);
-  const algae = (1 - smoothstep(SEABED_Y, SEABED_Y + ALGAE_BAND, y)) * smoothstep(ALGAE_MIN_FACING, 1, normalY + 0.35);
-  return scratchColor.copy(CLIFF_FLOOR_COLOR).lerp(CLIFF_CREST_COLOR, height).multiplyScalar(rockTone(x, y, z)).lerp(CLIFF_ALGAE_COLOR, algae * 0.6);
+  return scratchColor.copy(CLIFF_FLOOR_COLOR).lerp(CLIFF_CREST_COLOR, height).multiplyScalar(rockTone(x, y, z));
+}
+
+/** Mức rêu lục (0..0,6): chỉ ở dải thấp và nơi mặt vách hướng lên (`normalY` của mặt nhìn thấy). */
+function algaeLevel(y: number, normalY: number): number {
+  const lowBand = 1 - smoothstep(SEABED_Y, SEABED_Y + ALGAE_BAND, y);
+  return lowBand * smoothstep(ALGAE_MIN_FACING, 1, normalY + ALGAE_FACING_BIAS) * ALGAE_STRENGTH;
+}
+
+/** Cao độ (y) của hàng lưới `row`. */
+function cliffRowY(row: number, rows: number): number {
+  return CLIFF.floorY + ((SURFACE_Y + 6 - CLIFF.floorY) * row) / rows;
+}
+
+/** Độ lệch ngang của mặt vách (dương = về phía trạm): khối lớn, gồ nhỏ, bậc đá và độ chồm tăng theo độ cao. */
+function cliffOffset(z: number, y: number, seed: number): number {
+  const mass = fbm2(z * CLIFF.massScale.z + seed, y * CLIFF.massScale.y) - 0.5;
+  const crag = fbm2(z * CLIFF.cragScale.z, y * CLIFF.cragScale.y + seed) - 0.5;
+  const tier = fract(y * CLIFF.ledgeCount + 2 * fbm2(z * 0.03, y * 0.02 + seed));
+  const lean = CLIFF.lean * smoothstep(SEABED_Y, SURFACE_Y, y);
+  return CLIFF.relief * 2 * mass + CLIFF.cragDepth * 2 * crag + CLIFF.ledgeDepth * tier * tier + lean;
+}
+
+/** Lưới đỉnh (x, y, z) của vách, hàng theo y tăng dần, cột theo z giảm dần. */
+function cliffGridPositions({ wallX, facing, seed, grid }: CliffSpec): Float32Array {
+  const { columns, rows } = grid;
+  const positions = new Float32Array((columns + 1) * (rows + 1) * CLIFF_FLOATS);
+  for (let row = 0; row <= rows; row += 1) {
+    const y = cliffRowY(row, rows);
+    for (let column = 0; column <= columns; column += 1) {
+      const z = CLIFF.nearZ + ((CLIFF.farZ - CLIFF.nearZ) * column) / columns;
+      positions.set([wallX + cliffOffset(z, y, seed) * facing, y, z], (row * (columns + 1) + column) * CLIFF_FLOATS);
+    }
+  }
+  return positions;
+}
+
+/** Chỉ số lưới của sáu đỉnh (hai tam giác) của ô tại `corner`, thứ tự đỉnh quay pháp tuyến về phía trạm (`facing`: +1 mặt quay +x, −1 mặt quay −x). */
+function cellCorners(corner: number, stride: number, facing: 1 | -1): readonly number[] {
+  const nextRow = corner + stride;
+  return facing > 0 ? [corner, corner + 1, nextRow, corner + 1, nextRow + 1, nextRow] : [corner, nextRow, corner + 1, corner + 1, nextRow, nextRow + 1];
+}
+
+/** Mặt đá phẳng từng tam giác: đỉnh tách riêng, pháp tuyến phẳng, màu gốc lấy từ đỉnh lưới và rêu theo pháp tuyến mặt. */
+function cliffGeometry(spec: CliffSpec): BufferGeometry {
+  const { columns, rows } = spec.grid;
+  const stride = columns + 1;
+  const grid = cliffGridPositions(spec);
+  const base = new Float32Array(grid.length);
+  for (let vertex = 0; vertex < grid.length / CLIFF_FLOATS; vertex += 1) {
+    const at = vertex * CLIFF_FLOATS;
+    const color = cliffBaseColor(grid[at], grid[at + 1], grid[at + 2]);
+    base.set([color.r, color.g, color.b], at);
+  }
+  const cells = columns * rows;
+  const corners = new Uint32Array(cells * CLIFF_FLAT_VERTICES);
+  for (let cell = 0; cell < cells; cell += 1) corners.set(cellCorners(Math.floor(cell / columns) * stride + (cell % columns), stride, spec.facing), cell * CLIFF_FLAT_VERTICES);
+  const positions = new Float32Array(corners.length * CLIFF_FLOATS);
+  const normals = new Float32Array(corners.length * CLIFF_FLOATS);
+  const colors = new Float32Array(corners.length * CLIFF_FLOATS);
+  for (let triangle = 0; triangle < corners.length; triangle += 3) {
+    const [first, second, third] = [corners[triangle] * CLIFF_FLOATS, corners[triangle + 1] * CLIFF_FLOATS, corners[triangle + 2] * CLIFF_FLOATS];
+    const [ax, ay, az] = [grid[second] - grid[first], grid[second + 1] - grid[first + 1], grid[second + 2] - grid[first + 2]];
+    const [bx, by, bz] = [grid[third] - grid[first], grid[third + 1] - grid[first + 1], grid[third + 2] - grid[first + 2]];
+    const [nx, ny, nz] = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    const length = Math.hypot(nx, ny, nz) || 1;
+    for (const [slot, source] of [first, second, third].entries()) {
+      const at = (triangle + slot) * CLIFF_FLOATS;
+      positions.set([grid[source], grid[source + 1], grid[source + 2]], at);
+      normals.set([nx / length, ny / length, nz / length], at);
+      const algae = algaeLevel(grid[source + 1], ny / length);
+      colors.set([base[source] + (CLIFF_ALGAE_COLOR.r - base[source]) * algae, base[source + 1] + (CLIFF_ALGAE_COLOR.g - base[source + 1]) * algae, base[source + 2] + (CLIFF_ALGAE_COLOR.b - base[source + 2]) * algae], at);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(positions, CLIFF_FLOATS));
+  geometry.setAttribute("normal", new BufferAttribute(normals, CLIFF_FLOATS));
+  geometry.setAttribute("color", new BufferAttribute(colors, CLIFF_FLOATS));
+  return geometry;
 }
 
 /** Một vách: x của mặt vách, hướng mặt vách, hạt giống, tên mesh và số ô lưới (z × y). */
@@ -158,34 +234,9 @@ const FAR_CLIFF_GRID = { columns: 48, rows: 22 } as const;
  * Một mặt vách vực dựng từ lưới (z, y): mặt đá gồ ghề theo nhiễu vân dọc, nghiêng chồm về phía trạm khi lên cao.
  * `facing` = +1 khi vách bên trái (mặt quay về +x), −1 khi bên phải.
  */
-function cliffWall({ wallX, facing, seed, name, grid }: CliffSpec): Mesh {
-  const { columns, rows } = grid;
-  const positions = new Float32Array((columns + 1) * (rows + 1) * 3);
-  for (let row = 0; row <= rows; row += 1) {
-    const y = CLIFF.floorY + ((SURFACE_Y + 6 - CLIFF.floorY) * row) / rows;
-    for (let column = 0; column <= columns; column += 1) {
-      const z = CLIFF.nearZ + ((CLIFF.farZ - CLIFF.nearZ) * column) / columns;
-      const mass = fbm2(z * CLIFF.massScale.z + seed, y * CLIFF.massScale.y) - 0.5;
-      const crag = fbm2(z * CLIFF.cragScale.z, y * CLIFF.cragScale.y + seed) - 0.5;
-      const tier = fract(y * CLIFF.ledgeCount + 2 * fbm2(z * 0.03, y * 0.02 + seed));
-      const lean = CLIFF.lean * smoothstep(SEABED_Y, SURFACE_Y, y);
-      const offset = (CLIFF.relief * 2 * mass + CLIFF.cragDepth * 2 * crag + CLIFF.ledgeDepth * tier * tier - lean) * facing;
-      positions.set([wallX + offset, y, z], (row * (columns + 1) + column) * 3);
-    }
-  }
-  const indices: number[] = [];
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const corner = row * (columns + 1) + column;
-      indices.push(corner, corner + 1, corner + columns + 1, corner + 1, corner + columns + 2, corner + columns + 1);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  const painted = paint(geometry, cliffColor);
-  const mesh = new Mesh(painted, withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, side: DoubleSide }));
-  mesh.name = name;
+function cliffWall(spec: CliffSpec): Mesh {
+  const mesh = new Mesh(cliffGeometry(spec), withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, side: DoubleSide }));
+  mesh.name = spec.name;
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -204,7 +255,7 @@ export function createSurfaceBelow(time: IUniform<number>): Mesh {
     vertexShader: SURFACE_BELOW_VERTEX,
     fragmentShader: SURFACE_BELOW_FRAGMENT,
     uniforms: fogUniforms(time, { uWindowColor: { value: new Vector3(...SURFACE_COLORS.window) }, uMirrorColor: { value: new Vector3(...SURFACE_COLORS.mirror) } }),
-    defines: { SNELL_COS_FROM: ratioToString(SNELL_COS.from), SNELL_COS_TO: ratioToString(SNELL_COS.to) },
+    defines: { SNELL_COS_FROM: glslFloat(SNELL_COS.from), SNELL_COS_TO: glslFloat(SNELL_COS.to) },
     fog: true,
   });
   const surface = new Mesh(new PlaneGeometry(SURFACE_SIZE, SURFACE_SIZE), material);
@@ -291,7 +342,7 @@ export function createLightShafts(seed: number, time: IUniform<number>): Mesh {
     vertexShader: LIGHT_SHAFT_VERTEX,
     fragmentShader: LIGHT_SHAFT_FRAGMENT,
     uniforms: { uTime: time, uStrength: { value: 1 }, uShaftColor: { value: new Vector3(...SHAFT.color) } },
-    defines: { SHAFT_FAR: SHAFT.far.toFixed(1) },
+    defines: { SHAFT_FAR: glslFloat(SHAFT.far) },
     transparent: true,
     blending: AdditiveBlending,
     side: DoubleSide,

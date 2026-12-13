@@ -1,10 +1,10 @@
 import { Group, type InstancedMesh, type Mesh } from "three";
 import { describe, expect, it } from "vitest";
-import { seabedHeight } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
+import { RIGHT_CLIFF_X, seabedHeight } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
 import { coralBranches, createReef, REEF_CORALS, SEAWEED_COUNT, type CoralSpec } from "@/lib/scene3d/xianxia/realms/reef";
 
 const SEED = 9;
-const BOX_HALF_PER_SCALE = 1.5;
+const BOX_HALF_PER_SCALE = 0.75;
 const SEABED_TOLERANCE = 0.5;
 const CORAL_DRAW_BUDGET = 6;
 const WARM_RED_FLOOR = 0.6;
@@ -25,7 +25,7 @@ describe("coralBranches", () => {
     expect(coralBranches(SEED + 1, probeSpec("branch"))).not.toEqual(coralBranches(SEED, probeSpec("branch")));
   });
 
-  it("mọi đoạn của mọi san hô trong sổ nằm trong hộp quanh `at` (nửa cạnh = scale × 1,5)", () => {
+  it("mọi đoạn của mọi san hô trong sổ nằm trong hộp quanh `at` (cạnh hộp = scale × 1,5, nửa cạnh = scale × 0,75)", () => {
     for (const spec of REEF_CORALS) {
       const half = spec.scale * BOX_HALF_PER_SCALE;
       for (const segment of coralBranches(SEED, spec)) {
@@ -46,6 +46,16 @@ describe("REEF_CORALS", () => {
     }
     const warm = REEF_CORALS.filter((spec) => spec.hue[0] >= WARM_RED_FLOOR).length;
     expect(warm / REEF_CORALS.length).toBeGreaterThanOrEqual(WARM_SHARE);
+  });
+});
+
+describe("rạn chừa chỗ cho vách vực", () => {
+  const CLIFF_CLEARANCE = 16;
+
+  it("mọi đầu đoạn của mọi khóm cách vách phải ít nhất 16 đơn vị", () => {
+    for (const spec of REEF_CORALS) {
+      for (const segment of coralBranches(SEED, spec)) expect(Math.max(segment.from[0], segment.to[0])).toBeLessThanOrEqual(RIGHT_CLIFF_X - CLIFF_CLEARANCE);
+    }
   });
 });
 
@@ -74,21 +84,36 @@ describe("createReef", () => {
 describe("san hô phát quang và đặc hơn (góp ý V Task 4)", () => {
   const TRIANGLES_PER_PRISM = 10;
   const MAX_FAN_RIBS = 16;
-  const GRADIENT_RATIO = 3;
-  const DECILE = 0.1;
 
-  const luminances = (mesh: Mesh): number[] => {
+  const luminanceOf = (red: number, green: number, blue: number): number => 0.3 * red + 0.59 * green + 0.11 * blue;
+  const NEAR_BASE = 0.12;
+  const NEAR_TIP = 0.45;
+  const TIP_TO_BASE_RATIO = 2.5;
+
+  /** Độ sáng (so với độ sáng màu gốc của khóm) trung bình của các đỉnh gần gốc và các đỉnh xa gốc. */
+  const brightnessNearAndFar = (kind: CoralSpec["kind"]): { base: number; tip: number } => {
+    const mesh = createReef({ seed: SEED, time: { value: 0 } }).getObjectByName(`coral-${kind}`) as Mesh;
+    const specs = REEF_CORALS.filter((spec) => spec.kind === kind);
+    const positions = mesh.geometry.getAttribute("position");
     const colors = mesh.geometry.getAttribute("color");
-    return Array.from({ length: colors.count }, (_, index) => 0.3 * colors.getX(index) + 0.59 * colors.getY(index) + 0.11 * colors.getZ(index)).sort((first, second) => first - second);
+    const near: number[] = [];
+    const far: number[] = [];
+    for (let vertex = 0; vertex < positions.count; vertex += 1) {
+      const owner = specs.reduce((best, spec) => (Math.hypot(positions.getX(vertex) - spec.at[0], positions.getZ(vertex) - spec.at[2]) < Math.hypot(positions.getX(vertex) - best.at[0], positions.getZ(vertex) - best.at[2]) ? spec : best));
+      const reach = Math.hypot(positions.getX(vertex) - owner.at[0], positions.getY(vertex) - owner.at[1], positions.getZ(vertex) - owner.at[2]) / owner.scale;
+      const level = luminanceOf(colors.getX(vertex), colors.getY(vertex), colors.getZ(vertex)) / luminanceOf(...owner.hue);
+      if (reach < NEAR_BASE) near.push(level);
+      if (reach > NEAR_TIP) far.push(level);
+    }
+    const mean = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+    expect(near.length).toBeGreaterThan(0);
+    expect(far.length).toBeGreaterThan(0);
+    return { base: mean(near), tip: mean(far) };
   };
 
   it.each(KINDS)("%s: màu đỉnh sáng hơn màu gốc rõ rệt (gradient đầu ngọn)", (kind) => {
-    const mesh = createReef({ seed: SEED, time: { value: 0 } }).getObjectByName(`coral-${kind}`) as Mesh;
-    const sorted = luminances(mesh);
-    const edge = Math.max(1, Math.floor(sorted.length * DECILE));
-    const dark = sorted.slice(0, edge).reduce((sum, value) => sum + value, 0) / edge;
-    const bright = sorted.slice(-edge).reduce((sum, value) => sum + value, 0) / edge;
-    expect(bright).toBeGreaterThanOrEqual(dark * GRADIENT_RATIO);
+    const { base, tip } = brightnessNearAndFar(kind);
+    expect(tip).toBeGreaterThanOrEqual(base * TIP_TO_BASE_RATIO);
   });
 
   it("quạt là màng liền trên ít xương, không phải lưới đan", () => {

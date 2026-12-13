@@ -1,7 +1,6 @@
 import {
   BufferAttribute,
   BufferGeometry,
-  Color,
   DoubleSide,
   Group,
   InstancedBufferAttribute,
@@ -9,7 +8,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
-  PlaneGeometry,
+  type MeshStandardMaterialParameters,
   Quaternion,
   ShaderMaterial,
   UniformsLib,
@@ -19,11 +18,10 @@ import {
 } from "three";
 import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
-import { LIGHT_FALLOFF } from "@/lib/scene3d/xianxia/realms/day-bien-terrain";
-import { seabedHeight, SURFACE_Y } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
+import { LIGHT_FALLOFF, seabedHeight, SURFACE_Y } from "@/lib/scene3d/xianxia/realms/day-bien-layout";
 import { markParticles } from "@/lib/scene3d/xianxia/realms/particles";
 import type { Rgb } from "@/lib/scene3d/xianxia/realms/realm-look";
-import { SEAWEED_FRAGMENT, SEAWEED_VERTEX } from "@/lib/scene3d/xianxia/shaders/underwater.glsl";
+import { CAUSTICS_CHUNK, glslFloat, SEAWEED_FRAGMENT, SEAWEED_VERTEX } from "@/lib/scene3d/xianxia/shaders/underwater.glsl";
 
 export const SEAWEED_COUNT = 500;
 
@@ -47,32 +45,32 @@ type CoralSite = { x: number; z: number; kind: CoralKind; scale: number; hue: Rg
 
 /** Các khóm san hô rải thành dải trước camera, tập trung hai bên lối rồng bay; chân cắm vào đáy theo `seabedHeight`. */
 const CORAL_SITES: readonly CoralSite[] = [
-  { x: -22, z: -6, kind: "branch", scale: 5.5, hue: ORANGE },
-  { x: -8, z: -14, kind: "fan", scale: 4.7, hue: PINK },
-  { x: 6, z: -4, kind: "brain", scale: 3.6, hue: ORANGE },
-  { x: 16, z: -12, kind: "branch", scale: 6.5, hue: PURPLE },
-  { x: -30, z: -26, kind: "anemone", scale: 3.9, hue: PINK },
-  { x: -14, z: -30, kind: "branch", scale: 6.0, hue: CORAL_RED },
-  { x: 2, z: -26, kind: "fan", scale: 5.7, hue: PURPLE },
-  { x: 14, z: -32, kind: "brain", scale: 4.4, hue: PINK },
-  { x: 26, z: -22, kind: "anemone", scale: 4.4, hue: ORANGE },
-  { x: -36, z: -44, kind: "fan", scale: 6.2, hue: ORANGE },
-  { x: -20, z: -48, kind: "brain", scale: 4.9, hue: CORAL_RED },
-  { x: -4, z: -44, kind: "branch", scale: 7.0, hue: PINK },
-  { x: 10, z: -50, kind: "anemone", scale: 4.7, hue: PURPLE },
-  { x: 24, z: -46, kind: "branch", scale: 6.5, hue: ORANGE },
-  { x: -28, z: -64, kind: "branch", scale: 7.5, hue: PURPLE },
-  { x: -10, z: -66, kind: "fan", scale: 6.8, hue: CORAL_RED },
-  { x: 6, z: -70, kind: "brain", scale: 5.7, hue: ORANGE },
-  { x: 20, z: -68, kind: "fan", scale: 6.5, hue: PINK },
-  { x: -42, z: -80, kind: "anemone", scale: 5.7, hue: TEAL },
-  { x: -18, z: -84, kind: "branch", scale: 8.1, hue: PINK },
-  { x: 0, z: -88, kind: "branch", scale: 7.8, hue: ORANGE },
-  { x: 16, z: -90, kind: "brain", scale: 6.2, hue: PURPLE },
-  { x: 28, z: -78, kind: "branch", scale: 7.3, hue: CORAL_RED },
+  { x: -22, z: -6, kind: "branch", scale: 8.2, hue: ORANGE },
+  { x: -8, z: -14, kind: "fan", scale: 7.1, hue: PINK },
+  { x: 6, z: -4, kind: "brain", scale: 5.4, hue: ORANGE },
+  { x: 16, z: -12, kind: "branch", scale: 9.8, hue: PURPLE },
+  { x: -30, z: -26, kind: "anemone", scale: 5.8, hue: PINK },
+  { x: -14, z: -30, kind: "branch", scale: 9.0, hue: CORAL_RED },
+  { x: 2, z: -26, kind: "fan", scale: 8.6, hue: PURPLE },
+  { x: 14, z: -32, kind: "brain", scale: 6.6, hue: PINK },
+  { x: 26, z: -22, kind: "anemone", scale: 6.6, hue: ORANGE },
+  { x: -36, z: -44, kind: "fan", scale: 9.3, hue: ORANGE },
+  { x: -20, z: -48, kind: "brain", scale: 7.4, hue: CORAL_RED },
+  { x: -4, z: -44, kind: "branch", scale: 10.5, hue: PINK },
+  { x: 10, z: -50, kind: "anemone", scale: 7.1, hue: PURPLE },
+  { x: 24, z: -46, kind: "branch", scale: 9.8, hue: ORANGE },
+  { x: -28, z: -64, kind: "branch", scale: 11.2, hue: PURPLE },
+  { x: -10, z: -66, kind: "fan", scale: 10.2, hue: CORAL_RED },
+  { x: 6, z: -70, kind: "brain", scale: 8.6, hue: ORANGE },
+  { x: 20, z: -68, kind: "fan", scale: 9.8, hue: PINK },
+  { x: -42, z: -80, kind: "anemone", scale: 8.6, hue: TEAL },
+  { x: -18, z: -84, kind: "branch", scale: 12.1, hue: PINK },
+  { x: 0, z: -88, kind: "branch", scale: 11.7, hue: ORANGE },
+  { x: 16, z: -90, kind: "brain", scale: 9.3, hue: PURPLE },
+  { x: 28, z: -78, kind: "branch", scale: 10.9, hue: CORAL_RED },
 ];
 
-const SCATTER = { count: 44, seed: 2026, spanX: [-44, 34], spanZ: [-6, -96], scale: [2.4, 6.4] } as const;
+const SCATTER = { count: 44, seed: 2026, spanX: [-44, 18], spanZ: [-6, -96], scale: [3.6, 9.6] } as const;
 const SCATTER_KINDS: readonly CoralKind[] = ["branch", "branch", "fan", "brain", "anemone"];
 const SCATTER_HUES: readonly Rgb[] = [PINK, ORANGE, PURPLE, CORAL_RED, ORANGE, PINK, ORANGE, TEAL];
 
@@ -87,18 +85,38 @@ function scatterSites(): CoralSite[] {
   }));
 }
 
-export const REEF_CORALS: readonly CoralSpec[] = [...CORAL_SITES, ...scatterSites()].map((site) => ({ at: [site.x, seabedHeight(site.x, site.z) - CORAL_SINK, site.z], kind: site.kind, scale: site.scale, hue: site.hue }));
+/** Mép phải của rạn: chân khóm lùi sao cho ngọn xa nhất còn cách vách vực bên phải. */
+const REEF_MAX_X = 21;
+const REEF_REACH_PER_SCALE = 0.75;
 
-const BRANCH = { depth: 3, children: 3, trunkLength: 0.42, shrinkLength: 0.72, shrinkRadius: 0.62, trunkRadius: 0.1, tiltMin: 0.45, tiltMax: 0.85 } as const;
-const FAN = { spokes: 11, arcs: 5, spread: 2.4, length: 1.05, radius: 0.06 } as const;
-const BRAIN = { rings: [{ lift: 0.35, count: 8 }, { lift: 0.8, count: 5 }, { lift: 1.25, count: 1 }], radius: 0.7, nubRadius: 0.22 } as const;
-const ANEMONE = { tentacles: 20, length: 0.55, radius: 0.045, tiltMin: 0.3, tiltMax: 1.0, droop: 0.35 } as const;
+function clearOfCliff(site: CoralSite): number {
+  return Math.min(site.x, REEF_MAX_X - site.scale * REEF_REACH_PER_SCALE);
+}
+
+export const REEF_CORALS: readonly CoralSpec[] = [...CORAL_SITES, ...scatterSites()].map((site) => {
+  const x = clearOfCliff(site);
+  return { at: [x, seabedHeight(x, site.z) - CORAL_SINK, site.z], kind: site.kind, scale: site.scale, hue: site.hue };
+});
+
+const BRANCH = { depth: 3, children: 3, trunkLength: 0.28, shrinkLength: 0.74, shrinkRadius: 0.7, trunkRadius: 0.095, tiltMin: 0.45, tiltMax: 0.9 } as const;
+const FAN = { ribs: 13, spread: 2.2, length: 0.7, radius: 0.05, bow: 0.22, webRows: 6 } as const;
+const BRAIN = { rings: [{ lift: 0.35, count: 9 }, { lift: 0.8, count: 6 }, { lift: 1.25, count: 2 }], radius: 0.5, nubRadius: 0.2 } as const;
+const ANEMONE = { tentacles: 26, length: 0.38, radius: 0.04, tiltMin: 0.3, tiltMax: 1.0, droop: 0.35 } as const;
 const SEED_SPREAD = { x: 31, z: 17 } as const;
-const CORAL_SIDES = 5;
-const TIP_TAPER = 0.62;
-const TIP_LIGHTEN = 0.12;
+const CORAL_SIDES = 6;
+const TIP_TAPER = 0.4;
 const COLOR_JITTER = 0.12;
-const CORAL_GLOW = 0.4;
+const ROOT_DARKEN = 0.26;
+const TIP_BRIGHTEN = 1.55;
+const TIP_WARM = [1.0, 0.82, 0.55] as const;
+const TIP_WARM_SHARE = 0.12;
+const TIP_RAMP = { from: 0.12, to: 0.95 } as const;
+const CORAL_GLOW = 0.28;
+/** Điểm sáng li ti trên ngọn san hô: mật độ ô, ngưỡng hiện (càng gần 1 càng thưa) và cường độ. */
+const SPARK = { density: 2.2, threshold: 0.93, strength: 1.4 } as const;
+const WEB_DIM = 0.55;
+const WEB_RIM = 1.3;
+const REACH_PER_SCALE: Record<CoralKind, number> = { branch: 0.62, fan: 0.72, brain: 0.5, anemone: 0.55 };
 
 const UP = new Vector3(0, 1, 0);
 
@@ -131,19 +149,15 @@ function fanSegments(spec: CoralSpec, rand: () => number): CoralSegment[] {
   const base = new Vector3(...spec.at);
   const facing = rand() * Math.PI;
   const across = new Vector3(Math.cos(facing), 0, Math.sin(facing));
+  const normal = new Vector3(-Math.sin(facing), 0, Math.cos(facing));
   const reach = spec.scale * FAN.length;
-  const rim = (spoke: number, along: number): Vector3 => {
-    const angle = (spoke / (FAN.spokes - 1) - 0.5) * FAN.spread;
-    return base.clone().addScaledVector(across, Math.sin(angle) * reach * along).addScaledVector(UP, Math.cos(angle) * reach * along);
-  };
   const radius = spec.scale * FAN.radius;
-  const segments: CoralSegment[] = [];
-  for (let spoke = 0; spoke < FAN.spokes; spoke += 1) segments.push(segmentBetween(base, rim(spoke, 1), radius));
-  for (let arc = 1; arc <= FAN.arcs; arc += 1) {
-    const along = arc / FAN.arcs;
-    for (let spoke = 0; spoke < FAN.spokes - 1; spoke += 1) segments.push(segmentBetween(rim(spoke, along), rim(spoke + 1, along), radius * 0.8));
-  }
-  return segments;
+  return Array.from({ length: FAN.ribs }, (_, rib) => {
+    const angle = (rib / (FAN.ribs - 1) - 0.5) * FAN.spread;
+    const length = reach * (0.82 + 0.18 * Math.cos(angle * 1.6) + (rand() - 0.5) * 0.12);
+    const tip = base.clone().addScaledVector(across, Math.sin(angle) * length).addScaledVector(UP, Math.cos(angle) * length).addScaledVector(normal, Math.cos(angle * 2) * FAN.bow * reach);
+    return segmentBetween(base, tip, radius);
+  });
 }
 
 function brainSegments(spec: CoralSpec, rand: () => number): CoralSegment[] {
@@ -196,31 +210,94 @@ export function coralBranches(seed: number, spec: CoralSpec): readonly CoralSegm
 
 type MeshBuffers = { positions: number[]; normals: number[]; colors: number[]; indices: number[] };
 
-function appendPrism(buffers: MeshBuffers, segment: CoralSegment, color: Color): void {
-  const from = new Vector3(...segment.from);
-  const axis = new Vector3(...segment.to).sub(from);
-  const length = axis.length();
+type Rgb3 = readonly [number, number, number];
+
+/** Màu tại điểm cách gốc `reach` (0 = chân, 1 = ngọn): chân sẫm, ngọn sáng HDR ngả ấm để phát quang. */
+function gradientColor(hue: Rgb, reach: number): Rgb3 {
+  const ramp = Math.min(1, Math.max(0, (reach - TIP_RAMP.from) / (TIP_RAMP.to - TIP_RAMP.from)));
+  const blend = ramp * ramp * (3 - 2 * ramp);
+  const weight = ROOT_DARKEN + (TIP_BRIGHTEN - ROOT_DARKEN) * blend;
+  const warm = TIP_WARM_SHARE * blend;
+  return [(hue[0] * (1 - warm) + TIP_WARM[0] * warm) * weight, (hue[1] * (1 - warm) + TIP_WARM[1] * warm) * weight, (hue[2] * (1 - warm) + TIP_WARM[2] * warm) * weight];
+}
+
+function reachOf(spec: CoralSpec, point: Vec3): number {
+  const distance = Math.hypot(point[0] - spec.at[0], point[1] - spec.at[1], point[2] - spec.at[2]);
+  return distance / (spec.scale * REACH_PER_SCALE[spec.kind]);
+}
+
+function pushVertex(buffers: MeshBuffers, point: Rgb3, normal: Rgb3, color: Rgb3): number {
+  buffers.positions.push(point[0], point[1], point[2]);
+  buffers.normals.push(normal[0], normal[1], normal[2]);
+  buffers.colors.push(color[0], color[1], color[2]);
+  return buffers.positions.length / 3 - 1;
+}
+
+/** Lăng trụ thuôn dần từ `segment.from` (bán kính đầy đủ) tới `segment.to` (bán kính `TIP_TAPER`), bịt nắp ở ngọn; màu chuyển dần chân → ngọn theo `colorAt`. */
+function appendPrism(buffers: MeshBuffers, segment: CoralSegment, colorAt: (point: Vec3) => Rgb3): void {
+  const [fx, fy, fz] = segment.from;
+  const [tx, ty, tz] = segment.to;
+  let ax = tx - fx;
+  let ay = ty - fy;
+  let az = tz - fz;
+  const length = Math.hypot(ax, ay, az);
   if (length < 1e-6) return;
-  axis.divideScalar(length);
-  const helper = Math.abs(axis.y) > 0.9 ? new Vector3(1, 0, 0) : UP;
-  const side = new Vector3().crossVectors(axis, helper).normalize();
-  const forward = new Vector3().crossVectors(axis, side);
+  ax /= length;
+  ay /= length;
+  az /= length;
+  const vertical = Math.abs(ay) > 0.9;
+  let sx = vertical ? 0 : -az;
+  let sy = vertical ? az : 0;
+  let sz = vertical ? -ay : ax;
+  const sideLength = Math.hypot(sx, sy, sz) || 1;
+  sx /= sideLength;
+  sy /= sideLength;
+  sz /= sideLength;
+  const ux = ay * sz - az * sy;
+  const uy = az * sx - ax * sz;
+  const uz = ax * sy - ay * sx;
   const first = buffers.positions.length / 3;
-  const tipColor = color.clone().lerp(new Color(1, 1, 1), TIP_LIGHTEN);
-  for (const [ring, radius, ringColor] of [[0, segment.radius, color], [1, segment.radius * TIP_TAPER, tipColor]] as const) {
-    const center = from.clone().addScaledVector(axis, length * ring);
+  const fromColor = colorAt(segment.from);
+  const toColor = colorAt(segment.to);
+  for (const [ring, radius, color, cx, cy, cz] of [[0, segment.radius, fromColor, fx, fy, fz], [1, segment.radius * TIP_TAPER, toColor, tx, ty, tz]] as const) {
     for (let step = 0; step < CORAL_SIDES; step += 1) {
       const angle = (step / CORAL_SIDES) * Math.PI * 2;
-      const radial = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(forward, Math.sin(angle));
-      const point = center.clone().addScaledVector(radial, radius);
-      buffers.positions.push(point.x, point.y, point.z);
-      buffers.normals.push(radial.x, radial.y, radial.z);
-      buffers.colors.push(ringColor.r, ringColor.g, ringColor.b);
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      const radial: Rgb3 = [sx * cos + ux * sin, sy * cos + uy * sin, sz * cos + uz * sin];
+      pushVertex(buffers, [cx + radial[0] * radius, cy + radial[1] * radius, cz + radial[2] * radius], radial, color);
     }
+    if (ring === 1) pushVertex(buffers, [cx + ax * radius * 0.5, cy + ay * radius * 0.5, cz + az * radius * 0.5], [ax, ay, az], color);
   }
+  const cap = first + 2 * CORAL_SIDES;
   for (let step = 0; step < CORAL_SIDES; step += 1) {
     const next = (step + 1) % CORAL_SIDES;
-    buffers.indices.push(first + step, first + next, first + CORAL_SIDES + step, first + next, first + CORAL_SIDES + next, first + CORAL_SIDES + step);
+    buffers.indices.push(first + step, first + next, first + CORAL_SIDES + step, first + next, first + CORAL_SIDES + next, first + CORAL_SIDES + step, first + CORAL_SIDES + step, first + CORAL_SIDES + next, cap);
+  }
+}
+
+/** Màng quạt giữa các nan liền kề: dải tam giác từ gốc tới rìa, tối hơn nan, rìa sáng HDR; hai mặt thấy được nhờ DoubleSide. */
+function appendFanWeb(buffers: MeshBuffers, spec: CoralSpec, ribs: readonly CoralSegment[]): void {
+  const pointAt = (rib: CoralSegment, along: number): Vec3 => [rib.from[0] + (rib.to[0] - rib.from[0]) * along, rib.from[1] + (rib.to[1] - rib.from[1]) * along, rib.from[2] + (rib.to[2] - rib.from[2]) * along];
+  const colorOfRow = (point: Vec3, row: number): Rgb3 => {
+    const color = gradientColor(spec.hue, reachOf(spec, point));
+    const rim = row === FAN.webRows ? WEB_RIM : WEB_DIM;
+    return [color[0] * rim, color[1] * rim, color[2] * rim];
+  };
+  for (let rib = 0; rib + 1 < ribs.length; rib += 1) {
+    const rows: number[][] = [];
+    for (let row = 1; row <= FAN.webRows; row += 1) {
+      const along = row / FAN.webRows;
+      rows.push([rib, rib + 1].map((id) => {
+        const point = pointAt(ribs[id], along);
+        return pushVertex(buffers, point, [0, 1, 0], colorOfRow(point, row));
+      }));
+    }
+    const rootLeft = pushVertex(buffers, ribs[rib].from, [0, 1, 0], colorOfRow(ribs[rib].from, 0));
+    let previous = [rootLeft, rootLeft];
+    for (const row of rows) {
+      buffers.indices.push(previous[0], previous[1], row[0], previous[1], row[1], row[0]);
+      previous = row;
+    }
   }
 }
 
@@ -228,11 +305,14 @@ function coralGeometry(seed: number, specs: readonly CoralSpec[]): BufferGeometr
   const buffers: MeshBuffers = { positions: [], normals: [], colors: [], indices: [] };
   const rand = createRandom(seed + 5);
   for (const spec of specs) {
-    const base = new Color(...spec.hue);
-    for (const segment of coralBranches(seed, spec)) {
-      const jitter = 1 + (rand() - 0.5) * 2 * COLOR_JITTER;
-      appendPrism(buffers, segment, base.clone().multiplyScalar(jitter));
-    }
+    const segments = coralBranches(seed, spec);
+    const jitter = 1 + (rand() - 0.5) * 2 * COLOR_JITTER;
+    const colorAt = (point: Vec3): Rgb3 => {
+      const color = gradientColor(spec.hue, reachOf(spec, point));
+      return [color[0] * jitter, color[1] * jitter, color[2] * jitter];
+    };
+    for (const segment of segments) appendPrism(buffers, segment, colorAt);
+    if (spec.kind === "fan") appendFanWeb(buffers, spec, segments);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(new Float32Array(buffers.positions), 3));
@@ -242,24 +322,61 @@ function coralGeometry(seed: number, specs: readonly CoralSpec[]): BufferGeometr
   return geometry;
 }
 
-/** Vật liệu san hô: màu đỉnh làm màu khuếch tán và cũng phát sáng nhẹ để giữ tông ấm dưới nước lam. */
-function coralMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: DoubleSide });
+const CAUSTIC_TINT = "vec3(0.55, 0.95, 1.0)";
+const CAUSTIC_STRENGTH = 0.9;
+
+/**
+ * Vật liệu đứng nhận caustics: thêm vào phát sáng vệt sáng mặt nước chạy trên mặt hướng lên, tắt dần theo độ sâu.
+ *
+ * @param time Uniform thời gian dùng chung của cõi (đúng object này được gán làm `uTime`).
+ */
+export function withCaustics(parameters: MeshStandardMaterialParameters, time: IUniform<number>): MeshStandardMaterial {
+  const material = new MeshStandardMaterial(parameters);
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uGlow = { value: CORAL_GLOW };
+    shader.uniforms.uTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vCausticWorld;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vCausticWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uGlow;")
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * uGlow;");
+      .replace("#include <common>", `#include <common>\nuniform float uTime;\nvarying vec3 vCausticWorld;\n${CAUSTICS_CHUNK}`)
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+  float causticUp = smoothstep(0.1, 0.9, inverseTransformDirection(normal, viewMatrix).y);
+  float causticDepth = exp(-max(${glslFloat(SURFACE_Y)} - vCausticWorld.y, 0.0) * ${glslFloat(LIGHT_FALLOFF)});
+  float causticSpark = causticAt(vCausticWorld.xz, uTime);
+  totalEmissiveRadiance += ${CAUSTIC_TINT} * causticSpark * causticSpark * causticUp * causticDepth * ${glslFloat(CAUSTIC_STRENGTH)};`,
+      );
   };
-  material.customProgramCacheKey = () => "coral-glow";
+  material.customProgramCacheKey = () => "caustics";
   return material;
 }
 
-function createCoralMeshes(seed: number): Mesh[] {
+/** Vật liệu san hô: màu đỉnh là màu khuếch tán; phát sáng theo độ sáng màu nên ngọn (HDR) toả sáng hơn gốc, cộng caustics. */
+function coralMaterial(time: IUniform<number>): MeshStandardMaterial {
+  const material = withCaustics({ vertexColors: true, roughness: 0.62, side: DoubleSide }, time);
+  const withCausticsCompile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    withCausticsCompile(shader, renderer);
+    shader.uniforms.uGlow = { value: CORAL_GLOW };
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uGlow;")
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+  float tipLevel = smoothstep(0.55, 1.6, max(vColor.r, max(vColor.g, vColor.b)));
+  totalEmissiveRadiance += vColor.rgb * uGlow * (0.35 + 1.5 * tipLevel);
+  vec3 sparkCell = floor(vCausticWorld * ${glslFloat(SPARK.density)});
+  float sparkSeed = fract(sin(dot(sparkCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float sparkOn = step(${glslFloat(SPARK.threshold)}, sparkSeed) * (0.5 + 0.5 * sin(uTime * 2.3 + sparkSeed * 90.0));
+  totalEmissiveRadiance += vec3(1.0, 0.95, 0.8) * sparkOn * tipLevel * ${glslFloat(SPARK.strength)};`);
+  };
+  material.customProgramCacheKey = () => "coral-glow-caustics";
+  return material;
+}
+
+function createCoralMeshes(seed: number, time: IUniform<number>): Mesh[] {
   const kinds: readonly CoralKind[] = ["branch", "fan", "brain", "anemone"];
   return kinds.map((kind) => {
-    const material = coralMaterial();
-    const mesh = new Mesh(coralGeometry(seed, REEF_CORALS.filter((spec) => spec.kind === kind)), material);
+    const mesh = new Mesh(coralGeometry(seed, REEF_CORALS.filter((spec) => spec.kind === kind)), coralMaterial(time));
     mesh.name = `coral-${kind}`;
     mesh.frustumCulled = false;
     return mesh;
@@ -268,22 +385,42 @@ function createCoralMeshes(seed: number): Mesh[] {
 
 const SEAWEED = {
   clumps: 34,
-  perClump: Math.ceil(SEAWEED_COUNT / 34),
-  spanX: [-46, 36],
+  spanX: [-46, 30],
   spanZ: [18, -96],
   clumpRadius: 2.8,
-  height: [1.6, 4.8],
-  width: 0.42,
-  segments: 12,
-  sway: 0.75,
+  height: [1.8, 5.2],
+  width: 0.55,
+  tipWidth: 0.05,
+  blades: 3,
+  segments: 10,
+  sway: 0.95,
   root: [0.02, 0.14, 0.12],
-  tip: [0.16, 0.6, 0.4],
+  tip: [0.22, 0.85, 0.55],
 } as const;
 
-function seaweedGeometry(): PlaneGeometry {
-  const strip = new PlaneGeometry(SEAWEED.width, 1, 1, SEAWEED.segments);
-  strip.translate(0, 0.5, 0);
-  return strip;
+/** Một cụm lá rong: `blades` dải thuôn nhọn về ngọn, xoay đều quanh trục đứng để nhìn từ hướng nào cũng có bề dày. */
+function seaweedGeometry(): BufferGeometry {
+  const { blades, segments, width, tipWidth } = SEAWEED;
+  const positions = new Float32Array(blades * (segments + 1) * 2 * 3);
+  const indices: number[] = [];
+  for (let blade = 0; blade < blades; blade += 1) {
+    const yaw = (blade / blades) * Math.PI;
+    const [dirX, dirZ] = [Math.cos(yaw), Math.sin(yaw)];
+    for (let step = 0; step <= segments; step += 1) {
+      const along = step / segments;
+      const half = 0.5 * (width + (tipWidth - width) * Math.pow(along, 0.7)) * (1 + 0.35 * Math.sin(along * Math.PI));
+      const at = ((blade * (segments + 1) + step) * 2) * 3;
+      positions.set([-dirX * half, along, -dirZ * half, dirX * half, along, dirZ * half], at);
+      if (step < segments) {
+        const left = (blade * (segments + 1) + step) * 2;
+        indices.push(left, left + 1, left + 2, left + 1, left + 3, left + 2);
+      }
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  return geometry;
 }
 
 function placeSeaweed(mesh: InstancedMesh, phases: Float32Array, seed: number): void {
@@ -312,7 +449,7 @@ function createSeaweed(seed: number, time: IUniform<number>): InstancedMesh {
     vertexShader: SEAWEED_VERTEX,
     fragmentShader: SEAWEED_FRAGMENT,
     uniforms: { ...UniformsUtils.merge([UniformsLib.fog]), uTime: time, uRootColor: { value: new Vector3(...SEAWEED.root) }, uTipColor: { value: new Vector3(...SEAWEED.tip) } },
-    defines: { SURFACE_Y: SURFACE_Y.toFixed(1), LIGHT_FALLOFF: LIGHT_FALLOFF.toFixed(4), SWAY_AMPLITUDE: SEAWEED.sway.toFixed(3) },
+    defines: { SURFACE_Y: glslFloat(SURFACE_Y), LIGHT_FALLOFF: glslFloat(LIGHT_FALLOFF), SWAY_AMPLITUDE: glslFloat(SEAWEED.sway) },
     side: DoubleSide,
     fog: true,
   });
@@ -335,6 +472,6 @@ type ReefOptions = { seed: number; time: IUniform<number> };
 export function createReef(opts: ReefOptions): Group {
   const reef = new Group();
   reef.name = "reef";
-  reef.add(...createCoralMeshes(opts.seed), createSeaweed(opts.seed, opts.time));
+  reef.add(...createCoralMeshes(opts.seed, opts.time), createSeaweed(opts.seed, opts.time));
   return reef;
 }
