@@ -1,8 +1,9 @@
-import { Frustum, Group, Matrix4, PerspectiveCamera, Scene, Sphere, Vector3, type Camera, type InstancedMesh, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
+import { Group, PerspectiveCamera, Scene, Vector3, type Camera, type InstancedMesh, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { cameraDrift, cameraFlight, COMMIT_PROGRESS, LOOK_BLEND, lookBlend, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
 import { PUFF_PEAK_ALPHA, puffFade, puffScreenSize, type CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
+import { createRandom } from "@/lib/scene3d/random";
 import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY, STILL_PARTICLE_FACTOR, type RenderQuality } from "@/lib/scene3d/xianxia/quality";
@@ -1211,19 +1212,20 @@ describe("khối mây giữ tại chỗ không còn trong cảnh lúc cõi cũ d
 });
 
 const HALF = 0.5;
+const DEGREES_TO_HALF_RADIANS = Math.PI / 360;
 
 /**
- * Tổng độ đục (`puffFade · uBankOpacity · PUFF_PEAK_ALPHA`, chưa nhân hình dạng puff) của các puff đang được vẽ mà hình cầu bao (đường kính `puffScreenSize`) cắt khung nhìn của `camera`,
- * cộng mọi khối mây hiện trong `scene`. Khối ẩn, puff ẩn (lõi đã che kín) hoặc ngoài khung hình thì không tính.
+ * Độ phủ màn hình của các puff đang được vẽ trong `scene`: tổng (diện tích quad cắt theo khung hình / diện tích khung hình) × độ đục `puffFade · uBankOpacity · PUFF_PEAK_ALPHA`
+ * của mọi khối hiện. Khối ẩn, puff ẩn (lõi đã che kín) hoặc puff sau camera thì không tính; các puff chồng nhau cộng dồn nên có thể > 1.
  */
-export function visiblePuffAlpha(scene: Scene, camera: PerspectiveCamera): number {
+function puffCoverage(scene: Scene, camera: PerspectiveCamera): number {
   camera.updateMatrixWorld();
-  const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const eye = camera.getWorldPosition(new Vector3());
-  const sphere = new Sphere();
-  const point = new Vector3();
-  let total = 0;
   scene.updateMatrixWorld(true);
+  const eye = camera.getWorldPosition(new Vector3());
+  const tanHalfVertical = Math.tan(camera.fov * DEGREES_TO_HALF_RADIANS);
+  const world = new Vector3();
+  const view = new Vector3();
+  let total = 0;
   scene.traverse((bank) => {
     if (bank.name !== "cloud-bank" || !bank.visible) return;
     const puffs = bank.getObjectByName("cloud-puffs") as InstancedMesh;
@@ -1232,36 +1234,46 @@ export function visiblePuffAlpha(scene: Scene, camera: PerspectiveCamera): numbe
     const offsets = puffs.geometry.getAttribute("aOffset");
     const sizes = puffs.geometry.getAttribute("aSize");
     for (let index = 0; index < puffs.count; index += 1) {
-      bank.localToWorld(point.set(offsets.getX(index), offsets.getY(index), offsets.getZ(index)));
-      const distance = point.distanceTo(eye);
-      sphere.set(point, puffScreenSize(sizes.getX(index), distance) * HALF);
-      if (frustum.intersectsSphere(sphere)) total += puffFade(distance) * opacity * PUFF_PEAK_ALPHA;
+      bank.localToWorld(world.set(offsets.getX(index), offsets.getY(index), offsets.getZ(index)));
+      const distance = world.distanceTo(eye);
+      view.copy(world).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -view.z;
+      if (depth <= 0) continue;
+      const half = puffScreenSize(sizes.getX(index), distance) * HALF;
+      const halfHeight = tanHalfVertical * depth;
+      const halfWidth = halfHeight * camera.aspect;
+      const clippedWidth = Math.max(0, Math.min(view.x + half, halfWidth) - Math.max(view.x - half, -halfWidth));
+      const clippedHeight = Math.max(0, Math.min(view.y + half, halfHeight) - Math.max(view.y - half, -halfHeight));
+      total += ((clippedWidth * clippedHeight) / (4 * halfWidth * halfHeight)) * puffFade(distance) * opacity * PUFF_PEAK_ALPHA;
     }
   });
   return total;
 }
 
+/** Phần màn hình bị mây che trong khung vừa vẽ: lõi đục + puff (cộng dồn, kẹp 1) phần lõi không che. */
+function cloudCover(drawn: { scene: Scene; camera: PerspectiveCamera }): number {
+  const core = Math.max(0, coreOpacityIn(drawn.scene) || 0);
+  return core + (1 - core) * Math.min(1, puffCoverage(drawn.scene, drawn.camera));
+}
+
 describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm của Tiên cảnh", () => {
   const STATION_KEYS = Object.keys(TIEN_CANH_STATIONS) as RealmId[];
-  /** Tổng độ đục puff trong khung hình ở khung cuối còn thấy khối mây: dưới nửa một puff đặc, nên khung kế tiếp gỡ khối không làm người xem thấy mây biến mất. */
-  const MAX_LAST_VIEW_ALPHA = 0.5;
-  /** Bước nhảy tối đa của tổng độ đục puff trong khung hình giữa hai khung 60 Hz liên tiếp (đỉnh tổng ≈ 100 nên ≈ 1/5; camera quay làm puff vào/ra khung cũng góp), tính từ lúc camera ra khỏi lõi tới hết chuyến. */
-  const MAX_VIEW_ALPHA_STEP = 18;
-  /** Ở 15 khung cuối (mây mờ dần rồi gỡ) bước nhảy chặt hơn: mây không còn ngoặt vì camera quay. */
-  const ENDING_FRAMES = 15;
-  const MAX_ENDING_STEP = 4;
+  /** Độ phủ ở khung cuối còn khối mây trong cảnh: dưới 1% màn hình, nên khung kế tiếp gỡ khối không làm người xem thấy mây biến mất. */
+  const MAX_LAST_COVER = 0.01;
+  /** Bước nhảy tối đa của độ phủ giữa hai khung 60 Hz liên tiếp, tính từ lúc camera ra khỏi lõi tới hết chuyến. */
+  const MAX_COVER_STEP = 0.25;
   const PAIRS = STATION_KEYS.flatMap((from) => STATION_KEYS.filter((to) => to !== from).map((to) => [from, to] as const));
 
-  type ViewFrame = { alpha: number; hasBank: boolean };
+  type ViewFrame = { cover: number; hasBank: boolean };
 
-  /** Tổng độ đục puff trong khung hình của từng khung từ khi camera ra khỏi lõi đục tới hết chuyến (kèm cờ còn khối mây trong cảnh). */
+  /** Độ phủ của từng khung từ khi camera ra khỏi lõi đục tới hết chuyến (kèm cờ còn khối mây trong cảnh). */
   function tailViewFrames(rig: Rig): ViewFrame[] {
     const frames: ViewFrame[] = [];
     let tailStart = 0;
     for (let index = 0; index < FLIGHT_FRAMES + SETTLE_FRAMES; index += 1) {
       rig.world.renderAt(START + index * FRAME_STEP);
       const drawn = rig.drawn.at(-1)!;
-      frames.push({ alpha: visiblePuffAlpha(drawn.scene, drawn.camera), hasBank: bankIn(drawn.scene)?.visible === true });
+      frames.push({ cover: cloudCover(drawn), hasBank: bankIn(drawn.scene)?.visible === true });
       if (coreOpacityIn(drawn.scene) > 0) tailStart = index + 1;
     }
     return frames.slice(tailStart);
@@ -1269,15 +1281,14 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
 
   function expectFadesOut(frames: ViewFrame[]): void {
     const lastBankFrame = frames.findLastIndex((frame) => frame.hasBank);
-    if (lastBankFrame >= 0) expect(frames[lastBankFrame].alpha, `khung cuối còn khối mây (${lastBankFrame})`).toBeLessThanOrEqual(MAX_LAST_VIEW_ALPHA);
+    if (lastBankFrame >= 0) expect(frames[lastBankFrame].cover, `khung cuối còn khối mây (${lastBankFrame})`).toBeLessThanOrEqual(MAX_LAST_COVER);
     frames.forEach((frame, index) => {
-      const previous = index > 0 ? frames[index - 1].alpha : frame.alpha;
-      const limit = index >= frames.length - ENDING_FRAMES ? MAX_ENDING_STEP : MAX_VIEW_ALPHA_STEP;
-      expect(Math.abs(frame.alpha - previous), `khung ${index}`).toBeLessThanOrEqual(limit);
+      const previous = index > 0 ? frames[index - 1].cover : frame.cover;
+      expect(Math.abs(frame.cover - previous), `khung ${index}`).toBeLessThanOrEqual(MAX_COVER_STEP);
     });
   }
 
-  it.each(PAIRS)("cùng cõi %s → %s: tổng độ đục puff trong khung hình về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
+  it.each(PAIRS)("cùng cõi %s → %s: độ phủ về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
     const rig = buildRig({ resolveRealm: () => "tien-canh" });
     await rig.world.setRealm(choice(from));
     rig.world.renderAt(START - 1);
@@ -1285,11 +1296,101 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
     expectFadesOut(tailViewFrames(rig));
   });
 
-  it.each(PAIRS)("khác cõi %s → %s: tổng độ đục puff trong khung hình về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
+  it.each(PAIRS)("khác cõi %s → %s: độ phủ về gần 0 trước khi gỡ khối, không nhảy", async (from, to) => {
     const rig = buildRig({ factory: { offsets: [NO_OFFSET, OFFSET_B] } });
     await rig.world.setRealm(choice(from));
     rig.world.renderAt(START - 1);
     await rig.world.setRealm(choice(to));
     expectFadesOut(tailViewFrames(rig));
   });
+});
+
+describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời khi còn thấy", () => {
+  const SEQUENCES = 200;
+  const RATES = [60, 25] as const;
+  const STATION_KEYS = Object.keys(TIEN_CANH_STATIONS) as RealmId[];
+  const FAR_CLOUD_OFFSETS: readonly Vec3[] = [NO_OFFSET, OFFSET_B, OFFSET_C, [3000, 200, -4000], [-6000, 0, 1500], [800, -100, 7000], [-2500, 300, -5200]];
+  const CALLS = { min: 2, max: 4 } as const;
+  const CALL_GAP_SEC = { min: 0.1, max: 1.1 } as const;
+  const SETTLE_SEC = 1.4;
+  /** Khối có độ hiện dưới mức này coi như không thấy (đủ nhỏ để gỡ không lộ). */
+  const INVISIBLE = 0.05;
+  /** Lõi đục đổi theo tốc độ camera nên chỉ đo bước nhảy ở các khung hai bên đều không có lõi: ở đó chỉ puff đổi, mà puff chỉ được đổi êm. */
+  const MAX_COVER_STEP = 0.25;
+  const REALM_OF_STATION = (id: RealmId): RealmId => (STATION_KEYS.indexOf(id) < STATION_KEYS.length / 2 ? STATION_KEYS[0] : STATION_KEYS.at(-1)!);
+
+  type BankView = { parent: Object3D | null; level: number; position: Vec3 };
+
+  function viewOf(bank: CloudBank): BankView {
+    const { object } = bank;
+    const puffs = object.getObjectByName("cloud-puffs") as Mesh;
+    const core = object.getObjectByName("cloud-core") as Mesh;
+    const puffLevel = puffs.visible ? ((puffs.material as ShaderMaterial).uniforms.uBankOpacity.value as number) : 0;
+    const coreLevel = core.visible ? ((core.material as ShaderMaterial).uniforms.uCoreOpacity.value as number) : 0;
+    return { parent: object.parent, level: object.visible && object.parent ? Math.max(puffLevel, coreLevel) : 0, position: object.position.toArray() };
+  }
+
+  async function runSequence(seed: number, rate: number): Promise<void> {
+    const random = createRandom(seed);
+    const step = 1 / rate;
+    const rig = buildRig({ resolveRealm: REALM_OF_STATION, factory: { offsets: FAR_CLOUD_OFFSETS } });
+    const banks = [...made.banks];
+    const pick = (): RealmId => STATION_KEYS[Math.floor(random() * STATION_KEYS.length)];
+    await rig.world.setRealm(choice(pick()));
+    rig.world.renderAt(START - 1);
+    const callCount = CALLS.min + Math.floor(random() * (CALLS.max - CALLS.min + 1));
+    const callTimes: number[] = [];
+    let callAt = START + random() * CALL_GAP_SEC.max;
+    for (let call = 0; call < callCount; call += 1) {
+      callTimes.push(callAt);
+      callAt += CALL_GAP_SEC.min + random() * (CALL_GAP_SEC.max - CALL_GAP_SEC.min);
+    }
+    const endSec = callTimes.at(-1)! + TRANSITION_SEC + SETTLE_SEC;
+    let previousViews = banks.map(viewOf);
+    let previousScene: Scene | null = null;
+    let previousCover = 0;
+    let previousCore = 0;
+    for (let frame = 0; START + frame * step <= endSec; frame += 1) {
+      const t = START + frame * step;
+      while (callTimes.length && callTimes[0] <= t) {
+        callTimes.shift();
+        await rig.world.setRealm(choice(pick()));
+      }
+      rig.world.renderAt(t);
+      const drawn = rig.drawn.at(-1)!;
+      const where = `seed ${seed}, ${rate} Hz, khung ${frame} (t=${(t - START).toFixed(3)})`;
+      expect(
+        rig.realms.some((realm) => realm.scene === drawn.scene),
+        `${where}: vẽ cảnh rỗng`,
+      ).toBe(true);
+      const views = banks.map(viewOf);
+      views.forEach((view, index) => {
+        const before = previousViews[index];
+        if (!before.parent || before.level <= INVISIBLE || drawn.scene !== before.parent) return;
+        expect(view.parent, `${where}: khối ${index} bị gỡ khi độ hiện ${before.level.toFixed(2)}`).toBe(before.parent);
+        expect(view.position, `${where}: khối ${index} bị dời khi độ hiện ${before.level.toFixed(2)}`).toEqual(before.position);
+      });
+      const cover = cloudCover(drawn);
+      const core = Math.max(0, coreOpacityIn(drawn.scene) || 0);
+      if (core === 0 && previousCore === 0) {
+        expect(previousCover - cover, `${where}: độ phủ tụt ${previousCover.toFixed(2)} → ${cover.toFixed(2)}`).toBeLessThanOrEqual(MAX_COVER_STEP);
+      }
+      if (previousScene && previousScene !== drawn.scene) {
+        expect(core, `${where}: lõi ở khung commit`).toBeGreaterThanOrEqual(SEALED);
+        expect(previousCore, `${where}: lõi ở khung trước commit`).toBeGreaterThanOrEqual(SEALED);
+      }
+      previousViews = views;
+      previousScene = drawn.scene;
+      previousCover = cover;
+      previousCore = core;
+    }
+    banks.forEach((bank, index) => {
+      expect(bank.object.parent, `seed ${seed}, ${rate} Hz: khối ${index} còn trong cảnh cuối chuỗi`).toBeNull();
+      expect(bank.object.visible, `seed ${seed}, ${rate} Hz: khối ${index} còn hiện cuối chuỗi`).toBe(false);
+    });
+  }
+
+  for (const rate of RATES) {
+    it.each(Array.from({ length: SEQUENCES }, (_, seed) => seed))(`chuỗi ngẫu nhiên %i ở ${rate} Hz`, (seed) => runSequence(seed, rate));
+  }
 });
