@@ -1,5 +1,5 @@
 import { Box3, Matrix4, PerspectiveCamera, Vector3, type InstancedMesh, type Mesh, type MeshStandardMaterial, type ShaderMaterial } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { flightPoint } from "@/lib/scene3d/xianxia/flight-path";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createDayBienRealm } from "@/lib/scene3d/xianxia/realms/day-bien";
@@ -7,6 +7,7 @@ import { SEABED_Y, SURFACE_Y } from "@/lib/scene3d/xianxia/realms/day-bien-layou
 import { LIGHT_SHAFT_COUNT, lightShaftsVisible } from "@/lib/scene3d/xianxia/realms/day-bien-terrain";
 import { visibleCount } from "@/lib/scene3d/xianxia/realms/particles";
 import { describeRealmConformance } from "@/lib/scene3d/xianxia/realms/realm-conformance.test-util";
+import { isShared } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { DAY_BIEN_SCHOOLS, JELLY_BOX, SCHOOL_LAG_SEC } from "@/lib/scene3d/xianxia/realms/sea-life";
 
 const SEED = 5;
@@ -188,5 +189,27 @@ describe("cõi day-bien: sinh vật biển và caustics", () => {
         expect(new Vector3().setFromMatrixPosition(matrix).toArray().every((value, axis) => value >= JELLY_BOX.min[axis] && value <= JELLY_BOX.max[axis])).toBe(true);
       }
     }
+  });
+});
+
+describe("cõi day-bien: lưới địa hình dùng chung giữa các lần dựng (giữ thời gian dựng khi vào lại cõi)", () => {
+  const SHARED_MESHES = ["seabed", "reef-cliff", "cliff-far", "coral-branch", "coral-fan", "coral-brain", "coral-anemone"];
+
+  it.each(SHARED_MESHES)("%s: cùng seed dùng chung geometry, vật liệu riêng từng lần dựng", (name) => {
+    const first = meshNamed(createDayBienRealm({ seed: SEED }), name);
+    const second = meshNamed(createDayBienRealm({ seed: SEED }), name);
+    expect(second.geometry).toBe(first.geometry);
+    expect(isShared(first.geometry)).toBe(true);
+    expect(second.material).not.toBe(first.material);
+  });
+
+  it("seed khác cho vách khác; dispose của cõi không giải phóng geometry dùng chung", () => {
+    const first = createDayBienRealm({ seed: SEED });
+    const other = createDayBienRealm({ seed: SEED + 1 });
+    expect(meshNamed(other, "reef-cliff").geometry).not.toBe(meshNamed(first, "reef-cliff").geometry);
+    const shared = meshNamed(first, "seabed").geometry;
+    const disposed = vi.spyOn(shared, "dispose");
+    first.dispose();
+    expect(disposed).not.toHaveBeenCalled();
   });
 });
