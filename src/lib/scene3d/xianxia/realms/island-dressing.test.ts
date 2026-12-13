@@ -7,6 +7,7 @@ const SEED = 6;
 const GRASS_MIN = 10;
 const VINES_MIN = 6;
 const SPIKES_MIN = 8;
+const TREE_MIN_ABOVE_TOP = 0.2;
 
 const dressing = createIslandDressing(SKY_ISLANDS, SEED);
 const layer = (name: string): InstancedMesh => dressing.getObjectByName(name) as InstancedMesh;
@@ -85,7 +86,7 @@ describe("AC-2 rêu và cây trên đảo", () => {
     for (const point of positions(trees!)) {
       const spec = owner(point)!;
       expect(spec).toBeDefined();
-      expect(point.y).toBeGreaterThanOrEqual(spec.at[1] - 0.5);
+      expect(point.y).toBeGreaterThanOrEqual(spec.at[1] + TREE_MIN_ABOVE_TOP);
     }
   });
 });

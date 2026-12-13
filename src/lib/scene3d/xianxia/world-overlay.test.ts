@@ -1,5 +1,7 @@
 import { Vector2, type Mesh, type ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
+import { createCloudNoiseData, sampleCloudNoise } from "@/lib/scene3d/xianxia/cloud-noise";
+import { LAYERS, LIGHT_STEP, NOISE_SCALE, shadeCloud, type CloudSample } from "@/lib/scene3d/xianxia/cloud-shading";
 import { cloudAlpha, cloudDrift, createScreenOverlay } from "@/lib/scene3d/xianxia/world-overlay";
 
 const FORWARD_STATION = { position: [0, 5, 30] as [number, number, number], target: [0, 5, -30] as [number, number, number], fov: 40 };
@@ -83,5 +85,74 @@ describe("AC-3 mây chuyển cảnh có khối", () => {
   it("mây thưa ở đầu chuyến bay: chỗ mật độ thấp trong suốt, chỗ dày đục", () => {
     expect(cloudAlpha(0.2, 0)).toBeLessThan(0.05);
     expect(cloudAlpha(0.2, 1)).toBeGreaterThan(0.9);
+  });
+});
+
+describe("AC-3 mây ở đỉnh phủ lấy mẫu bằng chính hàm tô màu của shader (fix1)", () => {
+  const NOISE = 128;
+  const texels = createCloudNoiseData(NOISE);
+  const GRID = { columns: 56, rows: 32 };
+  const PEAKS = [0.95, 1] as const;
+  const MIN_LUMA_STDDEV = 0.03;
+  const MIN_ALPHA_STDDEV = 0.015;
+  const luma = (color: readonly number[]): number => 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+
+  function sampleAt(point: [number, number]): CloudSample {
+    const layer = (name: keyof typeof LAYERS, lit: boolean): number => {
+      const spec = LAYERS[name];
+      const lift = lit ? spec.scale : 0;
+      const u = (point[0] * spec.scale + spec.shift + LIGHT_STEP[0] * lift) * NOISE_SCALE;
+      const v = (point[1] * spec.scale + spec.shift + LIGHT_STEP[1] * lift) * NOISE_SCALE;
+      return sampleCloudNoise(texels, NOISE, u, v);
+    };
+    return { far: layer("far", false), mid: layer("mid", false), near: layer("near", false), litMid: layer("mid", true), litNear: layer("near", true) };
+  }
+
+  function grid(opacity: number): { lumas: number[]; alphas: number[] } {
+    const lumas: number[] = [];
+    const alphas: number[] = [];
+    for (let row = 0; row < GRID.rows; row++) {
+      for (let column = 0; column < GRID.columns; column++) {
+        const point: [number, number] = [(column / GRID.columns - 0.5) * 1.78 * 2.4, (row / GRID.rows - 0.5) * 2.4];
+        const shaded = shadeCloud(sampleAt(point), opacity);
+        lumas.push(luma(shaded.color));
+        alphas.push(shaded.alpha);
+      }
+    }
+    return { lumas, alphas };
+  }
+
+  const stddev = (values: number[]): number => {
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+  };
+
+  it("lưới >= 1000 điểm: độ sáng đổi rõ rệt, có cả điểm sáng mép lẫn lõi tối", () => {
+    expect(GRID.columns * GRID.rows).toBeGreaterThanOrEqual(1000);
+    for (const peak of PEAKS) {
+      const { lumas } = grid(peak);
+      const mean = lumas.reduce((sum, value) => sum + value, 0) / lumas.length;
+      expect(stddev(lumas), `opacity ${peak}`).toBeGreaterThanOrEqual(MIN_LUMA_STDDEV);
+      expect(Math.max(...lumas), `sáng mép ${peak}`).toBeGreaterThan(mean * 1.6);
+      expect(Math.min(...lumas), `lõi tối ${peak}`).toBeLessThan(mean * 0.65);
+    }
+  });
+
+  it("độ đục đổi theo vị trí (vùng dày/mỏng) nhưng vẫn che kín chỗ đổi cõi", () => {
+    for (const peak of PEAKS) {
+      const { alphas } = grid(peak);
+      expect(stddev(alphas), `opacity ${peak}`).toBeGreaterThanOrEqual(MIN_ALPHA_STDDEV);
+      expect(Math.min(...alphas), `opacity ${peak}`).toBeGreaterThan(0.6 * peak ** 2);
+    }
+  });
+
+  it("màu mây là tông đêm: trung bình tối, mép sáng không loá, lõi chàm-xám (xanh lam trội đỏ)", () => {
+    for (const peak of PEAKS) {
+      const { lumas } = grid(peak);
+      expect(lumas.reduce((sum, value) => sum + value, 0) / lumas.length, `trung bình ${peak}`).toBeLessThan(0.3);
+      expect(Math.max(...lumas), `mép ${peak}`).toBeLessThan(0.75);
+    }
+    const core = shadeCloud({ far: 0.7, mid: 0.7, near: 0.7, litMid: 0.7, litNear: 0.7 }, 1).color;
+    expect(core[2]).toBeGreaterThan(core[0] * 1.4);
   });
 });

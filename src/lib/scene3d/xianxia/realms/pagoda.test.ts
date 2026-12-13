@@ -1,4 +1,4 @@
-import { Box3, Vector3, type Mesh, type MeshStandardMaterial } from "three";
+import { Box3, Line3, Vector3, type Mesh, type MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { bellCenters, HORN_LENGTH, hornBases, hornTips } from "@/lib/scene3d/xianxia/realms/pagoda-details";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
@@ -84,7 +84,9 @@ describe("tháp chùa chi tiết (8v)", () => {
 });
 
 describe("AC-4 chuông treo dưới đầu đao", () => {
-  const BELL_BODY_RADIUS = 0.24;
+  const BELL_HALF_HEIGHT = 0.24 * 1.25;
+  const BELL_HALF_WIDTH = 0.24;
+  const HORN_CLEARANCE = 0.3;
   const MAX_SWAY_OFFSET = 0.1;
 
   it("quả chuông nằm hẳn dưới mũi đầu đao, thẳng dưới mũi, không xuyên trục đao", () => {
@@ -93,8 +95,11 @@ describe("AC-4 chuông treo dưới đầu đao", () => {
     expect(tips).toHaveLength(bells.length);
     bells.forEach((bell, index) => {
       const tip = tips[index];
-      expect(bell[1] + BELL_BODY_RADIUS, `chuông ${index} đỉnh chuông`).toBeLessThanOrEqual(tip[1]);
+      expect(bell[1] + BELL_HALF_HEIGHT, `chuông ${index} đỉnh chuông`).toBeLessThanOrEqual(tip[1]);
       expect(Math.hypot(bell[0] - tip[0], bell[2] - tip[2]), `chuông ${index} lệch ngang`).toBeLessThanOrEqual(MAX_SWAY_OFFSET);
+      const axis = new Line3(new Vector3(...hornBases()[index]), new Vector3(...tip));
+      const nearest = axis.closestPointToPoint(new Vector3(...bell), true, new Vector3());
+      expect(nearest.distanceTo(new Vector3(...bell)), `chuông ${index} cách thân đao`).toBeGreaterThanOrEqual(Math.max(BELL_HALF_WIDTH, HORN_CLEARANCE));
     });
   });
 });
