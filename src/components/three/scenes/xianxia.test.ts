@@ -73,6 +73,20 @@ describe("createXianxiaBackdrop", () => {
     expect(setup().worldOptions().actorLayout).toBe("web");
   });
 
+  it("màn dọc (điện thoại) dựng world với bố cục đường bay web-portrait để tránh tiêu đề trang", () => {
+    const calls: XianxiaWorldOptions[] = [];
+    const backdrop = createXianxiaBackdrop({
+      quality: QUALITY_HIGH,
+      onFailed: vi.fn(),
+      worldFactory: (options) => {
+        calls.push(options);
+        return { setRealm: vi.fn(), renderAt: vi.fn(), setQuality: vi.fn(), resize: vi.fn(), isBusy: vi.fn(), dispose: vi.fn() } as unknown as XianxiaWorld;
+      },
+    });
+    backdrop.init({ setPixelRatio: vi.fn() } as unknown as WebGLRenderer, { width: 390, height: 844 });
+    expect(calls[0].actorLayout).toBe("web-portrait");
+  });
+
   it("frame kẹp bước 0.1 s ở web, world nhận thời gian tuyệt đối", () => {
     const h = setup();
     h.backdrop.frame(0);

@@ -54,3 +54,11 @@ describe("ambient-root: poster dự phòng của Suspense", () => {
     expect(source).toMatch(/fallback=\{<FallbackPoster/);
   });
 });
+
+describe("ambient-root: một lần thăm dò WebGL", () => {
+  it("khởi động engine lấy profile từ tier đã đo, không gọi pickProfile lần hai", () => {
+    const source = readFileSync(path.resolve(ENTRY), "utf8");
+    expect(source.match(/pickProfile\(/g)).toHaveLength(1);
+    expect(source).toMatch(/profile:\s*profileForTier\(tier\)/);
+  });
+});

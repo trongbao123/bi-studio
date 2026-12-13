@@ -10,7 +10,7 @@ import type { ActorLayout, Realm, RealmFactory } from "@/lib/scene3d/xianxia/rea
 import { TIEN_CANH_STATIONS } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { createXianxiaWorld, STILL_DIM, type RealmSwitch } from "@/lib/scene3d/xianxia/world";
 
-const made = vi.hoisted(() => ({ dragons: [] as XianxiaActor[] }));
+const made = vi.hoisted(() => ({ dragons: [] as XianxiaActor[], disposedDragons: 0 }));
 
 vi.mock("@/lib/scene3d/xianxia/dragon", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/scene3d/xianxia/dragon")>();
@@ -18,6 +18,11 @@ vi.mock("@/lib/scene3d/xianxia/dragon", async (importOriginal) => {
     ...original,
     createDragon: (options: Parameters<typeof original.createDragon>[0]) => {
       const actor = original.createDragon(options);
+      const dispose = actor.dispose.bind(actor);
+      actor.dispose = () => {
+        made.disposedDragons += 1;
+        dispose();
+      };
       made.dragons.push(actor);
       return actor;
     },
@@ -148,6 +153,7 @@ function dragonHead(index: number) {
 
 beforeEach(() => {
   made.dragons.length = 0;
+  made.disposedDragons = 0;
 });
 
 describe("renderAt là hàm thuần của t tuyệt đối", () => {
@@ -515,6 +521,33 @@ describe("lỗi khi dựng cõi", () => {
       onError: rig.onError,
     });
     await expect(failing.setRealm(choice("tien-canh"))).resolves.toBe("failed");
+    expect(realmSet.realms[0].disposeCount()).toBe(1);
+  });
+});
+
+describe("lỗi khi gắn nhân vật vào cõi đầu tiên", () => {
+  it("mountOn ném sau khi nhân vật đã dựng thì failed, onError, dispose cả nhân vật lẫn realm", async () => {
+    const rig = buildRig();
+    const realmSet = makeRealmFactory();
+    const broken = createXianxiaWorld({
+      renderer: rig.renderer,
+      size: SIZE,
+      quality: DIRECT,
+      realmFactory: (id, seed) => {
+        const realm = realmSet.factory(id, seed);
+        realm.scene.add = () => {
+          throw new Error("gắn cảnh hỏng");
+        };
+        return realm;
+      },
+      resolveRealm: IDENTITY,
+      postChainFactory: rig.factory,
+      onError: rig.onError,
+    });
+    await expect(broken.setRealm(choice("tien-canh"))).resolves.toBe("failed");
+    expect(rig.onError).toHaveBeenCalledTimes(1);
+    expect(made.dragons).toHaveLength(1);
+    expect(made.disposedDragons).toBe(1);
     expect(realmSet.realms[0].disposeCount()).toBe(1);
   });
 });

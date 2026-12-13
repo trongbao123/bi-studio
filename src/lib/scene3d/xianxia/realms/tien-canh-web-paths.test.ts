@@ -82,3 +82,65 @@ describe("bố cục phim giữ nguyên đường bay điện ảnh", () => {
     expect(phoenix).toEqual({ ...TIEN_CANH_PHOENIX_PATH, seed: TIEN_CANH_PHOENIX_PATH.seed + SEED });
   });
 });
+
+const PORTRAIT = { width: 390, height: 844 };
+const PORTRAIT_TOP_BAR_PX = 56;
+/** Tiêu đề "Hôm nay" + dòng ngày chiếm góc trái dưới thanh trên; thẻ nội dung đầu tiên bắt đầu ở 160px. */
+const PORTRAIT_HEADER_RIGHT_PX = 170;
+const PORTRAIT_HEADER_BOTTOM_PX = 140;
+const PORTRAIT_CARDS_TOP_PX = 160;
+const PORTRAIT_GUTTER_PX = 16;
+
+const portraitNdcX = (px: number): number => (px / PORTRAIT.width) * 2 - 1;
+const portraitNdcY = (px: number): number => 1 - (px / PORTRAIT.height) * 2;
+
+function portraitCameraAt(station: CameraStation): PerspectiveCamera {
+  const camera = new PerspectiveCamera(station.fov, PORTRAIT.width / PORTRAIT.height, 0.1, 2000);
+  camera.position.set(...station.position);
+  camera.lookAt(...station.target);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+function coversText(ndc: Vector3): boolean {
+  const inHeader = ndc.x <= portraitNdcX(PORTRAIT_HEADER_RIGHT_PX) && ndc.y <= portraitNdcY(PORTRAIT_TOP_BAR_PX) && ndc.y >= portraitNdcY(PORTRAIT_HEADER_BOTTOM_PX);
+  const inCards = ndc.x >= portraitNdcX(PORTRAIT_GUTTER_PX) && ndc.y <= portraitNdcY(PORTRAIT_CARDS_TOP_PX);
+  return inHeader || inCards;
+}
+
+function shareClearOfText(path: FlightPath, camera: PerspectiveCamera, pagoda: Box3): { clear: number; insidePagoda: number } {
+  let clear = 0;
+  let insidePagoda = 0;
+  for (let index = 0; index < SAMPLE_COUNT; index += 1) {
+    const point = new Vector3(...flightPoint(path, index * SAMPLE_STEP_SEC));
+    if (pagoda.containsPoint(point)) insidePagoda += 1;
+    const ndc = point.clone().project(camera);
+    const onScreen = ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+    if (!onScreen || !coversText(ndc)) clear += 1;
+  }
+  return { clear: clear / SAMPLE_COUNT, insidePagoda };
+}
+
+describe("đường bay bố cục web dọc (390x844): rồng và phượng tránh tiêu đề và thẻ", () => {
+  const realm = createTienCanhRealm({ seed: SEED });
+  const pagoda = new Box3().setFromObject(realm.scene.getObjectByName("pagoda")!).expandByScalar(PAGODA_CLEARANCE);
+
+  it.each(WEB_STATIONS)("trạm %s: từ 70 phần trăm mẫu nằm ngoài khối tiêu đề và cột thẻ, không xuyên tháp", (station) => {
+    const camera = portraitCameraAt(realm.stationFor(station));
+    const { dragon, phoenix } = realm.actorPathsFor(station, "web-portrait");
+    for (const path of [dragon, phoenix]) {
+      const share = shareClearOfText(path, camera, pagoda);
+      expect(share.clear).toBeGreaterThanOrEqual(MIN_SAMPLES_OUTSIDE_CONTENT);
+      expect(share.insidePagoda).toBe(0);
+    }
+  });
+
+  it("bố cục dọc khác bố cục ngang và vẫn ngược chiều nhau", () => {
+    for (const station of WEB_STATIONS) {
+      const landscape = realm.actorPathsFor(station, "web");
+      const portrait = realm.actorPathsFor(station, "web-portrait");
+      expect(portrait.phoenix.center).not.toEqual(landscape.phoenix.center);
+      expect(Math.sign(portrait.dragon.speed)).not.toBe(Math.sign(portrait.phoenix.speed));
+    }
+  });
+});
