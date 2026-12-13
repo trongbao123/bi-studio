@@ -76,7 +76,7 @@ describe("Script Doctor bắt kết lặp", () => {
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const result = await lifeDoctorSettings(null, [GENERIC_CLOSING]).critique!(ai, { text: paras.join("\n\n") });
     expect(result.issues.map((i) => i.note).join()).toContain("[kết lặp]");
-    const direct = await critiqueLifeScript(ai, { text: paras.join("\n\n"), routes: [], previousClosings: [GENERIC_CLOSING] });
+    const direct = await critiqueLifeScript(ai, { text: paras.join("\n\n"), previousClosings: [GENERIC_CLOSING] });
     expect(direct.issues.some((i) => i.para === 2)).toBe(true);
   });
 });

@@ -3,7 +3,6 @@
 import type { OpeningGateState } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { ChannelId } from "@/lib/crew/channel-style";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { CRITIC_PASS_SCORE, editScript, MAX_CRITIC_ROUNDS, type Ai, type ScriptCritiqueFn } from "./editor";
 import { runLifeDoctorRounds } from "./life-doctor-rounds";
@@ -66,10 +65,6 @@ export function resolveRoundVerdict(o: RoundVerdictInput): RoundVerdict {
  */
 export async function runScriptCriticRounds(o: ScriptCriticRoundInput): Promise<ScriptCriticOutcome> {
   if (o.channel === "chuyen-doi") return runLifeDoctorRounds(o);
-  const overrides = await loadCrewOverrides().catch((e) => {
-    console.warn("⚠ Không đọc được crew_overrides, dùng mặc định sổ nhân sự:", e instanceof Error ? e.message : e);
-    return {};
-  });
   let text = o.content;
   for (let round = 1; round <= o.rounds; round++) {
     const before = text;
@@ -81,8 +76,6 @@ export async function runScriptCriticRounds(o: ScriptCriticRoundInput): Promise<
         text: before,
         channel: o.channel,
         rules: o.rules,
-        critic: crewRoutes("critic", overrides),
-        scriptEditor: crewRoutes("script-editor", overrides),
         dossierText: o.dossierText,
         critique: o.critique,
       });

@@ -4,8 +4,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, type Chapter } from "@/db/schema";
-import type { TextProvider } from "@/lib/ai/types";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { getLifeReference } from "./life-reference";
 import { shouldPolishOpening } from "./editor";
@@ -34,7 +33,7 @@ const SOURCE_KEY_PATH = "sourceKey";
 /** Đầu vào `ensureLifeStoryBible`. `avoid`: đồ vật + câu mở đầu các truyện gần đây (service đọc DB) để Architect không chọn lại. */
 export type EnsureLifeStoryBibleInput = {
   chapter: Chapter;
-  ai: TextProvider;
+  ai: RoutedTextProvider;
   recorder: CrewRecorder;
   ctx: CrewJobCtx;
   avoid?: LifeAvoid;
@@ -83,14 +82,13 @@ function describeOutlineScore({ score, scoreHistory, ending }: LifeOutlineOutcom
 }
 
 /** Đầu vào `draftLifeStoryBible`: tiêu đề/dàn ý/số truyện của chương, AI và truyện cần tránh lặp. */
-export type DraftLifeStoryBibleInput = { chapter: Pick<Chapter, "title" | "outline" | "number">; ai: TextProvider; avoid?: LifeAvoid };
+export type DraftLifeStoryBibleInput = { chapter: Pick<Chapter, "title" | "outline" | "number">; ai: RoutedTextProvider; avoid?: LifeAvoid };
 
 /** Hai lượt AI của Architect: 5 hướng → code chọn hướng → hồ sơ theo hướng đã chọn (chưa lưu; lệnh architectdry dùng lại). */
 export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
-  const routes = crewRoutes("story-architect", await loadCrewOverrides());
   const referenceLesson = (await getLifeReference())?.lesson;
   const architectInput = { title: o.chapter.title, outline: o.chapter.outline, number: o.chapter.number, avoid: o.avoid, referenceLesson };
-  const common = { routes, role: "story-architect", tier: "quality", task: "story" } as const;
+  const common = { job: "story-architect", tier: "quality" } as const;
   const { directions } = await o.ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: DIRECTIONS_TEMPERATURE, maxOutputTokens: DIRECTIONS_MAX_OUTPUT_TOKENS });
   const picked: PickedLifeDirection = pickLifeDirection(directions, lifeAvoidOverusedMotifs(o.avoid));
   const draft = await o.ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: BIBLE_TEMPERATURE, maxOutputTokens: BIBLE_MAX_OUTPUT_TOKENS });

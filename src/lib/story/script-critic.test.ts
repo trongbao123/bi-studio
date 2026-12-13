@@ -218,10 +218,10 @@ describe("cấu hình vòng chấm theo thể loại", () => {
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const settings = lifeDoctorSettings(null);
     expect(settings).toMatchObject({ passScore: 83, blockScore: 83, rounds: 4, reviewer: DOCTOR_REVIEWER });
-    await settings.critique!(ai, { text: SCRIPT, routes: [] });
+    await settings.critique!(ai, { text: SCRIPT });
     expect((generateJson.mock.calls[0] as unknown as [{ prompt: string }])[0].prompt).not.toContain("HỒ SƠ TRUYỆN");
     const bible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-X"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: "k" };
-    await lifeDoctorSettings(bible).critique!(ai, { text: SCRIPT, routes: [] });
+    await lifeDoctorSettings(bible).critique!(ai, { text: SCRIPT });
     expect((generateJson.mock.calls[1] as unknown as [{ prompt: string }])[0].prompt).toContain("SỰ-THẬT-X");
   });
 });

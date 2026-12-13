@@ -2,7 +2,6 @@
 // cộng thêm kiểm tra máy câu sáo. Tổng điểm do CODE cộng từ các trục đã kẹp (model tự cộng hay sai), không tin `score` model trả.
 import { z } from "zod";
 import { scriptCritiqueSchema, type Ai, type Prompt, type ScriptCritique, type ScriptIssue } from "./editor";
-import type { Route } from "@/lib/ai/routing";
 import { LIFE_SCRIPT_RULES } from "./life";
 import { bannedPhraseHits, LIFE_CLICHE_PHRASES, lifeClosingIssues } from "./life-anti-template";
 import { LIFE_ACTS, LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
@@ -173,7 +172,7 @@ function mergeDoctorIssues(modelIssues: readonly ScriptIssue[], lintIssues: read
 }
 
 /** Đầu vào `critiqueLifeScript`. `bibleText` có thì Doctor đối chiếu hồ sơ, không có thì bỏ phần đó; `previousClosings`: đoạn kết các truyện gần đây để bắt kết lặp. */
-export type CritiqueLifeScriptInput = { text: string; routes: Route[]; bibleText?: string; previousClosings?: readonly string[] };
+export type CritiqueLifeScriptInput = { text: string; bibleText?: string; previousClosings?: readonly string[] };
 
 /** Script Doctor chấm cả kịch bản: điểm tổng do code cộng từ bảng điểm (ghi đè `score` model tự tính), góp ý model + lỗi câu sáo. */
 export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Promise<LifeDoctorCritique> {
@@ -183,9 +182,7 @@ export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Pr
     schema: lifeDoctorSchema,
     temperature: DOCTOR_TEMPERATURE,
     tier: "quality",
-    task: "story",
-    role: "critic",
-    routes: o.routes,
+    job: "script-critic",
     maxOutputTokens: DOCTOR_MAX_OUTPUT_TOKENS,
   });
   return {

@@ -1,8 +1,6 @@
 // Vòng chấm + sửa DÀN Ý chuyện đời trước khi viết: Outline Doctor chấm hồ sơ nháp, dưới ngưỡng thì Architect sửa rồi chấm lại.
 // Không bao giờ ném lỗi và không chặn viết — lỗi AI/hết quota/hết lượt đều trả bản tốt nhất đã có (hoặc bản nháp gốc).
-import { noChargeRoutes } from "@/lib/ai/routing";
-import type { TextProvider } from "@/lib/ai/types";
-import { crewRoutes, loadCrewOverrides, type CrewOverrides } from "@/lib/crew/overrides";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import type { LifeArchitectInput, LifeStoryBibleDraft } from "./life-bible";
 import { LIFE_DOCTOR_PASS_SCORE } from "./life-doctor";
@@ -30,7 +28,7 @@ export type LifeOutlineOutcome = { bible: LifeStoryBibleDraft; score: number | n
 export type RunLifeOutlineDoctorRoundsInput = {
   draft: LifeStoryBibleDraft;
   story: LifeArchitectInput;
-  ai: TextProvider;
+  ai: RoutedTextProvider;
   recorder: CrewRecorder;
   ctx: CrewJobCtx;
   summaryTag?: string;
@@ -60,12 +58,11 @@ export async function runLifeOutlineDoctorRounds(o: RunLifeOutlineDoctorRoundsIn
   let best: GradedOutline | null = null;
   const finish = (ending: LifeOutlineEnding): LifeOutlineOutcome => ({ bible: best?.bible ?? o.draft, score: best?.verdict.score ?? null, scoreHistory, ending });
   if (maxRounds === 0) return finish("disabled");
-  const overrides = await loadCrewOverrides().catch((): CrewOverrides => ({}));
   for (let round = 1; round <= maxRounds; round++) {
     const job = await o.recorder.start("outline-doctor", o.ctx, round);
     let verdict: LifeOutlineVerdict;
     try {
-      verdict = await critique(o.ai, { bible: candidate, story: o.story, routes: noChargeRoutes(crewRoutes("outline-doctor", overrides)) });
+      verdict = await critique(o.ai, { bible: candidate, story: o.story });
     } catch (error) {
       console.warn("⚠ Outline Doctor không chấm được dàn ý:", error instanceof Error ? error.message.slice(0, 200) : error);
       await job.fail(error);
@@ -81,21 +78,21 @@ export async function runLifeOutlineDoctorRounds(o: RunLifeOutlineDoctorRoundsIn
     });
     if (verdict.score >= LIFE_DOCTOR_PASS_SCORE) return finish("passed");
     if (round === maxRounds) return finish("round-limit");
-    const step = await reviseOutline({ o, overrides, graded: { bible: candidate, verdict } });
+    const step = await reviseOutline({ o, graded: { bible: candidate, verdict } });
     if (step.kind !== "revised") return finish(step.kind);
     candidate = step.bible;
   }
   throw new Error("Outline rounds must settle within their grading limit");
 }
 
-type ReviseOutlineInput = { o: RunLifeOutlineDoctorRoundsInput; overrides: CrewOverrides; graded: GradedOutline };
+type ReviseOutlineInput = { o: RunLifeOutlineDoctorRoundsInput; graded: GradedOutline };
 type RevisionStep = { kind: "revised"; bible: LifeStoryBibleDraft } | { kind: "no-fixable-findings" } | { kind: "error" };
 
 /** Architect sửa bản vừa chấm; lỗi AI/hết quota chỉ cảnh báo (không ném) — nơi gọi dừng và giữ bản đã chấm. */
-async function reviseOutline({ o, overrides, graded }: ReviseOutlineInput): Promise<RevisionStep> {
+async function reviseOutline({ o, graded }: ReviseOutlineInput): Promise<RevisionStep> {
   const revise = o.revise ?? reviseLifeStoryBible;
   try {
-    const bible = await revise(o.ai, { bible: graded.bible, story: o.story, verdict: graded.verdict, routes: noChargeRoutes(crewRoutes("story-architect", overrides)) });
+    const bible = await revise(o.ai, { bible: graded.bible, story: o.story, verdict: graded.verdict });
     return bible ? { kind: "revised", bible } : { kind: "no-fixable-findings" };
   } catch (error) {
     console.warn("⚠ Architect không sửa được dàn ý — giữ bản đã chấm:", error instanceof Error ? error.message.slice(0, 200) : error);

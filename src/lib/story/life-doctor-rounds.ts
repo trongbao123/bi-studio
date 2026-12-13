@@ -1,7 +1,5 @@
 import type { OpeningGateState } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import { noChargeRoutes } from "@/lib/ai/routing";
-import { crewRoutes, loadCrewOverrides, type CrewOverrides } from "@/lib/crew/overrides";
 import type { ScriptCritique } from "./editor";
 import { critiqueLifeScript, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS, type LifeDoctorCritique } from "./life-doctor";
 import { reviseWholeLifeScript } from "./life-doctor-revision";
@@ -14,7 +12,6 @@ type GradedDraft = { text: string; verdict: DoctorVerdict; model?: string };
 
 /** Điểm và nhận xét thuộc đúng bản Doctor đã đọc; bản viết lại chưa chấm không được thay bản đã chấm. */
 export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<ScriptCriticOutcome> {
-  const overrides = await loadCrewOverrides().catch(() => ({}));
   const critique = o.critique ?? critiqueLifeScript;
   const scoreHistory: number[] = [];
   let candidate = o.content;
@@ -35,7 +32,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     const criticJob = await o.recorder.start("critic", o.ctx, round);
     let verdict: DoctorVerdict;
     try {
-      verdict = await critique(o.ai, { text: candidate, routes: noChargeRoutes(crewRoutes("critic", overrides)) });
+      verdict = await critique(o.ai, { text: candidate });
     } catch (error) {
       await criticJob.fail(error);
       if (error instanceof QuotaExhaustedError) return finish({ status: "pending", reason: null });
@@ -51,7 +48,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     if (round === LIFE_DOCTOR_ROUNDS) return finish(held);
     const writerJob = await o.recorder.start("writer", o.ctx);
     try {
-      const revised = await reviseGradedDraft({ input: o, overrides, draft: graded });
+      const revised = await reviseGradedDraft({ input: o, draft: graded });
       if (!revised) {
         await writerJob.returned("Writer không sửa được — giữ bản đã chấm");
         return finish(held);
@@ -68,12 +65,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
 }
 
 type RevisedDraft = { text: string; summary: string };
-type ReviseGradedDraftInput = { input: ScriptCriticRoundInput; overrides: CrewOverrides; draft: GradedDraft };
-
-/** Chuỗi AI sửa truyện: đúng chuỗi của Writer (chủ kênh 13/12/2026: không dùng Opus để viết/sửa truyện). */
-function revisionRoutes(overrides: CrewOverrides) {
-  return noChargeRoutes(crewRoutes("writer", overrides));
-}
+type ReviseGradedDraftInput = { input: ScriptCriticRoundInput; draft: GradedDraft };
 
 /**
  * Sửa bản đã chấm cho lượt chấm sau: ưu tiên sửa toàn truyện theo mọi lỗi critical/major; không đổi được chữ nào hoặc lỗi AI (trừ hết quota) thì viết lại hồi yếu nhất.
@@ -81,10 +73,10 @@ function revisionRoutes(overrides: CrewOverrides) {
  * @returns `null` khi cả hai cách đều không cho ra bản khác bản đã chấm.
  * @throws `QuotaExhaustedError` khi hết quota, và lỗi AI của bước viết lại hồi — nơi gọi giữ bản đã chấm.
  */
-async function reviseGradedDraft({ input, overrides, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
+async function reviseGradedDraft({ input, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
   try {
     const wholeScript = await reviseWholeLifeScript(input.ai, {
-      text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules, routes: revisionRoutes(overrides),
+      text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules,
     });
     if (wholeScript !== draft.text) return { text: wholeScript, summary: "Đã sửa toàn truyện theo mọi lỗi Doctor chỉ ra" };
   } catch (error) {
@@ -92,11 +84,11 @@ async function reviseGradedDraft({ input, overrides, draft }: ReviseGradedDraftI
     if (error instanceof QuotaExhaustedError) throw error;
     console.warn("⚠ Sửa toàn truyện lỗi, lùi về viết lại hồi yếu nhất:", error instanceof Error ? error.message : error);
   }
-  return rewriteWeakestAct({ input, overrides, draft });
+  return rewriteWeakestAct({ input, draft });
 }
 
 /** Viết lại TOÀN hồi Doctor chấm yếu nhất; `null` khi Doctor không xác định được ranh giới hồi hợp lệ hoặc Writer trả rỗng/không đổi. */
-async function rewriteWeakestAct({ input, overrides, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
+async function rewriteWeakestAct({ input, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
   const paras = splitParagraphs(draft.text);
   const act = draft.verdict.weakestAct;
   if (!act) return null;
@@ -107,7 +99,7 @@ async function rewriteWeakestAct({ input, overrides, draft }: ReviseGradedDraftI
   const rewritten = await input.ai.generateText({
     system: `Bạn là tác giả chuyện đời. ${LIFE_STYLE_MASTER}`,
     prompt: `Viết lại TOÀN hồi ${act.act}, từ đoạn [${act.startPara}] tới [${act.endPara}] theo phản biện Script Doctor. Chỉ trả nội dung hồi thay thế, không tiêu đề, không sửa các hồi khác. Giữ dữ kiện, nhân vật và nối nhân quả với phần trước/sau.\nHồ sơ truyện: ${input.storyBibleText ?? "Chưa có hồ sơ"}\nLuật: ${input.rules.join("\n")}\nPhản biện: ${JSON.stringify(draft.verdict)}\nKịch bản đã chấm:\n${paras.map((para, index) => `[${index}] ${para}`).join("\n\n")}`,
-    routes: noChargeRoutes(crewRoutes("writer", overrides)), role: "writer", task: "story", tier: "quality", maxOutputTokens: 16000,
+    job: "script-doctor", tier: "quality", maxOutputTokens: 16000,
   });
   if (!rewritten?.trim()) return null;
   const text = [...paras.slice(0, act.startPara), rewritten.trim(), ...paras.slice(act.endPara + 1)].join("\n\n");

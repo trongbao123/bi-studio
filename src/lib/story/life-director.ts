@@ -3,7 +3,7 @@
 // viết prompt từng lô 20 khúc (28/11/2026 chủ kênh: "cảnh chuyển không hợp lý — đạo diễn với edit là ai").
 import { z } from "zod";
 import { sentences, type Cue } from "@/../pipeline/text";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { numberSentences, sentenceTimes } from "./storyboard";
 import { LIFE_ART_STYLE, LIFE_IMAGE_SECONDS, LIFE_LOOK_RULE, LIFE_MAX_IMAGES } from "./life";
@@ -124,8 +124,8 @@ Mỗi cảnh:
   };
 }
 
-/** Gọi AI đạo diễn (task "story" — model viết tốt nhất: đọc hiểu cả truyện dài). */
-export async function directLifeStory(ai: TextProvider, story: string, characterLook: string, targetScenes: number): Promise<LifeDirection> {
+/** Gọi AI đạo diễn (job director — đọc hiểu cả truyện dài). */
+export async function directLifeStory(ai: RoutedTextProvider, story: string, characterLook: string, targetScenes: number): Promise<LifeDirection> {
   const request = lifeDirectorPrompt(story, characterLook, targetScenes);
   const lessons = await lessonsFor({ role: "director", channel: "chuyen-doi" });
   const direction = await ai.generateJson({
@@ -133,8 +133,7 @@ export async function directLifeStory(ai: TextProvider, story: string, character
     system: withCrewLessons({ text: request.system, lessons }),
     schema: lifeDirectorSchema,
     temperature: 0.4,
-    task: "story",
-    role: "director",
+    job: "director",
     maxOutputTokens: 32_000,
   });
   return { ...direction, scenes: [...direction.scenes].sort((a, b) => a.from - b.from) };
