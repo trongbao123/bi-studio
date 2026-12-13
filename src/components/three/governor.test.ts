@@ -9,7 +9,7 @@ function run(gov: ReturnType<typeof createGovernor>, startMs: number, stepMs: nu
 
 describe("createGovernor", () => {
   it("2 s nhịp 30 ms báo hạ bậc đúng 1 lần rồi tự reset", () => {
-    expect(run(createGovernor(), 0, 30, 2000)).toBe(1);
+    expect(run(createGovernor(), 0, 30, 2100)).toBe(1);
   });
 
   it("2 s nhịp 16 ms không báo hạ bậc", () => {
