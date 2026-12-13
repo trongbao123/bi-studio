@@ -11,11 +11,15 @@ export type PixelRatioEnv = {
 /** Báo khi devicePixelRatio đổi (kéo cửa sổ sang màn khác, zoom); trả hàm huỷ. */
 export function watchPixelRatio(onChange: (dpr: number) => void, env: PixelRatioEnv): () => void {
   let media: MediaQueryLike | null = null;
+  let stopped = false;
 
   const onMediaChange = (): void => {
     media?.removeEventListener("change", onMediaChange);
-    onChange(env.devicePixelRatio());
-    register();
+    try {
+      onChange(env.devicePixelRatio());
+    } finally {
+      if (!stopped) register();
+    }
   };
 
   function register(): void {
@@ -24,5 +28,8 @@ export function watchPixelRatio(onChange: (dpr: number) => void, env: PixelRatio
   }
 
   register();
-  return () => media?.removeEventListener("change", onMediaChange);
+  return () => {
+    stopped = true;
+    media?.removeEventListener("change", onMediaChange);
+  };
 }

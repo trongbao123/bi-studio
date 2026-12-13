@@ -34,6 +34,7 @@ export type FrameGate = {
 
 /** Cổng giới hạn fps bằng bộ tích luỹ hạn: không trôi nhịp, không vẽ dồn sau khung trễ. */
 export function createFrameGate(fps: number): FrameGate {
+  if (!Number.isFinite(fps) || fps <= 0) throw new RangeError(`fps phải là số dương hữu hạn, nhận ${fps}`);
   const intervalMs = MS_PER_SEC / fps;
   let dueMs = -Infinity;
   return {

@@ -76,6 +76,18 @@ const LADDER: readonly QualityProfile[] = [
   POSTER,
 ];
 
+const TOP_PROFILE_BY_TIER: Record<Tier, QualityProfile> = {
+  cinematic: CINEMATIC,
+  hero: HERO,
+  ambient: AMBIENT,
+  poster: POSTER,
+};
+
+/** Bậc cao nhất của một tier (cinematic → C0, hero → H, ambient → A, poster → P). */
+export function profileForTier(tier: Tier): QualityProfile {
+  return TOP_PROFILE_BY_TIER[tier];
+}
+
 function sameProfile(a: QualityProfile, b: QualityProfile): boolean {
   return (
     a.tier === b.tier &&
