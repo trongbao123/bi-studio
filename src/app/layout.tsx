@@ -41,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* Nền 3D dùng chung (fixed, z-0). Shell nằm trên (z-10) và chỉ dùng mặt kính trong suốt để nền lộ ra. */}
         <WorkspaceNavigationHistory />
         <AmbientBackground />
+        <div className="content-scrim" aria-hidden="true" />
         <AppShell
           pause={<Suspense fallback={null}><StudioPauseHeader /></Suspense>}
           channelSwitch={

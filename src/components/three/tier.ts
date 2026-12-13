@@ -1,5 +1,4 @@
 import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
-import type { RouteScene } from "./route-scene";
 
 /** Mức chất lượng của thiết bị: cinematic (hậu kỳ đầy đủ) > hero > ambient (nền nhẹ) > poster (CSS tĩnh, không WebGL). */
 export type Tier = "cinematic" | "hero" | "ambient" | "poster";
@@ -126,21 +125,6 @@ export function downgradeProfile(p: QualityProfile): QualityProfile {
   const index = LADDER.findIndex((step) => sameProfile(step, p));
   if (index < 0) return POSTER;
   return LADDER[Math.min(index + 1, LADDER.length - 1)];
-}
-
-/** Cảnh chỉ cần dựng lại khi tier đổi; bậc chỉ đổi núm chất lượng thì giữ nguyên cảnh đang chạy. */
-export function needsSceneRebuild(before: QualityProfile, after: QualityProfile): boolean {
-  return before.tier !== after.tier;
-}
-
-export type ResolvedScene = RouteScene | "poster";
-
-/** Ghép cảnh theo route với tier: tier ambient ép mọi cảnh hero về ambient; poster thắng tất cả. */
-export function resolveScene(kind: RouteScene, tier: Tier): ResolvedScene {
-  if (tier === "poster") return "poster";
-  if (kind === "off") return "off";
-  if (tier === "ambient") return "ambient";
-  return kind;
 }
 
 function hasWebGL2(): boolean {
