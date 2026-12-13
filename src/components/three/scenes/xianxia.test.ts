@@ -69,6 +69,10 @@ describe("createXianxiaBackdrop", () => {
     expect(h.worldOptions()).toMatchObject({ renderer: h.renderer, size: SIZE, quality: QUALITY_HIGH });
   });
 
+  it("nền trang dựng world với bố cục đường bay web (tránh cột nội dung)", () => {
+    expect(setup().worldOptions().actorLayout).toBe("web");
+  });
+
   it("frame kẹp bước 0.1 s ở web, world nhận thời gian tuyệt đối", () => {
     const h = setup();
     h.backdrop.frame(0);
