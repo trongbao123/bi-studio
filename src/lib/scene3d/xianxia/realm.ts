@@ -78,3 +78,14 @@ export function requireFilmReadyRealm(realmId: RealmId): RealmId {
   if (!FILM_READY_REALMS.has(realmId)) throw new Error(`Cõi "${realmId}" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
   return realmId;
 }
+
+export type FilmWorldRequest = { realmId: RealmId; choice: RealmChoice };
+
+/**
+ * Yêu cầu dựng thế giới cho phim: cõi theo `scene` (phải quay phim được), `station` chỉ chọn trạm camera trong cõi đó
+ * (mặc định trạm chính của cõi).
+ */
+export function resolveFilmWorldRequest(scene: RealmId, station?: RealmId): FilmWorldRequest {
+  const realmId = requireFilmReadyRealm(scene);
+  return { realmId, choice: { realm: station ?? realmId, still: false } };
+}

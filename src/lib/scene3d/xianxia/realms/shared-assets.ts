@@ -35,14 +35,24 @@ export function retainSharedAssets(): void {
   holders += 1;
 }
 
+function disposeCachedAssets(): void {
+  for (const asset of cache.values()) asset.dispose();
+  cache.clear();
+}
+
 /**
  * Một bên dùng nhả cache; bên cuối cùng nhả thì dispose mọi tài sản đã cache đúng 1 lần rồi xoá cache (lần `sharedAsset` sau dựng mới).
  *
- * @remarks Nhả khi chưa ai giữ (dùng ngoài world) cũng xả ngay.
+ * @throws Error khi chưa ai giữ: lần nhả không cặp sẽ trừ nhầm phần giữ của bên khác.
  */
 export function releaseSharedAssets(): void {
-  holders = Math.max(0, holders - 1);
-  if (holders > 0) return;
-  for (const asset of cache.values()) asset.dispose();
-  cache.clear();
+  if (holders === 0) throw new Error("releaseSharedAssets: chưa ai giữ cache tài sản dùng chung");
+  holders -= 1;
+  if (holders === 0) disposeCachedAssets();
+}
+
+/** Chỉ dùng trong test: xả mọi tài sản đã cache (kể cả dựng ngoài world) và đưa số người giữ về 0. */
+export function resetSharedAssetsForTest(): void {
+  holders = 0;
+  disposeCachedAssets();
 }

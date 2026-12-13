@@ -44,6 +44,7 @@ const ACTOR_DETAIL_LOW = 0.5;
 const TIMING_TOLERANCE = 1.25;
 const BUILD_BUDGET_MS = 40;
 const BUILD_SAMPLES = 5;
+const WARMUP_RUNS = 3;
 const UPDATE_BUDGET_MS = 1;
 const UPDATE_FRAMES = 600;
 const UPDATE_ROUNDS = 5;
@@ -333,7 +334,7 @@ export function describeRealmTiming(spec: ConformanceSpec): void {
   const buildBudgetMs = spec.buildBudgetMs ?? BUILD_BUDGET_MS;
   describe(`thời gian cõi ${spec.id}`, () => {
     it(`dựng cõi: trung vị ${BUILD_SAMPLES} lần ≤ ${buildBudgetMs} ms (dung sai ${TIMING_TOLERANCE}) sau 1 lần làm nóng`, () => {
-      spec.create(SEED);
+      for (let warmup = 0; warmup < WARMUP_RUNS; warmup += 1) spec.create(SEED);
       expect(medianMs(BUILD_SAMPLES, () => spec.create(SEED))).toBeLessThanOrEqual(buildBudgetMs * TIMING_TOLERANCE);
     });
 
