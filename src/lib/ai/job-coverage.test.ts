@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { isAiJobId } from "./jobs";
+import { AI_JOB_IDS, isAiJobId, jobById } from "./jobs";
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
@@ -83,5 +83,62 @@ describe("không còn ký hiệu cũ trong code production", () => {
   it.each(REMOVED_SYMBOLS)("%s", (symbol) => {
     const offenders = sources.filter((file) => readSource(file).includes(symbol));
     expect(offenders).toEqual([]);
+  });
+});
+
+const ALL_SOURCES = [...listProductionSources("src"), ...listProductionSources("pipeline")];
+const sourceText = new Map(ALL_SOURCES.map((file) => [file, readSource(file)]));
+const filesMatching = (pattern: RegExp, except: readonly string[] = []) => ALL_SOURCES.filter((file) => !except.includes(file) && pattern.test(sourceText.get(file)!));
+
+/** Ký hiệu/đường cũ bị cấm tuyệt đối (AC-3..AC-6): không route trả phí, không luna tự chèn, không giọng Gemini, không khoá ai_routing. */
+const FORBIDDEN_PATTERNS: { name: string; pattern: RegExp; allowIn?: string[] }[] = [
+  { name: "window-routes", pattern: /window-routes/ },
+  { name: "HISTORY_GEMINI_VOICE", pattern: /HISTORY_GEMINI_VOICE/ },
+  { name: "speak( / speakTurns( (giọng Gemini TTS)", pattern: /\bspeak\(|\bspeakTurns\(/ },
+  { name: "ROUTING_KEY của ai_routing cũ", pattern: /\bROUTING_KEY\b/ },
+  { name: "route luna do router tự chèn", pattern: /gpt-6-luna/, allowIn: ["src/lib/ai/routing.ts", "src/lib/ai/cli.ts"] },
+];
+
+describe("quét tĩnh: ký hiệu cấm", () => {
+  it.each(FORBIDDEN_PATTERNS)("không còn $name", ({ pattern, allowIn = [] }) => {
+    expect(filesMatching(pattern, allowIn)).toEqual([]);
+  });
+
+  it("router (index.ts) không nhắc luna nên không thể tự chèn", () => {
+    expect(sourceText.get("src/lib/ai/index.ts")).not.toMatch(/luna/);
+  });
+});
+
+describe("quét tĩnh: literal job", () => {
+  const literalJobs = (file: string) => [...sourceText.get(file)!.matchAll(/\b(?:job:\s*|withJob\()"([a-z-]+)"/g)].map((match) => match[1]);
+
+  it("mọi literal job:/withJob( ở nguồn production đều thuộc AI_JOB_IDS", () => {
+    const unknown = ALL_SOURCES.flatMap((file) => literalJobs(file).filter((job) => !isAiJobId(job)).map((job) => `${file}: "${job}"`));
+    expect(unknown).toEqual([]);
+  });
+
+  it("mỗi job văn bản có ít nhất một nơi gọi khai literal (không có việc mồ côi)", () => {
+    const declared = new Set(ALL_SOURCES.flatMap(literalJobs));
+    const orphans = AI_JOB_IDS.filter((job) => jobById(job).kind === "text" && !declared.has(job));
+    expect(orphans).toEqual([]);
+  });
+});
+
+/** Chỉ các file này được gọi `providerFor(` trực tiếp: chẩn đoán kết nối, đọc video bằng file, chỉnh màu cần ảnh — không phải job qua router. */
+const DIRECT_PROVIDER_FILES = ["src/lib/ai/index.ts", "pipeline/ai-check.ts", "src/app/actions.ts", "src/lib/ai/gemini-video.ts", "pipeline/crew/colorist.ts"];
+
+/** CLI entry không gọi AI nên được giữ `process.exit` trần. */
+const PLAIN_EXIT_FILES = ["pipeline/ai-check.ts", "pipeline/youtube-ai-label.ts"];
+
+describe("quét tĩnh: đường gọi AI và thoát tiến trình", () => {
+  it("chỉ file trong danh sách được gọi providerFor( trực tiếp", () => {
+    expect(filesMatching(/\bproviderFor\(/, DIRECT_PROVIDER_FILES)).toEqual([]);
+  });
+
+  it("mọi điểm vào CLI chờ ghi thống kê (exitWhenUsageSettled) thay vì process.exit trần", () => {
+    expect(filesMatching(/\bprocess\.exit\(/, [...PLAIN_EXIT_FILES, "src/lib/ai/job-usage.ts"])).toEqual([]);
+    for (const file of ["pipeline/render.ts", "pipeline/daily.ts", "pipeline/life-short-backfill.ts"]) {
+      expect(sourceText.get(file), file).toContain("exitWhenUsageSettled(");
+    }
   });
 });
