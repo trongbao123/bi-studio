@@ -1,8 +1,8 @@
-import { Group, PerspectiveCamera, Scene, type Camera, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
+import { Group, PerspectiveCamera, Scene, Vector3, type Camera, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { XianxiaActor } from "@/lib/scene3d/xianxia/actor";
 import { cameraDrift, cameraFlight, COMMIT_PROGRESS, LOOK_BLEND, lookBlend, TRANSITION_SEC } from "@/lib/scene3d/xianxia/camera-flight";
-import type { CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
+import { coreOpacity, type CloudBank } from "@/lib/scene3d/xianxia/cloud-bank";
 import { createRandom } from "@/lib/scene3d/random";
 import { flightPoint, type FlightPath, type Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { PostChain, PostChainFactory, PostChainPlan } from "@/lib/scene3d/xianxia/post-fx";
@@ -640,6 +640,7 @@ const OFFSET_B: Vec3 = [5000, -300, 0];
 const OFFSET_C: Vec3 = [-4000, 120, 2500];
 const NEAR_STATION = 30;
 const SEALED = 0.99;
+const MIN_EXPECTED_CORE = 0.05;
 const PUFF_COVER_WEIGHT = 0.5;
 const FLIGHT_FRAMES = Math.round(TRANSITION_SEC / FRAME_STEP);
 const SETTLE_FRAMES = 4;
@@ -1213,7 +1214,7 @@ describe("khối mây giữ tại chỗ không còn trong cảnh lúc cõi cũ d
 });
 
 /** Độ hiện của một khối trong cảnh: cha, mức lớn nhất của puff/lõi đang vẽ, độ đục uniform của puff và vị trí. */
-type BankView = { parent: Object3D | null; level: number; puffUniform: number; position: Vec3 };
+type BankView = { parent: Object3D | null; level: number; puffUniform: number; coreUniform: number; position: Vec3 };
 
 function viewOf(bank: CloudBank): BankView {
   const { object } = bank;
@@ -1223,7 +1224,7 @@ function viewOf(bank: CloudBank): BankView {
   const puffLevel = puffs.visible ? puffUniform : 0;
   const coreLevel = core.visible ? ((core.material as ShaderMaterial).uniforms.uCoreOpacity.value as number) : 0;
   const isShown = object.visible && object.parent !== null;
-  return { parent: object.parent, level: isShown ? Math.max(puffLevel, coreLevel) : 0, puffUniform: isShown ? puffUniform : 0, position: object.position.toArray() };
+  return { parent: object.parent, level: isShown ? Math.max(puffLevel, coreLevel) : 0, puffUniform: isShown ? puffUniform : 0, coreUniform: isShown ? coreLevel : 0, position: object.position.toArray() };
 }
 
 describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm của Tiên cảnh", () => {
@@ -1265,6 +1266,12 @@ describe("mây mờ dần về 0 ở cuối chuyến với mọi cặp trạm c�
   });
 });
 
+/** Tỉ lệ độ đục lõi đã đặt trên độ đục lõi theo khoảng cách camera–tâm khối: 1 khi lõi chỉ theo camera, < 1 khi khối đang mờ đi vì lý do khác; null khi camera ngoài lõi (không xác định). */
+function coreShare(view: BankView, camera: PerspectiveCamera): number | null {
+  const expected = coreOpacity(camera.position.distanceTo(new Vector3(...view.position)));
+  return view.parent && expected >= MIN_EXPECTED_CORE ? view.coreUniform / expected : null;
+}
+
 describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời khi còn thấy", () => {
   const SEQUENCES = 200;
   const RATES = [60, 25] as const;
@@ -1277,6 +1284,8 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
   const INVISIBLE = 0.05;
   /** Độ đục puff của một khối tụt tối đa mỗi khung (đo: nghỉ hưu 0,13 ở 25 Hz, 0,06 ở 60 Hz; ngưỡng ≈ 1,5× số đo; mức tăng đã có test đầu chuyến). */
   const MAX_LEVEL_DROP = 0.2;
+  /** Tỉ lệ lõi/lõi-theo-camera đổi tối đa mỗi khung (nghỉ hưu 0,13 ở 25 Hz, 0,06 ở 60 Hz; ngưỡng như độ tụt puff). Bản thân độ đục lõi nhảy 0 ↔ 1 trong một khung khi camera lao qua bán kính lõi nên không đo trực tiếp được. */
+  const MAX_CORE_SHARE_STEP = 0.2;
   const REALM_OF_STATION = (id: RealmId): RealmId => (STATION_KEYS.indexOf(id) < STATION_KEYS.length / 2 ? STATION_KEYS[0] : STATION_KEYS.at(-1)!);
 
   async function runSequence(seed: number, rate: number): Promise<void> {
@@ -1297,6 +1306,7 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
     const endSec = callTimes.at(-1)! + TRANSITION_SEC + SETTLE_SEC;
     let previousViews = banks.map(viewOf);
     let previousScene: Scene | null = null;
+    let previousCamera = new PerspectiveCamera();
     let previousCore = 0;
     for (let frame = 0; START + frame * step <= endSec; frame += 1) {
       const t = START + frame * step;
@@ -1312,7 +1322,6 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
         `${where}: vẽ cảnh rỗng`,
       ).toBe(true);
       const views = banks.map(viewOf);
-      if (process.env.DBG && seed === 164 && rate === 25 && frame >= 26 && frame <= 34) console.log(`DBG f${frame} u=${((t - START)).toFixed(2)} calls=${callTimes.map((c) => (c - START).toFixed(2))} ` + views.map((v, i) => `${i}:${v.parent ? 'in' : 'out'}/${v.puffUniform.toFixed(2)}/${v.position.map((x) => Math.round(x)).join(',')}`).join(' '));
       views.forEach((view, index) => {
         const before = previousViews[index];
         if (!before.parent || before.level <= INVISIBLE || drawn.scene !== before.parent) return;
@@ -1322,7 +1331,10 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
       const core = Math.max(0, coreOpacityIn(drawn.scene) || 0);
       views.forEach((view, index) => {
         if (!previousViews[index].parent || previousViews[index].parent !== drawn.scene || view.parent !== drawn.scene) return;
-            expect(previousViews[index].puffUniform - view.puffUniform, `${where}: độ đục puff khối ${index} tụt ${previousViews[index].puffUniform.toFixed(2)} → ${view.puffUniform.toFixed(2)}`).toBeLessThanOrEqual(MAX_LEVEL_DROP);
+        expect(previousViews[index].puffUniform - view.puffUniform, `${where}: độ đục puff khối ${index} tụt ${previousViews[index].puffUniform.toFixed(2)} → ${view.puffUniform.toFixed(2)}`).toBeLessThanOrEqual(MAX_LEVEL_DROP);
+        const share = coreShare(view, drawn.camera);
+        const previousShare = coreShare(previousViews[index], previousCamera);
+        if (share !== null && previousShare !== null) expect(Math.abs(share - previousShare), `${where}: lõi khối ${index} đổi tỉ lệ ${previousShare.toFixed(2)} → ${share.toFixed(2)} so với vị trí camera`).toBeLessThanOrEqual(MAX_CORE_SHARE_STEP);
       });
       if (previousScene && previousScene !== drawn.scene) {
         expect(core, `${where}: lõi ở khung commit`).toBeGreaterThanOrEqual(SEALED);
@@ -1330,6 +1342,7 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
       }
       previousViews = views;
       previousScene = drawn.scene;
+      previousCamera = drawn.camera.clone();
       previousCore = core;
     }
     banks.forEach((bank, index) => {
@@ -1341,4 +1354,35 @@ describe("gọi dồn ngẫu nhiên: không khối mây nào bị gỡ hay dời
   for (const rate of RATES) {
     it.each(Array.from({ length: SEQUENCES }, (_, seed) => seed))(`chuỗi ngẫu nhiên %i ở ${rate} Hz`, (seed) => runSequence(seed, rate));
   }
+});
+
+describe("pool khối mây cạn do gọi dồn liên tiếp: chuyến khác cõi vẫn được che kín ở commit", () => {
+  const LOCAL_STATIONS: readonly RealmId[] = ["tien-canh", "day-bien", "thu-cac", "tien-canh", "day-bien", "thu-cac", "tien-canh"];
+  const CALL_GAP_SEC = 0.12;
+
+  it.each([60, 25])("%i Hz: 7 lời gọi cách %f s rồi một chuyến khác cõi", async (rate) => {
+    const step = 1 / rate;
+    const rig = buildRig({ resolveRealm: (id) => (id === "dung-nham" ? id : "tien-canh"), factory: { offsets: [NO_OFFSET, OFFSET_B] } });
+    await rig.world.setRealm(choice("tien-canh"));
+    rig.world.renderAt(START - 1);
+    const calls = [...LOCAL_STATIONS, "dung-nham" as RealmId];
+    let previousScene: Scene | null = null;
+    let previousCore = 0;
+    let commits = 0;
+    for (let frame = 0; START + frame * step <= START + calls.length * CALL_GAP_SEC + TRANSITION_SEC + 1; frame += 1) {
+      const t = START + frame * step;
+      while (calls.length && START + (LOCAL_STATIONS.length + 1 - calls.length) * CALL_GAP_SEC <= t) await rig.world.setRealm(choice(calls.shift()!));
+      rig.world.renderAt(t);
+      const drawn = rig.drawn.at(-1)!;
+      const core = Math.max(0, coreOpacityIn(drawn.scene) || 0);
+      if (previousScene && previousScene !== drawn.scene) {
+        commits += 1;
+        expect(core, `khung ${frame}: lõi ở khung commit`).toBeGreaterThanOrEqual(SEALED);
+        expect(previousCore, `khung ${frame}: lõi ở khung trước commit`).toBeGreaterThanOrEqual(SEALED);
+      }
+      previousScene = drawn.scene;
+      previousCore = core;
+    }
+    expect(commits).toBe(1);
+  });
 });
