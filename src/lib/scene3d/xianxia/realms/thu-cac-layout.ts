@@ -18,16 +18,16 @@ function unit([x, y, z]: Vec3): Vec3 {
 /** Hướng (đơn vị) tới trăng: bên trái, cao, ngả về phía trước trạm. */
 export const THU_CAC_MOON_DIRECTION: Vec3 = unit([-0.38, 0.3, -0.87]);
 
-/** Trời đêm chàm–tím: đỉnh gần đen, chân trời tím hồng nhạt (không gian tuyến tính). */
+/** Trời đêm chàm–xanh lam sâu: đỉnh gần đen, chân trời xanh ngọc đậm hơn Tiên cảnh (không gian tuyến tính). */
 export const THU_CAC_SKY_PALETTE: SkyPalette = {
-  zenith: [0.008, 0.006, 0.04],
-  mid: [0.024, 0.02, 0.11],
-  low: [0.07, 0.045, 0.19],
-  horizon: [0.15, 0.09, 0.28],
+  zenith: [0.002, 0.006, 0.04],
+  mid: [0.004, 0.025, 0.13],
+  low: [0.01, 0.07, 0.22],
+  horizon: [0.03, 0.16, 0.3],
 };
 
 /** Sương mù tím chàm; khớp `FogExp2` của three. */
-export const THU_CAC_FOG = { color: "#2a2c63", density: 0.0024 } as const;
+export const THU_CAC_FOG = { color: "#17325f", density: 0.0024 } as const;
 
 /** Chân điện thư các trên đảo chính (tâm mặt đảo, nhấc lên cao đỉnh đảo). */
 export const THU_CAC_PAVILION_AT: Vec3 = [46, 4.6, -92];
@@ -40,8 +40,8 @@ export const THU_CAC_CLOUD_SEA = {
   size: 3000,
   layers: 3,
   layerGap: 6,
-  top: [0.2, 0.19, 0.4],
-  bottom: [0.025, 0.03, 0.1],
+  top: [0.16, 0.24, 0.38],
+  bottom: [0.02, 0.04, 0.1],
 } as const;
 
 /**
@@ -99,10 +99,10 @@ export const THU_CAC_WEB_PORTRAIT_ACTOR_PATHS: ActorPathPair = {
   phoenix: { center: [30, 56, -116], radius: [6, 1.5, 3], speed: THU_CAC_PHOENIX_PATH.speed, seed: THU_CAC_PHOENIX_PATH.seed },
 };
 
-/** Diện mạo Thư các: mây chuyển cảnh xám tím sáng (độ lệch màu tới Tiên cảnh ≤ 0,45 để đổi look trơn ở 60 Hz), đèn chính là trăng, chỉnh màu mặc định của Tiên cảnh (đêm chàm tím), cả rồng và phượng. */
+/** Diện mạo Thư các: mây chuyển cảnh xám xanh sáng (độ lệch màu tới Tiên cảnh ≤ 0,45 để đổi look trơn ở 60 Hz), đèn chính là trăng, chỉnh màu mặc định của Tiên cảnh (đêm chàm tím), cả rồng và phượng. */
 export const THU_CAC_LOOK: RealmLook = freezeLook({
-  veil: [0.46, 0.5, 0.62],
-  veilRim: [0.95, 0.92, 0.8],
+  veil: [0.34, 0.46, 0.58],
+  veilRim: [0.7, 0.85, 0.9],
   keyLight: [...THU_CAC_MOON_DIRECTION],
   exposure: 1,
   grade: { shadowTint: GRADE.shadowTint, highlightTint: GRADE.highlightTint, contrast: GRADE.contrast, saturation: GRADE.saturation, vignette: GRADE.vignette },

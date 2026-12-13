@@ -35,8 +35,8 @@ import { createFloatingIslands } from "@/lib/scene3d/xianxia/realms/tien-canh-vi
 
 const BACKGROUND_DIM = 0.3;
 const MOON_LIGHT = { color: "#9db4ff", intensity: 1.1, distance: 160 };
-const HEMISPHERE = { sky: "#5a5fb8", ground: "#1a1c44", intensity: 0.36 };
-const AMBIENT = { color: "#3a3c82", intensity: 0.24 };
+const HEMISPHERE = { sky: "#3a6fb0", ground: "#0f2a44", intensity: 0.36 };
+const AMBIENT = { color: "#1f4a7a", intensity: 0.24 };
 const PAVILION_SCALE = 1.15;
 const WARM_LIGHTS = [{ height: 6, intensity: 90 }, { height: 14, intensity: 70 }] as const;
 const WARM_LIGHT = { color: "#ff9440", distance: 80, forward: 18 };

@@ -15,8 +15,8 @@ const BRIGHTNESS = { lowest: 0.7, highest: 1 } as const;
 const FADE_REACH = { near: 220, far: 1300 } as const;
 const SEED_STRIDE = 13.7;
 const SEED_SCALE = 0.37;
-const RIM_COLOR: Rgb = [0.3, 0.26, 0.5];
-const HAZE_COLOR: Rgb = [0.08, 0.06, 0.2];
+const RIM_COLOR: Rgb = [0.3, 0.42, 0.58];
+const HAZE_COLOR: Rgb = [0.03, 0.08, 0.2];
 
 /** Số lớp biển mây còn hiện: `max(1, round(layers × particleDensity))`. */
 export function cloudLayersVisible(layers: number, particleDensity: number): number {
