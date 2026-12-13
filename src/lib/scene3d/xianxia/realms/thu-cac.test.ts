@@ -136,4 +136,12 @@ describe("biển mây và hạ tầng của cõi", () => {
       expect(layer.matrixWorld).toBeInstanceOf(Matrix4);
     }
   });
+
+  it("khí quyển có cuộn giấy và ánh chữ; update(t) đặt uTime của ánh chữ", () => {
+    const realm = createThuCacRealm({ seed: SEED });
+    realm.update(3.25);
+    for (const name of ["scrolls", "glyphs"]) expect((realm.scene.getObjectByName(name) as InstancedMesh).isInstancedMesh).toBe(true);
+    const glyphs = realm.scene.getObjectByName("glyphs") as InstancedMesh;
+    expect((glyphs.material as unknown as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value).toBe(3.25);
+  });
 });
