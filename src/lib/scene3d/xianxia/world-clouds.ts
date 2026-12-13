@@ -14,6 +14,7 @@ export type CloudSpot = { center: Vec3; axis: Vec3 };
 export type CloudPlacement = CloudSpot & { scene: Scene; style: CloudBankStyle };
 
 const APEX_PROGRESS = 0.5;
+const SLOTS: readonly CloudSlot[] = ["exit", "entry"];
 const MIN_AXIS_LENGTH = 1e-9;
 const FALLBACK_AXIS: Vec3 = [0, 0, -1];
 
@@ -54,8 +55,12 @@ export type TransitionClouds = {
   show(slot: CloudSlot, placement: CloudPlacement): void;
   hide(slot: CloudSlot): void;
   hideAll(): void;
-  /** Đặt độ đục lõi theo vị trí camera và nhịp trôi theo `tSec` cho khối đang hiện, tô lại màu theo `style` nếu có. */
-  follow(slot: CloudSlot, frame: { cameraPosition: Vec3; tSec: number; style?: CloudBankStyle }): void;
+  /** Đặt độ đục lõi theo vị trí camera và nhịp trôi theo `tSec` cho mọi khối đang hiện, tô lại màu theo `style` nếu có. */
+  follow(cameraPosition: Vec3, tSec: number, style?: CloudBankStyle): void;
+  /** Độ đục lõi hiện tại của khối ở vai `slot`: > 0 nghĩa là camera đang trong lõi khối đó. */
+  coreLevel(slot: CloudSlot): number;
+  /** Đổi vai hai khối: khối đang bao camera ở vai `exit` chuyển sang `entry` và nằm yên tại chỗ, nhường vai `exit` cho chuyến mới. */
+  swapSlots(): void;
   setDensity(particleDensity: number): void;
   dispose(): void;
 };
@@ -65,14 +70,16 @@ export type TransitionCloudsOptions = { seed: number; particleDensity: number };
 /** Dựng hai khối mây (seed khác nhau); mật độ puff theo `particleDensity` ban đầu. */
 export function createTransitionClouds(opts: TransitionCloudsOptions): TransitionClouds {
   const banks: Record<CloudSlot, CloudBank> = { exit: createCloudBank({ seed: opts.seed }), entry: createCloudBank({ seed: opts.seed + 1 }) };
-  const all = [banks.exit, banks.entry];
-  all.forEach((bank) => bank.setDensity(opts.particleDensity));
+  const shown: Record<CloudSlot, boolean> = { exit: false, entry: false };
+  const allBanks = [banks.exit, banks.entry];
+  allBanks.forEach((bank) => bank.setDensity(opts.particleDensity));
   const hide = (slot: CloudSlot): void => {
+    shown[slot] = false;
     banks[slot].setVisible(false);
     banks[slot].object.removeFromParent();
   };
   return {
-    objects: () => all.map((bank) => bank.object),
+    objects: () => allBanks.map((bank) => bank.object),
     show(slot, placement) {
       const bank = banks[slot];
       bank.object.removeFromParent();
@@ -80,19 +87,27 @@ export function createTransitionClouds(opts: TransitionCloudsOptions): Transitio
       bank.place(placement.center, placement.axis);
       bank.setStyle(placement.style);
       bank.setVisible(true);
+      shown[slot] = true;
     },
     hide,
     hideAll() {
       hide("exit");
       hide("entry");
     },
-    follow(slot, frame) {
-      const bank = banks[slot];
-      if (frame.style) bank.setStyle(frame.style);
-      bank.setCamera(frame.cameraPosition);
-      bank.setTime(frame.tSec);
+    follow(cameraPosition, tSec, style) {
+      for (const slot of SLOTS) {
+        if (!shown[slot]) continue;
+        if (style) banks[slot].setStyle(style);
+        banks[slot].setCamera(cameraPosition);
+        banks[slot].setTime(tSec);
+      }
     },
-    setDensity: (particleDensity) => all.forEach((bank) => bank.setDensity(particleDensity)),
-    dispose: () => all.forEach((bank) => bank.dispose()),
+    coreLevel: (slot) => (shown[slot] ? banks[slot].coreLevel() : 0),
+    swapSlots() {
+      [banks.exit, banks.entry] = [banks.entry, banks.exit];
+      [shown.exit, shown.entry] = [shown.entry, shown.exit];
+    },
+    setDensity: (particleDensity) => allBanks.forEach((bank) => bank.setDensity(particleDensity)),
+    dispose: () => allBanks.forEach((bank) => bank.dispose()),
   };
 }

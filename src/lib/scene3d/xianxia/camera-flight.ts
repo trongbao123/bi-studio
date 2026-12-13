@@ -58,16 +58,26 @@ export const LOOK_BLEND = { start: 0.42, end: 0.58 } as const;
 
 const FALLBACK_FORWARD: Vec3 = [0, 0, -1];
 const MIN_FORWARD_LENGTH = 1e-9;
+const forwardScratch: Vec3 = [0, 0, 0];
 const exitScratch = createStation();
 const entryScratch = createStation();
 
-/** Hướng nhìn đơn vị của trạm; điểm nhìn trùng vị trí thì nhìn về -z. */
-function forwardOf(station: CameraStation): Vec3 {
+/** Ghi hướng nhìn đơn vị của trạm vào `out` (điểm nhìn trùng vị trí thì nhìn về -z); không cấp phát. */
+function writeForward(station: CameraStation, out: Vec3): Vec3 {
   const x = station.target[0] - station.position[0];
   const y = station.target[1] - station.position[1];
   const z = station.target[2] - station.position[2];
   const length = Math.hypot(x, y, z);
-  return length < MIN_FORWARD_LENGTH ? FALLBACK_FORWARD : [x / length, y / length, z / length];
+  if (length < MIN_FORWARD_LENGTH) {
+    out[0] = FALLBACK_FORWARD[0];
+    out[1] = FALLBACK_FORWARD[1];
+    out[2] = FALLBACK_FORWARD[2];
+    return out;
+  }
+  out[0] = x / length;
+  out[1] = y / length;
+  out[2] = z / length;
+  return out;
 }
 
 /**
@@ -76,7 +86,7 @@ function forwardOf(station: CameraStation): Vec3 {
  * @param out nơi ghi kết quả; bỏ trống thì tạo mới.
  */
 export function exitStation(from: CameraStation, out: CameraStation = createStation()): CameraStation {
-  const forward = forwardOf(from);
+  const forward = writeForward(from, forwardScratch);
   for (let axis = 0; axis < 3; axis += 1) {
     out.position[axis] = from.position[axis] + forward[axis] * CROSS_REALM_REACH;
     out.target[axis] = from.target[axis];
@@ -92,7 +102,7 @@ export function exitStation(from: CameraStation, out: CameraStation = createStat
  * @param out nơi ghi kết quả; bỏ trống thì tạo mới.
  */
 export function entryStation(to: CameraStation, out: CameraStation = createStation()): CameraStation {
-  const forward = forwardOf(to);
+  const forward = writeForward(to, forwardScratch);
   for (let axis = 0; axis < 3; axis += 1) {
     out.position[axis] = to.position[axis] - forward[axis] * CROSS_REALM_REACH;
     out.target[axis] = to.target[axis];

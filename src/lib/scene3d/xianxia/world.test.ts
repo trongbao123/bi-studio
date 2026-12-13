@@ -638,6 +638,7 @@ const OFFSET_B: Vec3 = [5000, -300, 0];
 const OFFSET_C: Vec3 = [-4000, 120, 2500];
 const NEAR_STATION = 30;
 const SEALED = 0.99;
+const PUFF_COVER_WEIGHT = 0.5;
 const FLIGHT_FRAMES = Math.round(TRANSITION_SEC / FRAME_STEP);
 const SETTLE_FRAMES = 4;
 const MAX_LOOK_STEP_RATIO = 0.14;
@@ -663,6 +664,23 @@ function uniformOf(scene: Scene, meshName: string, uniform: string): unknown {
   return mesh ? (mesh.material as ShaderMaterial).uniforms[uniform].value : undefined;
 }
 
+/**
+ * Mức che phủ của các khối mây trong cảnh: lõi đục tính đủ, puff đang được vẽ tính nửa độ hiện dần của khối (mây còn thấy được dù camera đã ra khỏi lõi).
+ * Lớn nhất trong các khối; không có khối hiện thì 0.
+ */
+const coverLevelIn = (scene: Scene): number => {
+  let strongest = 0;
+  scene.traverse((child) => {
+    if (child.name !== "cloud-bank" || !child.visible) return;
+    const core = child.getObjectByName("cloud-core") as Mesh;
+    const puffs = child.getObjectByName("cloud-puffs") as Mesh;
+    const coreLevel = core.visible ? ((core.material as ShaderMaterial).uniforms.uCoreOpacity.value as number) : 0;
+    const puffLevel = puffs.visible ? PUFF_COVER_WEIGHT * ((puffs.material as ShaderMaterial).uniforms.uBankOpacity.value as number) : 0;
+    strongest = Math.max(strongest, coreLevel, puffLevel);
+  });
+  return strongest;
+};
+
 const coreOpacityIn = (scene: Scene): number => {
   let strongest = Number.NaN;
   scene.traverse((child) => {
@@ -675,7 +693,7 @@ const coreOpacityIn = (scene: Scene): number => {
 const veilIn = (scene: Scene): number[] => (uniformOf(scene, "cloud-puffs", "uVeil") as { toArray(): number[] } | undefined)?.toArray() ?? [];
 const bankIn = (scene: Scene): Object3D | undefined => scene.getObjectByName("cloud-bank");
 
-type Frame = { index: number; t: number; u: number; scene: Scene; camera: number[]; exposure: number; core: number };
+type Frame = { index: number; t: number; u: number; scene: Scene; camera: number[]; exposure: number; core: number; cover: number };
 
 /** Vẽ `count` khung 60 Hz bắt đầu từ khung số `first` (mốc t = START + index/60); `u` tính từ `origin` (mặc định START). */
 function playFrames(rig: Rig, span: { first: number; count: number; origin?: number; step?: number }): Frame[] {
@@ -684,7 +702,7 @@ function playFrames(rig: Rig, span: { first: number; count: number; origin?: num
     const t = START + index * (span.step ?? FRAME_STEP);
     rig.world.renderAt(t);
     const drawn = rig.drawn.at(-1)!;
-    frames.push({ index, t, u: (t - (span.origin ?? START)) / TRANSITION_SEC, scene: drawn.scene, camera: drawn.camera.position.toArray(), exposure: rig.spy.toneMappingExposure, core: coreOpacityIn(drawn.scene) });
+    frames.push({ index, t, u: (t - (span.origin ?? START)) / TRANSITION_SEC, scene: drawn.scene, camera: drawn.camera.position.toArray(), exposure: rig.spy.toneMappingExposure, core: coreOpacityIn(drawn.scene), cover: coverLevelIn(drawn.scene) });
   }
   return frames;
 }
@@ -1050,12 +1068,13 @@ describe("gọi dồn khi đang chuyển cảnh khác cõi", () => {
 });
 
 describe("gọi dồn khi camera đang trong lõi mây giữ độ phủ liên tục", () => {
-  const MAX_CORE_DROP_PER_FRAME = 0.4;
+  /** Camera tự bay ra khỏi lõi làm lõi giảm nhanh nhưng puff của khối còn đó (mức che phủ giảm ≤ ~0,5 mỗi khung 60 Hz); cắt đột ngột (bug) giảm 1. */
+  const MAX_CORE_DROP_PER_FRAME = 0.6;
   const FRAMES_AFTER_CALL = 24;
   const AT_APEX_FRAMES = 36;
 
-  /** Độ đục lõi lớn nhất trong cảnh vẽ, mỗi khung; khung không có lõi hiện coi là 0. */
-  const coreTrace = (frames: Frame[]): number[] => frames.map((frame) => (Number.isNaN(frame.core) ? 0 : frame.core));
+  /** Mức che phủ (lõi + puff) mỗi khung. */
+  const coreTrace = (frames: Frame[]): number[] => frames.map((frame) => frame.cover);
 
   const expectNoSuddenDrop = (trace: number[]): void => {
     trace.slice(1).forEach((value, index) => expect(value, `khung ${index + 1}`).toBeGreaterThanOrEqual(trace[index] - MAX_CORE_DROP_PER_FRAME));

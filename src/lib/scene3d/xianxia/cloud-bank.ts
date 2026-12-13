@@ -20,17 +20,26 @@ export const CLOUD_COLOR_CEILING = 0.85;
 /** Độ đục tối đa của một puff ở giữa thân. */
 export const PUFF_PEAK_ALPHA = 0.8;
 /** Puff mờ dần khi cách camera trong khoảng `near..far`; dưới `near` quad thu về 0 (không raster). */
-export const PUFF_FADE_DISTANCE = { near: 1, far: 4 } as const;
+export const PUFF_FADE_DISTANCE = { near: 2, far: 6 } as const;
 
 /** Khối mây hiện dần khi camera lại gần: ẩn hẳn từ khoảng cách `hidden`, hiện hẳn trong `visible`. */
 export const BANK_APPROACH_DISTANCE = { visible: 8.5, hidden: 13.8 } as const;
 
-const PUFF_SIZE = { min: 3.5, max: 7 } as const;
+/** Cạnh quad của puff trên màn không quá bấy nhiêu lần khoảng cách tới camera, để puff sát camera không phủ cả màn nhiều lớp. */
+export const PUFF_MAX_VIEW_RATIO = 0.4;
+
+/** Hình dạng độ đục của puff (bản CPU song sinh của fragment shader): `smoothstep(rampFrom, rampTo, body·bodyWeight + density·densityWeight − bias)` nhân mép mềm `smoothstep(0, edgeSoftness, 1 − r²)`. */
+export const PUFF_SHAPE = { rampFrom: 0.22, rampTo: 0.52, bodyWeight: 0.5, densityWeight: 0.8, bias: 0.2, edgeSoftness: 0.5 } as const;
+
+const PUFF_SIZE = { min: 3, max: 6 } as const;
 /** Một nửa số puff xếp thành hành lang quanh trục bay để camera xuyên qua nhiều cụm riêng biệt trước và sau lõi. */
-const CORRIDOR_SHARE = 0.5;
+const CORRIDOR_SHARE = 0.35;
 const CORRIDOR_RADIUS = { across: 4.5, rise: 2.5 } as const;
 const PUFF_DRIFT = 0.6;
 const OFFSET_STRIDE = 3;
+/** Puff chỉ được vẽ khi khối đã hiện dần quá mức này: dưới đó puff gần như trong suốt mà vẫn tốn fill-rate. */
+export const PUFF_MIN_APPROACH_OPACITY = 0.2;
+const SEALED_OPACITY = 0.99;
 const BANK_HEIGHT_RATIO = 0.45;
 const CENTER_RADIUS_EXPONENT = 0.6;
 const HOLE_RATIO = 0.5;
@@ -51,6 +60,18 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 function smoothstep(edge0: number, edge1: number, value: number): number {
   const ratio = clamp01((value - edge0) / (edge1 - edge0));
   return ratio * ratio * (3 - 2 * ratio);
+}
+
+/** Độ đục (trước khi nhân `PUFF_PEAK_ALPHA`, độ mờ theo khoảng cách) của puff tại điểm cách tâm `radius2` (bình phương, 0..1 theo bán kính) với mật độ noise `density`. */
+export function puffShapeAlpha(radius2: number, density: number): number {
+  const body = Math.sqrt(Math.max(0, 1 - radius2));
+  const shape = smoothstep(PUFF_SHAPE.rampFrom, PUFF_SHAPE.rampTo, body * PUFF_SHAPE.bodyWeight + density * PUFF_SHAPE.densityWeight - PUFF_SHAPE.bias);
+  return shape * smoothstep(0, PUFF_SHAPE.edgeSoftness, 1 - radius2);
+}
+
+/** Cạnh quad thật của puff cách camera `distance`: không quá `PUFF_MAX_VIEW_RATIO × distance`; khớp vertex shader. */
+export function puffScreenSize(size: number, distance: number): number {
+  return Math.min(size, PUFF_MAX_VIEW_RATIO * distance);
 }
 
 /** Độ đục puff theo khoảng cách tới camera: 0 khi sát camera, 1 từ `PUFF_FADE_DISTANCE.far`; khớp vertex shader. */
@@ -120,6 +141,8 @@ export type CloudBank = {
   place(center: Vec3, axis: Vec3): void;
   setStyle(style: CloudBankStyle): void;
   setCamera(position: Vec3): void;
+  /** Độ đục lõi đã đặt ở lần `setCamera` gần nhất (0 khi camera ngoài lõi hoặc khối ẩn). */
+  coreLevel(): number;
   setTime(tSec: number): void;
   setDensity(particleDensity: number): void;
   setVisible(visible: boolean): void;
@@ -137,7 +160,7 @@ function createPuffMesh(table: CloudBankTable, shared: SharedUniforms): Instance
     vertexShader: CLOUD_PUFF_VERTEX,
     fragmentShader: CLOUD_PUFF_FRAGMENT,
     uniforms: { ...UniformsUtils.merge([UniformsLib.fog]), ...shared },
-    defines: { PUFF_FADE_NEAR: PUFF_FADE_DISTANCE.near.toFixed(3), PUFF_FADE_FAR: PUFF_FADE_DISTANCE.far.toFixed(3), PUFF_DRIFT: PUFF_DRIFT.toFixed(3), PUFF_PEAK_ALPHA: PUFF_PEAK_ALPHA.toFixed(3), CLOUD_COLOR_CEILING: CLOUD_COLOR_CEILING.toFixed(3) },
+    defines: { PUFF_FADE_NEAR: PUFF_FADE_DISTANCE.near.toFixed(3), PUFF_FADE_FAR: PUFF_FADE_DISTANCE.far.toFixed(3), PUFF_DRIFT: PUFF_DRIFT.toFixed(3), PUFF_MAX_VIEW_RATIO: PUFF_MAX_VIEW_RATIO.toFixed(3), PUFF_RAMP_FROM: PUFF_SHAPE.rampFrom.toFixed(3), PUFF_RAMP_TO: PUFF_SHAPE.rampTo.toFixed(3), PUFF_BODY_WEIGHT: PUFF_SHAPE.bodyWeight.toFixed(3), PUFF_DENSITY_WEIGHT: PUFF_SHAPE.densityWeight.toFixed(3), PUFF_BIAS: PUFF_SHAPE.bias.toFixed(3), PUFF_EDGE_SOFTNESS: PUFF_SHAPE.edgeSoftness.toFixed(3), PUFF_PEAK_ALPHA: PUFF_PEAK_ALPHA.toFixed(3), CLOUD_COLOR_CEILING: CLOUD_COLOR_CEILING.toFixed(3) },
     transparent: true,
     depthTest: true,
     depthWrite: false,
@@ -194,8 +217,10 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
   let isShown = false;
   let isDisposed = false;
 
-  const refreshCoreVisibility = (): void => {
+  /** Lõi hiện khi camera trong bán kính lõi; puff chỉ vẽ khi khối đã hiện dần (không còn xa) và lõi chưa che kín (lõi vẽ sau nên puff phía sau là vô ích). */
+  const refreshVisibility = (): void => {
     core.visible = isShown && coreOpacityUniform.value > 0;
+    puffs.visible = isShown && shared.uBankOpacity.value >= PUFF_MIN_APPROACH_OPACITY && coreOpacityUniform.value < SEALED_OPACITY;
   };
 
   return {
@@ -215,8 +240,9 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
       const distance = center.distanceTo(cameraPosition.fromArray(position));
       shared.uBankOpacity.value = bankApproachOpacity(distance);
       coreOpacityUniform.value = coreOpacity(distance);
-      refreshCoreVisibility();
+      refreshVisibility();
     },
+    coreLevel: () => (isShown ? coreOpacityUniform.value : 0),
     setTime(tSec) {
       shared.uTime.value = tSec;
     },
@@ -226,7 +252,7 @@ export function createCloudBank(opts: { seed: number }): CloudBank {
     setVisible(visible) {
       isShown = visible;
       object.visible = visible;
-      refreshCoreVisibility();
+      refreshVisibility();
     },
     dispose() {
       if (isDisposed) return;

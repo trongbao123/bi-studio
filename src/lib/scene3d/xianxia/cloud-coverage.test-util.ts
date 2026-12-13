@@ -1,29 +1,24 @@
 import { Quaternion, Vector3 } from "three";
-import { bankApproachOpacity, puffFade, PUFF_PEAK_ALPHA, type CloudBankTable } from "@/lib/scene3d/xianxia/cloud-bank";
+import { bankApproachOpacity, coreOpacity, PUFF_MIN_APPROACH_OPACITY, puffFade, puffScreenSize, puffShapeAlpha, PUFF_PEAK_ALPHA, type CloudBankTable } from "@/lib/scene3d/xianxia/cloud-bank";
 import type { CameraStation } from "@/lib/scene3d/xianxia/realms/realm-contract";
 import type { CloudSpot } from "@/lib/scene3d/xianxia/world-clouds";
 
 const BANK_FORWARD = new Vector3(0, 0, 1);
 const WORLD_UP = new Vector3(0, 1, 0);
-/** Mật độ noise trung bình thay cho texture khi tính độ đục (cùng công thức `body * (0,5 + 0,9 * mật độ)` của shader). */
-const MEAN_DENSITY = 0.5;
-const ALPHA_RAMP = { from: 0.28, to: 0.62 } as const;
-const BODY_DENSITY = { floor: 0.3, gain: 1.3 } as const;
+/** Mật độ noise trung bình của texture puff (`0,6·r + 0,4·r` với r ≈ 0,527) thay cho việc lấy mẫu texture. */
+const MEAN_DENSITY = 0.527;
 const OPAQUE_ALPHA = 0.9;
 const OFFSET_STRIDE = 3;
 const HALF = 0.5;
 const DEGREES_TO_HALF_RADIANS = Math.PI / 360;
-
-const smoothstep = (edge0: number, edge1: number, value: number): number => {
-  const ratio = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
-  return ratio * ratio * (3 - 2 * ratio);
-};
+const WIDESCREEN_ASPECT = 16 / 9;
 
 /** Lưới tia trên màn hình. */
 export type CoverageGrid = { cols: number; rows: number };
 
-type ViewPuff = { across: number; rise: number; depth: number; radius: number; fade: number };
+type ViewPuff = { across: number; rise: number; depth: number; size: number; fade: number };
 
+/** Puff trong hệ camera: cạnh quad đã giới hạn theo `puffScreenSize`, độ mờ gồm cả hiện dần của khối; puff ở sau camera bị bỏ. */
 function toViewPuffs(table: CloudBankTable, bank: CloudSpot, camera: CameraStation): ViewPuff[] {
   const eye = new Vector3(...camera.position);
   const forward = new Vector3(...camera.target).sub(eye).normalize();
@@ -38,19 +33,14 @@ function toViewPuffs(table: CloudBankTable, bank: CloudSpot, camera: CameraStati
     const offset = world.sub(eye);
     const depth = offset.dot(forward);
     if (depth <= 0) continue;
-    puffs.push({ across: offset.dot(right), rise: offset.dot(up), depth, radius: table.sizes[index] * HALF, fade: puffFade(offset.length()) * approach });
+    puffs.push({ across: offset.dot(right), rise: offset.dot(up), depth, size: puffScreenSize(table.sizes[index], offset.length()), fade: puffFade(offset.length()) * approach });
   }
   return puffs;
 }
 
-function puffAlphaAt(ratio: number, fade: number): number {
-  const body = Math.sqrt(1 - ratio * ratio);
-  return smoothstep(ALPHA_RAMP.from, ALPHA_RAMP.to, body * (BODY_DENSITY.floor + BODY_DENSITY.gain * MEAN_DENSITY)) * PUFF_PEAK_ALPHA * fade;
-}
-
 /**
  * Tỉ lệ tia (lưới `cols × rows`, qua tâm từng ô trên màn hình 16:9) mà độ đục tích luỹ của các puff ≥ 0,9.
- * Mỗi puff là đĩa hướng về camera bán kính `size/2` ở độ sâu tâm puff; độ đục theo công thức của shader với mật độ noise trung bình.
+ * Mỗi puff là đĩa hướng về camera ở độ sâu tâm puff, độ đục theo `puffShapeAlpha` (cùng công thức với fragment shader) với mật độ noise trung bình.
  */
 export function cloudCoverage(table: CloudBankTable, bank: CloudSpot, camera: CameraStation, grid: CoverageGrid): number {
   const puffs = toViewPuffs(table, bank, camera);
@@ -63,11 +53,32 @@ export function cloudCoverage(table: CloudBankTable, bank: CloudSpot, camera: Ca
       const ndcY = 1 - ((row + HALF) / grid.rows) * 2;
       let clear = 1;
       for (const puff of puffs) {
-        const ratio = Math.hypot(ndcX * tanHalfVertical * aspect * puff.depth - puff.across, ndcY * tanHalfVertical * puff.depth - puff.rise) / puff.radius;
-        if (ratio < 1) clear *= 1 - puffAlphaAt(ratio, puff.fade);
+        const ratio = Math.hypot(ndcX * tanHalfVertical * aspect * puff.depth - puff.across, ndcY * tanHalfVertical * puff.depth - puff.rise) / (puff.size * HALF);
+        if (ratio < 1) clear *= 1 - puffShapeAlpha(ratio * ratio, MEAN_DENSITY) * PUFF_PEAK_ALPHA * puff.fade;
       }
       if (1 - clear >= OPAQUE_ALPHA) covered += 1;
     }
   }
   return covered / (grid.cols * grid.rows);
+}
+
+/**
+ * Tổng diện tích quad của các puff được vẽ, tính theo bội số diện tích màn hình 16:9 (mỗi quad cắt theo khung hình).
+ * Puff không được vẽ khi khối chưa hiện dần (`bankApproachOpacity` < `PUFF_MIN_APPROACH_OPACITY`), khi lõi đã che kín (≥ 0,99) hoặc khi `puffFade` = 0.
+ */
+export function screenAreaRatio(table: CloudBankTable, bank: CloudSpot, camera: CameraStation): number {
+  const distance = new Vector3(...camera.position).distanceTo(new Vector3(...bank.center));
+  const isDrawn = bankApproachOpacity(distance) >= PUFF_MIN_APPROACH_OPACITY && coreOpacity(distance) < 0.99;
+  if (!isDrawn) return 0;
+  const tanHalfVertical = Math.tan(camera.fov * DEGREES_TO_HALF_RADIANS);
+  let area = 0;
+  for (const puff of toViewPuffs(table, bank, camera)) {
+    if (puff.fade <= 0) continue;
+    const halfHeight = tanHalfVertical * puff.depth;
+    const halfWidth = halfHeight * WIDESCREEN_ASPECT;
+    const clippedWidth = Math.max(0, Math.min(puff.across + puff.size * HALF, halfWidth) - Math.max(puff.across - puff.size * HALF, -halfWidth));
+    const clippedHeight = Math.max(0, Math.min(puff.rise + puff.size * HALF, halfHeight) - Math.max(puff.rise - puff.size * HALF, -halfHeight));
+    area += (clippedWidth * clippedHeight) / (4 * halfWidth * halfHeight);
+  }
+  return area;
 }
