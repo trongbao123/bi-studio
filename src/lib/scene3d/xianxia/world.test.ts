@@ -123,6 +123,8 @@ type CompileMode = "auto" | "manual" | "reject";
 
 type CompileCall = { object: Object3D; targetScene: Scene | undefined; boundTarget: unknown };
 
+const FLUSH_TURNS = 8;
+
 function makeRenderer() {
   const drawn: Array<{ scene: Scene; camera: PerspectiveCamera }> = [];
   const gates: Array<() => void> = [];
@@ -156,6 +158,13 @@ function makeRenderer() {
       pixelRatio = value;
     },
     openGates: () => gates.splice(0).forEach((open) => open()),
+    /** Mỗi đối tượng biên dịch được gửi ở một tác vụ riêng: nhường vài nhịp, mở cổng mỗi nhịp tới khi mọi lời gọi đã tới. */
+    flushCompiles: async () => {
+      for (let turn = 0; turn < FLUSH_TURNS; turn += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        gates.splice(0).forEach((open) => open());
+      }
+    },
   };
 }
 
@@ -240,7 +249,7 @@ describe("chờ biên dịch rồi mới bay", () => {
     rig.world.renderAt(2);
     expect(rig.drawn.at(-1)!.scene).toBe(oldScene);
     expect(rig.world.isBusy()).toBe(true);
-    rig.openGates();
+    await rig.flushCompiles();
     await expect(switching).resolves.toBe("applied");
     expect(rig.world.isBusy()).toBe(true);
     const start = 10;
@@ -256,6 +265,21 @@ describe("chờ biên dịch rồi mới bay", () => {
   });
 });
 
+describe("biên dịch không dồn vào tác vụ dựng cõi", () => {
+  it("setRealm khác cõi chưa gửi lời gọi biên dịch nào trong cùng tác vụ; mỗi đối tượng được gửi ở một tác vụ riêng", async () => {
+    const rig = await readyRig();
+    rig.state.mode = "manual";
+    const callsBefore = rig.compiles.length;
+    const switching = rig.world.setRealm(choice("thu-cac"));
+    expect(rig.compiles.length).toBe(callsBefore);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(rig.compiles.length).toBe(callsBefore + 1);
+    await rig.flushCompiles();
+    await expect(switching).resolves.toBe("applied");
+    expect(rig.compiles.length).toBeGreaterThan(callsBefore + 1);
+  });
+});
+
 describe("gọi dồn và lỗi", () => {
   it("(c) A→B→C: chỉ C sống, A và B dispose đúng 1 lần, kết quả superseded/superseded/applied", async () => {
     const rig = await readyRig();
@@ -263,7 +287,7 @@ describe("gọi dồn và lỗi", () => {
     const first = rig.world.setRealm(choice("thu-cac"));
     const second = rig.world.setRealm(choice("bien-may"));
     const third = rig.world.setRealm(choice("tran-phap"));
-    rig.openGates();
+    await rig.flushCompiles();
     const results: RealmSwitch[] = await Promise.all([first, second, third]);
     expect(results).toEqual(["superseded", "superseded", "applied"]);
     const [initial, a, b, c] = rig.realms;
