@@ -37,7 +37,7 @@ describe("lessonsFor", () => {
       ["writer", "lich-su", "trial"],
     ]);
     expect(lessons).toBe([
-      "BÀI HỌC TỪ SỐ LIỆU (bắt buộc theo):",
+      "[crew.lessons_heading]",
       "- active 7", "- active 6", "- active 5", "- active 4", "- active 3",
       "- trial 4 (đang thử)", "- trial 3 (đang thử)", "- trial 2 (đang thử)",
     ].join("\n"));
@@ -74,7 +74,7 @@ describe("withCrewLessons", () => {
 
   it("appends lessons without turning them into source evidence", () => {
     expect(withCrewLessons({ text: "luật gốc", lessons: "khuyên dùng cảnh cận" }))
-      .toMatch(/^luật gốc\n\n[\s\S]*khuyên dùng cảnh cận$/);
+      .toBe("[crew.lessons_apply] luật gốc khuyên dùng cảnh cận");
   });
 });
 

@@ -244,6 +244,16 @@ describe("proposeTopics", () => {
     expect(result).toEqual(PROPOSAL);
   });
 
+  it("system/prompt lấy từ khoá kho prompt, dòng outlier theo khoá riêng", async () => {
+    delete process.env.GROK_AUTH_JSON;
+    const generateJson = vi.fn(async () => PROPOSAL);
+    await proposeTopics({ channel: "lich-su", outliers: FLAGGED, textProvider: { generateJson } as unknown as TextProvider });
+    const request = (generateJson.mock.calls[0] as unknown as [{ system: string; prompt: string }])[0];
+    expect(request.system).toBe("[crew.research_system]");
+    expect(request.prompt.startsWith("[crew.research_prompt] lich-su ")).toBe(true);
+    expect(request.prompt).toContain("[crew.research_outlier_line] Video recent UC_competitor 40000 10000 4.0");
+  });
+
   it("có GROK_AUTH_JSON, Grok trả JSON đúng khuôn → dùng kết quả Grok, không gọi AI dự phòng", async () => {
     process.env.GROK_AUTH_JSON = "fake-auth-json";
     grokChatMock.mockResolvedValue(JSON.stringify(PROPOSAL));

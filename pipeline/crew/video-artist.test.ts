@@ -44,6 +44,12 @@ describe("Video Artist", () => {
     expect(mocks.render).not.toHaveBeenCalled();
   });
 
+  it("sends the ambient motion prompt read from the prompt store", async () => {
+    await runVideoArtist(input());
+    const submitted = mocks.render.mock.calls[0][0] as { jobs: { prompt: string }[] };
+    expect(submitted.jobs[0].prompt.startsWith("[crew.ambient_motion]")).toBe(true);
+  });
+
   it("reuses the decoded clip for matching still bytes, even when GPU quota is now unavailable", async () => {
     const first = await runVideoArtist(input());
     mocks.quota.mockResolvedValue(null);

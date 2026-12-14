@@ -120,8 +120,11 @@ describe("runAnalyst — nguồn lời đọc tại điểm rơi", () => {
     await runAnalyst({ channel: "chuyen-doi", provider, recorder, deps });
     vi.useRealTimers();
     const prompt = generateJson.mock.calls[0][0].prompt;
-    expect(prompt).toContain("ước lượng theo tỉ lệ");
+    expect(prompt).toContain("[crew.analyst_estimated_narration]");
     expect(prompt).toContain("Đoạn số 3");
+    expect(prompt.startsWith("[crew.analyst_prompt] ")).toBe(true);
+    expect(prompt).toContain("[crew.analyst_evidence_no_shot]");
+    expect(generateJson.mock.calls[0][0].system).toBe("[crew.analyst_system]");
     expect(outputs[0]).toMatchObject({ narrationSource: "estimated" });
   });
 

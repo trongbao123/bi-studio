@@ -57,7 +57,7 @@ describe("dailyBrief", () => {
     const provider = fakeProvider(async (req) => (req as { prompt: string }).prompt);
     await dailyBrief({ provider, recorder, deps });
 
-    expect(provider.generateText).toHaveBeenCalledWith(expect.objectContaining({ job: "producer" }));
+    expect(provider.generateText).toHaveBeenCalledWith(expect.objectContaining({ job: "producer", system: "[crew.producer_system]" }));
     expect(deps.notify).toHaveBeenCalledTimes(1);
     const sentText = (deps.notify as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
     // Telegram (parse_mode HTML) phải nhận bản ĐÃ escape — & < > trong tiêu đề không được là HTML thật.
