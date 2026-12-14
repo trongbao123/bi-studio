@@ -86,6 +86,8 @@ export enum StoryPromptKey {
   StoryReviseStyleBlock = "story.revise_style_block",
   /** Từ khoá ASCII đề tài nhạy cảm, khớp theo ranh giới từ. */
   HistorySensitiveAscii = "history.sensitive_ascii",
+  /** Danh sách đề tài khởi đầu kênh lịch sử, mỗi mục `tiêu đề | bài wiki | gợi ý mở đầu`. */
+  HistoryPilotTopics = "history.pilot_topics",
   /** Từ khoá tiếng Việt đề tài nhạy cảm (so trên chuỗi còn dấu). */
   HistorySensitiveKeywords = "history.sensitive_keywords",
   /** Luật không hư cấu của kịch bản lịch sử. */

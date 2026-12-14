@@ -46,6 +46,7 @@ export const STORY_PROMPT_SPECS: Record<StoryPromptKey, PromptSpec> = {
   [StoryPromptKey.StoryReviseSystem]: text(StoryPromptVar.Channel),
   [StoryPromptKey.StoryRevisePrompt]: text(StoryPromptVar.StyleBlock, StoryPromptVar.FlaggedText, StoryPromptVar.Count),
   [StoryPromptKey.StoryReviseStyleBlock]: text(StoryPromptVar.Style),
+  [StoryPromptKey.HistoryPilotTopics]: list(),
   [StoryPromptKey.HistorySensitiveAscii]: list(),
   [StoryPromptKey.HistorySensitiveKeywords]: list(),
   [StoryPromptKey.HistoryNoFictionRules]: list(),

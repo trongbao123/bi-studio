@@ -11,7 +11,7 @@ import { escapeHtml, notify } from "@/lib/notify";
 import {
   lifeBible, LIFE_GENRE, lifePilot, lifePremise, lifeStyle, LIFE_TARGET_WORDS, LIFE_TTS_VOICE, lifeVoiceStyle, pilotOutline,
 } from "@/lib/story/life";
-import { historyBible, HISTORY_GENRE, HISTORY_PILOT, historyPremise, historyStyle, HISTORY_TARGET_WORDS, topicOutline } from "@/lib/story/history";
+import { historyBible, HISTORY_GENRE, historyPilot, historyPremise, historyStyle, HISTORY_TARGET_WORDS, topicOutline } from "@/lib/story/history";
 
 export async function newSeries(keys: string[]) {
   await loadSecrets(true);
@@ -86,11 +86,11 @@ export async function newHistorySeries(channel = "lich-su") {
       makeShort: false, autoPublish: false,
     })
     .returning({ id: series.id });
-  await db()
-    .insert(chapters)
-    .values(HISTORY_PILOT.map((t, i) => ({ seriesId: row.id, number: i + 1, title: t.title, outline: topicOutline(t) })));
-  console.log(`✔ #${row.id} Sử Ký Kể Chuyện (kênh ${channel}) + ${HISTORY_PILOT.length} đề tài`);
-  await notify(`🆕 Kênh <b>Sử Ký Kể Chuyện</b> — bộ #${row.id}, đã nạp ${HISTORY_PILOT.length} đề tài, bật tự chạy (daily tự viết/dựng/đăng vào ngày kênh lịch sử).`);
+  const pilot = historyPilot();
+  const pilotRows = pilot.map((t, i) => ({ seriesId: row.id, number: i + 1, title: t.title, outline: topicOutline(t) }));
+  await db().insert(chapters).values(pilotRows);
+  console.log(`✔ #${row.id} Sử Ký Kể Chuyện (kênh ${channel}) + ${pilot.length} đề tài`);
+  await notify(`🆕 Kênh <b>Sử Ký Kể Chuyện</b> — bộ #${row.id}, đã nạp ${pilot.length} đề tài, bật tự chạy (daily tự viết/dựng/đăng vào ngày kênh lịch sử).`);
   await listSeries();
 }
 
