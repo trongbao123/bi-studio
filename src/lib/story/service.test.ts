@@ -810,7 +810,7 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
   it("[AC-5] repolishLifeOpening không viết đè teaser: opening-grader chỉ thấy thân, teaser + câu nối còn nguyên khi lưu", async () => {
     const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, storyBody);
     state.chapter = { ...state.chapter, content: withTeaser };
-    generateJson.mockResolvedValue({ pass: false, failed: [0], note: "" });
+    generateJson.mockResolvedValueOnce({ pass: false, failed: [0], note: "" }).mockResolvedValue({ pass: true, failed: [], note: "" });
     generateText.mockResolvedValue("Bỗng điện thoại reo giữa bữa cơm, mẹ chồng tôi quát lên.");
     const { repolishLifeOpening } = await import("./service");
 

@@ -19,6 +19,7 @@ import {
 import { lifeOutlineDirectionIssues } from "./life-rotation";
 import { lifeOutlineMotifSplit } from "./life-motif";
 import { lockPromiseOutline } from "./life-promise";
+import { applyTeaserGate, onLifeBody, type GateOutcome } from "./life-teaser-gate";
 import { lifeTitleProblems } from "./life-title";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
@@ -171,7 +172,7 @@ export async function repolishLifeOpening(chapterId: number): Promise<{ changed:
   const lifeAvoid = await loadLifeAvoid(s.id, chapter.number);
   const base = chapterPrompt(life, await previousChapters(chapter), chapter, { partial: isLongChapter(life.targetWords), lifeAvoid });
   const check = { ...openingCheckFor(life, false), title: chapter.title, lint: lifeOpeningLint(lifeAvoid) };
-  const polished = await polishOpening(chapter.content, base, textProvider(), check);
+  const polished = await onLifeBody({ life: true, content: chapter.content, work: async (body) => polishOpening(body, base, textProvider(), check) });
   if (polished.content === chapter.content) return { changed: false, warning: polished.warning };
   await db().update(chapters).set({ content: polished.content, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   return { changed: true, warning: polished.warning };
@@ -208,7 +209,7 @@ async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; ga
   const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
   let polished: Awaited<ReturnType<typeof polishOpening>>;
   try {
-    polished = await polishOpening(o.content, base, o.ai, resolvedOpeningRules);
+    polished = await onLifeBody({ life: isLifeStory(o.s), content: o.content, work: async (body) => polishOpening(body, base, o.ai, resolvedOpeningRules) });
   } catch (e) {
     await scriptEditorJob.fail(e);
     throw e;
@@ -270,7 +271,7 @@ type CriticGateInput = {
 };
 
 /** Kết quả cổng kịch bản: `warning` khác null khi chương được cho qua dù điểm chưa tới ngưỡng đạt (Script Doctor 70–79). */
-type CriticGateOutcome = { content: string; openingGate: OpeningGateState | null; warning: string | null };
+type CriticGateOutcome = GateOutcome;
 
 /**
  * Chấm + sửa CẢ kịch bản (spec §5.2, AC-4): lịch sử dùng Critic, chuyện đời dùng Script Doctor đối chiếu hồ sơ truyện
@@ -286,11 +287,18 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
   }
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
   const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number));
-  const revised = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel: o.history ? "lich-su" : "chuyen-doi", content: o.content, ...settings });
+  const channel = o.history ? "lich-su" : "chuyen-doi";
+  const runRounds = async (text: string) => {
+    const rounds = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel, content: text, ...settings });
+
+    return { ...rounds, content: rounds.text };
+  };
+  const revised = await onLifeBody({ life: isLifeStory(o.s), content: o.content, work: runRounds });
   const openingGate = combineOpeningGate(o.openingGate, revised.gate);
   // Cổng vẫn chặn (vd mở đầu trượt) thì không báo "đã cho qua" — tránh 2 tin Telegram mâu thuẫn.
   if (revised.warning && openingGate?.status !== "blocked") await notify(`⚠️ <b>${escapeHtml(o.s.title)}</b> — "${escapeHtml(o.chapter.title)}": ${escapeHtml(revised.warning)}`);
-  return { content: revised.text, openingGate, warning: revised.warning };
+
+  return { content: revised.content, openingGate, warning: revised.warning };
 }
 
 /** Đầu vào `finishChapterGate` — áp cổng mở đầu/kịch bản ở lượt KẾT, tách khỏi `writeChapterStep` để hàm
@@ -321,7 +329,9 @@ async function finishChapterGate(o: FinishGateInput): Promise<CriticGateOutcome>
     content = graded.content;
     openingGate = graded.gate;
   }
-  return applyCriticGate({ s: o.s, chapter: o.chapter, history: o.history, content, openingGate, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
+  const critic = await applyCriticGate({ s: o.s, chapter: o.chapter, history: o.history, content, openingGate, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
+
+  return applyTeaserGate({ chapter: o.chapter, s: o.s, outcome: critic, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
 }
 
 /**
@@ -450,7 +460,8 @@ export async function regradeOpeningGate(chapterId: number, recorder: CrewRecord
   const ai = textProvider();
   const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
   const graded = await gradeOpening({ chapter, s, content: chapter.content, ai, recorder, ctx });
-  const applied = await applyCriticGate({ s, chapter, history, content: graded.content, openingGate: graded.gate, ai, recorder, ctx });
+  const critic = await applyCriticGate({ s, chapter, history, content: graded.content, openingGate: graded.gate, ai, recorder, ctx });
+  const applied = await applyTeaserGate({ chapter, s, outcome: critic, ai, recorder, ctx });
   await db().update(chapters).set({ content: applied.content, openingGate: applied.openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   return { ran: true, blocked: applied.openingGate?.status === "blocked" };
 }
