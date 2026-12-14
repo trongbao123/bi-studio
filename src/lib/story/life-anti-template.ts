@@ -2,6 +2,7 @@
 // ("Có một việc tôi chưa từng dám kể…" ở 4 truyện), đồ vật "hộp thiếc / hộp bánh quy" lặp khắp nơi. Toàn hàm thuần —
 // service đọc DB rồi truyền dữ liệu vào, prompt/biên tập chỉ nhận kết quả.
 import { lifeMotifLabels, lifeMotifsIn, overusedMotifIds } from "./life-motif";
+import { bodyEventIssues, bodyWithoutLeadTeaser, normalizeText, wordNgrams } from "./life-teaser";
 
 /** Cụm đã bị AI chép nguyên văn từ ví dụ trong prompt: cấm trong mọi truyện. */
 export const LIFE_BANNED_PHRASES = [
@@ -58,8 +59,6 @@ export const LIFE_CLOSING_WINDOW = 5;
 /** Số câu cuối của truyện làm "đoạn kết" để so trùng. */
 const CLOSING_SENTENCES = 3;
 
-const normalize = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-
 /** Tách câu theo dấu kết câu (kể cả khi dấu nằm trước ngoặc kép đóng). */
 export function splitSentences(text: string): string[] {
   return text
@@ -72,19 +71,15 @@ export function splitSentences(text: string): string[] {
 /** `count` câu đầu của văn bản, nối lại. */
 export const firstSentences = (text: string, count: number) => splitSentences(text).slice(0, count).join(" ");
 
+/** Chuẩn hoá chữ để so khớp, dùng chung bản của life-teaser. */
+const normalize = normalizeText;
+
 const containsPhrase = (normalizedText: string, phrase: string) => ` ${normalizedText} `.includes(` ${normalize(phrase)} `);
 
 /** Các cụm cấm xuất hiện trong văn bản (không phân biệt hoa thường/dấu câu). */
 export function bannedPhraseHits(text: string, phrases: readonly string[] = LIFE_BANNED_PHRASES): string[] {
   const n = normalize(text);
   return phrases.filter((p) => containsPhrase(n, p));
-}
-
-function wordNgrams(text: string, n: number): Set<string> {
-  const words = normalize(text).split(" ").filter(Boolean);
-  const out = new Set<string>();
-  for (let i = 0; i + n <= words.length; i++) out.add(words.slice(i, i + n).join(" "));
-  return out;
 }
 
 /** Cụm n từ liên tiếp mà 3 câu đầu của `opening` trùng với 3 câu đầu của `previous`. Rỗng = không chép. */
@@ -94,7 +89,8 @@ export function sharedOpeningNgrams(opening: string, previous: string, n = OVERL
 }
 
 /**
- * Lỗi máy của đoạn mở đầu chuyện đời: cụm cấm (chép từ prompt), tự giới thiệu tuổi/tên, và trùng cụm 5 từ với câu mở đầu các truyện trước.
+ * Lỗi máy của đoạn mở đầu chuyện đời: cụm cấm (chép từ prompt), tự giới thiệu tuổi/tên, trùng cụm 5 từ với câu mở đầu các truyện trước,
+ * và (C2, 14/12/2026) 1300 ký tự đầu chưa có biến cố nào — video #8 mở bằng tả kho rơm/xe đạp/bữa cơm mà AI chấm vẫn cho qua.
  * Rỗng = đạt. Dùng làm OpeningLint của biên tập viên.
  */
 export function lifeOpeningIssues(opening: string, previousOpenings: readonly string[] = []): string[] {
@@ -105,6 +101,7 @@ export function lifeOpeningIssues(opening: string, previousOpenings: readonly st
     const shared = sharedOpeningNgrams(opening, prev);
     if (shared.length) issues.push(`Câu mở đầu trùng cụm "${shared[0]}" với truyện trước ("${prev.slice(0, 70)}…") — đổi hẳn hình ảnh và cách nói.`);
   }
+  issues.push(...bodyEventIssues(opening));
   return issues;
 }
 
@@ -150,7 +147,7 @@ export function lifeAvoidFromStories(rows: readonly LifeAvoidRow[], limit = LIFE
     .map((r) => ({
       title: r.title,
       objects: centralObjects(r.content),
-      opening: firstSentences(r.content, AVOID_OPENING_SENTENCES),
+      opening: firstSentences(bodyWithoutLeadTeaser(r.content), AVOID_OPENING_SENTENCES),
       motifs: lifeMotifsIn(r.content, MOTIF_MIN_MENTIONS),
       closing: lastSentences(r.tail ?? r.content, CLOSING_SENTENCES),
     }));

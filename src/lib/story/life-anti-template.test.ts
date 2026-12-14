@@ -55,7 +55,7 @@ describe("trùng n-gram với mở đầu truyện trước", () => {
   it("mở đầu sạch → không lỗi; lint theo bộ truyện dùng câu mở của truyện trước", () => {
     const avoid = lifeAvoidFromStories([{ title: "T1", content: prev }]);
     expect(lifeOpeningLint(avoid)("Chiếc điện thoại rung lên giữa bữa cơm, và mặt chồng tôi tái đi.")).toEqual([]);
-    expect(lifeOpeningLint(avoid)("Ngày chôn chồng xong, tôi mới biết điều khác.")).toHaveLength(1);
+    expect(lifeOpeningLint(avoid)("Ngày chôn chồng xong, tôi mới biết điều khác. Bỗng có tiếng gõ cửa.")).toHaveLength(1);
   });
 });
 

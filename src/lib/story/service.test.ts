@@ -227,7 +227,8 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
 });
 
 /** Đoạn 320 từ (≥ OPENING_WORDS mặc định 300) làm "mở đầu" hợp lệ cho cổng mở đầu (không rơi vào nhánh "mở đầu quá dài, không cắt được"). */
-const openingDraft = `${Array(320).fill("từ").join(" ")}\n\nthân chương`;
+/** Mở đầu có biến cố ngay đầu để qua lint C2 (LIFE-OPENING-PROMISE) — các test cổng tập trung vào luật AI chấm. */
+const openingDraft = `Bỗng có tiếng quát vang lên. ${Array(320).fill("từ").join(" ")}\n\nthân chương`;
 
 describe("writeChapterStep — cổng mở đầu ở lượt start (LIFE-OPENING-GATE AC-1/AC-2/AC-3)", () => {
   let state: DbState;

@@ -88,7 +88,7 @@ export const LIFE_CONFLICT_TERMS: readonly string[] = [
 export const LIFE_TURN_TERMS: readonly string[] = [
   "bỗng", "đột nhiên", "bất ngờ", "phát hiện", "nhận ra", "tin nhắn", "cuộc gọi", "tờ giấy", "đơn ly hôn", "thì ra", "hóa ra", "hoá ra", "vỡ lẽ",
   "chết lặng", "sững sờ", "sững người", "gõ cửa", "bức thư", "lá thư", "giấy xét nghiệm", "kết quả xét nghiệm", "di chúc", "sổ đỏ", "ngã quỵ",
-  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "sự thật",
+  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "sự thật", "điện thoại reo", "điện thoại rung", "tái mặt", "tái đi", "khựng lại",
 ];
 
 /** Từ chỉ mốc thời gian mở câu nối (C3). */
@@ -408,6 +408,18 @@ export function splitLifeTeaser(content: string): LifeTeaserParts {
   }
 
   return { teaser: lead.first, bridge: lead.second, body: lead.rest };
+}
+
+/**
+ * Thân truyện khi content có teaser + câu nối ở đầu, nhận diện LỎNG (đoạn 1 đủ độ dài teaser, đoạn 2 qua C3) mà không đòi teaser có trong phần còn lại —
+ * dùng cho content đã bị cắt (đoạn đầu nạp từ DB không còn cảnh teaser lấy ở nửa sau). Không có teaser thì trả nguyên content.
+ */
+export function bodyWithoutLeadTeaser(content: string): string {
+  const lead = leadParts(content);
+  const hasLead = isTeaserLength(lead.first) && Boolean(lead.second) && Boolean(lead.rest);
+  const isLead = hasLead && !bridgeIssues(lead.second).length;
+
+  return isLead ? lead.rest : content;
 }
 
 /** C1–C4 trên content đã ghép: rỗng = đạt; mỗi tiêu chí trượt thêm một lỗi cụ thể để lượt thử lại sửa đúng chỗ. */
