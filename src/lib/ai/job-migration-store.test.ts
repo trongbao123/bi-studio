@@ -4,8 +4,8 @@ const store = vi.hoisted(() => ({ rows: new Map<string, unknown>(), writes: [] a
 
 vi.mock("@/db", () => {
   const rowsOf = () => [...store.rows].map(([key, value]) => ({ key, value }));
-  const handle = {
-    select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rowsOf()), { for: async () => rowsOf() }) }) }),
+  const handle: Record<string, unknown> & { transaction: <T>(work: (tx: unknown) => Promise<T>) => Promise<T> } = {
+    select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rowsOf()), { for: async () => rowsOf().filter((row) => row.key === "crew_overrides") }) }) }),
     insert: () => ({
       values: (row: { key: string; value: unknown }) => ({
         onConflictDoUpdate: async ({ set }: { set: { value: unknown } }) => {
@@ -22,7 +22,7 @@ vi.mock("@/db", () => {
         },
       }),
     }),
-    transaction: async <T>(work: (tx: typeof handle) => Promise<T>) => work(handle),
+    transaction: async <T>(work: (tx: unknown) => Promise<T>) => work(handle),
   };
   return { db: () => handle };
 });

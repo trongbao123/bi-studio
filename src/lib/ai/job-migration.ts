@@ -52,6 +52,32 @@ function keptOverride(entry: Record<string, unknown>): CrewKeptOverride {
   return kept;
 }
 
+function withoutModelsKey(entry: Record<string, unknown>): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(entry)) {
+    if (key !== "models") kept[key] = value;
+  }
+
+  return kept;
+}
+
+/** `crew_overrides` sau khi gỡ riêng khoá `models` của từng vai; mọi khoá khác (bật/tắt, giới hạn…) giữ nguyên, vai hết khoá thì bỏ. */
+export function withoutLegacyModels(raw: unknown): Record<string, unknown> {
+  const crew = isRecord(raw) ? raw : {};
+  const stripped: Record<string, unknown> = {};
+  for (const [role, entry] of Object.entries(crew)) {
+    if (!isRecord(entry)) {
+      stripped[role] = entry;
+      continue;
+    }
+
+    const rest = withoutModelsKey(entry);
+    if (Object.keys(rest).length) stripped[role] = rest;
+  }
+
+  return stripped;
+}
+
 type RoleMigration = { job: AiJobId | null; override: Route[] | null; line: MigrationLine };
 
 function migrateRoleModels(role: string, models: unknown, existing: JobOverrides): RoleMigration {
