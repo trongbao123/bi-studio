@@ -28,10 +28,10 @@ const claimable = sql`(
 )`;
 
 /** Short đi kèm cron được tự đăng tiếp: còn nợ, khớp bản dài, và series vẫn bật tự đăng (chủ kênh tự đẩy video từ 14/12/2026). */
-export const resumableCompanion = and(claimable, sourceMatches, sql`EXISTS (
+export const resumableCompanion = sql`${claimable} AND ${sourceMatches} AND EXISTS (
   SELECT 1 FROM ${chapters} JOIN ${series} ON ${series.id} = ${chapters.seriesId}
   WHERE ${chapters.id} = ${videos.chapterId} AND ${series.autoPublish}
-)`);
+)`;
 
 export function queueCompanion(sourceAssetId: number, youtubeId: string, tags?: string[]): Companion {
   return { sourceAssetId, youtubeId, tags, status: "queued" };
