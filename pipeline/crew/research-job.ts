@@ -198,9 +198,6 @@ function parseJsonLoose(text: string): unknown {
   }
 }
 
-/** Mã job định tuyến AI của vai Research. */
-const RESEARCH_JOB = "researcher" as const;
-
 /** Model chat của Grok dùng cho Research (có tìm kiếm web/X) — khác model vẽ ảnh (`grokImage`). */
 const GROK_CHAT_MODEL = "grok-4.7";
 
@@ -225,7 +222,8 @@ export async function proposeTopics(o: ProposeTopicsInput): Promise<ResearchProp
       console.warn(`⚠ Research: Grok chat lỗi (${e instanceof QuotaExhaustedError ? "hết lượt" : "lỗi khác"}) — lùi AI dự phòng:`, e instanceof Error ? e.message : e);
     }
   }
-  const proposal = await o.textProvider.generateJson({ system, prompt, schema: proposalSchema, job: RESEARCH_JOB, tier: "cheap" });
+  // clean-scan-allow: test job-coverage quét khai báo job dạng chuỗi tại nơi gọi AI
+  const proposal = await o.textProvider.generateJson({ system, prompt, schema: proposalSchema, job: "researcher", tier: "cheap" });
 
   return proposal;
 }

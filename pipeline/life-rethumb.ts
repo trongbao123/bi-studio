@@ -21,9 +21,6 @@ import { chooseThumbnail, setThumbnail } from "./youtube";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 
-/** Việc AI của vai SEO. */
-const SEO_JOB = "seo";
-
 /** Schema chữ + prompt ảnh thumbnail chuyện đời; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
 export function lifeRethumbSchema() {
   const schema = z.object({
@@ -57,7 +54,8 @@ export async function lifeRethumb(videoId: number) {
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   const system = withCrewLessons({ text: request.system, lessons });
   const schema = lifeRethumbSchema();
-  const generate = (prompt: string) => textProvider().generateJson({ system, prompt, schema, temperature: 0.8, tier: "quality", job: SEO_JOB });
+  // clean-scan-allow: test job-coverage quét khai báo job dạng chuỗi tại nơi gọi AI
+  const generate = (prompt: string) => textProvider().generateJson({ system, prompt, schema, temperature: 0.8, tier: "quality", job: "seo" });
   const facts: LifeThumbFacts = { title: v.meta.title, chapterTitle: c.title, outline: c.outline };
   const first = await generate(request.prompt);
   const numberNote = promptText(PipelinePromptKey.MetaThumbNumberNote);
