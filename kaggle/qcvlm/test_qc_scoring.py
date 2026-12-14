@@ -1,7 +1,8 @@
 import unittest
 
 from qc_scoring import (chunk_scores_from_defects, cue_offset, extract_json_object, looks_like_fp16_garbage, merge_chunk_scores,
-                        normalize_words, offset_to_score, score_voice_and_subtitles, wer_to_score, word_error_rate)
+                        normalize_words, offset_to_score, score_voice_and_subtitles, substring_error_rate, wer_to_score,
+                        word_error_rate)
 
 
 def words(text, start=0.0, step=0.4):
@@ -27,6 +28,18 @@ class OffsetScore(unittest.TestCase):
         self.assertEqual(offset_to_score(0.2), 100)
         self.assertEqual(offset_to_score(-3.5), 0)
         self.assertEqual(offset_to_score(1.7), 50)
+
+
+class SubstringErrorRate(unittest.TestCase):
+    def test_tu_thua_hai_dau_khong_tinh(self):
+        self.assertEqual(substring_error_rate(["a", "b"], ["x", "a", "b", "y"]), 0.0)
+
+    def test_cau_bi_cat_nua_van_dat_nguong(self):
+        self.assertEqual(substring_error_rate(list("abcdefgh"), list("abcd")), 0.5)
+
+    def test_bien_rong(self):
+        self.assertEqual(substring_error_rate([], ["a"]), 0.0)
+        self.assertEqual(substring_error_rate(["a", "b"], []), 1.0)
 
 
 class VoiceAndSubtitles(unittest.TestCase):
