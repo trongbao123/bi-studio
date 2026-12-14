@@ -5,6 +5,7 @@ import {
 } from "./life-anti-template";
 import { LIFE_ACTS, lifeChapterPrompt, lifeOutlinePrompt, lifePacing, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
 import type { Chapter, Series } from "@/db/schema";
+import { assembleLifeTeaser } from "./life-teaser";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
 const chapter = { number: 3, title: "Tiêu đề", outline: "- dàn ý" } as unknown as Chapter;
@@ -135,5 +136,45 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
 
   it("không có avoid thì prompt vẫn dựng được (bản thủ công ở trang chương)", () => {
     expect(lifeChapterPrompt(series, chapter).prompt).not.toContain("KHÔNG DÙNG LẠI (đã xuất hiện");
+  });
+});
+
+/** Mở đầu kiểu video #8: hơn 1300 ký tự tả kho rơm, xe cũ, mâm cơm — không biến cố nào. */
+const DESCRIPTIVE_OPENING = Array.from(
+  { length: 14 },
+  (_, i) => `Chiều ${i % 3 === 0 ? "ấy" : "đó"} nhà tôi có kho rơm ở góc vườn, chiếc xe cũ dựng cạnh hiên, và mâm cơm ${i} món nghi ngút khói trên chiếc chiếu hoa.`,
+).join(" ");
+
+describe("lifeOpeningIssues — C2 biến cố trong 1300 ký tự đầu thân (LIFE-OPENING-PROMISE AC-3)", () => {
+  it("mở đầu kiểu #8 (tả cảnh, không biến cố) → có lỗi C2", () => {
+    const issues = lifeOpeningIssues(DESCRIPTIVE_OPENING);
+    expect(issues.some((issue) => issue.includes("1300"))).toBe(true);
+  });
+
+  it("có biến cố trong 1300 ký tự đầu → không lỗi C2", () => {
+    const withEvent = `${DESCRIPTIVE_OPENING.slice(0, 500)} Bỗng mẹ chồng tôi quát lên ngoài cổng.`;
+    expect(lifeOpeningIssues(withEvent)).toEqual([]);
+  });
+
+  it("lint theo bộ truyện cũng chặn mở đầu #8", () => {
+    const lint = lifeOpeningLint({ stories: [] });
+    expect(lint(DESCRIPTIVE_OPENING)).toHaveLength(1);
+  });
+});
+
+describe("lifeAvoidFromStories — AC-9 'câu mở đầu' lấy từ THÂN, không từ teaser", () => {
+  const teaser = "“Cút ra khỏi nhà tôi ngay!” Mẹ chồng tôi quát lên, ném chiếc va li của tôi xuống sân. Cả xóm đứng nhìn, còn chồng tôi thì cúi mặt, không nói nổi một lời bênh vợ. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng.";
+  const bridge = "Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này.";
+  const body = "Đêm đầu tiên về nhà chồng, tôi thức trắng. Trời mưa rả rích trên mái tôn.\n\nSáng ra mẹ chồng gọi tôi dậy từ rất sớm.";
+
+  it("content có teaser (thân bị cắt nên teaser không còn trong đoạn đã nạp) → opening là câu đầu của thân", () => {
+    const avoid = lifeAvoidFromStories([{ title: "T1", content: assembleLifeTeaser(teaser, bridge, body) }]);
+    expect(avoid.stories[0].opening).toBe("Đêm đầu tiên về nhà chồng, tôi thức trắng. Trời mưa rả rích trên mái tôn.");
+    expect(avoid.stories[0].opening).not.toContain("Cút ra khỏi nhà");
+  });
+
+  it("truyện cũ không có teaser → opening như trước", () => {
+    const avoid = lifeAvoidFromStories([{ title: "T0", content: body }]);
+    expect(avoid.stories[0].opening).toBe("Đêm đầu tiên về nhà chồng, tôi thức trắng. Trời mưa rả rích trên mái tôn.");
   });
 });
