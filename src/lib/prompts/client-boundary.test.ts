@@ -1,6 +1,7 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { productionSourceFiles } from "../../../tests/fixtures/source-files";
 
 /** Gốc repo. */
 const ROOT = process.cwd();
@@ -49,7 +50,8 @@ function reachesStore(file: string, seen: Set<string>): boolean {
 
 describe("ranh giới client/server của kho prompt", () => {
   it("không component 'use client' nào import (gián tiếp) kho prompt/DB", () => {
-    const clientFiles = globSync("src/**/*.{ts,tsx}")
+    const clientFiles = productionSourceFiles()
+      .filter(file => file.startsWith("src"))
       .map(file => path.join(ROOT, file))
       .filter(file => /^\s*["']use client["']/.test(readFileSync(file, "utf8")));
     const offenders = clientFiles.filter(file => reachesStore(file, new Set())).map(file => path.relative(ROOT, file));

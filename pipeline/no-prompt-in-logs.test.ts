@@ -1,8 +1,6 @@
-import { globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-/** File production quét tĩnh (log Actions của repo public không được chứa prompt). */
-const SOURCE_GLOBS = ["src/**/*.ts", "src/**/*.tsx", "pipeline/**/*.ts", "scripts/**/*.ts", "scripts/**/*.mts"];
+import { productionSourceFiles } from "../tests/fixtures/source-files";
 
 /** Dòng ghi log. */
 const LOG_LINE = /\b(?:console\.(?:log|info|warn|error|debug)|logger\.\w+|notify)\(/;
@@ -12,7 +10,7 @@ const PROMPT_IN_LOG = /\b(?:promptText|promptList|systemStyle|artStyle|writerSys
 
 describe("log không chứa prompt", () => {
   it("không dòng console/log/notify nào của code production chèn nội dung prompt", () => {
-    const files = SOURCE_GLOBS.flatMap(pattern => globSync(pattern)).filter(file => !/\.test\.|\.d\.ts/.test(file));
+    const files = productionSourceFiles();
     const offenders = files.flatMap(file =>
       readFileSync(file, "utf8")
         .split("\n")

@@ -1,5 +1,6 @@
-import { globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
+import { productionSourceFiles } from "../tests/fixtures/source-files";
 import { clearPromptPack } from "@/lib/prompts/store";
 
 /** Entry chạy trên Actions (đọc từ `.github/workflows`) có guard `argv[1]`, import không tự chạy job; thêm server action của Next. */
@@ -14,9 +15,6 @@ const ENTRY_MODULES = [
 /** Dòng cấp module gọi thẳng `promptText(`/`promptList(` (không nằm trong thân hàm). */
 const TOP_LEVEL_PROMPT_CALL = /^(?:export\s+)?(?:const|let|var)\s+\w+[^=\n]*=\s*(?!.*=>)[^\n]*\b(?:promptText|promptList)\(/;
 
-/** File nguồn production quét tĩnh. */
-const SOURCE_GLOBS = ["src/**/*.ts", "src/**/*.tsx", "pipeline/**/*.ts", "scripts/**/*.ts", "scripts/**/*.mts"];
-
 describe("import module khi chưa nạp kho prompt", () => {
   beforeAll(() => {
     clearPromptPack();
@@ -29,7 +27,7 @@ describe("import module khi chưa nạp kho prompt", () => {
   });
 
   it("không file production nào gọi promptText/promptList ở cấp module", () => {
-    const files = SOURCE_GLOBS.flatMap(pattern => globSync(pattern)).filter(file => !/\.test\.|\.d\.ts/.test(file));
+    const files = productionSourceFiles();
     const offenders = files.filter(file => readFileSync(file, "utf8").split("\n").some(line => TOP_LEVEL_PROMPT_CALL.test(line)));
 
     expect(offenders).toEqual([]);

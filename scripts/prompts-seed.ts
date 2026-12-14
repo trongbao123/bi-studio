@@ -21,14 +21,13 @@ async function seed(): Promise<void> {
   const rejected = invalidPromptKeys(Object.fromEntries(entries));
   if (rejected.length) throw new Error(`File private có khoá không thuộc registry hoặc sai loại/biến: ${rejected.join(", ")}`);
 
-  await db().transaction(async tx => {
-    for (const [name, value] of entries) {
-      await tx
-        .insert(appSettings)
-        .values({ key: `${PROMPT_DB_KEY_PREFIX}${name}`, value })
-        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: sql`now()` } });
-    }
-  });
+  const rows = entries.map(([name, value]) => ({ key: `${PROMPT_DB_KEY_PREFIX}${name}`, value }));
+  if (rows.length) {
+    await db()
+      .insert(appSettings)
+      .values(rows)
+      .onConflictDoUpdate({ target: appSettings.key, set: { value: sql`excluded.value`, updatedAt: sql`now()` } });
+  }
   const scope = prefix ? ` (tiền tố ${prefix})` : "";
   console.log(`prompts:seed đã ghi ${entries.length} khoá${scope}`);
   await loadPromptPack({ fresh: true });
