@@ -1,4 +1,4 @@
-import { LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
+import { LIFE_TTS_VOICE_FEMALE } from "@/lib/story/constants/life-voice.constant";
 import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
 import type { FlowData } from "./model";
 

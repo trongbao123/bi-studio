@@ -1,6 +1,7 @@
 // Thể loại "Chuyện đời" (kênh Chuyện Đời Lắng Đọng): mỗi chương là MỘT câu chuyện độc lập trọn vẹn ~1 tiếng (~11.000 từ) cho khán giả
 // chủ yếu là phụ nữ 25–45 (số 28 ngày: nữ 25–34 đứng đầu) và cả người lớn tuổi — gia đình, hôn nhân, tình cha mẹ, nhân quả. Khác hẳn tiên hiệp: không bàn tay vàng, không cảnh giới, không cliffhanger.
 // Mọi nhánh "nếu là chuyện đời" trong prompt viết/meta/ảnh đọc từ file này.
+import { LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE } from "./constants/life-voice.constant";
 import type { Chapter, Series } from "@/db/schema";
 import type { OpeningCheck } from "./editor";
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
@@ -306,10 +307,7 @@ export function lifeStyle(): string {
 export function lifeVoiceStyle(): string {
   return promptText(LifePromptKey.TtsVoiceStyle);
 }
-/** Người kể là người già từng trải: Algenib (Google mô tả "Gravelly" — khàn, có tuổi). Charon nghe trẻ, kiểu đọc tin. */
-export const LIFE_TTS_VOICE = "Algenib";
-/** Bà mẹ / người vợ có tuổi: Gacrux (Google mô tả "Mature"). Sulafat nghe như phụ nữ trẻ. */
-export const LIFE_TTS_VOICE_FEMALE = "Gacrux";
+export { LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE };
 
 /** Cờ regex khi đếm cụm trong thân truyện: toàn cục, không phân biệt hoa thường. */
 const VOICE_BODY_FLAGS = "gi";
