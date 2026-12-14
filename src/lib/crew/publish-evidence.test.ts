@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VideoQc } from "@/db/schema";
-import { passesPublicationReview } from "./publish-evidence";
+import { canOwnerOverride, passesPublicationReview } from "./publish-evidence";
 
 const evidence: VideoQc = {
   decision: "publish", machinePass: true, editorialFloor: 94, score: 94, aiCoverage: 1, sourceAssetId: 71,
@@ -98,5 +98,28 @@ describe("publication evidence for the selected release asset", () => {
       const qc = { ...kaggle, ...patch } as VideoQc;
       for (const humanApproval of [false, true]) expect(passesPublicationReview({ ...request, qc, humanApproval })).toBe(false);
     });
+  });
+});
+
+describe("chủ kênh duyệt đè video QC giữ lại (ownerOverride)", () => {
+  const held: VideoQc = { ...evidence, decision: "held", score: 89.9, editorialFloor: 58, issues: [{ severity: "major" } as VideoQc["issues"][number]] };
+
+  it("được duyệt đè khi file đúng bản QC đã xem và QC máy (kỹ thuật) đạt", () => {
+    expect(canOwnerOverride({ qc: held, assetId: 71 })).toBe(true);
+    expect(canOwnerOverride({ qc: { ...held, decision: "approval" }, assetId: 71 })).toBe(true);
+  });
+
+  it("không đè được khi file hỏng kỹ thuật, khác bản đã chấm hoặc chưa có QC", () => {
+    expect(canOwnerOverride({ qc: { ...held, machinePass: false }, assetId: 71 })).toBe(false);
+    expect(canOwnerOverride({ qc: held, assetId: 72 })).toBe(false);
+    expect(canOwnerOverride({ qc: null, assetId: 71 })).toBe(false);
+  });
+
+  it("sau khi duyệt đè (decision publish + ownerOverride) đường đăng tự động cho qua đúng bản đó", () => {
+    const approved: VideoQc = { ...held, decision: "publish", ownerOverride: true };
+    expect(passesPublicationReview({ qc: approved, assetId: 71, passScore: 90 })).toBe(true);
+    expect(passesPublicationReview({ qc: approved, assetId: 72, passScore: 90 })).toBe(false);
+    expect(passesPublicationReview({ qc: { ...approved, machinePass: false }, assetId: 71, passScore: 90 })).toBe(false);
+    expect(passesPublicationReview({ qc: { ...approved, ownerOverride: undefined }, assetId: 71, passScore: 90 })).toBe(false);
   });
 });

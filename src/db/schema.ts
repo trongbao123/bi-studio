@@ -55,6 +55,8 @@ export type VideoQc = {
   aiUnavailable?: "quota" | "cpu" | "kaggle" | "infrastructure" | "disabled";
   rounds: number;
   issues: QcIssue[];
+  /** Chủ kênh đã xem và duyệt đè dù QC AI giữ lại (điểm thấp/lỗi nội dung) — chỉ hợp lệ cùng `decision: "publish"` và đúng `sourceAssetId`. */
+  ownerOverride?: true;
 };
 
 export const series = pgTable("series", {

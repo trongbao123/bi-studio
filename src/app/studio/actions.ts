@@ -1,6 +1,6 @@
 "use server";
 
-import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
+import { canOwnerOverride, OWNER_OVERRIDE_BLOCKED, passesPublicationReview } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { isStudioAuthorized } from "@/lib/studio-auth";
@@ -85,8 +85,10 @@ function emptyQc(): VideoQc {
  */
 export async function approveVideo(videoId: number, reviewedAssetId: number | null): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
+
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
+
     const [v] = await db().select({ qc: videos.qc, meta: videos.meta, assets: videos.assets, genre: series.genre })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -104,10 +106,13 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
     if (isHistoryStory(v) && (!hasHistoryCredits || !v.assets["thumbnail.jpg"] || v.meta.historyFinishPending)) {
       throw new Error("Video lịch sử chưa hoàn tất ghi công hoặc ảnh bìa. Trả lại để dựng và hoàn tất.");
     }
-    if (!v.qc || !passesPublicationReview({ qc: v.qc, assetId: reviewedAssetId, passScore: (await loadQcThresholds()).pass, humanApproval: true })) {
-      throw new Error(PUBLICATION_REVIEW_REQUIRED);
-    }
-    const qc: VideoQc = { ...v.qc, decision: "publish" };
+
+    const passesQc = passesPublicationReview({ qc: v.qc, assetId: reviewedAssetId, passScore: (await loadQcThresholds()).pass, humanApproval: true });
+    const isOwnerOverride = !passesQc && canOwnerOverride({ qc: v.qc, assetId: reviewedAssetId });
+    const isApprovable = Boolean(v.qc) && (passesQc || isOwnerOverride);
+    if (!v.qc || !isApprovable) throw new Error(OWNER_OVERRIDE_BLOCKED);
+
+    const qc: VideoQc = isOwnerOverride ? { ...v.qc, decision: "publish", ownerOverride: true } : { ...v.qc, decision: "publish" };
     const claimed = await db()
       .update(videos)
       .set({ status: "ready", qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
