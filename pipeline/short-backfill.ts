@@ -17,12 +17,22 @@ import { pickMusic } from "./render";
 import { ensureRelease, uploadAsset } from "./release";
 import { publishReviewedShort } from "./short-publication";
 import { uploadVideo } from "./youtube";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
-const shortDraftSchema = z.object({
-  shortScript: z.string().describe("Lời đọc Short 15–20 giây (45–60 từ): hook cực mạnh câu đầu, kể khoảnh khắc KỊCH TÍNH nhất trong các chương, dừng ở cao trào, câu cuối mời xem tập full"),
-  thumbnailText: z.string().describe("Chữ hook hiện trên Short, 2–3 từ IN HOA, cảm xúc mạnh"),
-  characterLook: z.string().describe("English: ngoại hình nhân vật chính"),
-});
+/** Schema bản nháp Short bù cho tập; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
+function shortDraftSchema() {
+  const schema = z.object({
+    shortScript: z.string().describe(promptText(PipelinePromptKey.MetaShortBackfillSchemaScript)),
+    thumbnailText: z.string().describe(promptText(PipelinePromptKey.MetaShortBackfillSchemaHook)),
+    characterLook: z.string().describe(promptText(PipelinePromptKey.MetaShortBackfillSchemaLook)),
+  });
+
+  return schema;
+}
+
+/** Số ký tự đầu của story bible đưa vào prompt Short bù. */
+const SHORT_BIBLE_CHARS = 2000;
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
@@ -35,14 +45,15 @@ async function draftShort(seriesRow: typeof series.$inferSelect, meta: VideoMeta
     .where(inArray(videos.id, videoIds))
     .orderBy(asc(chapters.number));
   const body = rows.map((c) => `Chương ${c.number}: ${c.title}\n  Tóm tắt: ${clip(c.summary, 600)}\n  Đoạn cuối: ${clip(c.content.slice(-1200), 1200)}`).join("\n\n");
-  return textProvider().generateJson({
-    system: "Bạn là chuyên gia YouTube Shorts kênh truyện audio tiên hiệp Việt Nam, tối ưu giữ chân người xem.",
-    prompt: `Viết kịch bản Short cho TẬP ${meta.compilation?.episodeNo ?? ""} (chương ${meta.compilation?.from}–${meta.compilation?.to}).\n\nTruyện: ${seriesRow.title}\nCốt truyện: ${seriesRow.premise}\nNhân vật/bối cảnh:\n${seriesRow.bible.slice(0, 2000)}\n\n${body}`,
-    schema: shortDraftSchema,
-    temperature: 0.8,
-    tier: "cheap",
-    job: "seo",
-  });
+  const episodeNo = String(meta.compilation?.episodeNo ?? "");
+  const from = String(meta.compilation?.from);
+  const to = String(meta.compilation?.to);
+  const bible = seriesRow.bible.slice(0, SHORT_BIBLE_CHARS);
+  const system = promptText(PipelinePromptKey.MetaShortBackfillSystem);
+  const prompt = promptText(PipelinePromptKey.MetaShortBackfillUser, { episodeNo, from, to, title: seriesRow.title, premise: seriesRow.premise, bible, body });
+  const draft = await textProvider().generateJson({ system, prompt, schema: shortDraftSchema(), temperature: 0.8, tier: "cheap", job: "seo" });
+
+  return draft;
 }
 
 async function saveMeta(id: number, meta: VideoMeta) {

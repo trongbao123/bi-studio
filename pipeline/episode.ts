@@ -24,9 +24,11 @@ import { sfxCutEvents, sfxTrackArgs, type SfxEvent } from "./sfx";
 import { BURN_TEXT, buildVideo, FONT, LOGO_CROP, musicCredit, narrate, pickMusic, splitScenes, thumbnail } from "./render";
 import { publishHourLabel } from "@/lib/channel-profile";
 import { conformArgs } from "./still";
-import { DEFAULT_THUMB, THUMB_IDS, THUMB_LAYOUT, THUMB_STYLE, thumbFile, type ThumbId } from "./thumb-plan";
+import { DEFAULT_THUMB, THUMB_IDS, THUMB_LAYOUT, thumbStyles, thumbFile, thumbSeed, type ThumbId } from "./thumb-plan";
 import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
-import { COLD_OPEN_RULE, HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules";
+import { coldOpenRule, hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 
 export type EpisodeInput = {
@@ -46,37 +48,63 @@ export type EpisodeInput = {
   compilation: NonNullable<VideoMeta["compilation"]>;
 };
 
-export const episodeSchema = z.object({
-  title: z.string().describe(`Tiêu đề YouTube 40–75 ký tự về khoảnh khắc gay cấn nhất cả tập (không spoil kết); ${HOOK_TITLE_RULE}`),
-  titleAlternatives: z.array(z.string()).describe("2 phương án tiêu đề giật tít khác, góc tò mò khác nhau, cùng khuôn"),
-  description: z.string().describe("Mô tả 220–300 từ, 3–4 đoạn (KHÔNG kèm mục lục, hệ thống tự thêm): câu đầu chứa tên truyện; giới thiệu hấp dẫn các chương trong tập, không spoil kết; nhắc tên truyện ≥ 2 lần; kêu gọi đăng ký/like/bật chuông"),
-  tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU viết y như người xem gõ tìm (vd 'truyện tu tiên', KHÔNG viết 'truyen tu tien'); ít nhất 5 tag lấy nguyên văn từ danh sách từ khóa vidIQ, tổng 300–480 ký tự; tag đầu là từ khóa điểm cao nhất, có tên truyện; không trùng"),
-  thumbnailText: z.string().describe(`Chữ trên thumbnail: ${THUMB_TEXT_RULE}; ${NO_NAME_RULE}`),
-  thumbnailPrompt: z.string().describe("English image prompt, thumbnail B: EXTREME close-up of the main character's face filling 50-60% of the frame at the most dramatic moment, extreme expression (roaring, killing intent, terror), glowing eyes, face on the LEFT half, plain dark RIGHT 40% for big text, very high contrast, minimal detail"),
-  thumbnailPromptConfront: z.string().describe("English image prompt, thumbnail A (mặc định, chủ kênh muốn kiểu này): the main character on the LEFT and the main villain / monster of THIS episode on the RIGHT clashing head-on in mid-fight, their attacks or weapons colliding in the center with an explosion of light and sparks, both faces clearly visible with intense expressions, the villain looks clearly different from the hero (age, build, outfit colors, aura color), both figures in the upper two-thirds of the frame, bottom third darker and simpler for big text, high contrast, saturated colors"),
-  thumbnailPromptBurst: z.string().describe("English image prompt, thumbnail C: the main character at the moment of an explosive power surge (huge energy blast, lightning, shockwave) with a fierce expression, high contrast, saturated colors, right 40% darker and simpler for big text"),
-  characterLook: z.string().describe("English: ngoại hình nhân vật chính"),
-  shortTitle: z.string().describe(`Tiêu đề Short ≤ 60 ký tự, có #shorts; ${HOOK_TITLE_RULE}`),
-  shortDescription: z.string().describe("1–2 câu có tên truyện, mời xem tập full trên kênh, kèm #shorts"),
-  coldOpen: z.string().describe(`Lời đọc MỞ ĐẦU video 30–45 giây (85–120 từ), phát ngay giây đầu tiên để giữ người xem: kể khoảnh khắc gay cấn nhất của tập như đang diễn ra trước mắt; câu đầu tiên là biến cố/hành động cụ thể (KHÔNG chào hỏi, KHÔNG đọc tên truyện, KHÔNG nói 'trong tập này'); dừng ngay trước kết quả; câu cuối gợi tò mò để nghe từ đầu, vd 'Nhưng để hiểu vì sao mọi chuyện ra nông nỗi này, phải quay về từ đầu…'; ${COLD_OPEN_RULE}`),
-  hookText: z.string().optional().describe(`Chữ HOOK in hoa 3–6 từ hiện TO 2 giây đầu video, đi cùng tiếng nổ: câu sốc/tò mò về cao trào của tập (vd 'MỘT QUYỀN PHÁ NÁT THIÊN BIA', 'PHẾ VẬT GIẾT THÁNH TỬ?'), không spoil kết, không dấu chấm; ${NO_NAME_RULE}`),
-  shortScript: z.string().describe("Lời đọc Short 15–20 giây (45–60 từ): hook cực mạnh câu đầu, kể khoảnh khắc KỊCH TÍNH nhất trong 3 chương, dừng ở cao trào, câu cuối mời xem tập full"),
-});
+/** Seed gốc vẽ thumbnail của tập. */
+const EPISODE_THUMB_SEED = 42;
+
+/** Schema meta tập; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
+export function episodeSchema() {
+  const schema = z.object({
+    title: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaTitle, { hookTitleRule: hookTitleRule() })),
+    titleAlternatives: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaEpisodeSchemaTitleAlts)),
+    description: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaDescription)),
+    tags: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaEpisodeSchemaTags)),
+    thumbnailText: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaThumbText, { thumbTextRule: thumbTextRule(), noNameRule: noNameRule() })),
+    thumbnailPrompt: z.string().describe(promptText(PipelinePromptKey.ImageEpisodeSchemaThumbPromptB)),
+    thumbnailPromptConfront: z.string().describe(promptText(PipelinePromptKey.ImageEpisodeSchemaThumbPromptA)),
+    thumbnailPromptBurst: z.string().describe(promptText(PipelinePromptKey.ImageEpisodeSchemaThumbPromptC)),
+    characterLook: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaCharacterLook)),
+    shortTitle: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaShortTitle, { hookTitleRule: hookTitleRule() })),
+    shortDescription: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaShortDescription)),
+    coldOpen: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaColdOpen, { coldOpenRule: coldOpenRule() })),
+    hookText: z.string().optional().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaHookText, { noNameRule: noNameRule() })),
+    shortScript: z.string().describe(promptText(PipelinePromptKey.MetaEpisodeSchemaShortScript)),
+  });
+
+  return schema;
+}
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
+/** Các đoạn cuối của chương đưa AI viết meta tập. */
+const EPISODE_BODY_TAIL_CHARS = 1500;
+
+/** Số giây trong một giờ. */
+const SECONDS_PER_HOUR = 3600;
+
+/** Số ký tự đầu của tóm tắt mỗi chương đưa AI viết meta tập. */
+const EPISODE_SUMMARY_CHARS = 600;
+
+/** Số ký tự đầu của story bible đưa vào prompt meta tập. */
+const EPISODE_BIBLE_CHARS = 2000;
+
+/** Tóm tắt + đoạn cuối của từng chương trong tập, ngăn cách bằng dòng trống. */
+function episodeBody(o: EpisodeInput): string {
+  const parts = o.chapters.map(({ chapter: c }) => `Chương ${c.number}: ${c.title}\n  Tóm tắt: ${clip(c.summary, EPISODE_SUMMARY_CHARS)}\n  Đoạn cuối: ${clip(c.content.slice(-EPISODE_BODY_TAIL_CHARS), EPISODE_BODY_TAIL_CHARS)}`);
+
+  return parts.join("\n\n");
+}
+
 async function writeMeta(o: EpisodeInput, seoText: string | null, total: number) {
-  const body = o.chapters.map(({ chapter: c }) => `Chương ${c.number}: ${c.title}\n  Tóm tắt: ${clip(c.summary, 600)}\n  Đoạn cuối: ${clip(c.content.slice(-1500), 1500)}`).join("\n\n");
-  return textProvider().generateJson({
-    system: "Bạn là chuyên gia YouTube kênh truyện audio tiên hiệp Việt Nam, tối ưu CTR và watch time.",
-    prompt: `Đây là TẬP ${o.episodeNo} dài ${(total / 3600).toFixed(1)} giờ (nhãn '${fullLabel(total)}'), nghe liền mạch chương ${o.from}–${o.to}.\n\nTruyện: ${o.s.title}\nCốt truyện: ${o.s.premise}\nNhân vật/bối cảnh:\n${o.s.bible.slice(0, 2000)}\n\n${body}${
-      seoText ? `\n\nTừ khóa người xem Việt Nam tìm thật (vidIQ, xếp theo điểm). Tiêu đề giật tít KHÔNG chèn từ khóa; mô tả và tag đầu dùng từ khóa điểm cao:\n${seoText}` : ""
-    }`,
-    schema: episodeSchema,
-    temperature: 0.8,
-    tier: "quality",
-    job: "seo",
-  });
+  const seoBlock = seoText ? promptText(PipelinePromptKey.MetaEpisodeSeoBlock, { seoText }) : "";
+  const hours = (total / SECONDS_PER_HOUR).toFixed(1);
+  const fullLabelText = fullLabel(total);
+  const bible = o.s.bible.slice(0, EPISODE_BIBLE_CHARS);
+  const body = episodeBody(o);
+  const system = promptText(PipelinePromptKey.MetaEpisodeSystem);
+  const prompt = promptText(PipelinePromptKey.MetaEpisodeUser, { episodeNo: String(o.episodeNo), hours, fullLabelText, from: String(o.from), to: String(o.to), title: o.s.title, premise: o.s.premise, bible, body, seoBlock });
+  const meta = await textProvider().generateJson({ system, prompt, schema: episodeSchema(), temperature: 0.8, tier: "quality", job: "seo" });
+
+  return meta;
 }
 
 /**
@@ -128,7 +156,8 @@ async function coldOpenClips(o: EpisodeInput, dir: string, scenes: { text: strin
   }
 }
 
-async function makeColdOpen(o: EpisodeInput, m: z.infer<typeof episodeSchema>, music: string | null): Promise<{ file: string; seconds: number } | null> {
+/** Dựng đoạn mở đầu cao trào của tập từ lời `coldOpen` của meta; ném lỗi khi meta thiếu lời. */
+async function makeColdOpen(o: EpisodeInput, m: z.infer<ReturnType<typeof episodeSchema>>, music: string | null): Promise<{ file: string; seconds: number } | null> {
   if (!m.coldOpen?.trim()) throw new Error("Meta tập thiếu lời đoạn mở đầu (coldOpen)");
   try {
     const dir = path.join(o.dir, "cold");
@@ -221,12 +250,16 @@ export type ThumbVariant = { id: ThumbId; file: string };
  * Lưu thumb-a/b/c.jpg; (a) còn được chép thành thumbnail.jpg (màn web + đăng lại dùng tên này).
  * (a) lỗi thì không có thumbnail (như trước); (b)/(c) lỗi chỉ bỏ phương án đó.
  */
-async function makeThumbnails(o: EpisodeInput, m: z.infer<typeof episodeSchema>): Promise<ThumbVariant[]> {
+async function makeThumbnails(o: EpisodeInput, m: z.infer<ReturnType<typeof episodeSchema>>): Promise<ThumbVariant[]> {
   const prompts: Record<ThumbId, string> = { a: m.thumbnailPromptConfront, b: m.thumbnailPrompt, c: m.thumbnailPromptBurst };
   const out: ThumbVariant[] = [];
+  const styles = thumbStyles();
   for (const [i, id] of THUMB_IDS.entries()) {
     try {
-      const file = await thumbnail(o.dir, `${prompts[id] || m.thumbnailPrompt}, ${THUMB_STYLE[id]}, ${m.characterLook}`, m.thumbnailText, { name: thumbFile(id).replace(/\.jpg$/, ""), seed: 42 + i * 101, refs: o.heroRef ? [o.heroRef] : undefined, layout: THUMB_LAYOUT[id] });
+      const imagePrompt = `${prompts[id] || m.thumbnailPrompt}, ${styles[id]}, ${m.characterLook}`;
+      const name = thumbFile(id).replace(/\.jpg$/, "");
+      const refs = o.heroRef ? [o.heroRef] : undefined;
+      const file = await thumbnail(o.dir, imagePrompt, m.thumbnailText, { name, seed: thumbSeed(EPISODE_THUMB_SEED, i), refs, layout: THUMB_LAYOUT[id] });
       out.push({ id, file });
     } catch (e) {
       console.warn(`⚠ Thumbnail ${id.toUpperCase()} lỗi:`, e instanceof Error ? e.message : e);

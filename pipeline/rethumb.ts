@@ -13,16 +13,26 @@ import { Tracker } from "./progress";
 import { heroRef } from "./hero";
 import { ensureRelease, uploadAsset } from "./release";
 import { thumbnail } from "./render";
-import { THUMB_IDS, THUMB_LAYOUT, THUMB_STYLE, thumbFile, type ThumbId } from "./thumb-plan";
+import { THUMB_IDS, THUMB_LAYOUT, thumbStyles, thumbFile, thumbSeed, type ThumbId } from "./thumb-plan";
 import { chooseThumbnail, setThumbnail } from "./youtube";
-import { NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules";
+import { noNameRule, thumbTextRule } from "@/lib/meta-rules";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
-export const rethumbSchema = z.object({
-  thumbnailText: z.string().describe(`Chữ trên thumbnail: ${THUMB_TEXT_RULE}; ${NO_NAME_RULE}`),
-  a: z.string().describe("English prompt A: the main character on the LEFT and the main villain / monster of THIS video on the RIGHT clashing head-on in mid-fight, their attacks or weapons colliding in the center with an explosion of light and sparks, both faces clearly visible with intense expressions, the villain looks clearly different from the hero (age, build, outfit colors, aura color), both figures in the upper two-thirds of the frame, bottom third darker and simpler for big text, high contrast, saturated colors"),
-  b: z.string().describe("English prompt B: EXTREME close-up of the main character's face filling 50-60% of the frame at the most dramatic moment, extreme expression, glowing eyes, face on the LEFT half, plain dark RIGHT 40% for big text, very high contrast"),
-  c: z.string().describe("English prompt C: the main character at the moment of an explosive power surge (energy blast, lightning, shockwave), fierce expression, high contrast, saturated colors, right 40% darker and simpler for big text"),
-});
+/** Seed gốc vẽ lại thumbnail. */
+const RETHUMB_SEED = 77;
+
+/** Schema chữ + 3 prompt ảnh thumbnail; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
+export function rethumbSchema() {
+  const schema = z.object({
+    thumbnailText: z.string().describe(promptText(PipelinePromptKey.MetaRethumbSchemaThumbText, { thumbTextRule: thumbTextRule(), noNameRule: noNameRule() })),
+    a: z.string().describe(promptText(PipelinePromptKey.ImageRethumbSchemaA)),
+    b: z.string().describe(promptText(PipelinePromptKey.ImageRethumbSchemaB)),
+    c: z.string().describe(promptText(PipelinePromptKey.ImageRethumbSchemaC)),
+  });
+
+  return schema;
+}
 
 export async function rethumb(videoId: number) {
   await loadSecrets(true);
@@ -40,19 +50,24 @@ export async function rethumb(videoId: number) {
   // Ngoại hình + ảnh mẫu nam chính CỐ ĐỊNH của bộ (hero.ts) — thumbnail cùng một mặt với video.
   const hero = await heroRef(s, dir);
   const look = hero.look;
+  const chapterLines = chs.map((x) => `Chương ${x.number} — ${x.title}: ${x.summary}`).join("\n");
   const m = await textProvider().generateJson({
-    system: "Bạn là chuyên gia thumbnail YouTube kênh truyện audio tiên hiệp, tối ưu tỉ lệ bấm ở mục Video đề xuất.",
-    prompt: `Truyện: ${s.title}\nTiêu đề video: ${v.meta.title}\nNhân vật chính: ${look}\n\n${chs.map((x) => `Chương ${x.number} — ${x.title}: ${x.summary}`).join("\n")}\n\nViết chữ thumbnail và 3 prompt ảnh cho 3 phương án.`,
-    schema: rethumbSchema,
+    system: promptText(PipelinePromptKey.MetaRethumbSystem),
+    prompt: promptText(PipelinePromptKey.MetaRethumbUser, { title: s.title, videoTitle: v.meta.title, look, chapterLines }),
+    schema: rethumbSchema(),
     temperature: 0.8,
     tier: "cheap",
     job: "seo",
   });
   const releaseId = await ensureRelease(videoId, false);
   const thumbs: { id: ThumbId; file: string }[] = [];
+  const styles = thumbStyles();
   for (const [i, id] of THUMB_IDS.entries()) {
     try {
-      const file = await thumbnail(dir, `${m[id]}, ${THUMB_STYLE[id]}, ${look}`, m.thumbnailText, { name: thumbFile(id).replace(/\.jpg$/, ""), seed: 77 + i * 101, refs: hero.file ? [hero.file] : undefined, layout: THUMB_LAYOUT[id] });
+      const imagePrompt = `${m[id]}, ${styles[id]}, ${look}`;
+      const name = thumbFile(id).replace(/\.jpg$/, "");
+      const refs = hero.file ? [hero.file] : undefined;
+      const file = await thumbnail(dir, imagePrompt, m.thumbnailText, { name, seed: thumbSeed(RETHUMB_SEED, i), refs, layout: THUMB_LAYOUT[id] });
       await uploadAsset(videoId, releaseId, file, thumbFile(id));
       thumbs.push({ id, file });
       console.log(`  ✔ Thumbnail ${id.toUpperCase()}`);

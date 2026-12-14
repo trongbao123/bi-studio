@@ -33,10 +33,10 @@ describe("thumbnail đối đầu: chữ dải dưới", () => {
     expect(f).toContain("Y/H-0.5");
   });
   it("phương án mặc định (a) là đối đầu, chữ dưới", async () => {
-    const { DEFAULT_THUMB, THUMB_LAYOUT, THUMB_STYLE } = await import("./thumb-plan");
+    const { DEFAULT_THUMB, THUMB_LAYOUT, thumbStyles } = await import("./thumb-plan");
     expect(DEFAULT_THUMB).toBe("a");
     expect(THUMB_LAYOUT.a).toBe("bottom");
-    expect(THUMB_STYLE.a).toContain("villain");
+    expect(thumbStyles().a).toContain("image.thumb_style_a");
   });
 });
 

@@ -7,7 +7,9 @@ import { db } from "@/db";
 import { appSettings, type Series } from "@/db/schema";
 import { ffmpeg } from "./ffmpeg";
 import { drawImage } from "./images";
-import { ART_STYLE, characterLookFor } from "./prompts";
+import { artStyle, characterLookFor } from "./prompts";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export type HeroRef = { look: string; file: string | null };
 type Stored = { look: string; jpg?: string };
@@ -15,8 +17,11 @@ type Stored = { look: string; jpg?: string };
 export const heroKey = (seriesId: number) => `hero_ref_${seriesId}`;
 
 /** Prompt ảnh mẫu: toàn thân + mặt rõ, nền trơn — để model chỉ học nhân vật, không học bối cảnh. */
-export const heroPrompt = (look: string) =>
-  `${ART_STYLE}. Character reference sheet of ONE young man: ${look}. Full body standing front view, face clearly visible and well lit, calm expression, plain soft grey background, no other people, no text`;
+export function heroPrompt(look: string): string {
+  const prompt = promptText(PipelinePromptKey.ImageHeroPrompt, { artStyle: artStyle(), look });
+
+  return prompt;
+}
 
 /**
  * Mô tả + ảnh mẫu nam chính của bộ truyện (ghi file vào `dir`). Chưa có thì tạo và lưu. Lỗi vẽ ảnh mẫu (hết lượt…)

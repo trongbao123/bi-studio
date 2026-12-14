@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fluxSize, preferRoute } from "./images";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 
 describe("fluxSize", () => {
   it("giữ đúng khung video dài / Short (bội số 64)", () => {
@@ -31,7 +32,7 @@ describe("ảnh bị chặn kiểm duyệt", () => {
     expect(p).not.toMatch(/blood spraying|corpses|stabbing/i);
     expect(p).toContain("giant toad");
     expect(p).toContain("glowing green poison mist");
-    expect(p).toContain("no blood");
+    expect(p).toContain(PipelinePromptKey.ImageSoftenPrompt);
   });
 });
 

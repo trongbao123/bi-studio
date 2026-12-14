@@ -30,7 +30,7 @@ import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions } from "@/lib/story/life-title";
-import { clampLifeThumbText, LIFE_THUMB_LAYOUT, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
+import { clampLifeThumbText, LIFE_THUMB_LAYOUT, lifeThumbStyle, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
 import { blastFilter, blastPaletteFor, type BlastLayout, type BlastPalette } from "./thumb-blast";
@@ -95,6 +95,8 @@ import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-poli
 import { exitWhenUsageSettled, recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
 import { manualRequeueValues, planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 // Đường dẫn tương đối (ffmpeg chạy ở gốc repo): đường dẫn tuyệt đối trên Windows có "C:" làm vỡ cú pháp filter của drawtext.
 const FONT_DIR = "pipeline/fonts";
@@ -1508,9 +1510,13 @@ export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: Thum
   const prompts = lifeThumbPrompts(o.m as Parameters<typeof lifeThumbPrompts>[0]);
   const palette = blastPaletteFor(o.number);
   const out: { id: ThumbId; file: string }[] = [];
+  const thumbStyleByVariant = lifeThumbStyle();
   for (const [i, id] of THUMB_IDS.entries()) {
     try {
-      const file = await thumbnail(o.dir, `${prompts[id]}, ${LIFE_THUMB_STYLE[id]}, ${o.m.characterLook}`, texts[id], { name: thumbFile(id).replace(/\.jpg$/, ""), seed: LIFE_THUMB_SEED + i * THUMB_SEED_STEP, layout: LIFE_THUMB_LAYOUT[id], palette });
+      const imagePrompt = `${prompts[id]}, ${thumbStyleByVariant[id]}, ${o.m.characterLook}`;
+      const name = thumbFile(id).replace(/\.jpg$/, "");
+      const seed = LIFE_THUMB_SEED + i * THUMB_SEED_STEP;
+      const file = await thumbnail(o.dir, imagePrompt, texts[id], { name, seed, layout: LIFE_THUMB_LAYOUT[id], palette });
       out.push({ id, file });
     } catch (e) {
       if (e instanceof QuotaExhaustedError) throw e;
@@ -1811,14 +1817,20 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const sourceScript = life ? await lifeVoiceScript(longText, dir, tag) : null;
     const opening = await directedOpeningFor({ content: c.content, sourceScript, longText, choose: async (quotes) => {
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
-      return cached(path.join(dir, `hook-line-${selectionKey}.json`), async () => {
+      const hookFile = path.join(dir, `hook-line-${selectionKey}.json`);
+      const system = promptText(PipelinePromptKey.MetaHookLineSystem);
+      const pick = async () => {
         const result = await textProvider().generateJson({
           job: "hook-line-picker", tier: "cheap",
-          system: "Chọn đúng một câu thoại nguyên văn đủ sức mở phim ở giây đầu: có xung đột cụ thể, đúng lời hứa của tiêu đề, tự hiểu khi đứng riêng và giữ kín lời giải. Trả chỉ số trong danh sách.",
+          system,
           prompt: JSON.stringify({ title: c.title, quotes }), schema: z.object({ index: z.number().int().min(0).max(quotes.length - 1) }),
         });
+
         return quotes[result.index];
-      });
+      };
+      const picked = await cached(hookFile, pick);
+
+      return picked;
     } });
     const directed = opening?.script ?? sourceScript;
     const narratedStory = directed ? directed.turns.map(turn => stripTags(turn.text)).join("\n") : longText;

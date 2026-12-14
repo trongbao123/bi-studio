@@ -10,27 +10,34 @@ import type { Tracker } from "./progress";
 import { finishI2v, kaggleAuth, KERNEL_TIMEOUT_MINUTES, runI2v, startI2v, type I2vEvents, type I2vOutcome, type I2vSession } from "./kaggle";
 import type { I2vClip, I2vProgress, I2vStage } from "@/lib/flow/progress";
 import { stillFrames } from "./still";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Ảnh gửi Kaggle: bỏ vùng logo, scale/crop về đúng kích thước clip (nhỏ ≈ 100 KB thay vì 2,5 MB). */
 export async function prepareClipImage(src: string, out: string, logoCrop = ""): Promise<void> {
   await ffmpeg(["-i", src, "-vf", `${logoCrop}scale=${CLIP_WIDTH}:${CLIP_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,crop=${CLIP_WIDTH}:${CLIP_HEIGHT}`, "-q:v", "3", "-frames:v", "1", out]);
 }
 
+/** Số ký tự đầu của prompt ảnh mỗi cảnh đưa AI viết chuyển động. */
+const MOTION_IMAGE_CHARS = 300;
+
+/** Số ký tự đầu của đoạn truyện mỗi cảnh đưa AI viết chuyển động. */
+const MOTION_STORY_CHARS = 400;
+
+/** Danh sách cảnh đánh số (prompt ảnh + đoạn truyện cắt gọn) đưa AI viết chuyển động. */
+function motionSceneLines(scenes: { prompt: string; text: string }[]): string {
+  const lines = scenes.map((s, i) => `${i + 1}. IMAGE: ${s.prompt.slice(0, MOTION_IMAGE_CHARS)}\n   STORY: ${s.text.slice(0, MOTION_STORY_CHARS)}`);
+
+  return lines.join("\n\n");
+}
+
 /** AI rẻ viết prompt chuyển động (tiếng Anh) cho từng cảnh từ prompt ảnh + đoạn truyện. Thiếu/lỗi thì dùng chuyển động chung an toàn. */
 export async function motionPrompts(scenes: { prompt: string; text: string }[]): Promise<string[]> {
-  const fallback = "spiritual energy aura bursting around the character, hair and robe whipping in a strong wind, glowing particles swirling";
+  const fallback = promptText(PipelinePromptKey.ImageMotionFallback);
   try {
-    const { motions } = await textProvider().generateJson({
-      system: "You write short motion prompts for an image-to-video model (LTX-Video). Describe dramatic xianxia visual effects and strong motion around the characters already in the picture — the model distorts faces and invents objects when asked for body actions or camera moves.",
-      prompt:
-        "For each scene write ONE English motion prompt (12–25 words) of DRAMATIC, clearly visible motion fitting the story: qi aura erupting, lightning crackling, energy shockwave rippling, flames roaring, sparks and debris flying, storm clouds churning, strong wind whipping hair and robes, glowing eyes, small head turn. " +
-        "Characters keep their pose (no walking, fighting, swinging weapons), NO camera moves, no new characters. Return one item per scene in order.\n\n" +
-        scenes.map((s, i) => `${i + 1}. IMAGE: ${s.prompt.slice(0, 300)}\n   STORY: ${s.text.slice(0, 400)}`).join("\n\n"),
-      schema: z.object({ motions: z.array(z.string()) }),
-      temperature: 0.6,
-      tier: "cheap",
-      job: "scene-prompts",
-    });
+    const system = promptText(PipelinePromptKey.ImageMotionSystem);
+    const prompt = `${promptText(PipelinePromptKey.ImageMotionUser)}${motionSceneLines(scenes)}`;
+    const { motions } = await textProvider().generateJson({ system, prompt, schema: z.object({ motions: z.array(z.string()) }), temperature: 0.6, tier: "cheap", job: "scene-prompts" });
     return scenes.map((_, i) => motionPrompt(motions[i] || fallback));
   } catch (e) {
     console.warn("⚠ Không viết được prompt chuyển động, dùng mẫu chung:", e instanceof Error ? e.message : e);
@@ -217,7 +224,7 @@ export async function i2vSweep(dir = "/tmp/i2v-in"): Promise<void> {
   if (!image) throw new Error(`Cần ít nhất 1 ảnh long-img-1*.jpg trong ${dir} (gh release download video-16 -p 'long-img-1*.jpg')`);
   const work = path.join(dir, "i2v-sweep");
   await mkdir(work, { recursive: true });
-  const motion = "purple demonic aura erupting around him, golden lightning crackling, robe and hair whipping in a violent wind, sparks flying";
+  const motion = promptText(PipelinePromptKey.ImageSweepSampleMotion);
   const cells = sweepCells({ motion, endStrengths: [0, 0.3, 0.5], styles: ["effects", "action"] });
   // Cùng MỘT ảnh cho mọi ô: chênh lệch đo được chỉ do tham số, không do ảnh khác nhau.
   const src = path.join(work, "in.jpg");
@@ -278,7 +285,7 @@ export async function i2vModelProbe(name: string, dir = "/tmp/i2v-in"): Promise<
   const src = path.join(work, "in.jpg");
   // Cắt ảnh về đúng khung của model này (CogVideoX cố định 720×480, LTX 768×448).
   await ffmpeg(["-i", path.join(dir, image), "-vf", `scale=${probe.width}:${probe.height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${probe.width}:${probe.height}`, "-q:v", "3", "-frames:v", "1", src]);
-  const motion = "purple demonic aura erupting around him, golden lightning crackling, robe and hair whipping in a violent wind, sparks flying";
+  const motion = promptText(PipelinePromptKey.ImageSweepSampleMotion);
   const cells = sweepCells({ motion, endStrengths: [CLIP_END_STRENGTH], styles: ["effects", "action"] });
   const jobs = cells.map((c) => ({ id: c.id, image: "in.jpg", prompt: c.prompt, negative: c.negative, endStrength: c.endStrength, frames: probe.frames, file: src }));
   lap(`Thăm dò ${name} (${probe.repo}) — ${probe.width}×${probe.height}, ${probe.frames} khung @ ${probe.fps}fps`);
@@ -319,8 +326,8 @@ export async function kaggleTest(dir = "/tmp/i2v-in", logoCrop = ""): Promise<vo
   const work = path.join(dir, "kaggle-test");
   await mkdir(work, { recursive: true });
   const motions = [
-    "purple demonic aura erupting and swirling around him, hair and robe whipping in a strong wind, candle flames roaring, sparks flying",
-    "golden lightning crackling across the sky, storm clouds churning, robe billowing in a violent wind, glowing qi shockwave rippling outward",
+    promptText(PipelinePromptKey.ImageModelSampleMotionA),
+    promptText(PipelinePromptKey.ImageModelSampleMotionB),
   ].map(motionPrompt);
   const jobs: (ClipJob & { file: string })[] = [];
   for (const [id, name] of images.entries()) {

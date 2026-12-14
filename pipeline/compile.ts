@@ -26,8 +26,10 @@ import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
-import { HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules";
+import { hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Ghi vai graphic (thumbnail bản gộp) vào crew_jobs (spec §6) — song song với log cũ. */
 const recorder = new CrewRecorder();
@@ -41,15 +43,20 @@ const RETRY_AFTER_HOURS = 24;
 /** Tập ngày lỗi thì thử lại sau ngần này giờ (lượt daily kế tiếp) — không chờ cả ngày vì còn lịch 15h. */
 const EPISODE_RETRY_AFTER_HOURS = 5;
 
-export const metaSchema = z.object({
-  title: z.string().describe(`Tiêu đề YouTube 40–75 ký tự về khoảnh khắc gay cấn nhất các chương gộp; ${HOOK_TITLE_RULE}`),
-  titleAlternatives: z.array(z.string()).describe("2 phương án tiêu đề giật tít khác, góc tò mò khác nhau, cùng khuôn"),
-  description: z.string().describe("Mô tả 220–300 từ, 3–4 đoạn (KHÔNG kèm mục lục chương, hệ thống tự thêm): câu đầu chứa tên truyện; giới thiệu hấp dẫn các chương gộp, không spoil kết; nhắc tên truyện ≥ 2 lần, lồng ≥ 1/3 số tag; kêu gọi đăng ký/like/bật chuông; dòng cuối 3–5 hashtag"),
-  tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU viết y như người xem gõ tìm (vd 'truyện tu tiên', KHÔNG viết 'truyen tu tien'); ít nhất 5 tag lấy nguyên văn từ danh sách từ khóa vidIQ, tổng 300–480 ký tự; tag đầu là từ khóa tìm kiếm điểm cao nhất, có tên truyện; trộn tag ngắn và dài; không trùng"),
-  thumbnailText: z.string().describe(`Chữ trên thumbnail: ${THUMB_TEXT_RULE}; ${NO_NAME_RULE}`),
-  thumbnailPrompt: z.string().describe("English image prompt for a YouTube thumbnail: extreme close-up of the main character's face and upper body at a dramatic moment, intense emotion, glowing eyes or energy, one focal point on the LEFT half, darker simpler RIGHT 40% for big text, high contrast, saturated colors"),
-  characterLook: z.string().describe("English: mô tả ngoại hình nhân vật chính"),
-});
+/** Schema meta video gộp; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
+export function metaSchema() {
+  const schema = z.object({
+    title: z.string().describe(promptText(PipelinePromptKey.MetaCompileSchemaTitle, { hookTitleRule: hookTitleRule() })),
+    titleAlternatives: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaCompileSchemaTitleAlts)),
+    description: z.string().describe(promptText(PipelinePromptKey.MetaCompileSchemaDescription)),
+    tags: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaCompileSchemaTags)),
+    thumbnailText: z.string().describe(promptText(PipelinePromptKey.MetaCompileSchemaThumbText, { thumbTextRule: thumbTextRule(), noNameRule: noNameRule() })),
+    thumbnailPrompt: z.string().describe(promptText(PipelinePromptKey.ImageCompileSchemaThumbPrompt)),
+    characterLook: z.string().describe(promptText(PipelinePromptKey.MetaCompileSchemaCharacterLook)),
+  });
+
+  return schema;
+}
 
 export type Row = {
   id: number;
@@ -151,6 +158,9 @@ async function concatLongs(files: string[], dir: string, out: string, total: num
   ]);
 }
 
+/** Số ký tự đầu của story bible đưa vào prompt meta video gộp. */
+const COMPILE_BIBLE_CHARS = 2000;
+
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 async function buildMeta(s: typeof series.$inferSelect, batch: Row[], label: string, durations: number[]) {
@@ -159,12 +169,12 @@ async function buildMeta(s: typeof series.$inferSelect, batch: Row[], label: str
   console.log(`  Từ khóa: ${seo?.keywords.slice(0, 6).map((k) => `${k.keyword} (${k.overall})`).join(", ") ?? "không có"}`);
   const hours = (durations.reduce((a, b) => a + b, 0) / 3600).toFixed(1);
   const chaptersText = batch.map((r) => `Chương ${r.number}: ${r.title}${r.summary ? `\n  ${clip(r.summary, 600)}` : ""}`).join("\n");
+  const seoBlock = seo ? promptText(PipelinePromptKey.MetaCompileSeoBlock, { seo: seo.text }) : "";
+  const bible = s.bible.slice(0, COMPILE_BIBLE_CHARS);
   const m = await textProvider().generateJson({
-    system: "Bạn là chuyên gia YouTube kênh truyện audio tiên hiệp Việt Nam, tối ưu CTR và watch time.",
-    prompt: `Đây là BẢN GỘP video dài ${hours} giờ, nghe liền mạch các chương ${label} của một truyện.\n\nTruyện: ${s.title}\nCốt truyện: ${s.premise}\nNhân vật/bối cảnh:\n${s.bible.slice(0, 2000)}\n\nCác chương trong bản gộp:\n${chaptersText}${
-      seo ? `\n\nTừ khóa người xem Việt Nam tìm thật trên YouTube (vidIQ, xếp theo điểm). Tiêu đề giật tít KHÔNG chèn từ khóa; đoạn đầu mô tả và tag đầu dùng từ khóa điểm cao; không nhồi nhét:\n${seo.text}` : ""
-    }`,
-    schema: metaSchema,
+    system: promptText(PipelinePromptKey.MetaCompileSystem),
+    prompt: promptText(PipelinePromptKey.MetaCompileUser, { hours, label, title: s.title, premise: s.premise, bible, chaptersText, seoBlock }),
+    schema: metaSchema(),
     temperature: 0.8,
     tier: "quality",
     job: "seo",
@@ -347,7 +357,7 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
 }
 
 /** Thumbnail mới (cận mặt nhân vật chính); AI vẽ lỗi / hết quota thì dùng lại thumbnail chương cuối, không có thì đăng không thumbnail. */
-async function makeThumbnail(dir: string, m: z.infer<typeof metaSchema>, label: string, lastVideoId: number) {
+async function makeThumbnail(dir: string, m: z.infer<ReturnType<typeof metaSchema>>, label: string, lastVideoId: number) {
   try {
     return await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, m.thumbnailText);
   } catch (e) {

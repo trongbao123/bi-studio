@@ -2,17 +2,19 @@ import { loadSecrets } from "@/lib/secrets";
 import { textProvider } from "@/lib/ai";
 import { buildTrendsPrompt, insightsSchema, loadTrends, parseVideos, saveTrends, scannedWithin, type TrendChannel, type TrendVideo } from "@/lib/trends";
 import { callVidiq, closeVidiq, vidiqSchema } from "./vidiq";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Từ khóa gốc của ngách — người xem tìm đúng các cụm này. */
 /** Từ khoá quét + vai chuyên gia tóm tắt, theo kênh (trước 7/12/2026 chỉ có bộ tu tiên cho kênh cũ). */
-const CHANNEL_TRENDS: Record<TrendChannel, { seeds: string[]; expert: string }> = {
+const CHANNEL_TRENDS: Record<TrendChannel, { seeds: string[]; expert: PipelinePromptKey }> = {
   "chuyen-doi": {
     seeds: ["chuyện đời", "câu chuyện cảm động", "truyện đời thường"],
-    expert: "kênh kể chuyện đời cảm động (gia đình, mẹ chồng nàng dâu, cha mẹ già, nghèo khó vươn lên) dạng audio dài tại Việt Nam",
+    expert: PipelinePromptKey.MetaTrendsExpertLife,
   },
   "lich-su": {
     seeds: ["lịch sử Việt Nam", "kể chuyện lịch sử", "trận đánh lịch sử"],
-    expert: "kênh kể chuyện lịch sử (Việt Nam và thế giới, trận đánh, nhân vật) dạng video dài tại Việt Nam",
+    expert: PipelinePromptKey.MetaTrendsExpertHistory,
   },
 };
 const WINDOW_DAYS = 30;
@@ -47,7 +49,7 @@ const dedupe = (list: TrendVideo[]) => [...new Map(list.map((v) => [v.url ?? v.t
  * Dùng cho tiêu đề/thumbnail ở bước SEO và dàn ý chương. Không có vidIQ hoặc mọi tool lỗi thì không ghi gì.
  */
 export async function scanTrends(channel: TrendChannel) {
-  const { seeds: SEEDS, expert } = CHANNEL_TRENDS[channel];
+  const { seeds: SEEDS, expert: expertKey } = CHANNEL_TRENDS[channel];
   // Key vidIQ lưu mã hoá trong DB (Cài đặt AI) — chạy riêng bằng CLI thì phải nạp, không thì vidIQ im lặng trả rỗng.
   await loadSecrets(true);
   // vidIQ nhận ngày dạng YYYY-MM-DD (ISO đầy đủ có giờ bị từ chối).
@@ -81,14 +83,11 @@ export async function scanTrends(channel: TrendChannel) {
   const prev = await loadTrends(channel);
   let insights = null;
   try {
-    insights = await textProvider().generateJson({
-      system: `Bạn là chuyên gia tăng trưởng YouTube cho ${expert}, tối ưu view và RPM.`,
-      prompt: `Dữ liệu vidIQ vừa quét (Việt Nam, ${WINDOW_DAYS} ngày gần nhất):\n\n${buildTrendsPrompt({ ...raw, texts })}\n\nTóm thành insight dùng được ngay cho kênh: chỉ rút ra điều có bằng chứng trong dữ liệu, cụ thể, không nói chung chung. Mỗi danh sách 3–6 mục; "actions" là việc cụ thể kênh nên làm tuần này (đề tài, cách đặt tiêu đề/thumbnail, độ dài, lịch đăng).`,
-      schema: insightsSchema,
-      temperature: 0.4,
-      tier: "cheap",
-      job: "trend-analyst",
-    });
+    const trendsPrompt = buildTrendsPrompt({ ...raw, texts });
+    const expert = promptText(expertKey);
+    const system = promptText(PipelinePromptKey.MetaTrendsSystem, { expert });
+    const prompt = promptText(PipelinePromptKey.MetaTrendsUser, { windowDays: String(WINDOW_DAYS), trendsPrompt });
+    insights = await textProvider().generateJson({ system, prompt, schema: insightsSchema, temperature: 0.4, tier: "cheap", job: "trend-analyst" });
   } catch (e) {
     console.warn("⚠ AI tóm tắt xu hướng lỗi:", e instanceof Error ? e.message : e);
   }

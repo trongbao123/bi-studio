@@ -31,6 +31,8 @@ import { duration, ffmpeg, pool, streamSignature } from "./ffmpeg";
 import { assBurnFilter, clipShot, crossfadeGroup, lifeDirectorShots, NORMAL, shot, videoGradeFilter, xfadeNameOf, type Narration, type Quality } from "./render";
 import { cuesForSegment, toAss, type Cue } from "./text";
 import { fadesToNext, GROUP_SIZE, planLongShots, type PlannedShot, type ShotFrame } from "./render-timeline";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Tiền tố "s" của `shotIdOf` (edl.ts) — bóc lại số thứ tự ảnh từ shotId để biết nhóm nào bị vá. */
 const SHOT_ID_PREFIX_LENGTH = 1;
@@ -292,8 +294,8 @@ export function makeLifeRerender(o: LifeRerenderInput): LifeRerender {
   return { rerender, discardRound, dispose };
 }
 
-/** Ngữ cảnh phong cách kênh chuyện đời cho QC AI (spec §8.1) — kể ngôi "tôi"/người kể, tĩnh, cảm xúc, không chuyển cảnh giật. */
-const LIFE_QC_CONTEXT = "Kênh chuyện đời: kể chuyện đời thường ngôi \"tôi\"/người kể, cảm xúc, tĩnh, chuyển cảnh chỉ crossfade/qua đen, không giật/chớp.";
+/** Ngữ cảnh phong cách kênh chuyện đời cho QC AI (spec §8.1), đọc từ kho prompt. */
+const lifeQcContext = (): string => promptText(PipelinePromptKey.MetaLifeQcContext);
 
 export type RunLifeRevisionInput = {
   videoId: number;
@@ -338,7 +340,7 @@ export async function runLifeRevision(o: RunLifeRevisionInput): Promise<{ file: 
     imgOf: o.imgOf, motionClips: o.motionClips,
   });
   try {
-    const context = `${LIFE_QC_CONTEXT} Đề tài: ${o.title}.${o.returnNote ? ` Chủ kênh yêu cầu xem lại: ${o.returnNote}` : ""}`;
+    const context = `${lifeQcContext()} Đề tài: ${o.title}.${o.returnNote ? ` Chủ kênh yêu cầu xem lại: ${o.returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId: o.videoId, channel: "chuyen-doi", file: o.file, shots, edl: o.edl, cues: o.narration.cues, seconds: o.narration.seconds,
       lessons: await lessonsFor({ role: "film-editor", channel: "chuyen-doi" }),

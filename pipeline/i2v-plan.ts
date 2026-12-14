@@ -1,6 +1,8 @@
 // Clip động (image-to-video trên GPU free của Kaggle): phần THUẦN — chọn cảnh, dựng manifest/metadata kernel, ghép clip + ảnh tĩnh.
 // Không gọi mạng, không chạy ffmpeg; phần chạy thật nằm ở kaggle.ts / i2v.ts.
 import { STILL_FADE_SECONDS, STILL_FPS, STILL_TIMESCALE, subsFilter } from "./still";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Mỗi chương 20–24 clip (~25 phút GPU T4 gồm nạp model; tuần ~3 giờ / 30 giờ free). Tập 3 chương ≈ 60–72 clip. */
 export const CLIPS_PER_CHAPTER = { min: 20, max: 24 } as const;
@@ -95,8 +97,7 @@ export function pickClipScenes(scenes: SceneSpan[], limits: { min: number; max: 
  * Negative chung gửi kèm manifest (run.py chỉ dùng bản của mình khi manifest thiếu khoá này) — để chỗ duy nhất sửa là đây.
  * "changing pose" nằm đây là lý do nhân vật đứng im; ô `action` của i2v-sweep.ts bỏ đúng từ đó ra để thử.
  */
-export const MOTION_NEGATIVE =
-  "worst quality, inconsistent motion, blurry, jittery, distorted, morphing, deformed face, changing face, changing pose, new objects, extra people, photorealistic, live action, camera movement, zoom, shaky camera, static, frozen, still image, watermark, text";
+export const motionNegative = (): string => promptText(PipelinePromptKey.ImageMotionNegative);
 
 /**
  * Một việc của kernel: ảnh trong dataset + prompt chuyển động tiếng Anh.
@@ -137,6 +138,8 @@ export function buildManifest(
   /** Chỗ kernel POST tiến độ về. Token nằm trong dataset Kaggle nên chỉ gửi khi thật sự cần. */
   progress?: { url: string; token: string; slug: string; videoId: number },
 ) {
+  const MOTION_NEGATIVE = motionNegative();
+
   return {
     width: model?.width ?? CLIP_WIDTH,
     height: model?.height ?? CLIP_HEIGHT,
@@ -154,9 +157,15 @@ export function buildManifest(
 }
 
 /** Đuôi prompt chuyển động: chuyển động mượt, nhân vật không biến dạng, máy quay không rung. */
-export const MOTION_SUFFIX = "dynamic epic xianxia visual effects, strong continuous motion, wind whipping hair and robes, glowing particles and sparks flying, static camera, the character keeps the same face and outfit, same 3D donghua art style";
+export const motionSuffix = (): string => promptText(PipelinePromptKey.ImageMotionSuffix);
 
-export const motionPrompt = (motion: string) => `${motion.trim().replace(/[.\s]+$/, "")}, ${MOTION_SUFFIX}`;
+/** Prompt chuyển động: mô tả đã bỏ dấu chấm cuối, nối đuôi chung. */
+export function motionPrompt(motion: string): string {
+  const trimmed = motion.trim().replace(/[.\s]+$/, "");
+  const prompt = `${trimmed}, ${motionSuffix()}`;
+
+  return prompt;
+}
 
 /** Slug (a-z0-9-) hợp lệ cho dataset/kernel Kaggle. */
 export const kaggleSlug = (kind: "data" | "run", videoId: number, stamp: number) => `mts-i2v-${kind}-${videoId}-${stamp.toString(36)}`;

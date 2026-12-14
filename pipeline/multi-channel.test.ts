@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { channelProfile, publishSpacingDays, titleMatches } from "@/lib/channel-profile";
 import { chapterPrompt, continuePrompt, outlinePrompt } from "@/lib/story/prompts";
-import { LIFE_GENRE, LIFE_PILOT, pilotOutline } from "@/lib/story/life";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { installPromptPack } from "@/lib/prompts/store";
+import { LIFE_GENRE, lifePilot, lifeSeeds, pilotOutline } from "@/lib/story/life";
+import { buildFixturePack, FIXTURE_LIST_SIZE } from "../tests/fixtures/prompt-pack";
 import { isChannelKey, MAIN_CHANNEL, ytKey } from "@/lib/youtube";
 import { ctaComment } from "./comment";
 import { composeDescription, hashtagsFor } from "./description";
@@ -15,7 +18,7 @@ const series = (o: Partial<Series> = {}): Series => ({
   autoPublish: true, channel: "chuyen-doi", voiceStyle: "v", createdAt: new Date(), ...o,
 });
 const chapter = (o: Partial<Chapter> = {}): Chapter => ({
-  id: 1, seriesId: 9, number: 1, title: LIFE_PILOT[0].title, outline: pilotOutline(LIFE_PILOT[0]), content: "", summary: "",
+  id: 1, seriesId: 9, number: 1, title: lifePilot()[0].title, outline: pilotOutline(lifePilot()[0]), content: "", summary: "",
   status: "outline", dossier: null, factIssues: null, openingGate: null, storyBible: null, createdAt: new Date(), updatedAt: new Date(), ...o,
 });
 
@@ -65,32 +68,27 @@ describe("pickSpacedSlot", () => {
 });
 
 describe("prompt chuyện đời", () => {
-  it("chương = truyện độc lập, không luật tiên hiệp, không cliffhanger", () => {
+  it("chương = truyện độc lập: system dựng từ khoá writer của chuyện đời", () => {
     const p = chapterPrompt(series(), [], chapter());
-    expect(p.prompt).toContain(LIFE_PILOT[0].title);
-    expect(p.system).toContain("HƯ CẤU");
-    expect(p.system).not.toContain("bàn tay vàng");
-    expect(p.system).toContain("KHÔNG cliffhanger");
+    expect(p.prompt).toContain(lifePilot()[0].title);
+    expect(p.system).toContain(`[${LifePromptKey.WriterSystem}]`);
   });
-  it("viết tiếp phải kết trọn vẹn", () => {
+  it("viết tiếp chuyện đời dựng từ khoá kết/giữa truyện kèm phần chung", () => {
     const base = chapterPrompt(series(), [], chapter());
     const p = continuePrompt(base, "Mẹ ơi.", 1700, true);
-    expect(p.prompt).toContain("kết trọn vẹn");
-    expect(p.prompt).toContain("KIỂU KẾT");
-    expect(p.prompt).not.toContain("cliffhanger.");
+    expect(p.prompt).toContain(`[${LifePromptKey.ContinueFinal}]`);
   });
-  it("hết truyện nạp sẵn: nghĩ truyện mới không trùng", () => {
+  it("hết truyện nạp sẵn: prompt nghĩ truyện mới dựng từ khoá outline và nhắc truyện đã có", () => {
     const p = outlinePrompt(series(), [chapter()], 5);
-    expect(p.prompt).toContain("KHÔNG lặp lại");
-    expect(p.prompt).toContain(LIFE_PILOT[0].title);
+    expect(p.prompt).toContain(`[${LifePromptKey.OutlinePrompt}]`);
+    expect(p.prompt).toContain(lifePilot()[0].title);
   });
-  it("bộ tiên hiệp vẫn dùng prompt cũ", () => {
+  it("bộ tiên hiệp không dùng khoá writer của chuyện đời", () => {
     const p = chapterPrompt(series({ genre: "Tiên hiệp", channel: "main" }), [], chapter());
-    expect(p.system).toContain("bàn tay vàng");
+    expect(p.system).not.toContain(`[${LifePromptKey.WriterSystem}]`);
   });
-  it("10 truyện thử nghiệm, truyện 1 là người mẹ không còn nơi để về", () => {
-    expect(LIFE_PILOT).toHaveLength(10);
-    expect(LIFE_PILOT[0].title).toContain("Không Còn Nơi Để Về");
+  it("truyện thử nghiệm lấy từ danh sách khoá, số lượng theo kho", () => {
+    expect(lifePilot()).toHaveLength(FIXTURE_LIST_SIZE);
   });
 });
 
@@ -98,7 +96,7 @@ describe("chữ theo kênh", () => {
   it("hashtag + từ khóa vidIQ theo ngách", () => {
     expect(hashtagsFor([], "chuyen-doi")).toContain("#ChuyenDoi");
     expect(hashtagsFor([])).toContain("#TruyenTuTien");
-    expect(genreSeeds(LIFE_GENRE)).toContain("chuyện đời");
+    expect(genreSeeds(LIFE_GENRE)).toEqual(lifeSeeds());
   });
   it("mô tả dùng link kênh được truyền vào", () => {
     const d = composeDescription("Thân bài", [], [], [], "", "https://www.youtube.com/channel/UCnew");
@@ -114,10 +112,19 @@ describe("chữ theo kênh", () => {
 });
 
 describe("giọng theo người kể", () => {
+  afterEach(() => installPromptPack(buildFixturePack()));
+
   it("mẹ kể (chồng tôi) → giọng nữ, bố kể (vợ tôi) → giọng nam", async () => {
-    const { lifeVoice } = await import("@/lib/story/life");
-    expect(lifeVoice("Chồng tôi mất khi thằng út lên bốn. Chồng tôi để lại…")).toBe("Gacrux");
-    expect(lifeVoice("Vợ tôi bỏ đi năm con bé lên ba.")).toBe("Algenib");
-    expect(lifeVoice("Tôi đứng ngoài cổng.")).toBe("Algenib");
+    const cues = {
+      [LifePromptKey.FemaleBodyCues]: { list: ["chồng tôi"] },
+      [LifePromptKey.MaleBodyCues]: { list: ["vợ tôi"] },
+      [LifePromptKey.FemaleTitleCues]: { list: ["không-có-cụm-này-nữ"] },
+      [LifePromptKey.MaleTitleCues]: { list: ["không-có-cụm-này-nam"] },
+    };
+    installPromptPack({ ...buildFixturePack(), ...cues });
+    const { lifeVoice, LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE } = await import("@/lib/story/life");
+    expect(lifeVoice("Chồng tôi mất khi thằng út lên bốn. Chồng tôi để lại…")).toBe(LIFE_TTS_VOICE_FEMALE);
+    expect(lifeVoice("Vợ tôi bỏ đi năm con bé lên ba.")).toBe(LIFE_TTS_VOICE);
+    expect(lifeVoice("Tôi đứng ngoài cổng.")).toBe(LIFE_TTS_VOICE);
   });
 });

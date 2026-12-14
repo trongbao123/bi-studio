@@ -5,6 +5,8 @@ import { changedEdlShots } from "@/lib/crew/edl-edit";
 import { lessonsFor } from "@/lib/crew/lessons";
 import type { QcIssue } from "@/lib/crew/qc-types";
 import { patchEdl } from "./crew/film-editor";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 const MAX_OWNER_SHOTS = 8;
 const ownerShotSchema = z.object({ shotIds: z.array(z.string()).max(MAX_OWNER_SHOTS) });
@@ -21,7 +23,7 @@ export async function prepareOwnerReturnEdl({ source, note }: OwnerReturnEdlInpu
   const { channel, shots, cues, edl, seconds } = source;
   const provider = textProvider();
   const { shotIds } = await provider.generateJson({
-    system: "Tìm các cảnh cần chỉnh theo ghi chú chủ kênh. Chỉ trả ID cảnh có căn cứ trong timeline, hoặc danh sách rỗng khi không xác định được. Không thay lời kể.",
+    system: promptText(PipelinePromptKey.MetaOwnerReturnSystem),
     prompt: JSON.stringify({ note, shots, cues }),
     schema: ownerShotSchema,
     job: "technical-editor",

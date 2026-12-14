@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../tests/fixtures/prompt-pack";
 
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(async () => []), withCrewLessons: ({ text }: { text: string }) => text }));
@@ -35,7 +39,8 @@ describe("metaRequest chuyện đời — khoá tiêu đề + lời hứa (LIFE-
   it("prompt có khối LỜI HỨA ĐÃ KHOÁ với tiêu đề, cảnh và chữ thumbnail của dàn ý", async () => {
     const { metaRequest } = await import("./prompts");
     const { prompt } = metaRequest(series, chapter);
-    expect(prompt).toContain("LỜI HỨA ĐÃ KHOÁ");
+    expect(prompt).toContain(`[${PipelinePromptKey.MetaLifeUser}]`);
+    expect(prompt).toContain(`[${LifePromptKey.PromiseBlockHead}]`);
     expect(prompt).toContain(chapter.title);
     expect(prompt).toContain("Chị đọc tin nhắn trong điện thoại chồng giữa bếp.");
     expect(prompt).toContain("VỢ CŨ TRỞ VỀ");
@@ -44,8 +49,18 @@ describe("metaRequest chuyện đời — khoá tiêu đề + lời hứa (LIFE-
 
 describe("videoMeta chuyện đời — chữ thumbnail chỉ dùng vai vế của lời hứa (AC-7)", () => {
   const generateJson = vi.fn();
+  const roleLexicon = {
+    [LifePromptKey.RoleSingle]: { list: ["vợ", "chồng", "mẹ", "con"] },
+    [LifePromptKey.RoleCompound]: { list: [] },
+    [LifePromptKey.RoleSynonyms]: { list: [] },
+    [LifePromptKey.RoleShortForms]: { list: [] },
+    [LifePromptKey.RoleNonPairs]: { list: [] },
+  };
+
+  afterEach(() => installPromptPack(buildFixturePack()));
 
   beforeEach(() => {
+    installPromptPack({ ...buildFixturePack(), ...roleLexicon });
     generateJson.mockReset();
     vi.mocked(textProvider).mockReset().mockReturnValue({ name: "fake", generateText: vi.fn(), generateJson } as never);
   });
@@ -55,7 +70,7 @@ describe("videoMeta chuyện đời — chữ thumbnail chỉ dùng vai vế c�
     const { videoMeta } = await import("./prompts");
     const meta = await videoMeta(series, chapter);
     expect(generateJson).toHaveBeenCalledTimes(2);
-    expect((generateJson.mock.calls[1][0] as { prompt: string }).prompt).toContain("vai vế");
+    expect((generateJson.mock.calls[1][0] as { prompt: string }).prompt).toContain(`[${PipelinePromptKey.MetaThumbPromiseNote}]`);
     expect(meta.thumbnailText).toBe("CHỒNG GIẤU GÌ");
   });
 

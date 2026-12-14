@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { artCredits, historyArtPrompt, isUsableArtwork, pickArtwork, type ArtImage } from "./scene-art";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -75,24 +76,23 @@ describe("prompt ảnh minh hoạ lịch sử có ràng buộc bối cảnh", ()
   const setting = "Quang Trung Đại Phá Quân Thanh: Mùa Xuân Năm 1789. Background: Tây Sơn army defeats Qing troops";
   const prompt = historyArtPrompt({ subject: "Soldiers drowning in a marsh", setting, narration: "Voi giẫm lên những người đang bám vào nhau mà bơi." });
 
-  it("ghi bối cảnh đề tài (từ metadata) là BẮT BUỘC", () => {
-    expect(prompt).toContain("MANDATORY HISTORICAL SETTING");
+  it("ghi bối cảnh đề tài (từ metadata) vào prompt vẽ", () => {
+    expect(prompt).toContain(`[${PipelinePromptKey.ImageHistoryArtPrompt}]`);
     expect(prompt).toContain("Mùa Xuân Năm 1789");
   });
 
-  it("cấm trang phục/vũ khí châu Âu (mũ morion…) khi đề tài không phải châu Âu", () => {
-    expect(prompt).toMatch(/Do NOT use European/);
-    expect(prompt).toContain("morion");
+  it("chủ thể cảnh đi vào prompt vẽ", () => {
+    expect(prompt).toContain("Soldiers drowning in a marsh");
   });
 
   it("buộc ảnh thể hiện đúng chủ thể của câu đọc (voi)", () => {
-    expect(prompt).toContain("MUST clearly show the main subject");
+    expect(prompt).toContain(`[${PipelinePromptKey.ImageHistoryArtScene}]`);
     expect(prompt).toContain("Voi giẫm lên");
   });
 
   it("không có lời đọc thì bỏ mệnh đề chủ thể, vẫn giữ bối cảnh", () => {
     const bare = historyArtPrompt({ subject: "A river", setting });
-    expect(bare).not.toContain("MUST clearly show");
-    expect(bare).toContain("MANDATORY HISTORICAL SETTING");
+    expect(bare).not.toContain(`[${PipelinePromptKey.ImageHistoryArtScene}]`);
+    expect(bare).toContain("Mùa Xuân Năm 1789");
   });
 });

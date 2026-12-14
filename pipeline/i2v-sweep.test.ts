@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { CLIP_FRAMES } from "./i2v-plan";
-import { MODEL_PROBES, SWEEP_STYLES, meanYdif, parseSsim, ssimArgs, sweepCells, sweepTable, ydifArgs } from "./i2v-sweep";
+import { MODEL_PROBES, sweepStyles, meanYdif, parseSsim, ssimArgs, sweepCells, sweepTable, ydifArgs } from "./i2v-sweep";
 
 describe("sweepCells", () => {
   const cells = sweepCells({ motion: "qi aura erupting around him", endStrengths: [0, 0.3, 0.5], styles: ["effects", "action"] });
@@ -12,18 +13,17 @@ describe("sweepCells", () => {
   it("mỗi ô mang đúng độ khóa và prompt của kiểu đó", () => {
     const c = cells.find((x) => x.style === "action" && x.endStrength === 0.3)!;
     expect(c.prompt).toContain("qi aura erupting around him");
-    expect(c.prompt).toContain(SWEEP_STYLES.action.suffix);
-    expect(c.negative).toBe(SWEEP_STYLES.action.negative);
+    expect(c.prompt).toContain(sweepStyles().action.suffix);
+    expect(c.negative).toBe(sweepStyles().action.negative);
   });
-  it("kiểu 'effects' giữ nguyên cách làm hiện tại: cấm nhân vật đổi tư thế", () => {
-    expect(SWEEP_STYLES.effects.negative).toContain("changing pose");
-    expect(SWEEP_STYLES.effects.suffix).toContain("keeps the same face");
+  it("kiểu 'effects' dùng negative và đuôi chung của i2v", () => {
+    expect(sweepStyles().effects.negative).toContain(PipelinePromptKey.ImageMotionNegative);
+    expect(sweepStyles().effects.suffix).toContain(PipelinePromptKey.ImageMotionSuffix);
   });
-  it("kiểu 'action' cho phép hành động nhỏ nên KHÔNG cấm đổi tư thế, nhưng vẫn giữ mặt và cấm máy quay", () => {
-    expect(SWEEP_STYLES.action.negative).not.toContain("changing pose");
-    expect(SWEEP_STYLES.action.negative).toContain("deformed face");
-    expect(SWEEP_STYLES.action.negative).toContain("camera movement");
-    expect(SWEEP_STYLES.action.suffix).toContain("keeps the same face");
+  it("kiểu 'action' có đuôi riêng và negative riêng, không giữ nguyên negative chung", () => {
+    expect(sweepStyles().action.suffix).toContain(PipelinePromptKey.ImageSweepActionSuffix);
+    expect(sweepStyles().action.negative).toContain(PipelinePromptKey.ImageSweepActionNegativeTail);
+    expect(sweepStyles().action.negative).not.toBe(sweepStyles().effects.negative);
   });
   it("số khung mặc định bằng clip thật để đo ra số dùng được", () => {
     expect(new Set(cells.map((c) => c.frames))).toEqual(new Set([CLIP_FRAMES]));

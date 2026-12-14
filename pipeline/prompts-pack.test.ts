@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { PromptPackError } from "@/lib/prompts/errors";
-import { installPromptPack } from "@/lib/prompts/store";
+import { installPromptPack, promptText } from "@/lib/prompts/store";
 import { buildFixturePack } from "../tests/fixtures/prompt-pack";
 
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
@@ -55,11 +55,8 @@ describe("pipeline/prompts — prompt meta và ảnh đọc từ kho (PROMPTS-PR
     expect(artStyle()).toContain(`[${PipelinePromptKey.ImageArtStyle}]`);
   });
 
-  it("AC-3: thiếu khoá trong pack → builder chính throw PromptPackError, không trả chuỗi thiếu", async () => {
-    const { metaRequest } = await import("./prompts");
-    const pack = { ...buildFixturePack() } as Record<string, unknown>;
-    delete pack[PipelinePromptKey.MetaSystemXianxia];
-    installPromptPack(pack as never);
-    expect(() => metaRequest(XIANXIA, CHAPTER)).toThrow(PromptPackError);
+  it("AC-3: builder không truyền đủ biến hoặc pack sai biến → throw PromptPackError, không trả chuỗi thiếu", () => {
+    expect(() => promptText(PipelinePromptKey.MetaSeoBlock, {})).toThrow(PromptPackError);
+    expect(() => installPromptPack({ ...buildFixturePack(), [PipelinePromptKey.MetaSeoBlock]: { t: "không có chỗ cho biến" } })).toThrow(PromptPackError);
   });
 });

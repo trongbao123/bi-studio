@@ -8,6 +8,8 @@
 import { z } from "zod";
 import { textProvider } from "@/lib/ai";
 import { packChunks, sentences } from "./text";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export const NARRATOR = "narrator";
 
@@ -179,26 +181,17 @@ export function mergeScripts(parts: Script[]): Script {
   return { narrator: parts[0].narrator, characters, turns: parts.flatMap((p) => p.turns) };
 }
 
-async function directPart(content: string, known: Person[]): Promise<Script | null> {
-  const script = await textProvider().generateJson({
-    system: "You are an audiobook director casting and directing a Vietnamese emotional family-drama story told in first person ('tôi').",
-    prompt: `Chia ${known.length ? "đoạn truyện" : "truyện"} dưới đây thành các LƯỢT ĐỌC theo đúng thứ tự, phủ TOÀN BỘ văn bản, KHÔNG sửa, KHÔNG bỏ, KHÔNG thêm chữ nào của truyện.
-- speaker: "${NARRATOR}" cho lời kể của nhân vật "tôi" (kể cả khi "tôi" nói thoại); tên nhân vật cho lời thoại của nhân vật đó (chỉ phần trong lời thoại; phần dẫn "– Khoa nói" vẫn thuộc ${NARRATOR}).
-- style: tiếng Anh ≤ 8 từ, tả CẢM XÚC của lượt đó, KHÔNG gợi ý tốc độ đọc (không "slowly"/"very slow"/"quick" — review vòng 1: Gemini dự phòng vẫn đọc theo tốc độ trong style, ngược AC-1); vd "holding back tears", "cold, dismissive, impatient", "warm, gentle", "trembling, choked up". Người kể là người già từng trải: cảm xúc rõ (nghẹn, run, uất, nhẹ nhõm…) đổi theo từng đoạn, KHÔNG đều đều.
-- text: nguyên văn đoạn đó, giữ ĐÚNG chữ gốc. KHÔNG chèn thẻ/ký hiệu nào (không <sigh>, <long pause>…) — cảm xúc chỉ thể hiện qua "style" và giọng đọc, không qua khoảng lặng chèn thêm.
-- Lượt người kể dài tối đa ~6 câu; đổi cảm xúc thì tách lượt mới.
-- narrator: giới tính + tuổi của "tôi". characters: mọi nhân vật có lời thoại (tên đúng như speaker), giới tính, tuổi ước lượng.${
-      known.length ? `\n- Đây là một đoạn giữa truyện. Nhân vật đã xuất hiện ở các đoạn trước — người nào nói lại thì dùng ĐÚNG tên này làm speaker: ${known.map((c) => `${c.name} (${c.gender}, ${c.age})`).join(", ")}.` : ""
-    }
+/** Số token tối đa AI trả cho một phần kịch bản phân vai. */
+const DIRECT_MAX_OUTPUT_TOKENS = 32000;
 
-TRUYỆN:
-${content}`,
-    schema: scriptSchema,
-    maxOutputTokens: 32000,
-    temperature: 0.3,
-    tier: "quality",
-    job: "voice-cast",
-  });
+/** AI dựng lượt đọc phân vai cho một phần truyện; `known` là nhân vật đã xuất hiện ở các phần trước. */
+async function directPart(content: string, known: Person[]): Promise<Script | null> {
+  const partLabel = known.length ? "đoạn truyện" : "truyện";
+  const characters = known.map((c) => `${c.name} (${c.gender}, ${c.age})`).join(", ");
+  const knownBlock = known.length ? promptText(PipelinePromptKey.MetaVoiceCastKnown, { characters }) : "";
+  const system = promptText(PipelinePromptKey.MetaVoiceCastSystem);
+  const prompt = promptText(PipelinePromptKey.MetaVoiceCastUser, { partLabel, narrator: NARRATOR, knownBlock, story: content });
+  const script = await textProvider().generateJson({ system, prompt, schema: scriptSchema, maxOutputTokens: DIRECT_MAX_OUTPUT_TOKENS, temperature: 0.3, tier: "quality", job: "voice-cast" });
   const turns = script.turns.filter((t) => stripTags(t.text));
   if (!faithful(content, turns)) return null;
   return { ...script, turns };

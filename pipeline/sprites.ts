@@ -5,6 +5,8 @@ import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { ffmpeg, ffmpegBytes } from "./ffmpeg";
 import { drawImage } from "./images";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Loại quân cho sprite nhân vật. */
 export type SpriteKind = "infantry" | "cavalry" | "elephant" | "general" | "ship" | "cannon";
@@ -13,17 +15,20 @@ export type SpriteKind = "infantry" | "cavalry" | "elephant" | "general" | "ship
  * Kiểu vẽ chung: cắt giấy phẳng, nhìn ngang. AI vẽ ảnh không xuất được nền trong suốt thật (đòi "transparent" thì
  * ra nền đen/ô caro — chính là nền đen vuông quanh lính ở video #10094), nên đòi nền trắng phẳng rồi tự tách bằng colorkey.
  */
-export const SPRITE_STYLE =
-  "flat 2D paper-cutout game sprite, side view, full body, thick dark outline, muted earthy colors, simple shapes, no text, no shadow, on a plain flat pure white background (#FFFFFF), centered, single figure";
+export const spriteStyle = (): string => promptText(PipelinePromptKey.ImageSpriteStyle);
 
-const KIND_SUBJECT: Record<SpriteKind, string> = {
-  infantry: "a foot soldier marching, holding a spear and a small shield",
-  cavalry: "a mounted warrior on a horse, horse walking, rider holding a sabre",
-  elephant: "a war elephant walking, with a small wooden howdah on its back",
-  general: "a commanding general standing, wearing officer armour, hand raised",
-  ship: "a wooden war junk with square sails, seen from the side",
-  cannon: "an old bronze cannon on a wooden carriage",
+/** Khoá prompt chủ thể của từng loại quân. */
+const KIND_SUBJECT_KEY: Record<SpriteKind, PipelinePromptKey> = {
+  infantry: PipelinePromptKey.ImageSpriteSubjectInfantry,
+  cavalry: PipelinePromptKey.ImageSpriteSubjectCavalry,
+  elephant: PipelinePromptKey.ImageSpriteSubjectElephant,
+  general: PipelinePromptKey.ImageSpriteSubjectGeneral,
+  ship: PipelinePromptKey.ImageSpriteSubjectShip,
+  cannon: PipelinePromptKey.ImageSpriteSubjectCannon,
 };
+
+/** Chủ thể vẽ của một loại quân. */
+const spriteSubject = (kind: SpriteKind): string => promptText(KIND_SUBJECT_KEY[kind]);
 
 /** Ảnh nhỏ hơn ngần này là vẽ hỏng (API trả trang lỗi, ảnh rỗng). */
 const MIN_SPRITE_BYTES = 10_000;
@@ -40,7 +45,7 @@ export type SpriteLook = { kind: SpriteKind; side: string; era: string };
 
 /** Mô tả để AI vẽ một sprite: kiểu vẽ chung + loại quân + phe + thời kỳ (ép đúng sử, cấm chi tiết hiện đại). */
 export function spritePrompt({ kind, side, era }: SpriteLook): string {
-  return `${SPRITE_STYLE}. Subject: ${KIND_SUBJECT[kind]}. Historical period: ${era}. Faction: ${side}. Period-correct clothing, armour and weapons for that exact time and place; nothing from later centuries, no firearms unless the period had them.`;
+  return promptText(PipelinePromptKey.ImageSpritePrompt, { style: spriteStyle(), subject: spriteSubject(kind), era, side });
 }
 
 /** Hàm vẽ ảnh (mặc định Codex qua drawImage) và hàm tách nền — tiêm vào để test không gọi AI. */

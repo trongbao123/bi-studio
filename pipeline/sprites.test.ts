@@ -2,21 +2,22 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ensureSprite, keyColorOf, pngHasAlpha, SPRITE_STYLE, spriteDataUri, spritePrompt } from "./sprites";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { ensureSprite, keyColorOf, pngHasAlpha, spriteDataUri, spritePrompt, spriteStyle } from "./sprites";
 
 describe("prompt vẽ lính giấy", () => {
-  it("có kiểu vẽ chung, có phe và thời kỳ, không có chi tiết hiện đại", () => {
+  it("có kiểu vẽ chung, có phe và thời kỳ", () => {
     const prompt = spritePrompt({ kind: "infantry", side: "quân Tây Sơn", era: "Việt Nam cuối thế kỷ 18" });
-    expect(prompt).toContain(SPRITE_STYLE);
+    expect(prompt).toContain(spriteStyle());
+    expect(prompt).toContain(`[${PipelinePromptKey.ImageSpritePrompt}]`);
     expect(prompt).toContain("quân Tây Sơn");
     expect(prompt).toContain("Việt Nam cuối thế kỷ 18");
-    for (const modern of ["tactical", "modern", "rifle", "camouflage"]) expect(prompt.toLowerCase()).not.toContain(modern);
   });
 
   it("mỗi loại quân có mô tả riêng", () => {
     const base = { side: "quân Thanh", era: "thế kỷ 18" };
     expect(spritePrompt({ ...base, kind: "cavalry" })).not.toBe(spritePrompt({ ...base, kind: "infantry" }));
-    expect(spritePrompt({ ...base, kind: "elephant" })).toMatch(/elephant/i);
+    expect(spritePrompt({ ...base, kind: "elephant" })).toContain(`[${PipelinePromptKey.ImageSpriteSubjectElephant}]`);
   });
 });
 
@@ -78,8 +79,7 @@ describe("sprite giữ alpha (video #10094: nền đen vuông quanh lính)", () 
     expect(again).toHaveBeenCalledTimes(1);
   });
 
-  it("prompt đòi nền trắng phẳng để tách được, không đòi 'transparent' (AI trả nền đen)", () => {
-    expect(SPRITE_STYLE).toMatch(/white background/);
-    expect(SPRITE_STYLE).not.toMatch(/transparent/);
+  it("kiểu vẽ chung đọc từ khoá image.sprite_style của kho prompt", () => {
+    expect(spriteStyle()).toBe(`[${PipelinePromptKey.ImageSpriteStyle}]`);
   });
 });

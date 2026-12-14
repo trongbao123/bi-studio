@@ -1,6 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { LIFE_GENRE, LIFE_SEEDS } from "@/lib/story/life";
+import { LIFE_GENRE, lifeSeeds } from "@/lib/story/life";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptList } from "@/lib/prompts/store";
 
 /**
  * vidIQ qua MCP server chính chủ (https://mcp.vidiq.com/mcp), xác thực bằng API key (Account Settings → MCP).
@@ -66,13 +68,22 @@ export function parseKeywordTable(text: string): Keyword[] {
   return out;
 }
 
+/** Từ khoá nhận diện thể loại trong tên → khoá bộ từ khoá gốc (kiểm theo thứ tự). */
+const SEED_RULES: { needle: string; key: PipelinePromptKey }[] = [
+  { needle: "huyền", key: PipelinePromptKey.MetaSeedsHuyenHuyen },
+  { needle: "ma", key: PipelinePromptKey.MetaSeedsMaDao },
+];
+
 /** Từ khóa gốc theo thể loại — người xem tìm "truyện tu tiên", không ai tìm tên truyện mình tự đặt. */
-export function genreSeeds(genre: string) {
-  const g = genre.toLowerCase();
-  if (genre === LIFE_GENRE) return LIFE_SEEDS;
-  if (g.includes("huyền")) return ["truyện huyền huyễn", "truyện tu tiên", "truyện audio"];
-  if (g.includes("ma")) return ["truyện ma đạo", "truyện tu tiên", "truyện tiên hiệp"];
-  return ["truyện tu tiên", "truyện tiên hiệp", "tiên hiệp audio"];
+export function genreSeeds(genre: string): string[] {
+  if (genre === LIFE_GENRE) return lifeSeeds();
+
+  const lowered = genre.toLowerCase();
+  const rule = SEED_RULES.find(({ needle }) => lowered.includes(needle));
+  const key = rule?.key ?? PipelinePromptKey.MetaSeedsTienHiep;
+  const seeds = promptList(key);
+
+  return seeds;
 }
 
 /** Bỏ từ khóa lạc ngách mà vidIQ hay gợi ý kèm (vd "review truyện tranh", "hh vietsub") — người nghe audio không tìm mấy cái đó. */

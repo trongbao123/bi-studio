@@ -8,6 +8,8 @@ import type { Shot } from "@/lib/story/storyboard";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { ffmpeg } from "./ffmpeg";
 import { cameraFilter, gradeFilter } from "./scene-grade";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export const ART_W = 1920;
 export const ART_H = 1080;
@@ -31,10 +33,11 @@ export type ArtPromptInput = {
  * thế kỷ 16–17 (mũ morion) cho cả truyện Tây Sơn – nhà Thanh 1789 (video #10094), và vẽ cảnh "voi giẫm" mà không có voi.
  */
 export function historyArtPrompt({ subject, setting, narration }: ArtPromptInput): string {
-  const scene = narration?.trim()
-    ? ` The picture MUST clearly show the main subject of this narration line (every animal, place, structure or action it names): "${narration.trim()}".`
-    : "";
-  return `${subject}.${scene} MANDATORY HISTORICAL SETTING: ${setting}. Draw only the people, clothing, armour, weapons, flags, boats, buildings and landscape of exactly that time, place and culture. Do NOT use European costume, armour or weapons (no morion or conquistador helmets, plumed or wide-brimmed hats, ruffs, breastplates, muskets) unless the setting itself is European; for Vietnam and China use period East-Asian dress and arms. Style: old woodblock print / engraving, aged paper, muted sepia, no text, no modern objects.`;
+  const spoken = narration?.trim();
+  const scene = spoken ? promptText(PipelinePromptKey.ImageHistoryArtScene, { narration: spoken }) : "";
+  const prompt = promptText(PipelinePromptKey.ImageHistoryArtPrompt, { subject, scene, setting });
+
+  return prompt;
 }
 
 /** Ảnh hẹp hơn ngần này vỡ hình khi phóng lên 1080p. */

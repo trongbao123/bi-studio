@@ -13,6 +13,8 @@ export { CHANNEL_URL } from "@/lib/channel";
 import { CHANNEL_URL } from "@/lib/channel";
 import { channelProfile } from "@/lib/channel-profile";
 import { channelOfSeries, channelUrlOf } from "@/lib/youtube";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export type Segment = { start: number; text: string };
 
@@ -43,17 +45,15 @@ export function segmentsFromText(content: string, total: number): Segment[] {
   }));
 }
 
+/** Số ký tự đầu của mỗi đoạn đưa AI đặt tên mục lục. */
+const HEADING_SEGMENT_CHARS = 500;
+
 /** Tên ngắn cho từng đoạn (3–8 chữ, gây tò mò, không spoil kết) — model rẻ. */
 export async function headings(segments: Segment[]): Promise<string[]> {
-  const { titles } = await textProvider().generateJson({
-    system: "Bạn đặt tên mục lục (YouTube chapters) cho video truyện audio tiên hiệp.",
-    prompt: `Đặt tên cho ${segments.length} đoạn dưới đây, mỗi tên 3–8 chữ tiếng Việt, gây tò mò, không spoil kết, không đánh số.\n\n${segments
-      .map((s, i) => `${i + 1}. ${s.text.slice(0, 500)}`)
-      .join("\n\n")}`,
-    schema: z.object({ titles: z.array(z.string()) }),
-    tier: "cheap",
-    job: "summary",
-  });
+  const segmentLines = segments.map((s, i) => `${i + 1}. ${s.text.slice(0, HEADING_SEGMENT_CHARS)}`).join("\n\n");
+  const system = promptText(PipelinePromptKey.MetaHeadingsSystem);
+  const prompt = promptText(PipelinePromptKey.MetaHeadingsUser, { count: String(segments.length), segmentLines });
+  const { titles } = await textProvider().generateJson({ system, prompt, schema: z.object({ titles: z.array(z.string()) }), tier: "cheap", job: "summary" });
   return segments.map((_, i) => (i === 0 ? "Mở đầu" : (titles[i] ?? `Phần ${i + 1}`)).replace(/\s+/g, " ").trim());
 }
 

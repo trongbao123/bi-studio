@@ -1,25 +1,25 @@
 // Dò tham số clip động ("làm như phim"): phần THUẦN — dựng các ô thử + lệnh đo, không gọi mạng.
 // Lý do có file này: LTX 2B hoặc đứng yên (khóa cứng 2 đầu) hoặc méo mặt (không khóa), nên phải thử nhiều mức
 // TRONG MỘT lượt Kaggle rồi đo bằng số, thay vì đổi mặc định rồi đoán. Lượt chạy nằm ở i2v.ts (`i2v-sweep`).
-import { CLIP_FRAMES, CLIP_HEIGHT, CLIP_WIDTH, MOTION_NEGATIVE, MOTION_SUFFIX } from "./i2v-plan";
+import { CLIP_FRAMES, CLIP_HEIGHT, CLIP_WIDTH, motionNegative, motionSuffix } from "./i2v-plan";
 import { STILL_FPS } from "./still";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Cách ra lệnh cho model: `effects` = như production hiện tại (chỉ hiệu ứng quanh nhân vật); `action` = cho phép hành động nhỏ có thật trong cảnh. */
 export type SweepStyle = "effects" | "action";
 
-export const SWEEP_STYLES: Record<SweepStyle, { suffix: string; negative: string }> = {
-  effects: { suffix: MOTION_SUFFIX, negative: MOTION_NEGATIVE },
-  action: {
-    // Bỏ "changing pose" khỏi negative, giữ "deformed face"/"camera movement".
-    // ĐÃ ĐO (i2v-sweep, LTX 2B): KHÔNG ăn thua — ở cùng mức khóa, `action` cho ÍT chuyển động hơn `effects`
-    // (2,06 vs 2,75 ở khóa 0,3; 1,55 vs 2,01 ở khóa 0,5) và ở khóa 0 thì trôi mạnh hơn hẳn (SSIM 0,566 vs 0,599).
-    // Giữ lại để đo tiếp khi đổi model lớn hơn — với 2B thì prompt không phải nút thắt.
-    suffix:
-      "the character performs ONE small natural action from the scene — turns his head, lifts an arm, takes a single step, or swings his weapon once — " +
-      "with epic xianxia visual effects around him, static camera, the character keeps the same face, hair and outfit, same 3D donghua art style",
-    negative: `${MOTION_NEGATIVE.split(", ").filter((t) => t !== "changing pose").join(", ")}, extra limbs, detached limbs, warping body, melting hands`,
-  },
-};
+/** Hai kiểu prompt của i2v-sweep: hiệu ứng (như production) và hành động nhỏ (bỏ "changing pose" khỏi negative). */
+export function sweepStyles(): Record<SweepStyle, { suffix: string; negative: string }> {
+  const baseNegative = motionNegative();
+  const actionBase = baseNegative.split(", ").filter((term) => term !== "changing pose").join(", ");
+  const actionNegative = `${actionBase}${promptText(PipelinePromptKey.ImageSweepActionNegativeTail)}`;
+
+  return {
+    effects: { suffix: motionSuffix(), negative: baseNegative },
+    action: { suffix: promptText(PipelinePromptKey.ImageSweepActionSuffix), negative: actionNegative },
+  };
+}
 
 /**
  * Ứng viên model để thăm dò trên T4 (16 GB, Turing — KHÔNG có bf16 và KHÔNG có fp8 phần cứng,
@@ -77,10 +77,11 @@ export type SweepCell = { id: number; style: SweepStyle; endStrength: number; fr
 export function sweepCells(o: { motion: string; endStrengths: number[]; styles: SweepStyle[]; frames?: number[] }): SweepCell[] {
   const frames = o.frames ?? [CLIP_FRAMES];
   const cells: SweepCell[] = [];
+  const styles = sweepStyles();
   for (const style of o.styles) {
     for (const endStrength of o.endStrengths) {
       for (const n of frames) {
-        const { suffix, negative } = SWEEP_STYLES[style];
+        const { suffix, negative } = styles[style];
         cells.push({ id: cells.length, style, endStrength, frames: n, negative, prompt: `${o.motion.trim().replace(/[.\s]+$/, "")}, ${suffix}` });
       }
     }

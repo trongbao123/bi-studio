@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { genreSeeds, onTopic, parseKeywordTable, parseScoredTitles, parseThumbScore, thumbScoreArgs } from "./vidiq";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptList } from "@/lib/prompts/store";
 
 describe("parseScoredTitles", () => {
   it("đọc JSON lồng nhau", () => {
@@ -41,8 +43,9 @@ describe("vidIQ", () => {
   });
 
   it("từ khóa gốc theo thể loại, không dùng tên truyện", () => {
-    expect(genreSeeds("tiên hiệp")).toContain("truyện tu tiên");
-    expect(genreSeeds("huyền huyễn")[0]).toBe("truyện huyền huyễn");
+    expect(genreSeeds("tiên hiệp")).toEqual(promptList(PipelinePromptKey.MetaSeedsTienHiep));
+    expect(genreSeeds("huyền huyễn")).toEqual(promptList(PipelinePromptKey.MetaSeedsHuyenHuyen));
+    expect(genreSeeds("ma đạo")).toEqual(promptList(PipelinePromptKey.MetaSeedsMaDao));
   });
   it("bỏ từ khóa lạc ngách", () => {
     expect(onTopic("truyện tu tiên")).toBe(true);

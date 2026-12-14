@@ -11,9 +11,11 @@ import { GrokContentFilteredError, grokImage } from "@/lib/ai/grok";
 import { saveGrokAuthRefresh, withGrokAuth } from "@/lib/ai/grok-auth";
 import { saveSecret } from "@/lib/secrets";
 import { codexLeaseHolder, readCodexAuthFromDb, readCodexLease, runCodexRefreshUnderLease } from "@/lib/ai/codex-lease";
-import { ART_STYLE } from "./prompts";
+import { artStyle } from "./prompts";
 import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Pollinations free không key: 1 ảnh / 45 giây / IP → xếp hàng tuần tự. Chỉ dùng khi không cấu hình Cloudflare. */
 const GAP_MS = process.env.POLLINATIONS_TOKEN ? 0 : 46_000;
@@ -134,12 +136,12 @@ export const isModerationBlock = (e: unknown) => /moderation_blocked|safety_viol
 const GRAPHIC = /\b(blood(y|ied|stained|-soaked)?|gore|gory|wounds?|wounded|bleeding|corpses?|dead bod(y|ies)|severed|dismember\w*|decapitat\w*|impal\w*|stab(bed|bing|s)?|slit|gash(es)?|mutilat\w*|carnage|massacre|torture\w*|suicid\w*|self-harm|kill(s|ed|ing)?|murder\w*|guts|entrails|skulls?|bones? (piercing|breaking)|broken bones?|crushed skull)\b/gi;
 
 /** Cảnh nền an toàn tuyệt đối (không người, không hành động) khi cả prompt gốc lẫn bản dịu đều bị chặn kiểm duyệt. */
-export const SAFE_SCENE = `${ART_STYLE}. Cinematic establishing shot of an ancient xianxia palace and mountains at night, moonlight through drifting mist, glowing lanterns, mysterious atmosphere, no people, no characters`;
+export const safeScene = (): string => promptText(PipelinePromptKey.ImageSafeScene, { artStyle: artStyle() });
 
 /** Bản prompt "dịu" để vẽ lại khi bị chặn kiểm duyệt: bỏ từ máu me, thêm ràng buộc an toàn, giữ bố cục và cảm xúc. */
 export function softenPrompt(prompt: string) {
   const clean = prompt.replace(GRAPHIC, "").replace(/\s+([,.;])/g, "$1").replace(/,\s*,+/g, ",").replace(/\s{2,}/g, " ").trim();
-  return `${clean}, dramatic but non-graphic, no blood, no gore, no injuries, no dead bodies, epic fantasy energy and tension instead of violence, cinematic, PG-13`;
+  return promptText(PipelinePromptKey.ImageSoftenPrompt, { clean });
 }
 
 /**
@@ -208,7 +210,7 @@ async function codexDraw(prompt: string, outFile: string, model: string, opts: D
         // Bản dịu vẫn bị chặn: 1 ảnh không được làm hỏng cả chương → vẽ cảnh nền không người, cùng phong cách.
         if (!isModerationBlock(e2)) throw e2;
         console.warn("⚠ Bản dịu vẫn bị chặn — dùng cảnh nền không có nhân vật");
-        buf = await draw(SAFE_SCENE);
+        buf = await draw(safeScene());
       }
     }
     await saveImage(outFile, buf);

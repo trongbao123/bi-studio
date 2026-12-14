@@ -25,6 +25,8 @@ import { musicCredit, pickMusic } from "./render";
 import { publishReviewedShort } from "./short-publication";
 import { uploadVideo } from "./youtube";
 import { genreSeeds, keywordResearch, pickBestTitle, scoreTitles, type ScoredTitle } from "./vidiq";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Chương lỗi quá ngần này lần (không phải hết quota) thì bỏ qua, không thử lại mỗi lượt. */
 const MAX_CLIP_FAILS = 3;
@@ -35,31 +37,44 @@ const ORPHAN_MINUTES = 60;
 /** Nội dung chương đưa AI: đầu + cuối (cao trào thường ở nửa sau). */
 const CONTENT_HEAD = 4000;
 const CONTENT_TAIL = 12000;
+/** Số từ khoá người xem đưa AI viết Short. */
+const CLIP_KEYWORD_LIMIT = 8;
+/** Số ký tự đầu của story bible đưa vào prompt Short cắt cảnh. */
+const CLIP_BIBLE_CHARS = 1500;
+/** Số ký tự đầu của tóm tắt chương đưa vào prompt Short cắt cảnh. */
+const CLIP_SUMMARY_CHARS = 600;
 
-const clipDraftSchema = z.object({
-  shortScript: z.string().describe("Lời đọc Short 15–20 giây (45–60 từ). Câu ĐẦU là hook cực mạnh (≤ 8 từ, đọc dưới 2 giây). Kể đúng diễn biến của chương, dừng ở cao trào, câu cuối mời nghe tập full. Không thêm chi tiết không có trong chương"),
-  hook: z.string().describe("Chữ hook hiện to trên Short, 2–4 từ IN HOA, cảm xúc mạnh"),
-  titleOptions: z.array(z.string()).min(3).describe("3 tiêu đề YouTube khác nhau, mỗi cái ≤ 50 ký tự (chưa gồm #shorts): hook cảm xúc + 1 từ khóa người ta tìm thật (truyện tu tiên / truyện audio). Không spoil kết"),
-  description: z.string().describe("2–3 câu mô tả Short bằng tiếng Việt, có từ khóa tìm kiếm (truyện tu tiên, truyện audio), tò mò, không spoil kết"),
-  characterLook: z.string().describe("English: ngoại hình nhân vật chính trong đoạn này"),
-});
-type ClipDraft = z.infer<typeof clipDraftSchema>;
+/** Số tiêu đề tối thiểu AI phải đưa ra cho Short cắt cảnh. */
+const MIN_TITLE_OPTIONS = 3;
+
+/** Schema bản nháp Short cắt cảnh; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
+function clipDraftSchema() {
+  const schema = z.object({
+    shortScript: z.string().describe(promptText(PipelinePromptKey.MetaClipSchemaShortScript)),
+    hook: z.string().describe(promptText(PipelinePromptKey.MetaClipSchemaHook)),
+    titleOptions: z.array(z.string()).min(MIN_TITLE_OPTIONS).describe(promptText(PipelinePromptKey.MetaClipSchemaTitleOptions)),
+    description: z.string().describe(promptText(PipelinePromptKey.MetaClipSchemaDescription)),
+    characterLook: z.string().describe(promptText(PipelinePromptKey.MetaClipSchemaCharacterLook)),
+  });
+
+  return schema;
+}
+/** Bản nháp Short cắt cảnh AI trả về. */
+type ClipDraft = z.infer<ReturnType<typeof clipDraftSchema>>;
 
 const clip = (t: string, head: number, tail: number) => (t.length > head + tail ? `${t.slice(0, head)}\n[…lược…]\n${t.slice(-tail)}` : t);
 
 /** AI rẻ (job seo) chọn đoạn kịch tính nhất của chương và viết kịch bản + tiêu đề + mô tả. */
 async function draftClip(s: Series, ch: { number: number; title: string; summary: string; content: string }, keywords: string[]): Promise<ClipDraft> {
-  return textProvider().generateJson({
-    system: "Bạn là chuyên gia YouTube Shorts kênh truyện audio tiên hiệp Việt Nam, tối ưu giữ chân người xem và SEO tìm kiếm.",
-    prompt:
-      `Chọn ĐOẠN KỊCH TÍNH NHẤT của chương ${ch.number} và viết kịch bản Short từ đoạn đó.\n\nTruyện: ${s.title}\nCốt truyện: ${s.premise}\nNhân vật/bối cảnh:\n${s.bible.slice(0, 1500)}\n\n` +
-      `Từ khóa người xem tìm thật: ${keywords.slice(0, 8).join(", ") || "truyện tu tiên, truyện audio"}\n\n` +
-      `Chương ${ch.number}: ${ch.title}\nTóm tắt: ${ch.summary.slice(0, 600)}\nNội dung:\n${clip(ch.content, CONTENT_HEAD, CONTENT_TAIL)}`,
-    schema: clipDraftSchema,
-    temperature: 0.8,
-    tier: "cheap",
-    job: "seo",
-  });
+  const keywordText = keywords.slice(0, CLIP_KEYWORD_LIMIT).join(", ") || promptText(PipelinePromptKey.MetaClipKeywordsFallback);
+  const bible = s.bible.slice(0, CLIP_BIBLE_CHARS);
+  const summary = ch.summary.slice(0, CLIP_SUMMARY_CHARS);
+  const body = clip(ch.content, CONTENT_HEAD, CONTENT_TAIL);
+  const system = promptText(PipelinePromptKey.MetaClipSystem);
+  const prompt = promptText(PipelinePromptKey.MetaClipUser, { number: String(ch.number), title: s.title, premise: s.premise, bible, keywords: keywordText, chapterTitle: ch.title, summary, body });
+  const draft = await textProvider().generateJson({ system, prompt, schema: clipDraftSchema(), temperature: 0.8, tier: "cheap", job: "seo" });
+
+  return draft;
 }
 
 /** Tiêu đề: AI 3 phương án + vidIQ gợi ý (type "short"), chấm hết bằng vidiq_score_title type "short", lấy điểm cao nhất. */

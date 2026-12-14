@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { planChapterScenes } from "./episode-plan";
-import { CLIP_END_STRENGTH, CLIP_FRAMES, OPENER_CLIPS, MOTION_NEGATIVE, MOTION_SUFFIX, buildManifest, datasetFiles, manifestJobs, clipSegmentArgs, gpuMinutes, kaggleSlug, kernelFailureKind, kernelPhase, kernelPushBody, motionPrompt, parseClipLog, pickClipScenes, splitClipSegment } from "./i2v-plan";
+import { CLIP_END_STRENGTH, CLIP_FRAMES, OPENER_CLIPS, motionNegative, motionSuffix, buildManifest, datasetFiles, manifestJobs, clipSegmentArgs, gpuMinutes, kaggleSlug, kernelFailureKind, kernelPhase, kernelPushBody, motionPrompt, parseClipLog, pickClipScenes, splitClipSegment } from "./i2v-plan";
 
 describe("pickClipScenes", () => {
   const spans = planChapterScenes(1800).map((s, i) => ({ ...s, action: i === 30 || i === 40 }));
@@ -33,8 +34,8 @@ describe("pickClipScenes", () => {
 describe("buildManifest", () => {
   it("mang sẵn negative chung để run.py không giữ bản sao riêng", () => {
     const m = buildManifest([{ id: 0, image: "a.jpg", prompt: "p" }]);
-    expect(m.negative).toContain("deformed face");
-    expect(m.negative).toBe(MOTION_NEGATIVE);
+    expect(m.negative).toContain(PipelinePromptKey.ImageMotionNegative);
+    expect(m.negative).toBe(motionNegative());
     expect(m).toMatchObject({ width: 768, height: 448, frames: CLIP_FRAMES, endStrength: CLIP_END_STRENGTH });
   });
   it("ô dò tham số ghi đè được độ khóa / số khung / negative của riêng nó", () => {
@@ -118,7 +119,7 @@ describe("kernel", () => {
     expect(gpuMinutes(61)).toBe(2);
   });
   it("prompt chuyển động có đuôi giữ mượt", () => {
-    expect(motionPrompt("hair flowing. ")).toBe(`hair flowing, ${MOTION_SUFFIX}`);
+    expect(motionPrompt("hair flowing. ")).toBe(`hair flowing, ${motionSuffix()}`);
   });
 });
 

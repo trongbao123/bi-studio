@@ -6,6 +6,8 @@ import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { ensureShortsTag } from "./clip-plan";
 import { duration, ffmpeg, filterPath } from "./ffmpeg";
 import { cuesForSegment, toAss, type Cue } from "./text";
+import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export interface CompanionHighlight {
   start: number;
@@ -78,11 +80,10 @@ export async function planCompanionHighlights(parent: HighlightPlanInput): Promi
   }
   const lines = cues.map((cue, i) => `${i} [${cue.start.toFixed(1)}–${cue.end.toFixed(1)}] ${cue.text}`);
   if (seconds < 3 * MIN_CLIP_SECONDS) return [];
-  const plan = await textProvider().generateJson({
-    job: "seo", tier: "quality", schema: selectionSchema,
-    system: "Bạn là biên tập trailer. Chọn 3–4 đoạn độc lập, khác tình tiết, mỗi đoạn liên tục 8–59 giây. Mở thẳng bằng câu có sức nặng. Chọn xung đột, phát hiện hoặc bước ngoặt có thật; kết ở câu gợi tò mò. Với lịch sử, dùng bước ngoặt thật, không dựng drama. Trả chỉ số phụ đề đầu/cuối và tiêu đề tiếng Việt đúng sự kiện. Tránh tiết lộ kết cục.",
-    prompt: [parent.title, ...lines].join("\n"),
-  });
+
+  const system = promptText(PipelinePromptKey.MetaCompanionSystem);
+  const prompt = [parent.title, ...lines].join("\n");
+  const plan = await textProvider().generateJson({ job: "seo", tier: "quality", schema: selectionSchema, system, prompt });
   try {
     return resolveHighlightSelections(cues, plan.selections);
   } catch {
