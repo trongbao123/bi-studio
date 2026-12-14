@@ -21,6 +21,8 @@ import { canQuickRerender } from "@/lib/flow/video-tools";
 import { RewriteHoldNotice } from "./rewrite-hold-notice";
 import { ReviewStickyAction, VideoOverviewBottom, VideoOverviewTop, type VideoScores } from "./video-overview";
 import { DesktopTools } from "./desktop-tools";
+import { PanelActions } from "@/app/videos/hub-client";
+import { canOwnerApprove } from "@/lib/video-review";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
 const FlowCanvas = dynamic(() => import("./flow-canvas"), {
@@ -42,6 +44,8 @@ type Props = {
   subLayoutH: Record<string, Pos>;
   /** Điểm QC / kịch bản + ngưỡng đạt; có thì màn hẹp dùng bố cục tổng quan mới. */
   scores?: VideoScores;
+  /** Id asset `long.mp4` — bản chủ kênh duyệt bằng nút Duyệt đăng ngay trên trang chi tiết. */
+  longAssetId?: number | null;
 };
 
 export function FlowStudio(props: Props) {
@@ -227,7 +231,7 @@ function useLiveFlow(initial: FlowData) {
   return { data, live, conn };
 }
 
-function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH, scores }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
+function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH, scores, longAssetId = null }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
   const { data, live, conn } = useLiveFlow(initial);
   const { cards, issues: baseIssues } = useMemo(() => buildFlow(data), [data]);
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
@@ -386,6 +390,12 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
         )}
       </header>
 
+      {overview && canOwnerApprove(v) && (
+        <div className="border-b border-border bg-surface-1 px-4 py-2.5 lg:flex lg:items-center lg:gap-3">
+          <span className="text-sm text-muted max-lg:hidden">Video đang chờ chủ kênh duyệt:</span>
+          <PanelActions key={v.id} videoId={v.id} assetId={longAssetId} canApprove canRerender={false} canRepublish={false} />
+        </div>
+      )}
       <nav aria-label="Phát hành clip dọc" className="max-lg:hidden flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-4 py-2 text-sm">
         <button className="font-semibold text-accent-2 hover:underline" onClick={() => select("youtube")}>YouTube Shorts{data.youtube.channelKey === "lich-su" && " · Facebook Reels"} ↗</button>
         <span className="text-muted">{distributionStatus}</span>

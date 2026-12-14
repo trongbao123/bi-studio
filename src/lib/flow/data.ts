@@ -19,6 +19,7 @@ import { normalizeMeta, normalizeProgress } from "./progress";
 import { narratorKindOf } from "./tts-used";
 import { isLifeStory } from "@/lib/story/life";
 import { isHistoryStory } from "@/lib/story/history";
+import { longAssetIdOf } from "@/lib/video-review";
 import { NARRATORS_KEY, narratorsOf } from "@/lib/tts/vieneu-voices";
 import { VIDIQ_STATS_KEY, type VidiqStats } from "@/lib/vidiq-stats";
 
@@ -77,6 +78,7 @@ export async function loadFlowPage(
   layoutH: ReturnType<typeof mergeLayout>;
   subLayout: Record<string, Pos>;
   subLayoutH: Record<string, Pos>;
+  longAssetId: number | null;
 } | null> {
   const prev = alias(chapters, "prev_chapter");
   const [row] = await db()
@@ -174,12 +176,14 @@ export async function loadFlowPage(
       available: withCliStatus(availableProviders(), cli),
     },
   };
+
   return {
     data,
     layout: mergeLayout(setting[LAYOUT_KEY]),
     layoutH: mergeLayout(setting[LAYOUT_KEY_H], "h"),
     subLayout: pickSubPositions(setting[LAYOUT_KEY]),
     subLayoutH: pickSubPositions(setting[LAYOUT_KEY_H]),
+    longAssetId: longAssetIdOf(v.assets),
   };
 }
 
