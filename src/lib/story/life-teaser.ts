@@ -15,6 +15,9 @@ export const LIFE_SECOND_EVENT_CHARS = 1300;
 /** Số câu có từ biến cố tối thiểu trong đoạn đầu thân (C2). */
 export const LIFE_SECOND_EVENT_MIN_HITS = 1;
 
+/** Số lượt thoại tối thiểu trong đoạn đầu thân để coi là cảnh đối đầu đang diễn ra dù không có từ khoá xung đột (C2). */
+export const LIFE_SECOND_EVENT_MIN_DIALOGUE_LINES = 4;
+
 /** Độ dài tối thiểu (ký tự) của câu nối (C3). */
 export const LIFE_BRIDGE_MIN_CHARS = 40;
 
@@ -56,6 +59,9 @@ const FIRST_PERSON_HINT = /xưng\s+tôi|ngôi\s*(?:thứ\s*)?(?:nhất|1|một)\
 
 /** Đoạn thoại: trong ngoặc kép hoặc dòng mở bằng gạch thoại. */
 const DIALOGUE_PATTERN = /[“"][^”"\n]{2,}[”"]|(?:^|\n)\s*[–—-]\s*\S/u;
+
+/** Mọi lượt thoại: trong ngoặc kép hoặc dòng mở bằng gạch thoại. */
+const DIALOGUE_LINES_PATTERN = /[“"][^”"\n]{2,}[”"]|(?:^|\n)\s*[–—-]\s*\S/gu;
 
 /** Ngăn cách các đoạn văn (một hoặc nhiều dòng trống). */
 const PARAGRAPH_BREAK = /\n{2,}/;
@@ -213,7 +219,10 @@ function sentencesOf(text: string): string[] {
 export function bodyEventIssues(body: string): string[] {
   const opening = body.slice(0, LIFE_SECOND_EVENT_CHARS);
   const eventSentences = sentencesOf(opening).filter((sentence) => termHits(sentence, EVENT_TERMS) > 0);
-  if (eventSentences.length >= LIFE_SECOND_EVENT_MIN_HITS) {
+  const dialogueLines = opening.match(DIALOGUE_LINES_PATTERN)?.length ?? 0;
+  const hasEvent = eventSentences.length >= LIFE_SECOND_EVENT_MIN_HITS;
+  const hasExchange = dialogueLines >= LIFE_SECOND_EVENT_MIN_DIALOGUE_LINES;
+  if (hasEvent || hasExchange) {
     return [];
   }
 
