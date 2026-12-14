@@ -6,6 +6,7 @@ import type { OpeningCheck } from "./editor";
 import { LIFE_ANTI_TEMPLATE_RULE, LIFE_NARRATOR_ROLE_RULE, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS, LIFE_DIRECTION_BRIEF, LIFE_RELIC_MAX_SHARE, LIFE_STYLE_COMPACT, LIFE_STYLE_MASTER, LIFE_WRITER_DIRECTION, lifeActLines } from "./life-direction";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeRotationBlock } from "./life-rotation";
+import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL } from "./life-promise";
 import { LIFE_TITLE_RULE } from "./life-title";
 import { LIFE_THUMB_PROMPT_B, LIFE_THUMB_TEXT_RULE } from "./life-thumb";
 
@@ -165,6 +166,16 @@ export type LifeOutlineSignals = { avoid?: LifeAvoid; audience?: string };
 /** Truyện đã có của series; `outline` (nếu có) để đọc cơ chế cao trào và nhóm nội dung đã dùng. */
 export type LifePreviousStory = Pick<Chapter, "number" | "title"> & Partial<Pick<Chapter, "outline">>;
 
+/** Gợi ý giá trị dòng "Chữ thumbnail" trong prompt dàn ý: chữ cùng cặp vai vế với tiêu đề (video #8: tiêu đề vợ–chồng, thumbnail "mẹ ép tái hợp"). */
+const LIFE_THUMB_LINE_HINT = "<2–4 từ IN HOA, chỉ dùng vai vế trong tiêu đề, không thêm vai ngoài tiêu đề>";
+
+/** Dấu ngăn các lựa chọn trong khuôn dòng dàn ý của prompt. */
+const CHOICE_SEPARATOR = " | ";
+/** Các cơ chế cao trào hợp lệ, nối thành lựa chọn trong khuôn dòng dàn ý. */
+const LIFE_CLIMAX_CHOICES = LIFE_CLIMAX_MECHANISMS.map((m) => m.label).join(CHOICE_SEPARATOR);
+/** Các nhóm nội dung hợp lệ, nối thành lựa chọn trong khuôn dòng dàn ý. */
+const LIFE_GROUP_CHOICES = LIFE_CONTENT_GROUPS.map((g) => g.label).join(CHOICE_SEPARATOR);
+
 const CONFLICT_LINES = LIFE_CONFLICT_FIELDS.map((f) => `"${f.label}: <${f.hint}>"`).join(", ");
 
 /** Hết cốt truyện đã lên sẵn: nghĩ thêm truyện mới theo định hướng LIFE_DIRECTION_BRIEF, luân phiên cơ chế/nhóm so với các truyện gần nhất. */
@@ -172,9 +183,8 @@ export function lifeOutlinePrompt(s: Series, previous: LifePreviousStory[], coun
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
   const avoidBlock = lifeAvoidBlock(avoid);
   const previousOutlines = previous.flatMap((c) => (c.outline ? [c.outline] : []));
-  return {
-    system: lifeWriterSystem(s),
-    prompt: `Kênh: ${s.title}
+  const system = lifeWriterSystem(s);
+  const prompt = `Kênh: ${s.title}
 Định hướng kênh:
 ${s.bible.slice(0, 2000)}
 
@@ -191,9 +201,10 @@ ${LIFE_ANTI_TEMPLATE_RULE}
 Nghĩ ${count} câu chuyện độc lập MỚI (số ${startAt}–${startAt + count - 1}), mỗi truyện xoay quanh MỘT người gây xung đột rõ ràng, dễ minh hoạ bằng ảnh, hợp người xem nữ 25–45 tuổi (vẫn gần gũi với người 45–60): ít nhất một nửa truyện có một người phụ nữ 25–45 (con dâu, con gái, người vợ) là người trong cuộc hoặc người kể; xen kẽ cảm xúc nhưng luôn có tức giận → giải toả. Mô-típ bí mật qua đồ vật/di vật/lá thư/nhật ký không quá ${Math.floor(count * LIFE_RELIC_MAX_SHARE)}/${count} truyện của lứa này (làm tròn xuống).
 - Tình huống phải GIỐNG CHUYỆN NGOÀI ĐỜI người Việt hay gặp và có một khoảnh khắc khiến người nghe tức rồi hả dạ (lần đối đầu, nhân vật chính ra tay, kẻ sai chịu hậu quả, lấy lại phẩm giá).
 - title: tiêu đề YouTube theo khuôn của kênh: ${LIFE_TITLE_RULE}
-- ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở đầu outline, MỖI ý một dòng: "Người kể: <vai>", ${CONFLICT_LINES}, "${CLIMAX_LINE_LABEL}: <một trong: ${LIFE_CLIMAX_MECHANISMS.map((m) => m.label).join(" | ")}>", "${GROUP_LINE_LABEL}: <một trong: ${LIFE_CONTENT_GROUPS.map((g) => g.label).join(" | ")}>" (khác các truyện đã có, theo khối LUÂN PHIÊN).
-- outline: sau các dòng trên là 7–9 gạch đầu dòng cho truyện ~1 tiếng (~11.000 từ): biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 lần đối đầu leo thang (mỗi lần đổi ít nhất một yếu tố; trong ~1.800 từ đầu có ít nhất 2 sự việc), hành động của nhân vật chính tạo bước ngoặt, cao trào theo cơ chế đã ghi, nhân quả và giải toả; dòng cuối "Cảm xúc chính: …".`,
-  };
+- ${LIFE_NARRATOR_ROLE_RULE} Ghi rõ ở đầu outline, MỖI ý một dòng: "Người kể: <vai>", ${CONFLICT_LINES}, "${CLIMAX_LINE_LABEL}: <một trong: ${LIFE_CLIMAX_CHOICES}>", "${GROUP_LINE_LABEL}: <một trong: ${LIFE_GROUP_CHOICES}>" (khác các truyện đã có, theo khối LUÂN PHIÊN), "${LIFE_PROMISE_LINE_LABEL}: <cảnh căng nhất mà tiêu đề hứa, 1 câu, có thật trong thân truyện>", "${LIFE_THUMB_LINE_LABEL}: ${LIFE_THUMB_LINE_HINT}".
+- outline: sau các dòng trên là 7–9 gạch đầu dòng cho truyện ~1 tiếng (~11.000 từ): biến cố mở đầu (một CẢNH ĐANG DIỄN RA có thoại, không phải tiểu sử), nhân vật chính và điều có nguy cơ mất, 4–5 lần đối đầu leo thang (mỗi lần đổi ít nhất một yếu tố; trong ~1.800 từ đầu có ít nhất 2 sự việc), hành động của nhân vật chính tạo bước ngoặt, cao trào theo cơ chế đã ghi, nhân quả và giải toả; dòng cuối "Cảm xúc chính: …".`;
+
+  return { system, prompt };
 }
 
 export const LIFE_STYLE =

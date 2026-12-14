@@ -18,6 +18,7 @@ import {
 } from "./editor";
 import { lifeOutlineDirectionIssues } from "./life-rotation";
 import { lifeOutlineMotifSplit } from "./life-motif";
+import { lockPromiseOutline } from "./life-promise";
 import { lifeTitleProblems } from "./life-title";
 import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
@@ -84,6 +85,16 @@ export async function draftBible(idea: string, genre: string) {
 /** Lọc lứa dàn ý trước khi lưu. Chuyện đời: loại dàn ý trùng mô-típ gần đây. Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" (chủ kênh: "cái gì nhạy cảm quá thì né"). */
 type PlannedDraft = OutlineDraft["chapters"][number];
 
+/** Kiểm lời hứa của một dàn ý chuyện đời (AC-1): cảnh báo điểm thiếu/sai, bỏ dòng chữ thumbnail sai vai; không loại dàn ý. */
+function lockPlannedPromise(draft: PlannedDraft): PlannedDraft {
+  const locked = lockPromiseOutline(draft);
+  for (const warning of locked.warnings) {
+    console.warn(`⚠ Lời hứa "${draft.title}": ${warning}`);
+  }
+
+  return { ...draft, outline: locked.outline };
+}
+
 function keepPlannedDrafts(s: Series, drafts: PlannedDraft[], previous: Pick<Chapter, "title" | "outline">[]): PlannedDraft[] {
   const previousOutlines = previous.map((c) => c.outline);
   if (isLifeStory(s)) {
@@ -95,7 +106,7 @@ function keepPlannedDrafts(s: Series, drafts: PlannedDraft[], previous: Pick<Cha
     }
     const { kept, rejected } = lifeOutlineMotifSplit(drafts, previousOutlines);
     if (rejected.length) console.log(`  loại ${rejected.length} dàn ý trùng mô-típ gần đây`);
-    return kept;
+    return kept.map(lockPlannedPromise);
   }
   if (!isHistoryStory(s)) return drafts;
   const kept = drafts.filter((d) => !isSensitiveTopic(`${d.title}\n${d.outline}`) && wikiTitleOf(d.outline) != null);
