@@ -807,6 +807,21 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     expect(vi.mocked(attachLifeTeaser).mock.calls[0][0].content).toBe(withTeaser);
   });
 
+  it("[F4] biên tập mở đầu chuyện đời không nhận tiêu đề video (tránh kéo cảnh tiêu đề/cao trào lên đầu thân, lặp teaser)", async () => {
+    state.chapter = { ...state.chapter, content: storyBody, openingGate: { status: "pending", reason: null } };
+    generateJson.mockImplementation(async (request: { job: string }) => (request.job === "opening-grader" ? { pass: true, failed: [], note: "" } : doctorVerdict(95)));
+    const { regradeOpeningGate } = await import("./service");
+
+    await regradeOpeningGate(10, fakeRecorder().recorder);
+
+    const graderPrompts = generateJson.mock.calls.filter((call) => (call[0] as { job: string }).job === "opening-grader").map((call) => (call[0] as { prompt: string }).prompt);
+    expect(graderPrompts.length).toBeGreaterThan(0);
+    for (const prompt of graderPrompts) {
+      expect(prompt).not.toContain("Tiêu đề video");
+      expect(prompt).not.toContain("Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà");
+    }
+  });
+
   it("[AC-5] repolishLifeOpening không viết đè teaser: opening-grader chỉ thấy thân, teaser + câu nối còn nguyên khi lưu", async () => {
     const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, storyBody);
     state.chapter = { ...state.chapter, content: withTeaser };
