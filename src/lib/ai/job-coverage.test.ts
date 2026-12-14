@@ -31,7 +31,7 @@ const EXPECTED_JOBS: Record<string, string[]> = {
   "pipeline/crew/retention-editor.ts": ["retention"],
 };
 
-/** Việc chạy provider trực tiếp (cần file ảnh) nhưng vẫn phải gắn nhãn thống kê bằng `withJob`. */
+/** Việc chạy provider trực tiếp (cần file ảnh) nhưng vẫn phải ghi thống kê theo job bằng `recordProviderCall`. */
 const EXPECTED_WITH_JOB: Record<string, string> = { "pipeline/crew/colorist.ts": "colorist" };
 
 /** File đọc chuỗi AI của vai/job: không được còn đường cũ dù không tự gọi `generateJson`. */
@@ -53,8 +53,10 @@ describe("nơi gọi AI khai đúng job", () => {
     for (const job of jobLiteralsIn(readSource(file))) expect(isAiJobId(job), `${file}: job lạ "${job}"`).toBe(true);
   });
 
-  it.each(Object.entries(EXPECTED_WITH_JOB))("%s bọc lời gọi bằng withJob(%j)", (file, job) => {
-    expect(readSource(file)).toContain(`withJob("${job}"`);
+  it.each(Object.entries(EXPECTED_WITH_JOB))("%s bọc lời gọi bằng recordProviderCall(job %j)", (file, job) => {
+    const source = readSource(file);
+    expect(source).toContain("recordProviderCall(");
+    expect(source).toContain(`job: "${job}"`);
   });
 
   it("window-routes đã xoá (Film Editor dùng một chuỗi cho mọi cửa sổ)", () => {
@@ -110,9 +112,9 @@ describe("quét tĩnh: ký hiệu cấm", () => {
 });
 
 describe("quét tĩnh: literal job", () => {
-  const literalJobs = (file: string) => [...sourceText.get(file)!.matchAll(/\b(?:job:\s*|withJob\()"([a-z-]+)"/g)].map((match) => match[1]);
+  const literalJobs = (file: string) => [...sourceText.get(file)!.matchAll(/\bjob:\s*"([a-z-]+)"/g)].map((match) => match[1]);
 
-  it("mọi literal job:/withJob( ở nguồn production đều thuộc AI_JOB_IDS", () => {
+  it("mọi literal job: ở nguồn production đều thuộc AI_JOB_IDS", () => {
     const unknown = ALL_SOURCES.flatMap((file) => literalJobs(file).filter((job) => !isAiJobId(job)).map((job) => `${file}: "${job}"`));
     expect(unknown).toEqual([]);
   });

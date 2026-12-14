@@ -11,6 +11,7 @@ import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } 
 import { draftBible, planChapters, writeChapterStep, type WriteMode } from "@/lib/story/service";
 import { REWRITE_HOLD_MESSAGE } from "@/lib/flow/video-tools";
 import { dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
+import { manualRequeueValues } from "@/../pipeline/voice-fail-streak";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
 import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
 import { syncFromYoutube } from "@/lib/youtube-stats";
@@ -161,8 +162,9 @@ export async function rerenderAction(videoId: number): Promise<ActionState> {
     if (v.slimRewriting) throw new Error(REWRITE_HOLD_MESSAGE);
     if (v.status === "published") throw new Error("Video đã đăng — không render lại.");
     if (v.uploadStatus === "uploading") throw new Error("Đang upload YouTube — chờ xong rồi hãy render lại.");
+
     const [queued] = await db().update(videos)
-      .set({ status: "queued", error: null, updatedAt: new Date() })
+      .set(manualRequeueValues())
       .where(and(eq(videos.id, videoId), ne(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId), sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
         inArray(videos.status, ["queued", "ready", "failed", "held", "awaiting_approval"])))
       .returning({ id: videos.id });

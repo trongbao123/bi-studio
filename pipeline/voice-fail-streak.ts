@@ -10,6 +10,11 @@ export async function resetVoiceFailStreak(videoId: number): Promise<void> {
     .where(and(eq(videos.id, videoId), sql`coalesce(${videos.meta}->>'voiceFailStreak', '0') <> '0'`));
 }
 
+/** Giá trị `set` khi chủ kênh tự đưa video về hàng chờ: xoá lỗi và bộ đếm thiếu giọng để lỗi thoáng qua kế tiếp lại được chờ đủ lượt. */
+export function manualRequeueValues() {
+  return { status: "queued" as const, error: null, updatedAt: new Date(), meta: metaPatchSql({ voiceFailStreak: 0 }) };
+}
+
 export type VoiceFailurePlan = VoiceFailureOutcome & { streak: number; metaPatch: { voiceFailStreak: number } };
 
 /** Kế hoạch xử lý một lượt thiếu giọng: bộ đếm mới + chờ tiếp (`queued`) hay dừng chờ chủ kênh (`failed`). */

@@ -1,9 +1,9 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { CREW_OVERRIDES_KEY } from "@/lib/crew/overrides";
 import { JOB_ROUTES_KEY } from "./job-routing";
-import { LEGACY_AI_ROUTING_KEY, type LegacyRouteSnapshot, type MigrationPlan } from "./job-migration";
+import { LEGACY_AI_ROUTING_KEY, withoutLegacyModels, type LegacyRouteSnapshot, type MigrationPlan } from "./job-migration";
 
 /** Bản sao lưu `ai_routing` / `crew_overrides` trước khi `--apply` sửa; không bao giờ bị ghi đè bởi lần chạy sau. */
 export const LEGACY_ROUTING_BACKUP_KEY = "ai_routing_legacy";
@@ -34,7 +34,7 @@ async function writeSetting(key: string, value: unknown): Promise<void> {
 
 /**
  * GHI DB (chỉ chạy tay với `--apply`): sao lưu `ai_routing` và `crew_overrides` (bản đầu tiên giữ mãi), ghi `ai_job_routes`,
- * gỡ `models` khỏi `crew_overrides`. KHÔNG xoá `ai_routing`. Plan không đổi gì thì không ghi. Lần chạy lặp cho cùng kết quả.
+ * gỡ riêng khoá `models` khỏi `crew_overrides` (giữ mọi khoá khác). KHÔNG xoá `ai_routing`. Plan không đổi gì thì không ghi. Lần chạy lặp cho cùng kết quả.
  */
 export async function applyMigrationPlan(plan: MigrationPlan, snapshot: LegacyRouteSnapshot): Promise<void> {
   if (!plan.changed) return;
@@ -42,6 +42,16 @@ export async function applyMigrationPlan(plan: MigrationPlan, snapshot: LegacyRo
   if (!settings.has(LEGACY_ROUTING_BACKUP_KEY) && snapshot.aiRouting !== null) await writeSetting(LEGACY_ROUTING_BACKUP_KEY, snapshot.aiRouting);
   if (!settings.has(LEGACY_CREW_BACKUP_KEY) && snapshot.crewOverrides !== null) await writeSetting(LEGACY_CREW_BACKUP_KEY, snapshot.crewOverrides);
   await writeSetting(JOB_ROUTES_KEY, plan.overrides);
-  await writeSetting(CREW_OVERRIDES_KEY, plan.crewOverridesAfter);
+  await stripLegacyModelsInPlace();
+}
+
+/** Gỡ `models` khỏi `crew_overrides` bằng đọc-sửa-ghi trong một transaction khoá dòng: bật/tắt vai lưu từ web xen giữa không bị ghi đè. */
+async function stripLegacyModelsInPlace(): Promise<void> {
+  await db().transaction(async (tx) => {
+    const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CREW_OVERRIDES_KEY)).for("update");
+    if (!row) return;
+
+    await tx.update(appSettings).set({ value: withoutLegacyModels(row.value), updatedAt: new Date() }).where(eq(appSettings.key, CREW_OVERRIDES_KEY));
+  });
 }
 

@@ -8,6 +8,7 @@ import { loadSecrets } from "@/lib/secrets";
 import { accessToken, getYoutubeAuth, channelOfVideo } from "@/lib/youtube";
 import { compileSeries } from "./compile";
 import { setPublishAt } from "./schedule";
+import { manualRequeueValues } from "./voice-fail-streak";
 
 async function deleteYoutube(id: string, token: string) {
   const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
@@ -33,7 +34,7 @@ export async function redoEpisode(videoId: number, publishAt?: Date, full = fals
     const { renderVideo } = await import("./render");
     for (const id of v.meta.compilation.videoIds) {
       console.log(`▶ Render lại chương nội bộ #${id}`);
-      await db().update(videos).set({ status: "queued", error: null }).where(eq(videos.id, id));
+      await db().update(videos).set(manualRequeueValues()).where(eq(videos.id, id));
       await renderVideo(id);
     }
   }

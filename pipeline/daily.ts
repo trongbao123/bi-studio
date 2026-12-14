@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
-import { VoiceUnavailableError } from "./voice-engines-policy";
+import { VoiceGiveUpError, VoiceUnavailableError } from "./voice-engines-policy";
 import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
@@ -149,6 +149,15 @@ export async function renderQueuedVideo(videoId: number, renderLocally: typeof r
   return deferred ? "deferred" : outcome;
 }
 
+/** Dòng lỗi gửi Telegram cho một video dựng hỏng; `null` khi lỗi đã được báo riêng (thiếu giọng chạm trần — render.ts đã gửi tin 🔇). */
+export function renderFailureNote(videoId: number, error: unknown): string | null {
+  if (error instanceof VoiceGiveUpError) return null;
+
+  const reason = error instanceof Error ? error.message : error;
+
+  return `video #${videoId}: ${reason}`;
+}
+
 async function renderQueue(failures: string[]) {
   if (await automaticAiPaused()) return;
   await requeueStuck();
@@ -159,6 +168,7 @@ async function renderQueue(failures: string[]) {
   // Hết quota thì không bắt đầu video mới (video đang dựng tại chỗ tự dừng ở quota). Video ngoài kế hoạch giữ `queued`.
   await pool(toStart, MAX_RENDER_JOBS === 0 ? 1 : RENDER_PARALLEL, async (videoId) => {
     if (quota || await automaticAiPaused()) return;
+
     try {
       const outcome = await renderQueuedVideo(videoId);
       if (outcome === "rendered") run.rendered++;
@@ -170,7 +180,9 @@ async function renderQueue(failures: string[]) {
         run.quotaHit = true;
         return;
       }
-      failures.push(`video #${videoId}: ${e instanceof Error ? e.message : e}`);
+
+      const note = renderFailureNote(videoId, e);
+      if (note) failures.push(note);
     }
   });
   if (quota) {

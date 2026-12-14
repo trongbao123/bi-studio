@@ -91,7 +91,7 @@ import { loadNarrators } from "./tts-narrators";
 import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, speakVieneu, vieneuEnabled, vieneuVoiceFor } from "./tts-vieneu";
 import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
 import { exitWhenUsageSettled, recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
-import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
+import { manualRequeueValues, planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
 
 // Đường dẫn tương đối (ffmpeg chạy ở gốc repo): đường dẫn tuyệt đối trên Windows có "C:" làm vỡ cú pháp filter của drawtext.
@@ -146,6 +146,20 @@ async function writeCached<T>(file: string, value: T): Promise<void> {
     .catch((e) => console.warn(`⚠ Không lưu được ${key} vào DB:`, e instanceof Error ? e.message : e));
 }
 
+/**
+ * Giọng đọc của `narrate` (Short/compile/episode): giọng đã có tiền tố giữ nguyên; tên cũ quy về người kể cùng giới của bộ máy
+ * hiệu lực — ivoi khi `TTS_ENGINE=ivoi` tường minh và có khoá (giống `narratorEngines`), còn lại VieNeu.
+ */
+export function narrationVoiceFor(voice: string): string {
+  const useIvoi = process.env.TTS_ENGINE === "ivoi" && ivoiReady();
+  const isPrefixed = voice.startsWith(VIENEU_PREFIX) || voice.startsWith(IVOI_PREFIX);
+  if (!useIvoi || isPrefixed) return vieneuVoiceFor(voice);
+
+  const ivoiVoice = voice === LIFE_TTS_VOICE_FEMALE ? IVOI_VOICE_FEMALE : IVOI_VOICE_MALE;
+
+  return `${IVOI_PREFIX}${ivoiVoice}`;
+}
+
 /** Đọc toàn bộ văn bản thành 1 file WAV + cue phụ đề. File cache có tên giọng: đổi giọng thì đọc lại. */
 /** Hệ số tốc độ đọc (1 = giữ nguyên giọng TTS). Đo chương 19: 195 âm tiết/phút → ×1,2 ≈ 234. */
 export const NARRATION_TEMPO = Number(process.env.NARRATION_TEMPO ?? 1.2);
@@ -153,7 +167,7 @@ export const NARRATION_TEMPO = Number(process.env.NARRATION_TEMPO ?? 1.2);
 /** `tempo`: hệ số tốc độ (chuyện đời đọc tốc độ gốc = 1 — tăng tốc nghe vội, mất cảm xúc). */
 export async function narrate(text: string, dir: string, voice: string, onChunk?: (i: number, total: number) => void, cueChars = 70, tempo = NARRATION_TEMPO): Promise<Narration> {
   const chunks = ttsChunks(text);
-  const spokenVoice = vieneuVoiceFor(voice);
+  const spokenVoice = narrationVoiceFor(voice);
   const files = await pool(chunks, 3, async (chunk, i) => {
     const f = ttsChunkFile(dir, spokenVoice, i);
     const fast = f.replace(/\.wav$/, `-x${tempo}.wav`);
@@ -444,7 +458,8 @@ async function rerenderNow(videoId: number) {
   if (!v) throw new Error(`Không có video #${videoId}`);
   if (v.status === "published" || v.ytId) throw new Error(`Video #${videoId} đã lên YouTube — không render lại (dùng replace:).`);
   if (v.uploadStatus === "uploading") throw new Error(`Video #${videoId} đang upload YouTube — chờ xong.`);
-  const [queued] = await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() })
+
+  const [queued] = await db().update(videos).set(manualRequeueValues())
     .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit())).returning({ id: videos.id });
   if (!queued) throw new Error(`Video #${videoId} đang dành cho lượt dựng tay.`);
   return renderVideo(videoId, { waitIfPaused: true });
