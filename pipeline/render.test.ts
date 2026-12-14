@@ -61,6 +61,21 @@ describe("mở đầu video có teaser không chạy directLifeOpening (LIFE-OPE
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("teaser + nối dài ~49 giây → nhạc mở theo đúng độ dài, KHÔNG cắt ở 30 giây", async () => {
+    const { measureTeaserLeadSeconds } = await import("./life-opening-render");
+    const cues = [{ start: 0, end: 32, text: TEASER }, { start: 32, end: 49, text: BRIDGE }];
+    expect(measureTeaserLeadSeconds({ lead: `${TEASER}\n\n${BRIDGE}`, cues, warn: vi.fn() })).toBe(49);
+  });
+
+  it("cue gộp câu nối với đầu thân (cue thật) → ước theo tỉ lệ ký tự thay vì ra 0", async () => {
+    const { measureTeaserLeadSeconds } = await import("./life-opening-render");
+    const straddle = `${BRIDGE} Bỗng có tiếng gõ cửa dồn dập giữa đêm khuya.`;
+    const cues = [{ start: 0, end: 30, text: TEASER }, { start: 30, end: 60, text: straddle }];
+    const seconds = measureTeaserLeadSeconds({ lead: `${TEASER}\n\n${BRIDGE}`, cues, warn: vi.fn() });
+    expect(seconds).toBeGreaterThan(30);
+    expect(seconds).toBeLessThan(60);
+  });
+
   it("đo lỗi (cue không khớp) → 0 + cảnh báo, không ném, render không fail", async () => {
     const { measureTeaserLeadSeconds } = await import("./life-opening-render");
     const warn = vi.fn();

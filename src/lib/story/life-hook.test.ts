@@ -123,3 +123,20 @@ describe("polishOpening với kiểm tra máy (lint)", () => {
     expect(await polishOpening(`${opening}\n\nthân`, base, ai, LIFE_OPENING_CHECK)).toEqual({ content: `${opening}\n\nthân`, warning: null });
   });
 });
+
+describe("rubric/biên tập theo quyết định 14/12: thân không lặp cảnh teaser (review F4)", () => {
+  it("tiêu chí retention của Script Doctor không còn đòi 'mở đầu vào thẳng cảnh tiêu đề hứa'", async () => {
+    const { LIFE_DOCTOR_RUBRIC } = await import("./life-doctor");
+    const retention = LIFE_DOCTOR_RUBRIC.find((axis) => axis.id === "retention")!.criterion;
+    expect(retention).not.toMatch(/cảnh tiêu đề hứa/);
+    expect(retention).toMatch(/1300/);
+    expect(retention).toMatch(/không lặp/i);
+  });
+
+  it("biên tập mở đầu chuyện đời không đưa 'tiêu đề video — người xem bấm vào vì câu này' vào prompt chấm thân", async () => {
+    const { reviewPrompt } = await import("./editor");
+    const prompt = reviewPrompt("Một đoạn mở đầu.", { ...LIFE_OPENING_CHECK, title: undefined });
+    expect(prompt.prompt).not.toContain("Tiêu đề video");
+    expect(LIFE_OPENING_CHECK.title).toBeUndefined();
+  });
+});

@@ -101,16 +101,17 @@ describe("attachLifeTeaser — AC-5 idempotent: bóc teaser cũ trước khi g�
     expect(parts.teaser).toBe(TEASER);
   });
 
-  it("content đã có teaser cũ, AI chọn đoạn khác → teaser cũ bị thay, không dồn 2 teaser", async () => {
-    const stale = assembleLifeTeaser(TEASER, BRIDGE, BODY);
+  it("content đã có teaser cũ nhưng thân đổi làm teaser không còn trong thân, AI chọn đoạn khác → teaser cũ bị thay, không dồn 2 teaser", async () => {
+    const stale = assembleLifeTeaser(TEASER, BRIDGE, BODY.replace(TEASER, "Một đoạn khác hẳn thay chỗ cao trào cũ."));
     const other = "“Anh nói thật đi, đã bao lâu rồi?” Tôi hỏi, giọng run lên. Chồng tôi im lặng rất lâu, rồi mới đặt chiếc điện thoại xuống bàn, đẩy về phía tôi mà không dám nhìn thẳng. Mẹ chồng tôi đứng sau lưng anh, mặt tái đi, tay bấu chặt vào thành ghế.";
-    const body = BODY.replace(TEASER, `${TEASER}\n\n${other}`);
-    const staleWithOther = assembleLifeTeaser(TEASER, BRIDGE, body);
+    const body = BODY.replace(TEASER, `Một đoạn khác hẳn thay chỗ cao trào cũ.\n\n${other}`);
+    const staleWithOther = assembleLifeTeaser(TEASER, BRIDGE, body.replace(TEASER, "Một đoạn khác hẳn thay chỗ cao trào cũ."));
     const { ai } = fakeAi({ excerpt: other.slice(0, 180), bridge: BRIDGE });
     const result = await attachLifeTeaser(input(ai, staleWithOther));
     expect(splitLifeTeaser(result.content).teaser).toBe(other);
     expect(splitLifeTeaser(result.content).body).toBe(body);
     expect(stale).not.toBe(result.content);
+    expect(result.content).not.toContain(TEASER);
   });
 });
 
@@ -122,5 +123,24 @@ describe("attachLifeTeaser — cắt thân quá dài (LIFE_TEASER_PROMPT_MAX_CHA
     const { prompt } = generateJson.mock.calls[0][0] as { prompt: string };
     expect(prompt.length).toBeLessThan(LIFE_TEASER_PROMPT_MAX_CHARS + 20000);
     expect(prompt).toContain(TEASER);
+  });
+});
+
+describe("attachLifeTeaser — review minor", () => {
+  it("câu nối AI có dòng trống → chuẩn hoá thành một dòng, không làm vỡ ranh giới teaser/nối/thân", async () => {
+    const { ai } = fakeAi({ excerpt: TEASER.slice(0, 200), bridge: `Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy,\n\nphải kể lại từ cái đêm tôi về làm dâu nhà này.` });
+    const result = await attachLifeTeaser(input(ai));
+    const parts = splitLifeTeaser(result.content);
+    expect(result.warning).toBeNull();
+    expect(parts.bridge).not.toContain("\n");
+    expect(parts.body).toBe(BODY);
+  });
+
+  it("C2 (thân) trượt thì đổi teaser không sửa được → chặn ngay, KHÔNG gọi AI, ghi lý do", async () => {
+    const scene = Array.from({ length: 30 }, (_, i) => `Đoạn ${i} chỉ tả căn nhà cũ, mái ngói và cái sân gạch rêu phong.`);
+    const { ai, generateJson } = fakeAi(GOOD);
+    const result = await attachLifeTeaser(input(ai, [...scene, TEASER, ...scene].join("\n\n")));
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.warning).toMatch(/^Teaser: .*1300/);
   });
 });

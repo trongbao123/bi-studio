@@ -169,3 +169,21 @@ describe("lifePromiseBlock — khối LỜI HỨA ĐÃ KHOÁ dùng chung writer 
     expect(lifePromiseBlock(lifePromiseOf({ title: TITLE, outline: "" }))).not.toContain("Chữ thumbnail");
   });
 });
+
+describe("vai đơn khớp theo từ, không khớp nhầm trong từ ghép (review minor)", () => {
+  it("'đàn bà', 'đàn ông', 'con đường', 'con số' không phải vai vế", () => {
+    expect(promiseRoles("Đàn bà độc ác chặn con đường về quê, con số 28 năm")).toEqual([]);
+    expect(promiseRoles("Đàn ông bỏ nhà đi")).toEqual([]);
+  });
+
+  it("thumbnail 'ĐÀN BÀ ĐỘC ÁC' không bị coi lệch vai ở truyện vợ–chồng", () => {
+    const promise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+    expect(thumbKeepsPromise("ĐÀN BÀ ĐỘC ÁC", promise)).toBe(true);
+  });
+
+  it("lời hứa có 'con đường' không nới vai 'con'", () => {
+    const promise = lifePromiseOf({ title: "Chồng Bỏ Vợ Trên Con Đường Về Quê", outline: "" });
+    expect(promise.roles).toEqual(expect.arrayContaining(["chồng", "vợ"]));
+    expect(promise.roles).not.toContain("con");
+  });
+});
