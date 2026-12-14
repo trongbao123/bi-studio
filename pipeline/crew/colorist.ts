@@ -8,6 +8,8 @@ import type { Route } from "@/lib/ai/routing";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { CHANNEL_STYLE, type ChannelId } from "@/lib/crew/channel-style";
 import type { Edl } from "@/lib/crew/edl";
+import { CrewPromptKey } from "@/lib/prompts/enums/CrewPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { ffmpeg, pool } from "../ffmpeg";
 
 export type CrewFrame = { shotId: string; jpg: string };
@@ -43,6 +45,24 @@ export function applyColoristGrades({ edl, channel, sampledShotIds, suggestions 
   };
 }
 
+/** Đầu vào dựng yêu cầu cho Colorist. */
+type ColoristRequestInput = {
+  /** Kênh quyết định bộ tông màu cho phép. */
+  channel: ChannelId;
+  /** Mỗi dòng ghép tên file ảnh với shotId và tông hiện tại. */
+  shotIndex: string[];
+};
+
+/** Chỉ dẫn hệ thống và nội dung gửi Colorist; mỗi dòng `shotIndex` ghép ảnh với shotId và tông hiện tại. */
+export function coloristRequest({ channel, shotIndex }: ColoristRequestInput): { system: string; prompt: string } {
+  const grades = CHANNEL_STYLE[channel].grades.join(", ");
+  const shotLines = shotIndex.join("\n");
+  const system = promptText(CrewPromptKey.ColoristSystem, { channel, grades });
+  const prompt = promptText(CrewPromptKey.ColoristPrompt, { shot_index: shotLines });
+
+  return { system, prompt };
+}
+
 type ColoristInput = { frames: CrewFrame[]; edl: Edl; channel: ChannelId; routes: Route[] };
 
 /** Review frames in bounded batches with Gemini CLI OAuth, preserving existing grades on failure. */
@@ -67,8 +87,7 @@ export async function runColorist({ frames, edl, channel, routes }: ColoristInpu
       const shotIndex = available.map(({ shotId }, index) => `media-${index}.jpg: ${shotId} (${gradeByShot.get(shotId)})`);
       for (const route of imageRoutes) {
         try {
-          const system = `Bạn là Colorist kênh ${channel}. Chỉ đề xuất đổi tông cho ảnh lệch phong cách. Preset: ${CHANNEL_STYLE[channel].grades.join(", ")}.`;
-          const prompt = `Đối chiếu mỗi ảnh với đúng shotId trong danh sách sau. Phải đọc ảnh trước khi đề xuất, trả danh sách rỗng nếu không có ảnh đọc được.\n${shotIndex.join("\n")}`;
+          const { system, prompt } = coloristRequest({ channel, shotIndex });
           const imageFiles = available.map(({ file }) => file);
           const provider = new CliProvider("gemini", credentials, route.model);
           const usageRoute = { job: "colorist", provider: route.provider, model: route.model } as const;

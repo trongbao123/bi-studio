@@ -19,6 +19,9 @@ import { channelToken } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
 import { CrewRecorder } from "../crew";
 import { vnDay } from "../episode-plan";
+import { CrewPromptKey } from "@/lib/prompts/enums/CrewPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+
 
 /** Một video đã lấy về (thống kê + ngày đăng) của kênh đối thủ `channelId`. */
 export type CompetitorVideoRow = { videoId: string; title: string; views: number; publishedAt: Date };
@@ -175,12 +178,9 @@ function markProcessed(processed: Record<string, string>, videoIds: string[], no
 
 type ProposeTopicsInput = { channel: ChannelId; outliers: FlaggedOutlier[]; textProvider: RoutedTextProvider };
 
-const RESEARCH_SYSTEM_PROMPT =
-  'Bạn là Research của đoàn phim AI — đọc video đối thủ đang vượt trội (outlier), tóm lý do ngắn (đề tài, tiêu đề, thumbnail, thời lượng) và đề xuất ĐÚNG 3 đề tài/tiêu đề mới cho kênh. Trả JSON đúng khuôn {"insight":"...","proposals":[{"title":"...","topic":"..."}]} (đúng 3 phần tử proposals).';
-
 function outlierSummaryLine(video: FlaggedOutlier): string {
   const times = (video.views / video.channelMedian).toFixed(1);
-  return `- "${video.title}" (kênh ${video.channelId}): ${video.views} view, trung vị kênh ${Math.round(video.channelMedian)} (x${times})`;
+  return promptText(CrewPromptKey.ResearchOutlierLine, { title: video.title, channel_id: video.channelId, views: String(video.views), median: String(Math.round(video.channelMedian)), times });
 }
 
 /** Bắt phần `{...}` đầu tiên trong văn bản Grok trả — model có thể kèm lời dẫn trước/sau khối JSON. */
@@ -198,6 +198,9 @@ function parseJsonLoose(text: string): unknown {
   }
 }
 
+/** Mã job định tuyến AI của vai Research. */
+const RESEARCH_JOB = "researcher" as const;
+
 /** Model chat của Grok dùng cho Research (có tìm kiếm web/X) — khác model vẽ ảnh (`grokImage`). */
 const GROK_CHAT_MODEL = "grok-4.7";
 
@@ -209,10 +212,12 @@ const GROK_CHAT_MODEL = "grok-4.7";
  */
 export async function proposeTopics(o: ProposeTopicsInput): Promise<ResearchProposal> {
   const summary = o.outliers.map(outlierSummaryLine).join("\n");
-  const prompt = `Kênh ${o.channel}. Video đối thủ vượt trội trong ${RECENT_DAYS} ngày qua:\n${summary}`;
+  const prompt = promptText(CrewPromptKey.ResearchPrompt, { channel: o.channel, days: String(RECENT_DAYS), summary });
+  const system = promptText(CrewPromptKey.ResearchSystem);
+
   if (process.env.GROK_AUTH_JSON) {
     try {
-      const text = await withGrokAuth((authJson) => grokChat({ authJson, system: RESEARCH_SYSTEM_PROMPT, prompt, model: GROK_CHAT_MODEL, onRefresh: saveGrokAuthRefresh }));
+      const text = await withGrokAuth((authJson) => grokChat({ authJson, system, prompt, model: GROK_CHAT_MODEL, onRefresh: saveGrokAuthRefresh }));
       const parsed = proposalSchema.safeParse(parseJsonLoose(text));
       if (parsed.success) return parsed.data;
       console.warn("⚠ Research: Grok chat trả JSON không đúng khuôn — lùi AI dự phòng.");
@@ -220,7 +225,9 @@ export async function proposeTopics(o: ProposeTopicsInput): Promise<ResearchProp
       console.warn(`⚠ Research: Grok chat lỗi (${e instanceof QuotaExhaustedError ? "hết lượt" : "lỗi khác"}) — lùi AI dự phòng:`, e instanceof Error ? e.message : e);
     }
   }
-  return o.textProvider.generateJson({ system: RESEARCH_SYSTEM_PROMPT, prompt, schema: proposalSchema, job: "researcher", tier: "cheap" });
+  const proposal = await o.textProvider.generateJson({ system, prompt, schema: proposalSchema, job: RESEARCH_JOB, tier: "cheap" });
+
+  return proposal;
 }
 
 async function readAppSetting<T>(key: string): Promise<T | undefined> {

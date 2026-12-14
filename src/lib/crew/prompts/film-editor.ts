@@ -3,7 +3,9 @@
 // bằng các prompt này rồi kẹp kết quả qua `edl.ts`/`edl-clamp.ts`.
 import { z } from "zod";
 import type { Cue } from "@/../pipeline/text";
-import { CHANNEL_STYLE, type ChannelId } from "../channel-style";
+import { CHANNEL_STYLE, type ChannelId, type ChannelStyle } from "../channel-style";
+import { CrewPromptKey } from "@/lib/prompts/enums/CrewPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { edlSchema, type DirectorShot } from "../edl";
 import type { QcIssue } from "../qc-types";
 
@@ -63,27 +65,57 @@ export type FilmEditorFinal = z.infer<typeof filmEditorFinalSchema>;
 export const filmEditorPatchSchema = z.object({ shots: z.array(looseShotSchema).optional().default([]) });
 export type FilmEditorPatch = z.infer<typeof filmEditorPatchSchema>;
 
-const CHANNEL_MOOD_NOTE: Record<ChannelId, string> = {
-  "lich-su": "Lịch sử: trầm, giấy cũ sepia, khói/mực; nhịp vừa; KHÔNG châm biếm, KHÔNG đùa cợt sự kiện.",
-  "chuyen-doi": "Chuyện đời: giữ khuôn hình tĩnh cho lời kể. Chia music theo chuyển biến tâm lý: calm (yên), tension (căng thẳng), elegy (mất mát), hope (nhẹ nhõm). Bỏ trống nhạc ở khoảng cần im lặng. Đặt SFX đúng lúc lời kể xác nhận có nguồn tiếng trong cảnh; không thêm tiếng chỉ để lấp nền.",
+/** Kênh có mở đầu trailer. */
+const CHANNEL_HISTORY = "lich-su" as ChannelId; // clean-scan-allow: id kênh là union ngoài phạm vi slice, gán một lần
+
+/** Khoá ghi chú mood theo kênh. */
+const CHANNEL_MOOD_KEY: Record<ChannelId, CrewPromptKey> = {
+  "lich-su": CrewPromptKey.FilmMoodLichSu,
+  "chuyen-doi": CrewPromptKey.FilmMoodChuyenDoi,
 };
+
+/** Dòng nhịp cảnh: `tên=min-maxs` cho từng mức pace của kênh. */
+function paceSummary(style: ChannelStyle): string {
+  const entries = Object.entries(style.paceSeconds);
+  const parts = entries.map(([name, [min, max]]) => `${name}=${min}-${max}s`);
+  const summary = parts.join(", ");
+
+  return summary;
+}
+
+/** Dòng mở đầu trailer: kênh lịch sử có biên giây, kênh khác báo không có. */
+function coldOpenRule(channel: ChannelId, style: ChannelStyle): string {
+  if (channel !== CHANNEL_HISTORY) {
+    return promptText(CrewPromptKey.FilmStyleNoColdOpen);
+  }
+
+  const [min, max] = style.coldOpenSeconds;
+  const rule = promptText(CrewPromptKey.FilmStyleColdOpen, { min: String(min), max: String(max) });
+
+  return rule;
+}
 
 /** Liệt kê biên phong cách kênh từ `CHANNEL_STYLE` (không chép tay số liệu — đổi hằng số ở `channel-style.ts` thì prompt tự theo). */
 function styleRules(channel: ChannelId): string {
   const style = CHANNEL_STYLE[channel];
-  const pace = Object.entries(style.paceSeconds)
-    .map(([name, [min, max]]) => `${name}=${min}-${max}s`)
-    .join(", ");
-  const coldOpen =
-    channel === "lich-su" ? `Mở đầu trailer ${style.coldOpenSeconds[0]}-${style.coldOpenSeconds[1]}s, ghép từ các shot ấn tượng nhất.` : "Kênh này không có mở đầu trailer.";
-  return [
-    `${CHANNEL_MOOD_NOTE[channel]}`,
-    `Chuyển cảnh được dùng: ${style.transitions.join(", ")}. Tối đa ${style.maxNonCutPerMinute} chuyển cảnh không-cut mỗi phút (thuộc ${style.cappedTransitions.join(", ")}), giây chuyển cảnh ≤ ${style.maxTransitionSeconds}s.`,
-    `Zoom camera tối đa ${style.maxZoom}. Tông màu (grade) được dùng: ${style.grades.join(", ")}.`,
-    `Nhịp cảnh (pace, giây/shot): ${pace}.`,
-    `SFX được dùng: ${style.sfx.join(", ")}.`,
-    coldOpen,
-  ].join("\n");
+  const mood = promptText(CHANNEL_MOOD_KEY[channel]);
+  const transitionVars = {
+    transitions: style.transitions.join(", "),
+    max_non_cut: String(style.maxNonCutPerMinute),
+    capped: style.cappedTransitions.join(", "),
+    max_seconds: String(style.maxTransitionSeconds),
+  };
+  const zoomVars = { zoom: String(style.maxZoom), grades: style.grades.join(", ") };
+  const paceVars = { pace: paceSummary(style) };
+  const sfxVars = { sfx: style.sfx.join(", ") };
+  const transitions = promptText(CrewPromptKey.FilmStyleTransitions, transitionVars);
+  const zoomGrades = promptText(CrewPromptKey.FilmStyleZoomGrades, zoomVars);
+  const pace = promptText(CrewPromptKey.FilmStylePace, paceVars);
+  const sfx = promptText(CrewPromptKey.FilmStyleSfx, sfxVars);
+  const coldOpen = coldOpenRule(channel, style);
+  const rules = [mood, transitions, zoomGrades, pace, sfx, coldOpen].join("\n");
+
+  return rules;
 }
 
 const NARRATION_PREVIEW_CHARS = 80;
@@ -108,10 +140,25 @@ function cuesBlock(cues: Cue[]): string {
   return cues.map((cue) => `[${cue.start}-${cue.end}s] ${cue.text}`).join("\n");
 }
 
-const LESSONS_EMPTY_NOTE = "(chưa có bài học nào)";
+/** Ghi chú khi không có shot lân cận nào làm ngữ cảnh. */
+const NO_CONTEXT_SHOTS = "(không có)";
 
+/** Khối bài học; chưa có bài học thì dùng ghi chú rỗng từ kho prompt. */
 function lessonsBlock(lessons: string): string {
-  return lessons.trim() ? lessons : LESSONS_EMPTY_NOTE;
+  if (lessons.trim()) {
+    return lessons;
+  }
+
+  const emptyNote = promptText(CrewPromptKey.FilmLessonsEmpty);
+
+  return emptyNote;
+}
+
+/** Các shot nối từng dòng mô tả; rỗng thì dùng ghi chú "(không có)". */
+function shotsBlock(shots: DirectorShot[], emptyNote = ""): string {
+  const lines = shots.map(describeShot).join("\n");
+
+  return lines || emptyNote;
 }
 
 /** Đầu vào một lượt cửa sổ ~10 phút: `[from,to)` là biên giây CHÍNH của cửa sổ (nhạc/sfx phải nằm trong biên này); shot của cửa sổ (AI chỉ được trả đúng các shot này) + shot/lời kể lân cận làm ngữ cảnh (chỉ để đọc, không trả lại). */
@@ -128,26 +175,20 @@ export type FilmEditorWindowInput = {
 /** Prompt một cửa sổ — trả fragment EDL (shots/music/sfx) chỉ cho `windowShots`, nhạc/sfx trong biên `[from,to)`. */
 export function filmEditorWindowPrompt({ channel, lessons, cues, from, to, windowShots, contextShots }: FilmEditorWindowInput) {
   const windowIds = windowShots.map((shot) => shot.id);
-  return {
-    system: `Bạn là Film Editor (dựng phim) cho kênh YouTube tiếng Việt. Bạn KHÔNG viết hay sửa lời kể, KHÔNG đổi mốc giây của shot — chỉ chọn camera, chuyển cảnh, tông màu, nhạc, SFX. Trả đúng JSON theo schema, "shots" CHỈ gồm các shotId: ${windowIds.join(", ")}. "music"/"sfx" CHỈ đặt trong khoảng [${from}, ${to}) giây — ngoài khoảng này do cửa sổ khác dựng.`,
-    prompt: `${styleRules(channel)}
-
-Bài học từ Sổ kinh nghiệm cho vai Film Editor:
-${lessonsBlock(lessons)}
-
-Cửa sổ dựng này: từ ${from}s đến ${to}s (giây tuyệt đối của cả video). "music"/"sfx" CHỈ được đặt trong khoảng [${from}, ${to}) — không lấn qua cửa sổ khác.
-
-Lời kể theo câu trong cửa sổ này (có thể lố 30s hai đầu để lấy ngữ cảnh):
-${cuesBlock(cues)}
-
-Shot của đạo diễn CẦN DỰNG (trả "shots" cho đúng các shot này, đủ không thiếu không thừa):
-${windowShots.map(describeShot).join("\n")}
-
-Shot lân cận chỉ để biết mạch phim (KHÔNG trả lại trong "shots"):
-${contextShots.map(describeShot).join("\n") || "(không có)"}
-
-Với mỗi shot: chọn emotion/pace/camera/transitionIn/grade/emphasis phù hợp cảm xúc đoạn lời kể đó.`,
+  const systemVars = { shot_ids: windowIds.join(", "), from: String(from), to: String(to) };
+  const promptVars = {
+    style: styleRules(channel),
+    lessons: lessonsBlock(lessons),
+    from: String(from),
+    to: String(to),
+    cues: cuesBlock(cues),
+    window_shots: shotsBlock(windowShots),
+    context_shots: shotsBlock(contextShots, NO_CONTEXT_SHOTS),
   };
+  const system = promptText(CrewPromptKey.FilmWindowSystem, systemVars);
+  const prompt = promptText(CrewPromptKey.FilmWindowPrompt, promptVars);
+
+  return { system, prompt };
 }
 
 /** Đầu vào lượt cuối: mở đầu trailer (chỉ lịch sử) + ghi chú biên tập, dựa trên tóm tắt toàn video. */
@@ -161,18 +202,10 @@ export type FilmEditorColdOpenInput = {
 /** Prompt lượt cuối — tóm tắt toàn video (id, mốc giây, loại, một dòng lời kể) rồi xin mở đầu trailer + ghi chú. */
 export function filmEditorColdOpenPrompt({ channel, lessons, shots, cues }: FilmEditorColdOpenInput) {
   const summary = shots.map((shot) => `${describeShot(shot)}: ${narrationPreview(cues, shot.start, shot.end)}`).join("\n");
-  return {
-    system: `Bạn là Film Editor chốt mở đầu trailer và ghi chú biên tập cho một video đã dựng xong các shot. KHÔNG đổi lời kể, chỉ chọn trong các shot đã có.`,
-    prompt: `${styleRules(channel)}
+  const system = promptText(CrewPromptKey.FilmColdOpenSystem);
+  const prompt = promptText(CrewPromptKey.FilmColdOpenPrompt, { style: styleRules(channel), lessons: lessonsBlock(lessons), summary });
 
-Bài học từ Sổ kinh nghiệm cho vai Film Editor:
-${lessonsBlock(lessons)}
-
-Toàn bộ shot của video (mỗi dòng: mã, mốc giây, loại, một dòng lời kể):
-${summary}
-
-Chọn "coldOpen" (mở đầu trailer, nếu kênh có) từ các shotId trên, và viết "notes" (1-2 câu) tóm tắt quyết định dựng phim đáng chú ý nhất.`,
-  };
+  return { system, prompt };
 }
 
 /** Đầu vào vòng sửa: chỉ các shot bị QC nêu lỗi + lời kể quanh đó — các shot/đoạn khác giữ nguyên, không gửi AI. */
@@ -192,20 +225,16 @@ function describeIssue(issue: QcIssue): string {
 /** Prompt vòng sửa — trả "shots" CHỈ cho các shot bị nêu lỗi, giữ đúng shotId, không đổi shot khác. */
 export function filmEditorPatchPrompt({ channel, lessons, issues, shots, cues }: FilmEditorPatchInput) {
   const shotIds = shots.map((shot) => shot.id);
-  return {
-    system: `Bạn là Film Editor sửa EDL theo lỗi QC. Chỉ trả "shots" cho đúng các shotId: ${shotIds.join(", ")}. KHÔNG đổi lời kể, KHÔNG đổi mốc giây shot, KHÔNG thêm shot khác.`,
-    prompt: `${styleRules(channel)}
-
-Bài học từ Sổ kinh nghiệm cho vai Film Editor:
-${lessonsBlock(lessons)}
-
-Lỗi QC cần sửa:
-${issues.map(describeIssue).join("\n")}
-
-Lời kể quanh đoạn lỗi:
-${cuesBlock(cues)}
-
-Shot cần sửa lại (trả "shots" cho đúng các shot này):
-${shots.map(describeShot).join("\n")}`,
+  const promptVars = {
+    style: styleRules(channel),
+    lessons: lessonsBlock(lessons),
+    issues: issues.map(describeIssue).join("\n"),
+    cues: cuesBlock(cues),
+    shots: shotsBlock(shots),
   };
+  const systemVars = { shot_ids: shotIds.join(", ") };
+  const system = promptText(CrewPromptKey.FilmPatchSystem, systemVars);
+  const prompt = promptText(CrewPromptKey.FilmPatchPrompt, promptVars);
+
+  return { system, prompt };
 }

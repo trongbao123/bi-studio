@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { CrewPromptKey } from "@/lib/prompts/enums/CrewPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { textProvider } from "@/lib/ai";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import type { QcIssue } from "@/lib/crew/qc-types";
@@ -16,9 +18,13 @@ const risksSchema = z.object({
 /** Predict where the current script and EDL may lose viewers, without writing edits. */
 export async function runRetentionEditor({ edl, script, lessons }: RetentionInput): Promise<{ risks: RetentionRisk[] }> {
   if (!edl.shots.length || !script.trim()) return { risks: [] };
+
+  const system = promptText(CrewPromptKey.RetentionSystem, { max_risks: String(MAX_RISKS) });
+  const prompt = promptText(CrewPromptKey.RetentionPrompt, { lessons, script, edl: JSON.stringify(edl) });
+
   return textProvider().generateJson({
-    system: `Dự báo tối đa ${MAX_RISKS} điểm rơi giữ chân có căn cứ. Chỉ dùng shotId trong EDL. Mỗi lý do nêu điểm yếu và gợi ý chỉnh nhịp, không đổi nội dung kể.`,
-    prompt: `${lessons}\n\nKỊCH BẢN\n${script}\n\nEDL\n${JSON.stringify(edl)}`,
+    system,
+    prompt,
     schema: risksSchema,
     job: "retention",
     tier: "quality",

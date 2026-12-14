@@ -23,6 +23,8 @@ import { compactDirectorShotsSchema, expandDirectorShots, type ExpandedDirectorS
 import { readHistoricalReach } from "@/lib/reach-history";
 import { vnDay } from "../episode-plan";
 import { z } from "zod";
+import { CrewPromptKey } from "@/lib/prompts/enums/CrewPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 /** Video đủ dữ liệu để Analyst đọc: đã có mã YouTube + thời lượng + mốc đăng. */
 export type AnalystVideoRow = { id: number; youtubeVideoId: string; durationSec: number; publishAt: Date };
@@ -47,7 +49,7 @@ export type AnalystDeps = {
   /** Nội dung chương gốc của video (`chapters.content`) — nguồn lời đọc ước lượng khi không có EDL/shot director; `""` = không có. */
   chapterContent: (videoId: number) => Promise<string>;
   /** Đường giữ chân video — xem `retentionCurve` (`src/lib/youtube-analytics.ts`); `null` = thiếu quyền (needsReconnect), mảng rỗng = báo cáo chưa sẵn. */
-  thumbnailReach?: (channel: ChannelId, youtubeId: string) => Promise<{ impressions: number; ctrFraction: number; firstDay: string; lastDay: string } | null>;
+  thumbnailReach?: (channel: ChannelId, youtubeId: string) => Promise<ThumbnailReach | null>;
   retentionCurve: (channel: ChannelId, youtubeVideoId: string) => Promise<RetentionPoint[] | null>;
   /** Quy tắc đang `trial` của kênh (mọi vai). */
   trialLessons: (channel: ChannelId) => Promise<CrewLesson[]>;
@@ -112,18 +114,72 @@ async function retentionSamples(channel: ChannelId, rows: AnalystVideoRow[], dep
   return values.filter((value): value is RetentionSample => value !== null);
 }
 
-/** Nhãn gắn vào lời đọc ước lượng — AI phải biết đoạn này chỉ là suy theo tỉ lệ, có thể lệch ±1 đoạn. */
-const ESTIMATED_NARRATION_LABEL = "lời đọc ước lượng theo tỉ lệ thời điểm/thời lượng, có thể lệch ±1 đoạn";
 const SUMMARY_NO_SOURCE_MATERIAL = "Không có nội dung gốc để phân tích (không EDL, không shot director, không nội dung chương — vd truyện làm ở DB cũ)";
 const SUMMARY_BELOW_THRESHOLD = "dưới ngưỡng bằng chứng, không đề xuất quy tắc";
 const SUMMARY_AI_DECLINED = "AI không đề xuất quy tắc mới";
 
+/** Nguồn lời đọc ước lượng theo tỉ lệ (không phải lời kể chính xác của shot). */
+const ESTIMATED_NARRATION_SOURCE: NarrationExcerpt["source"] = "estimated";
+
+/** Nhãn lời kể mặc định khi lời đọc lấy chính xác từ shot. */
+const DEFAULT_NARRATION_LABEL = "lời kể";
+
+/** Hệ số đổi tỉ lệ CTR (0..1) sang phần trăm. */
+const CTR_PERCENT_SCALE = 100;
+
+/** Số đo CTR ảnh thu nhỏ của một video đã đăng. */
+export type ThumbnailReach = {
+  /** Số lượt hiển thị ảnh thu nhỏ. */
+  impressions: number;
+  /** Tỉ lệ nhấp (0..1). */
+  ctrFraction: number;
+  /** Ngày đầu của khoảng đo. */
+  firstDay: string;
+  /** Ngày cuối của khoảng đo. */
+  lastDay: string;
+};
+
+/** Nhãn lời kể trong bằng chứng; lời đọc ước lượng mang nhãn riêng để AI biết đoạn có thể lệch ±1 đoạn. */
+function narrationLabelOf(narration: NarrationExcerpt): string {
+  if (narration.source === ESTIMATED_NARRATION_SOURCE) {
+    return promptText(CrewPromptKey.AnalystEstimatedNarration);
+  }
+
+  return DEFAULT_NARRATION_LABEL;
+}
+
+/** Mô tả shot tại điểm rơi, hoặc ghi chú không định vị được shot. */
+function shotEvidence(shot: EdlShot | null): string {
+  if (!shot) {
+    return promptText(CrewPromptKey.AnalystEvidenceNoShot);
+  }
+
+  const vars = { emotion: shot.emotion, pace: shot.pace, grade: shot.grade };
+
+  return promptText(CrewPromptKey.AnalystEvidenceShot, vars);
+}
+
+/** Dòng bằng chứng điểm rơi: mốc giây + mức giảm, shot và lời kể (nếu có). */
 function evidenceLine(drop: RetentionDrop, shot: EdlShot | null, narration: NarrationExcerpt | null): string {
-  const base = `giây ${Math.round(drop.at)}, giữ chân giảm ${(drop.drop * RETENTION_PERCENT_SCALE).toFixed(0)} điểm %`;
-  const shotPart = shot ? `shot cảm xúc=${shot.emotion}, nhịp=${shot.pace}, tông màu=${shot.grade}` : "không xác định được shot, chỉ theo mốc giây";
-  const narrationLabel = narration?.source === "estimated" ? ESTIMATED_NARRATION_LABEL : "lời kể";
-  const narrationPart = narration ? ` — ${narrationLabel}: "${narration.text}"` : "";
-  return `${base} — ${shotPart}${narrationPart}`;
+  const baseVars = { at: String(Math.round(drop.at)), drop: (drop.drop * RETENTION_PERCENT_SCALE).toFixed(0) };
+  const base = promptText(CrewPromptKey.AnalystEvidenceBase, baseVars);
+  const shotPart = shotEvidence(shot);
+  const narrationPart = narration ? ` — ${narrationLabelOf(narration)}: "${narration.text}"` : "";
+  const line = `${base} — ${shotPart}${narrationPart}`;
+
+  return line;
+}
+
+/** Số đo CTR ảnh thu nhỏ để đưa vào prompt; không có số đo thì rỗng. */
+function reachContextOf(reach: ThumbnailReach | null | undefined): string {
+  if (!reach) {
+    return "";
+  }
+
+  const ctrPercent = (reach.ctrFraction * CTR_PERCENT_SCALE).toFixed(2);
+  const vars = { first_day: reach.firstDay, last_day: reach.lastDay, ctr: ctrPercent, impressions: String(reach.impressions) };
+
+  return promptText(CrewPromptKey.AnalystReach, vars);
 }
 
 const analystResultSchema = z.object({
@@ -145,11 +201,16 @@ type ProposeLessonInput = { channel: ChannelId; video: AnalystVideoRow; drop: Re
 async function proposeLesson(o: ProposeLessonInput): Promise<{ insight: string; lesson: NewLessonInput | null }> {
   const { channel, video, drop, shot, narration, deps } = o;
   const reach = await deps.thumbnailReach?.(channel, video.youtubeVideoId);
-  const reachContext = reach ? ` CTR ảnh thu nhỏ (${reach.firstDay} đến ${reach.lastDay}) ${(reach.ctrFraction * 100).toFixed(2)}% trên ${reach.impressions} lượt hiển thị. CTR đo việc nhấp trước khi xem, không suy ra nguyên nhân rời video.` : "";
+  const promptVars = {
+    channel,
+    video_id: String(video.id),
+    youtube_id: video.youtubeVideoId,
+    evidence: evidenceLine(drop, shot, narration),
+    reach: reachContextOf(reach),
+  };
   const aiResult = await deps.provider.generateJson({
-    system:
-      "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Nêu quan sát có số liệu, nguyên nhân khả dĩ dưới dạng giả thuyết và cách kiểm tra tại mốc cụ thể. Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
-    prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.${reachContext}`,
+    system: promptText(CrewPromptKey.AnalystSystem),
+    prompt: promptText(CrewPromptKey.AnalystPrompt, promptVars),
     schema: analystResultSchema,
     job: "analyst",
     tier: "cheap",

@@ -9,6 +9,8 @@ import { appSettings, chapters, crewJobs, crewLessons, series, videos, type Crew
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import { aiQcSkipWarning, crewStats, type CrewStats } from "@/lib/crew/stats";
 import { escapeHtml, notify as defaultNotify } from "@/lib/notify";
+import { CrewPromptKey } from "@/lib/prompts/enums/CrewPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { CrewRecorder } from "../crew";
 import { vnDay, VN_OFFSET_MS } from "../episode-plan";
 
@@ -93,10 +95,11 @@ async function writeBriefText(o: WriteBriefTextInput): Promise<string> {
   const digest = digestLines(o.stats, o.published, o.jobs, o.lessons);
   const warning = skipWarningLine(o.stats);
   try {
+    const system = promptText(CrewPromptKey.ProducerSystem);
+    const digestPrompt = digest.join("\n");
     const text = await o.provider.generateText({
-      system:
-        "Bạn là Executive Producer của đoàn phim AI — viết bản tin ngày NGẮN (tối đa 12 dòng), tiếng Việt, cho chủ kênh đọc nhanh trên Telegram: video đăng hôm qua (tên, điểm QC), tốc độ đoàn tuần qua (nút thắt, QC AI bị skip, lead time), quy tắc Sổ kinh nghiệm mới/đang giữ/đã gỡ. Chỉ dùng số liệu đã cho, không suy diễn thêm. Không lời chào/kết, không markdown.",
-      prompt: digest.join("\n"),
+      system,
+      prompt: digestPrompt,
       job: "producer",
       tier: "cheap",
     });

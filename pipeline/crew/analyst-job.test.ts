@@ -74,7 +74,7 @@ const CHAPTER_CONTENT = Array.from({ length: 5 }, (_, i) => `Đoạn số ${i + 
 
 /** Provider giả ghi lại prompt AI nhận được; `rule` là đề xuất trả về. */
 function providerReturning(rule: { role: string; rule: string } | null) {
-  const generateJson = vi.fn(async (...args: [{ prompt: string }]) => ({ insight: "nhận định", rule, calls: args.length }));
+  const generateJson = vi.fn(async (...args: [{ prompt: string; system: string }]) => ({ insight: "nhận định", rule, calls: args.length }));
   return { generateJson, provider: { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider };
 }
 

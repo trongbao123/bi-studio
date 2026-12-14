@@ -1,6 +1,40 @@
 import { CrewPromptKey } from "../enums/CrewPromptKey.enum";
-import { list, text, type PromptSpec } from "./spec";
+import { CrewPromptVar } from "../enums/CrewPromptVar.enum";
+import { text, type PromptSpec } from "./spec";
 
 /** Loại và biến của từng khoá crew. */
 export const CREW_PROMPT_SPECS: Record<CrewPromptKey, PromptSpec> = {
+  [CrewPromptKey.FilmMoodLichSu]: text(),
+  [CrewPromptKey.FilmMoodChuyenDoi]: text(),
+  [CrewPromptKey.FilmLessonsEmpty]: text(),
+  [CrewPromptKey.FilmStyleTransitions]: text(CrewPromptVar.Transitions, CrewPromptVar.MaxNonCut, CrewPromptVar.Capped, CrewPromptVar.MaxSeconds),
+  [CrewPromptKey.FilmStyleZoomGrades]: text(CrewPromptVar.Zoom, CrewPromptVar.Grades),
+  [CrewPromptKey.FilmStylePace]: text(CrewPromptVar.Pace),
+  [CrewPromptKey.FilmStyleSfx]: text(CrewPromptVar.Sfx),
+  [CrewPromptKey.FilmStyleColdOpen]: text(CrewPromptVar.Min, CrewPromptVar.Max),
+  [CrewPromptKey.FilmStyleNoColdOpen]: text(),
+  [CrewPromptKey.FilmPatchSystem]: text(CrewPromptVar.ShotIds),
+  [CrewPromptKey.FilmPatchPrompt]: text(CrewPromptVar.Style, CrewPromptVar.Lessons, CrewPromptVar.Issues, CrewPromptVar.Cues, CrewPromptVar.Shots),
+  [CrewPromptKey.FilmColdOpenSystem]: text(),
+  [CrewPromptKey.FilmColdOpenPrompt]: text(CrewPromptVar.Style, CrewPromptVar.Lessons, CrewPromptVar.Summary),
+  [CrewPromptKey.FilmWindowSystem]: text(CrewPromptVar.ShotIds, CrewPromptVar.From, CrewPromptVar.To),
+  [CrewPromptKey.FilmWindowPrompt]: text(CrewPromptVar.Style, CrewPromptVar.Lessons, CrewPromptVar.From, CrewPromptVar.To, CrewPromptVar.Cues, CrewPromptVar.WindowShots, CrewPromptVar.ContextShots),
+  [CrewPromptKey.AnalystEstimatedNarration]: text(),
+  [CrewPromptKey.AnalystEvidenceBase]: text(CrewPromptVar.At, CrewPromptVar.Drop),
+  [CrewPromptKey.AnalystEvidenceShot]: text(CrewPromptVar.Emotion, CrewPromptVar.Pace, CrewPromptVar.Grade),
+  [CrewPromptKey.AnalystEvidenceNoShot]: text(),
+  [CrewPromptKey.AnalystReach]: text(CrewPromptVar.FirstDay, CrewPromptVar.LastDay, CrewPromptVar.Ctr, CrewPromptVar.Impressions),
+  [CrewPromptKey.AnalystSystem]: text(),
+  [CrewPromptKey.AnalystPrompt]: text(CrewPromptVar.Channel, CrewPromptVar.VideoId, CrewPromptVar.YoutubeId, CrewPromptVar.Evidence, CrewPromptVar.Reach),
+  [CrewPromptKey.ResearchSystem]: text(),
+  [CrewPromptKey.ResearchOutlierLine]: text(CrewPromptVar.Title, CrewPromptVar.ChannelId, CrewPromptVar.Views, CrewPromptVar.Median, CrewPromptVar.Times),
+  [CrewPromptKey.ResearchPrompt]: text(CrewPromptVar.Channel, CrewPromptVar.Days, CrewPromptVar.Summary),
+  [CrewPromptKey.ProducerSystem]: text(),
+  [CrewPromptKey.RetentionSystem]: text(CrewPromptVar.MaxRisks),
+  [CrewPromptKey.RetentionPrompt]: text(CrewPromptVar.Lessons, CrewPromptVar.Script, CrewPromptVar.Edl),
+  [CrewPromptKey.ColoristSystem]: text(CrewPromptVar.Channel, CrewPromptVar.Grades),
+  [CrewPromptKey.ColoristPrompt]: text(CrewPromptVar.ShotIndex),
+  [CrewPromptKey.AmbientMotion]: text(),
+  [CrewPromptKey.LessonsHeading]: text(),
+  [CrewPromptKey.LessonsApply]: text(CrewPromptVar.Text, CrewPromptVar.Lessons),
 };

@@ -269,21 +269,29 @@ async function retentionCase(): Promise<string> {
   return joinCaptured(captured);
 }
 
+/** Dựng prompt Film Editor theo loại mẫu; chỉ chạy khi golden cần (kho prompt đã nạp). */
+function filmEditorPrompt(channel: ChannelId, kind: string): { system: string; prompt: string } {
+  const firstShots = SHOTS.slice(0, 2);
+  const lastShots = SHOTS.slice(2);
+  const builders: Record<string, () => { system: string; prompt: string }> = {
+    window: () => filmEditorWindowPrompt({ channel, lessons: LESSONS, cues: CUES, from: 0, to: 600, windowShots: firstShots, contextShots: lastShots }),
+    window_empty: () => filmEditorWindowPrompt({ channel, lessons: "", cues: CUES, from: 600, to: 1200, windowShots: SHOTS, contextShots: [] }),
+    coldopen: () => filmEditorColdOpenPrompt({ channel, lessons: LESSONS, shots: SHOTS, cues: CUES }),
+    patch: () => filmEditorPatchPrompt({ channel, lessons: "", issues: ISSUES, shots: firstShots, cues: CUES }),
+  };
+  const built = builders[kind]();
+
+  return built;
+}
+
 /** Mẫu golden prompt Film Editor cho một kênh. */
 function filmEditorCases(channel: ChannelId): GoldenCase[] {
   const tag = channel === CHANNEL_HISTORY ? "lichsu" : "chuyendoi";
-  const firstShots = SHOTS.slice(0, 2);
-  const lastShots = SHOTS.slice(2);
-  const window = filmEditorWindowPrompt({ channel, lessons: LESSONS, cues: CUES, from: 0, to: 600, windowShots: firstShots, contextShots: lastShots });
-  const windowEmpty = filmEditorWindowPrompt({ channel, lessons: "", cues: CUES, from: 600, to: 1200, windowShots: SHOTS, contextShots: [] });
-  const coldOpen = filmEditorColdOpenPrompt({ channel, lessons: LESSONS, shots: SHOTS, cues: CUES });
-  const patch = filmEditorPatchPrompt({ channel, lessons: "", issues: ISSUES, shots: firstShots, cues: CUES });
-  const cases = [
-    { name: `crew_film_window_${tag}`, run: () => joinGolden(window) },
-    { name: `crew_film_window_empty_${tag}`, run: () => joinGolden(windowEmpty) },
-    { name: `crew_film_coldopen_${tag}`, run: () => joinGolden(coldOpen) },
-    { name: `crew_film_patch_${tag}`, run: () => joinGolden(patch) },
-  ];
+  const names: Record<string, string> = { window: "window", window_empty: "window_empty", coldopen: "coldopen", patch: "patch" };
+  const cases = Object.entries(names).map(([kind, name]) => ({
+    name: `crew_film_${name}_${tag}`,
+    run: () => joinGolden(filmEditorPrompt(channel, kind)),
+  }));
 
   return cases;
 }
