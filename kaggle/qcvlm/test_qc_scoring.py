@@ -1,8 +1,11 @@
 import unittest
 
-from qc_scoring import (chunk_scores_from_defects, cue_offset, extract_json_object, looks_like_fp16_garbage, merge_chunk_scores,
-                        normalize_words, offset_to_score, score_voice_and_subtitles, substring_error_rate, wer_to_score,
-                        word_error_rate)
+from qc_scoring import (PromptMissing, chunk_prompt, chunk_scores_from_defects, chunk_template, cue_offset, extract_json_object,
+                        looks_like_fp16_garbage, merge_chunk_scores, normalize_words, offset_to_score, render_template,
+                        score_voice_and_subtitles, substring_error_rate, wer_to_score, word_error_rate)
+
+CHUNK_TEMPLATE = "[qc.chunk] {{count}}|{{step}}|{{t0}}|{{t1}}|{{narration}}|{{context}}"
+CHUNK_INPUT = {"count": 4, "step": 3, "t0": 6, "t1": 18.4, "narration": "", "context": "x" * 600}
 
 
 def words(text, start=0.0, step=0.4):
@@ -110,3 +113,32 @@ class VlmOutput(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenderTemplate(unittest.TestCase):
+    def test_thay_bien_mot_luot_va_giu_ngoac_le(self):
+        self.assertEqual(render_template("a {{x}} {{ b {{y}}", {"x": "{{y}}", "y": "2"}), "a {{y}} {{ b 2")
+
+    def test_thieu_bien_hoac_bien_thua_la_loi(self):
+        with self.assertRaises(ValueError):
+            render_template("a {{x}} {{y}}", {"x": "1"})
+        with self.assertRaises(ValueError):
+            render_template("a {{x}}", {"x": "1", "z": "3"})
+
+    def test_ten_bien_chi_ascii_nhu_ts(self):
+        self.assertEqual(render_template("{{é}}", {}), "{{é}}")
+
+
+class ChunkPrompt(unittest.TestCase):
+    """AC-5: câu prompt nằm trong template nạp từ jobs.json, không còn trong qc_scoring.py."""
+
+    def test_dung_template_va_dinh_dang_bien(self):
+        text = chunk_prompt(CHUNK_INPUT, CHUNK_TEMPLATE)
+        self.assertEqual(text, "[qc.chunk] 4|3|6|18|(không có lời kể)|" + "x" * 500)
+
+    def test_thieu_template_la_loi_ro(self):
+        with self.assertRaises(PromptMissing):
+            chunk_template({"prompts": {}})
+        with self.assertRaises(PromptMissing):
+            chunk_template({})
+        self.assertEqual(chunk_template({"prompts": {"qc.chunk": CHUNK_TEMPLATE}}), CHUNK_TEMPLATE)

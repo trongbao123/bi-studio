@@ -30,7 +30,7 @@ describe("CPU worker checkpoint", () => {
     });
     const settings = cpuReviewSettings({});
     const out = await reviewWindowsOnCpu(input, settings);
-    expect(manifest).toMatchObject({ frameStep: 30, windows: [
+    expect(manifest).toMatchObject({ frameStep: 30, prompts: { "qc.chunk": expect.stringContaining("[qc.chunk]") }, windows: [
       { ...windows[0], file: path.resolve(input.file), cues: [{ start: 0, end: 10, text: "hello" }] },
       { ...windows[1], file: path.resolve(input.file), cues: [] },
     ] });

@@ -16,6 +16,11 @@ describe("buildJobsJson", () => {
     const jobs = JSON.parse(buildJobsJson([{ ...window, id: "w0", file: "w0.mp4", context: "ctx", cues: [] }]));
     expect(jobs).toMatchObject({ vlm: QC_VLM_MODEL, asr: QC_ASR_MODEL, frameStep: 3, windows: [{ id: "w0", from: 600, to: 1200, file: "w0.mp4" }] });
   });
+
+  it("AC-5 gửi template chưa render của qc.chunk, còn nguyên {{biến}} để kernel tự render", () => {
+    const jobs = JSON.parse(buildJobsJson([{ ...window, id: "w0", file: "w0.mp4", context: "ctx", cues: [] }]));
+    expect(jobs.prompts).toEqual({ "qc.chunk": "[qc.chunk] {{count}} {{step}} {{t0}} {{t1}} {{narration}} {{context}}" });
+  });
 });
 
 describe("verdictFromKernel", () => {

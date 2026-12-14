@@ -37,10 +37,10 @@ class SharedReview(unittest.TestCase):
 
         window = {"id": "w2", "from": 600, "to": 650, "context": "kênh",
                   "cues": [{"start": 2, "end": 5, "text": "lời kể"}]}
-        result = review_frames(window, 30, 4, ["a", "b"], [{"luma": 50, "std": 20}] * 2, infer, {"words": []})
+        result = review_frames(window, 30, 4, ["a", "b"], [{"luma": 50, "std": 20}] * 2, infer, {"words": []}, "[qc.chunk] {{count}}|{{step}}|{{t0}}|{{t1}}|{{narration}}|{{context}}")
         self.assertEqual(observed[0][0], ["a", "b"])
         self.assertIn("lời kể", observed[0][1])
-        self.assertIn("cách nhau 30 giây", observed[0][1])
+        self.assertTrue(observed[0][1].startswith("[qc.chunk] 2|30|0|60|"))
         self.assertEqual(result["issues"][0]["at"], 30)
         self.assertEqual(result["issues"][0]["until"], 50)
         self.assertEqual(result["scores"]["technical"], 75)
@@ -99,6 +99,6 @@ class BadChunkLog(unittest.TestCase):
         stderr = io.StringIO()
         window = {"id": "w0", "from": 0, "to": 10, "context": "kênh", "cues": []}
         with contextlib.redirect_stderr(stderr), self.assertRaises(ValueError):
-            review_frames(window, 5, 4, ["a"], [{"luma": 50, "std": 20}], lambda *args: "xin lỗi {cụt", {"words": []})
+            review_frames(window, 5, 4, ["a"], [{"luma": 50, "std": 20}], lambda *args: "xin lỗi {cụt", {"words": []}, "[qc.chunk] {{count}}|{{step}}|{{t0}}|{{t1}}|{{narration}}|{{context}}")
         self.assertIn("MTS_VLM_BAD id=w0", stderr.getvalue())
         self.assertIn("xin lỗi", stderr.getvalue())
