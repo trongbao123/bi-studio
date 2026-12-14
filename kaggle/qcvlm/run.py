@@ -1,12 +1,12 @@
 """Kernel Kaggle QC AI (pipeline/qc-kaggle.ts đẩy lên): Qwen3-VL xem khung hình + faster-whisper nghe tiếng, chấm theo schema QC của reviewer.
 
 KHÔNG chứa secret, không gọi API của app. Dataset đính kèm (private): jobs.json + qc_scoring.py + w<i>.mp4 (proxy từng cửa sổ).
-  jobs.json: {"vlm": "...", "asr": "...", "frameStep": 3, "chunkFrames": 8,
+  jobs.json: {"vlm": "...", "asr": "...", "frameStep": 3, "chunkFrames": 8, "prompts": {"qc.chunk": "<template>"},
               "windows": [{"id": "w0", "from": 0, "to": 600, "file": "w0.mp4", "context": "...", "cues": [{"start", "end", "text"}]}]}
 Ra (/kaggle/working): results.json = {"engine", "models", "frameStep", "windows": [{"id", "scores", "issues", "stats"}]}.
   scores: 8 tiêu chí 0–100 hoặc null (musicSfx luôn null — chưa có số đo âm đủ tin; characterConsistency/subtitles null khi cụm khung không có người/chữ).
   issues: {"at", "until", "criterion", "severity", "note", "suggestion"} — giây TÍNH TỪ ĐẦU CỬA SỔ (TS cộng window.from).
-Log: `MTS_QC ...` mỗi bước. Thiếu GPU → MTS_NO_GPU (mã 3); thiếu jobs.json → MTS_NO_INPUT (mã 4); mọi cụm VLM hỏng → MTS_VLM_FAILED (mã 5).
+Log: `MTS_QC ...` mỗi bước. Thiếu GPU → MTS_NO_GPU (mã 3); thiếu jobs.json → MTS_NO_INPUT (mã 4); mọi cụm VLM hỏng → MTS_VLM_FAILED (mã 5); thiếu prompts.qc.chunk → MTS_NO_PROMPT (mã 6).
 """
 from __future__ import annotations
 
@@ -30,6 +30,16 @@ def log(text: str) -> None:
 def die(mark: str, message: str, code: int) -> None:
     log(f"{mark} {message}")
     sys.exit(code)
+
+
+def require_chunk_template(jobs: dict) -> str:
+    """Template prompt cụm khung hình từ jobs.json; thiếu → MTS_NO_PROMPT (mã 6), không log nội dung."""
+    import qc_scoring
+
+    try:
+        return qc_scoring.chunk_template(jobs)
+    except qc_scoring.PromptMissing as error:
+        die("MTS_NO_PROMPT", str(error), 6)
 
 
 def find_input(name: str) -> str | None:
@@ -127,7 +137,7 @@ def run_chunk(model, processor, images, prompt: str, labels: list[str]) -> str:
     return processor.decode(trimmed, skip_special_tokens=True)
 
 
-def review_window(window: dict, step: int, chunk_size: int, vlm_state: dict, scoring, asr: dict) -> dict:
+def review_window(window: dict, step: int, chunk_size: int, vlm_state: dict, scoring, asr: dict, template: str) -> dict:
     from PIL import Image
 
     def infer(batch, prompt, labels):
@@ -143,7 +153,7 @@ def review_window(window: dict, step: int, chunk_size: int, vlm_state: dict, sco
     started = time.time()
     paths = extract_frames(window["file_path"], f"{FRAMES_DIR}/{window['id']}", step)
     try:
-        result = scoring.review_frames(window, step, chunk_size, paths, frame_stats(paths), infer, asr)
+        result = scoring.review_frames(window, step, chunk_size, paths, frame_stats(paths), infer, asr, template)
     except ValueError as error:
         die("MTS_VLM_FAILED", str(error), 5)
     result["stats"]["vlmSeconds"] = round(time.time() - started, 1)
@@ -168,6 +178,7 @@ def main() -> None:
     import qc_scoring as scoring
 
     jobs = json.load(open(jobs_path, encoding="utf-8"))
+    template = require_chunk_template(jobs)
     for window in jobs["windows"]:
         window["file_path"] = find_input(window["file"])
         if not window["file_path"]:
@@ -183,7 +194,7 @@ def main() -> None:
     results = []
     for window in jobs["windows"]:
         try:
-            result = review_window(window, jobs["frameStep"], jobs["chunkFrames"], vlm_state, scoring, asr[window["id"]])
+            result = review_window(window, jobs["frameStep"], jobs["chunkFrames"], vlm_state, scoring, asr[window["id"]], template)
         except RuntimeError as error:
             if str(error) != "fp16_garbage":
                 raise
@@ -191,7 +202,7 @@ def main() -> None:
             del vlm_state["model"]
             torch.cuda.empty_cache()
             vlm_state = load_vlm_checked(jobs, "bfloat16")
-            result = review_window(window, jobs["frameStep"], jobs["chunkFrames"], vlm_state, scoring, asr[window["id"]])
+            result = review_window(window, jobs["frameStep"], jobs["chunkFrames"], vlm_state, scoring, asr[window["id"]], template)
         result["id"] = window["id"]
         result["stats"]["asrSeconds"] = asr[window["id"]]["seconds"]
         result["stats"]["vramPeakGb"] = [round(torch.cuda.max_memory_allocated(i) / 2**30, 1) for i in range(torch.cuda.device_count())]

@@ -2,6 +2,9 @@
 import { QC_CRITERIA, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { QcWindow } from "@/lib/ai/gemini-video";
 import type { Cue } from "./text";
+import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
+import { QC_PROMPT_SPECS } from "@/lib/prompts/registry/qc";
+import { promptText } from "@/lib/prompts/store";
 
 export const QC_ENGINE_NAME = "kaggle-vlm";
 /** Tăng khi đổi model/prompt/cách chấm của kernel — vô hiệu cache cửa sổ chấm bằng engine Kaggle. */
@@ -31,9 +34,24 @@ export function cuesInWindow(cues: Cue[], window: QcWindow): Cue[] {
     .map((cue) => ({ ...cue, start: Math.max(cue.start - window.from, 0), end: Math.min(cue.end - window.from, window.to - window.from) }));
 }
 
-/** `jobs.json` cho kernel: model, nhịp lấy khung hình và danh sách cửa sổ (đúng hợp đồng đầu file `kaggle/qcvlm/run.py`). */
+/**
+ * Template `qc.chunk` CHƯA render: mỗi biến được truyền lại đúng dạng `{{tên}}` nên chuỗi trả về còn nguyên chỗ trống
+ * cho kernel tự điền (kernel không có DB; template đi theo dataset private).
+ */
+export function qcChunkTemplate(): string {
+  const names = QC_PROMPT_SPECS[QcPromptKey.Chunk].vars;
+  const entries = names.map(name => [name, `{{${name}}}`]);
+  const placeholders = Object.fromEntries(entries);
+  const template = promptText(QcPromptKey.Chunk, placeholders);
+
+  return template;
+}
+
+/** `jobs.json` cho kernel: model, nhịp lấy khung hình, template prompt và danh sách cửa sổ (đúng hợp đồng đầu file `kaggle/qcvlm/run.py`). */
 export function buildJobsJson(windows: QcJobWindow[]): string {
-  return JSON.stringify({ vlm: QC_VLM_MODEL, asr: QC_ASR_MODEL, frameStep: QC_FRAME_STEP_SECONDS, chunkFrames: QC_CHUNK_FRAMES, windows });
+  const prompts = { [QcPromptKey.Chunk]: qcChunkTemplate() };
+
+  return JSON.stringify({ vlm: QC_VLM_MODEL, asr: QC_ASR_MODEL, frameStep: QC_FRAME_STEP_SECONDS, chunkFrames: QC_CHUNK_FRAMES, prompts, windows });
 }
 
 type RawScores = Record<string, unknown>;

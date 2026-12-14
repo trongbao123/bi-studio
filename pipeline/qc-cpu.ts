@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RunQcInput } from "./qc-kaggle";
-import { cuesInWindow, verdictsFromResults, windowId } from "./qc-kaggle-output";
+import { cuesInWindow, qcChunkTemplate, verdictsFromResults, windowId } from "./qc-kaggle-output";
+import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import type { WindowReviews } from "./crew/qc-kaggle-review";
 import { recordLocalJob } from "@/lib/ai/job-usage";
 
@@ -54,7 +55,8 @@ async function runCpuReview(batch: RunQcInput, settings: ReturnType<typeof cpuRe
   let reason = CPU_FAILURE_REASON;
   let results: unknown = { windows: [] };
   try {
-    await writeFile(manifest, JSON.stringify({ frameStep: settings.frameStep, windows: jobs }));
+    const prompts = { [QcPromptKey.Chunk]: qcChunkTemplate() };
+    await writeFile(manifest, JSON.stringify({ frameStep: settings.frameStep, prompts, windows: jobs }));
     const seconds = (settings.remainingMs - (performance.now() - started)) / MS_PER_SECOND;
     if (seconds <= 0) {
       reason = CPU_BUDGET_REASON;

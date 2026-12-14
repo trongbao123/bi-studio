@@ -24,6 +24,10 @@ MAX_BAD_CHUNK_RATIO = 0.5
 VLM_NOTE_LIMIT = 300
 BAD_OUTPUT_LOG_CHARS = 300
 SCORE_MAX = 100
+CHUNK_PROMPT_KEY = "qc.chunk"
+NO_NARRATION_TEXT = "(không có lời kể)"
+CONTEXT_PROMPT_CHARS = 500
+PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}", re.ASCII)
 CRITERIA = ("visualMatch", "pacing", "characterConsistency", "voice", "musicSfx", "retentionRisk", "subtitles", "technical")
 
 
@@ -186,19 +190,47 @@ def looks_like_fp16_garbage(text: str) -> bool:
     return not stripped or re.fullmatch(r"[!\s]+", stripped) is not None
 
 
-def chunk_prompt(o: dict) -> str:
-    return (
-        f"Bạn là QC video của kênh YouTube kể chuyện. Đây là {o['count']} khung hình liên tiếp, cách nhau {o['step']} giây, "
-        f"từ giây {o['t0']:.0f} đến {o['t1']:.0f} của một đoạn video.\n"
-        f"Lời kể (giọng đọc) trong đoạn này: «{o['narration'] or '(không có lời kể)'}»\n"
-        f"Bối cảnh kênh: {o['context'][:500]}\n"
-        "Liệt kê LỖI NHÌN THẤY được, không bịa; không có lỗi thì defects rỗng. criterion thuộc: "
-        "visualMatch (hình không khớp lời kể, lạc cảnh/bối cảnh), characterConsistency (nhân vật đổi diện mạo, biến dạng mặt/tay), "
-        "technical (khung đen, méo, vỡ hình, nhoè, chồng lớp lạ), subtitles (phụ đề chồng nhau, cắt cụt, khó đọc, sai chính tả rõ), "
-        "pacing (nhiều khung giống hệt nhau, cảnh lặp lại). severity: major|minor. first_frame/last_frame là số thứ tự khung (từ 1).\n"
-        'Trả CHỈ một JSON: {"has_people": bool, "has_subtitles": bool, "defects": [{"criterion": str, "severity": str, '
-        '"first_frame": int, "last_frame": int, "note": str, "suggestion": str}]}'
-    )
+class PromptMissing(Exception):
+    """jobs.json không mang template prompt mà kernel cần."""
+
+
+def render_template(template: str, variables: dict) -> str:
+    """Thay `{{ten}}` bằng giá trị trong một lượt (không diễn giải lại giá trị); thiếu hoặc thừa biến → ValueError.
+
+    Cú pháp trùng `renderTemplate` ở src/lib/prompts/render.ts: tên chỉ gồm chữ/số/gạch dưới ASCII, `{{` lẻ giữ nguyên."""
+    used = list(dict.fromkeys(PLACEHOLDER.findall(template)))
+    missing = [name for name in used if name not in variables]
+    extra = [name for name in variables if name not in used]
+
+    if missing:
+        raise ValueError(f"thiếu biến cho template: {', '.join(missing)}")
+    if extra:
+        raise ValueError(f"biến thừa so với template: {', '.join(extra)}")
+
+    pick_value = lambda match: variables[match.group(1)]
+    rendered = PLACEHOLDER.sub(pick_value, template)
+
+    return rendered
+
+
+def chunk_template(jobs: dict) -> str:
+    """Template prompt của một cụm khung hình trong jobs.json; thiếu → PromptMissing (không có bản dự phòng trong mã)."""
+    template = (jobs.get("prompts") or {}).get(CHUNK_PROMPT_KEY)
+    if not isinstance(template, str) or not template:
+        raise PromptMissing(f"jobs.json thiếu prompts.{CHUNK_PROMPT_KEY}")
+
+    return template
+
+
+def chunk_prompt(o: dict, template: str) -> str:
+    """Render template cụm khung hình; số/chuỗi đã định dạng ở đây, câu chữ nằm trong template."""
+    narration = o["narration"] or NO_NARRATION_TEXT
+
+    context = o["context"][:CONTEXT_PROMPT_CHARS]
+    variables = {"count": str(o["count"]), "step": str(o["step"]), "t0": f"{o['t0']:.0f}", "t1": f"{o['t1']:.0f}", "narration": narration, "context": context}
+    prompt = render_template(template, variables)
+
+    return prompt
 
 
 def narration_between(cues: list[dict], start: float, end: float) -> str:
@@ -232,7 +264,7 @@ def black_frame_issues(stats: list[dict], step: int, duration: float) -> list[di
     return issues
 
 
-def review_frames(window: dict, step: int, chunk_size: int, paths: list[str], stats: list[dict], infer, asr: dict) -> dict:
+def review_frames(window: dict, step: int, chunk_size: int, paths: list[str], stats: list[dict], infer, asr: dict, template: str) -> dict:
     """Tính điểm cùng một cửa sổ từ các khung và lời đọc đã lấy được; infer nhận các khung theo đúng thứ tự thời gian."""
     duration = float(window["to"] - window["from"])
     issues = black_frame_issues(stats, step, duration)
@@ -241,7 +273,7 @@ def review_frames(window: dict, step: int, chunk_size: int, paths: list[str], st
         batch = paths[begin:begin + chunk_size]
         t0 = begin * step
         labels = [f"Khung {i + 1} (giây {t0 + i * step}):" for i in range(len(batch))]
-        prompt = chunk_prompt({"count": len(batch), "step": step, "t0": t0, "t1": t0 + len(batch) * step, "narration": narration_between(window["cues"], t0, t0 + len(batch) * step), "context": window["context"]})
+        prompt = chunk_prompt({"count": len(batch), "step": step, "t0": t0, "t1": t0 + len(batch) * step, "narration": narration_between(window["cues"], t0, t0 + len(batch) * step), "context": window["context"]}, template)
         text = infer(batch, prompt, labels)
         parsed = extract_json_object(text)
         if parsed is None or not isinstance(parsed.get("defects"), list) or any(type(parsed.get(key)) is not bool for key in ("has_people", "has_subtitles")):

@@ -97,7 +97,7 @@ def review_chunk(port: int, paths: list[str], prompt: str, labels: list[str]) ->
         connection.close()
 
 
-def review_cpu_window(window, step, whisper, infer, directory):
+def review_cpu_window(window, step, whisper, infer, directory, template):
     with tempfile.TemporaryDirectory(dir=directory) as working:
         wav = Path(working) / "speech.wav"
         length = str(window["to"] - window["from"])
@@ -107,7 +107,7 @@ def review_cpu_window(window, step, whisper, infer, directory):
                         "-q:v", "4", str(Path(working) / "%05d.jpg")], check=True)
         paths = [str(frame) for frame in sorted(Path(working).glob("*.jpg"))]
         words = transcribe_words(whisper, str(wav))
-        return qc_scoring.review_frames(window, step, 4, paths, frame_stats(paths), infer, {"words": words})
+        return qc_scoring.review_frames(window, step, 4, paths, frame_stats(paths), infer, {"words": words}, template)
 
 
 def review_windows(windows, output, review):
@@ -125,6 +125,7 @@ def main(jobs_path, output_path, binary, model, projector, assets):
     from faster_whisper import WhisperModel
 
     jobs = json.loads(Path(jobs_path).read_text(encoding="utf-8"))
+    template = qc_scoring.chunk_template(jobs)
     output = Path(output_path)
     ready = Path(assets) / ".ready"
     whisper = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4,
@@ -139,7 +140,7 @@ def main(jobs_path, output_path, binary, model, projector, assets):
             return review_chunk(port, batch, prompt, labels)
 
         def review(window):
-            return review_cpu_window(window, jobs["frameStep"], whisper, infer, output.parent)
+            return review_cpu_window(window, jobs["frameStep"], whisper, infer, output.parent, template)
 
         review_windows(jobs["windows"], output, review)
 
