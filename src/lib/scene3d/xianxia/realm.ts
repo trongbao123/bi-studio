@@ -39,7 +39,7 @@ const FALLBACK_REALM: RealmId = "tran-phap";
 export const FILM_READY_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap"]);
 
 /** Cõi đã bật trên web (có poster); luôn là tập con của `FILM_READY_REALMS`. */
-export const IMPLEMENTED_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may"]);
+export const IMPLEMENTED_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap"]);
 
 function stripTrailingSlash(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith("/")) return pathname.slice(0, -1);
