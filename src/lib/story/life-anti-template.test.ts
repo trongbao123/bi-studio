@@ -1,31 +1,53 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  bannedPhraseHits, centralObjects, firstSentences, LIFE_BANNED_PHRASES, lifeAvoidBlock, lifeAvoidFromStories, lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams,
-  splitSentences,
+  bannedPhraseHits, centralObjects, firstSentences, lifeAntiTemplateRule, lifeAvoidBlock, lifeAvoidFromStories, lifeBannedPhrases, lifeClosingIssues, lifeNarratorRoleRule,
+  lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams, splitSentences,
 } from "./life-anti-template";
 import { LIFE_ACTS, lifeChapterPrompt, lifeOutlinePrompt, lifePacing, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
+import { clearPromptPack, installPromptPack, PromptPackError } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import type { Chapter, Series } from "@/db/schema";
 import { assembleLifeTeaser } from "./life-teaser";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
 const chapter = { number: 3, title: "Tiêu đề", outline: "- dàn ý" } as unknown as Chapter;
 
+/** Bộ cụm giả cho test lint (không phải nội dung thật): kèm ca phản ví dụ khi dùng. */
+const FAKE_LEXICON = {
+  "life.banned_phrases": { list: ["cụm cấm một", "cụm cấm hai", "Cụm Cấm Ba"] },
+  "life.opening_banned_phrases": { list: ["mở đầu cấm"] },
+  "life.overused_objects": { list: ["vật quá tay", "đồ quá tay"] },
+  "life.object_nouns": { list: ["vật mẫu", "thư mẫu", "chiếc hộp mẫu"] },
+};
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), ...FAKE_LEXICON });
+});
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
+
 describe("cụm bị cấm (chép từ ví dụ prompt)", () => {
   it("bắt từng cụm, không phân biệt hoa thường và dấu câu", () => {
-    expect(bannedPhraseHits("Ba giờ sáng, tôi ngồi dưới bếp.")).toEqual(["Ba giờ sáng, tôi ngồi dưới bếp"]);
-    expect(bannedPhraseHits("ba giờ sáng tôi ngồi dưới bếp")).toHaveLength(1);
-    expect(bannedPhraseHits("Có một việc tôi chưa từng dám kể với ai…")).toHaveLength(1);
-    expect(bannedPhraseHits("Ba mươi năm, chưa một lần được ngồi mâm trên.")).toEqual(["ngồi mâm trên"]);
-    expect(bannedPhraseHits("Chuyện dài lắm, bắt đầu từ…")).toEqual(["Chuyện dài"]);
+    expect(bannedPhraseHits("Cụm cấm một.")).toEqual(["cụm cấm một"]);
+    expect(bannedPhraseHits("CỤM, cấm hai!")).toEqual(["cụm cấm hai"]);
+    expect(bannedPhraseHits("câu có cụm cấm ba ở giữa…")).toEqual(["Cụm Cấm Ba"]);
   });
 
   it("câu bình thường không dính", () => {
     expect(bannedPhraseHits("Chồng tôi đặt tờ giấy xuống bàn và không nhìn tôi.")).toEqual([]);
-    expect(bannedPhraseHits("Ba năm dài đằng đẵng, chuyện nhà tôi ai cũng biết")).toEqual([]);
+    expect(bannedPhraseHits("cụm cấm một phần thôi")).toEqual(["cụm cấm một"]);
+    expect(bannedPhraseHits("cụm cấmmột dính liền")).toEqual([]);
   });
 
-  it("danh sách cấm đủ 5 cụm theo audit", () => {
-    expect(LIFE_BANNED_PHRASES).toHaveLength(5);
+  it("danh sách cấm lấy từ kho prompt, độ dài đúng bằng pack", () => {
+    expect(lifeBannedPhrases()).toHaveLength(FAKE_LEXICON["life.banned_phrases"].list.length);
+  });
+
+  it("AC-3 pack chưa nạp thì hàm đọc cụm cấm throw, không trả mảng rỗng", () => {
+    clearPromptPack();
+    expect(() => lifeBannedPhrases()).toThrow(PromptPackError);
   });
 });
 
@@ -46,10 +68,10 @@ describe("trùng n-gram với mở đầu truyện trước", () => {
   });
 
   it("lifeOpeningIssues gộp cụm cấm, tự giới thiệu và trùng truyện trước", () => {
-    const issues = lifeOpeningIssues("Tôi năm nay năm mươi tuổi. Ngày chôn chồng xong, tôi mới biết gì đó. Có một việc tôi chưa từng dám kể.", [prev]);
-    expect(issues.some((x) => x.includes("Có một việc tôi chưa từng dám kể"))).toBe(true);
-    expect(issues.some((x) => x.includes("Tôi năm nay"))).toBe(true);
-    expect(issues.some((x) => x.includes("trùng cụm"))).toBe(true);
+    const issues = lifeOpeningIssues("Mở đầu cấm năm mươi tuổi. Ngày chôn chồng xong, tôi mới biết gì đó. Có cụm cấm một.", [prev]);
+    expect(issues).toContain("[life.issue_banned_phrase] cụm cấm một");
+    expect(issues).toContain("[life.issue_opening_intro] mở đầu cấm");
+    expect(issues.some((x) => x.startsWith("[life.issue_opening_overlap] ngày chôn chồng xong tôi"))).toBe(true);
   });
 
   it("mở đầu sạch → không lỗi; lint theo bộ truyện dùng câu mở của truyện trước", () => {
@@ -66,8 +88,8 @@ describe("danh sách 'không dùng lại' từ truyện cũ", () => {
   });
 
   it("đồ vật trung tâm: chỉ tính đồ vật được nhắc ≥ 3 lần, nhiều nhất trước", () => {
-    const text = "Chiếc hộp thiếc cũ. Hộp thiếc ấy nặng. Tôi mở hộp thiếc. Lá thư nằm trong. Lá thư cũ.";
-    expect(centralObjects(text)).toEqual(["hộp thiếc"]);
+    const text = "Chiếc vật mẫu cũ. Vật mẫu ấy nặng. Tôi mở vật mẫu. Thư mẫu nằm trong. Thư mẫu cũ.";
+    expect(centralObjects(text)).toEqual(["vật mẫu"]);
     expect(centralObjects("Không có gì nổi bật ở đây.")).toEqual([]);
   });
 
@@ -82,9 +104,40 @@ describe("danh sách 'không dùng lại' từ truyện cũ", () => {
   it("khối prompt: liệt kê đồ vật + câu mở đầu; rỗng khi chưa có truyện", () => {
     expect(lifeAvoidBlock(undefined)).toBe("");
     expect(lifeAvoidBlock({ stories: [] })).toBe("");
-    const block = lifeAvoidBlock({ stories: [{ title: "T", objects: ["hộp thiếc"], opening: "Mở đầu cũ." }] });
-    expect(block).toContain("hộp thiếc");
-    expect(block).toContain("Mở đầu cũ.");
+    const block = lifeAvoidBlock({ stories: [{ title: "T", objects: ["vật mẫu"], opening: "Mở đầu cũ." }] });
+    expect(block.split("\n")).toEqual([
+      "[life.avoid_header]",
+      "[life.avoid_objects_line] vật mẫu",
+      "[life.avoid_openings_header]",
+      '  • "Mở đầu cũ."',
+    ]);
+  });
+
+  it("khối prompt: đồ vật rỗng dùng nhãn thay thế; mô-típ quá tay chèn dòng nhắc kèm nhãn", () => {
+    const stories = ["a", "b", "c"].map((title) => ({ title, objects: [], opening: "Mở.", motifs: ["hop"] }));
+    const lines = lifeAvoidBlock({ stories }).split("\n");
+    expect(lines[1]).toBe("[life.avoid_objects_line] (không có)");
+    expect(lines[2]).toMatch(/^\[life\.avoid_motif_line\] .+/);
+  });
+});
+
+describe("luật chống rập khuôn dựng từ kho prompt", () => {
+  it("lifeAntiTemplateRule ghép 3 dòng, danh sách cụm/đồ vật bọc trong ngoặc kép và nối bằng dấu phẩy", () => {
+    expect(lifeAntiTemplateRule().split("\n")).toEqual([
+      '[life.anti_template_banned_line] "cụm cấm một", "cụm cấm hai", "Cụm Cấm Ba"',
+      '[life.anti_template_objects_line] "vật quá tay", "đồ quá tay"',
+      "[life.anti_template_free_line]",
+    ]);
+  });
+
+  it("luật người kể lấy nguyên từ kho", () => {
+    expect(lifeNarratorRoleRule()).toBe("[life.narrator_role_rule]");
+  });
+
+  it("lifeClosingIssues: trùng cụm 5 từ với đoạn kết cũ → một lỗi kèm cụm chung; khác hẳn → rỗng", () => {
+    const previous = "Chiều hôm ấy tôi khóa cửa và bước đi không ngoảnh lại một lần nào.";
+    expect(lifeClosingIssues(`Mưa. ${previous}`, [previous])).toHaveLength(1);
+    expect(lifeClosingIssues("Cánh cổng khép lại chậm rãi.", [previous])).toEqual([]);
   });
 });
 
@@ -101,8 +154,8 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
   it("prompt viết truyện nêu cụm cấm, luật vai người kể và các câu mở / đồ vật của truyện gần đây", () => {
     const avoid = { stories: [{ title: "T", objects: ["lá thư"], opening: "Cánh cổng sập lại sau lưng tôi." }] };
     const p = lifeChapterPrompt(series, chapter, avoid).prompt;
-    expect(p).toContain("Có một việc tôi chưa từng dám kể");
-    expect(p).toContain("NGƯỜI KỂ");
+    expect(p).toContain("[life.anti_template_banned_line]");
+    expect(p).toContain("[life.narrator_role_rule]");
     expect(p).toContain("Cánh cổng sập lại sau lưng tôi.");
     expect(p).toContain("lá thư");
   });
@@ -135,7 +188,7 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
   });
 
   it("không có avoid thì prompt vẫn dựng được (bản thủ công ở trang chương)", () => {
-    expect(lifeChapterPrompt(series, chapter).prompt).not.toContain("KHÔNG DÙNG LẠI (đã xuất hiện");
+    expect(lifeChapterPrompt(series, chapter).prompt).not.toContain("[life.avoid_header]");
   });
 });
 
