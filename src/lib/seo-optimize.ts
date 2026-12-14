@@ -3,19 +3,25 @@ import type { VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { scoreMeta, SEO_TARGET, seoFeedback, totalScore } from "@/lib/flow/seo";
-import { HOOK_TITLE_RULE } from "./meta-rules";
+import { hookTitleRule } from "./meta-rules";
 
 /** Dòng ghi chú AI luôn nằm cuối mô tả (pipeline thêm vào) — tách ra khi đưa AI sửa, gắn lại sau. */
 export const AI_NOTE = "(Nội dung có sử dụng AI hỗ trợ giọng đọc và hình ảnh.)";
 export { SEO_TARGET };
 
-export const fixSchema = z.object({
-  title: z.string().describe(`Tiêu đề YouTube 40–75 ký tự; ${HOOK_TITLE_RULE}`),
-  description: z.string().describe("Mô tả 220–300 từ, 3–4 đoạn, câu đầu có tên truyện, nhắc tên truyện ≥ 2 lần, lồng ≥ 1/3 số tag, kêu gọi đăng ký/like, dòng cuối 3–5 hashtag"),
-  tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU (không viết kiểu 'truyen tu tien'), ≥ 5 tag lấy nguyên văn từ khóa vidIQ, tổng 300–480 ký tự, tag đầu là từ khóa tìm kiếm điểm cao nhất, có tên truyện, có tag ngắn và tag dài, không trùng"),
-  shortTitle: z.string().describe(`Tiêu đề Short ≤ 60 ký tự, có #shorts; ${HOOK_TITLE_RULE}`),
-  shortDescription: z.string().describe("1–2 câu có tên truyện, mời xem video full, kèm #shorts"),
-});
+/** Schema trả về của lượt sửa SEO; mô tả tiêu đề ghép luật giật tít đọc từ kho prompt nên dựng khi gọi. */
+export function buildFixSchema() {
+  const titleRule = hookTitleRule();
+  const schema = z.object({
+    title: z.string().describe(`Tiêu đề YouTube 40–75 ký tự; ${titleRule}`),
+    description: z.string().describe("Mô tả 220–300 từ, 3–4 đoạn, câu đầu có tên truyện, nhắc tên truyện ≥ 2 lần, lồng ≥ 1/3 số tag, kêu gọi đăng ký/like, dòng cuối 3–5 hashtag"),
+    tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU (không viết kiểu 'truyen tu tien'), ≥ 5 tag lấy nguyên văn từ khóa vidIQ, tổng 300–480 ký tự, tag đầu là từ khóa tìm kiếm điểm cao nhất, có tên truyện, có tag ngắn và tag dài, không trùng"),
+    shortTitle: z.string().describe(`Tiêu đề Short ≤ 60 ký tự, có #shorts; ${titleRule}`),
+    shortDescription: z.string().describe("1–2 câu có tên truyện, mời xem video full, kèm #shorts"),
+  });
+
+  return schema;
+}
 
 /** `life`: truyện chuyện đời độc lập — khoá tiêu đề (đã theo khuôn kênh), seriesTitle = tên truyện. */
 type Ctx = { channel: string; seriesTitle: string; chapterNumber: number; chapterTitle: string; summary?: string; life?: boolean };
@@ -40,6 +46,7 @@ export async function optimizeMeta(meta: VideoMeta, ctx: Ctx, opts: { target?: n
   for (let i = 0; i < (opts.rounds ?? 3) && bestScore < target; i++) {
     used++;
     const scores = scoreMeta(best, ctx.seriesTitle);
+    const fixSchema = buildFixSchema();
     let out: z.infer<typeof fixSchema>;
     try {
       system ??= withCrewLessons({
