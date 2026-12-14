@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
+import { lifeOutlinePrompt } from "./life";
+import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL } from "./life-promise";
 import { RECENT_SUMMARY_WINDOW, chapterPrompt, continuePrompt, dropRepeatedParagraphs, isLongChapter, maxContinues, openerLine, outlinePrompt, storyContext } from "./prompts";
 
 const s: Series = {
@@ -162,5 +164,14 @@ describe("tập 1 — 1 giờ đầu phải cuốn (khuôn hook Tiểu Hồ Revi
   it("ngôi 'Ta' đi vào system prompt khi bộ dùng FIRST_PERSON_STYLE", async () => {
     const { FIRST_PERSON_STYLE } = await import("./prompts");
     expect(chapterPrompt({ ...s, style: FIRST_PERSON_STYLE }, [], ch(5)).system).toContain("xưng 'ta'");
+  });
+});
+
+describe("lifeOutlinePrompt — lời hứa khoá (LIFE-OPENING-PROMISE AC-1)", () => {
+  it("bắt dàn ý ghi dòng Lời hứa và Chữ thumbnail, chữ chỉ dùng vai vế của tiêu đề", () => {
+    const { prompt } = lifeOutlinePrompt({ ...s, genre: "Chuyện đời" }, [], 2);
+    expect(prompt).toContain(`"${LIFE_PROMISE_LINE_LABEL}:`);
+    expect(prompt).toContain(`"${LIFE_THUMB_LINE_LABEL}:`);
+    expect(prompt).toMatch(/vai vế trong tiêu đề/);
   });
 });

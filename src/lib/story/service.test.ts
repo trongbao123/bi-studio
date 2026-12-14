@@ -15,8 +15,9 @@ vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 vi.mock("./life-architect", () => ({ ensureLifeStoryBible: vi.fn(async () => null) }));
+vi.mock("./life-audience-data", () => ({ loadLifeAudience: vi.fn(async () => "") }));
 
-type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[] };
+type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[]; inserted?: Record<string, unknown>[] };
 
 function rowsFor(state: DbState, table: unknown): unknown[] {
   if (table === chapters) return [state.chapter];
@@ -37,6 +38,11 @@ function fakeDb(state: DbState) {
           then: (resolve: (v: unknown[]) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject),
         } as never;
         return chain;
+      },
+    }),
+    insert: () => ({
+      values: async (rows: Record<string, unknown>[]) => {
+        state.inserted = rows;
       },
     }),
     update: () => ({
@@ -647,5 +653,40 @@ describe("job AI của service (AI-ROLE-ROUTING)", () => {
     const { writeChapterStep } = await import("./service");
     await writeChapterStep(10, "start", fakeRecorder().recorder).catch(() => undefined);
     expect(generateText.mock.calls[0][0]).toMatchObject({ job: "writer" });
+  });
+});
+
+describe("planChapters chuyện đời — lời hứa khoá (LIFE-OPENING-PROMISE AC-1)", () => {
+  let state: DbState;
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText: vi.fn(), generateJson };
+  const title = "Vợ Chồng Sống Chung 20 Năm, Đêm Ấy Chị Đọc Tin Nhắn Trong Điện Thoại Chồng";
+  const outlineWith = (thumb: string) => `Người kể: người vợ\nLời hứa: Chị đọc tin nhắn trong điện thoại chồng.\n${thumb}\n- biến cố mở đầu`;
+
+  beforeEach(() => {
+    state = { chapter: multiPassLifeChapter(""), series: lifeSeries(), updates: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateJson.mockReset();
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+  });
+
+  it("chữ thumbnail đúng vai → lưu nguyên dàn ý có 2 dòng", async () => {
+    const outline = outlineWith("Chữ thumbnail: VỢ CŨ TRỞ VỀ");
+    generateJson.mockResolvedValueOnce({ chapters: [{ title, outline }] });
+    const { planChapters } = await import("./service");
+    expect(await planChapters(1, 1)).toBe(1);
+    expect(state.inserted?.[0].outline).toBe(outline);
+  });
+
+  it("chữ thumbnail sai vai (MẸ ÉP TÁI HỢP) → cảnh báo, bỏ dòng chữ, vẫn lưu dàn ý", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    generateJson.mockResolvedValueOnce({ chapters: [{ title, outline: outlineWith("Chữ thumbnail: MẸ ÉP TÁI HỢP") }] });
+    const { planChapters } = await import("./service");
+    expect(await planChapters(1, 1)).toBe(1);
+    const saved = String(state.inserted?.[0].outline);
+    expect(saved).toContain("Lời hứa: Chị đọc tin nhắn");
+    expect(saved).not.toContain("Chữ thumbnail");
+    expect(warn.mock.calls.flat().join(" ")).toContain("MẸ ÉP TÁI HỢP");
+    warn.mockRestore();
   });
 });

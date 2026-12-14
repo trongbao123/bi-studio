@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseOf, promiseRoles, thumbKeepsPromise, type LifePromise } from "./life-promise";
+import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseOf, lockPromiseOutline, promiseRoles, thumbKeepsPromise, type LifePromise } from "./life-promise";
 
 const TITLE = "Vợ Chồng Sống Chung 20 Năm, Đêm Ấy Chị Đọc Tin Nhắn Trong Điện Thoại Chồng";
 const OUTLINE = [
@@ -75,5 +75,35 @@ describe("thumbKeepsPromise — AC-7 chữ thumbnail chỉ dùng vai vế của 
 
   it("lời hứa không có vai nào thì không thể kết luận lệch", () => {
     expect(thumbKeepsPromise("MẸ ÉP", { title: "Chiếc Hộp", scene: "Chiếc Hộp", thumbText: null, roles: [] })).toBe(true);
+  });
+});
+
+describe("lockPromiseOutline — AC-1 dàn ý mới sinh có lời hứa + chữ thumbnail đúng vai", () => {
+  const draftOf = (extra: string) => ({ title: TITLE, outline: `Người kể: người vợ\n${extra}\n- biến cố` });
+
+  it("đủ 2 dòng, chữ đúng vai → giữ nguyên, không cảnh báo", () => {
+    const draft = draftOf(`${LIFE_PROMISE_LINE_LABEL}: Chị đọc tin nhắn.\n${LIFE_THUMB_LINE_LABEL}: VỢ CŨ TRỞ VỀ`);
+    expect(lockPromiseOutline(draft)).toEqual({ outline: draft.outline, warnings: [] });
+  });
+
+  it("chữ thumbnail sai vai (MẸ ÉP TÁI HỢP cho truyện vợ–chồng) → bỏ dòng chữ, cảnh báo, giữ dàn ý", () => {
+    const draft = draftOf(`${LIFE_PROMISE_LINE_LABEL}: Chị đọc tin nhắn.\n${LIFE_THUMB_LINE_LABEL}: MẸ ÉP TÁI HỢP`);
+    const locked = lockPromiseOutline(draft);
+    expect(locked.outline).not.toContain(LIFE_THUMB_LINE_LABEL);
+    expect(locked.outline).toContain(`${LIFE_PROMISE_LINE_LABEL}: Chị đọc tin nhắn.`);
+    expect(locked.warnings).toHaveLength(1);
+    expect(locked.warnings[0]).toContain("MẸ ÉP TÁI HỢP");
+  });
+
+  it("chữ thumbnail trái luật độ dài (1 từ) → bỏ dòng chữ", () => {
+    const draft = draftOf(`${LIFE_PROMISE_LINE_LABEL}: Chị đọc tin nhắn.\n${LIFE_THUMB_LINE_LABEL}: VỢ`);
+    expect(lockPromiseOutline(draft).outline).not.toContain(LIFE_THUMB_LINE_LABEL);
+  });
+
+  it("thiếu cả 2 dòng → cảnh báo cho từng dòng thiếu, dàn ý không đổi", () => {
+    const draft = draftOf("");
+    const locked = lockPromiseOutline(draft);
+    expect(locked.outline).toBe(draft.outline);
+    expect(locked.warnings).toHaveLength(2);
   });
 });

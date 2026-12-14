@@ -1,4 +1,5 @@
 import type { Chapter } from "@/db/schema";
+import { lifeThumbTextProblems } from "./life-thumb";
 
 /** Dạng chuẩn hoá Unicode dùng khi so khớp chữ tiếng Việt (dấu có thể ở dạng dựng sẵn hoặc tổ hợp). */
 export const UNICODE_FORM = "NFC";
@@ -125,4 +126,59 @@ export function thumbKeepsPromise(text: string, promise: Pick<LifePromise, "role
   }
 
   return promiseRoles(text).every((role) => roleInPromise(role, promise.roles));
+}
+
+/** Dàn ý sau khi kiểm lời hứa (cảnh báo, không loại dàn ý). */
+export type LockedOutline = {
+  /** Dàn ý đã bỏ dòng chữ thumbnail sai (nếu có). */
+  outline: string;
+  /** Lý do từng điểm thiếu/sai. */
+  warnings: string[];
+};
+
+/** Dòng dàn ý mang nhãn `label` (không phân biệt hoa thường, bỏ gạch đầu dòng). */
+function isLabelledLine(line: string, label: string): boolean {
+  const prefix = `${label.normalize(UNICODE_FORM).toLowerCase()}${LABEL_SEPARATOR}`;
+
+  return line.normalize(UNICODE_FORM).replace(LINE_BULLET_PREFIX, "").toLowerCase().startsWith(prefix);
+}
+
+/** Bỏ mọi dòng mang nhãn `label` khỏi dàn ý. */
+function withoutLabelledLine(outline: string, label: string): string {
+  const kept = outline.split("\n").filter((line) => !isLabelledLine(line, label));
+
+  return kept.join("\n");
+}
+
+/** Lý do chữ thumbnail không dùng được (trái luật độ dài/khối hoặc nhắc vai vế ngoài lời hứa); rỗng = dùng được. */
+function thumbRejections(thumbText: string, promise: LifePromise): string[] {
+  const rejections = lifeThumbTextProblems(thumbText).map((problem) => `chữ thumbnail "${thumbText}": ${problem}`);
+  if (!thumbKeepsPromise(thumbText, promise)) {
+    rejections.push(`chữ thumbnail "${thumbText}" nhắc vai vế ngoài lời hứa của tiêu đề (${promise.roles.join(", ")})`);
+  }
+
+  return rejections;
+}
+
+/**
+ * Kiểm dàn ý mới sinh (AC-1): thiếu dòng "Lời hứa"/"Chữ thumbnail" hoặc chữ thumbnail lệch vai vế → cảnh báo; chữ thumbnail sai thì BỎ dòng
+ * đó (render sẽ lùi về chữ do meta sinh), dàn ý vẫn được giữ.
+ */
+export function lockPromiseOutline(draft: Pick<Chapter, "title" | "outline">): LockedOutline {
+  const promise = lifePromiseOf(draft);
+  const warnings: string[] = [];
+  if (!labelledValue(draft.outline, LIFE_PROMISE_LINE_LABEL)) {
+    warnings.push(`dàn ý thiếu dòng "${LIFE_PROMISE_LINE_LABEL}:" — lùi về tiêu đề`);
+  }
+  if (!promise.thumbText) {
+    warnings.push(`dàn ý thiếu dòng "${LIFE_THUMB_LINE_LABEL}:"`);
+
+    return { outline: draft.outline, warnings };
+  }
+  const rejections = thumbRejections(promise.thumbText, promise);
+  if (!rejections.length) {
+    return { outline: draft.outline, warnings };
+  }
+
+  return { outline: withoutLabelledLine(draft.outline, LIFE_THUMB_LINE_LABEL), warnings: [...warnings, ...rejections] };
 }
