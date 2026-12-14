@@ -6,7 +6,8 @@ const CURVE = [
   { ratio: 0.5, watch: 0.4, relative: 0.5 },
 ];
 
-const { retentionCurve, videoStats, insertValues, savedSnapshots, recentRows } = vi.hoisted(() => ({
+const { retentionCurve, videoStats, insertValues, savedSnapshots, recentRows, stored } = vi.hoisted(() => ({
+  stored: { rows: [] as unknown[] },
   retentionCurve: vi.fn(),
   videoStats: vi.fn(),
   insertValues: vi.fn(),
@@ -34,7 +35,7 @@ function chain(rows: unknown[]) {
 
 vi.mock("@/db", () => ({
   db: () => ({
-    select: (projection: Record<string, unknown>) => ("value" in projection ? chain([]) : chain(recentRows)),
+    select: (projection: Record<string, unknown>) => ("value" in projection ? chain(stored.rows) : chain(recentRows)),
     insert: () => ({
       values: (value: { value: unknown }) => {
         insertValues(value);
@@ -45,21 +46,26 @@ vi.mock("@/db", () => ({
   }),
 }));
 
-describe("watchPercentAt", () => {
-  it("lấy điểm gần mốc giây nhất và đổi ra phần trăm nguyên", async () => {
-    const { watchPercentAt } = await import("./video-insights-snapshot");
-    // video 100s: giây 30 → ratio 0.3, gần ratio 0.2 (0.7) hơn ratio 0.5.
-    expect(watchPercentAt(CURVE, 30, 100)).toBe(70);
+describe("readVideoInsightsSnapshot", () => {
+  afterEach(() => {
+    stored.rows = [];
   });
 
-  it("video ngắn hơn mốc giây thì trả null, không ngoại suy", async () => {
-    const { watchPercentAt } = await import("./video-insights-snapshot");
-    expect(watchPercentAt(CURVE, 60, 50)).toBeNull();
+  it("AC-5/G3: snapshot cũ chỉ có sec30/sec60 đọc ra min2/min5/views/impressions/channel là null", async () => {
+    stored.rows = [{ value: { old: { sec30: 70, sec60: 50, ctr: 3, avgViewPct: 40, at: 5 } } }];
+    const { readVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    const snapshot = await readVideoInsightsSnapshot();
+
+    expect(snapshot.old).toEqual({ channel: null, views: null, impressions: null, ctr: 3, avgViewPct: 40, min2: null, min5: null, at: 5 });
   });
 
-  it("chưa có điểm đo nào thì trả null", async () => {
-    const { watchPercentAt } = await import("./video-insights-snapshot");
-    expect(watchPercentAt([], 30, 100)).toBeNull();
+  it("G3: field sai kiểu (chuỗi, NaN) đọc mềm thành null, entry hỏng bị bỏ", async () => {
+    stored.rows = [{ value: { bad: { channel: 7, views: "9", impressions: Number.NaN, ctr: null, min2: "x", at: 1 }, broken: "x" } }];
+    const { readVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    const snapshot = await readVideoInsightsSnapshot();
+
+    expect(snapshot.bad).toMatchObject({ channel: null, views: null, impressions: null, min2: null, at: 1 });
+    expect(snapshot.broken).toBeUndefined();
   });
 });
 
@@ -89,6 +95,18 @@ describe("syncVideoInsightsSnapshot", () => {
     expect(snapshotWrites).toHaveLength(2);
     const last = savedSnapshots.at(-1) as Record<string, unknown>;
     expect(Object.keys(last)).toEqual(["v-ok", "v-ok-2"]);
+  });
+
+  it("AC-5/AC-3: entry ghi channel, views, impressions, min2 nội suy (video 200s, mốc 120s → 34), min5 null khi video ngắn hơn mốc", async () => {
+    const longCurve = [{ ratio: 0.1, watch: 0.9, relative: 0.5 }, { ratio: 0.5, watch: 0.4, relative: 0.5 }, { ratio: 1, watch: 0.1, relative: 0.5 }];
+    retentionCurve.mockResolvedValue(longCurve);
+    videoStats.mockResolvedValue({ views: 77, avgViewPercentage: 40, avgViewDuration: 50, impressions: 900, impressionsCtr: 4.2 });
+    const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
+    await syncVideoInsightsSnapshot();
+    const last = savedSnapshots.at(-1) as Record<string, Record<string, unknown>>;
+
+    expect(last["v-ok-2"]).toMatchObject({ channel: "chuyen-doi", views: 77, impressions: 900, ctr: 4.2, avgViewPct: 40, min2: 34, min5: null });
+    expect(last["v-ok-2"]).not.toHaveProperty("sec30");
   });
 
   it("chỉ gọi videoStats (CTR/%xem) cho 2 kênh đang chạy, không gọi cho kênh khác", async () => {
@@ -143,18 +161,18 @@ describe("syncVideoInsightsSnapshot với đường cong giữ chân (VIEW-ENGIN
     recentRows.splice(0, recentRows.length, ...originalRows);
   });
 
-  it("case 16: video có bản ghi duration_sec null + bản ghi 4654 → vẫn gọi retentionCurve và sec30 có số", async () => {
+  it("case 16: video có bản ghi duration_sec null + bản ghi 4654 → vẫn gọi retentionCurve và min2 có số", async () => {
     recentRows.splice(0, recentRows.length,
       { id: "dup", channel: "lich-su", durationSec: null as unknown as number },
       { id: "dup", channel: "lich-su", durationSec: 4654 },
     );
-    retentionCurve.mockResolvedValue(CURVE);
+    retentionCurve.mockResolvedValue([{ ratio: 0.02, watch: 0.8, relative: 0.5 }, { ratio: 0.03, watch: 0.6, relative: 0.5 }]);
     videoStats.mockResolvedValue(STATS);
     const { syncVideoInsightsSnapshot } = await import("./video-insights-snapshot");
     await syncVideoInsightsSnapshot();
     expect(retentionCurve).toHaveBeenCalledWith("lich-su", "dup");
-    const last = savedSnapshots.at(-1) as Record<string, { sec30: number | null }>;
-    expect(last.dup.sec30).not.toBeNull();
+    const last = savedSnapshots.at(-1) as Record<string, { min2: number | null }>;
+    expect(last.dup.min2).not.toBeNull();
   });
 
   it("case 16: đường cong được lưu theo khoá yt_retention:<kênh>:<id> kèm thời lượng 4654", async () => {
