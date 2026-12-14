@@ -31,13 +31,13 @@ const GOOD = { excerpt: TEASER.slice(0, 200), bridge: BRIDGE };
 const input = (ai: Ai, content = BODY) => ({ content, promise: PROMISE, narratorFirstPerson: true, ai });
 
 describe("attachLifeTeaser — AC-4 bước teaser chọn đoạn trích nguyên văn ở nửa sau thân", () => {
-  it("đạt ngay lượt 1: ghép teaser + câu nối + thân, gọi job life-teaser tier quality", async () => {
+  it("đạt ngay lượt 1: ghép teaser + câu nối + thân, gọi job hook (Mở đầu / hook) tier quality", async () => {
     const { ai, generateJson } = fakeAi(GOOD);
     const result = await attachLifeTeaser(input(ai));
     expect(result.warning).toBeNull();
     expect(result.content).toBe(assembleLifeTeaser(TEASER, BRIDGE, BODY));
     expect(generateJson).toHaveBeenCalledTimes(1);
-    expect(generateJson.mock.calls[0][0]).toMatchObject({ job: "life-teaser", tier: "quality" });
+    expect(generateJson.mock.calls[0][0]).toMatchObject({ job: "hook", tier: "quality" });
   });
 
   it("prompt có lời hứa khoá, thân truyện, yêu cầu nối về đầu truyện, ngôi kể", async () => {
