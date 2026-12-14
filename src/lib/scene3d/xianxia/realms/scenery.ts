@@ -7,11 +7,11 @@ import {
   IcosahedronGeometry,
   Group,
   Mesh,
-  MeshStandardMaterial,
   ShaderMaterial,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import { createRandom } from "@/lib/scene3d/random";
 import { rockTone, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { createSakuraGrove } from "@/lib/scene3d/xianxia/realms/sakura-tree";
@@ -91,21 +91,24 @@ function stairs(): BufferGeometry[] {
   });
 }
 
-function mergedMesh(parts: BufferGeometry[], material: MeshStandardMaterial, name: string): Mesh {
+function mergedGeometry(parts: BufferGeometry[], name: string): BufferGeometry {
   const merged = mergeGeometries(parts);
   parts.forEach((part) => part.dispose());
   if (!merged) throw new Error(`Không gộp được ${name}`);
-  const mesh = new Mesh(merged, material);
-  mesh.name = name;
-  return mesh;
+  return merged;
+}
+
+function rockGeometry(seed: number): BufferGeometry {
+  const rand = createRandom(seed + 101);
+  return mergedGeometry([rockMass(rand), ...boulders(rand), ...stairs()], "rock");
 }
 
 /** Đảo đá nâng tháp: khối đá lởm chởm vân dọc phủ rêu, đá tảng ven bờ, bậc thang xuống hồ, và bốn cây anh đào có cành, chùm hoa. */
 export function createIsland(seed: number): Group {
-  const rand = createRandom(seed + 101);
   const group = new Group();
   group.name = "island";
-  const rock = mergedMesh([rockMass(rand), ...boulders(rand), ...stairs()], withMoonRim({ vertexColors: true, roughness: 0.9, metalness: 0.02 }), "rock");
+  const rock = new Mesh(sharedAsset(`island-rock:${seed}`, () => rockGeometry(seed)), withMoonRim({ vertexColors: true, roughness: 0.9, metalness: 0.02 }));
+  rock.name = "rock";
   const grove = createSakuraGrove(seed, BLOSSOM_SPOTS);
   grove.position.y = ISLAND_TOP_Y;
   group.add(rock, grove);

@@ -2,9 +2,9 @@
 // rồi đẩy JPEG (base64) ra `window.__pushFrame` — cùng hợp đồng với terrain/entry.ts.
 import { ACESFilmicToneMapping, WebGLRenderer, type Object3D } from "three";
 import type { FrameTiming } from "@/lib/scene3d/frame-contract";
-import { frameTimeSec, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
+import { frameTimeSec, transitionPrerollTimes, type XianxiaSceneKey } from "@/lib/scene3d/xianxia/clip-config";
 import { DRAGON_MODEL_URL, loadDragonModel, type DragonSource } from "@/lib/scene3d/xianxia/dragon-model";
-import { resolveImplementedRealm, type RealmId } from "@/lib/scene3d/xianxia/realm";
+import { resolveFilmWorldRequest, type RealmId } from "@/lib/scene3d/xianxia/realm";
 import { createPostChain, postChainPlan } from "@/lib/scene3d/xianxia/post-fx";
 import { FILM_QUALITY } from "@/lib/scene3d/xianxia/quality";
 import { createActorStage } from "@/lib/scene3d/xianxia/stage";
@@ -25,6 +25,8 @@ export type XianxiaInitOptions = {
   fps: number;
   seconds: number;
   startSec: number;
+  /** Chuyển sang cõi `to` ở khung đầu tiên có t ≥ `atSec`; chuyến bay khởi đầu ở t của khung đó nên khung nào cũng tái hiện được. */
+  transition?: { to: RealmId; atSec: number };
 };
 
 declare global {
@@ -33,7 +35,7 @@ declare global {
   }
 }
 
-type Drawer = { drawAt(tSec: number): void; dispose(): void };
+type Drawer = { drawAt(tSec: number): void | Promise<void>; dispose(): void };
 type Session = { drawer: Drawer; renderer: WebGLRenderer; frameCanvas: HTMLCanvasElement; copy: CanvasRenderingContext2D; options: XianxiaInitOptions };
 let session: Session | undefined;
 const probe = new Uint8Array(4);
@@ -79,16 +81,36 @@ function buildStageDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, 
 }
 
 /**
- * Cõi tu tiên qua `XianxiaWorld` (cõi chưa dựng dùng tạm Tiên cảnh, có cảnh báo trong log trang).
+ * Cõi tu tiên qua `XianxiaWorld` (cõi chưa đăng ký quay phim được thì ném lỗi).
  *
  * @remarks Lần dựng cõi đầu tiên không có cõi cũ nên không bay: khung `i` vẽ ở `startSec + i/fps` ngay từ trạm đích.
+ * Có `transition` thì khung đầu tiên có t ≥ `atSec` gọi `setRealm` sang cõi đích trước khi vẽ nên chuyến bay bắt đầu ở đúng t của khung đó.
  */
 async function buildRealmDrawer(options: XianxiaInitOptions, renderer: WebGLRenderer, dragonModel?: Object3D): Promise<Drawer> {
-  if (resolveImplementedRealm(options.scene as RealmId) !== options.scene) console.warn(`Cõi ${options.scene} chưa dựng, dùng cõi Tiên cảnh`);
-  const world = createXianxiaWorld({ renderer, size: { width: options.width, height: options.height }, quality: FILM_QUALITY, seed: STAGE_SEED, dragonModel });
-  const switched = await world.setRealm({ realm: options.station ?? (options.scene as RealmId), still: false });
+  const { realmId, choice } = resolveFilmWorldRequest(options.scene as RealmId, options.station);
+  const { transition } = options;
+  const resolveRealm = (id: RealmId): RealmId => (id === transition?.to ? id : realmId);
+  const world = createXianxiaWorld({ renderer, size: { width: options.width, height: options.height }, quality: FILM_QUALITY, seed: STAGE_SEED, dragonModel, resolveRealm });
+  const switched = await world.setRealm(choice);
   if (switched !== "applied") failRealmSwitch(options.station ?? options.scene, switched);
-  return { drawAt: (tSec) => world.renderAt(tSec), dispose: () => world.dispose() };
+  let transitionStarted = false;
+  return {
+    async drawAt(tSec) {
+      if (transition && !transitionStarted && tSec >= transition.atSec) {
+        transitionStarted = true;
+        const outcome = await world.setRealm({ realm: transition.to, still: false });
+        if (outcome !== "applied") failRealmSwitch(transition.to, outcome);
+      }
+      world.renderAt(tSec);
+    },
+    dispose: () => world.dispose(),
+  };
+}
+
+/** Vẽ nháp các khung từ mốc chuyển cảnh tới trước `startSec` để khung chụp đầu tiên có chuyến bay ở đúng trạng thái như trong clip. */
+async function prerollTransition(options: XianxiaInitOptions, drawer: Drawer): Promise<void> {
+  if (!options.transition) return;
+  for (const tSec of transitionPrerollTimes({ atSec: options.transition.atSec, startSec: options.startSec, fps: options.fps })) await drawer.drawAt(tSec);
 }
 
 /** Huỷ phiên cũ (cảnh + bộ vẽ + ngữ cảnh WebGL) để gọi `initXianxia` lần nữa không rò ngữ cảnh. */
@@ -110,6 +132,7 @@ async function initXianxia(options: XianxiaInitOptions) {
   renderer.toneMapping = ACESFilmicToneMapping;
   const dragon = await tryLoadDragonModel();
   const drawer = options.scene === "stage" ? buildStageDrawer(options, renderer, dragon.model) : await buildRealmDrawer(options, renderer, dragon.model);
+  await prerollTransition(options, drawer);
   const frameCanvas = Object.assign(document.createElement("canvas"), { width, height });
   const copy = frameCanvas.getContext("2d")!;
   copy.imageSmoothingQuality = "high";
@@ -129,7 +152,7 @@ async function renderFrame(index: number): Promise<FrameTiming> {
   if (!session) throw new Error("Chưa gọi initXianxia");
   const { drawer, renderer, frameCanvas, copy, options } = session;
   const t0 = performance.now();
-  drawer.drawAt(frameTimeSec(index, options.fps, options.startSec));
+  await drawer.drawAt(frameTimeSec(index, options.fps, options.startSec));
   copy.drawImage(renderer.domElement, 0, 0, options.width, options.height);
   // Đọc 1 điểm ảnh buộc GPU vẽ xong để đo đúng pha vẽ (finish() không chặn trên SwiftShader).
   const gl = renderer.getContext();

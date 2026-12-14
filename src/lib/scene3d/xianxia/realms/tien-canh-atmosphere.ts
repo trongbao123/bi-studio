@@ -21,9 +21,9 @@ import {
 } from "three";
 import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
-import type { RenderQuality } from "@/lib/scene3d/xianxia/quality";
 import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createGlowSprites } from "@/lib/scene3d/xianxia/realms/glow";
+import { markParticles, visibleCount, type Atmosphere, type Box } from "@/lib/scene3d/xianxia/realms/particles";
 import { ISLAND_TOP_Y } from "@/lib/scene3d/xianxia/realms/scenery";
 import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { AURORA_FRAGMENT, AURORA_VERTEX } from "@/lib/scene3d/xianxia/shaders/aurora.glsl";
@@ -32,8 +32,6 @@ import { STAR_FRAGMENT, STAR_VERTEX } from "@/lib/scene3d/xianxia/shaders/sky.gl
 export const LANTERN_COUNT = 90;
 export const PETAL_COUNT = 180;
 export const STAR_COUNT = 2000;
-
-type Box = { readonly min: Vec3; readonly max: Vec3 };
 
 /** Hộp đèn lồng trời trôi lên rồi quay về đáy; mọi vị trí (kể cả lắc ngang) nằm trong hộp. */
 export const LANTERN_BOX: Box = { min: [-240, 2, -320], max: [240, 130, -30] };
@@ -81,11 +79,6 @@ const AURORA_STRENGTH = 0.9;
 const AURORA_SEGMENTS = 160;
 const AURORA_RENDER_ORDER = -8;
 const SCRATCH_VECTOR = new Vector2();
-
-/** Số hạt hiện = `round(base × density)`. */
-export function visibleCount(base: number, particleDensity: number): number {
-  return Math.round(base * particleDensity);
-}
 
 const LANE_STRIDE = 6;
 type LaneColumn = { x: number; z: number; phase: number; speed: number; sway: number; size: number };
@@ -262,10 +255,10 @@ function createLanterns(seed: number, time: IUniform<number>): LanternRig {
   const geometry = new BufferGeometry().copy(new CylinderGeometry(LANTERN_BODY.radiusTop, LANTERN_BODY.radiusBottom, LANTERN_BODY.height, 8, 1));
   const material = new MeshBasicMaterial({ toneMapped: false });
   material.color.setRGB(...LANTERN_BODY.color);
-  const body = new InstancedMesh(geometry, material, LANTERN_COUNT);
+  const body = markParticles(new InstancedMesh(geometry, material, LANTERN_COUNT), LANTERN_COUNT);
   body.name = "sky-lanterns";
   body.frustumCulled = false;
-  const halo = createGlowSprites(Array.from({ length: LANTERN_COUNT }, () => ({ position: [0, 0, 0], size: LANTERN_HALO.size, color: [...LANTERN_HALO.color] })), time);
+  const halo = markParticles(createGlowSprites(Array.from({ length: LANTERN_COUNT }, () => ({ position: [0, 0, 0], size: LANTERN_HALO.size, color: [...LANTERN_HALO.color] })), time), LANTERN_COUNT);
   halo.name = "sky-lantern-glow";
   return { body, halo, table: buildTable(LANTERN_COUNT, (index) => lanternColumn(seed, index)) };
 }
@@ -279,7 +272,7 @@ function createPetals(seed: number): PetalRig {
   geometry.computeVertexNormals();
   const material = new MeshBasicMaterial({ side: DoubleSide, toneMapped: true });
   material.color.setScalar(PETAL_GLOW);
-  const mesh = new InstancedMesh(geometry, material, PETAL_COUNT);
+  const mesh = markParticles(new InstancedMesh(geometry, material, PETAL_COUNT), PETAL_COUNT);
   mesh.name = "petals";
   mesh.frustumCulled = false;
   const rand = createRandom(seed + 8181);
@@ -326,13 +319,6 @@ function updatePetals(rig: PetalRig, tSec: number, placer: Object3D): void {
   }
   rig.mesh.instanceMatrix.needsUpdate = true;
 }
-
-export type Atmosphere = {
-  readonly group: Group;
-  update(tSec: number): void;
-  setQuality(q: RenderQuality): void;
-  dispose(): void;
-};
 
 /**
  * Khí quyển Tiên cảnh: sao lớn nhấp nháy, cực quang lục–lam–tím, đèn lồng trời (thân + quầng) trôi lên theo `lanternPosition`

@@ -2,6 +2,7 @@ import { Box3, Line3, Vector3, type Mesh, type MeshStandardMaterial } from "thre
 import { describe, expect, it } from "vitest";
 import { bellCenters, HORN_LENGTH, hornBases, hornTips } from "@/lib/scene3d/xianxia/realms/pagoda-details";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
+import { isShared } from "@/lib/scene3d/xianxia/realms/shared-assets";
 
 const TIERS = 9;
 const MIN_STAIR_STEPS = 6;
@@ -101,5 +102,26 @@ describe("AC-4 chuông treo dưới đầu đao", () => {
       const nearest = axis.closestPointToPoint(new Vector3(...bell), true, new Vector3());
       expect(nearest.distanceTo(new Vector3(...bell)), `chuông ${index} cách thân đao`).toBeGreaterThanOrEqual(Math.max(BELL_HALF_WIDTH, HORN_CLEARANCE));
     });
+  });
+});
+
+describe("tài sản tháp dùng chung giữa các bản dựng", () => {
+  const second = createPagoda();
+  const SHARED_PARTS = ["plinth", "walls", "roofs", "pillars", "eave-horns", "railings"] as const;
+
+  it("geometry thân tháp và texture ngói dùng chung (đánh dấu shared), vật liệu riêng từng bản", () => {
+    for (const name of SHARED_PARTS) {
+      expect(mesh(name).geometry, name).toBe((second.getObjectByName(name) as Mesh).geometry);
+      expect(isShared(mesh(name).geometry), name).toBe(true);
+      expect(mesh(name).material, name).not.toBe((second.getObjectByName(name) as Mesh).material);
+    }
+    expect(standard("roofs").map).toBe((second.getObjectByName("roofs") as Mesh & { material: MeshStandardMaterial }).material.map);
+    expect(isShared(standard("roofs").map!)).toBe(true);
+  });
+
+  it("tháp xa dùng lại đúng geometry của tháp đầy đủ, chỉ bỏ lan can", () => {
+    const far = createPagoda({ detail: "far" });
+    expect((far.getObjectByName("walls") as Mesh).geometry).toBe(mesh("walls").geometry);
+    expect(far.getObjectByName("railings")).toBeUndefined();
   });
 });

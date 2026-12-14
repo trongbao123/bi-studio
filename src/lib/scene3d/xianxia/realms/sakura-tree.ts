@@ -1,6 +1,7 @@
 import { Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createRandom } from "@/lib/scene3d/random";
+import { sharedAsset } from "@/lib/scene3d/xianxia/realms/shared-assets";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import type { BlossomSpot } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 
@@ -100,8 +101,10 @@ function flowerTexture(): DataTexture {
   return texture;
 }
 
+const FLOWER_TEXTURE_KEY = "sakura-flower-texture";
+
 function blossomMaterial(): MeshStandardMaterial {
-  const map = flowerTexture();
+  const map = sharedAsset(FLOWER_TEXTURE_KEY, flowerTexture);
   return new MeshStandardMaterial({ map, emissiveMap: map, color: new Color(1.0, 0.82, 0.92), emissive: new Color("#ff6aa6"), emissiveIntensity: 0.3, alphaTest: 0.5, side: DoubleSide, roughness: 0.85 });
 }
 
@@ -144,7 +147,7 @@ function shifted(skeleton: readonly Branch[], offset: Vector3): Branch[] {
  */
 export function createSakuraGrove(seed: number, spots: readonly BlossomSpot[]): Group {
   const placed = spots.map((spot, index) => shifted(sakuraSkeleton(seed + index * 31, spot.height, spot.crown * 0.66), new Vector3(spot.x, 0, spot.z)));
-  const trunks = new Mesh(trunkGeometry(placed.flat()), new MeshStandardMaterial({ color: TRUNK_COLOR, roughness: 0.95 }));
+  const trunks = new Mesh(sharedAsset(`sakura-trunks:${seed}:${spots.length}`, () => trunkGeometry(placed.flat())), new MeshStandardMaterial({ color: TRUNK_COLOR, roughness: 0.95 }));
   trunks.name = "sakura-trunks";
   const trees = placed.map((skeleton, index) => ({ base: new Vector3(spots[index].x, 0, spots[index].z), tips: tipsOf(skeleton) }));
   const blossoms = new InstancedMesh(new PlaneGeometry(1, 1), blossomMaterial(), trees.reduce((sum, tree) => sum + tree.tips.length, 0) * CARDS_PER_TIP);

@@ -35,8 +35,11 @@ const ROUTE_RULES: readonly RouteRule[] = [
 
 const FALLBACK_REALM: RealmId = "tran-phap";
 
-/** Pha 1 mới dựng xong cõi Tiên cảnh. */
-export const IMPLEMENTED_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh"]);
+/** Cõi đã đăng ký trong sổ cõi: chụp và xuất phim được dù chưa bật trên web. */
+export const FILM_READY_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien"]);
+
+/** Cõi đã bật trên web (có poster); luôn là tập con của `FILM_READY_REALMS`. */
+export const IMPLEMENTED_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien"]);
 
 function stripTrailingSlash(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith("/")) return pathname.slice(0, -1);
@@ -68,4 +71,21 @@ export function realmForPath(pathname: string): RealmChoice {
 /** Đổi cõi chưa dựng sang `tien-canh` để luôn có cảnh hiển thị được. */
 export function resolveImplementedRealm(realmId: RealmId): RealmId {
   return IMPLEMENTED_REALMS.has(realmId) ? realmId : "tien-canh";
+}
+
+/** Cõi quay phim được giữ nguyên; cõi chưa đăng ký trong `FILM_READY_REALMS` ném lỗi (không rơi về Tiên cảnh để ảnh/clip không bị nhầm). */
+export function requireFilmReadyRealm(realmId: RealmId): RealmId {
+  if (!FILM_READY_REALMS.has(realmId)) throw new Error(`Cõi "${realmId}" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+  return realmId;
+}
+
+export type FilmWorldRequest = { realmId: RealmId; choice: RealmChoice };
+
+/**
+ * Yêu cầu dựng thế giới cho phim: cõi theo `scene` (phải quay phim được), `station` chỉ chọn trạm camera trong cõi đó
+ * (mặc định trạm chính của cõi).
+ */
+export function resolveFilmWorldRequest(scene: RealmId, station?: RealmId): FilmWorldRequest {
+  const realmId = requireFilmReadyRealm(scene);
+  return { realmId, choice: { realm: station ?? realmId, still: false } };
 }

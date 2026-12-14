@@ -4,10 +4,15 @@ import type { Tier } from "./tier";
 
 const NORMAL = { pathname: "/", reducedMotion: false, fellBack: false, tier: "cinematic" as Tier };
 const TIEN_CANH_POSTER = "/realms/tien-canh.webp";
+const DAY_BIEN_POSTER = "/realms/day-bien.webp";
 
 describe("backdropView", () => {
-  it.each(["/", "/videos", "/videos/42", "/series", "/studio"])("%s + reducedMotion: không canvas, poster tien-canh (pha 1 không 404)", (pathname) => {
+  it.each(["/", "/series", "/studio"])("%s + reducedMotion: không canvas, poster tien-canh (cõi chưa bật về Tiên cảnh, không 404)", (pathname) => {
     expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TIEN_CANH_POSTER });
+  });
+
+  it.each(["/videos", "/videos/42"])("%s + reducedMotion: không canvas, poster day-bien", (pathname) => {
+    expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: DAY_BIEN_POSTER });
   });
 
   it("fellBack: không canvas", () => {
