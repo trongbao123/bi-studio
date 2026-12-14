@@ -73,8 +73,9 @@ export async function VideoPanel({ id }: { id: number }) {
           <ScoreTile label="Điểm kịch bản" value={scores?.doctor ?? null} />
         </div>
 
+        {/* Key riêng từng khối: hai con anh em cùng key={video.id} làm router.refresh nhân bản cụm nút (RCA PANEL-DUP-KEY). */}
         <PanelActions
-          key={video.id}
+          key={`actions-${video.id}`}
           videoId={video.id}
           assetId={longAssetId}
           canApprove={canApprove}
@@ -83,7 +84,7 @@ export async function VideoPanel({ id }: { id: number }) {
           canRequc={tools.includes("requc")}
         />
 
-        <PanelTools key={video.id} videoId={video.id} tools={tools} />
+        <PanelTools key={`tools-${video.id}`} videoId={video.id} tools={tools} />
 
         <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
 
