@@ -117,7 +117,7 @@ function generateMeta<T>(o: MetaGeneration<T>): Promise<T> {
 }
 
 /** Lưu ý sinh lại khi chữ thumbnail có con số không có ở tiêu đề/dàn ý (#10013: "21 NĂM" trong khi truyện 28 năm). */
-const THUMB_NUMBER_NOTE = promptText(PipelinePromptKey.MetaThumbNumberNote);
+const thumbNumberNote = (): string => promptText(PipelinePromptKey.MetaThumbNumberNote);
 
 /** Lưu ý sinh lại khi chữ thumbnail nhắc vai vế ngoài lời hứa (#8: tiêu đề vợ–chồng nhưng thumbnail "MẸ ÉP TÁI HỢP"). */
 function thumbPromiseNote(roles: readonly string[]): string {
@@ -137,7 +137,7 @@ async function lifeMeta(chapter: Chapter, gen: Omit<MetaGeneration<LifeMeta>, "p
   const generate = (prompt: string) => generateMeta({ ...gen, schema: lifeMetaSchema(), prompt });
   const first = await generate(gen.request.prompt);
   const notes = [
-    ...(thumbNumbersOk(first, facts(first.title)) ? [] : [THUMB_NUMBER_NOTE]),
+    ...(thumbNumbersOk(first, facts(first.title)) ? [] : [thumbNumberNote()]),
     ...(offPromiseThumbTexts(first, promise).length ? [thumbPromiseNote(promise.roles)] : []),
   ];
   const settled = notes.length ? await generate(`${gen.request.prompt}\n\n${notes.join("\n")}`) : first;
