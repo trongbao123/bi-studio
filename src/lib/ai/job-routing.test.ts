@@ -38,6 +38,13 @@ describe("resolveJobChain", () => {
     expect(chain.warnings.join(" ")).toMatch(/Opus/);
   });
 
+  it("Opus qua Antigravity (gemini-cli) ở việc không allowOpus cũng bị bỏ", () => {
+    const viaGemini: Route = { provider: "gemini-cli", model: "claude-opus-5-5-medium" };
+    const chain = resolveJobChain("writer", { writer: [viaGemini, CODEX] });
+    expect(chain.routes).toEqual([CODEX]);
+    expect(chain.warnings.join(" ")).toMatch(/Opus/);
+  });
+
   it("Opus ở việc allowOpus được giữ", () => {
     expect(resolveJobChain("hook", { hook: [OPUS, CODEX] }).routes).toEqual([OPUS, CODEX]);
   });

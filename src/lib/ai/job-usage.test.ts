@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/db", () => ({ db: mocks.db }));
 
 import {
-  buildUsageDelta, drainPendingUsage, estimateCostUsd, exitWhenUsageSettled, jobUsageSummary, mergeDeltas, recordJobUsage, vnDay,
+  buildUsageDelta, drainPendingUsage, USAGE_DRAIN_TIMEOUT_MS, estimateCostUsd, exitWhenUsageSettled, jobUsageSummary, mergeDeltas, recordJobUsage, vnDay,
   type JobUsageRow, type PriceTable,
 } from "./job-usage";
 
@@ -134,6 +134,24 @@ describe("recordJobUsage / drainPendingUsage", () => {
 });
 
 describe("exitWhenUsageSettled", () => {
+  it("DB treo thì thoát sau trần chờ, không treo tiến trình", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+    let release: () => void = () => {};
+    mocks.onConflictDoUpdate.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    recordJobUsage(buildUsageDelta({ ...baseCall, usage: null }));
+    const exiting = exitWhenUsageSettled(2);
+    await vi.advanceTimersByTimeAsync(USAGE_DRAIN_TIMEOUT_MS + 1);
+    await exiting;
+    expect(exit).toHaveBeenCalledWith(2);
+    release();
+    await drainPendingUsage();
+    exit.mockRestore();
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
   it("chờ ghi thống kê xong rồi mới thoát với đúng mã", async () => {
     const order: string[] = [];
     const exit = vi.spyOn(process, "exit").mockImplementation((() => { order.push("exit"); }) as never);
