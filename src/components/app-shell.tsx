@@ -84,7 +84,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
               <Breadcrumb />
             </div>
             <div className="min-w-0 flex-1">{status}</div>
-            <div className="hidden shrink-0 border-l border-border pl-3 md:block">{channelSwitch}</div>
+            <div className="max-w-36 shrink-0 border-l border-border pl-3 sm:max-w-none">{channelSwitch}</div>
             <button
               type="button"
               onClick={openPalette}

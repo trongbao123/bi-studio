@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { logoutAction } from "@/app/login/actions";
-import { ChannelSwitch } from "@/components/channel-switch";
 import { StudioPauseHeader } from "@/components/crew/studio-pause-header";
 import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
@@ -16,7 +15,7 @@ export const metadata: Metadata = { title: "Thêm" };
 
 const ACCOUNT_ROW = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-base hover:bg-white/[.05]";
 
-/** Tab "Thêm": mọi trang phụ của Studio gom thành lưới thẻ, kèm chọn kênh, tạm dừng AI và đăng xuất. */
+/** Tab "Thêm": mọi trang phụ của Studio gom thành lưới thẻ, kèm tạm dừng AI và đăng xuất. */
 export default function MorePage() {
   return (
     <div className="page-wrap space-y-6">
@@ -36,7 +35,6 @@ export default function MorePage() {
       </ul>
       <Section title="Tài khoản">
         <div className="space-y-2">
-          <Suspense fallback={null}><ChannelSwitch /></Suspense>
           <Suspense fallback={null}><StudioPauseHeader /></Suspense>
           <Link href="/series/new" className={ACCOUNT_ROW}><Plus size={ROW_ICON_SIZE} aria-hidden="true" />Truyện mới</Link>
           <form action={logoutAction}>

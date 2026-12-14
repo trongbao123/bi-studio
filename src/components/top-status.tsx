@@ -10,7 +10,7 @@ import { CHANNEL_URL } from "@/lib/channel";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { channelUrlOf, getYoutubeAuth } from "@/lib/youtube";
 import { MONETIZATION_GOAL_SUBS, readMonetizationSnapshot, withSubscribers } from "@/lib/monetization-snapshot";
-import type { MoneyChip } from "@/components/top-status-live";
+import type { MoneyChip } from "@/lib/live/money-text";
 
 /** Tiến độ kiếm tiền từng kênh (snapshot cron ngày) — kênh đang xem, hoặc 2 kênh đang chạy khi xem "Tất cả kênh". */
 async function moneyChips(view: string | null): Promise<MoneyChip[]> {
@@ -50,8 +50,6 @@ export async function TopStatus() {
     return (
       <TopStatusLive
         initial={status}
-        initialChannelStat={null}
-        showViews={false}
         money={money}
         channel={auth ? channelName(view, auth.channel) : null}
         channelUrl={await channelUrlOf(view)}
@@ -59,5 +57,6 @@ export async function TopStatus() {
     );
   }
   // "Tất cả kênh": kênh gốc (tu tiên) đang ẩn → không hiện nút/lượt xem của nó.
-  return <TopStatusLive initial={status} initialChannelStat={null} showViews={false} showChannel={false} money={money} channel={channel} channelUrl={CHANNEL_URL} />;
+
+  return <TopStatusLive initial={status} showChannel={false} money={money} channel={channel} channelUrl={CHANNEL_URL} />;
 }

@@ -54,7 +54,7 @@ it.each(["login", "about", "privacy"])("omits search and workspace controls on /
 
 it.each(["series", "studio"])("G5: bộ chọn kênh trên thanh trên hiện cả trên điện thoại (%s)", segment => {
   route.segment = segment;
-  const html = renderToStaticMarkup(React.createElement(AppShell, { channelSwitch: "CHANNEL-MARKER" }, "Nội dung"));
+  const html = renderToStaticMarkup(React.createElement(AppShell, { channelSwitch: "CHANNEL-MARKER", children: "Nội dung" }));
   const wrapper = html.match(/<div class="([^"]*)">CHANNEL-MARKER<\/div>/);
   expect(wrapper).not.toBeNull();
   expect(wrapper?.[1]).not.toContain("hidden");

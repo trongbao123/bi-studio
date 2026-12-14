@@ -1,40 +1,42 @@
 "use client";
 
-import { Eye, Hourglass, Users } from "lucide-react";
 import Link from "next/link";
-import { AnimatedCount } from "@/components/animated-count";
 import { BrandIcon } from "@/components/brand-icons";
 import { Lamp } from "@/components/usage-lamp";
-import { LAMP_TEXT } from "@/lib/ai/sources";
+import { LAMP_TEXT, type Lamp as LampState } from "@/lib/ai/sources";
 import type { I2vStage } from "@/lib/flow/progress";
-import { buildLamps } from "@/lib/live/lamps";
+import { aiStatusSummary, buildLamps, EXHAUSTED_LAMP, type BrandLamp } from "@/lib/live/lamps";
+import { moneyChipText, type MoneyChip } from "@/lib/live/money-text";
 import { useLive } from "@/lib/live/store";
-import type { ChannelStat, LiveStatus } from "@/lib/live/types";
+import type { LiveStatus } from "@/lib/live/types";
 
+/** Phần trăm vạch tiến độ khi đạt mốc. */
+const HOURS_PROGRESS_FULL = 100;
+
+/** Chữ hiển thị theo giai đoạn clip động trên Kaggle. */
 const KAGGLE_STAGE_TEXT: Record<I2vStage, string> = { upload: "đang đẩy ảnh", queued: "chờ GPU", running: "đang tạo clip", download: "đang tạo clip", done: "xong" };
-
-/** Một kênh trên thanh trên: giờ xem 12 tháng / 4.000 và sub / 1.000 (mốc YouTube Partner). */
-export type MoneyChip = { name: string; hours: number | null; goalHours: number; subs: number | null; goalSubs: number; at: number | null };
 
 type Props = {
   money?: MoneyChip[];
   /** Trạng thái server render lần đầu; SSE tới thì thay bằng bản mới. */
   initial: LiveStatus;
-  initialChannelStat: ChannelStat | null;
   channel: string | null;
   channelUrl: string;
-  /** Tổng view chỉ đo cho kênh gốc — đang xem kênh phụ thì ẩn để khỏi hiểu nhầm. */
-  showViews?: boolean;
   /** Xem "Tất cả kênh": không có một kênh YouTube nào để mở → ẩn nút kênh (trước hiện nhầm kênh tu tiên đã ẩn). */
   showChannel?: boolean;
 };
 
-/** Phần tương tác của thanh trên cùng: video đang render, đèn AI, tổng view kênh — cập nhật realtime qua SSE. */
-export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl, showViews = true, showChannel = true, money = [] }: Props) {
+/** Phần tương tác của thanh trên cùng: video đang render, tiến độ kiếm tiền, chip AI — cập nhật realtime qua SSE. */
+export function TopStatusLive({ initial, channel, channelUrl, showChannel = true, money = [] }: Props) {
   const live = useLive();
   const s = live.status ?? initial;
-  const channelStat = live.stats?.channel ?? initialChannelStat;
   const lamps = buildLamps(s);
+  const aiSummary = aiStatusSummary(lamps);
+  const aiChipTone = aiSummary.ok ? "chip-ok" : "chip-bad";
+  const aiChipClassName = `chip ${aiChipTone} hidden shrink-0 lg:inline-flex`;
+  const aiChipLabel = `${aiSummary.text} — xem hạn mức AI`;
+  const aiChipTitle = lamps.map(lampTitle).join("\n");
+  const aiLamp: LampState = aiSummary.ok ? "active" : EXHAUSTED_LAMP;
   const r = s.rendering;
 
   const pct = r?.pct != null ? Math.round(r.pct * 100) : null;
@@ -85,32 +87,14 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
         )}
       </div>
       {money.length > 0 && (
-        <Link href="/#monetization" aria-label="Tiến độ kiếm tiền" className="hidden shrink-0 items-center gap-0.5 rounded-xl border border-border bg-white/[.03] px-1 py-1 text-xs hover:border-accent/40 lg:flex">
-          {money.map((m) => <MoneyPill key={m.name} chip={m} compact={money.length > 1} />)}
+        <Link href="/#monetization" aria-label={moneyAriaLabel(money)} className="hidden shrink-0 items-center gap-3 rounded-xl border border-border bg-white/[.03] px-3 py-1.5 text-sm hover:border-accent/40 lg:flex">
+          {money.map((m) => <MoneyPill key={m.name} chip={m} showName={money.length > 1} />)}
         </Link>
       )}
-      <Link href="/usage" aria-label="Xem hạn mức AI" className="hidden shrink-0 items-center gap-0.5 rounded-xl border border-border bg-white/[.03] px-1 py-1 hover:border-accent/40 lg:flex">
-        {lamps.map((l) => (
-          <span
-            key={l.key}
-            title={`${l.label}: ${LAMP_TEXT[l.lamp]} · ${l.calls}${l.limit ? `/${l.limit}` : ""} lượt hôm nay${l.note ? ` · ${l.note}` : ""}`}
-            className="flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-xs"
-          >
-            <BrandIcon id={l.brand} size={14} />
-            <span className="hidden tabular-nums text-muted 2xl:inline">
-              {l.calls}
-              {l.limit ? `/${l.limit}` : ""}
-            </span>
-            <Lamp lamp={l.lamp} />
-          </span>
-        ))}
+      <Link href="/usage" aria-label={aiChipLabel} title={aiChipTitle} className={aiChipClassName}>
+        <Lamp lamp={aiLamp} />
+        {aiSummary.text}
       </Link>
-      {showViews && channelStat && (
-        <span className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-border bg-white/[.03] px-2.5 py-1.5 text-xs text-muted xl:flex" title="Tổng lượt xem kênh · cập nhật mỗi phút (YouTube trễ vài phút)">
-          <Eye size={13} />
-          <AnimatedCount value={channelStat.views} className="text-foreground" />
-        </span>
-      )}
       {showChannel && (
       <a
         href={channelUrl}
@@ -127,23 +111,53 @@ export function TopStatusLive({ initial, initialChannelStat, channel, channelUrl
   );
 }
 
-const fmt = (n: number) => Math.round(n).toLocaleString("vi-VN");
-const short = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}k`.replace(".", ",") : String(Math.round(n)));
+/** Chi tiết một nguồn AI cho tooltip của chip AI. */
+function lampTitle(lamp: BrandLamp): string {
+  const limit = lamp.limit ? `/${lamp.limit}` : "";
+  const note = lamp.note ? ` · ${lamp.note}` : "";
 
-/** Gọn: "497h · 12 sub" + vạch tiến độ giờ xem; mốc và giờ cập nhật nằm ở tooltip. */
-function MoneyPill({ chip, compact }: { chip: MoneyChip; compact: boolean }) {
-  const { name, hours, goalHours, subs, goalSubs, at } = chip;
-  const when = at ? new Date(at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "chưa đồng bộ";
-  const title = `${name} · giờ xem 12 tháng ${hours != null ? fmt(hours) : "?"}/${fmt(goalHours)} · sub ${subs != null ? fmt(subs) : "?"}/${fmt(goalSubs)} · cập nhật ${when}`;
-  const hourPct = hours != null ? Math.min(100, (hours / goalHours) * 100) : 0;
+  return `${lamp.label}: ${LAMP_TEXT[lamp.lamp]} · ${lamp.calls}${limit} lượt hôm nay${note}`;
+}
+
+/** Câu "<kênh>: Giờ xem x/y, Sub a/b" của một kênh. */
+function moneySentence(chip: MoneyChip): string {
+  const text = moneyChipText(chip);
+
+  return `${chip.name}: ${text.hours}, ${text.subs}`;
+}
+
+/** Câu đầy đủ cho trình đọc màn hình: tên kênh, giờ xem và sub. */
+function moneyAriaLabel(money: MoneyChip[]): string {
+  const sentences = money.map(moneySentence);
+  const joined = sentences.join(". ");
+
+  return `Tiến độ kiếm tiền. ${joined}`;
+}
+
+/** Định dạng giờ cập nhật số liệu kiếm tiền. */
+const UPDATED_AT_FORMAT: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" };
+
+/** Phần trăm giờ xem đã đạt mốc (0–100); chưa có số thì 0. */
+function hoursProgressPercent(chip: MoneyChip): number {
+  if (chip.hours === null) return 0;
+
+  const ratio = chip.hours / chip.goalHours;
+
+  return Math.min(HOURS_PROGRESS_FULL, ratio * HOURS_PROGRESS_FULL);
+}
+
+/** Tiến độ một kênh: "Giờ xem 529/4.000 · Sub 18/1.000" kèm vạch tiến độ giờ xem; giờ cập nhật nằm ở tooltip. */
+function MoneyPill({ chip, showName }: { chip: MoneyChip; showName: boolean }) {
+  const text = moneyChipText(chip);
+  const updatedAt = chip.at ? new Date(chip.at).toLocaleString("vi-VN", UPDATED_AT_FORMAT) : "chưa đồng bộ";
+  const hourPct = hoursProgressPercent(chip);
+
   return (
-    <span title={title} className="relative flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 tabular-nums">
-      {compact && <span className="hidden max-w-24 truncate text-muted 2xl:inline">{name}</span>}
-      <Hourglass size={12} className="shrink-0 text-gold" aria-hidden="true" />
-      <span className="text-foreground">{hours != null ? short(hours) : "—"}<span className="text-muted">h</span></span>
-      <Users size={12} className="shrink-0 text-accent-2" aria-hidden="true" />
-      <span className="text-foreground">{subs != null ? short(subs) : "—"}</span>
-      <span aria-hidden="true" className="absolute inset-x-1.5 -bottom-0.5 h-0.5 overflow-hidden rounded-full bg-white/10">
+    <span title={`${chip.name} · giờ xem 12 tháng · cập nhật ${updatedAt}`} className="relative flex items-center gap-2 pb-1 tabular-nums">
+      {showName && <span className="max-w-28 truncate text-muted">{chip.name}</span>}
+      <span className="text-foreground">{text.hours}</span>
+      <span className="text-foreground">{text.subs}</span>
+      <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-white/10">
         <span className="block h-full rounded-full bg-gradient-to-r from-violet-400 to-cyan-300" style={{ width: `${hourPct}%` }} />
       </span>
     </span>

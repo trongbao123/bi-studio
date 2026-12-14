@@ -18,7 +18,7 @@ function statusOf(today: LiveStatus["today"]): LiveStatus {
 
 function render(today: LiveStatus["today"], money: MoneyChip[] = MONEY): string {
   return renderToStaticMarkup(
-    createElement(TopStatusLive, { initial: statusOf(today), initialChannelStat: null, channel: null, channelUrl: "https://youtube.com", money }),
+    createElement(TopStatusLive, { initial: statusOf(today), channel: null, channelUrl: "https://youtube.com", money }),
   );
 }
 
@@ -57,6 +57,6 @@ describe("TopStatusLive", () => {
     const markup = render({});
 
     expect(markup).not.toContain("Xem hạn mức AI");
-    expect(markup.match(/rounded-full/g)?.length ?? 0).toBeLessThanOrEqual(3);
+    expect(markup.match(/href="\/usage"/g)).toHaveLength(1);
   });
 });
