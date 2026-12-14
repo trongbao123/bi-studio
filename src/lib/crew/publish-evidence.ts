@@ -9,6 +9,9 @@ interface PublicationReview {
   humanApproval?: boolean;
 }
 
+/** Chủ kênh không duyệt đè được: file hỏng kỹ thuật (QC máy trượt) hoặc không phải bản QC đã chấm. */
+export const OWNER_OVERRIDE_BLOCKED = "Không duyệt được: QC máy báo bản xuất lỗi kỹ thuật (hình/tiếng/độ dài) hoặc chưa chấm đúng bản này. Hãy Render lại hoặc Chấm QC lại.";
+
 export const PUBLICATION_REVIEW_REQUIRED = "Bản xuất cần được QC đầy đủ, đạt ngưỡng chất lượng và xử lý hết lỗi nghiêm trọng trước khi đăng.";
 
 /**
@@ -36,10 +39,30 @@ function isOwnerApprovedAiGap(qc: VideoQc, humanApproval: boolean | undefined, p
   return qc.score === null || (Number.isFinite(qc.score) && qc.score >= passScore && qc.score <= MAX_QC_SCORE);
 }
 
+/** QC đã chấm đúng bản xuất này và phần kiểm máy (file không hỏng kỹ thuật) đạt. */
+function isTechnicallySoundExport(qc: VideoQc | null | undefined, assetId: number | null | undefined): qc is VideoQc {
+  const isValidAsset = Number.isSafeInteger(assetId) && (assetId ?? 0) >= 1;
+  const isSameExport = isValidAsset && qc?.sourceAssetId === assetId;
+  const isMachinePassed = Boolean(qc?.machinePass);
+
+  return isSameExport && isMachinePassed;
+}
+
+/**
+ * Chủ kênh được duyệt đè bản QC AI giữ lại (điểm dưới ngưỡng, lỗi nội dung) sau khi tự xem: chỉ cần đúng bản QC đã
+ * chấm và file không hỏng kỹ thuật. `approveVideo` ghi `ownerOverride` để đường đăng tự động nhận ra.
+ */
+export function canOwnerOverride({ qc, assetId }: Pick<PublicationReview, "qc" | "assetId">): boolean {
+  return isTechnicallySoundExport(qc, assetId);
+}
+
 /** An approval applies only to the immutable asset inspected by QC. */
 export function passesPublicationReview({ qc, assetId, passScore, humanApproval }: PublicationReview): boolean {
-  if (!qc || !assetId || !Number.isSafeInteger(assetId) || assetId < 1 || qc.sourceAssetId !== assetId) return false;
-  if (qc.machinePass !== true) return false;
+  if (!isTechnicallySoundExport(qc, assetId)) return false;
+
+  const isOwnerOverridden = Boolean(qc.ownerOverride) && qc.decision === "publish";
+  if (isOwnerOverridden) return true;
+
   if (isInfrastructureUnreviewedApproval(qc, humanApproval)) {
     const scoreOk = qc.score === null || (Number.isFinite(qc.score) && qc.score >= passScore && qc.score <= MAX_QC_SCORE);
     return scoreOk && Array.isArray(qc.issues) && qc.issues.every((issue) => issue?.severity === "minor");
