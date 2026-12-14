@@ -7,8 +7,26 @@ import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { callVidiq, closeVidiq, vidiqSchema } from "./vidiq";
 import { saveCliStatus, type CliStatus } from "@/lib/ai/cli-status";
 import { isCli, PROVIDERS } from "@/lib/ai/routing";
-import { loadSecrets } from "@/lib/secrets";
+import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { loadPromptPack } from "@/lib/prompts/store";
+
+/**
+ * Thử vẽ 1 ảnh bằng acc Plus (CODEX_TEXT_AUTH_JSON) để biết gói Plus còn lượt vẽ riêng khi acc Pro hết; chỉ in log.
+ * Token làm mới được lưu lại đúng secret của acc Plus — không lưu thì refresh token cũ bị vô hiệu, gãy việc chữ.
+ */
+async function probePlusImage(): Promise<void> {
+  const plusAuth = process.env.CODEX_TEXT_AUTH_JSON;
+  if (!plusAuth || !cliReady("codex")) return;
+  const startedAt = Date.now();
+  try {
+    const plusImage = await codexImage(plusAuth, "a small red lotus on dark water, 3D render", "1:1", (fresh) => saveSecret("CODEX_TEXT_AUTH_JSON", fresh));
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+    console.log(`✓ Codex Plus vẽ ảnh: ${plusImage.length} bytes (${seconds}s)`);
+  } catch (plusError) {
+    const reason = plusError instanceof Error ? plusError.message : String(plusError);
+    console.log(`✗ Codex Plus vẽ ảnh: ${reason}`);
+  }
+}
 
 async function main() {
   await loadSecrets(true);
@@ -75,6 +93,7 @@ async function main() {
       status["codex-image"] = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), at };
     }
   }
+  await probePlusImage();
   // Chẩn đoán vidIQ: tool đang mở + kết quả thật cho từ khóa thể loại (in ra log, không ảnh hưởng exit code).
   if (process.env.VIDIQ_API_KEY && process.env.VIDIQ_DEBUG !== "0") {
     for (const n of ["vidiq_score_title", "vidiq_score_thumbnail", "vidiq_generate_titles", "vidiq_keyword_research"]) console.log(`  SCHEMA ${n}: ${JSON.stringify(await vidiqSchema(n)).slice(0, 1500)}`);
