@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptKind, type PromptSpec } from "./registry/spec";
 import { PROMPT_CACHE_MS } from "./constants/prompt-pack.constant";
-import { clearPromptPack, ensurePromptPack, installPromptPack, loadPromptPack, PromptPackError, promptList, promptText } from "./store";
+import { clearPromptPack, ensurePromptPack, installPromptPack, invalidPromptKeys, loadPromptPack, PromptPackError, promptList, promptText } from "./store";
 
 const SPECS: Record<string, PromptSpec> = {
   "life.writer_system": { kind: PromptKind.Text, vars: ["name"] },
@@ -123,5 +123,37 @@ describe("promptText / promptList", () => {
 
   it("installPromptPack thiếu khoá thì throw như loadPromptPack", () => {
     expect(() => installPromptPack({ "life.banned": { list: [] } }, SPECS)).toThrow(/life\.writer_system/);
+  });
+});
+
+describe("độ bền khi DB lỗi và request đồng thời", () => {
+  it("quá TTL mà DB lỗi thì giữ pack cũ (stale-while-error), không ném", async () => {
+    vi.useFakeTimers();
+    const fetchRows = vi.fn().mockResolvedValueOnce(FULL_ROWS).mockRejectedValue(new Error("ECONNREFUSED"));
+    const first = await ensurePromptPack({ registry: SPECS, fetchRows, sleep: async () => undefined });
+    vi.advanceTimersByTime(PROMPT_CACHE_MS + 1);
+    const second = await ensurePromptPack({ registry: SPECS, fetchRows, sleep: async () => undefined });
+
+    expect(second).toEqual(first);
+    expect(promptList("life.banned")).toEqual(["a", "b"]);
+  });
+
+  it("nhiều request đồng thời quá TTL chỉ đọc DB một lần", async () => {
+    const fetchRows = vi.fn().mockResolvedValue(FULL_ROWS);
+    await Promise.all([loadPromptPack({ registry: SPECS, fetchRows }), loadPromptPack({ registry: SPECS, fetchRows }), loadPromptPack({ registry: SPECS, fetchRows })]);
+
+    expect(fetchRows).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("invalidPromptKeys", () => {
+  it("nêu khoá lạ, sai loại và sai biến; khoá hợp lệ thì không", () => {
+    const entries = {
+      "life.writer_system": { t: "[w] {{khac}}" },
+      "life.banned": { list: ["a"] },
+      "khong.co": { t: "x" },
+    };
+
+    expect(invalidPromptKeys(entries, SPECS).sort()).toEqual(["khong.co", "life.writer_system"]);
   });
 });
