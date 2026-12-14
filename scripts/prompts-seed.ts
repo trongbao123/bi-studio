@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { PROMPT_DB_KEY_PREFIX } from "@/lib/prompts/constants/prompt-pack.constant";
 import { PROMPT_KEYS } from "@/lib/prompts/registry";
-import { loadPromptPack } from "@/lib/prompts/store";
+import { invalidPromptKeys, loadPromptPack } from "@/lib/prompts/store";
 import { runScript } from "./prompts-run";
 import { readPrivatePack } from "./prompts-private-file";
 
@@ -18,15 +18,17 @@ function onlyPrefix(): string {
 async function seed(): Promise<void> {
   const prefix = onlyPrefix();
   const entries = Object.entries(readPrivatePack()).filter(([name]) => name.startsWith(prefix));
-  const unknown = entries.map(([name]) => name).filter(name => !(name in PROMPT_KEYS));
-  if (unknown.length) throw new Error(`File private có khoá không thuộc registry: ${unknown.join(", ")}`);
+  const rejected = invalidPromptKeys(Object.fromEntries(entries));
+  if (rejected.length) throw new Error(`File private có khoá không thuộc registry hoặc sai loại/biến: ${rejected.join(", ")}`);
 
-  for (const [name, value] of entries) {
-    await db()
-      .insert(appSettings)
-      .values({ key: `${PROMPT_DB_KEY_PREFIX}${name}`, value })
-      .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: sql`now()` } });
-  }
+  await db().transaction(async tx => {
+    for (const [name, value] of entries) {
+      await tx
+        .insert(appSettings)
+        .values({ key: `${PROMPT_DB_KEY_PREFIX}${name}`, value })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: sql`now()` } });
+    }
+  });
   const scope = prefix ? ` (tiền tố ${prefix})` : "";
   console.log(`prompts:seed đã ghi ${entries.length} khoá${scope}`);
   await loadPromptPack({ fresh: true });

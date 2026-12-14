@@ -64,7 +64,7 @@ function compilationOf(videoId: number, rows: Awaited<ReturnType<typeof compilat
 const PLAYLISTS_KEY = "yt_playlists";
 
 /** Mọi khoá app_settings màn flow cần — đọc MỘT lần thay vì 7 truy vấn riêng. */
-const SETTING_KEYS = [NARRATORS_KEY, VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY, JOB_ROUTES_KEY, IMAGE_ROUTING_KEY, CLI_STATUS_KEY, TRENDS_KEY, LAYOUT_KEY, LAYOUT_KEY_H, PLAYLISTS_KEY];
+export const SETTING_KEYS = [NARRATORS_KEY, VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY, JOB_ROUTES_KEY, IMAGE_ROUTING_KEY, CLI_STATUS_KEY, TRENDS_KEY, LAYOUT_KEY, LAYOUT_KEY_H, PLAYLISTS_KEY];
 
 /**
  * Dữ liệu màn flow + bố cục đã lưu. Đúng 2 vòng tới DB: (1) video + chương + truyện + tóm tắt chương trước;

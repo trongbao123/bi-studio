@@ -69,6 +69,9 @@ type LoadedPack = {
 /** Pack đang dùng của tiến trình; chưa nạp thì undefined. */
 let current: LoadedPack | undefined;
 
+/** Lượt nạp đang chạy; request đồng thời dùng chung thay vì đọc DB nhiều lần. */
+let inflight: Promise<PromptPackInfo> | undefined;
+
 /** Giá trị là template `{ t: string }`. */
 function isTextValue(value: unknown): value is { t: string } {
   return typeof value === "object" && value !== null && typeof (value as { t?: unknown }).t === "string";
@@ -174,12 +177,33 @@ function isFresh(pack: LoadedPack, options: LoadPromptPackOptions): boolean {
  */
 export async function loadPromptPack(options: LoadPromptPackOptions = {}): Promise<PromptPackInfo> {
   if (current && isFresh(current, options)) return current.info;
+  if (inflight && !options.fresh) return inflight;
 
+  const loading = refreshPack(options).finally(() => {
+    inflight = undefined;
+  });
+  inflight = loading;
+
+  return loading;
+}
+
+/** Đọc DB và dựng pack mới; hết hạn mà DB lỗi (không phải `fresh`) thì giữ pack cũ để server không chết theo DB. */
+async function refreshPack(options: LoadPromptPackOptions): Promise<PromptPackInfo> {
   const fetchRows = options.fetchRows ?? fetchRowsFromDb;
   const sleep = options.sleep ?? sleepMs;
   const registry = options.registry ?? PROMPT_KEYS;
-  const rows = await fetchRowsRetrying(fetchRows, sleep);
-  current = buildPack(rowsToRaw(rows), registry);
+  const previous = current;
+  try {
+    const rows = await fetchRowsRetrying(fetchRows, sleep);
+    current = buildPack(rowsToRaw(rows), registry);
+  } catch (error) {
+    const canUseStale = previous && !options.fresh && error instanceof PromptPackError && !error.missing.length && !error.invalid.length;
+    if (!canUseStale) throw error;
+
+    console.warn("prompts: DB lỗi khi làm mới, dùng pack cũ");
+
+    return previous.info;
+  }
   console.log(`prompts pack=${current.info.hash} keys=${current.info.keys}`);
 
   return current.info;
@@ -192,6 +216,14 @@ export async function ensurePromptPack(options: LoadPromptPackOptions = {}): Pro
   return info;
 }
 
+/** Khoá trong `entries` không thuộc registry hoặc sai loại/biến (dùng khi seed, không đòi đủ khoá). */
+export function invalidPromptKeys(entries: PromptEntries, registry: Readonly<Record<string, PromptSpec>> = PROMPT_KEYS): string[] {
+  const rejected = Object.entries(entries).filter(([key, value]) => !(key in registry) || !isValidFor(registry[key], value));
+  const names = rejected.map(([key]) => key);
+
+  return names;
+}
+
 /** Cài pack từ bộ nhớ (test fixture, script golden); kiểm như `loadPromptPack`. */
 export function installPromptPack(entries: PromptEntries, registry: Readonly<Record<string, PromptSpec>> = PROMPT_KEYS): PromptPackInfo {
   current = buildPack(new Map(Object.entries(entries)), registry);
@@ -202,6 +234,7 @@ export function installPromptPack(entries: PromptEntries, registry: Readonly<Rec
 /** Bỏ pack đang cài (test). */
 export function clearPromptPack(): void {
   current = undefined;
+  inflight = undefined;
 }
 
 /** Giá trị + spec của khoá; chưa nạp hoặc khoá lạ thì ném lỗi. */
