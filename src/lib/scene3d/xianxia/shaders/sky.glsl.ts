@@ -1,16 +1,17 @@
-import { glslVec3, SKY_PALETTE } from "@/lib/scene3d/xianxia/shaders/sky-palette";
+import { glslVec3, SKY_PALETTE, type SkyPalette } from "@/lib/scene3d/xianxia/shaders/sky-palette";
 
 /**
  * Màu trời theo hướng nhìn, dùng chung cho vòm trời và mặt nước phản chiếu: gradient chàm → lam ngọc → xanh ngọc ở chân trời (`SKY_PALETTE`),
  * quầng trăng, sao nhỏ. `discAmount` > 0 vẽ thêm đĩa trăng (nước phản chiếu đĩa; vòm trời dùng mô hình trăng thật).
  */
-export const SKY_COLOR_FUNCTION = /* glsl */ `
+export function skyColorFunction(palette: SkyPalette): string {
+  return /* glsl */ `
 uniform vec3 uMoonDir;
 
-const vec3 SKY_ZENITH = ${glslVec3(SKY_PALETTE.zenith)};
-const vec3 SKY_MID = ${glslVec3(SKY_PALETTE.mid)};
-const vec3 SKY_LOW = ${glslVec3(SKY_PALETTE.low)};
-const vec3 SKY_HORIZON = ${glslVec3(SKY_PALETTE.horizon)};
+const vec3 SKY_ZENITH = ${glslVec3(palette.zenith)};
+const vec3 SKY_MID = ${glslVec3(palette.mid)};
+const vec3 SKY_LOW = ${glslVec3(palette.low)};
+const vec3 SKY_HORIZON = ${glslVec3(palette.horizon)};
 const vec3 MOON_TINT = vec3(0.62, 0.78, 1.0);
 const float MOON_ANGULAR_COS = 0.99225;
 
@@ -42,6 +43,9 @@ vec3 skyColor(vec3 dir, float discAmount) {
   return color + vec3(1.15, 1.2, 1.45) * disc * discAmount;
 }
 `;
+}
+
+export const SKY_COLOR_FUNCTION = skyColorFunction(SKY_PALETTE);
 
 export const SKY_VERTEX = /* glsl */ `
 varying vec3 vDirection;
@@ -52,10 +56,11 @@ void main() {
 }
 `;
 
-/** Vòm trời: nửa trên là trời, nửa dưới là ảnh lật tối đi (nền mặt nước ở xa). */
-export const SKY_FRAGMENT = /* glsl */ `
+/** Vòm trời theo bảng màu `palette`: nửa trên là trời, nửa dưới là ảnh lật tối đi (nền mặt nước ở xa). */
+export function skyFragment(palette: SkyPalette): string {
+  return /* glsl */ `
 varying vec3 vDirection;
-${SKY_COLOR_FUNCTION}
+${skyColorFunction(palette)}
 void main() {
   vec3 dir = normalize(vDirection);
   float below = step(dir.y, 0.0);
@@ -67,6 +72,9 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+}
+
+export const SKY_FRAGMENT = skyFragment(SKY_PALETTE);
 
 export const MOON_VERTEX = /* glsl */ `
 varying vec3 vLocal;

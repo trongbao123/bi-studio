@@ -16,13 +16,20 @@ import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
 import { createGlowSprites, type GlowItem } from "@/lib/scene3d/xianxia/realms/glow";
 import { createPagoda } from "@/lib/scene3d/xianxia/realms/pagoda";
-import { createIslandDressing, islandDepth, mossWeight, rockTone, taperAt, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
+import { createIslandDressing, islandDepth, type KeepOutBox, type KeepOutRect, mossWeight, rockTone, taperAt, withMoonRim } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { jitter, paint } from "@/lib/scene3d/xianxia/realms/scenery";
 import { MIST_FRAGMENT, MIST_VERTEX } from "@/lib/scene3d/xianxia/shaders/mist.glsl";
 import { WATERFALL_FRAGMENT, WATERFALL_VERTEX } from "@/lib/scene3d/xianxia/shaders/waterfall.glsl";
 
-/** Một đảo xa: tâm mặt đảo, bán kính, tỉ lệ tháp (0 = không tháp), có thác không, và là trụ đá mọc từ hồ (thay vì lơ lửng). */
-export type IslandSpec = { at: Vec3; radius: number; pagodaScale: number; waterfall: boolean; pillar: boolean };
+/** Quầng bụi chân thác: cao độ `y`, cỡ theo tỉ lệ bán kính đảo `size`, hệ số độ sáng `strength` (1 = màu mặc định). */
+export type MistSpec = { y: number; size: number; strength: number };
+
+/**
+ * Một đảo xa: tâm mặt đảo, bán kính, tỉ lệ tháp (0 = không tháp), có thác không, và là trụ đá mọc từ hồ (thay vì lơ lửng).
+ * `facing` (rad quanh trục đứng) cố định phía thác; bỏ trống thì lấy ngẫu nhiên theo seed.
+ * `mist` chỉnh quầng bụi chân thác (bỏ trống: sát mặt nước, cỡ và độ sáng mặc định). `keepOut` là chỗ cây và cỏ không mọc (vd chân công trình trên đảo).
+ */
+export type IslandSpec = { at: Vec3; radius: number; pagodaScale: number; waterfall: boolean; pillar: boolean; facing?: number; mist?: MistSpec; keepOut?: KeepOutRect };
 
 /** Các đảo lơ lửng và trụ đá phía sau tháp chính, đặt rải theo độ sâu để lớp xa nhỏ và mờ hơn lớp gần. */
 export const SKY_ISLANDS: readonly IslandSpec[] = [
@@ -47,6 +54,7 @@ const DRIP = { reach: 0.2, floorNormal: -0.1, threshold: 0.42 } as const;
 const WATERFALL = { width: 0.3, edge: 0.82, mistColor: [1.2, 1.6, 2.0], mistSize: 0.55 } as const;
 const GLOW_WARM = [2.2, 0.85, 0.2] as const;
 const WATER_TOP = 0.6;
+const MIST_LIFT = 1.5;
 
 function cellNoise(x: number, y: number, z: number): number {
   const raw = Math.sin(Math.floor(x * 0.9) * 127.1 + Math.floor(y * 0.7) * 311.7 + Math.floor(z * 0.9) * 74.7) * 43758.5453;
@@ -75,14 +83,24 @@ function islandBody(spec: IslandSpec, rand: () => number): BufferGeometry {
   });
 }
 
-function waterfallStrip(spec: IslandSpec, time: IUniform<number>, facing: number): Group {
-  const drop = spec.at[1] - WATER_TOP;
+function waterfallEdge(spec: IslandSpec, facing: number): [number, number] {
+  const reach = spec.radius * WATERFALL.edge;
+  return [spec.at[0] + Math.cos(facing) * reach, spec.at[2] + Math.sin(facing) * reach];
+}
+
+/** Toạ độ ngang (x, z) chân thác của đảo `spec` có `facing` cố định: điểm ở mép đảo theo hướng thác. */
+export function waterfallAnchor(spec: IslandSpec & { facing: number }): [number, number] {
+  return waterfallEdge(spec, spec.facing);
+}
+
+function waterfallStrip(spec: IslandSpec, time: IUniform<number>, facing: number, waterTopY: number): Group {
+  const drop = spec.at[1] - waterTopY;
   const material = new ShaderMaterial({ vertexShader: WATERFALL_VERTEX, fragmentShader: WATERFALL_FRAGMENT, uniforms: { uTime: time }, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
   const geometry = new PlaneGeometry(spec.radius * WATERFALL.width, drop);
   const group = new Group();
   group.name = "waterfall";
-  const reach = spec.radius * WATERFALL.edge;
-  group.position.set(spec.at[0] + Math.cos(facing) * reach, spec.at[1] - drop / 2 - ISLAND_THICKNESS, spec.at[2] + Math.sin(facing) * reach);
+  const [edgeX, edgeZ] = waterfallEdge(spec, facing);
+  group.position.set(edgeX, spec.at[1] - drop / 2 - ISLAND_THICKNESS, edgeZ);
   for (const turn of [0, Math.PI / 2]) {
     const sheet = new Mesh(geometry, material);
     sheet.rotation.y = turn + facing;
@@ -92,20 +110,37 @@ function waterfallStrip(spec: IslandSpec, time: IUniform<number>, facing: number
   return group;
 }
 
-function sprayGlow(spec: IslandSpec, facing: Vec3): GlowItem {
-  return { position: [facing[0], WATER_TOP + 1.5, facing[2]], size: spec.radius * WATERFALL.mistSize, color: [...WATERFALL.mistColor] };
+function sprayGlow(spec: IslandSpec, facing: Vec3, waterTopY: number): GlowItem {
+  const mist = spec.mist ?? { y: waterTopY + MIST_LIFT, size: WATERFALL.mistSize, strength: 1 };
+  return { position: [facing[0], mist.y, facing[2]], size: spec.radius * mist.size, color: WATERFALL.mistColor.map((channel) => channel * mist.strength) as unknown as Vec3 };
 }
 
-/** Thân đá của từng đảo và hướng thác (theo thứ tự `SKY_ISLANDS`), thuần theo seed nên dùng chung giữa các lần dựng cõi. */
+function keepOutBoxes(specs: readonly IslandSpec[]): KeepOutBox[] {
+  return specs.flatMap((spec, island) => (spec.keepOut ? [{ island, min: spec.keepOut.min, max: spec.keepOut.max }] : []));
+}
+
+/** Thân đá của từng đảo và hướng thác (theo thứ tự `specs`), thuần theo seed nên dùng chung giữa các lần dựng cõi. */
 type IslandPlan = { bodies: BufferGeometry[]; facings: number[]; userData: Record<string, unknown>; dispose(): void };
 
-function islandPlan(seed: number): IslandPlan {
+/** Phía thác của đảo: cố định theo `spec.facing`, không thì ngẫu nhiên theo seed (đảo không thác lấy 0, không tiêu hao số ngẫu nhiên). */
+function facingOf(spec: IslandSpec, rand: () => number): number {
+  if (spec.facing !== undefined) return spec.facing;
+  return spec.waterfall ? rand() * Math.PI * 2 : 0;
+}
+
+/** Khoá cache của kế hoạch thân đảo: bộ đảo mặc định giữ khoá cũ, bộ khác gắn thêm đặc tả của chính nó. */
+function planKey(seed: number, specs: readonly IslandSpec[]): string {
+  if (specs === SKY_ISLANDS) return `sky-islands-plan:${seed}`;
+  return `sky-islands-plan:${seed}:${JSON.stringify(specs)}`;
+}
+
+function islandPlan(seed: number, specs: readonly IslandSpec[]): IslandPlan {
   const rand = createRandom(seed + 909);
   const bodies: BufferGeometry[] = [];
   const facings: number[] = [];
-  for (const spec of SKY_ISLANDS) {
+  for (const spec of specs) {
     bodies.push(markShared(islandBody(spec, rand)));
-    facings.push(spec.waterfall ? rand() * Math.PI * 2 : 0);
+    facings.push(facingOf(spec, rand));
   }
   return { bodies, facings, userData: {}, dispose: () => bodies.forEach((body) => body.dispose()) };
 }
@@ -116,15 +151,17 @@ function islandPlan(seed: number): IslandPlan {
  *
  * @param seed Hạt giống cho độ nhám đá và hướng thác.
  * @param time `uTime` dùng chung cho thác.
+ * @param specs Bộ đảo; mặc định `SKY_ISLANDS` của Tiên cảnh.
+ * @param waterTopY Cao độ mặt nước (hồ hoặc biển mây) nơi thác đổ xuống và hơi nước toả ra.
  */
-export function createFloatingIslands(seed: number, time: IUniform<number>): Group {
-  const plan = sharedAsset(`sky-islands-plan:${seed}`, () => islandPlan(seed));
+export function createFloatingIslands(seed: number, time: IUniform<number>, specs: readonly IslandSpec[] = SKY_ISLANDS, waterTopY: number = WATER_TOP): Group {
+  const plan = sharedAsset(planKey(seed, specs), () => islandPlan(seed, specs));
   const group = new Group();
   group.name = "sky-islands";
   const material = withMoonRim({ vertexColors: true, roughness: 0.92, metalness: 0.02, emissive: ISLAND_EMISSIVE, emissiveIntensity: 0.55 });
   const template = createPagoda({ detail: "far" });
   const glows: GlowItem[] = [];
-  for (const [index, spec] of SKY_ISLANDS.entries()) {
+  for (const [index, spec] of specs.entries()) {
     const island = new Mesh(plan.bodies[index], material);
     island.position.set(...spec.at);
     island.name = "sky-island";
@@ -138,12 +175,12 @@ export function createFloatingIslands(seed: number, time: IUniform<number>): Gro
       glows.push({ position: [spec.at[0], spec.at[1] + 22 * spec.pagodaScale * 1.2, spec.at[2]], size: 40 * spec.pagodaScale, color: [...GLOW_WARM] });
     }
     if (spec.waterfall) {
-      const fall = waterfallStrip(spec, time, plan.facings[index]);
+      const fall = waterfallStrip(spec, time, plan.facings[index], waterTopY);
       group.add(fall);
-      glows.push(sprayGlow(spec, [fall.position.x, 0, fall.position.z]));
+      glows.push(sprayGlow(spec, [fall.position.x, 0, fall.position.z], waterTopY));
     }
   }
-  group.add(createIslandDressing(SKY_ISLANDS, seed));
+  group.add(createIslandDressing(specs, seed, keepOutBoxes(specs)));
   if (glows.length > 0) group.add(createGlowSprites(glows, time));
   return group;
 }

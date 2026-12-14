@@ -1,6 +1,5 @@
 import {
   AdditiveBlending,
-  BufferAttribute,
   BufferGeometry,
   Color,
   CylinderGeometry,
@@ -13,11 +12,8 @@ import {
   MeshBasicMaterial,
   Object3D,
   PlaneGeometry,
-  Points,
   ShaderMaterial,
-  Vector2,
   type IUniform,
-  type WebGLRenderer,
 } from "three";
 import { createRandom } from "@/lib/scene3d/random";
 import type { Vec3 } from "@/lib/scene3d/xianxia/flight-path";
@@ -25,9 +21,9 @@ import { disposeTrees } from "@/lib/scene3d/xianxia/realms/dispose-trees";
 import { createGlowSprites } from "@/lib/scene3d/xianxia/realms/glow";
 import { markParticles, visibleCount, type Atmosphere, type Box } from "@/lib/scene3d/xianxia/realms/particles";
 import { ISLAND_TOP_Y } from "@/lib/scene3d/xianxia/realms/scenery";
+import { createStarfield } from "@/lib/scene3d/xianxia/realms/starfield";
 import { BLOSSOM_SPOTS, PAGODA_ORIGIN } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
 import { AURORA_FRAGMENT, AURORA_VERTEX } from "@/lib/scene3d/xianxia/shaders/aurora.glsl";
-import { STAR_FRAGMENT, STAR_VERTEX } from "@/lib/scene3d/xianxia/shaders/sky.glsl";
 
 export const LANTERN_COUNT = 90;
 export const PETAL_COUNT = 180;
@@ -68,9 +64,6 @@ const PETAL_WHITE = new Color("#ffc4dc");
 const PETAL_GLOW = 1.3;
 const STAR_RADIUS = 400;
 const STAR_MIN_ELEVATION = 0.05;
-const STAR_SIZE = { min: 1.6, max: 5.5 };
-const STAR_BRIGHTNESS = { min: 0.7, max: 2.6 };
-const STAR_REFERENCE_HEIGHT = 1080;
 const AURORA_RADIUS = 420;
 const AURORA_HEIGHT = 230;
 const AURORA_BASE_Y = 70;
@@ -78,7 +71,6 @@ const AURORA_ARC = 3.6;
 const AURORA_STRENGTH = 0.9;
 const AURORA_SEGMENTS = 160;
 const AURORA_RENDER_ORDER = -8;
-const SCRATCH_VECTOR = new Vector2();
 
 const LANE_STRIDE = 6;
 type LaneColumn = { x: number; z: number; phase: number; speed: number; sway: number; size: number };
@@ -215,40 +207,6 @@ function createAurora(time: IUniform<number>): Mesh {
   return aurora;
 }
 
-function createStars(seed: number, time: IUniform<number>): Points {
-  const rand = createRandom(seed + 4242);
-  const positions = new Float32Array(STAR_COUNT * 3);
-  const traits = new Float32Array(STAR_COUNT * 3);
-  for (let index = 0; index < STAR_COUNT; index++) {
-    const elevation = lerp(STAR_MIN_ELEVATION, 1, rand());
-    const azimuth = rand() * Math.PI * 2;
-    const ring = Math.sqrt(1 - elevation * elevation);
-    positions.set([Math.cos(azimuth) * ring * STAR_RADIUS, elevation * STAR_RADIUS, Math.sin(azimuth) * ring * STAR_RADIUS], index * 3);
-    const rarity = Math.pow(rand(), 4);
-    traits.set([lerp(STAR_SIZE.min, STAR_SIZE.max, rarity), rand(), lerp(STAR_BRIGHTNESS.min, STAR_BRIGHTNESS.max, rarity)], index * 3);
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setAttribute("aStar", new BufferAttribute(traits, 3));
-  const pixelScale: IUniform<number> = { value: 1 };
-  const material = new ShaderMaterial({
-    vertexShader: STAR_VERTEX,
-    fragmentShader: STAR_FRAGMENT,
-    uniforms: { uTime: time, uPixelScale: pixelScale },
-    transparent: true,
-    blending: AdditiveBlending,
-    depthWrite: false,
-  });
-  const stars = new Points(geometry, material);
-  stars.name = "stars";
-  stars.frustumCulled = false;
-  stars.renderOrder = AURORA_RENDER_ORDER - 1;
-  stars.onBeforeRender = (renderer: WebGLRenderer) => {
-    pixelScale.value = renderer.getDrawingBufferSize(SCRATCH_VECTOR).y / STAR_REFERENCE_HEIGHT;
-  };
-  return stars;
-}
-
 type LanternRig = { body: InstancedMesh; halo: InstancedMesh; table: Float32Array };
 
 function createLanterns(seed: number, time: IUniform<number>): LanternRig {
@@ -331,7 +289,7 @@ export function createTienCanhAtmosphere(opts: { seed: number }): Atmosphere {
   const time: IUniform<number> = { value: 0 };
   const group = new Group();
   group.name = "tien-canh-atmosphere";
-  const stars = createStars(opts.seed, time);
+  const stars = createStarfield({ seed: opts.seed, count: STAR_COUNT, radius: STAR_RADIUS, minElevation: STAR_MIN_ELEVATION, time });
   const lanterns = createLanterns(opts.seed, time);
   const petals = createPetals(opts.seed);
   group.add(stars, createAurora(time), lanterns.body, lanterns.halo, petals.mesh);

@@ -1,5 +1,5 @@
 /** Phần chung: hệ số nhìn thấy theo sương mũ FogExp2 (hạt cộng màu không pha màu sương mà mờ dần). Cần `fog_pars_fragment`. */
-const FOG_VISIBILITY_CHUNK = /* glsl */ `
+export const FOG_VISIBILITY_CHUNK = /* glsl */ `
 float fogVisibility() {
   #ifdef USE_FOG
   return exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);

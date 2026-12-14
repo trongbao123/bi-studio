@@ -1,7 +1,8 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, type IUniform, type Vector3 } from "three";
 import { createRandom } from "@/lib/scene3d/random";
 import { WATER_LEVEL } from "@/lib/scene3d/xianxia/realms/tien-canh-layout";
-import { LAKE_MIST_FRAGMENT, LAKE_MIST_VERTEX, MOON_RAYS_FRAGMENT, MOON_RAYS_VERTEX } from "@/lib/scene3d/xianxia/shaders/effects.glsl";
+import type { Rgb } from "@/lib/scene3d/xianxia/realms/realm-look";
+import { LAKE_MIST_FRAGMENT, LAKE_MIST_VERTEX, MOON_RAYS_FRAGMENT, MOON_RAYS_VERTEX, moonRaysFragmentFor } from "@/lib/scene3d/xianxia/shaders/effects.glsl";
 
 const LAKE_MIST = { size: 1400, lift: 1.0, renderOrder: 4 };
 const MOON_RAYS = { count: 28, length: 360, spread: 0.075, distance: 400, renderOrder: -8.5 };
@@ -25,14 +26,14 @@ export function createLakeMist(time: IUniform<number>): Mesh {
 }
 
 /** Bó tia sáng toả từ tâm trăng: mỗi tia là một tam giác mảnh với độ sáng riêng, vẽ cộng màu, có kiểm độ sâu nên núi, đảo và tháp che được tia (không ghi độ sâu). */
-function moonRayGeometry(seed: number): BufferGeometry {
+function moonRayGeometry(seed: number, baseSpread: number): BufferGeometry {
   const rand = createRandom(seed);
   const positions = new Float32Array(MOON_RAYS.count * 9);
   const traits = new Float32Array(MOON_RAYS.count * 9);
   for (let ray = 0; ray < MOON_RAYS.count; ray++) {
     const angle = ((ray + rand() * 0.8) / MOON_RAYS.count) * Math.PI * 2;
     const length = MOON_RAYS.length * (0.45 + 0.55 * rand());
-    const spread = MOON_RAYS.spread * (0.4 + rand());
+    const spread = baseSpread * (0.4 + rand());
     const strength = 0.25 + 0.75 * rand();
     const phase = rand();
     const left = angle - spread;
@@ -46,22 +47,26 @@ function moonRayGeometry(seed: number): BufferGeometry {
   return geometry;
 }
 
+/** Kiểu tia khác tia trăng mặc định: màu tuyến tính và nửa góc nở (rad) của mỗi tia, tia trăng mặc định 0,075. */
+export type RayStyle = { color: Rgb; spread: number };
+
 /**
  * Tia sáng thể tích giả từ trăng: luôn bám camera theo hướng trăng (không thị sai) và quay mặt về camera.
  *
- * @param direction Hướng đơn vị tới trăng.
+ * @param direction Hướng đơn vị tới nguồn sáng (trăng, hoặc mặt trời khi có `style`).
+ * @param style Màu và độ nở của tia; bỏ trống thì giữ đúng tia trăng xanh.
  */
-export function createMoonRays(direction: Vector3, time: IUniform<number>): Mesh {
+export function createMoonRays(direction: Vector3, time: IUniform<number>, style?: RayStyle): Mesh {
   const material = new ShaderMaterial({
     vertexShader: MOON_RAYS_VERTEX,
-    fragmentShader: MOON_RAYS_FRAGMENT,
+    fragmentShader: style ? moonRaysFragmentFor(style.color) : MOON_RAYS_FRAGMENT,
     uniforms: { uTime: time },
     transparent: true,
     blending: AdditiveBlending,
     depthWrite: false,
     side: DoubleSide,
   });
-  const rays = new Mesh(moonRayGeometry(77), material);
+  const rays = new Mesh(moonRayGeometry(77, style?.spread ?? MOON_RAYS.spread), material);
   rays.name = "moon-rays";
   rays.frustumCulled = false;
   rays.renderOrder = MOON_RAYS.renderOrder;

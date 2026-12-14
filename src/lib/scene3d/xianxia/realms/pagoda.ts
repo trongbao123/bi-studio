@@ -153,7 +153,8 @@ function named<T extends Mesh>(mesh: T, name: string): T {
 
 const SHARED_PART_KEYS = { plinth: "pagoda:plinth", walls: "pagoda:walls", roofs: "pagoda:roofs", pillars: "pagoda:pillars", horns: "pagoda:eave-horns", railings: "pagoda:railings", tiles: "pagoda:tiles" } as const;
 
-function roofMaterial(): MeshStandardMaterial {
+/** Vật liệu mái ngói xanh vảy cá (texture ngói dùng chung); mỗi bản dựng một vật liệu riêng vì có chiếu sáng. */
+export function roofMaterial(): MeshStandardMaterial {
   const tiles = sharedAsset(SHARED_PART_KEYS.tiles, createTileTexture);
   return new MeshStandardMaterial({ vertexColors: true, map: tiles, bumpMap: tiles, bumpScale: 2.2, roughness: 0.3, metalness: 0.3, side: DoubleSide, emissive: ROOF_EMISSIVE, emissiveIntensity: 0.3 });
 }

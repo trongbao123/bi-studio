@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { Matrix4, Vector3, type InstancedMesh } from "three";
 import { describe, expect, it } from "vitest";
-import { createIslandDressing, mossWeight, rockTone } from "@/lib/scene3d/xianxia/realms/island-dressing";
+import { createIslandDressing, mossWeight, rockTone, type KeepOutBox } from "@/lib/scene3d/xianxia/realms/island-dressing";
 import { SKY_ISLANDS, type IslandSpec } from "@/lib/scene3d/xianxia/realms/tien-canh-vista";
 
 const SEED = 6;
@@ -88,5 +89,50 @@ describe("AC-2 rêu và cây trên đảo", () => {
       expect(spec).toBeDefined();
       expect(point.y).toBeGreaterThanOrEqual(spec.at[1] + TREE_MIN_ABOVE_TOP);
     }
+  });
+});
+
+describe("lớp phủ đảo: vùng loại trừ (keepOut)", () => {
+  const FROZEN: Record<string, string> = {
+    "6:island-grass": "180:af93304b05a210cb",
+    "6:island-trees": "41:938d165331ef67d8",
+    "6:island-vines": "142:30c1b75c9aceb96c",
+    "6:island-spikes": "40:3f894f51a8b51dfc",
+    "9:island-grass": "180:9f780ccee10e8997",
+    "9:island-trees": "41:5b83d01440a3d34f",
+    "9:island-vines": "142:f16079022c28bb59",
+    "9:island-spikes": "40:409ba3aeb6ddaabe",
+  };
+  const fingerprint = (mesh: InstancedMesh): string => `${mesh.count}:${createHash("sha256").update(Buffer.from((mesh.instanceMatrix.array as Float32Array).buffer)).digest("hex").slice(0, 16)}`;
+  const BOX: KeepOutBox = { island: 0, min: [SKY_ISLANDS[0].at[0] - 12, SKY_ISLANDS[0].at[2] - 12], max: [SKY_ISLANDS[0].at[0] + 12, SKY_ISLANDS[0].at[2] + 12] };
+  const canopyRadii = (mesh: InstancedMesh): number[] => {
+    const matrix = new Matrix4();
+    return Array.from({ length: mesh.count }, (_, index) => mesh.getMatrixAt(index, matrix) && new Vector3().setFromMatrixScale(matrix).x);
+  };
+  const inside = (point: Vector3, box: KeepOutBox, margin: number): boolean => point.x >= box.min[0] - margin && point.x <= box.max[0] + margin && point.z >= box.min[1] - margin && point.z <= box.max[1] + margin;
+
+  it("không có vùng loại trừ: mọi lớp giữ nguyên từng byte như trước khi thêm tham số (seed 6 và 9)", () => {
+    for (const seed of [6, 9]) {
+      const group = createIslandDressing(SKY_ISLANDS, seed);
+      for (const name of ["island-grass", "island-trees", "island-vines", "island-spikes"]) expect(fingerprint(group.getObjectByName(name) as InstancedMesh), `${seed}:${name}`).toBe(FROZEN[`${seed}:${name}`]);
+    }
+  });
+
+  it("cây và cỏ của đảo bị loại trừ không nằm trong hộp (cây cộng cả bán kính tán), các đảo khác và dây leo/gai giữ nguyên", () => {
+    const plain = createIslandDressing(SKY_ISLANDS, SEED);
+    const cleared = createIslandDressing(SKY_ISLANDS, SEED, [BOX]);
+    for (const name of ["island-trees", "island-grass"]) {
+      const canopies = name === "island-trees" ? canopyRadii(cleared.getObjectByName(name) as InstancedMesh) : [];
+      const before = positions(plain.getObjectByName(name) as InstancedMesh);
+      const after = positions(cleared.getObjectByName(name) as InstancedMesh);
+      expect(after.length, name).toBeLessThanOrEqual(before.length);
+      expect(after.some((point, index) => before[index] === undefined || !point.equals(before[index])), name).toBe(true);
+      after.forEach((point, index) => {
+        if (SKY_ISLANDS.indexOf(owner(point)!) === 0) expect(inside(point, BOX, canopies[index] ?? 0), name).toBe(false);
+      });
+      const keptElsewhere = before.filter((point) => SKY_ISLANDS.indexOf(owner(point)!) !== 0);
+      expect(after.filter((point) => SKY_ISLANDS.indexOf(owner(point)!) !== 0).length).toBe(keptElsewhere.length);
+    }
+    for (const name of ["island-vines", "island-spikes"]) expect(fingerprint(cleared.getObjectByName(name) as InstancedMesh)).toBe(fingerprint(plain.getObjectByName(name) as InstancedMesh));
   });
 });

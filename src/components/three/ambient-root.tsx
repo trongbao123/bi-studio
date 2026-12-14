@@ -2,12 +2,12 @@
 
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { usePathname } from "next/navigation";
-import { realmForPath } from "@/lib/scene3d/xianxia/realm";
 import { posterUrl } from "@/lib/scene3d/xianxia/poster";
-import { backdropView } from "./backdrop-state";
+import { backdropView, effectiveRealmChoice } from "./backdrop-state";
 import { parseBackdropDebug } from "./debug-flags";
 import { createDeviceTierMemo } from "./device-tier";
 import { launchEngine, type LaunchHandle } from "./engine-launch";
+import { currentRealmOverride, subscribeRealmOverride } from "./realm-override";
 import { pickProfile, profileForTier, readDeviceSignals, type Tier } from "./tier";
 
 /** Nền dự phòng tối khi ảnh poster chưa tải xong; poster cõi nằm dưới canvas 3D. */
@@ -55,11 +55,14 @@ const serverTier = (): Tier => "poster";
 const observeNothing = () => () => {};
 const serverPathname = () => "/";
 const clientPathname = () => window.location.pathname;
+const serverRealmOverride = () => null;
 
 /** Poster khi chunk nền chưa sẵn sàng: theo route đang mở (pathname chỉ biết ở client; server dùng trang chủ). */
 function FallbackPoster() {
   const pathname = useSyncExternalStore(observeNothing, clientPathname, serverPathname);
-  return <Poster url={posterUrl(realmForPath(pathname).realm)} />;
+  const override = useSyncExternalStore(subscribeRealmOverride, currentRealmOverride, serverRealmOverride);
+
+  return <Poster url={posterUrl(effectiveRealmChoice(pathname, override).realm)} />;
 }
 
 function Backdrop() {
@@ -69,19 +72,22 @@ function Backdrop() {
   const [fellBack, setFellBack] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<LaunchHandle | null>(null);
+  const override = useSyncExternalStore(subscribeRealmOverride, currentRealmOverride, serverRealmOverride);
   const pathRef = useRef(pathname);
-  const view = backdropView({ pathname, reducedMotion: reduced, fellBack, tier });
+  const overrideRef = useRef(override);
+  const view = backdropView({ pathname, reducedMotion: reduced, fellBack, tier, override });
 
   useEffect(() => {
     const canvas = canvasRef.current;
     // Poster (reduced motion, máy yếu, ...) thì dừng ở đây: chunk three không bao giờ được tải.
     if (!view.canvas || !canvas) return;
+
     const launched = launchEngine({
       canvas,
       profile: profileForTier(tier),
       debug: parseBackdropDebug(window.location.search),
       importEngine: () => import("./engine"),
-      currentRealm: () => realmForPath(pathRef.current),
+      currentRealm: () => effectiveRealmChoice(pathRef.current, overrideRef.current),
       onPoster: () => setFellBack(true),
       onFailure: (error) => {
         console.error("[ui3d] không khởi động được nền 3D", error);
@@ -97,8 +103,9 @@ function Backdrop() {
 
   useEffect(() => {
     pathRef.current = pathname;
-    engineRef.current?.setRealm(realmForPath(pathname));
-  }, [pathname]);
+    overrideRef.current = override;
+    engineRef.current?.setRealm(effectiveRealmChoice(pathname, override));
+  }, [pathname, override]);
 
   return (
     <>

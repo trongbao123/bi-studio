@@ -391,10 +391,10 @@ function updateJellies(rig: JellyRig, tSec: number): void {
   rig.mesh.instanceMatrix.needsUpdate = true;
 }
 
-type DriftStyle = { name: string; color: readonly number[]; size: readonly number[]; ring: number; box: Box; motion: DriftMotion; count: number };
+export type DriftStyle = { name: string; color: readonly number[]; size: readonly number[]; ring: number; box: Box; motion: DriftMotion; count: number };
 
 /** Lớp hạt trôi một lệnh vẽ: quad hướng về camera, vị trí tính trong vertex shader từ `DriftTable` và `uTime`. */
-function createDriftLayer(seed: number, time: IUniform<number>, style: DriftStyle): { mesh: InstancedMesh; table: DriftTable } {
+export function createDriftLayer(seed: number, time: IUniform<number>, style: DriftStyle): { mesh: InstancedMesh; table: DriftTable } {
   const table = createDriftTable(seed + style.count, style.count, style.box, style.motion);
   const geometry = new PlaneGeometry(2, 2);
   geometry.setAttribute("aStart", new InstancedBufferAttribute(table.starts, 3));
