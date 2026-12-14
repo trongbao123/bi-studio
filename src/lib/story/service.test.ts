@@ -6,6 +6,8 @@ import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { ensureLifeStoryBible } from "./life-architect";
+import { attachLifeTeaser } from "./life-teaser-step";
+import { assembleLifeTeaser } from "./life-teaser";
 import { LIFE_DOCTOR_RUBRIC } from "./life-doctor";
 import { lifeBibleSourceKey, type LifeStoryBible } from "./life-bible";
 
@@ -15,9 +17,10 @@ vi.mock("@/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 vi.mock("./life-architect", () => ({ ensureLifeStoryBible: vi.fn(async () => null) }));
+vi.mock("./life-teaser-step", () => ({ attachLifeTeaser: vi.fn(async ({ content }: { content: string }) => ({ content, warning: null })) }));
 vi.mock("./life-audience-data", () => ({ loadLifeAudience: vi.fn(async () => "") }));
 
-type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[]; inserted?: Record<string, unknown>[] };
+type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[]; inserted?: Record<string, unknown>[]; limitedRows?: unknown[] };
 
 function rowsFor(state: DbState, table: unknown): unknown[] {
   if (table === chapters) return [state.chapter];
@@ -30,11 +33,14 @@ function fakeDb(state: DbState) {
   return {
     select: () => ({
       from: (table: unknown) => {
-        const rows = rowsFor(state, table);
+        let rows = rowsFor(state, table);
         const chain: PromiseLike<unknown[]> & Record<string, unknown> = {
           where: () => chain,
           orderBy: () => chain,
-          limit: () => chain,
+          limit: () => {
+            rows = state.limitedRows ?? rows;
+            return chain;
+          },
           then: (resolve: (v: unknown[]) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject),
         } as never;
         return chain;
@@ -689,5 +695,145 @@ describe("planChapters chuyện đời — lời hứa khoá (LIFE-OPENING-PROMI
     expect(saved).not.toContain("Chữ thumbnail");
     expect(warn.mock.calls.flat().join(" ")).toContain("MẸ ÉP TÁI HỢP");
     warn.mockRestore();
+  });
+});
+
+const TEASER =
+  "“Cút ra khỏi nhà tôi ngay!” Mẹ chồng tôi quát lên, ném chiếc va li của tôi xuống sân. Cả xóm đứng nhìn, còn chồng tôi thì cúi mặt, không nói nổi một lời bênh vợ. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng.";
+const BRIDGE = "Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này.";
+const storyBody = ["Bỗng có tiếng gõ cửa dồn dập vang lên giữa đêm khuya.", ...Array.from({ length: 12 }, (_, i) => `Đoạn đầu số ${i} kể thêm một chi tiết về căn nhà cũ.`), TEASER, "Đoạn cuối kể nốt chuyện nhà."].join("\n\n");
+const LIFE_OUTLINE = "Người kể: con dâu, xưng tôi\nLời hứa: Mẹ chồng ném va li con dâu ra sân giữa trưa nắng.";
+
+describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPENING-PROMISE AC-4, AC-5)", () => {
+  let state: DbState;
+  const generateText = vi.fn();
+  const generateJson = vi.fn();
+  const provider = { name: "fake", lastModel: "", generateText, generateJson };
+  const originalVercel = process.env.VERCEL;
+
+  beforeEach(() => {
+    state = { chapter: { ...multiPassLifeChapter(storyBody), title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà", outline: LIFE_OUTLINE }, series: lifeSeries(), updates: [], limitedRows: [] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    generateText.mockReset().mockResolvedValue("tóm tắt giả");
+    generateJson.mockReset().mockResolvedValue(doctorVerdict(95));
+    provider.lastModel = "";
+    vi.mocked(textProvider).mockReset().mockReturnValue(provider as never);
+    vi.mocked(attachLifeTeaser).mockReset().mockImplementation(async ({ content }) => ({ content, warning: null }));
+    delete process.env.VERCEL;
+  });
+
+  afterEach(() => {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  });
+
+  it("[AC-4] finish gọi attachLifeTeaser SAU Critic với lời hứa + ngôi kể của dàn ý, lưu content có teaser, cổng null", async () => {
+    const order: string[] = [];
+    generateJson.mockImplementation(async () => {
+      order.push("doctor");
+      return doctorVerdict(95);
+    });
+    vi.mocked(attachLifeTeaser).mockImplementation(async ({ content }) => {
+      order.push("teaser");
+      return { content: assembleLifeTeaser(TEASER, BRIDGE, content), warning: null };
+    });
+    const { writeChapterStep } = await import("./service");
+
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+
+    expect(order).toEqual(["doctor", "teaser"]);
+    expect(vi.mocked(attachLifeTeaser).mock.calls[0][0]).toMatchObject({ narratorFirstPerson: true, promise: { title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà", scene: expect.stringContaining("ném va li") } });
+    expect(state.chapter.content.startsWith(TEASER)).toBe(true);
+    expect(result.openingGate).toBeNull();
+    expect(state.chapter.status).toBe("draft");
+  });
+
+  it("[AC-4] teaser trượt → openingGate blocked với lý do 'Teaser: …', nội dung là thân không teaser", async () => {
+    vi.mocked(attachLifeTeaser).mockImplementation(async ({ content }) => ({ content, warning: "Teaser: Câu nối thiếu mốc thời gian" }));
+    const { writeChapterStep, hasUnresolvedOpeningGate } = await import("./service");
+
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+
+    expect(result.blocked).toBe(true);
+    expect(result.openingGate).toEqual({ status: "blocked", reason: "Teaser: Câu nối thiếu mốc thời gian" });
+    expect(result.warning).toBe("Teaser: Câu nối thiếu mốc thời gian");
+    expect(hasUnresolvedOpeningGate([result])).toBe(true);
+    expect(state.chapter.content).toBe(storyBody);
+  });
+
+  it("hết quota giữa bước teaser → chương 'draft' + pending (sweep chấm bù), không ném", async () => {
+    vi.mocked(attachLifeTeaser).mockRejectedValue(new QuotaExhaustedError("quota"));
+    const { writeChapterStep } = await import("./service");
+
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+
+    expect(result.openingGate).toEqual({ status: "pending", reason: null });
+    expect(state.chapter.status).toBe("draft");
+    expect(state.chapter.content).toBe(storyBody);
+  });
+
+  it("trên Vercel không chạy bước teaser (pending)", async () => {
+    process.env.VERCEL = "1";
+    const { writeChapterStep } = await import("./service");
+
+    const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
+
+    expect(attachLifeTeaser).not.toHaveBeenCalled();
+    expect(result.openingGate).toEqual({ status: "pending", reason: null });
+  });
+
+  it("kênh tu tiên không chạy bước teaser", async () => {
+    state.series = { ...lifeSeries(), genre: "Tiên hiệp" };
+    const { writeChapterStep } = await import("./service");
+
+    await writeChapterStep(10, "finish", fakeRecorder().recorder);
+
+    expect(attachLifeTeaser).not.toHaveBeenCalled();
+  });
+
+  it("[AC-5] regradeOpeningGate: biên tập mở đầu và Script Doctor chỉ đọc THÂN, content ra vẫn mở bằng teaser cũ", async () => {
+    const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, storyBody);
+    state.chapter = { ...state.chapter, content: withTeaser, openingGate: { status: "pending", reason: null } };
+    generateJson.mockImplementation(async (request: { job: string }) => (request.job === "opening-grader" ? { pass: true, failed: [], note: "" } : doctorVerdict(95)));
+    const { regradeOpeningGate } = await import("./service");
+
+    const result = await regradeOpeningGate(10, fakeRecorder().recorder);
+
+    expect(result).toEqual({ ran: true, blocked: false });
+    const sentToAi = generateJson.mock.calls.map((call) => (call[0] as { prompt: string }).prompt).filter((prompt) => prompt.includes("Đoạn đầu số 3"));
+    expect(sentToAi.length).toBeGreaterThan(0);
+    expect(sentToAi.some((prompt) => prompt.includes(`${BRIDGE}\n\nBỗng có tiếng gõ cửa`))).toBe(false);
+    expect(state.chapter.content.startsWith(TEASER)).toBe(true);
+    expect(vi.mocked(attachLifeTeaser).mock.calls[0][0].content).toBe(withTeaser);
+  });
+
+  it("[AC-5] repolishLifeOpening không viết đè teaser: opening-grader chỉ thấy thân, teaser + câu nối còn nguyên khi lưu", async () => {
+    const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, storyBody);
+    state.chapter = { ...state.chapter, content: withTeaser };
+    generateJson.mockResolvedValue({ pass: false, failed: [0], note: "" });
+    generateText.mockResolvedValue("Bỗng điện thoại reo giữa bữa cơm, mẹ chồng tôi quát lên.");
+    const { repolishLifeOpening } = await import("./service");
+
+    const result = await repolishLifeOpening(10);
+
+    expect(result.changed).toBe(true);
+    const graderPrompt = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
+    expect(graderPrompt).toContain("Bỗng có tiếng gõ cửa");
+    expect(graderPrompt).not.toContain(BRIDGE);
+    expect(state.chapter.content.startsWith(`${TEASER}\n\n${BRIDGE}\n\n`)).toBe(true);
+    expect(state.chapter.content).toContain("Bỗng điện thoại reo giữa bữa cơm");
+  });
+});
+
+describe("loadLifeAvoid — AC-9 câu mở đầu lấy từ thân, bỏ teaser", () => {
+  it("truyện cũ có teaser (nạp cắt 30.000 ký tự đầu, teaser không còn trong thân đã nạp) → opening là câu đầu của thân", async () => {
+    const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, "Đêm đầu tiên về nhà chồng, tôi thức trắng. Trời mưa rả rích trên mái tôn.\n\nSáng ra mẹ chồng gọi tôi dậy từ rất sớm.");
+    const state: DbState = { chapter: multiPassLifeChapter(withTeaser), series: lifeSeries(), updates: [], limitedRows: [{ title: "Cũ", content: withTeaser, tail: "Kết." }] };
+    vi.mocked(db).mockImplementation(() => fakeDb(state) as never);
+    const { loadLifeAvoid } = await import("./service");
+
+    const avoid = await loadLifeAvoid(1, 99);
+
+    expect(avoid.stories[0].opening).toBe("Đêm đầu tiên về nhà chồng, tôi thức trắng. Trời mưa rả rích trên mái tôn.");
   });
 });
