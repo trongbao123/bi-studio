@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Node 24 `fetch`, drizzle (`app_settings`), vitest (mock `fetch` bằng `vi.stubGlobal`), `tsx` cho CLI.
 
-**Spec:** `docs/superpowers/specs/2026-11-21-kenh-lich-su-design.md` (mục 9 + "Làm phần Facebook ĐẦU TIÊN")
+**Spec:** (tài liệu private) (mục 9 + "Làm phần Facebook ĐẦU TIÊN")
 
 Thứ tự 4 kế hoạch: **1. Facebook (này)** → 2. Kênh + tư liệu + kịch bản + soát sự thật → 3. Hình (Commons, bản đồ, motion graphics, QC) → 4. Reels (chọn đoạn, dựng dọc, hàng đợi 3/ngày) + đăng bản dài lên Page sau YouTube.
 

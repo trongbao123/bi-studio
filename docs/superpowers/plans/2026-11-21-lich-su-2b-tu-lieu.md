@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, MediaWiki Action API (`query/extracts`, `parse/links`, `parse/text`, `list=search`), Tavily Search API, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-11-21-kenh-lich-su-design.md` mục 2.
+**Spec:** (tài liệu private) mục 2.
 
 ## Global Constraints
 

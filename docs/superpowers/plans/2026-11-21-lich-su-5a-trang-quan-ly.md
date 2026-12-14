@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router (server components + server actions), Tailwind 4, lucide-react, drizzle, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-11-21-kenh-lich-su-design.md` mục 11.
+**Spec:** (tài liệu private) mục 11.
 
 ## Global Constraints
 

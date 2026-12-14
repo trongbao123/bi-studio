@@ -137,7 +137,7 @@ Resume: `git pull` trên `main`. Mọi nhánh dưới đây đã merge (trừ kh
 
 # HANDOFF — 2026-11-12 đêm (Windows) — "bấm vào là cuốn"
 
-Resume: `git pull` trên `main`. Spec: `docs/superpowers/specs/2026-11-12-hook-he-thong-design.md`, plan: `docs/superpowers/plans/2026-11-12-hook-he-thong.md`.
+Resume: `git pull` trên `main`. Spec: (tài liệu private), plan: (tài liệu private).
 
 ## Số liệu gốc (vidIQ, kênh đã kết nối)
 CTR thumbnail 0,89–1,41% (~12k hiển thị); chương 1 còn 59% người xem ở giây 20 (rơi 40% ở giây 10–20 do đọc tên truyện/chương + tả cảnh); bàn tay vàng tới 7:23 mới xuất hiện.
