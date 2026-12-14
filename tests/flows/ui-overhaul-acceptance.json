@@ -1,0 +1,12 @@
+{"name":"ui-overhaul-acceptance","base":"http://localhost:3120","auth":"basic :shot-temp-pw","viewport":[1920,1080],
+"script":".devkit/qa/UI-OVERHAUL/qa.cjs",
+"steps":[
+{"ac":"AC-1","routes":["/videos","/series","/studio","/studio/analytics","/videos/10014","/usage","/settings"],"expect":"canvas=0"},
+{"ac":"AC-1","routes":["/"],"expect":"canvas>=1"},
+{"ac":"AC-2","routes":["/studio"],"expect":"text 'Giờ xem x/4.000','Sub y/1.000', AI chip; no button[aria-haspopup=listbox] channel select"},
+{"ac":"AC-3","routes":["/"],"expect":"'Sức khoẻ kênh' per channel"},
+{"ac":"AC-4","routes":["/"],"expect":"a[role=alert][href='/usage'] 'AI vẽ ảnh hết lượt'"},
+{"ac":"AC-5","routes":["/studio/analytics"],"expect":"columns 'Còn ở phút 2','Còn ở phút 5'"},
+{"ac":"AC-6","routes":["/studio/analytics"],"expect":"'Yếu nhất' video posted >=7 days"},
+{"ac":"AC-7","routes":["/studio"],"expect":"'Hay dùng','Cài đặt & hệ thống'; 'Đăng xuất' x1"},
+{"ac":"extra","routes":["/videos?loc=review&v=10014"],"expect":"scroll 8x; visible [data-hotkey=approve] == 1"}]}
