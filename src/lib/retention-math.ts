@@ -8,11 +8,14 @@ function byRatio(first: RetentionPoint, second: RetentionPoint): number {
   return first.ratio - second.ratio;
 }
 
-/** `watch` tại `targetRatio` nội suy giữa điểm liền trước `upperIndex` và điểm đó; `null` khi mốc nằm trước điểm đầu. */
+/** `watch` tại `targetRatio` nội suy giữa điểm liền trước `upperIndex` và điểm đó; `null` khi mốc nằm trước điểm đầu hoặc điểm trái có ratio 0. */
 function interpolatedBelow(sorted: readonly RetentionPoint[], upperIndex: number, targetRatio: number): number | null {
   if (upperIndex === 0) return null;
 
-  return interpolateWatch(sorted[upperIndex - 1], sorted[upperIndex], targetRatio);
+  const lower = sorted[upperIndex - 1];
+  if (lower.ratio <= 0) return null;
+
+  return interpolateWatch(lower, sorted[upperIndex], targetRatio);
 }
 
 /** Nội suy `watch` tại `targetRatio` nằm giữa `lower` và `upper`. */

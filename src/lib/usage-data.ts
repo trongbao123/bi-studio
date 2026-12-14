@@ -1,7 +1,8 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { aiUsage, chapters, series, videos } from "@/db/schema";
+import { aiUsage, appSettings, chapters, series, videos } from "@/db/schema";
 import { loadCliStatus } from "@/lib/ai/cli-status";
+import { IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId } from "@/lib/ai/routing";
 import { bySource, type SourceId } from "@/lib/ai/sources";
 import { quotaDay } from "@/lib/ai/usage";
 import { kaggleNow } from "@/lib/flow/progress";
@@ -81,9 +82,24 @@ async function cliOk(): Promise<LiveStatus["cliOk"]> {
   return ok;
 }
 
+/** Nguồn vẽ ảnh đã lưu ở Cài đặt AI (`image_routing`); chưa lưu hoặc lỗi đọc thì dùng mặc định. */
+async function savedImageProviders(): Promise<ImageProviderId[]> {
+  try {
+    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, IMAGE_ROUTING_KEY));
+    const routes = normalizeImageRouting(row?.value ?? null);
+
+    return routes.map((route) => route.provider);
+  } catch (error) {
+    console.error("live: không đọc được image_routing, dùng mặc định", error);
+    const fallbackRoutes = normalizeImageRouting(null);
+
+    return fallbackRoutes.map((route) => route.provider);
+  }
+}
+
 /** Trạng thái realtime gọn: video đang render + tiến độ, số video chờ, lượt dùng AI hôm nay. Hai truy vấn nhẹ (+ gói CLI có nhớ). */
 export async function liveStatus(): Promise<LiveStatus> {
-  const [running, today, cli] = await Promise.all([
+  const [running, today, cli, imageRoutes] = await Promise.all([
     db()
       .select({ id: videos.id, status: videos.status, number: chapters.number, progress: videos.progress, updatedAt: videos.updatedAt })
       .from(videos)
@@ -92,15 +108,14 @@ export async function liveStatus(): Promise<LiveStatus> {
       .orderBy(desc(videos.status), videos.id),
     db().select().from(aiUsage).where(and(eq(aiUsage.day, quotaDay()))),
     cliOk(),
+    savedImageProviders(),
   ]);
   const r = running.find((v) => v.status === "rendering");
-  return {
-    rendering: r ? { id: r.id, number: r.number, updatedAt: r.updatedAt.toISOString(), ...liveSummary(r.progress) } : null,
-    kaggle: kaggleNow(r?.progress),
-    queued: running.filter((v) => v.status === "queued").length,
-    today: bySource(today),
-    cliOk: cli,
-  };
+  const rendering = r ? { id: r.id, number: r.number, updatedAt: r.updatedAt.toISOString(), ...liveSummary(r.progress) } : null;
+  const queued = running.filter((v) => v.status === "queued").length; // clean-scan-allow: literal trạng thái video có từ trước, schema là union ngoài phạm vi
+  const status: LiveStatus = { rendering, kaggle: kaggleNow(r?.progress), queued, today: bySource(today), cliOk: cli, imageRoutes };
+
+  return status;
 }
 
 /** Dữ liệu gọn cho thanh trên cùng (lần render server đầu tiên). */

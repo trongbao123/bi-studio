@@ -18,11 +18,9 @@ export type ChannelHealth = {
 
 /** Bộ cộng dồn của một kênh trong một vòng qua snapshot. */
 type HealthAccumulator = {
-  /** Số video tươi đã đếm. */
-  videoCount: number;
   /** Tổng lượt xem. */
   views: number;
-  /** Số video có lượt xem. */
+  /** Số video có lượt xem (chính là N của nhãn "N video gần nhất"). */
   viewsCount: number;
   /** Tổng lượt hiển thị của các video có CTR. */
   impressions: number;
@@ -36,7 +34,7 @@ type HealthAccumulator = {
 
 /** Bộ cộng dồn rỗng cho một kênh. */
 function emptyAccumulator(): HealthAccumulator {
-  return { videoCount: 0, views: 0, viewsCount: 0, impressions: 0, weightedCtr: 0, min2Sum: 0, min2Count: 0 };
+  return { views: 0, viewsCount: 0, impressions: 0, weightedCtr: 0, min2Sum: 0, min2Count: 0 };
 }
 
 /** Chốt bộ cộng dồn thành số đo; thiếu dữ liệu thì `null`. */
@@ -45,7 +43,7 @@ function toHealth(channel: string, acc: HealthAccumulator): ChannelHealth {
   const ctr = acc.impressions > 0 ? acc.weightedCtr / acc.impressions : null;
   const min2 = acc.min2Count > 0 ? acc.min2Sum / acc.min2Count : null;
 
-  return { channel, views, videoCount: acc.videoCount, ctr, min2 };
+  return { channel, views, videoCount: acc.viewsCount, ctr, min2 };
 }
 
 /** Gộp snapshot insights thành sức khoẻ từng kênh theo đúng thứ tự `channels`; chỉ tính entry đồng bộ trong 3 ngày. */
@@ -60,7 +58,6 @@ export function channelHealth(snapshot: VideoInsightsSnapshot, channels: string[
       continue;
     }
 
-    acc.videoCount += 1;
     if (insight.views !== null) {
       acc.views += insight.views;
       acc.viewsCount += 1;

@@ -28,7 +28,7 @@ export interface Engine {
 const SCROLL_IDLE_MS = 180;
 const NO_OP_ENGINE: Engine = { setRealm() {}, dispose() {} };
 
-/** Một renderer duy nhất cho cả phiên; chuyển route chỉ đổi cõi trong world. */
+/** Một renderer cho mỗi lần canvas gắn vào trang: chuyển route chỉ đổi cõi; rời trang có nền thì dispose và trả renderer, quay lại thì dựng engine mới. */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
   const policy = createEnginePolicy({ initial: options.profile, debug: options.debug });
   const plan = startupPlan(policy);

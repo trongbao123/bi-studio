@@ -5,7 +5,7 @@ import { BrandIcon } from "@/components/brand-icons";
 import { Lamp } from "@/components/usage-lamp";
 import { LAMP_TEXT, type Lamp as LampState } from "@/lib/ai/sources";
 import type { I2vStage } from "@/lib/flow/progress";
-import { aiStatusSummary, buildLamps, EXHAUSTED_LAMP, type BrandLamp } from "@/lib/live/lamps";
+import { aiStatusSummary, buildLamps, EXHAUSTED_LAMP, type AiStatusSummary, type BrandLamp } from "@/lib/live/lamps";
 import { moneyChipText, type MoneyChip } from "@/lib/live/money-text";
 import { useLive } from "@/lib/live/store";
 import type { LiveStatus } from "@/lib/live/types";
@@ -32,11 +32,11 @@ export function TopStatusLive({ initial, channel, channelUrl, showChannel = true
   const s = live.status ?? initial;
   const lamps = buildLamps(s);
   const aiSummary = aiStatusSummary(lamps);
-  const aiChipTone = aiSummary.ok ? "chip-ok" : "chip-bad";
-  const aiChipClassName = `chip ${aiChipTone} hidden shrink-0 lg:inline-flex`;
+  const aiChipTone = aiChipToneOf(aiSummary);
+  const aiChipClassName = `chip ${aiChipTone} !hidden shrink-0 lg:!inline-flex`;
   const aiChipLabel = `${aiSummary.text} — xem hạn mức AI`;
   const aiChipTitle = lamps.map(lampTitle).join("\n");
-  const aiLamp: LampState = aiSummary.ok ? "active" : EXHAUSTED_LAMP;
+  const aiLamp = aiLampOf(aiSummary);
   const r = s.rendering;
 
   const pct = r?.pct != null ? Math.round(r.pct * 100) : null;
@@ -61,8 +61,9 @@ export function TopStatusLive({ initial, channel, channelUrl, showChannel = true
           </Link>
         )}
         {!r && s.queued > 0 && (
-          <Link href="/videos?loc=running" className="chip chip-warn">
-            {s.queued} video đang chờ dựng
+          <Link href="/videos?loc=running" className="chip chip-warn min-w-0 max-w-full">
+            <span className="sm:hidden">Chờ dựng {s.queued}</span>
+            <span className="hidden sm:inline">{s.queued} video đang chờ dựng</span>
           </Link>
         )}
         {!r && !s.queued && (
@@ -111,6 +112,23 @@ export function TopStatusLive({ initial, channel, channelUrl, showChannel = true
   );
 }
 
+/** Đèn xám của chip AI khi mọi nguồn chưa kết nối. */
+const OFFLINE_LAMP: LampState = "off"; // clean-scan-allow: Lamp là union của sources.ts (ngoài phạm vi), không có enum
+
+/** Đèn của chip AI: chưa kết nối → xám, ổn → xanh, có nguồn hết lượt → đỏ. */
+function aiLampOf(summary: AiStatusSummary): LampState {
+  if (!summary.connected) return OFFLINE_LAMP;
+
+  return summary.ok ? "active" : EXHAUSTED_LAMP;
+}
+
+/** Màu chip AI theo tóm tắt. */
+function aiChipToneOf(summary: AiStatusSummary): string {
+  if (!summary.connected) return "chip-idle";
+
+  return summary.ok ? "chip-ok" : "chip-bad";
+}
+
 /** Chi tiết một nguồn AI cho tooltip của chip AI. */
 function lampTitle(lamp: BrandLamp): string {
   const limit = lamp.limit ? `/${lamp.limit}` : "";
@@ -154,7 +172,7 @@ function MoneyPill({ chip, showName }: { chip: MoneyChip; showName: boolean }) {
 
   return (
     <span title={`${chip.name} · giờ xem 12 tháng · cập nhật ${updatedAt}`} className="relative flex items-center gap-2 pb-1 tabular-nums">
-      {showName && <span className="max-w-28 truncate text-muted">{chip.name}</span>}
+      {showName && <span className="max-w-40 truncate text-muted xl:max-w-56">{chip.name}</span>}
       <span className="text-foreground">{text.hours}</span>
       <span className="text-foreground">{text.subs}</span>
       <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-white/10">

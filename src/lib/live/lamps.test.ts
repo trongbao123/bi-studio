@@ -85,7 +85,7 @@ describe("isImageQuotaExhausted", () => {
     const lamps = lampsOf([usageRow(CODEX_PLAN_MODEL, true)], ["codex"]);
 
     expect(isImageQuotaExhausted(lamps)).toBe(true);
-    expect(aiStatusSummary(lamps)).toMatchObject({ ok: false, text: "Ảnh hết lượt" });
+    expect(aiStatusSummary(lamps).text).toContain("Ảnh hết lượt");
   });
 
   it("AC-4: GPT API hết nhưng Grok xếp trong cấu hình còn thì không cảnh báo", () => {

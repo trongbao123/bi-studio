@@ -1,3 +1,4 @@
+import type { ImageProviderId } from "@/lib/ai/routing";
 import type { SourceDay, SourceId } from "@/lib/ai/sources";
 import type { FlowData } from "@/lib/flow/model";
 import type { KaggleNow } from "@/lib/flow/progress";
@@ -20,6 +21,8 @@ export type LiveStatus = {
   today: Partial<Record<SourceId, SourceDay>>;
   /** Gói CLI đã gọi thử thành công (job ai-check ghi). */
   cliOk: { claude: boolean; chatgpt: boolean };
+  /** Nguồn vẽ ảnh đang cấu hình (`image_routing`) — đèn "Ảnh" chỉ đỏ khi mọi nguồn này hết lượt. */
+  imageRoutes: ImageProviderId[];
 };
 
 /** Sự kiện SSE: `status`, `flow` (kèm ?video=), `stats` (mỗi ~60 giây). */

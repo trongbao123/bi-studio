@@ -71,7 +71,7 @@ export function ChannelHealthView({ health, names }: ChannelHealthViewProps) {
         {health.map((item) => (
           <li key={item.channel} className="space-y-2 rounded-xl bg-white/[.03] p-3">
             <p className="text-base font-semibold">{names[item.channel] ?? item.channel}</p>
-            <dl className="grid grid-cols-3 gap-3">
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <dt className="text-sm text-muted">Lượt xem</dt>
                 <dd className="tabular text-xl font-bold">{formatCount(item.views)}</dd>
