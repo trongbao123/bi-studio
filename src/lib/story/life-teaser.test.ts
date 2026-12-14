@@ -16,7 +16,7 @@ const filler = (count: number, tag: string) => Array.from({ length: count }, (_,
 const bodyWith = (teaser: string) => [OPEN_EVENT, ...filler(30, "đầu"), teaser, ...filler(30, "cuối")].join("\n\n");
 
 /** Teaser đúng `length` ký tự: giữ câu đầu thật rồi đệm chữ cái cho đủ. */
-const teaserOfLength = (length: number) => `${TEASER.slice(0, -1)}${"á".repeat(length - TEASER.length + 1)}`.slice(0, length - 1).concat(".");
+const teaserOfLength = (length: number) => `${TEASER} ${TEASER} ${TEASER}`.slice(0, length - 1).concat(".");
 
 /** Mở đầu kiểu video #8: ~1300 ký tự tả kho rơm, xe đạp, bữa cơm — không có biến cố nào. */
 const OPENING_8 = Array.from(
