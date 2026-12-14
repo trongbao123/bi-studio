@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({ rows: new Map<string, unknown>(), writes: [] as { key: string; value: unknown }[] }));
 
-vi.mock("@/db", () => ({
-  db: () => ({
-    select: () => ({ from: () => ({ where: async () => [...store.rows].map(([key, value]) => ({ key, value })) }) }),
+vi.mock("@/db", () => {
+  const rowsOf = () => [...store.rows].map(([key, value]) => ({ key, value }));
+  const handle = {
+    select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rowsOf()), { for: async () => rowsOf() }) }) }),
     insert: () => ({
       values: (row: { key: string; value: unknown }) => ({
         onConflictDoUpdate: async ({ set }: { set: { value: unknown } }) => {
@@ -13,8 +14,18 @@ vi.mock("@/db", () => ({
         },
       }),
     }),
-  }),
-}));
+    update: () => ({
+      set: ({ value }: { value: unknown }) => ({
+        where: async () => {
+          store.writes.push({ key: "crew_overrides", value });
+          store.rows.set("crew_overrides", value);
+        },
+      }),
+    }),
+    transaction: async <T>(work: (tx: typeof handle) => Promise<T>) => work(handle),
+  };
+  return { db: () => handle };
+});
 
 import { applyMigrationPlan, loadLegacySnapshot, LEGACY_CREW_BACKUP_KEY, LEGACY_ROUTING_BACKUP_KEY } from "./job-migration-store";
 import { planJobMigration } from "./job-migration";
@@ -46,6 +57,14 @@ describe("applyMigrationPlan (--apply)", () => {
     expect(store.rows.get("ai_job_routes")).toEqual({ writer: [{ provider: "gemini-cli", model: "gemini-4-neon-high" }] });
     expect(store.rows.get("crew_overrides")).toEqual({ "video-artist": { enabled: true } });
     expect(store.rows.get("ai_routing")).toEqual({ story: [{ provider: "claude-cli", model: "opus" }] });
+  });
+
+  it("chỉ gỡ khoá models: bật/tắt vai ghi trên web giữa lúc đọc snapshot và lúc ghi không bị mất", async () => {
+    const snapshot = await loadLegacySnapshot();
+    const plan = planJobMigration(snapshot);
+    store.rows.set("crew_overrides", { writer: { models: WRITER_EXTRA, enabled: false }, qc: { enabled: false }, "video-artist": { enabled: true } });
+    await applyMigrationPlan(plan, snapshot);
+    expect(store.rows.get("crew_overrides")).toEqual({ writer: { enabled: false }, qc: { enabled: false }, "video-artist": { enabled: true } });
   });
 
   it("chạy 2 lần: bản sao lưu đầu không bị ghi đè bằng dữ liệu đã migrate", async () => {
