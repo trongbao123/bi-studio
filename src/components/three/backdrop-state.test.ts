@@ -4,10 +4,6 @@ import type { Tier } from "./tier";
 
 const NORMAL = { pathname: "/", reducedMotion: false, fellBack: false, tier: "cinematic" as Tier, override: null };
 const TIEN_CANH_POSTER = "/realms/tien-canh.webp";
-const DAY_BIEN_POSTER = "/realms/day-bien.webp";
-const THU_CAC_POSTER = "/realms/thu-cac.webp";
-const BIEN_MAY_POSTER = "/realms/bien-may.webp";
-const TRAN_PHAP_POSTER = "/realms/tran-phap.webp";
 const DUNG_NHAM_POSTER = "/realms/dung-nham.webp";
 
 describe("backdropView", () => {
@@ -15,20 +11,15 @@ describe("backdropView", () => {
     expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TIEN_CANH_POSTER });
   });
 
-  it.each(["/series", "/series/1", "/chapters/10108", "/lich-su"])("%s + reducedMotion: không canvas, poster thu-cac", (pathname) => {
-    expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: THU_CAC_POSTER });
-  });
+  it.each(["/videos", "/videos/42", "/series", "/series/1", "/chapters/10108", "/lich-su", "/studio", "/studio/analytics", "/settings", "/usage", "/trends", "/route-la-hoac"])(
+    "AC-1: %s không có nền: không canvas, không poster",
+    (pathname) => {
+      expect(backdropView({ ...NORMAL, pathname })).toEqual({ canvas: false, posterUrl: null });
+    },
+  );
 
-  it.each(["/videos", "/videos/42"])("%s + reducedMotion: không canvas, poster day-bien", (pathname) => {
-    expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: DAY_BIEN_POSTER });
-  });
-
-  it("/studio/analytics + reducedMotion: không canvas, poster bien-may", () => {
-    expect(backdropView({ ...NORMAL, pathname: "/studio/analytics", reducedMotion: true })).toEqual({ canvas: false, posterUrl: BIEN_MAY_POSTER });
-  });
-
-  it.each(["/studio", "/settings", "/usage", "/trends", "/route-la-hoac"])("%s + reducedMotion: không canvas, poster tran-phap", (pathname) => {
-    expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TRAN_PHAP_POSTER });
+  it("AC-1: trang làm việc + reducedMotion vẫn không poster", () => {
+    expect(backdropView({ ...NORMAL, pathname: "/videos", reducedMotion: true })).toEqual({ canvas: false, posterUrl: null });
   });
 
   it("override dung-nham + reducedMotion: không canvas, poster dung-nham dù route là /", () => {
@@ -53,8 +44,16 @@ describe("backdropView", () => {
 });
 
 describe("effectiveRealmChoice", () => {
-  it("không override thì theo route: /videos/42 là day-bien đứng yên", () => {
-    expect(effectiveRealmChoice("/videos/42", null)).toEqual({ realm: "day-bien", still: true });
+  it("không override thì theo route: / là tien-canh", () => {
+    expect(effectiveRealmChoice("/", null)).toEqual({ realm: "tien-canh", still: false });
+  });
+
+  it("AC-1: không override, trang làm việc không có cõi", () => {
+    expect(effectiveRealmChoice("/videos/42", null)).toBeNull();
+  });
+
+  it("AC-1: override thắng trang làm việc", () => {
+    expect(backdropView({ ...NORMAL, pathname: "/videos", override: "dung-nham" })).toEqual({ canvas: true, posterUrl: DUNG_NHAM_POSTER });
   });
 
   it("có override thì cõi override và không đứng yên", () => {

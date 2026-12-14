@@ -10,38 +10,29 @@ import {
 } from "@/lib/scene3d/xianxia/realm";
 
 describe("realmForPath", () => {
-  it.each([
-    ["/", "tien-canh", false],
-    ["/videos", "day-bien", false],
-    ["/videos/42", "day-bien", true],
-    ["/series", "thu-cac", false],
-    ["/series/1", "thu-cac", false],
-    ["/chapters/10108", "thu-cac", false],
-    ["/lich-su", "thu-cac", false],
-    ["/studio/analytics", "bien-may", false],
-    ["/studio", "tran-phap", false],
-    ["/studio/crew", "tran-phap", false],
-    ["/settings", "tran-phap", false],
-    ["/usage", "tran-phap", false],
-    ["/trends", "tran-phap", false],
-    ["/login", "tien-canh", false],
-    ["/about", "tien-canh", false],
-    ["/privacy", "tien-canh", false],
-    ["/videos/", "day-bien", false],
-    ["/route-la-hoac", "tran-phap", false],
-    ["/videos-old", "tran-phap", false],
-    ["/series-archive", "tran-phap", false],
-  ])("%s -> %s (still=%s)", (pathname, realm, still) => {
-    expect(realmForPath(pathname)).toEqual({ realm, still });
+  it.each(["/", "/login", "/about", "/privacy"])("AC-1: %s có nền 3D tien-canh", (pathname) => {
+    expect(realmForPath(pathname)).toEqual({ realm: "tien-canh", still: false });
   });
-});
 
-describe("realmForPath: route lạ", () => {
-  it("mỗi lần trả một bản sao, sửa kết quả không làm hỏng lần sau", () => {
-    const first = realmForPath("/route-la-hoac");
-    first.realm = "bien-may";
-    first.still = true;
-    expect(realmForPath("/route-la-hoac")).toEqual({ realm: "tran-phap", still: false });
+  it.each([
+    "/videos",
+    "/videos/42",
+    "/videos/",
+    "/series",
+    "/series/1",
+    "/chapters/10108",
+    "/lich-su",
+    "/studio",
+    "/studio/crew",
+    "/studio/analytics",
+    "/usage",
+    "/settings",
+    "/trends",
+    "/route-la-hoac",
+    "/videos-old",
+    "/series-archive",
+  ])("AC-1: %s là trang làm việc, không có nền 3D", (pathname) => {
+    expect(realmForPath(pathname)).toBeNull();
   });
 });
 

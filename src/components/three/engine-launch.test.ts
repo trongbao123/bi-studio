@@ -20,7 +20,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function rig() {
+function rig(currentRealm: () => RealmChoice | null = () => HOME) {
   const engine: Engine = { setRealm: vi.fn(), dispose: vi.fn() };
   const created = deferred<Engine>();
   const createEngine = vi.fn<(options: EngineOptions) => Promise<Engine>>(() => created.promise);
@@ -32,7 +32,7 @@ function rig() {
     profile: POSTER,
     debug: parseBackdropDebug(""),
     importEngine: () => importing.promise,
-    currentRealm: () => HOME,
+    currentRealm,
     onPoster,
     onFailure,
   });
@@ -112,5 +112,15 @@ describe("launchEngine", () => {
     r.handle.setRealm(VIDEOS);
     expect(r.engine.dispose).toHaveBeenCalledOnce();
     expect(r.engine.setRealm).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-1: route không còn cõi lúc engine sẵn sàng thì không gọi setRealm và không ném", async () => {
+    const r = rig(() => null);
+    r.importing.resolve({ createEngine: r.createEngine });
+    await r.flush();
+    r.created.resolve(r.engine);
+    await r.flush();
+    expect(r.engine.setRealm).not.toHaveBeenCalled();
+    expect(r.onFailure).not.toHaveBeenCalled();
   });
 });
