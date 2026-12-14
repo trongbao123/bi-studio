@@ -24,5 +24,5 @@ export async function applySystem(seriesId: number) {
     await db().update(chapters).set({ content: "", summary: "", status: "outline", updatedAt: new Date() }).where(eq(chapters.id, c.id));
     console.log(`  ↺ Chương ${c.number} — ${c.title}: trả về dàn ý, sẽ viết lại theo luật mới`);
   }
-  console.log(`✔ Xong: ${reset.length} chương trả về dàn ý; giọng văn: ${systemStyle()}`);
+  console.log(`✔ Xong: ${reset.length} chương trả về dàn ý`);
 }
