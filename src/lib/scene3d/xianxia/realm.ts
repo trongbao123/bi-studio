@@ -36,7 +36,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
 const FALLBACK_REALM: RealmId = "tran-phap";
 
 /** Cõi đã đăng ký trong sổ cõi: chụp và xuất phim được dù chưa bật trên web. */
-export const FILM_READY_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap"]);
+export const FILM_READY_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham"]);
 
 /** Cõi đã bật trên web (có poster); luôn là tập con của `FILM_READY_REALMS`. */
 export const IMPLEMENTED_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap"]);

@@ -42,11 +42,10 @@ describe("bố cục trạm dung-nham", () => {
   it("lưới 9×9 tia NDC cắt mặt dung nham (y = 0) trong phạm vi mesh ở ≥ 70% số tia", () => {
     const realm = createDungNhamRealm({ seed: SEED });
     const lava = realm.scene.getObjectByName("lava") as Mesh;
-    lava.updateWorldMatrix(true, false);
     const camera = stationCamera();
     const extent = new Vector3();
-    new Vector3().setFromMatrixScale(lava.matrixWorld);
-    const half = (lava.geometry.boundingBox ?? (lava.geometry.computeBoundingBox(), lava.geometry.boundingBox))!.getSize(extent).x / 2;
+    lava.geometry.computeBoundingBox();
+    const half = lava.geometry.boundingBox!.getSize(extent).x / 2;
     const origin = camera.position.clone();
     let hits = 0;
     for (let row = 0; row < GRID; row += 1) {
