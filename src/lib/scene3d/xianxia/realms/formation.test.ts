@@ -59,10 +59,9 @@ describe("createFormation", () => {
     }
   });
 
-  it("nhóm vòng tên formation (vật cản của đường bay); vòng đọc chữ từ atlas phù văn dùng chung và atlas khớp RUNE_ATLAS", () => {
+  it("nhóm tên formation (vật cản của đường bay); vòng đọc chữ từ atlas phù văn dùng chung và atlas khớp RUNE_ATLAS", () => {
     const { formation } = build();
-    expect(formation.group.getObjectByName("formation")).toBeDefined();
-    expect(formation.group.name).toBe("formation-atmosphere");
+    expect(formation.group.name).toBe("formation");
     for (let index = 0; index < EXPECTED_RINGS; index += 1) {
       const material = ringMesh(formation.group, index).material as ShaderMaterial;
       expect(material.uniforms.uAtlas.value).toBe(getRuneAtlas());
