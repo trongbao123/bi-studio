@@ -47,6 +47,15 @@ describe("promiseRoles — vai vế trong chuỗi", () => {
     expect(promiseRoles("Vợ chồng cãi nhau bên mâm cơm")).toEqual(["vợ", "chồng"]);
   });
 
+  it("cách gọi miền Nam / thân mật quy về cùng vai: má = mẹ, bố = cha", () => {
+    expect(promiseRoles("Má giấu bệnh, bố chồng không biết")).toEqual(["mẹ", "cha chồng"]);
+  });
+
+  it("thumbnail 'MÁ GIẤU BỆNH TIM' đúng lời hứa của tiêu đề 'Mẹ Nuôi…' (video #10013)", () => {
+    const mother = lifePromiseOf({ title: "Mẹ Nuôi Nhặt Đứa Bé Bên Bến Đò 28 Năm Trước, Ngày Con Trở Về Mở Hộp Bánh Quy", outline: "" });
+    expect(thumbKeepsPromise("MÁ GIẤU BỆNH TIM", mother)).toBe(true);
+  });
+
   it("không trùng lặp và bỏ qua từ không phải vai", () => {
     expect(promiseRoles("Người cha, người cha lại về quê")).toEqual(["cha"]);
     expect(promiseRoles("Chiếc hộp nằm dưới gầm giường")).toEqual([]);
