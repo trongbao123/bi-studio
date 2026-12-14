@@ -120,4 +120,6 @@ export enum StoryPromptVar {
   QcNote = "qc_note",
   /** Biến `{{chapter_title}}`. */
   ChapterTitle = "chapter_title",
+  /** Biến `{{hook_title_rule}}`. */
+  HookTitleRule = "hook_title_rule",
 }

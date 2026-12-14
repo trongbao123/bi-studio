@@ -83,4 +83,9 @@ export const STORY_PROMPT_SPECS: Record<StoryPromptKey, PromptSpec> = {
   [StoryPromptKey.HistoryThumbnailFallback]: text(StoryPromptVar.ChapterTitle),
   [StoryPromptKey.HistoryQcContext]: text(),
   [StoryPromptKey.HistoryChapterSystem]: text(StoryPromptVar.WriterSystem, StoryPromptVar.Style),
+  [StoryPromptKey.MetaFixSchemaTitle]: text(StoryPromptVar.HookTitleRule),
+  [StoryPromptKey.MetaFixSchemaDescription]: text(),
+  [StoryPromptKey.MetaFixSchemaTags]: text(),
+  [StoryPromptKey.MetaFixSchemaShortTitle]: text(StoryPromptVar.HookTitleRule),
+  [StoryPromptKey.MetaFixSchemaShortDescription]: text(),
 };

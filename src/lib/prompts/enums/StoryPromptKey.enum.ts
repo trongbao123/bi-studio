@@ -158,4 +158,14 @@ export enum StoryPromptKey {
   HistoryQcContext = "history.qc_context",
   /** System prompt lượt đầu kịch bản lịch sử: luật người viết cộng giọng kênh. */
   HistoryChapterSystem = "history.chapter_system",
+  /** Mô tả trường tiêu đề của schema sửa SEO. */
+  MetaFixSchemaTitle = "meta.fix_schema_title",
+  /** Mô tả trường mô tả của schema sửa SEO. */
+  MetaFixSchemaDescription = "meta.fix_schema_description",
+  /** Mô tả trường tag của schema sửa SEO. */
+  MetaFixSchemaTags = "meta.fix_schema_tags",
+  /** Mô tả trường tiêu đề Short của schema sửa SEO. */
+  MetaFixSchemaShortTitle = "meta.fix_schema_short_title",
+  /** Mô tả trường mô tả Short của schema sửa SEO. */
+  MetaFixSchemaShortDescription = "meta.fix_schema_short_description",
 }

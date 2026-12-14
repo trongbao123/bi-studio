@@ -3,6 +3,8 @@ import type { VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { scoreMeta, SEO_TARGET, seoFeedback, totalScore } from "@/lib/flow/seo";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { hookTitleRule } from "./meta-rules";
 
 /** Dòng ghi chú AI luôn nằm cuối mô tả (pipeline thêm vào) — tách ra khi đưa AI sửa, gắn lại sau. */
@@ -13,11 +15,11 @@ export { SEO_TARGET };
 export function buildFixSchema() {
   const titleRule = hookTitleRule();
   const schema = z.object({
-    title: z.string().describe(`Tiêu đề YouTube 40–75 ký tự; ${titleRule}`),
-    description: z.string().describe("Mô tả 220–300 từ, 3–4 đoạn, câu đầu có tên truyện, nhắc tên truyện ≥ 2 lần, lồng ≥ 1/3 số tag, kêu gọi đăng ký/like, dòng cuối 3–5 hashtag"),
-    tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU (không viết kiểu 'truyen tu tien'), ≥ 5 tag lấy nguyên văn từ khóa vidIQ, tổng 300–480 ký tự, tag đầu là từ khóa tìm kiếm điểm cao nhất, có tên truyện, có tag ngắn và tag dài, không trùng"),
-    shortTitle: z.string().describe(`Tiêu đề Short ≤ 60 ký tự, có #shorts; ${titleRule}`),
-    shortDescription: z.string().describe("1–2 câu có tên truyện, mời xem video full, kèm #shorts"),
+    title: z.string().describe(promptText(StoryPromptKey.MetaFixSchemaTitle, { hook_title_rule: titleRule })),
+    description: z.string().describe(promptText(StoryPromptKey.MetaFixSchemaDescription)),
+    tags: z.array(z.string()).describe(promptText(StoryPromptKey.MetaFixSchemaTags)),
+    shortTitle: z.string().describe(promptText(StoryPromptKey.MetaFixSchemaShortTitle, { hook_title_rule: titleRule })),
+    shortDescription: z.string().describe(promptText(StoryPromptKey.MetaFixSchemaShortDescription)),
   });
 
   return schema;
