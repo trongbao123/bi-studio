@@ -1,7 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { clampLifeThumbText } from "./life-thumb";
 import { titleHook } from "./life-title";
 import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, keepPromiseThumbTexts, lifePromiseBlock, lifePromiseOf, lockPromiseOutline, offPromiseThumbTexts, promiseRoles, thumbKeepsPromise, type LifePromise } from "./life-promise";
+
+/** Bộ từ vựng vai vế dùng cho test (mục ngắn, kho prompt thật không nạp trong test). */
+const ROLE_LEXICON = {
+  "life.role_compound": { list: ["mẹ chồng", "cha chồng", "con dâu", "con trai"] },
+  "life.role_single": { list: ["vợ", "chồng", "mẹ", "cha", "con"] },
+  "life.role_non_pairs": { list: ["con đường", "con số"] },
+  "life.role_synonyms": { list: ["má=mẹ", "bố=cha"] },
+  "life.role_short_forms": { list: ["mẹ chồng=mẹ", "cha chồng=cha", "con dâu=con", "con trai=con"] },
+};
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), ...ROLE_LEXICON });
+});
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 const TITLE = "Vợ Chồng Sống Chung 20 Năm, Đêm Ấy Chị Đọc Tin Nhắn Trong Điện Thoại Chồng";
 const OUTLINE = [
@@ -63,7 +82,11 @@ describe("promiseRoles — vai vế trong chuỗi", () => {
 });
 
 describe("thumbKeepsPromise — AC-7 chữ thumbnail chỉ dùng vai vế của lời hứa", () => {
-  const promise: LifePromise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+  let promise: LifePromise;
+
+  beforeEach(() => {
+    promise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+  });
 
   it("MẸ ÉP TÁI HỢP lệch lời hứa vợ–chồng", () => {
     expect(thumbKeepsPromise("MẸ ÉP TÁI HỢP", promise)).toBe(false);
@@ -120,7 +143,12 @@ describe("lockPromiseOutline — AC-1 dàn ý mới sinh có lời hứa + chữ
 });
 
 describe("keepPromiseThumbTexts — AC-7 chữ thumbnail của meta AI giữ đúng cặp vai của lời hứa", () => {
-  const promise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+  let promise: LifePromise;
+
+  beforeEach(() => {
+    promise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+  });
+
   const meta = (text: string, confront?: string, reversal?: string) => ({
     thumbnailText: text,
     ...(confront === undefined ? {} : { thumbnailTextConfront: confront }),

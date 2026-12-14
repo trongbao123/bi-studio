@@ -1,5 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { lifeVoice } from "./life";
+
+/** Cụm giọng đọc dùng cho test (nguồn regex ngắn, không phải lexicon thật). */
+const VOICE_LEXICON = {
+  "life.voice_female_title_cues": { list: ["bà mẹ", "người vợ"] },
+  "life.voice_male_title_cues": { list: ["người cha", "ông bố"] },
+  "life.voice_female_body_cues": { list: ["mang nặng"] },
+  "life.voice_male_body_cues": { list: ["qqqkhongkhop"] },
+};
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), ...VOICE_LEXICON });
+});
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 describe("lifeVoice", () => {
   it("tin vai người kể trong tiêu đề trước nội dung", () => {

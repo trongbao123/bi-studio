@@ -5,30 +5,34 @@
 import { LIFE_TURNS_TARGET } from "./life";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { lazyDescribed } from "./life-schema";
 import type { Chapter } from "@/db/schema";
 import type { Prompt } from "./editor";
-import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS } from "./life-direction";
+import { promptText } from "@/lib/prompts/store";
+import { LIFE_ACT_SHARES, LIFE_CLIMAX_MECHANISM_IDS, LIFE_CONFLICT_FIELD_DEFS, LIFE_CONTENT_GROUP_IDS, lifeClimaxMechanisms, lifeConflictFields, lifeContentGroups } from "./life-direction";
 import {
   architectContext,
-  ARCHITECT_SYSTEM,
+  architectSystem,
   lifeDirectionsPrompt,
   lifeDirectionsSchema,
   lifeDirectionSchema,
   lifeDirectionTropeHits,
-  LIFE_FORBIDDEN_TROPES,
+  lifeForbiddenTropes,
   pickLifeDirection,
   type LifeArchitectInput,
   type LifeStoryDirection,
   type PickedLifeDirection,
 } from "./life-plot-options";
 
-export { lifeDirectionsPrompt, lifeDirectionsSchema, lifeDirectionSchema, lifeDirectionTropeHits, LIFE_FORBIDDEN_TROPES, pickLifeDirection };
+export { lifeDirectionsPrompt, lifeDirectionsSchema, lifeDirectionSchema, lifeDirectionTropeHits, lifeForbiddenTropes, pickLifeDirection };
 export type { LifeArchitectInput, LifeStoryDirection, PickedLifeDirection };
 
 /** Trần ký tự của hồ sơ khi đưa vào prompt (~3.000 token) — hồ sơ là dữ kiện, không được làm prompt Writer phình. */
 export const LIFE_BIBLE_TEXT_MAX_CHARS = 12000;
 
-const ACT_COUNT = LIFE_ACTS.length;
+/** Số hồi của một truyện. */
+const ACT_COUNT = LIFE_ACT_SHARES.length;
 const MIN_CHARACTERS = 2;
 const MAX_CHARACTERS = 8;
 const MIN_TWISTS = 3;
@@ -42,8 +46,10 @@ const SENTENCE_MAX_CHARS = 300;
 
 const requiredText = (max: number) => z.string().min(1).max(max);
 const actNumber = z.number().int().min(1).max(ACT_COUNT);
-const mechanismIds = LIFE_CLIMAX_MECHANISMS.map((m) => m.id) as [string, ...string[]];
-const groupIds = LIFE_CONTENT_GROUPS.map((g) => g.id) as [string, ...string[]];
+/** Mã cơ chế cao trào hợp lệ của hồ sơ. */
+const mechanismIds = LIFE_CLIMAX_MECHANISM_IDS as unknown as [string, ...string[]];
+/** Mã nhóm nội dung hợp lệ của hồ sơ. */
+const groupIds = LIFE_CONTENT_GROUP_IDS as unknown as [string, ...string[]];
 
 const characterSchema = z.object({
   name: requiredText(NAME_MAX_CHARS),
@@ -94,13 +100,13 @@ export function lifeBibleViolations(bible: LifeBibleBody): string[] {
 }
 
 const conflictSchema = z.object({
-  agent: requiredText(SENTENCE_MAX_CHARS).describe("Người gây xung đột: ai, quan hệ gì với nhân vật chính"),
-  action: requiredText(SENTENCE_MAX_CHARS).describe("Hành động gây xung đột"),
-  motive: requiredText(SENTENCE_MAX_CHARS).describe("Động cơ"),
-  benefit: requiredText(SENTENCE_MAX_CHARS).describe("Lợi ích: họ muốn đạt gì"),
-  weakness: requiredText(SENTENCE_MAX_CHARS).describe("Điểm yếu: điều khiến họ có thể thất bại"),
-  consequence: requiredText(SENTENCE_MAX_CHARS).describe("Hậu quả ảnh hưởng tới nhân vật chính"),
-  response: requiredText(SENTENCE_MAX_CHARS).describe("Phản ứng: nhân vật chính làm gì để đổi tình thế"),
+  agent: lazyDescribed(() => requiredText(SENTENCE_MAX_CHARS), LifePromptKey.SchemaConflictAgent),
+  action: requiredText(SENTENCE_MAX_CHARS).describe(LIFE_CONFLICT_FIELD_DEFS[1].label),
+  motive: lazyDescribed(() => requiredText(SENTENCE_MAX_CHARS), LifePromptKey.SchemaConflictMotive),
+  benefit: lazyDescribed(() => requiredText(SENTENCE_MAX_CHARS), LifePromptKey.SchemaConflictBenefit),
+  weakness: lazyDescribed(() => requiredText(SENTENCE_MAX_CHARS), LifePromptKey.SchemaConflictWeakness),
+  consequence: lazyDescribed(() => requiredText(SENTENCE_MAX_CHARS), LifePromptKey.SchemaConflictConsequence),
+  response: lazyDescribed(() => requiredText(SENTENCE_MAX_CHARS), LifePromptKey.SchemaConflictResponse),
 });
 
 const directionFieldsSchema = z.object({
@@ -205,33 +211,53 @@ export type LifeBiblePromptInput = LifeArchitectInput & { direction: LifeStoryDi
 
 /** Prompt lượt 2: dựng hồ sơ truyện đầy đủ theo hướng đã chọn, nhắc lại mọi ràng buộc mà refine sẽ kiểm. */
 export function lifeBiblePrompt(o: LifeBiblePromptInput): Prompt {
-  const { direction } = o;
-  return {
-    system: ARCHITECT_SYSTEM,
-    prompt: `${architectContext(o)}
+  const context = architectContext(o);
+  const vars = { ...bibleCountVars(), ...bibleDirectionVars(o.direction), context, conflictLabels: conflictLabelList() };
+  const prompt = promptText(LifePromptKey.BiblePrompt, vars);
+  const system = architectSystem();
 
-HƯỚNG ĐÃ CHỌN:
-- Tiêu đề dự kiến: ${direction.title}
-- Tiền đề: ${direction.logline}
-- Người gây xung đột và hành động: ${direction.conflictAgent}
-- Động cơ các bên: ${direction.motives}
-- Mục tiêu nhân vật chính: ${direction.protagonistGoal}
-- Các lần đối đầu: ${direction.confrontations.join(" → ")}
-- Hành động tạo bước ngoặt của nhân vật chính: ${direction.protagonistAction}
-- Cao trào (cơ chế ${direction.climaxMechanism}): ${direction.climax}
-- Hệ quả: ${direction.consequences}
-- Kết và giải toả: ${direction.ending}
-- Nhóm nội dung: ${direction.contentGroup}
+  return { system, prompt };
+}
 
-Dựng hồ sơ truyện (Story Bible) theo hướng này: người gây xung đột (conflict: ${LIFE_CONFLICT_FIELDS.map((f) => f.label).join(", ")}), cơ chế cao trào, nhóm nội dung, nhân vật, quan hệ, dòng thời gian, sự thật cố định, ai biết gì, bí mật, manh mối kèm hồi gieo và hồi lộ, bước ngoặt cài trước, dàn ý 5 hồi (đúng tỷ lệ độ dài của khung 5 hồi; bước ngoặt lớn nhất nằm ở HỒI 4 và do chính nhân vật chính hành động). Ràng buộc (máy kiểm, sai sẽ bị hỏi lại):
-- đúng ${ACT_COUNT} hồi trong acts (act 1 tới ${ACT_COUNT}), khớp khung 5 hồi ở trên; liệt kê trong events từng sự việc làm tình thế đổi, mỗi mục một nhịp, tổng khoảng ${LIFE_TURNS_TARGET} nhịp (±3); hồi 1 có ít nhất 2 nhịp trong 10% đầu truyện;
-- conflict đủ 7 trường; climaxMechanism và contentGroup là id hợp lệ (lấy từ hướng đã chọn);
-- ${MIN_CHARACTERS}–${MAX_CHARACTERS} nhân vật, mỗi người đủ muốn / cần / sợ / điểm yếu (flaw, không để trống) / quá khứ / điều giấu / giới hạn đạo đức / lựa chọn khó;
-- ít nhất ${MIN_TWISTS} bước ngoặt (twists), mỗi cái có setupAct nhỏ hơn revealAct (gieo trước khi lộ ít nhất một hồi);
-- mỗi manh mối có plantAct nhỏ hơn hoặc bằng revealAct;
-- không dính MÔ-TÍP CẤM; xung đột/đồ vật/bí mật khác hẳn danh sách KHÔNG DÙNG LẠI.
-Hồ sơ là dữ kiện cho người viết, không viết lời kể.`,
+/** Nhãn 7 điều về người gây xung đột, nối bằng dấu phẩy. */
+function conflictLabelList(): string {
+  const labels = lifeConflictFields().map((f) => f.label);
+
+  return labels.join(", ");
+}
+
+/** Các số ràng buộc cấu trúc nhắc lại trong prompt lượt 2. */
+function bibleCountVars(): Record<string, string> {
+  const counts = {
+    actCount: String(ACT_COUNT),
+    turns: String(LIFE_TURNS_TARGET),
+    minChars: String(MIN_CHARACTERS),
+    maxChars: String(MAX_CHARACTERS),
+    minTwists: String(MIN_TWISTS),
   };
+
+  return counts;
+}
+
+/** Các trường của hướng đã chọn đưa vào prompt lượt 2. */
+function bibleDirectionVars(direction: LifeStoryDirection): Record<string, string> {
+  const confrontations = direction.confrontations.join(" → ");
+  const vars = {
+    title: direction.title,
+    logline: direction.logline,
+    conflictAgent: direction.conflictAgent,
+    motives: direction.motives,
+    goal: direction.protagonistGoal,
+    confrontations,
+    protagonistAction: direction.protagonistAction,
+    climaxMechanism: direction.climaxMechanism,
+    climax: direction.climax,
+    consequences: direction.consequences,
+    ending: direction.ending,
+    contentGroup: direction.contentGroup,
+  };
+
+  return vars;
 }
 
 const labelOf = (items: readonly { id: string; label: string }[], id: string | undefined) => items.find((item) => item.id === id)?.label;
@@ -239,9 +265,9 @@ const labelOf = (items: readonly { id: string; label: string }[], id: string | u
 function conflictSections(bible: LifeStoryBibleContent): string[] {
   if (!bible.conflict) return [];
   const conflict = bible.conflict;
-  const lines = LIFE_CONFLICT_FIELDS.map((f) => `- ${f.label}: ${conflict[f.id]}`);
-  const climax = labelOf(LIFE_CLIMAX_MECHANISMS, bible.climaxMechanism);
-  const group = labelOf(LIFE_CONTENT_GROUPS, bible.contentGroup);
+  const lines = lifeConflictFields().map((f) => `- ${f.label}: ${conflict[f.id as keyof typeof conflict]}`);
+  const climax = labelOf(lifeClimaxMechanisms(), bible.climaxMechanism);
+  const group = labelOf(lifeContentGroups(), bible.contentGroup);
   if (climax) lines.push(`- Cơ chế cao trào: ${climax}`);
   if (group) lines.push(`- Nhóm nội dung: ${group}`);
   return [`Người gây xung đột và cao trào:\n${lines.join("\n")}`];

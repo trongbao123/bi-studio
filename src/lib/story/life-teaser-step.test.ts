@@ -1,9 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { Ai } from "./editor";
 import { attachLifeTeaser, LIFE_TEASER_PROMPT_MAX_CHARS } from "./life-teaser-step";
 import { assembleLifeTeaser, splitLifeTeaser } from "./life-teaser";
 import { lifePromiseOf } from "./life-promise";
+
+/** Lexicon riêng cho test: mục ngắn hoặc từ chung, không phải lexicon thật. */
+const TEST_LEXICON = {
+  "life.teaser_conflict_terms": { list: ["quát", "tát", "đuổi", "ném"] },
+  "life.teaser_turn_terms": { list: ["bỗng", "reo"] },
+  "life.bridge_time_terms": { list: ["hôm ấy", "cái đêm", "mười năm trước"] },
+  "life.bridge_cause_terms": { list: ["để hiểu", "kể lại", "bắt đầu từ"] },
+  "life.bridge_stop_words": { list: ["tôi", "những", "nhưng"] },
+};
+
+beforeEach(() => installPromptPack({ ...buildFixturePack(), ...TEST_LEXICON }));
+afterEach(() => installPromptPack(buildFixturePack()));
 
 const PROMISE = lifePromiseOf({
   title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Trưa Nắng",
@@ -46,9 +60,8 @@ describe("attachLifeTeaser — AC-4 bước teaser chọn đoạn trích nguyên
     const { prompt } = generateJson.mock.calls[0][0] as { prompt: string };
     expect(prompt).toContain(PROMISE.title);
     expect(prompt).toContain(PROMISE.scene);
-    expect(prompt).toContain("NGUYÊN VĂN");
-    expect(prompt).toContain("câu nối");
-    expect(prompt).toContain('xưng "tôi"');
+    expect(prompt).toContain("[life.teaser_step_prompt]");
+    expect(prompt).toContain("[life.teaser_step_narrator_first]");
     expect(prompt).toContain("Bỗng có tiếng gõ cửa");
   });
 
@@ -57,7 +70,7 @@ describe("attachLifeTeaser — AC-4 bước teaser chọn đoạn trích nguyên
     const result = await attachLifeTeaser(input(ai));
     expect(result.warning).toBeNull();
     expect(generateJson).toHaveBeenCalledTimes(2);
-    expect((generateJson.mock.calls[1][0] as { prompt: string }).prompt).toContain("không có trong thân");
+    expect((generateJson.mock.calls[1][0] as { prompt: string }).prompt).toContain("[life.teaser_step_excerpt_missing]");
   });
 
   it("câu nối thiếu mốc thời gian/nhân quả → thử lại với lỗi C3", async () => {
@@ -65,7 +78,7 @@ describe("attachLifeTeaser — AC-4 bước teaser chọn đoạn trích nguyên
     const { ai, generateJson } = fakeAi(weak, GOOD);
     const result = await attachLifeTeaser(input(ai));
     expect(result.warning).toBeNull();
-    expect((generateJson.mock.calls[1][0] as { prompt: string }).prompt).toContain("mốc thời gian");
+    expect((generateJson.mock.calls[1][0] as { prompt: string }).prompt).toContain("[life.teaser_issue_bridge_anchor]");
   });
 
   it("AI ném lỗi thường ở lượt 1 → tính là lượt trượt, lượt 2 đạt", async () => {
@@ -81,7 +94,7 @@ describe("attachLifeTeaser — AC-4 bước teaser chọn đoạn trích nguyên
     const result = await attachLifeTeaser(input(ai));
     expect(generateJson).toHaveBeenCalledTimes(3);
     expect(result.warning).toMatch(/^Teaser: /);
-    expect(result.warning).toContain("Câu nối");
+    expect(result.warning).toContain("[life.teaser_issue_bridge_length]");
     expect(result.content).toBe(BODY);
   });
 
@@ -141,6 +154,7 @@ describe("attachLifeTeaser — review minor", () => {
     const { ai, generateJson } = fakeAi(GOOD);
     const result = await attachLifeTeaser(input(ai, [...scene, TEASER, ...scene].join("\n\n")));
     expect(generateJson).not.toHaveBeenCalled();
-    expect(result.warning).toMatch(/^Teaser: .*1300/);
+    expect(result.warning).toContain("[life.teaser_step_body_blocked]");
+    expect(result.warning).toContain("[life.teaser_issue_body_event] 1300");
   });
 });

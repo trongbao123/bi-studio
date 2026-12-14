@@ -1,4 +1,9 @@
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+import { bridgeAnchorTerms, bridgeStopWords, eventTerms, lifeBridgeCauseTerms, lifeConflictTerms } from "./life-teaser-lexicon";
 import { UNICODE_FORM, type LifePromise } from "./life-promise";
+
+export { lifeBridgeCauseTerms, lifeBridgeTimeTerms, lifeConflictTerms, lifeTurnTerms } from "./life-teaser-lexicon";
 
 /** Nhạc mở và hook video dài tối đa ngần này giây: teaser + câu nối phải đọc xong trong khoảng đó. */
 export const LIFE_LEAD_MAX_SECONDS = 30;
@@ -102,48 +107,8 @@ const NON_WORD_CHARS = /[^\p{L}\p{N}\s]/gu;
 /** Từ chỉ ngôi "tôi". */
 const FIRST_PERSON_WORD = "tôi";
 
-/** Động từ/cụm xung đột tiếng Việt (chữ thường, NFC): thoại hoặc từ trong danh sách này ở 300 ký tự đầu video là có xung đột (C1, C2). */
-export const LIFE_CONFLICT_TERMS: readonly string[] = [
-  "quát", "tát", "bạt tai", "đuổi", "ném", "xé", "gào", "hét", "thét", "chửi", "mắng", "quỳ", "bắt quỳ", "ly hôn", "bỏ đi", "phản bội", "giật", "đập",
-  "đánh đập", "lừa", "khóa cửa", "khoá cửa", "dọa", "đe dọa", "đe doạ", "cãi", "gằn giọng", "hất", "vứt", "văng", "tố cáo", "ngoại tình", "bỏ rơi",
-  "ruồng bỏ", "tống", "cướp", "từ mặt", "đoạn tuyệt", "sỉ nhục", "xúc phạm", "vu oan", "vu khống", "bắt nạt", "ức hiếp", "chia tay", "nhốt", "trói",
-  "cút", "câm miệng", "bán nhà", "đòi nợ", "đòi nhà", "đòi tiền", "tranh giành", "ép buộc", "bắt ép", "kiện", "hắt hủi", "bạc đãi", "giằng", "dằn mặt",
-  "điên tiết", "nổi giận", "nghiến răng", "trừng mắt", "sầm mặt", "xua đuổi", "đuổi ra", "nói dối", "thú nhận", "van xin", "phàn nàn", "từ chối",
-  "bỏ việc", "bảo lãnh", "mỉa mai", "phụ bạc", "nhẫn tâm", "cay nghiệt", "giấu giếm", "chê bai", "khinh bỉ", "khinh thường", "cấm cản", "ngăn cản", "xấu hổ vì",
-];
-
-/** Từ báo một biến cố/bước ngoặt (chữ thường, NFC): cùng LIFE_CONFLICT_TERMS tạo thành "có biến cố" ở đoạn đầu thân (C2). */
-export const LIFE_TURN_TERMS: readonly string[] = [
-  "bỗng", "đột nhiên", "bất ngờ", "phát hiện", "nhận ra", "tin nhắn", "cuộc gọi", "tờ giấy", "đơn ly hôn", "thì ra", "hóa ra", "hoá ra", "vỡ lẽ",
-  "chết lặng", "sững sờ", "sững người", "gõ cửa", "bức thư", "lá thư", "giấy xét nghiệm", "kết quả xét nghiệm", "ngã quỵ",
-  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "điện thoại reo", "điện thoại rung", "tái mặt", "tái đi", "khựng lại", "nhắn tin", "đám tang", "qua đời",
-  "chôn cất", "đọc đi đọc lại", "kiến nghị", "tờ kiến nghị", "tắt máy", "cúp máy", "gỡ xuống", "dọn quán", "nhập viện", "chạy thận", "mất vì",
-];
-
-/** Cụm chỉ mốc thời gian của câu nối (C3) — phải là CỤM, không phải từ đơn đa nghĩa như "hồi", "sáng", "ngày", "năm". */
-export const LIFE_BRIDGE_TIME_TERMS: readonly string[] = [
-  "năm đó", "năm ấy", "năm xưa", "năm trước", "tháng trước", "mười năm", "chục năm", "hai mươi năm", "ba mươi năm", "mấy năm", "nhiều năm", "bao năm",
-  "cái đêm", "đêm ấy", "đêm đó", "hôm ấy", "hôm đó", "buổi chiều ấy", "buổi tối ấy", "ngày ấy", "ngày đó", "ngày xưa", "từ ngày", "từ cái", "hồi đó",
-  "hồi ấy", "hồi còn", "trước đó", "lúc ấy", "thuở", "trước khi",
-];
-
-/** Cụm nhân quả/dẫn ngược về đầu truyện trong câu nối (C3). */
-export const LIFE_BRIDGE_CAUSE_TERMS: readonly string[] = ["để hiểu", "vì sao", "tại sao", "bắt đầu từ", "kể lại", "quay lại", "quay về", "từ đầu"];
-
-/** Từ nối/hư từ bỏ qua khi tìm từ chung giữa câu nối và đầu thân. */
-const BRIDGE_STOP_WORDS: ReadonlySet<string> = new Set([
-  "tôi", "có", "của", "và", "là", "một", "những", "được", "không", "cho", "với", "này", "đó", "ấy", "như", "cũng", "rồi", "thì", "mà", "lại", "đã", "đi", "ra", "vào",
-  "khi", "để", "từ", "trong", "nhưng", "phải", "sau", "trước", "mọi", "gì", "cả", "thôi", "chẳng", "vẫn", "còn", "nên", "vì", "sao", "hôm", "giữa", "lên", "xuống",
-]);
-
 /** Số từ ngắn nhất (ký tự) tính là từ nội dung khi so câu nối với đầu thân. */
 const BRIDGE_CONTENT_WORD_CHARS = 3;
-
-/** Mọi từ báo biến cố ở đoạn đầu thân (C2): xung đột và bước ngoặt. */
-const EVENT_TERMS: readonly string[] = [...LIFE_CONFLICT_TERMS, ...LIFE_TURN_TERMS];
-
-/** Mọi từ chấp nhận làm mốc của câu nối (C3): thời gian và nhân quả. */
-const BRIDGE_ANCHOR_TERMS: readonly string[] = [...LIFE_BRIDGE_TIME_TERMS, ...LIFE_BRIDGE_CAUSE_TERMS];
 
 /** Ba phần đầu của content khi tách: teaser, câu nối, thân. */
 export type LifeTeaserParts = {
@@ -229,12 +194,12 @@ export function lifeNarratorFirstPerson(outline: string): boolean | null {
 export function hookIssues(head: string): string[] {
   const opening = head.slice(0, LIFE_HOOK_CHARS);
   const hasDialogue = DIALOGUE_PATTERN.test(opening);
-  const hasConflict = termHits(opening, LIFE_CONFLICT_TERMS) > 0;
+  const hasConflict = termHits(opening, lifeConflictTerms()) > 0;
   if (hasDialogue || hasConflict) {
     return [];
   }
 
-  const missing = `${LIFE_HOOK_CHARS} ký tự đầu video chưa có thoại hay hành động xung đột — teaser phải là đoạn căng nhất, vào thẳng cảnh.`;
+  const missing = promptText(LifePromptKey.TeaserIssueHook, { chars: String(LIFE_HOOK_CHARS) });
 
   return [missing];
 }
@@ -250,7 +215,7 @@ function sentencesOf(text: string): string[] {
 /** C2 — trong `LIFE_SECOND_EVENT_CHARS` ký tự đầu thân có ít nhất `LIFE_SECOND_EVENT_MIN_HITS` câu mang biến cố; rỗng = đạt. */
 export function bodyEventIssues(body: string): string[] {
   const opening = body.slice(0, LIFE_SECOND_EVENT_CHARS);
-  const eventSentences = sentencesOf(opening).filter((sentence) => termHits(sentence, EVENT_TERMS) > 0);
+  const eventSentences = sentencesOf(opening).filter((sentence) => termHits(sentence, eventTerms()) > 0);
   const dialogueLines = opening.match(DIALOGUE_LINES_PATTERN)?.length ?? 0;
   const hasEvent = eventSentences.length >= LIFE_SECOND_EVENT_MIN_HITS;
   const hasExchange = dialogueLines >= LIFE_SECOND_EVENT_MIN_DIALOGUE_LINES;
@@ -258,16 +223,10 @@ export function bodyEventIssues(body: string): string[] {
     return [];
   }
 
-  const missing = `${LIFE_SECOND_EVENT_CHARS} ký tự đầu thân truyện chưa có biến cố (xung đột, phát hiện, bước ngoặt) — mở đầu đang chỉ tả cảnh/bối cảnh.`;
+  const missing = promptText(LifePromptKey.TeaserIssueBodyEvent, { chars: String(LIFE_SECOND_EVENT_CHARS) });
 
   return [missing];
 }
-
-/** Câu nối xưng "tôi" nhưng truyện kể ngôi thứ ba. */
-const STRAY_FIRST_PERSON_ISSUE = 'Câu nối lệch ngôi kể: truyện kể ngôi thứ ba nên câu nối không được xưng "tôi".';
-
-/** Câu nối thiếu "tôi" nhưng truyện kể ngôi "tôi". */
-const MISSING_FIRST_PERSON_ISSUE = 'Câu nối lệch ngôi kể: truyện kể ngôi "tôi" nên câu nối phải có "tôi".';
 
 /** Lỗi lệch ngôi giữa câu nối và ngôi kể của dàn ý; rỗng = khớp hoặc chưa rõ ngôi. */
 function narratorMismatchIssues(bridge: string, narratorFirstPerson: boolean | null): string[] {
@@ -277,14 +236,16 @@ function narratorMismatchIssues(bridge: string, narratorFirstPerson: boolean | n
     return [];
   }
 
-  const issue = narratorFirstPerson ? MISSING_FIRST_PERSON_ISSUE : STRAY_FIRST_PERSON_ISSUE;
+  const issueKey = narratorFirstPerson ? LifePromptKey.TeaserIssueMissingFirstPerson : LifePromptKey.TeaserIssueStrayFirstPerson;
+  const issue = promptText(issueKey);
 
   return [issue];
 }
 
 /** Có từ nội dung chung giữa câu nối và đầu thân (nhân vật/địa điểm/mốc) không. */
 function sharesContentWord(bridge: string, bodyOpening: string): boolean {
-  const isContent = (word: string) => word.length >= BRIDGE_CONTENT_WORD_CHARS && !BRIDGE_STOP_WORDS.has(word);
+  const stopWords = bridgeStopWords();
+  const isContent = (word: string) => word.length >= BRIDGE_CONTENT_WORD_CHARS && !stopWords.has(word);
   const openingContent = normalizedWords(bodyOpening).filter(isContent);
   const bridgeContent = normalizedWords(bridge).filter(isContent);
   const openingWords = new Set(openingContent);
@@ -295,7 +256,7 @@ function sharesContentWord(bridge: string, bodyOpening: string): boolean {
 
 /** Câu nối có dẫn ngược rõ (để hiểu, kể lại, bắt đầu từ…) — đủ để quay về đầu truyện dù không chung từ. */
 function hasBackReference(bridge: string): boolean {
-  return termHits(bridge, LIFE_BRIDGE_CAUSE_TERMS) > 0;
+  return termHits(bridge, lifeBridgeCauseTerms()) > 0;
 }
 
 /**
@@ -307,18 +268,18 @@ export function bridgeIssues(bridge: string, narratorFirstPerson: boolean | null
   const issues: string[] = [];
   const isOutOfRange = text.length < LIFE_BRIDGE_MIN_CHARS || text.length > LIFE_BRIDGE_MAX_CHARS;
   if (isOutOfRange) {
-    issues.push(`Câu nối dài ${text.length} ký tự (cần ${LIFE_BRIDGE_MIN_CHARS}–${LIFE_BRIDGE_MAX_CHARS} ký tự).`);
+    issues.push(promptText(LifePromptKey.TeaserIssueBridgeLength, { length: String(text.length), min: String(LIFE_BRIDGE_MIN_CHARS), max: String(LIFE_BRIDGE_MAX_CHARS) }));
   }
-  const hasAnchor = termHits(text, BRIDGE_ANCHOR_TERMS) > 0;
+  const hasAnchor = termHits(text, bridgeAnchorTerms()) > 0;
   if (!hasAnchor) {
-    issues.push("Câu nối thiếu mốc thời gian hoặc nhân quả (cụm như 'mười năm trước', 'cái đêm', 'hôm ấy', 'để hiểu vì sao', 'kể lại từ'…) để người nghe biết đang quay về đầu truyện.");
+    issues.push(promptText(LifePromptKey.TeaserIssueBridgeAnchor));
   }
   const returnsToStart = bodyOpening === null || hasBackReference(text) || sharesContentWord(text, bodyOpening);
   if (hasAnchor && !returnsToStart) {
-    issues.push("Câu nối chưa quay về đầu truyện: cần dẫn ngược rõ ('để hiểu vì sao…', 'kể lại từ…') hoặc nhắc lại nhân vật/địa điểm/mốc của đoạn mở đầu thân.");
+    issues.push(promptText(LifePromptKey.TeaserIssueBridgeReturn));
   }
   if (DIALOGUE_PATTERN.test(text)) {
-    issues.push("Câu nối là lời người kể, không chứa thoại.");
+    issues.push(promptText(LifePromptKey.TeaserIssueBridgeDialogue));
   }
   issues.push(...narratorMismatchIssues(text, narratorFirstPerson));
 
@@ -363,7 +324,7 @@ function teaserPresenceIssues(teaser: string, body: string): string[] {
     const percent = Math.round(containment * PERCENT);
     const required = LIFE_TEASER_MIN_CONTAINMENT * PERCENT;
 
-    return [`Teaser không có trong thân truyện (chỉ ${percent}% cụm từ khớp, cần ≥${required}%) — phải trích nguyên văn một cảnh có thật.`];
+    return [promptText(LifePromptKey.TeaserIssueAbsent, { percent: String(percent), required: String(required) })];
   }
 
   const position = teaserPosition(teaser, body);
@@ -372,7 +333,7 @@ function teaserPresenceIssues(teaser: string, body: string): string[] {
     const percent = Math.round((position ?? 0) * PERCENT);
     const required = LIFE_TEASER_MIN_POSITION * PERCENT;
 
-    return [`Teaser nằm ở ${percent}% đầu thân (cần ≥${required}%) — chọn cảnh cao trào ở nửa sau, không lấy đoạn mở đầu.`];
+    return [promptText(LifePromptKey.TeaserIssueTooEarly, { percent: String(percent), required: String(required) })];
   }
 
   return [];
@@ -396,7 +357,8 @@ function teaserNamesPromiseRole(teaser: string, promise: Pick<LifePromise, "role
 export function teaserMatchIssues(teaser: string, body: string, promise: Pick<LifePromise, "roles">): string[] {
   const issues = teaserPresenceIssues(teaser, body);
   if (!teaserNamesPromiseRole(teaser, promise)) {
-    issues.push(`Teaser không nhắc vai vế nào của lời hứa (${promise.roles.join(", ")}) — teaser phải đúng cặp quan hệ tiêu đề hứa.`);
+    const roles = promise.roles.join(", ");
+    issues.push(promptText(LifePromptKey.TeaserIssueRole, { roles }));
   }
 
   return issues;
@@ -495,15 +457,24 @@ export function bodyWithoutLeadTeaser(content: string): string {
   return isLead ? lead.rest : content;
 }
 
+/** Lỗi teaser + câu nối dài quá mức đọc được trong LIFE_LEAD_MAX_SECONDS giây. */
+function leadOverIssue(leadChars: number): string {
+  const seconds = String(Math.round(leadChars / LIFE_READING_CHARS_PER_SECOND));
+
+  return promptText(LifePromptKey.TeaserIssueLeadOver, {
+    chars: String(leadChars), seconds, maxChars: String(LIFE_LEAD_MAX_CHARS), maxSeconds: String(LIFE_LEAD_MAX_SECONDS),
+  });
+}
+
 /** C1–C4 trên content đã ghép: rỗng = đạt; mỗi tiêu chí trượt thêm một lỗi cụ thể để lượt thử lại sửa đúng chỗ. */
 export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
   const lead = leadParts(check.content);
   if (!isTeaserLength(lead.first)) {
-    return [`Đoạn đầu dài ${lead.first.length} ký tự — chưa có teaser (cần ${LIFE_TEASER_MIN_CHARS}–${LIFE_TEASER_MAX_CHARS} ký tự) rồi tới câu nối.`];
+    return [promptText(LifePromptKey.TeaserIssueLeadLength, { length: String(lead.first.length), min: String(LIFE_TEASER_MIN_CHARS), max: String(LIFE_TEASER_MAX_CHARS) })];
   }
 
   const leadChars = lead.first.length + lead.second.length;
-  const lengthIssues = leadChars > LIFE_LEAD_MAX_CHARS ? [`Teaser + câu nối dài ${leadChars} ký tự (~${Math.round(leadChars / LIFE_READING_CHARS_PER_SECOND)} giây), vượt ${LIFE_LEAD_MAX_CHARS} ký tự (${LIFE_LEAD_MAX_SECONDS} giây) — rút ngắn.`] : [];
+  const lengthIssues = leadChars > LIFE_LEAD_MAX_CHARS ? [leadOverIssue(leadChars)] : [];
   const issues = [
     ...lengthIssues,
     ...hookIssues(lead.first),
@@ -637,7 +608,7 @@ function fitTeaserSentences(fit: FitTeaserInput): string | null {
 
 /**
  * Cắt teaser từ THÂN truyện theo đoạn trích `excerpt` do AI chọn: tìm excerpt trong thân (so khớp chuẩn hoá, bỏ lệch dấu câu/khoảng trắng/kiểu ngoặc)
- * rồi lấy các câu trọn vẹn của thân tại đó, ≤ LIFE_TEASER_MAX_CHARS. null nếu excerpt không có trong thân hoặc không cắt được đoạn đủ độ dài.
+ * rồi lấy các câu trọn vẹn của thân tại đó, ≤ LIFE_TEASER_MAX_CHARS. Trả null khi excerpt lạc khỏi thân hoặc đoạn cắt ngắn hơn mức tối thiểu.
  */
 export function extractTeaserFromBody(body: string, excerpt: string): string | null {
   const text = body.normalize(UNICODE_FORM);

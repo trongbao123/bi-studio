@@ -2,12 +2,14 @@
 // dựng khối "đã dùng gần đây" cho prompt dàn ý và kiểm tra một lứa dàn ý mới. Toàn hàm thuần.
 import { bannedPhraseHits } from "./life-anti-template";
 import { lifeMotifLabels, lifeOutlineMotifHits } from "./life-motif";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import {
-  LIFE_CLIMAX_MECHANISMS,
-  LIFE_CONFLICT_FIELDS,
-  LIFE_CONTENT_GROUPS,
+  lifeClimaxMechanisms,
+  lifeConflictFields,
+  lifeContentGroups,
   LIFE_PRIORITY_GROUP_SHARE,
-  LIFE_RELIC_CUES,
+  lifeRelicCues,
   LIFE_RELIC_MAX_SHARE,
 } from "./life-direction";
 
@@ -45,37 +47,46 @@ function matchTag(value: string | null, items: readonly Tagged[]): string | null
 /** Đọc cơ chế cao trào và nhóm nội dung từ dàn ý. */
 export function parseLifeOutlineTags(outline: string): LifeOutlineTags {
   return {
-    climax: matchTag(lineValue(outline, CLIMAX_LINE_LABEL), LIFE_CLIMAX_MECHANISMS),
-    group: matchTag(lineValue(outline, GROUP_LINE_LABEL), LIFE_CONTENT_GROUPS),
+    climax: matchTag(lineValue(outline, CLIMAX_LINE_LABEL), lifeClimaxMechanisms()),
+    group: matchTag(lineValue(outline, GROUP_LINE_LABEL), lifeContentGroups()),
   };
 }
 
 const labelOf = (items: readonly Tagged[], id: string | null) => items.find((item) => item.id === id)?.label ?? null;
 const distinctLabels = (items: readonly Tagged[], ids: readonly (string | null)[]) => [...new Set(ids.filter((id): id is string => id !== null))].map((id) => labelOf(items, id));
 
-const PAIR_RULE = "Trong lứa không để hai truyện liền nhau cùng cơ chế cao trào hoặc cùng nhóm nội dung.";
-
 /** Khối LUÂN PHIÊN cho prompt dàn ý: cơ chế/nhóm của truyện liền trước (cấm lặp) và những gì đã dùng gần đây, đọc từ dàn ý (cũ → mới). */
 export function lifeRotationBlock(previousOutlines: readonly string[]): string {
   const recent = previousOutlines.slice(-LIFE_ROTATION_WINDOW).map(parseLifeOutlineTags);
   const last = recent.at(-1);
-  const lines = ["LUÂN PHIÊN (đọc từ dàn ý các truyện gần nhất):"];
-  const lastClimax = labelOf(LIFE_CLIMAX_MECHANISMS, last?.climax ?? null);
-  const lastGroup = labelOf(LIFE_CONTENT_GROUPS, last?.group ?? null);
-  if (lastClimax) lines.push(`- Truyện liền trước dùng cơ chế cao trào "${lastClimax}": truyện đầu của lứa này KHÔNG dùng lại.`);
-  if (lastGroup) lines.push(`- Truyện liền trước thuộc nhóm "${lastGroup}": truyện đầu của lứa này KHÔNG cùng nhóm.`);
-  const usedClimax = distinctLabels(LIFE_CLIMAX_MECHANISMS, recent.map((t) => t.climax));
-  const usedGroups = distinctLabels(LIFE_CONTENT_GROUPS, recent.map((t) => t.group));
-  if (usedClimax.length) lines.push(`- Cơ chế đã dùng gần đây: ${usedClimax.join("; ")} — ưu tiên cơ chế chưa dùng.`);
-  if (usedGroups.length) lines.push(`- Nhóm đã dùng gần đây: ${usedGroups.join("; ")} — ưu tiên nhóm chưa dùng (vẫn giữ tỷ lệ nhóm ưu tiên).`);
-  lines.push(`- ${PAIR_RULE}`);
+  const climaxItems = lifeClimaxMechanisms();
+  const groupItems = lifeContentGroups();
+  const lines = [promptText(LifePromptKey.RotationHeader)];
+  const lastClimax = labelOf(climaxItems, last?.climax ?? null);
+  const lastGroup = labelOf(groupItems, last?.group ?? null);
+
+  if (lastClimax) lines.push(promptText(LifePromptKey.RotationLastClimax, { lastClimax }));
+  if (lastGroup) lines.push(promptText(LifePromptKey.RotationLastGroup, { lastGroup }));
+
+  const recentClimax = recent.map((t) => t.climax);
+  const recentGroups = recent.map((t) => t.group);
+  const usedClimax = distinctLabels(climaxItems, recentClimax).join("; ");
+  const usedGroups = distinctLabels(groupItems, recentGroups).join("; ");
+
+  if (usedClimax) lines.push(promptText(LifePromptKey.RotationUsedClimax, { usedClimax }));
+  if (usedGroups) lines.push(promptText(LifePromptKey.RotationUsedGroups, { usedGroups }));
+  lines.push(`- ${promptText(LifePromptKey.RotationPairRule)}`);
+
   return lines.join("\n");
 }
 
 /** Một dàn ý nháp của lứa mới. */
 export type LifeOutlineDraft = { title: string; outline: string };
 
-const CHECKED_LINE_LABELS = [...LIFE_CONFLICT_FIELDS.map((f) => f.label), CLIMAX_LINE_LABEL, GROUP_LINE_LABEL];
+/** Các đầu dòng bắt buộc có trong dàn ý (7 điều về người gây xung đột, cơ chế cao trào, nhóm nội dung). */
+function checkedLineLabels(): string[] {
+  return [...lifeConflictFields().map((f) => f.label), CLIMAX_LINE_LABEL, GROUP_LINE_LABEL];
+}
 
 /**
  * Lỗi của một lứa dàn ý: thiếu dòng 7 trường người gây xung đột / cơ chế cao trào / nhóm nội dung, hai truyện liền nhau (kể cả truyện
@@ -84,25 +95,36 @@ const CHECKED_LINE_LABELS = [...LIFE_CONFLICT_FIELDS.map((f) => f.label), CLIMAX
 export function lifeOutlineDirectionIssues(drafts: readonly LifeOutlineDraft[], previousOutlines: readonly string[]): string[] {
   const issues: string[] = [];
   for (const draft of drafts) {
-    const missing = CHECKED_LINE_LABELS.filter((label) => !lineValue(draft.outline, label));
-    if (missing.length) issues.push(`"${draft.title}" thiếu dòng: ${missing.join(", ")}.`);
+    const missing = checkedLineLabels().filter((label) => !lineValue(draft.outline, label));
+    const missingText = missing.join(", ");
+    if (missing.length) issues.push(promptText(LifePromptKey.RotationIssueMissing, { title: draft.title, missing: missingText }));
   }
   const tags = [...previousOutlines.slice(-1).map(parseLifeOutlineTags), ...drafts.map((d) => parseLifeOutlineTags(d.outline))];
   const firstDraft = tags.length - drafts.length;
   for (let i = Math.max(firstDraft, 1); i < tags.length; i++) {
     const title = drafts[i - firstDraft].title;
-    if (tags[i].climax && tags[i].climax === tags[i - 1].climax) issues.push(`"${title}" trùng cơ chế cao trào với truyện liền trước.`);
-    if (tags[i].group && tags[i].group === tags[i - 1].group) issues.push(`"${title}" trùng nhóm nội dung với truyện liền trước.`);
+    if (tags[i].climax && tags[i].climax === tags[i - 1].climax) issues.push(promptText(LifePromptKey.RotationIssueSameClimax, { title }));
+    if (tags[i].group && tags[i].group === tags[i - 1].group) issues.push(promptText(LifePromptKey.RotationIssueSameGroup, { title }));
   }
   for (const { draft, motifs } of lifeOutlineMotifHits(drafts, previousOutlines)) {
-    issues.push(`"${draft.title}" trùng mô-típ đã có ở hơn 2/5 truyện gần nhất: ${lifeMotifLabels(motifs).join("; ")}.`);
+    const labels = lifeMotifLabels(motifs).join("; ");
+    issues.push(promptText(LifePromptKey.RotationIssueMotif, { title: draft.title, labels }));
   }
-  const relicCount = drafts.filter((d) => bannedPhraseHits(d.outline, LIFE_RELIC_CUES).length > 0).length;
-  if (relicCount > Math.floor(drafts.length * LIFE_RELIC_MAX_SHARE)) issues.push(`${relicCount}/${drafts.length} truyện dùng bí mật qua di vật/lá thư/nhật ký, vượt 1/3.`);
+  const relicCues = lifeRelicCues();
+  const relicCount = drafts.filter((d) => bannedPhraseHits(d.outline, relicCues).length > 0).length;
+  const relicLimit = Math.floor(drafts.length * LIFE_RELIC_MAX_SHARE);
+  const total = String(drafts.length);
+  if (relicCount > relicLimit) issues.push(promptText(LifePromptKey.RotationIssueRelic, { relicCount: String(relicCount), total }));
   if (drafts.length >= PRIORITY_CHECK_MIN_STORIES) {
-    const priorityIds = new Set<string>(LIFE_CONTENT_GROUPS.filter((g) => g.priority).map((g) => g.id));
-    const priorityCount = tags.slice(firstDraft).filter((t) => t.group && priorityIds.has(t.group)).length;
-    if (Math.abs(priorityCount / drafts.length - LIFE_PRIORITY_GROUP_SHARE) > PRIORITY_SHARE_TOLERANCE) issues.push(`Nhóm Gia đình/Hôn nhân/Mẹ chồng – nàng dâu chiếm ${priorityCount}/${drafts.length}, lệch xa 50%.`);
+    const priorityGroups = lifeContentGroups().filter((g) => g.priority);
+    const priorityIdList = priorityGroups.map((g) => g.id);
+    const priorityIds = new Set<string>(priorityIdList);
+    const draftTags = tags.slice(firstDraft);
+    const priorityTags = draftTags.filter((t) => t.group && priorityIds.has(t.group));
+    const priorityCount = priorityTags.length;
+    const ratio = priorityCount / drafts.length;
+    const deviation = Math.abs(ratio - LIFE_PRIORITY_GROUP_SHARE);
+    if (deviation > PRIORITY_SHARE_TOLERANCE) issues.push(promptText(LifePromptKey.RotationIssuePriority, { priorityCount: String(priorityCount), total }));
   }
   return issues;
 }

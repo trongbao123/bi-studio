@@ -6,7 +6,7 @@ import type { ChannelId } from "@/lib/crew/channel-style";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { CRITIC_PASS_SCORE, editScript, MAX_CRITIC_ROUNDS, type Ai, type ScriptCritiqueFn } from "./editor";
 import { runLifeDoctorRounds } from "./life-doctor-rounds";
-import { LIFE_SCRIPT_RULES } from "./life";
+import { lifeScriptRules } from "./life";
 import { lifeBibleText, type LifeStoryBible } from "./life-bible";
 import { critiqueLifeScript, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS } from "./life-doctor";
 
@@ -112,8 +112,10 @@ export function historyCriticSettings(o: HistoryCriticInput): ScriptCriticSettin
 /** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có, bắt kết lặp với `previousClosings`), qua từ LIFE_DOCTOR_PASS_SCORE, dưới ngưỡng thì chờ duyệt, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
 export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosings: readonly string[] = []): ScriptCriticSettings {
   const bibleText = bible ? lifeBibleText(bible) : undefined;
-  return {
-    rules: LIFE_SCRIPT_RULES,
+  const rules = lifeScriptRules();
+
+  const settings: ScriptCriticSettings = {
+    rules,
     storyBibleText: bibleText,
     passScore: LIFE_DOCTOR_PASS_SCORE,
     blockScore: LIFE_DOCTOR_PASS_SCORE,
@@ -121,4 +123,6 @@ export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosing
     reviewer: DOCTOR_REVIEWER,
     critique: (ai, doctorInput) => critiqueLifeScript(ai, { ...doctorInput, bibleText, previousClosings }),
   };
+
+  return settings;
 }

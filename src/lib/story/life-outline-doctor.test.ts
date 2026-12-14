@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Ai } from "./editor";
 import { lifeAvoidBlock } from "./life-anti-template";
-import { LIFE_FORBIDDEN_TROPES } from "./life-direction";
+import { lifeDisqualifiers, lifeForbiddenTropes } from "./life-direction";
 import { lifeEnding } from "./life";
-import { LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_RUBRIC, LIFE_DOCTOR_CRITICAL_SCORE_CAP, type LifeDoctorFinding } from "./life-doctor";
+import { LIFE_DOCTOR_PASS_SCORE, lifeDoctorCriteria, LIFE_DOCTOR_CRITICAL_SCORE_CAP, type LifeDoctorFinding } from "./life-doctor";
 import { lifeStoryBibleSchema, type LifeStoryBibleDraft } from "./life-bible";
 import { critiqueLifeOutline, lifeOutlineDoctorPrompt, lifeOutlineRevisionPrompt, reviseLifeStoryBible } from "./life-outline-doctor";
 
@@ -44,9 +44,9 @@ describe("lifeOutlineDoctorPrompt", () => {
   it("[AC-1] dùng đúng 7 trục và trần của LIFE_DOCTOR_RUBRIC, nói rõ chấm KẾ HOẠCH không chấm văn phong, kèm hồ sơ", () => {
     const { system, prompt } = lifeOutlineDoctorPrompt({ bibleText: "HỒ SƠ-XYZ", story: STORY });
 
-    for (const axis of LIFE_DOCTOR_RUBRIC) expect(prompt).toContain(`${axis.id} (tối đa ${axis.max})`);
-    expect(`${system}\n${prompt}`).toContain("KẾ HOẠCH");
-    expect(prompt).toContain("văn phong");
+    for (const axis of lifeDoctorCriteria()) expect(prompt).toContain(`${axis.id} (tối đa ${axis.max}): ${axis.criterion}`);
+    expect(system).toContain("[life.outline_doctor_system]");
+    expect(prompt).toContain("[life.outline_doctor_prompt]");
     expect(prompt).toContain("HỒ SƠ-XYZ");
   });
 
@@ -56,7 +56,7 @@ describe("lifeOutlineDoctorPrompt", () => {
     expect(prompt).toContain("Tiêu Đề Hứa Hẹn");
     expect(prompt).toContain("Bà bị đuổi.");
     expect(prompt).toContain(lifeEnding(STORY.number));
-    expect(prompt).toContain("lời hứa của tiêu đề");
+    expect(prompt).toContain("[life.outline_doctor_prompt]");
   });
 });
 
@@ -132,10 +132,10 @@ describe("reviseLifeStoryBible", () => {
     expect(prompt).toContain("Tiêu Đề Hứa Hẹn");
     expect(prompt).toContain("Bà bị đuổi.");
     expect(prompt).toContain(lifeEnding(STORY.number));
-    expect(prompt).toContain("NGƯỜI KỂ (chốt ở dàn ý");
+    expect(prompt).toContain("[life.architect_ctx_narrator]");
     expect(prompt).toContain(lifeAvoidBlock(AVOID));
-    for (const trope of LIFE_FORBIDDEN_TROPES) expect(prompt).toContain(trope.id);
-    expect(prompt).toContain("GIỮ NGUYÊN hướng đã chọn");
+    for (const trope of lifeForbiddenTropes()) expect(prompt).toContain(trope.label);
+    expect(prompt).toContain("[life.outline_revision_prompt]");
   });
 
   it("[vòng 2] dính lỗi loại ngay mà không có finding critical: lỗi loại ngay thành việc phải sửa, vẫn gọi AI sửa", async () => {
@@ -145,7 +145,7 @@ describe("reviseLifeStoryBible", () => {
 
     expect(await reviseLifeStoryBible(ai, { bible: bibleOf(), story: STORY, verdict: disqualified })).toBe(revised);
     const [request] = generateJson.mock.calls[0] as unknown as [{ prompt: string }];
-    expect(request.prompt).toContain("cả truyện phụ thuộc một twist cuối");
+    expect(request.prompt).toContain(`[life.outline_disqualified_task] ${lifeDisqualifiers().find((d) => d.id === "phu-thuoc-twist-cuoi")?.label}`);
   });
 
   it("[vòng 2] hồ sơ dài hơn 12000 ký tự vẫn được Doctor thấy đủ (không cắt)", async () => {

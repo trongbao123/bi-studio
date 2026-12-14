@@ -18,9 +18,9 @@ describe("truyện chuyện đời ~1 tiếng", () => {
   });
 
   it("lượt giữa dặn chưa kết; lượt cuối dặn kết trọn vẹn", () => {
-    expect(lifeContinueTask(3000)).toContain("CHƯA kết truyện");
-    expect(lifeContinueTask(LIFE_TARGET_WORDS - LIFE_PART_WORDS)).toContain("kết trọn vẹn");
-    expect(lifeContinueTask(LIFE_TARGET_WORDS - 500)).toContain(`khoảng ${LIFE_PART_WORDS} từ`);
+    expect(lifeContinueTask(3000)).toContain("[life.continue_middle]");
+    expect(lifeContinueTask(LIFE_TARGET_WORDS - LIFE_PART_WORDS)).toContain("[life.continue_final]");
+    expect(lifeContinueTask(LIFE_TARGET_WORDS - 500)).toContain(String(LIFE_PART_WORDS));
   });
 });
 

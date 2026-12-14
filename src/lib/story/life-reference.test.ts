@@ -37,8 +37,8 @@ describe("life reference AC-2", () => {
     expect(parseTimedVtt("WEBVTT\n\n00:00:03.000 --> 00:00:01.000\nbad\n\nuntimed")).toEqual([]);
   });
   it("rejects oversized lessons and missing data", () => {
-    expect(lifeReferenceSchema.safeParse({ lesson: "a".repeat(1501), videos: [], scannedAt: new Date().toISOString() }).success).toBe(false);
-    expect(lifeReferenceSchema.safeParse(null).success).toBe(false);
+    expect(lifeReferenceSchema().safeParse({ lesson: "a".repeat(1501), videos: [], scannedAt: new Date().toISOString() }).success).toBe(false);
+    expect(lifeReferenceSchema().safeParse(null).success).toBe(false);
   });
 });
 

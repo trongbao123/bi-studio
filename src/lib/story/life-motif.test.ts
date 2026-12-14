@@ -1,8 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { lifeAvoidBlock, lifeAvoidFromStories } from "./life-anti-template";
 import { lifeMotifsIn, lifeOutlineMotifSplit, lifeOverusedMotifs, LIFE_MOTIF_MAX_RECENT, LIFE_MOTIF_WINDOW } from "./life-motif";
 import { pickLifeDirection, type LifeStoryDirection } from "./life-plot-options";
 import { lifeOutlineDirectionIssues } from "./life-rotation";
+
+/** Từ khoá giả (ngắn) cho 12 mô-típ theo thứ tự trong mã; mục nào không dùng thì là từ bịa. */
+const TEST_MOTIF_CUES = [
+  "chiếc hộp|cái hộp|hộp thiếc|hộp bánh",
+  "giấu|giấu giếm",
+  "vay|nợ",
+  "phong bì",
+  "giỗ|đám giỗ",
+  "bà tư|bác tư",
+  "tkthu1|tkthu2",
+  "tksotk1|tksotk2",
+  "tkdc1|tkdc2",
+  "tknk1|tknk2",
+  "tkbenh1|tkbenh2",
+  "tkhs1|tkhs2",
+];
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), "life.motif_cues": { list: TEST_MOTIF_CUES } });
+});
+
+afterEach(() => installPromptPack(buildFixturePack()));
 
 const BOX_OUTLINE = "- Bà Năm mở chiếc hộp thiếc cũ sau đám giỗ chồng.\n- Con trai giấu nợ.";
 const FRESH_OUTLINE = "- Con dâu chặn cửa không cho mẹ chồng vào nhà, anh em tranh nhau mảnh đất.";
@@ -81,7 +105,7 @@ describe("loại dàn ý trùng mô-típ", () => {
 
   it("lifeOutlineDirectionIssues báo dàn ý trùng mô-típ", () => {
     const issues = lifeOutlineDirectionIssues([{ title: "Hộp", outline: "- Cô tìm thấy hộp thiếc trong tủ." }], previous);
-    expect(issues.some((m) => m.includes('"Hộp"') && m.includes("mô-típ"))).toBe(true);
+    expect(issues.some((m) => m.includes("[life.rotation_issue_motif]") && m.includes("Hộp"))).toBe(true);
   });
 });
 
@@ -91,13 +115,13 @@ describe("khối 'không dùng lại' nêu mô-típ lặp", () => {
 
   it("≥3/5 truyện gần nhất dùng hộp → khối prompt cấm làm đồ vật/bí mật chính", () => {
     const block = lifeAvoidBlock(lifeAvoidFromStories(rows(5)));
-    expect(block).toContain("Mô-típ đã lặp");
-    expect(block).toContain("hộp");
+    expect(block).toContain("[life.avoid_motif_line]");
+    expect(block).toContain("[life.motif_labels#1]");
   });
 
   it("chưa quá tay → không có dòng mô-típ", () => {
     const mixed = [...rows(2), { title: "X", content: "Chuyện khác hẳn. Hai anh em tranh đất." }];
-    expect(lifeAvoidBlock(lifeAvoidFromStories(mixed))).not.toContain("Mô-típ đã lặp");
+    expect(lifeAvoidBlock(lifeAvoidFromStories(mixed))).not.toContain("[life.avoid_motif_line]");
   });
 });
 

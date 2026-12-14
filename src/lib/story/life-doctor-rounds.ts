@@ -3,7 +3,9 @@ import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { ScriptCritique } from "./editor";
 import { critiqueLifeScript, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS, type LifeDoctorCritique } from "./life-doctor";
 import { reviseWholeLifeScript } from "./life-doctor-revision";
-import { LIFE_ACTS, LIFE_STYLE_MASTER } from "./life-direction";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+import { lifeActs, lifeStyleMaster } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
 import type { ScriptCriticOutcome, ScriptCriticRoundInput } from "./script-critic";
 
@@ -87,18 +89,27 @@ async function reviseGradedDraft({ input, draft }: ReviseGradedDraftInput): Prom
   return rewriteWeakestAct({ input, draft });
 }
 
-/** Viết lại TOÀN hồi Doctor chấm yếu nhất; `null` khi Doctor không xác định được ranh giới hồi hợp lệ hoặc Writer trả rỗng/không đổi. */
+/** Viết lại hồi yếu nhất theo Doctor; `null` khi ranh giới hồi không hợp lệ hoặc Writer không trả bản khác. */
 async function rewriteWeakestAct({ input, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
   const paras = splitParagraphs(draft.text);
   const act = draft.verdict.weakestAct;
   if (!act) return null;
-  const hasValidActNumber = Number.isInteger(act.act) && act.act >= 1 && act.act <= LIFE_ACTS.length;
+
+  const hasValidActNumber = Number.isInteger(act.act) && act.act >= 1 && act.act <= lifeActs().length;
   const hasValidParagraphRange = Number.isInteger(act.startPara) && Number.isInteger(act.endPara)
     && act.startPara >= 0 && act.endPara >= act.startPara && act.endPara < paras.length;
   if (!hasValidActNumber || !hasValidParagraphRange) return null;
+
+  const styleMaster = lifeStyleMaster();
+  const script = paras.map((para, index) => `[${index}] ${para}`).join("\n\n");
+  const bibleText = input.storyBibleText ?? "Chưa có hồ sơ";
+  const rules = input.rules.join("\n");
+  const critique = JSON.stringify(draft.verdict);
+  const range = { act: String(act.act), startPara: String(act.startPara), endPara: String(act.endPara) };
+  const prompt = promptText(LifePromptKey.RewriteActPrompt, { ...range, bibleText, rules, critique, script });
   const rewritten = await input.ai.generateText({
-    system: `Bạn là tác giả chuyện đời. ${LIFE_STYLE_MASTER}`,
-    prompt: `Viết lại TOÀN hồi ${act.act}, từ đoạn [${act.startPara}] tới [${act.endPara}] theo phản biện Script Doctor. Chỉ trả nội dung hồi thay thế, không tiêu đề, không sửa các hồi khác. Giữ dữ kiện, nhân vật và nối nhân quả với phần trước/sau.\nHồ sơ truyện: ${input.storyBibleText ?? "Chưa có hồ sơ"}\nLuật: ${input.rules.join("\n")}\nPhản biện: ${JSON.stringify(draft.verdict)}\nKịch bản đã chấm:\n${paras.map((para, index) => `[${index}] ${para}`).join("\n\n")}`,
+    system: promptText(LifePromptKey.RewriteActSystem, { styleMaster }),
+    prompt,
     job: "script-doctor", tier: "quality", maxOutputTokens: 16000,
   });
   if (!rewritten?.trim()) return null;

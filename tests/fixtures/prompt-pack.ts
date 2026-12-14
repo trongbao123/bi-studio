@@ -1,6 +1,7 @@
 import { PROMPT_KEYS } from "@/lib/prompts/registry";
 import { PromptKind } from "@/lib/prompts/enums/PromptKind.enum";
 import type { PromptEntries, PromptValue } from "@/lib/prompts/store";
+import { lifeFixtureOverrides } from "./life-pack";
 
 /** Số phần tử mỗi danh sách trong fixture. */
 export const FIXTURE_LIST_SIZE = 3;
@@ -17,5 +18,5 @@ export function buildFixturePack(): PromptEntries {
     pack[key] = { list: Array.from({ length: FIXTURE_LIST_SIZE }, (_item, index) => `[${key}#${index + 1}]`) };
   }
 
-  return pack;
+  return { ...pack, ...lifeFixtureOverrides() };
 }

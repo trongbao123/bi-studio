@@ -2,6 +2,8 @@
 // (mặt như kẻ trộm trong khi người đó trả ví). Giờ 3 phương án khác bố cục; MỘT khối chữ 2–4 từ, ≤ 16 ký tự, không lặp ý tiêu đề
 // (#10013 có 3 khối chữ, trái luật; chủ kênh chốt 12/12/2026: 2–3 từ to bên phải, mặt bên trái).
 import type { ThumbId } from "@/../pipeline/thumb-plan";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export const LIFE_THUMB_MIN_WORDS = 2;
 export const LIFE_THUMB_MAX_WORDS = 4;
@@ -13,38 +15,48 @@ const REPEAT_MIN_RATIO = 0.6;
 const REPEAT_MIN_WORD_CHARS = 3;
 
 /** Luật chữ thumbnail chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI hay chép). */
-export const LIFE_THUMB_TEXT_RULE =
-  `MỘT khối chữ duy nhất, 2–3 từ IN HOA (tối đa ${LIFE_THUMB_MAX_WORDS} từ), tối đa ${LIFE_THUMB_MAX_CHARS} ký tự, đặt to bên phải, mặt người bên trái: vai vế CHỈ lấy từ cặp vai có trong tiêu đề video (không thêm vai ngoài tiêu đề: tiêu đề vợ–chồng thì không viết MẸ…) + hành động phũ, hoặc vai vế + một con số; ` +
-  "người lướt đọc 1 giây là hiểu ai làm gì ai (thumbnail CTR cao nhất của kênh: 3 từ nêu đúng cặp quan hệ + hành động, hai nhân vật đối đầu cùng thấy rõ mặt). Chữ vàng/trắng cỡ lớn trên nền tối, một màu chủ đạo, tối đa 2 nhân vật trong khung, mặt người trung niên/lớn tuổi rõ cảm xúc; không nhồi thêm nhãn phụ, khối chữ thứ hai hay mũi tên. KHÔNG lặp nguyên văn ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
-  "KHÔNG hình ảnh ẩn dụ văn vẻ, KHÔNG tên nhân vật, KHÔNG nói kết quả, và phải đúng với truyện (đừng gán tội / hành động trái với diễn biến thật)";
+export function lifeThumbTextRule(): string {
+  return promptText(LifePromptKey.ThumbTextRule, { maxWords: String(LIFE_THUMB_MAX_WORDS), maxChars: String(LIFE_THUMB_MAX_CHARS) });
+}
 
 /** Chỗ đặt chữ của cả 3 phương án chuyện đời: chữ to bên phải, mặt người bên trái (khác kênh tu tiên — phương án a để chữ dưới). */
 export const LIFE_THUMB_LAYOUT: Record<ThumbId, "right" | "bottom"> = { a: "right", b: "right", c: "right" };
 
 /** Gợi ý khung hình của từng phương án chuyện đời, nối sau prompt AI viết. */
-export const LIFE_THUMB_STYLE: Record<ThumbId, string> = {
-  a: "the story's main turning-point moment: the main character's face clearly readable and emotional at the decisive event, the story's key object or the other main character in frame, real setting of THIS story, figures on the LEFT 60% of the frame, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
-  b: "close-up of the main character's face filling about 50% of the frame, looking straight into the camera, holding the story's key object which is lit up clearly, strong emotion, face on the LEFT, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
-  c: "the TWO main characters of the story facing each other or embracing in the story's real setting, both faces readable and emotional, both on the LEFT 60% of the frame, darker simpler RIGHT 40% for text, realistic cinematic photo, high contrast",
-};
+export function lifeThumbStyle(): Record<ThumbId, string> {
+  const style = {
+    a: promptText(LifePromptKey.ThumbStyleA),
+    b: promptText(LifePromptKey.ThumbStyleB),
+    c: promptText(LifePromptKey.ThumbStyleC),
+  };
+
+  return style;
+}
 
 /** Luật chọn nhân vật cho 3 prompt ảnh — chặn AI bịa người không có trong truyện (#10013: ông già, đám đông hàng xóm). */
-export const LIFE_THUMB_CAST_RULE =
-  "Trước khi viết 3 prompt ảnh, liệt kê nhân vật CÓ trong truyện (vai + ngoại hình tiếng Anh: tuổi, mặt, tóc, quần áo) rút từ dàn ý và truyện, kèm đồ vật then chốt và bối cảnh thật. " +
-  "Prompt ảnh CHỈ được dùng nhân vật trong danh sách; CẤM thêm nhân vật mới (hàng xóm, đám đông, ông già, người lạ…) nếu truyện không có. " +
-  "Mỗi prompt nêu rõ AI xuất hiện, đồ vật then chốt và bối cảnh thật của truyện. " +
-  "A = khoảnh khắc biến cố chính, nhân vật chính rõ mặt; B = cận mặt cảm xúc cầm đồ vật then chốt; C = hai nhân vật chính đối diện hoặc ôm nhau ở bối cảnh truyện. " +
-  "Chữ thumbnail của 3 phương án có thể khác nhau, đều đúng sự thật truyện, gợi tò mò, không lặp nguyên tiêu đề; mọi con số phải khớp tiêu đề/dàn ý.";
+export function lifeThumbCastRule(): string {
+  return promptText(LifePromptKey.ThumbCastRule);
+}
 
 /** Mô tả mỗi phương án cho schema meta (tiếng Anh, cho model ảnh). */
-export const LIFE_THUMB_CAST_FIELD =
-  "English: list of characters that really exist in THIS story (role + age, face, hair, clothes), the key object, and the real setting; the 3 image prompts may use ONLY these characters";
-export const LIFE_THUMB_PROMPT_A =
-  "English image prompt, thumbnail A (main turning point): the story's decisive moment with the main character's face clearly visible and emotional, the key object or other main character in frame, in the story's real setting; ONLY characters from the cast list, no invented people";
-export const LIFE_THUMB_PROMPT_B =
-  "English image prompt, thumbnail B: close-up of the main character's face (~50% of the frame) looking straight at the camera, holding the story's KEY OBJECT which is clearly lit, strong emotion, face on the LEFT half, darker simpler RIGHT 40% for text; ONLY characters from the cast list";
-export const LIFE_THUMB_PROMPT_C =
-  "English image prompt, thumbnail C: the TWO main characters of the story facing each other or embracing in the story's real setting, both faces readable and emotional, on the LEFT 60%, darker simpler RIGHT 40% for text; ONLY characters from the cast list";
+export function lifeThumbCastField(): string {
+  return promptText(LifePromptKey.ThumbCastField);
+}
+
+/** Mô tả cho prompt ảnh thumbnail phương án A (khoảnh khắc biến cố chính). */
+export function lifeThumbPromptA(): string {
+  return promptText(LifePromptKey.ThumbPromptA);
+}
+
+/** Mô tả cho prompt ảnh thumbnail phương án B (cận mặt cầm đồ vật then chốt). */
+export function lifeThumbPromptB(): string {
+  return promptText(LifePromptKey.ThumbPromptB);
+}
+
+/** Mô tả cho prompt ảnh thumbnail phương án C (hai nhân vật chính đối diện). */
+export function lifeThumbPromptC(): string {
+  return promptText(LifePromptKey.ThumbPromptC);
+}
 
 const normalizeWords = (text: string) =>
   text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
@@ -103,7 +115,9 @@ export function unknownThumbNumbers(text: string, facts: LifeThumbFacts): string
 }
 
 /** Đơn vị đi liền sau số ("21 năm", "60 tuổi") — bỏ cùng số sai để chữ không còn dính đơn vị mồ côi. */
-const UNIT_AFTER_NUMBER = "năm|tuổi|tháng|ngày|giờ|phút|giây|lần|đồng|triệu|nghìn|ngàn|tỷ|tỉ|người|đứa|con|cái|mẹ|cha|bà|ông";
+function thumbNumberUnits(): string {
+  return promptText(LifePromptKey.ThumbNumberUnits);
+}
 
 /**
  * Sửa số sai trong chữ thumbnail: BỎ số sai (kèm đơn vị đi liền sau) — không thay bằng số khác vì số tiêu đề không cùng đại lượng
@@ -112,7 +126,9 @@ const UNIT_AFTER_NUMBER = "năm|tuổi|tháng|ngày|giờ|phút|giây|lần|đ�
 export function fixThumbNumbers(text: string, facts: LifeThumbFacts): string {
   const bad = new Set(unknownThumbNumbers(text, facts));
   if (!bad.size) return text;
-  const withUnit = new RegExp(`\\d+(?:\\s+(?:${UNIT_AFTER_NUMBER})(?![\\p{L}]))?`, "giu");
+
+  const units = thumbNumberUnits();
+  const withUnit = new RegExp(`\\d+(?:\\s+(?:${units})(?![\\p{L}]))?`, "giu");
   return text.replace(withUnit, (token) => (bad.has(token.match(/\d+/)?.[0] ?? "") ? "" : token)).replace(/\s+/g, " ").trim();
 }
 
@@ -173,27 +189,22 @@ export type LifeThumbRequestInput = {
 
 /** Prompt gửi AI cho lệnh lifethumbs: chương + tiêu đề video + ngoại hình nhân vật chính + lời hứa khoá; luật nhân vật/chữ ở LIFE_THUMB_CAST_RULE. */
 export function lifeThumbRequest(o: LifeThumbRequestInput) {
-  const system = "Bạn là chuyên gia thumbnail YouTube kênh truyện audio chuyện đời Việt Nam, tối ưu tỉ lệ bấm nhưng TRUNG THÀNH với truyện: không bịa nhân vật, không bịa con số.";
+  const system = promptText(LifePromptKey.ThumbRequestSystem);
   const lookLine = o.characterLook ? `Ngoại hình nhân vật chính (nếu có): ${o.characterLook}\n` : "";
   const promiseSection = o.promiseBlock ? `${o.promiseBlock}\n\n` : "";
-  const prompt = `Kênh: ${o.channel}
-Tiêu đề video: ${o.videoTitle}
-Truyện: ${o.chapterTitle}
-${lookLine}${promiseSection}
-Dàn ý (nguồn sự thật):
-${o.outline}
-
-Tóm tắt:
-${o.summary}
-
-Trích đoạn truyện:
-${o.content.slice(0, 6000)}
-
-Luật chữ thumbnail: ${o.textRule}
-
-${LIFE_THUMB_CAST_RULE}
-
-Viết chữ thumbnail cho 3 phương án và 3 prompt ảnh.`;
+  const vars = {
+    channel: o.channel,
+    videoTitle: o.videoTitle,
+    chapterTitle: o.chapterTitle,
+    lookLine,
+    promiseSection,
+    outline: o.outline,
+    summary: o.summary,
+    excerpt: o.content.slice(0, 6000),
+    textRule: o.textRule,
+    castRule: lifeThumbCastRule(),
+  };
+  const prompt = promptText(LifePromptKey.ThumbRequestPrompt, vars);
 
   return { system, prompt };
 }

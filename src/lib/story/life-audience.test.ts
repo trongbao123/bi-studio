@@ -12,10 +12,11 @@ describe("lifeAudienceBlock", () => {
 
   it("xếp theo view/ngày, không theo tổng view", () => {
     const block = lifeAudienceBlock([video("Cũ nhiều view", 1000, 20), video("Mới tăng nhanh", 600, 3), video("Ế", 9, 10), video("Vừa", 300, 10)], NOW);
-    const [winners, losers] = block.split("Truyện được xem ÍT nhất:");
-    expect(winners.indexOf("Mới tăng nhanh")).toBeLessThan(winners.indexOf("Cũ nhiều view"));
-    expect(losers).toContain("Ế");
-    expect(winners).not.toContain("Ế");
+    const lines = block.split("\n");
+    const lineOf = (title: string) => lines.findIndex((line) => line.includes(title));
+    expect(block).toContain("[life.audience_block]");
+    expect(lineOf("Mới tăng nhanh")).toBeLessThan(lineOf("Cũ nhiều view"));
+    expect(lineOf("Ế")).toBeGreaterThan(lineOf("Cũ nhiều view"));
   });
 
   it("bỏ video mới đăng dưới 2 ngày", () => {

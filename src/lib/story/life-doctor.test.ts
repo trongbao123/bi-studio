@@ -1,13 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import type { Ai } from "./editor";
-import { LIFE_SCRIPT_RULES } from "./life";
-import { LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
+import { lifeScriptRules } from "./life";
+import { lifeDisqualifiers, lifeForbiddenTropes, lifeStyleMaster } from "./life-direction";
 import {
   critiqueLifeScript,
   LIFE_DOCTOR_BLOCK_SCORE,
   LIFE_DOCTOR_CRITICAL_SCORE_CAP,
   LIFE_DOCTOR_LEGACY_RUBRIC,
   LIFE_DOCTOR_RUBRIC,
+  lifeDoctorCriteria,
   lifeDoctorLintIssues,
   lifeDoctorPrompt,
   lifeDoctorRubricFor,
@@ -17,6 +20,18 @@ import {
 } from "./life-doctor";
 
 vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "Nhóm mẫu có 5/8 móc đối thoại." }) }));
+
+/** Cụm sáo giả (ngắn) cài riêng cho test. */
+const TEST_CLICHE = "khóc ròng";
+
+/** Marker của ghi chú lỗi sáo (kho prompt giả). */
+const CLICHE_NOTE = "[life.doctor_cliche_note]";
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), "life.cliche_phrases": { list: [TEST_CLICHE] } });
+});
+
+afterEach(() => installPromptPack(buildFixturePack()));
 
 const FULL: LifeDoctorBreakdown = { plot: 20, escalation: 20, causality: 15, agency: 15, originality: 10, retention: 10, climax: 10 };
 const SEVENTY_TWO: LifeDoctorBreakdown = { plot: 14, escalation: 14, causality: 11, agency: 11, originality: 7, retention: 7, climax: 8 };
@@ -67,34 +82,33 @@ describe("lifeDoctorPrompt (AC-5)", () => {
 
   it("có hồ sơ: chèn hồ sơ để đối chiếu, kèm rubric, luật kênh, mô-típ cấm, đoạn đánh số", () => {
     const { prompt } = lifeDoctorPrompt({ paras, bibleText: "NỘI-DUNG-HỒ-SƠ" });
-    expect(prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(prompt).toContain("[life.doctor_bible_section]");
     expect(prompt).toContain("NỘI-DUNG-HỒ-SƠ");
-    for (const axis of LIFE_DOCTOR_RUBRIC) expect(prompt).toContain(`${axis.id} (tối đa ${axis.max})`);
-    for (const rule of LIFE_SCRIPT_RULES) expect(prompt).toContain(rule);
-    for (const trope of LIFE_FORBIDDEN_TROPES) expect(prompt).toContain(trope.label);
+    for (const axis of lifeDoctorCriteria()) expect(prompt).toContain(`${axis.id} (tối đa ${axis.max}): ${axis.criterion}`);
+    for (const rule of lifeScriptRules()) expect(prompt).toContain(rule);
+    for (const trope of lifeForbiddenTropes()) expect(prompt).toContain(trope.label);
     expect(prompt).toContain("[1] Đoạn một");
   });
 
   it("không có hồ sơ: bỏ phần đối chiếu, không ném lỗi", () => {
     const { prompt } = lifeDoctorPrompt({ paras });
-    expect(prompt).toContain(LIFE_STYLE_MASTER);
-    expect(prompt).not.toContain("HỒ SƠ TRUYỆN");
-    expect(prompt).toContain("bỏ phần đối chiếu hồ sơ");
+    expect(prompt).toContain(lifeStyleMaster());
+    expect(prompt).not.toContain("[life.doctor_bible_section]");
+    expect(prompt).toContain("[life.doctor_no_bible_note]");
   });
 
   it("có danh sách loại ngay, các điều cần phát hiện, Doctor là người phản biện không viết lại", () => {
     const { prompt, system } = lifeDoctorPrompt({ paras });
-    for (const d of LIFE_DISQUALIFIERS) expect(prompt).toContain(d.label);
-    expect(prompt).toContain("nhân vật chính quá thụ động");
-    expect(prompt).toContain("TRỪ ĐIỂM");
-    expect(system).toContain("KHÔNG phải tác giả");
-    expect(prompt).toMatch(/location[\s\S]*problem[\s\S]*severity[\s\S]*fix/);
+    for (const d of lifeDisqualifiers()) expect(prompt).toContain(d.label);
+    expect(prompt).toContain("[life.doctor_detects]");
+    expect(system).toContain("[life.doctor_system]");
+    expect(prompt).toContain("[life.doctor_prompt]");
   });
 
   it("lỗi cấu trúc dặn ghi vào findings, chỉ lỗi mức đoạn mới là issues", () => {
     const { prompt } = lifeDoctorPrompt({ paras });
-    expect(prompt).toMatch(/findings:[\s\S]*bí mật lộ sớm[\s\S]*cảnh thừa/);
-    expect(prompt).toMatch(/issues: CHỈ lỗi sửa được bằng viết lại một đoạn/);
+    expect(prompt).toContain("[life.doctor_detects]");
+    expect(prompt).toContain("[life.doctor_prompt]");
   });
 });
 
@@ -102,15 +116,15 @@ describe("lifeDoctorLintIssues (AC-9, case 19, 20)", () => {
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `Đoạn ${i} bình thường.`);
 
   it("bắt câu sáo ở đúng đoạn 7, gắn nhãn [sáo]", () => {
-    const paras = [...filler(7), "Bà khóc, nước mắt tuôn như mưa suốt đêm.", ...filler(2)];
+    const paras = [...filler(7), "Bà khóc ròng suốt đêm.", ...filler(2)];
     const issues = lifeDoctorLintIssues(paras);
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ para: 7 });
-    expect(issues[0].note).toContain("[sáo]");
+    expect(issues[0].note).toContain(CLICHE_NOTE);
   });
 
   it("vẫn bắt khi viết hoa hoặc dạng NFD", () => {
-    const upper = "NƯỚC MẮT TUÔN NHƯ MƯA".normalize("NFD");
+    const upper = "KHÓC RÒNG".normalize("NFD");
     expect(lifeDoctorLintIssues(["bình thường", upper]).map((i) => i.para)).toEqual([1]);
   });
 
@@ -120,7 +134,7 @@ describe("lifeDoctorLintIssues (AC-9, case 19, 20)", () => {
 });
 
 describe("critiqueLifeScript (AC-7)", () => {
-  const text = "Đoạn 0 sạch.\n\nĐoạn 1 sạch.\n\nĐoạn 2: nước mắt tuôn như mưa.";
+  const text = "Đoạn 0 sạch.\n\nĐoạn 1 sạch.\n\nĐoạn 2: khóc ròng.";
 
   function aiReturning(verdict: unknown) {
     const generateJson = vi.fn(async () => verdict);
@@ -143,7 +157,7 @@ describe("critiqueLifeScript (AC-7)", () => {
     const { ai } = aiReturning({ breakdown: FULL, findings: [minor, critical], disqualifiers: ["ket-bai-giang"], bibleConflicts: [], issues: [] });
     const result = await critiqueLifeScript(ai, { text });
     expect(result.score).toBe(LIFE_DOCTOR_CRITICAL_SCORE_CAP);
-    expect(result.reasons[0]).toContain("[LOẠI NGAY]");
+    expect(result.reasons[0]).toContain("[life.doctor_disqualified_reason]");
     expect(result.reasons[1]).toContain("[critical]");
     expect(result.reasons[2]).toContain("[minor]");
   });
@@ -174,7 +188,7 @@ describe("critiqueLifeScript (AC-7)", () => {
     });
     const { issues } = await critiqueLifeScript(ai, { text });
     expect(issues[0]).toMatchObject({ act: 1, excerpt: "Đoạn 0 sạch." });
-    expect(issues.map((i) => [i.para, i.note.startsWith("[sáo]") ? "sáo" : i.note])).toEqual([
+    expect(issues.map((i) => [i.para, i.note.startsWith(CLICHE_NOTE) ? "sáo" : i.note])).toEqual([
       [0, "mở yếu"],
       [2, "chậm"],
       [2, "sáo"],

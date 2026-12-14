@@ -1,8 +1,10 @@
 // Sửa toàn truyện chuyện đời theo phản biện Script Doctor: mọi lỗi critical/major, góp ý theo đoạn và chỗ lệch hồ sơ
 // được sửa trong cùng một lượt bằng cách thay đúng các đoạn liên quan — lỗi mốc thời gian, nhân quả thường trải qua nhiều hồi.
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { mergeRevisedParagraphs, reviseScriptSchema, type Ai, type Prompt, type ScriptIssue } from "./editor";
 import type { LifeDoctorFinding } from "./life-doctor";
-import { LIFE_STYLE_MASTER } from "./life-direction";
+import { lifeStyleMaster } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
 
 const BLOCKING_SEVERITIES: ReadonlySet<LifeDoctorFinding["severity"]> = new Set(["critical", "major"]);
@@ -37,22 +39,15 @@ export function listLifeRevisionTasks(notes: LifeDoctorRevisionNotes): string[] 
 /** Prompt tác giả sửa toàn truyện: đưa cả kịch bản đánh số đoạn, danh sách việc phải sửa, chỉ trả các đoạn thay thế. */
 export function buildLifeRevisionPrompt(o: ReviseWholeLifeScriptInput, tasks: readonly string[]): Prompt {
   const paras = splitParagraphs(o.text);
-  return {
-    system: `Bạn là tác giả chuyện đời đang sửa bản thảo theo phản biện Script Doctor. ${LIFE_STYLE_MASTER}`,
-    prompt: `Sửa TẤT CẢ lỗi dưới đây trên toàn truyện, không bỏ lỗi nào. Lỗi mốc thời gian, số liệu, nhân quả phải sửa ở MỌI đoạn liên quan cho khớp nhau từ đầu tới cuối; lỗi nhịp/lặp thì gọt; lỗi nhân vật thụ động thì cho nhân vật chính tự quan sát, lựa chọn, hành động. Giữ cốt truyện, tên, giọng kể ngôi thứ nhất và độ dài tương đương.
+  const styleMaster = lifeStyleMaster();
+  const taskLines = tasks.map((task, index) => `${index + 1}. ${task}`).join("\n");
+  const script = paras.map((para, index) => `[${index}] ${para}`).join("\n\n");
+  const bibleText = o.storyBibleText ?? "Chưa có hồ sơ";
+  const system = promptText(LifePromptKey.RevisionSystem, { styleMaster });
+  const rules = o.rules.join("\n");
+  const prompt = promptText(LifePromptKey.RevisionPrompt, { tasks: taskLines, bibleText, rules, script });
 
-Việc phải sửa:
-${tasks.map((task, index) => `${index + 1}. ${task}`).join("\n")}
-
-Hồ sơ truyện: ${o.storyBibleText ?? "Chưa có hồ sơ"}
-Luật kênh:
-${o.rules.join("\n")}
-
-Kịch bản (đánh số đoạn 0-based):
-${paras.map((para, index) => `[${index}] ${para}`).join("\n\n")}
-
-Trả về paragraphs: CHỈ các đoạn cần thay, mỗi mục { para: số đoạn gốc, text: toàn văn đoạn mới }. Mỗi text là MỘT đoạn (không chèn dòng trống), không thêm/xoá đoạn, không trả đoạn không đổi.`,
-  };
+  return { system, prompt };
 }
 
 /**

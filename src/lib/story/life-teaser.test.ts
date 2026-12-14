@@ -1,9 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import {
   assembleLifeTeaser, bodyEventIssues, bridgeIssues, extractTeaserFromBody, hookIssues, lifeNarratorFirstPerson, lifeTeaserIssues, LIFE_BRIDGE_MAX_CHARS,
-  LIFE_BRIDGE_MIN_CHARS, LIFE_CONFLICT_TERMS, LIFE_LEAD_MAX_CHARS, LIFE_LEAD_MAX_SECONDS, LIFE_READING_CHARS_PER_SECOND, LIFE_SECOND_EVENT_CHARS, LIFE_TURN_TERMS, stripLifeMarkers, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
+  LIFE_BRIDGE_MIN_CHARS, lifeConflictTerms, LIFE_LEAD_MAX_CHARS, LIFE_LEAD_MAX_SECONDS, LIFE_READING_CHARS_PER_SECOND, LIFE_SECOND_EVENT_CHARS, lifeTurnTerms, stripLifeMarkers, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
 } from "./life-teaser";
 import { lifePromiseOf } from "./life-promise";
+
+/** Lexicon riêng cho test: mục ngắn hoặc từ chung, không phải lexicon thật; từ đơn đa nghĩa cố ý vắng mặt (L-0007). */
+const TEST_LEXICON = {
+  "life.teaser_conflict_terms": { list: ["quát", "tát", "đuổi", "ném", "giấu giếm", "phụ bạc"] },
+  "life.teaser_turn_terms": { list: ["bỗng", "reo"] },
+  "life.bridge_time_terms": { list: ["hôm ấy", "cái đêm", "mười năm trước", "sau mười năm"] },
+  "life.bridge_cause_terms": { list: ["để hiểu", "kể lại", "bắt đầu từ"] },
+  "life.bridge_stop_words": { list: ["tôi", "những", "nhưng"] },
+};
+
+beforeEach(() => installPromptPack({ ...buildFixturePack(), ...TEST_LEXICON }));
+afterEach(() => installPromptPack(buildFixturePack()));
 
 const PROMISE = lifePromiseOf({ title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Trưa Nắng", outline: "" });
 
@@ -121,12 +135,12 @@ describe("C3 bridgeIssues — câu nối về đầu truyện", () => {
 
   it("đủ dài nhưng thiếu mốc thời gian/nhân quả → trượt", () => {
     const issues = bridgeIssues("Mọi chuyện rồi cũng diễn ra như vậy thôi mà, chẳng ai ngờ tới điều đó.", true);
-    expect(issues.some((i) => i.includes("mốc"))).toBe(true);
+    expect(issues.some((i) => i.includes("[life.teaser_issue_bridge_anchor]"))).toBe(true);
   });
 
   it("ngôi thứ ba mà có 'tôi' → trượt; ngôi 1 mà thiếu 'tôi' → trượt", () => {
-    expect(bridgeIssues(BRIDGE, false).some((i) => i.includes("ngôi"))).toBe(true);
-    expect(bridgeIssues("Nhưng để hiểu vì sao bà Năm đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm bà về làm dâu nhà này.", true).some((i) => i.includes("ngôi"))).toBe(true);
+    expect(bridgeIssues(BRIDGE, false).some((i) => i.includes("[life.teaser_issue_stray_first_person]"))).toBe(true);
+    expect(bridgeIssues("Nhưng để hiểu vì sao bà Năm đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm bà về làm dâu nhà này.", true).some((i) => i.includes("[life.teaser_issue_missing_first_person]"))).toBe(true);
   });
 
   it("ngôi không xác định (null) → không kiểm ngôi", () => {
@@ -139,10 +153,10 @@ describe("C3 bridgeIssues — câu nối về đầu truyện", () => {
 
   it("biên độ dài 40–240", () => {
     const withLength = (n: number) => `${"Đêm ấy ".repeat(40)}tôi`.slice(0, n - 1).concat("i");
-    expect(bridgeIssues(withLength(LIFE_BRIDGE_MIN_CHARS - 1), null).some((i) => i.includes("ký tự"))).toBe(true);
-    expect(bridgeIssues(withLength(LIFE_BRIDGE_MAX_CHARS + 1), null).some((i) => i.includes("ký tự"))).toBe(true);
-    expect(bridgeIssues(withLength(LIFE_BRIDGE_MIN_CHARS), null).some((i) => i.includes("ký tự"))).toBe(false);
-    expect(bridgeIssues(withLength(LIFE_BRIDGE_MAX_CHARS), null).some((i) => i.includes("ký tự"))).toBe(false);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MIN_CHARS - 1), null).some((i) => i.includes("[life.teaser_issue_bridge_length]"))).toBe(true);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MAX_CHARS + 1), null).some((i) => i.includes("[life.teaser_issue_bridge_length]"))).toBe(true);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MIN_CHARS), null).some((i) => i.includes("[life.teaser_issue_bridge_length]"))).toBe(false);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MAX_CHARS), null).some((i) => i.includes("[life.teaser_issue_bridge_length]"))).toBe(false);
   });
 });
 
@@ -164,7 +178,7 @@ describe("C3 nối cụt không lọt (review F2): mốc phải là CỤM và c�
 
   it("có mốc thời gian dạng cụm nhưng không dẫn ngược và không chung từ nào với đầu thân → trượt", () => {
     const issues = bridgeIssues("Hôm ấy tôi ăn cơm xong rồi đi làm như mọi ngày thôi, chẳng có gì khác cả.", true, OPENING);
-    expect(issues.some((issue) => issue.includes("đầu truyện"))).toBe(true);
+    expect(issues.some((issue) => issue.includes("[life.teaser_issue_bridge_return]"))).toBe(true);
   });
 
   it("mốc cụm + chung từ với đầu thân (cửa) → đạt", () => {
@@ -195,7 +209,7 @@ describe("C2 lexicon không overfit (review F3): từ đơn đa nghĩa không t�
   });
 
   it.each(["phụ", "ngăn", "giấu", "cấm", "chê", "chôn", "bệnh viện", "lấn", "xấu hổ", "khinh"])("từ đơn '%s' không còn trong lexicon", (term) => {
-    expect([...LIFE_CONFLICT_TERMS, ...LIFE_TURN_TERMS]).not.toContain(term);
+    expect([...lifeConflictTerms(), ...lifeTurnTerms()]).not.toContain(term);
   });
 
   it("cụm có ngữ cảnh vẫn tính: 'giấu giếm', 'phụ bạc', 'bị chê bai'", () => {
@@ -224,7 +238,7 @@ describe("marker bền cho teaser (review F1)", () => {
 
   it("lifeTeaserIssues báo C4 khi thân đổi làm teaser không còn trong thân", () => {
     const issues = lifeTeaserIssues({ content: assembleLifeTeaser(TEASER, BRIDGE, body), promise: PROMISE, narratorFirstPerson: true });
-    expect(issues.some((issue) => issue.includes("không có trong thân"))).toBe(true);
+    expect(issues.some((issue) => issue.includes("[life.teaser_issue_absent]"))).toBe(true);
   });
 });
 
@@ -234,7 +248,7 @@ describe("teaser + nối ≤ 30 giây ở tốc độ đọc thật (review mino
     const body = ["Bỗng có tiếng gõ cửa dồn dập giữa đêm.", ...Array.from({ length: 10 }, (_, i) => `Đoạn ${i} kể thêm chi tiết.`), TEASER].join("\n\n");
     const issues = lifeTeaserIssues({ content: `${TEASER}\n\n${longBridge}\n\n${body}`, promise: PROMISE, narratorFirstPerson: true });
     expect(TEASER.length + longBridge.length).toBeGreaterThan(LIFE_LEAD_MAX_CHARS);
-    expect(issues.some((issue) => issue.includes("giây"))).toBe(true);
+    expect(issues.some((issue) => issue.includes("[life.teaser_issue_lead_over]"))).toBe(true);
   });
 
   it("giới hạn teaser/nối suy ra từ 30 giây × tốc độ đọc", () => {
@@ -251,17 +265,17 @@ describe("C4 teaserMatchIssues — teaser có thật trong thân", () => {
 
   it("teaser bịa (không có trong thân) → trượt", () => {
     const invented = "“Ra khỏi đây ngay!” Ông chủ nhà thét lên, hất tung cả mâm cơm xuống nền gạch. Mọi người im phăng phắc, chỉ nghe tiếng bát vỡ loảng xoảng dưới chân, còn con dâu thì đứng chết lặng bên cửa bếp.";
-    expect(teaserMatchIssues(invented, bodyWith(TEASER), PROMISE).some((i) => i.includes("không có trong thân"))).toBe(true);
+    expect(teaserMatchIssues(invented, bodyWith(TEASER), PROMISE).some((i) => i.includes("[life.teaser_issue_absent]"))).toBe(true);
   });
 
   it("teaser lấy từ 10% đầu thân → trượt vì quá sớm", () => {
     const early = [TEASER, ...filler(60, "z")].join("\n\n");
-    expect(teaserMatchIssues(TEASER, early, PROMISE).some((i) => i.includes("%"))).toBe(true);
+    expect(teaserMatchIssues(TEASER, early, PROMISE).some((i) => i.includes("[life.teaser_issue_too_early]"))).toBe(true);
   });
 
   it("teaser không nhắc vai vế nào của lời hứa → trượt", () => {
     const noRole = "“Cút ngay!” Bà ta quát lên, ném chiếc va li xuống sân. Cả xóm đứng nhìn, không ai nói nổi một lời bênh vực. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng, nghe tiếng khóa lách cách.";
-    expect(teaserMatchIssues(noRole, bodyWith(noRole), PROMISE).some((i) => i.includes("vai vế"))).toBe(true);
+    expect(teaserMatchIssues(noRole, bodyWith(noRole), { roles: ["mẹ chồng", "con dâu"] }).some((i) => i.includes("[life.teaser_issue_role]"))).toBe(true);
   });
 });
 

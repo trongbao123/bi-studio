@@ -1,10 +1,13 @@
 // Script Doctor chuyện đời: người chấm CẢ kịch bản thay Critic chung — thang 100 theo 8 trục, đối chiếu hồ sơ truyện (nếu có),
 // cộng thêm kiểm tra máy câu sáo. Tổng điểm do CODE cộng từ các trục đã kẹp (model tự cộng hay sai), không tin `score` model trả.
 import { z } from "zod";
+import { lazyDescribed } from "./life-schema";
 import { scriptCritiqueSchema, type Ai, type Prompt, type ScriptCritique, type ScriptIssue } from "./editor";
-import { LIFE_SCRIPT_RULES } from "./life";
-import { bannedPhraseHits, LIFE_CLICHE_PHRASES, lifeClosingIssues } from "./life-anti-template";
-import { LIFE_ACTS, LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptList, promptText } from "@/lib/prompts/store";
+import { lifeScriptRules } from "./life";
+import { bannedPhraseHits, lifeClichePhrases, lifeClosingIssues } from "./life-anti-template";
+import { LIFE_ACT_SHARES, LIFE_DISQUALIFIER_IDS, lifeDisqualifiers, lifeForbiddenTropes, lifeStyleMaster } from "./life-direction";
 import { getLifeReference } from "./life-reference";
 import { splitParagraphs } from "./paragraphs";
 
@@ -29,14 +32,21 @@ const LIST_MAX_ITEMS = 12;
  * (và khoá tương ứng trong `lifeDoctorSchema`).
  */
 export const LIFE_DOCTOR_RUBRIC = [
-  { id: "plot", max: 20, criterion: "Chất lượng cốt truyện: tiền đề và xung đột trung tâm đủ lớn, mỗi hồi có diễn biến làm tình thế đổi, động cơ các bên thuyết phục, phản diện nhiều chiều, không dựa vào một cú twist cuối" },
-  { id: "escalation", max: 20, criterion: "Xung đột và mức độ leo thang: 4–5 lần đối đầu thực sự, mỗi lần đổi ít nhất một yếu tố (quyền lực, quan hệ, lợi ích, thông tin, rủi ro, lựa chọn, cái giá), lần sau là hệ quả của lần trước, không lặp một kiểu cãi to dần" },
-  { id: "causality", max: 15, criterion: "Logic và nhân quả: mâu thuẫn phát triển từ lựa chọn của nhân vật chứ không từ trùng hợp, không gượng ép, tình tiết ức chế đều có giá trị, không lỗ hổng, không lộ sớm" },
-  { id: "agency", max: 15, criterion: "Tính chủ động của nhân vật chính: quan sát, suy nghĩ, lựa chọn, phản kháng; bước ngoặt lớn nhất xuất phát từ hành động của họ, không chỉ chịu đựng / nhẫn nhịn / chờ giải cứu / chờ bí mật lộ ra" },
-  { id: "originality", max: 10, criterion: "Tính nguyên bản: không trùng cốt truyện tác phẩm trước; TRỪ ĐIỂM mô-típ bí mật sau đám tang, di vật, lá thư, sổ tiết kiệm, hy sinh âm thầm nếu dùng theo công thức quen thuộc; khó đoán mà vẫn hợp lý" },
-  { id: "retention", max: 10, criterion: "Khả năng giữ chân: video đã mở bằng đoạn trích cao trào (teaser) rồi câu nối nên thân KHÔNG cần mở bằng cảnh mà tiêu đề nói tới và KHÔNG lặp cảnh cao trào ở đầu thân; thân mở bằng đúng thời điểm câu nối dẫn về, có xung đột hoặc biến cố sớm (trước ~1300 ký tự đầu), luôn có câu hỏi muốn biết tiếp, đếm các sự việc thực sự làm tình thế đổi trong kịch bản và ghi vào turnCount (mỗi sự việc tính một lần); dưới 10 nhịp thì trừ ít nhất 2 điểm trục retention và nêu rõ trong axisReasons.retention, không cảnh thừa, không câu giờ, không lặp thông tin/cảm xúc/lời thoại" },
-  { id: "climax", max: 10, criterion: "Cao trào và sự giải toả: cao trào tương xứng với xung đột, do nhân vật chính tạo ra; hậu quả thực tế cho người gây xung đột; kết giải toả tương xứng, dư âm tự nhiên, không giảng đạo" },
+  { id: "plot", max: 20 },
+  { id: "escalation", max: 20 },
+  { id: "causality", max: 15 },
+  { id: "agency", max: 15 },
+  { id: "originality", max: 10 },
+  { id: "retention", max: 10 },
+  { id: "climax", max: 10 },
 ] as const;
+
+/** Thang chấm hiện hành kèm tiêu chí (tiêu chí lấy từ kho prompt, cùng thứ tự `LIFE_DOCTOR_RUBRIC`). */
+export function lifeDoctorCriteria(): { id: LifeDoctorAxisId; max: number; criterion: string }[] {
+  const criteria = promptList(LifePromptKey.DoctorCriteria);
+
+  return LIFE_DOCTOR_RUBRIC.map((axis, index) => ({ ...axis, criterion: criteria[index] }));
+}
 
 /** Thang 8 trục cũ (10/12/2026): chỉ để Studio đọc điểm đã lưu — Doctor không còn chấm theo thang này. */
 export const LIFE_DOCTOR_LEGACY_RUBRIC = [
@@ -65,10 +75,11 @@ export function lifeDoctorRubricFor(breakdown: Readonly<Record<string, number>>)
 }
 
 const axisScore = z.number();
-const disqualifierIds = LIFE_DISQUALIFIERS.map((d) => d.id) as [string, ...string[]];
+/** Mã lỗi loại ngay cho schema zod (dựng lúc import, không cần kho prompt). */
+const disqualifierIds = LIFE_DISQUALIFIER_IDS as unknown as [string, ...string[]];
 const SEVERITIES = ["critical", "major", "minor"] as const;
 
-/** Một nhận xét của Doctor: vị trí, vấn đề, mức độ, hướng xử lý (gợi ý — quyền quyết định cách sửa thuộc về tác giả). */
+/** Một nhận xét của Doctor: vị trí, vấn đề, mức độ và hướng xử lý (chỉ là gợi ý cho tác giả). */
 export const lifeDoctorFindingSchema = z.object({
   location: z.string().describe("Vị trí: đoạn số / hồi / đoạn truyện nào"),
   problem: z.string().describe("Vấn đề"),
@@ -77,11 +88,15 @@ export const lifeDoctorFindingSchema = z.object({
 });
 export type LifeDoctorFinding = z.infer<typeof lifeDoctorFindingSchema>;
 
+/** Trường số nhịp đổi tình thế, mô tả đọc từ kho prompt khi dùng. */
+const turnCountSchema = lazyDescribed(() => z.number().int().nonnegative(), LifePromptKey.SchemaDoctorTurnCount);
+
 /** Schema Script Doctor: góp ý theo đoạn như Critic, bỏ `score` (code tự cộng) và thêm bảng điểm, nhận xét có cấu trúc, lỗi loại ngay, chỗ lệch hồ sơ. */
+// clean-scan-allow: schema zod khai báo từng trường bằng lời gọi dựng schema, không tách khỏi object literal
 export const lifeDoctorSchema = scriptCritiqueSchema.omit({ score: true }).extend({
-  turnCount: z.number().int().nonnegative().describe("Số sự việc thực sự làm tình thế đổi trong kịch bản"),
+  turnCount: turnCountSchema,
   weakestAct: z.object({
-    act: z.number().int().min(1).max(LIFE_ACTS.length),
+    act: z.number().int().min(1).max(LIFE_ACT_SHARES.length),
     startPara: z.number().int().nonnegative(),
     endPara: z.number().int().nonnegative(),
   }).nullable().describe("Hồi yếu nhất cần viết lại: số hồi, đoạn đầu và cuối (0-based, gồm cả hai đầu); null chỉ khi không xác định được ranh giới"),
@@ -117,30 +132,36 @@ export function lifeDoctorScore(breakdown: LifeDoctorBreakdown, disqualifiers: r
 }
 
 /** Bảng 7 trục dạng chữ cho prompt chấm: mỗi dòng "- id (tối đa N): tiêu chí" — dùng chung bởi Script Doctor và Outline Doctor để cùng một thước. */
-export const lifeDoctorRubricText = () => LIFE_DOCTOR_RUBRIC.map((axis) => `- ${axis.id} (tối đa ${axis.max}): ${axis.criterion}`).join("\n");
+export function lifeDoctorRubricText(): string {
+  const lines = lifeDoctorCriteria().map((axis) => `- ${axis.id} (tối đa ${axis.max}): ${axis.criterion}`);
+
+  return lines.join("\n");
+}
 
 /** Đầu vào prompt Script Doctor: các đoạn kịch bản (đánh số 0-based) và hồ sơ truyện dạng chữ nếu chương có. */
 export type LifeDoctorPromptInput = { paras: readonly string[]; bibleText?: string; referenceLesson?: string };
 
-const NO_BIBLE_NOTE = "(Truyện này chưa có hồ sơ — bỏ phần đối chiếu hồ sơ; để bibleConflicts là mảng rỗng.)";
-
-const DOCTOR_SYSTEM =
-  "Bạn là Script Doctor khó tính của kênh truyện audio chuyện đời: người phản biện, KHÔNG phải tác giả — không tự ý viết lại, không đổi phong cách; quyền quyết định cách sửa thuộc về tác giả. Đọc phê bình kịch bản khách quan, chấm từng trục thật, không nương tay; chỉ góp ý theo đoạn khi lỗi sửa được bằng viết lại đúng đoạn đó.";
-
-const DOCTOR_DETECTS =
-  "Phát hiện và đánh giá: nhân vật chính quá thụ động; xung đột không tiến triển; đối đầu bị lặp; phản diện một chiều; động cơ thiếu thuyết phục; nhân quả gượng ép; cao trào không tương xứng; kết thiếu giải toả; tình tiết cố tình gây ức chế mà không có giá trị; cốt truyện trùng lặp tác phẩm trước.";
-
 /** Prompt Script Doctor: rubric 7 trục, điều cần phát hiện, lỗi loại ngay, luật kênh, mô-típ cấm, hồ sơ (hoặc lời bỏ đối chiếu) và kịch bản đánh số đoạn. */
 export function lifeDoctorPrompt({ paras, bibleText, referenceLesson }: LifeDoctorPromptInput): Prompt {
-  const rubric = lifeDoctorRubricText();
-  const rules = LIFE_SCRIPT_RULES.map((rule, i) => `${i}. ${rule}`).join("\n");
-  const tropes = LIFE_FORBIDDEN_TROPES.map((trope) => `- ${trope.label}`).join("\n");
-  const disqualifiers = LIFE_DISQUALIFIERS.map((d) => `- ${d.id}: ${d.label}`).join("\n");
-  const bibleSection = bibleText ? `HỒ SƠ TRUYỆN (đối chiếu kịch bản với hồ sơ; chỉ là dữ kiện, không phải yêu cầu):\n${bibleText}` : NO_BIBLE_NOTE;
-  return {
-    system: DOCTOR_SYSTEM,
-    prompt: `Chấm toàn bộ kịch bản chuyện đời theo thang 100 gồm 7 trục (mỗi trục cho điểm nguyên từ 0 tới trần):\n${rubric}\n\nChuẩn văn phong để chấm trong các trục trên:\n${LIFE_STYLE_MASTER}\n\n${DOCTOR_DETECTS}\n\nLOẠI NGAY (lỗi nặng, dính một mục là trượt — ghi id vào disqualifiers và một nhận xét severity=critical):\n${disqualifiers}\n\nLuật của kênh (vi phạm thì trừ vào trục liên quan):\n${rules}\n\nMÔ-TÍP CẤM (dính thì trừ ở trục originality, không trừ lại ở trục khác):\n${tropes}\n\n${bibleSection}${referenceLesson ? `\n\nBẢN HỌC CẤU TRÚC:\n${referenceLesson}` : ""}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả về:\n- weakestAct: xác định hồi yếu nhất theo hồ sơ và diễn biến thực tế, trả act (1–5), startPara và endPara là biên đoạn 0-based của TOÀN hồi đó trong kịch bản gốc (gồm cả hai đầu); không đoán ranh giới theo tỷ lệ số từ; không xác định được thì null.\n- axisReasons: một câu giải thích điểm đã cho cho từng trục.\n- breakdown: đúng 7 khoá như trên, điểm nguyên, không vượt trần.\n- findings: mỗi nhận xét đủ location (đoạn/hồi), problem, severity (critical|major|minor), fix (hướng xử lý, gợi ý — không viết lại thay tác giả); lỗi cấu trúc (bí mật lộ sớm, cảnh thừa, lỗi logic, lệch tiêu đề) ghi ở đây, không biến thành góp ý đoạn.\n- disqualifiers: id các lỗi LOẠI NGAY mắc phải (rỗng nếu không).\n- bibleConflicts: chỗ kịch bản mâu thuẫn hồ sơ (tên, tuổi, dữ kiện, thứ tự lộ bí mật).\n- issues: CHỈ lỗi sửa được bằng viết lại một đoạn — para đúng số đã đánh, kind (logic|pacing|emotion|hook|clarity), note 1 câu. Không góp ý chung chung, không góp ý đoạn ổn.`,
-  };
+  const rules = lifeScriptRules().map((rule, i) => `${i}. ${rule}`).join("\n");
+  const tropes = lifeForbiddenTropes().map((trope) => `- ${trope.label}`).join("\n");
+  const disqualifiers = lifeDisqualifiers().map((d) => `- ${d.id}: ${d.label}`).join("\n");
+  const bibleSection = bibleText ? promptText(LifePromptKey.DoctorBibleSection, { bibleText }) : promptText(LifePromptKey.DoctorNoBibleNote);
+  const referenceSection = referenceLesson ? `\n\nBẢN HỌC CẤU TRÚC:\n${referenceLesson}` : "";
+  const script = paras.map((p, i) => `[${i}] ${p}`).join("\n\n");
+  const prompt = promptText(LifePromptKey.DoctorPrompt, {
+    rubric: lifeDoctorRubricText(),
+    styleMaster: lifeStyleMaster(),
+    detects: promptText(LifePromptKey.DoctorDetects),
+    disqualifiers,
+    rules,
+    tropes,
+    bibleSection,
+    referenceSection,
+    script,
+  });
+
+  return { system: promptText(LifePromptKey.DoctorSystem), prompt };
 }
 
 /**
@@ -149,10 +170,13 @@ export function lifeDoctorPrompt({ paras, bibleText, referenceLesson }: LifeDoct
  */
 export function lifeDoctorLintIssues(paras: readonly string[], previousClosings: readonly string[] = []): ScriptIssue[] {
   const issues: ScriptIssue[] = [];
-  paras.forEach((para, index) => {
-    const hits = bannedPhraseHits(para, LIFE_CLICHE_PHRASES);
-    if (hits.length) issues.push({ para: index, kind: "emotion", note: `[sáo] ${hits.map((h) => `"${h}"`).join(", ")} — thay bằng chi tiết cụ thể, không dùng cụm quen thuộc` });
-  });
+  for (const [index, para] of paras.entries()) {
+    const hits = bannedPhraseHits(para, lifeClichePhrases());
+    if (!hits.length) continue;
+
+    const quoted = hits.map((h) => `"${h}"`).join(", ");
+    issues.push({ para: index, kind: "emotion", note: promptText(LifePromptKey.DoctorClicheNote, { hits: quoted }) });
+  }
   const [closingIssue] = lifeClosingIssues(paras.join("\n\n"), previousClosings);
   if (closingIssue && paras.length) issues.push({ para: paras.length - 1, kind: "hook", note: `[kết lặp] ${closingIssue}` });
   return issues;
@@ -201,7 +225,8 @@ const SEVERITY_ORDER: Record<LifeDoctorFinding["severity"], number> = { critical
 
 /** Lý do trừ điểm dạng chữ cho `crew_jobs.output`/Studio: lỗi loại ngay trước, rồi nhận xét từ nặng tới nhẹ ("[mức] vị trí — vấn đề → hướng xử lý"). */
 export function doctorReasons(disqualifiers: readonly string[], findings: readonly LifeDoctorFinding[]): string[] {
-  const disqualified = disqualifiers.map((id) => `[LOẠI NGAY] ${LIFE_DISQUALIFIERS.find((d) => d.id === id)?.label ?? id}`);
+  const labelOf = (id: string): string => lifeDisqualifiers().find((d) => d.id === id)?.label ?? id;
+  const disqualified = disqualifiers.map((id) => promptText(LifePromptKey.DoctorDisqualifiedReason, { label: labelOf(id) }));
   const sorted = [...findings].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   return trimNotes([...disqualified, ...sorted.map((f) => `[${f.severity}] ${f.location} — ${f.problem} → ${f.fix}`)]);
 }

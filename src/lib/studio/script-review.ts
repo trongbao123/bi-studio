@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Video } from "@/db/schema";
 import { scriptCritiqueSchema } from "@/lib/story/editor";
-import { LIFE_DISQUALIFIERS } from "@/lib/story/life-direction";
+import { lifeDisqualifiers } from "@/lib/story/life-direction";
 import { clampAxisScore, LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, lifeDoctorRubricFor } from "@/lib/story/life-doctor";
 
 const savedReview = scriptCritiqueSchema.extend({
@@ -38,10 +38,13 @@ export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
     turnCount: id === "retention" ? verdict.turnCount : undefined,
     label: axisLabels[id], max, points: clampAxisScore(verdict.breakdown[id], max), reason: verdict.axisReasons?.[id]?.trim(),
   }));
+  const disqualifierRules = lifeDisqualifiers();
+  const disqualifiers = verdict.disqualifiers.map(id => disqualifierRules.find(rule => rule.id === id)?.label ?? id);
+
   return {
     ...chapter, axes, score: verdict.score, scoreHistory: verdict.scoreHistory, issues: verdict.issues,
     reasons: verdict.reasons, conflicts: verdict.bibleConflicts,
-    disqualifiers: verdict.disqualifiers.map(id => LIFE_DISQUALIFIERS.find(rule => rule.id === id)?.label ?? id),
+    disqualifiers,
   };
 }
 

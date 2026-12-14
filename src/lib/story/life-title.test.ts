@@ -1,7 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import type { Series } from "@/db/schema";
 import { lifeOutlinePrompt } from "./life";
-import { LIFE_TITLE_RECENT_WINDOW, LIFE_TITLE_RULE, LIFE_TITLE_MAX_CHARS, lifeTitleOptions, lifeTitleProblems, pickLifeTitle, titleHook } from "./life-title";
+import { LIFE_TITLE_HOOK_CHARS, LIFE_TITLE_RECENT_WINDOW, lifeTitleRule, LIFE_TITLE_MAX_CHARS, lifeTitleOptions, lifeTitleProblems, pickLifeTitle, titleHook } from "./life-title";
+
+/** Mẫu tiêu đề dùng cho test (ngắn, không phải lexicon thật). */
+const TITLE_LEXICON = {
+  "life.title_outcome_patterns": { list: ["vu oan", "cuối cùng", "thì ra", "mới biết", "sự thật là"] },
+  "life.title_medical_pattern": { list: ["ung thư"] },
+  "life.title_object_tail_pattern": { list: ["có gì\\?$"] },
+};
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), ...TITLE_LEXICON });
+});
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 describe("hook trong 45 ký tự đầu", () => {
   it("cắt ở ranh giới từ", () => {
@@ -76,9 +93,9 @@ describe("luật tiêu đề theo số liệu kênh 28 ngày (10/12/2026)", () =
     expect(lifeTitleProblems("Chồng Vừa Mất, Tôi Bàng Hoàng Phát Hiện Bí Mật Đáng Sợ Trong Hộp Sắt Cũ")).toEqual([]);
   });
   it("luật nêu hai họ đề tài được đẩy và cấm vế mơ hồ", () => {
-    expect(LIFE_TITLE_RULE).toContain("bị con cái hoặc con dâu đuổi");
-    expect(LIFE_TITLE_RULE).toContain("phát hiện bí mật");
-    expect(LIFE_TITLE_RULE).toContain("vế mơ hồ");
+    expect(lifeTitleRule()).toContain("[life.title_rule]");
+    expect(lifeTitleRule()).toContain(String(LIFE_TITLE_MAX_CHARS));
+    expect(lifeTitleRule()).toContain(String(LIFE_TITLE_HOOK_CHARS));
   });
 });
 
@@ -86,9 +103,8 @@ describe("tiêu đề không còn đuôi cảm xúc cố định", () => {
   const series = { title: "Kênh", bible: "bible", style: "", targetWords: 11000, genre: "Chuyện đời" } as unknown as Series;
 
   it("luật tiêu đề không liệt kê đuôi để AI xoay vòng, yêu cầu bỏ lửng và giấu chi tiết", () => {
-    for (const cue of ["Đẫm Nước Mắt", "Bàng Hoàng", "Ai Nghe Cũng Rơi Nước Mắt"]) expect(LIFE_TITLE_RULE).not.toContain(cue);
-    expect(LIFE_TITLE_RULE).toContain("bỏ lửng");
-    expect(LIFE_TITLE_RULE).toContain("GIẤU");
+    for (const cue of ["Đẫm Nước Mắt", "Bàng Hoàng", "Ai Nghe Cũng Rơi Nước Mắt"]) expect(lifeTitleRule()).not.toContain(cue);
+    expect(lifeTitleRule()).toContain("[life.title_rule]");
   });
 
   it("prompt dàn ý không gán đuôi cảm xúc cho từng truyện", () => {

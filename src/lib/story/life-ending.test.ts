@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Ai } from "./editor";
-import { LIFE_ENDINGS, lifeEnding, lifeChapterPrompt } from "./life";
+import { lifeEndings, lifeEnding, lifeChapterPrompt } from "./life";
 import { lastSentences, lifeAvoidFromStories, lifeClosingIssues, LIFE_CLOSING_TAIL_CHARS, sharedClosingNgrams } from "./life-anti-template";
 import { critiqueLifeScript, lifeDoctorLintIssues } from "./life-doctor";
 import { lifeDoctorSettings } from "./script-critic";
@@ -10,25 +10,24 @@ const GENERIC_CLOSING = "Còn các bạn thì sao. Các bạn đã từng ở v�
 
 describe("kết truyện: không bắt buộc CTA chung", () => {
   it("không kiểu kết nào còn ép câu hỏi 'đã từng ở vị trí của ai' / mời bình luận", () => {
-    for (const ending of LIFE_ENDINGS) {
+    for (const ending of lifeEndings()) {
       expect(ending).not.toContain("vị trí của ai");
       expect(ending).not.toContain("ở phần bình luận");
     }
   });
 
   it("mọi kiểu kết cho phép kết bằng cảnh nhỏ và ràng buộc CTA (nếu có) vào tình huống riêng của truyện", () => {
-    for (let n = 1; n <= LIFE_ENDINGS.length; n++) {
+    for (let n = 1; n <= lifeEndings().length; n++) {
       const ending = lifeEnding(n);
-      expect(ending).toContain("không bắt buộc");
-      expect(ending).toContain("tình huống riêng");
-      expect(ending).toContain("cảnh nhỏ");
+      expect(ending).toContain("[life.endings#");
+      expect(ending).toContain("[life.ending_cta_rule]");
     }
   });
 
   it("prompt viết truyện mang luật kết mới", () => {
     const series = { title: "K", bible: "b", style: "", targetWords: 11000, genre: "Chuyện đời" } as unknown as Series;
     const chapter = { number: 3, title: "T", outline: "- ý" } as unknown as Chapter;
-    expect(lifeChapterPrompt(series, chapter).prompt).toContain("không bắt buộc");
+    expect(lifeChapterPrompt(series, chapter).prompt).toContain("[life.ending_cta_rule]");
   });
 });
 
@@ -41,7 +40,7 @@ describe("trùng đoạn kết với truyện gần đây", () => {
 
   it("đoạn kết chép cụm 5 từ của truyện trước bị bắt", () => {
     expect(sharedClosingNgrams(story(GENERIC_CLOSING), GENERIC_CLOSING).length).toBeGreaterThan(0);
-    expect(lifeClosingIssues(story(GENERIC_CLOSING), [GENERIC_CLOSING])).toEqual([expect.stringContaining("Đoạn kết trùng cụm")]);
+    expect(lifeClosingIssues(story(GENERIC_CLOSING), [GENERIC_CLOSING])).toEqual([expect.stringContaining("[life.issue_closing_overlap]")]);
   });
 
   it("kết bằng cảnh riêng → không lỗi", () => {

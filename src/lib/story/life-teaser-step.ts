@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import type { Ai, Prompt } from "./editor";
 import type { LifePromise } from "./life-promise";
 import {
@@ -32,8 +34,6 @@ const OPENING_PREVIEW_CHARS = 400;
 /** Dòng trống ngăn các đoạn của thân. */
 const PARAGRAPH_BREAK = "\n\n";
 
-/** Lỗi khi đoạn trích AI trả không có trong thân hoặc không cắt được câu trọn vẹn. */
-const EXCERPT_NOT_IN_BODY_ISSUE = `Đoạn trích không có trong thân hoặc không cắt được câu trọn vẹn ${LIFE_TEASER_MIN_CHARS}–${LIFE_TEASER_MAX_CHARS} ký tự — trích NGUYÊN VĂN từ thân, đừng viết lại.`;
 
 /** Dấu ngăn các lỗi trong lý do chặn cổng. */
 const ISSUE_SEPARATOR = " | ";
@@ -45,10 +45,15 @@ const TEASER_TEMPERATURE = 0.4;
 const TEASER_JOB = "hook";
 
 /** Kết quả AI trả cho bước teaser: đoạn trích nguyên văn từ thân và câu nối về đầu truyện. */
-export const lifeTeaserSchema = z.object({
-  excerpt: z.string().min(1).max(EXCERPT_MAX_CHARS).describe(`Trích NGUYÊN VĂN (không sửa chữ) ${LIFE_TEASER_MIN_CHARS}–${LIFE_TEASER_MAX_CHARS} ký tự của cảnh căng nhất trong thân, ở nửa sau truyện`),
-  bridge: z.string().min(1).max(BRIDGE_SCHEMA_MAX_CHARS).describe(`Câu nối ${LIFE_BRIDGE_MIN_CHARS}–${LIFE_BRIDGE_MAX_CHARS} ký tự đưa người nghe từ đoạn trích về đầu truyện`),
-});
+export function lifeTeaserSchema() {
+  const range = { min: String(LIFE_TEASER_MIN_CHARS), max: String(LIFE_TEASER_MAX_CHARS) };
+  const bridgeRange = { min: String(LIFE_BRIDGE_MIN_CHARS), max: String(LIFE_BRIDGE_MAX_CHARS) };
+
+  return z.object({
+    excerpt: z.string().min(1).max(EXCERPT_MAX_CHARS).describe(promptText(LifePromptKey.TeaserSchemaExcerpt, range)),
+    bridge: z.string().min(1).max(BRIDGE_SCHEMA_MAX_CHARS).describe(promptText(LifePromptKey.TeaserSchemaBridge, bridgeRange)),
+  });
+}
 
 /** Đầu vào bước gắn teaser. */
 export type AttachTeaserInput = {
@@ -78,22 +83,16 @@ type TeaserAttempt = {
   issues: string[];
 };
 
-/** Dặn câu nối khi truyện kể ngôi "tôi". */
-const NARRATOR_LINE_FIRST = 'Truyện kể ngôi thứ nhất: câu nối phải xưng "tôi".';
-/** Dặn câu nối khi truyện kể ngôi thứ ba. */
-const NARRATOR_LINE_THIRD = 'Truyện kể ngôi thứ ba: câu nối KHÔNG xưng "tôi", gọi nhân vật chính bằng tên/vai như thân truyện.';
-/** Dặn câu nối khi dàn ý không nói rõ ngôi kể. */
-const NARRATOR_LINE_UNKNOWN = "Giữ đúng ngôi kể của thân truyện.";
 
 /** Câu dặn ngôi kể cho câu nối. */
 function narratorInstruction(narratorFirstPerson: boolean | null): string {
   if (narratorFirstPerson === null) {
-    return NARRATOR_LINE_UNKNOWN;
+    return promptText(LifePromptKey.TeaserStepNarratorUnknown);
   }
 
-  const instruction = narratorFirstPerson ? NARRATOR_LINE_FIRST : NARRATOR_LINE_THIRD;
+  const key = narratorFirstPerson ? LifePromptKey.TeaserStepNarratorFirst : LifePromptKey.TeaserStepNarratorThird;
 
-  return instruction;
+  return promptText(key);
 }
 
 /** Phần thân gửi AI: cả thân nếu vừa giới hạn, không thì phần cuối bắt đầu ở ranh giới đoạn. */
@@ -117,24 +116,26 @@ function previousIssuesBlock(issues: readonly string[]): string {
 
   const lines = issues.map((issue) => `- ${issue}`).join("\n");
 
-  return `\n\nLƯỢT TRƯỚC CHƯA ĐẠT (máy kiểm), sửa đúng các lỗi này:\n${lines}`;
+  return promptText(LifePromptKey.TeaserStepPreviousIssues, { lines });
 }
 
 /** Prompt chọn teaser + viết câu nối cho một thân truyện. */
 export function lifeTeaserPrompt(body: string, promise: LifePromise, narratorFirstPerson: boolean | null, issues: readonly string[] = []): Prompt {
   const preview = body.slice(0, OPENING_PREVIEW_CHARS);
-  const system = "Bạn là biên tập viên kênh truyện audio chuyện đời tiếng Việt: chọn đúng cảnh căng nhất của truyện làm đoạn mở đầu video 20–30 giây, rồi viết câu nối để người nghe quay về đầu truyện mà không bị lạc.";
-  const prompt = `LỜI HỨA ĐÃ KHOÁ (tiêu đề video, thumbnail và cảnh mở phải cùng một lời hứa):
-- Tiêu đề: ${promise.title}
-- Cảnh tiêu đề hứa: ${promise.scene}
-- Vai vế: ${promise.roles.join(", ") || "(không rõ)"}
-
-THÂN TRUYỆN (đã viết xong):
-${promptBody(body)}
-
-NHIỆM VỤ — trả JSON { excerpt, bridge }:
-1. excerpt: trích NGUYÊN VĂN, không sửa một chữ nào, ${LIFE_TEASER_MIN_CHARS}–${LIFE_TEASER_MAX_CHARS} ký tự (đọc ~20–30 giây) của cảnh căng nhất đúng lời hứa của tiêu đề, nằm ở NỬA SAU thân truyện (không lấy đoạn mở đầu). Phải có thoại hoặc hành động xung đột ngay những câu đầu và nhắc vai vế của lời hứa. Lấy trọn câu, không cắt giữa câu, không tự thêm câu.
-2. bridge: ${LIFE_BRIDGE_MIN_CHARS}–${LIFE_BRIDGE_MAX_CHARS} ký tự, MỘT hoặc hai câu của người kể đưa người nghe từ cảnh vừa nghe về ĐẦU truyện: có mốc thời gian hoặc nhân quả rõ (vd "để hiểu vì sao…", "phải kể lại từ…", "năm đó…"), giọng người kể liền mạch với thân truyện, KHÔNG thoại, không spoil kết. Câu nối phải dẫn tự nhiên vào đoạn mở đầu thân truyện: "${preview}…" ${narratorInstruction(narratorFirstPerson)}${previousIssuesBlock(issues)}`;
+  const system = promptText(LifePromptKey.TeaserStepSystem);
+  const prompt = promptText(LifePromptKey.TeaserStepPrompt, {
+    title: promise.title,
+    scene: promise.scene,
+    roles: promise.roles.join(", ") || "(không rõ)",
+    body: promptBody(body),
+    min: String(LIFE_TEASER_MIN_CHARS),
+    max: String(LIFE_TEASER_MAX_CHARS),
+    bridgeMin: String(LIFE_BRIDGE_MIN_CHARS),
+    bridgeMax: String(LIFE_BRIDGE_MAX_CHARS),
+    preview,
+    narrator: narratorInstruction(narratorFirstPerson),
+    previousIssues: previousIssuesBlock(issues),
+  });
 
   return { system, prompt };
 }
@@ -145,12 +146,12 @@ function failedAttempt(issue: string): TeaserAttempt {
 }
 
 /** Câu trả lời của AI hoặc lỗi của lượt nếu AI hỏng (khác hết quota). */
-type TeaserReplyOutcome = { reply: z.infer<typeof lifeTeaserSchema>; failure: null } | { reply: null; failure: string };
+type TeaserReplyOutcome = { reply: z.infer<ReturnType<typeof lifeTeaserSchema>>; failure: null } | { reply: null; failure: string };
 
 /** Hỏi AI một lượt; lỗi AI (không phải hết quota) thành `failure` của lượt thay vì ném. */
 async function askForTeaser(o: AttachTeaserInput, request: Prompt): Promise<TeaserReplyOutcome> {
   try {
-    const reply = await o.ai.generateJson({ ...request, schema: lifeTeaserSchema, temperature: TEASER_TEMPERATURE, tier: "quality", job: TEASER_JOB });
+    const reply = await o.ai.generateJson({ ...request, schema: lifeTeaserSchema(), temperature: TEASER_TEMPERATURE, tier: "quality", job: TEASER_JOB });
 
     return { reply, failure: null };
   } catch (error) {
@@ -175,7 +176,7 @@ async function attemptTeaser(o: AttachTeaserInput, body: string, issues: readonl
 
   const teaser = extractTeaserFromBody(body, asked.reply.excerpt);
   if (!teaser) {
-    return failedAttempt(EXCERPT_NOT_IN_BODY_ISSUE);
+    return failedAttempt(promptText(LifePromptKey.TeaserStepExcerptMissing, { min: String(LIFE_TEASER_MIN_CHARS), max: String(LIFE_TEASER_MAX_CHARS) }));
   }
 
   const bridge = asked.reply.bridge.replace(/\s+/g, " ").trim();
@@ -192,7 +193,8 @@ function bodyBlockedResult(body: string): AttachTeaserResult | null {
     return null;
   }
 
-  const warning = `Teaser: ${bodyIssues.join(ISSUE_SEPARATOR)} (thân truyện, đổi teaser không sửa được)`;
+  const issues = bodyIssues.join(ISSUE_SEPARATOR);
+  const warning = promptText(LifePromptKey.TeaserStepBodyBlocked, { issues });
 
   return { content: body, warning };
 }

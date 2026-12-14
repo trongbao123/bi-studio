@@ -1,8 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import {
-  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_LAYOUT, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbRequest, LIFE_THUMB_TEXT_RULE, lifeThumbTextProblems, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
+  clampLifeThumbText, fixMetaThumbNumbers, fixThumbNumbers, LIFE_THUMB_MAX_CHARS, LIFE_THUMB_MAX_WORDS, LIFE_THUMB_LAYOUT, lifeThumbStyle, lifeThumbPrompts, lifeThumbRequest, lifeThumbTextRule, lifeThumbTextProblems, lifeThumbTexts, thumbNumbersOk, thumbRepeatsTitle, unknownThumbNumbers,
 } from "./life-thumb";
 import { THUMB_IDS } from "../../../pipeline/thumb-plan";
+
+/** Đơn vị số thumbnail dùng cho test (nguồn regex nối bằng `|`). */
+const NUMBER_UNITS = { t: "năm|tuổi" };
+
+beforeEach(() => {
+  installPromptPack({ ...buildFixturePack(), "life.thumb_number_units": NUMBER_UNITS });
+});
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 describe("chữ thumbnail ≤ 4 từ, ≤ 16 ký tự", () => {
   it("ép về IN HOA, bỏ từ thừa ở cuối", () => {
@@ -38,9 +51,9 @@ describe("lifeThumbTextProblems: 1 khối, 2–4 từ", () => {
     expect(lifeThumbTextProblems("MẸ BỊ ĐUỔI\nSAU 20 NĂM")).toContain("nhiều hơn 1 khối chữ");
   });
   it("luật prompt đòi MỘT khối chữ 2–3 từ bên phải, mặt bên trái", () => {
-    expect(LIFE_THUMB_TEXT_RULE).toContain("MỘT khối chữ");
-    expect(LIFE_THUMB_TEXT_RULE).toContain("bên phải");
-    expect(LIFE_THUMB_TEXT_RULE).toContain("bên trái");
+    expect(lifeThumbTextRule()).toContain("[life.thumb_text_rule]");
+    expect(lifeThumbTextRule()).toContain(String(LIFE_THUMB_MAX_WORDS));
+    expect(lifeThumbTextRule()).toContain(String(LIFE_THUMB_MAX_CHARS));
   });
 });
 
@@ -52,11 +65,10 @@ describe("chữ thumbnail không lặp ý tiêu đề", () => {
 
 describe("3 phương án khung hình", () => {
   it("a đối đầu cả hai người, b cận mặt cầm đồ vật, c mặt kẻ sai sững sờ không lộ", () => {
-    expect(LIFE_THUMB_STYLE.a).toMatch(/turning-point/);
-    expect(LIFE_THUMB_STYLE.b).toMatch(/50%/);
-    expect(LIFE_THUMB_STYLE.b).toMatch(/key object/);
-    expect(LIFE_THUMB_STYLE.c).toMatch(/TWO main characters/);
-    expect(Object.keys(LIFE_THUMB_STYLE).sort()).toEqual([...THUMB_IDS]);
+    expect(lifeThumbStyle().a).toContain("[life.thumb_style_a]");
+    expect(lifeThumbStyle().b).toContain("[life.thumb_style_b]");
+    expect(lifeThumbStyle().c).toContain("[life.thumb_style_c]");
+    expect(Object.keys(lifeThumbStyle()).sort()).toEqual([...THUMB_IDS]);
   });
 
   it("prompt theo phương án; thiếu thì dùng prompt chính", () => {
@@ -109,18 +121,17 @@ describe("chữ thumbnail từng phương án", () => {
 describe("prompt lifethumbs", () => {
   const req = lifeThumbRequest({ channel: "Kênh", videoTitle: "Tiêu đề 28 năm", chapterTitle: "Truyện", outline: "Bà Năm bán bánh; Bình thợ điện", summary: "tóm tắt", content: "nội dung", characterLook: "man, 28, electrician", textRule: "RULE" });
   it("có luật danh sách nhân vật, cấm thêm người mới, nêu rõ A/B/C", () => {
-    expect(req.prompt).toMatch(/CHỈ được dùng nhân vật trong danh sách/);
-    expect(req.prompt).toMatch(/CẤM thêm nhân vật mới/);
-    expect(req.prompt).toMatch(/A = khoảnh khắc biến cố chính/);
-    expect(req.prompt).toMatch(/C = hai nhân vật chính/);
+    expect(req.prompt).toContain("[life.thumb_request_prompt]");
+    expect(req.prompt).toContain("[life.thumb_cast_rule]");
+    expect(req.system).toContain("[life.thumb_request_system]");
   });
   it("đưa dàn ý và ngoại hình nhân vật chính vào prompt", () => {
     expect(req.prompt).toContain("Bà Năm bán bánh");
     expect(req.prompt).toContain("man, 28, electrician");
   });
   it("khung hình C là hai nhân vật chính, A là biến cố chính", () => {
-    expect(LIFE_THUMB_STYLE.c).toMatch(/TWO main characters/);
-    expect(LIFE_THUMB_STYLE.a).toMatch(/turning-point/);
+    expect(lifeThumbStyle().c).toContain("[life.thumb_style_c]");
+    expect(lifeThumbStyle().a).toContain("[life.thumb_style_a]");
   });
 });
 
@@ -128,19 +139,18 @@ describe("bố cục thumbnail chuyện đời", () => {
   it("chữ luôn nằm bên phải, mặt người bên trái (chủ kênh chốt 12/12/2026)", () => {
     for (const id of THUMB_IDS) {
       expect(LIFE_THUMB_LAYOUT[id]).toBe("right");
-      expect(LIFE_THUMB_STYLE[id]).toMatch(/LEFT/);
+      expect(lifeThumbStyle()[id]).toContain(`[life.thumb_style_${id}]`);
     }
   });
 });
 
 describe("luật chữ thumbnail theo lời hứa khoá (LIFE-OPENING-PROMISE AC-7)", () => {
   it("luật đòi vai vế CHỈ lấy từ cặp vai trong tiêu đề (video #8: tiêu đề vợ–chồng nhưng chữ 'mẹ ép tái hợp')", () => {
-    expect(LIFE_THUMB_TEXT_RULE).toMatch(/vai vế[^.]*tiêu đề/);
-    expect(LIFE_THUMB_TEXT_RULE).toMatch(/không thêm vai/i);
+    expect(lifeThumbTextRule()).toContain("[life.thumb_text_rule]");
   });
 
   it("lifeThumbRequest đưa khối lời hứa khoá vào prompt khi có", () => {
-    const request = lifeThumbRequest({ channel: "K", videoTitle: "T", chapterTitle: "T", outline: "o", summary: "s", content: "c", textRule: LIFE_THUMB_TEXT_RULE, promiseBlock: "LỜI HỨA ĐÃ KHOÁ\n- Tiêu đề: T" });
+    const request = lifeThumbRequest({ channel: "K", videoTitle: "T", chapterTitle: "T", outline: "o", summary: "s", content: "c", textRule: lifeThumbTextRule(), promiseBlock: "LỜI HỨA ĐÃ KHOÁ\n- Tiêu đề: T" });
     expect(request.prompt).toContain("LỜI HỨA ĐÃ KHOÁ");
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TextProvider } from "@/lib/ai/types";
 import type { Cue } from "@/../pipeline/text";
 import { composeLifePrompt, directLifeStory, densifyByPacing, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifePacingVersion, lifeSceneTarget, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
+import { lifeArtStyle } from "./life";
 
 // 10 câu dài bằng nhau → giọng 100 giây thì mỗi câu ~10 giây (sentenceTimes quy theo tỉ lệ ký tự).
 const story = Array.from({ length: 10 }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
@@ -110,7 +111,7 @@ describe("composeLifePrompt — ngoại hình + bối cảnh CỐ ĐỊNH ghép 
     const d = direction([]);
     const p = composeLifePrompt(d, { from: 0, to: 0, place: "bếp nhà vợ", characters: ["Bà Hạnh", "Tài"], shot: "", closeUp: "", hero: true }, "She sets down the bowl");
     expect(p).toMatch(/^She sets down the bowl\. People: 64-year-old woman.*; 42-year-old man.*\. Setting: small tiled kitchen/);
-    expect(p).toMatch(/cinematic film still/);
+    expect(p).toContain(lifeArtStyle());
   });
 
   it("tên không có trong bảng thì bỏ qua, không chèn 'undefined'", () => {
@@ -123,9 +124,8 @@ describe("lifeDirectorPrompt", () => {
   it("đánh số câu, yêu cầu cắt đúng chỗ đổi cảnh, không cắt giữa đối thoại", () => {
     const p = lifeDirectorPrompt("Câu một. Câu hai.", "look", 50).prompt;
     expect(p).toContain("[0] Câu một.");
-    expect(p).toMatch(/CẮT CẢNH ĐÚNG CHỖ TRUYỆN ĐỔI CẢNH/);
-    expect(p).toMatch(/KHÔNG cắt giữa một cuộc đối thoại/);
-    expect(p).toContain("khoảng 50 cảnh");
+    expect(p).toContain("[life.director_prompt]");
+    expect(p).toMatch(/look 50$/);
   });
 });
 

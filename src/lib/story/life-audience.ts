@@ -1,3 +1,6 @@
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+
 /** Một video dài đã đăng của kênh chuyện đời kèm lượt xem thật (snapshot YouTube). */
 export type LifeVideoResult = { title: string; views: number; publishedAt: Date };
 
@@ -27,10 +30,8 @@ export function lifeAudienceBlock(results: readonly LifeVideoResult[], now = new
   const groupSize = Math.min(LIFE_AUDIENCE_GROUP, Math.floor(ranked.length / 2));
   const winners = ranked.slice(0, groupSize);
   const losers = ranked.slice(-groupSize);
-  return `SỐ LIỆU THẬT CỦA KÊNH (YouTube, xếp theo view/ngày):
-Truyện được xem NHIỀU nhất:
-${winners.map(line).join("\n")}
-Truyện được xem ÍT nhất:
-${losers.map(line).join("\n")}
-Cách dùng số liệu: tìm điểm chung của nhóm xem nhiều (vai người kể, kiểu xung đột, mối quan hệ, đồ vật/bí mật, cảnh mà tiêu đề hứa) và điểm chung của nhóm xem ít. Ít nhất MỘT NỬA truyện mới phải đi theo hướng của nhóm xem nhiều (biến thể mới, không chép cốt truyện); không lặp hướng của nhóm xem ít.`;
+  const winnerLines = winners.map(line).join("\n");
+  const loserLines = losers.map(line).join("\n");
+
+  return promptText(LifePromptKey.AudienceBlock, { winners: winnerLines, losers: loserLines });
 }

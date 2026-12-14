@@ -1,4 +1,6 @@
 import type { Chapter } from "@/db/schema";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptList, promptText } from "@/lib/prompts/store";
 import { clampLifeThumbText, lifeThumbTextProblems, type LifeThumbTextMeta } from "./life-thumb";
 import { titleHook } from "./life-title";
 
@@ -25,40 +27,51 @@ export type LifePromise = {
   roles: string[];
 };
 
+/** Dấu ngăn khoá và giá trị trong một mục của danh sách vai vế dạng ánh xạ. */
+const ROLE_ENTRY_SEPARATOR = "=";
+
+/** Dấu ngăn các cách gọi tắt trong một mục `vai=tắt1|tắt2`. */
+const ROLE_SHORT_SEPARATOR = "|";
+
 /** Vai vế ghép 2 từ — dò TRƯỚC vai đơn để "mẹ chồng" không bị đếm thành "mẹ" + "chồng". */
-const COMPOUND_ROLES = ["mẹ chồng", "cha chồng", "mẹ vợ", "cha vợ", "con dâu", "con rể", "con trai", "con gái"] as const;
+function compoundRoleSet(): ReadonlySet<string> {
+  return new Set(promptList(LifePromptKey.RoleCompound));
+}
 
 /** Vai vế đơn. */
-const SINGLE_ROLES = ["mẹ", "cha", "con", "vợ", "chồng", "anh", "chị", "em", "ông", "bà", "cháu", "dâu", "rể"] as const;
+function singleRoleSet(): ReadonlySet<string> {
+  return new Set(promptList(LifePromptKey.RoleSingle));
+}
 
-/** Cách gọi khác của cùng một vai, quy về dạng chuẩn trước khi so (má = mẹ, bố = cha). */
-const ROLE_SYNONYMS: Readonly<Record<string, string>> = { má: "mẹ", bố: "cha" };
+/** Cách gọi khác của cùng một vai, quy về dạng chuẩn trước khi so (cách gọi khác → vai chuẩn). */
+function roleSynonyms(): Readonly<Record<string, string>> {
+  const entries = promptList(LifePromptKey.RoleSynonyms).map((item) => item.split(ROLE_ENTRY_SEPARATOR));
 
-/** Cách gọi tắt chính đáng của vai ghép (thumbnail "MẸ ĐUỔI DÂU" cho truyện mẹ chồng – con dâu vẫn đúng lời hứa). */
-const ROLE_SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
-  "mẹ chồng": ["mẹ"],
-  "cha chồng": ["cha"],
-  "mẹ vợ": ["mẹ"],
-  "cha vợ": ["cha"],
-  "con dâu": ["dâu", "con"],
-  "con rể": ["rể", "con"],
-  "con trai": ["con"],
-  "con gái": ["con"],
-};
+  return Object.fromEntries(entries);
+}
 
-/** Từ ghép chứa từ trùng vai vế nhưng không chỉ người ("đàn bà" là phụ nữ nói chung, "con đường" là lối đi) — bỏ qua cả cặp. */
-const NON_ROLE_PAIRS: ReadonlySet<string> = new Set([
-  "đàn bà", "đàn ông", "con đường", "con số", "con người", "con mắt", "con ngươi", "con tim", "con tàu", "con dao", "con phố", "con ngõ", "con sông", "con hẻm", "con nước",
-]);
+/** Cách gọi tắt chính đáng của vai ghép (vai ghép → các cách gọi tắt). */
+function roleShortForms(): Readonly<Record<string, readonly string[]>> {
+  const entryOf = (item: string): readonly [string, string[]] => {
+    const [role, shorts] = item.split(ROLE_ENTRY_SEPARATOR);
+
+    const forms = shorts.split(ROLE_SHORT_SEPARATOR);
+
+    return [role, forms];
+  };
+  const entries = promptList(LifePromptKey.RoleShortForms).map(entryOf);
+  const forms = Object.fromEntries(entries);
+
+  return forms;
+}
+
+/** Từ ghép chứa từ trùng vai vế nhưng không chỉ người — bỏ qua cả cặp. */
+function nonRolePairSet(): ReadonlySet<string> {
+  return new Set(promptList(LifePromptKey.RoleNonPairs));
+}
 
 /** Số từ của một vai vế ghép. */
 const COMPOUND_WORDS = 2;
-
-/** Tập vai ghép để tra O(1). */
-const COMPOUND_ROLE_SET: ReadonlySet<string> = new Set(COMPOUND_ROLES);
-
-/** Tập vai đơn để tra O(1). */
-const SINGLE_ROLE_SET: ReadonlySet<string> = new Set(SINGLE_ROLES);
 
 /** Ký tự không phải chữ/số/khoảng trắng — thay bằng khoảng trắng trước khi tách từ. */
 const NON_WORD_CHARS = /[^\p{L}\p{N}\s]/gu;
@@ -80,19 +93,23 @@ function wordsOf(text: string): string[] {
 
 /** Vai vế (không trùng, theo thứ tự xuất hiện) trong một chuỗi; vai ghép được dò trước nên không bị tách. */
 export function promiseRoles(text: string): string[] {
-  const words = wordsOf(text).map((word) => ROLE_SYNONYMS[word] ?? word);
+  const synonyms = roleSynonyms();
+  const compoundSet = compoundRoleSet();
+  const singleSet = singleRoleSet();
+  const nonRolePairs = nonRolePairSet();
+  const words = wordsOf(text).map((word) => synonyms[word] ?? word);
   const roles: string[] = [];
   let index = 0;
   while (index < words.length) {
     const pair = words.slice(index, index + COMPOUND_WORDS).join(" ");
-    if (NON_ROLE_PAIRS.has(pair)) {
+    if (nonRolePairs.has(pair)) {
       index += COMPOUND_WORDS;
       continue;
     }
 
-    const isCompound = COMPOUND_ROLE_SET.has(pair);
+    const isCompound = compoundSet.has(pair);
     const role = isCompound ? pair : words[index];
-    if (isCompound || SINGLE_ROLE_SET.has(role)) {
+    if (isCompound || singleSet.has(role)) {
       roles.push(role);
     }
     index += isCompound ? COMPOUND_WORDS : 1;
@@ -128,7 +145,9 @@ export function lifePromiseOf(chapter: Pick<Chapter, "title" | "outline">): Life
 
 /** Vai `role` thuộc lời hứa: đúng vai đó, hoặc là cách gọi tắt của một vai ghép có trong lời hứa. */
 function roleInPromise(role: string, promiseRoleList: readonly string[]): boolean {
-  return promiseRoleList.some((owned) => owned === role || Boolean(ROLE_SHORT_FORMS[owned]?.includes(role)));
+  const shortForms = roleShortForms();
+
+  return promiseRoleList.some((owned) => owned === role || Boolean(shortForms[owned]?.includes(role)));
 }
 
 /** Chữ thumbnail chỉ nhắc vai vế có trong lời hứa. Chữ không nhắc vai nào, hoặc lời hứa không có vai nào để đối chiếu, thì không kết luận lệch. */
@@ -233,14 +252,15 @@ export const LIFE_PROMISE_BLOCK_HEADING = "LỜI HỨA ĐÃ KHOÁ";
 
 /** Khối prompt "LỜI HỨA ĐÃ KHOÁ": tiêu đề, cảnh, vai vế và chữ thumbnail đã chốt — dùng chung để mọi nơi hiểu cùng một lời hứa. */
 export function lifePromiseBlock(promise: LifePromise): string {
+  const rolesText = promise.roles.join(", ") || "(không rõ)";
   const lines = [
-    `${LIFE_PROMISE_BLOCK_HEADING} (tiêu đề video, chữ thumbnail và cảnh mở đầu là MỘT lời hứa — không đổi, không thêm vai vế ngoài đây):`,
-    `- Tiêu đề video: ${promise.title}`,
-    `- Cảnh tiêu đề hứa: ${promise.scene}`,
-    `- Vai vế: ${promise.roles.join(", ") || "(không rõ)"}`,
+    promptText(LifePromptKey.PromiseBlockHead, { heading: LIFE_PROMISE_BLOCK_HEADING }),
+    promptText(LifePromptKey.PromiseBlockTitle, { title: promise.title }),
+    promptText(LifePromptKey.PromiseBlockScene, { scene: promise.scene }),
+    promptText(LifePromptKey.PromiseBlockRoles, { roles: rolesText }),
   ];
   if (promise.thumbText) {
-    lines.push(`- ${LIFE_THUMB_LINE_LABEL} đã chốt: ${promise.thumbText}`);
+    lines.push(promptText(LifePromptKey.PromiseBlockThumb, { thumbLabel: LIFE_THUMB_LINE_LABEL, thumbText: promise.thumbText }));
   }
 
   return lines.join("\n");

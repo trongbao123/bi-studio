@@ -4,6 +4,9 @@
 // "[vai] + [N tuổi/N năm] + [bị/giấu]" lặp khắp nơi nên YouTube ngừng đẩy → bỏ đuôi cố định, kiểm trùng với các tiêu đề gần nhất.
 // Phần thuần: luật, kiểm tra, chọn phương án.
 
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptList, promptText } from "@/lib/prompts/store";
+
 export const LIFE_TITLE_MAX_CHARS = 75;
 /** Điện thoại cắt tiêu đề quanh ngần này ký tự: vai + con số + hành động phải nằm trong đó. */
 export const LIFE_TITLE_HOOK_CHARS = 45;
@@ -19,14 +22,9 @@ const TAIL_FALLBACK_WORDS = 3;
 const TAIL_MIN_CONTAINED_WORDS = 2;
 
 /** Khuôn tiêu đề kênh chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI chép ví dụ sang nhiều truyện). */
-export const LIFE_TITLE_RULE =
-  "CÔNG THỨC: [một CẶP quan hệ cụ thể (mẹ–con dâu, cha–con gái, vợ–chồng, anh–em)] + [một hành động hoặc hình ảnh nhìn thấy được, GIẤU phần còn lại: bỏ lửng bằng một câu hỏi hoặc một chi tiết lạ chưa giải thích]. " +
-  `Dài khoảng 55–${LIFE_TITLE_MAX_CHARS} ký tự (tối đa ${LIFE_TITLE_MAX_CHARS}); HOOK (vai + hành động) nằm trong ${LIFE_TITLE_HOOK_CHARS} ký tự đầu vì điện thoại cắt ở đó. ` +
-  "Mỗi tiêu đề một nhịp riêng: KHÔNG kết bằng đuôi cảm xúc cố định lặp từ video khác, KHÔNG mở bằng cùng khung [vai + N tuổi/N năm + bị/giấu] như các tiêu đề đã có ở trên. Con số chỉ thêm khi là điểm đau thật của truyện. " +
-  "NGÔN NGỮ CỦA NGÁCH: hai họ đề tài được YouTube đẩy là (1) cha/mẹ già bị con cái hoặc con dâu đuổi khỏi nhà / bỏ rơi / chặn ngoài cổng; (2) vợ hoặc chồng phát hiện bí mật (sau khi người kia mất, trong đồ vật cũ, trong điện thoại). Dùng từ gọi quan hệ phổ thông (mẹ, con trai, con dâu, vợ, chồng, người cha) và động từ cụ thể, KHÔNG từ văn vẻ. " +
-  "CẤM: tiết lộ kết quả / lý do / sự thật (ai thắng, vì sao họ làm vậy, bí mật là gì, được tha thứ chưa); lấy bệnh tật, viện phí làm vế đầu (bệnh chỉ là bối cảnh); " +
-  "vế mơ hồ không có hình ảnh ('đánh đổi tất cả vì mình', 'mới biết sự thật') thay cho sự việc cụ thể; tên nhân vật; 'có thật'; số tập. " +
-  "Đúng với nội dung truyện, KHÔNG bịa chi tiết. VIẾT HOA chữ cái đầu mỗi từ. Truyện kể ngôi 'tôi' thì vai vế trong tiêu đề là vai của người kể.";
+export function lifeTitleRule(): string {
+  return promptText(LifePromptKey.TitleRule, { maxChars: String(LIFE_TITLE_MAX_CHARS), hookChars: String(LIFE_TITLE_HOOK_CHARS) });
+}
 
 /** Phần tiêu đề còn hiển thị khi bị cắt ở HOOK_CHARS (cắt ở ranh giới từ). */
 export function titleHook(title: string, limit = LIFE_TITLE_HOOK_CHARS): string {
@@ -37,20 +35,29 @@ export function titleHook(title: string, limit = LIFE_TITLE_HOOK_CHARS): string 
   return (t[limit] === " " || lastSpace < 0 ? cut : cut.slice(0, lastSpace)).trim();
 }
 
-const OUTCOME_REVEAL = [
-  /vẫn bị/i,
-  /cuối cùng/i,
-  /hoá ra|hóa ra|thì ra/i,
-  /mới (biết|hay|nhận ra)/i,
-  /sự thật (là|hoá ra|hóa ra)/i,
-  /được tha thứ/i,
-  /nhận (lấy )?quả báo|trả giá/i,
-  /bị (bắt|trừng phạt|vạch trần)/i,
-];
+/** Cờ regex của các mẫu lexicon tiêu đề: không phân biệt hoa thường. */
+const TITLE_PATTERN_FLAGS = "i";
+
+/** Mẫu nhận ra tiêu đề lộ kết quả (đọc từ kho prompt). */
+function outcomeRevealPatterns(): RegExp[] {
+  const sources = promptList(LifePromptKey.TitleOutcomePatterns);
+
+  return sources.map((source) => new RegExp(source, TITLE_PATTERN_FLAGS));
+}
 const EPISODE_NUMBER = /\b(tập|phần|chương)\s*\d+/i;
-const MEDICAL_HEADLINE = /ung thư|bệnh viện|viện phí|nhập viện|chẩn đoán|di căn|suy thận|u não|đột quỵ|nằm viện/i;
+/** Mẫu nhận ra tiêu đề lấy bệnh tật làm vế đầu (đọc từ kho prompt). */
+function medicalHeadlinePattern(): RegExp {
+  const [source] = promptList(LifePromptKey.TitleMedicalPattern);
+
+  return new RegExp(source, TITLE_PATTERN_FLAGS);
+}
 /** Kết bằng câu hỏi về đồ vật: được phép nhưng không được là lựa chọn mặc định (xoay vòng đuôi cảm xúc). */
-const OBJECT_QUESTION_TAIL = /(có gì|là của ai|là gì|của ai)\s*\??\s*$/i;
+/** Mẫu nhận ra tiêu đề kết bằng câu hỏi về đồ vật (đọc từ kho prompt). */
+function objectQuestionTailPattern(): RegExp {
+  const [source] = promptList(LifePromptKey.TitleObjectTailPattern);
+
+  return new RegExp(source, TITLE_PATTERN_FLAGS);
+}
 
 const titleWords = (text: string) => text.normalize("NFC").toLowerCase().replace(/\d+/g, "#").replace(/[^\p{L}\p{N}#\s]/gu, " ").split(/\s+/).filter(Boolean);
 
@@ -87,10 +94,10 @@ export function lifeTitleProblems(title: string, recentTitles: readonly string[]
   const t = title.trim();
   const problems: string[] = [];
   if (t.length > LIFE_TITLE_MAX_CHARS) problems.push(`dài ${t.length} ký tự (tối đa ${LIFE_TITLE_MAX_CHARS})`);
-  if (OUTCOME_REVEAL.some((re) => re.test(t))) problems.push("lộ kết quả");
+  if (outcomeRevealPatterns().some((re) => re.test(t))) problems.push("lộ kết quả");
   if (EPISODE_NUMBER.test(t)) problems.push("có số tập");
-  if (MEDICAL_HEADLINE.test(titleHook(t))) problems.push("bệnh tật làm vế đầu");
-  if (OBJECT_QUESTION_TAIL.test(t)) problems.push("kết bằng câu hỏi đồ vật");
+  if (medicalHeadlinePattern().test(titleHook(t))) problems.push("bệnh tật làm vế đầu");
+  if (objectQuestionTailPattern().test(t)) problems.push("kết bằng câu hỏi đồ vật");
   return [...problems, ...recentTitleProblems(t, recentTitles)];
 }
 

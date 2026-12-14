@@ -1,9 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import type { Chapter, Series } from "@/db/schema";
 import type { CrewRecorder } from "../../../pipeline/crew";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import { applyTeaserGate, onLifeBody, type GateOutcome } from "./life-teaser-gate";
 import { assembleLifeTeaser, splitLifeTeaser } from "./life-teaser";
+
+/** Lexicon riêng cho test: mục ngắn hoặc từ chung, không phải lexicon thật. */
+const TEST_LEXICON = {
+  "life.teaser_conflict_terms": { list: ["quát", "tát", "đuổi", "ném"] },
+  "life.teaser_turn_terms": { list: ["bỗng", "reo"] },
+  "life.bridge_time_terms": { list: ["hôm ấy", "cái đêm", "mười năm trước"] },
+  "life.bridge_cause_terms": { list: ["để hiểu", "kể lại", "bắt đầu từ"] },
+  "life.bridge_stop_words": { list: ["tôi", "những", "nhưng"] },
+};
+
+beforeEach(() => installPromptPack({ ...buildFixturePack(), ...TEST_LEXICON }));
+afterEach(() => installPromptPack(buildFixturePack()));
 
 const SERIES = { genre: "Chuyện đời" } as unknown as Series;
 const CHAPTER = {

@@ -6,7 +6,9 @@ import { sentences, type Cue } from "@/../pipeline/text";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { numberSentences, sentenceTimes } from "./storyboard";
-import { LIFE_ART_STYLE, LIFE_IMAGE_SECONDS, LIFE_LOOK_RULE, LIFE_MAX_IMAGES } from "./life";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+import { lifeArtStyle, LIFE_IMAGE_SECONDS, lifeLookRule, LIFE_MAX_IMAGES } from "./life";
 
 /** Một ảnh không nên ở lại quá lâu (người xem mỏi mắt) — cảnh dài hơn thì tách thành nhiều góc máy. */
 export const LIFE_SCENE_MAX_SECONDS = 120;
@@ -103,25 +105,10 @@ export const lifeDirectorSchema = z.object({
 export type LifeDirection = z.infer<typeof lifeDirectorSchema>;
 
 export function lifeDirectorPrompt(story: string, characterLook: string, targetScenes: number) {
-  return {
-    system: `Bạn là đạo diễn kiêm biên tập hình ảnh cho kênh truyện audio "chuyện đời" (Việt Nam hiện đại, khán giả chủ yếu nữ 25–45 tuổi). Bạn KHÔNG viết lại lời kể — bạn quyết mỗi đoạn lời kể lên hình bằng khung hình nào, sao cho hình luôn khớp đúng điều người nghe đang nghe. ${LIFE_LOOK_RULE}`,
-    prompt: `TRUYỆN (mỗi câu có số thứ tự trong ngoặc vuông — dùng đúng số đó cho "from"/"to"):
-<truyen>
-${numberSentences(story)}
-</truyen>
+  const system = promptText(LifePromptKey.DirectorSystem, { lookRule: lifeLookRule() });
+  const prompt = promptText(LifePromptKey.DirectorPrompt, { story: numberSentences(story), characterLook, targetScenes: String(targetScenes) });
 
-Ngoại hình nhân vật chính đã chốt (giữ nguyên): ${characterLook}
-
-Việc 1 — "cast": mọi nhân vật có mặt trên hình, mỗi người một mô tả ngoại hình CỐ ĐỊNH bằng tiếng Anh (tuổi, dáng, mặt, tóc, quần áo thường mặc) — đúng tuổi theo truyện (truyện kể nhiều năm thì ghi tuổi theo giai đoạn chính). "name" đúng tên/cách gọi trong truyện.
-Việc 2 — "places": mọi bối cảnh lặp lại (căn nhà, căn bếp, bệnh viện, bến xe…), mỗi nơi một mô tả CỐ ĐỊNH bằng tiếng Anh (kiến trúc, đồ vật, ánh sáng) để các ảnh cùng nơi trông như một.
-Việc 3 — "scenes": chia truyện thành khoảng ${targetScenes} cảnh (được lệch ±20%). CẮT CẢNH ĐÚNG CHỖ TRUYỆN ĐỔI CẢNH: đổi nơi chốn, nhảy thời gian, hồi tưởng, hoặc một biến cố/cao trào cảm xúc mới. KHÔNG cắt giữa một cuộc đối thoại đang diễn ra; KHÔNG gộp hai nơi chốn vào một cảnh. Các cảnh PHỦ KÍN truyện theo thứ tự, không chồng lấn, không bỏ câu.
-Mỗi cảnh:
-- "place": đúng tên một nơi trong "places".
-- "characters": tên những người CÓ MẶT trong khung hình (đúng tên trong "cast"); hồi tưởng thì là người trong ký ức.
-- "shot": prompt ảnh tiếng Anh cho khoảnh khắc ĐẮT NHẤT của cảnh — hành động cụ thể, biểu cảm, đồ vật quan trọng, góc máy điện ảnh. Đúng thời điểm trong truyện (đêm/ngày, mùa, tuổi nhân vật). KHÔNG nhắc lại ngoại hình nhân vật/bối cảnh (code tự ghép từ cast/places), KHÔNG chữ trên hình.
-- "closeUp": prompt ảnh tiếng Anh thứ hai của CÙNG cảnh nhưng cận cảnh khác (gương mặt, đôi tay, đồ vật mang ý nghĩa) — dùng khi cảnh dài cần đổi khung.
-- "hero": true nếu nhân vật chính có trong khung hình.`,
-  };
+  return { system, prompt };
 }
 
 /** Gọi AI đạo diễn (job director — đọc hiểu cả truyện dài). */
@@ -148,7 +135,11 @@ const lookOf = (list: { name: string; look: string }[], name: string) => list.fi
 export function composeLifePrompt(d: LifeDirection, scene: LifeDirection["scenes"][number], frame: string): string {
   const people = scene.characters.map((name) => lookOf(d.cast, name)).filter(Boolean);
   const place = lookOf(d.places, scene.place);
-  return [frame, people.length ? `People: ${people.join("; ")}` : "", place ? `Setting: ${place}` : "", LIFE_ART_STYLE].filter(Boolean).join(". ");
+  const peopleText = people.length ? `People: ${people.join("; ")}` : "";
+  const placeText = place ? `Setting: ${place}` : "";
+  const prompt = [frame, peopleText, placeText, lifeArtStyle()].filter(Boolean).join(". ");
+
+  return prompt;
 }
 
 /** Đầu vào chia cảnh; `denseOpening` (mặc định bật) = nhịp ảnh dày theo bảng `LIFE_IMAGE_PACING[pacingVersion]` (mặc định v1). */

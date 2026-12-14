@@ -3,11 +3,12 @@ import {
   bannedPhraseHits, centralObjects, firstSentences, lifeAntiTemplateRule, lifeAvoidBlock, lifeAvoidFromStories, lifeBannedPhrases, lifeClosingIssues, lifeNarratorRoleRule,
   lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams, splitSentences,
 } from "./life-anti-template";
-import { LIFE_ACTS, lifeChapterPrompt, lifeOutlinePrompt, lifePacing, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE } from "./life";
+import { lifeActs, lifeChapterPrompt, lifeOutlinePrompt, lifePacing, lifeThumbTextRule, lifeTitleRule } from "./life";
 import { clearPromptPack, installPromptPack, PromptPackError } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import type { Chapter, Series } from "@/db/schema";
 import { assembleLifeTeaser } from "./life-teaser";
+import { lifeDirectionBrief } from "./life-direction";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
 const chapter = { number: 3, title: "Tiêu đề", outline: "- dàn ý" } as unknown as Chapter;
@@ -18,6 +19,8 @@ const FAKE_LEXICON = {
   "life.opening_banned_phrases": { list: ["mở đầu cấm"] },
   "life.overused_objects": { list: ["vật quá tay", "đồ quá tay"] },
   "life.object_nouns": { list: ["vật mẫu", "thư mẫu", "chiếc hộp mẫu"] },
+  "life.teaser_conflict_terms": { list: ["quát lên", "rung lên"] },
+  "life.teaser_turn_terms": { list: ["bỗng", "tái đi"] },
 };
 
 beforeEach(() => {
@@ -142,7 +145,7 @@ describe("luật chống rập khuôn dựng từ kho prompt", () => {
 });
 
 describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có luật chống rập khuôn", () => {
-  const corpus = [...lifePacing(11000), LIFE_TITLE_RULE, LIFE_THUMB_TEXT_RULE].join("\n");
+  const corpus = [...lifePacing(11000), lifeTitleRule(), lifeThumbTextRule()].join("\n");
 
   it("không câu ví dụ nào trong danh sách cấm xuất hiện trong khuôn mở đầu / nhịp / tiêu đề / thumbnail (trừ chỗ liệt kê để CẤM)", () => {
     expect(bannedPhraseHits(lifePacing(11000).join("\n"))).toEqual([]);
@@ -164,27 +167,26 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
     const avoid = { stories: [{ title: "T", objects: ["lá thư"], opening: "Cánh cổng sập lại sau lưng tôi." }] };
     const p = lifeOutlinePrompt(series, [{ number: 1, title: "Truyện 1" }], 2, { avoid }).prompt;
     expect(p).toContain("Cánh cổng sập lại sau lưng tôi.");
-    expect(p).toContain("Người kể:");
+    expect(p).toContain("[life.outline_prompt]");
+    expect(p).toContain("[life.narrator_role_rule]");
     expect(p).toContain("- Truyện 1");
-    expect(p).toContain("số 2–3");
   });
 
   it("dàn ý xoay quanh người gây xung đột: không ép đồ vật/bí mật trung tâm, giới hạn kiểu di vật, độ dài ~1 tiếng", () => {
     const p = lifeOutlinePrompt(series, [], 3).prompt;
     expect(p).not.toContain("Đồ vật / bí mật trung tâm");
     expect(p).not.toContain("1 tiếng 30");
-    expect(p).toContain("Người gây xung đột:");
-    expect(p).toMatch(/không quá 1\/3 truyện/);
-    expect(p).toContain("~1 tiếng (~11.000 từ)");
+    expect(p).toContain("[life.outline_prompt]");
+    expect(p).toContain(lifeDirectionBrief());
   });
 
   it("mục tiêu cảm xúc của Writer là tức rồi giải toả, không còn 'NGHẸN'; HỒI 4 không mặc định bí mật hé lộ", () => {
     const { system, prompt } = lifeChapterPrompt(series, chapter);
-    expect(system).toContain("TỨC");
+    expect(system).toContain("[life.writer_system]");
     expect(system).not.toContain("NGHẸN");
     expect(prompt).not.toContain("1 tiếng 30");
-    expect(LIFE_ACTS[3]).toContain("đối mặt trực tiếp");
-    expect(LIFE_ACTS[3]).not.toMatch(/^HỒI 4 — bước ngoặt: sự thật bị giấu/);
+    expect(lifeActs()[3]).toContain("[life.act_briefs#4]");
+    expect(lifeActs()[3]).toContain("[life.act_names#4]");
   });
 
   it("không có avoid thì prompt vẫn dựng được (bản thủ công ở trang chương)", () => {
