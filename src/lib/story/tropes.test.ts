@@ -21,5 +21,7 @@ describe("tropes", () => {
     expect(s).not.toHaveProperty("bible");
     expect(s).not.toHaveProperty("title");
     expect(seriesSettingsFrom(undefined).autopilot).toBe(true);
+    // Chủ kênh tự duyệt và tự đẩy video YouTube (14/12/2026): bộ mới không có mẫu cũng không tự đăng.
+    expect(seriesSettingsFrom(undefined).autoPublish).toBe(false);
   });
 });
