@@ -59,3 +59,17 @@ it.each(["series", "studio"])("G5: bộ chọn kênh trên thanh trên hiện c�
   expect(wrapper).not.toBeNull();
   expect(wrapper?.[1]).not.toContain("hidden");
 });
+
+it.each(["series", "studio", "videos"])("AC-7: 'Đăng xuất' đúng một lần và 'Truyện mới' tối đa một lần (mục con) trên %s", segment => {
+  route.segment = segment;
+  const html = renderToStaticMarkup(React.createElement(AppShell, null, "Nội dung"));
+  expect(html.match(/>Đăng xuất</g)).toHaveLength(1);
+  expect((html.match(/>Truyện mới</g) ?? []).length).toBeLessThanOrEqual(1);
+});
+
+it("AC-7: 'Truyện mới' là mục con dưới Truyện", () => {
+  route.segment = "series";
+  const html = renderToStaticMarkup(React.createElement(AppShell, null, "Nội dung"));
+  expect(html.match(/>Truyện mới</g)).toHaveLength(1);
+  expect(html).toContain('href="/series/new"');
+});

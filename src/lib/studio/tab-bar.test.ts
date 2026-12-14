@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAIN_TABS, MORE_DESTINATIONS, activeTabKey } from "./tab-bar";
+import { MAIN_TABS, MORE_DESTINATIONS, MORE_GROUPS, MoreGroup, activeTabKey } from "./tab-bar";
 
 describe("activeTabKey", () => {
   it.each([
@@ -42,5 +42,22 @@ describe("tab data", () => {
     for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai"]) {
       expect(hrefs).toContain(href);
     }
+  });
+});
+
+describe("AC-7: nhóm trang ở tab Thêm", () => {
+  const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
+
+  it("nhóm 'Hay dùng' đúng 7 mục theo thứ tự", () => {
+    expect(labelsOf(MoreGroup.Daily)).toEqual(["Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+  });
+
+  it("nhóm 'Cài đặt & hệ thống' đúng 6 mục theo thứ tự", () => {
+    expect(labelsOf(MoreGroup.System)).toEqual(["Quy trình", "AI theo việc", "GPU", "Tình trạng hệ thống", "Kinh nghiệm AI", "Cài đặt"]);
+  });
+
+  it("mọi trang thuộc đúng một nhóm và nhãn nhóm đúng chữ", () => {
+    expect(labelsOf(MoreGroup.Daily).length + labelsOf(MoreGroup.System).length).toBe(MORE_DESTINATIONS.length);
+    expect(MORE_GROUPS.map(group => group.label)).toEqual(["Hay dùng", "Cài đặt & hệ thống"]);
   });
 });
