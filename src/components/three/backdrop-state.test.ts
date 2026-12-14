@@ -7,9 +7,10 @@ const TIEN_CANH_POSTER = "/realms/tien-canh.webp";
 const DAY_BIEN_POSTER = "/realms/day-bien.webp";
 const THU_CAC_POSTER = "/realms/thu-cac.webp";
 const BIEN_MAY_POSTER = "/realms/bien-may.webp";
+const TRAN_PHAP_POSTER = "/realms/tran-phap.webp";
 
 describe("backdropView", () => {
-  it.each(["/", "/studio"])("%s + reducedMotion: không canvas, poster tien-canh (cõi chưa bật về Tiên cảnh, không 404)", (pathname) => {
+  it.each(["/", "/login"])("%s + reducedMotion: không canvas, poster tien-canh", (pathname) => {
     expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TIEN_CANH_POSTER });
   });
 
@@ -23,6 +24,10 @@ describe("backdropView", () => {
 
   it("/studio/analytics + reducedMotion: không canvas, poster bien-may", () => {
     expect(backdropView({ ...NORMAL, pathname: "/studio/analytics", reducedMotion: true })).toEqual({ canvas: false, posterUrl: BIEN_MAY_POSTER });
+  });
+
+  it.each(["/studio", "/settings", "/usage", "/trends", "/route-la-hoac"])("%s + reducedMotion: không canvas, poster tran-phap", (pathname) => {
+    expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TRAN_PHAP_POSTER });
   });
 
   it("fellBack: không canvas", () => {

@@ -4,7 +4,7 @@ import { POSTER_MAX_BYTES, POSTER_QUALITY_STEPS, POSTER_SHOT_SEC, POSTER_SIZE, p
 
 describe("posterUrl", () => {
   it("cõi chưa bật dùng poster tien-canh", () => {
-    expect(posterUrl("tran-phap")).toBe("/realms/tien-canh.webp");
+    expect(posterUrl("dung-nham")).toBe("/realms/tien-canh.webp");
   });
 
   it("cõi đã bật dùng poster của chính nó", () => {
@@ -12,6 +12,7 @@ describe("posterUrl", () => {
     expect(posterUrl("day-bien")).toBe("/realms/day-bien.webp");
     expect(posterUrl("thu-cac")).toBe("/realms/thu-cac.webp");
     expect(posterUrl("bien-may")).toBe("/realms/bien-may.webp");
+    expect(posterUrl("tran-phap")).toBe("/realms/tran-phap.webp");
   });
 });
 
