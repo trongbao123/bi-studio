@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assembleLifeTeaser, bodyEventIssues, bridgeIssues, extractTeaserFromBody, hookIssues, lifeNarratorFirstPerson, lifeTeaserIssues, LIFE_BRIDGE_MAX_CHARS,
-  LIFE_BRIDGE_MIN_CHARS, LIFE_SECOND_EVENT_CHARS, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
+  LIFE_BRIDGE_MIN_CHARS, LIFE_CONFLICT_TERMS, LIFE_SECOND_EVENT_CHARS, LIFE_TURN_TERMS, stripLifeMarkers, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
 } from "./life-teaser";
 import { lifePromiseOf } from "./life-promise";
 
@@ -173,6 +173,58 @@ describe("C3 nối cụt không lọt (review F2): mốc phải là CỤM và c�
 
   it("'mười năm trước' là mốc cụm hợp lệ khi dẫn ngược", () => {
     expect(bridgeIssues("Mọi chuyện bắt đầu từ mười năm trước, khi tôi còn là cô dâu mới của nhà này.", true, OPENING)).toEqual([]);
+  });
+});
+
+describe("C2 lexicon không overfit (review F3): từ đơn đa nghĩa không tính là biến cố", () => {
+  const AMBIGUOUS_SCENE = [
+    "Mẹ tôi là một người phụ nữ hiền lành, ít nói, quanh năm ngồi vá áo bên cửa sổ.",
+    "Trong ngăn kéo tủ có mấy cuộn chỉ, vài chiếc kim và một cái đê bằng đồng.",
+    "Bệnh viện huyện cách nhà chừng ba cây số, đường đất đỏ.",
+    "Ông ngoại được chôn sau vườn chuối từ lâu lắm rồi.",
+    "Bà cất chìa khóa dưới chậu hoa, giấu kỹ trong lớp đất ẩm.",
+    "Nhà có lệ cấm hút thuốc trong bếp, ai cũng nhớ.",
+    "Hàng xóm chê nhà tôi nghèo nhưng sạch sẽ, gọn gàng.",
+    "Ngăn đá tủ lạnh lúc nào cũng đóng tuyết dày, ít ai mở.",
+  ];
+  const SCENE_1300 = Array.from({ length: 4 }, () => AMBIGUOUS_SCENE.join(" ")).join(" ").slice(0, LIFE_SECOND_EVENT_CHARS);
+
+  it("1300 ký tự tả cảnh có 'phụ nữ / ngăn kéo / bệnh viện / chôn / giấu / cấm / chê' → vẫn TRƯỢT", () => {
+    expect(SCENE_1300.length).toBeGreaterThanOrEqual(1200);
+    expect(bodyEventIssues(SCENE_1300)).toHaveLength(1);
+  });
+
+  it.each(["phụ", "ngăn", "giấu", "cấm", "chê", "chôn", "bệnh viện", "lấn", "xấu hổ", "khinh"])("từ đơn '%s' không còn trong lexicon", (term) => {
+    expect([...LIFE_CONFLICT_TERMS, ...LIFE_TURN_TERMS]).not.toContain(term);
+  });
+
+  it("cụm có ngữ cảnh vẫn tính: 'giấu giếm', 'phụ bạc', 'bị chê bai'", () => {
+    expect(bodyEventIssues("Chồng tôi giấu giếm chuyện đó suốt ba năm.")).toEqual([]);
+    expect(bodyEventIssues("Anh đã phụ bạc tôi.")).toEqual([]);
+  });
+});
+
+describe("marker bền cho teaser (review F1)", () => {
+  const body = ["Bỗng có tiếng gõ cửa dồn dập giữa đêm.", ...Array.from({ length: 10 }, (_, i) => `Đoạn ${i} kể thêm chi tiết về căn nhà cũ.`)].join("\n\n");
+
+  it("teaser và câu nối nhận ra bằng marker kể cả khi teaser KHÔNG còn nằm trong thân", () => {
+    const content = assembleLifeTeaser(TEASER, BRIDGE, body);
+    const parts = splitLifeTeaser(content);
+    expect(parts).toEqual({ teaser: TEASER, bridge: BRIDGE, body });
+  });
+
+  it("marker vô hình (không phải chữ), không làm lệch độ dài đoạn", () => {
+    const content = assembleLifeTeaser(TEASER, BRIDGE, body);
+    expect(content.replace(/[\u2063\u2064]/g, "")).toBe(`${TEASER}\n\n${BRIDGE}\n\n${body}`);
+  });
+
+  it("stripLifeMarkers bỏ marker để TTS/phụ đề không thấy", () => {
+    expect(stripLifeMarkers(assembleLifeTeaser(TEASER, BRIDGE, body))).toBe(`${TEASER}\n\n${BRIDGE}\n\n${body}`);
+  });
+
+  it("lifeTeaserIssues báo C4 khi thân đổi làm teaser không còn trong thân", () => {
+    const issues = lifeTeaserIssues({ content: assembleLifeTeaser(TEASER, BRIDGE, body), promise: PROMISE, narratorFirstPerson: true });
+    expect(issues.some((issue) => issue.includes("không có trong thân"))).toBe(true);
   });
 });
 
