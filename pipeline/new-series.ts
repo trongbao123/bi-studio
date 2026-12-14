@@ -55,7 +55,7 @@ export async function newLifeSeries(channel = "chuyen-doi") {
     .values({
       title: "Chuyện Đời Lắng Đọng", genre: LIFE_GENRE, premise: LIFE_PREMISE, bible: LIFE_BIBLE, style: LIFE_STYLE, channel,
       targetWords: LIFE_TARGET_WORDS, autopilot: true, autoApprove: true, chaptersPerDay: 1, episodeChapters: 0,
-      ttsVoice: LIFE_TTS_VOICE, voiceStyle: LIFE_VOICE_STYLE, makeShort: false, autoPublish: true,
+      ttsVoice: LIFE_TTS_VOICE, voiceStyle: LIFE_VOICE_STYLE, makeShort: false, autoPublish: false,
     })
     .returning({ id: series.id });
   await db()
@@ -83,7 +83,7 @@ export async function newHistorySeries(channel = "lich-su") {
     .values({
       title: "Sử Ký Kể Chuyện", genre: HISTORY_GENRE, premise: HISTORY_PREMISE, bible: HISTORY_BIBLE, style: HISTORY_STYLE, channel,
       targetWords: HISTORY_TARGET_WORDS, autopilot: true, autoApprove: true, chaptersPerDay: 1, episodeChapters: 0,
-      makeShort: false, autoPublish: true,
+      makeShort: false, autoPublish: false,
     })
     .returning({ id: series.id });
   await db()

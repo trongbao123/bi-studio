@@ -127,6 +127,13 @@
       "when": 1797181227365,
       "tag": "0017_ai_job_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797236562919,
+      "tag": "0018_auto_publish_off",
+      "breakpoints": true
     }
   ]
 }
