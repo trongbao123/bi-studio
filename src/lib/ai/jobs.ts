@@ -67,7 +67,7 @@ export const AI_JOBS = {
   "trend-analyst": textJob({ label: "Phân tích xu hướng", group: "growth", chain: [GEMINI_LIGHT, CODEX] }),
   analyst: textJob({ label: "Phân tích kênh", group: "growth", chain: [CODEX, GEMINI_LIGHT] }),
   producer: textJob({ label: "Producer (bản tin hằng ngày)", group: "growth", chain: [CODEX, GEMINI_LIGHT] }),
-  retention: textJob({ label: "Giữ chân người xem", group: "growth", chain: [CODEX, GEMINI_LIGHT] }),
+  retention: textJob({ label: "Giữ chân người xem", group: "growth", chain: [CODEX], allowedProviders: ["codex-cli", "claude-cli"] }),
   colorist: textJob({ label: "Chỉnh màu", group: "post", chain: [GEMINI_LIGHT], allowedProviders: ["gemini-cli"] }),
   researcher: textJob({ label: "Nghiên cứu (sau Grok)", group: "content", chain: [GEMINI_LIGHT, CODEX] }),
 } as const satisfies Record<string, AiJobDef>;

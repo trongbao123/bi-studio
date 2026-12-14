@@ -58,10 +58,7 @@ export async function refineEdlForRetention({ edl, script, shots, cues, seconds,
       await job.skip("Chưa có bài học giữ chân từ số liệu");
       return edl;
     }
-    const [jobOverrides, canUseGemini] = await Promise.all([loadJobOverrides(), qcUsedGeminiToday()]);
-    const routes = resolveJobChain("retention", jobOverrides).routes.filter(({ provider }) => {
-      return provider !== "gemini-cli" || canUseGemini;
-    });
+    const { routes } = resolveJobChain("retention", await loadJobOverrides());
     if (!routes.length) {
       await job.skip("Chưa có route giữ chân dùng được trước QC");
       return edl;
