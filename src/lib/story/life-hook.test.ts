@@ -3,13 +3,21 @@ import { polishOpening, reviewPrompt, rewriteOpeningPrompt, type Ai } from "./ed
 import { lifeChapterPrompt, LIFE_OPENING_CHECK, LIFE_OPENING_RULES, LIFE_OPENING_WORDS, lifePacing, LIFE_SCRIPT_RULES } from "./life";
 import type { Chapter, Series } from "@/db/schema";
 
-// 8/12/2026 chủ kênh chốt "prompt gọn + giữ 1 luật mở đầu": bộ ~20 luật móc câu làm văn gồng kể cả với Gemini Neon (A/B #10013).
-describe("prompt viết chuyện đời gọn (8/12/2026)", () => {
-  it("giữ đúng MỘT luật mở đầu: 40 giây đầu ở trong cảnh tiêu đề hứa, không lý lịch, không mẹo câu sốc", () => {
+// 8/12/2026 chủ kênh chốt "prompt gọn": bộ ~20 luật móc câu làm văn gồng (A/B #10013). 14/12/2026 chủ kênh đổi luật MỞ ĐẦU: video mở bằng teaser 20–30 giây
+// trích từ thân + câu nối, nên thân không còn bị đòi 120 từ đầu phải là cảnh tiêu đề hứa (video #8 mở 1300 ký tự tả cảnh mà AI vẫn cho qua).
+describe("luật mở đầu chuyện đời theo quyết định 14/12/2026 (LIFE-OPENING-PROMISE)", () => {
+  it("vẫn đúng MỘT luật; không còn đòi 120 từ đầu là cảnh tiêu đề hứa, đòi biến cố trong 1300 ký tự đầu", () => {
     expect(LIFE_OPENING_RULES).toHaveLength(1);
-    expect(LIFE_OPENING_RULES[0]).toMatch(/cảnh biến cố mà tiêu đề hứa/);
+    expect(LIFE_OPENING_RULES[0]).not.toMatch(/~120 từ đầu|40 giây đầu/);
+    expect(LIFE_OPENING_RULES[0]).toMatch(/1300 ký tự/);
+    expect(LIFE_OPENING_RULES[0]).toMatch(/biến cố/);
     expect(LIFE_OPENING_RULES[0]).toMatch(/không mở bằng lý lịch/);
     expect(LIFE_OPENING_RULES[0]).toMatch(/không mẹo câu thoại sốc/);
+  });
+
+  it("luật nói cảnh lời hứa diễn đầy đủ ở thân (teaser do bước hậu kỳ lấy), không bắt writer viết teaser", () => {
+    expect(LIFE_OPENING_RULES[0]).toMatch(/lời hứa/);
+    expect(LIFE_OPENING_RULES[0]).not.toMatch(/viết (một )?đoạn teaser/);
   });
 
   it("không còn luật nhịp từng giây / câu sốc giây 0 / bậc thang tổn thương", () => {
@@ -33,7 +41,24 @@ describe("prompt viết chuyện đời gọn (8/12/2026)", () => {
     expect(p.system).not.toMatch(/Kể NGÔI THỨ NHẤT|GIỌNG MẪU/);
     expect(p.system).toMatch(/theo dòng "Người kể" của dàn ý/);
     expect(p.prompt).not.toMatch(/KIỂU MỞ ĐẦU|câu sốc/);
-    expect(p.prompt).toMatch(/mở thẳng vào cảnh biến cố mà tiêu đề hứa/);
+    expect(p.prompt).not.toMatch(/mở thẳng vào cảnh biến cố mà tiêu đề hứa/);
+    expect(p.prompt).toMatch(/1300 ký tự đầu/);
+  });
+
+  it("prompt viết có khối LỜI HỨA ĐÃ KHOÁ (tiêu đề + cảnh), cảnh lời hứa diễn thành cảnh đầy đủ trong thân, writer KHÔNG tự viết teaser (AC-2)", () => {
+    const s = { title: "Kênh", bible: "b", style: "", targetWords: 11000 } as unknown as Series;
+    const ch = {
+      number: 4,
+      title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Trưa Nắng",
+      outline: "Người kể: con dâu, xưng tôi\nLời hứa: Mẹ chồng ném va li con dâu ra sân giữa trưa nắng, cả xóm đứng nhìn.\nChữ thumbnail: MẸ CHỒNG ĐUỔI DÂU",
+    } as unknown as Chapter;
+    const { prompt } = lifeChapterPrompt(s, ch);
+    expect(prompt).toContain("LỜI HỨA ĐÃ KHOÁ");
+    expect(prompt).toContain("Tiêu đề video: Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Trưa Nắng");
+    expect(prompt).toContain("Cảnh tiêu đề hứa: Mẹ chồng ném va li con dâu ra sân giữa trưa nắng, cả xóm đứng nhìn.");
+    expect(prompt).toMatch(/CẢNH ĐẦY ĐỦ/);
+    expect(prompt).toMatch(/KHÔNG tự viết (đoạn )?teaser/);
+    expect(prompt).not.toMatch(/hãy viết teaser|viết đoạn trích trước/i);
   });
 });
 
