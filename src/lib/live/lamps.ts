@@ -49,11 +49,14 @@ function merge(...days: (SourceDay | undefined)[]): SourceDay | undefined {
 
 /** Đèn của các nguồn ảnh gộp: đỏ khi mọi nguồn hết, vàng khi một phần, xanh khi có gọi, xám khi chưa dùng. */
 function mergedLamp(day: SourceDay | undefined): Lamp {
-  if (day?.limited) return EXHAUSTED_LAMP;
-  if (day?.partial) return PARTIAL_LAMP;
-  if (day?.calls) return ACTIVE_LAMP;
+  const byPriority: { hit: boolean; lamp: Lamp }[] = [
+    { hit: Boolean(day?.limited), lamp: EXHAUSTED_LAMP },
+    { hit: Boolean(day?.partial), lamp: PARTIAL_LAMP },
+    { hit: Boolean(day?.calls), lamp: ACTIVE_LAMP },
+  ];
+  const matched = byPriority.find((candidate) => candidate.hit);
 
-  return IDLE_LAMP;
+  return matched?.lamp ?? IDLE_LAMP;
 }
 
 /** Ảnh: GPT (gói Plus) vẽ chính, Cloudflare/DeepInfra dự phòng — chỉ đỏ khi mọi nguồn đều chạm giới hạn. */

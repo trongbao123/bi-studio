@@ -1,6 +1,6 @@
 "use client";
 
-import { Command, LogOut, Plus, Search } from "lucide-react";
+import { Command, LogOut, Search } from "lucide-react";
 import Link from "next/link";
 import { TabBar } from "@/components/studio/tab-bar";
 import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
@@ -103,7 +103,6 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
             <StudioSidebar collapsed={sidebar.collapsed} pause={shellMode === "studio" ? pause : null}>
               <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
               <div className="workspace-account">
-                <Link href="/series/new" aria-label="Truyện mới"><Plus size={16} /><span>Truyện mới</span></Link>
                 <form action={logoutAction}><button type="submit" aria-label="Đăng xuất"><LogOut size={16} /><span>Đăng xuất</span></button></form>
               </div>
             </StudioSidebar>
