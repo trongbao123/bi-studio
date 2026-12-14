@@ -5,10 +5,20 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLive } from "@/lib/live/store";
 import type { YtStat } from "@/lib/live/types";
+import { AnalyticsSortKey } from "./enums/AnalyticsSortKey.enum";
 
-type Insight = { ctr: number | null; avgViewPct: number | null; sec30: number | null; sec60: number | null };
+/** Số đo hiển thị của một bản đăng; `null` = chưa có số. */
+type Insight = {
+  /** CTR (%) trong cửa sổ insights. */
+  ctr: number | null;
+  /** % xem trung bình trong cửa sổ insights. */
+  avgViewPct: number | null;
+  /** % người xem còn ở phút 2. */
+  min2: number | null;
+  /** % người xem còn ở phút 5. */
+  min5: number | null;
+};
 type Publication = { id: string; episodeId: number; project: string; title: string; format: string; publishAt: string | null; initial: YtStat | null; insight: Insight };
-type SortKey = "views" | "ctr" | "avgViewPct" | "sec30" | "sec60" | "publishAt" | "syncedAt";
 type Row = Publication & { sample: YtStat | null };
 
 /** Khớp `CTR_WINDOW_DAYS` ở src/lib/video-insights-snapshot.ts — không import thẳng module đó (nó kéo theo @/db, chỉ chạy server). */
@@ -18,26 +28,33 @@ const SECONDARY_COL = "hidden sm:table-cell";
 const RETENTION_ICON_SIZE = 12;
 const PERCENT_SCALE = 100;
 
-const COLUMNS: { key: SortKey; label: string; secondary?: boolean }[] = [
-  { key: "views", label: "Lượt xem" },
-  { key: "ctr", label: `CTR (${INSIGHT_WINDOW_DAYS} ngày)`, secondary: true },
-  { key: "avgViewPct", label: `% xem TB (${INSIGHT_WINDOW_DAYS} ngày)`, secondary: true },
-  { key: "sec30", label: "Giữ chân 30s", secondary: true },
-  { key: "sec60", label: "Giữ chân 1p", secondary: true },
-  { key: "publishAt", label: "Ngày đăng", secondary: true },
-  { key: "syncedAt", label: "Đồng bộ", secondary: true },
+/** Cột sắp xếp được của bảng và nhãn tiêu đề. */
+const COLUMNS: { key: AnalyticsSortKey; label: string; secondary?: boolean }[] = [
+  { key: AnalyticsSortKey.Views, label: "Lượt xem" },
+  { key: AnalyticsSortKey.Ctr, label: `CTR (${INSIGHT_WINDOW_DAYS} ngày)`, secondary: true },
+  { key: AnalyticsSortKey.AvgViewPct, label: `% xem TB (${INSIGHT_WINDOW_DAYS} ngày)`, secondary: true },
+  { key: AnalyticsSortKey.Min2, label: "Còn ở phút 2", secondary: true },
+  { key: AnalyticsSortKey.Min5, label: "Còn ở phút 5", secondary: true },
+  { key: AnalyticsSortKey.PublishAt, label: "Ngày đăng", secondary: true },
+  { key: AnalyticsSortKey.SyncedAt, label: "Đồng bộ", secondary: true },
 ];
 
 /** `null`/`undefined` luôn xếp CUỐI bất kể tăng hay giảm — "chưa đo" không nên trộn vào giữa dãy số thật. */
 const MISSING_SENTINEL = -1;
-function sortValue(row: Row, key: SortKey): number {
-  if (key === "views") return row.sample?.views ?? MISSING_SENTINEL;
-  if (key === "ctr") return row.insight.ctr ?? MISSING_SENTINEL;
-  if (key === "avgViewPct") return row.insight.avgViewPct ?? MISSING_SENTINEL;
-  if (key === "sec30") return row.insight.sec30 ?? MISSING_SENTINEL;
-  if (key === "sec60") return row.insight.sec60 ?? MISSING_SENTINEL;
-  if (key === "publishAt") return row.publishAt ? Date.parse(row.publishAt) : MISSING_SENTINEL;
-  return row.sample?.at ?? MISSING_SENTINEL;
+/** Cách lấy giá trị so sánh của từng cột; `null`/`undefined` = chưa đo. */
+const SORT_VALUES: Record<AnalyticsSortKey, (row: Row) => number | null | undefined> = {
+  [AnalyticsSortKey.Views]: (row) => row.sample?.views,
+  [AnalyticsSortKey.Ctr]: (row) => row.insight.ctr,
+  [AnalyticsSortKey.AvgViewPct]: (row) => row.insight.avgViewPct,
+  [AnalyticsSortKey.Min2]: (row) => row.insight.min2,
+  [AnalyticsSortKey.Min5]: (row) => row.insight.min5,
+  [AnalyticsSortKey.PublishAt]: (row) => (row.publishAt ? Date.parse(row.publishAt) : null),
+  [AnalyticsSortKey.SyncedAt]: (row) => row.sample?.at,
+};
+
+/** Giá trị so sánh của cột; chưa đo thì `MISSING_SENTINEL`. */
+function sortValue(row: Row, key: AnalyticsSortKey): number {
+  return SORT_VALUES[key](row) ?? MISSING_SENTINEL;
 }
 
 const percentCell = (value: number | null) => value == null ? <span className="text-muted">—</span> : <span className="tabular font-semibold">{value.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</span>;
@@ -45,7 +62,7 @@ const percentCell = (value: number | null) => value == null ? <span className="t
 /** Bảng video sắp xếp được theo view/CTR/%xem/giữ chân/ngày đăng/đồng bộ — kiểu bảng YouTube Studio Analytics. Chưa có số đo → "—", đẩy xuống cuối khi sắp xếp. Cột phụ ẩn trên điện thoại. */
 export function PublicationAnalytics({ publications }: { publications: Publication[] }) {
   const { stats } = useLive();
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "views", desc: true });
+  const [sort, setSort] = useState<{ key: AnalyticsSortKey; desc: boolean }>({ key: AnalyticsSortKey.Views, desc: true });
   const rows = useMemo<Row[]>(() => {
     const withSample = publications.map((publication) => {
       const live = stats?.videos[publication.id];
@@ -57,7 +74,8 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
     return sort.desc ? sorted : [...sorted.filter((row) => !missingLast(row)).reverse(), ...sorted.filter(missingLast)];
   }, [publications, stats, sort]);
   const peak = Math.max(1, ...rows.map((row) => row.sample?.views ?? 0));
-  const toggleSort = (key: SortKey) => setSort((prev) => ({ key, desc: prev.key === key ? !prev.desc : true }));
+  const toggleSort = (key: AnalyticsSortKey) => setSort((prev) => ({ key, desc: prev.key === key ? !prev.desc : true }));
+
   return <>
     <ul className="divide-y divide-border sm:hidden">{rows.map(row => <li key={row.episodeId + ":" + row.id}>
       <Link prefetch={false} href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} className="flex min-h-16 items-center gap-3 py-3">
@@ -100,8 +118,8 @@ export function PublicationAnalytics({ publications }: { publications: Publicati
         </> : <span className="text-muted">Chưa đo</span>}</td>
         <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.ctr)}</td>
         <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.avgViewPct)}</td>
-        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec30)}</td>
-        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.sec60)}</td>
+        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.min2)}</td>
+        <td className={`whitespace-nowrap px-3 py-2 tabular-nums ${SECONDARY_COL}`}>{percentCell(row.insight.min5)}</td>
         <td className={`whitespace-nowrap px-3 py-2 text-sm text-muted ${SECONDARY_COL}`}>{row.publishAt ? <time dateTime={row.publishAt}>{new Date(row.publishAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time> : "—"}</td>
         <td className={`whitespace-nowrap px-3 py-2 text-sm text-muted ${SECONDARY_COL}`}>{row.sample ? <time dateTime={new Date(row.sample.at).toISOString()}>{new Date(row.sample.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time> : "—"}</td>
         <td className="whitespace-nowrap px-3 py-2"><Link href={`/studio/analytics?video=${encodeURIComponent(row.id)}`} prefetch={false} className="text-sm text-gold hover:underline">Chi tiết</Link></td>

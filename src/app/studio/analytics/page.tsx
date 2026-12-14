@@ -12,7 +12,7 @@ import { Suspense } from "react";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { channelOptions, viewChannel, visibleChannelFilter } from "@/lib/channel-filter";
-import { readVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
+import { readVideoInsightsSnapshot, type VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
 import { currentPublicationMeta, currentLegacyShort, readStatsSnapshot, RECENT_PUBLISHED_EPISODES_PER_CHANNEL } from "@/lib/youtube-stats";
 import { needsReconnect } from "@/lib/youtube";
@@ -57,6 +57,29 @@ async function YoutubeChannels() {
   </ul>;
 }
 
+/** Số của nguồn ưu tiên nếu có, không thì số dự phòng, không thì `null`. */
+function preferKnown(preferred: number | null | undefined, fallback: number | null | undefined): number | null {
+  if (preferred != null) return preferred;
+
+  return fallback ?? null;
+}
+
+/**
+ * Số đo hiển thị của một bản đăng. CTR và % xem TB lấy từ `videoStats()` của chính kênh (snapshot cron) trước,
+ * vidIQ (chỉ phủ kênh "main" đã dừng) dự phòng; giữ chân phút 2/phút 5 luôn từ snapshot — không gọi YouTube lúc mở trang.
+ */
+function publicationInsight(videoId: string, insights: VideoInsightsSnapshot, vidiqVideos: Awaited<ReturnType<typeof readVidiqStats>>["videos"]) {
+  const synced = insights[videoId];
+  const vidiq = vidiqVideos[videoId];
+
+  return {
+    ctr: preferKnown(synced?.ctr, vidiq?.ctr),
+    avgViewPct: preferKnown(synced?.avgViewPct, vidiq?.avgViewPct),
+    min2: synced?.min2 ?? null,
+    min5: synced?.min5 ?? null,
+  };
+}
+
 async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Query }) {
   await connection();
   const channel = await viewChannel();
@@ -74,21 +97,16 @@ async function PublishedEpisodeAnalytics({ searchParams }: { searchParams?: Quer
   ]);
 
 
-  const publications = dedupePublicationsByVideoId(episodes.flatMap(episode => {
+  const publicationsOf = (episode: (typeof episodes)[number]) => {
     const formats = [["Video dài", episode.long ?? youtubeIdFromUrl(episode.url)], ...companionUploads(episode.meta, episode.short).map(clip => [`Short ${clip.index + 1}`, clip.id] as const)] as const;
     return formats.flatMap(([format, id]) => id ? [{
       id, episodeId: episode.id, project: episode.project, title: episode.title, channel: episode.channel, duration: format === "Video dài" ? episode.duration : null,
       publishAt: episode.publishAt?.toISOString() ?? null, format, initial: stats.videos[id] ?? null,
-      // Nguồn CTR/%xem TB: videoStats() của CHÍNH kênh (lich-su/chuyen-doi, đồng bộ sẵn trong cron) ưu tiên trước,
-      // vidIQ (chỉ phủ kênh "main" đã dừng) dự phòng. Giữ chân 30s/1p luôn từ cùng snapshot — không gọi YouTube lúc mở trang.
-      insight: {
-        ctr: insights[id]?.ctr ?? vidiq.videos[id]?.ctr ?? null,
-        avgViewPct: insights[id]?.avgViewPct ?? vidiq.videos[id]?.avgViewPct ?? null,
-        sec30: insights[id]?.sec30 ?? null,
-        sec60: insights[id]?.sec60 ?? null,
-      },
+      insight: publicationInsight(id, insights, vidiq.videos),
     }] : []);
-  }));
+  };
+  const episodePublications = episodes.flatMap(publicationsOf);
+  const publications = dedupePublicationsByVideoId(episodePublications);
   const query = await searchParams;
   const reels = episodes.flatMap(episode => episode.channel === "lich-su" ? (episode.meta?.companionShort?.clips ?? []).flatMap(clip =>
     clip.facebookReel?.id ? [{ id: clip.facebookReel.id, title: clip.title, episodeId: episode.id }] : []) : []);

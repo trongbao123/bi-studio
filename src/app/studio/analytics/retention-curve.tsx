@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { retentionPercentAt } from "@/lib/retention-math";
 
 type Point = { ratio: number; watch: number; relative: number };
 
@@ -24,12 +25,12 @@ function milestonesWithin(durationSec: number): number[] {
   return MILESTONE_MINUTES.filter((minute) => minute * SECONDS_PER_MINUTE < durationSec);
 }
 
-/** % người xem còn lại tại điểm đo gần mốc phút nhất; trang này chỉ gọi với mốc đã nằm trong thời lượng. */
-function watchPercentAtMinute(curve: Point[], minute: number, durationSec: number): number | null {
-  if (!curve.length) return null;
-  const target = minute * SECONDS_PER_MINUTE / durationSec;
-  const nearest = curve.reduce((closest, point) => (Math.abs(point.ratio - target) < Math.abs(closest.ratio - target) ? point : closest));
-  return Math.round(nearest.watch * PERCENT_SCALE);
+/** % người xem còn lại tại mốc phút (nội suy), hiển thị "—" khi mốc ngoài dải đo. */
+function watchPercentLabel(curve: Point[], minute: number, durationSec: number): string {
+  const percent = retentionPercentAt(curve, minute * SECONDS_PER_MINUTE, durationSec);
+  if (percent === null) return "—";
+
+  return `${percent}%`;
 }
 
 /** Đường giữ chân theo phút (đường đặc: video này, đường mờ: video cùng loại), vạch đứt ở các mốc, kèm bảng số cho bàn phím/trình đọc màn hình. */
@@ -68,10 +69,12 @@ export function RetentionCurve({ curve, durationSec }: { curve: Point[]; duratio
     }).catch(() => {});
     return () => { disposed = true; destroy?.(); };
   }, [curve, durationSec]);
-  return <figure className="space-y-3 py-3"><figcaption>Người xem còn lại theo phút · vạch đứt là mốc {milestones.map((minute) => minuteFormat.format(minute)).join(" / ")} phút</figcaption>
+  const milestoneLabels = milestones.map((minute) => minuteFormat.format(minute)).join(" / ");
+
+  return <figure className="space-y-3 py-3"><figcaption>Người xem còn lại theo phút · vạch đứt là mốc {milestoneLabels} phút</figcaption>
     <div className="relative h-52 sm:h-64"><canvas ref={canvas} role="img" aria-label="Biểu đồ phần trăm người xem còn lại theo phút, đường mờ là video cùng loại" /></div>
     <table className="w-full text-left"><caption className="sr-only">Phần trăm người xem còn lại tại từng mốc</caption>
       <thead><tr><th>Mốc</th><th>Còn lại</th></tr></thead>
-      <tbody>{milestones.map((minute) => <tr key={minute}><td>{minuteFormat.format(minute)} phút</td><td>{watchPercentAtMinute(curve, minute, durationSec)}%</td></tr>)}</tbody></table>
+      <tbody>{milestones.map((minute) => <tr key={minute}><td>{minuteFormat.format(minute)} phút</td><td>{watchPercentLabel(curve, minute, durationSec)}</td></tr>)}</tbody></table>
   </figure>;
 }

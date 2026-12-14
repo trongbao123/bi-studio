@@ -8,7 +8,8 @@
 export const MS_PER_HOUR = 3_600_000;
 export const HOURS_PER_DAY = 24;
 export const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR;
-export const DAYS_BEFORE_COUNTING_AS_WEAK = 3;
+/** Số ngày tối thiểu từ lúc đăng trước khi video được xét "yếu nhất". */
+export const DAYS_BEFORE_COUNTING_AS_WEAK = 7;
 export const MIN_AGE_FOR_WORST_MS = DAYS_BEFORE_COUNTING_AS_WEAK * MS_PER_DAY;
 
 export type HighlightCandidate = { views: number; isShort: boolean; publishAt: string | null };

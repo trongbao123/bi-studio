@@ -9,34 +9,84 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { durationForYoutubeId, saveRetentionCurve } from "./retention-store";
-import { retentionCurve, videoStats, type RetentionPoint } from "./youtube-analytics";
+import { retentionPercentAt } from "./retention-math";
+import { retentionCurve, videoStats } from "./youtube-analytics";
 
 export const INSIGHTS_SNAPSHOT_KEY = "yt_video_insights";
 /** Đủ cho mục "video đáng chú ý gần đây"; giới hạn số lượt gọi Analytics trong 1 lần chạy cron. */
 const SYNCED_VIDEO_COUNT = 30;
-const SECONDS_EARLY_RETENTION = 30;
-const SECONDS_ONE_MINUTE = 60;
+/** Mốc giữ chân "còn ở phút 2". */
+const SECONDS_MINUTE_2 = 120;
+/** Mốc giữ chân "còn ở phút 5". */
+const SECONDS_MINUTE_5 = 300;
 /** Cửa sổ CTR/% xem TB — CÙNG 1 khoảng cho cả 2 cột (nhãn cột phải khớp giá trị này, xem publication-analytics.tsx). */
 export const CTR_WINDOW_DAYS = 28;
 /** Chỉ 2 kênh đang hoạt động có nguồn CTR/% xem TB thật qua đường này — kênh "main" đã dừng, vidIQ (nếu bật lại) lo kênh đó. */
 const CTR_SOURCE_CHANNELS = new Set(["lich-su", "chuyen-doi"]);
-const PERCENT_SCALE = 100;
 
-/** % người xem còn lại (0–100) tại mốc giây tuyệt đối, hoặc `null` nếu video ngắn hơn mốc đó hay chưa có điểm đo gần mốc. */
-export function watchPercentAt(curve: RetentionPoint[], seconds: number, durationSec: number): number | null {
-  if (durationSec <= seconds || !curve.length) return null;
-  const target = seconds / durationSec;
-  const nearest = curve.reduce((closest, point) => (Math.abs(point.ratio - target) < Math.abs(closest.ratio - target) ? point : closest));
-  return Math.round(nearest.watch * PERCENT_SCALE);
+/** Số đo đã đồng bộ của một video YouTube trong snapshot insights. */
+export type VideoInsight = {
+  /** Kênh của video; `null` ở snapshot cũ chưa ghi kênh. */
+  channel: string | null;
+  /** Lượt xem trong cửa sổ `CTR_WINDOW_DAYS`. */
+  views: number | null;
+  /** Lượt hiển thị trong cửa sổ `CTR_WINDOW_DAYS`. */
+  impressions: number | null;
+  /** CTR (%) trong cửa sổ `CTR_WINDOW_DAYS`. */
+  ctr: number | null;
+  /** % xem trung bình trong cửa sổ `CTR_WINDOW_DAYS`. */
+  avgViewPct: number | null;
+  /** % người xem còn ở phút 2. */
+  min2: number | null;
+  /** % người xem còn ở phút 5. */
+  min5: number | null;
+  /** Mốc đồng bộ (epoch ms). */
+  at: number;
+};
+/** Snapshot theo id video YouTube. */
+export type VideoInsightsSnapshot = Record<string, VideoInsight>;
+
+/** Số hữu hạn, còn lại `null`. */
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export type VideoInsight = { sec30: number | null; sec60: number | null; ctr: number | null; avgViewPct: number | null; at: number };
-export type VideoInsightsSnapshot = Record<string, VideoInsight>;
+/** Chuỗi, còn lại `null`. */
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/** Đọc mềm một entry snapshot: field thiếu hoặc sai kiểu thành `null`; entry không phải object bị bỏ. */
+function parseInsight(raw: unknown): VideoInsight | null {
+  if (typeof raw !== "object" || raw === null) return null;
+
+  const entry = raw as Record<string, unknown>;
+
+  return {
+    channel: stringOrNull(entry.channel),
+    views: finiteOrNull(entry.views),
+    impressions: finiteOrNull(entry.impressions),
+    ctr: finiteOrNull(entry.ctr),
+    avgViewPct: finiteOrNull(entry.avgViewPct),
+    min2: finiteOrNull(entry.min2),
+    min5: finiteOrNull(entry.min5),
+    at: finiteOrNull(entry.at) ?? 0,
+  };
+}
 
 /** Đọc snapshot CTR/% xem TB/giữ chân đã đồng bộ sẵn (ghi bởi `syncVideoInsightsSnapshot` trong cron) — không gọi YouTube. */
 export async function readVideoInsightsSnapshot(): Promise<VideoInsightsSnapshot> {
   const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, INSIGHTS_SNAPSHOT_KEY));
-  return (row?.value as VideoInsightsSnapshot | undefined) ?? {};
+  const stored = row?.value;
+  if (typeof stored !== "object" || stored === null) return {};
+
+  const snapshot: VideoInsightsSnapshot = {};
+  for (const [videoId, raw] of Object.entries(stored)) {
+    const insight = parseInsight(raw);
+    if (insight) snapshot[videoId] = insight;
+  }
+
+  return snapshot;
 }
 
 async function save(snapshot: VideoInsightsSnapshot) {
@@ -66,7 +116,7 @@ async function readKnownDurations(youtubeIds: string[]) {
 }
 
 /**
- * Đọc CTR/% xem TB/giữ chân 30s-1p cho các video đăng gần nhất và lưu vào snapshot — LƯU DẦN sau mỗi
+ * Đọc CTR/% xem TB/giữ chân phút 2/phút 5 cho các video đăng gần nhất và lưu vào snapshot — LƯU DẦN sau mỗi
  * video (không chờ hết lô) để một lượt cron chạm `maxDuration` vẫn giữ được phần đã đọc. Lỗi từng video
  * (thiếu quyền, chưa có báo cáo, quá giờ 1 lượt gọi — xem `FETCH_TIMEOUT_MS` trong youtube-analytics.ts)
  * chỉ bỏ qua video đó, không chặn các video còn lại. Không ném lỗi ra ngoài.
@@ -103,9 +153,13 @@ export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<st
       if (curve?.length && durationSec) await saveRetentionCurve(video.channel, video.id, { curve, durationSec, at }).catch(() => {});
       const stats = CTR_SOURCE_CHANNELS.has(video.channel) ? await videoStats(video.channel, video.id, CTR_WINDOW_DAYS).catch(() => null) : null;
       if (!curve?.length && !stats) continue;
+
       snapshot[video.id] = {
-        sec30: curve?.length && durationSec ? watchPercentAt(curve, SECONDS_EARLY_RETENTION, durationSec) : null,
-        sec60: curve?.length && durationSec ? watchPercentAt(curve, SECONDS_ONE_MINUTE, durationSec) : null,
+        channel: video.channel,
+        views: stats?.views ?? null,
+        impressions: stats?.impressions ?? null,
+        min2: curve?.length && durationSec ? retentionPercentAt(curve, SECONDS_MINUTE_2, durationSec) : null,
+        min5: curve?.length && durationSec ? retentionPercentAt(curve, SECONDS_MINUTE_5, durationSec) : null,
         ctr: stats?.impressionsCtr ?? null,
         avgViewPct: stats?.avgViewPercentage ?? null,
         at,
