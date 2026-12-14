@@ -16,7 +16,7 @@ import { promptText } from "@/lib/prompts/store";
 
 export const OPENING_WORDS = 300;
 /** Kênh chuyện đời: lượt sửa đoạn của kênh này kèm chuẩn văn phong riêng. */
-const LIFE_CHANNEL: ChannelId = "chuyen-doi";
+const LIFE_CHANNEL = "chuyen-doi" as const;
 const MAX_REWRITES = 2;
 
 export type Prompt = { system: string; prompt: string };

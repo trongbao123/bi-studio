@@ -84,6 +84,7 @@ describe("prompt biên tập", () => {
   it("rewriteOpeningPrompt chỉ nêu luật hỏng", () => {
     const p = rewriteOpeningPrompt(base, "mở", [0, 2]);
     const rules = openingRules();
+
     expect(p.prompt).toContain(`[${StoryPromptKey.StoryRewritePrompt}] `);
     expect(p.prompt).toContain(`- ${rules[0]}`);
     expect(p.prompt).toContain(`- ${rules[2]}`);

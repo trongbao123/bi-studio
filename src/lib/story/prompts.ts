@@ -24,6 +24,9 @@ export function firstPersonStyle(): string {
   return promptText(StoryPromptKey.XianxiaFirstPersonStyle);
 }
 
+/** Dấu nối các luật khi ghép thành danh sách gạch đầu dòng trong prompt. */
+const RULE_SEPARATOR = "\n- ";
+
 /** Số chương đầu tạo nên tập 1 (~1 giờ đầu), nơi áp luật giờ đầu. */
 export const FIRST_HOUR_CHAPTERS = 3;
 
@@ -39,7 +42,7 @@ function firstHourBlock(numbers: number[]): string {
   }
 
   const chapters = numbers.join(", ");
-  const rules = firstHourRules().join("\n- ");
+  const rules = firstHourRules().join(RULE_SEPARATOR);
   const firstHourText = promptText(StoryPromptKey.XianxiaFirstHourBlock, { chapters, rules });
 
   return firstHourText;
@@ -47,7 +50,7 @@ function firstHourBlock(numbers: number[]): string {
 
 /** System prompt người viết truyện tiên hiệp, ghép luật mở đầu chương. */
 function writerSystem(): string {
-  const rules = openingRules().join("\n- ");
+  const rules = openingRules().join(RULE_SEPARATOR);
 
   return promptText(StoryPromptKey.XianxiaWriterSystem, { opening_rules: rules });
 }
@@ -300,7 +303,8 @@ export function storyContext(s: Series, previous: RecalledChapter[]) {
 
 /** Dòng tóm tắt một chương đã viết trong phần diễn biến của bối cảnh. */
 function recalledLine(chapter: RecalledChapter): string {
-  const { number, title, summary } = chapter;
+  const { number, title } = chapter;
+  const summary = chapter.summary ?? "";
 
-  return promptText(StoryPromptKey.StoryContextRecalledLine, { number: String(number), title, summary: summary ?? "" });
+  return promptText(StoryPromptKey.StoryContextRecalledLine, { number: String(number), title, summary });
 }

@@ -28,6 +28,7 @@ describe("prompt lịch sử đọc từ kho (PROMPTS-PRIVATE AC-1, AC-3, AC-6)"
   it("lượt viết tiếp giữa kịch bản dùng khoá continue_part, lượt cuối dùng continue_final", () => {
     const middle = historyContinueTask(5000, TARGET_WORDS);
     const last = historyContinueTask(14000, TARGET_WORDS);
+
     expect(middle).toContain(`[${StoryPromptKey.HistoryContinuePart}] 5000 ${TARGET_WORDS} ${HISTORY_PART_WORDS} `);
     expect(middle).toContain(`[${StoryPromptKey.HistoryContinueCommon}]`);
     expect(last).toContain(`[${StoryPromptKey.HistoryContinueFinal}] 14000 ${TARGET_WORDS} ${HISTORY_PART_WORDS} `);

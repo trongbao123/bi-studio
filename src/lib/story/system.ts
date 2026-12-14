@@ -24,7 +24,14 @@ export function systemStyle(): string {
 
 /** Thêm mục hệ thống vào cuối bible; đã có thì giữ nguyên (chạy lệnh nhiều lần không chèn trùng). */
 export function withSystemSection(bible: string) {
-  return bible.includes(SYSTEM_MARK) ? bible : `${bible.trimEnd()}\n\n${systemSection()}`;
+  if (bible.includes(SYSTEM_MARK)) {
+    return bible;
+  }
+
+  const section = systemSection();
+  const merged = `${bible.trimEnd()}\n\n${section}`;
+
+  return merged;
 }
 
 /**

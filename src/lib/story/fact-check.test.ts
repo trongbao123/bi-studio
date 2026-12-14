@@ -11,6 +11,14 @@ afterEach(() => {
   installPromptPack(buildFixturePack());
 });
 
+/** Pack fixture bỏ đi một khoá, dùng để kiểm pack thiếu khoá. */
+function packWithout(key: StoryPromptKey) {
+  const entries = Object.entries(buildFixturePack());
+  const kept = entries.filter(([name]) => name !== key);
+
+  return Object.fromEntries(kept);
+}
+
 const issue = (quote: string, fix: string): FactIssue => ({ quote, verdict: "mau-thuan", note: "sai năm", fix });
 
 /** AI giả: mỗi lần soát trả lần lượt các danh sách lỗi định sẵn. */
@@ -74,7 +82,7 @@ describe("soát sự thật nhiều vòng", () => {
     expect(p.prompt).toBe(`[${StoryPromptKey.HistoryFactCheckPrompt}] HỒ SƠ ABC KỊCH BẢN XYZ`);
   });
   it("pack thiếu khoá prompt soát bị chặn ngay lúc cài, nêu đúng tên khoá (AC-2)", () => {
-    const { [StoryPromptKey.HistoryFactCheckPrompt]: _removed, ...pack } = buildFixturePack();
+    const pack = packWithout(StoryPromptKey.HistoryFactCheckPrompt);
     expect(() => installPromptPack(pack)).toThrow(PromptPackError);
     expect(() => installPromptPack(pack)).toThrow(StoryPromptKey.HistoryFactCheckPrompt);
   });
@@ -118,7 +126,10 @@ describe("lời kể không được nêu tên nguồn tra cứu", () => {
 
   it("danh sách tên nguồn tra cứu đọc từ kho (pack giả: marker không khớp câu thường)", () => {
     installPromptPack({ ...buildFixturePack(), [StoryPromptKey.HistoryReferenceMentions]: { list: ["nguồn thử"] } });
-    expect(referenceMentionIssues("Ông dẫn quân ra trận. Theo nguồn thử, quân hai bên bằng nhau.").map((i) => i.quote)).toEqual(["Theo nguồn thử, quân hai bên bằng nhau."]);
+    const issues = referenceMentionIssues("Ông dẫn quân ra trận. Theo nguồn thử, quân hai bên bằng nhau.");
+    const quotes = issues.map((i) => i.quote);
+
+    expect(quotes).toEqual(["Theo nguồn thử, quân hai bên bằng nhau."]);
     expect(referenceMentionIssues("Theo Wikipedia, trận đánh diễn ra.")).toEqual([]);
   });
 });

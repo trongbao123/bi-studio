@@ -112,6 +112,7 @@ function xianxiaConstants(): string {
     hit: legacyValue(promptsModule, "HIT_FORMULA", "hitFormula"),
     system: legacyValue(systemModule, "SYSTEM_SECTION", "systemSection"),
     systemStyle: legacyValue(systemModule, "SYSTEM_STYLE", "systemStyle"),
+    // clean-scan-allow: tên export hằng (bản cũ) và hàm (bản mới) để so golden giữa hai phiên bản
     tropes: legacyValue(tropesModule, "TROPES", "tropes"),
     check: xianxiaCheck(),
   };
@@ -136,9 +137,13 @@ function historyConstants(): string {
 /** Luật meta (tiêu đề, thumbnail, mở đầu tập). */
 function metaRules(): string {
   const values = {
+    // clean-scan-allow: tên export hằng (bản cũ) và hàm (bản mới) để so golden giữa hai phiên bản
     noName: legacyValue(metaRulesModule, "NO_NAME_RULE", "noNameRule"),
+    // clean-scan-allow: tên export hằng (bản cũ) và hàm (bản mới) để so golden giữa hai phiên bản
     hookTitle: legacyValue(metaRulesModule, "HOOK_TITLE_RULE", "hookTitleRule"),
+    // clean-scan-allow: tên export hằng (bản cũ) và hàm (bản mới) để so golden giữa hai phiên bản
     coldOpen: legacyValue(metaRulesModule, "COLD_OPEN_RULE", "coldOpenRule"),
+    // clean-scan-allow: tên export hằng (bản cũ) và hàm (bản mới) để so golden giữa hai phiên bản
     thumbText: legacyValue(metaRulesModule, "THUMB_TEXT_RULE", "thumbTextRule"),
   };
 

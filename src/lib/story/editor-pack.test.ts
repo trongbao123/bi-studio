@@ -12,6 +12,14 @@ afterEach(() => {
   installPromptPack(buildFixturePack());
 });
 
+/** Pack fixture bỏ đi một khoá, dùng để kiểm pack thiếu khoá. */
+function packWithout(key: StoryPromptKey) {
+  const entries = Object.entries(buildFixturePack());
+  const kept = entries.filter(([name]) => name !== key);
+
+  return Object.fromEntries(kept);
+}
+
 describe("prompt Critic và Script Editor đọc từ kho (PROMPTS-PRIVATE AC-1, AC-3, AC-6)", () => {
   it("Critic: system theo kênh, prompt gồm luật đánh số và đoạn đánh số", () => {
     const p = critiqueScriptPrompt({ channel: "lich-su", rules: ["luật a", "luật b"] }, ["đoạn x", "đoạn y"]);
@@ -38,7 +46,7 @@ describe("prompt Critic và Script Editor đọc từ kho (PROMPTS-PRIVATE AC-1,
   });
 
   it("pack thiếu khoá rewrite_system bị chặn ngay lúc cài (AC-2)", () => {
-    const { [StoryPromptKey.StoryRewriteSystem]: _removed, ...pack } = buildFixturePack();
+    const pack = packWithout(StoryPromptKey.StoryRewriteSystem);
     expect(() => installPromptPack(pack)).toThrow(PromptPackError);
   });
 });

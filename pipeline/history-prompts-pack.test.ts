@@ -8,6 +8,7 @@ describe("prompt của pipeline lịch sử đọc từ kho (PROMPTS-PRIVATE AC-
   it("system SEO và mô tả schema SEO lấy từ khoá history.meta_*", async () => {
     const { historyMetaSchema, historyMetaSystem } = await import("./history-meta");
     const shape = historyMetaSchema().shape;
+
     expect(historyMetaSystem()).toBe(`[${StoryPromptKey.HistoryMetaSystem}]`);
     expect(shape.title.description).toBe(`[${StoryPromptKey.HistoryMetaTitleDesc}]`);
     expect(shape.description.description).toBe(`[${StoryPromptKey.HistoryMetaDescriptionDesc}]`);

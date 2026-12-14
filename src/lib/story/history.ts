@@ -115,6 +115,9 @@ export function isSensitiveTopic(text: string): boolean {
 /** Kịch bản đã viết tới lượt kết (đủ ~85% độ dài): lượt sau chỉ cần soát + chốt, không viết tiếp đè sau đoạn kết. */
 export const historyScriptComplete = (words: number, target = HISTORY_TARGET_WORDS) => words >= target * 0.85;
 
+/** Dấu nối các luật khi ghép thành danh sách gạch đầu dòng trong prompt. */
+const RULE_SEPARATOR = "\n- ";
+
 /** Giọng người dẫn kênh lịch sử (đọc từ kho prompt). */
 export function historyStyle(): string {
   return promptText(StoryPromptKey.HistoryStyle);
@@ -149,7 +152,7 @@ export function historyActs(): string[] {
 
 /** System prompt người viết kịch bản lịch sử (giọng của bộ ghép thêm ở prompt). */
 export function historyWriterSystem() {
-  const noFictionRules = promptList(StoryPromptKey.HistoryNoFictionRules).join("\n- ");
+  const noFictionRules = promptList(StoryPromptKey.HistoryNoFictionRules).join(RULE_SEPARATOR);
   const exemplar = promptText(StoryPromptKey.HistoryExemplar);
   const writerText = promptText(StoryPromptKey.HistoryWriterSystem, { no_fiction_rules: noFictionRules, exemplar });
 

@@ -46,19 +46,21 @@ export function factCheckPrompt(script: string, dossierText: string) {
 
 /** Mẫu khớp tên nguồn tra cứu (không phân biệt hoa thường), dựng từ danh sách trong kho prompt; sử liệu gốc / sử gia thì được nêu. */
 function referenceMentionPattern(): RegExp {
-  const escaped = promptList(StoryPromptKey.HistoryReferenceMentions).map((word) => word.replace(REGEX_SPECIAL, "\\$&"));
+  const words = promptList(StoryPromptKey.HistoryReferenceMentions);
+  const escaped = words.map((word) => word.replace(REGEX_SPECIAL, "\\$&"));
+  const alternatives = escaped.join("|");
 
-  return new RegExp(escaped.join("|"), "i");
+  return new RegExp(alternatives, "i");
 }
 
 /** Câu trong kịch bản nêu tên nguồn tra cứu — lớp kiểm bằng code sau lượt soát AI (AI có thể bỏ sót). */
 export function referenceMentionIssues(script: string): FactIssue[] {
   const pattern = referenceMentionPattern();
   const sentences = script.match(/[^.!?…\n]+[.!?…]*/g) ?? [];
-  return sentences
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => pattern.test(sentence))
-    .map((quote) => ({ quote, verdict: "khong-co" as const, note: "Lời kể nêu tên nguồn tra cứu (Wikipedia/hồ sơ/trang web) — kể thẳng sự kiện.", fix: "" }));
+  const trimmed = sentences.map((sentence) => sentence.trim());
+  const mentions = trimmed.filter((sentence) => pattern.test(sentence));
+
+  return mentions.map((quote) => ({ quote, verdict: "khong-co" as const, note: "Lời kể nêu tên nguồn tra cứu (Wikipedia/hồ sơ/trang web) — kể thẳng sự kiện.", fix: "" }));
 }
 
 /** Thay lần xuất hiện đầu của mỗi `quote` bằng `fix` (rỗng = xoá); quote không có trong kịch bản thì bỏ qua. */

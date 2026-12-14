@@ -5,8 +5,13 @@ import { seriesSettingsFrom, tropeOf, tropes } from "./tropes";
 
 describe("tropes", () => {
   it("có đủ 4 mô-típ, key và thể loại không trùng", () => {
-    expect(tropes().map((t) => t.key)).toEqual(["trungsinh", "xuyenkhong", "hethong", "giaunghe"]);
-    expect(new Set(tropes().map((t) => t.genre)).size).toBe(4);
+    const list = tropes();
+    const keys = list.map((t) => t.key);
+    const genreList = list.map((t) => t.genre);
+    const genres = new Set(genreList);
+
+    expect(keys).toEqual(["trungsinh", "xuyenkhong", "hethong", "giaunghe"]);
+    expect(genres.size).toBe(4);
   });
   it("ý tưởng mỗi mô-típ đọc từ khoá riêng của kho", () => {
     expect(tropeOf("trungsinh").idea).toBe(`[${StoryPromptKey.XianxiaTropeTrungsinh}]`);

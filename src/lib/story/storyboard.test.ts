@@ -11,6 +11,14 @@ afterEach(() => {
   installPromptPack(buildFixturePack());
 });
 
+/** Pack fixture bỏ đi một khoá, dùng để kiểm pack thiếu khoá. */
+function packWithout(key: StoryPromptKey) {
+  const entries = Object.entries(buildFixturePack());
+  const kept = entries.filter(([name]) => name !== key);
+
+  return Object.fromEntries(kept);
+}
+
 const scene = (o: Partial<DirectedScene> & { from: number; to: number }): DirectedScene => ({
   kind: "map",
   camera: "hold",
@@ -57,7 +65,7 @@ describe("prompt đạo diễn", () => {
   });
 
   it("pack thiếu khoá prompt đạo diễn bị chặn ngay lúc cài, nêu đúng tên khoá (AC-2)", () => {
-    const { [StoryPromptKey.HistoryStoryboardPrompt]: _removed, ...pack } = buildFixturePack();
+    const pack = packWithout(StoryPromptKey.HistoryStoryboardPrompt);
     expect(() => installPromptPack(pack)).toThrow(PromptPackError);
     expect(() => installPromptPack(pack)).toThrow(StoryPromptKey.HistoryStoryboardPrompt);
   });

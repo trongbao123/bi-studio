@@ -102,6 +102,7 @@ describe("chương dài (tập dài mỗi ngày)", () => {
   it("lượt đầu chương dài chỉ viết phần đầu, không kết chương", () => {
     const p = chapterPrompt(long, [], ch(1), { partial: true }).prompt;
     const partialMarker = `[${StoryPromptKey.XianxiaLengthPartial}]`;
+
     expect(p).toContain(`[${StoryPromptKey.XianxiaLengthLong}] 7000`);
     expect(p).toContain(partialMarker);
     expect(chapterPrompt(long, [], ch(1)).prompt).not.toContain(partialMarker);
@@ -112,6 +113,7 @@ describe("chương dài (tập dài mỗi ngày)", () => {
     const base = chapterPrompt(long, [], ch(1));
     const stopMidway = `[${StoryPromptKey.XianxiaContinueMore}]`;
     const finishChapter = `[${StoryPromptKey.XianxiaContinueFinish}]`;
+
     expect(continuePrompt(base, words(3000), 7000).prompt).toContain(stopMidway);
     expect(continuePrompt(base, words(6000), 7000).prompt).toContain(finishChapter);
     expect(continuePrompt(chapterPrompt(s, [], ch(1)), words(1000), 3000).prompt).toContain(finishChapter);
