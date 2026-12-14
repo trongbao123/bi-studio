@@ -26,18 +26,19 @@ export type LifePromise = {
 };
 
 /** Vai vế ghép 2 từ — dò TRƯỚC vai đơn để "mẹ chồng" không bị đếm thành "mẹ" + "chồng". */
-const COMPOUND_ROLES = ["mẹ chồng", "bố chồng", "cha chồng", "mẹ vợ", "bố vợ", "cha vợ", "con dâu", "con rể", "con trai", "con gái"] as const;
+const COMPOUND_ROLES = ["mẹ chồng", "cha chồng", "mẹ vợ", "cha vợ", "con dâu", "con rể", "con trai", "con gái"] as const;
 
 /** Vai vế đơn. */
-const SINGLE_ROLES = ["mẹ", "cha", "bố", "má", "con", "vợ", "chồng", "anh", "chị", "em", "ông", "bà", "cháu", "dâu", "rể"] as const;
+const SINGLE_ROLES = ["mẹ", "cha", "con", "vợ", "chồng", "anh", "chị", "em", "ông", "bà", "cháu", "dâu", "rể"] as const;
+
+/** Cách gọi khác của cùng một vai, quy về dạng chuẩn trước khi so (má = mẹ, bố = cha). */
+const ROLE_SYNONYMS: Readonly<Record<string, string>> = { má: "mẹ", bố: "cha" };
 
 /** Cách gọi tắt chính đáng của vai ghép (thumbnail "MẸ ĐUỔI DÂU" cho truyện mẹ chồng – con dâu vẫn đúng lời hứa). */
 const ROLE_SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
   "mẹ chồng": ["mẹ"],
-  "bố chồng": ["bố"],
   "cha chồng": ["cha"],
   "mẹ vợ": ["mẹ"],
-  "bố vợ": ["bố"],
   "cha vợ": ["cha"],
   "con dâu": ["dâu", "con"],
   "con rể": ["rể", "con"],
@@ -74,7 +75,7 @@ function wordsOf(text: string): string[] {
 
 /** Vai vế (không trùng, theo thứ tự xuất hiện) trong một chuỗi; vai ghép được dò trước nên không bị tách. */
 export function promiseRoles(text: string): string[] {
-  const words = wordsOf(text);
+  const words = wordsOf(text).map((word) => ROLE_SYNONYMS[word] ?? word);
   const roles: string[] = [];
   let index = 0;
   while (index < words.length) {
