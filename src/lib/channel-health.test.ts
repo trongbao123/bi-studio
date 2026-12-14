@@ -31,6 +31,14 @@ describe("channelHealth", () => {
     expect(health).toMatchObject({ channel: "lich-su", views: 150, videoCount: 2 });
   });
 
+  it("AC-3: videoCount chỉ đếm video có lượt xem được cộng vào tổng", () => {
+    const snapshot: VideoInsightsSnapshot = { a: insight({ views: 100 }), b: insight({ views: null, min2: 40 }) };
+
+    const [health] = channelHealth(snapshot, ["lich-su"], NOW);
+
+    expect(health).toMatchObject({ views: 100, videoCount: 1 });
+  });
+
   it("AC-3: entry thiếu impressions bị bỏ khỏi CTR nhưng vẫn cộng lượt xem", () => {
     const snapshot: VideoInsightsSnapshot = {
       a: insight({ ctr: 10, impressions: 1000, views: 10 }),

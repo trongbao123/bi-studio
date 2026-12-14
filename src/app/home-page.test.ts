@@ -19,6 +19,14 @@ describe("ChannelHealthView", () => {
     expect(markup).toContain("38%");
   });
 
+  it("AC-3: ba số đo xếp 1 cột ở điện thoại, 3 cột từ sm", () => {
+    const health = [{ channel: "lich-su", views: 1, videoCount: 1, ctr: 1, min2: 1 }];
+
+    const markup = renderToStaticMarkup(createElement(ChannelHealthView, { health, names: NAMES }));
+
+    expect(markup).toContain("grid-cols-1 gap-3 sm:grid-cols-3");
+  });
+
   it("AC-3: thiếu số thì 'chưa có số'", () => {
     const health = [{ channel: "chuyen-doi", views: null, videoCount: 0, ctr: null, min2: null }];
 

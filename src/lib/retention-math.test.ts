@@ -20,6 +20,10 @@ describe("retentionPercentAt", () => {
     expect(retentionPercentAt(AC_CURVE, MINUTE_2_SECONDS, 160 * SECONDS_PER_MINUTE)).toBe(88);
   });
 
+  it("AC-5: video 300 phút, mốc nằm giữa điểm ratio 0 và điểm đầu có ratio > 0 thì null, không nội suy với ratio 0", () => {
+    expect(retentionPercentAt(AC_CURVE, MINUTE_2_SECONDS, 300 * SECONDS_PER_MINUTE)).toBeNull();
+  });
+
   it("AC-5: đường cong AC + video 80 phút: mốc nằm sau điểm cuối thì null, không ngoại suy", () => {
     expect(retentionPercentAt(AC_CURVE, MINUTE_2_SECONDS, 80 * SECONDS_PER_MINUTE)).toBeNull();
   });
