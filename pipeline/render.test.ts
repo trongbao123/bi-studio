@@ -1,4 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../tests/fixtures/prompt-pack";
+
+/** Lexicon teaser giả cho test: đủ để dò xung đột, bước ngoặt và câu nối của đoạn mẫu, không phải bộ từ thật. */
+const TEASER_TEST_LEXICON = {
+  [LifePromptKey.TeaserConflictTerms]: { list: ["quát", "cút ra", "ném"] },
+  [LifePromptKey.TeaserTurnTerms]: { list: ["bỗng"] },
+  [LifePromptKey.BridgeTimeTerms]: { list: ["hôm ấy", "cái đêm"] },
+  [LifePromptKey.BridgeCauseTerms]: { list: ["để hiểu vì sao", "kể lại từ"] },
+  [LifePromptKey.BridgeStopWords]: { list: ["và", "của"] },
+};
 
 // Nạp render.ts (nặng) có lúc quá 5 giây khi chạy cả bộ song song (cùng cách tts-engines.test.ts đang làm).
 describe("narrateScript — không nhấn nhá theo cảm xúc (LIFE-VOICE-CLEAN AC-1/AC-2, chủ kênh 6/12/2026)", { timeout: 30_000 }, () => {
@@ -39,6 +51,9 @@ describe("mở đầu video có teaser không chạy directLifeOpening (LIFE-OPE
   const BRIDGE = "Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này.";
   const BODY = ["Bỗng có tiếng gõ cửa dồn dập giữa đêm khuya.", ...Array.from({ length: 20 }, (_, i) => `Đoạn ${i} kể thêm chi tiết về căn nhà.`), TEASER, "Đoạn cuối."].join("\n\n");
   const script = { narrator: { gender: "female" as const, age: 58 }, characters: [], turns: [{ speaker: "narrator", style: "", text: BODY }] };
+
+  beforeEach(() => installPromptPack({ ...buildFixturePack(), ...TEASER_TEST_LEXICON }));
+  afterEach(() => installPromptPack(buildFixturePack()));
 
   it("content có teaser → không chọn câu thoại, không đảo thứ tự kịch bản", async () => {
     const { directedOpeningFor } = await import("./life-opening-render");

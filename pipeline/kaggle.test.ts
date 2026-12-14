@@ -4,6 +4,14 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kernelPushBody } from "./i2v-plan";
 import { downloadTimeoutMs, downloadTo, finishI2v, isKernelLimitError, pushKernel, putTimeoutMs, queueExpired, queueTimeoutNotice, retryOnKernelLimit, startI2v } from "./kaggle";
+import { buildFixturePack } from "../tests/fixtures/prompt-pack";
+
+/** Sau `vi.resetModules()` kho prompt là bản mới chưa nạp — cài lại pack fixture trước khi nạp module cần prompt. */
+async function installFixturePackAfterReset(): Promise<void> {
+  const { installPromptPack } = await import("@/lib/prompts/store");
+  installPromptPack(buildFixturePack());
+}
+
 
 vi.mock("@/lib/ai/studio-pause", () => ({ waitForStudioAi: async () => {} }));
 
@@ -267,6 +275,7 @@ describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
 
   it("queued quá 15 phút → clips rỗng với lý do hàng chờ, xoá kernel giải slot (phiên disposable của process này)", async () => {
     vi.resetModules();
+    await installFixturePackAfterReset();
     const kaggleModule = await import("./kaggle");
     vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
     vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
@@ -294,6 +303,7 @@ describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
 
   it("queued quá 15 phút trên phiên RESUMED (không trong ownedDisposableKernels) → trả lý do hàng chờ, KHÔNG tự xoá kernel", async () => {
     vi.resetModules();
+    await installFixturePackAfterReset();
     const kaggleModule = await import("./kaggle");
     vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
     vi.stubEnv("KAGGLE_USERNAME", "artist-owner");
@@ -322,6 +332,7 @@ describe("finishI2v — hạn hàng chờ GPU (AC-1 áp cho i2v)", () => {
 
   it("queued → running → 1 lần poll lỗi ở phút 16 → KHÔNG xoá, vẫn chờ tiếp (reviewer vòng 1)", async () => {
     vi.resetModules();
+    await installFixturePackAfterReset();
     const kaggleModule = await import("./kaggle");
     vi.stubEnv("KAGGLE_API_TOKEN", "test-token");
     vi.stubEnv("KAGGLE_USERNAME", "artist-owner");

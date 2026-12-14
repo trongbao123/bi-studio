@@ -120,7 +120,7 @@ describe("lifereference", () => {
     }));
     mocks.rows.set(derivedKey, { version: 2, scannedAt: new Date().toISOString(), lesson: "Bản học cũ chưa có ghi chú.", videos });
     const reference = await getLifeReference();
-    expect(reference?.lesson).toContain("[life.reference_voices#1] 10/10");
+    expect(reference?.lesson).toContain("[life.reference_lesson_sample]");
     expect(reference?.lesson).not.toContain("Bản học cũ");
     expect(reference?.videos[0].analysis).not.toHaveProperty("hookNote", hookNote);
   });
