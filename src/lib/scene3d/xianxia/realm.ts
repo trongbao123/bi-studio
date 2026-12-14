@@ -7,33 +7,14 @@ export type RealmId =
   | "tran-phap"
   | "dung-nham";
 
-/** Cõi được chọn cho một route; `still` = đứng yên (không hoạt họa) để không phân tâm. */
+/** Cõi được chọn cho một route; `still` = đứng yên (không hoạt họa). */
 export type RealmChoice = { realm: RealmId; still: boolean };
 
-type RouteRule = {
-  prefix: string;
-  realm: RealmId;
-  /** Trang con của tiền tố (vd `/videos/42`) dựng cảnh tĩnh. */
-  stillOnSubpath?: boolean;
-};
+/** Route công khai có nền 3D; mọi route khác là trang làm việc, nền phẳng. */
+const BACKDROP_ROUTES: readonly string[] = ["/", "/login", "/about", "/privacy"];
 
-const ROUTE_RULES: readonly RouteRule[] = [
-  { prefix: "/", realm: "tien-canh" },
-  { prefix: "/login", realm: "tien-canh" },
-  { prefix: "/about", realm: "tien-canh" },
-  { prefix: "/privacy", realm: "tien-canh" },
-  { prefix: "/videos", realm: "day-bien", stillOnSubpath: true },
-  { prefix: "/series", realm: "thu-cac" },
-  { prefix: "/chapters", realm: "thu-cac" },
-  { prefix: "/lich-su", realm: "thu-cac" },
-  { prefix: "/studio/analytics", realm: "bien-may" },
-  { prefix: "/studio", realm: "tran-phap" },
-  { prefix: "/settings", realm: "tran-phap" },
-  { prefix: "/usage", realm: "tran-phap" },
-  { prefix: "/trends", realm: "tran-phap" },
-];
-
-const FALLBACK_REALM: RealmId = "tran-phap";
+/** Cõi nền của các route công khai. */
+const BACKDROP_REALM: RealmId = "tien-canh"; // clean-scan-allow: RealmId là union dùng chung với phim, không có enum
 
 /** Cõi đã đăng ký trong sổ cõi: chụp và xuất phim được dù chưa bật trên web. */
 export const FILM_READY_REALMS: ReadonlySet<RealmId> = new Set<RealmId>(["tien-canh", "day-bien", "thu-cac", "bien-may", "tran-phap", "dung-nham"]);
@@ -46,26 +27,16 @@ function stripTrailingSlash(pathname: string): string {
   return pathname;
 }
 
-function matchesPrefix(path: string, prefix: string): boolean {
-  if (prefix === "/") return path === "/";
-  return path === prefix || path.startsWith(`${prefix}/`);
-}
-
 /**
- * Chọn cõi cho một đường dẫn bằng cách khớp tiền tố dài nhất theo ranh giới đoạn.
+ * Chọn cõi nền cho một đường dẫn; `null` = trang làm việc, không dựng nền.
  *
- * @remarks Route lạ rơi về `tran-phap`; dấu `/` cuối bị bỏ trước khi khớp.
+ * @remarks Dấu `/` cuối bị bỏ trước khi khớp; route lạ coi là trang làm việc.
  */
-export function realmForPath(pathname: string): RealmChoice {
+export function realmForPath(pathname: string): RealmChoice | null {
   const path = stripTrailingSlash(pathname);
-  let bestRule: RouteRule | null = null;
-  for (const rule of ROUTE_RULES) {
-    const isLongerMatch = !bestRule || rule.prefix.length > bestRule.prefix.length;
-    if (isLongerMatch && matchesPrefix(path, rule.prefix)) bestRule = rule;
-  }
-  if (!bestRule) return { realm: FALLBACK_REALM, still: false };
-  const isSubpath = path !== bestRule.prefix;
-  return { realm: bestRule.realm, still: Boolean(bestRule.stillOnSubpath) && isSubpath };
+  if (!BACKDROP_ROUTES.includes(path)) return null;
+
+  return { realm: BACKDROP_REALM, still: false };
 }
 
 /** Đổi cõi chưa dựng sang `tien-canh` để luôn có cảnh hiển thị được. */

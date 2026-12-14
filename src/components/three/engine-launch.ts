@@ -9,8 +9,8 @@ export type LaunchOptions = {
   debug: BackdropDebug;
   /** Nạp động chunk engine (chứa three). */
   importEngine: () => Promise<{ createEngine: (options: EngineOptions) => Promise<Engine> }>;
-  /** Cõi của route lúc engine sẵn sàng. */
-  currentRealm: () => RealmChoice;
+  /** Cõi của route lúc engine sẵn sàng; `null` = route không còn nền. */
+  currentRealm: () => RealmChoice | null;
   onPoster: () => void;
   onFailure: (error: unknown) => void;
 };
@@ -27,6 +27,21 @@ export function launchEngine(options: LaunchOptions): LaunchHandle {
   let stopped = false;
   let engine: Engine | null = null;
 
+  const adoptEngine = (created: Engine) => {
+    if (stopped) {
+      created.dispose();
+      return;
+    }
+
+    engine = created;
+    const realm = options.currentRealm();
+    if (realm) created.setRealm(realm);
+  };
+
+  const reportFailure = (error: unknown) => {
+    if (!stopped) options.onFailure(error);
+  };
+
   void options
     .importEngine()
     .then(({ createEngine }) =>
@@ -39,17 +54,8 @@ export function launchEngine(options: LaunchOptions): LaunchHandle {
         },
       }),
     )
-    .then((created) => {
-      if (stopped) {
-        created.dispose();
-        return;
-      }
-      engine = created;
-      created.setRealm(options.currentRealm());
-    })
-    .catch((error: unknown) => {
-      if (!stopped) options.onFailure(error);
-    });
+    .then(adoptEngine)
+    .catch(reportFailure);
 
   return {
     setRealm(choice) {

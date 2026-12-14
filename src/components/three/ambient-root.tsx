@@ -33,7 +33,12 @@ function Poster({ url }: { url: string }) {
     backgroundSize: "cover",
     backgroundPosition: "center",
   };
-  return <div aria-hidden="true" style={style} />;
+  return (
+    <>
+      <div aria-hidden="true" style={style} />
+      <div className="content-scrim" aria-hidden="true" />
+    </>
+  );
 }
 
 const motionPreference = "(prefers-reduced-motion: reduce)";
@@ -53,16 +58,23 @@ const currentTier = (): Tier => deviceTier(prefersReducedMotion());
 const serverTier = (): Tier => "poster";
 
 const observeNothing = () => () => {};
-const serverPathname = () => "/";
 const clientPathname = () => window.location.pathname;
 const serverRealmOverride = () => null;
 
-/** Poster khi chunk nền chưa sẵn sàng: theo route đang mở (pathname chỉ biết ở client; server dùng trang chủ). */
+/** Server không biết route đang mở nên không vẽ poster. */
+const serverPathname = () => null;
+
+/** Poster khi chunk nền chưa sẵn sàng: theo route đang mở (pathname chỉ biết ở client; server không biết route nên không vẽ). */
 function FallbackPoster() {
   const pathname = useSyncExternalStore(observeNothing, clientPathname, serverPathname);
   const override = useSyncExternalStore(subscribeRealmOverride, currentRealmOverride, serverRealmOverride);
 
-  return <Poster url={posterUrl(effectiveRealmChoice(pathname, override).realm)} />;
+  if (pathname === null) return null;
+
+  const choice = effectiveRealmChoice(pathname, override);
+  if (!choice) return null;
+
+  return <Poster url={posterUrl(choice.realm)} />;
 }
 
 function Backdrop() {
@@ -104,12 +116,13 @@ function Backdrop() {
   useEffect(() => {
     pathRef.current = pathname;
     overrideRef.current = override;
-    engineRef.current?.setRealm(effectiveRealmChoice(pathname, override));
+    const choice = effectiveRealmChoice(pathname, override);
+    if (choice) engineRef.current?.setRealm(choice);
   }, [pathname, override]);
 
   return (
     <>
-      <Poster url={view.posterUrl} />
+      {view.posterUrl ? <Poster url={view.posterUrl} /> : null}
       {view.canvas ? <canvas ref={canvasRef} aria-hidden="true" style={CANVAS_STYLE} /> : null}
     </>
   );

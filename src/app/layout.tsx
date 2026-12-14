@@ -38,10 +38,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="vi" className={`${font.variable} ${serif.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">
-        {/* Nền 3D dùng chung (fixed, z-0). Shell nằm trên (z-10) và chỉ dùng mặt kính trong suốt để nền lộ ra. */}
+        {/* Nền 3D chỉ dựng ở trang công khai (fixed, z-0); trang làm việc nền phẳng. Shell nằm trên (z-10). */}
         <WorkspaceNavigationHistory />
         <AmbientBackground />
-        <div className="content-scrim" aria-hidden="true" />
         <AppShell
           pause={<Suspense fallback={null}><StudioPauseHeader /></Suspense>}
           channelSwitch={
