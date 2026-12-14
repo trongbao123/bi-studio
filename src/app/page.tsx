@@ -2,15 +2,20 @@ import { CheckCircle2, ChevronRight, CircleAlert, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { ChannelHealthView, ImageQuotaAlertView } from "@/app/home-sections";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Bone } from "@/components/skeletons";
 import { videoTitle } from "@/components/studio-cards";
 import { shortReason } from "@/app/videos/video-error";
 import { assetUrl } from "@/lib/asset-url";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
+import { channelHealth } from "@/lib/channel-health";
 import { describePublishAt, scheduleStrip, SCHEDULE_DAYS, type ScheduleDay } from "@/lib/home-schedule";
 import { reviewScores, scheduledPublishAts } from "@/lib/home-queries";
+import { buildLamps, isImageQuotaExhausted } from "@/lib/live/lamps";
 import { readMonetizationSnapshot } from "@/lib/monetization-snapshot";
+import { liveStatus } from "@/lib/usage-data";
+import { readVideoInsightsSnapshot, type VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { counters, todo, videoCards, type VideoCard } from "@/lib/studio";
 import { videoHubHref } from "@/lib/video-review";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
@@ -38,6 +43,9 @@ export default function HomePage() {
           <TodayDate />
         </Suspense>
       </header>
+      <Suspense fallback={null}>
+        <ImageQuotaAlert />
+      </Suspense>
       <Suspense fallback={<Bone className="h-72 w-full rounded-2xl" />}>
         <ReviewSection />
       </Suspense>
@@ -46,6 +54,9 @@ export default function HomePage() {
       </Suspense>
       <Suspense fallback={<Bone className="h-40 w-full rounded-2xl" />}>
         <ChannelSection />
+      </Suspense>
+      <Suspense fallback={<Bone className="h-36 w-full rounded-2xl" />}>
+        <ChannelHealthSection />
       </Suspense>
       <Suspense fallback={<Bone className="h-36 w-full rounded-2xl" />}>
         <ScheduleSection />
@@ -167,6 +178,54 @@ async function LineSection() {
       )}
     </section>
   );
+}
+
+/** Hết lượt vẽ ảnh? Lỗi đọc trạng thái chỉ ghi log và coi như còn lượt — cảnh báo phụ không được chặn trang Hôm nay. */
+async function isImageQuotaOut(): Promise<boolean> {
+  try {
+    const status = await liveStatus();
+    const lamps = buildLamps(status);
+
+    return isImageQuotaExhausted(lamps);
+  } catch (error) {
+    console.error("home: không đọc được trạng thái AI", error);
+
+    return false;
+  }
+}
+
+/** Snapshot insights; lỗi đọc chỉ ghi log và trả rỗng để khối hiện "chưa có số" thay vì vỡ trang. */
+async function readInsightsOrEmpty(): Promise<VideoInsightsSnapshot> {
+  try {
+    return await readVideoInsightsSnapshot();
+  } catch (error) {
+    console.error("home: không đọc được snapshot insights", error);
+
+    return {};
+  }
+}
+
+/** Cảnh báo đỏ khi mọi nguồn vẽ ảnh hết lượt. */
+async function ImageQuotaAlert() {
+  await connection();
+  const exhausted = await isImageQuotaOut();
+
+  return <ImageQuotaAlertView exhausted={exhausted} />;
+}
+
+/** Sức khoẻ từng kênh đang theo dõi. */
+async function ChannelHealthSection() {
+  await connection();
+  const channel = await viewChannel();
+  const options = await channelOptions(MONETIZED_CHANNELS);
+  const shown = channel ? options.filter((option) => option.key === channel) : options;
+  const snapshot = await readInsightsOrEmpty();
+  const shownKeys = shown.map((option) => option.key);
+  const health = channelHealth(snapshot, shownKeys, new Date().getTime());
+  const nameEntries = shown.map((option) => [option.key, option.name]);
+  const names = Object.fromEntries(nameEntries);
+
+  return <ChannelHealthView health={health} names={names} />;
 }
 
 function sinceLabel(from: Date, now: Date): string {
