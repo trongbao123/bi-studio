@@ -37,18 +37,40 @@ def normalize_words(text: str) -> list[str]:
     return re.findall(r"[\w]+", folded, flags=re.UNICODE)
 
 
-def word_error_rate(reference: list[str], hypothesis: list[str]) -> float:
-    """Levenshtein trên từ / số từ tham chiếu; tham chiếu rỗng → 0 (không có gì để sai)."""
-    if not reference:
-        return 0.0
-    previous = list(range(len(hypothesis) + 1))
+def last_edit_row(reference: list[str], hypothesis: list[str], first_row: list[int]) -> list[int]:
+    """Hàng cuối bảng Levenshtein theo từ; `first_row` quyết định có phạt từ thừa ở đầu hypothesis hay không."""
+    previous = first_row
     for i, ref_word in enumerate(reference, start=1):
         current = [i]
         for j, hyp_word in enumerate(hypothesis, start=1):
             cost = 0 if ref_word == hyp_word else 1
             current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost))
         previous = current
-    return previous[-1] / len(reference)
+
+    return previous
+
+
+def word_error_rate(reference: list[str], hypothesis: list[str]) -> float:
+    """Levenshtein trên từ / số từ tham chiếu; tham chiếu rỗng → 0 (không có gì để sai)."""
+    if not reference:
+        return 0.0
+
+    distance = last_edit_row(reference, hypothesis, list(range(len(hypothesis) + 1)))[-1]
+
+    return distance / len(reference)
+
+
+def substring_error_rate(reference: list[str], hypothesis: list[str]) -> float:
+    """WER của tham chiếu so với đoạn liền nhau khớp nhất trong hypothesis — từ thừa ở hai đầu không bị tính.
+
+    Dùng cho WER cục bộ từng cue: cửa sổ ASR nới ±1 s luôn lẫn từ của câu bên cạnh, tính chúng là lỗi chèn
+    sẽ báo "đọc sai" cho mọi câu ngắn đọc đúng. Tham chiếu rỗng → 0."""
+    if not reference:
+        return 0.0
+
+    best_distance = min(last_edit_row(reference, hypothesis, [0] * (len(hypothesis) + 1)))
+
+    return best_distance / len(reference)
 
 
 def wer_to_score(wer: float) -> int:
@@ -105,7 +127,7 @@ def score_voice_and_subtitles(cues: list[dict], asr_words: list[dict]) -> dict:
     offsets, bad = [], []
     for cue in cues:
         local = [word for item in asr_text_between(asr_words, cue["start"] - 1.0, cue["end"] + 1.0) for word in normalize_words(item)]
-        local_wer = word_error_rate(normalize_words(cue["text"]), local)
+        local_wer = substring_error_rate(normalize_words(cue["text"]), local)
         offset = cue_offset(cue, asr_words)
         if offset is not None:
             offsets.append(offset)
