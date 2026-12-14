@@ -132,3 +132,15 @@ describe("bố cục thumbnail chuyện đời", () => {
     }
   });
 });
+
+describe("luật chữ thumbnail theo lời hứa khoá (LIFE-OPENING-PROMISE AC-7)", () => {
+  it("luật đòi vai vế CHỈ lấy từ cặp vai trong tiêu đề (video #8: tiêu đề vợ–chồng nhưng chữ 'mẹ ép tái hợp')", () => {
+    expect(LIFE_THUMB_TEXT_RULE).toMatch(/vai vế[^.]*tiêu đề/);
+    expect(LIFE_THUMB_TEXT_RULE).toMatch(/không thêm vai/i);
+  });
+
+  it("lifeThumbRequest đưa khối lời hứa khoá vào prompt khi có", () => {
+    const request = lifeThumbRequest({ channel: "K", videoTitle: "T", chapterTitle: "T", outline: "o", summary: "s", content: "c", textRule: LIFE_THUMB_TEXT_RULE, promiseBlock: "LỜI HỨA ĐÃ KHOÁ\n- Tiêu đề: T" });
+    expect(request.prompt).toContain("LỜI HỨA ĐÃ KHOÁ");
+  });
+});

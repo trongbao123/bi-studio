@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseOf, lockPromiseOutline, promiseRoles, thumbKeepsPromise, type LifePromise } from "./life-promise";
+import { clampLifeThumbText } from "./life-thumb";
+import { titleHook } from "./life-title";
+import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, keepPromiseThumbTexts, lifePromiseBlock, lifePromiseOf, lockPromiseOutline, offPromiseThumbTexts, promiseRoles, thumbKeepsPromise, type LifePromise } from "./life-promise";
 
 const TITLE = "Vợ Chồng Sống Chung 20 Năm, Đêm Ấy Chị Đọc Tin Nhắn Trong Điện Thoại Chồng";
 const OUTLINE = [
@@ -105,5 +107,56 @@ describe("lockPromiseOutline — AC-1 dàn ý mới sinh có lời hứa + chữ
     const locked = lockPromiseOutline(draft);
     expect(locked.outline).toBe(draft.outline);
     expect(locked.warnings).toHaveLength(2);
+  });
+});
+
+describe("keepPromiseThumbTexts — AC-7 chữ thumbnail của meta AI giữ đúng cặp vai của lời hứa", () => {
+  const promise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+  const meta = (text: string, confront?: string, reversal?: string) => ({
+    thumbnailText: text,
+    ...(confront === undefined ? {} : { thumbnailTextConfront: confront }),
+    ...(reversal === undefined ? {} : { thumbnailTextReversal: reversal }),
+  });
+
+  it("offPromiseThumbTexts liệt kê đúng chữ lệch vai vế", () => {
+    expect(offPromiseThumbTexts(meta("MẸ ÉP TÁI HỢP", "VỢ CŨ TRỞ VỀ", "CON TRAI ĐÒI NHÀ"), promise)).toEqual(["MẸ ÉP TÁI HỢP", "CON TRAI ĐÒI NHÀ"]);
+    expect(offPromiseThumbTexts(meta("VỢ CŨ TRỞ VỀ"), promise)).toEqual([]);
+  });
+
+  it("phương án sai bị thay bằng phương án đúng còn lại", () => {
+    const kept = keepPromiseThumbTexts(meta("MẸ ÉP TÁI HỢP", "CHỒNG GIẤU GÌ", "TIN NHẮN LẠ"), promise);
+    expect(kept).toEqual(meta("CHỒNG GIẤU GÌ", "CHỒNG GIẤU GÌ", "TIN NHẮN LẠ"));
+  });
+
+  it("không còn phương án đúng → dùng chữ đã chốt ở dàn ý (promise.thumbText)", () => {
+    const kept = keepPromiseThumbTexts(meta("MẸ ÉP TÁI HỢP", "CON TRAI ĐÒI NHÀ"), promise);
+    expect(kept).toEqual(meta("VỢ CŨ TRỞ VỀ", "VỢ CŨ TRỞ VỀ"));
+  });
+
+  it("không có thumbText ở dàn ý → clampLifeThumbText(titleHook(title))", () => {
+    const noThumb = lifePromiseOf({ title: TITLE, outline: "Người kể: tôi" });
+    const kept = keepPromiseThumbTexts(meta("MẸ ÉP TÁI HỢP"), noThumb);
+    expect(kept.thumbnailText).toBe(clampLifeThumbText(titleHook(TITLE)));
+    expect(thumbKeepsPromise(kept.thumbnailText, noThumb)).toBe(true);
+  });
+
+  it("mọi chữ đã đúng thì giữ nguyên", () => {
+    const ok = meta("VỢ CŨ TRỞ VỀ", "CHỒNG GIẤU GÌ", "TIN NHẮN LẠ");
+    expect(keepPromiseThumbTexts(ok, promise)).toEqual(ok);
+  });
+});
+
+describe("lifePromiseBlock — khối LỜI HỨA ĐÃ KHOÁ dùng chung writer / meta / thumbnail", () => {
+  it("có tiêu đề, cảnh, vai vế và chữ thumbnail đã chốt", () => {
+    const block = lifePromiseBlock(lifePromiseOf({ title: TITLE, outline: OUTLINE }));
+    expect(block).toContain("LỜI HỨA ĐÃ KHOÁ");
+    expect(block).toContain(TITLE);
+    expect(block).toContain("đọc tin nhắn của một người đàn bà lạ");
+    expect(block).toContain("vợ, chồng");
+    expect(block).toContain("VỢ CŨ TRỞ VỀ");
+  });
+
+  it("thiếu chữ thumbnail thì không in dòng chữ", () => {
+    expect(lifePromiseBlock(lifePromiseOf({ title: TITLE, outline: "" }))).not.toContain("Chữ thumbnail");
   });
 });
