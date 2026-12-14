@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canOwnerApprove, describeQcHold, formatQcTime, splitTodoVideos, videoHubHref, type ReviewCandidate } from "./video-review";
+import { canOwnerApprove, describeQcHold, longAssetIdOf, formatQcTime, splitTodoVideos, videoHubHref, type ReviewCandidate } from "./video-review";
 
 const video = (patch: Partial<ReviewCandidate> = {}): ReviewCandidate => ({ status: "awaiting_approval", uploadStatus: "none", error: null, youtubeVideoId: null, ...patch });
 
@@ -98,5 +98,13 @@ describe("describeQcHold", () => {
     const hold = describeQcHold({ score: 80, passScore: 90, aiUnavailable: null, cpuBudgetExhausted: false, issues: [issue(300, "minor"), issue(10, "minor"), issue(125, "major"), issue(40, "major"), issue(5, "minor")] });
     expect(hold.issues.map((i) => [i.at, i.time, i.major])).toEqual([[40, "0:40", true], [125, "2:05", true], [5, "0:05", false]]);
     expect(hold.totalIssues).toBe(5);
+  });
+});
+
+describe("longAssetIdOf (bản xuất chủ kênh duyệt ở trang chi tiết)", () => {
+  it("lấy id asset long.mp4, thiếu thì null", () => {
+    expect(longAssetIdOf({ "long.mp4": 42, "thumb.jpg": 7 })).toBe(42);
+    expect(longAssetIdOf({ "thumb.jpg": 7 })).toBeNull();
+    expect(longAssetIdOf(null)).toBeNull();
   });
 });
