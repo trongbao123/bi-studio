@@ -76,7 +76,7 @@ describe("thumbKeepsPromise — AC-7 chữ thumbnail chỉ dùng vai vế của 
   });
 
   it("lời hứa không có vai nào thì không thể kết luận lệch", () => {
-    expect(thumbKeepsPromise("MẸ ÉP", { title: "Chiếc Hộp", scene: "Chiếc Hộp", thumbText: null, roles: [] })).toBe(true);
+    expect(thumbKeepsPromise("MẸ ÉP", { roles: [] })).toBe(true);
   });
 });
 

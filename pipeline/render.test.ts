@@ -14,20 +14,20 @@ describe("tiêu đề video chuyện đời bị khoá theo chapters.title (LIFE
   const options = ["Mẹ Chồng Đuổi Con Dâu Giữa Trưa Nắng", "Phương Án AI Khác Được Chấm Cao Hơn", "Phương Án AI Thứ Ba"];
 
   it("vidIQ chấm phương án khác cao hơn vẫn giữ title = chapters.title, chỉ ghi seo.titleOptions", async () => {
-    const { chooseVideoTitle } = await import("./render");
+    const { chooseVideoTitle } = await import("./life-opening-render");
     const choice = chooseVideoTitle({ life: true, aiTitle: options[1], chapterTitle: options[0], options, scores: [60, 95, 70], keywords: ["chuyện đời"] });
     expect(choice.title).toBe(options[0]);
     expect(choice.seo).toEqual({ titleScore: 60, titleOptions: options.map((title, i) => ({ title, score: [60, 95, 70][i] })), keywords: ["chuyện đời"] });
   });
 
   it("không có điểm vidIQ → title = chapters.title, không có seo.titleOptions", async () => {
-    const { chooseVideoTitle } = await import("./render");
+    const { chooseVideoTitle } = await import("./life-opening-render");
     const choice = chooseVideoTitle({ life: true, aiTitle: options[1], chapterTitle: options[0], options, scores: null, keywords: [] });
     expect(choice).toEqual({ title: options[0], seo: undefined });
   });
 
   it("kênh khác (tu tiên/lịch sử) vẫn chọn tiêu đề điểm cao nhất như cũ", async () => {
-    const { chooseVideoTitle } = await import("./render");
+    const { chooseVideoTitle } = await import("./life-opening-render");
     const choice = chooseVideoTitle({ life: false, aiTitle: options[0], chapterTitle: "Chương", options, scores: [60, 95, 70], keywords: [] });
     expect(choice.title).toBe(options[1]);
     expect(choice.seo?.titleScore).toBe(95);
@@ -41,7 +41,7 @@ describe("mở đầu video có teaser không chạy directLifeOpening (LIFE-OPE
   const script = { narrator: { gender: "female" as const, age: 58 }, characters: [], turns: [{ speaker: "narrator", style: "", text: BODY }] };
 
   it("content có teaser → không chọn câu thoại, không đảo thứ tự kịch bản", async () => {
-    const { directedOpeningFor } = await import("./render");
+    const { directedOpeningFor } = await import("./life-opening-render");
     const choose = vi.fn();
     const opening = await directedOpeningFor({ content: `${TEASER}\n\n${BRIDGE}\n\n${BODY}`, sourceScript: script as never, longText: BODY, choose });
     expect(opening).toBeNull();
@@ -49,12 +49,12 @@ describe("mở đầu video có teaser không chạy directLifeOpening (LIFE-OPE
   });
 
   it("không có sourceScript (kênh khác) → null", async () => {
-    const { directedOpeningFor } = await import("./render");
+    const { directedOpeningFor } = await import("./life-opening-render");
     expect(await directedOpeningFor({ content: BODY, sourceScript: null, longText: BODY, choose: vi.fn() })).toBeNull();
   });
 
   it("lifeHookSeconds đo theo teaser + câu nối trên cue thật", async () => {
-    const { measureTeaserLeadSeconds } = await import("./render");
+    const { measureTeaserLeadSeconds } = await import("./life-opening-render");
     const cues = [{ start: 0, end: 18, text: TEASER }, { start: 18, end: 26.5, text: BRIDGE }, { start: 26.5, end: 30, text: "Bỗng có tiếng gõ cửa." }];
     const warn = vi.fn();
     expect(measureTeaserLeadSeconds({ lead: `${TEASER}\n\n${BRIDGE}`, cues, warn })).toBe(26.5);
@@ -62,7 +62,7 @@ describe("mở đầu video có teaser không chạy directLifeOpening (LIFE-OPE
   });
 
   it("đo lỗi (cue không khớp) → 0 + cảnh báo, không ném, render không fail", async () => {
-    const { measureTeaserLeadSeconds } = await import("./render");
+    const { measureTeaserLeadSeconds } = await import("./life-opening-render");
     const warn = vi.fn();
     expect(measureTeaserLeadSeconds({ lead: `${TEASER}\n\n${BRIDGE}`, cues: [{ start: 0, end: 9, text: "Một cue hoàn toàn khác." }], warn })).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);

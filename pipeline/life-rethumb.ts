@@ -10,6 +10,7 @@ import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { loadSecrets } from "@/lib/secrets";
 import { isLifeStory, LIFE_THUMB_TEXT_RULE } from "@/lib/story/life";
+import { keepPromiseThumbTexts, lifePromiseBlock, lifePromiseOf, offPromiseThumbTexts } from "@/lib/story/life-promise";
 import { fixMetaThumbNumbers, LIFE_THUMB_CAST_FIELD, LIFE_THUMB_PROMPT_A, LIFE_THUMB_PROMPT_B, LIFE_THUMB_PROMPT_C, lifeThumbRequest, thumbNumbersOk, type LifeThumbFacts } from "@/lib/story/life-thumb";
 import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
 import { ensureRelease, uploadAsset } from "./release";
@@ -41,14 +42,17 @@ export async function lifeRethumb(videoId: number) {
   // drawOnce bỏ qua ảnh nguồn đã có → xoá ảnh cũ để lượt này vẽ lại thật.
   await Promise.all((await readdir(dir)).filter((f) => /^thumb-.*\.jpg$/.test(f)).map((f) => rm(path.join(dir, f), { force: true })));
 
-  const request = lifeThumbRequest({ channel: s.title, videoTitle: v.meta.title, chapterTitle: c.title, outline: c.outline, summary: c.summary, content: c.content, characterLook: v.meta.characterLook, textRule: LIFE_THUMB_TEXT_RULE });
+  const promise = lifePromiseOf(c);
+  const request = lifeThumbRequest({ channel: s.title, videoTitle: v.meta.title, chapterTitle: c.title, outline: c.outline, summary: c.summary, content: c.content, characterLook: v.meta.characterLook, textRule: LIFE_THUMB_TEXT_RULE, promiseBlock: lifePromiseBlock(promise) });
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   const generate = (prompt: string) =>
     textProvider().generateJson({ system: withCrewLessons({ text: request.system, lessons }), prompt, schema: lifeRethumbSchema, temperature: 0.8, tier: "quality", job: "seo" });
   const facts: LifeThumbFacts = { title: v.meta.title, chapterTitle: c.title, outline: c.outline };
   let m = await generate(request.prompt);
   if (!thumbNumbersOk(m, facts)) m = await generate(`${request.prompt}\n\nLƯU Ý: lần trước chữ thumbnail có con số không khớp tiêu đề/dàn ý. Chỉ dùng con số CÓ trong tiêu đề hoặc dàn ý, hoặc không dùng số.`);
-  m = fixMetaThumbNumbers(m, facts);
+  const promiseNote = `LƯU Ý: lần trước chữ thumbnail nhắc vai vế ngoài lời hứa. Chỉ dùng vai vế trong tiêu đề (${promise.roles.join(", ")}), không thêm vai khác.`;
+  const onPromise = offPromiseThumbTexts(m, promise).length ? await generate(`${request.prompt}\n\n${promiseNote}`) : m;
+  m = keepPromiseThumbTexts(fixMetaThumbNumbers(onPromise, facts), promise);
   console.log(`Chữ thumbnail: A="${m.thumbnailTextConfront}" B="${m.thumbnailText}" C="${m.thumbnailTextReversal}"\nNhân vật: ${m.thumbnailCast}`);
 
   const thumbs = await lifeThumbnails({ dir, m, number: c.number, title: v.meta.title, log: (t) => console.warn(`⚠ ${t}`) });

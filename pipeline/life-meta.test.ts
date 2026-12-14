@@ -64,7 +64,8 @@ describe("videoMeta chuyện đời — chữ thumbnail chỉ dùng vai vế c�
     const { videoMeta } = await import("./prompts");
     const meta = await videoMeta(series, chapter);
     expect(generateJson).toHaveBeenCalledTimes(2);
-    expect([meta.thumbnailText, meta.thumbnailTextConfront, meta.thumbnailTextReversal]).toEqual(["VỢ CŨ TRỞ VỀ", "VỢ CŨ TRỞ VỀ", "VỢ CŨ TRỞ VỀ"]);
+    const texts = meta as unknown as { thumbnailTextConfront: string; thumbnailTextReversal: string };
+    expect([meta.thumbnailText, texts.thumbnailTextConfront, texts.thumbnailTextReversal]).toEqual(["VỢ CŨ TRỞ VỀ", "VỢ CŨ TRỞ VỀ", "VỢ CŨ TRỞ VỀ"]);
   });
 
   it("chữ đã đúng thì chỉ gọi AI 1 lần", async () => {

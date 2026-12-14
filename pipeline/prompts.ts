@@ -7,6 +7,7 @@ import { HOOK_TITLE_RULE, NO_NAME_RULE, THUMB_TEXT_RULE } from "@/lib/meta-rules
 import {
   isLifeStory, LIFE_ART_STYLE, LIFE_LOOK_RULE, LIFE_META_SYSTEM, LIFE_SCENES_SYSTEM, LIFE_THUMB_TEXT_RULE, LIFE_TITLE_RULE,
 } from "@/lib/story/life";
+import { keepPromiseThumbTexts, lifePromiseBlock, lifePromiseOf, offPromiseThumbTexts } from "@/lib/story/life-promise";
 import { fixMetaThumbNumbers, LIFE_THUMB_CAST_FIELD, LIFE_THUMB_CAST_RULE, LIFE_THUMB_PROMPT_A, LIFE_THUMB_PROMPT_B, LIFE_THUMB_PROMPT_C, thumbNumbersOk, type LifeThumbFacts } from "@/lib/story/life-thumb";
 
 // Phong cách donghua 3D (hoạt hình tiên hiệp 3D Trung Quốc) — kiểu khán giả kênh tu tiên quen mắt.
@@ -28,7 +29,7 @@ export const metaSchema = z.object({
 
 /** Chuyện đời: cùng các trường nhưng luật tiêu đề / chữ thumbnail / ảnh thumbnail theo kênh trung niên. */
 export const lifeMetaSchema = metaSchema.omit({ thumbnailText: true, thumbnailPrompt: true, characterLook: true }).extend({
-  title: z.string().describe(`Tiêu đề YouTube: giữ gần nguyên tiêu đề truyện nếu đã đúng khuôn, chỉ sửa cho hút hơn; ${LIFE_TITLE_RULE}`),
+  title: z.string().describe(`Tiêu đề YouTube: CHÉP ĐÚNG tiêu đề truyện đã khoá ở khối LỜI HỨA ĐÃ KHOÁ, không đổi chữ nào (tiêu đề video, thumbnail và cảnh mở đầu chung một lời hứa); ${LIFE_TITLE_RULE}`),
   // 2 dòng đầu mô tả hiện ở kết quả tìm kiếm + cạnh video đề xuất (~150 ký tự): phải lặp đúng cặp quan hệ + mâu thuẫn của TIÊU ĐỀ VIDEO.
   description: z.string().describe("Mô tả 200–280 từ, 3–4 đoạn, KỂ HƯ CẤU (không viết 'chuyện có thật'). CÂU ĐẦU ≤ 150 ký tự: nói lại đúng cặp quan hệ + mâu thuẫn + biến cố của TIÊU ĐỀ VIDEO ở trường title (cùng từ khóa, vd 'người chồng bỏ vợ nghèo để lấy vợ giàu, 10 năm sau trở về…'), KHÔNG mở bằng tên truyện dài hay câu giới thiệu chung ('là một câu chuyện…'). Câu thứ hai nêu câu hỏi khiến người ta muốn nghe (không spoil kết). Phần sau tóm tắt hấp dẫn, lồng tự nhiên vài tag đúng truyện; 1 câu mời đăng ký + câu hỏi bình luận gắn với truyện; dòng cuối 3–5 hashtag đúng truyện."),
   titleAlternatives: z.array(z.string()).describe(`ĐÚNG 2 phương án tiêu đề khác (tiêu đề truyện là phương án 1): đổi góc tò mò và cách bỏ lửng, cùng khuôn, TRUNG THÀNH với dàn ý — chỉ dùng chi tiết có trong truyện, không bịa; ${LIFE_TITLE_RULE}`),
@@ -55,40 +56,84 @@ export function metaRequest(s: Series, c: Chapter, seo?: string | null, trends?:
     ? `\n\nXu hướng đang ăn view của ngách (tham khảo cách đặt, KHÔNG sao chép nguyên văn):${trends.titlePatterns.length ? `\n- Mẫu tiêu đề: ${trends.titlePatterns.join(" | ")}` : ""}${trends.thumbnailPatterns.length ? `\n- Mẫu thumbnail: ${trends.thumbnailPatterns.join(" | ")}` : ""}`
     : "";
   if (isLifeStory(s)) {
-    return {
-      system: LIFE_META_SYSTEM,
-      prompt: `Kênh: ${s.title}\nĐây là MỘT câu chuyện độc lập (không phải chương của bộ dài — mô tả không nhắc "chương"; câu đầu mô tả chứa tiêu đề truyện).\n\nTruyện: ${c.title}\nDàn ý (nguồn sự thật cho các phương án tiêu đề — không thêm chi tiết ngoài dàn ý và truyện):\n${c.outline}\n\nNội dung:\n${c.content}${keywords}${trendNote}\n\n${LIFE_THUMB_CAST_RULE}`,
-    };
+    const promiseBlock = lifePromiseBlock(lifePromiseOf(c));
+    const prompt = `Kênh: ${s.title}\nĐây là MỘT câu chuyện độc lập (không phải chương của bộ dài — mô tả không nhắc "chương"; câu đầu mô tả chứa tiêu đề truyện).\n\nTruyện: ${c.title}\n\n${promiseBlock}\n\nDàn ý (nguồn sự thật cho các phương án tiêu đề — không thêm chi tiết ngoài dàn ý và truyện):\n${c.outline}\n\nNội dung:\n${c.content}${keywords}${trendNote}\n\n${LIFE_THUMB_CAST_RULE}`;
+
+    return { system: LIFE_META_SYSTEM, prompt };
   }
+
   return {
     system: "Bạn là chuyên gia YouTube kênh truyện audio tiên hiệp Việt Nam, tối ưu CTR và retention.",
     prompt: `Truyện: ${s.title}\nCốt truyện: ${s.premise}\nNhân vật/bối cảnh:\n${s.bible.slice(0, 3000)}\n\nChương ${c.number}: ${c.title}\n${c.content}${keywords}${trendNote}`,
   };
 }
 
+/** Meta chuyện đời AI sinh ra. */
+type LifeMeta = z.infer<typeof lifeMetaSchema>;
+
+/** Yêu cầu sinh meta: prompt đã dựng (`metaRequest`) cộng bài học của vai SEO. */
+type MetaGeneration<T> = {
+  /** Cặp system + prompt gốc. */
+  request: ReturnType<typeof metaRequest>;
+  /** Bài học đã nạp cho vai SEO. */
+  lessons: Awaited<ReturnType<typeof lessonsFor>>;
+  /** Schema meta của thể loại. */
+  schema: z.ZodType<T>;
+  /** Prompt gửi lần này (gốc hoặc kèm lưu ý sinh lại). */
+  prompt: string;
+};
+
+/** Một lượt AI sinh meta: tiêu đề/mô tả quyết định lượt bấm nên dùng model tốt (Gemini: danh sách quality, không phải flash-lite). */
+function generateMeta<T>(o: MetaGeneration<T>): Promise<T> {
+  const system = withCrewLessons({ text: o.request.system, lessons: o.lessons });
+
+  const meta = textProvider().generateJson({ ...o.request, prompt: o.prompt, system, schema: o.schema, temperature: 0.8, tier: "quality", job: "seo" });
+
+  return meta;
+}
+
+/** Lưu ý sinh lại khi chữ thumbnail có con số không có ở tiêu đề/dàn ý (#10013: "21 NĂM" trong khi truyện 28 năm). */
+const THUMB_NUMBER_NOTE = "LƯU Ý: lần trước chữ thumbnail có con số không khớp tiêu đề/dàn ý. Chỉ dùng con số CÓ trong tiêu đề hoặc dàn ý, hoặc không dùng số.";
+
+/** Lưu ý sinh lại khi chữ thumbnail nhắc vai vế ngoài lời hứa (#8: tiêu đề vợ–chồng nhưng thumbnail "MẸ ÉP TÁI HỢP"). */
+function thumbPromiseNote(roles: readonly string[]): string {
+  const allowed = roles.join(", ") || "đúng cặp quan hệ của tiêu đề";
+  const note = `LƯU Ý: lần trước chữ thumbnail nhắc vai vế ngoài lời hứa. Chỉ dùng vai vế trong tiêu đề (${allowed}), không thêm vai khác.`;
+
+  return note;
+}
+
+/**
+ * Meta chuyện đời: sinh lại tối đa 1 lần khi chữ thumbnail sai (số lệch hoặc vai vế ngoài lời hứa, gộp lưu ý), rồi máy sửa nốt — bỏ số sai, thay chữ lệch
+ * vai bằng chữ đúng lời hứa — và khoá `title` = tiêu đề chương (render không chọn tiêu đề khác, AC-6/AC-7).
+ */
+async function lifeMeta(chapter: Chapter, gen: Omit<MetaGeneration<LifeMeta>, "prompt" | "schema">): Promise<LifeMeta> {
+  const promise = lifePromiseOf(chapter);
+  const facts = (title: string): LifeThumbFacts => ({ title, chapterTitle: chapter.title, outline: chapter.outline });
+  const generate = (prompt: string) => generateMeta({ ...gen, schema: lifeMetaSchema, prompt });
+  const first = await generate(gen.request.prompt);
+  const notes = [
+    ...(thumbNumbersOk(first, facts(first.title)) ? [] : [THUMB_NUMBER_NOTE]),
+    ...(offPromiseThumbTexts(first, promise).length ? [thumbPromiseNote(promise.roles)] : []),
+  ];
+  const settled = notes.length ? await generate(`${gen.request.prompt}\n\n${notes.join("\n")}`) : first;
+  const numbersFixed = fixMetaThumbNumbers(settled, facts(settled.title));
+
+  const locked = keepPromiseThumbTexts(numbersFixed, promise);
+
+  return { ...locked, title: chapter.title };
+}
+
 export async function videoMeta(s: Series, c: Chapter, seo?: string | null, trends?: SeoTrendHints | null) {
   const request = metaRequest(s, c, seo, trends);
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
-  const life = isLifeStory(s);
-  const generate = (prompt: string) =>
-    textProvider().generateJson({
-      ...request,
-      prompt,
-      system: withCrewLessons({ text: request.system, lessons }),
-      schema: life ? lifeMetaSchema : metaSchema,
-      temperature: 0.8,
-      // Tiêu đề/mô tả quyết định lượt bấm → dùng model tốt (Gemini: danh sách quality, không phải flash-lite).
-      tier: "quality",
-      job: "seo",
-    });
-  let m = await generate(request.prompt);
-  if (!life) return m;
-  // Chữ thumbnail chuyện đời có con số không có ở tiêu đề/dàn ý (#10013: "21 NĂM" trong khi truyện 28 năm) → sinh lại 1 lần, vẫn sai thì thay bằng số của tiêu đề.
-  const facts = (title: string): LifeThumbFacts => ({ title, chapterTitle: c.title, outline: c.outline });
-  if (!thumbNumbersOk(m, facts(m.title))) {
-    m = await generate(`${request.prompt}\n\nLƯU Ý: lần trước chữ thumbnail có con số không khớp tiêu đề/dàn ý. Chỉ dùng con số CÓ trong tiêu đề hoặc dàn ý, hoặc không dùng số.`);
+  if (isLifeStory(s)) {
+    return lifeMeta(c, { request, lessons });
   }
-  return fixMetaThumbNumbers(m, facts(m.title));
+
+  const meta = await generateMeta({ request, lessons, schema: metaSchema, prompt: request.prompt });
+
+  return meta;
 }
 
 export function scenesRequest(characterLook: string, scenes: string[], life = false) {
@@ -121,6 +166,7 @@ export async function scenePrompts(characterLook: string, scenes: string[], life
     // Thiếu prompt cho cảnh nào thì dùng chính đoạn truyện của cảnh đó (đúng nội dung) thay vì lặp prompt cảnh khác.
     part.forEach((text, k) => out.push(got[k] ?? { prompt: `${characterLook}. Scene: ${text.slice(0, 300)}`, action: false }));
   }
+
   return scenes.map((_, i) => {
     const sc = out[i];
     return {

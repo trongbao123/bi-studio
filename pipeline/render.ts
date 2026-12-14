@@ -5,7 +5,8 @@ import { parseLifeNewCount } from "./life-new-arg";
 import { parseDoctorFixArg } from "./doctor-score-arg";
 import { parseLifeThumbsArg } from "./life-rethumb-arg";
 import { z } from "zod";
-import { directLifeOpening, measuredHookSeconds, openingVariantScripts } from "./life-dialogue-hook";
+import { openingVariantScripts } from "./life-dialogue-hook";
+import { chooseVideoTitle, directedOpeningFor, lifeHookSecondsFor } from "./life-opening-render";
 import { directionForStory, directorCacheName, legacyDirectorPrefix, legacyHookHash, remapDirection, storyForHookHash, type CachedDirection } from "@/lib/story/life-director-cache";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { studioAiPaused, waitForStudioAi } from "@/lib/ai/studio-pause";
@@ -28,7 +29,7 @@ import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
-import { lifeTitleOptions, pickLifeTitle } from "@/lib/story/life-title";
+import { lifeTitleOptions } from "@/lib/story/life-title";
 import { clampLifeThumbText, LIFE_THUMB_LAYOUT, LIFE_THUMB_STYLE, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
@@ -61,7 +62,7 @@ import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
 import { keepOrNextSlot } from "./schedule";
 import { loadSecrets } from "@/lib/secrets";
-import { chooseTitle, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
+import { genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
@@ -1651,18 +1652,6 @@ export type AutoPublishGateInput = { onYoutube: boolean; decision: QcDecision; e
 
 /** Vòng sửa QC (spec §8.3) chỉ cho tự đăng khi quyết định là `publish` — video ĐÃ lên YouTube thì không tự
  * đăng lại (tránh đăng trùng), tách riêng để test không cần dựng cả `renderVideo`. */
-/** Số tiêu đề video gần nhất của bộ truyện đưa vào kiểm trùng khung/đuôi (life-title.ts xét 6 cái cuối). */
-const RECENT_TITLE_LIMIT = 6;
-
-/** Tiêu đề đã đặt của các video khác cùng bộ truyện, cũ → mới — để `pickLifeTitle` tránh lặp khung/đuôi với video gần nhất. */
-async function recentLifeTitles(seriesId: number, videoId: number): Promise<string[]> {
-  const rows = await db().select({ title: sql<string | null>`${videos.meta}->>'title'` }).from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .where(and(eq(chapters.seriesId, seriesId), sql`${videos.id} <> ${videoId}`, sql`${videos.meta}->>'title' IS NOT NULL`))
-    .orderBy(sql`${videos.createdAt} DESC`).limit(RECENT_TITLE_LIMIT);
-  return rows.map((row) => row.title ?? "").filter(Boolean).reverse();
-}
-
 export function shouldAutoPublish(o: AutoPublishGateInput): boolean {
   if (o.onYoutube) return false;
   if (o.decision !== "publish") return false;
@@ -1819,7 +1808,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const longText = chapterNarration(c.content);
     // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
     const sourceScript = life ? await lifeVoiceScript(longText, dir, tag) : null;
-    const opening = sourceScript ? await directLifeOpening(sourceScript, longText, async (quotes) => {
+    const opening = await directedOpeningFor({ content: c.content, sourceScript, longText, choose: async (quotes) => {
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
       return cached(path.join(dir, `hook-line-${selectionKey}.json`), async () => {
         const result = await textProvider().generateJson({
@@ -1829,8 +1818,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         });
         return quotes[result.index];
       });
-    }) : null;
-    const directed = opening?.script ?? null;
+    } });
+    const directed = opening?.script ?? sourceScript;
     const narratedStory = directed ? directed.turns.map(turn => stripTags(turn.text)).join("\n") : longText;
     const editTag = opening ? `${tag}-hook-${createHash("sha1").update(narratedStory).digest("hex").slice(0, 12)}` : tag;
     const narratorGender = voice === LIFE_TTS_VOICE_FEMALE ? "female" : "male";
@@ -1854,26 +1843,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     track.set({ prompts: { meta: clip(metaRequest(s, c, seo?.text, trendHints)) } });
     const m = await cached(path.join(dir, `meta-v2${tag}.json`), () => videoMeta(s, c, seo?.text, trendHints));
     track.model("agent", textProvider().lastModel);
-    // vidIQ chấm điểm tiêu đề gốc + 2 phương án (đều theo khuôn giật tít) → lấy tiêu đề điểm cao nhất.
-    // Chuyện đời: tiêu đề truyện (do dàn ý đặt theo khuôn kênh) là phương án 1, cộng 2 phương án AI trung thành với dàn ý;
-    // có vidIQ thì chấm điểm chọn cao nhất, không thì lấy tiêu đề truyện (lifeTitleOptions/pickLifeTitle — life-title.ts).
-    // Không có phương án nào khác → giữ nguyên tiêu đề truyện như trước.
-    let title = life ? c.title : m.title;
-    let seoInfo: VideoMeta["seo"];
     const options = life ? lifeTitleOptions(c.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
-    const recentTitles = life ? await recentLifeTitles(s.id, videoId) : [];
-    if (life && options.length > 1) title = pickLifeTitle(options.map((t) => ({ title: t, score: null })), recentTitles);
-    if (process.env.VIDIQ_API_KEY && options.length > 1) {
-      const scores = await cached(path.join(dir, "vidiq-titles-v2.json"), () => scoreTitles(options));
-      const all = options.map((t, i) => ({ title: t, score: scores?.[i] ?? null }));
-      if (all.some((x) => x.score != null)) {
-        const lifePick = life ? pickLifeTitle(all, recentTitles) : null;
-        const best = lifePick ? { title: lifePick, score: all.find((x) => x.title === lifePick)?.score ?? null } : chooseTitle(all);
-        title = best.title;
-        seoInfo = { titleScore: best.score, titleOptions: all, keywords: searchKeywords };
-        track.log("agent", `vidIQ chấm tiêu đề: ${all.map((x) => `${x.score ?? "?"} — ${x.title}`).join(" | ")}`.slice(0, 600));
-      }
-    }
+    const scores = process.env.VIDIQ_API_KEY && options.length > 1 ? await cached(path.join(dir, "vidiq-titles-v2.json"), () => scoreTitles(options)) : null;
+    const chosen = chooseVideoTitle({ life, aiTitle: m.title, chapterTitle: c.title, options, scores, keywords: searchKeywords });
+    const { title } = chosen;
+    const seoInfo: VideoMeta["seo"] = chosen.seo;
+    const scoreLog = seoInfo?.titleOptions?.map((x) => `${x.score ?? "?"} — ${x.title}`).join(" | ");
+    if (scoreLog) track.log("agent", `vidIQ chấm tiêu đề: ${scoreLog}`.slice(0, 600));
     track.tick("agent", "long", `Tiêu đề: ${title}`);
     const draft: VideoMeta = {
       title: title.length > 100 ? `${title.slice(0, 97)}…` : title,
@@ -1936,7 +1912,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       });
     }
     if (ivoiReusedCount()) console.log(`  ivoi: ${ivoiReusedCount()} đoạn lấy lại từ job đã trả tiền — không đọc lại`);
-    const lifeHookSeconds = opening ? measuredHookSeconds(opening.quote, long.cues) : 0;
+    const lifeHookSeconds = lifeHookSecondsFor({ opening, content: c.content, cues: long.cues, warn: (message) => track.warn("tts", message) });
     if (opening) track.log("tts", `Thoại mở đầu 0–${lifeHookSeconds.toFixed(1)}s: ${opening.quote}`);
     await saveTts(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu giọng vào release lỗi:", e instanceof Error ? e.message : e));
     await uploadPreview(videoId, releaseId, await previewAudio(long.audio, path.join(dir, "narration.m4a")));

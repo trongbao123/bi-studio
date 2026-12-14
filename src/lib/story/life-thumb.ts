@@ -14,7 +14,7 @@ const REPEAT_MIN_WORD_CHARS = 3;
 
 /** Luật chữ thumbnail chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI hay chép). */
 export const LIFE_THUMB_TEXT_RULE =
-  `MỘT khối chữ duy nhất, 2–3 từ IN HOA (tối đa ${LIFE_THUMB_MAX_WORDS} từ), tối đa ${LIFE_THUMB_MAX_CHARS} ký tự, đặt to bên phải, mặt người bên trái: vai vế (MẸ / CON / CHỒNG / VỢ / DÂU…) + hành động phũ, hoặc vai vế + một con số; ` +
+  `MỘT khối chữ duy nhất, 2–3 từ IN HOA (tối đa ${LIFE_THUMB_MAX_WORDS} từ), tối đa ${LIFE_THUMB_MAX_CHARS} ký tự, đặt to bên phải, mặt người bên trái: vai vế CHỈ lấy từ cặp vai có trong tiêu đề video (không thêm vai ngoài tiêu đề: tiêu đề vợ–chồng thì không viết MẸ…) + hành động phũ, hoặc vai vế + một con số; ` +
   "người lướt đọc 1 giây là hiểu ai làm gì ai (thumbnail CTR cao nhất của kênh: 3 từ nêu đúng cặp quan hệ + hành động, hai nhân vật đối đầu cùng thấy rõ mặt). Chữ vàng/trắng cỡ lớn trên nền tối, một màu chủ đạo, tối đa 2 nhân vật trong khung, mặt người trung niên/lớn tuổi rõ cảm xúc; không nhồi thêm nhãn phụ, khối chữ thứ hai hay mũi tên. KHÔNG lặp nguyên văn ý chính của tiêu đề (tiêu đề đã nói gì thì chữ thumbnail nói mặt khác của chuyện), " +
   "KHÔNG hình ảnh ẩn dụ văn vẻ, KHÔNG tên nhân vật, KHÔNG nói kết quả, và phải đúng với truyện (đừng gán tội / hành động trái với diễn biến thật)";
 
@@ -149,15 +149,37 @@ export function fixMetaThumbNumbers<T extends LifeThumbTextMeta>(m: T, facts: Li
   };
 }
 
-/** Prompt gửi AI cho lệnh lifethumbs: chương + tiêu đề video + ngoại hình nhân vật chính; luật nhân vật/chữ ở LIFE_THUMB_CAST_RULE. */
-export function lifeThumbRequest(o: { channel: string; videoTitle: string; chapterTitle: string; outline: string; summary: string; content: string; characterLook?: string; textRule: string }) {
-  return {
-    system: "Bạn là chuyên gia thumbnail YouTube kênh truyện audio chuyện đời Việt Nam, tối ưu tỉ lệ bấm nhưng TRUNG THÀNH với truyện: không bịa nhân vật, không bịa con số.",
-    prompt: `Kênh: ${o.channel}
+/** Đầu vào prompt thumbnail chuyện đời. */
+export type LifeThumbRequestInput = {
+  /** Tên kênh. */
+  channel: string;
+  /** Tiêu đề video đã khoá. */
+  videoTitle: string;
+  /** Tiêu đề chương. */
+  chapterTitle: string;
+  /** Dàn ý (nguồn sự thật). */
+  outline: string;
+  /** Tóm tắt truyện. */
+  summary: string;
+  /** Nội dung truyện (chỉ 6000 ký tự đầu được đưa vào prompt). */
+  content: string;
+  /** Ngoại hình nhân vật chính (tiếng Anh) để giữ nhất quán. */
+  characterLook?: string;
+  /** Luật chữ thumbnail. */
+  textRule: string;
+  /** Khối "LỜI HỨA ĐÃ KHOÁ" (`lifePromiseBlock`) để chữ thumbnail cùng lời hứa với tiêu đề. */
+  promiseBlock?: string;
+};
+
+/** Prompt gửi AI cho lệnh lifethumbs: chương + tiêu đề video + ngoại hình nhân vật chính + lời hứa khoá; luật nhân vật/chữ ở LIFE_THUMB_CAST_RULE. */
+export function lifeThumbRequest(o: LifeThumbRequestInput) {
+  const system = "Bạn là chuyên gia thumbnail YouTube kênh truyện audio chuyện đời Việt Nam, tối ưu tỉ lệ bấm nhưng TRUNG THÀNH với truyện: không bịa nhân vật, không bịa con số.";
+  const lookLine = o.characterLook ? `Ngoại hình nhân vật chính (nếu có): ${o.characterLook}\n` : "";
+  const promiseSection = o.promiseBlock ? `${o.promiseBlock}\n\n` : "";
+  const prompt = `Kênh: ${o.channel}
 Tiêu đề video: ${o.videoTitle}
 Truyện: ${o.chapterTitle}
-${o.characterLook ? `Ngoại hình nhân vật chính (nếu có): ${o.characterLook}
-` : ""}
+${lookLine}${promiseSection}
 Dàn ý (nguồn sự thật):
 ${o.outline}
 
@@ -171,6 +193,7 @@ Luật chữ thumbnail: ${o.textRule}
 
 ${LIFE_THUMB_CAST_RULE}
 
-Viết chữ thumbnail cho 3 phương án và 3 prompt ảnh.`,
-  };
+Viết chữ thumbnail cho 3 phương án và 3 prompt ảnh.`;
+
+  return { system, prompt };
 }

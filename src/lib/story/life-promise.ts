@@ -1,5 +1,6 @@
 import type { Chapter } from "@/db/schema";
-import { lifeThumbTextProblems } from "./life-thumb";
+import { clampLifeThumbText, lifeThumbTextProblems, type LifeThumbTextMeta } from "./life-thumb";
+import { titleHook } from "./life-title";
 
 /** Dạng chuẩn hoá Unicode dùng khi so khớp chữ tiếng Việt (dấu có thể ở dạng dựng sẵn hoặc tổ hợp). */
 export const UNICODE_FORM = "NFC";
@@ -181,4 +182,55 @@ export function lockPromiseOutline(draft: Pick<Chapter, "title" | "outline">): L
   }
 
   return { outline: withoutLabelledLine(draft.outline, LIFE_THUMB_LINE_LABEL), warnings: [...warnings, ...rejections] };
+}
+
+/** Chữ thumbnail của từng phương án trong meta AI (B bắt buộc, A/C có thể thiếu ở meta cũ). */
+type PromiseThumbMeta = LifeThumbTextMeta;
+
+/** Chữ thumbnail trong meta nhắc vai vế ngoài lời hứa (vd "MẸ ÉP TÁI HỢP" cho truyện vợ–chồng); rỗng = mọi chữ đúng lời hứa. */
+export function offPromiseThumbTexts(meta: PromiseThumbMeta, promise: Pick<LifePromise, "roles">): string[] {
+  const texts = [meta.thumbnailText, meta.thumbnailTextConfront, meta.thumbnailTextReversal];
+  const present = texts.filter((text): text is string => Boolean(text));
+
+  return present.filter((text) => !thumbKeepsPromise(text, promise));
+}
+
+/** Chữ thumbnail dự phòng khi meta AI không có chữ nào đúng lời hứa: chữ đã chốt ở dàn ý, không có thì phần đầu tiêu đề (cùng cặp vai). */
+function promiseFallbackThumbText(promise: LifePromise): string {
+  const source = promise.thumbText ?? titleHook(promise.title);
+
+  return clampLifeThumbText(source);
+}
+
+/**
+ * Giữ chữ thumbnail đúng lời hứa (AC-7): phương án lệch vai vế bị thay bằng phương án đúng còn lại; không còn phương án đúng thì dùng
+ * `promise.thumbText`, không có nữa thì `clampLifeThumbText(titleHook(title))`. Phương án thiếu (meta cũ) vẫn thiếu.
+ */
+export function keepPromiseThumbTexts<T extends PromiseThumbMeta>(meta: T, promise: LifePromise): T {
+  const isOnPromise = (text: string | undefined): text is string => Boolean(text) && thumbKeepsPromise(text as string, promise);
+  const survivors = [meta.thumbnailText, meta.thumbnailTextConfront, meta.thumbnailTextReversal].filter(isOnPromise);
+  const replacement = survivors[0] ?? promiseFallbackThumbText(promise);
+  const keep = (text: string): string => (isOnPromise(text) ? text : replacement);
+  const confront = meta.thumbnailTextConfront ? { thumbnailTextConfront: keep(meta.thumbnailTextConfront) } : {};
+  const reversal = meta.thumbnailTextReversal ? { thumbnailTextReversal: keep(meta.thumbnailTextReversal) } : {};
+
+  return { ...meta, thumbnailText: keep(meta.thumbnailText), ...confront, ...reversal };
+}
+
+/** Tiêu đề khối lời hứa trong prompt (writer, meta, thumbnail). */
+export const LIFE_PROMISE_BLOCK_HEADING = "LỜI HỨA ĐÃ KHOÁ";
+
+/** Khối prompt "LỜI HỨA ĐÃ KHOÁ": tiêu đề, cảnh, vai vế và chữ thumbnail đã chốt — dùng chung để mọi nơi hiểu cùng một lời hứa. */
+export function lifePromiseBlock(promise: LifePromise): string {
+  const lines = [
+    `${LIFE_PROMISE_BLOCK_HEADING} (tiêu đề video, chữ thumbnail và cảnh mở đầu là MỘT lời hứa — không đổi, không thêm vai vế ngoài đây):`,
+    `- Tiêu đề video: ${promise.title}`,
+    `- Cảnh tiêu đề hứa: ${promise.scene}`,
+    `- Vai vế: ${promise.roles.join(", ") || "(không rõ)"}`,
+  ];
+  if (promise.thumbText) {
+    lines.push(`- ${LIFE_THUMB_LINE_LABEL} đã chốt: ${promise.thumbText}`);
+  }
+
+  return lines.join("\n");
 }
