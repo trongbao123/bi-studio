@@ -1,6 +1,7 @@
 import { companionPublishAt } from "@/lib/companion-schedule";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { companionBatchStatus, publishCompanionShort, queueCompanion } from "./companion-short";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { companionBatchStatus, publishCompanionShort, queueCompanion, resumableCompanion } from "./companion-short";
 import { ShortReviewHeld } from "./short-publication";
 
 const mock = vi.hoisted(() => ({
@@ -116,6 +117,11 @@ describe("Shorts đi cùng video dài", () => {
     expect(mock.download).not.toHaveBeenCalled();
     expect(mock.review).toHaveBeenCalledTimes(1);
     expect(mock.review.mock.calls[0][0].companion.index).toBe(2);
+  });
+
+  it("cron chỉ tự đăng tiếp Short của series còn bật tự đăng", () => {
+    const query = new PgDialect().sqlToQuery(resumableCompanion).sql;
+    expect(query).toContain('"auto_publish"');
   });
 
   it("lịch từng clip đi sau bản dài và trạng thái lô tính từ từng lượt đăng", () => {

@@ -112,6 +112,16 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "held", error: expect.stringContaining("Âm thanh chương 2 bị lặp") }));
   });
 
+  it("series tắt tự đăng thì không tự upload dù QC đạt", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    mocks.selectRows.mockResolvedValue([{
+      ytId: null, autoPublish: false, assets: { "long.mp4": 21 }, episodeChapters: 0, channel: "chuyen-doi", qc: { decision: "approval" },
+    }]);
+    const currentQc = { decision: "publish", machinePass: true, editorialFloor: 94, aiCoverage: 1, score: 94, sourceAssetId: 21, issues: [] } as unknown as VideoQc;
+
+    expect(await autoPublishEligible(1, currentQc)).toBe(false);
+  });
+
   it("đăng tự động theo QC mới thay vì kết quả của lượt dựng bị trả lại", async () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
     mocks.selectRows.mockResolvedValue([{

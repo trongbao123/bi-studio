@@ -81,8 +81,8 @@ export const series = pgTable("series", {
   /** Giọng Gemini TTS — chỉnh trên node Giọng đọc, áp dụng từ lần render sau. */
   ttsVoice: text("tts_voice").notNull().default("Algenib"),
   makeShort: boolean("make_short").notNull().default(true),
-  /** Render xong thì tự upload + lên lịch trên YouTube (cần kết nối YouTube). */
-  autoPublish: boolean("auto_publish").notNull().default(true),
+  /** Render xong thì tự upload + lên lịch trên YouTube (cần kết nối YouTube). Mặc định tắt: chủ kênh tự duyệt và tự đẩy video (14/12/2026). */
+  autoPublish: boolean("auto_publish").notNull().default(false),
   /** Kênh YouTube đăng bộ này: "main" = kênh gốc, khác = khoá kênh phụ (token ở app_settings "youtube:<khoá>"). */
   channel: text("channel").notNull().default("main"),
   voiceStyle: text("voice_style").notNull().default("giọng nam trầm, kể chuyện kiếm hiệp cổ trang, nhịp vừa, nhấn nhá ở đoạn cao trào"),

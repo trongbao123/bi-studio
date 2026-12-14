@@ -1,0 +1,1 @@
+ALTER TABLE "series" ALTER COLUMN "auto_publish" SET DEFAULT false;
