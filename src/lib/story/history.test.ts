@@ -5,7 +5,7 @@ import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import {
   HISTORY_PART_WORDS,
-  HISTORY_PILOT,
+  historyPilot,
   historyChapterPrompt,
   historyIsFinalPart,
   isSensitiveTopic,
@@ -23,10 +23,16 @@ import {
 } from "./history";
 
 /** Bộ từ khoá nhạy cảm giả của test: từ khoá có dấu và từ ASCII ranh giới từ (không phải lexicon thật). */
+const FAKE_PILOT_SIZE = 20;
+
+/** Danh sách đề tài giả của test, đúng định dạng `tiêu đề | bài wiki | gợi ý`. */
+const FAKE_PILOT_ITEMS = Array.from({ length: FAKE_PILOT_SIZE }, (_slot, index) => `Đề tài thử ${index + 1} | Wiki Test ${index + 1} | Mở thử ${index + 1}.`);
+
 const FAKE_LEXICON = {
   ...buildFixturePack(),
   [StoryPromptKey.HistorySensitiveKeywords]: { list: ["cụm thử", "đài thử"] },
   [StoryPromptKey.HistorySensitiveAscii]: { list: ["tu1", "tu2"] },
+  [StoryPromptKey.HistoryPilotTopics]: { list: FAKE_PILOT_ITEMS },
 };
 
 beforeEach(() => {
@@ -38,16 +44,16 @@ afterEach(() => {
 });
 
 const series = { id: 1, title: "Sử Ký Kể Chuyện", genre: "Lịch sử", bible: "Kênh lịch sử", style: "" } as Series;
-const chapter = { id: 1, number: 1, title: HISTORY_PILOT[0].title, outline: topicOutline(HISTORY_PILOT[0]) } as Chapter;
+const chapter = { id: 1, number: 1, title: "Đề tài thử 1", outline: topicOutline({ title: "Đề tài thử 1", wiki: "Wiki Test 1", angle: "Mở thử 1." }) } as Chapter;
 
 describe("đề tài kênh lịch sử", () => {
   it("20 đề tài khởi đầu, không đề tài nào nhạy cảm, đều có dòng Wikipedia", () => {
-    expect(HISTORY_PILOT).toHaveLength(20);
-    for (const t of HISTORY_PILOT) {
+    expect(historyPilot()).toHaveLength(FAKE_PILOT_SIZE);
+    for (const t of historyPilot()) {
       expect(isSensitiveTopic(`${t.title}\n${topicOutline(t)}`)).toBe(false);
       expect(wikiTitleOf(topicOutline(t))).toBe(t.wiki);
     }
-    expect(wikiTitleOf(topicOutline(HISTORY_PILOT[0]))).toBe("Battle of Ngọc Hồi-Đống Đa");
+    expect(wikiTitleOf(topicOutline(historyPilot()[0]))).toBe("Wiki Test 1");
     expect(wikiTitleOf("không có")).toBeNull();
   });
 
