@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { backdropView } from "./backdrop-state";
+import { backdropView, effectiveRealmChoice } from "./backdrop-state";
 import type { Tier } from "./tier";
 
-const NORMAL = { pathname: "/", reducedMotion: false, fellBack: false, tier: "cinematic" as Tier };
+const NORMAL = { pathname: "/", reducedMotion: false, fellBack: false, tier: "cinematic" as Tier, override: null };
 const TIEN_CANH_POSTER = "/realms/tien-canh.webp";
 const DAY_BIEN_POSTER = "/realms/day-bien.webp";
 const THU_CAC_POSTER = "/realms/thu-cac.webp";
 const BIEN_MAY_POSTER = "/realms/bien-may.webp";
 const TRAN_PHAP_POSTER = "/realms/tran-phap.webp";
+const DUNG_NHAM_POSTER = "/realms/dung-nham.webp";
 
 describe("backdropView", () => {
   it.each(["/", "/login"])("%s + reducedMotion: không canvas, poster tien-canh", (pathname) => {
@@ -30,6 +31,14 @@ describe("backdropView", () => {
     expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TRAN_PHAP_POSTER });
   });
 
+  it("override dung-nham + reducedMotion: không canvas, poster dung-nham dù route là /", () => {
+    expect(backdropView({ ...NORMAL, reducedMotion: true, override: "dung-nham" })).toEqual({ canvas: false, posterUrl: DUNG_NHAM_POSTER });
+  });
+
+  it("override dung-nham, chuyển động bình thường: vẫn dựng canvas, poster dung-nham nằm dưới", () => {
+    expect(backdropView({ ...NORMAL, override: "dung-nham" })).toEqual({ canvas: true, posterUrl: DUNG_NHAM_POSTER });
+  });
+
   it("fellBack: không canvas", () => {
     expect(backdropView({ ...NORMAL, fellBack: true }).canvas).toBe(false);
   });
@@ -40,5 +49,15 @@ describe("backdropView", () => {
 
   it("bình thường: có canvas", () => {
     expect(backdropView(NORMAL)).toEqual({ canvas: true, posterUrl: TIEN_CANH_POSTER });
+  });
+});
+
+describe("effectiveRealmChoice", () => {
+  it("không override thì theo route: /videos/42 là day-bien đứng yên", () => {
+    expect(effectiveRealmChoice("/videos/42", null)).toEqual({ realm: "day-bien", still: true });
+  });
+
+  it("có override thì cõi override và không đứng yên", () => {
+    expect(effectiveRealmChoice("/videos/42", "dung-nham")).toEqual({ realm: "dung-nham", still: false });
   });
 });

@@ -6,7 +6,7 @@ const WORLD_PATH = "src/lib/scene3d/xianxia/world";
 const BUNDLE_TIMEOUT_MS = 30_000;
 
 describe("đồ thị import tĩnh của module bundle đầu", () => {
-  it.each(["src/lib/scene3d/xianxia/poster.ts", "src/components/three/backdrop-state.ts", "src/components/three/debug-flags.ts"])(
+  it.each(["src/lib/scene3d/xianxia/poster.ts", "src/components/three/backdrop-state.ts", "src/components/three/debug-flags.ts", "src/components/three/realm-override.ts", "src/components/three/use-realm-override.ts", "src/app/error.tsx"])(
     "%s không kéo three hay world",
     async (entry) => {
       const inputs = await staticBundleInputs(entry);

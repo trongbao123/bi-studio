@@ -47,7 +47,7 @@ describe("realmForPath: route lạ", () => {
 
 describe("resolveImplementedRealm", () => {
   it("cõi chưa làm quay về tiên cảnh", () => {
-    expect(resolveImplementedRealm("dung-nham")).toBe("tien-canh");
+    expect(resolveImplementedRealm("la" as RealmId)).toBe("tien-canh");
   });
 
   it("cõi đã làm giữ nguyên", () => {
@@ -56,7 +56,9 @@ describe("resolveImplementedRealm", () => {
     expect(resolveImplementedRealm("thu-cac")).toBe("thu-cac");
     expect(resolveImplementedRealm("bien-may")).toBe("bien-may");
     expect(resolveImplementedRealm("tran-phap")).toBe("tran-phap");
+    expect(resolveImplementedRealm("dung-nham")).toBe("dung-nham");
     expect(IMPLEMENTED_REALMS.has("tran-phap")).toBe(true);
+    expect(IMPLEMENTED_REALMS.has("dung-nham")).toBe(true);
     expect(IMPLEMENTED_REALMS.has("bien-may")).toBe(true);
     expect(IMPLEMENTED_REALMS.has("thu-cac")).toBe(true);
     expect(IMPLEMENTED_REALMS.has("tien-canh")).toBe(true);
