@@ -47,6 +47,22 @@ class VoiceAndSubtitles(unittest.TestCase):
         self.assertEqual(result["medianOffset"], 2.0)
         self.assertEqual(len(result["badCues"]), 2)
 
+    def test_cau_lien_nhau_khong_tinh_tu_cua_cau_ben_canh(self):
+        cues = [{"start": 0.0, "end": 2.0, "text": "Con về rồi mẹ ơi"},
+                {"start": 2.0, "end": 4.0, "text": "Mẹ đang nấu cơm chiều"},
+                {"start": 4.0, "end": 6.0, "text": "Cả nhà ngồi ăn với nhau"}]
+        asr = words("con về rồi mẹ ơi", step=0.4) + words("mẹ đang nấu cơm chiều", start=2.0) + words("cả nhà ngồi ăn với nhau", start=4.0, step=0.33)
+        result = score_voice_and_subtitles(cues, asr)
+        self.assertEqual(result["voice"], 100)
+        self.assertEqual(result["badCues"], [])
+
+    def test_doc_sai_mot_cau_van_bat(self):
+        cues = [{"start": 0.0, "end": 2.0, "text": "Con về rồi mẹ ơi"},
+                {"start": 2.0, "end": 4.0, "text": "Mẹ đang nấu cơm chiều"}]
+        asr = words("con về rồi mẹ ơi") + words("trời mưa to quá đi", start=2.0)
+        bad = score_voice_and_subtitles(cues, asr)["badCues"]
+        self.assertEqual([item["cue"]["text"] for item in bad], ["Mẹ đang nấu cơm chiều"])
+
     def test_khong_co_asr_la_none(self):
         self.assertIsNone(score_voice_and_subtitles(self.cues, [])["voice"])
         self.assertIsNone(score_voice_and_subtitles([], words("a b c"))["voice"])
