@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const rawKey = "life_reference_raw_v1";
 const derivedKey = "life_reference_v1";
-const sentence = "Mẹ bước vào cửa rồi nhìn xuống chiếc đồng hồ.";
+const sentence = "Mẹ bước vào cửa rồi nhìn xuống bàn tay run run.";
 const caption = `WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n${sentence}\n\n00:00:10.000 --> 00:00:20.000\n${sentence}\nBà ngồi xuống.`;
 
 const mocks = vi.hoisted(() => ({
@@ -49,7 +49,7 @@ import { getLifeReference } from "@/lib/story/life-reference";
 import { collectLifeReferences } from "./life-reference";
 
 const candidate = { id: "abcdefghijk", title: "Chuyện gia đình", channel: "Ngoài", channel_id: "other", duration: 3600, view_count: 1000 };
-const analysis = { hookNote: "Người kể bắt gặp một cuộc cãi vã.", hookType: "Mở giữa xung đột", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "phản kháng trực diện", endingStyle: "Hoà giải", themeGroup: "Gia đình", narrativeVoice: "Ngôi thứ nhất" };
+const analysis = { hookNote: "Người kể bắt gặp một cuộc cãi vã.", hookType: "[life.reference_hook_types#1]", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "[life.climax_labels#1]", endingStyle: "[life.reference_ending_styles#1]", themeGroup: "[life.group_labels#1]", narrativeVoice: "[life.reference_voices#1]" };
 const tenSources = Array.from({ length: 10 }, (_, index) => ({
   ...candidate, id: `reference0${index}`, channel_id: `channel${index}`,
 }));
@@ -116,19 +116,19 @@ describe("lifereference", () => {
     const { hookNote, ...oldAnalysis } = analysis;
     const videos = tenSources.map(source => ({
       id: source.id, channelId: source.channel_id, channel: source.channel, title: source.title,
-      views: source.view_count, durationSeconds: source.duration, analysis: { ...oldAnalysis, hookType: "Khác" },
+      views: source.view_count, durationSeconds: source.duration, analysis: { ...oldAnalysis, hookType: "[life.reference_hook_types#1]" },
     }));
-    mocks.rows.set(derivedKey, { version: 2, scannedAt: new Date().toISOString(), lesson: "Móc 30 giây: Khác 10/10.", videos });
+    mocks.rows.set(derivedKey, { version: 2, scannedAt: new Date().toISOString(), lesson: "Bản học cũ chưa có ghi chú.", videos });
     const reference = await getLifeReference();
-    expect(reference?.lesson).toContain("Ngôi thứ nhất 10/10");
-    expect(reference?.lesson).not.toContain("Khác");
+    expect(reference?.lesson).toContain("[life.reference_voices#1] 10/10");
+    expect(reference?.lesson).not.toContain("Bản học cũ");
     expect(reference?.videos[0].analysis).not.toHaveProperty("hookNote", hookNote);
   });
   it("keeps a readable legacy lesson when one film leaves nine confirmed stories", async () => {
     const legacy = { scannedAt: new Date().toISOString(), lesson: "Bản học trước", videos: [{
       id: candidate.id, channel: candidate.channel, channelId: candidate.channel_id, title: candidate.title,
       views: 1000, durationSeconds: 3600, analysis: { hookType: "Nhãn cũ", climaxMechanism: "Lựa chọn",
-        endingStyle: "Mở", themeGroup: "Gia đình", retentionDevice: "Tò mò",
+        endingStyle: "[life.reference_ending_styles#1]", themeGroup: "[life.group_labels#1]", retentionDevice: "Tò mò",
         mainConflictMinute: null, escalationMinutes: [], dialoguePercent: 72 },
     }] };
     mocks.rows.set(derivedKey, legacy);

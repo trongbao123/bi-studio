@@ -1,8 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { LIFE_GENRE, lifeSeeds } from "@/lib/story/life";
-import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
-import { promptList } from "@/lib/prompts/store";
 
 /**
  * vidIQ qua MCP server chính chủ (https://mcp.vidiq.com/mcp), xác thực bằng API key (Account Settings → MCP).
@@ -68,10 +66,13 @@ export function parseKeywordTable(text: string): Keyword[] {
   return out;
 }
 
-/** Từ khoá nhận diện thể loại trong tên → khoá bộ từ khoá gốc (kiểm theo thứ tự). */
-const SEED_RULES: { needle: string; key: PipelinePromptKey }[] = [
-  { needle: "huyền", key: PipelinePromptKey.MetaSeedsHuyenHuyen },
-  { needle: "ma", key: PipelinePromptKey.MetaSeedsMaDao },
+/** Từ khóa gốc mặc định (tiên hiệp). */
+const DEFAULT_SEEDS = ["truyện tu tiên", "truyện tiên hiệp", "tiên hiệp audio"];
+
+/** Từ khóa nhận diện thể loại trong tên → từ khóa gốc của thể loại đó (kiểm theo thứ tự). */
+const SEED_RULES: { needle: string; seeds: string[] }[] = [
+  { needle: "huyền", seeds: ["truyện huyền huyễn", "truyện tu tiên", "truyện audio"] },
+  { needle: "ma", seeds: ["truyện ma đạo", "truyện tu tiên", "truyện tiên hiệp"] },
 ];
 
 /** Từ khóa gốc theo thể loại — người xem tìm "truyện tu tiên", không ai tìm tên truyện mình tự đặt. */
@@ -80,8 +81,7 @@ export function genreSeeds(genre: string): string[] {
 
   const lowered = genre.toLowerCase();
   const rule = SEED_RULES.find(({ needle }) => lowered.includes(needle));
-  const key = rule?.key ?? PipelinePromptKey.MetaSeedsTienHiep;
-  const seeds = promptList(key);
+  const seeds = rule?.seeds ?? DEFAULT_SEEDS;
 
   return seeds;
 }

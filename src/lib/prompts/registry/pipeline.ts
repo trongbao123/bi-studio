@@ -110,7 +110,6 @@ export const PIPELINE_PROMPT_SPECS: Record<PipelinePromptKey, PromptSpec> = {
   [PipelinePromptKey.ImageMotionUser]: text(),
   [PipelinePromptKey.ImageSweepSampleMotion]: text(),
   [PipelinePromptKey.ImageModelSampleMotionA]: text(),
-  [PipelinePromptKey.ImageModelSampleMotionB]: text(),
   [PipelinePromptKey.ImageHistoryArtScene]: text(PipelinePromptVar.Narration),
   [PipelinePromptKey.ImageHistoryArtPrompt]: text(PipelinePromptVar.Subject, PipelinePromptVar.Scene, PipelinePromptVar.Setting),
   [PipelinePromptKey.MetaVoiceCastKnown]: text(PipelinePromptVar.Characters),
@@ -133,7 +132,4 @@ export const PIPELINE_PROMPT_SPECS: Record<PipelinePromptKey, PromptSpec> = {
   [PipelinePromptKey.MetaLifeRethumbThumbTextA]: text(PipelinePromptVar.LifeThumbTextRule),
   [PipelinePromptKey.MetaLifeRethumbThumbTextC]: text(PipelinePromptVar.LifeThumbTextRule),
   [PipelinePromptKey.MetaLifeRethumbCharacterLook]: text(),
-  [PipelinePromptKey.MetaSeedsHuyenHuyen]: list(),
-  [PipelinePromptKey.MetaSeedsMaDao]: list(),
-  [PipelinePromptKey.MetaSeedsTienHiep]: list(),
 };

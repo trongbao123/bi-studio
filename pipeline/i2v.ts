@@ -327,7 +327,7 @@ export async function kaggleTest(dir = "/tmp/i2v-in", logoCrop = ""): Promise<vo
   await mkdir(work, { recursive: true });
   const motions = [
     promptText(PipelinePromptKey.ImageModelSampleMotionA),
-    promptText(PipelinePromptKey.ImageModelSampleMotionB),
+    "golden lightning crackling across the sky, storm clouds churning, robe billowing in a violent wind, glowing qi shockwave rippling outward",
   ].map(motionPrompt);
   const jobs: (ClipJob & { file: string })[] = [];
   for (const [id, name] of images.entries()) {

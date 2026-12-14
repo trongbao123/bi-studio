@@ -212,8 +212,6 @@ export enum PipelinePromptKey {
   ImageSweepSampleMotion = "image.sweep_sample_motion",
   /** Chuyển động mẫu thứ nhất cho CLI kaggle-test. */
   ImageModelSampleMotionA = "image.model_sample_motion_a",
-  /** Chuyển động mẫu thứ hai cho CLI kaggle-test. */
-  ImageModelSampleMotionB = "image.model_sample_motion_b",
   /** Câu bắt buộc ảnh thể hiện đúng chủ thể của lời đọc cảnh. */
   ImageHistoryArtScene = "image.history_art_scene",
   /** Prompt vẽ tranh minh hoạ lịch sử (bối cảnh bắt buộc, phong cách khắc gỗ). */
@@ -258,10 +256,4 @@ export enum PipelinePromptKey {
   MetaLifeRethumbThumbTextC = "meta.life_rethumb_thumb_text_c",
   /** Mô tả trường ngoại hình nhân vật khi làm lại thumbnail chuyện đời. */
   MetaLifeRethumbCharacterLook = "meta.life_rethumb_character_look",
-  /** Từ khoá gốc cho truyện huyền huyễn. */
-  MetaSeedsHuyenHuyen = "meta.seeds_huyen_huyen",
-  /** Từ khoá gốc cho truyện ma đạo. */
-  MetaSeedsMaDao = "meta.seeds_ma_dao",
-  /** Từ khoá gốc mặc định cho truyện tiên hiệp. */
-  MetaSeedsTienHiep = "meta.seeds_tien_hiep",
 }
