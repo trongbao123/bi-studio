@@ -91,7 +91,7 @@ import { loadNarrators } from "./tts-narrators";
 import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, speakVieneu, vieneuEnabled, vieneuVoiceFor } from "./tts-vieneu";
 import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
 import { exitWhenUsageSettled, recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
-import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
+import { manualRequeueValues, planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
 
 // Đường dẫn tương đối (ffmpeg chạy ở gốc repo): đường dẫn tuyệt đối trên Windows có "C:" làm vỡ cú pháp filter của drawtext.
@@ -444,7 +444,8 @@ async function rerenderNow(videoId: number) {
   if (!v) throw new Error(`Không có video #${videoId}`);
   if (v.status === "published" || v.ytId) throw new Error(`Video #${videoId} đã lên YouTube — không render lại (dùng replace:).`);
   if (v.uploadStatus === "uploading") throw new Error(`Video #${videoId} đang upload YouTube — chờ xong.`);
-  const [queued] = await db().update(videos).set({ status: "queued", error: null, updatedAt: new Date() })
+
+  const [queued] = await db().update(videos).set(manualRequeueValues())
     .where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit())).returning({ id: videos.id });
   if (!queued) throw new Error(`Video #${videoId} đang dành cho lượt dựng tay.`);
   return renderVideo(videoId, { waitIfPaused: true });
