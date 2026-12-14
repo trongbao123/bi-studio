@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos, type VideoMeta } from "@/db/schema";
+import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionPublishAt } from "@/lib/companion-schedule";
@@ -26,6 +26,12 @@ const claimable = sql`(
   (${state}->>'status' = 'queued' AND coalesce((${state}->>'retryAt')::timestamptz, now()) <= now())
   OR (${state}->>'status' = 'preparing' AND (${state}->>'startedAt')::timestamptz < now() - interval '2 hours')
 )`;
+
+/** Short đi kèm cron được tự đăng tiếp: còn nợ, khớp bản dài, và series vẫn bật tự đăng (chủ kênh tự đẩy video từ 14/12/2026). */
+export const resumableCompanion = and(claimable, sourceMatches, sql`EXISTS (
+  SELECT 1 FROM ${chapters} JOIN ${series} ON ${series.id} = ${chapters.seriesId}
+  WHERE ${chapters.id} = ${videos.chapterId} AND ${series.autoPublish}
+)`);
 
 export function queueCompanion(sourceAssetId: number, youtubeId: string, tags?: string[]): Companion {
   return { sourceAssetId, youtubeId, tags, status: "queued" };
@@ -178,7 +184,7 @@ export async function publishCompanionShort(videoId: number): Promise<{ total: n
 }
 
 export async function resumeCompanionShorts(): Promise<void> {
-  const rows = await db().select({ id: videos.id }).from(videos).where(and(claimable, sourceMatches))
+  const rows = await db().select({ id: videos.id }).from(videos).where(resumableCompanion)
     .orderBy(asc(videos.updatedAt)).limit(BACKFILL_PER_RUN);
   for (const { id } of rows) {
     await publishCompanionShort(id).catch((error: unknown) => console.warn(`Short #${id}:`, error));

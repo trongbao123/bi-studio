@@ -50,9 +50,10 @@ export function tropeOf(key: string): Trope {
   return t;
 }
 
-/** Cấu hình vận hành lấy từ bộ đang chạy (chế độ tập, giọng, tự duyệt/đăng) để bộ mới chạy y như vậy; bật autopilot. */
+/** Cấu hình vận hành lấy từ bộ đang chạy (chế độ tập, giọng, tự duyệt/đăng) để bộ mới chạy y như vậy; bật autopilot.
+ * Không có bộ mẫu thì tắt tự đăng YouTube — chủ kênh tự duyệt và tự đẩy video (chốt 14/12/2026). */
 export function seriesSettingsFrom(template: Series | undefined) {
-  if (!template) return { autopilot: true, autoApprove: true, autoPublish: true };
+  if (!template) return { autopilot: true, autoApprove: true, autoPublish: false };
   const { targetWords, autoApprove, chaptersPerDay, episodeChapters, ttsVoice, makeShort, autoPublish, voiceStyle } = template;
   return { targetWords, autoApprove, chaptersPerDay, episodeChapters, ttsVoice, makeShort, autoPublish, voiceStyle, autopilot: true };
 }
