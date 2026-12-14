@@ -50,6 +50,9 @@ afterEach(() => {
   Object.values(kaggle).forEach((m) => m.mockReset());
 });
 
+/** Chờ qua một mili giây để slug kernel (dựng từ `Date.now()`) khác lần đẩy trước. */
+const CLOCK_TICK_MS = 5;
+
 describe("TTS_HOST", () => {
   it("chỉ nhận kaggle / kaggle-cpu; còn lại là local", () => {
     expect(ttsHost({ TTS_HOST: "kaggle" })).toBe("kaggle");
@@ -144,6 +147,7 @@ describe("startKaggleTts", () => {
     const first = await startKaggleTts(request());
     await writeFile(path.join(dir, "kaggle-tts.json"), JSON.stringify({ ...first, state: "expired" }));
     kaggle.pushKernel.mockResolvedValue("https://www.kaggle.com/code/u/mts-tts-run-y");
+    await new Promise(resolve => setTimeout(resolve, CLOCK_TICK_MS));
 
     const again = await startKaggleTts(request());
 
