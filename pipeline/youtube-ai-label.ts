@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { companionUploads } from "@/lib/companion-schedule";
 import { loadSecrets } from "@/lib/secrets";
+import { loadPromptPack } from "@/lib/prompts/store";
 import { channelToken } from "@/lib/youtube";
 import { preserveStatusWithAiLabel, type YoutubeListedStatus } from "@/lib/youtube-status";
 
@@ -29,6 +30,7 @@ async function applyLabel(token: string, youtubeId: string, status: ReturnType<t
 
 export async function main(apply: boolean) {
   await loadSecrets(true);
+  await loadPromptPack();
   const rows = await db()
     .select({ long: videos.youtubeVideoId, short: videos.youtubeShortId, meta: videos.meta, channel: series.channel })
     .from(videos)

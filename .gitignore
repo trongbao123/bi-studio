@@ -53,3 +53,7 @@ AUTO_HANDOFF.md
 cookies.txt
 
 .devkit/
+
+# Kho prompt private: nội dung prompt thật chỉ nằm ngoài repo (~/.bi-studio-private) và DB
+/private-prompts/
+*.prompts.json

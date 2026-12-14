@@ -9,6 +9,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
+import { loadPromptPack } from "@/lib/prompts/store";
 import { canonicalLongAssetName, downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
 import { THUMB_IDS, thumbFile } from "./thumb-plan";
 import { publishToYoutube } from "./youtube";
@@ -58,7 +59,12 @@ export async function publishFromRelease(videoId: number): Promise<void> {
 }
 
 if (process.argv[1]?.endsWith("/publish.ts") || process.argv[1]?.endsWith("\\publish.ts")) {
-  loadSecrets(true).then(() => publishFromRelease(Number(process.argv[2]))).catch((error: unknown) => {
+  const publishCli = async (): Promise<void> => {
+    await loadSecrets(true);
+    await loadPromptPack();
+    await publishFromRelease(Number(process.argv[2]));
+  };
+  publishCli().catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;
   });

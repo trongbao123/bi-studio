@@ -62,6 +62,7 @@ import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
 import { keepOrNextSlot } from "./schedule";
 import { loadSecrets } from "@/lib/secrets";
+import { loadPromptPack } from "@/lib/prompts/store";
 import { genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
@@ -2304,7 +2305,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
-  runJob().then(
+  loadPromptPack().then(runJob).then(
     () => exitWhenUsageSettled(0),
     (e) => {
       console.error(e);

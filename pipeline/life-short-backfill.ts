@@ -15,6 +15,7 @@ import { queueCompanion } from "./companion-short";
 import { downloadReleaseAsset, signedAssetUrl } from "./release";
 import { parseSilenceMids, type Cue } from "./text";
 import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
+import { loadPromptPack } from "@/lib/prompts/store";
 
 /**
  * Danh sách mặc định, theo thứ tự lượt xem (video đang có view đi trước). Không tự quét kênh vì các hàng chương cũ (#1–#6)
@@ -96,6 +97,7 @@ async function queueLegacyCompanion(video: Row, plan: Plan): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
+  await loadPromptPack();
   const dryRun = process.argv.includes("--dry-run");
   const ids = argValue("ids")?.split(",").map(Number).filter(Number.isSafeInteger) ?? PRIORITY_IDS;
   const candidates = await eligibleVideos(ids);

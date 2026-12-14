@@ -1,9 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+/** URL thư mục `src`. */
+const SRC_URL = new URL("./src", import.meta.url);
+
+/** Đường dẫn thư mục `src` cho alias `@`. */
+const SRC_DIR = fileURLToPath(SRC_URL);
+
 export default defineConfig({
   envDir: false,
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  resolve: { alias: { "@": SRC_DIR } },
   test: {
     projects: [
       {
@@ -32,6 +38,7 @@ export default defineConfig({
         },
       },
     ],
+    setupFiles: ["./tests/setup-prompts.ts"],
     // 5 giây mặc định là quá sát: chạy cả bộ, vitest mở 94 worker song song nên test đọc file/đo giờ
     // (scene-terrain, geo-base) có lần quá hạn rồi đỏ oan dù chạy riêng chỉ hơn 1 giây.
     testTimeout: 20_000,

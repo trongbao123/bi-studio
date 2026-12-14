@@ -1,0 +1,35 @@
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { appSettings } from "@/db/schema";
+import { PROMPT_DB_KEY_PREFIX } from "@/lib/prompts/constants/prompt-pack.constant";
+import { PROMPT_KEYS } from "@/lib/prompts/registry";
+import { loadPromptPack } from "@/lib/prompts/store";
+import { runScript } from "./prompts-run";
+import { readPrivatePack } from "./prompts-private-file";
+
+/** Tham số `--only <tiền tố>` giới hạn khoá cần seed (vd `life.`); bỏ trống thì seed mọi khoá file private có. */
+function onlyPrefix(): string {
+  const index = process.argv.indexOf("--only");
+
+  return index >= 0 ? (process.argv[index + 1] ?? "") : "";
+}
+
+/** Upsert các khoá `prompt:*` từ file private vào `app_settings`; không sửa/xoá khoá khác. Không in nội dung. */
+async function seed(): Promise<void> {
+  const prefix = onlyPrefix();
+  const entries = Object.entries(readPrivatePack()).filter(([name]) => name.startsWith(prefix));
+  const unknown = entries.map(([name]) => name).filter(name => !(name in PROMPT_KEYS));
+  if (unknown.length) throw new Error(`File private có khoá không thuộc registry: ${unknown.join(", ")}`);
+
+  for (const [name, value] of entries) {
+    await db()
+      .insert(appSettings)
+      .values({ key: `${PROMPT_DB_KEY_PREFIX}${name}`, value })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: sql`now()` } });
+  }
+  const scope = prefix ? ` (tiền tố ${prefix})` : "";
+  console.log(`prompts:seed đã ghi ${entries.length} khoá${scope}`);
+  await loadPromptPack({ fresh: true });
+}
+
+runScript(seed);

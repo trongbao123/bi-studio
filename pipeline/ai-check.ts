@@ -8,9 +8,11 @@ import { callVidiq, closeVidiq, vidiqSchema } from "./vidiq";
 import { saveCliStatus, type CliStatus } from "@/lib/ai/cli-status";
 import { isCli, PROVIDERS } from "@/lib/ai/routing";
 import { loadSecrets } from "@/lib/secrets";
+import { loadPromptPack } from "@/lib/prompts/store";
 
 async function main() {
   await loadSecrets(true);
+  await loadPromptPack();
   const have = availableProviders();
   const status: CliStatus = {};
   const at = new Date().toISOString();

@@ -18,6 +18,7 @@ import { isLifeStory } from "@/lib/story/life";
 import { HISTORY_GENRE, isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
+import { loadPromptPack } from "@/lib/prompts/store";
 import { closeStaleCrewJobs } from "@/lib/crew/stale-jobs";
 import { ensureWebsub } from "@/lib/websub";
 import { regradeOpeningGateBacklog } from "./opening-gate-sweep";
@@ -438,6 +439,7 @@ async function settleWrittenChapter(s: Series, ch: WrittenChapter): Promise<void
  */
 export async function writeFreshLifeStories(count: number): Promise<void> {
   await loadSecrets(true);
+  await loadPromptPack();
   const lifeSeries = await db().select().from(series).where(and(eq(series.autopilot, true), eq(series.genre, LIFE_GENRE)));
   for (const s of lifeSeries) {
     for (let i = 0; i < count; i++) {
@@ -452,6 +454,7 @@ export async function writeFreshLifeStories(count: number): Promise<void> {
 /** Run scheduled maintenance, and production when the current pause allows new work. */
 export async function runDaily(maintenanceOnly = false) {
   await loadSecrets(true);
+  await loadPromptPack();
   // Lượt crew bị ngắt (job huỷ/hết giờ) không tự đóng → đóng ở đây, không thì sơ đồ Đoàn phim báo "đang làm" mãi.
   await closeStaleCrewJobs()
     .then((n) => n && console.log(`Đóng ${n} lượt crew bị ngắt`))
