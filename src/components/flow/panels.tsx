@@ -14,6 +14,7 @@ import { SmartLink } from "./smart-link";
 import { YtStats } from "@/components/yt-stats";
 import { FIXED_TAG_SCORES } from "@/lib/youtube-tags";
 import { DEFAULT_MODEL, PROVIDERS, type ProviderId, type Route } from "@/lib/ai/routing";
+import { pickerRoutes, valueAfterSave } from "./ai-picker-options";
 import { ActionForm } from "@/components/action-form";
 import { CopyButton } from "@/components/copy-button";
 import { formatSlot, formatTime, type CardId, type FlowData, type NodeId } from "@/lib/flow/model";
@@ -431,16 +432,18 @@ function AiPicker({ data, job, label }: { data: FlowData; job: keyof typeof PICK
   const [value, setValue] = useState(current ? routeId(current) : "");
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
   const [pending, start] = useTransition();
-  const options: Route[] = PROVIDERS.flatMap((p) => [
-    ...(DEFAULT_MODEL[p.id] ? [] : [{ provider: p.id, model: "" }]),
-    ...p.models.map((model) => ({ provider: p.id, model })),
-  ]);
+  const options = pickerRoutes(job);
   const picked = value ? (value.split("|") as [ProviderId, string]) : null;
   const save = (id: string) => {
+    const previous = value;
     setValue(id);
     const [provider, model] = id.split("|") as [ProviderId, string];
     const promoted = [{ provider, model }, ...chain.filter((r) => routeId(r) !== id)];
-    start(async () => setMsg(await saveJobRoutesAction({ job, routes: promoted })));
+    start(async () => {
+      const result = await saveJobRoutesAction({ job, routes: promoted });
+      setMsg(result);
+      setValue(valueAfterSave({ previous, requested: id, result }));
+    });
   };
   return (
     <div>
