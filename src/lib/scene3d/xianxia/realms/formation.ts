@@ -257,7 +257,7 @@ export function createFormation(opts: FormationOptions): Atmosphere {
   const update = (tSec: number): void => {
     opts.time.value = tSec;
     pillarUniforms.uTime.value = tSec;
-    for (const [index, mesh] of rings.entries()) mesh.rotation.y = formationAngle(FORMATION_RINGS[index], tSec);
+    for (let index = 0; index < rings.length; index++) rings[index].rotation.y = formationAngle(FORMATION_RINGS[index], tSec);
   };
   update(0);
   const setQuality = (quality: RenderQuality): void => {
