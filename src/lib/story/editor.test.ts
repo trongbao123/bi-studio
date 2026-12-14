@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import type { Route } from "@/lib/ai/routing";
 import {
   critiqueScript,
   editScript,
@@ -192,26 +191,39 @@ describe("combineOpeningGate (gộp cổng mở đầu + cổng Critic)", () => 
 describe("critiqueScript", () => {
   it("chấm điểm + góp ý theo đoạn, prompt đánh số đủ đoạn", async () => {
     const ai = queueAi([{ score: 70, issues: [{ para: 0, kind: "hook", note: "mở đầu yếu" }] }]);
-    const routes: Route[] = [{ provider: "codex-cli", model: "" }];
-    const r = await critiqueScript(ai, { text: script3, channel: "chuyen-doi", rules: ["luật 1"], routes });
+    const r = await critiqueScript(ai, { text: script3, channel: "chuyen-doi", rules: ["luật 1"] });
     expect(r).toEqual({ score: 70, issues: [{ para: 0, kind: "hook", note: "mở đầu yếu" }] });
-    const call = (ai.generateJson as unknown as { mock: { calls: [{ prompt: string; routes: unknown }][] } }).mock.calls[0][0];
+    const call = (ai.generateJson as unknown as { mock: { calls: [{ prompt: string; job: string }][] } }).mock.calls[0][0];
     expect(call.prompt).toContain("[0] Đoạn 0 kể chuyện.");
     expect(call.prompt).toContain("[2] Đoạn 2 kể chuyện.");
-    expect(call.routes).toBe(routes);
+    expect(call.job).toBe("script-critic");
+  });
+});
+
+describe("job của từng lượt gọi AI", () => {
+  it("Script Editor viết lại đoạn dùng job script-doctor", async () => {
+    const ai = queueAi([{ paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa." }] }]);
+    await reviseScript(ai, { text: script3, issues: [{ para: 1, kind: "pacing", note: "chậm" }], channel: "chuyen-doi" });
+    expect(ai.generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "script-doctor" }));
+  });
+  it("chấm mở đầu dùng opening-grader, viết lại mở đầu dùng hook", async () => {
+    const ai = fakeAi([{ pass: false, failed: [0] }, { pass: true, failed: [] }]);
+    await polishOpening(chapter, base, ai);
+    expect(ai.generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "opening-grader" }));
+    expect(ai.generateText).toHaveBeenCalledWith(expect.objectContaining({ job: "hook" }));
   });
 });
 
 describe("reviseScript", () => {
   it("không góp ý thì giữ nguyên, không gọi AI", async () => {
     const ai = queueAi([]);
-    expect(await reviseScript(ai, { text: script3, issues: [], channel: "chuyen-doi", routes: [] })).toBe(script3);
+    expect(await reviseScript(ai, { text: script3, issues: [], channel: "chuyen-doi" })).toBe(script3);
     expect(ai.generateJson).not.toHaveBeenCalled();
   });
   it("chỉ đoạn có issue bị thay; số đoạn giữ nguyên", async () => {
     const ai = queueAi([{ paragraphs: [{ para: 1, text: "Đoạn 1 đã sửa." }] }]);
     const issues: ScriptIssue[] = [{ para: 1, kind: "pacing", note: "nhịp chậm" }];
-    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi" });
     const paras = out.split("\n\n");
     expect(paras).toHaveLength(3);
     expect(paras[0]).toBe("Đoạn 0 kể chuyện.");
@@ -221,7 +233,7 @@ describe("reviseScript", () => {
   it("góp ý trỏ ra ngoài biên đoạn (AI bịa para) thì bỏ qua, giữ nguyên", async () => {
     const ai = queueAi([]);
     const issues: ScriptIssue[] = [{ para: 99, kind: "logic", note: "lạc đề" }];
-    expect(await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] })).toBe(script3);
+    expect(await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi" })).toBe(script3);
     expect(ai.generateJson).not.toHaveBeenCalled();
   });
   it("Script Editor trả thêm đoạn NGOÀI danh sách flagged (bịa para) → bỏ, chỉ nhận đúng đoạn đã hỏi", async () => {
@@ -234,7 +246,7 @@ describe("reviseScript", () => {
       },
     ]);
     const issues: ScriptIssue[] = [{ para: 1, kind: "pacing", note: "nhịp chậm" }];
-    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi" });
     const paras = out.split("\n\n");
     expect(paras).toHaveLength(3);
     expect(paras[1]).toBe("Đoạn 1 đã sửa.");
@@ -243,7 +255,7 @@ describe("reviseScript", () => {
   it("Script Editor trả đoạn sửa có xuống dòng kiểu đoạn văn mới → gộp về 1 đoạn, không đổi tổng số đoạn", async () => {
     const ai = queueAi([{ paragraphs: [{ para: 1, text: "Câu một.\n\nCâu hai lạc sang đoạn mới." }] }]);
     const issues: ScriptIssue[] = [{ para: 1, kind: "clarity", note: "rối" }];
-    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi" });
     const paras = out.split("\n\n");
     expect(paras).toHaveLength(3);
     expect(paras[1]).toBe("Câu một.\nCâu hai lạc sang đoạn mới.");
@@ -253,7 +265,7 @@ describe("reviseScript", () => {
     const singleNewlineScript = "Dòng 0 kể chuyện.\nDòng 1 kể chuyện.\nDòng 2 kể chuyện.";
     const ai = queueAi([{ paragraphs: [{ para: 1, text: "Câu một.\nCâu hai." }] }]); // AI lỡ trả 2 câu tách bằng \n
     const issues: ScriptIssue[] = [{ para: 1, kind: "clarity", note: "rối" }];
-    const out = await reviseScript(ai, { text: singleNewlineScript, issues, channel: "chuyen-doi", routes: [] });
+    const out = await reviseScript(ai, { text: singleNewlineScript, issues, channel: "chuyen-doi" });
     const paras = out.split("\n");
     expect(paras).toHaveLength(3); // không vỡ thành 4 dòng (lệch số đoạn)
     expect(paras[0]).toBe("Dòng 0 kể chuyện.");
@@ -263,7 +275,7 @@ describe("reviseScript", () => {
   it("[Fix round 2] Script Editor trả đoạn rỗng → giữ đoạn gốc, không để mục rỗng làm lệch số đoạn", async () => {
     const ai = queueAi([{ paragraphs: [{ para: 1, text: "   " }] }]); // rỗng (chỉ khoảng trắng)
     const issues: ScriptIssue[] = [{ para: 1, kind: "clarity", note: "rối" }];
-    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi", routes: [] });
+    const out = await reviseScript(ai, { text: script3, issues, channel: "chuyen-doi" });
     const paras = out.split("\n\n");
     expect(paras).toHaveLength(3);
     expect(paras[1]).toBe("Đoạn 1 kể chuyện."); // giữ đúng đoạn gốc, không phải chuỗi rỗng
@@ -273,16 +285,15 @@ describe("reviseScript", () => {
 describe("editScript", () => {
   it("Critic không góp ý gì thì giữ nguyên, không gọi Script Editor", async () => {
     const ai = queueAi([{ score: 95, issues: [] }]);
-    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [] });
     expect(r).toEqual({ text: script3, warning: null, critique: { score: 95, issues: [] } });
     expect(ai.generateJson).toHaveBeenCalledTimes(1);
   });
-  it("[AC-7] critique tiêm vào: dùng thay Critic mặc định (không gọi critiqueScript), tuyến critic và văn bản được truyền đúng, kết quả tiêm trả nguyên vẹn kể cả trường thêm", async () => {
+  it("[AC-7] critique tiêm vào: dùng thay Critic mặc định (không gọi critiqueScript), văn bản được truyền đúng, kết quả tiêm trả nguyên vẹn kể cả trường thêm", async () => {
     const ai = queueAi([{ paragraphs: [{ para: 2, text: "Đoạn 2 đã sửa." }] }]);
     const critique = vi.fn(async () => ({ score: 72, issues: [{ para: 2, kind: "emotion" as const, note: "nhạt" }], breakdown: { plot: 10 } }));
-    const critic: Route[] = [{ provider: "claude-cli", model: "x" }];
-    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic, scriptEditor: [], critique });
-    expect(critique).toHaveBeenCalledWith(ai, { text: script3, routes: critic });
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critique });
+    expect(critique).toHaveBeenCalledWith(ai, { text: script3 });
     expect(ai.generateJson).toHaveBeenCalledTimes(1);
     expect(r.text).toBe("Đoạn 0 kể chuyện.\n\nĐoạn 1 kể chuyện.\n\nĐoạn 2 đã sửa.");
     expect(r.critique).toMatchObject({ score: 72, breakdown: { plot: 10 } });
@@ -292,7 +303,7 @@ describe("editScript", () => {
     const critique = vi.fn(async () => {
       throw new Error("JSON hỏng");
     });
-    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [], critique });
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critique });
     expect(r.text).toBe(script3);
     expect(r.critique).toBeNull();
     expect(r.warning).toMatch(/JSON hỏng/);
@@ -302,7 +313,7 @@ describe("editScript", () => {
       { score: 60, issues: [{ para: 1, kind: "emotion", note: "nhạt" }] },
       { paragraphs: [{ para: 1, text: "Đoạn 1 mới, sâu sắc hơn." }] },
     ]);
-    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [] });
     expect(r).toEqual({
       text: "Đoạn 0 kể chuyện.\n\nĐoạn 1 mới, sâu sắc hơn.\n\nĐoạn 2 kể chuyện.",
       warning: null,
@@ -316,18 +327,18 @@ describe("editScript", () => {
       { paragraphs: [{ para: 1, text: "Đoạn 1 mới, đúng sử liệu." }] },
       { issues: [] },
     ]);
-    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], dossierText: "hồ sơ..." });
     expect(ai.generateJson).toHaveBeenCalledTimes(3);
     expect(r.text).toContain("Đoạn 1 mới, đúng sử liệu.");
     expect(r.warning).toBeNull();
   });
   it("[review round 1 #4] hết quota giữa chừng (Critic/Script Editor) → NÉM lại như polishOpening (nơi gọi coi là 'pending', không nuốt thành blocked vĩnh viễn)", async () => {
     const ai = queueAi([new QuotaExhaustedError("hết lượt")]);
-    await expect(editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." })).rejects.toBeInstanceOf(QuotaExhaustedError);
+    await expect(editScript(ai, { text: script3, channel: "lich-su", rules: [], dossierText: "hồ sơ..." })).rejects.toBeInstanceOf(QuotaExhaustedError);
   });
   it("lỗi AI khác (không phải quota) ở Critic/Script Editor cũng trả nguyên văn + CẢNH BÁO (không còn null)", async () => {
     const ai = queueAi([new Error("Codex CLI lỗi hạ tầng")]);
-    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [], critic: [], scriptEditor: [] });
+    const r = await editScript(ai, { text: script3, channel: "chuyen-doi", rules: [] });
     expect(r.text).toBe(script3);
     expect(r.warning).toMatch(/lỗi/);
     expect(r.critique).toBeNull();
@@ -338,7 +349,7 @@ describe("editScript", () => {
       { paragraphs: [{ para: 1, text: "Đoạn 1 bịa thêm chi tiết không có trong hồ sơ." }] }, // revise
       { issues: [{ quote: "câu không định vị được trong đoạn đã sửa", verdict: "khong-co", note: "hồ sơ không có", fix: "" }] }, // fact-check: quote không khớp đoạn → không tự áp được, còn lỗi mãi tới vòng cuối
     ]);
-    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], dossierText: "hồ sơ..." });
     expect(r.text).toBe(script3); // đoạn 1 phục hồi ĐÚNG bản gốc, không giữ câu Script Editor bịa
     expect(r.warning).toMatch(/lỗi sự thật/);
     expect(r.critique).not.toBeNull();
@@ -353,7 +364,7 @@ describe("editScript", () => {
       { issues: [{ quote: "có chi tiết bịa cần xoá", verdict: "khong-co", note: "hồ sơ không có", fix: "" }] }, // fact-check vòng 0: xoá câu sai
       { issues: [] }, // fact-check vòng 1: đã sạch, chốt
     ]);
-    const r = await editScript(ai, { text: scriptMultiline, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    const r = await editScript(ai, { text: scriptMultiline, channel: "lich-su", rules: [], dossierText: "hồ sơ..." });
     const paras = r.text.split("\n\n");
     expect(paras).toHaveLength(3);
     // Cả 2 dòng còn đủ (không chỉ lấy "Dòng 1 giữ nguyên." rồi bỏ mất dòng 2 do tách nhầm theo dòng đơn).
@@ -368,7 +379,7 @@ describe("editScript", () => {
       { issues: [{ quote: "Câu cần soát.", verdict: "khong-co", note: "sai dữ kiện", fix: "Câu đúng.\nCâu bổ sung." }] },
       { issues: [] },
     ]);
-    const result = await editScript(ai, { text, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ" });
+    const result = await editScript(ai, { text, channel: "lich-su", rules: [], dossierText: "hồ sơ" });
     expect(result.text).toBe("Đoạn đầu.\nCâu đúng. Câu bổ sung.\nĐoạn cuối.");
   });
   it("[Fix round 2] lịch sử: fact-check xoá SẠCH nội dung đoạn (fix rỗng xoá hết câu) → giữ đoạn gốc, không để mục rỗng", async () => {
@@ -378,7 +389,7 @@ describe("editScript", () => {
       { issues: [{ quote: "Toàn bộ đoạn này là chi tiết bịa không có căn cứ.", verdict: "khong-co", note: "hồ sơ không có", fix: "" }] }, // fact-check vòng 0: xoá cả câu
       { issues: [] }, // fact-check vòng 1: sạch, chốt — nhưng câu đã bị xoá hết, đoạn rỗng
     ]);
-    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], critic: [], scriptEditor: [], dossierText: "hồ sơ..." });
+    const r = await editScript(ai, { text: script3, channel: "lich-su", rules: [], dossierText: "hồ sơ..." });
     expect(r.text).toBe(script3); // đoạn 1 rỗng sau soát → giữ ĐÚNG đoạn gốc, không mất 1 đoạn
     expect(r.text.split("\n\n")).toHaveLength(3);
     expect(r.warning).toBeNull(); // không phải lỗi sự thật còn sót — chỉ là đoạn sửa bị xoá hết, không có gì để cảnh báo

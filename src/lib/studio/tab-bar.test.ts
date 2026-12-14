@@ -39,7 +39,7 @@ describe("tab data", () => {
 
   it("keeps every secondary page reachable from the More grid", () => {
     const hrefs = MORE_DESTINATIONS.map(item => item.href);
-    for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor"]) {
+    for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai"]) {
       expect(hrefs).toContain(href);
     }
   });

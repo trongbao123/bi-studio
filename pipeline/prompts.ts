@@ -79,7 +79,7 @@ export async function videoMeta(s: Series, c: Chapter, seo?: string | null, tren
       temperature: 0.8,
       // Tiêu đề/mô tả quyết định lượt bấm → dùng model tốt (Gemini: danh sách quality, không phải flash-lite).
       tier: "quality",
-      task: "meta",
+      job: "seo",
     });
   let m = await generate(request.prompt);
   if (!life) return m;
@@ -116,7 +116,7 @@ export async function scenePrompts(characterLook: string, scenes: string[], life
       schema: z.object({ scenes: z.array(z.object({ prompt: z.string(), action: z.boolean(), hero: z.boolean() })) }),
       temperature: 0.7,
       tier: "cheap",
-      task: "scenes",
+      job: "scene-prompts",
     });
     // Thiếu prompt cho cảnh nào thì dùng chính đoạn truyện của cảnh đó (đúng nội dung) thay vì lặp prompt cảnh khác.
     part.forEach((text, k) => out.push(got[k] ?? { prompt: `${characterLook}. Scene: ${text.slice(0, 300)}`, action: false }));
@@ -143,6 +143,6 @@ export async function characterLookFor(s: Series) {
     schema: z.object({ characterLook: z.string().describe("ENGLISH ONLY, visual details only: age, face, hair, eyes, outfit colors, accessories; 1–2 sentences") }),
     temperature: 0.2,
     tier: "cheap",
-    task: "scenes",
+    job: "scene-prompts",
   });
 }

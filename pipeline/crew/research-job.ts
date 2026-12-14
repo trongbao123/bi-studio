@@ -1,6 +1,6 @@
 // Research (spec §9, §12): theo dõi kênh đối thủ của từng kênh → video mới 7 ngày vượt trung vị kênh ≥3 lần
 // ("outlier") → Grok chat có tìm kiếm (OAuth, model `GROK_CHAT_MODEL`) tóm lý do + đề xuất 3 đề tài/tiêu đề, lùi
-// sang AI dự phòng (`crewRoutes("researcher")`) khi Grok lỗi/hết lượt/thiếu token → ghi 1 lượt `crew_jobs(researcher)`.
+// sang AI dự phòng (job `researcher`) khi Grok lỗi/hết lượt/thiếu token → ghi 1 lượt `crew_jobs(researcher)`.
 // Đọc YouTube Data API v3 bằng CHÍNH access token OAuth của kênh (`channelToken`, scope `youtube.force-ssl` đã có) —
 // đọc dữ liệu công khai của kênh đối thủ không cần token khác, không cần thêm khoá nào.
 // File gọi I/O (DB, YouTube Data API v3, AI) qua `deps` tiêm được — không phải policy/util thuần (xem `../../src/lib/crew/research.ts`).
@@ -11,9 +11,8 @@ import { appSettings } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { grokChat } from "@/lib/ai/grok";
 import { saveGrokAuthRefresh, withGrokAuth } from "@/lib/ai/grok-auth";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { ChannelId } from "@/lib/crew/channel-style";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { medianViews, outliers } from "@/lib/crew/research";
 import type { YtOp } from "@/lib/limits";
 import { channelToken } from "@/lib/youtube";
@@ -174,7 +173,7 @@ function markProcessed(processed: Record<string, string>, videoIds: string[], no
   return kept;
 }
 
-type ProposeTopicsInput = { channel: ChannelId; outliers: FlaggedOutlier[]; textProvider: TextProvider };
+type ProposeTopicsInput = { channel: ChannelId; outliers: FlaggedOutlier[]; textProvider: RoutedTextProvider };
 
 const RESEARCH_SYSTEM_PROMPT =
   'Bạn là Research của đoàn phim AI — đọc video đối thủ đang vượt trội (outlier), tóm lý do ngắn (đề tài, tiêu đề, thumbnail, thời lượng) và đề xuất ĐÚNG 3 đề tài/tiêu đề mới cho kênh. Trả JSON đúng khuôn {"insight":"...","proposals":[{"title":"...","topic":"..."}]} (đúng 3 phần tử proposals).';
@@ -205,7 +204,7 @@ const GROK_CHAT_MODEL = "grok-4.7";
 /**
  * Tóm lý do outlier + đề xuất 3 đề tài/tiêu đề: thử Grok chat có tìm kiếm trước (qua cổng `withGrokAuth` dùng
  * CHUNG với `pipeline/images.ts`, tránh 2 lượt cùng làm mới token) — thiếu `GROK_AUTH_JSON` hoặc lỗi/hết lượt/
- * JSON sai khuôn → lùi sang AI dự phòng của vai `researcher` (chuỗi `crewRoutes`, không tìm kiếm trực tiếp —
+ * JSON sai khuôn → lùi sang AI dự phòng của vai `researcher` (chuỗi của job `researcher`, không tìm kiếm trực tiếp —
  * xem ruling task-18).
  */
 export async function proposeTopics(o: ProposeTopicsInput): Promise<ResearchProposal> {
@@ -221,8 +220,7 @@ export async function proposeTopics(o: ProposeTopicsInput): Promise<ResearchProp
       console.warn(`⚠ Research: Grok chat lỗi (${e instanceof QuotaExhaustedError ? "hết lượt" : "lỗi khác"}) — lùi AI dự phòng:`, e instanceof Error ? e.message : e);
     }
   }
-  const routes = crewRoutes("researcher", await loadCrewOverrides().catch(() => ({})));
-  return o.textProvider.generateJson({ system: RESEARCH_SYSTEM_PROMPT, prompt, schema: proposalSchema, routes, role: "researcher", tier: "cheap" });
+  return o.textProvider.generateJson({ system: RESEARCH_SYSTEM_PROMPT, prompt, schema: proposalSchema, job: "researcher", tier: "cheap" });
 }
 
 async function readAppSetting<T>(key: string): Promise<T | undefined> {
@@ -333,7 +331,7 @@ function defaultResearchDeps(recorder: CrewRecorder): ResearchDeps {
   };
 }
 
-export type RunResearchInput = { channel: ChannelId; textProvider: TextProvider; recorder?: CrewRecorder; deps?: Partial<Omit<ResearchDeps, "recorder">> };
+export type RunResearchInput = { channel: ChannelId; textProvider: RoutedTextProvider; recorder?: CrewRecorder; deps?: Partial<Omit<ResearchDeps, "recorder">> };
 
 /** Lời mở đầu `summary` khi còn hạt giống đối thủ chờ chủ kênh xác nhận — gắn vào cả nhánh skip/done để Studio (Phòng Nghiên cứu) thấy ngay. */
 function withPendingNotesPrefix(summary: string, pendingNotes: string[]): string {

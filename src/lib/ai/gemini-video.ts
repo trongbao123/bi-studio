@@ -99,7 +99,10 @@ function toVerdict(raw: unknown, window: QcWindow): QcWindowVerdict {
   return { scores, issues: raw.issues.map(issue => issueOf(issue, window)) };
 }
 
-/** Gemini CLI (gói Google AI Pro): đọc file video qua tham chiếu `@<path>` (xem `attachFileReference` ở `cli.ts`). */
+/**
+ * Gemini CLI (gói Google AI Pro): đọc file video qua tham chiếu `@<path>` (xem `attachFileReference` ở `cli.ts`).
+ * @deprecated Video QC chỉ chạy local (Qwen3-VL-2B + Whisper CPU/Kaggle) — không nối vào production; `qc-local-only.test.ts` khoá.
+ */
 export async function defaultGeminiCli(route: Route, review: VideoReviewInput): Promise<unknown> {
   await loadSecrets();
   if (!geminiCliConfigured()) throw new RouteUnavailableError("Cần Antigravity đã đăng nhập hoặc Gemini CLI với OAuth hợp lệ trên runner.");
@@ -109,7 +112,10 @@ export async function defaultGeminiCli(route: Route, review: VideoReviewInput): 
   return extractJson(text);
 }
 
-/** Chấm bằng các route Gemini CLI theo thứ tự cấu hình; cấu hình API cũ không được gọi. */
+/**
+ * Chấm bằng các route Gemini CLI theo thứ tự cấu hình; cấu hình API cũ không được gọi.
+ * @deprecated Video QC chỉ chạy local — không nối vào production; `qc-local-only.test.ts` khoá.
+ */
 export async function reviewVideoWindow(params: ReviewVideoWindowParams, reviewWithCli: GeminiCliReview = defaultGeminiCli): Promise<QcWindowVerdict> {
   const review: VideoReviewInput = { proxy: params.proxy, window: params.window, context: params.context };
   const routes = params.routes.filter((route) => route.provider === "gemini-cli");

@@ -4,8 +4,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
-import type { TextProvider } from "@/lib/ai/types";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { draftLifeStoryBible } from "@/lib/story/life-architect";
 import { lifeArchitectJobOutput, lifeBibleSourceKey, lifeBibleText } from "@/lib/story/life-bible";
@@ -42,7 +41,7 @@ async function latestVideoId(chapterId: number): Promise<number | undefined> {
 const seconds = (since: number) => `${((Date.now() - since) / MS_PER_SECOND).toFixed(0)}s`;
 
 /** Đầu vào một lượt chạy thử: chương, AI, nơi ghi job và ngữ cảnh job. */
-type DryRunStep = { chapter: DryRunChapter; ai: TextProvider; recorder: CrewRecorder; ctx: CrewJobCtx };
+type DryRunStep = { chapter: DryRunChapter; ai: RoutedTextProvider; recorder: CrewRecorder; ctx: CrewJobCtx };
 
 /** Architect 2 lượt thật + vòng chấm/sửa dàn ý (in điểm từng lượt, ghi job outline-doctor) → ghi job story-architect (5 hướng + hồ sơ tốt nhất). Lỗi Architect thì ghi job thất bại và ném lại. */
 async function runArchitect({ chapter, ai, recorder, ctx }: DryRunStep): Promise<void> {
@@ -73,7 +72,7 @@ async function runDoctor({ chapter, ai, recorder, ctx }: DryRunStep): Promise<vo
   const job = await recorder.start("critic", ctx);
   try {
     const startedAt = Date.now();
-    const doctor = await critiqueLifeScript(ai, { text: chapter.content, routes: crewRoutes("critic", await loadCrewOverrides()) });
+    const doctor = await critiqueLifeScript(ai, { text: chapter.content });
     console.log(`[Script Doctor] ${seconds(startedAt)} model=${ai.lastModel} — ${doctor.score}/100 ${JSON.stringify(doctor.breakdown)}`);
     await job.done({ summary: `${DRY_RUN_TAG} Script Doctor chấm kịch bản hiện có: ${doctor.score}/100, ${doctor.issues.length} góp ý`, score: doctor.score, model: ai.lastModel, output: doctor });
   } catch (e) {

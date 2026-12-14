@@ -44,7 +44,7 @@ export async function lifeRethumb(videoId: number) {
   const request = lifeThumbRequest({ channel: s.title, videoTitle: v.meta.title, chapterTitle: c.title, outline: c.outline, summary: c.summary, content: c.content, characterLook: v.meta.characterLook, textRule: LIFE_THUMB_TEXT_RULE });
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   const generate = (prompt: string) =>
-    textProvider().generateJson({ system: withCrewLessons({ text: request.system, lessons }), prompt, schema: lifeRethumbSchema, temperature: 0.8, tier: "quality", task: "meta" });
+    textProvider().generateJson({ system: withCrewLessons({ text: request.system, lessons }), prompt, schema: lifeRethumbSchema, temperature: 0.8, tier: "quality", job: "seo" });
   const facts: LifeThumbFacts = { title: v.meta.title, chapterTitle: c.title, outline: c.outline };
   let m = await generate(request.prompt);
   if (!thumbNumbersOk(m, facts)) m = await generate(`${request.prompt}\n\nLƯU Ý: lần trước chữ thumbnail có con số không khớp tiêu đề/dàn ý. Chỉ dùng con số CÓ trong tiêu đề hoặc dàn ý, hoặc không dùng số.`);

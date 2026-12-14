@@ -1,9 +1,9 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AiRoutingEditor } from "@/components/ai-routing-editor";
-import { availableProviders, loadImageRouting, loadRouting } from "@/lib/ai";
+import { loadImageRouting } from "@/lib/ai";
 import { secretStatus } from "@/lib/secrets";
-import { loadCliStatus, withCliStatus } from "@/lib/ai/cli-status";
+import { loadCliStatus } from "@/lib/ai/cli-status";
 import { FacebookConnect } from "@/components/facebook-connect";
 import { listFacebookPages } from "@/lib/facebook";
 import { PushSettings } from "@/components/push-settings";
@@ -25,15 +25,12 @@ export default function AiSettingsPage() {
 
 async function Editor() {
   await connection();
-  // Bốn truy vấn độc lập → một vòng song song (trước: secretStatus rồi mới tới ba cái còn lại).
-  const [secrets, routing, images, cli] = await Promise.all([secretStatus(), loadRouting(true), loadImageRouting(), loadCliStatus()]);
+  const [secrets, images, cli] = await Promise.all([secretStatus(), loadImageRouting(), loadCliStatus()]);
   const pages = await listFacebookPages().catch(() => []);
   const pushCount = await countPushSubscriptions().catch(() => 0);
   return (
     <AiRoutingEditor
-      initial={routing}
       initialImages={images}
-      available={withCliStatus(availableProviders(), cli)}
       secrets={secrets}
       cli={cli}
       push={<PushSettings publicKey={process.env.VAPID_PUBLIC_KEY ?? null} subscribedCount={pushCount} />}

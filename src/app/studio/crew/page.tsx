@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
-import { crewRoutes, readWorkforceOverrides, primaryRouteLabel } from "@/lib/crew/overrides";
+import { describeJobChain, loadJobOverrides } from "@/lib/ai/job-routing";
 import { workforceExecutionOverview } from "@/lib/crew/workforce-query";
 import { recentCrewActivity } from "@/lib/crew/queries";
 import { isCrewRoleId, ROSTER } from "@/lib/crew/roster";
@@ -39,12 +39,12 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
 /** Sơ đồ tổ chức: trạng thái từng vai lấy từ cùng truy vấn với bảng nhân sự. */
 async function OrgView() {
   await connection();
-  const [{ runningByRole, outcomeByRole, queuedByRole, longestRole }, overrides, activity] = await Promise.all([workforceExecutionOverview(), readWorkforceOverrides(), recentCrewActivity()]);
-  const states: Record<string, OrgRoleState> = Object.fromEntries(ROSTER.map(({ id }) => {
+  const [{ runningByRole, outcomeByRole, queuedByRole, longestRole }, jobOverrides, activity] = await Promise.all([workforceExecutionOverview(), loadJobOverrides(true), recentCrewActivity()]);
+  const states: Record<string, OrgRoleState> = Object.fromEntries(ROSTER.map(({ id, jobs }) => {
     const running = runningByRole.get(id);
     const outcome = outcomeByRole.get(id);
     return [id, {
-      ai: crewRoutes(id, overrides).length ? primaryRouteLabel(id, overrides) : "Công cụ chuyên dụng",
+      ai: jobs[0] ? describeJobChain(jobs[0], jobOverrides) : "Công cụ chuyên dụng",
       running: running ? { videoId: running.videoId ?? null, title: running.title ?? null } : null,
       queued: queuedByRole.get(id) ?? 0,
       failed7d: outcome?.failed7d ?? 0,

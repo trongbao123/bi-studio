@@ -56,7 +56,7 @@ import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunk
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
-import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_NARRATOR_STYLE, LIFE_TEMPO, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
+import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
 import { keepOrNextSlot } from "./schedule";
@@ -84,12 +84,15 @@ import type { Grade } from "@/lib/crew/channel-style";
 import { gradeFilter } from "./scene-grade";
 import { clampEdl, edlSchema, shotIdOf, type DirectorShot, type Edl } from "@/lib/crew/edl";
 import { cuesForChunk, cuesForSegment, parseSilenceMids, sentences, snapToSentences, titleCardFilter, titleCardFontSize, toAss, type Cue } from "./text";
-import { speak, speakTurns, SpeechFormatError, type SpeechTurn } from "./tts";
-import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, IvoiUnavailableError, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
+import type { SpeechTurn } from "./tts";
+import { IVOI_MAX_CHARS, IVOI_PREFIX, IVOI_VOICE_FEMALE, IVOI_VOICE_MALE, IVOI_VOICES, ivoiReady, ivoiReusedCount, speakIvoi } from "./tts-ivoi";
 import { narratorFor, type NarratorChoice } from "@/lib/tts/vieneu-voices";
 import { loadNarrators } from "./tts-narrators";
-import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, VieneuUnavailableError, speakVieneu, vieneuEnabled } from "./tts-vieneu";
-import { cachedVoiceScript, castVoices, directScript, groupTurns, ivoiSegments, NARRATOR, stripTags, type Script, type VoiceTable } from "./voice-cast";
+import { VIENEU_PREFIX, VIENEU_VOICE_FEMALE, VIENEU_VOICE_HISTORY, VIENEU_VOICE_MALE, VIENEU_VOICES, speakVieneu, vieneuEnabled, vieneuVoiceFor } from "./tts-vieneu";
+import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-policy";
+import { exitWhenUsageSettled, recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
+import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
+import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
 
 // Đường dẫn tương đối (ffmpeg chạy ở gốc repo): đường dẫn tuyệt đối trên Windows có "C:" làm vỡ cú pháp filter của drawtext.
 const FONT_DIR = "pipeline/fonts";
@@ -150,13 +153,14 @@ export const NARRATION_TEMPO = Number(process.env.NARRATION_TEMPO ?? 1.2);
 /** `tempo`: hệ số tốc độ (chuyện đời đọc tốc độ gốc = 1 — tăng tốc nghe vội, mất cảm xúc). */
 export async function narrate(text: string, dir: string, voice: string, onChunk?: (i: number, total: number) => void, cueChars = 70, tempo = NARRATION_TEMPO): Promise<Narration> {
   const chunks = ttsChunks(text);
+  const spokenVoice = vieneuVoiceFor(voice);
   const files = await pool(chunks, 3, async (chunk, i) => {
-    const f = ttsChunkFile(dir, voice, i);
+    const f = ttsChunkFile(dir, spokenVoice, i);
     const fast = f.replace(/\.wav$/, `-x${tempo}.wav`);
     const said = chunk.join(" ");
     // Văn bản đoạn đổi so với lần đọc trước (cache) thì đọc lại — tránh audio cũ + phụ đề chữ mới (tts-cache.ts).
     await dropStaleTts(f, [fast], said);
-    if (!(await speakPrefixed(said, f, voice))) await speak(said, f, voice);
+    await speakPrefixed(said, f, spokenVoice);
     await markTts(f, said);
     console.log(`  TTS ${i + 1}/${chunks.length}`);
     onChunk?.(i, chunks.length);
@@ -189,37 +193,20 @@ export const turnPauseFilter = (pauseSeconds: number) => `apad=pad_dur=${pauseSe
 
 /**
  * Đọc kịch bản đã phân vai (voice-cast.ts): mỗi nhóm ≤ 2 giọng là một lượt gọi TTS, tốc độ gốc. File cache đặt tên theo
- * nội dung nhóm nên sửa truyện không dùng nhầm audio cũ. Kiểu gọi nhiều giọng bị từ chối → nhóm đó đọc một giọng người kể.
+ * nội dung nhóm nên sửa truyện không dùng nhầm audio cũ. Giọng không thuộc bộ máy local → `VoiceUnavailableError`.
  */
 export async function narrateScript(groups: SpeechTurn[][], dir: string, narratorVoice: string, onChunk?: (i: number, total: number) => void, cueChars = 70, tempo = 1): Promise<Narration> {
   const files = await pool(groups, 3, async (g, i) => {
     const f = castChunkFile(dir, g, i);
-    try {
-      if (isPrefixedVoice(g[0].voice)) {
-        await speakPrefixed(g.map((t) => t.text).join(" "), f, g[0].voice);
-        // Khoảng lặng sau đoạn CHỈ khi đổi người nói (pauseAfter = TURN_GAP). File gốc giữ nguyên (ivoi đã trả tiền).
-        const pause = g.at(-1)!.pauseAfter ?? 0;
-        if (pause > 0) {
-          const paused = f.replace(/\.wav$/, `-pause${pause}.wav`);
-          await once(paused, (tmp) => ffmpeg(["-i", f, "-af", turnPauseFilter(pause), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", tmp]));
-          console.log(`  TTS ${i + 1}/${groups.length} (${g[0].voice}, lặng ${pause}s)`);
-          onChunk?.(i, groups.length);
-          return paused;
-        }
-      } else await speakTurns(g, f);
-    } catch (e) {
-      if (!(e instanceof SpeechFormatError)) throw e;
-      // Đọc tách từng lượt (mỗi lượt 1 giọng, giữ cảm xúc) rồi nối — KHÔNG đọc gộp một giọng trơn (nghe "giọng máy").
-      console.warn(`  ⚠ TTS nhiều giọng bị từ chối (${e.message.slice(0, 120)}) — đọc tách từng lượt`);
-      const parts: string[] = [];
-      for (const [j, t] of g.entries()) {
-        const pf = f.replace(/\.wav$/, `-t${j}.wav`);
-        await speakTurns([t], pf);
-        parts.push(pf);
-      }
-      const plist = f.replace(/\.wav$/, "-parts.txt");
-      await writeFile(plist, parts.map((x) => `file '${path.resolve(x)}'`).join("\n"));
-      await ffmpeg(["-y", "-f", "concat", "-safe", "0", "-i", plist, "-c", "copy", f]);
+    await speakPrefixed(g.map((t) => t.text).join(" "), f, g[0].voice);
+    // Khoảng lặng sau đoạn CHỈ khi đổi người nói (pauseAfter = TURN_GAP). File gốc giữ nguyên (ivoi đã trả tiền).
+    const pause = g.at(-1)!.pauseAfter ?? 0;
+    if (pause > 0) {
+      const paused = f.replace(/\.wav$/, `-pause${pause}.wav`);
+      await once(paused, (tmp) => ffmpeg(["-i", f, "-af", turnPauseFilter(pause), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", tmp]));
+      console.log(`  TTS ${i + 1}/${groups.length} (${g[0].voice}, lặng ${pause}s)`);
+      onChunk?.(i, groups.length);
+      return paused;
     }
     console.log(`  TTS ${i + 1}/${groups.length} (${[...new Set(g.map((t) => t.voice))].join(" + ")})`);
     onChunk?.(i, groups.length);
@@ -281,11 +268,10 @@ const pickNarrator = (history: boolean, female: boolean, v: NarratorVoices) => {
 };
 
 /**
- * Bộ máy đọc theo thứ tự ưu tiên cho chuyện đời / lịch sử: VieNeu (miễn phí, chủ kênh chọn 28/11/2026) → ivoi (trả tiền,
- * dự phòng) → rỗng = Gemini. `TTS_ENGINE=ivoi` bỏ VieNeu, `TTS_ENGINE=gemini` bỏ cả hai.
+ * Bộ máy đọc cho MỌI kênh (chuyện đời, lịch sử, main): chỉ VieNeu local (miễn phí, chủ kênh chọn 28/11/2026). ivoi (trả tiền)
+ * chỉ khi `TTS_ENGINE=ivoi` tường minh; `TTS_ENGINE=gemini` không còn bộ máy nào — KHÔNG có đường rơi sang giọng cloud.
  */
-export function narratorEngines({ life, history, voice, narrators }: NarratorPick): TtsEngine[] {
-  if (!life && !history) return [];
+export function narratorEngines({ history, voice, narrators }: NarratorPick): TtsEngine[] {
   const female = voice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
   if (vieneuEnabled()) {
@@ -296,7 +282,8 @@ export function narratorEngines({ life, history, voice, narrators }: NarratorPic
     });
     engines.push({ name: "VieNeu", prefix: VIENEU_PREFIX, narrator, voices: VIENEU_VOICES, maxChars: MAX_TTS_CHARS, natural: true });
   }
-  if (ivoiReady() && process.env.TTS_ENGINE !== "gemini") {
+  if (ivoiReady() && process.env.TTS_ENGINE === "ivoi") {
+    console.warn("⚠ TTS_ENGINE=ivoi: giọng ivoi trả tiền theo ký tự, chỉ dùng khi chủ kênh chọn tường minh.");
     const narrator = pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
@@ -342,23 +329,17 @@ export function prefetchNarration(o: NarrationPrefetch) {
   return prefetchKaggleTts({ text: o.text, dir: o.dir, voice: `${engine.prefix}${engine.narrator}`, narrator: engine.narrator, groups: o.groups, align: !o.groups && whisperAlignEnabled() }, host);
 }
 
-/** Mã bộ máy ghi vào VideoMeta.ttsEngine; không có bộ máy ngoài (null) = Gemini. */
+/** Mã bộ máy ghi vào VideoMeta.ttsEngine; null (dữ liệu cũ, trước khi bỏ giọng cloud) = gemini. */
 export function ttsEngineId(engine: Pick<TtsEngine, "name"> | null): NonNullable<VideoMeta["ttsEngine"]> {
   if (!engine) return "gemini";
   return engine.name === "VieNeu" ? "vieneu" : "ivoi";
 }
 
-/** Bộ máy đọc hết lượt / không chạy được → thử bộ kế tiếp thay vì hỏng video. */
-export const isEngineUnavailable = (e: unknown) => e instanceof IvoiUnavailableError || e instanceof VieneuUnavailableError;
-
-const isPrefixedVoice = (voice: string) => voice.startsWith(VIENEU_PREFIX) || voice.startsWith(IVOI_PREFIX);
-
-/** Giọng có tiền tố bộ máy (vieneu-/ivoi-) → đọc bằng bộ máy đó, trả true; giọng Gemini → false để người gọi tự đọc. */
-async function speakPrefixed(text: string, file: string, voice: string): Promise<boolean> {
-  if (voice.startsWith(VIENEU_PREFIX)) await speakVieneu(text, file, voice.slice(VIENEU_PREFIX.length));
-  else if (voice.startsWith(IVOI_PREFIX)) await speakIvoi(text, file, voice.slice(IVOI_PREFIX.length));
-  else return false;
-  return true;
+/** Đọc bằng bộ máy ứng với tiền tố giọng (vieneu-/ivoi-); giọng không có tiền tố thì không có bộ máy nào đọc được. */
+async function speakPrefixed(text: string, file: string, voice: string): Promise<void> {
+  if (voice.startsWith(VIENEU_PREFIX)) return speakVieneu(text, file, voice.slice(VIENEU_PREFIX.length));
+  if (voice.startsWith(IVOI_PREFIX)) return speakIvoi(text, file, voice.slice(IVOI_PREFIX.length));
+  throw new VoiceUnavailableError(`Giọng "${voice}" không thuộc bộ máy đọc local nào`);
 }
 /**
  * Kịch bản cảnh của Đạo diễn (Opus ~30–45k ký tự) KHÔNG phụ thuộc câu mở: lưu theo nội dung truyện kèm chuỗi truyện đã đọc
@@ -1718,6 +1699,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   if (v.meta?.compilation) return (await import("./compile")).holdCompilationForRework(videoId);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  const renderStartedAt = Date.now();
   // Video lịch sử có đường dựng riêng (bản đồ, địa hình 3D three.js, tranh tư liệu, giọng VieNeu Thanh Bình). Nút "Render lại"
   // và daily gọi renderVideo chung → trước đây #10000 bị dựng như truyện (ảnh AI tĩnh). Chuyển hẳn sang đường lịch sử.
   if (isHistoryStory(s)) {
@@ -1817,7 +1799,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       await writeFile(markFile, tag);
     }
 
-    // Chuyện đời đọc bằng VieNeu (miễn phí) → ivoi (dự phòng) → Gemini: người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
+    // Mọi kênh đọc bằng VieNeu local (không rơi giọng cloud): người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
     const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     const longText = chapterNarration(c.content);
     // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
@@ -1826,7 +1808,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
       return cached(path.join(dir, `hook-line-${selectionKey}.json`), async () => {
         const result = await textProvider().generateJson({
-          task: "meta", tier: "cheap",
+          job: "hook-line-picker", tier: "cheap",
           system: "Chọn đúng một câu thoại nguyên văn đủ sức mở phim ở giây đầu: có xung đột cụ thể, đúng lời hứa của tiêu đề, tự hiểu khi đứng riêng và giữ kín lời giải. Trả chỉ số trong danh sách.",
           prompt: JSON.stringify({ title: c.title, quotes }), schema: z.object({ index: z.number().int().min(0).max(quotes.length - 1) }),
         });
@@ -1909,66 +1891,34 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     track.log("tts", `Giọng ${voice}`);
     console.log("● Video dài: đọc giọng");
     const onLong = (i: number, total: number) => track.tick("tts", "long", `Đoạn ${i + 1}/${total}`);
-    let long: Narration | undefined;
-    // Chuyện đời: người kể giọng già đúng giới tính, mỗi nhân vật có thoại một giọng đúng giới tính; cảm xúc theo TỪNG LƯỢT
-    // do AI đạo diễn gắn (nghẹn, uất, run…). KHÔNG thẻ <sigh>… trong chữ (bản #66 đọc lẫn thẻ hơi thở). Tăng nhẹ tốc độ.
-    const lifeGroups = (text: string) =>
-      ttsChunks(stripTags(text)).map((ch) => [{ speaker: NARRATOR, voice, style: LIFE_NARRATOR_STYLE, text: ch.join(" ") }]);
-    let engine: TtsEngine | null = null;
-    for (const candidate of life ? engines : []) {
-      const narratorVoice = `${candidate.prefix}${candidate.narrator}`;
-      // Phân vai (kịch bản AI chia lời — Gemini free, cache theo nội dung). Không có kịch bản → một giọng người kể.
-      const groups = candidate === engines[0] ? primaryGroups : directedVoiceGroups(directed, candidate, narratorGender);
-      try {
+    // Phân vai theo kịch bản AI đạo diễn (chuyện đời); không có kịch bản → một giọng người kể. Hết bộ máy → VoiceUnavailableError.
+    const picked = await narrateUsingEngines({
+      engines,
+      onSkipped: (skipped, error) => track.warn("tts", `${skipped.name} không dùng được (${error.message}) — thử bộ máy kế tiếp`),
+      attempt: (candidate) => recordLocalJob({ job: "voice", model: candidate.name }, async () => {
+        const narratorVoice = `${candidate.prefix}${candidate.narrator}`;
+        const groups = candidate === engines[0] ? primaryGroups : directedVoiceGroups(directed, candidate, narratorGender);
+        let narration: Narration;
         if (groups?.length) {
           track.log("tts", `${candidate.name}: ${groups.length} lượt lời có phân vai, ngừng khi đổi giọng`);
           track.total("tts", "long", groups.length);
-          long = await narrateScript(groups, dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
+          narration = await narrateScript(groups, dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
         } else {
           track.log("tts", `Giọng ${candidate.name} ${candidate.narrator} (một giọng — không có kịch bản phân vai)`);
-          long = await narrate(stripTags(longText), dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
+          narration = await narrate(life ? stripTags(longText) : longText, dir, narratorVoice, onLong, LONG_CUE_CHARS, life ? 1 : NARRATION_TEMPO);
         }
-        engine = candidate;
-        // Màn Studio hiện đúng bộ máy + giọng đã đọc (trước đây luôn ghi "Gemini TTS · <giọng của bộ>").
+        // Màn Studio hiện đúng bộ máy + giọng đã đọc.
         track.model("tts", `${candidate.name} · ${candidate.narrator}`);
-        break;
-      } catch (e) {
-        if (!isEngineUnavailable(e)) throw e;
-        // Hết credit / thiếu Python / model lỗi → bộ máy kế tiếp (cuối cùng là Gemini), không treo video.
-        track.warn("tts", `${candidate.name} không dùng được (${e instanceof Error ? e.message : e}) — thử bộ máy kế tiếp`);
-      }
-    }
-    if (long) {
-      if (!primaryGroups && ttsOutcome?.alignmentDownloaded && engine?.name === "VieNeu") {
-        long = await withAlignedCues({
-          narration: long, dir, voice: `${engine.prefix}${engine.narrator}`, text: stripTags(longText), tempo: 1,
-        });
-      }
-    } else if (life) {
-      // Người kể: giới tính theo tiêu đề (lifeVoice — AI từng đoán nhầm bà mẹ thành nam), luôn nhóm tuổi già (Gacrux/Algenib).
-      // Nhân vật có thoại: giọng theo giới tính/tuổi AI đọc ra, không trùng giọng người kể.
-      const cast = directed
-        ? castVoices({ ...directed, narrator: { gender: voice === LIFE_TTS_VOICE_FEMALE ? "female" : "male", age: Math.max(60, directed.narrator.age) } })
-        : null;
-      if (cast) cast[NARRATOR] = voice;
-      const groups = directed && cast
-        ? [[directed.turns[0]], ...groupTurns(directed.turns.slice(1), cast)].map((g) =>
-            g.map((t) => {
-              const narrator = t.speaker === NARRATOR || !cast[t.speaker];
-              return {
-                speaker: narrator ? NARRATOR : t.speaker,
-                voice: narrator ? voice : cast[t.speaker],
-                style: narrator ? `${LIFE_NARRATOR_STYLE}. This passage: ${t.style}` : `natural Vietnamese speech, ${t.style}`,
-                text: stripTags(t.text),
-              };
-            }),
-          )
-        : lifeGroups(longText);
-      track.log("tts", cast ? `Phân vai: ${Object.entries(cast).map(([k, v]) => `${k === NARRATOR ? "người kể" : k}=${v}`).join(", ")}` : `Một giọng người kể ${voice}`);
-      track.total("tts", "long", groups.length);
-      long = await narrateScript(groups, dir, voice, onLong, 70, LIFE_TEMPO);
-    } else {
-      long = await narrate(longText, dir, voice, onLong);
+        return narration;
+      }),
+    });
+    const { engine } = picked;
+    let long = picked.result;
+    await resetVoiceFailStreak(videoId);
+    if (!primaryGroups && ttsOutcome?.alignmentDownloaded && engine.name === "VieNeu") {
+      long = await withAlignedCues({
+        narration: long, dir, voice: `${engine.prefix}${engine.narrator}`, text: stripTags(longText), tempo: 1,
+      });
     }
     if (ivoiReusedCount()) console.log(`  ivoi: ${ivoiReusedCount()} đoạn lấy lại từ job đã trả tiền — không đọc lại`);
     const lifeHookSeconds = opening ? measuredHookSeconds(opening.quote, long.cues) : 0;
@@ -2225,6 +2175,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     } else if (publish && upload) await upload();
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
+    recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
     // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
     // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.
@@ -2240,18 +2191,26 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Lỗi giữa chừng (hết credit/lượt, mạng…) → giữ phần giọng đã trả tiền trên release.
     await saveTts(videoId, ttsRelease, dir).catch(() => {});
     const lifePass = e instanceof LifeScenesPendingError ? lifePassVerdict({ done: e.done, before: lifeRenderStateOf(v.meta) }) : null;
-    const retryable = (e instanceof QuotaExhaustedError || lifePass) && !lifePass?.giveUp;
+    const voiceFail = e instanceof VoiceUnavailableError ? planVoiceFailure(v.meta?.voiceFailStreak) : null;
+    const retryable = (e instanceof QuotaExhaustedError || lifePass || voiceFail?.status === "queued") && !lifePass?.giveUp;
     const status = retryable ? "queued" : "failed";
+    const metaPatch = lifePass?.metaPatch ?? voiceFail?.metaPatch;
     await (status === "queued" ? track.pause(msg) : track.fail(msg));
-    await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(lifePass ? { meta: metaPatchSql(lifePass.metaPatch) } : {}) }).where(eq(videos.id, videoId));
+    await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(metaPatch ? { meta: metaPatchSql(metaPatch) } : {}) }).where(eq(videos.id, videoId));
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
-    else if (status === "failed") {
+    else if (voiceFail?.notifyOwner) {
+      await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
+    } else if (status === "failed") {
       await notify(`❌ <b>Render lỗi</b> video #${videoId} — chương ${c.number}\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
     }
     // Bỏ cuộc là lỗi thật: ném lỗi thường (không phải LifeScenesPendingError) để CLI thoát mã khác 0, job Actions hiện đỏ.
+    if (voiceFail) throw voiceFailureError(voiceFail, e as Error, `Video #${videoId}`);
     throw lifePass?.giveUp ? new Error(`Video #${videoId} bỏ cuộc sau ${MAX_RENDER_ATTEMPTS} lượt không dựng thêm được cảnh nào`, { cause: e }) : e;
   }
 }
+
+/** Hết lượt AI, còn cảnh dựng dở hoặc thiếu giọng là việc chờ lượt sau (mã 0); lỗi khác thoát mã 1 để job Actions hiện đỏ. */
+const exitCodeAfterFailure = (e: unknown) => (e instanceof QuotaExhaustedError || e instanceof LifeScenesPendingError || e instanceof VoiceUnavailableError ? 0 : 1);
 
 // CLI: tsx pipeline/render.ts <videoId>  |  "seo:<videoId>" = chỉ làm lại SEO + cập nhật YouTube (không render)
 // |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
@@ -2355,10 +2314,10 @@ if (process.argv[1]?.endsWith("render.ts")) {
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
   runJob().then(
-    () => process.exit(0),
+    () => exitWhenUsageSettled(0),
     (e) => {
       console.error(e);
-      process.exit(e instanceof QuotaExhaustedError || e instanceof LifeScenesPendingError ? 0 : 1);
+      void exitWhenUsageSettled(exitCodeAfterFailure(e));
     },
   );
 }

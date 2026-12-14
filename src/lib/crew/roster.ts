@@ -1,6 +1,6 @@
 /** Sổ nhân sự đoàn phim AI — thuần, dùng được cả ở server lẫn trang Cài đặt/Quy trình (không import DB). */
 
-import type { Route } from "@/lib/ai/routing";
+import type { AiJobId } from "@/lib/ai/jobs";
 import { ROSTER_BACK } from "./roster-back";
 import { ROSTER_FRONT } from "./roster-front";
 
@@ -59,8 +59,8 @@ export type CrewRole = {
   department: Department;
   responsibilities: string[];
   skills: string[];
-  /** Chuỗi AI văn bản mặc định (đầu = chính, sau = dự phòng) — rỗng khi AI của vai là model vẽ ảnh/giọng đọc/code (tả trong `tools`). */
-  models: Route[];
+  /** Việc AI vai này phụ trách (id trong `AI_JOBS`); chuỗi AI nằm ở bảng việc + ghi đè `ai_job_routes`. Rỗng khi AI của vai là model vẽ ảnh/code (tả trong `tools`). */
+  jobs: AiJobId[];
   tools: string[];
   memory: LessonScope[];
   permissions: string[];

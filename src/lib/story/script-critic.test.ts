@@ -7,11 +7,6 @@ import { CRITIC_REVIEWER, DOCTOR_REVIEWER, historyCriticSettings, lifeDoctorSett
 
 vi.mock("./life-reference", () => ({ getLifeReference: async () => null }));
 
-vi.mock("@/lib/crew/overrides", () => ({
-  loadCrewOverrides: vi.fn(async () => ({})),
-  crewRoutes: vi.fn((id: string) => [{ provider: "codex-cli", model: id }]),
-}));
-
 const SCRIPT = "Đoạn 0 kể chuyện.\n\nĐoạn 1 kể chuyện.\n\nĐoạn 2 kể chuyện.";
 const issue = (para = 1) => ({ para, kind: "emotion" as const, note: "nhạt" });
 
@@ -95,7 +90,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(result).toEqual({ text: "Đoạn 0 kể chuyện.\n\nHồi hai mới.\n\nĐoạn 2 kể chuyện.", gate: null, warning: null });
     expect(critique.mock.calls[1][1].text).toBe(result.text);
     expect(generateText).toHaveBeenCalledTimes(1);
-    expect(generateText.mock.calls[0][0]).toMatchObject({ role: "writer", routes: [{ provider: "codex-cli", model: "writer" }], prompt: expect.stringContaining("thiếu đối đầu") });
+    expect(generateText.mock.calls[0][0]).toMatchObject({ job: "script-doctor", prompt: expect.stringContaining("thiếu đối đầu") });
     expect(jobs.filter(job => job.role === "critic").at(-1)?.done).toHaveBeenCalledWith(expect.objectContaining({ score: 96, output: expect.objectContaining({ scoreHistory: [72, 96] }) }));
   });
   it("72 → 75 → 76 → 78: exactly three rewrites then holds the best graded draft for owner review", async () => {
@@ -106,7 +101,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(result.text).toContain("Bản 78.");
     expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("72 → 75 → 76 → 78") });
   });
-  it("sửa toàn truyện theo mọi lỗi major bằng đúng chuỗi AI của Writer (không Opus/Architect) rồi chấm lại, không viết lại hồi", async () => {
+  it("sửa toàn truyện theo mọi lỗi major bằng job script-doctor rồi chấm lại, không viết lại hồi", async () => {
     const edits = { paragraphs: [{ para: 0, text: "Đoạn 0 sửa mốc ngày." }, { para: 2, text: "Đoạn 2 sửa mốc ngày." }] };
     const { ai, generateText, generateJson } = writer([], edits);
     const critique = doctor([72, 96]);
@@ -115,8 +110,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(critique.mock.calls[1][1].text).toBe(result.text);
     expect(generateText).not.toHaveBeenCalled();
     expect(generateJson.mock.calls[0][0]).toMatchObject({
-      role: "writer",
-      routes: [{ provider: "codex-cli", model: "writer" }],
+      job: "script-doctor",
       prompt: expect.stringContaining("thiếu đối đầu"),
     });
   });
@@ -224,10 +218,10 @@ describe("cấu hình vòng chấm theo thể loại", () => {
     const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
     const settings = lifeDoctorSettings(null);
     expect(settings).toMatchObject({ passScore: 83, blockScore: 83, rounds: 4, reviewer: DOCTOR_REVIEWER });
-    await settings.critique!(ai, { text: SCRIPT, routes: [] });
+    await settings.critique!(ai, { text: SCRIPT });
     expect((generateJson.mock.calls[0] as unknown as [{ prompt: string }])[0].prompt).not.toContain("HỒ SƠ TRUYỆN");
     const bible = { characters: [], relationships: [], timeline: [], facts: ["SỰ-THẬT-X"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [], sourceKey: "k" };
-    await lifeDoctorSettings(bible).critique!(ai, { text: SCRIPT, routes: [] });
+    await lifeDoctorSettings(bible).critique!(ai, { text: SCRIPT });
     expect((generateJson.mock.calls[1] as unknown as [{ prompt: string }])[0].prompt).toContain("SỰ-THẬT-X");
   });
 });

@@ -12,11 +12,10 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, crewLessons, series, videos, type CrewLesson, type CrewLessonMetric } from "@/db/schema";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { evaluateLesson, findDrops, isAnalysisSettled, narrationAround, shotAt, SINGLE_VIDEO_DROP_EVIDENCE, trialSize, type NarrationExcerpt, type RetentionDrop } from "@/lib/crew/analyst";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { edlSchema, type Edl, type EdlShot } from "@/lib/crew/edl";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import { CREW_ROLE_IDS, type CrewRoleId } from "@/lib/crew/roster";
 import { retentionCurve as defaultRetentionCurve, type RetentionPoint } from "@/lib/youtube-analytics";
 import { CrewRecorder, type CrewJobCtx, type CrewJobHandle } from "../crew";
@@ -64,7 +63,7 @@ export type AnalystDeps = {
   lastEvaluatedDay: (channel: ChannelId) => Promise<string | null>;
   /** Ghi lại ngày VN vừa đánh giá quy tắc trial của kênh — giới hạn đánh giá tối đa 1 lần/ngày/kênh. */
   markEvaluatedDay: (channel: ChannelId, day: string) => Promise<void>;
-  provider: TextProvider;
+  provider: RoutedTextProvider;
   recorder: CrewRecorder;
 };
 
@@ -147,14 +146,12 @@ async function proposeLesson(o: ProposeLessonInput): Promise<{ insight: string; 
   const { channel, video, drop, shot, narration, deps } = o;
   const reach = await deps.thumbnailReach?.(channel, video.youtubeVideoId);
   const reachContext = reach ? ` CTR ảnh thu nhỏ (${reach.firstDay} đến ${reach.lastDay}) ${(reach.ctrFraction * 100).toFixed(2)}% trên ${reach.impressions} lượt hiển thị. CTR đo việc nhấp trước khi xem, không suy ra nguyên nhân rời video.` : "";
-  const routes = crewRoutes("analyst", await loadCrewOverrides().catch(() => ({})));
   const aiResult = await deps.provider.generateJson({
     system:
       "Bạn là Analyst của đoàn phim AI — đọc số liệu giữ chân YouTube, tìm nguyên nhân khán giả rời đi, đề xuất quy tắc làm được cho một vai (writer/director/film-editor/sound/music/subtitles/graphic/colorist/seo…). Nêu quan sát có số liệu, nguyên nhân khả dĩ dưới dạng giả thuyết và cách kiểm tra tại mốc cụ thể. Chỉ đề xuất khi CÓ căn cứ rõ; không chắc thì để \"rule\" là null.",
     prompt: `Kênh ${channel}, video #${video.id} (youtube ${video.youtubeVideoId}). Điểm rơi giữ chân lớn nhất: ${evidenceLine(drop, shot, narration)}.${reachContext}`,
     schema: analystResultSchema,
-    routes,
-    role: "analyst",
+    job: "analyst",
     tier: "cheap",
   });
   const proposedRole = aiResult.rule?.role as CrewRoleId | undefined;
@@ -403,7 +400,7 @@ function defaultAnalystDeps(): Omit<AnalystDeps, "provider" | "recorder"> {
   };
 }
 
-export type RunAnalystInput = { channel: ChannelId; provider: TextProvider; recorder?: CrewRecorder; deps?: Partial<Omit<AnalystDeps, "provider" | "recorder">> };
+export type RunAnalystInput = { channel: ChannelId; provider: RoutedTextProvider; recorder?: CrewRecorder; deps?: Partial<Omit<AnalystDeps, "provider" | "recorder">> };
 
 /** Video due để phân tích: chưa phân tích xong, đăng ≥ 48h, tối đa `MAX_VIDEOS_PER_RUN` video/lượt (video cũ nhất trước, `allVideos` đã sắp theo `publishAt` tăng dần). */
 function dueVideos(allVideos: AnalystVideoRow[], analyzedIds: Set<number>, now: Date): AnalystVideoRow[] {

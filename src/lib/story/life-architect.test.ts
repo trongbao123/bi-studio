@@ -14,11 +14,6 @@ vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "N
 vi.mock("./life-outline-rounds", () => ({ runLifeOutlineDoctorRounds: vi.fn() }));
 
 vi.mock("@/db", () => ({ db: vi.fn() }));
-vi.mock("@/lib/crew/overrides", () => ({
-  loadCrewOverrides: vi.fn(async () => ({})),
-  crewRoutes: vi.fn((id: string) => [{ provider: "claude-cli", model: `route-of-${id}` }]),
-}));
-
 const TITLE = "Bà Mẹ Chồng Lặng Lẽ Rời Đi";
 const OUTLINE = "Người kể: tôi — người con dâu\n- Bà bị đuổi khỏi nhà.";
 const ctx: CrewJobCtx = { chapterId: 10, seriesId: 1 };
@@ -98,7 +93,7 @@ describe("ensureLifeStoryBible", () => {
     else process.env.VERCEL = originalVercel;
   });
 
-  it("[AC-1] chưa có hồ sơ, ngoài Vercel: đúng 2 lượt AI tuyến story-architect (5 hướng rồi hồ sơ), lưu hồ sơ kèm sourceKey, 1 job story-architect", async () => {
+  it("[AC-1] chưa có hồ sơ, ngoài Vercel: đúng 2 lượt AI job story-architect (5 hướng rồi hồ sơ), lưu hồ sơ kèm sourceKey, 1 job story-architect", async () => {
     generateJson.mockResolvedValueOnce(directions).mockResolvedValueOnce(draftBible());
     const { recorder, jobs } = fakeRecorder();
 
@@ -106,8 +101,7 @@ describe("ensureLifeStoryBible", () => {
 
     expect(generateJson).toHaveBeenCalledTimes(2);
     for (const [request] of generateJson.mock.calls) {
-      expect(request.routes).toEqual([{ provider: "claude-cli", model: "route-of-story-architect" }]);
-      expect(request.role).toBe("story-architect");
+      expect(request.job).toBe("story-architect");
       expect(request.prompt).toContain("Nhóm mẫu có 5/8 móc đối thoại.");
     }
     expect(bible?.sourceKey).toBe(lifeBibleSourceKey(TITLE, OUTLINE));

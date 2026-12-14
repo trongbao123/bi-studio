@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { aiUsage, appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
 import { LAYOUT_KEY, LAYOUT_KEY_H, mergeLayout, pickSubPositions, type Pos } from "./layout";
 import { configuredImageModel, containingCompilation, pickImageModel, seriesVoiceStyle, type CompilationRef } from "./derive";
-import { IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, ROUTING_KEY } from "@/lib/ai/routing";
+import { JOB_ROUTES_KEY, normalizeJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
+import { IMAGE_ROUTING_KEY, normalizeImageRouting } from "@/lib/ai/routing";
 import { assetUrl } from "@/lib/asset-url";
 import { quotaDay } from "@/lib/ai/usage";
 import { INSIGHT_MAX_AGE_DAYS, scannedWithin, TRENDS_KEY, type TrendsData } from "@/lib/trends";
@@ -62,7 +63,7 @@ function compilationOf(videoId: number, rows: Awaited<ReturnType<typeof compilat
 const PLAYLISTS_KEY = "yt_playlists";
 
 /** Mọi khoá app_settings màn flow cần — đọc MỘT lần thay vì 7 truy vấn riêng. */
-const SETTING_KEYS = [NARRATORS_KEY, VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY, ROUTING_KEY, IMAGE_ROUTING_KEY, CLI_STATUS_KEY, TRENDS_KEY, LAYOUT_KEY, LAYOUT_KEY_H, PLAYLISTS_KEY];
+const SETTING_KEYS = [NARRATORS_KEY, VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY, JOB_ROUTES_KEY, IMAGE_ROUTING_KEY, CLI_STATUS_KEY, TRENDS_KEY, LAYOUT_KEY, LAYOUT_KEY_H, PLAYLISTS_KEY];
 
 /**
  * Dữ liệu màn flow + bố cục đã lưu. Đúng 2 vòng tới DB: (1) video + chương + truyện + tóm tắt chương trước;
@@ -107,7 +108,7 @@ export async function loadFlowPage(
   ]);
   const setting = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
   if (process.env.DATABASE_URL && !secretsFresh()) applySecrets(setting[SECRETS_KEY]);
-  const routing = normalizeRouting(setting[ROUTING_KEY] ?? null);
+  const jobOverrides = normalizeJobOverrides(setting[JOB_ROUTES_KEY] ?? null);
   const cli = (setting[CLI_STATUS_KEY] ?? {}) as CliStatus;
   // Kênh của bộ truyện này (kênh phụ: "youtube:<khoá>").
   // Trang chỉ cần biết đã nối kênh chưa — token hỏng/không giải mã được (SECRETS_KEY khác) không được làm sập cả trang.
@@ -164,7 +165,12 @@ export async function loadFlowPage(
     compiledInto,
     ai: {
       image: pickImageModel({ tracked, usage, configured: configuredImageModel(normalizeImageRouting(setting[IMAGE_ROUTING_KEY]), Boolean(process.env.CODEX_AUTH_JSON)) }),
-      text: { story: routing.story, meta: routing.meta, scenes: routing.scenes },
+      text: {
+        writer: resolveJobChain("writer", jobOverrides).routes,
+        seo: resolveJobChain("seo", jobOverrides).routes,
+        scenePrompts: resolveJobChain("scene-prompts", jobOverrides).routes,
+        trendAnalyst: resolveJobChain("trend-analyst", jobOverrides).routes,
+      },
       available: withCliStatus(availableProviders(), cli),
     },
   };

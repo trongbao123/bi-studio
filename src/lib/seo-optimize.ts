@@ -61,7 +61,7 @@ Giữ nguyên nội dung câu chuyện và tên nhân vật.${lockTitle ? " Tiê
         schema: fixSchema,
         temperature: 0.6,
         tier: "quality",
-        task: "meta",
+        job: "seo",
       });
     } catch (e) {
       if (e instanceof QuotaExhaustedError) throw e;

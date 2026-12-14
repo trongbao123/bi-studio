@@ -5,6 +5,7 @@ import path from "node:path";
 import type { RunQcInput } from "./qc-kaggle";
 import { cuesInWindow, verdictsFromResults, windowId } from "./qc-kaggle-output";
 import type { WindowReviews } from "./crew/qc-kaggle-review";
+import { recordLocalJob } from "@/lib/ai/job-usage";
 
 const DEFAULT_FRAME_STEP_SECONDS = 30;
 const DEFAULT_BUDGET_MINUTES = 45;
@@ -38,7 +39,11 @@ function runCpuWorker(args: string[]): Promise<number | null> {
 }
 
 /** GNU timeout giới hạn cả nhóm tiến trình cài model, FFmpeg, Whisper và llama.cpp. */
-export async function reviewWindowsOnCpu(batch: RunQcInput, settings: ReturnType<typeof cpuReviewSettings>): Promise<WindowReviews> {
+export function reviewWindowsOnCpu(batch: RunQcInput, settings: ReturnType<typeof cpuReviewSettings>): Promise<WindowReviews> {
+  return recordLocalJob({ job: "video-qc", model: "qwen3-vl-2b-cpu" }, () => runCpuReview(batch, settings));
+}
+
+async function runCpuReview(batch: RunQcInput, settings: ReturnType<typeof cpuReviewSettings>): Promise<WindowReviews> {
   const started = performance.now();
   const dir = await mkdtemp(path.join(tmpdir(), "qc-cpu-"));
   const manifest = path.join(dir, "jobs.json");

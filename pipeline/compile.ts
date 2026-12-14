@@ -167,7 +167,7 @@ async function buildMeta(s: typeof series.$inferSelect, batch: Row[], label: str
     schema: metaSchema,
     temperature: 0.8,
     tier: "quality",
-    task: "meta",
+    job: "seo",
   });
   console.log(`  Meta bởi ${textProvider().lastModel}`);
 

@@ -13,6 +13,8 @@ import { pipeline } from "node:stream/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
+import { buildUsageDelta, LOCAL_PROVIDER, recordJobUsage } from "@/lib/ai/job-usage";
+import type { AiJobId } from "@/lib/ai/jobs";
 import { WEB_URL } from "@/lib/notify";
 import { KAGGLE_GPU_USAGE_MODEL } from "@/lib/limits";
 export { fetchKaggleGpuQuota as gpuQuota } from "@/lib/kaggle-quota";
@@ -295,10 +297,14 @@ export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOp
   return { phase: "timeout", message: "" };
 }
 
-/** Cộng `seconds` giây GPU vào ai_usage (model "_kaggle_gpu", `calls` = số PHÚT) theo ngày UTC. */
-export async function recordGpuUsage(seconds: number, day = new Date().toISOString().slice(0, 10)): Promise<void> {
+/**
+ * Cộng `seconds` giây GPU vào ai_usage (model "_kaggle_gpu", `calls` = số PHÚT) theo ngày UTC cho quota; có `job` thì ghi
+ * thêm một dòng ai_job_usage (ngày giờ VN) để trang `/studio/ai` thấy GPU theo việc.
+ */
+export async function recordGpuUsage(seconds: number, day = new Date().toISOString().slice(0, 10), job?: AiJobId): Promise<void> {
   const minutes = gpuMinutes(seconds);
   if (!minutes || !process.env.DATABASE_URL) return;
+  if (job) recordJobUsage(buildUsageDelta({ job, provider: LOCAL_PROVIDER, model: "kaggle-gpu", ok: true, limited: false, durationMs: seconds * MS_PER_SECOND, gpuSeconds: seconds }));
   await db()
     .insert(aiUsage)
     .values({ day, model: KAGGLE_GPU_USAGE_MODEL, calls: minutes })
@@ -544,7 +550,7 @@ export async function finishI2v(o: FinishI2vRequest): Promise<I2vOutcome> {
     const out = await kernelOutput(auth, session.kernelSlug);
     const results = parseClipLog(out.log);
     if (phase === "failed" && !results.some((r) => r.ok)) {
-      await recordGpuUsage(gpuSeconds);
+      await recordGpuUsage(gpuSeconds, undefined, "render");
       return empty(failureText(kernelFailureKind(out.log), message), session.kernelUrl, gpuSeconds);
     }
 
@@ -559,7 +565,7 @@ export async function finishI2v(o: FinishI2vRequest): Promise<I2vOutcome> {
       ev?.clip?.({ ...r, file });
     }
     const model = await modelOf(out);
-    await recordGpuUsage(gpuSeconds);
+    await recordGpuUsage(gpuSeconds, undefined, "render");
     const missing = session.ids.length - clips.size;
     return { clips, results, reason: missing ? `${missing}/${session.ids.length} clip không tạo được — cảnh đó dùng ảnh tĩnh` : null, kernelUrl: session.kernelUrl, model, gpuSeconds };
   } catch (e) {

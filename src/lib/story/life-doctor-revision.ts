@@ -1,6 +1,5 @@
 // Sửa toàn truyện chuyện đời theo phản biện Script Doctor: mọi lỗi critical/major, góp ý theo đoạn và chỗ lệch hồ sơ
 // được sửa trong cùng một lượt bằng cách thay đúng các đoạn liên quan — lỗi mốc thời gian, nhân quả thường trải qua nhiều hồi.
-import type { Route } from "@/lib/ai/routing";
 import { mergeRevisedParagraphs, reviseScriptSchema, type Ai, type Prompt, type ScriptIssue } from "./editor";
 import type { LifeDoctorFinding } from "./life-doctor";
 import { LIFE_STYLE_MASTER } from "./life-direction";
@@ -17,13 +16,12 @@ export type LifeDoctorRevisionNotes = {
   bibleConflicts?: readonly string[];
 };
 
-/** Đầu vào sửa toàn truyện: kịch bản đã chấm, phản biện, hồ sơ truyện, luật kênh và chuỗi AI được dùng. */
+/** Đầu vào sửa toàn truyện: kịch bản đã chấm, phản biện, hồ sơ truyện, và luật kênh. */
 export type ReviseWholeLifeScriptInput = {
   text: string;
   notes: LifeDoctorRevisionNotes;
   storyBibleText?: string;
   rules: readonly string[];
-  routes: Route[];
 };
 
 /** Dựng danh sách việc phải sửa: nhận xét critical/major trước, rồi góp ý theo đoạn và chỗ lệch hồ sơ; rỗng khi Doctor không chỉ ra lỗi nào. */
@@ -37,7 +35,7 @@ export function listLifeRevisionTasks(notes: LifeDoctorRevisionNotes): string[] 
 }
 
 /** Prompt tác giả sửa toàn truyện: đưa cả kịch bản đánh số đoạn, danh sách việc phải sửa, chỉ trả các đoạn thay thế. */
-export function buildLifeRevisionPrompt(o: Omit<ReviseWholeLifeScriptInput, "routes">, tasks: readonly string[]): Prompt {
+export function buildLifeRevisionPrompt(o: ReviseWholeLifeScriptInput, tasks: readonly string[]): Prompt {
   const paras = splitParagraphs(o.text);
   return {
     system: `Bạn là tác giả chuyện đời đang sửa bản thảo theo phản biện Script Doctor. ${LIFE_STYLE_MASTER}`,
@@ -71,10 +69,8 @@ export async function reviseWholeLifeScript(ai: Ai, o: ReviseWholeLifeScriptInpu
     schema: reviseScriptSchema,
     temperature: REVISION_TEMPERATURE,
     maxOutputTokens: REVISION_MAX_OUTPUT_TOKENS,
-    task: "story",
+    job: "script-doctor",
     tier: "quality",
-    role: "writer",
-    routes: o.routes,
   });
   return mergeRevisedParagraphs({ text: o.text, revisions: revision?.paragraphs ?? [] });
 }

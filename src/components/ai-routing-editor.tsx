@@ -12,6 +12,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import {
   saveAiRoutingAction,
@@ -23,15 +24,10 @@ import { ActionForm } from "@/components/action-form";
 import { Select } from "@/components/ui/select";
 import { BrandIcon, type BrandId } from "@/components/brand-icons";
 import {
-  DEFAULT_MODEL,
   IMAGE_PROVIDERS,
   isCli,
   PROVIDERS,
-  TASKS,
-  type AiTask,
   type ImageRoute,
-  type ProviderId,
-  type Routing,
 } from "@/lib/ai/routing";
 import {
   SECRET_KEYS,
@@ -63,16 +59,6 @@ type Option = {
 };
 type Row = { provider: string; model: string };
 
-const TEXT_OPTIONS: Option[] = PROVIDERS.map((p) => ({
-  id: p.id,
-  label: p.label,
-  models: p.models,
-  placeholder: p.cli
-    ? "model mặc định của gói"
-    : DEFAULT_MODEL[p.id]
-      ? `mặc định ${DEFAULT_MODEL[p.id]}`
-      : "tự chọn (danh sách dự phòng)",
-}));
 const IMAGE_OPTIONS: Option[] = IMAGE_PROVIDERS.map((p) => ({
   id: p.id,
   label: p.label,
@@ -208,9 +194,7 @@ function SaveBar({ dirty, saving, result, onSave }: SaveBarProps) {
 }
 
 export function AiRoutingEditor({
-  initial,
   initialImages,
-  available,
   secrets,
   cli,
   push,
@@ -218,13 +202,10 @@ export function AiRoutingEditor({
 }: {
   push: ReactNode;
   facebook: ReactNode;
-  initial: Routing;
   initialImages: ImageRoute[];
-  available: ProviderId[];
   secrets: SecretStatus[];
   cli: CliStatus;
 }) {
-  const [routing, setRouting] = useState(initial);
   const [images, setImages] = useState(initialImages);
   const [dirty, setDirty] = useState(false);
   const [result, setResult] = useState<ActionState>({});
@@ -244,7 +225,7 @@ export function AiRoutingEditor({
         hint="Các tài khoản đang chạy dây chuyền. Thẻ nào báo lỗi hoặc hết lượt thì bấm nút dưới thẻ để đăng nhập lại."
       >
         <AiAccounts cli={cli} secrets={secrets} />
-        <UnusedApiKeys secrets={secrets} routing={routing} />
+        <UnusedApiKeys secrets={secrets} />
       </SettingsGroup>
       <SettingsGroup
         title="Key và dịch vụ"
@@ -258,31 +239,9 @@ export function AiRoutingEditor({
       <SettingsGroup
         title="AI cho từng việc"
         icon={<RouteIcon size={GROUP_ICON_SIZE} aria-hidden="true" />}
-        hint="Thứ tự từ trên xuống. AI đầu lỗi, hết tiền hoặc từ chối viết thì tự chuyển AI kế tiếp."
+        hint="Chuỗi AI viết chữ của từng việc (viết chương, dàn ý, SEO…) nay sửa ở trang Thống kê AI theo việc."
       >
-        <div className="grid gap-8 xl:grid-cols-2">
-          {TASKS.map((t) => (
-            <div key={t.id} className="space-y-3">
-              <div>
-                <h3 className="text-base font-semibold">{t.label}</h3>
-                <p className="text-sm text-muted">{t.note}</p>
-              </div>
-              <RouteList
-                listId={`m-${t.id}`}
-                rows={routing[t.id]}
-                options={TEXT_OPTIONS}
-                missing={(id) => !available.includes(id as ProviderId)}
-                onChange={(rows) => {
-                  setRouting((r) => ({
-                    ...r,
-                    [t.id as AiTask]: rows as Routing[AiTask],
-                  }));
-                  touch();
-                }}
-              />
-            </div>
-          ))}
-        </div>
+        <Link href="/studio/ai" className="btn-secondary inline-flex min-h-12 items-center">Mở Thống kê AI theo việc</Link>
       </SettingsGroup>
       <SettingsGroup
         title="Vẽ ảnh cảnh và thumbnail"
@@ -306,7 +265,7 @@ export function AiRoutingEditor({
         result={result}
         onSave={() =>
           start(async () => {
-            const r = await saveAiRoutingAction(routing, images);
+            const r = await saveAiRoutingAction(images);
             setResult(r);
             if (!r.error) setDirty(false);
           })
@@ -320,7 +279,7 @@ const providerOf = (env: string) => PROVIDERS.find((p) => p.env === env)?.id;
 
 
 /** API trả phí / ít dùng — đóng sẵn để bảng tài khoản chỉ còn các acc đang chạy pipeline. */
-function UnusedApiKeys({ secrets, routing }: { secrets: SecretStatus[]; routing: Routing }) {
+function UnusedApiKeys({ secrets }: { secrets: SecretStatus[] }) {
   return (
     <details>
       <summary className="flex min-h-12 cursor-pointer items-center text-base text-muted hover:text-foreground">
@@ -332,7 +291,7 @@ function UnusedApiKeys({ secrets, routing }: { secrets: SecretStatus[]; routing:
             key={k.env}
             k={k}
             status={secrets.find((x) => x.env === k.env)!}
-            testModel={routing.story.find((r) => r.provider === providerOf(k.env))?.model ?? ""}
+            testModel=""
           />
         ))}
       </ul>

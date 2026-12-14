@@ -2,10 +2,9 @@ import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type OpeningGateState, type Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { CrewRecorder, type CrewJobCtx } from "../../../pipeline/crew";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
 import {
   combineOpeningGate,
   OPENING_WORDS,
@@ -79,7 +78,7 @@ export function openingCheckFor(s: Pick<Series, "genre">, history: boolean): Ope
   return isLifeStory(s) ? LIFE_OPENING_CHECK : XIANXIA_OPENING_CHECK;
 }
 export async function draftBible(idea: string, genre: string) {
-  return textProvider().generateJson({ ...biblePrompt(idea, genre), schema: bibleSchema, temperature: 1, task: "story" });
+  return textProvider().generateJson({ ...biblePrompt(idea, genre), schema: bibleSchema, temperature: 1, job: "story-bible" });
 }
 
 /** Lọc lứa dàn ý trước khi lưu. Chuyện đời: loại dàn ý trùng mô-típ gần đây. Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" (chủ kênh: "cái gì nhạy cảm quá thì né"). */
@@ -112,7 +111,7 @@ export async function planChapters(seriesId: number, count: number): Promise<num
     ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, { avoid: await loadLifeAvoid(seriesId), audience: await loadLifeAudience(seriesId) }) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends(s.channel))))),
     schema: outlineSchema,
     temperature: 0.9,
-    task: "story",
+    job: "outline",
   });
 
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
@@ -173,7 +172,7 @@ type GradeOpeningInput = {
   chapter: Chapter;
   s: Series;
   content: string;
-  ai: TextProvider;
+  ai: RoutedTextProvider;
   recorder: CrewRecorder;
   ctx: CrewJobCtx;
   base?: Prompt;
@@ -214,7 +213,7 @@ async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; ga
 /** Đầu vào `verifyHistoryOpeningRewrite`. */
 type VerifyHistoryOpeningInput = {
   history: boolean;
-  ai: TextProvider;
+  ai: RoutedTextProvider;
   dossier: Dossier | null;
   original: string;
   polished: { content: string; warning: string | null };
@@ -254,7 +253,7 @@ type CriticGateInput = {
   history: boolean;
   content: string;
   openingGate: OpeningGateState | null;
-  ai: TextProvider;
+  ai: RoutedTextProvider;
   recorder: CrewRecorder;
   ctx: CrewJobCtx;
 };
@@ -291,7 +290,7 @@ type FinishGateInput = {
   history: boolean;
   content: string;
   openingGate: OpeningGateState | null;
-  ai: TextProvider;
+  ai: RoutedTextProvider;
   recorder: CrewRecorder;
   ctx: CrewJobCtx;
 };
@@ -351,14 +350,14 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
       await db().update(chapters).set({ content, summary: "", status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
       if (!openingGate) {
         try {
-          const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
+          const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", job: "summary" });
           await db().update(chapters).set({ summary, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
         } catch (error) {
           if (!(error instanceof QuotaExhaustedError)) throw error;
         }
       }
     } else {
-      const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", task: "summary" });
+      const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", job: "summary" });
       await db().update(chapters).set({ content, summary, status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
     }
   } else {
@@ -370,12 +369,10 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     const lessons = await lessonsFor({ role: "writer", channel: s.channel });
     const part = await ai.generateText({
       ...request,
-      routes: crewRoutes("writer", await loadCrewOverrides()),
-      role: "writer",
       system: withCrewLessons({ text: request.system, lessons }),
       maxOutputTokens: 16000,
       temperature: 0.9,
-      task: "story",
+      job: "writer",
     });
     content = mode === "start" ? part : `${content}\n\n${dropRepeatedParagraphs(content, part)}`;
     const save = (text: string, gate: OpeningGateState | null) =>

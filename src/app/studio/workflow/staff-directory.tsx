@@ -2,31 +2,27 @@ import Form from "next/form";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { inspectorHref } from "@/components/crew/workforce-inspector-model";
-import { crewRoutes, primaryRouteLabel, roleEnabled, type CrewOverrides } from "@/lib/crew/overrides";
+import { describeJobRoute, resolveJobChain, type JobOverrides } from "@/lib/ai/job-routing";
+import { roleEnabled, type CrewOverrides } from "@/lib/crew/overrides";
 import { DEPARTMENT_LABEL, ROSTER } from "@/lib/crew/roster";
-import { PROVIDERS, type Route } from "@/lib/ai/routing";
 import { setWorkflowRole } from "./actions";
 
-type StaffDirectoryProps = { overrides: CrewOverrides; search: string; videoId?: number };
+type StaffDirectoryProps = { overrides: CrewOverrides; jobOverrides: JobOverrides; search: string; videoId?: number };
 
 const ALL_CHANNELS = 2;
-
-function fallbackLabel(route: Route): string {
-  const provider = PROVIDERS.find(({ id }) => id === route.provider)?.label ?? route.provider;
-  return route.model ? `${provider} · ${route.model}` : provider;
-}
 
 function searchKey(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("đ", "d").trim();
 }
 
 /** Nhân sự AI dạng bảng cột theo phòng ban; mỗi vai một thẻ: model chính, số dự phòng, bật/tắt. */
-export function StaffDirectory({ overrides, search, videoId }: StaffDirectoryProps) {
+export function StaffDirectory({ overrides, jobOverrides, search, videoId }: StaffDirectoryProps) {
   const query = searchKey(search);
   const rows = ROSTER.map((role) => {
-    const [first, ...fallbacks] = crewRoutes(role.id, overrides);
-    const primary = first ? primaryRouteLabel(role.id, overrides) : "Công cụ chuyên dụng";
-    const fallback = fallbacks.map(fallbackLabel).join(" → ");
+    const chain = role.jobs[0] ? resolveJobChain(role.jobs[0], jobOverrides) : null;
+    const [first, ...fallbacks] = chain?.routes ?? [];
+    const primary = chain?.localEngine ?? (first ? describeJobRoute(first) : "Công cụ chuyên dụng");
+    const fallback = fallbacks.map(describeJobRoute).join(" → ");
     return { role, primary, fallback, fallbackCount: fallbacks.length, enabled: roleEnabled(role.id, overrides) };
   }).filter(({ role, primary, fallback }) =>
     [role.id, role.title, DEPARTMENT_LABEL[role.department], primary, fallback].some((value) => searchKey(value).includes(query))

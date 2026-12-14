@@ -12,6 +12,7 @@ import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, videos, type Chapter, type OpeningGateState, type Series, type VideoMeta } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
+import { VoiceGiveUpError, VoiceUnavailableError } from "./voice-engines-policy";
 import { loadSecrets } from "@/lib/secrets";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
@@ -531,6 +532,7 @@ export async function historyAuto(seriesId: number): Promise<void> {
     await historyAutoStep(seriesId, s);
   } catch (e) {
     if (e instanceof HistoryScenesPendingError) return resumeOrStopAfterBudget(seriesId, s.title, e);
+    if (e instanceof VoiceUnavailableError) return console.log(`⏸ ${s.title}: giọng đọc chưa dùng được, video chờ lượt sau — ${e.message}`);
     if (e instanceof QuotaExhaustedError) {
       console.log(`⏸ ${s.title}: ${e.message}`);
       await notify(`⏸ Kênh lịch sử <b>${escapeHtml(s.title)}</b> hết lượt AI free hôm nay — tự chạy tiếp lượt sau.\n${escapeHtml(e.message.slice(0, 200))}`);
@@ -538,6 +540,7 @@ export async function historyAuto(seriesId: number): Promise<void> {
     }
     const msg = e instanceof Error ? e.message : String(e);
     console.error(e);
+    if (e instanceof VoiceGiveUpError) throw e; // renderHistoryVideo đã báo Telegram về giọng đọc
     await notify(`❌ <b>Kênh lịch sử ${escapeHtml(s.title)} lỗi</b> (historyauto:${seriesId}):\n${escapeHtml(msg.slice(0, 500))}`);
     throw e;
   }

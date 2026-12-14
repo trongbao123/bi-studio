@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AI_JOB_IDS, isAiJobId } from "@/lib/ai/jobs";
 import { CREW_ROLE_IDS, ROSTER, roleById } from "./roster";
 
 describe("ROSTER", () => {
@@ -24,37 +25,40 @@ describe("ROSTER", () => {
     expect(roleById("video-artist").optional).toBe(true);
   });
 
-  it("film-editor, critic có models[0]", () => {
-    expect(roleById("film-editor").models[0]).toBeDefined();
-    expect(roleById("critic").models[0]).toBeDefined();
+  it("mọi job trong roster tồn tại trong AI_JOBS, không trùng trong một vai", () => {
+    for (const role of ROSTER) {
+      for (const job of role.jobs) expect(isAiJobId(job), `${role.id}: ${job}`).toBe(true);
+      expect(new Set(role.jobs).size, role.id).toBe(role.jobs.length);
+    }
   });
 
-  it("critic và writer dùng AI khác người cho công bằng chấm điểm", () => {
-    expect(roleById("critic").models[0].provider).not.toBe(roleById("writer").models[0].provider);
+  it("mỗi job trong AI_JOBS thuộc đúng một vai (web điều hướng từ job sang vai được)", () => {
+    const owners = new Map<string, string[]>();
+    for (const role of ROSTER) for (const job of role.jobs) owners.set(job, [...(owners.get(job) ?? []), role.id]);
+    for (const id of AI_JOB_IDS) expect(owners.get(id)?.length, id).toBe(1);
   });
 
-  it("Claude lập dàn ý, Gemini viết chương", () => {
-    expect(roleById("story-architect").models[0].provider).toBe("claude-cli");
-    expect(roleById("writer").models[0].provider).toBe("gemini-cli");
+  it("gán job theo việc thật: writer/critic/film-editor/story-architect", () => {
+    expect(roleById("writer").jobs).toContain("writer");
+    expect(roleById("critic").jobs).toContain("script-critic");
+    expect(roleById("script-editor").jobs).toEqual(["script-doctor"]);
+    expect(roleById("film-editor").jobs).toEqual(["film-editor", "technical-editor"]);
+    expect(roleById("story-architect").jobs).toContain("story-architect");
+    expect(roleById("outline-doctor").jobs).toEqual(["outline-doctor"]);
   });
 
-  it("[AC-4] outline-doctor thuộc phòng phát triển nội dung, chuỗi AI mặc định trùng critic", () => {
-    const outlineDoctor = roleById("outline-doctor");
-    expect(outlineDoctor.department).toBe("development");
-    expect(outlineDoctor.models).toEqual(roleById("critic").models);
+  it("[AC-4] outline-doctor thuộc phòng phát triển nội dung", () => {
+    expect(roleById("outline-doctor").department).toBe("development");
   });
 
-  it("critic dùng codex-cli làm AI chính", () => {
-    expect(roleById("critic").models[0].provider).toBe("codex-cli");
-  });
-
-  it("qc: không có route Gemini/AI văn bản — QC AI chạy bằng engine Kaggle", () => {
-    expect(roleById("qc").models).toEqual([]);
+  it("voice và qc chỉ có job local (không chuỗi AI văn bản)", () => {
+    expect(roleById("voice").jobs).toContain("voice");
+    expect(roleById("qc").jobs).toEqual(["video-qc"]);
   });
 
   it("video-artist không dùng Grok (tốn credit, chủ kênh cấm)", () => {
     const videoArtist = roleById("video-artist");
-    expect(videoArtist.models.some((m) => (m.provider as string) === "grok")).toBe(false);
+    expect(videoArtist.jobs).toEqual([]);
     expect(videoArtist.tools.some((t) => /grok/i.test(t))).toBe(false);
   });
 });

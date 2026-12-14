@@ -6,7 +6,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransitio
 import { createPortal } from "react-dom";
 import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, setTaskAiAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
+import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
+import { saveJobRoutesAction } from "@/app/studio/ai/actions";
 import { BrandIcon } from "@/components/brand-icons";
 import { PublicationLinks, Row } from "./publication-links";
 import { SmartLink } from "./smart-link";
@@ -299,7 +300,7 @@ function Chapter({ data, tab }: PanelProps) {
           </Link>
         }
       >
-        <AiPicker data={data} task="story" label="Viết chương" />
+        <AiPicker data={data} job="writer" label="Viết chương" />
         <p className="mt-2 text-[11px] text-muted">Theo cấu hình hiện tại; chương này có thể do AI kế tiếp viết nếu AI đầu hết lượt. Đổi áp dụng từ lần viết sau.</p>
       </Sec>
       <Sec title={`Chương ${c.number}`}>
@@ -364,8 +365,8 @@ function Seo({ data, tab }: PanelProps) {
         }
       >
         <div className="space-y-2.5">
-          <AiPicker data={data} task="meta" label="Tiêu đề / mô tả" />
-          <AiPicker data={data} task="scenes" label="Prompt ảnh" />
+          <AiPicker data={data} job="seo" label="Tiêu đề / mô tả" />
+          <AiPicker data={data} job="scene-prompts" label="Prompt ảnh" />
           <p className="text-[11px] text-muted">
             Lần render này dùng: <span className="text-zinc-300">{model ?? "chưa ghi (video cũ)"}</span>. Đổi AI áp dụng từ lần render sau; AI đầu lỗi hoặc hết lượt thì tự
             sang AI kế tiếp.
@@ -421,8 +422,10 @@ const routeId = (r: Route) => `${r.provider}|${r.model}`;
 const routeLabel = (r: Route) => (r.model ? r.model : DEFAULT_MODEL[r.provider] ? DEFAULT_MODEL[r.provider] : "model mặc định");
 
 /** Chọn AI chạy một việc ngay trong bảng — lưu luôn, không chuyển trang. */
-function AiPicker({ data, task, label }: { data: FlowData; task: "story" | "meta" | "scenes"; label: string }) {
-  const chain = data.ai.text?.[task] ?? [];
+const PICKER_CHAIN_KEY = { writer: "writer", seo: "seo", "scene-prompts": "scenePrompts" } as const;
+
+function AiPicker({ data, job, label }: { data: FlowData; job: keyof typeof PICKER_CHAIN_KEY; label: string }) {
+  const chain = data.ai.text?.[PICKER_CHAIN_KEY[job]] ?? [];
   const have = data.ai.available ?? [];
   const current = chain.find((r) => have.includes(r.provider)) ?? chain[0];
   const [value, setValue] = useState(current ? routeId(current) : "");
@@ -436,7 +439,8 @@ function AiPicker({ data, task, label }: { data: FlowData; task: "story" | "meta
   const save = (id: string) => {
     setValue(id);
     const [provider, model] = id.split("|") as [ProviderId, string];
-    start(async () => setMsg(await setTaskAiAction(task, { provider, model })));
+    const promoted = [{ provider, model }, ...chain.filter((r) => routeId(r) !== id)];
+    start(async () => setMsg(await saveJobRoutesAction({ job, routes: promoted })));
   };
   return (
     <div>

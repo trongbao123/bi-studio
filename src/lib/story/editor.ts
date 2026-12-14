@@ -4,8 +4,7 @@
 // là CHƯA ĐẠT và áp cổng (`openingGateVerdict`), không tự dựng; không còn im lặng cho qua như trước.
 import { z } from "zod";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import type { JsonRequest, TextRequest } from "@/lib/ai/types";
-import type { Route } from "@/lib/ai/routing";
+import type { RoutedJsonRequest, RoutedTextRequest } from "@/lib/ai/types";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { OpeningGateState } from "@/db/schema";
 import { factCheckScript } from "./fact-check";
@@ -38,8 +37,8 @@ export const XIANXIA_OPENING_CHECK: OpeningCheck = {
 };
 export type Ai = {
   readonly lastModel?: string;
-  generateText(req: TextRequest): Promise<string>;
-  generateJson<T>(req: JsonRequest<T>): Promise<T>;
+  generateText(req: RoutedTextRequest): Promise<string>;
+  generateJson<T>(req: RoutedJsonRequest<T>): Promise<T>;
 };
 
 /** Gom các đoạn đầu tới khi đủ `words` từ; phần còn lại là thân chương (có thể rỗng). */
@@ -92,7 +91,7 @@ export function replaceOpening(content: string, newOpening: string, words = OPEN
 }
 
 async function review(ai: Ai, opening: string, check: OpeningCheck) {
-  return ai.generateJson({ ...reviewPrompt(opening, check), schema: reviewSchema, temperature: 0.2, tier: "cheap", task: "summary" });
+  return ai.generateJson({ ...reviewPrompt(opening, check), schema: reviewSchema, temperature: 0.2, tier: "cheap", job: "opening-grader" });
 }
 
 /**
@@ -113,7 +112,7 @@ export async function polishOpening(content: string, base: Prompt, ai: Ai, check
       const failed = r.failed.length + issues.length;
       if (failed < best.failed) best = { content: current, failed, rules: r.failed, lint: issues };
       if (round === MAX_REWRITES || wordCount(opening) > maxRewriteWords(check)) break;
-      const fresh = await ai.generateText({ ...rewriteOpeningPrompt(base, opening, { rules: r.failed, lint: issues }, check), maxOutputTokens: 4000, temperature: 0.8, task: "story" });
+      const fresh = await ai.generateText({ ...rewriteOpeningPrompt(base, opening, { rules: r.failed, lint: issues }, check), maxOutputTokens: 4000, temperature: 0.8, job: "hook" });
       current = replaceOpening(current, fresh, words);
     }
   } catch (e) {
@@ -195,7 +194,7 @@ export const scriptCritiqueSchema = z.object({
 export type ScriptCritique = z.infer<typeof scriptCritiqueSchema>;
 
 /** Đầu vào Critic chấm cả kịch bản. `rules` do nơi gọi chọn theo thể loại (vd HISTORY_OPENING_RULES mở rộng). */
-export type CritiqueScriptInput = { text: string; channel: ChannelId; rules: readonly string[]; routes: Route[] };
+export type CritiqueScriptInput = { text: string; channel: ChannelId; rules: readonly string[] };
 
 /** Prompt Critic: liệt kê luật + toàn bộ đoạn đã đánh số 0-based để AI trỏ đúng `para`. */
 export function critiqueScriptPrompt(o: Pick<CritiqueScriptInput, "channel" | "rules">, paras: readonly string[]): Prompt {
@@ -216,15 +215,13 @@ export async function critiqueScript(ai: Ai, o: CritiqueScriptInput): Promise<Sc
     schema: scriptCritiqueSchema,
     temperature: 0.2,
     tier: "quality",
-    task: "story",
-    role: "critic",
-    routes: o.routes,
+    job: "script-critic",
     maxOutputTokens: CRITIC_MAX_OUTPUT_TOKENS,
   });
 }
 
 /** Đầu vào Script Editor sửa cả kịch bản theo góp ý Critic. */
-export type ReviseScriptInput = { text: string; issues: readonly ScriptIssue[]; channel: ChannelId; routes: Route[] };
+export type ReviseScriptInput = { text: string; issues: readonly ScriptIssue[]; channel: ChannelId };
 
 const revisedParagraphSchema = z.object({ para: z.number().int(), text: z.string() });
 export const reviseScriptSchema = z.object({ paragraphs: z.array(revisedParagraphSchema) });
@@ -286,9 +283,7 @@ export async function reviseScript(ai: Ai, o: ReviseScriptInput): Promise<string
     ...reviseScriptPrompt(o.channel, flagged),
     schema: reviseScriptSchema,
     temperature: 0.6,
-    task: "story",
-    role: "script-editor",
-    routes: o.routes,
+    job: "script-doctor",
   });
   // Chỉ nhận đúng đoạn đã hỏi — Script Editor bịa thêm `para` ngoài danh sách flagged thì bỏ, giữ đoạn gốc.
   return mergeRevisedParagraphs({ text: o.text, revisions: revision.paragraphs, editableParas: new Set(flaggedParas) });
@@ -355,18 +350,16 @@ async function factCheckRevisedParagraphs(ai: Ai, original: string, revised: str
 }
 
 /**
- * Người chấm thay cho Critic mặc định (vd Script Doctor chuyện đời): nhận kịch bản và tuyến AI của vai critic, trả điểm + góp ý
+ * Người chấm thay cho Critic mặc định (vd Script Doctor chuyện đời): nhận kịch bản, trả điểm + góp ý
  * theo đoạn. Có thể trả thêm trường riêng (bảng điểm, lý do) — `editScript` giữ nguyên để nơi gọi ghi vào `crew_jobs`.
  */
-export type ScriptCritiqueFn = (ai: Ai, o: { text: string; routes: Route[] }) => Promise<ScriptCritique>;
+export type ScriptCritiqueFn = (ai: Ai, o: { text: string }) => Promise<ScriptCritique>;
 
-/** Chuỗi AI riêng cho Critic và Script Editor (sổ nhân sự: Critic khác người viết) + hồ sơ tư liệu lịch sử. */
+/** Đầu vào `editScript`: luật chấm, hồ sơ tư liệu lịch sử và người chấm thay thế (chuỗi AI do job quyết định). */
 export type EditScriptInput = {
   text: string;
   channel: ChannelId;
   rules: readonly string[];
-  critic: Route[];
-  scriptEditor: Route[];
   /** Chỉ lịch sử: có thì đoạn Script Editor vừa sửa được soát lại sự thật trước khi trả về. */
   dossierText?: string;
   /** Có thì chấm bằng hàm này thay `critiqueScript` (chuyện đời dùng Script Doctor); `rules` khi đó do hàm tự quản. */
@@ -384,7 +377,7 @@ export type EditScriptResult = {
 
 /** Người chấm của một vòng: hàm tiêm vào (`critique`) hoặc Critic mặc định chấm theo `rules`. */
 function resolveCritique(o: EditScriptInput): ScriptCritiqueFn {
-  return o.critique ?? ((ai, input) => critiqueScript(ai, { text: input.text, channel: o.channel, rules: o.rules, routes: input.routes }));
+  return o.critique ?? ((ai, input) => critiqueScript(ai, { text: input.text, channel: o.channel, rules: o.rules }));
 }
 
 /**
@@ -396,10 +389,10 @@ export async function editScript(ai: Ai, o: EditScriptInput): Promise<EditScript
   let critique: ScriptCritique | null = null;
   let criticModel: string | undefined;
   try {
-    critique = await resolveCritique(o)(ai, { text: o.text, routes: o.critic });
+    critique = await resolveCritique(o)(ai, { text: o.text });
     criticModel = ai.lastModel;
     if (!critique.issues.length) return { text: o.text, warning: null, critique, criticModel };
-    let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel, routes: o.scriptEditor });
+    let revised = await reviseScript(ai, { text: o.text, issues: critique.issues, channel: o.channel });
     const scriptEditorModel = revised !== o.text ? ai.lastModel : undefined;
     let warning: string | null = null;
     if (o.channel === "lich-su" && o.dossierText && revised !== o.text) {

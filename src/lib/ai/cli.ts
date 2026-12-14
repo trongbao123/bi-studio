@@ -6,9 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { recordCodexLimits } from "./codex-limits";
+import { classify, lastJson } from "./cli-output";
+import { classifyCodexJsonFailure, extractCliUsage, reportCliUsage } from "./cli-usage";
 import { QuotaExhaustedError } from "./gemini";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 import { recordUsage } from "./usage";
+
+export { classify, lastJson } from "./cli-output";
 
 /**
  * Gọi Claude Code / Codex / Gemini CLI ở chế độ không giao diện, đăng nhập bằng gói Pro/Plus của người dùng
@@ -59,6 +63,12 @@ export function attachFileReference(kind: CliKind, prompt: string, files?: CliMe
   return `${references.map((file) => `@${file}`).join("\n")}\n\n${prompt}`;
 }
 
+/**
+ * `codex exec --json` phát token (`turn.completed.usage`) nhưng làm stdout thành luồng sự kiện: chỉ bật khi đã có mẫu thật
+ * lượt hết gói + hết đăng nhập trên runner (xem `__fixtures__/codex-*-real.jsonl`) và chủ kênh xác nhận. Mặc định TẮT.
+ */
+const codexJsonUsageEnabled = () => process.env.CODEX_JSON_USAGE === "1";
+
 /** Dựng lệnh cho từng CLI — thuần, để test. `home` là thư mục tạm đã chứa file đăng nhập. */
 export function buildCommand(kind: CliKind, o: { home: string; model: string; system: string; prompt: string; cheap: boolean }): Command {
   const env = baseEnv(o.home);
@@ -89,6 +99,7 @@ export function buildCommand(kind: CliKind, o: { home: string; model: string; sy
         "--sandbox", "read-only",
         "--color", "never",
         "-c", `model_reasoning_effort="${o.cheap ? "low" : "medium"}"`,
+        ...(codexJsonUsageEnabled() ? ["--json"] : []),
         "-o", outFile,
         ...(o.model ? ["-m", o.model] : []),
         "-",
@@ -160,36 +171,6 @@ async function prepareHome(kind: CliKind, cred: string, system: string, useNativ
   return home;
 }
 
-/** Lấy object JSON cuối cùng trong stdout (CLI đôi khi in cảnh báo trước). */
-export function lastJson(text: string): Record<string, unknown> | null {
-  const t = text.trim();
-  try {
-    return JSON.parse(t);
-  } catch {
-    const lines = t.split("\n");
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].trimStart().startsWith("{")) continue;
-      try {
-        return JSON.parse(lines.slice(i).join("\n"));
-      } catch {
-        /* thử dòng trước */
-      }
-    }
-    return null;
-  }
-}
-
-const QUOTA = /usage limit|rate.?limit|quota|\b429\b|resource.?exhausted|limit reached|hit your (?:(?:session|weekly|monthly|plan) )?limit|too many requests|out of credits/i;
-const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20}(token|credential|grant)|expired|authenticat/i;
-
-export function classify(kind: CliKind, message: string): Error {
-  // Lý do lỗi thường ở CUỐI log (đầu log là prompt lặp lại) → giữ 300 ký tự cuối (#89: thông báo chỉ còn prompt, mất lý do).
-  const msg = message.replace(/^\s*at .+$/gm, "").replace(/\s+/g, " ").trim().slice(-300) || "lỗi không rõ";
-  if (QUOTA.test(msg)) return new QuotaExhaustedError(`${kind} (gói) hết lượt: ${msg}`);
-  if (AUTH.test(msg)) return new Error(`${kind} (gói) đăng nhập hết hạn — chạy lại "node scripts/ai-login.mjs ${kind}" rồi dán vào Cài đặt AI. (${msg})`);
-  return new Error(`${kind} (gói) lỗi: ${msg}`);
-}
-
 /** Đọc kết quả từ stdout / file — thuần, để test. */
 export function parseOutput(kind: CliKind, stdout: string, lastMessage?: string): { text: string; model?: string } {
   if (kind === "codex") {
@@ -210,7 +191,10 @@ export function parseOutput(kind: CliKind, stdout: string, lastMessage?: string)
   return { text: String(j.response ?? "").trim(), model: Object.keys(models)[0] };
 }
 
-function run(cmd: Command, cwd: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+/** Kết quả một lần chạy lệnh CLI. */
+type CliRunResult = { code: number | null; stdout: string; stderr: string };
+
+function run(cmd: Command, cwd: string): Promise<CliRunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd.bin, cmd.args, { cwd, env: cmd.env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
@@ -289,6 +273,12 @@ export class CliProvider implements TextProvider {
     throw last;
   }
 
+  /** Lỗi của lệnh CLI thất bại: codex --json đọc từ luồng sự kiện, còn lại từ cuối log chữ thuần. */
+  private failureOf(res: CliRunResult): Error {
+    if (this.kind === "codex" && codexJsonUsageEnabled()) return classifyCodexJsonFailure(res.stdout, res.stderr);
+    return classify(this.kind, `${res.stderr}\n${res.stdout}`);
+  }
+
   /** Gọi đúng tài khoản `cred`, không chuyển acc — ai-check dùng để thử riêng từng acc Claude. */
   probe(req: TextRequest): Promise<string> {
     return this.generateTextWith(this.cred, req);
@@ -324,7 +314,8 @@ export class CliProvider implements TextProvider {
           if (res.code !== 0) throw classify(this.kind, res.stderr);
           out = { text: res.stdout.trim(), model: this.model || "antigravity" };
         } else {
-          if (res.code !== 0 && !last && !lastJson(res.stdout)) throw classify(this.kind, `${res.stderr}\n${res.stdout}`);
+          const jsonStream = this.kind === "codex" && codexJsonUsageEnabled();
+          if (res.code !== 0 && !last && (jsonStream || !lastJson(res.stdout))) throw this.failureOf(res);
           out = parseOutput(this.kind, res.stdout, last);
         }
       } catch (e) {
@@ -334,6 +325,7 @@ export class CliProvider implements TextProvider {
       }
       if (!out.text) throw classify(this.kind, "trả về rỗng");
       if (this.kind === "codex") await recordCodexLimits(cmd.env);
+      reportCliUsage(extractCliUsage(antigravity ? "antigravity" : this.kind, res.stdout));
       this.lastModel = `${out.model ?? (this.model || this.kind)} (gói)`;
       void recordUsage(this.lastModel, false);
       return out.text;

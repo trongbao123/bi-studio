@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { TextProvider } from "@/lib/ai/types";
 import type { Cue } from "@/../pipeline/text";
-import { composeLifePrompt, densifyByPacing, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifePacingVersion, lifeSceneTarget, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
+import { composeLifePrompt, directLifeStory, densifyByPacing, LIFE_OPENING_DENSE_SECONDS, LIFE_OPENING_IMAGE_SECONDS, LIFE_IMAGE_PACING, LIFE_SCENE_MAX_SECONDS, lifeDirectorPrompt, lifePacingVersion, lifeSceneTarget, lifePlanTag, lifeScenesFromDirection, type LifeDirection } from "./life-director";
 
 // 10 câu dài bằng nhau → giọng 100 giây thì mỗi câu ~10 giây (sentenceTimes quy theo tỉ lệ ký tự).
 const story = Array.from({ length: 10 }, (_, i) => `Câu thứ ${i} ở đây.`).join(" ");
@@ -242,5 +243,14 @@ describe("lifePacingVersion / lifePlanTag (AC-5) — video đang dựng dở kh�
 
   it("truyện sửa (tag v1 của bản khác) → v2, ảnh sẽ bị xoá theo cách đổi kế hoạch thật", () => {
     expect(lifePacingVersion({ previousTag: "director-v1-deadbeef", legacyTag, hasImages: true })).toBe(2);
+  });
+});
+
+describe("directLifeStory", () => {
+  it("gọi AI với job director", async () => {
+    const generateJson = vi.fn(async () => ({ cast: [], places: [], scenes: [] }));
+    const ai = { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider;
+    await directLifeStory(ai, story, "look", 20);
+    expect(generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "director" }));
   });
 });

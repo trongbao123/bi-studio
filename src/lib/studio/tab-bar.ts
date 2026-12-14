@@ -1,4 +1,4 @@
-import { Activity, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
 
 export type TabKey = "today" | "videos" | "series" | "channel" | "more";
 export type TabLink = { href: string; label: string };
@@ -11,6 +11,7 @@ export const MORE_DESTINATIONS: MoreDestination[] = [
   { href: "/studio/crew", label: "Đoàn phim AI", description: "Ai đang làm việc gì", icon: Users },
   { href: "/studio/script-review", label: "Kiểm kịch bản", description: "Điểm và lỗi của kịch bản", icon: ScanText },
   { href: "/studio/room/post", label: "Kiểm video", description: "Chấm chất lượng video đã dựng", icon: ClipboardCheck },
+  { href: "/studio/ai", label: "AI theo việc", description: "Chuỗi AI từng việc và thống kê dùng", icon: Bot },
   { href: "/studio/music", label: "Nhạc", description: "Nhạc nền cho video", icon: Music },
   { href: "/studio/assets", label: "Thư viện ảnh", description: "Ảnh, âm thanh, kịch bản đã tạo", icon: Images },
   { href: "/studio/gpu", label: "GPU", description: "Máy dựng và hàng chờ", icon: Cpu },

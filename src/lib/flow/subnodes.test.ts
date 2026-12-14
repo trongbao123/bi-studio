@@ -29,7 +29,7 @@ function data(extra: Partial<FlowData> = {}, meta: Partial<NonNullable<FlowData[
     youtube: { connected: false, channel: null },
     trends: null,
     compiledInto: null,
-    ai: { image: { model: "gpt-image (gói Plus)", source: "tracked" }, text: { story: [{ provider: "claude-cli", model: "haiku" }], meta: [], scenes: [] }, available: ["claude-cli"] },
+    ai: { image: { model: "gpt-image (gói Plus)", source: "tracked" }, text: { writer: [{ provider: "claude-cli", model: "haiku" }], seo: [], scenePrompts: [], trendAnalyst: [] }, available: ["claude-cli"] },
     ...extra,
   };
 }
@@ -73,9 +73,9 @@ describe("buildSubs", () => {
     expect(subsOf(d).map((s) => s.parent)).toEqual(["trends", "trends", "seo", "seo", "thumbnail", "video", "video", "short", "short", "youtube", "youtube", "youtube"]);
   });
 
-  it("Xu hướng: vidIQ theo thời điểm quét, Chat model là AI đầu chuỗi meta", () => {
+  it("Xu hướng: vidIQ theo thời điểm quét, Chat model là AI đầu chuỗi job trend-analyst", () => {
     const meta = [{ provider: "claude-cli" as const, model: "gpt-6-luna" }];
-    const d = data({ ai: { ...data().ai, text: { story: [], meta, scenes: [] } }, trends: { scannedAt: "2026-11-10T02:00:00.000Z", fresh: true, summary: "", hotTopics: [], titlePatterns: [], risingKeywords: [] } });
+    const d = data({ ai: { ...data().ai, text: { writer: [], seo: [], scenePrompts: [], trendAnalyst: meta } }, trends: { scannedAt: "2026-11-10T02:00:00.000Z", fresh: true, summary: "", hotTopics: [], titlePatterns: [], risingKeywords: [] } });
     const s = byId(d);
     expect(s["trends-vidiq"]).toMatchObject({ value: "09:00 10/11", ok: true });
     expect(s["trends-model"]).toMatchObject({ value: "gpt-6-luna", ok: true });
@@ -83,17 +83,17 @@ describe("buildSubs", () => {
     expect(byId(data())["trends-model"]).toMatchObject({ value: "—", ok: false });
   });
 
-  it("Giọng đọc: TTS model (mặc định Gemini TTS, hoặc model đã ghi) và giọng của bộ truyện", () => {
-    expect(byId(data())["tts-model"].value).toBe("Gemini TTS");
-    expect(byId(data())["tts-voice"]).toMatchObject({ value: "Rites", ok: true });
+  it("Giọng đọc: TTS model (mặc định VieNeu, hoặc model đã ghi) và giọng của bộ truyện", () => {
+    expect(byId(data())["tts-model"].value).toBe("VieNeu");
+    expect(byId(data())["tts-voice"]).toMatchObject({ value: "Đức Trí", ok: true });
     const tracked = data();
     tracked.video.progress = { steps: { tts: { state: "done", model: "gemini-3.8-flash-tts", log: [] } } };
     expect(byId(tracked)["tts-model"].value).toBe("gemini-3.8-flash-tts");
-    expect(byId(data({ series: { ...data().series, ttsVoice: "" } }))["tts-voice"]).toMatchObject({ value: "—", ok: false });
+    expect(byId(data({ series: { ...data().series, ttsVoice: "Gacrux" } }))["tts-voice"]).toMatchObject({ value: "Thục Đoan", ok: true });
   });
 
-  it("Ảnh cảnh / Thumbnail / Short dùng model vẽ thật; Prompt cảnh theo chuỗi scenes", () => {
-    const d = data({ ai: { ...data().ai, text: { story: [], meta: [], scenes: [{ provider: "claude-cli", model: "haiku" }] } } });
+  it("Ảnh cảnh / Thumbnail / Short dùng model vẽ thật; Prompt cảnh theo chuỗi job scene-prompts", () => {
+    const d = data({ ai: { ...data().ai, text: { writer: [], seo: [], scenePrompts: [{ provider: "claude-cli", model: "haiku" }], trendAnalyst: [] } } });
     const s = byId(d);
     expect(s["thumbnail-model"].value).toBe("gpt-image (gói Plus)");
     expect(s["short-model"].value).toBe("gpt-image (gói Plus)");

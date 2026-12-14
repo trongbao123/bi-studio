@@ -1,51 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuotaExhaustedError } from "./gemini";
-
-let anthropicBehavior: () => Promise<string> = async () => "A";
-let openaiBehavior: () => Promise<string> = async () => "B";
-
-vi.mock("./anthropic", () => ({
-  AnthropicProvider: class {
-    readonly name = "anthropic";
-    lastModel?: string;
-    constructor(
-      _apiKey: string,
-      private readonly model: string,
-    ) {}
-    async generateText() {
-      const out = await anthropicBehavior();
-      this.lastModel = this.model;
-      return out;
-    }
-    generateJson() {
-      return this.generateText();
-    }
-  },
-}));
-
-vi.mock("./openai", () => ({
-  OpenAIProvider: class {
-    readonly name = "openai";
-    lastModel?: string;
-    constructor(
-      _apiKey: string,
-      private readonly model: string,
-    ) {}
-    async generateText() {
-      const out = await openaiBehavior();
-      this.lastModel = this.model;
-      return out;
-    }
-    generateJson() {
-      return this.generateText();
-    }
-  },
-}));
+import type { JobOverrides } from "./job-routing";
+import type { ProviderId, Route } from "./routing";
 
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn(async () => undefined), saveSecret: vi.fn() }));
 
 const subscriptionCall = vi.hoisted(() => vi.fn());
-vi.mock("./cli", async original => ({
+const overridesStore = vi.hoisted(() => ({ value: {} as Record<string, unknown[]> }));
+
+vi.mock("./job-routing", async (original) => ({
+  ...(await original<typeof import("./job-routing")>()),
+  loadJobOverrides: async () => overridesStore.value,
+}));
+
+const recorded = vi.hoisted(() => vi.fn());
+vi.mock("./job-usage", async (original) => ({ ...(await original<typeof import("./job-usage")>()), recordJobUsage: recorded }));
+
+vi.mock("./cli", async (original) => ({
   ...(await original<typeof import("./cli")>()),
   cliReady: () => true,
   CliProvider: class {
@@ -57,87 +28,146 @@ vi.mock("./cli", async original => ({
 }));
 
 const savedEnv = { ...process.env };
+const kindsCalled = () => subscriptionCall.mock.calls.map(([kind]) => kind);
 
 beforeEach(() => {
-  process.env = { ...savedEnv, ANTHROPIC_API_KEY: "a-key", OPENAI_API_KEY: "b-key" };
+  process.env = { ...savedEnv, CLAUDE_CODE_OAUTH_TOKEN: "c", CODEX_TEXT_AUTH_JSON: "x", GEMINI_OAUTH_CREDS: "g" };
   delete process.env.DATABASE_URL;
-  delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  delete process.env.CODEX_TEXT_AUTH_JSON;
-  delete process.env.GEMINI_OAUTH_CREDS;
-  anthropicBehavior = async () => "A";
-  openaiBehavior = async () => "B";
+  delete process.env.MATON_AGY_BIN;
+  overridesStore.value = {};
+  recorded.mockReset();
+  subscriptionCall.mockReset().mockImplementation(async (kind: string) => kind);
 });
 
 afterEach(() => {
   process.env = { ...savedEnv };
 });
 
-describe("RouterProvider routes", () => {
-  it("AI đầu lỗi thường → chuyển AI kế tiếp trong routes, lastModel = model AI đã chạy", async () => {
+const route = (provider: ProviderId, model = ""): Route => ({ provider, model });
+
+describe("RouterProvider theo job", () => {
+  it("seo thử đúng thứ tự mặc định [codex, gemini], chuyển sang AI kế khi lỗi thường", async () => {
     const { textProvider } = await import("./index");
-    anthropicBehavior = async () => {
-      throw new Error("lỗi tạm");
-    };
-    const router = textProvider();
-    const out = await router.generateText({
-      system: "s",
-      prompt: "p",
-      routes: [
-        { provider: "anthropic", model: "model-a" },
-        { provider: "openai", model: "model-b" },
-      ],
+    subscriptionCall.mockImplementation(async (kind: string) => {
+      if (kind === "codex") throw new Error("lỗi tạm");
+      return "G";
     });
-    expect(out).toBe("B");
-    expect(router.lastModel).toBe("model-b");
+    const router = textProvider();
+    await expect(router.generateText({ job: "seo", system: "s", prompt: "p" })).resolves.toBe("G");
+    expect(kindsCalled()).toEqual(["codex", "gemini"]);
+    expect(router.lastModel).toBe("gemini-4-carbon-medium");
   });
 
-  it("mọi AI trong routes đều hết quota → ném QuotaExhaustedError", async () => {
+  it("thiếu job hoặc job lạ → ném lỗi tiếng Việt nêu id, không gọi provider", async () => {
     const { textProvider } = await import("./index");
-    anthropicBehavior = async () => {
-      throw new QuotaExhaustedError("hết lượt A");
-    };
-    openaiBehavior = async () => {
-      throw new QuotaExhaustedError("hết lượt B");
-    };
     const router = textProvider();
-    await expect(
-      router.generateText({
-        system: "s",
-        prompt: "p",
-        routes: [
-          { provider: "anthropic", model: "model-a" },
-          { provider: "openai", model: "model-b" },
-        ],
-      }),
-    ).rejects.toThrow(QuotaExhaustedError);
+    await expect(router.generateText({ system: "s", prompt: "p" } as never)).rejects.toThrow(/job/i);
+    await expect(router.generateText({ job: "story", system: "s", prompt: "p" } as never)).rejects.toThrow(/story/);
+    expect(subscriptionCall).not.toHaveBeenCalled();
   });
 
-  it("không có routes → vẫn chọn AI theo task như cũ", async () => {
+  it("job local (voice) → ném, không gọi provider", async () => {
     const { textProvider } = await import("./index");
-    const router = textProvider();
-    const out = await router.generateText({ system: "s", prompt: "p" });
-    expect(["A", "B"]).toContain(out);
+    await expect(textProvider().generateText({ job: "voice", system: "s", prompt: "p" })).rejects.toThrow(/voice/);
+    expect(subscriptionCall).not.toHaveBeenCalled();
+  });
+
+  it("Claude hết lượt mà chuỗi không có Codex → KHÔNG tự chèn codex gpt-6-luna", async () => {
+    const { textProvider } = await import("./index");
+    overridesStore.value = { hook: [route("claude-cli", "opus")] };
+    subscriptionCall.mockRejectedValue(new QuotaExhaustedError("limit"));
+    await expect(textProvider().generateText({ job: "hook", system: "s", prompt: "p" })).rejects.toThrow(QuotaExhaustedError);
+    expect(kindsCalled()).toEqual(["claude"]);
+  });
+
+  it("mọi route trong chuỗi hết quota → QuotaExhaustedError", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockRejectedValue(new QuotaExhaustedError("hết"));
+    await expect(textProvider().generateText({ job: "seo", system: "s", prompt: "p" })).rejects.toThrow(QuotaExhaustedError);
+    expect(kindsCalled()).toEqual(["codex", "gemini"]);
+  });
+
+  it("ghi đè trong DB thắng mặc định", async () => {
+    const { textProvider } = await import("./index");
+    overridesStore.value = { seo: [route("gemini-cli", "gemini-4-carbon-medium")] } satisfies JobOverrides;
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    expect(kindsCalled()).toEqual(["gemini"]);
+  });
+
+  it("ghi đè chứa tuyến API trả phí bị bỏ, rơi về mặc định", async () => {
+    const { textProvider } = await import("./index");
+    overridesStore.value = { seo: [route("anthropic", "claude-opus-5-5")] };
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    expect(kindsCalled()).toEqual(["codex"]);
+  });
+
+  it("route Gemini API cũ dùng AI dự phòng khi chưa đăng nhập Gemini CLI", async () => {
+    const { textProvider } = await import("./index");
+    delete process.env.GEMINI_OAUTH_CREDS;
+    overridesStore.value = { seo: [route("gemini"), route("codex-cli")] };
+    await expect(textProvider().generateText({ job: "seo", system: "s", prompt: "p" })).resolves.toBe("codex");
+  });
+
+  it("generateJson chuyển nguyên yêu cầu (kèm job) cho provider", async () => {
+    const { z } = await import("zod");
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockResolvedValue({ scene: "ok" });
+    const req = { job: "film-editor" as const, system: "d", prompt: "p", schema: z.object({ scene: z.string() }) };
+    await expect(textProvider().generateJson(req)).resolves.toEqual({ scene: "ok" });
+    expect(subscriptionCall.mock.calls).toEqual([["codex", req]]);
+  });
+
+  it("film-editor: cùng một chuỗi Astra → Opus bất kể nội dung cửa sổ", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockRejectedValueOnce(new Error("lỗi")).mockResolvedValueOnce("OPUS");
+    await expect(textProvider().generateText({ job: "film-editor", system: "s", prompt: "cửa sổ 7" })).resolves.toBe("OPUS");
+    expect(kindsCalled()).toEqual(["codex", "claude"]);
+  });
+
+  it("không có AI nào chạy được → lỗi nêu thiếu đăng nhập", async () => {
+    const { textProvider } = await import("./index");
+    delete process.env.CODEX_TEXT_AUTH_JSON;
+    delete process.env.GEMINI_OAUTH_CREDS;
+    await expect(textProvider().generateText({ job: "seo", system: "s", prompt: "p" })).rejects.toThrow(/Chưa có AI/);
   });
 });
 
-it("route Gemini API cũ dùng AI dự phòng khi chưa đăng nhập CLI, dù có API key", async () => {
-  process.env.GEMINI_API_KEY = "legacy-key";
-  delete process.env.GEMINI_OAUTH_CREDS;
-  delete process.env.MATON_AGY_BIN;
-  const { textProvider } = await import("./index");
-  await expect(textProvider().generateText({
-    system: "s", prompt: "p",
-    routes: [{ provider: "gemini", model: "" }, { provider: "anthropic", model: "model-a" }],
-  })).resolves.toBe("A");
+describe("provider trực tiếp", () => {
+  it("providerFor gọi được không cần job (chẩn đoán kết nối)", async () => {
+    const { providerFor } = await import("./index");
+    await expect(providerFor({ provider: "codex-cli", model: "" }).generateText({ system: "s", prompt: "p" })).resolves.toBe("codex");
+  });
 });
 
-it("continues the same structured request on Codex when a Claude-only role exhausts its subscription", async () => {
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-token";
-  process.env.CODEX_TEXT_AUTH_JSON = "test-codex";
-  const { z } = await import("zod");
-  const { textProvider } = await import("./index");
-  subscriptionCall.mockReset().mockRejectedValueOnce(new QuotaExhaustedError("limit")).mockResolvedValueOnce({ scene: "continued" });
-  const req = { system: "director", prompt: "revise scene 24", schema: z.object({ scene: z.string() }), routes: [{ provider: "claude-cli" as const, model: "opus" }] };
-  await expect(textProvider().generateJson(req)).resolves.toEqual({ scene: "continued" });
-  expect(subscriptionCall.mock.calls).toEqual([["claude", req], ["codex", req]]);
+describe("RouterProvider ghi thống kê theo lượt (AC-9)", () => {
+  it("mỗi tuyến đã thử được ghi một dòng: lỗi thường tính failures, tuyến sau thành công ghi token đã thu", async () => {
+    const { reportCliUsage } = await import("./cli-usage");
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockImplementation(async (kind: string) => {
+      if (kind === "codex") throw new Error("lỗi tạm");
+      reportCliUsage({ tokensIn: 40, tokensOut: 8, costUsd: null });
+      return "G";
+    });
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    const rows = recorded.mock.calls.map(([delta]) => delta);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ job: "seo", provider: "codex-cli", calls: 1, failures: 1, quotaHits: 0, tokensIn: null });
+    expect(rows[1]).toMatchObject({ job: "seo", provider: "gemini-cli", calls: 1, failures: 0, tokensIn: 40, tokensOut: 8 });
+    expect(rows[1].durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("hết quota ghi quotaHits, không tính failures", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockRejectedValue(new QuotaExhaustedError("hết"));
+    await expect(textProvider().generateText({ job: "seo", system: "s", prompt: "p" })).rejects.toThrow(QuotaExhaustedError);
+    const rows = recorded.mock.calls.map(([delta]) => delta);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.quotaHits === 1 && row.failures === 0)).toBe(true);
+  });
+
+  it("CLI không trả token → tokens null, không 0", async () => {
+    const { textProvider } = await import("./index");
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    expect(recorded.mock.calls[0][0]).toMatchObject({ tokensIn: null, tokensOut: null, costMicros: null });
+  });
 });

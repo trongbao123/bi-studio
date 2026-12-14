@@ -6,7 +6,7 @@ import { claudeCredentials, CliProvider, cliReady, codexImage } from "@/lib/ai/c
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { callVidiq, closeVidiq, vidiqSchema } from "./vidiq";
 import { saveCliStatus, type CliStatus } from "@/lib/ai/cli-status";
-import { defaultRouting, isCli, PROVIDERS } from "@/lib/ai/routing";
+import { isCli, PROVIDERS } from "@/lib/ai/routing";
 import { loadSecrets } from "@/lib/secrets";
 
 async function main() {
@@ -26,9 +26,8 @@ async function main() {
       failed++;
       continue;
     }
-    // Gọi đúng model mặc định đang dùng (model rẻ của gói).
-    const model = defaultRouting().story.find((x) => x.provider === p.id)?.model ?? "";
-    const ai = providerFor({ provider: p.id, model });
+    // Chẩn đoán kết nối: gọi model mặc định của gói, không qua router nên không thuộc job nào.
+    const ai = providerFor({ provider: p.id, model: "" });
     const started = Date.now();
     try {
       const out = await ai.generateJson({

@@ -6,11 +6,6 @@ import { LIFE_DOCTOR_PASS_SCORE } from "./life-doctor";
 import type { LifeStoryBibleDraft } from "./life-bible";
 import { LIFE_OUTLINE_ROUNDS, runLifeOutlineDoctorRounds, type OutlineVerdict } from "./life-outline-rounds";
 
-vi.mock("@/lib/crew/overrides", () => ({
-  loadCrewOverrides: vi.fn(async () => ({})),
-  crewRoutes: vi.fn((id: string) => [{ provider: "claude-cli", model: `route-of-${id}` }]),
-}));
-
 const ai = { name: "fake", lastModel: "m-giả", generateText: vi.fn(), generateJson: vi.fn() } as unknown as TextProvider;
 const ctx = { chapterId: 10 };
 const story = { title: "Tiêu đề", outline: "Dàn ý", number: 3 };
@@ -96,24 +91,23 @@ describe("runLifeOutlineDoctorRounds", () => {
     expect(await outcome).toMatchObject({ bible: bibleNamed("bản 1"), score: 80 });
   });
 
-  it("[AC-2] mỗi lượt sửa nhận bản vừa chấm cùng đúng verdict của nó và tuyến story-architect", async () => {
+  it("[AC-2] mỗi lượt sửa nhận bản vừa chấm cùng đúng verdict của nó", async () => {
     const { outcome, revise } = run([70, 75, 96]);
 
     await outcome;
 
-    const [, firstRevision] = revise.mock.calls[0] as unknown as [unknown, { bible: unknown; verdict: { score: number }; routes: unknown }];
-    expect(firstRevision).toMatchObject({ bible: bibleNamed("bản 1"), verdict: { score: 70 }, routes: [{ provider: "claude-cli", model: "route-of-story-architect" }] });
+    const [, firstRevision] = revise.mock.calls[0] as unknown as [unknown, { bible: unknown; verdict: { score: number } }];
+    expect(firstRevision).toMatchObject({ bible: bibleNamed("bản 1"), verdict: { score: 70 } });
     const [, secondRevision] = revise.mock.calls[1] as unknown as [unknown, { bible: unknown; verdict: { score: number } }];
     expect(secondRevision).toMatchObject({ bible: bibleNamed("bản 2"), verdict: { score: 75 } });
   });
 
-  it("[vòng 2] chấm bằng tuyến outline-doctor (mặc định = chuỗi critic) và truyền ngữ cảnh truyện cho cả chấm lẫn sửa", async () => {
+  it("[vòng 2] truyền ngữ cảnh truyện cho cả chấm lẫn sửa", async () => {
     const { outcome, critique, revise } = run([70, 96]);
 
     await outcome;
 
-    const [, request] = critique.mock.calls[0] as unknown as [unknown, { routes: unknown; story: unknown }];
-    expect(request.routes).toEqual([{ provider: "claude-cli", model: "route-of-outline-doctor" }]);
+    const [, request] = critique.mock.calls[0] as unknown as [unknown, { story: unknown }];
     expect(request.story).toBe(story);
     expect((revise.mock.calls[0] as unknown as [unknown, { story: unknown }])[1].story).toBe(story);
   });

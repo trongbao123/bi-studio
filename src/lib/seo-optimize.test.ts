@@ -49,6 +49,7 @@ describe("optimizeMeta", () => {
     const prompt = generateJson.mock.calls[0][0].prompt as string;
     expect(prompt).toContain("Thiếu tên truyện");
     expect(prompt).not.toContain(AI_NOTE);
+    expect(generateJson.mock.calls[0][0].job).toBe("seo");
   });
   it("tiêu đề có điểm vidIQ thì giữ nguyên, chỉ sửa phần còn lại", async () => {
     generateJson.mockResolvedValue(strong);

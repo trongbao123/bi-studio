@@ -6,12 +6,12 @@ const load = () => import("./render");
 describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("chuyện đời: VieNeu trước, ivoi dự phòng; người kể theo giới tính", async () => {
+  it("chuyện đời: chỉ VieNeu (không ivoi dù có khoá); người kể theo giới tính", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");
     const { narratorEngines } = await load();
     const { LIFE_TTS_VOICE_FEMALE } = await import("@/lib/story/life");
     const male = narratorEngines({ life: true, history: false, voice: "Algenib" });
-    expect(male.map((e) => e.name)).toEqual(["VieNeu", "ivoi"]);
+    expect(male.map((e) => e.name)).toEqual(["VieNeu"]);
     expect(male[0].narrator).toBe("Đức Trí");
     expect(narratorEngines({ life: true, history: false, voice: LIFE_TTS_VOICE_FEMALE })[0].narrator).toBe("Thục Đoan");
   });
@@ -29,15 +29,16 @@ describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
     expect(narratorEngines({ life: false, history: true, voice: "" })[0]).toMatchObject({ name: "VieNeu", narrator: "Thanh Bình" });
   });
 
-  it("TTS_ENGINE=ivoi bỏ VieNeu; =gemini bỏ cả hai; truyện thường không dùng bộ máy ngoài", async () => {
+  it("TTS_ENGINE=ivoi bỏ VieNeu; =gemini không còn bộ máy nào; truyện thường cũng đọc bằng VieNeu", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const { narratorEngines } = await load();
     vi.stubEnv("TTS_ENGINE", "ivoi");
     expect(narratorEngines({ life: true, history: false, voice: "" }).map((e) => e.name)).toEqual(["ivoi"]);
     vi.stubEnv("TTS_ENGINE", "gemini");
     expect(narratorEngines({ life: true, history: false, voice: "" })).toEqual([]);
     vi.stubEnv("TTS_ENGINE", "");
-    expect(narratorEngines({ life: false, history: false, voice: "" })).toEqual([]);
+    expect(narratorEngines({ life: false, history: false, voice: "" }).map((e) => e.name)).toEqual(["VieNeu"]);
   });
 
   it("tên file giọng có dấu/khoảng trắng an toàn; tên cũ giữ nguyên (không mất cache)", async () => {
@@ -52,7 +53,7 @@ describe("VieNeu phân vai chuyện đời", { timeout: 30_000 }, () => {
   it("VieNeu giữ giọng người kể đã chọn, phân giọng thoại; không nhấn nhá theo cảm xúc/thẻ (LIFE-VOICE-CLEAN AC-1/AC-2)", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");
     const { narratorEngines } = await load();
-    const [vieneu, ivoi] = narratorEngines({ life: true, history: false, voice: "Algenib" });
+    const [vieneu] = narratorEngines({ life: true, history: false, voice: "Algenib" });
     const { directedVoiceGroups } = await load();
     const groups = directedVoiceGroups({
       narrator: { gender: "male", age: 60 }, characters: [{ name: "Lan", gender: "female", age: 30 }],
@@ -67,13 +68,12 @@ describe("VieNeu phân vai chuyện đời", { timeout: 30_000 }, () => {
     expect(groups?.[1][0]).toMatchObject({ voice: "vieneu-Ngọc Linh" });
     expect(groups?.[1][0]).not.toHaveProperty("speed");
     expect(vieneu.natural).toBe(true);
-    expect(ivoi.natural).toBeFalsy();
     vi.unstubAllEnvs();
   });
 });
 
 describe("ghi bộ máy đọc vào VideoMeta.ttsEngine", { timeout: 30_000 }, () => {
-  it("VieNeu / ivoi / không bộ máy ngoài = Gemini", async () => {
+  it("VieNeu / ivoi / null (dữ liệu cũ) = gemini", async () => {
     const { ttsEngineId } = await load();
     expect(ttsEngineId({ name: "VieNeu" })).toBe("vieneu");
     expect(ttsEngineId({ name: "ivoi" })).toBe("ivoi");

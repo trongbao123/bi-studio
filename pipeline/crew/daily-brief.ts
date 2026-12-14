@@ -6,9 +6,7 @@
 import { and, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, crewJobs, crewLessons, series, videos, type CrewJob } from "@/db/schema";
-import type { Route } from "@/lib/ai/routing";
-import type { TextProvider } from "@/lib/ai/types";
-import { crewRoutes, loadCrewOverrides } from "@/lib/crew/overrides";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { aiQcSkipWarning, crewStats, type CrewStats } from "@/lib/crew/stats";
 import { escapeHtml, notify as defaultNotify } from "@/lib/notify";
 import { CrewRecorder } from "../crew";
@@ -24,12 +22,6 @@ const PERCENT_SCALE = 100;
 const BRIEF_MAX_LINES = 12;
 
 export const DAILY_BRIEF_KEY = "daily_brief";
-
-/** Producer không có AI riêng trong sổ nhân sự (`crewRoutes("producer")` luôn có `claude-cli`) — chuỗi này chỉ dùng khi ghi đè trên web xoá hết chuỗi AI của vai, tránh rơi về chuỗi viết truyện (ruling task-16). */
-const FALLBACK_PRODUCER_ROUTES: Route[] = [
-  { provider: "claude-cli", model: "" },
-  { provider: "gemini", model: "" },
-];
 
 /** Video đã đăng hôm qua (theo ngày VN) — đủ để viết 1 dòng bản tin. */
 export type PublishedVideoRow = { id: number; title: string; channel: string };
@@ -48,7 +40,7 @@ export type DailyBriefDeps = {
   notify: (text: string) => Promise<boolean>;
 };
 
-export type DailyBriefInput = { provider: TextProvider; recorder?: CrewRecorder; deps?: Partial<DailyBriefDeps> };
+export type DailyBriefInput = { provider: RoutedTextProvider; recorder?: CrewRecorder; deps?: Partial<DailyBriefDeps> };
 
 /** Điểm QC gần nhất (lượt `qc` đã xong, có điểm) của một video, đọc từ CÙNG dữ liệu `crewStats` đã dùng — không truy vấn DB lần hai. `null` = chưa chấm xong. */
 function qcScoreOf(jobs: CrewJob[], videoId: number): number | null {
@@ -94,25 +86,18 @@ function composeBriefText(bodyLines: string[], warning: string | null): string {
   return lines.slice(0, BRIEF_MAX_LINES).join("\n");
 }
 
-function producerRoutes(overrides: Awaited<ReturnType<typeof loadCrewOverrides>>): Route[] {
-  const routes = crewRoutes("producer", overrides);
-  return routes.length > 0 ? routes : FALLBACK_PRODUCER_ROUTES;
-}
-
-type WriteBriefTextInput = { stats: CrewStats; published: PublishedVideoRow[]; jobs: CrewJob[]; lessons: LessonsOverview; provider: TextProvider };
+type WriteBriefTextInput = { stats: CrewStats; published: PublishedVideoRow[]; jobs: CrewJob[]; lessons: LessonsOverview; provider: RoutedTextProvider };
 
 /** Xin AI viết bản tin ≤ 12 dòng từ số liệu thật; AI lỗi (quota/mạng) thì dùng bản tin số liệu thô (không chặn job daily). */
 async function writeBriefText(o: WriteBriefTextInput): Promise<string> {
   const digest = digestLines(o.stats, o.published, o.jobs, o.lessons);
   const warning = skipWarningLine(o.stats);
   try {
-    const routes = producerRoutes(await loadCrewOverrides().catch(() => ({})));
     const text = await o.provider.generateText({
       system:
         "Bạn là Executive Producer của đoàn phim AI — viết bản tin ngày NGẮN (tối đa 12 dòng), tiếng Việt, cho chủ kênh đọc nhanh trên Telegram: video đăng hôm qua (tên, điểm QC), tốc độ đoàn tuần qua (nút thắt, QC AI bị skip, lead time), quy tắc Sổ kinh nghiệm mới/đang giữ/đã gỡ. Chỉ dùng số liệu đã cho, không suy diễn thêm. Không lời chào/kết, không markdown.",
       prompt: digest.join("\n"),
-      routes,
-      role: "producer",
+      job: "producer",
       tier: "cheap",
     });
     const bodyLines = text.split("\n").map((line) => line.trim()).filter(Boolean);

@@ -2,7 +2,7 @@
 // thời gian theo giọng đọc. Mỗi loại cảnh có một renderer riêng (scene-map / scene-card / scene-art / scene-terrain).
 import { z } from "zod";
 import { sentences, type Cue } from "@/../pipeline/text";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import type { PromptPair } from "./prompts";
 
@@ -103,18 +103,20 @@ export async function directorRequest(script: string, dossier: string, topic?: s
   };
 }
 
-export async function generateStoryboard(ai: TextProvider, request: PromptPair): Promise<DirectedScene[]> {
+/** Đạo diễn AI (job film-director) chia kịch bản lịch sử thành các cảnh có loại, camera và sfx. */
+export async function generateStoryboard(ai: RoutedTextProvider, request: PromptPair): Promise<DirectedScene[]> {
   const { scenes } = await ai.generateJson({
     ...request,
     schema: storyboardSchema,
     temperature: 0.4,
-    task: "scenes",
+    job: "film-director",
     maxOutputTokens: 32_000,
   });
   return scenes.sort((a, b) => a.from - b.from);
 }
 
-export async function directScript(ai: TextProvider, script: string, dossier: string, topic?: string) {
+/** Dựng yêu cầu đạo diễn từ kịch bản, hồ sơ tư liệu và đề tài rồi gọi `generateStoryboard`. */
+export async function directScript(ai: RoutedTextProvider, script: string, dossier: string, topic?: string) {
   return generateStoryboard(ai, await directorRequest(script, dossier, topic));
 }
 

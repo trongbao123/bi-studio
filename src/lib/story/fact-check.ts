@@ -1,7 +1,7 @@
 // Soát sự thật kịch bản lịch sử: một lượt AI riêng (khác lượt viết) đối chiếu mọi khẳng định với hồ sơ tư liệu,
 // trả các câu không được ủng hộ kèm câu sửa → vá chuỗi → soát lại. Kênh không hư cấu: còn lỗi thì không render.
 import { z } from "zod";
-import type { TextProvider } from "@/lib/ai/types";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { FactIssue } from "./history-types";
 
 /** Số vòng vá tối đa (tổng số lượt soát = 1 + số vòng vá). */
@@ -81,14 +81,14 @@ export function applyFactFixes(script: string, issues: FactIssue[]): string {
 }
 
 /** Soát → vá → soát lại (tối đa FACT_FIX_ROUNDS vòng vá). Trả kịch bản cuối + lỗi còn lại (rỗng = đạt). */
-export async function factCheckScript(ai: TextProvider, script: string, dossierText: string): Promise<{ script: string; issues: FactIssue[] }> {
+export async function factCheckScript(ai: RoutedTextProvider, script: string, dossierText: string): Promise<{ script: string; issues: FactIssue[] }> {
   let current = script;
   for (let round = 0; ; round++) {
     const { issues } = await ai.generateJson({
       ...factCheckPrompt(current, dossierText),
       schema: factIssuesSchema,
       temperature: 0,
-      task: "story",
+      job: "fact-check",
       // Model có suy nghĩ tính cả phần suy nghĩ vào giới hạn này — 8k từng làm JSON bị cắt giữa chừng.
       maxOutputTokens: FACT_CHECK_MAX_OUTPUT_TOKENS,
     });

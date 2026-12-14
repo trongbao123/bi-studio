@@ -120,6 +120,13 @@
       "when": 1797061231976,
       "tag": "0016_slim_the_anarchist",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797181227365,
+      "tag": "0017_ai_job_usage",
+      "breakpoints": true
     }
   ]
 }

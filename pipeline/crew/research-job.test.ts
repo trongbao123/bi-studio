@@ -240,6 +240,7 @@ describe("proposeTopics", () => {
     const result = await proposeTopics({ channel: "lich-su", outliers: FLAGGED, textProvider: { generateJson } as unknown as TextProvider });
     expect(grokChatMock).not.toHaveBeenCalled();
     expect(generateJson).toHaveBeenCalledTimes(1);
+    expect(generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "researcher" }));
     expect(result).toEqual(PROPOSAL);
   });
 

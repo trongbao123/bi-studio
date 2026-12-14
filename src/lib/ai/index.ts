@@ -6,10 +6,14 @@ import { GeminiProvider, QuotaExhaustedError } from "./gemini";
 import { OpenAIProvider } from "./openai";
 import { OpenRouterProvider } from "./openrouter";
 import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
-import { accountGeminiRoutes, DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, normalizeRouting, PLAN_MODEL, PROVIDERS, ROUTING_KEY, type ImageRoute, type ProviderId, type Route, type Routing } from "./routing";
-import type { JsonRequest, TextProvider, TextRequest } from "./types";
+import { collectCliUsage } from "./cli-usage";
+import { buildUsageDelta, recordJobUsage, type CliUsage } from "./job-usage";
+import { isAiJobId, jobById, type AiJobId } from "./jobs";
+import { loadJobOverrides, resolveJobChain } from "./job-routing";
+import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, PROVIDERS, type ImageRoute, type ProviderId, type Route } from "./routing";
+import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest, TextProvider } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
-import { withUsageRole } from "./usage";
+import { withJob } from "./usage";
 
 export type { TextProvider } from "./types";
 export { QuotaExhaustedError } from "./gemini";
@@ -58,20 +62,6 @@ export function providerFor(route: Route): TextProvider {
   return p;
 }
 
-let routingCache: { at: number; value: Routing } | null = null;
-
-/** Cài đặt định tuyến (lưu trong DB), nhớ 60 giây để không truy vấn mỗi lần gọi AI. */
-export async function loadRouting(fresh = false): Promise<Routing> {
-  if (!fresh && routingCache && Date.now() - routingCache.at < 60_000) return routingCache.value;
-  let raw: unknown = null;
-  if (process.env.DATABASE_URL) {
-    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ROUTING_KEY)).catch(() => []);
-    raw = row?.value ?? null;
-  }
-  routingCache = { at: Date.now(), value: normalizeRouting(raw) };
-  return routingCache.value;
-}
-
 /** Thứ tự AI vẽ ảnh đã lưu (trang Cài đặt AI). */
 export async function loadImageRouting(): Promise<ImageRoute[]> {
   if (!process.env.DATABASE_URL) return normalizeImageRouting(null);
@@ -79,40 +69,44 @@ export async function loadImageRouting(): Promise<ImageRoute[]> {
   return normalizeImageRouting(row?.value ?? null);
 }
 
+/** Một lần thử một tuyến của chuỗi, đủ để ghi thống kê. */
+type RouteAttempt = { job: AiJobId; route: Route; ok: boolean; limited: boolean; startedAt: number; usage: CliUsage | null };
+
 /**
- * Gộp nhiều AI theo việc: thử lần lượt theo thứ tự trong cài đặt (bỏ qua AI chưa có key).
+ * Gộp nhiều AI theo việc: thử lần lượt theo chuỗi hiệu lực của `job` (bỏ qua AI chưa có key).
  * AI nào lỗi / hết quota / từ chối thì sang AI kế tiếp; tất cả đều hết quota mới báo QuotaExhaustedError để job chờ lượt sau.
+ * Không tự chèn route ngoài chuỗi.
  */
-class RouterProvider implements TextProvider {
+class RouterProvider implements RoutedTextProvider {
   readonly name = "router";
   lastModel?: string;
 
-  private async chainFor(req: TextRequest): Promise<Route[]> {
-    const task = req.task ?? (req.tier === "cheap" ? "summary" : "story");
-    const configured = req.routes?.length ? req.routes : (await loadRouting())[task];
-    return accountGeminiRoutes(configured).filter((route) => canRun(route.provider));
+  private async chainFor(job: unknown): Promise<Route[]> {
+    if (!isAiJobId(job)) throw new Error(`Thiếu hoặc sai job AI: "${String(job)}" — nơi gọi phải khai một id trong AI_JOBS.`);
+    if (jobById(job).kind === "local") throw new Error(`Việc "${job}" chạy engine local, không gọi AI văn bản qua router.`);
+    const { routes } = resolveJobChain(job, await loadJobOverrides());
+    return routes.filter((route) => canRun(route.provider));
   }
 
-  private async run<T>(req: TextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
+  private async run<T>(req: RoutedTextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
     await loadSecrets();
-    const chain = await this.chainFor(req);
-    if (!chain.length) throw new Error("Chưa có AI nào dùng được — thêm ít nhất một API key (Gemini, Claude hoặc ChatGPT).");
+    const chain = await this.chainFor(req.job);
+    if (!chain.length) throw new Error(`Chưa có AI nào dùng được cho việc "${req.job}" — kiểm tra đăng nhập gói (Claude, ChatGPT, Gemini) trên runner.`);
     let quota = 0;
     let last: unknown;
     for (const route of chain) {
       const p = providerFor(route);
+      const startedAt = Date.now();
       try {
-        const out = await call(p);
+        const { result, usage } = await collectCliUsage(() => call(p));
+        this.recordRoute({ job: req.job, route, ok: true, limited: false, startedAt, usage });
         this.lastModel = p.lastModel;
-        return out;
+        return result;
       } catch (e) {
         last = e;
-        if (e instanceof QuotaExhaustedError) {
-          quota++;
-          if (route.provider === "claude-cli" && !chain.some(candidate => candidate.provider === "codex-cli") && canRun("codex-cli")) {
-            chain.push({ provider: "codex-cli", model: PLAN_MODEL.codex });
-          }
-        }
+        const limited = e instanceof QuotaExhaustedError;
+        this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: (e as { usage?: CliUsage | null }).usage ?? null });
+        if (limited) quota++;
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
     }
@@ -121,18 +115,23 @@ class RouterProvider implements TextProvider {
     throw last instanceof Error ? last : new Error(detail);
   }
 
-  generateText(req: TextRequest) {
-    return withUsageRole(req.role ?? req.task ?? req.tier, () => this.run(req, (p) => p.generateText(req)));
+  /** Ghi thống kê một tuyến đã thử (không chờ): lượt, lỗi/hết quota, thời gian, token nếu CLI trả. */
+  private recordRoute(o: RouteAttempt): void {
+    recordJobUsage(buildUsageDelta({ job: o.job, provider: o.route.provider, model: o.route.model, ok: o.ok, limited: o.limited, durationMs: Date.now() - o.startedAt, usage: o.usage }));
   }
 
-  generateJson<T>(req: JsonRequest<T>) {
-    return withUsageRole(req.role ?? req.task ?? req.tier, () => this.run(req, (p) => p.generateJson(req)));
+  generateText(req: RoutedTextRequest) {
+    return withJob(req.job, () => this.run(req, (p) => p.generateText(req)));
+  }
+
+  generateJson<T>(req: RoutedJsonRequest<T>) {
+    return withJob(req.job, () => this.run(req, (p) => p.generateJson(req)));
   }
 }
 
 let router: RouterProvider | undefined;
 
-export function textProvider(): TextProvider {
+export function textProvider(): RoutedTextProvider {
   router ??= new RouterProvider();
   return router;
 }

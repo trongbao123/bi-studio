@@ -102,8 +102,8 @@ export type FlowData = {
   ai: {
     /** Model vẽ ảnh thật (hoặc dự kiến) của video này. */
     image: ImagePick;
-    /** Chuỗi AI (theo thứ tự ưu tiên) cho từng việc chữ — đổi nhanh ngay trong bảng. */
-    text?: { story: Route[]; meta: Route[]; scenes: Route[] };
+    /** Chuỗi AI hiệu lực (theo thứ tự ưu tiên) của từng việc chữ: viết chương (writer), SEO (seo), prompt ảnh (scene-prompts), xu hướng (trend-analyst). */
+    text?: { writer: Route[]; seo: Route[]; scenePrompts: Route[]; trendAnalyst: Route[] };
     /** Hãng đã có API key. */
     available?: ProviderId[];
   };
@@ -280,7 +280,7 @@ function trendsCard(d: FlowData): CardView {
 
 function chapterCard(d: FlowData): CardView {
   const reuse = d.video.meta?.compilation;
-  const route = firstUsableRoute(d.ai.text?.story ?? [], d.ai.available ?? []);
+  const route = firstUsableRoute(d.ai.text?.writer ?? [], d.ai.available ?? []);
   const chips = [d.series.bibleExcerpt && "Story bible", d.prevSummary && "Tóm tắt chương trước"].filter(Boolean) as string[];
   const base = { id: "chapter" as const, title: CARD_TITLES.chapter, state: "done" as const, links: [] };
   if (reuse) return { ...base, subtitle: reuseText(reuse), ai: null, metrics: [reuseText(reuse)], chips: [] };

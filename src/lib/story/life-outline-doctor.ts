@@ -1,6 +1,5 @@
 // Outline Doctor chuyện đời: chấm HỒ SƠ truyện (kế hoạch) của Story Architect theo cùng thang 100 / 7 trục với Script Doctor, và dựng lượt
 // Architect sửa hồ sơ theo nhận xét. Phần gọi AI một lượt; vòng lặp nhiều lượt + ghi job ở life-outline-rounds.ts.
-import type { Route } from "@/lib/ai/routing";
 import type { Ai, Prompt } from "./editor";
 import { doctorReasons, lifeDoctorRubricText, lifeDoctorSchema, lifeDoctorScore, type LifeDoctorCritique } from "./life-doctor";
 import { lifeBibleText, lifeStoryBibleSchema, type LifeArchitectInput, type LifeStoryBibleContent, type LifeStoryBibleDraft } from "./life-bible";
@@ -58,19 +57,17 @@ Trả về:
   };
 }
 
-/** Đầu vào `critiqueLifeOutline`: hồ sơ cần chấm và chuỗi AI (đã lọc tuyến miễn phí) của vai chấm. */
-export type CritiqueLifeOutlineInput = { bible: LifeStoryBibleContent; story: LifeArchitectInput; routes: Route[] };
+/** Đầu vào `critiqueLifeOutline`: hồ sơ cần chấm và bối cảnh truyện. */
+export type CritiqueLifeOutlineInput = { bible: LifeStoryBibleContent; story: LifeArchitectInput };
 
 /** Outline Doctor chấm một lượt: điểm tổng do code cộng từ bảng điểm (không tin điểm model tự tính). */
-export async function critiqueLifeOutline(ai: Ai, { bible, story, routes }: CritiqueLifeOutlineInput): Promise<LifeOutlineVerdict> {
+export async function critiqueLifeOutline(ai: Ai, { bible, story }: CritiqueLifeOutlineInput): Promise<LifeOutlineVerdict> {
   const verdict = await ai.generateJson({
     ...lifeOutlineDoctorPrompt({ bibleText: lifeBibleText(bible, FULL_BIBLE_TEXT_MAX_CHARS), story }),
     schema: lifeOutlineDoctorSchema,
     temperature: OUTLINE_DOCTOR_TEMPERATURE,
     tier: "quality",
-    task: "story",
-    role: "outline-doctor",
-    routes,
+    job: "outline-doctor",
     maxOutputTokens: OUTLINE_DOCTOR_MAX_OUTPUT_TOKENS,
   });
   return {
@@ -115,7 +112,7 @@ Trả LẠI hồ sơ ĐẦY ĐỦ (mọi khoá như hồ sơ hiện tại, khôn
 }
 
 /** Đầu vào `reviseLifeStoryBible`. */
-export type ReviseLifeStoryBibleInput = LifeOutlineRevisionPromptInput & { routes: Route[] };
+export type ReviseLifeStoryBibleInput = LifeOutlineRevisionPromptInput;
 
 /**
  * Architect sửa hồ sơ theo nhận xét critical/major của Outline Doctor.
@@ -123,16 +120,14 @@ export type ReviseLifeStoryBibleInput = LifeOutlineRevisionPromptInput & { route
  * @returns Hồ sơ đầy đủ đã qua `lifeStoryBibleSchema`; `null` (không gọi AI) khi không có lỗi loại ngay lẫn nhận xét critical/major nào để sửa.
  * @throws Lỗi AI/JSON sai schema — nơi gọi giữ bản đã chấm.
  */
-export async function reviseLifeStoryBible(ai: Ai, { bible, story, verdict, routes }: ReviseLifeStoryBibleInput): Promise<LifeStoryBibleDraft | null> {
+export async function reviseLifeStoryBible(ai: Ai, { bible, story, verdict }: ReviseLifeStoryBibleInput): Promise<LifeStoryBibleDraft | null> {
   if (!listOutlineRevisionTasks(verdict).length) return null;
   return ai.generateJson({
     ...lifeOutlineRevisionPrompt({ bible, story, verdict }),
     schema: lifeStoryBibleSchema,
     temperature: REVISION_TEMPERATURE,
     tier: "quality",
-    task: "story",
-    role: "story-architect",
-    routes,
+    job: "story-architect",
     maxOutputTokens: REVISION_MAX_OUTPUT_TOKENS,
   });
 }

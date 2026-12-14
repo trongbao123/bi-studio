@@ -75,7 +75,7 @@ async function writeMeta(o: EpisodeInput, seoText: string | null, total: number)
     schema: episodeSchema,
     temperature: 0.8,
     tier: "quality",
-    task: "meta",
+    job: "seo",
   });
 }
 

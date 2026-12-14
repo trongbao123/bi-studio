@@ -6,6 +6,8 @@ import { db } from "@/db";
 import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import { VoiceUnavailableError } from "./voice-engines-policy";
+import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, planChapters, writeChapterStep } from "@/lib/story/service";
@@ -162,6 +164,7 @@ async function renderQueue(failures: string[]) {
       if (outcome === "rendered") run.rendered++;
     } catch (e) {
       if (e instanceof LifeScenesPendingError) return console.log(`⏱ Video #${videoId}: ${e.message}`);
+      if (e instanceof VoiceUnavailableError) return console.log(`⏸ Video #${videoId}: giọng đọc chưa dùng được, chờ lượt sau — ${e.message}`);
       if (e instanceof QuotaExhaustedError) {
         quota = e.message;
         run.quotaHit = true;
@@ -498,9 +501,9 @@ export async function runDaily(maintenanceOnly = false) {
   if (failures.length) {
     await notify(`❌ <b>Job tự động có lỗi</b>\n${escapeHtml(failures.join("\n").slice(0, 800))}`);
     console.error("Lỗi:\n" + failures.join("\n"));
-    process.exit(1);
+    await exitWhenUsageSettled(1);
   }
 }
 
 // CLI: tsx pipeline/daily.ts — chạy runDaily() thật; import module này (test) không tự chạy job.
-if (process.argv[1]?.endsWith("daily.ts")) runDaily(process.env.DAILY_MAINTENANCE_ONLY === "true").then(() => process.exit(0));
+if (process.argv[1]?.endsWith("daily.ts")) runDaily(process.env.DAILY_MAINTENANCE_ONLY === "true").then(() => exitWhenUsageSettled(0));

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Cue } from "@/../pipeline/text";
-import { numberSentences, SCENE_MAX_SECONDS, SCENE_MIN_SECONDS, scenesToShots, storyboardPrompt, type DirectedScene } from "./storyboard";
+import type { TextProvider } from "@/lib/ai/types";
+import { generateStoryboard, numberSentences, SCENE_MAX_SECONDS, SCENE_MIN_SECONDS, scenesToShots, storyboardPrompt, type DirectedScene } from "./storyboard";
 
 const scene = (o: Partial<DirectedScene> & { from: number; to: number }): DirectedScene => ({
   kind: "map",
@@ -121,5 +122,14 @@ describe("đạo diễn ép bối cảnh cho tranh minh hoạ", () => {
     const cues: Cue[] = [{ start: 0, end: 3, text: "Câu một." }, { start: 3, end: 6, text: "Voi giẫm lên quân Thanh." }];
     const [first] = scenesToShots([{ kind: "art", from: 1, to: 1, camera: "hold", sfx: [] }], cues, 6);
     expect(first.narration).toBe("Voi giẫm lên quân Thanh.");
+  });
+});
+
+describe("generateStoryboard", () => {
+  it("gọi AI với job film-director", async () => {
+    const generateJson = vi.fn(async () => ({ scenes: [] }));
+    const ai = { name: "fake", generateText: vi.fn(), generateJson } as unknown as TextProvider;
+    await generateStoryboard(ai, { system: "S", prompt: "P" });
+    expect(generateJson).toHaveBeenCalledWith(expect.objectContaining({ job: "film-director" }));
   });
 });

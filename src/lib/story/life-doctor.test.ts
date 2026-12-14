@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Route } from "@/lib/ai/routing";
 import type { Ai } from "./editor";
 import { LIFE_SCRIPT_RULES } from "./life";
 import { LIFE_DISQUALIFIERS, LIFE_FORBIDDEN_TROPES, LIFE_STYLE_MASTER } from "./life-direction";
@@ -121,7 +120,6 @@ describe("lifeDoctorLintIssues (AC-9, case 19, 20)", () => {
 });
 
 describe("critiqueLifeScript (AC-7)", () => {
-  const routes: Route[] = [{ provider: "codex-cli", model: "" }];
   const text = "Đoạn 0 sạch.\n\nĐoạn 1 sạch.\n\nĐoạn 2: nước mắt tuôn như mưa.";
 
   function aiReturning(verdict: unknown) {
@@ -132,7 +130,7 @@ describe("critiqueLifeScript (AC-7)", () => {
   it("[case 28] bỏ score model tự cộng (95), dùng tổng bảng điểm do code tính (72)", async () => {
     const finding = { location: "hồi 3", problem: "bí mật lộ sớm", severity: "major", fix: "dời sang hồi 4" };
     const { ai } = aiReturning({ score: 95, breakdown: SEVENTY_TWO, findings: [finding], disqualifiers: [], bibleConflicts: [], issues: [] });
-    const result = await critiqueLifeScript(ai, { text, routes });
+    const result = await critiqueLifeScript(ai, { text });
     expect(result.score).toBe(72);
     expect(result.reasons).toEqual(["[major] hồi 3 — bí mật lộ sớm → dời sang hồi 4"]);
     expect(result.findings).toEqual([finding]);
@@ -143,19 +141,18 @@ describe("critiqueLifeScript (AC-7)", () => {
     const minor = { location: "đoạn 1", problem: "thoại lặp", severity: "minor", fix: "gọn lại" };
     const critical = { location: "toàn truyện", problem: "kết bằng bài giảng", severity: "critical", fix: "kết bằng hành động" };
     const { ai } = aiReturning({ breakdown: FULL, findings: [minor, critical], disqualifiers: ["ket-bai-giang"], bibleConflicts: [], issues: [] });
-    const result = await critiqueLifeScript(ai, { text, routes });
+    const result = await critiqueLifeScript(ai, { text });
     expect(result.score).toBe(LIFE_DOCTOR_CRITICAL_SCORE_CAP);
     expect(result.reasons[0]).toContain("[LOẠI NGAY]");
     expect(result.reasons[1]).toContain("[critical]");
     expect(result.reasons[2]).toContain("[minor]");
   });
 
-  it("gọi AI với tuyến critic, vai critic, trần 6000 token và hồ sơ trong prompt", async () => {
+  it("gọi AI với job script-critic, trần 6000 token và hồ sơ trong prompt", async () => {
     const { ai, generateJson } = aiReturning({ breakdown: FULL, findings: [], disqualifiers: [], bibleConflicts: [], issues: [] });
-    await critiqueLifeScript(ai, { text, routes, bibleText: "HỒ-SƠ-X" });
-    const request = generateJson.mock.calls[0] as unknown as [{ routes: Route[]; role: string; maxOutputTokens: number; prompt: string; schema: unknown }];
-    expect(request[0].routes).toBe(routes);
-    expect(request[0].role).toBe("critic");
+    await critiqueLifeScript(ai, { text, bibleText: "HỒ-SƠ-X" });
+    const request = generateJson.mock.calls[0] as unknown as [{ job: string; maxOutputTokens: number; prompt: string; schema: unknown }];
+    expect(request[0].job).toBe("script-critic");
     expect(request[0].maxOutputTokens).toBe(6000);
     expect(request[0].prompt).toContain("HỒ-SƠ-X");
     expect(request[0].schema).toBe(lifeDoctorSchema);
@@ -175,7 +172,7 @@ describe("critiqueLifeScript (AC-7)", () => {
         { para: 0, kind: "hook", note: "mở yếu", act: 1 },
       ],
     });
-    const { issues } = await critiqueLifeScript(ai, { text, routes });
+    const { issues } = await critiqueLifeScript(ai, { text });
     expect(issues[0]).toMatchObject({ act: 1, excerpt: "Đoạn 0 sạch." });
     expect(issues.map((i) => [i.para, i.note.startsWith("[sáo]") ? "sáo" : i.note])).toEqual([
       [0, "mở yếu"],
@@ -186,7 +183,7 @@ describe("critiqueLifeScript (AC-7)", () => {
 
   it("[AC-9] điểm 85 mà văn có câu sáo vẫn trả issue để Script Editor sửa", async () => {
     const { ai } = aiReturning({ breakdown: { ...FULL, plot: 10, climax: 5 }, findings: [], disqualifiers: [], bibleConflicts: [], issues: [] });
-    const result = await critiqueLifeScript(ai, { text, routes });
+    const result = await critiqueLifeScript(ai, { text });
     expect(result.score).toBe(85);
     expect(result.issues).toHaveLength(1);
     expect(result.issues[0].para).toBe(2);
