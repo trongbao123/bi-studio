@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => {
 });
 vi.mock("@/db", () => ({ db: mocks.db }));
 
-import { planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { manualRequeueValues, planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
 import { VoiceGiveUpError, VoiceUnavailableError } from "./voice-engines-policy";
 
 beforeEach(() => vi.clearAllMocks());
@@ -44,5 +45,14 @@ describe("resetVoiceFailStreak", () => {
     await resetVoiceFailStreak(7);
     expect(mocks.set).toHaveBeenCalledTimes(1);
     expect(mocks.where).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("manualRequeueValues (chủ kênh đưa lại hàng chờ)", () => {
+  it("xếp hàng lại, xoá lỗi và đưa bộ đếm thiếu giọng về 0", () => {
+    const values = manualRequeueValues();
+    const { params } = new PgDialect().sqlToQuery(values.meta);
+    expect(values).toMatchObject({ status: "queued", error: null });
+    expect(params.map(String).join("|")).toContain('"voiceFailStreak":0');
   });
 });
