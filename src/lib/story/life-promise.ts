@@ -1,0 +1,128 @@
+import type { Chapter } from "@/db/schema";
+
+/** Dạng chuẩn hoá Unicode dùng khi so khớp chữ tiếng Việt (dấu có thể ở dạng dựng sẵn hoặc tổ hợp). */
+export const UNICODE_FORM = "NFC";
+
+/** Đầu dòng ghi cảnh căng nhất mà tiêu đề hứa (1 câu) trong dàn ý. */
+export const LIFE_PROMISE_LINE_LABEL = "Lời hứa";
+
+/** Đầu dòng ghi chữ thumbnail (2–4 từ IN HOA) trong dàn ý. */
+export const LIFE_THUMB_LINE_LABEL = "Chữ thumbnail";
+
+/**
+ * Lời hứa đã khoá của một truyện chuyện đời — nguồn duy nhất cho writer, cổng mở đầu, render và thumbnail (chủ kênh 14/12/2026).
+ */
+export type LifePromise = {
+  /** Tiêu đề video đã khoá (`chapters.title`). */
+  title: string;
+  /** Cảnh căng nhất tiêu đề hứa; dàn ý cũ thiếu dòng "Lời hứa" thì bằng tiêu đề. */
+  scene: string;
+  /** Chữ thumbnail đã chốt ở dàn ý; null khi dàn ý chưa có. */
+  thumbText: string | null;
+  /** Vai vế rút từ tiêu đề và cảnh. */
+  roles: string[];
+};
+
+/** Vai vế ghép 2 từ — dò TRƯỚC vai đơn để "mẹ chồng" không bị đếm thành "mẹ" + "chồng". */
+const COMPOUND_ROLES = ["mẹ chồng", "bố chồng", "cha chồng", "mẹ vợ", "bố vợ", "cha vợ", "con dâu", "con rể", "con trai", "con gái"] as const;
+
+/** Vai vế đơn. */
+const SINGLE_ROLES = ["mẹ", "cha", "bố", "má", "con", "vợ", "chồng", "anh", "chị", "em", "ông", "bà", "cháu", "dâu", "rể"] as const;
+
+/** Cách gọi tắt chính đáng của vai ghép (thumbnail "MẸ ĐUỔI DÂU" cho truyện mẹ chồng – con dâu vẫn đúng lời hứa). */
+const ROLE_SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
+  "mẹ chồng": ["mẹ"],
+  "bố chồng": ["bố"],
+  "cha chồng": ["cha"],
+  "mẹ vợ": ["mẹ"],
+  "bố vợ": ["bố"],
+  "cha vợ": ["cha"],
+  "con dâu": ["dâu", "con"],
+  "con rể": ["rể", "con"],
+  "con trai": ["con"],
+  "con gái": ["con"],
+};
+
+/** Số từ của một vai vế ghép. */
+const COMPOUND_WORDS = 2;
+
+/** Tập vai ghép để tra O(1). */
+const COMPOUND_ROLE_SET: ReadonlySet<string> = new Set(COMPOUND_ROLES);
+
+/** Tập vai đơn để tra O(1). */
+const SINGLE_ROLE_SET: ReadonlySet<string> = new Set(SINGLE_ROLES);
+
+/** Ký tự không phải chữ/số/khoảng trắng — thay bằng khoảng trắng trước khi tách từ. */
+const NON_WORD_CHARS = /[^\p{L}\p{N}\s]/gu;
+
+/** Gạch đầu dòng và khoảng trắng đứng trước nhãn của một dòng dàn ý. */
+const LINE_BULLET_PREFIX = /^[\s\-•*]+/;
+
+/** Dấu ngăn nhãn khỏi giá trị trong dòng dàn ý. */
+const LABEL_SEPARATOR = ":";
+
+/** Tách chuỗi thành các từ chữ thường đã chuẩn hoá. */
+function wordsOf(text: string): string[] {
+  const cleaned = text.normalize(UNICODE_FORM).toLowerCase().replace(NON_WORD_CHARS, " ");
+
+  const words = cleaned.split(/\s+/).filter(Boolean);
+
+  return words;
+}
+
+/** Vai vế (không trùng, theo thứ tự xuất hiện) trong một chuỗi; vai ghép được dò trước nên không bị tách. */
+export function promiseRoles(text: string): string[] {
+  const words = wordsOf(text);
+  const roles: string[] = [];
+  let index = 0;
+  while (index < words.length) {
+    const pair = words.slice(index, index + COMPOUND_WORDS).join(" ");
+    const isCompound = COMPOUND_ROLE_SET.has(pair);
+    const role = isCompound ? pair : words[index];
+    if (isCompound || SINGLE_ROLE_SET.has(role)) {
+      roles.push(role);
+    }
+    index += isCompound ? COMPOUND_WORDS : 1;
+  }
+
+  const distinctRoles = [...new Set(roles)];
+
+  return distinctRoles;
+}
+
+/** Giá trị của dòng `<nhãn>: …` trong dàn ý (không phân biệt hoa thường, bỏ gạch đầu dòng); null nếu thiếu hoặc rỗng. */
+function labelledValue(outline: string, label: string): string | null {
+  const prefix = `${label.normalize(UNICODE_FORM).toLowerCase()}${LABEL_SEPARATOR}`;
+  for (const line of outline.normalize(UNICODE_FORM).split("\n")) {
+    const body = line.replace(LINE_BULLET_PREFIX, "");
+    if (body.toLowerCase().startsWith(prefix)) {
+      return body.slice(prefix.length).trim() || null;
+    }
+  }
+
+  return null;
+}
+
+/** Lời hứa đã khoá của chương: tiêu đề video + 2 dòng có nhãn trong dàn ý; thiếu dòng thì lùi về tiêu đề (không chặn truyện cũ). */
+export function lifePromiseOf(chapter: Pick<Chapter, "title" | "outline">): LifePromise {
+  const title = chapter.title.trim();
+  const scene = labelledValue(chapter.outline, LIFE_PROMISE_LINE_LABEL) ?? title;
+  const thumbText = labelledValue(chapter.outline, LIFE_THUMB_LINE_LABEL);
+  const roles = promiseRoles(`${title} ${scene}`);
+
+  return { title, scene, thumbText, roles };
+}
+
+/** Vai `role` thuộc lời hứa: đúng vai đó, hoặc là cách gọi tắt của một vai ghép có trong lời hứa. */
+function roleInPromise(role: string, promiseRoleList: readonly string[]): boolean {
+  return promiseRoleList.some((owned) => owned === role || Boolean(ROLE_SHORT_FORMS[owned]?.includes(role)));
+}
+
+/** Chữ thumbnail chỉ nhắc vai vế có trong lời hứa. Chữ không nhắc vai nào, hoặc lời hứa không có vai nào để đối chiếu, thì không kết luận lệch. */
+export function thumbKeepsPromise(text: string, promise: Pick<LifePromise, "roles">): boolean {
+  if (!promise.roles.length) {
+    return true;
+  }
+
+  return promiseRoles(text).every((role) => roleInPromise(role, promise.roles));
+}
