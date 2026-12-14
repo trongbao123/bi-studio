@@ -613,8 +613,8 @@ describe("cõi mặc định theo sổ cõi", () => {
 
   it("không truyền realmFactory: cõi chưa đăng ký thì failed kèm lỗi nêu mã cõi", async () => {
     const rig = buildDefaultWorld();
-    await expect(rig.world.setRealm(choice("tran-phap"))).resolves.toBe("failed");
-    expect(rig.onError).toHaveBeenCalledWith(expect.objectContaining({ message: "Cõi chưa dựng: tran-phap" }));
+    await expect(rig.world.setRealm(choice("dung-nham"))).resolves.toBe("failed");
+    expect(rig.onError).toHaveBeenCalledWith(expect.objectContaining({ message: "Cõi chưa dựng: dung-nham" }));
     rig.world.dispose();
   });
 });

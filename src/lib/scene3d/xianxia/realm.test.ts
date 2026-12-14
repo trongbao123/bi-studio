@@ -67,7 +67,7 @@ describe("requireFilmReadyRealm", () => {
   });
 
   it("cõi chưa đăng ký ném lỗi nêu mã cõi và danh sách cõi quay phim được, không rơi về Tiên cảnh", () => {
-    expect(() => requireFilmReadyRealm("tran-phap")).toThrow(`Cõi "tran-phap" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+    expect(() => requireFilmReadyRealm("dung-nham")).toThrow(`Cõi "dung-nham" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
   });
 });
 
@@ -78,6 +78,6 @@ describe("resolveFilmWorldRequest", () => {
   });
 
   it("scene chưa quay phim được thì ném lỗi dù station hợp lệ", () => {
-    expect(() => resolveFilmWorldRequest("tran-phap", "tien-canh")).toThrow("chưa quay phim được");
+    expect(() => resolveFilmWorldRequest("dung-nham", "tien-canh")).toThrow("chưa quay phim được");
   });
 });
