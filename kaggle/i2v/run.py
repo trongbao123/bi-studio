@@ -38,8 +38,6 @@ MODELS = [
         "guidance": 3.0,
     },
 ]
-# Chỉ dùng khi manifest không gửi kèm "negative" (bản thật nằm ở MOTION_NEGATIVE trong pipeline/i2v-plan.ts).
-NEGATIVE = "worst quality, inconsistent motion, blurry, jittery, distorted, morphing, deformed face, changing face, changing pose, new objects, extra people, photorealistic, live action, camera movement, zoom, shaky camera, static, frozen, still image, watermark, text"
 
 
 def log(msg):
@@ -247,7 +245,9 @@ def main():
         die("MTS_NO_MODEL", "không nạp được model nào", 5)
 
     # Mức chung; mỗi clip ghi đè được (dùng khi dò tham số — xem pipeline/i2v-sweep.ts).
-    negative_all = manifest.get("negative") or NEGATIVE
+    negative_all = manifest.get("negative")
+    if not negative_all and not all(job.get("negative") for job in manifest["clips"]):
+        die("MTS_NO_NEGATIVE", "manifest thiếu negative (pipeline phải gửi kèm từ kho prompt)", 6)
     end_all = float(manifest.get("endStrength", 0))
 
     for job in manifest["clips"]:

@@ -6,7 +6,8 @@ import { duration, ffmpegLog } from "../pipeline/ffmpeg";
 import { fetchKaggleGpuQuota } from "@/lib/kaggle-quota";
 import { chunksOf, finishKaggleTts, startKaggleTts } from "../pipeline/tts-kaggle";
 
-const CLAUSE = "người đàn ông ngồi lặng lẽ bên hiên nhà nhìn cơn mưa rơi xuống mái ngói cũ";
+/** Mệnh đề thử lặp lại để dựng văn bản đủ dài cho 3 đoạn TTS. */
+const CLAUSE = "đoạn thử nghiệm ngắn dùng để kiểm tra đường tải tiếng về máy";
 const CLAUSES_PER_SENTENCE = 29;
 const SENTENCES = 3;
 const gpu = !process.argv.includes("--cpu");

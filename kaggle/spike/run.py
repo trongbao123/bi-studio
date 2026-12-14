@@ -67,11 +67,9 @@ def hardware():
 
 
 TEXT = (
-    "Ngày xưa, ở một làng nhỏ bên bờ sông, có một người đàn ông tên là Thành sống cùng mẹ già trong căn nhà lá đơn sơ. "
-    "Mỗi sáng sớm, anh dậy từ lúc trời còn tối để ra đồng, chiều muộn mới trở về với đôi bàn tay chai sạn. "
-    "Dù cuộc sống vất vả, anh chưa bao giờ than phiền, vì anh tin rằng chỉ cần chăm chỉ thì ngày mai sẽ tốt đẹp hơn. "
-    "Một hôm, có người lạ mặt đến làng, hỏi mua mảnh đất ven sông với giá rất cao. Cả làng xôn xao bàn tán. "
-    "Thành suy nghĩ suốt đêm, nhìn mẹ ngủ yên bên ngọn đèn dầu leo lét, lòng anh rối bời. "
+    "Đây là câu thử số một dùng để đo tốc độ đọc của mô hình giọng nói. "
+    "Câu thử số hai có độ dài tương tự, chỉ nhằm lấp đầy đoạn văn bản cần đo. "
+    "Câu thử số ba tiếp tục nối dài đoạn văn bản để đủ số ký tự cần thiết cho phép đo. "
 )
 
 
