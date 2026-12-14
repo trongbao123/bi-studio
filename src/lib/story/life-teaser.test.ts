@@ -146,6 +146,36 @@ describe("C3 bridgeIssues — câu nối về đầu truyện", () => {
   });
 });
 
+describe("C3 nối cụt không lọt (review F2): mốc phải là CỤM và câu nối phải quay về đầu truyện", () => {
+  const OPENING = "Bỗng có tiếng gõ cửa dồn dập vang lên giữa đêm khuya, tôi chạy ra mở cánh cửa gỗ.";
+
+  it.each([
+    "Tôi hồi hộp nhìn theo bóng mẹ chồng khuất dần sau cánh cổng gỗ cũ kỹ, lòng nặng trĩu.",
+    "Tôi đứng lặng giữa ánh sáng vàng vọt của căn bếp, tay vẫn run lên từng hồi một.",
+    "Mọi chuyện cứ thế ngày càng tệ hơn, chẳng ai trong nhà còn nói với ai lời nào nữa.",
+  ])("từ đơn đa nghĩa (hồi/sáng/ngày) không phải mốc: %s", (bridge) => {
+    expect(bridgeIssues(bridge, true, OPENING).length).toBeGreaterThan(0);
+  });
+
+  it("câu nối mẫu của chủ kênh đạt", () => {
+    const sample = "Nhưng để hiểu vì sao tôi phải đứng đó, phải kể lại từ cái đêm tôi về làng, sau mười năm xa cách.";
+    expect(bridgeIssues(sample, true, OPENING)).toEqual([]);
+  });
+
+  it("có mốc thời gian dạng cụm nhưng không dẫn ngược và không chung từ nào với đầu thân → trượt", () => {
+    const issues = bridgeIssues("Hôm ấy tôi ăn cơm xong rồi đi làm như mọi ngày thôi, chẳng có gì khác cả.", true, OPENING);
+    expect(issues.some((issue) => issue.includes("đầu truyện"))).toBe(true);
+  });
+
+  it("mốc cụm + chung từ với đầu thân (cửa) → đạt", () => {
+    expect(bridgeIssues("Hôm ấy tôi cũng đứng ngoài cửa như thế này thôi, nhưng là cánh cửa nhà chồng cũ.", true, OPENING)).toEqual([]);
+  });
+
+  it("'mười năm trước' là mốc cụm hợp lệ khi dẫn ngược", () => {
+    expect(bridgeIssues("Mọi chuyện bắt đầu từ mười năm trước, khi tôi còn là cô dâu mới của nhà này.", true, OPENING)).toEqual([]);
+  });
+});
+
 describe("C4 teaserMatchIssues — teaser có thật trong thân", () => {
   it("trích nguyên văn từ giữa thân, có vai vế của lời hứa → đạt", () => {
     expect(teaserMatchIssues(TEASER, bodyWith(TEASER), PROMISE)).toEqual([]);
