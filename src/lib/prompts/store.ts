@@ -3,6 +3,7 @@ import { like } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import {
+  PROMPT_CACHE_MS,
   PROMPT_DB_KEY_PREFIX,
   PROMPT_DB_LIKE_PATTERN,
   PROMPT_HASH_LENGTH,
@@ -182,6 +183,13 @@ export async function loadPromptPack(options: LoadPromptPackOptions = {}): Promi
   console.log(`prompts pack=${current.info.hash} keys=${current.info.keys}`);
 
   return current.info;
+}
+
+/** Phía server Next: nạp hoặc làm mới pack theo TTL `PROMPT_CACHE_MS`; gọi ở đầu server action/route/page cần prompt. */
+export async function ensurePromptPack(options: LoadPromptPackOptions = {}): Promise<PromptPackInfo> {
+  const info = await loadPromptPack({ maxAgeMs: PROMPT_CACHE_MS, ...options });
+
+  return info;
 }
 
 /** Cài pack từ bộ nhớ (test fixture, script golden); kiểm như `loadPromptPack`. */

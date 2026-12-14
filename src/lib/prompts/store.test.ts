@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptKind, type PromptSpec } from "./registry/spec";
 import { PROMPT_CACHE_MS } from "./constants/prompt-pack.constant";
-import { clearPromptPack, installPromptPack, loadPromptPack, PromptPackError, promptList, promptText } from "./store";
+import { clearPromptPack, ensurePromptPack, installPromptPack, loadPromptPack, PromptPackError, promptList, promptText } from "./store";
 
 const SPECS: Record<string, PromptSpec> = {
   "life.writer_system": { kind: PromptKind.Text, vars: ["name"] },
@@ -83,6 +83,17 @@ describe("loadPromptPack", () => {
     const fetchRows = vi.fn().mockRejectedValueOnce(new Error("timeout")).mockResolvedValue(FULL_ROWS);
     const info = await loadPromptPack({ registry: SPECS, fetchRows, sleep: async () => undefined });
     expect(info.keys).toBe(2);
+  });
+});
+
+describe("ensurePromptPack", () => {
+  it("phía Next: nạp rồi dùng lại trong TTL, quá TTL thì nạp lại", async () => {
+    vi.useFakeTimers();
+    const fetchRows = vi.fn().mockResolvedValue(FULL_ROWS);
+    await ensurePromptPack({ registry: SPECS, fetchRows });
+    vi.advanceTimersByTime(PROMPT_CACHE_MS + 1);
+    await ensurePromptPack({ registry: SPECS, fetchRows });
+    expect(fetchRows).toHaveBeenCalledTimes(2);
   });
 });
 
