@@ -6,6 +6,7 @@ import {
   requireFilmReadyRealm,
   resolveFilmWorldRequest,
   resolveImplementedRealm,
+  type RealmId,
 } from "@/lib/scene3d/xianxia/realm";
 
 describe("realmForPath", () => {
@@ -69,7 +70,7 @@ describe("requireFilmReadyRealm", () => {
   });
 
   it("cõi chưa đăng ký ném lỗi nêu mã cõi và danh sách cõi quay phim được, không rơi về Tiên cảnh", () => {
-    expect(() => requireFilmReadyRealm("dung-nham")).toThrow(`Cõi "dung-nham" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
+    expect(() => requireFilmReadyRealm("la" as RealmId)).toThrow(`Cõi "la" chưa quay phim được (cõi quay phim được: ${[...FILM_READY_REALMS].join(", ")})`);
   });
 });
 
@@ -80,6 +81,6 @@ describe("resolveFilmWorldRequest", () => {
   });
 
   it("scene chưa quay phim được thì ném lỗi dù station hợp lệ", () => {
-    expect(() => resolveFilmWorldRequest("dung-nham", "tien-canh")).toThrow("chưa quay phim được");
+    expect(() => resolveFilmWorldRequest("la" as RealmId, "tien-canh")).toThrow("chưa quay phim được");
   });
 });

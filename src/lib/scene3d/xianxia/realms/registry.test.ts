@@ -35,8 +35,14 @@ describe("sổ cõi", () => {
     realm.dispose();
   });
 
+  it("dựng được Dung nham với đúng mã cõi", () => {
+    const realm = createRealm("dung-nham", 3);
+    expect(realm.id).toBe("dung-nham");
+    realm.dispose();
+  });
+
   it("cõi chưa đăng ký thì ném lỗi nêu mã cõi", () => {
-    expect(() => createRealm("dung-nham", 0)).toThrow("Cõi chưa dựng: dung-nham");
+    expect(() => createRealm("la" as RealmId, 0)).toThrow("Cõi chưa dựng: la");
   });
 
   it("tập cõi có factory đúng bằng FILM_READY_REALMS", () => {
