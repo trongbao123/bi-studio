@@ -164,9 +164,23 @@ export function recordLocalDuration({ job, model }: LocalJobInput, startedAt: nu
   recordJobUsage(buildUsageDelta({ job, provider: LOCAL_PROVIDER, model, ok, limited: false, durationMs: Date.now() - startedAt }));
 }
 
+/** Trần chờ ghi thống kê trước khi thoát (ms): DB treo không được giữ job Actions sống tới timeout. */
+export const USAGE_DRAIN_TIMEOUT_MS = 30_000;
+
+const MS_PER_SECOND = 1000;
+
 /** Thoát tiến trình sau khi mọi lượt ghi thống kê đã xong — dùng thay `process.exit` ở mọi điểm vào CLI có gọi AI. */
 export async function exitWhenUsageSettled(code: number): Promise<never> {
-  await drainPendingUsage();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timedOut = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), USAGE_DRAIN_TIMEOUT_MS); });
+  const outcome = await Promise.race([drainPendingUsage().then(() => "drained" as const), timedOut]);
+
+  clearTimeout(timer);
+  if (outcome === "timeout") {
+    const timeoutSeconds = USAGE_DRAIN_TIMEOUT_MS / MS_PER_SECOND;
+    console.warn(`⚠️ Ghi thống kê AI quá ${timeoutSeconds}s — thoát luôn, bỏ phần chưa ghi.`);
+  }
   process.exit(code);
 }
 

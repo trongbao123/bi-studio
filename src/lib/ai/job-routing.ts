@@ -34,17 +34,36 @@ const CACHE_MS = 60_000;
 
 const routeText = ({ provider, model }: Route) => (model ? `${provider} (${model})` : provider);
 
+/** Lý do route vi phạm luật nhà cung cấp (API trả phí, provider ngoài danh sách cho phép), hoặc `null`. */
+function findProviderViolation(def: ReturnType<typeof jobById>, route: Route): string | null {
+  const label = routeText(route);
+  if (isMeteredProvider(route.provider)) return `${label}: tuyến API trả phí không được dùng`;
+
+  const isProviderBlocked = def.allowedProviders !== undefined && !def.allowedProviders.includes(route.provider);
+  const allowedList = def.allowedProviders?.join(", ") ?? "";
+  const message = `${label}: việc "${def.label}" chỉ chạy được với ${allowedList}`;
+
+  return isProviderBlocked ? message : null;
+}
+
+/** Lý do route vi phạm luật model (Claude thiếu model, Opus ở việc phụ — Opus qua mọi CLI kể cả gemini-cli), hoặc `null`. */
+function findModelViolation(def: ReturnType<typeof jobById>, route: Route): string | null {
+  const label = routeText(route);
+  const isClaudeWithoutModel = route.provider === "claude-cli" && !route.model;
+  if (isClaudeWithoutModel) return `${label}: Claude phải ghi rõ model (opus/sonnet/haiku)`;
+
+  const isForbiddenOpus = OPUS_PATTERN.test(route.model ?? "") && !def.allowOpus;
+  const message = `${label}: Opus chỉ dành cho việc quan trọng, không dùng cho "${def.label}"`;
+
+  return isForbiddenOpus ? message : null;
+}
+
 /** Lý do route vi phạm chính sách của việc, hoặc `null` khi hợp lệ. */
 function findRouteViolation(job: AiJobId, route: Route): string | null {
   const def = jobById(job);
-  if (isMeteredProvider(route.provider)) return `${routeText(route)}: tuyến API trả phí không được dùng`;
-  if (def.allowedProviders && !def.allowedProviders.includes(route.provider)) {
-    return `${routeText(route)}: việc "${def.label}" chỉ chạy được với ${def.allowedProviders.join(", ")}`;
-  }
-  if (route.provider !== "claude-cli") return null;
-  if (!route.model) return `${routeText(route)}: Claude phải ghi rõ model (opus/sonnet/haiku)`;
-  if (OPUS_PATTERN.test(route.model) && !def.allowOpus) return `${routeText(route)}: Opus chỉ dành cho việc quan trọng, không dùng cho "${def.label}"`;
-  return null;
+  const violation = findProviderViolation(def, route) ?? findModelViolation(def, route);
+
+  return violation;
 }
 
 /**
