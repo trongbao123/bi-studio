@@ -1,7 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TextProvider } from "@/lib/ai/types";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { PromptPackError } from "@/lib/prompts/errors";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { applyFactFixes, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, referenceMentionIssues } from "./fact-check";
 import type { FactIssue } from "./history-types";
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 const issue = (quote: string, fix: string): FactIssue => ({ quote, verdict: "mau-thuan", note: "sai năm", fix });
 
@@ -62,24 +70,31 @@ describe("soát sự thật nhiều vòng", () => {
   });
   it("prompt soát chứa nguyên kịch bản và hồ sơ", () => {
     const p = factCheckPrompt("KỊCH BẢN XYZ", "HỒ SƠ ABC");
-    expect(p.prompt).toContain("KỊCH BẢN XYZ");
-    expect(p.prompt).toContain("HỒ SƠ ABC");
+    expect(p.system).toBe(`[${StoryPromptKey.HistoryFactCheckSystem}]`);
+    expect(p.prompt).toBe(`[${StoryPromptKey.HistoryFactCheckPrompt}] HỒ SƠ ABC KỊCH BẢN XYZ`);
+  });
+  it("thiếu khoá prompt soát thì builder throw, không gọi AI", () => {
+    const pack = buildFixturePack();
+    delete pack[StoryPromptKey.HistoryFactCheckPrompt];
+    installPromptPack(pack);
+    expect(() => factCheckPrompt("k", "h")).toThrow(PromptPackError);
   });
 
   it("prompt soát giới hạn số lỗi và đủ chỗ trả lời", async () => {
-    expect(factCheckPrompt("k", "h").prompt).toMatch(/tối đa 40 lỗi/);
     const { ai, generateJson } = fakeAi([]);
     await factCheckScript(ai, "k", "h");
     expect(generateJson.mock.calls[0][0].maxOutputTokens).toBeGreaterThanOrEqual(32000);
   });
-  it("lượt soát biết thứ bậc nguồn và chấp nhận câu nói rõ hai nguồn khác nhau", () => {
-    const p = factCheckPrompt("k", "h").prompt;
-    expect(p).toMatch(/wikisource/);
-    expect(p).toMatch(/hai nguồn/);
-  });
 });
 
+/** Danh sách tên nguồn tra cứu giả của test (chỉ từ chung, không phải lexicon thật). */
+const FAKE_REFERENCE_TERMS = ["Wikipedia", "bách khoa", "hồ sơ", "Britannica"];
+
 describe("lời kể không được nêu tên nguồn tra cứu", () => {
+  beforeEach(() => {
+    installPromptPack({ ...buildFixturePack(), [StoryPromptKey.HistoryReferenceMentions]: { list: FAKE_REFERENCE_TERMS } });
+  });
+
   it("bắt câu nhắc Wikipedia / bách khoa / hồ sơ / tư liệu / tên trang web; câu nêu sử liệu gốc thì cho qua", () => {
     const script = [
       "Theo bách khoa Wikipedia tiếng Việt, quân Thanh mất 3 ngày.",
@@ -102,8 +117,10 @@ describe("lời kể không được nêu tên nguồn tra cứu", () => {
     expect(r.issues.map((i) => i.quote)).toEqual(["Theo Wikipedia tiếng Anh, trận đánh diễn ra năm 1789."]);
   });
 
-  it("prompt soát yêu cầu bắt câu nêu tên Wikipedia/hồ sơ", () => {
-    expect(factCheckPrompt("k", "h").prompt).toMatch(/Wikipedia/);
+  it("danh sách tên nguồn tra cứu đọc từ kho (pack giả: marker không khớp câu thường)", () => {
+    installPromptPack({ ...buildFixturePack(), [StoryPromptKey.HistoryReferenceMentions]: { list: ["nguồn thử"] } });
+    expect(referenceMentionIssues("Ông dẫn quân ra trận. Theo nguồn thử, quân hai bên bằng nhau.").map((i) => i.quote)).toEqual(["Theo nguồn thử, quân hai bên bằng nhau."]);
+    expect(referenceMentionIssues("Theo Wikipedia, trận đánh diễn ra.")).toEqual([]);
   });
 });
 

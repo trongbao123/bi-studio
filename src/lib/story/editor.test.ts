@@ -15,7 +15,8 @@ import {
 } from "./editor";
 import { LIFE_OPENING_CHECK } from "./life";
 import { LIFE_STYLE_MASTER } from "./life-direction";
-import { OPENING_RULES, wordCount } from "./prompts";
+import { openingRules, wordCount } from "./prompts";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 
 const para = (n: number) => Array(n).fill("từ").join(" ");
 const base = { system: "S", prompt: "P" };
@@ -76,14 +77,17 @@ describe("replaceOpening", () => {
 describe("prompt biên tập", () => {
   it("reviewPrompt liệt kê đủ luật có đánh số và kèm đoạn mở đầu", () => {
     const p = reviewPrompt("Câu mở.");
-    OPENING_RULES.forEach((rule, i) => expect(p.prompt).toContain(`${i}. ${rule}`));
+    openingRules().forEach((rule, i) => expect(p.prompt).toContain(`${i}. ${rule}`));
+    expect(p.prompt).toContain(`[${StoryPromptKey.StoryReviewPrompt}] `);
     expect(p.prompt).toContain("Câu mở.");
   });
   it("rewriteOpeningPrompt chỉ nêu luật hỏng", () => {
-    const p = rewriteOpeningPrompt(base, "mở", [0, 3]);
-    expect(p.prompt).toContain(OPENING_RULES[0]);
-    expect(p.prompt).toContain(OPENING_RULES[3]);
-    expect(p.prompt).not.toContain(OPENING_RULES[1]);
+    const p = rewriteOpeningPrompt(base, "mở", [0, 2]);
+    const rules = openingRules();
+    expect(p.prompt).toContain(`[${StoryPromptKey.StoryRewritePrompt}] `);
+    expect(p.prompt).toContain(`- ${rules[0]}`);
+    expect(p.prompt).toContain(`- ${rules[2]}`);
+    expect(p.prompt).not.toContain(`- ${rules[1]}`);
   });
 });
 
@@ -398,9 +402,11 @@ describe("editScript", () => {
 
 describe("chấm mở đầu theo lời hứa của tiêu đề", () => {
   it("có title thì prompt chấm kèm tiêu đề; không có thì như cũ", async () => {
-    const { reviewPrompt, XIANXIA_OPENING_CHECK } = await import("./editor");
-    expect(reviewPrompt("mở đầu", { ...XIANXIA_OPENING_CHECK, title: "Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà" }).prompt).toContain("Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà");
-    expect(reviewPrompt("mở đầu", XIANXIA_OPENING_CHECK).prompt).not.toContain("Tiêu đề video");
+    const { reviewPrompt, xianxiaOpeningCheck } = await import("./editor");
+    const titleBlock = `[${StoryPromptKey.StoryReviewTitleBlock}]`;
+    expect(reviewPrompt("mở đầu", { ...xianxiaOpeningCheck(), title: "Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà" }).prompt).toContain(`${titleBlock} Con Dâu Đuổi Mẹ Chồng Ra Khỏi Nhà`);
+    expect(reviewPrompt("mở đầu", xianxiaOpeningCheck()).prompt).not.toContain(titleBlock);
+    expect(xianxiaOpeningCheck().editor).toBe(`[${StoryPromptKey.XianxiaEditorRole}]`);
   });
 });
 

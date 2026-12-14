@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import {
   HISTORY_PART_WORDS,
   HISTORY_PILOT,
@@ -19,6 +22,21 @@ import {
   historySetting,
 } from "./history";
 
+/** Bộ từ khoá nhạy cảm giả của test: từ khoá có dấu và từ ASCII ranh giới từ (không phải lexicon thật). */
+const FAKE_LEXICON = {
+  ...buildFixturePack(),
+  [StoryPromptKey.HistorySensitiveKeywords]: { list: ["cụm thử", "đài thử"] },
+  [StoryPromptKey.HistorySensitiveAscii]: { list: ["tu1", "tu2"] },
+};
+
+beforeEach(() => {
+  installPromptPack(FAKE_LEXICON);
+});
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
+
 const series = { id: 1, title: "Sử Ký Kể Chuyện", genre: "Lịch sử", bible: "Kênh lịch sử", style: "" } as Series;
 const chapter = { id: 1, number: 1, title: HISTORY_PILOT[0].title, outline: topicOutline(HISTORY_PILOT[0]) } as Chapter;
 
@@ -33,11 +51,12 @@ describe("đề tài kênh lịch sử", () => {
     expect(wikiTitleOf("không có")).toBeNull();
   });
 
-  it("lọc đề tài nhạy cảm: sau 1945, biển đảo, biên giới 1979, xung đột hiện đại", () => {
+  it("lọc đề tài nhạy cảm: năm từ 1945 trở đi, từ khoá có dấu và từ ASCII đọc từ kho", () => {
     expect(isSensitiveTopic("Trận Điện Biên Phủ 1954")).toBe(true);
-    expect(isSensitiveTopic("Hải chiến Hoàng Sa")).toBe(true);
-    expect(isSensitiveTopic("Chiến tranh biên giới 1979")).toBe(true);
-    expect(isSensitiveTopic("xung dot Gaza")).toBe(true);
+    expect(isSensitiveTopic("Một sự kiện năm 1979")).toBe(true);
+    expect(isSensitiveTopic("Hải chiến cụm thử")).toBe(true);
+    expect(isSensitiveTopic("xung dot tu2")).toBe(true);
+    expect(isSensitiveTopic("xung dot tu23")).toBe(false);
     expect(isSensitiveTopic("Trận Bạch Đằng 1288")).toBe(false);
     expect(isSensitiveTopic("Đắm tàu Titanic 1912")).toBe(false);
   });
@@ -46,10 +65,11 @@ describe("đề tài kênh lịch sử", () => {
 describe("prompt viết kịch bản lịch sử", () => {
   it("đưa nguyên hồ sơ vào prompt, có luật không hư cấu, không dùng luật hư cấu của chuyện đời", () => {
     const p = historyChapterPrompt(series, chapter, "HỒ SƠ MẪU 938");
+    expect(p.prompt).toContain(`[${StoryPromptKey.HistoryChapterPrompt}] `);
     expect(p.prompt).toContain("HỒ SƠ MẪU 938");
     expect(p.prompt).toContain(String(HISTORY_PART_WORDS));
-    expect(`${p.system}\n${p.prompt}`).toMatch(/không hư cấu/i);
-    expect(p.system).not.toContain("HOÀN TOÀN HƯ CẤU");
+    expect(p.system).toContain(`[${StoryPromptKey.HistoryChapterSystem}] `);
+    expect(p.system).toContain(`[${StoryPromptKey.HistoryWriterSystem}] `);
   });
 
   it("lượt cuối khi phần còn thiếu vừa một lượt", () => {
@@ -76,13 +96,11 @@ describe("sửa sau review đợt 2", () => {
     expect(wikiTitleOf("Mở đầu\n- Wikipedia: Battle of Hastings")).toBe("Battle of Hastings");
     expect(wikiTitleOf("  • Wikipedia: Genghis Khan  ")).toBe("Genghis Khan");
   });
-  it("không bắt nhầm từ thường: đại loạn, biến động, số quân 2000", () => {
-    expect(isSensitiveTopic("Thiên hạ đại loạn cuối thời Đông Hán")).toBe(false);
-    expect(isSensitiveTopic("Thời kỳ biến động của nhà Trần")).toBe(false);
+  it("không bắt nhầm từ thường: từ khoá so trên chuỗi còn dấu, số quân 2000 không phải năm", () => {
+    expect(isSensitiveTopic("Thiên hạ dai thu cuối thời Đông Hán")).toBe(false);
     expect(isSensitiveTopic("2000 kỵ binh vượt sông năm 1288")).toBe(false);
     expect(isSensitiveTopic("Chiến dịch năm 1968 quân đội")).toBe(true);
-    expect(isSensitiveTopic("Tranh chấp Biển Đông")).toBe(true);
-    expect(isSensitiveTopic("Eo biển Đài Loan")).toBe(true);
+    expect(isSensitiveTopic("Eo biển đài thử")).toBe(true);
   });
   it("kịch bản đã đủ dài (đã viết lượt kết) → coi là xong, không viết tiếp đè sau đoạn kết", () => {
     expect(historyScriptComplete(14000)).toBe(true);
@@ -106,7 +124,7 @@ describe("kiểm đề tài thêm tay", () => {
   it("thiếu tiêu đề / Wikipedia, hoặc nhạy cảm → báo lỗi; hợp lệ → null", () => {
     expect(validateHistoryTopic("Trận Gaugamela", "  ")).toMatch(/Wikipedia/);
     expect(validateHistoryTopic("", "Battle of Gaugamela")).toMatch(/tiêu đề/);
-    expect(validateHistoryTopic("Hải chiến Hoàng Sa", "Battle of the Paracel Islands")).toMatch(/nhạy cảm/);
+    expect(validateHistoryTopic("Hải chiến cụm thử", "Battle of the Paracel Islands")).toMatch(/nhạy cảm/);
     expect(validateHistoryTopic("Trận Gaugamela", "Battle of Gaugamela")).toBeNull();
   });
 });
@@ -121,7 +139,7 @@ describe("chặn duyệt kịch bản còn lỗi sự thật", () => {
 describe("luật lời kể không nêu tên nguồn tra cứu", () => {
   it("prompt viết cấm nêu Wikipedia/bách khoa/hồ sơ, chỉ cho nêu sử liệu gốc", () => {
     const p = historyChapterPrompt(series, chapter, "HỒ SƠ");
-    expect(p.system).toMatch(/KHÔNG nêu tên.*Wikipedia/);
+    expect(p.system).toContain(`[${StoryPromptKey.HistoryNoFictionRules}#2]`);
   });
 });
 
@@ -129,10 +147,8 @@ describe("luật lời kể không nêu tên nguồn tra cứu", () => {
 describe("giọng kể nhập vai (chủ kênh 21/11/2026)", () => {
   it("prompt có kỹ thuật kể như phim, đặt người nghe vào vai, cấm bình luận sử học, kèm giọng mẫu", () => {
     const { system } = historyChapterPrompt(series, chapter, "HỒ SƠ");
-    expect(system).toMatch(/Hãy hình dung/);
-    expect(system).toMatch(/máy quay/i);
-    expect(system).toMatch(/KHÔNG bình luận sử học/);
-    expect(system).toMatch(/GIỌNG MẪU/);
+    expect(system).toContain(`[${StoryPromptKey.HistoryWriterSystem}] `);
+    expect(system).toContain(`[${StoryPromptKey.HistoryExemplar}]`);
   });
 });
 

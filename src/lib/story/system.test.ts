@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resettableChapters, SYSTEM_MARK, SYSTEM_SECTION, withSystemSection } from "./system";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { resettableChapters, SYSTEM_MARK, systemSection, systemStyle, withSystemSection } from "./system";
 
 describe("mục hệ thống trong bible", () => {
   it("withSystemSection chèn đúng một lần", () => {
@@ -8,10 +9,9 @@ describe("mục hệ thống trong bible", () => {
     expect(once).toContain(SYSTEM_MARK);
     expect(withSystemSection(once)).toBe(once);
   });
-  it("có khuôn thông báo cố định và luật phản phệ", () => {
-    expect(SYSTEM_SECTION.startsWith(SYSTEM_MARK)).toBe(true);
-    expect(SYSTEM_SECTION).toContain("Thôn phệ thành công.");
-    expect(SYSTEM_SECTION).toMatch(/phản phệ/);
+  it("mục hệ thống và giọng văn đọc từ kho, mục hệ thống nhận mốc làm biến", () => {
+    expect(systemSection()).toBe(`[${StoryPromptKey.XianxiaSystemSection}] ${SYSTEM_MARK}`);
+    expect(systemStyle()).toBe(`[${StoryPromptKey.XianxiaSystemStyle}]`);
   });
 });
 

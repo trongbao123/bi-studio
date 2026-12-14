@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Series } from "@/db/schema";
-import { seriesSettingsFrom, tropeOf, TROPES } from "./tropes";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { seriesSettingsFrom, tropeOf, tropes } from "./tropes";
 
 describe("tropes", () => {
   it("có đủ 4 mô-típ, key và thể loại không trùng", () => {
-    expect(TROPES.map((t) => t.key)).toEqual(["trungsinh", "xuyenkhong", "hethong", "giaunghe"]);
-    expect(new Set(TROPES.map((t) => t.genre)).size).toBe(4);
+    expect(tropes().map((t) => t.key)).toEqual(["trungsinh", "xuyenkhong", "hethong", "giaunghe"]);
+    expect(new Set(tropes().map((t) => t.genre)).size).toBe(4);
+  });
+  it("ý tưởng mỗi mô-típ đọc từ khoá riêng của kho", () => {
+    expect(tropeOf("trungsinh").idea).toBe(`[${StoryPromptKey.XianxiaTropeTrungsinh}]`);
+    expect(tropeOf("giaunghe").idea).toBe(`[${StoryPromptKey.XianxiaTropeGiaunghe}]`);
   });
   it("tropeOf báo lỗi rõ khi sai key", () => {
     expect(tropeOf(" hethong ").genre).toContain("hệ thống");

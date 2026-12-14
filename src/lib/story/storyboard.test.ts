@@ -1,7 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Cue } from "@/../pipeline/text";
 import type { TextProvider } from "@/lib/ai/types";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { PromptPackError } from "@/lib/prompts/errors";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { generateStoryboard, numberSentences, SCENE_MAX_SECONDS, SCENE_MIN_SECONDS, scenesToShots, storyboardPrompt, type DirectedScene } from "./storyboard";
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 const scene = (o: Partial<DirectedScene> & { from: number; to: number }): DirectedScene => ({
   kind: "map",
@@ -42,16 +50,17 @@ describe("đổi cảnh thành shot theo mốc giọng đọc", () => {
 describe("prompt đạo diễn", () => {
   it("đưa kịch bản và hồ sơ vào, nêu đủ 4 loại cảnh, cấm châm biếm", () => {
     const p = storyboardPrompt("KỊCH BẢN XYZ", "HỒ SƠ ABC");
+    expect(p.system).toBe(`[${StoryPromptKey.HistoryStoryboardSystem}]`);
+    expect(p.prompt).toContain(`[${StoryPromptKey.HistoryStoryboardPrompt}] `);
     expect(p.prompt).toContain("KỊCH BẢN XYZ");
     expect(p.prompt).toContain("HỒ SƠ ABC");
-    for (const kind of ["map", "terrain", "card", "art"]) expect(p.prompt).toContain(kind);
-    expect(`${p.system}\n${p.prompt}`).toMatch(/không châm biếm/i);
   });
 
-  it("AC-3: cảnh tranh phủ 4–8 câu (ít ảnh, ảnh đẹp), cảnh map/terrain/card vẫn 1–3 câu", () => {
-    const p = storyboardPrompt("KỊCH BẢN", "HỒ SƠ");
-    expect(p.prompt).toMatch(/"art" gồm 4–8 câu/);
-    expect(p.prompt).toMatch(/"map"\/"terrain"\/"card" gồm 1–3 câu/);
+  it("thiếu khoá prompt đạo diễn thì builder throw", () => {
+    const pack = buildFixturePack();
+    delete pack[StoryPromptKey.HistoryStoryboardPrompt];
+    installPromptPack(pack);
+    expect(() => storyboardPrompt("KỊCH BẢN", "HỒ SƠ")).toThrow(PromptPackError);
   });
 });
 
@@ -112,10 +121,8 @@ describe("đổi chỉ số CÂU sang giây (mốc giọng chia nhỏ hơn câu)
 describe("đạo diễn ép bối cảnh cho tranh minh hoạ", () => {
   it("prompt có đề tài và luật artPrompt: đúng chủ thể câu, đúng phe/thời đại, cấm trang phục châu Âu", () => {
     const { prompt } = storyboardPrompt("Voi giẫm lên quân Thanh.", "hồ sơ", "Quang Trung Đại Phá Quân Thanh: 1789");
-    expect(prompt).toContain("ĐỀ TÀI VIDEO");
-    expect(prompt).toContain("Quang Trung Đại Phá Quân Thanh");
-    expect(prompt).toMatch(/voi chiến/);
-    expect(prompt).toMatch(/morion/);
+    expect(prompt).toContain(`[${StoryPromptKey.HistoryStoryboardTopicBlock}] Quang Trung Đại Phá Quân Thanh: 1789`);
+    expect(storyboardPrompt("Voi giẫm lên quân Thanh.", "hồ sơ").prompt).not.toContain(`[${StoryPromptKey.HistoryStoryboardTopicBlock}]`);
   });
 
   it("shot mang lời đọc của các câu nó phủ", () => {

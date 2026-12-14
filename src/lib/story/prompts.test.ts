@@ -1,8 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { PromptPackError } from "@/lib/prompts/errors";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack, FIXTURE_LIST_SIZE } from "../../../tests/fixtures/prompt-pack";
 import { lifeOutlinePrompt } from "./life";
 import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL } from "./life-promise";
-import { RECENT_SUMMARY_WINDOW, chapterPrompt, continuePrompt, dropRepeatedParagraphs, isLongChapter, maxContinues, openerLine, outlinePrompt, storyContext } from "./prompts";
+import { RECENT_SUMMARY_WINDOW, chapterPrompt, continuePrompt, dropRepeatedParagraphs, firstHourRules, firstPersonStyle, isLongChapter, maxContinues, openerLine, openingRules, outlinePrompt, storyContext, summaryPrompt } from "./prompts";
+
+afterEach(() => {
+  installPromptPack(buildFixturePack());
+});
 
 const s: Series = {
   id: 1,
@@ -58,21 +66,24 @@ describe("storyContext", () => {
 
 describe("outlinePrompt", () => {
   it("đánh số nối tiếp chương cuối", () => {
-    expect(outlinePrompt(s, [ch(1), ch(2)], 5).prompt).toContain("từ chương 3 đến chương 7");
-    expect(outlinePrompt(s, [], 10).prompt).toContain("từ chương 1 đến chương 10");
+    expect(outlinePrompt(s, [ch(1), ch(2)], 5).prompt).toContain(`[${StoryPromptKey.XianxiaOutlinePrompt}] `);
+    expect(outlinePrompt(s, [ch(1), ch(2)], 5).prompt).toMatch(/ 5 3 7 /);
+    expect(outlinePrompt(s, [], 10).prompt).toMatch(/ 10 1 10 /);
   });
 
   it("chỉ chèn xu hướng khi có", () => {
-    expect(outlinePrompt(s, [], 5).prompt).not.toContain("Xu hướng khán giả");
-    expect(outlinePrompt(s, [], 5, "- Chủ đề đang hot: trùng sinh").prompt).toContain("Xu hướng khán giả hiện tại");
+    expect(outlinePrompt(s, [], 5).prompt).not.toContain(`[${StoryPromptKey.XianxiaOutlineTrends}]`);
+    expect(outlinePrompt(s, [], 5, "- Chủ đề đang hot: trùng sinh").prompt).toContain(`[${StoryPromptKey.XianxiaOutlineTrends}] - Chủ đề đang hot: trùng sinh`);
   });
 });
 
 describe("chapterPrompt", () => {
   it("đưa dàn ý, độ dài và giọng văn vào prompt", () => {
     const p = chapterPrompt(s, [ch(1)], ch(2));
+    expect(p.prompt).toContain(`[${StoryPromptKey.XianxiaChapterPrompt}] `);
     expect(p.prompt).toContain("dàn ý 2");
-    expect(p.prompt).toContain("3000 từ");
+    expect(p.prompt).toContain(`[${StoryPromptKey.XianxiaLengthShort}] 3000`);
+    expect(p.system).toContain(`[${StoryPromptKey.XianxiaChapterSystem}] `);
     expect(p.system).toContain("ngôi thứ nhất");
   });
 });
@@ -90,17 +101,20 @@ describe("chương dài (tập dài mỗi ngày)", () => {
 
   it("lượt đầu chương dài chỉ viết phần đầu, không kết chương", () => {
     const p = chapterPrompt(long, [], ch(1), { partial: true }).prompt;
-    expect(p).toContain("CHỈ viết phần đầu");
-    expect(p).toContain("KHÔNG cliffhanger");
-    expect(chapterPrompt(long, [], ch(1)).prompt).not.toContain("CHỈ viết phần đầu");
-    expect(chapterPrompt(s, [], ch(1), { partial: true }).prompt).not.toContain("CHỈ viết phần đầu");
+    const partialMarker = `[${StoryPromptKey.XianxiaLengthPartial}]`;
+    expect(p).toContain(`[${StoryPromptKey.XianxiaLengthLong}] 7000`);
+    expect(p).toContain(partialMarker);
+    expect(chapterPrompt(long, [], ch(1)).prompt).not.toContain(partialMarker);
+    expect(chapterPrompt(s, [], ch(1), { partial: true }).prompt).not.toContain(partialMarker);
   });
 
   it("viết tiếp: còn nhiều thì dừng giữa mạch, còn ít mới kết cliffhanger", () => {
     const base = chapterPrompt(long, [], ch(1));
-    expect(continuePrompt(base, words(3000), 7000).prompt).toContain("CHƯA kết");
-    expect(continuePrompt(base, words(6000), 7000).prompt).toContain("kết bằng cliffhanger");
-    expect(continuePrompt(chapterPrompt(s, [], ch(1)), words(1000), 3000).prompt).toContain("kết bằng cliffhanger");
+    const stopMidway = `[${StoryPromptKey.XianxiaContinueMore}]`;
+    const finishChapter = `[${StoryPromptKey.XianxiaContinueFinish}]`;
+    expect(continuePrompt(base, words(3000), 7000).prompt).toContain(stopMidway);
+    expect(continuePrompt(base, words(6000), 7000).prompt).toContain(finishChapter);
+    expect(continuePrompt(chapterPrompt(s, [], ch(1)), words(1000), 3000).prompt).toContain(finishChapter);
   });
 
   it("bỏ đoạn AI chép lại nguyên văn, giữ thoại ngắn trùng", () => {
@@ -113,17 +127,18 @@ describe("chương dài (tập dài mỗi ngày)", () => {
 
 describe("biblePrompt", () => {
   it("lồng khung cấu trúc 3 bộ hit kèm luật không chép", async () => {
-    const { biblePrompt, HIT_FORMULA } = await import("./prompts");
+    const { biblePrompt, hitFormula } = await import("./prompts");
+    const HIT_FORMULA = hitFormula();
     const p = biblePrompt("phế vật thức tỉnh", "tiên hiệp").prompt;
+    expect(p).toContain(`[${StoryPromptKey.XianxiaBiblePrompt}] tiên hiệp phế vật thức tỉnh`);
     expect(p).toContain(HIT_FORMULA);
-    expect(p).toContain("Kiểu Đấu La Đại Lục");
-    expect(p).toContain("KHÔNG đi lại chuỗi tình tiết");
+    expect(HIT_FORMULA).toBe(`[${StoryPromptKey.XianxiaHitFormula}]`);
   });
 });
 
 describe("openerLine", () => {
   it("liệt kê đúng chương mở tập trong khoảng dàn ý (tập 3 chương)", () => {
-    expect(openerLine({ episodeChapters: 3 }, 16, 7)).toContain("Chương 16, 19, 22 là chương MỞ ĐẦU TẬP");
+    expect(openerLine({ episodeChapters: 3 }, 16, 7)).toBe(`[${StoryPromptKey.XianxiaOpenerLine}] 16, 19, 22`);
   });
   it("không chế độ tập thì rỗng", () => {
     expect(openerLine({ episodeChapters: 0 }, 16, 7)).toBe("");
@@ -131,39 +146,50 @@ describe("openerLine", () => {
 });
 
 describe("luật mở đầu kiểu truyện hệ thống", () => {
-  it("prompt chương có đủ luật mở đầu và bỏ luật tả giác quan", async () => {
-    const { OPENING_RULES } = await import("./prompts");
+  it("system chương dựng từ khoá writer_system với đủ luật mở đầu đọc từ kho", () => {
     const p = chapterPrompt(s, [ch(1)], ch(2));
-    expect(OPENING_RULES).toHaveLength(6);
-    for (const rule of OPENING_RULES) expect(p.system + p.prompt).toContain(rule);
-    expect(p.prompt).not.toContain("mùi máu, tiếng xương gãy");
-    expect(p.prompt).not.toContain("Tả bằng giác quan");
+    const rules = openingRules();
+    expect(rules).toHaveLength(FIXTURE_LIST_SIZE);
+    expect(p.system).toContain(`[${StoryPromptKey.XianxiaWriterSystem}]`);
+    for (const rule of rules) expect(p.system).toContain(rule);
   });
-  it("mẫu học là truyện audio hệ thống, không còn nêu tên 3 bộ truyện chữ", () => {
-    expect(chapterPrompt(s, [], ch(1)).system).not.toMatch(/Đấu La|Thôn Phệ Tinh Không|Quang Âm Chi Ngoại/);
-  });
-  it("chương mở tập: câu đầu là thông báo bàn tay vàng hoặc thoại xung đột", () => {
-    expect(openerLine({ episodeChapters: 3 }, 1, 3)).toMatch(/câu đầu tiên/i);
+  it("chương mở tập dựng từ khoá opener_line", () => {
+    expect(openerLine({ episodeChapters: 3 }, 1, 3)).toContain(`[${StoryPromptKey.XianxiaOpenerLine}]`);
   });
 });
 
 describe("tập 1 — 1 giờ đầu phải cuốn (khuôn hook Tiểu Hồ Review)", () => {
   it("chương 1–3 nhận đủ luật tập 1, chương 4 thì không", async () => {
-    const { FIRST_HOUR_RULES } = await import("./prompts");
+    const block = `[${StoryPromptKey.XianxiaFirstHourBlock}]`;
     const p1 = chapterPrompt(s, [], ch(1)).prompt;
-    expect(p1).toContain("1 GIỜ ĐẦU PHẢI CUỐN");
-    for (const r of FIRST_HOUR_RULES) expect(p1).toContain(r);
-    expect(chapterPrompt(s, [], ch(3)).prompt).toContain("Ta tên");
-    expect(chapterPrompt(s, [], ch(4)).prompt).not.toContain("1 GIỜ ĐẦU PHẢI CUỐN");
+    expect(p1).toContain(block);
+    for (const r of firstHourRules()) expect(p1).toContain(r);
+    expect(chapterPrompt(s, [], ch(3)).prompt).toContain(block);
+    expect(chapterPrompt(s, [], ch(4)).prompt).not.toContain(block);
   });
   it("dàn ý chỉ liệt kê chương thuộc tập 1", () => {
-    expect(outlinePrompt(s, [], 10).prompt).toContain("TẬP 1 (chương 1, 2, 3)");
-    expect(outlinePrompt(s, [ch(1), ch(2)], 10).prompt).toContain("TẬP 1 (chương 3)");
-    expect(outlinePrompt(s, [ch(1), ch(2), ch(3)], 10).prompt).not.toContain("TẬP 1 (");
+    const block = `[${StoryPromptKey.XianxiaFirstHourBlock}]`;
+    expect(outlinePrompt(s, [], 10).prompt).toContain(`${block} 1, 2, 3 `);
+    expect(outlinePrompt(s, [ch(1), ch(2)], 10).prompt).toContain(`${block} 3 `);
+    expect(outlinePrompt(s, [ch(1), ch(2), ch(3)], 10).prompt).not.toContain(block);
   });
-  it("ngôi 'Ta' đi vào system prompt khi bộ dùng FIRST_PERSON_STYLE", async () => {
-    const { FIRST_PERSON_STYLE } = await import("./prompts");
-    expect(chapterPrompt({ ...s, style: FIRST_PERSON_STYLE }, [], ch(5)).system).toContain("xưng 'ta'");
+  it("giọng ngôi thứ nhất đọc từ kho và đi vào system prompt khi bộ dùng nó", () => {
+    expect(firstPersonStyle()).toBe(`[${StoryPromptKey.XianxiaFirstPersonStyle}]`);
+    expect(chapterPrompt({ ...s, style: firstPersonStyle() }, [], ch(5)).system).toContain(`[${StoryPromptKey.XianxiaFirstPersonStyle}]`);
+  });
+});
+
+describe("thiếu biến — AC-3 PROMPTS-PRIVATE", () => {
+  it("tóm tắt chương dựng từ hai khoá riêng, biến đi vào prompt", () => {
+    const p = summaryPrompt({ number: 4, title: "Tên" }, "nội dung");
+    expect(p.system).toBe(`[${StoryPromptKey.StorySummarySystem}]`);
+    expect(p.prompt).toBe(`[${StoryPromptKey.StorySummaryPrompt}] 4 Tên nội dung`);
+  });
+  it("khoá thiếu trong pack làm builder throw, không gửi {{biến}}", () => {
+    const pack = buildFixturePack();
+    delete pack[StoryPromptKey.XianxiaOpenerLine];
+    installPromptPack(pack);
+    expect(() => openerLine({ episodeChapters: 3 }, 1, 3)).toThrow(PromptPackError);
   });
 });
 
