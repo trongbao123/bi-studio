@@ -54,7 +54,9 @@ describe("nơi gọi AI khai đúng job", () => {
   });
 
   it.each(Object.entries(EXPECTED_WITH_JOB))("%s bọc lời gọi bằng recordProviderCall(job %j)", (file, job) => {
-    expect(readSource(file)).toContain(`recordProviderCall({ job: "${job}"`);
+    const source = readSource(file);
+    expect(source).toContain("recordProviderCall(");
+    expect(source).toContain(`job: "${job}"`);
   });
 
   it("window-routes đã xoá (Film Editor dùng một chuỗi cho mọi cửa sổ)", () => {

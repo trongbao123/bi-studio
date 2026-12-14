@@ -13,7 +13,6 @@ import { loadJobOverrides, resolveJobChain } from "./job-routing";
 import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, PROVIDERS, type ImageRoute, type ProviderId, type Route } from "./routing";
 import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest, TextProvider } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
-import { withJob } from "./usage";
 
 export type { TextProvider } from "./types";
 export { QuotaExhaustedError } from "./gemini";
@@ -121,11 +120,11 @@ class RouterProvider implements RoutedTextProvider {
   }
 
   generateText(req: RoutedTextRequest) {
-    return withJob(req.job, () => this.run(req, (p) => p.generateText(req)));
+    return this.run(req, (p) => p.generateText(req));
   }
 
   generateJson<T>(req: RoutedJsonRequest<T>) {
-    return withJob(req.job, () => this.run(req, (p) => p.generateJson(req)));
+    return this.run(req, (p) => p.generateJson(req));
   }
 }
 
