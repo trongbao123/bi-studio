@@ -73,11 +73,10 @@ describe("soát sự thật nhiều vòng", () => {
     expect(p.system).toBe(`[${StoryPromptKey.HistoryFactCheckSystem}]`);
     expect(p.prompt).toBe(`[${StoryPromptKey.HistoryFactCheckPrompt}] HỒ SƠ ABC KỊCH BẢN XYZ`);
   });
-  it("thiếu khoá prompt soát thì builder throw, không gọi AI", () => {
-    const pack = buildFixturePack();
-    delete pack[StoryPromptKey.HistoryFactCheckPrompt];
-    installPromptPack(pack);
-    expect(() => factCheckPrompt("k", "h")).toThrow(PromptPackError);
+  it("pack thiếu khoá prompt soát bị chặn ngay lúc cài, nêu đúng tên khoá (AC-2)", () => {
+    const { [StoryPromptKey.HistoryFactCheckPrompt]: _removed, ...pack } = buildFixturePack();
+    expect(() => installPromptPack(pack)).toThrow(PromptPackError);
+    expect(() => installPromptPack(pack)).toThrow(StoryPromptKey.HistoryFactCheckPrompt);
   });
 
   it("prompt soát giới hạn số lỗi và đủ chỗ trả lời", async () => {

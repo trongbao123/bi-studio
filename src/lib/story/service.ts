@@ -12,7 +12,7 @@ import {
   polishOpening,
   shouldPolishOpening,
   splitOpening,
-  XIANXIA_OPENING_CHECK,
+  xianxiaOpeningCheck,
   type OpeningCheck,
   type Prompt,
 } from "./editor";
@@ -21,14 +21,14 @@ import { lifeOutlineMotifSplit } from "./life-motif";
 import { lockPromiseOutline } from "./life-promise";
 import { applyTeaserGate, onLifeBody, type GateOutcome } from "./life-teaser-gate";
 import { lifeTitleProblems } from "./life-title";
-import { isLifeStory, LIFE_OPENING_CHECK, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
+import { isLifeStory, lifeOpeningCheck, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
 import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
 import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
-import { HISTORY_OPENING_CHECK, historyIsFinalPart, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
+import { historyIsFinalPart, historyOpeningCheck, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
 import { factCheckScript, FactCheckFailedError } from "./fact-check";
 import type { Dossier } from "./history-types";
@@ -76,8 +76,11 @@ async function loadLifeClosings(seriesId: number, beforeNumber: number): Promise
 
 /** Bộ luật chấm mở đầu theo thể loại của bộ truyện. */
 export function openingCheckFor(s: Pick<Series, "genre">, history: boolean): OpeningCheck {
-  if (history) return HISTORY_OPENING_CHECK;
-  return isLifeStory(s) ? LIFE_OPENING_CHECK : XIANXIA_OPENING_CHECK;
+  if (history) {
+    return historyOpeningCheck();
+  }
+
+  return isLifeStory(s) ? lifeOpeningCheck() : xianxiaOpeningCheck();
 }
 export async function draftBible(idea: string, genre: string) {
   return textProvider().generateJson({ ...biblePrompt(idea, genre), schema: bibleSchema, temperature: 1, job: "story-bible" });

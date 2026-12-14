@@ -13,8 +13,8 @@ import {
   type ScriptIssue,
   splitOpening,
 } from "./editor";
-import { LIFE_OPENING_CHECK } from "./life";
-import { LIFE_STYLE_MASTER } from "./life-direction";
+import { lifeOpeningCheck } from "./life";
+import { lifeStyleMaster } from "./life-direction";
 import { openingRules, wordCount } from "./prompts";
 import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 
@@ -411,8 +411,8 @@ describe("chấm mở đầu theo lời hứa của tiêu đề", () => {
 });
 
 it("chỉ đưa chuẩn văn phong chuyện đời vào lượt sửa của kênh này", () => {
-  expect(reviseScriptPrompt("chuyen-doi", []).prompt).toContain(LIFE_STYLE_MASTER);
-  expect(reviseScriptPrompt("lich-su", []).prompt).not.toContain(LIFE_STYLE_MASTER);
-  expect(rewriteOpeningPrompt(base, chapter, [0], LIFE_OPENING_CHECK).system).toContain(LIFE_STYLE_MASTER);
+  expect(reviseScriptPrompt("chuyen-doi", []).prompt).toContain(lifeStyleMaster());
+  expect(reviseScriptPrompt("lich-su", []).prompt).not.toContain(lifeStyleMaster());
+  expect(rewriteOpeningPrompt(base, chapter, [0], lifeOpeningCheck()).system).toContain(lifeStyleMaster());
   expect(rewriteOpeningPrompt(base, chapter, [0]).system).toBe(base.system);
 });

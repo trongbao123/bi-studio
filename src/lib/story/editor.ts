@@ -8,11 +8,15 @@ import type { RoutedJsonRequest, RoutedTextRequest } from "@/lib/ai/types";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { OpeningGateState } from "@/db/schema";
 import { factCheckScript } from "./fact-check";
-import { LIFE_STYLE_MASTER } from "./life-direction";
+import { lifeStyleMaster } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
-import { OPENING_RULES, wordCount } from "./prompts";
+import { openingRules, wordCount } from "./prompts";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 
 export const OPENING_WORDS = 300;
+/** Kênh chuyện đời: lượt sửa đoạn của kênh này kèm chuẩn văn phong riêng. */
+const LIFE_CHANNEL: ChannelId = "chuyen-doi";
 const MAX_REWRITES = 2;
 
 export type Prompt = { system: string; prompt: string };
@@ -30,11 +34,12 @@ export type OpeningCheck = { rules: readonly string[]; editor: string; openingWo
 /** Lỗi cần sửa của đoạn mở đầu: số thứ tự luật AI chấm trượt + lỗi kiểm tra máy. */
 export type OpeningFailures = { rules: number[]; lint: readonly string[] };
 
-/** Mặc định: kênh tu tiên (OPENING_RULES). Chuyện đời dùng LIFE_OPENING_CHECK, lịch sử HISTORY_OPENING_CHECK. */
-export const XIANXIA_OPENING_CHECK: OpeningCheck = {
-  rules: OPENING_RULES,
-  editor: "Bạn là biên tập viên khó tính của kênh truyện audio tu tiên trên YouTube. Bạn chấm xem đoạn mở đầu có giữ được người nghe trong 20 giây đầu không.",
-};
+/** Mặc định: kênh tu tiên (luật mở đầu và vai biên tập viên đọc từ kho prompt). Chuyện đời dùng LIFE_OPENING_CHECK, lịch sử historyOpeningCheck. */
+export function xianxiaOpeningCheck(): OpeningCheck {
+  const editorRole = promptText(StoryPromptKey.XianxiaEditorRole);
+
+  return { rules: openingRules(), editor: editorRole };
+}
 export type Ai = {
   readonly lastModel?: string;
   generateText(req: RoutedTextRequest): Promise<string>;
@@ -59,23 +64,42 @@ export const reviewSchema = z.object({
   note: z.string().describe("1 câu: lỗi nặng nhất"),
 });
 
-export function reviewPrompt(opening: string, check: OpeningCheck = XIANXIA_OPENING_CHECK): Prompt {
-  return {
-    system: check.editor,
-    prompt: `Chấm đoạn mở đầu chương dưới đây theo từng luật (đánh số từ 0). Chỉ đạt khi đúng TẤT CẢ.\n\n${check.rules.map((r, i) => `${i}. ${r}`).join("\n")}${check.title ? `\n\n# Tiêu đề video (người xem bấm vào vì câu này)\n${check.title}` : ""}\n\n# Đoạn mở đầu\n${opening}`,
-  };
+/** Prompt chấm đoạn mở đầu theo từng luật (đánh số từ 0); có `check.title` thì chấm cả luật mở đầu diễn đúng tiêu đề. */
+export function reviewPrompt(opening: string, check: OpeningCheck = xianxiaOpeningCheck()): Prompt {
+  const rules = check.rules.map((r, i) => `${i}. ${r}`).join("\n");
+  const titleBlock = check.title ? reviewTitleBlock(check.title) : "";
+  const reviewText = promptText(StoryPromptKey.StoryReviewPrompt, { rules, title_block: titleBlock, opening });
+
+  return { system: check.editor, prompt: reviewText };
+}
+
+/** Khối tiêu đề video thêm vào prompt chấm mở đầu. */
+function reviewTitleBlock(title: string): string {
+  const titleText = promptText(StoryPromptKey.StoryReviewTitleBlock, { title });
+
+  return titleText;
 }
 
 /**
  * Prompt viết lại CHỈ đoạn mở đầu, nêu đúng các luật trượt. `failed` là mảng số thứ tự luật (như trước) hoặc OpeningFailures khi có cả lỗi kiểm tra máy.
  */
-export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: number[] | OpeningFailures, check: OpeningCheck = XIANXIA_OPENING_CHECK): Prompt {
+export function rewriteOpeningPrompt(base: Prompt, opening: string, failed: number[] | OpeningFailures, check: OpeningCheck = xianxiaOpeningCheck()): Prompt {
   const { rules: failedRules, lint } = Array.isArray(failed) ? { rules: failed, lint: [] } : failed;
   const rules = [...failedRules.filter((i) => check.rules[i]).map((i) => `- ${check.rules[i]}`), ...lint.map((x) => `- ${x}`)];
-  return {
-    system: check.revisionStyle ? `${base.system}\nChuẩn văn phong khi sửa đoạn:\n${check.revisionStyle}` : base.system,
-    prompt: `${base.prompt}\n\n# Đoạn mở đầu đã viết\n${opening}\n\nĐoạn mở đầu trên CHƯA đạt các luật sau:\n${rules.join("\n")}\n\nViết lại CHỈ đoạn mở đầu này: giữ nguyên diễn biến, nhân vật và chỗ dừng để nối tiếp được phần sau, độ dài tương đương (~${wordCount(opening)} từ), sửa đúng các lỗi trên. Chỉ trả về đoạn mở đầu mới, không viết tiếp, không lời bình.`,
-  };
+  const system = check.revisionStyle ? revisionSystemText(base.system, check.revisionStyle) : base.system;
+  const basePrompt = base.prompt;
+  const ruleLines = rules.join("\n");
+  const words = wordCount(opening);
+  const rewriteText = promptText(StoryPromptKey.StoryRewritePrompt, { base_prompt: basePrompt, opening, rule_lines: ruleLines, words: String(words) });
+
+  return { system, prompt: rewriteText };
+}
+
+/** System prompt viết lại mở đầu kèm chuẩn văn phong của thể loại. */
+function revisionSystemText(baseSystem: string, style: string): string {
+  const revisionText = promptText(StoryPromptKey.StoryRewriteSystem, { base_system: baseSystem, style });
+
+  return revisionText;
 }
 
 /** Ghép mở đầu mới với thân chương; AI lỡ chép luôn thân thì cắt phần chép đó đi. */
@@ -98,7 +122,7 @@ async function review(ai: Ai, opening: string, check: OpeningCheck) {
  * Chấm đoạn mở đầu (AI theo `check.rules` + kiểm tra máy `check.lint`) và viết lại tối đa MAX_REWRITES lần tới khi đạt.
  * Không bao giờ ném lỗi trừ hết quota: lỗi chấm → giữ bản hiện có; vẫn trượt → trả bản ít lỗi nhất kèm `warning`.
  */
-export async function polishOpening(content: string, base: Prompt, ai: Ai, check: OpeningCheck = XIANXIA_OPENING_CHECK): Promise<{ content: string; warning: string | null }> {
+export async function polishOpening(content: string, base: Prompt, ai: Ai, check: OpeningCheck = xianxiaOpeningCheck()): Promise<{ content: string; warning: string | null }> {
   if (!content.trim()) return { content, warning: null };
   const words = check.openingWords ?? OPENING_WORDS;
   let best = { content, failed: Number.POSITIVE_INFINITY, rules: [] as number[], lint: [] as string[] };
@@ -198,10 +222,13 @@ export type CritiqueScriptInput = { text: string; channel: ChannelId; rules: rea
 
 /** Prompt Critic: liệt kê luật + toàn bộ đoạn đã đánh số 0-based để AI trỏ đúng `para`. */
 export function critiqueScriptPrompt(o: Pick<CritiqueScriptInput, "channel" | "rules">, paras: readonly string[]): Prompt {
-  return {
-    system: `Bạn là Critic khó tính của kênh "${o.channel}", đọc phê bình kịch bản khách quan, khác người viết. Chấm điểm 0-100 và chỉ góp ý theo đoạn, luôn nêu rõ số đoạn (para) và loại lỗi.`,
-    prompt: `Chấm toàn bộ kịch bản theo các luật sau (đánh số từ 0):\n${o.rules.map((r, i) => `${i}. ${r}`).join("\n")}\n\nKịch bản (mỗi đoạn đã đánh số 0-based):\n${paras.map((p, i) => `[${i}] ${p}`).join("\n\n")}\n\nTrả score (điểm tổng) và issues: mỗi góp ý ghi đúng para đã đánh số, kind (logic|pacing|emotion|hook|clarity), note 1 câu lỗi nặng nhất của đoạn đó. Không góp ý chung chung, không góp ý đoạn ổn.`,
-  };
+  const { channel } = o;
+  const rules = o.rules.map((r, i) => `${i}. ${r}`).join("\n");
+  const paragraphs = paras.map((p, i) => `[${i}] ${p}`).join("\n\n");
+  const systemText = promptText(StoryPromptKey.StoryCriticSystem, { channel });
+  const criticText = promptText(StoryPromptKey.StoryCriticPrompt, { rules, paragraphs });
+
+  return { system: systemText, prompt: criticText };
 }
 
 /** Chỗ cho JSON trả về (score + mảng issues) — kịch bản dài vẫn chỉ chấm, không viết lại, nên nhỏ hơn nhiều lượt viết/soát. */
@@ -238,12 +265,22 @@ function issuesByParagraph(issues: readonly ScriptIssue[], paraCount: number): M
 
 /** Prompt Script Editor: CHỈ đưa các đoạn bị Critic chỉ ra (không đoạn khác), kèm đúng góp ý của đoạn đó. */
 export function reviseScriptPrompt(channel: ChannelId, flagged: readonly { para: number; text: string; issues: ScriptIssue[] }[]): Prompt {
-  return {
-    system: `Bạn là Script Editor của kênh "${channel}": chỉ viết lại ĐÚNG các đoạn Critic chỉ ra, giữ nguyên dữ kiện/diễn biến/độ dài tương đương, KHÔNG viết thêm/bớt đoạn, không đổi đoạn khác.`,
-    prompt: `${channel === "chuyen-doi" ? `Chuẩn văn phong khi sửa đoạn:\n${LIFE_STYLE_MASTER}\n\n` : ""}Sửa các đoạn sau theo đúng góp ý, trả lại đúng số para của từng đoạn:\n\n${flagged
-      .map((f) => `[${f.para}] ${f.text}\nGóp ý: ${f.issues.map((i) => `(${i.kind}) ${i.note}`).join("; ")}`)
-      .join("\n\n")}\n\nChỉ trả về đúng ${flagged.length} đoạn đã sửa (giữ nguyên para), không viết lại đoạn nào khác.`,
-  };
+  const styleBlock = channel === LIFE_CHANNEL ? reviseStyleBlock(lifeStyleMaster()) : "";
+  const flaggedText = flagged
+    .map((f) => `[${f.para}] ${f.text}\nGóp ý: ${f.issues.map((i) => `(${i.kind}) ${i.note}`).join("; ")}`)
+    .join("\n\n");
+  const count = flagged.length;
+  const systemText = promptText(StoryPromptKey.StoryReviseSystem, { channel });
+  const reviseText = promptText(StoryPromptKey.StoryRevisePrompt, { style_block: styleBlock, flagged_text: flaggedText, count: String(count) });
+
+  return { system: systemText, prompt: reviseText };
+}
+
+/** Khối chuẩn văn phong thêm vào prompt Script Editor của kênh chuyện đời. */
+function reviseStyleBlock(style: string): string {
+  const styleText = promptText(StoryPromptKey.StoryReviseStyleBlock, { style });
+
+  return styleText;
 }
 
 /** Đoạn nối bằng dòng trống trong văn bản gốc → giữ nguyên "\n\n" khi ghép lại; văn bản xuống dòng đơn (không

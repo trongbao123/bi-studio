@@ -212,15 +212,25 @@ function referenceMentions(): string {
   return JSON.stringify(issues);
 }
 
+/** Tên export của schema SEO lịch sử (hằng ở bản cũ, hàm ở bản mới). */
+const META_SCHEMA_NAME = "historyMetaSchema";
+
+/** Mô tả bốn trường của schema SEO lịch sử (hằng zod ở bản cũ, hàm dựng schema ở bản mới). */
+function metaFieldDescriptions(metaModule: Record<string, unknown>): Array<string | undefined> {
+  const schema = legacyValue<{ shape: Record<string, { description?: string }> }>(metaModule, META_SCHEMA_NAME, META_SCHEMA_NAME);
+
+  return Object.values(schema.shape).map(field => field.description);
+}
+
 /** Văn bản prompt nằm ở pipeline/history-*.ts: system SEO, mô tả schema SEO, ảnh dự phòng, ngữ cảnh QC. */
 async function historyPipelineTexts(): Promise<string> {
   const metaModule = await import("../../pipeline/history-meta");
-  const scriptModule = await import("../../pipeline/history-script");
   const revisionModule = await import("../../pipeline/history-revision");
   const values = {
     metaSystem: legacySourceValue({ moduleExports: metaModule, functionName: "historyMetaSystem", file: "pipeline/history-meta.ts", marker: "const HISTORY_META_SYSTEM =" }),
-    fallback: legacySourceValue({ moduleExports: scriptModule, functionName: "thumbnailFallbackPrompt", file: "pipeline/history-script.ts", marker: "const thumbnailFallbackPrompt =", args: ["Tên chương"] }),
+    fallback: legacySourceValue({ moduleExports: metaModule, functionName: "thumbnailFallbackPrompt", file: "pipeline/history-script.ts", marker: "const thumbnailFallbackPrompt =", args: ["Tên chương"] }),
     qcContext: legacySourceValue({ moduleExports: revisionModule, functionName: "historyQcContext", file: "pipeline/history-revision.ts", marker: "const HISTORY_QC_CONTEXT =" }),
+    metaFields: metaFieldDescriptions(metaModule),
   };
 
   return JSON.stringify(values);
@@ -239,7 +249,7 @@ export const STORY_GOLDEN_CASES: GoldenCase[] = [
   { name: "story.summary", run: () => pairText(summaryPrompt({ number: LATER_OUTLINE_COUNT, title: "Tên" }, "nội dung chương")) },
   { name: "story.editor_review", run: reviewTexts },
   { name: "story.editor_rewrite", run: rewriteTexts },
-  { name: "story.editor_critic", run: () => pairText(critiqueScriptPrompt({ channel: "tien-hiep", rules: ["luật a", "luật b"] }, ["Đoạn không", "Đoạn một"])) },
+  { name: "story.editor_critic", run: () => pairText(critiqueScriptPrompt({ channel: CHANNEL_HISTORY, rules: ["luật a", "luật b"] }, ["Đoạn không", "Đoạn một"])) },
   { name: "story.editor_revise", run: reviseTexts },
   { name: "story.history_consts", run: historyConstants },
   { name: "story.history_writer", run: () => historyWriterSystem() },

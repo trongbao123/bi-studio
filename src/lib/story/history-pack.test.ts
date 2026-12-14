@@ -45,10 +45,8 @@ describe("prompt lịch sử đọc từ kho (PROMPTS-PRIVATE AC-1, AC-3, AC-6)"
     expect(p.prompt).toContain(`[${StoryPromptKey.HistoryOutlinePrompt}] Kênh giả bible giả - Đề tài cũ 3 5 7 `);
   });
 
-  it("thiếu khoá outline_prompt thì throw, không gửi {{biến}}", () => {
-    const pack = buildFixturePack();
-    delete pack[StoryPromptKey.HistoryOutlinePrompt];
-    installPromptPack(pack);
-    expect(() => historyOutlinePrompt(SERIES, [], 3)).toThrow(PromptPackError);
+  it("template thiếu một biến builder truyền thì không cài được, {{biến}} không bao giờ tới AI (AC-3)", () => {
+    const pack = { ...buildFixturePack(), [StoryPromptKey.HistoryOutlinePrompt]: { t: "chỉ có {{title}}" } };
+    expect(() => installPromptPack(pack)).toThrow(PromptPackError);
   });
 });

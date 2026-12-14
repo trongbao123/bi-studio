@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 import { reviewPrompt, xianxiaOpeningCheck } from "./editor";
 import { historyOpeningCheck, historyOpeningRules, historyWriterSystem } from "./history";
-import { LIFE_OPENING_CHECK } from "./life";
+import { lifeOpeningCheck } from "./life";
 import { openingCheckFor } from "./service";
 
 describe("chấm mở đầu theo thể loại", () => {
   it("lịch sử / chuyện đời / tu tiên mỗi thể loại một bộ luật", () => {
     expect(openingCheckFor({ genre: "Lịch sử" }, true)).toEqual(historyOpeningCheck());
-    expect(openingCheckFor({ genre: "Chuyện đời" }, false)).toBe(LIFE_OPENING_CHECK);
+    expect(openingCheckFor({ genre: "Chuyện đời" }, false)).toEqual(lifeOpeningCheck());
     expect(openingCheckFor({ genre: "Tiên hiệp" }, false)).toEqual(xianxiaOpeningCheck());
   });
 });

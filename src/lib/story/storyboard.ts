@@ -4,6 +4,8 @@ import { z } from "zod";
 import { sentences, type Cue } from "@/../pipeline/text";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import type { PromptPair } from "./prompts";
 
 /** map = bản đồ phẳng + lính chibi · terrain = địa hình 3D · card = thẻ chữ · art = tranh tư liệu/minh hoạ. */
@@ -67,40 +69,45 @@ export function numberSentences(script: string): string {
 
 /** Prompt đạo diễn: kịch bản + hồ sơ → danh sách cảnh phủ kín kịch bản. */
 export function storyboardPrompt(script: string, dossierText: string, topic?: string): PromptPair {
-  return {
-    system: `Bạn là đạo diễn dựng phim tài liệu lịch sử. Bạn KHÔNG viết lại lời kể — bạn quyết mỗi câu lên hình bằng cảnh gì.
-Phong cách kênh: bản đồ phẳng màu TRẦM + lính giấy 2D cho hành quân/giao chiến; giấy cũ sepia + tranh khắc cho bối cảnh, mở và kết.
-TUYỆT ĐỐI: không châm biếm nhân vật lịch sử, không ảnh chụp hiện vật bảo tàng / tượng đài / ảnh hiện đại, không avatar người dẫn.`,
-    prompt: `${topic ? `ĐỀ TÀI VIDEO (bối cảnh cho mọi cảnh tranh): ${topic}\n\n` : ""}KỊCH BẢN (mỗi câu có sẵn số thứ tự trong ngoặc vuông — dùng đúng số đó cho "from"/"to"):
-<kich_ban>
-${numberSentences(script)}
-</kich_ban>
+  const topicBlock = topic ? topicBlockText(topic) : "";
+  const numbered = numberSentences(script);
+  const dossier = dossierText;
+  const systemText = promptText(StoryPromptKey.HistoryStoryboardSystem);
+  const storyboardText = promptText(StoryPromptKey.HistoryStoryboardPrompt, { topic_block: topicBlock, numbered, dossier });
 
-HỒ SƠ TƯ LIỆU (chỉ để biết địa danh, nhân vật, mốc thời gian có thật):
-<ho_so>
-${dossierText}
-</ho_so>
-
-Chia kịch bản thành các cảnh, PHỦ KÍN kịch bản, không chồng lấn, không bỏ câu nào. Cảnh "map"/"terrain"/"card" gồm 1–3 câu liền nhau (nhịp nhanh, đổi cảnh thường). Cảnh "art" gồm 4–8 câu liền nhau (~20–40 giây lúc đọc) — một tranh đứng lâu, ít đổi cảnh tranh hơn hẳn "map"/"card"; CHỈ tách cảnh "art" mới ngay khi chủ thể tranh đổi hẳn (nhân vật/bối cảnh khác), không tách vì hết 8 câu mà chủ thể vẫn còn nguyên.
-Bốn loại cảnh:
-- "map": bản đồ phẳng + lính giấy — dùng cho hành quân, vây hãm, đổi chủ lãnh thổ. Ghi "places" (địa danh xuất hiện), "route" (thứ tự đường đi nếu có), "battles" (địa danh nổ ra giao chiến).
-- "terrain": bản đồ địa hình 3D — dùng ở các bước ngoặt mà địa hình giải thích diễn biến: vượt đèo, qua sông, tiến quân, chia hướng hoặc hợp vây. Với mỗi chặng chiến dịch mới, chọn cảnh ngay khi lời kể giới thiệu hướng tiến quân; ghi ít nhất hai địa danh có thật theo đúng thứ tự, đánh dấu điểm giao chiến. Chỉ lặp lại tuyến đường khi có diễn biến mới.
-- "card": thẻ chữ trên nền giấy cũ — mốc thời gian, con số gây sốc, câu trích sử liệu. Chỉ dùng khi người xem thực sự cần đọc mốc hoặc trích dẫn; kể hành động bằng hình thay vì liên tiếp cắt sang thẻ. Ghi "title" ngắn và "subtitle".
-- "art": tranh tư liệu hoặc tranh minh hoạ — chân dung, cảnh triều đình, bối cảnh, phủ 4–8 câu cùng một chủ thể. Ghi "artQuery" (từ khoá tìm tranh cổ, tiếng Anh) và "artPrompt" (tiếng Anh, tả tranh để vẽ nếu không tìm được).
-  "artPrompt" BẮT BUỘC: (1) nêu đúng CHỦ THỂ của câu (câu nói voi giẫm → phải có voi chiến; câu nói qua sông → phải có sông/thuyền; câu nói đồn luỹ → phải có đồn); (2) nêu rõ dân tộc/phe và thời đại của người trong tranh theo ĐỀ TÀI (vd "Tây Sơn soldiers in brown tunics and conical hats", "Qing dynasty soldiers in red-trimmed jackets and queue hair") — TUYỆT ĐỐI không để mặc định trang phục châu Âu (mũ morion, mũ lông vũ, giáp ngực châu Âu) trừ khi đề tài là châu Âu.
-Địa danh trong "places"/"route"/"battles" ghi TÊN TIẾNG VIỆT KÈM TỈNH/NƯỚC để tra toạ độ ("Tam Điệp, Ninh Bình", "Waterloo, Bỉ").
-"camera": "hold" (đứng yên), "push" (đẩy nhẹ), "pan" (lia) — cảnh "art" và "card" (đứng yên trên một ảnh/giấy, không có hành động) dùng "hold"; "push"/"pan" chỉ hợp cảnh có chuyển động thật trong khung ("map"/"terrain").
-"sfx": chỉ đặt ở cảnh CÓ đánh nhau hoặc hành quân — "drum" (trống trận), "shout" (tiếng hô), "horn" (tù và), "fire", "water". Cảnh bối cảnh để mảng rỗng.`,
-  };
+  return { system: systemText, prompt: storyboardText };
 }
 
+/** Khối đề tài video đặt đầu prompt đạo diễn. */
+function topicBlockText(topic: string): string {
+  const topicText = promptText(StoryPromptKey.HistoryStoryboardTopicBlock, { topic });
+
+  return topicText;
+}
+
+/** Yêu cầu đạo diễn kèm bài học crew; có `qcNote` thì thêm yêu cầu sửa của kiểm duyệt. */
 export async function directorRequest(script: string, dossier: string, topic?: string, qcNote?: string): Promise<PromptPair> {
   const request = storyboardPrompt(script, dossier, topic);
   const lessons = await lessonsFor({ role: "director", channel: "lich-su" });
-  return {
-    system: withCrewLessons({ text: request.system, lessons }),
-    prompt: qcNote ? `${request.prompt}\n\nYêu cầu sửa của kiểm duyệt:\n${qcNote}` : request.prompt,
-  };
+  const system = withCrewLessons({ text: request.system, lessons });
+  const prompt = qcNote ? qcNoteText({ prompt: request.prompt, qcNote }) : request.prompt;
+
+  return { system, prompt };
+}
+
+/** Đầu vào ghép yêu cầu sửa của kiểm duyệt vào prompt đạo diễn. */
+type QcNoteInput = {
+  /** Prompt đạo diễn gốc. */
+  prompt: string;
+  /** Yêu cầu sửa của kiểm duyệt. */
+  qcNote: string;
+};
+
+/** Prompt đạo diễn kèm yêu cầu sửa của kiểm duyệt. */
+function qcNoteText({ prompt, qcNote }: QcNoteInput): string {
+  const noteText = promptText(StoryPromptKey.HistoryStoryboardQcNote, { prompt, qc_note: qcNote });
+
+  return noteText;
 }
 
 /** Đạo diễn AI (job film-director) chia kịch bản lịch sử thành các cảnh có loại, camera và sfx. */

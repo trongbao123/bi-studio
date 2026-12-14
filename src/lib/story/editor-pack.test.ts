@@ -31,13 +31,14 @@ describe("prompt Critic và Script Editor đọc từ kho (PROMPTS-PRIVATE AC-1,
     expect(p.prompt).toContain(`[${StoryPromptKey.StoryReviseStyleBlock}] `);
   });
 
-  it("viết lại mở đầu có văn phong: system nối khoá revision_system, thiếu khoá thì throw", () => {
+  it("viết lại mở đầu có văn phong: system dựng từ khoá rewrite_system với system nền và chuẩn văn phong", () => {
     const check = { rules: ["luật a"], editor: "vai", revisionStyle: "chuẩn thử" };
     const p = rewriteOpeningPrompt(BASE_PAIR, "mở đầu", [0], check);
     expect(p.system).toBe(`[${StoryPromptKey.StoryRewriteSystem}] SYS chuẩn thử`);
-    const pack = buildFixturePack();
-    delete pack[StoryPromptKey.StoryRewriteSystem];
-    installPromptPack(pack);
-    expect(() => rewriteOpeningPrompt(BASE_PAIR, "mở đầu", [0], check)).toThrow(PromptPackError);
+  });
+
+  it("pack thiếu khoá rewrite_system bị chặn ngay lúc cài (AC-2)", () => {
+    const { [StoryPromptKey.StoryRewriteSystem]: _removed, ...pack } = buildFixturePack();
+    expect(() => installPromptPack(pack)).toThrow(PromptPackError);
   });
 });

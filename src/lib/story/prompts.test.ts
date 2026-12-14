@@ -50,7 +50,7 @@ const ch = (number: number, summary = `tóm tắt ${number}`): Chapter => ({
 
 describe("storyContext", () => {
   it("báo là phần mở đầu khi chưa có chương", () => {
-    expect(storyContext(s, [])).toContain("Chưa có chương nào");
+    expect(storyContext(s, [])).toContain(`[${StoryPromptKey.StoryContextEmpty}]`);
   });
 
   it("chỉ giữ tóm tắt của các chương gần nhất, bỏ chương chưa có tóm tắt", () => {
@@ -185,11 +185,9 @@ describe("thiếu biến — AC-3 PROMPTS-PRIVATE", () => {
     expect(p.system).toBe(`[${StoryPromptKey.StorySummarySystem}]`);
     expect(p.prompt).toBe(`[${StoryPromptKey.StorySummaryPrompt}] 4 Tên nội dung`);
   });
-  it("khoá thiếu trong pack làm builder throw, không gửi {{biến}}", () => {
-    const pack = buildFixturePack();
-    delete pack[StoryPromptKey.XianxiaOpenerLine];
-    installPromptPack(pack);
-    expect(() => openerLine({ episodeChapters: 3 }, 1, 3)).toThrow(PromptPackError);
+  it("template thiếu biến builder truyền thì không cài được, {{biến}} không bao giờ tới AI", () => {
+    const pack = { ...buildFixturePack(), [StoryPromptKey.XianxiaOpenerLine]: { t: "không có biến nào" } };
+    expect(() => installPromptPack(pack)).toThrow(PromptPackError);
   });
 });
 

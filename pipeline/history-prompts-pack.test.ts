@@ -16,7 +16,7 @@ describe("prompt của pipeline lịch sử đọc từ kho (PROMPTS-PRIVATE AC-
   });
 
   it("prompt ảnh dự phòng cho thumbnail nhận tên chương làm biến", async () => {
-    const { thumbnailFallbackPrompt } = await import("./history-script");
+    const { thumbnailFallbackPrompt } = await import("./history-meta");
     expect(thumbnailFallbackPrompt("Tên chương")).toBe(`[${StoryPromptKey.HistoryThumbnailFallback}] Tên chương`);
   });
 

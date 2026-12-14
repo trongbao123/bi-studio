@@ -6,12 +6,12 @@ import { chapters, series } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
 import { draftBible } from "@/lib/story/service";
 import { seriesSettingsFrom, tropeOf } from "@/lib/story/tropes";
-import { FIRST_PERSON_STYLE } from "@/lib/story/prompts";
+import { firstPersonStyle } from "@/lib/story/prompts";
 import { escapeHtml, notify } from "@/lib/notify";
 import {
-  LIFE_BIBLE, LIFE_GENRE, LIFE_PILOT, LIFE_PREMISE, LIFE_STYLE, LIFE_TARGET_WORDS, LIFE_TTS_VOICE, LIFE_VOICE_STYLE, pilotOutline,
+  lifeBible, LIFE_GENRE, lifePilot, lifePremise, lifeStyle, LIFE_TARGET_WORDS, LIFE_TTS_VOICE, lifeVoiceStyle, pilotOutline,
 } from "@/lib/story/life";
-import { HISTORY_BIBLE, HISTORY_GENRE, HISTORY_PILOT, HISTORY_PREMISE, HISTORY_STYLE, HISTORY_TARGET_WORDS, topicOutline } from "@/lib/story/history";
+import { historyBible, HISTORY_GENRE, HISTORY_PILOT, historyPremise, historyStyle, HISTORY_TARGET_WORDS, topicOutline } from "@/lib/story/history";
 
 export async function newSeries(keys: string[]) {
   await loadSecrets(true);
@@ -30,7 +30,7 @@ export async function newSeries(keys: string[]) {
     const draft = await draftBible(t.idea, t.genre);
     const [row] = await db()
       .insert(series)
-      .values({ ...draft, style: FIRST_PERSON_STYLE, genre: t.genre, ...seriesSettingsFrom(template) })
+      .values({ ...draft, style: firstPersonStyle(), genre: t.genre, ...seriesSettingsFrom(template) })
       .returning({ id: series.id });
     console.log(`✔ #${row.id} ${draft.title}\n  ${draft.premise}`);
     await notify(`🆕 Bộ mới <b>${escapeHtml(draft.title)}</b> (${escapeHtml(t.genre)}) — #${row.id}, đã bật tự chạy.\n${escapeHtml(draft.premise.slice(0, 400))}`);
@@ -53,16 +53,16 @@ export async function newLifeSeries(channel = "chuyen-doi") {
   const [row] = await db()
     .insert(series)
     .values({
-      title: "Chuyện Đời Lắng Đọng", genre: LIFE_GENRE, premise: LIFE_PREMISE, bible: LIFE_BIBLE, style: LIFE_STYLE, channel,
+      title: "Chuyện Đời Lắng Đọng", genre: LIFE_GENRE, premise: lifePremise(), bible: lifeBible(), style: lifeStyle(), channel,
       targetWords: LIFE_TARGET_WORDS, autopilot: true, autoApprove: true, chaptersPerDay: 1, episodeChapters: 0,
-      ttsVoice: LIFE_TTS_VOICE, voiceStyle: LIFE_VOICE_STYLE, makeShort: false, autoPublish: false,
+      ttsVoice: LIFE_TTS_VOICE, voiceStyle: lifeVoiceStyle(), makeShort: false, autoPublish: false,
     })
     .returning({ id: series.id });
-  await db()
-    .insert(chapters)
-    .values(LIFE_PILOT.map((p, i) => ({ seriesId: row.id, number: i + 1, title: p.title, outline: pilotOutline(p) })));
-  console.log(`✔ #${row.id} Chuyện Đời Lắng Đọng (kênh ${channel}) + ${LIFE_PILOT.length} truyện thử nghiệm`);
-  await notify(`🆕 Kênh <b>Chuyện Đời Lắng Đọng</b> — bộ #${row.id}, đã nạp ${LIFE_PILOT.length} truyện, bật tự chạy (3 ngày/truyện).`);
+  const pilot = lifePilot();
+  const pilotRows = pilot.map((p, i) => ({ seriesId: row.id, number: i + 1, title: p.title, outline: pilotOutline(p) }));
+  await db().insert(chapters).values(pilotRows);
+  console.log(`✔ #${row.id} Chuyện Đời Lắng Đọng (kênh ${channel}) + ${pilot.length} truyện thử nghiệm`);
+  await notify(`🆕 Kênh <b>Chuyện Đời Lắng Đọng</b> — bộ #${row.id}, đã nạp ${pilot.length} truyện, bật tự chạy (3 ngày/truyện).`);
   await listSeries();
 }
 
@@ -81,7 +81,7 @@ export async function newHistorySeries(channel = "lich-su") {
   const [row] = await db()
     .insert(series)
     .values({
-      title: "Sử Ký Kể Chuyện", genre: HISTORY_GENRE, premise: HISTORY_PREMISE, bible: HISTORY_BIBLE, style: HISTORY_STYLE, channel,
+      title: "Sử Ký Kể Chuyện", genre: HISTORY_GENRE, premise: historyPremise(), bible: historyBible(), style: historyStyle(), channel,
       targetWords: HISTORY_TARGET_WORDS, autopilot: true, autoApprove: true, chaptersPerDay: 1, episodeChapters: 0,
       makeShort: false, autoPublish: false,
     })
@@ -99,7 +99,8 @@ export async function firstPerson(ids: number[]) {
   await loadSecrets(true);
   for (const id of ids) {
     const done = await db().select({ n: sql<number>`count(*)::int` }).from(chapters).where(sql`${chapters.seriesId} = ${id} and ${chapters.content} <> ''`);
-    await db().update(series).set({ style: FIRST_PERSON_STYLE }).where(eq(series.id, id));
+
+    await db().update(series).set({ style: firstPersonStyle() }).where(eq(series.id, id));
     console.log(`✔ #${id}: kể ngôi "Ta"${done[0]?.n ? ` (đã có ${done[0].n} chương viết theo ngôi cũ — giữ nguyên)` : ""}`);
   }
   await listSeries();

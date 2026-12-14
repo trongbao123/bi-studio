@@ -3,6 +3,8 @@
 // đã dựng — ghép, soát QC máy + QC AI, vá EDL + dựng lại đúng shot lỗi (`runQcAndRevise`), rồi cất vào release.
 import { randomUUID } from "node:crypto";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
@@ -157,7 +159,11 @@ export async function assembleHistoryFile({ dir, shots, sceneFiles, narration, e
 }
 
 /** Ngữ cảnh phong cách kênh lịch sử cho QC AI (§Decisions task-11-brief.md) — trầm, không châm biếm, tranh đúng thời đại/văn hoá. */
-const HISTORY_QC_CONTEXT = "Kênh lịch sử Việt Nam: giọng trầm, phong cách giấy cũ sepia, hiệu ứng mực/khói, không châm biếm/hài hước, tranh minh họa phải đúng thời đại và văn hoá trong kịch bản.";
+export function historyQcContext(): string {
+  const contextText = promptText(StoryPromptKey.HistoryQcContext);
+
+  return contextText;
+}
 const UNSCORED_LABEL = "chưa chấm được";
 
 /** Đầu vào của `assembleHistoryVideo`: cảnh đã dựng + giọng đọc + nơi cất, ghi vai post-supervisor vào crew_jobs. */
@@ -302,7 +308,7 @@ export async function assembleHistoryVideo({ videoId, title, dir, shots, directo
 
     const redrawnArt = new Map<string, ArtImage>();
     const { rerender, discardRound, openingDurationFor, currentSceneFiles } = makeHistoryRerender({ dir, shots, directorShots, places, renderers, sceneFiles, images, narration, baseline, redrawnArt, sourceMedia: manualSourceContext?.sourceMedia, aiTracksByMood });
-    const context = `${HISTORY_QC_CONTEXT} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
+    const context = `${historyQcContext()} Đề tài: ${title}.${returnNote ? ` Chủ kênh yêu cầu xem lại: ${returnNote}` : ""}`;
     const revision = await runQcAndRevise({
       videoId,
       channel: "lich-su",

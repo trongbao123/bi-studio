@@ -10,24 +10,38 @@ import { z } from "zod";
 import type { Chapter, Series, VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 import { wikiTitleOf } from "@/lib/story/history";
 import { WIKI_USER_AGENT } from "@/lib/story/wiki-api";
 import { lifeMusicCredit } from "./render";
 import { artCredits, type ArtImage } from "./scene-art";
 
-const HISTORY_META_SYSTEM = `Bạn là chuyên gia SEO YouTube cho kênh phim tài liệu lịch sử tiếng Việt "Sử Ký Kể Chuyện".
-Khán giả: người Việt yêu lịch sử, muốn hiểu đúng sử và xem hết vì tò mò.
-LUẬT (bắt buộc): chỉ dùng tên người, địa danh, năm tháng, con số, diễn biến CÓ TRONG kịch bản — không thêm chi tiết mới, không bịa.
-Tiêu đề/thumbnail: giấu KẾT CỤC của sự kiện (ai thắng/thua, ai sống/chết, trận đánh ra sao) để giữ chân người xem đến cuối,
-nhưng được nêu tên nhân vật/sự kiện và con số gây tò mò (năm, quân số, thời gian) — đây là phim tài liệu, không phải truyện hư cấu.
-Mô tả: KHÔNG tự ghi nguồn tra cứu hay ghi công ảnh/nhạc — phần đó hệ thống tự thêm vào cuối, không cần bạn viết.`;
+/** System prompt chuyên gia SEO cho kênh lịch sử (đọc từ kho prompt). */
+export function historyMetaSystem(): string {
+  const systemText = promptText(StoryPromptKey.HistoryMetaSystem);
 
-export const historyMetaSchema = z.object({
-  title: z.string().describe("Tiêu đề YouTube 40–80 ký tự: tò mò, đúng sử, giấu kết cục, có tên sự kiện/nhân vật và một con số hoặc vai vế cụ thể lấy từ kịch bản."),
-  description: z.string().describe("Mô tả 2–3 đoạn (150–250 từ): tóm tắt hấp dẫn, không spoil kết cục, không chèn nguồn/ghi công."),
-  tags: z.array(z.string()).describe("15–25 tag tiếng Việt CÓ DẤU người xem thật tìm trên YouTube (vd 'lịch sử việt nam', 'phim tài liệu lịch sử'); không trùng nhau."),
-  thumbnailText: z.string().describe("Chữ in to trên thumbnail, 2–4 từ, gây tò mò nhưng không lộ kết cục."),
-});
+  return systemText;
+}
+
+/** Schema SEO của video lịch sử; mô tả từng trường đọc từ kho prompt nên dựng khi gọi. */
+export function historyMetaSchema() {
+  const schema = z.object({
+    title: z.string().describe(promptText(StoryPromptKey.HistoryMetaTitleDesc)),
+    description: z.string().describe(promptText(StoryPromptKey.HistoryMetaDescriptionDesc)),
+    tags: z.array(z.string()).describe(promptText(StoryPromptKey.HistoryMetaTagsDesc)),
+    thumbnailText: z.string().describe(promptText(StoryPromptKey.HistoryMetaThumbnailDesc)),
+  });
+
+  return schema;
+}
+
+/** Ảnh tư liệu không có sẵn (và không tải lại được từ Commons) thì AI vẽ tạm cho thumbnail. */
+export function thumbnailFallbackPrompt(chapterTitle: string): string {
+  const fallbackText = promptText(StoryPromptKey.HistoryThumbnailFallback, { chapter_title: chapterTitle });
+
+  return fallbackText;
+}
 
 export type HistoryMetaInput = { series: Series; chapter: Chapter; images: ArtImage[]; musicFiles: string[] };
 
@@ -118,9 +132,9 @@ export async function historyVideoMeta(video: HistoryMetaInput): Promise<History
   const { series: s, chapter: c } = video;
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   const draft = await textProvider().generateJson({
-    system: withCrewLessons({ text: HISTORY_META_SYSTEM, lessons }),
+    system: withCrewLessons({ text: historyMetaSystem(), lessons }),
     prompt: `Kênh: ${s.title}\nĐề tài: ${c.title}\n\nKịch bản:\n${c.content}`,
-    schema: historyMetaSchema,
+    schema: historyMetaSchema(),
     temperature: 0.7,
     tier: "quality",
     job: "seo",

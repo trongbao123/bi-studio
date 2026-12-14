@@ -56,11 +56,10 @@ describe("prompt đạo diễn", () => {
     expect(p.prompt).toContain("HỒ SƠ ABC");
   });
 
-  it("thiếu khoá prompt đạo diễn thì builder throw", () => {
-    const pack = buildFixturePack();
-    delete pack[StoryPromptKey.HistoryStoryboardPrompt];
-    installPromptPack(pack);
-    expect(() => storyboardPrompt("KỊCH BẢN", "HỒ SƠ")).toThrow(PromptPackError);
+  it("pack thiếu khoá prompt đạo diễn bị chặn ngay lúc cài, nêu đúng tên khoá (AC-2)", () => {
+    const { [StoryPromptKey.HistoryStoryboardPrompt]: _removed, ...pack } = buildFixturePack();
+    expect(() => installPromptPack(pack)).toThrow(PromptPackError);
+    expect(() => installPromptPack(pack)).toThrow(StoryPromptKey.HistoryStoryboardPrompt);
   });
 });
 

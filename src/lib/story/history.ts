@@ -2,6 +2,8 @@
 // viết CHỈ từ hồ sơ tư liệu (Wikipedia vi + en) — không hư cấu. Mọi nhánh "nếu là lịch sử" trong luồng viết đọc từ file này.
 import type { OpeningCheck } from "./editor";
 import type { Chapter, Series } from "@/db/schema";
+import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
+import { promptList, promptText } from "@/lib/prompts/store";
 
 export const HISTORY_GENRE = "Lịch sử";
 /** Bộ truyện thuộc thể loại lịch sử (so theo `series.genre`). */
@@ -58,6 +60,10 @@ export function historySetting({ title, outline, dossierLead }: HistorySettingIn
 }
 
 const WIKI_LINE = "Wikipedia: ";
+/** Số ký tự đầu của bible đưa vào prompt đề xuất đề tài. */
+const OUTLINE_BIBLE_CHARS = 1500;
+/** Dòng thay danh sách đề tài đã có khi chưa có đề tài nào. */
+const NO_PREVIOUS_TOPICS = "(chưa có)";
 /** Dàn ý lưu vào `chapters.outline`: góc kể + dòng `Wikipedia: <tiêu đề tiếng Anh>` để bước gom hồ sơ biết bài nào. */
 export const topicOutline = (t: HistoryTopic) => `${t.angle}\n${WIKI_LINE}${t.wiki}`;
 /** Tiêu đề bài Wikipedia tiếng Anh ghi trong dàn ý; không có thì null. */
@@ -74,11 +80,18 @@ export function wikiTitleOf(outline: string): string | null {
  * Chủ kênh 21/11/2026: "cái gì nhạy cảm quá thì né". Từ khoá tiếng Việt so trên chuỗi CÒN DẤU — bỏ dấu thì "đại loạn" thành
  * "dai loan" (Đài Loan), "biến động" thành "bien dong" (Biển Đông). Từ khoá ASCII so theo ranh giới từ.
  */
-const SENSITIVE_VI_KEYWORDS = [
-  "hoàng sa", "trường sa", "biển đông", "biên giới 1979", "chiến tranh việt nam", "kháng chiến chống mỹ",
-  "việt nam cộng hòa", "việt nam cộng hoà", "đài loan", "tây tạng", "tân cương",
-];
-const SENSITIVE_ASCII = /\b(israel|palestine|gaza|ukraine|taiwan|tibet|xinjiang|spratly|paracel)\b/i;
+function hasSensitiveKeyword(lower: string): boolean {
+  const keywords = promptList(StoryPromptKey.HistorySensitiveKeywords);
+
+  return keywords.some((k) => lower.includes(k));
+}
+
+/** Mẫu khớp từ khoá ASCII theo ranh giới từ, dựng từ danh sách trong kho prompt. */
+function sensitiveAsciiPattern(): RegExp {
+  const words = promptList(StoryPromptKey.HistorySensitiveAscii).join("|");
+
+  return new RegExp(`\\b(${words})\\b`, "i");
+}
 /** Mốc bắt đầu vùng nhạy cảm: chiến tranh/chính trị hiện đại. */
 const SENSITIVE_FROM_YEAR = 1945;
 /**
@@ -95,101 +108,83 @@ export function isSensitiveTopic(text: string): boolean {
     const year = Number(m[1] ?? m[2]);
     return year >= SENSITIVE_FROM_YEAR && year <= thisYear;
   });
-  return modernYear || SENSITIVE_VI_KEYWORDS.some((k) => lower.includes(k)) || SENSITIVE_ASCII.test(lower);
+
+  return modernYear || hasSensitiveKeyword(lower) || sensitiveAsciiPattern().test(lower);
 }
 
 /** Kịch bản đã viết tới lượt kết (đủ ~85% độ dài): lượt sau chỉ cần soát + chốt, không viết tiếp đè sau đoạn kết. */
 export const historyScriptComplete = (words: number, target = HISTORY_TARGET_WORDS) => words >= target * 0.85;
 
-/** Luật không hư cấu — dùng chung cho người viết và người soát. */
-const NO_FICTION_RULES = [
-  "KHÔNG HƯ CẤU: chỉ dùng tên người, địa danh, năm tháng, con số, diễn biến CÓ TRONG HỒ SƠ. Hồ sơ không có thì không nói.",
-  // Chủ kênh 21/11/2026: lời kể "Theo bách khoa Wikipedia tiếng Anh…" ở gần mọi câu — cấm hẳn.
-  "KHÔNG nêu tên nguồn tra cứu trong lời kể: không nói Wikipedia, bách khoa, hồ sơ, tư liệu, tài liệu tham khảo, tên trang web hay tạp chí. Người dẫn chuyện kể thẳng sự kiện như phim tài liệu ('Đêm 30 Tết, quân Tây Sơn vượt sông…').",
-  "Chỉ được nêu tên SỬ LIỆU GỐC hoặc SỬ GIA (Đại Việt sử ký toàn thư, Hoàng Lê nhất thống chí, Khâm định Việt sử thông giám cương mục, Herodotus, Plutarch…) và chỉ khi: trích nguyên văn câu nói, hoặc các nguồn vênh nhau ở điểm QUAN TRỌNG.",
-  "Không bịa lời thoại. Chỉ trích câu nói khi câu đó có nguyên văn trong hồ sơ ('Đại Việt sử ký toàn thư chép lời vua rằng…').",
-  "Nguồn vênh nhau: chỉ nói ra khi lệch ở điểm QUAN TRỌNG (quân số, thương vong, kết cục, ai làm gì) — 'sử cũ chép…, nhưng cũng có ghi chép cho rằng…'. Lệch vặt (ngày lệch 1–2 hôm, cách phân công, tên phụ) thì kể theo bản các nguồn trùng nhau nhiều hơn hoặc bỏ chi tiết đó, KHÔNG kể chuyện tranh cãi tài liệu. Truyền thuyết thì nói là truyền thuyết.",
-  "Thứ bậc tin cậy khi phải chọn (đầu mục hồ sơ ghi loại): sử liệu gốc (wikisource) và bách khoa (wikipedia, Britannica) hơn báo (web).",
-  "Không suy diễn cảm xúc, suy nghĩ của nhân vật thành sự thật; muốn gợi không khí thì tả bối cảnh chung (sông nước, mùa, địa hình) không gắn số liệu.",
-  "Đề tài cổ – trung đại: KHÔNG liên hệ sang chính trị, biên giới, tranh chấp hiện đại.",
-];
+/** Giọng người dẫn kênh lịch sử (đọc từ kho prompt). */
+export function historyStyle(): string {
+  return promptText(StoryPromptKey.HistoryStyle);
+}
 
-export const HISTORY_STYLE = "Người dẫn chuyện phim tài liệu, ngôi thứ ba, giọng trầm và chắc; câu ngắn, rõ cho tai nghe; kịch tính đến từ diễn biến thật";
-export const HISTORY_PREMISE = "Lịch sử Việt Nam và thế giới, kể như một bộ phim — đúng sử liệu, không hư cấu. Mỗi video trọn một sự kiện hoặc một nhân vật.";
-export const HISTORY_BIBLE = `Kênh "Sử Ký Kể Chuyện": phim tài liệu kể chuyện lịch sử ~1 tiếng 30, mỗi video trọn một sự kiện/nhân vật, Việt Nam và thế giới.
-Người xem: người Việt yêu lịch sử, muốn hiểu đúng và được kể cuốn như xem phim.
-Uy tín là tất cả: mọi chi tiết có nguồn; sai sử là mất kênh. Né đề tài chính trị nhạy cảm hiện đại.`;
+/** Tiền đề bộ lịch sử (đọc từ kho prompt). */
+export function historyPremise(): string {
+  return promptText(StoryPromptKey.HistoryPremise);
+}
 
-/** Đoạn mẫu chủ kênh duyệt 21/11/2026 (viết lại từ một câu "đọc như Wikipedia" của bản cũ) — chỉ để học giọng. */
-const HISTORY_EXEMPLAR = `Ông chưa bước vào, người ta đã nghe thấy tiếng. Giọng nói sang sảng, vang như chuông. Đôi mắt sáng quắc. Tướng sĩ dưới trướng vừa nể, vừa sợ.
-Và điều lạ nhất: người tả ông như thế lại chính là kẻ thù. Sử quan nhà Nguyễn, những người viết sử cho đối thủ không đội trời chung của Tây Sơn, cũng phải chép rằng: đây là một kẻ lắm mưu nhiều kế, cầm quân giỏi, ai gặp cũng phải nể sợ.`;
+/** Story bible kênh lịch sử (đọc từ kho prompt). */
+export function historyBible(): string {
+  return promptText(StoryPromptKey.HistoryBible);
+}
 
-/**
- * Luật 300 từ đầu kịch bản lịch sử — biên tập viên AI (editor.ts) chấm sau lượt viết đầu. Viết lại phần mở vẫn dùng prompt có
- * hồ sơ tư liệu, và soát sự thật lượt cuối vẫn chạy sau đó → không lọt chi tiết bịa (28/11/2026, giữ chân như chuyện đời).
- */
-export const HISTORY_OPENING_RULES = [
-  "Câu đầu dưới 20 từ, đặt người nghe vào giữa một khoảnh khắc căng nhất hoặc một sự thật gây sốc của sự kiện (thời gian, nơi chốn, việc đang xảy ra). KHÔNG mở bằng năm sinh, tiểu sử, định nghĩa, 'vào năm…, tại…' kiểu sách giáo khoa, hay câu chào.",
-  "Trong 150 từ đầu có một đối lập hoặc con số gây sốc lấy từ hồ sơ (ít đánh nhiều, kẻ thù phải thừa nhận, khoảng cách/thời gian không tưởng).",
-  "Trong 300 từ đầu có một câu hỏi lớn nói thành lời mà người nghe muốn biết đáp án (làm sao, vì sao, rồi ra sao) — chưa trả lời ngay.",
-  "Câu ngắn, thì hiện tại, cận cảnh; không quá 2 câu bối cảnh/giải thích liền nhau; không bình luận sử học, không 'theo sử sách ghi lại'.",
-  "Không có lời thoại hay suy nghĩ bịa cho nhân vật cụ thể; mọi chi tiết phải có trong hồ sơ tư liệu.",
-];
+/** Luật 300 từ đầu kịch bản lịch sử (đọc từ kho prompt); biên tập viên AI chấm sau lượt viết đầu. */
+export function historyOpeningRules(): string[] {
+  return promptList(StoryPromptKey.HistoryOpeningRules);
+}
 
-/** Biên tập viên AI cho lịch sử: chấm 300 từ đầu theo HISTORY_OPENING_RULES. */
-export const HISTORY_OPENING_CHECK: OpeningCheck = {
-  rules: HISTORY_OPENING_RULES,
-  editor: "Bạn là biên tập viên khó tính của kênh phim tài liệu lịch sử Việt Nam trên YouTube. Người xem bấm vào rồi thoát ngay nếu 20 giây đầu đọc như sách giáo khoa. Bạn chấm xem đoạn mở đầu có kéo họ vào như phim không, và có giữ đúng sự thật không.",
-};
+/** Biên tập viên AI cho lịch sử: chấm 300 từ đầu theo `historyOpeningRules`. */
+export function historyOpeningCheck(): OpeningCheck {
+  const editorRole = promptText(StoryPromptKey.HistoryEditorRole);
 
-/** Ba hồi của kịch bản ~1 tiếng 30 (hồi 2 dài nhất, viết qua nhiều lượt). */
-export const HISTORY_ACTS = [
-  "HỒI 1 — mở in medias res: thả người nghe vào khoảnh khắc căng nhất của sự kiện (chi tiết có trong hồ sơ), 4–6 câu, dừng ở một câu hỏi lớn; rồi lùi lại: bối cảnh thời đại, các phe, con người chính, vì sao mọi thứ dẫn tới đây.",
-  "HỒI 2 — phần dài nhất (viết qua nhiều lượt): diễn biến theo trình tự thời gian, đào sâu con người, mưu lược, hậu cần, đời sống binh lính/dân thường và giai thoại CÓ NGUỒN trong hồ sơ; khoảng 1.200 từ lại có một mốc mới làm tình thế đổi; cuối mỗi lượt một câu móc sang diễn biến kế; khi nhảy thời gian nói rõ năm/tháng ('Tháng Ba năm 1288…'); giải thích chiến thuật, địa hình, lựa chọn của từng bên bằng lời dễ hiểu.",
-  "HỒI 3 — cao trào và kết cục: quay lại khoảnh khắc đã mở đầu, kể trọn; số phận các nhân vật chính theo hồ sơ; hệ quả lịch sử dài hạn; câu kết gợi suy ngẫm nhưng KHÔNG giảng đạo lý.",
-];
+  return { rules: historyOpeningRules(), editor: editorRole };
+}
 
-const HISTORY_WRITER_SYSTEM = `Bạn là người viết lời dẫn phim tài liệu lịch sử tiếng Việt cho YouTube (kênh "Sử Ký Kể Chuyện"). Mục tiêu: người xem hiểu ĐÚNG lịch sử và xem hết vì cuốn như phim.
-LUẬT SỰ THẬT (bắt buộc, không ngoại lệ — kênh này không hư cấu):
-- ${NO_FICTION_RULES.join("\n- ")}
-KỂ NHƯ PHIM, NGƯỜI NGHE NHẬP VAI (chủ kênh 21/11/2026: "đọc y chang Wikipedia, người nghe muốn như nhập vai trong đó"):
-- Đặt MÁY QUAY giữa cảnh: câu ngắn, thì hiện tại, cận cảnh — thời gian, nơi chốn, việc đang xảy ra ("Đêm 30 Tết. Đoàn quân lặng lẽ xuống thuyền."). Chi tiết bối cảnh chỉ lấy từ hồ sơ (mùa, giờ, địa hình, sông nước, đường hành quân); tả không khí chung thì được, không gắn số liệu bịa.
-- Đặt người nghe vào vai bằng câu "Hãy hình dung bạn là…" (một người lính, một người dân kinh thành…) — CHỈ cho những gian khổ/tình thế CÓ GHI trong hồ sơ (đi bao xa, bao lâu, trời rét, bị vây). Mỗi kịch bản 2–4 lần, đặt ở các bước ngoặt.
-- Biến sự thật thành kịch tính: đối lập (ít đánh nhiều, kẻ thù cũng phải thừa nhận), con số gây sốc, chi tiết lạ, cú lật; cuối mỗi đoạn một câu treo kéo người nghe sang đoạn sau. Đoạn giao chiến nhịp nhanh, câu rất ngắn.
-- KHÔNG bình luận sử học trong lời kể ("đây là lời của sử quan…", "các nguồn ghi khác nhau…", "sử gia nhận định…") — trừ khi nguồn vênh ở điểm thật sự quan trọng. Sự thật về nguồn có kịch tính thì kể thành cú lật (vd chính kẻ thù chép lại lời khen).
-- KHÔNG bịa lời thoại, KHÔNG bịa suy nghĩ của một nhân vật cụ thể ("ông nghĩ thầm…").
-CÁCH VIẾT CHO TAI NGHE:
-- Ngôi thứ ba, người dẫn chuyện. Câu ngắn, mỗi câu một ý. Năm và số viết bằng chữ số để giọng đọc đọc đúng (năm 938, 20.000 quân).
-- Tên nước ngoài: dùng tên Việt quen dùng nếu có (Nã Phá Luân → dùng "Napoleon", Thành Cát Tư Hãn), lần đầu có thể kèm tên gốc.
-- Kịch tính bằng cấu trúc: câu hỏi treo, mốc thời gian, đối lập lực lượng — không bằng tính từ sáo ('hào hùng', 'oai hùng' tối đa 1 lần).
-- Không chào hỏi, không giới thiệu kênh, không markdown, không tiêu đề phụ, không ghi "Hồi 1".
-- Đúng MỘT lần, ở cuối HỒI 1 ngay sau câu treo, người dẫn nói 1 câu ngắn tự nhiên mời ở lại và đăng ký kênh, gắn với điều sắp kể (vd "Điều gì đã xảy ra ở bờ sông ấy? Hãy ở lại cùng Sử Ký Kể Chuyện, và đăng ký kênh để không bỏ lỡ những trang sử như thế này."). Không lặp lời mời ở chỗ khác, không xin like, không nói "bấm chuông".
-GIỌNG MẪU (chủ kênh duyệt — học nhịp và cách biến sự thật thành cảnh; KHÔNG chép nội dung):
-${HISTORY_EXEMPLAR}`;
+/** Ba hồi của kịch bản ~1 tiếng 30 (hồi 2 dài nhất, viết qua nhiều lượt), đọc từ kho prompt. */
+export function historyActs(): string[] {
+  return promptList(StoryPromptKey.HistoryActs);
+}
 
 /** System prompt người viết kịch bản lịch sử (giọng của bộ ghép thêm ở prompt). */
 export function historyWriterSystem() {
-  return HISTORY_WRITER_SYSTEM;
+  const noFictionRules = promptList(StoryPromptKey.HistoryNoFictionRules).join("\n- ");
+  const exemplar = promptText(StoryPromptKey.HistoryExemplar);
+  const writerText = promptText(StoryPromptKey.HistoryWriterSystem, { no_fiction_rules: noFictionRules, exemplar });
+
+  return writerText;
 }
 
 /** Prompt lượt đầu: đề tài + hồ sơ tư liệu; lượt đầu chỉ viết HỒI 1. */
 export function historyChapterPrompt(s: Series, chapter: Chapter, dossierText: string) {
-  return {
-    system: `${HISTORY_WRITER_SYSTEM}\nGiọng của kênh: ${s.style || HISTORY_STYLE}.`,
-    prompt: `Đề tài: "${chapter.title}"
-Gợi ý góc kể: ${chapter.outline}
+  const { title, outline } = chapter;
+  const dossier = dossierText;
+  const words = s.targetWords;
+  const minutes = historyMinutes(s.targetWords);
+  const acts = historyActs().map((a) => `- ${a}`).join("\n");
+  const partWords = HISTORY_PART_WORDS;
+  const writer = historyWriterSystem();
+  const style = s.style || historyStyle();
+  const system = chapterSystemText({ writer, style });
+  const chapterText = promptText(StoryPromptKey.HistoryChapterPrompt, { title, outline, dossier, words: String(words), minutes: String(minutes), acts, part_words: String(partWords) });
 
-HỒ SƠ TƯ LIỆU (nguồn DUY NHẤT được dùng — không hư cấu, không thêm chi tiết ngoài hồ sơ):
-<ho_so>
-${dossierText}
-</ho_so>
+  return { system, prompt: chapterText };
+}
 
-Cả kịch bản khoảng ${s.targetWords} từ (≈ ${historyMinutes(s.targetWords)} phút đọc), một mạch liền, viết theo nhiều lượt, mỗi lượt một hồi:
-${HISTORY_ACTS.map((a) => `- ${a}`).join("\n")}
+/** Đầu vào dựng system prompt của kịch bản lịch sử. */
+type ChapterSystemInput = {
+  /** System prompt người viết. */
+  writer: string;
+  /** Giọng của kênh. */
+  style: string;
+};
 
-Lượt NÀY chỉ viết HỒI 1, khoảng ${HISTORY_PART_WORDS} từ, dừng ở một câu treo dẫn sang diễn biến chính — CHƯA kết. Chỉ trả về lời dẫn, không lời bình, không tiêu đề.
-Trước khi viết, tự lên (trong đầu, KHÔNG in ra) dòng thời gian các mốc trong hồ sơ để các lượt sau đi tiếp không lệch, không lặp.`,
-  };
+/** System prompt lượt đầu: luật người viết cộng giọng của kênh. */
+function chapterSystemText({ writer, style }: ChapterSystemInput): string {
+  const systemText = promptText(StoryPromptKey.HistoryChapterSystem, { writer_system: writer, style });
+
+  return systemText;
 }
 
 /** Lượt này là lượt CUỐI khi phần còn thiếu vừa một lượt dài. */
@@ -197,30 +192,41 @@ export const historyIsFinalPart = (written: number, target = HISTORY_TARGET_WORD
 
 /** Nhiệm vụ của lượt viết tiếp (ghép sau phần đã viết). */
 export function historyContinueTask(written: number, target = HISTORY_TARGET_WORDS) {
-  const common = "Không lặp lại đoạn đã viết, không tóm tắt lại, không ghi tên hồi; giữ đúng mọi tên, năm, con số đã dùng; vẫn CHỈ dùng chi tiết trong hồ sơ.";
+  const common = continueCommonText();
+  const acts = historyActs();
   if (historyIsFinalPart(written, target)) {
     const remaining = Math.max(target - written, HISTORY_PART_WORDS);
-    return `Đã viết ${written}/${target} từ. Viết TIẾP từ đúng chỗ dừng, thêm khoảng ${remaining} từ — đây là lượt CUỐI: đi nốt diễn biến còn lại rồi ${HISTORY_ACTS[HISTORY_ACTS.length - 1]} ${common}`;
+    const lastAct = acts[acts.length - 1];
+    const finalText = promptText(StoryPromptKey.HistoryContinueFinal, { written: String(written), target: String(target), remaining: String(remaining), last_act: lastAct, common });
+
+    return finalText;
   }
-  return `Đã viết ${written}/${target} từ. Viết TIẾP từ đúng chỗ dừng thêm khoảng ${HISTORY_PART_WORDS} từ theo ${HISTORY_ACTS[1]} Dừng ở một câu treo — CHƯA kết. ${common}`;
+
+  const partWords = HISTORY_PART_WORDS;
+  const middleAct = acts[1];
+  const partText = promptText(StoryPromptKey.HistoryContinuePart, { written: String(written), target: String(target), part_words: String(partWords), middle_act: middleAct, common });
+
+  return partText;
+}
+
+/** Câu dặn chung cho mọi lượt viết tiếp kịch bản lịch sử. */
+function continueCommonText(): string {
+  const commonText = promptText(StoryPromptKey.HistoryContinueCommon);
+
+  return commonText;
 }
 
 /** Hết đề tài: AI đề xuất đề tài mới (mỗi đề tài kèm dòng Wikipedia tiếng Anh); đề tài nhạy cảm bị lọc lại ở service. */
 export function historyOutlinePrompt(s: Series, previous: Pick<Chapter, "number" | "title">[], count: number) {
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
-  return {
-    system: HISTORY_WRITER_SYSTEM,
-    prompt: `Kênh: ${s.title}
-${s.bible.slice(0, 1500)}
+  const endAt = startAt + count - 1;
+  const { title } = s;
+  const bible = s.bible.slice(0, OUTLINE_BIBLE_CHARS);
+  const previousTopics = previous.map((c) => `- ${c.title}`).join("\n") || NO_PREVIOUS_TOPICS;
+  const wikiLine = WIKI_LINE;
+  const outlineText = promptText(StoryPromptKey.HistoryOutlinePrompt, { title, bible, previous_topics: previousTopics, count: String(count), start_at: String(startAt), end_at: String(endAt), wiki_line: wikiLine });
 
-Đề tài đã có (KHÔNG trùng):
-${previous.map((c) => `- ${c.title}`).join("\n") || "(chưa có)"}
-
-Đề xuất ${count} đề tài MỚI (số ${startAt}–${startAt + count - 1}), xen kẽ Việt Nam (cổ – trung đại, trước 1858) và thế giới; mỗi đề tài một sự kiện hoặc một nhân vật có bài Wikipedia tiếng Anh dài, nhiều tranh/ảnh/bản đồ tư liệu.
-CẤM: mọi đề tài từ năm 1945 trở đi; chiến tranh/chính trị Việt Nam hiện đại; quan hệ Việt – Trung hiện đại; Hoàng Sa, Trường Sa, Biển Đông; biên giới 1979; xung đột hiện đại còn tranh cãi (Trung Đông, Nga – Ukraine, Đài Loan, Tây Tạng, Tân Cương).
-- title: tiêu đề YouTube tiếng Việt, VIẾT HOA mỗi từ, gây tò mò nhưng đúng sự thật, được nêu tên sự kiện/nhân vật, 40–80 ký tự.
-- outline: dòng 1 gợi khoảnh khắc mở đầu + câu hỏi trung tâm (không nêu chi tiết số liệu); dòng 2 đúng dạng "${WIKI_LINE}<tiêu đề bài Wikipedia tiếng Anh chính xác>".`,
-  };
+  return { system: historyWriterSystem(), prompt: outlineText };
 }
 
 /** Đề tài kế tiếp để viết: chương `outline` đầu tiên không "chờ sửa" (chưa có lỗi sự thật tồn đọng). */

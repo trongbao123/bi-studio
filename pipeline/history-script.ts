@@ -21,7 +21,7 @@ import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, writeChapterStep } from "@/lib/story/service";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
 import { dispatchHistoryAuto } from "./history-dispatch";
-import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, resolveThumbnailSource } from "./history-meta";
+import { artCreditLine, buildHistoryDescription, dedupeArtImages, historyVideoMeta, resolveThumbnailSource, thumbnailFallbackPrompt } from "./history-meta";
 // Import trực tiếp từ `history-scene-store.ts` (module nhẹ, không ffmpeg/scene renderer) — KHÔNG từ
 // `history-render.ts` (kéo cả graph dựng video nặng vào job daily/historyscript chỉ để lấy 1 error class).
 import { HistoryScenesPendingError } from "./history-scene-store";
@@ -282,10 +282,6 @@ async function startNextHistoryVideo(seriesId: number): Promise<number | null> {
   const [row] = await db().insert(videos).values({ chapterId: written.chapterId }).returning({ id: videos.id });
   return row.id;
 }
-
-/** Ảnh tư liệu không có sẵn (và không tải lại được từ Commons) thì AI vẽ tạm cho thumbnail. */
-const thumbnailFallbackPrompt = (chapterTitle: string) =>
-  `Historical documentary illustration, ${chapterTitle}, old woodblock print / engraving style, aged paper, muted sepia, period-correct, no text`;
 
 /** Đưa metadata ảnh đã lưu (không có file — xem `persistHistoryCredits`) về `ArtImage[]` cho `historyVideoMeta`/`pickThumbnailImage` dùng chung. */
 function creditsFromStoredMeta(stored: NonNullable<VideoMeta["historyCredits"]>): HistoryCredits {
