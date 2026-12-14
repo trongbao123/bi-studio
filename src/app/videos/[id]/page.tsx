@@ -42,7 +42,8 @@ async function VideoFlow({ id }: { id: number }) {
   const [scores, thresholds] = await Promise.all([reviewScores([id]), loadQcThresholds()]);
   const doctor = scores.get(id)?.doctor ?? null;
   const videoScores = { qc: scores.get(id)?.qc ?? null, doctor, qcPass: thresholds.pass, doctorVerdict: doctor === null ? null : scriptScoreVerdict(doctor, page.data.series.narratorKind) };
-  return <FlowStudio data={page.data} layout={page.layout} layoutH={page.layoutH} subLayout={page.subLayout} subLayoutH={page.subLayoutH} scores={videoScores} />;
+
+  return <FlowStudio data={page.data} layout={page.layout} layoutH={page.layoutH} subLayout={page.subLayout} subLayoutH={page.subLayoutH} scores={videoScores} longAssetId={page.longAssetId} />;
 }
 
 async function VideoCrew({ id }: { id: number }) {

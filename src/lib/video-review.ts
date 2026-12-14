@@ -97,3 +97,12 @@ export function describeQcHold({ score, passScore, aiUnavailable, cpuBudgetExhau
       .map((issue) => ({ at: issue.at, time: formatQcTime(issue.at), note: issue.note, major: issue.severity === "major" })),
   };
 }
+
+const LONG_VIDEO_FILE = "long.mp4";
+
+/** Id asset `long.mp4` của video (bản chủ kênh đang duyệt), `null` khi chưa có bản xuất. */
+export function longAssetIdOf(assets: Record<string, number> | null): number | null {
+  const assetId = assets?.[LONG_VIDEO_FILE] ?? null;
+
+  return assetId;
+}
