@@ -49,6 +49,33 @@ describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
   });
 });
 
+describe("giọng đọc của Short/compile/episode (narrate)", { timeout: 30_000 }, () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("mặc định quy giọng Gemini cũ về người kể VieNeu cùng giới", async () => {
+    const { narrationVoiceFor } = await load();
+    const { LIFE_TTS_VOICE_FEMALE } = await import("@/lib/story/life");
+    expect(narrationVoiceFor("Algenib")).toBe("vieneu-Đức Trí");
+    expect(narrationVoiceFor(LIFE_TTS_VOICE_FEMALE)).toBe("vieneu-Thục Đoan");
+  });
+
+  it("TTS_ENGINE=ivoi có khoá: quy về giọng ivoi cùng giới, giống narratorEngines", async () => {
+    vi.stubEnv("IVOI_API_KEY", "x");
+    vi.stubEnv("TTS_ENGINE", "ivoi");
+    const { narrationVoiceFor } = await load();
+    const { LIFE_TTS_VOICE_FEMALE } = await import("@/lib/story/life");
+    expect(narrationVoiceFor("Algenib")).toBe("ivoi-vi_male_ngocngan_ipa");
+    expect(narrationVoiceFor(LIFE_TTS_VOICE_FEMALE)).toBe("ivoi-vi_quynhanh_ipa");
+  });
+
+  it("giọng đã có tiền tố bộ máy giữ nguyên dù TTS_ENGINE=ivoi", async () => {
+    vi.stubEnv("IVOI_API_KEY", "x");
+    vi.stubEnv("TTS_ENGINE", "ivoi");
+    const { narrationVoiceFor } = await load();
+    expect(narrationVoiceFor("vieneu-Thái Sơn")).toBe("vieneu-Thái Sơn");
+  });
+});
+
 describe("VieNeu phân vai chuyện đời", { timeout: 30_000 }, () => {
   it("VieNeu giữ giọng người kể đã chọn, phân giọng thoại; không nhấn nhá theo cảm xúc/thẻ (LIFE-VOICE-CLEAN AC-1/AC-2)", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");

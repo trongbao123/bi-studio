@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/ai/studio-pause", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/ai/studio-pause")>()), studioAiPaused: vi.fn().mockResolvedValue(true) }));
 import { HISTORY_GENRE } from "@/lib/story/history";
 import { hasUnresolvedOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
-import { isRenderDead, isRenderStuck, renderQueueOrder, renderQueuedVideo, renderRunTerminated, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
+import { VoiceGiveUpError } from "./voice-engines-policy";
+import { isRenderDead, isRenderStuck, renderFailureNote, renderQueueOrder, renderQueuedVideo, renderRunTerminated, shouldDispatchHistoryAuto, writeOutcomeNote, type RenderQueueRow } from "./daily";
 import { LIFE_CLAIM_DEFERRED } from "./render";
 
 const row = (o: Partial<RenderQueueRow>): RenderQueueRow => ({ id: 1, channel: "main", genre: "Tiên hiệp", ...o });
@@ -240,5 +241,16 @@ describe("renderQueuedVideo (VIEW-ENGINE-2 AC-6) — lượt hoãn claim vì ng�
 
   it("lỗi của renderVideo vẫn ném nguyên vẹn lên renderQueue", async () => {
     await expect(renderQueuedVideo(77, vi.fn().mockRejectedValue(new Error("hết quota")))).rejects.toThrow("hết quota");
+  });
+});
+
+describe("renderFailureNote (không báo Telegram lần hai cho lỗi giọng đã báo)", () => {
+  it("VoiceGiveUpError đã được render.ts báo 🔇 => không thêm dòng lỗi cho daily", () => {
+    expect(renderFailureNote(7, new VoiceGiveUpError("thiếu giọng đọc 3 lượt"))).toBeNull();
+  });
+
+  it("lỗi khác vẫn thành dòng lỗi có số video", () => {
+    expect(renderFailureNote(7, new Error("ffmpeg chết"))).toBe("video #7: ffmpeg chết");
+    expect(renderFailureNote(8, "chuỗi")).toBe("video #8: chuỗi");
   });
 });
