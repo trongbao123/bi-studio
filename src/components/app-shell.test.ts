@@ -51,3 +51,11 @@ it.each(["login", "about", "privacy"])("omits search and workspace controls on /
   expect(html).not.toContain("Tìm nhanh và lệnh");
   expect(html).not.toContain("studio-shell-workspace");
 });
+
+it.each(["series", "studio"])("G5: bộ chọn kênh trên thanh trên hiện cả trên điện thoại (%s)", segment => {
+  route.segment = segment;
+  const html = renderToStaticMarkup(React.createElement(AppShell, { channelSwitch: "CHANNEL-MARKER" }, "Nội dung"));
+  const wrapper = html.match(/<div class="([^"]*)">CHANNEL-MARKER<\/div>/);
+  expect(wrapper).not.toBeNull();
+  expect(wrapper?.[1]).not.toContain("hidden");
+});
