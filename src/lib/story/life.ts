@@ -6,7 +6,7 @@ import type { OpeningCheck } from "./editor";
 import { LIFE_ANTI_TEMPLATE_RULE, LIFE_NARRATOR_ROLE_RULE, lifeAvoidBlock, type LifeAvoid } from "./life-anti-template";
 import { LIFE_ACTS, LIFE_CLIMAX_MECHANISMS, LIFE_CONFLICT_FIELDS, LIFE_CONTENT_GROUPS, LIFE_DIRECTION_BRIEF, LIFE_RELIC_MAX_SHARE, LIFE_STYLE_COMPACT, LIFE_STYLE_MASTER, LIFE_WRITER_DIRECTION, lifeActLines } from "./life-direction";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeRotationBlock } from "./life-rotation";
-import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL } from "./life-promise";
+import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseBlock, lifePromiseOf } from "./life-promise";
 import { LIFE_TITLE_RULE } from "./life-title";
 import { LIFE_THUMB_PROMPT_B, LIFE_THUMB_TEXT_RULE } from "./life-thumb";
 
@@ -59,13 +59,14 @@ const LIFE_FINAL_PART_MARGIN = 1.4;
 export const lifeIsFinalPart = (written: number, target = LIFE_TARGET_WORDS) => target - written <= Math.round(LIFE_PART_WORDS * LIFE_FINAL_PART_MARGIN);
 
 /**
- * Luật phần mở đầu chuyện đời — biên tập viên AI (editor.ts) chấm ~450 từ đầu, không đạt thì viết lại phần mở.
- * 8/12/2026 chủ kênh chốt "gọn + giữ 1 luật mở đầu": bộ 7 luật móc câu (câu thoại sốc giây 0, cấm tả cảnh…) làm văn gồng
- * kể cả với Gemini Neon (A/B #10013). Giữ đúng điều số liệu chứng minh: 40 giây đầu phải là cảnh tiêu đề hứa, không lý lịch.
+ * Luật phần mở đầu THÂN truyện chuyện đời — biên tập viên AI (editor.ts) chấm ~450 từ đầu, lint máy kiểm biến cố trong 1300 ký tự đầu (C2).
+ * Quyết định chủ kênh 14/12/2026 thay quyết định 8/12 ("40 giây đầu phải là cảnh tiêu đề hứa"): video mở bằng TEASER 20–30 giây trích nguyên văn
+ * từ thân + câu nối do bước hậu kỳ gắn (life-teaser-step.ts), nên thân không bị đòi mở bằng cảnh tiêu đề hứa; video #8 mở 1300 ký tự tả kho rơm,
+ * xe đạp, bữa cơm (không biến cố) mà AI chấm vẫn cho qua → luật chuyển sang "có biến cố ngay trong phần đầu", do máy chặn.
  */
 export const LIFE_OPENING_WORDS = 450;
 export const LIFE_OPENING_RULES = [
-  "~120 từ đầu (40 giây đầu) đã ở TRONG cảnh biến cố mà tiêu đề hứa, đang xảy ra, kể bằng cảnh (hành động, thoại, chi tiết cụ thể) — không mở bằng lý lịch (tên, tuổi, quê, nghề kể một mạch), không chào hỏi, không giới thiệu kênh, không mẹo câu thoại sốc đứng trơ trọi.",
+  "Mở thẳng vào một cảnh đang xảy ra, kể bằng cảnh (hành động, thoại, chi tiết cụ thể) — không mở bằng lý lịch (tên, tuổi, quê, nghề kể một mạch), không chào hỏi, không giới thiệu kênh, không mẹo câu thoại sốc đứng trơ trọi. Trong 1300 ký tự đầu phải có ít nhất một biến cố làm tình thế đổi (xung đột, lộ ra điều chưa biết, quyết định, người mới xuất hiện), không chỉ tả cảnh hay bối cảnh. Cảnh mà lời hứa của tiêu đề nói tới diễn thành cảnh đầy đủ ở chỗ của nó trong thân, không cần dồn vào phần mở.",
 ];
 
 /**
@@ -84,7 +85,7 @@ export const LIFE_OPENING_CHECK: OpeningCheck = {
   rules: LIFE_OPENING_RULES,
   openingWords: LIFE_OPENING_WORDS,
   revisionStyle: LIFE_STYLE_MASTER,
-  editor: "Bạn là biên tập viên kênh truyện audio chuyện đời cho khán giả chủ yếu nữ 25–45 tuổi (và người lớn tuổi hơn) trên YouTube. Người nghe bấm vào vì cảnh trong tiêu đề và thoát nếu 40 giây đầu kể lý lịch thay vì cho họ ở trong cảnh ấy. Bạn chấm xem đoạn mở có đưa người nghe vào cảnh tiêu đề hứa không — KHÔNG đòi mẹo câu sốc, văn kể tự nhiên là tốt.",
+  editor: "Bạn là biên tập viên kênh truyện audio chuyện đời cho khán giả chủ yếu nữ 25–45 tuổi (và người lớn tuổi hơn) trên YouTube. Video đã mở bằng đoạn trích cao trào; sau câu nối, người nghe thoát nếu phần đầu truyện chỉ tả cảnh hay kể lý lịch mà chưa có việc gì xảy ra. Bạn chấm xem đoạn mở của thân có vào cảnh đang diễn ra và có biến cố trong 1300 ký tự đầu không — KHÔNG đòi mẹo câu sốc, văn kể tự nhiên là tốt.",
 };
 
 /**
@@ -117,6 +118,13 @@ const LIFE_SELF_PLAN_LINE =
 /** Khi đã có hồ sơ truyện, kế hoạch 5 hồi nằm sẵn trong hồ sơ. */
 const LIFE_BIBLE_PLAN_LINE = "Viết đi theo 5 hồi trong hồ sơ truyện: gieo manh mối đúng hồi đã định, giữ bí mật tới đúng hồi lộ, không in kế hoạch ra.";
 
+/**
+ * Dặn writer về lời hứa khoá (AC-2): diễn cảnh lời hứa thành cảnh đầy đủ trong thân; KHÔNG tự viết teaser — cao trào chưa tồn tại ở lượt đầu nên
+ * không kiểm máy được "teaser có thật trong thân"; bước hậu kỳ chọn nguyên văn đoạn căng nhất từ thân đã xong (life-teaser-step.ts).
+ */
+const LIFE_PROMISE_WRITER_RULE =
+  "Cảnh tiêu đề hứa phải được diễn thành CẢNH ĐẦY ĐỦ (có thoại, hành động, chi tiết cụ thể) ở đúng chỗ của nó trong thân truyện; không tóm tắt cảnh ấy, không để dành làm đoạn dẫn. KHÔNG tự viết teaser, không trích trước cảnh cao trào ở đầu truyện, không viết câu nối kiểu 'để hiểu vì sao…' — bước hậu kỳ sẽ tự chọn đoạn trích từ thân khi truyện đã viết xong.";
+
 /** Khối hồ sơ truyện trong prompt Writer: dữ kiện đã chốt cho truyện này, không phải thêm luật viết. */
 const lifeBibleBlock = (bibleText: string) =>
   `HỒ SƠ TRUYỆN (dữ kiện đã chốt cho truyện này — chỉ là hồ sơ, không phải yêu cầu; không in ra, không nhắc tới "hồ sơ"):\n${bibleText}`;
@@ -128,15 +136,17 @@ const lifeBibleBlock = (bibleText: string) =>
  */
 export function lifeChapterPrompt(s: Series, chapter: Chapter, avoid?: LifeAvoid, bibleText?: string) {
   const avoidBlock = lifeAvoidBlock(avoid);
-  return {
-    system: lifeWriterSystem(s),
-    prompt: `Kênh: ${s.title}
+  const system = lifeWriterSystem(s);
+  const prompt = `Kênh: ${s.title}
 Định hướng kênh:
 ${s.bible.slice(0, 2000)}
 
 Viết trọn câu chuyện: "${chapter.title}".
 Cốt truyện / cảm xúc chính:
 ${chapter.outline}
+
+${lifePromiseBlock(lifePromiseOf(chapter))}
+${LIFE_PROMISE_WRITER_RULE}
 ${bibleText ? `\n${lifeBibleBlock(bibleText)}\n` : ""}
 KIỂU KẾT của truyện này: ${lifeEnding(chapter.number)}
 ${LIFE_NARRATOR_ROLE_RULE}
@@ -145,9 +155,10 @@ ${LIFE_ANTI_TEMPLATE_RULE}${avoidBlock ? `\n${avoidBlock}` : ""}
 Cả truyện khoảng ${s.targetWords} từ (≈ ${lifeMinutes(s.targetWords)} phút nghe), MỘT mạch liền, không chia chương, không tiêu đề phụ. Truyện viết theo nhiều lượt, mỗi lượt ~${LIFE_PART_WORDS} từ (hồi là khung nhịp và tỷ lệ độ dài — nội dung đi theo cốt truyện riêng ở trên):
 ${lifeActLines(s.targetWords).map((a) => `- ${a}`).join("\n")}
 
-Lượt ĐẦU (lượt này nếu chưa có phần đã viết) CHỈ viết HỒI 1 rồi vào HỒI 2 (khoảng ${LIFE_PART_WORDS} từ, 3–4 cảnh có thoại; mở thẳng vào cảnh biến cố mà tiêu đề hứa, kể tự nhiên bằng cảnh), dừng ở chỗ tình thế còn dở — CHƯA kết truyện, không tóm tắt. Chỉ trả về nội dung truyện, không lặp tiêu đề, không ghi "Hồi 1", không lời bình.
-${bibleText ? LIFE_BIBLE_PLAN_LINE : LIFE_SELF_PLAN_LINE}`,
-  };
+Lượt ĐẦU (lượt này nếu chưa có phần đã viết) CHỈ viết HỒI 1 rồi vào HỒI 2 (khoảng ${LIFE_PART_WORDS} từ, 3–4 cảnh có thoại; mở thẳng vào một cảnh đang xảy ra và có biến cố trong 1300 ký tự đầu, kể tự nhiên bằng cảnh), dừng ở chỗ tình thế còn dở — CHƯA kết truyện, không tóm tắt. Chỉ trả về nội dung truyện, không lặp tiêu đề, không ghi "Hồi 1", không lời bình.
+${bibleText ? LIFE_BIBLE_PLAN_LINE : LIFE_SELF_PLAN_LINE}`;
+
+  return { system, prompt };
 }
 
 /** Viết tiếp hồi kế: AI tự nhìn phần đã viết để đi tiếp hồi đang dở; lượt cuối (chốt theo số từ còn thiếu) viết nốt tới KẾT. */
