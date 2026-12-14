@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
+import { ensurePromptPack } from "@/lib/prompts/store";
 import { SERIES_TAG, TRENDS_TAG } from "@/lib/cache-tags";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } from "@/lib/flow/layout";
@@ -32,6 +33,7 @@ export type ActionState = { error?: string; ok?: string };
 /** Bọc lỗi thành state để form hiện thông báo thay vì trang lỗi trắng — dùng chung cho mọi server action của site (vd `src/app/studio/actions.ts`). */
 export async function attempt(run: () => Promise<string | void>): Promise<ActionState> {
   try {
+    await ensurePromptPack();
     const ok = await run();
     return { ok: ok ?? "Xong." };
   } catch (e) {
@@ -95,6 +97,7 @@ export async function planChaptersAction(seriesId: number, _: ActionState, form:
 
 export async function writeChapterAction(chapterId: number, mode: WriteMode) {
   try {
+    await ensurePromptPack();
     const r = await writeChapterStep(chapterId, mode);
     if (mode === "finish") {
       updateTag(SERIES_TAG);
