@@ -1,0 +1,213 @@
+import { describe, expect, it } from "vitest";
+import {
+  assembleLifeTeaser, bodyEventIssues, bridgeIssues, extractTeaserFromBody, hookIssues, lifeNarratorFirstPerson, lifeTeaserIssues, LIFE_BRIDGE_MAX_CHARS,
+  LIFE_BRIDGE_MIN_CHARS, LIFE_SECOND_EVENT_CHARS, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
+} from "./life-teaser";
+import { lifePromiseOf } from "./life-promise";
+
+const PROMISE = lifePromiseOf({ title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Trưa Nắng", outline: "" });
+
+const TEASER =
+  "“Cút ra khỏi nhà tôi ngay!” Mẹ chồng tôi quát lên, ném chiếc va li của tôi xuống sân. Cả xóm đứng nhìn, còn chồng tôi thì cúi mặt, không nói nổi một lời bênh vợ. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng.";
+const BRIDGE = "Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này.";
+const OPEN_EVENT = "Bỗng có tiếng gõ cửa dồn dập vang lên giữa đêm khuya.";
+
+const filler = (count: number, tag: string) => Array.from({ length: count }, (_, i) => `Đoạn ${tag} số ${i} kể thêm một chi tiết về căn nhà cũ và buổi chiều ${i}.`);
+const bodyWith = (teaser: string) => [OPEN_EVENT, ...filler(30, "đầu"), teaser, ...filler(30, "cuối")].join("\n\n");
+
+/** Teaser đúng `length` ký tự: giữ câu đầu thật rồi đệm chữ cái cho đủ. */
+const teaserOfLength = (length: number) => `${TEASER.slice(0, -1)}${"á".repeat(length - TEASER.length + 1)}`.slice(0, length - 1).concat(".");
+
+/** Mở đầu kiểu video #8: ~1300 ký tự tả kho rơm, xe đạp, bữa cơm — không có biến cố nào. */
+const OPENING_8 = Array.from(
+  { length: 14 },
+  (_, i) => `Chiều ${i % 3 === 0 ? "ấy" : "đó"} nhà tôi có kho rơm ở góc vườn, chiếc xe cũ dựng cạnh hiên, và mâm cơm ${i} món nghi ngút khói trên chiếc chiếu hoa.`,
+).join(" ");
+
+describe("splitLifeTeaser / assembleLifeTeaser — round-trip", () => {
+  it("ghép rồi tách trả lại đúng teaser, câu nối, thân", () => {
+    const body = bodyWith(TEASER);
+    const parts = splitLifeTeaser(assembleLifeTeaser(TEASER, BRIDGE, body));
+    expect(parts).toEqual({ teaser: TEASER, bridge: BRIDGE, body });
+  });
+
+  it("content không teaser → body = content", () => {
+    const content = bodyWith(TEASER);
+    expect(splitLifeTeaser(content)).toEqual({ teaser: null, bridge: null, body: content });
+  });
+
+  it("content rỗng hoặc chỉ một đoạn → không teaser", () => {
+    expect(splitLifeTeaser("").teaser).toBeNull();
+    expect(splitLifeTeaser(TEASER).body).toBe(TEASER);
+  });
+
+  it("đoạn 1 vừa độ dài nhưng không có trong thân (truyện cũ mở bằng 2 đoạn ngắn) → không nhận là teaser", () => {
+    const content = `${TEASER}\n\n${BRIDGE}\n\n${filler(40, "x").join("\n\n")}`;
+    expect(splitLifeTeaser(content).teaser).toBeNull();
+  });
+});
+
+describe("biên độ dài teaser 219/220/450/451 (LIFE_TEASER_*)", () => {
+  const splitAt = (length: number) => {
+    const teaser = teaserOfLength(length);
+    expect(teaser).toHaveLength(length);
+    return splitLifeTeaser(assembleLifeTeaser(teaser, BRIDGE, bodyWith(teaser))).teaser;
+  };
+
+  it.each([
+    [LIFE_TEASER_MIN_CHARS - 1, false],
+    [LIFE_TEASER_MIN_CHARS, true],
+    [LIFE_TEASER_MAX_CHARS, true],
+    [LIFE_TEASER_MAX_CHARS + 1, false],
+  ])("teaser %i ký tự → nhận ra = %s", (length, recognized) => {
+    expect(splitAt(length) !== null).toBe(recognized);
+  });
+});
+
+describe("C1 hookIssues — 300 ký tự đầu video có xung đột", () => {
+  it("teaser có thoại → đạt", () => {
+    expect(hookIssues(TEASER)).toEqual([]);
+  });
+
+  it("không thoại nhưng có động từ xung đột → đạt", () => {
+    expect(hookIssues("Bà ta tát tôi một cái rồi đuổi tôi ra khỏi cổng, tay còn run lên vì giận.")).toEqual([]);
+  });
+
+  it("chỉ tả cảnh → trượt, nêu số ký tự", () => {
+    const issues = hookIssues(OPENING_8.slice(0, 300));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain("300");
+  });
+
+  it("xung đột nằm ngoài 300 ký tự đầu thì không tính", () => {
+    expect(hookIssues(`${OPENING_8.slice(0, 320)} Bà ta quát lên.`)).toHaveLength(1);
+  });
+});
+
+describe("C2 bodyEventIssues — biến cố trong 1300 ký tự đầu thân", () => {
+  it("mở đầu kiểu video #8 (tả kho rơm/xe đạp/bữa cơm) → trượt", () => {
+    expect(OPENING_8.length).toBeGreaterThan(LIFE_SECOND_EVENT_CHARS);
+    const issues = bodyEventIssues(OPENING_8);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain(String(LIFE_SECOND_EVENT_CHARS));
+  });
+
+  it("có từ biến cố trong 1300 ký tự đầu → đạt", () => {
+    expect(bodyEventIssues(`${OPENING_8.slice(0, 600)} Bỗng điện thoại reo.`)).toEqual([]);
+  });
+
+  it("biến cố nằm sau ký tự thứ 1300 → trượt", () => {
+    expect(bodyEventIssues(`${OPENING_8.slice(0, 1400)} Bỗng điện thoại reo.`)).toHaveLength(1);
+  });
+});
+
+describe("C3 bridgeIssues — câu nối về đầu truyện", () => {
+  it("có mốc thời gian/nhân quả, ngôi 1 có 'tôi' → đạt", () => {
+    expect(bridgeIssues(BRIDGE, true)).toEqual([]);
+  });
+
+  it("'Mọi chuyện là thế.' → trượt (quá ngắn, thiếu mốc)", () => {
+    expect(bridgeIssues("Mọi chuyện là thế.", true).length).toBeGreaterThan(0);
+  });
+
+  it("đủ dài nhưng thiếu mốc thời gian/nhân quả → trượt", () => {
+    const issues = bridgeIssues("Mọi chuyện rồi cũng diễn ra như vậy thôi mà, chẳng ai ngờ tới điều đó.", true);
+    expect(issues.some((i) => i.includes("mốc"))).toBe(true);
+  });
+
+  it("ngôi thứ ba mà có 'tôi' → trượt; ngôi 1 mà thiếu 'tôi' → trượt", () => {
+    expect(bridgeIssues(BRIDGE, false).some((i) => i.includes("ngôi"))).toBe(true);
+    expect(bridgeIssues("Nhưng để hiểu vì sao bà Năm đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm bà về làm dâu nhà này.", true).some((i) => i.includes("ngôi"))).toBe(true);
+  });
+
+  it("ngôi không xác định (null) → không kiểm ngôi", () => {
+    expect(bridgeIssues("Nhưng để hiểu vì sao bà Năm đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm bà về làm dâu nhà này.", null)).toEqual([]);
+  });
+
+  it("câu nối có thoại → trượt", () => {
+    expect(bridgeIssues(`Hôm ấy, bà bảo: “Vào nhà đi con, kể lại từ đêm đầu tiên.” rồi cười buồn với tôi.`, true).length).toBeGreaterThan(0);
+  });
+
+  it("biên độ dài 40–240", () => {
+    const withLength = (n: number) => `${"Đêm ấy ".repeat(40)}tôi`.slice(0, n - 1).concat("i");
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MIN_CHARS - 1), null).some((i) => i.includes("ký tự"))).toBe(true);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MAX_CHARS + 1), null).some((i) => i.includes("ký tự"))).toBe(true);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MIN_CHARS), null).some((i) => i.includes("ký tự"))).toBe(false);
+    expect(bridgeIssues(withLength(LIFE_BRIDGE_MAX_CHARS), null).some((i) => i.includes("ký tự"))).toBe(false);
+  });
+});
+
+describe("C4 teaserMatchIssues — teaser có thật trong thân", () => {
+  it("trích nguyên văn từ giữa thân, có vai vế của lời hứa → đạt", () => {
+    expect(teaserMatchIssues(TEASER, bodyWith(TEASER), PROMISE)).toEqual([]);
+  });
+
+  it("teaser bịa (không có trong thân) → trượt", () => {
+    const invented = "“Ra khỏi đây ngay!” Ông chủ nhà thét lên, hất tung cả mâm cơm xuống nền gạch. Mọi người im phăng phắc, chỉ nghe tiếng bát vỡ loảng xoảng dưới chân, còn con dâu thì đứng chết lặng bên cửa bếp.";
+    expect(teaserMatchIssues(invented, bodyWith(TEASER), PROMISE).some((i) => i.includes("không có trong thân"))).toBe(true);
+  });
+
+  it("teaser lấy từ 10% đầu thân → trượt vì quá sớm", () => {
+    const early = [TEASER, ...filler(60, "z")].join("\n\n");
+    expect(teaserMatchIssues(TEASER, early, PROMISE).some((i) => i.includes("%"))).toBe(true);
+  });
+
+  it("teaser không nhắc vai vế nào của lời hứa → trượt", () => {
+    const noRole = "“Cút ngay!” Bà ta quát lên, ném chiếc va li xuống sân. Cả xóm đứng nhìn, không ai nói nổi một lời bênh vực. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng, nghe tiếng khóa lách cách.";
+    expect(teaserMatchIssues(noRole, bodyWith(noRole), PROMISE).some((i) => i.includes("vai vế"))).toBe(true);
+  });
+});
+
+describe("lifeTeaserIssues — C1–C4 trên content đã ghép", () => {
+  const input = (content: string) => ({ content, promise: PROMISE, narratorFirstPerson: true as boolean | null });
+
+  it("content đủ teaser + nối + thân đạt → rỗng", () => {
+    expect(lifeTeaserIssues(input(assembleLifeTeaser(TEASER, BRIDGE, bodyWith(TEASER))))).toEqual([]);
+  });
+
+  it("chưa có teaser → một lỗi duy nhất", () => {
+    expect(lifeTeaserIssues(input(bodyWith(TEASER)))).toHaveLength(1);
+  });
+
+  it("gom lỗi nhiều tiêu chí cùng lúc (nối thiếu mốc + thân mở đầu tả cảnh)", () => {
+    const body = [OPENING_8, ...filler(30, "đầu"), TEASER, ...filler(30, "cuối")].join("\n\n");
+    const bridge = "Mọi chuyện rồi cũng diễn ra như vậy thôi mà, chẳng ai ngờ tới điều đó, tôi nghĩ vậy.";
+    const issues = lifeTeaserIssues(input(assembleLifeTeaser(TEASER, bridge, body)));
+    expect(issues.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("extractTeaserFromBody — máy cắt teaser nguyên văn từ thân", () => {
+  const body = bodyWith(TEASER);
+
+  it("excerpt AI trả (lệch dấu câu/khoảng trắng) → teaser là câu trọn vẹn của thân", () => {
+    const excerpt = TEASER.replace(/[“”]/g, '"').replace(/\s+/g, "  ").slice(0, 300);
+    expect(extractTeaserFromBody(body, excerpt)).toBe(TEASER);
+  });
+
+  it("excerpt không có trong thân → null", () => {
+    expect(extractTeaserFromBody(body, "Một đoạn hoàn toàn bịa đặt không có trong truyện nên không thể khớp được ở bất kỳ đâu hết cả.")).toBeNull();
+  });
+
+  it("câu đơn lẻ ngắn hơn LIFE_TEASER_MIN_CHARS được nới thêm câu kế tới khi đủ dài", () => {
+    const sentences = ["Bà quát lên một tiếng giữa sân.", "Cả xóm đứng nhìn, không ai dám lên tiếng can ngăn bà ấy hết.", "Tôi cúi mặt, nước mắt rơi xuống nền gạch cũ, tay còn ôm chặt chiếc va li.", "Chồng tôi đứng im như tượng, không buồn ngẩng đầu lên nhìn vợ mình lấy một lần.", "Cánh cổng sắt khép lại sau lưng tôi."];
+    const story = [...filler(30, "a"), sentences.join(" "), ...filler(30, "b")].join("\n\n");
+    const teaser = extractTeaserFromBody(story, sentences[0]);
+    expect(teaser).not.toBeNull();
+    expect(teaser!.length).toBeGreaterThanOrEqual(LIFE_TEASER_MIN_CHARS);
+    expect(teaser!.length).toBeLessThanOrEqual(LIFE_TEASER_MAX_CHARS);
+    expect(teaser!.startsWith(sentences[0])).toBe(true);
+  });
+});
+
+describe("lifeNarratorFirstPerson — ngôi kể từ dòng 'Người kể' của dàn ý", () => {
+  it.each([
+    ["Người kể: người vợ, xưng tôi", true],
+    ["Người kể: ngôi thứ nhất — con dâu", true],
+    ["- Người kể: ngôi thứ ba, kể về bà Năm", false],
+    ["Người kể: ngôi 3", false],
+    ["- biến cố", null],
+  ])("%s → %s", (outline, expected) => {
+    expect(lifeNarratorFirstPerson(outline)).toBe(expected);
+  });
+});
