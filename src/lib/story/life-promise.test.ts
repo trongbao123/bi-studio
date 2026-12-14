@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseOf, promiseRoles, thumbKeepsPromise, type LifePromise } from "./life-promise";
+
+const TITLE = "Vợ Chồng Sống Chung 20 Năm, Đêm Ấy Chị Đọc Tin Nhắn Trong Điện Thoại Chồng";
+const OUTLINE = [
+  "Người kể: người vợ, xưng tôi",
+  `${LIFE_PROMISE_LINE_LABEL}: Người vợ đứng giữa bếp, cầm điện thoại chồng, đọc tin nhắn của một người đàn bà lạ.`,
+  `${LIFE_THUMB_LINE_LABEL}: VỢ CŨ TRỞ VỀ`,
+  "- biến cố mở đầu",
+].join("\n");
+
+describe("lifePromiseOf — AC-1 đọc lời hứa đã khoá", () => {
+  it("đọc 2 dòng có nhãn trong dàn ý", () => {
+    const promise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+    expect(promise.title).toBe(TITLE);
+    expect(promise.scene).toContain("đọc tin nhắn của một người đàn bà lạ");
+    expect(promise.thumbText).toBe("VỢ CŨ TRỞ VỀ");
+    expect(promise.roles).toEqual(expect.arrayContaining(["vợ", "chồng"]));
+  });
+
+  it("dòng đầu gạch đầu dòng / khác hoa thường vẫn nhận ra", () => {
+    const promise = lifePromiseOf({ title: TITLE, outline: "- lời hứa: Cảnh căng nhất.\n* chữ thumbnail: Chồng Giấu Gì" });
+    expect(promise.scene).toBe("Cảnh căng nhất.");
+    expect(promise.thumbText).toBe("Chồng Giấu Gì");
+  });
+
+  it("truyện cũ thiếu 2 dòng: scene = title, thumbText = null (fallback, không ném)", () => {
+    const promise = lifePromiseOf({ title: TITLE, outline: "Người kể: tôi\n- biến cố" });
+    expect(promise).toEqual({ title: TITLE, scene: TITLE, thumbText: null, roles: promiseRoles(TITLE) });
+  });
+
+  it("dòng nhãn rỗng coi như thiếu", () => {
+    const promise = lifePromiseOf({ title: TITLE, outline: `${LIFE_PROMISE_LINE_LABEL}:   \n${LIFE_THUMB_LINE_LABEL}:` });
+    expect(promise.scene).toBe(TITLE);
+    expect(promise.thumbText).toBeNull();
+  });
+});
+
+describe("promiseRoles — vai vế trong chuỗi", () => {
+  it("vai ghép không bị đếm thành vai đơn", () => {
+    expect(promiseRoles("Mẹ chồng đuổi con dâu ra khỏi nhà")).toEqual(["mẹ chồng", "con dâu"]);
+  });
+
+  it("vợ chồng: hai vai đơn, không có mẹ", () => {
+    expect(promiseRoles("Vợ chồng cãi nhau bên mâm cơm")).toEqual(["vợ", "chồng"]);
+  });
+
+  it("không trùng lặp và bỏ qua từ không phải vai", () => {
+    expect(promiseRoles("Người cha, người cha lại về quê")).toEqual(["cha"]);
+    expect(promiseRoles("Chiếc hộp nằm dưới gầm giường")).toEqual([]);
+  });
+});
+
+describe("thumbKeepsPromise — AC-7 chữ thumbnail chỉ dùng vai vế của lời hứa", () => {
+  const promise: LifePromise = lifePromiseOf({ title: TITLE, outline: OUTLINE });
+
+  it("MẸ ÉP TÁI HỢP lệch lời hứa vợ–chồng", () => {
+    expect(thumbKeepsPromise("MẸ ÉP TÁI HỢP", promise)).toBe(false);
+  });
+
+  it("VỢ CŨ TRỞ VỀ giữ lời hứa", () => {
+    expect(thumbKeepsPromise("VỢ CŨ TRỞ VỀ", promise)).toBe(true);
+  });
+
+  it("chữ không nhắc vai vế nào thì không vi phạm", () => {
+    expect(thumbKeepsPromise("TIN NHẮN LẠ", promise)).toBe(true);
+  });
+
+  it("lời hứa có mẹ chồng thì MẸ CHỒNG hợp lệ và MẸ đơn cũng hợp lệ, nhưng CHỒNG thì không (vế khác)", () => {
+    const mil = lifePromiseOf({ title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Đêm", outline: "" });
+    expect(thumbKeepsPromise("MẸ CHỒNG PHŨ PHÀNG", mil)).toBe(true);
+    expect(thumbKeepsPromise("MẸ ĐUỔI DÂU", mil)).toBe(true);
+    expect(thumbKeepsPromise("VỢ CHỒNG LY HÔN", mil)).toBe(false);
+  });
+
+  it("lời hứa không có vai nào thì không thể kết luận lệch", () => {
+    expect(thumbKeepsPromise("MẸ ÉP", { title: "Chiếc Hộp", scene: "Chiếc Hộp", thumbText: null, roles: [] })).toBe(true);
+  });
+});
