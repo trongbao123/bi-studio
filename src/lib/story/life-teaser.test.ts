@@ -96,6 +96,15 @@ describe("C2 bodyEventIssues — biến cố trong 1300 ký tự đầu thân", 
     expect(bodyEventIssues(`${OPENING_8.slice(0, 600)} Bỗng điện thoại reo.`)).toEqual([]);
   });
 
+  it("không có từ khoá nhưng có đối thoại qua lại (≥ 4 lượt thoại trong 1300 ký tự đầu) → đạt: cảnh đang diễn ra", () => {
+    const exchange = ["— Con ăn sau nghen, chỗ đó má để cho bạn thằng Nam.", "— Dạ.", "— Anh Tài là người làm thuê, ở nhà ảnh cứ tới giờ là xới cơm.", "— Anh vô tắm đi, lát em ăn với anh."].join("\n");
+    expect(bodyEventIssues(exchange)).toEqual([]);
+  });
+
+  it("chỉ 1–3 lượt thoại và tả cảnh → vẫn trượt (mở đầu #8 có 1 lượt thoại)", () => {
+    expect(bodyEventIssues(`— Mày đạp đi được thì đạp về được.\n${OPENING_8}`)).toHaveLength(1);
+  });
+
   it("biến cố nằm sau ký tự thứ 1300 → trượt", () => {
     expect(bodyEventIssues(`${OPENING_8.slice(0, 1400)} Bỗng điện thoại reo.`)).toHaveLength(1);
   });

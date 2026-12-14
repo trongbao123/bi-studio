@@ -77,18 +77,20 @@ const FIRST_PERSON_WORD = "tôi";
 
 /** Động từ/cụm xung đột tiếng Việt (chữ thường, NFC): thoại hoặc từ trong danh sách này ở 300 ký tự đầu video là có xung đột (C1, C2). */
 export const LIFE_CONFLICT_TERMS: readonly string[] = [
-  "quát", "tát", "đuổi", "ném", "xé", "gào", "hét", "thét", "chửi", "mắng", "quỳ", "ly hôn", "bỏ đi", "phản bội", "giật", "đập", "lừa",
-  "khóa cửa", "khoá cửa", "đánh", "chặn", "dọa", "đe dọa", "đe doạ", "cãi", "gằn giọng", "hất", "đẩy", "văng", "vứt", "xô", "đòi", "trách",
-  "tố cáo", "ngoại tình", "bỏ rơi", "ruồng bỏ", "tống", "cướp", "chiếm", "giành", "từ mặt", "đoạn tuyệt", "sỉ nhục", "xúc phạm", "vu oan",
-  "vu khống", "bắt nạt", "ức hiếp", "chia tay", "nhốt", "trói", "lôi", "cút", "câm miệng", "ép", "bán nhà", "đòi nợ", "kiện", "hắt hủi",
-  "bạc đãi", "giằng", "dằn mặt", "điên tiết", "nổi giận", "nghiến răng", "trừng mắt", "sầm mặt", "xua đuổi", "đuổi ra",
+  "quát", "tát", "bạt tai", "đuổi", "ném", "xé", "gào", "hét", "thét", "chửi", "mắng", "quỳ", "bắt quỳ", "ly hôn", "bỏ đi", "phản bội", "giật", "đập",
+  "đánh đập", "lừa", "khóa cửa", "khoá cửa", "dọa", "đe dọa", "đe doạ", "cãi", "gằn giọng", "hất", "vứt", "văng", "tố cáo", "ngoại tình", "bỏ rơi",
+  "ruồng bỏ", "tống", "cướp", "từ mặt", "đoạn tuyệt", "sỉ nhục", "xúc phạm", "vu oan", "vu khống", "bắt nạt", "ức hiếp", "chia tay", "nhốt", "trói",
+  "cút", "câm miệng", "bán nhà", "đòi nợ", "đòi nhà", "đòi tiền", "tranh giành", "ép buộc", "bắt ép", "kiện", "hắt hủi", "bạc đãi", "giằng", "dằn mặt",
+  "điên tiết", "nổi giận", "nghiến răng", "trừng mắt", "sầm mặt", "xua đuổi", "đuổi ra", "nói dối", "thú nhận", "van xin", "phàn nàn", "từ chối", "lấn",
+  "bỏ việc", "xấu hổ", "bảo lãnh", "đòi hỏi", "giấu", "cấm", "ngăn", "chê", "khinh", "mỉa mai", "trả giá", "phụ bạc", "phụ", "nhẫn tâm", "cay nghiệt",
 ];
 
 /** Từ báo một biến cố/bước ngoặt (chữ thường, NFC): cùng LIFE_CONFLICT_TERMS tạo thành "có biến cố" ở đoạn đầu thân (C2). */
 export const LIFE_TURN_TERMS: readonly string[] = [
   "bỗng", "đột nhiên", "bất ngờ", "phát hiện", "nhận ra", "tin nhắn", "cuộc gọi", "tờ giấy", "đơn ly hôn", "thì ra", "hóa ra", "hoá ra", "vỡ lẽ",
-  "chết lặng", "sững sờ", "sững người", "gõ cửa", "bức thư", "lá thư", "giấy xét nghiệm", "kết quả xét nghiệm", "di chúc", "sổ đỏ", "ngã quỵ",
-  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "sự thật", "điện thoại reo", "điện thoại rung", "tái mặt", "tái đi", "khựng lại",
+  "chết lặng", "sững sờ", "sững người", "gõ cửa", "bức thư", "lá thư", "giấy xét nghiệm", "kết quả xét nghiệm", "ngã quỵ",
+  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "sự thật", "điện thoại reo", "điện thoại rung", "tái mặt", "tái đi", "khựng lại", "zalo", "nhắn tin", "đám tang", "qua đời",
+  "chôn", "đọc đi đọc lại", "kiến nghị", "tờ kiến nghị", "tắt máy", "cúp máy", "gỡ xuống", "dọn quán", "bệnh viện", "chạy thận", "mất vì",
 ];
 
 /** Từ chỉ mốc thời gian mở câu nối (C3). */
