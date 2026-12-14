@@ -7,11 +7,11 @@ import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, keepPromiseThumbTexts, 
 
 /** Bộ từ vựng vai vế dùng cho test (mục ngắn, kho prompt thật không nạp trong test). */
 const ROLE_LEXICON = {
-  "life.role_compound": { list: ["mẹ chồng", "cha chồng", "con dâu", "con trai"] },
-  "life.role_single": { list: ["vợ", "chồng", "mẹ", "cha", "con"] },
+  "life.role_compound": { list: ["mẹ chồng", "ba chồng", "con dâu", "con rể"] },
+  "life.role_single": { list: ["vợ", "chồng", "mẹ", "cha", "ba", "con"] },
   "life.role_non_pairs": { list: ["con đường", "con số"] },
-  "life.role_synonyms": { list: ["má=mẹ", "bố=cha"] },
-  "life.role_short_forms": { list: ["mẹ chồng=mẹ", "cha chồng=cha", "con dâu=con", "con trai=con"] },
+  "life.role_synonyms": { list: ["má=mẹ", "bố=ba"] },
+  "life.role_short_forms": { list: ["mẹ chồng=mẹ", "ba chồng=cha", "con dâu=con", "con rể=con"] },
 };
 
 beforeEach(() => {
@@ -66,8 +66,8 @@ describe("promiseRoles — vai vế trong chuỗi", () => {
     expect(promiseRoles("Vợ chồng cãi nhau bên mâm cơm")).toEqual(["vợ", "chồng"]);
   });
 
-  it("cách gọi miền Nam / thân mật quy về cùng vai: má = mẹ, bố = cha", () => {
-    expect(promiseRoles("Má giấu bệnh, bố chồng không biết")).toEqual(["mẹ", "cha chồng"]);
+  it("cách gọi miền Nam / thân mật quy về cùng vai: má = mẹ, bố = ba", () => {
+    expect(promiseRoles("Má giấu bệnh, bố chồng không biết")).toEqual(["mẹ", "ba chồng"]);
   });
 
   it("thumbnail 'MÁ GIẤU BỆNH TIM' đúng lời hứa của tiêu đề 'Mẹ Nuôi…' (video #10013)", () => {

@@ -189,7 +189,7 @@ describe("dàn ý: 7 trường người gây xung đột + cơ chế cao trào +
     expect(lifeOutlineDirectionIssues([{ title: "X", outline: outline({ skip: "Điểm yếu" }) }], [])).toEqual([expect.stringContaining("[life.rotation_issue_missing] X Điểm yếu")]);
     const dup = lifeOutlineDirectionIssues([{ title: "Y", outline: outline() }], previous);
     expect(dup).toEqual([expect.stringContaining("[life.rotation_issue_same_climax] Y"), expect.stringContaining("[life.rotation_issue_same_group] Y")]);
-    const relics = [1, 2, 3].map((n) => ({ title: `R${n}`, outline: outline({ climax: lifeClimaxMechanisms()[n].label, group: lifeContentGroups()[n].label, extra: "- Cô tìm thấy lá thư để lại trong hộp." }) }));
+    const relics = [1, 2, 3].map((n) => ({ title: `R${n}`, outline: outline({ climax: lifeClimaxMechanisms()[n].label, group: lifeContentGroups()[n].label, extra: "- Cô tìm thấy lá thư cũ trong hộp." }) }));
     expect(lifeOutlineDirectionIssues(relics, []).some((m) => m.includes("[life.rotation_issue_relic] 3 3"))).toBe(true);
   });
 

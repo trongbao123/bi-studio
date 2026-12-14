@@ -73,7 +73,7 @@ describe("ghi công ảnh", () => {
 });
 
 describe("prompt ảnh minh hoạ lịch sử có ràng buộc bối cảnh", () => {
-  const setting = "Quang Trung Đại Phá Quân Thanh: Mùa Xuân Năm 1789. Background: Tây Sơn army defeats Qing troops";
+  const setting = "Trận Thử Nghiệm Lớn: Mùa Xuân Năm 1789. Background: Tây Sơn army defeats Qing troops";
   const prompt = historyArtPrompt({ subject: "Soldiers drowning in a marsh", setting, narration: "Voi giẫm lên những người đang bám vào nhau mà bơi." });
 
   it("ghi bối cảnh đề tài (từ metadata) vào prompt vẽ", () => {

@@ -107,7 +107,7 @@ describe("C2 bodyEventIssues — biến cố trong 1300 ký tự đầu thân", 
   });
 
   it("có từ biến cố trong 1300 ký tự đầu → đạt", () => {
-    expect(bodyEventIssues(`${OPENING_8.slice(0, 600)} Bỗng điện thoại reo.`)).toEqual([]);
+    expect(bodyEventIssues(`${OPENING_8.slice(0, 600)} Bỗng tiếng chuông reo.`)).toEqual([]);
   });
 
   it("không có từ khoá nhưng có đối thoại qua lại (≥ 4 lượt thoại trong 1300 ký tự đầu) → đạt: cảnh đang diễn ra", () => {
@@ -120,7 +120,7 @@ describe("C2 bodyEventIssues — biến cố trong 1300 ký tự đầu thân", 
   });
 
   it("biến cố nằm sau ký tự thứ 1300 → trượt", () => {
-    expect(bodyEventIssues(`${OPENING_8.slice(0, 1400)} Bỗng điện thoại reo.`)).toHaveLength(1);
+    expect(bodyEventIssues(`${OPENING_8.slice(0, 1400)} Bỗng tiếng chuông reo.`)).toHaveLength(1);
   });
 });
 
@@ -192,7 +192,7 @@ describe("C3 nối cụt không lọt (review F2): mốc phải là CỤM và c�
 
 describe("C2 lexicon không overfit (review F3): từ đơn đa nghĩa không tính là biến cố", () => {
   const AMBIGUOUS_SCENE = [
-    "Mẹ tôi là một người phụ nữ hiền lành, ít nói, quanh năm ngồi vá áo bên cửa sổ.",
+    "Mẹ tôi là một bà hàng xóm hiền lành, ít nói, quanh năm ngồi vá áo bên cửa sổ.",
     "Trong ngăn kéo tủ có mấy cuộn chỉ, vài chiếc kim và một cái đê bằng đồng.",
     "Bệnh viện huyện cách nhà chừng ba cây số, đường đất đỏ.",
     "Ông ngoại được chôn sau vườn chuối từ lâu lắm rồi.",

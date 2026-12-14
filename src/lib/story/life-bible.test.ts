@@ -38,7 +38,7 @@ const TEST_TROPE_CUES = [
   "tkdc1|tkdc2",
   "tktn1|tktn2",
   "tkstk1|tkstk2",
-  "hy sinh âm thầm",
+  "hy sinh thử",
 ];
 
 beforeEach(() => {
@@ -80,7 +80,7 @@ function validDraft(): LifeStoryBibleDraft {
     name,
     role: "nhân vật",
     want: "được tôn trọng",
-    need: "được tha thứ",
+    need: "được điều thử",
     fear: "bị bỏ rơi",
     flaw: "sĩ diện",
     past: "nghèo khó",
@@ -212,9 +212,9 @@ describe("pickLifeDirection (AC-2)", () => {
     expect(pickLifeDirection([dirty, clean]).index).toBe(1);
   });
 
-  it("loại hướng bí mật hé lộ qua di vật/lá thư sau tang và hướng hy sinh âm thầm; hướng đối đầu trực tiếp không bị loại", () => {
-    const relic = scoredLifeDirection(10, 10, 10, 10, { logline: "Sau đám tang, con dâu tìm thấy lá thư để lại trong sổ tiết kiệm của mẹ." });
-    const silent = scoredLifeDirection(10, 10, 10, 10, { logline: "Người cha hy sinh âm thầm suốt ba chục năm." });
+  it("loại hướng bí mật hé lộ qua di vật/lá thư sau tang và hướng hy sinh thử; hướng đối đầu trực tiếp không bị loại", () => {
+    const relic = scoredLifeDirection(10, 10, 10, 10, { logline: "Sau đám tang, con dâu tìm thấy lá thư cũ trong quyển sổ cũ của mẹ." });
+    const silent = scoredLifeDirection(10, 10, 10, 10, { logline: "Người cha hy sinh thử suốt ba chục năm." });
     const confront = scoredLifeDirection(5, 5, 5, 5, { logline: "Bà mẹ bị con dâu đuổi, bà đứng ra đòi lại căn nhà trước cả họ." });
     expect(lifeDirectionTropeHits(relic)).toContain("bi-mat-sau-tang");
     expect(lifeDirectionTropeHits(silent)).toContain("hy-sinh-am-tham");

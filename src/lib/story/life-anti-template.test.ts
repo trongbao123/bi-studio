@@ -62,7 +62,7 @@ describe("trùng n-gram với mở đầu truyện trước", () => {
   });
 
   it("hai mở đầu khác hẳn thì không trùng", () => {
-    expect(sharedOpeningNgrams("Tờ giấy xét nghiệm nằm dưới đáy túi áo con dâu.", prev)).toEqual([]);
+    expect(sharedOpeningNgrams("Quyển sổ thử nằm dưới đáy túi áo con dâu.", prev)).toEqual([]);
   });
 
   it("chỉ xét 3 câu đầu: trùng ở câu thứ 4 không tính", () => {
@@ -79,7 +79,7 @@ describe("trùng n-gram với mở đầu truyện trước", () => {
 
   it("mở đầu sạch → không lỗi; lint theo bộ truyện dùng câu mở của truyện trước", () => {
     const avoid = lifeAvoidFromStories([{ title: "T1", content: prev }]);
-    expect(lifeOpeningLint(avoid)("Chiếc điện thoại rung lên giữa bữa cơm, và mặt chồng tôi tái đi.")).toEqual([]);
+    expect(lifeOpeningLint(avoid)("Chiếc đồng hồ thử rung lên giữa bữa cơm, và mặt chồng tôi tái đi.")).toEqual([]);
     expect(lifeOpeningLint(avoid)("Ngày chôn chồng xong, tôi mới biết điều khác. Bỗng có tiếng gõ cửa.")).toHaveLength(1);
   });
 });
@@ -149,8 +149,8 @@ describe("prompt chuyện đời không còn câu ví dụ nguyên văn và có 
 
   it("không câu ví dụ nào trong danh sách cấm xuất hiện trong khuôn mở đầu / nhịp / tiêu đề / thumbnail (trừ chỗ liệt kê để CẤM)", () => {
     expect(bannedPhraseHits(lifePacing(11000).join("\n"))).toEqual([]);
-    expect(corpus).not.toMatch(/Ba giờ sáng, tôi ngồi dưới bếp/);
-    expect(corpus).not.toMatch(/chưa một lần được ngồi mâm trên/);
+    expect(corpus).not.toMatch(/Câu thử cấm số một/);
+    expect(corpus).not.toMatch(/Câu thử cấm số hai/);
     expect(corpus).not.toMatch(/Hộp Sắt Có Ảnh Người Đàn Bà Lạ/);
   });
 
@@ -207,7 +207,7 @@ describe("lifeOpeningIssues — C2 biến cố trong 1300 ký tự đầu thân 
   });
 
   it("có biến cố trong 1300 ký tự đầu → không lỗi C2", () => {
-    const withEvent = `${DESCRIPTIVE_OPENING.slice(0, 500)} Bỗng mẹ chồng tôi quát lên ngoài cổng.`;
+    const withEvent = `${DESCRIPTIVE_OPENING.slice(0, 500)} Bỗng ông hàng xóm quát lên ngoài cổng.`;
     expect(lifeOpeningIssues(withEvent)).toEqual([]);
   });
 

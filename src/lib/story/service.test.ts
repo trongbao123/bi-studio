@@ -5,6 +5,8 @@ import { textProvider } from "@/lib/ai";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { ensureLifeStoryBible } from "./life-architect";
 import { attachLifeTeaser } from "./life-teaser-step";
 import { assembleLifeTeaser, stripLifeMarkers } from "./life-teaser";
@@ -19,6 +21,23 @@ vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<ty
 vi.mock("./life-architect", () => ({ ensureLifeStoryBible: vi.fn(async () => null) }));
 vi.mock("./life-teaser-step", () => ({ attachLifeTeaser: vi.fn(async ({ content }: { content: string }) => ({ content, warning: null })) }));
 vi.mock("./life-audience-data", () => ({ loadLifeAudience: vi.fn(async () => "") }));
+
+/** Lexicon riêng cho test chuyện đời (mục ngắn/bịa, không phải lexicon thật): biến cố mở đầu và vai vế. */
+const TEST_LIFE_LEXICON = {
+  "life.teaser_conflict_terms": { list: ["quát", "tát", "đuổi"] },
+  "life.teaser_turn_terms": { list: ["bỗng", "reo"] },
+  "life.role_compound": { list: ["mẹ chồng", "con dâu"] },
+  "life.role_single": { list: ["vợ", "chồng", "mẹ", "con"] },
+  "life.role_non_pairs": { list: ["con đường"] },
+  "life.role_synonyms": { list: ["má=mẹ"] },
+  "life.role_short_forms": { list: ["mẹ chồng=mẹ", "con dâu=con"] },
+};
+
+/** Cài kho prompt fixture kèm lexicon test trước mỗi ca, trả về fixture thuần sau mỗi ca. */
+function useTestLifeLexicon(): void {
+  beforeEach(() => installPromptPack({ ...buildFixturePack(), ...TEST_LIFE_LEXICON }));
+  afterEach(() => installPromptPack(buildFixturePack()));
+}
 
 type DbState = { chapter: Chapter; series: Series; updates: Record<string, unknown>[]; inserted?: Record<string, unknown>[]; limitedRows?: unknown[] };
 
@@ -488,7 +507,9 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
     acts: [],
     sourceKey: lifeBibleSourceKey("Chương test", "dàn ý"),
   };
-  const OLD_PLAN_LINE = "tự lên (trong đầu";
+  const OLD_PLAN_LINE = "[life.self_plan_line]";
+  const BIBLE_BLOCK = "[life.bible_block]";
+  useTestLifeLexicon();
 
   beforeEach(() => {
     state = { chapter: multiPassLifeChapter(""), series: lifeSeries(), updates: [] };
@@ -524,7 +545,7 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
     expect(order).toEqual(["architect", "writer"]);
     expect(ensureLifeStoryBible).toHaveBeenCalledWith(expect.objectContaining({ recorder, ctx: { chapterId: 10, seriesId: 1 } }));
     const writerRequest = generateText.mock.calls[0][0] as { prompt: string };
-    expect(writerRequest.prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(writerRequest.prompt).toContain(BIBLE_BLOCK);
     expect(writerRequest.prompt).toContain("SỰ-THẬT-HỒ-SƠ");
     expect(writerRequest.prompt).not.toContain(OLD_PLAN_LINE);
   });
@@ -550,7 +571,7 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
 
     const writerRequest = generateText.mock.calls[0][0] as { prompt: string };
     expect(writerRequest.prompt).toContain(OLD_PLAN_LINE);
-    expect(writerRequest.prompt).not.toContain("HỒ SƠ TRUYỆN");
+    expect(writerRequest.prompt).not.toContain(BIBLE_BLOCK);
   });
 
   it("[AC-4] continue: không gọi Architect, nhưng prompt vẫn mang hồ sơ đã lưu của chương", async () => {
@@ -563,7 +584,7 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
 
     expect(ensureLifeStoryBible).not.toHaveBeenCalled();
     const writerRequest = generateText.mock.calls[0][0] as { prompt: string };
-    expect(writerRequest.prompt).toContain("HỒ SƠ TRUYỆN");
+    expect(writerRequest.prompt).toContain(BIBLE_BLOCK);
     expect(writerRequest.prompt).toContain("SỰ-THẬT-HỒ-SƠ");
   });
 
@@ -668,6 +689,7 @@ describe("planChapters chuyện đời — lời hứa khoá (LIFE-OPENING-PROMI
   const generateJson = vi.fn();
   const provider = { name: "fake", lastModel: "", generateText: vi.fn(), generateJson };
   const title = "Vợ Chồng Sống Chung 20 Năm, Đêm Ấy Chị Đọc Tin Nhắn Trong Điện Thoại Chồng";
+  useTestLifeLexicon();
   const outlineWith = (thumb: string) => `Người kể: người vợ\nLời hứa: Chị đọc tin nhắn trong điện thoại chồng.\n${thumb}\n- biến cố mở đầu`;
 
   beforeEach(() => {
@@ -706,6 +728,7 @@ const LIFE_OUTLINE = "Người kể: con dâu, xưng tôi\nLời hứa: Mẹ ch�
 
 describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPENING-PROMISE AC-4, AC-5)", () => {
   let state: DbState;
+  useTestLifeLexicon();
   const generateText = vi.fn();
   const generateJson = vi.fn();
   const provider = { name: "fake", lastModel: "", generateText, generateJson };
@@ -826,7 +849,7 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, storyBody);
     state.chapter = { ...state.chapter, content: withTeaser };
     generateJson.mockResolvedValueOnce({ pass: false, failed: [0], note: "" }).mockResolvedValue({ pass: true, failed: [], note: "" });
-    generateText.mockResolvedValue("Bỗng điện thoại reo giữa bữa cơm, mẹ chồng tôi quát lên.");
+    generateText.mockResolvedValue("Bỗng tiếng chuông reo giữa bữa cơm, bà hàng xóm quát lên.");
     const { repolishLifeOpening } = await import("./service");
 
     const result = await repolishLifeOpening(10);
@@ -836,7 +859,7 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     expect(graderPrompt).toContain("Bỗng có tiếng gõ cửa");
     expect(graderPrompt).not.toContain(BRIDGE);
     expect(stripLifeMarkers(state.chapter.content).startsWith(`${TEASER}\n\n${BRIDGE}\n\n`)).toBe(true);
-    expect(state.chapter.content).toContain("Bỗng điện thoại reo giữa bữa cơm");
+    expect(state.chapter.content).toContain("Bỗng tiếng chuông reo giữa bữa cơm");
   });
 });
 

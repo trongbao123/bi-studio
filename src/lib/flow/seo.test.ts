@@ -21,7 +21,7 @@ describe("scoreTitle", () => {
   it("có điểm vidIQ thì lấy điểm vidIQ — tiêu đề giật tít không cần từ khóa", () => {
     const good = "Thần Ma Táng Cổ - Chương 2: Lâm Uyên rèn đúc quyết sinh";
     expect(scoreTitle(good, kw, tags, 73.4)).toMatchObject({ score: 73, source: "vidiq" });
-    const s = scoreTitle("Thanh niên quá ngông đòi cân cả lò team địch và cái kết ăn hành ngập mồm", kw, tags, 95, ["truyện tu tiên"]);
+    const s = scoreTitle("Tiêu đề thử không có từ khóa nào của kênh", kw, tags, 95, ["truyện tu tiên"]);
     expect(s.score).toBe(95);
     expect(s.checks.length).toBeGreaterThan(0);
   });

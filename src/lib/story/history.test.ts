@@ -168,7 +168,7 @@ describe("giọng đọc kênh lịch sử", () => {
 describe("bối cảnh đề tài cho AI vẽ ảnh", () => {
   it("ghép tiêu đề, góc kể (bỏ dòng Wikipedia) và mở đầu hồ sơ", () => {
     const setting = historySetting({
-      title: "Quang Trung Đại Phá Quân Thanh: Mùa Xuân Năm 1789",
+      title: "Trận Thử Nghiệm Lớn: Mùa Xuân Năm 1789",
       outline: "Mở ở những ngày Tết.\nWikipedia: Battle of Ngọc Hồi-Đống Đa",
       dossierLead: "The Battle of Ngọc Hồi-Đống Đa   was fought in 1789 between the Tây Sơn and the Qing dynasty.",
     });

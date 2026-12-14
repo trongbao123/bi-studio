@@ -54,7 +54,7 @@ function direction(over: Partial<LifeStoryDirection> = {}): LifeStoryDirection {
 
 describe("nhận mô-típ theo nhóm đồng nghĩa", () => {
   it("nhận hộp / giấu / vay nợ / giỗ từ cách nói khác nhau, không nhận 'hồi hộp'", () => {
-    expect(lifeMotifsIn("Chiếc hộp bánh quy cũ")).toContain("hop");
+    expect(lifeMotifsIn("Chiếc hộp bánh thử cũ")).toContain("hop");
     expect(lifeMotifsIn("Bà giấu giếm con suốt mấy năm")).toContain("giau");
     expect(lifeMotifsIn("Anh vay nặng lãi để trả nợ")).toContain("vay-no");
     expect(lifeMotifsIn("Ngày giỗ đầu của ông")).toContain("tang-gio");
@@ -127,14 +127,14 @@ describe("khối 'không dùng lại' nêu mô-típ lặp", () => {
 
 describe("Architect chọn hướng: bỏ hướng dính mô-típ quá tay", () => {
   it("hướng điểm cao nhưng dính mô-típ lặp bị bỏ khi còn hướng khác", () => {
-    const boxy = direction({ logline: "Bà đưa phong bì tiền cho con.", scores: { logic: 9, depth: 9, emotion: 9, surprise: 9 } });
+    const boxy = direction({ logline: "Bà đưa phong bì thử cho con.", scores: { logic: 9, depth: 9, emotion: 9, surprise: 9 } });
     const fresh = direction({ scores: { logic: 6, depth: 6, emotion: 6, surprise: 6 } });
     expect(pickLifeDirection([boxy, fresh], ["phong-bi"]).index).toBe(1);
     expect(pickLifeDirection([boxy, fresh]).index).toBe(0);
   });
 
   it("mọi hướng đều dính thì vẫn chọn được", () => {
-    const boxy = direction({ logline: "Bà đưa phong bì tiền cho con." });
+    const boxy = direction({ logline: "Bà đưa phong bì thử cho con." });
     expect(pickLifeDirection([boxy, boxy], ["phong-bi"]).index).toBe(0);
   });
 });

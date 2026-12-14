@@ -22,7 +22,7 @@ export type ArtImage = { file: string; title: string; url: string; license: stri
 export type ArtPromptInput = {
   /** Tả tranh do đạo diễn viết (`artPrompt`) hoặc từ khoá tìm tranh khi thiếu. */
   subject: string;
-  /** Bối cảnh của đề tài lấy từ metadata (tiêu đề chương + chủ đề hồ sơ), vd "Quang Trung Đại Phá Quân Thanh: Mùa Xuân Năm 1789". */
+  /** Bối cảnh của đề tài lấy từ metadata (tiêu đề chương + chủ đề hồ sơ), vd "Trận Thử Nghiệm Lớn: Mùa Xuân Năm 1789". */
   setting: string;
   /** Lời đọc của cảnh — ảnh phải thể hiện đúng chủ thể của câu này. */
   narration?: string;

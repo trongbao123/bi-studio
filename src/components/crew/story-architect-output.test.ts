@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { DoctorScoreSheet, StoryArchitectOutput } from "./story-architect-output";
 
 const character = (name: string) => ({
-  name, role: "nhân vật", want: "được tôn trọng", need: "được tha thứ", fear: "bị bỏ rơi", flaw: "sĩ diện",
+  name, role: "nhân vật", want: "được tôn trọng", need: "được điều thử", fear: "bị bỏ rơi", flaw: "sĩ diện",
   past: "nghèo khó", hidden: "một khoản nợ", moralLimit: "không lừa người nghèo", hardChoice: "chọn giữa mẹ và vợ",
 });
 const bible = {

@@ -196,8 +196,8 @@ describe("thiếu biến — AC-3 PROMPTS-PRIVATE", () => {
 describe("lifeOutlinePrompt — lời hứa khoá (LIFE-OPENING-PROMISE AC-1)", () => {
   it("bắt dàn ý ghi dòng Lời hứa và Chữ thumbnail, chữ chỉ dùng vai vế của tiêu đề", () => {
     const { prompt } = lifeOutlinePrompt({ ...s, genre: "Chuyện đời" }, [], 2);
-    expect(prompt).toContain(`"${LIFE_PROMISE_LINE_LABEL}:`);
-    expect(prompt).toContain(`"${LIFE_THUMB_LINE_LABEL}:`);
-    expect(prompt).toMatch(/vai vế trong tiêu đề/);
+    expect(prompt).toContain(LIFE_PROMISE_LINE_LABEL);
+    expect(prompt).toContain(LIFE_THUMB_LINE_LABEL);
+    expect(prompt).toContain("[life.thumb_line_hint]");
   });
 });
