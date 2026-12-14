@@ -4,6 +4,7 @@ import type { Ai, Prompt } from "./editor";
 import type { LifePromise } from "./life-promise";
 import {
   assembleLifeTeaser,
+  bodyEventIssues,
   extractTeaserFromBody,
   LIFE_BRIDGE_MAX_CHARS,
   LIFE_BRIDGE_MIN_CHARS,
@@ -177,19 +178,45 @@ async function attemptTeaser(o: AttachTeaserInput, body: string, issues: readonl
     return failedAttempt(EXCERPT_NOT_IN_BODY_ISSUE);
   }
 
-  const content = assembleLifeTeaser(teaser, asked.reply.bridge, body);
+  const bridge = asked.reply.bridge.replace(/\s+/g, " ").trim();
+  const content = assembleLifeTeaser(teaser, bridge, body);
   const gateInput = { content, promise: o.promise, narratorFirstPerson: o.narratorFirstPerson };
 
   return { content, issues: lifeTeaserIssues(gateInput) };
 }
 
+/** Lỗi C2 của THÂN: đổi teaser không sửa được nên chặn ngay, không tốn lượt AI. */
+function bodyBlockedResult(body: string): AttachTeaserResult | null {
+  const bodyIssues = bodyEventIssues(body);
+  if (!bodyIssues.length) {
+    return null;
+  }
+
+  const warning = `Teaser: ${bodyIssues.join(ISSUE_SEPARATOR)} (thân truyện, đổi teaser không sửa được)`;
+
+  return { content: body, warning };
+}
+
+/** Content đã có teaser cũ còn đạt C1–C4 với thân hiện tại thì giữ nguyên, không tốn lượt AI. */
+function keptTeaserResult(o: AttachTeaserInput, body: string): AttachTeaserResult | null {
+  const issues = lifeTeaserIssues({ content: o.content, promise: o.promise, narratorFirstPerson: o.narratorFirstPerson });
+  const hasValidTeaser = body !== o.content && !issues.length;
+
+  return hasValidTeaser ? { content: o.content, warning: null } : null;
+}
+
 /**
- * Gắn teaser + câu nối vào đầu content (idempotent: bóc teaser cũ trước). AI chọn đoạn trích và viết câu nối, máy cắt teaser nguyên văn từ thân
- * rồi chấm C1–C4; trượt thì thử lại kèm lỗi, tối đa LIFE_TEASER_MAX_REWRITES lần. Hết lượt vẫn trượt → trả nguyên THÂN (không để teaser dở lọt vào
- * content) kèm `warning` để cổng mở đầu chặn. Chỉ ném khi hết quota.
+ * Gắn teaser + câu nối vào đầu content (idempotent: bóc teaser cũ bằng marker; teaser cũ còn đạt C1–C4 với thân hiện tại thì giữ, không tốn lượt AI).
+ * AI chọn đoạn trích và viết câu nối, máy cắt teaser nguyên văn từ thân rồi chấm C1–C4; trượt thì thử lại kèm lỗi, tối đa LIFE_TEASER_MAX_REWRITES lần.
+ * Hết lượt vẫn trượt → trả nguyên THÂN (không để teaser dở lọt vào content) kèm `warning` để cổng mở đầu chặn. Chỉ ném khi hết quota.
  */
 export async function attachLifeTeaser(o: AttachTeaserInput): Promise<AttachTeaserResult> {
   const { body } = splitLifeTeaser(o.content);
+  const early = bodyBlockedResult(body) ?? keptTeaserResult(o, body);
+  if (early) {
+    return early;
+  }
+
   let issues: string[] = [];
   for (let attempt = 0; attempt <= LIFE_TEASER_MAX_REWRITES; attempt++) {
     const outcome = await attemptTeaser(o, body, issues);
@@ -199,6 +226,7 @@ export async function attachLifeTeaser(o: AttachTeaserInput): Promise<AttachTeas
 
     issues = outcome.issues;
   }
+
   const warning = `Teaser: ${issues.join(ISSUE_SEPARATOR)}`;
 
   return { content: body, warning };

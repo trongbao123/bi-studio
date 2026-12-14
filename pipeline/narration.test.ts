@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { chapterNarration, effectiveCues } from "./narration";
 
 describe("chapterNarration", () => {
+  it("bỏ marker teaser/nối vô hình để giọng đọc và phụ đề không thấy", () => {
+    expect(chapterNarration("\u2063Teaser.\n\n\u2064Nối.\n\nThân.")).toBe("Teaser.\n\nNối.\n\nThân.");
+  });
+
   it("chỉ đọc nội dung chương — không đọc tên truyện/tên chương ở đầu", () => {
     expect(chapterNarration("  Câu thoại đầu tiên.  ")).toBe("Câu thoại đầu tiên.");
   });

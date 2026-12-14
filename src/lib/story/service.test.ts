@@ -7,7 +7,7 @@ import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { ensureLifeStoryBible } from "./life-architect";
 import { attachLifeTeaser } from "./life-teaser-step";
-import { assembleLifeTeaser } from "./life-teaser";
+import { assembleLifeTeaser, stripLifeMarkers } from "./life-teaser";
 import { LIFE_DOCTOR_RUBRIC } from "./life-doctor";
 import { lifeBibleSourceKey, type LifeStoryBible } from "./life-bible";
 
@@ -743,7 +743,7 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
 
     expect(order).toEqual(["doctor", "teaser"]);
     expect(vi.mocked(attachLifeTeaser).mock.calls[0][0]).toMatchObject({ narratorFirstPerson: true, promise: { title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà", scene: expect.stringContaining("ném va li") } });
-    expect(state.chapter.content.startsWith(TEASER)).toBe(true);
+    expect(stripLifeMarkers(state.chapter.content).startsWith(TEASER)).toBe(true);
     expect(result.openingGate).toBeNull();
     expect(state.chapter.status).toBe("draft");
   });
@@ -803,7 +803,7 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     const sentToAi = generateJson.mock.calls.map((call) => (call[0] as { prompt: string }).prompt).filter((prompt) => prompt.includes("Đoạn đầu số 3"));
     expect(sentToAi.length).toBeGreaterThan(0);
     expect(sentToAi.some((prompt) => prompt.includes(`${BRIDGE}\n\nBỗng có tiếng gõ cửa`))).toBe(false);
-    expect(state.chapter.content.startsWith(TEASER)).toBe(true);
+    expect(stripLifeMarkers(state.chapter.content).startsWith(TEASER)).toBe(true);
     expect(vi.mocked(attachLifeTeaser).mock.calls[0][0].content).toBe(withTeaser);
   });
 
@@ -835,7 +835,7 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     const graderPrompt = (generateJson.mock.calls[0][0] as { prompt: string }).prompt;
     expect(graderPrompt).toContain("Bỗng có tiếng gõ cửa");
     expect(graderPrompt).not.toContain(BRIDGE);
-    expect(state.chapter.content.startsWith(`${TEASER}\n\n${BRIDGE}\n\n`)).toBe(true);
+    expect(stripLifeMarkers(state.chapter.content).startsWith(`${TEASER}\n\n${BRIDGE}\n\n`)).toBe(true);
     expect(state.chapter.content).toContain("Bỗng điện thoại reo giữa bữa cơm");
   });
 });

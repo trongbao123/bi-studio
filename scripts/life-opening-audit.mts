@@ -35,6 +35,9 @@ const PREVIEW_CHARS = 160;
 /** Số video nhiều view nhất đem soi C2 (ước tỉ lệ báo sai trên truyện người xem giữ tốt). */
 const TOP_VIEWED_COUNT = 8;
 
+/** Số truyện đầu (theo id) dùng để chỉnh lexicon; phần còn lại là tập kiểm giữ nguyên để không overfit. */
+const TUNING_SET_SIZE = 15;
+
 /** Hệ số đổi tỉ lệ sang phần trăm. */
 const PERCENT = 100;
 
@@ -210,6 +213,10 @@ async function printC2FalseAlarmEstimate(rows: readonly StoryRow[]): Promise<voi
 
   console.log(`\nC2 trượt: ${failed.length}/${rows.length} (${overallPercent}%) video đủ nội dung; đã đăng: ${failedPublished.length}/${published.length}.`);
   console.log(`${TOP_VIEWED_COUNT} video đã đăng nhiều view nhất (proxy người xem giữ tốt): ${topLines.join(" | ")}`);
+  const tuning = rows.slice(0, TUNING_SET_SIZE);
+  const holdout = rows.slice(TUNING_SET_SIZE);
+  const holdoutFailed = holdout.filter(failsC2).length;
+  console.log(`Tập chỉnh (${tuning.length} truyện đầu): C2 trượt ${tuning.filter(failsC2).length}; tập kiểm (${holdout.length} truyện còn lại): C2 trượt ${holdoutFailed}/${holdout.length} (${percentOf(holdoutFailed, holdout.length)}%).`);
   console.log(`→ báo sai ước (C2 trượt ở nhóm nhiều view): ${failedTop.length}/${topViewed.length}.`);
 }
 

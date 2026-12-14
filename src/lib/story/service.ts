@@ -201,10 +201,9 @@ async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; ga
   const history = isHistoryStory(o.s);
   const lifeAvoid = o.lifeAvoid ?? (isLifeStory(o.s) ? await loadLifeAvoid(o.s.id, o.chapter.number) : undefined);
   const base = o.base ?? chapterPrompt(o.s, await previousChapters(o.chapter), o.chapter, { partial: isLongChapter(o.s.targetWords), lifeAvoid });
-  // Chuyện đời: kèm tiêu đề (chấm "40 giây đầu diễn đúng cảnh tiêu đề hứa") + kiểm tra máy (cụm cấm/trùng mở đầu gần đây).
+  /** Chuyện đời: kiểm tra máy (cụm cấm/trùng mở đầu/biến cố); KHÔNG đưa tiêu đề vào biên tập mở đầu (14/12/2026) vì cảnh tiêu đề hứa đã là teaser. */
   const openingRules = openingCheckFor(o.s, history);
-  const titledOpeningRules = isLifeStory(o.s) ? { ...openingRules, title: o.chapter.title } : openingRules;
-  const resolvedOpeningRules = lifeAvoid ? { ...titledOpeningRules, lint: lifeOpeningLint(lifeAvoid) } : titledOpeningRules;
+  const resolvedOpeningRules = lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid) } : openingRules;
   // Hàm này chạy cả trên Vercel (server action) nên lỗi ghi DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
   const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
   let polished: Awaited<ReturnType<typeof polishOpening>>;

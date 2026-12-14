@@ -102,10 +102,11 @@ function pendingOnQuota(error: unknown, outcome: GateOutcome): GateOutcome {
 
 /**
  * Bước teaser (LIFE-OPENING-PROMISE AC-4) — chạy CUỐI, sau Critic/Script Doctor, để mọi bước sửa trước đó chỉ động vào thân. Chỉ chuyện đời và chỉ
- * ngoài Vercel (như lượt chấm mở đầu; trên Vercel cổng đã "pending"). Trượt hết lượt → "blocked" ("Teaser: …"); hết quota → "pending", không ném.
+ * ngoài Vercel và chỉ khi các cổng trước đã đạt (cổng "pending"/"blocked" thì để lượt chấm bù làm — tránh dựng teaser trên thân sắp bị Critic sửa). Trượt hết lượt → "blocked" ("Teaser: …"); hết quota → "pending", không ném.
  */
 export async function applyTeaserGate(o: TeaserGateInput): Promise<GateOutcome> {
-  const isApplicable = isLifeStory(o.s) && shouldPolishOpening();
+  const isGateClear = o.outcome.openingGate === null;
+  const isApplicable = isLifeStory(o.s) && shouldPolishOpening() && isGateClear;
   if (!isApplicable) {
     return o.outcome;
   }

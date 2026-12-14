@@ -1,3 +1,4 @@
+import { stripLifeMarkers } from "@/lib/story/life-teaser";
 import type { Cue } from "./text";
 
 /**
@@ -5,7 +6,7 @@ import type { Cue } from "./text";
  * số liệu 11/2026 cho thấy 10 giây đọc tên làm mất 40% người xem ở giây 10–20. Tên chương vẫn hiện bằng chữ (title card, mục lục).
  */
 export function chapterNarration(content: string) {
-  return content.trim();
+  return stripLifeMarkers(content).trim();
 }
 
 /**

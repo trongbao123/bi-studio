@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assembleLifeTeaser, bodyEventIssues, bridgeIssues, extractTeaserFromBody, hookIssues, lifeNarratorFirstPerson, lifeTeaserIssues, LIFE_BRIDGE_MAX_CHARS,
-  LIFE_BRIDGE_MIN_CHARS, LIFE_CONFLICT_TERMS, LIFE_SECOND_EVENT_CHARS, LIFE_TURN_TERMS, stripLifeMarkers, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
+  LIFE_BRIDGE_MIN_CHARS, LIFE_CONFLICT_TERMS, LIFE_LEAD_MAX_CHARS, LIFE_LEAD_MAX_SECONDS, LIFE_READING_CHARS_PER_SECOND, LIFE_SECOND_EVENT_CHARS, LIFE_TURN_TERMS, stripLifeMarkers, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
 } from "./life-teaser";
 import { lifePromiseOf } from "./life-promise";
 
@@ -225,6 +225,22 @@ describe("marker bền cho teaser (review F1)", () => {
   it("lifeTeaserIssues báo C4 khi thân đổi làm teaser không còn trong thân", () => {
     const issues = lifeTeaserIssues({ content: assembleLifeTeaser(TEASER, BRIDGE, body), promise: PROMISE, narratorFirstPerson: true });
     expect(issues.some((issue) => issue.includes("không có trong thân"))).toBe(true);
+  });
+});
+
+describe("teaser + nối ≤ 30 giây ở tốc độ đọc thật (review minor)", () => {
+  it("lead dài hơn LIFE_LEAD_MAX_CHARS bị báo, kèm số giây ước", () => {
+    const longBridge = `Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này. ${"Tôi kể lại từ đầu. ".repeat(6)}`.slice(0, LIFE_BRIDGE_MAX_CHARS);
+    const body = ["Bỗng có tiếng gõ cửa dồn dập giữa đêm.", ...Array.from({ length: 10 }, (_, i) => `Đoạn ${i} kể thêm chi tiết.`), TEASER].join("\n\n");
+    const issues = lifeTeaserIssues({ content: `${TEASER}\n\n${longBridge}\n\n${body}`, promise: PROMISE, narratorFirstPerson: true });
+    expect(TEASER.length + longBridge.length).toBeGreaterThan(LIFE_LEAD_MAX_CHARS);
+    expect(issues.some((issue) => issue.includes("giây"))).toBe(true);
+  });
+
+  it("giới hạn teaser/nối suy ra từ 30 giây × tốc độ đọc", () => {
+    expect(LIFE_LEAD_MAX_CHARS).toBe(LIFE_LEAD_MAX_SECONDS * LIFE_READING_CHARS_PER_SECOND);
+    expect(LIFE_TEASER_MAX_CHARS + LIFE_BRIDGE_MIN_CHARS).toBe(LIFE_LEAD_MAX_CHARS);
+    expect(LIFE_TEASER_MIN_CHARS + LIFE_BRIDGE_MAX_CHARS).toBe(LIFE_LEAD_MAX_CHARS);
   });
 });
 

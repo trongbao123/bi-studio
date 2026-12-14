@@ -46,6 +46,11 @@ const ROLE_SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
   "con gái": ["con"],
 };
 
+/** Từ ghép chứa từ trùng vai vế nhưng không chỉ người ("đàn bà" là phụ nữ nói chung, "con đường" là lối đi) — bỏ qua cả cặp. */
+const NON_ROLE_PAIRS: ReadonlySet<string> = new Set([
+  "đàn bà", "đàn ông", "con đường", "con số", "con người", "con mắt", "con ngươi", "con tim", "con tàu", "con dao", "con phố", "con ngõ", "con sông", "con hẻm", "con nước",
+]);
+
 /** Số từ của một vai vế ghép. */
 const COMPOUND_WORDS = 2;
 
@@ -80,6 +85,11 @@ export function promiseRoles(text: string): string[] {
   let index = 0;
   while (index < words.length) {
     const pair = words.slice(index, index + COMPOUND_WORDS).join(" ");
+    if (NON_ROLE_PAIRS.has(pair)) {
+      index += COMPOUND_WORDS;
+      continue;
+    }
+
     const isCompound = COMPOUND_ROLE_SET.has(pair);
     const role = isCompound ? pair : words[index];
     if (isCompound || SINGLE_ROLE_SET.has(role)) {

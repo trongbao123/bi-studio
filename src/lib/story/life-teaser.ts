@@ -1,10 +1,22 @@
 import { UNICODE_FORM, type LifePromise } from "./life-promise";
 
+/** Nhạc mở và hook video dài tối đa ngần này giây: teaser + câu nối phải đọc xong trong khoảng đó. */
+export const LIFE_LEAD_MAX_SECONDS = 30;
+
+/** Tốc độ đọc thật (ký tự/giây, gồm khoảng nghỉ): trung vị 13 video đã đăng (12,6–13,4 ký tự/giây, 14/12/2026). */
+export const LIFE_READING_CHARS_PER_SECOND = 13;
+
+/** Teaser + câu nối tối đa (ký tự) để đọc ≤ LIFE_LEAD_MAX_SECONDS. */
+export const LIFE_LEAD_MAX_CHARS = LIFE_LEAD_MAX_SECONDS * LIFE_READING_CHARS_PER_SECOND;
+
+/** Độ dài tối thiểu (ký tự) của câu nối (C3). */
+export const LIFE_BRIDGE_MIN_CHARS = 40;
+
 /** Độ dài tối thiểu (ký tự) của teaser — ~220 ký tự đọc chừng 15–16 giây. */
 export const LIFE_TEASER_MIN_CHARS = 220;
 
 /** Độ dài tối đa (ký tự) của teaser — ~450 ký tự đọc chừng 30 giây. */
-export const LIFE_TEASER_MAX_CHARS = 450;
+export const LIFE_TEASER_MAX_CHARS = LIFE_LEAD_MAX_CHARS - LIFE_BRIDGE_MIN_CHARS;
 
 /** Số ký tự đầu video (tức teaser) phải có thoại hoặc xung đột (C1). */
 export const LIFE_HOOK_CHARS = 300;
@@ -18,11 +30,8 @@ export const LIFE_SECOND_EVENT_MIN_HITS = 1;
 /** Số lượt thoại tối thiểu trong đoạn đầu thân để coi là cảnh đối đầu đang diễn ra dù không có từ khoá xung đột (C2). */
 export const LIFE_SECOND_EVENT_MIN_DIALOGUE_LINES = 4;
 
-/** Độ dài tối thiểu (ký tự) của câu nối (C3). */
-export const LIFE_BRIDGE_MIN_CHARS = 40;
-
 /** Độ dài tối đa (ký tự) của câu nối (C3). */
-export const LIFE_BRIDGE_MAX_CHARS = 240;
+export const LIFE_BRIDGE_MAX_CHARS = LIFE_LEAD_MAX_CHARS - LIFE_TEASER_MIN_CHARS;
 
 /** Độ dài cụm từ (số từ liên tiếp) dùng để đo teaser có trong thân (C4). */
 export const LIFE_TEASER_SHINGLE = 3;
@@ -32,6 +41,9 @@ export const LIFE_TEASER_MIN_CONTAINMENT = 0.9;
 
 /** Vị trí khớp đầu tiên của teaser trong thân tối thiểu, theo tỉ lệ độ dài thân (C4) — teaser là cao trào ở nửa sau, không phải đoạn mở đầu. */
 export const LIFE_TEASER_MIN_POSITION = 0.25;
+
+/** Số câu tối đa xét khi cắt teaser từ thân — teaser ≤ LIFE_TEASER_MAX_CHARS nên không cần nối thêm nhiều câu (giữ O(T) thay vì O(S·T)). */
+const MAX_FIT_SENTENCES = 60;
 
 /** Số từ của cửa sổ dò vị trí teaser trong thân. */
 const POSITION_WINDOW_WORDS = 6;
@@ -66,6 +78,15 @@ const DIALOGUE_LINES_PATTERN = /[“"][^”"\n]{2,}[”"]|(?:^|\n)\s*[–—-]\s
 /** Ngăn cách các đoạn văn (một hoặc nhiều dòng trống). */
 const PARAGRAPH_BREAK = /\n{2,}/;
 
+/** Marker vô hình (U+2063) đứng đầu đoạn teaser — ranh giới bền, không phụ thuộc teaser còn nằm trong thân hay không. */
+export const LIFE_TEASER_MARK = "\u2063";
+
+/** Marker vô hình (U+2064) đứng đầu đoạn câu nối. */
+export const LIFE_BRIDGE_MARK = "\u2064";
+
+/** Mọi marker teaser/nối. */
+const LIFE_MARKERS = /[\u2063\u2064]/g;
+
 /** Ngăn cách giữa teaser, câu nối và thân khi ghép. */
 const PARAGRAPH_JOINER = "\n\n";
 
@@ -87,25 +108,36 @@ export const LIFE_CONFLICT_TERMS: readonly string[] = [
   "đánh đập", "lừa", "khóa cửa", "khoá cửa", "dọa", "đe dọa", "đe doạ", "cãi", "gằn giọng", "hất", "vứt", "văng", "tố cáo", "ngoại tình", "bỏ rơi",
   "ruồng bỏ", "tống", "cướp", "từ mặt", "đoạn tuyệt", "sỉ nhục", "xúc phạm", "vu oan", "vu khống", "bắt nạt", "ức hiếp", "chia tay", "nhốt", "trói",
   "cút", "câm miệng", "bán nhà", "đòi nợ", "đòi nhà", "đòi tiền", "tranh giành", "ép buộc", "bắt ép", "kiện", "hắt hủi", "bạc đãi", "giằng", "dằn mặt",
-  "điên tiết", "nổi giận", "nghiến răng", "trừng mắt", "sầm mặt", "xua đuổi", "đuổi ra", "nói dối", "thú nhận", "van xin", "phàn nàn", "từ chối", "lấn",
-  "bỏ việc", "xấu hổ", "bảo lãnh", "đòi hỏi", "giấu", "cấm", "ngăn", "chê", "khinh", "mỉa mai", "trả giá", "phụ bạc", "phụ", "nhẫn tâm", "cay nghiệt",
+  "điên tiết", "nổi giận", "nghiến răng", "trừng mắt", "sầm mặt", "xua đuổi", "đuổi ra", "nói dối", "thú nhận", "van xin", "phàn nàn", "từ chối",
+  "bỏ việc", "bảo lãnh", "mỉa mai", "phụ bạc", "nhẫn tâm", "cay nghiệt", "giấu giếm", "chê bai", "khinh bỉ", "khinh thường", "cấm cản", "ngăn cản", "xấu hổ vì",
 ];
 
 /** Từ báo một biến cố/bước ngoặt (chữ thường, NFC): cùng LIFE_CONFLICT_TERMS tạo thành "có biến cố" ở đoạn đầu thân (C2). */
 export const LIFE_TURN_TERMS: readonly string[] = [
   "bỗng", "đột nhiên", "bất ngờ", "phát hiện", "nhận ra", "tin nhắn", "cuộc gọi", "tờ giấy", "đơn ly hôn", "thì ra", "hóa ra", "hoá ra", "vỡ lẽ",
   "chết lặng", "sững sờ", "sững người", "gõ cửa", "bức thư", "lá thư", "giấy xét nghiệm", "kết quả xét nghiệm", "ngã quỵ",
-  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "sự thật", "điện thoại reo", "điện thoại rung", "tái mặt", "tái đi", "khựng lại", "zalo", "nhắn tin", "đám tang", "qua đời",
-  "chôn", "đọc đi đọc lại", "kiến nghị", "tờ kiến nghị", "tắt máy", "cúp máy", "gỡ xuống", "dọn quán", "bệnh viện", "chạy thận", "mất vì",
+  "bật khóc", "run bần bật", "đứng hình", "chợt", "bàng hoàng", "bị lộ", "điện thoại reo", "điện thoại rung", "tái mặt", "tái đi", "khựng lại", "nhắn tin", "đám tang", "qua đời",
+  "chôn cất", "đọc đi đọc lại", "kiến nghị", "tờ kiến nghị", "tắt máy", "cúp máy", "gỡ xuống", "dọn quán", "nhập viện", "chạy thận", "mất vì",
 ];
 
-/** Từ chỉ mốc thời gian mở câu nối (C3). */
+/** Cụm chỉ mốc thời gian của câu nối (C3) — phải là CỤM, không phải từ đơn đa nghĩa như "hồi", "sáng", "ngày", "năm". */
 export const LIFE_BRIDGE_TIME_TERMS: readonly string[] = [
-  "năm", "tháng", "đêm", "hôm", "buổi", "mùa", "hồi", "ngày", "sáng", "chiều", "trước đó", "sau đó", "lúc ấy", "từ cái", "trước khi", "ngày ấy",
+  "năm đó", "năm ấy", "năm xưa", "năm trước", "tháng trước", "mười năm", "chục năm", "hai mươi năm", "ba mươi năm", "mấy năm", "nhiều năm", "bao năm",
+  "cái đêm", "đêm ấy", "đêm đó", "hôm ấy", "hôm đó", "buổi chiều ấy", "buổi tối ấy", "ngày ấy", "ngày đó", "ngày xưa", "từ ngày", "từ cái", "hồi đó",
+  "hồi ấy", "hồi còn", "trước đó", "lúc ấy", "thuở", "trước khi",
 ];
 
-/** Từ chỉ nhân quả/quay về đầu truyện trong câu nối (C3). */
-export const LIFE_BRIDGE_CAUSE_TERMS: readonly string[] = ["để hiểu", "vì sao", "tại sao", "bắt đầu từ", "kể lại", "quay lại", "từ đầu", "ngược lại"];
+/** Cụm nhân quả/dẫn ngược về đầu truyện trong câu nối (C3). */
+export const LIFE_BRIDGE_CAUSE_TERMS: readonly string[] = ["để hiểu", "vì sao", "tại sao", "bắt đầu từ", "kể lại", "quay lại", "quay về", "từ đầu"];
+
+/** Từ nối/hư từ bỏ qua khi tìm từ chung giữa câu nối và đầu thân. */
+const BRIDGE_STOP_WORDS: ReadonlySet<string> = new Set([
+  "tôi", "có", "của", "và", "là", "một", "những", "được", "không", "cho", "với", "này", "đó", "ấy", "như", "cũng", "rồi", "thì", "mà", "lại", "đã", "đi", "ra", "vào",
+  "khi", "để", "từ", "trong", "nhưng", "phải", "sau", "trước", "mọi", "gì", "cả", "thôi", "chẳng", "vẫn", "còn", "nên", "vì", "sao", "hôm", "giữa", "lên", "xuống",
+]);
+
+/** Số từ ngắn nhất (ký tự) tính là từ nội dung khi so câu nối với đầu thân. */
+const BRIDGE_CONTENT_WORD_CHARS = 3;
 
 /** Mọi từ báo biến cố ở đoạn đầu thân (C2): xung đột và bước ngoặt. */
 const EVENT_TERMS: readonly string[] = [...LIFE_CONFLICT_TERMS, ...LIFE_TURN_TERMS];
@@ -250,24 +282,44 @@ function narratorMismatchIssues(bridge: string, narratorFirstPerson: boolean | n
   return [issue];
 }
 
-/** C3 — câu nối: độ dài, có mốc thời gian/nhân quả, không thoại, đúng ngôi kể; rỗng = đạt. */
-export function bridgeIssues(bridge: string, narratorFirstPerson: boolean | null = null): string[] {
+/** Có từ nội dung chung giữa câu nối và đầu thân (nhân vật/địa điểm/mốc) không. */
+function sharesContentWord(bridge: string, bodyOpening: string): boolean {
+  const isContent = (word: string) => word.length >= BRIDGE_CONTENT_WORD_CHARS && !BRIDGE_STOP_WORDS.has(word);
+  const openingContent = normalizedWords(bodyOpening).filter(isContent);
+  const bridgeContent = normalizedWords(bridge).filter(isContent);
+  const openingWords = new Set(openingContent);
+  const isShared = bridgeContent.some((word) => openingWords.has(word));
+
+  return isShared;
+}
+
+/** Câu nối có dẫn ngược rõ (để hiểu, kể lại, bắt đầu từ…) — đủ để quay về đầu truyện dù không chung từ. */
+function hasBackReference(bridge: string): boolean {
+  return termHits(bridge, LIFE_BRIDGE_CAUSE_TERMS) > 0;
+}
+
+/**
+ * C3 — câu nối: độ dài, có mốc thời gian (cụm) hoặc nhân quả, không thoại, đúng ngôi kể; có `bodyOpening` (~300 ký tự đầu thân) thì còn phải quay về
+ * đầu truyện: dẫn ngược rõ hoặc chung từ nội dung với đầu thân. Rỗng = đạt.
+ */
+export function bridgeIssues(bridge: string, narratorFirstPerson: boolean | null = null, bodyOpening: string | null = null): string[] {
   const text = bridge.trim();
   const issues: string[] = [];
   const isOutOfRange = text.length < LIFE_BRIDGE_MIN_CHARS || text.length > LIFE_BRIDGE_MAX_CHARS;
   if (isOutOfRange) {
     issues.push(`Câu nối dài ${text.length} ký tự (cần ${LIFE_BRIDGE_MIN_CHARS}–${LIFE_BRIDGE_MAX_CHARS} ký tự).`);
   }
-
   const hasAnchor = termHits(text, BRIDGE_ANCHOR_TERMS) > 0;
   if (!hasAnchor) {
-    issues.push("Câu nối thiếu mốc thời gian hoặc nhân quả (năm/tháng/đêm/hôm…, để hiểu/vì sao/kể lại…) để người nghe biết đang quay về đầu truyện.");
+    issues.push("Câu nối thiếu mốc thời gian hoặc nhân quả (cụm như 'mười năm trước', 'cái đêm', 'hôm ấy', 'để hiểu vì sao', 'kể lại từ'…) để người nghe biết đang quay về đầu truyện.");
   }
-
+  const returnsToStart = bodyOpening === null || hasBackReference(text) || sharesContentWord(text, bodyOpening);
+  if (hasAnchor && !returnsToStart) {
+    issues.push("Câu nối chưa quay về đầu truyện: cần dẫn ngược rõ ('để hiểu vì sao…', 'kể lại từ…') hoặc nhắc lại nhân vật/địa điểm/mốc của đoạn mở đầu thân.");
+  }
   if (DIALOGUE_PATTERN.test(text)) {
     issues.push("Câu nối là lời người kể, không chứa thoại.");
   }
-
   issues.push(...narratorMismatchIssues(text, narratorFirstPerson));
 
   return issues;
@@ -352,7 +404,7 @@ export function teaserMatchIssues(teaser: string, body: string, promise: Pick<Li
 
 /** Ghép `teaser`, `câu nối` và `thân` thành content (mỗi phần một đoạn, ngăn bằng dòng trống). */
 export function assembleLifeTeaser(teaser: string, bridge: string, body: string): string {
-  const parts = [teaser.trim(), bridge.trim(), body.trim()];
+  const parts = [`${LIFE_TEASER_MARK}${teaser.trim()}`, `${LIFE_BRIDGE_MARK}${bridge.trim()}`, body.trim()];
   const content = parts.join(PARAGRAPH_JOINER);
 
   return content;
@@ -381,7 +433,7 @@ function takeParagraph(text: string): ParagraphSplit {
   return { head, tail };
 }
 
-/** Hai đoạn đầu của content (chưa xác minh gì) và phần còn lại. */
+/** Hai đoạn đầu của content (đã bỏ marker) và phần còn lại. */
 type LeadParts = {
   /** Đoạn 1 — ứng viên teaser. */
   first: string;
@@ -389,14 +441,22 @@ type LeadParts = {
   second: string;
   /** Phần còn lại — ứng viên thân. */
   rest: string;
+  /** Hai đoạn đầu mang marker teaser/nối do bước teaser ghép. */
+  isMarked: boolean;
 };
+
+/** Bỏ marker teaser/nối khỏi văn bản (TTS, phụ đề, so khớp không thấy marker). */
+export function stripLifeMarkers(text: string): string {
+  return text.replace(LIFE_MARKERS, "");
+}
 
 /** Hai đoạn đầu và phần còn lại của content. */
 function leadParts(content: string): LeadParts {
   const firstPart = takeParagraph(content);
   const secondPart = takeParagraph(firstPart.tail);
+  const isMarked = firstPart.head.startsWith(LIFE_TEASER_MARK) && secondPart.head.startsWith(LIFE_BRIDGE_MARK);
 
-  return { first: firstPart.head, second: secondPart.head, rest: secondPart.tail.trim() };
+  return { first: stripLifeMarkers(firstPart.head), second: stripLifeMarkers(secondPart.head), rest: secondPart.tail.trim(), isMarked };
 }
 
 /** Độ dài đoạn có nằm trong khoảng của teaser. */
@@ -407,13 +467,15 @@ function isTeaserLength(text: string): boolean {
 }
 
 /**
- * Tách teaser + câu nối khỏi content (tự xác minh, không marker): đoạn 1 đủ độ dài teaser, đoạn 2 qua C3, và teaser có thật trong phần còn lại (C4).
+ * Tách teaser + câu nối khỏi content. Hai đoạn đầu mang marker (LIFE_TEASER_MARK/LIFE_BRIDGE_MARK, do bước teaser ghép) là ranh giới bền: nhận ra kể cả
+ * khi Critic sửa thân làm teaser không còn trong thân. Không marker (nhập tay, dữ liệu cũ) thì tự xác minh: đoạn 2 qua C3 và teaser có thật trong phần còn lại (C4).
  * Không khớp thì `teaser`/`bridge` null và `body` là nguyên content — truyện cũ hoặc đoạn mở đầu thường không bị nhận nhầm.
  */
 export function splitLifeTeaser(content: string): LifeTeaserParts {
   const lead = leadParts(content);
   const hasThreeParts = Boolean(lead.second) && Boolean(lead.rest);
-  const isLead = hasThreeParts && isTeaserLength(lead.first) && !bridgeIssues(lead.second).length && !teaserPresenceIssues(lead.first, lead.rest).length;
+  const isVerified = lead.isMarked || (!bridgeIssues(lead.second).length && !teaserPresenceIssues(lead.first, lead.rest).length);
+  const isLead = hasThreeParts && isTeaserLength(lead.first) && isVerified;
   if (!isLead) {
     return { teaser: null, bridge: null, body: content };
   }
@@ -428,7 +490,7 @@ export function splitLifeTeaser(content: string): LifeTeaserParts {
 export function bodyWithoutLeadTeaser(content: string): string {
   const lead = leadParts(content);
   const hasLead = isTeaserLength(lead.first) && Boolean(lead.second) && Boolean(lead.rest);
-  const isLead = hasLead && !bridgeIssues(lead.second).length;
+  const isLead = hasLead && (lead.isMarked || !bridgeIssues(lead.second).length);
 
   return isLead ? lead.rest : content;
 }
@@ -440,10 +502,13 @@ export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
     return [`Đoạn đầu dài ${lead.first.length} ký tự — chưa có teaser (cần ${LIFE_TEASER_MIN_CHARS}–${LIFE_TEASER_MAX_CHARS} ký tự) rồi tới câu nối.`];
   }
 
+  const leadChars = lead.first.length + lead.second.length;
+  const lengthIssues = leadChars > LIFE_LEAD_MAX_CHARS ? [`Teaser + câu nối dài ${leadChars} ký tự (~${Math.round(leadChars / LIFE_READING_CHARS_PER_SECOND)} giây), vượt ${LIFE_LEAD_MAX_CHARS} ký tự (${LIFE_LEAD_MAX_SECONDS} giây) — rút ngắn.`] : [];
   const issues = [
+    ...lengthIssues,
     ...hookIssues(lead.first),
     ...bodyEventIssues(lead.rest),
-    ...bridgeIssues(lead.second, check.narratorFirstPerson),
+    ...bridgeIssues(lead.second, check.narratorFirstPerson, lead.rest.slice(0, LIFE_HOOK_CHARS)),
     ...teaserMatchIssues(lead.first, lead.rest, check.promise),
   ];
 
@@ -552,13 +617,15 @@ function fitTeaserSentences(fit: FitTeaserInput): string | null {
 
   const lastIndex = lastCovering < 0 ? fit.spans.length - 1 : lastCovering;
   const joinedUpTo = (last: number) => joinSentences(fit.text, fit.spans, { first, last }).length;
-  const sentenceCount = fit.spans.length - first;
+  const coveringSentences = lastIndex - first + 1;
+  const windowSentences = Math.max(coveringSentences, MAX_FIT_SENTENCES);
+  const sentenceCount = Math.min(fit.spans.length - first, windowSentences);
   const lengths = Array.from({ length: sentenceCount }, (_, offset) => joinedUpTo(first + offset));
   const fitsMax = (last: number) => lengths[last - first] <= LIFE_TEASER_MAX_CHARS;
   const coveringCount = lastIndex - first + 1;
   const coveringLasts = Array.from({ length: coveringCount }, (_, offset) => lastIndex - offset);
   const trimmed = coveringLasts.find(fitsMax) ?? first;
-  const extensionCount = fit.spans.length - trimmed;
+  const extensionCount = first + sentenceCount - trimmed;
   const extensionLasts = Array.from({ length: extensionCount }, (_, offset) => trimmed + offset);
   const extendable = extensionLasts.filter(fitsMax);
   const reachesMin = extendable.find((last) => lengths[last - first] >= LIFE_TEASER_MIN_CHARS);

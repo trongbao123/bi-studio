@@ -1,9 +1,10 @@
 import { chooseTitle } from "./vidiq";
-import { splitLifeTeaser } from "@/lib/story/life-teaser";
+import { UNICODE_FORM } from "@/lib/story/life-promise";
+import { splitLifeTeaser, stripLifeMarkers } from "@/lib/story/life-teaser";
 import type { VideoMeta } from "@/db/schema";
 import { directLifeOpening, measuredHookSeconds } from "./life-dialogue-hook";
 import type { Cue } from "./text";
-import type { Script } from "./voice-cast";
+import { stripTags, type Script } from "./voice-cast";
 
 /** Giới hạn số ký tự mỗi dòng nhật ký khi in cảnh báo đo teaser. */
 const WARN_DETAIL_CHARS = 160;
@@ -98,10 +99,45 @@ export type TeaserLeadMeasure = {
   warn: (message: string) => void;
 };
 
-/** Giây kết thúc của đoạn teaser + câu nối trên cue thật (tối đa MAX_HOOK_SCORE_SECONDS); đo lỗi → 0 + cảnh báo, không ném (AC-8). */
+/** Chữ nói được của văn bản: bỏ marker, thẻ và dấu câu, chữ thường — để so lead với cue. */
+function spoken(text: string): string {
+  return stripTags(stripLifeMarkers(text)).normalize(UNICODE_FORM).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** Giây tại đó lead kết thúc khi cue chứa nó còn nối tiếp sang thân: ước theo tỉ lệ ký tự trong cue đó. */
+function straddledEnd(cue: Cue, spokenBefore: number, spokenLead: number): number {
+  const cueChars = Math.max(spoken(cue.text).length, 1);
+  const share = (spokenLead - spokenBefore) / cueChars;
+
+  return cue.start + (cue.end - cue.start) * Math.min(Math.max(share, 0), 1);
+}
+
+/** Giây kết thúc đoạn teaser + câu nối: gộp cue tới khi phủ hết lead (cue cuối có thể gộp cả đầu thân). Không cắt ở 30 giây — nhạc mở kéo theo độ dài lead. */
+function leadEndSeconds(lead: string, cues: readonly Cue[]): number {
+  const expected = spoken(lead);
+  let prefix = "";
+  for (const cue of cues) {
+    const before = prefix.length;
+
+    prefix += spoken(cue.text);
+    if (prefix === expected) {
+      return cue.end;
+    }
+    if (prefix.startsWith(expected)) {
+      return straddledEnd(cue, before, expected.length);
+    }
+    if (!expected.startsWith(prefix)) {
+      break;
+    }
+  }
+
+  throw new Error("Phụ đề đầu bản đọc không khớp đoạn teaser + câu nối.");
+}
+
+/** Giây kết thúc của đoạn teaser + câu nối trên cue thật; đo lỗi → 0 + cảnh báo, không ném (AC-8). */
 export function measureTeaserLeadSeconds(o: TeaserLeadMeasure): number {
   try {
-    return measuredHookSeconds(o.lead, o.cues);
+    return leadEndSeconds(o.lead, o.cues);
   } catch (error) {
     const detail = error instanceof Error ? error.message.slice(0, WARN_DETAIL_CHARS) : String(error);
     o.warn(`Không đo được thời lượng teaser: ${detail}`);
