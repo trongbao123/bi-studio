@@ -49,6 +49,8 @@ describe("AI_JOBS bảng chủ kênh 13/12", () => {
     expect(defaultChainOf("voice-cast")).toEqual([GEMINI, CODEX]);
     expect(defaultChainOf("producer")).toEqual([CODEX, GEMINI]);
     expect(defaultChainOf("colorist")).toEqual([GEMINI]);
+    expect(defaultChainOf("retention").some(({ provider }) => provider === "gemini-cli")).toBe(false);
+    expect(jobById("retention").allowedProviders).not.toContain("gemini-cli");
     expect(jobById("colorist").allowedProviders).toEqual(["gemini-cli"]);
   });
 
