@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { lifeThumbnailOverlaySvg } from "./life-thumb-lettering";
 import { lifeThumbnailPhotoBrief } from "./life-thumb-photo";
+import { IVOI_VOICES } from "./tts-ivoi";
 import { narratorEngines } from "./render";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -31,11 +32,11 @@ it.each([
   expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: expected });
 });
 
-it("AC-4 keeps the catalogued elderly voice under a channel-wide alternate engine setting", () => {
+it("AC-4 uses the elderly voice of the explicitly selected ivoi engine", () => {
   vi.stubEnv("TTS_ENGINE", "ivoi");
   vi.stubEnv("IVOI_API_KEY", "fixture");
   const elderNarrator = { age: 71, gender: "male" } as const;
   const engines = narratorEngines({ life: true, history: false, voice: "", elderNarrator });
 
-  expect(engines.map(engine => engine.narrator)).toEqual(["Thiền Tâm Đức"]);
+  expect(engines.map(engine => [engine.name, engine.narrator])).toEqual([["ivoi", IVOI_VOICES.male.old[0]]]);
 });

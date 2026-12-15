@@ -39,6 +39,7 @@ describe("LIFE-ELDER-AUDIENCE prompt plumbing", () => {
 
   it("AC-3 title rules include an optional priority frame from the private pack", () => {
     expect(lifeTitleRule()).toContain("[life.elder_title_rule]");
+    expect(lifeTitleRule(false)).not.toContain("[life.elder_title_rule]");
   });
 
   it("AC-11 legacy records can keep their existing Writer, Editor and Doctor contract", () => {
