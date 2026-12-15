@@ -6,7 +6,8 @@ export const QC_REVIEW_ERROR = /^QC: (approval|held)/;
 /** Backend (`reviewableVideo` ở studio/actions.ts) chỉ cho duyệt video `failed` khi lỗi mở đầu bằng `QC: approval`. */
 const QC_APPROVAL_ERROR = /^QC: approval/;
 
-const REVIEW_STATUSES: readonly Video["status"][] = ["awaiting_approval", "held"];
+/** Video states shown in the owner review queue. */
+export const REVIEW_STATUSES: readonly Video["status"][] = ["awaiting_approval", "held"];
 const APPROVABLE_UPLOAD_STATUSES: readonly Video["uploadStatus"][] = ["none", "failed"];
 
 export type ReviewCandidate = Pick<Video, "status" | "uploadStatus" | "error" | "youtubeVideoId">;

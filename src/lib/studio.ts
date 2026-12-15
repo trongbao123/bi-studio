@@ -171,6 +171,7 @@ export async function videoPanel(id: number) {
       progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
       chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
       seriesId: series.id, chapterId: chapters.id, genre: series.genre,
+      elderOpeningWarning: sql<string | null>`${videos.meta}->>'elderOpeningWarning'`,
       slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting', '') = 'true'`,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
       qcEngine: sql<"cpu" | "kaggle" | null>`${videos.qc}->>'engine'`,
@@ -189,9 +190,13 @@ export async function videoPanel(id: number) {
     .where(eq(videos.id, id))
     .limit(1);
   if (!row) return null;
-  const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = row;
+
+  const { elderOpeningWarning, ...panelRow } = row;
+  const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = panelRow;
+
   return {
     card: toVideoCard(card),
+    elderOpeningWarning,
     seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };

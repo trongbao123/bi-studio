@@ -7,7 +7,7 @@ import { availableVideoTools } from "@/lib/flow/video-tools";
 import { reviewScores } from "@/lib/home-queries";
 import { videoPanel } from "@/lib/studio";
 import { videoTitle } from "@/components/studio-cards";
-import { canOwnerApprove, describeQcHold } from "@/lib/video-review";
+import { canOwnerApprove, describeQcHold, REVIEW_STATUSES } from "@/lib/video-review";
 import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
 import { PanelActions, PanelTools } from "./hub-client";
 import { QcJumpButton } from "./panel-sheet";
@@ -63,6 +63,12 @@ export async function VideoPanel({ id }: { id: number }) {
         </header>
 
         {slimRewriting && <RewriteHoldNotice />}
+
+        {REVIEW_STATUSES.includes(video.status) && panel.elderOpeningWarning && (
+          <p className="rounded-lg border border-amber-400/35 px-4 py-3 text-sm text-amber-100">
+            <strong>Nhận xét biên tập mở đầu</strong> · {panel.elderOpeningWarning}
+          </p>
+        )}
 
         {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
 
