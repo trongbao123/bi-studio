@@ -43,4 +43,11 @@ it("AC-6 inserts one immutable job under lock then dispatches only its ID for ch
   mocks.dispatch.mockClear();
   await expect(enqueueRadioExport({ videoId: 1, revision: 0 })).rejects.toThrow("Bản nháp đã đổi");
   expect(mocks.dispatch).not.toHaveBeenCalled();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.dispatch.mockRejectedValueOnce(new Error("Không gọi được GitHub Actions: 422 secret-prompt"));
+  try {
+    await expect(enqueueRadioExport({ videoId: 1, revision: 1 })).rejects.toThrow("Chưa gửi được");
+    expect(JSON.stringify(logged.mock.calls)).toContain("422");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("secret-prompt");
+  } finally { logged.mockRestore(); }
 });

@@ -91,7 +91,7 @@ vi.mock("./youtube", () => ({ autoPublishEligible: () => false }));
 vi.mock("./release", async (original) => ({
   ...await original<typeof import("./release")>(),
   ensureRelease: () => 1, restoreImages: () => 0, restoreTts: () => 0, saveTts: vi.fn(async () => undefined),
-  savePlanCache: vi.fn(async () => undefined), uploadAsset: async () => fixture.assetId, fitForRelease: (file: string) => file,
+  savePlanCache: vi.fn(async () => undefined), uploadAsset: async (_video: number, release: number | null) => release ? fixture.assetId : undefined, fitForRelease: (file: string) => file,
 }));
 
 let work: string;
