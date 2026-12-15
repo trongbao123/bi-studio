@@ -31,7 +31,12 @@ it("AC-4 ẩn thông tin nhạy cảm trong lỗi từ nhà cung cấp AI", asyn
   vi.mocked(isStudioAuthorized).mockResolvedValue(true);
   const { enqueueRadioSuggestion } = await import("@/lib/radio-editor/storage");
   vi.mocked(enqueueRadioSuggestion).mockRejectedValue(new Error("network?api_key=secret"));
-  await expect(requestRadioSuggestion(selection)).rejects.toThrow(/^Chưa thể lấy gợi ý từ AI\.$/);
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(requestRadioSuggestion(selection)).resolves.toEqual({ ok: false, message: "Chưa thể lấy gợi ý từ AI." });
+    expect(logged).toHaveBeenCalled();
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("secret");
+  } finally { logged.mockRestore(); }
 });
 
 it("AC-5 bỏ tác giả và metadata tự khai, chuẩn hóa câu trước khi lưu", async () => {
@@ -42,4 +47,12 @@ it("AC-5 bỏ tác giả và metadata tự khai, chuẩn hóa câu trước khi 
   expect(persistRadioEdit).toHaveBeenCalledWith({
     videoId: 8, sourceAssetId: 12, revision: 0, segmentIndex: 1, change: { ...change, text: "Lời mới" },
   });
+});
+
+it("returns draft conflicts across the server action boundary", async () => {
+  vi.mocked(isStudioAuthorized).mockResolvedValue(true);
+  const { RadioEditConflict } = await import("@/lib/radio-editor/storage-error");
+  const { revertRadioEdit } = await import("@/lib/radio-editor/storage");
+  vi.mocked(revertRadioEdit).mockRejectedValue(new RadioEditConflict("Bản nháp đã thay đổi."));
+  await expect(undoRadioEdit(selection)).resolves.toEqual({ ok: false, message: "Bản nháp đã thay đổi." });
 });

@@ -12,3 +12,10 @@ describe("AC-2 · cửa sổ timeline RADIO", () => {
     expect(visibleCues({ cues, start: 5400, end: 5410 })).toEqual([]);
   });
 });
+
+it("mobile default gives the shortest cue a 32px touch target", async () => {
+  const { defaultTimelineScale } = await import("./timeline");
+  const cues = [{ start: 0, end: 2 }, { start: 2, end: 2.5 }];
+  expect(defaultTimelineScale(cues, true) * 0.5).toBeGreaterThanOrEqual(32);
+  expect(defaultTimelineScale(cues, false)).toBe(6);
+});

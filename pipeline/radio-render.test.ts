@@ -185,3 +185,10 @@ it("AC-2 clears previous radio usage only when an internal episode chapter finis
   const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
   expect(usageWrites).toEqual([expect.objectContaining({ status: "ready", radioClipIds: [] })]);
 });
+
+it("local scene previews retain sceneFile without a Release", async () => {
+  const { uploadScenePreview } = await import("./render");
+  const sceneFile = vi.fn();
+  await uploadScenePreview({ videoId: 1, releaseId: null, file: "/tmp/scene.png", which: "long", index: 3, track: { sceneFile } });
+  expect(sceneFile).toHaveBeenCalledExactlyOnceWith("long", 3, "scene.png");
+});
