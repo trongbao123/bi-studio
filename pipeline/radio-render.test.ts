@@ -15,7 +15,7 @@ import { renderVideo } from "./render";
 import { VIENEU_VOICE_FEMALE, VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
-  videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
+  elderRewriteHeld: false, videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
   voice: { gender: "female", age: 63 }, text: "Tôi trở về ngôi nhà cũ.",
   cues: [
     { start: 0, end: 1, text: "Cánh cổng đã khóa." },
@@ -30,7 +30,7 @@ vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => ({ where: async () => {
       if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ" }, youtubeVideoId: "uploaded" }];
-      if (table === chapters) return [{ id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text) }];
+      if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
     } }) }),
@@ -95,6 +95,7 @@ vi.mock("./release", async (original) => ({
 
 let work: string;
 beforeEach(async () => {
+  fixture.elderRewriteHeld = false;
   vi.clearAllMocks();
   fixture.episodeChapters = 0;
   installPromptPack({ ...buildFixturePack(), "life.voice_male_title_cues": { list: ["người cha"] } });
@@ -181,4 +182,13 @@ it("AC-2 clears previous radio usage only when an internal episode chapter finis
   expect(fixture.assets).not.toHaveBeenCalled();
   const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
   expect(usageWrites).toEqual([expect.objectContaining({ status: "ready", radioClipIds: [] })]);
+});
+
+
+it("AC-8 defers a sibling video while the chapter is held for elder rewrite", async () => {
+  fixture.elderRewriteHeld = true;
+  fixture.format = VisualFormat.RADIO;
+
+  await expect(renderVideo(fixture.videoId)).resolves.toBe("deferred");
+  expect(fixture.compositor).not.toHaveBeenCalled();
 });
