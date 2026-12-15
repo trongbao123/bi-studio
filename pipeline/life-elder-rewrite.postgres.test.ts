@@ -36,7 +36,7 @@ const sourceInputs: number[] = [];
 async function seedChapter(input: { number: number; status?: Video["status"]; overrides?: Record<string, unknown> }) {
   const [owner] = await connection.select().from(series);
   const [chapter] = await connection.insert(chapters).values({ seriesId: owner.id, number: input.number, title: `Truyện cũ ${input.number}`, outline: "Con dâu đòi sổ đỏ", content: "Nội dung cũ bất biến", summary: "Tóm tắt cũ", status: "approved" }).returning();
-  const [video] = await connection.insert(videos).values({ chapterId: chapter.id, status: input.status ?? "queued", assets: { "long.mp4": 301 }, progress: { steps: { tts: { state: "done" } } }, ...input.overrides }).returning();
+  const [video] = await connection.insert(videos).values({ chapterId: chapter.id, status: input.status ?? "queued", assets: { "long.mp4": 301 }, progress: { steps: { tts: { state: "done", log: [] } } }, ...input.overrides }).returning();
   return { chapter, video };
 }
 
@@ -285,6 +285,16 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(video.uploadStatus).toBe("none");
   });
 
+  it("AC-5 a new sibling cannot reserve publication while the chapter source remains held", async () => {
+    const source = await seedChapter({ number: 1 });
+    await stageLifeElderRewriteQueue();
+    const [sibling] = await connection.insert(videos).values({ chapterId: source.chapter.id, status: "ready", assets: { "long.mp4": 501 },
+      qc: { sourceAssetId: 501, machinePass: true, ownerOverride: true, decision: "publish" } as never }).returning();
+    await expect(reserveVideoPublish({ videoId: sibling.id })).rejects.toThrow();
+    const [saved] = await connection.select().from(videos).where(eq(videos.id, sibling.id));
+    expect(saved.uploadStatus).toBe("none");
+  });
+
   it("AC-5 generic queue cannot release a pending hold, even when source was previously approved", async () => {
     const source = await seedChapter({ number: 1 });
     await stageLifeElderRewriteQueue();
@@ -309,8 +319,11 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     await rewriteLifeElderQueue();
     await expect(queueVideo(source.chapter.id)).rejects.toThrow();
     await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
-    const replacementId = await queueVideo(source.chapter.id, { ownerApproval: true });
+    const [replacementId, overlappingApprovalId] = await Promise.all([
+      queueVideo(source.chapter.id, { ownerApproval: true }), queueVideo(source.chapter.id, { ownerApproval: true }),
+    ]);
     expect(replacementId).not.toBe(source.video.id);
+    expect(overlappingApprovalId).toBe(replacementId);
     expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(replacementId);
     const saved = await connection.select().from(videos).orderBy(videos.id);
     expect(saved).toHaveLength(2);
@@ -324,6 +337,16 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(saved[1].meta?.slimRewriting).not.toBe(true);
     expect(await chapterMainVideo(source.chapter.id)).toMatchObject({ id: replacementId });
     expect(await connection.select().from(appSettings)).toHaveLength(1);
+  });
+
+  it("AC-5 approval retry uses durable replacement identity after renderer replaces all public metadata", async () => {
+    const source = await seedChapter({ number: 1 });
+    await rewriteLifeElderQueue();
+    await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
+    const replacementId = await queueVideo(source.chapter.id, { ownerApproval: true });
+    await connection.update(videos).set({ meta: { title: "Metadata mới từ render", description: "Đã dựng xong", tags: [], shortTitle: "", shortDescription: "" } }).where(eq(videos.id, replacementId));
+    expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(replacementId);
+    expect(await connection.select().from(videos)).toHaveLength(2);
   });
 
 });
