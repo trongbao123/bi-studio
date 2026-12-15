@@ -62,7 +62,8 @@ async function persistLifeElderCandidate(rewrite: PersistLifeElderCandidateInput
 
     const publicCopy = { title: candidate.title, description: candidate.description, ...candidate.thumbnailCaptions };
     const elderReviewCopy = candidate.thumbnailCaptions && { storyDigest: elderStoryDigest(candidate.content), copy: publicCopy };
-    const reviewedMeta = JSON.stringify({ ...publicCopy, elderReviewCopy });
+    const elderOpeningWarning = candidate.elderOpeningWarning ?? null;
+    const reviewedMeta = JSON.stringify({ ...publicCopy, elderReviewCopy, elderOpeningWarning });
 
     await connection.update(chapters).set({ title: candidate.title, outline: candidate.outline, storyBible: candidate.storyBible, content: candidate.content,
       summary: candidate.summary, openingGate: candidate.openingGate, openingStyle: candidate.openingStyle, elderProfile: candidate.profile, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, reservation.chapterId));

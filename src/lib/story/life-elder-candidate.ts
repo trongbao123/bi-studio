@@ -96,6 +96,8 @@ export interface LifeElderCandidate {
   thumbnailCaptions?: Record<typeof LIFE_CAPTION_FIELDS[number], string>;
   /** Audible word count. */
   words: number;
+  /** Editorial feedback for the owner reviewing the selected opening. */
+  elderOpeningWarning?: string;
   /** Partial-preview or gate explanation. */
   warning: string | null;
   /** Exact outline grade belonging to the returned best bible, including incomplete preview attempts. */

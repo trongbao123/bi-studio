@@ -162,7 +162,7 @@ async function main() {
   if (full) {
     const body = stripLifeMarkers(bodyWithoutLeadTeaser(candidate.content));
     const opening = Array.from(body).slice(0, 1300).join("");
-    const metadata = { title: candidate.title, description: candidate.description };
+    const metadata = { title: candidate.title, description: candidate.description, ...candidate.thumbnailCaptions, elderOpeningWarning: candidate.elderOpeningWarning ?? null };
 
     await writeFile(path.join(OUTPUT, "opening-elder.txt"), opening, { mode: 0o600 });
     await writeFile(path.join(OUTPUT, "meta-elder.json"), JSON.stringify(metadata, null, 2), { mode: 0o600 });

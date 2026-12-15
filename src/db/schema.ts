@@ -150,6 +150,8 @@ export type VideoMeta = {
   slimRewriting?: boolean;
   /** Elder queue hold remains until the owner approves the completed rewrite. */
   elderRewriteState?: LifeElderRewriteState;
+  /** Opening feedback retained for the owner reviewing this rewrite. */
+  elderOpeningWarning?: string | null;
   /** Candidate public copy and the digest of its audited narration. */
   elderReviewCopy?: LifeElderCopyEvidence;
   /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */
