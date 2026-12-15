@@ -83,10 +83,15 @@ try {
   console.log(`PASS chọn câu ${cue} từ cửa sổ gồm ${rendered}/${fixture.cues} câu`);
 
   await desktop.goto(url.href);
+  const historyButton = desktop.getByRole("button", { name: "Lịch sử", exact: true });
+  await historyButton.click();
+  await desktop.getByRole("button", { name: "Hoàn tác lần cuối", exact: true }).waitFor();
+  await historyButton.click();
   const field = desktop.getByRole("textbox");
   const original = await field.inputValue();
   const edited = original + " (kiểm tra cục bộ)";
   await field.fill(edited);
+  assert.equal(await field.inputValue(), edited);
   await desktop.getByRole("button", { name: "Lưu câu", exact: true }).click();
   await desktop.waitForFunction(text => document.querySelector(".ve-card .ve-line")?.textContent === text, edited);
   await desktop.getByRole("button", { name: "Lịch sử", exact: true }).click();
