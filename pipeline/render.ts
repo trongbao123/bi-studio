@@ -2028,7 +2028,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const renderSource = elderNarrator ? JSON.stringify([c.content, elderNarrator]) : c.content;
     const tag = life ? `-${createHash("sha1").update(renderSource).digest("hex").slice(0, 8)}` : "";
     // Chuyện đời kể ngôi "tôi": giọng theo giới tính người kể (mẹ kể → giọng nữ), không cố định theo bộ.
-    const standardVoice = life ? lifeVoice(c.content, c.title) : s.ttsVoice;
+    const standardVoice = life ? lifeVoice(c.content, c.title, s.ttsVoice) : s.ttsVoice;
     if (life) {
       // Truyện đã sửa từ lần render trước → bỏ đoạn video/Short cũ; GIỮ ảnh đã vẽ (user chốt: không vẽ lại) và giọng tts-* (tự kiểm theo văn bản).
       const markFile = path.join(dir, "content.tag");

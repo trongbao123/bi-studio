@@ -349,9 +349,9 @@ function countMatches(content: string, pattern: RegExp): number {
 
 /**
  * Truyện kể ngôi "tôi": đoán giới tính người kể từ cách gọi bạn đời ("chồng tôi" → nữ, "vợ tôi" → nam).
- * Không rõ thì giọng nam mặc định.
+ * Khi bằng chứng ngang nhau, dùng giọng mặc định của bộ truyện.
  */
-export function lifeVoice(content: string, title = ""): string {
+export function lifeVoice(content: string, title = "", seriesVoice = LIFE_TTS_VOICE): string {
   const t = title.normalize("NFC").toLowerCase();
   const femaleTitle = voiceCuePattern(LifePromptKey.FemaleTitleCues).test(t);
   const maleTitle = voiceCuePattern(LifePromptKey.MaleTitleCues).test(t);
@@ -359,6 +359,11 @@ export function lifeVoice(content: string, title = ""): string {
 
   const female = countMatches(content, voiceCuePattern(LifePromptKey.FemaleBodyCues, VOICE_BODY_FLAGS));
   const male = countMatches(content, voiceCuePattern(LifePromptKey.MaleBodyCues, VOICE_BODY_FLAGS));
+
+  if (female === male) {
+    console.warn("Chưa xác định được giới của người kể, dùng giọng mặc định của bộ truyện.");
+    return seriesVoice;
+  }
 
   return female > male ? LIFE_TTS_VOICE_FEMALE : LIFE_TTS_VOICE;
 }
