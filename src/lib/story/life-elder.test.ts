@@ -152,3 +152,14 @@ describe("LIFE-ELDER-AUDIENCE đề tài dry-run", () => {
     expect(profile.gender).toBe("male");
   });
 });
+
+it("AC-4 uses the configured series voice when a legacy narrator has no gender cues", async () => {
+  const { lifeVoice, LIFE_TTS_VOICE_FEMALE } = await import("./life");
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(lifeVoice("Tôi đi bộ về nhà.", "", LIFE_TTS_VOICE_FEMALE)).toBe(LIFE_TTS_VOICE_FEMALE);
+    expect(warning).toHaveBeenCalled();
+  } finally {
+    warning.mockRestore();
+  }
+});
