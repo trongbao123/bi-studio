@@ -1,6 +1,8 @@
 import { RADIO_EXPORT_CONTRACT } from "./constants/export.constant";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { radioEditRestriction, radioDraftRestriction } from "./publication";
+import { logRadioEditorError } from "./storage-error";
+import { or, and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { crewJobs, videos } from "@/db/schema";
@@ -17,6 +19,18 @@ export const RADIO_EXPORT_WORKER = "studio-radio-editor";
 
 /** Workflow render có timeout 355 phút. */
 const EXPORT_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+
+/** Runner chưa nhận việc trong thời gian chờ dispatch. */
+const QUEUE_TIMEOUT_MS = 20 * 60 * 1000;
+
+/** Điều kiện trạng thái nằm trong UPDATE để job vừa được runner nhận giữ lease mới. */
+async function expireRadioExports(videoId: number, connection = db()) {
+  const now = new Date();
+  const queued = and(eq(crewJobs.status, RadioJobStatus.Queued), lt(crewJobs.startedAt, new Date(now.getTime() - QUEUE_TIMEOUT_MS)));
+  const running = and(eq(crewJobs.status, RadioJobStatus.Running), lt(crewJobs.startedAt, new Date(now.getTime() - EXPORT_TIMEOUT_MS)));
+  await connection.update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: now, summary: "Lượt xuất đã quá hạn. Có thể xếp hàng lại." })
+    .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.model, RADIO_EXPORT_WORKER), or(queued, running)));
+}
 
 /** Đóng băng dữ liệu lúc xếp hàng để runner không lấy nhầm bản sửa sau đó. */
 export interface RadioExportSnapshot {
@@ -56,6 +70,7 @@ export async function readRadioExportBaseline(videoId: number, currentAssetId: n
 
 /** Chỉ tải metadata theo dõi, tránh chuyển toàn bộ bản nháp vào header trang. */
 export async function readRadioExportStatus(videoId: number) {
+  await expireRadioExports(videoId);
   const [job] = await db().select({ status: crewJobs.status, revision: crewJobs.attempt,
     startedAt: crewJobs.startedAt, finishedAt: crewJobs.finishedAt, summary: crewJobs.summary }).from(crewJobs)
     .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.model, RADIO_EXPORT_WORKER))).orderBy(desc(crewJobs.id)).limit(1);
@@ -65,12 +80,10 @@ export async function readRadioExportStatus(videoId: number) {
 
   const updatedAt = (job.finishedAt ?? job.startedAt)?.toISOString() ?? "";
 
-  const active = job.status === RadioJobStatus.Queued || job.status === RadioJobStatus.Running;
-  const timedOut = active && job.startedAt && Date.now() - job.startedAt.getTime() > EXPORT_TIMEOUT_MS;
-  const status = timedOut ? RadioJobStatus.Failed : job.status;
-  const summary = timedOut ? "Lượt xuất đã quá hạn. Có thể xếp hàng lại." : job.summary;
+  const status = Object.values(RadioJobStatus).find(value => value === job.status);
+  if (!status) return null;
 
-  return { status, revision: job.revision, updatedAt, summary };
+  return { status, revision: job.revision, updatedAt, summary: job.summary };
 }
 
 /** Tham chiếu snapshot đã xem trong Studio. */
@@ -85,9 +98,10 @@ export interface QueueRadioExportInput {
 export async function enqueueRadioExport({ videoId, revision }: QueueRadioExportInput) {
   const { loadRadioEditorSource } = await import("./read");
   const source = await loadRadioEditorSource(videoId);
-  if (!source?.editable || !source.segments.length) {
-    throw new RadioEditConflict("Video chưa có timeline gắn với bản xuất để dựng lại.");
-  }
+  if (!source || !source.segments.length) throw new RadioEditConflict("Video chưa có timeline gắn với bản xuất để dựng lại.");
+
+  const sourceRestriction = radioDraftRestriction(source);
+  if (sourceRestriction) throw new RadioEditConflict(sourceRestriction);
 
   const currentAssetId = source.currentAssetId;
   const baseline = currentAssetId ? await readRadioExportBaseline(videoId, currentAssetId) : null;
@@ -99,22 +113,15 @@ export async function enqueueRadioExport({ videoId, revision }: QueueRadioExport
       throw new RadioEditConflict("Nguồn RADIO đã đổi.");
     }
 
-    const inFlight = video.status === "rendering" || video.uploadStatus === "uploading";
-    const onYoutube = Boolean(video.youtubeVideoId) || video.uploadStatus === "scheduled";
-    const publishClaim = Boolean(video.meta?.renderPublicationPending && video.meta.renderAutoPublishAsset);
-    const publicationOwnsVideo = inFlight || onYoutube || publishClaim;
-    if (publicationOwnsVideo) {
-      throw new RadioEditConflict("Video đang dựng, đang chờ đăng hoặc đã đăng lên YouTube.");
-    }
+    const restriction = radioEditRestriction(video);
+    if (restriction) throw new RadioEditConflict(restriction);
 
     const history = await readRadioHistory(videoId, connection);
     if (history.revision !== revision) {
       throw new RadioEditConflict("Bản nháp đã đổi, hãy tải lại.");
     }
 
-    const expiredAt = new Date(Date.now() - EXPORT_TIMEOUT_MS);
-    await connection.update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: new Date(), summary: "Lượt xuất quá hạn runner." })
-      .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.model, RADIO_EXPORT_WORKER), inArray(crewJobs.status, [RadioJobStatus.Queued, RadioJobStatus.Running]), lt(crewJobs.startedAt, expiredAt)));
+    await expireRadioExports(videoId, connection);
     const [active] = await connection.select({ id: crewJobs.id }).from(crewJobs)
       .where(and(eq(crewJobs.videoId, videoId), eq(crewJobs.model, RADIO_EXPORT_WORKER), inArray(crewJobs.status, [RadioJobStatus.Queued, RadioJobStatus.Running]))).limit(1);
     if (active) {
@@ -139,6 +146,13 @@ export async function enqueueRadioExport({ videoId, revision }: QueueRadioExport
     const [job] = await connection.insert(crewJobs).values({ videoId, role: RADIO_EXPORT_CONTRACT.role, model: RADIO_EXPORT_WORKER,
       status: RadioJobStatus.Queued, attempt: revision, startedAt: new Date(), output: snapshot }).returning({ id: crewJobs.id });
 
+    const heldStatus = video.status === RADIO_EXPORT_CONTRACT.held ? video.status : "awaiting_approval";
+    await connection.update(videos).set({
+      status: heldStatus,
+      meta: sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ editorApprovalAssetId: currentAssetId })}::jsonb`,
+      updatedAt: new Date(),
+    }).where(eq(videos.id, videoId));
+
     return job.id;
   });
 
@@ -148,7 +162,8 @@ export async function enqueueRadioExport({ videoId, revision }: QueueRadioExport
       throw new RadioEditConflict("Thiếu cấu hình runner.");
     }
 
-  } catch {
+  } catch (error) {
+    logRadioEditorError("dispatch export", error, jobId);
     await db().update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: new Date(), summary: "Runner chưa xác nhận yêu cầu." })
       .where(and(eq(crewJobs.id, jobId), eq(crewJobs.status, RadioJobStatus.Queued)));
     throw new RadioEditConflict("Chưa gửi được yêu cầu xuất đến runner.");

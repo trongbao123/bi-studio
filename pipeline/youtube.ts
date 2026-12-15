@@ -9,6 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { requiresEditorApproval } from "@/lib/radio-editor/publication";
 import { accessToken, channelOfVideo, cleanTags, getYoutubeAuth, noAngle, YoutubeAuthError } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
 import { aiDisclosedStatus } from "@/lib/youtube-status";
@@ -116,6 +117,7 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
     .where(eq(videos.id, videoId));
   // Chế độ tập: video chương chỉ là nguyên liệu, chỉ tập (meta.compilation.episode) mới đăng.
   if (row && row.episodeChapters > 0 && !row.meta?.compilation?.episode) return false;
+  if (row && requiresEditorApproval(row)) return false;
   const qc = currentQc === undefined ? row?.qc : currentQc;
   if (!passesPublicationReview({ qc, assetId: row?.assets?.["long.mp4"], passScore: (await loadQcThresholds()).pass })) return false;
   return Boolean(row?.autoPublish && !row.ytId && (await getYoutubeAuth(row.channel)));
@@ -134,6 +136,7 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
   track.start("youtube", { long: 1 });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
   try {
+    if (requiresEditorApproval(v)) throw new Error("Bản xuất cần chủ kênh duyệt.");
     if (files.longAssetId !== v.assets["long.mp4"] || !passesPublicationReview({
       qc: v.qc, assetId: files.longAssetId, passScore: (await loadQcThresholds()).pass,
     })) throw new Error(PUBLICATION_REVIEW_REQUIRED);

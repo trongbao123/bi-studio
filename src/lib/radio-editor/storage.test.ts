@@ -27,7 +27,7 @@ it.skipIf(!databaseUrl)("AC-5 ghi, chống ghi đè, hoàn tác trong giao dịc
       const [video] = await transaction.insert(videos).values({ chapterId: chapter.id, visualFormat: VisualFormat.RADIO, assets: { "long.mp4": 42 } }).returning();
       loadSource.mockResolvedValue({
         sourceAssetId: 42, currentAssetId: 42, editable: true, segments: [{ index: 0 }, { index: 1 }], portraits: [],
-        cues: [{ index: 0, segmentIndex: 0, speechText: "Lời cũ", text: "Lời cũ" }],
+        cues: [{ start: 0, end: 2, index: 0, segmentIndex: 0, speechText: "Lời cũ", text: "Lời cũ" }],
       });
       const origin = { videoId: video.id, sourceAssetId: 42, revision: 0, segmentIndex: 0 };
       const edit = { ...origin, change: { kind: "speech" as const, cueIndex: 0, text: "Lời mới" } };

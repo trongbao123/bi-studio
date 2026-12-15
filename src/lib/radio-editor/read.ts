@@ -1,3 +1,4 @@
+import { radioEditRestriction } from "./publication";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, radioClips, series, videos } from "@/db/schema";
@@ -17,6 +18,7 @@ async function readRadioSource(videoId: number) {
   const [video] = await db().select({
     videoId: videos.id, title: chapters.title, visualFormat: videos.visualFormat,
     genre: series.genre, channel: series.channel, assets: videos.assets, meta: videos.meta,
+    status: videos.status, uploadStatus: videos.uploadStatus, youtubeVideoId: videos.youtubeVideoId,
     qc: videos.qc, progress: videos.progress, durationSec: videos.durationSec,
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
     .innerJoin(series, eq(chapters.seriesId, series.id)).where(eq(videos.id, videoId)).limit(1);
@@ -36,10 +38,12 @@ async function readRadioSource(videoId: number) {
   };
   const reviewedAssetId = video.qc?.sourceAssetId;
   const live = { ...buildRadioEditorSource(recording), reviewedAssetId };
-  if (!baseline) return { source: live, renderedRevision: 0 };
+  const restriction = radioEditRestriction(video);
+  const access = restriction ? { editable: false, readOnlyReason: restriction } : {};
+  if (!baseline) return { source: { ...live, ...access }, renderedRevision: 0 };
 
   const source: RadioEditorModel = {
-    ...baseline.source, reviewedAssetId, currentAssetId, title: live.title, videoUrl: live.videoUrl, audioUrl: live.audioUrl,
+    ...baseline.source, ...access, reviewedAssetId, currentAssetId, title: live.title, videoUrl: live.videoUrl, audioUrl: live.audioUrl,
     clips: live.clips, portraits: live.portraits,
   };
 

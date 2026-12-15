@@ -133,3 +133,14 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(await autoPublishEligible(1, currentQc)).toBe(true);
   });
 });
+
+it("autoPublishEligible respects a hold on this asset even with a new passing QC", async () => {
+  vi.stubEnv("GITHUB_ACTIONS", "true");
+  const assetId = 21;
+  const qc = { decision: "publish", machinePass: true, editorialFloor: 94, aiCoverage: 1, score: 94, sourceAssetId: assetId, issues: [] } as unknown as VideoQc;
+  const base = { ytId: null, autoPublish: true, assets: { "long.mp4": assetId }, episodeChapters: 0, channel: "chuyen-doi", qc };
+  mocks.selectRows.mockResolvedValue([{ ...base, meta: { editorApprovalAssetId: assetId } }]);
+  expect(await autoPublishEligible(1, qc)).toBe(false);
+  mocks.selectRows.mockResolvedValue([{ ...base, meta: { editorApprovalAssetId: 20 } }]);
+  expect(await autoPublishEligible(1, qc)).toBe(true);
+});

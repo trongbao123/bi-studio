@@ -345,8 +345,8 @@ export async function runRadioEditorJob(jobId: number) {
     const aliases = { [RadioMediaFile.Long]: assetId, [RadioMediaFile.Narration]: voiceId };
     const expectedSource = snapshot.currentAssetId?.toString() ?? null;
     const eligibleVideo = and(eq(videos.id, videoId), eq(videos.visualFormat, VisualFormat.RADIO),
-      sql`${videos.status} <> 'rendering' and ${videos.uploadStatus} in ('none','failed') and ${videos.youtubeVideoId} is null`,
-      sql`not (coalesce(${videos.meta}->>'renderPublicationPending', 'false') = 'true' and ${videos.meta} ? 'renderAutoPublishAsset')`,
+      sql`${videos.status} not in ('rendering','published') and ${videos.uploadStatus} in ('none','failed') and ${videos.youtubeVideoId} is null`,
+      sql`coalesce(${videos.meta}->>'renderPublicationPending', 'false') <> 'true'`,
       sql`(${videos.assets}->>'long.mp4') IS NOT DISTINCT FROM ${expectedSource}`);
     await withReservedTransaction(async connection => {
       const [owned] = await connection.select({ status: crewJobs.status }).from(crewJobs).where(eq(crewJobs.id, jobId)).for("update");
@@ -357,7 +357,7 @@ export async function runRadioEditorJob(jobId: number) {
       const [accepted] = await connection.update(videos).set({
         status: qcDecisionStatus(qc.decision), uploadStatus: "none", uploadError: null, updatedAt: new Date(), qc, radioClipIds: clipIds,
         assets: sql`${videos.assets} || ${JSON.stringify(aliases)}::jsonb`,
-        meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${JSON.stringify({ exportCaptions, radioTimeline })}::jsonb`,
+        meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${JSON.stringify({ exportCaptions, radioTimeline, editorApprovalAssetId: assetId })}::jsonb`,
       }).where(eligibleVideo).returning({ id: videos.id });
       if (!accepted) {
         throw new RadioEditConflict("Nguồn hoặc trạng thái video đã đổi trước khi hoàn thành.");

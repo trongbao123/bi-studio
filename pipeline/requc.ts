@@ -1,3 +1,4 @@
+import { RADIO_EXPORT_CONTRACT } from "@/lib/radio-editor/constants/export.constant";
 import { usesRadioFormat } from "@/lib/story/visual-format";
 import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
@@ -7,7 +8,8 @@ import { promptText } from "@/lib/prompts/store";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { requiresEditorApproval } from "@/lib/radio-editor/publication";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { publishPolicy } from "@/lib/crew/publish-policy";
@@ -51,11 +53,14 @@ async function requcVideo(videoId: number): Promise<boolean> {
     const title = v.meta?.title ?? c.title;
     const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
     const context = renderRadio ? `${title}\n${promptText(QcPromptKey.RadioContext)}` : `Kiểm tra lại bản xuất "${title}" (chạy lại QC AI, hình và tiếng giữ nguyên).`;
-    const review = await reviewFinalExport({
+    const needsOwner = requiresEditorApproval(v);
+    const policy = needsOwner ? "approve" : await publishPolicy(channel);
+    const reviewed = await reviewFinalExport({
       videoId, file, channel, cues: [], seconds,
       context,
-      policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
+      policy, thresholds: await loadQcThresholds(),
     });
+    const review = needsOwner && reviewed.decision === RADIO_EXPORT_CONTRACT.publish ? { ...reviewed, decision: RADIO_EXPORT_CONTRACT.approval } : reviewed;
     const outcome = requcOutcome(review);
     if (outcome.kind === "keep") {
       console.log(`#${videoId}: giữ nguyên ${v.status} — ${outcome.reason}`);
@@ -64,10 +69,17 @@ async function requcVideo(videoId: number): Promise<boolean> {
     const qc = bindExportQc({ qc: videoQcFromRevision(review), assetId, timing: { kind: "export" } });
     const publish = shouldAutoPublish({ onYoutube: false, decision: outcome.decision, eligible: await autoPublishEligible(videoId, qc) });
     // publishAt giữ nguyên: publishToYoutube dùng lại lịch cũ (keepOrNextSlot).
-    await db().update(videos).set({
-      status: outcome.status, qc, error: outcome.problems.length ? outcome.problems.join("\n").slice(0, ERROR_MAX_LENGTH) : null, updatedAt: new Date(),
-      ...(publish ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
-    }).where(eq(videos.id, videoId));
+    const uploadClaim = publish ? { uploadStatus: "uploading" as const, uploadError: null } : {};
+    const error = outcome.problems.join("\n").slice(0, ERROR_MAX_LENGTH) || null;
+    const expectedHold = v.meta?.editorApprovalAssetId?.toString() ?? null;
+    const sameReview = and(eq(videos.id, videoId), eq(videos.status, v.status), eq(videos.uploadStatus, v.uploadStatus), isNull(videos.youtubeVideoId),
+      sql`${videos.assets}->>'long.mp4' = ${String(assetId)}`,
+      sql`${videos.qc} IS NOT DISTINCT FROM ${JSON.stringify(v.qc)}::jsonb`,
+      sql`(${videos.meta}->>'editorApprovalAssetId') IS NOT DISTINCT FROM ${expectedHold}`);
+    const [applied] = await db().update(videos).set({
+      status: outcome.status, qc, error, updatedAt: new Date(), ...uploadClaim,
+    }).where(sameReview).returning({ id: videos.id });
+    if (!applied) return false;
     console.log(`✔ QC lại #${videoId}: ${v.status} → ${outcome.status} (QC ${outcome.decision}, điểm ${review.score}, máy ${review.machinePass ? "đạt" : "TRƯỢT"})${publish ? " — đăng theo lịch cũ" : ""}`);
     await notify(`🔎 <b>QC lại #${videoId}</b> · ${outcome.decision} → ${outcome.status}\n${escapeHtml(title)}\n👉 ${WEB_URL}/videos/${videoId}`);
     if (publish) await publishFromRelease(videoId);

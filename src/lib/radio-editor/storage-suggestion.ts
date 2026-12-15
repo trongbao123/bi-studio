@@ -1,3 +1,5 @@
+import { validateRadioSpeech } from "./speech";
+import { RadioEditConflict } from "./storage-error";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -18,8 +20,24 @@ const SUGGESTION_LEASE_MS = 21_600_000;
 export interface RadioSuggestionSnapshot extends RadioSuggestionRequest {
   /** Lời có hiệu lực tại revision đã chọn. */
   speech: string;
+  /** Độ dài cue đã kiểm trong bản nguồn. */
+  cueSeconds?: number;
   /** Chỉ xuất hiện sau khi runner hoàn tất. */
   suggestion?: string;
+}
+
+/** Job cũ chưa lưu thời lượng. Chỉ tra lại trên đúng bản nguồn và đoạn đã ghi trong job. */
+export async function suggestionCueSeconds(snapshot: RadioSuggestionSnapshot) {
+  if (snapshot.cueSeconds !== undefined) return snapshot.cueSeconds;
+
+  const { loadRadioEditorSource } = await import("./read");
+  const source = await loadRadioEditorSource(snapshot.videoId);
+  if (!source || source.sourceAssetId !== snapshot.sourceAssetId) throw new RadioEditConflict("Bản nguồn đã thay đổi.");
+
+  const cue = source.cues.find(item => item.index === snapshot.cueIndex && item.segmentIndex === snapshot.segmentIndex);
+  if (!cue) throw new RadioEditConflict("Câu đã chọn không thuộc đoạn này.");
+
+  return cue.end - cue.start;
 }
 
 /** Các lượt nhấn lại trong cùng revision dùng chung một job hoặc gợi ý đã xong. */
@@ -65,13 +83,17 @@ interface RadioSuggestionSelection {
 
 /** Chỉ trả câu đã hoàn tất, không gửi nội dung nguồn, log hay thông tin provider. */
 export async function readRadioSuggestion(selection: RadioSuggestionSelection) {
-  const [job] = await db().select({ status: crewJobs.status, output: crewJobs.output }).from(crewJobs)
+  const [job] = await db().select({ status: crewJobs.status, output: crewJobs.output, summary: crewJobs.summary }).from(crewJobs)
     .where(and(eq(crewJobs.id, selection.jobId), eq(crewJobs.videoId, selection.videoId), eq(crewJobs.model, RADIO_SUGGESTION_WORKER)));
-  if (!job || job.status === RadioJobStatus.Failed) throw new Error("Lượt tạo gợi ý chưa thành công.");
+  if (!job) throw new RadioEditConflict("Lượt tạo gợi ý chưa thành công.");
+  if (job.status === RadioJobStatus.Failed) throw new RadioEditConflict(job.summary ?? "Lượt tạo gợi ý chưa thành công.");
   if (job.status !== RadioJobStatus.Done) return null;
 
   const snapshot = job.output as RadioSuggestionSnapshot;
   if (!snapshot.suggestion) throw new Error("Runner chưa lưu câu gợi ý.");
+
+  const seconds = await suggestionCueSeconds(snapshot);
+  validateRadioSpeech(snapshot.suggestion, seconds);
 
   return snapshot.suggestion;
 }

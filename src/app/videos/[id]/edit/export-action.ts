@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
+import { radioActionFailure } from "@/lib/radio-editor/storage-error";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { enqueueRadioExport, type QueueRadioExportInput } from "@/lib/radio-editor/export";
 
@@ -16,13 +16,9 @@ export async function queueRadioExport(draft: QueueRadioExportInput) {
   try {
     await enqueueRadioExport(request);
   } catch (error) {
-    if (error instanceof RadioEditConflict) {
-      throw error;
-    }
-
-    throw new Error("Không thể xếp hàng xuất video.");
+    return radioActionFailure(error, "Không thể xếp hàng xuất video.");
   }
   revalidatePath(`/videos/${request.videoId}/edit`);
 
-  return { message: "Đã xếp hàng xuất video." };
+  return { ok: true as const, message: "Đã xếp hàng xuất video." };
 }

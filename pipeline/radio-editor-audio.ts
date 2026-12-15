@@ -1,3 +1,4 @@
+import { radioSpeechTempo } from "@/lib/radio-editor/speech";
 import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
 import path from "node:path";
 import { writeFile } from "node:fs/promises";
@@ -101,7 +102,7 @@ export async function radioEditorAudio(request: RadioAudioRequest) {
       throw new RadioEditConflict("Câu đã đổi thiếu revision lời đọc.");
     }
 
-    const name = `radio-voice-${edit.revision}.m4a`;
+    const name = `radio-voice-paced-${edit.revision}.m4a`;
     const file = path.join(request.dir, name);
     const saved = request.assets[name];
     if (saved) {
@@ -110,7 +111,7 @@ export async function radioEditorAudio(request: RadioAudioRequest) {
       const wav = path.join(request.dir, `line-${edit.revision}.wav`);
       await speakVieneu(cue.speechText, wav, request.voice);
       const seconds = cue.end - cue.start;
-      const rate = Math.max(1, (await duration(wav)) / seconds);
+      const rate = radioSpeechTempo(await duration(wav), seconds);
       await ffmpeg(["-i", wav, "-af", `atempo=${rate},apad`, "-t", String(seconds), "-ar", "48000", "-ac", "2", "-c:a", "aac", file]);
       await uploadAsset(request.videoId, request.releaseId, file);
     }

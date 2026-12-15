@@ -135,6 +135,10 @@ export type VideoMeta = {
   renderQueuePublishAt?: string;
   renderPublicationPending?: boolean;
   renderAutoPublishAsset?: number;
+  /** Bản dài bị giữ ngay khi chủ kênh yêu cầu xuất từ editor. */
+  editorApprovalAssetId?: number;
+  /** Chỉ approveVideo ghi ID bản dài mà chủ kênh đã xem. */
+  editorApprovedAssetId?: number;
   musicSources?: { asset: string; engine: "kaggle" | "cpu" | "library" }[];
   /** liferewrite đang viết lại truyện (chương tạm trống) — render hoãn nhận video. */
   slimRewriting?: boolean;

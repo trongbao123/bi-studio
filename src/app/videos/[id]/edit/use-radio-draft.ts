@@ -14,7 +14,7 @@ export interface RadioEditorProps {
   /** Revision và nhật ký của video đang mở. */
   history: { revision: number; entries: RadioEditEntry[] };
   /** Lần xuất gần nhất cùng revision đã xếp hàng. */
-  job: { status: string; revision: number; summary:string|null } | null;
+  job: { status: RadioJobStatus; revision: number; summary:string|null } | null;
 }
 
 /** Bản nháp và vị trí nhận kết quả gợi ý. */
@@ -48,12 +48,13 @@ export function useRadioDraft({ model, history, job, segment, cue, openCaption }
     return () => window.clearInterval(timer);
   }, [activeJob, router]);
 
-  function run(action: () => Promise<unknown>, success: string) {
+  function run(action: () => Promise<{ ok: true } | { ok: false; message: string }>, success: string) {
     transition(async () => {
       setMessage("");
       try {
-        await action();
-        setMessage(success);
+        const outcome = await action();
+        const feedback = outcome.ok ? success : outcome.message;
+        setMessage(feedback);
         router.refresh();
       } catch (error) {
         const detail =
@@ -75,8 +76,9 @@ export function useRadioDraft({ model, history, job, segment, cue, openCaption }
         const text = await suggestRadioLine({ ...draft, segmentIndex: segment.index, cueIndex: cue.index });
         setSuggestion({ key: suggestionKey, text });
         setMessage("Gợi ý đã sẵn sàng trong bảng Lời.");
-      } catch {
-        setMessage("Chưa thể lấy gợi ý từ AI.");
+      } catch (error) {
+        const feedback = error instanceof Error && !("digest" in error) ? error.message : "Chưa thể lấy gợi ý từ AI.";
+        setMessage(feedback);
       }
     });
   }

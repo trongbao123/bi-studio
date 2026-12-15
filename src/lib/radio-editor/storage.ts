@@ -1,3 +1,5 @@
+import { validateRadioSpeech } from "./speech";
+import { radioEditRestriction, radioDraftRestriction } from "./publication";
 import { dispatchRadioSuggestion, recordRadioSuggestion } from "./storage-suggestion";
 import { RadioEditConflict } from "./storage-error";
 import { RadioEditKind } from "./enums/RadioEditKind.enum";
@@ -40,7 +42,9 @@ export async function readRadioHistory(videoId: number, connection = db()) {
 async function loadExpectedSource(version: RadioDraftVersion) {
   const source = await loadRadioEditorSource(version.videoId);
   if (!source || source.sourceAssetId !== version.sourceAssetId) throw new RadioEditConflict(SOURCE_CHANGED);
-  if (!source.editable) throw new RadioEditConflict("Video thiếu timeline khớp bản xuất.");
+
+  const restriction = radioDraftRestriction(source);
+  if (restriction) throw new RadioEditConflict(restriction);
 
   return source;
 }
@@ -58,12 +62,15 @@ interface LockedDraftRequest {
 /** Khóa video trước khi đọc revision để hai tab không thể cấp cùng một số. */
 async function lockDraft(request: LockedDraftRequest) {
   const { version, connection, source } = request;
-  const [video] = await connection.select({ assets: videos.assets, visualFormat: videos.visualFormat })
+  const [video] = await connection.select()
     .from(videos).where(eq(videos.id, version.videoId)).for("update");
   const sameSource = video?.visualFormat === VisualFormat.RADIO && longAssetIdOf(video.assets) === source.currentAssetId;
   if (!sameSource) {
     throw new RadioEditConflict(SOURCE_CHANGED);
   }
+
+  const restriction = radioEditRestriction(video);
+  if (restriction) throw new RadioEditConflict(restriction);
 
   const history = await readRadioHistory(version.videoId, connection);
   if (history.revision !== version.revision) throw new RadioEditConflict(DRAFT_CHANGED);
@@ -96,7 +103,8 @@ function validateSelection(source: Source, edit: RadioSaveRequest) {
   if (!segment) throw new RadioEditConflict("Đoạn đã chọn không tồn tại.");
 
   if (change.kind === RadioEditKind.Caption || change.kind === RadioEditKind.Speech) {
-    findSourceCue({ source, segmentIndex, cueIndex: change.cueIndex });
+    const cue = findSourceCue({ source, segmentIndex, cueIndex: change.cueIndex });
+    if (change.kind === RadioEditKind.Speech) validateRadioSpeech(change.text, cue.end - cue.start);
   }
   if (change.kind === RadioEditKind.Portrait && !source.portraits.some(portrait => portrait.file === change.assetName)) {
     throw new RadioEditConflict("Chân dung đã chọn không thuộc video này.");
@@ -149,7 +157,7 @@ export async function enqueueRadioSuggestion(request: RadioSuggestionRequest) {
     const active = resolveRadioChanges(sameSource);
     const latest = active.reverse().find(({ change }) => change.kind === RadioEditKind.Speech && change.cueIndex === cue.index);
     const speech = latest?.change.kind === RadioEditKind.Speech ? latest.change.text : cue.speechText;
-    const snapshot = { ...request, speech };
+    const snapshot = { ...request, speech, cueSeconds: cue.end - cue.start };
 
     return recordRadioSuggestion(connection, snapshot);
   });

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, videos } from "@/db/schema";
 import { requcVideos } from "./requc";
 import { publishFromRelease } from "./publish";
 
@@ -20,7 +20,7 @@ vi.mock("@/lib/crew/publish-policy", () => ({ publishPolicy: async () => "auto" 
 vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: async () => ({ pass: 90 }) }));
 vi.mock("./release", () => ({ downloadReleaseAsset: vi.fn() }));
 vi.mock("./ffmpeg", () => ({ duration: async () => 1 }));
-vi.mock("./crew/revision", () => ({ reviewFinalExport: async () => qc, videoQcFromRevision: () => qc }));
+vi.mock("./crew/revision", () => ({ reviewFinalExport: async () => qc, videoQcFromRevision: (review: typeof qc) => review }));
 vi.mock("./render", () => ({ shouldAutoPublish: (input: { decision: string; eligible: boolean }) => input.decision === "publish" && input.eligible }));
 vi.mock("./publish", () => ({ publishFromRelease: vi.fn() }));
 

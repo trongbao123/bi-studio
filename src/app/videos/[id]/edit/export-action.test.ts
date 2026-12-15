@@ -16,5 +16,12 @@ it("AC-6 chặn job trước khi kiểm dữ liệu nếu thiếu quyền, chặ
   await expect(queueRadioExport({ ...valid, revision: -1 })).rejects.toThrow();
   expect(enqueueRadioExport).not.toHaveBeenCalled();
   vi.mocked(enqueueRadioExport).mockRejectedValue(new Error("credential=private"));
-  await expect(queueRadioExport(valid)).rejects.toThrow(/^Không thể xếp hàng xuất video\.$/);
+  await expect(queueRadioExport(valid)).resolves.toEqual({ ok: false, message: "Không thể xếp hàng xuất video." });
+});
+
+it("returns the queue conflict for display in Studio", async () => {
+  const { RadioEditConflict } = await import("@/lib/radio-editor/storage-error");
+  vi.mocked(isStudioAuthorized).mockResolvedValue(true);
+  vi.mocked(enqueueRadioExport).mockRejectedValue(new RadioEditConflict("Đã có lượt xuất đang chờ."));
+  await expect(queueRadioExport({ videoId: 1, revision: 3 })).resolves.toEqual({ ok: false, message: "Đã có lượt xuất đang chờ." });
 });

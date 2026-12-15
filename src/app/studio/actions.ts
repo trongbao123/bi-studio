@@ -1,5 +1,6 @@
 "use server";
 
+import { requiresEditorApproval } from "@/lib/radio-editor/publication";
 import { canOwnerOverride, OWNER_OVERRIDE_BLOCKED, passesPublicationReview } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
@@ -113,9 +114,13 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
     if (!v.qc || !isApprovable) throw new Error(OWNER_OVERRIDE_BLOCKED);
 
     const qc: VideoQc = isOwnerOverride ? { ...v.qc, decision: "publish", ownerOverride: true } : { ...v.qc, decision: "publish" };
+    const readyForUpload = "ready" as const;
+    const approval = requiresEditorApproval(v) ? {
+      meta: sql`(${videos.meta} - 'editorApprovalAssetId') || ${JSON.stringify({ editorApprovedAssetId: reviewedAssetId })}::jsonb`,
+    } : {};
     const claimed = await db()
       .update(videos)
-      .set({ status: "ready", qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
+      .set({ ...approval, status: readyForUpload, qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
       .where(and(eq(videos.id, videoId), eq(videos.qc, v.qc), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không duyệt được: video không ở hàng chờ duyệt/giữ lại, đang đăng, hoặc đã có trên YouTube.");

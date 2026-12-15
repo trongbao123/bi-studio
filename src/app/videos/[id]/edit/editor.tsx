@@ -1,5 +1,7 @@
 "use client";
 
+import { radioDraftRestriction } from "@/lib/radio-editor/publication";
+import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 
 import { useRadioDraft, type RadioEditorProps } from "./use-radio-draft";
@@ -15,11 +17,11 @@ import { useRadioPlayback } from "./use-radio-playback";
 import { queueRadioExport } from "./export-action";
 
 /** Nhãn cho vòng đời lượt xuất gần nhất. */
-const JOB_LABELS: Record<string, string> = {
-  queued: "Đang chờ runner",
-  running: "Đang xuất video",
-  failed: "Xuất thất bại",
-  done: "Chờ chủ kênh duyệt",
+const JOB_LABELS: Record<RadioJobStatus, string> = {
+  [RadioJobStatus.Queued]: "Đang chờ runner",
+  [RadioJobStatus.Running]: "Đang xuất video",
+  [RadioJobStatus.Failed]: "Xuất thất bại",
+  [RadioJobStatus.Done]: "Chờ chủ kênh duyệt",
 };
 /** Playback giữ đồng hồ toàn video; điều hướng đoạn và câu đồng bộ với Back/Forward. */
 export function RadioEditor({ model, history, job }: RadioEditorProps) {
@@ -40,10 +42,12 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
     selectionKey,
     setMessage: draftControls.setMessage,
   });
-  const { seek, time } = playback;
+  const editRestriction = radioDraftRestriction(model);
+  const canEdit = editRestriction === null;
+
   function select(index: number, cueIndex?: number) {
     const changed = selectSegment(index, cueIndex);
-    if (!changed) seek(initialTime);
+    if (!changed) playback.seek(initialTime);
   }
 
   return (
@@ -51,8 +55,8 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
       <RadioToolbar
         model={model}
         historyOpen={draftControls.openHistory}
-        canSuggest={model.editable && !!cue && !draftControls.busy}
-        canExport={model.editable && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}
+        canSuggest={canEdit && !!cue && !draftControls.busy}
+        canExport={canEdit && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}
         onHistory={() => draftControls.setOpenHistory(!draftControls.openHistory)}
         onSuggest={draftControls.requestSuggestion}
         onExport={() =>
@@ -62,18 +66,18 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
           )
         }
       />
-      {model.readOnlyReason && <p className="ve-status">{model.readOnlyReason}</p>}
+      {editRestriction && <p className="ve-status">{editRestriction}</p>}
       {(draftControls.message || job) && (
         <div className="ve-status" role="status">
           {draftControls.message}
           {draftControls.message && job && " · "}
-          {job && `${job.summary || JOB_LABELS[job.status] || job.status} · bản ${job.revision}`}
+          {job && `${job.summary || JOB_LABELS[job.status]} · bản ${job.revision}`}
         </div>
       )}
       {draftControls.openHistory && (
         <EditHistory
           entries={history.entries}
-          canUndo={model.editable && !draftControls.busy && draftControls.undoable}
+          canUndo={canEdit && !draftControls.busy && draftControls.undoable}
           onUndo={() => draftControls.run(() => undoRadioEdit(draftControls.draft), "Đã hoàn tác chỉnh sửa cuối.")}
         />
       )}
@@ -87,7 +91,7 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
             segment={segment}
             cue={cue}
             revision={history.revision}
-            busy={draftControls.busy || !model.editable}
+            busy={draftControls.busy || !canEdit}
             tab={tab}
             onTab={setTab}
             suggestion={draftControls.suggestionText}
@@ -113,10 +117,10 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
       </div>
       <RadioTimeline
         model={model}
-        time={time}
+        time={playback.time}
         selected={segment?.index ?? -1}
         cueIndex={cue?.index}
-        onSeek={seek}
+        onSeek={playback.seek}
         onSelect={(i, c) => {
           select(i, c);
           if (c !== undefined) setTab(RadioEditKind.Caption);
