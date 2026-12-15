@@ -94,6 +94,34 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
     expect(repairs[0][0].prompt).toContain("[life.teaser_issue_body_event]");
   });
 
+  it.each([true, false])("AC-2 independently grades the retained repair and carries the final note (pass=%s)", async pass => {
+    installPromptPack({ ...buildFixturePack(), "life.teaser_conflict_terms": { list: ["đòi"] } });
+    const editor = await vi.importActual<typeof import("./editor")>("./editor");
+    vi.mocked(polishOpening).mockImplementation(editor.polishOpening);
+    const ai = openingProvider(BODY);
+    const lastRepair = BODY + " Bản sửa sau.";
+    vi.mocked(ai.generateText).mockResolvedValueOnce(QUIET_BODY).mockResolvedValueOnce(BODY).mockResolvedValueOnce(lastRepair);
+    const note = "Nhận xét riêng trên bản giữ.";
+    const answers = vi.mocked(ai.generateJson);
+    answers.mockResolvedValueOnce({ title: LOCKED_TITLE, outline: "Con dâu đòi nhà." })
+      .mockResolvedValueOnce({ pass: false, failed: [0, 1], note: "draft" })
+      .mockResolvedValueOnce({ pass: false, failed: [0], note: "best" })
+      .mockResolvedValueOnce({ pass: false, failed: [1, 2], note: "last" })
+      .mockResolvedValueOnce({ pass, failed: pass ? [] : [0], note });
+    const pending = generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+    if (pass) {
+      await expect(pending).resolves.toMatchObject({ elderOpeningWarning: note, content: BODY });
+    } else {
+      await expect(pending).rejects.toThrow(note);
+      expect(attachLifeTeaser).not.toHaveBeenCalled();
+    }
+
+    const grades = answers.mock.calls.filter(([request]) => request.job === "opening-grader");
+    expect(grades).toHaveLength(4);
+    expect(grades[3][0].prompt).toEqual(grades[1][0].prompt);
+    expect(grades[3][0].prompt).not.toEqual(grades[2][0].prompt);
+  });
+
   it("AC-2 Editor stops after existing bounded repairs and rejects body before trailer if event is still absent", async () => {
     installPromptPack({ ...buildFixturePack(), "life.teaser_conflict_terms": { list: ["đòi"] }, "life.teaser_turn_terms": { list: ["bỗng"] } });
     const editor = await vi.importActual<typeof import("./editor")>("./editor");
