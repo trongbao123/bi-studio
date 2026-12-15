@@ -86,6 +86,7 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
     vi.mocked(polishOpening).mockImplementation(editor.polishOpening);
     const ai = openingProvider(BODY);
     const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+    expect(candidate.elderOpeningWarning).toBe("synthetic accepted");
     expect(bodyEventIssues(QUIET_BODY).length).toBeGreaterThan(0);
     expect(bodyEventIssues(candidate.content)).toEqual([]);
     expect(attachLifeTeaser).toHaveBeenCalledWith(expect.objectContaining({ content: BODY }));
