@@ -24,7 +24,7 @@ export const LIFE_ELDER_QUOTED_SPEECH = /[“"][^”"\n]*[”"]|(?:^|\n)\s*[—�
 /** Family relationships require a whole phrase, not an ambiguous single word. */
 export const LIFE_ELDER_FAMILY_PATTERN = /(?<!\p{L})(?:con\s+(?:trai|gái|dâu|rể|cái)|(?:các\s+)?con\s+tôi)(?!\p{L})/iu;
 /** A named asset or an amount with a money unit is concrete evidence. */
-export const LIFE_ELDER_ASSET_PATTERN = /(?<!\p{L})(?:sổ\s+đỏ|lương\s+hưu|tiền\s+(?:dưỡng\s+già|phòng\s+thân|tiết\s+kiệm)|(?:căn|mảnh)\s+(?:nhà|đất)|\d+(?:[.,]\d+)*\s*(?:triệu|tỷ|tỉ|nghìn|ngàn|đồng))(?!\p{L})/iu;
+export const LIFE_ELDER_ASSET_PATTERN = /(?<!\p{L})(?:sổ\s+đỏ|lương\s+hưu|tiền\s+(?:dưỡng\s+già|phòng\s+thân|tiết\s+kiệm)|(?:căn|mảnh|bán|chia)\s+(?:nhà|đất)|\d+(?:[.,]\d+)*\s*(?:triệu|tỷ|tỉ|nghìn|ngàn|đồng))(?!\p{L})/iu;
 /** Topic hints prioritize the more specific independence/burden/love themes. */
 export const LIFE_ELDER_INDEPENDENCE_PATTERN = /phòng\s+thân|không\s+ở\s+với\s+con|tự\s+lập|tự\s+lo|giữ\s+tiền|sống\s+riêng|(?:tôi|mẹ|cha|bố|bà|ông)\s+(?:quyết\s+định\s+)?(?:dọn\s+đi|về\s+quê)/iu;
 /** Burden reversal distinguishes this topic from general inheritance disputes. */

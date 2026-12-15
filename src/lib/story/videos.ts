@@ -112,8 +112,10 @@ async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<Owne
 
     const job = jobs[0];
     if (job.state === LifeElderRewriteState.Approved) {
-      const replacements = await connection.execute(sql`select id from videos where chapter_id=${chapterId}
-        and meta->>'elderRewriteState'='approved' and meta->>'slimRewriting' is distinct from 'true' order by id desc limit 1`);
+      const replacements = await connection.execute(sql`select v.id from videos v join life_elder_rewrites q on q.chapter_id=v.chapter_id
+        where q.chapter_id=${chapterId} and (v.id::text=q.source_version->>'replacementVideoId'
+          or (not (q.source_version ? 'replacementVideoId') and v.meta->>'elderRewriteState'='approved'))
+          and v.meta->>'slimRewriting' is distinct from 'true' order by v.id desc limit 1`);
       if (!replacements.length) {
         throw new Error("Không tìm thấy video thay thế đã được chủ kênh duyệt.");
       }
@@ -149,7 +151,8 @@ async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<Owne
     const [replacement] = await connection.insert(videos).values({ chapterId, visualFormat, meta: replacementMeta }).returning({ id: videos.id });
     await connection.execute(sql`update videos set meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('elderRewriteState','superseded')
       where chapter_id=${chapterId} and id<>${replacement.id}`);
-    await connection.execute(sql`update life_elder_rewrites set state='approved' where chapter_id=${chapterId}`);
+    await connection.execute(sql`update life_elder_rewrites set state='approved',
+      source_version=source_version||jsonb_build_object('replacementVideoId',${replacement.id}::integer) where chapter_id=${chapterId}`);
 
     return { videoId: replacement.id, created: true };
   });
