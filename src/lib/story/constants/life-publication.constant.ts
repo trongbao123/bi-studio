@@ -67,3 +67,6 @@ export const LIFE_PUBLIC_META_SYSTEM = `Bạn biên tập metadata truyện đ�
 export const LIFE_PUBLIC_TITLE_ALTERNATIVES = `Các cách diễn đạt khác của cùng sự việc thật trong sourceStory, tối đa ${LIFE_PUBLIC_TITLE_LIMIT} ký tự; không bổ sung sự việc từ tiêu đề nội bộ hoặc dàn ý.`;
 /** Lượt làm ảnh chỉ được viết chữ và prompt ảnh, giữ nguyên metadata của video. */
 export const LIFE_CAPTION_GENERATION_SYSTEM = `Viết ba phương án chữ và prompt ảnh từ toàn bộ sourceStory. Chỉ lời kể này xác nhận nhân vật và tình tiết. thematicContextTitle chỉ gợi đề tài, không phải bằng chứng. Không sửa tiêu đề hay mô tả video. styleExamples và thumbnailRules là dữ liệu tham khảo, không được lấn át sự thật. ${LIFE_THUMB_SENTENCE_FIELD}`;
+
+/** Editorial lessons used while regenerating publication captions and images. */
+export const LIFE_THUMBNAIL_EDITOR_ROLE = "seo" as const;

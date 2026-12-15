@@ -2,9 +2,11 @@
 // CLI: render.ts "lifethumbs:<videoId>". Không đụng video; vẽ ảnh bằng drawImage (Codex trên runner).
 import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { withReservedTransaction } from "@/db/transaction";
+import { LIFE_ELDER_ASSET_LOCK_NAMESPACE } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
@@ -21,7 +23,7 @@ import { DEFAULT_THUMB, PRIMARY_THUMB_FILE, THUMB_IDS, thumbFile } from "./thumb
 import { chooseThumbnail, setThumbnail } from "./youtube";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
-import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_CAPTION_GENERATION_SYSTEM } from "@/lib/story/constants/life-publication.constant";
+import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_CAPTION_GENERATION_SYSTEM, LIFE_THUMBNAIL_EDITOR_ROLE } from "@/lib/story/constants/life-publication.constant";
 import { auditLifePublication, lifePublicationCopyOf, type LifePublicationCopy } from "./life-publication-audit";
 import { FACT_FIX_ROUNDS } from "@/lib/story/fact-check";
 import { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
@@ -84,58 +86,76 @@ async function generateAuditedLifeRethumb({ request, story, existing, lessons }:
 
 /** Làm lại đủ bộ thumbnail đã kiểm, rồi mới thay các asset và metadata. */
 export async function lifeRethumb(videoId: number) {
-  await loadSecrets(true);
-  const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
-  if (!v?.meta) throw new Error(`Video #${videoId} chưa có meta.`);
-  const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
-  const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
-  if (!isLifeStory(s)) throw new Error(`Video #${videoId} không phải chuyện đời.`);
+  return withReservedTransaction(async connection => {
+    await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_ASSET_LOCK_NAMESPACE},chapter_id) from videos where id=${videoId}`);
+    const frozen = await connection.execute(sql`select 1 from life_elder_rewrites rewrite,
+      lateral jsonb_array_elements(coalesce(rewrite.source->'videos','[]'::jsonb)) original
+      where (original->>'id')::int=${videoId} limit 1`);
+    if (frozen.length) {
+      throw new Error("Video gốc đã đóng băng để khôi phục; không thay thumbnail.");
+    }
 
-  const narrator = lifeElderNarrator(c);
-  const dir = path.resolve(`.render/lifethumbs-${videoId}`);
-  await mkdir(dir, { recursive: true });
-  // drawOnce bỏ qua ảnh nguồn đã có → xoá ảnh cũ để lượt này vẽ lại thật.
-  await Promise.all((await readdir(dir)).filter((f) => /^thumb-.*\.jpg$/.test(f)).map((f) => rm(path.join(dir, f), { force: true })));
+    const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
+    if (!v?.meta) throw new Error(`Video #${videoId} chưa có meta.`);
+    if (v.meta.slimRewriting) {
+      throw new Error("Video đang giữ hoặc đã đóng băng; không thay thumbnail.");
+    }
 
-  const existingMeta = v.meta;
-  const playbook = await getLifeMetaPlaybook();
-  const thumbnailRules = playbook.thumbnailRules;
-  const styleExamples = nearestLifeMetaExamples({ playbook, topic: c.content });
-  const prompt = JSON.stringify({ sourceStory: c.content, thematicContextTitle: existingMeta.title, characterLook: existingMeta.characterLook, thumbnailRules, styleExamples });
-  const request = { system: LIFE_CAPTION_GENERATION_SYSTEM, prompt };
-  const lessons = await lessonsFor({ role: "seo", channel: s.channel });
-  const m = await generateAuditedLifeRethumb({ request, story: c.content, existing: existingMeta, lessons });
-  console.log(`Chữ thumbnail: A="${m.thumbnailTextConfront}" B="${m.thumbnailText}" C="${m.thumbnailTextReversal}"\nNhân vật: ${m.thumbnailCast}`);
+    await loadSecrets(true);
+    const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
+    const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+    if (!isLifeStory(s)) throw new Error(`Video #${videoId} không phải chuyện đời.`);
 
-  const channel = narrator ? await loadLifeMetadataChannel(s.channel) : undefined;
-  const channelName = channel?.name;
-  const thumbs = await lifeThumbnails({ dir, m, narrator, channelName, number: c.number, title: v.meta.title, thumbnailRules, log: (t) => console.warn(`⚠ ${t}`) });
-  const completedIds = thumbs.map(thumb => thumb.id);
-  const renderedIds = new Set(completedIds);
-  const completeSet = THUMB_IDS.every(id => renderedIds.has(id));
-  if (!completeSet) {
-    throw new Error("Chưa vẽ đủ ba thumbnail đã kiểm định; không thể thay bộ ảnh.");
-  }
-  const releaseId = await ensureRelease(videoId, false);
-  for (const t of thumbs) await uploadAsset(videoId, releaseId, t.file, thumbFile(t.id));
+    const narrator = lifeElderNarrator(c);
+    const dir = path.resolve(`.render/lifethumbs-${videoId}`);
+    await mkdir(dir, { recursive: true });
+    const cachedFiles = await readdir(dir);
+    const oldThumbnailNames = cachedFiles.filter(file => /^thumb-.*\.jpg$/.test(file));
+    const removals = oldThumbnailNames.map(file => rm(path.join(dir, file), { force: true }));
+    await Promise.all(removals);
 
-  // Đã lên YouTube: chấm vidIQ (nếu có khoá) rồi đặt ảnh thắng. Chưa lên: thumbnail.jpg = phương án mặc định, lúc đăng publish.ts tự chấm 3 ảnh.
-  const ytId = v.youtubeVideoId;
-  const track = new Tracker(videoId, v.progress);
-  const picked = ytId ? await chooseThumbnail(videoId, ytId, v.meta.title, thumbs, track) : null;
-  const chosenId = picked?.scores.chosen ?? DEFAULT_THUMB;
-  const selected = thumbs.find((thumb) => thumb.id === chosenId) ?? thumbs[0];
-  const primary = selected.file;
-  const posted = path.join(dir, PRIMARY_THUMB_FILE);
-  if (primary !== posted) await copyFile(primary, posted);
-  if (ytId) {
-    const auth = await getYoutubeAuth(await channelOfVideo(videoId));
-    if (!auth) throw new Error("Chưa kết nối YouTube.");
-    await setThumbnail(await accessToken(auth.refreshToken), ytId, posted);
-  }
-  await uploadAsset(videoId, releaseId, posted, PRIMARY_THUMB_FILE);
-  const thumbScores = picked?.scores ?? v.meta.thumbScores;
-  const meta = { ...v.meta, thumbnailText: m.thumbnailText, thumbnailTextConfront: m.thumbnailTextConfront, thumbnailTextReversal: m.thumbnailTextReversal, lifePublicationAudit: m.lifePublicationAudit, thumbScores };
-  await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
-  console.log(`✔ Thumbnail chuyện đời #${videoId}: ${thumbs.map((t) => t.id.toUpperCase()).join("/")}${picked ? ` — đã đặt ${picked.scores.chosen.toUpperCase()}` : " — chờ đăng (thumbnail.jpg = mặc định)"}`);
+    const existingMeta = v.meta;
+    const playbook = await getLifeMetaPlaybook();
+    const thumbnailRules = playbook.thumbnailRules;
+    const styleExamples = nearestLifeMetaExamples({ playbook, topic: c.content });
+    const prompt = JSON.stringify({ sourceStory: c.content, thematicContextTitle: existingMeta.title, characterLook: existingMeta.characterLook, thumbnailRules, styleExamples });
+    const request = { system: LIFE_CAPTION_GENERATION_SYSTEM, prompt };
+    const lessons = await lessonsFor({ role: LIFE_THUMBNAIL_EDITOR_ROLE, channel: s.channel });
+    const m = await generateAuditedLifeRethumb({ request, story: c.content, existing: existingMeta, lessons });
+    console.log(`Chữ thumbnail: A="${m.thumbnailTextConfront}" B="${m.thumbnailText}" C="${m.thumbnailTextReversal}"\nNhân vật: ${m.thumbnailCast}`);
+
+    const channel = narrator ? await loadLifeMetadataChannel(s.channel) : undefined;
+    const channelName = channel?.name;
+    const thumbs = await lifeThumbnails({ dir, m, narrator, channelName, number: c.number, title: v.meta.title, thumbnailRules, log: (t) => console.warn(`⚠ ${t}`) });
+    const completedIds = thumbs.map(thumb => thumb.id);
+    const renderedIds = new Set(completedIds);
+    const completeSet = THUMB_IDS.every(id => renderedIds.has(id));
+    if (!completeSet) {
+      throw new Error("Chưa vẽ đủ ba thumbnail đã kiểm định; không thể thay bộ ảnh.");
+    }
+
+    const releaseId = await ensureRelease(videoId, false);
+    for (const t of thumbs) await uploadAsset(videoId, releaseId, t.file, thumbFile(t.id));
+
+    const ytId = v.youtubeVideoId;
+    const track = new Tracker(videoId, v.progress);
+    const picked = ytId ? await chooseThumbnail(videoId, ytId, v.meta.title, thumbs, track) : null;
+    const chosenId = picked?.scores.chosen ?? DEFAULT_THUMB;
+    const selected = thumbs.find((thumb) => thumb.id === chosenId) ?? thumbs[0];
+    const primary = selected.file;
+    const posted = path.join(dir, PRIMARY_THUMB_FILE);
+    if (primary !== posted) await copyFile(primary, posted);
+    if (ytId) {
+      const auth = await getYoutubeAuth(await channelOfVideo(videoId));
+      if (!auth) throw new Error("Chưa kết nối YouTube.");
+
+      await setThumbnail(await accessToken(auth.refreshToken), ytId, posted);
+    }
+    await uploadAsset(videoId, releaseId, posted, PRIMARY_THUMB_FILE);
+    const thumbScores = picked?.scores ?? v.meta.thumbScores;
+    const thumbnailPatch = { thumbnailText: m.thumbnailText, thumbnailTextConfront: m.thumbnailTextConfront, thumbnailTextReversal: m.thumbnailTextReversal, lifePublicationAudit: m.lifePublicationAudit, thumbScores };
+    const patch = JSON.stringify(thumbnailPatch);
+    await db().update(videos).set({ meta: sql`coalesce(${videos.meta},'{}'::jsonb)||${patch}::jsonb` }).where(eq(videos.id, videoId));
+    console.log(`✔ Thumbnail chuyện đời #${videoId}: ${thumbs.map((t) => t.id.toUpperCase()).join("/")}${picked ? ` — đã đặt ${picked.scores.chosen.toUpperCase()}` : " — chờ đăng (thumbnail.jpg = mặc định)"}`);
+  });
 }

@@ -27,12 +27,24 @@ export async function latestCriticScores(chapterIds: number[]): Promise<Map<numb
   return new Map(rows.flatMap((row) => (row.chapterId === null || row.score === null ? [] : [[row.chapterId, row.score] as const])));
 }
 
-export type ChapterMainVideo = { id: number; status: string; rewriteHeld: boolean };
+/** Latest noncompilation release and the rewrite step shown to its owner. */
+export type ChapterMainVideo = {
+  /** Video route identity. */
+  id: number;
+  /** Current render state. */
+  status: string;
+  /** Whether rendering is held for story work. */
+  rewriteHeld: boolean;
+  /** Current elder rewrite step, absent for ordinary rewrites. */
+  rewriteState: string | null;
+};
 
 /** Video dài mới nhất của chương (bỏ bản gộp và Short) + cờ đang chờ viết lại truyện (`meta.slimRewriting`); null = chương chưa có video. */
 export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVideo | null> {
   const [row] = await db()
-    .select({ id: videos.id, status: videos.status, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` })
+    .select({ id: videos.id, status: videos.status, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)
+      or exists (select 1 from life_elder_rewrites q where q.chapter_id=${videos.chapterId} and q.state<>'approved')`,
+      rewriteState: sql<string | null>`coalesce((select q.state from life_elder_rewrites q where q.chapter_id=${videos.chapterId} and q.state<>'approved'),${videos.meta}->>'elderRewriteState')` })
     .from(videos)
     .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`, sql`${videos.meta}->>'elderRewriteState' is distinct from 'superseded'`))
     .orderBy(desc(videos.id))

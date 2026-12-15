@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { chapters } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { generateLifeElderCandidate, type LifeElderCandidate } from "@/lib/story/life-elder-candidate";
-import { listLifeElderRewriteQueue, reserveLifeElderRewrite, stageLifeElderRewriteQueue, type LifeElderRewriteReservation, type LifeElderRewriteSelection } from "./life-elder-rewrite-store";
+import { listLifeElderRewriteQueue, markLifeElderRewriteFailure, withLifeElderRewriteWorker, stageLifeElderRewriteQueue, type LifeElderRewriteReservation, type LifeElderRewriteSelection } from "./life-elder-rewrite-store";
 
 export { listLifeElderRewriteQueue };
 
@@ -70,28 +70,28 @@ async function persistLifeElderCandidate(rewrite: PersistLifeElderCandidateInput
 
 /** Stage every source first; both this dispatch and the Vietnam database day enforce the attempt limit. */
 export async function rewriteLifeElderQueue(selection: LifeElderRewriteSelection = {}): Promise<LifeElderRewriteResult> {
-  const held = await stageLifeElderRewriteQueue();
+  const held = await stageLifeElderRewriteQueue(selection);
   const rewriteSummary: LifeElderRewriteResult = { held, rewritten: 0, errors: [] };
-  for (let attempt = 0; attempt < LIFE_ELDER_REWRITE_DAILY_LIMIT; attempt++) {
-    const reservation = await reserveLifeElderRewrite(selection);
-    if (!reservation) {
-      return rewriteSummary;
+  const completed = await withLifeElderRewriteWorker({ selection, work: async reserveNext => {
+    for (let attempt = 0; attempt < LIFE_ELDER_REWRITE_DAILY_LIMIT; attempt++) {
+      const reservation = await reserveNext();
+      if (!reservation) {
+        return rewriteSummary;
+      }
+
+      try {
+        const candidate = await generateLifeElderCandidate({ chapter: reservation.source.chapter, series: reservation.source.series });
+        await persistLifeElderCandidate({ reservation, candidate });
+        rewriteSummary.rewritten++;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        rewriteSummary.errors.push({ chapterId: reservation.chapterId, message });
+        await markLifeElderRewriteFailure(reservation);
+      }
     }
 
-    try {
-      const candidate = await generateLifeElderCandidate({ chapter: reservation.source.chapter, series: reservation.source.series });
-      await persistLifeElderCandidate({ reservation, candidate });
-      rewriteSummary.rewritten++;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      rewriteSummary.errors.push({ chapterId: reservation.chapterId, message });
-      await withReservedTransaction(async connection => {
-        await connection.execute(sql`update life_elder_rewrites set state='pending' where chapter_id=${reservation.chapterId} and state='generating' and claimed_at::text=${reservation.claimToken}`);
-        await connection.execute(sql`update videos set meta=meta||jsonb_build_object('elderRewriteState','pending') where chapter_id=${reservation.chapterId}
-          and exists (select 1 from life_elder_rewrites q where q.chapter_id=${reservation.chapterId} and q.state='pending')`);
-      });
-    }
-  }
+    return rewriteSummary;
+  } });
 
-  return rewriteSummary;
+  return completed ?? rewriteSummary;
 }

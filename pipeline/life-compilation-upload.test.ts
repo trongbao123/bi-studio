@@ -13,3 +13,12 @@ it("AC-5 uploader rejects a frozen compilation member before starting remote wor
   expect(upload.tracker).not.toHaveBeenCalled();
   expect(upload.update).not.toHaveBeenCalled();
 });
+
+it("AC-5 uploader rechecks a revoked direct replacement even after renderer clears hold metadata", async () => {
+  upload.tracker.mockClear();
+  upload.update.mockClear();
+  upload.source.mockResolvedValue([{ id: 88, chapterId: 2, uploadStatus: "uploading", meta: {} }]);
+  await expect(publishToYoutube(88, { long: "/unused", longAssetId: 10 })).rejects.toThrow(/giữ|thu hồi/);
+  expect(upload.tracker).not.toHaveBeenCalled();
+  expect(upload.update).not.toHaveBeenCalled();
+});

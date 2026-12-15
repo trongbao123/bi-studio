@@ -1665,6 +1665,13 @@ export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: Thum
       o.log(`Thumbnail ${id.toUpperCase()} lỗi: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  const renderedIds = out.map(thumb => thumb.id);
+  const completedIds = new Set(renderedIds);
+  const completeSet = THUMB_IDS.every(id => completedIds.has(id));
+  if (!completeSet) {
+    throw new Error("Chưa vẽ đủ ba thumbnail A/B/C; chạy lại để dựng tiếp các ảnh thiếu.");
+  }
+
   return out;
 }
 
@@ -2618,7 +2625,8 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("compile:")) return import("./compile").then((x) => x.compileSeries(Number(arg.slice(8))));
     return renderVideo(Number(arg)).finally(() => startNextInChannel(Number(arg)));
   };
-  loadPromptPack().then(runJob).then(
+  const ready = arg === "lifeelderrewrite:dry-run" ? Promise.resolve() : loadPromptPack();
+  ready.then(runJob).then(
     () => exitWhenUsageSettled(0),
     (e) => {
       const rewrite = /^(lifeelderrewrite|liferewrite):/.test(arg);

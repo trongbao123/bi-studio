@@ -80,6 +80,21 @@ describe("RouterProvider theo job", () => {
     expect(kindsCalled()).toEqual(["claude"]);
   });
 
+  it("keeps echoed private input out of fallback warnings and terminal errors", async () => {
+    const { textProvider } = await import("./index");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      subscriptionCall.mockRejectedValue(new QuotaExhaustedError("private-fixture-sentinel"));
+      const request = { job: "seo" as const, system: "s", prompt: "p", sensitivePrompt: true };
+      await expect(textProvider().generateText(request)).rejects.toThrow(QuotaExhaustedError);
+      await expect(textProvider().generateText(request)).rejects.toThrow(/^Yêu cầu AI riêng tư cho seo không thành công/);
+      expect(warn).toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("private-fixture-sentinel");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("mọi route trong chuỗi hết quota → QuotaExhaustedError", async () => {
     const { textProvider } = await import("./index");
     subscriptionCall.mockRejectedValue(new QuotaExhaustedError("hết"));

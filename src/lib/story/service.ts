@@ -1,3 +1,4 @@
+import { CHAPTER_SUMMARY_AI_JOB, CHAPTER_SUMMARY_AI_TIER, CHAPTER_FINISH_WRITE_MODE } from "./constants/chapter-writing.constant";
 import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type OpeningGateState, type Series } from "@/db/schema";
@@ -21,7 +22,7 @@ import { isLifeStory, lifeOpeningCheck, lifeIsFinalPart, lifeOutlinePrompt, life
 import { ensureLifeStoryBible } from "./life-architect";
 import { selectPlannedDrafts } from "./story-plan";
 import { lifeElderProfileSchema, plannedLifeElderProfile } from "./life-elder";
-import { assertLifeElderSourceWritable } from "./life-elder-hold";
+import { assertLifeElderSourceWritable, saveWritableChapter } from "./life-elder-hold";
 import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
@@ -151,7 +152,8 @@ export async function repolishLifeOpening(chapterId: number): Promise<{ changed:
   const openingPolicy = { ...openingCheckFor(life, false, Boolean(chapter.elderProfile)), title: chapter.title, lint: lifeOpeningLint(lifeAvoid) };
   const polished = await onLifeBody({ life: true, content: chapter.content, work: async (body) => polishOpening(body, base, textProvider(), openingPolicy) });
   if (polished.content === chapter.content) return { changed: false, warning: polished.warning };
-  await db().update(chapters).set({ content: polished.content, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+
+  await saveWritableChapter({ source: chapter, changes: { content: polished.content, updatedAt: new Date() } });
   return { changed: true, warning: polished.warning };
 }
 
@@ -330,39 +332,26 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     return { words: wordCount(chapter.content), enough: true, warning: null, blocked: chapter.openingGate?.status === "blocked", openingGate: chapter.openingGate ?? null };
   const ai = textProvider();
   const ctx: CrewJobCtx = { chapterId, seriesId: chapter.seriesId };
-  let content = chapter.content;
+  const requiresFactCheck = mode === CHAPTER_FINISH_WRITE_MODE && history;
+  const writableSource = requiresFactCheck ? await factCheckChapter(chapter, s.title, chapter.content) : chapter;
+  let content = writableSource.content;
   let warning: string | null = null;
-  // Cổng đã lưu từ lượt trước (vd lượt "start" trên Vercel → "pending") — lượt này có thể giải quyết tiếp (chấm
-  // bù, chấm Critic) hoặc chỉ giữ nguyên (lượt "continue" không chấm lại).
   let openingGate: OpeningGateState | null = chapter.openingGate ?? null;
 
-  if (mode === "finish" && history) {
-    content = await factCheckChapter(chapter, s.title, content);
-  }
   if (mode === "finish") {
     const gated = await finishChapterGate({ chapter, s, history, content, openingGate, ai, recorder, ctx });
     content = gated.content;
     openingGate = gated.openingGate;
     warning = openingGate?.status === "blocked" ? openingGate.reason : gated.warning;
-    if (isLifeStory(s)) {
-      await db().update(chapters).set({ content, summary: "", status: "draft", openingGate, openingStyle: gated.openingStyle, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
-      if (!openingGate) {
-        try {
-          const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", job: "summary" });
-          await db().update(chapters).set({ summary, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
-        } catch (error) {
-          if (!(error instanceof QuotaExhaustedError)) throw error;
-        }
-      }
-    } else {
-      const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", job: "summary" });
-      await db().update(chapters).set({ content, summary, status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
-    }
+    const finished = { source: writableSource, chapter, story: s, content, openingGate, openingStyle: gated.openingStyle };
+    await saveFinishedChapter(finished);
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;
     // Chuyện đời: hồ sơ truyện được dựng và LƯU trước lượt Writer đầu; lỗi/Vercel thì không có hồ sơ, Writer viết kiểu cũ.
-    if (isLifeStory(s) && lifeBibleNeeded(mode, chapter)) chapter = { ...chapter, storyBible: await ensureLifeStoryBible({ chapter, ai, recorder, ctx, avoid: lifeAvoid }) };
-    const base = chapterPrompt(s, await previousChapters(chapter), chapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
+    const needsLifeBible = isLifeStory(s) && lifeBibleNeeded(mode, chapter);
+    const writerChapter = needsLifeBible ? { ...chapter, storyBible: await ensureLifeStoryBible({ chapter, ai, recorder, ctx, avoid: lifeAvoid }) } : chapter;
+    let writerSource = writerChapter;
+    const base = chapterPrompt(s, await previousChapters(writerChapter), writerChapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
     const request = partPrompt({ mode, base, content, s });
     const lessons = await lessonsFor({ role: "writer", channel: s.channel });
     const part = await ai.generateText({
@@ -376,7 +365,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     const openingStyle = { start: null, continue: chapter.openingStyle }[mode];
     const save = async (text: string, gate: OpeningGateState | null) => {
       const draft = { content: text, summary: "", status: "outline" as const, openingGate: gate, openingStyle, updatedAt: new Date() };
-      await db().update(chapters).set(draft).where(eq(chapters.id, chapterId));
+      writerSource = await saveWritableChapter({ source: writerSource, changes: draft });
     };
     // Lưu ngay bản vừa viết: bước chấm phía sau lỗi/bị cắt cũng không mất lượt viết 16k token. Lượt "start" ghi
     // "pending" NGAY (TRƯỚC khi chấm) — review round 1 #3: hết quota/crash giữa `gradeOpening` (ném ra ngay) mà
@@ -420,6 +409,51 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   return { words, enough: words >= s.targetWords * ENOUGH_WORDS_RATIO, warning, blocked, openingGate };
 }
 
+/** Final draft persistence and optional summary generation share one advancing source version. */
+interface FinishedChapterSave {
+  /** Persisted source before final grading. */
+  source: Chapter;
+  /** Chapter used to build the summary prompt. */
+  chapter: Chapter;
+  /** Story configuration deciding summary behavior. */
+  story: Series;
+  /** Graded story content. */
+  content: string;
+  /** Final script gate. */
+  openingGate: OpeningGateState | null;
+  /** Graded opening style, when provided by the story gate. */
+  openingStyle: Chapter["openingStyle"] | undefined;
+}
+
+/** Save a life draft before its optional summary so quota exhaustion retains the completed story. */
+async function saveFinishedChapter(finished: FinishedChapterSave): Promise<void> {
+  const { source, chapter, story, content, openingGate } = finished;
+  const ai = textProvider();
+  const summaryRequest = { ...summaryPrompt(chapter, content), temperature: 0.3, tier: CHAPTER_SUMMARY_AI_TIER, job: CHAPTER_SUMMARY_AI_JOB };
+  if (!isLifeStory(story)) {
+    const summary = await ai.generateText(summaryRequest);
+    const changes = { content, summary, status: "draft" as const, openingGate, updatedAt: new Date() };
+    await saveWritableChapter({ source, changes });
+    return;
+  }
+
+  const changes = { content, summary: "", status: "draft" as const, openingGate, openingStyle: finished.openingStyle, updatedAt: new Date() };
+  const saved = await saveWritableChapter({ source, changes });
+
+  if (openingGate) {
+    return;
+  }
+
+  try {
+    const summary = await ai.generateText(summaryRequest);
+    await saveWritableChapter({ source: saved, changes: { summary, updatedAt: new Date() } });
+  } catch (error) {
+    if (!(error instanceof QuotaExhaustedError)) {
+      throw error;
+    }
+  }
+}
+
 /**
  * Chấm bù cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-3) cho chương đã viết XONG (status "draft") nhưng bị đánh
  * dấu "pending" vì lượt viết trước đó chạy trên Vercel (giới hạn 300s/lượt, `shouldPolishOpening` tắt). Gọi từ
@@ -442,7 +476,7 @@ export async function regradeOpeningGate(chapterId: number, recorder: CrewRecord
   const graded = await gradeOpening({ chapter, s, content: chapter.content, ai, recorder, ctx });
   const critic = await applyCriticGate({ s, chapter, history, content: graded.content, openingGate: graded.gate, ai, recorder, ctx });
   const applied = await applyTeaserGate({ chapter, s, outcome: critic, ai, recorder, ctx });
-  await db().update(chapters).set({ content: applied.content, openingGate: applied.openingGate, openingStyle: applied.openingStyle, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+  await saveWritableChapter({ source: chapter, changes: { content: applied.content, openingGate: applied.openingGate, openingStyle: applied.openingStyle, updatedAt: new Date() } });
   return { ran: true, blocked: applied.openingGate?.status === "blocked" };
 }
 
@@ -460,7 +494,7 @@ async function ensureDossier(chapter: Chapter): Promise<Dossier> {
   const wiki = wikiTitleOf(chapter.outline);
   if (!wiki) throw new Error(`Đề tài "${chapter.title}" thiếu dòng "Wikipedia: <tiêu đề bài tiếng Anh>" trong dàn ý.`);
   const dossier = await buildDossier(wiki);
-  await db().update(chapters).set({ dossier, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
+  await saveWritableChapter({ source: chapter, changes: { dossier, updatedAt: new Date() } });
   return dossier;
 }
 
@@ -468,13 +502,11 @@ async function ensureDossier(chapter: Chapter): Promise<Dossier> {
  * Soát sự thật kịch bản lịch sử trước khi chốt. Đạt → trả kịch bản đã vá. Còn lỗi → lưu bản vá + lỗi ("chờ sửa"),
  * báo Telegram, ném FactCheckFailedError (lượt viết tự động sẽ nhảy sang đề tài kế).
  */
-async function factCheckChapter(chapter: Chapter, seriesTitle: string, content: string): Promise<string> {
+async function factCheckChapter(chapter: Chapter, seriesTitle: string, content: string): Promise<Chapter> {
   const checked = await factCheckScript(textProvider(), content, dossierText(chapter.dossier!));
-  await db()
-    .update(chapters)
-    .set({ content: checked.script, factIssues: checked.issues.length ? checked.issues : null, updatedAt: new Date() })
-    .where(eq(chapters.id, chapter.id));
-  if (!checked.issues.length) return checked.script;
+  const changes = { content: checked.script, factIssues: checked.issues.length ? checked.issues : null, updatedAt: new Date() };
+  const saved = await saveWritableChapter({ source: chapter, changes });
+  if (!checked.issues.length) return saved;
   const sample = checked.issues.slice(0, 5).map((i) => `• “${escapeHtml(i.quote.slice(0, 80))}” → ${escapeHtml(i.note.slice(0, 120))}`).join("\n");
   await notify(`⚠️ <b>${escapeHtml(seriesTitle)}</b> — kịch bản "${escapeHtml(chapter.title)}" còn ${checked.issues.length} lỗi sự thật sau soát, CHƯA render (chờ sửa):\n${sample}`);
   throw new FactCheckFailedError(`Kịch bản "${chapter.title}" còn ${checked.issues.length} lỗi sự thật`, checked.issues);

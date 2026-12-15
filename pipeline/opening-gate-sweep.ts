@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { chapters, series } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
+import { saveWritableChapter } from "@/lib/story/life-elder-hold";
 import { isLifeStory } from "@/lib/story/life";
 import { markOpeningGateNotifiedStuck, regradeOpeningGate, unnotifiedUnresolvedOpeningGate } from "@/lib/story/service";
 
@@ -49,13 +50,15 @@ export async function regradeOpeningGateBacklog(): Promise<void> {
  */
 export async function redoLifeDoctorRounds(chapterIds: readonly number[]): Promise<void> {
   for (const chapterId of chapterIds) {
-    const [chapter] = await db().select({ status: chapters.status, title: chapters.title, series }).from(chapters)
+    const [source] = await db().select({ chapter: chapters, series }).from(chapters)
       .innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(chapters.id, chapterId));
-    if (!chapter || chapter.status !== "draft" || !isLifeStory(chapter.series)) {
+    const chapter = source?.chapter;
+    const eligibleDraft = chapter && chapter.status === "draft" && isLifeStory(source.series);
+    if (!eligibleDraft) {
       console.warn(`⚠ Bỏ qua chương #${chapterId}: chỉ sửa bản nháp chuyện đời (${chapter ? `trạng thái ${chapter.status}` : "không có chương"})`);
       continue;
     }
-    await db().update(chapters).set({ openingGate: { status: "pending", reason: null } }).where(eq(chapters.id, chapterId));
+    await saveWritableChapter({ source: chapter, changes: { openingGate: { status: "pending", reason: null }, updatedAt: new Date() } });
     try {
       const regraded = await regradeOpeningGate(chapterId);
       if (!regraded.ran) {

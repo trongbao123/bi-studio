@@ -7,6 +7,8 @@ import { draftSchema, edlDraftKey } from "@/lib/crew/edl-draft";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { dispatchPublish } from "@/lib/story/videos";
+import { elderPublicationHeld } from "@/lib/story/life-elder-publication";
+import { LIFE_ELDER_REWRITE_QUEUE_LOCK } from "@/lib/story/constants/life-elder-rewrite.constant";
 
 type PublishReservation = { videoId: number; reviewedAssetId?: number };
 
@@ -16,8 +18,7 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
     eq(videos.id, videoId), sql`${videos.status} = 'ready'`, isNull(videos.youtubeVideoId),
     inArray(videos.uploadStatus, ["none", "failed"]),
     sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
-    sql`not exists (select 1 from videos held where held.chapter_id=${videos.chapterId}
-      and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval'))`, sourceAssetMatches,
+    sql`not ${elderPublicationHeld}`, sourceAssetMatches,
   );
   const claim = connection.update(videos)
     .set({ uploadStatus: "uploading", uploadError: null })
@@ -31,6 +32,7 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
 export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishReservation): Promise<string> {
   const passScore = (await loadQcThresholds()).pass;
   const claimed = await withReservedTransaction(async (connection) => {
+    await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     // Draft writers lock the video row before writing. Read the draft after acquiring that lock.
     const [video] = await connection.select({ assets: videos.assets, qc: videos.qc }).from(videos).where(eq(videos.id, videoId)).for("update");
     const assetId = video?.assets["long.mp4"];

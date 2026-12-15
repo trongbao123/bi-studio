@@ -1,3 +1,4 @@
+import { LifeElderIssue } from "../enums/LifeElderIssue.enum";
 import type { AiJobId } from "@/lib/ai/jobs";
 import type { LifeOutlineEnding } from "../life-outline-rounds";
 
@@ -72,3 +73,13 @@ export const LIFE_ELDER_INHERITANCE_PATTERN = /sổ\s+đỏ|di\s+chúc|thừa\s+
 export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /(?:vợ|bà\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:cha|bố|ông)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
 /** Explicit first-person spouse or maternal role. */
 export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /(?:chồng|ông\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;
+
+/** Doctor feedback and owner-visible diagnostics share these messages. */
+export const LIFE_ELDER_ISSUE_MESSAGES: Record<LifeElderIssue, string> = {
+  [LifeElderIssue.InvalidProfile]: "Hồ sơ người kể cao tuổi không hợp lệ.",
+  [LifeElderIssue.ChannelCta]: "Thân truyện có lời kêu gọi tương tác kênh.",
+  [LifeElderIssue.NarratorAge]: "Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.",
+  [LifeElderIssue.NarratorGender]: "Giới tính người kể trong thân chưa xác nhận đúng hồ sơ.",
+  [LifeElderIssue.Family]: "Thân truyện thiếu quan hệ con cái/con dâu/con rể cụ thể.",
+  [LifeElderIssue.Asset]: "Thân truyện thiếu tài sản hoặc khoản tiền cụ thể.",
+};

@@ -1,4 +1,5 @@
-import { LIFE_ELDER_REWRITE_APPROVED_CHAPTER_STATUS } from "./constants/life-elder-rewrite.constant";
+import { approvalBlockedReason } from "./history";
+import { LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_QUEUE_LOCK } from "./constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
 import { and, eq, sql } from "drizzle-orm";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
@@ -37,6 +38,10 @@ export async function queueVideo(chapterId: number, approval?: QueueVideoApprova
     if (approvedVideo.created && !(await studioAiPaused().catch(() => true))) await dispatchRender(approvedVideo.videoId);
 
     return approvedVideo.videoId;
+  }
+
+  if (approval?.ownerApproval) {
+    await db().update(chapters).set({ status: LifeElderRewriteState.Approved, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   }
 
   const heldVideo = await releaseHeldRewrite(chapterId);
@@ -105,13 +110,29 @@ interface OwnerApprovedElderVideo {
 /** Only explicit owner approval creates a replacement; original video records and media stay held. */
 async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<OwnerApprovedElderVideo | null> {
   return withReservedTransaction(async connection => {
-    const jobs = await connection.execute(sql`select q.state,c.status,c.title,s.genre,s.channel from life_elder_rewrites q join chapters c on c.id=q.chapter_id join series s on s.id=c.series_id where q.chapter_id=${chapterId} for update of q,c`);
+    await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
+    await connection.execute(sql`select id from chapters where id=${chapterId} for update`);
+    await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_ASSET_LOCK_NAMESPACE},${chapterId}::integer)`);
+    const jobs = await connection.execute(sql`select q.state,c.status,c.title,c.content,c.fact_issues,s.genre,s.channel,
+      q.source_version->'approvedChapterVersion' = (to_jsonb(c)-'status'-'created_at'-'updated_at') as "sameApprovedVersion"
+      from life_elder_rewrites q join chapters c on c.id=q.chapter_id join series s on s.id=c.series_id where q.chapter_id=${chapterId} for update of q`);
     if (!jobs.length) {
       return null;
     }
 
     const job = jobs[0];
-    if (job.state === LifeElderRewriteState.Approved) {
+    if (!job.content) {
+      throw new Error("Chương chưa có nội dung.");
+    }
+
+    const approvalBlock = approvalBlockedReason({ factIssues: job.fact_issues });
+    if (approvalBlock) {
+      throw new Error(approvalBlock);
+    }
+
+    await connection.execute(sql`select id from videos where chapter_id=${chapterId} order by id for update`);
+    const reuseApprovedReplacement = job.state === LifeElderRewriteState.Approved && Boolean(job.sameApprovedVersion) && job.status === LifeElderRewriteState.Approved;
+    if (reuseApprovedReplacement) {
       const replacements = await connection.execute(sql`select v.id from videos v join life_elder_rewrites q on q.chapter_id=v.chapter_id
         where q.chapter_id=${chapterId} and (v.id::text=q.source_version->>'replacementVideoId'
           or (not (q.source_version ? 'replacementVideoId') and v.meta->>'elderRewriteState'='approved'))
@@ -123,7 +144,7 @@ async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<Owne
       return { videoId: Number(replacements[0].id), created: false };
     }
 
-    const canReleaseRewrite = job.state === LifeElderRewriteState.AwaitingApproval && job.status === LIFE_ELDER_REWRITE_APPROVED_CHAPTER_STATUS;
+    const canReleaseRewrite = job.state === LifeElderRewriteState.AwaitingApproval || job.state === LifeElderRewriteState.Approved;
     if (!canReleaseRewrite) {
       throw new Error("Chỉ chủ kênh được nhả truyện sau khi viết lại xong và duyệt chương.");
     }
@@ -133,7 +154,7 @@ async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<Owne
       throw new Error("Không còn video gốc để nhả hàng chờ.");
     }
 
-    const changedEvidence = await connection.execute(sql`select chapter_id from life_elder_rewrites q where q.chapter_id=${chapterId}
+    const changedEvidence = await connection.execute(sql`select chapter_id from life_elder_rewrites q where q.chapter_id=${chapterId} and q.state='awaiting_approval'
       and q.source_version->'approvalVideos' is distinct from
         (select jsonb_agg(to_jsonb(v) order by v.id) from videos v where v.chapter_id=${chapterId})`);
     if (changedEvidence.length) {
@@ -149,10 +170,17 @@ async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<Owne
     const replacementOwner = { channel: String(job.channel), genre: String(job.genre) };
     const visualFormat = newVideoFormat(replacementOwner);
     const [replacement] = await connection.insert(videos).values({ chapterId, visualFormat, meta: replacementMeta }).returning({ id: videos.id });
-    await connection.execute(sql`update videos set meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('elderRewriteState','superseded')
+    await connection.execute(sql`update videos set status='held',meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('elderRewriteState','superseded','slimRewriting',true)
       where chapter_id=${chapterId} and id<>${replacement.id}`);
-    await connection.execute(sql`update life_elder_rewrites set state='approved',
-      source_version=source_version||jsonb_build_object('replacementVideoId',${replacement.id}::integer) where chapter_id=${chapterId}`);
+    await connection.update(chapters).set({ status: LifeElderRewriteState.Approved, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    await connection.execute(sql`update life_elder_rewrites set source_version=source_version||jsonb_build_object('revokedReplacementVideoIds',
+      coalesce(source_version->'revokedReplacementVideoIds','[]'::jsonb)||jsonb_build_array(source_version->'replacementVideoId'))
+      where chapter_id=${chapterId} and source_version ? 'replacementVideoId'
+      and not coalesce(source_version->'revokedReplacementVideoIds','[]'::jsonb) @> jsonb_build_array(source_version->'replacementVideoId')`);
+    await connection.execute(sql`update life_elder_rewrites q set state='approved',
+      source_version=source_version||jsonb_build_object('replacementVideoId',${replacement.id}::integer,
+        'approvedChapterVersion',(select to_jsonb(c)-'status'-'created_at'-'updated_at' from chapters c where c.id=${chapterId}))
+      where chapter_id=${chapterId}`);
 
     return { videoId: replacement.id, created: true };
   });

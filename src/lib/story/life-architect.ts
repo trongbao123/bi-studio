@@ -1,12 +1,13 @@
 // Story Architect chuyện đời — phần ĐIỀU PHỐI I/O: 2 lượt AI (5 hướng → hồ sơ truyện), lưu `chapters.story_bible`, ghi `crew_jobs`.
 // Phần thuần (schema, prompt, chọn hướng) ở life-bible.ts; hồ sơ nháp được Outline Doctor chấm + sửa (life-outline-rounds.ts) trước khi lưu. Mọi lỗi của Architect (kể cả hết quota) chỉ làm hồ sơ vắng mặt:
 // Writer vẫn viết kiểu cũ, không dừng cả lượt daily vì một vai phụ.
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, type Chapter } from "@/db/schema";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { getLifeReference } from "./life-reference";
+import { assertLifeElderSourceWritable, saveWritableChapter } from "./life-elder-hold";
 import { shouldPolishOpening } from "./editor";
 import { lifeAvoidOverusedMotifs, type LifeAvoid } from "./life-anti-template";
 import {
@@ -27,9 +28,6 @@ const DIRECTIONS_TEMPERATURE = 0.9;
 const BIBLE_TEMPERATURE = 0.6;
 const DIRECTIONS_MAX_OUTPUT_TOKENS = 9000;
 const BIBLE_MAX_OUTPUT_TOKENS = 12000;
-/** Khoá (trong cột jsonb story_bible) chứa khoá nguồn của hồ sơ — dùng trong điều kiện SQL "hồ sơ đã lưu vẫn đúng truyện này". */
-const SOURCE_KEY_PATH = "sourceKey";
-
 /** Đầu vào `ensureLifeStoryBible`. `avoid`: đồ vật + câu mở đầu các truyện gần đây (service đọc DB) để Architect không chọn lại. */
 export type EnsureLifeStoryBibleInput = {
   chapter: Chapter;
@@ -95,27 +93,27 @@ export interface DraftLifeStoryBibleInput {
 export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
   const referenceLesson = (await getLifeReference())?.lesson;
   const architectInput = { title: o.chapter.title, outline: o.chapter.outline, number: o.chapter.number, avoid: o.avoid, referenceLesson, elderProfile: o.chapter.elderProfile ?? undefined };
-  const common = { job: "story-architect", tier: "quality" } as const;
+  const common = { job: "story-architect", tier: "quality", sensitivePrompt: true } as const;
   const { directions } = await o.ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: DIRECTIONS_TEMPERATURE, maxOutputTokens: DIRECTIONS_MAX_OUTPUT_TOKENS });
   const picked: PickedLifeDirection = pickLifeDirection(directions, lifeAvoidOverusedMotifs(o.avoid));
   const draft = await o.ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: BIBLE_TEMPERATURE, maxOutputTokens: BIBLE_MAX_OUTPUT_TOKENS });
   return { directions, picked, draft, story: architectInput };
 }
 
-/**
- * Lưu hồ sơ nếu chương chưa có hồ sơ còn hiệu lực (null HOẶC sourceKey lệch). Web và daily cùng dựng một lúc thì bên
- * sau không ghi đè: update trả 0 dòng → đọc lại hồ sơ bên kia đã lưu.
- */
+/** Preserve concurrent valid Architect output and reject writes to a changed or held source. */
 async function persistLifeStoryBible(chapter: Chapter, bible: LifeStoryBible): Promise<LifeStoryBible> {
-  const staleOrMissing = or(isNull(chapters.storyBible), sql`${chapters.storyBible} ->> ${SOURCE_KEY_PATH} is distinct from ${bible.sourceKey}`);
-  const saved = await db()
-    .update(chapters)
-    .set({ storyBible: bible, updatedAt: new Date() })
-    .where(and(eq(chapters.id, chapter.id), staleOrMissing))
-    .returning({ id: chapters.id });
-  if (saved.length) return bible;
-  const [row] = await db().select({ title: chapters.title, outline: chapters.outline, storyBible: chapters.storyBible }).from(chapters).where(eq(chapters.id, chapter.id));
-  const existing = row && currentLifeBible(row);
-  if (!existing) throw new Error(`Không lưu được hồ sơ truyện của chương #${chapter.id}.`);
-  return existing;
+  try {
+    await saveWritableChapter({ source: chapter, changes: { storyBible: bible, updatedAt: new Date() } });
+    return bible;
+  } catch (error) {
+    await assertLifeElderSourceWritable(chapter.id);
+    const [row] = await db().select({ title: chapters.title, outline: chapters.outline, storyBible: chapters.storyBible }).from(chapters).where(eq(chapters.id, chapter.id));
+    const unchangedPlan = row && row.title === chapter.title && row.outline === chapter.outline;
+    const existing = unchangedPlan ? currentLifeBible(row) : null;
+    if (!existing) {
+      throw error;
+    }
+
+    return existing;
+  }
 }

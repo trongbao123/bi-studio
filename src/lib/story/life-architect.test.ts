@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
-import type { Chapter } from "@/db/schema";
+import { chapters, type Chapter } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { TextProvider } from "@/lib/ai/types";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
@@ -14,6 +14,16 @@ vi.mock("./life-reference", () => ({ getLifeReference: async () => ({ lesson: "N
 vi.mock("./life-outline-rounds", () => ({ runLifeOutlineDoctorRounds: vi.fn() }));
 
 vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("./life-elder-hold", () => ({
+  assertLifeElderSourceWritable: vi.fn(async () => undefined),
+  saveWritableChapter: async ({ changes }: { changes: Record<string, unknown> }) => {
+    const rows = await db().update(chapters).set(changes).where(undefined).returning();
+    if (!rows.length) {
+      throw new Error("Source changed");
+    }
+    return rows[0];
+  },
+}));
 const TITLE = "Bà Mẹ Chồng Lặng Lẽ Rời Đi";
 const OUTLINE = "Người kể: tôi — người con dâu\n- Bà bị đuổi khỏi nhà.";
 const ctx: CrewJobCtx = { chapterId: 10, seriesId: 1 };
