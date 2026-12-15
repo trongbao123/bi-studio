@@ -52,6 +52,7 @@ vi.mock("@/lib/seo-optimize", () => ({ AI_NOTE: "AI", optimizeMeta: (meta: unkno
 vi.mock("@/lib/ai", async (original) => ({ ...await original<typeof import("@/lib/ai")>(), textProvider: () => ({ lastModel: "fixture" }) }));
 vi.mock("./hero", () => ({ heroRef: () => ({ look: "áo xanh", file: null }) }));
 vi.mock("./prompts", () => ({
+  loadLifePublicationContext: async () => ({ playbook: fixturePlaybook, channel: { name: "Kênh thử", url: "" } }),
   scenePrompts: () => [{ prompt: "Nhà cũ", action: false }],
   metaRequest: () => ({ system: "", prompt: "" }), scenesRequest: () => ({ system: "", prompt: "" }),
   videoMeta: () => ({ title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", description: "Mô tả", tags: [], shortTitle: "Short", shortDescription: "Mô tả", thumbnailPrompt: "portrait", thumbnailText: "NHÀ CŨ", characterLook: "áo xanh" }),
