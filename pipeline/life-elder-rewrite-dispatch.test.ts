@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
-import { reserveLifeElderRewrite } from "./life-elder-rewrite-store";
+import { reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
 import { rewriteLifeElderQueue } from "./life-elder-rewrite";
 
 /** The database allocator deliberately offers work beyond a single dispatch's budget. */
@@ -25,4 +25,9 @@ it("AC-5 one dispatch stops at two attempts even if the database keeps offering 
   expect(reserveLifeElderRewrite).toHaveBeenCalledTimes(2);
   expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
   expect(outcome.errors.map(error => error.chapterId)).toEqual([1, 2]);
+});
+
+ it("AC-5 scoped legacy IDs reach staging before any source is held", async () => {
+  await rewriteLifeElderQueue({ videoIds: [99] });
+  expect(stageLifeElderRewriteQueue).toHaveBeenCalledWith({ videoIds: [99] });
 });

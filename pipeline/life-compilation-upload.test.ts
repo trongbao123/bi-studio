@@ -1,0 +1,15 @@
+import { expect, it, vi } from "vitest";
+import { publishToYoutube } from "./youtube";
+
+/** A compilation's own chapter may be clear while a retained member remains frozen. */
+const upload = vi.hoisted(() => ({ tracker: vi.fn(), update: vi.fn(), source: vi.fn() }));
+vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: upload.source }) }), update: upload.update }) }));
+vi.mock("./progress", () => ({ Tracker: upload.tracker }));
+vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: async () => false, hasLifeElderVideoPublicationHold: async () => true }));
+
+it("AC-5 uploader rejects a frozen compilation member before starting remote work", async () => {
+  upload.source.mockResolvedValue([{ id: 3, chapterId: 2, uploadStatus: "uploading", meta: { compilation: { videoIds: [1, 2] } } }]);
+  await expect(publishToYoutube(3, { long: "/unused", longAssetId: 10 })).rejects.toThrow(/thành viên/);
+  expect(upload.tracker).not.toHaveBeenCalled();
+  expect(upload.update).not.toHaveBeenCalled();
+});

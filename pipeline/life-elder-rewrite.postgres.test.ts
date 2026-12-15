@@ -13,7 +13,7 @@ import { queueVideo } from "@/lib/story/videos";
 import { reserveVideoPublish } from "@/lib/studio-publish";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
 import { listLifeElderRewriteQueue, rewriteLifeElderQueue } from "./life-elder-rewrite";
-import { stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
+import { recoverLifeElderRewrite, reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
 
 /** Only a disposable localhost database is accepted for this destructive integration suite. */
 const TEST_DATABASE_URL = process.env.LIFE_ELDER_TEST_DATABASE_URL;
@@ -245,6 +245,76 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(sourceInputs).toEqual([selected.chapter.id]);
     const others = await connection.select().from(chapters).where(and(eq(chapters.number, 1)));
     expect(others[0].content).toBe("Nội dung cũ bất biến");
+  });
+
+  it("AC-5 nonexistent scoped ID cannot stage or disable another source series", async () => {
+    await seedChapter({ number: 1 });
+    const before = await readDatabaseState();
+    await rewriteLifeElderQueue({ videoIds: [99999] });
+    expect(await readDatabaseState()).toEqual(before);
+  });
+
+  it("AC-5 a live generation remains exclusive after its claim day changes", async () => {
+    const source = await seedChapter({ number: 1 });
+    let secondClaim: unknown;
+    vi.mocked(generateLifeElderCandidate).mockImplementationOnce(async () => {
+      await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
+      await client`update life_elder_rewrites set claimed_at=claimed_at-interval '1 day'`;
+      secondClaim = await reserveLifeElderRewrite({});
+      return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, content: "candidate", title: "new", outline: "new", summary: "new", openingGate: null, openingStyle: "CLOCK", storyBible: null, description: "new" } as never;
+    });
+    await rewriteLifeElderQueue({ videoIds: [source.video.id] });
+    expect(secondClaim).toBeNull();
+  });
+
+  it("AC-5 an owner edit leaves a durable conflict instead of an unretryable pending job", async () => {
+    const source = await seedChapter({ number: 1 });
+    vi.mocked(generateLifeElderCandidate).mockImplementationOnce(async () => {
+      await connection.update(chapters).set({ content: "owner edit", updatedAt: new Date() }).where(eq(chapters.id, source.chapter.id));
+      throw new Error("candidate failed after edit");
+    });
+    await rewriteLifeElderQueue();
+    const [job] = await client`select state from life_elder_rewrites where chapter_id=${source.chapter.id}`;
+    expect(job.state).toBe("conflict");
+  });
+
+  it("AC-5 never attempted stories precede repeatedly failing older IDs on the next day", async () => {
+    const sources = [];
+    for (let number = 1; number <= 4; number++) {
+      sources.push(await seedChapter({ number }));
+    }
+    vi.mocked(generateLifeElderCandidate).mockRejectedValue(new Error("Doctor rejects"));
+    await rewriteLifeElderQueue();
+    await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
+    await rewriteLifeElderQueue();
+    const attempted = vi.mocked(generateLifeElderCandidate).mock.calls.map(([input]) => input.chapter.id);
+    expect(attempted).toEqual(sources.map(source => source.chapter.id));
+  });
+
+  it("AC-5 explicit current-source recovery adopts owner edits while preserving the original backup", async () => {
+    const source = await seedChapter({ number: 1 });
+    await stageLifeElderRewriteQueue();
+    const backupBefore = await connection.select().from(appSettings);
+    await connection.update(chapters).set({ content: "owner selected source", updatedAt: new Date() }).where(eq(chapters.id, source.chapter.id));
+    await client`update life_elder_rewrites set state='conflict' where chapter_id=${source.chapter.id}`;
+    await recoverLifeElderRewrite({ chapterId: source.chapter.id, source: "current" });
+    await rewriteLifeElderQueue();
+    expect(vi.mocked(generateLifeElderCandidate).mock.calls[0][0].chapter.content).toBe("owner selected source");
+    expect(await connection.select().from(appSettings)).toEqual(backupBefore);
+  });
+
+  it("AC-5 explicit backup recovery restores original content and retains the publication hold", async () => {
+    const source = await seedChapter({ number: 1 });
+    await stageLifeElderRewriteQueue();
+    await connection.update(chapters).set({ content: "owner edit", updatedAt: new Date() }).where(eq(chapters.id, source.chapter.id));
+    await client`update life_elder_rewrites set state='conflict' where chapter_id=${source.chapter.id}`;
+    await recoverLifeElderRewrite({ chapterId: source.chapter.id, source: "backup" });
+    const [chapter] = await connection.select().from(chapters);
+    const [video] = await connection.select().from(videos);
+    expect(chapter.content).toBe(source.chapter.content);
+    expect(video.assets).toEqual(source.video.assets);
+    expect(video.status).toBe("held");
+    expect(video.meta?.slimRewriting).toBe(true);
   });
 
   it("AC-5 upload reservation wins a concurrent race before queue staging", async () => {

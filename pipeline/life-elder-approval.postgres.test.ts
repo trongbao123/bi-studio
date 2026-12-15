@@ -1,0 +1,136 @@
+import { readFile } from "node:fs/promises";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import postgres from "postgres";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+import { appSettings, chapters, series, videos, type Video } from "@/db/schema";
+import { queueVideo } from "@/lib/story/videos";
+import { setApprovedAction } from "@/app/actions";
+import { writeChapterStep } from "@/lib/story/service";
+import { redoLifeDoctorRounds } from "./opening-gate-sweep";
+import { textProvider } from "@/lib/ai";
+import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
+import { rewriteLifeElderQueue } from "./life-elder-rewrite";
+import { reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
+
+/** Only a disposable localhost database is accepted for this destructive integration suite. */
+const TEST_DATABASE_URL = process.env.LIFE_ELDER_TEST_DATABASE_URL;
+/** Connection factory is replaced without mocking PostgreSQL concurrency or transactions. */
+const database = vi.hoisted(() => ({ current: vi.fn() }));
+vi.mock("@/db", () => ({ db: database.current }));
+vi.mock("@/lib/story/life-elder-candidate", () => ({ generateLifeElderCandidate: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
+vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(async () => []), withCrewLessons: ({ text }: { text: string }) => text }));
+vi.mock("@/lib/ai", async (load) => ({ ...(await load<typeof import("@/lib/ai")>()), textProvider: vi.fn() }));
+vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: vi.fn(async () => ({ pass: 80 })) }));
+vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: vi.fn(async () => true) }));
+vi.mock("@/lib/notify", () => ({ notify: vi.fn(), WEB_URL: "http://localhost" }));
+
+/** Independent database pool permits real overlapping row locks and transactions. */
+let client: ReturnType<typeof postgres>;
+/** Actual Drizzle connection with the production schema. */
+let connection: ReturnType<typeof drizzle<typeof schema>>;
+/** Saved generator source proves stage persisted every hold before AI starts. */
+const sourceInputs: number[] = [];
+
+/** Create one source chapter with its old rendered assets intact. */
+async function seedChapter(input: { number: number; status?: Video["status"]; overrides?: Record<string, unknown> }) {
+  const [owner] = await connection.select().from(series);
+  const [chapter] = await connection.insert(chapters).values({ seriesId: owner.id, number: input.number, title: `Truyện cũ ${input.number}`, outline: "Con dâu đòi sổ đỏ", content: "Nội dung cũ bất biến", summary: "Tóm tắt cũ", status: "approved" }).returning();
+  const [video] = await connection.insert(videos).values({ chapterId: chapter.id, status: input.status ?? "queued", assets: { "long.mp4": 301 }, progress: { steps: { tts: { state: "done", log: [] } } }, ...input.overrides }).returning();
+  return { chapter, video };
+}
+
+describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", () => {
+  beforeAll(async () => {
+    const address = new URL(TEST_DATABASE_URL!);
+    expect(["localhost", "127.0.0.1"]).toContain(address.hostname);
+    expect(address.pathname).toBe("/life_elder_rewrite_test");
+    client = postgres(TEST_DATABASE_URL!, { max: 10, prepare: false });
+    connection = drizzle(client, { schema });
+    database.current.mockReturnValue(connection);
+    await client.unsafe("drop schema public cascade; create schema public");
+    const journal = JSON.parse(await readFile("drizzle/meta/_journal.json", "utf8"));
+    for (const entry of journal.entries) {
+      const migration = await readFile(`drizzle/${entry.tag}.sql`, "utf8");
+      const statements = migration.split("--> statement-breakpoint");
+      for (const statement of statements) {
+        if (statement.trim()) {
+          await client.unsafe(statement);
+        }
+      }
+    }
+  });
+
+  beforeEach(async () => {
+    await client`truncate life_elder_rewrite_attempts, life_elder_rewrites, app_settings, videos, chapters, series restart identity cascade`;
+    await connection.insert(series).values({ title: "Truyện đời", genre: "Chuyện đời", premise: "Gia đình", bible: "", autoPublish: true });
+    sourceInputs.length = 0;
+    vi.mocked(generateLifeElderCandidate).mockReset();
+    vi.mocked(generateLifeElderCandidate).mockImplementation(async ({ chapter }) => {
+      sourceInputs.push(chapter.id);
+      const held = await connection.select().from(videos);
+      expect(held.every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
+      return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ", outline: "Đề cương mới", storyBible: null, content: "Tôi 68 tuổi giữ sổ đỏ trước con dâu.", summary: "Tóm tắt mới", openingGate: null, openingStyle: "CLOCK", description: "Mô tả mới", words: 11000, warning: null } as never;
+    });
+  });
+
+  afterAll(async () => {
+    await client?.end();
+  });
+
+  it("AC-5 changed evidence rolls back chapter approval through the real action", async () => {
+    const source = await seedChapter({ number: 1 });
+    await rewriteLifeElderQueue();
+    await connection.update(videos).set({ assets: { "long.mp4": 777 } }).where(eq(videos.id, source.video.id));
+    const result = await setApprovedAction(source.chapter.id, true);
+    expect(result.error).toContain("Tài sản video đã đổi");
+    const [chapter] = await connection.select().from(chapters);
+    expect(chapter.status).toBe("draft");
+    expect(await connection.select().from(videos)).toHaveLength(1);
+  });
+
+  it("AC-5 edited reapproval revokes old ready replacement and creates a fresh empty release", async () => {
+    const source = await seedChapter({ number: 1 });
+    await rewriteLifeElderQueue();
+    expect((await setApprovedAction(source.chapter.id, true)).error).toBeUndefined();
+    const oldId = await queueVideo(source.chapter.id, { ownerApproval: true });
+    await connection.update(videos).set({ status: "ready", assets: { "long.mp4": 909 }, qc: { sourceAssetId: 909, machinePass: true, decision: "publish" } as never }).where(eq(videos.id, oldId));
+    await setApprovedAction(source.chapter.id, false);
+    await connection.update(chapters).set({ content: "Bản chủ kênh vừa chỉnh", updatedAt: new Date() }).where(eq(chapters.id, source.chapter.id));
+    expect((await setApprovedAction(source.chapter.id, true)).error).toBeUndefined();
+    const nextId = await queueVideo(source.chapter.id, { ownerApproval: true });
+    expect(nextId).not.toBe(oldId);
+    const [old] = await connection.select().from(videos).where(eq(videos.id, oldId));
+    expect(old.status).toBe("held");
+    expect(old.meta?.slimRewriting).toBe(true);
+    expect(old.assets).toEqual({ "long.mp4": 909 });
+    const [next] = await connection.select().from(videos).where(eq(videos.id, nextId));
+    expect(next.status).toBe("queued");
+    expect(next.assets).toEqual({});
+  });
+
+  it("AC-5 Writer cannot overwrite a source held while awaiting AI", async () => {
+    const source = await seedChapter({ number: 1 });
+    await connection.update(chapters).set({ status: "draft" }).where(eq(chapters.id, source.chapter.id));
+    await connection.update(series).set({ genre: "tiên hiệp" });
+    vi.mocked(textProvider).mockReturnValue({ generateText: vi.fn(async () => {
+      await connection.update(videos).set({ status: "held", meta: { slimRewriting: true, elderRewriteState: "pending" } as never }).where(eq(videos.id, source.video.id));
+      return "Bản AI lỗi thời phải bị loại";
+    }) } as never);
+    await expect(writeChapterStep(source.chapter.id, "continue")).rejects.toThrow();
+    const [chapter] = await connection.select().from(chapters);
+    expect(chapter.content).toBe(source.chapter.content);
+  });
+
+  it("AC-5 doctorfix cannot reset the opening gate of a held source", async () => {
+    const source = await seedChapter({ number: 1 });
+    const openingGate = { status: "blocked" as const, reason: "Nguồn đang được bảo toàn" };
+    await connection.update(chapters).set({ status: "draft", openingGate }).where(eq(chapters.id, source.chapter.id));
+    await connection.update(videos).set({ status: "held", meta: { slimRewriting: true, elderRewriteState: "pending" } as never }).where(eq(videos.id, source.video.id));
+    await expect(redoLifeDoctorRounds([source.chapter.id])).rejects.toThrow();
+    const [chapter] = await connection.select().from(chapters);
+    expect(chapter.openingGate).toEqual(openingGate);
+  });
+});
