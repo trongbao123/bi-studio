@@ -89,6 +89,9 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
         <section aria-label="Đang chờ viết lại" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.06] p-4">
           <p className="flex items-center gap-2 text-lg font-bold text-amber-200"><Hourglass size={ICON_SIZE} aria-hidden="true" /> {rewriteHeading}</p>
           <p className="text-base text-muted">{rewriteMessage}</p>
+          {awaitingOwnerApproval && video.elderOpeningWarning && (
+            <p className="text-base"><strong>Nhận xét mở đầu</strong> {video.elderOpeningWarning}</p>
+          )}
         </section>
       )}
 

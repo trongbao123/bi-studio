@@ -37,6 +37,8 @@ export type ChapterMainVideo = {
   rewriteHeld: boolean;
   /** Current elder rewrite step, absent for ordinary rewrites. */
   rewriteState: string | null;
+  /** Final opening assessment saved with the held candidate. */
+  elderOpeningWarning: string | null;
 };
 
 /** Video dài mới nhất của chương (bỏ bản gộp và Short) + cờ đang chờ viết lại truyện (`meta.slimRewriting`); null = chương chưa có video. */
@@ -44,6 +46,7 @@ export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVi
   const [row] = await db()
     .select({ id: videos.id, status: videos.status, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)
       or exists (select 1 from life_elder_rewrites q where q.chapter_id=${videos.chapterId} and q.state<>'approved')`,
+      elderOpeningWarning: sql<string | null>`${videos.meta}->>'elderOpeningWarning'`,
       rewriteState: sql<string | null>`coalesce((select q.state from life_elder_rewrites q where q.chapter_id=${videos.chapterId} and q.state<>'approved'),${videos.meta}->>'elderRewriteState')` })
     .from(videos)
     .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`, sql`${videos.meta}->>'elderRewriteState' is distinct from 'superseded'`))
