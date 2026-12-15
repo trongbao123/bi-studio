@@ -152,3 +152,10 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
     await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider() })).rejects.toThrow("Dàn ý tuổi già chưa đạt Doctor");
   });
 });
+
+it("AC-1 reports the last actual outline grade even when an earlier grade was higher", async () => {
+  const progress = vi.fn();
+  vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: BIBLE as never, score: 81, scoreHistory: [81, 74], ending: "round-limit" });
+  await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai: provider(), onProgress: progress })).rejects.toThrow("round-limit");
+  expect(progress).toHaveBeenLastCalledWith({ stage: "outline-doctor", lastDoctorScore: 74 });
+});

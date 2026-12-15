@@ -13,7 +13,7 @@ import { queueVideo } from "@/lib/story/videos";
 import { reserveVideoPublish } from "@/lib/studio-publish";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
 import { listLifeElderRewriteQueue, rewriteLifeElderQueue } from "./life-elder-rewrite";
-import { recoverLifeElderRewrite, reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
+import { markLifeElderRewriteFailure, recoverLifeElderRewrite, reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
 
 /** Only a disposable localhost database is accepted for this destructive integration suite. */
 const TEST_DATABASE_URL = process.env.LIFE_ELDER_TEST_DATABASE_URL;
@@ -214,6 +214,28 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
     await rewriteLifeElderQueue();
     expect(generateLifeElderCandidate).toHaveBeenCalledTimes(3);
+  });
+
+  it("AC-1 records each failure on its reserved attempt and fences a late worker after retry", async () => {
+    await seedChapter({ number: 1 });
+    await stageLifeElderRewriteQueue();
+    const original = await reserveLifeElderRewrite({});
+    expect(original).toBeTruthy();
+    const firstFailure = { stage: "outline-doctor", message: "quota", lastDoctorScore: 75 };
+    await markLifeElderRewriteFailure(original!, firstFailure);
+    expect(await reserveLifeElderRewrite({})).toBeNull();
+
+    await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
+    const retry = await reserveLifeElderRewrite({});
+    expect(retry?.chapterId).toBe(original!.chapterId);
+    const retryFailure = { stage: "story-architect", message: "deadline", lastDoctorScore: null };
+    await markLifeElderRewriteFailure(original!, retryFailure);
+    const [current] = await client`select state from life_elder_rewrites`;
+    expect(current.state).toBe("generating");
+    await markLifeElderRewriteFailure(retry!, retryFailure);
+
+    const attempts = await client`select failure from life_elder_rewrite_attempts order by rewrite_date`;
+    expect(attempts.map(attempt => attempt.failure)).toEqual([firstFailure, retryFailure]);
   });
 
   it("AC-5 persisted reservation survives worker loss and tomorrow can retry without restoring obsolete content", async () => {

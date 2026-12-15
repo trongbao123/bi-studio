@@ -31,3 +31,21 @@ it("AC-5 one dispatch stops at two attempts even if the database keeps offering 
   await rewriteLifeElderQueue({ videoIds: [99] });
   expect(stageLifeElderRewriteQueue).toHaveBeenCalledWith({ videoIds: [99] });
 });
+
+it("AC-2 an expired generation records the active slot and leaves the next slot available", async () => {
+  const clock = vi.spyOn(Date, "now");
+  const started = Date.now();
+  vi.mocked(generateLifeElderCandidate).mockImplementationOnce(async () => {
+    clock.mockReturnValue(started + 24 * 60 * 60_000);
+    throw new Error("provider output must stay private");
+  });
+  try {
+    const result = await rewriteLifeElderQueue();
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].message).toMatch(/ngân sách/u);
+    expect(dispatch.reserve).toHaveBeenCalledTimes(1);
+    expect(dispatch.execute).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
