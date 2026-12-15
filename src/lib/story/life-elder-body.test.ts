@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { lifeElderIssues, LifeElderTopicGroup } from "./life-elder";
+import { LifeElderIssue } from "./enums/LifeElderIssue.enum";
+import { lifeElderIssueCodes, lifeElderIssues, LifeElderTopicGroup } from "./life-elder";
 import { assembleLifeTeaser, bodyEventIssues } from "./life-teaser";
 
 /** A fictional source with its own narrator evidence. */
@@ -12,6 +13,7 @@ describe("AC-2 nguồn lời kể sau câu chào", () => {
   it("chặn mở kiểu hồ sơ và lời mời theo dõi trong thân", () => {
     const content = [introduction, invitation].join(" ");
     expect(bodyEventIssues(content)).not.toEqual([]);
+    expect(lifeElderIssueCodes({ profile, content })).toContain(LifeElderIssue.ChannelCta);
     expect(lifeElderIssues({ profile, content })).toContain("Thân truyện có lời kêu gọi tương tác kênh.");
   });
 

@@ -5,7 +5,7 @@ import { rewriteLifeElderQueue } from "./life-elder-rewrite";
 
 /** The database allocator deliberately offers work beyond a single dispatch's budget. */
 const dispatch = vi.hoisted(() => ({ reserve: vi.fn(), execute: vi.fn() }));
-vi.mock("./life-elder-rewrite-store", () => ({ stageLifeElderRewriteQueue: vi.fn(async () => 0), reserveLifeElderRewrite: dispatch.reserve, listLifeElderRewriteQueue: vi.fn() }));
+vi.mock("./life-elder-rewrite-store", () => ({ stageLifeElderRewriteQueue: vi.fn(async () => 0), reserveLifeElderRewrite: dispatch.reserve, listLifeElderRewriteQueue: vi.fn(), markLifeElderRewriteFailure: vi.fn(), withLifeElderRewriteWorker: vi.fn(async ({ work }) => work(dispatch.reserve)) }));
 vi.mock("@/db/transaction", () => ({ withReservedTransaction: async (work: (connection: unknown) => unknown) => work({ execute: dispatch.execute }) }));
 vi.mock("@/lib/story/life-elder-candidate", () => ({ generateLifeElderCandidate: vi.fn() }));
 

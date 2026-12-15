@@ -1,4 +1,5 @@
 import { LIFE_ELDER_REWRITE_HOLD_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
+import { LifeElderRewriteRecoverySource } from "@/lib/story/enums/LifeElderRewriteRecoverySource.enum";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, videos, type Chapter } from "@/db/schema";
@@ -49,4 +50,18 @@ export async function settleRewrittenChapter({ videoId, chapter, done }: SettleR
   const line = `✍️ Viết lại truyện video #${videoId} (chương ${chapter.number}): ${done.words} từ${done.warning ? ` — ⚠ ${done.warning}` : ""}`;
   await notify(line);
   return line;
+}
+
+/** Recover only the explicitly selected chapter without spending another AI slot. */
+export async function recoverLifeElderRewriteCommand(command: string): Promise<void> {
+  const match = /^lifeelderrewrite:recover-(current|backup):([1-9]\d*)$/.exec(command);
+  const chapterId = Number(match?.[2]);
+  if (!match || !Number.isSafeInteger(chapterId)) {
+    throw new Error("Lệnh chọn lại nguồn viết lại không hợp lệ.");
+  }
+
+  const { recoverLifeElderRewrite } = await import("./life-elder-rewrite-store");
+  const source = match[1] === LifeElderRewriteRecoverySource.Backup ? LifeElderRewriteRecoverySource.Backup : LifeElderRewriteRecoverySource.Current;
+  await recoverLifeElderRewrite({ chapterId, source });
+  console.log(JSON.stringify({ chapterId, recovered: true, source }));
 }

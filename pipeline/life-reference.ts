@@ -199,10 +199,12 @@ async function fetchLifeReferences(count: number): Promise<void> {
   await reader.prepare();
   const candidates: LifeReferenceCandidate[] = [];
   const candidateLimit = Math.min(count * CANDIDATE_MULTIPLIER, MAX_FETCH_COUNT);
-  const resultsPerQuery = MAX_FETCH_COUNT / SEARCH_KEYWORDS.length;
+  const baseCount = Math.floor(MAX_FETCH_COUNT / SEARCH_KEYWORDS.length);
+  const remainder = MAX_FETCH_COUNT % SEARCH_KEYWORDS.length;
   const searches = [];
-  for (const keyword of SEARCH_KEYWORDS) {
-    searches.push(await reader.search(keyword, resultsPerQuery));
+  for (const [index, keyword] of SEARCH_KEYWORDS.entries()) {
+    const limit = baseCount + Number(index < remainder);
+    if (limit > 0) searches.push(await reader.search(keyword, limit));
   }
   const longestQuery = Math.max(...searches.map(search => search.length));
   for (let index = 0; index < longestQuery; index++) {

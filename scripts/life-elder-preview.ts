@@ -6,7 +6,7 @@ import { z } from "zod";
 import { readOrGeneratePreviewAnswer } from "./life-elder-preview-cache";
 import { eq, getTableColumns, sql } from "drizzle-orm";
 import { chapters, series } from "@/db/schema";
-import { canRun, providerFor } from "@/lib/ai";
+import { canRun, providerFor, QuotaExhaustedError } from "@/lib/ai";
 import { loadJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
 import type { RoutedTextProvider, RoutedTextRequest, TextProvider } from "@/lib/ai/types";
 import { installPromptPack } from "@/lib/prompts/store";
@@ -60,7 +60,11 @@ async function previewProvider(): Promise<RoutedTextProvider> {
         failure = error;
       }
     }
-    throw failure ?? new Error(`Không có AI local cho việc ${request.job}.`);
+    if (failure instanceof QuotaExhaustedError) {
+      throw new QuotaExhaustedError(`AI local hết lượt cho việc ${request.job}.`);
+    }
+
+    throw new Error(`Không hoàn tất được yêu cầu AI local cho việc ${request.job}.`);
   }
   const routed: RoutedTextProvider = {
     name: "preview",
@@ -131,7 +135,8 @@ async function previewSpeech(text: string, gender: keyof typeof ELDER_NARRATORS)
 async function main() {
   const queue = await listLifeElderRewriteQueue();
   if (process.argv.includes("--dry-run")) {
-    console.log(JSON.stringify(queue, null, 2));
+    const report = process.env.GITHUB_ACTIONS ? queue.map(({ chapterId, videoId, topicGroup }) => ({ chapterId, videoId, topicGroup })) : queue;
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
   const [first] = queue;

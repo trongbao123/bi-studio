@@ -1,3 +1,6 @@
+import { ensurePromptPack } from "@/lib/prompts/store";
+import { CHAPTER_REWRITE_MESSAGES, CHAPTER_LEGACY_REWRITE_MESSAGE } from "@/lib/story/constants/chapter-rewrite.constant";
+import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import { and, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -41,6 +44,7 @@ export default function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
 
 async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
+  await ensurePromptPack();
   const id = parseId((await params).id);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, id));
   if (!c) notFound();
@@ -62,6 +66,10 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
   const prompt = approved ? null : manualPromptOf(s, previous, c);
   const words = c.content.trim() ? c.content.trim().split(/\s+/).length : 0;
   const paragraphs = c.content.split(/\n+/).filter((line) => line.trim());
+  const awaitingOwnerApproval = video?.rewriteState === LifeElderRewriteState.AwaitingApproval;
+  const rewriteHeading = awaitingOwnerApproval ? "Chờ chủ kênh duyệt — chưa dựng" : "Đang chờ viết lại — chưa dựng";
+  const rewriteMessage = CHAPTER_REWRITE_MESSAGES[video?.rewriteState as LifeElderRewriteState] ?? CHAPTER_LEGACY_REWRITE_MESSAGE;
+
 
   return (
     <div className="page-wrap-reading space-y-5 pb-36 lg:pb-28">
@@ -79,8 +87,8 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
 
       {video?.rewriteHeld && (
         <section aria-label="Đang chờ viết lại" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.06] p-4">
-          <p className="flex items-center gap-2 text-lg font-bold text-amber-200"><Hourglass size={ICON_SIZE} aria-hidden="true" /> Đang chờ viết lại — chưa dựng</p>
-          <p className="text-base text-muted">Video của chương này bị giữ lại vì truyện đang được viết lại hoặc chưa qua cổng kịch bản. Video tự vào hàng dựng khi truyện qua cổng kịch bản.</p>
+          <p className="flex items-center gap-2 text-lg font-bold text-amber-200"><Hourglass size={ICON_SIZE} aria-hidden="true" /> {rewriteHeading}</p>
+          <p className="text-base text-muted">{rewriteMessage}</p>
         </section>
       )}
 

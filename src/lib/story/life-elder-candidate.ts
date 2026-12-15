@@ -111,7 +111,13 @@ export async function generateLifeElderCandidate(generation: GenerateLifeElderCa
     throw new Error("Chỉ viết lại ngách tuổi già cho truyện đời.");
   }
 
-  const ai = generation.ai ?? textProvider();
+  const provider = generation.ai ?? textProvider();
+  const ai: RoutedTextProvider = {
+    name: provider.name,
+    get lastModel() { return provider.lastModel; },
+    generateText: request => provider.generateText({ ...request, sensitivePrompt: true }),
+    generateJson: request => provider.generateJson({ ...request, sensitivePrompt: true }),
+  };
   const profile = proposeLifeElderProfile(generation.chapter);
   const targetWords = generation.preview ? LIFE_ELDER_PREVIEW_WORDS : lifeTargetWords(generation.chapter.number);
   const series = { ...generation.series, targetWords };

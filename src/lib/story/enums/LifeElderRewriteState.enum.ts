@@ -4,6 +4,10 @@ export enum LifeElderRewriteState {
   Pending = "pending",
   /** A daily slot has been irreversibly reserved. */
   Generating = "generating",
+  /** Generation failed without changing its source; eligible behind untouched stories. */
+  Failed = "failed",
+  /** Source evidence changed and requires an explicit owner recovery choice. */
+  Conflict = "conflict",
   /** Generated source committed, awaiting owner action. */
   AwaitingApproval = "awaiting_approval",
   /** Owner created a replacement video while retaining the original release. */

@@ -11,7 +11,22 @@ permissions:
 concurrency:
   group: render-${{ inputs.video_id }}
 jobs:
+  dry-run:
+    if: inputs.video_id == 'lifeelderrewrite:dry-run'
+    permissions:
+      contents: read
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -s lifeelder:preview --dry-run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
   render:
+    if: inputs.video_id != 'lifeelderrewrite:dry-run'
     # Biến repo RUNNER_LABEL = "oracle" → chạy trên máy Oracle free (scripts/oracle-runner.sh, 0 phút Actions); chưa đặt → máy GitHub.
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 355 # truyện chuyện đời ~90 phút = ~650 cảnh, dựng ~2 giờ 45 (#88 chết ở 180); máy GitHub tối đa 360

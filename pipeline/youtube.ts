@@ -1,6 +1,6 @@
 import { elderManualPublication } from "@/lib/story/life-elder-publication";
 import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
-import { hasLifeElderRewriteHold } from "@/lib/story/life-elder-hold";
+import { hasLifeElderRewriteHold, hasLifeElderVideoPublicationHold } from "@/lib/story/life-elder-hold";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionMeta, publishCompanionShort, queueCompanion } from "./companion-short";
@@ -134,22 +134,46 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
 
 export { cleanTags };
 
-/**
- * Đăng video đã render lên YouTube theo lịch. Người gọi đã "giữ chỗ" (`uploadStatus = uploading`):
- * render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
- */
-export async function publishToYoutube(videoId: number, files: { long: string; longAssetId: number; short?: string | boolean; thumb?: string; thumbs?: { id: ThumbId; file: string }[] }) {
-  const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
-  if (!v) return;
-
-  const canStartReservedUpload = v.uploadStatus === YOUTUBE_UPLOAD_RESERVED_STATUS && !v.meta?.slimRewriting;
+/** The reservation authorizes only an export whose source and every retained member remain publishable. */
+async function assertReservedYoutubeUpload(video: typeof videos.$inferSelect): Promise<void> {
+  const canStartReservedUpload = video.uploadStatus === YOUTUBE_UPLOAD_RESERVED_STATUS && !video.meta?.slimRewriting;
   if (!canStartReservedUpload) {
     throw new Error("Video đang giữ viết lại hoặc chưa được giữ chỗ đăng; không upload.");
   }
 
-  if (await hasLifeElderRewriteHold(v.chapterId)) {
+  if (await hasLifeElderRewriteHold(video.chapterId)) {
     throw new Error("Chương đang giữ viết lại hoặc chờ chủ kênh duyệt; không upload video cùng chương.");
   }
+
+  const hasFrozenSource = await hasLifeElderVideoPublicationHold(video.id);
+  if (hasFrozenSource) {
+    throw new Error("Video hoặc bản gộp chứa thành viên đang giữ hoặc đã thu hồi; không upload.");
+  }
+}
+
+/** Files and retained export identity supplied by the reserved publishing worker. */
+interface YoutubePublicationFiles {
+  /** Local long-form export. */
+  long: string;
+  /** Asset that QC approved. */
+  longAssetId: number;
+  /** Optional companion clip. */
+  short?: string | boolean;
+  /** Selected thumbnail. */
+  thumb?: string;
+  /** Complete set available for thumbnail selection. */
+  thumbs?: { id: ThumbId; file: string }[];
+}
+
+/**
+ * Đăng video đã render lên YouTube theo lịch. Người gọi đã "giữ chỗ" (`uploadStatus = uploading`):
+ * render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
+ */
+export async function publishToYoutube(videoId: number, files: YoutubePublicationFiles) {
+  const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
+  if (!v) return;
+
+  await assertReservedYoutubeUpload(v);
 
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1 });

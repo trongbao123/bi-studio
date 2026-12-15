@@ -1,5 +1,6 @@
 "use server";
-import { validateLifeElderOwnerApproval } from "@/lib/story/life-elder-hold";
+import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
+import { saveOwnerChapterDraft, unapproveChapter } from "@/lib/story/chapter-edits";
 
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -28,9 +29,6 @@ import { reserveVideoPublish } from "@/lib/studio-publish";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageRoute, type ProviderId } from "@/lib/ai/routing";
-
-/** Tên trường chứa bản thảo trong biểu mẫu sửa chương. */
-const CHAPTER_CONTENT_FIELD = "content";
 
 const PAUSED_AI_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 
@@ -117,26 +115,9 @@ export async function writeChapterAction(chapterId: number, mode: WriteMode) {
 
 export async function saveChapterAction(chapterId: number, _: ActionState, form: FormData): Promise<ActionState> {
   return attempt(async () => {
-    const [row] = await db().select({ status: chapters.status }).from(chapters).where(eq(chapters.id, chapterId));
-    if (row?.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi sửa.");
-
-    const content = String(form.get(CHAPTER_CONTENT_FIELD));
-    const normalizedContent = content.replace(/\r\n?/g, "\n");
-    // LIFE-OPENING-GATE review round 2 #R2-2: chủ kênh sửa tay = chủ kênh CHỊU TRÁCH NHIỆM cho bản này — XOÁ
-    // cổng (null), KHÔNG để "pending" (round 1 từng làm vậy): "pending" khiến sweep (`regradeOpeningGateBacklog`)
-    // sau đó tự chấm bù và CÓ THỂ VIẾT LẠI/GHI ĐÈ đúng bản chủ kênh vừa sửa tay mà không hỏi, có thể lặp vòng
-    // sửa tay/AI viết đè nếu lại bị chấm "blocked".
-    await db()
-      .update(chapters)
-      .set({
-        title: String(form.get("title")),
-        outline: String(form.get("outline")),
-        content: normalizedContent,
-        openingStyle: sql`case when replace(${chapters.content}, chr(13) || chr(10), chr(10)) = ${normalizedContent} then ${chapters.openingStyle} else null end`,
-        openingGate: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(chapters.id, chapterId));
+    const normalizedContent = String(form.get(ChapterDraftField.Content)).replace(/\r\n?/g, "\n");
+    const draft = { chapterId, title: String(form.get(ChapterDraftField.Title)), outline: String(form.get(ChapterDraftField.Outline)), content: normalizedContent };
+    await saveOwnerChapterDraft(draft);
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
     return "Đã lưu.";
@@ -147,16 +128,16 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
   return attempt(async () => {
     const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues, openingGate: chapters.openingGate }).from(chapters).where(eq(chapters.id, chapterId));
 
-    if (approved) await validateLifeElderOwnerApproval(chapterId);
     if (approved && !row?.content) throw new Error("Chương chưa có nội dung.");
     // Kênh lịch sử: kịch bản còn lỗi sự thật không được duyệt (duyệt = render).
     const blocked = approved && row ? (await import("@/lib/story/history")).approvalBlockedReason(row) : null;
     if (blocked) throw new Error(blocked);
-    await db()
-      .update(chapters)
-      .set({ status: approved ? "approved" : row?.content ? "draft" : "outline", updatedAt: new Date() })
-      .where(eq(chapters.id, chapterId));
-    if (approved) await queueVideo(chapterId, { ownerApproval: true });
+
+    if (approved) {
+      await queueVideo(chapterId, { ownerApproval: true });
+    } else {
+      await unapproveChapter(chapterId);
+    }
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
     // LIFE-OPENING-GATE AC-1/AC-3: cổng mở đầu/kịch bản không chặn duyệt tay (chỉ chặn tự duyệt) — báo rõ chủ

@@ -1,3 +1,4 @@
+import { LifeElderIssue } from "./enums/LifeElderIssue.enum";
 import { z } from "zod";
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
@@ -5,7 +6,7 @@ import { UNICODE_FORM } from "./life-promise";
 import { LIFE_BODY_CHANNEL_CTA } from "./life-anti-template";
 import { splitLifeTeaser } from "./life-teaser";
 import { LifeElderTopicGroup } from "./enums/LifeElderTopicGroup.enum";
-import { LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN } from "./constants/life-elder.constant";
+import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN } from "./constants/life-elder.constant";
 
 export { LifeElderTopicGroup };
 
@@ -81,34 +82,39 @@ export interface LifeElderEvidenceInput {
 }
 
 /** Machine checks supplement the Doctor; no title/metadata can prove the narrator's identity. */
-export function lifeElderIssues({ profile, content }: LifeElderEvidenceInput): string[] {
-  const issues: string[] = [];
+export function lifeElderIssueCodes({ profile, content }: LifeElderEvidenceInput): LifeElderIssue[] {
+  const issues: LifeElderIssue[] = [];
   const validProfile = lifeElderProfileSchema.safeParse(profile);
   if (!validProfile.success) {
-    return ["Hồ sơ người kể cao tuổi không hợp lệ."];
+    return [LifeElderIssue.InvalidProfile];
   }
 
   const body = splitLifeTeaser(content).body;
   const identity = narratorIdentity(body);
 
   if (LIFE_BODY_CHANNEL_CTA.test(body)) {
-    issues.push("Thân truyện có lời kêu gọi tương tác kênh.");
+    issues.push(LifeElderIssue.ChannelCta);
   }
 
   if (!identity || identity.age !== profile.age) {
-    issues.push("Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.");
+    issues.push(LifeElderIssue.NarratorAge);
   }
   if (!identity?.gender || identity.gender !== profile.gender) {
-    issues.push("Giới tính người kể trong thân chưa xác nhận đúng hồ sơ.");
+    issues.push(LifeElderIssue.NarratorGender);
   }
   if (!LIFE_ELDER_FAMILY_PATTERN.test(body)) {
-    issues.push("Thân truyện thiếu quan hệ con cái/con dâu/con rể cụ thể.");
+    issues.push(LifeElderIssue.Family);
   }
   if (!LIFE_ELDER_ASSET_PATTERN.test(body)) {
-    issues.push("Thân truyện thiếu tài sản hoặc khoản tiền cụ thể.");
+    issues.push(LifeElderIssue.Asset);
   }
 
   return issues;
+}
+
+/** Resolve diagnostics for Doctor feedback and owner-facing messages. */
+export function lifeElderIssues(input: LifeElderEvidenceInput): string[] {
+  return lifeElderIssueCodes(input).map(code => LIFE_ELDER_ISSUE_MESSAGES[code]);
 }
 
 /** Compatible chapter view for render paths and old fixtures. */

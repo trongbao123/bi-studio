@@ -17,6 +17,7 @@ import { lifeBibleSourceKey, type LifeStoryBible } from "./life-bible";
 // `writeChapterStep` gọi `db()` nhiều kiểu truy vấn khác nhau (getChapter, getSeries, update) — giả `@/db`
 // bằng 1 object chain tối giản, phân biệt theo bảng (`.from(table)`).
 vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("@/db/transaction", () => ({ withReservedTransaction: async (work: (connection: ReturnType<typeof db>) => Promise<unknown>) => work(db()) }));
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 vi.mock("./life-architect", () => ({ ensureLifeStoryBible: vi.fn(async () => null) }));
@@ -76,7 +77,7 @@ function fakeDb(state: DbState) {
       set: (patch: Record<string, unknown>) => {
         state.updates.push(patch);
         Object.assign(state.chapter, patch);
-        return { where: async () => undefined };
+        return { where: () => ({ returning: async () => [state.chapter] }) };
       },
     }),
   };
@@ -535,6 +536,7 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
     const order: string[] = [];
     vi.mocked(ensureLifeStoryBible).mockImplementation(async () => {
       order.push("architect");
+      state.chapter.storyBible = bible;
       return bible;
     });
     generateText.mockImplementation(async () => {
@@ -562,7 +564,10 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
 
     state.chapter = multiPassLifeChapter("");
     generateText.mockClear();
-    vi.mocked(ensureLifeStoryBible).mockResolvedValue(bible);
+    vi.mocked(ensureLifeStoryBible).mockImplementation(async () => {
+      state.chapter.storyBible = bible;
+      return bible;
+    });
     await writeChapterStep(10, "start", recorder);
     expect((generateText.mock.calls[0][0] as { system: string }).system).toBe(systemWithout);
   });

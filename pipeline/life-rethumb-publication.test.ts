@@ -1,3 +1,4 @@
+import { PgDialect } from "drizzle-orm/pg-core";
 import { fixturePlaybook } from "../tests/fixtures/life-meta-playbook";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { textProvider } from "@/lib/ai";
@@ -8,6 +9,7 @@ import { lifeRethumb } from "./life-rethumb";
 
 const mocks = vi.hoisted(() => ({ selectRows: vi.fn(), updateSet: vi.fn(), generateJson: vi.fn() }));
 vi.mock("node:fs/promises", () => ({ mkdir: vi.fn(), readdir: vi.fn(async () => []), rm: vi.fn(), copyFile: vi.fn() }));
+vi.mock("@/db/transaction", () => ({ withReservedTransaction: (work: (connection: unknown) => unknown) => work({ execute: async () => [] }) }));
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: mocks.selectRows }) }), update: () => ({ set: mocks.updateSet }) }) }));
 vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(async () => []), withCrewLessons: ({ text }: { text: string }) => text }));
@@ -48,7 +50,9 @@ describe("LIFE-META-FROM-RIVALS AC5 rethumb publication gate", () => {
     expect(audit.prompt).not.toContain(meta.description);
     expect(audit.prompt).not.toContain("Mẹ bán đất");
     expect(lifeThumbnails).toHaveBeenCalledWith(expect.objectContaining({ m: expect.objectContaining({ ...captions, lifePublicationAudit: { status: "passed", scope: "captions" } }), thumbnailRules: fixturePlaybook.thumbnailRules }));
-    expect(mocks.updateSet).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ ...captions, lifePublicationAudit: { status: "passed", scope: "captions" } }) }));
+    const patch = JSON.parse(new PgDialect().sqlToQuery(mocks.updateSet.mock.calls[0][0].meta).params[0] as string);
+    expect(patch).toMatchObject({ ...captions, lifePublicationAudit: { status: "passed", scope: "captions" } });
+    expect(patch).not.toHaveProperty("title");
   });
 
   it("blocks unresolved errors after two rewrites before any image draw or upload", async () => {
@@ -67,7 +71,10 @@ describe("LIFE-META-FROM-RIVALS AC5 rethumb publication gate", () => {
     const audit = JSON.parse(mocks.generateJson.mock.calls[1][0].prompt);
     expect(audit.finalPublication).not.toHaveProperty("title");
     expect(audit.finalPublication).not.toHaveProperty("description");
-    expect(mocks.updateSet).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ title: historical.title, description: historical.description, lifePublicationAudit: { status: "passed", scope: "captions" } }) }));
+    const patch = JSON.parse(new PgDialect().sqlToQuery(mocks.updateSet.mock.calls[0][0].meta).params[0] as string);
+    expect(patch).toMatchObject({ lifePublicationAudit: { status: "passed", scope: "captions" } });
+    expect(patch).not.toHaveProperty("title");
+    expect(patch).not.toHaveProperty("description");
     expect(mocks.generateJson.mock.calls[0][0].prompt).not.toContain("Mẹ bán đất");
     expect(mocks.generateJson.mock.calls[0][0].prompt).toContain(story);
   });

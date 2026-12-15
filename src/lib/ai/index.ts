@@ -109,6 +109,13 @@ class RouterProvider implements RoutedTextProvider {
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
     }
+    if (req.sensitivePrompt) {
+      const message = `Yêu cầu AI riêng tư cho ${req.job} không thành công.`;
+      if (quota === chain.length) throw new QuotaExhaustedError(message);
+
+      throw new Error(message);
+    }
+
     const detail = last instanceof Error ? last.message : String(last);
     if (quota === chain.length) throw new QuotaExhaustedError(`Hết lượt mọi AI cho việc này — chờ lượt sau. (${detail})`);
     throw last instanceof Error ? last : new Error(detail);

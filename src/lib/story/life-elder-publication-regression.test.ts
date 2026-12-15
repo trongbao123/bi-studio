@@ -18,7 +18,10 @@ it("AC-5 manual upload claim checks frozen member chapters of compilations under
   const query = new PgDialect().sqlToQuery(reservation.predicate.mock.calls[0][0]);
   expect(query.sql).toContain("compilation");
   expect(query.sql).toContain("videoIds");
-  expect(query.sql).toContain("superseded");
+  expect(query.sql).toContain("life_elder_rewrites");
+  expect(query.sql).toContain("source");
+  expect(query.sql).toContain("conflict");
+  expect(query.sql).toContain("failed");
   expect(reservation.execute).toHaveBeenCalled();
   const lock = new PgDialect().sqlToQuery(reservation.execute.mock.calls[0][0]);
   expect(lock.sql).toContain("pg_advisory_xact_lock");

@@ -104,6 +104,10 @@ describe("lifereference", () => {
     searchResults([candidate, candidate, { ...candidate, id: "ownvideo123", channel_id: "mine", view_count: 9999 },
       { ...candidate, id: "shortvid123", duration: 1199, view_count: 9999 }]);
     await collectLifeReferences("lifereference:fetch:3");
+    const queries = mocks.execute.mock.calls.flatMap(([, args]) => args.filter((arg: string) => arg.startsWith("ytsearch")));
+    expect(queries).toHaveLength(9);
+    const limits = queries.map(query => Number(/^ytsearch([1-9]\d*):/u.exec(query)?.[1]));
+    expect(limits.reduce((total, limit) => total + limit, 0)).toBe(30);
     const rows = mocks.rows.get(rawKey) as { transcript: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: candidate.id, channel: candidate.channel, views: 1000, durationSeconds: 3600 });

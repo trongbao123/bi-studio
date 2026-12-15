@@ -15,6 +15,7 @@ vi.mock("@/lib/story/videos", () => ({ dispatchPublish: publish.dispatch }));
 vi.mock("@/db", () => ({ db: () => ({ update: () => ({ set: () => ({ where: publish.where }) }) }) }));
 vi.mock("@/db/transaction", () => ({
   withReservedTransaction: (run: (tx: unknown) => unknown) => run({
+    execute: vi.fn(),
     select: () => ({ from: () => ({ where: () => Object.assign(publish.draft(), { for: publish.lock }) }) }),
     update: () => ({ set: () => ({ where: publish.where }) }),
   }),

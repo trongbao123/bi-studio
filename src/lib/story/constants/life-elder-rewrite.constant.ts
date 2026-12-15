@@ -15,3 +15,9 @@ export const LIFE_ELDER_REWRITE_APPROVAL_MESSAGE = "Đã viết lại theo ngác
 
 /** An unclaimed render can be moved back to owner review. */
 export const LIFE_ELDER_UNCLAIMED_STATUS = "queued" as const;
+
+/** Per-chapter transaction lock preserves original release assets during thumbnail replacement. */
+export const LIFE_ELDER_ASSET_LOCK_NAMESPACE = 1984121502;
+
+/** Transaction lock remains held across AI and releases on worker loss. */
+export const LIFE_ELDER_REWRITE_WORKER_LOCK = 1984121503;
