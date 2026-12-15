@@ -114,6 +114,7 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
+  if (row?.meta?.slimRewriting) return false;
   // Chế độ tập: video chương chỉ là nguyên liệu, chỉ tập (meta.compilation.episode) mới đăng.
   if (row && row.episodeChapters > 0 && !row.meta?.compilation?.episode) return false;
   const qc = currentQc === undefined ? row?.qc : currentQc;
@@ -130,6 +131,12 @@ export { cleanTags };
 export async function publishToYoutube(videoId: number, files: { long: string; longAssetId: number; short?: string | boolean; thumb?: string; thumbs?: { id: ThumbId; file: string }[] }) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
+
+  const canStartReservedUpload = v.uploadStatus === "uploading" && !v.meta?.slimRewriting;
+  if (!canStartReservedUpload) {
+    throw new Error("Video đang giữ viết lại hoặc chưa được giữ chỗ đăng; không upload.");
+  }
+
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1 });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });

@@ -1,11 +1,14 @@
 /** Danh mục giọng VieNeu-TTS dùng chung cho pipeline (tts-vieneu.ts) và màn flow — một nguồn sự thật, không phụ thuộc Node. */
 export type VieneuVoice = { name: string; gender: "male" | "female"; note: string };
 
+/** Hai preset được danh mục xác định là giọng lớn tuổi. */
+export const ELDER_NARRATORS = { male: "Thiền Tâm Đức", female: "Kim Thanh" } as const;
+
 /** Tên giọng khớp nhãn preset của VieNeu (tts_vieneu.py khớp theo tên). Mô tả là vai đã dùng, không phải đánh giá âm sắc. */
 export const VIENEU_CATALOG: readonly VieneuVoice[] = [
   { name: "Đức Trí", gender: "male", note: "người kể chuyện đời nam (mặc định)" },
   { name: "Thái Sơn", gender: "male", note: "giọng trung niên, dùng cho thoại" },
-  { name: "Thiền Tâm Đức", gender: "male", note: "giọng lớn tuổi, dùng cho thoại" },
+  { name: ELDER_NARRATORS.male, gender: "male", note: "giọng lớn tuổi, dùng cho thoại" },
   { name: "Thiện Minh", gender: "male", note: "giọng trung niên, dùng cho thoại" },
   { name: "Minh Triết", gender: "male", note: "giọng trung niên, dùng cho thoại" },
   { name: "Quốc Tuấn", gender: "male", note: "giọng trẻ, dùng cho thoại" },
@@ -15,7 +18,7 @@ export const VIENEU_CATALOG: readonly VieneuVoice[] = [
   { name: "Thục Đoan", gender: "female", note: "người kể chuyện đời nữ (mặc định)" },
   { name: "Ngọc Linh", gender: "female", note: "giọng nữ được chủ kênh khen, dùng cho thoại" },
   { name: "Mỹ Duyên", gender: "female", note: "giọng nữ được chủ kênh khen, dùng cho thoại" },
-  { name: "Kim Thanh", gender: "female", note: "giọng lớn tuổi, dùng cho thoại" },
+  { name: ELDER_NARRATORS.female, gender: "female", note: "giọng lớn tuổi, dùng cho thoại" },
   { name: "Đoan Trang", gender: "female", note: "giọng trung niên, dùng cho thoại" },
   { name: "Quỳnh Anh", gender: "female", note: "giọng trẻ, dùng cho thoại" },
 ];

@@ -1,5 +1,12 @@
 /** Tên biến `{{ten}}` dùng trong template prompt chuyện đời. */
 export enum LifePromptVar {
+  /** Narrator age. */
+  Age = "age",
+  /** Narrator gender. */
+  Gender = "gender",
+  /** Elder audience topic. */
+  TopicGroup = "topicGroup",
+
   /** Biến `{{act}}` của template chuyện đời. */
   Act = "act",
   /** Biến `{{actCount}}` của template chuyện đời. */

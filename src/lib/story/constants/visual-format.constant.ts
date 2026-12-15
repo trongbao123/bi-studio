@@ -8,3 +8,6 @@ export const RADIO_NARRATOR_VOICE = { male: LIFE_TTS_VOICE, female: LIFE_TTS_VOI
 
 /** Giới hạn byte UTF-8 trước khi nối thêm ghi công stock vào mô tả YouTube. */
 export const DESCRIPTION_BYTE_LIMIT = 5000;
+
+/** Hệ số tempo của giọng kể dành cho người nghe lớn tuổi. */
+export const ELDER_NARRATION_TEMPO = 0.93;

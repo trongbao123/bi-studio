@@ -3,6 +3,9 @@ import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./c
 import { channelProfile } from "@/lib/channel-profile";
 import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
+import { lifeElderNarrator } from "@/lib/story/life-elder";
+import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
+import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
 import { prepareRadioAssets } from "./radio-assets";
 import { renderRadioVideo } from "./radio-compositor";
@@ -232,8 +235,11 @@ export async function narrateScript(groups: SpeechTurn[][], dir: string, narrato
     // Khoảng lặng sau đoạn CHỈ khi đổi người nói (pauseAfter = TURN_GAP). File gốc giữ nguyên (ivoi đã trả tiền).
     const pause = g.at(-1)!.pauseAfter ?? 0;
     if (pause > 0) {
-      const paused = f.replace(/\.wav$/, `-pause${pause}.wav`);
-      await once(paused, (tmp) => ffmpeg(["-i", f, "-af", turnPauseFilter(pause), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", tmp]));
+      const rateTag = tempo === 1 ? "" : `-x${tempo}`;
+      const paused = f.replace(/\.wav$/, `${rateTag}-pause${pause}.wav`);
+      const pauseFilter = turnPauseFilter(pause);
+      const filter = tempo === 1 ? pauseFilter : `atempo=${tempo},${pauseFilter}`;
+      await once(paused, (tmp) => ffmpeg(["-i", f, "-af", filter, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", tmp]));
       console.log(`  TTS ${i + 1}/${groups.length} (${g[0].voice}, lặng ${pause}s)`);
       onChunk?.(i, groups.length);
       return paused;
@@ -275,7 +281,18 @@ export function cueTextBetween(cues: Cue[], start: number, end: number) {
 }
 
 /** Thể loại bộ truyện + giọng đã chọn, để suy ra giọng người dẫn. */
-type NarratorPick = { life: boolean; history: boolean; voice: string; /** Người kể VieNeu chủ kênh chọn cho bộ; thiếu ô nào dùng hằng mặc định. */ narrators?: NarratorChoice };
+type NarratorPick = {
+  /** Người kể kiểm từ lời truyện. */
+  elderNarrator?: Script["narrator"];
+  /** Chọn bộ giọng truyện đời. */
+  life: boolean;
+  /** Chọn giọng tư liệu. */
+  history: boolean;
+  /** Preset giọng hiện tại của series. */
+  voice: string;
+  /** Cấu hình VieNeu theo bộ. */
+  narrators?: NarratorChoice;
+};
 
 /** Một bộ máy đọc ngoài Gemini: tiền tố tên giọng, giọng người kể, bảng giọng phân vai, cỡ đoạn mỗi lượt gọi. */
 /** VieNeu hỗ trợ prefetch trên Kaggle; các giọng dự phòng thực thi qua runner. */
@@ -301,18 +318,20 @@ const pickNarrator = (history: boolean, female: boolean, v: NarratorVoices) => {
  * Bộ máy đọc cho MỌI kênh (chuyện đời, lịch sử, main): chỉ VieNeu local (miễn phí, chủ kênh chọn 28/11/2026). ivoi (trả tiền)
  * chỉ khi `TTS_ENGINE=ivoi` tường minh; `TTS_ENGINE=gemini` không còn bộ máy nào — KHÔNG có đường rơi sang giọng cloud.
  */
-export function narratorEngines({ history, voice, narrators }: NarratorPick): TtsEngine[] {
-  const female = voice === LIFE_TTS_VOICE_FEMALE;
+export function narratorEngines({ history, voice, narrators, elderNarrator }: NarratorPick): TtsEngine[] {
+  const selectedVoice = elderNarrator ? radioNarratorVoice(elderNarrator) : voice;
+  const female = selectedVoice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
-  if (vieneuEnabled()) {
-    const narrator = pickNarrator(history, female, {
+  if (elderNarrator || vieneuEnabled()) {
+    const narrator = elderNarrator ? ELDER_NARRATORS[elderNarrator.gender] : pickNarrator(history, female, {
       history: narratorFor("history", narrators, VIENEU_VOICE_HISTORY),
       female: narratorFor("female", narrators, VIENEU_VOICE_FEMALE),
       male: narratorFor("male", narrators, VIENEU_VOICE_MALE),
     });
     engines.push({ name: "VieNeu", prefix: VIENEU_PREFIX, narrator, voices: VIENEU_VOICES, maxChars: MAX_TTS_CHARS, natural: true });
   }
-  if (ivoiReady() && process.env.TTS_ENGINE === "ivoi") {
+  const useConfiguredIvoi = !elderNarrator && ivoiReady() && process.env.TTS_ENGINE === "ivoi";
+  if (useConfiguredIvoi) {
     console.warn("⚠ TTS_ENGINE=ivoi: giọng ivoi trả tiền theo ký tự, chỉ dùng khi chủ kênh chọn tường minh.");
     const narrator = pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
@@ -340,7 +359,8 @@ async function lifeVoiceScript(text: string, dir: string, tag: string): Promise<
 /** Lượt giọng có phân vai cho cùng kịch bản trên runner và Kaggle. */
 export function directedVoiceGroups(script: Script | null, engine: TtsEngine, narratorGender: "male" | "female"): SpeechTurn[][] | undefined {
   if (!script) return undefined;
-  const cast = castVoices({ ...script, narrator: { gender: narratorGender, age: 60 } }, engine.voices, engine.narrator);
+
+  const cast = castVoices({ ...script, narrator: { gender: narratorGender, age: script.narrator.age } }, engine.voices, engine.narrator);
   return ivoiSegments(script.turns, cast, engine.maxChars).map((segment) => [{
     speaker: segment.voice, voice: engine.prefix + segment.voice, style: "", text: segment.text, pauseAfter: segment.pauseAfter,
   }]);
@@ -1547,6 +1567,8 @@ export type ThumbnailVariant = {
   palette?: BlastPalette;
   /** Dòng chữ từ tiêu đề truyện đời. */
   lifeCaption?: readonly string[];
+  /** Tên hiển thị của kênh đăng ảnh. */
+  channelName?: string;
 };
 
 /**
@@ -1568,7 +1590,7 @@ export async function thumbnail(dir: string, prompt: string, text: string, varia
   if (variant.lifeCaption) {
     const overlay = path.join(dir, `${name}-lettering-${randomUUID()}.png`);
     try {
-      await writeFile(overlay, await renderLifeThumbnailLettering(variant.lifeCaption));
+      await writeFile(overlay, await renderLifeThumbnailLettering(variant.lifeCaption, variant.channelName));
       await ffmpeg(["-i", img, "-i", overlay, "-filter_complex", `[0:v]${grade}[bg];[bg][1:v]overlay`, "-frames:v", "1", "-q:v", "2", out]);
     } finally {
       await rm(overlay, { force: true });
@@ -1591,6 +1613,10 @@ const DEFAULT_THUMB_GRADE = "eq=contrast=1.12:saturation=1.25";
 
 /** Thông tin để dựng cùng bộ ba ảnh tại pipeline xuất bản và bản xem thử cục bộ. */
 export type LifeThumbnailsInput = {
+  /** Vai đã xác thực dùng chung với RADIO và TTS. */
+  narrator?: Script["narrator"];
+  /** Tên kênh từ kết nối YouTube của series. */
+  channelName?: string;
   dir: string;
   /** Chữ đã viết và nhân vật xuất hiện trong câu chuyện. */
   m: Pick<Awaited<ReturnType<typeof videoMeta>>, "thumbnailText" | "thumbnailPrompt" | "characterLook"> & { thumbnailCast?: string; thumbnailPromptConfront?: string; thumbnailPromptReversal?: string; thumbnailTextConfront?: string; thumbnailTextReversal?: string; lifePublicationAudit?: VideoMeta["lifePublicationAudit"] };
@@ -1619,12 +1645,12 @@ export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: Thum
   for (const [index, id] of THUMB_IDS.entries()) {
     try {
       const caption = lifeThumbnailCaption({ title: o.title, suggestedText: suggestedTexts[id], publicationAudited: Boolean(o.m.lifePublicationAudit) });
-      const imagePrompt = lifeThumbnailPhotoBrief({ id, title: o.title, cast, scene: scenes[id], rules, style: styles[id] });
+      const imagePrompt = lifeThumbnailPhotoBrief({ id, title: o.title, cast, scene: scenes[id], rules, narrator: o.narrator, style: styles[id] });
       const name = thumbFile(id).replace(/\.jpg$/, "");
       const seed = thumbSeed(storySeed, index);
       const lettering = caption.join(" ");
       const src = o.backgrounds?.[id];
-      const file = await thumbnail(o.dir, imagePrompt, lettering, { name, seed, lifeCaption: caption, src });
+      const file = await thumbnail(o.dir, imagePrompt, lettering, { name, seed, lifeCaption: caption, channelName: o.channelName, src });
       out.push({ id, file, caption: lettering });
     } catch (e) {
       if (e instanceof QuotaExhaustedError) {
@@ -1667,6 +1693,29 @@ async function resetStaleScenes(dir: string, plan: string) {
   await writeFile(marker, plan);
 }
 
+/** Văn bản và giọng đọc nguyên liệu tập dựa trên nguồn của chương. */
+function internalChapterSpeech({ chapter: c, series: s }: InternalChapterInput) {
+  const narrator = isLifeStory(s) ? lifeElderNarrator(c) : undefined;
+  const engine = narrator && narratorEngines({ life: true, history: false, voice: radioNarratorVoice(narrator), elderNarrator: narrator })[0];
+  if (narrator && !engine) {
+    throw new VoiceUnavailableError("Không có giọng đọc cho người kể của chương.");
+  }
+
+  const voice = engine ? `${engine.prefix}${engine.narrator}` : s.ttsVoice;
+  const tempo = narrator ? ELDER_NARRATION_TEMPO : NARRATION_TEMPO;
+  const longText = narrator ? chapterNarration(c.content) : c.content;
+
+  return { voice, tempo, text: longText };
+}
+
+/** Chương và bộ đang dựng nguyên liệu cho một tập ghép. */
+interface InternalChapterInput {
+  /** Bản ghi nguồn của giọng và văn bản. */
+  chapter: Chapter;
+  /** Preset giọng cũ cho chương chưa có hồ sơ. */
+  series: Series;
+}
+
 /**
  * Video chương của chế độ tập: chỉ là nguyên liệu để ghép tập (không đăng lẻ, không Short, không thumbnail, không SEO/vidIQ,
  * không playlist, không upload xem trước). Giọng + ảnh (1 ảnh/60 giây) + video ảnh tĩnh (buildStillVideo); xong thì `ready`, chờ ghép.
@@ -1688,11 +1737,11 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
   await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
 
   // Không đọc "Tên truyện. Chương N: …" ở đầu: người xem từ đề xuất thoát ngay ở câu đọc máy đó. Tập tự mở bằng đoạn cao trào + câu chuyển.
-  const longText = c.content;
+  const { voice, tempo, text: longText } = internalChapterSpeech({ chapter: c, series: s });
   track.start("tts", { long: ttsChunks(longText).length });
-  track.log("tts", `Giọng ${s.ttsVoice}`);
+  track.log("tts", `Giọng ${voice}`);
   console.log("● Chương nội bộ: đọc giọng");
-  const long = await narrate(longText, dir, s.ttsVoice, (i, total) => track.tick("tts", "long", `Đoạn ${i + 1}/${total}`));
+  const long = await narrate(longText, dir, voice, (i, total) => track.tick("tts", LONG_VIDEO_PROGRESS, `Đoạn ${i + 1}/${total}`), LONG_CUE_CHARS, tempo);
   track.finish("tts");
 
   // 2 phút đầu ~6 giây/ảnh (zoom nhẹ), phần sau 1 ảnh/30 giây; lời cảnh lấy theo cue đang đọc trong khoảng của ảnh.
@@ -1909,7 +1958,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     /** Kênh chuyện đời: truyện độc lập, prompt/ảnh/SEO riêng (src/lib/story/life.ts). */
     const life = isLifeStory(s);
     // Chuyện đời hay được sửa tay rồi render lại: cache meta/cảnh gắn với nội dung truyện để bản sửa không dùng lại meta cũ.
-    const tag = life ? `-${createHash("sha1").update(c.content).digest("hex").slice(0, 8)}` : "";
+    const elderNarrator = life ? lifeElderNarrator(c) : undefined;
+    const narrationTempo = elderNarrator ? ELDER_NARRATION_TEMPO : 1;
+    const renderSource = elderNarrator ? JSON.stringify([c.content, elderNarrator]) : c.content;
+    const tag = life ? `-${createHash("sha1").update(renderSource).digest("hex").slice(0, 8)}` : "";
     // Chuyện đời kể ngôi "tôi": giọng theo giới tính người kể (mẹ kể → giọng nữ), không cố định theo bộ.
     const standardVoice = life ? lifeVoice(c.content, c.title) : s.ttsVoice;
     if (life) {
@@ -1930,11 +1982,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Mọi kênh đọc bằng VieNeu local (không rơi giọng cloud): người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
     const longText = chapterNarration(c.content);
     // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
-    const sourceScript = life ? await lifeVoiceScript(longText, dir, tag) : null;
+    const castScript = life ? await lifeVoiceScript(longText, dir, tag) : null;
+    const sourceScript = castScript && elderNarrator ? { ...castScript, narrator: elderNarrator } : castScript;
     const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
     const radioNarrator = renderRadio ? sourceScript?.narrator : undefined;
-    const voice = radioNarrator ? radioNarratorVoice(radioNarrator) : standardVoice;
-    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
+    const recordedNarrator = elderNarrator ?? radioNarrator;
+    const voice = recordedNarrator ? radioNarratorVoice(recordedNarrator) : standardVoice;
+    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, elderNarrator, narrators: await loadNarrators(s.id) });
     const opening = await directedOpeningFor({ content: c.content, sourceScript, longText, choose: async (quotes) => {
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
       const hookFile = path.join(dir, `hook-line-${selectionKey}.json`);
@@ -2040,10 +2094,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         if (groups?.length) {
           track.log("tts", `${candidate.name}: ${groups.length} lượt lời có phân vai, ngừng khi đổi giọng`);
           track.total("tts", "long", groups.length);
-          narration = await narrateScript(groups, dir, narratorVoice, onLong, LONG_CUE_CHARS, 1);
+          narration = await narrateScript(groups, dir, narratorVoice, onLong, LONG_CUE_CHARS, narrationTempo);
         } else {
           track.log("tts", `Giọng ${candidate.name} ${candidate.narrator} (một giọng — không có kịch bản phân vai)`);
-          narration = await narrate(life ? stripTags(longText) : longText, dir, narratorVoice, onLong, LONG_CUE_CHARS, life ? 1 : NARRATION_TEMPO);
+          const spokenText = life ? stripTags(longText) : longText;
+          const tempo = life ? narrationTempo : NARRATION_TEMPO;
+          narration = await narrate(spokenText, dir, narratorVoice, onLong, LONG_CUE_CHARS, tempo);
         }
         // Màn Studio hiện đúng bộ máy + giọng đã đọc.
         track.model("tts", `${candidate.name} · ${candidate.narrator}`);
@@ -2055,7 +2111,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     await resetVoiceFailStreak(videoId);
     if (!primaryGroups && ttsOutcome?.alignmentDownloaded && engine.name === "VieNeu") {
       long = await withAlignedCues({
-        narration: long, dir, voice: `${engine.prefix}${engine.narrator}`, text: stripTags(longText), tempo: 1,
+        narration: long, dir, voice: `${engine.prefix}${engine.narrator}`, text: stripTags(longText), tempo: narrationTempo,
       });
     }
     if (ivoiReusedCount()) console.log(`  ivoi: ${ivoiReusedCount()} đoạn lấy lại từ job đã trả tiền — không đọc lại`);
@@ -2226,10 +2282,14 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     await startCrewJob("graphic");
     // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
     const thumbnailRules = publicationContext?.playbook.thumbnailRules;
-    const lifeThumbs = life ? await lifeThumbnails({ dir, m, number: c.number, title: meta.title, thumbnailRules, log: (t) => track.warn("images", t) }) : [];
+    const channelName = elderNarrator ? publicationContext?.channel.name : undefined;
+    const lifeThumbs = life ? await lifeThumbnails({ dir, m, narrator: elderNarrator, channelName, number: c.number, title: meta.title, thumbnailRules, log: (t) => track.warn("images", t) }) : [];
     const lifeCaption = life ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: Boolean(m.lifePublicationAudit) }) : undefined;
     const thumbText = lifeCaption?.join(" ") ?? m.thumbnailText;
     const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs[0];
+    if (elderNarrator && !primary) {
+      throw new Error("Thiếu thumbnail người kể đã xác thực cho bản xuất truyện đời.");
+    }
     if (primary) {
       await copyFile(primary.file, path.join(dir, PRIMARY_THUMB_FILE));
     }
@@ -2422,7 +2482,7 @@ const exitCodeAfterFailure = (e: unknown) => (e instanceof QuotaExhaustedError |
 // |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
 if (process.argv[1]?.endsWith("render.ts")) {
   const arg = process.argv[2] ?? "";
-  const runJob = () => {
+  const runJob = async () => {
     if (arg.startsWith("seo:")) return import("./seo-redo").then((x) => x.redoSeo(Number(arg.slice(4))));
     if (arg.startsWith("setpublish:")) {
       const [, id, iso] = arg.match(/^setpublish:(\d+):(.+)$/) ?? [];
@@ -2503,13 +2563,17 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
     if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
-    // liferewrite:<id+!id> ("!" = ép cả video đã dựng dở) = viết lại truyện chuyện đời đang chờ (chưa dựng gì) bằng prompt gọn + Gemini Neon.
-    // Ngăn cách bằng "+" (khoá cache Actions dựng từ tham số, không cho dấu phẩy); vẫn nhận "," khi chạy tay.
     // architectdry:<chapterId|latest> = chạy thử thật Story Architect + Script Doctor trên truyện có sẵn, chỉ đọc DB.
     if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
     if (arg.startsWith("doctorscore:")) return import("./architect-dryrun").then((x) => x.doctorScore(arg));
     if (arg.startsWith("doctorfix:")) return import("./opening-gate-sweep").then((x) => x.redoLifeDoctorRounds(parseDoctorFixArg(arg)));
     if (arg.startsWith("lifenew:")) return import("./daily").then((x) => x.writeFreshLifeStories(parseLifeNewCount(arg)));
+
+    if (arg.startsWith("lifeelderrewrite:")) {
+      const { runLifeElderCommand } = await import("./life-elder-command");
+      return runLifeElderCommand(arg);
+    }
+
     if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
     // requc:<id>[+<id>…] = chạy lại RIÊNG QC AI trên bản xuất đã có (video chờ duyệt/giữ vì QC AI chết) — xem requc.ts.
@@ -2522,8 +2586,13 @@ if (process.argv[1]?.endsWith("render.ts")) {
   loadPromptPack().then(runJob).then(
     () => exitWhenUsageSettled(0),
     (e) => {
-      console.error(e);
-      void exitWhenUsageSettled(exitCodeAfterFailure(e));
+      const rewrite = /^(lifeelderrewrite|liferewrite):/.test(arg);
+      const publicRewrite = rewrite && process.env.GITHUB_ACTIONS;
+      const message = publicRewrite ? "Lượt viết lại gặp lỗi. Kiểm tra hàng chờ và sổ lượt của ngày." : e;
+      const exitCode = rewrite ? 1 : exitCodeAfterFailure(e);
+
+      console.error(message);
+      void exitWhenUsageSettled(exitCode);
     },
   );
 }

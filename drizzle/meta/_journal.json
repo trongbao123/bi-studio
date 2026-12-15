@@ -169,6 +169,13 @@
       "when": 1797340674701,
       "tag": "0023_radio_clip_source",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797346216780,
+      "tag": "0024_life_elder_rewrite",
+      "breakpoints": true
     }
   ]
 }

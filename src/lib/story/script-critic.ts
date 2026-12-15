@@ -5,6 +5,7 @@ import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { CRITIC_PASS_SCORE, editScript, MAX_CRITIC_ROUNDS, type Ai, type ScriptCritiqueFn } from "./editor";
+import type { LifeElderProfile } from "./life-elder";
 import { runLifeDoctorRounds } from "./life-doctor-rounds";
 import { lifeScriptRules } from "./life";
 import { lifeBibleText, type LifeStoryBible } from "./life-bible";
@@ -110,9 +111,9 @@ export function historyCriticSettings(o: HistoryCriticInput): ScriptCriticSettin
 }
 
 /** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có, bắt kết lặp với `previousClosings`), qua từ LIFE_DOCTOR_PASS_SCORE, dưới ngưỡng thì chờ duyệt, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
-export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosings: readonly string[] = []): ScriptCriticSettings {
+export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosings: readonly string[] = [], elderProfile?: LifeElderProfile): ScriptCriticSettings {
   const bibleText = bible ? lifeBibleText(bible) : undefined;
-  const rules = lifeScriptRules();
+  const rules = lifeScriptRules(Boolean(elderProfile));
 
   const settings: ScriptCriticSettings = {
     rules,
@@ -121,7 +122,7 @@ export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosing
     blockScore: LIFE_DOCTOR_PASS_SCORE,
     rounds: LIFE_DOCTOR_ROUNDS,
     reviewer: DOCTOR_REVIEWER,
-    critique: (ai, doctorInput) => critiqueLifeScript(ai, { ...doctorInput, bibleText, previousClosings }),
+    critique: (ai, doctorInput) => critiqueLifeScript(ai, { ...doctorInput, bibleText, previousClosings, elderProfile }),
   };
 
   return settings;

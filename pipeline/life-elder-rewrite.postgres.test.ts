@@ -1,15 +1,18 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { and, eq } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { appSettings, chapters, series, videos } from "@/db/schema";
+import { appSettings, chapters, series, videos, type Video } from "@/db/schema";
+import { chapterMainVideo } from "@/lib/story/series-view";
 import { queueVideo } from "@/lib/story/videos";
 import { reserveVideoPublish } from "@/lib/studio-publish";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
 import { listLifeElderRewriteQueue, rewriteLifeElderQueue } from "./life-elder-rewrite";
-import { reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
+import { stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
 
 /** Only a disposable localhost database is accepted for this destructive integration suite. */
 const TEST_DATABASE_URL = process.env.LIFE_ELDER_TEST_DATABASE_URL;
@@ -30,7 +33,7 @@ let connection: ReturnType<typeof drizzle<typeof schema>>;
 const sourceInputs: number[] = [];
 
 /** Create one source chapter with its old rendered assets intact. */
-async function seedChapter(input: { number: number; status?: "queued" | "held" | "ready"; overrides?: Record<string, unknown> }) {
+async function seedChapter(input: { number: number; status?: Video["status"]; overrides?: Record<string, unknown> }) {
   const [owner] = await connection.select().from(series);
   const [chapter] = await connection.insert(chapters).values({ seriesId: owner.id, number: input.number, title: `Truyện cũ ${input.number}`, outline: "Con dâu đòi sổ đỏ", content: "Nội dung cũ bất biến", summary: "Tóm tắt cũ", status: "approved" }).returning();
   const [video] = await connection.insert(videos).values({ chapterId: chapter.id, status: input.status ?? "queued", assets: { "long.mp4": 301 }, progress: { steps: { tts: { state: "done" } } }, ...input.overrides }).returning();
@@ -51,6 +54,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     client = postgres(TEST_DATABASE_URL!, { max: 10, prepare: false });
     connection = drizzle(client, { schema });
     database.current.mockReturnValue(connection);
+    await client.unsafe("drop schema public cascade; create schema public");
     const journal = JSON.parse(await readFile("drizzle/meta/_journal.json", "utf8"));
     for (const entry of journal.entries) {
       const migration = await readFile(`drizzle/${entry.tag}.sql`, "utf8");
@@ -89,6 +93,23 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(generateLifeElderCandidate).not.toHaveBeenCalled();
   });
 
+  it("AC-5 dry-run works before migration when elder columns and queue tables do not exist", async () => {
+    const source = await seedChapter({ number: 1 });
+    const legacy = await client.reserve();
+    await legacy`begin`;
+    try {
+      await legacy`drop table life_elder_rewrite_attempts, life_elder_rewrites`;
+      await legacy`alter table chapters drop column elder_profile`;
+      const isolated = drizzle(Object.assign(legacy, { options: client.options }), { schema });
+      database.current.mockReturnValue(isolated);
+      expect(await listLifeElderRewriteQueue()).toEqual([expect.objectContaining({ chapterId: source.chapter.id })]);
+    } finally {
+      await legacy`rollback`;
+      database.current.mockReturnValue(connection);
+      legacy.release();
+    }
+  });
+
   it("AC-5 excludes chapters with published siblings, upload reservations or scheduled uploads", async () => {
     const published = await seedChapter({ number: 1 });
     await connection.insert(videos).values({ chapterId: published.chapter.id, status: "published", youtubeVideoId: "published-sibling" });
@@ -105,6 +126,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     const savedVideos = await connection.select().from(videos);
     expect(savedVideos).toHaveLength(3);
     expect(savedVideos.every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
+    expect(savedVideos.every(video => video.error?.includes("ngách tuổi già"))).toBe(true);
     const savedChapters = await connection.select().from(chapters);
     expect(savedChapters.every(chapter => chapter.status === "draft")).toBe(true);
     const backups = await connection.select().from(appSettings);
@@ -126,11 +148,12 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     await Promise.all([rewriteLifeElderQueue(), rewriteLifeElderQueue(), rewriteLifeElderQueue()]);
     expect(sourceInputs).toHaveLength(2);
     expect(new Set(sourceInputs).size).toBe(2);
-    const attempts = await client`select *, (now() at time zone 'Asia/Ho_Chi_Minh')::date::text as today from life_elder_rewrite_attempts order by slot`;
+    const attempts = await client`select *, rewrite_date::text as day, (now() at time zone 'Asia/Ho_Chi_Minh')::date::text as today from life_elder_rewrite_attempts order by slot`;
     expect(attempts).toHaveLength(2);
     expect(attempts.map(attempt => attempt.slot)).toEqual([1, 2]);
-    expect(attempts.every(attempt => String(attempt.rewrite_date) === attempt.today)).toBe(true);
-    await expect(client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id) values (current_date,3,1)`).rejects.toThrow();
+    expect(attempts.every(attempt => attempt.day === attempt.today)).toBe(true);
+    await expect(client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id) values (current_date,3,999)`).rejects.toMatchObject({ code: "23514" });
+    await expect(client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id) values (current_date,0,999)`).rejects.toMatchObject({ code: "23514" });
   });
 
   it("AC-5 AI failure leaves source content/assets intact, hold persists and consumed slots never refund", async () => {
@@ -139,7 +162,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     await rewriteLifeElderQueue();
     await rewriteLifeElderQueue();
     await rewriteLifeElderQueue();
-    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
+    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(1);
     const [chapter] = await connection.select().from(chapters);
     const [video] = await connection.select().from(videos);
     expect(chapter.content).toBe(source.chapter.content);
@@ -148,11 +171,34 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(video.status).toBe("held");
   });
 
+  it("AC-5 one failed story cannot consume the second daily slot reserved for a distinct story", async () => {
+    const failed = await seedChapter({ number: 1 });
+    const next = await seedChapter({ number: 2 });
+    vi.mocked(generateLifeElderCandidate).mockRejectedValueOnce(new Error("quota for first story"));
+    const outcome = await rewriteLifeElderQueue();
+    expect(outcome.errors).toEqual([expect.objectContaining({ chapterId: failed.chapter.id })]);
+    expect(outcome.rewritten).toBe(1);
+    const attempts = await client`select chapter_id from life_elder_rewrite_attempts order by slot`;
+    expect(attempts.map(attempt => attempt.chapter_id)).toEqual([failed.chapter.id, next.chapter.id]);
+    const pending = await client`select state from life_elder_rewrites where chapter_id=${failed.chapter.id}`;
+    expect(pending[0].state).toBe("pending");
+    await rewriteLifeElderQueue();
+    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
+    await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
+    await rewriteLifeElderQueue();
+    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(3);
+  });
+
   it("AC-5 persisted reservation survives worker loss and tomorrow can retry without restoring obsolete content", async () => {
     const source = await seedChapter({ number: 1 });
     await stageLifeElderRewriteQueue();
-    const reservation = await reserveLifeElderRewrite({});
-    expect(reservation).toMatchObject({ chapterId: source.chapter.id });
+    const execute = promisify(execFile);
+    const crashAfterReservation = "const loaded=await import('./pipeline/life-elder-rewrite-store.ts'); const reserve=loaded.reserveLifeElderRewrite??loaded.default.reserveLifeElderRewrite; const claim=await reserve({}); if(!claim) process.exit(74); process.exit(73);";
+    await expect(execute(process.execPath, ["--import", "tsx", "--input-type=module", "-e", crashAfterReservation], {
+      cwd: process.cwd(), env: { ...process.env, DB_URL: TEST_DATABASE_URL!, DATABASE_URL: "" }, timeout: 15000,
+    })).rejects.toMatchObject({ code: 73 });
+    const persisted = await client`select chapter_id from life_elder_rewrite_attempts`;
+    expect(persisted[0].chapter_id).toBe(source.chapter.id);
     await client`update life_elder_rewrite_attempts set rewrite_date = rewrite_date - 1`;
     await client`update life_elder_rewrites set claimed_at = now() - interval '1 day'`;
     await rewriteLifeElderQueue();
@@ -174,6 +220,23 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(held.meta?.slimRewriting).toBe(true);
   });
 
+  it("AC-5 video evidence CAS preserves assets written by a stale render worker", async () => {
+    const source = await seedChapter({ number: 1 });
+    vi.mocked(generateLifeElderCandidate).mockImplementationOnce(async () => {
+      await connection.update(videos).set({ assets: { "long.mp4": 999 } }).where(eq(videos.id, source.video.id));
+      return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, content: "AI must not replace changed evidence", title: "new", outline: "new", summary: "new", openingGate: null, openingStyle: "CLOCK", storyBible: null, description: "new" } as never;
+    });
+    const outcome = await rewriteLifeElderQueue();
+    expect(outcome.rewritten).toBe(0);
+    expect(outcome.errors).toHaveLength(1);
+    const [chapter] = await connection.select().from(chapters);
+    const [video] = await connection.select().from(videos);
+    expect(chapter.content).toBe(source.chapter.content);
+    expect(video.assets).toEqual({ "long.mp4": 999 });
+    expect(video.meta?.slimRewriting).toBe(true);
+    await expect(queueVideo(source.chapter.id, { ownerApproval: true })).rejects.toThrow();
+  });
+
   it("AC-5 scoped legacy request cannot spend a slot or rewrite another requested ID", async () => {
     await seedChapter({ number: 1 });
     const selected = await seedChapter({ number: 2 });
@@ -190,6 +253,17 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     try {
       await publisher`update videos set upload_status = 'uploading' where id = ${source.video.id}`;
       const staging = stageLifeElderRewriteQueue();
+      for (let probe = 0; probe < 100; probe++) {
+        const waiting = await client`select count(*)::int as count from pg_stat_activity
+          where datname=current_database() and wait_event_type='Lock' and query like '%videos%for update%'`;
+        if (waiting[0].count > 0) {
+          break;
+        }
+        if (probe === 99) {
+          throw new Error("Stager did not reach the contested PostgreSQL row lock");
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
       await publisher`commit`;
       await staging;
       const [video] = await connection.select().from(videos).where(eq(videos.id, source.video.id));
@@ -197,6 +271,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
       expect(video.meta?.slimRewriting).not.toBe(true);
       expect(await connection.select().from(appSettings)).toEqual([]);
     } finally {
+      await publisher`rollback`;
       publisher.release();
     }
   });
@@ -204,7 +279,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
   it("AC-5 staged hold fences uploader even when a stale worker restores ready status", async () => {
     const source = await seedChapter({ number: 1, status: "ready" });
     await stageLifeElderRewriteQueue();
-    await connection.update(videos).set({ status: "ready" }).where(eq(videos.id, source.video.id));
+    await connection.update(videos).set({ status: "ready", qc: { sourceAssetId: 301, machinePass: true, ownerOverride: true, decision: "publish" } as never }).where(eq(videos.id, source.video.id));
     await expect(reserveVideoPublish({ videoId: source.video.id })).rejects.toThrow();
     const [video] = await connection.select().from(videos).where(eq(videos.id, source.video.id));
     expect(video.uploadStatus).toBe("none");
@@ -218,17 +293,36 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(await connection.select().from(videos)).toHaveLength(1);
   });
 
-  it("AC-5 completed rewrite releases only on explicit owner approval and clears obsolete render assets then", async () => {
+  it("AC-5 approval CAS never clears assets changed after the rewrite completed", async () => {
+    const source = await seedChapter({ number: 1 });
+    await rewriteLifeElderQueue();
+    await connection.update(videos).set({ assets: { "long.mp4": 777 } }).where(eq(videos.id, source.video.id));
+    await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
+    await expect(queueVideo(source.chapter.id, { ownerApproval: true })).rejects.toThrow("Tài sản video đã đổi");
+    const [video] = await connection.select().from(videos);
+    expect(video.assets).toEqual({ "long.mp4": 777 });
+    expect(video.meta?.slimRewriting).toBe(true);
+  });
+
+  it("AC-5 explicit owner approval creates one replacement, retains original assets and is idempotent", async () => {
     const source = await seedChapter({ number: 1 });
     await rewriteLifeElderQueue();
     await expect(queueVideo(source.chapter.id)).rejects.toThrow();
     await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
-    expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(source.video.id);
-    const [video] = await connection.select().from(videos);
-    expect(video.status).toBe("queued");
-    expect(video.assets).toEqual({});
-    expect(video.progress).toEqual({ steps: {} });
-    expect(video.meta?.slimRewriting).not.toBe(true);
+    const replacementId = await queueVideo(source.chapter.id, { ownerApproval: true });
+    expect(replacementId).not.toBe(source.video.id);
+    expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(replacementId);
+    const saved = await connection.select().from(videos).orderBy(videos.id);
+    expect(saved).toHaveLength(2);
+    expect(saved[0].status).toBe("held");
+    expect(saved[0].assets).toEqual(source.video.assets);
+    expect(saved[0].progress).toEqual(source.video.progress);
+    expect(saved[0].meta?.slimRewriting).toBe(true);
+    expect(saved[0].meta?.elderRewriteState).toBe("superseded");
+    expect(saved[1].status).toBe("queued");
+    expect(saved[1].assets).toEqual({});
+    expect(saved[1].meta?.slimRewriting).not.toBe(true);
+    expect(await chapterMainVideo(source.chapter.id)).toMatchObject({ id: replacementId });
     expect(await connection.select().from(appSettings)).toHaveLength(1);
   });
 

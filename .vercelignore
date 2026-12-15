@@ -1,2 +1,10 @@
 .render
 .env*
+.cache
+.devkit
+.claude
+private-prompts
+*.prompts.json
+cookies.txt
+AUTO_HANDOFF.md
+scripts/.*

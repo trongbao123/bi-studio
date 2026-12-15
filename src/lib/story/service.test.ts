@@ -51,6 +51,7 @@ function rowsFor(state: DbState, table: unknown): unknown[] {
 /** Chain truy vấn giả — `await db().select(...).from(...).where(...).orderBy(...).limit(...)` resolve đúng rows theo bảng. */
 function fakeDb(state: DbState) {
   return {
+    execute: async () => [],
     select: () => ({
       from: (table: unknown) => {
         let rows = rowsFor(state, table);

@@ -1,3 +1,4 @@
+import { lifeElderProfileBlock, lifeElderRule, type LifeElderProfile } from "./life-elder";
 // Lượt 1 của Story Architect chuyện đời: 5 phương án cốt truyện cho cùng tiêu đề (đủ 11 mục), tự chấm, chọn phương án tốt nhất.
 // Phần THUẦN (schema zod, prompt, chọn) — gọi AI ở life-architect.ts. Zod KHÔNG dùng .transform (z.toJSONSchema trong ai/cli.ts ném lỗi);
 // refine chỉ chạy sau khi parse nên mọi ràng buộc refine đều được nhắc lại trong prompt.
@@ -133,7 +134,20 @@ export function pickLifeDirection(directions: readonly LifeStoryDirection[], ove
 }
 
 /** Đầu vào prompt Architect: tiêu đề + dàn ý chủ kênh đã chốt, số truyện (chọn kiểu kết) và đồ vật/câu mở đã dùng gần đây. */
-export type LifeArchitectInput = { title: string; outline: string; number: number; avoid?: LifeAvoid; referenceLesson?: string };
+export interface LifeArchitectInput {
+  /** Locked source title. */
+  title: string;
+  /** Locked source outline. */
+  outline: string;
+  /** Story number determines existing rotation. */
+  number: number;
+  /** Recent channel material to avoid repeating. */
+  avoid?: LifeAvoid;
+  /** Existing reference lesson. */
+  referenceLesson?: string;
+  /** New stories bind every Architect and Outline Doctor to the stored narrator. */
+  elderProfile?: LifeElderProfile;
+}
 
 /** System prompt Story Architect (lấy từ kho prompt). */
 export function architectSystem(): string {
@@ -148,6 +162,8 @@ export function architectContext(o: LifeArchitectInput): string {
   const tropes = lifeForbiddenTropes().map((t) => `- ${t.id}: ${t.label}`).join("\n");
   const acts = lifeActs().map((act) => `- ${act}`).join("\n");
   const sections = [
+    o.elderProfile ? lifeElderRule() : "",
+    o.elderProfile ? lifeElderProfileBlock(o.elderProfile) : "",
     promptText(LifePromptKey.ArchitectCtxStory, { title: o.title }),
     promptText(LifePromptKey.ArchitectCtxOutline, { outline: o.outline }),
     promptText(LifePromptKey.ArchitectCtxEnding, { ending: lifeEnding(o.number) }),

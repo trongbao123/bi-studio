@@ -1,4 +1,5 @@
 "use server";
+import { validateLifeElderOwnerApproval } from "@/lib/story/life-elder-hold";
 
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -145,6 +146,8 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
 export async function setApprovedAction(chapterId: number, approved: boolean): Promise<ActionState> {
   return attempt(async () => {
     const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues, openingGate: chapters.openingGate }).from(chapters).where(eq(chapters.id, chapterId));
+
+    if (approved) await validateLifeElderOwnerApproval(chapterId);
     if (approved && !row?.content) throw new Error("Chương chưa có nội dung.");
     // Kênh lịch sử: kịch bản còn lỗi sự thật không được duyệt (duyệt = render).
     const blocked = approved && row ? (await import("@/lib/story/history")).approvalBlockedReason(row) : null;
@@ -153,7 +156,7 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
       .update(chapters)
       .set({ status: approved ? "approved" : row?.content ? "draft" : "outline", updatedAt: new Date() })
       .where(eq(chapters.id, chapterId));
-    if (approved) await queueVideo(chapterId);
+    if (approved) await queueVideo(chapterId, { ownerApproval: true });
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
     // LIFE-OPENING-GATE AC-1/AC-3: cổng mở đầu/kịch bản không chặn duyệt tay (chỉ chặn tự duyệt) — báo rõ chủ

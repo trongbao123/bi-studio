@@ -1,10 +1,13 @@
+import { LIFE_ELDER_REWRITE_CHAPTER_COLUMN } from "@/lib/story/constants/life-elder-rewrite.constant";
+import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
+import type { LifeElderProfile } from "@/lib/story/life-elder";
 import { RadioClipSource } from "@/lib/enums/RadioClipSource.enum";
 import { sql } from "drizzle-orm";
 import type { RadioScene } from "../../pipeline/enums/RadioScene.enum";
 import { RadioImportStatus } from "@/lib/radio-library-types";
 import type { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import type { ManualEditLease } from "@/lib/crew/manual-edit-lease";
-import { bigint, boolean, check, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
@@ -120,6 +123,8 @@ export const chapters = pgTable(
     openingGate: jsonb("opening_gate").$type<OpeningGateState | null>(),
     /** Chuyện đời: hồ sơ truyện do Story Architect dựng một lần trước lượt viết đầu — null = chưa có/đã hết hiệu lực (xem `currentLifeBible`). */
     storyBible: jsonb("story_bible").$type<LifeStoryBible | null>(),
+    /** Persisted narrator age, gender and elder audience topic; absent for legacy chapters. */
+    elderProfile: jsonb("elder_profile").$type<LifeElderProfile | null>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -136,6 +141,8 @@ export type VideoMeta = {
   musicSources?: { asset: string; engine: "kaggle" | "cpu" | "library" }[];
   /** liferewrite đang viết lại truyện (chương tạm trống) — render hoãn nhận video. */
   slimRewriting?: boolean;
+  /** Elder queue hold remains until the owner approves the completed rewrite. */
+  elderRewriteState?: LifeElderRewriteState;
   /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */
   slimRewriteAt?: string;
   manualEditLease?: ManualEditLease;
@@ -398,4 +405,34 @@ export const radioClips = pgTable("radio_clips", {
   check("radio_clips_scene_check", sql`${table.scene} IN ('village','rice','market','night','rain','hospital','river','house','kitchen','temple')`),
   check("radio_clips_seconds_check", sql`${table.seconds} > 0`),
   check("radio_clips_status_check", sql`${table.status} IN ('pending','ready','failed')`),
+]);
+
+/** Durable source snapshot and owner approval state for elder rewrites. */
+export const lifeElderRewrites = pgTable("life_elder_rewrites", {
+  /** One migration job per source chapter. */
+  chapterId: integer(LIFE_ELDER_REWRITE_CHAPTER_COLUMN).primaryKey().references(() => chapters.id, { onDelete: "cascade" }),
+  /** Original chapter, series and every sibling video before staging. */
+  source: jsonb("source").notNull(),
+  /** Exact staged chapter and sibling video records required by the source compare and swap. */
+  sourceVersion: jsonb("source_version").notNull(),
+  /** Pending, generating, awaiting_approval or approved. */
+  state: text("state").$type<LifeElderRewriteState>().notNull().default(LifeElderRewriteState.Pending),
+  /** Last durable reservation time; crashed work can be retried next Vietnam day. */
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+});
+
+/** Irrevocable AI attempt slots enforce the daily token budget across workers. */
+export const lifeElderRewriteAttempts = pgTable("life_elder_rewrite_attempts", {
+  /** Calendar day computed by PostgreSQL in Asia/Ho_Chi_Minh. */
+  rewriteDate: date("rewrite_date").notNull(),
+  /** Only slots one and two exist. */
+  slot: integer("slot").notNull(),
+  /** Chapter whose AI attempt consumes this slot. */
+  chapterId: integer(LIFE_ELDER_REWRITE_CHAPTER_COLUMN).notNull(),
+  /** Database reservation timestamp, retained on failure or worker loss. */
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  unique("life_elder_rewrite_daily_slot").on(table.rewriteDate, table.slot),
+  unique("life_elder_rewrite_daily_chapter").on(table.rewriteDate, table.chapterId),
+  check("life_elder_rewrite_slot_range", sql`${table.slot} between 1 and 2`),
 ]);

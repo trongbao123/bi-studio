@@ -1,3 +1,4 @@
+import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import { newVideoFormat } from "@/lib/story/visual-format";
 import { TREND_CHANNELS } from "@/lib/trends";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
@@ -377,7 +378,10 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
             .select({ id: videos.id, status: videos.status, publishAt: videos.publishAt, meta: videos.meta })
             .from(videos)
             .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-            .where(eq(chapters.seriesId, s.id))
+            .where(and(
+              eq(chapters.seriesId, s.id),
+              sql`${videos.meta}->>'elderRewriteState' is distinct from ${LifeElderRewriteState.Superseded}`,
+            ))
         ).filter((v) => !v.meta?.compilation && v.status !== "failed" && (!v.publishAt || v.publishAt > now));
         want = Math.min(s.chaptersPerDay, Math.max(0, BUFFER - stock.length));
         if (!want) console.log(`  kho đủ ${stock.length}/${BUFFER} video chờ đăng — chưa cần viết thêm`);

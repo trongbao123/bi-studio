@@ -4,6 +4,10 @@ import { list, text, type PromptSpec } from "./spec";
 
 /** Loại và biến của từng khoá chuyện đời. */
 export const LIFE_PROMPT_SPECS: Record<LifePromptKey, PromptSpec> = {
+  [LifePromptKey.ElderRule]: text(),
+  [LifePromptKey.ElderProfile]: text(LifePromptVar.Age, LifePromptVar.Gender, LifePromptVar.TopicGroup),
+  [LifePromptKey.ElderTitleRule]: text(),
+  [LifePromptKey.ElderRewritePrompt]: text(LifePromptVar.Context, LifePromptVar.Outline, LifePromptVar.Title),
   [LifePromptKey.BannedPhrases]: list(),
   [LifePromptKey.ClichePhrases]: list(),
   [LifePromptKey.OpeningBannedPhrases]: list(),
