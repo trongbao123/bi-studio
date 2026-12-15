@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { VisualFormat } from "./visual-format";
 import { queueVideo } from "./videos";
 
 const mocks = vi.hoisted(() => ({
-  paused: vi.fn(), insert: vi.fn(), values: vi.fn(), returning: vi.fn(),
+  select: vi.fn(), paused: vi.fn(), insert: vi.fn(), values: vi.fn(), returning: vi.fn(),
   update: vi.fn(), set: vi.fn(), where: vi.fn(), heldReturning: vi.fn(),
 }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
-vi.mock("@/db", () => ({ db: () => ({ insert: mocks.insert, update: mocks.update }) }));
+vi.mock("@/db", () => ({ db: () => ({ select: mocks.select, insert: mocks.insert, update: mocks.update }) }));
 
 /** Bản ghi video đang giữ vì liferewrite chưa qua cổng (`heldIds` rỗng = không có). */
 function stubHeldRewrite(heldIds: number[]) {
@@ -30,13 +31,14 @@ describe("automatic render dispatch", () => {
     stubHeldRewrite([]);
     if (paused === "unavailable") mocks.paused.mockRejectedValue(new Error("settings unavailable"));
     else mocks.paused.mockResolvedValue(paused);
+    mocks.select.mockReturnValue({ from: () => ({ innerJoin: () => ({ where: async () => [{ channel: "chuyen-doi", genre: "Chuyện đời" }] }) }) });
     mocks.insert.mockReturnValue({ values: mocks.values });
     mocks.values.mockReturnValue({ returning: mocks.returning });
     mocks.returning.mockResolvedValue([{ id: 41 }]);
     const dispatch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", dispatch);
     expect(await queueVideo(10)).toBe(41);
-    expect(mocks.values).toHaveBeenCalledWith({ chapterId: 10 });
+    expect(mocks.values).toHaveBeenCalledWith({ chapterId: 10, visualFormat: VisualFormat.RADIO });
     expect(dispatch).toHaveBeenCalledTimes(paused ? 0 : 1);
   });
 });

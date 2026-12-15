@@ -1,0 +1,182 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { chapters, series, videos } from "@/db/schema";
+import { defaultEdl, type DirectorShot } from "@/lib/crew/edl";
+import { assembleLifeTeaser } from "@/lib/story/life-teaser";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../tests/fixtures/prompt-pack";
+import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
+import * as ffmpegTools from "./ffmpeg";
+import * as tts from "./tts-vieneu";
+import { renderVideo } from "./render";
+import { VIENEU_VOICE_FEMALE, VIENEU_VOICE_MALE } from "./tts-vieneu";
+
+const fixture = vi.hoisted(() => ({
+  videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
+  voice: { gender: "female", age: 63 }, text: "Tôi trở về ngôi nhà cũ.",
+  cues: [
+    { start: 0, end: 1, text: "Cánh cổng đã khóa." },
+    { start: 1, end: 2, text: "Chuyện bắt đầu từ sáng hôm ấy." },
+    { start: 2, end: 3, text: "Tôi trở về ngôi nhà cũ." },
+  ],
+  credit: "Video nền Pixabay: Ngọc Lan",
+  assets: vi.fn(), compositor: vi.fn(), voiceEngine: vi.fn(), movie: vi.fn(),
+  revision: vi.fn(), snapshot: vi.fn(), saveManual: vi.fn(), persist: vi.fn(),
+}));
+vi.mock("@/db", () => ({
+  db: () => ({
+    select: () => ({ from: (table: unknown) => ({ where: async () => {
+      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ" }, youtubeVideoId: "uploaded" }];
+      if (table === chapters) return [{ id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text) }];
+      if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
+      return [];
+    } }) }),
+    update: () => ({ set: fixture.persist }),
+    insert: () => ({ values: () => ({ onConflictDoUpdate: async () => undefined }) }),
+  }),
+}));
+vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
+vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: () => false }));
+vi.mock("./render-dispatch", () => ({ claimRenderJob: () => ({ state: "claimed", publishAt: new Date() }) }));
+vi.mock("./crew", () => ({
+  runUrl: () => null, CrewRecorder: class { start() { return { done: vi.fn(), fail: vi.fn() }; } },
+}));
+vi.mock("@/lib/ai/job-usage", () => ({ recordLocalDuration: vi.fn() }));
+vi.mock("@/lib/notify", async (original) => ({ ...await original<typeof import("@/lib/notify")>(), notify: vi.fn() }));
+vi.mock("@/lib/trends", () => ({ loadTrends: vi.fn(), freshInsights: vi.fn(), seoHints: vi.fn() }));
+vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: () => "", withCrewLessons: ({ text }: { text: string }) => text }));
+vi.mock("@/lib/seo-optimize", () => ({ AI_NOTE: "AI", optimizeMeta: (meta: unknown) => ({ meta }) }));
+vi.mock("@/lib/ai", async (original) => ({ ...await original<typeof import("@/lib/ai")>(), textProvider: () => ({ lastModel: "fixture" }) }));
+vi.mock("./hero", () => ({ heroRef: () => ({ look: "áo xanh", file: null }) }));
+vi.mock("./prompts", () => ({
+  scenePrompts: () => [{ prompt: "Nhà cũ", action: false }],
+  metaRequest: () => ({ system: "", prompt: "" }), scenesRequest: () => ({ system: "", prompt: "" }),
+  videoMeta: () => ({ title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", description: "Mô tả", tags: [], shortTitle: "Short", shortDescription: "Mô tả", thumbnailPrompt: "portrait", thumbnailText: "NHÀ CŨ", characterLook: "áo xanh" }),
+}));
+vi.mock("./voice-cast", async (original) => ({ ...await original<typeof import("./voice-cast")>(),
+  directScript: (text: string) => ({ narrator: fixture.voice, characters: [], turns: [{ speaker: "narrator", style: "", text }] }),
+}));
+vi.mock("./voice-engines-policy", async (original) => ({ ...await original<typeof import("./voice-engines-policy")>(), narrateUsingEngines: fixture.voiceEngine }));
+vi.mock("@/lib/story/life-director", async (original) => ({ ...await original<typeof import("@/lib/story/life-director")>(),
+  directLifeStory: () => ({ cast: [], places: [] }),
+  lifeScenesFromDirection: () => ({ scenes: [{ start: 0, end: 3, text: fixture.text }], prompts: [{ action: false, prompt: "Cảnh nhà cũ", hero: false }] }),
+}));
+vi.mock("./crew/film-editor", () => ({ prepareRenderEdit: ({ shots }: { shots: DirectorShot[] }) => ({ edl: defaultEdl(shots, "chuyen-doi") }) }));
+vi.mock("./crew/pre-render", () => ({ refineEdlForRetention: ({ edl }: { edl: unknown }) => edl, shouldPrepareCrewMedia: () => false }));
+vi.mock("./music-tracks", () => ({ approvedTracksByMood: () => ({}), isAiMusicFile: () => false }));
+vi.mock("./life-score", () => ({ scoreLifeHook: () => [], renderLifeScore: () => null, lifeMusicPlan: () => [] }));
+vi.mock("./sfx-release", () => ({ generatedSfxTrack: () => null }));
+vi.mock("./images", () => ({ imagesReady: () => true, drawImage: async () => "fixture" }));
+vi.mock("./ffmpeg", async (original) => ({ ...await original<typeof import("./ffmpeg")>(),
+  ffmpeg: async (args: string[]) => writeFile(args[args.length - 1], "encoded"),
+}));
+vi.mock("./render-kaggle", async (original) => ({ ...await original<typeof import("./render-kaggle")>(),
+  shouldRenderOnKaggle: () => true, renderOnKaggle: fixture.movie,
+}));
+vi.mock("./radio-assets", () => ({ prepareRadioAssets: fixture.assets }));
+vi.mock("./radio-compositor", () => ({ renderRadioVideo: fixture.compositor }));
+vi.mock("./life-revision", () => ({ runLifeRevision: fixture.revision }));
+vi.mock("./manual-life-input", () => ({ snapshotLifeInput: fixture.snapshot }));
+vi.mock("@/lib/crew/edl-draft", () => ({ saveManualSource: fixture.saveManual }));
+vi.mock("./playlist", () => ({ seriesPlaylist: () => null }));
+vi.mock("./description", () => ({ segmentsFromCues: () => [], enrichDescription: (meta: unknown) => meta }));
+vi.mock("@/lib/crew/publish-policy", () => ({ publishPolicy: () => ({}) }));
+vi.mock("./crew/revision", () => ({ reviewFinalExport: () => ({ decision: "publish", issues: [] }), videoQcFromRevision: (review: unknown) => review }));
+vi.mock("./youtube", () => ({ autoPublishEligible: () => false }));
+vi.mock("./release", async (original) => ({
+  ...await original<typeof import("./release")>(),
+  ensureRelease: () => 1, restoreImages: () => 0, restoreTts: () => 0, saveTts: vi.fn(async () => undefined),
+  savePlanCache: vi.fn(async () => undefined), uploadAsset: async () => fixture.assetId, fitForRelease: (file: string) => file,
+}));
+
+let work: string;
+beforeEach(async () => {
+  vi.clearAllMocks();
+  fixture.episodeChapters = 0;
+  installPromptPack({ ...buildFixturePack(), "life.voice_male_title_cues": { list: ["người cha"] } });
+  vi.stubEnv("VIDIQ_API_KEY", "");
+  vi.stubEnv("TTS_ENGINE", "vieneu");
+  vi.stubEnv("TTS_HOST", "local");
+  vi.stubEnv("GITHUB_ACTIONS", "");
+  vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Unexpected network call"); }));
+  work = await mkdtemp(path.join(tmpdir(), "radio-dispatch-"));
+  const resolve = path.resolve;
+  vi.spyOn(path, "resolve").mockImplementation((...parts: string[]) => parts[0] === `.render/video-${fixture.videoId}` || parts[0] === "pipeline/music" ? work : resolve(...parts));
+  fixture.persist.mockReturnValue({ where: async () => undefined });
+  fixture.voiceEngine.mockImplementation(({ engines }) => ({ engine: engines[0], result: { seconds: 3, cues: fixture.cues, audio: "voice.wav" } }));
+  fixture.assets.mockResolvedValue({
+    portrait: "host.png", seconds: 3, backgrounds: [{ seconds: 3, file: "rice.mp4" }],
+    segments: [{ seconds: 3, query: "rice fields" }], radioClipIds: [37], stockCredit: fixture.credit, imagesUsed: 1,
+  });
+  fixture.movie.mockResolvedValue({ gpuSeconds: 1, megabytes: 1, drift: 0 });
+  fixture.revision.mockImplementation(({ file }) => ({ file, measured: 3, problems: [], qc: { issues: [] }, decision: "publish" }));
+  fixture.snapshot.mockResolvedValue({ name: "scene-input" });
+  fixture.saveManual.mockResolvedValue(undefined);
+});
+afterEach(async () => {
+  installPromptPack(buildFixturePack());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  if (work) await rm(work, { recursive: true, force: true });
+});
+
+it("AC-1 radio binds the script narrator, stock attribution and original captions to the exported asset", async () => {
+  fixture.format = VisualFormat.RADIO;
+  await renderVideo(fixture.videoId);
+  expect(fixture.assets).toHaveBeenCalledWith(expect.objectContaining({ narrator: fixture.voice, cues: fixture.cues }));
+  expect(fixture.voiceEngine).toHaveBeenCalledWith(expect.objectContaining({ engines: expect.arrayContaining([expect.objectContaining({ narrator: VIENEU_VOICE_FEMALE })]) }));
+  expect(fixture.compositor).toHaveBeenCalledWith(expect.objectContaining({
+    portrait: "host.png", channel: "Chuyện Đời Lắng Đọng", backgrounds: [{ seconds: 3, file: "rice.mp4" }],
+    narration: { audio: "voice.wav", seconds: 3, cues: fixture.cues },
+  }));
+  expect(await readFile(path.join(work, "youtube.txt"), "utf8")).toContain(fixture.credit);
+  expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({ status: "published",
+    meta: expect.objectContaining({ exportCaptions: { assetId: fixture.assetId, cues: fixture.cues } }),
+  }));
+  const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
+  expect(usageWrites).toEqual([expect.objectContaining({ status: "published", radioClipIds: [37] })]);
+  expect(usageWrites[0].meta).not.toHaveProperty("radioClipIds");
+  expect(fixture.movie).not.toHaveBeenCalled();
+  expect(fixture.revision).not.toHaveBeenCalled();
+  expect(fixture.saveManual).not.toHaveBeenCalled();
+});
+
+it("AC-2 keeps usage of the last completed export after a failed radio rerender", async () => {
+  fixture.format = VisualFormat.RADIO;
+  fixture.compositor.mockRejectedValueOnce(new Error("Encoding failed"));
+
+  await expect(renderVideo(fixture.videoId)).rejects.toThrow("Encoding failed");
+  const writes = fixture.persist.mock.calls.map(([patch]) => patch);
+  expect(writes).toContainEqual(expect.objectContaining({ status: "failed" }));
+  expect(writes.every(patch => !("radioClipIds" in patch))).toBe(true);
+});
+
+it("AC-1 a legacy row without a format still exports scene images and its editable manual source", async () => {
+  fixture.format = null;
+  await renderVideo(fixture.videoId);
+  expect(fixture.assets).not.toHaveBeenCalled();
+  expect(fixture.compositor).not.toHaveBeenCalled();
+  expect(fixture.voiceEngine).toHaveBeenCalledWith(expect.objectContaining({ engines: expect.arrayContaining([expect.objectContaining({ narrator: VIENEU_VOICE_MALE })]) }));
+  expect(fixture.movie).toHaveBeenCalledWith(expect.objectContaining({ imageFiles: new Map([[0, path.join(work, "long-img-0.jpg")]]) }));
+  expect(fixture.revision).toHaveBeenCalledOnce();
+  expect(fixture.snapshot).toHaveBeenCalledWith(expect.objectContaining({ voice: "voice.wav", manifest: expect.objectContaining({ prompts: [expect.objectContaining({ prompt: "Cảnh nhà cũ" })] }) }));
+  expect(fixture.saveManual).toHaveBeenCalledWith(fixture.videoId, expect.objectContaining({ assetId: fixture.assetId, cues: fixture.cues, bundle: { name: "scene-input" } }));
+});
+
+
+it("AC-2 clears previous radio usage only when an internal episode chapter finishes", async () => {
+  fixture.format = VisualFormat.RADIO;
+  fixture.episodeChapters = 3;
+  vi.spyOn(tts, "speakVieneu").mockResolvedValue(undefined);
+  vi.spyOn(ffmpegTools, "duration").mockResolvedValue(3);
+  vi.spyOn(ffmpegTools, "ffmpegLog").mockResolvedValue("");
+
+  await renderVideo(fixture.videoId);
+
+  expect(fixture.assets).not.toHaveBeenCalled();
+  const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
+  expect(usageWrites).toEqual([expect.objectContaining({ status: "ready", radioClipIds: [] })]);
+});
