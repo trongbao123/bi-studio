@@ -2366,7 +2366,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         return { start, end, scene, clipId, portraitFile };
       };
       const segments = longScenes.map(captureSegment);
-      meta.radioTimeline = { assetId, segments, media: recordedRadioMedia };
+      meta.radioTimeline = { assetId, segments, media: recordedRadioMedia, narratorVoice: voice };
     }
     if (assetId && !editableSceneEdl) {
       meta.exportCaptions = { assetId, cues: fullCues };

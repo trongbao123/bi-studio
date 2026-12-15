@@ -57,8 +57,8 @@ export function changedRadioSegments({ source, entries, afterRevision }: ExportC
     return changed;
   };
   const changedCues = after.cues.filter(hasChangedText);
-  const oldPortraits = redrawRevisions(previous);
-  const newPortraits = redrawRevisions(entries);
+  const oldPortraits = requestedPortraitFiles(previous);
+  const newPortraits = requestedPortraitFiles(entries);
   const affected = dirtyRadioSegments({ entries, afterRevision, cues: source.cues, segments: source.segments });
   const candidates = new Set(affected);
   const needsRender = (segment: RadioEditorSegment, index: number) => {
@@ -67,7 +67,9 @@ export function changedRadioSegments({ source, entries, afterRevision }: ExportC
     }
 
     const old = before.segments[index];
-    const changedVisual = old.clipId !== segment.clipId || old.portraitFile !== segment.portraitFile || oldPortraits.get(segment.index) !== newPortraits.get(segment.index);
+    const oldPortrait = old.portraitFile ?? oldPortraits.get(segment.index);
+    const newPortrait = segment.portraitFile ?? newPortraits.get(segment.index);
+    const changedVisual = old.clipId !== segment.clipId || oldPortrait !== newPortrait;
     const changedCue = changedCues.some(cue => cue.start < segment.end && cue.end > segment.start);
 
     return changedVisual || changedCue;
@@ -79,14 +81,14 @@ export function changedRadioSegments({ source, entries, afterRevision }: ExportC
 }
 
 /** Hai yêu cầu vẽ lại có thể đều chưa có tên ảnh trên Release. */
-function redrawRevisions(entries: readonly RadioEditEntry[]) {
-  const revisions = new Map<number, number>();
+function requestedPortraitFiles(entries: readonly RadioEditEntry[]) {
+  const files = new Map<number, string>();
   for (const entry of resolveRadioChanges(entries)) {
-    if (entry.change.kind === RadioEditKind.Redraw) revisions.set(entry.segmentIndex, entry.revision);
-    if (entry.change.kind === RadioEditKind.Portrait) revisions.delete(entry.segmentIndex);
+    if (entry.change.kind === RadioEditKind.Redraw) files.set(entry.segmentIndex, `radio-narrator-edit-${entry.revision}.png`);
+    if (entry.change.kind === RadioEditKind.Portrait) files.delete(entry.segmentIndex);
   }
 
-  return revisions;
+  return files;
 }
 
 /** Timeline gốc và lịch sử của riêng generation đang xuất. */

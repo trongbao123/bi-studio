@@ -76,6 +76,8 @@ export interface RadioTimelineSegment {
 
 /** Bằng chứng timeline thuộc cùng file media mà Studio đang phát. */
 export interface RadioTimeline {
+  /** Giọng đã chọn theo hồ sơ phân vai của truyện này. */
+  narratorVoice?: string;
   /** ID asset của video dài. */
   assetId: number;
   /** ID giọng và hình đã được lưu cùng lượt tạo video dài. */

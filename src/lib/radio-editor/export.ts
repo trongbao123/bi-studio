@@ -20,6 +20,8 @@ const EXPORT_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 
 /** Đóng băng dữ liệu lúc xếp hàng để runner không lấy nhầm bản sửa sau đó. */
 export interface RadioExportSnapshot {
+  /** Giọng thực tế đã chọn khi phân vai; bản cũ chỉ có nội dung truyện để nhận diện. */
+  narratorVoice?: string;
   /** Timeline của bản gốc dùng để phục hồi một thay đổi đã xuất. */
   source: RadioEditorModel;
   /** Asset gốc vẫn tồn tại trên Release khi thay con trỏ long.mp4. */
@@ -47,9 +49,9 @@ export async function readRadioExportBaseline(videoId: number, currentAssetId: n
     return null;
   }
 
-  const { source, assets, revision } = job.output as RadioExportSnapshot;
+  const { source, assets, revision, narratorVoice } = job.output as RadioExportSnapshot;
 
-  return { source, assets, revision };
+  return { source, assets, revision, narratorVoice };
 }
 
 /** Chỉ tải metadata theo dõi, tránh chuyển toàn bộ bản nháp vào header trang. */
@@ -131,7 +133,8 @@ export async function enqueueRadioExport({ videoId, revision }: QueueRadioExport
     const assetEntries = Object.entries(video.assets);
     const portraitEntries = assetEntries.filter(([file]) => /^radio-narrator-[\w-]+\.png$/u.test(file));
     const portraits = Object.fromEntries(portraitEntries);
-    const snapshot: RadioExportSnapshot = { source, portraits, assets: baseline?.assets ?? sourceAssets,
+    const narratorVoice = baseline?.narratorVoice ?? video.meta?.radioTimeline?.narratorVoice;
+    const snapshot: RadioExportSnapshot = { source, narratorVoice, portraits, assets: baseline?.assets ?? sourceAssets,
       currentAssetId, revision, segments, edits: resolveRadioChanges(entries) };
     const [job] = await connection.insert(crewJobs).values({ videoId, role: RADIO_EXPORT_CONTRACT.role, model: RADIO_EXPORT_WORKER,
       status: RadioJobStatus.Queued, attempt: revision, startedAt: new Date(), output: snapshot }).returning({ id: crewJobs.id });

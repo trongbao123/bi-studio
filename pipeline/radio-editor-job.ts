@@ -208,7 +208,8 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
   }
 
   const sourceMovie = snapshot.currentAssetId === baseId ? base : current;
-  const voice = vieneuVoiceFor(lifeVoice(request.story, model.title)).replace(VIENEU_PREFIX, "");
+  const castVoice = snapshot.narratorVoice ?? lifeVoice(request.story, model.title);
+  const voice = vieneuVoiceFor(castVoice).replace(VIENEU_PREFIX, "");
   const mix = baseId ? base : dry;
   const audio = await radioEditorAudio({ dir, videoId: model.videoId, releaseId, assets, snapshot,
     voice, dry, mix, cues: model.cues });
@@ -288,7 +289,7 @@ function finishedRadioTimeline({ model, snapshot, assetId, media }: FinishedRadi
   };
   const persistedSegments = model.segments.map(persistedSegment);
 
-  return { assetId, segments: persistedSegments, media };
+  return { assetId, segments: persistedSegments, media, narratorVoice: snapshot.narratorVoice };
 }
 
 /** Chỉ một runner nhận job; chuyển con trỏ media sau khi đối chiếu lại nguồn đã khoá. */
