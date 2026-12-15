@@ -17,6 +17,7 @@ it("cho phép SELECT trong transaction READ ONLY, chặn UPDATE trước khi g�
   const { sql } = await import("drizzle-orm");
   const begin = vi.fn(async (_mode, work) => work({ unsafe: () => ({ values: () => Promise.resolve([[1]]) }) }));
   vi.doMock("postgres", () => ({ default: () => ({ begin, end: vi.fn() }) }));
+  vi.stubEnv("DB_URL", "");
   vi.stubEnv("DATABASE_URL", "postgres://preview.invalid/test");
   try {
     const { db } = await import("../scripts/life-meta-preview-db");
