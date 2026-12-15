@@ -155,12 +155,20 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
     await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } })).rejects.toThrow("Tuổi người kể");
   });
 
-  it.each(["blocked", "pending"] as const)("AC-8 full rewrite cannot succeed with a %s Script Doctor verdict", async status => {
+  it("AC-8 full rewrite cannot succeed with an ungraded pending Script Doctor verdict", async () => {
     const ai = provider();
     vi.mocked(ai.generateText).mockResolvedValue(BODY.repeat(1000));
-    vi.mocked(runScriptCriticRounds).mockResolvedValue({ text: BODY, gate: { status, reason: "synthetic held verdict" }, warning: null });
+    vi.mocked(runScriptCriticRounds).mockResolvedValue({ text: BODY, gate: { status: "pending", reason: "synthetic ungraded verdict" }, warning: null });
     await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai })).rejects.toThrow("Script Doctor tuổi già chưa đạt");
     expect(attachLifeTeaser).not.toHaveBeenCalled();
+  });
+
+  it("AC-8 keeps a below-threshold Script Doctor draft for owner review with the blocked reason", async () => {
+    const ai = provider();
+    vi.mocked(ai.generateText).mockResolvedValue(BODY.repeat(1000));
+    vi.mocked(runScriptCriticRounds).mockResolvedValue({ text: BODY.repeat(1000), gate: { status: "blocked", reason: "Script Doctor chấm 79/100 (dưới 83)" }, warning: null });
+    const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai });
+    expect(candidate.openingGate).toEqual({ status: "blocked", reason: "Script Doctor chấm 79/100 (dưới 83)" });
   });
 
   it("AC-9 preview can show the graded best outline at round limit without claiming acceptance", async () => {
