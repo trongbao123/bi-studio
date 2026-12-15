@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AI_NOTE } from "@/lib/seo-optimize";
-import { composeDescription, segmentCount, segmentsFromCues, segmentsFromText, splitBody } from "./description";
+import { composeDescription, enrichDescription, segmentCount, segmentsFromCues, segmentsFromText, splitBody } from "./description";
 
 describe("mô tả YouTube", () => {
   it("số mốc 4–8 theo độ dài", () => {
@@ -33,4 +33,41 @@ describe("mô tả YouTube", () => {
     expect(again.body).toBe("Thân bài #TruyenAudio");
     expect(again.credit).toBe("\n\nNhạc nền: x");
   });
+});
+
+it("giữ mốc đo và công bố AI khi đặt tên mốc truyện đời thất bại", async () => {
+  const ai = await import("@/lib/ai");
+  const generate = vi.spyOn(ai, "textProvider").mockImplementation(() => { throw new Error("quota"); });
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const meta = { title: "10 năm sau", description: "10 năm sau\n\n" + AI_NOTE, tags: [], shortTitle: "", shortDescription: "" };
+    const segments = [{ start: 0, text: "Ông trở về nhà." }, { start: 178, text: "Đứa con đóng cổng." }];
+    const result = await enrichDescription(meta, { segments, seriesId: 1, chapterNumber: 3, standaloneLife: true });
+    expect(result.description).toContain("00:00");
+    expect(result.description).toContain("02:58");
+    expect(result.description.indexOf("02:58")).toBeLessThan(result.description.indexOf(AI_NOTE));
+    expect(warning).toHaveBeenCalled();
+  } finally {
+    generate.mockRestore();
+    warning.mockRestore();
+  }
+});
+
+it("không thêm dữ kiện ngoài lời kể vào mô tả sau bước soát metadata", async () => {
+  const ai = await import("@/lib/ai");
+  const unsupported = "Người cha đạp xe về";
+  const generateJson = vi.fn()
+    .mockResolvedValueOnce({ titles: ["Mở đầu", unsupported] })
+    .mockResolvedValueOnce({ issues: [{ quote: unsupported, verdict: "mau-thuan", note: "Anh đi bộ.", fix: "" }] });
+  const provider = vi.spyOn(ai, "textProvider").mockReturnValue({ generateJson } as never);
+  try {
+    const segments = [{ start: 0, text: "Anh xuống xe khách." }, { start: 180, text: "Anh đi bộ về." }];
+    const { lifeSegmentTimestampLines } = await import("./description");
+    const lines = await lifeSegmentTimestampLines(segments);
+    expect(lines).not.toContain(unsupported);
+    expect(lines).toContain("03:00 Phần 2");
+    expect(generateJson.mock.calls[1][0].prompt).toContain("Anh đi bộ về.");
+  } finally {
+    provider.mockRestore();
+  }
 });

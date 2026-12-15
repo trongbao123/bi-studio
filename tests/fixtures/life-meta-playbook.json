@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "titleRules": "Titre test",
+  "descriptionRules": "Description test",
+  "thumbnailRules": "Image test",
+  "audienceTags": [
+    "nhóm mẫu 1",
+    "nhóm mẫu 2",
+    "nhóm mẫu 3",
+    "nhóm mẫu 4",
+    "nhóm mẫu 5",
+    "nhóm mẫu 6",
+    "nhóm mẫu 7",
+    "nhóm mẫu 8",
+    "nhóm mẫu 9"
+  ],
+  "examples": [
+    {
+      "title": "Truyện mẫu 1",
+      "description": "Mô tả thử"
+    },
+    {
+      "title": "Truyện mẫu 2",
+      "description": "Mô tả thử"
+    },
+    {
+      "title": "Truyện mẫu 3",
+      "description": "Mô tả thử"
+    }
+  ]
+}

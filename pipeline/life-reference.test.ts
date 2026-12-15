@@ -1,3 +1,4 @@
+import { fixturePlaybook } from "../tests/fixtures/life-meta-playbook";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const rawKey = "life_reference_raw_v1";
@@ -6,7 +7,7 @@ const sentence = "Mẹ bước vào cửa rồi nhìn xuống bàn tay run run."
 const caption = `WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n${sentence}\n\n00:00:10.000 --> 00:00:20.000\n${sentence}\nBà ngồi xuống.`;
 
 const mocks = vi.hoisted(() => ({
-  withReservedTransaction: vi.fn(),
+  withReservedTransaction: vi.fn(), inspectThumbnails: vi.fn(),
   execute: vi.fn(), generate: vi.fn(), loadSecrets: vi.fn(), delay: vi.fn(),
   done: vi.fn(), skip: vi.fn(), fail: vi.fn(),
   rows: new Map<string, unknown>(),
@@ -26,6 +27,7 @@ vi.mock("node:fs/promises", () => ({
 vi.mock("@/db", () => {
   const database = {
     select: (fields: Record<string, unknown>) => ({ from: () => ({ where: async () => {
+      if ("key" in fields && "value" in fields) return [...mocks.rows].map(([key, value]) => ({ key, value }));
       if ("channelId" in fields) return mocks.channels;
       if ("value" in fields && !("version" in fields)) return [{ value: mocks.rows.get(derivedKey) }];
       if (!mocks.rows.has(rawKey)) return [];
@@ -41,6 +43,7 @@ vi.mock("@/db", () => {
   };
   return { db: () => database };
 });
+vi.mock("./life-reference-vision", () => ({ inspectRivalThumbnails: mocks.inspectThumbnails }));
 vi.mock("@/db/transaction", () => ({ withReservedTransaction: mocks.withReservedTransaction }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: mocks.loadSecrets }));
 vi.mock("@/lib/ai", () => ({ textProvider: () => ({ generateJson: mocks.generate, lastModel: "test" }) }));
@@ -51,11 +54,16 @@ import { collectLifeReferences } from "./life-reference";
 const candidate = { id: "abcdefghijk", title: "Chuyện gia đình", channel: "Ngoài", channel_id: "other", duration: 3600, view_count: 1000 };
 const analysis = { hookNote: "Người kể bắt gặp một cuộc cãi vã.", hookType: "[life.reference_hook_types#1]", mainConflictMinute: 1, escalationMinutes: [5, 15], dialoguePercent: 40, climaxMechanism: "[life.climax_labels#1]", endingStyle: "[life.reference_ending_styles#1]", themeGroup: "[life.group_labels#1]", narrativeVoice: "[life.reference_voices#1]" };
 const tenSources = Array.from({ length: 10 }, (_, index) => ({
-  ...candidate, id: `reference0${index}`, channel_id: `channel${index}`,
+  ...candidate, id: `reference0${index}`, channel_id: `channel${index}`, channel: index === 0 ? "Mái Lá Bờ Ao Radio" : candidate.channel,
 }));
 function searchResults(entries: object[], downloadError?: string) {
   mocks.execute.mockImplementation(async (_file, args: string[]) => {
     if (args.includes("--flat-playlist")) return { stdout: entries.map(entry => JSON.stringify(entry)).join("\n"), stderr: "" };
+    if (args.includes("--skip-download") && !downloadError) {
+      const id = args.at(-1)?.split("v=")[1];
+      const details = entries.find(entry => "id" in entry && entry.id === id);
+      return { stdout: JSON.stringify({ ...details, description: "Mô tả đầy đủ", tags: ["tuổi già"], thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, upload_date: "20261213", channel_follower_count: 210 }), stderr: "" };
+    }
     if (args.includes("--skip-download") && downloadError) throw Object.assign(new Error("download failed"), {stderr: downloadError});
     return { stdout: "2026.11.23", stderr: "" };
   });
@@ -66,6 +74,7 @@ beforeEach(() => {
   vi.stubEnv("LIFE_REFERENCE_CHANNEL_IDS", "");
   mocks.rows.clear();
   mocks.withReservedTransaction.mockImplementation(work => work({
+    select: () => ({ from: () => ({ where: () => ({ for: async () => mocks.rows.has(rawKey) ? [{ key: rawKey }] : [] }) }) }),
     delete: () => ({ where: () => ({ returning: async () => mocks.rows.delete(rawKey) ? [{ key: rawKey }] : [] }) }),
     insert: () => ({ values: (row: { key: string; value: unknown }) => ({
       onConflictDoUpdate: async () => { mocks.rows.set(row.key, row.value); },
@@ -74,7 +83,11 @@ beforeEach(() => {
   mocks.channels = [{ channelId: "mine" }];
   mocks.files = ["reference.vi.vtt"];
   mocks.readFile.mockResolvedValue(caption);
-  mocks.generate.mockImplementation(async ({ schema }) => schema.parse(schema.shape.format
+  mocks.inspectThumbnails.mockImplementation(async (sources: { id: string }[]) =>
+    Object.fromEntries(sources.map(({ id }) => [id, { layout: "Gương mặt bên trái", colors: "Vàng và trắng", emotion: "Sốc", lettering: "Hai dòng viền đen" }])));
+  mocks.generate.mockImplementation(async ({ schema }) => schema.parse(schema.shape.titleRules
+    ? { titleRules: "Câu thoại", descriptionRules: "Nêu tuổi", audienceTags: ["tuổi già", "NGOAI", "nghe kênh Ngoài", "mái lá bờ ao", "mailaboao"], thumbnailRules: "Gương mặt cận" }
+    : schema.shape.format
     ? { format: "narration", isLifeStory: true } : analysis));
   searchResults([candidate]);
 });
@@ -94,6 +107,7 @@ describe("lifereference", () => {
     const rows = mocks.rows.get(rawKey) as { transcript: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: candidate.id, channel: candidate.channel, views: 1000, durationSeconds: 3600 });
+    expect(rows[0]).toMatchObject({ description: "Mô tả đầy đủ", tags: ["tuổi già"], subscribers: 210, uploadedOn: "2026-12-13", thumbnailUrl: `https://i.ytimg.com/vi/${candidate.id}/hqdefault.jpg` });
     expect(rows[0].transcript.split(sentence)).toHaveLength(2);
     expect(rows[0].transcript).toContain("Bà ngồi xuống.");
     expect(mocks.loadSecrets).not.toHaveBeenCalled();
@@ -111,6 +125,42 @@ describe("lifereference", () => {
     expect(mocks.rows.has(rawKey)).toBe(false);
     expect(mocks.rows.get(derivedKey)).toMatchObject({ lesson: expect.any(String), version: 2, videos: expect.arrayContaining([expect.objectContaining({ id: "reference00" })]) });
     expect(JSON.stringify(mocks.rows.get(derivedKey))).not.toContain(sentence);
+    expect(mocks.inspectThumbnails).toHaveBeenCalledOnce();
+    expect(mocks.rows.get("life_meta_playbook_v1")).toMatchObject({ sources: expect.arrayContaining([
+      expect.objectContaining({ subscribers: 210, views: 1000, description: "Mô tả đầy đủ", breakoutRatio: 1000 / 210 }),
+    ]) });
+    expect(mocks.rows.get("life_meta_playbook_v1")).toMatchObject({
+      version: 1, titleRules: "Câu thoại", audienceTags: ["tuổi già"], examples: expect.arrayContaining([expect.objectContaining({ title: candidate.title })]),
+    });
+  });
+  it("dùng tag từ bản seed nếu cả mẫu mới và bản học cũ chỉ còn tên đối thủ", async () => {
+    searchResults(tenSources);
+    await collectLifeReferences("lifereference:fetch:10");
+    mocks.rows.set("life_meta_playbook_v1", { ...fixturePlaybook, audienceTags: ["Ngoài"] });
+    mocks.rows.set("life_meta_playbook_default_v1", fixturePlaybook);
+    const generate = mocks.generate.getMockImplementation()!;
+    mocks.generate.mockImplementation(async request => {
+      const result = await generate(request);
+      return request.schema.shape.titleRules ? { ...result, audienceTags: ["Ngoài"] } : result;
+    });
+
+    await collectLifeReferences("lifereference:analyze");
+    expect(mocks.rows.get("life_meta_playbook_v1")).toMatchObject({ audienceTags: fixturePlaybook.audienceTags });
+  });
+  it("giữ bài học cấu trúc, bản học metadata cũ và lô chờ khi Qwen lỗi", async () => {
+    searchResults(tenSources);
+    await collectLifeReferences("lifereference:fetch:10");
+    const pending = mocks.rows.get(rawKey);
+    const previous = { version: 1, titleRules: "Bản học trước" };
+    mocks.rows.set("life_meta_playbook_v1", previous);
+    mocks.inspectThumbnails.mockRejectedValueOnce(new Error("Qwen timeout"));
+    await expect(collectLifeReferences("lifereference:analyze")).rejects.toThrow(/Qwen timeout/);
+    expect(mocks.rows.get(derivedKey)).toMatchObject({ version: 2, videos: expect.arrayContaining([expect.objectContaining({ id: "reference00" })]) });
+    expect(mocks.rows.get(rawKey)).toEqual(pending);
+    expect(mocks.rows.get("life_meta_playbook_v1")).toBe(previous);
+    await collectLifeReferences("lifereference:analyze");
+    expect(mocks.rows.has(rawKey)).toBe(false);
+    expect(mocks.rows.get("life_meta_playbook_v1")).not.toBe(previous);
   });
   it("dựng lại bản học từ nhãn đã lưu trước khi có hookNote", async () => {
     const { hookNote, ...oldAnalysis } = analysis;
@@ -164,6 +214,16 @@ describe("lifereference", () => {
     expect(mocks.rows.get(rawKey)).toEqual(original);
     expect(mocks.execute).not.toHaveBeenCalled();
   });
+  it("đối chiếu id video và kênh với bản ghi đầy đủ trước khi thu", async () => {
+    mocks.execute.mockImplementation(async (_file, args: string[]) => {
+      if (args.includes("--flat-playlist")) return { stdout: JSON.stringify(candidate), stderr: "" };
+      const changed = { ...candidate, channel_id: "mine", thumbnail: "https://i.ytimg.com/vi/abcdefghijk/default.jpg",
+        description: "Mô tả", tags: [], upload_date: "20261213", channel_follower_count: 210 };
+      return { stdout: JSON.stringify(changed), stderr: "" };
+    });
+    await expect(collectLifeReferences("lifereference:fetch:1")).rejects.toThrow();
+    expect(mocks.rows.has(rawKey)).toBe(false);
+  });
   it("can exclude the owner's channel using env when DB has no channel IDs", async () => {
     mocks.channels = [];
     vi.stubEnv("LIFE_REFERENCE_CHANNEL_IDS", "mine");
@@ -191,14 +251,15 @@ describe("lifereference", () => {
   it.each([
     { files: [], text: caption, reason: "không có phụ đề vi" },
     { files: ["reference.vi.vtt"], text: "WEBVTT", reason: "parse VTT" },
-  ])("reports unusable subtitles ($reason) and cleans the temporary directory", async ({ files, text, reason }) => {
+  ])("keeps original metadata without claiming a transcript ($reason) and cleans the temporary directory", async ({ files, text, reason }) => {
     mocks.files = files;
     mocks.readFile.mockResolvedValue(text);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await expect(collectLifeReferences("lifereference:fetch:1")).rejects.toThrow();
+      await collectLifeReferences("lifereference:fetch:1");
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(reason));
-      expect(mocks.rows.has(rawKey)).toBe(false);
+      expect(mocks.rows.get(rawKey)).toEqual([expect.objectContaining({ id: candidate.id, description: "Mô tả đầy đủ" })]);
+      expect(mocks.rows.get(rawKey)).toEqual([expect.not.objectContaining({ transcript: expect.any(String) })]);
       expect(mocks.rm).toHaveBeenCalledOnce();
     } finally {
       warn.mockRestore();
@@ -238,7 +299,9 @@ describe("lifereference", () => {
     searchResults([candidate, { ...candidate, id: "external123" }, { ...candidate, id: "external456" }]);
     mocks.readFile.mockResolvedValueOnce("WEBVTT");
     await collectLifeReferences("lifereference:fetch:2");
-    expect(mocks.rows.get(rawKey)).toMatchObject([{ id: "external123" }, { id: "external456" }]);
+    const rows = mocks.rows.get(rawKey) as { id: string; transcript?: string }[];
+    expect(rows.filter(row => row.transcript)).toMatchObject([{ id: "external123" }, { id: "external456" }]);
+    expect(rows.find(row => row.id === candidate.id)?.transcript).toBeUndefined();
   });
   it("keeps the pending batch if conflict or escalation times exceed the duration", async () => {
     mocks.generate.mockResolvedValueOnce({ format: "narration", isLifeStory: true })

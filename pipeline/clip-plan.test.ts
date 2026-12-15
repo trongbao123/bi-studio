@@ -81,6 +81,8 @@ describe("mô tả và tag", () => {
     expect(d).toContain("#shorts #truyentutien #truyenaudio #tienhiep #maton");
   });
   it("tag: từ khóa VN trước, bỏ trùng", () => {
+    const published = { lifeMetadataVersion: 1 as const, tags: ["Kênh", "con trai đóng cổng", "tuổi già"] };
+    expect(clipTags(["tìm kiếm khác"], "Bộ truyện", published)).toEqual(published.tags);
     expect(clipTags(["truyện audio", "tu tiên"], "Ma Tôn").slice(0, 3)).toEqual(["truyện audio", "tu tiên", "truyện tu tiên"]);
     expect(clipTags(["Truyện Audio"], "X").filter((t) => t.toLowerCase() === "truyện audio")).toHaveLength(1);
   });

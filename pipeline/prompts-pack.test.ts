@@ -1,3 +1,4 @@
+import { fixturePlaybook } from "../tests/fixtures/life-meta-playbook";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
@@ -27,7 +28,7 @@ afterEach(() => {
 describe("pipeline/prompts — prompt meta và ảnh đọc từ kho (PROMPTS-PRIVATE AC-1, AC-6)", () => {
   it("metaRequest tiên hiệp: system + prompt dựng từ khoá, kèm khối từ khoá và xu hướng", async () => {
     const { metaRequest } = await import("./prompts");
-    const request = metaRequest(XIANXIA, CHAPTER, "kw một", { titlePatterns: ["mẫu A"], thumbnailPatterns: ["mẫu B"] });
+    const request = metaRequest({ series: XIANXIA, chapter: CHAPTER, seo: "kw một", trends: { titlePatterns: ["mẫu A"], thumbnailPatterns: ["mẫu B"] } });
     expect(request.system).toContain(`[${PipelinePromptKey.MetaSystemXianxia}]`);
     expect(request.prompt).toContain(`[${PipelinePromptKey.MetaXianxiaUser}]`);
     expect(request.prompt).toContain(`[${PipelinePromptKey.MetaSeoBlock}]`);
@@ -36,15 +37,16 @@ describe("pipeline/prompts — prompt meta và ảnh đọc từ kho (PROMPTS-PR
 
   it("metaRequest chuyện đời: prompt dựng từ khoá life_user, không có khối từ khoá khi thiếu seo", async () => {
     const { metaRequest } = await import("./prompts");
-    const request = metaRequest(LIFE, CHAPTER);
-    expect(request.prompt).toContain(`[${PipelinePromptKey.MetaLifeUser}]`);
+    const request = metaRequest({ series: LIFE, chapter: CHAPTER, publication: { playbook: fixturePlaybook, channel: { name: "Test", url: "" } } });
+    expect(JSON.parse(request.prompt).sourceStory).toBe(CHAPTER.content);
+    expect(request.prompt).not.toContain(`[${PipelinePromptKey.MetaLifeUser}]`);
     expect(request.prompt).not.toContain(`[${PipelinePromptKey.MetaSeoBlock}]`);
   });
 
   it("metaSchema + lifeMetaSchema là hàm, mô tả trường lấy từ kho", async () => {
     const { lifeMetaSchema, metaSchema } = await import("./prompts");
     expect(describeField(metaSchema(), "description")).toContain(`[${PipelinePromptKey.MetaSchemaDescription}]`);
-    expect(describeField(lifeMetaSchema(), "tags")).toContain(`[${PipelinePromptKey.MetaLifeSchemaTags}]`);
+    expect(describeField(lifeMetaSchema(fixturePlaybook), "tags")).toContain("cụm riêng của truyện");
   });
 
   it("scenesRequest dựng từ khoá image.scenes_*; kiểu vẽ lấy từ artStyle()", async () => {

@@ -22,25 +22,25 @@ describe("narrateScript — không nhấn nhá theo cảm xúc (LIFE-VOICE-CLEAN
   });
 });
 
-describe("tiêu đề video chuyện đời bị khoá theo chapters.title (LIFE-OPENING-PROMISE AC-6)", { timeout: 30_000 }, () => {
+describe("tiêu đề video chuyện đời đã kiểm theo bản học đối thủ", { timeout: 30_000 }, () => {
   const options = ["Mẹ Chồng Đuổi Con Dâu Giữa Trưa Nắng", "Phương Án AI Khác Được Chấm Cao Hơn", "Phương Án AI Thứ Ba"];
 
-  it("vidIQ chấm phương án khác cao hơn vẫn giữ title = chapters.title, chỉ ghi seo.titleOptions", async () => {
+  it("vidIQ chấm phương án khác cao hơn vẫn giữ tiêu đề đã kiểm, chỉ ghi seo.titleOptions", async () => {
     const { chooseVideoTitle } = await import("./life-opening-render");
-    const choice = chooseVideoTitle({ life: true, aiTitle: options[1], chapterTitle: options[0], options, scores: [60, 95, 70], keywords: ["chuyện đời"] });
+    const choice = chooseVideoTitle({ life: true, aiTitle: options[0], options, scores: [60, 95, 70], keywords: ["chuyện đời"] });
     expect(choice.title).toBe(options[0]);
     expect(choice.seo).toEqual({ titleScore: 60, titleOptions: options.map((title, i) => ({ title, score: [60, 95, 70][i] })), keywords: ["chuyện đời"] });
   });
 
-  it("không có điểm vidIQ → title = chapters.title, không có seo.titleOptions", async () => {
+  it("không có điểm vidIQ → giữ tiêu đề đã kiểm, không có seo.titleOptions", async () => {
     const { chooseVideoTitle } = await import("./life-opening-render");
-    const choice = chooseVideoTitle({ life: true, aiTitle: options[1], chapterTitle: options[0], options, scores: null, keywords: [] });
+    const choice = chooseVideoTitle({ life: true, aiTitle: options[0], options, scores: null, keywords: [] });
     expect(choice).toEqual({ title: options[0], seo: undefined });
   });
 
   it("kênh khác (tu tiên/lịch sử) vẫn chọn tiêu đề điểm cao nhất như cũ", async () => {
     const { chooseVideoTitle } = await import("./life-opening-render");
-    const choice = chooseVideoTitle({ life: false, aiTitle: options[0], chapterTitle: "Chương", options, scores: [60, 95, 70], keywords: [] });
+    const choice = chooseVideoTitle({ life: false, aiTitle: options[0], options, scores: [60, 95, 70], keywords: [] });
     expect(choice.title).toBe(options[1]);
     expect(choice.seo?.titleScore).toBe(95);
   });

@@ -8,6 +8,14 @@ describe("life reference AC-1", () => {
     const videos = [video("a"), video("a"), video("b", { views: 500 }), video("own", { channelId: "mine" }), video("short", { durationSeconds: 1199 }), video("en", { language: "en" })];
     expect(selectLifeReferenceVideos({ candidates: videos, ownChannelIds: ["mine"], count: 15 }).map((v) => v.id)).toEqual(["b", "a"]);
   });
+  it("giữ kênh đối thủ cùng ngách dù tên kênh không ghi chữ truyện", () => {
+    const candidates = [
+      video("small", { title: "Chiếc vé còn trong túi áo", channel: "Tâm Sự Bên Giàn Bầu", channelId: "small" }),
+      video("older", { title: "Cánh cửa bếp mở lúc nửa đêm", channel: "Tuổi Già Bên Bờ Giếng", channelId: "older" }),
+      video("abroad", { title: "Tấm bưu thiếp gửi nhầm nhà", channel: "Lá Thư Xa Xứ", channelId: "abroad" }),
+    ];
+    expect(selectLifeReferenceVideos({ candidates, ownChannelIds: [], count: 3 })).toHaveLength(3);
+  });
   it("excludes unrelated story genres", () => {
     expect(selectLifeReferenceVideos({ candidates: [video("horror", { title: "Truyện ma đêm khuya" }), video("fantasy", { title: "Truyện tu tiên dài tập" })], ownChannelIds: [], count: 15 })).toEqual([]);
   });
