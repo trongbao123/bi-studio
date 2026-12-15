@@ -30,7 +30,7 @@ vi.mock("./life-meta-playbook", () => ({ getLifeMetaPlaybook: vi.fn(async () => 
 vi.mock("./editor", async importOriginal => ({ ...await importOriginal<object>(), polishOpening: vi.fn(async (content: string) => ({ content, warning: null })) }));
 vi.mock("../../../pipeline/prompts", () => ({
   metaRequest: vi.fn(() => ({ system: "synthetic metadata", prompt: "synthetic request" })),
-  lifeMetaSchema: () => z.object({ title: z.string(), description: z.string(), titleAlternatives: z.array(z.string()), tags: z.array(z.string()) }),
+  lifeMetaSchema: () => z.object({ title: z.string(), description: z.string(), titleAlternatives: z.array(z.string()), tags: z.array(z.string()), thumbnailText: z.string(), thumbnailTextConfront: z.string(), thumbnailTextReversal: z.string() }),
 }));
 vi.mock("../../../pipeline/life-publication-audit", () => ({ auditLifePublication: vi.fn(async () => []) }));
 vi.mock("./life-teaser-step", () => ({ attachLifeTeaser: vi.fn() }));
@@ -163,6 +163,20 @@ it("AC-1 reports the last actual outline grade even when an earlier grade was hi
 it("AC-1 a rejected locked title stops metadata retries against the identical story and title", async () => {
   vi.mocked(auditLifePublication).mockResolvedValueOnce(["title: synthetic source mismatch"]);
   const ai = provider();
-  await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } })).rejects.toThrow(/tiêu đề/i);
+  await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, videos: [{ youtubeVideoId: null }, { youtubeVideoId: "published" }], preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } })).rejects.toThrow(/tiêu đề/i);
   expect(vi.mocked(ai.generateJson).mock.calls.filter(([request]) => request.job === "seo")).toHaveLength(1);
+});
+
+it("retries unpublished SEO copy and returns the audited title and fresh thumbnail captions", async () => {
+  const ai = provider();
+  const title = "68 Tuổi, Tôi Giữ Sổ Đỏ";
+  const captions = { thumbnailText: "Tôi giữ sổ đỏ", thumbnailTextConfront: "Con dâu đòi nhà", thumbnailTextReversal: "Tôi quyết định tự sống" };
+  vi.mocked(ai.generateJson).mockResolvedValue({ title, description: BODY, tags: [], titleAlternatives: [], ...captions });
+  vi.mocked(auditLifePublication).mockResolvedValueOnce(["title: sửa theo thân truyện"]);
+  const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, videos: [{ youtubeVideoId: null }, { youtubeVideoId: null }], preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+  expect(candidate.title).toBe(title);
+  expect(candidate.thumbnailCaptions).toEqual(captions);
+  expect(auditLifePublication).toHaveBeenLastCalledWith(expect.objectContaining({ draft: expect.objectContaining({ title, ...captions }) }));
+  expect(vi.mocked(ai.generateJson).mock.calls.filter(([request]) => request.job === "seo")).toHaveLength(2);
+  expect(candidate.storyBible.sourceKey).toBe(lifeBibleSourceKey(LOCKED_TITLE, candidate.outline));
 });
