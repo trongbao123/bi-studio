@@ -147,23 +147,30 @@ export async function polishOpening(content: string, base: Prompt, ai: Ai, check
       const opening = splitOpening(current, words).opening;
       const issues = check.lint?.(opening) ?? [];
       const r = await review(ai, opening, check);
-      if (r.pass && !issues.length) return { content: current, warning: null };
+      const accepted = r.pass && issues.length === 0;
+      const needsFinalReview = round === MAX_REWRITES && check.reviewRetainedOpening;
+      if (accepted && !needsFinalReview) {
+        const finalReviewNote = check.reviewRetainedOpening ? r.note : undefined;
+
+        return { content: current, warning: null, finalReviewNote };
+      }
+
       const failed = r.failed.length + issues.length;
       if (failed < best.failed) best = { content: current, failed, rules: r.failed, lint: issues };
-      const needsFinalReview = round === MAX_REWRITES && check.reviewRetainedOpening;
       if (needsFinalReview) {
-        const retainedOpening = splitOpening(best.content, words).opening;
+        const retainedContent = accepted ? current : best.content;
+        const retainedOpening = splitOpening(retainedContent, words).opening;
         const verdict = await review(ai, retainedOpening, check);
         const retainedIssues = check.lint?.(retainedOpening) ?? [];
-        const accepted = verdict.pass && retainedIssues.length === 0;
-        if (accepted) {
-          return { content: best.content, warning: null, finalReviewNote: verdict.note };
+        const retainedOpeningAccepted = verdict.pass && retainedIssues.length === 0;
+        if (retainedOpeningAccepted) {
+          return { content: retainedContent, warning: null, finalReviewNote: verdict.note };
         }
 
         const reasons = [verdict.note, ...retainedIssues].filter(Boolean);
         const warning = reasons.join(" | ") || "Mở đầu chưa đạt sau lượt chấm cuối.";
 
-        return { content: best.content, warning };
+        return { content: retainedContent, warning };
       }
       if (round === MAX_REWRITES || wordCount(opening) > maxRewriteWords(check)) break;
       const fresh = await ai.generateText({ ...rewriteOpeningPrompt(base, opening, { rules: r.failed, lint: issues }, check), maxOutputTokens: 4000, temperature: 0.8, job: "hook" });
