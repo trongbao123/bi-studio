@@ -14,7 +14,7 @@ import { loadSecrets } from "@/lib/secrets";
 import { getLifeMetaPlaybook, nearestLifeMetaExamples } from "@/lib/story/life-meta-playbook";
 import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { isLifeStory } from "@/lib/story/life";
-import { lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
+import { lifeThumbTextRule, lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
 import { accessToken, channelOfVideo, getYoutubeAuth, loadLifeMetadataChannel } from "@/lib/youtube";
 import { ensureRelease, uploadAsset } from "./release";
 import { Tracker } from "./progress";
@@ -27,15 +27,15 @@ import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_CAPTION_GENERATION
 import { auditLifePublication, lifePublicationCopyOf, type LifePublicationCopy } from "./life-publication-audit";
 import { FACT_FIX_ROUNDS } from "@/lib/story/fact-check";
 import { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
-import { lifeThumbnailCaptionIssues } from "./life-thumb-overlay";
+import { elderThumbnailCaptionIssues, lifeThumbnailCaptionIssues } from "./life-thumb-overlay";
 
 /** Schema chữ + prompt ảnh thumbnail chuyện đời; mô tả trường lấy từ kho prompt nên dựng lúc gọi. */
-export function lifeRethumbSchema() {
+export function lifeRethumbSchema(captionRule = LIFE_THUMB_SENTENCE_FIELD) {
   const schema = z.object({
     thumbnailCast: z.string().describe(lifeThumbCastField()),
-    thumbnailText: z.string().describe(`Phương án B. ${LIFE_THUMB_SENTENCE_FIELD}`),
-    thumbnailTextConfront: z.string().describe(`Phương án A. ${LIFE_THUMB_SENTENCE_FIELD}`),
-    thumbnailTextReversal: z.string().describe(`Phương án C. ${LIFE_THUMB_SENTENCE_FIELD}`),
+    thumbnailText: z.string().describe(`Phương án B. ${captionRule}`),
+    thumbnailTextConfront: z.string().describe(`Phương án A. ${captionRule}`),
+    thumbnailTextReversal: z.string().describe(`Phương án C. ${captionRule}`),
     thumbnailPrompt: z.string().describe(lifeThumbPromptB()),
     thumbnailPromptConfront: z.string().describe(lifeThumbPromptA()),
     thumbnailPromptReversal: z.string().describe(lifeThumbPromptC()),
@@ -47,6 +47,8 @@ export function lifeRethumbSchema() {
 
 /** Bằng chứng và ngữ cảnh của một lượt viết lại chữ/ảnh, chưa gây side effect phát hành. */
 interface LifeRethumbGeneration {
+  /** Định dạng chữ của chương, dùng chung cho schema và bước kiểm. */
+  elderAudience: boolean;
   /** Prompt viết ảnh và chữ từ truyện. */
   request: { system: string; prompt: string };
   /** Chỉ nội dung đã kể xác nhận sự việc. */
@@ -58,9 +60,12 @@ interface LifeRethumbGeneration {
 }
 
 /** Viết và kiểm định đủ bộ chữ trước khi cho phép vẽ hoặc thay asset. */
-async function generateAuditedLifeRethumb({ request, story, existing, lessons }: LifeRethumbGeneration) {
-  const system = withCrewLessons({ text: request.system, lessons });
-  const schema = lifeRethumbSchema();
+async function generateAuditedLifeRethumb({ request, story, existing, lessons, elderAudience }: LifeRethumbGeneration) {
+  const captionRule = elderAudience ? lifeThumbTextRule() : LIFE_THUMB_SENTENCE_FIELD;
+  const text = [request.system, captionRule].join("\n");
+  const system = withCrewLessons({ text, lessons });
+  const schema = lifeRethumbSchema(captionRule);
+  const validateCaption = elderAudience ? elderThumbnailCaptionIssues : lifeThumbnailCaptionIssues;
   const notes: string[] = [];
   const attemptedCopies: Partial<LifePublicationCopy>[] = [];
   for (let attempt = 0; attempt <= FACT_FIX_ROUNDS; attempt += 1) {
@@ -71,7 +76,7 @@ async function generateAuditedLifeRethumb({ request, story, existing, lessons }:
     const finalCopy = lifePublicationCopyOf({ draft: generated, fields: LIFE_CAPTION_FIELDS });
     attemptedCopies.push(finalCopy);
     const captions = [generated.thumbnailText, generated.thumbnailTextConfront, generated.thumbnailTextReversal];
-    const captionIssues = captions.flatMap(lifeThumbnailCaptionIssues);
+    const captionIssues = captions.flatMap(validateCaption);
     const auditIssues = await auditLifePublication({ story, draft: finalCopy, fields: LIFE_CAPTION_FIELDS, thematicContextTitle: existing.title });
     notes.splice(0, notes.length, ...captionIssues, ...auditIssues);
     if (!notes.length) {
@@ -121,7 +126,7 @@ export async function lifeRethumb(videoId: number) {
     const prompt = JSON.stringify({ sourceStory: c.content, thematicContextTitle: existingMeta.title, characterLook: existingMeta.characterLook, thumbnailRules, styleExamples });
     const request = { system: LIFE_CAPTION_GENERATION_SYSTEM, prompt };
     const lessons = await lessonsFor({ role: LIFE_THUMBNAIL_EDITOR_ROLE, channel: s.channel });
-    const m = await generateAuditedLifeRethumb({ request, story: c.content, existing: existingMeta, lessons });
+    const m = await generateAuditedLifeRethumb({ request, story: c.content, existing: existingMeta, lessons, elderAudience: Boolean(c.elderProfile) });
     console.log(`Chữ thumbnail: A="${m.thumbnailTextConfront}" B="${m.thumbnailText}" C="${m.thumbnailTextReversal}"\nNhân vật: ${m.thumbnailCast}`);
 
     const channel = narrator ? await loadLifeMetadataChannel(s.channel) : undefined;

@@ -67,6 +67,7 @@ import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voi
 import { cleanupParallax, prepareParallax } from "./parallax";
 import { PARALLAX_BUDGET, parallaxFilterGraph, parallaxInputArgs, parallaxMotionFor, parallaxWorkDir, planParallax, type ParallaxFiles } from "./parallax-plan";
 import { freshInsights, loadTrends, seoHints } from "@/lib/trends";
+import { currentElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifePublicationContext, metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
@@ -1649,7 +1650,7 @@ export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: Thum
   const storySeed = LIFE_THUMB_SEED + o.number;
   for (const [index, id] of THUMB_IDS.entries()) {
     try {
-      const caption = lifeThumbnailCaption({ title: o.title, suggestedText: suggestedTexts[id], publicationAudited: Boolean(o.m.lifePublicationAudit) });
+      const caption = lifeThumbnailCaption({ title: o.title, suggestedText: suggestedTexts[id], publicationAudited: Boolean(o.m.lifePublicationAudit), elderAudience: Boolean(o.narrator) });
       const imagePrompt = lifeThumbnailPhotoBrief({ id, title: o.title, cast, scene: scenes[id], rules, narrator: o.narrator, style: styles[id] });
       const name = thumbFile(id).replace(/\.jpg$/, "");
       const seed = thumbSeed(storySeed, index);
@@ -1732,7 +1733,7 @@ async function resetStaleScenes(dir: string, plan: string) {
 /** Preserve the owner's approval when render regenerates publication metadata. */
 function approvedRewriteMarker(meta: VideoMeta | null) {
   if (meta?.elderRewriteState === LifeElderRewriteState.Approved) {
-    return { elderRewriteState: LifeElderRewriteState.Approved };
+    return { elderRewriteState: LifeElderRewriteState.Approved, elderReviewCopy: meta.elderReviewCopy };
   }
 
   return {};
@@ -2080,7 +2081,9 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2 });
     await startCrewJob("director");
-    const publicationContext = life ? await loadLifePublicationContext(s.channel) : undefined;
+    const reviewEvidence = v.meta?.elderRewriteState === LifeElderRewriteState.Approved ? v.meta.elderReviewCopy : undefined;
+    const reviewedCopy = currentElderReviewCopy({ title: c.title, content: c.content, evidence: reviewEvidence });
+    const publicationContext = life ? { ...await loadLifePublicationContext(s.channel), reviewedCopy } : undefined;
     const kaggleTts = life ? prefetchNarration({ engines, text: stripTags(longText), dir, groups: primaryGroups }) : null;
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
     const seo = process.env.VIDIQ_API_KEY
@@ -2378,7 +2381,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const thumbnailRules = publicationContext?.playbook.thumbnailRules;
     const channelName = elderNarrator ? publicationContext?.channel.name : undefined;
     const lifeThumbs = life ? await lifeThumbnails({ dir, m, narrator: elderNarrator, channelName, number: c.number, title: meta.title, thumbnailRules, log: (t) => track.warn("images", t) }) : [];
-    const lifeCaption = life ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: Boolean(m.lifePublicationAudit) }) : undefined;
+    const lifeCaption = life ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: Boolean(m.lifePublicationAudit), elderAudience: Boolean(elderNarrator) }) : undefined;
     const thumbText = lifeCaption?.join(" ") ?? m.thumbnailText;
     const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs[0];
     if (elderNarrator && !primary) {

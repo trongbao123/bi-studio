@@ -128,21 +128,39 @@ export const storedLifeBibleSchema = bibleBodySchema.extend(directionFieldsSchem
 export type LifeStoryBibleContent = z.infer<typeof storedLifeBibleSchema>;
 
 /** Hồ sơ đã lưu ở `chapters.story_bible`: `sourceKey` gắn với tiêu đề + dàn ý lúc dựng (xem `lifeBibleSourceKey`). */
-export type LifeStoryBible = LifeStoryBibleContent & { sourceKey: string };
+export type LifeStoryBible = LifeStoryBibleContent & {
+  /** Khóa của tiêu đề kế hoạch và dàn ý thực sự được chấm. */
+  sourceKey: string;
+  /** Tên dàn ý đã chấm và tiêu đề công khai đã kiểm định cho cùng candidate. */
+  publicationTitle?: {
+    /** Tiêu đề Architect đã dùng để dựng hồ sơ. */
+    planTitle: string;
+    /** Tiêu đề SEO được kiểm trên thân truyện. */
+    auditedTitle: string;
+  };
+};
 
 /** Khoá nhận biết hồ sơ được dựng từ đúng tiêu đề + dàn ý nào (NFC, bỏ khoảng trắng đầu/cuối). */
 export function lifeBibleSourceKey(title: string, outline: string): string {
   return createHash("sha1").update(`${title.normalize("NFC").trim()}\n${outline.normalize("NFC").trim()}`).digest("hex");
 }
 
-/**
- * Hồ sơ còn hiệu lực của chương: chỉ trả khi `sourceKey` khớp tiêu đề + dàn ý HIỆN TẠI. Chủ kênh sửa tiêu đề/dàn ý
- * (hoặc liferewrite khôi phục bản cũ) thì hồ sơ cũ không còn đúng truyện → coi như chưa có.
- */
+/** Hồ sơ có tiêu đề SEO phải khớp cả bản công khai đã kiểm định và nguồn đã đưa cho Architect. */
 export function currentLifeBible(chapter: Pick<Chapter, "title" | "outline" | "storyBible">): LifeStoryBible | null {
   const bible = chapter.storyBible;
-  if (!bible) return null;
-  return bible.sourceKey === lifeBibleSourceKey(chapter.title, chapter.outline) ? bible : null;
+  if (!bible) {
+    return null;
+  }
+
+  const publication = bible.publicationTitle;
+  if (publication && chapter.title !== publication.auditedTitle) {
+    return null;
+  }
+
+  const planTitle = publication?.planTitle ?? chapter.title;
+  const sourceKey = lifeBibleSourceKey(planTitle, chapter.outline);
+
+  return bible.sourceKey === sourceKey ? bible : null;
 }
 
 /** Lượt viết này cần qua cổng dựng hồ sơ: lượt đầu luôn qua; lượt sau chỉ khi chương chưa có hồ sơ còn hiệu lực (lượt đầu chạy trên Vercel bị bỏ qua). */

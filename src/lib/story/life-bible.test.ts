@@ -248,6 +248,17 @@ describe("lifeBibleSourceKey / currentLifeBible (AC-12)", () => {
     expect(currentLifeBible({ title: TITLE, outline: OUTLINE, storyBible: bible })).toBe(bible);
   });
 
+  it("retains the graded plan for its audited public title until the title or outline changes", () => {
+    const auditedTitle = "Bà Giữ Sổ Đỏ";
+    const bible = { ...stored(lifeBibleSourceKey(TITLE, OUTLINE)), publicationTitle: { planTitle: TITLE, auditedTitle } };
+    const chapter = { title: auditedTitle, outline: OUTLINE, storyBible: bible };
+    expect(currentLifeBible(chapter)).toBe(bible);
+    expect(currentLifeBible({ ...chapter, title: TITLE })).toBeNull();
+    expect(currentLifeBible({ ...chapter, outline: OUTLINE + " thêm sự kiện" })).toBeNull();
+    const wrongPlan = { ...bible, publicationTitle: { planTitle: "Kế hoạch khác", auditedTitle } };
+    expect(currentLifeBible({ ...chapter, storyBible: wrongPlan })).toBeNull();
+  });
+
   it("sourceKey lệch (chủ kênh sửa dàn ý) hoặc không có bible → null", () => {
     const old = stored(lifeBibleSourceKey(TITLE, OUTLINE));
     expect(currentLifeBible({ title: TITLE, outline: `${OUTLINE}\n- sửa`, storyBible: old })).toBeNull();

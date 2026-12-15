@@ -14,7 +14,7 @@ import { CrewJobHandle, CrewRecorder, type CrewDbClient } from "../../../pipelin
 import { lifeMetaSchema, metaRequest } from "../../../pipeline/prompts";
 import { auditLifePublication } from "../../../pipeline/life-publication-audit";
 import { LIFE_CAPTION_FIELDS } from "./constants/life-publication.constant";
-import { lifeThumbnailCaptionIssues } from "../../../pipeline/life-thumb-overlay";
+import { elderThumbnailCaptionIssues } from "../../../pipeline/life-thumb-overlay";
 import { LifePublicationField } from "./enums/LifePublicationField.enum";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
@@ -256,7 +256,10 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
   const warning = attached.warning ?? graded.warning;
   const words = wordCount(attached.content);
 
-  return { profile, title: metadata.title, thumbnailCaptions: metadata.thumbnailCaptions, outline: chapter.outline, storyBible, content: attached.content, summary, openingGate, openingStyle, description: metadata.description, words, warning, outlineDoctor };
+  const publicationTitle = { planTitle: chapter.title, auditedTitle: metadata.title };
+  const candidateBible = chapter.title === metadata.title ? storyBible : { ...storyBible, publicationTitle };
+
+  return { profile, title: metadata.title, thumbnailCaptions: metadata.thumbnailCaptions, outline: chapter.outline, storyBible: candidateBible, content: attached.content, summary, openingGate, openingStyle, description: metadata.description, words, warning, outlineDoctor };
 }
 
 /** Source and fixed narrator profile for the replanning call. */
@@ -359,7 +362,7 @@ async function generateCandidateMetadata({ ai, input, series, chapter }: Candida
     const title = unpublished ? proposed.title : chapter.title;
     const metadata = { ...proposed, ...thumbnailCaptions, title };
     const generatedTitleIssue = unpublished && lifePublicTitleProblem({ title, story: chapter.content });
-    const captionIssues = Object.values(thumbnailCaptions ?? {}).flatMap(lifeThumbnailCaptionIssues);
+    const captionIssues = Object.values(thumbnailCaptions ?? {}).flatMap(elderThumbnailCaptionIssues);
     const auditIssues = await auditLifePublication({ ai, story: chapter.content, draft: metadata, fields });
     const lockedTitleIssue = auditIssues.find(issue => issue.startsWith(`${LifePublicationField.Title}:`));
     if (!unpublished && lockedTitleIssue) {

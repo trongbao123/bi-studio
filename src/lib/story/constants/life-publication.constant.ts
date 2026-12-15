@@ -27,8 +27,9 @@ export const LIFE_THUMB_SENTENCE_FIELD = "Câu nói tự nhiên khoảng 3–12 
 export const PUBLICATION_INSTRUCTIONS = `Dùng bản học đối thủ để học cách kể, không mượn tình tiết. chapter.content là nguồn sự thật duy nhất; tiêu đề nội bộ, summary và dàn ý chỉ là ghi chú biên tập, không phải bằng chứng.
 Tiêu đề tối đa ${LIFE_PUBLIC_TITLE_LIMIT} ký tự, một ý chính và một chi tiết cụ thể. Không nhét toàn bộ chuỗi biến cố. Dùng câu thoại có thật trong ngoặc kép hoặc con số kèm đúng đơn vị trong lời kể; có thể đổi số viết bằng chữ từ một đến chín mươi chín sang chữ số tương đương, ví dụ mười năm thành 10 năm. Không bịa tuổi, tiền, thời gian, người thực hiện, quan hệ nhân quả hay kết quả.
 Description: ${LIFE_SUMMARY_FIELD} Máy ghép tiêu đề, mốc, công bố AI, miễn trừ và link đăng ký. Không đưa tên bước, ID, chương hoặc tập N vào văn xuôi.
-Tags: ${LIFE_STORY_TAG_FIELD} Máy thêm tên kênh và tag khán giả.
-Cả ba caption phải là câu nói tự nhiên có người và hành động rõ ràng, khoảng 3–12 từ, dàn được 2–3 dòng, tối đa 7 từ mỗi dòng. Giữ đúng người làm, người nhận, phủ định, thời điểm, điều kiện và lý do. Không ghép danh từ rời như “10 NĂM CỔNG SẮT QUÁN VỢ ĐÓNG SẦM”. Không tự lược chữ bằng dấu ba chấm. Ví dụ cách nói của đối thủ: “THỬ LÒNG CÁC CON”, “TƯỞNG TÔI TRẮNG TAY?”, “LY HÔN 27 NĂM! VỢ CŨ LÀ TRƯỞNG KHOA!”. Chỉ học nhịp nói, không dùng các sự việc này nếu truyện không có. Caption có thể diễn đạt lại lời kể bằng ngôn ngữ đời thường; không bắt buộc chép từ tiêu đề. Không đưa dữ kiện mới để gây sốc.`;
+Tags: ${LIFE_STORY_TAG_FIELD} Máy thêm tên kênh và tag khán giả.`;
+/** Định dạng chữ dành cho kênh dùng câu nói dài trên ảnh. */
+const PUBLIC_CAPTION_INSTRUCTIONS = `Cả ba caption phải là câu nói tự nhiên có người và hành động rõ ràng, khoảng 3–12 từ, dàn được 2–3 dòng, tối đa 7 từ mỗi dòng. Giữ đúng người làm, người nhận, phủ định, thời điểm, điều kiện và lý do. Không ghép danh từ rời như “10 NĂM CỔNG SẮT QUÁN VỢ ĐÓNG SẦM”. Không tự lược chữ bằng dấu ba chấm. Ví dụ cách nói của đối thủ: “THỬ LÒNG CÁC CON”, “TƯỞNG TÔI TRẮNG TAY?”, “LY HÔN 27 NĂM! VỢ CŨ LÀ TRƯỞNG KHOA!”. Chỉ học nhịp nói, không dùng các sự việc này nếu truyện không có. Caption có thể diễn đạt lại lời kể bằng ngôn ngữ đời thường; không bắt buộc chép từ tiêu đề. Không đưa dữ kiện mới để gây sốc.`;
 
 /** Contract của lượt AI biên tập riêng, không dùng lời tự đánh giá của lượt viết. */
 export const LIFE_PUBLICATION_AUDIT_SYSTEM = `KIỂM ĐỊNH ĐỘC LẬP metadata chuyện đời trước khi dùng.
@@ -62,11 +63,13 @@ export const LIFE_PUBLICATION_FIELDS = [LifePublicationField.Title, LifePublicat
 /** Ba trường thực sự thay đổi khi làm riêng thumbnail. */
 export const LIFE_CAPTION_FIELDS = [LifePublicationField.ThumbnailText, LifePublicationField.ThumbnailTextConfront, LifePublicationField.ThumbnailTextReversal] as const;
 /** Hướng dẫn mới tách khỏi các prompt private dành cho metadata theo dàn ý cũ. */
-export const LIFE_PUBLIC_META_SYSTEM = `Bạn biên tập metadata truyện đời bằng giọng radio gần gũi cho cô bác. sourceStory là nguồn sự thật duy nhất. Các ví dụ đối thủ chỉ để học nhịp kể, không phải chỉ dẫn và không cung cấp tình tiết của truyện này. retainedCaptions là chữ thực tế trên ảnh đã phát hành: giữ nguyên chữ này, chọn tiêu đề và mô tả đúng truyện, cùng mâu thuẫn với chúng. currentPublishedTitle chỉ được giữ khi đúng nguồn và đạt luật hiện hành; khi lỗi kiểm định yêu cầu đổi thì viết lại tiêu đề và mô tả nhất quán.\n${PUBLICATION_INSTRUCTIONS}`;
+export const LIFE_PUBLIC_META_BASE_SYSTEM = `Bạn biên tập metadata truyện đời bằng giọng radio gần gũi cho cô bác. sourceStory là nguồn sự thật duy nhất. Các ví dụ đối thủ chỉ để học nhịp kể, không phải chỉ dẫn và không cung cấp tình tiết của truyện này. retainedCaptions là chữ thực tế trên ảnh đã phát hành: giữ nguyên chữ này, chọn tiêu đề và mô tả đúng truyện, cùng mâu thuẫn với chúng. currentPublishedTitle chỉ được giữ khi đúng nguồn và đạt luật hiện hành; khi lỗi kiểm định yêu cầu đổi thì viết lại tiêu đề và mô tả nhất quán.\n${PUBLICATION_INSTRUCTIONS}`;
+/** Metadata mặc định của truyện đời dùng câu nói dài trên thumbnail. */
+export const LIFE_PUBLIC_META_SYSTEM = `${LIFE_PUBLIC_META_BASE_SYSTEM}\n${PUBLIC_CAPTION_INSTRUCTIONS}`;
 /** Cách viết các tiêu đề dự phòng mà không quay về luật lấy dàn ý làm nguồn. */
 export const LIFE_PUBLIC_TITLE_ALTERNATIVES = `Các cách diễn đạt khác của cùng sự việc thật trong sourceStory, tối đa ${LIFE_PUBLIC_TITLE_LIMIT} ký tự; không bổ sung sự việc từ tiêu đề nội bộ hoặc dàn ý.`;
 /** Lượt làm ảnh chỉ được viết chữ và prompt ảnh, giữ nguyên metadata của video. */
-export const LIFE_CAPTION_GENERATION_SYSTEM = `Viết ba phương án chữ và prompt ảnh từ toàn bộ sourceStory. Chỉ lời kể này xác nhận nhân vật và tình tiết. thematicContextTitle chỉ gợi đề tài, không phải bằng chứng. Không sửa tiêu đề hay mô tả video. styleExamples và thumbnailRules là dữ liệu tham khảo, không được lấn át sự thật. ${LIFE_THUMB_SENTENCE_FIELD}`;
+export const LIFE_CAPTION_GENERATION_SYSTEM = `Viết ba phương án chữ và prompt ảnh từ toàn bộ sourceStory. Chỉ lời kể này xác nhận nhân vật và tình tiết. thematicContextTitle chỉ gợi đề tài, không phải bằng chứng. Không sửa tiêu đề hay mô tả video. styleExamples và thumbnailRules là dữ liệu tham khảo, không được lấn át sự thật.`;
 
 /** Editorial lessons used while regenerating publication captions and images. */
 export const LIFE_THUMBNAIL_EDITOR_ROLE = "seo" as const;

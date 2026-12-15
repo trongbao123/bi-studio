@@ -1,6 +1,7 @@
 import { LIFE_ELDER_REWRITE_APPROVAL_MESSAGE, LIFE_ELDER_REWRITE_DAILY_LIMIT } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { eq, sql } from "drizzle-orm";
 import { describeElderRewriteError, ElderRewriteFailure } from "@/lib/story/life-elder-rewrite-failure";
+import { elderStoryDigest } from "@/lib/story/life-elder-review-copy";
 import { LifeRewriteDeadline } from "./life-budget";
 import { chapters, type LifeElderAttemptFailure } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -59,10 +60,14 @@ async function persistLifeElderCandidate(rewrite: PersistLifeElderCandidateInput
       throw new ElderRewriteFailure("Tài sản hoặc thông tin video nguồn đã đổi; giữ dữ liệu hiện tại để chủ kênh xem.");
     }
 
+    const publicCopy = { title: candidate.title, description: candidate.description, ...candidate.thumbnailCaptions };
+    const elderReviewCopy = candidate.thumbnailCaptions && { storyDigest: elderStoryDigest(candidate.content), copy: publicCopy };
+    const reviewedMeta = JSON.stringify({ ...publicCopy, elderReviewCopy });
+
     await connection.update(chapters).set({ title: candidate.title, outline: candidate.outline, storyBible: candidate.storyBible, content: candidate.content,
       summary: candidate.summary, openingGate: candidate.openingGate, openingStyle: candidate.openingStyle, elderProfile: candidate.profile, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, reservation.chapterId));
     await connection.execute(sql`update life_elder_rewrites set state='awaiting_approval' where chapter_id=${reservation.chapterId}`);
-    await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_APPROVAL_MESSAGE},meta=coalesce(meta,'{}'::jsonb)||${JSON.stringify(candidate.thumbnailCaptions ?? {})}::jsonb||jsonb_build_object('slimRewriting',true,'elderRewriteState','awaiting_approval','title',${candidate.title}::text,'description',${candidate.description}::text) where chapter_id=${reservation.chapterId}`);
+    await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_APPROVAL_MESSAGE},meta=coalesce(meta,'{}'::jsonb)||${reviewedMeta}::jsonb||jsonb_build_object('slimRewriting',true,'elderRewriteState','awaiting_approval') where chapter_id=${reservation.chapterId}`);
     await connection.execute(sql`update life_elder_rewrites set source_version=source_version||jsonb_build_object('approvalVideos',
       (select jsonb_agg(to_jsonb(v) order by v.id) from videos v where v.chapter_id=${reservation.chapterId})) where chapter_id=${reservation.chapterId}`);
   });

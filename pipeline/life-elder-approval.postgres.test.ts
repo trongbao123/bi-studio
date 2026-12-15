@@ -63,7 +63,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", 
       sourceInputs.push(chapter.id);
       const held = await connection.select().from(videos);
       expect(held.every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
-      return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ", outline: "Đề cương mới", storyBible: null, content: "Tôi 68 tuổi giữ sổ đỏ trước con dâu.", summary: "Tóm tắt mới", openingGate: null, openingStyle: "CLOCK", description: "Mô tả mới", words: 11000, warning: null } as never;
+      return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ", outline: "Đề cương mới", storyBible: null, content: "Tôi 68 tuổi giữ sổ đỏ trước con dâu.", summary: "Tóm tắt mới", openingGate: null, openingStyle: "CLOCK", description: "Mô tả mới", thumbnailCaptions: { thumbnailText: "CON ĐÒI NHÀ", thumbnailTextConfront: "GIỮ SỔ", thumbnailTextReversal: "MẸ GIỮ NHÀ" }, words: 11000, warning: null } as never;
     });
   });
 
@@ -78,7 +78,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", 
     await connection.update(videos).set({ status: "failed", error: "render failed" }).where(eq(videos.id, id));
     expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(id);
     const [retried] = await connection.select().from(videos).where(eq(videos.id, id));
-    expect(retried).toMatchObject({ status: "queued", error: null });
+    expect(retried).toMatchObject({ status: "queued", error: null, meta: { thumbnailText: "CON ĐÒI NHÀ", elderReviewCopy: { copy: { title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ" } } } });
     expect(await queueVideo(source.chapter.id)).not.toBe(source.video.id);
   });
 
@@ -122,6 +122,8 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", 
     const [next] = await connection.select().from(videos).where(eq(videos.id, nextId));
     expect(next.status).toBe("queued");
     expect(next.assets).toEqual({});
+    expect(next.meta?.elderReviewCopy).toBeUndefined();
+    expect(next.meta?.thumbnailText).toBeUndefined();
   });
 
   it("AC-5 revoked replacement cannot publish after a stale renderer restores ready metadata", async () => {

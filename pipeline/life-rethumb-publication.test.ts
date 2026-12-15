@@ -18,7 +18,7 @@ vi.mock("@/lib/story/life-meta-playbook", async importOriginal => {
   const original = await importOriginal<typeof import("@/lib/story/life-meta-playbook")>();
   return { ...original, getLifeMetaPlaybook: vi.fn(async () => fixturePlaybook) };
 });
-vi.mock("@/lib/youtube", () => ({ accessToken: vi.fn(), channelOfVideo: vi.fn(), getYoutubeAuth: vi.fn() }));
+vi.mock("@/lib/youtube", () => ({ loadLifeMetadataChannel: vi.fn(async () => ({ name: "Kênh thử" })), accessToken: vi.fn(), channelOfVideo: vi.fn(), getYoutubeAuth: vi.fn() }));
 vi.mock("./render", () => ({ lifeThumbnails: vi.fn() }));
 vi.mock("./release", () => ({ ensureRelease: vi.fn(async () => 1), uploadAsset: vi.fn() }));
 vi.mock("./progress", () => ({ Tracker: class {} }));
@@ -53,6 +53,22 @@ describe("LIFE-META-FROM-RIVALS AC5 rethumb publication gate", () => {
     const patch = JSON.parse(new PgDialect().sqlToQuery(mocks.updateSet.mock.calls[0][0].meta).params[0] as string);
     expect(patch).toMatchObject({ ...captions, lifePublicationAudit: { status: "passed", scope: "captions" } });
     expect(patch).not.toHaveProperty("title");
+  });
+
+  it("regenerates elderly captions against the short format before drawing the replacement", async () => {
+    const elderProfile = { age: 68, gender: "male", topicGroup: "inheritance_conflict" };
+    const compact = { thumbnailText: "CON ĐÓNG CỔNG", thumbnailTextConfront: "ĐÓNG CỔNG", thumbnailTextReversal: "CHA TRỞ VỀ" };
+    mocks.selectRows.mockReset().mockResolvedValueOnce([{ id: 4, chapterId: 2, meta }])
+      .mockResolvedValueOnce([{ id: 2, seriesId: 3, number: 1, title, content: story, elderProfile }])
+      .mockResolvedValueOnce([{ title: "Kênh", genre: "Chuyện đời", channel: "main" }]);
+    mocks.generateJson.mockResolvedValueOnce(generated).mockResolvedValueOnce(passed)
+      .mockResolvedValueOnce({ ...generated, ...compact }).mockResolvedValueOnce(passed);
+    await lifeRethumb(4);
+    const request = mocks.generateJson.mock.calls[0][0];
+    expect(request.system).toContain("[life.thumb_text_rule]");
+    expect(request.schema.shape.thumbnailText.description).toContain("[life.thumb_text_rule]");
+    expect(mocks.generateJson).toHaveBeenCalledTimes(4);
+    expect(lifeThumbnails).toHaveBeenCalledWith(expect.objectContaining({ m: expect.objectContaining(compact) }));
   });
 
   it("blocks unresolved errors after two rewrites before any image draw or upload", async () => {

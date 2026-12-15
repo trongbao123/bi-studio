@@ -1,3 +1,4 @@
+import { currentElderReviewCopy } from "./life-elder-review-copy";
 import { approvalBlockedReason } from "./history";
 import { LIFE_ELDER_RENDER_FAILED_STATUS, LIFE_ELDER_UNCLAIMED_STATUS, LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_QUEUE_LOCK } from "./constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
@@ -169,8 +170,13 @@ async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<Owne
 
     const primaryVideoId = Number(held[0].id);
     const [primary] = await connection.select().from(videos).where(eq(videos.id, primaryVideoId));
+    const evidence = primary.meta?.elderReviewCopy;
+    const title = String(job.title);
+    const reviewed = currentElderReviewCopy({ title, content: String(job.content), evidence });
+    const legacyDescription = evidence ? "" : primary.meta?.description ?? "";
     const replacementMeta = {
-      title: String(job.title), description: primary.meta?.description ?? "", tags: [], shortTitle: "", shortDescription: "",
+      title, description: legacyDescription, ...reviewed, elderReviewCopy: reviewed ? evidence : undefined,
+      tags: [], shortTitle: "", shortDescription: "",
       elderRewriteState: LifeElderRewriteState.Approved,
     };
     const replacementOwner = { channel: String(job.channel), genre: String(job.genre) };

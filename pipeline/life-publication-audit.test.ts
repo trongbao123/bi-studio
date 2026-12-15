@@ -29,6 +29,16 @@ beforeEach(() => {
 });
 
 describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
+  it("audits and renders the reviewer's exact public copy when SEO proposes different fields", async () => {
+    const reviewedCopy = { title, description: draft.description, thumbnailText: "CON ĐÓNG CỔNG", thumbnailTextConfront: "CHA TRỞ VỀ", thumbnailTextReversal: "TÔI TRẮNG TAY" };
+    generateJson.mockResolvedValueOnce({ ...draft, title: "Một tiêu đề khác", description: "Một mô tả khác" }).mockResolvedValueOnce(passed);
+    const result = await videoMeta({ series, chapter, publication: { ...publication, reviewedCopy } });
+    expect(JSON.parse(generateJson.mock.calls[1][0].prompt).finalPublication).toEqual(reviewedCopy);
+    expect(result.title).toBe(title);
+    expect(result.description).toContain(reviewedCopy.description);
+    expect(result.thumbnailText).toBe(reviewedCopy.thumbnailText);
+  });
+
   it("audits the actual final five fields against chapter.content alone", async () => {
     generateJson.mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
     const result = await videoMeta({ series, chapter, publication });

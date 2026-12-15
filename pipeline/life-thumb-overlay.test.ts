@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditedLifeThumbnailCaption, lifeThumbnailCaption, lifeThumbnailCaptionIssues } from "./life-thumb-overlay";
+import { auditedLifeThumbnailCaption, elderThumbnailCaptionIssues, lifeThumbnailCaption, lifeThumbnailCaptionIssues } from "./life-thumb-overlay";
 import { lifeThumbnailOverlaySvg } from "./life-thumb-lettering";
 
 describe("AC-4 · câu nói thumbnail đã audit", () => {
@@ -164,4 +164,14 @@ it("giữ chữ lớn khi câu cuối, câu đơn hoặc câu trích dẫn rất
     expect(lines.length).toBeLessThanOrEqual(3);
     expect(lines.every(line => line.length <= 20)).toBe(true);
   }
+});
+
+it("keeps an audited two-word elder caption intact and rejects new captions outside the private rule", () => {
+  expect(elderThumbnailCaptionIssues("GIỮ SỔ")).toEqual([]);
+  expect(lifeThumbnailCaption({ title: "68 tuổi", suggestedText: "GIỮ SỔ", publicationAudited: true, elderAudience: true })).toEqual(["GIỮ SỔ"]);
+  for (const invalid of ["Giữ sổ", "MẸ QUYẾT ĐỊNH TỰ SỐNG", "TÔI QUYẾT ĐỊNH SỐNG", "GIỮ / SỔ"]) {
+    expect(elderThumbnailCaptionIssues(invalid).length).toBeGreaterThan(0);
+  }
+  const former = "Tôi không bán căn nhà";
+  expect(lifeThumbnailCaption({ title: "68 tuổi", suggestedText: former, publicationAudited: true, elderAudience: true }).join(" ")).toBe(former.toUpperCase());
 });

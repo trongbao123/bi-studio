@@ -14,6 +14,7 @@ import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
 import type { OpeningStyle } from "@/lib/story/enums/OpeningStyle.enum";
+import type { LifeElderCopyEvidence } from "@/lib/story/life-elder-review-copy";
 import type { LifeStoryBible } from "@/lib/story/life-bible";
 import type { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
 import type { QcDecision } from "@/lib/crew/qc-score";
@@ -149,6 +150,8 @@ export type VideoMeta = {
   slimRewriting?: boolean;
   /** Elder queue hold remains until the owner approves the completed rewrite. */
   elderRewriteState?: LifeElderRewriteState;
+  /** Candidate public copy and the digest of its audited narration. */
+  elderReviewCopy?: LifeElderCopyEvidence;
   /** Lúc truyện được viết lại bằng prompt gọn + Gemini Neon (8/12/2026). */
   slimRewriteAt?: string;
   manualEditLease?: ManualEditLease;

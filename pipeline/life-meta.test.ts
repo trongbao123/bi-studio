@@ -42,11 +42,13 @@ const metaWith = (thumb: { b: string; a: string; c: string }) => ({
 describe("metaRequest chuyện đời — nguồn thật thay dàn ý private cũ (N20)", () => {
   it("uses elder title and thumbnail rules for fresh publication copy", async () => {
     installPromptPack(buildFixturePack());
-    const { metaRequest } = await import("./prompts");
+    const { metaRequest, lifeMetaSchema } = await import("./prompts");
     const elder = { ...chapter, elderProfile: { age: 68 } } as Chapter;
     const { system } = metaRequest({ series, chapter: elder, publication: { playbook: fixturePlaybook, channel: { name: "Test", url: "" } } });
     expect(system).toContain("[life.elder_title_rule]");
     expect(system).toContain("[life.thumb_text_rule]");
+    expect(system).not.toContain("3–12 từ");
+    expect(lifeMetaSchema(fixturePlaybook, true).shape.thumbnailText.description).toContain("[life.thumb_text_rule]");
   });
 
   it("gửi toàn bộ lời kể, không lấy lời hứa dàn ý làm bằng chứng", async () => {

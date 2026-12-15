@@ -6,7 +6,7 @@ import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { auditLifePublication } from "../../../pipeline/life-publication-audit";
 import { attachLifeTeaser } from "./life-teaser-step";
-import { lifeBibleSourceKey } from "./life-bible";
+import { currentLifeBible, lifeBibleSourceKey } from "./life-bible";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { runScriptCriticRounds } from "./script-critic";
 import { runLifeOutlineDoctorRounds } from "./life-outline-rounds";
@@ -170,7 +170,7 @@ it("AC-1 a rejected locked title stops metadata retries against the identical st
 it("retries unpublished SEO copy and returns the audited title and fresh thumbnail captions", async () => {
   const ai = provider();
   const title = "68 Tuổi, Tôi Giữ Sổ Đỏ";
-  const captions = { thumbnailText: "Tôi giữ sổ đỏ", thumbnailTextConfront: "Con dâu đòi nhà", thumbnailTextReversal: "Tôi quyết định tự sống" };
+  const captions = { thumbnailText: "GIỮ SỔ", thumbnailTextConfront: "CON ĐÒI NHÀ", thumbnailTextReversal: "MẸ TỰ SỐNG" };
   const proposed = { title, description: BODY, tags: [], titleAlternatives: [], ...captions };
   vi.mocked(ai.generateJson)
     .mockResolvedValueOnce({ ...proposed, title: "68 Tuổi, Tôi Bán Nhà" })
@@ -184,5 +184,6 @@ it("retries unpublished SEO copy and returns the audited title and fresh thumbna
   expect(seoCalls).toHaveLength(2);
   expect(seoCalls[1][0].prompt).toContain("68 Tuổi, Tôi Bán Nhà");
   expect(seoCalls[1][0].prompt).toContain("sửa theo thân truyện");
+  expect(currentLifeBible(candidate)).toBe(candidate.storyBible);
   expect(candidate.storyBible.sourceKey).toBe(lifeBibleSourceKey(LOCKED_TITLE, candidate.outline));
 });

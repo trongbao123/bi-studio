@@ -1,3 +1,4 @@
+import { LIFE_THUMB_MAX_CHARS, lifeThumbTextProblems } from "@/lib/story/life-thumb";
 import { UNICODE_FORM } from "@/lib/story/life-promise";
 import { splitHookLines } from "./thumb-blast";
 import { LIFE_CAPTION_FRAGMENT, LIFE_CAPTION_LIMITS } from "./constants/life-thumbnail-caption.constant";
@@ -55,6 +56,31 @@ interface CaptionSource {
   suggestedText: string;
   /** Bằng chứng chỉ do luồng audit bộ metadata hoàn chỉnh cấp. */
   publicationAudited?: boolean;
+  /** Hồ sơ chương dùng định dạng chữ ngắn đã kiểm. */
+  elderAudience?: boolean;
+}
+
+/** Chữ mới cho kênh tuổi già phải vừa một khối và đọc được ở cỡ thumbnail. */
+export function elderThumbnailCaptionIssues(caption: string): string[] {
+  const text = caption.normalize(UNICODE_FORM).trim();
+  const issues = lifeThumbTextProblems(text);
+  const invalidLettering = text.length > LIFE_THUMB_MAX_CHARS || text !== text.toUpperCase() || LIFE_CAPTION_FRAGMENT.test(text);
+  if (invalidLettering) {
+    issues.push(`Chữ thumbnail cần một khối IN HOA, tối đa ${LIFE_THUMB_MAX_CHARS} ký tự.`);
+  }
+
+  return issues;
+}
+
+/** Các ảnh đã xuất có thể dùng định dạng câu dài cũ hoặc chữ ngắn tuổi già. */
+export function storedElderCaptionIssues(caption: string): string[] {
+  if (!elderThumbnailCaptionIssues(caption).length) {
+    return [];
+  }
+
+  const issues = lifeThumbnailCaptionIssues(caption);
+
+  return issues;
 }
 
 /** Kiểm ràng buộc câu trước audit ngữ nghĩa; không chứng nhận nội dung đúng truyện. */
@@ -189,7 +215,12 @@ function quoteCaption(quote: string): string[] {
 }
 
 /** Số lấy từ tiêu đề; hành động lấy từ nguyên vế, giữ cả từ phủ định. */
-export function lifeThumbnailCaption({ title, suggestedText, publicationAudited }: CaptionSource): string[] {
+export function lifeThumbnailCaption({ title, suggestedText, publicationAudited, elderAudience }: CaptionSource): string[] {
+  const compactElderCaption = publicationAudited && elderAudience && !elderThumbnailCaptionIssues(suggestedText).length;
+  if (compactElderCaption) {
+    return [suggestedText.trim()];
+  }
+
   if (publicationAudited) {
     const lines = auditedLifeThumbnailCaption(suggestedText);
 

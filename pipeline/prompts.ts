@@ -1,6 +1,7 @@
+import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
 import { composeLifePublication, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
-import { LIFE_STORY_TAG_FIELD, LIFE_SUMMARY_FIELD, LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
+import { LIFE_STORY_TAG_FIELD, LIFE_SUMMARY_FIELD, LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
 import { z } from "zod";
 import type { Chapter, Series, VideoMeta } from "@/db/schema";
@@ -19,7 +20,7 @@ import { auditLifePublication, lifePublicationCopyOf, type LifePublicationCopy }
 import { FACT_FIX_ROUNDS } from "@/lib/story/fact-check";
 import { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
 import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
-import { lifeThumbnailCaptionIssues } from "./life-thumb-overlay";
+import { elderThumbnailCaptionIssues, lifeThumbnailCaptionIssues, storedElderCaptionIssues } from "./life-thumb-overlay";
 
 /** Số ký tự đầu của story bible đưa vào prompt meta và mô tả nhân vật tiên hiệp. */
 const XIANXIA_BIBLE_CHARS = 3000;
@@ -47,6 +48,7 @@ export function metaSchema() {
 
 /** Chuyện đời: cùng các trường nhưng luật tiêu đề / chữ thumbnail / ảnh thumbnail theo kênh trung niên; mô tả mở bằng đúng cặp quan hệ + mâu thuẫn của tiêu đề video. */
 export function lifeMetaSchema(playbook: LifeMetaPlaybook, elderAudience = false) {
+  const captionRule = elderAudience ? lifeThumbTextRule() : LIFE_THUMB_SENTENCE_FIELD;
   const schema = metaSchema().omit({ thumbnailText: true, thumbnailPrompt: true, characterLook: true }).extend({
     title: z.string().describe(playbook.titleRules),
     description: z.string().describe(LIFE_SUMMARY_FIELD),
@@ -55,9 +57,9 @@ export function lifeMetaSchema(playbook: LifeMetaPlaybook, elderAudience = false
     shortTitle: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortTitle, { lifeTitleRule: lifeTitleRule(elderAudience) })),
     shortScript: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortScript)),
     thumbnailCast: z.string().describe(lifeThumbCastField()),
-    thumbnailText: z.string().describe(`Phương án B. ${LIFE_THUMB_SENTENCE_FIELD}`),
-    thumbnailTextConfront: z.string().describe(`Phương án A. ${LIFE_THUMB_SENTENCE_FIELD}`),
-    thumbnailTextReversal: z.string().describe(`Phương án C. ${LIFE_THUMB_SENTENCE_FIELD}`),
+    thumbnailText: z.string().describe(`Phương án B. ${captionRule}`),
+    thumbnailTextConfront: z.string().describe(`Phương án A. ${captionRule}`),
+    thumbnailTextReversal: z.string().describe(`Phương án C. ${captionRule}`),
     thumbnailPrompt: z.string().describe(lifeThumbPromptB()),
     thumbnailPromptConfront: z.string().describe(lifeThumbPromptA()),
     thumbnailPromptReversal: z.string().describe(lifeThumbPromptC()),
@@ -108,11 +110,11 @@ export function metaRequest({ series: s, chapter: c, seo, trends, publication }:
     const prompt = JSON.stringify({
       channelTitle: s.title, sourceStory: c.content,
       styleReferences: { titleRules: playbook.titleRules, descriptionRules: playbook.descriptionRules, audienceTags: playbook.audienceTags, thumbnailRules: playbook.thumbnailRules, examples },
-      currentPublishedTitle, retainedCaptions,
+      currentPublishedTitle, retainedCaptions, reviewedCopy: publication.reviewedCopy,
       keywords: seo, trends,
     });
     const freshElderCopy = c.elderProfile && currentPublishedTitle === undefined;
-    const system = freshElderCopy ? [LIFE_PUBLIC_META_SYSTEM, lifeTitleRule(true), lifeThumbTextRule()].join("\n") : LIFE_PUBLIC_META_SYSTEM;
+    const system = freshElderCopy ? [LIFE_PUBLIC_META_BASE_SYSTEM, lifeTitleRule(true), lifeThumbTextRule()].join("\n") : LIFE_PUBLIC_META_SYSTEM;
 
     return { system, prompt };
   }
@@ -165,6 +167,8 @@ export interface LifePublicationContext {
   timestamps?: readonly LifeTimestamp[];
   /** Tiêu đề có thumbnail đã đăng, giữ nguyên khi chỉ làm lại SEO. */
   publishedTitle?: string;
+  /** Title, introduction and captions accepted together by the owner. */
+  reviewedCopy?: LifeElderReviewCopy;
   /** Chữ của ảnh đã phát hành, phải kiểm đúng bản giữ lại khi chỉ sửa SEO. */
   publishedCaptions?: Partial<Pick<LifePublicationCopy, "thumbnailText" | "thumbnailTextConfront" | "thumbnailTextReversal">>;
 }
@@ -186,12 +190,12 @@ interface LifeMetaGeneration {
 }
 
 /** Lỗi cấu trúc của chữ trên ảnh đã đăng không thể sửa bằng lượt viết lại metadata. */
-function retainedLifeCaptionProblems(captions: LifePublicationContext["publishedCaptions"]): string[] {
+function retainedLifeCaptionProblems(captions: LifePublicationContext["publishedCaptions"], elderAudience: boolean): string[] {
   const problems: string[] = [];
   for (const field of LIFE_CAPTION_FIELDS) {
     const text = captions?.[field];
     if (text?.trim()) {
-      const issues = lifeThumbnailCaptionIssues(text);
+      const issues = elderAudience ? storedElderCaptionIssues(text) : lifeThumbnailCaptionIssues(text);
       problems.push(...issues);
     }
   }
@@ -206,7 +210,7 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     throw new Error("Không có chapter.content để kiểm định metadata.");
   }
 
-  const immutableCaptionProblems = retainedLifeCaptionProblems(context.publishedCaptions);
+  const immutableCaptionProblems = retainedLifeCaptionProblems(context.publishedCaptions, Boolean(chapter.elderProfile));
   if (immutableCaptionProblems.length) {
     throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${immutableCaptionProblems.join(" ")}`);
   }
@@ -234,9 +238,11 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const keepPublishedTitle = context.publishedTitle !== undefined && !unlockedFields.has(LifePublicationField.Title);
     const currentTitle = context.publishedTitle ?? generated.title;
     const title = keepPublishedTitle ? currentTitle : generated.title;
-    const draft = { ...generated, ...context.publishedCaptions, title };
+    const draft = { ...generated, ...context.publishedCaptions, title, ...context.reviewedCopy };
     const captions = captionFields.map(field => draft[field]);
-    const captionIssues = captions.flatMap(lifeThumbnailCaptionIssues);
+    const freshElderCaptions = chapter.elderProfile && !isRefresh;
+    const validateCaption = freshElderCaptions ? elderThumbnailCaptionIssues : lifeThumbnailCaptionIssues;
+    const captionIssues = isRefresh ? [] : captions.flatMap(validateCaption);
     const publicationIssues = lifePublicationProblems({ ...publication, draft });
     const timestampLabels = lifeTimestampLines(timestamps);
     const auditFields = timestampLabels ? [...fields, LifePublicationField.TimestampLabels] : fields;
@@ -244,6 +250,10 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const previousFinalCopy = lifePublicationCopyOf({ draft, fields });
     attemptedCopies.push(previousFinalCopy);
     const auditIssues = await auditLifePublication({ story, draft: auditDraft, fields: auditFields });
+    if (context.reviewedCopy && auditIssues.length) {
+      throw new Error(`Bản chủ kênh đã duyệt không qua kiểm định: ${auditIssues.join(" ")}`);
+    }
+
     const immutableFieldIssues = auditIssues.filter(issue => captionFields.some(field => issue.startsWith(`${field}:`)));
     const immutableIssue = isRefresh && immutableFieldIssues.length > 0;
     if (immutableIssue) {
@@ -303,7 +313,7 @@ interface RefreshLifeMetadataInput {
 export async function refreshLifeMetadata({ series, chapter, existing }: RefreshLifeMetadataInput): Promise<VideoMeta> {
   const context = await loadLifePublicationContext(series.channel);
   const timestamps = storedLifeTimestamps(existing.description);
-  const immutableCaptionProblems = retainedLifeCaptionProblems(existing);
+  const immutableCaptionProblems = retainedLifeCaptionProblems(existing, Boolean(chapter.elderProfile));
   if (immutableCaptionProblems.length) {
     throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${immutableCaptionProblems.join(" ")}`);
   }
