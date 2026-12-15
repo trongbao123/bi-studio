@@ -5,6 +5,8 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { appSettings, chapters, series, videos } from "@/db/schema";
+import { queueVideo } from "@/lib/story/videos";
+import { reserveVideoPublish } from "@/lib/studio-publish";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
 import { listLifeElderRewriteQueue, rewriteLifeElderQueue } from "./life-elder-rewrite";
 import { reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
@@ -15,6 +17,9 @@ const TEST_DATABASE_URL = process.env.LIFE_ELDER_TEST_DATABASE_URL;
 const database = vi.hoisted(() => ({ current: vi.fn() }));
 vi.mock("@/db", () => ({ db: database.current }));
 vi.mock("@/lib/story/life-elder-candidate", () => ({ generateLifeElderCandidate: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: vi.fn(async () => ({ pass: 80 })) }));
+vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: vi.fn(async () => true) }));
 vi.mock("@/lib/notify", () => ({ notify: vi.fn(), WEB_URL: "http://localhost" }));
 
 /** Independent database pool permits real overlapping row locks and transactions. */
@@ -177,4 +182,54 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     const others = await connection.select().from(chapters).where(and(eq(chapters.number, 1)));
     expect(others[0].content).toBe("Nội dung cũ bất biến");
   });
+
+  it("AC-5 upload reservation wins a concurrent race before queue staging", async () => {
+    const source = await seedChapter({ number: 1, status: "ready" });
+    const publisher = await client.reserve();
+    await publisher`begin`;
+    try {
+      await publisher`update videos set upload_status = 'uploading' where id = ${source.video.id}`;
+      const staging = stageLifeElderRewriteQueue();
+      await publisher`commit`;
+      await staging;
+      const [video] = await connection.select().from(videos).where(eq(videos.id, source.video.id));
+      expect(video.uploadStatus).toBe("uploading");
+      expect(video.meta?.slimRewriting).not.toBe(true);
+      expect(await connection.select().from(appSettings)).toEqual([]);
+    } finally {
+      publisher.release();
+    }
+  });
+
+  it("AC-5 staged hold fences uploader even when a stale worker restores ready status", async () => {
+    const source = await seedChapter({ number: 1, status: "ready" });
+    await stageLifeElderRewriteQueue();
+    await connection.update(videos).set({ status: "ready" }).where(eq(videos.id, source.video.id));
+    await expect(reserveVideoPublish({ videoId: source.video.id })).rejects.toThrow();
+    const [video] = await connection.select().from(videos).where(eq(videos.id, source.video.id));
+    expect(video.uploadStatus).toBe("none");
+  });
+
+  it("AC-5 generic queue cannot release a pending hold, even when source was previously approved", async () => {
+    const source = await seedChapter({ number: 1 });
+    await stageLifeElderRewriteQueue();
+    await expect(queueVideo(source.chapter.id)).rejects.toThrow();
+    await expect(queueVideo(source.chapter.id, { ownerApproval: true })).rejects.toThrow();
+    expect(await connection.select().from(videos)).toHaveLength(1);
+  });
+
+  it("AC-5 completed rewrite releases only on explicit owner approval and clears obsolete render assets then", async () => {
+    const source = await seedChapter({ number: 1 });
+    await rewriteLifeElderQueue();
+    await expect(queueVideo(source.chapter.id)).rejects.toThrow();
+    await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
+    expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(source.video.id);
+    const [video] = await connection.select().from(videos);
+    expect(video.status).toBe("queued");
+    expect(video.assets).toEqual({});
+    expect(video.progress).toEqual({ steps: {} });
+    expect(video.meta?.slimRewriting).not.toBe(true);
+    expect(await connection.select().from(appSettings)).toHaveLength(1);
+  });
+
 });
