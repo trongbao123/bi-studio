@@ -75,3 +75,11 @@ describe("VideoPanel", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 });
+
+it.each(["held", "awaiting_approval"])("hiển thị nhận xét mở đầu khi duyệt video %s", async status => {
+  const elderOpeningWarning = "Câu giới thiệu còn ghép hai ý.";
+  vi.mocked(videoPanel).mockResolvedValue({ ...HELD_PANEL, card: { ...HELD_VIDEO_CARD, status }, elderOpeningWarning } as never);
+  const panel = await VideoPanel({ id: HELD_VIDEO_CARD.id });
+  const body = findByClass(panel, "space-y-4");
+  expect(JSON.stringify(body?.props.children)).toContain(elderOpeningWarning);
+});
