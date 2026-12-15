@@ -103,6 +103,7 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
     vi.mocked(ai.generateText).mockResolvedValueOnce(QUIET_BODY).mockResolvedValueOnce(BODY).mockResolvedValueOnce(lastRepair);
     const note = "Nhận xét riêng trên bản giữ.";
     const answers = vi.mocked(ai.generateJson);
+    answers.mockReset().mockResolvedValue({ title: LOCKED_TITLE, description: BODY, tags: [], titleAlternatives: [] });
     answers.mockResolvedValueOnce({ title: LOCKED_TITLE, outline: "Con dâu đòi nhà." })
       .mockResolvedValueOnce({ pass: false, failed: [0, 1], note: "draft" })
       .mockResolvedValueOnce({ pass: false, failed: [0], note: "best" })
