@@ -1,5 +1,5 @@
 import { elderManualPublication } from "@/lib/story/life-elder-publication";
-import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
+import { YOUTUBE_UPLOAD_RESERVED_STATUS, YOUTUBE_UPLOAD_UNRESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 import { hasLifeElderRewriteHold, hasLifeElderVideoPublicationHold } from "@/lib/story/life-elder-hold";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
@@ -8,7 +8,7 @@ import { addToSeriesPlaylist, playlistUrl } from "./playlist";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
@@ -134,25 +134,10 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
 
 export { cleanTags };
 
-/** The reservation authorizes only an export whose source and every retained member remain publishable. */
-async function assertReservedYoutubeUpload(video: typeof videos.$inferSelect): Promise<void> {
-  const canStartReservedUpload = video.uploadStatus === YOUTUBE_UPLOAD_RESERVED_STATUS && !video.meta?.slimRewriting;
-  if (!canStartReservedUpload) {
-    throw new Error("Video đang giữ viết lại hoặc chưa được giữ chỗ đăng; không upload.");
-  }
-
-  if (await hasLifeElderRewriteHold(video.chapterId)) {
-    throw new Error("Chương đang giữ viết lại hoặc chờ chủ kênh duyệt; không upload video cùng chương.");
-  }
-
-  const hasFrozenSource = await hasLifeElderVideoPublicationHold(video.id);
-  if (hasFrozenSource) {
-    throw new Error("Video hoặc bản gộp chứa thành viên đang giữ hoặc đã thu hồi; không upload.");
-  }
-}
-
 /** Files and retained export identity supplied by the reserved publishing worker. */
 interface YoutubePublicationFiles {
+  /** Explicit channel-owner publish command for this reserved export. */
+  ownerPublication?: true;
   /** Local long-form export. */
   long: string;
   /** Asset that QC approved. */
@@ -165,6 +150,39 @@ interface YoutubePublicationFiles {
   thumbs?: { id: ThumbId; file: string }[];
 }
 
+/** Persist a declined reservation before the renderer completes. */
+interface ReservedUploadCheck {
+  /** Current video that owns the upload reservation. */
+  video: typeof videos.$inferSelect;
+  /** Explicit owner action authorizing a replacement export. */
+  ownerPublication?: true;
+}
+
+/** Release declined reservations while preserving their rendered assets and status. */
+async function retainUploadReservation({ video: v, ownerPublication }: ReservedUploadCheck): Promise<boolean> {
+  const reservation = and(eq(videos.id, v.id), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS), isNull(videos.youtubeVideoId));
+  try {
+    if (v.meta?.slimRewriting || await hasLifeElderRewriteHold(v.chapterId)) {
+      throw new Error("Chương đang giữ viết lại, bỏ qua đăng video cùng chương.");
+    }
+    if (!ownerPublication && v.meta?.elderRewriteState) {
+      throw new Error("Video viết lại chờ chủ kênh đăng tay.");
+    }
+    if (await hasLifeElderVideoPublicationHold({ videoId: v.id, ownerPublication })) {
+      throw new Error("Video hoặc bản gộp đang giữ, đã thu hồi hoặc chờ chủ kênh đăng tay.");
+    }
+    if (requiresEditorApproval(v)) {
+      throw new Error("Bản xuất cần chủ kênh duyệt.");
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    await db().update(videos).set({ uploadStatus: YOUTUBE_UPLOAD_UNRESERVED_STATUS, uploadError: reason }).where(reservation);
+    return false;
+  }
+
+  return true;
+}
+
 /**
  * Đăng video đã render lên YouTube theo lịch. Người gọi đã "giữ chỗ" (`uploadStatus = uploading`):
  * render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
@@ -173,13 +191,19 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
 
-  await assertReservedYoutubeUpload(v);
+  if (v.uploadStatus !== YOUTUBE_UPLOAD_RESERVED_STATUS) {
+    return;
+  }
+
+  const canUpload = await retainUploadReservation({ video: v, ownerPublication: files.ownerPublication });
+  if (!canUpload) {
+    return;
+  }
 
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1 });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
   try {
-    if (requiresEditorApproval(v)) throw new Error("Bản xuất cần chủ kênh duyệt.");
     if (files.longAssetId !== v.assets["long.mp4"] || !passesPublicationReview({
       qc: v.qc, assetId: files.longAssetId, passScore: (await loadQcThresholds()).pass,
     })) throw new Error(PUBLICATION_REVIEW_REQUIRED);

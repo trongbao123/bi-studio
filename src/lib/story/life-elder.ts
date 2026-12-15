@@ -129,18 +129,24 @@ export interface LifeElderNarratorInput {
   outline: string;
 }
 
-/** Legacy records retain their existing path; declared profiles must agree with original body facts. */
+/** Editorial diagnostics cannot prevent rendering an owner-approved chapter. */
 export function lifeElderNarrator(chapter: LifeElderNarratorInput): LifeElderProfile | undefined {
   if (chapter.elderProfile == null) {
     return undefined;
   }
 
-  const issues = lifeElderIssues({ profile: chapter.elderProfile, content: chapter.content });
-  if (issues.length) {
-    throw new Error(issues.join(" "));
+  const profile = lifeElderProfileSchema.safeParse(chapter.elderProfile);
+  if (!profile.success) {
+    console.warn("Hồ sơ người kể không hợp lệ, dùng người kể của bộ truyện.");
+    return undefined;
   }
 
-  return chapter.elderProfile;
+  const issues = lifeElderIssueCodes({ profile: profile.data, content: chapter.content });
+  if (issues.length) {
+    console.warn("Lời kể chưa xác nhận đủ hồ sơ, dùng người kể đã lưu.", issues);
+  }
+
+  return profile.data;
 }
 
 /** Shared audience direction is loaded only when a prompt is constructed. */

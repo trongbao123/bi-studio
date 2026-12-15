@@ -62,9 +62,10 @@ export async function replaceOnYoutube(videoId: number) {
   }
   // Giữ publishAt → publishToYoutube (keepOrNextSlot) đăng lại đúng giờ hẹn cũ.
   await db().update(videos).set({ youtubeVideoId: null, youtubeUrl: null, youtubeShortId: null, uploadStatus: "uploading", uploadError: null }).where(eq(videos.id, videoId));
+  const thumb = files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined;
   await publishToYoutube(videoId, {
-    long, longAssetId,
-    thumb: files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined,
+    ownerPublication: true, long, longAssetId,
+    thumb,
   });
   const [after] = await db().select({ yt: videos.youtubeVideoId, at: videos.publishAt }).from(videos).where(eq(videos.id, videoId));
   console.log(`✔ #${videoId} đã thay: youtu.be/${after?.yt} — công chiếu ${after?.at?.toISOString()}`);

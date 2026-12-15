@@ -3,7 +3,7 @@ import { chapters, videos, type Chapter } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { elderPublicationHeld } from "./life-elder-publication";
+import { elderManualPublication, elderPublicationHeld } from "./life-elder-publication";
 
 /** Automatic writing and approval must not mutate any chapter held by the elder rewrite queue. */
 export async function hasLifeElderRewriteHold(chapterId: number): Promise<boolean> {
@@ -31,9 +31,19 @@ export async function assertLifeElderSourceWritable(chapterId: number): Promise<
   }
 }
 
+/** Owner publication can release an approved replacement, but never a frozen member. */
+interface ElderVideoPublicationCheck {
+  /** Export being checked. */
+  videoId: number;
+  /** Present only in an explicit channel-owner upload. */
+  ownerPublication?: true;
+}
+
 /** Recheck every retained compilation member against the persisted freeze evidence. */
-export async function hasLifeElderVideoPublicationHold(videoId: number): Promise<boolean> {
-  const [video] = await db().select({ held: elderPublicationHeld }).from(videos).where(eq(videos.id, videoId));
+export async function hasLifeElderVideoPublicationHold(input: ElderVideoPublicationCheck): Promise<boolean> {
+  const { videoId, ownerPublication } = input;
+  const held = ownerPublication ? elderPublicationHeld : sql<boolean>`(${elderPublicationHeld} or ${elderManualPublication})`;
+  const [video] = await db().select({ held }).from(videos).where(eq(videos.id, videoId));
 
   return Boolean(video?.held);
 }

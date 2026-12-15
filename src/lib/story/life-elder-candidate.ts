@@ -192,7 +192,7 @@ interface ReplanElderSourceInput {
 async function replanElderSource({ input, ai, profile }: ReplanElderSourceInput) {
   const context = lifeElderProfileBlock(profile);
   const prompt = promptText(LifePromptKey.ElderRewritePrompt, { context, title: input.chapter.title, outline: input.chapter.outline });
-  const system = `${lifeElderRule()}\n${lifeTitleRule()}`;
+  const system = `${lifeElderRule()}\n${lifeTitleRule(true)}`;
   const planned = await ai.generateJson({ system, prompt, schema: elderPlanSchema, sensitivePrompt: true, job: LIFE_ELDER_AI_JOBS.outline, tier: LIFE_ELDER_AI_TIER, temperature: 0.8 });
   const plan = elderPlanSchema.parse(planned);
   const locked = lockPromiseOutline(plan);

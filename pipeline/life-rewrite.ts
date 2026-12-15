@@ -1,12 +1,4 @@
-import { LIFE_ELDER_REWRITE_HOLD_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteRecoverySource } from "@/lib/story/enums/LifeElderRewriteRecoverySource.enum";
-import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { chapters, videos, type Chapter } from "@/db/schema";
-import { notify, WEB_URL } from "@/lib/notify";
-import { hasUnresolvedOpeningGate, type writeChapterStep } from "@/lib/story/service";
-import { metaPatchSql } from "./video-meta";
-
 /** Khoá app_settings giữ bản truyện cũ trước khi viết lại — khôi phục bằng tay nếu bản mới tệ hơn. */
 export const rewriteBackupKey = (chapterId: number) => `life_rewrite_backup:${chapterId}`;
 
@@ -33,23 +25,6 @@ export async function rewriteLifeStories(targets: string[]): Promise<void> {
   if (errorChapterIds.length) {
     throw new Error(`Viết lại tuổi già chưa hoàn tất cho chương: ${errorChapterIds.join(", ")}.`);
   }
-}
-
-/** Đầu vào `settleRewrittenChapter`: chương vừa viết lại xong và kết quả lượt KẾT của nó. */
-type SettleRewriteInput = { videoId: number; chapter: Pick<Chapter, "id" | "number">; done: Awaited<ReturnType<typeof writeChapterStep>> };
-
-/** Legacy completion still retains the source behind explicit owner approval. */
-export async function settleRewrittenChapter({ videoId, chapter, done }: SettleRewriteInput): Promise<string> {
-  if (hasUnresolvedOpeningGate([done])) {
-    const held = `⏸️ Viết lại truyện video #${videoId} (chương ${chapter.number}) chưa qua cổng kịch bản${done.warning ? ` — ${done.warning}` : ""} — GIỮ bản nháp, chưa dựng, chờ chủ kênh xem 👉 ${WEB_URL}/chapters/${chapter.id}`;
-    await notify(held);
-    return held;
-  }
-  await db().update(chapters).set({ status: "draft", updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
-  await db().update(videos).set({ status: LIFE_ELDER_REWRITE_HOLD_STATUS, meta: metaPatchSql({ slimRewriteAt: new Date().toISOString(), slimRewriting: true }) }).where(eq(videos.id, videoId));
-  const line = `✍️ Viết lại truyện video #${videoId} (chương ${chapter.number}): ${done.words} từ${done.warning ? ` — ⚠ ${done.warning}` : ""}`;
-  await notify(line);
-  return line;
 }
 
 /** Recover only the explicitly selected chapter without spending another AI slot. */

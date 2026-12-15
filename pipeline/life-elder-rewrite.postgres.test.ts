@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { openLifeElderTestDatabase } from "../tests/fixtures/life-elder-postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
@@ -64,8 +64,9 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     vi.mocked(generateLifeElderCandidate).mockReset();
     vi.mocked(generateLifeElderCandidate).mockImplementation(async ({ chapter }) => {
       sourceInputs.push(chapter.id);
-      const held = await connection.select().from(videos);
-      expect(held.filter(video => video.chapterId === chapter.id).every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
+      const held = await connection.select({ status: videos.status, meta: videos.meta }).from(videos)
+        .innerJoin(chapters, eq(chapters.id, videos.chapterId)).where(isNull(chapters.elderProfile));
+      expect(held.every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
       return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ", outline: "Đề cương mới", storyBible: null, content: "Tôi 68 tuổi giữ sổ đỏ trước con dâu.", summary: "Tóm tắt mới", openingGate: null, openingStyle: "CLOCK", description: "Mô tả mới", words: 11000, warning: null } as never;
     });
   });

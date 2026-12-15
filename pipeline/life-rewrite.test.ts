@@ -1,14 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "@/db";
-import { chapters, videos } from "@/db/schema";
+import { describe, expect, it, vi } from "vitest";
 import { rewriteLifeElderQueue } from "./life-elder-rewrite";
-import { notify } from "@/lib/notify";
-import { rewriteLifeStories, settleRewrittenChapter, untouchedByRender } from "./life-rewrite";
+import { rewriteLifeStories, untouchedByRender } from "./life-rewrite";
 
-vi.mock("@/lib/story/service", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/story/service")>()), writeChapterStep: vi.fn() }));
 vi.mock("./life-elder-rewrite", () => ({ rewriteLifeElderQueue: vi.fn(async () => ({ held: 1, rewritten: 0, errors: [] })) }));
-vi.mock("@/db", () => ({ db: vi.fn() }));
-vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 
 describe("untouchedByRender — chỉ viết lại truyện của video chưa dựng gì", () => {
   it("chưa có bước xong, chưa có tài sản → được viết lại", () => {
@@ -20,55 +14,6 @@ describe("untouchedByRender — chỉ viết lại truyện của video chưa d�
     expect(untouchedByRender({ progress: null, assets: { long: "x" } })).toBe(false);
   });
 });
-
-describe("settleRewrittenChapter — liferewrite với cổng kịch bản (AC-14, case 26)", () => {
-  const updates: { table: unknown; patch: Record<string, unknown> }[] = [];
-  const chapter = { id: 7, number: 3 };
-  const writeResult = { words: 11000, enough: true, warning: null as string | null, blocked: false, openingGate: null as { status: "blocked" | "pending"; reason: string | null } | null };
-
-  beforeEach(() => {
-    updates.length = 0;
-    vi.mocked(notify).mockClear();
-    vi.mocked(db).mockImplementation(
-      () =>
-        ({
-          update: (table: unknown) => ({
-            set: (patch: Record<string, unknown>) => {
-              updates.push({ table, patch });
-              return { where: async () => undefined };
-            },
-          }),
-        }) as never,
-    );
-  });
-
-  it("gate blocked: giữ draft (không set approved), giữ cờ slimRewriting, báo Telegram kèm lý do", async () => {
-    const done = { ...writeResult, blocked: true, warning: "Script Doctor chấm 76/100 (dưới 80) sau 3 lượt chấm", openingGate: { status: "blocked" as const, reason: "x" } };
-
-    const line = await settleRewrittenChapter({ videoId: 11, chapter, done });
-
-    expect(updates).toHaveLength(0);
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect(line).toContain("GIỮ bản nháp");
-    expect(line).toContain("Script Doctor chấm 76/100");
-    expect(line).toContain("/chapters/7");
-  });
-
-  it("gate pending cũng được giữ, không duyệt", async () => {
-    await settleRewrittenChapter({ videoId: 11, chapter, done: { ...writeResult, openingGate: { status: "pending", reason: null } } });
-    expect(updates).toHaveLength(0);
-  });
-
-  it("gate null: giữ draft và cờ chờ duyệt tay, báo kết quả", async () => {
-    const line = await settleRewrittenChapter({ videoId: 11, chapter, done: writeResult });
-
-    expect(updates.find((u) => u.table === chapters)?.patch).toMatchObject({ status: "draft" });
-    expect(updates.filter((u) => u.table === videos)).toHaveLength(1);
-    expect(line).toContain("11000 từ");
-    expect(notify).toHaveBeenCalledWith(line);
-  });
-});
-
 
 describe("AC-5 legacy liferewrite shares the elder budget and immutable source flow", () => {
   it("routes forced IDs through the same scoped queue without clearing old source", async () => {

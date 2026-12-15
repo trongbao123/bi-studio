@@ -1,3 +1,4 @@
+import { requiresEditorApproval } from "@/lib/radio-editor/publication";
 import { elderManualPublication } from "@/lib/story/life-elder-publication";
 // Các job có thể dừng nhiều lượt vì ngân sách phút. Chỉ chốt lịch YouTube khi các video trước đã dựng xong.
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -48,7 +49,7 @@ async function reserveNextOrderedUpload(channel: string): Promise<number | null>
     for (const row of prefix) {
       const publishAt = slots.get(row.id)!;
       const assetId = row.meta?.renderAutoPublishAsset;
-      const requiresOwnerPublication = row.manualPublication || row.meta?.elderRewriteState;
+      const requiresOwnerPublication = row.manualPublication || row.meta?.slimRewriting || row.meta?.elderRewriteState || requiresEditorApproval(row);
       const readyForUpload = row.status === READY_VIDEO_STATUS && !requiresOwnerPublication;
       const upload = readyForUpload && row.autoPublish && row.uploadStatus === UNRESERVED_UPLOAD_STATUS && assetId && assetId === row.assets[LONG_VIDEO_ASSET];
       await tx.update(videos).set({

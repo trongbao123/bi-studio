@@ -309,7 +309,7 @@ function outlineVars({ s, previous, count, avoid, audience }: OutlineVarsInput):
     startAt: String(startAt),
     endAt: String(endAt),
     relicMax: String(relicMax),
-    titleRule: lifeTitleRule(),
+    titleRule: lifeTitleRule(true),
     narratorRule: lifeNarratorRoleRule(),
     ...outlineLineVars(),
   };

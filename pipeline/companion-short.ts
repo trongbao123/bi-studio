@@ -23,13 +23,17 @@ type Companion = NonNullable<VideoMeta["companionShort"]>;
 type Clip = NonNullable<Companion["clips"]>[number];
 const state = sql`${videos.meta}->'companionShort'`;
 const sourceMatches = sql`${videos.status} IN ('ready', 'published') AND ${videos.youtubeVideoId} = ${state}->>'youtubeId' AND ${videos.assets}->>'long.mp4' = ${state}->>'sourceAssetId'`;
+/** Source and current export must both permit an automatic companion. */
+const automaticSourceAllowed = sql`NOT (${elderManualPublication}) AND NOT (${videos.meta} ? 'elderRewriteState')
+  AND ${videos.meta}->>'slimRewriting' IS DISTINCT FROM 'true'
+  AND (${videos.meta}->>'editorApprovalAssetId' IS NULL OR ${videos.meta}->>'editorApprovalAssetId' IS DISTINCT FROM ${videos.assets}->>'long.mp4')`;
 const claimable = sql`(
   (${state}->>'status' = 'queued' AND coalesce((${state}->>'retryAt')::timestamptz, now()) <= now())
   OR (${state}->>'status' = 'preparing' AND (${state}->>'startedAt')::timestamptz < now() - interval '2 hours')
 )`;
 
 /** Short đi kèm cron được tự đăng tiếp: còn nợ, khớp bản dài, và series vẫn bật tự đăng (chủ kênh tự đẩy video từ 14/12/2026). */
-export const resumableCompanion = sql`${claimable} AND ${sourceMatches} AND NOT (${elderManualPublication}) AND EXISTS (
+export const resumableCompanion = sql`${claimable} AND ${sourceMatches} AND ${automaticSourceAllowed} AND EXISTS (
   SELECT 1 FROM ${chapters} JOIN ${series} ON ${series.id} = ${chapters.seriesId}
   WHERE ${chapters.id} = ${videos.chapterId} AND ${series.autoPublish}
 )`;
@@ -115,7 +119,7 @@ export async function publishCompanionShort(videoId: number): Promise<{ total: n
   const claim = randomUUID();
   const [video] = await db().update(videos)
     .set({ meta: sql`jsonb_set(${videos.meta}, '{companionShort}', ${state} || jsonb_build_object('status','preparing','claim',${claim}::text,'startedAt',now()))` })
-    .where(and(eq(videos.id, videoId), claimable, sourceMatches)).returning();
+    .where(and(eq(videos.id, videoId), claimable, sourceMatches, automaticSourceAllowed)).returning();
   const parent = video?.meta;
   const companion = parent?.companionShort;
   if (!parent || !companion) return { total: 0, youtubeIds: [] };

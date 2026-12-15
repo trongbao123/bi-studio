@@ -17,7 +17,7 @@ import { publishToYoutube } from "./youtube";
 const run = promisify(execFile);
 
 /** Đăng lại YouTube cho video đã render (vd lần trước token hỏng): tải file từ release về rồi upload, không render lại. */
-async function uploadReservedVideo(videoId: number) {
+async function uploadReservedVideo(videoId: number, ownerPublication?: true) {
   const [video] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos)
     .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
   if (!video) return;
@@ -36,20 +36,23 @@ async function uploadReservedVideo(videoId: number) {
         ...thumbnailPatterns.flatMap((name) => ["--pattern", name])]);
     }
     const files = await readdir(dir);
-    await publishToYoutube(videoId, {
+    const thumb = files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined;
+    const exportFiles = {
+      ownerPublication,
       long, longAssetId, short: Boolean(video.assets["short.mp4"]) && !canonicalLongAssetName(video.assets).startsWith("owner-revision-"),
-      thumb: files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined,
+      thumb,
       thumbs: THUMB_IDS.filter((id) => files.includes(thumbFile(id))).map((id) => ({ id, file: path.join(dir, thumbFile(id)) })),
-    });
+    };
+    await publishToYoutube(videoId, exportFiles);
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
 /** Upload a previously reserved video and release a failed reservation for retry. */
-export async function publishFromRelease(videoId: number): Promise<void> {
+export async function publishFromRelease(videoId: number, ownerPublication?: true): Promise<void> {
   try {
-    await uploadReservedVideo(videoId);
+    await uploadReservedVideo(videoId, ownerPublication);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await db().update(videos).set({ uploadStatus: "failed", uploadError: message.slice(0, 1000) })
@@ -62,7 +65,7 @@ if (process.argv[1]?.endsWith("/publish.ts") || process.argv[1]?.endsWith("\\pub
   const publishCli = async (): Promise<void> => {
     await loadSecrets(true);
     await loadPromptPack();
-    await publishFromRelease(Number(process.argv[2]));
+    await publishFromRelease(Number(process.argv[2]), true);
   };
   publishCli().catch((error: unknown) => {
     console.error(error);

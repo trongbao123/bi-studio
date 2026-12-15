@@ -21,3 +21,6 @@ export const LIFE_ELDER_ASSET_LOCK_NAMESPACE = 1984121502;
 
 /** Transaction lock remains held across AI and releases on worker loss. */
 export const LIFE_ELDER_REWRITE_WORKER_LOCK = 1984121503;
+
+/** Failed render eligible for another owner-initiated attempt. */
+export const LIFE_ELDER_RENDER_FAILED_STATUS = "failed" as const;

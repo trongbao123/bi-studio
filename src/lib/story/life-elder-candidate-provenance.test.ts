@@ -108,6 +108,7 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
   it("AC-2/9 keeps the Architect's locked title and audits actual chosen copy instead of rebinding old bible evidence", async () => {
     const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
     expect(candidate.title).toBe(LOCKED_TITLE);
+    expect(candidate.outline).not.toContain("[life.elder_profile]");
     expect(candidate.storyBible.sourceKey).toBe(lifeBibleSourceKey(LOCKED_TITLE, candidate.outline));
     expect(auditLifePublication).toHaveBeenCalledWith(expect.objectContaining({ story: BODY, draft: expect.objectContaining({ title: LOCKED_TITLE }) }));
     expect(candidate.openingGate?.status).toBe("pending");

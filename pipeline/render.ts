@@ -328,7 +328,7 @@ export function narratorEngines({ history, voice, narrators, elderNarrator }: Na
   const female = selectedVoice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
   if (vieneuEnabled()) {
-    const narrator = elderNarrator ? ELDER_NARRATORS[elderNarrator.gender] : pickNarrator(history, female, {
+    const narrator = elderNarrator ? narratorFor(elderNarrator.gender, narrators, ELDER_NARRATORS[elderNarrator.gender]) : pickNarrator(history, female, {
       history: narratorFor("history", narrators, VIENEU_VOICE_HISTORY),
       female: narratorFor("female", narrators, VIENEU_VOICE_FEMALE),
       male: narratorFor("male", narrators, VIENEU_VOICE_MALE),
@@ -1739,9 +1739,9 @@ function approvedRewriteMarker(meta: VideoMeta | null) {
 }
 
 /** Văn bản và giọng đọc nguyên liệu tập dựa trên nguồn của chương. */
-function internalChapterSpeech({ chapter: c, series: s }: InternalChapterInput) {
+async function internalChapterSpeech({ chapter: c, series: s }: InternalChapterInput) {
   const narrator = isLifeStory(s) ? lifeElderNarrator(c) : undefined;
-  const engine = narrator && narratorEngines({ life: true, history: false, voice: radioNarratorVoice(narrator), elderNarrator: narrator })[0];
+  const engine = narrator && narratorEngines({ life: true, history: false, voice: radioNarratorVoice(narrator), elderNarrator: narrator, narrators: await loadNarrators(s.id) })[0];
   if (narrator && !engine) {
     throw new VoiceUnavailableError("Không có giọng đọc cho người kể của chương.");
   }
@@ -1783,7 +1783,7 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
   await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
 
   // Không đọc "Tên truyện. Chương N: …" ở đầu: người xem từ đề xuất thoát ngay ở câu đọc máy đó. Tập tự mở bằng đoạn cao trào + câu chuyển.
-  const { voice, tempo, text: longText } = internalChapterSpeech({ chapter: c, series: s });
+  const { voice, tempo, text: longText } = await internalChapterSpeech({ chapter: c, series: s });
   track.start(NARRATION_PROGRESS_STEP, { long: ttsChunks(longText).length });
   track.log(NARRATION_PROGRESS_STEP, `Giọng ${voice}`);
   console.log("● Chương nội bộ: đọc giọng");
