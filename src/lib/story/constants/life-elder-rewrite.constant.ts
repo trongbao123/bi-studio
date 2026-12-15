@@ -6,6 +6,8 @@ export const LIFE_ELDER_REWRITE_QUEUE_LOCK = 1984121501;
 export const LIFE_ELDER_REWRITE_HOLD_STATUS = "held" as const;
 /** Existing database foreign-key column shared by both durable queue tables. */
 export const LIFE_ELDER_REWRITE_CHAPTER_COLUMN = "chapter_id";
+/** Chapter status that sends a held chapter back through the writer before owner review. */
+export const LIFE_ELDER_REWRITE_DRAFT_CHAPTER_STATUS = "draft" as const;
 /** Existing chapter status set by the explicit owner approval action. */
 export const LIFE_ELDER_REWRITE_APPROVED_CHAPTER_STATUS = "approved" as const;
 /** Owner-visible reason for holding every eligible original before any generation. */

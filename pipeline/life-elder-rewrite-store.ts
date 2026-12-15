@@ -1,4 +1,4 @@
-import { LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_WORKER_LOCK, LIFE_ELDER_REWRITE_DAILY_LIMIT, LIFE_ELDER_REWRITE_QUEUE_LOCK, LIFE_ELDER_REWRITE_PENDING_MESSAGE } from "@/lib/story/constants/life-elder-rewrite.constant";
+import { LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_WORKER_LOCK, LIFE_ELDER_REWRITE_DAILY_LIMIT, LIFE_ELDER_REWRITE_QUEUE_LOCK, LIFE_ELDER_REWRITE_PENDING_MESSAGE, LIFE_ELDER_REWRITE_DRAFT_CHAPTER_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteRecoverySource } from "@/lib/story/enums/LifeElderRewriteRecoverySource.enum";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -135,7 +135,7 @@ export async function stageLifeElderRewriteQueue(selection: LifeElderRewriteSele
       const siblings = await connection.select().from(videos).where(eq(videos.chapterId, chapterId)).orderBy(videos.id);
       const source: LifeElderRewriteSource = { chapter, series: owner, videos: siblings };
       await connection.insert(appSettings).values({ key: `life_elder_rewrite_backup:${chapterId}`, value: source }).onConflictDoNothing();
-      await connection.update(chapters).set({ status: "draft", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+      await connection.update(chapters).set({ status: LIFE_ELDER_REWRITE_DRAFT_CHAPTER_STATUS, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
       await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_PENDING_MESSAGE}, meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('slimRewriting',true,'elderRewriteState','pending') where chapter_id=${chapterId}`);
       await connection.execute(sql`insert into life_elder_rewrites (chapter_id,source,source_version)
         select id,${JSON.stringify(source)}::jsonb,jsonb_build_object('chapter',to_jsonb(chapters),'videos',
@@ -217,7 +217,9 @@ async function allocateLifeElderRewrite(selection: LifeElderRewriteSelection): P
     }
 
     const chapterId = Number(candidate.chapter_id);
+
     const claim = await connection.execute(sql`update life_elder_rewrites set state='generating', claimed_at=clock_timestamp() where chapter_id=${chapterId} returning claimed_at::text as token`);
+
     await connection.execute(sql`update videos set meta=meta||jsonb_build_object('elderRewriteState','generating') where chapter_id=${chapterId}`);
     const storedSource = candidate.source as unknown as LifeElderRewriteSource;
     const source = {
@@ -290,7 +292,7 @@ export async function recoverLifeElderRewrite(input: {
       }
     }
 
-    await connection.update(chapters).set({ status: 'draft', updatedAt: new Date() }).where(eq(chapters.id, input.chapterId));
+    await connection.update(chapters).set({ status: LIFE_ELDER_REWRITE_DRAFT_CHAPTER_STATUS, updatedAt: new Date() }).where(eq(chapters.id, input.chapterId));
     await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_PENDING_MESSAGE},meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('slimRewriting',true,'elderRewriteState','pending') where chapter_id=${input.chapterId}`);
     const [chapter] = await connection.select().from(chapters).where(eq(chapters.id, input.chapterId));
     const [owner] = await connection.select().from(series).where(eq(series.id, chapter.seriesId));
