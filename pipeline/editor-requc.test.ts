@@ -15,7 +15,7 @@ vi.mock("@/db", () => ({ db: () => ({
 }) }));
 vi.mock("@/lib/youtube", () => ({ getYoutubeAuth: async () => ({}) }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
-vi.mock("@/lib/notify", () => ({ escapeHtml: String, notify: vi.fn() }));
+vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: vi.fn() }));
 vi.mock("@/lib/crew/publish-policy", () => ({ publishPolicy: async () => "auto" }));
 vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: async () => ({ pass: 90 }) }));
 vi.mock("./release", () => ({ downloadReleaseAsset: vi.fn() }));
