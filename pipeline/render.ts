@@ -1645,13 +1645,37 @@ async function previewAudio(wav: string, out: string) {
 
 /** Upload phụ (ảnh cảnh, giọng nghe thử): lỗi chỉ cảnh báo, không làm hỏng render. */
 async function uploadPreview(videoId: number, releaseId: number | null, file: string, name?: string) {
-  return uploadAsset(videoId, releaseId, file, name).then(
-    (assetId) => assetId ?? null,
-    (e) => {
-      console.warn("⚠ Upload xem trước lỗi:", e instanceof Error ? e.message : e);
-      return null;
-    },
-  );
+  try {
+    return await uploadAsset(videoId, releaseId, file, name);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : error;
+    console.warn("⚠ Upload xem trước lỗi:", detail);
+
+    return null;
+  }
+}
+
+/** Local render có ảnh cảnh dù không cấu hình Release. Chỉ lỗi upload thực mới bỏ sceneFile. */
+type ScenePreview = {
+  /** Video sở hữu cảnh. */
+  videoId: number;
+  /** Release có thể vắng khi dựng local. */
+  releaseId: number | null;
+  /** Tệp ảnh đã dựng. */
+  file: string;
+  /** Bản phim được theo dõi. */
+  which: Parameters<Tracker["sceneFile"]>[0];
+  /** Vị trí cảnh trong bản phim. */
+  index: number;
+  /** Tiến độ của lượt dựng hiện tại. */
+  track: Pick<Tracker, "sceneFile">;
+};
+
+/** Ghi nhận ảnh khi upload thành công hoặc khi dựng local. */
+export async function uploadScenePreview(input: ScenePreview) {
+  const { videoId, releaseId, file, which, index, track } = input;
+  const uploadedAssetId = await uploadPreview(videoId, releaseId, file);
+  if (uploadedAssetId !== null) track.sceneFile(which, index, path.basename(file));
 }
 
 /** Prompt đã gửi AI, cắt gọn để lưu vào tiến độ. */
@@ -1733,7 +1757,8 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
           imageModels.add(model);
           track.model("images", [...imageModels].map((m) => m.replace(/^@cf\/[^/]+\/|^black-forest-labs\//, "")).join(" + "));
         }
-        if (await uploadPreview(videoId, releaseId, file)) track.sceneFile("long", i, path.basename(file));
+        const which = "long" as const;
+        await uploadScenePreview({ videoId, releaseId, file, which, index: i, track });
         track.tick("images", "long", `Ảnh ${i + 1}/${n} xong`);
       },
       shots: (count) => track.total("video", "long", count),
@@ -2146,19 +2171,21 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const imageModels = new Set<string>();
     const hooks = (which: "long" | "short") => {
       const label = which === "long" ? "Dài" : "Short";
-      return {
+      const sceneHooks = {
         image: async (i: number, file: string, model?: string) => {
           if (model && !imageModels.has(model)) {
             imageModels.add(model);
             track.model("images", [...imageModels].map((m) => m.replace(/^@cf\/[^/]+\/|^black-forest-labs\//, "")).join(" + "));
           }
-          if (await uploadPreview(videoId, releaseId, file)) track.sceneFile(which, i, path.basename(file));
+          await uploadScenePreview({ videoId, releaseId, file, which, index: i, track });
           track.tick("images", which, `${label} · ảnh ${i + 1} xong`);
         },
         shots: (count: number) => track.total("video", which, count),
         shot: () => track.tick("video", which),
         log: (text: string) => track.log("video", `${label}: ${text}`),
       };
+
+      return sceneHooks;
     };
     // Film Editor (spec §7.1, chỉ chuyện đời — lịch sử có đường riêng ở history-transitions.ts): một shot/ảnh (scene) của
     // video dài, xin EDL rồi lưu lại để renderer (planLongShots) thực thi máy quay/chuyển cảnh theo đúng bản dựng này.
