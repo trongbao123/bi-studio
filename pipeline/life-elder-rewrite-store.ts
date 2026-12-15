@@ -46,7 +46,7 @@ export interface LifeElderRewriteSelection {
 
 /** Existing publication state is authoritative, including sibling uploads. */
 const eligibleSource = sql`c.id in (select chapter_id from videos where status in ('queued','held','ready'))
-  and s.genre = 'Chuyện đời'
+  and s.genre = 'Chuyện đời' and to_jsonb(c)->>'elder_profile' is null
   and not exists (select 1 from videos sibling where sibling.chapter_id=c.id and
     (sibling.status not in ('queued','held','ready') or sibling.youtube_video_id is not null
     or sibling.youtube_short_id is not null or sibling.upload_status in ('uploading','scheduled')))

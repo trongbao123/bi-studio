@@ -69,6 +69,6 @@ export const LIFE_ELDER_OUTLINE_ENDINGS = {
 /** Explicit ownership disputes take priority over a generic mention of a deceased spouse. */
 export const LIFE_ELDER_INHERITANCE_PATTERN = /sổ\s+đỏ|di\s+chúc|thừa\s+kế|sang\s+tên|chia\s+(?:đất|nhà|gia\s+tài|tài\s+sản)|(?:đòi|cướp|chiếm|tranh|bán)\s+(?:lấy\s+)?(?:căn\s+)?(?:nhà|đất)/iu;
 /** Explicit first-person family roles, never a name-based gender guess. */
-export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /vợ\s+tôi|(?:tôi\s+(?:(?:tên\s+là|là|tên)\s+)?(?:người\s+)?(?:cha|bố|ông)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
+export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /(?:vợ|bà\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:cha|bố|ông)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
 /** Explicit first-person spouse or maternal role. */
-export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /chồng\s+tôi|(?:tôi\s+(?:(?:tên\s+là|là|tên)\s+)?(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;
+export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /(?:chồng|ông\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;

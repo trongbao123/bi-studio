@@ -1,3 +1,4 @@
+import { elderManualPublication } from "@/lib/story/life-elder-publication";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ const claimable = sql`(
 )`;
 
 /** Short đi kèm cron được tự đăng tiếp: còn nợ, khớp bản dài, và series vẫn bật tự đăng (chủ kênh tự đẩy video từ 14/12/2026). */
-export const resumableCompanion = sql`${claimable} AND ${sourceMatches} AND EXISTS (
+export const resumableCompanion = sql`${claimable} AND ${sourceMatches} AND NOT (${elderManualPublication}) AND EXISTS (
   SELECT 1 FROM ${chapters} JOIN ${series} ON ${series.id} = ${chapters.seriesId}
   WHERE ${chapters.id} = ${videos.chapterId} AND ${series.autoPublish}
 )`;

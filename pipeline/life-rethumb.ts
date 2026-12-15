@@ -90,6 +90,8 @@ export async function lifeRethumb(videoId: number) {
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   if (!isLifeStory(s)) throw new Error(`Video #${videoId} không phải chuyện đời.`);
+
+  const narrator = lifeElderNarrator(c);
   const dir = path.resolve(`.render/lifethumbs-${videoId}`);
   await mkdir(dir, { recursive: true });
   // drawOnce bỏ qua ảnh nguồn đã có → xoá ảnh cũ để lượt này vẽ lại thật.
@@ -105,7 +107,6 @@ export async function lifeRethumb(videoId: number) {
   const m = await generateAuditedLifeRethumb({ request, story: c.content, existing: existingMeta, lessons });
   console.log(`Chữ thumbnail: A="${m.thumbnailTextConfront}" B="${m.thumbnailText}" C="${m.thumbnailTextReversal}"\nNhân vật: ${m.thumbnailCast}`);
 
-  const narrator = lifeElderNarrator(c);
   const channel = narrator ? await loadLifeMetadataChannel(s.channel) : undefined;
   const channelName = channel?.name;
   const thumbs = await lifeThumbnails({ dir, m, narrator, channelName, number: c.number, title: v.meta.title, thumbnailRules, log: (t) => console.warn(`⚠ ${t}`) });

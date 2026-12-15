@@ -12,3 +12,6 @@ export const LIFE_ELDER_REWRITE_APPROVED_CHAPTER_STATUS = "approved" as const;
 export const LIFE_ELDER_REWRITE_PENDING_MESSAGE = "Chờ viết lại theo ngách tuổi già; chưa được đăng.";
 /** A completed replacement still requires the owner's review. */
 export const LIFE_ELDER_REWRITE_APPROVAL_MESSAGE = "Đã viết lại theo ngách tuổi già; chờ chủ kênh duyệt.";
+
+/** An unclaimed render can be moved back to owner review. */
+export const LIFE_ELDER_UNCLAIMED_STATUS = "queued" as const;

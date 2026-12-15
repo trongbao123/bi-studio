@@ -1,3 +1,4 @@
+import { elderManualPublication } from "@/lib/story/life-elder-publication";
 import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 import { hasLifeElderRewriteHold } from "@/lib/story/life-elder-hold";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
@@ -111,13 +112,18 @@ const slot = (d: Date) =>
 /** Check QC before reserving an upload slot. The uploader checks the retained export again before dispatch. */
 export async function autoPublishEligible(videoId: number, currentQc?: typeof videos.$inferSelect.qc) {
   if (!process.env.GITHUB_ACTIONS) return false;
+
   const [row] = await db()
-    .select({ ytId: videos.youtubeVideoId, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets })
+    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
-  if (row?.meta?.slimRewriting) return false;
+  const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting;
+  if (requiresOwnerPublication) {
+    return false;
+  }
+
   // Chế độ tập: video chương chỉ là nguyên liệu, chỉ tập (meta.compilation.episode) mới đăng.
   if (row && row.episodeChapters > 0 && !row.meta?.compilation?.episode) return false;
   if (row && requiresEditorApproval(row)) return false;

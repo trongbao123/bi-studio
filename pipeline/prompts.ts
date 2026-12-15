@@ -46,13 +46,13 @@ export function metaSchema() {
 }
 
 /** Chuyện đời: cùng các trường nhưng luật tiêu đề / chữ thumbnail / ảnh thumbnail theo kênh trung niên; mô tả mở bằng đúng cặp quan hệ + mâu thuẫn của tiêu đề video. */
-export function lifeMetaSchema(playbook: LifeMetaPlaybook) {
+export function lifeMetaSchema(playbook: LifeMetaPlaybook, elderAudience = false) {
   const schema = metaSchema().omit({ thumbnailText: true, thumbnailPrompt: true, characterLook: true }).extend({
     title: z.string().describe(playbook.titleRules),
     description: z.string().describe(LIFE_SUMMARY_FIELD),
     titleAlternatives: z.array(z.string()).describe(LIFE_PUBLIC_TITLE_ALTERNATIVES),
     tags: z.array(z.string()).describe(LIFE_STORY_TAG_FIELD),
-    shortTitle: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortTitle, { lifeTitleRule: lifeTitleRule() })),
+    shortTitle: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortTitle, { lifeTitleRule: lifeTitleRule(elderAudience) })),
     shortScript: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortScript)),
     thumbnailCast: z.string().describe(lifeThumbCastField()),
     thumbnailText: z.string().describe(`Phương án B. ${LIFE_THUMB_SENTENCE_FIELD}`),
@@ -223,7 +223,7 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
   const audienceTags = [...context.playbook.audienceTags, ...(context.fallbackAudienceTags ?? [])];
   const timestamps = [...context.timestamps ?? []];
   const publication = { story, audienceTags, channel: context.channel, timestamps };
-  const schema = lifeMetaSchema(context.playbook);
+  const schema = lifeMetaSchema(context.playbook, Boolean(chapter.elderProfile));
   const notes: string[] = [];
   const attemptedCopies: Partial<LifePublicationCopy>[] = [];
   for (let attempt = 0; attempt <= FACT_FIX_ROUNDS; attempt += 1) {

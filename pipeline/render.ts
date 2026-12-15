@@ -3,8 +3,9 @@ import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./c
 import { channelProfile } from "@/lib/channel-profile";
 import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
+import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
-import { lifeElderNarrator } from "@/lib/story/life-elder";
+import { lifeElderIssues, lifeElderNarrator } from "@/lib/story/life-elder";
 import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
@@ -326,7 +327,7 @@ export function narratorEngines({ history, voice, narrators, elderNarrator }: Na
   const selectedVoice = elderNarrator ? radioNarratorVoice(elderNarrator) : voice;
   const female = selectedVoice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
-  if (elderNarrator || vieneuEnabled()) {
+  if (vieneuEnabled()) {
     const narrator = elderNarrator ? ELDER_NARRATORS[elderNarrator.gender] : pickNarrator(history, female, {
       history: narratorFor("history", narrators, VIENEU_VOICE_HISTORY),
       female: narratorFor("female", narrators, VIENEU_VOICE_FEMALE),
@@ -334,10 +335,10 @@ export function narratorEngines({ history, voice, narrators, elderNarrator }: Na
     });
     engines.push({ name: "VieNeu", prefix: VIENEU_PREFIX, narrator, voices: VIENEU_VOICES, maxChars: MAX_TTS_CHARS, natural: true });
   }
-  const useConfiguredIvoi = !elderNarrator && ivoiReady() && process.env.TTS_ENGINE === "ivoi";
+  const useConfiguredIvoi = ivoiReady() && process.env.TTS_ENGINE === "ivoi";
   if (useConfiguredIvoi) {
     console.warn("⚠ TTS_ENGINE=ivoi: giọng ivoi trả tiền theo ký tự, chỉ dùng khi chủ kênh chọn tường minh.");
-    const narrator = pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
+    const narrator = elderNarrator ? IVOI_VOICES[elderNarrator.gender].old[0] : pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
   return engines;
@@ -1926,6 +1927,17 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  if (isLifeStory(s) && c.elderProfile) {
+    const evidenceIssues = lifeElderIssues({ profile: c.elderProfile, content: c.content });
+    if (evidenceIssues.length) {
+      const reason = evidenceIssues.join(" ");
+      await db().update(videos).set({ status: LIFE_ELDER_REWRITE_HOLD_STATUS, error: reason }).where(and(eq(videos.id, videoId), eq(videos.status, LIFE_ELDER_UNCLAIMED_STATUS)));
+      console.warn(reason);
+
+      return LIFE_CLAIM_DEFERRED;
+    }
+  }
+
   const renderStartedAt = Date.now();
   // Video lịch sử có đường dựng riêng (bản đồ, địa hình 3D three.js, tranh tư liệu, giọng VieNeu Thanh Bình). Nút "Render lại"
   // và daily gọi renderVideo chung → trước đây #10000 bị dựng như truyện (ảnh AI tĩnh). Chuyển hẳn sang đường lịch sử.
