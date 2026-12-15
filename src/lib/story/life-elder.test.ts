@@ -61,7 +61,7 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
   });
 
   it.each([
-    ["Ông nhà tôi mất sớm. Con trai gọi tôi bà già.", "female"],
+    ["Ông nhà tôi mất sớm. Con trai gọi tôi ra nói chuyện.", "female"],
     ["Bà nhà tôi mất sớm. Nó gọi tôi ông già.", "male"],
   ] as const)("AC-2 xác định người kể từ cách gọi bạn đời ở nhà: %s", (relation, gender) => {
     const content = `Tôi năm nay 68 tuổi. ${relation} Con dâu tôi đòi sổ đỏ căn nhà.`;

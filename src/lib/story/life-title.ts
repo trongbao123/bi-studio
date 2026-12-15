@@ -24,8 +24,12 @@ const TAIL_FALLBACK_WORDS = 3;
 const TAIL_MIN_CONTAINED_WORDS = 2;
 
 /** Khuôn tiêu đề kênh chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI chép ví dụ sang nhiều truyện). */
-export function lifeTitleRule(): string {
+export function lifeTitleRule(elderAudience = true): string {
   const rule = promptText(LifePromptKey.TitleRule, { maxChars: String(LIFE_TITLE_MAX_CHARS), hookChars: String(LIFE_TITLE_HOOK_CHARS) });
+  if (!elderAudience) {
+    return rule;
+  }
+
   const elder = promptText(LifePromptKey.ElderTitleRule);
 
   return `${rule}\n${elder}`;

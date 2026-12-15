@@ -1,3 +1,4 @@
+import { elderManualPublication } from "@/lib/story/life-elder-publication";
 // Các job có thể dừng nhiều lượt vì ngân sách phút. Chỉ chốt lịch YouTube khi các video trước đã dựng xong.
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -6,6 +7,13 @@ import { chapters, series, videos } from "@/db/schema";
 import { lockRenderCapacity, planRenderPublishSlots } from "./render-dispatch";
 import { readChannelCalendar } from "./schedule";
 import { metaWithoutKeysSql } from "./video-meta";
+
+/** Only a completed export can reserve a scheduled upload. */
+const READY_VIDEO_STATUS = "ready";
+/** Default upload state before reservation. */
+const UNRESERVED_UPLOAD_STATUS = "none";
+/** Retained release asset reviewed for long-form publication. */
+const LONG_VIDEO_ASSET = "long.mp4";
 
 type OrderedPublication = { id: number; status: string; publishAt: Date | null };
 
@@ -22,7 +30,7 @@ async function reserveNextOrderedUpload(channel: string): Promise<number | null>
   return withReservedTransaction(async tx => {
     await lockRenderCapacity(tx);
     const rows = await tx.select({ id: videos.id, status: videos.status, publishAt: videos.publishAt,
-      meta: videos.meta, uploadStatus: videos.uploadStatus, assets: videos.assets, autoPublish: series.autoPublish,
+      meta: videos.meta, manualPublication: elderManualPublication, uploadStatus: videos.uploadStatus, assets: videos.assets, autoPublish: series.autoPublish,
     }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(eq(series.channel, channel), isNull(videos.youtubeVideoId), sql`${videos.meta} ? 'renderQueuePublishAt'`,
         sql`(${videos.status} in ('queued', 'rendering') or ${videos.meta}->>'renderPublicationPending' = 'true')`))
@@ -40,7 +48,9 @@ async function reserveNextOrderedUpload(channel: string): Promise<number | null>
     for (const row of prefix) {
       const publishAt = slots.get(row.id)!;
       const assetId = row.meta?.renderAutoPublishAsset;
-      const upload = row.status === "ready" && row.autoPublish && row.uploadStatus === "none" && assetId && assetId === row.assets["long.mp4"];
+      const requiresOwnerPublication = row.manualPublication || row.meta?.elderRewriteState;
+      const readyForUpload = row.status === READY_VIDEO_STATUS && !requiresOwnerPublication;
+      const upload = readyForUpload && row.autoPublish && row.uploadStatus === UNRESERVED_UPLOAD_STATUS && assetId && assetId === row.assets[LONG_VIDEO_ASSET];
       await tx.update(videos).set({
         publishAt, meta: sql`${metaWithoutKeysSql(["renderPublicationPending", "renderAutoPublishAsset"])} || ${JSON.stringify({ renderQueuePublishAt: publishAt.toISOString() })}::jsonb`,
         ...(upload ? { uploadStatus: "uploading", uploadError: null } as const : {}),

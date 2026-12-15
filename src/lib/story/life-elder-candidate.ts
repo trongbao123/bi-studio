@@ -191,7 +191,7 @@ async function replanElderSource({ input, ai, profile }: ReplanElderSourceInput)
   const plan = elderPlanSchema.parse(planned);
   const locked = lockPromiseOutline(plan);
 
-  return { title: plan.title, outline: `${locked.outline}\n${context}` };
+  return { title: plan.title, outline: locked.outline };
 }
 
 /** Inputs for the existing part-writing contract. */
@@ -248,7 +248,7 @@ async function generateCandidateMetadata({ ai, input, series, chapter }: Candida
   const channel = input.channel ?? await loadLifeMetadataChannel(series.channel);
   const publication = { playbook, channel, publishedTitle: chapter.title };
   const request = metaRequest({ series, chapter, publication });
-  const schema = lifeMetaSchema(playbook).pick({ title: true, description: true, titleAlternatives: true, tags: true });
+  const schema = lifeMetaSchema(playbook, true).pick({ title: true, description: true, titleAlternatives: true, tags: true });
   const fields = [LifePublicationField.Title, LifePublicationField.Description];
   const corrections: string[] = [];
   for (let attempt = 0; attempt < METADATA_ATTEMPTS; attempt += 1) {
