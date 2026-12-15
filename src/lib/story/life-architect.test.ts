@@ -19,7 +19,7 @@ const OUTLINE = "Người kể: tôi — người con dâu\n- Bà bị đuổi k
 const ctx: CrewJobCtx = { chapterId: 10, seriesId: 1 };
 
 function chapterOf(over: Partial<Chapter> = {}): Chapter {
-  return { id: 10, seriesId: 1, number: 3, title: TITLE, outline: OUTLINE, content: "", summary: "", status: "outline", dossier: null, factIssues: null, openingStyle: null, openingGate: null, storyBible: null, createdAt: new Date(), updatedAt: new Date(), ...over };
+  return { id: 10, seriesId: 1, number: 3, title: TITLE, outline: OUTLINE, content: "", summary: "", status: "outline", dossier: null, factIssues: null, openingStyle: null, openingGate: null, storyBible: null, elderProfile: null, createdAt: new Date(), updatedAt: new Date(), ...over };
 }
 
 function scoredDirection(logline: string, score: number): LifeStoryDirection {

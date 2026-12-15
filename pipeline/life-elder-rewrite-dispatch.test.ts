@@ -1,0 +1,28 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
+import { reserveLifeElderRewrite } from "./life-elder-rewrite-store";
+import { rewriteLifeElderQueue } from "./life-elder-rewrite";
+
+/** The database allocator deliberately offers work beyond a single dispatch's budget. */
+const dispatch = vi.hoisted(() => ({ reserve: vi.fn(), execute: vi.fn() }));
+vi.mock("./life-elder-rewrite-store", () => ({ stageLifeElderRewriteQueue: vi.fn(async () => 0), reserveLifeElderRewrite: dispatch.reserve, listLifeElderRewriteQueue: vi.fn() }));
+vi.mock("@/db/transaction", () => ({ withReservedTransaction: async (work: (connection: unknown) => unknown) => work({ execute: dispatch.execute }) }));
+vi.mock("@/lib/story/life-elder-candidate", () => ({ generateLifeElderCandidate: vi.fn() }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  dispatch.execute.mockResolvedValue([]);
+  vi.mocked(generateLifeElderCandidate).mockRejectedValue(new Error("Fixture generation failed"));
+  dispatch.reserve.mockImplementation(async () => {
+    const count = vi.mocked(reserveLifeElderRewrite).mock.calls.length;
+    expect(count).toBeLessThanOrEqual(2);
+    return { chapterId: count, claimToken: String(count), source: { chapter: { id: count }, series: {}, videos: [] } };
+  });
+});
+
+it("AC-5 one dispatch stops at two attempts even if the database keeps offering slots across VN midnight", async () => {
+  const outcome = await rewriteLifeElderQueue();
+  expect(reserveLifeElderRewrite).toHaveBeenCalledTimes(2);
+  expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
+  expect(outcome.errors.map(error => error.chapterId)).toEqual([1, 2]);
+});

@@ -29,7 +29,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => ({ where: async () => {
-      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ" }, youtubeVideoId: "uploaded" }];
+      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved" }, youtubeVideoId: "uploaded" }];
       if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
@@ -137,7 +137,7 @@ it("AC-1 radio binds the script narrator, stock attribution and original caption
   }));
   expect(await readFile(path.join(work, "youtube.txt"), "utf8")).toContain(fixture.credit);
   expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({ status: "published",
-    meta: expect.objectContaining({ lifeMetadataVersion: fixturePlaybook.version, exportCaptions: { assetId: fixture.assetId, cues: fixture.cues } }),
+    meta: expect.objectContaining({ elderRewriteState: "approved", lifeMetadataVersion: fixturePlaybook.version, exportCaptions: { assetId: fixture.assetId, cues: fixture.cues } }),
   }));
   const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
   expect(usageWrites).toEqual([expect.objectContaining({ status: "published", radioClipIds: [37] })]);

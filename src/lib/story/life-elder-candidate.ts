@@ -13,7 +13,7 @@ import { lifeMetaSchema, metaRequest } from "../../../pipeline/prompts";
 import { auditLifePublication } from "../../../pipeline/life-publication-audit";
 import { LifePublicationField } from "./enums/LifePublicationField.enum";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
-import { LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_WRITER_JOB } from "./constants/life-elder.constant";
+import { LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
 import { combineOpeningGate, openingGateVerdict, polishOpening } from "./editor";
 import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, lifeTargetWords } from "./life";
 import { lifeElderIssues, lifeElderProfileBlock, lifeElderRule, proposeLifeElderProfile, type LifeElderProfile, type LifeElderEvidenceInput } from "./life-elder";
@@ -25,6 +25,7 @@ import { getLifeMetaPlaybook, lifeMetaPlaybookSchema, type LifeMetaPlaybook } fr
 import { lifePublicTitleProblem } from "./life-publication-meta";
 import { lifeTitleRule } from "./life-title";
 import { lifePromiseOf, lockPromiseOutline } from "./life-promise";
+import { bodyEventIssues } from "./life-teaser";
 import { attachLifeTeaser } from "./life-teaser-step";
 import { continuePrompt, dropRepeatedParagraphs, summaryPrompt, wordCount } from "./prompts";
 
@@ -121,9 +122,9 @@ export async function generateLifeElderCandidate(generation: GenerateLifeElderCa
   const drafted = await draftLifeStoryBible({ chapter, ai });
   const outline = await runLifeOutlineDoctorRounds({ draft: drafted.draft, story: drafted.story, ai, recorder, ctx });
   const gradedPreview = generation.preview && outline.score !== null;
-  const partialEnding = outline.ending === "round-limit" || outline.ending === "no-fixable-findings";
+  const partialEnding = outline.ending === LIFE_ELDER_OUTLINE_ENDINGS.roundLimit || outline.ending === LIFE_ELDER_OUTLINE_ENDINGS.noFixableFindings;
   const canShowPartialOutline = gradedPreview && partialEnding;
-  if (outline.ending !== "passed" && !canShowPartialOutline) {
+  if (outline.ending !== LIFE_ELDER_OUTLINE_ENDINGS.passed && !canShowPartialOutline) {
     throw new Error(`Dàn ý tuổi già chưa đạt Doctor: ${outline.ending} (${outline.score ?? "chưa chấm"}).`);
   }
 
@@ -134,7 +135,8 @@ export async function generateLifeElderCandidate(generation: GenerateLifeElderCa
   const bibleText = lifeBibleText(storyBible);
   const base = lifeChapterPrompt(series, withBible, undefined, bibleText);
   const body = await writeElderBody({ ai, base, targetWords, preview: Boolean(generation.preview) });
-  const edited = await polishOpening(body, base, ai, { ...lifeOpeningCheck(), title: chapter.title });
+  const openingPolicy = { ...lifeOpeningCheck(), title: chapter.title, lint: bodyEventIssues };
+  const edited = await polishOpening(body, base, ai, openingPolicy);
   if (edited.warning) {
     throw new Error(`Biên tập mở đầu tuổi già chưa đạt: ${edited.warning}`);
   }
@@ -163,7 +165,7 @@ export async function generateLifeElderCandidate(generation: GenerateLifeElderCa
 
   assertElderBody({ profile, content: attached.content });
   const metadata = await generateCandidateMetadata({ ai, input: generation, series, chapter: { ...withBible, content: attached.content } });
-  const summary = generation.preview ? metadata.description : await ai.generateText({ ...summaryPrompt(titled, attached.content), job: "summary", tier: "cheap" });
+  const summary = generation.preview ? metadata.description : await ai.generateText({ ...summaryPrompt(titled, attached.content), job: LIFE_ELDER_AI_JOBS.summary, tier: "cheap" });
   const warning = attached.warning ?? graded.warning;
   const words = wordCount(attached.content);
 
@@ -185,7 +187,7 @@ async function replanElderSource({ input, ai, profile }: ReplanElderSourceInput)
   const context = lifeElderProfileBlock(profile);
   const prompt = promptText(LifePromptKey.ElderRewritePrompt, { context, title: input.chapter.title, outline: input.chapter.outline });
   const system = `${lifeElderRule()}\n${lifeTitleRule()}`;
-  const planned = await ai.generateJson({ system, prompt, schema: elderPlanSchema, sensitivePrompt: true, job: "outline", tier: LIFE_ELDER_AI_TIER, temperature: 0.8 });
+  const planned = await ai.generateJson({ system, prompt, schema: elderPlanSchema, sensitivePrompt: true, job: LIFE_ELDER_AI_JOBS.outline, tier: LIFE_ELDER_AI_TIER, temperature: 0.8 });
   const plan = elderPlanSchema.parse(planned);
   const locked = lockPromiseOutline(plan);
 
@@ -206,14 +208,14 @@ interface ElderBodyInput {
 
 /** Continue with the existing final-part policy; reject bounded retries that never produce a full story. */
 async function writeElderBody({ ai, base, targetWords, preview }: ElderBodyInput): Promise<string> {
-  let content = await ai.generateText({ ...base, sensitivePrompt: true, job: LIFE_ELDER_WRITER_JOB, tier: LIFE_ELDER_AI_TIER, maxOutputTokens: WRITER_MAX_OUTPUT_TOKENS });
+  let content = await ai.generateText({ ...base, sensitivePrompt: true, job: LIFE_ELDER_AI_JOBS.writer, tier: LIFE_ELDER_AI_TIER, maxOutputTokens: WRITER_MAX_OUTPUT_TOKENS });
   if (preview) {
     return content;
   }
 
   for (let part = 1; part < LIFE_ELDER_MAX_PARTS && wordCount(content) < targetWords; part += 1) {
     const request = continuePrompt(base, content, targetWords, true);
-    const written = await ai.generateText({ ...request, sensitivePrompt: true, job: LIFE_ELDER_WRITER_JOB, tier: LIFE_ELDER_AI_TIER, maxOutputTokens: WRITER_MAX_OUTPUT_TOKENS });
+    const written = await ai.generateText({ ...request, sensitivePrompt: true, job: LIFE_ELDER_AI_JOBS.writer, tier: LIFE_ELDER_AI_TIER, maxOutputTokens: WRITER_MAX_OUTPUT_TOKENS });
     const continuation = dropRepeatedParagraphs(content, written).trim();
     if (!continuation) {
       throw new Error("Writer không tạo thêm nội dung cho bản viết lại tuổi già.");
@@ -251,7 +253,7 @@ async function generateCandidateMetadata({ ai, input, series, chapter }: Candida
   const corrections: string[] = [];
   for (let attempt = 0; attempt < METADATA_ATTEMPTS; attempt += 1) {
     const prompt = [request.prompt, JSON.stringify(corrections)].join("\n");
-    const generated = await ai.generateJson({ ...request, prompt, schema, job: "seo", tier: LIFE_ELDER_AI_TIER, sensitivePrompt: true });
+    const generated = await ai.generateJson({ ...request, prompt, schema, job: LIFE_ELDER_AI_JOBS.metadata, tier: LIFE_ELDER_AI_TIER, sensitivePrompt: true });
     const proposed = schema.parse(generated);
     const metadata = { ...proposed, title: chapter.title };
     const titleProblem = lifePublicTitleProblem({ title: metadata.title, story: chapter.content });

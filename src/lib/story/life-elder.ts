@@ -2,9 +2,10 @@ import { z } from "zod";
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import { UNICODE_FORM } from "./life-promise";
+import { LIFE_BODY_CHANNEL_CTA } from "./life-anti-template";
 import { splitLifeTeaser } from "./life-teaser";
 import { LifeElderTopicGroup } from "./enums/LifeElderTopicGroup.enum";
-import { LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN } from "./constants/life-elder.constant";
+import { LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN } from "./constants/life-elder.constant";
 
 export { LifeElderTopicGroup };
 
@@ -59,7 +60,8 @@ function narratorIdentity(content: string): { age: number; gender: LifeElderProf
   const body = content.normalize(UNICODE_FORM).replace(LIFE_ELDER_QUOTED_SPEECH, " ").trim();
   const pattern = new RegExp(LIFE_ELDER_IDENTITY_PATTERN.source, LIFE_ELDER_IDENTITY_PATTERN.flags);
   const matches = [...body.matchAll(pattern)];
-  const identities = matches.map(match => ({ age: Number(match[2]), gender: match[1]?.toLowerCase() }));
+  const currentMatches = matches.filter(match => !isHistoricalNarratorAge({ body, match }));
+  const identities = currentMatches.map(match => ({ age: Number(match[2]), gender: match[1]?.toLowerCase() }));
   const identity = identities[0];
   if (!identity || identities.some(other => other.age !== identity.age)) {
     return undefined;
@@ -88,6 +90,11 @@ export function lifeElderIssues({ profile, content }: LifeElderEvidenceInput): s
 
   const body = splitLifeTeaser(content).body;
   const identity = narratorIdentity(body);
+
+  if (LIFE_BODY_CHANNEL_CTA.test(body)) {
+    issues.push("Thân truyện có lời kêu gọi tương tác kênh.");
+  }
+
   if (!identity || identity.age !== profile.age) {
     issues.push("Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.");
   }
@@ -171,4 +178,28 @@ function narratorGender(text: string): LifeElderProfile["gender"] | undefined {
   }
 
   return "female";
+}
+
+/** Local clause context surrounding one syntactic self-age statement. */
+interface NarratorAgeContext {
+  /** Original unquoted body. */
+  body: string;
+  /** Original match position before context is sliced. */
+  match: RegExpExecArray;
+}
+
+/** Exclude only expressly historical ages; contradictory present statements remain comparable. */
+function isHistoricalNarratorAge({ body, match }: NarratorAgeContext): boolean {
+  const present = LIFE_ELDER_PRESENT_AGE_PATTERN.test(match[0]);
+  if (present) {
+    return false;
+  }
+
+  const beforeStart = Math.max(0, match.index - LIFE_ELDER_AGE_CONTEXT_CHARS);
+  const afterStart = match.index + match[0].length;
+  const before = body.slice(beforeStart, match.index);
+  const after = body.slice(afterStart, afterStart + LIFE_ELDER_AGE_CONTEXT_CHARS);
+  const historical = LIFE_ELDER_HISTORICAL_AGE_SUFFIX.test(after) || LIFE_ELDER_HISTORICAL_AGE_PREFIX.test(before);
+
+  return historical;
 }

@@ -2,18 +2,21 @@ import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { z } from "zod";
+import { readOrGeneratePreviewAnswer } from "./life-elder-preview-cache";
 import { eq, getTableColumns, sql } from "drizzle-orm";
 import { chapters, series } from "@/db/schema";
 import { canRun, providerFor } from "@/lib/ai";
 import { loadJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
 import type { RoutedTextProvider, RoutedTextRequest, TextProvider } from "@/lib/ai/types";
 import { installPromptPack } from "@/lib/prompts/store";
+import { LIFE_ELDER_AI_JOBS, LIFE_ELDER_PREVIEW_WORDS } from "@/lib/story/constants/life-elder.constant";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { stripLifeMarkers } from "@/lib/story/life-teaser";
 import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { listLifeElderRewriteQueue } from "../pipeline/life-elder-rewrite-store";
 import { ffmpeg } from "../pipeline/ffmpeg";
-import { ttsChunks } from "../pipeline/tts-cache";
+import { sentences } from "../pipeline/text";
 import { speakVieneu } from "../pipeline/tts-vieneu";
 import { closePreviewDatabase, db } from "./life-meta-preview-db";
 import { loadSecrets } from "./life-meta-preview-secrets";
@@ -23,13 +26,17 @@ import { readPrivateLifeMetaPlaybook, readPrivatePack } from "./prompts-private-
 const OUTPUT = path.resolve(process.env.LIFE_ELDER_PREVIEW_DIR ?? "/tmp/lea-preview");
 /** Target duration in seconds for the owner's listening sample. */
 const SAMPLE_SECONDS = 120;
+/** Length of the owner review excerpt, including the spoken introduction. */
+const OPENING_EXCERPT_CHARS = 2500;
+/** Text actually spoken by the TTS sample. */
+const SAMPLE_TRANSCRIPT = "opening.txt";
 
 /** Direct providers omit the production router's per-job database writes. */
 async function previewProvider(): Promise<RoutedTextProvider> {
   await loadSecrets();
   const overrides = await loadJobOverrides(true);
-  const writer = resolveJobChain("writer", overrides);
-  async function run<T>(request: RoutedTextRequest, generate: (provider: TextProvider) => Promise<T>): Promise<T> {
+  const writer = resolveJobChain(LIFE_ELDER_AI_JOBS.writer, overrides);
+  async function run<T>(request: RoutedTextRequest, schema: z.ZodType<T>, generate: (provider: TextProvider) => Promise<T>): Promise<T> {
     const chain = resolveJobChain(request.job, overrides);
     const attempted = new Set<string>();
     let failure: unknown;
@@ -42,7 +49,9 @@ async function previewProvider(): Promise<RoutedTextProvider> {
       attempted.add(identity);
       console.log(`Preview ${request.job}: ${identity}`);
       try {
-        const generated = await generate(providerFor(route));
+        const directory = path.join(OUTPUT, "answers");
+        const selected = providerFor(route);
+        const generated = await readOrGeneratePreviewAnswer({ directory, route: identity, request, schema, generate: () => generate(selected) });
 
         await recordOutlineEvidence(request.job, generated);
 
@@ -55,8 +64,8 @@ async function previewProvider(): Promise<RoutedTextProvider> {
   }
   const routed: RoutedTextProvider = {
     name: "preview",
-    generateText: request => run(request, provider => provider.generateText(request)),
-    generateJson: request => run(request, provider => provider.generateJson(request)),
+    generateText: request => run(request, z.string(), provider => provider.generateText(request)),
+    generateJson: request => run(request, request.schema, provider => provider.generateJson(request)),
   };
 
   return routed;
@@ -64,7 +73,7 @@ async function previewProvider(): Promise<RoutedTextProvider> {
 
 /** Keep the actual plan and Doctor feedback if a local sample stops before synthesis. */
 async function recordOutlineEvidence(job: RoutedTextRequest["job"], generated: unknown): Promise<void> {
-  const filenames: Record<string, string> = { outline: "plan.json", "story-architect": "story-bible.json", "outline-doctor": "outline-grade.json" };
+  const filenames: Record<string, string> = { outline: "plan.json", writer: "draft.json", "story-architect": "story-bible.json", "outline-doctor": "outline-grade.json" };
   const filename = filenames[job];
   if (!filename) {
     return;
@@ -90,13 +99,15 @@ async function previewSource(id: number) {
 async function previewSpeech(text: string, gender: keyof typeof ELDER_NARRATORS) {
   const work = await mkdtemp(path.join(OUTPUT, "tts-"));
   try {
-    const chunks = ttsChunks(text);
+    const lines = sentences(text);
+    const spoken: string[] = [];
     const files: string[] = [];
     let seconds = 0;
-    for (const [index, chunk] of chunks.entries()) {
+    for (const [index, line] of lines.entries()) {
       const name = `part-${index}.wav`;
       const file = path.join(work, name);
-      await speakVieneu(chunk.join(" "), file, ELDER_NARRATORS[gender]);
+      await speakVieneu(line, file, ELDER_NARRATORS[gender]);
+      spoken.push(line);
       files.push(`file '${name}'`);
       const probe = await promisify(execFile)("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
       seconds += Number(probe.stdout.trim()) / ELDER_NARRATION_TEMPO;
@@ -109,6 +120,7 @@ async function previewSpeech(text: string, gender: keyof typeof ELDER_NARRATORS)
     const outputFile = path.join(OUTPUT, "opening.mp3");
     const duration = String(SAMPLE_SECONDS);
 
+    await writeFile(path.join(OUTPUT, SAMPLE_TRANSCRIPT), spoken.join("\n"), { mode: 0o600 });
     await ffmpeg(["-f", "concat", "-safe", "1", "-i", list, "-af", `atempo=${ELDER_NARRATION_TEMPO}`, "-t", duration, "-c:a", "libmp3lame", outputFile]);
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -139,8 +151,10 @@ async function main() {
   const metadata = { videoId: first.videoId, chapterId: first.chapterId, title: candidate.title, description: candidate.description, profile: candidate.profile, openingStyle: candidate.openingStyle, openingGate: candidate.openingGate, outlineDoctor: candidate.outlineDoctor };
 
   await writeFile(path.join(OUTPUT, "outline.md"), candidate.outline, { mode: 0o600 });
-  await writeFile(path.join(OUTPUT, "opening.txt"), text, { mode: 0o600 });
+  const excerpt = text.split(/\s+/u).slice(0, LIFE_ELDER_PREVIEW_WORDS).join(" ");
+  await writeFile(path.join(OUTPUT, SAMPLE_TRANSCRIPT), excerpt, { mode: 0o600 });
   await writeFile(path.join(OUTPUT, "metadata.json"), JSON.stringify(metadata, null, 2), { mode: 0o600 });
+  await writeFile(path.join(OUTPUT, "opening-elder.txt"), text.slice(0, OPENING_EXCERPT_CHARS), { mode: 0o600 });
   await previewSpeech(text, candidate.profile.gender);
 }
 

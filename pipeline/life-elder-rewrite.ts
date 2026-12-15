@@ -1,4 +1,4 @@
-import { LIFE_ELDER_REWRITE_APPROVAL_MESSAGE } from "@/lib/story/constants/life-elder-rewrite.constant";
+import { LIFE_ELDER_REWRITE_APPROVAL_MESSAGE, LIFE_ELDER_REWRITE_DAILY_LIMIT } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { eq, sql } from "drizzle-orm";
 import { chapters } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -68,11 +68,11 @@ async function persistLifeElderCandidate(rewrite: PersistLifeElderCandidateInput
   });
 }
 
-/** Stage every source first, then generate only database-reserved attempts with a hard daily budget. */
+/** Stage every source first; both this dispatch and the Vietnam database day enforce the attempt limit. */
 export async function rewriteLifeElderQueue(selection: LifeElderRewriteSelection = {}): Promise<LifeElderRewriteResult> {
   const held = await stageLifeElderRewriteQueue();
   const rewriteSummary: LifeElderRewriteResult = { held, rewritten: 0, errors: [] };
-  for (;;) {
+  for (let attempt = 0; attempt < LIFE_ELDER_REWRITE_DAILY_LIMIT; attempt++) {
     const reservation = await reserveLifeElderRewrite(selection);
     if (!reservation) {
       return rewriteSummary;
@@ -92,4 +92,6 @@ export async function rewriteLifeElderQueue(selection: LifeElderRewriteSelection
       });
     }
   }
+
+  return rewriteSummary;
 }

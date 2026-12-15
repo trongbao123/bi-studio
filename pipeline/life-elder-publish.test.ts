@@ -3,14 +3,16 @@ import { publishToYoutube } from "./youtube";
 import { replaceOnYoutube } from "./replace-youtube";
 
 /** Rejected boundaries must not reserve, record work or access remote resources. */
-const dependencies = vi.hoisted(() => ({ source: vi.fn(), update: vi.fn(), tracker: vi.fn(), startJob: vi.fn(), loadSecrets: vi.fn() }));
+const dependencies = vi.hoisted(() => ({ source: vi.fn(), update: vi.fn(), tracker: vi.fn(), startJob: vi.fn(), loadSecrets: vi.fn(), chapterHold: vi.fn() }));
 vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: dependencies.source }) }), update: dependencies.update }) }));
 vi.mock("./progress", () => ({ Tracker: dependencies.tracker }));
 vi.mock("./crew", () => ({ CrewRecorder: class { start = dependencies.startJob; }, runUrl: vi.fn() }));
+vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: dependencies.chapterHold }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: dependencies.loadSecrets }));
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
+  dependencies.chapterHold.mockResolvedValue(false);
 });
 afterEach(() => {
   vi.clearAllMocks();
@@ -34,6 +36,15 @@ describe("AC-5 central publication hold boundary", () => {
     expect(dependencies.update).not.toHaveBeenCalled();
   });
 
+  it("a newly created sibling cannot bypass its chapter's persisted hold", async () => {
+    dependencies.source.mockResolvedValue([{ id: 10, chapterId: 7, uploadStatus: "uploading", meta: null }]);
+    dependencies.chapterHold.mockResolvedValue(true);
+    await expect(publishToYoutube(10, { long: "/unused", longAssetId: 501 })).rejects.toThrow("cùng chương");
+    expect(dependencies.tracker).not.toHaveBeenCalled();
+    expect(dependencies.update).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("replace rejects a held public video before secret loading, deletion or database changes", async () => {
     dependencies.source.mockResolvedValue([{ id: 9, status: "published", youtubeVideoId: "keep-public", meta: { slimRewriting: true } }]);
     await expect(replaceOnYoutube(9)).rejects.toThrow("không thay hoặc xoá");
@@ -41,4 +52,13 @@ describe("AC-5 central publication hold boundary", () => {
     expect(dependencies.update).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("replace also preserves a public sibling while the original chapter is held", async () => {
+    dependencies.source.mockResolvedValue([{ id: 10, chapterId: 7, status: "published", youtubeVideoId: "keep-sibling-public", meta: null }]);
+    dependencies.chapterHold.mockResolvedValue(true);
+    await expect(replaceOnYoutube(10)).rejects.toThrow("không thay hoặc xoá");
+    expect(dependencies.loadSecrets).not.toHaveBeenCalled();
+    expect(dependencies.update).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
 });

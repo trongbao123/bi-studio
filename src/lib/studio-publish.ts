@@ -15,7 +15,9 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
   const reservationConditions = and(
     eq(videos.id, videoId), sql`${videos.status} = 'ready'`, isNull(videos.youtubeVideoId),
     inArray(videos.uploadStatus, ["none", "failed"]),
-    sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`, sourceAssetMatches,
+    sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
+    sql`not exists (select 1 from videos held where held.chapter_id=${videos.chapterId}
+      and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval'))`, sourceAssetMatches,
   );
   const claim = connection.update(videos)
     .set({ uploadStatus: "uploading", uploadError: null })

@@ -343,10 +343,16 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     const source = await seedChapter({ number: 1 });
     await rewriteLifeElderQueue();
     await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
+    const [originalJob] = await client`select source,source_version from life_elder_rewrites where chapter_id=${source.chapter.id}`;
     const replacementId = await queueVideo(source.chapter.id, { ownerApproval: true });
     await connection.update(videos).set({ meta: { title: "Metadata mới từ render", description: "Đã dựng xong", tags: [], shortTitle: "", shortDescription: "" } }).where(eq(videos.id, replacementId));
     expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(replacementId);
     expect(await connection.select().from(videos)).toHaveLength(2);
+    const [completedJob] = await client`select source,source_version from life_elder_rewrites where chapter_id=${source.chapter.id}`;
+    const { replacementVideoId: recordedReplacementId, ...frozenEvidence } = completedJob.source_version;
+    expect(recordedReplacementId).toBe(replacementId);
+    expect(frozenEvidence).toEqual(originalJob.source_version);
+    expect(completedJob.source).toEqual(originalJob.source);
   });
 
 });

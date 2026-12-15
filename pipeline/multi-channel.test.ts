@@ -19,7 +19,7 @@ const series = (o: Partial<Series> = {}): Series => ({
 });
 const chapter = (o: Partial<Chapter> = {}): Chapter => ({
   id: 1, seriesId: 9, number: 1, title: lifePilot()[0].title, outline: pilotOutline(lifePilot()[0]), content: "", summary: "",
-  status: "outline", dossier: null, factIssues: null, openingStyle: null, openingGate: null, storyBible: null, createdAt: new Date(), updatedAt: new Date(), ...o,
+  status: "outline", elderProfile: null, dossier: null, factIssues: null, openingStyle: null, openingGate: null, storyBible: null, createdAt: new Date(), updatedAt: new Date(), ...o,
 });
 
 describe("khoá kênh", () => {

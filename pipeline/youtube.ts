@@ -1,3 +1,5 @@
+import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
+import { hasLifeElderRewriteHold } from "@/lib/story/life-elder-hold";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionMeta, publishCompanionShort, queueCompanion } from "./companion-short";
@@ -132,9 +134,13 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
 
-  const canStartReservedUpload = v.uploadStatus === "uploading" && !v.meta?.slimRewriting;
+  const canStartReservedUpload = v.uploadStatus === YOUTUBE_UPLOAD_RESERVED_STATUS && !v.meta?.slimRewriting;
   if (!canStartReservedUpload) {
     throw new Error("Video đang giữ viết lại hoặc chưa được giữ chỗ đăng; không upload.");
+  }
+
+  if (await hasLifeElderRewriteHold(v.chapterId)) {
+    throw new Error("Chương đang giữ viết lại hoặc chờ chủ kênh duyệt; không upload video cùng chương.");
   }
 
   const track = new Tracker(videoId, v.progress);
