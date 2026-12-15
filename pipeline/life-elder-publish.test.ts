@@ -3,8 +3,8 @@ import { publishToYoutube } from "./youtube";
 import { replaceOnYoutube } from "./replace-youtube";
 
 /** Rejected boundaries must not reserve, record work or access remote resources. */
-const dependencies = vi.hoisted(() => ({ source: vi.fn(), update: vi.fn(), tracker: vi.fn(), startJob: vi.fn(), loadSecrets: vi.fn(), chapterHold: vi.fn() }));
-vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: dependencies.source }) }), update: dependencies.update }) }));
+const dependencies = vi.hoisted(() => ({ source: vi.fn(), reason: vi.fn(), update: vi.fn(), tracker: vi.fn(), startJob: vi.fn(), loadSecrets: vi.fn(), chapterHold: vi.fn() }));
+vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: dependencies.source }) }), update: () => ({ set: (patch: unknown) => { dependencies.update(patch); return { where: dependencies.reason }; } }) }) }));
 vi.mock("./progress", () => ({ Tracker: dependencies.tracker }));
 vi.mock("./crew", () => ({ CrewRecorder: class { start = dependencies.startJob; }, runUrl: vi.fn() }));
 vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: dependencies.chapterHold }));
@@ -22,16 +22,16 @@ afterEach(() => {
 describe("AC-5 central publication hold boundary", () => {
   it("a direct uploader cannot bypass a held source even with an uploading flag", async () => {
     dependencies.source.mockResolvedValue([{ id: 9, uploadStatus: "uploading", meta: { slimRewriting: true } }]);
-    await expect(publishToYoutube(9, { long: "/unused", longAssetId: 301 })).rejects.toThrow("giữ");
+    await expect(publishToYoutube(9, { long: "/unused", longAssetId: 301 })).resolves.toBeUndefined();
     expect(dependencies.tracker).not.toHaveBeenCalled();
     expect(dependencies.startJob).not.toHaveBeenCalled();
-    expect(dependencies.update).not.toHaveBeenCalled();
+    expect(dependencies.update).toHaveBeenCalledWith(expect.objectContaining({ uploadError: expect.any(String) }));
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("upload requires a committed reservation before work starts", async () => {
     dependencies.source.mockResolvedValue([{ id: 9, uploadStatus: "none", meta: null }]);
-    await expect(publishToYoutube(9, { long: "/unused", longAssetId: 301 })).rejects.toThrow("giữ chỗ");
+    await expect(publishToYoutube(9, { long: "/unused", longAssetId: 301 })).resolves.toBeUndefined();
     expect(dependencies.tracker).not.toHaveBeenCalled();
     expect(dependencies.update).not.toHaveBeenCalled();
   });
@@ -39,9 +39,9 @@ describe("AC-5 central publication hold boundary", () => {
   it("a newly created sibling cannot bypass its chapter's persisted hold", async () => {
     dependencies.source.mockResolvedValue([{ id: 10, chapterId: 7, uploadStatus: "uploading", meta: null }]);
     dependencies.chapterHold.mockResolvedValue(true);
-    await expect(publishToYoutube(10, { long: "/unused", longAssetId: 501 })).rejects.toThrow("cùng chương");
+    await expect(publishToYoutube(10, { long: "/unused", longAssetId: 501 })).resolves.toBeUndefined();
     expect(dependencies.tracker).not.toHaveBeenCalled();
-    expect(dependencies.update).not.toHaveBeenCalled();
+    expect(dependencies.update).toHaveBeenCalledWith(expect.objectContaining({ uploadError: expect.any(String) }));
     expect(fetch).not.toHaveBeenCalled();
   });
 

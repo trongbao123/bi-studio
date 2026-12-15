@@ -70,6 +70,17 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", 
     await closeFixture?.();
   });
 
+  it("AC-5 requeues a failed approved replacement and permits new videos after supersession", async () => {
+    const source = await seedChapter({ number: 1 });
+    await rewriteLifeElderQueue();
+    const id = await queueVideo(source.chapter.id, { ownerApproval: true });
+    await connection.update(videos).set({ status: "failed", error: "render failed" }).where(eq(videos.id, id));
+    expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(id);
+    const [retried] = await connection.select().from(videos).where(eq(videos.id, id));
+    expect(retried).toMatchObject({ status: "queued", error: null });
+    expect(await queueVideo(source.chapter.id)).not.toBe(source.video.id);
+  });
+
   it("AC-5 changed evidence rolls back chapter approval through the real action", async () => {
     const source = await seedChapter({ number: 1 });
     await rewriteLifeElderQueue();

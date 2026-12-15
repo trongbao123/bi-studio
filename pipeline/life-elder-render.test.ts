@@ -40,3 +40,9 @@ it("AC-4 uses the elderly voice of the explicitly selected ivoi engine", () => {
 
   expect(engines.map(engine => [engine.name, engine.narrator])).toEqual([["ivoi", IVOI_VOICES.male.old[0]]]);
 });
+
+it("AC-4 respects the series VieNeu narrator selected for the elder's gender", () => {
+  vi.stubEnv("TTS_ENGINE", "vieneu");
+  const engines = narratorEngines({ life: true, history: false, voice: "", elderNarrator: { age: 70, gender: "male" }, narrators: { male: "Thái Sơn" } });
+  expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: "Thái Sơn" });
+});

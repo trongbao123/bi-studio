@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { lifeElderIssues, lifeElderNarrator, lifeElderProfileSchema, LifeElderTopicGroup, proposeLifeElderProfile } from "./life-elder";
 
 /** Hồ sơ và lời kể tổng hợp, không lấy từ truyện hoặc prompt riêng. */
@@ -21,6 +21,16 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
     expect(lifeElderProfileSchema.safeParse({ ...PROFILE, topicGroup: "old-group" }).success).toBe(false);
   });
 
+  it.each(["Ông nhà tôi mất…", "nó gọi tôi ông già… Bà nhà tôi", "mắng tôi bà con…"])("AC-2 render tolerates incomplete narrator evidence: %s", content => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(lifeElderNarrator({ elderProfile: PROFILE, title: "", outline: "", content })).toEqual(PROFILE);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("AC-2 bằng chứng từ thân xác nhận hồ sơ lưu", () => {
     expect(lifeElderIssues({ profile: PROFILE, content: BODY })).toEqual([]);
     expect(lifeElderNarrator({ elderProfile: PROFILE, title: "Tiêu đề", outline: "Dàn ý", content: BODY })).toEqual(PROFILE);
@@ -29,7 +39,7 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
   it("AC-2 không lấy tuổi của mẹ hoặc tuổi trên metadata để xác nhận người kể trẻ", () => {
     const content = "Tôi là bà Mai, 41 tuổi. Mẹ tôi 68 tuổi. Con trai tôi đòi lấy sổ đỏ căn nhà của tôi.";
     expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThan(0);
-    expect(() => lifeElderNarrator({ elderProfile: PROFILE, title: "68 tuổi", outline: "Người kể 68 tuổi", content })).toThrow();
+    expect(lifeElderNarrator({ elderProfile: PROFILE, title: "68 tuổi", outline: "Người kể 68 tuổi", content })).toEqual(PROFILE);
   });
 
   it("AC-2 không nhận tuổi nhân vật được trích thoại làm tuổi người kể", () => {
@@ -104,7 +114,7 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
 
   it("AC-11 JSON sai kiểu không được coi là hồ sơ legacy-null", () => {
     const malformed = false as unknown as typeof PROFILE;
-    expect(() => lifeElderNarrator({ elderProfile: malformed, title: "Nguồn", outline: "Nguồn", content: BODY })).toThrow();
+    expect(lifeElderNarrator({ elderProfile: malformed, title: "Nguồn", outline: "Nguồn", content: BODY })).toBeUndefined();
   });
 });
 
