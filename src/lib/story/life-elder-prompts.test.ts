@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { lifeChapterPrompt, lifeOpeningCheck, lifeOutlinePrompt, lifeScriptRules, lifeWriterSystem } from "./life";
 import { lifeElderRule, LifeElderTopicGroup } from "./life-elder";
-import { lifeTitleRule } from "./life-title";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+import { LIFE_TITLE_MAX_CHARS, LIFE_TITLE_HOOK_CHARS, lifeTitleRule } from "./life-title";
 import { lifeDoctorPrompt } from "./life-doctor";
 import { architectContext } from "./life-plot-options";
 
@@ -38,8 +40,10 @@ describe("LIFE-ELDER-AUDIENCE prompt plumbing", () => {
   });
 
   it("AC-3 title rules include an optional priority frame from the private pack", () => {
-    expect(lifeTitleRule()).toContain("[life.elder_title_rule]");
-    expect(lifeTitleRule(false)).not.toContain("[life.elder_title_rule]");
+    expect(lifeTitleRule(true)).toContain("[life.elder_title_rule]");
+    const legacy = promptText(LifePromptKey.TitleRule, { maxChars: String(LIFE_TITLE_MAX_CHARS), hookChars: String(LIFE_TITLE_HOOK_CHARS) });
+    expect(lifeTitleRule(false)).toBe(legacy);
+    expect(lifeTitleRule()).toBe(legacy);
   });
 
   it("AC-11 legacy records can keep their existing Writer, Editor and Doctor contract", () => {

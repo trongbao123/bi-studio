@@ -65,7 +65,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     vi.mocked(generateLifeElderCandidate).mockImplementation(async ({ chapter }) => {
       sourceInputs.push(chapter.id);
       const held = await connection.select().from(videos);
-      expect(held.every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
+      expect(held.filter(video => video.chapterId === chapter.id).every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
       return { profile: { age: 68, gender: "female", topicGroup: "inheritance_conflict" }, title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ", outline: "Đề cương mới", storyBible: null, content: "Tôi 68 tuổi giữ sổ đỏ trước con dâu.", summary: "Tóm tắt mới", openingGate: null, openingStyle: "CLOCK", description: "Mô tả mới", words: 11000, warning: null } as never;
     });
   });
@@ -153,6 +153,18 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(await connection.select().from(appSettings)).toEqual(frozen);
     expect(sourceInputs).toHaveLength(2);
     expect((await connection.select().from(series))[0].autoPublish).toBe(false);
+  });
+
+  it("AC-5 existing elder profiles keep their videos while both slots go to legacy chapters", async () => {
+    const fresh = await seedChapter({ number: 1 });
+    await client`update chapters set elder_profile='{"age":68,"gender":"female","topicGroup":"inheritance_conflict"}' where id=${fresh.chapter.id}`;
+    const first = await seedChapter({ number: 2 });
+    const second = await seedChapter({ number: 3 });
+    await rewriteLifeElderQueue();
+    const attempts = await client`select chapter_id from life_elder_rewrite_attempts order by slot`;
+    expect(attempts.map(row => row.chapter_id)).toEqual([first.chapter.id, second.chapter.id]);
+    const [retained] = await connection.select().from(videos).where(eq(videos.id, fresh.video.id));
+    expect(retained).toEqual(fresh.video);
   });
 
   it("AC-5 overlapping independent transactions consume exactly two durable VN-day slots", async () => {
