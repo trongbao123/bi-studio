@@ -436,7 +436,7 @@ export const lifeElderRewrites = pgTable("life_elder_rewrites", {
   /** One migration job per source chapter. */
   chapterId: integer(LIFE_ELDER_REWRITE_CHAPTER_COLUMN).primaryKey().references(() => chapters.id, { onDelete: "cascade" }),
   /** Original chapter, series and every sibling video before staging. */
-  source: jsonb("source").notNull(),
+  source: jsonb().notNull(),
   /** Exact staged chapter and sibling video records required by the source compare and swap. */
   sourceVersion: jsonb("source_version").notNull(),
   /** Pending, generating, awaiting_approval or approved. */

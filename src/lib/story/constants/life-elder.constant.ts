@@ -1,3 +1,6 @@
+import type { AiJobId } from "@/lib/ai/jobs";
+import type { LifeOutlineEnding } from "../life-outline-rounds";
+
 /** Inclusive lower age bound for newly generated narrators. */
 export const LIFE_ELDER_MIN_AGE = 60;
 /** Inclusive upper age bound for newly generated narrators. */
@@ -8,6 +11,14 @@ export const LIFE_ELDER_DEFAULT_AGE = 68;
 export const LIFE_ELDER_SEARCH_KEYWORDS = ["tâm sự tuổi già", "chuyện tuổi già con cái bất hiếu", "tuổi xế chiều", "tuổi già tiền phòng thân"] as const;
 /** Numeric identity must be stated in the source body, outside quoted speech. */
 export const LIFE_ELDER_IDENTITY_PATTERN = /(?:^|[.!?\n]\s*)[Tt]ôi\s+(?:(?:tên\s+là|là|tên)\s+(?:(bà|ông)\s+)?\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*)?(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
+/** Bound local temporal context so identity checking remains linear in body length. */
+export const LIFE_ELDER_AGE_CONTEXT_CHARS = 32;
+/** An age explicitly attached to a historical event is not a present identity. */
+export const LIFE_ELDER_HISTORICAL_AGE_SUFFIX = /^\s*[,;]?\s*(?:khi|lúc\s+đó)(?!\p{L})/iu;
+/** A preceding explicit time marker can scope a short standalone age sentence. */
+export const LIFE_ELDER_HISTORICAL_AGE_PREFIX = /lúc\s+đó[\s,:;]*$/iu;
+/** Explicit present wording takes precedence over adjacent retrospective context. */
+export const LIFE_ELDER_PRESENT_AGE_PATTERN = /(?:năm|hiện)\s+nay(?!\p{L})/iu;
 /** Quoted third-party dialogue cannot establish narrator identity. */
 export const LIFE_ELDER_QUOTED_SPEECH = /[“"][^”"\n]*[”"]|(?:^|\n)\s*[—–-]\s+[^\n]*/gu;
 /** Family relationships require a whole phrase, not an ambiguous single word. */
@@ -29,12 +40,35 @@ export const LIFE_ELDER_MAX_PARTS = 8;
 export const LIFE_ELDER_CHANNEL = "chuyen-doi";
 /** Quality routing for every generated story or publication proposal. */
 export const LIFE_ELDER_AI_TIER = "quality";
-/** Existing writer chain used for initial and continued body text. */
-export const LIFE_ELDER_WRITER_JOB = "writer";
+/** Existing AI routing keys used by the nonpersisting elder candidate flow. */
+export const LIFE_ELDER_AI_JOBS = {
+  /** Initial and continued story prose. */
+  writer: "writer",
+  /** Elder source replanning before the title is locked. */
+  outline: "outline",
+  /** Summary of the actual final source. */
+  summary: "summary",
+  /** Source-grounded publication metadata. */
+  metadata: "seo",
+} as const satisfies Record<string, AiJobId>;
+
+/** Original Outline Doctor outcomes; preview eligibility never changes their meaning. */
+export const LIFE_ELDER_OUTLINE_ENDINGS = {
+  /** Meets the unchanged production grading threshold. */
+  passed: "passed",
+  /** Exhausted the existing bounded revision loop. */
+  roundLimit: "round-limit",
+  /** Grading or revision provider failed. */
+  error: "error",
+  /** Existing Doctor found no further actionable corrections. */
+  noFixableFindings: "no-fixable-findings",
+  /** Operator disabled the grading loop. */
+  disabled: "disabled",
+} as const satisfies Record<string, LifeOutlineEnding>;
 
 /** Explicit ownership disputes take priority over a generic mention of a deceased spouse. */
 export const LIFE_ELDER_INHERITANCE_PATTERN = /sổ\s+đỏ|di\s+chúc|thừa\s+kế|sang\s+tên|chia\s+(?:đất|nhà|gia\s+tài|tài\s+sản)|(?:đòi|cướp|chiếm|tranh|bán)\s+(?:lấy\s+)?(?:căn\s+)?(?:nhà|đất)/iu;
 /** Explicit first-person family roles, never a name-based gender guess. */
-export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /vợ\s+tôi|(?:tôi\s+(?:là\s+)?(?:người\s+)?(?:cha|bố|ông))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
+export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /vợ\s+tôi|(?:tôi\s+(?:(?:tên\s+là|là|tên)\s+)?(?:người\s+)?(?:cha|bố|ông)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
 /** Explicit first-person spouse or maternal role. */
-export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /chồng\s+tôi|(?:tôi\s+(?:là\s+)?(?:người\s+)?(?:mẹ|bà))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;
+export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /chồng\s+tôi|(?:tôi\s+(?:(?:tên\s+là|là|tên)\s+)?(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;

@@ -9,6 +9,9 @@ import { normalizeText, wordNgrams } from "./life-teaser-text";
 
 export { LIFE_OPENING_NEWS_PHRASES, openingDictionIssues } from "./life-opening-diction";
 
+/** Audience requests reserved for the channel introduction. */
+export const LIFE_BODY_CHANNEL_CTA = /(?:đăng k[ýí]|subscribe|theo dõi)\s+(?:cho\s+)?kênh|(?:bấm|nhấn|ấn|thả)\s+(?:nút\s+)?(?:like|thích|đăng k[ýí]|chia sẻ|chuông)|(?:xin|hãy|nhớ|đừng quên)\s+(?:like|chia sẻ (?:video|kênh|tập truyện)|thích video)|chia sẻ (?:video|kênh) này/iu;
+
 /** Cụm bị cấm trong mọi truyện (AI đã chép nguyên văn từ ví dụ prompt). */
 export function lifeBannedPhrases(): string[] {
   return promptList(LifePromptKey.BannedPhrases);

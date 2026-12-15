@@ -3,6 +3,7 @@ import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./c
 import { channelProfile } from "@/lib/channel-profile";
 import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
+import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
@@ -27,7 +28,7 @@ import { access, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } fro
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, like, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type Chapter, type Series, type VideoMeta, type VideoQc } from "@/db/schema";
@@ -302,6 +303,9 @@ export { fileSafe, ttsChunks };
 
 /** Giọng người kể của một bộ máy đọc cho từng trường hợp. */
 type NarratorVoices = { history: string; female: string; male: string };
+
+/** Tên bước theo dõi tiến độ đọc lời trong Studio. */
+const NARRATION_PROGRESS_STEP = "tts";
 
 /** Ký tự tối đa mỗi dòng phụ đề: video dài / Short dọc. */
 const LONG_CUE_CHARS = 70;
@@ -1717,6 +1721,15 @@ async function resetStaleScenes(dir: string, plan: string) {
   await writeFile(marker, plan);
 }
 
+/** Preserve the owner's approval when render regenerates publication metadata. */
+function approvedRewriteMarker(meta: VideoMeta | null) {
+  if (meta?.elderRewriteState === LifeElderRewriteState.Approved) {
+    return { elderRewriteState: LifeElderRewriteState.Approved };
+  }
+
+  return {};
+}
+
 /** Văn bản và giọng đọc nguyên liệu tập dựa trên nguồn của chương. */
 function internalChapterSpeech({ chapter: c, series: s }: InternalChapterInput) {
   const narrator = isLifeStory(s) ? lifeElderNarrator(c) : undefined;
@@ -1744,7 +1757,7 @@ interface InternalChapterInput {
  * Video chương của chế độ tập: chỉ là nguyên liệu để ghép tập (không đăng lẻ, không Short, không thumbnail, không SEO/vidIQ,
  * không playlist, không upload xem trước). Giọng + ảnh (1 ảnh/60 giây) + video ảnh tĩnh (buildStillVideo); xong thì `ready`, chờ ghép.
  */
-async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter; dir: string; track: Tracker; releaseId: number | null }) {
+async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter; dir: string; track: Tracker; releaseId: number | null; priorMeta: VideoMeta | null }) {
   const { videoId, s, c, dir, track, releaseId } = o;
   track.start("agent", { long: 1 });
   // Ngoại hình + ảnh mẫu nam chính CỐ ĐỊNH cả bộ (hero.ts) — hết cảnh nào mặt nấy.
@@ -1754,6 +1767,7 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
   const music = await pickMusic(videoId);
   const credit = music ? `\n\n${musicCredit(music)}` : "";
   const meta: VideoMeta = {
+    ...approvedRewriteMarker(o.priorMeta),
     title: `Chương ${c.number}: ${c.title}`,
     description: `Nguyên liệu của tập — không đăng lẻ.${credit}`,
     tags: [], shortTitle: "", shortDescription: "",
@@ -1762,11 +1776,12 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
 
   // Không đọc "Tên truyện. Chương N: …" ở đầu: người xem từ đề xuất thoát ngay ở câu đọc máy đó. Tập tự mở bằng đoạn cao trào + câu chuyển.
   const { voice, tempo, text: longText } = internalChapterSpeech({ chapter: c, series: s });
-  track.start("tts", { long: ttsChunks(longText).length });
-  track.log("tts", `Giọng ${voice}`);
+  track.start(NARRATION_PROGRESS_STEP, { long: ttsChunks(longText).length });
+  track.log(NARRATION_PROGRESS_STEP, `Giọng ${voice}`);
   console.log("● Chương nội bộ: đọc giọng");
-  const long = await narrate(longText, dir, voice, (i, total) => track.tick("tts", LONG_VIDEO_PROGRESS, `Đoạn ${i + 1}/${total}`), LONG_CUE_CHARS, tempo);
-  track.finish("tts");
+  const long = await narrate(longText, dir, voice, (i, total) => track.tick(NARRATION_PROGRESS_STEP, LONG_VIDEO_PROGRESS, `Đoạn ${i + 1}/${total}`), LONG_CUE_CHARS, tempo);
+
+  track.finish(NARRATION_PROGRESS_STEP);
 
   // 2 phút đầu ~6 giây/ảnh (zoom nhẹ), phần sau 1 ảnh/30 giây; lời cảnh lấy theo cue đang đọc trong khoảng của ảnh.
   // Chương mở đầu tập: nhịp nhanh + dày clip tới phút 15 (vùng giữ chân của cả tập).
@@ -1899,7 +1914,17 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
   if (v.meta?.compilation) return (await import("./compile")).holdCompilationForRework(videoId);
-  const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
+
+  const elderRewriteHeld = sql<boolean>`exists (
+    select 1 from videos held where held.chapter_id=${chapters.id} and held.meta->>'slimRewriting'='true'
+    and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval')
+  )`;
+  const [c] = await db().select({ ...getTableColumns(chapters), elderRewriteHeld }).from(chapters).where(eq(chapters.id, v.chapterId));
+  if (v.meta?.slimRewriting || c.elderRewriteHeld) {
+    console.log(`⏸ Video #${videoId}: chương đang chờ viết lại hoặc chờ chủ kênh duyệt.`);
+    return LIFE_CLAIM_DEFERRED;
+  }
+
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   const renderStartedAt = Date.now();
   // Video lịch sử có đường dựng riêng (bản đồ, địa hình 3D three.js, tranh tư liệu, giọng VieNeu Thanh Bình). Nút "Render lại"
@@ -1912,10 +1937,6 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
-    return LIFE_CLAIM_DEFERRED;
-  }
-  if (v.meta?.slimRewriting) {
-    console.log(`⏸ Video #${videoId}: truyện đang được viết lại (liferewrite) — chưa dựng.`);
     return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
@@ -1975,7 +1996,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         console.log("  Render lại từ đầu (bộ kiểm chất lượng yêu cầu)");
         for (const f of await readdir(dir).catch(() => [] as string[])) if (/^long(\.mp4|-seg|-segments|-shot|-group|-silent)|^scene-plan\.txt$/.test(f)) await rm(path.join(dir, f), { force: true });
       }
-      await renderInternalChapter({ videoId, s, c, dir, track, releaseId });
+      await renderInternalChapter({ videoId, s, c, dir, track, releaseId, priorMeta: v.meta });
       // Chỉ trộn cờ vào meta hiện tại (render vừa ghi meta mới — đừng ghi đè bằng bản đọc lúc đầu).
       if (v.meta?.forceRerender) await db().update(videos).set({ meta: sql`${videos.meta} || '{"forceRerender": false}'::jsonb` }).where(eq(videos.id, videoId));
       return;
@@ -2095,9 +2116,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     let music = life ? null : await pickMusic(videoId);
     // Ghi công nhạc nền (bắt buộc với CC BY) — gắn sau bước tối ưu SEO để AI không xoá mất.
     const credit = music ? musicCredit(music) : "";
-    let meta: VideoMeta = credit
+    const publicationMeta = credit
       ? { ...fixed.meta, description: `${fixed.meta.description}\n\n${credit}`, shortDescription: `${fixed.meta.shortDescription}\n\n${credit}` }
       : fixed.meta;
+    let meta: VideoMeta = { ...publicationMeta, ...approvedRewriteMarker(v.meta) };
+
     track.log("agent", fixed.rounds ? `Điểm SEO: ${fixed.from} → ${fixed.score} sau ${fixed.rounds} lượt tối ưu` : `Điểm SEO: ${fixed.score} (đạt)`);
     await db().update(videos).set({ meta }).where(eq(videos.id, videoId));
 

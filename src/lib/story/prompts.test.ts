@@ -44,6 +44,7 @@ const ch = (number: number, summary = `tóm tắt ${number}`): Chapter => ({
   factIssues: null,
   openingStyle: null, openingGate: null,
   storyBible: null,
+  elderProfile: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
 });

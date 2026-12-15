@@ -1,3 +1,4 @@
+import { hasLifeElderRewriteHold } from "@/lib/story/life-elder-hold";
 import { companionUploads } from "@/lib/companion-schedule";
 import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew/publish-evidence";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
@@ -22,7 +23,9 @@ const run = promisify(execFile);
 export async function replaceOnYoutube(videoId: number) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}.`);
-  if (v.meta?.slimRewriting) {
+
+  const chapterRewriteHeld = v.meta?.slimRewriting || await hasLifeElderRewriteHold(v.chapterId);
+  if (chapterRewriteHeld) {
     throw new Error("Video đang giữ viết lại; không thay hoặc xoá bản YouTube hiện có.");
   }
 

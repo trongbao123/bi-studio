@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { Chapter, Series } from "@/db/schema";
 import type { RoutedTextProvider } from "@/lib/ai/types";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { auditLifePublication } from "../../../pipeline/life-publication-audit";
 import { attachLifeTeaser } from "./life-teaser-step";
 import { lifeBibleSourceKey } from "./life-bible";
@@ -9,9 +11,13 @@ import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { runScriptCriticRounds } from "./script-critic";
 import { runLifeOutlineDoctorRounds } from "./life-outline-rounds";
 import { generateLifeElderCandidate } from "./life-elder-candidate";
+import { polishOpening } from "./editor";
+import { bodyEventIssues } from "./life-teaser";
 
 /** Synthetic story source establishes all narrator facts independently of metadata. */
 const BODY = "Tôi là bà Mai, 68 tuổi. Con dâu tôi đòi lấy sổ đỏ căn nhà. Tôi giữ 200 triệu đồng dưỡng già và quyết định tự sống.";
+/** Synthetic opening has identity and assets, but no opening event. */
+const QUIET_BODY = "Tôi là bà Mai, 68 tuổi. Con dâu tôi sống ở cạnh nhà. Tôi có sổ đỏ căn nhà và 200 triệu đồng dưỡng già.";
 /** Title locked before Architect reads the story. */
 const LOCKED_TITLE = "68 Tuổi, Con Dâu Đòi Nhà, Tôi Giữ Sổ Đỏ";
 /** Minimal synthetic bible sufficient for prompt serialization. */
@@ -39,12 +45,33 @@ function provider(): RoutedTextProvider {
   } as unknown as RoutedTextProvider;
 }
 
+/** AI accepts both drafts, forcing the machine lint to request bounded opening repairs. */
+function openingProvider(repair: string): RoutedTextProvider {
+  const ai = provider();
+  vi.mocked(ai.generateText).mockImplementation(async request => request.job === "writer" ? QUIET_BODY : repair);
+  vi.mocked(ai.generateJson).mockImplementation(async request => {
+    if (request.job === "outline") {
+      return { title: LOCKED_TITLE, outline: "Lời hứa: Con dâu đòi nhà." } as never;
+    }
+    if (request.job === "opening-grader") {
+      return { pass: true, failed: [], note: "synthetic accepted" } as never;
+    }
+
+    return { title: LOCKED_TITLE, description: "Bà Mai giữ sổ đỏ.", titleAlternatives: [], tags: [] } as never;
+  });
+
+  return ai;
+}
+
 /** Original snapshots must remain unchanged while generating a preview. */
 const CHAPTER = { id: 11, number: 4, title: "Con dâu đòi nhà", outline: "Mẹ giữ sổ đỏ", content: "Bản cũ" } as Chapter;
 /** Synthetic channel configuration. */
 const SERIES = { id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Kênh giả", bible: "Định hướng", style: "", targetWords: 11000 } as Series;
 
 beforeEach(() => {
+  installPromptPack(buildFixturePack());
+  vi.mocked(polishOpening).mockReset();
+  vi.mocked(polishOpening).mockImplementation(async content => ({ content, warning: null }));
   vi.mocked(runLifeOutlineDoctorRounds).mockReset();
   vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: BIBLE as never, score: 95, scoreHistory: [95], ending: "passed" });
   vi.mocked(attachLifeTeaser).mockReset();
@@ -53,6 +80,31 @@ beforeEach(() => {
 });
 
 describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
+  it("AC-2 Editor repairs missing body event before trailer even when AI initially accepts it", async () => {
+    installPromptPack({ ...buildFixturePack(), "life.teaser_conflict_terms": { list: ["đòi"] }, "life.teaser_turn_terms": { list: ["bỗng"] } });
+    const editor = await vi.importActual<typeof import("./editor")>("./editor");
+    vi.mocked(polishOpening).mockImplementation(editor.polishOpening);
+    const ai = openingProvider(BODY);
+    const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+    expect(bodyEventIssues(QUIET_BODY).length).toBeGreaterThan(0);
+    expect(bodyEventIssues(candidate.content)).toEqual([]);
+    expect(attachLifeTeaser).toHaveBeenCalledWith(expect.objectContaining({ content: BODY }));
+    const repairs = vi.mocked(ai.generateText).mock.calls.filter(([request]) => request.job === "hook");
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0][0].prompt).toContain("[life.teaser_issue_body_event]");
+  });
+
+  it("AC-2 Editor stops after existing bounded repairs and rejects body before trailer if event is still absent", async () => {
+    installPromptPack({ ...buildFixturePack(), "life.teaser_conflict_terms": { list: ["đòi"] }, "life.teaser_turn_terms": { list: ["bỗng"] } });
+    const editor = await vi.importActual<typeof import("./editor")>("./editor");
+    vi.mocked(polishOpening).mockImplementation(editor.polishOpening);
+    const ai = openingProvider(QUIET_BODY);
+    await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai })).rejects.toThrow("Biên tập mở đầu tuổi già chưa đạt");
+    expect(attachLifeTeaser).not.toHaveBeenCalled();
+    const repairs = vi.mocked(ai.generateText).mock.calls.filter(([request]) => request.job === "hook");
+    expect(repairs).toHaveLength(2);
+  });
+
   it("AC-2/9 keeps the Architect's locked title and audits actual chosen copy instead of rebinding old bible evidence", async () => {
     const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
     expect(candidate.title).toBe(LOCKED_TITLE);

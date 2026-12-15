@@ -52,6 +52,32 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
     expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
   });
 
+  it.each([
+    ["bà", "female"],
+    ["ông", "male"],
+  ] as const)("AC-2 nhận giới tính tự xưng sau tên là: %s", (role, gender) => {
+    const content = `Tôi tên là ${role} Mai, 68 tuổi. Con dâu tôi đòi sổ đỏ căn nhà.`;
+    expect(lifeElderIssues({ profile: { ...PROFILE, gender }, content })).toEqual([]);
+  });
+
+  it("AC-2 giới tính tự xưng và quan hệ bạn đời trái nhau vẫn bị chặn", () => {
+    const content = "Tôi tên là bà Mai, 68 tuổi. Vợ tôi đứng cạnh tôi. Con dâu tôi đòi sổ đỏ căn nhà.";
+    expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    "Tôi 25 tuổi khi sinh con đầu lòng.",
+    "Tôi 25 tuổi lúc đó.",
+    "Lúc đó. Tôi 25 tuổi.",
+  ])("AC-2 tuổi hồi tưởng có mốc rõ không phủ nhận tuổi người kể hiện tại: %s", historicalAge => {
+    expect(lifeElderIssues({ profile: PROFILE, content: `${BODY} ${historicalAge}` })).toEqual([]);
+  });
+
+  it.each(["Tôi năm nay 69 tuổi.", "Tôi hiện nay 69 tuổi khi con trai về thăm."])("AC-2 hai tuổi hiện tại trái nhau vẫn bị chặn: %s", presentAge => {
+    const content = `${BODY} ${presentAge}`;
+    expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThan(0);
+  });
+
   it("AC-2 phát hiện tuổi và giới tính trái hồ sơ gốc", () => {
     expect(lifeElderIssues({ profile: { ...PROFILE, age: 69 }, content: BODY }).length).toBeGreaterThan(0);
     expect(lifeElderIssues({ profile: { ...PROFILE, gender: "male" }, content: BODY }).length).toBeGreaterThan(0);
