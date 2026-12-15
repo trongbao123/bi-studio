@@ -6,6 +6,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { defaultEdl, type DirectorShot } from "@/lib/crew/edl";
 import { assembleLifeTeaser } from "@/lib/story/life-teaser";
 import { installPromptPack } from "@/lib/prompts/store";
+import { fixturePlaybook } from "../tests/fixtures/life-meta-playbook";
 import { buildFixturePack } from "../tests/fixtures/prompt-pack";
 import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import * as ffmpegTools from "./ffmpeg";
@@ -134,7 +135,7 @@ it("AC-1 radio binds the script narrator, stock attribution and original caption
   }));
   expect(await readFile(path.join(work, "youtube.txt"), "utf8")).toContain(fixture.credit);
   expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({ status: "published",
-    meta: expect.objectContaining({ exportCaptions: { assetId: fixture.assetId, cues: fixture.cues } }),
+    meta: expect.objectContaining({ lifeMetadataVersion: fixturePlaybook.version, exportCaptions: { assetId: fixture.assetId, cues: fixture.cues } }),
   }));
   const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
   expect(usageWrites).toEqual([expect.objectContaining({ status: "published", radioClipIds: [37] })]);
