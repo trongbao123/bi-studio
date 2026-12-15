@@ -131,5 +131,7 @@ describe("Studio duyệt đăng và trả lại", () => {
 
     expect(await autoPublishEligible(1)).toBe(false);
     expect(await autoPublishEligible(1, currentQc)).toBe(true);
+    mocks.selectRows.mockResolvedValue([{ ytId: null, autoPublish: true, assets: { "long.mp4": 21 }, episodeChapters: 0, channel: "chuyen-doi", meta: { elderRewriteState: "approved" } }]);
+    expect(await autoPublishEligible(1, currentQc)).toBe(false);
   });
 });

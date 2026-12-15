@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as schema from "@/db/schema";
 import { appSettings, chapters, series, videos, type Video } from "@/db/schema";
 import { chapterMainVideo } from "@/lib/story/series-view";
+import { LifeElderTopicGroup } from "@/lib/story/enums/LifeElderTopicGroup.enum";
 import { queueVideo } from "@/lib/story/videos";
 import { reserveVideoPublish } from "@/lib/studio-publish";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
@@ -337,6 +338,14 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(saved[1].meta?.slimRewriting).not.toBe(true);
     expect(await chapterMainVideo(source.chapter.id)).toMatchObject({ id: replacementId });
     expect(await connection.select().from(appSettings)).toHaveLength(1);
+  });
+
+  it("AC-6 newly planned elder chapters stay outside the legacy rewrite queue", async () => {
+    const source = await seedChapter({ number: 1 });
+    await connection.update(chapters).set({ elderProfile: { age: 68, gender: "female", topicGroup: LifeElderTopicGroup.InheritanceConflict } }).where(eq(chapters.id, source.chapter.id));
+    expect(await listLifeElderRewriteQueue()).toEqual([]);
+    expect(await stageLifeElderRewriteQueue()).toBe(0);
+    expect((await connection.select().from(videos))[0].status).toBe("queued");
   });
 
   it("AC-5 approval retry uses durable replacement identity after renderer replaces all public metadata", async () => {

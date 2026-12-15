@@ -60,6 +60,14 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
     expect(lifeElderIssues({ profile: { ...PROFILE, gender }, content })).toEqual([]);
   });
 
+  it.each([
+    ["Ông nhà tôi mất sớm. Con trai gọi tôi bà già.", "female"],
+    ["Bà nhà tôi mất sớm. Nó gọi tôi ông già.", "male"],
+  ] as const)("AC-2 xác định người kể từ cách gọi bạn đời ở nhà: %s", (relation, gender) => {
+    const content = `Tôi năm nay 68 tuổi. ${relation} Con dâu tôi đòi sổ đỏ căn nhà.`;
+    expect(lifeElderIssues({ profile: { ...PROFILE, gender }, content })).toEqual([]);
+  });
+
   it("AC-2 giới tính tự xưng và quan hệ bạn đời trái nhau vẫn bị chặn", () => {
     const content = "Tôi tên là bà Mai, 68 tuổi. Vợ tôi đứng cạnh tôi. Con dâu tôi đòi sổ đỏ căn nhà.";
     expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThan(0);
