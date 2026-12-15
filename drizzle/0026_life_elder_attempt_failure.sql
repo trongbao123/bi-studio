@@ -1,0 +1,1 @@
+ALTER TABLE "life_elder_rewrite_attempts" ADD COLUMN "failure" jsonb;

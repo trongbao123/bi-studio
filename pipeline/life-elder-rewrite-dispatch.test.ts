@@ -49,3 +49,35 @@ it("AC-2 an expired generation records the active slot and leaves the next slot 
     clock.mockRestore();
   }
 });
+
+it("AC-1 logs a database error code without exposing the failed query or its parameters", async () => {
+  const sensitive = "private candidate or connection string";
+  const cause = Object.assign(new Error(sensitive), { code: "23505" });
+  vi.mocked(generateLifeElderCandidate).mockRejectedValue(new Error(sensitive, { cause }));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const result = await rewriteLifeElderQueue();
+    expect(result.errors[0].message).toContain("23505");
+    expect(JSON.stringify(log.mock.calls)).not.toContain(sensitive);
+    expect(JSON.stringify(log.mock.calls)).toContain("23505");
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it("AC-2 cancels a running AI call and records the last grade without consuming another slot", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(generateLifeElderCandidate).mockImplementationOnce(({ signal, onProgress }) => {
+      onProgress?.({ stage: "story-architect", lastDoctorScore: 75 });
+      return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    });
+    const pending = rewriteLifeElderQueue();
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    const result = await pending;
+    expect(result.errors).toEqual([expect.objectContaining({ stage: "story-architect", lastDoctorScore: 75, message: expect.stringContaining("ngân sách") })]);
+    expect(dispatch.reserve).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});

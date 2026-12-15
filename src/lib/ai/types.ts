@@ -6,6 +6,8 @@ export interface TextRequest {
   prompt: string;
   /** Provider errors may echo private source material. */
   sensitivePrompt?: boolean;
+  /** Stops generation and provider retries at the caller’s deadline. */
+  signal?: AbortSignal;
   maxOutputTokens?: number;
   temperature?: number;
   /** "quality" cho văn truyện, "cheap" cho việc phụ (tóm tắt, prompt ảnh, metadata) — để dành quota model tốt. */

@@ -1,5 +1,6 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { studioAiFetch } from "@/lib/ai/studio-fetch";
+import { setTimeout as delay } from "node:timers/promises";
 import OpenAI from "openai";
 import { z } from "zod";
 import { QuotaExhaustedError } from "./gemini";
@@ -40,22 +41,27 @@ export class OpenRouterProvider implements TextProvider {
     apiKey: string,
     private readonly model: string,
     client?: OpenAI,
-    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void> = (ms, signal) => delay(ms, undefined, { signal }),
   ) {
     this.client = client ?? new OpenAI({ apiKey, baseURL: BASE_URL, fetch: studioAiFetch });
   }
 
   private async request(req: TextRequest) {
-    await waitForStudioAi();
-    return this.client.chat.completions.create({
+    const maxTokens = req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+
+    await waitForStudioAi(req.signal);
+    const parameters: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
       model: this.model,
       messages: [
         { role: "system", content: req.system },
         { role: "user", content: req.prompt },
       ],
-      max_tokens: req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+      max_tokens: maxTokens,
       ...(req.temperature !== undefined && { temperature: req.temperature }),
-    });
+    };
+    const completion = this.client.chat.completions.create(parameters, { signal: req.signal });
+
+    return completion;
   }
 
   private async call(req: TextRequest): Promise<string> {
@@ -67,7 +73,8 @@ export class OpenRouterProvider implements TextProvider {
         if (!(e instanceof OpenAI.RateLimitError) || isDailyLimit(e.message)) throw e;
         const wait = retryAfterSeconds(e.headers);
         if (wait > MAX_MINUTE_WAIT_SECONDS) throw e;
-        await this.sleep(wait * MS_PER_SECOND);
+
+        await this.sleep(wait * MS_PER_SECOND, req.signal);
         res = await this.request(req);
       }
       const text = res.choices[0]?.message?.content?.trim();

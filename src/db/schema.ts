@@ -445,6 +445,16 @@ export const lifeElderRewrites = pgTable("life_elder_rewrites", {
   claimedAt: timestamp("claimed_at", { withTimezone: true }),
 });
 
+/** Operator diagnostics for one reserved rewrite attempt. */
+export interface LifeElderAttemptFailure {
+  /** Stage active when generation or persistence failed. */
+  stage: string;
+  /** Operator-safe explanation of the failure. */
+  message: string;
+  /** Last observed Doctor score for this attempt, null until a grade is returned. */
+  lastDoctorScore: number | null;
+}
+
 /** Irrevocable AI attempt slots enforce the daily token budget across workers. */
 export const lifeElderRewriteAttempts = pgTable("life_elder_rewrite_attempts", {
   /** Calendar day computed by PostgreSQL in Asia/Ho_Chi_Minh. */
@@ -453,6 +463,8 @@ export const lifeElderRewriteAttempts = pgTable("life_elder_rewrite_attempts", {
   slot: integer("slot").notNull(),
   /** Chapter whose AI attempt consumes this slot. */
   chapterId: integer(LIFE_ELDER_REWRITE_CHAPTER_COLUMN).notNull(),
+  /** Nullable for pre-migration attempts and attempts without an observed error. */
+  failure: jsonb("failure").$type<LifeElderAttemptFailure>(),
   /** Database reservation timestamp, retained on failure or worker loss. */
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [

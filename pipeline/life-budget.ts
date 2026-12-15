@@ -98,3 +98,52 @@ export class LifeScenesPendingError extends Error {
     super(`⏱ Lượt này dựng ${done}/${total} cảnh, còn ${total - done} cảnh — đẩy lượt kế tiếp.`);
   }
 }
+
+/** Maximum delay accepted by Node timers. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/** One dispatch shares the render process budget across all reserved stories. */
+export class LifeRewriteDeadline {
+  private readonly controller = new AbortController();
+  private readonly expiresAt = RENDER_PROCESS_STARTED_AT + LIFE_RENDER_BUDGET_MINUTES * MS_PER_MINUTE;
+  private timer?: NodeJS.Timeout;
+
+  constructor() {
+    this.schedule();
+  }
+
+  /** Cancellation shared with all providers in the dispatch. */
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  /** Also checks wall time if Node has not run the timer callback yet. */
+  get expired(): boolean {
+    return Date.now() >= this.expiresAt || this.signal.aborted;
+  }
+
+  /** Prevent claiming or persisting work after the deadline. */
+  assertAvailable(): void {
+    if (this.expired) {
+      throw new Error("Đã hết ngân sách thời gian viết lại.");
+    }
+  }
+
+  /** Release the timer once both slots settle. */
+  close(): void {
+    clearTimeout(this.timer);
+  }
+
+  /** Rearm long budgets within the Node timer range. */
+  private schedule(): void {
+    const remaining = this.expiresAt - Date.now();
+    if (remaining <= 0) {
+      this.controller.abort(new Error("Đã hết ngân sách thời gian viết lại."));
+      return;
+    }
+
+    const delay = Math.min(remaining, MAX_TIMER_DELAY_MS);
+    this.timer = setTimeout(() => this.schedule(), delay);
+    this.timer.unref();
+  }
+}

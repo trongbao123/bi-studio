@@ -26,6 +26,8 @@ export type LifeOutlineOutcome = { bible: LifeStoryBibleDraft; score: number | n
 
 /** Đầu vào vòng. `story`: bối cảnh truyện (tiêu đề, dàn ý, số truyện, avoid, bài học) cho cả chấm lẫn sửa. `summaryTag` đứng đầu summary job (lệnh chạy thử); `critique`/`revise` thay được để test. */
 export type RunLifeOutlineDoctorRoundsInput = {
+  /** Reports each new grade before any revision changes the draft. */
+  onGrade?: (score: number) => void;
   draft: LifeStoryBibleDraft;
   story: LifeArchitectInput;
   ai: RoutedTextProvider;
@@ -58,6 +60,7 @@ export async function runLifeOutlineDoctorRounds(o: RunLifeOutlineDoctorRoundsIn
   let best: GradedOutline | null = null;
   const finish = (ending: LifeOutlineEnding): LifeOutlineOutcome => ({ bible: best?.bible ?? o.draft, score: best?.verdict.score ?? null, scoreHistory, ending });
   if (maxRounds === 0) return finish("disabled");
+
   for (let round = 1; round <= maxRounds; round++) {
     const job = await o.recorder.start("outline-doctor", o.ctx, round);
     let verdict: LifeOutlineVerdict;
@@ -69,6 +72,7 @@ export async function runLifeOutlineDoctorRounds(o: RunLifeOutlineDoctorRoundsIn
       return finish("error");
     }
     scoreHistory.push(verdict.score);
+    o.onGrade?.(verdict.score);
     if (!best || verdict.score > best.verdict.score) best = { bible: candidate, verdict };
     await job.done({
       summary: `${o.summaryTag ? `${o.summaryTag} ` : ""}Dàn ý lượt ${round}: ${verdict.score}/100`,

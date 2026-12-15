@@ -5,6 +5,9 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { recordUsage } from "./usage";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 
+/** Default ceiling for generated story tokens. */
+const DEFAULT_MAX_OUTPUT_TOKENS = 16000;
+
 /** Lỗi do model từ chối (stop_reason "refusal") — bộ định tuyến chuyển sang AI kế tiếp. */
 export class RefusalError extends Error {}
 
@@ -30,15 +33,17 @@ export class AnthropicProvider implements TextProvider {
 
   async generateText(req: TextRequest): Promise<string> {
     // Chương truyện dài → stream để không vướng timeout HTTP; finalMessage() gom kết quả.
-    await waitForStudioAi();
+    const maxTokens = req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+
+    await waitForStudioAi(req.signal);
     const message = await this.client.messages
       .stream({
         model: this.model,
-        max_tokens: req.maxOutputTokens ?? 16000,
+        max_tokens: maxTokens,
         system: req.system,
         output_config: { effort: this.effort(req) },
         messages: [{ role: "user", content: req.prompt }],
-      })
+      }, { signal: req.signal })
       .finalMessage();
     if (message.stop_reason === "refusal") throw new RefusalError(`${this.model} từ chối viết nội dung này.`);
     void recordUsage(this.model, false);
@@ -52,14 +57,16 @@ export class AnthropicProvider implements TextProvider {
   }
 
   async generateJson<T>(req: JsonRequest<T>): Promise<T> {
-    await waitForStudioAi();
+    const maxTokens = req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+
+    await waitForStudioAi(req.signal);
     const message = await this.client.messages.parse({
       model: this.model,
-      max_tokens: req.maxOutputTokens ?? 16000,
+      max_tokens: maxTokens,
       system: req.system,
       output_config: { effort: this.effort(req), format: zodOutputFormat(req.schema) },
       messages: [{ role: "user", content: req.prompt }],
-    });
+    }, { signal: req.signal });
     if (message.stop_reason === "refusal") throw new RefusalError(`${this.model} từ chối yêu cầu này.`);
     if (!message.parsed_output) throw new Error(`${this.model} trả JSON không đúng khuôn.`);
     void recordUsage(this.model, false);

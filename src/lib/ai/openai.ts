@@ -6,6 +6,9 @@ import { QuotaExhaustedError } from "./gemini";
 import { recordUsage } from "./usage";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 
+/** Default ceiling for a Responses API story request. */
+const DEFAULT_MAX_OUTPUT_TOKENS = 16000;
+
 /**
  * ChatGPT qua OpenAI Responses API. Không gửi temperature: các model suy luận (GPT-5…) từ chối tham số này.
  * Hết tiền/hết quota (429 insufficient_quota) → QuotaExhaustedError để bộ định tuyến chuyển AI khác.
@@ -23,18 +26,22 @@ export class OpenAIProvider implements TextProvider {
   }
 
   private async call(req: TextRequest, format?: { type: "json_schema"; name: string; schema: Record<string, unknown>; strict: false }) {
-    await waitForStudioAi();
+    const effort = req.tier === "cheap" ? "low" : "medium";
+    const maxTokens = req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+
+    await waitForStudioAi(req.signal);
     try {
-      const res = await this.client.responses.create({
+      const parameters: OpenAI.Responses.ResponseCreateParamsNonStreaming = {
         model: this.model,
         instructions: req.system,
         input: req.prompt,
-        max_output_tokens: req.maxOutputTokens ?? 16000,
-        reasoning: { effort: req.tier === "cheap" ? "low" : "medium" },
+        max_output_tokens: maxTokens,
+        reasoning: { effort },
         ...(format && { text: { format } }),
-      });
-      const text = res.output_text?.trim();
-      if (!text) throw new Error(`${this.model} trả về rỗng (${res.status}).`);
+      };
+      const generatedResponse = await this.client.responses.create(parameters, { signal: req.signal });
+      const text = generatedResponse.output_text?.trim();
+      if (!text) throw new Error(`${this.model} trả về rỗng (${generatedResponse.status}).`);
       void recordUsage(this.model, false);
       this.lastModel = this.model;
       return text;

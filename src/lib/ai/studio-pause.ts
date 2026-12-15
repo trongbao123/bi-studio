@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
@@ -29,9 +30,12 @@ export async function setStudioAiPaused(paused: boolean): Promise<void> {
 }
 
 /** Worker giữ nguyên công việc đang chạy; request web trả về ngay để người dùng có thể tiếp tục sau. */
-export async function waitForStudioAi(): Promise<void> {
+export async function waitForStudioAi(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   while (await studioAiPaused()) {
     if (process.env.GITHUB_ACTIONS !== "true") throw new Error("Studio đang tạm ngưng AI. Tiếp tục AI trước khi chạy lại.");
-    await new Promise<void>((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+    await delay(POLL_INTERVAL_MS, undefined, { signal });
   }
+  signal?.throwIfAborted();
 }

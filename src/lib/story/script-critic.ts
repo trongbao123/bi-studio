@@ -20,6 +20,8 @@ export const DOCTOR_REVIEWER: ScriptReviewer = { name: "Script Doctor", roundNou
 /** Đầu vào vòng chấm → sửa cho CẢ kịch bản, chạy ở lượt chốt trong `writeChapterStep`. */
 export type ScriptCriticRoundInput = {
   ai: Ai;
+  /** Reports each new grade before any revision changes the draft. */
+  onGrade?: (score: number) => void;
   recorder: CrewRecorder;
   ctx: CrewJobCtx;
   channel: ChannelId;

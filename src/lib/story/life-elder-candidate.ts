@@ -1,3 +1,5 @@
+import { ElderRewriteFailure } from "./life-elder-rewrite-failure";
+import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { z } from "zod";
 import type { Chapter, OpeningGateState, Series } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
@@ -13,7 +15,7 @@ import { lifeMetaSchema, metaRequest } from "../../../pipeline/prompts";
 import { auditLifePublication } from "../../../pipeline/life-publication-audit";
 import { LifePublicationField } from "./enums/LifePublicationField.enum";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
-import { LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
+import { LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
 import { combineOpeningGate, openingGateVerdict, polishOpening } from "./editor";
 import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, lifeTargetWords } from "./life";
 import { lifeElderIssues, lifeElderProfileBlock, lifeElderRule, proposeLifeElderProfile, type LifeElderProfile, type LifeElderEvidenceInput } from "./life-elder";
@@ -40,6 +42,10 @@ const PREVIEW_WARNING = "Bản nghe thử hai phút; chưa viết/chấm toàn b
 
 /** Generation source is a snapshot supplied by the caller, never a mutable active DB row. */
 export interface GenerateLifeElderCandidateInput {
+  /** Deadline shared by every metered request of this dispatch. */
+  signal?: AbortSignal;
+  /** Progress belongs to the current reservation only. */
+  onProgress?: (progress: LifeElderGenerationProgress) => void;
   /** Original story snapshot. */
   chapter: Chapter;
   /** Original channel configuration. */
@@ -52,6 +58,14 @@ export interface GenerateLifeElderCandidateInput {
   playbook?: LifeMetaPlaybook;
   /** Configured publication channel, supplied locally by read-only preview. */
   channel?: LifeMetadataChannel;
+}
+
+/** Stage and latest grade actually observed by this candidate. */
+export interface LifeElderGenerationProgress {
+  /** Active generation step or routed AI job. */
+  stage: string;
+  /** Most recent actual grade, including one lower than the selected best grade. */
+  lastDoctorScore: number | null;
 }
 
 /** Fully generated, nonpersisted story; only the queue owner can settle this candidate. */
@@ -108,16 +122,64 @@ function unavailableCandidateDb(): CrewDbClient {
 /** Rewrite, edit, grade and package a source snapshot; no source/candidate is persisted here. */
 export async function generateLifeElderCandidate(generation: GenerateLifeElderCandidateInput): Promise<LifeElderCandidate> {
   if (!isLifeStory(generation.series)) {
-    throw new Error("Chỉ viết lại ngách tuổi già cho truyện đời.");
+    throw new ElderRewriteFailure("Chỉ viết lại ngách tuổi già cho truyện đời.");
   }
 
+  const attempt = observeGeneration(generation);
+  try {
+    return await produceElderCandidate({ generation, ai: attempt.ai, enterStage: attempt.enterStage });
+  } catch (error) {
+    generation.signal?.throwIfAborted();
+    throw attempt.providerFailure ?? error;
+  }
+}
+
+/** Keep transport errors safe for public logs, including errors handled internally by Doctor rounds. */
+function observeGeneration(generation: GenerateLifeElderCandidateInput) {
   const provider = generation.ai ?? textProvider();
+  let lastDoctorScore: number | null = null;
+  let providerFailure: ElderRewriteFailure | undefined;
+
+  function enterStage(stage: string, score = lastDoctorScore) {
+    lastDoctorScore = score;
+    generation.onProgress?.({ stage, lastDoctorScore });
+    generation.signal?.throwIfAborted();
+  }
+  async function request<T>(job: string, run: () => Promise<T>): Promise<T> {
+    enterStage(job);
+    providerFailure = undefined;
+    try {
+      return await run();
+    } catch (error) {
+      const reason = error instanceof QuotaExhaustedError ? "Hết lượt AI" : "Yêu cầu AI thất bại";
+      providerFailure = new ElderRewriteFailure(`${reason} (${job}).`);
+      throw error;
+    }
+  }
   const ai: RoutedTextProvider = {
     name: provider.name,
     get lastModel() { return provider.lastModel; },
-    generateText: request => provider.generateText({ ...request, sensitivePrompt: true }),
-    generateJson: request => provider.generateJson({ ...request, sensitivePrompt: true }),
+    generateText: input => request(input.job, () => provider.generateText({ ...input, signal: generation.signal, sensitivePrompt: true })),
+    generateJson: input => request(input.job, () => provider.generateJson({ ...input, signal: generation.signal, sensitivePrompt: true })),
   };
+  const attempt = { ai, enterStage, get providerFailure() { return providerFailure; } };
+
+  return attempt;
+}
+
+/** Metered generation reports the exact stage and observed Doctor verdicts to its caller. */
+interface ElderCandidateRun {
+  /** Immutable source and caller settings. */
+  generation: GenerateLifeElderCandidateInput;
+  /** Sensitive routed requests bound to this attempt. */
+  ai: RoutedTextProvider;
+  /** Record an observed transition before continuing. */
+  enterStage: (stage: string, score?: number | null) => void;
+}
+
+/** Apply each gate to the same reserved source and generated candidate. */
+async function produceElderCandidate({ generation, ai, enterStage }: ElderCandidateRun): Promise<LifeElderCandidate> {
+  enterStage("outline");
   const profile = proposeLifeElderProfile(generation.chapter);
   const targetWords = generation.preview ? LIFE_ELDER_PREVIEW_WORDS : lifeTargetWords(generation.chapter.number);
   const series = { ...generation.series, targetWords };
@@ -125,13 +187,20 @@ export async function generateLifeElderCandidate(generation: GenerateLifeElderCa
   const chapter: Chapter = { ...generation.chapter, ...plan, content: "", summary: "", storyBible: null, elderProfile: profile, openingStyle: null, openingGate: null };
   const recorder = new CandidateRecorder();
   const ctx = { chapterId: chapter.id, seriesId: series.id };
+
+  enterStage("story-architect");
   const drafted = await draftLifeStoryBible({ chapter, ai });
-  const outline = await runLifeOutlineDoctorRounds({ draft: drafted.draft, story: drafted.story, ai, recorder, ctx });
+
+  enterStage(LIFE_ELDER_AI_JOBS.outlineDoctor);
+  const outline = await runLifeOutlineDoctorRounds({ onGrade: score => enterStage(LIFE_ELDER_AI_JOBS.outlineDoctor, score), draft: drafted.draft, story: drafted.story, ai, recorder, ctx });
+  if (outline.ending !== LIFE_ELDER_OUTLINE_ENDINGS.error) {
+    enterStage(LIFE_ELDER_AI_JOBS.outlineDoctor, outline.scoreHistory.at(-1) ?? null);
+  }
   const gradedPreview = generation.preview && outline.score !== null;
   const partialEnding = outline.ending === LIFE_ELDER_OUTLINE_ENDINGS.roundLimit || outline.ending === LIFE_ELDER_OUTLINE_ENDINGS.noFixableFindings;
   const canShowPartialOutline = gradedPreview && partialEnding;
   if (outline.ending !== LIFE_ELDER_OUTLINE_ENDINGS.passed && !canShowPartialOutline) {
-    throw new Error(`Dàn ý tuổi già chưa đạt Doctor: ${outline.ending} (${outline.score ?? "chưa chấm"}).`);
+    throw new ElderRewriteFailure(`Dàn ý tuổi già chưa đạt Doctor: ${outline.ending} (${outline.score ?? "chưa chấm"}).`);
   }
 
   const outlineDoctor = { score: outline.score, scoreHistory: [...outline.scoreHistory], ending: outline.ending };
@@ -144,32 +213,38 @@ export async function generateLifeElderCandidate(generation: GenerateLifeElderCa
   const openingPolicy = { ...lifeOpeningCheck(), title: chapter.title, lint: bodyEventIssues };
   const edited = await polishOpening(body, base, ai, openingPolicy);
   if (edited.warning) {
-    throw new Error(`Biên tập mở đầu tuổi già chưa đạt: ${edited.warning}`);
+    throw new ElderRewriteFailure("Biên tập mở đầu tuổi già chưa đạt.", edited.warning);
   }
 
-  const graded = generation.preview ? { text: edited.content, gate: { status: "pending" as const, reason: previewWarning }, warning: previewWarning } : await runScriptCriticRounds({ ai, recorder, ctx, channel: LIFE_ELDER_CHANNEL, content: edited.content, ...lifeDoctorSettings(storyBible, [], profile) });
+  enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor);
+  const graded = generation.preview ? { text: edited.content, gate: { status: "pending" as const, reason: previewWarning }, warning: previewWarning } : await runScriptCriticRounds({ onGrade: score => enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor, score), ai, recorder, ctx, channel: LIFE_ELDER_CHANNEL, content: edited.content, ...lifeDoctorSettings(storyBible, [], profile) });
   if (!generation.preview && graded.gate) {
-    throw new Error(`Script Doctor tuổi già chưa đạt: ${graded.gate.reason ?? graded.gate.status}`);
+    throw new ElderRewriteFailure(`Script Doctor tuổi già chưa đạt: ${graded.gate.status}.`, graded.gate.reason);
   }
 
   if (!generation.preview && wordCount(graded.text) < targetWords) {
-    throw new Error("Bản sau biên tập Doctor chưa đủ độ dài truyện.");
+    throw new ElderRewriteFailure("Bản sau biên tập Doctor chưa đủ độ dài truyện.");
   }
 
+  enterStage(LIFE_ELDER_BODY_STAGE);
   assertElderBody({ profile, content: graded.text });
   const titled = { ...withBible, content: graded.text };
   const channelName = channelProfile(series.channel).youtubeTitle ?? series.title;
+
+  enterStage("trailer");
   const attached = await attachLifeTeaser({ ai, content: graded.text, promise: lifePromiseOf(titled), narratorFirstPerson: true, channelName });
   const teaserGate = openingGateVerdict({ warning: attached.warning, skipped: false });
   const openingGate = combineOpeningGate(graded.gate, teaserGate);
 
   if (!attached.openingStyle || attached.warning) {
-    throw new Error(`Trailer tuổi già chưa được chấp nhận: ${attached.warning ?? "thiếu kiểu mở đã chấm"}`);
+    throw new ElderRewriteFailure("Trailer tuổi già chưa được chấp nhận.", attached.warning ?? "thiếu kiểu mở đã chấm");
   }
 
   const openingStyle = attached.openingStyle;
 
+  enterStage(LIFE_ELDER_BODY_STAGE);
   assertElderBody({ profile, content: attached.content });
+  enterStage("metadata");
   const metadata = await generateCandidateMetadata({ ai, input: generation, series, chapter: { ...withBible, content: attached.content } });
   const summary = generation.preview ? metadata.description : await ai.generateText({ ...summaryPrompt(titled, attached.content), job: LIFE_ELDER_AI_JOBS.summary, tier: "cheap" });
   const warning = attached.warning ?? graded.warning;
@@ -224,13 +299,13 @@ async function writeElderBody({ ai, base, targetWords, preview }: ElderBodyInput
     const written = await ai.generateText({ ...request, sensitivePrompt: true, job: LIFE_ELDER_AI_JOBS.writer, tier: LIFE_ELDER_AI_TIER, maxOutputTokens: WRITER_MAX_OUTPUT_TOKENS });
     const continuation = dropRepeatedParagraphs(content, written).trim();
     if (!continuation) {
-      throw new Error("Writer không tạo thêm nội dung cho bản viết lại tuổi già.");
+      throw new ElderRewriteFailure("Writer không tạo thêm nội dung cho bản viết lại tuổi già.");
     }
 
     content = `${content}\n\n${continuation}`;
   }
   if (wordCount(content) < targetWords) {
-    throw new Error("Bản viết lại chưa đủ độ dài trong giới hạn lượt Writer.");
+    throw new ElderRewriteFailure("Bản viết lại chưa đủ độ dài trong giới hạn lượt Writer.");
   }
 
   return content;
@@ -250,6 +325,11 @@ interface CandidateMetadataInput {
 
 /** Audit the actual selected title and description against the new body, never old metadata. */
 async function generateCandidateMetadata({ ai, input, series, chapter }: CandidateMetadataInput) {
+  const titleProblem = lifePublicTitleProblem({ title: chapter.title, story: chapter.content });
+  if (titleProblem) {
+    throw new ElderRewriteFailure("Tiêu đề đã khóa chưa đạt kiểm định.", titleProblem);
+  }
+
   const playbook = input.playbook ? lifeMetaPlaybookSchema.parse(input.playbook) : await getLifeMetaPlaybook();
   const channel = input.channel ?? await loadLifeMetadataChannel(series.channel);
   const publication = { playbook, channel, publishedTitle: chapter.title };
@@ -262,24 +342,25 @@ async function generateCandidateMetadata({ ai, input, series, chapter }: Candida
     const generated = await ai.generateJson({ ...request, prompt, schema, job: LIFE_ELDER_AI_JOBS.metadata, tier: LIFE_ELDER_AI_TIER, sensitivePrompt: true });
     const proposed = schema.parse(generated);
     const metadata = { ...proposed, title: chapter.title };
-    const titleProblem = lifePublicTitleProblem({ title: metadata.title, story: chapter.content });
     const auditIssues = await auditLifePublication({ ai, story: chapter.content, draft: metadata, fields });
-    corrections.splice(0, corrections.length, ...auditIssues);
-    if (titleProblem) {
-      corrections.push(titleProblem);
+    const lockedTitleIssue = auditIssues.find(issue => issue.startsWith(`${LifePublicationField.Title}:`));
+    if (lockedTitleIssue) {
+      throw new ElderRewriteFailure("Kiểm định nguồn từ chối tiêu đề đã khóa.", lockedTitleIssue);
     }
+
+    corrections.splice(0, corrections.length, ...auditIssues);
     if (!corrections.length) {
       return metadata;
     }
   }
 
-  throw new Error(`Metadata tuổi già chưa đúng nguồn: ${corrections.join(" ")}`);
+  throw new ElderRewriteFailure("Metadata tuổi già chưa đúng nguồn sau ba lượt kiểm định.", corrections.join(" "));
 }
 
 /** Final checks always read the generated body, including any Editor or trailer modifications. */
 function assertElderBody(input: LifeElderEvidenceInput): void {
   const issues = lifeElderIssues(input);
   if (issues.length) {
-    throw new Error(issues.join(" "));
+    throw new ElderRewriteFailure(issues.join(" "));
   }
 }

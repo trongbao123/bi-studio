@@ -47,6 +47,10 @@ export const LIFE_ELDER_AI_JOBS = {
   writer: "writer",
   /** Elder source replanning before the title is locked. */
   outline: "outline",
+  /** Grade before writing the body. */
+  outlineDoctor: "outline-doctor",
+  /** Grade the complete script. */
+  scriptDoctor: "script-doctor",
   /** Summary of the actual final source. */
   summary: "summary",
   /** Source-grounded publication metadata. */
@@ -83,3 +87,6 @@ export const LIFE_ELDER_ISSUE_MESSAGES: Record<LifeElderIssue, string> = {
   [LifeElderIssue.Family]: "Thân truyện thiếu quan hệ con cái/con dâu/con rể cụ thể.",
   [LifeElderIssue.Asset]: "Thân truyện thiếu tài sản hoặc khoản tiền cụ thể.",
 };
+
+/** Validate the original narrator evidence in the final body. */
+export const LIFE_ELDER_BODY_STAGE = "elder-body";

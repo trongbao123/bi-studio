@@ -2,7 +2,7 @@ import { LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_WORKER_LOCK, LIFE_E
 import { LifeElderRewriteRecoverySource } from "@/lib/story/enums/LifeElderRewriteRecoverySource.enum";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, chapters, series, videos, type Chapter, type Series, type Video } from "@/db/schema";
+import { appSettings, chapters, series, videos, type Chapter, type LifeElderAttemptFailure, type Series, type Video } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { proposeLifeElderProfile, type LifeElderProfile } from "@/lib/story/life-elder";
 
@@ -35,6 +35,10 @@ export interface LifeElderRewriteReservation {
   chapterId: number;
   /** Untouched original records. */
   source: LifeElderRewriteSource;
+  /** Vietnam day on which the allocator charged the attempt. */
+  rewriteDate: string;
+  /** Slot allocated under the daily limit. */
+  slot: number;
   /** Exact database claim timestamp fences superseded workers. */
   claimToken: string;
 }
@@ -227,14 +231,14 @@ async function allocateLifeElderRewrite(selection: LifeElderRewriteSelection): P
       chapter: { ...storedSource.chapter, createdAt: new Date(String(storedSource.chapter.createdAt)), updatedAt: new Date(String(storedSource.chapter.updatedAt)) },
       series: { ...storedSource.series, createdAt: new Date(String(storedSource.series.createdAt)) },
     };
-    const reservation = { chapterId, source, claimToken: String(claim[0].token) };
+    const reservation = { chapterId, source, rewriteDate, slot: Number(slots[0].slot), claimToken: String(claim[0].token) };
 
     return reservation;
   });
 }
 
 /** Record source conflicts distinctly; failed generation remains eligible without starving untouched stories. */
-export async function markLifeElderRewriteFailure(reservation: LifeElderRewriteReservation): Promise<void> {
+export async function markLifeElderRewriteFailure(reservation: LifeElderRewriteReservation, failure: LifeElderAttemptFailure): Promise<void> {
   await withReservedTransaction(async connection => {
     const changed = await connection.execute(sql`update life_elder_rewrites q set state=case
       when q.source_version->'chapter' is distinct from to_jsonb(c)
@@ -244,6 +248,14 @@ export async function markLifeElderRewriteFailure(reservation: LifeElderRewriteR
       returning q.state`);
     if (!changed.length) {
       return;
+    }
+
+    const failureJson = JSON.stringify(failure);
+    const recorded = await connection.execute(sql`update life_elder_rewrite_attempts set failure=${failureJson}::jsonb
+      where rewrite_date=${reservation.rewriteDate}::date and slot=${reservation.slot} and chapter_id=${reservation.chapterId}
+      returning slot`);
+    if (!recorded.length) {
+      throw new Error("Không tìm thấy slot của lượt viết lại để ghi lỗi.");
     }
 
     await connection.execute(sql`update videos set meta=meta||jsonb_build_object('elderRewriteState',${String(changed[0].state)}::text) where chapter_id=${reservation.chapterId}`);

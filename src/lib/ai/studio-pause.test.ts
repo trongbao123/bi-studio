@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setTimeout as delay } from "node:timers/promises";
 import { setStudioAiPaused, studioAiPaused, waitForStudioAi } from "./studio-pause";
+
+vi.mock("node:timers/promises", { spy: true });
 
 const { lookup, upsert } = vi.hoisted(() => ({ lookup: vi.fn(), upsert: vi.fn() }));
 vi.mock("@/db", () => ({
@@ -35,11 +38,9 @@ it("rejects an interactive call immediately when paused", async () => {
 });
 
 it("resumes an Actions worker only after a fresh enabled read", async () => {
-  vi.useFakeTimers();
+  vi.mocked(delay).mockResolvedValueOnce(undefined);
   vi.stubEnv("GITHUB_ACTIONS", "true");
   lookup.mockResolvedValueOnce([{ value: true }]).mockResolvedValueOnce([{ value: false }]);
-  const waiting = waitForStudioAi();
-  await vi.advanceTimersByTimeAsync(30000);
-  await expect(waiting).resolves.toBeUndefined();
+  await expect(waitForStudioAi()).resolves.toBeUndefined();
   expect(lookup).toHaveBeenCalledTimes(2);
 });

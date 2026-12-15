@@ -1,5 +1,6 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
 import { spawn } from "node:child_process";
+import { runTextCli, type CliRunResult } from "./cli-process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -25,7 +26,6 @@ export { classify, lastJson } from "./cli-output";
 
 export type CliKind = "claude" | "codex" | "gemini";
 
-const TIMEOUT_MS = 20 * 60_000;
 const PASS_ENV = ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 
 /** CLI có trong PATH không (Windows không hỗ trợ — chỉ dùng trên runner Linux). */
@@ -191,29 +191,6 @@ export function parseOutput(kind: CliKind, stdout: string, lastMessage?: string)
   return { text: String(j.response ?? "").trim(), model: Object.keys(models)[0] };
 }
 
-/** Kết quả một lần chạy lệnh CLI. */
-type CliRunResult = { code: number | null; stdout: string; stderr: string };
-
-function run(cmd: Command, cwd: string): Promise<CliRunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd.bin, cmd.args, { cwd, env: cmd.env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
-    child.stdout.on("data", (d: Buffer) => (stdout += d));
-    child.stderr.on("data", (d: Buffer) => (stderr += d));
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr });
-    });
-    child.stdin.end(cmd.stdin);
-  });
-}
-
 /** Lấy object JSON từ câu trả lời dạng chữ (bỏ ```json … ``` nếu có). */
 export function extractJson(text: string): unknown {
   const t = text.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
@@ -285,6 +262,7 @@ export class CliProvider implements TextProvider {
   }
 
   private async generateTextWith(cred: string, req: TextRequest, files?: CliMediaFiles): Promise<string> {
+    req.signal?.throwIfAborted();
     const antigravity = this.kind === "gemini" ? antigravityBinary() : undefined;
     const home = await prepareHome(this.kind, cred, req.system, Boolean(antigravity));
     try {
@@ -305,8 +283,8 @@ export class CliProvider implements TextProvider {
         ? buildAntigravityCommand({ binary: antigravity, model: this.model, system: req.system, prompt })
         : buildCommand(this.kind, { home, model: this.model, system: req.system, prompt, cheap: req.tier === "cheap" });
       if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = cred;
-      await waitForStudioAi();
-      const res = await run(cmd, work);
+      await waitForStudioAi(req.signal);
+      const res = await runTextCli(cmd, work, req.signal);
       const last = cmd.outFile ? await readFile(cmd.outFile, "utf8").catch(() => "") : undefined;
       let out: ReturnType<typeof parseOutput>;
       try {

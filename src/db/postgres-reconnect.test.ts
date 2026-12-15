@@ -6,7 +6,7 @@ import postgres from "postgres";
 import { expect, it, vi } from "vitest";
 
 it("AC-2 reconnects with a nonnegative timer after the backoff has elapsed", async () => {
-  const client = postgres({ path: join(tmpdir(), randomUUID()), max: 1, backoff: 0 });
+  const client = postgres({ path: join(tmpdir(), randomUUID()), max: 1, backoff: () => 0 });
   const timers = vi.spyOn(globalThis, "setTimeout");
   try {
     await expect(client`select 1`).rejects.toMatchObject({ code: "ENOENT" });

@@ -183,6 +183,13 @@
       "when": 1797361925494,
       "tag": "0025_life_elder_rewrite",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797371959889,
+      "tag": "0026_life_elder_attempt_failure",
+      "breakpoints": true
     }
   ]
 }

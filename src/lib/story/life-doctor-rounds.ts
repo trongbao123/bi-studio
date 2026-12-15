@@ -41,6 +41,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
       return finish({ status: "blocked", reason: `Script Doctor lỗi: ${error instanceof Error ? error.message : String(error)}` });
     }
     scoreHistory.push(verdict.score);
+    o.onGrade?.(verdict.score);
     const graded: GradedDraft = { text: candidate, verdict, model: o.ai.lastModel };
     lastGraded = graded;
     if (!best || verdict.score > best.verdict.score) best = graded;

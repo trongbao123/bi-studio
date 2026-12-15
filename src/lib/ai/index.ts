@@ -88,20 +88,26 @@ class RouterProvider implements RoutedTextProvider {
   }
 
   private async run<T>(req: RoutedTextRequest, call: (p: TextProvider) => Promise<T>): Promise<T> {
+    req.signal?.throwIfAborted();
     await loadSecrets();
     const chain = await this.chainFor(req.job);
+
     if (!chain.length) throw new Error(`Chưa có AI nào dùng được cho việc "${req.job}" — kiểm tra đăng nhập gói (Claude, ChatGPT, Gemini) trên runner.`);
     let quota = 0;
     let last: unknown;
     for (const route of chain) {
+      req.signal?.throwIfAborted();
       const p = providerFor(route);
       const startedAt = Date.now();
       try {
         const { result, usage } = await collectCliUsage(() => call(p));
+
+        req.signal?.throwIfAborted();
         this.recordRoute({ job: req.job, route, ok: true, limited: false, startedAt, usage });
         this.lastModel = p.lastModel;
         return result;
       } catch (e) {
+        req.signal?.throwIfAborted();
         last = e;
         const limited = e instanceof QuotaExhaustedError;
         this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: (e as { usage?: CliUsage | null }).usage ?? null });

@@ -40,7 +40,7 @@ describe("OpenRouterProvider", () => {
     const create = vi.fn().mockRejectedValueOnce(rateLimit("Rate limit exceeded: per minute", "3")).mockResolvedValueOnce(reply("ok"));
     const { provider, sleep } = make(create);
     expect(await provider.generateText(req)).toBe("ok");
-    expect(sleep).toHaveBeenCalledWith(3000);
+    expect(sleep).toHaveBeenCalledWith(3000, undefined);
     expect(create).toHaveBeenCalledTimes(2);
   });
 
@@ -90,4 +90,13 @@ it("waits again before a provider retry without consuming a second request", asy
     await pending;
   }
   expect(create).toHaveBeenCalledTimes(2);
+});
+
+it("AC-2 passes the generation deadline to the active HTTP request", async () => {
+  const controller = new AbortController();
+  const create = vi.fn().mockResolvedValue(reply("ok"));
+  const { provider } = make(create);
+  const request = { ...req, signal: controller.signal };
+  await provider.generateText(request);
+  expect(create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ signal: controller.signal }));
 });

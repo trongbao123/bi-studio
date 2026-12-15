@@ -186,3 +186,16 @@ describe("RouterProvider ghi thống kê theo lượt (AC-9)", () => {
     expect(recorded.mock.calls[0][0]).toMatchObject({ tokensIn: null, tokensOut: null, costMicros: null });
   });
 });
+
+it("AC-2 propagates a deadline reached inside a route and spends no fallback call", async () => {
+  const { textProvider } = await import("./index");
+  const controller = new AbortController();
+  const expired = new Error("rewrite deadline");
+  subscriptionCall.mockImplementationOnce(async () => {
+    controller.abort(expired);
+    throw new Error("CLI interrupted");
+  });
+  const request = { job: "seo" as const, system: "", prompt: "", signal: controller.signal };
+  await expect(textProvider().generateText(request)).rejects.toBe(expired);
+  expect(kindsCalled()).toEqual(["codex"]);
+});

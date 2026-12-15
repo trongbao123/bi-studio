@@ -159,3 +159,10 @@ it("AC-1 reports the last actual outline grade even when an earlier grade was hi
   await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai: provider(), onProgress: progress })).rejects.toThrow("round-limit");
   expect(progress).toHaveBeenLastCalledWith({ stage: "outline-doctor", lastDoctorScore: 74 });
 });
+
+it("AC-1 a rejected locked title stops metadata retries against the identical story and title", async () => {
+  vi.mocked(auditLifePublication).mockResolvedValueOnce(["title: synthetic source mismatch"]);
+  const ai = provider();
+  await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } })).rejects.toThrow(/tiêu đề/i);
+  expect(vi.mocked(ai.generateJson).mock.calls.filter(([request]) => request.job === "seo")).toHaveLength(1);
+});
