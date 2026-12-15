@@ -62,7 +62,7 @@ async function persistLifeElderCandidate(rewrite: PersistLifeElderCandidateInput
     await connection.update(chapters).set({ title: candidate.title, outline: candidate.outline, storyBible: candidate.storyBible, content: candidate.content,
       summary: candidate.summary, openingGate: candidate.openingGate, openingStyle: candidate.openingStyle, elderProfile: candidate.profile, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, reservation.chapterId));
     await connection.execute(sql`update life_elder_rewrites set state='awaiting_approval' where chapter_id=${reservation.chapterId}`);
-    await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_APPROVAL_MESSAGE},meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('slimRewriting',true,'elderRewriteState','awaiting_approval','title',${candidate.title}::text,'description',${candidate.description}::text) where chapter_id=${reservation.chapterId}`);
+    await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_APPROVAL_MESSAGE},meta=coalesce(meta,'{}'::jsonb)||${JSON.stringify(candidate.thumbnailCaptions ?? {})}::jsonb||jsonb_build_object('slimRewriting',true,'elderRewriteState','awaiting_approval','title',${candidate.title}::text,'description',${candidate.description}::text) where chapter_id=${reservation.chapterId}`);
     await connection.execute(sql`update life_elder_rewrites set source_version=source_version||jsonb_build_object('approvalVideos',
       (select jsonb_agg(to_jsonb(v) order by v.id) from videos v where v.chapter_id=${reservation.chapterId})) where chapter_id=${reservation.chapterId}`);
   });
@@ -131,6 +131,7 @@ async function settleRewriteAttempt({ reservation, deadline }: SettleRewriteAtte
     const candidate = await generateLifeElderCandidate({
       chapter: reservation.source.chapter,
       series: reservation.source.series,
+      videos: reservation.source.videos,
       signal: deadline.signal,
       onProgress: observed => { progress = observed; },
     });

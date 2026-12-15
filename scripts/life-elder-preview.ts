@@ -5,14 +5,14 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { readOrGeneratePreviewAnswer } from "./life-elder-preview-cache";
 import { eq, getTableColumns, sql } from "drizzle-orm";
-import { chapters, series } from "@/db/schema";
+import { chapters, series, videos } from "@/db/schema";
 import { canRun, providerFor, QuotaExhaustedError } from "@/lib/ai";
 import { loadJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
 import type { RoutedTextProvider, RoutedTextRequest, TextProvider } from "@/lib/ai/types";
 import { installPromptPack } from "@/lib/prompts/store";
 import { LIFE_ELDER_AI_JOBS, LIFE_ELDER_PREVIEW_WORDS } from "@/lib/story/constants/life-elder.constant";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
-import { stripLifeMarkers } from "@/lib/story/life-teaser";
+import { bodyWithoutLeadTeaser, stripLifeMarkers } from "@/lib/story/life-teaser";
 import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { listLifeElderRewriteQueue } from "../pipeline/life-elder-rewrite-store";
 import { ffmpeg } from "../pipeline/ffmpeg";
@@ -96,7 +96,9 @@ async function previewSource(id: number) {
     throw new Error(`Chương ${id} đã rời hàng chờ.`);
   }
 
-  return row;
+  const siblings = await db().select({ youtubeVideoId: videos.youtubeVideoId }).from(videos).where(eq(videos.chapterId, id));
+
+  return { ...row, videos: siblings };
 }
 
 /** Render with the same voice and rate as production, keeping intermediates outside Git. */
@@ -139,7 +141,9 @@ async function main() {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
-  const [first] = queue;
+  const chapterOption = process.argv.find(arg => arg.startsWith("--chapter="));
+  const chapterId = Number(chapterOption?.slice("--chapter=".length));
+  const first = chapterOption ? queue.find(item => item.chapterId === chapterId) : queue[0];
   if (!first) {
     throw new Error("Hàng chờ viết lại trống.");
   }
@@ -151,7 +155,21 @@ async function main() {
   const ai = await previewProvider();
   const playbook = readPrivateLifeMetaPlaybook();
   const { generateLifeElderCandidate } = await import("@/lib/story/life-elder-candidate");
-  const candidate = await generateLifeElderCandidate({ ...source, preview: true, ai, playbook });
+  const full = process.argv.includes("--full");
+  const candidate = await generateLifeElderCandidate({ ...source, preview: !full, ai, playbook,
+    onProgress: ({ stage, lastDoctorScore }) => console.log("Candidate", stage, lastDoctorScore ?? ""),
+  });
+  if (full) {
+    const body = stripLifeMarkers(bodyWithoutLeadTeaser(candidate.content));
+    const opening = Array.from(body).slice(0, 1300).join("");
+    const metadata = { title: candidate.title, description: candidate.description };
+
+    await writeFile(path.join(OUTPUT, "opening-elder.txt"), opening, { mode: 0o600 });
+    await writeFile(path.join(OUTPUT, "meta-elder.json"), JSON.stringify(metadata, null, 2), { mode: 0o600 });
+    console.log("Candidate chờ duyệt (preview)", first.chapterId, candidate.words, candidate.outlineDoctor);
+    return;
+  }
+
   const text = stripLifeMarkers(candidate.content);
   const metadata = { videoId: first.videoId, chapterId: first.chapterId, title: candidate.title, description: candidate.description, profile: candidate.profile, openingStyle: candidate.openingStyle, openingGate: candidate.openingGate, outlineDoctor: candidate.outlineDoctor };
 

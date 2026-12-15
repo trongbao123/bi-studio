@@ -13,7 +13,7 @@ import { hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
 import {
   isLifeStory, lifeArtStyle, lifeLookRule, lifeScenesSystem, lifeTitleRule,
 } from "@/lib/story/life";
-import { lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
+import { lifeThumbTextRule, lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
 
 import { auditLifePublication, lifePublicationCopyOf, type LifePublicationCopy } from "./life-publication-audit";
 import { FACT_FIX_ROUNDS } from "@/lib/story/fact-check";
@@ -111,7 +111,8 @@ export function metaRequest({ series: s, chapter: c, seo, trends, publication }:
       currentPublishedTitle, retainedCaptions,
       keywords: seo, trends,
     });
-    const system = LIFE_PUBLIC_META_SYSTEM;
+    const freshElderCopy = c.elderProfile && currentPublishedTitle === undefined;
+    const system = freshElderCopy ? [LIFE_PUBLIC_META_SYSTEM, lifeTitleRule(true), lifeThumbTextRule()].join("\n") : LIFE_PUBLIC_META_SYSTEM;
 
     return { system, prompt };
   }

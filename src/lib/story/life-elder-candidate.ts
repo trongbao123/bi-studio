@@ -1,7 +1,7 @@
 import { ElderRewriteFailure } from "./life-elder-rewrite-failure";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { z } from "zod";
-import type { Chapter, OpeningGateState, Series } from "@/db/schema";
+import type { Chapter, OpeningGateState, Series, Video } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { CrewRoleId } from "@/lib/crew/roster";
@@ -13,6 +13,8 @@ import { promptText } from "@/lib/prompts/store";
 import { CrewJobHandle, CrewRecorder, type CrewDbClient } from "../../../pipeline/crew";
 import { lifeMetaSchema, metaRequest } from "../../../pipeline/prompts";
 import { auditLifePublication } from "../../../pipeline/life-publication-audit";
+import { LIFE_CAPTION_FIELDS } from "./constants/life-publication.constant";
+import { lifeThumbnailCaptionIssues } from "../../../pipeline/life-thumb-overlay";
 import { LifePublicationField } from "./enums/LifePublicationField.enum";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
@@ -50,6 +52,8 @@ export interface GenerateLifeElderCandidateInput {
   chapter: Chapter;
   /** Original channel configuration. */
   series: Series;
+  /** Original sibling publication identifiers, captured with the source. */
+  videos?: readonly Pick<Video, "youtubeVideoId">[];
   /** Produce only the listening sample instead of a complete body. */
   preview?: boolean;
   /** Preview can inject a provider with usage writes disabled. */
@@ -88,6 +92,8 @@ export interface LifeElderCandidate {
   openingStyle: OpeningStyle;
   /** Source-audited description copy for preview. */
   description: string;
+  /** Source-audited replacement captions for an unpublished chapter. */
+  thumbnailCaptions?: Record<typeof LIFE_CAPTION_FIELDS[number], string>;
   /** Audible word count. */
   words: number;
   /** Partial-preview or gate explanation. */
@@ -250,7 +256,7 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
   const warning = attached.warning ?? graded.warning;
   const words = wordCount(attached.content);
 
-  return { profile, title: chapter.title, outline: chapter.outline, storyBible, content: attached.content, summary, openingGate, openingStyle, description: metadata.description, words, warning, outlineDoctor };
+  return { profile, title: metadata.title, thumbnailCaptions: metadata.thumbnailCaptions, outline: chapter.outline, storyBible, content: attached.content, summary, openingGate, openingStyle, description: metadata.description, words, warning, outlineDoctor };
 }
 
 /** Source and fixed narrator profile for the replanning call. */
@@ -325,33 +331,50 @@ interface CandidateMetadataInput {
 
 /** Audit the actual selected title and description against the new body, never old metadata. */
 async function generateCandidateMetadata({ ai, input, series, chapter }: CandidateMetadataInput) {
-  const titleProblem = lifePublicTitleProblem({ title: chapter.title, story: chapter.content });
+  const unpublished = input.videos && input.videos.length > 0 && input.videos.every(video => video.youtubeVideoId === null);
+  const titleProblem = !unpublished && lifePublicTitleProblem({ title: chapter.title, story: chapter.content });
   if (titleProblem) {
     throw new ElderRewriteFailure("Tiêu đề đã khóa chưa đạt kiểm định.", titleProblem);
   }
 
   const playbook = input.playbook ? lifeMetaPlaybookSchema.parse(input.playbook) : await getLifeMetaPlaybook();
   const channel = input.channel ?? await loadLifeMetadataChannel(series.channel);
-  const publication = { playbook, channel, publishedTitle: chapter.title };
+  const publication = { playbook, channel, publishedTitle: unpublished ? undefined : chapter.title };
   const request = metaRequest({ series, chapter, publication });
-  const schema = lifeMetaSchema(playbook, true).pick({ title: true, description: true, titleAlternatives: true, tags: true });
+  const fullSchema = lifeMetaSchema(playbook, true);
+  const copySchema = fullSchema.pick({ title: true, description: true, titleAlternatives: true, tags: true });
+  const captionsSchema = fullSchema.pick({ thumbnailText: true, thumbnailTextConfront: true, thumbnailTextReversal: true });
+  const schema = unpublished ? copySchema.extend(captionsSchema.shape) : copySchema;
   const fields = [LifePublicationField.Title, LifePublicationField.Description];
+  if (unpublished) {
+    fields.push(...LIFE_CAPTION_FIELDS);
+  }
   const corrections: string[] = [];
+  let previousCopy: string | undefined;
   for (let attempt = 0; attempt < METADATA_ATTEMPTS; attempt += 1) {
-    const prompt = [request.prompt, JSON.stringify(corrections)].join("\n");
+    const prompt = [request.prompt, previousCopy, JSON.stringify(corrections)].join("\n");
     const generated = await ai.generateJson({ ...request, prompt, schema, job: LIFE_ELDER_AI_JOBS.metadata, tier: LIFE_ELDER_AI_TIER, sensitivePrompt: true });
     const proposed = schema.parse(generated);
-    const metadata = { ...proposed, title: chapter.title };
+    const thumbnailCaptions = unpublished ? captionsSchema.parse(generated) : undefined;
+    const title = unpublished ? proposed.title : chapter.title;
+    const metadata = { ...proposed, ...thumbnailCaptions, title };
+    const generatedTitleIssue = unpublished && lifePublicTitleProblem({ title, story: chapter.content });
+    const captionIssues = Object.values(thumbnailCaptions ?? {}).flatMap(lifeThumbnailCaptionIssues);
     const auditIssues = await auditLifePublication({ ai, story: chapter.content, draft: metadata, fields });
     const lockedTitleIssue = auditIssues.find(issue => issue.startsWith(`${LifePublicationField.Title}:`));
-    if (lockedTitleIssue) {
+    if (!unpublished && lockedTitleIssue) {
       throw new ElderRewriteFailure("Kiểm định nguồn từ chối tiêu đề đã khóa.", lockedTitleIssue);
     }
 
-    corrections.splice(0, corrections.length, ...auditIssues);
-    if (!corrections.length) {
-      return metadata;
+    corrections.splice(0, corrections.length, ...auditIssues, ...captionIssues);
+    if (generatedTitleIssue) {
+      corrections.push(generatedTitleIssue);
     }
+    if (!corrections.length) {
+      return { title, description: metadata.description, thumbnailCaptions };
+    }
+
+    previousCopy = JSON.stringify(metadata);
   }
 
   throw new ElderRewriteFailure("Metadata tuổi già chưa đúng nguồn sau ba lượt kiểm định.", corrections.join(" "));
