@@ -110,7 +110,8 @@ export type LifeReference = z.infer<ReturnType<typeof storedReferenceSchema>>;
 export type LifeReferenceAnalysis = z.infer<ReturnType<typeof storedAnalysisSchema>>;
 /** Một video tham khảo kèm phân tích. */
 export type LifeReferenceVideo = z.infer<ReturnType<typeof lifeReferenceVideoSchema>>;
-type ReferenceSource = Omit<LifeReferenceVideo, "analysis"> & { language?: string };
+/** Dữ liệu dùng chọn video, kể cả lô cũ chỉ có lượt xem. */
+type ReferenceSource = Omit<LifeReferenceVideo, "analysis"> & { language?: string; breakoutRatio?: number | null; viewsPerDay?: number };
 export type LifeReferenceCandidate = ReferenceSource & { language: string };
 export type TimedReferenceCue = { startSeconds: number; endSeconds: number; text: string };
 
@@ -129,8 +130,17 @@ type ReferenceSelection<T extends ReferenceSource> = {
   count: number;
 };
 
+/** Ưu tiên tỷ lệ view/sub đã đo, sau đó view/ngày. Bản ghi cũ hoà điểm theo view. */
+export function compareReferencePerformance(left: ReferenceSource, right: ReferenceSource): number {
+  const ratioOrder = (right.breakoutRatio ?? -1) - (left.breakoutRatio ?? -1);
+  const dailyOrder = (right.viewsPerDay ?? 0) - (left.viewsPerDay ?? 0);
+  const viewOrder = right.views - left.views;
+
+  return ratioOrder || dailyOrder || viewOrder || left.id.localeCompare(right.id);
+}
+
 /** Rank a channel's first video before any channel's second, breaking ties by views. */
-function rankReferenceSources<T extends ReferenceSource>({ candidates, ownChannelIds }: ReferenceSelection<T>): T[][] {
+function rankReferenceSources<T extends ReferenceSource>({ candidates, ownChannelIds }: ReferenceSelection<T>, preserveDiscoveryOrder = false): T[][] {
   const ownChannels = new Set(ownChannelIds);
   const unique = new Map<string, T>();
   for (const video of candidates) {
@@ -138,11 +148,14 @@ function rankReferenceSources<T extends ReferenceSource>({ candidates, ownChanne
     if (ownChannels.has(video.channelId) || minutes < MIN_STORY_MINUTES || minutes > MAX_STORY_MINUTES) continue;
     if ((video.language && video.language !== "unknown" && !/^vi(?:-|$)/i.test(video.language)) || !Number.isFinite(video.views) || video.views < 0) continue;
     if (EXCLUDED_SOURCE.test(video.title.normalize("NFC")) || EXCLUDED_SOURCE.test(video.channel.normalize("NFC"))) continue;
-    if (!/(chuyện|truyện|mẹ chồng|con bất hiếu|chồng phụ bạc)/iu.test(`${video.title} ${video.channel}`)) continue;
+    if (!/(chuyện|truyện|mẹ chồng|con bất hiếu|chồng phụ bạc|tâm sự|tuổi già|tuổi xế chiều|xa xứ)/iu.test(`${video.title} ${video.channel}`)) continue;
     if (/(truyện ma|kinh dị|tâm linh|tu tiên|tiên hiệp|huyền huyễn|kiếm hiệp|trinh thám|ngôn tình|xuyên không)/iu.test(video.title)) continue;
     if (!unique.has(video.id)) unique.set(video.id, video);
   }
-  const ranked = [...unique.values()].sort((a, b) => b.views - a.views || a.id.localeCompare(b.id));
+  const ranked = [...unique.values()];
+  if (!preserveDiscoveryOrder) {
+    ranked.sort(compareReferencePerformance);
+  }
   const rounds: T[][] = [];
   const channelCounts = new Map<string, number>();
   for (const video of ranked) {
@@ -156,7 +169,9 @@ function rankReferenceSources<T extends ReferenceSource>({ candidates, ownChanne
 
 /** Reserve extra search results so a missing caption does not spend its channel's quota. */
 export function selectCaptionCandidates(input: ReferenceSelection<LifeReferenceCandidate>): LifeReferenceCandidate[] {
-  return rankReferenceSources(input).flat().slice(0, input.count);
+  const discovered = rankReferenceSources(input, true).flat().slice(0, input.count);
+
+  return discovered;
 }
 
 /** Enforce the channel limit on stored batches, including those fetched by older versions. */

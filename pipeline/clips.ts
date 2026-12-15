@@ -121,12 +121,16 @@ async function sourcesOf(seriesId: number, now: Date): Promise<{ sources: ClipSo
   const rows = withStaleAsFailed(await seriesRows(seriesId), now);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const episodes = rows.filter((r) => r.meta?.compilation?.episode && (r.status === "ready" || r.status === "published")).sort((a, b) => b.id - a.id);
-  const sources = episodes.flatMap((ep) =>
-    ep.meta!.compilation!.videoIds.flatMap((vid) => {
-      const ch = byId.get(vid);
-      return ch ? [{ chapterId: ch.chapterId, number: ch.number, episodeVideoId: ep.id, episodeYoutubeId: ep.youtubeVideoId, episodePublishAt: ep.publishAt }] : [];
-    }),
-  );
+  const sources: ClipSource[] = [];
+  for (const episode of episodes) {
+    for (const videoId of episode.meta!.compilation!.videoIds) {
+      const chapter = byId.get(videoId);
+      if (!chapter) continue;
+
+      const publication = chapter.meta?.lifeMetadataVersion ? { tags: chapter.meta.tags, lifeMetadataVersion: chapter.meta.lifeMetadataVersion } : undefined;
+      sources.push({ publication, chapterId: chapter.chapterId, number: chapter.number, episodeVideoId: episode.id, episodeYoutubeId: episode.youtubeVideoId, episodePublishAt: episode.publishAt });
+    }
+  }
   const latest = episodes[0]?.meta;
   return { sources, keywords: episodes.find((e) => e.meta?.seo?.keywords?.length)?.meta?.seo?.keywords ?? [], characterLook: latest?.characterLook ?? null };
 }
@@ -155,8 +159,9 @@ async function makeOne(c: Ctx): Promise<number> {
     tail: music ? musicCredit(music) : "",
     channelUrl: await channelUrlOf(c.s.channel),
   });
-  const tags = clipTags(c.keywords, c.s.title);
+  const tags = clipTags(c.keywords, c.s.title, c.src.publication);
   const meta: VideoMeta = {
+    lifeMetadataVersion: c.src.publication?.lifeMetadataVersion,
     title: best.title, description, tags, shortTitle: best.title, shortDescription: description,
     shortScript: draft.shortScript, thumbnailText: draft.hook, characterLook: c.characterLook ?? draft.characterLook,
     seo: { titleScore: best.score, titleOptions: all, keywords: c.keywords },
@@ -168,6 +173,10 @@ async function makeOne(c: Ctx): Promise<number> {
   if (!canUploadClip(await usedUnitsToday())) throw new Error("quotaExceeded: không đủ unit YouTube hôm nay cho Short cắt cảnh");
   const token = await accessToken(auth.refreshToken);
 
+  const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
+  const isLife = isLifeStory(c.s);
+  const uploadTags = cleanTags(tags, isLife, publicationChannel);
+
   // Row có ngay trước upload (status published để không lọt vào "chương lẻ" của kho tập); lỗi upload thì xoá, chết giữa chừng thì sweepOrphans dọn.
   const [row] = await db()
     .insert(videos)
@@ -178,7 +187,7 @@ async function makeOne(c: Ctx): Promise<number> {
     const assetId = await uploadAsset(row.id, releaseId, file, "short.mp4");
     const id = await publishReviewedShort({
       videoId: row.id, assetId, channel: c.s.channel, title: best.title, script: draft.shortScript,
-      upload: (reviewedFile) => uploadVideo(token, { file: reviewedFile, title: noAngle(best.title), description: noAngle(description), tags: cleanTags(tags, isLifeStory(c.s)), publishAt: c.slot }),
+      upload: (reviewedFile) => uploadVideo(token, { file: reviewedFile, title: noAngle(best.title), description: noAngle(description), tags: uploadTags, publishAt: c.slot }),
     });
     await db().update(videos).set({ youtubeShortId: id, uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, row.id));
     console.log(`  Short cắt cảnh: youtu.be/${id} lúc ${c.slot.toISOString()}`);

@@ -4,10 +4,12 @@
 // "[vai] + [N tuổi/N năm] + [bị/giấu]" lặp khắp nơi nên YouTube ngừng đẩy → bỏ đuôi cố định, kiểm trùng với các tiêu đề gần nhất.
 // Phần thuần: luật, kiểm tra, chọn phương án.
 
+import { LIFE_PUBLIC_TITLE_LIMIT } from "./constants/life-publication.constant";
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptList, promptText } from "@/lib/prompts/store";
 
-export const LIFE_TITLE_MAX_CHARS = 75;
+/** Giới hạn dùng chung với tiêu đề công khai. */
+export const LIFE_TITLE_MAX_CHARS = LIFE_PUBLIC_TITLE_LIMIT;
 /** Điện thoại cắt tiêu đề quanh ngần này ký tự: vai + con số + hành động phải nằm trong đó. */
 export const LIFE_TITLE_HOOK_CHARS = 45;
 /** Số phương án tiêu đề mỗi truyện (tiêu đề truyện + 2 phương án AI). */

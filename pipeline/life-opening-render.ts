@@ -19,12 +19,10 @@ type ScoredOption = {
 
 /** Đầu vào chọn tiêu đề video. */
 export type VideoTitleInput = {
-  /** Có phải chuyện đời — chuyện đời khoá tiêu đề theo chương. */
+  /** Chuyện đời dùng tiêu đề đã kiểm cùng phần metadata. */
   life: boolean;
   /** Tiêu đề meta AI sinh (kênh khác dùng khi không có điểm vidIQ). */
   aiTitle: string;
-  /** Tiêu đề chương đã khoá (lời hứa của truyện). */
-  chapterTitle: string;
   /** Các phương án tiêu đề đã chấm. */
   options: readonly string[];
   /** Điểm vidIQ theo thứ tự `options`; null khi không chấm. */
@@ -42,19 +40,16 @@ export type VideoTitleChoice = {
 };
 
 /**
- * Chọn tiêu đề video. Chuyện đời: LUÔN là `chapters.title` (một lời hứa với writer, cổng mở đầu, thumbnail) — vidIQ chỉ chấm để ghi `seo.titleOptions`,
- * không đổi tiêu đề (LIFE-OPENING-PROMISE AC-6). Kênh khác: phương án điểm cao nhất như cũ.
+ * Chuyện đời giữ tiêu đề đã kiểm cùng mô tả và thumbnail. Các thể loại khác dùng điểm vidIQ để chọn tiêu đề.
  */
 export function chooseVideoTitle(o: VideoTitleInput): VideoTitleChoice {
   const scored: ScoredOption[] = o.options.map((title, index) => ({ title, score: o.scores?.[index] ?? null }));
   const hasScores = scored.some((option) => option.score !== null);
   if (!hasScores) {
-    const unscoredTitle = o.life ? o.chapterTitle : o.aiTitle;
-
-    return { title: unscoredTitle, seo: undefined };
+    return { title: o.aiTitle, seo: undefined };
   }
 
-  const title = o.life ? o.chapterTitle : chooseTitle(scored).title;
+  const title = o.life ? o.aiTitle : chooseTitle(scored).title;
   const titleScore = scored.find((option) => option.title === title)?.score ?? null;
 
   const seo = { titleScore, titleOptions: scored, keywords: [...o.keywords] };

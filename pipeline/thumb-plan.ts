@@ -10,6 +10,9 @@ export type ThumbScores = Partial<Record<ThumbId, number | null>>;
 /** Phương án mặc định khi không chấm được: (a) nhân vật chính đánh nhau với phản diện của tập (chủ kênh chọn 15/11/2026). */
 export const DEFAULT_THUMB: ThumbId = "a";
 
+/** Tên tệp ảnh đại diện đã chọn để xuất bản. */
+export const PRIMARY_THUMB_FILE = "thumbnail.jpg";
+
 export const thumbFile = (id: ThumbId) => `thumb-${id}.jpg`;
 
 /** Bước seed giữa các phương án thumbnail của một video. */

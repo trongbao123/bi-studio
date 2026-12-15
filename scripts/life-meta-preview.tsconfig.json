@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/lib/secrets": ["./life-meta-preview-secrets.ts"],
+      "@/db": ["./life-meta-preview-db.ts"],
+      "@/*": ["../src/*"]
+    }
+  }
+}

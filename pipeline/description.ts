@@ -5,7 +5,9 @@ import { z } from "zod";
 import { db } from "@/db";
 import { chapters, videos, type VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { factIssuesSchema } from "@/lib/story/fact-check";
 import { AI_NOTE } from "@/lib/seo-optimize";
+import { appendLifeTimestampLines, lifeTimestampLines } from "@/lib/story/life-publication-meta";
 import { formatTimestamp } from "./compile-plan";
 import type { Cue } from "./text";
 
@@ -100,11 +102,72 @@ export function hashtagsFor(keywords?: string[], channel = "main") {
     .slice(0, 5);
 }
 
+/** Ghép từng tiêu đề với lời đọc tại chính mốc đó để kiểm tra trước khi nối vào mô tả. */
+async function checkedLifeHeadings(segments: Segment[]): Promise<string[]> {
+  const titles = await headings(segments);
+  const pairs = segments.map((segment, index) => ({ title: titles[index], narration: segment.text }));
+  const prompt = JSON.stringify(pairs);
+  const { issues } = await textProvider().generateJson({
+    job: "fact-check",
+    system: "Đối chiếu từng title với narration cùng mục. Báo mọi chi tiết sai hoặc thiếu căn cứ, kể cả sai người làm, thời điểm hay phủ định. Mở đầu và nhãn thứ tự là nhãn trung tính.",
+    prompt, schema: factIssuesSchema, temperature: 0,
+  });
+  if (issues.length) {
+    const neutralLabels = segments.map((_, index) => `Phần ${index + 1}`);
+
+    return neutralLabels;
+  }
+
+  return titles;
+}
+
+/** Đặt nhãn cho các mốc có lời kể. Nếu AI lỗi, giữ mọi thời điểm và dùng nhãn thứ tự. */
+export async function lifeSegmentTimestampLines(segments: Segment[]): Promise<string> {
+  const measured = segments.filter(segment => segment.text.trim());
+  if (!measured.length) {
+    return "";
+  }
+
+  const titles = await checkedLifeHeadings(measured).catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`Không đặt được tên cảnh, giữ mốc đã đo với nhãn theo thứ tự: ${reason}`);
+    const labels = measured.map((_, index) => `Phần ${index + 1}`);
+
+    return labels;
+  });
+  const timestamps = measured.map((segment, index) => ({ start: segment.start, title: titles[index] }));
+  const lines = lifeTimestampLines(timestamps);
+
+  return lines;
+}
+
+/** Mốc dựng và dữ liệu kênh để hoàn thiện mô tả trước khi đăng. */
+interface DescriptionContext {
+  /** Các đoạn giọng đọc theo thời gian. */
+  segments: Segment[];
+  /** Bộ truyện sở hữu video. */
+  seriesId: number;
+  /** Số thứ tự dùng khi tìm phần trước của truyện dài kỳ. */
+  chapterNumber: number;
+  /** Từ khoá bổ sung hashtag. */
+  keywords?: string[];
+  /** Link danh sách phát. */
+  links?: string[];
+  /** Truyện đời độc lập đã có footer kênh và công bố AI. */
+  standaloneLife?: boolean;
+}
+
 /** Mô tả đủ mục lục + link + hashtag. `links` thêm từ ngoài (vd danh sách phát). Lỗi AI/DB thì bỏ phần đó, không chặn render. */
 export async function enrichDescription(
   meta: VideoMeta,
-  o: { segments: Segment[]; seriesId: number; chapterNumber: number; keywords?: string[]; links?: string[] },
+  o: DescriptionContext,
 ): Promise<VideoMeta> {
+  if (o.standaloneLife) {
+    const lines = await lifeSegmentTimestampLines(o.segments);
+    const description = appendLifeTimestampLines({ description: meta.description, lines });
+
+    return { ...meta, description };
+  }
   const { body, credit } = splitBody(meta.description);
   const toc = await headings(o.segments)
     .then((t) => o.segments.map((s, i) => ({ start: s.start, title: t[i] })))

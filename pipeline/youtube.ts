@@ -149,7 +149,9 @@ export async function publishToYoutube(videoId: number, files: { long: string; l
 
     track.log("youtube", "Upload video dài");
     const [ser] = await db().select({ genre: series.genre }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
-    const tags = cleanTags(meta.tags, isLifeStory(ser));
+    const life = isLifeStory(ser);
+    const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
+    const tags = cleanTags(meta.tags, life, publicationChannel);
     const id = await uploadVideo(token, { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt });
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
     await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt, meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) }).where(eq(videos.id, videoId));

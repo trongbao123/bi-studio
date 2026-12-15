@@ -89,10 +89,13 @@ async function backfillOne(v: typeof videos.$inferSelect): Promise<void> {
   const token = await accessToken(auth.refreshToken);
   const releaseId = await ensureRelease(v.id, false);
   const assetId = await uploadAsset(v.id, releaseId, file, "short.mp4");
+  const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
+  const isLife = isLifeStory(row.s);
+  const uploadTags = cleanTags(meta.tags, isLife, publicationChannel);
   const id = await publishReviewedShort({
     videoId: v.id, assetId, channel: row.s.channel, title: meta.shortTitle, script: meta.shortScript!,
     upload: (reviewedFile) => uploadVideo(token, {
-      file: reviewedFile, title: noAngle(meta.shortTitle), description: noAngle(meta.shortDescription), tags: cleanTags(meta.tags, isLifeStory(row.s)),
+      file: reviewedFile, title: noAngle(meta.shortTitle), description: noAngle(meta.shortDescription), tags: uploadTags,
       publishAt: shortPublishAt(v.publishAt, new Date()),
     }),
   });

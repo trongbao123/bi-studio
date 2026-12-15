@@ -5,6 +5,7 @@ import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
 import type { OpeningStyle } from "@/lib/story/enums/OpeningStyle.enum";
 import type { LifeStoryBible } from "@/lib/story/life-bible";
+import type { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import type { QcCriterion, QcIssue } from "@/lib/crew/qc-types";
 
@@ -121,6 +122,8 @@ export const chapters = pgTable(
 );
 
 export type VideoMeta = {
+  /** Phiên bản của hợp đồng metadata truyện đời đã kiểm, vắng trên video cũ. */
+  lifeMetadataVersion?: 1;
   /** Khung đăng đã đặt theo thứ tự hàng render song song. */
   renderQueuePublishAt?: string;
   renderPublicationPending?: boolean;
@@ -175,6 +178,12 @@ export type VideoMeta = {
     }[];
   };
   thumbnailText?: string;
+  /** Câu chữ phương án A đã được kiểm cùng tiêu đề và nội dung truyện. */
+  thumbnailTextConfront?: string;
+  /** Câu chữ phương án C đã được kiểm cùng tiêu đề và nội dung truyện. */
+  thumbnailTextReversal?: string;
+  /** Phạm vi bản sao thực sự qua audit; thiếu scope tương ứng bộ metadata đầy đủ cũ. */
+  lifePublicationAudit?: { status: "passed"; scope?: LifePublicationAuditScope };
   /** Tập ngày: điểm vidIQ của 3 thumbnail (a cận mặt, b đối đầu, c bùng nổ; null = không chấm được) và phương án đã đặt lên YouTube. */
   thumbScores?: { a?: number | null; b?: number | null; c?: number | null; chosen: "a" | "b" | "c" };
   characterLook?: string;

@@ -1,10 +1,11 @@
 import { eq, like, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, chapters, series, videos } from "@/db/schema";
+import { appSettings, chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { CHANNEL_URL } from "./channel";
 import { decrypt, encrypt } from "./crypto";
 import { recordYoutubeUnits } from "./yt-units";
 import { cleanTags } from "./youtube-tags";
+import { PUBLIC_TITLE_LIMIT as YOUTUBE_TITLE_LIMIT } from "./story/constants/life-publication.constant";
 import { aiDisclosedStatus } from "./youtube-status";
 
 export const YT_KEY = "youtube";
@@ -13,7 +14,19 @@ export const MAIN_CHANNEL = "main";
 export const ytKey = (ch: string) => (ch === MAIN_CHANNEL ? YT_KEY : `${YT_KEY}:${ch}`);
 /** Khoá kênh hợp lệ: chữ thường, số, gạch ngang (dùng trong URL và tên key). */
 export const isChannelKey = (ch: string) => /^[a-z0-9-]{1,24}$/.test(ch);
-export type YoutubeAuth = { refreshToken: string; channel: string | null; channelId?: string | null; connectedAt: string };
+/** Kết nối OAuth của một kênh YouTube. */
+export interface YoutubeAuth {
+  /** Token làm mới, mã hóa khi lưu DB. */
+  refreshToken: string;
+  /** Tên hiển thị YouTube khi kết nối. */
+  channel: string | null;
+  /** ID ổn định của kênh. */
+  channelId?: string | null;
+  /** Handle do YouTube cung cấp trong snippet.customUrl. */
+  handle?: string | null;
+  /** Thời điểm hoàn thành kết nối OAuth. */
+  connectedAt: string;
+}
 
 /** Token bị thu hồi/hết hạn — người dùng phải bấm "Kết nối YouTube" lại. */
 export class YoutubeAuthError extends Error {}
@@ -61,15 +74,22 @@ async function token(params: Record<string, string>) {
   return body;
 }
 
+/** Đổi mã cấp quyền và đọc danh tính công khai của kênh vừa kết nối. */
 export async function exchangeCode(code: string, redirectUri: string): Promise<YoutubeAuth> {
   const t = await token({ code, redirect_uri: redirectUri, grant_type: "authorization_code" });
   if (!t.refresh_token) throw new Error("Google không trả refresh token — gỡ quyền app ở myaccount.google.com/permissions rồi kết nối lại.");
   const res = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", {
     headers: { Authorization: `Bearer ${t.access_token}` },
   });
-  const body = (await res.json().catch(() => ({}))) as { items?: { id?: string; snippet?: { title?: string } }[] };
+  if (!res.ok) {
+    throw new YoutubeAuthError(`Không đọc được thông tin kênh YouTube (HTTP ${res.status}).`);
+  }
+
+  const body = (await res.json()) as { items?: { id?: string; snippet?: { title?: string; customUrl?: string } }[] };
   const it = body.items?.[0];
-  return { refreshToken: t.refresh_token, channel: it?.snippet?.title ?? null, channelId: it?.id ?? null, connectedAt: new Date().toISOString() };
+  const auth = { refreshToken: t.refresh_token, channel: it?.snippet?.title ?? null, channelId: it?.id ?? null, handle: it?.snippet?.customUrl ?? null, connectedAt: new Date().toISOString() };
+
+  return auth;
 }
 
 export async function accessToken(refreshToken: string) {
@@ -80,7 +100,10 @@ export async function accessToken(refreshToken: string) {
 export function parseYoutubeAuth(raw: unknown): YoutubeAuth | null {
   const v = raw as Partial<YoutubeAuth> | undefined;
   if (!v?.refreshToken) return null;
-  return { refreshToken: decrypt(v.refreshToken), channel: v.channel ?? null, channelId: v.channelId ?? null, connectedAt: v.connectedAt ?? "" };
+
+  const auth = { refreshToken: decrypt(v.refreshToken), channel: v.channel ?? null, channelId: v.channelId ?? null, ...(v.handle ? { handle: v.handle } : {}), connectedAt: v.connectedAt ?? "" };
+
+  return auth;
 }
 
 export async function getYoutubeAuth(ch: string = MAIN_CHANNEL): Promise<YoutubeAuth | null> {
@@ -139,6 +162,28 @@ export async function channelUrlOf(ch: string): Promise<string> {
   if (ch === MAIN_CHANNEL) return CHANNEL_URL;
   const auth = await getYoutubeAuth(ch).catch(() => null);
   return auth?.channelId ? `https://www.youtube.com/channel/${auth.channelId}` : CHANNEL_URL;
+}
+
+/** Đọc riêng tên, handle và ID công khai của chính kết nối kênh, kể cả kết nối cũ chỉ có ID. */
+export async function loadLifeMetadataChannel(channelKey: string) {
+  const [row] = await db().select({
+    name: sql<string | null>`${appSettings.value}->>'channel'`,
+    handle: sql<string | null>`${appSettings.value}->>'handle'`,
+    id: sql<string | null>`${appSettings.value}->>'channelId'`,
+  }).from(appSettings).where(eq(appSettings.key, ytKey(channelKey)));
+  const channelHandle = row?.handle?.trim();
+  const validHandle = channelHandle && /^@[\p{L}\p{N}._-]+$/u.test(channelHandle);
+  const validId = row?.id && /^UC[\w-]{22}$/u.test(row.id);
+  const name = row?.name?.trim();
+  const missingIdentity = !name || (!validHandle && !validId);
+  if (missingIdentity) {
+    throw new Error(`Thiếu tên, handle hoặc ID YouTube hợp lệ cho kênh ${channelKey}.`);
+  }
+
+  const channelPath = validHandle ? channelHandle : `channel/${row.id}`;
+  const url = `https://www.youtube.com/${channelPath}`;
+
+  return { name, url };
 }
 
 /** Access token của kênh (ném YoutubeAuthError nếu chưa kết nối). */
@@ -245,20 +290,27 @@ export const redirectUri = (origin: string, oauthOrigin: string = OAUTH_ORIGIN) 
 export { cleanTags } from "./youtube-tags";
 export const noAngle = (s: string) => s.replace(/[<>]/g, "");
 
+/** Giới hạn ký tự mô tả của API YouTube. */
+const YOUTUBE_DESCRIPTION_LIMIT = 5000;
+/** ID danh mục giải trí của YouTube. */
+const ENTERTAINMENT_CATEGORY = "24";
+/** Mã ngôn ngữ Việt Nam mà kênh dùng cho metadata. */
+const VIETNAMESE = "vi";
+
 /** Sửa tiêu đề / mô tả / tag của video đã có trên YouTube (videos.update ghi đè cả snippet nên gửi đủ trường). */
-export async function updateYoutubeSnippet(youtubeId: string, s: { title: string; description: string; tags: string[] }, life = false) {
+export async function updateYoutubeSnippet(youtubeId: string, s: Pick<VideoMeta, "title" | "description" | "tags" | "lifeMetadataVersion">, life = false) {
   const auth = await getYoutubeAuth(await channelOfYoutubeId(youtubeId));
   if (!auth) throw new YoutubeAuthError("Chưa kết nối YouTube.");
-  const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=snippet", {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${await accessToken(auth.refreshToken)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      id: youtubeId,
-      snippet: { title: noAngle(s.title).slice(0, 100), description: noAngle(s.description).slice(0, 5000), tags: cleanTags(s.tags, life), categoryId: "24", defaultLanguage: "vi" },
-    }),
-  });
+
+  const publicationChannel = s.lifeMetadataVersion ? auth.channel : undefined;
+  const tags = cleanTags(s.tags, life, publicationChannel);
+  const token = await accessToken(auth.refreshToken);
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const snippet = { title: noAngle(s.title).slice(0, YOUTUBE_TITLE_LIMIT), description: noAngle(s.description).slice(0, YOUTUBE_DESCRIPTION_LIMIT), tags, categoryId: ENTERTAINMENT_CATEGORY, defaultLanguage: VIETNAMESE };
+  const body = JSON.stringify({ id: youtubeId, snippet });
+  const snippetResponse = await fetch("https://www.googleapis.com/youtube/v3/videos?part=snippet", { method: "PUT", headers, body });
   await recordYoutubeUnits("videoUpdate");
-  if (!res.ok) throw new Error(`YouTube từ chối cập nhật: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  if (!snippetResponse.ok) throw new Error(`YouTube từ chối cập nhật: ${snippetResponse.status} ${(await snippetResponse.text()).slice(0, 200)}`);
 }
 
 /** Gỡ lịch công chiếu, giữ video ở RIÊNG TƯ (không xoá) — dùng khi tập chưa đạt chuẩn, chờ bản dựng lại. */

@@ -1,5 +1,9 @@
+import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
+import { composeLifePublication, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
+import { LIFE_STORY_TAG_FIELD, LIFE_SUMMARY_FIELD, LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
+import { loadLifeMetadataChannel } from "@/lib/youtube";
 import { z } from "zod";
-import type { Chapter, Series } from "@/db/schema";
+import type { Chapter, Series, VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
@@ -7,10 +11,15 @@ import { promptText } from "@/lib/prompts/store";
 import type { SeoTrendHints } from "@/lib/trends";
 import { hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
 import {
-  isLifeStory, lifeArtStyle, lifeLookRule, lifeMetaSystem, lifeScenesSystem, lifeThumbTextRule, lifeTitleRule,
+  isLifeStory, lifeArtStyle, lifeLookRule, lifeScenesSystem, lifeTitleRule,
 } from "@/lib/story/life";
-import { keepPromiseThumbTexts, lifePromiseBlock, lifePromiseOf, offPromiseThumbTexts } from "@/lib/story/life-promise";
-import { fixMetaThumbNumbers, lifeThumbCastField, lifeThumbCastRule, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC, thumbNumbersOk, type LifeThumbFacts } from "@/lib/story/life-thumb";
+import { lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
+
+import { auditLifePublication, lifePublicationCopyOf, type LifePublicationCopy } from "./life-publication-audit";
+import { FACT_FIX_ROUNDS } from "@/lib/story/fact-check";
+import { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
+import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
+import { lifeThumbnailCaptionIssues } from "./life-thumb-overlay";
 
 /** Số ký tự đầu của story bible đưa vào prompt meta và mô tả nhân vật tiên hiệp. */
 const XIANXIA_BIBLE_CHARS = 3000;
@@ -37,18 +46,18 @@ export function metaSchema() {
 }
 
 /** Chuyện đời: cùng các trường nhưng luật tiêu đề / chữ thumbnail / ảnh thumbnail theo kênh trung niên; mô tả mở bằng đúng cặp quan hệ + mâu thuẫn của tiêu đề video. */
-export function lifeMetaSchema() {
+export function lifeMetaSchema(playbook: LifeMetaPlaybook) {
   const schema = metaSchema().omit({ thumbnailText: true, thumbnailPrompt: true, characterLook: true }).extend({
-    title: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaTitle, { lifeTitleRule: lifeTitleRule() })),
-    description: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaDescription)),
-    titleAlternatives: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaLifeSchemaTitleAlts, { lifeTitleRule: lifeTitleRule() })),
-    tags: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaLifeSchemaTags)),
+    title: z.string().describe(playbook.titleRules),
+    description: z.string().describe(LIFE_SUMMARY_FIELD),
+    titleAlternatives: z.array(z.string()).describe(LIFE_PUBLIC_TITLE_ALTERNATIVES),
+    tags: z.array(z.string()).describe(LIFE_STORY_TAG_FIELD),
     shortTitle: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortTitle, { lifeTitleRule: lifeTitleRule() })),
     shortScript: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortScript)),
     thumbnailCast: z.string().describe(lifeThumbCastField()),
-    thumbnailText: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaThumbTextB, { lifeThumbTextRule: lifeThumbTextRule() })),
-    thumbnailTextConfront: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaThumbTextA, { lifeThumbTextRule: lifeThumbTextRule() })),
-    thumbnailTextReversal: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaThumbTextC, { lifeThumbTextRule: lifeThumbTextRule() })),
+    thumbnailText: z.string().describe(`Phương án B. ${LIFE_THUMB_SENTENCE_FIELD}`),
+    thumbnailTextConfront: z.string().describe(`Phương án A. ${LIFE_THUMB_SENTENCE_FIELD}`),
+    thumbnailTextReversal: z.string().describe(`Phương án C. ${LIFE_THUMB_SENTENCE_FIELD}`),
     thumbnailPrompt: z.string().describe(lifeThumbPromptB()),
     thumbnailPromptConfront: z.string().describe(lifeThumbPromptA()),
     thumbnailPromptReversal: z.string().describe(lifeThumbPromptC()),
@@ -71,17 +80,44 @@ function trendBlock(trends: SeoTrendHints): string {
   return block;
 }
 
-/** System + prompt gửi AI — tách ra để màn flow hiện lại đúng thứ đã gửi; xu hướng ngách (vidIQ) chỉ để tham khảo, không bắt chước nguyên văn. */
-export function metaRequest(s: Series, c: Chapter, seo?: string | null, trends?: SeoTrendHints | null) {
-  const keywords = seo ? promptText(PipelinePromptKey.MetaSeoBlock, { seo }) : "";
-  const trendNote = trends ? trendBlock(trends) : "";
-  if (isLifeStory(s)) {
-    const promiseBlock = lifePromiseBlock(lifePromiseOf(c));
-    const prompt = promptText(PipelinePromptKey.MetaLifeUser, { channelTitle: s.title, title: c.title, promiseBlock, outline: c.outline, body: c.content, keywords, trendNote, castRule: lifeThumbCastRule() });
+/** Nguồn truyện và dữ liệu biên tập dùng chung cho prompt và bước sinh metadata. */
+interface VideoMetadataRequest {
+  /** Bộ truyện xác định thể loại và kênh. */
+  series: Series;
+  /** Bản ghi gốc của truyện được phát hành. */
+  chapter: Chapter;
+  /** Từ khoá tìm kiếm đo được. */
+  seo?: string | null;
+  /** Mẫu xu hướng của ngách. */
+  trends?: SeoTrendHints | null;
+  /** Bản học, kênh và mốc công khai. */
+  publication?: LifePublicationContext;
+}
 
-    return { system: lifeMetaSystem(), prompt };
+/** System + prompt gửi AI — tách ra để màn flow hiện lại đúng thứ đã gửi; xu hướng ngách (vidIQ) chỉ để tham khảo, không bắt chước nguyên văn. */
+export function metaRequest({ series: s, chapter: c, seo, trends, publication }: VideoMetadataRequest) {
+  if (isLifeStory(s)) {
+    if (!publication) {
+      throw new Error("Thiếu ngữ cảnh xuất bản khi dựng prompt metadata truyện đời.");
+    }
+
+    const { playbook } = publication;
+    const examples = nearestLifeMetaExamples({ playbook, topic: c.content });
+    const currentPublishedTitle = publication.publishedTitle;
+    const retainedCaptions = publication.publishedCaptions;
+    const prompt = JSON.stringify({
+      channelTitle: s.title, sourceStory: c.content,
+      styleReferences: { titleRules: playbook.titleRules, descriptionRules: playbook.descriptionRules, audienceTags: playbook.audienceTags, thumbnailRules: playbook.thumbnailRules, examples },
+      currentPublishedTitle, retainedCaptions,
+      keywords: seo, trends,
+    });
+    const system = LIFE_PUBLIC_META_SYSTEM;
+
+    return { system, prompt };
   }
 
+  const keywords = seo ? promptText(PipelinePromptKey.MetaSeoBlock, { seo }) : "";
+  const trendNote = trends ? trendBlock(trends) : "";
   const system = promptText(PipelinePromptKey.MetaSystemXianxia);
   const bible = s.bible.slice(0, XIANXIA_BIBLE_CHARS);
   const prompt = promptText(PipelinePromptKey.MetaXianxiaUser, { title: s.title, premise: s.premise, bible, number: String(c.number), chapterTitle: c.title, body: c.content, keywords, trendNote });
@@ -116,48 +152,179 @@ function generateMeta<T>(o: MetaGeneration<T>): Promise<T> {
   return meta;
 }
 
-/** Lưu ý sinh lại khi chữ thumbnail có con số không có ở tiêu đề/dàn ý (#10013: "21 NĂM" trong khi truyện 28 năm). */
-const thumbNumberNote = (): string => promptText(PipelinePromptKey.MetaThumbNumberNote);
-
-/** Lưu ý sinh lại khi chữ thumbnail nhắc vai vế ngoài lời hứa (#8: tiêu đề vợ–chồng nhưng thumbnail "MẸ ÉP TÁI HỢP"). */
-function thumbPromiseNote(roles: readonly string[]): string {
-  const allowed = roles.join(", ") || "đúng cặp quan hệ của tiêu đề";
-  const note = promptText(PipelinePromptKey.MetaThumbPromiseNote, { allowed });
-
-  return note;
+/** Bản học và thông tin kênh cho metadata công khai của một video. */
+export interface LifePublicationContext {
+  /** Quy tắc và ví dụ đã thu từ đối thủ. */
+  playbook: LifeMetaPlaybook;
+  /** Cụm khán giả bổ sung từ bản seed khi đã có bản học. */
+  fallbackAudienceTags?: readonly string[];
+  /** Danh tính kênh đã cấu hình. */
+  channel: LifeMetadataChannel;
+  /** Các mốc thời gian đã đo hoặc đã công bố. */
+  timestamps?: readonly LifeTimestamp[];
+  /** Tiêu đề có thumbnail đã đăng, giữ nguyên khi chỉ làm lại SEO. */
+  publishedTitle?: string;
+  /** Chữ của ảnh đã phát hành, phải kiểm đúng bản giữ lại khi chỉ sửa SEO. */
+  publishedCaptions?: Partial<Pick<LifePublicationCopy, "thumbnailText" | "thumbnailTextConfront" | "thumbnailTextReversal">>;
 }
 
-/**
- * Meta chuyện đời: sinh lại tối đa 1 lần khi chữ thumbnail sai (số lệch hoặc vai vế ngoài lời hứa, gộp lưu ý), rồi máy sửa nốt — bỏ số sai, thay chữ lệch
- * vai bằng chữ đúng lời hứa — và khoá `title` = tiêu đề chương (render không chọn tiêu đề khác, AC-6/AC-7).
- */
-async function lifeMeta(chapter: Chapter, gen: Omit<MetaGeneration<LifeMeta>, "prompt" | "schema">): Promise<LifeMeta> {
-  const promise = lifePromiseOf(chapter);
-  const facts = (title: string): LifeThumbFacts => ({ title, chapterTitle: chapter.title, outline: chapter.outline });
-  const generate = (prompt: string) => generateMeta({ ...gen, schema: lifeMetaSchema(), prompt });
-  const first = await generate(gen.request.prompt);
-  const notes = [
-    ...(thumbNumbersOk(first, facts(first.title)) ? [] : [thumbNumberNote()]),
-    ...(offPromiseThumbTexts(first, promise).length ? [thumbPromiseNote(promise.roles)] : []),
-  ];
-  const settled = notes.length ? await generate(`${gen.request.prompt}\n\n${notes.join("\n")}`) : first;
-  const numbersFixed = fixMetaThumbNumbers(settled, facts(settled.title));
-
-  const locked = keepPromiseThumbTexts(numbersFixed, promise);
-
-  return { ...locked, title: chapter.title };
+/** Nạp metadata và quy tắc từ đúng kênh cho cả lượt render và lượt biên tập lại. */
+export async function loadLifePublicationContext(channelKey: string): Promise<LifePublicationContext> {
+  const [settings, channel] = await Promise.all([loadLifeMetaPlaybookSettings(), loadLifeMetadataChannel(channelKey)]);
+  return { ...settings, channel };
 }
 
-export async function videoMeta(s: Series, c: Chapter, seo?: string | null, trends?: SeoTrendHints | null) {
-  const request = metaRequest(s, c, seo, trends);
+/** Các bản ghi gốc và cấu hình xuất bản dùng trong một vòng biên tập. */
+interface LifeMetaGeneration {
+  /** Lời kể và các ghi chú biên tập của chương. */
+  chapter: Chapter;
+  /** Request gốc và bài học của vai SEO. */
+  generation: Omit<MetaGeneration<LifeMeta>, "prompt" | "schema">;
+  /** Kênh, quy tắc và nội dung đã xuất bản cần giữ lại. */
+  context: LifePublicationContext;
+}
+
+/** Lỗi cấu trúc của chữ trên ảnh đã đăng không thể sửa bằng lượt viết lại metadata. */
+function retainedLifeCaptionProblems(captions: LifePublicationContext["publishedCaptions"]): string[] {
+  const problems: string[] = [];
+  for (const field of LIFE_CAPTION_FIELDS) {
+    const text = captions?.[field];
+    if (text?.trim()) {
+      const issues = lifeThumbnailCaptionIssues(text);
+      problems.push(...issues);
+    }
+  }
+
+  return problems;
+}
+
+/** Kiểm đúng các trường được dùng; tiêu đề lỗi được mở khoá, caption cũ sai thì dừng. */
+async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneration): Promise<LifeMeta & Pick<VideoMeta, "lifePublicationAudit">> {
+  const story = chapter.content;
+  if (!story.trim()) {
+    throw new Error("Không có chapter.content để kiểm định metadata.");
+  }
+
+  const immutableCaptionProblems = retainedLifeCaptionProblems(context.publishedCaptions);
+  if (immutableCaptionProblems.length) {
+    throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${immutableCaptionProblems.join(" ")}`);
+  }
+
+  const knownCaptionFields = LIFE_CAPTION_FIELDS.filter(field => Boolean(context.publishedCaptions?.[field]));
+  const isRefresh = context.publishedCaptions !== undefined;
+  const captionFields = isRefresh ? knownCaptionFields : LIFE_CAPTION_FIELDS;
+  const fields: LifePublicationField[] = [LifePublicationField.Title, LifePublicationField.Description, ...captionFields];
+  const publishedTitleIssue = context.publishedTitle ? lifePublicTitleProblem({ title: context.publishedTitle, story }) : undefined;
+  const unlockedFields = new Set<LifePublicationField>();
+  if (publishedTitleIssue) {
+    unlockedFields.add(LifePublicationField.Title);
+  }
+
+  const audienceTags = [...context.playbook.audienceTags, ...(context.fallbackAudienceTags ?? [])];
+  const timestamps = [...context.timestamps ?? []];
+  const publication = { story, audienceTags, channel: context.channel, timestamps };
+  const schema = lifeMetaSchema(context.playbook);
+  const notes: string[] = [];
+  const attemptedCopies: Partial<LifePublicationCopy>[] = [];
+  for (let attempt = 0; attempt <= FACT_FIX_ROUNDS; attempt += 1) {
+    const correction = notes.length ? `Viết lại bản công khai trước theo lỗi kiểm định:\n${JSON.stringify({ previousFinalCopy: attemptedCopies.at(-1), issues: notes })}` : "";
+    const prompt = [gen.request.prompt, correction].filter(Boolean).join("\n\n");
+    const generated = await generateMeta({ ...gen, schema, prompt });
+    const keepPublishedTitle = context.publishedTitle !== undefined && !unlockedFields.has(LifePublicationField.Title);
+    const currentTitle = context.publishedTitle ?? generated.title;
+    const title = keepPublishedTitle ? currentTitle : generated.title;
+    const draft = { ...generated, ...context.publishedCaptions, title };
+    const captions = captionFields.map(field => draft[field]);
+    const captionIssues = captions.flatMap(lifeThumbnailCaptionIssues);
+    const publicationIssues = lifePublicationProblems({ ...publication, draft });
+    const timestampLabels = lifeTimestampLines(timestamps);
+    const auditFields = timestampLabels ? [...fields, LifePublicationField.TimestampLabels] : fields;
+    const auditDraft = lifePublicationCopyOf({ draft: { ...draft, timestampLabels }, fields: auditFields });
+    const previousFinalCopy = lifePublicationCopyOf({ draft, fields });
+    attemptedCopies.push(previousFinalCopy);
+    const auditIssues = await auditLifePublication({ story, draft: auditDraft, fields: auditFields });
+    const immutableFieldIssues = auditIssues.filter(issue => captionFields.some(field => issue.startsWith(`${field}:`)));
+    const immutableIssue = isRefresh && immutableFieldIssues.length > 0;
+    if (immutableIssue) {
+      throw new Error(`Chữ trên ảnh hiện tại sai nguồn; chạy lifethumbs trước rồi thử lại SEO. ${auditIssues.join(" ")}`);
+    }
+
+    notes.splice(0, notes.length, ...publicationIssues, ...captionIssues, ...auditIssues);
+    if (auditIssues.some(issue => issue.startsWith(`${LifePublicationField.Title}:`))) {
+      unlockedFields.add(LifePublicationField.Title);
+    }
+
+    if (auditIssues.some(issue => issue.startsWith(`${LifePublicationField.TimestampLabels}:`))) {
+      const neutralMarks = timestamps.map((mark, index) => ({ start: mark.start, title: `Phần ${index + 1}` }));
+      timestamps.splice(0, timestamps.length, ...neutralMarks);
+    }
+
+    if (!notes.length) {
+      const publicMeta = composeLifePublication({ ...publication, draft });
+      const allCaptionsKnown = captionFields.length === LIFE_CAPTION_FIELDS.length;
+      const lifePublicationAudit = allCaptionsKnown ? { status: "passed" as const, scope: LifePublicationAuditScope.Publication } : undefined;
+      const audited = { ...draft, ...publicMeta, lifePublicationAudit };
+
+      return audited;
+    }
+  }
+
+  throw new Error(`Metadata chưa đạt sau ${FACT_FIX_ROUNDS} lượt sửa: ${notes.join(" ")}`);
+}
+
+/** Sinh metadata YouTube theo thể loại và hồ sơ kênh phát hành. */
+export async function videoMeta(source: VideoMetadataRequest): Promise<z.infer<ReturnType<typeof metaSchema>> & Partial<LifeMeta> & Pick<VideoMeta, "lifePublicationAudit">> {
+  const { series: s, chapter: c } = source;
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   if (isLifeStory(s)) {
-    return lifeMeta(c, { request, lessons });
+    const context = source.publication ?? await loadLifePublicationContext(s.channel);
+    const request = metaRequest({ ...source, publication: context });
+    return lifeMeta({ chapter: c, generation: { request, lessons }, context });
   }
+  const request = metaRequest(source);
 
   const meta = await generateMeta({ request, lessons, schema: metaSchema(), prompt: request.prompt });
 
   return meta;
+}
+
+/** Đầu vào tái biên tập một video đã có mốc dựng và ghi công nhạc. */
+interface RefreshLifeMetadataInput {
+  /** Bộ truyện xác định thể loại và kênh. */
+  series: Series;
+  /** Bản ghi gốc của truyện được phát hành. */
+  chapter: Chapter;
+  /** Metadata giữ mốc và ghi công của lần phát hành trước. */
+  existing: VideoMeta;
+}
+
+/** Dùng cùng bộ sinh với render, giữ mốc thật, ghi công và thông tin bản dựng cũ. */
+export async function refreshLifeMetadata({ series, chapter, existing }: RefreshLifeMetadataInput): Promise<VideoMeta> {
+  const context = await loadLifePublicationContext(series.channel);
+  const timestamps = storedLifeTimestamps(existing.description);
+  const immutableCaptionProblems = retainedLifeCaptionProblems(existing);
+  if (immutableCaptionProblems.length) {
+    throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${immutableCaptionProblems.join(" ")}`);
+  }
+
+  const knownFields = LIFE_CAPTION_FIELDS.filter(field => Boolean(existing[field]?.trim()));
+  const publishedCaptions = lifePublicationCopyOf({ draft: existing, fields: knownFields });
+  if (knownFields.length) {
+    const issues = await auditLifePublication({ story: chapter.content, draft: publishedCaptions, fields: knownFields });
+    if (issues.length) {
+      throw new Error(`Chữ trên ảnh hiện tại sai nguồn; chạy lifethumbs trước rồi thử lại SEO. ${issues.join(" ")}`);
+    }
+  }
+
+  const generated = await videoMeta({ series, chapter, publication: { ...context, timestamps, publishedTitle: existing.title, publishedCaptions } });
+  const credit = existing.description.match(/(?:^|\n\n)(Nhạc nền:[\s\S]*)$/u)?.[1];
+  const description = [generated.description, credit].filter(Boolean).join("\n\n");
+  const seo = existing.seo ? { keywords: existing.seo.keywords } : undefined;
+
+  return {
+    ...existing, lifePublicationAudit: generated.lifePublicationAudit, lifeMetadataVersion: context.playbook.version, title: generated.title, description, tags: generated.tags, seo,
+    shortTitle: generated.shortTitle, shortDescription: generated.shortDescription,
+  };
 }
 
 /** Số ký tự đầu của mỗi đoạn truyện đưa vào danh sách cảnh. */

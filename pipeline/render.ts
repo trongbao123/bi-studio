@@ -30,11 +30,16 @@ import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions } from "@/lib/story/life-title";
-import { clampLifeThumbText, LIFE_THUMB_LAYOUT, lifeThumbStyle, lifeThumbPrompts, lifeThumbTexts, thumbRepeatsTitle } from "@/lib/story/life-thumb";
+
+import { getLifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
+import { lifeThumbPrompts, lifeThumbStyle } from "@/lib/story/life-thumb";
+import { lifeThumbnailPhotoBrief } from "./life-thumb-photo";
+import { lifeThumbnailCaption } from "./life-thumb-overlay";
+import { renderLifeThumbnailLettering } from "./life-thumb-lettering";
 import { claimRenderDir, renderDirOwner } from "./render-dir";
 import { duration, escText, ffmpeg, ffmpegLog, filterPath, measureLufs, once, pool } from "./ffmpeg";
-import { blastFilter, blastPaletteFor, type BlastLayout, type BlastPalette } from "./thumb-blast";
-import { DEFAULT_THUMB, THUMB_IDS, thumbFile, type ThumbId } from "./thumb-plan";
+import { blastFilter, type BlastLayout, type BlastPalette } from "./thumb-blast";
+import { DEFAULT_THUMB, PRIMARY_THUMB_FILE, THUMB_IDS, thumbFile, thumbSeed, type ThumbId } from "./thumb-plan";
 import { Tracker } from "./progress";
 import { buildClipSegment, newI2vRun, type I2vRun } from "./i2v";
 import { newZImageRun, ZIMAGE_MODEL, type ZImageRun } from "./zimage";
@@ -50,7 +55,7 @@ import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voi
 import { cleanupParallax, prepareParallax } from "./parallax";
 import { PARALLAX_BUDGET, parallaxFilterGraph, parallaxInputArgs, parallaxMotionFor, parallaxWorkDir, planParallax, type ParallaxFiles } from "./parallax-plan";
 import { freshInsights, loadTrends, seoHints } from "@/lib/trends";
-import { metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
+import { loadLifePublicationContext, metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
 import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
@@ -1468,11 +1473,31 @@ async function ambientBed(dir: string) {
   return out;
 }
 
+/** Hàm băm dùng cho khoá cache theo nội dung của lượt dựng. */
+const RENDER_DIGEST_ALGORITHM = "sha256";
+/** Dạng mã hoá phù hợp để dùng digest trong tên tệp. */
+const RENDER_DIGEST_ENCODING = "hex";
+
 /**
  * Tuỳ chọn một phương án thumbnail: tên file, seed, ảnh tham chiếu, bố cục chữ, bảng màu chữ, và `src` = ảnh nền có sẵn
  * (vd ảnh cảnh đầu) — dựng thẳng bằng ffmpeg, KHÔNG gọi AI vẽ (dự phòng khi hết lượt vẽ).
  */
-export type ThumbnailVariant = { name?: string; seed?: number; refs?: string[]; layout?: BlastLayout; src?: string; palette?: BlastPalette };
+export type ThumbnailVariant = {
+  /** Tên tệp đầu ra chưa kèm phần mở rộng. */
+  name?: string;
+  /** Seed của bố cục. */
+  seed?: number;
+  /** Ảnh mẫu nhân vật. */
+  refs?: string[];
+  /** Vị trí chữ kiểu chữ nổ. */
+  layout?: BlastLayout;
+  /** Ảnh nền có sẵn. */
+  src?: string;
+  /** Màu chữ nổ. */
+  palette?: BlastPalette;
+  /** Dòng chữ từ tiêu đề truyện đời. */
+  lifeCaption?: readonly string[];
+};
 
 /**
  * Thumbnail kiểu "chữ nổ" (thumb-blast.ts): mặt nhân vật nửa trái, 2–3 từ cực to nửa phải; không nhãn/số tập
@@ -1480,47 +1505,83 @@ export type ThumbnailVariant = { name?: string; seed?: number; refs?: string[]; 
  */
 export async function thumbnail(dir: string, prompt: string, text: string, variant: ThumbnailVariant = {}) {
   const name = variant.name ?? "thumbnail";
-  const img = variant.src ?? path.join(dir, `${name}-src.jpg`);
-  if (!variant.src) await drawImage(`${prompt}, YouTube thumbnail, 16:9`, img, { width: 1280, height: 720, seed: variant.seed ?? 42, refs: variant.refs });
+  const backgroundKey = variant.lifeCaption ? `-${createHash(RENDER_DIGEST_ALGORITHM).update(prompt).digest(RENDER_DIGEST_ENCODING)}` : "";
+  const img = variant.src ?? path.join(dir, `${name}${backgroundKey}-src.jpg`);
+  if (!variant.src) {
+    const artBrief = variant.lifeCaption ? prompt : `${prompt}, YouTube thumbnail, 16:9`;
+    const seed = variant.seed ?? DEFAULT_THUMB_SEED;
+    await drawImage(artBrief, img, { width: 1280, height: 720, seed, refs: variant.refs });
+  }
   const out = path.join(dir, `${name}.jpg`);
+  const colorGrade = variant.lifeCaption ? LIFE_THUMB_DAYLIGHT_GRADE : DEFAULT_THUMB_GRADE;
+  const grade = `${LOGO_CROP}scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720:(iw-ow)/2:(ih-oh)*0.3,${colorGrade},unsharp=5:5:0.8`;
+  if (variant.lifeCaption) {
+    const overlay = path.join(dir, `${name}-lettering-${randomUUID()}.png`);
+    try {
+      await writeFile(overlay, await renderLifeThumbnailLettering(variant.lifeCaption));
+      await ffmpeg(["-i", img, "-i", overlay, "-filter_complex", `[0:v]${grade}[bg];[bg][1:v]overlay`, "-frames:v", "1", "-q:v", "2", out]);
+    } finally {
+      await rm(overlay, { force: true });
+    }
+    return out;
+  }
   const draw = BURN_TEXT ? blastFilter(text, variant.layout, undefined, variant.palette) : "";
-  await ffmpeg(["-i", img, "-vf", `${LOGO_CROP}scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720:(iw-ow)/2:(ih-oh)*0.3,eq=contrast=1.12:saturation=1.25,unsharp=5:5:0.8${draw}`, "-q:v", "2", out]);
+  await ffmpeg(["-i", img, "-vf", `${grade}${draw}`, "-q:v", "2", out]);
   return out;
 }
 
-/**
- * Chuyện đời: vẽ 3 thumbnail (a đối đầu, b cận mặt cầm đồ vật, c đảo chiều) — lưu thumb-a/b/c.jpg như quy ước kênh tiên hiệp.
- * Chữ thumbnail ép về ≤ 4 từ / 16 ký tự; chữ lặp ý tiêu đề chỉ cảnh báo. Phương án vẽ lỗi thì bỏ qua phương án đó.
- */
-/** Seed gốc và bước giữa các phương án thumbnail chuyện đời (mỗi phương án một seed để ảnh khác nhau). */
+/** Seed dùng khi caller không chỉ định bố cục riêng. */
+const DEFAULT_THUMB_SEED = 42;
+/** Seed gốc cho bộ ba ảnh truyện đời. */
 const LIFE_THUMB_SEED = 55;
-const THUMB_SEED_STEP = 101;
+/** Tăng sáng trung gian và giữ sắc da khi ảnh đã có ánh sáng ban ngày. */
+const LIFE_THUMB_DAYLIGHT_GRADE = "eq=contrast=1.02:brightness=0.045:gamma=1.12:saturation=1.24";
+/** Tông ảnh mặc định cho các kênh đang dùng chữ nổ. */
+const DEFAULT_THUMB_GRADE = "eq=contrast=1.12:saturation=1.25";
 
+/** Thông tin để dựng cùng bộ ba ảnh tại pipeline xuất bản và bản xem thử cục bộ. */
 export type LifeThumbnailsInput = {
   dir: string;
-  m: Pick<Awaited<ReturnType<typeof videoMeta>>, "thumbnailText" | "thumbnailPrompt" | "characterLook"> & { thumbnailPromptConfront?: string; thumbnailPromptReversal?: string; thumbnailTextConfront?: string; thumbnailTextReversal?: string };
+  /** Chữ đã viết và nhân vật xuất hiện trong câu chuyện. */
+  m: Pick<Awaited<ReturnType<typeof videoMeta>>, "thumbnailText" | "thumbnailPrompt" | "characterLook"> & { thumbnailCast?: string; thumbnailPromptConfront?: string; thumbnailPromptReversal?: string; thumbnailTextConfront?: string; thumbnailTextReversal?: string; lifePublicationAudit?: VideoMeta["lifePublicationAudit"] };
   number: number;
   title: string;
   log: (t: string) => void;
+  /** Quy tắc ảnh của cùng bản học đã dùng khi sinh tiêu đề. */
+  thumbnailRules?: string;
+  /** Ảnh có sẵn để so sánh các bộ chữ trên cùng nền. */
+  backgrounds?: Partial<Record<ThumbId, string>>;
 };
 
-export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string }[]> {
-  const texts = lifeThumbTexts(o.m);
-  for (const id of THUMB_IDS) if (thumbRepeatsTitle(texts[id], o.title)) o.log(`Chữ thumbnail ${id.toUpperCase()} "${texts[id]}" lặp ý tiêu đề — nên đổi sang mặt khác của chuyện`);
-  const prompts = lifeThumbPrompts(o.m as Parameters<typeof lifeThumbPrompts>[0]);
-  const palette = blastPaletteFor(o.number);
-  const out: { id: ThumbId; file: string }[] = [];
-  const thumbStyleByVariant = lifeThumbStyle();
-  for (const [i, id] of THUMB_IDS.entries()) {
+/** Vẽ ba phương án từ tiêu đề cuối và bản học của kênh. Trả file để caller chọn, lưu hoặc so sánh. */
+export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string; caption: string }[]> {
+  const rules = o.thumbnailRules ?? (await getLifeMetaPlaybook()).thumbnailRules;
+  const suggestedTexts: Record<ThumbId, string> = {
+    a: o.m.thumbnailTextConfront || o.m.thumbnailText,
+    b: o.m.thumbnailText,
+    c: o.m.thumbnailTextReversal || o.m.thumbnailText,
+  };
+  const out: { id: ThumbId; file: string; caption: string }[] = [];
+  const cast = o.m.thumbnailCast ?? o.m.characterLook;
+  const scenes = lifeThumbPrompts(o.m);
+  const styles = lifeThumbStyle();
+  const storySeed = LIFE_THUMB_SEED + o.number;
+  for (const [index, id] of THUMB_IDS.entries()) {
     try {
-      const imagePrompt = `${prompts[id]}, ${thumbStyleByVariant[id]}, ${o.m.characterLook}`;
+      const caption = lifeThumbnailCaption({ title: o.title, suggestedText: suggestedTexts[id], publicationAudited: Boolean(o.m.lifePublicationAudit) });
+      const imagePrompt = lifeThumbnailPhotoBrief({ id, title: o.title, cast, scene: scenes[id], rules, style: styles[id] });
       const name = thumbFile(id).replace(/\.jpg$/, "");
-      const seed = LIFE_THUMB_SEED + i * THUMB_SEED_STEP;
-      const file = await thumbnail(o.dir, imagePrompt, texts[id], { name, seed, layout: LIFE_THUMB_LAYOUT[id], palette });
-      out.push({ id, file });
+      const seed = thumbSeed(storySeed, index);
+      const lettering = caption.join(" ");
+      const src = o.backgrounds?.[id];
+      const file = await thumbnail(o.dir, imagePrompt, lettering, { name, seed, lifeCaption: caption, src });
+      out.push({ id, file, caption: lettering });
     } catch (e) {
-      if (e instanceof QuotaExhaustedError) throw e;
-      console.warn(`⚠ Thumbnail ${id.toUpperCase()} lỗi:`, e instanceof Error ? e.message : e);
+      if (e instanceof QuotaExhaustedError) {
+        throw e;
+      }
+
+      o.log(`Thumbnail ${id.toUpperCase()} lỗi: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return out;
@@ -1837,11 +1898,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const editTag = opening ? `${tag}-hook-${createHash("sha1").update(narratedStory).digest("hex").slice(0, 12)}` : tag;
     const narratorGender = voice === LIFE_TTS_VOICE_FEMALE ? "female" : "male";
     const primaryGroups = engines[0] ? directedVoiceGroups(directed, engines[0], narratorGender) : undefined;
-    const kaggleTts = life ? prefetchNarration({ engines, text: stripTags(longText), dir, groups: primaryGroups }) : null;
 
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2 });
     await startCrewJob("director");
+    const publicationContext = life ? await loadLifePublicationContext(s.channel) : undefined;
+    const kaggleTts = life ? prefetchNarration({ engines, text: stripTags(longText), dir, groups: primaryGroups }) : null;
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
     const seo = process.env.VIDIQ_API_KEY
       ? await cached(path.join(dir, "vidiq-keywords-vn.json"), async () => {
@@ -1853,35 +1915,48 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const searchKeywords = seo?.keywords.map((k) => k.keyword) ?? [];
     // Mẫu tiêu đề/thumbnail đang ăn view (quét xu hướng trong 7 ngày) — không có thì SEO như cũ.
     const trendHints = seoHints(freshInsights(await loadTrends(s.channel)));
-    track.set({ prompts: { meta: clip(metaRequest(s, c, seo?.text, trendHints)) } });
-    const m = await cached(path.join(dir, `meta-v2${tag}.json`), () => videoMeta(s, c, seo?.text, trendHints));
+    const metadataSource = { series: s, chapter: c, seo: seo?.text, trends: trendHints, publication: publicationContext };
+    const metaPrompt = metaRequest(metadataSource);
+    const publicationTag = publicationContext
+      ? createHash(RENDER_DIGEST_ALGORITHM).update(JSON.stringify([metaPrompt, publicationContext.channel])).digest(RENDER_DIGEST_ENCODING)
+      : tag;
+    const trackedMetaPrompt = clip(metaPrompt);
+
+    track.set({ prompts: { meta: trackedMetaPrompt } });
+    const m = await cached(path.join(dir, `meta-v2${publicationTag}.json`), () => videoMeta(metadataSource));
     track.model("agent", textProvider().lastModel);
-    const options = life ? lifeTitleOptions(c.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
-    const scores = process.env.VIDIQ_API_KEY && options.length > 1 ? await cached(path.join(dir, "vidiq-titles-v2.json"), () => scoreTitles(options)) : null;
-    const chosen = chooseVideoTitle({ life, aiTitle: m.title, chapterTitle: c.title, options, scores, keywords: searchKeywords });
+    const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
+    const scoresName = life ? `vidiq-titles-${publicationTag}.json` : "vidiq-titles-v2.json";
+    const scoreCache = path.join(dir, scoresName);
+    const scores = process.env.VIDIQ_API_KEY && options.length > 1 ? await cached(scoreCache, () => scoreTitles(options)) : null;
+    const chosen = chooseVideoTitle({ life, aiTitle: m.title, options, scores, keywords: searchKeywords });
     const { title } = chosen;
     const seoInfo: VideoMeta["seo"] = chosen.seo;
     const scoreLog = seoInfo?.titleOptions?.map((x) => `${x.score ?? "?"} — ${x.title}`).join(" | ");
     if (scoreLog) track.log("agent", `vidIQ chấm tiêu đề: ${scoreLog}`.slice(0, 600));
     track.tick("agent", "long", `Tiêu đề: ${title}`);
     const draft: VideoMeta = {
+      lifeMetadataVersion: publicationContext?.playbook.version,
+      lifePublicationAudit: m.lifePublicationAudit,
+      thumbnailText: m.thumbnailText,
+      thumbnailTextConfront: m.thumbnailTextConfront,
+      thumbnailTextReversal: m.thumbnailTextReversal,
       title: title.length > 100 ? `${title.slice(0, 97)}…` : title,
-      description: `${m.description}\n\n${AI_NOTE}`,
+      description: life ? m.description : `${m.description}\n\n${AI_NOTE}`,
       tags: m.tags,
       shortTitle: m.shortTitle,
       shortDescription: m.shortDescription,
       ...(seoInfo ? { seo: seoInfo } : searchKeywords.length ? { seo: { keywords: searchKeywords } } : {}),
     };
     // Magic fill: điểm SEO tổng < 90 thì AI sửa đúng tiêu chí đang mất điểm (tối đa 3 lượt). Cache để chạy lại không tốn lượt.
-    const fixed = await cached(path.join(dir, `meta-seo-v2${tag}.json`), () =>
-      optimizeMeta(draft, { channel: s.channel, seriesTitle: life ? c.title : s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life }, { log: (t) => track.log("agent", t) }),
-    );
+    const seoContext = { channel: s.channel, seriesTitle: life ? c.title : s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life };
+    const seoOptions = { rounds: life ? 0 : undefined, log: (message: string) => track.log("agent", message) };
+    const seoCache = path.join(dir, `meta-seo-v2${publicationTag}.json`);
+    const fixed = await cached(seoCache, () => optimizeMeta(draft, seoContext, seoOptions));
     // Chuyện đời: nền nhạc cảm xúc ghép nhiều bài (chủ kênh 20/11/2026 muốn có nhạc; trước đó 18/11 chốt không nhạc).
     let music = life ? null : await pickMusic(videoId);
     // Ghi công nhạc nền (bắt buộc với CC BY) — gắn sau bước tối ưu SEO để AI không xoá mất.
     const credit = music ? musicCredit(music) : "";
-    // Chuyện đời: tiêu đề luôn là tiêu đề đã chọn ở trên (khuôn kênh), kể cả khi bước tối ưu SEO đề xuất khác.
-    if (life) fixed.meta.title = draft.title;
     let meta: VideoMeta = credit
       ? { ...fixed.meta, description: `${fixed.meta.description}\n\n${credit}`, shortDescription: `${fixed.meta.shortDescription}\n\n${credit}` }
       : fixed.meta;
@@ -1942,7 +2017,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const pacingVersion = life ? await choosePacingVersion({ dir, editTag, log: (msg) => track.log("agent", msg) }) : 2;
     const directedPlan = life ? await planLifeScenes({ dir, tag: editTag, contentTag: tag, legacyStories: () => sourceScript && openingVariantScripts(sourceScript, longText).map((variant) => variant.turns.map((turn) => stripTags(turn.text)).join("\n")) || [], story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: lifeSceneTarget({ seconds: long.seconds, version: pacingVersion }), pacingVersion, track }) : null;
     const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
-    track.set({ prompts: { meta: clip(metaRequest(s, c, undefined, trendHints)), scenes: clip(scenesRequest(m.characterLook, longScenes.map((x) => x.text), life)) } });
+    const sceneTexts = longScenes.map(scene => scene.text);
+    const sceneRequest = scenesRequest(m.characterLook, sceneTexts, life);
+    const trackedScenes = clip(sceneRequest);
+
+    track.set({ prompts: { meta: trackedMetaPrompt, scenes: trackedScenes } });
     const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
     await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
     await savePlanCache(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
@@ -2057,28 +2136,42 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     console.log("● Thumbnail");
     track.log("images", "Vẽ thumbnail");
     await startCrewJob("graphic");
-    // Chuyện đời: 3 phương án (đối đầu / cận mặt cầm đồ vật / khoảnh khắc đảo chiều), chữ ≤ 16 ký tự, màu chữ xoay theo số truyện.
     // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
-    const lifeThumbs = life ? await lifeThumbnails({ dir, m, number: c.number, title: meta.title, log: (t) => track.warn("images", t) }) : [];
-    const thumbText = life ? clampLifeThumbText(m.thumbnailText) : m.thumbnailText;
+    const thumbnailRules = publicationContext?.playbook.thumbnailRules;
+    const lifeThumbs = life ? await lifeThumbnails({ dir, m, number: c.number, title: meta.title, thumbnailRules, log: (t) => track.warn("images", t) }) : [];
+    const lifeCaption = life ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: Boolean(m.lifePublicationAudit) }) : undefined;
+    const thumbText = lifeCaption?.join(" ") ?? m.thumbnailText;
     const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs[0];
-    if (primary) await copyFile(primary.file, path.join(dir, "thumbnail.jpg"));
+    if (primary) {
+      await copyFile(primary.file, path.join(dir, PRIMARY_THUMB_FILE));
+    }
+    const legacyLifeCaption = life && !m.lifePublicationAudit;
+    meta = legacyLifeCaption ? { ...meta, thumbnailText: primary?.caption ?? thumbText } : meta;
+    const firstSceneImage = path.join(dir, "long-img-0.jpg");
+    const existingScene = life ? firstSceneImage : undefined;
     const thumb = primary
-      ? path.join(dir, "thumbnail.jpg")
-      : await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, thumbText).catch(async (e) => {
+      ? path.join(dir, PRIMARY_THUMB_FILE)
+      : await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, thumbText, { lifeCaption, src: existingScene }).catch(async (e) => {
+          if (existingScene) {
+            throw e;
+          }
+
           console.warn("⚠ Thumbnail AI lỗi, dùng ảnh đầu video:", e instanceof Error ? e.message : e);
           track.warn("images", "Thumbnail AI lỗi — dùng ảnh đầu video");
-          return thumbnail(dir, "", thumbText, { src: path.join(dir, "long-img-0.jpg") });
+          const fallback = thumbnail(dir, "", thumbText, { src: firstSceneImage, lifeCaption });
+
+          return fallback;
         });
     await finishCrewJob("graphic", primary ? "Thumbnail chọn từ ảnh truyện" : "Thumbnail AI vẽ");
     track.finish("images");
     await finishCrewJob("image-artist", `Vẽ ${longScenes.length} ảnh (${[...imageModels].join(", ") || "cache"})`, [...imageModels][0]);
     // Mô tả đủ checklist vidIQ: mục lục theo mốc giọng đọc thật, link danh sách phát / chương trước, hashtag.
-    const pl = await seriesPlaylist(s.id);
-    meta = await enrichDescription(meta, {
+    const pl = life ? null : await seriesPlaylist(s.id);
+    const descriptionContext = {
       segments: segmentsFromCues(fullCues, fullSeconds), seriesId: s.id, chapterNumber: c.number,
-      keywords: meta.seo?.keywords, links: pl ? [`📜 Nghe trọn bộ theo thứ tự: ${playlistUrl(pl)}`] : [],
-    });
+      keywords: meta.seo?.keywords, links: pl ? [`📜 Nghe trọn bộ theo thứ tự: ${playlistUrl(pl)}`] : [], standaloneLife: life,
+    };
+    meta = await enrichDescription(meta, descriptionContext);
     if (longEdl) {
       const musicFiles = lifeMusicPlan(longEdl.music, long.seconds, aiTracksByMood).map(({ file }) => file);
       meta.musicSources = music ? musicSourcesForFiles(musicFiles) : [];

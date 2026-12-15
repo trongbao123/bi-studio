@@ -1,3 +1,5 @@
+import { MAX_PUBLIC_TAGS } from "./story/constants/life-publication.constant";
+
 /**
  * Bộ tag CỐ ĐỊNH chủ kênh chọn (điểm vidIQ 61–79) — luôn gắn cho MỌI video, đứng đầu theo đúng thứ tự này;
  * tag AI viết riêng từng video (tên truyện, nhân vật…) chỉ lấp phần còn lại của giới hạn 500 ký tự.
@@ -31,6 +33,9 @@ export const FIXED_TAGS = [
  */
 export const LIFE_FIXED_TAGS = ["audio truyện", "truyện audio", "truyện đêm khuya", "truyen audio", "audio truyện full", "chuyện đời"];
 
+/** Độ dài tối đa của cụm tìm kiếm, ngoài tên kênh đứng đầu bộ tag phát hành. */
+const LIFE_TAG_WORD_LIMIT = 6;
+
 /** Tag lạc thể loại với chuyện đời (AI/vidIQ hay kéo sang từ kênh gốc). */
 // "có thật"/"true story": truyện chuyện đời là HƯ CẤU — gắn tag "truyện có thật" là metadata gây hiểu lầm (chính sách YouTube).
 const OFF_LIFE = /tu tiên|tiên hiệp|tien hiep|tu tien|huyền huyễn|huyen huyen|xuyên không|xuyen khong|ma đạo|đô thị|kiếm hiệp|có thật|co that|true story|người thật việc thật/i;
@@ -38,15 +43,36 @@ const OFF_LIFE = /tu tiên|tiên hiệp|tien hiep|tu tien|huyền huyễn|huyen 
 /** YouTube đếm tag có dấu cách như có thêm 2 dấu ngoặc kép. */
 export const tagCost = (t: string) => t.length + (t.includes(" ") ? 2 : 0);
 
+/** Dạng công khai của tag sau khi loại ký tự ngăn cách và ký tự cấm. */
+export function youtubeTagText(raw: string): string {
+  const cleaned = raw.replace(/[<>,]/g, "").trim();
+
+  return cleaned;
+}
+
 /** Bộ cố định trước, rồi tag AI (bỏ trùng không phân biệt hoa thường), dừng trước khi vượt 500 ký tự. */
-export function cleanTags(tags: string[], life = false) {
+export function cleanTags(tags: string[], life = false, configuredName?: string | null) {
   const out: string[] = [];
   const seen = new Set<string>();
   let used = 0;
   // Chuyện đời: bỏ tag lạc thể loại và tag dài như nguyên tiêu đề (vidIQ chấm 24 — không ai tìm cả câu đó).
-  const own = life ? tags.filter((t) => !OFF_LIFE.test(t) && t.trim().split(/\s+/).length <= 6) : tags;
-  for (const raw of [...(life ? LIFE_FIXED_TAGS : FIXED_TAGS), ...own]) {
-    const t = raw.replace(/[<>,]/g, "").trim();
+  const isPublicationSet = life && Boolean(configuredName);
+  const channelName = youtubeTagText(configuredName ?? "");
+  const eligibleLifeTag = (tag: string, index: number) => {
+    const channelTag = isPublicationSet && index === 0 && youtubeTagText(tag) === channelName;
+    const shortOnTopicTag = !OFF_LIFE.test(tag) && tag.trim().split(/\s+/).length <= LIFE_TAG_WORD_LIMIT;
+
+    return channelTag || shortOnTopicTag;
+  };
+  const own = life ? tags.filter(eligibleLifeTag) : tags;
+  const fixed = life ? LIFE_FIXED_TAGS : FIXED_TAGS;
+  const ordered = isPublicationSet ? own : [...fixed, ...own];
+  for (const raw of ordered) {
+    if (isPublicationSet && out.length >= MAX_PUBLIC_TAGS) {
+      break;
+    }
+
+    const t = youtubeTagText(raw);
     const key = t.toLowerCase();
     if (!t || seen.has(key)) continue;
     const cost = tagCost(t) + (out.length ? 1 : 0);

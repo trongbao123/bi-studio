@@ -1,3 +1,4 @@
+import { fixturePlaybook } from "../../tests/fixtures/life-meta-playbook";
 import { z } from "zod";
 import { textProvider } from "@/lib/ai";
 import type { Chapter, Series } from "@/db/schema";
@@ -119,8 +120,8 @@ export const PIPELINE_GOLDEN_CASES: GoldenCase[] = [
     name: "pipeline-meta-request-xianxia",
     run: async () => {
       const { metaRequest } = await import(PROMPTS_MODULE);
-      const full = metaRequest(XIANXIA_SERIES, CHAPTER, "tu tiên (90)\ntruyện audio (80)", { titlePatterns: ["mẫu một", "mẫu hai"], thumbnailPatterns: ["mẫu ba"] });
-      const bare = metaRequest(XIANXIA_SERIES, CHAPTER);
+      const full = metaRequest({ series: XIANXIA_SERIES, chapter: CHAPTER, seo: "tu tiên (90)\ntruyện audio (80)", trends: { titlePatterns: ["mẫu một", "mẫu hai"], thumbnailPatterns: ["mẫu ba"] } });
+      const bare = metaRequest({ series: XIANXIA_SERIES, chapter: CHAPTER });
 
       return joinGolden({ fullSystem: full.system, fullPrompt: full.prompt, bareSystem: bare.system, barePrompt: bare.prompt });
     },
@@ -129,8 +130,9 @@ export const PIPELINE_GOLDEN_CASES: GoldenCase[] = [
     name: "pipeline-meta-request-life",
     run: async () => {
       const { metaRequest } = await import(PROMPTS_MODULE);
-      const full = metaRequest(LIFE_SERIES, CHAPTER, "chuyện đời (90)", { titlePatterns: ["mẫu một"], thumbnailPatterns: [] });
-      const bare = metaRequest(LIFE_SERIES, CHAPTER);
+      const publication = { playbook: fixturePlaybook, channel: { name: LIFE_SERIES.title, url: "" } };
+      const full = metaRequest({ series: LIFE_SERIES, publication, chapter: CHAPTER, seo: "chuyện đời (90)", trends: { titlePatterns: ["mẫu một"], thumbnailPatterns: [] } });
+      const bare = metaRequest({ series: LIFE_SERIES, publication, chapter: CHAPTER });
 
       return joinGolden({ fullSystem: full.system, fullPrompt: full.prompt, bareSystem: bare.system, barePrompt: bare.prompt });
     },
@@ -145,7 +147,7 @@ export const PIPELINE_GOLDEN_CASES: GoldenCase[] = [
 
       return joinGolden({
         meta: schemaText(resolved(prompts.metaSchema)),
-        lifeMeta: schemaText(resolved(prompts.lifeMetaSchema)),
+        lifeMeta: schemaText(prompts.lifeMetaSchema(fixturePlaybook)),
         compile: schemaText(resolved(compile.metaSchema)),
         episode: schemaText(resolved(episode.episodeSchema)),
         rethumb: schemaText(resolved(rethumb.rethumbSchema)),

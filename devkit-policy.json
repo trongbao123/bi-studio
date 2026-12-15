@@ -1,4 +1,5 @@
 {
+  "profile": "fast",
   "verification": {
     "auth": { "basic_env": ["ADMIN_USER", "ADMIN_PASSWORD"] }
   }

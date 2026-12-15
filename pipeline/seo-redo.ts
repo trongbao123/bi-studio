@@ -6,12 +6,18 @@ import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
 import { scoreMeta, totalScore } from "@/lib/flow/seo";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
+import { lifePublicTitleProblem } from "@/lib/story/life-publication-meta";
+import { auditLifePublication } from "./life-publication-audit";
+import { LIFE_CAPTION_FIELDS } from "@/lib/story/constants/life-publication.constant";
+import { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
+import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
+import { PUBLIC_TITLE_LIMIT } from "@/lib/story/constants/life-publication.constant";
 import { loadSecrets } from "@/lib/secrets";
 import { updateYoutubeSnippet } from "@/lib/youtube";
 import { isLifeStory } from "@/lib/story/life";
 import { enrichDescription, segmentsFromText } from "./description";
 import { playlistUrl, seriesPlaylist } from "./playlist";
-import { videoMeta } from "./prompts";
+import { refreshLifeMetadata, videoMeta } from "./prompts";
 import { closeVidiq, genreSeeds, keywordResearch, pickBestTitle } from "./vidiq";
 
 export async function redoSeo(videoId: number) {
@@ -23,10 +29,21 @@ export async function redoSeo(videoId: number) {
   const before = totalScore(scoreMeta(v.meta, s.title));
   console.log(`▶ SEO video #${videoId} — chương ${c.number}. Tiêu đề cũ: ${v.meta.title}`);
 
+  if (isLifeStory(s)) {
+    const meta = await refreshLifeMetadata({ series: s, chapter: c, existing: v.meta });
+    if (v.youtubeVideoId) {
+      await updateYoutubeSnippet(v.youtubeVideoId, meta, true);
+    }
+    await db().update(videos).set({ meta, updatedAt: new Date() }).where(eq(videos.id, videoId));
+    console.log(`✔ Đã cập nhật metadata theo bản học đối thủ cho video #${videoId}.`);
+    return;
+  }
+
   const seo = await keywordResearch(genreSeeds(s.genre));
   const keywords = seo?.keywords.map((k) => k.keyword) ?? [];
   console.log(`  Từ khóa: ${seo?.keywords.slice(0, 6).map((k) => `${k.keyword} (${k.overall})`).join(", ") ?? "không có"}`);
-  const m = await videoMeta(s, c, seo?.text);
+  const source = { series: s, chapter: c, seo: seo?.text };
+  const m = await videoMeta(source);
   console.log(`  Meta mới bởi ${textProvider().lastModel}`);
 
   // Giữ cả tiêu đề đang dùng làm ứng viên: làm lại không bao giờ được ra tiêu đề điểm thấp hơn.
@@ -36,12 +53,10 @@ export async function redoSeo(videoId: number) {
   const picked = await pickBestTitle(options, m.description, 90, 3);
   const all = picked?.all ?? options.map((title) => ({ title, score: null }));
   for (const x of all) console.log(`  ${x.score ?? "?"} — ${x.title}`);
-  // Chuyện đời: tiêu đề truyện do chủ kênh đặt theo khuôn kênh — KHÔNG thay (AI đổi thành tiêu đề mơ hồ, CTR thấp — 20/11/2026).
-  const life = isLifeStory(s);
-  const top = life ? { title: c.title, score: null } : picked?.best ?? all[0];
+  const top = picked?.best ?? all[0];
   // Tiêu đề vidIQ gợi ý hay thiếu số chương → gắn thêm nếu còn chỗ (≤ 100 ký tự).
   const tail = ` | Chương ${c.number}`;
-  const best = life || /chương\s*\d+/i.test(top.title) || top.title.length + tail.length > 100 ? top : { ...top, title: `${top.title}${tail}` };
+  const best = /chương\s*\d+/i.test(top.title) || top.title.length + tail.length > PUBLIC_TITLE_LIMIT ? top : { ...top, title: `${top.title}${tail}` };
 
   // Giữ phần ghi công nhạc (nếu có) ở cuối mô tả cũ.
   const credit = v.meta.description.match(/\n\nNhạc nền:[\s\S]*$/)?.[0] ?? "";
@@ -54,7 +69,7 @@ export async function redoSeo(videoId: number) {
     shortDescription: m.shortDescription,
     seo: { titleScore: best.score, titleOptions: all, keywords },
   };
-  const fixed = await optimizeMeta(draft, { channel: s.channel, seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life }, { log: console.log });
+  const fixed = await optimizeMeta(draft, { channel: s.channel, seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary }, { log: console.log });
   const pl = await seriesPlaylist(s.id);
   const meta = await enrichDescription(
     { ...fixed.meta, description: `${fixed.meta.description}${credit}` },
@@ -82,9 +97,31 @@ export async function retitleLife(videoId: number) {
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   if (!isLifeStory(s)) throw new Error(`Video #${videoId} không phải chuyện đời.`);
-  const title = c.title.length > 100 ? `${c.title.slice(0, 97)}…` : c.title;
+
+  const title = c.title.trim();
+  const titleProblem = lifePublicTitleProblem({ title, story: c.content });
+  if (titleProblem) {
+    throw new Error(`Không thể dùng tiêu đề nội bộ: ${titleProblem}`);
+  }
+
+  const knownCaptionFields = LIFE_CAPTION_FIELDS.filter(field => Boolean(v.meta?.[field]?.trim()));
+  const fields = [LifePublicationField.Title, ...knownCaptionFields];
+  const finalCopy = { ...v.meta, title };
+  const auditIssues = await auditLifePublication({ story: c.content, draft: finalCopy, fields });
+  if (auditIssues.length) {
+    throw new Error(`Cần làm lại đồng thời metadata và thumbnail: ${auditIssues.join(" ")}`);
+  }
+
   if (title === v.meta.title) return console.log(`#${videoId} đã đúng tiêu đề: ${title}`);
-  const meta = { ...v.meta, title };
+
+  const allCaptionsKnown = knownCaptionFields.length === LIFE_CAPTION_FIELDS.length;
+  const lifePublicationAudit = allCaptionsKnown ? { status: "passed" as const, scope: LifePublicationAuditScope.Captions } : undefined;
+  const previousHeader = v.meta.title + "\n\n";
+  const previousDescription = v.meta.description;
+  const description = previousDescription.startsWith(previousHeader)
+    ? title + previousDescription.slice(v.meta.title.length)
+    : previousDescription;
+  const meta = { ...v.meta, title, description, lifePublicationAudit };
   if (v.youtubeVideoId) await updateYoutubeSnippet(v.youtubeVideoId, { title, description: meta.description, tags: meta.tags }, true);
   await db().update(videos).set({ meta, updatedAt: new Date() }).where(eq(videos.id, videoId));
   console.log(`✔ #${videoId}: "${v.meta.title}" → "${title}"${v.youtubeVideoId ? ` (đã cập nhật youtu.be/${v.youtubeVideoId})` : ""}`);

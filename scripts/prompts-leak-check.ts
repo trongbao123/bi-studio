@@ -1,10 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { PromptValue } from "@/lib/prompts/store";
 import { GIT_GREP_MAX_BUFFER_BYTES, PROMPT_WINDOW_CHARS, PROMPT_WINDOW_MIN_ITEM_CHARS, PROMPT_WINDOW_STEP_CHARS } from "./prompts-leak-check.constant";
-import { readPrivatePack } from "./prompts-private-file";
+import { readPrivateLifeMetaPlaybook, readPrivatePack } from "./prompts-private-file";
 
 /** Một dòng prompt kèm cờ phần tử list (list ngắn vẫn được soi nguyên). */
 type PromptLine = {
@@ -41,16 +38,35 @@ function collectPatterns(): string[] {
     for (const line of linesOf(value)) windowsOf(line).forEach(window => patterns.add(window));
   }
 
+  const playbook = readPrivateLifeMetaPlaybook();
+  const privateText = [playbook.titleRules, playbook.descriptionRules, playbook.thumbnailRules];
+  for (const example of playbook.examples) {
+    if (example.id) patterns.add(example.id);
+    const channel = example.channel?.trim();
+    if (channel) {
+      patterns.add(channel);
+    }
+    for (const titleLine of example.title.split("\n")) {
+      const title = titleLine.trim();
+      if (title) {
+        patterns.add(title);
+        patterns.add(title.slice(0, PROMPT_WINDOW_MIN_ITEM_CHARS));
+      }
+    }
+    privateText.push(example.title, example.description);
+  }
+  for (const text of privateText) {
+    for (const line of linesOf({ t: text })) windowsOf(line).forEach(window => patterns.add(window));
+  }
+
   return [...patterns];
 }
 
 /** Tên file tracked (ở `revision` nếu có) chứa đoạn prompt; chỉ trả tên file, không có nội dung khớp. */
 function findLeaks(patterns: string[], revision: string | undefined): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "leak-check-"));
-  const patternFile = join(dir, "patterns.txt");
-  writeFileSync(patternFile, `${patterns.join("\n")}\n`, { mode: 0o600 });
+  const patternLines = patterns.join("\n") + "\n";
   const revisionArgs = revision ? [revision] : [];
-  const grep = spawnSync("git", ["grep", "-l", "-F", "-f", patternFile, ...revisionArgs], { encoding: "utf8", maxBuffer: GIT_GREP_MAX_BUFFER_BYTES });
+  const grep = spawnSync("git", ["grep", "-l", "-F", "-f", "-", ...revisionArgs], { input: patternLines, encoding: "utf8", maxBuffer: GIT_GREP_MAX_BUFFER_BYTES });
   const grepFailed = grep.status !== 0 && grep.status !== 1;
   if (grepFailed) throw new Error(`git grep lỗi: ${grep.stderr.slice(0, 200)}`);
 

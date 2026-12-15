@@ -7,6 +7,7 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -77,7 +78,7 @@ def llama_server(binary: str, model: str, projector: str):
                 server.kill()
 
 
-def review_chunk(port: int, paths: list[str], prompt: str, labels: list[str]) -> str:
+def review_chunk(port: int, paths: list[str], prompt: str, labels: list[str], schema=CHUNK_SCHEMA) -> str:
     content = []
     for path, label in zip(paths, labels):
         encoded = base64.b64encode(Path(path).read_bytes()).decode("ascii")
@@ -85,7 +86,7 @@ def review_chunk(port: int, paths: list[str], prompt: str, labels: list[str]) ->
                         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}])
     content.append({"type": "text", "text": prompt})
     request = {"messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": MAX_NEW_TOKENS,
-               "response_format": {"type": "json_schema", "json_schema": {"name": "qc_chunk", "schema": CHUNK_SCHEMA}}}
+               "response_format": {"type": "json_schema", "json_schema": {"name": "qc_chunk", "schema": schema}}}
     connection = HTTPConnection("127.0.0.1", port)
     try:
         connection.request("POST", "/v1/chat/completions", json.dumps(request), {"Content-Type": "application/json"})
@@ -121,10 +122,38 @@ def review_windows(windows, output, review):
         pending.replace(output)
 
 
+THUMBNAIL_FIELDS = ("layout", "colors", "emotion", "lettering")
+THUMBNAIL_SCHEMA = {
+    "type": "object",
+    "properties": {field: {"type": "string", "maxLength": DEFECT_TEXT_LIMIT} for field in THUMBNAIL_FIELDS},
+    "required": list(THUMBNAIL_FIELDS),
+}
+
+
+def describe_thumbnails(jobs, port, output):
+    """Associate each observation with the original image passed to Qwen."""
+    from PIL import Image
+
+    observations = {}
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        image_path = Path(directory) / "thumbnail.jpg"
+        for item in jobs["thumbnails"]:
+            with Image.open(item["file"]) as image:
+                image.convert("RGB").save(image_path, format="JPEG")
+            answer = review_chunk(port, [str(image_path)], jobs["prompt"], ["Thumbnail"], THUMBNAIL_SCHEMA)
+            observations[item["id"]] = json.loads(answer)
+    output.write_text(json.dumps(observations, ensure_ascii=False), encoding="utf-8")
+
+
 def main(jobs_path, output_path, binary, model, projector, assets):
+    jobs = json.loads(Path(jobs_path).read_text(encoding="utf-8"))
+    if "thumbnails" in jobs:
+        with llama_server(binary, model, projector) as port:
+            describe_thumbnails(jobs, port, Path(output_path))
+        return
+
     from faster_whisper import WhisperModel
 
-    jobs = json.loads(Path(jobs_path).read_text(encoding="utf-8"))
     template = qc_scoring.chunk_template(jobs)
     output = Path(output_path)
     ready = Path(assets) / ".ready"
@@ -145,5 +174,11 @@ def main(jobs_path, output_path, binary, model, projector, assets):
         review_windows(jobs["windows"], output, review)
 
 
+def stop_worker(signum, _frame):
+    """Unwind llama_server on a parent timeout so its child is reaped on macOS."""
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_worker)
     main(*sys.argv[1:])

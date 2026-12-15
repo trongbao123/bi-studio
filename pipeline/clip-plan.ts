@@ -1,4 +1,5 @@
 // Phần thuần của "Short cắt cảnh" (3 Short/ngày: 1 Short của tập + tối đa 2 Short cắt từ chương) — không đụng DB/ffmpeg, dễ test.
+import type { VideoMeta } from "@/db/schema";
 import { YT_COSTS, YT_DAILY_UNITS } from "@/lib/limits";
 import { composeDescription, hashtagOf } from "./description";
 import { chooseTitle, type ScoredTitle } from "./vidiq";
@@ -52,7 +53,10 @@ export function clipsToMake(o: { createdToday: number; usedUnits: number; perRun
 /** Còn đủ unit để upload thêm 1 Short cắt cảnh không (kiểm lại ngay trước khi upload). */
 export const canUploadClip = (usedUnits: number) => clipsToMake({ createdToday: 0, usedUnits, perRun: 1, perDay: 1 }) >= 1;
 
+/** Chương và tập chứa cảnh dùng làm Short. */
 export type ClipSource = {
+  /** Tag đã kiểm của riêng chương nguồn. */
+  publication?: Pick<VideoMeta, "lifeMetadataVersion" | "tags">;
   chapterId: number;
   number: number;
   /** Tập chứa chương này (đã đăng hoặc sắp đăng). */
@@ -101,8 +105,10 @@ export function buildClipDescription(o: { body: string; fullUrl: string; playlis
   return composeDescription(o.body, [], [`▶ Nghe FULL tập: ${o.fullUrl}`, `📚 Danh sách phát trọn bộ: ${o.playlistUrl}`], clipHashtags(o.seriesTitle), o.tail ?? "", o.channelUrl);
 }
 
-/** Tag Short: top từ khóa tìm thật (VN) trước, rồi tag cố định; bỏ trùng, không phân biệt hoa thường. */
-export function clipTags(keywords: string[], seriesTitle: string): string[] {
+/** Ưu tiên tag đã kiểm của chương nguồn; bản cũ dùng từ khóa tìm kiếm và tag theo bộ. */
+export function clipTags(keywords: string[], seriesTitle: string, publication?: ClipSource["publication"]): string[] {
+  if (publication?.lifeMetadataVersion) return [...publication.tags];
+
   const base = ["truyện tu tiên", "truyện audio", "truyện tiên hiệp", "shorts", seriesTitle];
   return [...keywords.slice(0, 10), ...base].filter((t, i, a) => t.trim() && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
 }

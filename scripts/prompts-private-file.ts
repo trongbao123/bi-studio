@@ -1,3 +1,5 @@
+import { LIFE_META_PLAYBOOK_FILE } from "@/lib/story/constants/life-meta-playbook.constant";
+import { lifeMetaPlaybookSchema } from "@/lib/story/life-meta-playbook";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,10 +23,23 @@ export function privateGoldenDir(): string {
 }
 
 /** Đọc pack private; thiếu file thì ném lỗi chỉ nêu đường dẫn. */
-export function readPrivatePack(path = privatePackPath()): PromptEntries {
+export function readPrivatePack(path?: string): PromptEntries;
+/** Pack chuyên biệt dùng schema riêng để xác thực dữ liệu từ file. */
+export function readPrivatePack<T>(path: string, parse: (input: unknown) => T): T;
+/** Đọc JSON một lần rồi áp schema của caller nếu có. */
+export function readPrivatePack<T>(path = privatePackPath(), parse?: (input: unknown) => T): PromptEntries | T {
   if (!existsSync(path)) throw new Error(`Thiếu file pack private: ${path}`);
 
-  return JSON.parse(readFileSync(path, "utf8")) as PromptEntries;
+  const contents: unknown = JSON.parse(readFileSync(path, "utf8"));
+
+  return parse ? parse(contents) : contents as PromptEntries;
+}
+
+/** Nguồn cho seed và kiểm rò, đặt cạnh pack prompt hoặc tại đường dẫn riêng. */
+export function readPrivateLifeMetaPlaybook() {
+  const path = process.env.BI_LIFE_META_PLAYBOOK_FILE ?? join(dirname(privatePackPath()), LIFE_META_PLAYBOOK_FILE);
+
+  return readPrivatePack(path, value => lifeMetaPlaybookSchema.parse(value));
 }
 
 /** Ghi pack private (chmod 600, thư mục tự tạo), khoá sắp xếp để diff ổn định. */

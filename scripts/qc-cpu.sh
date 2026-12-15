@@ -2,11 +2,16 @@
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
-assets="$HOME/.cache/mts-qc-cpu"
+assets="${QC_CPU_ASSET_DIR:-$HOME/.cache/mts-qc-cpu}"
 release=b12793
 repo=unsloth/Qwen3-VL-2B-Instruct-GGUF
 model=Qwen3-VL-2B-Instruct-Q4_K_M.gguf
 projector=mmproj-F16.gguf
+
+if [[ ${3:-} == thumbnails && $(uname -s) == Darwin ]]; then
+  exec python3 "$script_dir/../kaggle/qcvlm/cpu.py" "$1" "$2" \
+    "$(command -v llama-server)" "$assets/$model" "$assets/$projector" "$assets"
+fi
 
 if [[ ${GITHUB_ACTIONS:-} == true && ! -f "$assets/.ready" ]]; then
   node "$script_dir/qc-cpu-cache.mjs" || echo "QC CPU cache restore failed; using local setup" >&2
