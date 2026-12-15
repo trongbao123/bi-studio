@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import {
-  assembleLifeTeaser, bodyEventIssues, bridgeIssues, extractTeaserFromBody, hookIssues, lifeNarratorFirstPerson, lifeTeaserIssues, LIFE_BRIDGE_MAX_CHARS,
-  LIFE_BRIDGE_MIN_CHARS, lifeConflictTerms, LIFE_LEAD_MAX_CHARS, LIFE_LEAD_MAX_SECONDS, LIFE_READING_CHARS_PER_SECOND, LIFE_SECOND_EVENT_CHARS, lifeTurnTerms, stripLifeMarkers, LIFE_TEASER_MAX_CHARS, LIFE_TEASER_MIN_CHARS, splitLifeTeaser, teaserMatchIssues,
+  assembleLifeTeaser, bodyEventIssues, bridgeIssues, hookIssues, lifeNarratorFirstPerson, lifeTeaserIssues, LIFE_BRIDGE_MAX_CHARS,
+  LIFE_BRIDGE_MIN_CHARS, lifeConflictTerms, LIFE_LEAD_MAX_CHARS, LIFE_LEAD_MAX_SECONDS, LIFE_READING_CHARS_PER_SECOND, LIFE_SECOND_EVENT_CHARS, lifeTurnTerms, stripLifeMarkers, LIFE_TRAILER_MAX_CHARS, LIFE_TRAILER_MIN_CHARS, splitLifeTeaser,
 } from "./life-teaser";
-import { lifePromiseOf } from "./life-promise";
+
 
 /** Lexicon riêng cho test: mục ngắn hoặc từ chung, không phải lexicon thật; từ đơn đa nghĩa cố ý vắng mặt (L-0007). */
 const TEST_LEXICON = {
@@ -19,8 +20,6 @@ const TEST_LEXICON = {
 beforeEach(() => installPromptPack({ ...buildFixturePack(), ...TEST_LEXICON }));
 afterEach(() => installPromptPack(buildFixturePack()));
 
-const PROMISE = lifePromiseOf({ title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà Giữa Trưa Nắng", outline: "" });
-
 const TEASER =
   "“Cút ra khỏi nhà tôi ngay!” Mẹ chồng tôi quát lên, ném chiếc va li của tôi xuống sân. Cả xóm đứng nhìn, còn chồng tôi thì cúi mặt, không nói nổi một lời bênh vợ. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng.";
 const BRIDGE = "Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này.";
@@ -28,9 +27,6 @@ const OPEN_EVENT = "Bỗng có tiếng gõ cửa dồn dập vang lên giữa đ
 
 const filler = (count: number, tag: string) => Array.from({ length: count }, (_, i) => `Đoạn ${tag} số ${i} kể thêm một chi tiết về căn nhà cũ và buổi chiều ${i}.`);
 const bodyWith = (teaser: string) => [OPEN_EVENT, ...filler(30, "đầu"), teaser, ...filler(30, "cuối")].join("\n\n");
-
-/** Teaser đúng `length` ký tự: giữ câu đầu thật rồi đệm chữ cái cho đủ. */
-const teaserOfLength = (length: number) => `${TEASER} ${TEASER} ${TEASER}`.slice(0, length - 1).concat(".");
 
 /** Mở đầu kiểu video #8: ~1300 ký tự tả kho rơm, xe đạp, bữa cơm — không có biến cố nào. */
 const OPENING_8 = Array.from(
@@ -61,21 +57,9 @@ describe("splitLifeTeaser / assembleLifeTeaser — round-trip", () => {
   });
 });
 
-describe("biên độ dài teaser 219/220/450/451 (LIFE_TEASER_*)", () => {
-  const splitAt = (length: number) => {
-    const teaser = teaserOfLength(length);
-    expect(teaser).toHaveLength(length);
-    return splitLifeTeaser(assembleLifeTeaser(teaser, BRIDGE, bodyWith(teaser))).teaser;
-  };
-
-  it.each([
-    [LIFE_TEASER_MIN_CHARS - 1, false],
-    [LIFE_TEASER_MIN_CHARS, true],
-    [LIFE_TEASER_MAX_CHARS, true],
-    [LIFE_TEASER_MAX_CHARS + 1, false],
-  ])("teaser %i ký tự → nhận ra = %s", (length, recognized) => {
-    expect(splitAt(length) !== null).toBe(recognized);
-  });
+it("nhận diện teaser cũ không marker qua câu nối và đoạn trích trong thân", () => {
+  const body = bodyWith(TEASER);
+  expect(splitLifeTeaser([TEASER, BRIDGE, body].join("\n\n"))).toEqual({ teaser: TEASER, bridge: BRIDGE, body });
 });
 
 describe("C1 hookIssues — 300 ký tự đầu video có xung đột", () => {
@@ -236,88 +220,266 @@ describe("marker bền cho teaser (review F1)", () => {
     expect(stripLifeMarkers(assembleLifeTeaser(TEASER, BRIDGE, body))).toBe(`${TEASER}\n\n${BRIDGE}\n\n${body}`);
   });
 
-  it("lifeTeaserIssues báo C4 khi thân đổi làm teaser không còn trong thân", () => {
-    const issues = lifeTeaserIssues({ content: assembleLifeTeaser(TEASER, BRIDGE, body), promise: PROMISE, narratorFirstPerson: true });
-    expect(issues.some((issue) => issue.includes("[life.teaser_issue_absent]"))).toBe(true);
-  });
 });
 
-describe("teaser + nối ≤ 30 giây ở tốc độ đọc thật (review minor)", () => {
-  it("lead dài hơn LIFE_LEAD_MAX_CHARS bị báo, kèm số giây ước", () => {
-    const longBridge = `Nhưng để hiểu vì sao tôi phải đứng ngoài cổng hôm ấy, phải kể lại từ cái đêm tôi về làm dâu nhà này. ${"Tôi kể lại từ đầu. ".repeat(6)}`.slice(0, LIFE_BRIDGE_MAX_CHARS);
-    const body = ["Bỗng có tiếng gõ cửa dồn dập giữa đêm.", ...Array.from({ length: 10 }, (_, i) => `Đoạn ${i} kể thêm chi tiết.`), TEASER].join("\n\n");
-    const issues = lifeTeaserIssues({ content: `${TEASER}\n\n${longBridge}\n\n${body}`, promise: PROMISE, narratorFirstPerson: true });
-    expect(TEASER.length + longBridge.length).toBeGreaterThan(LIFE_LEAD_MAX_CHARS);
-    expect(issues.some((issue) => issue.includes("[life.teaser_issue_lead_over]"))).toBe(true);
-  });
+describe("trailer do người dẫn kể", () => {
+  const bridge = "Hôm nay Radio Đời mời quý vị nghe câu chuyện của Lan.";
+  const body = "Tôi tên là Lan, năm nay 32 tuổi. Sau 10 năm, mẹ chồng đuổi tôi ra khỏi nhà. Bà nói: “Đi đi con!”";
+  const facts = "Bà đuổi Lan ra sân. — Đi đi con! Lan 32 tuổi, làm dâu đã 10 năm.";
+  const ending = ". Vì sao bà im lặng?";
+  const trailerAt = (length: number, start = facts) => (start + " ").padEnd(length - ending.length, "a") + ending;
+  const channelName = "Radio Đời";
+  const promise = { title: "Mẹ chồng đuổi con dâu", scene: "Mẹ chồng đuổi con dâu" };
+  const issuesOf = (trailer: string, transition = bridge, protagonist?: string) =>
+    lifeTeaserIssues({ content: assembleLifeTeaser(trailer, transition, body), protagonist, promise, channelName });
 
-  it("giới hạn teaser/nối suy ra từ 30 giây × tốc độ đọc", () => {
+  it("quy đổi thời lượng bằng tốc độ đọc của kênh", () => {
+    expect(LIFE_TRAILER_MIN_CHARS).toBe(40 * LIFE_READING_CHARS_PER_SECOND);
+    expect(LIFE_TRAILER_MAX_CHARS).toBe(60 * LIFE_READING_CHARS_PER_SECOND);
     expect(LIFE_LEAD_MAX_CHARS).toBe(LIFE_LEAD_MAX_SECONDS * LIFE_READING_CHARS_PER_SECOND);
-    expect(LIFE_TEASER_MAX_CHARS + LIFE_BRIDGE_MIN_CHARS).toBe(LIFE_LEAD_MAX_CHARS);
-    expect(LIFE_TEASER_MIN_CHARS + LIFE_BRIDGE_MAX_CHARS).toBe(LIFE_LEAD_MAX_CHARS);
-  });
-});
-
-describe("C4 teaserMatchIssues — teaser có thật trong thân", () => {
-  it("trích nguyên văn từ giữa thân, có vai vế của lời hứa → đạt", () => {
-    expect(teaserMatchIssues(TEASER, bodyWith(TEASER), PROMISE)).toEqual([]);
   });
 
-  it("teaser bịa (không có trong thân) → trượt", () => {
-    const invented = "“Ra khỏi đây ngay!” Ông chủ nhà thét lên, hất tung cả mâm cơm xuống nền gạch. Mọi người im phăng phắc, chỉ nghe tiếng bát vỡ loảng xoảng dưới chân, còn con dâu thì đứng chết lặng bên cửa bếp.";
-    expect(teaserMatchIssues(invented, bodyWith(TEASER), PROMISE).some((i) => i.includes("[life.teaser_issue_absent]"))).toBe(true);
+  it.each([[519, false], [520, true], [780, true], [781, false]])("trailer %i ký tự, đạt = %s", (length, passes) => {
+    expect(issuesOf(trailerAt(length as number)).length === 0).toBe(passes);
   });
 
-  it("teaser lấy từ 10% đầu thân → trượt vì quá sớm", () => {
-    const early = [TEASER, ...filler(60, "z")].join("\n\n");
-    expect(teaserMatchIssues(TEASER, early, PROMISE).some((i) => i.includes("[life.teaser_issue_too_early]"))).toBe(true);
+  it("kể bằng lời người dẫn, được bỏ số, thoại, tên người kể và câu hỏi kết", () => {
+    const trailer = trailerAt(600, "Bà đuổi con dâu ra sân. Ở đó có chị Liên, anh Hoàng, cô Mai và chú Đức.").replace(ending, ". Bà quay vào nhà.");
+    expect(issuesOf(trailer)).toEqual([]);
   });
 
-  it("teaser không nhắc vai vế nào của lời hứa → trượt", () => {
-    const noRole = "“Cút ngay!” Bà ta quát lên, ném chiếc va li xuống sân. Cả xóm đứng nhìn, không ai nói nổi một lời bênh vực. Tôi đứng giữa trời nắng gắt, tay run bần bật, nhìn cánh cổng sắt khép lại sau lưng, nghe tiếng khóa lách cách.";
-    expect(teaserMatchIssues(noRole, bodyWith(noRole), { roles: ["mẹ chồng", "con dâu"] }).some((i) => i.includes("[life.teaser_issue_role]"))).toBe(true);
-  });
-});
-
-describe("lifeTeaserIssues — C1–C4 trên content đã ghép", () => {
-  const input = (content: string) => ({ content, promise: PROMISE, narratorFirstPerson: true as boolean | null });
-
-  it("content đủ teaser + nối + thân đạt → rỗng", () => {
-    expect(lifeTeaserIssues(input(assembleLifeTeaser(TEASER, BRIDGE, bodyWith(TEASER))))).toEqual([]);
+  it("chi tiết số được nhắc vẫn cần nguồn", () => {
+    expect(issuesOf(trailerAt(600, facts + " Lan có 10.000.000 đồng."))).toContain("[life.trailer_issue_numbers]");
   });
 
-  it("chưa có teaser → một lỗi duy nhất", () => {
-    expect(lifeTeaserIssues(input(bodyWith(TEASER)))).toHaveLength(1);
+  it("AC-1 xung đột sau 20 giây hoặc sai tiêu đề đều bị trả lại", () => {
+    const wrong = facts.replace("đuổi", "tát");
+    expect(issuesOf(trailerAt(620, wrong.padEnd(270, "x") + " đuổi")).join(" ")).toContain("20");
   });
 
-  it("gom lỗi nhiều tiêu chí cùng lúc (nối thiếu mốc + thân mở đầu tả cảnh)", () => {
-    const body = [OPENING_8, ...filler(30, "đầu"), TEASER, ...filler(30, "cuối")].join("\n\n");
-    const bridge = "Mọi chuyện rồi cũng diễn ra như vậy thôi mà, chẳng ai ngờ tới điều đó, tôi nghĩ vậy.";
-    const issues = lifeTeaserIssues(input(assembleLifeTeaser(TEASER, bridge, body)));
-    expect(issues.length).toBeGreaterThanOrEqual(2);
-  });
-});
-
-describe("extractTeaserFromBody — máy cắt teaser nguyên văn từ thân", () => {
-  const body = bodyWith(TEASER);
-
-  it("excerpt AI trả (lệch dấu câu/khoảng trắng) → teaser là câu trọn vẹn của thân", () => {
-    const excerpt = TEASER.replace(/[“”]/g, '"').replace(/\s+/g, "  ").slice(0, 300);
-    expect(extractTeaserFromBody(body, excerpt)).toBe(TEASER);
+  it("AC-1 ưu tiên hành động trên tiêu đề khi cảnh ghi thêm một xung đột khác", () => {
+    const content = assembleLifeTeaser(trailerAt(600, facts.replace("đuổi", "tát")), bridge, body);
+    const scene = "Mẹ chồng tát con dâu ở Hà Nội sau 10 năm.";
+    const check = (title: string) => lifeTeaserIssues({ content, promise: { title, scene }, channelName });
+    expect(check("Mẹ chồng đuổi dâu về Hà Nội").join(" ")).toContain("20");
+    expect(check("Ngày về Hà Nội").join(" ")).not.toContain("20");
+    const unrelated = assembleLifeTeaser(trailerAt(600, "Ở Hà Nội sau 10 năm, chị Lan về quê."), bridge, body);
+    expect(lifeTeaserIssues({ content: unrelated, promise: { title: "Ngày về Hà Nội", scene } }).join(" ")).toContain("20");
   });
 
-  it("excerpt không có trong thân → null", () => {
-    expect(extractTeaserFromBody(body, "Một đoạn hoàn toàn bịa đặt không có trong truyện nên không thể khớp được ở bất kỳ đâu hết cả.")).toBeNull();
+  it("AC-4 thân trùng sáu từ, kể cả cách viết khác dấu câu, nhưng cho phép năm từ", () => {
+    const start = facts + " Sau mười mùa đông, tôi chờ.";
+    const trailer = trailerAt(600, start);
+    const check = (added: string) => lifeTeaserIssues({ content: assembleLifeTeaser(trailer, bridge, body + added), promise, channelName });
+    expect(check(" Sau mười mùa đông tôi ngủ.")).toEqual([]);
+    expect(check(" SAU MƯỜI mùa đông tôi chờ.").join(" ")).toContain("6");
   });
 
-  it("câu đơn lẻ ngắn hơn LIFE_TEASER_MIN_CHARS được nới thêm câu kế tới khi đủ dài", () => {
-    const sentences = ["Bà quát lên một tiếng giữa sân.", "Cả xóm đứng nhìn, không ai dám lên tiếng can ngăn bà ấy hết.", "Tôi cúi mặt, nước mắt rơi xuống nền gạch cũ, tay còn ôm chặt chiếc va li.", "Chồng tôi đứng im như tượng, không buồn ngẩng đầu lên nhìn vợ mình lấy một lần.", "Cánh cổng sắt khép lại sau lưng tôi."];
-    const story = [...filler(30, "a"), sentences.join(" "), ...filler(30, "b")].join("\n\n");
-    const teaser = extractTeaserFromBody(story, sentences[0]);
-    expect(teaser).not.toBeNull();
-    expect(teaser!.length).toBeGreaterThanOrEqual(LIFE_TEASER_MIN_CHARS);
-    expect(teaser!.length).toBeLessThanOrEqual(LIFE_TEASER_MAX_CHARS);
-    expect(teaser!.startsWith(sentences[0])).toBe(true);
+  it.each([
+    ["MID_SCENE", "— Đi đi con! Bà đuổi Lan khỏi sân.", true],
+    ["MID_SCENE", "Bà đuổi Lan khỏi sân. — Đi đi con!", false],
+    ["CLOCK", "Chỉ còn 2 giờ trước lúc bà đuổi Lan khỏi sân.", true],
+    ["CLOCK", "Bà đuổi Lan khỏi sân trước cả họ.", false],
+    ["CLOCK", "Chỉ còn 2 giờ, bà tát Lan.", false],
+  ] as const)("AC-2 %s chấm theo câu vào cảnh: %s", (style, teaser, passes) => {
+    const source = body + " Chỉ còn 2 giờ nữa xe chạy.";
+    const content = assembleLifeTeaser(teaser, "", source);
+    expect(splitLifeTeaser(content)).toEqual({ teaser, bridge: "", body: source });
+    const issues = lifeTeaserIssues({ content, openingStyle: style as OpeningStyle, promise, channelName });
+    expect(issues.length === 0).toBe(passes);
+  });
+
+  it("AC-3 số năm bằng chữ được đối chiếu với số ở thân", () => {
+    const start = facts.replace("Lan 32 tuổi, làm dâu đã 10 năm.", "Chị làm dâu mười năm.");
+    expect(issuesOf(trailerAt(600, start))).toEqual([]);
+    expect(issuesOf(trailerAt(600, start.replace("mười năm", "mười lăm năm")))).toContain("[life.trailer_issue_numbers]");
+  });
+
+  it.each(["những năm tháng ấy", "một ngày nọ"])("cụm kể chuyện %s không cung cấp số cụ thể dù cũng xuất hiện trong thân", detail => {
+    const source = body + " Tôi nhớ " + detail + ".";
+    const start = "Bà đuổi Lan ra sân. — Đi đi con! Chị nhớ " + detail + ".";
+    const content = assembleLifeTeaser(trailerAt(600, start), bridge, source);
+    expect(lifeTeaserIssues({ content, promise, channelName })).toEqual([]);
+  });
+
+  it.each([["những năm tháng ấy", "5 tháng"], ["một ngày nọ", "1 ngày"]])("cách kể %s trong thân không chứng minh số %s trên trailer", (generic, amount) => {
+    const source = body + " Tôi nhớ " + generic + ".";
+    const content = assembleLifeTeaser(trailerAt(600, facts + " Chị chờ " + amount + "."), bridge, source);
+    expect(lifeTeaserIssues({ content, promise, channelName })).toContain("[life.trailer_issue_numbers]");
+  });
+
+  it("hư từ trùng từ tiêu đề không tạo cụm nhận diện xung đột", () => {
+    const title = "Bị đuổi khỏi nhà vì không có con";
+    const source = body + " Vì không có tiền. Vì không có chỗ. Vì không có người.";
+    const content = assembleLifeTeaser(trailerAt(600), bridge, source);
+    expect(lifeTeaserIssues({ content, promise: { title, scene: title }, channelName }).join(" ")).not.toContain("vì không có");
+  });
+
+  it("AC-3 chỉ nhận câu thoại có trong thân nguồn", () => {
+    const invented = trailerAt(600, facts.replace("Đi đi con!", "Đừng làm thế!"));
+    expect(issuesOf(invented).join(" ").toLowerCase()).toContain("trailer_issue_dialogue");
+  });
+
+  it("AC-1 CLOCK dùng cụm ghép gan ngoài từ điển hành động", () => {
+    const promised = { title: "Vợ Lên Bàn Mổ Ghép Gan", scene: "Vợ sắp ghép gan" };
+    const content = assembleLifeTeaser("10:00 sáng máy bay hạ cánh. Vợ tôi vào phòng ghép gan lúc trưa.", "", body + " Chuyến bay lúc 10:00 sáng.");
+    expect(lifeTeaserIssues({ content, promise: promised, openingStyle: "CLOCK" as OpeningStyle })).toEqual([]);
+  });
+
+  it.each([
+    ["“Cút đi. Đừng về.”", false],
+    ["“Cút đi.” Bà quay sang tôi. “Đừng về.”", true],
+    ["“Đừng về. Cút đi.”", true],
+    ["— Cút đi. — Đừng về.", true],
+  ] as const)("AC-3 lời trích nhiều câu giữ thứ tự trong cùng lượt thoại: %s", (turn, unsupported) => {
+    const trailer = trailerAt(600, facts.replace("— Đi đi con!", "“Cút đi. Đừng về.”"));
+    const source = body.replace("“Đi đi con!”", turn);
+    const content = assembleLifeTeaser(trailer, bridge, source);
+    const issues = lifeTeaserIssues({ content, promise, channelName });
+    expect(issues.some(issue => issue.toLowerCase().includes("trailer_issue_dialogue"))).toBe(unsupported);
+  });
+
+  it.each([
+    ["Không!", "“Không, con không đi đâu.”", true],
+    ["Cho con về nhà.", "“Mẹ không cho con về nhà.”", true],
+    ["Đi đi con!", "—Đi đi con!", false],
+  ] as const)("AC-3 chỉ trích câu nguyên vẹn: %s", (quote, turn, unsupported) => {
+    const trailer = trailerAt(600, facts.replace("— Đi đi con!", `“${quote}”`));
+    const source = body.replace("“Đi đi con!”", turn);
+    const content = assembleLifeTeaser(trailer, bridge, source);
+    const issues = lifeTeaserIssues({ content, promise, channelName });
+    expect(issues.includes("[life.trailer_issue_dialogue]")).toBe(unsupported);
+  });
+
+  it("AC-3 MID_SCENE không tách một từ thành lời thoại mở cảnh", () => {
+    const source = body + " “Mẹ không cho con về.”";
+    const content = assembleLifeTeaser("“Mẹ!” Bà đuổi Lan.", "", source);
+    const issues = lifeTeaserIssues({ content, promise, openingStyle: "MID_SCENE" as OpeningStyle });
+    expect(issues).toContain("[life.opening_issue_mid_scene]");
+  });
+
+  it("AC-3 lấy được câu thứ hai của một lượt thoại nguồn", () => {
+    const source = body.replace("“Đi đi con!”", "\n— Ra ngoài ngay. Đi đi con!");
+    const content = assembleLifeTeaser(trailerAt(600), bridge, source);
+    expect(lifeTeaserIssues({ content, promise, channelName })).toEqual([]);
+  });
+
+  it("AC-1 cửa sổ kết thúc giữa một từ không làm từ đó thành từ khoá", () => {
+    const start = "a".repeat(255) + " đuổiXYZ " + facts.replace("đuổi", "tát");
+    expect(issuesOf(trailerAt(700, start)).join(" ")).toContain("20");
+  });
+
+  it.each([
+    ["MID_SCENE", "— Đi đâu vậy! Bà đuổi Lan.", "Lời khác."],
+    ["MID_SCENE", "-10 độ, bà đuổi Lan.", "Trời lạnh."],
+    ["CLOCK", "Chỉ còn 2 giờ để đuổi Lan.", "Sẽ hết hạn sau 3 giờ."],
+    ["CLOCK", "Một tiếng thét vang lên, bà đuổi Lan.", "Tôi nghe một tiếng thét."],
+    ["CLOCK", "Bà quát hai tiếng rồi đuổi Lan.", "Mẹ quát hai tiếng."],
+  ] as const)("hồi quy nguồn %s: %s", (style, teaser, source) => {
+    const content = assembleLifeTeaser(teaser, "", body + " " + source);
+    expect(lifeTeaserIssues({ content, promise, openingStyle: style as OpeningStyle }).length).toBeGreaterThan(0);
+  });
+
+  it("chỉ đếm mốc thời gian được cả trailer và thân dùng trong 120 giây đầu", () => {
+    const trailer = trailerAt(600, facts);
+    const repeated = assembleLifeTeaser(trailer, bridge, body + " Đây là lần đầu sau mười năm.");
+    expect(lifeTeaserIssues({ content: repeated, promise, channelName }).join(" ")).toContain("10 năm");
+    const later = assembleLifeTeaser(trailer, bridge, body + " Tiếng gió ngoài hiên nhỏ dần.".repeat(75) + "Đã 10 năm.");
+    expect(lifeTeaserIssues({ content: later, promise, channelName })).toEqual([]);
+  });
+
+  const openingIssuesFor = (text: string, start = facts) => lifeTeaserIssues({
+    content: assembleLifeTeaser(trailerAt(600, start), bridge, body + " " + text),
+    promise, channelName,
+  }).join(" ");
+
+  it.each(["Chưa dừng ở đó", "BẤT NGỜ", "đột ngột", "lặng lẽ xuất hiện", "không ai ngờ", "biến cố ập đến", "rộ tin"])("cụm bản tin %s bị bắt ở cả lời dẫn lẫn đầu thân", phrase => {
+    expect(openingIssuesFor(phrase)).toContain(phrase.toLowerCase());
+    expect(openingIssuesFor("", facts + " " + phrase)).toContain(phrase.toLowerCase());
+    expect(openingIssuesFor("Hiên nhà đón gió. ".repeat(100) + phrase)).toBe("");
+  });
+
+  it("chỉ bắt khiến … chết lặng khi dùng khuôn đó hai lần", () => {
+    expect(openingIssuesFor("Lời ấy khiến mẹ con tôi chết lặng.")).toBe("");
+    expect(openingIssuesFor("Lời ấy khiến mẹ chết lặng.", facts + " Câu hỏi khiến bà con chết lặng.")).toContain("chết lặng");
+  });
+
+  it("bắt cả mốc chỉ lặp trong thân, nhận ra cách đọc bằng chữ", () => {
+    expect(openingIssuesFor("Đã mười năm. Rồi 10 năm trôi qua.", facts.replace("10 năm", "bao lâu"))).toContain("10 năm");
+  });
+
+  it("cụm định danh xung đột được nói hai lần trong toàn đoạn mở", () => {
+    const title = "Bỏ vợ nghèo lấy vợ giàu";
+    const trailer = trailerAt(600, "Anh bỏ vợ nghèo. " + facts);
+    const check = (rest: string) => lifeTeaserIssues({
+      content: assembleLifeTeaser(trailer, bridge, body + " " + rest),
+      promise: { title, scene: title }, channelName,
+    }).join(" ");
+    expect(check("Người đã bỏ vợ nghèo giờ về quê.")).toBe("");
+    expect(check("Người đã bỏ vợ nghèo giờ về quê. Ai nói anh bỏ vợ nghèo?")).toContain("bỏ vợ");
+    expect(check("Anh bỏ bát đũa. Mẹ bỏ con cá vào nồi.")).toBe("");
+  });
+
+  it("sau câu xưng tên đi thẳng vào cảnh, không lược thuật lại ly hôn ngay cả khi mới nhắc hai lần", () => {
+    const terms = { list: ["đuổi", "ly hôn"] };
+    installPromptPack({ ...buildFixturePack(), ...TEST_LEXICON, "life.teaser_conflict_terms": terms });
+    const trailer = trailerAt(600, facts + " Giờ ly hôn, chị quay về xóm cũ.");
+    const check = (sentence: string) => lifeTeaserIssues({
+      content: assembleLifeTeaser(trailer, bridge, "Tôi là Lan, 32 tuổi. " + sentence + "\n\n" + body),
+      promise, channelName,
+    }).join(" ");
+    expect(check("Mới ly hôn xong, tôi chẳng còn chốn để về.")).toContain("ly hôn");
+    expect(check("Mẹ đưa tôi tờ đơn ly hôn nhàu góc.")).toBe("");
+    expect(check("Tôi vừa cầm lấy tờ đơn ly hôn mẹ đưa.")).toBe("");
+  });
+
+  it("chỉ loại Sau kèm số năm, kể cả số ước lượng", () => {
+    for (const start of ["Sau gần 10 năm, ", "Sau hơn mười năm, "]) {
+      expect(issuesOf(trailerAt(600, start + facts))).toContain("[life.trailer_issue_retrospective]");
+    }
+    expect(issuesOf(trailerAt(600, "Sau bữa cơm năm ấy, " + facts))).toEqual([]);
+  });
+
+  it("Tết và địa danh không được tính thành người thứ tư", () => {
+    const trailer = trailerAt(600, facts + " Về Hà Nội ăn Tết, chị Liên cùng Đức đỡ bà.");
+    expect(issuesOf(trailer)).toEqual([]);
+  });
+
+  it("AC-3 câu chào gọi đúng kênh", () => {
+    expect(issuesOf(trailerAt(600), bridge.replace(channelName, "Radio X")).length).toBeGreaterThan(0);
+  });
+
+  it("cho phép không gọi tên nhưng metadata người kể vẫn phải đúng nguồn", () => {
+    expect(issuesOf(trailerAt(600, facts.replaceAll("Lan", "con dâu")), bridge, "Lan")).toEqual([]);
+    expect(issuesOf(trailerAt(600, facts.replaceAll("Lan", "Linh")), bridge, "Linh")).toContain("[life.trailer_issue_name]");
+  });
+
+  it("lời dẫn và thân cùng sửa sai một dữ kiện vẫn bị đối chiếu với bản gốc", () => {
+    const trailer = trailerAt(600, facts.replace("32 tuổi", "36 tuổi"));
+    const changedBody = body.replace("32 tuổi", "36 tuổi");
+    const content = assembleLifeTeaser(trailer, bridge, changedBody);
+    expect(lifeTeaserIssues({ content, sourceBody: body, promise, channelName })).toContain("[life.trailer_issue_numbers]");
+  });
+
+  it("không xóa bằng chứng của trailer khỏi thân sau lượt đọc lại", () => {
+    const changedBody = body.replace("32 tuổi", "người trong làng");
+    const content = assembleLifeTeaser(trailerAt(600), bridge, changedBody);
+    expect(lifeTeaserIssues({ content, sourceBody: body, promise, channelName })).toContain("[life.trailer_issue_numbers]");
+  });
+
+  it("chỉ nhắc tên kênh trong diễn biến chưa thành lời chào", () => {
+    expect(issuesOf(trailerAt(600), "Tôi thấy Radio Đời ghi ở ngoài cửa.")).toContain("[life.trailer_issue_transition]");
+  });
+
+  it("tên trong lời thoại của khách không thay cho tên người tự kể", () => {
+    const visit = "— Con là Tú đây, mẹ mở cửa đi.\n\n" + body;
+    const content = assembleLifeTeaser(trailerAt(600), bridge, visit);
+    expect(lifeTeaserIssues({ content, protagonist: "Lan" })).toEqual([]);
+  });
+
+  it("phải chào kênh, lời chào có thể hơn một câu", () => {
+    expect(issuesOf(trailerAt(600), "")).toContain("[life.trailer_issue_transition]");
+    expect(issuesOf(trailerAt(600), bridge + " Mời nghe.")).toEqual([]);
   });
 });
 

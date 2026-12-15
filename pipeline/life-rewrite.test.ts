@@ -73,7 +73,7 @@ describe("liferewrite rollback preserves original owner review state", () => {
   it("a failed retry restores the held draft status and keeps its existing render hold", async () => {
     const patches: { table: unknown; patch: Record<string, unknown> }[] = [];
     const originalGate = { status: "blocked", reason: "Doctor 76/100" };
-    const chapter = { id: 7, number: 3, content: "Bản đã chấm", summary: "tóm tắt cũ", status: "draft", openingGate: originalGate };
+    const chapter = { id: 7, number: 3, content: "Bản đã chấm", summary: "tóm tắt cũ", status: "draft", openingStyle: "CLOCK", openingGate: originalGate };
     const video = { id: 11, status: "queued", progress: null, assets: null, meta: { slimRewriting: true } };
     const selectedRow = { video, chapter, series: { genre: "Chuyện đời" } };
     vi.mocked(db).mockImplementation(() => ({
@@ -86,7 +86,8 @@ describe("liferewrite rollback preserves original owner review state", () => {
     }) as never);
     vi.mocked(writeChapterStep).mockRejectedValueOnce(new Error("quota"));
     await rewriteLifeStories(["11"]);
-    expect(patches.filter(entry => entry.table === chapters).at(-1)?.patch).toMatchObject({ content: "Bản đã chấm", status: "draft", openingGate: originalGate });
+    expect(patches.find(entry => entry.table === chapters)?.patch).toMatchObject({ content: "", openingStyle: null });
+    expect(patches.filter(entry => entry.table === chapters).at(-1)?.patch).toMatchObject({ content: "Bản đã chấm", status: "draft", openingStyle: "CLOCK", openingGate: originalGate });
     expect(patches.filter(entry => entry.table === videos)).toHaveLength(1);
   });
 });

@@ -54,6 +54,23 @@ describe("cụm bị cấm (chép từ ví dụ prompt)", () => {
   });
 });
 
+describe("LIFE-TRAILER-OPENING AC-2 radio introduction", () => {
+  it("biên tập đầu thân bắt giọng bản tin, giữ cảnh có hành động qua từ điển cũ", () => {
+    installPromptPack({ ...buildFixturePack(), ...FAKE_LEXICON, "life.teaser_turn_terms": { list: ["bất ngờ", "chết lặng"] } });
+    const noEvent = lifeOpeningIssues("Bà bất ngờ đứng dậy.");
+    expect(noEvent.join(" ")).toContain("bất ngờ");
+    expect(noEvent.join(" ")).toContain("[life.teaser_issue_body_event]");
+    expect(lifeOpeningIssues("Bà bất ngờ quát lên.").join(" ")).not.toContain("[life.teaser_issue_body_event]");
+    expect(lifeOpeningIssues("Nghe tiếng gõ, tôi chết lặng.")).toEqual([]);
+  });
+
+  it("allows self introduction even when an older pack bans the identity phrase", () => {
+    installPromptPack({ ...buildFixturePack(), ...FAKE_LEXICON, "life.opening_banned_phrases": { list: ["Tôi tên là", "Tôi năm nay"] } });
+    const opening = "Tôi tên là Hà, 52 tuổi, quê xóm Đồi. Bỗng con trai quát lên đòi lại nhà.";
+    expect(lifeOpeningIssues(opening)).toEqual([]);
+  });
+});
+
 describe("trùng n-gram với mở đầu truyện trước", () => {
   const prev = "Ngày chôn chồng xong, tôi mới biết ông ấy còn một đứa con trai ba mươi tuổi. Nó đứng trước cổng nhà.";
   it("chép nguyên cụm ≥ 5 từ thì bị bắt", () => {
@@ -70,10 +87,10 @@ describe("trùng n-gram với mở đầu truyện trước", () => {
     expect(sharedOpeningNgrams(late, prev)).toEqual([]);
   });
 
-  it("lifeOpeningIssues gộp cụm cấm, tự giới thiệu và trùng truyện trước", () => {
+  it("lifeOpeningIssues giữ kiểm cụm chép và trùng truyện trước", () => {
     const issues = lifeOpeningIssues("Mở đầu cấm năm mươi tuổi. Ngày chôn chồng xong, tôi mới biết gì đó. Có cụm cấm một.", [prev]);
     expect(issues).toContain("[life.issue_banned_phrase] cụm cấm một");
-    expect(issues).toContain("[life.issue_opening_intro] mở đầu cấm");
+    expect(issues.some((issue) => issue.startsWith("[life.issue_opening_intro]"))).toBe(false);
     expect(issues.some((x) => x.startsWith("[life.issue_opening_overlap] ngày chôn chồng xong tôi"))).toBe(true);
   });
 

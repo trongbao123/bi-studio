@@ -8,6 +8,7 @@ import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { ensureLifeStoryBible } from "./life-architect";
+import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { attachLifeTeaser } from "./life-teaser-step";
 import { assembleLifeTeaser, stripLifeMarkers } from "./life-teaser";
 import { LIFE_DOCTOR_RUBRIC } from "./life-doctor";
@@ -132,6 +133,7 @@ function multiPassLifeChapter(content: string, openingGate: Chapter["openingGate
     dossier,
     factIssues: null,
     openingGate,
+    openingStyle: null,
     storyBible: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -758,13 +760,14 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     });
     vi.mocked(attachLifeTeaser).mockImplementation(async ({ content }) => {
       order.push("teaser");
-      return { content: assembleLifeTeaser(TEASER, BRIDGE, content), warning: null };
+      return { content: assembleLifeTeaser(TEASER, BRIDGE, content), warning: null, openingStyle: OpeningStyle.MID_SCENE };
     });
     const { writeChapterStep } = await import("./service");
 
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
 
     expect(order).toEqual(["doctor", "teaser"]);
+    expect(state.updates).toContainEqual(expect.objectContaining({ content: state.chapter.content, openingStyle: "MID_SCENE" }));
     expect(vi.mocked(attachLifeTeaser).mock.calls[0][0]).toMatchObject({ narratorFirstPerson: true, promise: { title: "Mẹ Chồng Đuổi Con Dâu Ra Khỏi Nhà", scene: expect.stringContaining("ném va li") } });
     expect(stripLifeMarkers(state.chapter.content).startsWith(TEASER)).toBe(true);
     expect(result.openingGate).toBeNull();
@@ -816,7 +819,8 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
 
   it("[AC-5] regradeOpeningGate: biên tập mở đầu và Script Doctor chỉ đọc THÂN, content ra vẫn mở bằng teaser cũ", async () => {
     const withTeaser = assembleLifeTeaser(TEASER, BRIDGE, storyBody);
-    state.chapter = { ...state.chapter, content: withTeaser, openingGate: { status: "pending", reason: null } };
+    state.chapter = { ...state.chapter, content: withTeaser, openingStyle: OpeningStyle.CLOCK, openingGate: { status: "pending", reason: null } };
+    vi.mocked(attachLifeTeaser).mockImplementation(async ({ content }) => ({ content, warning: null, openingStyle: OpeningStyle.CLOCK }));
     generateJson.mockImplementation(async (request: { job: string }) => (request.job === "opening-grader" ? { pass: true, failed: [], note: "" } : doctorVerdict(95)));
     const { regradeOpeningGate } = await import("./service");
 
@@ -827,7 +831,8 @@ describe("lượt finish chuyện đời — bước teaser sau Critic (LIFE-OPE
     expect(sentToAi.length).toBeGreaterThan(0);
     expect(sentToAi.some((prompt) => prompt.includes(`${BRIDGE}\n\nBỗng có tiếng gõ cửa`))).toBe(false);
     expect(stripLifeMarkers(state.chapter.content).startsWith(TEASER)).toBe(true);
-    expect(vi.mocked(attachLifeTeaser).mock.calls[0][0].content).toBe(withTeaser);
+    expect(vi.mocked(attachLifeTeaser).mock.calls[0][0]).toMatchObject({ content: withTeaser, openingStyle: OpeningStyle.CLOCK });
+    expect(state.updates.at(-1)).toMatchObject({ content: withTeaser, openingStyle: OpeningStyle.CLOCK });
   });
 
   it("[F4] biên tập mở đầu chuyện đời không nhận tiêu đề video (tránh kéo cảnh tiêu đề/cao trào lên đầu thân, lặp teaser)", async () => {
