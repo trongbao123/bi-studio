@@ -10,7 +10,7 @@ export async function seriesCover(seriesId: number): Promise<SeriesCover | null>
     .select({ id: videos.id, assets: videos.assets })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .where(and(eq(chapters.seriesId, seriesId), sql`${videos.assets} ? 'thumbnail.jpg'`))
+    .where(and(eq(chapters.seriesId, seriesId), sql`${videos.assets} ? 'thumbnail.jpg'`, sql`${videos.meta}->>'elderRewriteState' is distinct from 'superseded'`))
     .orderBy(desc(videos.id))
     .limit(1);
   return row ? { videoId: row.id, version: row.assets?.["thumbnail.jpg"] ?? null } : null;
@@ -34,7 +34,7 @@ export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVi
   const [row] = await db()
     .select({ id: videos.id, status: videos.status, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` })
     .from(videos)
-    .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`))
+    .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`, sql`${videos.meta}->>'elderRewriteState' is distinct from 'superseded'`))
     .orderBy(desc(videos.id))
     .limit(1);
   return row ?? null;

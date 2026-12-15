@@ -1,5 +1,14 @@
 /** Khoá prompt thuộc nhóm chuyện đời; giá trị là tên khoá không kèm tiền tố `prompt:`. */
 export enum LifePromptKey {
+  /** Shared elder audience contract. */
+  ElderRule = "life.elder_rule",
+  /** Bound narrator profile. */
+  ElderProfile = "life.elder_profile",
+  /** Optional priority title frame. */
+  ElderTitleRule = "life.elder_title_rule",
+  /** Replanning source request. */
+  ElderRewritePrompt = "life.elder_rewrite_prompt",
+
   /** Cụm bị AI chép nguyên văn từ ví dụ, cấm trong mọi truyện. */
   BannedPhrases = "life.banned_phrases",
   /** Cụm sến/sáo trong thân truyện. */

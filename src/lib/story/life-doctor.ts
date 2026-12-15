@@ -9,6 +9,7 @@ import { lifeScriptRules } from "./life";
 import { bannedPhraseHits, lifeClichePhrases, lifeClosingIssues } from "./life-anti-template";
 import { LIFE_ACT_SHARES, LIFE_DISQUALIFIER_IDS, lifeDisqualifiers, lifeForbiddenTropes, lifeStyleMaster } from "./life-direction";
 import { getLifeReference } from "./life-reference";
+import { lifeElderIssues, type LifeElderProfile } from "./life-elder";
 import { splitParagraphs } from "./paragraphs";
 
 /** Từ điểm này trở lên là đạt, không cần chấm lại — chủ kênh chốt 83 tối 12/12/2026 (95 rồi 85 kẹt trần 82–83 sau 4 lượt sửa; Codex chấm được chủ kênh xác nhận chuẩn). */
@@ -139,11 +140,20 @@ export function lifeDoctorRubricText(): string {
 }
 
 /** Đầu vào prompt Script Doctor: các đoạn kịch bản (đánh số 0-based) và hồ sơ truyện dạng chữ nếu chương có. */
-export type LifeDoctorPromptInput = { paras: readonly string[]; bibleText?: string; referenceLesson?: string };
+export interface LifeDoctorPromptInput {
+  /** Original source paragraphs. */
+  paras: readonly string[];
+  /** Bible generated from this story. */
+  bibleText?: string;
+  /** Measured reference lesson, when available. */
+  referenceLesson?: string;
+  /** Legacy records can explicitly retain their old audience contract. */
+  elderAudience?: boolean;
+}
 
 /** Prompt Script Doctor: rubric 7 trục, điều cần phát hiện, lỗi loại ngay, luật kênh, mô-típ cấm, hồ sơ (hoặc lời bỏ đối chiếu) và kịch bản đánh số đoạn. */
-export function lifeDoctorPrompt({ paras, bibleText, referenceLesson }: LifeDoctorPromptInput): Prompt {
-  const rules = lifeScriptRules().map((rule, i) => `${i}. ${rule}`).join("\n");
+export function lifeDoctorPrompt({ paras, bibleText, referenceLesson, elderAudience = true }: LifeDoctorPromptInput): Prompt {
+  const rules = lifeScriptRules(elderAudience).map((rule, i) => `${i}. ${rule}`).join("\n");
   const tropes = lifeForbiddenTropes().map((trope) => `- ${trope.label}`).join("\n");
   const disqualifiers = lifeDisqualifiers().map((d) => `- ${d.id}: ${d.label}`).join("\n");
   const bibleSection = bibleText ? promptText(LifePromptKey.DoctorBibleSection, { bibleText }) : promptText(LifePromptKey.DoctorNoBibleNote);
@@ -196,29 +206,45 @@ function mergeDoctorIssues(modelIssues: readonly ScriptIssue[], lintIssues: read
 }
 
 /** Đầu vào `critiqueLifeScript`. `bibleText` có thì Doctor đối chiếu hồ sơ, không có thì bỏ phần đó; `previousClosings`: đoạn kết các truyện gần đây để bắt kết lặp. */
-export type CritiqueLifeScriptInput = { text: string; bibleText?: string; previousClosings?: readonly string[] };
+export interface CritiqueLifeScriptInput {
+  /** Original body to grade. */
+  text: string;
+  /** Fresh source bible. */
+  bibleText?: string;
+  /** Existing closing phrases to avoid repeating. */
+  previousClosings?: readonly string[];
+  /** Stored identity, independently checked against the body. */
+  elderProfile?: LifeElderProfile;
+}
 
 /** Script Doctor chấm cả kịch bản: điểm tổng do code cộng từ bảng điểm (ghi đè `score` model tự tính), góp ý model + lỗi câu sáo. */
 export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Promise<LifeDoctorCritique> {
   const paras = splitParagraphs(o.text);
+  const referenceLesson = (await getLifeReference())?.lesson;
+  const elderAudience = Boolean(o.elderProfile);
+  const request = lifeDoctorPrompt({ paras, bibleText: o.bibleText, referenceLesson, elderAudience });
   const verdict = await ai.generateJson({
-    ...lifeDoctorPrompt({ paras, bibleText: o.bibleText, referenceLesson: (await getLifeReference())?.lesson }),
+    ...request,
     schema: lifeDoctorSchema,
     temperature: DOCTOR_TEMPERATURE,
     tier: "quality",
     job: "script-critic",
     maxOutputTokens: DOCTOR_MAX_OUTPUT_TOKENS,
   });
-  return {
-    ...verdict,
-    findings: verdict.findings.slice(0, LIST_MAX_ITEMS),
-    reasons: doctorReasons(verdict.disqualifiers, verdict.findings),
-    bibleConflicts: trimNotes(verdict.bibleConflicts),
-    score: lifeDoctorScore(verdict.breakdown, verdict.disqualifiers),
-    issues: mergeDoctorIssues(verdict.issues, lifeDoctorLintIssues(paras, o.previousClosings), paras.length).map(issue => ({
-      ...issue, excerpt: paras[issue.para].slice(0, REASON_MAX_CHARS),
-    })),
-  };
+  const elderIssues = o.elderProfile ? lifeElderIssues({ profile: o.elderProfile, content: o.text }) : [];
+  const elderFindings = elderIssues.map(problem => ({ location: "Người kể/toàn truyện", problem, severity: "critical" as const, fix: "Sửa thân truyện theo hồ sơ người kể đã chốt." }));
+  const findings = [...elderFindings, ...verdict.findings];
+  const score = lifeDoctorScore(verdict.breakdown, verdict.disqualifiers);
+  const verifiedScore = elderIssues.length ? Math.min(score, LIFE_DOCTOR_CRITICAL_SCORE_CAP) : score;
+  const displayedFindings = findings.slice(0, LIST_MAX_ITEMS);
+  const reasons = doctorReasons(verdict.disqualifiers, findings);
+  const bibleConflicts = trimNotes(verdict.bibleConflicts);
+  const lintIssues = lifeDoctorLintIssues(paras, o.previousClosings);
+  const mergedIssues = mergeDoctorIssues(verdict.issues, lintIssues, paras.length);
+  const issues = mergedIssues.map(issue => ({ ...issue, excerpt: paras[issue.para].slice(0, REASON_MAX_CHARS) }));
+  const critique = { ...verdict, findings: displayedFindings, reasons, bibleConflicts, score: verifiedScore, issues };
+
+  return critique;
 }
 
 const SEVERITY_ORDER: Record<LifeDoctorFinding["severity"], number> = { critical: 0, major: 1, minor: 2 };

@@ -11,14 +11,18 @@ import { dispatchPublish } from "@/lib/story/videos";
 type PublishReservation = { videoId: number; reviewedAssetId?: number };
 
 function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAssetId }: PublishReservation) {
-  return connection.update(videos)
+  const sourceAssetMatches = reviewedAssetId === undefined ? undefined : sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`;
+  const reservationConditions = and(
+    eq(videos.id, videoId), sql`${videos.status} = 'ready'`, isNull(videos.youtubeVideoId),
+    inArray(videos.uploadStatus, ["none", "failed"]),
+    sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`, sourceAssetMatches,
+  );
+  const claim = connection.update(videos)
     .set({ uploadStatus: "uploading", uploadError: null })
-    .where(and(
-      eq(videos.id, videoId), eq(videos.status, "ready"), isNull(videos.youtubeVideoId),
-      inArray(videos.uploadStatus, ["none", "failed"]),
-      reviewedAssetId === undefined ? undefined : sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`,
-    ))
+    .where(reservationConditions)
     .returning({ id: videos.id });
+
+  return claim;
 }
 
 /** Reserve the video once before dispatching its publishing workflow. */

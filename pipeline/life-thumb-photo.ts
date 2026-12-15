@@ -1,3 +1,4 @@
+import type { Script } from "./voice-cast";
 import type { ThumbId } from "./thumb-plan";
 
 /** Vai trò ảnh khác nhau của từng biến thể, kể cả khi pack cũ dùng chung kiểu ảnh. */
@@ -35,6 +36,8 @@ const QUOTATION = /["“][^"”]+["”]/gu;
 
 /** Các nguồn của một ảnh; tiêu đề chỉ dùng để loại câu bị lẫn vào mô tả. */
 interface PhotoSource {
+  /** Người kể đã xác thực từ chính truyện đang dựng. */
+  narrator?: Script["narrator"];
   /** Phương án ảnh. */
   id: ThumbId;
   /** Tiêu đề xuất bản phải tách khỏi lệnh vẽ nền. */
@@ -64,14 +67,15 @@ function photoClauses(source: string, title: string): string[] {
 }
 
 /** Dựng chỉ dẫn cho model vẽ ảnh nền; chỉ renderer được nhận chữ phủ. */
-export function lifeThumbnailPhotoBrief({ id, title, cast, scene, rules, style = "" }: PhotoSource): string {
+export function lifeThumbnailPhotoBrief({ id, title, cast, scene, rules, style = "", narrator }: PhotoSource): string {
   const castFacts = photoClauses(cast, title);
   const actionFacts = photoClauses(scene, title);
   const styleFacts = photoClauses(style, title);
   const visualEvidence = [...styleFacts, ...photoClauses(rules, title)].join(" ");
   const traits = VISUAL_TRAITS.filter(trait => trait.evidence.test(visualEvidence));
   const observations = traits.map(trait => trait.value);
-  const image = { cast: castFacts, scene: actionFacts, observations, subject: PHOTO_SUBJECT[id], ...PHOTO_FRAME };
+  const subject = narrator ? { role: "narrator", age: narrator.age, gender: narrator.gender } : PHOTO_SUBJECT[id];
+  const image = { cast: castFacts, scene: actionFacts, observations, subject, ...PHOTO_FRAME };
 
   return JSON.stringify(image);
 }

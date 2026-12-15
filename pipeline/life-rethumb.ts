@@ -10,9 +10,10 @@ import { textProvider } from "@/lib/ai";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { loadSecrets } from "@/lib/secrets";
 import { getLifeMetaPlaybook, nearestLifeMetaExamples } from "@/lib/story/life-meta-playbook";
+import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { isLifeStory } from "@/lib/story/life";
 import { lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
-import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
+import { accessToken, channelOfVideo, getYoutubeAuth, loadLifeMetadataChannel } from "@/lib/youtube";
 import { ensureRelease, uploadAsset } from "./release";
 import { Tracker } from "./progress";
 import { lifeThumbnails } from "./render";
@@ -104,7 +105,10 @@ export async function lifeRethumb(videoId: number) {
   const m = await generateAuditedLifeRethumb({ request, story: c.content, existing: existingMeta, lessons });
   console.log(`Chữ thumbnail: A="${m.thumbnailTextConfront}" B="${m.thumbnailText}" C="${m.thumbnailTextReversal}"\nNhân vật: ${m.thumbnailCast}`);
 
-  const thumbs = await lifeThumbnails({ dir, m, number: c.number, title: v.meta.title, thumbnailRules, log: (t) => console.warn(`⚠ ${t}`) });
+  const narrator = lifeElderNarrator(c);
+  const channel = narrator ? await loadLifeMetadataChannel(s.channel) : undefined;
+  const channelName = channel?.name;
+  const thumbs = await lifeThumbnails({ dir, m, narrator, channelName, number: c.number, title: v.meta.title, thumbnailRules, log: (t) => console.warn(`⚠ ${t}`) });
   const completedIds = thumbs.map(thumb => thumb.id);
   const renderedIds = new Set(completedIds);
   const completeSet = THUMB_IDS.every(id => renderedIds.has(id));

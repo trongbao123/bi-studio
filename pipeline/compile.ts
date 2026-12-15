@@ -83,7 +83,7 @@ export async function seriesRows(seriesId: number): Promise<Row[]> {
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .where(eq(chapters.seriesId, seriesId));
+    .where(and(eq(chapters.seriesId, seriesId), sql`${videos.meta}->>'elderRewriteState' is distinct from 'superseded'`));
   return rows.map((r) => ({ ...r, hasLong: Boolean(r.assets["long.mp4"]) }));
 }
 

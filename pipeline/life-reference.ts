@@ -21,7 +21,10 @@ import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { loadPromptPack, promptText } from "@/lib/prompts/store";
 
 const execute = promisify(execFile);
-const SEARCH_KEYWORDS = ["truyện audio chuyện đời", "đọc truyện đêm khuya", "kể chuyện đời", "truyện ngắn audio", "chuyện đời có thật audio"];
+import { LIFE_ELDER_SEARCH_KEYWORDS } from "@/lib/story/constants/life-elder.constant";
+
+/** Search includes the elder niche alongside the legacy discovery terms. */
+const SEARCH_KEYWORDS = [...LIFE_ELDER_SEARCH_KEYWORDS, "truyện audio chuyện đời", "đọc truyện đêm khuya", "kể chuyện đời", "truyện ngắn audio", "chuyện đời có thật audio"];
 const CANDIDATE_MULTIPLIER = 3;
 const formatSchema = z.object({ format: z.enum(["narration", "multi_role", "uncertain"]), isLifeStory: z.boolean() });
 const COMMAND_TIMEOUT_MS = 180_000;

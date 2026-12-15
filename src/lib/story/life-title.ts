@@ -25,7 +25,10 @@ const TAIL_MIN_CONTAINED_WORDS = 2;
 
 /** Khuôn tiêu đề kênh chuyện đời — mô tả trừu tượng, KHÔNG ví dụ nguyên văn (AI chép ví dụ sang nhiều truyện). */
 export function lifeTitleRule(): string {
-  return promptText(LifePromptKey.TitleRule, { maxChars: String(LIFE_TITLE_MAX_CHARS), hookChars: String(LIFE_TITLE_HOOK_CHARS) });
+  const rule = promptText(LifePromptKey.TitleRule, { maxChars: String(LIFE_TITLE_MAX_CHARS), hookChars: String(LIFE_TITLE_HOOK_CHARS) });
+  const elder = promptText(LifePromptKey.ElderTitleRule);
+
+  return `${rule}\n${elder}`;
 }
 
 /** Phần tiêu đề còn hiển thị khi bị cắt ở HOOK_CHARS (cắt ở ranh giới từ). */

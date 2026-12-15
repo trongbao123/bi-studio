@@ -6,6 +6,9 @@ const INK = ["#fff256", "#ffffff", "#ff8567"] as const;
 /** Khung chữ an toàn trên nửa phải ảnh 1280×720. */
 const TYPE = { frameWidth: 1280, frameHeight: 720, fontFamily: "Anton", strokeColor: "#171019", centerX: 914, centerY: 376, width: 670, maxHeight: 540, rowGap: 16, sampleSize: 100, strokeRatio: 0.092 };
 
+/** Vùng tên kênh phía trên caption, nằm ngoài phần khuôn mặt. */
+const CHANNEL_LABEL = { centerX: 914, centerY: 58, width: 600, height: 52, stroke: 4 };
+
 /** Escape ký tự điều khiển XML trước khi đo và vẽ chữ. */
 function escapedLettering(line: string): string {
   const escaped = line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -30,7 +33,7 @@ function measureLettering(line: string) {
 }
 
 /** Mỗi dòng được phóng theo bề ngang thực của nét chữ, có chừa cả dấu và viền trong hàng. */
-export function lifeThumbnailOverlaySvg(lines: readonly string[]): string {
+export function lifeThumbnailOverlaySvg(lines: readonly string[], channelName?: string): string {
   const rowHeight = TYPE.maxHeight / lines.length;
   const top = TYPE.centerY - TYPE.maxHeight / 2;
   const stroke = TYPE.sampleSize * TYPE.strokeRatio;
@@ -46,14 +49,27 @@ export function lifeThumbnailOverlaySvg(lines: readonly string[]): string {
     return row;
   };
   const layers = lettering.map(rowSvg).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${TYPE.frameWidth}" height="${TYPE.frameHeight}"><g font-family="${TYPE.fontFamily}" font-size="${TYPE.sampleSize}">${layers}</g></svg>`;
+  const channelLabel = channelName?.trim() ? channelNameSvg(channelName.trim()) : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${TYPE.frameWidth}" height="${TYPE.frameHeight}"><g font-family="${TYPE.fontFamily}" font-size="${TYPE.sampleSize}">${channelLabel}${layers}</g></svg>`;
 
   return svg;
 }
 
+/** Co chữ theo cả hai chiều để dấu tiếng Việt luôn nằm trong vùng tên kênh. */
+function channelNameSvg(name: string): string {
+  const { text, bounds } = measureLettering(name);
+  const widthScale = CHANNEL_LABEL.width / (bounds.width + CHANNEL_LABEL.stroke);
+  const heightScale = CHANNEL_LABEL.height / (bounds.height + CHANNEL_LABEL.stroke);
+  const scale = Math.min(widthScale, heightScale);
+  const x = CHANNEL_LABEL.centerX - (bounds.x + bounds.width / 2) * scale;
+  const y = CHANNEL_LABEL.centerY - (bounds.y + bounds.height / 2 - TYPE.sampleSize) * scale;
+
+  return `<text transform="translate(${x} ${y}) scale(${scale})" fill="#ffffff" stroke="${TYPE.strokeColor}" stroke-width="${CHANNEL_LABEL.stroke}" paint-order="stroke">${text}</text>`;
+}
+
 /** Raster hóa chữ bằng font đóng gói, dùng được cả trên bản ffmpeg không có drawtext. */
-export async function renderLifeThumbnailLettering(lines: readonly string[]): Promise<Buffer> {
-  const svg = lifeThumbnailOverlaySvg(lines);
+export async function renderLifeThumbnailLettering(lines: readonly string[], channelName?: string): Promise<Buffer> {
+  const svg = lifeThumbnailOverlaySvg(lines, channelName);
   const raster = await renderAsync(svg, FONT_OPTIONS);
 
   return raster.asPng();

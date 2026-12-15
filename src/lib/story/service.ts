@@ -16,19 +16,18 @@ import {
   type OpeningCheck,
   type Prompt,
 } from "./editor";
-import { lifeOutlineDirectionIssues } from "./life-rotation";
-import { lifeOutlineMotifSplit } from "./life-motif";
-import { lockPromiseOutline } from "./life-promise";
 import { applyTeaserGate, onLifeBody, type GateOutcome } from "./life-teaser-gate";
-import { lifeTitleProblems } from "./life-title";
 import { isLifeStory, lifeOpeningCheck, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
 import { ensureLifeStoryBible } from "./life-architect";
+import { selectPlannedDrafts } from "./story-plan";
+import { lifeElderProfileSchema, plannedLifeElderProfile } from "./life-elder";
+import { assertLifeElderSourceWritable } from "./life-elder-hold";
 import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
 import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
-import { historyIsFinalPart, historyOpeningCheck, historyScriptComplete, isHistoryStory, isSensitiveTopic, wikiTitleOf } from "./history";
+import { historyIsFinalPart, historyOpeningCheck, historyScriptComplete, isHistoryStory, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
 import { factCheckScript, FactCheckFailedError } from "./fact-check";
 import type { Dossier } from "./history-types";
@@ -40,7 +39,6 @@ import {
   chapterPrompt,
   outlinePrompt,
   outlineSchema,
-  type OutlineDraft,
   type RecalledChapter,
   continuePrompt,
   historyContinuePrompt,
@@ -75,74 +73,50 @@ async function loadLifeClosings(seriesId: number, beforeNumber: number): Promise
 }
 
 /** Bộ luật chấm mở đầu theo thể loại của bộ truyện. */
-export function openingCheckFor(s: Pick<Series, "genre">, history: boolean): OpeningCheck {
+export function openingCheckFor(s: Pick<Series, "genre">, history: boolean, elderAudience = true): OpeningCheck {
   if (history) {
     return historyOpeningCheck();
   }
 
-  return isLifeStory(s) ? lifeOpeningCheck() : xianxiaOpeningCheck();
+  return isLifeStory(s) ? lifeOpeningCheck(elderAudience) : xianxiaOpeningCheck();
 }
 export async function draftBible(idea: string, genre: string) {
   return textProvider().generateJson({ ...biblePrompt(idea, genre), schema: bibleSchema, temperature: 1, job: "story-bible" });
 }
 
-/** Lọc lứa dàn ý trước khi lưu. Chuyện đời: loại dàn ý trùng mô-típ gần đây. Lịch sử: loại đề tài nhạy cảm chính trị hoặc thiếu dòng "Wikipedia:" (chủ kênh: "cái gì nhạy cảm quá thì né"). */
-type PlannedDraft = OutlineDraft["chapters"][number];
-
-/** Kiểm lời hứa của một dàn ý chuyện đời (AC-1): cảnh báo điểm thiếu/sai, bỏ dòng chữ thumbnail sai vai; không loại dàn ý. */
-function lockPlannedPromise(draft: PlannedDraft): PlannedDraft {
-  const locked = lockPromiseOutline(draft);
-  for (const warning of locked.warnings) {
-    console.warn(`⚠ Lời hứa "${draft.title}": ${warning}`);
-  }
-
-  return { ...draft, outline: locked.outline };
-}
-
-function keepPlannedDrafts(s: Series, drafts: PlannedDraft[], previous: Pick<Chapter, "title" | "outline">[]): PlannedDraft[] {
-  const previousOutlines = previous.map((c) => c.outline);
-  if (isLifeStory(s)) {
-    for (const issue of lifeOutlineDirectionIssues(drafts, previousOutlines)) console.warn(`⚠ Dàn ý lệch định hướng: ${issue}`);
-    const previousTitles = previous.map((c) => c.title);
-    for (const d of drafts) {
-      const problems = lifeTitleProblems(d.title, previousTitles);
-      if (problems.length) console.warn(`⚠ Tiêu đề "${d.title}": ${problems.join("; ")}`);
-    }
-    const { kept, rejected } = lifeOutlineMotifSplit(drafts, previousOutlines);
-    if (rejected.length) console.log(`  loại ${rejected.length} dàn ý trùng mô-típ gần đây`);
-    return kept.map(lockPlannedPromise);
-  }
-  if (!isHistoryStory(s)) return drafts;
-  const kept = drafts.filter((d) => !isSensitiveTopic(`${d.title}\n${d.outline}`) && wikiTitleOf(d.outline) != null);
-  if (kept.length < drafts.length) console.log(`  loại ${drafts.length - kept.length} đề tài nhạy cảm/thiếu Wikipedia`);
-  return kept;
-}
-
 /** Thêm `count` chương ở trạng thái `outline` nối tiếp chương cuối hiện có; trả số chương thực sự đã thêm (lịch sử có thể loại bớt). */
 export async function planChapters(seriesId: number, count: number): Promise<number> {
-  const s = await getSeries(seriesId);
-  const previous = await listChapters(seriesId);
+  const [s, previous] = await Promise.all([getSeries(seriesId), listChapters(seriesId)]);
+  const schema = isLifeStory(s) ? outlineSchema.extend({ chapters: outlineSchema.shape.chapters.element.extend({ elderProfile: lifeElderProfileSchema }).array().min(1) }) : outlineSchema;
+  const elderAudience = isLifeStory(s);
+  const avoid = elderAudience ? await loadLifeAvoid(seriesId) : undefined;
+  const audience = elderAudience ? await loadLifeAudience(seriesId) : undefined;
+  const cachedTrends = elderAudience ? undefined : await loadTrends(s.channel);
+  const recentTrends = cachedTrends ? freshInsights(cachedTrends) : undefined;
+  const trendNote = recentTrends ? trendsBrief(recentTrends) : "";
+  const request = elderAudience ? lifeOutlinePrompt(s, previous, count, { avoid, audience }) : outlinePrompt(s, previous, count, trendNote);
   const { chapters: drafts } = await textProvider().generateJson({
-    ...(isLifeStory(s) ? lifeOutlinePrompt(s, previous, count, { avoid: await loadLifeAvoid(seriesId), audience: await loadLifeAudience(seriesId) }) : outlinePrompt(s, previous, count, trendsBrief(freshInsights(await loadTrends(s.channel))))),
-    schema: outlineSchema,
+    ...request,
+    schema,
     temperature: 0.9,
     job: "outline",
   });
 
   const startAt = (previous.at(-1)?.number ?? 0) + 1;
-  const kept = keepPlannedDrafts(s, drafts, previous);
+  const kept = selectPlannedDrafts({ series: s, drafts, previous });
   if (!kept.length) return 0;
-  await db()
-    .insert(chapters)
-    .values(
-      kept.map((d, i) => ({
-        seriesId,
-        number: startAt + i,
-        // Model hay tự thêm "Chương N:" vào tiêu đề — UI đã hiển thị số chương.
-        title: d.title.replace(/^\s*chương\s*\d+\s*[:.\-–—]\s*/i, ""),
-        outline: d.outline,
-      })),
-    );
+
+  const chapterInsert = (draft: (typeof kept)[number], index: number) => {
+    const number = startAt + index;
+    const title = draft.title.replace(/^\s*chương\s*\d+\s*[:.\-–—]\s*/i, "");
+    const elderProfile = elderAudience ? plannedLifeElderProfile({ ...draft, number }) : null;
+
+    return { seriesId, number, title, outline: draft.outline, elderProfile };
+  };
+  const values = kept.map(chapterInsert);
+
+  await db().insert(chapters).values(values);
+
   return kept.length;
 }
 
@@ -167,15 +141,15 @@ export { hasUnresolvedOpeningGate, markOpeningGateNotifiedStuck, notifyUnresolve
  * Dùng cho truyện viết trước khi có luật 40 giây đầu (#10090: mất 42% người xem trong 40s). CLI: render.ts "repolish:<videoIds>".
  */
 export async function repolishLifeOpening(chapterId: number): Promise<{ changed: boolean; warning: string | null }> {
-  const chapter = await getChapter(chapterId);
+  const chapter = await getWritableChapter(chapterId);
   const s = await getSeries(chapter.seriesId);
   if (!isLifeStory(s)) throw new Error(`Chương #${chapterId} không phải chuyện đời.`);
   if (!chapter.content.trim()) return { changed: false, warning: "Chưa có nội dung" };
   const life = { ...s, targetWords: lifeTargetWords(chapter.number) };
   const lifeAvoid = await loadLifeAvoid(s.id, chapter.number);
   const base = chapterPrompt(life, await previousChapters(chapter), chapter, { partial: isLongChapter(life.targetWords), lifeAvoid });
-  const check = { ...openingCheckFor(life, false), title: chapter.title, lint: lifeOpeningLint(lifeAvoid) };
-  const polished = await onLifeBody({ life: true, content: chapter.content, work: async (body) => polishOpening(body, base, textProvider(), check) });
+  const openingPolicy = { ...openingCheckFor(life, false, Boolean(chapter.elderProfile)), title: chapter.title, lint: lifeOpeningLint(lifeAvoid) };
+  const polished = await onLifeBody({ life: true, content: chapter.content, work: async (body) => polishOpening(body, base, textProvider(), openingPolicy) });
   if (polished.content === chapter.content) return { changed: false, warning: polished.warning };
   await db().update(chapters).set({ content: polished.content, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   return { changed: true, warning: polished.warning };
@@ -205,7 +179,7 @@ async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; ga
   const lifeAvoid = o.lifeAvoid ?? (isLifeStory(o.s) ? await loadLifeAvoid(o.s.id, o.chapter.number) : undefined);
   const base = o.base ?? chapterPrompt(o.s, await previousChapters(o.chapter), o.chapter, { partial: isLongChapter(o.s.targetWords), lifeAvoid });
   /** Editor chấm lời kể đầu thân độc lập với trailer do bước cuối viết theo tiêu đề đã khóa. */
-  const openingRules = openingCheckFor(o.s, history);
+  const openingRules = openingCheckFor(o.s, history, Boolean(o.chapter.elderProfile));
   const resolvedOpeningRules = lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid) } : openingRules;
   // Hàm này chạy cả trên Vercel (server action) nên lỗi ghi DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
   const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
@@ -287,8 +261,9 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
     // AC-3: chưa chấm, không phải trượt — `regradeOpeningGate` (daily, ngoài Vercel) chấm bù trước khi chương đủ điều kiện dựng.
     return { content: o.content, openingGate: combineOpeningGate(o.openingGate, { status: "pending", reason: null }), warning: null };
   }
+
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
-  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number));
+  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history, Boolean(o.chapter.elderProfile)).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number), o.chapter.elderProfile ?? undefined);
   const channel = o.history ? "lich-su" : "chuyen-doi";
   const runRounds = async (text: string) => {
     const rounds = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel, content: text, ...settings });
@@ -343,7 +318,7 @@ async function finishChapterGate(o: FinishGateInput): Promise<CriticGateOutcome>
  * sau hết lượt sửa hoặc biên tập viên AI lỗi — nơi gọi (`pipeline/daily.ts`) không được tự duyệt/dựng khi `blocked`.
  */
 export async function writeChapterStep(chapterId: number, mode: WriteMode, recorder: CrewRecorder = new CrewRecorder()) {
-  let chapter = await getChapter(chapterId);
+  let chapter = await getWritableChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
   const series0 = await getSeries(chapter.seriesId);
   // Chuyện đời: độ dài theo thử nghiệm A/B 60'/90' theo số truyện (lifeTargetWords), không theo cấu hình chung của bộ.
@@ -452,7 +427,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
  * "pending", hoặc vẫn đang chạy trên Vercel, thì không làm gì (`ran: false`, giữ nguyên trạng thái đã lưu).
  */
 export async function regradeOpeningGate(chapterId: number, recorder: CrewRecorder = new CrewRecorder()): Promise<{ ran: boolean; blocked: boolean }> {
-  let chapter = await getChapter(chapterId);
+  let chapter = await getWritableChapter(chapterId);
   if (chapter.openingGate?.status !== "pending" || !shouldPolishOpening()) {
     return { ran: false, blocked: chapter.openingGate?.status === "blocked" };
   }
@@ -539,14 +514,21 @@ export async function getChapter(id: number): Promise<Chapter> {
 }
 
 /** Danh sách chương gọn cho trang truyện (không kéo nội dung / dàn ý / tóm tắt của từng chương). */
-export function listChapterRows(seriesId: number) {
-  return db()
+export const listChapterRows = (seriesId: number) =>
+  db()
     .select({ id: chapters.id, number: chapters.number, title: chapters.title, status: chapters.status })
     .from(chapters)
     .where(eq(chapters.seriesId, seriesId))
     .orderBy(asc(chapters.number));
-}
 
 export function listChapters(seriesId: number) {
   return db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
+}
+
+
+/** Read mutable story state only after the queue hold has been checked. */
+async function getWritableChapter(chapterId: number): Promise<Chapter> {
+  await assertLifeElderSourceWritable(chapterId);
+
+  return getChapter(chapterId);
 }

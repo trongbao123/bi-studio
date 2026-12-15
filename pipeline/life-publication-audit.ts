@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { textProvider } from "@/lib/ai";
 import { LIFE_PUBLICATION_AUDIT_SYSTEM, LIFE_PUBLICATION_FIELDS } from "@/lib/story/constants/life-publication.constant";
 import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
@@ -21,6 +22,8 @@ export interface LifePublicationCopy {
 
 /** Chỉ kiểm các trường có bản sao thật, không tự điền bằng chứng còn thiếu. */
 interface LifePublicationAuditInput {
+  /** Nonpersisting preview provider; runtime keeps the normal routed provider. */
+  ai?: RoutedTextProvider;
   /** Nguyên văn chapter.content. */
   story: string;
   /** Những trường có bằng chứng, sau mọi lựa chọn cuối cùng. */
@@ -49,7 +52,7 @@ export function lifePublicationCopyOf({ draft, fields = LIFE_PUBLICATION_FIELDS 
 }
 
 /** Một lượt biên tập độc lập, chặn khi kết luận hoặc bằng chứng bắt buộc còn thiếu. */
-export async function auditLifePublication({ story, draft, fields = LIFE_PUBLICATION_FIELDS, thematicContextTitle }: LifePublicationAuditInput): Promise<string[]> {
+export async function auditLifePublication({ story, draft, fields = LIFE_PUBLICATION_FIELDS, thematicContextTitle, ai = textProvider() }: LifePublicationAuditInput): Promise<string[]> {
   if (!story.trim()) {
     throw new Error("Không có chapter.content để kiểm định metadata.");
   }
@@ -64,7 +67,7 @@ export async function auditLifePublication({ story, draft, fields = LIFE_PUBLICA
   const fieldMask = Object.fromEntries(selectedFields);
   const schema = auditSchema.pick(fieldMask);
   const prompt = JSON.stringify({ sourceStory: story, reviewFields: fields, finalPublication, thematicContextTitle });
-  const findings = await textProvider().generateJson({ system: LIFE_PUBLICATION_AUDIT_SYSTEM, prompt, schema, temperature: 0, tier: "quality", job: "fact-check" });
+  const findings = await ai.generateJson({ system: LIFE_PUBLICATION_AUDIT_SYSTEM, prompt, schema, temperature: 0, tier: "quality", job: "fact-check" });
   const audit = schema.parse(findings);
   const issues: string[] = [];
   for (const [field, problems] of Object.entries(audit)) {

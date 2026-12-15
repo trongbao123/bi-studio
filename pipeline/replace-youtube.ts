@@ -20,9 +20,13 @@ import { publishToYoutube } from "./youtube";
 const run = promisify(execFile);
 
 export async function replaceOnYoutube(videoId: number) {
-  await loadSecrets(true);
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}.`);
+  if (v.meta?.slimRewriting) {
+    throw new Error("Video đang giữ viết lại; không thay hoặc xoá bản YouTube hiện có.");
+  }
+
+  await loadSecrets(true);
   if (!v.youtubeVideoId) throw new Error(`Video #${videoId} chưa có trên YouTube — dùng nút Đăng.`);
   if (!v.publishAt || v.publishAt.getTime() < Date.now() + 30 * 60_000) throw new Error("Video đã/sắp công chiếu — không xoá (mất view).");
   if (v.status !== "published") throw new Error(`Video #${videoId} đang ${v.status} — chờ render xong.`);

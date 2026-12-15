@@ -12,6 +12,7 @@ import {
 } from "./life-direction";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeRotationBlock } from "./life-rotation";
 import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseBlock, lifePromiseOf } from "./life-promise";
+import { lifeElderProfileBlock, lifeElderRule } from "./life-elder";
 import { lifeTitleRule } from "./life-title";
 import { lifeThumbPromptB, lifeThumbTextRule } from "./life-thumb";
 
@@ -78,19 +79,21 @@ export function lifeOpeningRules(): string[] {
  * Luật Critic chấm CẢ kịch bản chuyện đời (~17.000 từ): luật mở đầu chỉ áp cho ~450 từ đầu, cộng luật thân truyện
  * — trước đây Critic chỉ có luật mở đầu nên đoạn giữa lê thê, lặp ý, kết hụt không bị bắt.
  */
-export function lifeScriptRules(): string[] {
+export function lifeScriptRules(elderAudience = true): string[] {
   const openingWords = String(LIFE_OPENING_WORDS);
   const turns = String(LIFE_TURNS_TARGET);
   const openingRules = lifeOpeningRules().map((rule) => promptText(LifePromptKey.ScriptRuleOpening, { openingWords, rule }));
   const bodyRule = promptText(LifePromptKey.ScriptRuleBody, { turns });
 
-  return [...openingRules, bodyRule, promptText(LifePromptKey.ScriptRuleEnding), promptText(LifePromptKey.ScriptRuleNarrator)];
+  const elderRules = elderAudience ? [lifeElderRule()] : [];
+
+  return [...openingRules, bodyRule, promptText(LifePromptKey.ScriptRuleEnding), promptText(LifePromptKey.ScriptRuleNarrator), ...elderRules];
 }
 
 /** Biên tập viên AI cho chuyện đời: chấm 450 từ đầu theo luật mở đầu. */
-export function lifeOpeningCheck(): OpeningCheck {
+export function lifeOpeningCheck(elderAudience = true): OpeningCheck {
   const openingCheck: OpeningCheck = {
-    rules: lifeOpeningRules(),
+    rules: [...lifeOpeningRules(), ...(elderAudience ? [lifeElderRule()] : [])],
     openingWords: LIFE_OPENING_WORDS,
     revisionStyle: lifeStyleMaster(),
     editor: promptText(LifePromptKey.OpeningEditor),
@@ -115,14 +118,33 @@ export function lifePacing(targetWords: number): string[] {
   return [openingRule, scene, ending, subscribe];
 }
 
+/** Channel settings and audience mode used to construct a Writer request. */
+export interface LifeWriterContext {
+  /** Channel writing style, or empty for the existing default voice. */
+  style: Series["style"];
+  /** Body length selected for this request. */
+  targetWords: Series["targetWords"];
+  /** False keeps the legacy source contract during regrading. */
+  elderAudience?: boolean;
+}
+
 /** System prompt Writer chuyện đời: luật định hướng, nhịp, văn phong và giọng kênh. */
-export function lifeWriterSystem(s: Pick<Series, "style" | "targetWords">): string {
+export function lifeWriterSystem(s: LifeWriterContext): string {
+  const elderAudience = s.elderAudience ?? true;
   const direction = lifeWriterDirection();
   const pacing = lifePacing(s.targetWords).join("\n- ");
   const styleCompact = lifeStyleCompact();
   const voice = s.style || lifeStyle();
 
-  return promptText(LifePromptKey.WriterSystem, { direction, pacing, styleCompact, voice });
+  const system = promptText(LifePromptKey.WriterSystem, { direction, pacing, styleCompact, voice });
+
+  if (!elderAudience) {
+    return system;
+  }
+
+  const elderSystem = `${system}\n\n${lifeElderRule()}`;
+
+  return elderSystem;
 }
 
 /** Khối hồ sơ truyện trong prompt Writer: dữ kiện đã chốt cho truyện này, không phải thêm luật viết. */
@@ -136,8 +158,10 @@ function lifeBibleBlock(bibleText: string): string {
  * Thuần: cùng đầu vào cho cùng prompt.
  */
 export function lifeChapterPrompt(s: Series, chapter: Chapter, avoid?: LifeAvoid, bibleText?: string) {
-  const system = lifeWriterSystem(s);
-  const prompt = promptText(LifePromptKey.ChapterPrompt, chapterVars(s, chapter, avoid, bibleText));
+  const system = lifeWriterSystem({ ...s, elderAudience: Boolean(chapter.elderProfile) });
+  const base = promptText(LifePromptKey.ChapterPrompt, chapterVars(s, chapter, avoid, bibleText));
+  const profile = chapter.elderProfile ? lifeElderProfileBlock(chapter.elderProfile) : "";
+  const prompt = [base, profile].filter(Boolean).join("\n\n");
 
   return { system, prompt };
 }

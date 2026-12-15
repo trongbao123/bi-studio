@@ -1,0 +1,101 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { Chapter, Series } from "@/db/schema";
+import type { RoutedTextProvider } from "@/lib/ai/types";
+import { auditLifePublication } from "../../../pipeline/life-publication-audit";
+import { attachLifeTeaser } from "./life-teaser-step";
+import { lifeBibleSourceKey } from "./life-bible";
+import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { runScriptCriticRounds } from "./script-critic";
+import { runLifeOutlineDoctorRounds } from "./life-outline-rounds";
+import { generateLifeElderCandidate } from "./life-elder-candidate";
+
+/** Synthetic story source establishes all narrator facts independently of metadata. */
+const BODY = "Tôi là bà Mai, 68 tuổi. Con dâu tôi đòi lấy sổ đỏ căn nhà. Tôi giữ 200 triệu đồng dưỡng già và quyết định tự sống.";
+/** Title locked before Architect reads the story. */
+const LOCKED_TITLE = "68 Tuổi, Con Dâu Đòi Nhà, Tôi Giữ Sổ Đỏ";
+/** Minimal synthetic bible sufficient for prompt serialization. */
+const BIBLE = { characters: [], relationships: [], timeline: [], facts: ["Nguồn thử"], whoKnowsWhat: [], secrets: [], clues: [], twists: [], acts: [] };
+
+vi.mock("@/db", () => ({ db: () => { throw new Error("Candidate attempted DB access"); } }));
+vi.mock("./life-architect", () => ({ draftLifeStoryBible: vi.fn(async () => ({ draft: {}, story: {} })) }));
+vi.mock("./life-outline-rounds", () => ({ runLifeOutlineDoctorRounds: vi.fn(async () => ({ bible: BIBLE, score: 95, scoreHistory: [95], ending: "passed" })) }));
+vi.mock("./life-meta-playbook", () => ({ getLifeMetaPlaybook: vi.fn(async () => ({})), lifeMetaPlaybookSchema: { parse: (value: unknown) => value } }));
+vi.mock("./editor", async importOriginal => ({ ...await importOriginal<object>(), polishOpening: vi.fn(async (content: string) => ({ content, warning: null })) }));
+vi.mock("../../../pipeline/prompts", () => ({
+  metaRequest: vi.fn(() => ({ system: "synthetic metadata", prompt: "synthetic request" })),
+  lifeMetaSchema: () => z.object({ title: z.string(), description: z.string(), titleAlternatives: z.array(z.string()), tags: z.array(z.string()) }),
+}));
+vi.mock("../../../pipeline/life-publication-audit", () => ({ auditLifePublication: vi.fn(async () => []) }));
+vi.mock("./life-teaser-step", () => ({ attachLifeTeaser: vi.fn() }));
+vi.mock("./script-critic", async importOriginal => ({ ...await importOriginal<object>(), runScriptCriticRounds: vi.fn() }));
+
+/** Create provider outputs for the planner, Writer and metadata; no real calls. */
+function provider(): RoutedTextProvider {
+  return {
+    name: "synthetic",
+    generateText: vi.fn().mockResolvedValue(BODY),
+    generateJson: vi.fn().mockResolvedValueOnce({ title: LOCKED_TITLE, outline: "Lời hứa: Con dâu đòi nhà." }).mockResolvedValue({ title: "Tiêu đề metadata khác", description: "Bà Mai giữ sổ đỏ khi con dâu đòi nhà.", titleAlternatives: [], tags: [] }),
+  } as unknown as RoutedTextProvider;
+}
+
+/** Original snapshots must remain unchanged while generating a preview. */
+const CHAPTER = { id: 11, number: 4, title: "Con dâu đòi nhà", outline: "Mẹ giữ sổ đỏ", content: "Bản cũ" } as Chapter;
+/** Synthetic channel configuration. */
+const SERIES = { id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Kênh giả", bible: "Định hướng", style: "", targetWords: 11000 } as Series;
+
+beforeEach(() => {
+  vi.mocked(runLifeOutlineDoctorRounds).mockReset();
+  vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: BIBLE as never, score: 95, scoreHistory: [95], ending: "passed" });
+  vi.mocked(attachLifeTeaser).mockReset();
+  vi.mocked(attachLifeTeaser).mockImplementation(async ({ content }) => ({ content, openingStyle: OpeningStyle.TRAILER, warning: null }));
+  vi.mocked(auditLifePublication).mockClear();
+});
+
+describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
+  it("AC-2/9 keeps the Architect's locked title and audits actual chosen copy instead of rebinding old bible evidence", async () => {
+    const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+    expect(candidate.title).toBe(LOCKED_TITLE);
+    expect(candidate.storyBible.sourceKey).toBe(lifeBibleSourceKey(LOCKED_TITLE, candidate.outline));
+    expect(auditLifePublication).toHaveBeenCalledWith(expect.objectContaining({ story: BODY, draft: expect.objectContaining({ title: LOCKED_TITLE }) }));
+    expect(candidate.openingGate?.status).toBe("pending");
+    expect(CHAPTER.content).toBe("Bản cũ");
+  });
+
+  it("AC-2 refuses an unaccepted teaser rather than inventing its style", async () => {
+    vi.mocked(attachLifeTeaser).mockResolvedValue({ content: BODY, warning: null });
+    await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } })).rejects.toThrow("thiếu kiểu mở");
+  });
+
+  it("AC-2 rechecks original narrator facts after the trailer Editor changes body text", async () => {
+    vi.mocked(attachLifeTeaser).mockResolvedValue({ content: BODY.replace("68 tuổi", "41 tuổi"), openingStyle: OpeningStyle.TRAILER, warning: null });
+    await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } })).rejects.toThrow("Tuổi người kể");
+  });
+
+  it.each(["blocked", "pending"] as const)("AC-8 full rewrite cannot succeed with a %s Script Doctor verdict", async status => {
+    const ai = provider();
+    vi.mocked(ai.generateText).mockResolvedValue(BODY.repeat(1000));
+    vi.mocked(runScriptCriticRounds).mockResolvedValue({ text: BODY, gate: { status, reason: "synthetic held verdict" }, warning: null });
+    await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai })).rejects.toThrow("Script Doctor tuổi già chưa đạt");
+    expect(attachLifeTeaser).not.toHaveBeenCalled();
+  });
+
+  it("AC-9 preview can show the graded best outline at round limit without claiming acceptance", async () => {
+    vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: BIBLE as never, score: 82, scoreHistory: [79, 82, 80, 81], ending: "round-limit" });
+    const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider(), channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+    expect(candidate.outlineDoctor).toEqual({ score: 82, scoreHistory: [79, 82, 80, 81], ending: "round-limit" });
+    expect(candidate.openingGate?.status).toBe("pending");
+    expect(candidate.warning).toContain("82/100");
+    expect(candidate.warning).toContain("round-limit");
+  });
+
+  it("AC-8 production still rejects an 82-point outline at round limit", async () => {
+    vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: BIBLE as never, score: 82, scoreHistory: [82], ending: "round-limit" });
+    await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai: provider() })).rejects.toThrow("Dàn ý tuổi già chưa đạt Doctor");
+  });
+
+  it("AC-9 preview cannot turn a missing grade or provider failure into an accepted sample", async () => {
+    vi.mocked(runLifeOutlineDoctorRounds).mockResolvedValue({ bible: BIBLE as never, score: null, scoreHistory: [], ending: "error" });
+    await expect(generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai: provider() })).rejects.toThrow("Dàn ý tuổi già chưa đạt Doctor");
+  });
+});

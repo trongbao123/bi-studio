@@ -37,6 +37,21 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
     expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    "Tôi nhìn ông hàng xóm 68 tuổi. Chồng tôi đứng bên cạnh.",
+    "Tôi có con trai 68 tuổi. Chồng tôi mất đã lâu.",
+    "Tôi chăm mẹ 68 tuổi. Chồng tôi giúp tôi.",
+    "Tôi nghe bà Mai 68 tuổi kể chuyện. Chồng tôi cũng nghe.",
+  ])("AC-2 không mượn tuổi người được người kể nhắc tới: %s", introduction => {
+    const content = `${introduction} Con dâu tôi đòi sổ đỏ căn nhà.`;
+    expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThan(0);
+  });
+
+  it("AC-2 nhận tự giới thiệu đúng ngữ pháp và giới tính từ bạn đời trong thân", () => {
+    const content = "Tôi tên là Mai, năm nay 68 tuổi. Chồng tôi đã mất. Con dâu tôi đòi sổ đỏ căn nhà.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
   it("AC-2 phát hiện tuổi và giới tính trái hồ sơ gốc", () => {
     expect(lifeElderIssues({ profile: { ...PROFILE, age: 69 }, content: BODY }).length).toBeGreaterThan(0);
     expect(lifeElderIssues({ profile: { ...PROFILE, gender: "male" }, content: BODY }).length).toBeGreaterThan(0);
@@ -47,10 +62,15 @@ describe("LIFE-ELDER-AUDIENCE hồ sơ người kể", () => {
     expect(lifeElderIssues({ profile: PROFILE, content }).length).toBeGreaterThanOrEqual(2);
   });
 
-  it("AC-6 hồ sơ null hoặc thiếu của truyện cũ không bật luật mới", () => {
+  it("AC-11 hồ sơ null hoặc thiếu của truyện cũ không bật luật mới", () => {
     const source = { title: "Truyện cũ", outline: "Cũ", content: "Tôi 41 tuổi." };
     expect(lifeElderNarrator({ ...source, elderProfile: null })).toBeUndefined();
     expect(lifeElderNarrator(source)).toBeUndefined();
+  });
+
+  it("AC-11 JSON sai kiểu không được coi là hồ sơ legacy-null", () => {
+    const malformed = false as unknown as typeof PROFILE;
+    expect(() => lifeElderNarrator({ elderProfile: malformed, title: "Nguồn", outline: "Nguồn", content: BODY })).toThrow();
   });
 });
 
@@ -70,5 +90,21 @@ describe("LIFE-ELDER-AUDIENCE đề tài dry-run", () => {
     const profile = proposeLifeElderProfile({ title: "Bỏ vợ nghèo", outline: "Tôi là ông Bình, 41 tuổi.", number: 8 });
     expect(lifeElderProfileSchema.safeParse(profile).success).toBe(true);
     expect(profile.age).not.toBe(41);
+  });
+
+  it.each([
+    ["Mẹ bị con bỏ mặc sau khi chồng qua đời", LifeElderTopicGroup.BurdenReversal],
+    ["Ông bố cô độc không ai chăm", LifeElderTopicGroup.BurdenReversal],
+    ["Bà mẹ chăm chồng, con coi bà là gánh nặng", LifeElderTopicGroup.BurdenReversal],
+    ["Con trai chiếm căn nhà sau khi cha mất", LifeElderTopicGroup.InheritanceConflict],
+    ["Mẹ bị con ép sang tên sổ đỏ", LifeElderTopicGroup.InheritanceConflict],
+    ["Chồng bỏ vợ sau 40 năm hôn nhân", LifeElderTopicGroup.LateLifeLove],
+  ])("AC-1 phân biệt lõi truyện tổng hợp ngoài tên nhóm: %s", (title, topicGroup) => {
+    expect(proposeLifeElderProfile({ title, outline: "", number: 3 }).topicGroup).toBe(topicGroup);
+  });
+
+  it("AC-1 giữ giới tính người kể có căn cứ trong nguồn, không ép mặc định nữ", () => {
+    const profile = proposeLifeElderProfile({ title: "Vợ Tôi Rời Đi", outline: "Người kể: tôi — người cha bị con bỏ mặc.", number: 3 });
+    expect(profile.gender).toBe("male");
   });
 });
