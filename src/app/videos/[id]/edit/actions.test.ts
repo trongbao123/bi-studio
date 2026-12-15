@@ -1,0 +1,34 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { isStudioAuthorized } from "@/lib/studio-auth";
+import { saveRadioEdit, suggestRadioLine, undoRadioEdit } from "./actions";
+
+vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: vi.fn() }));
+vi.mock("@/lib/radio-editor/storage", () => ({
+  persistRadioEdit: vi.fn(), revertRadioEdit: vi.fn(), generateRadioSuggestion: vi.fn(),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const selection = { videoId: 8, revision: 0, sourceAssetId: 12, segmentIndex: 1, cueIndex: 4 };
+
+beforeEach(() => vi.resetAllMocks());
+
+it("AC-4 chặn mọi thay đổi và gọi AI trước khi truy vấn dữ liệu", async () => {
+  vi.mocked(isStudioAuthorized).mockResolvedValue(false);
+  await expect(saveRadioEdit({ ...selection, change: { kind: "redraw" } })).rejects.toThrow("đăng nhập");
+  await expect(undoRadioEdit(selection)).rejects.toThrow("đăng nhập");
+  await expect(suggestRadioLine(selection)).rejects.toThrow("đăng nhập");
+});
+
+it("AC-4 kiểm tra ID, câu trống và loại thao tác ở biên action", async () => {
+  vi.mocked(isStudioAuthorized).mockResolvedValue(true);
+  await expect(saveRadioEdit({ ...selection, change: { kind: "speech", cueIndex: 4, text: " " } })).rejects.toThrow();
+  await expect(undoRadioEdit({ ...selection, videoId: -1 })).rejects.toThrow();
+  await expect(suggestRadioLine({ ...selection, cueIndex: -1 })).rejects.toThrow();
+});
+
+it("AC-4 ẩn thông tin nhạy cảm trong lỗi từ nhà cung cấp AI", async () => {
+  vi.mocked(isStudioAuthorized).mockResolvedValue(true);
+  const { generateRadioSuggestion } = await import("@/lib/radio-editor/storage");
+  vi.mocked(generateRadioSuggestion).mockRejectedValue(new Error("network?api_key=secret"));
+  await expect(suggestRadioLine(selection)).rejects.toThrow(/^Chưa thể lấy gợi ý từ AI\.$/);
+});
