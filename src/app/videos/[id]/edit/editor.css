@@ -501,6 +501,10 @@
   border-inline: 5px solid transparent;
 }
 @media (max-width: 850px) {
+  .ve-track.captions button {
+    inset-block: 1px;
+  }
+
   .ve-workspace {
     position: relative;
     z-index: 1;

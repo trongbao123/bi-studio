@@ -60,6 +60,11 @@ try {
     from videos where id=${videoId} and visual_format='RADIO'`;
   assert(fixture?.asset && fixture.asset === fixture.bound && fixture.cues >= 1000, "Cần video fixture cục bộ có mốc khớp asset.");
   const mobile = await openPage(true);
+  await mobile.waitForFunction(() => [...document.querySelectorAll("[data-cue]")].every(button => {
+    const { width, height } = button.getBoundingClientRect();
+    return width >= 32 && height >= 32;
+  }));
+  console.log("PASS các nút câu trong viewport 390px có cả hai chiều từ 32px.");
   await screenshot(mobile, true);
   await mobile.close();
 

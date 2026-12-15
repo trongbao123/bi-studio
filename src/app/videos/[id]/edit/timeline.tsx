@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Captions, Film, Mic2, Music2, ZoomIn } from "lucide-react";
-import { mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
+import { defaultTimelineScale, mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
 import type { RadioEditorModel } from "@/lib/radio-editor/types";
 import { SCENE_LABELS } from "@/app/studio/assets/radio-scenes";
 
@@ -34,16 +34,23 @@ interface TimelineProps {
   onSeek: (time: number) => void;
 }
 
-/** Tất cả làn dùng chung hệ toạ độ theo giây, kể cả khi cuộn và đổi zoom. */
-export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSeek }: TimelineProps) {
+/** Đồng bộ cửa sổ cuộn và mức zoom người dùng đã chọn. */
+function useTimelineViewport(cues: RadioEditorModel["cues"], time: number) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(6);
+  const [selectedScale, setScale] = useState<number | null>(null);
+  const [mobile, setMobile] = useState(false);
+  const initialScale = useMemo(() => defaultTimelineScale(cues, mobile), [cues, mobile]);
+  const scale = selectedScale ?? initialScale;
+  const scales = PIXELS_PER_SECOND.includes(initialScale) ? PIXELS_PER_SECOND : [...PIXELS_PER_SECOND, initialScale];
   const [windowSize, setWindowSize] = useState({ left: 0, width: 800 });
   useEffect(() => {
     const node = viewport.current;
     if (!node) return;
 
-    const measure = () => setWindowSize({ left: node.scrollLeft, width: node.clientWidth });
+    const measure = () => {
+      setWindowSize({ left: node.scrollLeft, width: node.clientWidth });
+      setMobile(window.matchMedia("(max-width: 850px)").matches);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     node.addEventListener("scroll", measure, { passive: true });
@@ -65,6 +72,12 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
     }
   }, [time, scale]);
 
+  return { viewport, windowSize, scale, scales, setScale };
+}
+
+/** Tất cả làn dùng chung hệ toạ độ theo giây, kể cả khi cuộn và đổi zoom. */
+export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSeek }: TimelineProps) {
+  const { viewport, windowSize, scale, scales, setScale } = useTimelineViewport(model.cues, time);
   const start = windowSize.left / scale;
   const end = (windowSize.left + windowSize.width) / scale;
   const cues = visibleCues({ cues: model.cues, start, end });
@@ -82,7 +95,7 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
         <label className="ve-zoom">
           <ZoomIn size={15} /> Thu phóng{" "}
           <select value={scale} onChange={(e) => setScale(Number(e.target.value))}>
-            {PIXELS_PER_SECOND.map((value) => (
+            {scales.map((value) => (
               <option key={value} value={value}>
                 {value / 6}×
               </option>

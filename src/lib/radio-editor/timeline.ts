@@ -45,3 +45,13 @@ export function mediaClock(time: number): string {
 
   return `${hours}:${remainder}:${seconds}`;
 }
+
+/** Mức mặc định trên màn hẹp bảo toàn 32 pixel theo thời lượng câu ngắn nhất. */
+export function defaultTimelineScale(cues: readonly TimedCue[], mobile: boolean) {
+  if (!mobile) return 6;
+
+  const shortest = cues.reduce((seconds, cue) => Math.min(seconds, cue.end - cue.start), Infinity);
+  const touchScale = Math.ceil(32 / shortest);
+
+  return Math.max(24, touchScale);
+}
