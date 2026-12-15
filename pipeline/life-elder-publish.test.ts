@@ -7,7 +7,7 @@ const dependencies = vi.hoisted(() => ({ source: vi.fn(), reason: vi.fn(), updat
 vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: dependencies.source }) }), update: () => ({ set: (patch: unknown) => { dependencies.update(patch); return { where: dependencies.reason }; } }) }) }));
 vi.mock("./progress", () => ({ Tracker: dependencies.tracker }));
 vi.mock("./crew", () => ({ CrewRecorder: class { start = dependencies.startJob; }, runUrl: vi.fn() }));
-vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: dependencies.chapterHold }));
+vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderVideoPublicationHold: async () => false, hasLifeElderRewriteHold: dependencies.chapterHold }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: dependencies.loadSecrets }));
 
 beforeEach(() => {
@@ -26,6 +26,13 @@ describe("AC-5 central publication hold boundary", () => {
     expect(dependencies.tracker).not.toHaveBeenCalled();
     expect(dependencies.startJob).not.toHaveBeenCalled();
     expect(dependencies.update).toHaveBeenCalledWith(expect.objectContaining({ uploadError: expect.any(String) }));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a reserved approved replacement still requires explicit owner publication", async () => {
+    dependencies.source.mockResolvedValue([{ id: 9, chapterId: 7, assets: { "long.mp4": 301 }, uploadStatus: "uploading", meta: { elderRewriteState: "approved" } }]);
+    await expect(publishToYoutube(9, { long: "/unused", longAssetId: 301 })).resolves.toBeUndefined();
+    expect(dependencies.update).toHaveBeenCalledWith(expect.objectContaining({ uploadError: expect.stringContaining("chủ kênh") }));
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -12,6 +12,7 @@ import { writeChapterStep } from "@/lib/story/service";
 import { redoLifeDoctorRounds } from "./opening-gate-sweep";
 import { textProvider } from "@/lib/ai";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
+import { settleRenderPublications } from "./render-publication";
 import { rewriteLifeElderQueue } from "./life-elder-rewrite";
 
 /** Only a disposable localhost database is accepted for this destructive integration suite. */
@@ -79,6 +80,17 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", 
     const [retried] = await connection.select().from(videos).where(eq(videos.id, id));
     expect(retried).toMatchObject({ status: "queued", error: null });
     expect(await queueVideo(source.chapter.id)).not.toBe(source.video.id);
+  });
+
+  it("AC-8 an ordered upload skips the current export awaiting editor approval", async () => {
+    const { video } = await seedChapter({ number: 1, status: "ready", overrides: {
+      meta: { renderQueuePublishAt: new Date().toISOString(), renderPublicationPending: true, renderAutoPublishAsset: 301, editorApprovalAssetId: 301 },
+    } });
+    const upload = vi.fn();
+    await settleRenderPublications("main", { id: video.id, upload });
+    const [saved] = await connection.select().from(videos).where(eq(videos.id, video.id));
+    expect(saved).toMatchObject({ status: "ready", uploadStatus: "none" });
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it("AC-5 changed evidence rolls back chapter approval through the real action", async () => {
