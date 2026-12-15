@@ -1,7 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { chapters, series, videos } from "@/db/schema";
+import { newVideoFormat } from "./visual-format";
 import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
 
 /**
@@ -28,7 +29,14 @@ export async function queueVideo(chapterId: number) {
 }
 
 async function insertQueuedVideo(chapterId: number): Promise<number> {
-  const [v] = await db().insert(videos).values({ chapterId }).returning({ id: videos.id });
+  const [owner] = await db().select({ channel: series.channel, genre: series.genre })
+    .from(chapters).innerJoin(series, eq(chapters.seriesId, series.id)).where(eq(chapters.id, chapterId));
+  if (!owner) {
+    throw new Error(`Không tìm thấy bộ truyện của chương ${chapterId}.`);
+  }
+
+  const visualFormat = newVideoFormat(owner);
+  const [v] = await db().insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
   return v.id;
 }
 

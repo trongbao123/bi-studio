@@ -4,6 +4,9 @@ import { list, text, type PromptSpec } from "./spec";
 
 /** Loại và biến của từng khoá pipeline (meta tiêu đề/mô tả/tag, ảnh, thumbnail, i2v, lịch sử). */
 export const PIPELINE_PROMPT_SPECS: Record<PipelinePromptKey, PromptSpec> = {
+  [PipelinePromptKey.ImageRadioPortrait]: text(PipelinePromptVar.Narrator, PipelinePromptVar.Look),
+  [PipelinePromptKey.ImageRadioScenery]: text(PipelinePromptVar.Setting),
+  [PipelinePromptKey.ImageRadioStudioSetting]: text(),
   [PipelinePromptKey.ImageArtStyle]: text(),
   [PipelinePromptKey.MetaSchemaTitle]: text(PipelinePromptVar.HookTitleRule),
   [PipelinePromptKey.MetaSchemaTitleAlts]: text(),

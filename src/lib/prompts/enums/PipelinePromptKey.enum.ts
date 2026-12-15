@@ -1,5 +1,11 @@
 /** Khoá prompt thuộc nhóm pipeline (meta tiêu đề/mô tả/tag, ảnh, thumbnail, i2v, lịch sử); giá trị là tên khoá không kèm tiền tố `prompt:`. */
 export enum PipelinePromptKey {
+  /** Chân dung người kể của video radio. */
+  ImageRadioPortrait = "image.radio_portrait",
+  /** Ảnh nền theo bối cảnh của video radio. */
+  ImageRadioScenery = "image.radio_scenery",
+  /** Bối cảnh phòng thu dùng chung cho nhiều đoạn. */
+  ImageRadioStudioSetting = "image.radio_studio_setting",
   /** Kiểu vẽ chung (donghua 3D) nối vào prompt ảnh tiên hiệp. */
   ImageArtStyle = "image.art_style",
   /** Mô tả trường tiêu đề của meta tiên hiệp. */

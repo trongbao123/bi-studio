@@ -1,0 +1,1 @@
+ALTER TABLE "radio_clips" ADD COLUMN "source" text DEFAULT 'library' NOT NULL;

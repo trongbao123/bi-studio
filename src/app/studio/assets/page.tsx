@@ -7,19 +7,24 @@ import { EmptyNote } from "@/components/ui/empty-note";
 import { PageHeader } from "@/components/ui/page-header";
 import { channelName, viewChannel } from "@/lib/channel-filter";
 import { STUDIO_PAGE_SIZE, studioMediaAssets, studioPage, studioScriptAssets } from "@/lib/studio-command";
+import { listRadioClips } from "@/lib/radio-library";
+import { AssetKind } from "./enums/AssetKind.enum";
+import { RadioLibrary } from "./radio-library";
+import { readScene } from "./radio-scenes";
 
 const NOTE_ICON_SIZE = 18;
 
 export const metadata: Metadata = { title: "Thư viện sản xuất" };
 
-type Kind = "media" | "audio" | "scripts";
 type MediaAsset = Awaited<ReturnType<typeof studioMediaAssets>>[number];
 type ScriptAsset = Awaited<ReturnType<typeof studioScriptAssets>>[number];
 
-const KINDS: { id: Kind; label: string; href: string }[] = [
-  { id: "media", label: "Video & ảnh", href: "/studio/assets" },
-  { id: "audio", label: "Âm thanh", href: "/studio/assets?kind=audio" },
-  { id: "scripts", label: "Kịch bản", href: "/studio/assets?kind=scripts" },
+/** Các tab tài nguyên và đường dẫn tương ứng. */
+const KINDS: { id: AssetKind; label: string; href: string }[] = [
+  { id: AssetKind.Media, label: "Video & ảnh", href: "/studio/assets" },
+  { id: AssetKind.Backgrounds, label: "Nền video", href: "/studio/assets?kind=backgrounds" },
+  { id: AssetKind.Audio, label: "Âm thanh", href: "/studio/assets?kind=audio" },
+  { id: AssetKind.Scripts, label: "Kịch bản", href: "/studio/assets?kind=scripts" },
 ];
 const FILE_ICON: Record<string, LucideIcon> = {
   "long.mp4": Film, "short.mp4": Smartphone, "thumbnail.jpg": ImageIcon, "narration.m4a": Mic, "youtube.txt": FileText,
@@ -120,38 +125,43 @@ function ScriptCard({ asset }: { asset: ScriptAsset }) {
 
 async function AssetLibrary({ searchParams }: Pick<PageProps<"/studio/assets">, "searchParams">) {
   const [params, channel] = await Promise.all([searchParams, viewChannel()]);
-  const kind: Kind = params.kind === "scripts" || params.kind === "audio" ? params.kind : "media";
+  const kind = KINDS.find((tab) => tab.id === params.kind)?.id ?? AssetKind.Media;
   const page = studioPage(params.page);
   const pagePath = `/studio/assets?kind=${kind}`;
-  const scripts = kind === "scripts" ? await studioScriptAssets(channel, page) : [];
-  const media = kind === "scripts" ? [] : await studioMediaAssets(channel, page, kind === "audio" ? "audio" : "video");
-  const total = kind === "scripts" ? scripts.length : media.length;
-  return (
+  const scripts = kind === AssetKind.Scripts ? await studioScriptAssets(channel, page) : [];
+  const mediaKind = kind === AssetKind.Audio ? AssetKind.Audio : "video";
+  const showsMedia = kind === AssetKind.Media || kind === AssetKind.Audio;
+  const media = showsMedia ? await studioMediaAssets(channel, page, mediaKind) : [];
+  const scene = readScene(params.scene);
+  const backgrounds = kind === AssetKind.Backgrounds ? await listRadioClips(scene) : [];
+  const total = kind === AssetKind.Scripts ? scripts.length : media.length;
+  const library = (
     <>
       <PageHeader title="Thư viện sản xuất" backHref="/studio" />
-      <nav aria-label="Loại tài nguyên" className="grid grid-cols-3 gap-1 rounded-2xl bg-white/[.05] p-1 text-base">
+      <nav aria-label="Loại tài nguyên" className="grid grid-cols-2 gap-1 sm:grid-cols-4 rounded-2xl bg-white/[.05] p-1 text-base">
         {KINDS.map(({ id, label, href }) => (
           <Link key={id} href={href} aria-current={kind === id ? "page" : undefined}
             className={`grid min-h-12 place-items-center rounded-xl px-2 text-center ${kind === id ? "bg-white/15 font-semibold" : "text-muted hover:text-zinc-200"}`}>{label}</Link>
         ))}
       </nav>
-      {!total && <EmptyNote title="Chưa có tài nguyên nào ở mục này" hint="Tệp xuất hiện sau khi video được dựng xong." />}
-      {kind === "media" && total > 0 && (
+      {kind === AssetKind.Backgrounds && <RadioLibrary scene={scene} clips={backgrounds} />}
+      {kind !== AssetKind.Backgrounds && !total && <EmptyNote title="Chưa có tài nguyên nào ở mục này" hint="Tệp xuất hiện sau khi video được dựng xong." />}
+      {kind === AssetKind.Media && total > 0 && (
         <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {media.slice(0, STUDIO_PAGE_SIZE).map((asset) => <MediaTile key={asset.id} asset={asset} />)}
         </ul>
       )}
-      {kind === "audio" && total > 0 && (
+      {kind === AssetKind.Audio && total > 0 && (
         <ul className="glass divide-y divide-white/10 rounded-2xl">
           {media.slice(0, STUDIO_PAGE_SIZE).map((asset) => <AudioRow key={asset.id} asset={asset} />)}
         </ul>
       )}
-      {kind === "scripts" && total > 0 && (
+      {kind === AssetKind.Scripts && total > 0 && (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {scripts.slice(0, STUDIO_PAGE_SIZE).map((asset) => <ScriptCard key={asset.id} asset={asset} />)}
         </ul>
       )}
-      {(page > 1 || total > STUDIO_PAGE_SIZE) && (
+      {kind !== AssetKind.Backgrounds && (page > 1 || total > STUDIO_PAGE_SIZE) && (
         <nav aria-label="Trang thư viện" className="flex items-center justify-center gap-3 text-base">
           {page > 1 && <Link className="btn-secondary inline-flex min-h-12 items-center !text-base" href={`${pagePath}&page=${page - 1}`}>Trang trước</Link>}
           <span className="text-muted">Trang {page}</span>
@@ -160,4 +170,6 @@ async function AssetLibrary({ searchParams }: Pick<PageProps<"/studio/assets">, 
       )}
     </>
   );
+
+  return library;
 }

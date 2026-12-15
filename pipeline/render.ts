@@ -1,4 +1,11 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
+import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./constants/image-progress.constant";
+import { channelProfile } from "@/lib/channel-profile";
+import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
+import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
+import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
+import { prepareRadioAssets } from "./radio-assets";
+import { renderRadioVideo } from "./radio-compositor";
 import { AUDIO_CHAIN_VERSION, exportPeakGuard } from "./audio-limits";
 import { parseRemasterArg } from "./remaster-arg";
 import { parseLifeNewCount } from "./life-new-arg";
@@ -658,6 +665,49 @@ const AMBIENT_MUSIC_GAIN = 0.4;
 const IMAGE_PARALLEL = 4;
 
 type SoundtrackOptions = { dir: string; noMusic?: boolean; music?: string | null; musicGain?: number; duck?: boolean; sfx?: string | null };
+
+/** Dữ liệu định thời của cảnh radio trước khi gửi sang Film Editor. */
+type RadioTimelineInput = {
+  /** Các đoạn nền theo thứ tự phát. */
+  segments: Awaited<ReturnType<typeof prepareRadioAssets>>["segments"];
+  /** Phụ đề có mốc thời gian từ bản thu. */
+  cues: Cue[];
+};
+
+/** Mốc cảnh và nền chia sẻ một trục thời gian với giọng đọc và Film Editor. */
+function radioSceneTimeline({ segments, cues }: RadioTimelineInput) {
+  let start = 0;
+  const scenes = [];
+  for (const segment of segments) {
+    const end = start + segment.seconds;
+    const text = cueTextBetween(cues, start, end);
+    scenes.push({ start, end, text });
+    start = end;
+  }
+
+  return scenes;
+}
+
+/** Tài nguyên hình của một lượt radio, cùng soundtrack đã duyệt của video dài. */
+type RadioBodyInput = SoundtrackOptions & {
+  assets: Awaited<ReturnType<typeof prepareRadioAssets>>;
+  channel: string;
+  narration: Narration;
+};
+
+/** Sóng âm lấy từ giọng gốc, bản phát dùng nhạc và hiệu ứng do Film Editor duyệt. */
+async function renderRadioBody(radioBody: RadioBodyInput): Promise<{ out: string; appliedCrewClips?: ReadonlyMap<number, string> }> {
+  const { dir, channel, narration, assets } = radioBody;
+  const out = path.join(dir, "long-radio.mp4");
+  const soundtrack = path.join(dir, `radio-mix-${randomUUID()}.m4a`);
+  try {
+    await mixSoundtrack({ ...radioBody, voiceFile: narration.audio, out: soundtrack });
+    await renderRadioVideo({ ...assets, dir, channel, narration, out, soundtrack });
+    return { out };
+  } finally {
+    await rm(soundtrack, { force: true });
+  }
+}
 
 /**
  * Đồ thị trộn tiếng: giọng (input `voice`) + nhạc nền (có ducking) + tiếng hiệu ứng. Trả các input phụ (đặt SAU input giọng),
@@ -1696,10 +1746,16 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
   await uploadAsset(videoId, releaseId, video.out);
   track.finish("video");
   await track.flush();
-  await db()
-    .update(videos)
-    .set({ status: "ready", meta, durationSec: Math.round(long.seconds), publishAt: null, uploadStatus: "none", updatedAt: new Date() })
-    .where(eq(videos.id, videoId));
+  const completedChapter = {
+    status: "ready", // clean-scan-allow: giá trị enum Postgres video_status của chương đã dựng.
+    uploadStatus: "none", // clean-scan-allow: chương dùng để ghép tập không có lượt tải YouTube.
+    meta,
+    radioClipIds: [],
+    durationSec: Math.round(long.seconds),
+    publishAt: null,
+    updatedAt: new Date(),
+  } satisfies Partial<typeof videos.$inferInsert>;
+  await db().update(videos).set(completedChapter).where(eq(videos.id, videoId));
   if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
   console.log(`✔ Xong chương nội bộ #${videoId} (${Math.round(long.seconds / 60)} phút, ${n} ảnh)`);
 }
@@ -1855,7 +1911,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Chuyện đời hay được sửa tay rồi render lại: cache meta/cảnh gắn với nội dung truyện để bản sửa không dùng lại meta cũ.
     const tag = life ? `-${createHash("sha1").update(c.content).digest("hex").slice(0, 8)}` : "";
     // Chuyện đời kể ngôi "tôi": giọng theo giới tính người kể (mẹ kể → giọng nữ), không cố định theo bộ.
-    const voice = life ? lifeVoice(c.content, c.title) : s.ttsVoice;
+    const standardVoice = life ? lifeVoice(c.content, c.title) : s.ttsVoice;
     if (life) {
       // Truyện đã sửa từ lần render trước → bỏ đoạn video/Short cũ; GIỮ ảnh đã vẽ (user chốt: không vẽ lại) và giọng tts-* (tự kiểm theo văn bản).
       const markFile = path.join(dir, "content.tag");
@@ -1872,10 +1928,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     }
 
     // Mọi kênh đọc bằng VieNeu local (không rơi giọng cloud): người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
-    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     const longText = chapterNarration(c.content);
     // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
     const sourceScript = life ? await lifeVoiceScript(longText, dir, tag) : null;
+    const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
+    const radioNarrator = renderRadio ? sourceScript?.narrator : undefined;
+    const voice = radioNarrator ? radioNarratorVoice(radioNarrator) : standardVoice;
+    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     const opening = await directedOpeningFor({ content: c.content, sourceScript, longText, choose: async (quotes) => {
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
       const hookFile = path.join(dir, `hook-line-${selectionKey}.json`);
@@ -2009,22 +2068,35 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     meta = { ...meta, ttsEngine: ttsEngineId(engine), ...(life ? { lengthVariant: lifeLengthVariant(c.number) } : {}) };
     await finishCrewJob("voice", `Đọc ${Math.round(long.seconds)} giây`, ttsEngineId(engine));
 
-    // ── AI Agent: prompt ảnh từng cảnh.
-    // 1 ảnh ~25s (tách ~2–3 cảnh), tối đa 30 ảnh để vừa quota Cloudflare free 1 ngày (imageCount).
-    // Chuyện đời ít hành động: 1 ảnh ~40s, tối đa 18 ảnh (10 phút ≈ 15 ảnh).
+    if (renderRadio) {
+      track.start(IMAGE_PROGRESS_NODE);
+      await startCrewJob(IMAGE_ARTIST_ROLE);
+    }
+    const radio = renderRadio ? await prepareRadioAssets({
+      dir, story: narratedStory, outline: c.outline, characterLook: m.characterLook, narrator: radioNarrator,
+      seconds: long.seconds, cues: long.cues, log: (message) => track.log(IMAGE_PROGRESS_NODE, message),
+    }) : undefined;
+    const planTag = radio ? `${editTag}-radio` : editTag;
     const n = life ? Math.min(LIFE_MAX_IMAGES, Math.max(6, Math.round(long.seconds / LIFE_IMAGE_SECONDS))) : imageCount(long.seconds, false);
-    // Chuyện đời: đạo diễn AI chia cảnh theo diễn biến truyện; lỗi → cách cũ (chia đều theo thời gian + prompt từng lô).
-    const pacingVersion = life ? await choosePacingVersion({ dir, editTag, log: (msg) => track.log("agent", msg) }) : 2;
-    const directedPlan = life ? await planLifeScenes({ dir, tag: editTag, contentTag: tag, legacyStories: () => sourceScript && openingVariantScripts(sourceScript, longText).map((variant) => variant.turns.map((turn) => stripTags(turn.text)).join("\n")) || [], story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: lifeSceneTarget({ seconds: long.seconds, version: pacingVersion }), pacingVersion, track }) : null;
-    const longScenes = directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
-    const sceneTexts = longScenes.map(scene => scene.text);
-    const sceneRequest = scenesRequest(m.characterLook, sceneTexts, life);
-    const trackedScenes = clip(sceneRequest);
+    const planSceneImages = life && !radio;
+    const pacingVersion = planSceneImages ? await choosePacingVersion({ dir, editTag, log: (msg) => track.log("agent", msg) }) : 2;
+    const directedPlan = planSceneImages ? await planLifeScenes({ dir, tag: editTag, contentTag: tag, legacyStories: () => sourceScript && openingVariantScripts(sourceScript, longText).map((variant) => variant.turns.map((turn) => stripTags(turn.text)).join("\n")) || [], story: narratedStory, characterLook: m.characterLook, narration: long, targetScenes: lifeSceneTarget({ seconds: long.seconds, version: pacingVersion }), pacingVersion, track }) : null;
+    const longScenes = radio ? radioSceneTimeline({ segments: radio.segments, cues: long.cues }) : directedPlan?.scenes ?? splitScenes(long.cues, n, long.seconds);
+    const sceneTexts = longScenes.map((scene) => scene.text);
+    const sceneCache = path.join(dir, `long-scenes-${n}${editTag}.json`);
+    const longPrompts = radio ? radio.segments.map(({ query }) => ({ prompt: query, action: false, hero: false })) :
+      directedPlan?.prompts ?? (await cached(sceneCache, () => scenePrompts(m.characterLook, sceneTexts, life)));
 
-    track.set({ prompts: { meta: trackedMetaPrompt, scenes: trackedScenes } });
-    const longPrompts = directedPlan?.prompts ?? (await cached(path.join(dir, `long-scenes-${n}${editTag}.json`), () => scenePrompts(m.characterLook, longScenes.map((x) => x.text), life)));
-    await matchImagesToPlan(dir, directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : `split${life ? editTag : ""}`, (msg) => track.log("images", msg));
-    await savePlanCache(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", e instanceof Error ? e.message : e));
+    if (!radio) {
+      const sceneRequest = scenesRequest(m.characterLook, sceneTexts, life);
+      const trackedScenes = clip(sceneRequest);
+      const prompts = { meta: trackedMetaPrompt, scenes: trackedScenes };
+      track.set({ prompts });
+      const splitTag = life ? `split${editTag}` : "split";
+      const cacheTag = directedPlan ? lifePlanTag({ version: pacingVersion, editTag }) : splitTag;
+      await matchImagesToPlan(dir, cacheTag, (msg) => track.log("images", msg));
+      await savePlanCache(videoId, releaseId, dir).catch((error: unknown) => console.warn("⚠ Lưu kế hoạch cảnh vào release lỗi:", error));
+    }
     track.tick("agent", "long", `${longScenes.length} prompt cảnh video dài${directedPlan ? " (đạo diễn AI)" : ""}`);
     track.model("agent", textProvider().lastModel);
     track.finish("agent");
@@ -2042,8 +2114,19 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     });
 
     // ── Vẽ ảnh + dựng video chạy đan xen: shot nào có ảnh là dựng luôn.
-    track.start("images", { long: longScenes.length });
-    const imageArtist = await startCrewJob("image-artist");
+    const imagesUsed = radio?.imagesUsed ?? longScenes.length;
+    if (radio) {
+      track.total(IMAGE_PROGRESS_NODE, LONG_VIDEO_PROGRESS, imagesUsed);
+    } else {
+      track.start(IMAGE_PROGRESS_NODE, { long: imagesUsed });
+    }
+    const imageArtist = openCrewJobs.get(IMAGE_ARTIST_ROLE) ?? await startCrewJob(IMAGE_ARTIST_ROLE);
+
+    if (radio) {
+      for (let image = 0; image < imagesUsed; image++) {
+        track.tick(IMAGE_PROGRESS_NODE, LONG_VIDEO_PROGRESS);
+      }
+    }
     if (runUrl && imageArtist.recordedId != null) {
       track.set({ sceneMatrix: { runUrl, imageJobId: imageArtist.recordedId } });
     }
@@ -2074,11 +2157,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     let prepareCrew: Parameters<typeof buildVideo>[0]["prepareCrew"];
     if (life) {
       const crew = { channel: "chuyen-doi" as const, recorder, ctx: crewCtx };
-      const edited = await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag: editTag, recorder, ctx: crewCtx });
+      const edited = await runLifeFilmEditor({ scenes: longScenes, cues: long.cues, seconds: long.seconds, dir, tag: planTag, recorder, ctx: crewCtx });
       longEdl = await refineEdlForRetention({ ...crew, edl: edited, shots: lifeDirectorShots(longScenes), script: c.content, cues: long.cues, seconds: long.seconds });
       longEdl = { ...longEdl, music: scoreLifeHook(longEdl.music, lifeHookSeconds, long.seconds) };
       const retained = longEdl;
-      if (await shouldPrepareCrewMedia(retained)) {
+      if (!radio && await shouldPrepareCrewMedia(retained)) {
         prepareCrew = async (frames) => {
           const media = await prepareCrewMedia({ ...crew, edl: retained, frames, artistFrames: frames, dir, videoId });
           longEdl = media.edl;
@@ -2092,7 +2175,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const imageLessons = await lessonsFor({ role: "image-artist", channel: s.channel });
     if (longEdl) music = await renderLifeScore({ dir, music: longEdl.music, seconds: long.seconds, aiTracksByMood });
     const generatedSfx = longEdl ? await generatedSfxTrack({ dir, events: longEdl.sfx, seconds: long.seconds, synthesizeMissing: true }) : null;
-    const longVideo = await buildVideo({
+    const sceneBody: Parameters<typeof buildVideo>[0] = {
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes, imageLessons,
       w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
@@ -2104,7 +2187,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         indices.add(index);
         failedLongImages.set(error, indices);
       } }, prepareCrew,
-    });
+    };
+    const channel = channelProfile(s.channel).youtubeTitle ?? s.title;
+    const sfx = generatedSfx?.file;
+    const longVideo = radio ? await renderRadioBody({
+      dir, assets: radio, channel, narration: long, music, musicGain: 1, duck: true, noMusic: !music, sfx,
+    }) : await buildVideo(sceneBody);
 
     // Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, chỉ chuyện đời — lịch sử có đường riêng ở
     // history-revision.ts) chạy TRƯỚC khi nối mở đầu kiểu Short: chuyện đời không có cold open trong EDL, mốc
@@ -2114,7 +2202,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     let qcProblems: string[] = [];
     let qcDecision: QcDecision = "held";
     let qc: VideoQc | null = null;
-    if (life) {
+    if (planSceneImages) {
       const { runLifeRevision } = await import("./life-revision");
       const revised = await runLifeRevision({
         videoId, title, file: longVideo.out, scenes: longScenes, actions: longPrompts.map((p) => Boolean(p.action)), narration: long, edl: longEdl!,
@@ -2148,7 +2236,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const legacyLifeCaption = life && !m.lifePublicationAudit;
     meta = legacyLifeCaption ? { ...meta, thumbnailText: primary?.caption ?? thumbText } : meta;
     const firstSceneImage = path.join(dir, "long-img-0.jpg");
-    const existingScene = life ? firstSceneImage : undefined;
+    const existingScene = planSceneImages ? firstSceneImage : undefined;
     const thumb = primary
       ? path.join(dir, PRIMARY_THUMB_FILE)
       : await thumbnail(dir, `${m.thumbnailPrompt}, ${m.characterLook}`, thumbText, { lifeCaption, src: existingScene }).catch(async (e) => {
@@ -2158,13 +2246,23 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 
           console.warn("⚠ Thumbnail AI lỗi, dùng ảnh đầu video:", e instanceof Error ? e.message : e);
           track.warn("images", "Thumbnail AI lỗi — dùng ảnh đầu video");
-          const fallback = thumbnail(dir, "", thumbText, { src: firstSceneImage, lifeCaption });
+          const cover = radio ? "radio-thumb-frame.jpg" : "long-img-0.jpg";
+          const src = path.join(dir, cover);
+
+          if (radio) {
+            await ffmpeg(["-i", longVideo.out, "-frames:v", "1", src]);
+          }
+
+          const fallback = thumbnail(dir, "", thumbText, { src, lifeCaption });
 
           return fallback;
         });
     await finishCrewJob("graphic", primary ? "Thumbnail chọn từ ảnh truyện" : "Thumbnail AI vẽ");
     track.finish("images");
-    await finishCrewJob("image-artist", `Vẽ ${longScenes.length} ảnh (${[...imageModels].join(", ") || "cache"})`, [...imageModels][0]);
+    const imageSummary = radio
+      ? `Radio: ${imagesUsed} ảnh cho thân truyện, ${radio.segments.length} đoạn nền.`
+      : `Vẽ ${longScenes.length} ảnh (${[...imageModels].join(", ") || "cache"})`;
+    await finishCrewJob(IMAGE_ARTIST_ROLE, imageSummary, [...imageModels][0]);
     // Mô tả đủ checklist vidIQ: mục lục theo mốc giọng đọc thật, link danh sách phát / chương trước, hashtag.
     const pl = life ? null : await seriesPlaylist(s.id);
     const descriptionContext = {
@@ -2179,6 +2277,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       if (attribution) meta = { ...meta, description: `${meta.description}\n\n${attribution}` };
     }
     if (!longEdl) meta.musicSources = music ? musicSourcesForFiles([music]) : [];
+    if (radio?.stockCredit) {
+      const creditedDescription = `${meta.description}\n\n${radio.stockCredit}`;
+      if (Buffer.byteLength(creditedDescription) <= DESCRIPTION_BYTE_LIMIT) {
+        meta.description = creditedDescription;
+      }
+    }
     const metaFile = path.join(dir, "youtube.txt");
     await writeFile(metaFile, `${meta.title}\n\n${meta.description}\n\nTags: ${meta.tags.join(", ")}\n\n--- SHORT ---\n${meta.shortTitle}\n\n${meta.shortDescription}\n`);
 
@@ -2187,9 +2291,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const uploadStart = Date.now();
     const exportFile = await fitForRelease(keptLong, fullSeconds);
     if (!qc || exportFile !== keptLong) {
+      const context = radio
+        ? [title, promptText(QcPromptKey.RadioContext), v.meta?.qcReturn?.note].filter(Boolean).join("\n")
+        : `Kiểm tra bản xuất đầy đủ của "${title}", gồm cả phần mở đầu và chuyển cảnh vào thân phim.`;
       const finalReview = await reviewFinalExport({
-        videoId, file: exportFile, channel: "chuyen-doi", cues: fullCues, seconds: fullSeconds,
-        context: `Kiểm tra bản xuất đầy đủ của "${title}", gồm cả phần mở đầu và chuyển cảnh vào thân phim.`,
+        videoId, file: exportFile, channel: LIFE_STORY_CHANNEL, cues: fullCues, seconds: fullSeconds, context,
         policy: await publishPolicy("chuyen-doi"),
       });
       // Joining an intro or re-encoding does not resolve an outstanding body revision.
@@ -2201,11 +2307,13 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const assetId = await uploadAsset(videoId, releaseId, exportFile, "long.mp4");
     if (!assetId && process.env.GITHUB_ACTIONS) throw new Error("Chưa lưu được bản xuất đã QC lên release.");
     const exportQc = assetId ? bindExportQc({ qc, assetId, timing: { kind: "export" } }) : null;
-    if (assetId && longEdl && keptLong === longVideo.out) {
+    const editableSceneEdl = !radio && keptLong === longVideo.out ? longEdl : undefined;
+
+    if (assetId && editableSceneEdl) {
       const source: ManualSource = {
         version: 1, assetId, channel: "chuyen-doi", seconds: long.seconds,
         bodyOffset: 0,
-        shots: lifeDirectorShots(longScenes), cues: long.cues, edl: longEdl,
+        shots: lifeDirectorShots(longScenes), cues: long.cues, edl: editableSceneEdl,
       };
       if (releaseId && !longVideo.appliedCrewClips?.size) {
         source.bundle = await snapshotLifeInput({
@@ -2223,7 +2331,9 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       }
       await saveManualSource(videoId, source).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất chuyện đời:", error));
     }
-    if (assetId && (!longEdl || keptLong !== longVideo.out)) meta.exportCaptions = { assetId, cues: fullCues };
+    if (assetId && !editableSceneEdl) {
+      meta.exportCaptions = { assetId, cues: fullCues };
+    }
     console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
@@ -2241,17 +2351,16 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       meta.renderPublicationPending = true;
       if (publish && assetId) meta.renderAutoPublishAsset = assetId;
     }
+    const radioClipIds = radio?.radioClipIds ?? [];
     // `ready`/`published` và `uploading` ghi cùng lúc để màn flow không ngừng cập nhật trực tiếp giữa hai bước.
-    await db()
-      .update(videos)
-      .set({
-        status: finalVideoStatus(qcDecision, onYoutube),
-        meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
-        qc: exportQc,
-        error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
-        ...(publish && !ordered ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
-      })
-      .where(eq(videos.id, videoId));
+    const completedExport = {
+      status: finalVideoStatus(qcDecision, onYoutube),
+      radioClipIds, meta, durationSec: Math.round(fullSeconds), publishAt, updatedAt: new Date(),
+      qc: exportQc,
+      error: qcProblems.length ? qcProblems.join("\n").slice(0, 2000) : null,
+      ...(publish && !ordered ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
+    };
+    await db().update(videos).set(completedExport).where(eq(videos.id, videoId));
     // QC giữ lại (held/reject/approval) đã có cảnh báo riêng từ `runLifeRevision` (`qcHeldOrRejectWarning`) —
     // "Video sẵn sàng" chỉ đúng khi QC cho tự đăng (hoặc không đi đường QC mới).
     if (qcProblems.length === 0) {

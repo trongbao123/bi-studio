@@ -1,0 +1,30 @@
+name: Import radio background
+on:
+  workflow_dispatch:
+    inputs:
+      clip_id:
+        description: ID clip Pixabay đang chờ trong thư viện
+        type: string
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: radio-clip-import-${{ inputs.clip_id }}
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/import-radio-clip.mjs
+        env:
+          CLIP_ID: ${{ inputs.clip_id }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GH_TOKEN: ${{ github.token }}

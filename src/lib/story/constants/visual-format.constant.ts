@@ -1,0 +1,10 @@
+import { LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE } from "./life-voice.constant";
+
+/** Hồ sơ kênh sở hữu định dạng radio truyện đời. */
+export const LIFE_STORY_CHANNEL = "chuyen-doi";
+
+/** Giọng dùng để tra preset TTS khớp người kể trong hồ sơ phân vai. */
+export const RADIO_NARRATOR_VOICE = { male: LIFE_TTS_VOICE, female: LIFE_TTS_VOICE_FEMALE } as const;
+
+/** Giới hạn byte UTF-8 trước khi nối thêm ghi công stock vào mô tả YouTube. */
+export const DESCRIPTION_BYTE_LIMIT = 5000;

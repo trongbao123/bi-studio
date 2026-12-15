@@ -1,3 +1,6 @@
+import { usesRadioFormat } from "@/lib/story/visual-format";
+import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
 // requc:<id>[+<id>…] — chạy lại RIÊNG QC AI trên bản xuất đã có (long.mp4 = qc.sourceAssetId), không dựng lại (~4,5h).
 // Dùng đúng đường QC và chính sách của lượt dựng: `reviewFinalExport` → `qcDecisionStatus` → `shouldAutoPublish`.
 // QC lại vẫn lỗi thì giữ nguyên video. CLI: render.ts "requc:<id>[+<id>…]".
@@ -46,9 +49,11 @@ async function requcVideo(videoId: number): Promise<boolean> {
     await downloadReleaseAsset(assetId, file);
     const seconds = await duration(file);
     const title = v.meta?.title ?? c.title;
+    const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
+    const context = renderRadio ? `${title}\n${promptText(QcPromptKey.RadioContext)}` : `Kiểm tra lại bản xuất "${title}" (chạy lại QC AI, hình và tiếng giữ nguyên).`;
     const review = await reviewFinalExport({
       videoId, file, channel, cues: [], seconds,
-      context: `Kiểm tra lại bản xuất "${title}" (chạy lại QC AI, hình và tiếng giữ nguyên).`,
+      context,
       policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
     });
     const outcome = requcOutcome(review);

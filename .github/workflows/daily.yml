@@ -24,6 +24,9 @@ jobs:
     timeout-minutes: 355 # video 90 phút dựng ~2 giờ 45; máy GitHub tối đa 360
     steps:
       - uses: actions/checkout@v4
+      - name: Restore fixed radio backgrounds
+        continue-on-error: true
+        uses: ./.github/actions/setup-radio-library
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
@@ -113,6 +116,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           VIDIQ_API_KEY: ${{ secrets.VIDIQ_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           POLLINATIONS_TOKEN: ${{ secrets.POLLINATIONS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           # Runner nhà: số chương render song song + tắt/bật tự gọi lượt kế tiếp (biến repo).

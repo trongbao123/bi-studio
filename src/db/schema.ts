@@ -1,5 +1,10 @@
+import { RadioClipSource } from "@/lib/enums/RadioClipSource.enum";
+import { sql } from "drizzle-orm";
+import type { RadioScene } from "../../pipeline/enums/RadioScene.enum";
+import { RadioImportStatus } from "@/lib/radio-library-types";
+import type { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import type { ManualEditLease } from "@/lib/crew/manual-edit-lease";
-import { bigint, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
@@ -228,6 +233,10 @@ export const videos = pgTable("videos", {
     .notNull()
     .references(() => chapters.id, { onDelete: "cascade" }),
   status: videoStatus("status").notNull().default("queued"),
+  /** ID Pixabay theo từng đoạn của bản dựng thành công gần nhất. */
+  radioClipIds: integer("radio_clip_ids").array().notNull().default([]),
+  /** Null giữ cách dựng của video đã xếp hàng trước khi có format radio. */
+  visualFormat: text("visual_format").$type<VisualFormat>(),
   meta: jsonb("meta").$type<VideoMeta>(),
   /** Tên file asset trong release → id asset GitHub, dùng để tải qua /api/videos/[id]/[file]. */
   assets: jsonb("assets").$type<Record<string, number>>().notNull().default({}),
@@ -374,3 +383,19 @@ export const places = pgTable("places", {
   lon: doublePrecision("lon"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/** File nền được quản lý bằng ID Pixabay trong thư viện Release. */
+export const radioClips = pgTable("radio_clips", {
+  id: integer("id").primaryKey(),
+  source: text().$type<RadioClipSource>().notNull().default(RadioClipSource.Library),
+  scene: text("scene").$type<RadioScene>().notNull(),
+  seconds: doublePrecision("seconds").notNull(),
+  status: text("status").$type<`${RadioImportStatus}`>().notNull().default(RadioImportStatus.Ready),
+  disabled: boolean("disabled").notNull().default(false),
+  posterUrl: text("poster_url").notNull(),
+  previewUrl: text("preview_url").notNull(),
+}, table => [
+  check("radio_clips_scene_check", sql`${table.scene} IN ('village','rice','market','night','rain','hospital','river','house','kitchen','temple')`),
+  check("radio_clips_seconds_check", sql`${table.seconds} > 0`),
+  check("radio_clips_status_check", sql`${table.status} IN ('pending','ready','failed')`),
+]);

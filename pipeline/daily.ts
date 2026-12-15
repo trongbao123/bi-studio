@@ -1,3 +1,4 @@
+import { newVideoFormat } from "@/lib/story/visual-format";
 import { TREND_CHANNELS } from "@/lib/trends";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -428,7 +429,8 @@ async function settleWrittenChapter(s: Series, ch: WrittenChapter): Promise<void
   // báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
   if (s.autoApprove && !hasUnresolvedOpeningGate([ch])) {
     await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, ch.id));
-    await db().insert(videos).values({ chapterId: ch.id });
+    const visualFormat = newVideoFormat(s);
+    await db().insert(videos).values({ chapterId: ch.id, visualFormat });
   }
   await notify(`📝 <b>${escapeHtml(s.title)}</b> — chương ${ch.number}: ${escapeHtml(ch.title)} (${ch.words} từ)\n${writeOutcomeNote({ chapter: ch, autoApprove: s.autoApprove })}`);
 }

@@ -1,0 +1,23 @@
+name: Restore radio backgrounds
+description: Cache the encrypted archive and open it for the render runner
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        key: radio-backgrounds-v1-encrypted
+        path: .cache/radio-release/radio-backgrounds.enc
+    # Search receipts carry public Pixabay results. Raw clips stay on the runner.
+    - uses: actions/cache@v4
+      with:
+        key: pixabay-search-v1-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: pixabay-search-v1-
+        path: |
+          ~/.cache/bi-studio/radio-stock/*.json
+          ~/.cache/bi-studio/radio-stock/quota-reset.txt
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        echo "RADIO_STOCK_CACHE_DIR=$HOME/.cache/bi-studio/radio-stock" >> "$GITHUB_ENV"
+        python3 scripts/radio-library-release.py restore --archive-cache .cache/radio-release
