@@ -80,6 +80,12 @@ it.each(["held", "awaiting_approval"])("hiển thị nhận xét mở đầu khi
   const elderOpeningWarning = "Câu giới thiệu còn ghép hai ý.";
   vi.mocked(videoPanel).mockResolvedValue({ ...HELD_PANEL, card: { ...HELD_VIDEO_CARD, status }, elderOpeningWarning } as never);
   const panel = await VideoPanel({ id: HELD_VIDEO_CARD.id });
-  const body = findByClass(panel, "space-y-4");
-  expect(JSON.stringify(body?.props.children)).toContain(elderOpeningWarning);
+  expect(containsText(panel, elderOpeningWarning)).toBe(true);
 });
+
+/** Read visible text children without serializing React component internals. */
+function containsText(node: ReactNode, text: string): boolean {
+  if (typeof node === "string") return node.includes(text);
+  if (Array.isArray(node)) return node.some(child => containsText(child, text));
+  return isValidElement<{ children?: ReactNode }>(node) && containsText(node.props.children, text);
+}
