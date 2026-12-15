@@ -30,3 +30,12 @@ it.each([
 
   expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: expected });
 });
+
+it("AC-4 keeps the catalogued elderly voice under a channel-wide alternate engine setting", () => {
+  vi.stubEnv("TTS_ENGINE", "ivoi");
+  vi.stubEnv("IVOI_API_KEY", "fixture");
+  const elderNarrator = { age: 71, gender: "male" } as const;
+  const engines = narratorEngines({ life: true, history: false, voice: "", elderNarrator });
+
+  expect(engines.map(engine => engine.narrator)).toEqual(["Thiền Tâm Đức"]);
+});
