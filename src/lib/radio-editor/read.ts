@@ -17,7 +17,7 @@ async function readRadioSource(videoId: number) {
   const [video] = await db().select({
     videoId: videos.id, title: chapters.title, visualFormat: videos.visualFormat,
     genre: series.genre, channel: series.channel, assets: videos.assets, meta: videos.meta,
-    progress: videos.progress, durationSec: videos.durationSec,
+    qc: videos.qc, progress: videos.progress, durationSec: videos.durationSec,
   }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id))
     .innerJoin(series, eq(chapters.seriesId, series.id)).where(eq(videos.id, videoId)).limit(1);
   if (!video || !usesRadioFormat({ visualFormat: video.visualFormat, series: video })) return null;
@@ -34,11 +34,12 @@ async function readRadioSource(videoId: number) {
     ...video, clips, title: video.meta?.title || video.title, scenes: progress.scenes?.long ?? [],
     radioTimeline: video.meta?.radioTimeline, captions: video.meta?.exportCaptions, music: video.meta?.musicSources?.map(track => track.asset) ?? [],
   };
-  const live = buildRadioEditorSource(recording);
+  const reviewedAssetId = video.qc?.sourceAssetId;
+  const live = { ...buildRadioEditorSource(recording), reviewedAssetId };
   if (!baseline) return { source: live, renderedRevision: 0 };
 
   const source: RadioEditorModel = {
-    ...baseline.source, currentAssetId, title: live.title, videoUrl: live.videoUrl, audioUrl: live.audioUrl,
+    ...baseline.source, reviewedAssetId, currentAssetId, title: live.title, videoUrl: live.videoUrl, audioUrl: live.audioUrl,
     clips: live.clips, portraits: live.portraits,
   };
 

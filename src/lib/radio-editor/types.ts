@@ -92,6 +92,8 @@ export interface RadioEditorModel {
   readOnlyReason: string | null;
   /** Nháp còn thay đổi thực tế so với bản đã xuất gần nhất. */
   hasExportChanges?: boolean;
+  /** ID của file đã được QC, chỉ hiển thị khi khớp bản dài hiện tại. */
+  reviewedAssetId?: number;
   /** Khóa video trong Studio. */
   videoId: number;
   /** Tiêu đề bản dựng hoặc tên chương chưa dựng. */

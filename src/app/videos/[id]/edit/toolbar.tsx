@@ -1,12 +1,11 @@
+import type { RadioEditorModel } from "@/lib/radio-editor/types";
 import Link from "next/link";
 import { ArrowLeft, Clapperboard, History, Sparkles, Upload } from "lucide-react";
 
 /** Lệnh cấp video luôn thao tác trên revision đang xem. */
 interface ToolbarProps {
-  /** Video được mở lại khi đóng editor. */
-  videoId: number;
-  /** Tên bản dựng trên thanh tiêu đề. */
-  title: string;
+  /** Metadata và chứng cứ soát của bản đang xem. */
+  model: RadioEditorModel;
   /** Trạng thái mở của bảng lịch sử. */
   historyOpen: boolean;
   /** Câu hợp lệ và runner có thể nhận yêu cầu. */
@@ -23,8 +22,7 @@ interface ToolbarProps {
 
 /** Các lệnh chính của xưởng và đường quay về trang video. */
 export function RadioToolbar({
-  videoId,
-  title,
+  model,
   historyOpen,
   canSuggest,
   canExport,
@@ -32,16 +30,18 @@ export function RadioToolbar({
   onSuggest,
   onExport,
 }: ToolbarProps) {
+  const reviewed = model.currentAssetId !== null && model.reviewedAssetId === model.currentAssetId && !model.hasExportChanges;
+
   return (
     <header className="ve-header">
-      <Link href={`/videos/${videoId}`} className="ve-back" aria-label="Về trang video">
+      <Link href={`/videos/${model.videoId}`} className="ve-back" aria-label="Về trang video">
         <ArrowLeft size={18} />
       </Link>
       <div className="ve-title">
         <span>
-          <Clapperboard size={14} /> Xưởng phim <b>/</b> RADIO
+          <Clapperboard size={14} /> Xưởng phim <b>/</b> RADIO <small className="ve-review">{reviewed ? "Đã soát" : "Chưa soát"}</small>
         </span>
-        <h1>{title}</h1>
+        <h1>{model.title}</h1>
       </div>
       <div className="ve-actions">
         <button aria-expanded={historyOpen} onClick={onHistory}>

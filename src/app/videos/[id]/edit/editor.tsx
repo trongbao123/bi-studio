@@ -49,8 +49,7 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
   return (
     <div className="ve-workspace">
       <RadioToolbar
-        videoId={model.videoId}
-        title={model.title}
+        model={model}
         historyOpen={draftControls.openHistory}
         canSuggest={model.editable && !!cue && !draftControls.busy}
         canExport={model.editable && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}

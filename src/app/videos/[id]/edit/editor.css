@@ -73,6 +73,12 @@
   font-weight: 600;
   font-size: 12px;
 }
+.ve-review {
+  border-left: 1px solid var(--ve-edge);
+  padding-left: 8px;
+  color: var(--muted);
+  font-weight: 500;
+}
 .ve-title b {
   color: var(--muted);
 }

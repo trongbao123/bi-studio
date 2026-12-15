@@ -1,3 +1,4 @@
+import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
 import { RADIO_EXPORT_CONTRACT } from "@/lib/radio-editor/constants/export.constant";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { randomUUID } from "node:crypto";
@@ -57,7 +58,7 @@ async function narratorPortrait(portrait: PortraitInput) {
   const tag = `edit-${revision ?? "base"}`;
   const name = portrait.segment.portraitFile ?? `radio-narrator-${tag}.png`;
   if (!/^radio-narrator-[\w-]+\.png$/u.test(name)) {
-    throw new Error("Ảnh người kể không thuộc bản dựng.");
+    throw new RadioEditConflict("Ảnh người kể không thuộc bản dựng.");
   }
 
   const file = path.join(portrait.dir, name);
@@ -68,11 +69,11 @@ async function narratorPortrait(portrait: PortraitInput) {
     }
   } else {
     if (portrait.segment.portraitFile) {
-      throw new Error("Ảnh người kể đã chọn không còn trên Release.");
+      throw new RadioEditConflict("Ảnh người kể đã chọn không còn trên Release.");
     }
 
     if (!revision) {
-      throw new Error("Bản cũ thiếu chân dung gốc. Hãy chọn ảnh hoặc yêu cầu vẽ chân dung cho đoạn.");
+      throw new RadioEditConflict("Bản cũ thiếu chân dung gốc. Hãy chọn ảnh hoặc yêu cầu vẽ chân dung cho đoạn.");
     }
 
     const original = path.join(portrait.dir, `${tag}.jpg`);
@@ -81,7 +82,7 @@ async function narratorPortrait(portrait: PortraitInput) {
     await ffmpeg(["-i", original, "-vf", RADIO_PICTURE.matte, "-frames:v", "1", file]);
     const portraitId = await uploadAsset(portrait.snapshot.source.videoId, portrait.releaseId, file);
     if (!portraitId) {
-      throw new Error("Không lưu được chân dung trên Release.");
+      throw new RadioEditConflict("Không lưu được chân dung trên Release.");
     }
 
     return { file, name, id: portraitId };
@@ -194,7 +195,7 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
   const baseId = snapshot.assets[RadioMediaFile.Long];
   const voiceId = snapshot.assets[RadioMediaFile.Narration];
   if (!voiceId) {
-    throw new Error("Release chưa có giọng kể để dựng radio.");
+    throw new RadioEditConflict("Release chưa có giọng kể để dựng radio.");
   }
 
   await downloadReleaseAsset(voiceId, dry);
@@ -245,7 +246,7 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
     }
 
     if (!segment.clipId) {
-      throw new Error("Bản gốc thiếu ID nền của đoạn. Hãy chọn một clip trong thư viện.");
+      throw new RadioEditConflict("Bản gốc thiếu ID nền của đoạn. Hãy chọn một clip trong thư viện.");
     }
 
     const clip = await materializeRadioEditorClip({ directory: dir, id: segment.clipId });
@@ -309,12 +310,12 @@ export async function runRadioEditorJob(jobId: number) {
     const sourceChanged = (video?.assets[RadioMediaFile.Long] ?? null) !== snapshot.currentAssetId;
     const invalidSource = !video || sourceChanged || video.visualFormat !== VisualFormat.RADIO;
     if (invalidSource) {
-      throw new Error("Nguồn RADIO đã đổi.");
+      throw new RadioEditConflict("Nguồn RADIO đã đổi.");
     }
 
     const releaseId = await ensureRelease(videoId, false);
     if (!releaseId) {
-      throw new Error("Runner không mở được Release.");
+      throw new RadioEditConflict("Runner không mở được Release.");
     }
 
     const story = context.chapter.content ?? "";
@@ -327,7 +328,7 @@ export async function runRadioEditorJob(jobId: number) {
     const assetId = await uploadAsset(videoId, releaseId, file, `edit-export-${jobId}-${token}.mp4`);
     const voiceId = await uploadAsset(videoId, releaseId, rendered.voice, `edit-voice-${jobId}.m4a`);
     if (!assetId || !voiceId) {
-      throw new Error("Không lưu được bản xuất lên Release.");
+      throw new RadioEditConflict("Không lưu được bản xuất lên Release.");
     }
 
     const verdict = videoQcFromRevision(review);
@@ -349,7 +350,7 @@ export async function runRadioEditorJob(jobId: number) {
     await withReservedTransaction(async connection => {
       const [owned] = await connection.select({ status: crewJobs.status }).from(crewJobs).where(eq(crewJobs.id, jobId)).for("update");
       if (owned?.status !== RadioJobStatus.Running) {
-        throw new Error("Lượt xuất đã hết hạn.");
+        throw new RadioEditConflict("Lượt xuất đã hết hạn.");
       }
 
       const [accepted] = await connection.update(videos).set({
@@ -358,18 +359,19 @@ export async function runRadioEditorJob(jobId: number) {
         meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${JSON.stringify({ exportCaptions, radioTimeline })}::jsonb`,
       }).where(eligibleVideo).returning({ id: videos.id });
       if (!accepted) {
-        throw new Error("Nguồn hoặc trạng thái video đã đổi trước khi hoàn thành.");
+        throw new RadioEditConflict("Nguồn hoặc trạng thái video đã đổi trước khi hoàn thành.");
       }
 
       await connection.update(crewJobs).set({ status: RadioJobStatus.Done, finishedAt: new Date(), summary: "Đã xuất, chờ chủ kênh duyệt.",
         output: { ...snapshot, outputAssetId: assetId } }).where(eq(crewJobs.id, jobId));
     });
   } catch (error) {
-    await db().update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: new Date(), summary: "Lượt xuất RADIO thất bại." })
+    const summary = error instanceof RadioEditConflict ? error.message : "Runner không hoàn tất bản xuất RADIO.";
+    await db().update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: new Date(), summary })
       .where(and(eq(crewJobs.id, jobId), eq(crewJobs.status, RadioJobStatus.Running)));
     const stage = error instanceof Error ? error.name : "runner";
     console.error("Lượt xuất RADIO thất bại", { jobId, stage });
-    throw new Error("Runner không hoàn tất bản xuất RADIO.");
+    throw new RadioEditConflict(summary);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -1,3 +1,4 @@
+import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
 import path from "node:path";
 import { writeFile } from "node:fs/promises";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
@@ -55,24 +56,33 @@ interface VoiceWindowsInput {
 
 /** Nối các khoảng gốc và câu thay thế trên cùng đồng hồ, giữ nguyên mọi khoảng lặng. */
 async function replaceVoiceWindows(audio: VoiceWindowsInput) {
-  const lines: string[] = ["ffconcat version 1.0"];
+  const parts: string[] = [];
+  const originalSlice = async (start: number, end: number) => {
+    const name = `${path.basename(audio.output)}-${parts.length}.wav`;
+    const file = path.join(audio.dir, name);
+    const seconds = end - start;
+    await ffmpeg(["-ss", String(start), "-i", audio.original, "-vn", "-af", "apad", "-t", String(seconds),
+      "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", file]);
+    parts.push(`file '${name}'`);
+  };
   let cursor = 0;
   for (const item of audio.windows) {
     if (item.start < cursor) {
-      throw new Error("Các câu cần đọc lại có timestamp chồng nhau.");
+      throw new RadioEditConflict("Các câu cần đọc lại có timestamp chồng nhau.");
     }
 
     if (item.start > cursor) {
-      lines.push(`file '${audio.original}'`, `inpoint ${cursor}`, `outpoint ${item.start}`, `duration ${item.start - cursor}`);
+      await originalSlice(cursor, item.start);
     }
-    lines.push(`file '${item.file}'`, `outpoint ${item.end - item.start}`, `duration ${item.end - item.start}`);
+    parts.push(`file '${path.basename(item.file)}'`);
     cursor = item.end;
   }
-  if (cursor < audio.seconds) lines.push(`file '${audio.original}'`, `inpoint ${cursor}`, `outpoint ${audio.seconds}`);
+  if (cursor < audio.seconds) {
+    await originalSlice(cursor, audio.seconds);
+  }
   const list = path.join(audio.dir, `${path.basename(audio.output)}.txt`);
-  await writeFile(list, lines.join("\n"));
-  await ffmpeg(["-segment_time_metadata", "1", "-f", "concat", "-safe", "0", "-i", list, "-map", "0:a:0",
-    "-af", "aselect=concatdec_select,asetpts=N/SR/TB,apad", "-t", String(audio.seconds), "-c:a", "aac", "-b:a", "160k", audio.output]);
+  await writeFile(list, parts.join("\n"));
+  await ffmpeg(["-f", "concat", "-i", list, "-map", "0:a:0", "-af", "apad", "-t", String(audio.seconds), "-c:a", "aac", "-b:a", "160k", audio.output]);
 }
 
 /** Chỉ đọc lại lời đã đổi. AMix cũ thiếu stem nhạc giữ được soundtrack ngoài cửa sổ thay lời. */
@@ -88,7 +98,7 @@ export async function radioEditorAudio(request: RadioAudioRequest) {
 
     const edit = request.snapshot.edits.findLast(item => item.change.kind === RadioEditKind.Speech && item.change.cueIndex === cue.index);
     if (!edit) {
-      throw new Error("Câu đã đổi thiếu revision lời đọc.");
+      throw new RadioEditConflict("Câu đã đổi thiếu revision lời đọc.");
     }
 
     const name = `radio-voice-${edit.revision}.m4a`;
@@ -112,18 +122,17 @@ export async function radioEditorAudio(request: RadioAudioRequest) {
 
 
   const seconds = request.snapshot.source.duration;
-  const dry = path.join(request.dir, "original-dry.wav");
   const voice = path.join(request.dir, "editor-voice.m4a");
   const mix = path.join(request.dir, "editor-mix.m4a");
 
-  await ffmpeg(["-i", request.dry, "-vn", "-ar", "48000", "-ac", "2", dry]);
   const replacements: TimedSpeechFile[] = [];
   for (const item of windows) {
     const wav = `${item.file}.wav`;
-    await ffmpeg(["-i", item.file, "-ar", "48000", "-ac", "2", wav]);
+    const seconds = item.end - item.start;
+    await ffmpeg(["-i", item.file, "-af", "apad", "-t", String(seconds), "-ar", "48000", "-ac", "2", wav]);
     replacements.push({ ...item, file: wav });
   }
-  await replaceVoiceWindows({ dir: request.dir, original: dry, output: voice, seconds, windows: replacements });
+  await replaceVoiceWindows({ dir: request.dir, original: request.dry, output: voice, seconds, windows: replacements });
   const musicId = request.snapshot.assets["radio-music.m4a"];
   const sfxId = request.snapshot.assets["radio-sfx.m4a"];
   if (musicId || sfxId) {
@@ -141,9 +150,7 @@ export async function radioEditorAudio(request: RadioAudioRequest) {
     const { mixSoundtrack } = await import("./render");
     await mixSoundtrack({ dir: request.dir, voiceFile: voice, music, sfx, musicGain: 1, duck: true, noMusic: !music, out: mix });
   } else {
-    const soundtrack = path.join(request.dir, "original-mix.wav");
-    await ffmpeg(["-i", request.mix, "-vn", "-ar", "48000", "-ac", "2", soundtrack]);
-    await replaceVoiceWindows({ dir: request.dir, original: soundtrack, output: mix, seconds, windows: replacements });
+    await replaceVoiceWindows({ dir: request.dir, original: request.mix, output: mix, seconds, windows: replacements });
   }
 
   return { voice, mix };
