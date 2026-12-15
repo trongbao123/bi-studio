@@ -123,7 +123,7 @@ async function fetchStockFile(link: string) {
 }
 
 /** Truyền từng khối xuống file tạm. File chỉ xuất hiện trong cache sau khi probe thành công. */
-async function downloadClip(source: ClipDownload) {
+export async function downloadClip(source: ClipDownload) {
   const download = await fetchStockFile(source.link);
   if (!download.ok || !download.body) {
     throw new StockFailure(`HTTP ${download.status}`);
@@ -283,6 +283,10 @@ async function resolveSupplement(search: SupplementRequest) {
 
 /** Một phần nền giữ nguyên thời lượng cả khi không có clip stock. */
 export type RadioBackground = {
+  /** ID thực sự được phát ở đúng vị trí, có thể trống với nền tĩnh. */
+  clipId?: number;
+  /** Bối cảnh của clip thay thế nếu kho thiếu bối cảnh đã định. */
+  actualScene?: RadioScene;
   /** Giây phát nền theo timeline. */
   seconds: number;
   /** Vắng file nghĩa là compositor dùng nền tĩnh. */
@@ -422,7 +426,7 @@ export async function resolveRadioStock(stockRequest: RadioStockRequest) {
     }
 
     radioClipIds.push(match.id);
-    backgrounds.push({ file: match.file, seconds });
+    backgrounds.push({ file: match.file, seconds, clipId: match.id, actualScene: match.scene });
     credits.add(match.credit);
     const substitution = `${scene} → ${match.scene}`;
     if (match.scene !== scene && !reported.has(substitution)) {

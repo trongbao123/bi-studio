@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { RadioScene } from "../../../pipeline/enums/RadioScene.enum";
-import { buildRadioEditorSource } from "./model";
+import type { RadioEditEntry } from "./storage-types";
+import { buildRadioEditorSource, projectRadioEdits } from "./model";
 
 const scenes = [
   { i: 0, start: 0, end: 180, text: "Sân làng.", prompt: "village countryside", action: false },
@@ -13,7 +14,7 @@ const cues = [
 ];
 const source = {
   videoId: 7, title: "Chuyện làng", assets: { "long.mp4": 72, "narration.m4a": 73, "thumbnail.jpg": 74 },
-  durationSec: 360, scenes, clipIds: [8, 8], captions: { assetId: 72, cues }, music: [],
+  durationSec: 360, scenes, radioTimeline: { assetId: 72, segments: scenes.map(scene => ({ start: scene.start, end: scene.end, scene: RadioScene.Village, clipId: 8, portraitFile: null })) }, captions: { assetId: 72, cues }, music: [],
   clips: [{ id: 8, scene: RadioScene.Village, seconds: 20, posterUrl: "p", previewUrl: "v", selectable: true }],
 };
 
@@ -27,9 +28,10 @@ it("AC-1 gắn câu vắt qua ranh giới đúng một lần theo thời điểm
 });
 
 it("AC-3 không gán phụ đề bản cũ hoặc danh sách clip thiếu vị trí vào đoạn hiện tại", () => {
-  const model = buildRadioEditorSource({ ...source, clipIds: [8], captions: { assetId: 71, cues } });
+  const model = buildRadioEditorSource({ ...source, radioTimeline: undefined, captions: { assetId: 71, cues } });
   expect(model.cues).toEqual([]);
-  expect(model.segments.map(seg => seg.clipId)).toEqual([null, null]);
+  expect(model.editable).toBe(false);
+  expect(model.segments).toEqual([]);
 });
 
 it("AC-1 giữ mốc đoạn khi chỉ có bản thu, không tạo câu theo thời lượng ước tính", () => {
@@ -38,4 +40,39 @@ it("AC-1 giữ mốc đoạn khi chỉ có bản thu, không tạo câu theo th�
   expect(model.audioUrl).toContain("narration.m4a");
   expect(model.segments[1].start).toBe(180);
   expect(model.cues).toEqual([]);
+});
+
+it("AC-5 đúng nguồn, sửa chữ độc lập và phát hiện đọc lại khi hoàn tác bản đã xuất", () => {
+  const original = buildRadioEditorSource(source);
+  const speech: RadioEditEntry = {
+    sourceAssetId: 72, segmentIndex: 1, revision: 1, undoRevision: null, actor: "studio",
+    createdAt: "2026-01-01T00:00:00Z", change: { kind: "speech", cueIndex: 2, text: "Trở lại bến." },
+  };
+  const caption: RadioEditEntry = { ...speech, revision: 2, change: { kind: "caption", cueIndex: 2, text: "Bến cũ." } };
+  const stale: RadioEditEntry = { ...speech, revision: 3, sourceAssetId: 71, change: { kind: "speech", cueIndex: 2, text: "Sai nguồn" } };
+  const edits = [speech, caption, stale];
+  const draft = projectRadioEdits({ source: original, entries: edits, renderedRevision: 0 });
+  expect(draft.segments[1]).toMatchObject({ needsTts: true, firstLine: "Bến cũ." });
+  expect(draft.cues[2]).toMatchObject({ speechText: "Trở lại bến.", text: "Bến cũ." });
+  expect(projectRadioEdits({ source: original, entries: edits, renderedRevision: 2 }).segments[1].needsTts).toBe(false);
+  const undo = { ...speech, revision: 4, undoRevision: 1 };
+  const restored = projectRadioEdits({ source: original, entries: [...edits, undo], renderedRevision: 2 });
+  expect(restored.segments[1].needsTts).toBe(true);
+  expect(restored.cues[2].speechText).toBe("Qua sông.");
+  expect(original.cues[2].text).toBe("Qua sông.");
+});
+
+it("AC-3 tiến độ lượt dựng lại hoặc thất bại không thể thay timeline của asset còn đang phát", () => {
+  const bound = {
+    assetId: 72,
+    segments: scenes.map(scene => ({ start: scene.start, end: scene.end, scene: RadioScene.Village, clipId: 8, portraitFile: null })),
+  };
+  const mutable = [{ ...scenes[0], end: 30, text: "Tiến độ lượt sau" }];
+  const current = buildRadioEditorSource({ ...source, scenes: mutable, radioTimeline: bound });
+  expect(current.editable).toBe(true);
+  expect(current.segments.map(seg => seg.end)).toEqual([180, 360]);
+  const stale = buildRadioEditorSource({ ...source, scenes: mutable, radioTimeline: { ...bound, assetId: 71 } });
+  expect(stale.editable).toBe(false);
+  expect(stale.segments.every(seg => seg.clipId === null)).toBe(true);
+  expect(stale.cues).toHaveLength(3);
 });

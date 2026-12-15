@@ -1,0 +1,128 @@
+"use client";
+
+import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
+
+import { useRadioDraft, type RadioEditorProps } from "./use-radio-draft";
+import { RadioToolbar } from "./toolbar";
+import { useRadioSelection } from "./use-radio-selection";
+import { useState } from "react";
+import { RadioPreview, SegmentList } from "./viewer";
+import { EditHistory } from "./history";
+import { RadioInspector, type RadioInspectorTab } from "./inspector";
+import { RadioTimeline } from "./timeline";
+import { saveRadioEdit, undoRadioEdit } from "./actions";
+import { useRadioPlayback } from "./use-radio-playback";
+import { queueRadioExport } from "./export-action";
+
+/** Nhãn cho vòng đời lượt xuất gần nhất. */
+const JOB_LABELS: Record<string, string> = {
+  queued: "Đang chờ runner",
+  running: "Đang xuất video",
+  failed: "Xuất thất bại",
+  done: "Chờ chủ kênh duyệt",
+};
+/** Playback giữ đồng hồ toàn video; điều hướng đoạn và câu đồng bộ với Back/Forward. */
+export function RadioEditor({ model, history, job }: RadioEditorProps) {
+  const { scene, segment, cue, selectionKey, initialTime, selectSegment, filterScene } = useRadioSelection(model);
+  const [tab, setTab] = useState<RadioInspectorTab>(RadioEditKind.Caption);
+  const draftControls = useRadioDraft({
+    model,
+    history,
+    job,
+    segment,
+    cue,
+    openCaption: () => setTab(RadioEditKind.Caption),
+  });
+  const playback = useRadioPlayback({
+    model,
+    segment,
+    initialTime,
+    selectionKey,
+    setMessage: draftControls.setMessage,
+  });
+  const { seek, time } = playback;
+  function select(index: number, cueIndex?: number) {
+    const changed = selectSegment(index, cueIndex);
+    if (!changed) seek(initialTime);
+  }
+
+  return (
+    <div className="ve-workspace">
+      <RadioToolbar
+        videoId={model.videoId}
+        title={model.title}
+        historyOpen={draftControls.openHistory}
+        canSuggest={model.editable && !!cue && !draftControls.busy}
+        canExport={model.editable && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}
+        onHistory={() => draftControls.setOpenHistory(!draftControls.openHistory)}
+        onSuggest={draftControls.requestSuggestion}
+        onExport={() =>
+          draftControls.run(
+            () => queueRadioExport({ videoId: model.videoId, revision: history.revision }),
+            "Đã xếp hàng xuất video.",
+          )
+        }
+      />
+      {model.readOnlyReason && <p className="ve-status">{model.readOnlyReason}</p>}
+      {(draftControls.message || job) && (
+        <div className="ve-status" role="status">
+          {draftControls.message}
+          {draftControls.message && job && " · "}
+          {job && `${job.summary || JOB_LABELS[job.status] || job.status} · bản ${job.revision}`}
+        </div>
+      )}
+      {draftControls.openHistory && (
+        <EditHistory
+          entries={history.entries}
+          canUndo={model.editable && !draftControls.busy && draftControls.undoable}
+          onUndo={() => draftControls.run(() => undoRadioEdit(draftControls.draft), "Đã hoàn tác chỉnh sửa cuối.")}
+        />
+      )}
+      <div className="ve-panels">
+        <SegmentList model={model} segment={segment} select={select} />
+        <RadioPreview model={model} segment={segment} select={select} playback={playback} />
+        {segment ? (
+          <RadioInspector
+            key={`${selectionKey}/${history.revision}`}
+            model={model}
+            segment={segment}
+            cue={cue}
+            revision={history.revision}
+            busy={draftControls.busy || !model.editable}
+            tab={tab}
+            onTab={setTab}
+            suggestion={draftControls.suggestionText}
+            scene={scene}
+            onFilter={filterScene}
+            onCue={(index) => {
+              const c = model.cues.find((item) => item.index === index);
+              if (c) select(c.segmentIndex, index);
+            }}
+            onSave={(change) =>
+              draftControls.run(
+                () => saveRadioEdit({ ...draftControls.draft, segmentIndex: segment.index, change }),
+                "Đã lưu chỉnh sửa.",
+              )
+            }
+          />
+        ) : (
+          <aside className="ve-inspector">
+            <h2>Thuộc tính</h2>
+            <p className="ve-empty">Chưa có đoạn được xác định trong bản dựng.</p>
+          </aside>
+        )}
+      </div>
+      <RadioTimeline
+        model={model}
+        time={time}
+        selected={segment?.index ?? -1}
+        cueIndex={cue?.index}
+        onSeek={seek}
+        onSelect={(i, c) => {
+          select(i, c);
+          if (c !== undefined) setTab(RadioEditKind.Caption);
+        }}
+      />
+    </div>
+  );
+}

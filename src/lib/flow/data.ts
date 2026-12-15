@@ -17,6 +17,7 @@ import { parseYoutubeAuth, YT_KEY, ytKey } from "@/lib/youtube";
 import type { FlowData, TrendsView } from "./model";
 import { normalizeMeta, normalizeProgress } from "./progress";
 import { narratorKindOf } from "./tts-used";
+import { usesRadioFormat } from "@/lib/story/visual-format";
 import { isLifeStory } from "@/lib/story/life";
 import { isHistoryStory } from "@/lib/story/history";
 import { longAssetIdOf } from "@/lib/video-review";
@@ -73,6 +74,7 @@ export const SETTING_KEYS = [NARRATORS_KEY, VIDIQ_STATS_KEY, SECRETS_KEY, YT_KEY
 export async function loadFlowPage(
   videoId: number,
 ): Promise<{
+  radioEditor: boolean;
   data: FlowData;
   layout: ReturnType<typeof mergeLayout>;
   layoutH: ReturnType<typeof mergeLayout>;
@@ -179,6 +181,7 @@ export async function loadFlowPage(
 
   return {
     data,
+    radioEditor: usesRadioFormat({ visualFormat: v.visualFormat, series: s }),
     layout: mergeLayout(setting[LAYOUT_KEY]),
     layoutH: mergeLayout(setting[LAYOUT_KEY_H], "h"),
     subLayout: pickSubPositions(setting[LAYOUT_KEY]),

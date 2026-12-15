@@ -35,6 +35,8 @@ const FlowCanvas = dynamic(() => import("./flow-canvas"), {
 });
 
 type Props = {
+  /** Hiện đường dẫn biên tập khi video được tạo ở format RADIO. */
+  radioEditor?: boolean;
   embedded?: boolean;
   data: FlowData;
   layout: Record<CanvasNodeId, Pos>;
@@ -231,7 +233,7 @@ function useLiveFlow(initial: FlowData) {
   return { data, live, conn };
 }
 
-function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH, scores, longAssetId = null }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
+function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH, scores, longAssetId = null }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
   const { data, live, conn } = useLiveFlow(initial);
   const { cards, issues: baseIssues } = useMemo(() => buildFlow(data), [data]);
   const subs = useMemo(() => buildSubs(data, cards), [data, cards]);
@@ -355,6 +357,8 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
           </span>
         )}
 
+        {radioEditor && <Link className="btn-secondary text-gold" href={`/videos/${v.id}/edit`}>Xưởng phim</Link>}
+
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
         <Link href={embedded ? `/studio/tasks?task=${v.id}` : `/videos/${v.id}?tab=crew`}
           className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-surface-2 px-3 py-2 text-sm font-medium hover:bg-surface-3 max-lg:hidden">
@@ -403,6 +407,7 @@ function Studio({ embedded = false, data: initial, layout, layoutH, subLayout, s
       </nav>
       {overview && Boolean(v.meta?.slimRewriting) && <RewriteHoldNotice className="mx-4 mt-3 max-lg:hidden" />}
       <div className="max-lg:hidden"><IssueStrip issues={issues} onPick={select} /></div>
+      {overview && radioEditor && <Link className="btn-secondary mx-4 mt-3 w-fit text-gold lg:hidden" href={`/videos/${v.id}/edit`}>Xưởng phim</Link>}
       {overview && <VideoOverviewTop data={data} scores={scores} summary={summary} selected={selected} onPick={select} />}
 
       {/* Dưới 1024px trang cuộn dọc: canvas → chi tiết → nhật ký. Từ 1024px: canvas + nhật ký bên trái, chi tiết cố định bên phải (cuộn riêng). */}

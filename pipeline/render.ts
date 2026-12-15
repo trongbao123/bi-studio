@@ -736,7 +736,7 @@ async function soundtrackGraph(o: SoundtrackOptions, voice = 1): Promise<{ input
 }
 
 /** Trộn giọng + nhạc + hiệu ứng thành 1 file m4a (aac 160k, đúng như pass cuối) để đẩy lên Kaggle (~110 MB/90 phút thay vì WAV ~1 GB). */
-async function mixSoundtrack(o: SoundtrackOptions & { voiceFile: string; out: string }) {
+export async function mixSoundtrack(o: SoundtrackOptions & { voiceFile: string; out: string }) {
   const { inputs, filter, label } = await soundtrackGraph(o, 0);
   await once(o.out, (tmp) => ffmpeg(["-i", o.voiceFile, ...inputs, ...(filter ? ["-filter_complex", filter] : []), "-map", label, "-vn", "-c:a", "aac", "-b:a", "160k", "-f", "ipod", tmp]));
 }
@@ -1646,10 +1646,10 @@ async function previewAudio(wav: string, out: string) {
 /** Upload phụ (ảnh cảnh, giọng nghe thử): lỗi chỉ cảnh báo, không làm hỏng render. */
 async function uploadPreview(videoId: number, releaseId: number | null, file: string, name?: string) {
   return uploadAsset(videoId, releaseId, file, name).then(
-    () => true,
+    (assetId) => assetId ?? null,
     (e) => {
       console.warn("⚠ Upload xem trước lỗi:", e instanceof Error ? e.message : e);
-      return false;
+      return null;
     },
   );
 }
@@ -2062,7 +2062,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const lifeHookSeconds = lifeHookSecondsFor({ opening, content: c.content, cues: long.cues, warn: (message) => track.warn("tts", message) });
     if (opening) track.log("tts", `Thoại mở đầu 0–${lifeHookSeconds.toFixed(1)}s: ${opening.quote}`);
     await saveTts(videoId, releaseId, dir).catch((e) => console.warn("⚠ Lưu giọng vào release lỗi:", e instanceof Error ? e.message : e));
-    await uploadPreview(videoId, releaseId, await previewAudio(long.audio, path.join(dir, "narration.m4a")));
+    const recordedRadioMedia: Record<string, number> = {};
+    const voicePreview = await previewAudio(long.audio, path.join(dir, "narration.m4a"));
+    const voiceAssetId = await uploadPreview(videoId, releaseId, voicePreview);
+    if (renderRadio && voiceAssetId) {
+      recordedRadioMedia[path.basename(voicePreview)] = voiceAssetId;
+    }
     track.finish("tts");
     // Ghi bộ máy đã đọc (VieNeu / ivoi / Gemini) để đo chất lượng giọng theo từng video sau này.
     meta = { ...meta, ttsEngine: ttsEngineId(engine), ...(life ? { lengthVariant: lifeLengthVariant(c.number) } : {}) };
@@ -2076,6 +2081,12 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       dir, story: narratedStory, outline: c.outline, characterLook: m.characterLook, narrator: radioNarrator,
       seconds: long.seconds, cues: long.cues, log: (message) => track.log(IMAGE_PROGRESS_NODE, message),
     }) : undefined;
+    if (radio && releaseId) {
+      const portraitId = await uploadPreview(videoId, releaseId, radio.portrait);
+      if (portraitId) {
+        recordedRadioMedia[path.basename(radio.portrait)] = portraitId;
+      }
+    }
     const planTag = radio ? `${editTag}-radio` : editTag;
     const n = life ? Math.min(LIFE_MAX_IMAGES, Math.max(6, Math.round(long.seconds / LIFE_IMAGE_SECONDS))) : imageCount(long.seconds, false);
     const planSceneImages = life && !radio;
@@ -2190,6 +2201,20 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     };
     const channel = channelProfile(s.channel).youtubeTitle ?? s.title;
     const sfx = generatedSfx?.file;
+    if (radio && releaseId) {
+      for (const [name, source] of [["radio-music.m4a", music], ["radio-sfx.m4a", sfx]] as const) {
+        if (!source) {
+          continue;
+        }
+
+        const stem = path.join(dir, name);
+        await ffmpeg(["-i", source, "-vn", "-c:a", "aac", "-b:a", "160k", stem]);
+        const stemId = await uploadPreview(videoId, releaseId, stem);
+        if (stemId) {
+          recordedRadioMedia[name] = stemId;
+        }
+      }
+    }
     const longVideo = radio ? await renderRadioBody({
       dir, assets: radio, channel, narration: long, music, musicGain: 1, duck: true, noMusic: !music, sfx,
     }) : await buildVideo(sceneBody);
@@ -2331,6 +2356,18 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       }
       await saveManualSource(videoId, source).catch((error: unknown) => console.warn("Không lưu được timeline của bản xuất chuyện đời:", error));
     }
+    if (assetId && radio) {
+      const portraitFile = path.basename(radio.portrait);
+      const captureSegment = ({ start, end }: typeof longScenes[number], index: number) => {
+        const background = radio.backgrounds[index];
+        const scene = background.actualScene ?? radio.segments[index].scene;
+        const clipId = background.clipId ?? null;
+
+        return { start, end, scene, clipId, portraitFile };
+      };
+      const segments = longScenes.map(captureSegment);
+      meta.radioTimeline = { assetId, segments, media: recordedRadioMedia };
+    }
     if (assetId && !editableSceneEdl) {
       meta.exportCaptions = { assetId, cues: fullCues };
     }
@@ -2418,11 +2455,28 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 /** Hết lượt AI, còn cảnh dựng dở hoặc thiếu giọng là việc chờ lượt sau (mã 0); lỗi khác thoát mã 1 để job Actions hiện đỏ. */
 const exitCodeAfterFailure = (e: unknown) => (e instanceof QuotaExhaustedError || e instanceof LifeScenesPendingError || e instanceof VoiceUnavailableError ? 0 : 1);
 
+/** Studio chỉ truyền ID job; runner đọc yêu cầu đã lưu sau khi nhận việc. */
+async function runRadioEditorCommand(argument: string) {
+  const [command, id] = argument.split(":");
+  const jobId = Number(id);
+  if (command === "radiosuggest") {
+    const { runRadioSuggestion } = await import("./radio-editor-suggestion");
+    await runRadioSuggestion(jobId);
+    return;
+  }
+
+  const { runRadioEditorJob } = await import("./radio-editor-job");
+  await runRadioEditorJob(jobId);
+}
+
 // CLI: tsx pipeline/render.ts <videoId>  |  "seo:<videoId>" = chỉ làm lại SEO + cập nhật YouTube (không render)
 // |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
 if (process.argv[1]?.endsWith("render.ts")) {
   const arg = process.argv[2] ?? "";
   const runJob = () => {
+    if (/^radio(?:edit|suggest):\d+$/u.test(arg)) {
+      return runRadioEditorCommand(arg);
+    }
     if (arg.startsWith("seo:")) return import("./seo-redo").then((x) => x.redoSeo(Number(arg.slice(4))));
     if (arg.startsWith("setpublish:")) {
       const [, id, iso] = arg.match(/^setpublish:(\d+):(.+)$/) ?? [];

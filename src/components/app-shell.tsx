@@ -46,6 +46,11 @@ export function AppShell(props: AppShellProps) {
 
 function RouteShell(props: AppShellProps) {
   const segment = useSelectedLayoutSegment();
+  const path = usePathname();
+  if (/^\/videos\/\d+\/edit\/?$/u.test(path)) {
+    return <main id="main">{props.children}</main>;
+  }
+
   if (segment === "about" || segment === "privacy" || segment === "login") {
     return <main id="main" data-shell-mode="public" className="relative z-10 min-h-dvh">{props.children}</main>;
   }

@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { ArrowLeft, Clapperboard, History, Sparkles, Upload } from "lucide-react";
+
+/** Lệnh cấp video luôn thao tác trên revision đang xem. */
+interface ToolbarProps {
+  /** Video được mở lại khi đóng editor. */
+  videoId: number;
+  /** Tên bản dựng trên thanh tiêu đề. */
+  title: string;
+  /** Trạng thái mở của bảng lịch sử. */
+  historyOpen: boolean;
+  /** Câu hợp lệ và runner có thể nhận yêu cầu. */
+  canSuggest: boolean;
+  /** Đã có thay đổi trên bản có nguồn xác nhận. */
+  canExport: boolean;
+  /** Đóng hoặc mở nhật ký. */
+  onHistory: () => void;
+  /** Xin đề nghị viết lại câu. */
+  onSuggest: () => void;
+  /** Xếp job trên runner. */
+  onExport: () => void;
+}
+
+/** Các lệnh chính của xưởng và đường quay về trang video. */
+export function RadioToolbar({
+  videoId,
+  title,
+  historyOpen,
+  canSuggest,
+  canExport,
+  onHistory,
+  onSuggest,
+  onExport,
+}: ToolbarProps) {
+  return (
+    <header className="ve-header">
+      <Link href={`/videos/${videoId}`} className="ve-back" aria-label="Về trang video">
+        <ArrowLeft size={18} />
+      </Link>
+      <div className="ve-title">
+        <span>
+          <Clapperboard size={14} /> Xưởng phim <b>/</b> RADIO
+        </span>
+        <h1>{title}</h1>
+      </div>
+      <div className="ve-actions">
+        <button aria-expanded={historyOpen} onClick={onHistory}>
+          <History size={16} /> Lịch sử
+        </button>
+        <button disabled={!canSuggest} onClick={onSuggest}>
+          <Sparkles size={15} /> Nhờ AI sửa
+        </button>
+        <button className="ve-export" disabled={!canExport} onClick={onExport}>
+          <Upload size={15} /> Xuất video
+        </button>
+      </div>
+    </header>
+  );
+}

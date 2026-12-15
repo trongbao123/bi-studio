@@ -1,5 +1,7 @@
 /** Khoá prompt thuộc nhóm truyện (tiên hiệp, lịch sử, meta-rules); giá trị là tên khoá không kèm tiền tố `prompt:`. */
 export enum StoryPromptKey {
+  /** Chỉ dẫn viết lại một câu lời kể radio. */
+  RadioLineEditor = "story.radio_line_editor",
   /** Luật không dùng tên nhân vật ở tiêu đề/thumbnail. */
   MetaNoNameRule = "meta.no_name_rule",
   /** Khuôn tiêu đề giật tít. */

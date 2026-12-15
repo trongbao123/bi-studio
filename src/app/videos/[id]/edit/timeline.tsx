@@ -1,0 +1,164 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Captions, Film, Mic2, Music2, ZoomIn } from "lucide-react";
+import { mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
+import type { RadioEditorModel } from "@/lib/radio-editor/types";
+import { SCENE_LABELS } from "@/app/studio/assets/radio-scenes";
+
+/** Các mức thu phóng quy đổi từ giây sang pixel. */
+const PIXELS_PER_SECOND = [3, 6, 12, 24];
+/** Khoảng cách mục tiêu giữa hai mốc thời gian, tính bằng pixel. */
+const RULER_SPACING = 100;
+/** Thứ tự làn trùng với nhãn cố định khi cuộn ngang. */
+const TRACKS = [
+  [Captions, "Lời"],
+  [Film, "Nền"],
+  [Music2, "Nhạc"],
+  [Mic2, "Giọng"],
+] as const;
+
+/** Dữ liệu các làn và điều khiển vị trí phát. */
+interface TimelineProps {
+  /** Bản dựng và dữ liệu kho đã lọc cho Studio. */
+  model: RadioEditorModel;
+  /** Vị trí kim tính theo giây từ đầu bản dựng. */
+  time: number;
+  /** Chỉ số đoạn đang chọn. */
+  selected: number;
+  /** Chỉ số câu được tô sáng trên timeline. */
+  cueIndex?: number;
+  /** Chọn đoạn và câu theo vị trí nguồn. */
+  onSelect: (segment: number, cue?: number) => void;
+  /** Tua tới thời điểm trên trục giây toàn video. */
+  onSeek: (time: number) => void;
+}
+
+/** Tất cả làn dùng chung hệ toạ độ theo giây, kể cả khi cuộn và đổi zoom. */
+export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSeek }: TimelineProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(6);
+  const [windowSize, setWindowSize] = useState({ left: 0, width: 800 });
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+
+    const measure = () => setWindowSize({ left: node.scrollLeft, width: node.clientWidth });
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    node.addEventListener("scroll", measure, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("scroll", measure);
+    };
+  }, []);
+
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+
+    const x = time * scale;
+    if (x < node.scrollLeft || x >= node.scrollLeft + node.clientWidth) {
+      const leadingEdge = x - node.clientWidth / 4;
+      node.scrollLeft = Math.max(0, leadingEdge);
+    }
+  }, [time, scale]);
+
+  const start = windowSize.left / scale;
+  const end = (windowSize.left + windowSize.width) / scale;
+  const cues = visibleCues({ cues: model.cues, start, end });
+  const idealSteps = RULER_SPACING / scale / 5;
+  const snapInterval = Math.ceil(idealSteps) * 5;
+  const interval = Math.max(5, snapInterval);
+  const ticks = [];
+  for (let t = Math.floor(start / interval) * interval; t <= Math.min(end, model.duration); t += interval)
+    ticks.push(t);
+
+  return (
+    <section className="ve-timeline" aria-label="Timeline">
+      <header className="ve-section-head">
+        <h2>Timeline</h2>
+        <label className="ve-zoom">
+          <ZoomIn size={15} /> Thu phóng{" "}
+          <select value={scale} onChange={(e) => setScale(Number(e.target.value))}>
+            {PIXELS_PER_SECOND.map((value) => (
+              <option key={value} value={value}>
+                {value / 6}×
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+      <div className="ve-tracks">
+        <div className="ve-track-labels">
+          <div aria-hidden="true" />
+          {TRACKS.map(([Icon, label]) => (
+            <div key={label}>
+              <Icon size={14} />
+              {label}
+            </div>
+          ))}
+        </div>
+        <div className="ve-scroll" ref={viewport}>
+          <div className="ve-canvas" style={{ width: Math.max(windowSize.width, model.duration * scale) }}>
+            <div
+              className="ve-ruler"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                const relativeX = e.clientX - e.currentTarget.getBoundingClientRect().left;
+                onSeek(relativeX / scale);
+              }}
+              onPointerMove={(e) => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+
+                const relativeX = e.clientX - e.currentTarget.getBoundingClientRect().left;
+                onSeek(relativeX / scale);
+              }}
+            >
+              {ticks.map((t) => (
+                <span key={t} style={{ left: t * scale }}>
+                  {mediaClock(t)}
+                </span>
+              ))}
+            </div>
+            <div className="ve-track captions">
+              {cues.map((c) => (
+                <button
+                  key={c.index}
+                  data-cue={c.index}
+                  aria-pressed={cueIndex === c.index}
+                  title={c.text}
+                  onClick={() => onSelect(c.segmentIndex, c.index)}
+                  style={{ left: c.start * scale, width: (c.end - c.start) * scale }}
+                >
+                  {c.text}
+                </button>
+              ))}
+            </div>
+            <div className="ve-track scenes">
+              {model.segments.map((s) => (
+                <button
+                  key={s.index}
+                  aria-pressed={selected === s.index}
+                  onClick={() => onSelect(s.index)}
+                  style={{ left: s.start * scale, width: (s.end - s.start) * scale }}
+                >
+                  {s.posterUrl && <img alt="" src={s.posterUrl} loading="lazy" />}
+                  {String(s.index + 1).padStart(2, "0")} · {SCENE_LABELS[s.scene]}
+                </button>
+              ))}
+            </div>
+            <div className="ve-track music">
+              <span>{model.music.join(" · ") || "Chưa có thông tin nhạc"}</span>
+            </div>
+            <div className="ve-track voice">
+              <span>{model.audioUrl || model.videoUrl ? "Giọng người kể" : "Chưa có bản thu"}</span>
+            </div>
+            <div aria-hidden="true" className="ve-needle" style={{ left: time * scale }} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

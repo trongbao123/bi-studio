@@ -1,5 +1,7 @@
 import { RadioClipSource } from "@/lib/enums/RadioClipSource.enum";
+import type { RadioEditorChange } from "@/lib/radio-editor/storage-types";
 import { sql } from "drizzle-orm";
+import type { RadioTimeline } from "@/lib/radio-editor/types";
 import type { RadioScene } from "../../pipeline/enums/RadioScene.enum";
 import { RadioImportStatus } from "@/lib/radio-library-types";
 import type { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
@@ -164,6 +166,8 @@ export type VideoMeta = {
   yt?: { thumb: string | null; privacy: string | null };
   /** Tập ngày: lời đọc Short + dữ liệu đi kèm, giữ lại để bù Short sau nếu lúc dựng tập bị bỏ qua. */
   shortScript?: string;
+  /** Mốc và ID nền do chính lượt xuất RADIO ghi cùng assetId. */
+  radioTimeline?: RadioTimeline;
   exportCaptions?: { assetId: number; cues: { start: number; end: number; text: string }[] };
   companionShort?: {
     tags?: string[];
@@ -398,4 +402,20 @@ export const radioClips = pgTable("radio_clips", {
   check("radio_clips_scene_check", sql`${table.scene} IN ('village','rice','market','night','rain','hospital','river','house','kitchen','temple')`),
   check("radio_clips_seconds_check", sql`${table.seconds} > 0`),
   check("radio_clips_status_check", sql`${table.status} IN ('pending','ready','failed')`),
+]);
+
+/** Nhật ký nối tiếp cho mỗi video. Hoàn tác trỏ tới revision gốc trên cùng video. */
+export const radioEditHistory = pgTable("radio_edit_history", {
+  id: serial("id").primaryKey(),
+  videoId: integer("video_id").notNull().references(() => videos.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  sourceAssetId: bigint("source_asset_id", { mode: "number" }),
+  segmentIndex: integer("segment_index").notNull(),
+  change: jsonb("change").$type<RadioEditorChange>().notNull(),
+  actor: text("actor").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  undoRevision: integer("undo_revision"),
+}, table => [
+  unique("radio_edit_history_video_revision").on(table.videoId, table.revision),
+  unique("radio_edit_history_video_undo").on(table.videoId, table.undoRevision),
 ]);

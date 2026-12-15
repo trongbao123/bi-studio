@@ -231,3 +231,35 @@ export async function renderRadioVideo(program: RadioVideoInput): Promise<void> 
     await rm(work, { recursive: true, force: true });
   }
 }
+
+/** Giữ hình gốc khi bản xuất cũ thiếu chân dung hoặc clip nền riêng. */
+interface RadioCaptionPatch {
+  /** Video gốc đã có nền và người kể. */
+  original: string;
+  /** Mốc đầu theo video gốc. */
+  start: number;
+  /** Thời lượng đoạn cần thay. */
+  seconds: number;
+  /** Các câu thay đổi tính từ đầu đoạn. */
+  cues: Cue[];
+  /** Thư mục tạm của job. */
+  dir: string;
+  /** Clip thành phẩm cùng FPS với bản gốc. */
+  out: string;
+}
+
+/** Đặt lại vùng phụ đề của đúng câu đã sửa trên khung hình gốc khi không đổi nền hoặc chân dung. */
+export async function renderRadioCaptionPatch(patch: RadioCaptionPatch) {
+  const captionFloor = layout.height - layout.captionMargin - layout.captionSize * (layout.linesPerPage + 1);
+  const box = `{\\an7\\pos(0,${captionFloor})\\bord0\\shad0\\1c&H101010&\\p1}m 0 0 l ${layout.width} 0 ${layout.width} ${layout.height - captionFloor} 0 ${layout.height - captionFloor}{\\p0}`;
+  const events: Cue[] = [];
+  for (const cue of patch.cues) {
+    events.push({ ...cue, text: box }, ...captionPages(cue));
+  }
+  const captions = toAss(events, { width: layout.width, height: layout.height, fontSize: layout.captionSize, marginV: layout.captionMargin });
+  const filename = path.join(patch.dir, `${path.basename(patch.out)}.ass`);
+  await writeFile(filename, captions);
+  const fontDirectory = filterPath(path.resolve("pipeline/fonts"));
+  const filter = `fps=${STILL_FPS},scale=${layout.width}:${layout.height},setsar=1,ass=filename='${filterPath(filename)}':fontsdir='${fontDirectory}'`;
+  await ffmpeg(["-ss", String(patch.start), "-i", patch.original, "-t", String(patch.seconds), "-map", "0:v:0", "-vf", filter, ...RADIO_ENCODER, patch.out]);
+}
