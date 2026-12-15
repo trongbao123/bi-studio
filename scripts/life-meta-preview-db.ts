@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import * as schema from "@/db/schema";
 
 /** Pool riêng cho các lệnh SELECT của tiến trình dựng thử. */
-const databaseUrl = process.env.DB_URL ?? process.env.DATABASE_URL;
+const databaseUrl = process.env.DB_URL?.trim() || process.env.DATABASE_URL;
 
 /** Kết nối có giới hạn để nhường pool cho tác vụ xuất bản. */
 const client = databaseUrl ? postgres(databaseUrl, { prepare: false, max: 2, connect_timeout: 15 }) : undefined;
