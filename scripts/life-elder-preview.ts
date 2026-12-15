@@ -51,7 +51,7 @@ async function previewProvider(): Promise<RoutedTextProvider> {
       try {
         const directory = path.join(OUTPUT, "answers");
         const selected = providerFor(route);
-        const generated = await readOrGeneratePreviewAnswer({ directory, route: identity, request, schema, generate: () => generate(selected) });
+        const generated = request.job === "opening-grader" ? await generate(selected) : await readOrGeneratePreviewAnswer({ directory, route: identity, request, schema, generate: () => generate(selected) });
 
         await recordOutlineEvidence(request.job, generated);
 
@@ -77,7 +77,7 @@ async function previewProvider(): Promise<RoutedTextProvider> {
 
 /** Keep the actual plan and Doctor feedback if a local sample stops before synthesis. */
 async function recordOutlineEvidence(job: RoutedTextRequest["job"], generated: unknown): Promise<void> {
-  const filenames: Record<string, string> = { outline: "plan.json", writer: "draft.json", "story-architect": "story-bible.json", "outline-doctor": "outline-grade.json" };
+  const filenames: Record<string, string> = { outline: "plan.json", writer: "draft.json", "opening-grader": "opening-grade.json", "story-architect": "story-bible.json", "outline-doctor": "outline-grade.json" };
   const filename = filenames[job];
   if (!filename) {
     return;

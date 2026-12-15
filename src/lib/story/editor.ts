@@ -29,7 +29,22 @@ export type OpeningLint = (opening: string) => string[];
  * `openingWords` = số từ đầu bị chấm (mặc định OPENING_WORDS); `lint` = kiểm tra máy chạy cùng lượt chấm của AI (không đạt = viết lại).
  */
 /** `title`: tiêu đề video — có thì biên tập viên chấm cả luật "mở đầu diễn đúng cảnh tiêu đề hứa". */
-export type OpeningCheck = { rules: readonly string[]; editor: string; openingWords?: number; revisionStyle?: string; lint?: OpeningLint; title?: string };
+export type OpeningCheck = {
+  /** Luật chấm theo thứ tự trong pack. */
+  rules: readonly string[];
+  /** Vai trò của grader. */
+  editor: string;
+  /** Độ dài mục tiêu, cắt ở biên đoạn. */
+  openingWords?: number;
+  /** Chỉ dẫn văn phong cho lượt sửa. */
+  revisionStyle?: string;
+  /** Lỗi xác định được trực tiếp từ văn bản. */
+  lint?: OpeningLint;
+  /** Tiêu đề dùng để đối chiếu lời hứa mở đầu. */
+  title?: string;
+  /** Khi hết lượt sửa, chấm độc lập bản ít lỗi nhất để duyệt. */
+  reviewRetainedOpening?: boolean;
+};
 
 /** Lỗi cần sửa của đoạn mở đầu: số thứ tự luật AI chấm trượt + lỗi kiểm tra máy. */
 export type OpeningFailures = { rules: number[]; lint: readonly string[] };
@@ -122,7 +137,7 @@ async function review(ai: Ai, opening: string, check: OpeningCheck) {
  * Chấm đoạn mở đầu (AI theo `check.rules` + kiểm tra máy `check.lint`) và viết lại tối đa MAX_REWRITES lần tới khi đạt.
  * Không bao giờ ném lỗi trừ hết quota: lỗi chấm → giữ bản hiện có; vẫn trượt → trả bản ít lỗi nhất kèm `warning`.
  */
-export async function polishOpening(content: string, base: Prompt, ai: Ai, check: OpeningCheck = xianxiaOpeningCheck()): Promise<{ content: string; warning: string | null }> {
+export async function polishOpening(content: string, base: Prompt, ai: Ai, check: OpeningCheck = xianxiaOpeningCheck()): Promise<{ content: string; warning: string | null; finalReviewNote?: string }> {
   if (!content.trim()) return { content, warning: null };
   const words = check.openingWords ?? OPENING_WORDS;
   let best = { content, failed: Number.POSITIVE_INFINITY, rules: [] as number[], lint: [] as string[] };
@@ -135,6 +150,21 @@ export async function polishOpening(content: string, base: Prompt, ai: Ai, check
       if (r.pass && !issues.length) return { content: current, warning: null };
       const failed = r.failed.length + issues.length;
       if (failed < best.failed) best = { content: current, failed, rules: r.failed, lint: issues };
+      const needsFinalReview = round === MAX_REWRITES && check.reviewRetainedOpening;
+      if (needsFinalReview) {
+        const retainedOpening = splitOpening(best.content, words).opening;
+        const verdict = await review(ai, retainedOpening, check);
+        const retainedIssues = check.lint?.(retainedOpening) ?? [];
+        const accepted = verdict.pass && retainedIssues.length === 0;
+        if (accepted) {
+          return { content: best.content, warning: null, finalReviewNote: verdict.note };
+        }
+
+        const reasons = [verdict.note, ...retainedIssues].filter(Boolean);
+        const warning = reasons.join(" | ") || "Mở đầu chưa đạt sau lượt chấm cuối.";
+
+        return { content: best.content, warning };
+      }
       if (round === MAX_REWRITES || wordCount(opening) > maxRewriteWords(check)) break;
       const fresh = await ai.generateText({ ...rewriteOpeningPrompt(base, opening, { rules: r.failed, lint: issues }, check), maxOutputTokens: 4000, temperature: 0.8, job: "hook" });
       current = replaceOpening(current, fresh, words);

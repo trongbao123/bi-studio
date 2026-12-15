@@ -218,7 +218,7 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
   const bibleText = lifeBibleText(storyBible);
   const base = lifeChapterPrompt(series, withBible, undefined, bibleText);
   const body = await writeElderBody({ ai, base, targetWords, preview: Boolean(generation.preview) });
-  const openingPolicy = { ...lifeOpeningCheck(), title: chapter.title, lint: bodyEventIssues };
+  const openingPolicy = { ...lifeOpeningCheck(), title: chapter.title, lint: bodyEventIssues, reviewRetainedOpening: true };
   const edited = await polishOpening(body, base, ai, openingPolicy);
   if (edited.warning) {
     throw new ElderRewriteFailure("Biên tập mở đầu tuổi già chưa đạt.", edited.warning);
@@ -261,7 +261,7 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
   const publicationTitle = { planTitle: chapter.title, auditedTitle: metadata.title };
   const candidateBible = chapter.title === metadata.title ? storyBible : { ...storyBible, publicationTitle };
 
-  return { profile, title: metadata.title, thumbnailCaptions: metadata.thumbnailCaptions, outline: chapter.outline, storyBible: candidateBible, content: attached.content, summary, openingGate, openingStyle, description: metadata.description, words, warning, outlineDoctor };
+  return { profile, title: metadata.title, thumbnailCaptions: metadata.thumbnailCaptions, outline: chapter.outline, storyBible: candidateBible, content: attached.content, summary, openingGate, openingStyle, description: metadata.description, words, warning, elderOpeningWarning: edited.finalReviewNote, outlineDoctor };
 }
 
 /** Source and fixed narrator profile for the replanning call. */
