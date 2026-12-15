@@ -1,14 +1,15 @@
 /**
  * Đo OFFLINE cổng mở đầu chuyện đời trên truyện thật (LIFE-OPENING-PROMISE P7) — CHỈ ĐỌC DB, không ghi.
  * CLI: pnpm exec tsx --env-file-if-exists=.env.local scripts/life-opening-audit.mts [số truyện=5] [--video=8] [--ai]
- * Không có --ai: không gọi AI (C3/C4 cần teaser nên in "-"). Có --ai: chạy attachLifeTeaser trên BẢN SAO content rồi in teaser + nối + C1–C4 (tốn lượt AI).
+ * Không có --ai: chỉ chấm nội dung đã lưu. Có --ai: viết thử trailer trên bản sao rồi in kết quả cổng.
  */
 import { and, asc, eq, ne } from "drizzle-orm";
+import { channelProfile } from "@/lib/channel-profile";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { lifePromiseOf, thumbKeepsPromise } from "@/lib/story/life-promise";
-import { bodyEventIssues, hookIssues, LIFE_HOOK_CHARS, lifeNarratorFirstPerson, lifeTeaserIssues, splitLifeTeaser } from "@/lib/story/life-teaser";
+import { bodyEventIssues, isLegacyLifeLead, lifeNarratorFirstPerson, lifeTeaserIssues, splitLifeTeaser } from "@/lib/story/life-teaser";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 
 /** Số truyện in mặc định. */
@@ -82,6 +83,9 @@ const queryLifeStories = () =>
       videoId: videos.id,
       chapterTitle: chapters.title,
       outline: chapters.outline,
+      openingStyle: chapters.openingStyle,
+      channel: series.channel,
+      seriesTitle: series.title,
       content: chapters.content,
       meta: videos.meta,
       durationSec: videos.durationSec,
@@ -123,12 +127,10 @@ type AuditLine = {
   minutes: number | null;
   /** Tiêu đề chương (cắt). */
   title: string;
-  /** C1 trên đầu content HIỆN TẠI (truyện cũ chưa có teaser nên mở đầu thân đóng vai đầu video). */
-  c1HeadNow: string;
   /** C2 trên thân: biến cố trong 1300 ký tự đầu. */
   c2Event: string;
-  /** C3+C4 trên teaser đã có (chỉ khi content đã có teaser). */
-  c3c4Teaser: string;
+  /** Cổng trailer cho chương mới, chỉ đo khi có trailer. */
+  trailer: string;
   /** Chữ thumbnail đã lưu ở meta (chỉ có khi từng làm lại thumbnail). */
   thumbnail: string;
   /** Chữ thumbnail so với cặp vai của tiêu đề. */
@@ -156,8 +158,10 @@ function auditStory(row: StoryRow): AuditLine {
   const parts = splitLifeTeaser(row.content);
   const promise = lifePromiseOf({ title: row.chapterTitle, outline: row.outline });
   const thumbnail = row.meta?.thumbnailText ?? "";
-  const gateInput = { content: row.content, promise, narratorFirstPerson: lifeNarratorFirstPerson(row.outline) };
-  const teaserVerdict = parts.teaser === null ? NOT_APPLICABLE : verdict(lifeTeaserIssues(gateInput));
+  const hasTrailer = parts.teaser !== null && !isLegacyLifeLead(parts);
+  const channelName = channelProfile(row.channel).youtubeTitle ?? row.seriesTitle;
+  const openingStyle = row.openingStyle ?? undefined;
+  const trailer = hasTrailer ? verdict(lifeTeaserIssues({ content: row.content, promise, openingStyle, channelName })) : NOT_APPLICABLE;
   const hasPublishedTitleChanged = Boolean(row.meta?.title) && row.meta?.title !== row.chapterTitle;
   const minutes = row.durationSec ? Math.round(row.durationSec / SECONDS_PER_MINUTE) : null;
   const isOnPromise = thumbKeepsPromise(thumbnail, promise);
@@ -166,9 +170,8 @@ function auditStory(row: StoryRow): AuditLine {
     video: row.videoId,
     minutes,
     title: row.chapterTitle.slice(0, 48),
-    c1HeadNow: verdict(hookIssues(parts.teaser ?? parts.body)),
     c2Event: verdict(bodyEventIssues(parts.body)),
-    c3c4Teaser: teaserVerdict,
+    trailer,
     thumbnail: thumbnail || "(chưa lưu)",
     thumbRoles: thumbRolesLabel(thumbnail, isOnPromise),
     publishedTitle: hasPublishedTitleChanged ? "ĐÃ ĐỔI" : "khớp",
@@ -228,12 +231,23 @@ async function printAiTeaser(row: StoryRow): Promise<void> {
   const { attachLifeTeaser } = stepModule;
   const promise = lifePromiseOf({ title: row.chapterTitle, outline: row.outline });
   const narratorFirstPerson = lifeNarratorFirstPerson(row.outline);
-  const attached = await attachLifeTeaser({ content: row.content, promise, narratorFirstPerson, ai: textProvider() });
+  const channelName = channelProfile(row.channel).youtubeTitle ?? row.seriesTitle;
+  const attached = await attachLifeTeaser({ content: row.content, promise, openingStyle: row.openingStyle, channelName, narratorFirstPerson, ai: textProvider() });
   const parts = splitLifeTeaser(attached.content);
-  const remaining = lifeTeaserIssues({ content: attached.content, promise, narratorFirstPerson });
+  const isLegacy = isLegacyLifeLead(parts);
+  if (parts.teaser === null || isLegacy) {
+    const status = isLegacy ? "mở đầu kiểu cũ" : "chưa gắn trailer";
+    console.log(`\n── --ai video #${row.videoId}: ${status}`);
+    if (attached.warning) {
+      console.log(`   ${attached.warning}`);
+    }
+    return;
+  }
 
-  console.log(`\n── --ai video #${row.videoId}: ${attached.warning ?? "teaser đạt C1–C4"}`);
-  console.log(`   teaser: ${parts.teaser ?? "(không)"}\n   nối: ${parts.bridge ?? "(không)"}\n   lỗi còn lại: ${JSON.stringify(remaining)}`);
+  const remaining = lifeTeaserIssues({ content: attached.content, promise, openingStyle: attached.openingStyle, channelName });
+
+  console.log(`\n── --ai video #${row.videoId}: ${attached.warning ?? "mở đầu đạt"}`);
+  console.log(`   teaser: ${parts.teaser}\n   nối: ${parts.bridge ?? "(không)"}\n   lỗi còn lại: ${JSON.stringify(remaining)}`);
 }
 
 /** Xem trước đầu truyện (gộp khoảng trắng, cắt ngắn). */
@@ -262,7 +276,7 @@ async function main(): Promise<void> {
   const auditLines = picked.map(auditStory);
   const thumbnails = countOffPromiseThumbnails(rows);
 
-  console.log(`Đọc ${rows.length}/${allRows.length} video chuyện đời đủ nội dung (CHỈ ĐỌC DB). C1 đo ${LIFE_HOOK_CHARS} ký tự đầu content hiện tại (chưa có teaser).\n`);
+  console.log(`Đọc ${rows.length}/${allRows.length} video chuyện đời đủ nội dung (CHỈ ĐỌC DB).\n`);
   console.table(auditLines);
   for (const row of picked) {
     console.log(`#${row.videoId} mở đầu: ${previewOf(row.content)}…`);

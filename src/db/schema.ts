@@ -3,6 +3,7 @@ import { bigint, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTabl
 import type { CrewRoleId } from "@/lib/crew/roster";
 import type { VideoProgress } from "@/lib/flow/progress";
 import type { Dossier, FactIssue } from "@/lib/story/history-types";
+import type { OpeningStyle } from "@/lib/story/enums/OpeningStyle.enum";
 import type { LifeStoryBible } from "@/lib/story/life-bible";
 import type { QcDecision } from "@/lib/crew/qc-score";
 import type { QcCriterion, QcIssue } from "@/lib/crew/qc-types";
@@ -107,6 +108,8 @@ export const chapters = pgTable(
     dossier: jsonb("dossier").$type<Dossier | null>(),
     /** Kênh lịch sử: lỗi sự thật còn lại sau soát — có giá trị = "chờ sửa", lượt viết tự động bỏ qua đề tài này. */
     factIssues: jsonb("fact_issues").$type<FactIssue[] | null>(),
+    /** Kiểu vào truyện đã qua cổng Writer; chương chưa phân loại để trống. */
+    openingStyle: text("opening_style").$type<OpeningStyle>(),
     /** Cổng mở đầu/kịch bản — xem `OpeningGateState`. */
     openingGate: jsonb("opening_gate").$type<OpeningGateState | null>(),
     /** Chuyện đời: hồ sơ truyện do Story Architect dựng một lần trước lượt viết đầu — null = chưa có/đã hết hiệu lực (xem `currentLifeBible`). */

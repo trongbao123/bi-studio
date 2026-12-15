@@ -336,9 +336,43 @@ export enum LifePromptKey {
   BridgeCauseTerms = "life.bridge_cause_terms",
   /** Từ nối/hư từ bỏ qua khi so câu nối với đầu thân. */
   BridgeStopWords = "life.bridge_stop_words",
+  /** Cảnh đã hứa đến quá muộn. */
+  OpeningIssuePromise = "life.opening_issue_promise",
+  /** Cụm từ bị chép lại từ thân. */
+  OpeningIssueOverlap = "life.opening_issue_overlap",
+  /** Câu xưng tên nhắc lại xung đột người dẫn vừa kể. */
+  OpeningIssueRecap = "life.opening_issue_recap",
+  /** Bản đọc lại thay đổi nội dung của phần thân nguồn. */
+  ReadAloudIssueFacts = "life.read_aloud_issue_facts",
+  /** Thiếu ranh giới để tách phần đầu thân. */
+  ReadAloudIssueBoundary = "life.read_aloud_issue_boundary",
+  /** Một mốc thời gian xuất hiện quá nhiều lần ở phần nghe đầu. */
+  OpeningIssueRepeatedTime = "life.opening_issue_repeated_time",
+  /** Thiếu lời thoại có nguồn. */
+  TrailerIssueDialogue = "life.trailer_issue_dialogue",
+  /** Câu đầu kể lại khoảng thời gian. */
+  TrailerIssueRetrospective = "life.trailer_issue_retrospective",
+  /** Câu hỏi mời đánh giá đạo đức. */
+  TrailerIssueOpinion = "life.trailer_issue_opinion",
+  /** Phần mở gọi quá nhiều tên người. */
+  TrailerIssueNames = "life.trailer_issue_names",
+  /** Lời thoại đầu cảnh đối đầu thiếu nguồn. */
+  OpeningIssueMidScene = "life.opening_issue_mid_scene",
+  /** Mốc giờ của hành động chưa được xác nhận. */
+  OpeningIssueClock = "life.opening_issue_clock",
+  /** Thiếu số liệu có nguồn trong trailer. */
+  TrailerIssueNumbers = "life.trailer_issue_numbers",
+  /** Nhịp kết của trailer thiếu lời thoại hoặc câu hỏi tò mò. */
+  TrailerIssueQuestion = "life.trailer_issue_question",
+  /** Tên nhân vật chính không khớp phần giới thiệu trong thân. */
+  TrailerIssueName = "life.trailer_issue_name",
+  /** Câu chuyển không phải một câu trần thuật của người kể. */
+  TrailerIssueTransition = "life.trailer_issue_transition",
+  /** Mô tả tên nhân vật chính do AI trả cùng trailer. */
+  TrailerSchemaProtagonist = "life.trailer_schema_protagonist",
   /** Lỗi khi đoạn trích AI trả không có trong thân. */
   TeaserStepExcerptMissing = "life.teaser_step_excerpt_missing",
-  /** Mô tả trường đoạn trích trong schema teaser. */
+  /** Mô tả lời dẫn do model viết; giữ khóa pack cũ. */
   TeaserSchemaExcerpt = "life.teaser_schema_excerpt",
   /** Mô tả trường câu nối trong schema teaser. */
   TeaserSchemaBridge = "life.teaser_schema_bridge",
@@ -348,9 +382,17 @@ export enum LifePromptKey {
   TeaserStepNarratorThird = "life.teaser_step_narrator_third",
   /** Dặn câu nối khi dàn ý không nói rõ ngôi kể. */
   TeaserStepNarratorUnknown = "life.teaser_step_narrator_unknown",
-  /** System prompt chọn teaser và viết câu nối. */
+  /** Đoạn dẫn thật kèm nguồn để Writer học giọng radio. */
+  TrailerVoiceSamples = "life.trailer_voice_samples",
+  /** Chỉ dẫn đọc thành tiếng cho bản ghép đầu tiên. */
+  TeaserReadAloud = "life.teaser_read_aloud",
+  /** Kiểu mở đã chọn khi dựng bản so sánh. */
+  TrailerStyleRequest = "life.trailer_style_request",
+  /** System prompt viết trailer và câu chuyển. */
   TeaserStepSystem = "life.teaser_step_system",
-  /** Prompt chọn teaser và viết câu nối. */
+  /** Tên kênh thật dùng trong lời chào. */
+  TeaserStepChannel = "life.teaser_step_channel",
+  /** Prompt viết trailer và câu chuyển. */
   TeaserStepPrompt = "life.teaser_step_prompt",
   /** Lý do chặn khi thân truyện không có biến cố. */
   TeaserStepBodyBlocked = "life.teaser_step_body_blocked",

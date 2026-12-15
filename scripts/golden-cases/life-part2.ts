@@ -1,8 +1,6 @@
-import { z } from "zod";
 import * as architect from "@/lib/story/life-plot-options";
 import * as audience from "@/lib/story/life-audience";
 import * as bible from "@/lib/story/life-bible";
-import * as direction from "@/lib/story/life-direction";
 import * as director from "@/lib/story/life-director";
 import * as doctor from "@/lib/story/life-doctor";
 import * as motif from "@/lib/story/life-motif";
@@ -12,12 +10,10 @@ import * as reference from "@/lib/story/life-reference";
 import * as referenceLesson from "@/lib/story/life-reference-lesson";
 import * as revision from "@/lib/story/life-doctor-revision";
 import * as rotation from "@/lib/story/life-rotation";
-import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL } from "@/lib/story/life-rotation";
 import * as teaser from "@/lib/story/life-teaser";
 import * as teaserStep from "@/lib/story/life-teaser-step";
-import * as title from "@/lib/story/life-title";
 import { joinGolden, type GoldenCase } from "./golden-case";
-import { ANALYSIS_COUNT, ARCHITECT_INPUT, BASE_DIALOGUE_PERCENT, BASE_VIEWS, BIBLE, BODY, CLIMAX_CYCLE, DIRECTION, FIXED_ESCALATIONS, FIXED_YEAR, MISSING_CONFLICT_EVERY, NOVEMBER, PROMISE, SNAPSHOT_DATE, TARGET_SCENES, VIDEO_COUNT, call, callJson, callLines, clichePhrases, climaxItems, groupItems, json, legacy, legacyJson, legacyLines, lines, previousOutlines, schemaJson } from "./life-support";
+import { ANALYSIS_COUNT, ARCHITECT_INPUT, BASE_DIALOGUE_PERCENT, BASE_VIEWS, BIBLE, BODY, CLIMAX_CYCLE, DIRECTION, FIXED_ESCALATIONS, FIXED_YEAR, MISSING_CONFLICT_EVERY, NOVEMBER, PROMISE, SNAPSHOT_DATE, TARGET_SCENES, VIDEO_COUNT, call, callJson, callLines, clichePhrases, climaxItems, groupItems, json, legacy, legacyJson, legacyLines, previousOutlines, schemaJson } from "./life-support";
 
 /** Tên hàm dựng khối lời hứa. */
 const PROMISE_BLOCK_FN = "lifePromiseBlock";
@@ -65,6 +61,21 @@ const QUIET_TEXT = "Một cảnh yên tĩnh không có gì.";
 const BODY_OPENING = "Mở đầu thân";
 /** Số ký tự đệm của câu nối dài sai ngôi. */
 const BRIDGE_PADDING = 60;
+
+/** Tên nhân vật chính dùng nhất quán trong các ca trailer. */
+const RADIO_PROTAGONIST_NAME = "Lan";
+/** Tên khác để phản chứng phép đối chiếu định danh. */
+const RADIO_OTHER_NAME = "Linh";
+/** Trailer mới tóm lược nhiều sự việc, không phải đoạn trích nguyên văn từ thân. */
+const RADIO_TRAILER = "Mẹ chồng đuổi con dâu ra sân ngay trước cửa nhà. “Chuyện ấy để sau.” Lan 32 tuổi, đã làm dâu được 10 năm. Người chồng từng hứa đứng về phía vợ lại im lặng, để cô một mình thu dọn quần áo sau bữa cơm. Khi Lan chuẩn bị giao chìa khóa, người thợ sửa nhà trở lại đòi tiền công và nhắc đến người đã ký nhận khoản thanh toán cuối. Lời nói ấy khiến mẹ chồng vội đổi giọng, còn chồng cô bước ra chặn cửa. Lan hiểu việc bị đuổi đi có thể liên quan đến một khoản tiền mà cả nhà đang giấu cô. Cô chưa biết người thợ giữ bằng chứng gì, nhưng lần này cô đứng chờ cho tới khi nghe rõ câu trả lời. Vì sao mẹ chồng sợ Lan gặp người thợ ấy?";
+/** Thân có định danh, dữ kiện số và đối thoại; không phụ thuộc từ khoá riêng của pack. */
+const RADIO_BODY = "Tôi tên là Lan, 32 tuổi, quê ở xóm Đồi, làm dâu đã 10 năm. Mẹ chồng đòi tôi ra khỏi nhà sau bữa cơm.\n— Con trả chìa khóa cho mẹ.\n— Tiền sửa nhà con đã góp thì sao?\n— Chuyện ấy để sau.\n— Con cần nói rõ hôm nay.\nTôi thu dọn quần áo, còn chồng im lặng. Người thợ sửa nhà quay lại hỏi khoản tiền công thiếu và tên người ký nhận thanh toán cuối. Mẹ chồng vội đổi giọng. Chồng bước ra chặn cửa. Tôi nghi ngờ gia đình đang giấu một khoản tiền và quyết định ở lại hỏi cho rõ.";
+/** Tên kênh dùng trong lời chào mẫu. */
+const RADIO_CHANNEL = "Radio Hoa Gạo";
+/** Xung đột đã khóa của chương mẫu. */
+const RADIO_PROMISE = { title: "Mẹ chồng đuổi con dâu", scene: "Mẹ chồng đuổi con dâu" };
+/** Một câu chuyển cũng định danh nhân vật cho các thân cũ thiếu lời tự giới thiệu. */
+const RADIO_TRANSITION = "Hôm nay Radio Hoa Gạo mời quý vị nghe câu chuyện của Lan.";
 
 /** Câu nối có thoại và xưng tôi, dài quá mức. */
 function quotedBridge(): string {
@@ -190,15 +201,27 @@ export const LIFE_GOLDEN_CASES_2: GoldenCase[] = [
       const bridge = `${time[0]} tôi đứng ở sân nhà ấy, ${cause[0]} chuyện của người mẹ chồng và con dâu nhé.`;
       const content = `${teaser.assembleLifeTeaser("Chị ấy đứng nhìn ngôi nhà và nghĩ về chuyện cũ. ".repeat(6), bridge, BODY)}`;
 
+      const validTrailer = teaser.assembleLifeTeaser(RADIO_TRAILER, RADIO_TRANSITION, RADIO_BODY);
+      const inventedNumbers = RADIO_TRAILER.replace("32 tuổi", "35 tuổi");
+      const wrongName = RADIO_TRAILER.replace(/Lan/g, RADIO_OTHER_NAME);
+      const missingQuestion = RADIO_TRAILER.replace("?", ".");
+      const invalidNumbers = teaser.assembleLifeTeaser(inventedNumbers, RADIO_TRANSITION, RADIO_BODY);
+      const invalidName = teaser.assembleLifeTeaser(wrongName, RADIO_TRANSITION, RADIO_BODY);
+      const invalidQuestion = teaser.assembleLifeTeaser(missingQuestion, RADIO_TRANSITION, RADIO_BODY);
+
+      const trailerSource = { channelName: RADIO_CHANNEL, promise: RADIO_PROMISE, protagonist: RADIO_PROTAGONIST_NAME };
       const sections = {
         hook: callLines(teaser, "hookIssues", QUIET_TEXT),
         body: callLines(teaser, "bodyEventIssues", QUIET_TEXT),
         bridgeShort: callLines(teaser, BRIDGE_ISSUES_FN, "Ngắn quá.", true, BODY_OPENING),
         bridgeBad: callLines(teaser, BRIDGE_ISSUES_FN, quotedBridge(), false, BODY_OPENING),
         bridgeOk: callLines(teaser, BRIDGE_ISSUES_FN, bridge, true, "sân nhà người"),
-        match: callLines(teaser, "teaserMatchIssues", "Đoạn trích không có trong thân hề.", BODY, { roles: ["mẹ chồng"] }),
-        all: callLines(teaser, TEASER_ISSUES_FN, { content, promise: { roles: ["mẹ chồng", "con dâu"] }, narratorFirstPerson: true }),
-        short: callLines(teaser, TEASER_ISSUES_FN, { content: "Ngắn.\n\nCâu nối.\n\nThân.", promise: { roles: [] }, narratorFirstPerson: null }),
+        trailerValid: callLines(teaser, TEASER_ISSUES_FN, { ...trailerSource, content: validTrailer }),
+        trailerNumbers: callLines(teaser, TEASER_ISSUES_FN, { ...trailerSource, content: invalidNumbers }),
+        trailerName: callLines(teaser, TEASER_ISSUES_FN, { ...trailerSource, content: invalidName, protagonist: RADIO_OTHER_NAME }),
+        trailerQuestion: callLines(teaser, TEASER_ISSUES_FN, { ...trailerSource, content: invalidQuestion }),
+        all: callLines(teaser, TEASER_ISSUES_FN, { content, promise: PROMISE }),
+        short: callLines(teaser, TEASER_ISSUES_FN, { content: "Ngắn.\n\nCâu nối.\n\nThân.", promise: PROMISE }),
       };
 
       return joinGolden(sections);
@@ -209,9 +232,9 @@ export const LIFE_GOLDEN_CASES_2: GoldenCase[] = [
     name: "life-teaser-step",
     run: () => {
       const sections = {
-      prompt: callJson(teaserStep, TEASER_PROMPT_FN, BODY, PROMISE, true),
-      promptRetry: callJson(teaserStep, TEASER_PROMPT_FN, BODY, { ...PROMISE, roles: [] }, false, ["lỗi một", "lỗi hai"]),
-      promptUnknown: callJson(teaserStep, TEASER_PROMPT_FN, "Thân ngắn", PROMISE, null),
+      prompt: callJson(teaserStep, TEASER_PROMPT_FN, { body: BODY, promise: PROMISE, channelName: RADIO_CHANNEL, narratorFirstPerson: true }),
+      promptRetry: callJson(teaserStep, TEASER_PROMPT_FN, { body: BODY, promise: { ...PROMISE, roles: [] }, channelName: RADIO_CHANNEL, narratorFirstPerson: false, issues: ["lỗi một", "lỗi hai"] }),
+      promptUnknown: callJson(teaserStep, TEASER_PROMPT_FN, { body: "Thân ngắn", promise: PROMISE, channelName: RADIO_CHANNEL, narratorFirstPerson: null }),
       schema: schemaJson(teaserStep, "lifeTeaserSchema"),
       };
 

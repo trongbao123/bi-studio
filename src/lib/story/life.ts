@@ -67,12 +67,7 @@ const LIFE_FINAL_PART_MARGIN = 1.4;
 /** Lượt viết tiếp này là lượt CUỐI (viết nốt tới KẾT) khi phần còn thiếu vừa một lượt dài — viết xong là truyện đã kết. */
 export const lifeIsFinalPart = (written: number, target = LIFE_TARGET_WORDS) => target - written <= Math.round(LIFE_PART_WORDS * LIFE_FINAL_PART_MARGIN);
 
-/**
- * Luật phần mở đầu THÂN truyện chuyện đời — biên tập viên AI (editor.ts) chấm ~450 từ đầu, lint máy kiểm biến cố trong 1300 ký tự đầu (C2).
- * Quyết định chủ kênh 14/12/2026 thay quyết định 8/12 ("40 giây đầu phải là cảnh tiêu đề hứa"): video mở bằng TEASER 20–30 giây trích nguyên văn
- * từ thân + câu nối do bước hậu kỳ gắn (life-teaser-step.ts), nên thân không bị đòi mở bằng cảnh tiêu đề hứa; video #8 mở 1300 ký tự tả kho rơm,
- * xe đạp, bữa cơm (không biến cố) mà AI chấm vẫn cho qua → luật chuyển sang "có biến cố ngay trong phần đầu", do máy chặn.
- */
+/** Cửa sổ Editor đọc để chấm lời tự giới thiệu và xung đột ở đầu thân truyện. */
 export const LIFE_OPENING_WORDS = 450;
 /** Luật phần mở đầu THÂN truyện chuyện đời (biên tập viên AI chấm ~450 từ đầu, lint máy kiểm biến cố trong 1300 ký tự đầu). */
 export function lifeOpeningRules(): string[] {

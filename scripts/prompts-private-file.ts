@@ -21,8 +21,7 @@ export function privateGoldenDir(): string {
 }
 
 /** Đọc pack private; thiếu file thì ném lỗi chỉ nêu đường dẫn. */
-export function readPrivatePack(): PromptEntries {
-  const path = privatePackPath();
+export function readPrivatePack(path = privatePackPath()): PromptEntries {
   if (!existsSync(path)) throw new Error(`Thiếu file pack private: ${path}`);
 
   return JSON.parse(readFileSync(path, "utf8")) as PromptEntries;

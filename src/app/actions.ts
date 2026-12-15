@@ -26,6 +26,9 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageRoute, type ProviderId } from "@/lib/ai/routing";
 
+/** Tên trường chứa bản thảo trong biểu mẫu sửa chương. */
+const CHAPTER_CONTENT_FIELD = "content";
+
 const PAUSED_AI_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 
 export type ActionState = { error?: string; ok?: string };
@@ -113,6 +116,9 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
   return attempt(async () => {
     const [row] = await db().select({ status: chapters.status }).from(chapters).where(eq(chapters.id, chapterId));
     if (row?.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi sửa.");
+
+    const content = String(form.get(CHAPTER_CONTENT_FIELD));
+    const normalizedContent = content.replace(/\r\n?/g, "\n");
     // LIFE-OPENING-GATE review round 2 #R2-2: chủ kênh sửa tay = chủ kênh CHỊU TRÁCH NHIỆM cho bản này — XOÁ
     // cổng (null), KHÔNG để "pending" (round 1 từng làm vậy): "pending" khiến sweep (`regradeOpeningGateBacklog`)
     // sau đó tự chấm bù và CÓ THỂ VIẾT LẠI/GHI ĐÈ đúng bản chủ kênh vừa sửa tay mà không hỏi, có thể lặp vòng
@@ -122,7 +128,8 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
       .set({
         title: String(form.get("title")),
         outline: String(form.get("outline")),
-        content: String(form.get("content")),
+        content: normalizedContent,
+        openingStyle: sql`case when replace(${chapters.content}, chr(13) || chr(10), chr(10)) = ${normalizedContent} then ${chapters.openingStyle} else null end`,
         openingGate: null,
         updatedAt: new Date(),
       })

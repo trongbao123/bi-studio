@@ -1,3 +1,5 @@
+import type { OpeningStyle } from "@/lib/story/enums/OpeningStyle.enum";
+import { channelProfile } from "@/lib/channel-profile";
 import type { Chapter, OpeningGateState, Series } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { RoutedTextProvider } from "@/lib/ai/types";
@@ -11,6 +13,8 @@ import { attachLifeTeaser } from "./life-teaser-step";
 
 /** Kết quả một cổng kịch bản: content sau xử lý, trạng thái cổng gộp, và cảnh báo khi cho qua dù điểm chưa tới ngưỡng. */
 export type GateOutcome = {
+  /** Kiểu đã chấm cho bản mở hiện tại. Null xoá kiểu khi mất lời dẫn, undefined giữ cột cũ khi cổng bị hoãn. */
+  openingStyle?: OpeningStyle | null;
   /** Content sau xử lý. */
   content: string;
   /** Trạng thái cổng đã gộp (null = đạt). */
@@ -24,7 +28,7 @@ export type GateOutcome = {
 const TEASER_CREW_ROLE: CrewRoleId = "script-editor";
 
 /** Tóm tắt ghi vào `crew_jobs` khi teaser đạt. */
-const TEASER_PASSED_SUMMARY = "Teaser: đạt (C1–C4)";
+const TEASER_PASSED_SUMMARY = "Trailer: đạt";
 
 /** Đầu vào `onLifeBody`. */
 type LifeBodyWork<T extends { content: string }> = {
@@ -60,7 +64,7 @@ type TeaserGateInput = {
   s: Series;
   /** Kết quả các cổng trước (mở đầu, Critic/Script Doctor). */
   outcome: GateOutcome;
-  /** AI chọn đoạn trích và viết câu nối. */
+  /** AI viết trailer và câu chuyển. */
   ai: RoutedTextProvider;
   /** Sổ nhân sự ghi lượt chạy. */
   recorder: CrewRecorder;
@@ -70,9 +74,12 @@ type TeaserGateInput = {
 
 /** Gắn teaser rồi gộp verdict vào cổng (ghi kết quả lên `job`). */
 async function attachTeaser(o: TeaserGateInput, job: CrewJobHandle): Promise<GateOutcome> {
+  const channelName = channelProfile(o.s.channel).youtubeTitle ?? o.s.title;
   const attached = await attachLifeTeaser({
     content: o.outcome.content,
     promise: lifePromiseOf(o.chapter),
+    channelName,
+    openingStyle: o.chapter.openingStyle,
     narratorFirstPerson: lifeNarratorFirstPerson(o.chapter.outline),
     ai: o.ai,
   });
@@ -85,7 +92,7 @@ async function attachTeaser(o: TeaserGateInput, job: CrewJobHandle): Promise<Gat
   const teaserGate = openingGateVerdict({ warning: attached.warning, skipped: false });
   const openingGate = combineOpeningGate(o.outcome.openingGate, teaserGate);
 
-  return { ...o.outcome, content: attached.content, openingGate };
+  return { ...o.outcome, content: attached.content, openingStyle: attached.openingStyle ?? null, openingGate };
 }
 
 /** Hết quota → cổng "pending" (lượt chấm bù sau làm tiếp, chương vẫn lưu "draft"); lỗi khác thì ném lại. */

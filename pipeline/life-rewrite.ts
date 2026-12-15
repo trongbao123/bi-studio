@@ -53,11 +53,11 @@ async function rewriteOne(videoId: number, force: boolean): Promise<string> {
   if (video.status !== "queued") return `⏭ Video #${videoId}: đang ${video.status}, không viết lại`;
   if (!force && !untouchedByRender(video)) return `⏭ Video #${videoId}: đã có ảnh/giọng theo truyện cũ — không viết lại`;
   if (force) await db().update(videos).set({ progress: { steps: {} }, assets: {}, error: null }).where(eq(videos.id, videoId));
-  const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate, status: chapter.status };
+  const backup = { content: chapter.content, summary: chapter.summary, openingGate: chapter.openingGate, openingStyle: chapter.openingStyle, status: chapter.status };
   await db().insert(appSettings).values({ key: rewriteBackupKey(chapter.id), value: { ...backup, at: new Date().toISOString() } }).onConflictDoNothing();
   // Cờ slimRewriting: render hoãn nhận video này trong lúc chương đang trống/đang viết.
   await db().update(videos).set({ meta: metaPatchSql({ slimRewriting: true }) }).where(eq(videos.id, videoId));
-  await db().update(chapters).set({ content: "", summary: "", status: "draft", openingGate: null, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
+  await db().update(chapters).set({ content: "", summary: "", status: "draft", openingGate: null, openingStyle: null, updatedAt: new Date() }).where(eq(chapters.id, chapter.id));
   let done: Awaited<ReturnType<typeof writeChapterStep>>;
   try {
     let step = await writeChapterStep(chapter.id, "start");

@@ -2,17 +2,41 @@ import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import { bridgeAnchorTerms, bridgeStopWords, eventTerms, lifeBridgeCauseTerms, lifeConflictTerms } from "./life-teaser-lexicon";
 import { UNICODE_FORM, type LifePromise } from "./life-promise";
+import { openingDictionIssues } from "./life-opening-diction";
+import { OpeningStyle } from "./enums/OpeningStyle.enum";
 
+import { containsTerm, normalizedWords, normalizeText, normalizeSpokenQuantities, sentencesOf, termHits, wordNgrams } from "./life-teaser-text";
+import {
+  usesSourceDialogue, hasSourceClock, LIFE_OPENING_LISTENING_CHARS, LIFE_READING_CHARS_PER_SECOND,
+  audibleBodyOpening, conflictPhrases, promisedConflictIssues, REPEATED_PHRASE_WORDS, repeatedOpeningMentionIssues,
+} from "./life-opening-style";
+
+export { normalizeText, wordNgrams } from "./life-teaser-text";
+export { LIFE_READING_CHARS_PER_SECOND } from "./life-opening-style";
 export { lifeBridgeCauseTerms, lifeBridgeTimeTerms, lifeConflictTerms, lifeTurnTerms } from "./life-teaser-lexicon";
 
-/** Nhạc mở và hook video dài tối đa ngần này giây: teaser + câu nối phải đọc xong trong khoảng đó. */
-export const LIFE_LEAD_MAX_SECONDS = 30;
-
-/** Tốc độ đọc thật (ký tự/giây, gồm khoảng nghỉ): trung vị 13 video đã đăng (12,6–13,4 ký tự/giây, 14/12/2026). */
-export const LIFE_READING_CHARS_PER_SECOND = 13;
+/** Thời lượng tối đa của trailer và câu chuyển sang thân truyện. */
+export const LIFE_LEAD_MAX_SECONDS = 70;
 
 /** Teaser + câu nối tối đa (ký tự) để đọc ≤ LIFE_LEAD_MAX_SECONDS. */
 export const LIFE_LEAD_MAX_CHARS = LIFE_LEAD_MAX_SECONDS * LIFE_READING_CHARS_PER_SECOND;
+
+/** Khoảng thời lượng của riêng lời dẫn, tính theo tốc độ đọc của kênh. */
+const TRAILER_MIN_SECONDS = 40;
+/** Giới hạn trên của lời dẫn trước câu chuyển. */
+const TRAILER_MAX_SECONDS = 60;
+
+/** Độ dài tối thiểu của trailer trước câu chuyển. */
+export const LIFE_TRAILER_MIN_CHARS = TRAILER_MIN_SECONDS * LIFE_READING_CHARS_PER_SECOND;
+
+/** Độ dài tối đa của trailer trước câu chuyển. */
+export const LIFE_TRAILER_MAX_CHARS = TRAILER_MAX_SECONDS * LIFE_READING_CHARS_PER_SECOND;
+
+/** Một câu giới thiệu ngắn có thể chỉ gồm tên nhân vật và lời mời nghe. */
+export const LIFE_TRAILER_BRIDGE_MIN_CHARS = 12;
+
+/** Phần thời gian còn lại cho câu chuyển khi trailer chạm trần. */
+export const LIFE_TRAILER_BRIDGE_MAX_CHARS = LIFE_LEAD_MAX_CHARS - LIFE_TRAILER_MAX_CHARS;
 
 /** Độ dài tối thiểu (ký tự) của câu nối (C3). */
 export const LIFE_BRIDGE_MIN_CHARS = 40;
@@ -20,8 +44,8 @@ export const LIFE_BRIDGE_MIN_CHARS = 40;
 /** Độ dài tối thiểu (ký tự) của teaser — ~220 ký tự đọc chừng 15–16 giây. */
 export const LIFE_TEASER_MIN_CHARS = 220;
 
-/** Độ dài tối đa (ký tự) của teaser — ~450 ký tự đọc chừng 30 giây. */
-export const LIFE_TEASER_MAX_CHARS = LIFE_LEAD_MAX_CHARS - LIFE_BRIDGE_MIN_CHARS;
+/** Độ dài tối đa của đoạn trích đời cũ, dùng riêng khi đọc lại chương. */
+export const LIFE_TEASER_MAX_CHARS = 350;
 
 /** Số ký tự đầu video (tức teaser) phải có thoại hoặc xung đột (C1). */
 export const LIFE_HOOK_CHARS = 300;
@@ -36,7 +60,7 @@ export const LIFE_SECOND_EVENT_MIN_HITS = 1;
 export const LIFE_SECOND_EVENT_MIN_DIALOGUE_LINES = 4;
 
 /** Độ dài tối đa (ký tự) của câu nối (C3). */
-export const LIFE_BRIDGE_MAX_CHARS = LIFE_LEAD_MAX_CHARS - LIFE_TEASER_MIN_CHARS;
+export const LIFE_BRIDGE_MAX_CHARS = 170;
 
 /** Độ dài cụm từ (số từ liên tiếp) dùng để đo teaser có trong thân (C4). */
 export const LIFE_TEASER_SHINGLE = 3;
@@ -47,20 +71,11 @@ export const LIFE_TEASER_MIN_CONTAINMENT = 0.9;
 /** Vị trí khớp đầu tiên của teaser trong thân tối thiểu, theo tỉ lệ độ dài thân (C4) — teaser là cao trào ở nửa sau, không phải đoạn mở đầu. */
 export const LIFE_TEASER_MIN_POSITION = 0.25;
 
-/** Số câu tối đa xét khi cắt teaser từ thân — teaser ≤ LIFE_TEASER_MAX_CHARS nên không cần nối thêm nhiều câu (giữ O(T) thay vì O(S·T)). */
-const MAX_FIT_SENTENCES = 60;
-
 /** Số từ của cửa sổ dò vị trí teaser trong thân. */
 const POSITION_WINDOW_WORDS = 6;
 
 /** Bước (số từ) giữa hai cửa sổ dò vị trí liên tiếp. */
 const POSITION_STEP_WORDS = 3;
-
-/** Số từ đầu của excerpt dùng để định vị trong thân khi cắt teaser. */
-const EXCERPT_ANCHOR_WORDS = 6;
-
-/** Tỉ lệ từ của excerpt phải khớp liên tiếp trong thân thì mới tin excerpt là trích nguyên văn. */
-const EXCERPT_MIN_MATCH = 0.8;
 
 /** Hệ số đổi tỉ lệ 0–1 sang phần trăm. */
 const PERCENT = 100;
@@ -95,15 +110,6 @@ const LIFE_MARKERS = /[\u2063\u2064]/g;
 /** Ngăn cách giữa teaser, câu nối và thân khi ghép. */
 const PARAGRAPH_JOINER = "\n\n";
 
-/** Một câu (hoặc phần cuối không dấu) trong một dòng, kể cả dấu đóng ngoặc ngay sau dấu kết câu. */
-const SENTENCE_PATTERN = /[^.!?…\n]*[.!?…]+["”']?|[^.!?…\n]+/gu;
-
-/** Một từ (chữ/số liên tiếp). */
-const WORD_PATTERN = /[\p{L}\p{N}]+/gu;
-
-/** Ký tự không phải chữ/số/khoảng trắng. */
-const NON_WORD_CHARS = /[^\p{L}\p{N}\s]/gu;
-
 /** Từ chỉ ngôi "tôi". */
 const FIRST_PERSON_WORD = "tôi";
 
@@ -124,55 +130,17 @@ export type LifeTeaserParts = {
 export type LifeTeaserCheckInput = {
   /** Content đã ghép `teaser + câu nối + thân`. */
   content: string;
-  /** Lời hứa khoá của truyện (chỉ cần các vai vế). */
-  promise: Pick<LifePromise, "roles">;
-  /** Ngôi kể: true = "tôi", false = ngôi thứ ba, null = chưa rõ (bỏ qua kiểm ngôi). */
-  narratorFirstPerson: boolean | null;
+  /** Thân trước lượt đọc lại, nguồn kiểm chứng độc lập với lời đã sửa. */
+  sourceBody?: string;
+  /** Tên nhân vật do bước viết trailer đọc từ thân truyện. */
+  protagonist?: string;
+  /** Lời hứa từ bản ghi chương đang chấm. */
+  promise?: Pick<LifePromise, "title" | "scene">;
+  /** Tên kênh phát để kiểm câu chào. */
+  channelName?: string;
+  /** Dữ liệu cũ có thể chưa lưu kiểu mở. */
+  openingStyle?: OpeningStyle | null;
 };
-
-/** Chữ thường, bỏ dấu câu, một khoảng trắng giữa các từ (giữ dấu tiếng Việt). */
-export function normalizeText(text: string): string {
-  const lowered = text.normalize(UNICODE_FORM).toLowerCase();
-  const letters = lowered.replace(NON_WORD_CHARS, " ");
-  const collapsed = letters.replace(/\s+/g, " ").trim();
-
-  return collapsed;
-}
-
-/** Các từ của văn bản đã chuẩn hoá. */
-function normalizedWords(text: string): string[] {
-  const words = normalizeText(text).split(" ").filter(Boolean);
-
-  return words;
-}
-
-/** Tập cụm `n` từ liên tiếp của văn bản đã chuẩn hoá. */
-export function wordNgrams(text: string, n: number): Set<string> {
-  const words = normalizedWords(text);
-  const grams = new Set<string>();
-  for (let start = 0; start + n <= words.length; start++) {
-    const gram = words.slice(start, start + n).join(" ");
-    grams.add(gram);
-  }
-
-  return grams;
-}
-
-/** Văn bản (đã chuẩn hoá) có chứa nguyên cụm `term` theo ranh giới từ. */
-function containsTerm(normalizedText: string, term: string): boolean {
-  const padded = ` ${normalizedText} `;
-  const paddedTerm = ` ${normalizeText(term)} `;
-
-  return padded.includes(paddedTerm);
-}
-
-/** Số cụm trong `terms` xuất hiện trong văn bản. */
-function termHits(text: string, terms: readonly string[]): number {
-  const normalized = normalizeText(text);
-  const hits = terms.filter((term) => containsTerm(normalized, term));
-
-  return hits.length;
-}
 
 /** Ngôi kể từ dòng "Người kể" của dàn ý: true = ngôi "tôi", false = ngôi thứ ba, null = dàn ý không nói rõ. */
 export function lifeNarratorFirstPerson(outline: string): boolean | null {
@@ -204,18 +172,11 @@ export function hookIssues(head: string): string[] {
   return [missing];
 }
 
-/** Các câu của văn bản (kể cả phần cuối không có dấu kết câu). */
-function sentencesOf(text: string): string[] {
-  const sentences = [...text.matchAll(SENTENCE_PATTERN)].map((match) => match[0].trim());
-  const nonEmpty = sentences.filter(Boolean);
-
-  return nonEmpty;
-}
-
 /** C2 — trong `LIFE_SECOND_EVENT_CHARS` ký tự đầu thân có ít nhất `LIFE_SECOND_EVENT_MIN_HITS` câu mang biến cố; rỗng = đạt. */
 export function bodyEventIssues(body: string): string[] {
   const opening = body.slice(0, LIFE_SECOND_EVENT_CHARS);
-  const eventSentences = sentencesOf(opening).filter((sentence) => termHits(sentence, eventTerms()) > 0);
+  const terms = eventTerms();
+  const eventSentences = sentencesOf(opening).filter((sentence) => termHits(sentence, terms) > 0);
   const dialogueLines = opening.match(DIALOGUE_LINES_PATTERN)?.length ?? 0;
   const hasEvent = eventSentences.length >= LIFE_SECOND_EVENT_MIN_HITS;
   const hasExchange = dialogueLines >= LIFE_SECOND_EVENT_MIN_DIALOGUE_LINES;
@@ -339,31 +300,6 @@ function teaserPresenceIssues(teaser: string, body: string): string[] {
   return [];
 }
 
-/** Teaser có nhắc ít nhất một từ vai vế của lời hứa (mẹ, chồng, dâu…); lời hứa không có vai nào thì không đòi. */
-function teaserNamesPromiseRole(teaser: string, promise: Pick<LifePromise, "roles">): boolean {
-  if (!promise.roles.length) {
-    return true;
-  }
-
-  const roleWordLists = promise.roles.map((role) => role.split(" "));
-  const roleWords = new Set(roleWordLists.flat());
-  const teaserWords = normalizedWords(teaser);
-  const namesRole = teaserWords.some((word) => roleWords.has(word));
-
-  return namesRole;
-}
-
-/** C4 — teaser trích nguyên văn từ thân (cụm 3 từ ≥90%, nằm ≥25% thân) và nhắc vai vế của lời hứa; rỗng = đạt. */
-export function teaserMatchIssues(teaser: string, body: string, promise: Pick<LifePromise, "roles">): string[] {
-  const issues = teaserPresenceIssues(teaser, body);
-  if (!teaserNamesPromiseRole(teaser, promise)) {
-    const roles = promise.roles.join(", ");
-    issues.push(promptText(LifePromptKey.TeaserIssueRole, { roles }));
-  }
-
-  return issues;
-}
-
 /** Ghép `teaser`, `câu nối` và `thân` thành content (mỗi phần một đoạn, ngăn bằng dòng trống). */
 export function assembleLifeTeaser(teaser: string, bridge: string, body: string): string {
   const parts = [`${LIFE_TEASER_MARK}${teaser.trim()}`, `${LIFE_BRIDGE_MARK}${bridge.trim()}`, body.trim()];
@@ -428,6 +364,19 @@ function isTeaserLength(text: string): boolean {
   return isLongEnough && text.length <= LIFE_TEASER_MAX_CHARS;
 }
 
+/** Dữ liệu trước trailer được nhận diện bằng độ dài, câu nối cũ và đoạn trích từ chính thân truyện. */
+export function isLegacyLifeLead(parts: LifeTeaserParts): boolean {
+  const teaser = parts.teaser ?? "";
+  const legacyLength = isTeaserLength(teaser);
+  if (!legacyLength || !parts.bridge) {
+    return false;
+  }
+
+  const validBridge = bridgeIssues(parts.bridge).length === 0;
+
+  return validBridge && teaserPresenceIssues(teaser, parts.body).length === 0;
+}
+
 /**
  * Tách teaser + câu nối khỏi content. Hai đoạn đầu mang marker (LIFE_TEASER_MARK/LIFE_BRIDGE_MARK, do bước teaser ghép) là ranh giới bền: nhận ra kể cả
  * khi Critic sửa thân làm teaser không còn trong thân. Không marker (nhập tay, dữ liệu cũ) thì tự xác minh: đoạn 2 qua C3 và teaser có thật trong phần còn lại (C4).
@@ -435,14 +384,14 @@ function isTeaserLength(text: string): boolean {
  */
 export function splitLifeTeaser(content: string): LifeTeaserParts {
   const lead = leadParts(content);
-  const hasThreeParts = Boolean(lead.second) && Boolean(lead.rest);
-  const isVerified = lead.isMarked || (!bridgeIssues(lead.second).length && !teaserPresenceIssues(lead.first, lead.rest).length);
-  const isLead = hasThreeParts && isTeaserLength(lead.first) && isVerified;
+  const hasThreeParts = Boolean(lead.first) && Boolean(lead.rest);
+  const parts = { teaser: lead.first, bridge: lead.second, body: lead.rest };
+  const isLead = hasThreeParts && (lead.isMarked || isLegacyLifeLead(parts));
   if (!isLead) {
     return { teaser: null, bridge: null, body: content };
   }
 
-  return { teaser: lead.first, bridge: lead.second, body: lead.rest };
+  return parts;
 }
 
 /**
@@ -451,8 +400,8 @@ export function splitLifeTeaser(content: string): LifeTeaserParts {
  */
 export function bodyWithoutLeadTeaser(content: string): string {
   const lead = leadParts(content);
-  const hasLead = isTeaserLength(lead.first) && Boolean(lead.second) && Boolean(lead.rest);
-  const isLead = hasLead && (lead.isMarked || !bridgeIssues(lead.second).length);
+  const hasLead = Boolean(lead.first) && Boolean(lead.rest);
+  const isLead = hasLead && (lead.isMarked || (isTeaserLength(lead.first) && !bridgeIssues(lead.second).length));
 
   return isLead ? lead.rest : content;
 }
@@ -466,162 +415,187 @@ function leadOverIssue(leadChars: number): string {
   });
 }
 
-/** C1–C4 trên content đã ghép: rỗng = đạt; mỗi tiêu chí trượt thêm một lỗi cụ thể để lượt thử lại sửa đúng chỗ. */
-export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
-  const lead = leadParts(check.content);
-  if (!isTeaserLength(lead.first)) {
-    return [promptText(LifePromptKey.TeaserIssueLeadLength, { length: String(lead.first.length), min: String(LIFE_TEASER_MIN_CHARS), max: String(LIFE_TEASER_MAX_CHARS) })];
+/** Một số tiền viết theo nhóm hàng nghìn vẫn là một chi tiết. */
+const NUMERIC_DETAIL = /(?<![\p{L}\d.,])\d+(?:[.,]\d+)*\s*(?:tuổi|năm|tháng|tuần|ngày|giờ|phút|tỷ|tỉ|triệu|nghìn|ngàn|đồng|đô la|cây vàng|chỉ vàng|lần|người|con|km|mét)(?!\p{L})/giu;
+
+/** Mẫu lý lịch chỉ bị loại khi cụm sau "Sau" thật sự là số năm. */
+const RETROSPECTIVE_START = /^sau\s+(?:(?:hơn|gần|hụt|đúng|khoảng|chừng|suốt)\s+)?(?:\d+|(?:một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|mươi|mốt|tư|lăm|trăm|lẻ|linh)(?:\s+(?:một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|mươi|mốt|tư|lăm|trăm|lẻ|linh))*)\s+năm(?!\p{L})/iu;
+
+/** Lời thoại có thể tự giới thiệu một nhân vật khác trước khi người kể xưng tên. */
+const QUOTED_INTRODUCTION = /^[ \t]*[—–-][^\n]*|[“"][^”"\n]*(?:[”"]|$)/gmu;
+
+/** Tên riêng sau lời tự giới thiệu, giữ chữ hoa để phân biệt tên với nghề nghiệp. */
+const RADIO_INTRO_NAME = /(?:(?:[Tt]ôi|[Cc]háu|[Ee]m|[Cc]on|[Mm]ình) (?:tên(?: là)?|là)|[Tt]ên tôi là) ([\p{Lu}][\p{L}\p{M}]*(?: [\p{Lu}][\p{L}\p{M}]*)*)/u;
+
+/** Với chương cũ thiếu lời tự giới thiệu, câu mời nghe giữ tên nhân vật qua các lượt chấm. */
+const PRESENTED_NAME = /(?:câu chuyện|chuyện kể|lời kể)\s+(?:của|về)\s+(?:(?:ông|bà|anh|chị|cô|chú|bác|em)\s+)?(\p{Lu}[\p{L}\p{M}]*(?: \p{Lu}[\p{L}\p{M}]*)*)/u;
+
+/** Đối chiếu định danh được cung cấp với lời tự giới thiệu hoặc thân gốc của chương cũ. */
+function namesSourceProtagonist(lead: LeadParts, protagonist?: string): boolean {
+  const presenter = lead.second.normalize(UNICODE_FORM).match(PRESENTED_NAME)?.[1];
+  const claimedNames = [protagonist, presenter].filter((name): name is string => Boolean(name));
+  const body = lead.rest.normalize(UNICODE_FORM);
+  const narration = body.slice(0, LIFE_SECOND_EVENT_CHARS).replace(QUOTED_INTRODUCTION, " ");
+  const introduction = narration.match(RADIO_INTRO_NAME)?.[1];
+  const identity = normalizeText(introduction ?? body);
+  const matchesName = (name: string) => containsTerm(identity, name);
+
+  return claimedNames.every(matchesName);
+}
+
+/** Giá trị và đơn vị cùng tạo thành một chi tiết; dấu phân cách tiền không chia số thành nhiều chi tiết. */
+function numericDetails(text: string): Set<string> {
+  const digits = normalizeSpokenQuantities(text);
+  const matches = digits.match(NUMERIC_DETAIL) ?? [];
+  const normalized = matches.map(detail => detail.toLowerCase().replace(/\s+/g, ""));
+
+  return new Set(normalized);
+}
+
+/** Nội dung đang kiểm và bản gốc dùng làm bằng chứng. */
+type SourceNumberCheck = {
+  /** Lời kể có thể bỏ chi tiết định lượng. */
+  text: string;
+  /** Bản ghi độc lập với lời kể mới. */
+  source: string;
+};
+
+/** Một số đã dùng phải khớp cả giá trị lẫn đơn vị với nguồn. */
+export function hasSourceNumbers({ text, source }: SourceNumberCheck): boolean {
+  const claimed = numericDetails(text);
+  const evidence = numericDetails(source);
+  const allInSource = [...claimed].every(detail => evidence.has(detail));
+
+  return allInSource;
+}
+
+/** Dấu hiệu người dẫn chào, mời nghe hoặc giới thiệu buổi kể. */
+const RADIO_GREETING = /(?<!\p{L})(?:chào|mời|thưa|xin gửi|xin gởi|gửi tới|gửi đến|đang nghe|đang lắng nghe|đến với|trở lại với)(?!\p{L})/iu;
+
+/** Khi người kể đang xưng tên, một mệnh đề hồi tưởng ngay sau đó dễ lặp lại tiền đề của lời dẫn. */
+const INTRO_RECAP = /(?:^|[,;:]\s*)(?:tôi\s+)?(?:mới|từng|đã|vừa)\s+(.+)/iu;
+
+/** Chỉ nhận định tiền đề trùng khi chính mệnh đề hồi tưởng mở bằng hành động lời dẫn đã kể. */
+function narratorRecapIssues(lead: LeadParts): string[] {
+  const paragraphs = audibleBodyOpening(lead).split(PARAGRAPH_BREAK);
+  const actions = conflictPhrases(lead.first).map(normalizeText).filter(phrase => phrase.includes(" "));
+  for (const paragraph of paragraphs) {
+    const sentences = sentencesOf(paragraph);
+    const index = sentences.findIndex(sentence => RADIO_INTRO_NAME.test(sentence));
+    if (index < 0) {
+      continue;
+    }
+
+    const afterName = sentences[index].split(RADIO_INTRO_NAME).at(-1) ?? "";
+    const introduction = [afterName, sentences[index + 1] ?? ""];
+    const recap = introduction.map(sentence => normalizeText(sentence.match(INTRO_RECAP)?.[1] ?? ""));
+    const repeated = actions.find(action => recap.some(clause => clause === action || clause.startsWith(action + " ")));
+    if (repeated) {
+      const issue = promptText(LifePromptKey.OpeningIssueRecap, { phrase: repeated });
+
+      return [issue];
+    }
   }
 
-  const leadChars = lead.first.length + lead.second.length;
-  const lengthIssues = leadChars > LIFE_LEAD_MAX_CHARS ? [leadOverIssue(leadChars)] : [];
-  const issues = [
-    ...lengthIssues,
-    ...hookIssues(lead.first),
-    ...bodyEventIssues(lead.rest),
-    ...bridgeIssues(lead.second, check.narratorFirstPerson, lead.rest.slice(0, LIFE_HOOK_CHARS)),
-    ...teaserMatchIssues(lead.first, lead.rest, check.promise),
-  ];
+  return [];
+}
+
+/** Kiểm lời chào và dữ kiện người dẫn thực sự sử dụng. */
+function radioTrailerIssues(lead: LeadParts, check: LifeTeaserCheckInput): string[] {
+  const issues: string[] = [];
+  if (RETROSPECTIVE_START.test(lead.first.normalize(UNICODE_FORM))) {
+    issues.push(promptText(LifePromptKey.TrailerIssueRetrospective));
+  }
+  if (!hasSourceNumbers({ text: lead.first, source: lead.rest })) {
+    issues.push(promptText(LifePromptKey.TrailerIssueNumbers));
+  }
+  if (!usesSourceDialogue({ lead })) {
+    issues.push(promptText(LifePromptKey.TrailerIssueDialogue));
+  }
+  if (!namesSourceProtagonist(lead, check.protagonist)) {
+    issues.push(promptText(LifePromptKey.TrailerIssueName));
+  }
+  const transition = normalizeText(lead.second);
+  const namesChannel = !check.channelName || containsTerm(transition, check.channelName);
+  if (!namesChannel || !RADIO_GREETING.test(transition)) {
+    issues.push(promptText(LifePromptKey.TrailerIssueTransition));
+  }
 
   return issues;
 }
 
-/** Một đoạn [start, end) của văn bản gốc, tính bằng ký tự. */
-type CharSpan = {
-  /** Vị trí ký tự đầu. */
-  start: number;
-  /** Vị trí ký tự ngay sau đoạn. */
-  end: number;
-};
-
-/** Một từ (chữ thường) của văn bản gốc kèm vị trí ký tự. */
-type WordSpan = CharSpan & {
-  /** Từ viết thường. */
-  word: string;
-};
-
-/** Các từ (chữ thường) của văn bản kèm vị trí ký tự trong chính văn bản đó. */
-function wordSpans(text: string): WordSpan[] {
-  const spans = [...text.matchAll(WORD_PATTERN)].map((match) => ({ word: match[0].toLowerCase(), start: match.index, end: match.index + match[0].length }));
-
-  return spans;
-}
-
-/** Đoạn ký tự của một lần khớp, đã bỏ khoảng trắng đầu/cuối. */
-function trimmedSpan(match: RegExpMatchArray): CharSpan {
-  const leading = match[0].length - match[0].trimStart().length;
-  const start = (match.index ?? 0) + leading;
-
-  return { start, end: start + match[0].trim().length };
-}
-
-/** Các câu của văn bản kèm vị trí ký tự (bỏ khoảng trắng đầu/cuối câu và câu rỗng). */
-function sentenceSpans(text: string): CharSpan[] {
-  const spans = [...text.matchAll(SENTENCE_PATTERN)].map(trimmedSpan);
-  const nonEmpty = spans.filter((span) => span.end > span.start);
-
-  return nonEmpty;
-}
-
-/** Số từ liên tiếp của thân tính từ `index` khớp với đầu `excerptWords`. */
-function matchedRunLength(bodyWords: readonly WordSpan[], excerptWords: readonly string[], index: number): number {
-  let run = 0;
-  const isSameWord = (offset: number) => offset < excerptWords.length && index + offset < bodyWords.length && bodyWords[index + offset].word === excerptWords[offset];
-  while (isSameWord(run)) {
-    run++;
+/** So toàn thân, kể cả lời thoại cách xa đoạn mở hàng nghìn từ. */
+function repeatedOpeningIssues(lead: LeadParts): string[] {
+  const leadPhrases = wordNgrams(lead.first, REPEATED_PHRASE_WORDS);
+  const bodyPhrases = wordNgrams(lead.rest, REPEATED_PHRASE_WORDS);
+  const repeated = [...leadPhrases].find(phrase => bodyPhrases.has(phrase));
+  if (!repeated) {
+    return [];
   }
 
-  return run;
+  const words = String(REPEATED_PHRASE_WORDS);
+  const issue = promptText(LifePromptKey.OpeningIssueOverlap, { words, phrase: repeated });
+
+  return [issue];
 }
 
-/** Chỗ excerpt khớp liền mạch dài nhất trong thân: vị trí từ đầu và số từ khớp. */
-type ExcerptMatch = {
-  /** Chỉ số từ trong thân nơi khớp bắt đầu. */
-  index: number;
-  /** Số từ liên tiếp khớp. */
-  run: number;
+/** Chấm kiểu mở trên cả thân gốc và thân lưu cùng lời dẫn để lượt duyệt lại giữ cùng kết quả. */
+type OpeningEvidenceCheck = {
+  /** Lời đọc cuối và thân sẽ được lưu. */
+  lead: LeadParts;
+  /** Metadata ở bản đang chấm. */
+  check: LifeTeaserCheckInput;
+  /** Kiểu mở đã chọn. */
+  style: OpeningStyle;
 };
 
-/** Chỗ khớp dài nhất của excerpt trong thân (neo bằng vài từ đầu); null nếu không neo được. */
-function bestExcerptMatch(bodyWords: readonly WordSpan[], excerptWords: readonly string[]): ExcerptMatch | null {
-  const anchorLength = Math.min(EXCERPT_ANCHOR_WORDS, excerptWords.length);
-  const matches = bodyWords.map((_, index) => ({ index, run: matchedRunLength(bodyWords, excerptWords, index) }));
-  const anchored = matches.filter((match) => match.run >= anchorLength);
-  const longest = anchored.reduce<ExcerptMatch | null>((best, match) => (best && best.run >= match.run ? best : match), null);
-
-  return longest;
-}
-
-/** Khoảng câu theo chỉ số (gồm cả hai đầu). */
-type SentenceRange = {
-  /** Chỉ số câu đầu. */
-  first: number;
-  /** Chỉ số câu cuối. */
-  last: number;
-};
-
-/** Văn bản của các câu từ `first` tới `last` (gộp khoảng trắng, nối bằng một dấu cách). */
-function joinSentences(text: string, spans: readonly CharSpan[], range: SentenceRange): string {
-  const pieces = spans.slice(range.first, range.last + 1).map((span) => text.slice(span.start, span.end).replace(/\s+/g, " "));
-
-  return pieces.join(" ");
-}
-
-/** Đầu vào ghép các câu trọn vẹn quanh đoạn trích thành teaser. */
-type FitTeaserInput = {
-  /** Thân truyện (đã chuẩn hoá Unicode). */
-  text: string;
-  /** Các câu của thân kèm vị trí. */
-  spans: readonly CharSpan[];
-  /** Đoạn ký tự của thân mà excerpt khớp. */
-  matched: CharSpan;
-};
-
-/** Câu trọn vẹn của thân phủ đoạn khớp, rồi cắt bớt câu cuối nếu quá dài hoặc nới thêm câu kế nếu quá ngắn; null nếu không vừa độ dài teaser. */
-function fitTeaserSentences(fit: FitTeaserInput): string | null {
-  const first = fit.spans.findIndex((span) => span.end > fit.matched.start);
-  const lastCovering = fit.spans.findIndex((span) => span.end >= fit.matched.end);
-
-  if (first < 0) {
-    return null;
+/** Mỗi lỗi chỉ được phản hồi một lần khi hai bản thân cùng thiếu bằng chứng. */
+function openingEvidenceIssues({ lead, check, style }: OpeningEvidenceCheck): string[] {
+  const original = check.sourceBody ?? lead.rest;
+  const sourceBodies = new Set([lead.rest, original]);
+  const issues: string[] = [];
+  for (const source of sourceBodies) {
+    const sourceLead = { ...lead, rest: source };
+    if (style === OpeningStyle.TRAILER) {
+      issues.push(...radioTrailerIssues(sourceLead, check));
+    } else if (style === OpeningStyle.MID_SCENE && !usesSourceDialogue({ lead: sourceLead, firstOnly: true })) {
+      issues.push(promptText(LifePromptKey.OpeningIssueMidScene));
+    } else if (style === OpeningStyle.CLOCK && !hasSourceClock(sourceLead)) {
+      issues.push(promptText(LifePromptKey.OpeningIssueClock));
+    }
   }
 
-  const lastIndex = lastCovering < 0 ? fit.spans.length - 1 : lastCovering;
-  const joinedUpTo = (last: number) => joinSentences(fit.text, fit.spans, { first, last }).length;
-  const coveringSentences = lastIndex - first + 1;
-  const windowSentences = Math.max(coveringSentences, MAX_FIT_SENTENCES);
-  const sentenceCount = Math.min(fit.spans.length - first, windowSentences);
-  const lengths = Array.from({ length: sentenceCount }, (_, offset) => joinedUpTo(first + offset));
-  const fitsMax = (last: number) => lengths[last - first] <= LIFE_TEASER_MAX_CHARS;
-  const coveringCount = lastIndex - first + 1;
-  const coveringLasts = Array.from({ length: coveringCount }, (_, offset) => lastIndex - offset);
-  const trimmed = coveringLasts.find(fitsMax) ?? first;
-  const extensionCount = first + sentenceCount - trimmed;
-  const extensionLasts = Array.from({ length: extensionCount }, (_, offset) => trimmed + offset);
-  const extendable = extensionLasts.filter(fitsMax);
-  const reachesMin = extendable.find((last) => lengths[last - first] >= LIFE_TEASER_MIN_CHARS);
-  const last = reachesMin ?? trimmed;
-  const teaser = joinSentences(fit.text, fit.spans, { first, last });
+  const distinctIssues = [...new Set(issues)];
 
-  return isTeaserLength(teaser) ? teaser : null;
+  return distinctIssues;
 }
 
-/**
- * Cắt teaser từ THÂN truyện theo đoạn trích `excerpt` do AI chọn: tìm excerpt trong thân (so khớp chuẩn hoá, bỏ lệch dấu câu/khoảng trắng/kiểu ngoặc)
- * rồi lấy các câu trọn vẹn của thân tại đó, ≤ LIFE_TEASER_MAX_CHARS. Trả null khi excerpt lạc khỏi thân hoặc đoạn cắt ngắn hơn mức tối thiểu.
- */
-export function extractTeaserFromBody(body: string, excerpt: string): string | null {
-  const text = body.normalize(UNICODE_FORM);
-  const excerptWords = wordSpans(excerpt.normalize(UNICODE_FORM)).map((span) => span.word);
-  const bodyWords = wordSpans(text);
-  const match = excerptWords.length ? bestExcerptMatch(bodyWords, excerptWords) : null;
-  const minRun = Math.ceil(excerptWords.length * EXCERPT_MIN_MATCH);
-  if (!match || match.run < minRun) {
-    return null;
+/** Chấm nguyên bản ghép và nguồn của chương, kể cả ở lượt duyệt lại. */
+export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
+  const lead = leadParts(check.content);
+  const style = check.openingStyle ?? OpeningStyle.TRAILER;
+  const length = lead.first.length;
+  const outsideTrailerDuration = length < LIFE_TRAILER_MIN_CHARS || length > LIFE_TRAILER_MAX_CHARS;
+  if (style === OpeningStyle.TRAILER && outsideTrailerDuration) {
+    return [promptText(LifePromptKey.TeaserIssueLeadLength, { length: String(length), min: String(LIFE_TRAILER_MIN_CHARS), max: String(LIFE_TRAILER_MAX_CHARS) })];
   }
 
-  const matched = { start: bodyWords[match.index].start, end: bodyWords[match.index + match.run - 1].end };
-  const spans = sentenceSpans(text);
+  const issues = promisedConflictIssues(lead.first, check.promise);
+  issues.push(...bodyEventIssues(lead.rest));
+  const leadChars = length + lead.second.length;
+  if (style !== OpeningStyle.TRAILER && leadChars > LIFE_LEAD_MAX_CHARS) {
+    issues.push(leadOverIssue(leadChars));
+  }
 
-  return fitTeaserSentences({ text, spans, matched });
+  const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(" ");
+  const opening = spoken.slice(0, LIFE_OPENING_LISTENING_CHARS);
+  issues.push(...repeatedOpeningIssues(lead), ...openingDictionIssues(opening));
+  issues.push(...repeatedOpeningMentionIssues({ opening, promise: check.promise }));
+
+  if (style === OpeningStyle.TRAILER) {
+    issues.push(...narratorRecapIssues(lead));
+  }
+  issues.push(...openingEvidenceIssues({ lead, check, style }));
+
+  return issues;
 }

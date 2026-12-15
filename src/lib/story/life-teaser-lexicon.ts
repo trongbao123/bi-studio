@@ -1,4 +1,6 @@
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { LIFE_OPENING_NEWS_PHRASES } from "./life-opening-diction";
+import { normalizeText } from "./life-teaser-text";
 import { promptList } from "@/lib/prompts/store";
 
 /** Động từ/cụm xung đột tiếng Việt (chữ thường, NFC): thoại hoặc từ trong danh sách này ở 300 ký tự đầu video là có xung đột (C1, C2). */
@@ -28,7 +30,11 @@ export function bridgeStopWords(): ReadonlySet<string> {
 
 /** Mọi từ báo biến cố ở đoạn đầu thân (C2): xung đột và bước ngoặt. */
 export function eventTerms(): readonly string[] {
-  return [...lifeConflictTerms(), ...lifeTurnTerms()];
+  const banned: ReadonlySet<string> = new Set(LIFE_OPENING_NEWS_PHRASES);
+  const terms = [...lifeConflictTerms(), ...lifeTurnTerms()];
+  const eventEvidence = terms.filter(term => !banned.has(normalizeText(term)));
+
+  return eventEvidence;
 }
 
 /** Mọi từ chấp nhận làm mốc của câu nối (C3): thời gian và nhân quả. */

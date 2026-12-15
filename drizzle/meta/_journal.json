@@ -134,6 +134,13 @@
       "when": 1797236562919,
       "tag": "0018_auto_publish_off",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797308610651,
+      "tag": "0019_life_opening_style",
+      "breakpoints": true
     }
   ]
 }

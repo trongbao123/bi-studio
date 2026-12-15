@@ -94,6 +94,8 @@ export enum LifePromptVar {
   EndPara = "endPara",
   /** Biến `{{ending}}` của template chuyện đời. */
   Ending = "ending",
+  /** Trích đoạn mẫu kèm nguồn, chỉ dùng cho giọng kể. */
+  Examples = "examples",
   /** Biến `{{excerpt}}` của template chuyện đời. */
   Excerpt = "excerpt",
   /** Biến `{{goal}}` của template chuyện đời. */
@@ -180,6 +182,8 @@ export enum LifePromptVar {
   NarratorRule = "narratorRule",
   /** Biến `{{objects}}` của template chuyện đời. */
   Objects = "objects",
+  /** Danh sách tên được gọi trong phần mở. */
+  Names = "names",
   /** Biến `{{openingWords}}` của template chuyện đời. */
   OpeningWords = "openingWords",
   /** Biến `{{outline}}` của template chuyện đời. */
@@ -304,6 +308,8 @@ export enum LifePromptVar {
   Voice = "voice",
   /** Biến `{{winners}}` của template chuyện đời. */
   Winners = "winners",
+  /** Số từ của cụm lặp ở đầu truyện. */
+  Words = "words",
   /** Biến `{{written}}` của template chuyện đời. */
   Written = "written",
 }

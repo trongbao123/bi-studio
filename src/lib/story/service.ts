@@ -204,7 +204,7 @@ async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; ga
   const history = isHistoryStory(o.s);
   const lifeAvoid = o.lifeAvoid ?? (isLifeStory(o.s) ? await loadLifeAvoid(o.s.id, o.chapter.number) : undefined);
   const base = o.base ?? chapterPrompt(o.s, await previousChapters(o.chapter), o.chapter, { partial: isLongChapter(o.s.targetWords), lifeAvoid });
-  /** Chuyện đời: kiểm tra máy (cụm cấm/trùng mở đầu/biến cố); KHÔNG đưa tiêu đề vào biên tập mở đầu (14/12/2026) vì cảnh tiêu đề hứa đã là teaser. */
+  /** Editor chấm lời kể đầu thân độc lập với trailer do bước cuối viết theo tiêu đề đã khóa. */
   const openingRules = openingCheckFor(o.s, history);
   const resolvedOpeningRules = lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid) } : openingRules;
   // Hàm này chạy cả trên Vercel (server action) nên lỗi ghi DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
@@ -370,7 +370,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     openingGate = gated.openingGate;
     warning = openingGate?.status === "blocked" ? openingGate.reason : gated.warning;
     if (isLifeStory(s)) {
-      await db().update(chapters).set({ content, summary: "", status: "draft", openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+      await db().update(chapters).set({ content, summary: "", status: "draft", openingGate, openingStyle: gated.openingStyle, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
       if (!openingGate) {
         try {
           const summary = await ai.generateText({ ...summaryPrompt(chapter, content), temperature: 0.3, tier: "cheap", job: "summary" });
@@ -398,8 +398,11 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
       job: "writer",
     });
     content = mode === "start" ? part : `${content}\n\n${dropRepeatedParagraphs(content, part)}`;
-    const save = (text: string, gate: OpeningGateState | null) =>
-      db().update(chapters).set({ content: text, summary: "", status: "outline", openingGate: gate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+    const openingStyle = { start: null, continue: chapter.openingStyle }[mode];
+    const save = async (text: string, gate: OpeningGateState | null) => {
+      const draft = { content: text, summary: "", status: "outline" as const, openingGate: gate, openingStyle, updatedAt: new Date() };
+      await db().update(chapters).set(draft).where(eq(chapters.id, chapterId));
+    };
     // Lưu ngay bản vừa viết: bước chấm phía sau lỗi/bị cắt cũng không mất lượt viết 16k token. Lượt "start" ghi
     // "pending" NGAY (TRƯỚC khi chấm) — review round 1 #3: hết quota/crash giữa `gradeOpening` (ném ra ngay) mà
     // gate cũ còn là `null` (chương mới) thì lượt "continue" sau không bao giờ chấm lại mở đầu, lọt cổng. Ghi
@@ -464,7 +467,7 @@ export async function regradeOpeningGate(chapterId: number, recorder: CrewRecord
   const graded = await gradeOpening({ chapter, s, content: chapter.content, ai, recorder, ctx });
   const critic = await applyCriticGate({ s, chapter, history, content: graded.content, openingGate: graded.gate, ai, recorder, ctx });
   const applied = await applyTeaserGate({ chapter, s, outcome: critic, ai, recorder, ctx });
-  await db().update(chapters).set({ content: applied.content, openingGate: applied.openingGate, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+  await db().update(chapters).set({ content: applied.content, openingGate: applied.openingGate, openingStyle: applied.openingStyle, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   return { ran: true, blocked: applied.openingGate?.status === "blocked" };
 }
 

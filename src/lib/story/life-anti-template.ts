@@ -2,7 +2,12 @@
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptList, promptText } from "@/lib/prompts/store";
 import { lifeMotifLabels, lifeMotifsIn, overusedMotifIds } from "./life-motif";
-import { bodyEventIssues, bodyWithoutLeadTeaser, normalizeText, wordNgrams } from "./life-teaser";
+import { bodyEventIssues, bodyWithoutLeadTeaser } from "./life-teaser";
+import { openingDictionIssues } from "./life-opening-diction";
+import { LIFE_OPENING_LISTENING_CHARS } from "./life-opening-style";
+import { normalizeText, wordNgrams } from "./life-teaser-text";
+
+export { LIFE_OPENING_NEWS_PHRASES, openingDictionIssues } from "./life-opening-diction";
 
 /** Cụm bị cấm trong mọi truyện (AI đã chép nguyên văn từ ví dụ prompt). */
 export function lifeBannedPhrases(): string[] {
@@ -14,7 +19,7 @@ export function lifeClichePhrases(): string[] {
   return promptList(LifePromptKey.ClichePhrases);
 }
 
-/** Cụm chỉ cấm ở phần mở đầu (tự giới thiệu tuổi/tên). */
+/** Danh sách mở đầu lịch sử để đọc golden cũ; lint hiện tại cho phép tự giới thiệu tên và tuổi. */
 export function lifeOpeningBannedPhrases(): string[] {
   return promptList(LifePromptKey.OpeningBannedPhrases);
 }
@@ -91,17 +96,15 @@ export function sharedOpeningNgrams(opening: string, previous: string, n = OVERL
 }
 
 /**
- * Lỗi máy của đoạn mở đầu chuyện đời: cụm cấm (chép từ prompt), tự giới thiệu tuổi/tên, trùng cụm 5 từ với câu mở đầu các truyện trước,
+ * Lỗi máy của đoạn mở đầu chuyện đời: cụm cấm (chép từ prompt), trùng cụm 5 từ với câu mở đầu các truyện trước,
  * và (C2, 14/12/2026) 1300 ký tự đầu chưa có biến cố nào — video #8 mở bằng tả kho rơm/xe đạp/bữa cơm mà AI chấm vẫn cho qua.
  * Rỗng = đạt. Dùng làm OpeningLint của biên tập viên.
  */
 export function lifeOpeningIssues(opening: string, previousOpenings: readonly string[] = []): string[] {
-  const issues: string[] = [];
+  const firstMinutes = opening.slice(0, LIFE_OPENING_LISTENING_CHARS);
+  const issues = openingDictionIssues(firstMinutes);
   for (const phrase of bannedPhraseHits(opening)) {
     issues.push(promptText(LifePromptKey.IssueBannedPhrase, { phrase }));
-  }
-  for (const phrase of bannedPhraseHits(opening, lifeOpeningBannedPhrases())) {
-    issues.push(promptText(LifePromptKey.IssueOpeningIntro, { phrase }));
   }
   for (const prev of previousOpenings) {
     const shared = sharedOpeningNgrams(opening, prev);
