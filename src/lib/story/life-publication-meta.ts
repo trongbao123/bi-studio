@@ -221,14 +221,10 @@ function publicationTags(publication: LifePublicationInput) {
   return cleaned;
 }
 
-/** Trả lỗi biên tập cho một lượt sinh lại, dựa trên truyện gốc. */
-export function lifePublicationProblems(publication: LifePublicationInput): string[] {
+/** Validate the introduction before it becomes part of the owner's reviewed copy. */
+export function lifeDescriptionProblems(description: string): string[] {
   const issues: string[] = [];
-  const titleIssue = lifePublicTitleProblem({ title: publication.draft.title, story: publication.story });
-  if (titleIssue) {
-    issues.push(titleIssue);
-  }
-  const body = publication.draft.description.trim().normalize(UNICODE_FORM);
+  const body = description.trim().normalize(UNICODE_FORM);
   const hasUnpublishableBody = !body || containsProductionText(body) || /https?:\/\/|^\s*\d+:\d\d\s/imu.test(body);
   if (hasUnpublishableBody) {
     issues.push("Chỉ viết phần giới thiệu truyện, bỏ ID, chương/tập, tên bước sản xuất, link và mốc tự đặt.");
@@ -238,6 +234,18 @@ export function lifePublicationProblems(publication: LifePublicationInput): stri
   if (hasLongSentence) {
     issues.push(`Chia lời dẫn thành câu ngắn, tối đa ${LIFE_SUMMARY_SENTENCE_WORD_LIMIT} từ mỗi câu.`);
   }
+
+  return issues;
+}
+
+/** Trả lỗi biên tập cho một lượt sinh lại, dựa trên truyện gốc. */
+export function lifePublicationProblems(publication: LifePublicationInput): string[] {
+  const issues: string[] = [];
+  const titleIssue = lifePublicTitleProblem({ title: publication.draft.title, story: publication.story });
+  if (titleIssue) {
+    issues.push(titleIssue);
+  }
+  issues.push(...lifeDescriptionProblems(publication.draft.description));
 
   const storyTags = storyTagSelection(publication);
   const tags = publicationTags(publication);

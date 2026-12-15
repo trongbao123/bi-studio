@@ -174,6 +174,7 @@ it("retries unpublished SEO copy and returns the audited title and fresh thumbna
   const proposed = { title, description: BODY, tags: [], titleAlternatives: [], ...captions };
   vi.mocked(ai.generateJson)
     .mockResolvedValueOnce({ ...proposed, title: "68 Tuổi, Tôi Bán Nhà" })
+    .mockResolvedValueOnce({ ...proposed, description: "Xem https://example.com" })
     .mockResolvedValue(proposed);
   vi.mocked(auditLifePublication).mockResolvedValueOnce(["title: sửa theo thân truyện"]);
   const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, videos: [{ youtubeVideoId: null }, { youtubeVideoId: null }], preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
@@ -181,7 +182,8 @@ it("retries unpublished SEO copy and returns the audited title and fresh thumbna
   expect(candidate.thumbnailCaptions).toEqual(captions);
   expect(auditLifePublication).toHaveBeenLastCalledWith(expect.objectContaining({ draft: expect.objectContaining({ title, ...captions }) }));
   const seoCalls = vi.mocked(ai.generateJson).mock.calls.filter(([request]) => request.job === "seo");
-  expect(seoCalls).toHaveLength(2);
+  expect(seoCalls).toHaveLength(3);
+  expect(seoCalls[2][0].prompt).toContain("link");
   expect(seoCalls[1][0].prompt).toContain("68 Tuổi, Tôi Bán Nhà");
   expect(seoCalls[1][0].prompt).toContain("sửa theo thân truyện");
   expect(currentLifeBible(candidate)).toBe(candidate.storyBible);

@@ -26,7 +26,7 @@ import { lifeBibleSourceKey, lifeBibleText, type LifeStoryBible } from "./life-b
 import { runLifeOutlineDoctorRounds, type LifeOutlineEnding } from "./life-outline-rounds";
 import { lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { getLifeMetaPlaybook, lifeMetaPlaybookSchema, type LifeMetaPlaybook } from "./life-meta-playbook";
-import { lifePublicTitleProblem } from "./life-publication-meta";
+import { lifeDescriptionProblems, lifePublicTitleProblem } from "./life-publication-meta";
 import { lifeTitleRule } from "./life-title";
 import { lifePromiseOf, lockPromiseOutline } from "./life-promise";
 import { bodyEventIssues } from "./life-teaser";
@@ -362,6 +362,7 @@ async function generateCandidateMetadata({ ai, input, series, chapter }: Candida
     const title = unpublished ? proposed.title : chapter.title;
     const metadata = { ...proposed, ...thumbnailCaptions, title };
     const generatedTitleIssue = unpublished && lifePublicTitleProblem({ title, story: chapter.content });
+    const descriptionIssues = unpublished ? lifeDescriptionProblems(metadata.description) : [];
     const captionIssues = Object.values(thumbnailCaptions ?? {}).flatMap(elderThumbnailCaptionIssues);
     const auditIssues = await auditLifePublication({ ai, story: chapter.content, draft: metadata, fields });
     const lockedTitleIssue = auditIssues.find(issue => issue.startsWith(`${LifePublicationField.Title}:`));
@@ -369,7 +370,7 @@ async function generateCandidateMetadata({ ai, input, series, chapter }: Candida
       throw new ElderRewriteFailure("Kiểm định nguồn từ chối tiêu đề đã khóa.", lockedTitleIssue);
     }
 
-    corrections.splice(0, corrections.length, ...auditIssues, ...captionIssues);
+    corrections.splice(0, corrections.length, ...auditIssues, ...captionIssues, ...descriptionIssues);
     if (generatedTitleIssue) {
       corrections.push(generatedTitleIssue);
     }
