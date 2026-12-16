@@ -163,3 +163,26 @@ it("AC-4 uses the configured series voice when a legacy narrator has no gender c
     warning.mockRestore();
   }
 });
+
+describe("LIFE-RIVAL-STYLE AC-1 người dẫn kể ngôi thứ ba", () => {
+  const THIRD_BODY = "Bà Lân, năm nay 68 tuổi, ngồi lặng trước tờ giấy chia nhà. Con trai bà đòi sổ đỏ. Trong ngăn tủ bà còn giữ 200 triệu đồng dưỡng già.";
+
+  it("nhận tuổi và giới tính nhân vật chính từ cách người dẫn kể", () => {
+    expect(lifeElderIssues({ profile: PROFILE, content: THIRD_BODY })).toEqual([]);
+  });
+
+  it("ông được nhận là nam", () => {
+    const male = { ...PROFILE, gender: "male" as const };
+    const content = THIRD_BODY.replace("Bà Lân", "Ông Lân").replace("con trai bà", "con trai ông");
+    expect(lifeElderIssues({ profile: male, content })).toEqual([]);
+  });
+
+  it("tuổi trong thoại không thay cho tuổi nhân vật", () => {
+    const content = "“Bà Lân 40 tuổi rồi mà.” Người hàng xóm nói vậy. Con trai bà đòi sổ đỏ, bà giữ 200 triệu.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toContain("Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.");
+  });
+
+  it("ngôi tôi cũ vẫn hợp lệ", () => {
+    expect(lifeElderIssues({ profile: PROFILE, content: BODY })).toEqual([]);
+  });
+});

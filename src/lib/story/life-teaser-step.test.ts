@@ -298,3 +298,33 @@ it("giữ nguyên lượt thoại khi ranh giới 1300 rơi trong ngoặc kép v
   expect(readAloudBodyOpening(body)).toBe(complete);
   expect(body.slice(complete.length)).toBe("\r\n\r\n" + quote);
 });
+
+describe("LIFE-RIVAL-STYLE AC-3 bốn kiểu mở của đối thủ nằm trong thân", () => {
+  const questionBody = BODY.replace("Bỗng có tiếng gõ cửa", "Quý cô bác nghĩ sao, nên nhịn hay dạy lại một bài học? Bỗng có tiếng gõ cửa");
+
+  it.each([
+    [OpeningStyle.RIVAL_QUOTE, BODY],
+    [OpeningStyle.RIVAL_CHANNEL_QUESTION, questionBody],
+    [OpeningStyle.RIVAL_SHOCK_SUMMARY, BODY],
+    [OpeningStyle.RIVAL_REFLECTION, BODY],
+  ])("kiểu %s: không gọi AI trailer, giữ nguyên thân, trả đúng kiểu", async (style, body) => {
+    const { ai, generateJson } = fakeAi();
+    const result = await attachLifeTeaser({ ...input(ai, body), requiredOpeningStyle: style });
+    expect(result).toEqual({ content: body, openingStyle: style, warning: null });
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it("kiểu hỏi khán giả mà thân không có câu hỏi thì bị chặn", async () => {
+    const { ai, generateJson } = fakeAi();
+    const result = await attachLifeTeaser({ ...input(ai, BODY), requiredOpeningStyle: OpeningStyle.RIVAL_CHANNEL_QUESTION });
+    expect(result.warning).toContain("[life.opening_issue_rival_question]");
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it("kiểu thoại gắt mà thân không mở bằng thoại thì bị chặn", async () => {
+    const body = BODY.replace("“Ra khỏi nhà!”", "Ra khỏi nhà.").replace("Tôi tên là Lan", "Bà Lan lặng lẽ ngồi bên bậu cửa");
+    const { ai } = fakeAi();
+    const result = await attachLifeTeaser({ ...input(ai, body), requiredOpeningStyle: OpeningStyle.RIVAL_QUOTE });
+    expect(result.warning).toContain("[life.opening_issue_rival_quote]");
+  });
+});

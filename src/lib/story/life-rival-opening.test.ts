@@ -1,0 +1,51 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installPromptPack } from "@/lib/prompts/store";
+import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
+import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES } from "./life-rival-opening";
+
+beforeEach(() => installPromptPack(buildFixturePack()));
+afterEach(() => installPromptPack(buildFixturePack()));
+
+describe("LIFE-RIVAL-STYLE AC-2 xoay bốn kiểu mở", () => {
+  it("hai chương liền nhau không bao giờ cùng kiểu", () => {
+    for (let number = 1; number < 200; number++) {
+      expect(lifeOpeningStyleFor(number)).not.toBe(lifeOpeningStyleFor(number + 1));
+    }
+  });
+
+  it("bốn chương liền nhau dùng đủ bốn kiểu mới", () => {
+    const styles = [37, 38, 39, 40].map(lifeOpeningStyleFor);
+    expect(new Set(styles).size).toBe(RIVAL_OPENING_STYLES.length);
+    expect(styles.every(isRivalOpeningStyle)).toBe(true);
+  });
+
+  it("kiểu cũ không thuộc nhóm đối thủ", () => {
+    expect(isRivalOpeningStyle(OpeningStyle.TRAILER)).toBe(false);
+    expect(isRivalOpeningStyle(null)).toBe(false);
+  });
+});
+
+describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
+  it("đọc đúng mẫu theo kiểu từ khoá life.rival_samples", () => {
+    expect(lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toBe("mẫu-4");
+    expect(lifeRivalSample(OpeningStyle.RIVAL_QUOTE)).toBe("mẫu-1");
+  });
+
+  it("ghi đè khoá là đổi được mẫu, không đụng prompt khác", () => {
+    installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["RIVAL_QUOTE|mẫu mới"] } });
+    expect(lifeRivalSample(OpeningStyle.RIVAL_QUOTE)).toBe("mẫu mới");
+  });
+
+  it("thiếu mẫu cho kiểu được giao thì báo lỗi rõ", () => {
+    installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["RIVAL_QUOTE|mẫu mới"] } });
+    expect(() => lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toThrow(/RIVAL_REFLECTION/);
+  });
+
+  it("khối mở của chương gồm luật và mẫu đúng kiểu được giao", () => {
+    const style = lifeOpeningStyleFor(37);
+    const block = lifeRivalOpeningBlock(37);
+    expect(block).toContain("[life.rival_opening_block]");
+    expect(block).toContain(lifeRivalSample(style));
+  });
+});

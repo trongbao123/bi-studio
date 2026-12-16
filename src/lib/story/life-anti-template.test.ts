@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  bannedPhraseHits, centralObjects, firstSentences, lifeAntiTemplateRule, lifeAvoidBlock, lifeAvoidFromStories, lifeBannedPhrases, lifeClosingIssues, lifeNarratorRoleRule,
+  hasMisplacedChannelCta, bannedPhraseHits, centralObjects, firstSentences, lifeAntiTemplateRule, lifeAvoidBlock, lifeAvoidFromStories, lifeBannedPhrases, lifeClosingIssues, lifeNarratorRoleRule,
   lifeOpeningIssues, lifeOpeningLint, sharedOpeningNgrams, splitSentences,
 } from "./life-anti-template";
 import { lifeActs, lifeChapterPrompt, lifeOutlinePrompt, lifePacing, lifeThumbTextRule, lifeTitleRule } from "./life";
@@ -9,6 +9,7 @@ import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import type { Chapter, Series } from "@/db/schema";
 import { assembleLifeTeaser } from "./life-teaser";
 import { lifeDirectionBrief } from "./life-direction";
+import { lifeOpeningStyleFor, lifeRivalSample } from "./life-rival-opening";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
 const chapter = { number: 3, title: "Tiêu đề", outline: "- dàn ý" } as unknown as Chapter;
@@ -248,5 +249,35 @@ describe("lifeAvoidFromStories — AC-9 'câu mở đầu' lấy từ THÂN, kh�
   it("truyện cũ không có teaser → opening như trước", () => {
     const avoid = lifeAvoidFromStories([{ title: "T0", content: body }]);
     expect(avoid.stories[0].opening).toBe("Đêm đầu tiên về nhà chồng, tôi thức trắng. Trời mưa rả rích trên mái tôn.");
+  });
+});
+
+describe("LIFE-RIVAL-STYLE AC-5 CTA đăng ký giữa truyện", () => {
+  const cta = "Nếu quý vị thấy câu chuyện này chạm đến lòng mình, xin bấm đăng ký kênh để nghe tiếp.";
+  const fill = (percent: number) => "Bà Lân ngồi lặng bên hiên nhà. ".repeat(percent * 4);
+  const bodyWithCtaAt = (percent: number) => `${fill(percent)}${cta} ${fill(100 - percent)}`;
+
+  it.each([55, 60, 65])("CTA ở %s% độ dài hợp lệ", percent => {
+    expect(hasMisplacedChannelCta(bodyWithCtaAt(percent))).toBe(false);
+  });
+
+  it.each([0, 10, 90, 100])("CTA ở %s% độ dài bị chặn", percent => {
+    expect(hasMisplacedChannelCta(bodyWithCtaAt(percent))).toBe(true);
+  });
+
+  it("không có CTA thì không lỗi", () => {
+    expect(hasMisplacedChannelCta(fill(100))).toBe(false);
+  });
+
+  it("một CTA đúng chỗ cộng một CTA ở đầu vẫn bị chặn", () => {
+    expect(hasMisplacedChannelCta(`${cta} ${bodyWithCtaAt(60)}`)).toBe(true);
+  });
+});
+
+describe("LIFE-RIVAL-STYLE AC-2 prompt Writer mang kiểu mở được giao theo số chương", () => {
+  it("prompt viết truyện có khối mở đối thủ đúng mẫu của chương", () => {
+    const prompt = lifeChapterPrompt(series, chapter).prompt;
+    expect(prompt).toContain("[life.rival_opening_block]");
+    expect(prompt).toContain(lifeRivalSample(lifeOpeningStyleFor(chapter.number)));
   });
 });
