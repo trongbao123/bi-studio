@@ -4,7 +4,7 @@ import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { RivalBodySample } from "./enums/RivalBodySample.enum";
 import { lifeNarratorFirstPerson } from "./life-teaser";
-import { isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES } from "./life-rival-opening";
+import { rivalOpeningEvidenceIssues, isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES } from "./life-rival-opening";
 
 beforeEach(() => installPromptPack(buildFixturePack()));
 afterEach(() => installPromptPack(buildFixturePack()));
@@ -49,6 +49,13 @@ describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
   it("thiếu mẫu cho kiểu được giao thì báo lỗi rõ", () => {
     installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["mẫu mới"] } });
     expect(() => lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toThrow(/RIVAL_REFLECTION/);
+  });
+
+  it("kiểu chào kênh cần câu hỏi hướng tới khán giả, không chỉ có một chữ quý hay câu hỏi của nhân vật", () => {
+    const issue = (text: string) => rivalOpeningEvidenceIssues(OpeningStyle.RIVAL_CHANNEL_QUESTION, text);
+    expect(issue("Quý cô bác nghĩ sao, nên nhịn hay dạy lại một bài học?")).toEqual([]);
+    expect(issue("Anh Quý hỏi: ai đó có ở nhà không? Trân quý từng bữa cơm, bà đáp.")).not.toEqual([]);
+    expect(issue("Anh chị em trong nhà ngồi im. Bà hỏi: sao con không nói?")).not.toEqual([]);
   });
 
   it("thiếu luật mở cho kiểu được giao thì báo lỗi nêu tên kiểu", () => {

@@ -68,8 +68,9 @@ function narratorIdentity(content: string): { age: number; gender: LifeElderProf
   const isBeforeFirstPerson = (match: RegExpExecArray) => firstPersonAt < 0 || match.index < firstPersonAt;
   const isPresentThird = (match: RegExpExecArray) => isCurrent(match) && isBeforeFirstPerson(match) && !hasThirdPersonTimePrefix(body, match);
   const thirdMatches = [...body.matchAll(thirdPerson), ...body.matchAll(pronoun)].sort((left, right) => left.index - right.index);
-  const currentThird = thirdMatches.filter(isPresentThird).slice(0, 1);
-  const currentMatches = [...firstMatches.filter(isCurrent), ...currentThird];
+  const currentFirst = firstMatches.filter(isCurrent);
+  const currentThird = currentFirst.length > 0 ? [] : thirdMatches.filter(isPresentThird).slice(0, 1);
+  const currentMatches = [...currentFirst, ...currentThird];
   const identities = currentMatches.map(match => ({ age: Number(match[2]) }));
   const identity = identities[0];
   if (!identity || identities.some(other => other.age !== identity.age)) {

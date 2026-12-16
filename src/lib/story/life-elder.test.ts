@@ -195,6 +195,18 @@ describe("LIFE-RIVAL-STYLE AC-1 người dẫn kể ngôi thứ ba", () => {
     expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
   });
 
+  it.each([
+    ["Năm ấy bà Lân 20 tuổi, bà lấy chồng."],
+    ["Hồi đó, bà Lân 30 tuổi, bà đi buôn xa."],
+  ])("AC-1 mốc tuổi quá khứ đặt trước lời giới thiệu hiện tại không thay tuổi nhân vật: %s", past => {
+    expect(lifeElderIssues({ profile: PROFILE, content: `${past} ${THIRD_BODY}` })).toEqual([]);
+  });
+
+  it("AC-1 thân ngôi tôi có người khác nêu tuổi trước lời tự giới thiệu vẫn nhận tuổi người kể", () => {
+    const content = "Sáng sớm, bà Mai, 72 tuổi, sang chơi. Tôi tên là Mai Lan, năm nay 68 tuổi. Con trai tôi đòi sổ đỏ, tôi giữ 200 triệu đồng. Chồng tôi đã mất.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
   it("ngôi tôi cũ vẫn hợp lệ", () => {
     expect(lifeElderIssues({ profile: PROFILE, content: BODY })).toEqual([]);
   });

@@ -39,7 +39,7 @@ const RIVAL_QUESTION_WINDOW_CHARS = RIVAL_QUESTION_SECONDS * LIFE_READING_CHARS_
 const SPEECH_START = /[“"«]|(?:^|\n)\s*[—–-]\s*\S/u;
 
 /** Cách gọi khán giả: câu hỏi của kiểu chào kênh phải hướng tới họ. */
-const AUDIENCE_TERM = /quý|cô bác|anh chị/iu;
+const AUDIENCE_TERM = /(?<!\p{L})(?:quý\s+(?:vị|cô|bác)|cô\s+bác|anh\s+chị(?!\s+em))(?!\p{L})/iu;
 
 /** Dấu câu hỏi. */
 const QUESTION_MARK = "?";

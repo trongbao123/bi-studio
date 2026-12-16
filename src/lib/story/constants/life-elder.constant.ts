@@ -22,9 +22,9 @@ export const LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN = /(?<![\p{L}\p{M}])([Bb]�
 /** Ngôi thứ ba dùng đại từ: "Năm nay bà đã 68 tuổi"; nhóm 1 là danh xưng, nhóm 2 là tuổi (cùng thứ tự với mẫu có tên). */
 export const LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN = /(?:năm|hiện)\s+nay\s+([Bb]à|[Ôô]ng)\s+(?:đã\s+|vừa\s+tròn\s+)?(\d{2})\s*tuổi/giu;
 /** Số ký tự trước mốc tuổi ngôi ba để nhận ra một mốc thời gian quá khứ ("Năm bà Lân 20 tuổi", "Hồi bà 30 tuổi"). */
-export const LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS = 8;
+export const LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS = 14;
 /** Từ chỉ mốc thời gian đứng ngay trước danh xưng: tuổi đó không phải tuổi hiện tại. */
-export const LIFE_ELDER_THIRD_PERSON_TIME_PREFIX = /(?:năm|hồi|lúc|khi|từ|ngày)\s*$/iu;
+export const LIFE_ELDER_THIRD_PERSON_TIME_PREFIX = /(?:năm|hồi|lúc|khi|từ|ngày)(?:\s+(?:ấy|đó|ây))?[\s,]*$/iu;
 /** Bound local temporal context so identity checking remains linear in body length. */
 export const LIFE_ELDER_AGE_CONTEXT_CHARS = 32;
 /** An age explicitly attached to a historical event is not a present identity. */
