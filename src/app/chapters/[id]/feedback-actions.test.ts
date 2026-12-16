@@ -28,6 +28,10 @@ describe("owner feedback actions", () => {
     expect(await saveChapterFeedbackAction({ chapterId: 7, body })).toMatchObject({ ok: false });
     expect(mocks.insert).not.toHaveBeenCalled();
   });
+  it("AC-feedback rejects guidance exceeding 4000 characters", async () => {
+    expect(await saveChapterFeedbackAction({ chapterId: 7, body: "x".repeat(4001) })).toMatchObject({ ok: false });
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
   it("AC-feedback stores trimmed feedback", async () => {
     expect(await saveChapterFeedbackAction({ chapterId: 7, body: "  Rewrite ending  " })).toMatchObject({ ok: true });
     expect(mocks.insert).toHaveBeenCalledWith({ chapterId: 7, body: "Rewrite ending" });

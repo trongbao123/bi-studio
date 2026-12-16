@@ -1,3 +1,4 @@
+import { SeriesPauseControl } from "@/components/series-pause-control";
 import { BookOpen, Plus } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -41,6 +42,7 @@ async function SeriesList() {
       </div>
     );
   }
+
   return (
     <div className="grid items-start gap-x-6 gap-y-6 xl:grid-cols-2">
       {groupSeriesByChannel(series).map((group) => (
@@ -50,7 +52,7 @@ async function SeriesList() {
             <span className="text-base font-normal text-muted">{group.items.length} bộ</span>
           </h2>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
-            {group.items.map((story) => <li key={story.id}><SeriesCardLink story={story} /></li>)}
+            {group.items.map((story) => <li key={story.id}><SeriesCardLink story={story} /><SeriesPauseControl seriesId={story.id} autopilot={story.autopilot} /></li>)}
           </ul>
         </section>
       ))}

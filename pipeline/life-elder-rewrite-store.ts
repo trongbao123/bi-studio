@@ -215,6 +215,7 @@ async function allocateLifeElderRewrite(selection: LifeElderRewriteSelection): P
       select ${rewriteDate}::date, candidate_slot, ${Number(candidate.chapter_id)}
       from generate_series(1,${LIFE_ELDER_REWRITE_DAILY_LIMIT}) candidate_slot
       where not exists (select 1 from life_elder_rewrite_attempts a where a.rewrite_date=${rewriteDate}::date and a.slot=candidate_slot)
+      and (select count(*) from life_elder_rewrite_attempts a where a.rewrite_date=${rewriteDate}::date) < ${LIFE_ELDER_REWRITE_DAILY_LIMIT}
       order by candidate_slot limit 1 on conflict do nothing returning slot`);
     if (!slots.length) {
       return null;

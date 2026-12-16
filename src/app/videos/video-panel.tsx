@@ -1,3 +1,4 @@
+import { OwnerFeedback } from "@/components/owner-feedback";
 import { CircleAlert, ExternalLink, Film, Grid2x2, TriangleAlert, Workflow } from "lucide-react";
 import Link from "next/link";
 import { assetUrl } from "@/lib/asset-url";
@@ -91,6 +92,8 @@ export async function VideoPanel({ id }: { id: number }) {
         />
 
         <PanelTools key={`tools-${video.id}`} videoId={video.id} tools={tools} />
+
+        {!video.compilation && REVIEW_STATUSES.includes(video.status) && <OwnerFeedback chapterId={panel.chapterId} />}
 
         <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
 

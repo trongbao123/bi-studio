@@ -1,3 +1,4 @@
+import { ownerRewriteInstruction } from "./owner-feedback";
 // Sửa toàn truyện chuyện đời theo phản biện Script Doctor: mọi lỗi critical/major, góp ý theo đoạn và chỗ lệch hồ sơ
 // được sửa trong cùng một lượt bằng cách thay đúng các đoạn liên quan — lỗi mốc thời gian, nhân quả thường trải qua nhiều hồi.
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
@@ -43,7 +44,10 @@ export function buildLifeRevisionPrompt(o: ReviseWholeLifeScriptInput, tasks: re
   const taskLines = tasks.map((task, index) => `${index + 1}. ${task}`).join("\n");
   const script = paras.map((para, index) => `[${index}] ${para}`).join("\n\n");
   const bibleText = o.storyBibleText ?? "Chưa có hồ sơ";
-  const system = promptText(LifePromptKey.RevisionSystem, { styleMaster });
+  const baseSystem = promptText(LifePromptKey.RevisionSystem, { styleMaster });
+  const ownerNote = ownerRewriteInstruction.getStore()?.body;
+  const ownerInstruction = ownerNote ? `\n\nChỉ dẫn ưu tiên cao nhất của chủ kênh\n${ownerNote}` : "";
+  const system = baseSystem + ownerInstruction;
   const rules = o.rules.join("\n");
   const prompt = promptText(LifePromptKey.RevisionPrompt, { tasks: taskLines, bibleText, rules, script });
 

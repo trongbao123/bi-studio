@@ -1,3 +1,4 @@
+import { ownerRewriteInstruction, ownerLearningForSeries } from "./owner-feedback";
 import { CHAPTER_SUMMARY_AI_JOB, CHAPTER_SUMMARY_AI_TIER, CHAPTER_FINISH_WRITE_MODE } from "./constants/chapter-writing.constant";
 import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -353,10 +354,15 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     let writerSource = writerChapter;
     const base = chapterPrompt(s, await previousChapters(writerChapter), writerChapter, { partial: isLongChapter(s.targetWords), lifeAvoid });
     const request = partPrompt({ mode, base, content, s });
+    const ownerNote = ownerRewriteInstruction.getStore()?.body;
+    const ownerLearning = isLifeStory(s) && !ownerNote ? await ownerLearningForSeries(s.id) : "";
+    const ownerSection = [ownerNote && `Chỉ dẫn ưu tiên cao nhất của chủ kênh\n${ownerNote}`, ownerLearning && `Chủ kênh đã góp ý gần đây\n${ownerLearning}`].filter(Boolean).join("\n\n");
+
     const lessons = await lessonsFor({ role: "writer", channel: s.channel });
+    const writerSystem = `${withCrewLessons({ text: request.system, lessons })}${ownerSection ? `\n\n${ownerSection}` : ""}`;
     const part = await ai.generateText({
       ...request,
-      system: withCrewLessons({ text: request.system, lessons }),
+      system: writerSystem,
       maxOutputTokens: 16000,
       temperature: 0.9,
       job: "writer",

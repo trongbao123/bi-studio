@@ -40,7 +40,7 @@ describe("resolveJobChain", () => {
 
   it("Opus qua Antigravity (gemini-cli) ở việc không allowOpus cũng bị bỏ", () => {
     const viaGemini: Route = { provider: "gemini-cli", model: "claude-opus-5-5-medium" };
-    const chain = resolveJobChain("writer", { writer: [viaGemini, CODEX] });
+    const chain = resolveJobChain("seo", { seo: [viaGemini, CODEX] });
     expect(chain.routes).toEqual([CODEX]);
     expect(chain.warnings.join(" ")).toMatch(/Opus/);
   });

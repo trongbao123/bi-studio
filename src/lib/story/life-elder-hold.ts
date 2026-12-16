@@ -1,3 +1,5 @@
+import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
+import { ownerRewriteInstruction } from "./owner-feedback";
 import { isDeepStrictEqual } from "node:util";
 import { chapters, videos, type Chapter } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -26,7 +28,11 @@ export async function validateLifeElderOwnerApproval(chapterId: number): Promise
 /** Preserve held source records against automatic writer and regrade entry points. */
 export async function assertLifeElderSourceWritable(chapterId: number): Promise<void> {
   const held = await hasLifeElderRewriteHold(chapterId);
-  if (held) {
+  const ownerContext = ownerRewriteInstruction.getStore();
+  const acceptedOwner = ownerContext?.chapterId === chapterId;
+  const queue = acceptedOwner ? await db().execute(sql`select state from life_elder_rewrites where chapter_id=${chapterId}`) : [];
+  const ownerMayWrite = acceptedOwner && queue.length > 0 && queue[0].state === LifeElderRewriteState.AwaitingApproval;
+  if (held && !ownerMayWrite) {
     throw new Error(`Truyện #${chapterId} đang chờ viết lại hoặc chờ chủ kênh duyệt bản tuổi già.`);
   }
 }
@@ -69,10 +75,14 @@ export async function saveWritableChapter({ source, changes }: WritableChapterSa
       throw new Error("Nội dung chương đã đổi trong lúc AI đang chạy; kết quả cũ không được ghi đè.");
     }
 
+    const queue = await connection.execute(sql`select state from life_elder_rewrites where chapter_id=${source.id} for update`);
+    const ownerContext = ownerRewriteInstruction.getStore();
+    const acceptedOwner = ownerContext?.chapterId === source.id;
+    const ownerMayWrite = acceptedOwner && queue.length > 0 && queue[0].state === LifeElderRewriteState.AwaitingApproval;
     const held = await connection.execute(sql`select 1 where exists (select 1 from life_elder_rewrites where chapter_id=${source.id} and state<>'approved')
       or exists (select 1 from videos where chapter_id=${source.id} and meta->>'slimRewriting'='true'
         and meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))`);
-    if (held.length) {
+    if (held.length && !ownerMayWrite) {
       throw new Error(`Truyện #${source.id} đang chờ viết lại hoặc chờ chủ kênh duyệt bản tuổi già.`);
     }
 

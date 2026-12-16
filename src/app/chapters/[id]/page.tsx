@@ -1,3 +1,4 @@
+import { OwnerFeedback } from "@/components/owner-feedback";
 import { ensurePromptPack } from "@/lib/prompts/store";
 import { CHAPTER_REWRITE_MESSAGES, CHAPTER_LEGACY_REWRITE_MESSAGE } from "@/lib/story/constants/chapter-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
@@ -94,6 +95,8 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
           )}
         </section>
       )}
+
+      <OwnerFeedback chapterId={c.id} />
 
       {doctor && <DoctorPanel doctor={doctor} />}
 

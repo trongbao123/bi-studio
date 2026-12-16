@@ -134,6 +134,18 @@ export const chapters = pgTable(
   (t) => [unique("chapters_series_number").on(t.seriesId, t.number)],
 );
 
+/** Owner instructions stay attached to their source chapter after a rewrite accepts them. */
+export const chapterFeedback = pgTable("chapter_feedback", {
+  id: serial("id").primaryKey(),
+  chapterId: integer("chapter_id").notNull().references(() => chapters.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+}, table => [
+  index("chapter_feedback_history").on(table.chapterId, table.createdAt.desc(), table.id.desc()),
+  check("chapter_feedback_body_length", sql`char_length(${table.body}) between 1 and 4000`),
+]);
+
 export type VideoMeta = {
   /** Phiên bản của hợp đồng metadata truyện đời đã kiểm, vắng trên video cũ. */
   lifeMetadataVersion?: 1;

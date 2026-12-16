@@ -37,7 +37,7 @@ describe("planJobMigration (AC-10)", () => {
   it("(a) historical writer chain remains an explicit override after defaults gain Opus", () => {
     const plan = planJobMigration(REAL_SNAPSHOT);
     expect(plan.overrides).toEqual({ writer: [NEON, CARBON, CODEX] });
-    expect(plan.report.find((line) => line.item === "writer")).toMatchObject({ action: "giữ", detail: expect.stringContaining("không đổi") });
+    expect(plan.report.find((line) => line.item === "writer")).toMatchObject({ action: "giữ", detail: expect.stringContaining("ghi đè khác mặc định") });
   });
 
   it("(b) writer khác mặc định (thêm route) thì giữ nguyên trong overrides.writer, bỏ route trả phí", () => {
@@ -72,7 +72,7 @@ describe("planJobMigration (AC-10)", () => {
   it("(d2) vai không còn trong sổ nhân sự được báo bỏ", () => {
     const plan = planJobMigration({ ...REAL_SNAPSHOT, crewOverrides: { "vai-cu": { models: [CODEX] } } });
     expect(plan.report.find((line) => line.item === "vai-cu")).toMatchObject({ action: "bỏ" });
-    expect(plan.overrides).toEqual({ writer: [NEON, CARBON, CODEX] });
+    expect(plan.overrides).toEqual({});
   });
 
   it("(e) enabled và limit ở crew_overrides được giữ, chỉ models bị xoá", () => {

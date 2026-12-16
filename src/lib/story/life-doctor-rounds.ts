@@ -1,3 +1,4 @@
+import { ownerRewriteInstruction } from "./owner-feedback";
 import type { OpeningGateState } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { ScriptCritique } from "./editor";
@@ -108,8 +109,11 @@ async function rewriteWeakestAct({ input, draft }: ReviseGradedDraftInput): Prom
   const critique = JSON.stringify(draft.verdict);
   const range = { act: String(act.act), startPara: String(act.startPara), endPara: String(act.endPara) };
   const prompt = promptText(LifePromptKey.RewriteActPrompt, { ...range, bibleText, rules, critique, script });
+  const ownerNote = ownerRewriteInstruction.getStore()?.body;
+  const doctorSystem = promptText(LifePromptKey.RewriteActSystem, { styleMaster });
+  const priorityInstruction = ownerNote ? `\n\nChỉ dẫn ưu tiên cao nhất của chủ kênh\n${ownerNote}` : "";
   const rewritten = await input.ai.generateText({
-    system: promptText(LifePromptKey.RewriteActSystem, { styleMaster }),
+    system: doctorSystem + priorityInstruction,
     prompt,
     job: "script-doctor", tier: "quality", maxOutputTokens: 16000,
   });

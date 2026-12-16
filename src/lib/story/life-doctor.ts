@@ -1,3 +1,4 @@
+import { ownerRewriteInstruction } from "./owner-feedback";
 // Script Doctor chuyện đời: người chấm CẢ kịch bản thay Critic chung — thang 100 theo 8 trục, đối chiếu hồ sơ truyện (nếu có),
 // cộng thêm kiểm tra máy câu sáo. Tổng điểm do CODE cộng từ các trục đã kẹp (model tự cộng hay sai), không tin `score` model trả.
 import { z } from "zod";
@@ -223,6 +224,10 @@ export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Pr
   const referenceLesson = (await getLifeReference())?.lesson;
   const elderAudience = Boolean(o.elderProfile);
   const request = lifeDoctorPrompt({ paras, bibleText: o.bibleText, referenceLesson, elderAudience });
+  const ownerNote = ownerRewriteInstruction.getStore()?.body;
+  if (ownerNote) {
+    request.system += `\n\nChỉ dẫn ưu tiên cao nhất của chủ kênh\n${ownerNote}`;
+  }
   const verdict = await ai.generateJson({
     ...request,
     schema: lifeDoctorSchema,

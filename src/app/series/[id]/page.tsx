@@ -1,3 +1,4 @@
+import { SeriesPauseControl } from "@/components/series-pause-control";
 import { asc, eq } from "drizzle-orm";
 import { BookOpen, Radio } from "lucide-react";
 import Link from "next/link";
@@ -86,6 +87,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
             {countOf("Đã đăng") > 0 && <Chip tone="ok">{countOf("Đã đăng")} đã đăng</Chip>}
             {pendingChapters > 0 && <Chip tone="warn">{pendingChapters} chờ duyệt</Chip>}
             {failed > 0 && <Chip tone="bad">{failed} lỗi</Chip>}
+            <SeriesPauseControl seriesId={s.id} autopilot={s.autopilot} />
             {s.autopilot && <Chip tone="ok"><Radio size={BADGE_ICON_SIZE} className="mr-1 inline" aria-hidden="true" />Tự viết {s.chaptersPerDay}/ngày</Chip>}
           </div>
           {s.genre === HISTORY_GENRE && <Link className="inline-flex min-h-11 items-center text-base text-gold" href={`/lich-su?series=${id}`}>Kho đề tài lịch sử</Link>}

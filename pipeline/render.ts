@@ -2601,6 +2601,24 @@ async function runRadioEditorCommand(argument: string) {
   await runRadioEditorJob(jobId);
 }
 
+/** Dispatch story revisions without entering the video rendering path. */
+async function runStoryRewriteCommand(arg: string) {
+  if (arg.startsWith("ownerrewrite:")) {
+    const { runOwnerRewriteCommand } = await import("./owner-rewrite");
+    return runOwnerRewriteCommand(arg);
+  }
+
+  if (arg.startsWith("lifeelderrewrite:")) {
+    const { runLifeElderCommand } = await import("./life-elder-command");
+    return runLifeElderCommand(arg);
+  }
+
+  const { rewriteLifeStories } = await import("./life-rewrite");
+  const sourceIds = arg.slice(12).split(/[+,]/);
+
+  return rewriteLifeStories(sourceIds);
+}
+
 // CLI: tsx pipeline/render.ts <videoId>  |  "seo:<videoId>" = chỉ làm lại SEO + cập nhật YouTube (không render)
 // |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
 if (process.argv[1]?.endsWith("render.ts")) {
@@ -2695,12 +2713,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("doctorfix:")) return import("./opening-gate-sweep").then((x) => x.redoLifeDoctorRounds(parseDoctorFixArg(arg)));
     if (arg.startsWith("lifenew:")) return import("./daily").then((x) => x.writeFreshLifeStories(parseLifeNewCount(arg)));
 
-    if (arg.startsWith("lifeelderrewrite:")) {
-      const { runLifeElderCommand } = await import("./life-elder-command");
-      return runLifeElderCommand(arg);
-    }
-
-    if (arg.startsWith("liferewrite:")) return import("./life-rewrite").then((x) => x.rewriteLifeStories(arg.slice(12).split(/[+,]/)));
+    if (/^(ownerrewrite|lifeelderrewrite|liferewrite):/.test(arg)) return runStoryRewriteCommand(arg);
     // remaster:<id> = chặn đỉnh tiếng bản đã dựng (không dựng lại hình), chạy lại QC — xem remaster.ts.
     // requc:<id>[+<id>…] = chạy lại RIÊNG QC AI trên bản xuất đã có (video chờ duyệt/giữ vì QC AI chết) — xem requc.ts.
     if (arg.startsWith("requc:")) return import("./requc").then((x) => x.requcVideos(arg));
@@ -2713,7 +2726,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
   ready.then(runJob).then(
     () => exitWhenUsageSettled(0),
     (e) => {
-      const rewrite = /^(lifeelderrewrite|liferewrite):/.test(arg);
+      const rewrite = /^(ownerrewrite|lifeelderrewrite|liferewrite):/.test(arg);
       const publicRewrite = rewrite && process.env.GITHUB_ACTIONS;
       const message = publicRewrite ? "Lượt viết lại gặp lỗi. Kiểm tra hàng chờ và sổ lượt của ngày." : e;
       const exitCode = rewrite ? 1 : exitCodeAfterFailure(e);

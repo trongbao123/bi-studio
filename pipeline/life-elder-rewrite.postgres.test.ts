@@ -183,6 +183,14 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     await expect(client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id) values (current_date,0,999)`).rejects.toMatchObject({ code: "23514" });
   });
 
+  it("AC-6 a historical second slot also spends today's single attempt", async () => {
+    await seedChapter({ number: 1 });
+    await client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id)
+      values ((now() at time zone 'Asia/Ho_Chi_Minh')::date,2,999)`;
+    await rewriteLifeElderQueue();
+    expect(generateLifeElderCandidate).not.toHaveBeenCalled();
+  });
+
   it("AC-5 AI failure leaves source content/assets intact, hold persists and consumed slots never refund", async () => {
     const source = await seedChapter({ number: 1, status: "ready" });
     vi.mocked(generateLifeElderCandidate).mockRejectedValue(new Error("AI quota exhausted"));

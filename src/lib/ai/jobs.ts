@@ -45,7 +45,8 @@ export const AI_JOBS = {
   "story-architect": textJob({ label: "Kiến trúc sư truyện", group: "content", chain: [OPUS, ASTRA], allowOpus: true }),
   "story-bible": textJob({ label: "Story bible", group: "content", chain: [SONNET, GEMINI_LIGHT] }),
   outline: textJob({ label: "Dàn ý", group: "content", chain: [OPUS, ASTRA], allowOpus: true }),
-  writer: textJob({ label: "Viết chương", group: "content", chain: [GEMINI_WRITER_HIGH, GEMINI_WRITER_MEDIUM, CODEX] }),
+  /** clean-scan-allow: "content" is the AI job group, independent of the identically named chapter form field. */
+  writer: textJob({ label: "Viết chương", group: "content", chain: [GEMINI_WRITER_HIGH, GEMINI_WRITER_MEDIUM, OPUS, CODEX], allowOpus: true }),
   hook: textJob({ label: "Mở đầu / hook", group: "content", chain: [OPUS, ASTRA], allowOpus: true }),
   "script-doctor": textJob({ label: "Script Doctor (viết lại)", group: "content", chain: [OPUS, ASTRA], allowOpus: true }),
   "fact-check": textJob({ label: "Soát sự thật", group: "content", chain: [GEMINI_LIGHT, CODEX] }),

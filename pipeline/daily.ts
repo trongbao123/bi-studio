@@ -73,7 +73,8 @@ async function writeNext(
   seriesId: number,
   targetWords: number,
 ): Promise<{ id: number; number: number; title: string; words: number; blocked: boolean; warning: string | null; openingGate: OpeningGateState | null } | null> {
-  const list = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
+  const availableOutline = sql`not exists (select 1 from chapter_feedback f where f.chapter_id=${chapters.id} and f.used_at is not null)`;
+  const list = await db().select().from(chapters).where(and(eq(chapters.seriesId, seriesId), availableOutline)).orderBy(asc(chapters.number));
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
     if (await automaticAiPaused()) return null;
@@ -432,9 +433,12 @@ async function settleWrittenChapter(s: Series, ch: WrittenChapter): Promise<void
   // `!ch.blocked` sẽ lách cổng ngược (tự duyệt một chương chưa chấm xong). Giữ ở "draft", chủ kênh xem cảnh
   // báo rồi tự duyệt tay (setApprovedAction vẫn cho duyệt, chỉ không tự động).
   if (s.autoApprove && !hasUnresolvedOpeningGate([ch])) {
-    await db().update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, ch.id));
     const visualFormat = newVideoFormat(s);
-    await db().insert(videos).values({ chapterId: ch.id, visualFormat });
+    await db().execute(sql`with approved as (
+      update chapters set status='approved',updated_at=now() where id=${ch.id} and status='draft'
+      and not exists (select 1 from chapter_feedback f where f.chapter_id=${ch.id} and f.used_at is not null)
+      returning id
+    ) insert into videos (chapter_id,visual_format) select id,${visualFormat} from approved`);
   }
   await notify(`📝 <b>${escapeHtml(s.title)}</b> — chương ${ch.number}: ${escapeHtml(ch.title)} (${ch.words} từ)\n${writeOutcomeNote({ chapter: ch, autoApprove: s.autoApprove })}`);
 }

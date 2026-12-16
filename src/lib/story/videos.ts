@@ -1,3 +1,4 @@
+import { OWNER_REWRITE_LOCK_NAMESPACE } from "./constants/owner-feedback.constant";
 import { currentElderReviewCopy } from "./life-elder-review-copy";
 import { approvalBlockedReason } from "./history";
 import { LIFE_ELDER_RENDER_FAILED_STATUS, LIFE_ELDER_UNCLAIMED_STATUS, LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_QUEUE_LOCK } from "./constants/life-elder-rewrite.constant";
@@ -14,11 +15,11 @@ import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
  * Bỏ cờ `slimRewriting` của video đang giữ của lượt viết lại cũ.
  * Trả id video được nhả, hoặc null khi chương không có video nào đang giữ.
  */
-async function releaseHeldRewrite(chapterId: number): Promise<number | null> {
-  const released = await db()
+async function releaseHeldRewrite(chapterId: number, connection = db()): Promise<number | null> {
+  const released = await connection
     .update(videos)
     .set({ meta: metaWithoutKeysSql(["slimRewriting"]) })
-    .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->>'slimRewriting' = 'true'`, sql`${videos.meta}->>'elderRewriteState' is null`))
+    .where(and(eq(videos.chapterId, chapterId), sql`${videos.meta}->>'slimRewriting' = 'true'`, sql`${videos.meta}->>'elderRewriteState' is null and ${videos.meta}->>'ownerFeedbackSuperseded' is distinct from 'true'`))
     .returning({ id: videos.id });
   return released[0]?.id ?? null;
 }
@@ -34,15 +35,11 @@ interface QueueVideoApproval {
  * Bản tuổi già tạo video thay thế sau duyệt tay, giữ nguyên release gốc; yêu cầu lặp trả cùng ID thay thế.
  */
 export async function queueVideo(chapterId: number, approval?: QueueVideoApproval) {
-  const approvedVideo = approval?.ownerApproval ? await releaseOwnerApprovedElderRewrite(chapterId) : null;
+  const approvedVideo = approval?.ownerApproval ? await queueOwnerApprovedChapter(chapterId) : null;
   if (approvedVideo) {
     if (approvedVideo.dispatchRequired && !(await studioAiPaused().catch(() => true))) await dispatchRender(approvedVideo.videoId);
 
     return approvedVideo.videoId;
-  }
-
-  if (approval?.ownerApproval) {
-    await db().update(chapters).set({ status: LifeElderRewriteState.Approved, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
   }
 
   const heldVideo = await releaseHeldRewrite(chapterId);
@@ -51,8 +48,9 @@ export async function queueVideo(chapterId: number, approval?: QueueVideoApprova
   return videoId;
 }
 
-async function insertQueuedVideo(chapterId: number): Promise<number> {
-  const [owner] = await db().select({ channel: series.channel, genre: series.genre, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
+/** Select the visual format from the series at the time the chapter enters the render queue. */
+async function insertQueuedVideo(chapterId: number, connection = db()): Promise<number> {
+  const [owner] = await connection.select({ channel: series.channel, genre: series.genre, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
     .from(chapters).innerJoin(series, eq(chapters.seriesId, series.id)).where(eq(chapters.id, chapterId));
   if (!owner) {
     throw new Error(`Không tìm thấy bộ truyện của chương ${chapterId}.`);
@@ -63,7 +61,7 @@ async function insertQueuedVideo(chapterId: number): Promise<number> {
   }
 
   const visualFormat = newVideoFormat(owner);
-  const [v] = await db().insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
+  const [v] = await connection.insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
   return v.id;
 }
 
@@ -108,17 +106,25 @@ interface OwnerApprovedElderVideo {
   dispatchRequired: boolean;
 }
 
-/** Only explicit owner approval creates a replacement; original video records and media stay held. */
-async function releaseOwnerApprovedElderRewrite(chapterId: number): Promise<OwnerApprovedElderVideo | null> {
+/** Serialize chapter approval with feedback rewrites and preserve frozen elder video evidence. */
+async function queueOwnerApprovedChapter(chapterId: number): Promise<OwnerApprovedElderVideo> {
   return withReservedTransaction(async connection => {
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     await connection.execute(sql`select id from chapters where id=${chapterId} for update`);
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_ASSET_LOCK_NAMESPACE},${chapterId}::integer)`);
+    const conflicts = await connection.execute(sql`select 1 where not pg_try_advisory_xact_lock(${OWNER_REWRITE_LOCK_NAMESPACE}::integer,${chapterId}::integer)`);
+    if (conflicts.length) {
+      throw new Error("AI đang viết lại theo góp ý. Vui lòng duyệt sau khi hoàn tất.");
+    }
+
     const jobs = await connection.execute(sql`select q.state,c.status,c.title,c.content,c.fact_issues,s.genre,s.channel,
       q.source_version->'approvedChapterVersion' = (to_jsonb(c)-'status'-'created_at'-'updated_at') as "sameApprovedVersion"
       from life_elder_rewrites q join chapters c on c.id=q.chapter_id join series s on s.id=c.series_id where q.chapter_id=${chapterId} for update of q`);
     if (!jobs.length) {
-      return null;
+      await connection.update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+      const legacyVideo = await releaseHeldRewrite(chapterId, connection);
+      const videoId = legacyVideo ?? await insertQueuedVideo(chapterId, connection);
+      return { videoId, dispatchRequired: true };
     }
 
     const job = jobs[0];

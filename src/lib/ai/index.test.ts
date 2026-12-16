@@ -46,6 +46,17 @@ afterEach(() => {
 const route = (provider: ProviderId, model = ""): Route => ({ provider, model });
 
 describe("RouterProvider theo job", () => {
+  it("OWNER-FEEDBACK Writer falls back through Opus to Codex when Gemini and Claude exhaust quota", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockImplementation(async (kind: string) => {
+      if (kind !== "codex") throw new QuotaExhaustedError("fixture quota");
+      return "rewritten chapter";
+    });
+    await expect(textProvider().generateText({ job: "writer", system: "s", prompt: "p" })).resolves.toBe("rewritten chapter");
+    expect(kindsCalled()).toEqual(["gemini", "gemini", "claude", "codex"]);
+    expect(recorded.mock.calls.map(([call]) => call.model)).toEqual(["gemini-4-neon-high", "gemini-4-carbon-medium", "opus", ""]);
+  });
+
   it("seo thử đúng thứ tự mặc định [codex, gemini], chuyển sang AI kế khi lỗi thường", async () => {
     const { textProvider } = await import("./index");
     subscriptionCall.mockImplementation(async (kind: string) => {

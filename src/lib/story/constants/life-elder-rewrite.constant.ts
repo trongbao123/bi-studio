@@ -1,5 +1,5 @@
 /** Irrevocable database attempts permitted per Vietnam calendar day. */
-export const LIFE_ELDER_REWRITE_DAILY_LIMIT = 2;
+export const LIFE_ELDER_REWRITE_DAILY_LIMIT = 1;
 /** Shared advisory lock serializes staging and reservations across workflow processes. */
 export const LIFE_ELDER_REWRITE_QUEUE_LOCK = 1984121501;
 /** Every rewritten video remains held until the owner explicitly approves its chapter. */
