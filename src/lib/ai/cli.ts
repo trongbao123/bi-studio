@@ -258,7 +258,7 @@ export class CliProvider implements TextProvider {
   /** Việc chữ của acc Codex có lease: token trong env mới hơn token lúc dựng provider (đường vẽ ảnh có thể đã xoay), nên lấy token qua cổng của tài khoản. */
   private generateCodexTextUnderLease(account: CodexAccount, req: TextRequest, files?: CliMediaFiles): Promise<string> {
     process.env[account.env] ??= this.cred;
-    return withCodexAccountAuth(account, (auth) => this.generateTextWith(auth, req, files));
+    return withCodexAccountAuth(account, (auth) => this.generateTextWith(auth, req, files), req.signal);
   }
 
   /** Lỗi của lệnh CLI thất bại: codex --json đọc từ luồng sự kiện, còn lại từ cuối log chữ thuần. */

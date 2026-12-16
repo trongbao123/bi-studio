@@ -77,3 +77,30 @@ export async function tryReservePlusDraw(now = new Date()): Promise<boolean> {
     return false;
   }
 }
+
+/** Hoàn 1 suất trong DB: giảm đếm nguyên tử bằng một câu UPDATE, không xuống dưới 0. */
+async function refundInDb(dayKey: string): Promise<void> {
+  await db()
+    .update(appSettings)
+    .set({ value: sql`jsonb_build_object('count', greatest((${appSettings.value}->>'count')::int - 1, 0))`, updatedAt: new Date() })
+    .where(eq(appSettings.key, dayKey));
+}
+
+/**
+ * Hoàn suất đã giữ khi lượt vẽ Plus hỏng vì lý do KHÔNG đốt bucket (token hỏng, mạng, công cụ vẽ thiếu…), để lượt hỏng không ăn trần.
+ * Lỗi hoàn suất chỉ ghi log: đếm dư một suất an toàn hơn đếm thiếu.
+ */
+export async function refundPlusDraw(now = new Date()): Promise<void> {
+  const dayKey = `${CODEX_PLUS_DRAW_COUNT_KEY_PREFIX}${vietnamDay(now)}`;
+  if (!process.env.DATABASE_URL) {
+    localCounts.set(dayKey, Math.max((localCounts.get(dayKey) ?? 0) - 1, 0));
+
+    return;
+  }
+
+  try {
+    await refundInDb(dayKey);
+  } catch (error) {
+    console.warn(`⚠ Không hoàn được suất vẽ acc Plus (${error instanceof Error ? error.message : error})`);
+  }
+}

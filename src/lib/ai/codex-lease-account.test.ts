@@ -6,6 +6,7 @@ const { dbState } = vi.hoisted(() => ({
   dbState: {
     insertedKeys: [] as string[],
     insertError: null as Error | null,
+    insertBusy: false,
     selectConditions: [] as unknown[],
     deleteConditions: [] as unknown[],
     rows: [] as { value: unknown }[],
@@ -28,6 +29,7 @@ vi.mock("@/db", () => ({
         onConflictDoUpdate: () => ({
           returning: async () => {
             if (dbState.insertError) throw dbState.insertError;
+            if (dbState.insertBusy) return [];
             dbState.insertedKeys.push(row.key);
             return [{ key: row.key }];
           },
@@ -50,6 +52,7 @@ const freshAuth = () => JSON.stringify({ last_refresh: new Date().toISOString(),
 beforeEach(() => {
   dbState.insertedKeys = [];
   dbState.insertError = null;
+  dbState.insertBusy = false;
   dbState.selectConditions = [];
   dbState.deleteConditions = [];
   dbState.rows = [];
@@ -166,5 +169,34 @@ describe("withCodexAccountAuth — cổng trong tiến trình theo tài khoản"
     const { codexNeedsRefresh } = await import("./codex-lease");
     expect(codexNeedsRefresh(staleAuth)).toBe(true);
     expect(codexNeedsRefresh(freshAuth())).toBe(false);
+  });
+});
+
+describe("huỷ khi đang chờ lease (req.signal)", () => {
+  it("lease bị job khác giữ: signal huỷ giữa lúc chờ thì ném AbortError, không gọi fn", async () => {
+    process.env.CODEX_TEXT_AUTH_JSON = staleAuth;
+    dbState.insertBusy = true;
+    dbState.rows = [{ value: { holder: "job-khác", expiresAt: Date.now() + 60_000 } }];
+    const { runCodexRefreshUnderLease } = await import("./codex-lease");
+    const { CODEX_ACCOUNTS } = await import("@/lib/constants/codex-account.constant");
+    const { CodexAccountId } = await import("./enums/CodexAccountId.enum");
+    const controller = new AbortController();
+    const fn = vi.fn(async () => "không được chạy");
+    const sleep = vi.fn(async () => controller.abort(new Error("huỷ")));
+    const waiting = runCodexRefreshUnderLease({
+      holder: "run-1",
+      account: CODEX_ACCOUNTS[CodexAccountId.Plus],
+      signal: controller.signal,
+      fn,
+      currentAuth: () => staleAuth,
+      readAuth: async () => staleAuth,
+      readLease: async () => ({ holder: "job-khác", expiresAt: Date.now() + 60_000 }),
+      needsRefresh: () => true,
+      sleep,
+      pollMs: 1,
+    });
+    await expect(waiting).rejects.toThrow("huỷ");
+    expect(fn).not.toHaveBeenCalled();
+    expect(sleep).toHaveBeenCalledTimes(1);
   });
 });

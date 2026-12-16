@@ -1,5 +1,5 @@
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import { tryReservePlusDraw } from "@/lib/ai/codex-plus-draw";
+import { refundPlusDraw, tryReservePlusDraw } from "@/lib/ai/codex-plus-draw";
 import { CodexAccountId } from "@/lib/ai/enums/CodexAccountId.enum";
 import { CODEX_ACCOUNTS, CODEX_DRAW_ORDER, type CodexAccount } from "@/lib/constants/codex-account.constant";
 
@@ -9,6 +9,8 @@ export type CodexAccountDrawInput = {
   proModel: string;
   /** Vẽ một ảnh bằng `account` và ghi vào file; ném QuotaExhaustedError khi acc hết lượt. */
   draw: (account: CodexAccount, model: string) => Promise<void>;
+  /** Lỗi này có đốt lượt của gói không (vd kiểm duyệt: OpenAI vẫn tính một lượt vẽ). Có thì KHÔNG hoàn suất trần của Plus. */
+  errorSpendsQuota: (error: unknown) => boolean;
 };
 
 /**
@@ -31,8 +33,11 @@ function modelOf(account: CodexAccount, proModel: string): string {
   return account.imageModel;
 }
 
-/** Plus chung bucket với việc chữ nên mỗi ảnh phải đặt chỗ trong trần ngày; Pro không bị trần. */
-async function accountHasBudget(account: CodexAccount): Promise<boolean> {
+/**
+ * Giữ một suất vẽ cho `account` trước khi gọi CLI. Pro không bị trần nên luôn được. Plus chung bucket với việc chữ nên phải
+ * giữ suất trong trần ngày; hết trần thì đánh dấu Plus hết cho cả lượt chạy (không hỏi DB lại ở mỗi ảnh) và ghi log.
+ */
+async function tryReserveDrawSlot(account: CodexAccount): Promise<boolean> {
   if (account.id !== CodexAccountId.Plus) return true;
 
   const reserved = await tryReservePlusDraw();
@@ -45,13 +50,25 @@ async function accountHasBudget(account: CodexAccount): Promise<boolean> {
 }
 
 /**
+ * Lượt Plus hỏng vì lỗi không đốt bucket (401, token hỏng, mạng…) thì hoàn suất để lượt hỏng không ăn trần 80/ngày.
+ * Chọn hoàn suất thay vì "đánh dấu Plus hỏng sau N lỗi": mỗi lượt hỏng trả lại đúng suất nó giữ, không cần ngưỡng N tự đặt,
+ * và Plus hỏng thật thì lỗi vẫn ném ra ở mỗi ảnh như Pro hỏng.
+ */
+async function refundSlotOnPlainFailure(account: CodexAccount, error: unknown, errorSpendsQuota: (error: unknown) => boolean): Promise<void> {
+  if (account.id !== CodexAccountId.Plus) return;
+  if (errorSpendsQuota(error)) return;
+
+  await refundPlusDraw();
+}
+
+/**
  * Vẽ một ảnh bằng Codex: Pro trước, Plus chỉ khi Pro hết lượt hoặc không có. Lỗi KHÁC hết lượt (kiểm duyệt, thiếu công cụ
  * vẽ…) ném ra ngay để giữ cách xử lý cũ, không nhảy sang acc khác. Trả tên model đã vẽ.
  */
 export async function drawOnCodexAccounts(accountDraw: CodexAccountDrawInput): Promise<string> {
   const quotaErrors: unknown[] = [];
   for (const account of drawableAccounts()) {
-    if (!(await accountHasBudget(account))) {
+    if (!(await tryReserveDrawSlot(account))) {
       quotaErrors.push(new QuotaExhaustedError("Acc Codex Plus chạm trần ảnh vẽ hôm nay"));
       continue;
     }
@@ -60,7 +77,10 @@ export async function drawOnCodexAccounts(accountDraw: CodexAccountDrawInput): P
       await accountDraw.draw(account, model);
       return model;
     } catch (error) {
-      if (!(error instanceof QuotaExhaustedError)) throw error;
+      if (!(error instanceof QuotaExhaustedError)) {
+        await refundSlotOnPlainFailure(account, error, accountDraw.errorSpendsQuota);
+        throw error;
+      }
 
       exhaustedAccounts.add(account.id);
       quotaErrors.push(error);

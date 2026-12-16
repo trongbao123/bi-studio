@@ -10,6 +10,7 @@ const { ctl } = vi.hoisted(() => ({
     behaviour: {} as Record<string, "ok" | "quota" | "boom" | "moderation">,
     reserve: true,
     reserveCalls: 0,
+    refundCalls: 0,
     savedSecrets: [] as Array<[string, string | null]>,
     usage: [] as Array<[string, boolean]>,
     rotateTokenFor: "" as string,
@@ -45,6 +46,9 @@ vi.mock("@/lib/ai/codex-plus-draw", () => ({
     ctl.reserveCalls++;
     return ctl.reserve;
   },
+  refundPlusDraw: async () => {
+    ctl.refundCalls++;
+  },
 }));
 
 vi.mock("@/lib/prompts/store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/prompts/store")>()), promptText: (key: string) => key }));
@@ -67,6 +71,7 @@ beforeEach(() => {
   ctl.behaviour = {};
   ctl.reserve = true;
   ctl.reserveCalls = 0;
+  ctl.refundCalls = 0;
   ctl.savedSecrets = [];
   ctl.usage = [];
   ctl.rotateTokenFor = "";
@@ -189,5 +194,37 @@ describe("AC-6 token xoay của Plus lưu đúng secret", () => {
     const { images } = await load();
     await images.drawImage("cảnh 1", await outFile(), OPTS);
     expect(ctl.savedSecrets).toEqual([["CODEX_AUTH_JSON", "token-moi-cua-pro"]]);
+  });
+});
+
+describe("hoàn suất trần khi lượt Plus hỏng", () => {
+  it("Plus lỗi không đốt bucket (token hỏng, mạng…) → hoàn đúng 1 suất và ném lỗi", async () => {
+    ctl.behaviour = { pro: "quota", plus: "boom" };
+    const { images } = await load();
+    await expect(images.drawImage("cảnh 1", await outFile(), OPTS)).rejects.toThrow("lỗi lạ");
+    expect(ctl.reserveCalls).toBe(1);
+    expect(ctl.refundCalls).toBe(1);
+  });
+
+  it("Plus bị kiểm duyệt (OpenAI vẫn tính lượt) → KHÔNG hoàn suất", async () => {
+    ctl.behaviour = { pro: "quota", plus: "moderation" };
+    const { images } = await load();
+    await images.drawImage("cảnh 1", await outFile(), OPTS).catch(() => {});
+    expect(ctl.refundCalls).toBe(0);
+  });
+
+  it("Plus hết lượt → KHÔNG hoàn suất", async () => {
+    ctl.behaviour = { pro: "quota", plus: "quota" };
+    const { images } = await load();
+    await images.drawImage("cảnh 1", await outFile(), OPTS).catch(() => {});
+    expect(ctl.refundCalls).toBe(0);
+  });
+
+  it("Pro lỗi lạ không đụng suất Plus", async () => {
+    ctl.behaviour = { pro: "boom" };
+    const { images } = await load();
+    await images.drawImage("cảnh 1", await outFile(), OPTS).catch(() => {});
+    expect(ctl.reserveCalls).toBe(0);
+    expect(ctl.refundCalls).toBe(0);
   });
 });

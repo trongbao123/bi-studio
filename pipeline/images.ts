@@ -265,7 +265,7 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
       const model = r.model || DEFAULT_IMAGE_MODEL[r.provider];
       if (r.provider === CODEX_IMAGE_PROVIDER) {
         const drawOnAccount = (account: CodexAccount, accountModel: string) => codexDraw({ account, prompt, outFile, model: accountModel, opts });
-        const codexModel = await drawOnCodexAccounts({ proModel: model, draw: drawOnAccount });
+        const codexModel = await drawOnCodexAccounts({ proModel: model, draw: drawOnAccount, errorSpendsQuota: isModerationBlock });
 
         return codexModel;
       }

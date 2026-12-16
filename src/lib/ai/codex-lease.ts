@@ -127,14 +127,17 @@ export type WaitFreshOrFreeInput = {
   sleep: (ms: number) => Promise<void>;
   pollMs: number;
   maxWaitMs: number;
+  /** Huỷ thì thôi chờ ngay ở nhịp poll kế tiếp. */
+  signal?: AbortSignal;
 };
 export type FreshOrFreeWait = { outcome: "fresh"; auth: string; waitedMs: number } | { outcome: "free" | "timeout"; waitedMs: number };
 
 /** Chờ tới khi token trong DB đã mới (dùng luôn) hoặc khoá trống (holder chết, đi giành lại); quá `maxWaitMs` thì báo timeout. */
 export async function waitForFreshAuthOrFreeLease(waitInput: WaitFreshOrFreeInput): Promise<FreshOrFreeWait> {
-  const { readAuth, readLease, needsRefresh, sleep, pollMs, maxWaitMs } = waitInput;
+  const { readAuth, readLease, needsRefresh, sleep, pollMs, maxWaitMs, signal } = waitInput;
   let waitedMs = 0;
   while (waitedMs < maxWaitMs) {
+    signal?.throwIfAborted();
     const auth = await readAuth();
     if (!needsRefresh(auth)) return { outcome: "fresh", auth: auth!, waitedMs };
     if (leaseIsFree(await readLease(), Date.now())) return { outcome: "free", waitedMs };
@@ -146,6 +149,8 @@ export async function waitForFreshAuthOrFreeLease(waitInput: WaitFreshOrFreeInpu
 
 export type RunUnderLeaseInput<T> = {
   holder: string;
+  /** Huỷ thì bỏ chờ lease (không gọi `fn`); lượt đã giữ lease và đang chạy `fn` không bị cắt. */
+  signal?: AbortSignal;
   /** Tài khoản có token đang làm mới; bỏ trống = acc Pro. */
   account?: CodexAccount;
   fn: (auth: string) => Promise<T>;
@@ -187,15 +192,19 @@ async function runHoldingLease<T>(input: RunUnderLeaseInput<T>): Promise<T> {
  * bằng token cũ vì `codexImage` sẽ tự làm mới song song. DB lỗi thì không có khoá nào để tôn trọng nên chạy như cũ.
  */
 export async function runCodexRefreshUnderLease<T>(input: RunUnderLeaseInput<T>): Promise<T> {
-  const { holder, fn, currentAuth, readAuth, readLease, needsRefresh, sleep, pollMs = DEFAULT_POLL_MS, account = PRO_ACCOUNT } = input;
+  const { holder, fn, currentAuth, readAuth, readLease, needsRefresh, sleep, pollMs = DEFAULT_POLL_MS, account = PRO_ACCOUNT, signal } = input;
   let waitedMs = 0;
   while (waitedMs < CODEX_REFRESH_WAIT_MAX_MS) {
+    signal?.throwIfAborted();
+
     const outcome = await tryAcquireCodexLease(holder, account);
     if (outcome === "unavailable") return fn(currentAuth()!);
     if (outcome === "held") return runHoldingLease(input);
-    const wait = await waitForFreshAuthOrFreeLease({ readAuth, readLease, needsRefresh, sleep, pollMs, maxWaitMs: CODEX_REFRESH_WAIT_MAX_MS - waitedMs });
+
+    const wait = await waitForFreshAuthOrFreeLease({ readAuth, readLease, needsRefresh, sleep, pollMs, maxWaitMs: CODEX_REFRESH_WAIT_MAX_MS - waitedMs, signal });
     if (wait.outcome === "fresh") return fn(wait.auth);
     if (wait.outcome === "free") await sleep(pollMs);
+
     waitedMs += wait.waitedMs + (wait.outcome === "free" ? pollMs : 0);
   }
   throw new Error("Token Codex đang được job khác làm mới quá lâu — bỏ lượt vẽ này");
@@ -235,13 +244,14 @@ async function waitForPreviousRefresh(accountEnv: string): Promise<void> {
 const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Làm mới token của `account` dưới lease (job khác chờ rồi dùng token mới trong DB). */
-function runAccountRefresh<T>(account: CodexAccount, fn: (auth: string) => Promise<T>): Promise<T> {
+function runAccountRefresh<T>(account: CodexAccount, fn: (auth: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const current = () => process.env[account.env];
   if (!codexNeedsRefresh(current())) return fn(current()!);
 
   const refreshed = runCodexRefreshUnderLease({
     holder: codexLeaseHolder(),
     account,
+    signal,
     fn,
     currentAuth: current,
     readAuth: () => readCodexAuthFromDb(account),
@@ -258,11 +268,11 @@ function runAccountRefresh<T>(account: CodexAccount, fn: (auth: string) => Promi
  * tiến trình được làm mới (các lượt khác chờ rồi dùng token mới), và giữa các job GitHub thì qua lease riêng của tài khoản.
  * Đường vẽ ảnh và đường việc chữ của cùng một tài khoản phải đi qua hàm này để không cùng xoay một refresh token.
  */
-export async function withCodexAccountAuth<T>(account: CodexAccount, fn: (auth: string) => Promise<T>): Promise<T> {
+export async function withCodexAccountAuth<T>(account: CodexAccount, fn: (auth: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
   await waitForPreviousRefresh(account.env);
   if (!codexNeedsRefresh(process.env[account.env])) return fn(process.env[account.env]!);
 
-  const run = waitForPreviousRefresh(account.env).then(() => runAccountRefresh(account, fn));
+  const run = waitForPreviousRefresh(account.env).then(() => runAccountRefresh(account, fn, signal));
   accountGates.set(account.env, run);
 
   return run;

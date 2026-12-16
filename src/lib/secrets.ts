@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { canEncrypt, decrypt, encrypt } from "./crypto";
@@ -29,12 +29,6 @@ function parseStored(raw: unknown): Record<string, string> {
 async function readStored(): Promise<Record<string, string>> {
   const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SECRETS_KEY));
   return parseStored(row?.value);
-}
-
-/** Bản đã mã hoá đang lưu trong DB (để ghi lại các key khác không phải giải mã/mã hoá lại). */
-async function readRaw(): Promise<Record<string, string>> {
-  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SECRETS_KEY));
-  return (row?.value ?? {}) as Record<string, string>;
 }
 
 /** Đưa key (đã giải mã) vào process.env — key trên web thắng key môi trường; xoá trên web thì quay về giá trị gốc. */
@@ -86,16 +80,19 @@ export async function secretStatus(): Promise<SecretStatus[]> {
   });
 }
 
-/** Lưu hoặc xoá (value null) một key trên web. */
+/** Lưu hoặc xoá (value null) một key trên web — cập nhật NGUYÊN TỬ đúng một khoá trong blob, không đọc-rồi-ghi cả blob (hai lượt lưu khác khoá song song không đè nhau). */
 export async function saveSecret(env: string, value: string | null) {
   if (!NAMES.includes(env)) throw new Error("Key không hợp lệ.");
   if (value && !canEncrypt()) throw new Error("Máy chủ chưa có SECRETS_KEY nên chưa lưu key được (key luôn được mã hoá trước khi vào DB).");
-  const next = { ...(await readRaw()) };
-  if (value) next[env] = encrypt(value);
-  else delete next[env];
+
+  const encrypted = value ? encrypt(value) : null;
+  const merged = encrypted
+    ? sql`coalesce(${appSettings.value}, '{}'::jsonb) || jsonb_build_object(${env}::text, ${encrypted}::text)`
+    : sql`coalesce(${appSettings.value}, '{}'::jsonb) - ${env}::text`;
+  const firstValue = encrypted ? { [env]: encrypted } : {};
   await db()
     .insert(appSettings)
-    .values({ key: SECRETS_KEY, value: next })
-    .onConflictDoUpdate({ target: appSettings.key, set: { value: next, updatedAt: new Date() } });
+    .values({ key: SECRETS_KEY, value: firstValue })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: merged, updatedAt: new Date() } });
   await loadSecrets(true);
 }

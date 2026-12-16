@@ -8,12 +8,22 @@ const { dbState } = vi.hoisted(() => ({
     limitRow: null as { value: unknown } | null,
     insertError: null as Error | null,
     insertedKeys: [] as string[],
+    updateCalls: 0,
+    updateError: null as Error | null,
   },
 }));
 
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: () => ({ where: async () => (dbState.limitRow ? [dbState.limitRow] : []) }) }),
+    update: () => ({
+      set: () => ({
+        where: async () => {
+          if (dbState.updateError) throw dbState.updateError;
+          dbState.updateCalls++;
+        },
+      }),
+    }),
     insert: () => ({
       values: (row: { key: string }) => ({
         onConflictDoUpdate: (config: { setWhere: Parameters<PgDialect["sqlToQuery"]>[0] }) => ({
@@ -41,6 +51,8 @@ beforeEach(() => {
   dbState.limitRow = null;
   dbState.insertError = null;
   dbState.insertedKeys = [];
+  dbState.updateCalls = 0;
+  dbState.updateError = null;
   process.env.DATABASE_URL = "postgres://fake";
   vi.resetModules();
 });
@@ -118,5 +130,33 @@ describe("AC-5 trần ảnh Plus mỗi ngày", () => {
     for (let i = 0; i < CODEX_PLUS_DRAW_DAILY_LIMIT_DEFAULT; i++) expect(await tryReservePlusDraw(now)).toBe(true);
     expect(await tryReservePlusDraw(now)).toBe(false);
     expect(dbState.insertedKeys).toEqual([]);
+  });
+});
+
+describe("hoàn suất khi lượt Plus hỏng", () => {
+  it("không DB: hoàn trả lại đúng 1 suất, không xuống âm", async () => {
+    delete process.env.DATABASE_URL;
+    const { tryReservePlusDraw, refundPlusDraw } = await import("./codex-plus-draw");
+    const { CODEX_PLUS_DRAW_DAILY_LIMIT_DEFAULT: limit } = await import("@/lib/constants/codex-account.constant");
+    const now = new Date();
+    for (let i = 0; i < limit; i++) await tryReservePlusDraw(now);
+    expect(await tryReservePlusDraw(now)).toBe(false);
+    await refundPlusDraw(now);
+    expect(await tryReservePlusDraw(now)).toBe(true);
+    expect(await tryReservePlusDraw(now)).toBe(false);
+    for (let i = 0; i < limit + 5; i++) await refundPlusDraw(now);
+    for (let i = 0; i < limit; i++) expect(await tryReservePlusDraw(now)).toBe(true);
+    expect(await tryReservePlusDraw(now)).toBe(false);
+  });
+
+  it("có DB: hoàn bằng một câu UPDATE giảm đếm; lỗi DB chỉ ghi log", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { refundPlusDraw } = await import("./codex-plus-draw");
+    await refundPlusDraw();
+    expect(dbState.updateCalls).toBe(1);
+    dbState.updateError = new Error("DB sập");
+    await expect(refundPlusDraw()).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
