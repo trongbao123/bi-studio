@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cliReady, buildAntigravityCommand, ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS, resetExhaustedGemini, markExhaustedGemini, isGeminiExhausted, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
+import { cliReady, buildAntigravityCommand, ANTIGRAVITY_ARGV_PROMPT_MAX_BYTES, resetExhaustedGemini, markExhaustedGemini, isGeminiExhausted, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
 import { CliProvider } from "./cli";
 
@@ -169,7 +169,7 @@ describe("LIFE-GEMINI-ARGS: prompt dài không đi qua argv", () => {
 
   it("Antigravity: prompt > 200KB đi qua file, argv không chứa prompt", () => {
     const command = buildAntigravityCommand({ binary: "/runner/agy", model: "", system: "SYS", prompt: long });
-    expect(command.args.join("").length).toBeLessThan(ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS);
+    expect(command.args.join("").length).toBeLessThan(ANTIGRAVITY_ARGV_PROMPT_MAX_BYTES);
     expect(command.args.some((arg) => arg.includes("xxxxxxxxxx"))).toBe(false);
     expect(command.workFiles).toHaveLength(1);
     expect(command.workFiles?.[0].content).toBe(`SYS\n\n${long}`);

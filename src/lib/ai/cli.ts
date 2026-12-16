@@ -155,7 +155,7 @@ export function buildCommand(kind: CliKind, o: { home: string; model: string; sy
 }
 
 /** Prompt Antigravity dài hơn ngưỡng này (byte UTF-8) đi qua file: Linux giới hạn 128KB cho MỘT đối số (MAX_ARG_STRLEN), vượt là spawn E2BIG. */
-export const ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS = 100_000;
+export const ANTIGRAVITY_ARGV_PROMPT_MAX_BYTES = 100_000;
 
 /** Bảng mã của file prompt và phép đo byte. */
 const PROMPT_FILE_ENCODING = "utf8";
@@ -178,7 +178,7 @@ export function buildAntigravityCommand({ binary, model, system, prompt }: Antig
     permissions: { deny: ["command(*)", "unsandboxed(*)", "mcp(*)", "write_file(*)", "read_url(*)", "execute_url(*)"] },
   });
   const fullPrompt = `${system}\n\n${prompt}`;
-  const viaFile = Buffer.byteLength(fullPrompt, PROMPT_FILE_ENCODING) > ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS;
+  const viaFile = Buffer.byteLength(fullPrompt, PROMPT_FILE_ENCODING) > ANTIGRAVITY_ARGV_PROMPT_MAX_BYTES;
   const workFiles = viaFile ? [{ name: ANTIGRAVITY_PROMPT_FILE, content: fullPrompt }] : undefined;
   const promptArg = viaFile ? ANTIGRAVITY_FILE_INSTRUCTION : fullPrompt;
 

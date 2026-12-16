@@ -19,10 +19,23 @@ export type LifeNameFreshening<T> = {
   unresolved: string[];
 };
 
+/** Dạng regex của danh xưng, chấp nhận chữ đầu hoa hoặc thường (không dùng cờ `i` vì sẽ làm `\\p{Lu}` khớp chữ thường). */
+function honorificAlternative(honorific: string): string {
+  const [first, ...rest] = honorific;
+  const initials = `${first.toUpperCase()}${first}`;
+  const tail = rest.join("");
+  const alternative = `[${initials}]${tail}`;
+
+  return alternative;
+}
+
 /** Danh xưng dạng tập để tra nhanh. */
 const HONORIFIC_SET = new Set(LIFE_NAME_HONORIFICS);
 /** Tên riêng viết hoa đứng sau danh xưng trong tiêu đề. */
-const TITLE_NAME_PATTERN = new RegExp(`(?:^|[^\\p{L}])(?:${LIFE_NAME_HONORIFICS.join("|")})\\s+(\\p{Lu}\\p{Ll}+)`, "giu");
+const TITLE_NAME_PATTERN = new RegExp(`(?:^|[^\\p{L}])(?:${LIFE_NAME_HONORIFICS.map(honorificAlternative).join("|")})\\s+(\\p{Lu}\\p{Ll}+)`, "gu");
+
+/** Tên riêng phải mở đầu bằng chữ hoa (loại "con trai", "người hàng xóm"). */
+const PROPER_NAME_PATTERN = /^\p{Lu}/u;
 
 /** Dạng chuẩn hoá Unicode dùng để so tên. */
 const NAME_UNICODE_FORM = "NFC";
@@ -38,8 +51,9 @@ function nameTokens(fullName: string): string[] {
 /** Tên riêng (giữ chữ hoa) của một họ tên. */
 function displayGivenName(fullName: string): string {
   const tokens = nameTokens(fullName);
+  const last = tokens.at(-1) ?? "";
 
-  return tokens.at(-1) ?? "";
+  return PROPER_NAME_PATTERN.test(last) ? last : "";
 }
 
 /** Khoá so sánh: tên riêng cuối cùng, chữ thường, bỏ danh xưng. */
@@ -62,7 +76,7 @@ export function lifeStoryNames(source: LifeNameSource): string[] {
 
 /** Tên trong `names` trùng (theo tên riêng) với một tên trong `used`. */
 export function lifeNameClashes(names: readonly string[], used: readonly string[]): string[] {
-  const usedList = used.map(lifeGivenName);
+  const usedList = used.map(lifeGivenName).filter(Boolean);
   const usedKeys = new Set(usedList);
 
   return names.filter((name) => usedKeys.has(lifeGivenName(name)));
@@ -89,15 +103,16 @@ export function freshenBibleNames<T extends { characters: ReadonlyArray<{ name: 
   const present = lifeStoryNames({ title: "", storyBible: bible });
   const takenNames = [...used, ...present].map(lifeGivenName);
   const taken = new Set(takenNames);
-  const pool = LIFE_REPLACEMENT_GIVEN_NAMES.filter((candidate) => !taken.has(lifeGivenName(candidate)));
+  const pool = LIFE_REPLACEMENT_GIVEN_NAMES.filter((candidate) => !taken.has(lifeGivenName(candidate)) && !anchoredText.includes(candidate));
   const renamed: Record<string, string> = {};
   const unresolved: string[] = [];
-  let json = JSON.stringify(bible);
+  const anchored = anchoredText.normalize(NAME_UNICODE_FORM);
+  let json = JSON.stringify(bible).normalize(NAME_UNICODE_FORM);
 
   for (const [index, clash] of clashes.entries()) {
-    const anchored = replaceWord(anchoredText, clash, "") !== anchoredText;
+    const isAnchored = replaceWord(anchored, clash, "") !== anchored;
     const replacement = pool[(seed + index) % Math.max(pool.length, 1)];
-    if (anchored || !replacement) {
+    if (isAnchored || !replacement) {
       unresolved.push(clash);
       continue;
     }

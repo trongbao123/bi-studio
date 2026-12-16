@@ -18,6 +18,17 @@ describe("tên nhân vật không lặp trong 10 truyện gần nhất", () => {
     expect(names.sort()).toEqual(["Hạnh", "Lan"]);
   });
 
+  it("tiêu đề không có tên riêng không sinh tên giả; nhân vật không tên riêng không bị đổi", () => {
+    expect(lifeStoryNames({ title: "Bà con xóm chợ" })).toEqual([]);
+    expect(lifeStoryNames({ title: "Chuyện ông bán vé số" })).toEqual([]);
+    expect(lifeStoryNames({ title: "Ba mươi năm" })).toEqual([]);
+    expect(lifeStoryNames({ title: "bà Hạnh về quê" })).toEqual(["Hạnh"]);
+    const bible = { characters: [character("Con trai"), character("Bà Hạnh")], note: "Mai con trai về." };
+    const result = freshenBibleNames(bible, ["trai", "Hạnh"], "Tiêu đề", 0);
+    expect(result.bible.characters[0].name).toBe("Con trai");
+    expect(result.bible.note).toBe("Mai con trai về.");
+  });
+
   it("lifeNameClashes bắt trùng theo tên riêng", () => {
     expect(lifeNameClashes(["Hạnh", "Mai"], ["Bà Hạnh"])).toEqual(["Hạnh"]);
   });
