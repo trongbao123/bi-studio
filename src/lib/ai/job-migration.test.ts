@@ -3,7 +3,6 @@ import { jobById } from "./jobs";
 import {
   effectiveChainAfter, effectiveChainBefore, formatMigrationReport, legacyRoleToJob, LEGACY_AI_ROUTING_KEY, planJobMigration, type LegacyRouteSnapshot,
 } from "./job-migration";
-import { resolveJobChain } from "./job-routing";
 import type { Route } from "./routing";
 
 const NEON: Route = { provider: "gemini-cli", model: "gemini-4-neon-high" };
@@ -35,9 +34,9 @@ describe("legacyRoleToJob", () => {
 });
 
 describe("planJobMigration (AC-10)", () => {
-  it("(a) writer trùng mặc định mới thì không sinh override, báo chuỗi hiệu lực không đổi", () => {
+  it("(a) historical writer chain remains an explicit override after defaults gain Opus", () => {
     const plan = planJobMigration(REAL_SNAPSHOT);
-    expect(plan.overrides).toEqual({});
+    expect(plan.overrides).toEqual({ writer: [NEON, CARBON, CODEX] });
     expect(plan.report.find((line) => line.item === "writer")).toMatchObject({ action: "giữ", detail: expect.stringContaining("không đổi") });
   });
 
@@ -73,7 +72,7 @@ describe("planJobMigration (AC-10)", () => {
   it("(d2) vai không còn trong sổ nhân sự được báo bỏ", () => {
     const plan = planJobMigration({ ...REAL_SNAPSHOT, crewOverrides: { "vai-cu": { models: [CODEX] } } });
     expect(plan.report.find((line) => line.item === "vai-cu")).toMatchObject({ action: "bỏ" });
-    expect(plan.overrides).toEqual({});
+    expect(plan.overrides).toEqual({ writer: [NEON, CARBON, CODEX] });
   });
 
   it("(e) enabled và limit ở crew_overrides được giữ, chỉ models bị xoá", () => {
@@ -98,8 +97,8 @@ describe("planJobMigration (AC-10)", () => {
   it("(g) writer: chuỗi hiệu lực trước = sau khi migrate (dữ liệu thật)", () => {
     const plan = planJobMigration(REAL_SNAPSHOT);
     expect(effectiveChainBefore("writer", REAL_SNAPSHOT)).toEqual(effectiveChainAfter("writer", plan.overrides));
-    expect(effectiveChainAfter("writer", plan.overrides)).toEqual(resolveJobChain("writer", {}).routes);
-    expect(effectiveChainAfter("writer", plan.overrides)).toEqual(jobById("writer").chain);
+    expect(effectiveChainAfter("writer", plan.overrides)).toEqual([NEON, CARBON, CODEX]);
+    expect(effectiveChainAfter("writer", plan.overrides)).not.toEqual(jobById("writer").chain);
   });
 
   it("(g2) migrate không lặng lẽ đổi chuỗi hiệu lực của vai chỉ có route hợp lệ", () => {

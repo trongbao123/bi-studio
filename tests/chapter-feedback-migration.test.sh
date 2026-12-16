@@ -3,10 +3,10 @@
 set -euo pipefail
 : "${OWNER_FEEDBACK_TEST_PORT:?Set the port of the local disposable PostgreSQL instance}"
 {
-  echo 'BEGIN; CREATE SCHEMA feedback_migration_test; SET LOCAL search_path TO feedback_migration_test;'
+  echo 'BEGIN;'
   for migration in drizzle/[0-9]*.sql; do cat "$migration"; echo; done
   cat <<'SQL'
-INSERT INTO series (title,genre,premise) VALUES ('Fixture','Chuyện đời','Fixture');
+INSERT INTO series (title,genre,premise,bible) VALUES ('Fixture','Chuyện đời','Fixture','');
 INSERT INTO chapters (series_id,number,title,outline) VALUES (1,1,'Fixture','Fixture');
 INSERT INTO chapter_feedback (chapter_id,body) VALUES (1,repeat('Đ',4000));
 DO $check$
