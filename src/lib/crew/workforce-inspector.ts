@@ -33,7 +33,7 @@ export async function readWorkforceRun({ role, runId }: WorkforceRunQuery) {
     video: { id: videos.id, assets: videos.assets },
     videoTitle: chapters.title, videoProgress: videos.progress,
     episode: { id: chapters.id, title: chapters.title },
-    project: { id: series.id, title: series.title },
+    project: { id: series.id, title: series.title, genre: series.genre },
   }).from(crewJobs)
     .leftJoin(videos, eq(videos.id, crewJobs.videoId))
     .leftJoin(chapters, eq(chapters.id, sql`coalesce(${crewJobs.chapterId}, ${videos.chapterId})`))

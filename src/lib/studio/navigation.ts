@@ -28,7 +28,7 @@ export const ANALYTICS_SECTION: StudioSection = { path: "/studio/analytics", lab
 
 export const STUDIO_SECTIONS: StudioSection[] = [
   { path: "/studio/edit", label: "Thư viện", icon: Archive, tabs: [
-    { path: "/studio/edit", label: "Bản xuất", icon: Clapperboard },
+    { path: "/studio/edit", label: "Xưởng phim", icon: Clapperboard },
     { path: "/studio/assets", label: "Tài nguyên", icon: Archive },
     { path: "/studio/music", label: "Nhạc AI", icon: Music },
   ] },

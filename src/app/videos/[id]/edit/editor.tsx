@@ -15,6 +15,7 @@ import { RadioTimeline } from "./timeline";
 import { saveRadioEdit, undoRadioEdit } from "./actions";
 import { useRadioPlayback } from "./use-radio-playback";
 import { queueRadioExport } from "./export-action";
+import { RadioDeskBar, type RadioDesk } from "./desk-bar";
 
 /** Nhãn cho vòng đời lượt xuất gần nhất. */
 const JOB_LABELS: Record<RadioJobStatus, string> = {
@@ -23,8 +24,14 @@ const JOB_LABELS: Record<RadioJobStatus, string> = {
   [RadioJobStatus.Failed]: "Xuất thất bại",
   [RadioJobStatus.Done]: "Chờ chủ kênh duyệt",
 };
+/** Dữ liệu trang cộng thanh tải về và duyệt/đăng. */
+export interface RadioEditorPageProps extends RadioEditorProps {
+  /** Tải về, duyệt/đăng và nháp cũ của video. */
+  desk: RadioDesk;
+}
+
 /** Playback giữ đồng hồ toàn video; điều hướng đoạn và câu đồng bộ với Back/Forward. */
-export function RadioEditor({ model, history, job }: RadioEditorProps) {
+export function RadioEditor({ model, history, job, desk }: RadioEditorPageProps) {
   const { scene, segment, cue, selectionKey, initialTime, selectSegment, filterScene } = useRadioSelection(model);
   const initialTab = model.lifeScenes ? RadioEditKind.Camera : RadioEditKind.Caption;
   const [tab, setTab] = useState<RadioInspectorTab>(initialTab);
@@ -66,6 +73,7 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
           )
         }
       />
+      <RadioDeskBar desk={desk} />
       {editRestriction && <p className="ve-status">{editRestriction}</p>}
       {(draftControls.message || job) && (
         <div className="ve-status" role="status">

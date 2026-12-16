@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { isLifeStory } from "@/lib/story/life";
+import { videoEditorHref } from "@/lib/studio/editor-href";
 import { loadJobOverrides } from "@/lib/ai/job-routing";
 import { readWorkforceOverrides, roleEnabled, roleJobViews } from "@/lib/crew/overrides";
 import { roleWeekStats } from "@/lib/crew/queries";
@@ -111,7 +113,8 @@ type RecordedRun = NonNullable<WorkforceRun>;
 function Execution({ run }: { run: RecordedRun }) {
   const elapsed = executionElapsedMs(run.startedAt, run.finishedAt);
   const preview = linkedVideoPreview(run.video);
-  const timeline = preview ? timelineHref(run.role, run.video?.id ?? null, preview.assetId) : null;
+  const life = isLifeStory(run.project);
+  const timeline = preview ? timelineHref(run.role, run.video?.id ?? null, { assetId: preview.assetId, life }) : null;
   const workflow = workflowRunLink(run.runUrl);
   const issue = run.status === "failed" || run.status === "returned";
   return (
@@ -247,13 +250,14 @@ function InputOutput({ role, run }: { role: CrewRole; run: WorkforceRun }) {
 function Artifacts({ run }: { run: RecordedRun }) {
   const assets = run.video ? assetLinks(run.video.id, run.video.assets) : [];
   const media = linkedVideoPreview(run.video);
+
   return (
     <>
       <p className="text-muted">Tài nguyên hiện tại của video liên kết. Nhật ký không gắn phiên bản tài nguyên với từng lượt AI.</p>
       {run.video && <p>{run.videoTitle ?? `Video #${run.video.id}`}</p>}
       {assets.length ? <ul className="space-y-2">{assets.map(({ label, href }) => <li key={href}><a href={href} className="text-gold underline">{label}</a></li>)}</ul>
         : <p className="text-muted">Chưa có tệp khả dụng cho video liên kết.</p>}
-      {run.video && media && <><ExecutionPreview run={run} /><Link className="btn-secondary inline-flex" href={`/studio/edit/${run.video.id}?v=${media.assetId}`}>Mở xưởng chỉnh video</Link></>}
+      {run.video && media && <><ExecutionPreview run={run} /><Link className="btn-secondary inline-flex" href={videoEditorHref({ videoId: run.video.id, life: isLifeStory(run.project), query: { v: media.assetId } })}>Mở xưởng chỉnh video</Link></>}
     </>
   );
 }

@@ -4,13 +4,15 @@ import { ExportReviewWorkspace } from "@/components/crew/export-review-workspace
 import { WorkspaceBackLink } from "@/components/workspace-back-link";
 import Link from "next/link";
 import { connection } from "next/server";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AiEditingAssistant } from "@/components/crew/ai-editing-assistant";
 import { TimelineEditor } from "@/components/crew/timeline-editor";
 import { loadAssistantView } from "@/lib/crew/ai-editing-store";
 import { editorSceneMedia } from "@/lib/crew/editor-media";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
+import { isLifeStory } from "@/lib/story/life";
+import { legacyEditorRedirect } from "@/lib/studio/editor-href";
 
 /** Video không có nguồn tương ứng vẫn xem và tải được bản đã xuất. */
 export default function StudioVideoEditPage({ params, searchParams }: PageProps<"/studio/edit/[videoId]">) {
@@ -26,8 +28,11 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
   const { videoId: rawId } = await params;
   const videoId = Number(rawId);
   if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(videoId) || videoId < 1) notFound();
-  const [video, { v, asset, shot }] = await Promise.all([loadManualEditorVideo(videoId), searchParams]);
+  const [video, search] = await Promise.all([loadManualEditorVideo(videoId), searchParams]);
   if (!video) notFound();
+  const lifeTarget = legacyEditorRedirect({ videoId, life: isLifeStory(video), search });
+  if (lifeTarget) redirect(lifeTarget);
+  const { v, asset, shot } = search;
   const requestedExport = asset ?? v;
   if (requestedExport !== undefined && requestedExport !== String(video.assetId)) {
     return (

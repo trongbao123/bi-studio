@@ -48,7 +48,7 @@ export const MAIN_TABS: MainTab[] = [
   { key: "today", href: "/", label: "Hôm nay", icon: House, children: [] },
   { key: "videos", href: "/videos", label: "Video", icon: Clapperboard, children: [
     { href: "/videos?loc=review", label: "Chờ duyệt" },
-    { href: "/studio/edit", label: "Bản xuất" },
+    { href: "/studio/edit", label: "Xưởng phim" },
   ] },
   { key: "series", href: "/series", label: "Truyện", icon: BookOpen, children: [{ href: "/series/new", label: "Truyện mới" }] },
   { key: "channel", href: "/studio/analytics", label: "Kênh", icon: TvMinimal, children: [

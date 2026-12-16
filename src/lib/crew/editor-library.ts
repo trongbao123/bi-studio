@@ -11,10 +11,11 @@ export function exportsForChannel({ channel, query, page }: EditorLibraryFilter)
   const assetId = sql<number>`${videos.assets}->'long.mp4'`;
   const savedTimeline = sql`coalesce(${appSettings.value}->'assetId' = ${assetId} and ${appSettings.value}->>'channel' = ${series.channel}, false)`;
   const search = query ? or(ilike(chapters.title, `%${query}%`), ilike(series.title, `%${query}%`)) : undefined;
+
   return db().select({
     id: videos.id, assetId, title: chapters.title, chapterNo: chapters.number, seriesTitle: series.title,
     assets: videos.assets, ytThumb: sql<string | null>`${videos.meta}->'yt'->>'thumb'`, durationSec: videos.durationSec,
-    status: videos.status, youtubeVideoId: videos.youtubeVideoId, hasDraft: sql<boolean>`${savedTimeline}`,
+    status: videos.status, youtubeVideoId: videos.youtubeVideoId, genre: series.genre, hasDraft: sql<boolean>`${savedTimeline}`,
   })
     .from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId))
     .leftJoin(appSettings, eq(appSettings.key, sql`'edl_source:' || ${videos.id}::text`))

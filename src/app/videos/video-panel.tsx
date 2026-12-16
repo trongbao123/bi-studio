@@ -7,6 +7,7 @@ import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { availableVideoTools } from "@/lib/flow/video-tools";
 import { reviewScores } from "@/lib/home-queries";
 import { videoPanel } from "@/lib/studio";
+import { videoEditorHref } from "@/lib/studio/editor-href";
 import { videoTitle } from "@/components/studio-cards";
 import { canOwnerApprove, describeQcHold, REVIEW_STATUSES } from "@/lib/video-review";
 import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
@@ -106,7 +107,7 @@ export async function VideoPanel({ id }: { id: number }) {
         <nav className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-sm lg:flex lg:flex-wrap lg:gap-1.5 lg:text-xs" aria-label="Mở công cụ">
           <Link href={`/videos/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Workflow className="size-3.5" aria-hidden="true" /> Tiến trình</Link>
           <Link href={`/studio/pipeline/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Grid2x2 className="size-3.5" aria-hidden="true" /> Phân cảnh</Link>
-          <Link href={`/studio/edit/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
+          <Link href={videoEditorHref({ videoId: video.id, life })} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
           {video.youtubeVideoId && (
             <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start">
               <ExternalLink className="size-3.5" aria-hidden="true" /> YouTube Studio

@@ -80,6 +80,7 @@ export async function loadManualEditorVideo(videoId: number) {
     uploadStatus: videos.uploadStatus,
     youtubeVideoId: videos.youtubeVideoId,
     channel: series.channel,
+    genre: series.genre,
   })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))

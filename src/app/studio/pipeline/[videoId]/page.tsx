@@ -2,6 +2,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
 import Link from "next/link";
 import { connection } from "next/server";
+import { isLifeStory } from "@/lib/story/life";
+import { videoEditorHref } from "@/lib/studio/editor-href";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { and, eq, inArray } from "drizzle-orm";
@@ -10,7 +12,7 @@ import { crewJobs, videos } from "@/db/schema";
 import { shotIdOf } from "@/lib/crew/edl";
 import { failedImageSceneLink, historyMatrixRows, qcIssuesByShot, sceneMatrixScope, sceneNarration, type SceneMatrixScope } from "@/lib/crew/scene-matrix";
 import { PlaySceneButton, ScenePlayer, SceneRow } from "./scene-player";
-import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
+import { loadManualEditorVideo, type ManualSource } from "@/lib/crew/edl-draft";
 import { normalizeProgress } from "@/lib/flow/progress";
 
 const LABELS = ["Kịch bản", "Ảnh", "Clip", "Giọng", "Dựng", "QC"];
@@ -44,11 +46,12 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
   const rows = runtimeRows({ channel: video.channel, rawProgress: record.progress, scope, jobs });
   const source = video.source;
   const issuesByShot = qcIssuesByShot(source?.assetId, video.qc);
-  const exportedRows = source?.shots.map(shot => {
+  const life = isLifeStory(video);
+  const exportedRowOf = (shot: ManualSource["shots"][number], exported: ManualSource) => {
     const issue = issuesByShot.get(shot.id);
-    const editor = `/studio/edit/${id}?asset=${source.assetId}&shot=${encodeURIComponent(shot.id)}`;
-    const narration = sceneNarration(source.cues, shot.start, shot.end);
-    const segment = { from: source.bodyOffset + shot.start, to: source.bodyOffset + shot.end, narration };
+    const editor = videoEditorHref({ videoId: id, life, query: { asset: exported.assetId, shot: shot.id } });
+    const narration = sceneNarration(exported.cues, shot.start, shot.end);
+    const segment = { from: exported.bodyOffset + shot.start, to: exported.bodyOffset + shot.end, narration };
     return { id: shot.id, segment, cells: [
       narration ? <p className="line-clamp-3 text-left text-base" title={narration}>{narration}</p> : UNKNOWN,
       <span key="kind" className="text-base text-muted">{SHOT_KIND_LABEL[shot.kind ?? "art"]}</span>,
@@ -56,7 +59,8 @@ async function SceneMatrix({ params }: Pick<PageProps<"/studio/pipeline/[videoId
       narration ? DONE : UNKNOWN,
       <Link key="edit" className="inline-flex min-h-11 items-center text-cyan-300 hover:underline" href={editor} aria-label={`Mở timeline cảnh ${shot.id}`}>Mở timeline</Link>,
       issue ? <details><summary className="min-h-11 cursor-pointer py-2 text-amber-300">Cần xem</summary><p className="text-sm">{issue.note}</p></details> : UNKNOWN] };
-  }) ?? [];
+  };
+  const exportedRows = source?.shots.map(shot => exportedRowOf(shot, source)) ?? [];
   const tables = [{ title: "Tiến trình sản xuất", records: rows }, { title: `Bản dựng #${source?.assetId}`, records: exportedRows }].map(({ title, records }) => {
       if (!records.length) return null;
       return <Section key={title} title={`${title} · ${records.length} cảnh`}>

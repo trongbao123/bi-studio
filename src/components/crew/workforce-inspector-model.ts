@@ -1,3 +1,4 @@
+import { videoEditorHref } from "@/lib/studio/editor-href";
 import type { CrewJobStatus } from "@/db/schema";
 import type { CrewRoleId } from "@/lib/crew/roster";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
@@ -73,11 +74,23 @@ export function workforceEntryHref(query: InspectorQuery, row: WorkforceEntry): 
 
 const TIMELINE_ROLES: ReadonlySet<CrewRoleId> = new Set(["film-editor", "motion", "sound", "colorist", "subtitles"]);
 
+/** Optional pin of the exported asset and the video's genre for {@link timelineHref}. */
+export interface TimelineTarget {
+  /** Exported long video the link should open. */
+  assetId?: number;
+  /** Video belongs to the Chuyện đời series, whose editor is Xưởng phim. */
+  life?: boolean;
+}
+
 /** Link production roles to the editor only when their recorded video is still available. */
-export function timelineHref(role: CrewRoleId, videoId: number | null, assetId?: number): string | null {
-  if (!TIMELINE_ROLES.has(role) || videoId === null || !Number.isSafeInteger(videoId) || videoId <= 0) return null;
-  const revision = assetId && Number.isSafeInteger(assetId) && assetId > 0 ? `?v=${assetId}` : "";
-  return `/studio/edit/${videoId}${revision}`;
+export function timelineHref(role: CrewRoleId, videoId: number | null, { assetId, life = false }: TimelineTarget = {}): string | null {
+  const hasVideo = videoId !== null && Number.isSafeInteger(videoId) && videoId > 0;
+  if (!TIMELINE_ROLES.has(role) || !hasVideo) return null;
+
+  const isPinnable = Boolean(assetId) && Number.isSafeInteger(assetId) && Number(assetId) > 0;
+  const pinned = isPinnable ? assetId : undefined;
+
+  return videoEditorHref({ videoId, life, query: { v: pinned } });
 }
 
 type LinkedVideo = { id: number; assets: Readonly<Record<string, number>> };

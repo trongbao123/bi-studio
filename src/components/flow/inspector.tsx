@@ -3,6 +3,8 @@
 import { useId, useState } from "react";
 import { scanTrendsAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { isLifeNarrator } from "@/lib/flow/tts-used";
+import { videoEditorHref } from "@/lib/studio/editor-href";
 import { nodeOperation } from "@/lib/flow/node-replay";
 import { connectionsOf } from "@/lib/flow/edges";
 import { PROGRESS_OF, CARD_STATE_TEXT, type CardId, type CardView, type FlowData } from "@/lib/flow/model";
@@ -95,7 +97,7 @@ export function Inspector({ data, cards, selected, subs, onSelect }: Props) {
           )}
           {tab === "out" && <NodeAction cardId={selected} />}
           {selected === "video" && <nav aria-label="Không gian dựng phim" className="mb-4 flex gap-4 text-sm text-sky-300">
-            <a href={`/studio/edit/${data.video.id}`}>Mở timeline ↗</a>
+            <a href={videoEditorHref({ videoId: data.video.id, life: isLifeNarrator(data.series.narratorKind) })}>Mở timeline ↗</a>
             <a href={`/studio/pipeline/${data.video.id}`}>Ma trận phân cảnh ↗</a>
           </nav>}
           <Panel data={data} tab={tab} />

@@ -16,6 +16,7 @@ const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/series\/(\d+)/, (m) => ["Truyện", `#${m[1]}`]],
   [/^\/chapters\/(\d+)/, (m) => ["Truyện", `Chương #${m[1]}`]],
   [/^\/videos$/, () => ["Video"]],
+  [/^\/videos\/(\d+)\/edit/, (m) => ["Video", "Xưởng phim", `#${m[1]}`]],
   [/^\/videos\/(\d+)/, (m) => ["Video", `#${m[1]}`]],
   [/^\/lich-su/, () => ["Truyện", "Đề tài lịch sử"]],
   [/^\/studio\/pipeline\/(\d+)$/, (m) => ["Video", "Ma trận phân cảnh", `#${m[1]}`]],

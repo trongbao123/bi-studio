@@ -1,5 +1,7 @@
 "use client";
 
+import { isLifeNarrator } from "@/lib/flow/tts-used";
+import { videoEditorHref } from "@/lib/studio/editor-href";
 import { CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Film, Grid2x2, History, OctagonExclamationPoint, TriangleExclamationPoint, Users } from "lucide-react";
 import Link from "next/link";
 import { formatSlot, type CardId, type FlowData, type Issue } from "@/lib/flow/model";
@@ -175,27 +177,28 @@ function YoutubeSection({ data }: { data: FlowData }) {
   );
 }
 
-const MORE_LINKS = (id: number) => [
+/** Lối sang các trang phụ của một video; "Dựng phim" mở Xưởng phim khi là Chuyện đời. */
+const MORE_LINKS = (id: number, life: boolean) => [
   { href: `/videos/${id}?tab=crew`, label: "Đoàn phim đã làm gì", icon: Users },
   { href: `/studio/pipeline/${id}`, label: "Phân cảnh", icon: Grid2x2 },
-  { href: `/studio/edit/${id}`, label: "Dựng phim", icon: Film },
+  { href: videoEditorHref({ videoId: id, life }), label: "Dựng phim", icon: Film },
   { href: `/studio/tasks?task=${id}#task-detail`, label: "Lịch sử thực hiện", icon: History },
 ];
 
 /** Công cụ, link duyệt, YouTube/lịch đăng, lối sang trang phụ — nằm dưới phần chi tiết bước trên điện thoại. */
 export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
-  const tools = availableVideoTools({
-    status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
-  });
+  const life = isLifeNarrator(series.narratorKind);
+  const slimRewriting = Boolean(video.meta?.slimRewriting);
+  const tools = availableVideoTools({ status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
+
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">
       <YoutubeSection data={data} />
-      <Section title="Công cụ"><VideoToolButtons videoId={video.id} tools={tools} locked={Boolean(video.meta?.slimRewriting)} /></Section>
+      <Section title="Công cụ"><VideoToolButtons videoId={video.id} tools={tools} locked={slimRewriting} /></Section>
       <Section title="Mở thêm">
         <ul className="divide-y divide-white/[.06]">
-          {MORE_LINKS(video.id).map(({ href, label, icon: Icon }) => (
+          {MORE_LINKS(video.id, life).map(({ href, label, icon: Icon }) => (
             <li key={href}>
               <Link href={href} className="flex min-h-12 items-center gap-3 text-base"><Icon size={ICON_SIZE} className="shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{label}</span><ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" /></Link>
             </li>

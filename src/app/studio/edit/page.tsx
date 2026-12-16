@@ -12,6 +12,8 @@ import { EDITOR_PAGE_SIZE, exportsForChannel } from "@/lib/crew/editor-library";
 import { STATUS_LABEL } from "@/lib/flow/model";
 import { coverOf } from "@/lib/studio";
 import { studioPage } from "@/lib/studio-command";
+import { isLifeStory } from "@/lib/story/life";
+import { videoEditorHref } from "@/lib/studio/editor-href";
 
 const MAX_SEARCH_LENGTH = 80;
 const SECONDS_PER_MINUTE = 60;
@@ -44,9 +46,11 @@ function ExportCard({ episode }: { episode: Export }) {
   const thumb = episode.ytThumb ?? (cover ? assetUrl(episode.id, cover.file, cover.version) : null);
   const length = duration(episode.durationSec);
   const state = stateLabel(episode);
+  const href = videoEditorHref({ videoId: episode.id, life: isLifeStory(episode), query: { asset: episode.assetId } });
+
   return (
     <li>
-      <Link href={`/studio/edit/${episode.id}?asset=${episode.assetId}`} className="group glass block overflow-hidden rounded-2xl transition hover:border-gold/60">
+      <Link href={href} className="group glass block overflow-hidden rounded-2xl transition hover:border-gold/60">
         <div className="relative aspect-video bg-black/50">
           {/* eslint-disable-next-line @next/next/no-img-element -- ảnh bìa đi qua asset redirect/YouTube CDN */}
           {thumb ? <img src={thumb} alt="" loading="lazy" decoding="async" className="size-full object-cover transition group-hover:scale-[1.02]" />

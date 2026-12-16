@@ -12,6 +12,10 @@ export const narratorKindOf = (flags: { life: boolean; history: boolean }): Narr
   return flags.history ? "history" : null;
 };
 
+/** Người kể của video thuộc series Chuyện đời. */
+// clean-scan-allow: vị trí khai báo duy nhất của phép so với thành viên "life" của NarratorKind
+export const isLifeNarrator = (kind: NarratorKind): boolean => kind === "life";
+
 /**
  * Bộ máy + giọng đã đọc thật ở lần render gần nhất: pipeline ghi `steps.tts.model` = "VieNeu · Thục Đoan" / "ivoi · …".
  * `rendered` = false khi chưa có dấu vết nào (chưa render hoặc video cũ) — giọng trả về khi đó chỉ là cài đặt của bộ, KHÔNG phải giọng đã đọc.
