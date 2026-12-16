@@ -19,6 +19,8 @@ export interface RadioEditorCue {
 
 /** Mốc bắt đầu và kết thúc lấy từ tiến độ của lượt dựng. */
 export interface RadioEditorSegment {
+  /** Sắc thái được ghi trong EDL của bản xuất. */
+  sceneLabel?: string;
   /** Cỡ cảnh và chuyển động được chọn trong nháp. */
   camera?: { framing: SceneFraming; motion: SceneMotion };
   /** Vị trí gốc, đếm từ 0 trong toàn video. */

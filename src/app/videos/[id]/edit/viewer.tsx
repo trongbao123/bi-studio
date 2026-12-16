@@ -46,6 +46,7 @@ export function SegmentList({ model, segment, select }: ViewerSelection) {
               <small>
                 {mediaClock(s.end - s.start)}
                 {model.lifeScenes && s.index === 0 && " · Mở đầu"}
+                {s.sceneLabel && ` · ${s.sceneLabel}`}
                 {s.needsTts && " · Cần đọc lại"}
               </small>
             </span>

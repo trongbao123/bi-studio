@@ -8,6 +8,7 @@ import type { Scene } from "@/lib/flow/progress";
 import { DEFAULT_SCENERY, RADIO_SCENERY } from "../../../pipeline/constants/radio-assets.constant";
 import type { RadioEditorClip, RadioEditorCue, RadioEditorModel, RadioEditorSegment, RadioTimelineSegment } from "./types";
 
+import { SCENE_EMOTION_LABEL } from "./constants/scene-label.constant";
 import { lifeSceneWindows } from "./life-scene-windows";
 import type { ManualSource } from "../crew/edl-draft";
 
@@ -130,8 +131,10 @@ export function buildRadioEditorSource(recording: RadioEditorInput): RadioEditor
     }
     const previewText = "text" in scene && typeof scene.text === "string" ? scene.text : "";
     const firstLine = cues[firstCue]?.text ?? previewText;
+    const emotion = life?.confirmed ? recording.lifeSource?.edl.shots[index]?.emotion : undefined;
+    const sceneLabel = emotion && SCENE_EMOTION_LABEL[emotion];
     const imageFile = file && posterUrl ? file : portraitFile;
-    segments.push({ index, start: scene.start, end: scene.end, scene: scene.scene, clipId, posterUrl, firstLine, portraitFile: imageFile, needsTts: false });
+    segments.push({ index, start: scene.start, end: scene.end, scene: scene.scene, clipId, posterUrl, firstLine, sceneLabel, portraitFile: imageFile, needsTts: false });
   }
   const clips = recording.clips.filter(clip => clip.selectable).map(({ id, scene, seconds, posterUrl, previewUrl }) => ({ id, scene, seconds, posterUrl, previewUrl }));
   const duration = segments.at(-1)?.end ?? recording.durationSec ?? 0;

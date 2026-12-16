@@ -35,11 +35,17 @@ interface TimelineProps {
 }
 
 /** Đồng bộ cửa sổ cuộn và mức zoom người dùng đã chọn. */
-function useTimelineViewport(cues: RadioEditorModel["cues"], time: number) {
+function useTimelineViewport(model: RadioEditorModel, time: number) {
   const viewport = useRef<HTMLDivElement>(null);
   const [selectedScale, setScale] = useState<number | null>(null);
   const [mobile, setMobile] = useState(false);
-  const initialScale = useMemo(() => defaultTimelineScale(cues, mobile), [cues, mobile]);
+  const { cues, lifeScenes } = model;
+  const initialScale = useMemo(() => {
+    const scale = defaultTimelineScale(cues, mobile);
+    const largestPreset = Math.max(...PIXELS_PER_SECOND);
+
+    return lifeScenes ? Math.min(largestPreset, scale) : scale;
+  }, [cues, mobile, lifeScenes]);
   const scale = selectedScale ?? initialScale;
   const scales = PIXELS_PER_SECOND.includes(initialScale) ? PIXELS_PER_SECOND : [...PIXELS_PER_SECOND, initialScale];
   const [windowSize, setWindowSize] = useState({ left: 0, width: 800 });
@@ -77,7 +83,7 @@ function useTimelineViewport(cues: RadioEditorModel["cues"], time: number) {
 
 /** Tất cả làn dùng chung hệ toạ độ theo giây, kể cả khi cuộn và đổi zoom. */
 export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSeek }: TimelineProps) {
-  const { viewport, windowSize, scale, scales, setScale } = useTimelineViewport(model.cues, time);
+  const { viewport, windowSize, scale, scales, setScale } = useTimelineViewport(model, time);
   const start = windowSize.left / scale;
   const end = (windowSize.left + windowSize.width) / scale;
   const cues = visibleCues({ cues: model.cues, start, end });
