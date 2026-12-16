@@ -2,6 +2,7 @@ import { LIFE_ELDER_REWRITE_APPROVAL_MESSAGE, LIFE_ELDER_REWRITE_DAILY_LIMIT } f
 import { eq, sql } from "drizzle-orm";
 import { describeElderRewriteError, ElderRewriteFailure } from "@/lib/story/life-elder-rewrite-failure";
 import { elderStoryDigest } from "@/lib/story/life-elder-review-copy";
+import { logChapterWritesExhausted, refundChapterWrite, tryReserveChapterWrite } from "@/lib/ai/chapter-write-quota";
 import { LifeRewriteDeadline } from "./life-budget";
 import { chapters, type LifeElderAttemptFailure } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -89,8 +90,15 @@ export async function rewriteLifeElderQueue(selection: LifeElderRewriteSelection
           }
           return rewriteSummary;
         }
+        const slot = await tryReserveChapterWrite();
+        if (!slot) {
+          await logChapterWritesExhausted();
+          return rewriteSummary;
+        }
+
         const reservation = await reserveNext();
         if (!reservation) {
+          await refundChapterWrite(slot);
           return rewriteSummary;
         }
 

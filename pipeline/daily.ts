@@ -17,7 +17,7 @@ import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
 import { aiUsage } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
-import { HISTORY_GENRE, isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
+import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
 import { loadPromptPack } from "@/lib/prompts/store";
@@ -40,6 +40,7 @@ export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liven
 import { MAX_RENDER_JOBS, reserveRenderJobs, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
 export type { RenderQueueRow };
 import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
+import { chapterWritesRemain, pickChapterWithinQuota } from "@/lib/ai/chapter-write-quota";
 import { pool } from "./ffmpeg";
 import { warmMusicLibrary } from "./music-generate";
 import { warmSfxRelease } from "./sfx-release";
@@ -78,13 +79,17 @@ async function writeNext(
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
     if (await automaticAiPaused()) return null;
+    if (!(await chapterWritesRemain())) return null;
     console.log("  lên dàn ý 10 chương");
     // Không thêm được chương nào (lịch sử: AI đề xuất toàn đề tài bị loại) → dừng, không gọi AI lặp mãi tới hết quota.
     if (!(await planChapters(seriesId, 10))) throw new Error("Lên dàn ý không ra chương nào hợp lệ (đề tài nhạy cảm/thiếu Wikipedia) — xem lại prompt dàn ý.");
     return writeNext(seriesId, targetWords);
   }
   if (await automaticAiPaused()) return null;
-  const next = pickChapterToWrite(list)!;
+
+  const next = await pickChapterWithinQuota(list);
+  if (!next) return null;
+
   console.log(`  viết chương ${next.number}: ${next.title}`);
   let r = await writeChapterStep(next.id, next.content ? "continue" : "start");
   if (r.warning) {

@@ -1,12 +1,20 @@
 import { acceptOwnerRewrite, commitOwnerRewrite, releaseOwnerRewrite, ownerRewriteInstruction, type OwnerRewriteContext, type OwnerRewriteRequest } from "@/lib/story/owner-feedback";
 import { writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
+import { logChapterWritesExhausted, tryReserveChapterWrite } from "@/lib/ai/chapter-write-quota";
 
 /** Run the existing writer pipeline with the accepted note pinned for every step. */
 export async function rewriteFromOwnerFeedback(request: OwnerRewriteRequest): Promise<void> {
   const claim = await acceptOwnerRewrite(request);
   if (!claim) {
     throw new Error("Góp ý đã dùng hoặc không còn là góp ý mới nhất.");
+  }
+
+  const slot = await tryReserveChapterWrite();
+  if (!slot) {
+    await releaseOwnerRewrite(request.chapterId, claim.token);
+    await logChapterWritesExhausted();
+    return;
   }
 
   const context: OwnerRewriteContext = { chapterId: request.chapterId, body: claim.body, draft: { ...claim.source, status: "outline" } };

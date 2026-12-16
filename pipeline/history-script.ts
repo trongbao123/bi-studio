@@ -16,7 +16,7 @@ import { VoiceGiveUpError, VoiceUnavailableError } from "./voice-engines-policy"
 import { loadSecrets } from "@/lib/secrets";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
-import { isHistoryStory, pickChapterToWrite } from "@/lib/story/history";
+import { isHistoryStory } from "@/lib/story/history";
 import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, writeChapterStep } from "@/lib/story/service";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
@@ -30,6 +30,7 @@ import { thumbnail, type RenderAdmission } from "./render";
 import { keepOrNextSlot } from "./schedule";
 import type { ArtImage } from "./scene-art";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { pickChapterWithinQuota } from "@/lib/ai/chapter-write-quota";
 
 /** Ghi "ai làm gì, tới đâu" cho các vai của kênh lịch sử vào crew_jobs (spec §6) — song song với Tracker/log cũ. */
 const recorder = new CrewRecorder();
@@ -129,7 +130,7 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
   await loadSecrets(true);
   const s = await getSeries(seriesId);
   const topics = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
-  const next = pickChapterToWrite(topics);
+  const next = await pickChapterWithinQuota(topics);
   if (!next) {
     console.log(`• ${s.title}: không còn đề tài nào để viết`);
     return null;
