@@ -14,7 +14,7 @@ describe("AC-2 nguồn lời kể sau câu chào", () => {
     const content = [invitation, introduction].join(" ");
     expect(bodyEventIssues(content)).not.toEqual([]);
     expect(lifeElderIssueCodes({ profile, content })).toContain(LifeElderIssue.ChannelCta);
-    expect(lifeElderIssues({ profile, content })).toContain("Thân truyện có lời kêu gọi tương tác kênh.");
+    expect(lifeElderIssues({ profile, content })).toContain("Thân truyện có lời kêu gọi tương tác kênh ngoài khoảng giữa truyện (50–70% độ dài); lời mời đúng chỗ ở giữa truyện được giữ.");
   });
 
   it("cho qua đối đầu có thoại và lời mời ở câu chào", () => {

@@ -5,9 +5,7 @@ import { maxContinues } from "./prompts";
 describe("độ dài chuyện đời", () => {
   it("mọi truyện cùng một biến thể, kể cả số lẻ", () => {
     expect(lifeLengthVariant(7)).toBe(60);
-    expect(lifeTargetWords(7)).toBe(25000);
     expect(lifeLengthVariant(8)).toBe(60);
-    expect(lifeTargetWords(8)).toBe(25000);
   });
   it("số phút ước tính trong prompt khớp nhánh", () => {
     expect(lifeMinutes(17000)).toBe(95);

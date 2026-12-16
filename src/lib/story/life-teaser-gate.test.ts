@@ -6,6 +6,7 @@ import type { CrewRecorder } from "../../../pipeline/crew";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import { applyTeaserGate, onLifeBody, type GateOutcome } from "./life-teaser-gate";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { isRivalOpeningStyle } from "./life-rival-opening";
 import { assembleLifeTeaser, splitLifeTeaser } from "./life-teaser";
 import { readAloudBodyOpening } from "./life-read-aloud";
 
@@ -107,5 +108,38 @@ describe("kịch bản reviewer: pending → chấm bù → Critic viết lại 
       content = result.content;
     }
     expect(marks(content)).toBe(2);
+  });
+});
+
+describe("LIFE-RIVAL-STYLE AC-3 cổng teaser theo kiểu mở đã lưu hay chưa", () => {
+  const rivalBody = [`${OPEN} Mẹ chồng đuổi tôi ra khỏi nhà.`, ...filler(40, "thân")].join("\n\n");
+
+  it("chương chưa lưu kiểu: giao kiểu theo số chương, không gọi AI, giữ nguyên thân", async () => {
+    const { ai, generateJson } = fakeAi();
+    const chapter = { ...CHAPTER, number: 38, openingStyle: null } as unknown as Chapter;
+    const result = await applyTeaserGate({ ...gateOf(rivalBody, null, ai), chapter });
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.content).toBe(rivalBody);
+    expect(result.openingStyle).toBe(OpeningStyle.RIVAL_SHOCK_SUMMARY);
+  });
+
+  it("chương đã lưu kiểu đối thủ: giữ kiểu đã lưu dù số chương xoay ra kiểu khác", async () => {
+    const { ai, generateJson } = fakeAi();
+    const chapter = { ...CHAPTER, number: 38, openingStyle: OpeningStyle.RIVAL_REFLECTION } as unknown as Chapter;
+    const result = await applyTeaserGate({ ...gateOf(rivalBody, null, ai), chapter });
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.openingStyle).toBe(OpeningStyle.RIVAL_REFLECTION);
+  });
+
+  it.each([OpeningStyle.TRAILER, OpeningStyle.MID_SCENE, OpeningStyle.CLOCK])("chương cũ đã lưu %s không bị ép sang kiểu đối thủ", async style => {
+    const body = bodyWith(TEASER_A);
+    const reply = { openingStyle: style, trailer: TRAILER, protagonist: "Lan", bridge: "" };
+    const trailerReplies = [RADIO, spokenRevision(body)];
+    const replies = style === OpeningStyle.TRAILER ? trailerReplies : Array.from({ length: 8 }, () => reply);
+    const { ai, generateJson } = fakeAi(...replies);
+    const chapter = { ...CHAPTER, number: 38, openingStyle: style } as unknown as Chapter;
+    const result = await applyTeaserGate({ ...gateOf(body, null, ai), chapter });
+    expect(generateJson).toHaveBeenCalled();
+    expect(isRivalOpeningStyle(result.openingStyle)).toBe(false);
   });
 });

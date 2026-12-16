@@ -38,6 +38,9 @@ const RIVAL_QUESTION_WINDOW_CHARS = RIVAL_QUESTION_SECONDS * LIFE_READING_CHARS_
 /** Dấu mở thoại: ngoặc kép, ngoặc « » hoặc dòng mở bằng gạch thoại. */
 const SPEECH_START = /[“"«]|(?:^|\n)\s*[—–-]\s*\S/u;
 
+/** Cách gọi khán giả: câu hỏi của kiểu chào kênh phải hướng tới họ. */
+const AUDIENCE_TERM = /quý|cô bác|anh chị/iu;
+
 /** Dấu câu hỏi. */
 const QUESTION_MARK = "?";
 
@@ -49,7 +52,8 @@ export function isRivalOpeningStyle(style: OpeningStyle | null | undefined): boo
 /** Kiểu mở của chương số `chapterNumber`: xoay theo số chương nên hai chương liền nhau luôn khác kiểu. */
 export function lifeOpeningStyleFor(chapterNumber: number): OpeningStyle {
   const count = RIVAL_OPENING_STYLES.length;
-  const index = ((Math.trunc(chapterNumber) % count) + count) % count;
+  const whole = Number.isFinite(chapterNumber) ? Math.trunc(chapterNumber) : 0;
+  const index = ((whole % count) + count) % count;
 
   return RIVAL_OPENING_STYLES[index];
 }
@@ -77,7 +81,12 @@ export function lifeRivalBodySamples(): string {
 export function lifeRivalOpeningBlock(chapterNumber: number): string {
   const style = lifeOpeningStyleFor(chapterNumber);
   const rules = promptList(LifePromptKey.RivalOpeningRules);
-  const openingRule = rules[RIVAL_OPENING_STYLES.indexOf(style as (typeof RIVAL_OPENING_STYLES)[number])];
+  const ruleIndex = RIVAL_OPENING_STYLES.indexOf(style as (typeof RIVAL_OPENING_STYLES)[number]);
+  const openingRule = rules[ruleIndex];
+  if (openingRule === undefined) {
+    throw new PromptPackError(`Thiếu luật mở ${style} (vị trí ${ruleIndex}) trong ${LifePromptKey.RivalOpeningRules}.`, { missing: [`${LifePromptKey.RivalOpeningRules}#${style}`] });
+  }
+
   const openingSample = lifeRivalSample(style);
 
   return promptText(LifePromptKey.RivalOpeningBlock, { openingRule, openingSample });
@@ -91,7 +100,8 @@ export function rivalOpeningEvidenceIssues(style: OpeningStyle, opening: string)
     return hasSpeech ? [] : [promptText(LifePromptKey.OpeningIssueRivalQuote)];
   }
   if (style === OpeningStyle.RIVAL_CHANNEL_QUESTION) {
-    const hasQuestion = opening.slice(0, RIVAL_QUESTION_WINDOW_CHARS).includes(QUESTION_MARK);
+    const head = opening.slice(0, RIVAL_QUESTION_WINDOW_CHARS);
+    const hasQuestion = head.includes(QUESTION_MARK) && AUDIENCE_TERM.test(head);
 
     return hasQuestion ? [] : [promptText(LifePromptKey.OpeningIssueRivalQuestion)];
   }

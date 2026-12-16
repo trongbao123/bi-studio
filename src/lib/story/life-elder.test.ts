@@ -173,13 +173,26 @@ describe("LIFE-RIVAL-STYLE AC-1 người dẫn kể ngôi thứ ba", () => {
 
   it("ông được nhận là nam", () => {
     const male = { ...PROFILE, gender: "male" as const };
-    const content = THIRD_BODY.replace("Bà Lân", "Ông Lân").replace("con trai bà", "con trai ông");
+    const content = THIRD_BODY.replace("Bà Lân", "Ông Lân").replace("Con trai bà", "Con trai ông");
     expect(lifeElderIssues({ profile: male, content })).toEqual([]);
   });
 
   it("tuổi trong thoại không thay cho tuổi nhân vật", () => {
     const content = "“Bà Lân 40 tuổi rồi mà.” Người hàng xóm nói vậy. Con trai bà đòi sổ đỏ, bà giữ 200 triệu.";
     expect(lifeElderIssues({ profile: PROFILE, content })).toContain("Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.");
+  });
+
+  it.each([
+    ["hàng xóm nêu tuổi sau nhân vật chính", `${THIRD_BODY} Hàng xóm là bà Mai, 72 tuổi, ở đầu ngõ.`],
+    ["tuổi quá khứ của chính nhân vật", `${THIRD_BODY} Năm bà Lân 20 tuổi, bà lấy chồng.`],
+    ["độc thoại không ngoặc sau lời giới thiệu", `${THIRD_BODY} Tôi phải giữ lấy căn nhà này, bà tự nhủ.`],
+  ])("AC-1 giữ tuổi nhân vật chính: %s", (_name, content) => {
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
+  it("AC-1 nhận người dẫn nêu tuổi bằng đại từ", () => {
+    const content = "Bà ngồi lặng trước tờ giấy chia nhà. Năm nay bà đã 68 tuổi. Con trai bà đòi sổ đỏ, bà giữ 200 triệu đồng dưỡng già.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
   });
 
   it("ngôi tôi cũ vẫn hợp lệ", () => {

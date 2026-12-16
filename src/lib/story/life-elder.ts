@@ -6,7 +6,7 @@ import { UNICODE_FORM } from "./life-promise";
 import { hasMisplacedChannelCta } from "./life-anti-template";
 import { splitLifeTeaser } from "./life-teaser";
 import { LifeElderTopicGroup } from "./enums/LifeElderTopicGroup.enum";
-import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN, LIFE_ELDER_FIRST_PERSON_NARRATION, THIRD_PERSON_FEMALE_TITLE } from "./constants/life-elder.constant";
+import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN, LIFE_ELDER_FIRST_PERSON_NARRATION, LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN, LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS, LIFE_ELDER_THIRD_PERSON_TIME_PREFIX, THIRD_PERSON_FEMALE_TITLE } from "./constants/life-elder.constant";
 
 export { LifeElderTopicGroup };
 
@@ -62,10 +62,13 @@ function narratorIdentity(content: string): { age: number; gender: LifeElderProf
   const firstPerson = new RegExp(LIFE_ELDER_IDENTITY_PATTERN.source, LIFE_ELDER_IDENTITY_PATTERN.flags);
   const thirdPerson = new RegExp(LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN.source, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN.flags);
   const firstMatches = [...body.matchAll(firstPerson)];
-  const isThirdPersonBody = !LIFE_ELDER_FIRST_PERSON_NARRATION.test(body);
-  const thirdMatches = isThirdPersonBody ? [...body.matchAll(thirdPerson)] : [];
+  const pronoun = new RegExp(LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN.source, LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN.flags);
+  const firstPersonAt = body.search(LIFE_ELDER_FIRST_PERSON_NARRATION);
   const isCurrent = (match: RegExpExecArray) => !isHistoricalNarratorAge({ body, match });
-  const currentThird = thirdMatches.filter(isCurrent);
+  const isBeforeFirstPerson = (match: RegExpExecArray) => firstPersonAt < 0 || match.index < firstPersonAt;
+  const isPresentThird = (match: RegExpExecArray) => isCurrent(match) && isBeforeFirstPerson(match) && !hasThirdPersonTimePrefix(body, match);
+  const thirdMatches = [...body.matchAll(thirdPerson), ...body.matchAll(pronoun)].sort((left, right) => left.index - right.index);
+  const currentThird = thirdMatches.filter(isPresentThird).slice(0, 1);
   const currentMatches = [...firstMatches.filter(isCurrent), ...currentThird];
   const identities = currentMatches.map(match => ({ age: Number(match[2]) }));
   const identity = identities[0];
@@ -180,6 +183,14 @@ export function plannedLifeElderProfile(draft: PlannedLifeElderProfileInput): Li
   }
 
   return proposeLifeElderProfile(draft);
+}
+
+/** Mốc tuổi ngôi ba đứng ngay sau từ chỉ thời điểm quá khứ ("Năm bà Lân 20 tuổi"). */
+function hasThirdPersonTimePrefix(body: string, match: RegExpExecArray): boolean {
+  const start = Math.max(0, match.index - LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS);
+  const before = body.slice(start, match.index);
+
+  return LIFE_ELDER_THIRD_PERSON_TIME_PREFIX.test(before);
 }
 
 /** Giới tính từ danh xưng ngôi thứ ba; chỉ khi mọi lần nêu tuổi cùng một danh xưng. */

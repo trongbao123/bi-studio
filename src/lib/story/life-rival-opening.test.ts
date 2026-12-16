@@ -3,6 +3,7 @@ import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { RivalBodySample } from "./enums/RivalBodySample.enum";
+import { lifeNarratorFirstPerson } from "./life-teaser";
 import { isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES } from "./life-rival-opening";
 
 beforeEach(() => installPromptPack(buildFixturePack()));
@@ -19,6 +20,12 @@ describe("LIFE-RIVAL-STYLE AC-2 xoay bốn kiểu mở", () => {
     const styles = [37, 38, 39, 40].map(lifeOpeningStyleFor);
     expect(new Set(styles).size).toBe(RIVAL_OPENING_STYLES.length);
     expect(styles.every(isRivalOpeningStyle)).toBe(true);
+  });
+
+  it("số không hợp lệ vẫn trả một kiểu hợp lệ", () => {
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, -3, 7.9]) {
+      expect(isRivalOpeningStyle(lifeOpeningStyleFor(value))).toBe(true);
+    }
   });
 
   it("kiểu cũ không thuộc nhóm đối thủ", () => {
@@ -42,6 +49,15 @@ describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
   it("thiếu mẫu cho kiểu được giao thì báo lỗi rõ", () => {
     installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["mẫu mới"] } });
     expect(() => lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toThrow(/RIVAL_REFLECTION/);
+  });
+
+  it("thiếu luật mở cho kiểu được giao thì báo lỗi nêu tên kiểu", () => {
+    installPromptPack({ ...buildFixturePack(), "life.rival_opening_rules": { list: ["chỉ một luật"] } });
+    expect(() => lifeRivalOpeningBlock(38)).toThrow(/RIVAL_SHOCK_SUMMARY/);
+  });
+
+  it("AC-4 dàn ý ngôi thứ ba không bị coi là ngôi tôi", () => {
+    expect(lifeNarratorFirstPerson("- Người kể: ngôi thứ ba về bà Lân")).toBe(false);
   });
 
   it("khối mở của chương gồm luật và mẫu đúng kiểu được giao", () => {
