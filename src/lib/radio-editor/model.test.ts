@@ -1,3 +1,5 @@
+import { defaultEdl } from "@/lib/crew/edl";
+import type { ManualSource } from "@/lib/crew/edl-draft";
 import { expect, it } from "vitest";
 import { RadioScene } from "../../../pipeline/enums/RadioScene.enum";
 import type { RadioEditEntry } from "./storage-types";
@@ -75,4 +77,20 @@ it("AC-3 tiến độ lượt dựng lại hoặc thất bại không thể thay
   expect(stale.editable).toBe(false);
   expect(stale.segments.every(seg => seg.clipId === null)).toBe(true);
   expect(stale.cues).toHaveLength(3);
+});
+
+it("Chuyện đời dùng ảnh Release và câu trong EDL đúng asset; EDL cũ chỉ cho xem", () => {
+  const shots = scenes.map(({ start, end }, i) => ({ start, end, id: `s000${i}` }));
+  const lifeSource: ManualSource = { version: 1, assetId: 72, channel: "chuyen-doi", bodyOffset: 0,
+    seconds: 360, shots, cues, edl: defaultEdl(shots, "chuyen-doi") };
+  const input = { ...source, radioTimeline: undefined, captions: undefined, lifeSource,
+    assets: { ...source.assets, "long-img-0.jpg": 100, "long-img-1.jpg": 101 } };
+  const model = buildRadioEditorSource(input);
+  expect(model).toMatchObject({ lifeScenes: true, editable: true, sourceAssetId: 72 });
+  expect(model.cues.map(cue => cue.segmentIndex)).toEqual([0, 0, 1]);
+  expect(model.segments[0]).toMatchObject({ portraitFile: "long-img-0.jpg", posterUrl: "/api/videos/7/long-img-0.jpg?v=100" });
+  const obsolete = buildRadioEditorSource({ ...input, lifeSource: { ...lifeSource, assetId: 71 } });
+  expect(obsolete.editable).toBe(false);
+  expect(obsolete.cues).toEqual([]);
+  expect(obsolete.segments).toHaveLength(2);
 });

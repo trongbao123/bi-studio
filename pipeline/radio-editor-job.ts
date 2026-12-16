@@ -1,6 +1,7 @@
 import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
 import { RADIO_EXPORT_CONTRACT } from "@/lib/radio-editor/constants/export.constant";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
+import { sceneCameraFilter } from "./scene-camera-filter";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 import type { RadioEditorModel, RadioEditorSegment } from "@/lib/radio-editor/types";
 import { loadSecrets } from "@/lib/secrets";
 import { lifeVoice } from "@/lib/story/life";
-import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
+import { matchesEditorFormat } from "@/lib/radio-editor/publication";
 import { RADIO_PICTURE } from "./constants/radio-assets.constant";
 import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
@@ -185,6 +186,34 @@ function activePictureSegments(snapshot: RadioExportSnapshot) {
   return edited;
 }
 
+/** Ảnh từ snapshot và lựa chọn máy quay của đúng cảnh. */
+interface SceneImageRequest {
+  /** Thư mục riêng của job. */
+  dir: string;
+  /** ID asset đã đóng băng. */
+  snapshot: RadioExportSnapshot;
+  /** Cảnh đã chiếu từ bản nháp. */
+  segment: RadioEditorSegment;
+  /** Tên ảnh do server xác thực. */
+  name: string;
+}
+
+/** Dựng lớp hình trước khi ghép các câu phụ đề giao với cảnh. */
+async function renderSceneImage({ dir, snapshot, segment, name }: SceneImageRequest) {
+  const seconds = segment.end - segment.start;
+  const imageId = snapshot.assets[name];
+  if (!imageId || !/^long-img-\d+\.(?:jpg|png|webp)$/u.test(name)) {
+    throw new RadioEditConflict("Thiếu ảnh cảnh đã chọn trên Release.");
+  }
+
+  const image = path.join(dir, name);
+  await downloadReleaseAsset(imageId, image);
+  const still = path.join(dir, `still-${segment.index}.mp4`);
+  await ffmpeg(["-loop", "1", "-i", image, "-t", String(seconds), "-vf", sceneCameraFilter(segment.camera, seconds), ...RADIO_ENCODER, still]);
+
+  return still;
+}
+
 /** Giữ đồng hồ câu gốc cho cả đoạn bị sửa và đoạn được phục hồi qua undo. */
 export async function renderRadioEditorSnapshot(request: JobRenderInput) {
   const { snapshot, dir, assets, releaseId } = request;
@@ -235,7 +264,7 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
     const seconds = end - start;
     const inSection = model.cues.filter(cue => cue.start < end && cue.end > start);
     const visualChange = snapshot.edits.some(edit => edit.segmentIndex === index &&
-      [RadioEditKind.Clip, RadioEditKind.Portrait, RadioEditKind.Redraw].some(kind => kind === edit.change.kind));
+      [RadioEditKind.Camera, RadioEditKind.Clip, RadioEditKind.Portrait, RadioEditKind.Redraw].some(kind => kind === edit.change.kind));
     const missingLayer = !segment.portraitFile || !segment.clipId;
     const canPatchOriginal = baseId && !visualChange && missingLayer;
     if (canPatchOriginal) {
@@ -246,6 +275,13 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
       continue;
     }
 
+    if (model.lifeScenes && segment.portraitFile) {
+      const still = await renderSceneImage({ dir, snapshot, segment, name: segment.portraitFile });
+      const cues = inSection.map(cue => ({ text: cue.text, start: Math.max(0, cue.start - start), end: Math.min(seconds, cue.end - start) }));
+      await renderRadioCaptionPatch({ dir, original: still, start: 0, seconds, cues, out });
+      spans.push({ file: out, start: 0, end: seconds, rendered: true });
+      continue;
+    }
     if (!segment.clipId) {
       throw new RadioEditConflict("Bản gốc thiếu ID nền của đoạn. Hãy chọn một clip trong thư viện.");
     }
@@ -309,7 +345,7 @@ export async function runRadioEditorJob(jobId: number) {
       .innerJoin(chapters, eq(chapters.id, videos.chapterId)).where(eq(videos.id, videoId));
     const video = context?.video;
     const sourceChanged = (video?.assets[RadioMediaFile.Long] ?? null) !== snapshot.currentAssetId;
-    const invalidSource = !video || sourceChanged || video.visualFormat !== VisualFormat.RADIO;
+    const invalidSource = !video || sourceChanged || !matchesEditorFormat(video.visualFormat, snapshot.source);
     if (invalidSource) {
       throw new RadioEditConflict("Nguồn RADIO đã đổi.");
     }
@@ -343,8 +379,10 @@ export async function runRadioEditorJob(jobId: number) {
     delete media[RadioMediaFile.Long];
     const radioTimeline = finishedRadioTimeline({ model: rendered.model, snapshot, assetId, media });
     const aliases = { [RadioMediaFile.Long]: assetId, [RadioMediaFile.Narration]: voiceId };
+    const timelineMeta = snapshot.source.lifeScenes ? {} : { radioTimeline };
+    const revisionMeta = JSON.stringify({ exportCaptions, ...timelineMeta, editorApprovalAssetId: assetId });
     const expectedSource = snapshot.currentAssetId?.toString() ?? null;
-    const eligibleVideo = and(eq(videos.id, videoId), eq(videos.visualFormat, VisualFormat.RADIO),
+    const eligibleVideo = and(eq(videos.id, videoId), sql`${videos.visualFormat} IS NOT DISTINCT FROM ${video.visualFormat}`,
       sql`${videos.status} not in ('rendering','published') and ${videos.uploadStatus} in ('none','failed') and ${videos.youtubeVideoId} is null`,
       sql`coalesce(${videos.meta}->>'renderPublicationPending', 'false') <> 'true'`,
       sql`(${videos.assets}->>'long.mp4') IS NOT DISTINCT FROM ${expectedSource}`);
@@ -357,7 +395,7 @@ export async function runRadioEditorJob(jobId: number) {
       const [accepted] = await connection.update(videos).set({
         status: qcDecisionStatus(qc.decision), uploadStatus: "none", uploadError: null, updatedAt: new Date(), qc, radioClipIds: clipIds,
         assets: sql`${videos.assets} || ${JSON.stringify(aliases)}::jsonb`,
-        meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${JSON.stringify({ exportCaptions, radioTimeline, editorApprovalAssetId: assetId })}::jsonb`,
+        meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${revisionMeta}::jsonb`,
       }).where(eligibleVideo).returning({ id: videos.id });
       if (!accepted) {
         throw new RadioEditConflict("Nguồn hoặc trạng thái video đã đổi trước khi hoàn thành.");

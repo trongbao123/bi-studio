@@ -1,12 +1,11 @@
 import { RADIO_EXPORT_CONTRACT } from "./constants/export.constant";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
-import { radioEditRestriction, radioDraftRestriction } from "./publication";
+import { matchesEditorFormat, radioEditRestriction, radioDraftRestriction } from "./publication";
 import { logRadioEditorError } from "./storage-error";
 import { or, and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { crewJobs, videos } from "@/db/schema";
-import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import { dispatchCommand } from "@/lib/story/videos";
 import { changedRadioSegments } from "./export-plan";
 import { RadioEditConflict } from "./storage-error";
@@ -108,7 +107,7 @@ export async function enqueueRadioExport({ videoId, revision }: QueueRadioExport
   const jobId = await withReservedTransaction(async connection => {
     const [video] = await connection.select().from(videos).where(eq(videos.id, videoId)).for("update");
     const sourceChanged = (video?.assets["long.mp4"] ?? null) !== currentAssetId;
-    const invalidSource = !video || video.visualFormat !== VisualFormat.RADIO || sourceChanged;
+    const invalidSource = !video || !matchesEditorFormat(video.visualFormat, source) || sourceChanged;
     if (invalidSource) {
       throw new RadioEditConflict("Nguồn RADIO đã đổi.");
     }
@@ -135,7 +134,7 @@ export async function enqueueRadioExport({ videoId, revision }: QueueRadioExport
       throw new RadioEditConflict("Chưa có đoạn thay đổi để xuất.");
     }
 
-    const media = video.meta?.radioTimeline?.media;
+    const media = source.lifeScenes ? undefined : video.meta?.radioTimeline?.media;
     const sourceAssets = media && currentAssetId ? { ...media, "long.mp4": currentAssetId } : video.assets;
     const assetEntries = Object.entries(video.assets);
     const portraitEntries = assetEntries.filter(([file]) => /^radio-narrator-[\w-]+\.png$/u.test(file));

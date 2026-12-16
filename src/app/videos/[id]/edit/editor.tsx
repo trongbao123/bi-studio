@@ -26,7 +26,8 @@ const JOB_LABELS: Record<RadioJobStatus, string> = {
 /** Playback giữ đồng hồ toàn video; điều hướng đoạn và câu đồng bộ với Back/Forward. */
 export function RadioEditor({ model, history, job }: RadioEditorProps) {
   const { scene, segment, cue, selectionKey, initialTime, selectSegment, filterScene } = useRadioSelection(model);
-  const [tab, setTab] = useState<RadioInspectorTab>(RadioEditKind.Caption);
+  const initialTab = model.lifeScenes ? RadioEditKind.Camera : RadioEditKind.Caption;
+  const [tab, setTab] = useState<RadioInspectorTab>(initialTab);
   const draftControls = useRadioDraft({
     model,
     history,
@@ -43,7 +44,6 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
     setMessage: draftControls.setMessage,
   });
   const editRestriction = radioDraftRestriction(model);
-  const canEdit = editRestriction === null;
 
   function select(index: number, cueIndex?: number) {
     const changed = selectSegment(index, cueIndex);
@@ -55,8 +55,8 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
       <RadioToolbar
         model={model}
         historyOpen={draftControls.openHistory}
-        canSuggest={canEdit && !!cue && !draftControls.busy}
-        canExport={canEdit && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}
+        canSuggest={!editRestriction && !!cue && !draftControls.busy}
+        canExport={!editRestriction && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}
         onHistory={() => draftControls.setOpenHistory(!draftControls.openHistory)}
         onSuggest={draftControls.requestSuggestion}
         onExport={() =>
@@ -77,13 +77,13 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
       {draftControls.openHistory && (
         <EditHistory
           entries={history.entries}
-          canUndo={canEdit && !draftControls.busy && draftControls.undoable}
+          canUndo={!editRestriction && !draftControls.busy && draftControls.undoable}
           onUndo={() => draftControls.run(() => undoRadioEdit(draftControls.draft), "Đã hoàn tác chỉnh sửa cuối.")}
         />
       )}
       <div className="ve-panels">
         <SegmentList model={model} segment={segment} select={select} />
-        <RadioPreview model={model} segment={segment} select={select} playback={playback} />
+        <RadioPreview model={model} segment={segment} select={select} playback={playback} tab={tab} onTab={setTab} />
         {segment ? (
           <RadioInspector
             key={`${selectionKey}/${history.revision}`}
@@ -91,7 +91,7 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
             segment={segment}
             cue={cue}
             revision={history.revision}
-            busy={draftControls.busy || !canEdit}
+            busy={draftControls.busy || Boolean(editRestriction)}
             tab={tab}
             onTab={setTab}
             suggestion={draftControls.suggestionText}

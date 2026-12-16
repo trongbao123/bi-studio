@@ -3,10 +3,12 @@ import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 /** Nội dung lịch sử dùng chỉ số và tên asset đã lưu trong revision. */
 function editDescription(change: RadioEditorChange) {
   switch (change.kind) {
+    case RadioEditKind.Camera:
+      return `Máy quay · ${change.framing} · ${change.motion}`;
     case RadioEditKind.Clip:
       return `Chọn clip #${change.clipId}`;
     case RadioEditKind.Portrait:
-      return `Chọn chân dung ${change.assetName}`;
+      return `Chọn ảnh ${change.assetName}`;
     case RadioEditKind.Redraw:
       return "Yêu cầu vẽ lại chân dung";
     case RadioEditKind.Caption:

@@ -1,3 +1,4 @@
+import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import { RadioMediaFile } from "./enums/RadioMediaFile.enum";
 import type { RadioEditorModel } from "./types";
 import type { videos } from "@/db/schema";
@@ -38,4 +39,11 @@ export function radioDraftRestriction(source: Pick<RadioEditorModel, "editable" 
   if (source.editable) return null;
 
   return source.readOnlyReason ?? "Video thiếu timeline khớp bản xuất.";
+}
+
+/** Snapshot RADIO cũ thiếu lifeScenes. Video ảnh cảnh trước migration có định dạng null. */
+export function matchesEditorFormat(format: VisualFormat | null, source: Pick<RadioEditorModel, "lifeScenes">) {
+  const isRadio = format === VisualFormat.RADIO;
+
+  return source.lifeScenes ? !isRadio : isRadio;
 }

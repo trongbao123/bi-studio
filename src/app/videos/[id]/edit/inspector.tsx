@@ -2,6 +2,7 @@
 
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 
+import { SceneCamera } from "./scene-camera";
 import { useState } from "react";
 import { Captions, Check, Film, Image as ImageIcon, Sparkles } from "lucide-react";
 import { SCENE_LABELS, readScene } from "@/app/studio/assets/radio-scenes";
@@ -10,7 +11,7 @@ import type { RadioEditorCue, RadioEditorModel, RadioEditorSegment } from "@/lib
 import type { RadioEditorChange } from "@/lib/radio-editor/storage-types";
 
 /** Ba nhóm thuộc tính có thể chỉnh trong MVP. */
-export type RadioInspectorTab = RadioEditKind.Caption | RadioEditKind.Clip | RadioEditKind.Portrait;
+export type RadioInspectorTab = RadioEditKind.Caption | RadioEditKind.Clip | RadioEditKind.Portrait | RadioEditKind.Camera;
 /** Các nhóm thuộc tính theo nội dung thay đổi. */
 const TABS = [
   [RadioEditKind.Caption, "Lời", Captions],
@@ -131,7 +132,7 @@ function ClipControls({ model, segment, scene, busy, onFilter, onSave }: Inspect
         <select value={context} onChange={(e) => onFilter(e.target.value)}>
           {Object.entries(SCENE_LABELS).map(([key, label]) => (
             <option value={key} key={key}>
-              {label}
+              {model.lifeScenes && key === RadioEditKind.Portrait ? "Ảnh cảnh" : label}
             </option>
           ))}
         </select>
@@ -175,21 +176,25 @@ function ClipControls({ model, segment, scene, busy, onFilter, onSave }: Inspect
 /** Thuộc tính của đúng đoạn và câu được chọn trong URL. */
 export function RadioInspector(props: InspectorProps) {
   const { model, segment, tab, onTab, busy, onSave } = props;
+  const tabs = TABS.filter(([key]) => !model.lifeScenes || key !== RadioEditKind.Clip);
+
   return (
     <aside className="ve-inspector">
       <div className="ve-section-head">
-        <h2>Thuộc tính</h2>
+        <h2>{tab === RadioEditKind.Camera ? "Máy quay" : "Thuộc tính"}</h2>
         <span>Đoạn {segment.index + 1}</span>
       </div>
       <div className="ve-tabs">
-        {TABS.map(([key, label, Icon]) => (
+        {model.lifeScenes && <button aria-pressed={tab === RadioEditKind.Camera} onClick={() => onTab(RadioEditKind.Camera)}>Máy quay</button>}
+        {tabs.map(([key, label, Icon]) => (
           <button key={key} aria-pressed={tab === key} onClick={() => onTab(key)}>
             <Icon size={15} />
-            {label}
+            {model.lifeScenes && key === RadioEditKind.Portrait ? "Ảnh cảnh" : label}
           </button>
         ))}
       </div>
       <div className="ve-fields">
+        {tab === RadioEditKind.Camera && <SceneCamera segment={segment} busy={busy} onSave={onSave} />}
         {tab === RadioEditKind.Caption && <CaptionControls {...props} />}
         {tab === RadioEditKind.Clip && <ClipControls {...props} />}
         {tab === RadioEditKind.Portrait && (
@@ -200,14 +205,14 @@ export function RadioInspector(props: InspectorProps) {
                 disabled={busy || segment.portraitFile === p.file}
                 onClick={() => onSave({ kind: RadioEditKind.Portrait, assetName: p.file })}
               >
-                <img src={p.url} alt={p.file} />
+                <img loading="lazy" src={p.url} alt={p.file} />
                 {p.file}
               </button>
             ))}
             {!model.portraits.length && <p className="ve-empty">Chưa có chân dung đã lưu cho video này.</p>}
-            <button className="ve-save" disabled={busy} onClick={() => onSave({ kind: RadioEditKind.Redraw })}>
+            {!model.lifeScenes && <button className="ve-save" disabled={busy} onClick={() => onSave({ kind: RadioEditKind.Redraw })}>
               <Sparkles size={15} /> Vẽ lại khi xuất
-            </button>
+            </button>}
           </>
         )}
       </div>

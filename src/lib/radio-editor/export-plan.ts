@@ -72,7 +72,7 @@ export function changedRadioSegments({ source, entries, afterRevision }: ExportC
     const changedVisual = old.clipId !== segment.clipId || oldPortrait !== newPortrait;
     const changedCue = changedCues.some(cue => cue.start < segment.end && cue.end > segment.start);
 
-    return changedVisual || changedCue;
+    return changedVisual || changedCue || old.camera?.motion !== segment.camera?.motion || old.camera?.framing !== segment.camera?.framing;
   };
   const changed = after.segments.filter(needsRender);
   const indices = changed.map(segment => segment.index);

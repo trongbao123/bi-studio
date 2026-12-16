@@ -571,3 +571,42 @@
     gap: 4px;
   }
 }
+
+.ve-tool-select, .ve-scene-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.ve-tool-select button, .ve-scene-tools button {
+  padding: 4px 8px;
+  border: 1px solid var(--ve-edge);
+  border-radius: 5px;
+}
+.ve-tool-select button[aria-pressed="true"] {
+  color: var(--ve-gold);
+}
+.ve-scene-tools small {
+  color: var(--muted);
+}
+
+.ve-camera h3, .ve-camera legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.ve-camera-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 14px;
+}
+.ve-camera-options button {
+  background: var(--ve-inset);
+  padding: 6px 2px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.ve-camera-options button[aria-pressed="true"] {
+  background: #302b20;
+  color: var(--ve-gold);
+}

@@ -1,7 +1,9 @@
+import type { SceneFraming, SceneMotion } from "./enums/SceneCamera.enum";
 import type { RadioEditKind } from "./enums/RadioEditKind.enum";
 
 /** Chỉ lưu ID thư viện và tên asset đã xác thực trên máy chủ. */
 export type RadioEditorChange =
+  | { kind: `${RadioEditKind.Camera}`; framing: SceneFraming; motion: SceneMotion }
   | { kind: `${RadioEditKind.Clip}`; clipId: number }
   | { kind: `${RadioEditKind.Caption}` | `${RadioEditKind.Speech}`; cueIndex: number; text: string }
   | { kind: `${RadioEditKind.Portrait}`; assetName: string }

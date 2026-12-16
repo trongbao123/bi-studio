@@ -1,3 +1,5 @@
+import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
+import type { RadioInspectorTab } from "./inspector";
 import { Film, Pause, Play, Radio, SkipBack, SkipForward } from "lucide-react";
 import { SCENE_LABELS } from "@/app/studio/assets/radio-scenes";
 import { mediaClock } from "@/lib/radio-editor/timeline";
@@ -19,9 +21,13 @@ export function SegmentList({ model, segment, select }: ViewerSelection) {
   return (
     <aside className="ve-segments">
       <div className="ve-section-head">
-        <h2>Các đoạn</h2>
+        <h2>{model.lifeScenes ? "Các cảnh" : "Các đoạn"}</h2>
         <span>{model.segments.length} đoạn</span>
       </div>
+      {model.lifeScenes && <div className="ve-scene-tools">
+        {["Lên", "Xuống", "Nhân bản", "Thêm", "Xoá"].map(label => <button disabled key={label}>{label}</button>)}
+        <small>Thứ tự và số cảnh cố định theo mốc của bản thu.</small>
+      </div>}
       <div className="ve-list">
         {model.segments.map((s) => (
           <button
@@ -35,10 +41,11 @@ export function SegmentList({ model, segment, select }: ViewerSelection) {
               <em>{String(s.index + 1).padStart(2, "0")}</em>
             </span>
             <span>
-              <strong>{SCENE_LABELS[s.scene]}</strong>
+              <strong>{model.lifeScenes ? `Cảnh ${s.index + 1}` : SCENE_LABELS[s.scene]}</strong>
               <span className="ve-line">{s.firstLine}</span>
               <small>
                 {mediaClock(s.end - s.start)}
+                {model.lifeScenes && s.index === 0 && " · Mở đầu"}
                 {s.needsTts && " · Cần đọc lại"}
               </small>
             </span>
@@ -51,12 +58,16 @@ export function SegmentList({ model, segment, select }: ViewerSelection) {
 
 /** Player dùng chung đồng hồ với timeline bên dưới. */
 interface PreviewProps extends ViewerSelection {
+  /** Công cụ đang chọn. */
+  tab: RadioInspectorTab;
+  /** Mở bảng thuộc tính tương ứng. */
+  onTab: (tab: RadioInspectorTab) => void;
   /** Điều khiển media HTML và trạng thái đồng hồ. */
   playback: ReturnType<typeof useRadioPlayback>;
 }
 
 /** Phát asset dài hoặc đồng bộ bản thu với poster khi chưa có video. */
-export function RadioPreview({ model, segment, select, playback }: PreviewProps) {
+export function RadioPreview({ model, segment, select, playback, tab, onTab }: PreviewProps) {
   const { video, audio, time, playing, seek, togglePlay, mediaEvents } = playback;
   const activeIndex = model.segments.findIndex((item) => item.index === segment?.index);
 
@@ -86,6 +97,10 @@ export function RadioPreview({ model, segment, select, playback }: PreviewProps)
           </>
         )}
       </div>
+      {model.lifeScenes && <div className="ve-tool-select" aria-label="Công cụ">
+        <button aria-pressed={tab !== RadioEditKind.Camera} onClick={() => onTab(RadioEditKind.Caption)}>Chọn</button>
+        <button aria-pressed={tab === RadioEditKind.Camera} onClick={() => onTab(RadioEditKind.Camera)}>Máy quay</button>
+      </div>}
       <div className="ve-player">
         <span>
           {mediaClock(time)} <small>/ {mediaClock(model.duration)}</small>

@@ -39,7 +39,7 @@ export function RadioToolbar({
       </Link>
       <div className="ve-title">
         <span>
-          <Clapperboard size={14} /> Xưởng phim <b>/</b> RADIO <small className="ve-review">{reviewed ? "Đã soát" : "Chưa soát"}</small>
+          <Clapperboard size={14} /> Xưởng phim <b>/</b> {model.lifeScenes ? "Chuyện đời" : "RADIO"} <small className="ve-review">{reviewed ? "Đã soát" : "Chưa soát"}</small>
         </span>
         <h1>{model.title}</h1>
       </div>

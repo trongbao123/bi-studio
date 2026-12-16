@@ -14,15 +14,15 @@ vi.mock("./storage", () => ({ readRadioHistory: mocks.history }));
 
 beforeEach(() => vi.clearAllMocks());
 
-it("AC-6 inserts one immutable job under lock then dispatches only its ID for changed scenes", async () => {
+it.each([VisualFormat.RADIO, VisualFormat.SCENES, null])("AC-6 queues one immutable job under lock for format %s", async visualFormat => {
   const assets = { "long.mp4": 18, "narration.m4a": 29 };
   const segments = [0, 1].map(i => ({ start: i * 4, end: (i + 1) * 4, scene: RadioScene.Village, clipId: null, portraitFile: null }));
   const source = buildRadioEditorSource({ videoId: 1, title: "Chuyện làng", assets, durationSec: 8, scenes: [], clips: [], music: [],
     radioTimeline: { assetId: 18, segments }, captions: { assetId: 18, cues: [{ start: 5, end: 7, text: "Lời gốc." }] } });
-  mocks.source.mockResolvedValue(source);
+  mocks.source.mockResolvedValue({ ...source, lifeScenes: visualFormat !== VisualFormat.RADIO });
   const edit = { revision: 1, segmentIndex: 1, sourceAssetId: 18, change: { kind: "caption", cueIndex: 0, text: "Lời mới." }, undoRevision: null };
   mocks.history.mockResolvedValue({ revision: 1, entries: [edit] });
-  const video = { id: 1, visualFormat: VisualFormat.RADIO, status: "awaiting_approval", uploadStatus: "none", assets };
+  const video = { id: 1, visualFormat, status: "awaiting_approval", uploadStatus: "none", assets };
   const inserted = vi.fn().mockReturnValue({ returning: async () => [{ id: 91 }] });
   const db = {
     select: () => ({ from: (table: unknown) => ({ where: () => ({

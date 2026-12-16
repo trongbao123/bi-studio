@@ -8,6 +8,9 @@ import type { Scene } from "@/lib/flow/progress";
 import { DEFAULT_SCENERY, RADIO_SCENERY } from "../../../pipeline/constants/radio-assets.constant";
 import type { RadioEditorClip, RadioEditorCue, RadioEditorModel, RadioEditorSegment, RadioTimelineSegment } from "./types";
 
+import { lifeSceneWindows } from "./life-scene-windows";
+import type { ManualSource } from "../crew/edl-draft";
+
 /** Trường được đọc từ cùng video, không suy đoán timestamp từ nội dung chương. */
 interface RadioEditorInput {
   /** Khóa video trong Studio. */
@@ -21,6 +24,8 @@ interface RadioEditorInput {
   /** Mốc đoạn do pipeline ghi lúc dựng. */
   scenes: Scene[];
   /** Timeline gắn với asset cụ thể; video cũ chưa có trường này. */
+  /** Nguồn EDL của video ảnh cảnh, null khi không khớp Release. */
+  lifeSource?: ManualSource | null;
   radioTimeline?: VideoMeta["radioTimeline"];
   /** Câu gốc và ID bản dài mà chúng thuộc về. */
   captions?: VideoMeta["exportCaptions"];
@@ -89,9 +94,11 @@ function boundTimeline(recording: RadioEditorInput): RadioTimelineSegment[] | nu
 /** Chỉ dùng ID nền thực tế từ timeline được ghi cùng file video. */
 export function buildRadioEditorSource(recording: RadioEditorInput): RadioEditorModel {
   const sourceAssetId = recording.assets[RadioMediaFile.Long] ?? null;
-  const recordedCues = recording.captions?.assetId === sourceAssetId ? recording.captions?.cues ?? [] : [];
+  const life = recording.lifeSource !== undefined ? lifeSceneWindows({ assetId: sourceAssetId, source: recording.lifeSource, scenes: recording.scenes }) : null;
+  const exportCues = recording.captions?.assetId === sourceAssetId ? recording.captions?.cues ?? [] : [];
   const confirmed = boundTimeline(recording);
-  const windows = confirmed ?? previewTimeline(recording, recordedCues);
+  const recordedCues = life?.confirmed && recording.lifeSource ? recording.lifeSource.cues : exportCues;
+  const windows = life?.windows.map(window => ({ ...window, scene: DEFAULT_SCENERY.scene, clipId: null, portraitFile: null })) ?? confirmed ?? previewTimeline(recording, recordedCues);
   const editRestriction = sourceAssetId ? "Bản xuất chưa có mốc đoạn đã xác nhận. Các đoạn xem trước được nhóm theo lời." : "Đang chờ bản dựng có mốc đoạn đã xác nhận.";
   const readOnlyReason = confirmed ? null : editRestriction;
   const clipEntries = recording.clips.map(clip => [clip.id, clip] as const);
@@ -110,7 +117,8 @@ export function buildRadioEditorSource(recording: RadioEditorInput): RadioEditor
 
     const { clipId, portraitFile } = scene;
     const clip = clipId === null ? undefined : indexedClips.get(clipId);
-    const posterUrl = clip?.posterUrl || fallbackPoster;
+    const file = life?.windows[index]?.file;
+    const posterUrl = file ? releaseMedia(recording, file) : clip?.posterUrl || fallbackPoster;
     const firstCue = cues.length;
 
     while (cursor < recordedCues.length && recordedCues[cursor].start < scene.end) {
@@ -122,7 +130,8 @@ export function buildRadioEditorSource(recording: RadioEditorInput): RadioEditor
     }
     const previewText = "text" in scene && typeof scene.text === "string" ? scene.text : "";
     const firstLine = cues[firstCue]?.text ?? previewText;
-    segments.push({ index, start: scene.start, end: scene.end, scene: scene.scene, clipId, posterUrl, firstLine, portraitFile, needsTts: false });
+    const imageFile = file && posterUrl ? file : portraitFile;
+    segments.push({ index, start: scene.start, end: scene.end, scene: scene.scene, clipId, posterUrl, firstLine, portraitFile: imageFile, needsTts: false });
   }
   const clips = recording.clips.filter(clip => clip.selectable).map(({ id, scene, seconds, posterUrl, previewUrl }) => ({ id, scene, seconds, posterUrl, previewUrl }));
   const duration = segments.at(-1)?.end ?? recording.durationSec ?? 0;
@@ -131,6 +140,27 @@ export function buildRadioEditorSource(recording: RadioEditorInput): RadioEditor
   const voiceAssets = sealedMedia || recording.assets;
   const audioUrl = releaseMedia({ ...recording, assets: voiceAssets }, RadioMediaFile.Narration);
 
+  if (life) {
+    const files = Object.entries(recording.assets).filter(([file]) => /^long-img-\d+\.(?:jpg|png|webp)$/u.test(file));
+    const clockMismatch = recording.durationSec !== null && Math.abs(duration - recording.durationSec) > 1;
+    const problems = [
+      life.confirmed && clockMismatch && "Thời lượng EDL lệch bản dài",
+      !videoUrl && "Thiếu long.mp4", !audioUrl && "Thiếu narration.m4a",
+      !life.confirmed && "Thiếu EDL khớp bản xuất", !recordedCues.length && "Thiếu phụ đề theo câu",
+    ];
+    const reason = problems.filter(Boolean).join(" · ");
+    const images = files.map(([file, id]) => ({ file, url: assetUrl(recording.videoId, file, id) }));
+    const effects = life.confirmed ? recording.lifeSource?.edl.sfx : [];
+    const previewDuration = recording.durationSec ?? duration;
+    const sceneModel = {
+      lifeScenes: true, effects, editable: !reason, readOnlyReason: reason || null,
+      videoId: recording.videoId, title: recording.title, music: recording.music,
+      duration: life.confirmed ? duration : previewDuration, clips: [], segments, cues,
+      portraits: images, videoUrl, audioUrl, sourceAssetId, currentAssetId: sourceAssetId,
+    };
+
+    return sceneModel;
+  }
   return { editable: confirmed !== null, readOnlyReason, videoId: recording.videoId, title: recording.title, music: recording.music, duration, clips, segments, cues, portraits, videoUrl, audioUrl, sourceAssetId, currentAssetId: sourceAssetId };
 }
 
@@ -175,6 +205,9 @@ export function projectRadioEdits({ source, entries, renderedRevision }: RadioEd
         if (change.kind === RadioEditKind.Speech) cue.speechText = change.text;
         break;
       }
+      case RadioEditKind.Camera:
+        segment.camera = { framing: change.framing, motion: change.motion };
+        break;
       case RadioEditKind.Clip: {
         const clip = clips.get(change.clipId);
 
@@ -187,6 +220,7 @@ export function projectRadioEdits({ source, entries, renderedRevision }: RadioEd
       }
       case RadioEditKind.Portrait:
         segment.portraitFile = change.assetName;
+        if (source.lifeScenes) segment.posterUrl = source.portraits.find(image => image.file === change.assetName)?.url ?? segment.posterUrl;
         break;
       case RadioEditKind.Redraw: {
         const generatedFile = `radio-narrator-edit-${revision}.png`;

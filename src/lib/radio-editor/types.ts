@@ -1,3 +1,4 @@
+import type { SceneFraming, SceneMotion } from "./enums/SceneCamera.enum";
 import type { RadioScene } from "../../../pipeline/enums/RadioScene.enum";
 
 /** Câu theo đồng hồ của toàn video, giữ chỉ số nguồn qua mọi lần chỉnh chữ. */
@@ -18,6 +19,8 @@ export interface RadioEditorCue {
 
 /** Mốc bắt đầu và kết thúc lấy từ tiến độ của lượt dựng. */
 export interface RadioEditorSegment {
+  /** Cỡ cảnh và chuyển động được chọn trong nháp. */
+  camera?: { framing: SceneFraming; motion: SceneMotion };
   /** Vị trí gốc, đếm từ 0 trong toàn video. */
   index: number;
   /** Giây bắt đầu trên bản dài. */
@@ -88,6 +91,10 @@ export interface RadioTimeline {
 
 /** Dữ liệu đã chiếu từ timeline gốc và các chỉnh sửa đang có hiệu lực. */
 export interface RadioEditorModel {
+  /** Bản dựng bằng ảnh cảnh của Chuyện đời. */
+  lifeScenes?: boolean;
+  /** Tiếng động ghi trong EDL cùng asset. */
+  effects?: { at: number; duration: number; type: string }[];
   /** Cho phép ghi khi đã xác nhận nguồn của timeline. */
   editable: boolean;
   /** Giải thích tình trạng dữ liệu cho video cũ hay video đang dựng. */

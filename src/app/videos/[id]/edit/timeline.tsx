@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Captions, Film, Mic2, Music2, ZoomIn } from "lucide-react";
+import { Camera, Captions, Film, Mic2, Music2, ZoomIn } from "lucide-react";
 import { defaultTimelineScale, mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
 import type { RadioEditorModel } from "@/lib/radio-editor/types";
 import { SCENE_LABELS } from "@/app/studio/assets/radio-scenes";
@@ -106,7 +106,7 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
       <div className="ve-tracks">
         <div className="ve-track-labels">
           <div aria-hidden="true" />
-          {TRACKS.map(([Icon, label]) => (
+          {(model.lifeScenes ? [[Captions, "Lời"], [Film, "Cảnh"], [Camera, "Máy quay"], [Music2, "Tiếng động"], [Mic2, "Giọng"]] as const : TRACKS).map(([Icon, label]) => (
             <div key={label}>
               <Icon size={14} />
               {label}
@@ -158,12 +158,14 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
                   style={{ left: s.start * scale, width: (s.end - s.start) * scale }}
                 >
                   {s.posterUrl && <img alt="" src={s.posterUrl} loading="lazy" />}
-                  {String(s.index + 1).padStart(2, "0")} · {SCENE_LABELS[s.scene]}
+                  {String(s.index + 1).padStart(2, "0")} · {model.lifeScenes ? s.firstLine : SCENE_LABELS[s.scene]}
                 </button>
               ))}
             </div>
+            {model.lifeScenes && <div className="ve-track scenes">{model.segments.map(s => <button key={s.index} onClick={() => onSelect(s.index)} style={{left: s.start * scale, width: (s.end-s.start)*scale}}>{s.camera?.motion ?? "Theo bản dựng"}</button>)}</div>}
             <div className="ve-track music">
-              <span>{model.music.join(" · ") || "Chưa có thông tin nhạc"}</span>
+              {model.effects?.map((effect, index) => <span key={index} style={{position: "absolute", left: effect.at * scale, width: effect.duration * scale}} title={effect.type}>{effect.type}</span>)}
+              <span>{model.music.join(" · ") || (!model.effects?.length && "Chưa có thông tin âm thanh")}</span>
             </div>
             <div className="ve-track voice">
               <span>{model.audioUrl || model.videoUrl ? "Giọng người kể" : "Chưa có bản thu"}</span>

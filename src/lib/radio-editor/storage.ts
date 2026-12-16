@@ -1,5 +1,5 @@
 import { validateRadioSpeech } from "./speech";
-import { radioEditRestriction, radioDraftRestriction } from "./publication";
+import { matchesEditorFormat, radioEditRestriction, radioDraftRestriction } from "./publication";
 import { dispatchRadioSuggestion, recordRadioSuggestion } from "./storage-suggestion";
 import { RadioEditConflict } from "./storage-error";
 import { RadioEditKind } from "./enums/RadioEditKind.enum";
@@ -8,7 +8,6 @@ import { db } from "@/db";
 import { radioClips, radioEditHistory, videos } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { RadioImportStatus } from "@/lib/radio-library-types";
-import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import { longAssetIdOf } from "@/lib/video-review";
 import { loadRadioEditorSource } from "./read";
 import {
@@ -64,7 +63,7 @@ async function lockDraft(request: LockedDraftRequest) {
   const { version, connection, source } = request;
   const [video] = await connection.select()
     .from(videos).where(eq(videos.id, version.videoId)).for("update");
-  const sameSource = video?.visualFormat === VisualFormat.RADIO && longAssetIdOf(video.assets) === source.currentAssetId;
+  const sameSource = video && matchesEditorFormat(video.visualFormat, source) && longAssetIdOf(video.assets) === source.currentAssetId;
   if (!sameSource) {
     throw new RadioEditConflict(SOURCE_CHANGED);
   }
@@ -102,6 +101,15 @@ function validateSelection(source: Source, edit: RadioSaveRequest) {
   const segment = source.segments.find(item => item.index === segmentIndex);
   if (!segment) throw new RadioEditConflict("Đoạn đã chọn không tồn tại.");
 
+  const hasCameraImage = source.lifeScenes && Boolean(segment.portraitFile);
+  if (change.kind === RadioEditKind.Camera && !hasCameraImage) {
+    throw new RadioEditConflict("Thiếu ảnh cảnh gốc để dựng máy quay.");
+  }
+
+  const needsRadioLayer = change.kind === RadioEditKind.Redraw || change.kind === RadioEditKind.Clip;
+  if (source.lifeScenes && needsRadioLayer) {
+    throw new RadioEditConflict("Hãy chọn ảnh cảnh từ Release của video.");
+  }
   if (change.kind === RadioEditKind.Caption || change.kind === RadioEditKind.Speech) {
     const cue = findSourceCue({ source, segmentIndex, cueIndex: change.cueIndex });
     if (change.kind === RadioEditKind.Speech) validateRadioSpeech(change.text, cue.end - cue.start);

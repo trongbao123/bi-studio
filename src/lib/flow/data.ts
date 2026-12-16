@@ -17,7 +17,6 @@ import { parseYoutubeAuth, YT_KEY, ytKey } from "@/lib/youtube";
 import type { FlowData, TrendsView } from "./model";
 import { normalizeMeta, normalizeProgress } from "./progress";
 import { narratorKindOf } from "./tts-used";
-import { usesRadioFormat } from "@/lib/story/visual-format";
 import { isLifeStory } from "@/lib/story/life";
 import { isHistoryStory } from "@/lib/story/history";
 import { longAssetIdOf } from "@/lib/video-review";
@@ -181,7 +180,7 @@ export async function loadFlowPage(
 
   return {
     data,
-    radioEditor: usesRadioFormat({ visualFormat: v.visualFormat, series: s }),
+    radioEditor: isLifeStory(s),
     layout: mergeLayout(setting[LAYOUT_KEY]),
     layoutH: mergeLayout(setting[LAYOUT_KEY_H], "h"),
     subLayout: pickSubPositions(setting[LAYOUT_KEY]),

@@ -1,5 +1,6 @@
 "use server";
 
+import { SceneFraming, SceneMotion } from "@/lib/radio-editor/enums/SceneCamera.enum";
 import { revalidatePath } from "next/cache";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 import { z } from "zod";
@@ -26,6 +27,7 @@ const line = z.string().trim().min(1).max(MAX_LINE_CHARACTERS);
 const editSchema = versionSchema.extend({
   segmentIndex: index,
   change: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal(RadioEditKind.Camera), framing: z.enum(SceneFraming), motion: z.enum(SceneMotion) }),
     z.object({ kind: z.literal(RadioEditKind.Clip), clipId: identifier }),
     z.object({ kind: z.literal(RadioEditKind.Caption), cueIndex: index, text: line }),
     z.object({ kind: z.literal(RadioEditKind.Speech), cueIndex: index, text: line }),
