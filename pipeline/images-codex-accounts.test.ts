@@ -47,6 +47,8 @@ vi.mock("@/lib/ai/codex-plus-draw", () => ({
   },
 }));
 
+vi.mock("@/lib/prompts/store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/prompts/store")>()), promptText: (key: string) => key }));
+
 const freshAuth = (who: string) => JSON.stringify({ who, last_refresh: new Date().toISOString() });
 const OPTS = { width: 1280, height: 768, seed: 1 };
 

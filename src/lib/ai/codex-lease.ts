@@ -2,9 +2,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
+import { CODEX_ACCOUNTS, type CodexAccount } from "@/lib/constants/codex-account.constant";
 import { SECRETS_KEY } from "@/lib/secret-keys";
+import { CodexAccountId } from "./enums/CodexAccountId.enum";
 
-export const CODEX_LEASE_KEY = "codex_refresh_lease";
+/** Khoá lease của acc Pro (giữ tên cũ cho code/test đang import). */
+export const CODEX_LEASE_KEY = CODEX_ACCOUNTS[CodexAccountId.Pro].leaseKey;
+/** Tài khoản mặc định của mọi hàm lease: acc Pro, như trước khi có acc Plus. */
+const PRO_ACCOUNT = CODEX_ACCOUNTS[CodexAccountId.Pro];
 /** Đủ cho một lượt làm mới token (vài giây) cộng dư; job giữ lease rồi chết thì sau chừng này job khác tự giành lại. */
 export const CODEX_LEASE_MS = 120_000;
 const DEFAULT_POLL_MS = 5_000;
@@ -26,11 +31,11 @@ export function codexLeaseHolder(): string {
  * Giành quyền làm mới token Codex bằng MỘT câu lệnh upsert có điều kiện: đọc-rồi-ghi hai bước sẽ để hai job
  * cùng thấy "trống" và cùng làm mới. Cùng holder xin lại thì được (gia hạn).
  */
-export async function acquireCodexRefreshLease(holder: string, now = Date.now()): Promise<boolean> {
+export async function acquireCodexRefreshLease(holder: string, now = Date.now(), account: CodexAccount = PRO_ACCOUNT): Promise<boolean> {
   const lease: CodexLease = { holder, expiresAt: now + CODEX_LEASE_MS };
   const won = await db()
     .insert(appSettings)
-    .values({ key: CODEX_LEASE_KEY, value: lease })
+    .values({ key: account.leaseKey, value: lease })
     .onConflictDoUpdate({
       target: appSettings.key,
       set: { value: lease, updatedAt: new Date() },
@@ -41,18 +46,21 @@ export async function acquireCodexRefreshLease(holder: string, now = Date.now())
 }
 
 /** Nhả lease sớm cho job khác; chỉ xoá khi chính holder này còn giữ, tránh xoá nhầm lease của job đã giành lại sau khi hết hạn. */
-export async function releaseCodexRefreshLease(holder: string): Promise<void> {
+export async function releaseCodexRefreshLease(holder: string, account: CodexAccount = PRO_ACCOUNT): Promise<void> {
   await db()
     .delete(appSettings)
-    .where(and(eq(appSettings.key, CODEX_LEASE_KEY), sql`${appSettings.value}->>'holder' = ${holder}`));
+    .where(and(eq(appSettings.key, account.leaseKey), sql`${appSettings.value}->>'holder' = ${holder}`));
 }
 
 export type CodexLeaseOutcome = "held" | "busy" | "unavailable";
 
 /** Xin lease làm mới; lỗi DB (hoặc chạy local không có DB) không được làm chết lượt vẽ nên báo "unavailable" để người gọi rơi về gate trong tiến trình. */
-export async function tryAcquireCodexLease(holder: string): Promise<CodexLeaseOutcome> {
+export async function tryAcquireCodexLease(holder: string, account: CodexAccount = PRO_ACCOUNT): Promise<CodexLeaseOutcome> {
   try {
-    return (await acquireCodexRefreshLease(holder)) ? "held" : "busy";
+    const acquired = await acquireCodexRefreshLease(holder, Date.now(), account);
+    const outcome: CodexLeaseOutcome = acquired ? "held" : "busy";
+
+    return outcome;
   } catch (error) {
     console.warn(`⚠ Không xin được khoá làm mới token Codex (${error instanceof Error ? error.message : error}) — chỉ khoá trong tiến trình`);
     return "unavailable";
@@ -60,26 +68,25 @@ export async function tryAcquireCodexLease(holder: string): Promise<CodexLeaseOu
 }
 
 /** Nhả lease mà không ném lỗi: nhả hỏng chỉ làm job khác chờ tới khi lease tự hết hạn, không đáng làm hỏng ảnh đã vẽ. */
-export async function releaseCodexLeaseQuietly(holder: string): Promise<void> {
-  await releaseCodexRefreshLease(holder).catch((error) =>
+export async function releaseCodexLeaseQuietly(holder: string, account: CodexAccount = PRO_ACCOUNT): Promise<void> {
+  await releaseCodexRefreshLease(holder, account).catch((error) =>
     console.warn(`⚠ Không nhả được khoá làm mới token Codex (${error instanceof Error ? error.message : error}) — khoá tự hết hạn`),
   );
 }
-
-const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 
 /**
  * Đọc thẳng token Codex đã lưu trong DB và ném lỗi khi DB hỏng — `loadSecrets` nuốt lỗi DB rồi giữ nguyên `process.env`,
  * nên "đọc lại" lúc DB chập chờn sẽ trả về token có thể đã bị job khác xoay. Chưa có token lưu trên web thì dùng
  * token từ môi trường (đọc DB vẫn thành công). Token đọc được cũng đưa vào `process.env` cho các lượt vẽ sau trong tiến trình.
  */
-export async function readCodexAuthFromDb(): Promise<string | undefined> {
+export async function readCodexAuthFromDb(account: CodexAccount = PRO_ACCOUNT): Promise<string | undefined> {
+  const authEnv = account.env;
   try {
     const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SECRETS_KEY));
-    const encrypted = (row?.value as Record<string, string> | undefined)?.[CODEX_AUTH_ENV];
-    if (!encrypted) return process.env[CODEX_AUTH_ENV];
+    const encrypted = (row?.value as Record<string, string> | undefined)?.[authEnv];
+    if (!encrypted) return process.env[authEnv];
     const auth = decrypt(encrypted);
-    process.env[CODEX_AUTH_ENV] = auth;
+    process.env[authEnv] = auth;
     return auth;
   } catch (error) {
     throw new Error(`Không đọc được token Codex từ DB (${error instanceof Error ? error.message : error}) — bỏ lượt vẽ này`);
@@ -97,16 +104,16 @@ export const CODEX_REFRESH_WAIT_MAX_MS = REFRESH_WAIT_MAX_MINUTES * MS_PER_MINUT
 export const CODEX_LEASE_RENEW_MS = CODEX_LEASE_MS / 2;
 
 /** Đọc lease hiện tại để job đang chờ biết holder còn sống (lease còn hạn) hay đã chết (hết hạn vì ngừng gia hạn). */
-export async function readCodexLease(): Promise<CodexLease | null> {
-  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CODEX_LEASE_KEY));
+export async function readCodexLease(account: CodexAccount = PRO_ACCOUNT): Promise<CodexLease | null> {
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, account.leaseKey));
   return (row?.value as CodexLease | undefined) ?? null;
 }
 
 /** Gia hạn khoá định kỳ trong lúc lượt vẽ chạy; mất khoá chỉ cảnh báo vì giết lượt vẽ giữa chừng thì phí cả lượt Codex. Trả hàm dừng. */
-function startCodexLeaseRenewal(holder: string): () => void {
+function startCodexLeaseRenewal(holder: string, account: CodexAccount): () => void {
   const warnLost = (reason: unknown) => console.warn(`⚠ Không gia hạn được khoá làm mới token Codex (${reason}) — lượt vẽ vẫn chạy tiếp`);
   const timer = setInterval(() => {
-    acquireCodexRefreshLease(holder)
+    acquireCodexRefreshLease(holder, Date.now(), account)
       .then((renewed) => renewed || warnLost("khoá đã bị job khác giữ"))
       .catch((error) => warnLost(error instanceof Error ? error.message : error));
   }, CODEX_LEASE_RENEW_MS);
@@ -139,6 +146,8 @@ export async function waitForFreshAuthOrFreeLease(waitInput: WaitFreshOrFreeInpu
 
 export type RunUnderLeaseInput<T> = {
   holder: string;
+  /** Tài khoản có token đang làm mới; bỏ trống = acc Pro. */
+  account?: CodexAccount;
   fn: (auth: string) => Promise<T>;
   currentAuth: () => string | undefined;
   readAuth: () => Promise<string | undefined>;
@@ -154,21 +163,21 @@ export type RunUnderLeaseInput<T> = {
  * nhả sau khi `fn` xong (khi đó token mới đã được lưu).
  */
 async function runHoldingLease<T>(input: RunUnderLeaseInput<T>): Promise<T> {
-  const { holder, fn, currentAuth, readAuth, needsRefresh } = input;
+  const { holder, fn, currentAuth, readAuth, needsRefresh, account = PRO_ACCOUNT } = input;
   const storedAuth = await readAuth().catch(async (error) => {
-    await releaseCodexLeaseQuietly(holder);
+    await releaseCodexLeaseQuietly(holder, account);
     throw error;
   });
   if (!needsRefresh(storedAuth)) {
-    await releaseCodexLeaseQuietly(holder);
+    await releaseCodexLeaseQuietly(holder, account);
     return fn(storedAuth!);
   }
-  const stopRenewal = startCodexLeaseRenewal(holder);
+  const stopRenewal = startCodexLeaseRenewal(holder, account);
   try {
     return await fn(storedAuth ?? currentAuth()!);
   } finally {
     stopRenewal();
-    await releaseCodexLeaseQuietly(holder);
+    await releaseCodexLeaseQuietly(holder, account);
   }
 }
 
@@ -178,10 +187,10 @@ async function runHoldingLease<T>(input: RunUnderLeaseInput<T>): Promise<T> {
  * bằng token cũ vì `codexImage` sẽ tự làm mới song song. DB lỗi thì không có khoá nào để tôn trọng nên chạy như cũ.
  */
 export async function runCodexRefreshUnderLease<T>(input: RunUnderLeaseInput<T>): Promise<T> {
-  const { holder, fn, currentAuth, readAuth, readLease, needsRefresh, sleep, pollMs = DEFAULT_POLL_MS } = input;
+  const { holder, fn, currentAuth, readAuth, readLease, needsRefresh, sleep, pollMs = DEFAULT_POLL_MS, account = PRO_ACCOUNT } = input;
   let waitedMs = 0;
   while (waitedMs < CODEX_REFRESH_WAIT_MAX_MS) {
-    const outcome = await tryAcquireCodexLease(holder);
+    const outcome = await tryAcquireCodexLease(holder, account);
     if (outcome === "unavailable") return fn(currentAuth()!);
     if (outcome === "held") return runHoldingLease(input);
     const wait = await waitForFreshAuthOrFreeLease({ readAuth, readLease, needsRefresh, sleep, pollMs, maxWaitMs: CODEX_REFRESH_WAIT_MAX_MS - waitedMs });
@@ -190,4 +199,71 @@ export async function runCodexRefreshUnderLease<T>(input: RunUnderLeaseInput<T>)
     waitedMs += wait.waitedMs + (wait.outcome === "free" ? pollMs : 0);
   }
   throw new Error("Token Codex đang được job khác làm mới quá lâu — bỏ lượt vẽ này");
+}
+
+/** Số phút sau `last_refresh` mà token Codex được coi là sắp hết hạn. */
+const CODEX_REFRESH_AFTER_MINUTES = 40;
+
+/** Token Codex quá tuổi này thì lượt kế tiếp sẽ làm mới (xoay refresh token) ở đầu lượt chạy. */
+const CODEX_REFRESH_AFTER_MS = CODEX_REFRESH_AFTER_MINUTES * MS_PER_MINUTE;
+
+/** Token đã quá `CODEX_REFRESH_AFTER_MS` kể từ `last_refresh`; thiếu mốc hoặc JSON hỏng cũng tính là cần làm mới. */
+export function codexNeedsRefresh(authJson: string | undefined, now = Date.now()): boolean {
+  try {
+    const at = Date.parse(JSON.parse(authJson ?? "{}").last_refresh ?? "");
+    return !Number.isFinite(at) || now - at > CODEX_REFRESH_AFTER_MS;
+  } catch {
+    return true;
+  }
+}
+
+/** Cổng trong tiến trình theo env của tài khoản: một tài khoản làm mới tuần tự, các tài khoản không chặn nhau. */
+const accountGates = new Map<string, Promise<unknown>>();
+
+/** Lượt làm mới trước lỗi thì chính người gọi lượt đó đã nhận lỗi; lượt sau vẫn phải chạy tiếp nên chỉ ghi log (không có token). */
+function logPreviousRefreshFailure(error: unknown): void {
+  console.warn(`ℹ Lượt làm mới token Codex trước đó lỗi (${error instanceof Error ? error.message : error}) — lượt này vẫn chạy`);
+}
+
+/** Chờ lượt làm mới đang xếp hàng trước của tài khoản (nếu có) xong, dù xong thành công hay lỗi. */
+async function waitForPreviousRefresh(accountEnv: string): Promise<void> {
+  const previous = accountGates.get(accountEnv) ?? Promise.resolve();
+  await previous.catch(logPreviousRefreshFailure);
+}
+
+/** Chờ `ms` mili giây (poll lease). */
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Làm mới token của `account` dưới lease (job khác chờ rồi dùng token mới trong DB). */
+function runAccountRefresh<T>(account: CodexAccount, fn: (auth: string) => Promise<T>): Promise<T> {
+  const current = () => process.env[account.env];
+  if (!codexNeedsRefresh(current())) return fn(current()!);
+
+  const refreshed = runCodexRefreshUnderLease({
+    holder: codexLeaseHolder(),
+    account,
+    fn,
+    currentAuth: current,
+    readAuth: () => readCodexAuthFromDb(account),
+    readLease: () => readCodexLease(account),
+    needsRefresh: codexNeedsRefresh,
+    sleep: sleepMs,
+  });
+
+  return refreshed;
+}
+
+/**
+ * Chạy `fn` với token của `account`. Token còn mới thì chạy song song bình thường; sắp hết hạn thì chỉ MỘT lượt trong
+ * tiến trình được làm mới (các lượt khác chờ rồi dùng token mới), và giữa các job GitHub thì qua lease riêng của tài khoản.
+ * Đường vẽ ảnh và đường việc chữ của cùng một tài khoản phải đi qua hàm này để không cùng xoay một refresh token.
+ */
+export async function withCodexAccountAuth<T>(account: CodexAccount, fn: (auth: string) => Promise<T>): Promise<T> {
+  await waitForPreviousRefresh(account.env);
+  if (!codexNeedsRefresh(process.env[account.env])) return fn(process.env[account.env]!);
+
+  const run = waitForPreviousRefresh(account.env).then(() => runAccountRefresh(account, fn));
+  accountGates.set(account.env, run);
+
+  return run;
 }

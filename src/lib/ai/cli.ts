@@ -6,7 +6,9 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { CODEX_CLI_KIND, type CodexAccount } from "@/lib/constants/codex-account.constant";
 import { recordCodexLimits } from "./codex-limits";
+import { withCodexAccountAuth } from "./codex-lease";
 import { classify, lastJson } from "./cli-output";
 import { classifyCodexJsonFailure, extractCliUsage, reportCliUsage } from "./cli-usage";
 import { QuotaExhaustedError } from "./gemini";
@@ -223,6 +225,8 @@ export class CliProvider implements TextProvider {
     private readonly model: string,
     /** Codex làm mới token và ghi lại auth.json → lưu bản mới để lần sau không bị đăng xuất. */
     private readonly persist?: (cred: string) => Promise<void>,
+    /** Tài khoản Codex của provider: có thì làm mới token qua lease + cổng của tài khoản (dùng chung với đường vẽ ảnh). */
+    private readonly leaseAccount?: CodexAccount,
   ) {
     this.name = `${kind}-cli`;
   }
@@ -232,6 +236,7 @@ export class CliProvider implements TextProvider {
    * tạm của phiên để CLI đọc trong workspace riêng. Hai CLI còn lại giữ prompt văn bản.
    */
   async generateText(req: TextRequest, files?: CliMediaFiles): Promise<string> {
+    if (this.kind === CODEX_CLI_KIND && this.leaseAccount) return this.generateCodexTextUnderLease(this.leaseAccount, req, files);
     if (this.kind !== "claude") return this.generateTextWith(this.cred, req, files);
     // Gói Claude có thể có 2 tài khoản: tài khoản đang dùng hết lượt (giới hạn phiên/tuần) → chuyển sang tài khoản kế,
     // nhớ tài khoản đã hết trong suốt tiến trình để các lượt sau đi thẳng tài khoản còn lượt.
@@ -248,6 +253,12 @@ export class CliProvider implements TextProvider {
       }
     }
     throw last;
+  }
+
+  /** Việc chữ của acc Codex có lease: token trong env mới hơn token lúc dựng provider (đường vẽ ảnh có thể đã xoay), nên lấy token qua cổng của tài khoản. */
+  private generateCodexTextUnderLease(account: CodexAccount, req: TextRequest, files?: CliMediaFiles): Promise<string> {
+    process.env[account.env] ??= this.cred;
+    return withCodexAccountAuth(account, (auth) => this.generateTextWith(auth, req, files));
   }
 
   /** Lỗi của lệnh CLI thất bại: codex --json đọc từ luồng sự kiện, còn lại từ cuối log chữ thuần. */
@@ -308,7 +319,7 @@ export class CliProvider implements TextProvider {
       void recordUsage(this.lastModel, false);
       return out.text;
     } finally {
-      if (this.kind === "codex") await persistCodexAuth(home, this.cred, this.persist);
+      if (this.kind === CODEX_CLI_KIND) await persistCodexAuth(home, cred, this.persist);
       await rm(home, { recursive: true, force: true }).catch(() => {});
     }
   }

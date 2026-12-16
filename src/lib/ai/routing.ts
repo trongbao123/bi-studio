@@ -79,7 +79,7 @@ export type ImageProviderId = "codex" | "grok" | "cloudflare" | "deepinfra" | "g
 export type ImageRoute = { provider: ImageProviderId; model: string };
 
 export const IMAGE_PROVIDERS: { id: ImageProviderId; label: string; env: string; models: string[]; note: string }[] = [
-  { id: "codex", label: "ChatGPT gói Pro (Codex vẽ)", env: "CODEX_AUTH_JSON", models: ["gpt-image (gói)"], note: "đẹp nhất, không tốn tiền — dùng lượt vẽ của gói Pro, ~3–6 phút/ảnh" },
+  { id: "codex", label: "ChatGPT gói Pro (Codex vẽ)", env: "CODEX_AUTH_JSON", models: ["gpt-image (gói)"], note: "đẹp nhất, không tốn tiền — dùng lượt vẽ của gói Pro (hết lượt thì acc Plus vẽ bù, có trần ảnh/ngày), ~3–6 phút/ảnh" },
   {
     id: "grok",
     label: "Grok gói SuperGrok (Imagine)",
