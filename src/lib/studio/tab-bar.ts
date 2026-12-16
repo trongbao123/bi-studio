@@ -1,5 +1,5 @@
 import { MoreGroup } from "./enums/MoreGroup.enum";
-import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
 
 export { MoreGroup };
 
@@ -40,6 +40,7 @@ export const MORE_DESTINATIONS: MoreDestination[] = [
   { href: "/studio/gpu", label: "GPU", description: "Máy dựng và hàng chờ", icon: Cpu, group: MoreGroup.System },
   { href: "/studio/monitor", label: "Tình trạng hệ thống", description: "Việc đang chạy và lỗi gần đây", icon: Activity, group: MoreGroup.System },
   { href: "/studio/lessons", label: "Kinh nghiệm AI", description: "Bài học AI đã rút ra", icon: GraduationCap, group: MoreGroup.System },
+  { href: "/studio/rivals", label: "Đối thủ", description: "Khung truyện đối thủ AI đang học", icon: Swords, group: MoreGroup.System },
   { href: "/settings/ai", label: "Cài đặt", description: "AI, giọng đọc, tài khoản", icon: Settings, group: MoreGroup.System },
 ];
 

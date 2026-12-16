@@ -8,7 +8,7 @@ describe("Studio menu", () => {
   });
 
   it("every remaining tool page belongs to exactly one section", () => {
-    const pages = ["/studio/crew", "/studio/tasks", "/studio/edit", "/studio/assets", "/studio/music", "/trends", "/studio/monitor", "/studio/resources", "/studio/gpu", "/studio/workflow", "/studio/lessons", "/usage", "/studio/analytics", "/settings/ai"];
+    const pages = ["/studio/crew", "/studio/tasks", "/studio/edit", "/studio/assets", "/studio/music", "/trends", "/studio/monitor", "/studio/resources", "/studio/gpu", "/studio/workflow", "/studio/lessons", "/studio/rivals", "/usage", "/studio/analytics", "/settings/ai"];
     for (const page of pages) expect(sectionOf(page), page).toBeDefined();
     const tabPaths = STUDIO_SECTIONS.flatMap(section => section.tabs.map(tab => tab.path));
     expect(new Set(tabPaths).size).toBe(tabPaths.length);

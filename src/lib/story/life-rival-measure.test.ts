@@ -22,7 +22,7 @@ describe("LIFE-RIVAL-FEED AC-1 đo phụ đề", () => {
     const measure = measureRivalTranscript({ cues, durationSeconds: 60 });
 
     expect(cues.map(item => item.text).join(" ")).toBe("Xin chào các bạn hôm nay trời đẹp");
-    expect(measure.wordsTotal).toBe(7);
+    expect(measure.wordsTotal).toBe(8);
   });
 
   it("đếm từ, ngôi kể, gọi khán giả, chào kênh và CTA", () => {
@@ -69,6 +69,16 @@ describe("LIFE-RIVAL-FEED AC-2 phân loại kiểu mở", () => {
   it("thoại gắt ở câu đầu -> RIVAL_QUOTE", () => {
     expect(classifyRivalOpening("\"Cút ngay khỏi nhà tôi!\" bà ta quát lên, tay chỉ ra cửa. Tôi lặng người.")).toBe(OpeningStyle.RIVAL_QUOTE);
     expect(classifyRivalOpening("Bà ta quát: Cút ngay khỏi nhà tôi. Tôi lặng người đứng đó.")).toBe(OpeningStyle.RIVAL_QUOTE);
+  });
+
+  it("lệnh gắt không ngoặc (phụ đề tự động) -> RIVAL_QUOTE; mô tả thường thì không", () => {
+    expect(classifyRivalOpening("Bà ký ngay vào cái đơn này cho tôi. Đừng có giở thói hờn dỗi.")).toBe(OpeningStyle.RIVAL_QUOTE);
+    expect(classifyRivalOpening("Bà bán hàng ở chợ từ năm mười tám tuổi.")).toBeNull();
+  });
+
+  it("chào kênh + câu hỏi dùng 'liệu' khi phụ đề không có dấu hỏi", () => {
+    expect(classifyRivalOpening("Mến chào quý cô bác đang lắng nghe trên kênh. Cả đời gồng gánh nuôi con. Nhưng liệu tuổi già có được an hưởng?")).toBe(OpeningStyle.RIVAL_CHANNEL_QUESTION);
+    expect(classifyRivalOpening("Mến chào quý cô bác đang lắng nghe trên kênh. Liệu có ai biết chuyện này.")).toBe(OpeningStyle.RIVAL_CHANNEL_QUESTION);
   });
 
   it("chào kênh + câu hỏi gọi khán giả -> RIVAL_CHANNEL_QUESTION", () => {

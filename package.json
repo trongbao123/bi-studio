@@ -10,6 +10,8 @@
     "lifereference": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts",
     "lifereference:fetch": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts fetch",
     "lifeelder:preview": "tsx --tsconfig scripts/life-meta-preview.tsconfig.json --env-file-if-exists=.env.local scripts/life-elder-preview.ts",
+    "lifereference:rivals": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts rivals",
+    "lifereference:rivals-undo": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts rivals-undo",
     "lifereference:analyze": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts analyze",
     "prompts:seed": "tsx --env-file-if-exists=.env.local scripts/prompts-seed.ts",
     "prompts:check": "tsx --env-file-if-exists=.env.local scripts/prompts-check.ts",

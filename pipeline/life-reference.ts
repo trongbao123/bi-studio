@@ -24,7 +24,7 @@ const execute = promisify(execFile);
 import { LIFE_ELDER_SEARCH_KEYWORDS } from "@/lib/story/constants/life-elder.constant";
 
 /** Search includes the elder niche alongside the legacy discovery terms. */
-const SEARCH_KEYWORDS = [...LIFE_ELDER_SEARCH_KEYWORDS, "truyện audio chuyện đời", "đọc truyện đêm khuya", "kể chuyện đời", "truyện ngắn audio", "chuyện đời có thật audio"];
+export const SEARCH_KEYWORDS = [...LIFE_ELDER_SEARCH_KEYWORDS, "truyện audio chuyện đời", "đọc truyện đêm khuya", "kể chuyện đời", "truyện ngắn audio", "chuyện đời có thật audio"];
 const CANDIDATE_MULTIPLIER = 3;
 const formatSchema = z.object({ format: z.enum(["narration", "multi_role", "uncertain"]), isLifeStory: z.boolean() });
 const COMMAND_TIMEOUT_MS = 180_000;
@@ -32,9 +32,11 @@ const SECONDS_PER_MINUTE = 60;
 /** Giới hạn video đối thủ trong một lần thu. */
 const MAX_FETCH_COUNT = 30;
 /** Các trường yt-dlp phải đọc từ trang video. */
-const DETAIL_TEMPLATE = "%(.{id,title,channel,channel_id,duration,view_count,language,upload_date,description,tags,thumbnail,channel_follower_count})j";
-const MIN_DOWNLOAD_DELAY_MS = 2000;
-const MAX_DOWNLOAD_DELAY_MS = 5000;
+export const DETAIL_TEMPLATE = "%(.{id,title,channel,channel_id,duration,view_count,language,upload_date,description,tags,thumbnail,channel_follower_count})j";
+/** Chờ tối thiểu giữa hai lần tải (ms). */
+export const MIN_DOWNLOAD_DELAY_MS = 2000;
+/** Chờ tối đa giữa hai lần tải (ms). */
+export const MAX_DOWNLOAD_DELAY_MS = 5000;
 const RAW_KEY = "life_reference_raw_v1";
 /** Một video tham khảo thô: metadata kèm phụ đề đầy đủ. */
 const rawVideoSchema = lifeReferenceVideoBaseSchema.extend({
@@ -49,14 +51,15 @@ const rawVideoSchema = lifeReferenceVideoBaseSchema.extend({
 }, "Lô cũ cần phụ đề; lô mới cần đủ metadata gốc.");
 type RawVideo = z.infer<typeof rawVideoSchema>;
 
-const searchEntrySchema = z.object({
+/** Một kết quả tìm kiếm phẳng của yt-dlp. */
+export const searchEntrySchema = z.object({
   id: lifeReferenceVideoBaseSchema.shape.id, title: z.string(), channel: z.string().min(1),
   channel_id: z.string().min(1), duration: z.number().positive(), view_count: z.number().nonnegative(),
   language: z.string().nullish(),
 });
 
 /** Bản ghi yt-dlp đầy đủ khi mở trang video. */
-const detailSchema = searchEntrySchema.extend({
+export const detailSchema = searchEntrySchema.extend({
   description: z.string(), tags: z.array(z.string()).nullish(), thumbnail: z.url(),
   channel_follower_count: z.number().nonnegative().nullish(), upload_date: z.string().regex(/^\d{8}$/),
 });
@@ -69,9 +72,10 @@ type YtDlpCommand = {
 };
 
 /** Dừng cả lô khi YouTube giới hạn truy cập. */
-class YoutubeBotCheckError extends Error {}
+export class YoutubeBotCheckError extends Error {}
 
-function errorMessage(error: unknown): string {
+/** Thông điệp của lỗi bất kỳ. */
+export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -102,7 +106,8 @@ type CaptionSource = {
   original: RawVideo;
 };
 
-class ReferenceTranscriptReader {
+/** Chạy yt-dlp để tìm video, đọc metadata và phụ đề tiếng Việt. */
+export class ReferenceTranscriptReader {
   private command: YtDlpCommand = { binary: "yt-dlp", prefix: [] };
 
   async prepare(): Promise<void> {
@@ -116,6 +121,11 @@ class ReferenceTranscriptReader {
       this.command = { binary: "uvx", prefix: ["--python", "3.12", "yt-dlp"] };
       await execute(this.command.binary, [...this.command.prefix, "--version"], { timeout: COMMAND_TIMEOUT_MS });
     }
+  }
+
+  /** Chạy yt-dlp với cấu hình đã chọn ở `prepare` và trả stdout. */
+  async run(args: string[]): Promise<string> {
+    return runReferenceYtDlp(this.command, args);
   }
 
   async search(keyword: string, count: number): Promise<LifeReferenceCandidate[]> {

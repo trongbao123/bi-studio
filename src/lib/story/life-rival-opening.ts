@@ -12,7 +12,7 @@ export const RIVAL_OPENING_STYLES = [OpeningStyle.RIVAL_QUOTE, OpeningStyle.RIVA
 type RivalSampleKind = OpeningStyle | RivalBodySample;
 
 /** Thứ tự mẫu trong khoá life.rival_samples: bốn kiểu mở rồi mẫu thân truyện và mẫu mời giữa truyện. */
-const RIVAL_SAMPLE_ORDER: readonly RivalSampleKind[] = [...RIVAL_OPENING_STYLES, RivalBodySample.BODY, RivalBodySample.BODY_CTA];
+export const RIVAL_SAMPLE_ORDER: readonly RivalSampleKind[] = [...RIVAL_OPENING_STYLES, RivalBodySample.BODY, RivalBodySample.BODY_CTA];
 
 /** Tập kiểu mở của đối thủ để tra O(1). */
 const RIVAL_STYLE_SET: ReadonlySet<OpeningStyle | null | undefined> = new Set(RIVAL_OPENING_STYLES);
@@ -27,22 +27,22 @@ export const LIFE_RIVAL_OPENING_SECONDS = 75;
 export const LIFE_RIVAL_OPENING_CHARS = LIFE_RIVAL_OPENING_SECONDS * LIFE_READING_CHARS_PER_SECOND;
 
 /** Câu thoại của kiểu thoại gắt nằm ngay đầu truyện. */
-const RIVAL_QUOTE_WINDOW_CHARS = 200;
+export const RIVAL_QUOTE_WINDOW_CHARS = 200;
 
 /** Câu hỏi khán giả của kiểu chào kênh nằm trong ~45 giây đầu. */
 const RIVAL_QUESTION_SECONDS = 45;
 
 /** Số ký tự đọc được trong RIVAL_QUESTION_SECONDS giây. */
-const RIVAL_QUESTION_WINDOW_CHARS = RIVAL_QUESTION_SECONDS * LIFE_READING_CHARS_PER_SECOND;
+export const RIVAL_QUESTION_WINDOW_CHARS = RIVAL_QUESTION_SECONDS * LIFE_READING_CHARS_PER_SECOND;
 
 /** Dấu mở thoại: ngoặc kép, ngoặc « » hoặc dòng mở bằng gạch thoại. */
-const SPEECH_START = /[“"«]|(?:^|\n)\s*[—–-]\s*\S/u;
+export const SPEECH_START = /[“"«]|(?:^|\n)\s*[—–-]\s*\S/u;
 
 /** Cách gọi khán giả: câu hỏi của kiểu chào kênh phải hướng tới họ. */
-const AUDIENCE_TERM = /(?<!\p{L})(?:quý\s+(?:vị|cô|bác)|cô\s+bác|anh\s+chị(?!\s+em))(?!\p{L})/iu;
+export const AUDIENCE_TERM = /(?<!\p{L})(?:quý\s+(?:vị|cô|bác)|cô\s+bác|anh\s+chị(?!\s+em))(?!\p{L})/iu;
 
 /** Dấu câu hỏi. */
-const QUESTION_MARK = "?";
+export const QUESTION_MARK = "?";
 
 /** Có phải kiểu mở của đối thủ không. */
 export function isRivalOpeningStyle(style: OpeningStyle | null | undefined): boolean {

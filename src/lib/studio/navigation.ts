@@ -1,4 +1,4 @@
-import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, FileText, FolderOpen, GitFork, Inbox, LayoutDashboard, Network, NotebookPen, Settings2, Sparkles, TrendingUp, TvMinimal, AudioLines, Music, type LucideIcon } from "lucide-react";
+import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, FileText, FolderOpen, GitFork, Inbox, LayoutDashboard, Network, NotebookPen, Settings2, Swords, Sparkles, TrendingUp, TvMinimal, AudioLines, Music, type LucideIcon } from "lucide-react";
 
 export type StudioDestination = { path: string; label: string; icon: LucideIcon; view?: string; kind?: string; hash?: string };
 export type StudioGroup = { label: string; icon: LucideIcon; links: StudioDestination[] };
@@ -42,6 +42,7 @@ export const STUDIO_SECTIONS: StudioSection[] = [
     { path: "/settings/ai", label: "AI & giọng", icon: Sparkles },
     { path: "/studio/workflow", label: "Quy trình", icon: Settings2 },
     { path: "/studio/lessons", label: "Kinh nghiệm AI", icon: NotebookPen },
+    { path: "/studio/rivals", label: "Đối thủ", icon: Swords },
   ] },
 ];
 

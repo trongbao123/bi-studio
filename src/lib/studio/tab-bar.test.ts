@@ -61,8 +61,8 @@ describe("AC-7: nhóm trang ở tab Thêm", () => {
     expect(labelsOf(MoreGroup.Daily)).toEqual(["Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
   });
 
-  it("nhóm 'Cài đặt & hệ thống' đúng 6 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.System)).toEqual(["Quy trình", "AI theo việc", "GPU", "Tình trạng hệ thống", "Kinh nghiệm AI", "Cài đặt"]);
+  it("nhóm 'Cài đặt & hệ thống' đúng 7 mục theo thứ tự", () => {
+    expect(labelsOf(MoreGroup.System)).toEqual(["Quy trình", "AI theo việc", "GPU", "Tình trạng hệ thống", "Kinh nghiệm AI", "Đối thủ", "Cài đặt"]);
   });
 
   it("mọi trang thuộc đúng một nhóm và nhãn nhóm đúng chữ", () => {
