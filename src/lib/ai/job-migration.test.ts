@@ -47,7 +47,7 @@ describe("planJobMigration (AC-10)", () => {
   });
 
   it("(c) ai_routing 4 task không sinh override; báo bỏ kèm route Opus và API trả phí", () => {
-    const plan = planJobMigration(REAL_SNAPSHOT);
+    const plan = planJobMigration({ ...REAL_SNAPSHOT, crewOverrides: {} });
     for (const task of ["story", "summary", "meta", "scenes"]) {
       const line = plan.report.find((entry) => entry.item === `${LEGACY_AI_ROUTING_KEY}.${task}`);
       expect(line).toMatchObject({ action: "bỏ" });

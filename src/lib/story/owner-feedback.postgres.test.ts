@@ -36,7 +36,7 @@ describe.skipIf(!testUrl)("owner feedback PostgreSQL contract", () => {
   it("AC-owner awaiting approval keeps video evidence and scopes writer saves", async () => {
     const [story] = await connection.insert(schema.series).values({ title: "Bộ thử", genre: "Chuyện đời", premise: "Gia đình", bible: "" }).returning();
     const [chapter] = await connection.insert(schema.chapters).values({ seriesId: story.id, number: 1, title: "Truyện", outline: "Dàn ý", content: "Bản cũ", status: "draft" }).returning();
-    const [video] = await connection.insert(schema.videos).values({ chapterId: chapter.id, status: "held", meta: { slimRewriting: true, elderRewriteState: LifeElderRewriteState.AwaitingApproval } }).returning();
+    const [video] = await connection.insert(schema.videos).values({ chapterId: chapter.id, status: "held", meta: { title: "Bản gốc", description: "", shortTitle: "", shortDescription: "", tags: [], slimRewriting: true, elderRewriteState: LifeElderRewriteState.AwaitingApproval } }).returning();
     await fixture.client`insert into life_elder_rewrites (chapter_id,source,source_version,state) values (${chapter.id},'{}','{}','awaiting_approval')`;
     const [feedback] = await connection.insert(schema.chapterFeedback).values({ chapterId: chapter.id, body: "Giữ nhân vật nhất quán" }).returning();
     const accepted = await acceptOwnerRewrite({ chapterId: chapter.id, feedbackId: feedback.id });

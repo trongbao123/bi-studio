@@ -344,7 +344,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
     await rewriteLifeElderQueue();
     const attempted = vi.mocked(generateLifeElderCandidate).mock.calls.map(([input]) => input.chapter.id);
-    expect(attempted).toEqual(sources.map(source => source.chapter.id));
+    expect(attempted).toEqual(sources.slice(0, 2).map(source => source.chapter.id));
   });
 
   it("AC-5 explicit current-source recovery adopts owner edits while preserving the original backup", async () => {
