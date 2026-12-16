@@ -6,6 +6,7 @@ import { promptList, promptText } from "@/lib/prompts/store";
 import { openingDictionIssues } from "./life-opening-diction";
 import { audibleBodyOpening } from "./life-opening-style";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { isRivalOpeningStyle } from "./life-rival-opening";
 import type { Ai, Prompt } from "./editor";
 import { preservesReadAloudFacts, readAloudBodyOpening } from "./life-read-aloud";
 import type { LifePromise } from "./life-promise";
@@ -338,11 +339,40 @@ function keptTeaserResult(o: AttachTeaserInput, parts: LifeTeaserParts): AttachT
   return { content: o.content, warning: null, openingStyle };
 }
 
-/** Viết trailer từ thân đã biên tập. Hết lượt thì trả thân và lý do để cổng chặn bản dựng. */
+/** Kiểu mở của đối thủ được giao hoặc đã lưu; null khi chương theo trailer/giữa cảnh/đồng hồ. */
+function rivalStyleOf(o: AttachTeaserInput): OpeningStyle | null {
+  const style = o.requiredOpeningStyle ?? o.openingStyle;
+
+  return style && isRivalOpeningStyle(style) ? style : null;
+}
+
+/** Kiểu mở của đối thủ nằm ngay trong thân do Writer viết: không gọi AI trailer, chỉ chấm cổng máy trên thân. */
+function rivalOpeningResult(o: AttachTeaserInput, body: string, style: OpeningStyle): AttachTeaserResult {
+  const issues = lifeTeaserIssues({ content: body, promise: o.promise, channelName: o.channelName, openingStyle: style });
+  if (issues.length) {
+    const warning = `Teaser: ${issues.join(ISSUE_SEPARATOR)}`;
+
+    return { content: body, warning };
+  }
+
+  return { content: body, openingStyle: style, warning: null };
+}
+
+/** Viết trailer từ thân đã biên tập. Hết lượt thì trả thân và lý do để cổng chặn bản dựng. Kiểu mở của đối thủ thì giữ thân và chỉ chấm. */
 export async function attachLifeTeaser(o: AttachTeaserInput): Promise<AttachTeaserResult> {
   const parts = splitLifeTeaser(o.content);
   const body = parts.body;
-  const early = bodyBlockedResult(body) ?? keptTeaserResult(o, parts);
+  const blocked = bodyBlockedResult(body);
+  if (blocked) {
+    return blocked;
+  }
+
+  const rivalStyle = rivalStyleOf(o);
+  if (rivalStyle) {
+    return rivalOpeningResult(o, body, rivalStyle);
+  }
+
+  const early = keptTeaserResult(o, parts);
   if (early) {
     return early;
   }

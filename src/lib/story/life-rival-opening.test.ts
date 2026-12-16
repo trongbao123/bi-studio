@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { RivalBodySample } from "./enums/RivalBodySample.enum";
 import { isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES } from "./life-rival-opening";
 
 beforeEach(() => installPromptPack(buildFixturePack()));
@@ -28,17 +29,18 @@ describe("LIFE-RIVAL-STYLE AC-2 xoay bốn kiểu mở", () => {
 
 describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
   it("đọc đúng mẫu theo kiểu từ khoá life.rival_samples", () => {
-    expect(lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toBe("mẫu-4");
-    expect(lifeRivalSample(OpeningStyle.RIVAL_QUOTE)).toBe("mẫu-1");
+    expect(lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toBe("[life.rival_samples#4]");
+    expect(lifeRivalSample(OpeningStyle.RIVAL_QUOTE)).toBe("[life.rival_samples#1]");
+    expect(lifeRivalSample(RivalBodySample.BODY_CTA)).toBe("[life.rival_samples#6]");
   });
 
   it("ghi đè khoá là đổi được mẫu, không đụng prompt khác", () => {
-    installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["RIVAL_QUOTE|mẫu mới"] } });
+    installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["mẫu mới"] } });
     expect(lifeRivalSample(OpeningStyle.RIVAL_QUOTE)).toBe("mẫu mới");
   });
 
   it("thiếu mẫu cho kiểu được giao thì báo lỗi rõ", () => {
-    installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["RIVAL_QUOTE|mẫu mới"] } });
+    installPromptPack({ ...buildFixturePack(), "life.rival_samples": { list: ["mẫu mới"] } });
     expect(() => lifeRivalSample(OpeningStyle.RIVAL_REFLECTION)).toThrow(/RIVAL_REFLECTION/);
   });
 

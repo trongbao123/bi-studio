@@ -12,6 +12,22 @@ export { LIFE_OPENING_NEWS_PHRASES, openingDictionIssues } from "./life-opening-
 /** Audience requests reserved for the channel introduction. */
 export const LIFE_BODY_CHANNEL_CTA = /(?:đăng k[ýí]|subscribe|theo dõi)\s+(?:cho\s+)?kênh|(?:bấm|nhấn|ấn|thả)\s+(?:nút\s+)?(?:like|thích|đăng k[ýí]|chia sẻ|chuông\s+(?:thông báo|(?:của\s+)?kênh))|(?:xin|hãy|nhớ|đừng quên)\s+(?:like|chia sẻ (?:video|kênh|tập truyện)|thích video)|chia sẻ (?:video|kênh) này/iu;
 
+/** Khoảng vị trí (tỉ lệ độ dài thân) cho phép lời mời đăng ký kênh: quanh 55–65% theo đối thủ. */
+const LIFE_BODY_CTA_WINDOW = { start: 0.5, end: 0.7 } as const;
+
+/** Có lời mời tương tác kênh nằm ngoài khoảng giữa truyện (đầu hoặc cuối truyện) không. */
+export function hasMisplacedChannelCta(body: string): boolean {
+  const pattern = new RegExp(LIFE_BODY_CHANNEL_CTA.source, "giu");
+  const length = Math.max(body.length, 1);
+  const isMisplaced = (match: RegExpMatchArray) => {
+    const position = (match.index ?? 0) / length;
+
+    return position < LIFE_BODY_CTA_WINDOW.start || position > LIFE_BODY_CTA_WINDOW.end;
+  };
+
+  return [...body.matchAll(pattern)].some(isMisplaced);
+}
+
 /** Cụm bị cấm trong mọi truyện (AI đã chép nguyên văn từ ví dụ prompt). */
 export function lifeBannedPhrases(): string[] {
   return promptList(LifePromptKey.BannedPhrases);

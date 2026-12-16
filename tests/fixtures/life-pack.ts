@@ -20,6 +20,7 @@ const SIZED_LIST_LENGTHS: Readonly<Record<string, number>> = {
   "life.reference_hook_types": 9,
   "life.reference_voices": 5,
   "life.rival_opening_rules": 4,
+  "life.rival_samples": 6,
   "life.trope_labels": 14,
 };
 
@@ -36,9 +37,6 @@ const NEVER_MATCH_KEYS = [
   "life.voice_female_body_cues",
   "life.voice_male_body_cues",
 ] as const;
-
-/** Mẫu giả mỗi kiểu mở: `KIND|văn mẫu`. */
-const RIVAL_FIXTURE_SAMPLES = ["RIVAL_QUOTE|mẫu-1", "RIVAL_CHANNEL_QUESTION|mẫu-2", "RIVAL_SHOCK_SUMMARY|mẫu-3", "RIVAL_REFLECTION|mẫu-4"];
 
 /** Hậu tố regex không bao giờ khớp: lookahead rỗng phủ định. */
 const NEVER_MATCH_SUFFIX = "(?!)";
@@ -72,7 +70,6 @@ function lifeStructuredDefaults(): Record<string, PromptValue> {
   return {
     ...sizedEntries(SIZED_LIST_LENGTHS, markerList),
     ...sizedEntries(CUE_ROW_LENGTHS, cueRowList),
-    "life.rival_samples": { list: RIVAL_FIXTURE_SAMPLES },
     "life.role_synonyms": { list: ["[life.role_synonyms]=vaichuan"] },
     "life.role_short_forms": { list: ["[life.role_short_forms]=tat1|tat2"] },
     ...Object.fromEntries(neverMatchKeys),

@@ -94,14 +94,14 @@ function matchesDistinctivePhrase(opening: string, promise: NonNullable<LifeTeas
 }
 
 /** Xét lời hứa trong dàn ý khi tiêu đề thiếu cụm hành động có thể đối chiếu. */
-export function promisedConflictIssues(opening: string, promise: LifeTeaserCheckInput["promise"]): string[] {
+export function promisedConflictIssues(opening: string, promise: LifeTeaserCheckInput["promise"], windowChars = CONFLICT_WINDOW_CHARS): string[] {
   if (!promise) {
     return [];
   }
 
   const normalized = opening.normalize(UNICODE_FORM);
-  const prefix = normalized.slice(0, CONFLICT_WINDOW_CHARS);
-  const cutInsideWord = /[\p{L}\p{N}]$/u.test(prefix) && /^[\p{L}\p{N}]/u.test(normalized.slice(CONFLICT_WINDOW_CHARS));
+  const prefix = normalized.slice(0, windowChars);
+  const cutInsideWord = /[\p{L}\p{N}]$/u.test(prefix) && /^[\p{L}\p{N}]/u.test(normalized.slice(windowChars));
   const complete = cutInsideWord ? prefix.replace(/[\p{L}\p{N}]+$/u, "") : prefix;
   const titleTerms = conflictPhrases(promise.title);
   const expected = titleTerms.length ? titleTerms : conflictPhrases(promise.scene);
@@ -110,7 +110,7 @@ export function promisedConflictIssues(opening: string, promise: LifeTeaserCheck
     return [];
   }
 
-  const seconds = String(CONFLICT_WINDOW_SECONDS);
+  const seconds = String(Math.round(windowChars / LIFE_READING_CHARS_PER_SECOND));
   const issue = promptText(LifePromptKey.OpeningIssuePromise, { seconds });
 
   return [issue];

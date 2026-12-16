@@ -13,6 +13,12 @@ export const LIFE_ELDER_DEFAULT_AGE = 68;
 export const LIFE_ELDER_SEARCH_KEYWORDS = ["tâm sự tuổi già", "chuyện tuổi già con cái bất hiếu", "tuổi xế chiều", "tuổi già tiền phòng thân"] as const;
 /** Numeric identity must be stated in the source body, outside quoted speech. */
 export const LIFE_ELDER_IDENTITY_PATTERN = /(?:^|[.!?\n]\s*)[Tt]ôi\s+(?:(?:tên\s+là|là|tên)\s+(?:(bà|ông)\s+)?\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*)?(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
+/** Người dẫn xưng "tôi" ngoài thoại (câu mở bằng "Tôi"): thân ngôi thứ nhất, không dùng danh xưng ngôi ba làm bằng chứng người kể. */
+export const LIFE_ELDER_FIRST_PERSON_NARRATION = /(?:^|[.!?\n]\s*)[Tt]ôi(?!\p{L})/u;
+/** Danh xưng nữ (chữ thường) trong lời dẫn ngôi thứ ba. */
+export const THIRD_PERSON_FEMALE_TITLE = "bà";
+/** Ngôi thứ ba: người dẫn nêu "bà/ông <Tên>, năm nay N tuổi" ngoài thoại; nhóm 1 là danh xưng, nhóm 2 là tuổi. */
+export const LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN = /(?<![\p{L}\p{M}])([Bb]à|[Ôô]ng)\s+\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
 /** Bound local temporal context so identity checking remains linear in body length. */
 export const LIFE_ELDER_AGE_CONTEXT_CHARS = 32;
 /** An age explicitly attached to a historical event is not a present identity. */

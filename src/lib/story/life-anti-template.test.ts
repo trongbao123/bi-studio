@@ -255,14 +255,14 @@ describe("lifeAvoidFromStories — AC-9 'câu mở đầu' lấy từ THÂN, kh�
 describe("LIFE-RIVAL-STYLE AC-5 CTA đăng ký giữa truyện", () => {
   const cta = "Nếu quý vị thấy câu chuyện này chạm đến lòng mình, xin bấm đăng ký kênh để nghe tiếp.";
   const fill = (percent: number) => "Bà Lân ngồi lặng bên hiên nhà. ".repeat(percent * 4);
-  const bodyWithCtaAt = (percent: number) => `${fill(percent)}${cta} ${fill(100 - percent)}`;
+  const bodyCtaAt = (percent: number) => `${fill(percent)}${cta} ${fill(100 - percent)}`;
 
   it.each([55, 60, 65])("CTA ở %s% độ dài hợp lệ", percent => {
-    expect(hasMisplacedChannelCta(bodyWithCtaAt(percent))).toBe(false);
+    expect(hasMisplacedChannelCta(bodyCtaAt(percent))).toBe(false);
   });
 
   it.each([0, 10, 90, 100])("CTA ở %s% độ dài bị chặn", percent => {
-    expect(hasMisplacedChannelCta(bodyWithCtaAt(percent))).toBe(true);
+    expect(hasMisplacedChannelCta(bodyCtaAt(percent))).toBe(true);
   });
 
   it("không có CTA thì không lỗi", () => {
@@ -270,7 +270,7 @@ describe("LIFE-RIVAL-STYLE AC-5 CTA đăng ký giữa truyện", () => {
   });
 
   it("một CTA đúng chỗ cộng một CTA ở đầu vẫn bị chặn", () => {
-    expect(hasMisplacedChannelCta(`${cta} ${bodyWithCtaAt(60)}`)).toBe(true);
+    expect(hasMisplacedChannelCta(`${cta} ${bodyCtaAt(60)}`)).toBe(true);
   });
 });
 

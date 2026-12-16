@@ -193,6 +193,14 @@ export enum LifePromptVar {
   Names = "names",
   /** Biến `{{openingWords}}` của template chuyện đời. */
   OpeningWords = "openingWords",
+  /** Khối yêu cầu mở đầu theo kiểu được giao. */
+  OpeningBlock = "openingBlock",
+  /** Luật của kiểu mở được giao. */
+  OpeningRule = "openingRule",
+  /** Văn mẫu của kiểu mở được giao. */
+  OpeningSample = "openingSample",
+  /** Mẫu thân truyện và mời giữa truyện. */
+  BodySample = "bodySample",
   /** Biến `{{outline}}` của template chuyện đời. */
   Outline = "outline",
   /** Biến `{{pacing}}` của template chuyện đời. */

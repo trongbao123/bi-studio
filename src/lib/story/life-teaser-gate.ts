@@ -9,6 +9,7 @@ import { combineOpeningGate, openingGateVerdict, shouldPolishOpening } from "./e
 import { isLifeStory } from "./life";
 import { lifePromiseOf } from "./life-promise";
 import { assembleLifeTeaser, lifeNarratorFirstPerson, splitLifeTeaser } from "./life-teaser";
+import { lifeOpeningStyleFor } from "./life-rival-opening";
 import { attachLifeTeaser } from "./life-teaser-step";
 
 /** Kết quả một cổng kịch bản: content sau xử lý, trạng thái cổng gộp, và cảnh báo khi cho qua dù điểm chưa tới ngưỡng. */
@@ -75,11 +76,13 @@ type TeaserGateInput = {
 /** Gắn teaser rồi gộp verdict vào cổng (ghi kết quả lên `job`). */
 async function attachTeaser(o: TeaserGateInput, job: CrewJobHandle): Promise<GateOutcome> {
   const channelName = channelProfile(o.s.channel).youtubeTitle ?? o.s.title;
+  const requiredOpeningStyle = o.chapter.openingStyle ? undefined : lifeOpeningStyleFor(o.chapter.number);
   const attached = await attachLifeTeaser({
     content: o.outcome.content,
     promise: lifePromiseOf(o.chapter),
     channelName,
     openingStyle: o.chapter.openingStyle,
+    requiredOpeningStyle,
     narratorFirstPerson: lifeNarratorFirstPerson(o.chapter.outline),
     ai: o.ai,
   });

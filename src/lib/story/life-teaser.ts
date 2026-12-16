@@ -4,6 +4,7 @@ import { bridgeAnchorTerms, bridgeStopWords, eventTerms, lifeBridgeCauseTerms, l
 import { UNICODE_FORM, type LifePromise } from "./life-promise";
 import { openingDictionIssues } from "./life-opening-diction";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { isRivalOpeningStyle, LIFE_RIVAL_OPENING_CHARS, rivalOpeningEvidenceIssues } from "./life-rival-opening";
 
 import { containsTerm, normalizedWords, normalizeText, normalizeSpokenQuantities, sentencesOf, termHits, wordNgrams } from "./life-teaser-text";
 import {
@@ -551,6 +552,12 @@ type OpeningEvidenceCheck = {
 
 /** Mỗi lỗi chỉ được phản hồi một lần khi hai bản thân cùng thiếu bằng chứng. */
 function openingEvidenceIssues({ lead, check, style }: OpeningEvidenceCheck): string[] {
+  if (isRivalOpeningStyle(style)) {
+    const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(PARAGRAPH_JOINER);
+
+    return rivalOpeningEvidenceIssues(style, spoken);
+  }
+
   const original = check.sourceBody ?? lead.rest;
   const sourceBodies = new Set([lead.rest, original]);
   const issues: string[] = [];
@@ -570,6 +577,32 @@ function openingEvidenceIssues({ lead, check, style }: OpeningEvidenceCheck): st
   return distinctIssues;
 }
 
+/** Đầu vào chấm xung đột tiêu đề và biến cố ở phần đầu. */
+type LeadEventCheck = {
+  /** Lời đọc cuối và thân sẽ được lưu. */
+  lead: LeadParts;
+  /** Lời hứa của chương đang chấm. */
+  promise: LifeTeaserCheckInput["promise"];
+  /** Kiểu mở của đối thủ nằm ngay trong thân. */
+  isRival: boolean;
+};
+
+/** Xung đột tiêu đề và biến cố đầu truyện: kiểu của đối thủ chấm trên ~75 giây đầu ghép, kiểu khác chấm đoạn dẫn và thân sau đó. */
+function leadEventIssues({ lead, promise, isRival }: LeadEventCheck): string[] {
+  if (isRival) {
+    const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(" ");
+    const rivalConflict = promisedConflictIssues(spoken, promise, LIFE_RIVAL_OPENING_CHARS);
+    const rivalEvent = bodyEventIssues(spoken);
+
+    return [...rivalConflict, ...rivalEvent];
+  }
+
+  const conflict = promisedConflictIssues(lead.first, promise);
+  const event = bodyEventIssues(lead.rest);
+
+  return [...conflict, ...event];
+}
+
 /** Chấm nguyên bản ghép và nguồn của chương, kể cả ở lượt duyệt lại. */
 export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
   const lead = leadParts(check.content);
@@ -580,14 +613,15 @@ export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
     return [promptText(LifePromptKey.TeaserIssueLeadLength, { length: String(length), min: String(LIFE_TRAILER_MIN_CHARS), max: String(LIFE_TRAILER_MAX_CHARS) })];
   }
 
-  const issues = promisedConflictIssues(lead.first, check.promise);
-  issues.push(...bodyEventIssues(lead.rest));
+  const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(" ");
+  const isRival = isRivalOpeningStyle(style);
+  const issues = leadEventIssues({ lead, promise: check.promise, isRival });
   const leadChars = length + lead.second.length;
-  if (style !== OpeningStyle.TRAILER && leadChars > LIFE_LEAD_MAX_CHARS) {
+  const isLeadOver = style !== OpeningStyle.TRAILER && !isRival && leadChars > LIFE_LEAD_MAX_CHARS;
+  if (isLeadOver) {
     issues.push(leadOverIssue(leadChars));
   }
 
-  const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(" ");
   const opening = spoken.slice(0, LIFE_OPENING_LISTENING_CHARS);
   issues.push(...repeatedOpeningIssues(lead), ...openingDictionIssues(opening));
   issues.push(...repeatedOpeningMentionIssues({ opening, promise: check.promise }));

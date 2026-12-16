@@ -15,6 +15,7 @@ import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseBlock, lifeP
 import { lifeElderProfileBlock, lifeElderRule } from "./life-elder";
 import { lifeTitleRule } from "./life-title";
 import { lifeThumbPromptB, lifeThumbTextRule } from "./life-thumb";
+import { lifeRivalBodySamples, lifeRivalOpeningBlock } from "./life-rival-opening";
 
 export { lifeActs, lifeTitleRule, lifeThumbTextRule };
 
@@ -23,14 +24,14 @@ export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.g
 
 /**
  * Chủ kênh 18/11/2026: bản 10–14 phút "ngắn quá không ăn thua" → một truyện liền mạch ≥ 1 tiếng, không chia chương.
- * Đo #68/#69 (ivoi, tốc độ gốc): ~177 từ/phút. 17.000 từ ≈ 96 phút (lượt KẾT luôn ≥ 3.000 từ nên tối thiểu ~15.800 từ ≈ 89 phút); bản đang dùng là LIFE_AB_WORDS[60].
+ * Chủ kênh 16/12/2026 chốt ~25.000 từ (đối thủ 71–204 phút, đa số 87–167): ở ~177 từ/phút của giọng đọc ≈ 141 phút. Bản đang dùng là LIFE_AB_WORDS[60].
  */
-export const LIFE_TARGET_WORDS = 17000;
+export const LIFE_TARGET_WORDS = 25000;
 /**
  * Độ dài truyện chuyện đời. A/B 60/90 (1/12/2026) đã CHỐT 60 phút (10/12/2026): xem TB kẹt ~8,5 phút dù 60 hay 90
  * → bản 90 chỉ kéo tỷ lệ giữ chân xuống; 60 phút vẫn đủ dài cho quảng cáo giữa video. Ghi vào meta.lengthVariant.
  */
-export const LIFE_AB_WORDS = { 90: 17000, 60: 11000 } as const;
+export const LIFE_AB_WORDS = { 90: 17000, 60: 25000 } as const;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- giữ chữ ký cũ cho nơi gọi (meta.lengthVariant)
 export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
 export const lifeTargetWords = (chapterNumber: number) => LIFE_AB_WORDS[lifeLengthVariant(chapterNumber)];
@@ -38,7 +39,7 @@ export const LIFE_TURNS_TARGET = 16;
 
 /** Số phút nghe ước tính để ghi vào prompt (~177 từ/phút). */
 export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
-/** Mỗi lượt gọi AI viết ~1/4 truyện 11.000 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): ranh lượt rơi vào giữa hồi 2, 3, 4 và hết ở hồi 5 — lệch ranh hồi (10/25/25/25/15%) không quá ~1.000 từ. */
+/** Mỗi lượt gọi AI viết ~2.750 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): truyện 25.000 từ ≈ 9–10 lượt. */
 export const LIFE_PART_WORDS = 2750;
 
 /**
@@ -136,7 +137,8 @@ export function lifeWriterSystem(s: LifeWriterContext): string {
   const styleCompact = lifeStyleCompact();
   const voice = s.style || lifeStyle();
 
-  const system = promptText(LifePromptKey.WriterSystem, { direction, pacing, styleCompact, voice });
+  const bodySample = lifeRivalBodySamples();
+  const system = promptText(LifePromptKey.WriterSystem, { direction, pacing, styleCompact, voice, bodySample });
 
   if (!elderAudience) {
     return system;
@@ -190,6 +192,7 @@ function chapterVars(s: Series, chapter: Chapter, avoid: LifeAvoid | undefined, 
     partWords: String(LIFE_PART_WORDS),
     actLines,
     planLine: promptText(planKey),
+    openingBlock: lifeRivalOpeningBlock(chapter.number),
   };
 
   return vars;
