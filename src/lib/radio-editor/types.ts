@@ -1,5 +1,6 @@
 import type { SceneFraming, SceneMotion } from "./enums/SceneCamera.enum";
 import type { RadioScene } from "../../../pipeline/enums/RadioScene.enum";
+import type { EdlShot } from "../crew/edl";
 
 /** Câu theo đồng hồ của toàn video, giữ chỉ số nguồn qua mọi lần chỉnh chữ. */
 export interface RadioEditorCue {
@@ -21,6 +22,8 @@ export interface RadioEditorCue {
 export interface RadioEditorSegment {
   /** Sắc thái được ghi trong EDL của bản xuất. */
   sceneLabel?: string;
+  /** Shot của cảnh này trong EDL cùng asset, để dựng lại giữ chuyển động máy quay và hoà cảnh. */
+  originalShot?: EdlShot;
   /** Cỡ cảnh và chuyển động được chọn trong nháp. */
   camera?: { framing: SceneFraming; motion: SceneMotion };
   /** Vị trí gốc, đếm từ 0 trong toàn video. */

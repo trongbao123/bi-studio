@@ -2,6 +2,7 @@ import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
 import { RADIO_EXPORT_CONTRACT } from "@/lib/radio-editor/constants/export.constant";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { sceneCameraFilter } from "./scene-camera-filter";
+import { renderLifeSceneMotion } from "./life-scene-motion";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -212,6 +213,12 @@ async function renderSceneImage({ dir, snapshot, segment }: SceneImageRequest) {
   const image = path.join(dir, name);
   await downloadReleaseAsset(imageId, image);
   const still = path.join(dir, `still-${segment.index}.mp4`);
+  if (!segment.camera) {
+    await renderLifeSceneMotion({ dir, image, segment, seconds, out: still });
+
+    return still;
+  }
+
   await ffmpeg(["-loop", "1", "-i", image, "-t", String(seconds), "-vf", sceneCameraFilter(segment.camera, seconds), ...RADIO_ENCODER, still]);
 
   return still;

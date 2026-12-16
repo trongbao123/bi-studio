@@ -134,8 +134,9 @@ export function buildRadioEditorSource(recording: RadioEditorInput): RadioEditor
     const firstLine = cues[firstCue]?.text ?? previewText;
     const emotion = life?.confirmed ? recording.lifeSource?.edl.shots[index]?.emotion : undefined;
     const sceneLabel = emotion && SCENE_EMOTION_LABEL[emotion];
+    const originalShot = life?.confirmed ? recording.lifeSource?.edl.shots[index] : undefined;
     const imageFile = file && posterUrl ? file : portraitFile;
-    segments.push({ index, start: scene.start, end: scene.end, scene: scene.scene, clipId, posterUrl, firstLine, sceneLabel, portraitFile: imageFile, needsTts: false });
+    segments.push({ index, start: scene.start, end: scene.end, scene: scene.scene, clipId, posterUrl, firstLine, sceneLabel, originalShot, portraitFile: imageFile, needsTts: false });
   }
   const clips = recording.clips.filter(clip => clip.selectable).map(({ id, scene, seconds, posterUrl, previewUrl }) => ({ id, scene, seconds, posterUrl, previewUrl }));
   const duration = segments.at(-1)?.end ?? recording.durationSec ?? 0;

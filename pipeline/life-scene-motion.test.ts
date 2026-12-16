@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultEdl } from "@/lib/crew/edl";
+import { defaultEdl, shotIdOf } from "@/lib/crew/edl";
 import type { RadioEditorSegment } from "@/lib/radio-editor/types";
 
 const shotCalls: unknown[][] = [];
@@ -15,7 +15,7 @@ vi.mock("./render", () => ({
 
 const { renderLifeSceneMotion } = await import("./life-scene-motion");
 
-const edl = defaultEdl([{ id: "s0", start: 0, end: 8 }, { id: "s1", start: 8, end: 16 }], "chuyen-doi");
+const edl = defaultEdl([{ id: shotIdOf(0), start: 0, end: 8 }, { id: shotIdOf(1), start: 8, end: 16 }], "chuyen-doi");
 
 function segment(overrides: Partial<RadioEditorSegment>): RadioEditorSegment {
   return { index: 1, start: 8, end: 16, scene: "village" as never, clipId: null, posterUrl: null, firstLine: "", portraitFile: "long-img-1.jpg", needsTts: false, originalShot: edl.shots[1], ...overrides };

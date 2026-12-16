@@ -1,6 +1,7 @@
 "use client";
 
-import { LIFE_SPEECH_RESTRICTION } from "@/lib/radio-editor/constants/scene-label.constant";
+import { isMotionClipScene } from "@/lib/radio-editor/scene-motion";
+import { LIFE_SPEECH_RESTRICTION, MOTION_CLIP_CAPTION_WARNING } from "@/lib/radio-editor/constants/scene-label.constant";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 
 import { SceneCamera } from "./scene-camera";
@@ -49,7 +50,7 @@ interface InspectorProps {
 }
 
 /** Lưu phụ đề độc lập với lời cần đọc lại. */
-function CaptionControls({ model, cue, suggestion, busy, onSave, onCue }: InspectorProps) {
+function CaptionControls({ model, segment, cue, suggestion, busy, onSave, onCue }: InspectorProps) {
   const [mode, setMode] = useState<RadioEditKind.Speech | RadioEditKind.Caption>(RadioEditKind.Caption);
   const [caption, setCaption] = useState(cue?.text ?? "");
   const [speech, setSpeech] = useState(cue?.speechText ?? "");
@@ -96,6 +97,7 @@ function CaptionControls({ model, cue, suggestion, busy, onSave, onCue }: Inspec
         />
       </label>
       {model.lifeScenes && <p className="ve-hint">{LIFE_SPEECH_RESTRICTION}</p>}
+      {model.lifeScenes && isMotionClipScene(segment) && mode === RadioEditKind.Caption && <p className="ve-hint">{MOTION_CLIP_CAPTION_WARNING}</p>}
       {mode === RadioEditKind.Speech && <p className="ve-hint">Khi xuất, runner sẽ đọc lại đoạn này.</p>}
       <button
         className="ve-save"

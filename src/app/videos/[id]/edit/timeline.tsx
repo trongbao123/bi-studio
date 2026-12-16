@@ -3,6 +3,7 @@
 import { SCENE_MOTION_LABEL } from "@/lib/radio-editor/constants/scene-label.constant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Captions, Film, Mic2, Music2, ZoomIn } from "lucide-react";
+import { stillSceneMotionLabel } from "@/lib/radio-editor/scene-motion";
 import { defaultTimelineScale, mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
 import type { RadioEditorModel } from "@/lib/radio-editor/types";
 import { SCENE_LABELS } from "@/app/studio/assets/radio-scenes";
@@ -21,8 +22,6 @@ const TRACKS = [
 
 /** Các lớp có trong bản dựng Chuyện đời. */
 const LIFE_TRACKS = [[Captions, "Lời"], [Film, "Cảnh"], [Camera, "Máy quay"], [Music2, "Tiếng động"], [Mic2, "Giọng"]] as const;
-/** Nhãn khi giữ máy quay của bản xuất. */
-const ORIGINAL_CAMERA_LABEL = "Theo bản dựng";
 
 /** Dữ liệu các làn và điều khiển vị trí phát. */
 interface TimelineProps {
@@ -174,7 +173,7 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
                 </button>
               ))}
             </div>
-            {model.lifeScenes && <div className="ve-track scenes">{model.segments.map(s => <button key={s.index} onClick={() => onSelect(s.index)} style={{left: s.start * scale, width: (s.end-s.start)*scale}}>{s.camera ? SCENE_MOTION_LABEL[s.camera.motion] : ORIGINAL_CAMERA_LABEL}</button>)}</div>}
+            {model.lifeScenes && <div className="ve-track scenes">{model.segments.map(s => <button key={s.index} onClick={() => onSelect(s.index)} style={{left: s.start * scale, width: (s.end-s.start)*scale}}>{s.camera ? SCENE_MOTION_LABEL[s.camera.motion] : stillSceneMotionLabel(s)}</button>)}</div>}
             <div className="ve-track music">
               {model.effects?.map((effect, index) => <span key={index} style={{position: "absolute", left: effect.at * scale, width: effect.duration * scale}} title={effect.type}>{effect.type}</span>)}
               <span>{model.music.join(" · ") || (!model.effects?.length && "Chưa có thông tin âm thanh")}</span>
