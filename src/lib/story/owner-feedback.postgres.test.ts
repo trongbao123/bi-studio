@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { openLifeElderTestDatabase } from "../../../tests/fixtures/life-elder-postgres";
 import * as schema from "@/db/schema";
-import { acceptOwnerRewrite, ownerRewriteInstruction } from "./owner-feedback";
+import { acceptOwnerRewrite, ownerLearningForSeries, ownerRewriteInstruction } from "./owner-feedback";
 import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
 import { saveWritableChapter } from "./life-elder-hold";
 
@@ -50,4 +50,21 @@ describe.skipIf(!testUrl)("owner feedback PostgreSQL contract", () => {
     expect(retainedVideo).toEqual(video);
     expect(await acceptOwnerRewrite({ chapterId: chapter.id, feedbackId: feedback.id })).toBeNull();
   });
+  it("AC-owner learning excludes old and unrelated notes and caps total characters", async () => {
+    const [story] = await connection.insert(schema.series).values({ title: "Bộ riêng", genre: "Chuyện đời", premise: "Nhà", bible: "" }).returning();
+    const [chapter] = await connection.insert(schema.chapters).values({ seriesId: story.id, number: 1, title: "Truyện riêng", outline: "Dàn ý" }).returning();
+    const [otherStory] = await connection.insert(schema.series).values({ title: "Khác", genre: "Chuyện đời", premise: "", bible: "" }).returning();
+    const [otherChapter] = await connection.insert(schema.chapters).values({ seriesId: otherStory.id, number: 1, title: "Khác", outline: "" }).returning();
+    await connection.insert(schema.chapterFeedback).values([
+      { chapterId: otherChapter.id, body: "Sai bộ truyện" },
+      { chapterId: chapter.id, body: "Đã quá hạn", createdAt: new Date(Date.now() - 31 * 86400000) },
+      { chapterId: chapter.id, body: "Góp ý trước", createdAt: new Date(Date.now() - 86400000) },
+      { chapterId: chapter.id, body: "Góp ý sau" },
+    ]);
+    expect(await ownerLearningForSeries(story.id)).toBe("Góp ý sau\nGóp ý trước");
+    const latest = "a".repeat(2000);
+    await connection.insert(schema.chapterFeedback).values({ chapterId: chapter.id, body: latest });
+    expect(await ownerLearningForSeries(story.id)).toBe(latest.slice(0, 1500));
+  });
+
 });

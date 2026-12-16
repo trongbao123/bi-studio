@@ -75,7 +75,7 @@ export async function holdOwnerRewrite(chapterId: number): Promise<void> {
 export async function ownerLearningForSeries(seriesId: number): Promise<string> {
   const [history] = await db().execute(sql`select left(string_agg(notes.body, chr(10) order by notes.created_at desc, notes.id desc), 1500) as guidance
     from (select f.id, f.created_at, left(f.body, 1500) as body from chapter_feedback f
-      join chapters c on c.id=f.chapter_id where c.series_id=${seriesId} and f.created_at >= now()-interval '30 days'
+      join chapters c on c.id=f.chapter_id where c.series_id=${seriesId} and f.created_at between now()-interval '30 days' and now()
       order by f.created_at desc, f.id desc limit 750) notes`);
   const guidance = String(history?.guidance ?? "");
 
