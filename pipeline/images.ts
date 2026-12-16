@@ -10,7 +10,9 @@ import { cliReady, codexImage } from "@/lib/ai/cli";
 import { GrokContentFilteredError, grokImage } from "@/lib/ai/grok";
 import { saveGrokAuthRefresh, withGrokAuth } from "@/lib/ai/grok-auth";
 import { saveSecret } from "@/lib/secrets";
-import { codexLeaseHolder, readCodexAuthFromDb, readCodexLease, runCodexRefreshUnderLease } from "@/lib/ai/codex-lease";
+import { codexNeedsRefresh, withCodexAccountAuth } from "@/lib/ai/codex-lease";
+import { CLOUDFLARE_IMAGE_PROVIDER, CODEX_CLI_KIND, CODEX_IMAGE_PROVIDER, type CodexAccount } from "@/lib/constants/codex-account.constant";
+import { drawOnCodexAccounts, hasCodexAccount } from "./codex-draw-accounts";
 import { artStyle } from "./prompts";
 import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
@@ -72,9 +74,20 @@ export function preferRoute(list: ImageRoute[], prefer: ImageProviderId | undefi
   return first ? [first, ...list.filter((r) => r !== first)] : list;
 }
 
-/** Có key cho AI vẽ này không (Cloudflare không token thì vẫn chạy bằng Pollinations). */
-const hasKey = (p: ImageProviderId) =>
-  p === "cloudflare" || (Boolean(process.env[IMAGE_PROVIDERS.find((x) => x.id === p)!.env]) && (p !== "codex" || cliReady("codex")));
+/** Có key cho AI vẽ này không (Cloudflare không token thì vẫn chạy bằng Pollinations; Codex cần Pro hoặc Plus + CLI). */
+const hasKey = (p: ImageProviderId) => {
+  if (p === CLOUDFLARE_IMAGE_PROVIDER) return true;
+
+  if (p === CODEX_IMAGE_PROVIDER) {
+    const codexReady = hasCodexAccount() && cliReady(CODEX_CLI_KIND);
+
+    return codexReady;
+  }
+
+  const providerEnv = IMAGE_PROVIDERS.find((x) => x.id === p)!.env;
+
+  return Boolean(process.env[providerEnv]);
+};
 
 let routes: ImageRoute[] | null = null;
 
@@ -144,46 +157,27 @@ export function softenPrompt(prompt: string) {
   return promptText(PipelinePromptKey.ImageSoftenPrompt, { clean });
 }
 
-/**
- * Token Codex sắp hết hạn → chỉ MỘT lượt gọi được chạy (lượt đó làm mới token), các lượt khác chờ rồi dùng token mới.
- * Trước đây nhiều cảnh vẽ song song cùng làm mới bằng một refresh token → OpenAI báo "refresh token was already used"
- * và khoá đăng nhập (#20, #21, 29/11/2026). Token còn hạn thì vẫn vẽ song song như cũ.
- */
-const CODEX_REFRESH_AFTER_MS = 40 * 60_000;
-let codexGate: Promise<unknown> = Promise.resolve();
-export function codexNeedsRefresh(authJson: string | undefined, now = Date.now()) {
-  try {
-    const at = Date.parse(JSON.parse(authJson ?? "{}").last_refresh ?? "");
-    return !Number.isFinite(at) || now - at > CODEX_REFRESH_AFTER_MS;
-  } catch {
-    return true;
-  }
-}
-/** Token cần làm mới: để job giữ lease làm mới, job khác chờ rồi dùng token mới (không bao giờ dùng token cũ). */
-function runCodexRefresh<T>(fn: (auth: string) => Promise<T>): Promise<T> {
-  if (!codexNeedsRefresh(process.env.CODEX_AUTH_JSON)) return fn(process.env.CODEX_AUTH_JSON!);
-  return runCodexRefreshUnderLease({
-    holder: codexLeaseHolder(),
-    fn,
-    currentAuth: () => process.env.CODEX_AUTH_JSON,
-    readAuth: readCodexAuthFromDb,
-    readLease: readCodexLease,
-    needsRefresh: codexNeedsRefresh,
-    sleep,
-  });
-}
+export { codexNeedsRefresh };
 
-async function withCodexAuth<T>(fn: (auth: string) => Promise<T>): Promise<T> {
-  await codexGate.catch(() => {});
-  if (!codexNeedsRefresh(process.env.CODEX_AUTH_JSON)) return fn(process.env.CODEX_AUTH_JSON!);
-  const run = codexGate.catch(() => {}).then(() => runCodexRefresh(fn));
-  codexGate = run;
-  return run;
-}
+/** Đầu vào vẽ một ảnh bằng một acc Codex cụ thể. */
+type CodexDrawRequest = {
+  /** Acc Codex vẽ ảnh này. */
+  account: CodexAccount;
+  /** Prompt ảnh. */
+  prompt: string;
+  /** File ảnh đích. */
+  outFile: string;
+  /** Tên model ghi hạn mức. */
+  model: string;
+  /** Khung hình, seed, ảnh tham chiếu. */
+  opts: DrawOpts;
+};
 
-async function codexDraw(prompt: string, outFile: string, model: string, opts: DrawOpts) {
+/** Vẽ một ảnh bằng `drawRequest.account`; token xoay lưu vào đúng secret của acc đó. */
+async function codexDraw(drawRequest: CodexDrawRequest) {
+  const { account, prompt, outFile, model, opts } = drawRequest;
   const drawOnceCodex = (p: string) =>
-    withCodexAuth((auth) => codexImage(auth, p, aspect(opts), (fresh) => saveSecret("CODEX_AUTH_JSON", fresh), opts.refs ?? []));
+    withCodexAccountAuth(account, (auth) => codexImage(auth, p, aspect(opts), (fresh) => saveSecret(account.env, fresh), opts.refs ?? []));
   // Lượt không có công cụ vẽ: thử lại Codex vài lần trước khi bỏ sang AI vẽ dự phòng (Grok tốn credit, có thể đã hết).
   const draw = async (p: string): Promise<Buffer> => {
     for (let attempt = 0; ; attempt++) {
@@ -269,7 +263,12 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
   for (const r of drawRoutes) {
     try {
       const model = r.model || DEFAULT_IMAGE_MODEL[r.provider];
-      if (r.provider === "codex") await codexDraw(prompt, outFile, model, opts);
+      if (r.provider === CODEX_IMAGE_PROVIDER) {
+        const drawOnAccount = (account: CodexAccount, accountModel: string) => codexDraw({ account, prompt, outFile, model: accountModel, opts });
+        const codexModel = await drawOnCodexAccounts({ proModel: model, draw: drawOnAccount, errorSpendsQuota: isModerationBlock });
+
+        return codexModel;
+      }
       else if (r.provider === "grok") await grokDraw(prompt, outFile, model, opts);
       else if (r.provider === "gemini") await geminiImage(prompt, outFile, model, opts);
       else if (r.provider === "openai") await openaiImage(prompt, outFile, model, opts);

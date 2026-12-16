@@ -4,7 +4,7 @@ import type { LiveStatus } from "./types";
 
 /** Tên model trong ai_usage ứng với từng nguồn vẽ ảnh (xem `drawOnce` ở pipeline/images.ts; "codex (gói)" là dòng hết lượt gói Codex do CLI ghi). */
 const IMAGE_PROVIDER_MODEL: Record<ImageProviderId, RegExp> = {
-  codex: /^(gpt-image|codex) \(gói\)$/i,
+  codex: /^(gpt-image|codex)( Plus)? \(gói\)$/i,
   grok: /^grok-imagine/i,
   cloudflare: /^@cf\//i,
   deepinfra: /black-forest-labs\//i,

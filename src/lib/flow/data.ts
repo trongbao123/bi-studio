@@ -168,7 +168,7 @@ export async function loadFlowPage(
     trends: trendsView(trends),
     compiledInto,
     ai: {
-      image: pickImageModel({ tracked, usage, configured: configuredImageModel(normalizeImageRouting(setting[IMAGE_ROUTING_KEY]), Boolean(process.env.CODEX_AUTH_JSON)) }),
+      image: pickImageModel({ tracked, usage, configured: configuredImageModel(normalizeImageRouting(setting[IMAGE_ROUTING_KEY]), Boolean(process.env.CODEX_AUTH_JSON || process.env.CODEX_TEXT_AUTH_JSON)) }),
       text: {
         writer: resolveJobChain("writer", jobOverrides).routes,
         seo: resolveJobChain("seo", jobOverrides).routes,

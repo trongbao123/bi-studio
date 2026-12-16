@@ -13,6 +13,7 @@ import { loadJobOverrides, resolveJobChain } from "./job-routing";
 import { DEFAULT_MODEL, IMAGE_ROUTING_KEY, normalizeImageRouting, PROVIDERS, type ImageRoute, type ProviderId, type Route } from "./routing";
 import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest, TextProvider } from "./types";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
+import { CODEX_ACCOUNTS } from "@/lib/constants/codex-account.constant";
 
 export type { TextProvider } from "./types";
 export { QuotaExhaustedError } from "./gemini";
@@ -21,6 +22,9 @@ const list = (v: string | undefined, d: string) => (v ?? d).split(",").map((m) =
 /** Model Gemini API hạng "quality" theo thứ tự ưu tiên — vai nào cần model mặc định (vd QC xem video) lấy phần tử đầu, không tự đặt tên model mới. */
 export const GEMINI_QUALITY = list(process.env.GEMINI_MODELS, "gemini-3.8-flash,gemini-3.6-flash,gemini-3-flash-preview,gemini-3.5-flash-lite,gemma-4-31b-it");
 const GEMINI_CHEAP = list(process.env.GEMINI_CHEAP_MODELS, "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it,gemini-3-flash-preview");
+
+/** Tài khoản Codex ứng với secret `env` (CODEX_TEXT_AUTH_JSON → Plus); secret của CLI khác thì không có. */
+const codexAccountOf = (env: string) => Object.values(CODEX_ACCOUNTS).find((account) => account.env === env);
 
 const infoOf = (p: ProviderId) => PROVIDERS.find((x) => x.id === p)!;
 function keyOf(provider: ProviderId): string | undefined {
@@ -51,7 +55,7 @@ export function providerFor(route: Route): TextProvider {
   if (!p) {
     const cli = infoOf(route.provider).cli as CliKind | undefined;
     const env = infoOf(route.provider).env;
-    if (cli) p = new CliProvider(cli, key, model, (fresh) => saveSecret(env, fresh));
+    if (cli) p = new CliProvider(cli, key, model, (fresh) => saveSecret(env, fresh), codexAccountOf(env));
     else if (route.provider === "anthropic") p = new AnthropicProvider(key, model);
     else if (route.provider === "openai") p = new OpenAIProvider(key, model);
     else if (route.provider === "openrouter") p = new OpenRouterProvider(key, model);
