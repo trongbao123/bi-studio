@@ -263,6 +263,21 @@ export async function markLifeElderRewriteFailure(reservation: LifeElderRewriteR
   });
 }
 
+/** Return a held source to the queue without spending its attempt, for a dispatch that could not start generating. */
+export async function releaseLifeElderRewrite(reservation: LifeElderRewriteReservation): Promise<void> {
+  await withReservedTransaction(async connection => {
+    const released = await connection.execute(sql`update life_elder_rewrites set state='pending', claimed_at=null
+      where chapter_id=${reservation.chapterId} and state='generating' and claimed_at::text=${reservation.claimToken} returning chapter_id`);
+    if (!released.length) {
+      return;
+    }
+
+    await connection.execute(sql`delete from life_elder_rewrite_attempts
+      where rewrite_date=${reservation.rewriteDate}::date and slot=${reservation.slot} and chapter_id=${reservation.chapterId}`);
+    await connection.execute(sql`update videos set meta=meta||jsonb_build_object('elderRewriteState','pending') where chapter_id=${reservation.chapterId}`);
+  });
+}
+
 /** An operator explicitly chooses current edits or the immutable original backup after a conflict. */
 export async function recoverLifeElderRewrite(input: {
   /** Chapter held by the durable queue. */

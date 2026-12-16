@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { markChapterWriteAiStarted } from "./chapter-write-scope";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { AnthropicProvider } from "./anthropic";
@@ -104,6 +105,7 @@ class RouterProvider implements RoutedTextProvider {
       const p = providerFor(route);
       const startedAt = Date.now();
       try {
+        markChapterWriteAiStarted();
         const { result, usage } = await collectCliUsage(() => call(p));
 
         req.signal?.throwIfAborted();

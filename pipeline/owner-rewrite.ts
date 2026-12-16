@@ -1,6 +1,7 @@
 import { acceptOwnerRewrite, commitOwnerRewrite, releaseOwnerRewrite, ownerRewriteInstruction, type OwnerRewriteContext, type OwnerRewriteRequest } from "@/lib/story/owner-feedback";
 import { writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
+import { logChapterWritesExhausted, tryReserveChapterWrite, withChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 
 /** Run the existing writer pipeline with the accepted note pinned for every step. */
 export async function rewriteFromOwnerFeedback(request: OwnerRewriteRequest): Promise<void> {
@@ -9,15 +10,22 @@ export async function rewriteFromOwnerFeedback(request: OwnerRewriteRequest): Pr
     throw new Error("Góp ý đã dùng hoặc không còn là góp ý mới nhất.");
   }
 
+  const slot = await tryReserveChapterWrite(request.chapterId);
+  if (!slot) {
+    await releaseOwnerRewrite(request.chapterId, claim.token);
+    await logChapterWritesExhausted();
+    return;
+  }
+
   const context: OwnerRewriteContext = { chapterId: request.chapterId, body: claim.body, draft: { ...claim.source, status: "outline" } };
   try {
     await ownerRewriteInstruction.run(context, async () => {
-      let progress = await writeChapterStep(request.chapterId, "start");
+      let progress = await withChapterWriteSlot(slot, () => writeChapterStep(request.chapterId, "start"));
       const limit = maxContinues(claim.targetWords);
       for (let step = 0; step < limit && !progress.enough; step++) {
-        progress = await writeChapterStep(request.chapterId, "continue");
+        progress = await withChapterWriteSlot(slot, () => writeChapterStep(request.chapterId, "continue"));
       }
-      const finished = await writeChapterStep(request.chapterId, "finish");
+      const finished = await withChapterWriteSlot(slot, () => writeChapterStep(request.chapterId, "finish"));
       const failedReview = finished.openingGate || finished.blocked || finished.warning;
       if (failedReview) {
         throw new Error(finished.warning ?? "Bản viết lại chưa qua kiểm duyệt.");

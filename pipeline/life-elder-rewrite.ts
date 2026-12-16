@@ -2,11 +2,12 @@ import { LIFE_ELDER_REWRITE_APPROVAL_MESSAGE, LIFE_ELDER_REWRITE_DAILY_LIMIT } f
 import { eq, sql } from "drizzle-orm";
 import { describeElderRewriteError, ElderRewriteFailure } from "@/lib/story/life-elder-rewrite-failure";
 import { elderStoryDigest } from "@/lib/story/life-elder-review-copy";
+import { chapterWritesRemain, logChapterWritesExhausted, tryReserveChapterWrite, withChapterWriteSlot, type ChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 import { LifeRewriteDeadline } from "./life-budget";
 import { chapters, type LifeElderAttemptFailure } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { generateLifeElderCandidate, type LifeElderCandidate } from "@/lib/story/life-elder-candidate";
-import { listLifeElderRewriteQueue, markLifeElderRewriteFailure, withLifeElderRewriteWorker, stageLifeElderRewriteQueue, type LifeElderRewriteReservation, type LifeElderRewriteSelection } from "./life-elder-rewrite-store";
+import { listLifeElderRewriteQueue, markLifeElderRewriteFailure, releaseLifeElderRewrite, withLifeElderRewriteWorker, stageLifeElderRewriteQueue, type LifeElderRewriteReservation, type LifeElderRewriteSelection } from "./life-elder-rewrite-store";
 
 export { listLifeElderRewriteQueue };
 
@@ -89,12 +90,23 @@ export async function rewriteLifeElderQueue(selection: LifeElderRewriteSelection
           }
           return rewriteSummary;
         }
+        if (!(await chapterWritesRemain())) {
+          return rewriteSummary;
+        }
+
         const reservation = await reserveNext();
         if (!reservation) {
           return rewriteSummary;
         }
 
-        const failure = await settleRewriteAttempt({ reservation, deadline });
+        const slot = await tryReserveChapterWrite(reservation.chapterId);
+        if (!slot) {
+          await releaseLifeElderRewrite(reservation);
+          await logChapterWritesExhausted();
+          return rewriteSummary;
+        }
+
+        const failure = await settleRewriteAttempt({ reservation, deadline, slot });
         if (failure) {
           rewriteSummary.errors.push(failure);
         } else {
@@ -118,6 +130,8 @@ interface SettleRewriteAttemptInput {
   reservation: LifeElderRewriteReservation;
   /** Process deadline shared across reservations. */
   deadline: LifeRewriteDeadline;
+  /** Chapter-write allowance already held for this source. */
+  slot: ChapterWriteSlot;
 }
 
 /** Resolve the public cause independently from private gate feedback stored in the ledger. */
@@ -130,16 +144,21 @@ function failureDuringAttempt(error: unknown, deadline: LifeRewriteDeadline): El
 }
 
 /** Settle exactly one reserved slot before asking the allocator for another. */
-async function settleRewriteAttempt({ reservation, deadline }: SettleRewriteAttemptInput): Promise<LifeElderRewriteError | null> {
+async function settleRewriteAttempt({ reservation, deadline, slot }: SettleRewriteAttemptInput): Promise<LifeElderRewriteError | null> {
   let progress: Pick<LifeElderAttemptFailure, "stage" | "lastDoctorScore"> = { stage: "outline", lastDoctorScore: null };
   try {
-    deadline.assertAvailable();
-    const candidate = await generateLifeElderCandidate({
-      chapter: reservation.source.chapter,
-      series: reservation.source.series,
-      videos: reservation.source.videos,
-      signal: deadline.signal,
-      onProgress: observed => { progress = observed; },
+    const candidate = await withChapterWriteSlot(slot, async () => {
+      deadline.assertAvailable();
+
+      const generated = await generateLifeElderCandidate({
+        chapter: reservation.source.chapter,
+        series: reservation.source.series,
+        videos: reservation.source.videos,
+        signal: deadline.signal,
+        onProgress: observed => { progress = observed; },
+      });
+
+      return generated;
     });
 
     deadline.assertAvailable();

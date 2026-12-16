@@ -29,6 +29,7 @@ import { reserveVideoPublish } from "@/lib/studio-publish";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageRoute, type ProviderId } from "@/lib/ai/routing";
+import { exhaustedMessage, tryReserveChapterWrite, withChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 
 const PAUSED_AI_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 
@@ -102,7 +103,10 @@ export async function planChaptersAction(seriesId: number, _: ActionState, form:
 export async function writeChapterAction(chapterId: number, mode: WriteMode) {
   try {
     await ensurePromptPack();
-    const r = await writeChapterStep(chapterId, mode);
+    const slot = await tryReserveChapterWrite(chapterId);
+    if (!slot) return { error: await exhaustedMessage() };
+
+    const r = await withChapterWriteSlot(slot, () => writeChapterStep(chapterId, mode));
     if (mode === "finish") {
       updateTag(SERIES_TAG);
       revalidatePath("/", "layout");

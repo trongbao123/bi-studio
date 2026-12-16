@@ -19,6 +19,7 @@ import { markLifeElderRewriteFailure, recoverLifeElderRewrite, reserveLifeElderR
 const TEST_DATABASE_URL = process.env.LIFE_ELDER_TEST_DATABASE_URL;
 /** Connection factory is replaced without mocking PostgreSQL concurrency or transactions. */
 const database = vi.hoisted(() => ({ current: vi.fn() }));
+vi.mock("@/lib/ai/chapter-write-quota", () => ({ chapterWritesRemain: vi.fn(async () => true), exhaustedMessage: vi.fn(async () => "Hôm nay đã đủ 2 chương, mai viết tiếp."), tryReserveChapterWrite: vi.fn(async (chapterId: number) => ({ dayKey: "test", chapterId, fresh: true, aiStarted: false })), withChapterWriteSlot: (_slot: unknown, run: () => Promise<unknown>) => run() }));
 vi.mock("@/db", () => ({ db: database.current }));
 vi.mock("@/lib/story/life-elder-candidate", () => ({ generateLifeElderCandidate: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
