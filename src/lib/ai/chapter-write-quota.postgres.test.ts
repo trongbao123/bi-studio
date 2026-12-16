@@ -3,8 +3,15 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 
-/** Chỉ nhận Postgres tạm ở localhost: suite này tạo/xoá bảng app_settings. */
+/** Biến riêng (KHÔNG phải DATABASE_URL) trỏ Postgres tạm ở localhost; suite chỉ tạo và xoá schema ngẫu nhiên của chính nó. */
 const TEST_DATABASE_URL = process.env.CHAPTER_WRITE_TEST_DATABASE_URL;
+/** Schema riêng của lượt chạy này, để không đụng bảng `app_settings` của DB nào khác. */
+const TEST_SCHEMA = `tm_chapter_write_${Math.random().toString(36).slice(2, 10)}`;
+/** DATABASE_URL gốc, khôi phục sau suite. */
+const ORIGINAL_DATABASE_URL = process.env.DATABASE_URL;
+if (!TEST_DATABASE_URL) {
+  console.info("SKIP chapter-write-quota.postgres.test: đặt CHAPTER_WRITE_TEST_DATABASE_URL trỏ Postgres tạm ở localhost để chạy SQL giữ/hoàn suất thật.");
+}
 /** Kết nối giao cho `db()` giả — SQL chạy thật trên Postgres. */
 const database = vi.hoisted(() => ({ current: vi.fn() }));
 vi.mock("@/db", () => ({ db: database.current }));
@@ -24,14 +31,19 @@ describe.skipIf(!TEST_DATABASE_URL)("TOKEN-METER SQL giữ/hoàn suất trên Po
   beforeAll(async () => {
     const address = new URL(TEST_DATABASE_URL!);
     if (!["localhost", "127.0.0.1"].includes(address.hostname)) throw new Error("Chỉ chạy trên Postgres localhost.");
-    client = postgres(TEST_DATABASE_URL!, { max: 12, prepare: false });
-    await client`drop table if exists app_settings`;
+    const admin = postgres(TEST_DATABASE_URL!, { max: 1, prepare: false });
+    await admin.unsafe(`create schema ${TEST_SCHEMA}`);
+    await admin.end();
+    client = postgres(TEST_DATABASE_URL!, { max: 12, prepare: false, connection: { search_path: TEST_SCHEMA } });
     await client`create table app_settings (key text primary key, value jsonb not null, updated_at timestamp not null default now())`;
     database.current.mockReturnValue(drizzle(client, { schema }));
   }, 60_000);
 
   afterAll(async () => {
+    await client?.unsafe(`drop schema ${TEST_SCHEMA} cascade`);
     await client?.end();
+    if (ORIGINAL_DATABASE_URL === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = ORIGINAL_DATABASE_URL;
   });
 
   beforeEach(async () => {
@@ -55,7 +67,7 @@ describe.skipIf(!TEST_DATABASE_URL)("TOKEN-METER SQL giữ/hoàn suất trên Po
     expect([first?.fresh, again?.fresh]).toEqual([true, false]);
     await tryReserveChapterWrite(2, NOON_VN);
     expect((await tryReserveChapterWrite(1, NOON_VN))?.fresh).toBe(false);
-    expect(await readDay("2026-12-16")).toEqual({ count: 2, chapters: [1, 2] });
+    expect(await readDay("2026-12-16")).toMatchObject({ count: 2, chapters: [1, 2] });
   });
 
   it("AC-2 10 tiến trình giữ suất song song cho 10 chương khác nhau: đúng 2 thắng", async () => {
@@ -91,5 +103,16 @@ describe.skipIf(!TEST_DATABASE_URL)("TOKEN-METER SQL giữ/hoàn suất trên Po
     await client`update app_settings set value='{"limit":3}' where key='chapter_writes_per_day'`;
     for (const id of [1, 2, 3]) expect(await tryReserveChapterWrite(id, NOON_VN)).not.toBeNull();
     expect(await tryReserveChapterWrite(4, NOON_VN)).toBeNull();
+  });
+
+  it("hoàn suất của lượt giữ mới không gỡ chương mà lượt khác đang dùng chung (ghim)", async () => {
+    const { tryReserveChapterWrite, refundChapterWrite } = await import("./chapter-write-quota");
+    const owner = (await tryReserveChapterWrite(1, NOON_VN))!;
+    const sharer = await tryReserveChapterWrite(1, NOON_VN);
+    expect(sharer?.fresh).toBe(false);
+    await refundChapterWrite(owner);
+    const day = await readDay("2026-12-16");
+    expect(day?.count).toBe(1);
+    expect(day?.chapters).toEqual([1]);
   });
 });

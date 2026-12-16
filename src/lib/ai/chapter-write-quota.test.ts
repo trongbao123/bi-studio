@@ -1,5 +1,5 @@
 import { PgDialect } from "drizzle-orm/pg-core";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** DB giả chỉ cho các nhánh không đụng SQL giữ suất: đọc trần, đọc trạng thái ngày, lỗi giả lập. */
 const { dbState } = vi.hoisted(() => ({
@@ -37,12 +37,18 @@ const ORIGINAL_DATABASE_URL = process.env.DATABASE_URL;
 const NOON_VN = new Date("2026-12-16T05:00:00Z");
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOON_VN);
   dbState.limitRow = null;
   dbState.dayRow = null;
   dbState.selectError = null;
   dbState.updateError = null;
   process.env.DATABASE_URL = "";
   vi.resetModules();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 afterAll(() => {
@@ -92,17 +98,32 @@ describe("TOKEN-METER trần chương mỗi ngày (đường trong tiến trình
     expect(await tryReserveChapterWrite(5, new Date("2026-12-16T16:59:00Z"))).not.toBeNull();
   });
 
-  it("AC-4 lỗi trước khi AI chạy thì hoàn suất (gỡ id chương); sau khi AI chạy thì không hoàn", async () => {
-    const { tryReserveChapterWrite, withChapterWriteSlot, chapterWritesRemain } = await import("./chapter-write-quota");
-    const { markChapterWriteAiStarted } = await import("./chapter-write-scope");
-    const first = (await tryReserveChapterWrite(1))!;
-    await expect(withChapterWriteSlot(first, async () => { throw new Error("chương đã duyệt"); })).rejects.toThrow("chương đã duyệt");
+  it("AC-4 lỗi trước khi AI chạy thì hoàn suất (gỡ id chương)", async () => {
+    const { tryReserveChapterWrite, withChapterWriteSlot } = await import("./chapter-write-quota");
+    const slot = (await tryReserveChapterWrite(1))!;
+    await expect(withChapterWriteSlot(slot, async () => { throw new Error("chương đã duyệt"); })).rejects.toThrow("chương đã duyệt");
     expect(await tryReserveChapterWrite(2)).not.toBeNull();
     expect(await tryReserveChapterWrite(3)).not.toBeNull();
-    expect(await tryReserveChapterWrite(4)).toBeNull();
-    const second = (await tryReserveChapterWrite(2))!;
-    await expect(withChapterWriteSlot(second, async () => { markChapterWriteAiStarted(); throw new Error("AI lỗi giữa chừng"); })).rejects.toThrow();
-    expect(await chapterWritesRemain([], NOON_VN)).toBe(false);
+  });
+
+  it("AC-4 suất mới + AI đã chạy rồi lỗi thì KHÔNG hoàn", async () => {
+    const { tryReserveChapterWrite, withChapterWriteSlot } = await import("./chapter-write-quota");
+    const { markChapterWriteAiStarted } = await import("./chapter-write-scope");
+    const slot = (await tryReserveChapterWrite(1))!;
+    expect(slot.fresh).toBe(true);
+    await expect(withChapterWriteSlot(slot, async () => { markChapterWriteAiStarted(); throw new Error("AI lỗi giữa chừng"); })).rejects.toThrow("AI lỗi giữa chừng");
+    expect(await tryReserveChapterWrite(2)).not.toBeNull();
+    expect(await tryReserveChapterWrite(3)).toBeNull();
+  });
+
+  it("hoàn suất của lượt giữ mới không gỡ chương mà lượt khác đang dùng chung", async () => {
+    const { tryReserveChapterWrite, refundChapterWrite } = await import("./chapter-write-quota");
+    const owner = (await tryReserveChapterWrite(1))!;
+    const sharer = await tryReserveChapterWrite(1);
+    expect(sharer?.fresh).toBe(false);
+    await refundChapterWrite(owner);
+    expect(await tryReserveChapterWrite(2)).not.toBeNull();
+    expect(await tryReserveChapterWrite(3)).toBeNull();
   });
 
   it("chương đã giữ hôm nay thì không bị chặn lúc lên dàn ý dù đã đủ trần", async () => {

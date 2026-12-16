@@ -137,8 +137,8 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
   }
   console.log(`▶ ${s.title} — đề tài ${next.number}: ${next.title}`);
   const ctx: CrewJobCtx = { seriesId, chapterId: next.id, runUrl: runUrl() };
-  const writerJob = await recorder.start("writer", ctx);
-  const factCheckerJob = await recorder.start("fact-checker", ctx);
+  // clean-scan-allow: CrewRoleId là union id vai trong sổ nhân sự, chưa có enum; hai dòng gọi giữ nguyên như cũ
+  const [writerJob, factCheckerJob] = await withChapterWriteSlot(next.slot, async () => [await recorder.start("writer", ctx), await recorder.start("fact-checker", ctx)] as const);
   try {
     const firstMode = next.content ? "continue" : "start";
     let step = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, firstMode));

@@ -40,6 +40,8 @@ type DayState = {
   count: number;
   /** Id các chương đã giữ suất. */
   chapters: number[];
+  /** Chương đang có lượt viết thứ hai dùng chung suất — hoàn suất của lượt giữ mới không được gỡ chúng. */
+  pinned?: number[];
 };
 
 /** Đếm trong tiến trình khi không có DB (chạy local) — khoá theo ngày VN. */
@@ -94,7 +96,7 @@ async function reserveInDb(want: ReserveInput): Promise<boolean> {
     .onConflictDoUpdate({
       target: appSettings.key,
       set: {
-        value: sql`jsonb_build_object('count', (${appSettings.value}->>'count')::int + 1, 'chapters', ${held} || to_jsonb(${chapterId}::int))`,
+        value: sql`${appSettings.value} || jsonb_build_object('count', (${appSettings.value}->>'count')::int + 1, 'chapters', ${held} || to_jsonb(${chapterId}::int))`,
         updatedAt: new Date(),
       },
       setWhere: sql`(${appSettings.value}->>'count')::int < ${limit} and not (${held} @> to_jsonb(${chapterId}::int))`,
@@ -105,9 +107,40 @@ async function reserveInDb(want: ReserveInput): Promise<boolean> {
   return won;
 }
 
+/** Ghim chương đã giữ hôm nay cho lượt dùng chung: nguyên tử với việc kiểm "đã giữ", để hoàn suất của lượt giữ mới không gỡ chương này. */
+async function pinHeldInDb(dayKey: string, chapterId: number): Promise<boolean> {
+  const held = sql`coalesce(${appSettings.value}->'chapters', '[]'::jsonb)`;
+  const pinned = await db()
+    .update(appSettings)
+    .set({
+      value: sql`${appSettings.value} || jsonb_build_object('pinned', coalesce(${appSettings.value}->'pinned', '[]'::jsonb) || to_jsonb(${chapterId}::int))`,
+      updatedAt: new Date(),
+    })
+    .where(sql`${appSettings.key} = ${dayKey} and ${held} @> to_jsonb(${chapterId}::int)`)
+    .returning({ key: appSettings.key });
+  const found = pinned.length > 0;
+
+  return found;
+}
+
 /** Suất mới (tốn 1) hoặc suất "đã giữ hôm nay" (miễn phí). */
 function slotFor(want: SlotInput): ChapterWriteSlot {
   return { ...want, aiStarted: false };
+}
+
+/** Giữ hoặc dùng chung suất trong DB; thử lại một lần vì chương có thể vừa bị hoàn giữa hai câu. */
+async function claimInDb(want: ReserveInput): Promise<ChapterWriteSlot | null> {
+  const { dayKey, chapterId } = want;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (await reserveInDb(want)) {
+      return slotFor({ dayKey, chapterId, fresh: true });
+    }
+    if (await pinHeldInDb(dayKey, chapterId)) {
+      return slotFor({ dayKey, chapterId, fresh: false });
+    }
+  }
+
+  return null;
 }
 
 /** Giữ suất trong tiến trình (không DB): cùng luật với bản DB. */
@@ -115,13 +148,16 @@ function reserveLocally(want: ReserveInput): ChapterWriteSlot | null {
   const { dayKey, chapterId, limit } = want;
   const day = localDays.get(dayKey) ?? { count: 0, chapters: [] };
   if (day.chapters.includes(chapterId)) {
+    const pinned = [...(day.pinned ?? []), chapterId];
+    localDays.set(dayKey, { ...day, pinned });
+
     return slotFor({ dayKey, chapterId, fresh: false });
   }
   if (day.count >= limit) {
     return null;
   }
 
-  localDays.set(dayKey, { count: day.count + 1, chapters: [...day.chapters, chapterId] });
+  localDays.set(dayKey, { count: day.count + 1, chapters: [...day.chapters, chapterId], pinned: day.pinned });
 
   return slotFor({ dayKey, chapterId, fresh: true });
 }
@@ -183,13 +219,7 @@ export async function tryReserveChapterWrite(chapterId: number, now = new Date()
       return null;
     }
 
-    if (await reserveInDb({ dayKey, chapterId, limit })) {
-      return slotFor({ dayKey, chapterId, fresh: true });
-    }
-
-    const day = await readDayInDb(dayKey);
-
-    return day.chapters.includes(chapterId) ? slotFor({ dayKey, chapterId, fresh: false }) : null;
+    return await claimInDb({ dayKey, chapterId, limit });
   } catch (error) {
     console.warn(`⚠ Không giữ được suất viết chương (${error instanceof Error ? error.message : error}) — coi như hết suất`);
 
@@ -204,10 +234,10 @@ async function refundInDb(slot: ChapterWriteSlot): Promise<void> {
   await db()
     .update(appSettings)
     .set({
-      value: sql`jsonb_build_object('count', greatest((${appSettings.value}->>'count')::int - 1, 0), 'chapters', ${remaining})`,
+      value: sql`${appSettings.value} || jsonb_build_object('count', greatest((${appSettings.value}->>'count')::int - 1, 0), 'chapters', ${remaining})`,
       updatedAt: new Date(),
     })
-    .where(sql`${appSettings.key} = ${slot.dayKey} and ${held} @> to_jsonb(${slot.chapterId}::int)`);
+    .where(sql`${appSettings.key} = ${slot.dayKey} and ${held} @> to_jsonb(${slot.chapterId}::int) and not (coalesce(${appSettings.value}->'pinned', '[]'::jsonb) @> to_jsonb(${slot.chapterId}::int))`);
 }
 
 /**
@@ -221,10 +251,10 @@ export async function refundChapterWrite(slot: ChapterWriteSlot): Promise<void> 
 
   if (!process.env.DATABASE_URL) {
     const day = localDays.get(slot.dayKey);
-    if (day) {
+    if (day && !day.pinned?.includes(slot.chapterId)) {
       const count = Math.max(day.count - 1, 0);
       const chapters = day.chapters.filter((id) => id !== slot.chapterId);
-      localDays.set(slot.dayKey, { count, chapters });
+      localDays.set(slot.dayKey, { count, chapters, pinned: day.pinned });
     }
 
     return;
