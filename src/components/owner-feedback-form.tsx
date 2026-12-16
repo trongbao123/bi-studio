@@ -21,7 +21,7 @@ export function OwnerFeedbackForm({ chapterId }: { chapterId: number }) {
       });
     }}>
       <label className="block" htmlFor={`feedback-${chapterId}`}>Góp ý cho AI</label>
-      <textarea id={`feedback-${chapterId}`} name="body" required maxLength={OWNER_FEEDBACK_MAX_LENGTH} rows={OWNER_FEEDBACK_EDITOR_ROWS} value={body} onChange={(event) => setBody(event.target.value)} disabled={pending} className="w-full" />
+      <textarea id={`feedback-${chapterId}`} name="body" required maxLength={OWNER_FEEDBACK_MAX_LENGTH} rows={OWNER_FEEDBACK_EDITOR_ROWS} value={body} onChange={(event) => setBody(event.target.value)} disabled={pending} className="w-full rounded-lg border border-border bg-surface-1 p-3 text-base focus:border-accent focus:outline-2 focus:outline-accent" />
       <button className="btn-secondary" disabled={pending}>Lưu góp ý</button>
     </form>
     <button className="btn-primary" disabled={pending || dirty} onClick={() => startTransition(async () => {
