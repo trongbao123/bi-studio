@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { RIVAL_CHANNEL_LISTING_COUNT, RIVAL_MIN_MEASURED, RIVAL_SAMPLE_LABELS, RIVAL_SAMPLES_DB_KEY, RIVAL_SEARCH_COUNT, RIVAL_SECONDS_PER_MINUTE, RIVAL_SEED_FILE_DEFAULT, RIVAL_SEED_FILE_ENV, RIVAL_SHORTLIST_COUNT, RIVAL_TOP_COUNT } from "@/lib/story/constants/life-rival.constant";
 import { parseTimedVtt, type TimedReferenceCue } from "@/lib/story/life-reference";
-import { parseRivalSeedChannels, rankRivalVideos, selectRivalShortlist, type RivalCandidate, type RivalChannel } from "@/lib/story/life-rival-candidates";
+import { parseRivalSeedChannels, parseRivalSeedVideos, rankRivalVideos, rivalChannelListingUrl, selectRivalShortlist, type RivalCandidate, type RivalChannel } from "@/lib/story/life-rival-candidates";
 import { countWords, measureRivalTranscript, type RivalMeasure } from "@/lib/story/life-rival-measure";
 import { RIVAL_SAMPLE_ORDER } from "@/lib/story/life-rival-opening";
 import { buildRivalSampleList, type RivalSampleSource } from "@/lib/story/life-rival-samples";
@@ -27,7 +27,7 @@ interface FetchedRival {
 }
 
 /** Mục trong trang video của kênh (--flat-playlist). */
-const channelEntrySchema = z.object({ id: z.string().min(1), duration: z.number().positive(), view_count: z.number().nonnegative() });
+const channelEntrySchema = z.object({ id: z.string().min(1), title: z.string().optional(), duration: z.number().positive(), view_count: z.number().nonnegative() });
 
 /** Phụ đề ưu tiên theo thứ tự: bản gốc rồi bản dịch tự động. */
 const SUBTITLE_SUFFIXES = [".vi-orig.vtt", ".vi.vtt"] as const;
@@ -51,19 +51,35 @@ function pause(): Promise<void> {
 
 /** Kênh đối thủ đọc từ file seed private (chỉ chạy local); lỗi đọc hoặc file rỗng thì dừng. */
 async function seededChannels(): Promise<RivalChannel[]> {
-  const seedPath = process.env[RIVAL_SEED_FILE_ENV] ?? path.join(homedir(), RIVAL_SEED_FILE_DEFAULT);
-  let text: string;
-  try {
-    text = await readFile(seedPath, TEXT_ENCODING);
-  } catch (error) {
-    throw new Error(`Chưa có danh sách kênh đối thủ trong DB và không đọc được file seed (${RIVAL_SEED_FILE_ENV}): ${errorMessage(error)}`);
+  const text = await readSeedFile();
+  if (text === null) {
+    throw new Error(`Chưa có danh sách kênh đối thủ trong DB và không đọc được file seed (${RIVAL_SEED_FILE_ENV}).`);
   }
+
   const channels = parseRivalSeedChannels(text);
   if (!channels.length) {
     throw new Error("File seed không có kênh hợp lệ.");
   }
 
   return channels;
+}
+
+/** Đọc file seed private; không đọc được thì trả null để nơi gọi tự quyết định có dừng hay không. */
+async function readSeedFile(): Promise<string | null> {
+  const seedPath = process.env[RIVAL_SEED_FILE_ENV] ?? path.join(homedir(), RIVAL_SEED_FILE_DEFAULT);
+  try {
+    return await readFile(seedPath, TEXT_ENCODING);
+  } catch (error) {
+    console.warn(`Pha rivals không đọc được file seed (${RIVAL_SEED_FILE_ENV}): ${errorMessage(error)}.`);
+    return null;
+  }
+}
+
+/** Video khai báo ở file seed: luôn được xét dù kênh chưa nằm trong danh sách hay nằm ngoài cửa sổ quét. */
+async function seededVideos(): Promise<RivalCandidate[]> {
+  const text = await readSeedFile();
+
+  return text === null ? [] : parseRivalSeedVideos(text);
 }
 
 /** Danh sách kênh đối thủ trong DB; chưa có thì khởi tạo từ file seed và lưu (trừ dry-run). */
@@ -81,16 +97,16 @@ async function loadChannels(dryRun: boolean): Promise<RivalChannel[]> {
   return seeded;
 }
 
-/** Video mới nhất ở trang video của một kênh đối thủ (metadata phẳng, không tải phụ đề). */
+/** Video phổ biến nhất ở trang video của một kênh đối thủ (metadata phẳng, không tải phụ đề). */
 async function listChannel(reader: ReferenceTranscriptReader, channel: RivalChannel): Promise<RivalCandidate[]> {
-  const url = `https://www.youtube.com/channel/${channel.channelId}/videos`;
+  const url = rivalChannelListingUrl(channel.channelId);
   const stdout = await reader.run(["--flat-playlist", "--dump-json", "--playlist-end", String(RIVAL_CHANNEL_LISTING_COUNT), url]);
   const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
   const candidates: RivalCandidate[] = [];
   for (const line of lines) {
     const entry = channelEntrySchema.safeParse(JSON.parse(line));
     if (entry.success) {
-      candidates.push({ id: entry.data.id, channelId: channel.channelId, views: entry.data.view_count, durationSeconds: entry.data.duration });
+      candidates.push({ id: entry.data.id, title: entry.data.title, channelId: channel.channelId, views: entry.data.view_count, durationSeconds: entry.data.duration });
     }
   }
 
@@ -106,7 +122,7 @@ async function gatherCandidates(reader: ReferenceTranscriptReader, channels: rea
   }
   for (const keyword of SEARCH_KEYWORDS) {
     const found = await reader.search(keyword, RIVAL_SEARCH_COUNT);
-    candidates.push(...found.map(video => ({ id: video.id, channelId: video.channelId, views: video.views, durationSeconds: video.durationSeconds })));
+    candidates.push(...found.map(video => ({ id: video.id, title: video.title, channelId: video.channelId, views: video.views, durationSeconds: video.durationSeconds })));
     await pause();
   }
 
@@ -242,8 +258,10 @@ export async function runRivalFeed({ dryRun }: RivalFeedOptions): Promise<void> 
   await reader.prepare();
   const ownChannelIds = (process.env.LIFE_REFERENCE_CHANNEL_IDS ?? "").split(/[\s,]+/).filter(Boolean);
   const gathered = await gatherCandidates(reader, channels);
-  const shortlist = selectRivalShortlist({ candidates: gathered, ownChannelIds, limit: RIVAL_SHORTLIST_COUNT });
-  console.log(`Pha rivals: ${channels.length} kênh, ${gathered.length} ứng viên, ${shortlist.length} video >= 60 phút được tải phụ đề.`);
+  const pinned = await seededVideos();
+  const rivalChannelIds = channels.map(channel => channel.channelId);
+  const shortlist = selectRivalShortlist({ candidates: gathered, ownChannelIds, limit: RIVAL_SHORTLIST_COUNT, pinned, rivalChannelIds });
+  console.log(`Pha rivals: ${channels.length} kênh, ${gathered.length} ứng viên, ${pinned.length} video seed, ${shortlist.length} video được tải phụ đề.`);
   const fetched = await fetchShortlist(reader, shortlist);
   const rankable = fetched.map(item => ({ item, id: item.detail.id, views: item.detail.view_count, uploadedOn: uploadedOn(item.detail.upload_date) }));
   const top = rankRivalVideos({ videos: rankable, now: new Date(), count: RIVAL_TOP_COUNT });

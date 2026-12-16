@@ -136,3 +136,20 @@ export const RIVAL_NO_OPENING_LABEL = "Khác";
 
 /** Liên kết xem video trên YouTube. */
 export const RIVAL_WATCH_URL = "https://www.youtube.com/watch?v=";
+
+/** URL trang video của kênh xếp theo phổ biến nhất: video cũ nhiều view không rơi khỏi cửa sổ quét như khi xếp theo mới nhất. */
+export const RIVAL_CHANNEL_POPULAR_QUERY = "videos?view=0&sort=p";
+
+/** Dấu hiệu ngách tuổi già/gia đình ở tiêu đề hoặc mô tả; video không khớp từ nào thì không vào danh sách tự gom. */
+export const RIVAL_NICHE_INCLUDE_TERMS: readonly string[] = [
+  "tuổi già", "tuổi xế chiều", "về già", "dưỡng già", "người già", "lương hưu", "sổ đỏ", "mẹ chồng", "con dâu", "con rể", "nàng dâu",
+  "con trai", "con gái", "con cái", "cha mẹ", "bố mẹ", "bà", "ông", "cụ", "mẹ", "gánh nặng", "di chúc", "thừa kế", "căn nhà", "tiền phòng thân",
+];
+
+/** Từ báo hiệu thể loại lạc ngách (ngôn tình, thiếu nhi, ru ngủ, hình sự, trinh thám); khớp là loại, kể cả khi có từ ngách. */
+export const RIVAL_NICHE_EXCLUDE_TERMS: readonly string[] = [
+  "ngôn tình", "tổng tài", "thiếu nhi", "cổ tích", "ru ngủ", "nghe là ngủ", "dễ ngủ", "hình sự", "trinh thám", "vụ án", "ma quái", "truyện ma", "kinh dị", "tiên hiệp", "trọng sinh",
+];
+
+/** Một dòng video seed: id|kênh|url|view|thời lượng|ngày|tiêu đề. */
+export const RIVAL_SEED_VIDEO_LINE = /^([\w-]{11})\|[^|]+\|https:\/\/www\.youtube\.com\/channel\/([\w-]+)\|(\d+)\|([\d:]+)\|\d{8}\|(.+)$/u;

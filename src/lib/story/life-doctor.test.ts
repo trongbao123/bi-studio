@@ -7,6 +7,7 @@ import { lifeDisqualifiers, lifeForbiddenTropes, lifeStyleMaster } from "./life-
 import {
   critiqueLifeScript,
   LIFE_DOCTOR_BLOCK_SCORE,
+  LIFE_DOCTOR_PASS_SCORE,
   LIFE_DOCTOR_CRITICAL_SCORE_CAP,
   LIFE_DOCTOR_LEGACY_RUBRIC,
   LIFE_DOCTOR_RUBRIC,
@@ -201,6 +202,23 @@ describe("critiqueLifeScript (AC-7)", () => {
     expect(result.score).toBe(85);
     expect(result.issues).toHaveLength(1);
     expect(result.issues[0].para).toBe(2);
+  });
+});
+
+describe("critiqueLifeScript giọng kể (LIFE-NARRATION)", () => {
+  const DASH = "— Mẹ hỏi có được không.";
+  const NARRATED = "Bà Nguyệt đặt đôi đũa xuống, nhìn ra khoảng sân ướt mưa và nghĩ về những năm tháng đã qua.";
+  const dialogueHeavy = [...Array.from({ length: 70 }, () => NARRATED.repeat(2)), ...Array.from({ length: 80 }, () => DASH), "Bà nhắm mắt ngủ."].join("\n\n");
+
+  it("thoại dày và thiếu đoạn chiêm nghiệm: thêm nhận xét major để Doctor sửa và kẹp điểm dưới ngưỡng đạt dù các trục đủ 100", async () => {
+    const generateJson = vi.fn(async () => ({ breakdown: FULL, findings: [], disqualifiers: [], bibleConflicts: [], issues: [] }));
+    const ai = { generateJson, generateText: vi.fn() } as unknown as Ai;
+    const result = await critiqueLifeScript(ai, { text: dialogueHeavy });
+
+    expect(result.score).toBe(LIFE_DOCTOR_PASS_SCORE - 1);
+    expect(result.findings.every(finding => finding.severity === "major")).toBe(true);
+    expect(result.findings.length).toBeGreaterThanOrEqual(2);
+    expect(result.reasons.join("\n")).toContain("chiêm nghiệm");
   });
 });
 

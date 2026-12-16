@@ -12,6 +12,8 @@ import { LIFE_ACT_SHARES, LIFE_DISQUALIFIER_IDS, lifeDisqualifiers, lifeForbidde
 import { getLifeReference } from "./life-reference";
 import { lifeElderIssues, type LifeElderProfile } from "./life-elder";
 import { splitParagraphs } from "./paragraphs";
+import { LIFE_NARRATION_FIX, LIFE_NARRATION_LOCATION } from "./constants/life-narration.constant";
+import { lifeNarrationIssues, lifeNarrationRunIssues } from "./life-narration";
 
 /** Từ điểm này trở lên là đạt, không cần chấm lại — chủ kênh hạ xuống 80 sáng 16/12/2026 (tự đọc và duyệt từng truyện); trước đó chốt 83 tối 12/12/2026 (95 rồi 85 kẹt trần 82–83 sau 4 lượt sửa; Codex chấm được chủ kênh xác nhận chuẩn). */
 export const LIFE_DOCTOR_PASS_SCORE = 80;
@@ -238,13 +240,16 @@ export async function critiqueLifeScript(ai: Ai, o: CritiqueLifeScriptInput): Pr
   });
   const elderIssues = o.elderProfile ? lifeElderIssues({ profile: o.elderProfile, content: o.text }) : [];
   const elderFindings = elderIssues.map(problem => ({ location: "Người kể/toàn truyện", problem, severity: "critical" as const, fix: "Sửa thân truyện theo hồ sơ người kể đã chốt." }));
-  const findings = [...elderFindings, ...verdict.findings];
+  const narrationIssues = lifeNarrationIssues(paras);
+  const narrationFindings = narrationIssues.map(problem => ({ location: LIFE_NARRATION_LOCATION, problem, severity: "major" as const, fix: LIFE_NARRATION_FIX }));
+  const findings = [...elderFindings, ...narrationFindings, ...verdict.findings];
   const score = lifeDoctorScore(verdict.breakdown, verdict.disqualifiers);
-  const verifiedScore = elderIssues.length ? Math.min(score, LIFE_DOCTOR_CRITICAL_SCORE_CAP) : score;
+  const elderCapped = elderIssues.length ? Math.min(score, LIFE_DOCTOR_CRITICAL_SCORE_CAP) : score;
+  const verifiedScore = narrationIssues.length ? Math.min(elderCapped, LIFE_DOCTOR_PASS_SCORE - 1) : elderCapped;
   const displayedFindings = findings.slice(0, LIST_MAX_ITEMS);
   const reasons = doctorReasons(verdict.disqualifiers, findings);
   const bibleConflicts = trimNotes(verdict.bibleConflicts);
-  const lintIssues = lifeDoctorLintIssues(paras, o.previousClosings);
+  const lintIssues = [...lifeDoctorLintIssues(paras, o.previousClosings), ...lifeNarrationRunIssues(paras)];
   const mergedIssues = mergeDoctorIssues(verdict.issues, lintIssues, paras.length);
   const issues = mergedIssues.map(issue => ({ ...issue, excerpt: paras[issue.para].slice(0, REASON_MAX_CHARS) }));
   const critique = { ...verdict, findings: displayedFindings, reasons, bibleConflicts, score: verifiedScore, issues };
