@@ -163,3 +163,56 @@ it("AC-4 uses the configured series voice when a legacy narrator has no gender c
     warning.mockRestore();
   }
 });
+
+describe("LIFE-RIVAL-STYLE AC-1 người dẫn kể ngôi thứ ba", () => {
+  const THIRD_BODY = "Bà Lân, năm nay 68 tuổi, ngồi lặng trước tờ giấy chia nhà. Con trai bà đòi sổ đỏ. Trong ngăn tủ bà còn giữ 200 triệu đồng dưỡng già.";
+
+  it("nhận tuổi và giới tính nhân vật chính từ cách người dẫn kể", () => {
+    expect(lifeElderIssues({ profile: PROFILE, content: THIRD_BODY })).toEqual([]);
+  });
+
+  it("ông được nhận là nam", () => {
+    const male = { ...PROFILE, gender: "male" as const };
+    const content = THIRD_BODY.replace("Bà Lân", "Ông Lân").replace("Con trai bà", "Con trai ông");
+    expect(lifeElderIssues({ profile: male, content })).toEqual([]);
+  });
+
+  it("tuổi trong thoại không thay cho tuổi nhân vật", () => {
+    const content = "“Bà Lân 40 tuổi rồi mà.” Người hàng xóm nói vậy. Con trai bà đòi sổ đỏ, bà giữ 200 triệu.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toContain("Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.");
+  });
+
+  it.each([
+    ["hàng xóm nêu tuổi sau nhân vật chính", `${THIRD_BODY} Hàng xóm là bà Mai, 72 tuổi, ở đầu ngõ.`],
+    ["tuổi quá khứ của chính nhân vật", `${THIRD_BODY} Năm bà Lân 20 tuổi, bà lấy chồng.`],
+    ["độc thoại không ngoặc sau lời giới thiệu", `${THIRD_BODY} Tôi phải giữ lấy căn nhà này, bà tự nhủ.`],
+  ])("AC-1 giữ tuổi nhân vật chính: %s", (_name, content) => {
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
+  it("AC-1 mốc 'năm nay' đứng sau từ chỉ thời gian vẫn là tuổi hiện tại", () => {
+    const content = "Mỗi ngày, bà Lân, năm nay 68 tuổi, ra chợ từ sớm. Con trai bà đòi sổ đỏ, bà giữ 200 triệu đồng dưỡng già.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
+  it("AC-1 nhận người dẫn nêu tuổi bằng đại từ", () => {
+    const content = "Bà ngồi lặng trước tờ giấy chia nhà. Năm nay bà đã 68 tuổi. Con trai bà đòi sổ đỏ, bà giữ 200 triệu đồng dưỡng già.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
+  it.each([
+    ["Năm ấy bà Lân 20 tuổi, bà lấy chồng."],
+    ["Hồi đó, bà Lân 30 tuổi, bà đi buôn xa."],
+  ])("AC-1 mốc tuổi quá khứ đặt trước lời giới thiệu hiện tại không thay tuổi nhân vật: %s", past => {
+    expect(lifeElderIssues({ profile: PROFILE, content: `${past} ${THIRD_BODY}` })).toEqual([]);
+  });
+
+  it("AC-1 thân ngôi tôi có người khác nêu tuổi trước lời tự giới thiệu vẫn nhận tuổi người kể", () => {
+    const content = "Sáng sớm, bà Mai, 72 tuổi, sang chơi. Tôi tên là Mai Lan, năm nay 68 tuổi. Con trai tôi đòi sổ đỏ, tôi giữ 200 triệu đồng. Chồng tôi đã mất.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
+  it("ngôi tôi cũ vẫn hợp lệ", () => {
+    expect(lifeElderIssues({ profile: PROFILE, content: BODY })).toEqual([]);
+  });
+});

@@ -13,6 +13,18 @@ export const LIFE_ELDER_DEFAULT_AGE = 68;
 export const LIFE_ELDER_SEARCH_KEYWORDS = ["tâm sự tuổi già", "chuyện tuổi già con cái bất hiếu", "tuổi xế chiều", "tuổi già tiền phòng thân"] as const;
 /** Numeric identity must be stated in the source body, outside quoted speech. */
 export const LIFE_ELDER_IDENTITY_PATTERN = /(?:^|[.!?\n]\s*)[Tt]ôi\s+(?:(?:tên\s+là|là|tên)\s+(?:(bà|ông)\s+)?\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*)?(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
+/** Người dẫn xưng "tôi" ngoài thoại (câu mở bằng "Tôi"): thân ngôi thứ nhất, không dùng danh xưng ngôi ba làm bằng chứng người kể. */
+export const LIFE_ELDER_FIRST_PERSON_NARRATION = /(?:^|[.!?\n]\s*)[Tt]ôi(?!\p{L})/u;
+/** Danh xưng nữ (chữ thường) trong lời dẫn ngôi thứ ba. */
+export const THIRD_PERSON_FEMALE_TITLE = "bà";
+/** Ngôi thứ ba: người dẫn nêu "bà/ông <Tên>, năm nay N tuổi" hoặc "Năm nay bà đã N tuổi" ngoài thoại; nhóm 1 là danh xưng, nhóm 2 là tuổi. */
+export const LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN = /(?<![\p{L}\p{M}])([Bb]à|[Ôô]ng)\s+\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
+/** Ngôi thứ ba dùng đại từ: "Năm nay bà đã 68 tuổi"; nhóm 1 là danh xưng, nhóm 2 là tuổi (cùng thứ tự với mẫu có tên). */
+export const LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN = /(?:năm|hiện)\s+nay\s+([Bb]à|[Ôô]ng)\s+(?:đã\s+|vừa\s+tròn\s+)?(\d{2})\s*tuổi/giu;
+/** Số ký tự trước mốc tuổi ngôi ba để nhận ra một mốc thời gian quá khứ ("Năm bà Lân 20 tuổi", "Hồi bà 30 tuổi"). */
+export const LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS = 14;
+/** Từ chỉ mốc thời gian đứng ngay trước danh xưng: tuổi đó không phải tuổi hiện tại. */
+export const LIFE_ELDER_THIRD_PERSON_TIME_PREFIX = /(?<!\p{L})(?:năm|hồi|lúc|khi|từ|ngày)(?:\s+(?:ấy|đó|ây))?[\s,]*$/iu;
 /** Bound local temporal context so identity checking remains linear in body length. */
 export const LIFE_ELDER_AGE_CONTEXT_CHARS = 32;
 /** An age explicitly attached to a historical event is not a present identity. */
@@ -82,7 +94,7 @@ export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /(?:chồng|ông\s+nhà)\s+tô
 /** Doctor feedback and owner-visible diagnostics share these messages. */
 export const LIFE_ELDER_ISSUE_MESSAGES: Record<LifeElderIssue, string> = {
   [LifeElderIssue.InvalidProfile]: "Hồ sơ người kể cao tuổi không hợp lệ.",
-  [LifeElderIssue.ChannelCta]: "Thân truyện có lời kêu gọi tương tác kênh.",
+  [LifeElderIssue.ChannelCta]: "Thân truyện có lời kêu gọi tương tác kênh ngoài khoảng giữa truyện (50–70% độ dài); lời mời đúng chỗ ở giữa truyện được giữ.",
   [LifeElderIssue.NarratorAge]: "Tuổi người kể trong thân không khớp hồ sơ 60–75 tuổi.",
   [LifeElderIssue.NarratorGender]: "Giới tính người kể trong thân chưa xác nhận đúng hồ sơ.",
   [LifeElderIssue.Family]: "Thân truyện thiếu quan hệ con cái/con dâu/con rể cụ thể.",

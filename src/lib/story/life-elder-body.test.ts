@@ -10,11 +10,11 @@ const scene = "— Mẹ ký bán nhà đi!\n— Con bỏ tay ra!\n— Mẹ đị
 const invitation = "Cô bác nhớ đăng ký kênh để nghe tiếp nhé.";
 
 describe("AC-2 nguồn lời kể sau câu chào", () => {
-  it("chặn mở kiểu hồ sơ và lời mời theo dõi trong thân", () => {
-    const content = [introduction, invitation].join(" ");
+  it("chặn mở kiểu hồ sơ và lời mời theo dõi ở đầu thân (ngoài khoảng 50–70% độ dài)", () => {
+    const content = [invitation, introduction].join(" ");
     expect(bodyEventIssues(content)).not.toEqual([]);
     expect(lifeElderIssueCodes({ profile, content })).toContain(LifeElderIssue.ChannelCta);
-    expect(lifeElderIssues({ profile, content })).toContain("Thân truyện có lời kêu gọi tương tác kênh.");
+    expect(lifeElderIssues({ profile, content })).toContain("Thân truyện có lời kêu gọi tương tác kênh ngoài khoảng giữa truyện (50–70% độ dài); lời mời đúng chỗ ở giữa truyện được giữ.");
   });
 
   it("cho qua đối đầu có thoại và lời mời ở câu chào", () => {

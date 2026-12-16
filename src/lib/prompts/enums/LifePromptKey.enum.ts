@@ -369,6 +369,16 @@ export enum LifePromptKey {
   OpeningIssueMidScene = "life.opening_issue_mid_scene",
   /** Mốc giờ của hành động chưa được xác nhận. */
   OpeningIssueClock = "life.opening_issue_clock",
+  /** Kiểu thoại gắt thiếu câu thoại ở đầu truyện. */
+  OpeningIssueRivalQuote = "life.opening_issue_rival_quote",
+  /** Kiểu chào kênh thiếu câu hỏi cho khán giả trong 45 giây đầu. */
+  OpeningIssueRivalQuestion = "life.opening_issue_rival_question",
+  /** Văn mẫu của đối thủ theo thứ tự: bốn kiểu mở, mẫu thân truyện, mẫu mời giữa truyện; nơi duy nhất chứa văn mẫu. */
+  RivalSamples = "life.rival_samples",
+  /** Luật mở đầu của bốn kiểu, cùng thứ tự RIVAL_OPENING_STYLES. */
+  RivalOpeningRules = "life.rival_opening_rules",
+  /** Khối YÊU CẦU MỞ ĐẦU đưa vào prompt viết truyện. */
+  RivalOpeningBlock = "life.rival_opening_block",
   /** Thiếu số liệu có nguồn trong trailer. */
   TrailerIssueNumbers = "life.trailer_issue_numbers",
   /** Nhịp kết của trailer thiếu lời thoại hoặc câu hỏi tò mò. */

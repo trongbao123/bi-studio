@@ -17,6 +17,7 @@ import { LIFE_CAPTION_FIELDS } from "./constants/life-publication.constant";
 import { elderThumbnailCaptionIssues } from "../../../pipeline/life-thumb-overlay";
 import { LifePublicationField } from "./enums/LifePublicationField.enum";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { lifeOpeningStyleFor } from "./life-rival-opening";
 import { LIFE_ELDER_UNGRADED_GATE_STATUS, LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
 import { combineOpeningGate, openingGateVerdict, polishOpening } from "./editor";
 import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, lifeTargetWords } from "./life";
@@ -240,7 +241,7 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
   const channelName = channelProfile(series.channel).youtubeTitle ?? series.title;
 
   enterStage("trailer");
-  const attached = await attachLifeTeaser({ ai, content: graded.text, promise: lifePromiseOf(titled), narratorFirstPerson: true, channelName });
+  const attached = await attachLifeTeaser({ ai, content: graded.text, promise: lifePromiseOf(titled), narratorFirstPerson: false, requiredOpeningStyle: lifeOpeningStyleFor(titled.number), channelName });
   const teaserGate = openingGateVerdict({ warning: attached.warning, skipped: false });
   const openingGate = combineOpeningGate(graded.gate, teaserGate);
 

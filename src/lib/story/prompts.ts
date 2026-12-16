@@ -139,8 +139,16 @@ const PART_WORDS = 3000;
 const MIN_CONTINUE_WORDS = 500;
 export const isLongChapter = (targetWords: number) => targetWords >= LONG_CHAPTER_WORDS;
 /** Số lượt "viết tiếp" tối đa tới khi đủ ~80% độ dài mục tiêu. */
-// Chuyện đời 17.000 từ: lượt đầu + 4–5 lượt tiếp (~3.000 từ/lượt); 7 lượt chừa chỗ cho lượt AI viết hụt.
-export const maxContinues = (targetWords: number) => (targetWords >= 15000 ? 7 : isLongChapter(targetWords) ? 5 : 2);
+/** Bậc độ dài (từ cao xuống thấp) → số lượt viết tiếp tối đa; chuyện đời 25.000 từ cần lượt đầu + ~9 lượt tiếp (~2.750 từ/lượt), chừa chỗ cho lượt AI viết hụt. */
+const CONTINUE_TIERS = [
+  { minWords: 20000, continues: 10 },
+  { minWords: 15000, continues: 7 },
+  { minWords: LONG_CHAPTER_WORDS, continues: 5 },
+] as const;
+/** Số lượt viết tiếp của chương ngắn. */
+const SHORT_CHAPTER_CONTINUES = 2;
+/** Số lượt "viết tiếp" tối đa theo độ dài mục tiêu; chuyện đời 25.000 từ được 10 lượt. */
+export const maxContinues = (targetWords: number) => CONTINUE_TIERS.find(tier => targetWords >= tier.minWords)?.continues ?? SHORT_CHAPTER_CONTINUES;
 
 /** Tuỳ chọn dựng prompt viết chương. */
 export type ChapterPromptOptions = { partial?: boolean; lifeAvoid?: LifeAvoid };

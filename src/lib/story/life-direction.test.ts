@@ -25,6 +25,7 @@ import {
   lifeActWords,
 } from "./life-direction";
 import { LIFE_AB_WORDS, lifeChapterPrompt, lifeContinueTask, lifeIsFinalPart, lifeOutlinePrompt, lifeWriterSystem, LIFE_PART_WORDS } from "./life";
+import { maxContinues } from "./prompts";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeOutlineDirectionIssues, lifeRotationBlock, parseLifeOutlineTags } from "./life-rotation";
 
 /** Từ khoá giả (ngắn) cho 14 mô-típ cấm theo thứ tự trong mã; mục không dùng là từ bịa. */
@@ -108,8 +109,8 @@ describe("5 hồi theo định hướng: tỷ lệ 10/25/25/25/15", () => {
     expect(lifeActs()[3]).toContain("[life.act_briefs#4]");
   });
 
-  it("số từ mỗi hồi của truyện 11.000 từ: 1.100/2.750/2.750/2.750/1.650", () => {
-    expect(lifeActWords(LIFE_AB_WORDS[60])).toEqual([1100, 2750, 2750, 2750, 1650]);
+  it("số từ mỗi hồi của truyện 25.000 từ: 2.500/6.250/6.250/6.250/3.750", () => {
+    expect(lifeActWords(LIFE_AB_WORDS[60])).toEqual([2500, 6250, 6250, 6250, 3750]);
   });
 
   it("prompt viết truyện ghi số từ từng hồi theo targetWords", () => {
@@ -117,7 +118,7 @@ describe("5 hồi theo định hướng: tỷ lệ 10/25/25/25/15", () => {
     expect(lifeChapterPrompt(series, chapter).prompt).toContain("HỒI 2 — [life.act_names#2] (25%, ≈2750 từ)");
   });
 
-  it("chia lượt viết 11.000 từ: 4 lượt, tổng ≈ 11.000, ranh lượt lệch ranh hồi không quá 1.100 từ", () => {
+  it("chia lượt viết 25.000 từ: 9 lượt, tổng đúng mục tiêu, vừa trong maxContinues", () => {
     const target = LIFE_AB_WORDS[60];
     const turnEnds: number[] = [];
     let written = 0;
@@ -127,11 +128,10 @@ describe("5 hồi theo định hướng: tỷ lệ 10/25/25/25/15", () => {
     }
     written += Math.max(target - written, LIFE_PART_WORDS);
     turnEnds.push(written);
-    expect(turnEnds).toHaveLength(4);
+    expect(turnEnds).toHaveLength(9);
     expect(Math.abs(written - target)).toBeLessThanOrEqual(LIFE_PART_WORDS / 10);
-    const actEnds = lifeActWords(target).reduce<number[]>((acc, w) => [...acc, (acc.at(-1) ?? 0) + w], []);
-    for (const end of turnEnds) expect(Math.min(...actEnds.map((a) => Math.abs(a - end)))).toBeLessThanOrEqual(1100);
-    expect(lifeContinueTask(8250, target)).toContain("[life.continue_final]");
+    expect(turnEnds.length - 1).toBeLessThanOrEqual(maxContinues(target));
+    expect(lifeContinueTask(22000, target)).toContain("[life.continue_final]");
   });
 });
 
