@@ -6,6 +6,7 @@ import { bodyEventIssues, bodyWithoutLeadTeaser } from "./life-teaser";
 import { openingDictionIssues } from "./life-opening-diction";
 import { LIFE_OPENING_LISTENING_CHARS } from "./life-opening-style";
 import { normalizeText, wordNgrams } from "./life-teaser-text";
+import { lifeStoryNames, type LifeNameSource } from "./life-names";
 
 export { LIFE_OPENING_NEWS_PHRASES, openingDictionIssues } from "./life-opening-diction";
 
@@ -61,7 +62,20 @@ function quotedList(items: readonly string[]): string {
 }
 
 /** Một truyện đã có: tiêu đề, đồ vật trung tâm, câu mở đầu, mô-típ chính, đoạn kết — thứ cần tránh lặp (`motifs`/`closing` vắng ở dữ liệu cũ). */
-export type LifePastStory = { title: string; objects: string[]; opening: string; motifs?: string[]; closing?: string };
+export type LifePastStory = {
+  /** Tiêu đề truyện. */
+  title: string;
+  /** Đồ vật trung tâm. */
+  objects: string[];
+  /** Hai câu mở đầu. */
+  opening: string;
+  /** Mô-típ chính. */
+  motifs?: string[];
+  /** Đoạn kết. */
+  closing?: string;
+  /** Tên riêng nhân vật (hồ sơ + tiêu đề), dùng để tránh lặp tên. */
+  names?: string[];
+};
 export type LifeAvoid = { stories: LifePastStory[] };
 
 /** Số truyện gần nhất đưa vào danh sách "không dùng lại". */
@@ -175,7 +189,16 @@ export function lifeClosingIssues(content: string, previousClosings: readonly st
 }
 
 /** Một truyện đã viết: `tail` là đoạn cuối (nội dung có thể bị cắt ở đầu nên đoạn kết đọc riêng); thiếu thì lấy từ chính `content`. */
-export type LifeAvoidRow = { title: string; content: string; tail?: string };
+export type LifeAvoidRow = {
+  /** Tiêu đề truyện. */
+  title: string;
+  /** Nội dung (có thể cắt đầu). */
+  content: string;
+  /** Đoạn cuối nội dung. */
+  tail?: string;
+  /** Hồ sơ truyện đã lưu (lấy tên nhân vật). */
+  storyBible?: LifeNameSource["storyBible"];
+};
 
 /** Từ các truyện đã viết (cũ → mới) lấy `limit` truyện gần nhất có nội dung. */
 export function lifeAvoidFromStories(rows: readonly LifeAvoidRow[], limit = LIFE_AVOID_STORIES): LifeAvoid {
@@ -188,6 +211,7 @@ export function lifeAvoidFromStories(rows: readonly LifeAvoidRow[], limit = LIFE
       opening: firstSentences(bodyWithoutLeadTeaser(r.content), AVOID_OPENING_SENTENCES),
       motifs: lifeMotifsIn(r.content, MOTIF_MIN_MENTIONS),
       closing: lastSentences(r.tail ?? r.content, CLOSING_SENTENCES),
+      names: lifeStoryNames({ title: r.title, storyBible: r.storyBible }),
     }));
   return { stories };
 }
@@ -211,9 +235,15 @@ export function lifeAvoidBlock(avoid: LifeAvoid | undefined): string {
   const objectsText = objects.length ? objects.join(", ") : "(không có)";
   const motifBlock = motifLines(lifeAvoidOverusedMotifs(avoid));
   const openingLines = avoid.stories.map((s) => `  • "${s.opening}"`);
+  const allNames = avoid.stories.flatMap((s) => s.names ?? []);
+  const names = [...new Set(allNames)];
+  const namesText = names.join(", ");
+  const nameLine = promptText(LifePromptKey.AvoidNamesLine, { names: namesText });
+  const nameLines = names.length ? [nameLine] : [];
   const lines = [
     promptText(LifePromptKey.AvoidHeader),
     promptText(LifePromptKey.AvoidObjectsLine, { objects: objectsText }),
+    ...nameLines,
     ...motifBlock,
     promptText(LifePromptKey.AvoidOpeningsHeader),
     ...openingLines,

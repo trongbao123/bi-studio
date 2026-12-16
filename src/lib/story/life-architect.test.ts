@@ -127,6 +127,16 @@ describe("ensureLifeStoryBible", () => {
     expect(outcome.model).toBe("opus-giả");
   });
 
+  it("LIFE-GEMINI-ARGS: tên nhân vật trùng 10 truyện gần nhất bị đổi tất định trước khi lưu", async () => {
+    generateJson.mockResolvedValueOnce(directions).mockResolvedValueOnce(draftBible());
+    const avoid: LifeAvoid = { stories: [{ title: "Bà Năm bỏ đi", objects: [], opening: "Mở.", names: ["Năm"] }] };
+
+    const bible = await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder: fakeRecorder().recorder, ctx, avoid });
+
+    expect(bible?.characters.map((c) => c.name).join(" ")).not.toContain("Năm");
+    expect(bible?.characters[1].name).toBe("Lan");
+  });
+
   it("lượt 2 nhận đúng hướng có tổng điểm cao nhất", async () => {
     generateJson.mockResolvedValueOnce(directions).mockResolvedValueOnce(draftBible());
     await ensureLifeStoryBible({ chapter: chapterOf(), ai, recorder: fakeRecorder().recorder, ctx });

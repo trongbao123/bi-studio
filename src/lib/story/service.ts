@@ -59,7 +59,7 @@ export async function loadLifeAvoid(seriesId: number, beforeNumber?: number): Pr
   // Chỉ nạp ~10 truyện gần nhất và 30.000 ký tự đầu mỗi truyện (nội dung đầy đủ ~100KB/truyện không cần cho việc này).
   const recent = and(eq(chapters.seriesId, seriesId), ne(chapters.content, ""), ...(beforeNumber === undefined ? [] : [lt(chapters.number, beforeNumber)]));
   const rows = await db()
-    .select({ title: chapters.title, content: sql<string>`left(${chapters.content}, 30000)`, tail: sql<string>`right(${chapters.content}, ${LIFE_CLOSING_TAIL_CHARS})` })
+    .select({ title: chapters.title, content: sql<string>`left(${chapters.content}, 30000)`, tail: sql<string>`right(${chapters.content}, ${LIFE_CLOSING_TAIL_CHARS})`, storyBible: chapters.storyBible })
     .from(chapters)
     .where(recent)
     .orderBy(desc(chapters.number))

@@ -12,6 +12,7 @@ import { getLifeReference } from "./life-reference";
 import { assertLifeElderSourceWritable, saveWritableChapter } from "./life-elder-hold";
 import { shouldPolishOpening } from "./editor";
 import { lifeAvoidOverusedMotifs, type LifeAvoid } from "./life-anti-template";
+import { freshenBibleNames } from "./life-names";
 import {
   currentLifeBible,
   lifeBiblePrompt,
@@ -104,8 +105,14 @@ export async function draftLifeStoryBible(o: DraftLifeStoryBibleInput) {
   const common = { job: "story-architect", tier: "quality", sensitivePrompt: true } as const;
   const { directions } = await o.ai.generateJson({ ...lifeDirectionsPrompt(architectInput), ...common, schema: lifeDirectionsSchema, temperature: DIRECTIONS_TEMPERATURE, maxOutputTokens: DIRECTIONS_MAX_OUTPUT_TOKENS });
   const picked: PickedLifeDirection = pickLifeDirection(directions, lifeAvoidOverusedMotifs(o.avoid));
-  const draft = await o.ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: BIBLE_TEMPERATURE, maxOutputTokens: BIBLE_MAX_OUTPUT_TOKENS });
-  return { directions, picked, draft, story: architectInput };
+  const generated = await o.ai.generateJson({ ...lifeBiblePrompt({ ...architectInput, direction: picked.direction }), ...common, schema: lifeStoryBibleSchema, temperature: BIBLE_TEMPERATURE, maxOutputTokens: BIBLE_MAX_OUTPUT_TOKENS });
+  const usedNames = (o.avoid?.stories ?? []).flatMap((story) => story.names ?? []);
+  const fresh = freshenBibleNames(generated, usedNames, `${o.chapter.title}\n${o.chapter.outline}`, o.chapter.number);
+  if (fresh.unresolved.length) {
+    console.warn(`⚠ Tên nhân vật trùng truyện gần đây nhưng nằm trong tiêu đề/dàn ý, giữ nguyên: ${fresh.unresolved.join(", ")}`);
+  }
+
+  return { directions, picked, draft: fresh.bible, story: architectInput };
 }
 
 /** Preserve concurrent valid Architect output and reject writes to a changed or held source. */

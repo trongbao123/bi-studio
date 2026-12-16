@@ -33,6 +33,8 @@ export enum LifePromptKey {
   AvoidHeader = "life.avoid_header",
   /** Dòng đồ vật trung tâm đã dùng trong khối KHÔNG DÙNG LẠI. */
   AvoidObjectsLine = "life.avoid_objects_line",
+  /** Dòng tên nhân vật đã dùng trong khối KHÔNG DÙNG LẠI. */
+  AvoidNamesLine = "life.avoid_names_line",
   /** Dòng tiêu đề danh sách câu mở đầu đã dùng. */
   AvoidOpeningsHeader = "life.avoid_openings_header",
   /** Dòng luật chống rập khuôn: cụm bị cấm. */

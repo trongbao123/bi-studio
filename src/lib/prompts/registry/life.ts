@@ -20,6 +20,7 @@ export const LIFE_PROMPT_SPECS: Record<LifePromptKey, PromptSpec> = {
   [LifePromptKey.AvoidMotifLine]: text(LifePromptVar.Labels),
   [LifePromptKey.AvoidHeader]: text(),
   [LifePromptKey.AvoidObjectsLine]: text(LifePromptVar.Objects),
+  [LifePromptKey.AvoidNamesLine]: text(LifePromptVar.Names),
   [LifePromptKey.AvoidOpeningsHeader]: text(),
   [LifePromptKey.AntiTemplateBannedLine]: text(LifePromptVar.Phrases),
   [LifePromptKey.AntiTemplateObjectsLine]: text(LifePromptVar.Objects),

@@ -54,7 +54,29 @@ export function baseEnv(home: string): Record<string, string> {
   return env;
 }
 
-export type Command = { bin: string; args: string[]; env: Record<string, string>; stdin: string; outFile?: string };
+/** File tạm ghi vào thư mục làm việc của CLI trước khi chạy (prompt quá dài để nằm trong argv). */
+export type CommandWorkFile = {
+  /** Tên file trong thư mục làm việc. */
+  name: string;
+  /** Nội dung UTF-8. */
+  content: string;
+};
+
+/** Lệnh spawn của một CLI: file chạy, đối số, môi trường, stdin và file phụ. */
+export type Command = {
+  /** File thực thi. */
+  bin: string;
+  /** Đối số dòng lệnh (không chứa prompt dài). */
+  args: string[];
+  /** Môi trường của tiến trình con. */
+  env: Record<string, string>;
+  /** Nội dung ghi vào stdin. */
+  stdin: string;
+  /** File CLI ghi câu trả lời cuối (Codex). */
+  outFile?: string;
+  /** File ghi vào thư mục làm việc trước khi chạy. */
+  workFiles?: CommandWorkFile[];
+};
 
 type CliMediaFiles = string | readonly string[];
 
@@ -132,6 +154,18 @@ export function buildCommand(kind: CliKind, o: { home: string; model: string; sy
   };
 }
 
+/** Prompt Antigravity dài hơn ngưỡng này (byte UTF-8) đi qua file: Linux giới hạn 128KB cho MỘT đối số (MAX_ARG_STRLEN), vượt là spawn E2BIG. */
+export const ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS = 100_000;
+
+/** Bảng mã của file prompt và phép đo byte. */
+const PROMPT_FILE_ENCODING = "utf8";
+
+/** Tên file prompt dài trong thư mục làm việc của Antigravity. */
+const ANTIGRAVITY_PROMPT_FILE = "agy-prompt.md";
+
+/** Câu ngắn trỏ Antigravity tới file prompt dài (`-p` bắt buộc có đối số, không đọc stdin). */
+const ANTIGRAVITY_FILE_INSTRUCTION = `Đọc toàn bộ nội dung @${ANTIGRAVITY_PROMPT_FILE} rồi thực hiện đúng yêu cầu trong file đó. Chỉ trả kết quả cuối cùng.`;
+
 type AntigravityRequest = { binary: string; model: string; system: string; prompt: string };
 
 /** Keep account credentials in the runner keyring and exclude API keys from the child process. */
@@ -143,17 +177,20 @@ export function buildAntigravityCommand({ binary, model, system, prompt }: Antig
   const settings = JSON.stringify({
     permissions: { deny: ["command(*)", "unsandboxed(*)", "mcp(*)", "write_file(*)", "read_url(*)", "execute_url(*)"] },
   });
-  return {
-    bin: binary,
-    args: [
-      "--mode", "plan", "--disable-slash-commands", "--settings", settings,
-      "--output-format", "text", "--print-timeout", "10m",
-      ...(model ? ["--model", model] : []),
-      "-p", `${system}\n\n${prompt}`,
-    ],
-    env,
-    stdin: "",
-  };
+  const fullPrompt = `${system}\n\n${prompt}`;
+  const viaFile = Buffer.byteLength(fullPrompt, PROMPT_FILE_ENCODING) > ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS;
+  const workFiles = viaFile ? [{ name: ANTIGRAVITY_PROMPT_FILE, content: fullPrompt }] : undefined;
+  const promptArg = viaFile ? ANTIGRAVITY_FILE_INSTRUCTION : fullPrompt;
+
+  const modelArgs = model ? ["--model", model] : [];
+  const args = [
+    "--mode", "plan", "--disable-slash-commands", "--settings", settings,
+    "--output-format", "text", "--print-timeout", "10m",
+    ...modelArgs,
+    "-p", promptArg,
+  ];
+
+  return { bin: binary, args, env, stdin: "", workFiles };
 }
 
 /** Chuẩn bị thư mục tạm: file đăng nhập cho từng CLI. */
@@ -209,6 +246,27 @@ export function extractJson(text: string): unknown {
 /** Tài khoản Claude đã báo hết lượt trong tiến trình này — không thử lại cho tới lượt chạy sau. */
 const exhaustedClaudeCreds = new Set<string>();
 
+/** Tên CLI Gemini trong `CliKind`. */
+const GEMINI_CLI_KIND = "gemini";
+
+/** Model Gemini đã báo hết lượt trong tiến trình này (khoá rỗng = model mặc định) — không spawn lại cho tới lượt chạy sau. */
+const exhaustedGeminiModels = new Set<string>();
+
+/** Đánh dấu model Gemini hết lượt cho cả lượt chạy. */
+export function markExhaustedGemini(model: string): void {
+  exhaustedGeminiModels.add(model);
+}
+
+/** Model Gemini này đã báo hết lượt trong lượt chạy hiện tại chưa. */
+export function isGeminiExhausted(model: string): boolean {
+  return exhaustedGeminiModels.has(model);
+}
+
+/** Xoá trạng thái hết lượt Gemini (test). */
+export function resetExhaustedGemini(): void {
+  exhaustedGeminiModels.clear();
+}
+
 /** Token gói Claude theo thứ tự ưu tiên: tài khoản chính rồi `CLAUDE_CODE_OAUTH_TOKEN_2` (nếu có, khác tài khoản chính). */
 export function claudeCredentials(primary: string, env: Record<string, string | undefined> = process.env): string[] {
   const second = env.CLAUDE_CODE_OAUTH_TOKEN_2?.trim();
@@ -237,6 +295,9 @@ export class CliProvider implements TextProvider {
    */
   async generateText(req: TextRequest, files?: CliMediaFiles): Promise<string> {
     if (this.kind === CODEX_CLI_KIND && this.leaseAccount) return this.generateCodexTextUnderLease(this.leaseAccount, req, files);
+    if (this.kind === GEMINI_CLI_KIND && isGeminiExhausted(this.model)) {
+      throw new QuotaExhaustedError(`gemini (gói) ${this.model || "mặc định"} đã hết lượt trong lượt chạy này — bỏ qua, không thử lại.`);
+    }
     if (this.kind !== "claude") return this.generateTextWith(this.cred, req, files);
     // Gói Claude có thể có 2 tài khoản: tài khoản đang dùng hết lượt (giới hạn phiên/tuần) → chuyển sang tài khoản kế,
     // nhớ tài khoản đã hết trong suốt tiến trình để các lượt sau đi thẳng tài khoản còn lượt.
@@ -294,6 +355,9 @@ export class CliProvider implements TextProvider {
         ? buildAntigravityCommand({ binary: antigravity, model: this.model, system: req.system, prompt })
         : buildCommand(this.kind, { home, model: this.model, system: req.system, prompt, cheap: req.tier === "cheap" });
       if (this.kind === "claude") cmd.env.CLAUDE_CODE_OAUTH_TOKEN = cred;
+      for (const file of cmd.workFiles ?? []) {
+        await writeFile(path.join(work, file.name), file.content, PROMPT_FILE_ENCODING);
+      }
       await waitForStudioAi(req.signal);
       const res = await runTextCli(cmd, work, req.signal);
       const last = cmd.outFile ? await readFile(cmd.outFile, "utf8").catch(() => "") : undefined;
@@ -310,6 +374,7 @@ export class CliProvider implements TextProvider {
       } catch (e) {
         // Hết lượt gói → ghi lại để trang Hạn mức AI hiện "chạm giới hạn".
         if (e instanceof QuotaExhaustedError) void recordUsage(`${this.model || this.kind} (gói)`, true);
+        if (e instanceof QuotaExhaustedError && this.kind === GEMINI_CLI_KIND) markExhaustedGemini(this.model);
         throw e;
       }
       if (!out.text) throw classify(this.kind, "trả về rỗng");
