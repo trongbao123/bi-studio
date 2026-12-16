@@ -9,8 +9,9 @@ describe("pickerRoutes (ô chọn AI trên màn flow)", () => {
     }
   });
 
-  it("không liệt kê Opus ở việc không allowOpus", () => {
-    for (const job of ["writer", "seo", "scene-prompts"] as const) {
+  it("cho chọn Opus ở Writer và ẩn Opus ở SEO, scene-prompts", () => {
+    expect(pickerRoutes("writer")).toContainEqual({ provider: "claude-cli", model: "opus" });
+    for (const job of ["seo", "scene-prompts"] as const) {
       expect(pickerRoutes(job).some((route) => /opus/i.test(route.model))).toBe(false);
     }
   });
