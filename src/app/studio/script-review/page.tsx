@@ -6,6 +6,7 @@ import { Chip } from "@/components/ui/chip";
 import { EmptyNote } from "@/components/ui/empty-note";
 import { PageHeader } from "@/components/ui/page-header";
 import { doctorVerdict } from "@/lib/chapter-doctor";
+import { ensurePromptPack } from "@/lib/prompts/store";
 import { channelName } from "@/lib/channel-filter";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
 import { reviewScoreTone } from "@/lib/studio/script-review";
@@ -18,6 +19,7 @@ const path = "/studio/script-review";
 
 async function ReviewList({ searchParams }: PageProps<"/studio/script-review">) {
   await connection();
+  await ensurePromptPack();
   const params = await searchParams;
   const param = (key: string) => typeof params[key] === "string" ? params[key] : undefined;
   const filters = { channel: param("channel"), score: param("score"), sort: param("sort") };

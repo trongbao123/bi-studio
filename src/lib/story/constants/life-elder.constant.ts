@@ -1,3 +1,4 @@
+import type { OpeningGateStatus } from "@/db/schema";
 import { LifeElderIssue } from "../enums/LifeElderIssue.enum";
 import type { AiJobId } from "@/lib/ai/jobs";
 import type { LifeOutlineEnding } from "../life-outline-rounds";
@@ -90,3 +91,6 @@ export const LIFE_ELDER_ISSUE_MESSAGES: Record<LifeElderIssue, string> = {
 
 /** Validate the original narrator evidence in the final body. */
 export const LIFE_ELDER_BODY_STAGE = "elder-body";
+
+/** Script Doctor gate chưa chấm được — chưa đủ căn cứ để đưa bản viết lại cho chủ kênh duyệt. */
+export const LIFE_ELDER_UNGRADED_GATE_STATUS: OpeningGateStatus = "pending"; // clean-scan-allow: OpeningGateStatus là union jsonb trong schema.ts, chưa có enum; hằng này là nơi duy nhất đặt tên giá trị

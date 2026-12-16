@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { Chip } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import { doctorVerdict } from "@/lib/chapter-doctor";
+import { ensurePromptPack } from "@/lib/prompts/store";
 import { channelName } from "@/lib/channel-filter";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
 import { reviewScoreTone, type ChapterReview } from "@/lib/studio/script-review";
@@ -51,6 +52,7 @@ function IssueNotes({ issues }: Pick<ChapterReview, "issues">) {
 
 async function ReviewDetail({ params }: PageProps<"/studio/script-review/[chapterId]">) {
   await connection();
+  await ensurePromptPack();
   const { chapterId } = await params;
   const id = Number(chapterId);
   if (!/^\d+$/.test(chapterId) || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) notFound();

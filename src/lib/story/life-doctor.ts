@@ -12,8 +12,8 @@ import { getLifeReference } from "./life-reference";
 import { lifeElderIssues, type LifeElderProfile } from "./life-elder";
 import { splitParagraphs } from "./paragraphs";
 
-/** Từ điểm này trở lên là đạt, không cần chấm lại — chủ kênh chốt 83 tối 12/12/2026 (95 rồi 85 kẹt trần 82–83 sau 4 lượt sửa; Codex chấm được chủ kênh xác nhận chuẩn). */
-export const LIFE_DOCTOR_PASS_SCORE = 83;
+/** Từ điểm này trở lên là đạt, không cần chấm lại — chủ kênh hạ xuống 80 sáng 16/12/2026 (tự đọc và duyệt từng truyện); trước đó chốt 83 tối 12/12/2026 (95 rồi 85 kẹt trần 82–83 sau 4 lượt sửa; Codex chấm được chủ kênh xác nhận chuẩn). */
+export const LIFE_DOCTOR_PASS_SCORE = 80;
 /** Mốc hiển thị điểm thấp trong Studio, đồng thời xác định trần điểm cho lỗi loại ngay. */
 export const LIFE_DOCTOR_BLOCK_SCORE = 70;
 /** Trần điểm khi dính lỗi "loại ngay": ngay dưới ngưỡng chặn nên sửa theo đoạn không kéo lên được, kịch bản trượt. */

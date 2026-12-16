@@ -17,7 +17,7 @@ import { LIFE_CAPTION_FIELDS } from "./constants/life-publication.constant";
 import { elderThumbnailCaptionIssues } from "../../../pipeline/life-thumb-overlay";
 import { LifePublicationField } from "./enums/LifePublicationField.enum";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
-import { LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
+import { LIFE_ELDER_UNGRADED_GATE_STATUS, LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
 import { combineOpeningGate, openingGateVerdict, polishOpening } from "./editor";
 import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, lifeTargetWords } from "./life";
 import { lifeElderIssues, lifeElderProfileBlock, lifeElderRule, proposeLifeElderProfile, type LifeElderProfile, type LifeElderEvidenceInput } from "./life-elder";
@@ -226,7 +226,7 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
 
   enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor);
   const graded = generation.preview ? { text: edited.content, gate: { status: "pending" as const, reason: previewWarning }, warning: previewWarning } : await runScriptCriticRounds({ onGrade: score => enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor, score), ai, recorder, ctx, channel: LIFE_ELDER_CHANNEL, content: edited.content, ...lifeDoctorSettings(storyBible, [], profile) });
-  if (!generation.preview && graded.gate) {
+  if (!generation.preview && graded.gate?.status === LIFE_ELDER_UNGRADED_GATE_STATUS) {
     throw new ElderRewriteFailure(`Script Doctor tuổi già chưa đạt: ${graded.gate.status}.`, graded.gate.reason);
   }
 

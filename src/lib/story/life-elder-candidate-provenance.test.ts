@@ -166,9 +166,9 @@ describe("LIFE-ELDER-AUDIENCE generated evidence provenance", () => {
   it("AC-8 keeps a below-threshold Script Doctor draft for owner review with the blocked reason", async () => {
     const ai = provider();
     vi.mocked(ai.generateText).mockResolvedValue(BODY.repeat(1000));
-    vi.mocked(runScriptCriticRounds).mockResolvedValue({ text: BODY.repeat(1000), gate: { status: "blocked", reason: "Script Doctor chấm 79/100 (dưới 83)" }, warning: null });
-    const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai });
-    expect(candidate.openingGate).toEqual({ status: "blocked", reason: "Script Doctor chấm 79/100 (dưới 83)" });
+    vi.mocked(runScriptCriticRounds).mockResolvedValue({ text: BODY.repeat(1000), gate: { status: "blocked", reason: "Script Doctor chấm 79/100 (dưới 80)" }, warning: null });
+    const candidate = await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } });
+    expect(candidate.openingGate).toEqual({ status: "blocked", reason: "Script Doctor chấm 79/100 (dưới 80)" });
   });
 
   it("AC-9 preview can show the graded best outline at round limit without claiming acceptance", async () => {
