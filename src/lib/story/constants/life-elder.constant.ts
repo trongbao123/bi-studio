@@ -24,7 +24,7 @@ export const LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN = /(?:năm|hiện)\s+nay\s+
 /** Số ký tự trước mốc tuổi ngôi ba để nhận ra một mốc thời gian quá khứ ("Năm bà Lân 20 tuổi", "Hồi bà 30 tuổi"). */
 export const LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS = 14;
 /** Từ chỉ mốc thời gian đứng ngay trước danh xưng: tuổi đó không phải tuổi hiện tại. */
-export const LIFE_ELDER_THIRD_PERSON_TIME_PREFIX = /(?:năm|hồi|lúc|khi|từ|ngày)(?:\s+(?:ấy|đó|ây))?[\s,]*$/iu;
+export const LIFE_ELDER_THIRD_PERSON_TIME_PREFIX = /(?<!\p{L})(?:năm|hồi|lúc|khi|từ|ngày)(?:\s+(?:ấy|đó|ây))?[\s,]*$/iu;
 /** Bound local temporal context so identity checking remains linear in body length. */
 export const LIFE_ELDER_AGE_CONTEXT_CHARS = 32;
 /** An age explicitly attached to a historical event is not a present identity. */

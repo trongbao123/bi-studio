@@ -190,6 +190,11 @@ describe("LIFE-RIVAL-STYLE AC-1 người dẫn kể ngôi thứ ba", () => {
     expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
   });
 
+  it("AC-1 mốc 'năm nay' đứng sau từ chỉ thời gian vẫn là tuổi hiện tại", () => {
+    const content = "Mỗi ngày, bà Lân, năm nay 68 tuổi, ra chợ từ sớm. Con trai bà đòi sổ đỏ, bà giữ 200 triệu đồng dưỡng già.";
+    expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);
+  });
+
   it("AC-1 nhận người dẫn nêu tuổi bằng đại từ", () => {
     const content = "Bà ngồi lặng trước tờ giấy chia nhà. Năm nay bà đã 68 tuổi. Con trai bà đòi sổ đỏ, bà giữ 200 triệu đồng dưỡng già.";
     expect(lifeElderIssues({ profile: PROFILE, content })).toEqual([]);

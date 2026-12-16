@@ -188,6 +188,10 @@ export function plannedLifeElderProfile(draft: PlannedLifeElderProfileInput): Li
 
 /** Mốc tuổi ngôi ba đứng ngay sau từ chỉ thời điểm quá khứ ("Năm bà Lân 20 tuổi"). */
 function hasThirdPersonTimePrefix(body: string, match: RegExpExecArray): boolean {
+  if (LIFE_ELDER_PRESENT_AGE_PATTERN.test(match[0])) {
+    return false;
+  }
+
   const start = Math.max(0, match.index - LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS);
   const before = body.slice(start, match.index);
 
