@@ -60,3 +60,11 @@ it.skipIf(!databaseUrl)("AC-5 ghi, chống ghi đè, hoàn tác trong giao dịc
     await client.end();
   }
 });
+
+it("từ chối sửa lời đọc Chuyện đời trước khi ghi lịch sử", async () => {
+  loadSource.mockResolvedValueOnce({ sourceAssetId: 42, editable: true, lifeScenes: true,
+    segments: [{ index: 0 }], cues: [{ index: 0, segmentIndex: 0, start: 0, end: 2 }] });
+  const edit = { videoId: 7, sourceAssetId: 42, revision: 0, segmentIndex: 0,
+    change: { kind: "speech" as const, cueIndex: 0, text: "Lời mới" } };
+  await expect(persistRadioEdit(edit)).rejects.toThrow("Video này không có stem nhạc riêng");
+});
