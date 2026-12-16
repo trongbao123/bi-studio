@@ -137,7 +137,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
   it("AC-5 stages all queued/held/ready sources and immutable full backups before AI, then keeps owner approval", async () => {
     const sources = await Promise.all([seedChapter({ number: 1 }), seedChapter({ number: 2, status: "held" }), seedChapter({ number: 3, status: "ready" })]);
     await rewriteLifeElderQueue();
-    expect(sourceInputs).toHaveLength(2);
+    expect(sourceInputs).toHaveLength(1);
     const savedVideos = await connection.select().from(videos);
     expect(savedVideos).toHaveLength(3);
     expect(savedVideos.every(video => video.status === "held" && video.meta?.slimRewriting === true)).toBe(true);
@@ -152,32 +152,32 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     const frozen = structuredClone(backups);
     await rewriteLifeElderQueue();
     expect(await connection.select().from(appSettings)).toEqual(frozen);
-    expect(sourceInputs).toHaveLength(2);
+    expect(sourceInputs).toHaveLength(1);
     expect((await connection.select().from(series))[0].autoPublish).toBe(false);
   });
 
-  it("AC-5 existing elder profiles keep their videos while both slots go to legacy chapters", async () => {
+  it("AC-5 existing elder profiles keep their videos while the daily slot goes to a legacy chapter", async () => {
     const fresh = await seedChapter({ number: 1 });
     await client`update chapters set elder_profile='{"age":68,"gender":"female","topicGroup":"inheritance_conflict"}' where id=${fresh.chapter.id}`;
     const first = await seedChapter({ number: 2 });
-    const second = await seedChapter({ number: 3 });
+    await seedChapter({ number: 3 });
     await rewriteLifeElderQueue();
     const attempts = await client`select chapter_id from life_elder_rewrite_attempts order by slot`;
-    expect(attempts.map(row => row.chapter_id)).toEqual([first.chapter.id, second.chapter.id]);
+    expect(attempts.map(row => row.chapter_id)).toEqual([first.chapter.id]);
     const [retained] = await connection.select().from(videos).where(eq(videos.id, fresh.video.id));
     expect(retained).toEqual(fresh.video);
   });
 
-  it("AC-5 overlapping independent transactions consume exactly two durable VN-day slots", async () => {
+  it("AC-5 overlapping independent transactions consume exactly one durable VN-day slot", async () => {
     for (let number = 1; number <= 6; number++) {
       await seedChapter({ number });
     }
     await Promise.all([rewriteLifeElderQueue(), rewriteLifeElderQueue(), rewriteLifeElderQueue()]);
-    expect(sourceInputs).toHaveLength(2);
-    expect(new Set(sourceInputs).size).toBe(2);
+    expect(sourceInputs).toHaveLength(1);
+    expect(new Set(sourceInputs).size).toBe(1);
     const attempts = await client`select *, rewrite_date::text as day, (now() at time zone 'Asia/Ho_Chi_Minh')::date::text as today from life_elder_rewrite_attempts order by slot`;
-    expect(attempts).toHaveLength(2);
-    expect(attempts.map(attempt => attempt.slot)).toEqual([1, 2]);
+    expect(attempts).toHaveLength(1);
+    expect(attempts.map(attempt => attempt.slot)).toEqual([1]);
     expect(attempts.every(attempt => attempt.day === attempt.today)).toBe(true);
     await expect(client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id) values (current_date,3,999)`).rejects.toMatchObject({ code: "23514" });
     await expect(client`insert into life_elder_rewrite_attempts (rewrite_date,slot,chapter_id) values (current_date,0,999)`).rejects.toMatchObject({ code: "23514" });
@@ -198,22 +198,22 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(video.status).toBe("held");
   });
 
-  it("AC-5 one failed story cannot consume the second daily slot reserved for a distinct story", async () => {
+  it("AC-5 one failed story exhausts the day and tomorrow retries once", async () => {
     const failed = await seedChapter({ number: 1 });
-    const next = await seedChapter({ number: 2 });
+    await seedChapter({ number: 2 });
     vi.mocked(generateLifeElderCandidate).mockRejectedValueOnce(new Error("quota for first story"));
     const outcome = await rewriteLifeElderQueue();
     expect(outcome.errors).toEqual([expect.objectContaining({ chapterId: failed.chapter.id })]);
-    expect(outcome.rewritten).toBe(1);
+    expect(outcome.rewritten).toBe(0);
     const attempts = await client`select chapter_id from life_elder_rewrite_attempts order by slot`;
-    expect(attempts.map(attempt => attempt.chapter_id)).toEqual([failed.chapter.id, next.chapter.id]);
+    expect(attempts.map(attempt => attempt.chapter_id)).toEqual([failed.chapter.id]);
     const pending = await client`select state from life_elder_rewrites where chapter_id=${failed.chapter.id}`;
     expect(pending[0].state).toBe("failed");
     await rewriteLifeElderQueue();
-    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
+    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(1);
     await client`update life_elder_rewrite_attempts set rewrite_date=rewrite_date-1`;
     await rewriteLifeElderQueue();
-    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(3);
+    expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
   });
 
   it("AC-1 records each failure on its reserved attempt and fences a late worker after retry", async () => {

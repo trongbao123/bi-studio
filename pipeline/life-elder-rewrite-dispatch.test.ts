@@ -15,16 +15,16 @@ beforeEach(() => {
   vi.mocked(generateLifeElderCandidate).mockRejectedValue(new Error("Fixture generation failed"));
   dispatch.reserve.mockImplementation(async () => {
     const count = vi.mocked(reserveLifeElderRewrite).mock.calls.length;
-    expect(count).toBeLessThanOrEqual(2);
+    expect(count).toBeLessThanOrEqual(1);
     return { chapterId: count, claimToken: String(count), source: { chapter: { id: count }, series: {}, videos: [] } };
   });
 });
 
-it("AC-5 one dispatch stops at two attempts even if the database keeps offering slots across VN midnight", async () => {
+it("AC-5 one dispatch stops at one attempt even if the database keeps offering slots across VN midnight", async () => {
   const outcome = await rewriteLifeElderQueue();
-  expect(reserveLifeElderRewrite).toHaveBeenCalledTimes(2);
-  expect(generateLifeElderCandidate).toHaveBeenCalledTimes(2);
-  expect(outcome.errors.map(error => error.chapterId)).toEqual([1, 2]);
+  expect(reserveLifeElderRewrite).toHaveBeenCalledTimes(1);
+  expect(generateLifeElderCandidate).toHaveBeenCalledTimes(1);
+  expect(outcome.errors.map(error => error.chapterId)).toEqual([1]);
 });
 
  it("AC-5 scoped legacy IDs reach staging before any source is held", async () => {

@@ -9,7 +9,7 @@ const CODEX: Route = { provider: "codex-cli", model: "" };
 const GEMINI: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
 const WRITER_HIGH: Route = { provider: "gemini-cli", model: "gemini-4-neon-high" };
 
-const OPUS_ALLOWED: AiJobId[] = ["director", "story-architect", "outline", "hook", "script-doctor", "film-editor", "film-director"];
+const OPUS_ALLOWED: AiJobId[] = ["writer", "director", "story-architect", "outline", "hook", "script-doctor", "film-editor", "film-director"];
 const METERED = ["anthropic", "openai", "gemini", "openrouter"];
 
 const defaultChainOf = (id: AiJobId) => jobById(id).chain;
@@ -20,7 +20,7 @@ describe("AI_JOBS bảng chủ kênh 13/12", () => {
     ["story-architect", [OPUS, ASTRA]],
     ["story-bible", [SONNET, GEMINI]],
     ["outline", [OPUS, ASTRA]],
-    ["writer", [WRITER_HIGH, GEMINI, CODEX]],
+    ["writer", [WRITER_HIGH, GEMINI, OPUS, CODEX]],
     ["hook", [OPUS, ASTRA]],
     ["script-doctor", [OPUS, ASTRA]],
     ["fact-check", [GEMINI, CODEX]],
