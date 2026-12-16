@@ -1,10 +1,14 @@
+import { SCENE_FRAMING_LABEL, SCENE_MOTION_LABEL } from "@/lib/radio-editor/constants/scene-label.constant";
 import type { RadioEditEntry, RadioEditorChange } from "@/lib/radio-editor/storage-types";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 /** Nội dung lịch sử dùng chỉ số và tên asset đã lưu trong revision. */
 function editDescription(change: RadioEditorChange) {
   switch (change.kind) {
-    case RadioEditKind.Camera:
-      return `Máy quay · ${change.framing} · ${change.motion}`;
+    case RadioEditKind.Camera: {
+      const description = `Máy quay · ${SCENE_FRAMING_LABEL[change.framing] ?? change.framing} · ${SCENE_MOTION_LABEL[change.motion] ?? change.motion}`;
+
+      return description;
+    }
     case RadioEditKind.Clip:
       return `Chọn clip #${change.clipId}`;
     case RadioEditKind.Portrait:

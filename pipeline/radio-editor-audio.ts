@@ -88,6 +88,10 @@ async function replaceVoiceWindows(audio: VoiceWindowsInput) {
 
 /** Chỉ đọc lại lời đã đổi. AMix cũ thiếu stem nhạc giữ được soundtrack ngoài cửa sổ thay lời. */
 export async function radioEditorAudio(request: RadioAudioRequest) {
+  if (request.snapshot.source.lifeScenes) {
+    return { voice: request.dry, mix: request.mix };
+  }
+
   const windows: TimedSpeechFile[] = [];
   const indexed = request.snapshot.source.cues.map(cue => [cue.index, cue] as const);
   const originals = new Map(indexed);

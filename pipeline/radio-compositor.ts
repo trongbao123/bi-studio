@@ -1,3 +1,4 @@
+import { LIFE_LONG_CAPTION } from "./constants/life-caption.constant";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { RADIO_ENCODER, RADIO_FILTER_THREADS, RADIO_GRAPHICS, RADIO_WAVE as wave, RADIO_LAYOUT as layout } from "./constants/radio-compositor.constant";
@@ -257,6 +258,18 @@ export async function renderRadioCaptionPatch(patch: RadioCaptionPatch) {
     events.push({ ...cue, text: box }, ...captionPages(cue));
   }
   const captions = toAss(events, { width: layout.width, height: layout.height, fontSize: layout.captionSize, marginV: layout.captionMargin });
+  await burnCaptionPatch(patch, captions);
+}
+
+/** Dựng trên ảnh sạch vì phụ đề cũ đã đốt vào bản xuất. */
+export async function renderLifeCaptionPatch(patch: RadioCaptionPatch) {
+  const cues = patch.cues.map(cue => ({ ...cue, text: assLiteral(cue.text) }));
+  const captions = toAss(cues, { width: layout.width, height: layout.height, ...LIFE_LONG_CAPTION, karaoke: true });
+  await burnCaptionPatch(patch, captions);
+}
+
+/** Mã hoá đoạn hình với track ASS theo đúng định dạng nguồn. */
+async function burnCaptionPatch(patch: RadioCaptionPatch, captions: string) {
   const filename = path.join(patch.dir, `${path.basename(patch.out)}.ass`);
   await writeFile(filename, captions);
   const fontDirectory = filterPath(path.resolve("pipeline/fonts"));

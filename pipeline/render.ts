@@ -1,4 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
+import { LIFE_LONG_CAPTION } from "./constants/life-caption.constant";
 import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./constants/image-progress.constant";
 import { channelProfile } from "@/lib/channel-profile";
 import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
@@ -2316,7 +2317,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const generatedSfx = longEdl ? await generatedSfxTrack({ dir, events: longEdl.sfx, seconds: long.seconds, synthesizeMissing: true }) : null;
     const sceneBody: Parameters<typeof buildVideo>[0] = {
       dir, name: "long", narration: long, prompts: longPrompts, scenes: longScenes, imageLessons,
-      w: 1920, h: 1080, imgW: 1280, imgH: 768, fontSize: 62, marginV: 70,
+      w: 1920, h: 1080, imgW: 1280, imgH: 768, ...LIFE_LONG_CAPTION,
       // Chuyện đời vào thẳng biến cố — không thẻ tên kênh/số chương ở đầu video.
       titleCard: life ? undefined : `${s.title}\n\nChương ${c.number}: ${c.title}`,
       // Chuyện đời: nhạc nhỏ dưới giọng, tự hạ khi kể (không có bài nào thì chỉ giọng).
@@ -2357,12 +2358,15 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     let qc: VideoQc | null = null;
     if (planSceneImages) {
       const { runLifeRevision } = await import("./life-revision");
+      const returnNote = v.meta?.qcReturn?.note;
+      const actions = longPrompts.map(prompt => Boolean(prompt.action));
+      const provider = textProvider();
       const revised = await runLifeRevision({
-        videoId, title, file: longVideo.out, scenes: longScenes, actions: longPrompts.map((p) => Boolean(p.action)), narration: long, edl: longEdl!,
-        dir, name: "long", w: 1920, h: 1080, fontSize: 62, marginV: 70, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES,
+        videoId, title, file: longVideo.out, scenes: longScenes, actions, narration: long, edl: longEdl!,
+        dir, name: sceneBody.name, w: sceneBody.w, h: sceneBody.h, ...LIFE_LONG_CAPTION, shotSeconds: LIFE_SHOT_SECONDS, frames: LIFE_FRAMES,
         imgOf: (i) => path.join(dir, `long-img-${i}.jpg`),
         motionClips: longVideo.appliedCrewClips,
-        recorder, provider: textProvider(), returnNote: v.meta?.qcReturn?.note,
+        recorder, provider, returnNote,
       });
       keptLong = revised.file;
       measuredLong = revised.measured;

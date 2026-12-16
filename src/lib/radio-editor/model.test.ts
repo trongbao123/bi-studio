@@ -93,6 +93,9 @@ it("Chuyện đời dùng ảnh Release và câu trong EDL đúng asset; EDL cũ
   expect(model.segments[0]).toMatchObject({ portraitFile: "long-img-0.jpg", posterUrl: "/api/videos/7/long-img-0.jpg?v=100" });
   const edit: RadioEditEntry = { sourceAssetId: 72, revision: 1, undoRevision: null, createdAt: "", actor: "studio", segmentIndex: 1,
     change: { kind: "camera", framing: SceneFraming.Close, motion: SceneMotion.Push } };
+  const legacy = { ...edit, change: JSON.parse('{"kind":"camera","framing":"Cận mặt","motion":"Lại gần"}') };
+  const projected = projectRadioEdits({ source: model, entries: [legacy], renderedRevision: 0 });
+  expect(projected.segments[1].camera).toEqual({ framing: "close", motion: "push" });
   const entries = [edit, { ...edit, revision: 2, undoRevision: 1 }];
   expect(changedRadioSegments({ source: model, entries: [edit], afterRevision: 0 })).toEqual([1]);
   expect(changedRadioSegments({ source: model, entries, afterRevision: 0 })).toEqual([]);

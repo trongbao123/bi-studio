@@ -1,3 +1,5 @@
+import { SCENE_EMOTION_LABEL, SCENE_FRAMING_LABEL, SCENE_MOTION_LABEL } from "./constants/scene-label.constant";
+import { SceneFraming, SceneMotion } from "./enums/SceneCamera.enum";
 import { planRadioSegments } from "../../../pipeline/radio-story";
 import { RadioMediaFile } from "./enums/RadioMediaFile.enum";
 import { RadioEditKind } from "./enums/RadioEditKind.enum";
@@ -8,7 +10,6 @@ import type { Scene } from "@/lib/flow/progress";
 import { DEFAULT_SCENERY, RADIO_SCENERY } from "../../../pipeline/constants/radio-assets.constant";
 import type { RadioEditorClip, RadioEditorCue, RadioEditorModel, RadioEditorSegment, RadioTimelineSegment } from "./types";
 
-import { SCENE_EMOTION_LABEL } from "./constants/scene-label.constant";
 import { lifeSceneWindows } from "./life-scene-windows";
 import type { ManualSource } from "../crew/edl-draft";
 
@@ -192,7 +193,7 @@ export function projectRadioEdits({ source, entries, renderedRevision }: RadioEd
   const originalSpeech = source.cues.map(cue => [cue.index, cue.speechText] as const);
   const renderedSpeech = new Map(originalSpeech);
   for (const { change } of resolveRadioChanges(renderedHistory)) {
-    if (change.kind === RadioEditKind.Speech) renderedSpeech.set(change.cueIndex, change.text);
+    if (!source.lifeScenes && change.kind === RadioEditKind.Speech) renderedSpeech.set(change.cueIndex, change.text);
   }
   for (const { segmentIndex, change, revision } of resolveRadioChanges(history)) {
     const segment = segmentByIndex.get(segmentIndex);
@@ -205,12 +206,17 @@ export function projectRadioEdits({ source, entries, renderedRevision }: RadioEd
         if (cue?.segmentIndex !== segmentIndex) break;
 
         cue.text = change.text;
-        if (change.kind === RadioEditKind.Speech) cue.speechText = change.text;
+        if (!source.lifeScenes && change.kind === RadioEditKind.Speech) cue.speechText = change.text;
         break;
       }
-      case RadioEditKind.Camera:
-        segment.camera = { framing: change.framing, motion: change.motion };
+      case RadioEditKind.Camera: {
+        const framing = Object.values(SceneFraming).find(code => code === change.framing || SCENE_FRAMING_LABEL[code] === String(change.framing));
+        const motion = Object.values(SceneMotion).find(code => code === change.motion || SCENE_MOTION_LABEL[code] === String(change.motion));
+        if (framing && motion) {
+          segment.camera = { framing, motion };
+        }
         break;
+      }
       case RadioEditKind.Clip: {
         const clip = clips.get(change.clipId);
 

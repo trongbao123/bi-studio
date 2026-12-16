@@ -55,7 +55,7 @@ export function RadioEditor({ model, history, job }: RadioEditorProps) {
       <RadioToolbar
         model={model}
         historyOpen={draftControls.openHistory}
-        canSuggest={!editRestriction && !!cue && !draftControls.busy}
+        canSuggest={!model.lifeScenes && !editRestriction && !!cue && !draftControls.busy}
         canExport={!editRestriction && !draftControls.busy && !draftControls.activeJob && Boolean(model.hasExportChanges)}
         onHistory={() => draftControls.setOpenHistory(!draftControls.openHistory)}
         onSuggest={draftControls.requestSuggestion}

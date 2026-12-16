@@ -29,7 +29,7 @@ import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { ffmpeg } from "./ffmpeg";
 import { drawImage } from "./images";
 import { materializeRadioEditorClip } from "./radio-editor-clip";
-import { renderRadioCaptionPatch, renderRadioVideo } from "./radio-compositor";
+import { renderLifeCaptionPatch, renderRadioCaptionPatch, renderRadioVideo } from "./radio-compositor";
 import { radioEditorAudio } from "./radio-editor-audio";
 import { radioFileExists } from "./radio-library";
 import { radioPortraitPrompt } from "./radio-story";
@@ -194,12 +194,15 @@ interface SceneImageRequest {
   snapshot: RadioExportSnapshot;
   /** Cảnh đã chiếu từ bản nháp. */
   segment: RadioEditorSegment;
-  /** Tên ảnh do server xác thực. */
-  name: string;
 }
 
 /** Dựng lớp hình trước khi ghép các câu phụ đề giao với cảnh. */
-async function renderSceneImage({ dir, snapshot, segment, name }: SceneImageRequest) {
+async function renderSceneImage({ dir, snapshot, segment }: SceneImageRequest) {
+  const name = segment.portraitFile;
+  if (!name) {
+    throw new RadioEditConflict("Thiếu ảnh cảnh gốc để thay phụ đề đã đốt vào hình.");
+  }
+
   const seconds = segment.end - segment.start;
   const imageId = snapshot.assets[name];
   if (!imageId || !/^long-img-\d+\.(?:jpg|png|webp)$/u.test(name)) {
@@ -266,7 +269,7 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
     const visualChange = snapshot.edits.some(edit => edit.segmentIndex === index &&
       [RadioEditKind.Camera, RadioEditKind.Clip, RadioEditKind.Portrait, RadioEditKind.Redraw].some(kind => kind === edit.change.kind));
     const missingLayer = !segment.portraitFile || !segment.clipId;
-    const canPatchOriginal = baseId && !visualChange && missingLayer;
+    const canPatchOriginal = !model.lifeScenes && baseId && !visualChange && missingLayer;
     if (canPatchOriginal) {
       const changedLines = inSection.filter(cue => originalLines.get(cue.index) !== cue.text);
       const cues = changedLines.map(cue => ({ text: cue.text, start: Math.max(0, cue.start - start), end: Math.min(seconds, cue.end - start) }));
@@ -275,10 +278,10 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
       continue;
     }
 
-    if (model.lifeScenes && segment.portraitFile) {
-      const still = await renderSceneImage({ dir, snapshot, segment, name: segment.portraitFile });
+    if (model.lifeScenes) {
+      const still = await renderSceneImage({ dir, snapshot, segment });
       const cues = inSection.map(cue => ({ text: cue.text, start: Math.max(0, cue.start - start), end: Math.min(seconds, cue.end - start) }));
-      await renderRadioCaptionPatch({ dir, original: still, start: 0, seconds, cues, out });
+      await renderLifeCaptionPatch({ dir, original: still, start: 0, seconds, cues, out });
       spans.push({ file: out, start: 0, end: seconds, rendered: true });
       continue;
     }

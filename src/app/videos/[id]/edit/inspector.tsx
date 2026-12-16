@@ -1,5 +1,6 @@
 "use client";
 
+import { LIFE_SPEECH_RESTRICTION } from "@/lib/radio-editor/constants/scene-label.constant";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 
 import { SceneCamera } from "./scene-camera";
@@ -83,7 +84,7 @@ function CaptionControls({ model, cue, suggestion, busy, onSave, onCue }: Inspec
           }}
         >
           <option value={RadioEditKind.Caption}>Phụ đề trên hình</option>
-          <option value={RadioEditKind.Speech}>Lời người kể</option>
+          <option disabled={model.lifeScenes} value={RadioEditKind.Speech}>Lời người kể</option>
         </select>
       </label>
       <label>
@@ -94,6 +95,7 @@ function CaptionControls({ model, cue, suggestion, busy, onSave, onCue }: Inspec
           onChange={(e) => (mode === RadioEditKind.Caption ? setCaption(e.target.value) : setSpeech(e.target.value))}
         />
       </label>
+      {model.lifeScenes && <p className="ve-hint">{LIFE_SPEECH_RESTRICTION}</p>}
       {mode === RadioEditKind.Speech && <p className="ve-hint">Khi xuất, runner sẽ đọc lại đoạn này.</p>}
       <button
         className="ve-save"
@@ -102,7 +104,7 @@ function CaptionControls({ model, cue, suggestion, busy, onSave, onCue }: Inspec
       >
         <Check size={15} /> Lưu câu
       </button>
-      {suggestion && (
+      {!model.lifeScenes && suggestion && (
         <div className="ve-suggestion">
           <strong>Gợi ý lời kể</strong>
           <p>{suggestion}</p>
@@ -132,7 +134,7 @@ function ClipControls({ model, segment, scene, busy, onFilter, onSave }: Inspect
         <select value={context} onChange={(e) => onFilter(e.target.value)}>
           {Object.entries(SCENE_LABELS).map(([key, label]) => (
             <option value={key} key={key}>
-              {model.lifeScenes && key === RadioEditKind.Portrait ? "Ảnh cảnh" : label}
+              {label}
             </option>
           ))}
         </select>

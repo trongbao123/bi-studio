@@ -1,3 +1,4 @@
+import { LIFE_SPEECH_RESTRICTION } from "./constants/scene-label.constant";
 import { validateRadioSpeech } from "./speech";
 import { matchesEditorFormat, radioEditRestriction, radioDraftRestriction } from "./publication";
 import { dispatchRadioSuggestion, recordRadioSuggestion } from "./storage-suggestion";
@@ -101,6 +102,10 @@ function validateSelection(source: Source, edit: RadioSaveRequest) {
   const segment = source.segments.find(item => item.index === segmentIndex);
   if (!segment) throw new RadioEditConflict("Đoạn đã chọn không tồn tại.");
 
+  if (source.lifeScenes && change.kind === RadioEditKind.Speech) {
+    throw new RadioEditConflict(LIFE_SPEECH_RESTRICTION);
+  }
+
   const hasCameraImage = source.lifeScenes && Boolean(segment.portraitFile);
   if (change.kind === RadioEditKind.Camera && !hasCameraImage) {
     throw new RadioEditConflict("Thiếu ảnh cảnh gốc để dựng máy quay.");
@@ -158,6 +163,9 @@ export async function revertRadioEdit(version: RadioDraftVersion) {
 /** AI đọc câu đang hiệu lực. Chỉ thao tác lưu sau khi người dùng chấp nhận mới tạo revision. */
 export async function enqueueRadioSuggestion(request: RadioSuggestionRequest) {
   const source = await loadExpectedSource(request);
+  if (source.lifeScenes) {
+    throw new RadioEditConflict(LIFE_SPEECH_RESTRICTION);
+  }
   const cue = findSourceCue({ source, segmentIndex: request.segmentIndex, cueIndex: request.cueIndex });
   const job = await withReservedTransaction(async connection => {
     const history = await lockDraft({ version: request, connection, source });

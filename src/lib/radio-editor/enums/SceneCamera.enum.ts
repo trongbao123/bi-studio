@@ -1,23 +1,23 @@
 /** Cỡ khung áp trên ảnh toàn cảnh gốc. */
 export enum SceneFraming {
   /** Toàn thân. */
-  Full = "Toàn thân",
+  Full = "full",
   /** Nửa người. */
-  Medium = "Nửa người",
+  Medium = "medium",
   /** Cận mặt. */
-  Close = "Cận mặt",
+  Close = "close",
 }
 
 /** Các chuyển động hai chiều runner có thể dựng từ ảnh. */
 export enum SceneMotion {
   /** Đứng yên. */
-  Still = "Đứng yên",
+  Still = "still",
   /** Lại gần. */
-  Push = "Lại gần",
+  Push = "push",
   /** Lùi ra. */
-  Pull = "Lùi ra",
+  Pull = "pull",
   /** Nhấc lên. */
-  Rise = "Nhấc lên",
+  Rise = "rise",
   /** Hạ thấp. */
-  Lower = "Hạ thấp",
+  Lower = "lower",
 }

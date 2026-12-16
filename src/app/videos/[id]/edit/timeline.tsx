@@ -1,5 +1,6 @@
 "use client";
 
+import { SCENE_MOTION_LABEL } from "@/lib/radio-editor/constants/scene-label.constant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Captions, Film, Mic2, Music2, ZoomIn } from "lucide-react";
 import { defaultTimelineScale, mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
@@ -17,6 +18,11 @@ const TRACKS = [
   [Music2, "Nhạc"],
   [Mic2, "Giọng"],
 ] as const;
+
+/** Các lớp có trong bản dựng Chuyện đời. */
+const LIFE_TRACKS = [[Captions, "Lời"], [Film, "Cảnh"], [Camera, "Máy quay"], [Music2, "Tiếng động"], [Mic2, "Giọng"]] as const;
+/** Nhãn khi giữ máy quay của bản xuất. */
+const ORIGINAL_CAMERA_LABEL = "Theo bản dựng";
 
 /** Dữ liệu các làn và điều khiển vị trí phát. */
 interface TimelineProps {
@@ -112,7 +118,7 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
       <div className="ve-tracks">
         <div className="ve-track-labels">
           <div aria-hidden="true" />
-          {(model.lifeScenes ? [[Captions, "Lời"], [Film, "Cảnh"], [Camera, "Máy quay"], [Music2, "Tiếng động"], [Mic2, "Giọng"]] as const : TRACKS).map(([Icon, label]) => (
+          {(model.lifeScenes ? LIFE_TRACKS : TRACKS).map(([Icon, label]) => (
             <div key={label}>
               <Icon size={14} />
               {label}
@@ -168,7 +174,7 @@ export function RadioTimeline({ model, time, selected, cueIndex, onSelect, onSee
                 </button>
               ))}
             </div>
-            {model.lifeScenes && <div className="ve-track scenes">{model.segments.map(s => <button key={s.index} onClick={() => onSelect(s.index)} style={{left: s.start * scale, width: (s.end-s.start)*scale}}>{s.camera?.motion ?? "Theo bản dựng"}</button>)}</div>}
+            {model.lifeScenes && <div className="ve-track scenes">{model.segments.map(s => <button key={s.index} onClick={() => onSelect(s.index)} style={{left: s.start * scale, width: (s.end-s.start)*scale}}>{s.camera ? SCENE_MOTION_LABEL[s.camera.motion] : ORIGINAL_CAMERA_LABEL}</button>)}</div>}
             <div className="ve-track music">
               {model.effects?.map((effect, index) => <span key={index} style={{position: "absolute", left: effect.at * scale, width: effect.duration * scale}} title={effect.type}>{effect.type}</span>)}
               <span>{model.music.join(" · ") || (!model.effects?.length && "Chưa có thông tin âm thanh")}</span>

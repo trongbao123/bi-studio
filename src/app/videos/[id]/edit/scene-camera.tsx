@@ -1,3 +1,4 @@
+import { SCENE_FRAMING_LABEL, SCENE_MOTION_LABEL } from "@/lib/radio-editor/constants/scene-label.constant";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 import { SceneFraming, SceneMotion } from "@/lib/radio-editor/enums/SceneCamera.enum";
 import type { RadioEditorSegment } from "@/lib/radio-editor/types";
@@ -24,14 +25,14 @@ export function SceneCamera({ segment, busy, onSave }: CameraProps) {
       <div className="ve-camera-options">
         {Object.values(SceneFraming).map(size => (
           <button key={size} aria-pressed={segment.camera?.framing === size}
-            onClick={() => onSave({ kind: RadioEditKind.Camera, framing: size, motion })}>{size}</button>
+            onClick={() => onSave({ kind: RadioEditKind.Camera, framing: size, motion })}>{SCENE_FRAMING_LABEL[size]}</button>
         ))}
       </div>
       <h3>Chuyển động cả cảnh</h3>
       <div className="ve-camera-options">
         {Object.values(SceneMotion).map(move => (
           <button key={move} aria-pressed={segment.camera?.motion === move}
-            onClick={() => onSave({ kind: RadioEditKind.Camera, framing, motion: move })}>{move}</button>
+            onClick={() => onSave({ kind: RadioEditKind.Camera, framing, motion: move })}>{SCENE_MOTION_LABEL[move]}</button>
         ))}
         <button disabled title="Vòng quanh cần nguồn hình 3D">Vòng quanh</button>
       </div>
