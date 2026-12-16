@@ -1,3 +1,5 @@
+import { writeChapterStep } from "./service";
+import { eq } from "drizzle-orm";
 import { rewriteFromOwnerFeedback } from "../../../pipeline/owner-rewrite";
 import { OWNER_REWRITE_LOCK_NAMESPACE } from "./constants/owner-feedback.constant";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -32,6 +34,20 @@ describe.skipIf(!testUrl)("owner feedback PostgreSQL contract", () => {
       await reserved`rollback`;
       reserved.release();
     }
+  });
+  it("preserves chapter, unused feedback and video after a partial writer failure", async () => {
+    const [story] = await connection.insert(schema.series).values({ title: "Bộ", genre: "Chuyện đời", premise: "", bible: "" }).returning();
+    const [chapter] = await connection.insert(schema.chapters).values({ seriesId: story.id, number: 1, title: "Nguồn", outline: "Dàn ý", content: "Bản gốc" }).returning();
+    const [note] = await connection.insert(schema.chapterFeedback).values({ chapterId: chapter.id, body: "Sửa kết" }).returning();
+    const [video] = await connection.insert(schema.videos).values({ chapterId: chapter.id }).returning();
+    vi.mocked(writeChapterStep).mockImplementationOnce(async () => {
+      await saveWritableChapter({ source: chapter, changes: { content: "Nửa đầu", summary: "" } });
+      return { enough: false } as never;
+    }).mockRejectedValueOnce(new Error("Writer timeout"));
+    await expect(rewriteFromOwnerFeedback({ chapterId: chapter.id, feedbackId: note.id })).rejects.toThrow("Writer timeout");
+    expect(await connection.select().from(schema.chapters).where(eq(schema.chapters.id, chapter.id))).toEqual([chapter]);
+    expect(await connection.select().from(schema.chapterFeedback).where(eq(schema.chapterFeedback.id, note.id))).toEqual([note]);
+    expect(await connection.select().from(schema.videos).where(eq(schema.videos.id, video.id))).toEqual([video]);
   });
   it("AC-owner awaiting approval keeps video evidence and scopes writer saves", async () => {
     const [story] = await connection.insert(schema.series).values({ title: "Bộ thử", genre: "Chuyện đời", premise: "Gia đình", bible: "" }).returning();
