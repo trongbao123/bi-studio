@@ -2,16 +2,18 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { generateLifeElderCandidate } from "@/lib/story/life-elder-candidate";
 import { reserveLifeElderRewrite, stageLifeElderRewriteQueue } from "./life-elder-rewrite-store";
 import { rewriteLifeElderQueue } from "./life-elder-rewrite";
+import * as quota from "@/lib/ai/chapter-write-quota";
 
 /** The database allocator deliberately offers work beyond a single dispatch's budget. */
 const dispatch = vi.hoisted(() => ({ reserve: vi.fn(), execute: vi.fn() }));
-vi.mock("@/lib/ai/chapter-write-quota", () => ({ tryReserveChapterWrite: vi.fn(async () => ({ dayKey: "test" })), refundChapterWrite: vi.fn(), logChapterWritesExhausted: vi.fn() }));
 vi.mock("./life-elder-rewrite-store", () => ({ stageLifeElderRewriteQueue: vi.fn(async () => 0), reserveLifeElderRewrite: dispatch.reserve, listLifeElderRewriteQueue: vi.fn(), markLifeElderRewriteFailure: vi.fn(), withLifeElderRewriteWorker: vi.fn(async ({ work }) => work(dispatch.reserve)) }));
 vi.mock("@/db/transaction", () => ({ withReservedTransaction: async (work: (connection: unknown) => unknown) => work({ execute: dispatch.execute }) }));
 vi.mock("@/lib/story/life-elder-candidate", () => ({ generateLifeElderCandidate: vi.fn() }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  vi.stubEnv("DATABASE_URL", "");
   dispatch.execute.mockResolvedValue([]);
   vi.mocked(generateLifeElderCandidate).mockRejectedValue(new Error("Fixture generation failed"));
   dispatch.reserve.mockImplementation(async () => {
@@ -81,4 +83,25 @@ it("AC-2 cancels a running AI call and records the last grade without consuming 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("TOKEN-METER hết suất chương trong ngày: không giữ nguồn, không gọi AI", async () => {
+  vi.spyOn(quota, "chapterWritesRemain").mockResolvedValueOnce(false);
+  const outcome = await rewriteLifeElderQueue();
+  expect(reserveLifeElderRewrite).not.toHaveBeenCalled();
+  expect(generateLifeElderCandidate).not.toHaveBeenCalled();
+  expect(outcome.errors).toEqual([]);
+});
+
+it("TOKEN-METER suất đầy giữa lúc kiểm và giữ: ghi lượt hỏng, không gọi AI", async () => {
+  vi.spyOn(quota, "tryReserveChapterWrite").mockResolvedValueOnce(null);
+  const outcome = await rewriteLifeElderQueue();
+  expect(generateLifeElderCandidate).not.toHaveBeenCalled();
+  expect(outcome.errors.map(error => error.chapterId)).toEqual([1]);
+});
+
+it("TOKEN-METER lỗi trước khi AI chạy thì hoàn suất, nhờ vậy 2 chương khác vẫn giữ được chỗ", async () => {
+  await rewriteLifeElderQueue();
+  expect(await quota.tryReserveChapterWrite(2)).not.toBeNull();
+  expect(await quota.tryReserveChapterWrite(3)).not.toBeNull();
 });

@@ -2,7 +2,7 @@ import { LIFE_ELDER_REWRITE_APPROVAL_MESSAGE, LIFE_ELDER_REWRITE_DAILY_LIMIT } f
 import { eq, sql } from "drizzle-orm";
 import { describeElderRewriteError, ElderRewriteFailure } from "@/lib/story/life-elder-rewrite-failure";
 import { elderStoryDigest } from "@/lib/story/life-elder-review-copy";
-import { logChapterWritesExhausted, refundChapterWrite, tryReserveChapterWrite } from "@/lib/ai/chapter-write-quota";
+import { chapterWritesRemain, exhaustedMessage, tryReserveChapterWrite, withChapterWriteSlot, type ChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 import { LifeRewriteDeadline } from "./life-budget";
 import { chapters, type LifeElderAttemptFailure } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -90,19 +90,17 @@ export async function rewriteLifeElderQueue(selection: LifeElderRewriteSelection
           }
           return rewriteSummary;
         }
-        const slot = await tryReserveChapterWrite();
-        if (!slot) {
-          await logChapterWritesExhausted();
+        if (!(await chapterWritesRemain())) {
           return rewriteSummary;
         }
 
         const reservation = await reserveNext();
         if (!reservation) {
-          await refundChapterWrite(slot);
           return rewriteSummary;
         }
 
-        const failure = await settleRewriteAttempt({ reservation, deadline });
+        const slot = await tryReserveChapterWrite(reservation.chapterId);
+        const failure = await settleRewriteAttempt({ reservation, deadline, slot });
         if (failure) {
           rewriteSummary.errors.push(failure);
         } else {
@@ -126,6 +124,8 @@ interface SettleRewriteAttemptInput {
   reservation: LifeElderRewriteReservation;
   /** Process deadline shared across reservations. */
   deadline: LifeRewriteDeadline;
+  /** Chapter-write allowance for this source; null when the day filled up between the check and the hold. */
+  slot: ChapterWriteSlot | null;
 }
 
 /** Resolve the public cause independently from private gate feedback stored in the ledger. */
@@ -138,17 +138,21 @@ function failureDuringAttempt(error: unknown, deadline: LifeRewriteDeadline): El
 }
 
 /** Settle exactly one reserved slot before asking the allocator for another. */
-async function settleRewriteAttempt({ reservation, deadline }: SettleRewriteAttemptInput): Promise<LifeElderRewriteError | null> {
+async function settleRewriteAttempt({ reservation, deadline, slot }: SettleRewriteAttemptInput): Promise<LifeElderRewriteError | null> {
   let progress: Pick<LifeElderAttemptFailure, "stage" | "lastDoctorScore"> = { stage: "outline", lastDoctorScore: null };
   try {
     deadline.assertAvailable();
-    const candidate = await generateLifeElderCandidate({
+    if (!slot) {
+      throw new Error(await exhaustedMessage());
+    }
+
+    const candidate = await withChapterWriteSlot(slot, () => generateLifeElderCandidate({
       chapter: reservation.source.chapter,
       series: reservation.source.series,
       videos: reservation.source.videos,
       signal: deadline.signal,
       onProgress: observed => { progress = observed; },
-    });
+    }));
 
     deadline.assertAvailable();
     progress = { ...progress, stage: "persist" };

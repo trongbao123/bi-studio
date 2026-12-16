@@ -1,14 +1,12 @@
 import { PgDialect } from "drizzle-orm/pg-core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** DB giả: đếm theo khoá, bản ghi override trần và lỗi giả lập. */
+/** DB giả chỉ cho các nhánh không đụng SQL giữ suất: đọc trần, đọc trạng thái ngày, lỗi giả lập. */
 const { dbState } = vi.hoisted(() => ({
   dbState: {
-    counts: new Map<string, number>(),
     limitRow: null as { value: unknown } | null,
-    insertError: null as Error | null,
-    insertedKeys: [] as string[],
-    refundedKeys: [] as string[],
+    dayRow: null as { value: unknown } | null,
+    selectError: null as Error | null,
     updateError: null as Error | null,
   },
 }));
@@ -18,123 +16,149 @@ vi.mock("@/db", () => ({
     select: () => ({
       from: () => ({
         where: async (cond: Parameters<PgDialect["sqlToQuery"]>[0]) => {
-          const params = new PgDialect().sqlToQuery(cond).params;
-          const key = String(params.at(-1));
-          if (key.startsWith("chapter_writes:")) {
-            const count = dbState.counts.get(key);
-            return count === undefined ? [] : [{ value: { count } }];
-          }
-          return dbState.limitRow ? [dbState.limitRow] : [];
+          if (dbState.selectError) throw dbState.selectError;
+          const key = String(new PgDialect().sqlToQuery(cond).params.at(-1));
+          const row = key === "chapter_writes_per_day" ? dbState.limitRow : dbState.dayRow;
+          return row ? [row] : [];
         },
       }),
     }),
     update: () => ({
       set: () => ({
-        where: async (cond: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+        where: async () => {
           if (dbState.updateError) throw dbState.updateError;
-          const key = String(new PgDialect().sqlToQuery(cond).params.at(-1));
-          dbState.refundedKeys.push(key);
-          dbState.counts.set(key, Math.max((dbState.counts.get(key) ?? 0) - 1, 0));
         },
-      }),
-    }),
-    insert: () => ({
-      values: (row: { key: string }) => ({
-        onConflictDoUpdate: (config: { setWhere: Parameters<PgDialect["sqlToQuery"]>[0] }) => ({
-          returning: async () => {
-            if (dbState.insertError) throw dbState.insertError;
-            dbState.insertedKeys.push(row.key);
-            const limit = Number(new PgDialect().sqlToQuery(config.setWhere).params.at(-1));
-            const current = dbState.counts.get(row.key);
-            if (current === undefined) {
-              dbState.counts.set(row.key, 1);
-              return [{ key: row.key }];
-            }
-            if (current >= limit) return [];
-            dbState.counts.set(row.key, current + 1);
-            return [{ key: row.key }];
-          },
-        }),
       }),
     }),
   }),
 }));
 
+const ORIGINAL_DATABASE_URL = process.env.DATABASE_URL;
+const NOON_VN = new Date("2026-12-16T05:00:00Z");
+
 beforeEach(() => {
-  dbState.counts = new Map();
   dbState.limitRow = null;
-  dbState.insertError = null;
-  dbState.insertedKeys = [];
-  dbState.refundedKeys = [];
+  dbState.dayRow = null;
+  dbState.selectError = null;
   dbState.updateError = null;
-  process.env.DATABASE_URL = "postgres://fake";
+  process.env.DATABASE_URL = "";
   vi.resetModules();
 });
 
-const NOON_VN = new Date("2026-12-16T05:00:00Z");
+afterAll(() => {
+  if (ORIGINAL_DATABASE_URL === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = ORIGINAL_DATABASE_URL;
+});
 
-describe("TOKEN-METER trần lượt viết chương mỗi ngày", () => {
-  it("trần mặc định là 2: lượt 1-2 qua, lượt 3 bị chặn", async () => {
+describe("TOKEN-METER trần chương mỗi ngày (đường trong tiến trình, cùng luật với DB)", () => {
+  it("AC-1 trần mặc định 2: chương thứ 3 bị chặn", async () => {
     const { tryReserveChapterWrite } = await import("./chapter-write-quota");
     const { MAX_CHAPTER_WRITES_PER_DAY } = await import("@/lib/constants/chapter-write-quota.constant");
     expect(MAX_CHAPTER_WRITES_PER_DAY).toBe(2);
-    expect(await tryReserveChapterWrite(NOON_VN)).not.toBeNull();
-    expect(await tryReserveChapterWrite(NOON_VN)).not.toBeNull();
-    expect(await tryReserveChapterWrite(NOON_VN)).toBeNull();
+    expect(await tryReserveChapterWrite(1, NOON_VN)).not.toBeNull();
+    expect(await tryReserveChapterWrite(2, NOON_VN)).not.toBeNull();
+    expect(await tryReserveChapterWrite(3, NOON_VN)).toBeNull();
   });
 
-  it("10 tiến trình giữ suất song song: đúng 2 thắng", async () => {
+  it("cùng chương nhiều lượt trong ngày chỉ tốn 1 suất", async () => {
     const { tryReserveChapterWrite } = await import("./chapter-write-quota");
-    const results = await Promise.all(Array.from({ length: 10 }, () => tryReserveChapterWrite(NOON_VN)));
-    expect(results.filter(Boolean)).toHaveLength(2);
+    const first = await tryReserveChapterWrite(7, NOON_VN);
+    const again = await tryReserveChapterWrite(7, NOON_VN);
+    expect(first?.fresh).toBe(true);
+    expect(again?.fresh).toBe(false);
+    expect(await tryReserveChapterWrite(8, NOON_VN)).not.toBeNull();
+    expect(await tryReserveChapterWrite(9, NOON_VN)).toBeNull();
+    expect(await tryReserveChapterWrite(7, NOON_VN)).not.toBeNull();
   });
 
-  it("lifenew:5 khi còn 1 suất chỉ viết được 1", async () => {
-    dbState.counts.set("chapter_writes:2026-12-16", 1);
+  it("AC-3 lifenew:5 khi còn 1 suất chỉ viết được 1 chương", async () => {
     const { tryReserveChapterWrite } = await import("./chapter-write-quota");
+    await tryReserveChapterWrite(1, NOON_VN);
     let written = 0;
-    for (let i = 0; i < 5; i++) {
-      if (await tryReserveChapterWrite(NOON_VN)) written++;
+    for (let id = 10; id < 15; id++) {
+      if (await tryReserveChapterWrite(id, NOON_VN)) written++;
     }
     expect(written).toBe(1);
   });
 
-  it("hoàn suất đúng khoá ngày đã giữ, kể cả khi đã qua nửa đêm VN", async () => {
-    const { tryReserveChapterWrite, refundChapterWrite, chapterWritesLeft } = await import("./chapter-write-quota");
-    const slot = await tryReserveChapterWrite(new Date("2026-12-16T16:59:00Z"));
-    expect(slot).toEqual({ dayKey: "chapter_writes:2026-12-16" });
-    await refundChapterWrite(slot!);
-    expect(dbState.refundedKeys).toEqual(["chapter_writes:2026-12-16"]);
-    expect(await chapterWritesLeft(new Date("2026-12-16T16:59:00Z"))).toBe(2);
+  it("AC-6 sang ngày VN mới thì đếm lại từ 0, hoàn đúng khoá ngày đã giữ", async () => {
+    const { tryReserveChapterWrite, refundChapterWrite } = await import("./chapter-write-quota");
+    const late = await tryReserveChapterWrite(1, new Date("2026-12-16T16:59:00Z"));
+    expect(late?.dayKey).toBe("chapter_writes:2026-12-16");
+    await tryReserveChapterWrite(2, new Date("2026-12-16T16:59:00Z"));
+    expect((await tryReserveChapterWrite(3, new Date("2026-12-16T17:00:00Z")))?.dayKey).toBe("chapter_writes:2026-12-17");
+    await refundChapterWrite(late!);
+    expect(await tryReserveChapterWrite(4, new Date("2026-12-16T17:30:00Z"))).not.toBeNull();
+    expect(await tryReserveChapterWrite(5, new Date("2026-12-16T16:59:00Z"))).not.toBeNull();
   });
 
-  it("override 0 dừng hẳn, không ghi DB; override 5 nâng trần; giá trị hỏng về mặc định", async () => {
-    const { tryReserveChapterWrite, readChapterWriteLimit } = await import("./chapter-write-quota");
+  it("AC-4 lỗi trước khi AI chạy thì hoàn suất (gỡ id chương); sau khi AI chạy thì không hoàn", async () => {
+    const { tryReserveChapterWrite, withChapterWriteSlot, chapterWritesRemain } = await import("./chapter-write-quota");
+    const { markChapterWriteAiStarted } = await import("./chapter-write-scope");
+    const first = (await tryReserveChapterWrite(1))!;
+    await expect(withChapterWriteSlot(first, async () => { throw new Error("chương đã duyệt"); })).rejects.toThrow("chương đã duyệt");
+    expect(await tryReserveChapterWrite(2)).not.toBeNull();
+    expect(await tryReserveChapterWrite(3)).not.toBeNull();
+    expect(await tryReserveChapterWrite(4)).toBeNull();
+    const second = (await tryReserveChapterWrite(2))!;
+    await expect(withChapterWriteSlot(second, async () => { markChapterWriteAiStarted(); throw new Error("AI lỗi giữa chừng"); })).rejects.toThrow();
+    expect(await chapterWritesRemain([], NOON_VN)).toBe(false);
+  });
+
+  it("chương đã giữ hôm nay thì không bị chặn lúc lên dàn ý dù đã đủ trần", async () => {
+    const { tryReserveChapterWrite, chapterWritesRemain } = await import("./chapter-write-quota");
+    await tryReserveChapterWrite(1);
+    await tryReserveChapterWrite(2);
+    expect(await chapterWritesRemain([5, 6])).toBe(false);
+    expect(await chapterWritesRemain([2, 6])).toBe(true);
+  });
+
+  it("không DATABASE_URL: hoàn suất giữ được 1 chỗ cho chương khác", async () => {
+    const { tryReserveChapterWrite, refundChapterWrite } = await import("./chapter-write-quota");
+    const first = (await tryReserveChapterWrite(1, NOON_VN))!;
+    await tryReserveChapterWrite(2, NOON_VN);
+    expect(await tryReserveChapterWrite(3, NOON_VN)).toBeNull();
+    await refundChapterWrite(first);
+    expect(await tryReserveChapterWrite(3, NOON_VN)).not.toBeNull();
+  });
+});
+
+describe("TOKEN-METER trần ghi đè và lỗi DB", () => {
+  beforeEach(() => {
+    process.env.DATABASE_URL = "postgres://fake";
+  });
+
+  it("AC-5 override 0 hoặc số âm dừng hẳn; số hợp lệ nâng trần; sai kiểu về mặc định", async () => {
+    const { readChapterWriteLimit, tryReserveChapterWrite } = await import("./chapter-write-quota");
     dbState.limitRow = { value: { limit: 0 } };
-    expect(await tryReserveChapterWrite(NOON_VN)).toBeNull();
-    expect(dbState.insertedKeys).toEqual([]);
+    expect(await readChapterWriteLimit()).toBe(0);
+    expect(await tryReserveChapterWrite(1, NOON_VN)).toBeNull();
+    dbState.limitRow = { value: { limit: -3 } };
+    expect(await readChapterWriteLimit()).toBe(0);
     dbState.limitRow = { value: { limit: 5 } };
     expect(await readChapterWriteLimit()).toBe(5);
-    for (const bad of [{ limit: -1 }, { limit: "x" }, { limit: 1.5 }, {}, null]) {
+    for (const bad of [{ limit: "x" }, { limit: 1.5 }, {}, null]) {
       dbState.limitRow = { value: bad };
       expect(await readChapterWriteLimit()).toBe(2);
     }
   });
 
-  it("sang ngày VN mới thì đếm lại từ 0", async () => {
-    const { tryReserveChapterWrite } = await import("./chapter-write-quota");
-    expect(await tryReserveChapterWrite(NOON_VN)).not.toBeNull();
-    expect(await tryReserveChapterWrite(NOON_VN)).not.toBeNull();
-    expect(await tryReserveChapterWrite(NOON_VN)).toBeNull();
-    expect(await tryReserveChapterWrite(new Date("2026-12-16T17:00:00Z"))).toEqual({ dayKey: "chapter_writes:2026-12-17" });
+  it("DB lỗi khi giữ suất thì coi như hết suất, không ném", async () => {
+    dbState.selectError = new Error("DB sập");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { tryReserveChapterWrite, chapterWritesRemain } = await import("./chapter-write-quota");
+    expect(await tryReserveChapterWrite(1, NOON_VN)).toBeNull();
+    expect(await chapterWritesRemain()).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
-  it("DB lỗi khi giữ suất thì coi như hết suất, không ném", async () => {
-    dbState.insertError = new Error("DB sập");
+  it("bộ đếm hỏng thì cảnh báo và coi như đã đủ suất", async () => {
+    dbState.dayRow = { value: { count: "abc" } };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { tryReserveChapterWrite } = await import("./chapter-write-quota");
-    expect(await tryReserveChapterWrite(NOON_VN)).toBeNull();
-    expect(warn).toHaveBeenCalled();
+    const { chapterWritesRemain } = await import("./chapter-write-quota");
+    expect(await chapterWritesRemain()).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("hỏng"));
     warn.mockRestore();
   });
 
@@ -142,19 +166,8 @@ describe("TOKEN-METER trần lượt viết chương mỗi ngày", () => {
     dbState.updateError = new Error("DB sập");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { refundChapterWrite } = await import("./chapter-write-quota");
-    await expect(refundChapterWrite({ dayKey: "chapter_writes:2026-12-16" })).resolves.toBeUndefined();
+    await expect(refundChapterWrite({ dayKey: "chapter_writes:2026-12-16", chapterId: 1, fresh: true, aiStarted: false })).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
-  });
-
-  it("không DATABASE_URL: đếm trong tiến trình theo trần mặc định, hoàn được", async () => {
-    delete process.env.DATABASE_URL;
-    const { tryReserveChapterWrite, refundChapterWrite } = await import("./chapter-write-quota");
-    const first = await tryReserveChapterWrite(NOON_VN);
-    await tryReserveChapterWrite(NOON_VN);
-    expect(await tryReserveChapterWrite(NOON_VN)).toBeNull();
-    await refundChapterWrite(first!);
-    expect(await tryReserveChapterWrite(NOON_VN)).not.toBeNull();
-    expect(dbState.insertedKeys).toEqual([]);
   });
 });

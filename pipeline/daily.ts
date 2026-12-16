@@ -40,7 +40,7 @@ export { isRenderDead, isRenderStuck, renderRunTerminated } from "./render-liven
 import { MAX_RENDER_JOBS, reserveRenderJobs, renderOrDispatch, sortRenderQueue, type RenderQueueRow } from "./render-dispatch";
 export type { RenderQueueRow };
 import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
-import { chapterWritesRemain, pickChapterWithinQuota } from "@/lib/ai/chapter-write-quota";
+import { chapterWritesRemainFor, pickChapterWithinQuota, withChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 import { pool } from "./ffmpeg";
 import { warmMusicLibrary } from "./music-generate";
 import { warmSfxRelease } from "./sfx-release";
@@ -79,7 +79,7 @@ async function writeNext(
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
     if (await automaticAiPaused()) return null;
-    if (!(await chapterWritesRemain())) return null;
+    if (!(await chapterWritesRemainFor(list))) return null;
     console.log("  lên dàn ý 10 chương");
     // Không thêm được chương nào (lịch sử: AI đề xuất toàn đề tài bị loại) → dừng, không gọi AI lặp mãi tới hết quota.
     if (!(await planChapters(seriesId, 10))) throw new Error("Lên dàn ý không ra chương nào hợp lệ (đề tài nhạy cảm/thiếu Wikipedia) — xem lại prompt dàn ý.");
@@ -91,13 +91,14 @@ async function writeNext(
   if (!next) return null;
 
   console.log(`  viết chương ${next.number}: ${next.title}`);
-  let r = await writeChapterStep(next.id, next.content ? "continue" : "start");
+  const firstMode = next.content ? "continue" : "start";
+  let r = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, firstMode));
   if (r.warning) {
     console.warn(`⚠ Chương ${next.number}: ${r.warning}`);
     await notify(`⚠️ Chương ${next.number} — ${escapeHtml(next.title)}: ${escapeHtml(r.warning)}`);
   }
-  for (let i = 0; i < maxContinues(targetWords) && !r.enough; i++) r = await writeChapterStep(next.id, "continue");
-  const done = await writeChapterStep(next.id, "finish");
+  for (let i = 0; i < maxContinues(targetWords) && !r.enough; i++) r = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, "continue"));
+  const done = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, "finish"));
   // Cổng mở đầu/kịch bản (LIFE-OPENING-GATE AC-1/AC-4): cảnh báo ở lượt KẾT riêng với cảnh báo lượt "start" phía trên
   // (khác nguồn — mở đầu vs Critic cả kịch bản) nên log riêng; `writeSeries` gộp thành 1 tin Telegram theo `blocked`.
   if (done.warning) console.warn(`⚠ Chương ${next.number} (kết): ${done.warning}`);

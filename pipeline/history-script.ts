@@ -30,7 +30,7 @@ import { thumbnail, type RenderAdmission } from "./render";
 import { keepOrNextSlot } from "./schedule";
 import type { ArtImage } from "./scene-art";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
-import { pickChapterWithinQuota } from "@/lib/ai/chapter-write-quota";
+import { pickChapterWithinQuota, withChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 
 /** Ghi "ai làm gì, tới đâu" cho các vai của kênh lịch sử vào crew_jobs (spec §6) — song song với Tracker/log cũ. */
 const recorder = new CrewRecorder();
@@ -132,7 +132,7 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
   const topics = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
   const next = await pickChapterWithinQuota(topics);
   if (!next) {
-    console.log(`• ${s.title}: không còn đề tài nào để viết`);
+    console.log(`• ${s.title}: không có đề tài nào để viết lúc này (hết đề tài hoặc hết suất chương hôm nay)`);
     return null;
   }
   console.log(`▶ ${s.title} — đề tài ${next.number}: ${next.title}`);
@@ -140,13 +140,14 @@ export async function writeHistoryScript(seriesId: number): Promise<{ chapterId:
   const writerJob = await recorder.start("writer", ctx);
   const factCheckerJob = await recorder.start("fact-checker", ctx);
   try {
-    let step = await writeChapterStep(next.id, next.content ? "continue" : "start");
+    const firstMode = next.content ? "continue" : "start";
+    let step = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, firstMode));
     console.log(`  lượt đầu: ${step.words} từ`);
     for (let i = 0; i < maxContinues(s.targetWords) && !step.enough; i++) {
-      step = await writeChapterStep(next.id, "continue");
+      step = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, "continue"));
       console.log(`  viết tiếp: ${step.words} từ`);
     }
-    const done = await writeChapterStep(next.id, "finish");
+    const done = await withChapterWriteSlot(next.slot, () => writeChapterStep(next.id, "finish"));
     console.log(`✔ Kịch bản ${done.words} từ — soát sự thật đạt`);
     await writerJob.done({ summary: `Viết ${done.words} từ` });
     if (done.openingGate) await factCheckerJob.returned(done.warning ?? "Mở đầu/kịch bản chưa qua cổng");
