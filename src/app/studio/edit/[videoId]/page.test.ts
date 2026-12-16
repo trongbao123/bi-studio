@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
+import { renderToStaticMarkup } from "react-dom/server";
 import Page from "./page";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -36,6 +37,18 @@ describe("màn cũ /studio/edit/[videoId]", () => {
   it("AC-7 legacy=1 mở màn cũ cho Chuyện đời để xử lý nháp", async () => {
     vi.mocked(loadManualEditorVideo).mockResolvedValue(video("Chuyện đời") as never);
     await expect(open("7", { legacy: "1" })).resolves.toBeDefined();
+  });
+
+  it("AC-7 ở màn cũ (legacy=1) link mở bản hiện tại giữ legacy=1 để không bị chuyển sang Xưởng phim", async () => {
+    vi.mocked(loadManualEditorVideo).mockResolvedValue(video("Chuyện đời") as never);
+    const page = renderToStaticMarkup(await open("7", { legacy: "1", asset: "80" }));
+    expect(page).toContain('href="/studio/edit/7?legacy=1"');
+  });
+
+  it("AC-1 video lịch sử: link mở bản hiện tại là màn cũ thường", async () => {
+    vi.mocked(loadManualEditorVideo).mockResolvedValue(video("Lịch sử") as never);
+    const page = renderToStaticMarkup(await open("7", { asset: "80" }));
+    expect(page).toContain('href="/studio/edit/7"');
   });
 
   it("AC-1 video lịch sử giữ màn cũ, không redirect", async () => {

@@ -155,6 +155,7 @@ export async function loadFlowPage(
       bibleExcerpt: s.bible.slice(0, 600),
       voiceStyle: seriesVoiceStyle(s.voiceStyle, s.channel),
       ttsVoice: s.ttsVoice,
+      life: isLifeStory(s),
       narratorKind: narratorKindOf({ life: isLifeStory(s), history: isHistoryStory(s) }),
       narrators: narratorsOf(setting[NARRATORS_KEY], s.id),
       makeShort: s.makeShort,

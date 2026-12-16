@@ -25,7 +25,7 @@ function data(v: VideoOverrides = {}, extra: Partial<Omit<FlowData, "video">> = 
       ...v,
     },
     chapter: { id: 7, number: 12, title: "Huyết Ma Điện", words: 5840, content: "Gió tanh…", outline: "dàn ý", approvedAt: "2026-11-09T07:00:00.000Z" },
-    series: { id: 1, title: "Ma Tôn Truyện", bibleExcerpt: "bible", voiceStyle: "giọng nam trầm", ttsVoice: "Algenib", narratorKind: null, narrators: {}, makeShort: true, autoPublish: true },
+    series: { id: 1, title: "Ma Tôn Truyện", bibleExcerpt: "bible", voiceStyle: "giọng nam trầm", ttsVoice: "Algenib", life: false, narratorKind: null, narrators: {}, makeShort: true, autoPublish: true },
     prevSummary: null,
     youtube: { connected: false, channel: null },
     trends: null,

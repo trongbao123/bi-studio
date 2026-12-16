@@ -1,12 +1,12 @@
 import type { Video } from "@/db/schema";
 import { canOwnerApprove } from "@/lib/video-review";
-import { EDITOR_DESK_MESSAGE } from "./constants/export.constant";
+import { EDITOR_UPLOAD_STATUS, EDITOR_VIDEO_STATUS } from "./constants/export.constant";
+import type { EditorDeskRecord } from "./desk";
+import { EditorPublishBlock } from "./enums/EditorPublishBlock.enum";
 import { EditorPublishKind } from "./enums/EditorPublishKind.enum";
-import { EditorUploadStatus } from "./enums/EditorUploadStatus.enum";
-import { EditorVideoStatus } from "./enums/EditorVideoStatus.enum";
 import type { RadioEditorSegment } from "./types";
 
-export { EditorPublishKind };
+export { EditorPublishBlock, EditorPublishKind };
 
 /** Sự kiện nghiệp vụ quyết định chủ kênh được duyệt hay đăng bản đang xem. */
 export interface EditorPublishFacts {
@@ -28,6 +28,12 @@ export interface EditorPublishFacts {
   legacyDraftOps: number;
   /** Bản xuất còn cờ chờ chủ kênh duyệt của Xưởng phim. */
   approvalPending: boolean;
+  /** QC đủ điều kiện đăng cho đúng bản đang xem. */
+  qcPassed: boolean;
+  /** Video đang giữ để viết lại. */
+  slimRewriting: boolean;
+  /** Chương hoặc bản gộp bị giữ ở luồng viết lại cho người lớn tuổi. */
+  elderHeld: boolean;
 }
 
 /** Kết quả quyết định: việc làm được, hoặc lý do bị khoá. */
@@ -35,25 +41,57 @@ export interface EditorPublishDecision {
   /** Việc cho phép, null khi bị khoá. */
   kind: EditorPublishKind | null;
   /** Lý do bị khoá, null khi cho phép. */
-  reason: string | null;
+  block: EditorPublishBlock | null;
+}
+
+/** Trạng thái đọc từ kho cộng tình trạng bản đang xem và job xuất. */
+interface FactsSource {
+  /** Bản ghi trạng thái xuất bản đọc từ kho. */
+  desk: EditorDeskRecord;
+  /** Bản dài đang xem, null khi chưa có. */
+  currentAssetId: number | null;
+  /** Còn chỉnh sửa chưa nằm trong bản xuất. */
+  hasExportChanges: boolean;
+  /** Có lượt xuất đang chờ hoặc đang chạy. */
+  activeJob: boolean;
+}
+
+/** Gộp bản ghi kho và tình trạng bản đang xem thành sự kiện cho quyết định; dùng chung cho trang và server action. */
+export function editorPublishFactsOf({ desk, currentAssetId, hasExportChanges, activeJob }: FactsSource): EditorPublishFacts {
+  const { status, uploadStatus, youtubeVideoId, error, legacyDraftOps, approvalPending, qcPassed, slimRewriting, elderHeld } = desk;
+
+  return { status, uploadStatus, youtubeVideoId, error, legacyDraftOps, approvalPending, qcPassed, slimRewriting, elderHeld, currentAssetId, hasExportChanges, activeJob };
 }
 
 /** Tạo kết quả bị khoá. */
-function blocked(reason: string): EditorPublishDecision {
-  return { kind: null, reason };
+function blocked(block: EditorPublishBlock): EditorPublishDecision {
+  return { kind: null, block };
 }
 
 /** Lý do chặn dùng chung cho cả duyệt và đăng, theo thứ tự ưu tiên; null khi không có chặn. */
-function commonBlock(facts: EditorPublishFacts): string | null {
-  const isPublished = Boolean(facts.youtubeVideoId) || facts.status === EditorVideoStatus.Published;
-  const blocks: [boolean, string][] = [
-    [isPublished, EDITOR_DESK_MESSAGE.published],
-    [facts.uploadStatus === EditorUploadStatus.Uploading, EDITOR_DESK_MESSAGE.uploading],
-    [facts.uploadStatus === EditorUploadStatus.Scheduled, EDITOR_DESK_MESSAGE.scheduled],
-    [facts.currentAssetId === null, EDITOR_DESK_MESSAGE.noExport],
-    [facts.activeJob, EDITOR_DESK_MESSAGE.exporting],
-    [facts.hasExportChanges, EDITOR_DESK_MESSAGE.unexported],
-    [facts.legacyDraftOps > 0, EDITOR_DESK_MESSAGE.legacyDraft],
+function commonBlock(facts: EditorPublishFacts): EditorPublishBlock | null {
+  const isPublished = Boolean(facts.youtubeVideoId) || facts.status === EDITOR_VIDEO_STATUS.published;
+  const blocks: [boolean, EditorPublishBlock][] = [
+    [isPublished, EditorPublishBlock.Published],
+    [facts.uploadStatus === EDITOR_UPLOAD_STATUS.uploading, EditorPublishBlock.Uploading],
+    [facts.uploadStatus === EDITOR_UPLOAD_STATUS.scheduled, EditorPublishBlock.Scheduled],
+    [facts.currentAssetId === null, EditorPublishBlock.NoExport],
+    [facts.activeJob, EditorPublishBlock.Exporting],
+    [facts.hasExportChanges, EditorPublishBlock.Unexported],
+    [facts.legacyDraftOps > 0, EditorPublishBlock.LegacyDraft],
+  ];
+  const hit = blocks.find(([blockedNow]) => blockedNow);
+
+  return hit ? hit[1] : null;
+}
+
+/** Chặn riêng của đường đăng bản ready, cùng điều kiện với reserveVideoPublish. */
+function publishBlock(facts: EditorPublishFacts): EditorPublishBlock | null {
+  const blocks: [boolean, EditorPublishBlock][] = [
+    [facts.approvalPending, EditorPublishBlock.ApprovalPending],
+    [!facts.qcPassed, EditorPublishBlock.QcNotPassed],
+    [facts.slimRewriting, EditorPublishBlock.SlimRewriting],
+    [facts.elderHeld, EditorPublishBlock.ElderHold],
   ];
   const hit = blocks.find(([blockedNow]) => blockedNow);
 
@@ -62,19 +100,20 @@ function commonBlock(facts: EditorPublishFacts): string | null {
 
 /** Bản ready tới nút đăng; bản đang chờ chủ kênh duyệt phải đi đường duyệt. */
 function readyDecision(facts: EditorPublishFacts): EditorPublishDecision {
-  if (facts.approvalPending) return blocked(EDITOR_DESK_MESSAGE.approvalPending);
+  const block = publishBlock(facts);
+  if (block) return blocked(block);
 
-  return { kind: EditorPublishKind.Publish, reason: null };
+  return { kind: EditorPublishKind.Publish, block: null };
 }
 
 /** Xưởng phim cho duyệt hoặc đăng đúng bản đang xem, không bao giờ tự đăng. */
 export function editorPublishDecision(facts: EditorPublishFacts): EditorPublishDecision {
-  const reason = commonBlock(facts);
-  if (reason) return blocked(reason);
-  if (facts.status === EditorVideoStatus.Ready) return readyDecision(facts);
-  if (canOwnerApprove(facts)) return { kind: EditorPublishKind.Approve, reason: null };
+  const block = commonBlock(facts);
+  if (block) return blocked(block);
+  if (facts.status === EDITOR_VIDEO_STATUS.ready) return readyDecision(facts);
+  if (canOwnerApprove(facts)) return { kind: EditorPublishKind.Approve, block: null };
 
-  return blocked(EDITOR_DESK_MESSAGE.notReviewable);
+  return blocked(EditorPublishBlock.NotReviewable);
 }
 
 /** Nháp màn cũ đọc từ kho, đã qua schema. */
@@ -90,12 +129,12 @@ interface LegacyDraftCheck {
   /** Nháp đọc từ kho, null khi chưa có. */
   draft: LegacyDraftSnapshot | null;
   /** Bản dài hiện tại của video. */
-  assetId: number | undefined;
+  assetId: number | null;
 }
 
 /** Số thao tác nháp cũ còn hiệu lực: chỉ nháp tạo trên đúng bản xuất hiện tại. */
 export function pendingLegacyOps({ draft, assetId }: LegacyDraftCheck): number {
-  if (!draft || assetId === undefined) return 0;
+  if (!draft || assetId === null) return 0;
 
   const isCurrentDraft = draft.sourceAssetId === assetId;
 

@@ -3,9 +3,15 @@
 import { z } from "zod";
 import { publishReviewedVideoAction, type ActionState } from "@/app/actions";
 import { approveVideo } from "@/app/studio/actions";
-import { EDITOR_DESK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
+import { EDITOR_BLOCK_MESSAGE, EDITOR_DESK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
 import { readEditorDesk } from "@/lib/radio-editor/desk";
+import { editorPublishDecision, editorPublishFactsOf } from "@/lib/radio-editor/desk-policy";
+import { EditorPublishBlock } from "@/lib/radio-editor/enums/EditorPublishBlock.enum";
 import { EditorPublishKind } from "@/lib/radio-editor/enums/EditorPublishKind.enum";
+import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
+import { readRadioExportStatus } from "@/lib/radio-editor/export";
+import { loadRadioEditor } from "@/lib/radio-editor/read";
+import { readRadioHistory } from "@/lib/radio-editor/storage";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 
 /** Yêu cầu duyệt hoặc đăng đúng bản xuất chủ kênh đang xem. */
@@ -15,14 +21,32 @@ const reviewRequestSchema = z.strictObject({
   kind: z.enum(EditorPublishKind),
 });
 
+/** Lý do từ chối khi quyết định hiện tại khác điều chủ kênh thấy lúc bấm; null khi được phép. */
+async function refusalOf(request: z.output<typeof reviewRequestSchema>): Promise<string | null> {
+  const { videoId, assetId, kind } = request;
+  const [history, job, desk] = await Promise.all([readRadioHistory(videoId), readRadioExportStatus(videoId), readEditorDesk(videoId)]);
+  const model = await loadRadioEditor(videoId, history.entries);
+  if (!desk || !model) return EDITOR_DESK_MESSAGE.videoNotFound;
+
+  const activeJob = job?.status === RadioJobStatus.Queued || job?.status === RadioJobStatus.Running;
+  const facts = editorPublishFactsOf({ desk, currentAssetId: model.currentAssetId, hasExportChanges: Boolean(model.hasExportChanges), activeJob });
+  const decision = editorPublishDecision(facts);
+  if (decision.block) return EDITOR_BLOCK_MESSAGE[decision.block];
+
+  const isSameAction = decision.kind === kind && model.currentAssetId === assetId;
+
+  return isSameAction ? null : EDITOR_BLOCK_MESSAGE[EditorPublishBlock.NotReviewable];
+}
+
 /** Duyệt hoặc đăng bản đang xem; chủ kênh bấm, không có đường tự đăng. */
 export async function reviewRadioExport(request: z.input<typeof reviewRequestSchema>): Promise<ActionState> {
   if (!await isStudioAuthorized()) return { error: EDITOR_DESK_MESSAGE.unauthorized };
 
-  const { videoId, assetId, kind } = reviewRequestSchema.parse(request);
-  const desk = await readEditorDesk(videoId);
-  if (!desk) return { error: EDITOR_DESK_MESSAGE.videoNotFound };
-  if (desk.legacyDraftOps > 0) return { error: EDITOR_DESK_MESSAGE.legacyDraft };
+  const parsed = reviewRequestSchema.parse(request);
+  const refusal = await refusalOf(parsed);
+  if (refusal) return { error: refusal };
+
+  const { videoId, assetId, kind } = parsed;
   if (kind === EditorPublishKind.Approve) return approveVideo(videoId, assetId);
 
   return publishReviewedVideoAction({ videoId, reviewedAssetId: assetId });

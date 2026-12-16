@@ -65,7 +65,6 @@ export type TrendsView = {
   risingKeywords: { keyword: string; note: string }[];
 };
 
-/** Dữ liệu màn flow — ngày giờ là chuỗi ISO để truyền được từ server sang client. */
 export type FlowData = {
   renderCrew?: Pick<CrewJob, "role" | "attempt" | "status" | "model" | "summary">[];
   video: {
@@ -89,7 +88,7 @@ export type FlowData = {
   };
   /** `content`: toàn bộ chương để đọc ngay trên màn flow; `outline`: dàn ý (đầu vào của AI viết). */
   chapter: { id: number; number: number; title: string; words: number; content: string; outline: string; approvedAt: string };
-  series: { id: number; title: string; bibleExcerpt: string; /** Chỉ dẫn giọng riêng của bộ; null = chưa đặt (hoặc chỉ là mặc định của bộ tiên hiệp). */ voiceStyle: string | null; ttsVoice: string; /** Thể loại quyết định giọng nào thật sự đọc: chuyện đời / lịch sử → VieNeu, còn lại → Gemini. */ narratorKind: "life" | "history" | null; /** Người kể VieNeu đã chọn cho bộ (ô trống = mặc định). */ narrators: import("@/lib/tts/vieneu-voices").NarratorChoice; makeShort: boolean; autoPublish: boolean };
+  /** Series của video và các lựa chọn giọng đọc, đăng bài. */ series: import("./flow-series").FlowSeries;
   prevSummary: string | null;
   /** Số liệu thật của video lấy từ vidIQ (cron Vercel, app_settings vidiq_stats); chưa lấy = null. */
   vidiq?: import("@/lib/vidiq-stats").VidiqVideoStat | null;

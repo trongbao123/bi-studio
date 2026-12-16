@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadRadioEditor } from "@/lib/radio-editor/read";
 import { readEditorDesk } from "@/lib/radio-editor/desk";
+import { EditorPublishBlock } from "@/lib/radio-editor/enums/EditorPublishBlock.enum";
 import Page from "./page";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -28,6 +29,7 @@ const model = {
 };
 const desk = {
   status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, error: null, assets: { "long.mp4": 81 }, approvalPending: true, legacyDraftOps: 0,
+  qcPassed: true, slimRewriting: false, elderHeld: false,
 };
 
 async function open(id: string, search: Record<string, string | string[] | undefined> = {}) {
@@ -63,9 +65,9 @@ describe("Xưởng phim /videos/[id]/edit", () => {
   it("AC-6/AC-7 mở trình sửa kèm quyết định duyệt và banner nháp cũ", async () => {
     vi.mocked(readEditorDesk).mockResolvedValue({ ...desk, legacyDraftOps: 2 } as never);
     const element = await open("12");
-    const props = element.props as { desk: { decision: { kind: string | null }; legacyDraft: { ops: number; href: string } | null; downloadUrl: string | null } };
+    const props = element.props as { desk: { decision: { kind: string | null; block: string | null }; legacyDraft: { ops: number; href: string } | null; downloadUrl: string | null } };
     expect(props.desk.legacyDraft).toEqual({ ops: 2, href: "/studio/edit/12?legacy=1" });
-    expect(props.desk.decision.kind).toBeNull();
+    expect(props.desk.decision).toEqual({ kind: null, block: EditorPublishBlock.LegacyDraft });
     expect(props.desk.downloadUrl).toBe("/api/videos/12/long.mp4?v=81");
   });
 

@@ -12,7 +12,7 @@ import { loadAssistantView } from "@/lib/crew/ai-editing-store";
 import { editorSceneMedia } from "@/lib/crew/editor-media";
 import { loadManualEditorVideo } from "@/lib/crew/edl-draft";
 import { isLifeStory } from "@/lib/story/life";
-import { legacyEditorRedirect } from "@/lib/studio/editor-href";
+import { legacyEditorHref, legacyEditorRedirect } from "@/lib/studio/editor-href";
 
 /** Video không có nguồn tương ứng vẫn xem và tải được bản đã xuất. */
 export default function StudioVideoEditPage({ params, searchParams }: PageProps<"/studio/edit/[videoId]">) {
@@ -34,13 +34,14 @@ async function StudioVideoEdit({ params, searchParams }: PageProps<"/studio/edit
   if (lifeTarget) redirect(lifeTarget);
   const { v, asset, shot } = search;
   const requestedExport = asset ?? v;
+  const currentHref = isLifeStory(video) ? legacyEditorHref(videoId) : `/studio/edit/${videoId}`;
   if (requestedExport !== undefined && requestedExport !== String(video.assetId)) {
     return (
       <section className="glass space-y-3 rounded-xl p-4">
         <WorkspaceBackLink fallbackHref="/studio/edit" className="btn-secondary inline-flex">← Quay lại</WorkspaceBackLink>
         <h1 className="text-lg font-semibold">Bản xuất được chọn không còn là bản hiện tại</h1>
         <p className="text-base text-muted">Mở lại bản xuất hiện tại trước khi chỉnh timeline.</p>
-        <Link href={`/studio/edit/${videoId}`} className="btn-secondary inline-flex">Mở bản xuất hiện tại</Link>
+        <Link href={currentHref} className="btn-secondary inline-flex">Mở bản xuất hiện tại</Link>
       </section>
     );
   }

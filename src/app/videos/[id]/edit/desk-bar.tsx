@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { CheckCheck, Download, Send } from "lucide-react";
+import { EDITOR_BLOCK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
 import { EditorPublishKind, type EditorPublishDecision } from "@/lib/radio-editor/desk-policy";
 import type { ActionState } from "@/app/actions";
 import { reviewRadioExport } from "./publish-action";
@@ -95,7 +96,7 @@ export function RadioDeskBar({ desk }: { desk: RadioDesk }) {
           {kind === EditorPublishKind.Approve ? <CheckCheck size={ICON_SIZE} /> : <Send size={ICON_SIZE} />}
           {ACTION_LABEL[kind ?? EditorPublishKind.Publish]}
         </button>
-        {decision.reason && <span className="ve-desk-note">{decision.reason}</span>}
+        {decision.block && <span className="ve-desk-note">{EDITOR_BLOCK_MESSAGE[decision.block]}</span>}
         {message && <span className="ve-desk-note" role="status">{message}</span>}
       </div>
     </div>

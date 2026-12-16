@@ -87,7 +87,7 @@ export function timelineHref(role: CrewRoleId, videoId: number | null, { assetId
   const hasVideo = videoId !== null && Number.isSafeInteger(videoId) && videoId > 0;
   if (!TIMELINE_ROLES.has(role) || !hasVideo) return null;
 
-  const isPinnable = Boolean(assetId) && Number.isSafeInteger(assetId) && Number(assetId) > 0;
+  const isPinnable = Number.isSafeInteger(assetId) && Number(assetId) > 0;
   const pinned = isPinnable ? assetId : undefined;
 
   return videoEditorHref({ videoId, life, query: { v: pinned } });

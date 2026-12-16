@@ -1,3 +1,6 @@
+import type { Video } from "@/db/schema";
+import { EditorPublishBlock } from "../enums/EditorPublishBlock.enum";
+
 /** Khoá vai trong sổ crew_jobs và cổng QC yêu cầu duyệt tay. */
 export const RADIO_EXPORT_CONTRACT = {
   /** Các lượt dựng tay xuất hiện dưới vai Film Editor trong Studio. */
@@ -10,27 +13,9 @@ export const RADIO_EXPORT_CONTRACT = {
   approval: "approval",
 } as const;
 
-/** Lý do hiển thị khi nút duyệt/đăng của Xưởng phim bị khoá, và thông báo của trang. */
+/** Thông báo của trang và action duyệt/đăng của Xưởng phim. */
 export const EDITOR_DESK_MESSAGE = {
-  /** Video đã đăng lên YouTube. */
-  published: "Video đã đăng lên YouTube.",
-  /** Video đang tải lên YouTube. */
-  uploading: "Video đang tải lên YouTube.",
-  /** Video đã hẹn giờ đăng. */
-  scheduled: "Video đang chờ đăng lên YouTube.",
-  /** Chưa có file long.mp4. */
-  noExport: "Chưa có bản xuất để duyệt.",
-  /** Job xuất đang chạy. */
-  exporting: "Đang xuất video, chờ xuất xong rồi duyệt.",
-  /** Còn chỉnh sửa chưa nằm trong bản xuất. */
-  unexported: "Xuất video để áp dụng chỉnh sửa trước khi duyệt.",
-  /** Còn nháp ở màn cũ cho đúng bản xuất đang xem. */
-  legacyDraft: "Còn nháp ở màn cũ chưa áp dụng: mở màn cũ để dựng lại hoặc hoàn tác trước khi duyệt.",
-  /** Bản xuất ở trạng thái ready nhưng còn cờ chờ duyệt của editor. */
-  approvalPending: "Bản xuất đang chờ chủ kênh duyệt ở hàng chờ duyệt.",
-  /** Trạng thái còn lại: đang dựng, thất bại, hàng đợi. */
-  notReviewable: "Video chưa ở bước duyệt hoặc đăng.",
-  /** Không tìm thấy video hoặc không phải Chuyện đời. */
+    /** Không tìm thấy video hoặc không phải Chuyện đời. */
   videoNotFound: "Không tìm thấy video.",
   /** Chưa đăng nhập Studio. */
   unauthorized: "Cần đăng nhập Studio.",
@@ -43,3 +28,35 @@ export const EDITOR_DESK_MESSAGE = {
   /** Giải thích khi chưa có đoạn nào để chỉnh. */
   noSourceHint: "Video chưa có timeline khớp bản xuất nên chưa chỉnh theo cảnh được.",
 } as const;
+
+/** Câu hiển thị cho từng lý do khoá nút duyệt/đăng. */
+export const EDITOR_BLOCK_MESSAGE: Record<EditorPublishBlock, string> = {
+  [EditorPublishBlock.Published]: "Video đã đăng lên YouTube.",
+  [EditorPublishBlock.Uploading]: "Video đang tải lên YouTube.",
+  [EditorPublishBlock.Scheduled]: "Video đang chờ đăng lên YouTube.",
+  [EditorPublishBlock.NoExport]: "Chưa có bản xuất để duyệt.",
+  [EditorPublishBlock.Exporting]: "Đang xuất video, chờ xuất xong rồi duyệt.",
+  [EditorPublishBlock.Unexported]: "Xuất video để áp dụng chỉnh sửa trước khi duyệt.",
+  [EditorPublishBlock.LegacyDraft]: "Còn nháp ở màn cũ chưa áp dụng: mở màn cũ để dựng lại hoặc hoàn tác trước khi duyệt.",
+  [EditorPublishBlock.ApprovalPending]: "Bản xuất còn cờ chờ duyệt của Xưởng phim nhưng video không nằm trong hàng chờ duyệt, nên chưa đăng được. Chỉnh sửa rồi xuất lại video để đưa về hàng chờ duyệt.",
+  [EditorPublishBlock.NotReviewable]: "Video chưa ở bước duyệt hoặc đăng.",
+  [EditorPublishBlock.QcNotPassed]: "QC chưa đạt hoặc chưa chấm đúng bản đang xem, chưa đăng được.",
+  [EditorPublishBlock.SlimRewriting]: "Video đang giữ để viết lại, chưa đăng được.",
+  [EditorPublishBlock.ElderHold]: "Chương hoặc bản gộp đang bị giữ ở luồng viết lại cho người lớn tuổi, chưa đăng được.",
+};
+
+/** Trạng thái video mà quyết định duyệt/đăng phân biệt; giá trị phải còn trong schema DB. */
+export const EDITOR_VIDEO_STATUS = {
+  /** Đã dựng xong, chờ lệnh đăng. */
+  ready: "ready",
+  /** Đã lên YouTube. */
+  published: "published",
+} as const satisfies Record<string, Video["status"]>;
+
+/** Trạng thái tải lên mà quyết định duyệt/đăng phân biệt; giá trị phải còn trong schema DB. */
+export const EDITOR_UPLOAD_STATUS = {
+  /** Đang tải lên YouTube. */
+  uploading: "uploading",
+  /** Đã hẹn giờ đăng. */
+  scheduled: "scheduled",
+} as const satisfies Record<string, Video["uploadStatus"]>;

@@ -1,6 +1,5 @@
 "use client";
 
-import { isLifeNarrator } from "@/lib/flow/tts-used";
 import { videoEditorHref } from "@/lib/studio/editor-href";
 import { CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Film, Grid2x2, History, OctagonExclamationPoint, TriangleExclamationPoint, Users } from "lucide-react";
 import Link from "next/link";
@@ -188,7 +187,7 @@ const MORE_LINKS = (id: number, life: boolean) => [
 /** Công cụ, link duyệt, YouTube/lịch đăng, lối sang trang phụ — nằm dưới phần chi tiết bước trên điện thoại. */
 export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
-  const life = isLifeNarrator(series.narratorKind);
+  const life = series.life;
   const slimRewriting = Boolean(video.meta?.slimRewriting);
   const tools = availableVideoTools({ status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
 

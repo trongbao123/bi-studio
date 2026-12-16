@@ -9,7 +9,7 @@ import { parseId } from "@/lib/params";
 import { assetUrl } from "@/lib/asset-url";
 import { EDITOR_DESK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
 import { readEditorDesk, type EditorDeskRecord } from "@/lib/radio-editor/desk";
-import { editorPublishDecision, initialSegmentIndex, requestedExportMismatch } from "@/lib/radio-editor/desk-policy";
+import { editorPublishDecision, editorPublishFactsOf, initialSegmentIndex, requestedExportMismatch } from "@/lib/radio-editor/desk-policy";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { readRadioExportStatus } from "@/lib/radio-editor/export";
@@ -60,7 +60,6 @@ function StaleExport({ videoId }: { videoId: number }) {
 function NoSource({ model, desk }: { model: RadioEditorModel; desk: EditorDeskRecord }) {
   const { videoId, currentAssetId } = model;
   const downloadUrl = downloadUrlOf(videoId, currentAssetId);
-  const url = downloadUrl ?? "";
   const media = editorSceneMedia({ videoId, assets: desk.assets });
 
   return (
@@ -74,7 +73,7 @@ function NoSource({ model, desk }: { model: RadioEditorModel; desk: EditorDeskRe
           <a href={downloadUrl} download="long.mp4" className="btn-secondary inline-flex items-center gap-2"><Download size={ICON_SIZE} />Tải về bản dài</a>
         )}
       </section>
-      {currentAssetId !== null && <ExportReviewWorkspace key={currentAssetId} url={url} assetId={currentAssetId} media={media} />}
+      {currentAssetId !== null && downloadUrl !== null && <ExportReviewWorkspace key={currentAssetId} url={downloadUrl} assetId={currentAssetId} media={media} />}
     </div>
   );
 }
@@ -99,7 +98,8 @@ async function EditorPage({ params, searchParams }: PageProps<"/videos/[id]/edit
   if (!model.segments.length) return <NoSource model={model} desk={desk} />;
 
   const activeJob = job?.status === RadioJobStatus.Queued || job?.status === RadioJobStatus.Running;
-  const decision = editorPublishDecision({ ...desk, currentAssetId: model.currentAssetId, hasExportChanges: Boolean(model.hasExportChanges), activeJob });
+  const facts = editorPublishFactsOf({ desk, currentAssetId: model.currentAssetId, hasExportChanges: Boolean(model.hasExportChanges), activeJob });
+  const decision = editorPublishDecision(facts);
   const legacyDraft = desk.legacyDraftOps > 0 ? { ops: desk.legacyDraftOps, href: legacyEditorHref(videoId) } : null;
   const deskView = { videoId, assetId: model.currentAssetId, downloadUrl: downloadUrlOf(videoId, model.currentAssetId), decision, legacyDraft };
 
