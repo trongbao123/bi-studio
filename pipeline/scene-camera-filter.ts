@@ -10,12 +10,12 @@ const ZOOM_TRAVEL = 0.15;
 const TILT_MARGIN = 0.12;
 
 /** Nội suy máy quay theo đồng hồ 24 fps dùng khi runner ghép các đoạn. */
-export function sceneCameraFilter(camera: RadioEditorSegment["camera"], seconds: number) {
+export function sceneCameraFilter(camera: RadioEditorSegment["camera"], seconds: number, fps = STILL_FPS) {
   const base = "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1";
-  if (!camera) return `fps=${STILL_FPS},${base}`;
+  if (!camera) return `fps=${fps},${base}`;
 
   const framing = FRAME_ZOOM[camera.framing];
-  const lastFrame = Math.max(1, Math.round(seconds * STILL_FPS) - 1);
+  const lastFrame = Math.max(1, Math.round(seconds * fps) - 1);
   const progress = `min(1,on/${lastFrame})`;
   const positions = {
     [SceneMotion.Still]: { zoom: framing, y: "0.5" },
@@ -25,7 +25,7 @@ export function sceneCameraFilter(camera: RadioEditorSegment["camera"], seconds:
     [SceneMotion.Lower]: { zoom: framing + TILT_MARGIN, y: progress },
   };
   const { zoom, y } = positions[camera.motion];
-  const filter = `${base},zoompan=z='${zoom}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*${y}':d=1:s=1920x1080:fps=${STILL_FPS}`;
+  const filter = `${base},zoompan=z='${zoom}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*${y}':d=1:s=1920x1080:fps=${fps}`;
 
   return filter;
 }

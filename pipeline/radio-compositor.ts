@@ -6,6 +6,7 @@ import { duration, ffmpeg, filterPath } from "./ffmpeg";
 import type { RadioBackground } from "./radio-assets";
 import type { Narration } from "./render";
 import { STILL_FPS } from "./still";
+import { LIFE_PICTURE_FPS } from "./constants/life-caption.constant";
 import { cuesForChunk, toAss, type Cue } from "./text";
 
 /** A normalized loop with its exact encoded duration. */
@@ -247,6 +248,8 @@ interface RadioCaptionPatch {
   dir: string;
   /** Clip thành phẩm cùng FPS với bản gốc. */
   out: string;
+  /** Khung hình/giây của đoạn xuất; mặc định theo RADIO. */
+  fps?: number;
 }
 
 /** Đặt lại vùng phụ đề của đúng câu đã sửa trên khung hình gốc khi không đổi nền hoặc chân dung. */
@@ -265,7 +268,7 @@ export async function renderRadioCaptionPatch(patch: RadioCaptionPatch) {
 export async function renderLifeCaptionPatch(patch: RadioCaptionPatch) {
   const cues = patch.cues.map(cue => ({ ...cue, text: assLiteral(cue.text) }));
   const captions = toAss(cues, { width: layout.width, height: layout.height, ...LIFE_LONG_CAPTION, karaoke: true });
-  await burnCaptionPatch(patch, captions);
+  await burnCaptionPatch({ ...patch, fps: LIFE_PICTURE_FPS }, captions);
 }
 
 /** Mã hoá đoạn hình với track ASS theo đúng định dạng nguồn. */
@@ -273,6 +276,7 @@ async function burnCaptionPatch(patch: RadioCaptionPatch, captions: string) {
   const filename = path.join(patch.dir, `${path.basename(patch.out)}.ass`);
   await writeFile(filename, captions);
   const fontDirectory = filterPath(path.resolve("pipeline/fonts"));
-  const filter = `fps=${STILL_FPS},scale=${layout.width}:${layout.height},setsar=1,ass=filename='${filterPath(filename)}':fontsdir='${fontDirectory}'`;
+  const fps = patch.fps ?? STILL_FPS;
+  const filter = `fps=${fps},scale=${layout.width}:${layout.height},setsar=1,ass=filename='${filterPath(filename)}':fontsdir='${fontDirectory}'`;
   await ffmpeg(["-ss", String(patch.start), "-i", patch.original, "-t", String(patch.seconds), "-map", "0:v:0", "-vf", filter, ...RADIO_ENCODER, patch.out]);
 }

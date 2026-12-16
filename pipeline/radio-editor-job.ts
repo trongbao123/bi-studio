@@ -2,6 +2,8 @@ import { RadioEditConflict } from "@/lib/radio-editor/storage-error";
 import { RADIO_EXPORT_CONTRACT } from "@/lib/radio-editor/constants/export.constant";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { sceneCameraFilter } from "./scene-camera-filter";
+import { pictureSpanArgs } from "./picture-span";
+import { LIFE_PICTURE_FPS } from "./constants/life-caption.constant";
 import { renderLifeSceneMotion } from "./life-scene-motion";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -115,18 +117,18 @@ interface PictureJoinInput {
   mix: string;
   /** Tổng độ dài cần giữ. */
   seconds: number;
+  /** Bản Chuyện đời render 30 fps; RADIO giữ 24 fps. */
+  lifeScenes?: boolean;
 }
 
 /** Ghép cả cụm đoạn giữ nguyên trong một pass để tránh seek/khởi động FFmpeg từng đoạn. */
 async function joinPicture(picture: PictureJoinInput) {
+  const fps = picture.lifeScenes ? LIFE_PICTURE_FPS : STILL_FPS;
   const files: string[] = [];
   for (const [index, span] of picture.spans.entries()) {
     const section = path.join(picture.dir, `copy-${index}.mp4`);
     if (!span.rendered) {
-      const frames = Math.round(span.end * STILL_FPS) - Math.round(span.start * STILL_FPS);
-      const seek = Math.round(span.start * STILL_FPS) / STILL_FPS;
-      await ffmpeg(["-ss", String(seek), "-i", span.file, "-map", "0:v:0", "-frames:v", String(frames),
-        "-vf", `fps=${STILL_FPS},scale=1920:1080,setsar=1`, ...RADIO_ENCODER, section]);
+      await ffmpeg(pictureSpanArgs(span, fps, section));
     }
     const chosen = span.rendered ? span.file : section;
     const name = path.basename(chosen);
@@ -219,7 +221,7 @@ async function renderSceneImage({ dir, snapshot, segment }: SceneImageRequest) {
     return still;
   }
 
-  await ffmpeg(["-loop", "1", "-i", image, "-t", String(seconds), "-vf", sceneCameraFilter(segment.camera, seconds), ...RADIO_ENCODER, still]);
+  await ffmpeg(["-loop", "1", "-i", image, "-t", String(seconds), "-vf", sceneCameraFilter(segment.camera, seconds, LIFE_PICTURE_FPS), ...RADIO_ENCODER, still]);
 
   return still;
 }
@@ -307,7 +309,7 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
     await renderRadioVideo({ dir, out, portrait: portrait.file, channel, backgrounds: [{ file: clip, seconds }], narration: { seconds, cues, audio: sectionVoice } });
     spans.push({ file: out, start: 0, end: seconds, rendered: true });
   }
-  const file = await joinPicture({ dir, spans, mix: audio.mix, seconds: model.duration });
+  const file = await joinPicture({ dir, spans, mix: audio.mix, seconds: model.duration, lifeScenes: model.lifeScenes });
 
   return { file, model, voice: audio.voice, generatedPortraits };
 }
