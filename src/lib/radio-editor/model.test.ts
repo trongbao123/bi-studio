@@ -1,3 +1,5 @@
+import { changedRadioSegments } from "./export-plan";
+import { SceneFraming, SceneMotion } from "./enums/SceneCamera.enum";
 import { defaultEdl } from "@/lib/crew/edl";
 import type { ManualSource } from "@/lib/crew/edl-draft";
 import { expect, it } from "vitest";
@@ -89,6 +91,12 @@ it("Chuyện đời dùng ảnh Release và câu trong EDL đúng asset; EDL cũ
   expect(model).toMatchObject({ lifeScenes: true, editable: true, sourceAssetId: 72 });
   expect(model.cues.map(cue => cue.segmentIndex)).toEqual([0, 0, 1]);
   expect(model.segments[0]).toMatchObject({ portraitFile: "long-img-0.jpg", posterUrl: "/api/videos/7/long-img-0.jpg?v=100" });
+  const edit: RadioEditEntry = { sourceAssetId: 72, revision: 1, undoRevision: null, createdAt: "", actor: "studio", segmentIndex: 1,
+    change: { kind: "camera", framing: SceneFraming.Close, motion: SceneMotion.Push } };
+  const entries = [edit, { ...edit, revision: 2, undoRevision: 1 }];
+  expect(changedRadioSegments({ source: model, entries: [edit], afterRevision: 0 })).toEqual([1]);
+  expect(changedRadioSegments({ source: model, entries, afterRevision: 0 })).toEqual([]);
+  expect(changedRadioSegments({ source: model, entries, afterRevision: 1 })).toEqual([1]);
   const obsolete = buildRadioEditorSource({ ...input, lifeSource: { ...lifeSource, assetId: 71 } });
   expect(obsolete.editable).toBe(false);
   expect(obsolete.cues).toEqual([]);
