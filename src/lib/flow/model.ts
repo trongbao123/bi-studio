@@ -65,6 +65,7 @@ export type TrendsView = {
   risingKeywords: { keyword: string; note: string }[];
 };
 
+/** Dữ liệu màn flow — ngày giờ là chuỗi ISO để truyền được từ server sang client. */
 export type FlowData = {
   renderCrew?: Pick<CrewJob, "role" | "attempt" | "status" | "model" | "summary">[];
   video: {

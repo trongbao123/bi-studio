@@ -6,7 +6,6 @@ import { approveVideo } from "@/app/studio/actions";
 import { EDITOR_BLOCK_MESSAGE, EDITOR_DESK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
 import { readEditorDesk } from "@/lib/radio-editor/desk";
 import { editorPublishDecision, editorPublishFactsOf } from "@/lib/radio-editor/desk-policy";
-import { EditorPublishBlock } from "@/lib/radio-editor/enums/EditorPublishBlock.enum";
 import { EditorPublishKind } from "@/lib/radio-editor/enums/EditorPublishKind.enum";
 import { RadioJobStatus } from "@/lib/radio-editor/enums/RadioJobStatus.enum";
 import { readRadioExportStatus } from "@/lib/radio-editor/export";
@@ -35,7 +34,7 @@ async function refusalOf(request: z.output<typeof reviewRequestSchema>): Promise
 
   const isSameAction = decision.kind === kind && model.currentAssetId === assetId;
 
-  return isSameAction ? null : EDITOR_BLOCK_MESSAGE[EditorPublishBlock.NotReviewable];
+  return isSameAction ? null : `${EDITOR_DESK_MESSAGE.staleExportTitle}. ${EDITOR_DESK_MESSAGE.staleExportHint}`;
 }
 
 /** Duyệt hoặc đăng bản đang xem; chủ kênh bấm, không có đường tự đăng. */

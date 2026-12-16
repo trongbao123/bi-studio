@@ -4,7 +4,7 @@ import { approveVideo } from "@/app/studio/actions";
 import { publishReviewedVideoAction } from "@/app/actions";
 import { readEditorDesk } from "@/lib/radio-editor/desk";
 import { EditorPublishKind } from "@/lib/radio-editor/desk-policy";
-import { EDITOR_BLOCK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
+import { EDITOR_BLOCK_MESSAGE, EDITOR_DESK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
 import { EditorPublishBlock } from "@/lib/radio-editor/enums/EditorPublishBlock.enum";
 import { readRadioExportStatus } from "@/lib/radio-editor/export";
 import { loadRadioEditor } from "@/lib/radio-editor/read";
@@ -20,6 +20,7 @@ vi.mock("@/lib/radio-editor/read", () => ({ loadRadioEditor: vi.fn() }));
 vi.mock("@/lib/radio-editor/storage", () => ({ readRadioHistory: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+const STALE_MESSAGE = `${EDITOR_DESK_MESSAGE.staleExportTitle}. ${EDITOR_DESK_MESSAGE.staleExportHint}`;
 const readyDesk = {
   status: "ready", uploadStatus: "none", youtubeVideoId: null, error: null, assets: { "long.mp4": 5 },
   approvalPending: false, legacyDraftOps: 0, qcPassed: true, slimRewriting: false, elderHeld: false,
@@ -104,9 +105,9 @@ it("AC-6 server từ chối bản ready còn cờ chờ duyệt, QC chưa đạt
 
 it("AC-6 server từ chối khi asset hoặc loại thao tác khác điều đang đúng (bản đã đổi)", async () => {
   const stale = await reviewRadioExport({ videoId: 9, assetId: 4, kind: EditorPublishKind.Approve });
-  expect(stale).toEqual({ error: EDITOR_BLOCK_MESSAGE[EditorPublishBlock.NotReviewable] });
+  expect(stale).toEqual({ error: STALE_MESSAGE });
   const wrongKind = await reviewRadioExport({ videoId: 9, assetId: 5, kind: EditorPublishKind.Publish });
-  expect(wrongKind).toEqual({ error: EDITOR_BLOCK_MESSAGE[EditorPublishBlock.NotReviewable] });
+  expect(wrongKind).toEqual({ error: STALE_MESSAGE });
   expect(approveVideo).not.toHaveBeenCalled();
   expect(publishReviewedVideoAction).not.toHaveBeenCalled();
 });

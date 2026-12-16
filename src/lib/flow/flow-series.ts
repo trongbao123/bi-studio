@@ -24,5 +24,3 @@ export interface FlowSeries {
   /** Bộ tự đăng. */
   autoPublish: boolean;
 }
-
-/** Dữ liệu màn flow — ngày giờ là chuỗi ISO để truyền được từ server sang client. */

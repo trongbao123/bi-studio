@@ -15,7 +15,7 @@ export const RADIO_EXPORT_CONTRACT = {
 
 /** Thông báo của trang và action duyệt/đăng của Xưởng phim. */
 export const EDITOR_DESK_MESSAGE = {
-    /** Không tìm thấy video hoặc không phải Chuyện đời. */
+  /** Không tìm thấy video hoặc không phải Chuyện đời. */
   videoNotFound: "Không tìm thấy video.",
   /** Chưa đăng nhập Studio. */
   unauthorized: "Cần đăng nhập Studio.",
