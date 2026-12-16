@@ -3,7 +3,8 @@ import { crumbsOf, NAV } from "./nav";
 
 it.each([
   ["/videos", ["Video"]],
-  ["/studio/edit", ["Thư viện", "Bản xuất"]],
+  ["/studio/edit", ["Thư viện", "Xưởng phim"]],
+  ["/videos/81/edit", ["Video", "Xưởng phim", "#81"]],
   ["/studio/edit/81", ["Video", "Dựng phim", "#81"]],
   ["/studio/pipeline/14", ["Video", "Ma trận phân cảnh", "#14"]],
   ["/studio/tasks", ["Hệ thống"]],

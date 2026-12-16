@@ -22,6 +22,15 @@ describe("activeTabKey", () => {
     expect(activeTabKey(path)).toBe(key);
   });
 
+  it("AC-8 Xưởng phim của một video thuộc tab Video", () => {
+    expect(activeTabKey("/videos/12/edit")).toBe("videos");
+  });
+
+  it("AC-8 tab Video dẫn tới Xưởng phim bằng đúng nhãn", () => {
+    const videos = MAIN_TABS.find(tab => tab.key === "videos");
+    expect(videos?.children.find(child => child.href === "/studio/edit")?.label).toBe("Xưởng phim");
+  });
+
   it("does not treat a path that merely starts with a tab prefix as that tab", () => {
     expect(activeTabKey("/videos-archive")).toBe("more");
     expect(activeTabKey("/series2")).toBe("more");

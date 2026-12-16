@@ -14,6 +14,11 @@ describe("Studio menu", () => {
     expect(new Set(tabPaths).size).toBe(tabPaths.length);
   });
 
+  it("AC-8 mục thư viện bản xuất mang nhãn Xưởng phim", () => {
+    const library = STUDIO_SECTIONS.find(section => section.label === "Thư viện");
+    expect(library?.tabs.find(tab => tab.path === "/studio/edit")?.label).toBe("Xưởng phim");
+  });
+
   it("Nhạc AI nằm trong nhóm Thư viện, ngay sau Tài nguyên", () => {
     const library = STUDIO_SECTIONS.find(section => section.label === "Thư viện");
     expect(library?.tabs.map(tab => tab.path)).toEqual(["/studio/edit", "/studio/assets", "/studio/music"]);
