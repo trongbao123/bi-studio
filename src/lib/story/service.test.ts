@@ -7,6 +7,7 @@ import { HISTORY_GENRE } from "@/lib/story/history";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
+import * as ownerFeedback from "./owner-feedback";
 import { ensureLifeStoryBible } from "./life-architect";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { attachLifeTeaser } from "./life-teaser-step";
@@ -530,6 +531,33 @@ describe("writeChapterStep — Story Architect ở lượt start chuyện đời
   afterEach(() => {
     if (originalVercel === undefined) delete process.env.VERCEL;
     else process.env.VERCEL = originalVercel;
+  });
+
+  it("AC-2 Writer keeps the exact accepted note above other guidance through the continuation", async () => {
+    const { writeChapterStep } = await import("./service");
+    const { recorder } = fakeRecorder();
+    const body = "Để nhân vật tự quyết định ở đoạn kết.";
+    await ownerFeedback.ownerRewriteInstruction.run({ chapterId: 10, body }, async () => {
+      await writeChapterStep(10, "start", recorder);
+      await writeChapterStep(10, "continue", recorder);
+    });
+    for (const [request] of generateText.mock.calls) {
+      expect(request.system).toMatch(/Chỉ dẫn ưu tiên cao nhất của chủ kênh/);
+      expect(request.system.endsWith(body)).toBe(true);
+      expect(request.system).not.toContain("Chủ kênh đã góp ý gần đây");
+    }
+  });
+
+  it("AC-3 Writer receives the current life series' learning when drafting a new story", async () => {
+    const recent = vi.spyOn(ownerFeedback, "ownerLearningForSeries").mockResolvedValue("Giữ cảnh bên hiên.");
+    try {
+      const { writeChapterStep } = await import("./service");
+      await writeChapterStep(10, "start", fakeRecorder().recorder);
+      expect(recent).toHaveBeenCalledWith(state.series.id);
+      expect(generateText.mock.calls[0][0].system).toContain("Chủ kênh đã góp ý gần đây\nGiữ cảnh bên hiên.");
+    } finally {
+      recent.mockRestore();
+    }
   });
 
   it("[AC-1] start: Architect chạy TRƯỚC lượt Writer; prompt Writer có hồ sơ, không còn dòng tự lên 5 hồi", async () => {
