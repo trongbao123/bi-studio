@@ -64,25 +64,25 @@ describe("runLifeOutlineDoctorRounds", () => {
   });
 
   it("[AC-2] dưới ngưỡng thì sửa rồi chấm lại; lượt 2 đạt thì trả bản đã sửa, job lượt 2 đánh attempt 2", async () => {
-    const { outcome, jobs, revise, critique } = run([80, 96]);
+    const { outcome, jobs, revise, critique } = run([78, 96]);
 
     const result = await outcome;
 
-    expect(result).toMatchObject({ bible: bibleNamed("bản 2"), score: 96, scoreHistory: [80, 96], ending: "passed" });
+    expect(result).toMatchObject({ bible: bibleNamed("bản 2"), score: 96, scoreHistory: [78, 96], ending: "passed" });
     expect(revise).toHaveBeenCalledTimes(1);
     expect(critique).toHaveBeenCalledTimes(2);
     expect(jobs.map((j) => j.attempt)).toEqual([1, 2]);
   });
 
   it("[AC-2, AC-3] hết 4 lượt chấm mà vẫn dưới ngưỡng: không ném, trả bản điểm cao nhất kèm điểm của nó", async () => {
-    const { outcome, revise, critique } = run([70, 82, 72, 74]);
+    const { outcome, revise, critique } = run([70, 79, 72, 74]);
 
     const result = await outcome;
 
     expect(LIFE_OUTLINE_ROUNDS).toBe(4);
     expect(critique).toHaveBeenCalledTimes(4);
     expect(revise).toHaveBeenCalledTimes(3);
-    expect(result).toMatchObject({ bible: bibleNamed("bản 2"), score: 82, scoreHistory: [70, 82, 72, 74], ending: "round-limit" });
+    expect(result).toMatchObject({ bible: bibleNamed("bản 2"), score: 79, scoreHistory: [70, 79, 72, 74], ending: "round-limit" });
   });
 
   it("[AC-2] điểm hoà thì giữ bản sớm hơn", async () => {

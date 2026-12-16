@@ -23,9 +23,9 @@ describe("scriptScoreVerdict — một nhãn điểm kịch bản cho trang truy
     expect(scriptScoreVerdict(85, "history")).toEqual({ tone: "ok", label: "Đạt" });
     expect(scriptScoreVerdict(74, "history")).toEqual({ tone: "bad", label: "Chưa đạt" });
   });
-  it("chuyện đời giữ ba mức Doctor (82 là Cần xem, không phải Chưa đạt)", () => {
+  it("chuyện đời giữ ba mức Doctor (79 là Cần xem, không phải Chưa đạt)", () => {
     expect(scriptScoreVerdict(96, "life")).toEqual({ tone: "ok", label: "Đạt" });
-    expect(scriptScoreVerdict(82, "life")).toEqual({ tone: "warn", label: "Cần xem" });
+    expect(scriptScoreVerdict(79, "life")).toEqual({ tone: "warn", label: "Cần xem" });
     expect(scriptScoreVerdict(60, "life")).toEqual({ tone: "bad", label: "Chưa đạt" });
   });
   it("kênh không có ngưỡng thì không có nhãn", () => {
