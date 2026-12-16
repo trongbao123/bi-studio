@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cliReady, buildAntigravityCommand, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
+import { cliReady, buildAntigravityCommand, ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS, resetExhaustedGemini, markExhaustedGemini, isGeminiExhausted, buildCommand, classify, extractJson, lastJson, parseOutput, attachFileReference } from "./cli";
 import { QuotaExhaustedError } from "./gemini";
+import { CliProvider } from "./cli";
 
 const o = { home: "/tmp/h", model: "", system: "SYS", prompt: "PROMPT", cheap: false };
 const saved = { ...process.env };
@@ -160,5 +161,53 @@ describe("claudeCredentials — 2 tài khoản Claude", () => {
   it("tài khoản chính trước, tài khoản 2 sau", async () => {
     const { claudeCredentials } = await import("./cli");
     expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: " b " })).toEqual(["a", "b"]);
+  });
+});
+
+describe("LIFE-GEMINI-ARGS: prompt dài không đi qua argv", () => {
+  const long = "x".repeat(200_000);
+
+  it("Antigravity: prompt > 200KB đi qua file, argv không chứa prompt", () => {
+    const command = buildAntigravityCommand({ binary: "/runner/agy", model: "", system: "SYS", prompt: long });
+    expect(command.args.join("").length).toBeLessThan(ANTIGRAVITY_ARGV_PROMPT_MAX_CHARS);
+    expect(command.args.some((arg) => arg.includes("xxxxxxxxxx"))).toBe(false);
+    expect(command.workFiles).toHaveLength(1);
+    expect(command.workFiles?.[0].content).toBe(`SYS\n\n${long}`);
+    expect(command.args.join(" ")).toContain(`@${command.workFiles?.[0].name}`);
+  });
+
+  it("Antigravity: prompt ngắn vẫn truyền qua -p như cũ", () => {
+    const command = buildAntigravityCommand({ binary: "/runner/agy", model: "", system: "SYS", prompt: "ngắn" });
+    expect(command.args).toContain("SYS\n\nngắn");
+    expect(command.workFiles).toBeUndefined();
+  });
+
+  it("Gemini CLI, Claude, Codex: prompt dài nằm ở stdin, không ở argv (trừ system của Claude)", () => {
+    for (const kind of ["gemini", "codex"] as const) {
+      const command = buildCommand(kind, { ...o, prompt: long });
+      expect(command.args.some((arg) => arg.length > 1000)).toBe(false);
+      expect(command.stdin).toContain(long);
+    }
+    expect(buildCommand("claude", { ...o, prompt: long }).stdin).toBe(long);
+  });
+});
+
+describe("LIFE-GEMINI-ARGS: Gemini hết lượt nhớ cho cả lượt chạy", () => {
+  afterEach(() => resetExhaustedGemini());
+
+  it("đánh dấu theo model, model khác không bị ảnh hưởng", () => {
+    expect(isGeminiExhausted("m1")).toBe(false);
+    markExhaustedGemini("m1");
+    expect(isGeminiExhausted("m1")).toBe(true);
+    expect(isGeminiExhausted("m2")).toBe(false);
+  });
+});
+
+describe("LIFE-GEMINI-ARGS: CliProvider bỏ qua model Gemini đã hết lượt", () => {
+  afterEach(() => resetExhaustedGemini());
+
+  it("ném QuotaExhaustedError ngay, không dựng thư mục tạm hay spawn", async () => {
+    markExhaustedGemini("gem-x");
+    await expect(new CliProvider("gemini", "cred", "gem-x").generateText({ system: "s", prompt: "p" })).rejects.toBeInstanceOf(QuotaExhaustedError);
   });
 });
