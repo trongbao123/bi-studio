@@ -1,4 +1,4 @@
-import { ownerRewriteInstruction, ownerLearningForSeries } from "./owner-feedback";
+import { ownerChapterDraft, ownerRewriteInstruction, ownerLearningForSeries } from "./owner-feedback";
 import { CHAPTER_SUMMARY_AI_JOB, CHAPTER_SUMMARY_AI_TIER, CHAPTER_FINISH_WRITE_MODE } from "./constants/chapter-writing.constant";
 import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -454,7 +454,7 @@ async function saveFinishedChapter(finished: FinishedChapterSave): Promise<void>
     const summary = await ai.generateText(summaryRequest);
     await saveWritableChapter({ source: saved, changes: { summary, updatedAt: new Date() } });
   } catch (error) {
-    if (!(error instanceof QuotaExhaustedError)) {
+    if (ownerRewriteInstruction.getStore()?.draft || !(error instanceof QuotaExhaustedError)) {
       throw error;
     }
   }
@@ -568,5 +568,5 @@ export function listChapters(seriesId: number) {
 async function getWritableChapter(chapterId: number): Promise<Chapter> {
   await assertLifeElderSourceWritable(chapterId);
 
-  return getChapter(chapterId);
+  return ownerChapterDraft(chapterId) ?? getChapter(chapterId);
 }

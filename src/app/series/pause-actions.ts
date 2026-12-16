@@ -27,7 +27,7 @@ export async function setSeriesAutoPausedAction(request: unknown): Promise<Owner
     updateTag(SERIES_TAG);
     revalidatePath("/series");
     revalidatePath(`/series/${seriesId}`);
-    const message = paused ? "Đã tạm dừng tự viết." : "Đã bật tự viết.";
+    const message = paused ? "Đã tạm dừng kênh." : "Đã bật tự viết.";
 
     return { ok: true, message };
   } catch {

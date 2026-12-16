@@ -64,6 +64,13 @@ interface WritableChapterSave {
 
 /** Lock in stage order and reject results generated from a changed or held source. */
 export async function saveWritableChapter({ source, changes }: WritableChapterSave): Promise<Chapter> {
+  const context = ownerRewriteInstruction.getStore();
+  if (context?.draft?.id === source.id) {
+    context.draft = { ...context.draft, ...changes };
+
+    return context.draft;
+  }
+
   return withReservedTransaction(async connection => {
     await connection.execute(sql`select id from chapters where id=${source.id} for update`);
     await connection.execute(sql`select id from videos where chapter_id=${source.id} order by id for update`);
@@ -75,14 +82,11 @@ export async function saveWritableChapter({ source, changes }: WritableChapterSa
       throw new Error("Nội dung chương đã đổi trong lúc AI đang chạy; kết quả cũ không được ghi đè.");
     }
 
-    const queue = await connection.execute(sql`select state from life_elder_rewrites where chapter_id=${source.id} for update`);
-    const ownerContext = ownerRewriteInstruction.getStore();
-    const acceptedOwner = ownerContext?.chapterId === source.id;
-    const ownerMayWrite = acceptedOwner && queue.length > 0 && queue[0].state === LifeElderRewriteState.AwaitingApproval;
+    await connection.execute(sql`select state from life_elder_rewrites where chapter_id=${source.id} for update`);
     const held = await connection.execute(sql`select 1 where exists (select 1 from life_elder_rewrites where chapter_id=${source.id} and state<>'approved')
       or exists (select 1 from videos where chapter_id=${source.id} and meta->>'slimRewriting'='true'
         and meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))`);
-    if (held.length && !ownerMayWrite) {
+    if (held.length) {
       throw new Error(`Truyện #${source.id} đang chờ viết lại hoặc chờ chủ kênh duyệt bản tuổi già.`);
     }
 

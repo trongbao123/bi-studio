@@ -112,7 +112,7 @@ async function queueOwnerApprovedChapter(chapterId: number): Promise<OwnerApprov
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     await connection.execute(sql`select id from chapters where id=${chapterId} for update`);
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_ASSET_LOCK_NAMESPACE},${chapterId}::integer)`);
-    const conflicts = await connection.execute(sql`select 1 where not pg_try_advisory_xact_lock(${OWNER_REWRITE_LOCK_NAMESPACE}::integer,${chapterId}::integer)`);
+    const conflicts = await connection.execute(sql`select 1 where not pg_try_advisory_xact_lock(${OWNER_REWRITE_LOCK_NAMESPACE}::integer,${chapterId}::integer) or exists (select 1 from app_settings where key=${`ownerRewriteClaim:${chapterId}`} and updated_at >= now()-interval '2 hours')`);
     if (conflicts.length) {
       throw new Error("AI đang viết lại theo góp ý. Vui lòng duyệt sau khi hoàn tất.");
     }

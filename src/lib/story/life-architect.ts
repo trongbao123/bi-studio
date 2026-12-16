@@ -1,3 +1,5 @@
+import { LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
+import { ownerRewriteInstruction } from "./owner-feedback";
 // Story Architect chuyện đời — phần ĐIỀU PHỐI I/O: 2 lượt AI (5 hướng → hồ sơ truyện), lưu `chapters.story_bible`, ghi `crew_jobs`.
 // Phần thuần (schema, prompt, chọn hướng) ở life-bible.ts; hồ sơ nháp được Outline Doctor chấm + sửa (life-outline-rounds.ts) trước khi lưu. Mọi lỗi của Architect (kể cả hết quota) chỉ làm hồ sơ vắng mặt:
 // Writer vẫn viết kiểu cũ, không dừng cả lượt daily vì một vai phụ.
@@ -50,6 +52,9 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
   try {
     const { directions, picked, draft, story } = await draftLifeStoryBible(o);
     const outline = await runLifeOutlineDoctorRounds({ draft, story, ai: o.ai, recorder: o.recorder, ctx: o.ctx });
+    if (outline.ending === LIFE_ELDER_OUTLINE_ENDINGS.error && ownerRewriteInstruction.getStore()?.draft) {
+      throw new Error("Không chấm được dàn ý.");
+    }
     const stored = await persistLifeStoryBible(o.chapter, { ...outline.bible, sourceKey: lifeBibleSourceKey(o.chapter.title, o.chapter.outline) });
     await job.done({
       summary: `Chọn hướng ${picked.index + 1}/${directions.length} (tổng ${picked.total} điểm); hồ sơ ${outline.bible.acts.length} hồi, ${outline.bible.twists.length} bước ngoặt, ${outline.bible.characters.length} nhân vật${describeOutlineScore(outline)}`,
@@ -60,6 +65,9 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
   } catch (e) {
     console.warn("⚠ Story Architect lỗi — viết truyện không có hồ sơ:", e instanceof Error ? e.message.slice(0, 200) : e);
     await job.fail(e);
+    if (ownerRewriteInstruction.getStore()?.draft) {
+      throw e;
+    }
     return null;
   }
 }
