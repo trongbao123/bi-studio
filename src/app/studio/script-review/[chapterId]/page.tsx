@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { WriteProgressPanel } from "@/components/write-progress-panel";
 import { Chip } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import { doctorVerdict } from "@/lib/chapter-doctor";
@@ -61,6 +62,7 @@ async function ReviewDetail({ params }: PageProps<"/studio/script-review/[chapte
   if (!review) notFound();
   const comments = [...review.reasons, ...review.conflicts.map(conflict => `Lệch hồ sơ: ${conflict}`)];
   const verdict = doctorVerdict(review.score);
+
   return <div className="page-wrap-reading space-y-4 break-words">
     <PageHeader title={`Chương ${review.number}: ${review.title}`} backHref="/studio/script-review" />
     <header className={panel}>
@@ -80,6 +82,7 @@ async function ReviewDetail({ params }: PageProps<"/studio/script-review/[chapte
       {review.disqualifiers.length > 0 && <div className="flex flex-wrap gap-2">{review.disqualifiers.map((label, i) =>
         <DisqualifierChip key={i} label={`Loại ngay · ${label}`} />)}</div>}
     </header>
+    <WriteProgressPanel chapterId={review.chapterId} />
     <AxisScores axes={review.axes} />
     {comments.length > 0 && <section className={panel}><h2 className="text-xl font-bold">Nhận xét chung</h2>
       <ul className="list-disc space-y-2 pl-5 text-base">{comments.map((comment, i) => <li key={i}>{comment}</li>)}</ul></section>}

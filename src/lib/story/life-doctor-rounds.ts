@@ -8,6 +8,9 @@ import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import { lifeActs, lifeStyleMaster } from "./life-direction";
 import { splitParagraphs } from "./paragraphs";
+import { wordCount } from "./prompts";
+import { previewOf, reportWriteProgress } from "./write-progress";
+import { WriteProgressStep } from "./enums/WriteProgressStep.enum";
 import type { ScriptCriticOutcome, ScriptCriticRoundInput } from "./script-critic";
 
 type DoctorVerdict = ScriptCritique & Partial<Pick<LifeDoctorCritique, "weakestAct" | "findings" | "reasons" | "bibleConflicts">>;
@@ -32,6 +35,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     return { text: best?.text ?? o.content, gate, warning: null };
   };
   for (let round = 1; round <= LIFE_DOCTOR_ROUNDS; round++) {
+    await reportWriteProgress(o.ctx.chapterId, { step: WriteProgressStep.Doctor, doctorScores: [...scoreHistory], words: wordCount(candidate), preview: previewOf(candidate) });
     const criticJob = await o.recorder.start("critic", o.ctx, round);
     let verdict: DoctorVerdict;
     try {
@@ -43,6 +47,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     }
     scoreHistory.push(verdict.score);
     o.onGrade?.(verdict.score);
+    await reportWriteProgress(o.ctx.chapterId, { doctorScores: [...scoreHistory] });
     const graded: GradedDraft = { text: candidate, verdict, model: o.ai.lastModel };
     lastGraded = graded;
     if (!best || verdict.score > best.verdict.score) best = graded;

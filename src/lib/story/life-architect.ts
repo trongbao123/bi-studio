@@ -8,6 +8,8 @@ import { db } from "@/db";
 import { chapters, type Chapter } from "@/db/schema";
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import type { CrewJobCtx, CrewRecorder } from "../../../pipeline/crew";
+import { reportWriteProgress } from "./write-progress";
+import { WriteProgressStep } from "./enums/WriteProgressStep.enum";
 import { getLifeReference } from "./life-reference";
 import { assertLifeElderSourceWritable, saveWritableChapter } from "./life-elder-hold";
 import { shouldPolishOpening } from "./editor";
@@ -49,6 +51,8 @@ export async function ensureLifeStoryBible(o: EnsureLifeStoryBibleInput): Promis
   const existing = currentLifeBible(o.chapter);
   if (existing) return existing;
   if (!shouldPolishOpening()) return null;
+
+  await reportWriteProgress(o.chapter.id, { step: WriteProgressStep.Architect });
   const job = await o.recorder.start("story-architect", o.ctx);
   try {
     const { directions, picked, draft, story } = await draftLifeStoryBible(o);
