@@ -1,8 +1,8 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { toProviderJsonSchema } from "./json-schema";
 import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import { setTimeout as delay } from "node:timers/promises";
 import OpenAI from "openai";
-import { z } from "zod";
 import { QuotaExhaustedError } from "./gemini";
 import { extractJson } from "./cli";
 import { recordUsage } from "./usage";
@@ -96,7 +96,7 @@ export class OpenRouterProvider implements TextProvider {
   }
 
   async generateJson<T>(req: JsonRequest<T>): Promise<T> {
-    const schema = JSON.stringify(z.toJSONSchema(req.schema));
+    const schema = JSON.stringify(toProviderJsonSchema(req.schema));
     const raw = await this.call({ ...req, system: `${req.system}\n\nChỉ trả về MỘT JSON hợp lệ đúng JSON Schema sau, không kèm giải thích:\n${schema}` });
     return req.schema.parse(extractJson(raw));
   }

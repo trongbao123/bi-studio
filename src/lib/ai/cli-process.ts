@@ -15,6 +15,12 @@ export interface CliRunResult {
   stdout: string;
   /** Provider diagnostics used to classify failures. */
   stderr: string;
+  /** Signal that ended the child, null when it exited by itself. */
+  signal: NodeJS.Signals | null;
+  /** Wall-clock run time in milliseconds. */
+  elapsedMs: number;
+  /** True when the hard deadline killed the child. */
+  timedOut: boolean;
 }
 
 /** Stop descendants that inherit CLI pipes along with their deadline-bound launcher. */
@@ -34,9 +40,12 @@ function terminateCli(child: ChildProcess, isolateProcessGroup: boolean, reject:
 }
 
 /** Release both deadline listeners when the process closes or fails to spawn. */
-function bindCliDeadline(child: ChildProcess, isolateProcessGroup: boolean, reject: (reason: unknown) => void, signal?: AbortSignal) {
+function bindCliDeadline(child: ChildProcess, isolateProcessGroup: boolean, reject: (reason: unknown) => void, deadline: { timedOut: boolean }, signal?: AbortSignal) {
   const stop = () => terminateCli(child, isolateProcessGroup, reject);
-  const timer = setTimeout(stop, TIMEOUT_MS);
+  const timer = setTimeout(() => {
+    deadline.timedOut = true;
+    stop();
+  }, TIMEOUT_MS);
 
   signal?.addEventListener("abort", stop, { once: true });
 
@@ -58,17 +67,19 @@ export function runTextCli(cmd: Command, cwd: string, signal?: AbortSignal): Pro
     const child = spawn(cmd.bin, cmd.args, { cwd, detached: isolateProcessGroup, env: cmd.env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
+    const startedAt = Date.now();
+    const deadline = { timedOut: false };
 
-    bindCliDeadline(child, isolateProcessGroup, reject, signal);
+    bindCliDeadline(child, isolateProcessGroup, reject, deadline, signal);
 
     child.stdout.on("data", (d: Buffer) => (stdout += d));
     child.stderr.on("data", (d: Buffer) => (stderr += d));
     child.once("error", reject);
-    child.on("close", (code) => {
+    child.on("close", (code, killedBy) => {
       if (signal?.aborted) {
         reject(signal.reason);
       } else {
-        resolve({ code, stdout, stderr });
+        resolve({ code, stdout, stderr, signal: killedBy, elapsedMs: Date.now() - startedAt, timedOut: deadline.timedOut });
       }
     });
     child.stdin.on("error", (error) => {

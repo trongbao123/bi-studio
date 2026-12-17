@@ -30,12 +30,14 @@ export interface WriteProgress {
   updatedAt: string;
   /** Trạng thái lượt viết. */
   status: WriteProgressStatus;
+  /** Việc đang làm chi tiết trong bước (vd "Doctor vòng 1 – sửa hồi 3"), null khi không có. */
+  detail: string | null;
   /** Lý do khi thất bại hoặc ghi chú khi kết thúc. */
   reason: string | null;
 }
 
 /** Phần thay đổi gộp vào tiến độ đang theo dõi. */
-export type WriteProgressPatch = Partial<Pick<WriteProgress, "step" | "partIndex" | "partTotal" | "doctorScores" | "words" | "preview">>;
+export type WriteProgressPatch = Partial<Pick<WriteProgress, "step" | "partIndex" | "partTotal" | "doctorScores" | "words" | "preview" | "detail">>;
 
 /** Phụ thuộc của bộ ghi tiến độ, thay được khi kiểm thử. */
 export interface WriteProgressDeps {
@@ -98,7 +100,7 @@ export function createWriteProgressReporter(deps: WriteProgressDeps): WriteProgr
     const stamp = new Date(deps.now()).toISOString();
     const record: WriteProgress = {
       chapterId, command: deps.command(), runUrl: deps.runUrl(), startedAt: stamp, step: WriteProgressStep.Writer,
-      partIndex: null, partTotal: null, doctorScores: [], words: 0, preview: "", updatedAt: stamp,
+      partIndex: null, partTotal: null, doctorScores: [], words: 0, preview: "", detail: null, updatedAt: stamp,
       status: WriteProgressStatus.Running, reason: null,
     };
 
@@ -151,7 +153,7 @@ export function createWriteProgressReporter(deps: WriteProgressDeps): WriteProgr
       clearTimeout(finished.timer);
     }
     tracked.delete(chapterId);
-    finished.record = { ...finished.record, status, reason, partIndex: null, partTotal: null, updatedAt: new Date(deps.now()).toISOString() };
+    finished.record = { ...finished.record, status, reason, detail: null, partIndex: null, partTotal: null, updatedAt: new Date(deps.now()).toISOString() };
     await persist(finished);
   };
 

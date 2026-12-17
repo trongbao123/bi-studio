@@ -1,8 +1,8 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { toProviderJsonSchema } from "./json-schema";
 import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import { setTimeout as delay } from "node:timers/promises";
 import { GoogleGenAI } from "@google/genai";
-import { z } from "zod";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 import { recordUsage } from "./usage";
 
@@ -41,7 +41,7 @@ export class GeminiProvider implements TextProvider {
     const raw = await this.call(req, {
       type: "text",
       mime_type: "application/json",
-      schema: z.toJSONSchema(req.schema) as Record<string, unknown>,
+      schema: toProviderJsonSchema(req.schema),
     });
     return req.schema.parse(JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")));
   }

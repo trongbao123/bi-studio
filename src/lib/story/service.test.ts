@@ -157,8 +157,16 @@ function doctorVerdict(total: number, issues: { para: number; kind: string; note
   return { breakdown, weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
 }
 
-/** Tác giả sửa toàn truyện không đổi đoạn nào → vòng chấm lùi về viết lại hồi yếu nhất. */
-const NO_WHOLE_SCRIPT_EDITS = { paragraphs: [] };
+/** Tác giả sửa hồi không đổi đoạn nào → vòng chấm lùi về viết lại hồi yếu nhất. */
+const NO_ACT_EDITS = { paragraphs: [] };
+
+/** Số hồi được sửa mỗi vòng trong fixture 3 đoạn: hồi của nhận xét không vị trí (hồi yếu nhất) và hồi chứa góp ý lint ở đoạn cuối. */
+const ACT_REVISION_CALLS_PER_ROUND = 2;
+
+/** Đưa vào `mockResolvedValueOnce` đủ lượt "sửa hồi không đổi chữ" cho một vòng sửa. */
+function queueNoActEdits(mock: { mockResolvedValueOnce: (value: unknown) => unknown }): void {
+  for (let i = 0; i < ACT_REVISION_CALLS_PER_ROUND; i++) mock.mockResolvedValueOnce(NO_ACT_EDITS);
+}
 
 describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản chuyện đời chạy ở lượt finish (AC-7, AC-8)", () => {
   let state: DbState;
@@ -187,7 +195,9 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
   });
 
   it("72 → 96: Writer rewrites the weakest act and Doctor reads the complete revised script", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(NO_WHOLE_SCRIPT_EDITS).mockResolvedValueOnce(doctorVerdict(96));
+    generateJson.mockResolvedValueOnce(doctorVerdict(72));
+    queueNoActEdits(generateJson);
+    generateJson.mockResolvedValueOnce(doctorVerdict(96));
     generateText.mockResolvedValueOnce("Hồi hai đã sửa.").mockResolvedValueOnce("tóm tắt mới");
     const { writeChapterStep } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
@@ -195,12 +205,17 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     expect(state.chapter.content).toBe("Đoạn 0 kể chuyện đời.\n\nHồi hai đã sửa.\n\nĐoạn 2 kể chuyện đời.");
     expect(generateText.mock.calls[0][0]).toMatchObject({ job: "script-doctor" });
     expect(generateText.mock.calls[1][0]).toMatchObject({ job: "summary" });
-    expect(generateJson.mock.calls[2][0].prompt).toContain("Hồi hai đã sửa.");
+    expect(generateJson.mock.calls[1 + ACT_REVISION_CALLS_PER_ROUND][0].prompt).toContain("Hồi hai đã sửa.");
   });
 
   it("72 → 75 → 76 → 74: saves the best draft and blocks owner auto approval", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(NO_WHOLE_SCRIPT_EDITS).mockResolvedValueOnce(doctorVerdict(75))
-      .mockResolvedValueOnce(NO_WHOLE_SCRIPT_EDITS).mockResolvedValueOnce(doctorVerdict(76)).mockResolvedValueOnce(NO_WHOLE_SCRIPT_EDITS).mockResolvedValueOnce(doctorVerdict(74));
+    generateJson.mockResolvedValueOnce(doctorVerdict(72));
+    queueNoActEdits(generateJson);
+    generateJson.mockResolvedValueOnce(doctorVerdict(75));
+    queueNoActEdits(generateJson);
+    generateJson.mockResolvedValueOnce(doctorVerdict(76));
+    queueNoActEdits(generateJson);
+    generateJson.mockResolvedValueOnce(doctorVerdict(74));
     generateText.mockResolvedValueOnce("Bản 75.").mockResolvedValueOnce("Bản 76.").mockResolvedValueOnce("Bản 74.").mockResolvedValueOnce("tóm tắt");
     const { writeChapterStep, hasUnresolvedOpeningGate } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
@@ -213,7 +228,9 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
   });
 
   it("summary quota preserves the best graded draft and verdict", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(NO_WHOLE_SCRIPT_EDITS).mockResolvedValueOnce(doctorVerdict(96));
+    generateJson.mockResolvedValueOnce(doctorVerdict(72));
+    queueNoActEdits(generateJson);
+    generateJson.mockResolvedValueOnce(doctorVerdict(96));
     generateText.mockResolvedValueOnce("Bản 96.").mockRejectedValueOnce(new QuotaExhaustedError("summary quota"));
     const { writeChapterStep } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
@@ -224,7 +241,9 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
   });
 
   it("quota on regrade discards the ungraded rewrite and holds for owner review", async () => {
-    generateJson.mockResolvedValueOnce(doctorVerdict(72)).mockResolvedValueOnce(NO_WHOLE_SCRIPT_EDITS).mockRejectedValueOnce(new QuotaExhaustedError("quota"));
+    generateJson.mockResolvedValueOnce(doctorVerdict(72));
+    queueNoActEdits(generateJson);
+    generateJson.mockRejectedValueOnce(new QuotaExhaustedError("quota"));
     generateText.mockResolvedValueOnce("Chưa chấm.");
     const { writeChapterStep } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);

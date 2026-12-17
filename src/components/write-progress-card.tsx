@@ -73,6 +73,7 @@ export function WriteProgressCard({ progress, now, showTitle = false }: WritePro
       {hasParts && <div role="progressbar" aria-label="Tiến độ Writer" aria-valuemin={0} aria-valuemax={FULL_PERCENT} aria-valuenow={percent} className="h-2 overflow-hidden rounded-full bg-surface-1">
         <div className="h-full rounded-full bg-cyan-400" style={{ width: `${percent}%` }} />
       </div>}
+      {progress.detail && running && <p className="text-sm text-muted">{progress.detail}</p>}
       {progress.doctorScores.length > 0 && <p className="text-base">Điểm Doctor: {doctorLine}</p>}
       <p className="text-sm text-muted">{progress.words.toLocaleString("vi-VN")} từ · {runLabel} {elapsed}</p>
       {progress.reason && <p className="text-sm text-red-300/90">{progress.reason}</p>}

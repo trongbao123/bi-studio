@@ -17,6 +17,8 @@ export type LifeDoctorRevisionNotes = {
   findings?: readonly Partial<LifeDoctorFinding>[];
   issues?: readonly ScriptIssue[];
   bibleConflicts?: readonly string[];
+  /** Hồi yếu nhất Doctor chỉ ra; nơi nhận việc không có vị trí khi sửa theo hồi. */
+  weakestAct?: { act: number } | null;
 };
 
 /** Đầu vào sửa toàn truyện: kịch bản đã chấm, phản biện, hồ sơ truyện, và luật kênh. */
@@ -40,9 +42,15 @@ export function listLifeRevisionTasks(notes: LifeDoctorRevisionNotes): string[] 
 /** Prompt tác giả sửa toàn truyện: đưa cả kịch bản đánh số đoạn, danh sách việc phải sửa, chỉ trả các đoạn thay thế. */
 export function buildLifeRevisionPrompt(o: ReviseWholeLifeScriptInput, tasks: readonly string[]): Prompt {
   const paras = splitParagraphs(o.text);
+  const script = paras.map((para, index) => `[${index}] ${para}`).join("\n\n");
+
+  return renderLifeRevisionPrompt(o, tasks, script);
+}
+
+/** Dựng prompt sửa từ phần `script` đã đánh số đoạn (cả truyện hoặc một hồi kèm tóm tắt hồi khác). */
+export function renderLifeRevisionPrompt(o: Pick<ReviseWholeLifeScriptInput, "storyBibleText" | "rules">, tasks: readonly string[], script: string): Prompt {
   const styleMaster = lifeStyleMaster();
   const taskLines = tasks.map((task, index) => `${index + 1}. ${task}`).join("\n");
-  const script = paras.map((para, index) => `[${index}] ${para}`).join("\n\n");
   const bibleText = o.storyBibleText ?? "Chưa có hồ sơ";
   const baseSystem = promptText(LifePromptKey.RevisionSystem, { styleMaster });
   const ownerNote = ownerRewriteInstruction.getStore()?.body;

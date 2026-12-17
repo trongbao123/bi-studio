@@ -3,7 +3,7 @@ import type { OpeningGateState } from "@/db/schema";
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { ScriptCritique } from "./editor";
 import { critiqueLifeScript, LIFE_DOCTOR_PASS_SCORE, LIFE_DOCTOR_ROUNDS, type LifeDoctorCritique } from "./life-doctor";
-import { reviseWholeLifeScript } from "./life-doctor-revision";
+import { reviseLifeScriptByAct, type LifeActSegment } from "./life-doctor-act-revision";
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import { lifeActs, lifeStyleMaster } from "./life-direction";
@@ -35,7 +35,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     return { text: best?.text ?? o.content, gate, warning: null };
   };
   for (let round = 1; round <= LIFE_DOCTOR_ROUNDS; round++) {
-    await reportWriteProgress(o.ctx.chapterId, { step: WriteProgressStep.Doctor, doctorScores: [...scoreHistory], words: wordCount(candidate), preview: previewOf(candidate) });
+    await reportWriteProgress(o.ctx.chapterId, { step: WriteProgressStep.Doctor, detail: null, doctorScores: [...scoreHistory], words: wordCount(candidate), preview: previewOf(candidate) });
     const criticJob = await o.recorder.start("critic", o.ctx, round);
     let verdict: DoctorVerdict;
     try {
@@ -57,7 +57,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     if (round === LIFE_DOCTOR_ROUNDS) return finish(held);
     const writerJob = await o.recorder.start("writer", o.ctx);
     try {
-      const revised = await reviseGradedDraft({ input: o, draft: graded });
+      const revised = await reviseGradedDraft({ input: o, draft: graded, round });
       if (!revised) {
         await writerJob.returned("Writer không sửa được — giữ bản đã chấm");
         return finish(held);
@@ -74,26 +74,46 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
 }
 
 type RevisedDraft = { text: string; summary: string };
-type ReviseGradedDraftInput = { input: ScriptCriticRoundInput; draft: GradedDraft };
+
+/** Đầu vào sửa bản đã chấm. */
+type ReviseGradedDraftInput = {
+  /** Đầu vào vòng Doctor. */
+  input: ScriptCriticRoundInput;
+  /** Bản đã chấm cùng phản biện. */
+  draft: GradedDraft;
+  /** Vòng chấm hiện tại, đếm từ 1. */
+  round: number;
+};
 
 /**
- * Sửa bản đã chấm cho lượt chấm sau: ưu tiên sửa toàn truyện theo mọi lỗi critical/major; không đổi được chữ nào hoặc lỗi AI (trừ hết quota) thì viết lại hồi yếu nhất.
+ * Sửa bản đã chấm cho lượt chấm sau: ưu tiên sửa từng hồi có lỗi critical/major (mỗi hồi một lượt nhỏ); không đổi được chữ nào hoặc lỗi AI (trừ hết quota) thì viết lại hồi yếu nhất.
  *
  * @returns `null` khi cả hai cách đều không cho ra bản khác bản đã chấm.
  * @throws `QuotaExhaustedError` khi hết quota, và lỗi AI của bước viết lại hồi — nơi gọi giữ bản đã chấm.
  */
-async function reviseGradedDraft({ input, draft }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
+async function reviseGradedDraft({ input, draft, round }: ReviseGradedDraftInput): Promise<RevisedDraft | null> {
   try {
-    const wholeScript = await reviseWholeLifeScript(input.ai, {
-      text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules,
+    const reportSegment = (segment: LifeActSegment) => reportWriteProgress(input.ctx.chapterId, { step: WriteProgressStep.Doctor, detail: doctorSegmentDetail(round, segment) });
+    const revised = await reviseLifeScriptByAct(input.ai, {
+      text: draft.text, notes: draft.verdict, storyBibleText: input.storyBibleText, rules: input.rules, onSegment: reportSegment,
     });
-    if (wholeScript !== draft.text) return { text: wholeScript, summary: "Đã sửa toàn truyện theo mọi lỗi Doctor chỉ ra" };
+    if (revised !== draft.text) return { text: revised, summary: "Đã sửa theo hồi các lỗi Doctor chỉ ra" };
   } catch (error) {
     // Hết quota thì tuyến viết lại hồi (cùng gói) cũng hết — dừng; lỗi khác (JSON sai, bị cắt) vẫn còn cách viết lại hồi.
     if (error instanceof QuotaExhaustedError) throw error;
-    console.warn("⚠ Sửa toàn truyện lỗi, lùi về viết lại hồi yếu nhất:", error instanceof Error ? error.message : error);
+
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn("⚠ Sửa theo hồi lỗi, lùi về viết lại hồi yếu nhất:", reason);
   }
-  return rewriteWeakestAct({ input, draft });
+
+  return rewriteWeakestAct({ input, draft, round });
+}
+
+/** Dòng tiến độ: vòng Doctor và hồi đang sửa (kèm phần khi hồi dài bị cắt). */
+function doctorSegmentDetail(round: number, segment: LifeActSegment): string {
+  const part = segment.parts > 1 ? ` (phần ${segment.part}/${segment.parts})` : "";
+
+  return `Doctor vòng ${round} – sửa hồi ${segment.act}${part}`;
 }
 
 /** Viết lại hồi yếu nhất theo Doctor; `null` khi ranh giới hồi không hợp lệ hoặc Writer không trả bản khác. */

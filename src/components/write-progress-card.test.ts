@@ -10,7 +10,7 @@ const NOW = Date.parse("2026-12-17T10:10:05Z");
 const base: WriteProgressView = {
   chapterId: 12, title: "Chiếc áo cũ", command: "lifenew:1", runUrl: "https://github.com/o/r/actions/runs/9",
   startedAt: "2026-12-17T10:07:00Z", step: WriteProgressStep.Writer, partIndex: 2, partTotal: 5,
-  doctorScores: [], words: 1234, preview: "đoạn cuối của bản nháp", updatedAt: "2026-12-17T10:10:00Z",
+  doctorScores: [], words: 1234, preview: "đoạn cuối của bản nháp", detail: null, updatedAt: "2026-12-17T10:10:00Z",
   status: WriteProgressStatus.Running, reason: null,
 };
 const render = (progress: WriteProgressView, showTitle = false) => renderToStaticMarkup(createElement(WriteProgressCard, { progress, now: NOW, showTitle }));

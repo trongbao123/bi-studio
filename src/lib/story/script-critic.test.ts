@@ -101,12 +101,12 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     expect(result.text).toContain("Bản 78.");
     expect(result.gate).toMatchObject({ status: "blocked", reason: expect.stringContaining("72 → 75 → 76 → 78") });
   });
-  it("sửa toàn truyện theo mọi lỗi major bằng job script-doctor rồi chấm lại, không viết lại hồi", async () => {
-    const edits = { paragraphs: [{ para: 0, text: "Đoạn 0 sửa mốc ngày." }, { para: 2, text: "Đoạn 2 sửa mốc ngày." }] };
+  it("sửa theo hồi các lỗi major bằng job script-doctor rồi chấm lại, không viết lại hồi (mỗi hồi chỉ nhận đúng đoạn của hồi)", async () => {
+    const edits = { paragraphs: [{ para: 0, text: "Đoạn 0 sửa mốc ngày." }, { para: 1, text: "Đoạn 1 sửa mốc ngày." }, { para: 2, text: "Đoạn 2 bị bỏ vì ngoài hồi." }] };
     const { ai, generateText, generateJson } = writer([], edits);
     const critique = doctor([72, 96]);
     const result = await lifeRun(ai, critique).outcome;
-    expect(result).toEqual({ text: "Đoạn 0 sửa mốc ngày.\n\nĐoạn 1 kể chuyện.\n\nĐoạn 2 sửa mốc ngày.", gate: null, warning: null });
+    expect(result).toEqual({ text: "Đoạn 0 sửa mốc ngày.\n\nĐoạn 1 sửa mốc ngày.\n\nĐoạn 2 kể chuyện.", gate: null, warning: null });
     expect(critique.mock.calls[1][1].text).toBe(result.text);
     expect(generateText).not.toHaveBeenCalled();
     expect(generateJson.mock.calls[0][0]).toMatchObject({
