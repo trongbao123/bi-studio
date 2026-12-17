@@ -267,10 +267,19 @@ export function resetExhaustedGemini(): void {
   exhaustedGeminiModels.clear();
 }
 
-/** Token gói Claude theo thứ tự ưu tiên: tài khoản chính rồi `CLAUDE_CODE_OAUTH_TOKEN_2` (nếu có, khác tài khoản chính). */
+/** Biến môi trường của các acc Claude phụ, theo thứ tự dùng. */
+const EXTRA_CLAUDE_TOKEN_ENVS = ["CLAUDE_CODE_OAUTH_TOKEN_2", "CLAUDE_CODE_OAUTH_TOKEN_3"] as const;
+
+/**
+ * Token gói Claude theo thứ tự dùng: acc phụ (`_2`, `_3`) trước, tài khoản chính cuối cùng.
+ * Acc phụ là acc sắp huỷ nên dùng hết lượt trước; hết lượt thì router chuyển sang token kế tiếp. Bỏ token rỗng và trùng.
+ */
 export function claudeCredentials(primary: string, env: Record<string, string | undefined> = process.env): string[] {
-  const second = env.CLAUDE_CODE_OAUTH_TOKEN_2?.trim();
-  return second && second !== primary ? [primary, second] : [primary];
+  const ordered = [...EXTRA_CLAUDE_TOKEN_ENVS.map((name) => env[name]?.trim() ?? ""), primary];
+  const present = ordered.filter(Boolean);
+  const unique = new Set(present);
+
+  return [...unique];
 }
 
 export class CliProvider implements TextProvider {
