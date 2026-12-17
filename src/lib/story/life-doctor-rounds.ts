@@ -14,7 +14,17 @@ import { WriteProgressStep } from "./enums/WriteProgressStep.enum";
 import type { ScriptCriticOutcome, ScriptCriticRoundInput } from "./script-critic";
 
 type DoctorVerdict = ScriptCritique & Partial<Pick<LifeDoctorCritique, "weakestAct" | "findings" | "reasons" | "bibleConflicts">>;
-type GradedDraft = { text: string; verdict: DoctorVerdict; model?: string };
+/** Bản đã chấm. */
+interface GradedDraft {
+  /** Nội dung bản được chấm. */
+  text: string;
+  /** Điểm và nhận xét của Doctor cho bản này. */
+  verdict: DoctorVerdict;
+  /** Model đã chấm. */
+  model?: string;
+  /** Vòng chấm, đếm từ 1. */
+  round: number;
+}
 
 /** Điểm và nhận xét thuộc đúng bản Doctor đã đọc; bản viết lại chưa chấm không được thay bản đã chấm. */
 export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<ScriptCriticOutcome> {
@@ -30,7 +40,10 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     }
     if (best && gate) {
       const reason = gate.reason ?? `Script Doctor chấm ${best.verdict.score}/100 — hết quota, giữ bản đã chấm, chờ chủ kênh duyệt`;
-      return { text: best.text, gate: { status: "blocked", reason: `${reason} — lịch sử điểm: ${scoreHistory.join(" → ")}` }, warning: null };
+      const kept = `giữ bản vòng ${best.round} (điểm ${best.verdict.score})`;
+      const heldGate: OpeningGateState = { status: "blocked", reason: `${reason} — lịch sử điểm: ${scoreHistory.join(" → ")}; ${kept}` };
+
+      return { text: best.text, gate: heldGate, warning: null };
     }
     return { text: best?.text ?? o.content, gate, warning: null };
   };
@@ -48,7 +61,7 @@ export async function runLifeDoctorRounds(o: ScriptCriticRoundInput): Promise<Sc
     scoreHistory.push(verdict.score);
     o.onGrade?.(verdict.score);
     await reportWriteProgress(o.ctx.chapterId, { doctorScores: [...scoreHistory] });
-    const graded: GradedDraft = { text: candidate, verdict, model: o.ai.lastModel };
+    const graded: GradedDraft = { text: candidate, verdict, model: o.ai.lastModel, round };
     lastGraded = graded;
     if (!best || verdict.score > best.verdict.score) best = graded;
     await criticJob.done({ summary: `Lượt ${round}: ${verdict.score}/100`, score: verdict.score, model: graded.model, output: { ...verdict, scoreHistory: [...scoreHistory] } });

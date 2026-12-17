@@ -56,3 +56,29 @@ describe("AC-B/D vòng Doctor sửa theo hồi + ghi tiến độ", () => {
     expect(progress.mock.calls.some((call) => (call as unknown as [number, { step?: WriteProgressStep }])[1].step === WriteProgressStep.Doctor)).toBe(true);
   });
 });
+
+describe("REWRITE-KEEP-BEST AC-2 Doctor giữ bản điểm cao nhất", () => {
+  it("điểm 64 → 69 → 69 → 62: trả bản vòng 2 (hoà thì bản sớm), lý do ghi lịch sử điểm và 'giữ bản vòng 2 (điểm 69)'", async () => {
+    let revision = 0;
+    const ai = {
+      lastModel: "fake",
+      generateText: async () => "",
+      generateJson: async () => ({ paragraphs: [{ para: 9, text: `BẢN SỬA ${++revision}` }] }),
+    } as unknown as Ai;
+    const scores = [64, 69, 69, 62];
+    const graded: string[] = [];
+    const critique = vi.fn(async (_ai: Ai, o: { text: string }) => {
+      graded.push(o.text);
+      return { score: scores[graded.length - 1], issues: [], findings: [{ severity: "critical", location: "đoạn 9", problem: "p", fix: "f" }], bibleConflicts: [], weakestAct: null } as never;
+    });
+    const out = await runLifeDoctorRounds({
+      ai, recorder, ctx: { chapterId: 7 } as never, channel: "chuyen-doi" as never, rules: [], content: script,
+      passScore: 80, blockScore: 80, rounds: 4, reviewer: { name: "Script Doctor", roundNoun: "lượt chấm" }, critique,
+    });
+    expect(graded).toHaveLength(4);
+    expect(out.text).toBe(graded[1]);
+    expect(out.gate?.status).toBe("blocked");
+    expect(out.gate?.reason).toContain("64 → 69 → 69 → 62");
+    expect(out.gate?.reason).toContain("giữ bản vòng 2 (điểm 69)");
+  });
+});

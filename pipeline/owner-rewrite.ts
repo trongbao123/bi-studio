@@ -1,7 +1,24 @@
+import type { Chapter } from "@/db/schema";
 import { acceptOwnerRewrite, commitOwnerRewrite, releaseOwnerRewrite, ownerRewriteInstruction, type OwnerRewriteContext, type OwnerRewriteRequest } from "@/lib/story/owner-feedback";
 import { writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
 import { logChapterWritesExhausted, tryReserveChapterWrite, withChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
+
+/** Cổng của lượt kết thúc viết. */
+type FinishedGate = Pick<Awaited<ReturnType<typeof writeChapterStep>>, "openingGate" | "warning">;
+
+/** Bản nháp đã viết xong nhưng chưa qua cổng: giữ lại kèm cổng (blocked khi chỉ có cảnh báo) để chủ kênh duyệt, không bỏ token đã tiêu. */
+function withHeldGate(draft: Chapter, finished: FinishedGate): Chapter {
+  const gate = draft.openingGate ?? finished.openingGate;
+  if (gate) {
+    return { ...draft, openingGate: gate };
+  }
+  if (!finished.warning) {
+    return draft;
+  }
+
+  return { ...draft, openingGate: { status: "blocked", reason: finished.warning } };
+}
 
 /** Run the existing writer pipeline with the accepted note pinned for every step. */
 export async function rewriteFromOwnerFeedback(request: OwnerRewriteRequest): Promise<void> {
@@ -26,9 +43,8 @@ export async function rewriteFromOwnerFeedback(request: OwnerRewriteRequest): Pr
         progress = await withChapterWriteSlot(slot, () => writeChapterStep(request.chapterId, "continue"));
       }
       const finished = await withChapterWriteSlot(slot, () => writeChapterStep(request.chapterId, "finish"));
-      const failedReview = finished.openingGate || finished.blocked || finished.warning;
-      if (failedReview) {
-        throw new Error(finished.warning ?? "Bản viết lại chưa qua kiểm duyệt.");
+      if (context.draft) {
+        context.draft = withHeldGate(context.draft, finished);
       }
     });
     if (!context.draft || !await commitOwnerRewrite(request, claim, context.draft)) {

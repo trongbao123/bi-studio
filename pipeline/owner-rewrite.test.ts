@@ -5,6 +5,7 @@ import { writeChapterStep } from "@/lib/story/service";
 vi.mock("@/lib/story/owner-feedback", () => ({ acceptOwnerRewrite: vi.fn(), commitOwnerRewrite: vi.fn(async () => true), releaseOwnerRewrite: vi.fn(), ownerRewriteInstruction: { run: (_body: string, work: () => unknown) => work() } }));
 vi.mock("@/lib/story/service", () => ({ writeChapterStep: vi.fn() }));
 vi.mock("@/lib/story/prompts", () => ({ maxContinues: () => 2 }));
+const claimed = { targetWords: 4000, body: "Góp ý", source: { id: 1 } as never, token: "claim" };
 describe("owner feedback runner", () => {
   beforeEach(() => { vi.clearAllMocks(); });
   it("AC-owner overlapping worker cannot consume a newer note", async () => {
@@ -31,6 +32,35 @@ describe("owner feedback runner", () => {
     vi.mocked(writeChapterStep).mockRejectedValue(new Error("writer failed"));
     await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).rejects.toThrow("writer failed");
     expect(commitOwnerRewrite).not.toHaveBeenCalled();
+    expect(releaseOwnerRewrite).toHaveBeenCalledWith(1, "claim");
+  });
+});
+
+describe("REWRITE-KEEP-BEST bản dưới ngưỡng vẫn được giữ chờ chủ kênh duyệt", () => {
+  it("AC-1 Doctor dưới ngưỡng: commit bản nháp ở trạng thái blocked kèm lý do, không ném, không nhả claim", async () => {
+    vi.mocked(acceptOwnerRewrite).mockResolvedValue(claimed);
+    const reason = "Script Doctor chấm 69/100 (dưới 80) sau 4 lượt chấm — chờ chủ kênh duyệt";
+    vi.mocked(writeChapterStep).mockResolvedValueOnce({ enough: true } as never).mockResolvedValueOnce({ blocked: true, warning: reason, openingGate: { status: "blocked", reason } } as never);
+    await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).resolves.toBeUndefined();
+    expect(commitOwnerRewrite).toHaveBeenCalledOnce();
+    const committed = vi.mocked(commitOwnerRewrite).mock.calls[0][2];
+    expect(committed.openingGate).toEqual({ status: "blocked", reason });
+    expect(releaseOwnerRewrite).not.toHaveBeenCalled();
+  });
+
+  it("AC-1 chỉ có warning, chưa có cổng: ghi cổng blocked với lý do là warning", async () => {
+    vi.mocked(acceptOwnerRewrite).mockResolvedValue(claimed);
+    vi.mocked(writeChapterStep).mockResolvedValueOnce({ enough: true } as never).mockResolvedValueOnce({ warning: "Điểm 75", openingGate: null } as never);
+    await rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 });
+    const committed = vi.mocked(commitOwnerRewrite).mock.calls[0][2];
+    expect(committed.openingGate).toEqual({ status: "blocked", reason: "Điểm 75" });
+  });
+
+  it("AC-1 commit bị từ chối (claim/nguồn đổi) vẫn ném và nhả claim", async () => {
+    vi.mocked(acceptOwnerRewrite).mockResolvedValue(claimed);
+    vi.mocked(commitOwnerRewrite).mockResolvedValueOnce(false);
+    vi.mocked(writeChapterStep).mockResolvedValueOnce({ enough: true } as never).mockResolvedValueOnce({ blocked: true, warning: "x", openingGate: { status: "blocked", reason: "x" } } as never);
+    await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).rejects.toThrow();
     expect(releaseOwnerRewrite).toHaveBeenCalledWith(1, "claim");
   });
 });
