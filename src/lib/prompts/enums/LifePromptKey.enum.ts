@@ -379,6 +379,18 @@ export enum LifePromptKey {
   RivalSamples = "life.rival_samples",
   /** Luật mở đầu của bốn kiểu, cùng thứ tự RIVAL_OPENING_STYLES. */
   RivalOpeningRules = "life.rival_opening_rules",
+  /** Thân truyện đọc nguyên tiêu đề YouTube thay vì tên truyện riêng. */
+  OpeningIssueTitleInBody = "life.opening_issue_title_in_body",
+  /** Ba câu đầu không nói bằng lời thường ai làm gì với ai và mất gì. */
+  OpeningIssueHookConcrete = "life.opening_issue_hook_concrete",
+  /** Câu đầu là châm ngôn/ẩn dụ trừu tượng kiểu "không phải … mà là …". */
+  OpeningIssueHookAbstract = "life.opening_issue_hook_abstract",
+  /** Mẫu regex (mỗi mục một nhánh) nhận cách gọi nhân vật hoặc quan hệ trong ba câu đầu. */
+  HookRelationPattern = "life.hook_relation_pattern",
+  /** Mẫu regex (mỗi mục một nhánh) nhận hành động ức hiếp hoặc thứ bị mất trong ba câu đầu. */
+  HookActionPattern = "life.hook_action_pattern",
+  /** Mẫu regex (mỗi mục một nhánh) nhận câu châm ngôn/ẩn dụ trừu tượng ở câu đầu. */
+  HookAbstractPattern = "life.hook_abstract_pattern",
   /** Khối YÊU CẦU MỞ ĐẦU đưa vào prompt viết truyện. */
   RivalOpeningBlock = "life.rival_opening_block",
   /** Thiếu số liệu có nguồn trong trailer. */

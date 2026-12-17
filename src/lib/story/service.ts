@@ -32,6 +32,7 @@ import { saveFinishedChapter } from "./chapter-finish";
 import { WriteProgressStep } from "./enums/WriteProgressStep.enum";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
+import { finishedOpeningStyle, lifeLintContext } from "./life-opening-context";
 import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
 import { historyIsFinalPart, historyOpeningCheck, historyScriptComplete, isHistoryStory, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
@@ -154,7 +155,7 @@ export async function repolishLifeOpening(chapterId: number): Promise<{ changed:
   const life = { ...s, targetWords: lifeTargetWords(chapter.number) };
   const lifeAvoid = await loadLifeAvoid(s.id, chapter.number);
   const base = chapterPrompt(life, await previousChapters(chapter), chapter, { partial: isLongChapter(life.targetWords), lifeAvoid });
-  const openingPolicy = { ...openingCheckFor(life, false, Boolean(chapter.elderProfile)), title: chapter.title, lint: lifeOpeningLint(lifeAvoid) };
+  const openingPolicy = { ...openingCheckFor(life, false, Boolean(chapter.elderProfile)), title: chapter.title, lint: lifeOpeningLint(lifeAvoid, lifeLintContext(chapter)) };
   const polished = await onLifeBody({ life: true, content: chapter.content, work: async (body) => polishOpening(body, base, textProvider(), openingPolicy) });
   if (polished.content === chapter.content) return { changed: false, warning: polished.warning };
 
@@ -188,7 +189,7 @@ async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; ga
   const base = o.base ?? chapterPrompt(o.s, await previousChapters(o.chapter), o.chapter, { partial: isLongChapter(o.s.targetWords), lifeAvoid });
   /** Editor chấm lời kể đầu thân độc lập với trailer do bước cuối viết theo tiêu đề đã khóa. */
   const openingRules = openingCheckFor(o.s, history, Boolean(o.chapter.elderProfile));
-  const resolvedOpeningRules = lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid) } : openingRules;
+  const resolvedOpeningRules = lifeAvoid ? { ...openingRules, lint: lifeOpeningLint(lifeAvoid, lifeLintContext(o.chapter)) } : openingRules;
   // Hàm này chạy cả trên Vercel (server action) nên lỗi ghi DB chỉ cảnh báo (CrewRecorder đã tự nuốt), không được làm hỏng lượt viết.
   const scriptEditorJob = await o.recorder.start("script-editor", o.ctx);
   let polished: Awaited<ReturnType<typeof polishOpening>>;
@@ -271,7 +272,7 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
   }
 
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
-  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history, Boolean(o.chapter.elderProfile)).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number), o.chapter.elderProfile ?? undefined);
+  const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history, Boolean(o.chapter.elderProfile)).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number), o.chapter.elderProfile ?? undefined, o.chapter.title);
   const channel = o.history ? "lich-su" : "chuyen-doi";
 
   if (!o.history) await reportWriteProgress(o.chapter.id, { step: WriteProgressStep.Doctor });
@@ -368,7 +369,7 @@ async function runChapterStep(chapterId: number, mode: WriteMode, recorder: Crew
     content = gated.content;
     openingGate = gated.openingGate;
     warning = openingGate?.status === "blocked" ? openingGate.reason : gated.warning;
-    const finished = { source: writableSource, chapter, story: s, content, openingGate, openingStyle: gated.openingStyle };
+    const finished = { source: writableSource, chapter, story: s, content, openingGate, openingStyle: finishedOpeningStyle({ gated: gated.openingStyle, chapter, isLife: isLifeStory(s) }) };
     await saveFinishedChapter(finished);
   } else {
     const lifeAvoid = isLifeStory(s) ? await loadLifeAvoid(s.id, chapter.number) : undefined;

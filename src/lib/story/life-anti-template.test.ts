@@ -10,6 +10,7 @@ import type { Chapter, Series } from "@/db/schema";
 import { assembleLifeTeaser } from "./life-teaser";
 import { lifeDirectionBrief } from "./life-direction";
 import { lifeOpeningStyleFor, lifeRivalSample } from "./life-rival-opening";
+import { OpeningStyle } from "./enums/OpeningStyle.enum";
 
 const series = { title: "Kênh", bible: "bible", style: "", targetWords: 17000 } as unknown as Series;
 const chapter = { number: 3, title: "Tiêu đề", outline: "- dàn ý" } as unknown as Chapter;
@@ -279,5 +280,23 @@ describe("LIFE-RIVAL-STYLE AC-2 prompt Writer mang kiểu mở được giao the
     const prompt = lifeChapterPrompt(series, chapter).prompt;
     expect(prompt).toContain("[life.rival_opening_block]");
     expect(prompt).toContain(lifeRivalSample(lifeOpeningStyleFor(chapter.number)));
+  });
+});
+
+describe("LIFE-STORY-NAME cổng mở đầu theo kiểu và tiêu đề", () => {
+  const calm = (chars: number) => Array.from({ length: Math.ceil(chars / 60) }, () => "Bà Lành ngồi bên hiên pha ấm trà mạn thật chậm rãi.").join(" ");
+  const reflection = `${calm(1000)} Mời quý vị cùng lắng nghe câu chuyện mang tên Tuổi già giữ tiền phòng thân. ${calm(400)} Con dâu bỗng quát lên giữa nhà.`;
+
+  it("kiểu suy ngẫm: biến cố sau câu mời nghe vẫn đạt", () => {
+    expect(lifeOpeningIssues(reflection, [], OpeningStyle.RIVAL_REFLECTION)).toEqual([]);
+    expect(lifeOpeningIssues(reflection).some((issue) => issue.includes("1300"))).toBe(true);
+  });
+
+  it("lint theo kiểu của chương và chặn mở đầu đọc nguyên tiêu đề", () => {
+    const title = "Con dâu bán bánh tét mẹ chồng gói rồi giữ hết tiền";
+    const lint = lifeOpeningLint({ stories: [] }, { title, style: OpeningStyle.RIVAL_REFLECTION });
+    expect(lint(reflection)).toEqual([]);
+    const reads = reflection.replace("Tuổi già giữ tiền phòng thân", title);
+    expect(lint(reads).some((issue) => issue.includes("life.opening_issue_title_in_body"))).toBe(true);
   });
 });

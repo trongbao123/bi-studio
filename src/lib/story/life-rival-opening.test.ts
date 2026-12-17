@@ -4,7 +4,7 @@ import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { RivalBodySample } from "./enums/RivalBodySample.enum";
 import { lifeNarratorFirstPerson } from "./life-teaser";
-import { rivalOpeningEvidenceIssues, isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES } from "./life-rival-opening";
+import { rivalOpeningEvidenceIssues, isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES, storedOpeningStyle } from "./life-rival-opening";
 
 beforeEach(() => installPromptPack(buildFixturePack()));
 afterEach(() => installPromptPack(buildFixturePack()));
@@ -16,10 +16,16 @@ describe("LIFE-RIVAL-STYLE AC-2 xoay bốn kiểu mở", () => {
     }
   });
 
-  it("bốn chương liền nhau dùng đủ bốn kiểu mới", () => {
-    const styles = [37, 38, 39, 40].map(lifeOpeningStyleFor);
+  it("sáu chương liền nhau dùng đủ bốn kiểu, kiểu suy ngẫm chỉ 1 trong 6", () => {
+    const styles = [1, 2, 3, 4, 5, 6].map(lifeOpeningStyleFor);
     expect(new Set(styles).size).toBe(RIVAL_OPENING_STYLES.length);
+    expect(styles.filter((style) => style === OpeningStyle.RIVAL_REFLECTION)).toHaveLength(1);
     expect(styles.every(isRivalOpeningStyle)).toBe(true);
+  });
+
+  it("chương 38 và 39 không còn rơi vào kiểu suy ngẫm", () => {
+    expect(lifeOpeningStyleFor(38)).not.toBe(OpeningStyle.RIVAL_REFLECTION);
+    expect(lifeOpeningStyleFor(39)).not.toBe(OpeningStyle.RIVAL_REFLECTION);
   });
 
   it("số không hợp lệ vẫn trả một kiểu hợp lệ", () => {
@@ -60,7 +66,7 @@ describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
 
   it("thiếu luật mở cho kiểu được giao thì báo lỗi nêu tên kiểu", () => {
     installPromptPack({ ...buildFixturePack(), "life.rival_opening_rules": { list: ["chỉ một luật"] } });
-    expect(() => lifeRivalOpeningBlock(38)).toThrow(/RIVAL_SHOCK_SUMMARY/);
+    expect(() => lifeRivalOpeningBlock(38, "Tên")).toThrow(/RIVAL_SHOCK_SUMMARY/);
   });
 
   it("AC-4 dàn ý ngôi thứ ba không bị coi là ngôi tôi", () => {
@@ -69,8 +75,23 @@ describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
 
   it("khối mở của chương gồm luật và mẫu đúng kiểu được giao", () => {
     const style = lifeOpeningStyleFor(37);
-    const block = lifeRivalOpeningBlock(37);
+    const block = lifeRivalOpeningBlock(37, "Tên");
     expect(block).toContain("[life.rival_opening_block]");
     expect(block).toContain(lifeRivalSample(style));
+  });
+});
+
+describe("LIFE-STORY-NAME khối mở đầu mang tên truyện, không mang tiêu đề", () => {
+  it("khối mở đầu nhận storyName", () => {
+    installPromptPack({ ...buildFixturePack(), "life.rival_opening_block": { t: "tên: {{storyName}} | luật: {{openingRule}} mẫu: {{openingSample}}" } });
+    expect(lifeRivalOpeningBlock(39, "Tuổi già, giữ tiền phòng thân")).toContain("tên: Tuổi già, giữ tiền phòng thân");
+  });
+
+  it("kiểu lưu: ưu tiên kiểu cổng trả, rồi kiểu đã lưu, rồi kiểu giao theo số chương (cổng chặn vẫn lưu kiểu đã giao)", () => {
+    const blocked = { openingStyle: null, number: 41 };
+    expect(storedOpeningStyle(null, blocked)).toBe(OpeningStyle.RIVAL_REFLECTION);
+    expect(storedOpeningStyle(undefined, blocked)).toBe(OpeningStyle.RIVAL_REFLECTION);
+    expect(storedOpeningStyle(null, { openingStyle: OpeningStyle.TRAILER, number: 41 })).toBe(OpeningStyle.TRAILER);
+    expect(storedOpeningStyle(OpeningStyle.RIVAL_QUOTE, blocked)).toBe(OpeningStyle.RIVAL_QUOTE);
   });
 });

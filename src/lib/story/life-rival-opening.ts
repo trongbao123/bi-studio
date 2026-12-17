@@ -1,6 +1,7 @@
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { PromptPackError } from "@/lib/prompts/errors";
 import { promptList, promptText } from "@/lib/prompts/store";
+import type { Chapter } from "@/db/schema";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { RivalBodySample } from "./enums/RivalBodySample.enum";
 import { LIFE_READING_CHARS_PER_SECOND } from "./life-opening-style";
@@ -49,13 +50,56 @@ export function isRivalOpeningStyle(style: OpeningStyle | null | undefined): boo
   return RIVAL_STYLE_SET.has(style);
 }
 
+/** Vòng xoay kiểu mở theo số chương: ba kiểu cụ thể là chính, kiểu suy ngẫm chỉ 1 trong 6; hai chương liền nhau (kể cả chỗ nối vòng) luôn khác kiểu. */
+const OPENING_STYLE_ROTATION: readonly OpeningStyle[] = [
+  OpeningStyle.RIVAL_QUOTE,
+  OpeningStyle.RIVAL_CHANNEL_QUESTION,
+  OpeningStyle.RIVAL_SHOCK_SUMMARY,
+  OpeningStyle.RIVAL_QUOTE,
+  OpeningStyle.RIVAL_CHANNEL_QUESTION,
+  OpeningStyle.RIVAL_REFLECTION,
+];
+
+/** Câu chào kênh của kiểu chào kênh: nằm trước câu thoại gắt, không tính vào cửa sổ biến cố. */
+const CHANNEL_GREETING = /Mến\s+chào[^.!?\n]*[.!?]/iu;
+
+/** Câu mời nghe của kiểu suy ngẫm: sau nó mới là giới thiệu nhân vật và biến cố. */
+const REFLECTION_INVITATION = /Mời\s+(?:quý\s+vị|quý\s+cô\s+bác|cô\s+bác|các\s+bạn)[^.!?\n]*?nghe[^.!?\n]*[.!?]/iu;
+
+/** Câu dẫn vào truyện của từng kiểu mở (kiểu không có câu dẫn thì vắng khoá). */
+const LEAD_IN_BY_STYLE: Readonly<Partial<Record<OpeningStyle, RegExp>>> = {
+  [OpeningStyle.RIVAL_CHANNEL_QUESTION]: CHANNEL_GREETING,
+  [OpeningStyle.RIVAL_REFLECTION]: REFLECTION_INVITATION,
+};
+
+/** Có phải câu chào kênh hoặc câu mời nghe (không mang nội dung truyện) không. */
+export function isRivalLeadInSentence(sentence: string): boolean {
+  return CHANNEL_GREETING.test(sentence) || REFLECTION_INVITATION.test(sentence);
+}
+
+/** Phần thân sau câu dẫn của kiểu mở (chào kênh, mời nghe); kiểu khác hoặc không thấy câu dẫn thì giữ nguyên. */
+export function afterRivalLeadIn(body: string, style: OpeningStyle | null | undefined): string {
+  const pattern = style ? LEAD_IN_BY_STYLE[style] : undefined;
+  const match = pattern?.exec(body);
+  if (!match) {
+    return body;
+  }
+
+  return body.slice(match.index + match[0].length);
+}
+
 /** Kiểu mở của chương số `chapterNumber`: xoay theo số chương nên hai chương liền nhau luôn khác kiểu. */
 export function lifeOpeningStyleFor(chapterNumber: number): OpeningStyle {
-  const count = RIVAL_OPENING_STYLES.length;
+  const count = OPENING_STYLE_ROTATION.length;
   const whole = Number.isFinite(chapterNumber) ? Math.trunc(chapterNumber) : 0;
   const index = ((whole % count) + count) % count;
 
-  return RIVAL_OPENING_STYLES[index];
+  return OPENING_STYLE_ROTATION[index];
+}
+
+/** Kiểu mở lưu cùng chương: kiểu cổng trả về, không có thì kiểu đã lưu, không có nữa thì kiểu đã giao cho Writer theo số chương (cổng chặn vẫn lưu đúng kiểu đã viết). */
+export function storedOpeningStyle(gated: OpeningStyle | null | undefined, chapter: Pick<Chapter, "openingStyle" | "number">): OpeningStyle {
+  return gated ?? chapter.openingStyle ?? lifeOpeningStyleFor(chapter.number);
 }
 
 /** Văn mẫu của một loại; thiếu loại được giao thì báo lỗi nêu tên loại. */
@@ -78,7 +122,7 @@ export function lifeRivalBodySamples(): string {
 }
 
 /** Khối YÊU CẦU MỞ ĐẦU của chương: luật và mẫu đúng kiểu được giao theo số chương. */
-export function lifeRivalOpeningBlock(chapterNumber: number): string {
+export function lifeRivalOpeningBlock(chapterNumber: number, storyName: string): string {
   const style = lifeOpeningStyleFor(chapterNumber);
   const rules = promptList(LifePromptKey.RivalOpeningRules);
   const ruleIndex = RIVAL_OPENING_STYLES.indexOf(style as (typeof RIVAL_OPENING_STYLES)[number]);
@@ -89,7 +133,7 @@ export function lifeRivalOpeningBlock(chapterNumber: number): string {
 
   const openingSample = lifeRivalSample(style);
 
-  return promptText(LifePromptKey.RivalOpeningBlock, { openingRule, openingSample });
+  return promptText(LifePromptKey.RivalOpeningBlock, { openingRule, openingSample, storyName });
 }
 
 /** Bằng chứng máy cho kiểu mở: kiểu thoại gắt cần thoại ở đầu, kiểu chào kênh cần câu hỏi khán giả; hai kiểu còn lại do Doctor chấm. */

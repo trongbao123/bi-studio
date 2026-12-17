@@ -10,6 +10,7 @@ import { lazyDescribed } from "./life-schema";
 import type { Chapter } from "@/db/schema";
 import type { Prompt } from "./editor";
 import { promptText } from "@/lib/prompts/store";
+import { LIFE_STORY_NAME_MAX_CHARS } from "./constants/life-rival.constant";
 import { LIFE_ACT_SHARES, LIFE_CLIMAX_MECHANISM_IDS, LIFE_CONFLICT_FIELD_DEFS, LIFE_CONTENT_GROUP_IDS, lifeClimaxMechanisms, lifeConflictFields, lifeContentGroups } from "./life-direction";
 import {
   architectContext,
@@ -70,6 +71,7 @@ const secretSchema = z.object({ secret: requiredText(SENTENCE_MAX_CHARS), holder
 const actPlanSchema = z.object({ act: actNumber, goal: requiredText(SENTENCE_MAX_CHARS), events: z.array(requiredText(SENTENCE_MAX_CHARS)).min(1).max(LIST_HARD_CAP) });
 
 const bibleBodySchema = z.object({
+  storyName: z.string().max(LIFE_STORY_NAME_MAX_CHARS).optional().describe("Tên truyện ngắn 3–9 chữ, có chủ đề hoặc bài học, khác tiêu đề video; người dẫn đọc khi mời nghe"),
   characters: z.array(characterSchema).max(LIST_HARD_CAP),
   relationships: z.array(z.object({ a: requiredText(NAME_MAX_CHARS), b: requiredText(NAME_MAX_CHARS), nature: requiredText(PHRASE_MAX_CHARS) })).max(LIST_HARD_CAP),
   timeline: z.array(z.object({ when: requiredText(NAME_MAX_CHARS), event: requiredText(SENTENCE_MAX_CHARS) })).max(LIST_HARD_CAP),

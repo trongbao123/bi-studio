@@ -199,6 +199,8 @@ export enum LifePromptVar {
   OpeningRule = "openingRule",
   /** Văn mẫu của kiểu mở được giao. */
   OpeningSample = "openingSample",
+  /** Tên truyện ngắn có chủ đề, người dẫn đọc thay cho tiêu đề video. */
+  StoryName = "storyName",
   /** Mẫu thân truyện và mời giữa truyện. */
   BodySample = "bodySample",
   /** Biến `{{outline}}` của template chuyện đời. */

@@ -38,6 +38,12 @@ const NEVER_MATCH_KEYS = [
   "life.voice_male_body_cues",
 ] as const;
 
+/** Khoá mẫu regex mà fixture cho khớp mọi văn bản (cổng hook mặc định không chặn test khác). */
+const ALWAYS_MATCH_KEYS = ["life.hook_relation_pattern", "life.hook_action_pattern"] as const;
+
+/** Hậu tố regex khớp mọi văn bản, sau marker `[khoá]`. */
+const ALWAYS_MATCH_SUFFIX = "|.";
+
 /** Hậu tố regex không bao giờ khớp: lookahead rỗng phủ định. */
 const NEVER_MATCH_SUFFIX = "(?!)";
 
@@ -73,6 +79,8 @@ function lifeStructuredDefaults(): Record<string, PromptValue> {
     "life.role_synonyms": { list: ["[life.role_synonyms]=vaichuan"] },
     "life.role_short_forms": { list: ["[life.role_short_forms]=tat1|tat2"] },
     ...Object.fromEntries(neverMatchKeys),
+    ...Object.fromEntries(ALWAYS_MATCH_KEYS.map(key => [key, { list: [`[${key}]${ALWAYS_MATCH_SUFFIX}`] }] as const)),
+    "life.hook_abstract_pattern": neverMatchList("life.hook_abstract_pattern"),
   };
 }
 

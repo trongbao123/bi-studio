@@ -153,3 +153,21 @@ export const RIVAL_NICHE_EXCLUDE_TERMS: readonly string[] = [
 
 /** Một dòng video seed: id|kênh|url|view|thời lượng|ngày|tiêu đề. */
 export const RIVAL_SEED_VIDEO_LINE = /^([\w-]{11})\|[^|]+\|https:\/\/www\.youtube\.com\/channel\/([\w-]+)\|(\d+)\|([\d:]+)\|\d{8}\|(.+)$/u;
+
+/** Tên truyện dự phòng khi hồ sơ chưa có tên hợp lệ: chủ đề chung của kênh, khác mọi tiêu đề video. */
+export const LIFE_STORY_NAME_FALLBACK = "Chuyện tuổi già, giữ tình thân";
+
+/** Số chữ tối thiểu của tên truyện. */
+export const LIFE_STORY_NAME_MIN_WORDS = 3;
+
+/** Số chữ tối đa của tên truyện. */
+export const LIFE_STORY_NAME_MAX_WORDS = 9;
+
+/** Số chữ liên tiếp trùng tiêu đề video còn được phép; từ chữ thứ 5 là đọc lại tiêu đề. */
+export const LIFE_TITLE_MAX_SHARED_WORDS = 4;
+
+/** Độ dài tối đa của tên truyện Architect sinh, tính theo ký tự. */
+export const LIFE_STORY_NAME_MAX_CHARS = 90;
+
+/** Số câu đầu (không tính câu chào kênh hoặc mời nghe) phải nói bằng lời thường ai làm gì với ai. */
+export const LIFE_HOOK_SENTENCES = 3;
