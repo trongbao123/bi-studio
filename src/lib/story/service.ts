@@ -27,7 +27,7 @@ import { assertLifeElderSourceWritable, saveWritableChapter } from "./life-elder
 import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
 import { previewOf, reportWriteProgress, settleWriteProgress, startWriterProgress } from "./write-progress";
 import { WriteProgressStatus } from "./enums/WriteProgressStatus.enum";
-import { WRITE_PROGRESS_REASON_CHARS } from "./constants/write-progress.constant";
+import { WRITE_PROGRESS_BELOW_THRESHOLD_NOTE, WRITE_PROGRESS_REASON_CHARS } from "./constants/write-progress.constant";
 import { saveFinishedChapter } from "./chapter-finish";
 import { WriteProgressStep } from "./enums/WriteProgressStep.enum";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
@@ -331,7 +331,8 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
   try {
     const outcome = await runChapterStep(chapterId, mode, recorder);
     if (mode === CHAPTER_FINISH_WRITE_MODE) {
-      await settleWriteProgress(chapterId, WriteProgressStatus.Done, outcome.warning);
+      const heldReason = outcome.blocked && outcome.warning ? `${WRITE_PROGRESS_BELOW_THRESHOLD_NOTE}: ${outcome.warning}` : outcome.warning;
+      await settleWriteProgress(chapterId, WriteProgressStatus.Done, heldReason);
     }
 
     return outcome;

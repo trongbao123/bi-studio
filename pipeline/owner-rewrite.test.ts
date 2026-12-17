@@ -36,18 +36,6 @@ describe("owner feedback runner", () => {
   });
 });
 
-describe("TOKEN-METER cổng lượt viết chương ở lệnh viết lại theo góp ý", () => {
-  it("hết suất: không gọi AI, trả claim, thoát sạch không ném", async () => {
-    const quota = await import("@/lib/ai/chapter-write-quota");
-    vi.spyOn(quota, "tryReserveChapterWrite").mockResolvedValue(null);
-    vi.mocked(acceptOwnerRewrite).mockResolvedValue({ targetWords: 4000, body: "Góp ý", source: { id: 1 } as never, token: "claim" });
-    await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).resolves.toBeUndefined();
-    expect(writeChapterStep).not.toHaveBeenCalled();
-    expect(commitOwnerRewrite).not.toHaveBeenCalled();
-    expect(releaseOwnerRewrite).toHaveBeenCalledWith(1, "claim");
-  });
-});
-
 describe("REWRITE-KEEP-BEST bản dưới ngưỡng vẫn được giữ chờ chủ kênh duyệt", () => {
   it("AC-1 Doctor dưới ngưỡng: commit bản nháp ở trạng thái blocked kèm lý do, không ném, không nhả claim", async () => {
     vi.mocked(acceptOwnerRewrite).mockResolvedValue(claimed);
@@ -73,6 +61,18 @@ describe("REWRITE-KEEP-BEST bản dưới ngưỡng vẫn được giữ chờ c
     vi.mocked(commitOwnerRewrite).mockResolvedValueOnce(false);
     vi.mocked(writeChapterStep).mockResolvedValueOnce({ enough: true } as never).mockResolvedValueOnce({ blocked: true, warning: "x", openingGate: { status: "blocked", reason: "x" } } as never);
     await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).rejects.toThrow();
+    expect(releaseOwnerRewrite).toHaveBeenCalledWith(1, "claim");
+  });
+});
+
+describe("TOKEN-METER cổng lượt viết chương ở lệnh viết lại theo góp ý", () => {
+  it("hết suất: không gọi AI, trả claim, thoát sạch không ném", async () => {
+    const quota = await import("@/lib/ai/chapter-write-quota");
+    vi.spyOn(quota, "tryReserveChapterWrite").mockResolvedValue(null);
+    vi.mocked(acceptOwnerRewrite).mockResolvedValue({ targetWords: 4000, body: "Góp ý", source: { id: 1 } as never, token: "claim" });
+    await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).resolves.toBeUndefined();
+    expect(writeChapterStep).not.toHaveBeenCalled();
+    expect(commitOwnerRewrite).not.toHaveBeenCalled();
     expect(releaseOwnerRewrite).toHaveBeenCalledWith(1, "claim");
   });
 });

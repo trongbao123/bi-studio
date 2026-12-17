@@ -30,3 +30,6 @@ export const WRITE_PROGRESS_STEP_LABELS: Record<WriteProgressStep, string> = {
   [WriteProgressStep.Doctor]: "Script Doctor chấm và sửa",
   [WriteProgressStep.Saving]: "Lưu bản nháp",
 };
+
+/** Tiền tố lý do của thẻ tiến độ "xong" khi bản viết dưới ngưỡng và đang chờ chủ kênh duyệt. */
+export const WRITE_PROGRESS_BELOW_THRESHOLD_NOTE = "dưới ngưỡng — chờ chủ kênh duyệt";
