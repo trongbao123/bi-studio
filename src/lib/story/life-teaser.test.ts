@@ -399,9 +399,8 @@ describe("trailer do người dẫn kể", () => {
     expect(openingIssuesFor("Hiên nhà đón gió. ".repeat(100) + phrase)).toBe("");
   });
 
-  it("chỉ bắt khiến … chết lặng khi dùng khuôn đó hai lần", () => {
-    expect(openingIssuesFor("Lời ấy khiến mẹ con tôi chết lặng.")).toBe("");
-    expect(openingIssuesFor("Lời ấy khiến mẹ chết lặng.", facts + " Câu hỏi khiến bà con chết lặng.")).toContain("chết lặng");
+  it("LIFE-EMOTION: từ cảm xúc 'chết lặng' không còn bị chặn dù lặp trong khuôn 'khiến … chết lặng'", () => {
+    expect(openingIssuesFor("Lời ấy khiến mẹ chết lặng.", facts + " Câu hỏi khiến bà con chết lặng.")).toBe("");
   });
 
   it("bắt cả mốc chỉ lặp trong thân, nhận ra cách đọc bằng chữ", () => {

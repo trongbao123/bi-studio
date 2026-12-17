@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RivalCommentReaction } from "./enums/RivalCommentReaction.enum";
-import { analyzeRivalComments, parseRivalComments, topRivalComments } from "./life-rival-comments";
+import { analyzeRivalComments, buildRivalCommentsDoc, parseRivalComments, topRivalComments } from "./life-rival-comments";
 
 describe("LIFE-EMOTION đọc bình luận từ yt-dlp", () => {
   it("AC-6 lấy chữ và lượt thích; bỏ bình luận rỗng; thiếu lượt thích là 0", () => {
@@ -52,5 +52,16 @@ describe("LIFE-EMOTION thống kê bình luận", () => {
     const top = topRivalComments([{ videoId: "a", comments: comments.slice(0, 2) }, { videoId: "b", comments: [{ text: "Ý kiến hay", likes: 8 }] }], 2);
 
     expect(top).toEqual([{ videoId: "a", text: "Thật bực mình với người vợ, quá phẫn nộ", likes: 9 }, { videoId: "b", text: "Ý kiến hay", likes: 8 }]);
+  });
+
+  it("AC-7 bản tổng hợp gộp thống kê mọi video, đếm video có bình luận, gắn tiêu đề cho bình luận nổi bật", () => {
+    const doc = buildRivalCommentsDoc([
+      { videoId: "a", title: "Truyện A", comments: comments.slice(0, 2) },
+      { videoId: "b", title: "Truyện B", comments: [] },
+    ], "2026-12-17T00:00:00.000Z");
+
+    expect(doc.total).toBe(2);
+    expect(doc.videoCount).toBe(1);
+    expect(doc.top[0]).toEqual({ videoId: "a", title: "Truyện A", text: "Thật bực mình với người vợ, quá phẫn nộ", likes: 9 });
   });
 });

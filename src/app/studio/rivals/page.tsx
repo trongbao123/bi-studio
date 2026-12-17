@@ -4,6 +4,9 @@ import { Chip } from "@/components/ui/chip";
 import { EmptyNote } from "@/components/ui/empty-note";
 import { BUTTON_CLASS } from "@/components/ui/field-classes";
 import { PageHeader } from "@/components/ui/page-header";
+import { RIVAL_COMMENT_REACTION_LABELS } from "@/lib/story/constants/life-rival-comment.constant";
+import { RivalCommentReaction } from "@/lib/story/enums/RivalCommentReaction.enum";
+import type { RivalCommentsDoc } from "@/lib/story/life-rival-comments";
 import { RIVAL_NARRATION_LABELS, RIVAL_NO_OPENING_LABEL, RIVAL_SAMPLE_LABELS, RIVAL_WATCH_URL } from "@/lib/story/constants/life-rival.constant";
 import { countWords } from "@/lib/story/life-rival-measure";
 import { RivalDateStyle } from "@/lib/story/enums/RivalDateStyle.enum";
@@ -40,6 +43,20 @@ function formatDate(iso: string): string {
   return text;
 }
 
+/** Tỉ lệ phần trăm bình luận có một loại phản ứng. */
+function reactionPercent(comments: RivalCommentsDoc, reaction: RivalCommentReaction): number {
+  const share = comments.reactions[reaction] / Math.max(comments.total, 1);
+
+  return Math.round(share * PERCENT);
+}
+
+/** Các cụm lặp nhiều nhất, nối thành một dòng kèm số lần. */
+function phrasesLine(comments: RivalCommentsDoc): string {
+  const items = comments.phrases.map(item => `${item.phrase} (${item.count})`);
+
+  return items.join(" · ");
+}
+
 /** Trang Studio: video đối thủ đã đo, mẫu đang nạp cho AI và nút hoàn tác. */
 export default async function RivalsPage({ searchParams }: PageProps<"/studio/rivals">) {
   await connection();
@@ -49,7 +66,7 @@ export default async function RivalsPage({ searchParams }: PageProps<"/studio/ri
 
   const { hoantac } = await searchParams;
   const message = typeof hoantac === "string" ? UNDO_MESSAGES[hoantac] : undefined;
-  const { measure, samples, undoCount } = await readRivalOverview();
+  const { measure, samples, undoCount, comments } = await readRivalOverview();
   const videos = measure?.videos ?? [];
   const summary = summarizeRivals(videos);
 
@@ -94,6 +111,33 @@ export default async function RivalsPage({ searchParams }: PageProps<"/studio/ri
           <button disabled={undoCount === 0} className={`btn-secondary ${BUTTON_CLASS}`}>Hoàn tác mẫu{undoCount > 0 ? ` (${undoCount} bản cũ)` : ""}</button>
         </form>
       </section>
+      {comments && (
+        <section className="glass space-y-3 rounded-2xl p-4" aria-label="Khán giả phản ứng">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Khán giả phản ứng</h2>
+            <span className="text-sm text-muted">{comments.total} bình luận từ {comments.videoCount} video · gom {formatDate(comments.gatheredAt)}</span>
+          </div>
+          <ul className="grid gap-2 sm:grid-cols-4">
+            {Object.values(RivalCommentReaction).map(reaction => (
+              <li key={reaction} className="rounded-xl bg-black/30 p-3 text-base">
+                <span className="block text-sm text-muted">{RIVAL_COMMENT_REACTION_LABELS[reaction]}</span>
+                {reactionPercent(comments, reaction)}%
+              </li>
+            ))}
+          </ul>
+          {comments.phrases.length > 0 && (
+            <p className="text-sm text-muted">Cụm lặp nhiều: {phrasesLine(comments)}</p>
+          )}
+          <ul className="space-y-2">
+            {comments.top.map(comment => (
+              <li key={`${comment.videoId}-${comment.text}`} className="rounded-xl bg-black/30 p-3 text-sm">
+                <p className="whitespace-pre-wrap break-words">{comment.text}</p>
+                <p className="mt-1 text-muted">{comment.likes.toLocaleString(RIVAL_LOCALE)} lượt thích · <a className="text-gold hover:underline" href={`${RIVAL_WATCH_URL}${comment.videoId}`} target="_blank" rel="noreferrer">{comment.title}</a></p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {videos.length > 0 && (
         <section className="glass rounded-2xl p-2" aria-label="Video đối thủ">
           <div className="max-w-full overflow-x-auto">
