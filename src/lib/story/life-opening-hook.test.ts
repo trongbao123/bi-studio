@@ -37,7 +37,7 @@ describe("LIFE-STORY-NAME luật hook 3 câu đầu (AC hook bằng lời thư�
   });
 
   it("kiểu chào kênh: câu chào không tính vào 3 câu đầu", () => {
-    const channel = "Mến chào quý cô bác, anh chị đang lắng nghe trên kênh Chuyện Đời Lắng Đọng. “Má lo mà dọn đồ, mai con cho người tới coi nhà.” Con dâu bà Mận gắt ngay giữa bữa cơm.";
+    const channel = "Mến chào quý cô bác, anh chị đang lắng nghe trên kênh Chuyện Đời Lắng Đọng. “Má mà còn cãi thì con đuổi má ra khỏi nhà.” Con dâu bà Mận quát ngay giữa bữa cơm.";
     expect(openingHookIssues(channel)).toEqual([]);
   });
 
