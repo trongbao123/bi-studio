@@ -106,7 +106,7 @@ async function reviseGradedDraft({ input, draft, round }: ReviseGradedDraftInput
     console.warn("⚠ Sửa theo hồi lỗi, lùi về viết lại hồi yếu nhất:", reason);
   }
 
-  return rewriteWeakestAct({ input, draft });
+  return rewriteWeakestAct({ input, draft, round });
 }
 
 /** Dòng tiến độ: vòng Doctor và hồi đang sửa (kèm phần khi hồi dài bị cắt). */
