@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadActiveWriteProgress, loadWriteProgress } from "@/lib/story/write-progress-query";
 
-export const dynamic = "force-dynamic"; // clean-scan-allow: Next.js route segment export must be local.
-
 /** Không cho trình duyệt hay CDN giữ bản cũ của tiến độ. */
 const NO_STORE = { "Cache-Control": "no-store" };
 
