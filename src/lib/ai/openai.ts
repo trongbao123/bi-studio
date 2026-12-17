@@ -1,7 +1,7 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { toProviderJsonSchema } from "./json-schema";
 import { studioAiFetch } from "@/lib/ai/studio-fetch";
 import OpenAI from "openai";
-import { z } from "zod";
 import { QuotaExhaustedError } from "./gemini";
 import { recordUsage } from "./usage";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
@@ -59,7 +59,7 @@ export class OpenAIProvider implements TextProvider {
   }
 
   async generateJson<T>(req: JsonRequest<T>): Promise<T> {
-    const schema = z.toJSONSchema(req.schema) as Record<string, unknown>;
+    const schema = toProviderJsonSchema(req.schema);
     const raw = await this.call(req, { type: "json_schema", name: "output", schema, strict: false });
     return req.schema.parse(JSON.parse(raw));
   }

@@ -148,7 +148,7 @@ describe("withCodexAccountAuth — cổng trong tiến trình theo tài khoản"
     const plus = CODEX_ACCOUNTS[CodexAccountId.Plus];
     await expect(withCodexAccountAuth(plus, async () => { throw new Error("invalid_json_schema: integer minimum"); })).rejects.toThrow("invalid_json_schema");
     await withCodexAccountAuth(plus, async () => undefined);
-    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("làm mới token");
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("Lượt làm mới token Codex trước đó lỗi");
     warn.mockRestore();
   });
 

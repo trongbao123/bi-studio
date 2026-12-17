@@ -1,15 +1,15 @@
 import { waitForStudioAi } from "@/lib/ai/studio-pause";
+import { toProviderJsonSchema } from "./json-schema";
 import { spawn } from "node:child_process";
 import { runTextCli, type CliRunResult } from "./cli-process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { z } from "zod";
 import { CODEX_CLI_KIND, type CodexAccount } from "@/lib/constants/codex-account.constant";
 import { recordCodexLimits } from "./codex-limits";
 import { withCodexAccountAuth } from "./codex-lease";
-import { classify, lastJson } from "./cli-output";
+import { classify, classifyRun, lastJson } from "./cli-output";
 import { classifyCodexJsonFailure, extractCliUsage, reportCliUsage } from "./cli-usage";
 import { QuotaExhaustedError } from "./gemini";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
@@ -323,9 +323,10 @@ export class CliProvider implements TextProvider {
   }
 
   /** Lỗi của lệnh CLI thất bại: codex --json đọc từ luồng sự kiện, còn lại từ cuối log chữ thuần. */
-  private failureOf(res: CliRunResult): Error {
+  private failureOf(res: CliRunResult, prompt: string): Error {
     if (this.kind === "codex" && codexJsonUsageEnabled()) return classifyCodexJsonFailure(res.stdout, res.stderr);
-    return classify(this.kind, `${res.stderr}\n${res.stdout}`);
+
+    return classifyRun(this.kind, { ...res, prompt });
   }
 
   /** Gọi đúng tài khoản `cred`, không chuyển acc — ai-check dùng để thử riêng từng acc Claude. */
@@ -368,7 +369,8 @@ export class CliProvider implements TextProvider {
           out = { text: res.stdout.trim(), model: this.model || "antigravity" };
         } else {
           const jsonStream = this.kind === "codex" && codexJsonUsageEnabled();
-          if (res.code !== 0 && !last && (jsonStream || !lastJson(res.stdout))) throw this.failureOf(res);
+          const hasNoUsableAnswer = !last && (jsonStream || !lastJson(res.stdout));
+          if (res.code !== 0 && hasNoUsableAnswer) throw this.failureOf(res, cmd.stdin);
           out = parseOutput(this.kind, res.stdout, last);
         }
       } catch (e) {
@@ -390,7 +392,7 @@ export class CliProvider implements TextProvider {
   }
 
   async generateJson<T>(req: JsonRequest<T>, files?: CliMediaFiles): Promise<T> {
-    const schema = JSON.stringify(z.toJSONSchema(req.schema));
+    const schema = JSON.stringify(toProviderJsonSchema(req.schema));
     const ask = `${req.prompt}\n\n---\nTRẢ LỜI: chỉ MỘT object JSON hợp lệ, không markdown, không giải thích, đúng JSON Schema sau:\n${schema}`;
     let error = "";
     for (let attempt = 0; attempt < 2; attempt++) {

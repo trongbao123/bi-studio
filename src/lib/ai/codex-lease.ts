@@ -229,8 +229,34 @@ export function codexNeedsRefresh(authJson: string | undefined, now = Date.now()
 /** Cổng trong tiến trình theo env của tài khoản: một tài khoản làm mới tuần tự, các tài khoản không chặn nhau. */
 const accountGates = new Map<string, Promise<unknown>>();
 
+/** Lỗi do chính việc người gọi chạy dưới token (vd schema JSON bị từ chối), không phải lỗi làm mới token. */
+const callerFailures = new WeakSet<object>();
+
+/** Đánh dấu lỗi của `fn` để cổng không báo nhầm là lượt làm mới token lỗi. */
+function markCallerFailures<T>(fn: (auth: string) => Promise<T>): (auth: string) => Promise<T> {
+  return async (auth) => {
+    try {
+      return await fn(auth);
+    } catch (error) {
+      if (typeof error === "object" && error !== null) {
+        callerFailures.add(error);
+      }
+      throw error;
+    }
+  };
+}
+
+/** Lỗi này đến từ `fn` của người gọi, không phải từ bước làm mới token. */
+function isCallerFailure(error: unknown): boolean {
+  return typeof error === "object" && error !== null && callerFailures.has(error);
+}
+
 /** Lượt làm mới trước lỗi thì chính người gọi lượt đó đã nhận lỗi; lượt sau vẫn phải chạy tiếp nên chỉ ghi log (không có token). */
 function logPreviousRefreshFailure(error: unknown): void {
+  if (isCallerFailure(error)) {
+    return;
+  }
+
   console.warn(`ℹ Lượt làm mới token Codex trước đó lỗi (${error instanceof Error ? error.message : error}) — lượt này vẫn chạy`);
 }
 
@@ -272,7 +298,7 @@ export async function withCodexAccountAuth<T>(account: CodexAccount, fn: (auth: 
   await waitForPreviousRefresh(account.env);
   if (!codexNeedsRefresh(process.env[account.env])) return fn(process.env[account.env]!);
 
-  const run = waitForPreviousRefresh(account.env).then(() => runAccountRefresh(account, fn, signal));
+  const run = waitForPreviousRefresh(account.env).then(() => runAccountRefresh(account, markCallerFailures(fn), signal));
   accountGates.set(account.env, run);
 
   return run;

@@ -30,7 +30,7 @@ function fakeAi(reply: (req: JsonRequest, call: number) => unknown): { ai: Ai; c
 }
 
 const critical = (location: string) => ({ severity: "critical" as const, location, problem: "lỗi", fix: "sửa" });
-const input = (text: string, notes: object) => ({ text, notes, rules: ["luật"], round: 1 });
+const input = (text: string, notes: object) => ({ text, notes, rules: ["luật"] });
 
 describe("AC-B1 chia hồi", () => {
   it("20 đoạn đều nhau chia 2/5/5/5/3 theo tỷ lệ 10/25/25/25/15", () => {
