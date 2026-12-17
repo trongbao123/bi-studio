@@ -15,6 +15,8 @@ import { LIFE_PROMISE_LINE_LABEL, LIFE_THUMB_LINE_LABEL, lifePromiseBlock, lifeP
 import { lifeElderProfileBlock, lifeElderRule } from "./life-elder";
 import { lifeTitleRule } from "./life-title";
 import { lifeThumbPromptB, lifeThumbTextRule } from "./life-thumb";
+import { lifeStoryNameOf } from "./life-story-name";
+import { currentLifeBible } from "./life-bible";
 import { lifeRivalBodySamples, lifeRivalOpeningBlock } from "./life-rival-opening";
 
 export { lifeActs, lifeTitleRule, lifeThumbTextRule };
@@ -192,7 +194,7 @@ function chapterVars(s: Series, chapter: Chapter, avoid: LifeAvoid | undefined, 
     partWords: String(LIFE_PART_WORDS),
     actLines,
     planLine: promptText(planKey),
-    openingBlock: lifeRivalOpeningBlock(chapter.number),
+    openingBlock: lifeRivalOpeningBlock(chapter.number, lifeStoryNameOf({ title: chapter.title, storyBible: currentLifeBible(chapter) })),
   };
 
   return vars;

@@ -158,15 +158,9 @@ describe("claudeCredentials — 2 tài khoản Claude", () => {
     expect(claudeCredentials("a", {})).toEqual(["a"]);
     expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: "a" })).toEqual(["a"]);
   });
-  it("acc phụ (_2, _3) dùng trước, tài khoản chính cuối — tận dụng acc sắp huỷ", async () => {
+  it("tài khoản chính trước, tài khoản 2 sau", async () => {
     const { claudeCredentials } = await import("./cli");
-    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: " b " })).toEqual(["b", "a"]);
-    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: "b", CLAUDE_CODE_OAUTH_TOKEN_3: "c" })).toEqual(["b", "c", "a"]);
-  });
-  it("bỏ token rỗng và trùng", async () => {
-    const { claudeCredentials } = await import("./cli");
-    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: "", CLAUDE_CODE_OAUTH_TOKEN_3: "a" })).toEqual(["a"]);
-    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: "b", CLAUDE_CODE_OAUTH_TOKEN_3: "b" })).toEqual(["b", "a"]);
+    expect(claudeCredentials("a", { CLAUDE_CODE_OAUTH_TOKEN_2: " b " })).toEqual(["a", "b"]);
   });
 });
 

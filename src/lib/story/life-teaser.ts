@@ -2,9 +2,11 @@ import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import { bridgeAnchorTerms, bridgeStopWords, eventTerms, lifeBridgeCauseTerms, lifeConflictTerms } from "./life-teaser-lexicon";
 import { UNICODE_FORM, type LifePromise } from "./life-promise";
+export { lifeNarratorFirstPerson } from "./life-narrator";
 import { openingDictionIssues } from "./life-opening-diction";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
-import { isRivalOpeningStyle, LIFE_RIVAL_OPENING_CHARS, rivalOpeningEvidenceIssues } from "./life-rival-opening";
+import { afterRivalLeadIn, isRivalOpeningStyle, LIFE_RIVAL_OPENING_CHARS, rivalOpeningEvidenceIssues } from "./life-rival-opening";
+import { rivalHookIssues } from "./life-opening-hook";
 
 import { containsTerm, normalizedWords, normalizeText, normalizeSpokenQuantities, sentencesOf, termHits, wordNgrams } from "./life-teaser-text";
 import {
@@ -81,14 +83,6 @@ const POSITION_STEP_WORDS = 3;
 /** Hệ số đổi tỉ lệ 0–1 sang phần trăm. */
 const PERCENT = 100;
 
-/** Từ khoá ngôi kể trong dòng "Người kể" của dàn ý. */
-const NARRATOR_LINE = /^[\s\-•*]*người kể\s*:(.*)$/im;
-
-/** Dấu hiệu ngôi thứ ba trong dòng "Người kể" (xét trước ngôi thứ nhất vì có thể ghi "không xưng tôi"). */
-const THIRD_PERSON_HINT = /ngôi\s*(?:thứ\s*)?(?:ba|3)\b/u;
-
-/** Dấu hiệu ngôi thứ nhất trong dòng "Người kể". */
-const FIRST_PERSON_HINT = /xưng\s+tôi|ngôi\s*(?:thứ\s*)?(?:nhất|1|một)\b|\btôi\b/u;
 
 /** Đoạn thoại: trong ngoặc kép hoặc dòng mở bằng gạch thoại. */
 const DIALOGUE_PATTERN = /[“"][^”"\n]{2,}[”"]|(?:^|\n)\s*[–—-]\s*\S/u;
@@ -143,22 +137,6 @@ export type LifeTeaserCheckInput = {
   openingStyle?: OpeningStyle | null;
 };
 
-/** Ngôi kể từ dòng "Người kể" của dàn ý: true = ngôi "tôi", false = ngôi thứ ba, null = dàn ý không nói rõ. */
-export function lifeNarratorFirstPerson(outline: string): boolean | null {
-  const narratorLine = outline.normalize(UNICODE_FORM).match(NARRATOR_LINE)?.[1]?.toLowerCase();
-  if (!narratorLine) {
-    return null;
-  }
-
-  if (THIRD_PERSON_HINT.test(narratorLine)) {
-    return false;
-  }
-
-  const isFirstPerson = FIRST_PERSON_HINT.test(narratorLine);
-
-  return isFirstPerson ? true : null;
-}
-
 /** C1 — `LIFE_HOOK_CHARS` ký tự đầu video có thoại hoặc từ xung đột; rỗng = đạt. */
 export function hookIssues(head: string): string[] {
   const opening = head.slice(0, LIFE_HOOK_CHARS);
@@ -174,8 +152,9 @@ export function hookIssues(head: string): string[] {
 }
 
 /** C2 — trong `LIFE_SECOND_EVENT_CHARS` ký tự đầu thân có ít nhất `LIFE_SECOND_EVENT_MIN_HITS` câu mang biến cố; rỗng = đạt. */
-export function bodyEventIssues(body: string): string[] {
-  const opening = body.slice(0, LIFE_SECOND_EVENT_CHARS);
+export function bodyEventIssues(body: string, style?: OpeningStyle | null): string[] {
+  const afterLeadIn = afterRivalLeadIn(body, style);
+  const opening = afterLeadIn.slice(0, LIFE_SECOND_EVENT_CHARS);
   const terms = eventTerms();
   const eventSentences = sentencesOf(opening).filter((sentence) => termHits(sentence, terms) > 0);
   const dialogueLines = opening.match(DIALOGUE_LINES_PATTERN)?.length ?? 0;
@@ -579,20 +558,20 @@ function openingEvidenceIssues({ lead, check, style }: OpeningEvidenceCheck): st
 
 /** Đầu vào chấm xung đột tiêu đề và biến cố ở phần đầu. */
 type LeadEventCheck = {
+  /** Kiểu mở đã giao hoặc đã lưu; kiểu của đối thủ nằm ngay trong thân. */
+  style: OpeningStyle;
   /** Lời đọc cuối và thân sẽ được lưu. */
   lead: LeadParts;
   /** Lời hứa của chương đang chấm. */
   promise: LifeTeaserCheckInput["promise"];
-  /** Kiểu mở của đối thủ nằm ngay trong thân. */
-  isRival: boolean;
 };
 
 /** Xung đột tiêu đề và biến cố đầu truyện: kiểu của đối thủ chấm trên ~75 giây đầu ghép, kiểu khác chấm đoạn dẫn và thân sau đó. */
-function leadEventIssues({ lead, promise, isRival }: LeadEventCheck): string[] {
-  if (isRival) {
+function leadEventIssues({ lead, promise, style }: LeadEventCheck): string[] {
+  if (isRivalOpeningStyle(style)) {
     const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(" ");
     const rivalConflict = promisedConflictIssues(spoken, promise, LIFE_RIVAL_OPENING_CHARS);
-    const rivalEvent = bodyEventIssues(spoken);
+    const rivalEvent = bodyEventIssues(spoken, style);
 
     return [...rivalConflict, ...rivalEvent];
   }
@@ -615,7 +594,7 @@ export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
 
   const spoken = [lead.first, lead.second, lead.rest].filter(Boolean).join(" ");
   const isRival = isRivalOpeningStyle(style);
-  const issues = leadEventIssues({ lead, promise: check.promise, isRival });
+  const issues = leadEventIssues({ lead, promise: check.promise, style });
   const leadChars = length + lead.second.length;
   const isLeadOver = style !== OpeningStyle.TRAILER && !isRival && leadChars > LIFE_LEAD_MAX_CHARS;
   if (isLeadOver) {
@@ -630,6 +609,9 @@ export function lifeTeaserIssues(check: LifeTeaserCheckInput): string[] {
     issues.push(...narratorRecapIssues(lead));
   }
   issues.push(...openingEvidenceIssues({ lead, check, style }));
+  if (isRival) {
+    issues.push(...rivalHookIssues(opening, check.promise?.title ?? ""));
+  }
 
   return issues;
 }

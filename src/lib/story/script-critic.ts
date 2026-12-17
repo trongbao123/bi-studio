@@ -113,7 +113,7 @@ export function historyCriticSettings(o: HistoryCriticInput): ScriptCriticSettin
 }
 
 /** Chuyện đời: Script Doctor (đối chiếu `bible` nếu có, bắt kết lặp với `previousClosings`), qua từ LIFE_DOCTOR_PASS_SCORE, dưới ngưỡng thì chờ duyệt, tối đa LIFE_DOCTOR_ROUNDS lượt chấm. */
-export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosings: readonly string[] = [], elderProfile?: LifeElderProfile): ScriptCriticSettings {
+export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosings: readonly string[] = [], elderProfile?: LifeElderProfile, title?: string): ScriptCriticSettings {
   const bibleText = bible ? lifeBibleText(bible) : undefined;
   const rules = lifeScriptRules(Boolean(elderProfile));
 
@@ -124,7 +124,7 @@ export function lifeDoctorSettings(bible: LifeStoryBible | null, previousClosing
     blockScore: LIFE_DOCTOR_PASS_SCORE,
     rounds: LIFE_DOCTOR_ROUNDS,
     reviewer: DOCTOR_REVIEWER,
-    critique: (ai, doctorInput) => critiqueLifeScript(ai, { ...doctorInput, bibleText, previousClosings, elderProfile }),
+    critique: (ai, doctorInput) => critiqueLifeScript(ai, { ...doctorInput, bibleText, previousClosings, elderProfile, title }),
   };
 
   return settings;

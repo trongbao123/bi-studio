@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import {
@@ -491,5 +491,48 @@ describe("lifeNarratorFirstPerson — ngôi kể từ dòng 'Người kể' củ
     ["- biến cố", null],
   ])("%s → %s", (outline, expected) => {
     expect(lifeNarratorFirstPerson(outline)).toBe(expected);
+  });
+});
+
+/** Câu tả nhân vật không chứa từ biến cố, dài đúng `chars` ký tự trở lên. */
+const calmDescription = (chars: number) => {
+  const sentence = "Bà Lành bảy mươi hai tuổi, dáng nhỏ nhắn, quen dậy sớm pha ấm trà mạn ngồi bên hiên.";
+  return Array.from({ length: Math.ceil(chars / sentence.length) }, () => sentence).join(" ");
+};
+const INVITATION = "Mời quý vị cùng lắng nghe câu chuyện mang tên Tuổi già, giữ tiền phòng thân.";
+
+describe("LIFE-STORY-NAME bodyEventIssues theo kiểu mở suy ngẫm", () => {
+  const reflection = `${calmDescription(1000)} ${INVITATION} ${calmDescription(500)} Con dâu bỗng quát lên giữa nhà.`;
+
+  it("kiểu suy ngẫm: 1300 ký tự đếm từ sau câu mời nghe → đạt", () => {
+    expect(bodyEventIssues(reflection, OpeningStyle.RIVAL_REFLECTION)).toEqual([]);
+  });
+
+  it("không truyền kiểu (thoại gắt/trailer): vẫn đếm từ đầu thân → trượt", () => {
+    expect(bodyEventIssues(reflection)).toHaveLength(1);
+    expect(bodyEventIssues(reflection, OpeningStyle.RIVAL_QUOTE)).toHaveLength(1);
+  });
+
+  it("kiểu suy ngẫm nhưng sau câu mời nghe vẫn 1300 ký tự không biến cố → trượt", () => {
+    const dull = `${calmDescription(300)} ${INVITATION} ${calmDescription(1500)}`;
+    expect(bodyEventIssues(dull, OpeningStyle.RIVAL_REFLECTION)).toHaveLength(1);
+  });
+
+  it("kiểu suy ngẫm không có câu mời nghe → đếm từ đầu như cũ", () => {
+    expect(bodyEventIssues(`${calmDescription(1500)} Bà bỗng quát.`, OpeningStyle.RIVAL_REFLECTION)).toHaveLength(1);
+  });
+});
+
+describe("LIFE-STORY-NAME lifeTeaserIssues: thân đọc nguyên tiêu đề YouTube", () => {
+  const title = "Con dâu bán bánh tét mẹ chồng gói rồi giữ hết tiền";
+  const spoken = (name: string) => `${calmDescription(200)} ${INVITATION.replace("Tuổi già, giữ tiền phòng thân", name)} Con dâu bỗng quát lên giữa nhà. ${calmDescription(600)}`;
+  const issuesOf = (name: string) => lifeTeaserIssues({ content: spoken(name), promise: { title, scene: "" }, openingStyle: OpeningStyle.RIVAL_REFLECTION });
+
+  it("người dẫn đọc nguyên tiêu đề → có lỗi gửi biên tập", () => {
+    expect(issuesOf(title).some((issue) => issue.includes("life.opening_issue_title_in_body"))).toBe(true);
+  });
+
+  it("người dẫn đọc tên truyện riêng → không lỗi tiêu đề", () => {
+    expect(issuesOf("Tuổi già, giữ tiền phòng thân").some((issue) => issue.includes("life.opening_issue_title_in_body"))).toBe(false);
   });
 });

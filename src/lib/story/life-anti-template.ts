@@ -3,6 +3,10 @@ import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptList, promptText } from "@/lib/prompts/store";
 import { lifeMotifLabels, lifeMotifsIn, overusedMotifIds } from "./life-motif";
 import { bodyEventIssues, bodyWithoutLeadTeaser } from "./life-teaser";
+import type { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { openingHookIssues } from "./life-opening-hook";
+import type { LifeOpeningLintContext } from "./life-opening-context";
+import { titleInBodyIssues } from "./life-story-name";
 import { openingDictionIssues } from "./life-opening-diction";
 import { LIFE_OPENING_LISTENING_CHARS } from "./life-opening-style";
 import { normalizeText, wordNgrams } from "./life-teaser-text";
@@ -133,7 +137,7 @@ export function sharedOpeningNgrams(opening: string, previous: string, n = OVERL
  * và (C2, 14/12/2026) 1300 ký tự đầu chưa có biến cố nào — video #8 mở bằng tả kho rơm/xe đạp/bữa cơm mà AI chấm vẫn cho qua.
  * Rỗng = đạt. Dùng làm OpeningLint của biên tập viên.
  */
-export function lifeOpeningIssues(opening: string, previousOpenings: readonly string[] = []): string[] {
+export function lifeOpeningIssues(opening: string, previousOpenings: readonly string[] = [], style?: OpeningStyle | null, title = ""): string[] {
   const firstMinutes = opening.slice(0, LIFE_OPENING_LISTENING_CHARS);
   const issues = openingDictionIssues(firstMinutes);
   for (const phrase of bannedPhraseHits(opening)) {
@@ -146,13 +150,17 @@ export function lifeOpeningIssues(opening: string, previousOpenings: readonly st
     const previous = prev.slice(0, PREVIOUS_EXCERPT_CHARS);
     issues.push(promptText(LifePromptKey.IssueOpeningOverlap, { shared: shared[0], previous }));
   }
-  issues.push(...bodyEventIssues(opening));
+  issues.push(...bodyEventIssues(opening, style), ...openingHookIssues(opening), ...titleInBodyIssues(opening, title));
 
   return issues;
 }
 
 /** OpeningLint cho một bộ truyện: so với câu mở đầu các truyện gần đây. */
-export const lifeOpeningLint = (avoid: LifeAvoid) => (opening: string) => lifeOpeningIssues(opening, avoid.stories.map((s) => s.opening));
+export function lifeOpeningLint(avoid: LifeAvoid, context: LifeOpeningLintContext = {}) {
+  const previousOpenings = avoid.stories.map((story) => story.opening);
+
+  return (opening: string) => lifeOpeningIssues(opening, previousOpenings, context.style, context.title);
+}
 
 /** Đồ vật trung tâm của truyện: tối đa `top` đồ vật được nhắc ≥ 3 lần, nhiều lần nhất trước. */
 export function centralObjects(content: string, top = 2): string[] {

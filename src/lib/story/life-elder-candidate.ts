@@ -226,7 +226,7 @@ async function produceElderCandidate({ generation, ai, enterStage }: ElderCandid
   }
 
   enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor);
-  const graded = generation.preview ? { text: edited.content, gate: { status: "pending" as const, reason: previewWarning }, warning: previewWarning } : await runScriptCriticRounds({ onGrade: score => enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor, score), ai, recorder, ctx, channel: LIFE_ELDER_CHANNEL, content: edited.content, ...lifeDoctorSettings(storyBible, [], profile) });
+  const graded = generation.preview ? { text: edited.content, gate: { status: "pending" as const, reason: previewWarning }, warning: previewWarning } : await runScriptCriticRounds({ onGrade: score => enterStage(LIFE_ELDER_AI_JOBS.scriptDoctor, score), ai, recorder, ctx, channel: LIFE_ELDER_CHANNEL, content: edited.content, ...lifeDoctorSettings(storyBible, [], profile, chapter.title) });
   if (!generation.preview && graded.gate?.status === LIFE_ELDER_UNGRADED_GATE_STATUS) {
     throw new ElderRewriteFailure(`Script Doctor tuổi già chưa đạt: ${graded.gate.status}.`, graded.gate.reason);
   }
